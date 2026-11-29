@@ -98,10 +98,35 @@ export interface TestNode {
   readonly material?: number;
 }
 
-/** A cut-out texture 10 × 10 whose first `share` × 100 texels are opaque (alpha 255), the rest clear. */
+/**
+ * A cut-out texture 20 × 20 whose first `share` × 400 texels are opaque (alpha 255), the rest clear. Its sides are a
+ * multiple of 4, the block of the compressed formats a page's GPU takes the imported texture in.
+ */
 function maskPng(share: number): Buffer {
-  const opaque = Math.round(share * 100);
-  return makePng(10, 10, (x, y) => [60, 140, 60, y * 10 + x < opaque ? 255 : 0]);
+  const opaque = Math.round(share * 400);
+  return makePng(20, 20, (x, y) => [60, 140, 60, y * 20 + x < opaque ? 255 : 0]);
+}
+
+/** A mesh's vertex normals (each the sum of its triangles' normals, unit length) and planar coordinates (x + z, y). */
+function drawnAttributes(m: TestMesh): { normals: Float32Array; uvs: Float32Array } {
+  const n = m.pos.length / 3;
+  const normals = new Float32Array(n * 3);
+  for (let t = 0; t < m.idx.length; t += 3) {
+    const [a, b, c] = [m.idx[t]!, m.idx[t + 1]!, m.idx[t + 2]!];
+    const e1 = [0, 1, 2].map((k) => m.pos[b * 3 + k]! - m.pos[a * 3 + k]!);
+    const e2 = [0, 1, 2].map((k) => m.pos[c * 3 + k]! - m.pos[a * 3 + k]!);
+    const f = [e1[1]! * e2[2]! - e1[2]! * e2[1]!, e1[2]! * e2[0]! - e1[0]! * e2[2]!, e1[0]! * e2[1]! - e1[1]! * e2[0]!];
+    for (const v of [a, b, c]) for (let k = 0; k < 3; k++) normals[v * 3 + k]! += f[k]!;
+  }
+  const uvs = new Float32Array(n * 2);
+  for (let v = 0; v < n; v++) {
+    const len = Math.hypot(normals[v * 3]!, normals[v * 3 + 1]!, normals[v * 3 + 2]!) || 1;
+    for (let k = 0; k < 3; k++) normals[v * 3 + k]! /= len;
+    if (len === 1 && normals[v * 3]! === 0 && normals[v * 3 + 1]! === 0 && normals[v * 3 + 2]! === 0) normals[v * 3 + 1] = 1;
+    uvs[v * 2] = m.pos[v * 3]! + m.pos[v * 3 + 2]!;
+    uvs[v * 2 + 1] = m.pos[v * 3 + 1]!;
+  }
+  return { normals, uvs };
 }
 
 /** A GLB of the nodes (each at the scene's top level) and materials. */
@@ -127,8 +152,17 @@ export function testModelGlb(nodes: readonly TestNode[], materials: readonly Tes
     }
     accessors.push({ bufferView: view(Buffer.from(p.buffer), 34962), componentType: 5126, count: p.length / 3, type: 'VEC3', min, max });
     const pa = accessors.length - 1;
+    // Normals (the faces' summed at each vertex) and planar texture coordinates, as a drawn model has them: a page's
+    // materials read both (without them its shaders take screen-space derivatives where a vertex stage cannot).
+    const { normals, uvs } = drawnAttributes(n.mesh);
+    accessors.push({ bufferView: view(Buffer.from(normals.buffer), 34962), componentType: 5126, count: normals.length / 3, type: 'VEC3' });
+    const na = accessors.length - 1;
+    accessors.push({ bufferView: view(Buffer.from(uvs.buffer), 34962), componentType: 5126, count: uvs.length / 2, type: 'VEC2' });
+    const ua = accessors.length - 1;
     accessors.push({ bufferView: view(Buffer.from(new Uint32Array(n.mesh.idx).buffer), 34963), componentType: 5125, count: n.mesh.idx.length, type: 'SCALAR' });
-    return { primitives: [{ attributes: { POSITION: pa }, indices: accessors.length - 1, ...(n.material !== undefined ? { material: n.material } : {}) }] };
+    // A `_COL` part is collision geometry, never drawn: positions alone.
+    const drawn = !n.name.endsWith('_COL');
+    return { primitives: [{ attributes: { POSITION: pa, ...(drawn ? { NORMAL: na, TEXCOORD_0: ua } : {}) }, indices: accessors.length - 1, ...(n.material !== undefined ? { material: n.material } : {}) }] };
   });
   const images: Record<string, unknown>[] = [];
   const textures: Record<string, unknown>[] = [];

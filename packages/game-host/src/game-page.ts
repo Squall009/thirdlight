@@ -504,6 +504,12 @@ function voxelMaterialsOf(manifest: GamePageManifest): VoxelMaterialSources {
   return ((manifest.materials ?? []) as unknown as VoxelMaterialSources).filter((m) => m.voxel !== undefined);
 }
 
+/** The stamped objects' models the page's adapter drew and cut at its last frame (null: none, or no adapter). */
+function stampedModelsOf(a: SceneAdapter | null): { readonly drawn: number; readonly cut: number } | null {
+  const d = a?.diagnostics();
+  return d?.ok === true ? (d.diagnostics.stampedModels ?? null) : null;
+}
+
 /** The build's models whose static objects its voxel worlds hold as prop cells: their asset facts name stamp materials. */
 function voxelStampedModelsOf(facts: readonly Readonly<Record<string, unknown>>[]): string[] {
   return facts.filter((f) => f['kind'] === 'model' && f['voxelStamp'] !== undefined && typeof f['assetId'] === 'string').map((f) => f['assetId'] as string);
@@ -868,7 +874,7 @@ function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, adapter
     },
     meter: () => true,
   });
-  (globalThis as Record<string, unknown>)[VOXEL_PLAY_HOOK] = { stats: () => draws.stats(), edits: () => [...draws.edits], kits: () => kitMeshes.states(), setRelief: (s: { displace: boolean }) => draws.setRelief(s), showFar: (on: boolean) => draws.showFar(on), checkFarFeedback: () => draws.checkFarFeedback(), farSolidAt: (world: string, x: number, y: number, z: number) => draws.farSolidAt(world, x, y, z), meter: voxelMeter(draws, adapter), walk: walkHooks(draws), skyHeight: (world: string, x: number, z: number) => draws.sky(world)?.heightAt(x, z) ?? null, skyColumns: (world: string) => draws.sky(world)?.count ?? 0, shadowDraws: () => staticShadowDraws(adapter()), sun: () => draws.sunStats(), setSunOff: (off: boolean) => draws.setSunOff(off), sunProbe: (p: number[]) => draws.sunProbe(p), growGrids: () => draws.growGrids(), rooms: () => rooms.state(), light: voxelLightHooks(draws, adapter, materials as readonly VoxelLookRecord[]), cover: () => adapter()?.cover?.()?.diagnostics() ?? null };
+  (globalThis as Record<string, unknown>)[VOXEL_PLAY_HOOK] = { stats: () => draws.stats(), edits: () => [...draws.edits], kits: () => kitMeshes.states(), setRelief: (s: { displace: boolean }) => draws.setRelief(s), showFar: (on: boolean) => draws.showFar(on), checkFarFeedback: () => draws.checkFarFeedback(), farSolidAt: (world: string, x: number, y: number, z: number) => draws.farSolidAt(world, x, y, z), meter: voxelMeter(draws, adapter), walk: walkHooks(draws), skyHeight: (world: string, x: number, z: number) => draws.sky(world)?.heightAt(x, z) ?? null, skyColumns: (world: string) => draws.sky(world)?.count ?? 0, shadowDraws: () => staticShadowDraws(adapter()), sun: () => draws.sunStats(), setSunOff: (off: boolean) => draws.setSunOff(off), sunProbe: (p: number[]) => draws.sunProbe(p), growGrids: () => draws.growGrids(), rooms: () => rooms.state(), light: voxelLightHooks(draws, adapter, materials as readonly VoxelLookRecord[]), cover: () => adapter()?.cover?.()?.diagnostics() ?? null, stampedModels: () => stampedModelsOf(adapter()) };
   return {
     draws,
     kitMeshes,

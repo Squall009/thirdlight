@@ -9,7 +9,7 @@ read, never measured against a threshold.
 `tools/voxel-bench/picture-list.ts` is the one list: each picture's id (the same from phase to phase), title and
 one line of what to look for.
 
-- **L1–L26, world pictures**: the lighting bench's reference cameras and rooms (`lighting-cameras.ts`) on the
+- **L1–L28, world pictures**: the lighting bench's reference cameras and rooms (`lighting-cameras.ts`) on the
   8 km town of staging's `voxel-slice` project (world `far`, staged once by `run.mjs far-world`; nothing is
   generated per run), low tier, WebGPU, 1280 × 720, at the tier's cap. Three `light-shots` runs: the day run
   (two lit props, the L-shaped room) and the lamps run (128 lamps). **L23 and L24** are the fog bank
@@ -26,7 +26,14 @@ one line of what to look for.
   the kit's add wrote are removed, and the far cache is read once so it is current when the backend stops); L25
   the meadow from 2.4 m up with the road across it, L26 the pond's reeds from 8.5 m off. Their run's own JSON
   (`<pack>.raw/cover/light-shots.json`) holds the cover as the page's cover path holds it (species, sets, points)
-  and the count of clumps and triangles the view drew.
+  and the count of clumps and triangles the view drew. **L27 and L28** are the bench stand (`bench-stand.ts`), in
+  the same cover run after the cover is placed: three models made by code with `_COL` parts (the test tree with a
+  dense crown, the same with leaf cards cut to 40 %, a rock) written into `assets/bench-stand/` and imported, then
+  six trees and four rocks made Static on the empty lot (5, 6) by `createEntity` (each model's first stamp makes
+  its two stamp materials in the same undo step), so their cells are the world's prop overlay; taken out by the
+  project's undo before the cover is (and the folder removed). L27 a tree and a rock from 6 m off (models, cover
+  round their feet), L28 the whole stand from 150 m west, 45° down (past the detail reach: its cells in the stamp
+  materials' colours). The run's JSON holds what each `createEntity` answered of its props (`benchCover.stand`).
 - **E1–E10, editor screens**, 1600 × 900: the editor with a scene, structure mode, a water body, a spline road (a
   fresh backend's made yard), the voxel world page and Play with the Profiler (staging's town), and the world mode
   (E7, on the yard: a hill raised, smoothed and painted there by the strokes the mode's brush sends, then one
@@ -56,7 +63,7 @@ texture level loading and the light volume settled (world pictures); the Scene v
 with no frame wanted, the page's `settle`, or Play's counts still and the light volume settled (screens). A
 picture that does not settle in time is kept as `<id>-…-UNSETTLED.png` and listed "did not settle: <what>".
 
-Changing the list: add an entry (a new id, never a reused one), keep it about 30 pictures (the owner's default; 36 with 47b.7's two, 47b.9's two, 47b.10's one and 47b.13's one),
+Changing the list: add an entry (a new id, never a reused one), keep it about 30 pictures (the owner's default; 36 with 47b.7's two, 47b.9's two, 47b.10's one and 47b.13's one; 38 with 47p.5's two, 39 with 47p.8's E11),
 and say in the phase's results what was added or dropped.
 
 ## Running it

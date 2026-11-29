@@ -234,7 +234,8 @@ export async function openPlay(b: BenchApi, page: Page, o: { viewport: { width: 
     control,
     debug: (name, args) => control({ command: 'debugCommand', name, ...(args !== undefined ? { args } : {}) }),
     observe: async () => (await b.api(`play/${psid}/observe`, {})).json as { stepIndex?: number; counters?: Record<string, number> },
-    sim: async () => ((((await b.api(`play/${psid}/diagnostics`, {})).json['diagnostics'] as { runtime?: { voxelWorlds?: Array<Record<string, unknown>> } } | undefined)?.runtime?.voxelWorlds ?? []).find((w) => w['world'] === o.world) ?? null) as Record<string, any> | null,
+    // The runtime's section alone: a scene's whole answer can outgrow the relay's bound, and its trim drops the world's row first.
+    sim: async () => ((((await b.api(`play/${psid}/diagnostics`, { sections: ['runtime'] })).json['diagnostics'] as { runtime?: { voxelWorlds?: Array<Record<string, unknown>> } } | undefined)?.runtime?.voxelWorlds ?? []).find((w) => w['world'] === o.world) ?? null) as Record<string, any> | null,
     screenshot: (file) => iframe.screenshot(file === undefined ? {} : { path: file }),
     stop: () => control({ command: 'stop' }).catch(() => undefined),
   };

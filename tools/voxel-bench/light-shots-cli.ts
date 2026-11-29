@@ -106,6 +106,7 @@ import { manyLampsBehaviour, manyLampsCounts, manyLampsScene, MANY_LAMPS_COMMAND
 import { dayBehaviour, DAY_ARC_DEG, DAY_COMMANDS, DAY_SPEEDS } from './day-cycle';
 import { crackGlowMask, placeholderPng, withAlpha } from './texture-sets';
 import { placeBenchCover } from './bench-cover';
+import { placeBenchStand } from './bench-stand';
 import { placeBenchFog } from './bench-fog';
 import { benchProps, parsePropsOption, placeBenchProps, PROP_READINGS, volumeBoxLight } from './bench-props';
 import { L_ROOM_COMMAND, parseRoomsOption, placeBenchRooms, roomsBehaviour } from './bench-rooms';
@@ -462,12 +463,16 @@ async function prepare(b: ReturnType<typeof benchApi>): Promise<() => Promise<vo
   const settleFar = (): Promise<unknown> => b.api(`voxels/${O.world}/far`, {}, 'GET');
   const cover = !ONLY.some((n) => n.startsWith('cover-')) ? null : await placeBenchCover({ raw, addPack: async (id) => (await b.api(`packs/${id}`, { origin: { kind: 'mcp', clientId: 'voxel-bench-light-shots' } })).json, settleFar, projectDir: PROJECT_DIR }, O.world);
   benchCover = cover?.facts ?? null;
+  // The bench stand (the stand cameras' bench data) after the cover, so its steps are undone before the cover's.
+  const stand = !ONLY.some((n) => n.startsWith('cover-stand-')) ? null : await placeBenchStand({ raw, projectDir: PROJECT_DIR });
+  if (benchCover !== null && stand !== null) benchCover = { ...benchCover, stand: stand.facts };
   // The fog bank (the fog cameras' bench data), placed last and taken out first: its strokes are then the project's
   // newest undo steps when it is taken out.
   const fog = !ONLY.some((n) => n.startsWith('fog-')) ? null : await placeBenchFog({ command: (op, args) => b.command(op, args), raw, settleFar }, O.world);
   benchFog = fog?.facts ?? null;
   return async () => {
     await fog?.undo().catch((err: unknown) => console.error(`bench fog not taken out: ${String(err)}`));
+    await stand?.undo().catch((err: unknown) => console.error(`bench stand not taken out: ${String(err)}`));
     await cover?.undo().catch((err: unknown) => console.error(`bench cover not taken out: ${String(err)}`));
     if (O.autoExposure && camEntity !== undefined && camWas !== null) await b.command('setComponent', { entityId: camEntity.id, component: 'virtualCamera', value: camWas }).catch((err: unknown) => console.error(`camera not set back: ${String(err)}`));
     for (const lamp of lamps) {
@@ -498,6 +503,9 @@ function regionSpans(r: ProfileReport | null): Record<string, number> | null {
   }
   return out;
 }
+
+/** The stamped objects' models the page drew and cut at its view (the bench stand's: stamped-draw-cut.ts; null: none). */
+const stampedModelsNow = (game: PlayGame): Promise<unknown> => game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: { stampedModels?(): unknown } }).__tlVoxelPlay?.stampedModels?.() ?? null).catch(() => null);
 
 /** The simulation's spans of the lit props: own ms a frame (mean, worst) of their stamping and of the walk's packing. */
 const PROP_SPANS = ['prop light stamped', 'walk blocks packed'];
@@ -890,7 +898,7 @@ async function main(): Promise<void> {
         storeState: lit.state,
         storeLitS: lit.litS,
         sincePlayS,
-        volumeCells,
+        volumeCells, stampedModels: await stampedModelsNow(game),
         ...(O.freshCells ? { freshCells: fresh } : {}),
         ...(O.textureUnits !== null ? { textureUnits: await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay: { light: { textureUnits(): unknown } } }).__tlVoxelPlay.light.textureUnits()) } : {}),
         ...(O.arrivalShots ? { arrival, arrivedToLitS: lit.litS === null ? null : Number(((Date.now() - arrived) / 1000).toFixed(1)) } : {}),

@@ -688,6 +688,14 @@ function scenePlaneRow(sc: unknown): { plane?: PlaneLock } {
   return plane !== null ? { plane } : {};
 }
 
+/**
+ * A model row's settings beside its file: its LOD group, and its stamp materials (the game's voxel worlds read from them
+ * which static objects their prop cells stand for).
+ */
+function modelRowExtras(a: { readonly lod?: ManifestAssetInputV2['lod']; readonly voxelStamp?: ManifestAssetInputV2['voxelStamp'] }): Pick<ManifestAssetInputV2, 'lod' | 'voxelStamp'> {
+  return { ...(a.lod !== undefined ? { lod: a.lod } : {}), ...(a.voxelStamp !== undefined ? { voxelStamp: { ...a.voxelStamp } } : {}) };
+}
+
 export async function buildContentClosureM3(given: ContentClosureM3Input): Promise<{ ok: true; closure: ContentClosureM3 } | { ok: false; error: ContentClosureError }> {
   // Buildings whose interiors are scenes of their own: each interior is made into its scene here, for Play and the
   // export alike (the stored scenes never hold it). A derivation remembered from an earlier build is keyed by the scenes given.
@@ -897,7 +905,7 @@ export async function buildContentClosureM3(given: ContentClosureM3Input): Promi
       ...(a.materials !== undefined ? { materials: { ...a.materials } } : {}),
       ...(a.textures !== undefined ? { textures: { ...a.textures } } : {}),
       ...(a.clipsFor !== undefined ? { clipsFor: a.clipsFor } : {}),
-      ...(a.lod !== undefined ? { lod: a.lod } : {}),
+      ...modelRowExtras(a),
       ...(a.bounds !== undefined ? { bounds: a.bounds } : {}),
       ...(a.kind === 'audio' && durationOf(a.assetId, a.version) !== undefined ? { durationMs: durationOf(a.assetId, a.version)! } : {}),
       // How the game holds the file (the runtime's audio loading reads it).

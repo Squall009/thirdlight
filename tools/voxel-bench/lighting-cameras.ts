@@ -16,7 +16,7 @@ import { dayPresets } from './day-cycle';
 /** The pictures' names, fixed (a later item compares files of the same name). */
 export const LIGHT_SHOT_NAMES = ['street-noon', 'room-window', 'cave', 'night-lamps', 'far-view'] as const;
 /** Checks beside the five, taken only when named (`--only`): a far lamp from two places, two cameras moved 1 m, the lit props' two readings (bench-props.ts). */
-export const LIGHT_CHECK_NAMES = ['far-lamp-a', 'far-lamp-b', 'far-view-1m', 'street-noon-1m', 'street-noon-2m', 'room-window-2m', 'props-cart', 'props-table', 'house-60m', 'house-above', 'lroom-above', 'town-100m', 'town-150m', 'town-250m', 'town-600m', 'town-2km', 'ref-30m', 'ref-60m', 'ref-100m', 'ref-150m', 'fog-bank', 'fog-inside', 'cover-meadow', 'cover-reeds'] as const;
+export const LIGHT_CHECK_NAMES = ['far-lamp-a', 'far-lamp-b', 'far-view-1m', 'street-noon-1m', 'street-noon-2m', 'room-window-2m', 'props-cart', 'props-table', 'house-60m', 'house-above', 'lroom-above', 'town-100m', 'town-150m', 'town-250m', 'town-600m', 'town-2km', 'ref-30m', 'ref-60m', 'ref-100m', 'ref-150m', 'fog-bank', 'fog-inside', 'cover-meadow', 'cover-reeds', 'cover-stand-near', 'cover-stand-far'] as const;
 /** The many-lamps scene's cameras (`--lamps N`, many-lamps.ts): a street with many lamps at night, a lamp-lit room, a high view over the lit town. */
 export const MANY_LAMP_SHOT_NAMES = ['lamps-street', 'lamps-room', 'lamps-high'] as const;
 export type LightShotName = (typeof LIGHT_SHOT_NAMES)[number] | (typeof LIGHT_CHECK_NAMES)[number] | (typeof MANY_LAMP_SHOT_NAMES)[number];
@@ -263,6 +263,10 @@ export const LIGHT_CHECK_CAMERAS: readonly LightingCamera[] = Object.freeze([
   // crossing it; and the pond's reed shore from 8.5 m off its middle and 2 m up.
   { name: 'cover-meadow', command: 'shot31', eye: [-51, 2.4, 10], yaw: yawOf(-18, -18), pitch: 0.16, preset: 'bench-noon', near: true, shows: 'at noon, a meadow of grass clumps over three empty lots from 2.4 m up, a gravel road across it with flowers along its verge and pebbles on its shoulder, houses round it; the cover thins to nothing about 40 m off' },
   { name: 'cover-reeds', command: 'shot32', eye: [8.25, 2, -32.75], yaw: yawOf(-6.5, -5.5), pitch: 0.27, preset: 'bench-noon', near: true, shows: 'at noon, a pond from 8.5 m off: reeds standing in the shallow water inside its stone rim, open water in its middle, grass on the lot round it' },
+  // The bench stand (bench-stand.ts, lot (5, 6)) at noon: its middle tree and the rock behind it from 6 m south-east
+  // and 1.7 m up, and the whole stand from 150 m west and as high (45° down, over the empty lots west of it).
+  { name: 'cover-stand-near', command: 'shot33', eye: [-12.5, 1.7, 4], yaw: yawOf(-5, -3.5), pitch: 0.1, preset: 'bench-noon', near: true, shows: 'at noon, stamped test trees and rocks on an empty lot from 6 m off: the models drawn, ground cover round their feet and none in a trunk\'s cells, grass under the crowns' },
+  { name: 'cover-stand-far', command: 'shot34', eye: [-124, 106, 1], yaw: yawOf(1, 0), pitch: Math.atan2(106, 106), preset: 'bench-noon', near: true, shows: 'at noon, the same stand from 150 m west, 45° down: past the detail reach its trees and rocks drawn by their cells in their stamp materials\' colours' },
   { name: 'props-table', command: 'shot16', eye: [0.5, 1.9, 3.5], yaw: yawOf(-3.9, -2.7), pitch: 0.3, preset: 'bench-noon', near: true, shows: 'at noon, the bench table under the room camera’s window wall and the floor under it' },
 ]);
 

@@ -11,6 +11,7 @@ import { applyEdit, canonicalEditCommand, chunkGrid, createWorldStore, surfaceFi
 import { canonicalDressings, coverPointAt, validateDressings, voxelCoverPoints, voxelCoverTable, type CoverPoint, type VoxelCoverOutput } from '@thirdlight/project-model';
 import { describe, expect, it } from 'vitest';
 
+import { BENCH_STAND, BENCH_STAND_FOLDER, placeBenchStand } from './bench-stand';
 import { BENCH_COVER_PACK, BENCH_MEADOW_DRESSING, BENCH_ROAD_DRESSING, BENCH_SPECIES, benchCoverDressings, benchCoverModels, coverRoadStroke, coverShelfStroke, placeBenchCover } from './bench-cover';
 import { FAR_TOWN_SHIFT_CELLS } from './far-world';
 import { BENCH_COVER, LIGHT_CHECK_CAMERAS } from './lighting-cameras';
@@ -178,7 +179,7 @@ describe('the bench cover', () => {
       expect(y * M).toBeGreaterThan(1.5);
     }
     const ids = PICTURES.filter((q) => q.kind === 'world' && q.run === 'cover').map((q) => [q.id, q.kind === 'world' ? q.camera : '']);
-    expect(ids).toEqual([['L25', 'cover-meadow'], ['L26', 'cover-reeds']]);
+    expect(ids).toEqual([['L25', 'cover-meadow'], ['L26', 'cover-reeds'], ['L27', 'cover-stand-near'], ['L28', 'cover-stand-far']]);
     expect(PICTURE_RUNS.cover).toEqual([]);
   });
 
@@ -270,5 +271,75 @@ describe('the bench cover', () => {
     }
     ms.sort((a, b) => a - b);
     process.stderr.write(`voxel cover bench: the bench meadow on the town, a chunk column in this thread: ms p50 ${ms[ms.length >> 1]!.toFixed(1)} min ${ms[0]!.toFixed(1)} max ${ms[ms.length - 1]!.toFixed(1)} (${n} points in the last)\n`);
+  });
+});
+
+describe('the bench stand', () => {
+  it('stands on an empty lot of the town (its house turned into a grid of its own), clear of the cover\'s road and pond, its cameras 6 m and 150 m off in clear air', () => {
+    const { i, j } = BENCH_STAND.lot;
+    const lot = lotOf(i, j, TOWN_SEED);
+    expect([lot.yaw !== 0, lot.pond, lot.fence]).toEqual([true, false, false]);
+    const x0 = (i * LOT - FAR_TOWN_SHIFT_CELLS) * M;
+    const z0 = (j * LOT - FAR_TOWN_SHIFT_CELLS) * M;
+    for (const o of BENCH_STAND.objects) {
+      // Inside the lot by 2 m or more (the largest crown's radius at its scale), on the ground's top.
+      expect(o.at[0] >= x0 + 2 && o.at[0] <= x0 + 18 && o.at[2] >= z0 + 2 && o.at[2] <= z0 + 18, `${o.model} at ${o.at}`).toBe(true);
+      expect(o.at[1]).toBe(0);
+    }
+    const s = town(-2, -1, -1, 0);
+    const v = { material: 0, role: 0, shape: 0, wetness: 0 };
+    // The ground under every object is the town's grass at 0 m, nothing above it.
+    for (const o of BENCH_STAND.objects) {
+      const [x, z] = [Math.floor(o.at[0] / M), Math.floor(o.at[2] / M)];
+      expect(s.voxelAt(x, -1, z, v).material, `${o.model} at ${o.at}`).toBe(MAT.grass);
+      for (let y = 0; y < 16; y++) expect(s.voxelAt(x, y, z, v).material, `${o.model} at ${o.at}, row ${y}`).toBe(0);
+    }
+    const near = LIGHT_CHECK_CAMERAS.find((c) => c.name === 'cover-stand-near')!;
+    const far = LIGHT_CHECK_CAMERAS.find((c) => c.name === 'cover-stand-far')!;
+    const tree = BENCH_STAND.objects[1]!;
+    expect(Math.hypot(near.eye[0] - tree.at[0], near.eye[2] - tree.at[2])).toBeCloseTo(6, 0);
+    const mid = [0, 2].map((a) => BENCH_STAND.objects.reduce((n, o) => n + o.at[a]!, 0) / BENCH_STAND.objects.length);
+    expect(Math.hypot(far.eye[0] - mid[0]!, far.eye[1], far.eye[2] - mid[1]!)).toBeGreaterThan(145);
+    expect(Math.hypot(far.eye[0] - mid[0]!, far.eye[1], far.eye[2] - mid[1]!)).toBeLessThan(155);
+    const [x, y, z] = near.eye.map((m) => Math.floor(m / M)) as [number, number, number];
+    for (let dy = -1; dy <= 1; dy++) expect(s.voxelAt(x, y + dy, z, v).material).toBe(0);
+  });
+
+  it('is placed through the commands (one import, its stamp materials, an object a createEntity, Static) and taken out by the undo, newest first, its files removed', async () => {
+    const dir = `${process.env['TMPDIR'] ?? '.'}/bench-stand-test-${process.pid}`;
+    const { mkdirSync, writeFileSync, rmSync, existsSync, readdirSync } = await import('node:fs');
+    mkdirSync(dir, { recursive: true });
+    const calls: string[] = [];
+    const made: Record<string, unknown>[] = [];
+    const api = {
+      projectDir: dir,
+      raw: (op: string, args: Record<string, unknown>) => {
+        calls.push(op);
+        if (op === 'importAssets') {
+          // The import writes each file's sidecar with the id it was given.
+          const folder = `${dir}/${String(args['folder'])}`;
+          for (const f of readdirSync(folder)) if (f.endsWith('.glb')) writeFileSync(`${folder}/${f}.tlasset`, JSON.stringify({ record: { assetId: `asset-${f.replace('.glb', '')}` } }));
+        }
+        if (op === 'createEntity') made.push(args);
+        return Promise.resolve({ ok: true });
+      },
+    };
+    const placed = await placeBenchStand(api, () => undefined);
+    expect(calls).toEqual(['importAssets', 'setMaterial', 'setMaterial', 'setMaterial', 'setAssetOptions', 'setAssetOptions', 'setAssetOptions', ...BENCH_STAND.objects.map(() => 'createEntity')]);
+    expect(made.every((a) => a['static'] === true && a['kind'] === 'model')).toBe(true);
+    expect(new Set(made.map((a) => (a['model'] as { asset: { assetId: string } }).asset.assetId))).toEqual(new Set(['asset-stand-tree', 'asset-stand-leafy', 'asset-stand-rock']));
+    expect(Object.values(placed.facts['models'] as Record<string, number>).every((n) => n > 1000)).toBe(true);
+    // Its stamp materials take voxel ids no cell of the bench's world uses (the town's water, 5, has no record).
+    for (const m of placed.facts['materials'] as Array<{ id: number }>) expect(Object.values(MAT)).not.toContain(m.id);
+    calls.length = 0;
+    await placed.undo();
+    expect(calls).toEqual(Array(BENCH_STAND.objects.length + 7).fill('undo'));
+    expect(existsSync(`${dir}/${BENCH_STAND_FOLDER}`)).toBe(false);
+    // A folder a stopped run left is refused before anything is written.
+    mkdirSync(`${dir}/${BENCH_STAND_FOLDER}`, { recursive: true });
+    calls.length = 0;
+    await expect(placeBenchStand(api, () => undefined)).rejects.toThrow(/there already/);
+    expect(calls).toEqual([]);
+    rmSync(dir, { recursive: true, force: true });
   });
 });

@@ -79,6 +79,8 @@ export function adapterDiagnostics(p: AdapterParts, frame: AdapterFrame): SceneA
   if (pressing.length > 0 || field?.live === true) d.interaction = { objects: pressing, ...(field !== undefined ? { field } : {}) };
   if (liveRenderer !== null && frame.drawn) d.frame = { drawCalls: frame.counts.drawCalls, triangles: frame.counts.triangles };
   if (!disposed) d.sceneGraph = p.graph.counts();
+  const stamped = p.entities.stampCut.counts;
+  if (!disposed && stamped.drawn + stamped.cut > 0) d.stampedModels = { ...stamped };
   return d;
 }
 

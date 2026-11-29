@@ -74,6 +74,20 @@ describe('B19 the M3 shared closure derives the v2 manifest from one capture', (
   });
 });
 
+describe('a model\'s stamp materials in a build', () => {
+  it('ship in its catalog entry and its asset facts, so the game knows which static objects its voxel worlds hold as prop cells', async () => {
+    const plain = syntheticV3();
+    const content = { ...(plain.content as Record<string, unknown>), assets: ((plain.content as { assets: Record<string, unknown>[] }).assets).map((a) => (a['kind'] === 'model' ? { ...a, voxelStamp: { solid: 7, cover: 8 } } : a)) };
+    const res = await buildContentClosureM3({ service: fakeService({ blobs: plain.blobs }), compiler: {} as never, projectId: CTX.projectId, revision: CTX.revision, capturedAt: CTX.capturedAt, scene: plain.scene, content: content as never });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const files = new Map(res.closure.contentFileArtifacts.map((f) => [f.path, f.bytes]));
+    const read = readRuntimeContentSync(res.closure.manifest, (p) => files.get(p) ?? null) as unknown as { assets: Record<string, unknown>[]; facts?: Record<string, unknown>[] };
+    expect(read.assets.find((a) => a['kind'] === 'model')?.['voxelStamp']).toEqual({ solid: 7, cover: 8 });
+    expect(read.facts?.find((f) => f['kind'] === 'model')?.['voxelStamp']).toEqual({ solid: 7, cover: 8 });
+  });
+});
+
 describe('the decoders a build ships', () => {
   it('come from the models\' import recipes: a Draco or KTX2/Basis model names its decoder', async () => {
     const plain = syntheticV3();
