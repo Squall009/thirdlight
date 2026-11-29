@@ -347,6 +347,45 @@ Each names its foundation (`voxel-engine.md` §6).
 - **Left for later items**: the walk's light stop reading `light.undrawn` (47p.5); the real `prop` row, the
   spec text and the derived version (47p.2).
 
+### 47p.2
+
+- **P1, the row** (`role-rows.ts` row 11, `record.ts` `VOXEL_ROLE.prop` = 11, `VOXEL_ROLE_COUNT` 12): 47p.1's test row
+  made real (`prop`: not drawn near, drawn far, stops light, walkers and collision `whole`, no regions, shape `cover`,
+  mip `far` at rank 10). Wetness refused as a gas's by a table predicate (`isDryRole`: a gas or a cover row) in
+  `heldWetness`, `checkVoxel`, `checkRecordValue` and the edit command's voxel; the errors name the row.
+- **P3, composition and files**: `composePropValue`, `strongerProp`, `isPropOverlayValue`, `checkPropOverlayValue`
+  (`@thirdlight/voxel` `prop-overlay.ts`); the manifest's `props: { regions }` (world grid after `regions`, a grid's in
+  its entry), parsed, written in order and left out where absent (`voxel-world-manifest.ts`, `propsFolder`), kept by a
+  command's save (`voxel-worlds.ts`); `openPropOverlay`, `writePropOverlay`, `checkPropOverlayStore` (workspace
+  `voxel-world-props.ts`). Nothing but tests writes an overlay (the writer is 47p.4).
+- **Derived 35 → 36.** A world without role 11 derives as before, measured: 47p.1's one-off digest file run on this
+  tree against 47p.1's `after.json`: with the version held at 35, 694 of 694 equal; at 36 the 680 that carry the
+  version differ by it alone. The existing stored-digest tests stayed green in the check.
+- **Lighting kept, one part stopped (D854).** The walk's coarse levels pass prop cells (47p.1) and the near sun heights
+  read the sky columns (no regions), so neither changes. The sun heights' far tops (`farBrickTops`) and the runtime
+  light walk's far nodes (`FarWalkNodes`) read the far bricks as drawn, a distance field with no role in it, which
+  P1b's far faces build from prop cells: no table read keeps a forest out of them. Nothing writes prop cells yet, so
+  no light changes today; once 47p.4 does, forests shade the far light unless the owner accepts it or a lighting
+  change builds those reads without props.
+- **Tests**: `role-traits-prop.test.ts` on the real row (the mock gone; 12 tests): the row and its answers, the
+  hand-built derive under three rule sets, mips (a crown at 1 m and 2 m, a one-cell trunk dropped), feeds, all 16
+  values; new: a prop value through the checks, codec and a stroke's voxel; composition on made cases (air, liquid,
+  gas, ground, a damaged wall, an opening, two props both ways); a stand of nine trees composed into the test town
+  (trunks whole, crowns at 9): no mesh, pieces, occupancy, regions with their sky columns or shader data changed in
+  any chunk round them, a box and a walk block in each whole cell, light by coverage, a walker on each trunk; the far
+  faces at ×2 and ×4 carry the crown's material only with the stand. `voxel-world-props.test.ts` (4, new, real files
+  and `VoxelWorlds`): both listings and the bytes round-trip, each overlay read in its lattice (grid id 3 in its
+  header), a command's save keeps them, a world written before reads and writes as before (format 2 too), malformed
+  listings, a ground cell and a file of another lattice refused. `role-traits.test.ts` (twelve roles, prop's
+  refusals on the real row) and `gas.test.ts` (count 12) follow the row. **Broken on purpose, each once**: a prop
+  holding wetness: 1 red; a prop taking a body's cell: 1 red; the higher material winning: 1 red; any value an
+  overlay value: 2 red; the row stopping no light: 3 red; far faces skipping prop cells: 1 red; `props` not written:
+  2 red; a save dropping a grid's `props`: 1 red; the listing not parsed: 1 red; an overlay not checked when read:
+  1 red; `props` written for every world: 1 red. Restored after each.
+- **Gate**: generators by hand (no change), `npm run build` (88 s, then 24 s after the docs), `npm run lint` (98 s),
+  `node tools/check-docs.mjs`, green; `tools/gate.sh check` 263 s GREEN at 1b28b374 (unit 992 files, boot 5), the
+  one check for 47p.1 and 47p.2. Test time 263 s.
+
 
 ## 10. Questions (at most five; each default stands if not answered)
 
