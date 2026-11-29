@@ -132,6 +132,25 @@ export function tableHasPlants(t: VoxelCoverTable): boolean {
 }
 
 /**
+ * The voxel material ids whose large plants two tables decide differently: a material whose dressing's large species
+ * (with their places in the dressing's list, which the candidate keys name) differ, or that names another dressing
+ * with large species. A table edit touching no large species (a cover species, a material naming a dressing with none
+ * before and after) changes none, and no tile is made again for it. Ascending.
+ */
+export function changedLargeMaterials(before: VoxelCoverTable, after: VoxelCoverTable): number[] {
+  const sig = (t: VoxelCoverTable): Map<number, string> => {
+    const byDressing = t.dressings.map((d) => {
+      const large = d.species.flatMap((s, i) => (s.class === 'large' ? [[i, s]] : []));
+      return large.length === 0 ? null : JSON.stringify([d.dressingId, large]);
+    });
+    return new Map(t.materials.flatMap(([m, i]) => (byDressing[i] == null ? [] : [[m, byDressing[i]!] as const])));
+  };
+  const a = sig(before);
+  const b = sig(after);
+  return [...new Set([...a.keys(), ...b.keys()])].filter((m) => a.get(m) !== b.get(m)).sort((x, y) => x - y);
+}
+
+/**
  * Metres past a changed cell within which a plant may be decided otherwise: the largest large species' spacing (a
  * candidate's neighbours) and the surface fields' own reach (slope and the two distances), a cell more for the
  * neighbour's slope.

@@ -1,0 +1,79 @@
+/**
+ * What a change of the large table makes again, and what a candidate reads:
+ * the materials whose large plants two tables decide otherwise (none for a
+ * cover-only edit or a material whose dressing has no large species before
+ * and after), and a candidate on ground its species does not grow on reading
+ * its surface from the top down and no row under it (counted on a made
+ * source, never timed).
+ */
+import { describe, expect, it } from 'vitest';
+import { dressingRule, recordValue, SHAPE_FULL, VOXEL_ROLE } from '@thirdlight/voxel';
+import { changedLargeMaterials } from './large-plants';
+import { voxelPointScatterSurface, type PointSurfaceSource, type VoxelCoverTable } from './voxel-dressing-source';
+import type { DressingSpecies } from './dressing';
+
+const TREE: DressingSpecies = { model: 'tree', class: 'large', density: 0.02, spacing: 6, scale: [0.5, 1.5] };
+const GRASS: DressingSpecies = { model: 'grass', class: 'cover', density: 4 };
+const table = (woods: DressingSpecies[], meadow: DressingSpecies[] = [GRASS], materials: Array<[number, number]> = [[3, 1], [4, 0]]): VoxelCoverTable => ({
+  dressings: [{ dressingId: 'meadow', species: meadow }, { dressingId: 'woods', species: woods }],
+  materials,
+});
+
+describe('the materials a large table change makes again', () => {
+  it('names none for a cover-only edit, nor for a material whose dressing holds no large species before and after', () => {
+    const a = table([GRASS, TREE]);
+    expect(changedLargeMaterials(a, a)).toEqual([]);
+    // The meadow's cover made denser; the woods' cover changed after its tree: the tree's key and rule stand.
+    expect(changedLargeMaterials(a, table([{ ...GRASS, density: 9 }, TREE], [{ ...GRASS, density: 1 }]))).toEqual([]);
+    expect(changedLargeMaterials(a, table([GRASS, TREE, { model: 'flower', class: 'cover', density: 2 }]))).toEqual([]);
+    // A material moved from one dressing with no large species to another with none.
+    expect(changedLargeMaterials(table([TREE], [GRASS], [[3, 1], [5, 0]]), table([TREE], [GRASS], [[3, 1], [5, 0], [6, 0]]))).toEqual([]);
+  });
+
+  it('names the materials of a changed large species, of a species that moved in its list, and of a dressing named or left', () => {
+    const a = table([TREE]);
+    expect(changedLargeMaterials(a, table([{ ...TREE, density: 0.01 }]))).toEqual([3]);
+    // A cover species put in front of the tree changes the tree's place in the list, which its plants' keys name.
+    expect(changedLargeMaterials(a, table([GRASS, TREE]))).toEqual([3]);
+    // Material 4 now names the woods: only its ground grows otherwise.
+    expect(changedLargeMaterials(a, table([TREE], [GRASS], [[3, 1], [4, 1]]))).toEqual([4]);
+    expect(changedLargeMaterials(a, table([TREE], [GRASS], [[4, 0]]))).toEqual([3]);
+  });
+});
+
+/** A made world 64 rows tall: stone (not grown on) under x < 8, grass (grown on) beside, the ground's top at row 39. */
+function source(reads: Array<[number, number, number]>): PointSurfaceSource {
+  const ground = (x: number): number => recordValue(x < 8 ? 10 : 3, VOXEL_ROLE.terrain, SHAPE_FULL, 0);
+  return {
+    cellM: 0.5,
+    value: (x, y, z) => {
+      reads.push([x, y, z]);
+      return y <= 39 && y >= 0 ? ground(x) : 0;
+    },
+    top: () => 63,
+    bottom: () => 0,
+  };
+}
+
+describe('what a candidate reads', () => {
+  const species = { rule: dressingRule(undefined), seed: 7, grows: (m: number) => m === 3 };
+
+  it('on ground its species does not grow on, its own column from the top down to its surface and no row under it', () => {
+    const reads: Array<[number, number, number]> = [];
+    const g = voxelPointScatterSurface(source(reads), species).at(1.25, 1.25);
+    expect(g).not.toBeNull();
+    expect(g!.layer(0)).toBe(0);
+    expect(reads.every(([x, , z]) => x === 2 && z === 2), 'another column read').toBe(true);
+    expect(Math.min(...reads.map((r) => r[1])), 'a row under the surface read').toBe(39);
+    // Rows 64 … 39 down to the surface, then the surface's value and the cell over it.
+    expect(reads.length).toBe(28);
+  });
+
+  it('on ground it grows on, the cells round it its fields need', () => {
+    const reads: Array<[number, number, number]> = [];
+    const g = voxelPointScatterSurface(source(reads), species).at(10.25, 1.25);
+    expect(g!.layer(0)).toBe(1);
+    expect(new Set(reads.map(([x, , z]) => `${x},${z}`)).size).toBeGreaterThan(1);
+    expect(reads.length).toBeGreaterThan(28);
+  });
+});

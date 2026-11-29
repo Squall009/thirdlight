@@ -264,6 +264,18 @@ export function surfaceTop(t: SurfaceTable, x: number, z: number): number {
   return e === t.start[c]! ? SURFACE_NO_ROW : t.rows[e - 1]!;
 }
 
+/**
+ * A column's highest surface row read from the top down (`value(y)` for rows `lo … hi`): the highest cell drawn as a
+ * body, which {@link surfaceTop} gives for the same cells, read without the rows under it. {@link SURFACE_NO_ROW}: none.
+ */
+export function surfaceTopDown(value: (y: number) => number, lo: number, hi: number): number {
+  for (let y = hi; y >= lo; y--) {
+    const v = value(y);
+    if (v !== 0 && isBody(v)) return y;
+  }
+  return SURFACE_NO_ROW;
+}
+
 /** A column's surface rows (box rows, ascending): what a consumer asks {@link surfaceFieldsOf} of, each storey in turn. */
 export function surfaceRows(t: SurfaceTable, x: number, z: number): Int32Array {
   const c = x * t.cells.sz + z;

@@ -59,7 +59,7 @@ import {
   surfacePointOut,
   surfaceRows,
   surfaceTable,
-  surfaceTop,
+  surfaceTopDown,
   SURFACE_NO_ROW,
   valueMaterial,
   valueRole,
@@ -267,15 +267,16 @@ export function voxelPointScatterSurface(src: PointSurfaceSource, species: Voxel
   const known = new Map<string, ScatterGround | null>();
   const out = surfacePointOut();
   const n: number[] = [0, 1, 0];
-  /** The highest surface row of column (cx, cz), or null. */
+  /**
+   * The highest surface row of column (cx, cz), or null: read from the top down, so a candidate learns its surface's
+   * material before any row under it is read (most candidates stand on ground their species does not grow on).
+   */
   const topRow = (cx: number, cz: number): number | null => {
     const lo = src.bottom(cx, cz);
     const hi = src.top(cx, cz) + 1;
     if (hi < lo) return null;
-    const values = new Uint32Array(hi - lo + 1);
-    for (let y = lo; y <= hi; y++) values[y - lo] = src.value(cx, y, cz);
-    const r = surfaceTop(surfaceTable({ sx: 1, sy: values.length, sz: 1, ox: cx, oy: lo, oz: cz, cellM, values }), 0, 0);
-    return r === SURFACE_NO_ROW ? null : lo + r;
+    const r = surfaceTopDown((y) => src.value(cx, y, cz), lo, hi);
+    return r === SURFACE_NO_ROW ? null : r;
   };
   const answer = (x: number, z: number): ScatterGround | null => {
     const cx = Math.floor(x / cellM);

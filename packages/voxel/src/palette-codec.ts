@@ -381,6 +381,20 @@ export function decodePaletteImage(bytes: Uint8Array, img: ChunkImage, upgrades:
   return h;
 }
 
+/**
+ * The material ids a world chunk's bytes hold, read from its palette alone (no cell is decoded, no body checksum
+ * read: a region read already checks the stored bytes against its table): lifted bytes. Ascending, each once.
+ */
+export function paletteMaterials(bytes: Uint8Array): number[] {
+  if (bytes.length < HEADER || bytes[0] !== MAGIC0 || bytes[1] !== MAGIC1 || bytes[2] !== PALETTE_CODEC_VERSION) throw new RangeError('palette chunk bytes: not a world chunk of this version');
+  const r = new Reader(bytes, HEADER);
+  if (BODY_NAMES[(bytes[3]! >>> BODY_SHIFT) & 3] === 'uniform') return [r.u16()];
+  const count = r.u16() + 1;
+  const out = new Set<number>();
+  for (let e = 0; e < count; e++) out.add(r.u16());
+  return [...out].sort((a, b) => a - b);
+}
+
 /** A palette of one entry that every cell uses. */
 export function singleEntry(p: PlaneImage, value: number, n: number): void {
   p.count = 1;

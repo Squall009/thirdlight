@@ -8,8 +8,10 @@
  * caused it.
  *
  * **What makes a tile again**: a change of the large species the worlds'
- * materials grow (a dressing's large species, a material's dressing): every
- * tile of every world; a stroke, a structure written, moved or deleted, a
+ * materials grow (a dressing's large species, a material's dressing): the
+ * tiles where a changed material lies, grown by the reach (plant-materials.ts:
+ * from the region files' palettes), and none for a change that touches no
+ * large species; a stroke, a structure written, moved or deleted, a
  * spline's, water's or fog's write, and a hand-placed object stamped, moved
  * or taken away: the tiles its world cells meet once grown by the plants'
  * reach (`plantReachM`: the largest large spacing and the fields' own reach).
@@ -17,10 +19,11 @@
  * the overrides together.
  */
 import { join } from 'node:path';
-import { type effectivePlants, largePlantTable, plantReachM, plantTilesOfRect, PLANT_TILE_M, structurePlacements, tableHasPlants, type PlacedPlant } from '@thirdlight/project-model';
+import { changedLargeMaterials, type effectivePlants, largePlantTable, plantReachM, plantTilesOfRect, PLANT_TILE_M, structurePlacements, tableHasPlants, type PlacedPlant } from '@thirdlight/project-model';
 import { chunkGrid, createDenseChunk, denseRecordAt, isCoverRole, resamplePropStampInto, roleBlocksAt, SHAPE_FULL, valueRole, valueShape, VOXEL_SIZE_M, WORLD_GRID_ID, type CellBox, type ChunkEdge, type ChunkGrid } from '@thirdlight/voxel';
 import type { WorkspaceService } from './types';
 import { projectRecords, scenesWorlds, type ProjectRecords, type PropRecordSource } from './prop-commands';
+import { tilesOfMaterials } from './plant-materials';
 import { propPlacements, type PropPlacement } from './voxel-props';
 import { inThreadPlantTiles, plantTileFile, readPlantLists, worldPlants, worldPlantTiles, writePlantTile, type PlantTileResult, type PlantTileTask } from './voxel-plants';
 import { readVoxelWorldManifest, VOXEL_WORLDS_FOLDER } from './voxel-world-manifest';
@@ -125,10 +128,12 @@ export class PlantFollow {
    */
   async regenerate(projectId: string, before: ProjectRecords, after: ProjectRecords, boxes: PlantBoxes): Promise<PlantReport[]> {
     const table = largePlantTable(after.content as Parameters<typeof largePlantTable>[0]);
-    const all = JSON.stringify(largePlantTable(before.content as Parameters<typeof largePlantTable>[0])) !== JSON.stringify(table);
+    const was0 = largePlantTable(before.content as Parameters<typeof largePlantTable>[0]);
+    // The materials whose large plants the step's tables decide otherwise: their ground's tiles are made again.
+    const regrown = changedLargeMaterials(was0, table);
     const grows = tableHasPlants(table);
-    if (!all && !grows) return [];
-    const reach = plantReachM(table);
+    if (regrown.length === 0 && !grows) return [];
+    const reach = Math.max(plantReachM(table), plantReachM(was0));
     const reports: PlantReport[] = [];
     const was = this.source.records(projectId, before);
     const now = this.source.records(projectId, after);
@@ -145,16 +150,15 @@ export class PlantFollow {
       const grid = chunkGrid(edge);
       const hand = [...(await propPlacements(now, world, false)).values()];
       const changed = [...(boxes.get(world) ?? []), ...changedBoxes(await propPlacements(was, world, false), new Map(hand.map((p) => [p.entityId, p])))].filter((b) => !isEmpty(b));
-      if (!all && changed.length === 0) continue;
+      if (regrown.length === 0 && changed.length === 0) continue;
       const grids = structurePlacements(after.scenes).get(world) ?? [];
       const stored = [...readPlantLists(dir).values()].map((l) => l.tile);
       const known = new Map([...worldPlantTiles(dir, grids), ...stored].map((t) => [`${t[0]},${t[1]}`, t] as const));
       const due = new Map<string, readonly [number, number]>();
-      if (all) for (const [k, t] of known) due.set(k, t);
-      else {
-        const m = VOXEL_SIZE_M;
-        for (const b of changed) for (const t of plantTilesOfRect(b.minX * m, b.minZ * m, (b.maxX + 1) * m, (b.maxZ + 1) * m, reach)) if (known.has(`${t[0]},${t[1]}`)) due.set(`${t[0]},${t[1]}`, t);
-      }
+      const m = VOXEL_SIZE_M;
+      const meets = [...tilesOfMaterials(dir, grids, regrown, reach)];
+      for (const b of changed) meets.push(...plantTilesOfRect(b.minX * m, b.minZ * m, (b.maxX + 1) * m, (b.maxZ + 1) * m, reach));
+      for (const t of meets) if (known.has(`${t[0]},${t[1]}`)) due.set(`${t[0]},${t[1]}`, t);
       if (due.size === 0) continue;
       const tiles = [...due.values()].sort((a, b) => a[1] - b[1] || a[0] - b[0]);
       const written: string[] = [];

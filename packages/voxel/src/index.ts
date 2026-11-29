@@ -124,7 +124,7 @@ export { MAX_PALETTE, packedWidth } from './packed-width';
 export { BRICK_CELLS, BRICK_EDGE, BrickLayout, brickOrder, bricksPerChunk, brickUniform } from './brick-layout';
 export { createPlaneImage, PalettePlane, type PlaneImage } from './palette-plane';
 export { createChunkImage, imageIsUniform, imageToCells, planesImageFromCells, recordImageFromCells, uniformImageValue, type ChunkImage, type PaletteKind } from './palette-image';
-export { CHUNK_CODEC_UPGRADES, decodePaletteImage, encodePaletteImage, liftChunkBytes, PALETTE_CODEC_VERSION, readPaletteHeader, type PaletteCodecHeader } from './palette-codec';
+export { CHUNK_CODEC_UPGRADES, decodePaletteImage, encodePaletteImage, liftChunkBytes, PALETTE_CODEC_VERSION, paletteMaterials, readPaletteHeader, type PaletteCodecHeader } from './palette-codec';
 export { decodeMeasuredImage, encodeMeasuredImage, readMeasuredHeader } from './palette-codec-measure';
 export { liftVersion, type UpgradeStep } from './format-upgrade';
 export { PlanesChunk, RecordChunk, type PaletteChunk } from './palette-chunk';
@@ -270,6 +270,7 @@ export {
   surfacePointOut,
   surfaceRows,
   surfaceRowUnder,
+  surfaceTopDown,
   surfaceTable,
   surfaceTop,
   surfaceWallRows,

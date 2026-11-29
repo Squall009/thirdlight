@@ -418,6 +418,11 @@ export class FarWorldSource implements FarSource {
     return out;
   }
 
+  /** Each placed grid's id and the box of world chunks its turned box touches (inclusive). */
+  placedGridBoxes(): Array<{ readonly gridId: number; readonly lo: readonly number[]; readonly hi: readonly number[] }> {
+    return this.placed.map((g) => ({ gridId: g.frame.gridId, lo: g.chunks.lo, hi: g.chunks.hi }));
+  }
+
   /** The world chunks each placed grid's turned box touches, every one listed once. */
   placedChunks(): Array<readonly [number, number, number]> {
     const out = new Map<string, readonly [number, number, number]>();

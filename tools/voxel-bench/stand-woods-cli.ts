@@ -6,9 +6,9 @@
  * that instance; the large-plant set grows its trees there, stamped into the overlay and drawn as stored copies, never
  * scene objects. Picture L27 shows them beside the stand's hand-placed trees.
  *
- * **Why apart from the cover run**: a change of what the worlds' materials grow makes every plant tile of every world
- * again, so naming the dressing on the 8 km town makes its tiles again for minutes, more than a picture run's
- * steps may wait. `place` waits for it in a call of its own; `remove` paints the patch back to grass and deletes
+ * **Why apart from the cover run**: the cover run's steps wait a bounded time, and naming the dressing reads where
+ * the town's materials lie (every region file's palettes, once a backend) before the paint grows the patch's tiles.
+ * `place` waits for it in a call of its own; `remove` paints the patch back to grass and deletes
  * what `place` made (a table with no large species writes no tile job), each a command of its own, newest first. The
  * far cache is read at the end of each so the backend builds what changed before it is stopped.
  *
@@ -90,7 +90,7 @@ async function main(): Promise<void> {
     for (const m of W.stamp) await command('setMaterial', { material: stampMaterialRecord(m.materialId, m.name, m.id, m.colour) });
     await command('setAssetOptions', { assetId: tree, voxelStamp: { solid: W.stamp[0]!.id, cover: W.stamp[1]!.id } });
     await command('setDressing', { dressing: { dressingFormat: 1, dressingId: W.dressing, name: 'Bench woods', species: [{ model: tree, ...W.species, scale: [...W.species.scale] }] } });
-    say(`tree ${tree} imported, its stamp materials and the dressing set; naming it on the town's grass (every tile made again)`);
+    say(`tree ${tree} imported, its stamp materials and the dressing set; naming it on an instance of the town's grass`);
     const m = await command('setMaterial', { material: { materialId: W.material.materialId, name: W.material.name, shader: 'standard', params: {}, textures: {}, instanceOf: W.material.instanceOf, voxel: { id: W.material.id, dressing: W.dressing } } });
     const table = ((m['plants'] as Array<{ tiles: number; ms: number }> | undefined) ?? [])[0];
     say(`the material named: ${table?.tiles ?? 0} tiles made again in ${Math.round(table?.ms ?? 0)} ms`);
