@@ -6,7 +6,8 @@
  * stamps at its own size (the stamp's sapling check, run through the set:
  * whole cells against the 1× stamp's within the edge allowance, the trunk
  * whole in every row); hand-placed props' whole cells keep a plant off;
- * the spacing keeps the plants apart.
+ * the spacing keeps the plants apart. The world is a square of ground round
+ * the corner where four tiles meet, so every tile holds plants near its edges.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -23,8 +24,9 @@ import { loadAreaCached } from './world-cache';
 import { MAT } from './world-kit';
 import { plainWorld } from './worlds';
 
-const SIDE = 1024; // cells: 512 m, two tiles a side
-const TREE: DressingSpecies = { model: 'tree', class: 'large', density: 0.004, spacing: 9, scale: [0.5, 1.5], yaw: 360 };
+/** The ground (cells): a square of the plain world 128 m a side round the corner where four tiles meet (256 m, 256 m). */
+const AREA = { lo: 384, hi: 640 };
+const TREE: DressingSpecies = { model: 'tree', class: 'large', density: 0.02, spacing: 6, scale: [0.5, 1.5], yaw: 360 };
 const table = (species: DressingSpecies = TREE): VoxelCoverTable => ({ dressings: [{ dressingId: 'woods', species: [{ model: 'grass', class: 'cover', density: 2 }, species] }], materials: [[MAT.grass, 0]] });
 const TILES: Array<[number, number]> = [[0, 0], [1, 0], [0, 1], [1, 1]];
 
@@ -37,7 +39,7 @@ beforeAll(() => {
   base = mkdtempSync(join(REPO, 'dist', 'voxel-bench', 'large-plants-'));
   worldDir = join(base, 'world');
   const store = createWorldStore(grid);
-  loadAreaCached(plainWorld({ footprint: SIDE }).grids[0]!, store, 0, 0, SIDE, SIDE);
+  loadAreaCached(plainWorld({ footprint: 1024 }).grids[0]!, store, AREA.lo, AREA.lo, AREA.hi, AREA.hi);
   writeVoxelWorld(worldDir, { worldId: '0a1b2c3d4e5f60718293a4b5c6d7e8f9', edge: 32, layout: 'stacked', footprint: 512 }, store);
 }, 120_000);
 
@@ -52,7 +54,7 @@ describe('the large-plant set', () => {
       expect(Buffer.from(back[i]!.bytes!).equals(Buffer.from(forward[i]!.bytes!)), `tile ${TILES[i]} in reverse order`).toBe(true);
     }
     const counts = forward.map((r) => r.plants);
-    console.info(`[plants] 2 × 2 tiles of 256 m: ${counts.join(', ')} plants; ${forward.map((r) => r.ms.toFixed(0)).join(', ')} ms`);
+    console.info(`[plants] 2 × 2 tiles of 256 m, a 64 m square of ground in each: ${counts.join(', ')} plants; ${forward.map((r) => r.ms.toFixed(0)).join(', ')} ms`);
     // Each tile holds only its own candidates; together no two plants are closer than the spacing.
     const all = forward.flatMap((r, i) => plantsOf(r.bytes).map((p) => ({ p, tile: TILES[i]! })));
     for (const { p, tile } of all) {
@@ -92,7 +94,7 @@ describe('the large-plant set', () => {
 
   it('gives each plant a size and a turn of its species\' ranges, and each stamps at its own size', () => {
     const plants = plantsOf(plantTileJob(task([0, 0])).bytes);
-    expect(plants.length).toBeGreaterThan(50);
+    expect(plants.length).toBeGreaterThan(30);
     const scales = plants.map((p) => p.scale);
     expect(Math.min(...scales)).toBeGreaterThanOrEqual(0.5);
     expect(Math.max(...scales)).toBeLessThanOrEqual(1.5);

@@ -1,0 +1,321 @@
+/**
+ * The large-plant set through the commands, against a real backend over
+ * HTTP with a project, its tree model and its voxel world on disk: a
+ * dressing's large species named by a material grows plants on that ground,
+ * a list a 256 m tile, each plant stamped into the world's prop overlay at
+ * its own size; a paint under the species' reach makes its tiles again and
+ * writes only those whose list changed, a stroke far off moves nothing; a
+ * moved plant stays moved after a regeneration elsewhere and its cells go
+ * with it; erase, move, add and restore are a step each, their undo and
+ * redo giving the files' hashes back; a plant whose candidate is gone is a
+ * misfit, kept and reported; no plant is a scene object.
+ */
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { createTestBackend, testTempBase } from '@thirdlight/backend/testing';
+import type { Backend } from '@thirdlight/backend/services';
+import { decodePlantTile, plantKey, type LargePlant } from '@thirdlight/project-model';
+import { chunkGrid, chunkOfKey, createDenseChunk, createWorldStore, denseValue, exportOrAir, isCoverRole, SHAPE_FULL, valueMaterial, valueRole, valueShape, VOXEL_ROLE } from '@thirdlight/voxel';
+import { openPropOverlay, readVoxelWorldManifest, writeVoxelWorld } from '@thirdlight/workspace';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { testTreeGlb } from '../../../tools/voxel-bench/prop-stamp-models';
+import { cellsOf, placeAt, stampOf, wholeOf } from '../../../tools/voxel-bench/prop-world';
+import { putVoxel } from '../../../tools/voxel-bench/scenes';
+import { commandEnvelope } from '../../support/commands';
+
+const ORIGIN = 'http://127.0.0.1:8531';
+const TOKEN = 'plants-token';
+const PROJECT = 'plants';
+const WORLD = 'forest';
+const WORLD_ID = '2a3b4c5d6e7f80918293a4b5c6d7e8f9';
+const grid = chunkGrid(32);
+const M = 0.5;
+const GRASS = 3;
+const HEATH = 4;
+const STONE = 10;
+/** The ground (cells): grass from 216 m to 300 m, stone on to 360 m, 40 m deep along z; its surface at 2 m. */
+const GROUND = { x0: 432, grassTo: 600, x1: 720, z0: 0, z1: 80, rows: 4 };
+const SURFACE_M = GROUND.rows * M;
+const WOODS = { dressingFormat: 1, dressingId: 'woods', name: 'Woods', species: [{ model: '', class: 'large', density: 0.02, spacing: 6, scale: [0.5, 1.5] }] };
+
+let root = '';
+let backend: Backend;
+let teardown: () => Promise<void>;
+let worldDir = '';
+let treeId = '';
+const TREE_STAMP = stampOf(testTreeGlb({ kind: 'dense' }));
+
+const base = (): string => `http://127.0.0.1:${backend.portAuthoring}`;
+const auth = { authorization: `Bearer ${TOKEN}` };
+const post = async (body: Record<string, unknown>): Promise<{ status: number; json: Record<string, unknown> }> => {
+  const r = await fetch(`${base()}/api/v1/projects/${PROJECT}/commands`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  return { status: r.status, json: (await r.json()) as Record<string, unknown> };
+};
+const query = async (op: string, args: Record<string, unknown> = {}): Promise<Record<string, unknown>> => (await post({ op, projectId: PROJECT, args })).json;
+const revision = async (): Promise<number> => (await query('queryProject'))['revision'] as number;
+const ok = async (op: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
+  const r = await post(commandEnvelope(op, PROJECT, await revision(), args, null));
+  expect(r.status, JSON.stringify(r.json).slice(0, 600)).toBe(200);
+  return r.json;
+};
+/** A voxel world op (a stroke or a plant override): the world keeps its own revision, none sent. */
+const voxel = async (op: string, args: Record<string, unknown>): Promise<{ status: number; json: Record<string, unknown> }> => post({ op, projectId: PROJECT, requestId: `req-${createHash('sha256').update(`${op}${Math.random()}`).digest('hex').slice(0, 32)}`, args: { world: WORLD, ...args } });
+const voxelOk = async (op: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
+  const r = await voxel(op, args);
+  expect(r.status, JSON.stringify(r.json).slice(0, 600)).toBe(200);
+  return r.json;
+};
+const lineStep = async (op: 'undo' | 'redo'): Promise<void> => {
+  const r = await post(commandEnvelope(op, PROJECT, await revision(), {}, null));
+  expect(r.status, JSON.stringify(r.json).slice(0, 400)).toBe(200);
+};
+const sha = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex');
+/** Every scene's objects as stored. */
+const sceneEntities = (): unknown[] => {
+  const captured = backend._test.service.readCapturedV3(PROJECT);
+  if (!captured.ok) throw new Error(captured.error.code);
+  return [captured.read.scene, ...(captured.read.scenes ?? [])].flatMap((sc) => (sc as { entities?: unknown[] }).entities ?? []);
+};
+
+/** The world folder's files (the manifest's lists in place of its bytes, whose revision moves with every write). */
+function folderState(): Record<string, string> {
+  const out: Record<string, string> = {};
+  const walk = (dir: string): void => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.name !== 'world.json') out[relative(worldDir, p)] = sha(readFileSync(p));
+    }
+  };
+  walk(worldDir);
+  const m = readVoxelWorldManifest(worldDir);
+  out['world.json:lists'] = JSON.stringify({ regions: m.regions, props: m.props ?? null, grids: m.grids });
+  return out;
+}
+const under = (s: Record<string, string>, folder: string): Record<string, string> => Object.fromEntries(Object.entries(s).filter(([k]) => k.startsWith(`${folder}/`)));
+
+/** The tiles' plants as their files hold them. */
+function lists(): Map<string, LargePlant[]> {
+  const dir = join(worldDir, 'plants');
+  const out = new Map<string, LargePlant[]>();
+  if (!existsSync(dir)) return out;
+  for (const f of readdirSync(dir)) if (f.startsWith('tile_')) out.set(f, [...decodePlantTile(new Uint8Array(readFileSync(join(dir, f)))).plants]);
+  return out;
+}
+const allPlants = (): LargePlant[] => [...lists().values()].flat();
+const keyOf = (p: LargePlant): string => plantKey(p.dressing, p.species, p.key);
+const overrides = (): Record<string, unknown> | null => (existsSync(join(worldDir, 'plants', 'overrides.json')) ? (JSON.parse(readFileSync(join(worldDir, 'plants', 'overrides.json'), 'utf8')) as Record<string, unknown>) : null);
+
+/** The world overlay's cells, world cell key → value (non-air only). */
+async function overlayCells(): Promise<Map<string, number>> {
+  const o = await openPropOverlay(worldDir, readVoxelWorldManifest(worldDir), 0);
+  const out = new Map<string, number>();
+  if (o === null) return out;
+  const cells = createDenseChunk(grid);
+  const e = grid.edge;
+  for (const key of o.store.chunkKeys()) {
+    const c = chunkOfKey(grid, key);
+    exportOrAir(o.store, c.cx, c.cy, c.cz, cells);
+    for (let x = 0; x < e; x++) for (let z = 0; z < e; z++) for (let y = 0; y < e; y++) {
+      const v = denseValue(cells, (((x << grid.shift) | z) << grid.shift) | y);
+      if (v !== 0) out.set(`${c.cx * e + x},${c.cy * e + y},${c.cz * e + z}`, v);
+    }
+  }
+  return out;
+}
+const isWhole = (v: number | undefined): boolean => v !== undefined && isCoverRole(valueRole(v)) && valueShape(v) === SHAPE_FULL;
+/** The overlay cell a plant's trunk stands in, a cell over its foot. */
+const trunkCell = (at: readonly number[]): string => `${Math.floor(at[0]! / M)},${Math.floor(at[1]! / M) + 1},${Math.floor(at[2]! / M)}`;
+
+/** A paint of the ground's top cells over a square of world metres. */
+const paint = (x: number, z: number, half: number, material: number) => voxelOk('editVoxels', { command: { v: 3, grid: 0, kind: 'fill', min: [Math.floor((x - half) / M), GROUND.rows - 1, Math.floor((z - half) / M)], max: [Math.floor((x + half) / M), GROUND.rows - 1, Math.floor((z + half) / M)], mode: 'paint', voxel: { material, wetness: 0 } } });
+type Report = { world: string; tiles: number; written: string[]; plants: number; misfits: string[]; ms: number };
+const reportOf = (j: Record<string, unknown>): Report => ((j['plants'] as Report[] | undefined) ?? [])[0]!;
+
+beforeAll(async () => {
+  root = mkdtempSync(join(testTempBase(), 'tl-large-plants-'));
+  const tb = await createTestBackend({ dataRoot: join(root, 'data'), authoringOrigin: ORIGIN, previewOrigin: 'http://127.0.0.1:8532', authoringOrigins: [ORIGIN], tokens: [{ token: TOKEN, scope: `authoring:${PROJECT}` }] });
+  backend = tb.backend;
+  teardown = tb.teardown;
+  expect(backend._test.service.createProject(PROJECT, 'Plants').ok).toBe(true);
+  const dir = backend._test.service.projectDir(PROJECT)!;
+  worldDir = join(dir, 'voxels', WORLD);
+  const s = createWorldStore(grid);
+  for (let x = GROUND.x0; x < GROUND.x1; x++) for (let z = GROUND.z0; z < GROUND.z1; z++) for (let y = 0; y < GROUND.rows; y++) putVoxel(s, x, y, z, x < GROUND.grassTo ? GRASS : STONE, VOXEL_ROLE.terrain);
+  writeVoxelWorld(worldDir, { worldId: WORLD_ID, edge: 32, layout: 'stacked', footprint: 512 }, s);
+  expect((await post(commandEnvelope('createEntity', PROJECT, await revision(), { sceneId: 'scene-main', kind: 'group', name: 'Forest', components: { voxelWorld: { world: WORLD } } }, null))).status).toBe(200);
+  mkdirSync(join(dir, 'assets', 'trees'), { recursive: true });
+  writeFileSync(join(dir, 'assets', 'trees', 'tree.glb'), testTreeGlb({ kind: 'dense' }));
+  await ok('importAssets', { folder: 'assets/trees' });
+  await (backend._test as unknown as { modelBricks: { idle(): Promise<void> } }).modelBricks.idle();
+  treeId = ((await query('queryAssets', { limit: 50, offset: 0 }))['assets'] as Array<{ assetId: string; kind: string }>).find((a) => a.kind === 'model')!.assetId;
+}, 120_000);
+
+afterAll(async () => {
+  await teardown();
+  rmSync(root, { recursive: true, force: true });
+}, 60_000);
+
+describe('the large-plant set through the commands', () => {
+  it('grows a material\'s large species as plants, a list a tile, each stamped at its own size; one undo takes them back', async () => {
+    await ok('setDressing', { dressing: { ...WOODS, species: [{ ...WOODS.species[0]!, model: treeId }] } });
+    // A dressing no material names grows nothing.
+    expect(lists().size).toBe(0);
+    const before = folderState();
+    const entities0 = sceneEntities();
+    const t0 = performance.now();
+    const made = await ok('setMaterial', { material: { materialId: 'grass', name: 'Grass', shader: 'standard', params: {}, textures: {}, voxel: { id: GRASS, use: 'terrain', dressing: 'woods' } } });
+    const r = reportOf(made);
+    console.info(`[plants] grown: ${r.plants} plants over ${r.tiles} tiles in ${r.ms.toFixed(0)} ms (command ${(performance.now() - t0).toFixed(0)} ms)`);
+    expect(r.written).toEqual(['tile_0_0.json', 'tile_1_0.json']);
+    const plants = allPlants();
+    expect(plants.length).toBe(r.plants);
+    expect(plants.length).toBeGreaterThan(20);
+    for (const p of plants) {
+      expect(p.at[0] / M).toBeLessThan(GROUND.grassTo);
+      expect(p.at[1]).toBe(SURFACE_M);
+    }
+    // Not scene objects: the scene holds the world's object alone.
+    expect(sceneEntities()).toEqual(entities0);
+    expect(JSON.stringify(sceneEntities())).not.toContain(treeId);
+    // The model's first stamp materials made, and every plant's trunk a whole prop cell of its solid material.
+    const stamp = ((await query('queryAssets', { limit: 50, offset: 0 }))['assets'] as Array<{ assetId: string; voxelStamp?: { solid: number } }>).find((a) => a.assetId === treeId)!.voxelStamp!;
+    const cells = await overlayCells();
+    for (const p of plants) {
+      const v = cells.get(trunkCell(p.at));
+      expect(isWhole(v), `plant ${keyOf(p)}`).toBe(true);
+      expect(valueMaterial(v!)).toBe(stamp.solid);
+    }
+    // Each at its own size: its whole cells are the stamp's resampled at its own place, turn and size.
+    const sizes = plants.map((p) => p.scale);
+    expect(Math.max(...sizes) - Math.min(...sizes)).toBeGreaterThan(0.5);
+    for (const p of plants.slice(0, 8)) {
+      const own = wholeOf(cellsOf(TREE_STAMP, placeAt([p.at[0], p.at[1], p.at[2]], p.yaw, p.scale))).map((w) => w.join(','));
+      const unit = wholeOf(cellsOf(TREE_STAMP, placeAt([p.at[0], p.at[1], p.at[2]], p.yaw, 1))).map((w) => w.join(','));
+      expect(own.every((k) => isWhole(cells.get(k))), `plant ${keyOf(p)} at ${p.scale}`).toBe(true);
+      if (Math.abs(p.scale - 1) > 0.25) expect(own.length === unit.length && own.every((k, i) => k === unit[i])).toBe(false);
+    }
+    const after = folderState();
+    await lineStep('undo');
+    expect(folderState()).toEqual(before);
+    await lineStep('redo');
+    expect(folderState()).toEqual(after);
+  }, 120_000);
+
+  it('makes again only the tiles a paint under the reach changes, and moves nothing for a stroke far off', async () => {
+    const s0 = folderState();
+    // Stone at 345 m: the grass ends at 300 m, past the reach (spacing 6 m and the fields' 8 m): tile (1, 0) made again, the same.
+    const far = await paint(345, 20, 2, STONE + 1);
+    expect(reportOf(far)).toMatchObject({ tiles: 1, written: [] });
+    const s1 = folderState();
+    expect(under(s1, 'plants')).toEqual(under(s0, 'plants'));
+    expect(under(s1, 'props')).toEqual(under(s0, 'props'));
+    // Heath over the grass at 225 m: tile (0, 0)'s plants there go, tile (1, 0) is not written.
+    const c0 = await overlayCells();
+    const near = await paint(225, 20, 4, HEATH);
+    expect(reportOf(near).written).toEqual(['tile_0_0.json']);
+    const s2 = folderState();
+    expect(s2['plants/tile_0_0.json']).not.toBe(s1['plants/tile_0_0.json']);
+    expect(s2['plants/tile_1_0.json']).toBe(s1['plants/tile_1_0.json']);
+    const c1 = await overlayCells();
+    const moved = [...new Set([...c0.keys(), ...c1.keys()])].filter((k) => c0.get(k) !== c1.get(k));
+    expect(moved.length).toBeGreaterThan(0);
+    // Only cells within the reach of the stroke changed (the reach, and a crown's 2.25 m round a plant).
+    for (const k of moved) expect(Math.abs(Number(k.split(',')[0]) * M - 225), k).toBeLessThan(4 + 15 + 3);
+    for (const p of lists().get('tile_0_0.json')!) expect(Math.abs(p.at[0] - 225) > 4.2 || Math.abs(p.at[2] - 20) > 4.2, `plant ${keyOf(p)} on the heath`).toBe(true);
+    // Its undo makes the tile again as it was.
+    for (const want of [s1, s0]) {
+      await lineStep('undo');
+      expect(under(folderState(), 'plants')).toEqual(under(want, 'plants'));
+      expect(under(folderState(), 'props')).toEqual(under(want, 'props'));
+    }
+  }, 120_000);
+
+  it('keeps a moved plant moved through a regeneration elsewhere, its cells with it; the move a step', async () => {
+    const s0 = folderState();
+    const p = lists().get('tile_1_0.json')!.find((q) => q.at[0] > 262 && q.at[0] < 294 && q.at[2] > 6 && q.at[2] < 34)!;
+    const to: [number, number, number] = [p.at[0] + 1.5, p.at[1], p.at[2] + 0.5];
+    await voxelOk('plantsMove', { plant: keyOf(p), at: to, yaw: 30, scale: 1.2 });
+    expect(overrides()).toMatchObject({ plantsFormat: 1, erased: [], moved: { [keyOf(p)]: { at: to, yaw: 30, scale: 1.2 } }, added: [] });
+    const cells = await overlayCells();
+    expect(isWhole(cells.get(trunkCell(to)))).toBe(true);
+    expect(cells.get(trunkCell(p.at))).toBeUndefined();
+    const s1 = folderState();
+    // A paint in the other tile: its list is made again; the moved plant stands where it was moved to.
+    const there = lists().get('tile_0_0.json')!.find((q) => q.at[0] < 240)!;
+    const elsewhere = await paint(there.at[0], there.at[2], 1, HEATH);
+    expect(reportOf(elsewhere).written).toEqual(['tile_0_0.json']);
+    const again = await overlayCells();
+    expect(isWhole(again.get(trunkCell(to)))).toBe(true);
+    expect(again.get(trunkCell(p.at))).toBeUndefined();
+    expect(folderState()['plants/overrides.json']).toBe(s1['plants/overrides.json']);
+    await lineStep('undo');
+    expect(folderState()).toEqual(s1);
+    await lineStep('undo');
+    expect(folderState()).toEqual(s0);
+    await lineStep('redo');
+    expect(folderState()).toEqual(s1);
+    await lineStep('undo');
+    expect(folderState()).toEqual(s0);
+  }, 120_000);
+
+  it('erases, adds and restores a plant, a step each, undo and redo giving the files\' hashes back', async () => {
+    const s0 = folderState();
+    const p = allPlants()[3]!;
+    const k = keyOf(p);
+    expect((await voxel('plantsErase', { plant: 'woods:0:99999,99999' })).json).toMatchObject({ ok: false, error: { code: 'plant_not_found' } });
+    await voxelOk('plantsErase', { plant: k });
+    const s1 = folderState();
+    expect((await overlayCells()).get(trunkCell(p.at))).toBeUndefined();
+    expect((await voxel('plantsErase', { plant: k })).json).toMatchObject({ ok: false, error: { code: 'no_change' } });
+    await lineStep('undo');
+    expect(folderState()).toEqual(s0);
+    await lineStep('redo');
+    expect(folderState()).toEqual(s1);
+    await voxelOk('plantsRestore', { plant: k });
+    expect(folderState()).toEqual(s0);
+    expect((await voxel('plantsRestore', { plant: k })).json).toMatchObject({ ok: false, error: { code: 'no_change' } });
+    await lineStep('undo');
+    expect(folderState()).toEqual(s1);
+    await lineStep('undo');
+    expect(folderState()).toEqual(s0);
+    // An added plant, on the stone where the rules put none.
+    const at: [number, number, number] = [330, SURFACE_M, 20];
+    await voxelOk('plantsAdd', { dressing: 'woods', species: 0, at, yaw: 90, scale: 1 });
+    const s2 = folderState();
+    expect(overrides()).toMatchObject({ added: [{ dressing: 'woods', species: 0, at, yaw: 90, scale: 1 }] });
+    expect(isWhole((await overlayCells()).get(trunkCell(at)))).toBe(true);
+    await voxelOk('plantsMove', { plant: '+0', at: [332, SURFACE_M, 20], yaw: 90, scale: 1 });
+    expect(isWhole((await overlayCells()).get(trunkCell([332, SURFACE_M, 20])))).toBe(true);
+    await lineStep('undo');
+    expect(folderState()).toEqual(s2);
+    await lineStep('undo');
+    expect(folderState()).toEqual(s0);
+    await lineStep('redo');
+    expect(folderState()).toEqual(s2);
+    await voxelOk('plantsErase', { plant: '+0' });
+    expect(folderState()).toEqual(s0);
+    await lineStep('undo');
+    await lineStep('undo');
+    expect(folderState()).toEqual(s0);
+  }, 120_000);
+
+  it('reports a plant whose candidate is gone as a misfit and keeps its override', async () => {
+    const s0 = folderState();
+    const p = lists().get('tile_0_0.json')!.find((q) => q.at[0] > 240 && q.at[0] < 252)!;
+    const k = keyOf(p);
+    await voxelOk('plantsErase', { plant: k });
+    // Its ground turned to heath: the candidate grows no more.
+    const r = reportOf(await paint(p.at[0], p.at[2], 0.25, HEATH));
+    expect(r.written).toEqual(['tile_0_0.json']);
+    expect(r.misfits).toEqual([k]);
+    expect(allPlants().some((q) => keyOf(q) === k)).toBe(false);
+    expect((overrides() as { erased: string[] }).erased).toEqual([k]);
+    // Kept, not dropped: undone, the candidate stands again under its erase.
+    await lineStep('undo');
+    expect(allPlants().some((q) => keyOf(q) === k)).toBe(true);
+    await lineStep('undo');
+    expect(folderState()).toEqual(s0);
+  }, 120_000);
+});
