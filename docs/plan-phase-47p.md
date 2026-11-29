@@ -152,7 +152,7 @@ Each names its foundation (`voxel-engine.md` §6).
 | 47p.6 | done 2026-11-29 (green with 47p.7): `plants/` tile lists by the scatter core through the voxel source read point by point (far cache worker threads; no overlay read, hand props' whole cells in), overrides `plantsErase`/`Move`/`Add`/`Restore` a step each, tiles made again in the step of what changed them, each plant a placement at its own size. 1 km²: 3,195 plants, 1.5 s. Results §9 |
 | 47p.7 | done 2026-11-29 (with 47p.6's check: 283 s GREEN): a species a stored copies set of the stored scatter (table rows, model LODs), cut at the detail reach by the stamped rule; plants route by tile, feed `plantTiles`, Play's read, export row `plants` (no override). L27 4 plants drawn, L28 4 cut; woods placed around the run (D857: 1,024 tiles in 311 s). Results §9 |
 | 47p.8 | done 2026-11-29: D857 fixed (tiles where a changed material lies, by region palettes; none for cover-only; candidates read top down: town 311 s → 12 s cold); Plants rail, Rules large why-not, card's large species, Stamp section (cell preview cut); Basic Kit tree, bush, rock with `_COL` and Woodland; E11. Results §9 |
-| 47p.9 | not started |
+| 47p.9 | fixes done 2026-11-29 (review's must-fix 1–5, D859 and D862 fixed, D858 refusal answered, D860/D861/D863 opened, woods placed by the cover run itself); phase run next. Results §9 |
 
 ## 7. How this phase is run
 
@@ -881,7 +881,7 @@ Each names its foundation (`voxel-engine.md` §6).
   tree's place (stamp red). Restored after each.
 - **Pictures** (`~/.cache/thirdlight-phase47p/work/47p.8/pictures-2/`, read in its `read.md`; `pictures --only
   E1,E2,E3,E4,E7,E8,E9,E10,E11`, 100 s, all settled): **E11** the yard's painted patch with two Basic Kit trees and
-  three bushes in view, grass and flowers round them, the card on Woodland with the tree species open (large,
+  four bushes grown (the route's six plants; the read's count), grass and flowers round them, the card on Woodland with the tree species open (large,
   0.012, spacing 7, scale 0.8–1.25); the raw `screen-large-plants-edited.png`: the left tree deleted by the Delete
   key (gone from the route) and a bush dragged 7.9 m toward the house, the rail saying "moved by hand", Restore
   enabled. Wrong: the Stand view group used to frame is selected, its gizmo over the stand; no rock grew on 224 m²;
@@ -892,6 +892,54 @@ Each names its foundation (`voxel-engine.md` §6).
 - **Unverified**: the Stamp section and the Rules rail's large lines in a browser (unit-tested only); Add on the rail
   with the real pointer; the kit's rock in the editor (none grew in E11); the plants at night, in wind, in Play and
   in an export's page with the kit's models; the tree's LOD switch distances.
+
+### 47p.9 — the close's fixes
+
+The review's must-fix list and its two fixable rows, before the one phase run (generators, build, lint and the docs
+check by hand; the touched unit files run; no `gate.sh check`, the phase run runs every unit test). Each new test was
+broken once against the code and went red.
+
+- **History comments** (`runtime/src/voxel-worlds.ts` `isStamped`, `large-plants.test.ts`, `picture-list.test.ts`,
+  `world-host-grids.test.ts`, `stamped-draw-cut.ts`'s "until the rings phase"): each says why, no item or phase.
+- **A refused overlay write** (`structure-commands.ts`): `commandProps` keeps the writer's refusal and the command's
+  answer ends `followed` with it (`{op: 'writeProps', ok: false, error}`), as a refused first-stamp command is
+  answered; the backend's `stepRevision` is the last follow-up that moved the revision. `voxel-worlds.ts`'s comment
+  says nothing puts the cells back. Test (`voxel-props.test.ts`): the overlay's folder made unwritable, a stamped rock
+  made: 200, its id, `followed`'s last entry `writeProps` not ok `write_failed`, no overlay file changed. Broken
+  (the refusal dropped as before): red, `followed` undefined. **D858** opened for the rest (no whole rebuild; an
+  undo, redo, stroke follow-up or re-import answers no refusal: their answers carry none, and a field is a stop).
+- **Copied constants**: the Plants rail's size field reads `DRESSING_LIMITS.scale`, its turn `DRESSING_LIMITS.yawMax`
+  (new, 360: the dressing's random turn and a plant's pose read it, so the dressing check, its canonical default and
+  `plantPoseError` lost their inline 360s); `prop-stamp-build.ts` steps cover by `PROP_STAMP_COVER_MASK`.
+- **"Own scale" made exact** (`tests/integration/voxel-world/large-plants.test.ts`): through the backend's plant
+  tiles, a lone plant (no other plant's resampled cells within its box) under 0.8 and one over 1.2 of the [0.5, 1.5]
+  species: the overlay's cells in its box equal the resampler's cells at its own place, turn and size, key for key
+  and shape and part for each; then a hand-placed tree at scale 0.6, turned 30°, the same. Broken: plants stamped
+  ×1.08 red (56 cells against 51 for a 0.52 plant), the old one-sided check still green; objects ×1.08 red (76
+  against 64).
+- **D859 fixed**: `propStampKey` moved to project-model (`model-stamp.ts`, with `PROP_STAMP_IMPORTER`); a build
+  (`content-closure.ts` `hasPropStamp`) ships `voxelStamp` only where the import cache holds the model's stamp (the
+  presence joins the catalog's key); one rule `isStampedModelRow` read by the game page's model rows and its worlds'
+  stamped models and by the Scene view's rows; the Scene view's keep-clear boxes by `isStampedObject` (its partial
+  copy gone; boundary: `project-model/model-stamp` a value subpath for the editor, its own commit). Tests: the closure
+  with a fake import cache (stamp held: shipped, row stamped; none: no `voxelStamp`, not stamped), and over HTTP a
+  48 × 20 × 48 m cliff whose stamp the import refuses, given stamp materials and placed Static beside the tree: the
+  export's facts hold the tree's `voxelStamp`, not the cliff's. Broken (shipped whenever set): both red. The Scene
+  view still reads the record's `voxelStamp` from the asset summaries: knowing the stamp exists there needs an
+  answer field (an owner stop): **D863** opened.
+- **D862 fixed**: the rail picks a plant whose own box (its species' model's recorded bounds at its size and turn, a
+  cell round it) stands over the point, the nearest by its foot (`plantCovers`; no box known: its foot's cell).
+  Test (`voxel-plants-tool.test.ts`): a tree at scale 3 picked 2.9 m off its foot, nothing at 3.8 m; a sapling at
+  0.5 not picked 1.5 m off, picked at 0.3 m. Broken (a fixed 2.5 m): red.
+- **The picture run self-contained**: `placeStandWoods` and `removeStandWoods` (bench-stand.ts) hold the
+  `stand-woods` logic; light-shots' cover run places the woods first (when a stand camera is in the run) and removes
+  them by their commands after every undo-taken part, the far cache read last (D845); `stand-woods-cli.ts` is the
+  by-hand form. Test (`bench-cover.test.ts`): the seven placing commands in order with their arguments, the removal's
+  six commands newest first then the far read, a left folder refused before any command, a refused step taking out
+  what was made. Broken (no far read): red. No pictures taken.
+- **Texts**: D857's closed row says the 12 s run made no tile; 47p.8's bush count is the read's (four);
+  `format-versions.md`'s runtime manifest row names a model row's `voxelStamp`.
+- **D-rows**: opened D858, D860, D861, D863; closed D859, D862.
 
 ## 10. Questions (at most five; each default stands if not answered)
 

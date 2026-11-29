@@ -249,7 +249,7 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 
 | Constant | Value | What it is |
 |---|---|---|
-| <a id="limit-dressing-limits"></a>`DRESSING_LIMITS` | `{"density":{"min":0.0001,"max":100},"spacingMax":100,"coverSpacingMax":8,"scale":{"min":0.01,"max":100},"slopeMax":90,"wetnessMax":7,"distanceMax":8,"noiseScaleMin":0.01,"noiseScaleMax":100000}` | Bounds of a dressing's values (dimensions of a value, not counts): the scatter rules' own where a field is one of theirs. |
+| <a id="limit-dressing-limits"></a>`DRESSING_LIMITS` | `{"density":{"min":0.0001,"max":100},"spacingMax":100,"coverSpacingMax":8,"scale":{"min":0.01,"max":100},"slopeMax":90,"yawMax":360,"wetnessMax":7,"distanceMax":8,"noiseScaleMin":0.01,"noiseScaleMax":100000}` | Bounds of a dressing's values (dimensions of a value, not counts): the scatter rules' own where a field is one of theirs. |
 
 <a id="limits-project-model--effect-graph-kinds"></a>
 ## `effect-graph-kinds.ts`
