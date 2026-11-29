@@ -148,7 +148,7 @@ Each names its foundation (`voxel-engine.md` §6).
 | 47p.2 | done 2026-11-29: row 11 `prop` (count 12, dry as a gas); `composePropValue`, `strongerProp`; manifest `props: {regions}` within format 3, world and grid entries (`props/`, `grid-<id>/props/`, prop values only), `voxel-world-props.ts`; derived 36; 694 digests equal but the version. Far sun tops and far light nodes read the prop bricks: stopped, D854. Results §9 |
 | 47p.3 | done 2026-11-29: stamp v1 made per model file after import into the import cache by digest (never in project files or exports; workspace `prop-stamps.ts`); `buildPropStamp` (cover by fill and card alpha, solid from `_COL` by touch); one resampler `prop-stamp.ts` (whole by box overlap, else mean of 4³). Thin trunk, sapling, sweep, crowns, worker proven. Results §9 |
 | 47p.4 | done 2026-11-29: writer `voxel-props.ts` (a stamped object into the world's or its structure grid's overlay by its middle, written again from the records after every command, undo, redo and re-import; no undo record); first stamp's two materials in one undo step; one composition for Scene view, Play, far build; export flattened. 8 HTTP tests, each broken once. Results §9 |
-| 47p.5 | not started |
+| 47p.5 | done 2026-11-29: level 0's light stop reads undrawn prop cells by coverage (GPU pages too); a grid's stamp takes a table's coverage, no class; cover off whole prop cells; stamped objects leave the lit props and keep-clear boxes; models cut at the detail reach (`stamped-draw-cut.ts`); a build ships `voxelStamp`; L27, L28; D855, D856. Results §9 |
 | 47p.6 | not started |
 | 47p.7 | not started |
 | 47p.8 | not started |
@@ -305,6 +305,25 @@ Each names its foundation (`voxel-engine.md` §6).
   object in an export. (9) **An export's flattened regions** are written into `cache/voxel-flat/<world>/`. (10) **The
   command for P4's field** is `setAssetOptions` `voxelStamp` (null clears it). (11) A transform the resampler refuses
   (a zero scale) stamps nothing.
+
+- **2026-11-29 — 47p.5, defaults chosen, owner to confirm** (item agent): (1) **How the running world knows a stamped
+  object**: P5's rule (`isStampedObject`) and its model's `voxelStamp` (set on its first stamp): the worlds' ports name
+  the build's stamped models (`stampedModels`, from the asset facts, which now copy the catalog entry's `voxelStamp`:
+  P4's field where the simulation reads assets from its first step), the adapter's model rows say `stamped`, and the
+  Scene view reads `voxelStamp` from `queryAssets`' summary (echoed as `lod` and `occluder` are). No field is new; a
+  model whose stamp could not be made has no `voxelStamp` and stays a lit prop. (2) **The draw cut's reach** is the
+  world's level-0 ring as its streamer resolves it at the page's quality level (`worldLevelRings`: the level-0
+  distance, never inside the collision ring), measured across the ground from the camera to the object's origin; only
+  the entity's own drawables leave (its children and lights stay); objects of a scene naming one voxel world only,
+  spawned objects never (the overlay never stamps them). (3) **The light stop reads undrawn cells at level 0 only**;
+  the solid stop (picks, `raycast` solid) reads none, as they occupy nothing drawn. (4) **A grid's stamp** adds a cover
+  cell's coverage to the world cell's light byte under every rule (the share rule with its stopping samples; a
+  conservative rule's byte, 0 or 255, else the cover's share) and never a class. (5) **Cover keeps off** where the cell
+  right over the surface is a whole prop cell. (6) **The content closure** carried no `voxelStamp` (47p.4's "ships"
+  held for the v4 rows only): added with the closure's model extras moved out of the ratchet function. (7) **The
+  bench stand** sets its own stamp materials at voxel ids 200–202 (D855), and the bench reads the play diagnostics'
+  runtime section alone (the whole answer outgrew the 16 KiB relay bound with the stand, and its trim drops the
+  world's row first).
 
 ## 9. Results
 

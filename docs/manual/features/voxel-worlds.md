@@ -146,6 +146,38 @@ second or two. Scripts read the result with `ctx.voxels.coverageAt`, and
 `ctx.voxels.raycast` with `stop: 'light'` stops at it. The sun's and
 lamps' shadows still come from the drawn props themselves.
 
+### Stamped props
+
+An object marked **Static** whose model has a stamp (made once after the model's
+import from its drawn parts and its `_COL` parts) is **stamped** into its scene's
+voxel world: its cells are written as the world's *prop* cells (or, for an object
+standing in a structure, into that structure's own grid), and the running world
+reads them as follows, in Play, in an export and in the Scene view alike:
+
+- **Drawn.** Near the camera the model is drawn and its cells are not (the near
+  surface draws no face in a prop cell). Past the world's detail reach (its
+  level-0 distance, about 45 m on the low tier) the model is cut and its cells are
+  drawn by the mesh rings or the far bricks in its two stamp materials' colours:
+  a pop, with no fade between the two, until a later phase brings one.
+- **Collided** as rough boxes: each cell its collision parts touch is a whole
+  cell, so a body rests on a rock's cells, up to a cell larger than its model.
+  An object with a `collider` keeps its own body as well.
+- **Walked round.** The walk graph (`ctx.voxels.findPath`, `reach`) treats whole
+  prop cells as blocks: a path goes round a trunk, and in a house the house's own
+  walk graph goes round a table standing in it.
+- **Light.** A whole cell stops the light volume's rays and `ctx.voxels.raycast`
+  with `stop: 'light'`; a partly covered cell (a sparse crown) lets light through
+  by the share it leaves. A table in a house covers the house's light stamp into
+  the world in the same way, and closes no room.
+- **Ground cover** keeps off the ground under a whole prop cell (a trunk's foot,
+  a rock) and grows under the partly covered cells of a crown, which close no sky.
+
+A stamped object is not also a lit prop or a box ground cover keeps clear of:
+its cells do both, so it is never counted twice, and **Affects lighting** does
+nothing more for it. The model component's **Stamped** switch (`stamp: false`)
+leaves an object out. Its model's two stamp materials are its asset's
+`voxelStamp` (made on its first stamp when not set).
+
 ### Light in a voxel world
 
 On WebGPU a voxel world is lit by the **voxel light volume**: the engine keeps
