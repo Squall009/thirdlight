@@ -40,12 +40,12 @@
 import { useEffect, useMemo, useState, type JSX } from 'react';
 import { SHAPE_FULL, WETNESS_MAX, type BrushShape } from '@thirdlight/voxel';
 
-import { brushStore, type BrushStore } from '../../session/brush';
+import type { BrushStore } from '../../session/brush';
 import type { ProjectedEntity } from '../../session/projection';
-import { FOG_BRUSH, FOG_BRUSH_BOUNDS, VOXEL_BRUSH, VOXEL_BRUSH_BOUNDS, type VoxelPaletteEntry } from '../../session/voxel-brush';
+import type { VoxelPaletteEntry } from '../../session/voxel-brush';
 import { FILL_LEVEL_STEP_M, floodReachBoundM } from '../../session/voxel-fill';
 import { rulesAt } from '../../session/world-rules';
-import { densityPercent, FILL_TOOLS, FOG_TOOLS, gasOverlayShown, PAINT_TOOLS, paintsFog, paletteTiles, pickedEntry, RULES_TOOLS, SCULPT_TOOLS, SPLINE_TOOLS, STARTER_GROUNDS, starterGround, starterGroundsOffered, starterMedium, WORLD_BRUSH_START, worldBrushArming, type FillKind, type FogKind, type SculptKind, type StarterGround, type WorldBrushState, type WorldRail } from '../../session/world-mode';
+import { densityPercent, FILL_TOOLS, FOG_TOOLS, gasOverlayShown, PAINT_TOOLS, paintsFog, paletteTiles, pickedEntry, RULES_TOOLS, SCULPT_TOOLS, SPLINE_TOOLS, STARTER_GROUNDS, starterGround, starterGroundsOffered, starterMedium, WORLD_BRUSH_START, worldBrushArming, worldBrushStore, type FillKind, type FogKind, type SculptKind, type StarterGround, type WorldBrushState, type WorldRail } from '../../session/world-mode';
 import { SliderField } from '../brush/SliderField';
 import { useBrush } from '../brush/useBrush';
 import { MODEL_KINDS, useEntryNames } from '../catalog/RefPicker';
@@ -102,9 +102,9 @@ function useWorldBrush(view: SceneModeView, rail: WorldRail): { state: WorldBrus
   };
   const armed = useToolArmed();
   const { arm, palettes } = view.host.voxelBrush;
-  // The fog brush has its own size and bounds (its strokes name their cells).
+  // The fog brush keeps a size of its own (the bounds are every voxel brush's).
   const fog = rail === 'paint' && paintsFog(state, palettes);
-  const store = useMemo(() => (fog ? brushStore('world', 'fog', FOG_BRUSH, FOG_BRUSH_BOUNDS) : brushStore('world', rail, VOXEL_BRUSH, VOXEL_BRUSH_BOUNDS)), [rail, fog]);
+  const store = useMemo(() => worldBrushStore(rail, fog), [rail, fog]);
   const world = editedWorld(view);
   const arming = worldBrushArming(rail, state, palettes, view.host.scene?.sceneId ?? null);
   const key = JSON.stringify([world, armed, arming]);
@@ -276,9 +276,18 @@ function PaintColumn(view: SceneModeView): JSX.Element {
       </Section>
       <MaterialPalette view={view} palette={palette} picked={picked} onPick={(material) => set({ material })} title="Material" />
       {fog ? (
-        state.fog === 'fog' && (
+        state.fog !== 'fog-smooth' && (
           <Section title="Density" aside={<span className="tl-sec__note">{densityPercent(state.density)} %</span>}>
-            <SliderField label="Density" aria="world fog density" value={state.density} min={1} max={SHAPE_FULL} step={1} hint={`How thick the painted fog is: 1 the thinnest a cell holds … ${SHAPE_FULL} the material's full density.`} onChange={(density) => set({ density })} />
+            <SliderField
+              label="Density"
+              aria="world fog density"
+              value={state.density}
+              min={1}
+              max={SHAPE_FULL}
+              step={1}
+              hint={state.fog === 'fog' ? `How thick the painted fog is: 1 the thinnest a cell holds … ${SHAPE_FULL} the material's full density (less toward a soft rim; denser fog is never thinned).` : `How much fog a stroke takes out: 1 the least … ${SHAPE_FULL} all of it (less toward a soft rim).`}
+              onChange={(density) => set({ density })}
+            />
           </Section>
         )
       ) : (
@@ -286,9 +295,9 @@ function PaintColumn(view: SceneModeView): JSX.Element {
           <SliderField label="Wetness" aria="world paint wetness" value={state.wetness} min={0} max={WETNESS_MAX} step={1} hint={`The wetness painted cells get: 0 dry … ${WETNESS_MAX} soaked (it darkens the surface and adds shine).`} onChange={(wetness) => set({ wetness })} />
         </Section>
       )}
-      {fog && <p className="tl-hint">Fog is written into open cells only: ground, walls and water under the brush stay as they are. A fog brush is at most {FOG_BRUSH_BOUNDS.size[1]} m across; a wider bank is the Fill rail's.</p>}
+      {fog && <p className="tl-hint">Fog is written into open cells only and erased from fog only: ground, walls, openings and water under the brush stay as they are.</p>}
       {fog && <FogViewSection state={state} set={set} />}
-      <ShapeSection state={state} set={set} rim={fog && state.fog === 'fog-smooth'} />
+      <ShapeSection state={state} set={set} rim={fog} />
       <EditPanels panels={brushPanels(fog ? { settings, store, uses: state.fog === 'fog-smooth' ? ['size', 'spacing'] : ['size', 'spacing', 'invert'], ...(state.fog === 'fog-smooth' ? {} : { invert: state.fog === 'fog' ? 'Erase' : 'Paint' }), title: 'Brush', badge: 'the fog brush' } : { settings, store, uses: ['size', 'spacing', 'mask'], title: 'Brush', badge: 'cells of the world' })} />
     </div>
   );

@@ -13,20 +13,13 @@
  *   one-off stroke from here);
  * - **a road, path or river**: one `createEntity` of a `spline` object whose
  *   `voxels` section is preset, handed to the spline's own point handles;
- * - **fog paint and erase**: the brush has no form that writes a gas at a
- *   chosen density into open cells only, or empties gas cells only (`add`
- *   takes a liquid's cells and writes full density; `dig` takes ground). So
- *   the stroke is sent as the cells themselves: the cells under its dabs are
- *   read first, and a `set` names the open ones (air, or a gas) with the gas
- *   at the density, a `dig` the gas ones. Ground, built cells, openings and
- *   liquids are never in the list;
- * - **fog smooth**: the brush's `smooth` with the gas as its `voxel`.
+ * The fog brush (paint, erase and smooth of a gas's density) is a brush
+ * command like the others: `voxelStrokeCommand` in `session/voxel-brush.ts`.
  *
  * Pure.
  */
-import { chunkGrid, editChunks, EditRefused, canonicalEditCommand, isGasRole, recordValue, SHAPE_FULL, valueRole, VOXEL_EDIT_VERSION, VOXEL_ROLE, VOXEL_SIZE_M, type BrushShape, type ChunkEdge } from '@thirdlight/voxel';
+import { chunkGrid, editChunks, EditRefused, canonicalEditCommand, VOXEL_EDIT_VERSION, VOXEL_ROLE, VOXEL_SIZE_M, type ChunkEdge } from '@thirdlight/voxel';
 
-import { CELL_NOT_LOADED } from '../voxel-world/scene-voxels-wire';
 import type { FloodLeakPlace } from './envelope';
 import type { VoxelCell } from './voxel-brush';
 
@@ -192,98 +185,4 @@ export function splineCreate(o: { sceneId: string | null; from: readonly [number
     transform: { position: [round3(o.from[0]), round3(o.from[1]), round3(o.from[2])] },
     components: { spline: { points: [{ at: [0, 0, 0] }, { at: [round3(d[0]), round3(d[1]), round3(d[2])] }], width: SPLINE_START_WIDTH_M[o.voxels.kind], voxels: o.voxels } },
   };
-}
-
-// ---- the fog brush ---------------------------------------------------------------------------
-
-/** The fog brush's strokes that name their cells. */
-export type FogCellsKind = 'fog' | 'fog-erase';
-
-/** A box of cells, both corners inclusive. */
-export interface CellBoxRead {
-  readonly min: readonly [number, number, number];
-  readonly max: readonly [number, number, number];
-}
-
-/** The cells a stroke's dabs can cover: what is read before a fog stroke is sent. */
-export function dabsBox(cells: readonly VoxelCell[], across: number): CellBoxRead | null {
-  if (cells.length === 0) return null;
-  const r = (across - 1) / 2;
-  const min: [number, number, number] = [Infinity, Infinity, Infinity];
-  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
-  for (const c of cells) {
-    for (let a = 0; a < 3; a++) {
-      min[a] = Math.min(min[a]!, c[a]! - r);
-      max[a] = Math.max(max[a]!, c[a]! + r);
-    }
-  }
-  return { min, max };
-}
-
-/** Whether a cell `dx`, `dy`, `dz` cells from a dab's cell lies in the brush (its middle inside the shape). */
-function inBrush(shape: BrushShape, half: number, dx: number, dy: number, dz: number): boolean {
-  if (shape === 'box') return true;
-  if (shape === 'cylinder') return dx * dx + dz * dz <= half * half;
-  return dx * dx + dy * dy + dz * dz <= half * half;
-}
-
-/**
- * The cells a fog stroke names, x y z flat, each once: under its dabs, of
- * the values read (`values`: the box's record values, x outermost, then z,
- * then y; `CELL_NOT_LOADED` where the view holds none), those the
- * stroke may change. Fog is painted into air and into gas (not already at
- * `value`); it is erased from gas. Everything else, and what is not loaded,
- * is left out.
- */
-export function fogCells(o: { kind: FogCellsKind; shape: BrushShape; across: number; dabs: readonly VoxelCell[]; box: CellBoxRead; values: ArrayLike<number>; value: number }): number[] {
-  const { box, values } = o;
-  const sy = box.max[1] - box.min[1] + 1;
-  const sz = box.max[2] - box.min[2] + 1;
-  const half = o.across / 2;
-  const r = (o.across - 1) / 2;
-  const seen = new Set<number>();
-  const out: number[] = [];
-  for (const c of o.dabs) {
-    for (let dx = -r; dx <= r; dx++) {
-      for (let dz = -r; dz <= r; dz++) {
-        for (let dy = -r; dy <= r; dy++) {
-          if (!inBrush(o.shape, half, dx, dy, dz)) continue;
-          const x = c[0] + dx;
-          const y = c[1] + dy;
-          const z = c[2] + dz;
-          if (x < box.min[0] || x > box.max[0] || y < box.min[1] || y > box.max[1] || z < box.min[2] || z > box.max[2]) continue;
-          const i = ((x - box.min[0]) * sz + (z - box.min[2])) * sy + (y - box.min[1]);
-          if (seen.has(i)) continue;
-          seen.add(i);
-          const v = values[i]! >>> 0;
-          if (v === CELL_NOT_LOADED) continue;
-          const gas = v !== 0 && isGasRole(valueRole(v));
-          if (o.kind === 'fog-erase' ? !gas : (v !== 0 && !gas) || v === o.value) continue;
-          out.push(x, y, z);
-        }
-      }
-    }
-  }
-  return out;
-}
-
-/** A gas cell's record value at a density (1 … the shape's full level). */
-export function gasValue(material: number, density: number): number {
-  return recordValue(material, VOXEL_ROLE.gas, fogDensity(density), 0);
-}
-
-/** A density setting as the cell holds it: a whole level from 1 (the thinnest fog a cell can hold) to full. */
-export function fogDensity(density: number): number {
-  return Math.max(1, Math.min(SHAPE_FULL, Math.round(density)));
-}
-
-/**
- * A fog stroke as one `editVoxels` command over the cells it names (null:
- * none to change): painted fog is a `set` of the gas at the density, dry;
- * erased fog a `dig` of the cells.
- */
-export function fogCellsCommand(o: { grid: number; kind: FogCellsKind; cells: readonly number[]; material: number; density: number }): Record<string, unknown> | null {
-  if (o.cells.length === 0) return null;
-  if (o.kind === 'fog-erase') return { v: VOXEL_EDIT_VERSION, grid: o.grid, kind: 'dig', cells: [...o.cells] };
-  return { v: VOXEL_EDIT_VERSION, grid: o.grid, kind: 'set', cells: [...o.cells], voxel: { material: o.material, role: VOXEL_ROLE.gas, wetness: 0, shape: fogDensity(o.density) } };
 }

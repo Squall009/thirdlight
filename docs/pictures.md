@@ -32,7 +32,8 @@ one line of what to look for.
   (E7, on the yard: a hill raised, smoothed and painted there by the strokes the mode's brush sends, then one
   Add stroke dragged with the real pointer; the view before that drag is kept beside it in the raw folder as
   `screen-world-mode-before-drag.png`, and the picture's facts say what the drag did), its Fill rail (E8, after
-  E7: two hollows dug by commands, a gas material made; then with the real pointer one stroke of the fog brush, a
+  E7: two hollows dug by commands, a gas material made; then with the real pointer one stroke of the fog brush (one
+  `gas` brush command at the panel's density and soft rim, its dabs the points), a
   fog fill of the far hollow with its level dragged down, and a fill of the near hollow, which a trench breaches, so
   it is refused and its leak marked. The facts hold each command's answer and the Scene view's gas as drawn; the
   same view with the panel's fog view switched to Density is kept beside it in the raw folder as

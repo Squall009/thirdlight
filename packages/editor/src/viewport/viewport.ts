@@ -360,7 +360,6 @@ export class Viewport {
         blockLayers: () => this.blocks.surfaces.layers(),
       },
       brushStroke: (entityId, stroke) => this.cb.onBrushStroke?.(entityId, stroke) ?? Promise.resolve(false),
-      voxelCells: (world, box) => this.voxels.cells(world, box),
       voxelSurface: (world, cell) => this.voxels.surface(world, cell),
       structure: {
         pick: (x, y) => {

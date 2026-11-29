@@ -1224,16 +1224,18 @@ interface BrushEdit extends EditBase {
   /** Dab centres, x y z flat, in cells (at least one dab). */
   readonly points: readonly number[];
   readonly mode: BrushMode;
-  /** Absent for `dig`, `flatten` and a `smooth` of the ground; a `smooth` of a gas names the gas. */
+  /** Absent for `dig`, `degas`, `flatten` and a `smooth` of the ground; a `smooth` or a `gas` names the gas. */
   readonly voxel?: EditVoxel;
   /**
    * A soft rim: partial density there for `add` and `dig` (projected
-   * materials); for `smooth` and `flatten` the stroke's weight falls with
-   * the coverage instead of ending at half of it.
+   * materials) and for `gas` and `degas`; for `smooth` and `flatten` the
+   * stroke's weight falls with the coverage instead of ending at half of it.
    */
   readonly smooth: boolean;
   /** `flatten` only: the plane's height in cells. */
   readonly height?: number;
+  /** `gas` and `degas` only (1 … 15): the density written, or taken out, where the brush covers a whole cell. */
+  readonly density?: number;
 }
 ```
 
@@ -1279,7 +1281,7 @@ Declared in `packages/voxel/src/edit-command.ts`.
 
 ```ts
 /** A brush's mode. */
-type BrushMode = EditMode | SurfaceMode;
+type BrushMode = EditMode | SurfaceMode | GasMode;
 ```
 
 <a id="type-brush-shape"></a>

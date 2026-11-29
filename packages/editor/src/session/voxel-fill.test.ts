@@ -1,17 +1,17 @@
 /**
  * The fill tools' and the fog brush's arithmetic: what is sent is read back as the backend reads it
- * (`canonicalEditCommand`, the project model's checks), the cells a fog stroke names are checked against made
- * values, and the reach the panel states is the command's own bound.
+ * (`canonicalEditCommand`, the project model's checks): a fog stroke is one brush command of the gas modes, and the
+ * reach the panel states is the command's own bound.
  */
 import type { ModelErrorV2 } from '@thirdlight/project-model';
 import { validateMaterialVoxel } from '@thirdlight/project-model/voxel-materials';
-import { canonicalEditCommand, chunkGrid, editChunks, EditRefused, recordValue, SHAPE_FULL, valueShape, VOXEL_ROLE, type BrushEdit, type DigEdit, type FloodEdit, type SetEdit } from '@thirdlight/voxel';
+import { canonicalEditCommand, chunkGrid, editChunks, EditRefused, SHAPE_FULL, VOXEL_ROLE, type BrushEdit, type FloodEdit } from '@thirdlight/voxel';
 import { describe, expect, it } from 'vitest';
 
-import { CELL_NOT_LOADED } from '../voxel-world/scene-voxels-wire';
-import { FOG_BRUSH_BOUNDS, GAS_PALETTE_USES, LIQUID_PALETTE_USES, PAINT_PALETTE_USES, voxelPalette, voxelStrokeCommand } from './voxel-brush';
-import { cellMiddleM, dabsBox, draggedLevelM, fogCells, fogCellsCommand, fogDensity, floodCommand, floodReachBoundM, gasValue, leakMessage, metresPerPixel, seedCell, snapLevelM, splineCreate, splineStartVoxels, waterBodyCreate } from './voxel-fill';
-import { densityPercent, gasOverlayShown, paletteTiles, paintsFog, starterMedium, WORLD_BRUSH_START, worldBrushArming, type WorldPalettes } from './world-mode';
+import { resetBrushStores } from './brush';
+import { brushCells, fogDensity, GAS_PALETTE_USES, LIQUID_PALETTE_USES, PAINT_PALETTE_USES, VOXEL_BRUSH_BOUNDS, voxelPalette, voxelStrokeCommand } from './voxel-brush';
+import { cellMiddleM, draggedLevelM, floodCommand, floodReachBoundM, leakMessage, metresPerPixel, seedCell, snapLevelM, splineCreate, splineStartVoxels, waterBodyCreate } from './voxel-fill';
+import { densityPercent, gasOverlayShown, worldBrushStore, paletteTiles, paintsFog, starterMedium, WORLD_BRUSH_START, worldBrushArming, type WorldPalettes } from './world-mode';
 
 describe('a fill is one flood command', () => {
   it('fog: the seed, the level in cells, the gas, the reach in cells and the fade in metres, as the backend reads them', () => {
@@ -75,91 +75,50 @@ describe('water and splines are objects made by createEntity', () => {
   });
 });
 
-describe('the fog brush names its cells', () => {
-  const GROUND = recordValue(5, VOXEL_ROLE.terrain, SHAPE_FULL, 0);
-  const WALL = recordValue(6, VOXEL_ROLE.wall, SHAPE_FULL, 0);
-  const WATER = recordValue(30, VOXEL_ROLE.liquid, SHAPE_FULL, 0);
-  const DOOR = recordValue(6, VOXEL_ROLE.opening, 0, 0);
-  const MIST = gasValue(40, 8);
-  const SMOKE = gasValue(41, 15);
-  // Ground under y = 0 with water in x ≥ 3 of its top row, air over it, a wall and a doorway, two gases, a cell not loaded.
-  const world = (x: number, y: number, z: number): number => {
-    if (x === 2 && y === 2 && z === 0) return CELL_NOT_LOADED;
-    if (y < -1) return GROUND;
-    if (y === -1) return x >= 3 ? WATER : GROUND;
-    if (x === -2 && z === 0) return y === 0 ? DOOR : WALL;
-    if (x === 0 && y === 1 && z === 0) return MIST;
-    if (x === 1 && y === 1 && z === 0) return SMOKE;
-    return 0;
-  };
-  const dabs: [number, number, number][] = [[0, 0, 0], [3, 0, 0]];
-  const across = 5;
-  const box = dabsBox(dabs, across)!;
-  const values = new Uint32Array((box.max[0] - box.min[0] + 1) * (box.max[1] - box.min[1] + 1) * (box.max[2] - box.min[2] + 1));
-  let i = 0;
-  for (let x = box.min[0]; x <= box.max[0]; x++) for (let z = box.min[2]; z <= box.max[2]; z++) for (let y = box.min[1]; y <= box.max[1]; y++) values[i++] = world(x, y, z);
-  const triples = (flat: readonly number[]): [number, number, number][] => Array.from({ length: flat.length / 3 }, (_, k) => [flat[k * 3]!, flat[k * 3 + 1]!, flat[k * 3 + 2]!]);
+describe('the fog brush is one brush command', () => {
+  const GAS = { material: 40, role: VOXEL_ROLE.gas, wetness: 0 };
+  const base = { grid: 0, shape: 'sphere', across: 5, soft: true, cells: [[0, 0, 0], [3, 0, 0]] } as const;
 
-  it('reads the box its dabs can cover', () => {
-    expect(box).toEqual({ min: [-2, -2, -2], max: [5, 2, 2] });
-    expect(dabsBox([], 5)).toBeNull();
+  it('paint is a gas of the picked gas at the density, the dabs as its points, the rim as set', () => {
+    const c = canonicalEditCommand(voxelStrokeCommand({ ...base, kind: 'fog', voxel: GAS, density: 6 })) as BrushEdit;
+    expect(c).toEqual({ v: 3, grid: 0, kind: 'brush', shape: 'sphere', size: [2.5, 2.5, 2.5], points: [0.5, 0.5, 0.5, 3.5, 0.5, 0.5], mode: 'gas', voxel: GAS, smooth: true, density: 6 });
+    expect(canonicalEditCommand(voxelStrokeCommand({ ...base, soft: false, kind: 'fog', voxel: GAS, density: 6 }))).toMatchObject({ smooth: false });
+    // Without a gas there is nothing to paint: never sent.
+    expect(voxelStrokeCommand({ ...base, kind: 'fog', density: 6 })).toBeNull();
   });
 
-  it('paint names only open cells under the dabs: air and gas (but the fog already there), never ground, a wall, a doorway, water or a cell not loaded', () => {
-    const cells = triples(fogCells({ kind: 'fog', shape: 'sphere', across, dabs, box, values, value: MIST }));
-    expect(cells.length).toBeGreaterThan(20);
-    for (const [x, y, z] of cells) {
-      const v = world(x, y, z);
-      expect(v === 0 || v === SMOKE, `${x},${y},${z} = ${v}`).toBe(true);
-      // Within a dab's ball of 2.5 cells.
-      expect(dabs.some((d) => (x - d[0]) ** 2 + (y - d[1]) ** 2 + (z - d[2]) ** 2 <= 2.5 ** 2)).toBe(true);
-    }
-    const has = (x: number, y: number, z: number): boolean => cells.some((c) => c[0] === x && c[1] === y && c[2] === z);
-    expect(has(1, 1, 0)).toBe(true); // another gas: painted over
-    expect(has(0, 1, 0)).toBe(false); // this fog at this density already
-    expect(has(0, -1, 0)).toBe(false); // ground
-    expect(has(4, -1, 0)).toBe(false); // water
-    expect(has(-2, 0, 0)).toBe(false); // a doorway
-    expect(has(-2, 1, 0)).toBe(false); // a wall
-    expect(has(2, 2, 0)).toBe(false); // not loaded
-    // Each cell once, though the dabs overlap.
-    expect(new Set(cells.map((c) => c.join())).size).toBe(cells.length);
-    // At another density the fog already there is rewritten.
-    expect(triples(fogCells({ kind: 'fog', shape: 'sphere', across, dabs, box, values, value: gasValue(40, 3) })).some((c) => c.join() === '0,1,0')).toBe(true);
-  });
-
-  it('erase names only gas cells, of any gas; a box brush covers its whole cube', () => {
-    expect(triples(fogCells({ kind: 'fog-erase', shape: 'sphere', across, dabs, box, values, value: 0 })).map((c) => c.join()).sort()).toEqual(['0,1,0', '1,1,0']);
-    const cube = triples(fogCells({ kind: 'fog', shape: 'box', across: 3, dabs: [[0, 3, 0]], box: { min: [-1, 2, -1], max: [1, 4, 1] }, values: new Uint32Array(27), value: MIST }));
-    expect(cube.length).toBe(27);
-    // A disc of 2.5 cells: the square's four corner columns are outside it, at every row.
-    const disc = triples(fogCells({ kind: 'fog', shape: 'cylinder', across: 5, dabs: [[0, 4, 0]], box: { min: [-2, 2, -2], max: [2, 6, 2] }, values: new Uint32Array(125), value: MIST }));
-    expect(disc.length).toBe(21 * 5);
-  });
-
-  it('the stroke is one command the backend reads: a set of the gas at the density, dry, or a dig of the cells; none when no cell is named', () => {
-    const cells = fogCells({ kind: 'fog', shape: 'sphere', across, dabs, box, values, value: MIST });
-    const set = canonicalEditCommand(fogCellsCommand({ grid: 0, kind: 'fog', cells, material: 40, density: 8 })) as SetEdit;
-    expect(set.kind).toBe('set');
-    expect(set.voxel).toEqual({ material: 40, role: VOXEL_ROLE.gas, wetness: 0, shape: 8 });
-    expect(set.cells.length).toBe(cells.length);
-    const dig = canonicalEditCommand(fogCellsCommand({ grid: 0, kind: 'fog-erase', cells: [0, 1, 0, 1, 1, 0], material: 40, density: 8 })) as DigEdit;
-    expect(dig).toMatchObject({ kind: 'dig', cells: [0, 1, 0, 1, 1, 0] });
-    expect(fogCellsCommand({ grid: 0, kind: 'fog', cells: [], material: 40, density: 8 })).toBeNull();
+  it('erase is a degas at the density (its strength), naming no voxel', () => {
+    const c = canonicalEditCommand(voxelStrokeCommand({ ...base, kind: 'fog-erase', voxel: GAS, density: 15 })) as BrushEdit;
+    expect(c).toMatchObject({ kind: 'brush', mode: 'degas', density: 15, smooth: true });
+    expect(c.voxel).toBeUndefined();
     // A density is a whole level a cell holds, never none.
+    expect(canonicalEditCommand(voxelStrokeCommand({ ...base, kind: 'fog-erase', density: 0.2 }))).toMatchObject({ density: 1 });
     expect([0, 0.4, 7.6, 99].map(fogDensity)).toEqual([1, 1, 8, SHAPE_FULL]);
-    expect(valueShape(gasValue(40, 99))).toBe(SHAPE_FULL);
     expect([1, 8, 15].map(densityPercent)).toEqual([7, 53, 100]);
   });
 
-  it('smooth is the brush\'s smooth with the gas as its voxel; fog paint and erase are no brush command', () => {
-    const base = { grid: 0, shape: 'sphere', across: 5, soft: true, cells: [[0, 0, 0]] } as const;
-    const smooth = canonicalEditCommand(voxelStrokeCommand({ ...base, kind: 'fog-smooth', voxel: { material: 40, role: VOXEL_ROLE.gas, wetness: 0 } }));
-    expect(smooth).toMatchObject({ kind: 'brush', mode: 'smooth', smooth: true, voxel: { material: 40, role: VOXEL_ROLE.gas, wetness: 0 } });
+  it('a 20 m brush is one command the backend reads, its work bound as any brush\'s', () => {
+    const across = brushCells(20);
+    expect(across).toBe(41);
+    const c = canonicalEditCommand(voxelStrokeCommand({ ...base, across, kind: 'fog', voxel: GAS, density: 8 })) as BrushEdit;
+    expect(c.size).toEqual([20.5, 20.5, 20.5]);
+    expect(editChunks(chunkGrid(32), c).length).toBeGreaterThan(0);
+    expect(VOXEL_BRUSH_BOUNDS.size[1]).toBe(32);
+    // The fog brush's own settings take the size every voxel brush takes.
+    resetBrushStores();
+    const fog = worldBrushStore('paint', true, null);
+    fog.set({ size: 20 });
+    expect(fog.get().size).toBe(20);
+    expect(fog.bounds.size).toEqual(VOXEL_BRUSH_BOUNDS.size);
+    expect(worldBrushStore('paint', false, null)).not.toBe(fog);
+  });
+
+  it('smooth is the brush\'s smooth with the gas as its voxel', () => {
+    const smooth = canonicalEditCommand(voxelStrokeCommand({ ...base, kind: 'fog-smooth', voxel: GAS }));
+    expect(smooth).toMatchObject({ kind: 'brush', mode: 'smooth', smooth: true, voxel: GAS });
+    expect(smooth).not.toHaveProperty('density');
     // Without the gas it would smooth the ground: never sent.
     expect(voxelStrokeCommand({ ...base, kind: 'fog-smooth' })).toBeNull();
-    expect(voxelStrokeCommand({ ...base, kind: 'fog', voxel: { material: 40, role: VOXEL_ROLE.gas, wetness: 0 } })).toBeNull();
-    expect(voxelStrokeCommand({ ...base, kind: 'fog-erase' })).toBeNull();
   });
 });
 
@@ -202,17 +161,16 @@ describe('the palettes and what each rail arms', () => {
     expect((['sculpt', 'paint', 'fill', 'spline'] as const).some((rail) => gasOverlayShown(rail, { ...on, overlay: false }, palettes))).toBe(false);
   });
 
-  it('Paint with a gas picked arms the fog brush: the gas, dry, at the density; Smooth alone takes the soft rim', () => {
+  it('Paint with a gas picked arms the fog brush: the gas, dry, at the density, with the rim as set', () => {
     const s = { ...WORLD_BRUSH_START, material: 40, density: 5 };
     expect(paintsFog(s, palettes)).toBe(true);
     expect(paintsFog({ ...s, material: 2 }, palettes)).toBe(false);
-    expect(worldBrushArming('paint', s, palettes)).toEqual({ kind: 'fog', shape: 'sphere', soft: false, voxel: { material: 40, role: VOXEL_ROLE.gas, wetness: 0 }, uses: ['size', 'spacing', 'invert'], density: 5 });
-    expect(worldBrushArming('paint', { ...s, fog: 'fog-erase' }, palettes)).toMatchObject({ kind: 'fog-erase', soft: false });
+    expect(worldBrushArming('paint', s, palettes)).toEqual({ kind: 'fog', shape: 'sphere', soft: true, voxel: { material: 40, role: VOXEL_ROLE.gas, wetness: 0 }, uses: ['size', 'spacing', 'invert'], density: 5 });
+    expect(worldBrushArming('paint', { ...s, fog: 'fog-erase' }, palettes)).toMatchObject({ kind: 'fog-erase', soft: true, density: 5 });
+    expect(worldBrushArming('paint', { ...s, fog: 'fog', soft: false }, palettes)).toMatchObject({ kind: 'fog', soft: false });
     expect(worldBrushArming('paint', { ...s, fog: 'fog-smooth' }, palettes)).toMatchObject({ kind: 'fog-smooth', soft: true });
     // Add never writes a gas: with one picked it falls back to the first ground material.
     expect(worldBrushArming('sculpt', s, palettes).voxel).toEqual({ material: 2, role: VOXEL_ROLE.terrain, wetness: 0 });
-    // The fog brush is bounded: its strokes name their cells.
-    expect(FOG_BRUSH_BOUNDS.size[1]).toBe(8);
   });
 
   it('Fill arms a fill with the picked gas or liquid, the depth, reach and fade; the spline entry a preset section', () => {

@@ -11,10 +11,10 @@
  */
 import { SHAPE_FULL, VOXEL_ROLE, WETNESS_MAX, type BrushShape } from '@thirdlight/voxel';
 
-import type { BrushUse } from './brush';
+import { brushStore, type BrushStore, type BrushUse } from './brush';
 import type { PaletteLayer } from './layer-palette';
-import { addRoleOf, type VoxelBrushKind, type VoxelBrushVoxel, type VoxelPaletteEntry } from './voxel-brush';
-import { fogDensity, splineStartVoxels, type SplineStartKind, type SplineStartVoxels, type VoxelFillKind } from './voxel-fill';
+import { addRoleOf, fogDensity, VOXEL_BRUSH, VOXEL_BRUSH_BOUNDS, type VoxelBrushKind, type VoxelBrushVoxel, type VoxelPaletteEntry } from './voxel-brush';
+import { splineStartVoxels, type SplineStartKind, type SplineStartVoxels, type VoxelFillKind } from './voxel-fill';
 
 export type WorldRail = 'sculpt' | 'paint' | 'fill' | 'spline' | 'rules';
 export type SculptKind = Extract<VoxelBrushKind, 'add' | 'dig' | 'smooth' | 'flatten'>;
@@ -136,8 +136,8 @@ export function paintsFog(s: WorldBrushState, palettes: Pick<WorldPalettes, 'pai
  * What a rail arms the tool with. Sculpt: its tool with the picked material
  * as what Add writes (its role from the material's use, dry). Paint: the
  * picked material and wetness and no role, so each cell keeps its own; with
- * a gas picked, the fog brush (the gas, dry, at the density; a hard rim but
- * for Smooth). Fill: fog (the picked gas), a drain or a water body (the
+ * a gas picked, the fog brush (the gas, dry, at the density, with the
+ * brush's soft rim). Fill: fog (the picked gas), a drain or a water body (the
  * picked liquid) at the depth, reach and fade set. Splines: a road or path
  * of the picked ground material, a river of the picked liquid. Rules: the
  * probe, which writes nothing. `sceneId`:
@@ -155,11 +155,20 @@ export function worldBrushArming(rail: WorldRail, s: WorldBrushState, palettes: 
   }
   if (rail === 'paint') {
     const m = pickedEntry(palettes.paint, s.material);
-    if (m?.use === 'gas') return { kind: s.fog, shape: s.shape, soft: s.fog === 'fog-smooth' && s.soft, voxel: { material: m.id, role: VOXEL_ROLE.gas, wetness: 0 }, uses: FOG_BRUSH_USES, density: fogDensity(s.density) };
+    if (m?.use === 'gas') return { kind: s.fog, shape: s.shape, soft: s.soft, voxel: { material: m.id, role: VOXEL_ROLE.gas, wetness: 0 }, uses: FOG_BRUSH_USES, density: fogDensity(s.density) };
     return { kind: 'paint', shape: s.shape, soft: false, voxel: m === null ? null : { material: m.id, wetness: Math.max(0, Math.min(WETNESS_MAX, Math.round(s.wetness))) }, uses: WORLD_BRUSH_USES.paint };
   }
   const m = pickedEntry(palettes.solid, s.material);
   return { kind: s.sculpt, shape: s.shape, soft: s.soft, voxel: m === null ? null : { material: m.id, role: addRoleOf(m.use), wetness: 0 }, uses: WORLD_BRUSH_USES.sculpt };
+}
+
+/**
+ * A rail's brush settings: each rail keeps its own, and the fog brush its own
+ * beside Paint's; the size bounds are every voxel brush's (a fog stroke is a
+ * brush command like the others).
+ */
+export function worldBrushStore(rail: WorldRail, fog: boolean, storage?: Parameters<typeof brushStore>[4]): BrushStore {
+  return brushStore('world', fog ? 'fog' : rail, VOXEL_BRUSH, VOXEL_BRUSH_BOUNDS, storage);
 }
 
 /** A density level as a share of the material's full density, in whole per cent. */

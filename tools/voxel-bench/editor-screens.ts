@@ -468,8 +468,8 @@ async function fillClick(page: Page, from: ViewPoint | null, downM: number): Pro
 
 /**
  * One fog stroke with the real pointer on the Paint rail (the Mist picked, the fog brush's Fog tool): pressed on
- * `from`, dragged 96 px to the right, released. A fog stroke reads the cells under it from the view's worker
- * before it names them, so this is that read in a real page. Told, never asserted.
+ * `from`, dragged 96 px to the right, released: one gas brush command, its dabs the points, at the panel's
+ * density and rim (soft to start), with no read of the view's cells. Told, never asserted.
  */
 async function fogStroke(page: Page, mode: ReturnType<Page['getByRole']>, from: ViewPoint | null): Promise<Record<string, unknown>> {
   if (from === null) return { dragged: false, why: 'no point on a hollow\'s floor to start from' };

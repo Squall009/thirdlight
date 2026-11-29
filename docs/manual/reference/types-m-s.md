@@ -1,8 +1,17 @@
-# Types (MaterialDef to SettingsEngineBinding)
+# Types (MATERIAL_SHADERS to SettingsEngineBinding)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-material-shaders"></a>
+### MATERIAL_SHADERS
+
+Declared in `packages/project-model/src/material-schema.ts`.
+
+```ts
+const MATERIAL_SHADERS: readonly ["standard", "foliage", "kit", "unlit", "water", "trim", "decal"];
+```
 
 <a id="type-material-def"></a>
 ### MaterialDef

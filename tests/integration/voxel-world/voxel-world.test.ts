@@ -31,8 +31,9 @@
  * flatten, a paint that keeps each cell's role), each against the oracle
  * and taken back and applied again on the project's one undo line; the
  * editor's voxel brush tool driven against the route (its drags, then its
- * fog brush and its fills: fog never written over ground or water, a
- * breached fill refused and marked).
+ * fog brush and its fills: one gas or degas brush command a stroke, wider
+ * than 8 m, fog never written over ground or water, a breached fill refused
+ * and marked).
  *
  * Chunks are read back the way a browser does: a region chunk source whose
  * byte source sends Range requests to the route, decoded into a store, and
@@ -65,6 +66,7 @@ import {
   isMediumRole,
   valueOf,
   valueRole,
+  valueShape,
   VOXEL_ROLE,
   VOXEL_SIZE_M,
   type BrushEdit,
@@ -86,7 +88,7 @@ import { WebSocket } from 'ws';
 import { brushStore, resetBrushStores } from '../../../packages/editor/src/session/brush';
 import { materialWithDressing, noiseWith, rangeWith, withCondition, withSpecies, withSpeciesAdded, withSpeciesMoved, withSpeciesRemoved } from '../../../packages/editor/src/session/dressing-edits';
 import { STARTER_GROUNDS, starterGround } from '../../../packages/editor/src/session/world-mode';
-import { FOG_BRUSH, FOG_BRUSH_BOUNDS, surfaceHeightCells, VOXEL_BRUSH, VOXEL_BRUSH_BOUNDS } from '../../../packages/editor/src/session/voxel-brush';
+import { surfaceHeightCells, VOXEL_BRUSH, VOXEL_BRUSH_BOUNDS } from '../../../packages/editor/src/session/voxel-brush';
 import { VoxelBrushTool, type VoxelBrushArm } from '../../../packages/editor/src/viewport/voxel-brush-tool';
 import { BackendClient } from '../../../packages/mcp-adapter/src/backend-client';
 import { createMcpServer } from '../../../packages/mcp-adapter/src/server';
@@ -1318,7 +1320,7 @@ describe('voxel world routes', () => {
     }
   }, 120_000);
 
-  it('the fill tools and the fog brush over the command route: fog painted, erased and smoothed leaves ground, a wall and water byte for byte, a fog fill and a drain are one flood each, a breached fill is refused with its places marked, and five undos give the first voxels back', async () => {
+  it('the fill tools and the fog brush over the command route: fog painted by a 10 m soft brush, erased and smoothed (one brush command each, no cell read) leaves ground, a wall and water byte for byte, a fog fill and a drain are one flood each, a breached fill is refused with its places marked, and five undos give the first voxels back', async () => {
     const FOGGED = 'fogged';
     const ROCK = recordValue(7, VOXEL_ROLE.terrain, SHAPE_FULL, 0);
     const WALL = recordValue(5, VOXEL_ROLE.wall, SHAPE_FULL, 0);
@@ -1356,7 +1358,8 @@ describe('voxel world routes', () => {
       let water = 0;
       let gas = 0;
       const h = createHash('sha256');
-      for (let x = -8; x <= 56; x++) for (let z = -8; z <= 40; z++) for (let y = -6; y <= 12; y++) {
+      // Wide enough for a 10 m brush's ball round dabs on the rock's top, the air under the made rock too.
+      for (let x = -8; x <= 56; x++) for (let z = -8; z <= 40; z++) for (let y = -14; y <= 14; y++) {
         const v = valueOf(st.voxelAt(x, y, z, rec));
         if (v === 0) continue;
         const role = valueRole(v);
@@ -1385,7 +1388,7 @@ describe('voxel world routes', () => {
     let pending: Promise<unknown> = Promise.resolve();
     vi.stubGlobal('window', { addEventListener: () => undefined, removeEventListener: () => undefined });
     resetBrushStores();
-    const store = brushStore('http', 'fog', FOG_BRUSH, FOG_BRUSH_BOUNDS, null);
+    const store = brushStore('http', 'fog', VOXEL_BRUSH, VOXEL_BRUSH_BOUNDS, null);
     const attrs = new Map<string, string>();
     const canvas = { getBoundingClientRect: () => RECT, setAttribute: (k: string, v: string) => void attrs.set(k, v), removeAttribute: () => undefined, parentElement: null } as unknown as HTMLCanvasElement;
     const run = (cmd: Record<string, unknown>): Promise<{ status: number; json: Record<string, unknown> }> => {
@@ -1413,13 +1416,6 @@ describe('voxel world routes', () => {
           return Promise.resolve({ world: FOGGED, grid: 0, t: 1, cell: [cx, top(cx, cz), cz] as const, normal: [0, 1, 0] as const, record: at(cx, top(cx, cz), cz) });
         },
         place: () => null,
-        // The view's cells, as its worker would answer them: the voxels as they are.
-        cells: (_w, box) => {
-          const out = new Uint32Array((box.max[0] - box.min[0] + 1) * (box.max[1] - box.min[1] + 1) * (box.max[2] - box.min[2] + 1));
-          let i = 0;
-          for (let x = box.min[0]; x <= box.max[0]; x++) for (let z = box.min[2]; z <= box.max[2]; z++) for (let y = box.min[1]; y <= box.max[1]; y++) out[i++] = at(x, y, z);
-          return Promise.resolve(out);
-        },
       },
       {
         stroke: async (_world, cmd) => void (await run(cmd)),
@@ -1475,11 +1471,21 @@ describe('voxel world routes', () => {
       tool.pointerUp(ev(xm, zm));
     };
     try {
-      // Fog painted from the rock, past the wall block, onto the pond: a set of the open cells, the gas part alone.
-      store.set({ size: 3 });
-      await drag({ density: 6 }, 13.25, 19.25, 6.75);
+      // Fog painted from the rock, past the wall block, onto the pond with a 10 m brush (wider than the old 8 m cap)
+      // and a soft rim: one gas brush command, the dabs its points, the gas part alone.
+      store.set({ size: 10 });
+      expect(store.get().size).toBe(10);
+      await drag({ density: 6, soft: true }, 13.25, 19.25, 6.75);
       const paint = await applied(DERIVED_PART.gas);
-      expect(paint.cmd).toMatchObject({ kind: 'set', voxel: { material: 50, role: VOXEL_ROLE.gas, wetness: 0, shape: 6 } });
+      expect(paint.cmd).toMatchObject({ kind: 'brush', mode: 'gas', voxel: GAS, density: 6, smooth: true, size: [10.5, 10.5, 10.5] });
+      expect(paint.cells).toBeGreaterThan(2000);
+      // Its edge thins by the soft rim: densities under 6 where the ball's rim covers part of a cell.
+      let thin = 0;
+      for (let x = 10; x <= 52; x++) for (let z = 0; z <= 26; z++) for (let y = 1; y <= 12; y++) {
+        const v = at(x, y, z);
+        if (v !== 0 && isGasRole(valueRole(v)) && valueShape(v) < 6) thin++;
+      }
+      expect(thin).toBeGreaterThan(50);
       const painted = census(oracle);
       expect(painted.gas).toBe(paint.cells);
       // Ground, the wall and the water: every cell where and what it was.
@@ -1489,20 +1495,25 @@ describe('voxel world routes', () => {
       expect(valueRole(at(36, 1, 13))).toBe(VOXEL_ROLE.gas);
       expect(valueRole(at(29, 1, 13))).toBe(VOXEL_ROLE.gas);
 
-      // Erase over the first metres of it: a dig of gas cells alone.
-      await drag({ kind: 'fog-erase' }, 13.25, 15.25, 6.75);
+      // Erase over the first metres of it with a 3 m hard brush at full strength: one degas, gas cells emptied alone.
+      store.set({ size: 3 });
+      await drag({ kind: 'fog-erase', density: 15 }, 13.25, 15.25, 6.75);
       const erase = await applied(DERIVED_PART.gas);
-      expect(erase.cmd.kind).toBe('dig');
+      expect(erase.cmd).toMatchObject({ kind: 'brush', mode: 'degas', density: 15, smooth: false });
       const erased = census(oracle);
       expect(erased.gas).toBe(painted.gas - erase.cells);
       expect(erased.gas).toBeGreaterThan(0);
       expect({ ...erased, gas: 0 }).toEqual(before);
-      // An eraser dragged over bare rock and the pond with no fog left there sends nothing.
+      // An eraser dragged over bare rock with no fog there is sent and changes nothing: the backend says no_change.
       const n = sent.length;
-      await drag({ kind: 'fog-erase' }, 2.25, 4.25, 2.25);
+      const revisionBefore = answers.length;
+      await drag({ kind: 'fog-erase', density: 15 }, 2.25, 4.25, 2.25);
       for (let i = 0; i < 4; i++) await tick();
-      expect(sent.length).toBe(n);
-      expect(refusals.at(-1)).toBe('No fog under the brush.');
+      await pending;
+      expect(sent.length).toBe(n + 1);
+      expect(answers.length).toBe(revisionBefore + 1);
+      expect((answers.at(-1)!.json.error as { code: string }).code).toBe('no_change');
+      expectSame(await readChunks(CHUNKS, FOGGED), oracle, CHUNKS);
 
       // Smooth the bank's end: the brush's smooth with the gas, the gas part alone.
       await drag({ kind: 'fog-smooth', soft: true, uses: ['size', 'spacing'] }, 17.25, 19.25, 6.75);

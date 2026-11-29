@@ -188,8 +188,6 @@ export interface ViewportToolsHost {
   paint: VertexPaintToolHost;
   /** The structure tool's view: the voxel pick, where structures are drawn, a turn's preview. */
   structure: Pick<StructureToolHost, 'pick' | 'place' | 'preview'>;
-  /** A box of a voxel world's own cells as the view holds them (what a fog stroke reads before it names its cells). */
-  voxelCells: NonNullable<VoxelBrushHost['cells']>;
   /** The surface under a cell of a world's own lattice with its fields, as the view's worker holds its cells. */
   voxelSurface: NonNullable<VoxelBrushHost['surface']>;
   brush: Omit<InstanceBrushDeps, 'refused'>;
@@ -246,7 +244,7 @@ export class ViewportTools {
       },
     );
     this.voxelBrush = new VoxelBrushTool(
-      { overlay: host.overlay, camera: host.camera, canvas: () => host.canvas(), requestRender: () => host.requestRender(), pick: host.structure.pick, place: (id) => host.structure.place(id), cells: (w, box) => host.voxelCells(w, box), surface: (w, cell) => host.voxelSurface(w, cell) },
+      { overlay: host.overlay, camera: host.camera, canvas: () => host.canvas(), requestRender: () => host.requestRender(), pick: host.structure.pick, place: (id) => host.structure.place(id), surface: (w, cell) => host.voxelSurface(w, cell) },
       {
         stroke: (w, c) => this.voxelBrushCb?.stroke(w, c) ?? off(),
         refused: (m) => this.voxelBrushCb?.refused(m),

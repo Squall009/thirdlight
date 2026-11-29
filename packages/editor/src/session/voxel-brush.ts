@@ -29,7 +29,8 @@ import { BRUSH_BOUNDS, DEFAULT_BRUSH, type BrushBounds, type BrushSettings } fro
 /**
  * What the voxel brush does: the edit command's brush modes the editor
  * offers, and the fog brush's three (fog painted into open cells at a
- * density, fog erased, a fog's density smoothed: `session/voxel-fill.ts`).
+ * density: the command's `gas`; fog taken out: `degas`; a fog's density
+ * smoothed: `smooth` with the gas).
  */
 export type VoxelBrushKind = 'add' | 'dig' | 'smooth' | 'flatten' | 'paint' | 'fog' | 'fog-erase' | 'fog-smooth';
 
@@ -39,6 +40,11 @@ export function isFogKind(kind: VoxelBrushKind): kind is 'fog' | 'fog-erase' | '
 }
 
 export type VoxelCell = readonly [number, number, number];
+
+/** A density setting as a cell holds it: a whole level from 1 (the thinnest fog a cell can hold) to full. */
+export function fogDensity(density: number): number {
+  return Math.max(1, Math.min(SHAPE_FULL, Math.round(density)));
+}
 
 /** The voxel a stroke writes: Add's material and role, Paint's material (no role: each cell keeps its own), both with a wetness. */
 export interface VoxelBrushVoxel {
@@ -126,13 +132,15 @@ export interface VoxelStroke {
   readonly shape: BrushShape;
   /** Cells across (odd). */
   readonly across: number;
-  /** A soft rim (Add, Dig, Smooth, Flatten; a Paint has none). */
+  /** A soft rim (Add, Dig, Smooth, Flatten and the fog brush; a Paint has none). */
   readonly soft: boolean;
   readonly cells: readonly VoxelCell[];
   /** What Add writes or Paint gives, or the gas a fog smooth relaxes (absent: Dig, Smooth, Flatten). */
   readonly voxel?: VoxelBrushVoxel;
   /** Flatten's plane, in cells. */
   readonly height?: number;
+  /** The fog brush's density (fog paint: what it writes; fog erase: what it takes out), 1 … the shape's full level. */
+  readonly density?: number;
   /** Paint through this noise (null or absent: none). */
   readonly mask?: BrushMask | null;
 }
@@ -168,18 +176,25 @@ export function maskedColumns(s: Pick<VoxelStroke, 'shape' | 'across' | 'cells'>
   return out;
 }
 
+/** The command's brush mode for a kind: the fog brush's are the gas modes, and its smooth the brush's `smooth` with its gas. */
+function brushModeOf(kind: VoxelBrushKind): string {
+  return kind === 'fog' ? 'gas' : kind === 'fog-erase' ? 'degas' : kind === 'fog-smooth' ? 'smooth' : kind;
+}
+
 /**
  * The stroke as one `editVoxels` brush command (null: nothing to send, a
- * stroke with no dab or a mask that let nothing through, or a fog paint or
- * erase, which name their cells: `fogCellsCommand`). Sizes are the brush's
- * half extents in cells; a Paint is hard-rimmed and names no role unless
- * its voxel does; a fog smooth is the brush's `smooth` with its gas.
+ * stroke with no dab, a mask that let nothing through, or a fog paint or
+ * smooth with no gas). Sizes are the brush's half extents in cells; a Paint
+ * is hard-rimmed and names no role unless its voxel does; a fog paint is a
+ * `gas` of its gas at the density and a fog erase a `degas` at it (open
+ * cells and gas cells only, by the command), a fog smooth the brush's
+ * `smooth` with its gas.
  */
 export function voxelStrokeCommand(s: VoxelStroke): Record<string, unknown> | null {
-  if (s.cells.length === 0 || s.kind === 'fog' || s.kind === 'fog-erase') return null;
-  if (s.kind === 'fog-smooth' && s.voxel?.role === undefined) return null;
+  if (s.cells.length === 0) return null;
+  if ((s.kind === 'fog' || s.kind === 'fog-smooth') && s.voxel?.role === undefined) return null;
   const h = s.across / 2;
-  const voxel = s.voxel === undefined || s.kind === 'dig' || s.kind === 'smooth' || s.kind === 'flatten' ? undefined : { material: s.voxel.material, ...(s.voxel.role !== undefined ? { role: s.voxel.role } : {}), wetness: s.voxel.wetness };
+  const voxel = s.voxel === undefined || s.kind === 'dig' || s.kind === 'smooth' || s.kind === 'flatten' || s.kind === 'fog-erase' ? undefined : { material: s.voxel.material, ...(s.voxel.role !== undefined ? { role: s.voxel.role } : {}), wetness: s.voxel.wetness };
   const masked = s.kind === 'paint' && s.mask != null ? maskedColumns(s, s.mask) : null;
   if (masked !== null && masked.length === 0) return null;
   return {
@@ -189,10 +204,11 @@ export function voxelStrokeCommand(s: VoxelStroke): Record<string, unknown> | nu
     shape: masked !== null ? 'box' : s.shape,
     size: masked !== null ? [0.5, h, 0.5] : [h, h, h],
     points: masked ?? s.cells.flatMap((c) => [c[0] + 0.5, c[1] + 0.5, c[2] + 0.5]),
-    mode: s.kind === 'fog-smooth' ? 'smooth' : s.kind,
+    mode: brushModeOf(s.kind),
     ...(voxel !== undefined ? { voxel } : {}),
     smooth: s.kind === 'paint' ? false : s.soft,
     ...(s.kind === 'flatten' ? { height: s.height ?? 0 } : {}),
+    ...(s.kind === 'fog' || s.kind === 'fog-erase' ? { density: fogDensity(s.density ?? SHAPE_FULL) } : {}),
   };
 }
 
@@ -229,14 +245,6 @@ export const PAINT_PALETTE_USES: readonly VoxelMaterialUse[] = Object.freeze(['t
 /** The Fill rail's groups: the gases a fog fill writes, the liquids a water body holds. */
 export const GAS_PALETTE_USES: readonly VoxelMaterialUse[] = Object.freeze(['gas']);
 export const LIQUID_PALETTE_USES: readonly VoxelMaterialUse[] = Object.freeze(['liquid']);
-
-/**
- * A fog brush as it starts, and its bounds: at most 8 m across. A painted
- * or erased fog stroke names its cells one by one, so a wide brush would
- * make a command of megabytes; a bank wider than this is a fill's.
- */
-export const FOG_BRUSH: BrushSettings = Object.freeze({ ...DEFAULT_BRUSH, size: 4, spacing: 0.25 }) as BrushSettings;
-export const FOG_BRUSH_BOUNDS: BrushBounds = Object.freeze({ ...BRUSH_BOUNDS, size: [VOXEL_SIZE_M, 8] as const, heightStep: [0.5, 0.5] as const });
 
 /**
  * The project's voxel materials of `uses` as palette entries, in the order

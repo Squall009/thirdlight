@@ -1,4 +1,4 @@
-# Types (CreateEntityArgs to MATERIAL_SHADERS)
+# Types (CreateEntityArgs to MATERIAL_PARAMETER_TYPES)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -1012,6 +1012,25 @@ interface GameShell {
 }
 ```
 
+<a id="type-gas-mode"></a>
+### GasMode
+
+Declared in `packages/voxel/src/edit-command.ts`.
+
+```ts
+/**
+ * The gas brush: it writes or takes out a gas in open cells and leaves
+ * every other cell (ground, built cells, openings, liquids) as it is.
+ * - `gas` writes its voxel's gas into air and into cells of that same gas,
+ *   each at `density` × its coverage, never lowering a denser cell; a cell
+ *   of another gas is left;
+ * - `degas` lowers every gas cell's density, whatever its material, by
+ *   `density` × its coverage, a cell lowered to none becoming air.
+ * The coverage is the soft rim's when `smooth`, else 1 inside the brush.
+ */
+type GasMode = 'gas' | 'degas';
+```
+
 <a id="type-gltf-glb-recipe-v3"></a>
 ### GltfGlbRecipeV3
 
@@ -1657,13 +1676,4 @@ Declared in `packages/project-model/src/material-graph-kinds.ts`.
  * existing list keeps its order.
  */
 const MATERIAL_PARAMETER_TYPES: readonly ["float", "vec2", "vec3", "vec4", "color", "texture", "data"];
-```
-
-<a id="type-material-shaders"></a>
-### MATERIAL_SHADERS
-
-Declared in `packages/project-model/src/material-schema.ts`.
-
-```ts
-const MATERIAL_SHADERS: readonly ["standard", "foliage", "kit", "unlit", "water", "trim", "decal"];
 ```

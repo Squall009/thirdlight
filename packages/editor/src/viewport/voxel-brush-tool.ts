@@ -26,10 +26,9 @@
  *
  * Two more things ride the same pointer, pick and grid:
  * - the **fog brush** (fog painted at a density, erased, its density
- *   smoothed): a painted or erased stroke names its cells, so the cells
- *   under its dabs are read from the view's worker at the release and the
- *   one command lists the open ones, or the gas ones
- *   (`session/voxel-fill.ts`);
+ *   smoothed): a stroke is one brush command like the others, its dabs as
+ *   the points (the command's `gas`, `degas` or a `smooth` of the gas),
+ *   and the command keeps it to open cells and gas cells;
  * - a **fill** (`voxel-fill-gesture.ts`): armed with one, a press is a
  *   seed, the drag its level, the release one flood stroke or one object
  *   made; the brush's cursor and trail are off.
@@ -45,11 +44,10 @@
  */
 import * as THREE from 'three';
 import { grownCapacity } from '@thirdlight/shared';
-import { GridFrame, SHAPE_FULL, VOXEL_SIZE_M, type BrushShape, type GridPlacement } from '@thirdlight/voxel';
+import { GridFrame, VOXEL_SIZE_M, type BrushShape, type GridPlacement } from '@thirdlight/voxel';
 
 import { strokeMask, type BrushStore, type BrushUse } from '../session/brush';
 import { brushCells, dabCell, dabSpacingCells, DabTrail, surfaceHeightCells, voxelStrokeCommand, type VoxelBrushKind, type VoxelBrushVoxel } from '../session/voxel-brush';
-import { dabsBox, fogCells, fogCellsCommand, gasValue, type CellBoxRead } from '../session/voxel-fill';
 import type { ScenePickHit } from '../voxel-world/scene-voxels-wire';
 import { BrushControl } from './brush-control';
 import { BrushCursor, tokenColour } from './brush-cursor';
@@ -72,11 +70,11 @@ export interface VoxelBrushArm {
   /** The settings this brush uses (`mask`: a Paint goes through the noise mask when it is on). */
   readonly uses: readonly BrushUse[];
   readonly shape: BrushShape;
-  /** A soft rim (Add, Dig, Smooth, Flatten). */
+  /** A soft rim (Add, Dig, Smooth, Flatten and the fog brush). */
   readonly soft: boolean;
   /** What Add writes and Paint gives, the gas of a fog brush (null: none picked; they then say so and send nothing). */
   readonly voxel: VoxelBrushVoxel | null;
-  /** A fog paint's density, in the levels a cell holds (1 … the shape's full level). */
+  /** The fog brush's density, in the levels a cell holds (1 … the shape's full level): what a fog paint writes and a fog erase takes out. */
   readonly density?: number;
   /** A fill has the tool in place of the brush: a press is a seed, the drag its level. */
   readonly fill?: VoxelFillArm;
@@ -93,8 +91,6 @@ export interface VoxelBrushHost {
   pick(clientX: number, clientY: number): Promise<ScenePickHit | null> | null;
   /** Where a structure object's grid is drawn now (null: not drawn yet). */
   place(entityId: string): GridPlacement | null;
-  /** The record values of a box of a world's own cells as the view holds them (null: not known); absent: the view reads none. */
-  cells?(world: string, box: CellBoxRead): Promise<Uint32Array | null> | null;
   /** The surface under a cell of a world's own lattice with its fields, as the view holds its cells; absent: the view reads none. */
   surface?: RulesProbeHost['surface'];
 }
@@ -343,7 +339,6 @@ export class VoxelBrushTool {
     this.redraw();
     if (a === null) return;
     const b = a.store.get();
-    if (s.kind === 'fog' || s.kind === 'fog-erase') return void this.finishFog(a, s.kind, s.trail.cells, brushCells(b.size));
     const command = voxelStrokeCommand({
       grid: a.grid,
       kind: s.kind,
@@ -353,6 +348,7 @@ export class VoxelBrushTool {
       cells: s.trail.cells,
       ...(a.voxel !== null ? { voxel: s.kind === 'paint' ? { material: a.voxel.material, wetness: a.voxel.wetness } : a.voxel } : {}),
       ...(s.kind === 'flatten' ? { height: s.height } : {}),
+      ...(a.density !== undefined ? { density: a.density } : {}),
       mask: s.kind === 'paint' ? strokeMask(b, a.uses) : null,
     });
     if (command === null) {
@@ -361,35 +357,6 @@ export class VoxelBrushTool {
       return;
     }
     this.send(a.world, command, s.kind, s.trail.cells.length);
-  }
-
-  /**
-   * A fog paint or erase: the cells under the dabs read as the view holds
-   * them, then one command naming those the stroke may change (open cells
-   * for paint, gas cells for erase), so ground, built cells and liquids are
-   * never written.
-   */
-  private finishFog(a: VoxelBrushArm, kind: 'fog' | 'fog-erase', dabs: readonly (readonly [number, number, number])[], across: number): void {
-    const box = dabsBox(dabs, across);
-    const read = box === null ? null : (this.host.cells?.(a.world, box) ?? null);
-    const entry: Record<string, unknown> = { stroke: kind, dabs: dabs.length, ok: null };
-    this.last = entry;
-    const refuse = (why: string, message: string): void => {
-      entry['ok'] = false;
-      entry['refused'] = why;
-      this.cb.refused(message);
-    };
-    if (box === null || read === null) return refuse('unread', 'The world\'s cells are not read yet: try again when the view has settled.');
-    void read.then((values) => {
-      if (values === null) return refuse('unread', 'The world\'s cells are not read yet: try again when the view has settled.');
-      const material = a.voxel?.material ?? 0;
-      const density = a.density ?? SHAPE_FULL;
-      const cells = fogCells({ kind, shape: a.shape, across, dabs, box, values, value: gasValue(material, density) });
-      const command = fogCellsCommand({ grid: a.grid, kind, cells, material, density });
-      if (command === null) return refuse('nothing', kind === 'fog' ? 'No open cell under the brush that is not already this fog.' : 'No fog under the brush.');
-      entry['cells'] = cells.length / 3;
-      this.send(a.world, command, kind, dabs.length, entry);
-    });
   }
 
   /** A stroke's one command, sent; its answer and its time are kept for tests and measurements. */

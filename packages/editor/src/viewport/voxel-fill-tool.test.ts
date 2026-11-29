@@ -1,30 +1,25 @@
 /**
  * The voxel brush tool armed with a fill or the fog brush, driven by pointer events as the Scene view hands them
- * on, in Node: a camera, a canvas rectangle, a host whose pick answers as the view's would (flat ground of 0.5 m
- * cells) and whose cell read answers from a made world. What is sent is checked as the backend reads it: one
- * `flood` stroke, one `createEntity`, one `set` or `dig` of named cells, one `smooth`. The ring and the readout are
- * drawing; the leak marks are checked by where they stand.
+ * on, in Node: a camera, a canvas rectangle and a host whose pick answers as the view's would (flat ground of 0.5 m
+ * cells). What is sent is checked as the backend reads it: one `flood` stroke, one `createEntity`, one brush
+ * command of the gas modes (`gas`, `degas`) or a `smooth`, with the dabs as its points and no read of the view's
+ * cells. The ring and the readout are drawing; the leak marks are checked by where they stand.
  */
 import * as THREE from 'three';
-import { canonicalEditCommand, recordValue, SHAPE_FULL, valueRole, VOXEL_ROLE, VOXEL_SIZE_M, type BrushEdit, type DigEdit, type FloodEdit, type SetEdit } from '@thirdlight/voxel';
+import { canonicalEditCommand, recordValue, SHAPE_FULL, VOXEL_ROLE, VOXEL_SIZE_M, type BrushEdit, type FloodEdit } from '@thirdlight/voxel';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { brushStore, resetBrushStores, type BrushStore } from '../session/brush';
-import { FOG_BRUSH, FOG_BRUSH_BOUNDS } from '../session/voxel-brush';
-import { draggedLevelM, gasValue, metresPerPixel, type FloodLeak } from '../session/voxel-fill';
-import { CELL_NOT_LOADED, type ScenePickHit } from '../voxel-world/scene-voxels-wire';
+import { VOXEL_BRUSH, VOXEL_BRUSH_BOUNDS } from '../session/voxel-brush';
+import { draggedLevelM, metresPerPixel, type FloodLeak } from '../session/voxel-fill';
+import type { ScenePickHit } from '../voxel-world/scene-voxels-wire';
 import { VoxelBrushTool, type VoxelBrushArm } from './voxel-brush-tool';
 import type { FillAnswer, VoxelFillArm } from './voxel-fill-gesture';
 
 const RECT = { left: 0, top: 0, width: 800, height: 600, x: 0, y: 0, right: 800, bottom: 600 };
 const GRASS = recordValue(5, VOXEL_ROLE.terrain, SHAPE_FULL, 0);
-const WATER = recordValue(30, VOXEL_ROLE.liquid, SHAPE_FULL, 0);
-const SMOKE = gasValue(41, 15);
 
-/** The made world a fog stroke reads: ground under y = 0, a pond in its top row for x ≥ 20 cells, a puff of another gas, air. */
-const worldValue = (x: number, y: number, z: number): number => (y < -1 ? GRASS : y === -1 ? (x >= 20 ? WATER : GRASS) : x === 9 && y === 1 && z === 16 ? SMOKE : 0);
-
-function rig(o: { answer?: (op: string, args: Record<string, unknown>) => FillAnswer; cells?: 'none' | 'unloaded' } = {}) {
+function rig(o: { answer?: (op: string, args: Record<string, unknown>) => FillAnswer } = {}) {
   const attrs = new Map<string, string>();
   const canvas = { getBoundingClientRect: () => RECT, setAttribute: (k: string, v: string) => void attrs.set(k, v), removeAttribute: (k: string) => void attrs.delete(k), getAttribute: (k: string) => attrs.get(k) ?? null, parentElement: null } as unknown as HTMLCanvasElement;
   const camera = new THREE.PerspectiveCamera(50, RECT.width / RECT.height, 0.1, 500);
@@ -42,8 +37,12 @@ function rig(o: { answer?: (op: string, args: Record<string, unknown>) => FillAn
     r.setFromCamera(new THREE.Vector2((sx / RECT.width) * 2 - 1, -(sy / RECT.height) * 2 + 1), camera);
     return r.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
   };
+  // A read of the view's cells, offered beside the host's own members: the tool must never call it.
+  const reads: unknown[] = [];
+  const spy = { cells: (...a: unknown[]) => void reads.push(a), voxelCells: (...a: unknown[]) => void reads.push(a) };
   const tool = new VoxelBrushTool(
     {
+      ...spy,
       overlay,
       camera,
       canvas: () => canvas,
@@ -54,16 +53,6 @@ function rig(o: { answer?: (op: string, args: Record<string, unknown>) => FillAn
         return Promise.resolve(hit);
       },
       place: () => null,
-      ...(o.cells === 'none'
-        ? {}
-        : {
-            cells: (_world: string, box: { min: readonly number[]; max: readonly number[] }) => {
-              const out = new Uint32Array((box.max[0]! - box.min[0]! + 1) * (box.max[1]! - box.min[1]! + 1) * (box.max[2]! - box.min[2]! + 1));
-              let i = 0;
-              for (let x = box.min[0]!; x <= box.max[0]!; x++) for (let z = box.min[2]!; z <= box.max[2]!; z++) for (let y = box.min[1]!; y <= box.max[1]!; y++) out[i++] = o.cells === 'unloaded' ? CELL_NOT_LOADED : worldValue(x, y, z);
-              return Promise.resolve(out);
-            },
-          }),
     },
     {
       stroke: async (world, c) => void strokes.push([world, c]),
@@ -86,7 +75,7 @@ function rig(o: { answer?: (op: string, args: Record<string, unknown>) => FillAn
     tool.frame();
     return JSON.parse(canvas.getAttribute('data-voxel-brush')!);
   };
-  return { tool, overlay, camera, strokes, sent, refused, depths, made, screen, ev, stamp };
+  return { tool, overlay, camera, strokes, sent, refused, depths, made, screen, ev, stamp, reads };
 }
 
 const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
@@ -111,7 +100,7 @@ async function fillDrag(r: ReturnType<typeof rig>, x: number, z: number, upPx: n
 beforeEach(() => {
   vi.stubGlobal('window', { addEventListener: () => undefined, removeEventListener: () => undefined });
   resetBrushStores();
-  store = brushStore('test', 'fog', FOG_BRUSH, FOG_BRUSH_BOUNDS, null);
+  store = brushStore('test', 'fog', VOXEL_BRUSH, VOXEL_BRUSH_BOUNDS, null);
 });
 
 afterEach(() => {
@@ -304,45 +293,49 @@ describe('the fog brush on the Paint rail', () => {
     await flush();
     await flush();
   }
-  const triples = (flat: readonly number[]): [number, number, number][] => Array.from({ length: flat.length / 3 }, (_, k) => [flat[k * 3]!, flat[k * 3 + 1]!, flat[k * 3 + 2]!]);
+  /** The dabs' cells of a sent brush command (its points are cell middles). */
+  const dabCells = (c: BrushEdit): string[] => Array.from({ length: c.points.length / 3 }, (_, k) => [c.points[k * 3]! - 0.5, c.points[k * 3 + 1]! - 0.5, c.points[k * 3 + 2]! - 0.5].join());
 
-  it('paint is one set of the open cells under the dabs with the gas at the density: no ground cell, no water cell, the other gas written over', async () => {
+  it('paint is one gas brush command: the gas, the density, the rim, the dabs as its points; no read of the view\'s cells', async () => {
     const r = rig();
     store.set({ size: 2.5 });
-    r.tool.arm(arm({ kind: 'fog', uses: ['size', 'spacing', 'invert'], voxel: GAS, density: 6 }));
-    // From the grass onto the pond (the water begins at x = 10 m).
+    r.tool.arm(arm({ kind: 'fog', uses: ['size', 'spacing', 'invert'], soft: true, voxel: GAS, density: 6 }));
     await drag(r, 4.2, 12.2, 8.2);
     expect(r.sent).toEqual([]);
     expect(r.strokes.length).toBe(1);
-    const cmd = canonicalEditCommand(r.strokes[0]![1]) as SetEdit;
-    expect(cmd.kind).toBe('set');
-    expect(cmd.voxel).toEqual({ material: 40, role: VOXEL_ROLE.gas, wetness: 0, shape: 6 });
-    const cells = triples(cmd.cells);
-    expect(cells.length).toBeGreaterThan(100);
-    // The dabs sit on the cells over the ground, so the brush's lower half lies in ground and water: none of it is named.
-    for (const [x, y, z] of cells) {
-      const v = worldValue(x, y, z);
-      expect(v === 0 || v === SMOKE, `${x},${y},${z}`).toBe(true);
-      expect(y).toBeGreaterThanOrEqual(0);
-    }
-    expect(cells.some(([x]) => x >= 20)).toBe(true);
-    expect(cells.some((c) => c.join() === '9,1,16')).toBe(true);
-    expect(r.stamp().last).toMatchObject({ stroke: 'fog', ok: true, cells: cells.length });
+    const cmd = canonicalEditCommand(r.strokes[0]![1]) as BrushEdit;
+    expect(cmd).toMatchObject({ kind: 'brush', mode: 'gas', voxel: GAS, density: 6, smooth: true, shape: 'sphere', size: [2.5, 2.5, 2.5] });
+    // The dabs sit on the open cells over the ground (row 0), along the drag, each once.
+    const dabs = dabCells(cmd);
+    expect(dabs.length).toBeGreaterThan(3);
+    expect(new Set(dabs).size).toBe(dabs.length);
+    for (const d of dabs) expect(d.split(',')[1]).toBe('0');
+    expect(r.reads).toEqual([]);
+    expect(r.stamp().last).toMatchObject({ stroke: 'fog', ok: true, dabs: dabs.length });
   });
 
-  it('erase is one dig of the gas cells under the dabs alone; with no fog under the brush nothing is sent', async () => {
+  it('erase is one degas at the density, naming no voxel; it is sent whatever lies under the brush (the command keeps to gas cells)', async () => {
     const r = rig();
     store.set({ size: 2.5 });
-    r.tool.arm(arm({ kind: 'fog-erase', uses: ['size', 'spacing', 'invert'], voxel: GAS }));
+    r.tool.arm(arm({ kind: 'fog-erase', uses: ['size', 'spacing', 'invert'], soft: false, voxel: GAS, density: 15 }));
     await drag(r, 3.2, 6.2, 8.2);
     expect(r.strokes.length).toBe(1);
-    const cmd = canonicalEditCommand(r.strokes[0]![1]) as DigEdit;
-    expect(cmd).toMatchObject({ kind: 'dig', cells: [9, 1, 16] });
-    expect(valueRole(worldValue(9, 1, 16))).toBe(VOXEL_ROLE.gas);
-    await drag(r, 14.2, 16.2, 2.2);
+    const cmd = canonicalEditCommand(r.strokes[0]![1]) as BrushEdit;
+    expect(cmd).toMatchObject({ kind: 'brush', mode: 'degas', density: 15, smooth: false });
+    expect(cmd.voxel).toBeUndefined();
+    expect(r.reads).toEqual([]);
+  });
+
+  it('a 20 m fog brush is allowed: its bounds are every voxel brush\'s', async () => {
+    const r = rig();
+    store.set({ size: 20 });
+    expect(store.get().size).toBe(20);
+    r.tool.arm(arm({ kind: 'fog', uses: ['size', 'spacing', 'invert'], soft: true, voxel: GAS, density: 8 }));
+    await drag(r, 4.2, 14.2, 8.2);
     expect(r.strokes.length).toBe(1);
-    expect(r.refused.at(-1)).toBe('No fog under the brush.');
-    expect(r.stamp().last).toMatchObject({ stroke: 'fog-erase', ok: false, refused: 'nothing' });
+    const cmd = canonicalEditCommand(r.strokes[0]![1]) as BrushEdit;
+    expect(cmd).toMatchObject({ mode: 'gas', size: [20.5, 20.5, 20.5] });
+    expect(r.reads).toEqual([]);
   });
 
   it('smooth is the brush\'s smooth with the gas as its voxel (so it relaxes that gas and no ground)', async () => {
@@ -356,14 +349,7 @@ describe('the fog brush on the Paint rail', () => {
     expect(cmd.points[1]).toBe(0.5);
   });
 
-  it('cells the view has not read are never written: no read, or none loaded, sends nothing and says so; without a gas picked nothing begins', async () => {
-    for (const cells of ['none', 'unloaded'] as const) {
-      const r = rig({ cells });
-      r.tool.arm(arm({ kind: 'fog', uses: ['size', 'spacing'], voxel: GAS, density: 6 }));
-      await drag(r, 4.2, 6.2, 8.2);
-      expect(r.strokes, cells).toEqual([]);
-      expect(r.refused.length, cells).toBe(1);
-    }
+  it('without a gas picked nothing begins', async () => {
     const r = rig();
     r.tool.arm(arm({ kind: 'fog', uses: ['size', 'spacing'], voxel: null }));
     const p = r.screen(4.2, 0, 8.2);
