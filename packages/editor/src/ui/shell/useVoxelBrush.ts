@@ -12,6 +12,8 @@
  * nothing: what it reads under the pointer is kept here for its column. The
  * Plants rail's gesture sends the plant override commands the same way; the
  * plant it picked is kept here for its column, whose buttons act on it.
+ * The Select rail's gesture sends its one `copy` command a paste the same
+ * way; the boxes it holds are kept here for its column.
  *
  * The editor never writes voxels itself: the view draws a stroke when the
  * change feed brings its chunks.
@@ -28,6 +30,7 @@ import type { WorldPalettes } from '../../session/world-mode';
 import type { VoxelBrushArm, VoxelBrushCallbacks } from '../../viewport/voxel-brush-tool';
 import type { RulesProbeRead } from '../../viewport/voxel-rules-probe';
 import type { PlantsState } from '../../viewport/voxel-plants-gesture';
+import type { SelectAction, SelectState } from '../../viewport/voxel-select-gesture';
 import type { ClientRef, ViewportRef } from './commands';
 
 /** What a mode hears of its fills: the depth a gesture ended at, an object made. */
@@ -48,6 +51,10 @@ export interface VoxelBrushTools {
   readonly plants: PlantsState | null;
   /** The Plants rail's buttons and fields on the picked plant: one plant command each (false: nothing picked to act on). */
   plantAction(act: 'erase' | 'restore' | { readonly yaw?: number; readonly scale?: number }): boolean;
+  /** What the Select rail's gesture holds: the box laid, the box copied or cut, the paste in hand (null: off). */
+  readonly select: SelectState | null;
+  /** The Select rail's buttons, as its keys (false: nothing to do it to). */
+  selectAction(act: SelectAction): boolean;
   /** The project's dressings (what the Rules rail answers from). */
   readonly dressings: readonly DressingDef[];
   /** The boxes of the props ground cover keeps clear of, as the view last read them (null: none). */
@@ -64,6 +71,7 @@ export function useVoxelBrush(deps: { clientRef: ClientRef; viewportRef: Viewpor
   const [refusal, setRefusal] = useState<string | null>(null);
   const [probe, setProbe] = useState<RulesProbeRead | null>(null);
   const [plants, setPlants] = useState<PlantsState | null>(null);
+  const [select, setSelect] = useState<SelectState | null>(null);
   const palettes = useMemo<WorldPalettes>(() => {
     const parts = resolvedVoxelParts(deps.materials);
     return { solid: voxelPalette(deps.materials, parts), paint: voxelPalette(deps.materials, parts, PAINT_PALETTE_USES), gas: voxelPalette(deps.materials, parts, GAS_PALETTE_USES), liquid: voxelPalette(deps.materials, parts, LIQUID_PALETTE_USES) };
@@ -106,6 +114,7 @@ export function useVoxelBrush(deps: { clientRef: ClientRef; viewportRef: Viewpor
     made: (what, id) => handlers.current.made?.(what, id),
     probe: (read) => setProbe(read),
     plants: (state) => setPlants(state),
+    select: (state) => setSelect(state),
   }), [clientRef]);
 
   const arm = useCallback((a: VoxelBrushArm | null, on: VoxelFillHandlers = {}): void => {
@@ -117,6 +126,7 @@ export function useVoxelBrush(deps: { clientRef: ClientRef; viewportRef: Viewpor
       setRefusal(null);
       setProbe(null);
       setPlants(null);
+      setSelect(null);
     }
     v.voxelWorlds.brushTool(a, a === null ? null : callbacks);
   }, [viewportRef, callbacks]);
@@ -125,7 +135,8 @@ export function useVoxelBrush(deps: { clientRef: ClientRef; viewportRef: Viewpor
 
   const coverClear = useCallback((): Float32Array | null => viewportRef.current?.voxelWorlds.coverClear() ?? null, [viewportRef]);
   const plantAction = useCallback((act: Parameters<VoxelBrushTools['plantAction']>[0]): boolean => viewportRef.current?.voxelWorlds.plantAction(act) ?? false, [viewportRef]);
+  const selectAction = useCallback((act: SelectAction): boolean => viewportRef.current?.voxelWorlds.selectAction(act) ?? false, [viewportRef]);
   const { dressings } = deps;
 
-  return useMemo(() => ({ arm, gasOverlay, palette, palettes, readout, refusal, probe, plants, plantAction, dressings, coverClear }), [arm, gasOverlay, palette, palettes, readout, refusal, probe, plants, plantAction, dressings, coverClear]);
+  return useMemo(() => ({ arm, gasOverlay, palette, palettes, readout, refusal, probe, plants, plantAction, select, selectAction, dressings, coverClear }), [arm, gasOverlay, palette, palettes, readout, refusal, probe, plants, plantAction, select, selectAction, dressings, coverClear]);
 }

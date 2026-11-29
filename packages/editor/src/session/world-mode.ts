@@ -6,7 +6,8 @@
  * fog body;
  * Splines: a road, a path or a river started; Rules: the probe that reads
  * the surface under the pointer; Plants: the large plants picked, moved,
- * deleted, restored or added), what each writes, and the material palettes
+ * deleted, restored or added; Select: a box of cells copied or moved,
+ * turned and mirrored), what each writes, and the material palettes
  * as tiles (a base material heading its variants).
  *
  * Pure.
@@ -18,8 +19,9 @@ import type { DressingDef } from '@thirdlight/project-model';
 import type { PaletteLayer } from './layer-palette';
 import { addRoleOf, fogDensity, VOXEL_BRUSH, VOXEL_BRUSH_BOUNDS, type VoxelBrushKind, type VoxelBrushVoxel, type VoxelPaletteEntry } from './voxel-brush';
 import { splineStartVoxels, type SplineStartKind, type SplineStartVoxels, type VoxelFillKind } from './voxel-fill';
+import { SELECT_REACH_START, type SelectReach } from './voxel-select';
 
-export type WorldRail = 'sculpt' | 'paint' | 'fill' | 'spline' | 'rules' | 'plants';
+export type WorldRail = 'sculpt' | 'paint' | 'fill' | 'spline' | 'rules' | 'plants' | 'select';
 export type PlantsKind = 'pick' | 'add';
 export type SculptKind = Extract<VoxelBrushKind, 'add' | 'dig' | 'smooth' | 'flatten'>;
 export type FogKind = Extract<VoxelBrushKind, 'fog' | 'fog-erase' | 'fog-smooth'>;
@@ -61,9 +63,13 @@ export interface WorldBrushState {
   readonly plantSpecies: string | null;
   readonly plantYaw: number;
   readonly plantScale: number;
+  /** The Select rail: how far a laid box reaches under and over the cells dragged (metres), and whether a paste skips the source's air. */
+  readonly selectDepth: number;
+  readonly selectHeight: number;
+  readonly skipAir: boolean;
 }
 
-export const WORLD_BRUSH_START: WorldBrushState = Object.freeze({ sculpt: 'add', shape: 'sphere', soft: true, material: null, wetness: 0, fog: 'fog', density: 8, fill: 'fog', gas: null, liquid: null, depth: 2, fade: 1, reach: 32, boxHeight: 4, spline: 'road', overlay: false, plants: 'pick', plantSpecies: null, plantYaw: 0, plantScale: 1 });
+export const WORLD_BRUSH_START: WorldBrushState = Object.freeze({ sculpt: 'add', shape: 'sphere', soft: true, material: null, wetness: 0, fog: 'fog', density: 8, fill: 'fog', gas: null, liquid: null, depth: 2, fade: 1, reach: 32, boxHeight: 4, spline: 'road', overlay: false, plants: 'pick', plantSpecies: null, plantYaw: 0, plantScale: 1, selectDepth: SELECT_REACH_START.depthM, selectHeight: SELECT_REACH_START.heightM, skipAir: false });
 
 export const SCULPT_TOOLS = [
   { id: 'add', label: 'Add', glyph: 'raise', key: 'A', hint: 'Drag over the ground to add the picked material in front of it (hold Ctrl to dig instead).' },
@@ -103,8 +109,11 @@ export const PLANTS_TOOLS = [
   { id: 'add', label: 'Add', glyph: 'raise', key: 'A', hint: 'Click on the ground to add one plant of the picked species there, at the size and turn set below.' },
 ] as const;
 
-/** The settings each rail's brush uses (the panel's rows, the keys); a fill, a spline, the probe and the plants have no brush. */
-export const WORLD_BRUSH_USES: Readonly<Record<WorldRail, readonly BrushUse[]>> = Object.freeze({ sculpt: ['size', 'spacing', 'invert'], paint: ['size', 'spacing', 'mask'], fill: [], spline: [], rules: [], plants: [] });
+/** The Select rail's one tool: a drag boxes cells; the keys copy, cut, paste, turn and mirror. */
+export const SELECT_TOOLS = [{ id: 'box', label: 'Box', glyph: 'box', key: 'B', hint: 'Drag over the world (or a building\'s cells) to box them; Ctrl+C copies the box, Ctrl+X cuts it to move, Ctrl+V shows it under the cursor: R turns it, M mirrors it, a click pastes it. Esc lets go.' }] as const;
+
+/** The settings each rail's brush uses (the panel's rows, the keys); a fill, a spline, the probe, the plants and the select gesture have no brush. */
+export const WORLD_BRUSH_USES: Readonly<Record<WorldRail, readonly BrushUse[]>> = Object.freeze({ sculpt: ['size', 'spacing', 'invert'], paint: ['size', 'spacing', 'mask'], fill: [], spline: [], rules: [], plants: [], select: [] });
 
 /** A large species the Plants rail's Add can place: its dressing, its place in the dressing's list and its model. */
 export interface LargeSpeciesOption {
@@ -150,6 +159,8 @@ export interface WorldBrushArming {
   readonly probe?: boolean;
   /** The plants gesture has the tool in place of the brush (the Plants rail). */
   readonly plants?: { readonly tool: PlantsKind; readonly species: { readonly dressing: string; readonly species: number } | null; readonly yaw: number; readonly scale: number };
+  /** The select gesture has the tool in place of the brush (the Select rail). */
+  readonly select?: { readonly reach: SelectReach; readonly skipAir: boolean; readonly grids: Readonly<Record<number, string>> };
   readonly fill?: { readonly kind: VoxelFillKind; readonly material: number | null; readonly depthM: number; readonly reachM: number; readonly fadeM: number; readonly sceneId: string | null; readonly spline?: SplineStartVoxels | null; readonly heightM?: number; readonly density?: number };
 }
 
@@ -177,10 +188,13 @@ export function paintsFog(s: WorldBrushState, palettes: Pick<WorldPalettes, 'pai
  * gas at the fog brush's density, the fade and a height). Splines: a road or path
  * of the picked ground material, a river of the picked liquid. Rules: the
  * probe, which writes nothing. Plants: the gesture with its tool, the large
- * species Add places (of `dressings`), its turn and size. `sceneId`:
+ * species Add places (of `dressings`), its turn and size. Select: the
+ * gesture with the box's reach under and over the cells dragged, the
+ * skip-air switch, and the world's structures by grid (`grids`). `sceneId`:
  * the scene a made object goes into.
  */
-export function worldBrushArming(rail: WorldRail, s: WorldBrushState, palettes: WorldPalettes, sceneId: string | null = null, dressings: readonly DressingDef[] = []): WorldBrushArming {
+export function worldBrushArming(rail: WorldRail, s: WorldBrushState, palettes: WorldPalettes, sceneId: string | null = null, dressings: readonly DressingDef[] = [], grids: Readonly<Record<number, string>> = {}): WorldBrushArming {
+  if (rail === 'select') return { kind: 'paint', shape: s.shape, soft: false, voxel: null, uses: WORLD_BRUSH_USES.select, select: { reach: { depthM: Math.max(0, s.selectDepth), heightM: Math.max(0, s.selectHeight) }, skipAir: s.skipAir, grids } };
   if (rail === 'plants') {
     const options = largeSpeciesOptions(dressings);
     const o = options.find((x) => x.key === s.plantSpecies) ?? options[0] ?? null;

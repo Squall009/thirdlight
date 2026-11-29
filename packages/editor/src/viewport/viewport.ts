@@ -1096,6 +1096,7 @@ export class Viewport {
    * - `splineMarks`: the cells splines' last writes left alone or could not keep, marked the same way;
    * - `coverClear`: the boxes of the props ground cover keeps clear of, as the view last read them (null: none);
    * - `plantAction`: the Plants rail's buttons and fields on the plant its gesture picked (one plant command each);
+   * - `selectAction`: the Select rail's buttons (copy, cut, paste, turn, mirror, clear), as its keys;
    * - `gasOverlay`: fog drawn by its density (the world mode's switch) or as a game draws it.
    */
   readonly voxelWorlds = {
@@ -1121,6 +1122,7 @@ export class Viewport {
     },
     coverClear: (): Float32Array | null => this.voxels.coverClear(),
     plantAction: (act: Parameters<VoxelBrushTool['plantAction']>[0]): boolean => this.tools.voxelBrush.plantAction(act),
+    selectAction: (act: Parameters<VoxelBrushTool['selectAction']>[0]): boolean => this.tools.voxelBrush.selectAction(act),
     gasOverlay: (on: boolean): void => {
       this.voxels.gasOverlay(on);
       // What the view draws fog as (tests and pictures read it).

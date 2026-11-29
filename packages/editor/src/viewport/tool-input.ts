@@ -256,6 +256,7 @@ export class ViewportTools {
         made: (what, id) => this.voxelBrushCb?.made?.(what, id),
         probe: (read) => this.voxelBrushCb?.probe?.(read),
         plants: (state) => this.voxelBrushCb?.plants?.(state),
+        select: (state) => this.voxelBrushCb?.select?.(state),
       },
     );
     // The voxel brush before the structure tool: a structure's hand edits arm both, the structure tool in Navigate.

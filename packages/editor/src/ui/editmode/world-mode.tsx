@@ -26,6 +26,11 @@
  *   scene objects): pick one by its trunk or the ground under it, drag it
  *   over the ground, delete it, restore it, turn or size it, or add one of a
  *   species at the cursor; each one plant override command.
+ * - **Select**: a drag boxes cells of the world or of a building's grid;
+ *   Copy (Ctrl+C) or Cut (Ctrl+X) holds the box, Paste (Ctrl+V) shows it
+ *   under the cursor (R turns, M mirrors) and a click sends one `copy`
+ *   edit command, the one MCP sends; a cut's paste moves the cells. The
+ *   editor holds the box, never its cells.
  *
  * It extends what the editors share and builds no tool of its own: the
  * voxel brush tool on the Scene view (`viewport/voxel-brush-tool.ts`, the
@@ -50,7 +55,7 @@ import type { ProjectedEntity } from '../../session/projection';
 import type { VoxelPaletteEntry } from '../../session/voxel-brush';
 import { FILL_LEVEL_STEP_M, floodReachBoundM } from '../../session/voxel-fill';
 import { rulesAt } from '../../session/world-rules';
-import { densityPercent, FILL_TOOLS, FOG_TOOLS, gasOverlayShown, largeSpeciesOptions, PAINT_TOOLS, paintsFog, paletteTiles, pickedEntry, PLANTS_TOOLS, RULES_TOOLS, SCULPT_TOOLS, SPLINE_TOOLS, STARTER_GROUNDS, starterGround, starterGroundsOffered, starterMedium, WORLD_BRUSH_START, worldBrushArming, worldBrushStore, type FillKind, type FogKind, type PlantsKind, type SculptKind, type StarterGround, type WorldBrushState, type WorldRail } from '../../session/world-mode';
+import { densityPercent, FILL_TOOLS, FOG_TOOLS, gasOverlayShown, largeSpeciesOptions, PAINT_TOOLS, paintsFog, paletteTiles, pickedEntry, PLANTS_TOOLS, RULES_TOOLS, SCULPT_TOOLS, SELECT_TOOLS, SPLINE_TOOLS, STARTER_GROUNDS, starterGround, starterGroundsOffered, starterMedium, WORLD_BRUSH_START, worldBrushArming, worldBrushStore, type FillKind, type FogKind, type PlantsKind, type SculptKind, type StarterGround, type WorldBrushState, type WorldRail } from '../../session/world-mode';
 import { SliderField } from '../brush/SliderField';
 import { useBrush } from '../brush/useBrush';
 import { MODEL_KINDS, useEntryName, useEntryNames } from '../catalog/RefPicker';
@@ -69,6 +74,16 @@ const worldNameOf = (e: ProjectedEntity | undefined): string | null => {
   const w = (e?.components['voxelWorld'] as { world?: unknown } | undefined)?.world;
   return typeof w === 'string' ? w : null;
 };
+
+/** The structure objects of a world, by their grid id: where a box laid on a building's grid is drawn. */
+export function worldGrids(entities: readonly ProjectedEntity[], world: string | null): Record<number, string> {
+  const out: Record<number, string> = {};
+  for (const e of entities) {
+    const s = e.components['voxelStructure'] as { world?: unknown; grid?: unknown } | undefined;
+    if (s !== undefined && s.world === world && typeof s.grid === 'number') out[s.grid] = e.id;
+  }
+  return out;
+}
 
 /** The world the mode edits: the one of the object it was opened on, else the scene's first. */
 export function editedWorld(view: Pick<SceneModeView, 'focus'> & { host: { entities: readonly ProjectedEntity[] } }): string | null {
@@ -112,7 +127,7 @@ function useWorldBrush(view: SceneModeView, rail: WorldRail): { state: WorldBrus
   const fog = rail === 'paint' && paintsFog(state, palettes);
   const store = useMemo(() => worldBrushStore(rail, fog), [rail, fog]);
   const world = editedWorld(view);
-  const arming = worldBrushArming(rail, state, palettes, view.host.scene?.sceneId ?? null, view.host.voxelBrush.dressings);
+  const arming = worldBrushArming(rail, state, palettes, view.host.scene?.sceneId ?? null, view.host.voxelBrush.dressings, rail === 'select' ? worldGrids(view.host.entities, world) : {});
   const key = JSON.stringify([world, armed, arming]);
   const handOver = view.host.handOver;
   useEffect(() => {
@@ -539,7 +554,63 @@ function PlantsColumn(view: SceneModeView): JSX.Element {
   );
 }
 
-const COLUMNS: Readonly<Record<string, (v: SceneModeView) => JSX.Element>> = { sculpt: SculptColumn, paint: PaintColumn, fill: FillColumn, spline: SplineColumn, rules: RulesColumn, plants: PlantsColumn };
+const SELECT_HINT = SELECT_TOOLS[0].hint;
+
+/** Box, copy, cut, paste: each paste one `copy` command. The editor holds the box, never its cells. */
+function SelectColumn(view: SceneModeView): JSX.Element {
+  const { state, set, world } = useWorldBrush(view, 'select');
+  const b = view.host.voxelBrush;
+  const sel = b.select;
+  const where = (grid: number): string => (grid === 0 ? 'the world' : 'a building\'s grid');
+  useEditStatus({
+    tool: 'Box',
+    text: world === null ? NO_WORLD : (b.refusal ?? b.readout ?? (sel?.paste != null ? 'Click to paste here; R turns it, M mirrors it, Esc puts it down.' : SELECT_HINT)),
+    keys: [{ keys: ['Ctrl', 'C'], label: 'Copy' }, { keys: ['Ctrl', 'X'], label: 'Cut' }, { keys: ['Ctrl', 'V'], label: 'Paste' }, ...(sel?.paste != null ? [{ keys: ['R'], label: 'Turn' }, { keys: ['M'], label: 'Mirror' }] : [])],
+  });
+  const act = (a: Parameters<typeof b.selectAction>[0]) => () => void b.selectAction(a);
+  return (
+    <div className="tl-world-mode" aria-label="world select tools" data-voxel-select={sel === null ? '' : JSON.stringify(sel)}>
+      <Section title="Tool">
+        <ToolGrid tools={SELECT_TOOLS} active="box" onPick={() => undefined} aria="world select tool" cols={3} disabled={world === null} />
+      </Section>
+      <Section title="Box" aside={<span className="tl-sec__note">{sel?.box == null ? '' : `${sel.box.size} · ${where(sel.box.grid)}`}</span>}>
+        <SliderField label="Under" aria="world select depth" value={state.selectDepth} min={0} max={32} step={VOXEL_SIZE_M} unit="m" decimals={1} hint="How far the box reaches under the cells dragged over (the ground under a surface goes with it)." onChange={(selectDepth) => set({ selectDepth })} />
+        <SliderField label="Over" aria="world select height" value={state.selectHeight} min={0} max={64} step={VOXEL_SIZE_M} unit="m" decimals={1} hint="How far the box reaches over the cells dragged over." onChange={(selectHeight) => set({ selectHeight })} />
+        <div className="tl-assets__row">
+          <button type="button" className="tl-btn" aria-label="copy the box" disabled={sel?.box == null} title="Hold the box to paste copies of it (Ctrl+C)." onClick={act('copy')}>
+            Copy
+          </button>
+          <button type="button" className="tl-btn" aria-label="cut the box" disabled={sel?.box == null} title="Hold the box to move it: its paste leaves the cells where they were as air (Ctrl+X)." onClick={act('cut')}>
+            Cut
+          </button>
+          <button type="button" className="tl-btn" aria-label="paste the box" disabled={sel?.held == null} title="Show the held box under the cursor; a click pastes it (Ctrl+V)." onClick={act('paste')}>
+            Paste
+          </button>
+        </div>
+      </Section>
+      <Section title="Paste" aside={<span className="tl-sec__note">{sel?.held == null ? 'nothing held' : `${sel.held.move ? 'moving' : 'copying'} ${sel.held.size}`}</span>}>
+        <div className="tl-assets__row">
+          <button type="button" className="tl-btn" aria-label="turn the paste" disabled={sel?.paste == null} title="A quarter turn more, counter-clockwise seen from above (R)." onClick={act('turn')}>
+            Turn {sel?.paste == null ? '' : `${sel.paste.turn * 90}°`}
+          </button>
+          <button type="button" className="tl-btn" aria-label="mirror the paste" disabled={sel?.paste == null} title="Mirror it across its middle (M)." onClick={act('mirror')}>
+            Mirror {sel?.paste?.mirror == null ? '' : 'on'}
+          </button>
+        </div>
+        <Segmented
+          aria="world paste air"
+          small
+          options={[{ id: 'all', label: 'Air too', hint: 'The box\'s air is pasted as air: what stood there goes' }, { id: 'skip', label: 'Skip air', hint: 'Only the box\'s solid, liquid and fog cells are pasted: what stood there stays where the box held air' }]}
+          value={state.skipAir ? 'skip' : 'all'}
+          onChange={(v) => set({ skipAir: v === 'skip' })}
+        />
+      </Section>
+      <p className="tl-hint">A copy stays in one grid: a box laid on the world pastes on the world, one laid on a building pastes on that building. Each paste is one step on the undo line; nothing is kept between sessions. Plants and stamped props are not copied: they follow their own rules and objects.</p>
+    </div>
+  );
+}
+
+const COLUMNS: Readonly<Record<string, (v: SceneModeView) => JSX.Element>> = { sculpt: SculptColumn, paint: PaintColumn, fill: FillColumn, spline: SplineColumn, rules: RulesColumn, plants: PlantsColumn, select: SelectColumn };
 
 export const worldMode: SceneEditModeKind = {
   scope: 'scene',
@@ -566,6 +637,7 @@ export const worldMode: SceneEditModeKind = {
     { id: 'spline', label: 'Splines', glyph: 'ramp', hint: 'Start a road, a path or a river as a spline that writes voxels.', navigate: WHAT_NAVIGATE },
     { id: 'rules', label: 'Rules', glyph: 'rules', hint: 'Read what grows at a point of the ground and why not: the conditions at the cursor.', navigate: WHAT_NAVIGATE },
     { id: 'plants', label: 'Plants', glyph: 'scatter', hint: 'Pick, move, delete, restore or add the trees, bushes and rocks the rules grew.', navigate: WHAT_NAVIGATE },
+    { id: 'select', label: 'Select', glyph: 'select', hint: 'Box cells of the world or a building, then copy or cut them and paste them elsewhere, turned or mirrored.', navigate: WHAT_NAVIGATE },
   ],
   tools: ['voxel-brush'],
   column: (view) => {
