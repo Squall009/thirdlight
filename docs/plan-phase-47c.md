@@ -174,7 +174,7 @@ Each names its foundation (`voxel-engine.md` §6).
 | 47c.4 | done 2026-11-29: edit command v4, `copy` (C2: box, to, turn, mirror, move, skipAir; one grid, source read first, index arithmetic, authored cells only, bodies follow, both boxes' chunks bound it, undo per chunk; `edit-copy.ts`); world mode Select rail (box, Ctrl+C/X/V ghost, R, M, one command a click), unverified in the real editor; MCP docs; spec C2. Results §9 |
 | 47c.5 | done 2026-11-29: Map (View menu, M): the Scene view's camera over the worlds' extent at 60°, planes round it, near ring let go (`VoxelStreamer.setMap`), far field from the camera; pan, zoom, a click or typed x, z jumps to the far nodes' ground; markers by kind, hover, select; plants by tile round the target. Town: 622 far nodes drawn. Picture E12. D865 opened. Results §9 |
 | 47c.6 | done 2026-11-29: the Scene view's worker stitches open regions with its grids' stamps as Play's host (`scene-voxels-rooms.ts`, one `structureLitStamp`); See-through and a Cut-away preview fade and cut voxel rooms as Play; pin (P) at the cursor's voxel point; View → Voxels: Regions, Walk graph, Roles (role-table tint), one builder with `?regions=1`, `?walk=1`. Unseen in a browser. §9 |
-| 47c.7 | done 2026-11-29: structure mode's Stairs column: on a storey's floor a drag foot→head draws a flight (at, facing, polygon, from; F1's `stairs[]`, nothing new), ghost red by the generator's own check, click selects, drag moves, Delete removes; one `setComponent` each. E13 taken with the real pointer: the cut-away room seen; D775 fixed, D866 opened. 47c.6+7 check: see §9 |
+| 47c.7 | done 2026-11-29: structure mode's Stairs column: on a storey's floor a drag foot→head draws a flight (at, facing, polygon, from: F1's `stairs[]`), ghost red by the generator's own check; click selects, drag moves, Delete removes; one `setComponent` each. E13 with the real pointer: cut-away room seen; D775 fixed, D866 opened. Check RED (guide test, shared pool), isolated, --failed GREEN |
 | 47c.8 | not started |
 | 47c.9 | not started |
 
@@ -793,6 +793,14 @@ Each names its foundation (`voxel-engine.md` §6).
   - The other nine as before against 47p's pack (`gate-phase-20261129-125102`); expected changes only: the structure
     rail's Stairs column (E2), the world rail's Select (E7, E8; 47c.4). None changed for the worse.
 - **D-rows**: D775 fixed (`3d5a41b0`); D866 opened (above).
+- **Check** (§7, once for 47c.6 and 47c.7): the generators changed nothing, `npm run build`, `npm run lint`, `node
+  tools/check-docs.mjs` green by hand; `tools/gate.sh check` RED in 288 s at c0d5b1f3 (build 26 s, lint 9 s, fast unit
+  1,022 of 1,023 files 225 s, boot 5 of 5; log `gate-check-20261129-232947`): `tests/integration/voxel-world/
+  voxel-guide.test.ts` (47c.2's), at its `read-plants` step, MCP's request to the backend ended "fetch failed" (a
+  transport failure, no answer; nothing this item changed is on that path). Run alone twice while looking for the
+  cause (the tool's error with its cause printed) it passed; the shared state was not found, so the file runs in a
+  process of its own (`vitest.config.mts` `ISOLATED_FILES`, with why; `523c8878`). `tools/gate.sh check --failed`
+  GREEN in 47 s (log `gate-check-20261129-233638`).
 
 ## 10. Questions (at most five; each default stands if not answered)
 
