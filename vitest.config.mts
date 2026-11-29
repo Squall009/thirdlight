@@ -80,6 +80,10 @@ const ISOLATED_FILES: string[] = [
   // stack ends while it is not yet compiled and about 8,400 once it is, so in a shared worker the answer was the
   // files before it. A process of its own starts the same way every run.
   'packages/workspace/src/corrupt-project-startup.test.ts',
+  // A real backend and an MCP client over loopback HTTP in the test's own process: in a shared worker, after the
+  // backend's far-cache and play files, one step's request ended "fetch failed" (no answer from the backend, nothing
+  // refused); alone it passes. Cause not traced further.
+  'tests/integration/voxel-world/voxel-guide.test.ts',
 ];
 const TEST_NAME = /\.(test|spec)\.[cm]?[jt]sx?$/;
 const EXCLUDE = ['**/node_modules/**', '**/dist/**', 'archive/**', '.claude/**', ...(UNIT_SET === 'fast' ? slow : [])];
