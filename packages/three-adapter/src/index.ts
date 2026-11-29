@@ -432,7 +432,8 @@ export { KIT_DEBUG_TEXTURE_SIDE, voxelKitDebugTexture, voxelKitImageRefs, voxelK
 export { phaseTileMetres, voxelLooksKey, voxelRecordLooks, voxelRecordTextures, type VoxelLookRecord } from './voxel-material-looks';
 export { VoxelFocusRooms } from './voxel-focus-rooms';
 export { VOXEL_COVER_SOURCE, VoxelCover, type PointCoverPath, type VoxelCoverStats } from './voxel-cover';
-export { capVoxelArrays, voxelTexelDensityAt, VoxelWorldDraws, type VoxelEditToScreen, type VoxelTextureResidency, type VoxelWorldDrawStats, type VoxelWorldDrawsOptions } from './voxel-world-draws';
+export { capVoxelArrays, type VoxelTextureResidency } from './voxel-world-looks';
+export { voxelTexelDensityAt, VoxelWorldDraws, type VoxelEditToScreen, type VoxelWorldDrawStats, type VoxelWorldDrawsOptions } from './voxel-world-draws';
 // GPU time per frame from timestamp queries (where the renderer records them).
 export { createGpuTiming, measuresGpuTime, type GpuTiming } from './gpu-timing';
 export { BALLAST_MAX, BALLAST_SIZE, BALLAST_STEPS, GpuLoad, HEADROOM_LAYER, type GpuLoadClock, type GpuLoadSettings, type GpuLoadState } from './gpu-headroom';

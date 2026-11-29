@@ -69,10 +69,7 @@ import {
   planeMask,
   PropLightChannel,
   readSave,
-  SampleRing,
   STRUCTURE_STAMP_DEFAULT,
-  type LitShape,
-  type LitStamp,
   type StructureStampRule,
   type ShutOpeningWire,
   SaveFileError,
@@ -97,7 +94,6 @@ import {
   type FarNodeSource,
   type GroundCoverage,
   type CollisionBodies,
-  type CollisionRingFeed,
   type CollisionSource,
   type Focus,
   type PropShape,
@@ -109,17 +105,19 @@ import {
   type PieceTable,
   type GridPlacement,
   type ChunkBox,
+  type CoverClearBoxes,
 } from '@thirdlight/voxel';
 import { frameSliceMs, residentBytes, threadProfiler } from '@thirdlight/shared';
 
 import type { ColliderShape3D, PhysicsPort3D } from './ports';
-import { WorldPortals, type PortalProp } from './voxel-portals';
+import type { PortalProp } from './voxel-portals';
+import { WorldProps } from './voxel-world-props';
 import { gridStats, streamerCollisionFeed, VoxelGridHost, type VoxelGridConnection } from './voxel-grid-host';
 import { floorColumns, VoxelFloors } from './voxel-floor';
 import { noPathAnswer, noReachAnswer, walkCellAt, walkOptionsOf } from './voxel-paths';
 import { WorldPaths } from './voxel-world-paths';
 import { surfaceAt } from './voxel-surface-read';
-import { cellCoverage, gridCellsIn, gridChunkBox, gridResident, raycastWithGrids, structureAt, structureBoxAt, VoxelChanges } from './voxel-grid-access';
+import { gridCellsIn, gridChunkBox, gridResident, raycastWithGrids, structureAt, structureBoxAt, VoxelChanges } from './voxel-grid-access';
 import {
   regionCellList,
   regionCells,
@@ -166,17 +164,10 @@ const REGIONS_SPAN = threadProfiler.span('open regions stitched', 'voxelStream')
 const WALK_GRAPH_SPAN = threadProfiler.span('walk graph stitched', 'voxelStream');
 /** Keeping the far nodes' bricks for the walk where the world runs (copied as their draws leave for the page). */
 const FAR_WALK_SPAN = threadProfiler.span('far walk nodes kept', 'voxelStream');
-/** Reading a structure grid's cells for its stamp into the world grid (structure-stamp.ts), as its chunks arrive and leave. */
-const GRID_STAMP_SPAN = threadProfiler.span('structure grids stamped into the world', 'voxelStream');
-/** Stamping the lit props into the lighting occupancy (prop-channel.ts), in the derive's slice. */
-const PROP_STAMP_SPAN = threadProfiler.span('prop light stamped', 'voxelStream');
 /** A world's stats for the diagnostics: the streamer's, the open regions' and the far field's counts. */
 /** The structure grids' streaming and bodies a step (each grid's foci moved into its frame), as streaming work of this thread. */
 const GRIDS_SPAN = threadProfiler.span('structure grids streamed', 'voxelStream');
 const STATS_SPAN = { stream: threadProfiler.span('voxel stats: streamer', 'other'), regions: threadProfiler.span('voxel stats: open regions', 'other'), far: threadProfiler.span('voxel stats: far field', 'other'), rest: threadProfiler.span('voxel stats: the rest', 'other') };
-
-/** The id a structure grid's stamp has in its world's prop channel (beside the props' object ids). */
-const gridStampId = (gridId: number): string => `grid:${gridId}`;
 
 /** A world's chunk source and the workers its jobs run on, as the host (Play, an export, a test) provides them. */
 export interface VoxelWorldConnection {
@@ -233,10 +224,10 @@ export interface VoxelWorldConnection {
    */
   shutOpenings?(gridId: number, openings: readonly ShutOpeningWire[]): void;
   /**
-   * The props rule-grown ground cover keeps clear of, as boxes in world metres (`propClearances`), the whole list
-   * each time it changes: what makes the world's cover makes the columns near a changed box again.
+   * The props rule-grown ground cover keeps clear of, as boxes in world metres (`propClearances`) named by their
+   * objects, the whole list each time it changes: what makes the world's cover makes the columns near a changed box again.
    */
-  coverClear?(boxes: Float32Array): void;
+  coverClear?(boxes: CoverClearBoxes): void;
   /**
    * How the structure grids are stamped into the world grid's light occupancy, sun heights and regions
    * (structure-stamp.ts; absent: `STRUCTURE_STAMP_DEFAULT`; null: not stamped, a bench's comparison).
@@ -382,42 +373,28 @@ export class VoxelWorldHost {
   private level: QualityLevelConfig | null;
   private conn: VoxelWorldConnection | null = null;
   private streamer: VoxelStreamer | null = null;
-  private unresident: (() => void) | null = null;
+  /** What the world registered with the memory report, released when it goes. */
+  private readonly unregister: (() => void)[] = [];
   private ring: CollisionRing | null = null;
   private bodies: PortBodies | null = null;
   /** The coarse floor where fine collision is late (null: no physics port, or no far cache). */
   private floors: VoxelFloors | null = null;
-  /** The props' lighting occupancy over the resident chunks (null until the world is open). */
-  private channel: PropLightChannel | null = null;
   /** The far nodes drawn, kept for rays past the rings (their bricks copied before they leave for the page). */
   private farWalk: FarWalkNodes | null = null;
   private walkSource: WalkSource | null = null;
-  private unresidentWalk: (() => void) | null = null;
   /** The world's open regions, stitched as chunks' results arrive (null: no world open). */
   private regions: OpenRegionStitch | null = null;
-  private unresidentRegions: (() => void) | null = null;
   /** The world's walk graph and its queries (null: no world open). */
   private walk: WalkGraph | null = null;
   private paths: WorldPaths | null = null;
-  private unresidentWalkGraph: (() => void) | null = null;
-  /** The props stamped into the world, by object: kept while the world opens, placed into the channel when it is. */
-  private readonly props = new Map<string, PropShape>();
   /** The structure grids opened with the world (empty: the world grid alone). */
   private grids: VoxelGridHost[] = [];
-  /** The props with a portal and the openings they stand in (their shut state applied to light and walkers). */
-  private readonly portals = new WorldPortals(() => this.grids, () => this.channel, (g, list) => this.conn?.shutOpenings?.(g.frame.gridId, list));
-  /** How the grids are stamped into the world grid (null: not stamped, or no grids). */
-  private stampRule: StructureStampRule | null = null;
-  /** µs each step of a grid's stamp sampling took (a row of world cells at least, more while the derive slice lasts). */
-  private readonly gridStampUs = new SampleRing();
+  /** The lit props, the grids' stamps into the world grid and the props with a portal (voxel-world-props.ts). */
+  private readonly props = new WorldProps(() => this.grids, (g, list) => this.conn?.shutOpenings?.(g.frame.gridId, list));
   private disposed = false;
   private readonly waits: { readonly cells: RegionCells; readonly id: number }[] = [];
   /** Changes until their swaps, in the world grid and its structure grids. */
   private readonly changes: VoxelChanges;
-  /** The world's cells as a light ray through structure grids walks them: the lit props, not the grids' stamps (null: no grid). */
-  private lightWalk: WalkSource | null = null;
-  /** The props' coverage without the grids' stamps (null: no grid). */
-  private propsView: ReturnType<PropLightChannel['propsOnly']> | null = null;
   /** Resident chunks whose derive results arrived (their bodies are their ground, not a placeholder). */
   private readonly derived = new Set<number>();
   /** The world is being opened (bodies wait for it; a world that cannot open holds nothing up). */
@@ -449,7 +426,7 @@ export class VoxelWorldHost {
     this.api = Object.freeze({
       name: this.name,
       get: (x: number, y: number, z: number) => this.get(x, y, z),
-      coverageAt: (x: number, y: number, z: number) => this.coverageAt(x, y, z),
+      coverageAt: (x: number, y: number, z: number) => this.props.coverageAt(this.streamer, x, y, z),
       raycast: (origin: readonly [number, number, number], direction: readonly [number, number, number], maxDistance: number, options?: VoxelRayOptions) => this.raycast(origin, direction, maxDistance, options),
       regionAt: (x: number, y: number, z: number) => this.regionAt(x, y, z),
       portalsOf: (id: number) => this.portalsOf(id),
@@ -457,7 +434,7 @@ export class VoxelWorldHost {
       surfaceAt: (x: number, y: number, z: number, options?: VoxelSurfaceOptions): VoxelSurface | null => {
         const s = this.streamer;
         if (s === null || ![x, y, z].every(Number.isFinite)) return null;
-        return surfaceAt(s, this.grids.length === 0 ? null : this.channel, this.grids, x, y, z, options?.distances === true);
+        return surfaceAt(s, this.grids.length === 0 ? null : this.props.channel, this.grids, x, y, z, options?.distances === true);
       },
       findPath: (from: readonly [number, number, number], to: readonly [number, number, number], options?: VoxelWalkOptions) => this.findPath(from, to, options),
       reach: (from: readonly [number, number, number], maxDistance: number, options?: VoxelWalkOptions & { readonly points?: boolean }) => this.reach(from, maxDistance, options),
@@ -499,12 +476,11 @@ export class VoxelWorldHost {
     const streamer = worldStreamer(conn, s);
     this.streamer = streamer;
     // The memory report reads the streamer's own count against its budget.
-    this.unresident?.();
-    this.unresident = residentBytes.register('voxelStream', () => streamer.held.total);
+    this.unregister.push(residentBytes.register('voxelStream', () => streamer.held.total));
     const port = this.physics;
     if (port !== undefined && typeof port.addStaticColliders === 'function' && typeof port.removeStaticColliders === 'function') {
       this.bodies = new PortBodies(port, conn.grid, `voxel:${this.name}:`);
-      this.ring = new CollisionRing({ grid: conn.grid, bodies: this.bodies, feed: this.collisionFeed(streamer), bounds: this.collisionBounds() });
+      this.ring = new CollisionRing({ grid: conn.grid, bodies: this.bodies, feed: streamerCollisionFeed(streamer), bounds: this.collisionBounds() });
       const far = streamer.far;
       if (far !== null) {
         const ground = new FarGround({ source: far.cache.source, index: () => far.cache.index(), jobId: () => far.cache.jobId(), pool: conn.pool, grid: conn.grid, poke: () => undefined });
@@ -513,9 +489,7 @@ export class VoxelWorldHost {
     }
     // The collision-only derives ask within the ring's add bounds, with or without a physics port (a test's ring reads them).
     if (streamer.collision !== null) streamer.collision.bounds = this.collisionBounds();
-    const channel = new PropLightChannel(streamer, VOXEL_SIZE_M);
-    channel.apply(this.props);
-    this.channel = channel;
+    const channel = this.props.open(streamer);
     // Rays past the rings march the far nodes drawn: their bricks are copied as they go out (the batches hand theirs over).
     const farWalk = streamer.far !== null ? new FarWalkNodes(conn.grid.edge, true) : null;
     if (farWalk !== null)
@@ -529,15 +503,13 @@ export class VoxelWorldHost {
       });
     this.farWalk = farWalk;
     this.walkSource = streamerWalkSource(streamer, farWalk, { props: channel });
-    this.unresidentWalk?.();
-    this.unresidentWalk = farWalk === null ? null : residentBytes.register('voxelStream', () => farWalk.bytes);
+    if (farWalk !== null) this.unregister.push(residentBytes.register('voxelStream', () => farWalk.bytes));
     // Structure grids are stamped into the props' channel; the regions and the walk graph read their classes (never with no grid).
     const stampRule = (conn.grids ?? []).some((g) => g.extent !== null) ? (conn.gridStamp === undefined ? STRUCTURE_STAMP_DEFAULT : conn.gridStamp) : null;
-    this.stampRule = stampRule;
+    this.props.stampRule = stampRule;
     const regions = new OpenRegionStitch(streamer, stampRule !== null ? channel : null);
     this.regions = regions;
-    this.unresidentRegions?.();
-    this.unresidentRegions = residentBytes.register('regionStitch', () => regions.bytes);
+    this.unregister.push(residentBytes.register('regionStitch', () => regions.bytes));
     // The world's walker goes round a structure grid's stamp (it blocks, it carries nothing): the grid is walked in its own graph.
     const walk = new WalkGraph(streamer, VOXEL_SIZE_M, stampRule !== null ? { stamps: channel } : null);
     if (stampRule !== null)
@@ -549,8 +521,7 @@ export class VoxelWorldHost {
     const paths = new WorldPaths(walk);
     this.walk = walk;
     this.paths = paths;
-    this.unresidentWalkGraph?.();
-    this.unresidentWalkGraph = residentBytes.register('walkGraph', () => walk.bytes + paths.bytes);
+    this.unregister.push(residentBytes.register('walkGraph', () => walk.bytes + paths.bytes));
     streamer.on((e) => this.onStream(e));
     conn.present?.(streamer, s.sectionEdge, regions, channel);
     // The structure grids: their own streamers in the world's pool under its job ids, a body each.
@@ -573,20 +544,8 @@ export class VoxelWorldHost {
     }
     // The lower grid id wins where structures overlap: the grids are kept in that order.
     this.grids.sort((a, b) => a.frame.gridId - b.frame.gridId);
-    if (this.grids.length > 0) {
-      this.propsView = channel.propsOnly();
-      this.lightWalk = streamerWalkSource(streamer, farWalk, { props: this.propsView });
-    }
+    if (this.grids.length > 0) this.props.gridsOpened(streamer, farWalk);
     paths.linkGrids(this.grids);
-  }
-
-  /**
-   * What a chunk's body is made of: its collision-only join while that is of the chunk as it is now (stream-collision.ts:
-   * the same surface the full join gives), else its full sections joined once all have results, else the
-   * collision-only join it has, else the full sections it has.
-   */
-  private collisionFeed(streamer: VoxelStreamer): CollisionRingFeed {
-    return streamerCollisionFeed(streamer);
   }
 
   /** Whether a chunk's body is its ground: its full result arrived whole, or its collision-only one did. */
@@ -652,11 +611,11 @@ export class VoxelWorldHost {
 
   private onStream(e: StreamEvent): void {
     if (this.disposed) return;
-    if (e.type === 'loaded') this.channel?.loaded(e.cx, e.cy, e.cz);
+    if (e.type === 'loaded') this.props.channel?.loaded(e.cx, e.cy, e.cz);
     else if (e.type === 'unloaded') {
       this.regions?.touch(e.cx, e.cy, e.cz);
       this.walk?.touch(e.cx, e.cy, e.cz);
-      this.channel?.unloaded(e.cx, e.cy, e.cz);
+      this.props.channel?.unloaded(e.cx, e.cy, e.cz);
       this.derived.delete(chunkKey(this.conn!.grid, e.cx, e.cy, e.cz));
       this.ring?.unloaded(e.cx, e.cy, e.cz);
     } else if (e.type === 'chunk') {
@@ -698,7 +657,7 @@ export class VoxelWorldHost {
       try {
         this.shareBudget(s);
         for (const g of this.grids) g.step(foci.stream, foci.collide, foci.collideVelocity, this.settings);
-        this.portals.step();
+        this.props.portals.step();
       } finally {
         threadProfiler.end(GRIDS_SPAN);
       }
@@ -716,19 +675,7 @@ export class VoxelWorldHost {
     const collide = [...(s.detail.fast ? [] : [f]), ...bodies, ...ahead];
     s.collision?.setFoci(collide);
     s.update();
-    const channel = this.channel;
-    if (channel !== null && this.stampRule !== null) this.restampGrids(channel, this.stampRule);
-    if (channel?.pending === true) {
-      // The props' stamps in the derive slice, as its other streaming work: a scene's props arriving at once take steps.
-      threadProfiler.begin(PROP_STAMP_SPAN);
-      try {
-        const t0 = performance.now();
-        const ms = frameSliceMs('voxelDerive');
-        channel.update(() => performance.now() - t0 < ms);
-      } finally {
-        threadProfiler.end(PROP_STAMP_SPAN);
-      }
-    }
+    this.props.step();
     const sliceMs = frameSliceMs('voxelDerive');
     const stitchT0 = performance.now();
     if (this.regions?.pending === true) {
@@ -775,42 +722,6 @@ export class VoxelWorldHost {
       }
       this.waits.splice(i, 1);
       this.events.answered(w.id, true);
-    }
-  }
-
-  /** The grids whose chunks arrived or left since their stamp: read again and placed (sampled in the derive slice). */
-  private restampGrids(channel: PropLightChannel, rule: StructureStampRule): void {
-    let changes: [string, LitShape | null][] | null = null;
-    threadProfiler.begin(GRID_STAMP_SPAN);
-    try {
-      for (const g of this.grids) {
-        if (!g.stampDirty) continue;
-        const stamp = g.stamp(rule, VOXEL_SIZE_M);
-        const shape: LitStamp | null =
-          stamp === null
-            ? null
-            : {
-                stamp: true,
-                bounds: () => stamp.bounds(),
-                sample: (m) => stamp.sample(m),
-                // Sampled a row of world cells at a time in the derive slice: a large building arriving takes steps.
-                sampler: (m) => {
-                  const run = stamp.sampler(m);
-                  return {
-                    step: (more) => {
-                      const t0 = performance.now();
-                      const done = run.step(more);
-                      this.gridStampUs.add((performance.now() - t0) * 1000);
-                      return done ? run.result() : null;
-                    },
-                  };
-                },
-              };
-        (changes ??= []).push([gridStampId(g.frame.gridId), shape]);
-      }
-      if (changes !== null) channel.apply(changes);
-    } finally {
-      threadProfiler.end(GRID_STAMP_SPAN);
     }
   }
 
@@ -873,32 +784,22 @@ export class VoxelWorldHost {
     this.disposed = true;
     this.floors?.clear();
     this.bodies?.clear();
-    this.portals.clear();
+    this.props.dispose();
     for (const g of this.grids) g.dispose();
     this.grids = [];
     this.conn?.pool.close();
     this.conn?.close?.();
     for (const w of this.waits.splice(0)) this.events.answered(w.id, false);
     this.changes.clear();
-    this.lightWalk = null;
-    this.propsView = null;
     this.streamer = null;
-    this.unresident?.();
-    this.unresident = null;
+    for (const u of this.unregister.splice(0)) u();
     this.ring = null;
-    this.channel = null;
-    this.unresidentWalk?.();
-    this.unresidentWalk = null;
-    this.unresidentRegions?.();
-    this.unresidentRegions = null;
     this.regions?.clear();
     this.regions = null;
     this.paths?.clear();
     this.paths = null;
     this.walk?.clear();
     this.walk = null;
-    this.unresidentWalkGraph?.();
-    this.unresidentWalkGraph = null;
     this.farWalk?.clear();
     this.farWalk = null;
     this.walkSource = null;
@@ -912,26 +813,16 @@ export class VoxelWorldHost {
    * combined again). `clear`: the boxes of the props ground cover keeps
    * clear of, given once the world is open ({@link lightChannel} is there).
    */
-  stampProps(changes: readonly (readonly [string, PropShape | null])[], portals: readonly (readonly [string, PortalProp | null])[] = [], clear?: Float32Array): void {
+  stampProps(changes: readonly (readonly [string, PropShape | null])[], portals: readonly (readonly [string, PortalProp | null])[] = [], clear?: CoverClearBoxes): void {
     if (this.disposed) return;
     // The props ground cover keeps clear of (the whole list, when it changed): what makes the world's cover hears of it.
     if (clear !== undefined) this.conn?.coverClear?.(clear);
-    // Props with a portal (voxel-portals.ts), placed, changed or gone: joined to their openings, their state applied there.
-    if (portals.length > 0) {
-      this.portals.set(portals);
-      if (this.grids.length > 0) this.portals.step();
-    }
-    if (changes.length === 0) return;
-    for (const [id, shape] of changes) {
-      if (shape !== null) this.props.set(id, shape);
-      else this.props.delete(id);
-    }
-    this.channel?.apply(changes);
+    this.props.stamp(changes, portals);
   }
 
   /** The world's prop lighting channel (null until the world is open): what the light tracer reads, with `coverageAt`. */
   get lightChannel(): PropLightChannel | null {
-    return this.channel;
+    return this.props.channel;
   }
 
   /** What the host holds (diagnostics). */
@@ -956,8 +847,7 @@ export class VoxelWorldHost {
       overlayBytes: m?.bytes.overlay ?? 0,
       bodies: this.bodies?.count ?? 0,
       ...(this.floors !== null ? { floors: { count: this.floors.count, ...this.floors.counters } } : {}),
-      propChannelBytes: this.channel?.stats().bytes ?? 0,
-      ...(this.stampRule !== null ? { gridStamps: { rule: this.stampRule, grids: this.grids.length, classBytes: this.channel?.stats().classBytes ?? 0, pending: this.channel?.stats().pending ?? 0, samples: this.gridStampUs.count, sampleMs: { p50: this.gridStampUs.quantile(0.5) / 1000, max: this.gridStampUs.quantile(1) / 1000 } } } : {}),
+      ...this.props.stats(this.grids.length),
       ...(pool !== undefined ? { pool: { workers: pool.size, queued: pool.queued, queuedKinds: pool.queuedKinds(), inFlight: pool.inFlight, done: pool.stats.done, queueFull: pool.stats.queueFull, cancelledQueued: pool.stats.cancelledQueued, cancelledSent: pool.stats.cancelledSent, runMs: { p50: pool.stats.runMs.quantile(0.5), p95: pool.stats.runMs.quantile(0.95) }, workerMs: { p50: pool.stats.workerUs.quantile(0.5) / 1000 } } } : {}),
       ...(m !== undefined ? { coverage: m.coverage } : {}),
       ...(this.grids.length > 0 ? { grids: gridStats(this.grids.map((g) => g.stats())) } : {}),
@@ -995,28 +885,6 @@ export class VoxelWorldHost {
     return Object.freeze({ material: v.material, role: v.role, shape: v.shape, wetness: v.wetness });
   }
 
-  /**
-   * How much light a cell blocks, 0 … 1: the construction's coverage from
-   * the section's drawn derive result joined with the props' channel
-   * (1 − (1 − a)(1 − b)). Null where the chunk is not resident or its
-   * section has no result yet.
-   */
-  private coverageAt(x: number, y: number, z: number): number | null {
-    const s = this.streamer;
-    if (s === null || this.channel === null || ![x, y, z].every(Number.isFinite)) return null;
-    // In a structure's cell that is not air, the structure's own coverage; elsewhere the world's with the lit props
-    // (the structures' stamps are not the answer there: the structure's own cell, air, is).
-    const at = this.grids.length === 0 ? null : structureAt(this.grids, x, y, z, SCRATCH_CELL);
-    if (at === 'unknown') return null;
-    if (at !== null) {
-      const g = cellCoverage(at.host.streamer, at.cell[0], at.cell[1], at.cell[2], 0);
-      return g === null ? null : g / 255;
-    }
-    const [cx, cy, cz] = [x, y, z].map((m) => Math.floor(m / VOXEL_SIZE_M)) as [number, number, number];
-    const v = cellCoverage(s, cx, cy, cz, (this.propsView ?? this.channel).at(cx, cy, cz));
-    return v === null ? null : v / 255;
-  }
-
   /** A ray's first hit through the world's occupancy (occupancy-walk.ts), or null (nothing within the distance, or no world). */
   raycast(origin: readonly [number, number, number], direction: readonly [number, number, number], maxDistance: number, options?: VoxelRayOptions): VoxelRayHit | null {
     const src = this.walkSource;
@@ -1028,7 +896,7 @@ export class VoxelWorldHost {
     threadProfiler.begin(RAYCAST_SPAN);
     try {
       // With structure grids, each is walked in its own frame (a light ray reads the world's props without their stamps).
-      if (this.grids.length > 0) return raycastWithGrids(stop === 'light' ? (this.lightWalk ?? src) : src, this.grids, ray, maxDistance, stop);
+      if (this.grids.length > 0) return raycastWithGrids(stop === 'light' ? (this.props.lightWalk ?? src) : src, this.grids, ray, maxDistance, stop);
       const hit = walkVoxels(src, ray, maxDistance, { stop }).hit;
       return hit === null ? null : voxelRayHit(ray, hit);
     } finally {
@@ -1053,7 +921,7 @@ export class VoxelWorldHost {
   portalsOf(id: number): readonly VoxelPortalInfo[] {
     const r = this.regions;
     if (r === null || !Number.isInteger(id)) return [];
-    return r.portalsOf(id).map((p) => voxelPortalInfo(p, this.portals.propOf(p.min, p.max)));
+    return r.portalsOf(id).map((p) => voxelPortalInfo(p, this.props.portals.propOf(p.min, p.max)));
   }
 
   /** Asks for a path (voxel-paths.ts): its id, answered when served (`servePaths`). */

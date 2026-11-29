@@ -2,7 +2,7 @@
  * The messages between the editor page and the worker that streams the
  * Scene view's voxel worlds (scene-voxels-worker.ts).
  */
-import { surfacePoint, surfacePointOut, type ChunkDrawBatch, type GridPlacement, type PieceKitSource, type ReliefRingSettings, type SectionEdge, type SurfacePoint, type SurfaceSource, type WorldLevelsMetres, type WorldRingMetres } from '@thirdlight/voxel';
+import { surfacePoint, surfacePointOut, type ChunkDrawBatch, type CoverClearBoxes, type GridPlacement, type PieceKitSource, type ReliefRingSettings, type SectionEdge, type SurfacePoint, type SurfaceSource, type WorldLevelsMetres, type WorldRingMetres } from '@thirdlight/voxel';
 import type { WorldChange } from './range-world';
 
 /** Page → worker. */
@@ -17,9 +17,9 @@ export type SceneVoxelsIn =
   /**
    * What grows on the project's voxel ground from now on (the cover job's table: its dressings and the voxel
    * materials that name them; null: nothing) and the boxes of the props rule plants keep clear of (world metres,
-   * six floats a prop; null: none): every open world, and those opened later, makes its ground cover by them.
+   * six floats a prop, each named by its object; null: none): every open world, and those opened later, makes its ground cover by them.
    */
-  | { readonly t: 'cover'; readonly table?: unknown; readonly clear?: Float32Array | null }
+  | { readonly t: 'cover'; readonly table?: unknown; readonly clear?: CoverClearBoxes | null }
   /** Where the view looks (metres): every world streams around it. */
   | { readonly t: 'focus'; readonly x: number; readonly y: number; readonly z: number }
   /** A change the backend applied to `world` (the editor feed's `voxelsChanged`). */

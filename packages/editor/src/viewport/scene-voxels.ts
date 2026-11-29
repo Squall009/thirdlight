@@ -53,7 +53,7 @@
  * chunk column's cover and sends it with the draws.
  */
 import { resolveVoxelWorld, type VoxelWorldComponent } from '@thirdlight/project-model/voxel-world';
-import { BUILDING_GENERATOR, GridFrame, gridDrawName, gridPlacementProblem, parseStructureDefinition, VOXEL_SIZE_M, worldReliefRing, type GridPlacement, type ReliefRingSettings } from '@thirdlight/voxel';
+import { BUILDING_GENERATOR, GridFrame, type CoverClearBoxes, gridDrawName, gridPlacementProblem, parseStructureDefinition, VOXEL_SIZE_M, worldReliefRing, type GridPlacement, type ReliefRingSettings } from '@thirdlight/voxel';
 import type { VoxelsChangedPayload } from '@thirdlight/protocol';
 import { createTextureStreamer, decodeTexture, VoxelKitMeshes, VoxelWorldDraws, wholeKtx2Source, type SceneAdapter, type TextureStreamer, type VoxelGridRenderer, type VoxelKitSet, type VoxelLookRecord } from '@thirdlight/three-adapter';
 import { textureBudgetBytesOf } from '@thirdlight/project-model/limits';
@@ -86,7 +86,7 @@ export interface SceneVoxelsHost {
    * The boxes of the props ground cover keeps clear of, as drawn now (world metres, six floats a prop: least corner,
    * greatest), and whether a prop's model is still loading (asked again then); absent: none.
    */
-  readonly coverClear?: (entities: readonly ProjectedEntity[]) => { readonly boxes: Float32Array; readonly pending: boolean };
+  readonly coverClear?: (entities: readonly ProjectedEntity[]) => { readonly ids: readonly string[]; readonly boxes: Float32Array; readonly pending: boolean };
 }
 
 type WorldState = Extract<SceneVoxelsOut, { t: 'state' }>;
@@ -168,7 +168,7 @@ export class SceneVoxels {
   private coverTable: unknown = null;
   /** The keep-clear boxes last told to the worker (their key), the objects they were read from, and whether a model was still loading. */
   private clearKey = '';
-  private clearBoxes: Float32Array | null = null;
+  private clearList: CoverClearBoxes | null = null;
   private clearFrom: readonly ProjectedEntity[] = [];
   private clearPending = false;
   private clearWait = 0;
@@ -302,16 +302,20 @@ export class SceneVoxels {
     // The view runs no structure stamps (a game's world reads a house through its stamp: nothing grows under its
     // floor): each structure's box is kept clear instead, a little more than the house where it is turned.
     const houses: number[] = [];
+    const ids = [...props.ids];
     for (const id of this.structures.keys()) {
       const b = this.structureBox(id);
-      if (b !== null) houses.push(b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z);
+      if (b === null) continue;
+      houses.push(b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z);
+      // A structure object's box apart from any model box of the same object.
+      ids.push(`structure:${id}`);
     }
     const boxes = houses.length === 0 ? props.boxes : new Float32Array([...props.boxes, ...houses]);
-    const key = boxes.join(',');
+    const key = `${ids.join('|')}:${boxes.join(',')}`;
     if (key === this.clearKey) return;
     this.clearKey = key;
-    this.clearBoxes = boxes;
-    this.post({ t: 'cover', clear: boxes });
+    this.clearList = { ids, boxes };
+    this.post({ t: 'cover', clear: this.clearList });
   }
 
   /** A world no longer waits for the pending kits (its swap arrived, it derives nothing again, or it closed): draws them once none waits. */
@@ -403,8 +407,8 @@ export class SceneVoxels {
     };
     this.worker = w;
     // A worker started later (the first world opened after the kits were read) is told what grows and what to keep clear of.
-    if (this.coverKey !== null) w.postMessage({ t: 'cover', table: this.coverTable, clear: this.clearBoxes } satisfies SceneVoxelsIn);
-    else if (this.clearBoxes !== null) w.postMessage({ t: 'cover', clear: this.clearBoxes } satisfies SceneVoxelsIn);
+    if (this.coverKey !== null) w.postMessage({ t: 'cover', table: this.coverTable, clear: this.clearList } satisfies SceneVoxelsIn);
+    else if (this.clearList !== null) w.postMessage({ t: 'cover', clear: this.clearList } satisfies SceneVoxelsIn);
     return w;
   }
 
@@ -558,7 +562,7 @@ export class SceneVoxels {
 
   /** The boxes of the props ground cover keeps clear of, as last told to the worker (world metres, six floats a prop; null: none). */
   coverClear(): Float32Array | null {
-    return this.clearBoxes;
+    return this.clearList?.boxes ?? null;
   }
 
   /** A world's route as the backend answers it now (its manifest, its grids' files, places, last regenerate reports and hand-edit counts); null: no source or not read. */

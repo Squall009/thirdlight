@@ -58,18 +58,9 @@
 import * as THREE from 'three';
 import { MeshBasicNodeMaterial, MeshLambertNodeMaterial } from 'three/webgpu';
 import {
-  caseFlushFaces,
   chunkKey,
   chunkOrigin,
-  INSTANCE_BYTES,
-  INSTANCE_DRESSING_OFFSET,
-  instanceDressingCell,
-  instanceFlushFaces,
-  instanceScatter,
-  instancePlaceOf,
   mipCellMetres,
-  PIECE_VARIANT_MIRROR,
-  mirrorAxisOf,
   POSITION_STEPS_PER_CELL,
   SampleRing,
   surfaceCrackOf,
@@ -82,25 +73,18 @@ import {
   type JoinedDraw,
   type SeamPieceWire,
   type DrawSurface,
-  type InstanceList,
   type GasPart,
   type LiquidPart,
-  MATERIAL_ID_MAX,
-  SHADER_BORDER_CELLS,
-  shaderEntryWetness,
-  WETNESS_MAX,
 } from '@thirdlight/voxel';
 import { cameraRelative } from './camera-relative';
 import { applyObjectDecalLayers, DECAL_LAYERS_KEY, DECAL_SURFACE_KEY } from './projected-decals';
 import { OFF_VIEW_LAYER } from './view-hidden';
 import type { SurfaceListener } from './render-graph';
 import type { VoxelKitSet } from './voxel-kit-pieces';
-import { INSTANCE_MATRIX_FLOATS } from './attribute-instancing';
-import { PIECE_DATA_FLOATS, PIECE_WET_FLOAT, pieceU, runAxisOf } from './voxel-trim-u';
-import { VoxelPieceBatches, type PiecePlace, type PieceRun } from './voxel-piece-batches';
+import { VoxelPieceBatches } from './voxel-piece-batches';
+import { ChunkKits, keptInstances, type KitDraw, type PieceRuns } from './voxel-chunk-kits';
 import type { FarFineTexture } from './voxel-far-fine-shade';
 import { VoxelFarView } from './voxel-far-mesh';
-import { cubeRotationMatrix, pieceMatrix, pieceTurn, type PiecePlacement } from './voxel-piece-placement';
 import { gridPhases } from './voxel-surface-projection';
 import { AXIS_PROJECTION_LEVEL, voxelDrawPath } from './voxel-surface-path';
 import { MOVING_CASTER_KEY, STATIC_CASTER_KEY, type StaticShadowRevision } from './shadow-casters';
@@ -253,25 +237,12 @@ function* levelZeroSurfaces(levels: ReadonlyArray<Map<number, ChunkDraw> | undef
 /** A seam piece: positions in the finer level's steps from its origin (finer-level cells). */
 export type VoxelSeamPiece = SeamPieceWire;
 
-export interface ChunkDraw {
+export interface ChunkDraw extends KitDraw {
   readonly group: THREE.Group;
-  /** The object's corner, level-0 cells. */
-  readonly cell: readonly [number, number, number];
-  readonly level: number;
-  bytes: number;
   /** What the object's surface passes the shader. */
   readonly surface: VoxelSurfaceObject;
   /** The object's grid region (null: none, its one solid entry is passed instead). */
   region: THREE.Vector3 | null;
-  /** Its detail instances (a copy), each one's material (0 for a default piece) and wetness (0 … 1), kept to build its kit pieces again. */
-  readonly instances: InstanceList;
-  readonly materials: Uint16Array;
-  wet: Float32Array;
-  /** GPU bytes of its pieces in the view's piece draws. */
-  pieceBytes: number;
-  readonly cellMetres: number;
-  /** Kit pieces whose meshes were still loading when its pieces were built. */
-  waiting: boolean;
   /** Its surface mesh when clipped decals may be cut from it (a level-0 chunk's), else null. */
   readonly decalSurface: THREE.Mesh | null;
   /** Its surface mesh (null: none), whose program follows its grid ({@link voxelDrawPath}). */
@@ -281,13 +252,6 @@ export interface ChunkDraw {
   /** Its gas faces' mesh (a level-0 chunk's; null: none) and its gas part (the runs the eye is looked up in), replaced alone when only the gas part changes. */
   gas: THREE.Mesh | null;
   gasPart: GasPart | null;
-}
-
-/** A draw's kit pieces as runs in the view's piece draws, the instances they hold, and whether some waited for kit meshes. */
-interface PieceRuns {
-  readonly runs: readonly PieceRun[];
-  readonly instances: number;
-  readonly waiting: boolean;
 }
 
 /** A chunk's (or node's) draw made and not shown yet ({@link VoxelChunkView.prepare}); `draw` null: nothing to draw, its commit removes the chunk. */
@@ -369,12 +333,6 @@ export interface VoxelChunkViewOptions {
   readonly gas?: boolean;
 }
 
-/** Scratch for a tipped piece's turn (used and read within one call). */
-const PIECE_TIP = new THREE.Quaternion();
-
-/** GPU bytes an instance takes in a piece draw: its matrix and its `pieceU` (voxel-trim-u.ts). */
-const PIECE_INSTANCE_BYTES = (INSTANCE_MATRIX_FLOATS + PIECE_DATA_FLOATS) * Float32Array.BYTES_PER_ELEMENT;
-
 /** Every drawn chunk, mip node and seam of a voxel world, in one scene group. */
 export class VoxelChunkView {
   readonly root = new THREE.Group();
@@ -389,19 +347,12 @@ export class VoxelChunkView {
   readonly pieces: VoxelPieceBatches;
   /** The far field's draws (voxel-far-mesh.ts): past the near rings, under them. */
   readonly far: VoxelFarView;
-  /** Inside {@link applyChunkDrawBatch}: the piece draws are written at its end. */
-  private batching = false;
   /** Whether the near field (everything under {@link root} but the far field) is drawn; draws added while hidden come hidden. */
   private nearShown = true;
-  private kitSet: VoxelKitSet | null;
-  /** Kits' own crack layers the surface has now. */
-  private crackLayers = 0;
-  private kitLoaded: (() => void) | null = null;
+  /** The kit set and each draw's kit pieces in the piece draws (voxel-chunk-kits.ts). */
+  private readonly kitPieces: ChunkKits;
   /** Told when kit meshes arrived (or the kits changed) and the pieces that waited were built: the draws' bytes changed, for the stream budget. */
   rebuilt: (() => void) | null = null;
-  private readonly matrix = new THREE.Matrix4();
-  private readonly quat = new THREE.Quaternion();
-  private readonly at = new THREE.Vector3();
   private readonly grid: ChunkGrid;
   private readonly origin: FloatingOrigin;
   private readonly shading: VoxelSurface;
@@ -454,8 +405,20 @@ export class VoxelChunkView {
     markOccludeeGroup(this.root);
     this.far = new VoxelFarView({ grid: opts.grid, origin: opts.origin, surface: opts.surface, renderer: opts.renderer, visibility: opts.farVisibility !== false, ...(opts.onFarSeen !== undefined ? { onSeen: opts.onFarSeen } : {}), ...(opts.onFineUnavailable !== undefined ? { onFineUnavailable: opts.onFineUnavailable } : {}), ...(opts.fineTexture !== undefined ? { fineTexture: opts.fineTexture } : {}) });
     this.root.add(this.far.root);
-    this.kitSet = null;
-    this.setKits(opts.kits ?? null);
+    const levels = this.levels;
+    this.kitPieces = new ChunkKits({
+      pieces: this.pieces,
+      root: this.root,
+      grid: opts.grid,
+      shading: opts.surface,
+      cells: this.cells,
+      *draws() {
+        for (const map of levels) yield* map?.values() ?? [];
+      },
+      rebuiltDraw: (m) => this.statics?.changed(m.cell, m.level),
+      rebuilt: () => this.rebuilt?.(),
+    });
+    this.kitPieces.setKits(opts.kits ?? null);
   }
 
   /** Piece instances drawn (every chunk's), and the draws they take (one a kind across the chunks; none of a grid's own, its world's carry them). */
@@ -483,7 +446,7 @@ export class VoxelChunkView {
 
   /** The kit pieces drawn now (null: none). */
   get kits(): VoxelKitSet | null {
-    return this.kitSet;
+    return this.kitPieces.set;
   }
 
   /**
@@ -495,18 +458,7 @@ export class VoxelChunkView {
    * set's kits (a kit's own once it has loaded, else the engine's).
    */
   setKits(set: VoxelKitSet | null): void {
-    this.kitLoaded?.();
-    this.kitLoaded = null;
-    this.kitSet = set;
-    if (set !== null) {
-      const off = set.meshes.onLoaded(() => {
-        this.setCracks();
-        this.buildWaiting();
-      });
-      this.kitLoaded = off;
-    }
-    this.setCracks();
-    this.buildWaiting();
+    this.kitPieces.setKits(set);
   }
 
   /** Every draw (pieces and seams included) is in decal layers `mask` from now on (undefined: every layer). */
@@ -540,20 +492,6 @@ export class VoxelChunkView {
     this.decalSurfaces.added(m);
   }
 
-  /** The surface's crack layers from the kit set now (none: every material the engine's). */
-  private setCracks(): void {
-    const c = this.kitSet?.crackLayers() ?? null;
-    if (c === null) {
-      if (this.crackLayers !== 0) this.shading.setCracks([], () => 0);
-      this.crackLayers = 0;
-      return;
-    }
-    // A kit's own crack textures are rare: the array is rebuilt only when some kit has one (or had one).
-    if (c.layers.length === 0 && this.crackLayers === 0) return;
-    this.shading.setCracks(c.layers, c.materialLayer);
-    this.crackLayers = c.layers.length;
-  }
-
   /**
    * The root was moved or turned (a structure grid's object moved): the surfaces follow under it as they are; kit
    * pieces drawn in another view's batches had their copies placed through the old place, so each drawn chunk's are
@@ -563,8 +501,8 @@ export class VoxelChunkView {
   placed(): void {
     this.root.updateMatrixWorld(true);
     if (this.pieces.root.parent !== this.root) {
-      for (const map of this.levels) for (const m of map?.values() ?? []) if (m.instances.count > 0) this.givePieces(m, this.pieceRuns(m));
-      this.flushPieces();
+      for (const map of this.levels) for (const m of map?.values() ?? []) if (m.instances.count > 0) this.kitPieces.give(m, this.kitPieces.runs(m));
+      this.kitPieces.flush();
     }
     this.statics?.to.bump();
     for (const m of levelZeroSurfaces(this.levels)) {
@@ -574,34 +512,9 @@ export class VoxelChunkView {
     this.rebuilt?.();
   }
 
-  /** Builds again the pieces of every drawn chunk and node that waited for kit meshes, then tells {@link rebuilt}. */
-  private buildWaiting(): void {
-    for (const map of this.levels) {
-      for (const m of map?.values() ?? []) {
-        if (!m.waiting) continue;
-        this.givePieces(m, this.pieceRuns(m));
-        this.statics?.changed(m.cell, m.level);
-      }
-    }
-    this.flushPieces();
-    this.rebuilt?.();
-  }
-
-  /** Writes the piece draws a change touched, unless a batch is being applied (it writes them at its end). */
-  private flushPieces(): void {
-    if (!this.batching) this.pieces.flush();
-  }
-
   /** Applies `f` (a batch's changes) with the piece draws written once, after it. */
   inBatch<T>(f: () => T): T {
-    const was = this.batching;
-    this.batching = true;
-    try {
-      return f();
-    } finally {
-      this.batching = was;
-      this.flushPieces();
-    }
+    return this.kitPieces.inBatch(f);
   }
 
   /** Level-0 chunks' GPU bytes now (`[cx, cy, cz, bytes]` repeated), as a batch reports them. */
@@ -740,14 +653,14 @@ export class VoxelChunkView {
       bytes += geometryBytes(gas.geometry);
     }
     const gasPart = level === 0 ? this.gases.kept(d.gas) : null;
-    const kept = keptInstances(d.instances, this.kitEntriesOf(d));
+    const kept = keptInstances(d.instances, this.kitPieces.entriesOf(d.solid));
     const m: ChunkDraw = { group, cell, level, bytes, surface, region: null, instances: kept.instances, materials: kept.materials, wet: kept.wet, pieceBytes: 0, cellMetres: cellM, waiting: false, decalSurface, mesh: surfaceMesh, liquid, gas, gasPart };
-    const runs = this.pieceRuns(m);
+    const runs = this.kitPieces.runs(m);
     // Gas with no face to draw (closed in) still keeps its chunk's draw: the eye may stand in it.
     const empty = group.children.length === 0 && runs.instances === 0 && !runs.waiting && gasPart === null;
     // The grid goes into a region of its own now; the draw it replaces is shown with its old one until the commit.
     if (!empty) this.applyShader(m, d.solid);
-    return { cx, cy, cz, level, key, draw: empty ? null : m, runs, kits: this.kitSet };
+    return { cx, cy, cz, level, key, draw: empty ? null : m, runs, kits: this.kitPieces.set };
   }
 
   /**
@@ -771,7 +684,7 @@ export class VoxelChunkView {
     for (const c of m.group.children) if (c instanceof THREE.Mesh && c.userData[VOXEL_CASTER_KEY] === true) this.casterTriangles += ((c.geometry as THREE.BufferGeometry).index?.count ?? 0) / 3;
     this.liquids.shown(m.liquid);
     if (m.gasPart !== null) this.gases.shown(m.gas);
-    this.givePieces(m, p.kits === this.kitSet && !p.runs.waiting ? p.runs : this.pieceRuns(m));
+    this.kitPieces.give(m, p.kits === this.kitPieces.set && !p.runs.waiting ? p.runs : this.kitPieces.runs(m));
     this.place(m.group, m.cell);
     m.group.visible = this.nearShown;
     this.root.add(m.group);
@@ -784,7 +697,7 @@ export class VoxelChunkView {
       map = this.levels[p.level]!;
     }
     map.set(p.key, m);
-    this.flushPieces();
+    this.kitPieces.flush();
     return m.bytes;
   }
 
@@ -839,11 +752,11 @@ export class VoxelChunkView {
     this.applyShader(m, solid);
     // Its pieces' wetness from the new data (their kits stay: a kit follows a derive).
     if (m.instances.count > 0) {
-      const wet = keptInstances(m.instances, this.kitEntriesOf({ solid })).wet;
+      const wet = keptInstances(m.instances, this.kitPieces.entriesOf(solid)).wet;
       if (wet.some((w, k) => w !== m.wet[k])) {
         m.wet = wet;
-        this.givePieces(m, this.pieceRuns(m));
-        this.flushPieces();
+        this.kitPieces.give(m, this.kitPieces.runs(m));
+        this.kitPieces.flush();
       }
     }
     return m.bytes;
@@ -890,96 +803,6 @@ export class VoxelChunkView {
     this.uploadMs.add(performance.now() - t0);
   }
 
-  /** Reads each kit instance's cell entry (material, wetness) from the shader data the draw arrived with ({@link cells}, or its one solid entry). */
-  private kitEntriesOf(d: Pick<VoxelChunkDraw, 'solid'>): (x: number, y: number, z: number) => number {
-    if (d.solid >= 0) return () => d.solid;
-    const side = this.shading.grids.layout.side;
-    const b = SHADER_BORDER_CELLS;
-    const cells = this.cells;
-    return (x, y, z) => cells[((x + b) * side + (z + b)) * side + (y + b)]!;
-  }
-
-  /** A draw's runs in the view's piece draws (none: its pieces leave them) and its bytes from them; `pieceRuns(m)` builds them again from its instances and the kits the view has now. */
-  private givePieces(m: ChunkDraw, r: PieceRuns): void {
-    m.bytes -= m.pieceBytes;
-    m.pieceBytes = 0;
-    m.waiting = r.waiting;
-    if (r.runs.length === 0) {
-      this.pieces.remove(m);
-      return;
-    }
-    const e = this.grid.edge * 2 ** m.level;
-    // Pieces drawn in another view's batches stand where this view's root does (a grid's place and yaw).
-    const q = this.root.quaternion;
-    const place: PiecePlace | undefined = this.pieces.root.parent === this.root ? undefined : { position: [this.root.position.x, this.root.position.y, this.root.position.z], yawRad: 2 * Math.atan2(q.y, q.w) };
-    this.pieces.set(m, [m.cell[0]!, m.cell[1]!, m.cell[2]!], e * VOXEL_SIZE_M, r.runs, place);
-    m.pieceBytes = r.instances * PIECE_INSTANCE_BYTES;
-    m.bytes += m.pieceBytes;
-  }
-
-  /** A draw's kit pieces as runs (one a resolved piece kind) from its instances and the kits the view has now; nothing of the view changes. */
-  private pieceRuns(m: ChunkDraw): PieceRuns {
-    const list = m.instances;
-    let waiting = false;
-    if (list.count === 0) return { runs: [], instances: 0, waiting };
-    // One run a kit piece's resolved draw: its mesh (cut flush or not) and material.
-    const byMesh = new Map<string, PiecePlacement & { key: string; geometry: THREE.BufferGeometry; material: THREE.Material; offsets: number[]; uPerMetre?: number; runAxis: 0 | 1 | 2 }>();
-    for (let k = 0; k < list.count; k++) {
-      const o = k * INSTANCE_BYTES;
-      const piece = list.data[o + 4]! | (list.data[o + 5]! << 8);
-      const r = this.kitSet?.resolve(m.materials[k]!, piece, list.data[o + 6]! | (list.data[o + 7]! << 8)) ?? null;
-      if (r === 'pending') {
-        waiting = true;
-        continue;
-      }
-      if (r === null) continue;
-      // A piece beside an opening draws its mesh cut at the faces its instance names, turned into its case's axes.
-      const flush = instanceFlushFaces(dressingAt(list.data, o));
-      const caseFaces = flush === 0 ? 0 : caseFlushFaces(flush, list.data[o + 3]! & 3);
-      const geometry = caseFaces === 0 || this.kitSet === null ? r.geometry : this.kitSet.meshes.flushGeometry(r.geometry, r.rotation, caseFaces);
-      // The draw's key names what it draws with, so kinds of two kit sets (a changed table) never share a draw.
-      const key = `${geometry.uuid}|${r.material.uuid}|${r.key}|f${caseFaces}`;
-      // A case's quarter turn takes its +x to +z (kit-cases.ts applyFold): a negative turn about +y in three.
-      if (!byMesh.has(key)) byMesh.set(key, { key, geometry, material: r.material, turnSign: -1, rotation: r.rotation, stagger: r.stagger, halfRun: r.halfRun, caseId: r.caseId, mirror: r.mirror, runAxis: r.runAxis, offsets: [], ...(r.uPerMetre === undefined ? {} : { uPerMetre: r.uPerMetre }), ...(r.scatterCount === undefined ? {} : { scatterCount: r.scatterCount, seed: r.seed }) });
-      byMesh.get(key)!.offsets.push(o);
-    }
-    // A piece is drawn at its draw's cell size (a chunk's: 0.5 m).
-    const cellM = m.cellMetres;
-    const k0 = cellM / VOXEL_SIZE_M;
-    const runs: PieceRun[] = [];
-    let instances = 0;
-    for (const g of byMesh.values()) {
-      const n = g.offsets.length;
-      if (n === 0) continue;
-      const matrices = new Float32Array(n * INSTANCE_MATRIX_FLOATS);
-      const data = new Float32Array(n * PIECE_DATA_FLOATS);
-      g.offsets.forEach((o, i) => {
-        const rot = list.data[o + 3]!;
-        this.at.set((list.data[o]! + 0.5) * cellM, (list.data[o + 1]! + 0.5) * cellM, (list.data[o + 2]! + 0.5) * cellM);
-        const cell0 = [m.cell[0]! + list.data[o]! * k0, m.cell[1]! + list.data[o + 1]! * k0, m.cell[2]! + list.data[o + 2]! * k0];
-        pieceMatrix(this.matrix, rot, instancePlaceOf(rot), this.at, cellM, cell0, m.level, g, instanceScatter(dressingAt(list.data, o))).toArray(matrices, i * INSTANCE_MATRIX_FLOATS);
-        // A trim piece's world-anchored U (voxel-trim-u.ts); every piece's wetness.
-        let offset = 0;
-        let factor = 1;
-        if (g.uPerMetre !== undefined) {
-          const local = [list.data[o]!, list.data[o + 1]!, list.data[o + 2]!];
-          const mirror = ((list.data[o + 6]! | (list.data[o + 7]! << 8)) & PIECE_VARIANT_MIRROR) !== 0;
-          // The mesh's run through its slot rotation, the tip and the turns: a vertical edge's U runs up y.
-          const q = pieceTurn(this.quat, rot, instancePlaceOf(rot), g.turnSign);
-          if (g.rotation !== 0) q.multiply(PIECE_TIP.setFromRotationMatrix(cubeRotationMatrix(g.rotation)));
-          const [axis, sign] = runAxisOf(q, g.runAxis, mirror, mirrorAxisOf(g.rotation));
-          [offset, factor] = pieceU(g.uPerMetre, m.cell, local, cellM, axis, sign);
-        }
-        data[i * PIECE_DATA_FLOATS] = offset;
-        data[i * PIECE_DATA_FLOATS + 1] = factor;
-        data[i * PIECE_DATA_FLOATS + PIECE_WET_FLOAT] = m.wet[o / INSTANCE_BYTES]!;
-      });
-      runs.push({ kind: { key: g.key, geometry: g.geometry, material: g.material }, n, matrices, data });
-      instances += n;
-    }
-    return { runs, instances, waiting };
-  }
-
   /** Stops drawing a chunk (unloaded, or nothing left to draw), or a node of `level`. */
   remove(cx: number, cy: number, cz: number, level = 0): void {
     const map = this.levels[level];
@@ -995,7 +818,7 @@ export class VoxelChunkView {
     this.root.remove(m.group);
     this.statics?.changed(m.cell, m.level);
     this.pieces.remove(m);
-    this.flushPieces();
+    this.kitPieces.flush();
     if (m.decalSurface !== null) this.decalSurfaces?.removed(m.decalSurface);
     if (m.region !== null) this.shading.grids.release(m.region);
     if (m.gasPart !== null && m.gas === null) this.gases.dropped();
@@ -1092,8 +915,7 @@ export class VoxelChunkView {
 
   /** Removes every chunk, node and seam; the stand-in pieces and the piece materials are disposed (the surface and a kit's pieces are their owners'). */
   dispose(): void {
-    this.kitLoaded?.();
-    this.kitLoaded = null;
+    this.kitPieces.dispose();
     for (const m of this.levels) {
       if (m === undefined) continue;
       for (const d of m.values()) this.removeDraw(d);
@@ -1119,32 +941,6 @@ function castStatic(statics: DrawShadowReports | null, mesh: THREE.Mesh): void {
   if (statics === null || !mesh.castShadow) return;
   if (mesh.geometry.getAttribute(VOXEL_CREASE_ATTRIBUTE) !== undefined) mesh.userData[MOVING_CASTER_KEY] = true;
   else mesh.userData[STATIC_CASTER_KEY] = true;
-}
-
-/** The dressing word of the instance at byte `o` of `data` (derived-mesh.ts). */
-function dressingAt(data: Uint8Array, o: number): number {
-  const at = o + INSTANCE_DRESSING_OFFSET;
-  return (data[at]! | (data[at + 1]! << 8) | (data[at + 2]! << 16) | (data[at + 3]! << 24)) >>> 0;
-}
-
-/**
- * A draw's instances copied (a batch's buffers may be reused once applied)
- * with each kit piece's cell material and wetness (0 … 1) read now, while
- * the draw's shader data is in the view's grid buffer.
- */
-function keptInstances(list: InstanceList, entryAt: (x: number, y: number, z: number) => number): { instances: InstanceList; materials: Uint16Array; wet: Float32Array } {
-  const data = list.data.slice(0, list.count * INSTANCE_BYTES);
-  const materials = new Uint16Array(list.count);
-  const wet = new Float32Array(list.count);
-  for (let k = 0; k < list.count; k++) {
-    const o = k * INSTANCE_BYTES;
-    // The kit and the wetness are the dressing cell's: the instance's own cell or one beside it (in the shader data's border).
-    const [dx, dy, dz] = instanceDressingCell(dressingAt(data, o));
-    const entry = entryAt(data[o]! + dx, data[o + 1]! + dy, data[o + 2]! + dz);
-    materials[k] = entry & MATERIAL_ID_MAX;
-    wet[k] = shaderEntryWetness(entry) / WETNESS_MAX;
-  }
-  return { instances: { count: list.count, data }, materials, wet };
 }
 
 /** What applying a batch replaced: per level-0 chunk, its bytes now (`[cx, cy, cz, bytes]` repeated), the coarse draws' bytes, and the entries applied. */

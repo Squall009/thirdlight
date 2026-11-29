@@ -918,6 +918,43 @@ function farSurfaceRead(s: FarSurfaceInputs, at: FarSurfacePoint, maps: SetMaps)
   };
 }
 
+/**
+ * Writes every material's look into the surface's table texels (its crack layer, set by the kits, is kept); the
+ * deepest height depth a relief may recess by. A tile size that does not divide the phase, a height depth, relief
+ * layer, blend or glow out of range is refused.
+ */
+function writeMaterialLooks(tdata: Float32Array, ids: number, layout: VoxelSurfaceLayout, opts: VoxelSurfaceOptions, textured: boolean, look: (material: number) => VoxelMaterialLook, c: THREE.Color): number {
+  const phaseM = PHASE_CELLS * layout.cellMetres;
+  const tile = (m: number, what: string, metres: number): number => {
+    if (!(metres > 0) || Math.abs(phaseM / metres - Math.round(phaseM / metres)) > 1e-9) throw new RangeError(`voxel material ${m}: a ${what} tile of ${metres} m does not divide the ${phaseM} m phase`);
+    return metres;
+  };
+  let deepest = 0;
+  for (let m = 1; m < ids; m++) {
+    const l = look(m);
+    c.setHex(l.colour);
+    tdata.set([c.r, c.g, c.b, Math.max(0, Math.min(VOXEL_PATTERNS - 1, l.pattern))], m * 4);
+    const t = (TABLE_ROWS * TABLE_WIDTH + m) * 4;
+    tdata[t] = tile(m, 'construction', l.constructionTileMetres ?? CONSTRUCTION_TILE_METRES);
+    tdata[t + 1] = tile(m, 'terrain', l.terrainTileMetres ?? TERRAIN_TILE_METRES);
+    const depth = l.heightDepthMetres ?? VOXEL_MATERIAL_LIMITS.heightDepthDefault;
+    if (!(depth >= 0) || !Number.isFinite(depth)) throw new RangeError(`voxel material ${m}: a height depth of ${depth} m`);
+    const layer = opts.heights === undefined ? undefined : l.testHeightLayer;
+    if (layer !== undefined && (!Number.isInteger(layer) || layer < 0 || layer >= opts.heights!.layers.length)) throw new RangeError(`voxel material ${m}: relief layer ${layer}`);
+    const blend = l.blendMetres;
+    if (blend !== undefined && !(blend >= 0 && Number.isFinite(blend))) throw new RangeError(`voxel material ${m}: a blend of ${blend} m`);
+    const glow = l.glow ?? [0, 0, 0];
+    if (!glow.every((v) => v >= 0 && Number.isFinite(v))) throw new RangeError(`voxel material ${m}: a glow of ${glow.join(', ')}`);
+    tdata.set([layer ?? -1, depth, blend ?? -1, glow[1]], (2 * TABLE_ROWS * TABLE_WIDTH + m) * 4);
+    tdata[t + 3] = glow[0];
+    tdata[(LAYER_BLOCK + m) * 4 + 3] = glow[2];
+    writeGasLook(tdata, m, l.gas ?? STAND_IN_GAS, c);
+    // Under the patterns only a material with a test layer has a height; with texture sets any may.
+    if (textured || layer !== undefined) deepest = Math.max(deepest, depth);
+  }
+  return deepest;
+}
+
 /** The surface material over a set of shader grids. */
 export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfaceOptions): VoxelSurface {
   const grids = new VoxelShaderGrids(layout);
@@ -926,39 +963,12 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
   let reliefDepthM = 0;
   const c = new THREE.Color();
   const ids = Math.min(4096, 2 ** layout.materialBits);
-  const phaseM = PHASE_CELLS * layout.cellMetres;
-  const tile = (m: number, what: string, metres: number): number => {
-    if (!(metres > 0) || Math.abs(phaseM / metres - Math.round(phaseM / metres)) > 1e-9) throw new RangeError(`voxel material ${m}: a ${what} tile of ${metres} m does not divide the ${phaseM} m phase`);
-    return metres;
-  };
   if (SHADER_CONSTRUCTION_BIT !== 2 ** layout.materialBits * (layout.wetnessMax + 1)) throw new RangeError('voxel surface: the construction bit is not above the wetness');
   // The texture sets' program, unless the debug patterns or a flat colour are asked for.
   const textured = opts.patterns !== true && opts.shading !== 'flat';
   /** Writes every material's look into the table (its crack layer, set by the kits, is kept). */
   const fill = (look: (material: number) => VoxelMaterialLook): void => {
-    let deepest = 0;
-    for (let m = 1; m < ids; m++) {
-      const l = look(m);
-      c.setHex(l.colour);
-      tdata.set([c.r, c.g, c.b, Math.max(0, Math.min(VOXEL_PATTERNS - 1, l.pattern))], m * 4);
-      const t = (TABLE_ROWS * TABLE_WIDTH + m) * 4;
-      tdata[t] = tile(m, 'construction', l.constructionTileMetres ?? CONSTRUCTION_TILE_METRES);
-      tdata[t + 1] = tile(m, 'terrain', l.terrainTileMetres ?? TERRAIN_TILE_METRES);
-      const depth = l.heightDepthMetres ?? VOXEL_MATERIAL_LIMITS.heightDepthDefault;
-      if (!(depth >= 0) || !Number.isFinite(depth)) throw new RangeError(`voxel material ${m}: a height depth of ${depth} m`);
-      const layer = opts.heights === undefined ? undefined : l.testHeightLayer;
-      if (layer !== undefined && (!Number.isInteger(layer) || layer < 0 || layer >= opts.heights!.layers.length)) throw new RangeError(`voxel material ${m}: relief layer ${layer}`);
-      const blend = l.blendMetres;
-      if (blend !== undefined && !(blend >= 0 && Number.isFinite(blend))) throw new RangeError(`voxel material ${m}: a blend of ${blend} m`);
-      const glow = l.glow ?? [0, 0, 0];
-      if (!glow.every((v) => v >= 0 && Number.isFinite(v))) throw new RangeError(`voxel material ${m}: a glow of ${glow.join(', ')}`);
-      tdata.set([layer ?? -1, depth, blend ?? -1, glow[1]], (2 * TABLE_ROWS * TABLE_WIDTH + m) * 4);
-      tdata[t + 3] = glow[0];
-      tdata[(LAYER_BLOCK + m) * 4 + 3] = glow[2];
-      writeGasLook(tdata, m, l.gas ?? STAND_IN_GAS, c);
-      // Under the patterns only a material with a test layer has a height; with texture sets any may.
-      if (textured || layer !== undefined) deepest = Math.max(deepest, depth);
-    }
+    const deepest = writeMaterialLooks(tdata, ids, layout, opts, textured, look, c);
     reliefDepthM = opts.relief === true ? deepest : 0;
   };
   fill(opts.look);

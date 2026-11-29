@@ -64,7 +64,7 @@ import { checkRadius } from './apron';
 import type { JoinedChunk, JoinedDraw, JoinTimes } from './chunk-join';
 import { jobRadius, type AssemblyRuleSet } from './assembly';
 import { ALL_DERIVED_PARTS, DEFAULT_SAVED_FIELDS, DERIVED_PART, MATERIAL_AIR, type VoxelRecord } from './record';
-import { payloadTransfer, type ChunkPayload } from './chunk-wire';
+import { payloadTransfer } from './chunk-wire';
 import type { PieceTable } from './piece-table';
 import { StreamPieces } from './stream-pieces';
 import type { ReliefRing, ReliefRingSettings } from './relief-ring';
@@ -78,26 +78,26 @@ import type { CollisionRingBounds } from './collision-ring';
 import { applyEdit, editBounds, editChunks, EditRefused, type ChunkUndo, type EditOutcome } from './edit-apply';
 import type { VoxelEditCommand } from './edit-command';
 import { createWorldStore, type PaletteStore } from './palette-store';
-import type { RegionChunkRead } from './region-file';
 import type { ChunkSource } from './region-source';
 import type { MismatchChoice, SaveChunk } from './save-file';
 import { stampShapeHash, type StampShape } from './stamp-shape';
 import type { CellBox } from './stroke';
-import type { DeriveOutput, EditInput, EditOutput, JobLane, LoadInput, LoadOutput, StoredChunk } from './stream-job';
+import type { DeriveOutput, EditInput, EditOutput } from './stream-job';
 import { StreamMips, type MipEvent } from './stream-mips';
 import type { LevelEvent } from './stream-lod';
 import type { SeamEvent } from './stream-seams';
 import type { LevelRings } from './lod-select';
 import { geometryParts, SectionDerives, type DeriveView, type SectionEvent } from './stream-sections';
-import { DEFAULT_STREAM_READS, motionDistance2, readOrder, STREAM_PREFETCH_SECONDS, StreamReadPlan, type WantedChunk } from './stream-reads';
-import { checkRing, chunkDistance2, DEFAULT_LEVEL_RINGS, DEFAULT_STREAM_RING, mipRingsFor, RESIDENT_CHUNK_OVERHEAD_BYTES, type Focus, type MipRing, type StreamRing } from './stream-ring';
+import { motionDistance2, readOrder, STREAM_PREFETCH_SECONDS, StreamReadPlan } from './stream-reads';
+import { checkRing, chunkDistance2, DEFAULT_LEVEL_RINGS, DEFAULT_STREAM_RING, mipRingsFor, type Focus, type MipRing, type StreamRing } from './stream-ring';
 import { decodeUndoRecord } from './undo-store';
 import { FarField, type FarFieldOptions } from './far-field';
 import type { FarFineHost } from './far-fine';
 import { StreamReadReach } from './stream-read-reach';
 import { OverlayMerge, PendingRestore, readBaseChunks } from './stream-overlay';
 import { VoxelOverlay } from './voxel-overlay';
-import { SampleRing, type JobOutcome, type WorkerPool } from './worker-pool';
+import { SampleRing, type WorkerPool } from './worker-pool';
+import { inBox, jobRef, laneOf, loadRoom, partBytes, refreshDropped, StreamSource, type HeldRead, type RefreshEdit, type StreamChunk } from './stream-source';
 
 export interface VoxelStreamerOptions {
   /**
@@ -132,7 +132,7 @@ export interface VoxelStreamerOptions {
   readonly rules?: AssemblyRuleSet;
   /** Chunks per source read (default 64; a batch ends with a whole column, see stream-reads.ts). */
   readonly readBatch?: number;
-  /** Source reads in flight at once (default {@link DEFAULT_STREAM_READS}). */
+  /** Source reads in flight at once (default `DEFAULT_STREAM_READS`, stream-reads.ts). */
   readonly maxReads?: number;
   /**
    * Seconds of the focus's motion read ahead (default
@@ -222,40 +222,6 @@ export type StreamEvent =
   | ReliefEvent
   | CollisionEvent;
 
-type Phase = 'reading' | 'decoding' | 'resident' | 'damaged';
-
-interface Chunk {
-  readonly cx: number;
-  readonly cy: number;
-  readonly cz: number;
-  readonly key: number;
-  phase: Phase;
-  /** Live load job id (0: none). */
-  job: number;
-  /** Bytes counted for it: store arrays + bookkeeping + derived parts. */
-  bytes: number;
-  /** Derived bytes by part (the derive placeholder's `derive`, later meshes, colliders, …). */
-  parts: Map<string, number> | null;
-  d2: number;
-  wantedTick: number;
-  /** Base hash from the load (when asked for). */
-  hash: Uint8Array | null;
-  /** The live refresh of a resident chunk (0: none): only the newest refresh swaps its content in. */
-  refresh: number;
-  /**
-   * What the live refresh's changes make stale: each a changed-cell box (null: the chunk's whole extent), which
-   * bounds what its swap rebuilds, and the derived parts (DERIVED_PART bits) it feeds there. An edit and the water
-   * that followed it are two: the water's cells rebuild the liquid part alone.
-   */
-  refreshEdits: RefreshEdit[];
-}
-
-/** A change a refresh's swap rebuilds round: its cells' box (null: the whole chunk) and the parts it feeds. */
-interface RefreshEdit {
-  box: CellBox | null;
-  parts: number;
-}
-
 /** A refresh's edits for a chunk joined with what is already in flight: the same parts' boxes grow into one, a whole chunk swallows a box. */
 function joinEdits(into: RefreshEdit[], add: RefreshEdit): void {
   const same = into.find((e) => e.parts === add.parts);
@@ -277,13 +243,6 @@ export interface RefreshFollow {
   readonly parts: number;
 }
 
-/** A chunk about to be read. */
-function newChunk(cx: number, cy: number, cz: number, key: number, d2: number, tick: number): Chunk {
-  return { cx, cy, cz, key, phase: 'reading', job: 0, bytes: 0, parts: null, d2, wantedTick: tick, hash: null, refresh: 0, refreshEdits: [] };
-}
-
-/** Window in which a chunk loaded again after being unloaded counts as churn. */
-const CHURN_WINDOW_MS = 10_000;
 /** The longest `settle` waits between updates for a read or a job to end before it updates anyway. */
 const SETTLE_POLL_MS = 4;
 
@@ -300,27 +259,6 @@ const feedsLevels = (parts: number): boolean => geometryParts(parts) || (parts &
 /** Fraction of the budget eviction brings the total down to, and below which loading resumes past the eviction horizon. */
 const EVICT_TO = 0.95;
 const RESUME_BELOW = 0.85;
-
-/**
- * Share of the pool's queue loads leave free while bodies' collision-only derives wait (64 of the streaming pool's
- * 256), so a body's ground never waits behind a refill's decodes.
- */
-export const STREAM_DERIVE_RESERVE_SHARE = 0.25;
-
-/**
- * Pool room loads may take: all of it, less {@link STREAM_DERIVE_RESERVE_SHARE} of the queue while `reserve` (a
- * body's collision-only derives are waiting). A refill reads and decodes in tasks of its own between updates;
- * without the reserve its decodes would fill the queue ahead of a stopped body's ground. Held back always, the
- * reserve slowed the refill itself: the level-0 ring after a stop waits for the chunks round it to load.
- */
-/** Whether a chunk lies in a box of chunks (absent: every chunk does). */
-function inBox(b: ChunkBox | null | undefined, cx: number, cy: number, cz: number): boolean {
-  return b == null || (cx >= b.min[0] && cx <= b.max[0] && cy >= b.min[1] && cy <= b.max[1] && cz >= b.min[2] && cz <= b.max[2]);
-}
-
-function loadRoom(pool: WorkerPool, reserve: boolean): number {
-  return pool.room() - (reserve ? Math.floor(pool.capacity * STREAM_DERIVE_RESERVE_SHARE) : 0);
-}
 
 export interface StreamCounters {
   /** Times the load ring narrowed or widened for the focus's speed (stream-ring.ts `speedRing`). */
@@ -454,23 +392,18 @@ export class VoxelStreamer {
   readonly joinUs = new SampleRing();
 
   private readonly opts: VoxelStreamerOptions;
-  private readonly chunks = new Map<number, Chunk>();
-  private readonly unloadedAt = new Map<number, number>();
+  private readonly chunks = new Map<number, StreamChunk>();
   /** A restored save's entries for chunks not loaded yet: each lands in the overlay with its chunk. */
   private readonly restoring = new PendingRestore();
   private readonly listeners: Array<(e: StreamEvent) => void> = [];
   private focus: Focus = { x: 0, y: 0, z: 0 };
   /** Motion, lead point and held reads (stream-reads.ts). */
-  private readonly plan: StreamReadPlan<{ c: Chunk; stored: StoredChunk }>;
+  private readonly plan: StreamReadPlan<HeldRead>;
   /** How far the voxels are read round the focus: the ring as set, ended on a baked world at the detail ring's reach. */
   readonly readReach: StreamReadReach;
-  private wanted: WantedChunk[] = [];
-  private cursor = 0;
-  private horizon = Infinity;
   private tick = 0;
-  private reads = 0;
-  /** Refresh load jobs in flight, and the last refresh number given. */
-  private readonly refreshes = { live: 0, seq: 0 };
+  /** What is read from the chunk source: the read order, first loads and refreshes (stream-source.ts). */
+  private readonly source: StreamSource;
   /** Bytes the stream holds by part: chunk payloads, derived results, the runtime overlay. */
   readonly held = new StreamHeld(() => this.opts.source.memoryBytes() + (this.mips?.bytes ?? 0) + this.pieces.gpuBytes);
   /** Payloads, worker results and save bases with the overlay laid over the base. */
@@ -524,6 +457,47 @@ export class VoxelStreamer {
       ring,
     );
     this.plan = new StreamReadPlan(this.grid, ring, opts.prefetchSeconds ?? STREAM_PREFETCH_SECONDS);
+    this.source = new StreamSource({
+      grid: this.grid,
+      gridId: this.gridId,
+      opts,
+      chunks: this.chunks,
+      plan: this.plan,
+      tracker: this.tracker,
+      store: this.store,
+      counters: this.counters,
+      held: this.held,
+      times: this,
+      focus: () => this.focus,
+      tick: () => this.tick,
+      collisionWaiting: () => this.collision?.waiting === true,
+      derives: () => this.derives,
+      emit: (e) => this.emit(e),
+      poke: () => this.poke(),
+      restored: (c) => {
+        const r = this.restoring.take(c.key);
+        if (r === undefined) return undefined;
+        const hash = this.restoreInto(r, 0);
+        this.held.overlay = this.overlay.memoryBytes() + this.restoring.bytes;
+        return hash;
+      },
+      landed: (c) => {
+        this.derives?.chunkLanded(c.cx, c.cy, c.cz);
+        this.mips?.chunkLanded(c.cx, c.cy, c.cz);
+        this.far?.fineNodes.residency();
+        this.emit({ type: 'loaded', cx: c.cx, cy: c.cy, cz: c.cz });
+      },
+      swapped: (c, edits) => {
+        // The nodes join the refresh's group before its sections can swap.
+        for (const e of edits) {
+          if (!feedsLevels(e.parts)) continue;
+          this.mips?.changed([c], e.box, this.derives?.refreshGroup(c.cx, c.cy, c.cz) ?? undefined);
+          this.far?.fineNodes.changed([c]);
+        }
+        this.derives?.contentLanded(c.cx, c.cy, c.cz, edits);
+        this.emit({ type: 'loaded', cx: c.cx, cy: c.cy, cz: c.cz });
+      },
+    });
     this.detail = new StreamDetail(this.plan);
     checkRadius(this.grid.edge, opts.dependencyRadius);
     if (opts.rules !== undefined && jobRadius(opts.rules) !== opts.dependencyRadius) throw new RangeError(`dependency radius ${opts.dependencyRadius} for rules ${opts.rules.id} (needs ${jobRadius(opts.rules)})`);
@@ -559,7 +533,7 @@ export class VoxelStreamer {
                 const c = this.chunks.get(chunkKey(this.grid, cx, cy, cz));
                 if (c !== undefined) return c.phase === 'reading' || c.phase === 'decoding';
                 // A chunk outside the grid's extent is never read: a section waiting on it waits for nothing.
-                return inBox(this.opts.extent, cx, cy, cz) && this.plan.wants(this.focus, cx, cy, cz) && chunkDistance2(this.grid, this.focus, cx, cy, cz) < this.horizon;
+                return inBox(this.opts.extent, cx, cy, cz) && this.plan.wants(this.focus, cx, cy, cz) && chunkDistance2(this.grid, this.focus, cx, cy, cz) < this.source.horizon;
               },
               lane: (cx, cy, cz) => laneOf(this.plan, this.focus, cx, cz),
               distance2: (cx, cy, cz) => motionDistance2(this.grid, this.focus, this.plan.lead, cx, cy, cz),
@@ -889,9 +863,10 @@ export class VoxelStreamer {
         this.mips?.lod.changed();
         this.counters.speedRings++;
       }
-      this.wanted = readOrder(g, this.ring, this.focus, this.plan.lead, this.plan.leadRadius, this.opts.extent ?? null);
-      this.cursor = 0;
-      for (const w of this.wanted) {
+      const wanted = readOrder(g, this.ring, this.focus, this.plan.lead, this.plan.leadRadius, this.opts.extent ?? null);
+      this.source.wanted = wanted;
+      this.source.cursor = 0;
+      for (const w of wanted) {
         const c = this.chunks.get(chunkKey(g, w.cx, w.cy, w.cz));
         if (c !== undefined) c.wantedTick = this.tick;
       }
@@ -924,10 +899,10 @@ export class VoxelStreamer {
     let n = 0;
     while (n < held.length && loadRoom(this.opts.pool, this.collision?.waiting === true) > 0) {
       const { c, stored } = held[n++]!;
-      if (this.chunks.get(c.key) === c && c.phase === 'reading') this.decode(c, stored);
+      if (this.chunks.get(c.key) === c && c.phase === 'reading') this.source.decode(c, stored);
     }
     if (n > 0) held.splice(0, n);
-    this.requestLoads();
+    this.source.request();
     // Bodies' ground before the drawing work: it is what a player waits for, and it is cheap.
     const deriveMs = deriveMsOf(this.opts);
     this.collision?.request(deriveMs);
@@ -950,10 +925,7 @@ export class VoxelStreamer {
       },
     };
     countGround(this.counters.ground, this.grid, this.focus, this.plan.lead, this.ring.loadHeight, ground);
-    for (const [key, at] of this.unloadedAt) {
-      if (t0 - at <= CHURN_WINDOW_MS) break;
-      this.unloadedAt.delete(key);
-    }
+    this.source.forgetOld(t0);
     this.planMs.add(performance.now() - t0);
   }
 
@@ -989,16 +961,17 @@ export class VoxelStreamer {
     if (quiet) {
       // Quiet looks past work out (reads, decodes, jobs: each ends with a poke, moving `activity`) at what could be
       // asked for now: stored chunks held for the pool's room, sections, nodes and bodies' ground that could go out.
-      if (!this.plan.atRest || this.plan.held.length > 0 || this.refreshes.live > 0) return false;
+      if (!this.plan.atRest || this.plan.held.length > 0 || this.source.refreshes.live > 0) return false;
     } else {
-      if (this.reads > 0 || this.refreshes.live > 0) return false;
+      if (this.source.reads > 0 || this.source.refreshes.live > 0) return false;
       for (const c of this.chunks.values()) if (c.phase === 'reading' || c.phase === 'decoding') return false;
     }
     const out = !quiet;
     if (this.derives?.pending(out) === true || this.mips?.pending(out) === true || this.collision?.pending(out) === true) return false;
-    for (let i = this.cursor; i < this.wanted.length; i++) {
-      const w = this.wanted[i]!;
-      if (w.d2 >= this.horizon) continue;
+    const { wanted, cursor, horizon } = this.source;
+    for (let i = cursor; i < wanted.length; i++) {
+      const w = wanted[i]!;
+      if (w.d2 >= horizon) continue;
       if (!this.chunks.has(chunkKey(this.grid, w.cx, w.cy, w.cz))) return false;
     }
     return true;
@@ -1014,7 +987,7 @@ export class VoxelStreamer {
   quietReach(held?: ChunkBox, collision?: CollisionRingBounds): number {
     const e = this.opts.extent ?? null;
     const mips = this.mips;
-    if (e === null || mips === null || this.far !== null || !this.plan.atRest || this.detail.nearOnly || this.horizon !== Infinity) return 0;
+    if (e === null || mips === null || this.far !== null || !this.plan.atRest || this.detail.nearOnly || this.source.horizon !== Infinity) return 0;
     if ((this.relief?.ring.n ?? 0) !== 0 || mips.lod.extraFoci.length > 0) return 0;
     return quietReachOf({ grid: this.grid, extent: e, focus: this.focus, lead: this.plan.lead, ring: this.ring, levelRings: mips.lod.levelRings, maxLevel: mips.maxLevel, mipRadii: mips.ringRadii, ...(held === undefined ? {} : { held }), ...(collision === undefined ? {} : { collision }) });
   }
@@ -1031,7 +1004,7 @@ export class VoxelStreamer {
    * A resident chunk that may not unload (dirty, or in a save) stays and is
    * retried each update. `evict`: dropped for the budget, not the ring.
    */
-  private drop(c: Chunk, evict: boolean): boolean {
+  private drop(c: StreamChunk, evict: boolean): boolean {
     if (c.phase === 'resident') {
       const ref = jobRef(this, c);
       if (!this.tracker.canUnload(ref)) {
@@ -1048,8 +1021,7 @@ export class VoxelStreamer {
       this.held.chunks -= c.bytes - partBytes(c);
       this.held.derived -= partBytes(c);
       if (this.relief !== null) this.relief.bytes -= reliefPartBytes(c);
-      this.unloadedAt.delete(c.key);
-      this.unloadedAt.set(c.key, performance.now());
+      this.source.unloaded(c.key);
       this.counters.unloads++;
       if (evict) this.counters.evictions++;
       this.emit({ type: 'unloaded', cx: c.cx, cy: c.cy, cz: c.cz });
@@ -1072,9 +1044,9 @@ export class VoxelStreamer {
     // Mip nodes count too; they leave with the chunks under them. The kit meshes stay as long as the kits do.
     let total = this.held.chunks + this.held.derived - (this.relief?.bytes ?? 0) + this.held.overlay + tables + (this.mips?.bytes ?? 0) + this.pieces.gpuBytes;
     if (total <= budget) {
-      if (total < budget * RESUME_BELOW && this.horizon !== Infinity) {
-        this.horizon = Infinity;
-        this.cursor = 0;
+      if (total < budget * RESUME_BELOW && this.source.horizon !== Infinity) {
+        this.source.horizon = Infinity;
+        this.source.cursor = 0;
       }
       return;
     }
@@ -1086,162 +1058,9 @@ export class VoxelStreamer {
       const mips = this.mips?.bytes ?? 0;
       if (!this.drop(c, true)) continue;
       total -= bytes + mips - (this.mips?.bytes ?? 0);
-      this.horizon = Math.min(this.horizon, c.d2);
+      this.source.horizon = Math.min(this.source.horizon, c.d2);
     }
     if (total > budget) this.counters.overBudgetTicks++;
-  }
-
-  private requestLoads(): void {
-    const batch = this.opts.readBatch ?? 64;
-    const maxReads = this.opts.maxReads ?? DEFAULT_STREAM_READS;
-    // Most chunks read are air or uniform and need no worker: reads go on while the pool has room for what waits.
-    while (this.reads < maxReads && loadRoom(this.opts.pool, this.collision?.waiting === true) > this.plan.held.length && this.cursor < this.wanted.length) {
-      const list: Chunk[] = [];
-      let column = -1;
-      while (this.cursor < this.wanted.length) {
-        const w = this.wanted[this.cursor]!;
-        // A batch ends between columns: a column is one byte range in its region file.
-        if (list.length >= batch && w.column !== column) break;
-        this.cursor++;
-        if (w.d2 >= this.horizon) continue;
-        column = w.column;
-        const key = chunkKey(this.grid, w.cx, w.cy, w.cz);
-        if (this.chunks.has(key)) continue;
-        const c = newChunk(w.cx, w.cy, w.cz, key, w.d2, this.tick);
-        this.chunks.set(key, c);
-        list.push(c);
-      }
-      if (list.length === 0) break;
-      const axis = this.opts.source.rowAxis;
-      if (axis !== undefined) {
-        for (const n of this.plan.rowNeighbours(this.focus, axis, list)) {
-          const key = chunkKey(this.grid, n.cx, n.cy, n.cz);
-          const d2 = chunkDistance2(this.grid, this.focus, n.cx, n.cy, n.cz);
-          if (this.chunks.has(key) || d2 >= this.horizon || !inBox(this.opts.extent, n.cx, n.cy, n.cz)) continue;
-          const c = newChunk(n.cx, n.cy, n.cz, key, d2, this.tick);
-          this.chunks.set(key, c);
-          list.push(c);
-        }
-      }
-      this.reads++;
-      this.opts.source
-        .read(list)
-        .then(
-          (reads) => this.onReads(list, reads),
-          (e: unknown) => {
-            const reason = e instanceof Error ? e.message : String(e);
-            this.onReads(
-              list,
-              list.map((c) => ({ cx: c.cx, cy: c.cy, cz: c.cz, kind: 'damaged', reason })),
-            );
-          },
-        )
-        .finally(() => {
-          this.reads--;
-          this.poke();
-        });
-    }
-  }
-
-  private onReads(list: readonly Chunk[], reads: readonly RegionChunkRead[]): void {
-    list.forEach((c, i) => {
-      if (this.chunks.get(c.key) !== c || c.phase !== 'reading') return;
-      const r = reads[i]!;
-      if (r.kind === 'damaged') {
-        c.phase = 'damaged';
-        this.counters.damaged++;
-        this.emit({ type: 'damaged', cx: c.cx, cy: c.cy, cz: c.cz, reason: r.reason });
-        return;
-      }
-      if (r.kind !== 'stored') {
-        this.land(c, r.kind === 'air' ? { form: 'air' } : { form: 'uniform', value: r.value }, null);
-        return;
-      }
-      const stored: StoredChunk = { stored: r.bytes.slice(), raw: r.raw };
-      if (this.plan.held.length > 0 || loadRoom(this.opts.pool, this.collision?.waiting === true) <= 0) {
-        this.plan.held.push({ c, stored });
-        return;
-      }
-      this.decode(c, stored);
-    });
-  }
-
-  /** Sends a read stored chunk to a worker to decode. */
-  private decode(c: Chunk, stored: StoredChunk): void {
-    const job = this.tracker.beginJob(jobRef(this, c));
-    c.phase = 'decoding';
-    c.job = job.id;
-    const id = job.id;
-    const input: LoadInput = { edge: this.grid.edge, chunk: { grid: this.gridId, cx: c.cx, cy: c.cy, cz: c.cz }, bytes: stored, hash: false };
-    const transfer = 'stored' in stored ? [stored.stored.buffer as ArrayBuffer] : [];
-    void this.opts.pool.submit<LoadOutput>({ id, kind: 'load', lane: laneOf(this.plan, this.focus, c.cx, c.cz), distance: motionDistance2(this.grid, this.focus, this.plan.lead, c.cx, c.cy, c.cz), input, transfer }).then((o) => {
-      if (o.status === 'done') {
-        this.decompressUs.add(o.output.decompressUs);
-        this.decodeUs.add(o.output.decodeUs);
-      }
-      this.onLoaded(c, id, o, (out) => ({ payload: out.payload, hash: out.hash }));
-    });
-  }
-
-  private onLoaded<O>(c: Chunk, id: number, o: JobOutcome<O>, take: (out: O) => { payload: ChunkPayload; hash: Uint8Array | null }): void {
-    this.poke();
-    if (o.status === 'cancelled') return;
-    const mine = this.chunks.get(c.key) === c && c.phase === 'decoding' && c.job === id;
-    if (o.status !== 'done') {
-      this.tracker.expireJob(id);
-      if (!mine) return;
-      if (o.status === 'refused' || o.status === 'failed') {
-        c.phase = 'damaged';
-        this.counters.damaged++;
-        this.emit({ type: 'damaged', cx: c.cx, cy: c.cy, cz: c.cz, reason: o.message });
-      } else {
-        // Timed out, queue full or worker lost: forget it so the next update asks again.
-        this.counters.retried++;
-        this.chunks.delete(c.key);
-        this.cursor = 0;
-      }
-      return;
-    }
-    const acc = this.tracker.acceptResult(id);
-    if (!acc.ok || !mine) {
-      this.counters.staleRefused++;
-      if (mine) {
-        this.chunks.delete(c.key);
-        this.cursor = 0;
-      }
-      return;
-    }
-    const { payload, hash } = take(o.output);
-    this.land(c, payload, hash);
-  }
-
-  /** A chunk's content arrives: into the store, counted, neighbours within R invalidated. */
-  private land(c: Chunk, payload: ChunkPayload, hash: Uint8Array | null): void {
-    const t0 = performance.now();
-    this.store.adoptPayload(c.cx, c.cy, c.cz, payload);
-    this.adoptMs.add(performance.now() - t0);
-    // A restored save's entry is in the overlay before anything reads the chunk.
-    const restored = this.restoring.take(c.key);
-    if (restored !== undefined) {
-      hash = this.restoreInto(restored, 0);
-      this.held.overlay = this.overlay.memoryBytes() + this.restoring.bytes;
-    }
-    c.phase = 'resident';
-    c.job = 0;
-    c.hash = hash;
-    c.bytes = this.store.chunkBytes(c.cx, c.cy, c.cz) + RESIDENT_CHUNK_OVERHEAD_BYTES;
-    this.held.chunks += c.bytes;
-    this.counters.loads++;
-    if (payload.form === 'stored') this.counters.loadsStored++;
-    else if (payload.form === 'uniform') this.counters.loadsUniform++;
-    else this.counters.loadsAir++;
-    const at = this.unloadedAt.get(c.key);
-    if (at !== undefined && performance.now() - at <= CHURN_WINDOW_MS) this.counters.reloads++;
-    this.tracker.loaded(jobRef(this, c));
-    this.derives?.chunkLanded(c.cx, c.cy, c.cz);
-    this.mips?.chunkLanded(c.cx, c.cy, c.cz);
-    this.far?.fineNodes.residency();
-    this.emit({ type: 'loaded', cx: c.cx, cy: c.cy, cz: c.cz });
   }
 
   /**
@@ -1361,8 +1180,8 @@ export class VoxelStreamer {
     const all = follow === undefined ? chunks : [...chunks, ...follow.chunks.filter((c) => !chunks.some((d) => d.cx === c.cx && d.cy === c.cy && d.cz === c.cz))];
     this.opts.source.invalidate?.(all);
     this.far?.refresh(all);
-    const list: Chunk[] = [];
-    const token = ++this.refreshes.seq;
+    const list: StreamChunk[] = [];
+    const token = ++this.source.refreshes.seq;
     const group = this.derives?.newGroup() ?? 0;
     for (const ch of all) {
       if (!chunkInWorld(this.grid, ch.cx, ch.cy, ch.cz)) continue;
@@ -1380,7 +1199,7 @@ export class VoxelStreamer {
       } else {
         // Bytes read before the change must not land: forget the chunk, the next update reads it again.
         this.drop(c, false);
-        this.cursor = 0;
+        this.source.cursor = 0;
       }
     }
     if (list.length === 0) {
@@ -1388,80 +1207,10 @@ export class VoxelStreamer {
       return group;
     }
     const versions = list.map((c) => this.tracker.version(jobRef(this, c)));
-    this.reads++;
-    this.opts.source
-      .read(list)
-      .then(
-        (reads) => list.forEach((c, i) => this.onRefreshRead(c, token, versions[i]!, reads[i]!)),
-        () => {
-          for (const c of list) if (c.refresh === token) refreshDropped(c, this.counters, this.derives);
-        },
-      )
-      .finally(() => {
-        this.reads--;
-        this.poke();
-      });
+    this.source.readRefresh(list, token, versions);
     return group;
   }
 
-
-  private onRefreshRead(c: Chunk, token: number, version: number, r: RegionChunkRead): void {
-    if (this.chunks.get(c.key) !== c || c.phase !== 'resident' || c.refresh !== token) return;
-    if (r.kind === 'damaged') {
-      refreshDropped(c, this.counters, this.derives);
-      return;
-    }
-    if (r.kind !== 'stored') {
-      this.swapIn(c, token, version, r.kind === 'air' ? { form: 'air' } : { form: 'uniform', value: r.value });
-      return;
-    }
-    const job = this.tracker.beginJob(jobRef(this, c));
-    // The load does not read neighbours, and staleness is the refresh token's and the edit version's: the job id only routes the reply.
-    this.tracker.expireJob(job.id);
-    const stored = r.bytes.slice();
-    const input: LoadInput = { edge: this.grid.edge, chunk: { grid: this.gridId, cx: c.cx, cy: c.cy, cz: c.cz }, bytes: { stored, raw: r.raw }, hash: false };
-    this.refreshes.live++;
-    void this.opts.pool.submit<LoadOutput>({ id: job.id, kind: 'load', lane: 'edit', distance: c.d2, input, transfer: [stored.buffer as ArrayBuffer] }).then((o) => {
-      this.refreshes.live--;
-      this.poke();
-      if (o.status !== 'done') {
-        if (c.refresh === token) refreshDropped(c, this.counters, this.derives);
-        return;
-      }
-      this.swapIn(c, token, version, o.output.payload);
-    });
-  }
-
-  /** A refreshed chunk's new content replaces its old one (unless it was refreshed again or edited here meanwhile). */
-  private swapIn(c: Chunk, token: number, version: number, payload: ChunkPayload): void {
-    if (this.chunks.get(c.key) !== c || c.phase !== 'resident' || c.refresh !== token) return;
-    const ref = jobRef(this, c);
-    if (this.tracker.version(ref) !== version) {
-      refreshDropped(c, this.counters, this.derives);
-      return;
-    }
-    c.refresh = 0;
-    const t0 = performance.now();
-    this.store.adoptPayload(c.cx, c.cy, c.cz, payload);
-    this.adoptMs.add(performance.now() - t0);
-    const bytes = this.store.chunkBytes(c.cx, c.cy, c.cz) + RESIDENT_CHUNK_OVERHEAD_BYTES + partBytes(c);
-    this.held.chunks += bytes - c.bytes;
-    c.bytes = bytes;
-    this.tracker.loaded(ref);
-    this.counters.refreshed++;
-    const s = this.grid.shift;
-    const whole = { minX: c.cx << s, minY: c.cy << s, minZ: c.cz << s, maxX: ((c.cx + 1) << s) - 1, maxY: ((c.cy + 1) << s) - 1, maxZ: ((c.cz + 1) << s) - 1 };
-    const edits = c.refreshEdits.length === 0 ? [{ box: whole, parts: ALL_DERIVED_PARTS }] : c.refreshEdits.map((e) => ({ box: e.box ?? whole, parts: e.parts }));
-    c.refreshEdits = [];
-    // The nodes join the refresh's group before its sections can swap.
-    for (const e of edits) {
-      if (!feedsLevels(e.parts)) continue;
-      this.mips?.changed([c], e.box, this.derives?.refreshGroup(c.cx, c.cy, c.cz) ?? undefined);
-      this.far?.fineNodes.changed([c]);
-    }
-    this.derives?.contentLanded(c.cx, c.cy, c.cz, edits);
-    this.emit({ type: 'loaded', cx: c.cx, cy: c.cy, cz: c.cz });
-  }
 
   /**
    * Drops every runtime edit (the game quit, or loads another save) and
@@ -1547,22 +1296,10 @@ export class VoxelStreamer {
 }
 
 /** Bytes of a chunk's relief parts (its sections' relief meshes and their draw). */
-function reliefPartBytes(c: Chunk): number {
+function reliefPartBytes(c: StreamChunk): number {
   let n = 0;
   if (c.parts !== null) for (const [name, b] of c.parts) if (StreamRelief.isPart(name)) n += b;
   return n;
-}
-
-/** Bytes of a chunk's derived parts. */
-function partBytes(c: Chunk): number {
-  let n = 0;
-  if (c.parts !== null) for (const b of c.parts.values()) n += b;
-  return n;
-}
-
-/** A chunk's key in the dirty tracker's job references. */
-function jobRef(s: { readonly gridId: number; readonly grid: ChunkGrid }, c: { cx: number; cy: number; cz: number }): { grid: number; key: number } {
-  return { grid: s.gridId, key: chunkKey(s.grid, c.cx, c.cy, c.cz) };
 }
 
 function resolver(stamps?: readonly { readonly id: string; readonly shape: StampShape }[]): ((id: string) => { shape: StampShape; hash: string } | undefined) | undefined {
@@ -1592,13 +1329,6 @@ function unionBox(a: CellBox, b: CellBox): CellBox {
  * off, the near field's rings are as they were. A streamer without a far field draws none; one given its own mip
  * rings has the load ring's again.
  */
-/** A refresh of a chunk that will not land: the chunk no longer counts it, and its sections stop waiting for its content. */
-function refreshDropped(c: Chunk, counters: StreamCounters, derives: SectionDerives | null): void {
-  c.refresh = 0;
-  counters.refreshDropped++;
-  derives?.contentDropped(c.cx, c.cy, c.cz);
-}
-
 export function setFineBricks(streamer: VoxelStreamer, on: boolean): void {
   const far = streamer.far;
   if (far === null) return;
@@ -1656,9 +1386,4 @@ function nearDrawn(mips: StreamMips | null, cx: number, cy: number, cz: number, 
   const d = mips.lod.drawn;
   for (let l = 0; l <= mips.maxLevel; l++) if (d.drawn(l, cx >> l, cy >> l, cz >> l)) return true;
   return false;
-}
-
-/** The lane a chunk column's load and derive go in: near round the focus and along the way read ahead of it at speed. */
-function laneOf(plan: Pick<StreamReadPlan<unknown>, 'near'>, focus: Focus, cx: number, cz: number): JobLane {
-  return plan.near(focus, cx, cz) ? 'near' : 'far';
 }

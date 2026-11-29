@@ -142,12 +142,13 @@ export class SceneQueries {
   }
 
   /**
-   * The world boxes of the static model objects among `entities` (six floats each: least corner, then greatest):
+   * The world boxes of the static model objects among `entities` (six floats each: least corner, then greatest), by id:
    * what rule-grown ground cover keeps clear of. `pending`: one of them draws nothing yet (its model is loading).
    */
-  staticModelBoxes(entities: readonly ProjectedEntity[]): { boxes: Float32Array; pending: boolean } {
+  staticModelBoxes(entities: readonly ProjectedEntity[]): { ids: string[]; boxes: Float32Array; pending: boolean } {
     const flags = this.host.flags();
     const out: number[] = [];
+    const ids: string[] = [];
     let pending = false;
     let synced = false;
     for (const e of entities) {
@@ -156,9 +157,12 @@ export class SceneQueries {
       synced = true;
       const box = this.boundsOf([e.id], () => true);
       if (box.isEmpty()) pending = true;
-      else out.push(box.min.x, box.min.y, box.min.z, box.max.x, box.max.y, box.max.z);
+      else {
+        out.push(box.min.x, box.min.y, box.min.z, box.max.x, box.max.y, box.max.z);
+        ids.push(e.id);
+      }
     }
-    return { boxes: new Float32Array(out), pending };
+    return { ids, boxes: new Float32Array(out), pending };
   }
 
   /** The models drawn for an entity (its own and its children's), relative to its world position (null: none loaded). */

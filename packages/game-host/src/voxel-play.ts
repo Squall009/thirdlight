@@ -36,7 +36,7 @@
  * left out with a warning.
  */
 import type { QualityLevelConfig, VoxelCoverTable, VoxelMaterialSources, VoxelWorldConnection, VoxelWorldPorts } from '@thirdlight/runtime';
-import { ChunkCoverStream, ChunkDrawBatcher, STAMP_CLASS, GRID_STAMP_URL_PARAM, gridDrawName, gridPlacementProblem, parseGridPlacements, setFineBricks, STRUCTURE_STAMP_RULES, VOXEL_GRIDS_URL_PARAM, type GridPlacement, type StructureStampRule, streamerWalkBlocks, streamerWalkSource, worldPieceTable, type ChunkDrawBatch, type FarSeenWire, type PieceKitSource, type PieceTable, type VoxelStreamer } from '@thirdlight/voxel';
+import { ChunkCoverStream, ChunkDrawBatcher, STAMP_CLASS, GRID_STAMP_URL_PARAM, gridDrawName, gridPlacementProblem, parseGridPlacements, setFineBricks, STRUCTURE_STAMP_RULES, VOXEL_GRIDS_URL_PARAM, type GridPlacement, type StructureStampRule, streamerWalkBlocks, streamerWalkSource, worldPieceTable, type ChunkDrawBatch, type CoverClearBoxes, type FarSeenWire, type PieceKitSource, type PieceTable, type VoxelStreamer } from '@thirdlight/voxel';
 
 export interface VoxelPresentation {
   /** The ports the runtime opens worlds through. */
@@ -92,7 +92,7 @@ export function presentVoxelWorlds(ports: VoxelWorldPorts, send: (b: ChunkDrawBa
         let mine: ChunkDrawBatcher | null = null;
         // The world's ground cover: made in its pool once its chunks are drawn, sent with its batches (cover-stream.ts).
         let growing: ChunkCoverStream | null = null;
-        let clear: Float32Array | null = null;
+        let clear: CoverClearBoxes | null = null;
         const gridBatchers: Array<[string, ChunkDrawBatcher]> = [];
         const placed = await Promise.all(
           (grids.get(world) ?? conn.placements ?? []).map(async (place) => {

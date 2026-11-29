@@ -30,7 +30,7 @@
  * view runs no structure stamps, so a rule's distance to construction reads
  * the world grid's own cells only.
  */
-import { ChunkCoverStream, ChunkDrawBatcher, chunkDrawBatchTransfer, chunkKey, streamerSurfaceSource, streamerWalkSource, VOXEL_SIZE_M, walkRay, walkWithGrids, worldPieceTable, worldStreamer, type ChunkCoord, type GridPlacement, type PieceKitSource, type VoxelStreamer, type WalkSource } from '@thirdlight/voxel';
+import { ChunkCoverStream, ChunkDrawBatcher, type CoverClearBoxes, chunkDrawBatchTransfer, chunkKey, streamerSurfaceSource, streamerWalkSource, VOXEL_SIZE_M, walkRay, walkWithGrids, worldPieceTable, worldStreamer, type ChunkCoord, type GridPlacement, type PieceKitSource, type VoxelStreamer, type WalkSource } from '@thirdlight/voxel';
 import { RangeWorld, type WorldChange } from './range-world';
 import { SceneGridStream } from './scene-voxels-grids';
 import { sceneSurfaceRead, type SceneSurfaceRead, type SceneVoxelsIn, type SceneVoxelsOut } from './scene-voxels-wire';
@@ -67,7 +67,7 @@ const scope = self as unknown as { postMessage(m: SceneVoxelsOut, transfer?: Tra
 const post = (m: SceneVoxelsOut, transfer: Transferable[] = []): void => scope.postMessage(m, transfer);
 const worlds = new Map<string, Streamed>();
 /** What grows on the project's voxel ground and the props it keeps clear of, as the page last told (every world's). */
-const growing: { table: unknown; clear: Float32Array | null } = { table: null, clear: null };
+const growing: { table: unknown; clear: CoverClearBoxes | null } = { table: null, clear: null };
 /** The view's focus in cells (where it looks). */
 let focus: { x: number; y: number; z: number; m: readonly [number, number, number] } | null = null;
 

@@ -35,6 +35,13 @@
  * - a prop's keep-clear box came, went or moved: the columns within a
  *   species' largest spacing of where it was and is.
  *
+ * **A column's job is handed only the keep-clear boxes within that same
+ * reach** of its footprint, binned by column once when the list changes: a
+ * scene of thousands of props costs a candidate the few boxes near it, and a
+ * box that reaches no column is in no job. A box further off cannot change
+ * the column's answer, which is what lets a moved box make only the columns
+ * near it again.
+ *
  * An answer equal to the one last sent is not sent again, so a change that
  * reaches a column without changing its plants costs the job and nothing
  * where the world is drawn.
@@ -66,6 +73,50 @@ export const COVER_POINT_BYTES = 16;
 
 /** ms before a column that could not be asked (the pool's queue full, or work of the near field waiting) is asked again. */
 const RETRY_MS = 250;
+
+/**
+ * The boxes rule plants keep clear of, each named by what keeps it clear (a prop's object id, unique in the list):
+ * {@link DRESSING_CLEAR_FLOATS} floats a box in `boxes` (`propClearances`), in the order of `ids`.
+ */
+export interface CoverClearBoxes {
+  readonly ids: readonly string[];
+  readonly boxes: Float32Array;
+}
+
+/**
+ * The columns (chunk columns of `side` metres) a keep-clear box at float `o` of `b` reaches: those within a species'
+ * largest spacing ({@link SURFACE_DISTANCE_CAP_M}) of it, the first and last column on each axis.
+ */
+export function clearBoxColumns(b: Float32Array, o: number, side: number): { readonly x0: number; readonly x1: number; readonly z0: number; readonly z1: number } {
+  return {
+    x0: Math.floor((b[o]! - SURFACE_DISTANCE_CAP_M) / side),
+    x1: Math.floor((b[o + 3]! + SURFACE_DISTANCE_CAP_M) / side),
+    z0: Math.floor((b[o + 2]! - SURFACE_DISTANCE_CAP_M) / side),
+    z1: Math.floor((b[o + 5]! + SURFACE_DISTANCE_CAP_M) / side),
+  };
+}
+
+/** The boxes of a list binned by the columns each reaches ({@link clearBoxColumns}): a column's own list, by its key. */
+export function binClearBoxes(boxes: Float32Array, side: number, keyOf: (cx: number, cz: number) => string): Map<string, Float32Array> {
+  const offsets = new Map<string, number[]>();
+  for (let o = 0; o + DRESSING_CLEAR_FLOATS <= boxes.length; o += DRESSING_CLEAR_FLOATS) {
+    const r = clearBoxColumns(boxes, o, side);
+    for (let cx = r.x0; cx <= r.x1; cx++)
+      for (let cz = r.z0; cz <= r.z1; cz++) {
+        const k = keyOf(cx, cz);
+        let list = offsets.get(k);
+        if (list === undefined) offsets.set(k, (list = []));
+        list.push(o);
+      }
+  }
+  const out = new Map<string, Float32Array>();
+  for (const [k, list] of offsets) {
+    const bin = new Float32Array(list.length * DRESSING_CLEAR_FLOATS);
+    list.forEach((o, i) => bin.set(boxes.subarray(o, o + DRESSING_CLEAR_FLOATS), i * DRESSING_CLEAR_FLOATS));
+    out.set(k, bin);
+  }
+  return out;
+}
 
 /** One species' points over a chunk column as the cover job answers them: opaque here but for the buffer handed over. */
 export interface ChunkCoverSetWire {
@@ -137,6 +188,13 @@ interface Column {
   points: number;
 }
 
+/** Whether two keep-clear boxes are the same six floats. */
+function sameBox(a: Float32Array, ao: number, b: Float32Array, bo: number): boolean {
+  for (let k = 0; k < DRESSING_CLEAR_FLOATS; k++) if (a[ao + k] !== b[bo + k]) return false;
+  return true;
+}
+
+/** A column's key in the stream's maps (and in its keep-clear bins). */
 const columnKey = (cx: number, cz: number): string => `${cx},${cz}`;
 
 /** A digest of a column's answer: every set's fields and its points' bytes. */
@@ -158,7 +216,9 @@ export class ChunkCoverStream {
   /** Per column: the chunk rows resident (what a job reads up to). */
   private readonly rows = new Map<string, Set<number>>();
   private table: unknown = null;
-  private clear: Float32Array | null = null;
+  /** The keep-clear list as last given (null: none), and its boxes binned by the columns each reaches. */
+  private clear: CoverClearBoxes | null = null;
+  private clearBins = new Map<string, Float32Array>();
   private seq = 0;
   private live = 0;
   private retry: ReturnType<typeof setTimeout> | null = null;
@@ -200,30 +260,34 @@ export class ChunkCoverStream {
   }
 
   /**
-   * The props rule plants keep clear of, as boxes in the grid's metres (`propClearances`; null: none): the columns
-   * near a box that came, went or moved are made again.
+   * The props rule plants keep clear of, as boxes in the grid's metres named by their props (`propClearances`; null:
+   * none): the columns near a box that came, went or moved are made again. Boxes are told apart by their ids.
    */
-  setClear(boxes: Float32Array | null): void {
+  setClear(list: CoverClearBoxes | null): void {
     if (this.closed) return;
-    const key = (b: Float32Array, o: number): string => Array.from(b.subarray(o, o + DRESSING_CLEAR_FLOATS)).join(',');
+    const old = this.clear;
     const was = new Map<string, number>();
-    const old = this.clear ?? new Float32Array(0);
-    for (let o = 0; o + DRESSING_CLEAR_FLOATS <= old.length; o += DRESSING_CLEAR_FLOATS) was.set(key(old, o), o);
-    const next = boxes !== null && boxes.length > 0 ? boxes.slice() : null;
-    const now = next ?? new Float32Array(0);
+    if (old !== null) old.ids.forEach((id, i) => was.set(id, i * DRESSING_CLEAR_FLOATS));
+    const next = list !== null && list.ids.length > 0 ? { ids: [...list.ids], boxes: list.boxes.slice(0, list.ids.length * DRESSING_CLEAR_FLOATS) } : null;
     const changed: [Float32Array, number][] = [];
-    for (let o = 0; o + DRESSING_CLEAR_FLOATS <= now.length; o += DRESSING_CLEAR_FLOATS) if (!was.delete(key(now, o))) changed.push([now, o]);
-    for (const o of was.values()) changed.push([old, o]);
+    if (next !== null)
+      next.ids.forEach((id, i) => {
+        const o = i * DRESSING_CLEAR_FLOATS;
+        const at = was.get(id);
+        was.delete(id);
+        if (at !== undefined && sameBox(old!.boxes, at, next.boxes, o)) return;
+        changed.push([next.boxes, o]);
+        if (at !== undefined) changed.push([old!.boxes, at]);
+      });
+    for (const o of was.values()) changed.push([old!.boxes, o]);
     this.clear = next;
     if (changed.length === 0) return;
-    // A plant a prop cleared no longer holds its neighbours off: what changes reaches a species' largest spacing past the box.
     const side = this.o.stream.grid.edge * VOXEL_SIZE_M;
+    this.clearBins = next === null ? new Map() : binClearBoxes(next.boxes, side, columnKey);
+    // A plant a prop cleared no longer holds its neighbours off: what changes reaches a species' largest spacing past the box.
     for (const [b, o] of changed) {
-      const x0 = Math.floor((b[o]! - SURFACE_DISTANCE_CAP_M) / side);
-      const x1 = Math.floor((b[o + 3]! + SURFACE_DISTANCE_CAP_M) / side);
-      const z0 = Math.floor((b[o + 2]! - SURFACE_DISTANCE_CAP_M) / side);
-      const z1 = Math.floor((b[o + 5]! + SURFACE_DISTANCE_CAP_M) / side);
-      for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) {
+      const r = clearBoxColumns(b, o, side);
+      for (let cx = r.x0; cx <= r.x1; cx++) for (let cz = r.z0; cz <= r.z1; cz++) {
         const c = this.columns.get(columnKey(cx, cz));
         if (c !== undefined) this.mark(c);
       }
@@ -369,7 +433,9 @@ export class ChunkCoverStream {
     c.job = id;
     this.live++;
     this.busy = true;
-    const input = { fields, rows: [low, high], table: this.table, ...(this.clear !== null ? { clear: this.clear } : {}) };
+    // Only the keep-clear boxes within the column's reach: a box further off changes nothing of its answer.
+    const clear = this.clearBins.get(columnKey(c.cx, c.cz));
+    const input = { fields, rows: [low, high], table: this.table, ...(clear !== undefined ? { clear } : {}) };
     void this.o.pool.submit<{ sets: ChunkCoverSetWire[] }>({ id, kind: VOXEL_COVER_JOB, lane: 'mip', distance: c.order, input, transfer, background: true }).then((out) => this.answered(c, id, out));
   }
 

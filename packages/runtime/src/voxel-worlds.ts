@@ -388,6 +388,7 @@ export class RuntimeVoxels {
     if (!this.clearsDirty) return;
     this.clearsDirty = false;
     const boxes: number[] = [];
+    const ids: string[] = [];
     for (const [id, p] of this.clears) {
       if (p.box === null) {
         const w = this.view.worldTransform(id);
@@ -399,9 +400,11 @@ export class RuntimeVoxels {
         const shape = this.view.propShape(id, p.components, w);
         p.box = shape === null ? [] : Array.from(propClearances([shape]));
       }
+      if (p.box.length === 0) continue;
       boxes.push(...p.box);
+      ids.push(id);
     }
-    const list = new Float32Array(boxes);
+    const list = { ids, boxes: new Float32Array(boxes) };
     for (const held of this.worlds.values()) {
       // A world still opening hears nothing yet: told again at a later step.
       if (held.host.lightChannel === null) this.clearsDirty = true;

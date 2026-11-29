@@ -37,7 +37,7 @@ import {
   type PaletteStore,
   type StreamEvent,
 } from '@thirdlight/voxel';
-import { coverPointAt, voxelCoverPoints, voxelCoverTable, type CoverPoint, type VoxelCoverSet, type VoxelCoverTable } from '@thirdlight/project-model';
+import { coverPointAt, voxelCoverPoints, voxelCoverTable, type CoverPoint, type VoxelCoverInput, type VoxelCoverSet, type VoxelCoverTable } from '@thirdlight/project-model';
 
 import { cell, DRESSINGS, FLOWER_SPECIES, GRASS, GRASS_SPECIES, grid, M, MATERIALS, R, REED_SPECIES, ROAD, TABLE, WATER, world } from './dressing-world';
 import { bundleWorker, nodePoolWorker, REPO } from './stream-node';
@@ -61,6 +61,7 @@ afterAll(() => {
 
 const tick = (): Promise<void> => new Promise((ok) => setTimeout(ok, 2));
 const key = (cx: number, cz: number): string => `${cx},${cz}`;
+const pointsOfAll = (sets: readonly VoxelCoverSet[]): number => sets.reduce((n, x) => n + x.points.count, 0);
 const pointsOf = (set: VoxelCoverSet | undefined): CoverPoint[] => (set === undefined ? [] : Array.from({ length: set.points.count }, (_, i) => coverPointAt(set.points, i)));
 const sameBytes = (a: Float32Array, b: Float32Array): boolean => a.byteLength === b.byteLength && Buffer.from(a.buffer, a.byteOffset, a.byteLength).equals(Buffer.from(b.buffer, b.byteOffset, b.byteLength));
 
@@ -81,6 +82,8 @@ function rig(table: VoxelCoverTable = TABLE): {
   stamps: { built: ((cx: number, cy: number, cz: number) => Uint8Array | null) | null };
   /** Jobs of the near field said to wait in the pool (what the stream reads before it asks). */
   near: { queued: number };
+  /** Every cover job's input as the stream asked it, in order. */
+  inputs: VoxelCoverInput[];
 } {
   const store = world();
   const listeners: Array<(e: StreamEvent) => void> = [];
@@ -88,6 +91,7 @@ function rig(table: VoxelCoverTable = TABLE): {
   const joins = { count: 0 };
   const stamps: { built: ((cx: number, cy: number, cz: number) => Uint8Array | null) | null } = { built: null };
   const near = { queued: 0 };
+  const inputs: VoxelCoverInput[] = [];
   const joined = (cx: number, cy: number, cz: number, cells: Uint16Array): JoinedDraw => {
     joins.count++;
     const n = grid.edge / SECTION;
@@ -115,7 +119,7 @@ function rig(table: VoxelCoverTable = TABLE): {
   );
   const made = new ChunkCoverStream({
     stream: { grid, gridId: 0, tracker: new DirtyTracker(), on: (l) => void listeners.push(l as (e: StreamEvent) => void), isResident: (cx, cy, cz) => resident.has(`${cx},${cy},${cz}`), store, overlay: new VoxelOverlay(store, 'runtime') },
-    pool: { submit: (job) => pool.submit(job), cancelQueued: (id) => pool.cancelQueued(id), size: pool.size, get queued() { return pool.queued + near.queued; } },
+    pool: { submit: (job) => (inputs.push(job.input as VoxelCoverInput), pool.submit(job)), cancelQueued: (id) => pool.cancelQueued(id), size: pool.size, get queued() { return pool.queued + near.queued; } },
     send: (w) => batcher.cover(w),
     built: (cx, cy, cz) => stamps.built?.(cx, cy, cz) ?? null,
   });
@@ -135,7 +139,7 @@ function rig(table: VoxelCoverTable = TABLE): {
   };
   for (let cx = 0; cx < 4; cx++) for (let cy = 0; cy < 2; cy++) for (let cz = 0; cz < 4; cz++) emit({ type: 'loaded', cx, cy, cz });
   for (let cx = 0; cx < 4; cx++) for (let cy = 0; cy < 2; cy++) for (let cz = 0; cz < 4; cz++) emit({ type: 'chunk', cx, cy, cz, shaderOnly: false, reliefOnly: false, parts: ALL_DERIVED_PARTS });
-  return { store, cover: made, batches, held, joins, emit, settle, wires: (from) => batches.slice(from).flatMap((b) => b.cover ?? []), resident, stamps, near };
+  return { store, cover: made, batches, held, joins, emit, settle, wires: (from) => batches.slice(from).flatMap((b) => b.cover ?? []), resident, stamps, near, inputs };
 }
 
 /** The cover of column (cx, cz) made in this thread from the store as it is (what a job answers for chunk rows 0 and 1). */
@@ -166,6 +170,54 @@ const species = (sets: readonly VoxelCoverSet[] | undefined, dressing: string, i
 /** A square of the wet meadow of chunk column (2, 1), clear of the road strips, the hill and the house. */
 const PATCH = { x0: 82, x1: 90, z0: 44, z1: 52 };
 const PATCH_COLUMN = [2, 1] as const;
+
+
+/** Metres a keep-clear box reaches past a column (a species' largest spacing: `SURFACE_DISTANCE_CAP_M`). */
+const CLEAR_REACH_M = 8;
+/** A column's side in metres. */
+const COLUMN_M = grid.edge * M;
+
+/**
+ * `n` made keep-clear boxes (0.3–1.2 m across, 3–8 m up: over the meadow's ground) spread over a square 400 m round
+ * the made world (64 m a side), so most lie far from every column and some stand on its ground; each named by its id.
+ */
+function madeBoxes(n: number): { ids: string[]; boxes: Float32Array } {
+  let seed = 0x2545f491;
+  const next = (): number => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  const boxes = new Float32Array(n * 6);
+  const ids: string[] = [];
+  for (let i = 0; i < n; i++) {
+    const w = 0.3 + 0.9 * next();
+    const x = -168 + 400 * next();
+    const z = -168 + 400 * next();
+    boxes.set([x, 3, z, x + w, 8, z + w], i * 6);
+    ids.push(`prop-${i}`);
+  }
+  return { ids, boxes };
+}
+
+/** The boxes of a list as sorted text (one a box), to compare two lists as sets. */
+const boxSet = (b: Float32Array | undefined): string[] => (b === undefined ? [] : Array.from({ length: b.length / 6 }, (_, i) => Array.from(b.subarray(i * 6, i * 6 + 6)).join(',')).sort());
+
+/** Whether a box reaches column (cx, cz): within {@link CLEAR_REACH_M} of the column's footprint on both axes. */
+const reaches = (b: Float32Array, o: number, cx: number, cz: number): boolean =>
+  b[o + 3]! + CLEAR_REACH_M >= cx * COLUMN_M && b[o]! - CLEAR_REACH_M < (cx + 1) * COLUMN_M && b[o + 5]! + CLEAR_REACH_M >= cz * COLUMN_M && b[o + 2]! - CLEAR_REACH_M < (cz + 1) * COLUMN_M;
+
+/** A keep-clear list that counts its box tests: `clearedByProp` reads its length once a box tested (and once a call, at the loop's end). */
+class CountedBoxes extends Float32Array {
+  reads = 0;
+  override get length(): number {
+    this.reads++;
+    return super.length;
+  }
+}
+
+/** Each column's newest cover job input. */
+function lastInputs(inputs: readonly VoxelCoverInput[]): Map<string, VoxelCoverInput> {
+  const out = new Map<string, VoxelCoverInput>();
+  for (const i of inputs) out.set(key(i.fields.cx, i.fields.cz), i);
+  return out;
+}
 
 describe('ground cover as a voxel world streams', () => {
   it('gives every drawn column its cover from a real worker, after its draw: points on the surface, each species on the material that names its dressing', { timeout: 120_000 }, async () => {
@@ -361,7 +413,7 @@ describe('ground cover as a voxel world streams', () => {
     const second = at(18, 6);
     expect(species(r.held.get(key(0, 0)), 'meadow', GRASS_SPECIES).filter(under(first)).length).toBeGreaterThan(10);
     let jobs = r.cover.stats().jobs;
-    r.cover.setClear(first);
+    r.cover.setClear({ ids: ['cart'], boxes: first });
     await r.settle();
     // The columns within a species' largest spacing of the box: (0, 0) alone holds it 5 m from its borders… and those 8 m off.
     const near = r.cover.stats().jobs - jobs;
@@ -370,7 +422,7 @@ describe('ground cover as a voxel world streams', () => {
     expect(species(r.held.get(key(0, 0)), 'meadow', GRASS_SPECIES).filter(under(first))).toEqual([]);
     expectSame(r.held.get(key(0, 0)), fresh(r.store, 0, 0, TABLE, first), 'with the cart');
     jobs = r.cover.stats().jobs;
-    r.cover.setClear(second);
+    r.cover.setClear({ ids: ['cart'], boxes: second });
     await r.settle();
     expect(r.cover.stats().jobs - jobs).toBeLessThanOrEqual(6);
     expect(species(r.held.get(key(0, 0)), 'meadow', GRASS_SPECIES).filter(under(first)).length).toBeGreaterThan(10);
@@ -378,7 +430,7 @@ describe('ground cover as a voxel world streams', () => {
     for (const [cx, cz] of [[0, 0], [1, 0]] as const) expectSame(r.held.get(key(cx, cz)), fresh(r.store, cx, cz, TABLE, second), `cart moved ${cx},${cz}`);
     // The same boxes again ask nothing.
     jobs = r.cover.stats().jobs;
-    r.cover.setClear(second.slice());
+    r.cover.setClear({ ids: ['cart'], boxes: second.slice() });
     await r.settle();
     expect(r.cover.stats().jobs).toBe(jobs);
     // A structure's stamp lands over a square of column (0, 0) (its floor, the row over the ground): told of it, the
@@ -455,5 +507,65 @@ describe('ground cover as a voxel world streams', () => {
     r.cover.setTable(TABLE);
     await tick();
     expect(r.cover.stats().live).toBe(0);
+  });
+
+  it('hands each column\'s job only the keep-clear boxes within its reach, binned once when the list changes', { timeout: 120_000 }, async () => {
+    const r = rig();
+    await r.settle();
+    const list = madeBoxes(5000);
+    const from = r.inputs.length;
+    r.cover.setClear(list);
+    await r.settle();
+    const asked = lastInputs(r.inputs.slice(from));
+    // Every column holds boxes within its reach (the made boxes stand on the meadow too), so every column is asked again.
+    expect(asked.size).toBe(16);
+    for (const [k, input] of asked) {
+      const [cx, cz] = k.split(',').map(Number) as [number, number];
+      const want: number[] = [];
+      for (let o = 0; o < list.boxes.length; o += 6) if (reaches(list.boxes, o, cx, cz)) want.push(...list.boxes.subarray(o, o + 6));
+      expect(boxSet(input.clear), `column ${k}`).toEqual(boxSet(new Float32Array(want)));
+      // A column 16 m a side with 8 m round it sees about 1/120 of a 400 m square's boxes, never the whole list.
+      expect(want.length / 6).toBeLessThan(list.ids.length / 20);
+    }
+    // A box moved far from the world reaches no column: nothing is asked, and no job holds it.
+    const moved = { ids: list.ids, boxes: list.boxes.slice() };
+    const far = list.boxes.findIndex((_, i) => i % 6 === 0 && list.boxes[i]! > 200);
+    moved.boxes[far] = 230;
+    moved.boxes[far + 3] = 231;
+    const jobs = r.cover.stats().jobs;
+    r.cover.setClear(moved);
+    await r.settle();
+    expect(r.cover.stats().jobs).toBe(jobs);
+    r.cover.close();
+  });
+
+  it('grows the same cover bytes with the binned boxes as with the whole list of 5,000, for a fraction of the box tests', { timeout: 180_000 }, async () => {
+    const r = rig();
+    await r.settle();
+    const list = madeBoxes(5000);
+    const from = r.inputs.length;
+    r.cover.setClear(list);
+    await r.settle();
+    const asked = lastInputs(r.inputs.slice(from));
+    let whole = 0;
+    let binned = 0;
+    let cleared = 0;
+    for (let cx = 0; cx < 4; cx++)
+      for (let cz = 0; cz < 4; cz++) {
+        // Before: every job held the whole list (made here in this thread, as a job then did); after: what the stream sent.
+        const before = new CountedBoxes(list.boxes);
+        const want = fresh(r.store, cx, cz, TABLE, before);
+        expectSame(r.held.get(key(cx, cz)), want, `column ${cx},${cz}`);
+        const bin = asked.get(key(cx, cz))!.clear;
+        const after = new CountedBoxes(bin ?? new Float32Array(0));
+        expectSame(fresh(r.store, cx, cz, TABLE, after), want, `column ${cx},${cz} in this thread`);
+        whole += before.reads;
+        binned += after.reads;
+        cleared += pointsOfAll(fresh(r.store, cx, cz, TABLE)) - pointsOfAll(want);
+      }
+    // The boxes keep some cover off (the comparison is of a list that does something), and the bins test a small share of the boxes.
+    expect(cleared).toBeGreaterThan(0);
+    expect(binned * 20).toBeLessThan(whole);
+    r.cover.close();
   });
 });
