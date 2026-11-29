@@ -13,7 +13,8 @@
  * - **A grid cell's class** comes from its record alone ({@link stampClassOfValue}):
  *   it stops light where it is a construction cell whose integrity covers
  *   half or more, or ground filled to half; it is an opening where its role
- *   is `opening`; else it is open. The derive's thin forms (a beam, a rail,
+ *   is `opening`; else it is open, a cell that closes no region (a prop
+ *   cell, whose row the regions pass) among them. The derive's thin forms (a beam, a rail,
  *   a post: open there) read their neighbours, which a cell's record does
  *   not have, so a stamp counts them as stopping.
  * - **Sampling.** Each world cell in the grid's turned box is sampled at
@@ -34,7 +35,7 @@ import type { ChunkBox, GridFrame } from './grid-place';
 import { LIGHT_STOP_COVERAGE } from './occupancy-walk';
 import { PROP_SAMPLES_PER_AXIS, type PropLocalCoverage } from './prop-coverage';
 import { damagedIntegrity, DENSITY_FULL, isConstructionRole, MATERIAL_AIR, recordValue, valueDensity, valueMaterial, valueRole } from './record';
-import { isPortalRole, roleStopsLight } from './role-traits';
+import { isPortalRole, roleClosesRegions, roleStopsLight } from './role-traits';
 import { integrityCoverage } from './damage-stages';
 
 /** A grid cell's or a stamped world cell's class: open, stopping light (a body for the regions), or an opening (a portal). */
@@ -71,7 +72,7 @@ export const GRID_STAMP_URL_PARAM = 'gridStamp';
 export function stampClassOfValue(v: number): number {
   const role = valueRole(v);
   if (isPortalRole(role)) return STAMP_CLASS.opening;
-  if (valueMaterial(v) === MATERIAL_AIR || !roleStopsLight(role)) return STAMP_CLASS.open;
+  if (valueMaterial(v) === MATERIAL_AIR || !roleStopsLight(role) || !roleClosesRegions(role)) return STAMP_CLASS.open;
   // A block stops by its integrity's coverage, a surface where it is filled by half.
   if (isConstructionRole(role)) {
     const integrity = damagedIntegrity(v);

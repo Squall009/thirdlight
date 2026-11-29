@@ -89,7 +89,7 @@ describe('the gas role in the record', () => {
   it('is value 10 of the role field, the eleventh assigned role: open space that holds a gas, its shape a density', () => {
     expect(R.gas).toBe(10);
     expect(VOXEL_ROLE_COUNT).toBe(11);
-    expect(ROLE_TRAITS[10]).toEqual({ name: 'gas', body: false, stopsLight: false, blocksWalkers: false, collides: false, medium: 'gas', shape: 'density', portal: false, frame: false, mip: 'share', mipRank: 9 });
+    expect(ROLE_TRAITS[10]).toEqual({ name: 'gas', nearBody: false, farBody: false, stopsLight: false, blocksWalkers: false, collides: false, regions: false, medium: 'gas', shape: 'density', portal: false, frame: false, mip: 'share', mipRank: 9 });
     expect([isGasRole(R.gas), isMediumRole(R.gas), isLiquidRole(R.gas), isBodyRole(R.gas), roleStopsLight(R.gas), roleBlocksWalkers(R.gas), roleCollides(R.gas)]).toEqual([true, true, false, false, false, false, false]);
     expect(OPEN_ROLE[R.gas]).toBe(1);
     expect(roleShape(R.gas)).toBe('density');

@@ -28,7 +28,7 @@ import type { EdgeMasks } from './edge-cases';
 import type { CaseCatalogueDef } from './kit-cases';
 import type { PieceTable } from './piece-table';
 import { valueDensity, valueRole } from './record';
-import { OPEN_ROLE, ROLE_SLOTS, ROLE_TRAITS, roleLookup } from './role-traits';
+import { openRolesAt, ROLE_SLOTS, ROLE_TRAITS, roleLookup } from './role-traits';
 
 /** Resolved classes (the low 4 bits of a resolved cell byte). */
 export const ASSEMBLY_CLASS = Object.freeze({
@@ -44,6 +44,14 @@ export const ASSEMBLY_CLASS = Object.freeze({
   rail: 4,
   /** Liquid (meshed and simulated by the liquid systems, not here). */
   liquid: 5,
+  /**
+   * A cell no surface draws near that light, walkers and collision read by
+   * its coverage (a role whose shape is `cover`: an object's cells): at level
+   * 0 a collision box and a walk block where its row says so, its shape's
+   * share of the light; at a coarser level a body drawn there that nothing
+   * else reads (the walk's coarse levels pass it).
+   */
+  prop: 6,
 });
 
 /** Mask of the class in a resolved cell byte. */
@@ -65,6 +73,12 @@ export interface Neighbourhood {
   readonly edge: number;
   readonly pad: number;
   readonly side: number;
+  /**
+   * The chunk-tree level the cells are read at (0: a chunk), set where they
+   * are filled: which roles are drawn as bodies there (the near rows at 0, the
+   * far rows above: role-traits.ts `openRolesAt`).
+   */
+  level: number;
   /** Voxel values (record.ts). */
   readonly values: Uint32Array;
   /**
@@ -130,7 +144,7 @@ export function jobRadius(rules: { readonly radius: number }): number {
 export function createNeighbourhood(edge: number, pad: number): Neighbourhood {
   const side = edge + 2 * pad;
   const n = side * side * side;
-  return { edge, pad, side, values: new Uint32Array(n), shapes: new Uint8Array(n) };
+  return { edge, pad, side, level: 0, values: new Uint32Array(n), shapes: new Uint8Array(n) };
 }
 
 /** Bands of an apron strip index: x, z, y (0 below, 1 inside, 2 above), in the apron's strip order. */
@@ -139,15 +153,16 @@ for (let bx = 0; bx < 3; bx++) for (let bz = 0; bz < 3; bz++) for (let by = 0; b
 
 /**
  * Fills a neighbourhood from a chunk's cells (null: air) and its apron,
- * which must be exactly `pad` deep. The chunk's cells land in the middle,
- * each strip in its slab.
+ * which must be exactly `pad` deep, read at chunk-tree level `level`. The
+ * chunk's cells land in the middle, each strip in its slab.
  */
-export function fillNeighbourhood(n: Neighbourhood, grid: ChunkGrid, chunk: DenseChunk | null, apron: Apron): void {
+export function fillNeighbourhood(n: Neighbourhood, grid: ChunkGrid, chunk: DenseChunk | null, apron: Apron, level = 0): void {
   const e = grid.edge;
   const p = n.pad;
   const s = n.side;
   if (n.edge !== e || apron.edge !== e || apron.radius !== p) throw new RangeError(`neighbourhood: edge ${n.edge}/${apron.edge} vs ${e}, apron ${apron.radius} deep for a pad of ${p}`);
   checkApron(apron);
+  n.level = level;
   const vals = n.values;
   const shapes = n.shapes;
   for (let x = 0; x < e; x++) for (let z = 0; z < e; z++) {
@@ -218,7 +233,8 @@ export function fillNeighbourhood(n: Neighbourhood, grid: ChunkGrid, chunk: Dens
  *   under such a rail cell. Anything stacked on the rail makes the run a
  *   wall: extending a banister upward turns it into one.
  * - any other built or roof cell is a **wall**; terrain is **ground**;
- *   liquid is **liquid**; an opening is **empty**.
+ *   liquid is **liquid**; a cell only light, walkers and collision read
+ *   (shape `cover`) is **prop**; an opening is **empty**.
  *
  * Beams and rails are classes only (counted, read by tests and benchmarks):
  * every consumer draws, collides and lights their cells as plain voxels,
@@ -235,8 +251,9 @@ export const PLACEHOLDER_RULES: AssemblyRuleSet = Object.freeze({
     const SX = s * s;
     const SZ = s;
     const vals = n.values;
+    const OPEN = openRolesAt(n.level);
     const role = (i: number): number => valueRole(vals[i]!);
-    const open = (i: number): boolean => OPEN_ROLE[role(i)] === 1;
+    const open = (i: number): boolean => OPEN[role(i)] === 1;
     const construction = (i: number): boolean => BUILT_ROLE[role(i)] === 1;
     const thinX = (i: number): boolean => open(i - SX) && open(i + SX);
     const thinZ = (i: number): boolean => open(i - SZ) && open(i + SZ);
@@ -285,12 +302,13 @@ export const PLACEHOLDER_RULES: AssemblyRuleSet = Object.freeze({
 const BUILT_ROLE = roleLookup((t) => t.frame);
 /**
  * Per role: the placeholder rules' class of a cell they read no beam or rail from: ground for a body drawn from its
- * fill, a wall for any other body, liquid for a liquid, empty for the rest of open space.
+ * fill, a wall for any other body drawn near, liquid for a liquid, prop for a cell read by its coverage (drawn only
+ * far, if at all), empty for the rest of open space.
  */
 const PLAIN_CLASS = (() => {
   const out = new Uint8Array(ROLE_SLOTS);
   ROLE_TRAITS.forEach((t, r) => {
-    out[r] = t.body ? (t.shape === 'fill' ? ASSEMBLY_CLASS.ground : ASSEMBLY_CLASS.wall) : t.medium === 'liquid' ? ASSEMBLY_CLASS.liquid : ASSEMBLY_CLASS.empty;
+    out[r] = t.nearBody ? (t.shape === 'fill' ? ASSEMBLY_CLASS.ground : ASSEMBLY_CLASS.wall) : t.medium === 'liquid' ? ASSEMBLY_CLASS.liquid : t.shape === 'cover' ? ASSEMBLY_CLASS.prop : ASSEMBLY_CLASS.empty;
   });
   return out;
 })();

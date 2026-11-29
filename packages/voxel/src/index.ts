@@ -54,6 +54,7 @@ export {
   DEFAULT_SAVED_FIELDS,
   DENSITY_FULL,
   DERIVED_PART,
+  COVER_FEEDS,
   FIELD_FEEDS,
   changeFeeds,
   fieldsFeed,
@@ -436,14 +437,14 @@ export {
   type EdgeMasks,
   type EdgePiece,
 } from './edge-cases';
-export { caseFormTable, classForm, evaluateForms, FORM_BASE, FORM_BODY, FORM_HOLE, FORM_NONE, isHoleCell, rulesDrawDamage, FORM_SHAPE, FORM_SHAPE_BOX, FORM_STEPS, formBaseOf, formBox, formCoverage, formFoldOf, formFullFaces, formShapeOf, formSupports, LIGHT_COVERAGE, packForm } from './case-forms';
+export { caseFormTable, classForm, evaluateForms, FORM_BASE, FORM_BASE_UNDRAWN, FORM_BODY, FORM_HOLE, FORM_NONE, FORM_PROP_WHOLE, isHoleCell, propForm, rulesDrawDamage, FORM_SHAPE, FORM_SHAPE_BOX, FORM_STEPS, formBaseOf, formBox, formCoverage, formFoldOf, formFullFaces, formShapeOf, formSupports, LIGHT_COVERAGE, packForm } from './case-forms';
 export { EDGE_RULES, evaluateCases, evaluateEdges, levelHasCases, withCases, withEdges } from './kit-rules';
 export { KIT_TEST_SAMPLER_PITCH, KIT_TEST_SCENE_PITCH, kitTestExhibits, kitTestScene, voxelRoleName, type KitTestExhibit, type KitTestLabel, type KitTestScene, type KitTestSceneOptions } from './kit-test-scene';
 export { RULE_CONFORMANCE_EXTRA_PAD, ruleRadiusMismatches, type RuleRadiusMismatch } from './rule-conformance';
 export { cellOutputs, resolvedClassAt, type CellOutputs, type CellPieceOutput } from './derived-cell';
 export { collisionBodyParts, collisionGeometry, heightfieldPart, type CollisionBodyPart, type CollisionGeometry, type CollisionHeightfield, type CollisionMesh, type CollisionMeshLimits, type CollisionSource, type HeightfieldUse } from './derived-collision';
 export { groundHeightfield, groundHeightfieldPatches, GROUND_HEIGHTFIELD_TOLERANCE_M, MIN_HEIGHTFIELD_PATCH_CELLS, type GroundHeightfield, type GroundHeightfieldPatches, type HeightfieldPatchOptions, type HeightfieldRefusal } from './ground-heightfield';
-export { ChunkTreeFlags, downsampleMip, isRelaidRole, MIP_MEDIUM_ROLES, MIP_OPEN_ROLES, MIP_OPENING_KEEP_CELLS, MIP_ROLE_PRIORITY, MIP_SHEET_CELLS, MIP_SHEET_NEIGHBOURS, mipChildren, mipNodeKey, mipNodeOf, MipStaleSet, type MipNode } from './voxel-mips';
+export { ChunkTreeFlags, downsampleMip, isRelaidRole, MIP_FAR_HOLD_SHAPE, MIP_FAR_ROLES, MIP_MEDIUM_ROLES, MIP_OPEN_ROLES, MIP_OPENING_KEEP_CELLS, MIP_ROLE_PRIORITY, MIP_SHEET_CELLS, MIP_SHEET_NEIGHBOURS, mipChildren, mipNodeKey, mipNodeOf, MipStaleSet, type MipNode } from './voxel-mips';
 export {
   buildFarNode,
   collapseUniform,

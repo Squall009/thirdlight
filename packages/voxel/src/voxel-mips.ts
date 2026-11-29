@@ -24,8 +24,13 @@
  *   level 0's held level 1. A sloped roof is then laid again column by
  *   column as a one-cell 45° stair ({@link relayRoofs}). The parent then
  *   takes the first body role among those cells;
- *   terrain, drawn from its fill, holds it with any fill. A parent with no
- *   solid role is liquid when its liquid cells fill it to at least one level
+ *   terrain, drawn from its fill, holds it with any fill. Where no such body
+ *   holds, a body drawn only far ({@link MIP_FAR_ROLES}: an object's cells)
+ *   holds it when at least half of the 8 are its cells covered by half or
+ *   more ({@link MIP_FAR_HOLD_SHAPE}), whole, in the material most of its
+ *   cells carry: a crown stays, a trunk one cell thick leaves the level (it
+ *   is drawn as a body there, read as open by everything else). A parent
+ *   with no solid role is liquid when its liquid cells fill it to at least one level
  *   (the shape is then the liquid's share); else an opening when it holds
  *   one (below); else gas when the mean density of its 8 cells rounds to a
  *   level (the shape is then that mean); else air;
@@ -54,7 +59,7 @@
  * ({@link MipStaleSet}); the editor rebuilds them in the background, a
  * running game only the low levels near the edit.
  */
-import { mipBodyRoles, mipMediumRoles, mipOpenRoles, OPEN_ROLE, PORTAL_ROLES, roleLookup } from './role-traits';
+import { mipBodyRoles, mipFarRoles, mipMediumRoles, mipOpenRoles, OPEN_ROLE, PORTAL_ROLES, roleLookup } from './role-traits';
 import { localIndex, type ChunkGrid } from './coords';
 import { copyDenseChunk, createDenseChunk, type DenseChunk } from './dense-chunk';
 import { OCCUPANCY } from './derived-data';
@@ -69,6 +74,15 @@ import { isRoofRole, roofReading, ROOF_WORD, type RoofProbe } from './roof-words
  * height; terrain last.
  */
 export const MIP_ROLE_PRIORITY: readonly number[] = Object.freeze(mipBodyRoles());
+
+/**
+ * The bodies drawn only far a parent no other body holds may be, first wins
+ * (after every body of {@link MIP_ROLE_PRIORITY} by rank).
+ */
+export const MIP_FAR_ROLES: readonly number[] = Object.freeze(mipFarRoles());
+
+/** The shape from which a cell of a body drawn only far counts toward holding its parent: covered by half or more. */
+export const MIP_FAR_HOLD_SHAPE = Math.ceil(SHAPE_FULL / 2);
 
 /** The media a parent with no body may be (a liquid, a gas), first wins: one whose share of the 8 cells rounds to a level. */
 export const MIP_MEDIUM_ROLES: readonly number[] = Object.freeze(mipMediumRoles());
@@ -715,6 +729,18 @@ export function downsampleMip(grid: ChunkGrid, given: ReadonlyArray<DenseChunk |
       }
       let shape = role < 0 ? 0 : Math.round(solid / 8);
       let counts = solidRole;
+      if (shape === 0) {
+        // No other body holds it: a body drawn only far, by half of the 8 covered by half or more, whole.
+        for (const r of MIP_FAR_ROLES) {
+          let held = 0;
+          for (let c = 0; c < 8; c++) if (roles[cells[c]!] === r && material[cells[c]!] !== MATERIAL_AIR && shapes[cells[c]!]! >= MIP_FAR_HOLD_SHAPE) held++;
+          if (held < HALF_PARENT_CELLS) continue;
+          role = r;
+          shape = SHAPE_FULL;
+          counts = (x: number): boolean => x === r;
+          break;
+        }
+      }
       if (shape === 0) {
         // No body holds it: the first open role that does, a medium by its share, an opening by any cell of it.
         let opening = -1;

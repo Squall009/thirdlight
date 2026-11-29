@@ -9,131 +9,62 @@
  * generators that write named roles) may name that role; the build refuses
  * a role comparison anywhere else (`tools/check-role-traits.mjs`).
  *
- * The table has no imports: the record module reads it, and checks at load
- * that its rows are the record's role ids.
+ * The rows themselves are role-rows.ts's; this module makes the predicates
+ * and lookups from them.
  */
 
-/**
- * What a role's 4 shape bits mean: nothing (air, an opening), the fill of a
- * surface (terrain: a smooth surface where the fill crosses half), the fill
- * level of a liquid, the integrity of a block (construction: a whole block
- * at any integrity, lower a damage stage) or the density of a gas.
- */
-export type RoleShape = 'none' | 'fill' | 'level' | 'integrity' | 'density';
+import { ROLE_TRAITS, type RoleShape, type RoleTraits } from './role-rows';
 
-/** The medium a role's cells are: open space that holds a liquid or a gas, or none (a body, or plain open space). */
-export type RoleMedium = 'none' | 'liquid' | 'gas';
-
-/**
- * How a role holds a cell of a coarser level against the other roles of the
- * 8 cells under it:
- * - `cells`: a body drawn as whole cells: by how many of the 8 it holds (half, or a sheet), among bodies by rank;
- * - `fill`: a body drawn from its fill: with any fill, after every `cells` role that holds;
- * - `share`: a medium: only where no body holds, when the mean of its shape over the 8 rounds to a level;
- * - `gap`: an opening: only where no body holds, with any cell of it (open space that keeps its width);
- * - `never`: it adds nothing (air).
- * Where no body holds, the first `share` or `gap` role by rank that does takes the cell.
- */
-export type RoleMipHold = 'never' | 'cells' | 'fill' | 'share' | 'gap';
-
-/** One role's row. */
-export interface RoleTraits {
-  /** The role's name (its key in the record's role ids); null for a value no role is assigned to. */
-  readonly name: string | null;
-  /**
-   * Drawn as a body: the mesher, the rule sets, the kit cases and the far
-   * faces build its surface, and a cell of any other role is open space to
-   * them (something else may draw there: a liquid's faces, a door's prop).
-   */
-  readonly body: boolean;
-  /** Stops light (subject to its coverage: a partly filled or damaged cell stops by its share). */
-  readonly stopsLight: boolean;
-  /** Blocks walkers: nothing stands in it or passes through it; a walker stands on it. */
-  readonly blocksWalkers: boolean;
-  /** Collides with bodies. */
-  readonly collides: boolean;
-  /** The medium its cells hold. */
-  readonly medium: RoleMedium;
-  /** What its shape bits mean. */
-  readonly shape: RoleShape;
-  /** A gap a portal prop (a door, a window) stands in: open space the open regions keep apart from the rooms it joins. */
-  readonly portal: boolean;
-  /** The placeholder rule set reads beams, rails and posts from its cells (the construction roles but the roof). */
-  readonly frame: boolean;
-  /** How it holds a cell of a coarser level. */
-  readonly mip: RoleMipHold;
-  /** Its place in the order a coarser cell is given away: bodies (`cells`, `fill`) first, then media and openings (`share`, `gap`); lower wins; −1 for `never`. */
-  readonly mipRank: number;
-}
-
-/** A body drawn as whole blocks: its shape is its integrity. */
-const construction = (name: string, mipRank: number, frame = true): RoleTraits => ({ name, body: true, stopsLight: true, blocksWalkers: true, collides: true, medium: 'none', shape: 'integrity', portal: false, frame, mip: 'cells', mipRank });
-
-/**
- * A value no role is assigned to. A decoder refuses it, so no stored cell
- * holds one; a consumer handed one reads plain open space (nothing drawn,
- * nothing stopped, nothing kept in a coarser level).
- */
-const UNASSIGNED: RoleTraits = Object.freeze({ name: null, body: false, stopsLight: false, blocksWalkers: false, collides: false, medium: 'none', shape: 'none', portal: false, frame: false, mip: 'never', mipRank: -1 });
-
-/**
- * The table: index = role value. Among bodies a coarser cell takes the
- * first by rank: whole-cell bodies before ground, so a wall standing in a
- * node of ground keeps its block and the ground's surface closes round it;
- * walls and their footings before floors, so a wall meeting a slab keeps
- * its height; terrain last. Where no body holds: a liquid, then an opening,
- * then a gas, so a gas takes a coarser cell only where the world without it
- * has air there (a doorway full of mist is still the doorway the levels
- * above measure and close).
- */
-export const ROLE_TRAITS: readonly RoleTraits[] = Object.freeze([
-  /* 0 */ Object.freeze<RoleTraits>({ name: 'air', body: false, stopsLight: false, blocksWalkers: false, collides: false, medium: 'none', shape: 'none', portal: false, frame: false, mip: 'never', mipRank: -1 }),
-  /* 1 */ Object.freeze<RoleTraits>({ name: 'terrain', body: true, stopsLight: true, blocksWalkers: true, collides: true, medium: 'none', shape: 'fill', portal: false, frame: false, mip: 'fill', mipRank: 6 }),
-  /* 2 */ Object.freeze<RoleTraits>({ name: 'liquid', body: false, stopsLight: false, blocksWalkers: false, collides: false, medium: 'liquid', shape: 'level', portal: false, frame: false, mip: 'share', mipRank: 7 }),
-  /* 3 */ Object.freeze(construction('wall', 0)),
-  /* 4 */ Object.freeze(construction('floor', 3)),
-  /* 5 */ Object.freeze(construction('roof', 5, false)),
-  /* 6 */ Object.freeze(construction('foundation', 1)),
-  /* 7 */ Object.freeze(construction('stair', 4)),
-  /* 8 */ Object.freeze(construction('pillar', 2)),
-  /* 9 */ Object.freeze<RoleTraits>({ name: 'opening', body: false, stopsLight: false, blocksWalkers: false, collides: false, medium: 'none', shape: 'none', portal: true, frame: false, mip: 'gap', mipRank: 8 }),
-  /* 10 */ Object.freeze<RoleTraits>({ name: 'gas', body: false, stopsLight: false, blocksWalkers: false, collides: false, medium: 'gas', shape: 'density', portal: false, frame: false, mip: 'share', mipRank: 9 }),
-  /* 11 */ UNASSIGNED,
-  /* 12 */ UNASSIGNED,
-  /* 13 */ UNASSIGNED,
-  /* 14 */ UNASSIGNED,
-  /* 15 */ UNASSIGNED,
-]);
+export { ROLE_TRAITS, UNASSIGNED_ROLE, type RoleByShape, type RoleMedium, type RoleMipHold, type RoleShape, type RoleTraits } from './role-rows';
 
 /** Values of the role field (the record's 4 role bits). */
 export const ROLE_SLOTS = 16;
 const SLOT_MASK = ROLE_SLOTS - 1;
 
+/** The group a row's coarser-level kind puts it in. */
+function mipGroup(t: RoleTraits): 'body' | 'far' | 'medium' | 'gap' | null {
+  return t.mip === 'cells' || t.mip === 'fill' ? 'body' : t.mip === 'far' ? 'far' : t.mip === 'share' ? 'medium' : t.mip === 'gap' ? 'gap' : null;
+}
+
 /**
- * Throws unless a table is one the consumers can read: 16 rows; the derive
- * reads a level-0 cell's mesh, collision, navigation and light coverage
- * from one class (what the rule set makes of a body), so a row whose light
- * stop, walkers or collision differ from `body` would be read wrongly until
- * the derive carries them apart; a medium is open space; every role that
- * can hold a coarser cell has a rank of its own.
+ * Throws unless a table is one the consumers can read, by what the derive
+ * carries. 16 rows. A body drawn near derives to one class whose form the
+ * mesh, collision, navigation, light coverage and the open regions all read,
+ * so it stops light, blocks walkers, collides and closes the regions, and the
+ * coarser levels count it (drawn far too). A cell not drawn near is open to
+ * the regions (they read what is drawn); light, walkers and collision read it
+ * only by its coverage (shape `cover`: one form a cell, whole or not, for
+ * walkers and collision both); a body drawn only far is such a cell, held in
+ * a coarser cell by the `far` kind after every other body. A medium is open
+ * space; every role that can hold a coarser cell has a rank of its own.
  */
 export function checkRoleTraits(table: readonly RoleTraits[]): void {
   if (table.length !== ROLE_SLOTS) throw new RangeError(`role traits: ${table.length} rows (the role field has ${ROLE_SLOTS} values)`);
   const ranks = new Set<string>();
+  let lastBodyRank = -1;
+  let firstFarRank = Infinity;
   table.forEach((t, role) => {
     const what = `role traits row ${role} (${t.name ?? 'unassigned'})`;
-    if (t.stopsLight !== t.body || t.blocksWalkers !== t.body || t.collides !== t.body) throw new RangeError(`${what}: light stop, walkers and collision are read from the one class a body derives to, so they must equal body`);
-    if (t.medium !== 'none' && t.body) throw new RangeError(`${what}: a medium is open space, not a body`);
+    if (t.nearBody && (t.stopsLight !== true || t.blocksWalkers !== true || t.collides !== true || !t.regions || !t.farBody)) throw new RangeError(`${what}: a body drawn near stops light, blocks walkers, collides, closes the regions and is drawn far: the derive reads them all from its one class`);
+    if (!t.nearBody && t.regions) throw new RangeError(`${what}: the open regions read what is drawn near, so only a body drawn near closes them`);
+    if (!t.nearBody && t.blocksWalkers !== t.collides) throw new RangeError(`${what}: a cell not drawn near has one shape that walkers and collision both read`);
+    const cover = !t.nearBody && (t.stopsLight || t.collides !== false || t.farBody);
+    if (cover !== (t.shape === 'cover')) throw new RangeError(`${what}: a cell not drawn near that light, walkers, collision or the coarser levels read is read by its coverage (shape cover), and only such a cell`);
+    if (t.medium !== 'none' && (t.nearBody || t.farBody)) throw new RangeError(`${what}: a medium is open space, not a body`);
     if ((t.shape === 'level') !== (t.medium === 'liquid') || (t.shape === 'density') !== (t.medium === 'gas')) throw new RangeError(`${what}: a liquid's shape is its level, a gas's its density`);
-    if ((t.shape === 'fill' || t.shape === 'integrity') !== t.body) throw new RangeError(`${what}: a body's shape is a fill or an integrity, and only a body's`);
-    const group = t.mip === 'cells' || t.mip === 'fill' ? 'body' : t.mip === 'share' ? 'medium' : t.mip === 'gap' ? 'gap' : null;
-    if ((group === 'body') !== t.body || (group === 'medium') !== (t.medium !== 'none')) throw new RangeError(`${what}: bodies hold a coarser cell by cells or fill, media by share`);
+    if ((t.shape === 'fill' || t.shape === 'integrity') !== t.nearBody) throw new RangeError(`${what}: a body's shape is a fill or an integrity, and only a body's`);
+    const group = mipGroup(t);
+    if ((group === 'body') !== t.nearBody || (group === 'medium') !== (t.medium !== 'none')) throw new RangeError(`${what}: bodies hold a coarser cell by cells or fill, media by share`);
+    if ((group === 'far') !== (t.farBody && !t.nearBody)) throw new RangeError(`${what}: a body drawn only far holds a coarser cell by the far kind, and only it`);
     if ((t.mip === 'cells') !== (t.shape === 'integrity')) throw new RangeError(`${what}: whole blocks hold a coarser cell by cells, and only they`);
     if ((t.mip === 'gap') !== t.portal) throw new RangeError(`${what}: an opening holds a coarser cell as a gap, and only an opening`);
     if (group === null ? t.mipRank !== -1 : !Number.isInteger(t.mipRank) || t.mipRank < 0 || ranks.has(String(t.mipRank))) throw new RangeError(`${what}: mip rank ${t.mipRank}`);
     if (group !== null) ranks.add(String(t.mipRank));
+    if (group === 'body') lastBodyRank = Math.max(lastBodyRank, t.mipRank);
+    if (group === 'far') firstFarRank = Math.min(firstFarRank, t.mipRank);
     if (t.frame && t.shape !== 'integrity') throw new RangeError(`${what}: only whole blocks carry beams and rails`);
   });
+  if (firstFarRank < lastBodyRank) throw new RangeError(`role traits: a body drawn only far (rank ${firstFarRank}) holds a coarser cell after every other body (the last at rank ${lastBodyRank})`);
 }
 checkRoleTraits(ROLE_TRAITS);
 
@@ -156,17 +87,26 @@ export function rolesWhere(pick: (t: RoleTraits) => boolean, table: readonly Rol
   return out;
 }
 
-/** Per role: 1 for a role drawn as a body ({@link RoleTraits.body}). */
-export const BODY_ROLE = roleLookup((t) => t.body);
+/** Per role: 1 for a role drawn as a body near ({@link RoleTraits.nearBody}): what the level-0 derive draws. */
+export const BODY_ROLE = roleLookup((t) => t.nearBody);
 /**
- * Per role: 1 for open space as the rule sets, the mesher and the coarser
- * levels read it (not drawn as a body: air, a medium, an opening): nothing
- * stands on it or against it.
+ * Per role: 1 for open space as the rule sets, the near mesher, the kit
+ * cases and the surface fields read it at level 0 (not drawn there as a
+ * body: air, a medium, an opening, a cell only light, walkers and collision
+ * read): nothing is drawn on it or against it.
  */
-export const OPEN_ROLE = roleLookup((t) => !t.body);
+export const OPEN_ROLE = roleLookup((t) => !t.nearBody);
+/** Per role: 1 for a role drawn as a body at the coarser levels ({@link RoleTraits.farBody}). */
+export const FAR_BODY_ROLE = roleLookup((t) => t.farBody);
+/** Per role: 1 for open space as the rule sets and the far faces read a coarser level's cells (not drawn there as a body). */
+export const FAR_OPEN_ROLE = roleLookup((t) => !t.farBody);
 const STOPS_LIGHT = roleLookup((t) => t.stopsLight);
-const BLOCKS_WALKERS = roleLookup((t) => t.blocksWalkers);
-const COLLIDES = roleLookup((t) => t.collides);
+const BLOCKS_WALKERS = roleLookup((t) => t.blocksWalkers !== false);
+const COLLIDES = roleLookup((t) => t.collides !== false);
+/** Per role: 2 where its cells collide and block walkers only where whole, 1 where at any shape, 0 never. */
+const BLOCKS_BY_SHAPE = Uint8Array.from(ROLE_TRAITS, (t) => (t.collides === 'whole' ? 2 : t.collides ? 1 : 0));
+const REGIONS = roleLookup((t) => t.regions);
+const COVER = roleLookup((t) => t.shape === 'cover');
 const MEDIUM = roleLookup((t) => t.medium !== 'none');
 const LIQUID = roleLookup((t) => t.medium === 'liquid');
 const GAS = roleLookup((t) => t.medium === 'gas');
@@ -176,14 +116,28 @@ const INTEGRITY = roleLookup((t) => t.shape === 'integrity');
 const FRAME = roleLookup((t) => t.frame);
 const AIR = roleLookup((t) => t.name === 'air');
 
+/**
+ * The per-role open lookup of a chunk-tree level: level 0 reads the near
+ * rows ({@link OPEN_ROLE}), every coarser level the far rows
+ * ({@link FAR_OPEN_ROLE}).
+ */
+export function openRolesAt(level: number): Uint8Array {
+  return level === 0 ? OPEN_ROLE : FAR_OPEN_ROLE;
+}
+
 /** Whether a role is air: no voxel. */
 export function isAirRole(role: number): boolean {
   return AIR[role & SLOT_MASK] === 1;
 }
 
-/** Whether a role is drawn as a body ({@link RoleTraits.body}). */
+/** Whether a role is drawn as a body near ({@link RoleTraits.nearBody}). */
 export function isBodyRole(role: number): boolean {
   return BODY_ROLE[role & SLOT_MASK] === 1;
+}
+
+/** Whether a role is drawn as a body at the coarser levels ({@link RoleTraits.farBody}). */
+export function isFarBodyRole(role: number): boolean {
+  return FAR_BODY_ROLE[role & SLOT_MASK] === 1;
 }
 
 /** Whether a role's cells stop light ({@link RoleTraits.stopsLight}). */
@@ -191,14 +145,38 @@ export function roleStopsLight(role: number): boolean {
   return STOPS_LIGHT[role & SLOT_MASK] === 1;
 }
 
-/** Whether a role's cells block walkers, who stand on them ({@link RoleTraits.blocksWalkers}). */
+/** Whether a role's cells block walkers, who stand on them, at some shape ({@link RoleTraits.blocksWalkers}). */
 export function roleBlocksWalkers(role: number): boolean {
   return BLOCKS_WALKERS[role & SLOT_MASK] === 1;
 }
 
-/** Whether a role's cells collide ({@link RoleTraits.collides}). */
+/** Whether a role's cells collide at some shape ({@link RoleTraits.collides}). */
 export function roleCollides(role: number): boolean {
   return COLLIDES[role & SLOT_MASK] === 1;
+}
+
+/**
+ * Whether a cell of `role` collides and blocks walkers (the two read one
+ * shape) where its shape is `whole` or not: a row that says `whole` only
+ * where it is.
+ */
+export function roleBlocksAt(role: number, whole: boolean): boolean {
+  const b = BLOCKS_BY_SHAPE[role & SLOT_MASK]!;
+  return b === 1 || (b === 2 && whole);
+}
+
+/** Whether a role's cells close the open regions ({@link RoleTraits.regions}). */
+export function roleClosesRegions(role: number): boolean {
+  return REGIONS[role & SLOT_MASK] === 1;
+}
+
+/**
+ * Whether a role's shape is the share of the cell an object covers: a cell
+ * no surface draws near that light, walkers and collision read by its
+ * coverage ({@link RoleShape} `cover`).
+ */
+export function isCoverRole(role: number): boolean {
+  return COVER[role & SLOT_MASK] === 1;
 }
 
 /** Whether a role's cells hold a medium (a liquid, a gas): open space every output but the medium's own part reads as the air it stands in. */
@@ -243,9 +221,14 @@ export function roleShape(role: number): RoleShape {
 
 const byRank = (table: readonly RoleTraits[]) => (a: number, b: number): number => table[a]!.mipRank - table[b]!.mipRank;
 
-/** The body roles a coarser level counts, first wins ({@link RoleTraits.mipRank}). */
+/** The body roles a coarser level counts by their cells or fill, first wins ({@link RoleTraits.mipRank}). */
 export function mipBodyRoles(table: readonly RoleTraits[] = ROLE_TRAITS): number[] {
   return rolesWhere((t) => t.mip === 'cells' || t.mip === 'fill', table).sort(byRank(table));
+}
+
+/** The bodies drawn only far a coarser level keeps where no other body holds ({@link RoleMipHold} `far`), first wins. */
+export function mipFarRoles(table: readonly RoleTraits[] = ROLE_TRAITS): number[] {
+  return rolesWhere((t) => t.mip === 'far', table).sort(byRank(table));
 }
 
 /** The medium roles a coarser level keeps where no body holds, first wins. */
@@ -266,10 +249,13 @@ export const INTEGRITY_ROLES: readonly number[] = Object.freeze(rolesWhere((t) =
 
 /** The yes-or-no columns a shader may ask, each as the bit of a role in a 16-bit word. */
 export const ROLE_TRAIT_COLUMNS = Object.freeze({
-  body: (t: RoleTraits) => t.body,
+  nearBody: (t: RoleTraits) => t.nearBody,
+  farBody: (t: RoleTraits) => t.farBody,
   stopsLight: (t: RoleTraits) => t.stopsLight,
-  blocksWalkers: (t: RoleTraits) => t.blocksWalkers,
-  collides: (t: RoleTraits) => t.collides,
+  blocksWalkers: (t: RoleTraits) => t.blocksWalkers !== false,
+  collides: (t: RoleTraits) => t.collides !== false,
+  regions: (t: RoleTraits) => t.regions,
+  cover: (t: RoleTraits) => t.shape === 'cover',
   medium: (t: RoleTraits) => t.medium !== 'none',
   liquid: (t: RoleTraits) => t.medium === 'liquid',
   gas: (t: RoleTraits) => t.medium === 'gas',

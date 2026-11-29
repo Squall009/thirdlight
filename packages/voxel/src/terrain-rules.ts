@@ -31,7 +31,7 @@
  * overhang, because nothing within reach tells the two apart.
  */
 import { ASSEMBLY_CLASS, CLASS_MASK, PLACEHOLDER_RULES, type AssemblyRuleSet, type Neighbourhood } from './assembly';
-import { OPEN_ROLE } from './role-traits';
+import { openRolesAt } from './role-traits';
 import { SURFACE_ISO } from './derived-mesh';
 import { DENSITY_FULL, ROLE_MASK, ROLE_SHIFT } from './record';
 
@@ -96,14 +96,15 @@ function scratch<T>(cache: Map<number, T>, len: number, make: (len: number) => T
   return a;
 }
 
-/** The fill (0 … 255, 0 for open roles: what the terrain rules count as solid) of every cell of a neighbourhood. */
+/** The fill (0 … 255, 0 for open roles at the cells' level: what the terrain rules count as solid) of every cell of a neighbourhood. */
 function fillOf(n: Neighbourhood): Uint8Array {
+  const OPEN = openRolesAt(n.level);
   const len = n.values.length;
   const fill = scratch(fills, len, (l) => new Uint8Array(l));
   // Read as int32: values past 2^31 would be heap numbers in the loop; the role bits are the same either way.
   const vals = new Int32Array(n.values.buffer, n.values.byteOffset, len);
   const shapes = n.shapes;
-  for (let j = 0; j < len; j++) fill[j] = OPEN_ROLE[(vals[j]! >> ROLE_SHIFT) & ROLE_MASK] === 1 ? 0 : shapes[j]!;
+  for (let j = 0; j < len; j++) fill[j] = OPEN[(vals[j]! >> ROLE_SHIFT) & ROLE_MASK] === 1 ? 0 : shapes[j]!;
   return fill;
 }
 

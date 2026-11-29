@@ -27,10 +27,10 @@
  * 3–5 the transform (kit-cases.ts fold), 6–7 the base.
  */
 import { ASSEMBLY_CLASS, CLASS_MASK, CONSUMER_REACH, type AssemblyRuleSet, type Neighbourhood } from './assembly';
-import { OPEN_ROLE } from './role-traits';
+import { isFarBodyRole, openRolesAt, roleBlocksAt } from './role-traits';
 import { DAMAGE_STAGE } from './damage-stages';
 import { damageStageOf, type PieceTable } from './piece-table';
-import { valueRole } from './record';
+import { SHAPE_FULL, valueRole, valueShape } from './record';
 import { SURFACE_ISO } from './derived-mesh';
 import { applyFold, CASE_BASES, CASE_SHAPES, caseFoldOf, caseIndexOf, FOLD_TRANSFORMS, NO_CASE, type CaseBase, type CaseDef, type CaseShape } from './kit-cases';
 
@@ -80,7 +80,15 @@ export function formFoldOf(form: number): number {
   return (form >> 3) & 7;
 }
 
-/** The base ({@link FORM_BASE}) of a form byte. */
+/**
+ * A form's base past the case vocabulary's: the cell is drawn by no surface
+ * at any level and hides none of its neighbours' faces (an object's cell,
+ * whose own model is drawn near); its shape is still what collision and the
+ * walkers read.
+ */
+export const FORM_BASE_UNDRAWN = CASE_BASES.length;
+
+/** The base ({@link FORM_BASE}, or {@link FORM_BASE_UNDRAWN}) of a form byte. */
 export function formBaseOf(form: number): number {
   return form >> 6;
 }
@@ -97,6 +105,8 @@ export const FORM_BODY = packForm(FORM_SHAPE.box, 0, FORM_BASE.keep);
  * faces, so the hole shows the faces opening toward it.
  */
 export const FORM_HOLE = packForm(FORM_SHAPE.box, 0, FORM_BASE.suppress);
+/** A whole cell of an object at level 0: the whole box for collision and the walkers, drawn by no surface. */
+export const FORM_PROP_WHOLE = packForm(FORM_SHAPE.box, 0, FORM_BASE_UNDRAWN);
 
 /** Per shape and transform (shape · 8 + fold): the box in the world's axes, six numbers. */
 const WORLD_BOX = new Uint8Array(SHAPES * FOLD_TRANSFORMS * 6);
@@ -160,7 +170,8 @@ export function caseFormTable(cases: readonly CaseDef[]): Uint8Array {
  * The form a class byte gives a cell without a case (a rule set without the
  * case pass, a level that resolves none, a cell no catalogue role covers):
  * a wall, beam or rail cell is the body (a plain voxel: no piece stands in
- * for a thin feature); open space, liquid and ground none.
+ * for a thin feature); open space, liquid and ground none; a prop cell none
+ * here (its form is read from its value and level: {@link propForm}).
  */
 export function classForm(resolved: number): number {
   const k = resolved & CLASS_MASK;
@@ -172,9 +183,21 @@ export function rulesDrawDamage(rules: AssemblyRuleSet): boolean {
   return rules.resolveEdges !== undefined;
 }
 
-/** Whether a cell is solid to look through: a role that is not open, filled to the surface. */
+/**
+ * The form of a prop-class cell (a role read by its coverage): at level 0 the
+ * whole box, drawn by no surface, where its row collides and blocks walkers
+ * at its shape (a `whole` row only where the cell is covered whole), else
+ * none; at a coarser level the body, drawn as one, where its row is drawn far.
+ */
+export function propForm(v: number, level: number): number {
+  const role = valueRole(v);
+  if (level !== 0) return isFarBodyRole(role) ? FORM_BODY : FORM_NONE;
+  return roleBlocksAt(role, valueShape(v) === SHAPE_FULL) ? FORM_PROP_WHOLE : FORM_NONE;
+}
+
+/** Whether a cell is solid to look through: a role that is not open at the cells' level, filled to the surface. */
 function seeSolid(n: Neighbourhood, i: number): boolean {
-  return OPEN_ROLE[valueRole(n.values[i]!)] !== 1 && n.shapes[i]! >= SURFACE_ISO;
+  return openRolesAt(n.level)[valueRole(n.values[i]!)] !== 1 && n.shapes[i]! >= SURFACE_ISO;
 }
 
 /**
@@ -196,9 +219,9 @@ export function isHoleCell(n: Neighbourhood, i: number, table: PieceTable | null
  * {@link CONSUMER_REACH} round it) into `out` (neighbourhood indexing), from
  * the classes and the cases the job resolved: a cell with a case takes its
  * case's declared shape and base, turned by its transform; any other its
- * class's form. Under a rule set that draws damage, a hole
- * ({@link isHoleCell}, by the stages of `table`'s kits) is {@link FORM_HOLE}
- * whatever its case.
+ * class's form; a prop cell its {@link propForm} at the cells' level. Under
+ * a rule set that draws damage, a hole ({@link isHoleCell}, by the stages of
+ * `table`'s kits) is {@link FORM_HOLE} whatever its case.
  */
 export function evaluateForms(n: Neighbourhood, rules: AssemblyRuleSet, classes: Uint8Array, cases: Uint16Array, out: Uint8Array, table: PieceTable | null = null): void {
   if (out.length !== n.values.length || classes.length !== n.values.length || cases.length !== n.values.length) throw new RangeError('cell forms: wrong length');
@@ -212,7 +235,8 @@ export function evaluateForms(n: Neighbourhood, rules: AssemblyRuleSet, classes:
     for (let y = lo; y < hi; y++) {
       const i = row + y;
       const c = cases[i]!;
-      if (damage && isHoleCell(n, i, table)) out[i] = FORM_HOLE;
+      if ((classes[i]! & CLASS_MASK) === ASSEMBLY_CLASS.prop) out[i] = propForm(n.values[i]!, n.level);
+      else if (damage && isHoleCell(n, i, table)) out[i] = FORM_HOLE;
       else out[i] = c === NO_CASE || caseForms === undefined ? classForm(classes[i]!) : caseForms[caseIndexOf(c)]! | (caseFoldOf(c) << 3);
     }
   }

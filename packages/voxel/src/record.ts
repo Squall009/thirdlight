@@ -350,6 +350,16 @@ const MEDIUM_PART: Readonly<Record<RoleMedium, number>> = Object.freeze({ none: 
 /** Per role: its medium's part (0: not a medium). */
 const ROLE_MEDIUM_PART: readonly number[] = Object.freeze(ROLE_TRAITS.map((t) => MEDIUM_PART[t.medium]));
 
+/**
+ * What a prop cell (a role whose shape is `cover`: no surface draws it near) feeds when it comes or goes: its
+ * collision, its walk block and its light coverage, and through them the coarser levels (which draw it); never the
+ * mesh or the near shader data, which read it as the air it stands in.
+ */
+export const COVER_FEEDS = DERIVED_PART.collision | DERIVED_PART.nav | DERIVED_PART.light;
+
+/** Per role: 1 where its shape is a cover ({@link COVER_FEEDS}). */
+const ROLE_COVER: readonly number[] = Object.freeze(ROLE_TRAITS.map((t) => (t.shape === 'cover' ? 1 : 0)));
+
 /** The part a value's medium is drawn by; 0 for air; −1 for anything else (a body, an opening). */
 function openPart(v: number): number {
   if (v === 0) return 0;
@@ -362,7 +372,10 @@ function openPart(v: number): number {
  * change only between air and a medium (a liquid, a gas), or of a medium's
  * shape, material or wetness, feeds that medium's part alone (every other
  * output reads its cells as air), one medium replaced by another both
- * theirs; any other change feeds what its fields feed ({@link FIELD_FEEDS}),
+ * theirs; a change only between air or a medium and a prop cell, or of a
+ * prop cell's role or shape, feeds {@link COVER_FEEDS} (and the medium's
+ * part), a prop cell's material alone the shader data (the coarser levels
+ * wear it); any other change feeds what its fields feed ({@link FIELD_FEEDS}),
  * but a material or wetness change of a cell that is no medium neither
  * medium's part (it wears its own material). 0 when equal.
  */
@@ -372,6 +385,12 @@ export function changeFeeds(before: number, after: number): number {
   const to = openPart(after);
   if (from >= 0 && to >= 0) return from | to;
   const fields = changedFields(before, after);
+  const coverFrom = before !== 0 && ROLE_COVER[(before >>> ROLE_SHIFT) & ROLE_MASK] === 1;
+  const coverTo = after !== 0 && ROLE_COVER[(after >>> ROLE_SHIFT) & ROLE_MASK] === 1;
+  if ((coverFrom || from >= 0) && (coverTo || to >= 0)) {
+    if (coverFrom && coverTo && (fields & (PLANE_BIT.role | PLANE_BIT.shape)) === 0) return DERIVED_PART.shader;
+    return COVER_FEEDS | Math.max(from, 0) | Math.max(to, 0);
+  }
   if ((fields & (PLANE_BIT.role | PLANE_BIT.shape)) !== 0) return fieldsFeed(fields);
   return DERIVED_PART.shader;
 }

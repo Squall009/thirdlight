@@ -17,6 +17,13 @@
  * | panel, bar, post | no         | the shape's box    | yes / no              | the shape's share ({@link LIGHT_COVERAGE}) |
  * | none          | no            | none               | no / no               | 0                |
  * | ground        | density ≥ 128 | the ground surface | density ≥ 128         | its density      |
+ * | prop, level 0 | no            | full box where whole | yes / yes where whole | its coverage (cells listed in `light.undrawn`) |
+ *
+ * A prop cell (a role read by its coverage, shape `cover`) is drawn by no
+ * surface at level 0 and hides none of its neighbours' faces; "whole" is its
+ * row's (`collides`: always, or only a cell covered whole). At a coarser level
+ * it is a body the base surface draws where its row is drawn far, solid for
+ * nothing else (no occupancy, no light: the walk's coarse levels pass it).
  *
  * A class without a case takes the form its class stands for: a wall the
  * box, a beam a bar, a rail a panel (a post a post).
@@ -56,7 +63,8 @@ import { detailInstances, levelDrawsPieces, SURFACE_ISO, type InstanceList, type
 import { cellPieces, NO_PIECES, type DerivePieces, type PieceInputs } from './derive-pieces';
 import { integrityCoverage } from './damage-stages';
 import { crackStrengthOf, type PieceTable } from './piece-table';
-import { damagedIntegrity } from './record';
+import { damagedIntegrity, valueRole } from './record';
+import { roleStopsLight } from './role-traits';
 export type { DerivePieces } from './derive-pieces';
 import { createEdgeMasks, type EdgeMasks } from './edge-cases';
 import { shaderBytes, shaderOfNeighbourhood, type ShaderOut } from './derived-shader';
@@ -292,6 +300,12 @@ export interface LightOut {
   /** Partly covering cells (local index) and their coverage, in cell order. */
   readonly partialCells: Uint16Array;
   readonly partialCover: Uint8Array;
+  /**
+   * Cells whose coverage is an object's that no surface draws (prop-class
+   * cells: their coverage is their shape's share), one bit each; absent when
+   * none, so the light stop can read them though nothing occupies them.
+   */
+  readonly undrawn?: Uint32Array;
 }
 
 export interface CollisionOut {
@@ -392,9 +406,12 @@ function solidGround(n: Neighbourhood, classes: Uint8Array, i: number): boolean 
   return (classes[i]! & CLASS_MASK) === ASSEMBLY_CLASS.ground && n.shapes[i]! >= SURFACE_ISO;
 }
 
-/** Whether a cell is solid for rendering and culling: a whole-box form, or ground. */
+/**
+ * Whether a cell is solid for rendering and culling (and so for the open regions and the walk): a whole-box form, or
+ * ground; never a prop cell, which nothing occupies near and the walk's coarse levels pass.
+ */
 function renderSolid(n: Neighbourhood, classes: Uint8Array, forms: Uint8Array, i: number): boolean {
-  return formShapeOf(forms[i]!) === FORM_SHAPE.box || solidGround(n, classes, i);
+  return (formShapeOf(forms[i]!) === FORM_SHAPE.box && (classes[i]! & CLASS_MASK) !== ASSEMBLY_CLASS.prop) || solidGround(n, classes, i);
 }
 
 /** Whether a cell blocks movement: any shape, or ground. */
@@ -405,10 +422,13 @@ function navBlocks(n: Neighbourhood, classes: Uint8Array, forms: Uint8Array, i: 
 /**
  * Light coverage of a cell: its shape's share, or ground's density; a
  * damaged construction cell lets light through by its integrity (stays a
- * whole block for every other consumer until it is air).
+ * whole block for every other consumer until it is air); a prop cell its
+ * coverage at level 0 where its row stops light, nothing at a coarser level.
  */
 function coverage(n: Neighbourhood, classes: Uint8Array, forms: Uint8Array, i: number): number {
-  if ((classes[i]! & CLASS_MASK) === ASSEMBLY_CLASS.ground) return n.shapes[i]!;
+  const k = classes[i]! & CLASS_MASK;
+  if (k === ASSEMBLY_CLASS.ground) return n.shapes[i]!;
+  if (k === ASSEMBLY_CLASS.prop) return n.level === 0 && roleStopsLight(valueRole(n.values[i]!)) ? n.shapes[i]! : 0;
   const c = formCoverage(forms[i]!);
   const integrity = c === 0 ? 0 : damagedIntegrity(n.values[i]!);
   return integrity === 0 ? c : Math.min(c, integrityCoverage(integrity));
@@ -462,11 +482,14 @@ function lightOf(n: Neighbourhood, classes: Uint8Array, forms: Uint8Array): Ligh
   let fulls = 0;
   let first = -1;
   let uniform = true;
+  let undrawn: Uint32Array | null = null;
   for (let x = 0; x < e; x++) for (let z = 0; z < e; z++) for (let y = 0; y < e; y++) {
-    const c = coverage(n, classes, forms, ((x + p) * s + (z + p)) * s + (y + p));
+    const j = ((x + p) * s + (z + p)) * s + (y + p);
+    const c = coverage(n, classes, forms, j);
     if (first < 0) first = c;
     else if (c !== first) uniform = false;
     const i = (x * e + z) * e + y;
+    if (c > 0 && (classes[j]! & CLASS_MASK) === ASSEMBLY_CLASS.prop) setBit((undrawn ??= bitSet(e * e * e)), i);
     if (c === 255) {
       setBit(full, i);
       fulls++;
@@ -475,8 +498,10 @@ function lightOf(n: Neighbourhood, classes: Uint8Array, forms: Uint8Array): Ligh
       cover.push(c);
     }
   }
-  if (uniform) return { uniform: first, full: null, partialCells: new Uint16Array(0), partialCover: new Uint8Array(0) };
-  return { uniform: -1, full: fulls === 0 ? null : full, partialCells: Uint16Array.from(cells), partialCover: Uint8Array.from(cover) };
+  // A chunk with prop cells keeps its cells listed (with their mask), so the light stop can tell them from bodies.
+  if (uniform && undrawn === null) return { uniform: first, full: null, partialCells: new Uint16Array(0), partialCover: new Uint8Array(0) };
+  const out = { uniform: -1, full: fulls === 0 ? null : full, partialCells: Uint16Array.from(cells), partialCover: Uint8Array.from(cover) };
+  return undrawn === null ? out : { ...out, undrawn };
 }
 
 function navOf(n: Neighbourhood, classes: Uint8Array, forms: Uint8Array): NavOut {
@@ -781,6 +806,7 @@ function groundAndRamps(n: Neighbourhood, rules: AssemblyRuleSet, classes: Uint8
  */
 export function deriveCollision(n: Neighbourhood, rules: AssemblyRuleSet, scratch?: Uint8Array, times?: DeriveTimes, level = 0, pieces: DerivePieces = NO_PIECES): CollisionPart {
   if (!Number.isInteger(level) || level < 0) throw new RangeError(`derive: level ${level}`);
+  n.level = level;
   const table = pieces.table;
   if (table !== null && (table.rules.id !== rules.id || table.rules.version !== rules.version)) throw new RangeError(`derive: a piece table of rules ${table.rules.id} v${table.rules.version} for rules ${rules.id} v${rules.version}`);
   const classes = scratch !== undefined && scratch.length === n.values.length ? scratch : new Uint8Array(n.values.length);
@@ -823,6 +849,8 @@ export function collisionPartBytes(c: CollisionPart): number {
  */
 export function deriveChunk(n: Neighbourhood, rules: AssemblyRuleSet, scratch?: Uint8Array, times?: DeriveTimes, level = 0, pieces: DerivePieces = NO_PIECES, relief: ReliefOptions | null = null): DerivedData {
   if (!Number.isInteger(level) || level < 0) throw new RangeError(`derive: level ${level}`);
+  // The cells are read at this level: which roles are bodies (the rule sets, the forms, the light, the shader data).
+  n.level = level;
   if (relief !== null) checkReliefOptions(relief);
   const table = pieces.table;
   if (table !== null && (table.rules.id !== rules.id || table.rules.version !== rules.version)) throw new RangeError(`derive: a piece table of rules ${table.rules.id} v${table.rules.version} for rules ${rules.id} v${rules.version}`);
@@ -915,6 +943,8 @@ function arraysOf(d: DerivedData): ArrayBufferView[] {
   if (d.occupancy.mask !== null) out.push(d.occupancy.mask);
   if (d.light.full !== null) out.push(d.light.full);
   out.push(d.light.partialCells, d.light.partialCover, d.collision.boxes, d.collision.ramps.vertices, d.collision.ramps.indices);
+  // Only where a unit holds prop cells: a derive without them keeps its bytes.
+  if (d.light.undrawn !== undefined) out.push(d.light.undrawn);
   if (d.nav.blocks !== null) out.push(d.nav.blocks);
   out.push(d.nav.standable, d.nav.clearance, d.ground.vertices, d.ground.indices, d.base.vertices, d.base.indices, d.instances.data, d.shader.palette, d.shader.ids);
   if (d.regions != null) out.push(...openRegionsArrays(d.regions));
@@ -933,7 +963,7 @@ export function derivedPartBytes(d: DerivedData): { occupancy: number; light: nu
   const b = (a: ArrayBufferView | null): number => a?.byteLength ?? 0;
   return {
     occupancy: b(d.occupancy.bricks) + b(d.occupancy.mask),
-    light: b(d.light.full) + b(d.light.partialCells) + b(d.light.partialCover),
+    light: b(d.light.full) + b(d.light.partialCells) + b(d.light.partialCover) + b(d.light.undrawn ?? null),
     collision: b(d.collision.boxes) + b(d.collision.ramps.vertices) + b(d.collision.ramps.indices),
     nav: b(d.nav.blocks) + b(d.nav.standable) + b(d.nav.clearance),
     ground: b(d.ground.vertices) + b(d.ground.indices),
@@ -970,7 +1000,7 @@ function regionFlags(r: OpenRegionsOut | null | undefined): number[] {
 export function encodeDerived(d: DerivedData): Uint8Array {
   const id = utf8Encode(d.rules.id);
   const arrays = arraysOf(d);
-  const flags = [d.v, d.edge, d.rules.version, d.rules.radius, d.occupancy.flag, d.light.uniform + 1, d.collision.fullBoxes, d.nav.blocking, d.ground.vertexCount, d.base.vertexCount, d.instances.count, d.shader.side, d.occupancy.mask === null ? 0 : 1, d.light.full === null ? 0 : 1, d.nav.blocks === null ? 0 : 1, d.shader.width, d.level, d.collision.ramps.vertexCount, ...regionFlags(d.regions)];
+  const flags = [d.v, d.edge, d.rules.version, d.rules.radius, d.occupancy.flag, d.light.uniform + 1, d.collision.fullBoxes, d.nav.blocking, d.ground.vertexCount, d.base.vertexCount, d.instances.count, d.shader.side, d.occupancy.mask === null ? 0 : 1, d.light.full === null ? 0 : 1, d.nav.blocks === null ? 0 : 1, d.shader.width, d.level, d.collision.ramps.vertexCount, ...regionFlags(d.regions), ...(d.light.undrawn === undefined ? [] : [1])];
   let size = 4 + id.length + 4 * flags.length;
   for (const a of arrays) size += 4 + a.byteLength;
   const out = new Uint8Array(size);

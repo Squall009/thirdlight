@@ -72,8 +72,8 @@ export function ruleRadiusMismatches(store: VoxelStoreCandidate, rules: Assembly
   const out: RuleRadiusMismatch[] = [];
   for (const c of chunks) {
     const has = store.exportChunk(c.cx, c.cy, c.cz, dense);
-    fillNeighbourhood(narrowN, grid, has ? dense : null, buildApron(store, c.cx, c.cy, c.cz, pad));
-    fillNeighbourhood(wideN, grid, has ? dense : null, buildApron(store, c.cx, c.cy, c.cz, wide));
+    fillNeighbourhood(narrowN, grid, has ? dense : null, buildApron(store, c.cx, c.cy, c.cz, pad), level);
+    fillNeighbourhood(wideN, grid, has ? dense : null, buildApron(store, c.cx, c.cy, c.cz, wide), level);
     narrowOut.fill(0);
     wideOut.fill(0);
     rules.resolve(narrowN, pad - CONSUMER_REACH, pad + e + CONSUMER_REACH, narrowOut);

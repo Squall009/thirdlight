@@ -66,8 +66,8 @@ export interface DressingConditions {
   noise?: DressingNoise;
 }
 
-/** The roles a surface can have (the roles drawn as a body), by name: what a `role` condition may list. */
-export const DRESSING_ROLE_NAMES: readonly string[] = Object.freeze(ROLE_TRAITS.filter((t) => t.body && t.name !== null).map((t) => t.name!));
+/** The roles a surface can have (the roles drawn as a body near, which the surface fields stand on), by name: what a `role` condition may list. */
+export const DRESSING_ROLE_NAMES: readonly string[] = Object.freeze(ROLE_TRAITS.filter((t) => t.nearBody && t.name !== null).map((t) => t.name!));
 
 /** Conditions made ready to check many points: the sets as lookups, and whether a check reads the two distances. */
 export interface DressingRule {

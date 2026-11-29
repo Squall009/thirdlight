@@ -66,7 +66,7 @@ export function deriveWithApron(grid: ChunkGrid, rules: AssemblyRuleSet, apron: 
   if (apron.radius !== pad) throw new RangeError(`assembly derive: apron ${apron.radius} deep, rules need ${pad}`);
   const s = scratchFor(grid, pad);
   const has = exportChunk(s.dense);
-  fillNeighbourhood(s.n, grid, has ? s.dense : null, apron);
+  fillNeighbourhood(s.n, grid, has ? s.dense : null, apron, level);
   return deriveChunk(s.n, rules, s.classes, times, level, unitPieces(grid.edge, pieces), relief);
 }
 
@@ -148,6 +148,7 @@ export function cropNeighbourhood(full: Neighbourhood, lx: number, ly: number, l
     out.values.set(full.values.subarray(src, src + os), dst);
     out.shapes.set(full.shapes.subarray(src, src + os), dst);
   }
+  out.level = full.level;
 }
 
 /**
@@ -163,7 +164,7 @@ export function deriveSectionsWithApron(grid: ChunkGrid, rules: AssemblyRuleSet,
   const pad = jobRadius(rules);
   if (apron.radius !== pad) throw new RangeError(`assembly derive: apron ${apron.radius} deep, rules need ${pad}`);
   const s = scratchFor(grid, pad);
-  fillNeighbourhood(s.n, grid, exportChunk(s.dense) ? s.dense : null, apron);
+  fillNeighbourhood(s.n, grid, exportChunk(s.dense) ? s.dense : null, apron, level);
   const sub = sectionEdge === grid.edge ? s : sectionScratch(grid, sectionEdge, pad);
   return ids.map((id) => {
     const at = sectionLocalOrigin(grid.edge, sectionEdge, id);

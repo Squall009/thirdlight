@@ -16,9 +16,12 @@ import {
   CONSTRUCTION_ROLES,
   DENSITY_FULL,
   DERIVED_PART,
+  FAR_BODY_ROLE,
+  FAR_OPEN_ROLE,
   LIGHT_STOP_COVERAGE,
   MATERIAL_AIR,
   MATERIAL_BITS,
+  MIP_FAR_ROLES,
   MIP_MEDIUM_ROLES,
   MIP_ROLE_PRIORITY,
   OPEN_ROLE,
@@ -51,6 +54,8 @@ import {
   isAirRole,
   isBodyRole,
   isConstructionRole,
+  isCoverRole,
+  isFarBodyRole,
   isFillRole,
   isFrameRole,
   isIntegrityRole,
@@ -62,7 +67,9 @@ import {
   isUniformKeepable,
   jobRadius,
   recordValue,
+  roleBlocksAt,
   roleBlocksWalkers,
+  roleClosesRegions,
   roleCollides,
   roleShape,
   roleStopsLight,
@@ -184,6 +191,10 @@ const OLD = {
 const BY_ROLE: Array<[string, (r: number) => unknown, (r: number) => unknown]> = [
   ['open to the rule sets, the mesher, the kit cases and the mips', OLD.open, (r) => OPEN_ROLE[r] === 1],
   ['drawn as a body', (r) => !OLD.open(r), (r) => BODY_ROLE[r] === 1 && isBodyRole(r)],
+  ['drawn as a body far', (r) => !OLD.open(r), (r) => FAR_BODY_ROLE[r] === 1 && FAR_OPEN_ROLE[r] === 0 && isFarBodyRole(r)],
+  ['closes the open regions', (r) => !OLD.open(r), roleClosesRegions],
+  ['collides and blocks walkers whole and in part alike', (r) => !OLD.open(r), (r) => roleBlocksAt(r, true) && roleBlocksAt(r, false)],
+  ['read by its coverage alone', () => false, isCoverRole],
   ['stops light (a structure stamp)', (r) => OLD.construction(r) || r === R.terrain, roleStopsLight],
   ['blocks walkers', (r) => !OLD.open(r), roleBlocksWalkers],
   ['collides', (r) => !OLD.open(r), roleCollides],
@@ -246,7 +257,8 @@ describe('role traits table', () => {
   it('reads an unassigned value as plain open space in every consumer', () => {
     for (const r of UNASSIGNED) {
       const v = recordValue(3, r, SHAPE_FULL, 2);
-      expect([OPEN_ROLE[r], BODY_ROLE[r]]).toEqual([1, 0]);
+      expect([OPEN_ROLE[r], BODY_ROLE[r], FAR_OPEN_ROLE[r], FAR_BODY_ROLE[r]]).toEqual([1, 0, 1, 0]);
+      expect([roleBlocksAt(r, true), roleClosesRegions(r), isCoverRole(r), isFarBodyRole(r), MIP_FAR_ROLES.includes(r)]).toEqual([false, false, false, false, false]);
       expect([roleStopsLight(r), roleBlocksWalkers(r), roleCollides(r), isMediumRole(r), isLiquidRole(r), isPortalRole(r), isFillRole(r), isIntegrityRole(r), isConstructionRole(r), isFrameRole(r), isAirRole(r), isRoofRole(r)]).toEqual(new Array(12).fill(false));
       expect(placeholderClass(r)).toBe(ASSEMBLY_CLASS.empty);
       expect(stampClassOfValue(v)).toBe(STAMP_CLASS.open);
@@ -330,7 +342,8 @@ describe('role traits table', () => {
     const withRow = ROLE_TRAITS.map((t, r): RoleTraits => (r === next ? { ...t, name: 'vapour', medium: 'gas', shape: 'density', mip: 'share', mipRank: 10 } : t));
     expect(() => checkRoleTraits(withRow)).not.toThrow();
     expect(roleTraitBits('gas', withRow)).toBe((1 << R.gas) | (1 << next));
-    expect(roleTraitBits('body', withRow)).toBe(roleTraitBits('body'));
+    expect(roleTraitBits('nearBody', withRow)).toBe(roleTraitBits('nearBody'));
+    expect(roleTraitBits('farBody')).toBe(roleTraitBits('nearBody'));
     expect(roleTraitsWgsl(withRow)).toContain(`const ROLE_MEDIUM: u32 = ${(1 << R.liquid) | (1 << R.gas) | (1 << next)}u;`);
   });
 
@@ -338,10 +351,23 @@ describe('role traits table', () => {
     const edit = (role: number, change: Partial<RoleTraits>): RoleTraits[] => ROLE_TRAITS.map((t, r) => (r === role ? { ...t, ...change } : t));
     expect(() => checkRoleTraits(ROLE_TRAITS)).not.toThrow();
     expect(() => checkRoleTraits(ROLE_TRAITS.slice(0, 15))).toThrow(/15 rows/);
-    // The derive reads light, walkers and collision from the one class a body derives to.
-    expect(() => checkRoleTraits(edit(R.liquid, { collides: true }))).toThrow(/must equal body/);
-    expect(() => checkRoleTraits(edit(R.wall, { stopsLight: false }))).toThrow(/must equal body/);
-    expect(() => checkRoleTraits(edit(R.liquid, { body: true, stopsLight: true, blocksWalkers: true, collides: true }))).toThrow(/a medium is open space/);
+    // The derive reads light, walkers, collision and the regions from the one class a body drawn near derives to.
+    expect(() => checkRoleTraits(edit(R.wall, { stopsLight: false }))).toThrow(/a body drawn near stops light/);
+    expect(() => checkRoleTraits(edit(R.wall, { collides: 'whole' }))).toThrow(/a body drawn near stops light/);
+    expect(() => checkRoleTraits(edit(R.terrain, { farBody: false }))).toThrow(/is drawn far/);
+    // A cell not drawn near: open to the regions, one shape for walkers and collision, read by its coverage.
+    expect(() => checkRoleTraits(edit(R.opening, { regions: true }))).toThrow(/only a body drawn near closes them/);
+    expect(() => checkRoleTraits(edit(R.liquid, { collides: true }))).toThrow(/one shape that walkers and collision both read/);
+    expect(() => checkRoleTraits(edit(R.opening, { stopsLight: true }))).toThrow(/read by its coverage/);
+    expect(() => checkRoleTraits(edit(R.liquid, { nearBody: true, farBody: true, stopsLight: true, blocksWalkers: true, collides: true, regions: true }))).toThrow(/a medium is open space/);
+    // A body drawn only far is a covered cell held by the far kind, after every other body.
+    const prop: Partial<RoleTraits> = { name: null, farBody: true, stopsLight: true, blocksWalkers: 'whole', collides: 'whole', shape: 'cover', mip: 'far', mipRank: 10 };
+    expect(() => checkRoleTraits(edit(UNASSIGNED[0]!, prop))).not.toThrow();
+    expect(() => checkRoleTraits(edit(UNASSIGNED[0]!, { ...prop, mip: 'cells' }))).toThrow(/bodies hold a coarser cell by cells or fill/);
+    expect(() => checkRoleTraits(edit(UNASSIGNED[0]!, { ...prop, farBody: false }))).toThrow(/far kind, and only it/);
+    expect(() => checkRoleTraits(edit(UNASSIGNED[0]!, { ...prop, shape: 'none' }))).toThrow(/read by its coverage/);
+    expect(() => checkRoleTraits(edit(UNASSIGNED[0]!, { ...prop, mipRank: 5.5 }))).toThrow(/mip rank/);
+    expect(() => checkRoleTraits(edit(UNASSIGNED[0]!, { ...prop, mipRank: 5 }).map((t, r) => (r === R.roof ? { ...t, mipRank: 10 } : t)))).toThrow(/after every other body/);
     expect(() => checkRoleTraits(edit(R.floor, { mipRank: 0 }))).toThrow(/mip rank/);
     expect(() => checkRoleTraits(edit(R.terrain, { shape: 'integrity' }))).toThrow(/whole blocks/);
     expect(() => checkRoleTraits(edit(R.opening, { mip: 'never' }))).toThrow(/an opening/);
