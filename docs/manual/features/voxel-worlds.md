@@ -540,7 +540,13 @@ An answer gives the world's new `revision`, the `cells` changed, the
 changed `chunks`, the `box` of cells it can have touched, the rewritten
 region files, how many of the world's edits can be undone and redone
 (`undoable`, `redoable`) and the `stroke` it made; the
-connected editor gets the same as a `voxelsChanged` event. Over MCP, a dig
+connected editor gets the same as a `voxelsChanged` event. A Play the
+editor runs hears it too when it streams that world: the editor passes the
+change on, and Play reads the changed chunks (and the changed large-plant
+tiles) again, as the Scene view does, so an edit made in the editor or by an
+agent shows in the running game within a moment, and a save the game makes
+after it names the world's files as they are then. A structure placed, moved
+or grown taller while Play runs shows when Play starts again. Over MCP, a dig
 of a 1 m ball at cell (0, 4, 0):
 
 ```json

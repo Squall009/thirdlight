@@ -207,7 +207,8 @@ page in the same commit.
   grid's region files in `grid-<id>/`, ids 1 to `VOXEL_GRID_ID_MAX` = 2³² − 1, the region header's u32), each the same 0.5 m cells in a frame of its own, placed by a position and a
   yaw that are not stored with the voxels: its structure object's transform (a `voxelStructure` object, a turn about
   the vertical axis only). Play reads the places from the world's route (`grids[].place`, the objects' as stored when
-  the world opens), an export from its catalog's world row (`grids`: each grid's files and place); a bench's
+  the world opens; an edit made while Play runs reads the changed chunks of the grids it streams, a grid made, moved
+  or grown past its box shows at the next start), an export from its catalog's world row (`grids`: each grid's files and place); a bench's
   `?voxelGrids=` still places a world's grids over them. A structure's voxels are its generator's (a pure function of
   its definition, whose numbers are the grid's own cells) plus its hand edits as overrides (`structures/`,
   foundation 5), written by the backend through the commands (workspace `structure-commands.ts`: a structure made,
@@ -387,8 +388,10 @@ page in the same commit.
   and their cut, `cutBeyondReach`: one rule), a 256 m tile's cell at a time, so a tile whose drawn plants did not
   change is not touched and a forest holds rows only round the camera; past the reach their cells are drawn. **Where
   the lists come from**: the backend's plants route (`…/voxels/<world>/plants`, by tile, overrides applied; Play's
-  under its locator, read once when the world's draws arrive, game-host `voxel-plants-page.ts`), the change feed's
-  `plantTiles` (the Scene view reads those tiles again, editor `scene-plants.ts`), and an export's world row
+  under its locator, `?tiles=`: the tiles within the plants' reach of where the adapter sees the world from, read as
+  they come within it and let go as they leave, `@thirdlight/voxel` `plant-tiles.ts` `PlantTileReader`, game-host
+  `voxel-plants-page.ts`), the change feed's `plantTiles` (the Scene view reads those tiles again, editor
+  `scene-plants.ts`; Play the held ones of them, forwarded by the editor), and an export's world row
   (`plants`). The species' models come from the dressings the page holds (the build's, the project's). Plants cast no
   key-light shadow (a dressing's species, as cover). **What it costs**: a change of what the worlds' materials grow
   makes every plant tile of every world again before the command answers: 1,024 tiles of the 8 km town in 311 s for a

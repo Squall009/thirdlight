@@ -170,7 +170,7 @@ Each names its foundation (`voxel-engine.md` §6).
 | 47c.0 | done 2026-11-29: three.js still 0.187.0 (nothing newer); VoxelWorlds 80 → 68, FarField 80 → 69, Viewport 113 → 108 (ratchet lowered), see-through.ts 1,686 → 1,659 lines, page main 399 → 393; new modules voxel-world-open, far-eye, far-read-cache, view-previews, see-through-room-shell, debug-overlays. Behaviour unchanged; check green (281 s). Results §9 |
 | 47c.1 | done 2026-11-29: `createVoxelWorld` (C1) on the one route via the undo line (workspace `voxel-world-create.ts`, a `world` line entry); empty or flat start, engine storage; undo removes the folder (`world_in_use` guard), redo same bytes; Inspector New world…; tool docs, `op.createVoxelWorld`, spec C1. 4 × 4 km flat: 256 files, 2.27 MB. No check of its own (47c.2's). Results §9 |
 | 47c.2 | done 2026-11-29: `queryVoxels` (MCP `tl_content_query target="voxels"`): worlds listed; cells and surfaces at points (structure first, overlay composed, surface fields), top heights (cap 1,024), plants by tile; backend's open worlds, new module `voxel-world-query.ts`. Guide `guides/voxel-world-agent.md`, its 26 steps run as written over MCP. 47c.1+2 check green (287 s). Results §9 |
-| 47c.3 | not started |
+| 47c.3 | done 2026-11-29: the editor forwards each change of a world Play streams (bridge `tl.voxels.changed`; Play reports `tl.voxels.streams`); Play's ports read the named chunks and grids' chunks again (`RangeWorld.follow`, shared with the Scene view); a save reads re-reading bases from the files; Play's plants by tile in reach (`PlantTileReader`). D459 fixed, D864 opened. Results §9 |
 | 47c.4 | not started |
 | 47c.5 | not started |
 | 47c.6 | not started |
@@ -284,6 +284,26 @@ Each names its foundation (`voxel-engine.md` §6).
   7. **A defect of 47c.1 fixed here**: a stroke on a world made empty was refused `write_failed` (its world grid's
      folder was never made; the save made a folder for new structure grids and overlays only). The save now makes the
      world grid's too; the reads test strokes an empty created world.
+
+- **2026-11-29 — 47c.3, defaults chosen, owner to confirm** (item agent):
+  1. **"A world the play streams"** is one its ports have opened or begun to open (from before the manifest is read,
+     so a change applied meanwhile is sent and its revision says whether the read held it), not every world its
+     scenes name: the play page reports the list over the bridge (`tl.voxels.streams`) whenever it changes, and the
+     editor's bridge sends a change only for those. Changes that come while the page starts are kept in order (at
+     most 64, then one whole re-read a world) and handed over once it runs.
+  2. **A change past the bridge's 64 KiB message bound** (a copy of thousands of chunks) travels as its world and
+     revision alone (`whole`): Play reads that world again whole, as after a change it missed, and every plant tile
+     it holds.
+  3. **Structure grids**: the changed chunks of the grids Play streams are read again; a grid the change makes,
+     moves or grows past the box its streamer reads shows at the next Play start (Play places the grids once, when
+     the world opens, as before). The Scene view opens such a grid again; Play's runtime owns its grid hosts.
+  4. **Plants in Play by tile**: a tile is read once within the plants' reach and 32 m (`PLANT_TILE_MARGIN_M`) of
+     where the adapter sees the world from, let go past the reach and 64 m; the tile grid (`PLANT_TILE_M`,
+     `plantTileOf`, `plantTileKey`) moved from project-model to the voxel package, where the reader lives (project-
+     model re-exports them). An export still hands its catalog's plants over whole (they are in memory already).
+  5. **A save during a re-read**: `saveChunks` reads from the files the base of each changed chunk whose new content
+     has not landed, so its base hashes are the files' at the save. A game's own edit of a chunk while that chunk is
+     being read again drops the read (the streamer's edit-version rule), leaving its old base: D864, left open.
 
 ## 9. Results
 
@@ -409,6 +429,49 @@ Each names its foundation (`voxel-engine.md` §6).
   new target; the two behaviour generators changed nothing), `npm run build`, `npm run lint`, `node tools/check-docs.mjs`
   green by hand; `tools/gate.sh check` GREEN in 287 s at e366c16f with the docs of this item uncommitted (build 27 s,
   lint 9 s, fast unit 1,010 files 224 s, boot 5 of 5; log `gate-check-20261129-182705`).
+
+### 47c.3
+
+- **Built** (nothing stored): protocol `bridge-voxels.ts` (the two bridge messages: `tl.voxels.changed` {playSessionId,
+  change} editor → play, the feed's change without op, request id and origin, or `{world, revision, whole}` past the
+  bound; `tl.voxels.streams` {playSessionId, worlds} play → editor; their validators in `bridge.ts`). Editor: the
+  bridge's `sendVoxelsChanged` (only a streamed world) and `sendVoxelStreams`, `useEditorMount`'s feed hands each
+  `voxelsChanged` to it beside the Scene view; `range-world.ts` `RangeWorld.follow` (the next revision in place, a
+  gap or a whole change read again; the Scene view's worker now calls it too) and `refreshGridChunks` (the grid
+  refresh the Scene view's `SceneGridStream.changed` used, now shared); `preview/voxel-ports.ts` (Play's ports keep
+  each connection's streamers, world and grids, and apply changes in order; report the worlds streamed;
+  `playVoxelPlantTiles`; `PlayVoxelFeed`, the page's keep-until-ready); `preview-m3.ts` wiring. Game-host:
+  `PlayVoxelChange`, `FollowedVoxelPorts`, `VoxelPresentation.changed`, the worker messages `voxels.changed` and
+  `voxels.streams`, `GamePageHandle.voxelsChanged`, the page's plants by tile (`voxel-plants-page.ts`). Voxel:
+  `plant-tiles.ts` (the tile grid, `plantTileDistance`, `plantTilesWithin`, `PlantTileReader`, for 47c.5 too);
+  `VoxelStreamer.saveChunks` reads still-refreshing bases from the source. Three-adapter: `VoxelPlants.watch` (where
+  each world is seen from and its reach). Backend: the play locator's plants route takes `?tiles=`.
+- **Tests** (unit; `npx vitest run <file>`):
+  - `tests/integration/voxel-world/voxel-play-edits.test.ts` (2 tests, about 10 s): a real backend; a play's
+    content naming one of two worlds; Play's own ports open it under the play's locator with real decode workers (a
+    worker-thread stand-in for the browser's `Worker`), a streamer streams its 36 ground chunks and the air round them;
+    a stroke through the command route, its feed change through the editor's and the play's bridge ends (their
+    validators) to the ports: exactly the change's streamed chunks are read again, once; every chunk held equals the
+    files' before (revision 0) and after (revision 1); a save asked the moment the re-read is asked (the old content
+    still held) names the files' base for the chunk the game also edited, and again after; a change of the world
+    not streamed is not sent (nothing posted); a change past the bound goes as `whole` and every chunk held is read
+    again and equals the files; closed, the world's changes stop. The plants route by tile under the locator, and
+    not for the other world. Broken on purpose: the ports' `changed` a no-op fails at "the change read"; the old
+    `saveChunks` fails the save's base (the held chunk's hash instead of the file's).
+  - `packages/voxel/src/plant-tiles.test.ts` (5): tiles within a reach; the reader asks only the tiles in reach and
+    its margin, once; lets a tile go only past twice the margin (an empty list), reads it again when it comes back,
+    all go with no reach; a change reads only held tiles; a stale answer (a newer read, a tile gone, a closed world)
+    is dropped; a failed read is asked again.
+  - `packages/game-host/src/voxel-plants-page.test.ts` (1): the page reads nothing before the world draws, the tile
+    in reach once it does, the tiles a change names (held ones), all held on a whole change, nothing of a structure
+    grid or after the world closed.
+  - `packages/protocol/src/bridge.test.ts` (+2, allowlists updated): the change's fields and the `whole` fallback,
+    the shapes refused; `packages/editor/src/preview/voxel-ports.test.ts` (1): the start queue's order and bound.
+- **The boot check's Play** starts and stops (the check below). **Unverified in a real browser**: an edit made in the
+  editor while Play runs showing in the game (the boot check only starts and stops Play; no picture was taken for
+  this item), the plants appearing and going by tile as the camera moves, and a change reaching a play whose
+  simulation runs on the page (`?threads=off`): the unit test drives the ports, bridges and streamer, not a page.
+- **Check**: see below.
 
 ## 10. Questions (at most five; each default stands if not answered)
 

@@ -4,6 +4,14 @@ _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit
 
 The limits and defaults `@thirdlight/protocol` defines, by source file. Values are the running build's.
 
+<a id="limits-protocol--bridge-voxels"></a>
+## `bridge-voxels.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-bridge-voxel-change-max-bytes"></a>`BRIDGE_VOXEL_CHANGE_MAX_BYTES` | `64512` | A change's own bound inside a bridge message (the envelope's fields take the rest of BRIDGE_MESSAGE_MAX_BYTES). |
+| <a id="limit-bridge-voxel-streams-max"></a>`BRIDGE_VOXEL_STREAMS_MAX` | `256` | The worlds one `tl.voxels.streams` names (a play streams the worlds its loaded scenes name). |
+
 <a id="limits-protocol--bridge"></a>
 ## `bridge.ts`
 

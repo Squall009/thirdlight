@@ -71,7 +71,7 @@ What the engine offers, generated from its source: the objects, components and c
 | [Limits and defaults: project-model (part 1, from `animator.ts`)](limits-project-model-1.md) | 33 sections |
 | [Limits and defaults: project-model (part 2, from `instance-brush.ts`)](limits-project-model-2.md) | 36 sections |
 | [Limits and defaults: project-model (part 3, from `texture-streaming.ts`)](limits-project-model-3.md) | 15 sections |
-| [Limits and defaults: protocol](limits-protocol.md) | `bridge.ts`, `content.ts`, `delivery.ts`, `diagnostics-bound.ts`, `http.ts`, `job-export.ts`, `m3.ts`, `play-problems.ts`, `wire-change.ts`, `ws-events.ts` |
+| [Limits and defaults: protocol](limits-protocol.md) | `bridge-voxels.ts`, `bridge.ts`, `content.ts`, `delivery.ts`, `diagnostics-bound.ts`, `http.ts`, `job-export.ts`, `m3.ts`, `play-problems.ts`, `wire-change.ts`, `ws-events.ts` |
 | [Limits and defaults: runtime](limits-runtime.md) | 27 sections |
 | [MCP tools (part 1, from tl_bake_lighting)](mcp-tools-1.md) | `tl_bake_lighting`, `tl_command` |
 | [MCP tools (part 2, from tl_command: Models, bulk creation, deleting, asset options, imports, labels, addresses, files)](mcp-tools-2.md) | 17 sections |
