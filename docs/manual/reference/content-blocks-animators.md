@@ -152,7 +152,7 @@ Shared TypeScript and JSON modules every script can import as @lib/<id>.
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `scriptLibraries` | list of JSON: `ScriptLibrary` ([ScriptLibrary](types-m-s.md#type-script-library)) | `[]` |  | **Script libraries.** The project's libraries (each its own file). |
+| `scriptLibraries` | list of JSON: `ScriptLibrary` ([ScriptLibrary](types-l-s.md#type-script-library)) | `[]` |  | **Script libraries.** The project's libraries (each its own file). |
 
 <a id="content-blockTypes"></a>
 ## blockTypes — Block types
@@ -278,7 +278,7 @@ What a level style is built from, as one item: a trim sheet material, the archit
 | `kits[].trimMaterial` | material id |  |  | **Trim sheet.** The trim sheet material its presets and block faces read. |
 | `kits[].presets` | list of string, id, 1–64 chars, distinct |  |  | **Presets.** Architecture preset graphs (styles for rooms, buildings and runs). |
 | `kits[].blockTypes` | list of string, id, 1–64 chars, distinct |  |  | **Block types.** Block types the block editor's palette offers. |
-| `kits[].pieces` | JSON: `Record<string, KitPiece[]>` ([KitPiece](types-c-m.md#type-kit-piece)) |  |  | **Pieces.** Piece slots: {slot: [{assetId, piece?, weight?}, …]} (1-8 weighted pieces a slot). Standard slots: door, window, wall-override, corner, stairs, railing, roof-edge. |
+| `kits[].pieces` | JSON: `Record<string, KitPiece[]>` ([KitPiece](types-c-l.md#type-kit-piece)) |  |  | **Pieces.** Piece slots: {slot: [{assetId, piece?, weight?}, …]} (1-8 weighted pieces a slot). Standard slots: door, window, wall-override, corner, stairs, railing, roof-edge. |
 
 <a id="content-voxelKits"></a>
 ## voxelKits — Voxel kits
@@ -327,7 +327,7 @@ What grows on voxel materials: a dressing is an ordered list of species entries 
 | `dressings[].species[].yaw` | number |  | 0 – 360, step 1, deg | **Yaw.** A random turn about up, 0 to this many degrees (absent: 360). |
 | `dressings[].species[].align` | number |  | 0 – 1, step 0.05 | **Align.** 0 upright, 1 along the ground's normal (absent: 0). |
 | `dressings[].species[].seed` | int |  | step 1 | **Seed.** Picks the entry's jitter, sizes and turns, with its place in the list (absent: 0). |
-| `dressings[].species[].conditions` | JSON: `DressingConditions` ([DressingConditions](types-c-m.md#type-dressing-conditions)) |  |  | **Conditions.** Where it grows, each left out meaning any: {material?: [voxel ids], role?: [terrain \| wall \| floor \| roof \| foundation \| stair \| pillar], slope?: range in degrees (0-90), height?: range in metres, sky?: true (open sky only) \| false (under cover only), wetness?: range 0-7, waterDepth?: range in metres of liquid standing on the surface (0: dry), materialEdge?: range in metres to the nearest surface of another material, construction?: range in metres to the nearest built cell (both distances 0-8: 8 also means none nearer), noise?: range 0-1 over value noise with {scale (metres, 0.01-100000), seed?}}. A range is {min?, max?, fade?}: 1 inside, fading to 0 over fade past an end; a species grows at the product of its conditions as a share of its density. |
+| `dressings[].species[].conditions` | JSON: `DressingConditions` ([DressingConditions](types-c-l.md#type-dressing-conditions)) |  |  | **Conditions.** Where it grows, each left out meaning any: {material?: [voxel ids], role?: [terrain \| wall \| floor \| roof \| foundation \| stair \| pillar], slope?: range in degrees (0-90), height?: range in metres, sky?: true (open sky only) \| false (under cover only), wetness?: range 0-7, waterDepth?: range in metres of liquid standing on the surface (0: dry), materialEdge?: range in metres to the nearest surface of another material, construction?: range in metres to the nearest built cell (both distances 0-8: 8 also means none nearer), noise?: range 0-1 over value noise with {scale (metres, 0.01-100000), seed?}}. A range is {min?, max?, fade?}: 1 inside, fading to 0 over fade past an end; a species grows at the product of its conditions as a share of its density. |
 
 <a id="content-materialProfiles"></a>
 ## materialProfiles — Physical profiles

@@ -117,7 +117,7 @@ Walls, mouldings, floors, vaults, roofs and repeated pieces generated at load fr
 | `decalLayers` | int | `255` | 0 – 255, step 1 | **Decal layers.** The decal layers projected decals mark it in: a decal marks it when their layers share one (none: no projected decal marks it). Absent: every layer. (stored only when not the default; scripts read) |
 | `furnishing` | string, id, 1–64 chars |  |  | **Furnishing set.** The furnishing set (a furnishing-set graph, or an engine starter such as starter-furnishing) that furnishes its rooms drawn on their own that name none; absent: the block layer's. A room is furnished by its room type. (scripts read; format id) |
 | `kitId` | kit id |  |  | **Kit.** The kit its rooms and buildings are styled from: the editor offers its presets and pieces. Editor-side: outlines name their presets and openings their models themselves. (scripts read) |
-| `scatter` | JSON: `ScatterRule[]` ([ScatterRule](types-m-s.md#type-scatter-rule)) |  |  | **Ground cover.** Cover rules ({cover: true, …}, the scatter rule format) on its floors (flat fills facing up), made near the camera (the Ground cover panel). (written by a tool; scripts read) |
+| `scatter` | JSON: `ScatterRule[]` ([ScatterRule](types-l-s.md#type-scatter-rule)) |  |  | **Ground cover.** Cover rules ({cover: true, …}, the scatter rule format) on its floors (flat fills facing up), made near the camera (the Ground cover panel). (written by a tool; scripts read) |
 | `baked` | string, sha256, 64 chars |  |  | **Shipped meshes.** SHA-256 of the generated meshes an export shipped (written by the export). (written by a tool; scripts read; format sha256) |
 
 <a id="component-voxelWorld"></a>
@@ -181,7 +181,7 @@ A building that writes its own grid of a voxel world: change a field and the bac
 |---|---|---|---|---|
 | `world` | string, id, 1–64 chars |  |  | **World.** The voxel world it is built in (a voxelWorld object of this scene names it). (required; written by a tool; format id) |
 | `grid` | int |  | 1 – 4294967295, step 1 | **Grid.** Its own grid of the world (given by the backend when the structure is made; its files are voxels/<world>/grid-<id>/). (required; written by a tool) |
-| `footprint` | JSON: `FootprintPolygon[]` ([FootprintPolygon](types-c-m.md#type-footprint-polygon)) |  |  | **Footprint.** Polygons [{id, points: [[x, z], …]}] with right-angled corners in cells; a second polygon makes an L, a T or a wing. (required) |
+| `footprint` | JSON: `FootprintPolygon[]` ([FootprintPolygon](types-c-l.md#type-footprint-polygon)) |  |  | **Footprint.** Polygons [{id, points: [[x, z], …]}] with right-angled corners in cells; a second polygon makes an L, a T or a wing. (required) |
 | `storeys` | int | `1` | ≥ 1, step 1 | **Storeys.** Floors stacked on the ground floor. (required) |
 | `storeyHeight` | int | `6` | ≥ 2, step 1 | **Storey height.** Cells a storey, its floor slab included (6 = 3 m: a 2.5 m room under a floor). (required) |
 | `foundationDepth` | int | `2` | ≥ 0, step 1 | **Foundation depth.** Cells of foundation below the ground floor (the building leaves the ground alone: dig or fill the site). (required) |

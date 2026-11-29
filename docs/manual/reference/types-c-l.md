@@ -1,8 +1,38 @@
-# Types (CreateEntityArgs to MATERIAL_PARAMETER_TYPES)
+# Types (CopyEdit to LightingBake)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-copy-edit"></a>
+### CopyEdit
+
+Declared in `packages/voxel/src/edit-command.ts`.
+
+```ts
+/**
+ * A box of cells copied to another place of the same grid (edit-copy.ts):
+ * every source cell is read before the first write, so boxes that overlap
+ * are exact. The box is turned by `turn` quarter turns about the vertical,
+ * then mirrored across its own middle (`mirror`), by index arithmetic; `to`
+ * is the cell the turned box's min corner lands on. `move` leaves the
+ * source cells air (those the copy does not write over); `skipAir` writes
+ * nothing where the source holds air. Defaults (turn 0, no mirror, false)
+ * are left out of the canonical form, so one copy has one payload.
+ */
+interface CopyEdit extends EditBase {
+  readonly v: 4;
+  readonly kind: 'copy';
+  /** The source cells, both corners inclusive. */
+  readonly min: readonly [number, number, number];
+  readonly max: readonly [number, number, number];
+  readonly to: readonly [number, number, number];
+  readonly turn?: 1 | 2 | 3;
+  readonly mirror?: 'x' | 'z';
+  readonly move?: true;
+  readonly skipAir?: true;
+}
+```
 
 <a id="type-create-entity-args"></a>
 ### CreateEntityArgs
@@ -515,7 +545,7 @@ Declared in `packages/voxel/src/edit-command.ts`.
 
 ```ts
 /** A version this build reads. */
-type EditVersion = 2 | 3;
+type EditVersion = 2 | 3 | 4;
 ```
 
 <a id="type-edit-voxel"></a>
@@ -875,7 +905,7 @@ Declared in `packages/voxel/src/edit-command.ts`.
  * the media it reaches instead.
  */
 interface FloodEdit extends EditBase {
-  readonly v: 3;
+  readonly v: 3 | 4;
   readonly kind: 'flood';
   /** The cell the fill starts from (above the level: from the level's row in its column). */
   readonly seed: readonly [number, number, number];
@@ -1612,68 +1642,4 @@ interface LightingBake {
   /** The saved live lighting (absent: a bake of the earlier bakers). */
   surface?: SurfaceBake;
 }
-```
-
-<a id="type-lighting-entry"></a>
-### LightingEntry
-
-Declared in `packages/project-model/src/lighting.ts`.
-
-```ts
-interface LightingEntry {
-  entityId: string;
-  /**
-   * A block layer's chunk [cx, cz]: the entry is that chunk's lightmap (the
-   * entity is the layer). Its UV1 is the chunk's lightmap layout
-   * (`chunkLightmapLayout`), and `layout` is that layout's digest at bake
-   * time: a chunk whose geometry changed since is drawn without it.
-   */
-  chunk?: [number, number];
-  layout?: string;
-  /** Index into `atlases`. */
-  atlas: number;
-  /**
-   * UV1 → atlas: `uv * [sx, sy] + [ox, oy]` (the object's UV1 bounding box
-   * onto its rectangle, so a piece using part of a shared UV1 atlas scales up).
-   */
-  scaleOffset: [number, number, number, number];
-}
-```
-
-<a id="type-lighting-tier"></a>
-### LightingTier
-
-Declared in `packages/project-model/src/quality-levels.ts`.
-
-```ts
-type LightingTier = (typeof LIGHTING_TIERS)[number];
-```
-
-<a id="type-loadable-item-ref"></a>
-### LoadableItemRef
-
-Declared in `packages/commands/src/loadable-ops.ts`.
-
-```ts
-/** An asset or a resource, by kind and id. */
-interface LoadableItemRef {
-  kind: string;
-  id: string;
-}
-```
-
-<a id="type-material-parameter-types"></a>
-### MATERIAL_PARAMETER_TYPES
-
-Declared in `packages/project-model/src/material-graph-kinds.ts`.
-
-```ts
-/**
- * The types an exposed material parameter may have (`color` is a vec3 edited
- * as a colour). `data` is a small grid of RGBA8 cells (at most
- * {@link MATERIAL_DATA_MAX} × {@link MATERIAL_DATA_MAX}) that scripts write
- * per object at run time and Sample data nodes read — appended last so every
- * existing list keeps its order.
- */
-const MATERIAL_PARAMETER_TYPES: readonly ["float", "vec2", "vec3", "vec4", "color", "texture", "data"];
 ```

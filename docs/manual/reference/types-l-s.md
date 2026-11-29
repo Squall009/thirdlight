@@ -1,8 +1,72 @@
-# Types (MATERIAL_SHADERS to SetTagsArgs)
+# Types (LightingEntry to SetBehaviorPropertiesArgs)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-lighting-entry"></a>
+### LightingEntry
+
+Declared in `packages/project-model/src/lighting.ts`.
+
+```ts
+interface LightingEntry {
+  entityId: string;
+  /**
+   * A block layer's chunk [cx, cz]: the entry is that chunk's lightmap (the
+   * entity is the layer). Its UV1 is the chunk's lightmap layout
+   * (`chunkLightmapLayout`), and `layout` is that layout's digest at bake
+   * time: a chunk whose geometry changed since is drawn without it.
+   */
+  chunk?: [number, number];
+  layout?: string;
+  /** Index into `atlases`. */
+  atlas: number;
+  /**
+   * UV1 → atlas: `uv * [sx, sy] + [ox, oy]` (the object's UV1 bounding box
+   * onto its rectangle, so a piece using part of a shared UV1 atlas scales up).
+   */
+  scaleOffset: [number, number, number, number];
+}
+```
+
+<a id="type-lighting-tier"></a>
+### LightingTier
+
+Declared in `packages/project-model/src/quality-levels.ts`.
+
+```ts
+type LightingTier = (typeof LIGHTING_TIERS)[number];
+```
+
+<a id="type-loadable-item-ref"></a>
+### LoadableItemRef
+
+Declared in `packages/commands/src/loadable-ops.ts`.
+
+```ts
+/** An asset or a resource, by kind and id. */
+interface LoadableItemRef {
+  kind: string;
+  id: string;
+}
+```
+
+<a id="type-material-parameter-types"></a>
+### MATERIAL_PARAMETER_TYPES
+
+Declared in `packages/project-model/src/material-graph-kinds.ts`.
+
+```ts
+/**
+ * The types an exposed material parameter may have (`color` is a vec3 edited
+ * as a colour). `data` is a small grid of RGBA8 cells (at most
+ * {@link MATERIAL_DATA_MAX} × {@link MATERIAL_DATA_MAX}) that scripts write
+ * per object at run time and Sample data nodes read — appended last so every
+ * existing list keeps its order.
+ */
+const MATERIAL_PARAMETER_TYPES: readonly ["float", "vec2", "vec3", "vec4", "color", "texture", "data"];
+```
 
 <a id="type-material-shaders"></a>
 ### MATERIAL_SHADERS
@@ -1477,92 +1541,5 @@ interface SetBehaviorPropertiesArgs {
   behaviorId: string | null;
   /** Partial map of declared keys; omitted keys take their declaration default. */
   values?: Record<string, PropertyValue>;
-}
-```
-
-<a id="type-set-component-args"></a>
-### SetComponentArgs
-
-Declared in `packages/commands/src/types.ts`.
-
-```ts
-/** `setComponent` args. */
-interface SetComponentArgs {
-  entityId: string;
-  component: OwnedComponent;
-  /** Non-empty partial object of that component's fields; `null` removes an
-   *  add-capable component (the collider/controller pair and the six v3 ones) and is
-   *  never a removal for `box`/`camera`/`model`. */
-  value: Record<string, unknown> | null;
-  /**
-   * More objects that take the same `value` (each merged into its own
-   * component, as `entityId`'s is), in the same transaction: one revision,
-   * one undo — an edit of a multi-selection. Distinct, without `entityId`.
-   */
-  entityIds?: string[];
-  /**
-   * With `entityIds`: each further object's own partial value, in the same
-   * order (absent: `value` for each) — a field edited on a multi-selection
-   * whose other parts differ per object (one decal's width among sizes).
-   */
-  values?: Record<string, unknown>[];
-}
-```
-
-<a id="type-set-edit"></a>
-### SetEdit
-
-Declared in `packages/voxel/src/edit-command.ts`.
-
-```ts
-/** Cells set exactly (the runtime's set: one command per gameplay action). */
-interface SetEdit extends EditBase {
-  readonly kind: 'set';
-  /** Cells, x y z flat, integers. */
-  readonly cells: readonly number[];
-  readonly voxel: SetVoxel;
-}
-```
-
-<a id="type-set-labels-args"></a>
-### SetLabelsArgs
-
-Declared in `packages/commands/src/loadable-ops.ts`.
-
-```ts
-/** `setLabels` args: labels added to and removed from every item named. */
-interface SetLabelsArgs {
-  items: LoadableItemRef[];
-  add?: string[];
-  remove?: string[];
-}
-```
-
-<a id="type-set-settings-args"></a>
-### SetSettingsArgs
-
-Declared in `packages/commands/src/types.ts`.
-
-```ts
-/** `setSettings` args. */
-interface SetSettingsArgs {
-  /** Non-empty partial map over the declared keys. */
-  settings: SettingsMap;
-}
-```
-
-<a id="type-set-tags-args"></a>
-### SetTagsArgs
-
-Declared in `packages/commands/src/types.ts`.
-
-```ts
-/**
- * `setTags`: the whole tag registry. An entry with `bit` keeps
- * that bit (a rename keeps the bit); an entry without one gets the lowest
- * free bit. A tag an entity still carries cannot be left out.
- */
-interface SetTagsArgs {
-  tags: { bit?: number; name: string }[];
 }
 ```

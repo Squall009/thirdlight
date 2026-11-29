@@ -171,7 +171,7 @@ Each names its foundation (`voxel-engine.md` §6).
 | 47c.1 | done 2026-11-29: `createVoxelWorld` (C1) on the one route via the undo line (workspace `voxel-world-create.ts`, a `world` line entry); empty or flat start, engine storage; undo removes the folder (`world_in_use` guard), redo same bytes; Inspector New world…; tool docs, `op.createVoxelWorld`, spec C1. 4 × 4 km flat: 256 files, 2.27 MB. No check of its own (47c.2's). Results §9 |
 | 47c.2 | done 2026-11-29: `queryVoxels` (MCP `tl_content_query target="voxels"`): worlds listed; cells and surfaces at points (structure first, overlay composed, surface fields), top heights (cap 1,024), plants by tile; backend's open worlds, new module `voxel-world-query.ts`. Guide `guides/voxel-world-agent.md`, its 26 steps run as written over MCP. 47c.1+2 check green (287 s). Results §9 |
 | 47c.3 | done 2026-11-29: the editor forwards each change of a world Play streams (bridge `tl.voxels.changed`; Play reports `tl.voxels.streams`); Play's ports read the named chunks and grids' chunks again (`RangeWorld.follow`, shared with the Scene view); a save reads re-reading bases from the files; Play's plants by tile in reach (`PlantTileReader`). D459 fixed, D864 opened. Results §9 |
-| 47c.4 | not started |
+| 47c.4 | done 2026-11-29: edit command v4, `copy` (C2: box, to, turn, mirror, move, skipAir; one grid, source read first, index arithmetic, authored cells only, bodies follow, both boxes' chunks bound it, undo per chunk; `edit-copy.ts`); world mode Select rail (box, Ctrl+C/X/V ghost, R, M, one command a click), unverified in the real editor; MCP docs; spec C2. Results §9 |
 | 47c.5 | not started |
 | 47c.6 | not started |
 | 47c.7 | not started |
@@ -304,6 +304,31 @@ Each names its foundation (`voxel-engine.md` §6).
   5. **A save during a re-read**: `saveChunks` reads from the files the base of each changed chunk whose new content
      has not landed, so its base hashes are the files' at the save. A game's own edit of a chunk while that chunk is
      being read again drops the read (the streamer's edit-version rule), leaving its old base: D864, left open.
+
+- **2026-11-29 — 47c.4, defaults chosen, owner to confirm** (item agent):
+  1. **The turn's sense and the mirror's order**: a quarter turn is counter-clockwise seen from above (+y up), the
+     sense of a positive yaw and of block layers' copy ((x, z) → (z, W − 1 − x)); the mirror is taken after the turn,
+     in the turned box; `to` is the turned box's min corner. With `move` and `skipAir` both, a destination cell over the
+     source whose source is air is left air (the source is cleared first, as block layers' move).
+  2. **The work bound counts the cells read too**: the chunks counted against `over_budget` and loaded first are the
+     union of the source box's and the destination box's (a copy 4 km away is two sets, never the box round them), so
+     a copy reads at most as many chunks as a stroke may write.
+  3. **A moving copy answers `boxes`** (its destination and its source, apart) beside `box` (the box round both, as
+     the spec says of `box`), in the answer and the world's in-memory history only (nothing stored): the water and
+     fog bodies' follow and the large plants' tiles read the two boxes, not the kilometres between them. The runtime's
+     walk-graph chunks after a game's edit read them the same way.
+  4. **Every stroke the editor writes is now `v: 4`** (the build writes `VOXEL_EDIT_VERSION`); the stroke tests that
+     named `v: 3` were moved to 4. MCP's examples with `v: 2` and `v: 3` still read as before.
+  5. **The Select rail's box and paste**: a drag lays the columns dragged over, from the panel's **Under** (2 m) below
+     the lower cell dragged on to its **Over** (6 m) above the higher; a paste's ghost has its footprint's middle on
+     the cursor's column and the row it was boxed on at the cursor's row (ground copied from a surface lands on the
+     surface pasted on); after a copy the paste stays for more clicks, after a cut the held box goes (its cells are
+     air). **M toggles a mirror across x only** (with R that reaches all eight orientations; `mirror: "z"` is MCP's).
+     R and M are the rail's only while a paste is in hand, so 47c.5's M for the map does not meet them elsewhere.
+  6. **The reference's type pages were renamed by the generator** (the two new types moved its page splits:
+     `types-c-m.md` → `types-c-l.md`, `types-m-s.md` → `types-l-s.md`); the nine manual links to them were pointed at
+     the pages now holding their anchors.
+  Nothing stored beyond C2. Cut order (§7) not needed: the Select rail's mirror and move are built.
 
 ## 9. Results
 
@@ -475,6 +500,52 @@ Each names its foundation (`voxel-engine.md` §6).
   behaviour generators changed nothing), `npm run build`, `npm run lint`, `node tools/check-docs.mjs` green by hand;
   `tools/gate.sh check` GREEN in 284 s at 52985982 (build 26 s, lint 10 s, fast unit 1,014 files 222 s, boot 5 of 5,
   Play started and stopped; log `gate-check-20261129-190437`).
+
+
+### 47c.4
+
+- **Built** (C2 exactly, nothing else stored): voxel `edit-command.ts` v4 (`VOXEL_EDIT_VERSION` 3 → 4, reads 2, 3, 4;
+  `CopyEdit`, its canonical form leaving the defaults out), `edit-copy.ts` (`copyBoxes`, `copySourceOffset`,
+  `copyValues`: the whole source read into a snapshot before the first write, the map back affine in the offsets),
+  `edit-apply.ts` (the copy's plan: written boxes, touched = both boxes' chunks for the bound, the loaded check and
+  `editChunks`; cells visited per chunk in local-index order, undo per chunk by `beforeOf`, delta or image;
+  `editBoxes`). Workspace: a world-grid copy's bodies follow per box; a moving copy answers `boxes` (answer and
+  history only), which the plants' follow-up reads (`structure-commands.ts`). Runtime: the walk-graph chunks of an
+  edit per box. Editor: `session/voxel-select.ts` (box, paste place, the command), `viewport/voxel-select-gesture.ts`
+  (owned by the brush tool, as the fill and plants gestures; `Viewport` keeps 108 members: one line in its
+  `voxelWorlds` object, `selectAction`), the brush tool's arming, keys and mark, `useVoxelBrush`'s `select` state, the
+  world mode's **Select** rail (Box, Under, Over, Copy, Cut, Paste, Turn, Mirror, Skip air). MCP: `tool-docs.ts`
+  (`editVoxels`: the copy's fields, turn sense, one grid, authored cells, bound; the answer's `boxes`); the reference
+  regenerated. Spec: §3.3 *Stroke command v4*, R57's row; `format-versions.md`'s edit command row. Manual:
+  `features/voxel-worlds.md` (Edits: copy and paste), `features/world-editor.md` (Select: copy and paste, the API
+  table). `voxel-engine.md` §2 Edits and §6 row 8.
+- **Tests** (unit; `npx vitest run <file>`):
+  - `packages/voxel/src/edit-copy.test.ts` (8): one quarter turn against cells worked out by hand, and every turn × no
+    mirror / x / z against the box turned forward by a separate arithmetic; a half turn equals a mirror on x then z;
+    a move 3 cells onto its own box across a chunk edge (exact, the rest air, 52 cells, an undo entry for each of the two
+    chunks); `skipAir` with and without, and with `move`; the bound over two boxes 4 km apart (fits two chunks' worth,
+    refused one byte under; 14 × 14 chunks apart refused, overlapping 210 taken; an unloaded source chunk refuses
+    before any write); undo gives the chunks' bytes back, redo and a second store give the copy's; the canonical form
+    (defaults dropped, v3 refuses `copy`, bad fields, v2 and v3 read as before). Broken on purpose (the turn taken
+    back the wrong way) the two turn tests fail.
+  - `tests/integration/voxel-world/voxel-copy.test.ts` (4, about 9 s; a real backend over HTTP, a world with a pit,
+    a water body and a stamped rock): a quarter-turned copy's cells on disk, undo gives every file back by hash, redo
+    the copy's; a copy of air onto the pit's bank is followed by the water body in the same stroke (128 cells written)
+    and one undo takes both back; a copy over the rock is `no_change` (its cells are the overlay's) and a move writes no
+    `props/` file, answers its two `boxes`, and leaves no prop cell at the far end; a copy past the bound is
+    `over_budget` with nothing written.
+  - `packages/editor/src/viewport/voxel-select-tool.test.ts` (5, a fake pick as `voxel-brush-tool.test.ts`): a drag
+    and the keys send nothing; Copy, Paste and a click send one `copy` (the box, the ghost's `to`); R and M send the
+    turn and mirror; Cut then Paste one `copy` with `move` (and the panel's `skipAir`), then nothing held; on a
+    structure's grid the grid's command, a paste on the world refused with nothing sent, a grid of no structure left
+    to the view; Copy with no box said; Esc's order; a refused paste said; Navigate takes no press.
+  - Moved to the written version: `edit-strokes.test.ts`, `voxel-brush.test.ts`, `voxel-fill.test.ts`,
+    `voxel-brush-tool.test.ts`, `voxel-fill-tool.test.ts` (`v: 3` → `v: 4`, what the build writes).
+- **Unverified in the real editor**: the Select rail was driven only with a fake pick (the gestures and their
+  commands); the box's lines and the ghost drawn in the Scene view, the ghost following the cursor, the keys reaching
+  the tool through the edit mode's key map, and a paste on a turned structure's grid have not been seen (the picture
+  for the editor comes later in the phase).
+- **Check**: CHECK_LINE
 
 ## 10. Questions (at most five; each default stands if not answered)
 

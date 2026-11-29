@@ -1,8 +1,60 @@
-# Types (VoxelKitDamage to WindOctave)
+# Types (VoxelGasLook to WindOctave)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-voxel-gas-look"></a>
+### VoxelGasLook
+
+Declared in `packages/project-model/src/voxel-materials.ts`.
+
+```ts
+/** A gas's plain look: its colour, and the density per metre a cell at full density (shape 15) holds. */
+interface VoxelGasLook {
+  /** "#rrggbb", lower case (absent: {@link VOXEL_MATERIAL_LIMITS.gasColorDefault}). */
+  color?: string;
+  /** Per metre, 0–{@link VOXEL_MATERIAL_LIMITS.gasDensityMax} (absent: {@link VOXEL_MATERIAL_LIMITS.gasDensityDefault}). */
+  density?: number;
+}
+```
+
+<a id="type-voxel-kit"></a>
+### VoxelKit
+
+Declared in `packages/project-model/src/voxel-kit.ts`.
+
+```ts
+interface VoxelKit {
+  kitFormat: typeof VOXEL_KIT_FORMAT;
+  voxelKitId: string;
+  name: string;
+  /** The kit's own revision (a positive integer the author moves). */
+  version: number;
+  /** The material type the kit dresses (an id; the material model names the types). */
+  materialType: string;
+  /** Test binding: the voxel material ids this kit applies to (ascending, each once; absent: none). */
+  materials?: number[];
+  /** Slot (case id) → its meshes (an empty kit is valid: every edge stays a plain voxel edge). */
+  slots: Record<string, VoxelKitSlot>;
+  /** How far every piece moves into the solid and twists, a scale of the engine's stagger (0–{@link VOXEL_KIT_LIMITS.jitterMax}; absent: 1). */
+  jitter?: number;
+  /** The named trim layout the pieces' UVs follow (absent: none, or the kit's own `sheetLayout`). */
+  trimLayout?: string;
+  /**
+   * The layout of the kit's own sheet (instead of a named `trimLayout`): its side and density and its regions
+   * (field, strip, profiled strip, cap), so its strips get world-anchored U and the trim checks. Voxel faces keep
+   * the 4 × 4 m tiling textures whatever a kit declares.
+   */
+  sheetLayout?: VoxelKitSheetLayout;
+  /** Its damage stages and crack texture (absent: the engine's). */
+  damage?: VoxelKitDamage;
+  /** Its roofs fill the wall tops under them up to their underside (absent: false, the walls keep their steps). */
+  wallTopFill?: boolean;
+  /** The game's own data for the whole kit, never read by the engine. */
+  gameData?: VoxelKitJson;
+}
+```
 
 <a id="type-voxel-kit-damage"></a>
 ### VoxelKitDamage

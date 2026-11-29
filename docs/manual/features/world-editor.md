@@ -1,4 +1,4 @@
-# The world editor: sculpt, paint, fill, read the rules and place the plants of a voxel world
+# The world editor: sculpt, paint, fill, read the rules, place the plants and copy cells of a voxel world
 
 The world editor is the edit mode of a voxel world's ground. It works on the
 live Scene view, in the same frame as every other editor (the header with
@@ -11,8 +11,8 @@ step of the project's undo (Ctrl+Z takes a stroke back, Ctrl+Shift+Z puts it
 back). A water body and a spline made here are one object each, made by the
 command that makes any object, and one undo step too.
 
-The rail has six parts: **Sculpt**, **Paint**, **Fill**, **Splines**,
-**Rules** and **Plants**. Fog has a page of its own ([Fog](fog.md)), and so has what grows
+The rail has seven parts: **Sculpt**, **Paint**, **Fill**, **Splines**,
+**Rules**, **Plants** and **Select**. Fog has a page of its own ([Fog](fog.md)), and so has what grows
 on the ground ([Dressing](dressing.md)).
 
 ## Opening it
@@ -244,6 +244,33 @@ A hand edit is kept when the ground elsewhere is repainted or the rules
 change; one whose plant the rules no longer grow is kept and reported, and
 stands again if the ground is put back.
 
+## Select: copy and paste
+
+The Select rail copies a box of cells to another place: a piece of a hill,
+a ruin, a wall. Each paste is one `copy` command
+([Copy and paste](voxel-worlds.md#edits-editvoxels)) and one undo step.
+
+- **Box**: drag over the world's ground (or over a building's cells) to box
+  them. The box covers the columns dragged over, from **Under** below the
+  cells dragged on (so the ground under a surface goes with it) to **Over**
+  above them. The column shows its size.
+- **Copy** (Ctrl+C) holds the box; **Cut** (Ctrl+X) holds it to move.
+- **Paste** (Ctrl+V) shows the held box as a ghost under the cursor: its
+  middle on the cursor's column, the row it was boxed on at the row under
+  the cursor. **R** turns it a quarter, **M** mirrors it. A click pastes it
+  there. After a copy the paste stays for more clicks; after a cut the
+  cells are moved (what was left behind is air) and the box is let go.
+- **Skip air**: only the box's solid, liquid and fog cells are pasted, so
+  what stands where the box held air stays. **Air too** (the default)
+  pastes the box whole.
+- Esc drops a drag, then the paste, then the box.
+
+A box laid on the world pastes on the world, one laid on a building on that
+building's own grid: a copy stays in one grid. The editor holds the box,
+never its cells, and nothing is kept when the editor closes. Stamped props
+and large plants are not copied (they follow their objects and their
+rules); a water or fog body the paste reaches fills again in the same step.
+
 ## The same edits through the API
 
 Every tool sends an ordinary command, which an agent sends with
@@ -263,6 +290,7 @@ cells, its `points` are x, y, z triples.
 | Water | `createEntity` of an object with `waterBody: {world, level, material}` at the point |
 | Fog body | `createEntity` of an object with `fogBody: {world, size, material, density, fade}` at the box's bottom centre: [Fog](fog.md#a-fog-body-a-box-of-fog) |
 | Road, Path, River | `createEntity` of an object with a `spline` whose `voxels` section is set |
+| Select: a paste | `{"v": 4, "grid": 0, "kind": "copy", "min": [x, y, z], "max": [x, y, z], "to": [x, y, z], "turn": 1, "mirror": "x", "move": true, "skipAir": true}` (all but the box and `to` optional) |
 
 Each is wrapped as `{"op": "editVoxels", "args": {"world": "<world>",
 "command": {…}}}`. One command is one undo step (`tl_command` `undo`).
@@ -270,6 +298,8 @@ Each is wrapped as `{"op": "editVoxels", "args": {"world": "<world>",
 ## Limits to know
 
 - The ground changes at the release, not under the pointer while you drag.
+- A paste's ghost is a box's outline: the cells show once the paste is
+  applied.
 - Fog has a plain look for now: one flat colour, unlit, near the camera
   only ([How fog looks](#how-fog-looks)).
 - Wetness cannot be painted alone: a Paint stroke always writes its material

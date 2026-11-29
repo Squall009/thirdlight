@@ -96,7 +96,7 @@ in this browser; every setting and key is on one page:
 as one command when you release.
 
 **API:** [`editTerrain`](../reference/ops-detail.md#op-editTerrain)
-([`EditTerrainArgs`](../reference/types-c-m.md#type-edit-terrain-args)),
+([`EditTerrainArgs`](../reference/types-c-l.md#type-edit-terrain-args)),
 points in world metres:
 
 ```json
@@ -159,7 +159,7 @@ camera while the game runs (a whole field of grass in wind:
 [Grow a meadow](meadow.md)).
 
 **API:** `editTerrain` kind `bake` with `scatter`
-([`ScatterRule`](../reference/types-m-s.md#type-scatter-rule)):
+([`ScatterRule`](../reference/types-l-s.md#type-scatter-rule)):
 
 ```json
 {"entityId": "<terrain>", "kind": "bake", "scatter": [

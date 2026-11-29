@@ -78,7 +78,7 @@ Conversations: node graphs of lines (speaker, expression, text, voice clip), cho
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `dialogues` | list of JSON: `DialogueDocument` ([DialogueDocument](types-c-m.md#type-dialogue-document)) | `[]` |  | **Dialogues.** The project's conversations (each its own file). |
+| `dialogues` | list of JSON: `DialogueDocument` ([DialogueDocument](types-c-l.md#type-dialogue-document)) | `[]` |  | **Dialogues.** The project's conversations (each its own file). |
 
 <a id="content-speakers"></a>
 ## speakers — Speakers
@@ -90,7 +90,7 @@ Who speaks in conversations: name, name-plate colour, portraits per expression, 
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `speakers` | list of JSON: `DialogueSpeaker` ([DialogueSpeaker](types-c-m.md#type-dialogue-speaker)) | `[]` |  | **Speakers.** The project's speakers. |
+| `speakers` | list of JSON: `DialogueSpeaker` ([DialogueSpeaker](types-c-l.md#type-dialogue-speaker)) | `[]` |  | **Speakers.** The project's speakers. |
 
 <a id="content-dialogueSettings"></a>
 ## dialogueSettings — Dialogue settings
@@ -102,7 +102,7 @@ Text speed, auto-advance and its delay, the music/SFX duck under a voice, the ba
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `value` | JSON: `DialogueSettings` ([DialogueSettings](types-c-m.md#type-dialogue-settings)) |  |  | **Dialogue settings.** { textSpeed? (chars/s, 0 instant), autoAdvance?, autoDelay? (s), duck? (0–1), backlog? (1–100), document? (uiDocumentId), theme? (uiThemeId), voiceMaxLateMs? (ms a voice whose file is not loaded may still start late; 1000) }. (written by a tool) |
+| `value` | JSON: `DialogueSettings` ([DialogueSettings](types-c-l.md#type-dialogue-settings)) |  |  | **Dialogue settings.** { textSpeed? (chars/s, 0 instant), autoAdvance?, autoDelay? (s), duck? (0–1), backlog? (1–100), document? (uiDocumentId), theme? (uiThemeId), voiceMaxLateMs? (ms a voice whose file is not loaded may still start late; 1000) }. (written by a tool) |
 
 <a id="content-timelines"></a>
 ## timelines — Timelines
@@ -126,7 +126,7 @@ Standalone node graphs, edited in the graph editor.
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `graphs` | list of JSON: `GraphDocument` ([GraphDocument](types-c-m.md#type-graph-document)) | `[]` |  | **Graphs.** The project's graphs (each its own file). |
+| `graphs` | list of JSON: `GraphDocument` ([GraphDocument](types-c-l.md#type-graph-document)) | `[]` |  | **Graphs.** The project's graphs (each its own file). |
 
 <a id="content-tags"></a>
 ## tags — Tags
@@ -392,4 +392,4 @@ Each scene's saved lighting (written by the lighting bake).
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `lighting` | map scene id → JSON: `LightingBake` ([LightingBake](types-c-m.md#type-lighting-bake)) |  |  | **Baked lighting.** Scene → its bake. (written by a tool) |
+| `lighting` | map scene id → JSON: `LightingBake` ([LightingBake](types-c-l.md#type-lighting-bake)) |  |  | **Baked lighting.** Scene → its bake. (written by a tool) |

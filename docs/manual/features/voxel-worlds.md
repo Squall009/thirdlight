@@ -528,12 +528,13 @@ and MCP (`tl_command`) send alike:
   `{world, command}` applies one **stroke**: a brush drag (`brush`: a
   sphere, box or cylinder through one or more points, to `place`, `add`,
   `dig` or `paint`, or to `smooth` or `flatten` what is there), a box
-  `fill`, a `stamp`, a `flood` (a liquid or a gas filled to a level), or
-  exact cells (`set`, `dig`). The command format:
+  `fill`, a `stamp`, a `flood` (a liquid or a gas filled to a level), a
+  `copy` of a box of cells to another place (below), or exact cells
+  (`set`, `dig`). The command format:
   [`VoxelEditCommand`](../reference/types-s-v.md#type-voxel-edit-command).
   **Positions here are cells (0.5 m), not metres.** A command names its
-  format version: `"v": 3` for everything on this page; `"v": 2` commands
-  written before the flood and the two brush modes are read as before.
+  format version: `"v": 4` for everything on this page (`"v": 3` for all
+  but `copy`); `"v": 2` and `"v": 3` commands are read as before.
 - `writeKitTestScene` (below) writes the kit test scene as one stroke.
 
 An answer gives the world's new `revision`, the `cells` changed, the
@@ -636,6 +637,26 @@ of a 1 m ball at cell (0, 4, 0):
   left as it is (and reported, marked red in the view) where the spline no
   longer runs. Water bodies round a spline it writes follow in the same
   step. The heightfield `terrain` section of a spline works as before.
+
+- **Copy and paste: a box of cells.** `{"v": 4, "grid": 0, "kind": "copy",
+  "min": [x, y, z], "max": [x, y, z], "to": [x, y, z]}` copies the cells of
+  the box from `min` to `max` (both included) so that the box's min corner
+  lands on `to`, in the same grid (`grid`: the world's 0, or a structure's
+  own; never from one grid or world to another). Options: `"turn": 1`, `2`
+  or `3` quarter turns about up (counter-clockwise seen from above: a cell
+  at (x, z) of a box W cells along x lands at (z, W − 1 − x), and the box's
+  x and z sizes swap), `"mirror": "x"` or `"z"` (across the turned box's
+  middle), `"move": true` (the cells left behind become air: a move), and
+  `"skipAir": true` (the box's air writes nothing, so what stands there
+  stays). Every cell of the box is read before any is written, so a move
+  by a few cells onto its own box is exact. It copies the world's own
+  cells: a stamped prop's cells belong to its object and large plants to
+  their dressing, so neither is copied; a water or fog body the copy
+  reaches follows it in the same step. Nothing is kept between commands:
+  to paste again, send the box again. A copy counts the chunks of both
+  boxes against the one-stroke bound (`over_budget`), however far apart
+  they are. In the editor this is the world editor's
+  [Select rail](world-editor.md#select-copy-and-paste).
 
 - **The world's revision.** A world keeps its own revision, apart from
   the project's: `expectedRevision` is optional on a voxel op, and when

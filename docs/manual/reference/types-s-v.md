@@ -1,8 +1,95 @@
-# Types (SETTINGS_ENGINE_BINDINGS to VoxelKit)
+# Types (SetComponentArgs to VoxelEditCommand)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-set-component-args"></a>
+### SetComponentArgs
+
+Declared in `packages/commands/src/types.ts`.
+
+```ts
+/** `setComponent` args. */
+interface SetComponentArgs {
+  entityId: string;
+  component: OwnedComponent;
+  /** Non-empty partial object of that component's fields; `null` removes an
+   *  add-capable component (the collider/controller pair and the six v3 ones) and is
+   *  never a removal for `box`/`camera`/`model`. */
+  value: Record<string, unknown> | null;
+  /**
+   * More objects that take the same `value` (each merged into its own
+   * component, as `entityId`'s is), in the same transaction: one revision,
+   * one undo — an edit of a multi-selection. Distinct, without `entityId`.
+   */
+  entityIds?: string[];
+  /**
+   * With `entityIds`: each further object's own partial value, in the same
+   * order (absent: `value` for each) — a field edited on a multi-selection
+   * whose other parts differ per object (one decal's width among sizes).
+   */
+  values?: Record<string, unknown>[];
+}
+```
+
+<a id="type-set-edit"></a>
+### SetEdit
+
+Declared in `packages/voxel/src/edit-command.ts`.
+
+```ts
+/** Cells set exactly (the runtime's set: one command per gameplay action). */
+interface SetEdit extends EditBase {
+  readonly kind: 'set';
+  /** Cells, x y z flat, integers. */
+  readonly cells: readonly number[];
+  readonly voxel: SetVoxel;
+}
+```
+
+<a id="type-set-labels-args"></a>
+### SetLabelsArgs
+
+Declared in `packages/commands/src/loadable-ops.ts`.
+
+```ts
+/** `setLabels` args: labels added to and removed from every item named. */
+interface SetLabelsArgs {
+  items: LoadableItemRef[];
+  add?: string[];
+  remove?: string[];
+}
+```
+
+<a id="type-set-settings-args"></a>
+### SetSettingsArgs
+
+Declared in `packages/commands/src/types.ts`.
+
+```ts
+/** `setSettings` args. */
+interface SetSettingsArgs {
+  /** Non-empty partial map over the declared keys. */
+  settings: SettingsMap;
+}
+```
+
+<a id="type-set-tags-args"></a>
+### SetTagsArgs
+
+Declared in `packages/commands/src/types.ts`.
+
+```ts
+/**
+ * `setTags`: the whole tag registry. An entry with `bit` keeps
+ * that bit (a rename keeps the bit); an entry without one gets the lowest
+ * free bit. A tag an entity still carries cannot be left out.
+ */
+interface SetTagsArgs {
+  tags: { bit?: number; name: string }[];
+}
+```
 
 <a id="type-settings-engine-bindings"></a>
 ### SETTINGS_ENGINE_BINDINGS
@@ -1509,57 +1596,5 @@ const VOXEL_TEXTURE_MAPS: readonly ["albedo", "normal", "orm"];
 Declared in `packages/voxel/src/edit-command.ts`.
 
 ```ts
-type VoxelEditCommand = BrushEdit | FillEdit | StampEdit | SetEdit | DigEdit | FloodEdit;
-```
-
-<a id="type-voxel-gas-look"></a>
-### VoxelGasLook
-
-Declared in `packages/project-model/src/voxel-materials.ts`.
-
-```ts
-/** A gas's plain look: its colour, and the density per metre a cell at full density (shape 15) holds. */
-interface VoxelGasLook {
-  /** "#rrggbb", lower case (absent: {@link VOXEL_MATERIAL_LIMITS.gasColorDefault}). */
-  color?: string;
-  /** Per metre, 0–{@link VOXEL_MATERIAL_LIMITS.gasDensityMax} (absent: {@link VOXEL_MATERIAL_LIMITS.gasDensityDefault}). */
-  density?: number;
-}
-```
-
-<a id="type-voxel-kit"></a>
-### VoxelKit
-
-Declared in `packages/project-model/src/voxel-kit.ts`.
-
-```ts
-interface VoxelKit {
-  kitFormat: typeof VOXEL_KIT_FORMAT;
-  voxelKitId: string;
-  name: string;
-  /** The kit's own revision (a positive integer the author moves). */
-  version: number;
-  /** The material type the kit dresses (an id; the material model names the types). */
-  materialType: string;
-  /** Test binding: the voxel material ids this kit applies to (ascending, each once; absent: none). */
-  materials?: number[];
-  /** Slot (case id) → its meshes (an empty kit is valid: every edge stays a plain voxel edge). */
-  slots: Record<string, VoxelKitSlot>;
-  /** How far every piece moves into the solid and twists, a scale of the engine's stagger (0–{@link VOXEL_KIT_LIMITS.jitterMax}; absent: 1). */
-  jitter?: number;
-  /** The named trim layout the pieces' UVs follow (absent: none, or the kit's own `sheetLayout`). */
-  trimLayout?: string;
-  /**
-   * The layout of the kit's own sheet (instead of a named `trimLayout`): its side and density and its regions
-   * (field, strip, profiled strip, cap), so its strips get world-anchored U and the trim checks. Voxel faces keep
-   * the 4 × 4 m tiling textures whatever a kit declares.
-   */
-  sheetLayout?: VoxelKitSheetLayout;
-  /** Its damage stages and crack texture (absent: the engine's). */
-  damage?: VoxelKitDamage;
-  /** Its roofs fill the wall tops under them up to their underside (absent: false, the walls keep their steps). */
-  wallTopFill?: boolean;
-  /** The game's own data for the whole kit, never read by the engine. */
-  gameData?: VoxelKitJson;
-}
+type VoxelEditCommand = BrushEdit | FillEdit | StampEdit | SetEdit | DigEdit | FloodEdit | CopyEdit;
 ```

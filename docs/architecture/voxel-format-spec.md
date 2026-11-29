@@ -880,7 +880,7 @@ file names, sorted, each once), `props` (optional, P3), `grids` and `revision` (
 - an out-of-range value;
 - −0 (normalised to 0).
 
-Common fields: `v: 2`, `grid` (u32; 0 is the world grid), `kind`.
+Common fields: `v: 2`, `grid` (u32; 0 is the world grid), `kind`. (Versions 3 and 4 add to it: below.)
 
 | kind | Fields |
 |---|---|
@@ -1044,6 +1044,44 @@ before; a `v: 2` command is refused both modes and the field. No version step: n
 - **Feeds.** Every change is between air and a gas or of a gas's density, so the answer's parts are the gas part
   alone (§2.2, G6).
 - Neither mode takes `height`; no other mode takes `density`; a `fill` or a `stamp` has neither mode.
+
+#### Stroke command v4: the `copy` kind (C2, owner 2026-11-29 with plan 47c §4; `edit-command.ts`, `edit-copy.ts`, `edit-apply.ts`)
+
+An add-only step: `v: 4` reads every kind of v3 unchanged and adds one kind. **A `v: 2` or `v: 3` command is read
+exactly as before and stays what it is** (both are refused `copy`). A build writes 4 (`VOXEL_EDIT_VERSION`) and reads
+2, 3 and 4 (`VOXEL_EDIT_VERSIONS`); nothing stored holds a command (an undo record is voxels), so there is no upgrade
+step. The undo record, its budget and the answers are v2's.
+
+| kind | Fields |
+|---|---|
+| `copy` | `min`, `max` (the source cells, integer, both inclusive) · `to` [x, y, z] (the integer cell the turned box's min corner lands on) · `turn` (optional; 0–3 quarter turns about the vertical) · `mirror` (optional; `x` or `z`) · `move` (optional; `true`: the source cells left as air after the copy) · `skipAir` (optional; `true`: air in the source writes nothing) |
+
+- **One grid.** Source and destination are cells of the one grid the command names (`grid`: the world's, or a
+  structure's own). A copy between grids, worlds or sessions is not a command: nothing is stored for one (no
+  clipboard; the editor holds the box, an agent sends it).
+- **Canonical form.** The defaults (`turn` 0, no `mirror`, `move` and `skipAir` false) are left out, so one copy has
+  one payload. Refused (`invalid_args`): a box whose max is below its min, a source or a destination past the world's
+  cell bounds (§2.1), a turn outside 0–3, a mirror other than `x` or `z`, an unknown field.
+- **Index arithmetic, deterministic.** A quarter turn is counter-clockwise seen from above (+y up; the sense of a
+  positive yaw, and block layers' copy): a source cell at offset (x, z) of a box W cells along x lands at (z, W − 1 − x),
+  and the box's x and z extents swap; `turn` applies it that many times. The mirror is then taken in the turned box,
+  across its middle on x (x → W′ − 1 − x) or on z. Rows are never turned: y stays y. `to` plus the turned box's
+  extents is the destination box. A cell's voxel is copied whole (the value has no orientation, §2.2). Only integer
+  +, − and × are used.
+- **Read before write.** Every source cell is read before the first write, so boxes that overlap (a move by a few
+  cells) are exact. Each destination cell takes its source cell's value; with `skipAir` a source air cell writes
+  nothing; with `move` every source cell the destination does not write is left air (a destination cell over the
+  source whose source is air and skipped is left air too, as block layers' move clears first).
+- **Authored cells only.** The copy reads and writes the grid's own cells. The prop overlay (P3) is a function of the
+  stamped objects' records and is neither copied nor written; large plants (P6) are their dressing's. A water or fog
+  body whose box or reach the copy's written cells meet follows it in the same step, as for any stroke.
+- **Work bound.** The chunks counted (§3.3, `over_budget`) and that must be loaded are the union of the source box's
+  chunks and the destination box's, not the box round both: a copy 4 km away touches two sets of chunks. Each set is
+  bounded by the box's own chunk count.
+- **Answers.** `box` (`editBounds`) is the cells it can change: the destination's, and with `move` the box round the
+  destination and the source. A moving copy also answers `boxes`, the two apart (`editBoxes`; not stored), which the
+  bodies' and the plants' follow-ups read instead of the box round them.
+- **Undo** is per chunk as every stroke (§3.4): each changed chunk's delta or before-image, whichever is smaller.
 
 ### 3.4 Undo record v2 (`undo-store.ts`; magic `TLVU`) and budget
 
@@ -2103,7 +2141,7 @@ Every R-id from [voxel-format-requirements.md](voxel-format-requirements.md), ma
 | R53 | §1 git | 45.3 repo growth | served (no LFS) |
 | R54 | §3.7 | 45.6 | served |
 | R55 | §1 sizes | 45.3 projection | served (projection; no 10 km world built) |
-| R56, R57 | §3.3, §3.4 | 45.4 | served; room op 47a, copy/paste 47c |
+| R56, R57 | §3.3, §3.4 | 45.4 | served; room op 47a, copy/paste 47c.4 (C2, the `copy` kind of command v4) |
 | R58 | §3.3, §3.6, §3.7 | 45.4–45.6; slice 45.7a (§6) | partly: physics, nav graph and light in 46a/46e |
 | R59, R60 | §3.5 TLVS | 45.4; `edits.test.ts`, `stream.test.ts` (apply on load, mismatch) | served |
 | R61 | — | — | later: 49 (O18) |

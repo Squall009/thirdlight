@@ -89,7 +89,7 @@ Arguments (`args`):
 
 Also `sceneId?: string` (read before validation): The scene every new object goes into. Required unless the items' `parentId`s name objects (all of one scene, which must match a named scene). Missing both: refused with `field_missing` at `/args/sceneId`.
 
-Types: [`CreateEntityArgs`](types-c-m.md#type-create-entity-args).
+Types: [`CreateEntityArgs`](types-c-l.md#type-create-entity-args).
 
 <a id="op-createEntity"></a>
 ## createEntity
@@ -547,7 +547,7 @@ Arguments (`args`):
 { owner: { kind: string; id: string }; ops: GraphOp[] }
 ```
 
-Types: [`GraphOp`](types-c-m.md#type-graph-op).
+Types: [`GraphOp`](types-c-l.md#type-graph-op).
 
 <a id="op-importAssets"></a>
 ## importAssets
@@ -1075,7 +1075,7 @@ Arguments (`args`):
 { dialogue: { dialogueId: string; name: string; graph?: GraphData } }
 ```
 
-Types: [`GraphData`](types-c-m.md#type-graph-data).
+Types: [`GraphData`](types-c-l.md#type-graph-data).
 
 <a id="op-setDialogueSettings"></a>
 ## setDialogueSettings
@@ -1088,7 +1088,7 @@ Arguments (`args`):
 { settings: DialogueSettings | null }
 ```
 
-Types: [`DialogueSettings`](types-c-m.md#type-dialogue-settings).
+Types: [`DialogueSettings`](types-c-l.md#type-dialogue-settings).
 
 <a id="op-setDressing"></a>
 ## setDressing
@@ -1101,7 +1101,7 @@ Arguments (`args`):
 { dressing: DressingDef }
 ```
 
-Types: [`DressingDef`](types-c-m.md#type-dressing-def).
+Types: [`DressingDef`](types-c-l.md#type-dressing-def).
 
 <a id="op-setEffect"></a>
 ## setEffect
@@ -1114,7 +1114,7 @@ Arguments (`args`):
 { effect: EffectDef }
 ```
 
-Types: [`EffectDef`](types-c-m.md#type-effect-def).
+Types: [`EffectDef`](types-c-l.md#type-effect-def).
 
 <a id="op-setEnvironment"></a>
 ## setEnvironment
@@ -1127,7 +1127,7 @@ Arguments (`args`):
 { environment: EnvironmentConfig | SceneEnvironment; sceneId?: string }
 ```
 
-Types: [`EnvironmentConfig`](types-c-m.md#type-environment-config), [`SceneEnvironment`](types-m-s.md#type-scene-environment).
+Types: [`EnvironmentConfig`](types-c-l.md#type-environment-config), [`SceneEnvironment`](types-l-s.md#type-scene-environment).
 
 <a id="op-setEventCues"></a>
 ## setEventCues
@@ -1140,7 +1140,7 @@ Arguments (`args`):
 { cues: EventCue[] }
 ```
 
-Types: [`EventCue`](types-c-m.md#type-event-cue).
+Types: [`EventCue`](types-c-l.md#type-event-cue).
 
 <a id="op-setGraph"></a>
 ## setGraph
@@ -1153,7 +1153,7 @@ Arguments (`args`):
 { graph: GraphDocument }
 ```
 
-Types: [`GraphDocument`](types-c-m.md#type-graph-document).
+Types: [`GraphDocument`](types-c-l.md#type-graph-document).
 
 <a id="op-setInput"></a>
 ## setInput
@@ -1166,7 +1166,7 @@ Arguments (`args`):
 { input: InputConfig | null }
 ```
 
-Types: [`InputConfig`](types-c-m.md#type-input-config).
+Types: [`InputConfig`](types-c-l.md#type-input-config).
 
 <a id="op-setKit"></a>
 ## setKit
@@ -1179,7 +1179,7 @@ Arguments (`args`):
 { kit: KitDef }
 ```
 
-Types: [`KitDef`](types-c-m.md#type-kit-def).
+Types: [`KitDef`](types-c-l.md#type-kit-def).
 
 <a id="op-setLabels"></a>
 ## setLabels
@@ -1208,7 +1208,7 @@ Arguments (`args`):
 { sceneId: string; lighting: LightingBake | null }
 ```
 
-Types: [`LightingBake`](types-c-m.md#type-lighting-bake).
+Types: [`LightingBake`](types-c-l.md#type-lighting-bake).
 
 <a id="op-setLightLayers"></a>
 ## setLightLayers
@@ -1232,7 +1232,7 @@ Arguments (`args`):
 { material: MaterialDef }
 ```
 
-Types: [`MaterialDef`](types-m-s.md#type-material-def).
+Types: [`MaterialDef`](types-l-s.md#type-material-def).
 
 <a id="op-setMaterialProfile"></a>
 ## setMaterialProfile
@@ -1245,7 +1245,7 @@ Arguments (`args`):
 { profile: MaterialProfile }
 ```
 
-Types: [`MaterialProfile`](types-m-s.md#type-material-profile).
+Types: [`MaterialProfile`](types-l-s.md#type-material-profile).
 
 <a id="op-setModes"></a>
 ## setModes
@@ -1258,7 +1258,7 @@ Arguments (`args`):
 { modes: GameMode[] }
 ```
 
-Types: [`GameMode`](types-c-m.md#type-game-mode).
+Types: [`GameMode`](types-c-l.md#type-game-mode).
 
 <a id="op-setSaveSchema"></a>
 ## setSaveSchema
@@ -1271,7 +1271,7 @@ Arguments (`args`):
 { schema: SaveSchema | null }
 ```
 
-Types: [`SaveSchema`](types-m-s.md#type-save-schema).
+Types: [`SaveSchema`](types-l-s.md#type-save-schema).
 
 <a id="op-setScenePlane"></a>
 ## setScenePlane
@@ -1282,7 +1282,7 @@ Arguments (`args`):
 { sceneId: string; plane: PlaneLock | null }
 ```
 
-Types: [`PlaneLock`](types-m-s.md#type-plane-lock).
+Types: [`PlaneLock`](types-l-s.md#type-plane-lock).
 
 <a id="op-setScriptLibrary"></a>
 ## setScriptLibrary
@@ -1295,7 +1295,7 @@ Arguments (`args`):
 ScriptLibraryPatch
 ```
 
-Types: [`ScriptLibraryPatch`](types-m-s.md#type-script-library-patch).
+Types: [`ScriptLibraryPatch`](types-l-s.md#type-script-library-patch).
 
 <a id="op-setSettings"></a>
 ## setSettings
@@ -1323,7 +1323,7 @@ Arguments (`args`):
 { shell: GameShell | null }
 ```
 
-Types: [`GameShell`](types-c-m.md#type-game-shell).
+Types: [`GameShell`](types-c-l.md#type-game-shell).
 
 <a id="op-setSpeaker"></a>
 ## setSpeaker
@@ -1336,7 +1336,7 @@ Arguments (`args`):
 { speaker: DialogueSpeaker }
 ```
 
-Types: [`DialogueSpeaker`](types-c-m.md#type-dialogue-speaker).
+Types: [`DialogueSpeaker`](types-c-l.md#type-dialogue-speaker).
 
 <a id="op-setStartScenes"></a>
 ## setStartScenes
@@ -1435,7 +1435,7 @@ Arguments (`args`):
 { kit: VoxelKit }
 ```
 
-Types: [`VoxelKit`](types-s-v.md#type-voxel-kit).
+Types: [`VoxelKit`](types-v-w.md#type-voxel-kit).
 
 <a id="op-undo"></a>
 ## undo
