@@ -1,7 +1,8 @@
 # Plan — phase 47p: props in the world
 
-**Status: APPROVED by the owner 2026-11-29, with one change: a prop standing in a structure grid is stamped into
-that grid's own lattice (P3, §8 11). Every §10 default stands.** Branch `phase-45`. Start
+**Status: DONE 2026-11-29 (phase run GREEN at 5fe08b67; `docs/briefs/acceptance-47p.md`, five questions). Approved by
+the owner 2026-11-29, with one change: a prop standing in a structure grid is stamped into that grid's own lattice
+(P3, §8 11). Every §10 default stands.** Branch `phase-45`. Start
 commit: the commit that records the approval. Next free D-number: D854.
 
 The roadmap's line (owner, 2026-11-26, with the corrections of 2026-11-27): "a `prop` role as one more row of the
@@ -152,7 +153,7 @@ Each names its foundation (`voxel-engine.md` §6).
 | 47p.6 | done 2026-11-29 (green with 47p.7): `plants/` tile lists by the scatter core through the voxel source read point by point (far cache worker threads; no overlay read, hand props' whole cells in), overrides `plantsErase`/`Move`/`Add`/`Restore` a step each, tiles made again in the step of what changed them, each plant a placement at its own size. 1 km²: 3,195 plants, 1.5 s. Results §9 |
 | 47p.7 | done 2026-11-29 (with 47p.6's check: 283 s GREEN): a species a stored copies set of the stored scatter (table rows, model LODs), cut at the detail reach by the stamped rule; plants route by tile, feed `plantTiles`, Play's read, export row `plants` (no override). L27 4 plants drawn, L28 4 cut; woods placed around the run (D857: 1,024 tiles in 311 s). Results §9 |
 | 47p.8 | done 2026-11-29: D857 fixed (tiles where a changed material lies, by region palettes; none for cover-only; candidates read top down: town 311 s → 12 s cold); Plants rail, Rules large why-not, card's large species, Stamp section (cell preview cut); Basic Kit tree, bush, rock with `_COL` and Woodland; E11. Results §9 |
-| 47p.9 | fixes done 2026-11-29 (review's must-fix 1–5, D859 and D862 fixed, D858 refusal answered, D860/D861/D863 opened, woods placed by the cover run itself); phase run next. Results §9 |
+| 47p.9 | done 2026-11-29: review; fixes; phase run GREEN at 5fe08b67 (1,991 s, 39 of 39 pictures; two runs before it cut by the gate's memory cap, now 14 GB); D862's fix reverted after E11 picked nothing, E11 retaken; 39 pictures read; acceptance-47p, five questions. Test time about 92.5 of 70 min. Results §9 |
 
 ## 7. How this phase is run
 
@@ -938,7 +939,7 @@ broken once against the code and went red.
   export's facts hold the tree's `voxelStamp`, not the cliff's. Broken (shipped whenever set): both red. The Scene
   view still reads the record's `voxelStamp` from the asset summaries: knowing the stamp exists there needs an
   answer field (an owner stop): **D863** opened.
-- **D862 fixed**: the rail picks a plant whose own box (its species' model's recorded bounds at its size and turn, a
+- **D862 fixed, then reverted after the phase run** (3a55ff1a; see "47p.9 — the close"): the rail picked a plant whose own box (its species' model's recorded bounds at its size and turn, a
   cell round it) stands over the point, the nearest by its foot (`plantCovers`; no box known: its foot's cell).
   Test (`voxel-plants-tool.test.ts`): a tree at scale 3 picked 2.9 m off its foot, nothing at 3.8 m; a sapling at
   0.5 not picked 1.5 m off, picked at 0.3 m. Broken (a fixed 2.5 m): red.
@@ -951,6 +952,30 @@ broken once against the code and went red.
 - **Texts**: D857's closed row says the 12 s run made no tile; 47p.8's bush count is the read's (four);
   `format-versions.md`'s runtime manifest row names a model row's `voxelStamp`.
 - **D-rows**: opened D858, D860, D861, D863; closed D859, D862.
+
+### 47p.9 — the close
+
+- **Order**: the independent review (§8), its fixes (above), then the phase run on the final code, then the read, then
+  the acceptance page.
+- **Phase runs** (logs `~/.cache/thirdlight-logs/gate-phase-20261129-*`): at 8b1da37c killed by the gate's 12 GB cap
+  in the unit step (540 s; build and lint green); at d1386162 (cap 14 GB) unit 1,032 files and boot green, peak 12.9
+  GB, perf and pictures refused at once by the benches' own copy of the cap (`tools/perf/memory-cap.mjs`, 620 s); at
+  5fe08b67 (one cap, 14 GB, in both places) **GREEN in 1,991 s**: build 27 s, lint 100 s, unit 466 s (1,032 passed, 13
+  skipped), boot 27 s, perf 181 s, pictures 1,190 s (39 of 39 settled, L3 included), memory peak 11.4 GB, load mean 4.6.
+- **The read** (a fresh agent, every picture beside 47b's; pack `~/.cache/thirdlight-phase47p/work/final-pack/`, the
+  phase run's with E11 retaken): 32 as before, E3 changed (its gizmo) not for the worse; worse: L25, L26 (D856's
+  specks), E4 (a small white sawtooth under a roof edge, not traced), and E11's after-edit shot: the Plants rail picked
+  nothing under the real pointer. **D862's fix (9670e3f6) reverted** (3a55ff1a): in the editor the plant's box was not
+  found and only its foot's cell picked (probable cause, not traced); D862 is open again with the finding. Check after
+  the revert GREEN (281 s); E11 retaken with the yard screens in order (100 s, 9 of 9 settled), opened by the lead: the
+  tree deleted and a bush moved by the real pointer.
+- **Performance** (town, low, 720p, 30 Hz cap; load 9.6 against 8.1): 30 fps, 0 missed in both; GPU frame 20.97 ms
+  against 17.52 (near 4.55 / 4.89, far 3.58 / 3.43, lighting 4.95 / 5.69; shadows and post not readable this run); page
+  heap 646 / 640 MiB; GPU memory 1,020 / 1,003 MiB. The rise is in passes the bench cannot isolate: recorded, not traced.
+- **Test time about 92.5 min against the 70 planned**: checks 2,187 s (eight), `--failed` and a boot by hand 213 s,
+  phase runs 3,151 s (three: two cut by the memory cap before the green one).
+- **Defects**: D854–D863 opened in the phase (D857, D859 fixed; 8 open); 230 open in all.
+- **Acceptance**: `docs/briefs/acceptance-47p.md` on the review page (47p, 47b), five questions; 47t's text archived.
 
 ## 10. Questions (at most five; each default stands if not answered)
 
