@@ -165,7 +165,7 @@ D829; the Rules rail's "why not"; the fog smooth-density brush.
 | 47b.10 | done 2026-11-27: the Dressing card on a material (pick, create, clear; species and the ten conditions, each edit the dressing's command), the world mode's Rules rail with "why not" built (the rules' own answer at the cursor), four starter cover plants and the dressings Meadow, Shore, Gravel in the Basic Kit, manual pages. E9, L25, L26 read. D847, D848. Results §9 |
 | 47b.11 | done 2026-11-27: review (nothing stored beyond G1–G6; D849–D851); one phase run, 2,287 s: unit and boot green, RED on pictures (33 of 35: E8 the script's, fixed and retaken; L3 the cave, D852, open); 35 pictures read, 30 with something wrong; test time 87.5 min of 75; `acceptance-47b.md` published, five questions. 47p not begun |
 | 47b.12 | done 2026-11-29: edit command v3's gas brush (G7): `gas` writes a gas into open cells at density × coverage, never lowering; `degas` lowers gas cells of any gas, to air at none; the gas part alone. The fog brush sends them: one brush command a stroke, by the rim, no cell read, no 8 m cap. D838, D840 fixed. E8 read. Built after the phase run: tried by hand after the merge. Results §9 |
-| 47b.13 | waits for the owner's yes on G8 |
+| 47b.13 | not started (G8 approved by the owner 2026-11-29) |
 
 ## 7. How this phase is run
 
