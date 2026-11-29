@@ -950,7 +950,7 @@ describe('the Scene view\'s rooms, as Play\'s', () => {
     present!.setFocus(1, cells);
     const play = await g.inStep(() => {
       const a = roomsAnswer(batches, 1);
-      // The 45° house's room is open to the street at the default stamp rule (its turned walls leak): Play answers none there.
+      // The 45° house's region reaches a chunk with no regions yet from where this game streams (not complete, so no room): none there.
       return a !== undefined && a.rooms[0] !== null && a.rooms[1] !== null ? a : undefined;
     }, "Play's rooms answered");
     // A few steps more: the answer as it stands once the stamps and the stitch are done.
@@ -974,7 +974,7 @@ describe('the Scene view\'s rooms, as Play\'s', () => {
       // The same boxes; their order is the order each stitching met the room's parts in.
       if (p !== null && v !== null) expect(boxSet(v.boxes), `subject ${i}`).toEqual(boxSet(p.boxes));
     }
-    // The 0° and 30° houses' rooms are answered (boxes of their open cells), the street none.
+    // The 0° and 30° houses' rooms are answered (boxes of their open cells), the street none (the 45° house as Play: none).
     for (const i of [0, 1]) expect(view.rooms[i]!.boxes.length).toBeGreaterThan(0);
     expect(view.rooms[3]).toBeNull();
     // Recorded, not asserted: what the stitch cost the view's side beside the derive of the same chunks.

@@ -173,7 +173,7 @@ Each names its foundation (`voxel-engine.md` §6).
 | 47c.3 | done 2026-11-29: the editor forwards each change of a world Play streams (bridge `tl.voxels.changed`; Play reports `tl.voxels.streams`); Play's ports read the named chunks and grids' chunks again (`RangeWorld.follow`, shared with the Scene view); a save reads re-reading bases from the files; Play's plants by tile in reach (`PlantTileReader`). D459 fixed, D864 opened. Results §9 |
 | 47c.4 | done 2026-11-29: edit command v4, `copy` (C2: box, to, turn, mirror, move, skipAir; one grid, source read first, index arithmetic, authored cells only, bodies follow, both boxes' chunks bound it, undo per chunk; `edit-copy.ts`); world mode Select rail (box, Ctrl+C/X/V ghost, R, M, one command a click), unverified in the real editor; MCP docs; spec C2. Results §9 |
 | 47c.5 | done 2026-11-29: Map (View menu, M): the Scene view's camera over the worlds' extent at 60°, planes round it, near ring let go (`VoxelStreamer.setMap`), far field from the camera; pan, zoom, a click or typed x, z jumps to the far nodes' ground; markers by kind, hover, select; plants by tile round the target. Town: 622 far nodes drawn. Picture E12. D865 opened. Results §9 |
-| 47c.6 | not started |
+| 47c.6 | done 2026-11-29: the Scene view's worker stitches open regions with its grids' stamps as Play's host (`scene-voxels-rooms.ts`, one `structureLitStamp`); See-through and a Cut-away preview fade and cut voxel rooms as Play; pin (P) at the cursor's voxel point; View → Voxels: Regions, Walk graph, Roles (role-table tint), one builder with `?regions=1`, `?walk=1`. Unseen in a browser. §9 |
 | 47c.7 | not started |
 | 47c.8 | not started |
 | 47c.9 | not started |
@@ -354,6 +354,30 @@ Each names its foundation (`voxel-engine.md` §6).
      body in the bench mist and a water body whose level is under the ground (it writes nothing), taken out by the
      project's undo with the residency strokes; the editor is opened at `?quality=low`.
   Nothing stored.
+
+- **2026-11-29 — 47c.6, defaults chosen, owner to confirm** (item agent):
+  1. **The Scene view always stitches** each open world's regions (as Play's host does, not only while a preview or
+     view is on), with its structure grids stamped by the engine's default rule (`share`; the bench switch
+     `?gridStamp=` is a game page's and is not followed by the editor). The cost is recorded (§9), not budgeted.
+  2. **The pin is taken, not followed**: P (or View → Pin preview at the cursor) pins the subject at the voxel point
+     under the cursor at that moment (the worker's pick, structure grids included); P again unpins. The pinned subject
+     is a character of the default controller capsule standing with its feet on the point (three-adapter
+     `see-through-points.ts`: a host's point subjects beside its entities, `SeeThroughPatch.points`).
+  3. **Cut-away is its own switch** (View menu): on, the preview is on with the cut (`SeeThroughPatch.cutAway`, under
+     a pin's word and over the camera's); the toolbar's See-through preview alone keeps the scene camera's own
+     occlusion as before (it cuts only where that camera says Cut away).
+  4. **The views' reach**: Regions over the world's near ring (its load radius and height round the orbit target),
+     as the row says; the Walk graph and Roles over the voxel world page's reach (3 chunks across, 1 up and down,
+     about 112 × 48 × 112 m), since the near ring would be millions of squares or faces (the town's 192 m ring:
+     about 590,000 standing cells). Roles also tint each structure grid's own cells where its object stands. The walk
+     graph is made only while its view is on (with the grids' stamps, as Play's world graph).
+  5. **The Roles tint**: one colour a row of the role traits table drawn as a body near (`nearBody`: terrain, wall,
+     floor, roof, foundation, stair, pillar), hues apart by the row's value; air, liquid, gas, opening and prop cells
+     are not tinted (they are not near bodies). A face is tinted where a tinted cell meets an untinted one.
+  6. **A bench's entry**: `?voxelViews=regions,walk,roles` and `?cutaway=1` on the editor page start with them on;
+     `data-voxel-views` (faces and counts by world and view) and `data-see-through` (now with `cutAway` and `pinned`)
+     on the view say what is drawn; the worlds' `state` in `data-voxels` carries `rooms` (the stitch's cost).
+  Nothing stored. Cut order (§7) not needed: the Roles view is built.
 
 ## 9. Results
 
@@ -654,6 +678,57 @@ Each names its foundation (`voxel-engine.md` §6).
 - **Check** (§7, once): the generators changed nothing, `npm run build`, `npm run lint`, `node tools/check-docs.mjs`
   green by hand; `tools/gate.sh check` GREEN in 286 s at 3c86e7c5 (build 26 s, lint 8 s, fast unit 1,022 files 224 s,
   boot 5 of 5; log `gate-check-20261129-222423`). Staging stopped once its far cache was current (revision 563).
+
+### 47c.6
+
+- **Built** (nothing stored, nothing lit; foundation 2): voxel `structure-stamp.ts` `structureLitStamp` (a grid's stamp
+  as the prop channel places it, from the cells a streamer holds) and `gridStampId`, now used by Play's
+  `VoxelGridHost.stamp` and `WorldProps` too (one stamp path); editor `voxel-world/scene-voxels-rooms.ts`
+  (`SceneRooms`: the world's `OpenRegionStitch` over a prop channel holding its grids' stamps, the chunks touched as
+  the host touches them, grids stamped again when their chunks arrive or leave or their object moves, the walk graph
+  while its view is on; slices of `frameSliceMs('voxelDerive')` between the worker's messages; its cost kept); the
+  Scene view's worker gives each world's batcher `rooms` and answers `roomFocus`, and its state carries `rooms`.
+  Page: `SceneVoxelViews` (`viewport/scene-voxel-views.ts`) holds the `VoxelFocusRooms` the view's adapter and draws
+  read (`seeThrough.rooms`, as a game page's) and the overlays; three-adapter `see-through.ts` takes a host's
+  `cutAway` and `points` (`see-through-points.ts`); `see-through-preview.ts` the Cut-away switch and the pin;
+  `preview-pin.ts`; `ViewPreviews.setCutAway`, `togglePin`, `setVoxelViews`. Views: `debug-overlay-geometry.ts`
+  (Regions, Walk graph and Roles faces as plain arrays, three-free, `roleTints` from `ROLE_TRAITS`) and
+  `debug-overlay-mesh.ts`, used by the worker's `scene-voxels-overlays.ts` and by the voxel world page's
+  `region-overlay.ts` and `walk-overlay.ts` (`?regions=1`, `?walk=1`: the same faces as before). UI: View menu
+  (Cut-away preview, Pin preview at the cursor (P), Voxels → Regions, Walk graph, Roles), `useVoxelViews`, the P key.
+  Manual: `features/editor.md` *Cut-aways and voxel views*; `voxel-engine.md` §6 row 2.
+- **Tests** (unit; `npx vitest run <file>`):
+  - `tools/voxel-bench/world-host-grids.test.ts` (+2; real workers, files on disk, the three houses at 0°, 30°, 45°):
+    a running game wrapped by Play's presentation (`presentVoxelWorlds`) and the Scene view's side (the world's and
+    the grids' streamers as the view's worker makes them, `SceneRooms`, a batcher with its `rooms`) asked the same four
+    subjects: each answer's boxes equal Play's (as sets), the 0° and 30° rooms answered, the 45° house and the street
+    none in both (the 45° room's region is not complete from where both stream). With the grids' stamps not applied
+    it fails at the first house. The views: Regions (enclosed and portal faces), Walk graph (squares and ticks) and
+    Roles (terrain, wall, roof, foundation faces; none of the opening) built round the 30° room; off, an empty
+    overlay of each kind sent and the walk graph dropped, and nothing more built.
+  - `packages/editor/src/viewport/see-through-preview.test.ts` (+3, a real `SeeThroughView`): the subject from the
+    selection and from a pin (handed over as a point subject; unpinned, the selection again); the Cut-away preview's
+    cut boxes for the selection equal Play's for the same subject both ways Play cuts (a camera's `cutAway`, the
+    page's pinned cut), from the head (1.8 m) up; the See-through preview alone cuts nothing; pinned at a point, the
+    cut boxes of a default character standing there in Play.
+  - `packages/editor/src/voxel-world/debug-overlay-geometry.test.ts` (4): the tints one a near-body row of the table,
+    none else, hues apart; a row added to a made table gets one and a row no longer drawn near loses it; the faces
+    counted on made cells (a face against a chunk not read left out) in the cell's tint; the page's views shown while
+    on, hidden off, a switch told once, a closed world's dropped, a worker started later told the views and the focus.
+- **The stitch's cost** (recorded, not asserted; the test above, node workers, the test world's 40 m ring with three
+  houses; four runs): the stitch 6.7–29.7 ms over 245 chunks in 122–130 slices, the grids' stamps and the channel
+  12–19 ms, beside the world's derives of 172 sections, 391–424 ms of worker time: the stitch is about 2–7 % of the
+  near ring's derive, the stamps about 3–5 %. Reproduce: `npx vitest run tools/voxel-bench/world-host-grids.test.ts
+  -t "rooms, as Play"` (a `[scene rooms]` line). In the editor the worlds' `rooms` in `data-voxels` give the same
+  counters live; not read on the town or the yard in a browser in this item.
+- **For 47c.7's picture E13**: the editor page with `?cutaway=1&voxelViews=regions` (or the View menu by its labels,
+  or P with the real pointer over the room's floor) shows the Cut-away preview and the Regions view;
+  `data-see-through` says the subject, its fade, `cutAway` and `pinned`; `data-voxel-views` the faces drawn by world
+  and view.
+- **Unverified**: nothing of this was seen in a browser (no picture in this item: E13 is 47c.7's). The cut and the fade
+  drawn on the Scene view's voxel draws, the overlays' look, the P key and the menu entries, and the worker's stitch on
+  a real world are proven only in node (the preview with a real `SeeThroughView` and a stand-in room; the rooms with
+  real streamers and workers, not the editor's worker bundle).
 
 ## 10. Questions (at most five; each default stands if not answered)
 

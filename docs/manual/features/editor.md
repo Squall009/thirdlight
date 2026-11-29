@@ -390,6 +390,38 @@ panel's **Close map**, back to where the view was.
 - A world whose far cache is still being built has no far field to show:
   the map is then empty until the backend has built it.
 
+## Cut-aways and voxel views
+
+The Scene view shows a voxel room as Play will: its worlds' rooms are
+worked out as Play works them out (the structures' walls, floors, doors and
+windows included), so the toolbar's **See-through** preview thins a room's
+walls round the subject, and **View → Cut-away preview** leaves out what
+stands above the subject round its room, every storey over it, as a
+camera's **Cut away** occlusion does in Play. The rooms under a cut-away
+stay as dark as they are lit: the preview changes what is drawn, never the
+light.
+
+- **The subject** is the selected object when a camera could follow it
+  (else the scene's camera target). **P** (or **View → Pin preview at the
+  cursor**) pins the subject at the voxel point under the cursor instead,
+  measured as a character standing there; **P** again lets it follow the
+  selection. A pin on no voxel surface is refused with a notice.
+- **View → Voxels** holds three debug views, each an unlit tint drawn over
+  the near surfaces, never in Play or an export:
+  - **Regions**: each enclosed room in a colour of its own, a region not
+    yet known in grey, doors and windows (portals) in cyan; the outdoors is
+    not tinted. Over the world's near ring round where the view looks.
+  - **Walk graph**: each cell a walker can stand on as a small square in
+    its piece's colour (grey: too low for the default walker), each way
+    between two pieces as a yellow tick. Round where the view looks.
+  - **Roles**: each surface of a cell drawn as a body near, in its role's
+    colour (terrain, wall, floor, roof, foundation, stair, pillar; the
+    colours come from the role table, so a new role gets one). Round where
+    the view looks, structures included.
+- Nothing is saved; the voxel world page draws the same Regions and Walk
+  graph overlays (`?regions=1`, `?walk=1`). The editor page's
+  `?voxelViews=regions,walk,roles` and `?cutaway=1` start with them on.
+
 ## Icons and gizmos
 
 The Scene view and the hierarchy show what an object is, with the same
