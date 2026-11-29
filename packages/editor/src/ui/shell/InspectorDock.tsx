@@ -295,6 +295,7 @@ export function InspectorDock(props: InspectorDockProps): JSX.Element {
                 onClipsFor={(rig) => void props.animator.setAssetClipsFor(item.id, rig)}
                 onMaterials={(mapping) => void props.assets.assetOptions.setAssetMaterials(item.id, mapping)}
                 onReimportExtract={(path, extract) => void props.assets.reimportWithExtract(item.id, path, extract)}
+                onStamp={(args) => void props.assets.assetOptions.setModelStamp(args)}
               />
             ) : undefined,
           listen: { status: cueOwner?.status() ?? { state: 'unsupported' }, diagnostics: cueOwner?.diagnostics() ?? [], onUnlock: props.cue.unlockPreview, onListen: (id) => void props.cue.previewCue(id) },
