@@ -1267,19 +1267,23 @@ export class VoxelStreamer {
    * overrides against its base as the world's files hold it, keeping the
    * fields in `saved` (a PLANE_BIT mask; default material, role and shape:
    * wetness is not saved). A chunk whose kept fields equal the base gives
-   * no entry. Chunks unloaded since they were edited are read from the
-   * source again for their base; the entries are then taken in one task, so
-   * no edit lands half in a save. Refused (rejects) when such a base cannot
-   * be read. A restored save's entries whose chunks have not loaded since
-   * are kept as they were restored (their base hash is the one they were
-   * made against).
+   * no entry. Chunks unloaded since they were edited,
+   * and those whose files changed and are being read again (a refresh not
+   * landed yet), are read from the source again for their base, so the
+   * base hashes are of the files as they are now; the entries are then
+   * taken in one task, so no edit lands half in a save. Refused (rejects)
+   * when such a base cannot be read. A restored save's entries whose chunks
+   * have not loaded since are kept as they were restored (their base hash
+   * is the one they were made against).
    */
   async saveChunks(saved: number = DEFAULT_SAVED_FIELDS): Promise<SaveChunk[]> {
     const bases = createWorldStore(this.grid, 'save-base');
     const have = new Set<number>();
-    // Chunks can unload while bases are read: read until every chunk away has its base here.
+    // Its store holds the base as the files have it now: resident, with no refresh waiting.
+    const current = (c: ChunkCoord): boolean => this.isResident(c.cx, c.cy, c.cz) && this.chunks.get(chunkKey(this.grid, c.cx, c.cy, c.cz))!.refresh === 0;
+    // Chunks can unload (or be refreshed) while bases are read: read until every chunk away has its base here.
     for (;;) {
-      const away = this.overlay.changedChunks().filter((c) => !this.isResident(c.cx, c.cy, c.cz) && !have.has(chunkKey(this.grid, c.cx, c.cy, c.cz)));
+      const away = this.overlay.changedChunks().filter((c) => !current(c) && !have.has(chunkKey(this.grid, c.cx, c.cy, c.cz)));
       if (away.length === 0) break;
       await readBaseChunks(away, bases, { gridId: this.gridId, source: this.opts.source, pool: this.opts.pool, tracker: this.tracker });
       for (const c of away) have.add(chunkKey(this.grid, c.cx, c.cy, c.cz));
@@ -1287,7 +1291,7 @@ export class VoxelStreamer {
     const out: SaveChunk[] = [];
     const scratch = createDenseChunk(this.grid);
     for (const c of this.overlay.changedChunks()) {
-      const e = this.overlay.saveChunk(this.gridId, c.cx, c.cy, c.cz, this.isResident(c.cx, c.cy, c.cz) ? this.store : bases, saved, scratch);
+      const e = this.overlay.saveChunk(this.gridId, c.cx, c.cy, c.cz, have.has(chunkKey(this.grid, c.cx, c.cy, c.cz)) ? bases : this.store, saved, scratch);
       if (e !== null) out.push(e);
     }
     out.push(...this.restoring.entries());

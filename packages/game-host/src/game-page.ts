@@ -38,7 +38,8 @@ import { architectureFromUrl, BATCHING_URL_PARAM, DECALS_URL_PARAM, seeThroughCu
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
 import { fineBricksFromUrl, textureUnitGuardOf, VOXEL_LIGHT_STORES, VoxelFocusRooms, VoxelKitMeshes, voxelKitImageRefs, voxelKitMeshRefs, VoxelWorldDraws, walkBenchRays, type GlbLoaderPort, type WalkBenchKind, type WalkGpuRay, type VoxelKitTextures, type VoxelGridRenderer, type VoxelKitRecordLike, type VoxelLightStore, type VoxelLookRecord } from '@thirdlight/three-adapter';
 import type { ShippedVoxelWorld } from './voxel-shipped';
-import { pagePlants, type PagePlantsRead } from './voxel-plants-page';
+import { pagePlants, type PagePlantsRead, type PlantTilesRead } from './voxel-plants-page';
+import type { FollowedVoxelPorts, PlayVoxelChange, VoxelStreamsReport } from './voxel-play';
 import { voxelMeter } from './voxel-meter';
 import type { EffectDefLike, EnvironmentLike, FrameDrawnInfo, TextureStreamer, LightingBakeLike, MaterialDefLike, MaterialFunctionLike, SceneAdapter, SceneAdapterModels, SceneAdapterOptions, WindLike } from '@thirdlight/three-adapter';
 import {
@@ -264,10 +265,12 @@ export interface GamePageOptions {
    * page's own simulation opens them (single-thread mode); `worlds`, an
    * export's shipped worlds, handed to the worker's entry with the root;
    * `plants`, how the page reads a world's large plants (Play: the backend's
-   * route; an export: its world rows; absent: none drawn).
+   * route by tile; an export: its world rows whole; absent: none drawn);
+   * `streams`, told the worlds the play's ports stream (Play hands the
+   * changes of those, and only those, to {@link GamePageHandle.voxelsChanged}).
    * Absent: voxel worlds stream nothing.
    */
-  readonly voxels?: { readonly root: string; readonly worlds?: readonly ShippedVoxelWorld[]; ports(): VoxelWorldPorts; plants?: PagePlantsRead };
+  readonly voxels?: { readonly root: string; readonly worlds?: readonly ShippedVoxelWorld[]; ports(streams: VoxelStreamsReport): FollowedVoxelPorts; plants?: { readonly tiles: PlantTilesRead } | { readonly whole: PagePlantsRead }; streams?: VoxelStreamsReport };
 }
 
 export interface GamePageHandle {
@@ -301,6 +304,8 @@ export interface GamePageHandle {
    * it: a worker still streaming when its page goes can outlive the page in the browser and keep it in memory.
    */
   disposeAndWait(): Promise<void>;
+  /** A voxel world changed while the game runs (Play: the editor's feed): its streams and its plants read what it names. */
+  voxelsChanged(c: PlayVoxelChange): void;
 }
 
 const sha256Hex = sha256HexAsync;
@@ -825,8 +830,10 @@ function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, adapter
   // Where the see-through subjects stand goes there too: the worlds answer the rooms they are in.
   let focus: (n: number, cells: readonly number[]) => void = () => undefined;
   const rooms = new VoxelFocusRooms((n, cells) => focus(n, cells));
-  // A world's large plants are read when its first draws arrive, and drawn by the adapter's plants.
+  // A world's large plants are read once its draws arrive, and drawn by the adapter's plants.
   const plants = pagePlants(voxels.plants, () => adapter()?.plants?.() ?? null, cover);
+  // A change made while the game runs goes where the worlds run (the worker's start sets it, or the page's own ports).
+  let follow: (c: PlayVoxelChange) => void = () => undefined;
   const receive = (b: Parameters<VoxelWorldDraws['receive']>[0]): void => {
     plants.seen(b.world, b.closed === true);
     draws.receive(b);
@@ -889,9 +896,16 @@ function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, adapter
     kitMeshes,
     /** The rooms the see-through subjects stand in (the adapter's see-through reads them). */
     rooms,
+    /** A world changed while the game runs: where it streams reads the named chunks again, the page its plant tiles. */
+    changed(c: PlayVoxelChange): void {
+      follow(c);
+      if (c.whole === true) plants.changed(c.world, null);
+      else if (c.plantTiles !== undefined && c.plantTiles.length > 0) plants.changed(c.world, c.plantTiles);
+    },
     /** The worker's batches go to the draws; the drawn bytes go back to it. */
     worker(h: SimWorkerHandle | null): SimWorkerHandle | null {
       if (h === null) return null;
+      follow = (change) => h.post({ t: 'voxels.changed', change });
       report = (world, bytes, coarse, kitBytes) => h.post({ t: 'voxels.drawn', world, bytes, coarse, kits: kitBytes });
       farSeen = (world, seen) => h.post({ t: 'voxels.farSeen', world, seen });
       fineOff = () => h.post({ t: 'voxels.fine', on: false });
@@ -899,20 +913,44 @@ function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, adapter
       focus = (n, cells) => h.post({ t: 'voxels.focus', n, cells });
       return {
         ...h,
-        listen: (onMessage) => h.listen((m) => (typeof m === 'object' && m !== null && (m as { t?: unknown }).t === 'voxels' ? receive((m as { batch: Parameters<VoxelWorldDraws['receive']>[0] }).batch) : onMessage(m))),
+        listen: (onMessage) =>
+          h.listen((m) => {
+            const t = typeof m === 'object' && m !== null ? (m as { t?: unknown }).t : undefined;
+            if (t === 'voxels') receive((m as { batch: Parameters<VoxelWorldDraws['receive']>[0] }).batch);
+            else if (t === 'voxels.streams') voxels.streams?.((m as { worlds: readonly string[] }).worlds);
+            else onMessage(m);
+          }),
       };
     },
     /** The page's own simulation opens its worlds through these ports. */
     single(): VoxelWorldPorts {
-      const p = presentVoxelWorlds(voxels.ports(), (b) => receive(b), kits.records, kits.seed, qualityLevels, materials, fineBricksFromUrl(pageSearch()), draws.walkFeed, gridPlacementsFromUrl(pageSearch()), gridStampFromUrl(pageSearch()), cover, stampedModels);
+      const p = presentVoxelWorlds(voxels.ports((worlds) => voxels.streams?.(worlds)), (b) => receive(b), kits.records, kits.seed, qualityLevels, materials, fineBricksFromUrl(pageSearch()), draws.walkFeed, gridPlacementsFromUrl(pageSearch()), gridStampFromUrl(pageSearch()), cover, stampedModels);
       report = (world, bytes, coarse, kitBytes) => p.drawn(world, bytes, coarse, kitBytes);
       farSeen = (world, seen) => p.farSeen(world, seen);
       fineOff = () => p.setFine(false);
       walkFeed = (feed) => p.setWalkFeed(feed);
       focus = (n, cells) => p.setFocus(n, cells);
+      follow = (c) => p.changed(c);
       return p.ports;
     },
   };
+}
+
+/** The scene preloader over a catalog's reads, each load timed in the page's start timings (when it keeps them). */
+function timedScenePreloader(read: Parameters<typeof createScenePreloader>[0]['read'], timings: StartTimings | undefined): ReturnType<typeof createScenePreloader> {
+  return createScenePreloader({
+    read,
+    ...(timings !== undefined
+      ? {
+          hooks: {
+            requested: (sceneId: string, preloaded: boolean) => timings.sceneRequested(sceneId, preloaded),
+            read: (sceneId: string, n: number) => timings.sceneRead(sceneId, n),
+            prepared: (sceneId: string, n: number) => timings.scenePrepared(sceneId, n),
+            failed: (sceneId: string, message: string) => timings.sceneFailed(sceneId, message),
+          },
+        }
+      : {}),
+  });
 }
 
 export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle> {
@@ -944,22 +982,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
   timings?.end('startScenes');
   // Scene loads go through the preloader (read, then prepared on the render side before the
   // simulation gets them; the scenes a game is likely to load next are read ahead). Each is timed.
-  const scenes =
-    catalog0 === null
-      ? null
-      : createScenePreloader({
-          read: catalog0.loadScene,
-          ...(timings !== undefined
-            ? {
-                hooks: {
-                  requested: (sceneId: string, preloaded: boolean) => timings.sceneRequested(sceneId, preloaded),
-                  read: (sceneId: string, n: number) => timings.sceneRead(sceneId, n),
-                  prepared: (sceneId: string, n: number) => timings.scenePrepared(sceneId, n),
-                  failed: (sceneId: string, message: string) => timings.sceneFailed(sceneId, message),
-                },
-              }
-            : {}),
-        });
+  const scenes = catalog0 === null ? null : timedScenePreloader(catalog0.loadScene, timings);
   const catalog = catalog0 === null || scenes === null ? null : { rows: catalog0.rows, loadScene: scenes.load };
   // The scene as the game loads it (folders and inactive entities resolved away): physics, the renderer and the runtime all use this one.
   const { snapshot, modeRows, uiDocs } = runtimeSnapshotOf(startScene === o.snapshot.scene ? o.snapshot : { ...o.snapshot, scene: startScene }, content, catalog?.rows ?? null);
@@ -1407,6 +1430,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
       // then the physics port, the audio owner, the input and the page listeners; the resources last.
       dispose: () => releaseAll(),
       disposeAndWait: () => (releaseAll(), remote?.dispose() ?? Promise.resolve()),
+      voxelsChanged: (c) => voxels?.changed(c),
     };
   } catch (e) {
     releaseAll();

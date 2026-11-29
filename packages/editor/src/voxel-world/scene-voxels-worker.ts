@@ -140,11 +140,9 @@ function syncGrids(w: Streamed, again: ReadonlySet<number> = new Set()): void {
 
 /** A change the backend applied: the next revision is read in place; a gap (a change missed) reads the world again. */
 async function change(w: Streamed, c: WorldChange): Promise<void> {
-  const world = w.world!;
-  const streamer = w.streamer!;
-  if (c.revision <= world.revision) return;
-  if (c.revision === world.revision + 1) {
-    world.applyChange(streamer, c);
+  const r = await w.world!.follow(w.streamer!, c, () => w.resident.values());
+  if (r.kind === 'old') return;
+  if (r.kind === 'applied') {
     // A grid's chunks are read again in place; one the change reaches past (a taller house) or not open yet opens again.
     const again = new Set<number>();
     for (const { grid, chunks } of c.grids ?? []) {
@@ -154,8 +152,7 @@ async function change(w: Streamed, c: WorldChange): Promise<void> {
     }
     if (again.size > 0) syncGrids(w, again);
   } else {
-    const why = await world.readAgain(streamer, w.resident.values());
-    if (why !== null) post({ t: 'problem', world: w.name, message: why });
+    if (r.problem !== null) post({ t: 'problem', world: w.name, message: r.problem });
     syncGrids(w, new Set(w.grids.keys()));
   }
   kick(w);

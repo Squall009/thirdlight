@@ -13,8 +13,8 @@
  * one) names the grid's chunks: only those are read and derived again. A change reaching past the box the grid
  * streams round (a taller house) opens the grid again round its new chunks.
  */
-import { ChunkDrawBatcher, GRID_EXTENT_MARGIN_CHUNKS, GridFrame, gridDrawName, gridWalkOf, grownChunkBox, streamerWalkSource, VOXEL_SIZE_M, worldStreamer, type CellBox, type GridWalk, type ChunkBox, type ChunkDrawBatch, type DirtyTracker, type GridPlacement, type PieceTable, type VoxelStreamer } from '@thirdlight/voxel';
-import type { RangeWorld } from './range-world';
+import { ChunkDrawBatcher, GRID_EXTENT_MARGIN_CHUNKS, GridFrame, gridDrawName, gridWalkOf, grownChunkBox, streamerWalkSource, VOXEL_SIZE_M, worldStreamer, type GridWalk, type ChunkBox, type ChunkDrawBatch, type DirtyTracker, type GridPlacement, type PieceTable, type VoxelStreamer } from '@thirdlight/voxel';
+import { refreshGridChunks, type RangeWorld } from './range-world';
 import type { SceneVoxelsIn } from './scene-voxels-wire';
 
 type OpenMessage = Extract<SceneVoxelsIn, { t: 'open' }>;
@@ -117,15 +117,7 @@ export class SceneGridStream {
   /** A change the backend applied to the grid's chunks: they are read again, only what they reach derived again. */
   changed(chunks: ReadonlyArray<readonly [number, number, number]>, parts: number, materialSwaps: readonly number[] | undefined): void {
     if (chunks.length === 0) return;
-    const e = this.streamer.grid.edge;
-    const min = [Infinity, Infinity, Infinity];
-    const max = [-Infinity, -Infinity, -Infinity];
-    for (const c of chunks) for (let a = 0; a < 3; a++) {
-      min[a] = Math.min(min[a]!, c[a]! * e);
-      max[a] = Math.max(max[a]!, c[a]! * e + e - 1);
-    }
-    const box: CellBox = { minX: min[0]!, minY: min[1]!, minZ: min[2]!, maxX: max[0]!, maxY: max[1]!, maxZ: max[2]! };
-    this.streamer.refresh(chunks.map(([cx, cy, cz]) => ({ cx, cy, cz })), box, parts, materialSwaps);
+    refreshGridChunks(this.streamer, chunks, parts, materialSwaps);
     this.wake();
   }
 

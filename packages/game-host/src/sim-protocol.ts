@@ -172,6 +172,8 @@ export type MainToWorker =
   | { readonly t: 'voxels.walk'; readonly feed: number }
   /** Where the page's see-through subjects stand (world cells, x y z each; its number), for the rooms they are in (VoxelPresentation.setFocus). */
   | { readonly t: 'voxels.focus'; readonly n: number; readonly cells: readonly number[] }
+  /** A voxel world changed while the play runs (the editor's feed): the world's connections read what it names (VoxelPresentation.changed). */
+  | { readonly t: 'voxels.changed'; readonly change: import('./voxel-play').PlayVoxelChange }
   | { readonly t: 'dispose' };
 
 /** The loaded scenes as the page mirrors them (entities only for a batch the page does not have yet). */
@@ -302,4 +304,6 @@ export type WorkerToMain =
   | { readonly t: 'log'; readonly level: 'info' | 'warn' | 'error'; readonly message: string }
   /** A voxel world's chunk draws of one streamer task (its buffers transferred): the page replaces them at once. */
   | { readonly t: 'voxels'; readonly batch: import('@thirdlight/voxel').ChunkDrawBatch }
+  /** The voxel worlds the simulation's ports stream now (opened or opening): the only ones whose changes are sent. */
+  | { readonly t: 'voxels.streams'; readonly worlds: readonly string[] }
   | { readonly t: 'disposed' };

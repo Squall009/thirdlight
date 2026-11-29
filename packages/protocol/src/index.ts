@@ -198,6 +198,7 @@ export {
   type BridgePreviewToEditorType,
   type LoadPhase,
 } from './bridge';
+export { BRIDGE_VOXEL_CHANGE_MAX_BYTES, BRIDGE_VOXEL_STREAMS_MAX, bridgeVoxelChangeOf, type BridgeVoxelChange } from './bridge-voxels';
 
 // Play delivery: the locator + bounded input relay.
 export {

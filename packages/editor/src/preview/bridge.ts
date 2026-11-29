@@ -32,11 +32,13 @@
  */
 
 import {
+  bridgeVoxelChangeOf,
   PLAY_PROBLEM_MESSAGE_MAX,
   validateBridgeEditorToPreview,
   validateBridgePreviewToEditor,
   type BridgeEditorToPreviewType,
   type BridgePreviewToEditorType,
+  type VoxelsChangedPayload,
 } from '@thirdlight/protocol';
 
 /** A raw `message` event (the injectable transport hands us this shape). */
@@ -157,6 +159,8 @@ export class Bridge {
   private readonly stopWaits = new Map<string, (() => void)[]>();
   /** Has the peer answered at all (editor side: a preview that never booted has nothing to tear down)? */
   private peerSeen = false;
+  /** The voxel worlds the play streams, as its last `tl.voxels.streams` said (editor side): their changes are sent. */
+  private voxelStreams: { readonly play: string; readonly worlds: ReadonlySet<string> } | null = null;
 
   constructor(opts: BridgeOptions) {
     this.direction = opts.direction;
@@ -279,6 +283,25 @@ export class Bridge {
   requestDiagnostics(playSessionId: string, relayId: string, sections?: readonly string[]): void {
     if (this.direction !== 'editor') throw new Error('requestDiagnostics is editor-side only');
     this.postLocal({ v: 2, type: 'tl.diagnostics.request', playSessionId, relayId, ...(sections !== undefined ? { sections: [...sections] } : {}) });
+  }
+
+  /**
+   * A voxel world changed (the editor's feed, editor side): sent to the play only when it streams that world (its
+   * `tl.voxels.streams`), as the fields a play reads, or as its world and revision alone past the bound. Returns
+   * whether it was sent.
+   */
+  sendVoxelsChanged(change: VoxelsChangedPayload): boolean {
+    if (this.direction !== 'editor') throw new Error('sendVoxelsChanged is editor-side only');
+    const s = this.voxelStreams;
+    if (s === null || !s.worlds.has(change.world)) return false;
+    this.postLocal({ v: 2, type: 'tl.voxels.changed', playSessionId: s.play, change: bridgeVoxelChangeOf(change) });
+    return true;
+  }
+
+  /** Tell the editor the voxel worlds the play streams now (preview side, whenever they change). */
+  sendVoxelStreams(playSessionId: string, worlds: readonly string[]): void {
+    if (this.direction !== 'preview') throw new Error('sendVoxelStreams is preview-side only');
+    this.postLocal({ v: 2, type: 'tl.voxels.streams', playSessionId, worlds: [...worlds] });
   }
 
   /** Ask the preview to stop (editor side). */
@@ -489,8 +512,13 @@ export class Bridge {
 
   private dispatch(type: string, body: unknown, event: BridgeMessageEvent): void {
     this.peerSeen = true;
+    if (type === 'tl.voxels.streams' && this.direction === 'editor') {
+      const b = body as { playSessionId: string; worlds: readonly string[] };
+      this.voxelStreams = { play: b.playSessionId, worlds: new Set(b.worlds) };
+    }
     if (type === 'tl.stopped' && this.direction === 'editor') {
       const id = String((body as { playSessionId?: unknown }).playSessionId ?? '');
+      if (this.voxelStreams?.play === id) this.voxelStreams = null;
       this.stoppedPlays.add(id);
       for (const done of this.stopWaits.get(id) ?? []) done();
       this.stopWaits.delete(id);

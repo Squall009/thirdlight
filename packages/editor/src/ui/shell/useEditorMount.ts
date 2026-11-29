@@ -108,7 +108,11 @@ export function useEditorMount(deps: EditorMountDeps): void {
       },
       onRelayRequest: (req) => forwardRelayRef.current(req),
       onLightingBakeRequest: (relayId, sceneId) => deps.lightingBakeRef.current(relayId, sceneId),
-      onVoxelsChanged: (change) => viewportRef.current?.voxelWorlds.changed(change),
+      onVoxelsChanged: (change) => {
+        viewportRef.current?.voxelWorlds.changed(change);
+        // A running play streaming that world hears it too (the bridge sends only the worlds it streams).
+        bridgeRef.current?.sendVoxelsChanged(change);
+      },
       onVoxelKitsChanged: () => viewportRef.current?.voxelWorlds.changed('kits'),
     });
     clientRef.current = client;

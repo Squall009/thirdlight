@@ -20,10 +20,13 @@
  *
  * **A tile's rows are replaced when its list changes**: the Scene view reads
  * the tiles a change's feed names again and hands them here
- * ({@link VoxelPlants.setTiles}); Play reads a world's plants once when it
- * opens, an export from its catalog's world row.
+ * ({@link VoxelPlants.setTiles}); Play reads a world's tiles within the reach
+ * of where it is seen from ({@link VoxelPlants.watch}, `@thirdlight/voxel`
+ * plant-tiles.ts) and the tiles the feed names again, an export its catalog's
+ * world row whole.
  */
 import { copyRotation, dressingSpeciesRule, INSTANCE_FLOATS, PLANT_TILE_M, plantTileKey, plantTileOf, type ScatterCell, type ScatterRule, type ShippedPlant, type VoxelCoverTable } from '@thirdlight/project-model';
+import { plantTileDistance } from '@thirdlight/voxel';
 import { cutBeyondReach } from './stamped-draw-cut';
 
 /** The prefix of the stored scatter's sources voxel worlds' plants are (no object id starts with it). */
@@ -115,6 +118,8 @@ export class VoxelPlants {
   private ruleList: ScatterRule[] = [];
   private counts: VoxelPlantsCounts = { worlds: 0, plants: 0, drawn: 0, cut: 0, tilesSent: 0 };
   private sent = 0;
+  /** Told where each world is seen from and its reach whenever that is worked out again (a tile reader follows it). */
+  private watcher: ((world: string, x: number, z: number, reach: number | null) => void) | null = null;
 
   constructor(private readonly sink: PlantCellSink) {}
 
@@ -165,6 +170,15 @@ export class VoxelPlants {
     w.at = null;
   }
 
+  /**
+   * Where each world is seen from (x, z) and its reach there (null: no scene draws it), told whenever an update works
+   * it out again (the camera moved, the reach or the world's tiles changed): what reads the tiles in reach listens.
+   */
+  watch(fn: ((world: string, x: number, z: number, reach: number | null) => void) | null): void {
+    this.watcher = fn;
+    for (const w of this.worlds.values()) w.at = null;
+  }
+
   /** A world's plants go (its draws closed). */
   close(world: string): void {
     if (!this.worlds.delete(world)) return;
@@ -196,9 +210,10 @@ export class VoxelPlants {
         continue;
       }
       w.at = [camX, camZ, reach];
+      this.watcher?.(name, camX, camZ, reach >= 0 ? reach : null);
       const changes: Array<readonly [string, ScatterCell | null]> = [];
       for (const [k, t] of w.tiles) {
-        const inReach = reach >= 0 && squareReach(t.tile, camX, camZ) <= reach;
+        const inReach = reach >= 0 && plantTileDistance(t.tile, camX, camZ) <= reach;
         let keep: Set<number> | null = null;
         if (inReach) {
           const cut = cutBeyondReach(
@@ -238,13 +253,4 @@ export class VoxelPlants {
   dispose(): void {
     for (const name of [...this.worlds.keys()]) this.close(name);
   }
-}
-
-/** The distance (m) across the ground from (x, z) to the nearest point of a tile's square. */
-function squareReach(tile: readonly [number, number], x: number, z: number): number {
-  const x0 = tile[0] * PLANT_TILE_M;
-  const z0 = tile[1] * PLANT_TILE_M;
-  const dx = Math.max(x0 - x, 0, x - (x0 + PLANT_TILE_M));
-  const dz = Math.max(z0 - z, 0, z - (z0 + PLANT_TILE_M));
-  return Math.hypot(dx, dz);
 }

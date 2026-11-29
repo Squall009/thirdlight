@@ -1,0 +1,155 @@
+/**
+ * A voxel world's large plants by tile: the tile grid the plant lists are
+ * made and served in (squares of {@link PLANT_TILE_M} across the ground),
+ * and a reader that keeps the tiles within a reach of a point read and lets
+ * go of those that leave it, so a page holds the plants round its camera,
+ * never a large world's whole forest.
+ *
+ * The reader asks its `read` for the tiles that came within the reach (one
+ * call for all of them), hands each answered tile to its sink, and hands an
+ * empty list for a tile that left (its rows go). A tile is read once it is
+ * within the reach and a margin, and let go only past the reach and twice the
+ * margin, so a camera standing at a tile's edge does not read it again and
+ * again. A change that names tiles (the change feed's `plantTiles`) reads
+ * again only those the reader holds; the others are read as they come within
+ * reach. An answer that comes after its tile left, or after a newer read of
+ * it began, is dropped.
+ *
+ * Pure: no I/O; the read is injected.
+ */
+import type { ShippedPlant } from './shipped-world';
+
+/** The side of a plant list's tile, in metres (a region file's footprint at the default 512 cells). */
+export const PLANT_TILE_M = 256;
+
+/** How far past the reach a tile is read ahead (m); it is let go past the reach and twice this. */
+export const PLANT_TILE_MARGIN_M = 32;
+
+/** The tile a world point (x, z) lies in. */
+export function plantTileOf(x: number, z: number): [number, number] {
+  return [Math.floor(x / PLANT_TILE_M), Math.floor(z / PLANT_TILE_M)];
+}
+
+/** A tile's key (`tx,tz`). */
+export const plantTileKey = (t: readonly [number, number]): string => `${t[0]},${t[1]}`;
+
+/** The distance (m) across the ground from (x, z) to the nearest point of a tile's square (0 inside it). */
+export function plantTileDistance(tile: readonly [number, number], x: number, z: number): number {
+  const x0 = tile[0] * PLANT_TILE_M;
+  const z0 = tile[1] * PLANT_TILE_M;
+  const dx = Math.max(x0 - x, 0, x - (x0 + PLANT_TILE_M));
+  const dz = Math.max(z0 - z, 0, z - (z0 + PLANT_TILE_M));
+  return Math.hypot(dx, dz);
+}
+
+/** The tiles whose squares lie within `reach` metres of (x, z) across the ground, z then x. */
+export function plantTilesWithin(x: number, z: number, reach: number): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  if (!(reach >= 0)) return out;
+  const [ax, az] = plantTileOf(x - reach, z - reach);
+  const [bx, bz] = plantTileOf(x + reach, z + reach);
+  for (let tz = az; tz <= bz; tz++) for (let tx = ax; tx <= bx; tx++) if (plantTileDistance([tx, tz], x, z) <= reach) out.push([tx, tz]);
+  return out;
+}
+
+/** One tile's plants as a page draws them (an empty list: none there). */
+export interface PlantTileDraw {
+  readonly tile: readonly [number, number];
+  readonly plants: readonly ShippedPlant[];
+}
+
+/** Reads some tiles of a world (each asked answered; a tile with none an empty list). */
+export type PlantTilesRead = (world: string, tiles: ReadonlyArray<readonly [number, number]>) => Promise<readonly PlantTileDraw[]>;
+
+/** Where the read tiles go (the adapter's plants, `VoxelPlants.setTiles`). */
+export interface PlantTileSink {
+  setTiles(world: string, tiles: Iterable<PlantTileDraw>): void;
+}
+
+interface HeldTile {
+  readonly tile: readonly [number, number];
+  /** The read whose answer this tile takes (a newer one makes older answers stale). */
+  seq: number;
+}
+
+export class PlantTileReader {
+  /** Each world's tiles read or being read, by key. */
+  private readonly worlds = new Map<string, Map<string, HeldTile>>();
+  private seq = 0;
+
+  constructor(
+    private readonly read: PlantTilesRead,
+    private readonly sink: PlantTileSink,
+    private readonly failed: (world: string, e: unknown) => void = () => undefined,
+  ) {}
+
+  /**
+   * Where a world is seen from (x, z, world metres) and its plants' reach there (m; null: nothing of it drawn): the
+   * tiles that came within reach are read, those that left are let go.
+   */
+  focus(world: string, x: number, z: number, reach: number | null): void {
+    const held = this.held(world);
+    const gone: PlantTileDraw[] = [];
+    for (const [k, t] of held) {
+      if (reach !== null && plantTileDistance(t.tile, x, z) <= reach + 2 * PLANT_TILE_MARGIN_M) continue;
+      held.delete(k);
+      gone.push({ tile: t.tile, plants: [] });
+    }
+    if (gone.length > 0) this.sink.setTiles(world, gone);
+    if (reach === null) return;
+    const fresh = plantTilesWithin(x, z, reach + PLANT_TILE_MARGIN_M).filter((t) => !held.has(plantTileKey(t)));
+    this.ask(world, held, fresh);
+  }
+
+  /** A change named these tiles of a world: those held are read again. */
+  changed(world: string, tiles: ReadonlyArray<readonly [number, number]>): void {
+    const held = this.worlds.get(world);
+    if (held === undefined) return;
+    this.ask(world, held, tiles.filter((t) => held.has(plantTileKey(t))));
+  }
+
+  /** A world closed: its tiles are forgotten (its draws close with it). */
+  close(world: string): void {
+    this.worlds.delete(world);
+  }
+
+  /** Every world forgotten (the draws were replaced: the next focus reads what is in reach again). */
+  forget(): void {
+    this.worlds.clear();
+  }
+
+  /** The tiles of a world read or being read (keys, sorted): what a test reads. */
+  tiles(world: string): string[] {
+    return [...(this.worlds.get(world)?.keys() ?? [])].sort();
+  }
+
+  private held(world: string): Map<string, HeldTile> {
+    let h = this.worlds.get(world);
+    if (h === undefined) this.worlds.set(world, (h = new Map()));
+    return h;
+  }
+
+  private ask(world: string, held: Map<string, HeldTile>, tiles: ReadonlyArray<readonly [number, number]>): void {
+    if (tiles.length === 0) return;
+    const seq = ++this.seq;
+    for (const t of tiles) {
+      const k = plantTileKey(t);
+      const h = held.get(k);
+      if (h !== undefined) h.seq = seq;
+      else held.set(k, { tile: [t[0], t[1]], seq });
+    }
+    // Still this read's: the world open, the tile held, no newer read of it begun.
+    const current = (t: readonly [number, number]): boolean => this.worlds.get(world) === held && held.get(plantTileKey(t))?.seq === seq;
+    this.read(world, tiles).then(
+      (answer) => {
+        const landed = answer.filter((a) => current(a.tile));
+        if (landed.length > 0) this.sink.setTiles(world, landed);
+      },
+      (e: unknown) => {
+        // Not read: let go, so the next focus asks again.
+        for (const t of tiles) if (current(t)) held.delete(plantTileKey(t));
+        this.failed(world, e);
+      },
+    );
+  }
+}

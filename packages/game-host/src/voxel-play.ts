@@ -34,13 +34,43 @@
  * their draws leave as batches of their own (`gridDrawName`), each carrying
  * where the grid stands. A placement for a grid the world does not list is
  * left out with a warning.
+ *
+ * Edits made while a play runs: the editor forwards each change of a world
+ * the play streams (`PlayVoxelChange`) to the ports that opened it
+ * (`FollowedVoxelPorts.changed`: Play's read the named chunks again, as the
+ * Scene view does); the ports say which worlds they stream (`streams`), so
+ * a change of any other world is never sent. An export's ports have none.
  */
 import type { QualityLevelConfig, VoxelCoverTable, VoxelMaterialSources, VoxelWorldConnection, VoxelWorldPorts } from '@thirdlight/runtime';
 import { ChunkCoverStream, ChunkDrawBatcher, STAMP_CLASS, GRID_STAMP_URL_PARAM, gridDrawName, gridPlacementProblem, parseGridPlacements, setFineBricks, STRUCTURE_STAMP_RULES, VOXEL_GRIDS_URL_PARAM, type GridPlacement, type StructureStampRule, streamerWalkBlocks, streamerWalkSource, worldPieceTable, type ChunkDrawBatch, type CoverClearBoxes, type FarSeenWire, type PieceKitSource, type PieceTable, type VoxelStreamer } from '@thirdlight/voxel';
 
+/**
+ * A change of a voxel world applied by the backend while a play runs, as the editor forwards it (its feed's
+ * `voxelsChanged`: the revision, the files and chunks it changed, the large-plant tiles; or only the world and the
+ * revision when the play is to read the world again whole). The ports that opened the world read what it names.
+ */
+export interface PlayVoxelChange {
+  readonly world: string;
+  readonly revision: number;
+  readonly plantTiles?: ReadonlyArray<readonly [number, number]>;
+  /** Only the world and its revision: the world is read again whole (its chunks, grids and plants). */
+  readonly whole?: true;
+}
+
+/** Ports whose worlds follow the edits made while they stream (Play's; an export's have no `changed`). */
+export interface FollowedVoxelPorts extends VoxelWorldPorts {
+  /** A change of a world: the connections open on it read what it names (a world not open ignores it). */
+  changed?(c: PlayVoxelChange): void;
+}
+
+/** Told the worlds a play's ports stream (opened or opening, sorted) whenever that changes. */
+export type VoxelStreamsReport = (worlds: readonly string[]) => void;
+
 export interface VoxelPresentation {
   /** The ports the runtime opens worlds through. */
   readonly ports: VoxelWorldPorts;
+  /** A change of a world made while the play runs, handed to the ports that opened it. */
+  changed(c: PlayVoxelChange): void;
   /** The page's GPU bytes of a world's drawn chunks (`[cx, cy, cz, bytes]` repeated), of its nodes and seams summed, and of the kit meshes and textures. */
   drawn(world: string, bytes: readonly number[], coarse: number, kits: number): void;
   /** A round of a world's far field visibility feedback from the page. */
@@ -67,7 +97,7 @@ export interface VoxelPresentation {
  * the page's walk feed to start with ({@link VoxelPresentation.setWalkFeed}; 0: off); `stampedModels` the models whose
  * static objects the worlds hold as prop cells (absent: the ports').
  */
-export function presentVoxelWorlds(ports: VoxelWorldPorts, send: (b: ChunkDrawBatch) => void, kits: readonly PieceKitSource[], seed: number, qualityLevels?: readonly QualityLevelConfig[], materials?: VoxelMaterialSources, fineBricks = false, walkFeed = 0, grids: ReadonlyMap<string, readonly GridPlacement[]> = new Map(), gridStamp?: StructureStampRule | null, cover?: VoxelCoverTable, stampedModels?: readonly string[]): VoxelPresentation {
+export function presentVoxelWorlds(ports: FollowedVoxelPorts, send: (b: ChunkDrawBatch) => void, kits: readonly PieceKitSource[], seed: number, qualityLevels?: readonly QualityLevelConfig[], materials?: VoxelMaterialSources, fineBricks = false, walkFeed = 0, grids: ReadonlyMap<string, readonly GridPlacement[]> = new Map(), gridStamp?: StructureStampRule | null, cover?: VoxelCoverTable, stampedModels?: readonly string[]): VoxelPresentation {
   const batchers = new Map<string, ChunkDrawBatcher>();
   let walk = walkFeed;
   // The page's last focus: a world opened later answers it too.
@@ -118,6 +148,7 @@ export function presentVoxelWorlds(ports: VoxelWorldPorts, send: (b: ChunkDrawBa
           grids: placed.filter((g) => g !== null),
           ...(gridStamp !== undefined ? { gridStamp } : {}),
           presentGrid: (place, stream, sectionEdge) => {
+            conn.presentGrid?.(place, stream, sectionEdge);
             // A grid's draws: no walk blocks, sky heights or rooms (the world grid's alone feed the page's lighting).
             const name = gridDrawName(world, place.gridId);
             const b = new ChunkDrawBatcher(name, stream, sectionEdge, send, { place: { world, grid: place.gridId, position: place.position, yawRad: place.yawRad } });
@@ -183,6 +214,7 @@ export function presentVoxelWorlds(ports: VoxelWorldPorts, send: (b: ChunkDrawBa
         };
       },
     },
+    changed: (c) => ports.changed?.(c),
     drawn: (world, bytes, coarse, kits) => batchers.get(world)?.drawn(bytes, coarse, kits),
     farSeen: (world, seen) => batchers.get(world)?.farSeen(seen),
     setFine: (on) => {

@@ -534,3 +534,4 @@ export { bodyCells, bodyStart, clearBody, fillLeaks, followBody, FOLLOW_CUT_MARG
 export { writeCells, type CellsWritten } from './water/write-cells';
 export { boxMeet, fogBodySpec, fogCellBox, fogCellValue, fogChunks, fogChunkWrites, fogDensityAt, fogRegions, type FogBodySpec } from './fog/body';
 export { floodBox, floodFill, floodSpec, gasSmoothWrites, SMOOTH_READ_MARGIN_CELLS, surfaceWrites, type EachCovered, type ReadCell } from './edit-surface';
+export { PLANT_TILE_M, PLANT_TILE_MARGIN_M, PlantTileReader, plantTileDistance, plantTileKey, plantTileOf, plantTilesWithin, type PlantTileDraw, type PlantTileSink, type PlantTilesRead } from './plant-tiles';

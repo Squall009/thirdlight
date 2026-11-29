@@ -32,6 +32,7 @@ import {
   type GameStartOptions,
   type HostDomNode,
   type PlayState,
+  type PlayVoxelChange,
   type SimAccess,
   type StartTimings,
   createStartTimings,
@@ -42,7 +43,7 @@ import { gpuMeasureDigest, profileDigest, rendererOf } from '@thirdlight/game-ho
 import type { SceneAdapter } from '@thirdlight/three-adapter';
 import type { InputConfigLike } from '@thirdlight/input';
 import { Bridge } from './bridge';
-import { playVoxelPlants, playVoxelPorts } from './voxel-ports';
+import { PlayVoxelFeed, playVoxelPlantTiles, playVoxelPorts } from './voxel-ports';
 import { answerScreenshotRequest } from './screenshot-answer';
 import { profileAnswer } from './profile-answer';
 import { awaitRestart } from './replay-answer';
@@ -107,6 +108,8 @@ export interface M3PreviewConfig {
   readonly onProblem?: (code: string, message: string) => void;
   /** The page's start timings (stages, frames, scene loads); absent: none recorded. */
   readonly timings?: StartTimings;
+  /** Told the voxel worlds the play streams whenever that changes (the bridge's `tl.voxels.streams`). */
+  readonly onVoxelStreams?: (worlds: readonly string[]) => void;
 }
 
 export interface M3PreviewHandle extends GamePageHandle {
@@ -243,7 +246,8 @@ export async function startM3Preview(cfg: M3PreviewConfig): Promise<M3PreviewHan
     ...(cfg.onProblem !== undefined ? { onProblem: cfg.onProblem } : {}),
     ...(timings !== undefined ? { timings } : {}),
     // The project's voxel worlds, read by range under this play's locator (the worker opens them there, or this page).
-    voxels: ((root: string) => ({ root, ports: () => playVoxelPorts(root, new URL(`${cfg.buildRoot ?? '/'}${PREVIEW_VOXEL_WORKER_FILE}`, location.href).href), plants: (world: string) => playVoxelPlants(root, world) }))(new URL(`${cfg.contentRoot}voxels/`, location.href).href),
+    // Their large plants by tile within reach; the worlds streamed are told to the editor, which forwards their changes.
+    voxels: ((root: string) => ({ root, ports: (streams: (worlds: readonly string[]) => void) => playVoxelPorts(root, new URL(`${cfg.buildRoot ?? '/'}${PREVIEW_VOXEL_WORKER_FILE}`, location.href).href, streams), plants: { tiles: playVoxelPlantTiles(root) }, ...(cfg.onVoxelStreams !== undefined ? { streams: cfg.onVoxelStreams } : {}) }))(new URL(`${cfg.contentRoot}voxels/`, location.href).href),
   });
   if (handle.access === null) {
     handle.dispose();
@@ -289,6 +293,20 @@ function gpuParts(host: M3PreviewHandle['host'], sections: readonly string[] | u
  *
  * Browser-only; the in-container-verified half is the Node play build.
  */
+/** The page's canvas and HUD root: the game fills the page exactly (fixed canvas, no scrolling, HUD on top). */
+function playSurface(): { canvas: HTMLCanvasElement; container: HTMLDivElement } {
+  const canvas = document.createElement('canvas');
+  canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;display:block;background:#0e1015;';
+  document.documentElement.style.cssText = 'margin:0;height:100%;overflow:hidden;';
+  document.body.style.cssText = 'margin:0;height:100%;overflow:hidden;';
+  document.body.appendChild(canvas);
+  const container = document.createElement('div');
+  container.id = 'tl-hud-root';
+  container.style.cssText = 'position:fixed;top:8px;left:8px;font:12px/1.4 system-ui,sans-serif;color:#9aa4b2;';
+  document.body.appendChild(container);
+  return { canvas, container };
+}
+
 export function bootstrapPreviewM3(): void {
   // The page's start timings, from its time origin (the bundle's download and evaluation first).
   const timings = createStartTimings();
@@ -305,16 +323,7 @@ export function bootstrapPreviewM3(): void {
     return;
   }
   const playId = cfg.playSessionId;
-  const canvas = document.createElement('canvas');
-  // The game fills the page exactly: fixed canvas, no scrolling, HUD on top.
-  canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;display:block;background:#0e1015;';
-  document.documentElement.style.cssText = 'margin:0;height:100%;overflow:hidden;';
-  document.body.style.cssText = 'margin:0;height:100%;overflow:hidden;';
-  document.body.appendChild(canvas);
-  const container = document.createElement('div');
-  container.id = 'tl-hud-root';
-  container.style.cssText = 'position:fixed;top:8px;left:8px;font:12px/1.4 system-ui,sans-serif;color:#9aa4b2;';
-  document.body.appendChild(container);
+  const { canvas, container } = playSurface();
 
   let trustedSource: unknown = null;
   const bridge = new Bridge({
@@ -332,12 +341,15 @@ export function bootstrapPreviewM3(): void {
   // dispose cancels its in-flight model loads — L9).
   let generation = 0;
   let handle: M3PreviewHandle | null = null;
+  /** Voxel changes the editor forwards: to the running page, kept while one starts. */
+  const voxelFeed = new PlayVoxelFeed();
   /** The running play's handle (read where a parameter shadows it: a wait ends when the play went). */
   const current = (): M3PreviewHandle | null => handle;
   let expectedBuildId = '';
   const disposePlay = (): Promise<void> => {
     const h = handle;
     handle = null;
+    voxelFeed.starting();
     return h?.disposeAndWait() ?? Promise.resolve();
   };
 
@@ -361,6 +373,7 @@ export function bootstrapPreviewM3(): void {
     if (snapshot === undefined) return;
     timings.end('snapshot');
     const gen = ++generation;
+    voxelFeed.starting();
     // A re-snapshot for the same play disposes the previous composition first
     // (the single active composition).
     void disposePlay();
@@ -379,6 +392,7 @@ export function bootstrapPreviewM3(): void {
       onProblem: (code, message) => {
         if (gen === generation) bridge.sendProblem(playId, code, message);
       },
+      onVoxelStreams: (worlds) => void (gen === generation && bridge.sendVoxelStreams(playId, worlds)),
     })
       .then((h) => {
         if (gen !== generation) {
@@ -388,6 +402,7 @@ export function bootstrapPreviewM3(): void {
           return;
         }
         handle = h;
+        voxelFeed.ready(h);
         // Truthful ready: the composition is mounted AND the models have
         // settled. The real identity tuple:
         // verified snapshotId, snapshot revision, manifest buildId,
@@ -680,6 +695,7 @@ export function bootstrapPreviewM3(): void {
     stopping ??= disposePlay().then(() => bridge.sendStopped(playId), () => bridge.sendStopped(playId));
   });
   bridge.on('tl.ping', () => bridge.sendPong());
+  bridge.on('tl.voxels.changed', (m) => voxelFeed.changed((m as { change: PlayVoxelChange }).change));
 
   window.addEventListener('message', (ev: MessageEvent) => {
     bridge.handleMessage({ origin: ev.origin, source: ev.source, data: ev.data });

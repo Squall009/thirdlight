@@ -21,5 +21,5 @@ runSimWorker(workerGlobalEndpoint(), {
   // The physics backend: the separate physics-3d.js next to this worker's script, loaded only for a game with physics.
   loadPhysics3D: () => loadPhysics3D(besideWorker('physics-3d.js')),
   // The play's voxel worlds: read by range under its locator, decoded and derived in module workers started from here.
-  voxelPorts: (root) => playVoxelPorts(root, besideWorker('voxel-worker.js')),
+  voxelPorts: (root, _worlds, streams) => playVoxelPorts(root, besideWorker('voxel-worker.js'), streams),
 });

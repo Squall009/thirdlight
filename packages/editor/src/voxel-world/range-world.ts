@@ -42,6 +42,29 @@ interface WorldInfo {
   error?: { message: string };
 }
 
+/**
+ * The cell box of whole chunks (a structure grid's change names its chunks only): what a refresh of them derives
+ * again round.
+ */
+export function chunksCellBox(chunks: ReadonlyArray<readonly [number, number, number]>, edge: number): CellBox {
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  for (const c of chunks) for (let a = 0; a < 3; a++) {
+    min[a] = Math.min(min[a]!, c[a]! * edge);
+    max[a] = Math.max(max[a]!, c[a]! * edge + edge - 1);
+  }
+  return { minX: min[0]!, minY: min[1]!, minZ: min[2]!, maxX: max[0]!, maxY: max[1]!, maxZ: max[2]! };
+}
+
+/** A structure grid's chunks a change named, read again by its streamer (only what they reach derived again). */
+export function refreshGridChunks(streamer: VoxelStreamer, chunks: ReadonlyArray<readonly [number, number, number]>, parts: number, materialSwaps: readonly number[] | undefined): void {
+  if (chunks.length === 0) return;
+  streamer.refresh(chunks.map(([cx, cy, cz]) => ({ cx, cy, cz })), chunksCellBox(chunks, streamer.grid.edge), parts, materialSwaps);
+}
+
+/** What {@link RangeWorld.follow} did with a change: one already held, applied in place, or the world read again whole. */
+export type FollowResult = { readonly kind: 'old' } | { readonly kind: 'applied' } | { readonly kind: 'again'; readonly problem: string | null };
+
 /** A change the backend applied to a world: a command's answer, or the editor feed's `voxelsChanged`. */
 export interface WorldChange {
   readonly revision: number;
@@ -256,6 +279,21 @@ export class RangeWorld {
     // The water's chunks are among the change's; each rebuilds the water's parts round its cells, apart from the edit's.
     const water = c.water === undefined ? undefined : { chunks: c.water.chunks.map(([cx, cy, cz]) => ({ cx, cy, cz })), box: c.water.box, parts: c.water.parts };
     return streamer.refresh(chunks, c.box, c.parts, c.materialSwaps, water);
+  }
+
+  /**
+   * A change from the editor's feed: one this world already holds is left (its revision not newer), the next
+   * revision is applied in place ({@link applyChange}), and after a gap (a change missed: the feed is best effort)
+   * or a change that names no chunks (only its world and revision: read it whole) the world is read again whole
+   * ({@link readAgain}, `resident` the streamer's chunks). The structure grids the change names are the caller's.
+   */
+  async follow(streamer: VoxelStreamer, c: WorldChange | { readonly revision: number; readonly chunks?: undefined }, resident: () => Iterable<ChunkCoord>): Promise<FollowResult> {
+    if (c.revision <= this.revision) return { kind: 'old' };
+    if (c.revision === this.revision + 1 && c.chunks !== undefined) {
+      this.applyChange(streamer, c);
+      return { kind: 'applied' };
+    }
+    return { kind: 'again', problem: await this.readAgain(streamer, resident()) };
   }
 
   /**

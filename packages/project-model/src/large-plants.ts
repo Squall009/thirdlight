@@ -28,7 +28,7 @@
  * Pure: no I/O.
  */
 import { isPlainObject } from '@thirdlight/shared';
-import { dressingRule, SURFACE_DISTANCE_CAP_M, VOXEL_SIZE_M, type ShippedPlant } from '@thirdlight/voxel';
+import { dressingRule, PLANT_TILE_M, plantTileKey, plantTileOf, SURFACE_DISTANCE_CAP_M, VOXEL_SIZE_M, type ShippedPlant } from '@thirdlight/voxel';
 import { DRESSING_LIMITS, dressingSpeciesRule } from './dressing';
 import { bakeScatterCell, scatterCandidateTurn, scatterRuleSeed } from './scatter';
 import { ID_RE } from './validate';
@@ -39,8 +39,8 @@ import type { DressingDef } from './dressing';
 /** The plant files' format this build writes and reads. */
 export const PLANTS_FORMAT = 1;
 
-/** The side of a plant list's tile, in metres (a region file's footprint at the default 512 cells). */
-export const PLANT_TILE_M = 256;
+// The tile grid is the voxel package's (its tile reader reads by it): re-exported for the model's readers.
+export { PLANT_TILE_M, plantTileKey, plantTileOf };
 
 /** One generated plant. */
 export interface LargePlant {
@@ -159,11 +159,6 @@ export function plantReachM(t: VoxelCoverTable): number {
   let spacing = 0;
   for (const d of t.dressings) for (const s of d.species) if (s.class === 'large') spacing = Math.max(spacing, s.spacing ?? 0);
   return spacing + SURFACE_DISTANCE_CAP_M + 2 * VOXEL_SIZE_M;
-}
-
-/** The tile a world point (x, z) lies in. */
-export function plantTileOf(x: number, z: number): [number, number] {
-  return [Math.floor(x / PLANT_TILE_M), Math.floor(z / PLANT_TILE_M)];
 }
 
 /** The tiles a rectangle of world metres [x0, z0, x1, z1] (inclusive) meets once grown by `reach`, z then x. */
@@ -338,9 +333,6 @@ export function effectivePlants(lists: Iterable<PlantTileList>, o: PlantOverride
 export function shippedPlantOf(p: AddedPlant): ShippedPlant {
   return { dressing: p.dressing, species: p.species, at: [p.at[0], p.at[1], p.at[2]], yaw: p.yaw, scale: p.scale };
 }
-
-/** A tile's key (`tx,tz`). */
-export const plantTileKey = (t: readonly [number, number]): string => `${t[0]},${t[1]}`;
 
 /**
  * Placed plants by the tile each stands in now (a moved or added plant in the tile its place lies in), the tiles z

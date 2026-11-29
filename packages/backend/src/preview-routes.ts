@@ -44,7 +44,7 @@ export interface PreviewRoutesContext {
  * manifest and file list) and `…/voxels/<world>/regions/<file>` (read by range; a structure grid's under
  * `…/voxels/<world>/grids/<id>/regions/<file>`), and its far cache under
  * `…/voxels/<world>/far` (manifest) and `…/far/L<level>/<file>` (its nodes; `B<level>`: their baked bricks), and
- * `…/voxels/<world>/plants` (its large plants by tile, overrides applied: the page draws them). Play's simulation streams the worlds its
+ * `…/voxels/<world>/plants[?tiles=tx,tz;…]` (its large plants by tile, overrides applied: the page draws them). Play's simulation streams the worlds its
  * scenes name from there as the backend has them now; another world of the project is not served under the
  * locator.
  */
@@ -200,7 +200,7 @@ export function makePreviewRoutes(ctx: PreviewRoutesContext) {
   /** Does this play ship a KTX2/Basis texture (the transcoder then needs 'unsafe-eval')? */
   const needsBasis = (set: PlayContentSet): boolean => set.needsBasis || decodersNeeded([...set.artifacts.values()].filter((a) => !isFileArtifact(a)) as { bytes: Uint8Array; contentType: string }[]).includes('basis');
 
-  const servePlayVoxels = (req: IncomingMessage, res: ServerResponse, m: RegExpExecArray): void => {
+  const servePlayVoxels = (req: IncomingMessage, res: ServerResponse, m: RegExpExecArray, tiles: string | undefined): void => {
     const contentId = m[1]!;
     const set = isContentId(contentId) ? playContent.get(contentId) : undefined;
     if (set === undefined) {
@@ -229,7 +229,8 @@ export function makePreviewRoutes(ctx: PreviewRoutesContext) {
     }
     locatorBaseHeaders(res);
     if (m[11] !== undefined) {
-      voxels!.plants(res, set.projectId, world, undefined);
+      // `?tiles=tx,tz;…`: the tiles within the page's reach (absent: every tile).
+      voxels!.plants(res, set.projectId, world, tiles);
       return;
     }
     const far = m[5] !== undefined;
@@ -297,7 +298,7 @@ export function makePreviewRoutes(ctx: PreviewRoutesContext) {
       // A play's voxel worlds, read under its locator (the locator is the permission).
       const voxelPath = voxels !== undefined ? PLAY_VOXELS_RE.exec(p) : null;
       if (voxelPath !== null) {
-        servePlayVoxels(req, res, voxelPath);
+        servePlayVoxels(req, res, voxelPath, query.get('tiles'));
         return;
       }
       // The locator paths (artifact root + shell).

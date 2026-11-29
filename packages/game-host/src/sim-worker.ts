@@ -18,7 +18,7 @@
  * between frames, in order, and apply at the next step boundary — the same
  * boundary they reach in single-thread mode.
  */
-import { createRecordedActionSource, DEFAULT_FIXED_STEP_HZ, fixedStepHzOf, type ActionSource, type PhysicsPort3D, type Runtime, type SimulationModuleSpec, type VoxelWorldPorts } from '@thirdlight/runtime';
+import { createRecordedActionSource, DEFAULT_FIXED_STEP_HZ, fixedStepHzOf, type ActionSource, type PhysicsPort3D, type Runtime, type SimulationModuleSpec } from '@thirdlight/runtime';
 import { residentBytes, threadProfiler } from '@thirdlight/shared';
 import { chunkDrawBatchTransfer, livePoolQueues, poolWorkersEnded, type ShippedVoxelWorld } from '@thirdlight/voxel';
 import { composeGameRuntime, linkBehaviorModules } from './host';
@@ -30,7 +30,7 @@ import { FrameEncoder } from './sim-state';
 import { PHYSICS_MEMORY_CAP_BYTES, type MainToWorker, type SimCommand, type SimEndpoint, type SimInitMessage, type SimQuery, type WorkerToMain } from './sim-protocol';
 import { stepDigest } from './step-digest';
 import { TickInputSource } from './tick-input';
-import { gridPlacementsOf, presentVoxelWorlds, type VoxelPresentation } from './voxel-play';
+import { gridPlacementsOf, presentVoxelWorlds, type FollowedVoxelPorts, type VoxelPresentation, type VoxelStreamsReport } from './voxel-play';
 
 /** The tick's work outside the runtime's steps: the frame's state for the page, and the scene requests handed out. */
 const STATE_SPAN = threadProfiler.span('frame state encoded', 'other');
@@ -65,8 +65,11 @@ export interface SimWorkerDeps {
     createPhysicsPort3D(config: never): Promise<{ ok: true; port: unknown } | { ok: false; error: { code: string; message?: string } }>;
     physicsMemoryBytes3D?(): number | null;
   }>;
-  /** How the play's voxel worlds are opened from the root the page names, with the worlds an export ships (absent: they stream nothing). */
-  voxelPorts?(root: string, worlds: readonly ShippedVoxelWorld[]): VoxelWorldPorts;
+  /**
+   * How the play's voxel worlds are opened from the root the page names, with the worlds an export ships (absent: they
+   * stream nothing); `streams` is told the worlds they stream (Play's ports follow the edits made meanwhile).
+   */
+  voxelPorts?(root: string, worlds: readonly ShippedVoxelWorld[], streams: VoxelStreamsReport): FollowedVoxelPorts;
 }
 
 /** Run the simulation worker on this endpoint (call once, at the worker's start). */
@@ -204,7 +207,7 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
       relay.setUiHit((x, y) => hitUiTargets(uiTargets, x, y)?.key ?? null);
       relay.setEffectSink((effect) => post({ t: 'relay.effect', effect }));
       // Each swap's chunk draws go to the page in one message, their buffers handed over.
-      if (m.voxels !== undefined && deps.voxelPorts !== undefined) voxels = presentVoxelWorlds(deps.voxelPorts(m.voxels.root, m.voxels.worlds ?? []), (batch) => post({ t: 'voxels', batch }, chunkDrawBatchTransfer(batch)), m.voxels.kits ?? [], m.voxels.pieceSeed ?? 0, m.voxels.qualityLevels, m.voxels.materials, m.voxels.fineBricks === true, m.voxels.walkFeed ?? 0, gridPlacementsOf(m.voxels.grids), m.voxels.gridStamp, m.voxels.cover, m.voxels.stampedModels);
+      if (m.voxels !== undefined && deps.voxelPorts !== undefined) voxels = presentVoxelWorlds(deps.voxelPorts(m.voxels.root, m.voxels.worlds ?? [], (worlds) => post({ t: 'voxels.streams', worlds: [...worlds] })), (batch) => post({ t: 'voxels', batch }, chunkDrawBatchTransfer(batch)), m.voxels.kits ?? [], m.voxels.pieceSeed ?? 0, m.voxels.qualityLevels, m.voxels.materials, m.voxels.fineBricks === true, m.voxels.walkFeed ?? 0, gridPlacementsOf(m.voxels.grids), m.voxels.gridStamp, m.voxels.cover, m.voxels.stampedModels);
       const composed = composeGameRuntime({
         snapshot: m.snapshot,
         settings: m.settings,
@@ -432,6 +435,9 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
         return;
       case 'voxels.focus':
         voxels?.setFocus(m.n, m.cells);
+        return;
+      case 'voxels.changed':
+        voxels?.changed(m.change);
         return;
       case 'dispose':
         dispose();
