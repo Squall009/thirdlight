@@ -144,11 +144,23 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 
 **The order sticks through 48 and the merge to main, which is the priority; nothing is inserted before it**
 (owner, 2026-11-26). Noted for after the merge (add a line here, do not start it):
+- **Large stamps as a world feature** (owner, 2026-11-29): place a coarse geometry (a box, a span, a tower's shape) with a
+  voxel material in the world and the backend builds the voxels under it, an easy way to lay towers, bridges, cliffs
+  and the like; it is also where the model stamp's size cap is revisited (47p.3: at most 2²⁴ cells of 0.125 m, about a
+  32 m cube, so a larger model is not stamped today).
+- **Edit-time costs of props and plants** (owner, 2026-11-29: after the merge, kept here so no session loses them):
+  D860 (a large species added to a widely used material makes nearly every plant tile again inside the command:
+  minutes on the 8 km town; background making must keep the one undo step); every step in a project with plants reads
+  every tile list and places every plant for the overlay's diff, and a first growth of a 1 km² forest takes about
+  5.2 s of the writer in one step (47p.6); every command in a project holding a stamped object goes through the
+  structures' path, its scenes read before and after (D797's cost, 47p.4); a material or dressing change still remakes
+  every tile where a changed material lies (47p.8's D857 fix: 12 s for a first change on the town); the overlay is
+  written only as a step's difference and nothing rebuilds it whole (D858).
 - From 47p.6: a step in a project whose worlds grow plants reads every tile list and places every plant for the overlay's diff (a cache by the files' stamps and placements kept between steps); a first growth of a 1 km² forest stamps 3,195 plants in one step (5.2 s of the writer); every tile is made again on any change of the large table, not only the tiles of the material changed; a structure grid's hand edit and a prop in a grid make no tile again or keep no plant off; a list removed by hand comes back only with its tile's next generation; plants stand upright (a species' `align` unread); two dressings' species at one place in their lists share candidates (as cover's do); `plantsAdd` checks no dressing or species exists.
 - From 47p.5: a stamped object's model cut is by the camera's distance across the ground against the world's level-0 ring, while the levels are chosen a chunk at a time round the focus: near the edge both or neither can show for a chunk's width (the rings phase owns the hand-over); a model's first stamp materials can take an id a world's cells hold with no record (D855); code-made test models put specks on kit edges in the cover run (D856); Play's diagnostics answer outgrows its 16 KiB bound once a scene holds a few more models, and its trim drops the voxel world's row first (the bench now asks the runtime section alone); a build's content closure carries a model row's settings field by field (it dropped `voxelStamp`, and drops `occluder`).
 - From 47p.4: a project holding a stamped object sends every command through the structures' path (its scenes read before and after, as D797); a save made in Play in the editor is made against composed chunks, its entries' hashes not yet checked against an export's flattened files; a files check, a folder import and other paths that run commands themselves are followed for a model's re-import only (from the feed's `publishAsset` change, after the answer); an export's flattened regions are written into the project's `cache/voxel-flat/` each time.
 - From 47p.3: a model's stamp holds at most 2²⁴ cells of 0.125 m (about a 32 m cube): a larger model is not stamped and the import log says so (a sparse or coarser stamp for cliffs and large rocks); `tools/gate.sh check --failed` cannot rerun a boot check that failed at load ("No tests found"); the voxel package's import cycle makes its index's export order matter (`structure-stamp.ts` reads `prop-coverage.ts`'s constant at load); leaf textures in KTX2 or WebP through the stamp's alpha (only PNG tested).
-- From 47p.2: a stroke may still write role `prop` into the base world (a command-level refusal would keep prop cells generated only); D854 (forests in the far bricks shade the far sun heights and the light walk's far nodes) is the lighting revisit's.
+- From 47p.2: a stroke may still write role `prop` into the base world (a command-level refusal would keep prop cells generated only); D854 closed as the expected render (owner, 2026-11-29).
 - A general unification of structure grids, props and splines into one authoring workflow (they already share
   "a definition generates voxels, hand edits are overrides"; storage differs because a turned building keeps its
   own lattice).
