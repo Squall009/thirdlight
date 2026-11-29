@@ -95,12 +95,12 @@ export function makeVoxelRoutes(ctx: VoxelRoutesContext) {
    * The world's large plants, overrides applied, by the tile each stands in (`tiles`: the query's `tx,tz;…`, each
    * answered; absent: every tile holding one): what a page draws. The caller checked who may read them.
    */
-  const sendPlants = (res: ServerResponse, projectId: string, world: string, tiles: string | undefined): void => {
+  const sendPlants = (res: ServerResponse, projectId: string, world: string, tiles: string | undefined, names = false): void => {
     const dir = ctx.worldDir?.(projectId, world) ?? null;
     if (dir === null) return sendError(res, sessionError('invalid_request', 'not_found', `no voxel world ${world}`), 404);
     const only = tiles === undefined ? undefined : parsePlantTilesQuery(tiles);
     if (only === null) return sendError(res, sessionError('invalid_request', 'validation', 'tiles is tx,tz;tx,tz…'));
-    sendJson(res, 200, plantTilesAnswer(dir, world, only));
+    sendJson(res, 200, plantTilesAnswer(dir, world, only, names));
   };
 
   /** The far cache's manifest and files with their tags (the caller checked who may read them). */
@@ -172,7 +172,8 @@ export function makeVoxelRoutes(ctx: VoxelRoutesContext) {
   const plants = (req: IncomingMessage, res: ServerResponse, projectId: string, world: string, tiles: string | undefined): void => {
     const auth = requireAuth(req, projectId, false);
     if (auth !== null) sendError(res, auth);
-    else sendPlants(res, projectId, world, tiles);
+    // The editor's read names each plant and the hand edits there (its Plants rail); Play's locator is never told.
+    else sendPlants(res, projectId, world, tiles, true);
   };
 
   /** GET …/voxels/:world/far — the far cache's manifest and files with their tags. */

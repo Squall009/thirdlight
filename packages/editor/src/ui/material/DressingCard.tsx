@@ -2,8 +2,9 @@
  * The Dressing card of a voxel material: which dressing the material names
  * (`voxel.dressing`: pick, create, clear; on an instance its own, else its
  * parent's) and that dressing's contents: the ordered species entries, each
- * with its model, class, density, spacing, scale, turn, lean, seed and the
- * ten conditions that say where it grows.
+ * with its model, class, density, spacing, scale, turn, lean (cover only:
+ * a large plant stands upright), seed and the ten conditions that say where
+ * it grows.
  *
  * It holds no copy and draws no preview: every change is one command
  * (`setMaterial` for which dressing, `setDressing` for its contents: the
@@ -109,12 +110,12 @@ function SpeciesEntry(p: { dressing: DressingDef; index: number; species: Dressi
             <select className="tl-input" aria-label={`${aria} class`} value={s.class} onChange={(e) => set({ class: e.target.value as DressingSpecies['class'] })}>
               {DRESSING_CLASSES.map((k) => (
                 <option key={k} value={k}>
-                  {k === 'cover' ? 'cover (grass, flowers, reeds, pebbles)' : 'large (stored; placed in a later phase)'}
+                  {k === 'cover' ? 'cover (grass, flowers, reeds, pebbles)' : 'large (trees, bushes, boulders)'}
                 </option>
               ))}
             </select>
           </label>
-          {s.class === 'large' && <p className="tl-hint">A large species (a tree, a bush, a boulder) is stored with the dressing and placed by nothing yet: it shows nowhere.</p>}
+          {s.class === 'large' && <p className="tl-hint">A large species (a tree, a bush, a boulder) is placed by the editor on the ground of the materials naming this dressing, each plant stamped into the world's cells (walkers go round it, light stops at it, it shows in the far field); no plant is a scene object. Its spacing may reach {L.spacingMax} m. The world editor's Plants rail moves, deletes and adds single plants.</p>}
           <label className="tl-field" title="Candidates per square metre; each is kept where its conditions hold fully, and a share of them where a condition fades.">
             <span className="tl-field__label">density /m²</span>
             <NumberField aria={`${aria} density`} value={s.density} placeholder="" min={L.density.min} max={L.density.max} step={0.1} onCommit={(v) => v !== undefined && set({ density: v })} />
@@ -134,10 +135,14 @@ function SpeciesEntry(p: { dressing: DressingDef; index: number; species: Dressi
             <span className="tl-field__label">turn °</span>
             <NumberField aria={`${aria} yaw`} value={s.yaw} placeholder="360" min={0} max={360} step={15} onCommit={(v) => set({ yaw: v })} />
           </label>
-          <label className="tl-field" title="How far a plant leans to the ground's slope: 0 stands upright, 1 stands square on the ground.">
-            <span className="tl-field__label">lean 0–1</span>
-            <NumberField aria={`${aria} align`} value={s.align} placeholder="0" min={0} max={1} step={0.1} onCommit={(v) => set({ align: v })} />
-          </label>
+          {s.class === 'cover' ? (
+            <label className="tl-field" title="How far a plant leans to the ground's slope: 0 stands upright, 1 stands square on the ground.">
+              <span className="tl-field__label">lean 0–1</span>
+              <NumberField aria={`${aria} align`} value={s.align} placeholder="0" min={0} max={1} step={0.1} onCommit={(v) => set({ align: v })} />
+            </label>
+          ) : (
+            <p className="tl-hint">A large plant stands upright on its ground (no lean).</p>
+          )}
           <label className="tl-field" title="Another whole number gives the same species other positions, sizes and turns.">
             <span className="tl-field__label">seed</span>
             <NumberField aria={`${aria} seed`} value={s.seed} placeholder="0" min={0} max={2 ** 31 - 1} step={1} onCommit={(v) => set({ seed: v === undefined ? undefined : Math.round(v) })} />

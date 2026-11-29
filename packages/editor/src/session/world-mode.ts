@@ -5,19 +5,22 @@
  * density, erase, smooth; Fill: fog to a level, a drain, a water body, a
  * fog body;
  * Splines: a road, a path or a river started; Rules: the probe that reads
- * the surface under the pointer), what each writes, and the material
- * palettes as tiles (a base material heading its variants).
+ * the surface under the pointer; Plants: the large plants picked, moved,
+ * deleted, restored or added), what each writes, and the material palettes
+ * as tiles (a base material heading its variants).
  *
  * Pure.
  */
 import { SHAPE_FULL, VOXEL_ROLE, VOXEL_SIZE_M, WETNESS_MAX, type BrushShape } from '@thirdlight/voxel';
 
 import { brushStore, type BrushStore, type BrushUse } from './brush';
+import type { DressingDef } from '@thirdlight/project-model';
 import type { PaletteLayer } from './layer-palette';
 import { addRoleOf, fogDensity, VOXEL_BRUSH, VOXEL_BRUSH_BOUNDS, type VoxelBrushKind, type VoxelBrushVoxel, type VoxelPaletteEntry } from './voxel-brush';
 import { splineStartVoxels, type SplineStartKind, type SplineStartVoxels, type VoxelFillKind } from './voxel-fill';
 
-export type WorldRail = 'sculpt' | 'paint' | 'fill' | 'spline' | 'rules';
+export type WorldRail = 'sculpt' | 'paint' | 'fill' | 'spline' | 'rules' | 'plants';
+export type PlantsKind = 'pick' | 'add';
 export type SculptKind = Extract<VoxelBrushKind, 'add' | 'dig' | 'smooth' | 'flatten'>;
 export type FogKind = Extract<VoxelBrushKind, 'fog' | 'fog-erase' | 'fog-smooth'>;
 export type FillKind = Exclude<VoxelFillKind, 'spline'>;
@@ -53,9 +56,14 @@ export interface WorldBrushState {
   readonly spline: SplineStartKind;
   /** Whether the Scene view shows fog by its density (the overlay) while a fog tool's column shows. */
   readonly overlay: boolean;
+  /** The Plants rail's tool, the species Add places (`<dressing>:<index>`; null: the first large species), its turn (degrees) and size. */
+  readonly plants: PlantsKind;
+  readonly plantSpecies: string | null;
+  readonly plantYaw: number;
+  readonly plantScale: number;
 }
 
-export const WORLD_BRUSH_START: WorldBrushState = Object.freeze({ sculpt: 'add', shape: 'sphere', soft: true, material: null, wetness: 0, fog: 'fog', density: 8, fill: 'fog', gas: null, liquid: null, depth: 2, fade: 1, reach: 32, boxHeight: 4, spline: 'road', overlay: false });
+export const WORLD_BRUSH_START: WorldBrushState = Object.freeze({ sculpt: 'add', shape: 'sphere', soft: true, material: null, wetness: 0, fog: 'fog', density: 8, fill: 'fog', gas: null, liquid: null, depth: 2, fade: 1, reach: 32, boxHeight: 4, spline: 'road', overlay: false, plants: 'pick', plantSpecies: null, plantYaw: 0, plantScale: 1 });
 
 export const SCULPT_TOOLS = [
   { id: 'add', label: 'Add', glyph: 'raise', key: 'A', hint: 'Drag over the ground to add the picked material in front of it (hold Ctrl to dig instead).' },
@@ -89,8 +97,29 @@ export const SPLINE_TOOLS = [
 /** The Rules rail's one tool: the probe. */
 export const RULES_TOOLS = [{ id: 'read', label: 'Read', glyph: 'info', key: 'I', hint: 'Move over the ground to read what grows there and why not; click to hold the read where it is (Esc lets go).' }] as const;
 
-/** The settings each rail's brush uses (the panel's rows, the keys); a fill and a spline have no brush. */
-export const WORLD_BRUSH_USES: Readonly<Record<WorldRail, readonly BrushUse[]>> = Object.freeze({ sculpt: ['size', 'spacing', 'invert'], paint: ['size', 'spacing', 'mask'], fill: [], spline: [], rules: [] });
+/** The Plants rail's tools. */
+export const PLANTS_TOOLS = [
+  { id: 'pick', label: 'Pick', glyph: 'select', key: 'Q', hint: 'Click a tree, bush or rock the rules grew to pick it (its trunk or the ground under it); drag it to move it over the ground; Delete takes it out. Click where an erased one stood to restore it.' },
+  { id: 'add', label: 'Add', glyph: 'raise', key: 'A', hint: 'Click on the ground to add one plant of the picked species there, at the size and turn set below.' },
+] as const;
+
+/** The settings each rail's brush uses (the panel's rows, the keys); a fill, a spline, the probe and the plants have no brush. */
+export const WORLD_BRUSH_USES: Readonly<Record<WorldRail, readonly BrushUse[]>> = Object.freeze({ sculpt: ['size', 'spacing', 'invert'], paint: ['size', 'spacing', 'mask'], fill: [], spline: [], rules: [], plants: [] });
+
+/** A large species the Plants rail's Add can place: its dressing, its place in the dressing's list and its model. */
+export interface LargeSpeciesOption {
+  /** `<dressing>:<index>`. */
+  readonly key: string;
+  readonly dressing: string;
+  readonly species: number;
+  readonly model: string;
+  readonly dressingName: string;
+}
+
+/** Every large species of the project's dressings, by dressing then place. */
+export function largeSpeciesOptions(dressings: readonly DressingDef[]): LargeSpeciesOption[] {
+  return dressings.flatMap((d) => d.species.flatMap((s, i) => (s.class === 'large' ? [{ key: `${d.dressingId}:${i}`, dressing: d.dressingId, species: i, model: s.model, dressingName: d.name }] : [])));
+}
 /** The fog brush's settings: its size and spacing, and Ctrl swapping paint and erase. */
 export const FOG_BRUSH_USES: readonly BrushUse[] = Object.freeze(['size', 'spacing', 'invert']);
 
@@ -119,6 +148,8 @@ export interface WorldBrushArming {
   /** A fill has the tool in place of the brush (the Fill rail, the spline entry). */
   /** The rules probe has the tool in place of the brush (the Rules rail): the pointer reads, nothing is written. */
   readonly probe?: boolean;
+  /** The plants gesture has the tool in place of the brush (the Plants rail). */
+  readonly plants?: { readonly tool: PlantsKind; readonly species: { readonly dressing: string; readonly species: number } | null; readonly yaw: number; readonly scale: number };
   readonly fill?: { readonly kind: VoxelFillKind; readonly material: number | null; readonly depthM: number; readonly reachM: number; readonly fadeM: number; readonly sceneId: string | null; readonly spline?: SplineStartVoxels | null; readonly heightM?: number; readonly density?: number };
 }
 
@@ -145,10 +176,16 @@ export function paintsFog(s: WorldBrushState, palettes: Pick<WorldPalettes, 'pai
  * picked liquid) at the depth, reach and fade set, or a fog body (the picked
  * gas at the fog brush's density, the fade and a height). Splines: a road or path
  * of the picked ground material, a river of the picked liquid. Rules: the
- * probe, which writes nothing. `sceneId`:
+ * probe, which writes nothing. Plants: the gesture with its tool, the large
+ * species Add places (of `dressings`), its turn and size. `sceneId`:
  * the scene a made object goes into.
  */
-export function worldBrushArming(rail: WorldRail, s: WorldBrushState, palettes: WorldPalettes, sceneId: string | null = null): WorldBrushArming {
+export function worldBrushArming(rail: WorldRail, s: WorldBrushState, palettes: WorldPalettes, sceneId: string | null = null, dressings: readonly DressingDef[] = []): WorldBrushArming {
+  if (rail === 'plants') {
+    const options = largeSpeciesOptions(dressings);
+    const o = options.find((x) => x.key === s.plantSpecies) ?? options[0] ?? null;
+    return { kind: 'paint', shape: s.shape, soft: false, voxel: null, uses: WORLD_BRUSH_USES.plants, plants: { tool: s.plants, species: o === null ? null : { dressing: o.dressing, species: o.species }, yaw: s.plantYaw, scale: s.plantScale } };
+  }
   if (rail === 'rules') return { kind: 'paint', shape: s.shape, soft: false, voxel: null, uses: WORLD_BRUSH_USES.rules, probe: true };
   if (rail === 'fill' || rail === 'spline') {
     const gas = pickedEntry(palettes.gas, s.gas);

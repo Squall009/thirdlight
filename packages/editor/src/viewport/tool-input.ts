@@ -190,6 +190,8 @@ export interface ViewportToolsHost {
   structure: Pick<StructureToolHost, 'pick' | 'place' | 'preview'>;
   /** The surface under a cell of a world's own lattice with its fields, as the view's worker holds its cells. */
   voxelSurface: NonNullable<VoxelBrushHost['surface']>;
+  /** A world's large plant nearest a point, as the Scene view holds them. */
+  voxelPlantNear: NonNullable<VoxelBrushHost['plantNear']>;
   brush: Omit<InstanceBrushDeps, 'refused'>;
   brushStroke(entityId: string, stroke: InstanceStroke): Promise<boolean>;
 }
@@ -244,7 +246,7 @@ export class ViewportTools {
       },
     );
     this.voxelBrush = new VoxelBrushTool(
-      { overlay: host.overlay, camera: host.camera, canvas: () => host.canvas(), requestRender: () => host.requestRender(), pick: host.structure.pick, place: (id) => host.structure.place(id), surface: (w, cell) => host.voxelSurface(w, cell) },
+      { overlay: host.overlay, camera: host.camera, canvas: () => host.canvas(), requestRender: () => host.requestRender(), pick: (x, y, props) => host.structure.pick(x, y, props), place: (id) => host.structure.place(id), surface: (w, cell) => host.voxelSurface(w, cell), plantNear: (w, x, z, r, erased) => host.voxelPlantNear(w, x, z, r, erased) },
       {
         stroke: (w, c) => this.voxelBrushCb?.stroke(w, c) ?? off(),
         refused: (m) => this.voxelBrushCb?.refused(m),
@@ -253,6 +255,7 @@ export class ViewportTools {
         depth: (m) => this.voxelBrushCb?.depth?.(m),
         made: (what, id) => this.voxelBrushCb?.made?.(what, id),
         probe: (read) => this.voxelBrushCb?.probe?.(read),
+        plants: (state) => this.voxelBrushCb?.plants?.(state),
       },
     );
     // The voxel brush before the structure tool: a structure's hand edits arm both, the structure tool in Navigate.

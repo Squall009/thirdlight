@@ -18,12 +18,41 @@ export interface ScenePlantsSource {
   readonly headers: Readonly<Record<string, string>>;
 }
 
-type TilesAnswer = { readonly tiles?: ReadonlyArray<{ readonly tile: readonly [number, number]; readonly plants: readonly ShippedPlant[] }> };
+type TileAnswer = { readonly tile: readonly [number, number]; readonly plants: readonly ShippedPlant[]; readonly ids?: readonly string[]; readonly moved?: readonly string[]; readonly erased?: ReadonlyArray<{ readonly id: string; readonly at: readonly [number, number, number] }> };
+type TilesAnswer = { readonly tiles?: readonly TileAnswer[] };
+
+/** A plant of a world as the Plants rail picks it: its name, species and pose, and whether a hand edit stands on it. */
+export interface PickedPlant extends ShippedPlant {
+  readonly world: string;
+  /** Its candidate key, or `+<n>` for a plant added by hand. */
+  readonly id: string;
+  /** Moved by hand (Restore puts it back where its rules put it). */
+  readonly moved: boolean;
+  /** Erased by hand: drawn by nothing, standing here only to be restored. */
+  readonly erased: boolean;
+}
+
+/** The plant standing nearest a point across the ground within `radiusM` (null: none), erased ones only when asked. */
+export function nearestPlant(plants: Iterable<PickedPlant>, x: number, z: number, radiusM: number, erased = false): PickedPlant | null {
+  let best: PickedPlant | null = null;
+  let bestD = radiusM * radiusM;
+  for (const p of plants) {
+    if (p.erased !== erased) continue;
+    const d = (p.at[0] - x) ** 2 + (p.at[2] - z) ** 2;
+    if (d <= bestD) {
+      bestD = d;
+      best = p;
+    }
+  }
+  return best;
+}
 
 export class ScenePlants {
   /** The worlds open, each with the reads made of it (a read answered after a newer one began is dropped). */
   private readonly open = new Map<string, number>();
   private table: VoxelCoverTable | null = null;
+  /** Each open world's plants by tile, named (the Plants rail picks among them). */
+  private readonly named = new Map<string, Map<string, PickedPlant[]>>();
 
   constructor(
     private readonly source: ScenePlantsSource,
@@ -46,6 +75,7 @@ export class ScenePlants {
 
   /** A world closed: its plants go. */
   closed(world: string): void {
+    this.named.delete(world);
     if (!this.open.delete(world)) return;
     this.plants()?.close(world);
   }
@@ -76,11 +106,33 @@ export class ScenePlants {
     }
     // A whole read begun later replaces this one; a tile read lands whenever it comes (it is newer for its tiles).
     if (!this.open.has(world) || (tiles === null && this.open.get(world) !== n)) return;
+    this.name(world, answer.tiles ?? [], tiles === null);
     const p = this.plants();
     if (p === null) return;
     if (this.table !== null) p.setTable(this.table);
-    if (tiles === null) p.setWorld(world, (answer.tiles ?? []).flatMap((t) => t.plants));
-    else p.setTiles(world, answer.tiles ?? []);
+    const drawn = (answer.tiles ?? []).map((t) => ({ tile: t.tile, plants: t.plants }));
+    if (tiles === null) p.setWorld(world, drawn.flatMap((t) => t.plants));
+    else p.setTiles(world, drawn);
     this.changed();
+  }
+
+  /** A world's plants (and its erased ones) within `radiusM` of (x, z) across the ground, the nearest first; erased plants only when `erased`. */
+  near(world: string, x: number, z: number, radiusM: number, erased = false): PickedPlant | null {
+    const by = this.named.get(world);
+    return by === undefined ? null : nearestPlant([...by.values()].flat(), x, z, radiusM, erased);
+  }
+
+  private name(world: string, tiles: readonly TileAnswer[], whole: boolean): void {
+    let by = this.named.get(world);
+    if (by === undefined || whole) this.named.set(world, (by = new Map()));
+    for (const t of tiles) {
+      const moved = new Set(t.moved ?? []);
+      const own: PickedPlant[] = t.plants.map((p, i) => ({ ...p, world, id: t.ids?.[i] ?? '', moved: moved.has(t.ids?.[i] ?? ''), erased: false }));
+      for (const e of t.erased ?? []) {
+        const [dressing, species] = e.id.split(':');
+        own.push({ world, id: e.id, dressing: dressing!, species: Number(species), at: e.at, yaw: 0, scale: 1, moved: false, erased: true });
+      }
+      by.set(`${t.tile[0]},${t.tile[1]}`, own.filter((p) => p.id !== ''));
+    }
   }
 }

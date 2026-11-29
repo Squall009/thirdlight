@@ -110,9 +110,23 @@ describe('the Rules rail: what grows at the cursor', () => {
     expect(at([cover('grass')], ground(), { x: 20.25, clear }).species[0]!.grows).toBe(true);
   });
 
-  it('says a large species is stored and not placed, whatever its conditions', () => {
+  it("names a large species' failing condition by the same rules, and where it may grow, the set's spacing", () => {
     const s = at([{ model: 'oak', class: 'large', density: 0.01, conditions: { sky: false } }], ground()).species[0]!;
-    expect(s).toMatchObject({ grows: false, share: 0, why: null, text: 'a large species: stored with the dressing, placed in a later phase' });
+    expect(s).toMatchObject({ grows: false, share: 0, why: 'sky', text: 'does not grow: it is under open sky here; it grows under cover only' });
+    const g = at([{ model: 'oak', class: 'large', density: 0.01, spacing: 12 }], ground()).species[0]!;
+    expect(g).toMatchObject({ grows: true, share: 1, why: null });
+    expect(g.text).toBe("a large species: the editor's set may place one here (one candidate a 100 m², none within 12 m of another); its plants are on the Plants rail");
+    // A prop's box keeps cover off, not the large set (which keeps off a hand-placed prop by its cells).
+    const clear = new Float32Array([9, 2, 5, 11, 4, 7]);
+    const both = at([cover('grass'), { model: 'oak', class: 'large', density: 0.01 }], ground(), { clear });
+    expect(both.species[0]!.why).toBe('prop');
+    expect(both.species[1]!.grows).toBe(true);
+    // A fading condition thins its candidates as it thins cover.
+    const two: DressingConditions = { slope: { max: 0, fade: 1000 } };
+    const faded = at([{ model: 'oak', class: 'large', density: 0.01, conditions: two }], ground({ slope: 10 })).species[0]!;
+    expect(faded.grows).toBe(true);
+    expect(faded.share).toBeLessThan(1);
+    expect(faded.text).toContain('% of them kept: a condition is fading here');
   });
 
   it('says why nothing is listed: no dressing named, one the project lacks, one with no species', () => {

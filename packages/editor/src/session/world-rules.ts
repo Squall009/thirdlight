@@ -22,7 +22,7 @@ export interface RuleSpeciesAnswer {
   readonly index: number;
   readonly model: string;
   readonly class: DressingSpecies['class'];
-  /** Whether it grows here (a large species is never placed yet). */
+  /** Whether it grows here (a large species: whether its rules let the set place one of its plants here). */
   readonly grows: boolean;
   /** The share of its density kept here, 0 … 1 (0 where it does not grow). */
   readonly share: number;
@@ -115,6 +115,13 @@ export function ruleFieldRows(p: SurfacePoint, materialName: (voxelId: number) =
   ];
 }
 
+/** A large species that may grow here, in words: the set's candidate spacing and the share its conditions keep. */
+function largeText(s: DressingSpecies, share: number): string {
+  const each = s.density > 0 ? `one candidate a ${num(1 / s.density, 0)} m²` : 'no candidate';
+  const apart = (s.spacing ?? 0) > 0 ? `, none within ${num(s.spacing!, 1)} m of another` : '';
+  return `a large species: the editor's set may place one here (${each}${apart}${share < 1 ? `, ${Math.round(share * 100)} % of them kept: a condition is fading here` : ''}); its plants are on the Plants rail`;
+}
+
 /**
  * What grows at a surface and why not: `p` the surface's fields read with
  * their distances, (x, z) where on the ground (metres: the noise is read
@@ -136,11 +143,13 @@ export function rulesAt(input: { readonly materials: readonly MaterialDef[]; rea
   const clear = input.clear ?? undefined;
   const species = d.species.map((s, index): RuleSpeciesAnswer => {
     const base = { index, model: s.model, class: s.class };
-    if (s.class !== 'cover') return { ...base, grows: false, share: 0, why: null, text: 'a large species: stored with the dressing, placed in a later phase' };
+    const large = s.class === 'large';
     const rule = dressingRule(s.conditions);
-    const why = dressingWhyNot(rule, p, x, z, clear);
+    // The large set keeps off a hand-placed prop by its cells, never by its box: the boxes are the cover's.
+    const why = dressingWhyNot(rule, p, x, z, large ? undefined : clear);
     if (why !== null) return { ...base, grows: false, share: 0, why, text: `does not grow: ${whyNotText(why, s.conditions ?? {}, p, x, z, materialName)}` };
     const share = dressingShare(rule, p, x, z);
+    if (large) return { ...base, grows: true, share, why: null, text: largeText(s, share) };
     // The conditions thinning it here: those whose own value is under 1 (the rules' own reading of each).
     const fading = share < 1 ? DRESSING_CONDITIONS.filter((k) => dressingConditionAt(rule, k, p, x, z) < 1) : [];
     return { ...base, grows: true, share, why: null, text: share >= 1 ? `grows at its full density (${num(s.density, 2)} /m²)` : `grows at ${Math.round(share * 100)} % of its density (${num(s.density * share, 2)} of ${num(s.density, 2)} /m²): a condition is fading here (${fading.join(', ')})` };

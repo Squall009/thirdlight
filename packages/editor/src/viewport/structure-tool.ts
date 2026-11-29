@@ -67,7 +67,7 @@ export interface StructureToolHost {
   canvas(): HTMLCanvasElement;
   requestRender(): void;
   /** What the voxel worlds meet first under a pointer (null: no world open). */
-  pick(clientX: number, clientY: number): Promise<ScenePickHit | null> | null;
+  pick(clientX: number, clientY: number, props?: boolean): Promise<ScenePickHit | null> | null;
   /** Where a structure object's grid is drawn now (`stored`: where its object is stored, a turn's preview aside; null: not drawn yet). */
   place(entityId: string, stored?: boolean): GridPlacement | null;
   /** Draw a structure object at a place while a turn is dragged (null: where it is stored). */

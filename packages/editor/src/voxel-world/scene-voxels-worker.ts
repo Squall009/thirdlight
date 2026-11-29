@@ -220,7 +220,8 @@ function pick(m: Extract<SceneVoxelsIn, { t: 'pick' }>): Extract<SceneVoxelsOut,
   for (const w of worlds.values()) {
     if (w.walk === null) continue;
     const grids = [...w.grids.values()].filter((g): g is SceneGridStream => g instanceof SceneGridStream).map((g) => g.walk());
-    const h = walkWithGrids(w.walk, grids, ray, best?.t ?? m.maxM, { far: false });
+    // The light stop meets a prop's undrawn cells where whole (a trunk, a rock), which the solid stop passes.
+    const h = walkWithGrids(w.walk, grids, ray, best?.t ?? m.maxM, { far: false, ...(m.props === true ? { stop: 'light' as const } : {}) });
     if (h !== null && (best === null || h.t < best.t)) best = { world: w.name, grid: h.gridId, t: h.t, cell: h.hit.cell, normal: h.hit.normal, record: h.hit.record };
   }
   return best;

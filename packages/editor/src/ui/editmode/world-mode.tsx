@@ -22,6 +22,10 @@
  *   each species of that material's dressing with "grows" or the condition
  *   that fails and the value read, and the fields as numbers. It writes
  *   nothing; the rules are edited on the material's Dressing card.
+ * - **Plants**: the large plants the rules grew (a generated set, never
+ *   scene objects): pick one by its trunk or the ground under it, drag it
+ *   over the ground, delete it, restore it, turn or size it, or add one of a
+ *   species at the cursor; each one plant override command.
  *
  * It extends what the editors share and builds no tool of its own: the
  * voxel brush tool on the Scene view (`viewport/voxel-brush-tool.ts`, the
@@ -45,10 +49,11 @@ import type { ProjectedEntity } from '../../session/projection';
 import type { VoxelPaletteEntry } from '../../session/voxel-brush';
 import { FILL_LEVEL_STEP_M, floodReachBoundM } from '../../session/voxel-fill';
 import { rulesAt } from '../../session/world-rules';
-import { densityPercent, FILL_TOOLS, FOG_TOOLS, gasOverlayShown, PAINT_TOOLS, paintsFog, paletteTiles, pickedEntry, RULES_TOOLS, SCULPT_TOOLS, SPLINE_TOOLS, STARTER_GROUNDS, starterGround, starterGroundsOffered, starterMedium, WORLD_BRUSH_START, worldBrushArming, worldBrushStore, type FillKind, type FogKind, type SculptKind, type StarterGround, type WorldBrushState, type WorldRail } from '../../session/world-mode';
+import { densityPercent, FILL_TOOLS, FOG_TOOLS, gasOverlayShown, largeSpeciesOptions, PAINT_TOOLS, paintsFog, paletteTiles, pickedEntry, PLANTS_TOOLS, RULES_TOOLS, SCULPT_TOOLS, SPLINE_TOOLS, STARTER_GROUNDS, starterGround, starterGroundsOffered, starterMedium, WORLD_BRUSH_START, worldBrushArming, worldBrushStore, type FillKind, type FogKind, type PlantsKind, type SculptKind, type StarterGround, type WorldBrushState, type WorldRail } from '../../session/world-mode';
 import { SliderField } from '../brush/SliderField';
 import { useBrush } from '../brush/useBrush';
-import { MODEL_KINDS, useEntryNames } from '../catalog/RefPicker';
+import { MODEL_KINDS, useEntryName, useEntryNames } from '../catalog/RefPicker';
+import { NumberField } from '../material/NumberField';
 import { freeVoxelId } from '../material/MaterialVoxelSection';
 import { LayerPalette } from '../palette/LayerPalette';
 import { brushPanels } from './brush-panels';
@@ -106,7 +111,7 @@ function useWorldBrush(view: SceneModeView, rail: WorldRail): { state: WorldBrus
   const fog = rail === 'paint' && paintsFog(state, palettes);
   const store = useMemo(() => worldBrushStore(rail, fog), [rail, fog]);
   const world = editedWorld(view);
-  const arming = worldBrushArming(rail, state, palettes, view.host.scene?.sceneId ?? null);
+  const arming = worldBrushArming(rail, state, palettes, view.host.scene?.sceneId ?? null, view.host.voxelBrush.dressings);
   const key = JSON.stringify([world, armed, arming]);
   const handOver = view.host.handOver;
   useEffect(() => {
@@ -455,7 +460,85 @@ function RulesColumn(view: SceneModeView): JSX.Element {
   );
 }
 
-const COLUMNS: Readonly<Record<string, (v: SceneModeView) => JSX.Element>> = { sculpt: SculptColumn, paint: PaintColumn, fill: FillColumn, spline: SplineColumn, rules: RulesColumn };
+/** The picked plant: what it is, where it stands, and the buttons and fields that act on it (one command each). */
+function PickedPlantSection({ view }: { view: SceneModeView }): JSX.Element {
+  const b = view.host.voxelBrush;
+  const p = b.plants?.picked ?? null;
+  const name = useEntryName(p === null ? '' : (b.dressings.find((d) => d.dressingId === p.dressing)?.species[p.species]?.model ?? ''), MODEL_KINDS);
+  if (p === null) return <p className="tl-hint">Nothing picked. Click a tree, bush or rock the rules grew (its trunk, or the ground under its crown).</p>;
+  const label = name === undefined ? '…' : (name?.name ?? 'a model the project lacks');
+  return (
+    <div className="tl-world-plants__picked" aria-label="picked plant" data-plant={p.id} data-erased={p.erased ? '1' : '0'} data-moved={p.moved ? '1' : '0'}>
+      <p className="tl-hint">
+        <b>{label}</b> · {p.dressing} species {p.species + 1} · {p.id.startsWith('+') ? 'added by hand' : p.erased ? 'erased: restore it to have it back' : p.moved ? 'moved by hand' : 'as the rules grew it'}
+      </p>
+      <p className="tl-hint">
+        at ({p.at[0].toFixed(2)}, {p.at[1].toFixed(2)}, {p.at[2].toFixed(2)}) m{p.erased ? '' : `, turned ${Math.round(p.yaw)}°, size ${p.scale.toFixed(2)}`}
+      </p>
+      {!p.erased && (
+        <>
+          <label className="tl-field" title="Its turn about up, degrees: one move of the plant where it stands.">
+            <span className="tl-field__label">turn °</span>
+            <NumberField aria="picked plant turn" value={Math.round(p.yaw * 10) / 10} placeholder="0" min={0} max={360} step={15} onCommit={(v) => v !== undefined && b.plantAction({ yaw: v })} />
+          </label>
+          <label className="tl-field" title="Its uniform size: one move of the plant where it stands.">
+            <span className="tl-field__label">size</span>
+            <NumberField aria="picked plant size" value={Math.round(p.scale * 100) / 100} placeholder="1" min={0.01} max={100} step={0.05} onCommit={(v) => v !== undefined && b.plantAction({ scale: v })} />
+          </label>
+        </>
+      )}
+      <div className="tl-assets__row">
+        <button type="button" className="tl-btn" aria-label="delete the picked plant" disabled={p.erased} title="Take it out (Delete): an erase the rules keep through every later generation; undo or Restore brings it back." onClick={() => b.plantAction('erase')}>
+          Delete
+        </button>
+        <button type="button" className="tl-btn" aria-label="restore the picked plant" disabled={p.id.startsWith('+') || (!p.erased && !p.moved)} title="Put it back as its rules make it: its own place, turn and size." onClick={() => b.plantAction('restore')}>
+          Restore
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** The large plants the rules grew: pick, move, delete, restore and add. They are a generated set, never scene objects. */
+function PlantsColumn(view: SceneModeView): JSX.Element {
+  const { state, set, world } = useWorldBrush(view, 'plants');
+  const t = PLANTS_TOOLS.find((x) => x.id === state.plants) ?? PLANTS_TOOLS[0];
+  useWorldStatus(view, t.label, t.hint, world, { brush: false });
+  const options = largeSpeciesOptions(view.host.voxelBrush.dressings);
+  const names = useEntryNames(options.map((o) => o.model), MODEL_KINDS);
+  const picked = options.find((o) => o.key === state.plantSpecies) ?? options[0] ?? null;
+  return (
+    <div className="tl-world-mode" aria-label="world plants tools">
+      <Section title="Tool">
+        <ToolGrid tools={PLANTS_TOOLS} active={state.plants} onPick={(id) => set({ plants: id as PlantsKind })} aria="world plants tool" cols={3} disabled={world === null} />
+      </Section>
+      {options.length === 0 && <p className="tl-hint">No dressing holds a large species yet: give a ground material's dressing one (Project → the material → Dressing → a species of class large). Trees, bushes and rocks then grow where its rules say.</p>}
+      {state.plants === 'pick' ? (
+        <Section title="Picked">
+          <PickedPlantSection view={view} />
+        </Section>
+      ) : (
+        <Section title="Adds" aside={<span className="tl-sec__note">{picked === null ? '' : picked.dressingName}</span>}>
+          <label className="tl-field">
+            <span className="tl-field__label">species</span>
+            <select className="tl-input" aria-label="plants add species" value={picked?.key ?? ''} disabled={options.length === 0} onChange={(e) => set({ plantSpecies: e.target.value })}>
+              {options.map((o) => (
+                <option key={o.key} value={o.key}>
+                  {names.get(o.model) ?? o.model} · {o.dressingName} {o.species + 1}
+                </option>
+              ))}
+            </select>
+          </label>
+          <SliderField label="Turn" aria="plants add turn" value={state.plantYaw} min={0} max={360} step={15} unit="°" hint="The added plant's turn about up." onChange={(plantYaw) => set({ plantYaw })} />
+          <SliderField label="Size" aria="plants add size" value={state.plantScale} min={0.25} max={4} step={0.05} decimals={2} hint="The added plant's uniform size." onChange={(plantScale) => set({ plantScale })} />
+        </Section>
+      )}
+      <p className="tl-hint">These plants are grown by the rules of the dressings their ground's materials name, and made again where the ground or the rules change; a hand edit here (a delete, a move, an added plant) is kept through that. Each is one step on the undo line. They are drawn within the world's detail reach, their cells beyond it.</p>
+    </div>
+  );
+}
+
+const COLUMNS: Readonly<Record<string, (v: SceneModeView) => JSX.Element>> = { sculpt: SculptColumn, paint: PaintColumn, fill: FillColumn, spline: SplineColumn, rules: RulesColumn, plants: PlantsColumn };
 
 export const worldMode: SceneEditModeKind = {
   scope: 'scene',
@@ -481,6 +564,7 @@ export const worldMode: SceneEditModeKind = {
     { id: 'fill', label: 'Fill', glyph: 'fill', hint: 'Fill a hollow with fog to a level, drain it, or make a water body in a basin.', navigate: WHAT_NAVIGATE },
     { id: 'spline', label: 'Splines', glyph: 'ramp', hint: 'Start a road, a path or a river as a spline that writes voxels.', navigate: WHAT_NAVIGATE },
     { id: 'rules', label: 'Rules', glyph: 'rules', hint: 'Read what grows at a point of the ground and why not: the conditions at the cursor.', navigate: WHAT_NAVIGATE },
+    { id: 'plants', label: 'Plants', glyph: 'scatter', hint: 'Pick, move, delete, restore or add the trees, bushes and rocks the rules grew.', navigate: WHAT_NAVIGATE },
   ],
   tools: ['voxel-brush'],
   column: (view) => {

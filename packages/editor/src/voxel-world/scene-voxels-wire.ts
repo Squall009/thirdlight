@@ -28,8 +28,8 @@ export type SceneVoxelsIn =
   | { readonly t: 'drawn'; readonly world: string; readonly bytes: readonly number[]; readonly coarse: number; readonly kits: number }
   /** Where the open scenes' structure objects of `world` place its grids (every one; a grid left out is not drawn). */
   | { readonly t: 'grids'; readonly world: string; readonly places: readonly GridPlacement[] }
-  /** What a ray (world metres) meets first within `maxM` in every world and its drawn grids, each grid in its own frame. */
-  | { readonly t: 'pick'; readonly id: number; readonly origin: readonly [number, number, number]; readonly dir: readonly [number, number, number]; readonly maxM: number }
+  /** What a ray (world metres) meets first within `maxM` in every world and its drawn grids, each grid in its own frame (`props`: a prop's whole cells too, which no other pick meets). */
+  | { readonly t: 'pick'; readonly id: number; readonly origin: readonly [number, number, number]; readonly dir: readonly [number, number, number]; readonly maxM: number; readonly props?: boolean }
   /** The surface under a cell of `world`'s own lattice and its fields, the two distances with them, as the view holds the cells now. */
   | { readonly t: 'surface'; readonly id: number; readonly world: string; readonly cell: readonly [number, number, number] };
 

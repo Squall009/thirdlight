@@ -327,7 +327,9 @@ describe('the large-plant set through the commands', () => {
   }, 120_000);
 
   it("answers a page the plants by tile, overrides applied, names a step's changed tiles, and an export ships them with their model and never the overrides", async () => {
-    type Tiles = { ok: boolean; tiles: Array<{ tile: [number, number]; plants: ShippedPlant[] }> };
+    type Tiles = { ok: boolean; tiles: Array<{ tile: [number, number]; plants: ShippedPlant[]; ids?: string[]; moved?: string[]; erased?: Array<{ id: string; at: number[] }> }> };
+    /** What a page draws of an answer: the editor's names left out. */
+    const drawnOnly = (t: Tiles): Tiles => ({ ...t, tiles: t.tiles.map((x) => ({ tile: x.tile, plants: x.plants })) });
     const route = async (q = ''): Promise<Tiles> => (await (await fetch(`${base()}/api/v1/projects/${PROJECT}/voxels/${WORLD}/plants${q}`, { headers: auth })).json()) as Tiles;
     const drawn = (t: Tiles): ShippedPlant[] => t.tiles.flatMap((x) => x.plants);
     const want = (): ShippedPlant[] => allPlants().map((q) => ({ dressing: q.dressing, species: q.species, at: [...q.at] as [number, number, number], yaw: q.yaw, scale: q.scale }));
@@ -354,13 +356,21 @@ describe('the large-plant set through the commands', () => {
     expect(applied.some((q) => q.at[0] === gone.at[0] && q.at[2] === gone.at[2])).toBe(false);
     expect(applied.some((q) => q.at[0] === mover.at[0] && q.at[2] === mover.at[2])).toBe(false);
     const one = await route('?tiles=1,0;5,5');
-    expect(one.tiles).toEqual([t1.tiles.find((x) => x.tile[0] === 1)!, { tile: [5, 5], plants: [] }]);
+    expect(one.tiles).toEqual([t1.tiles.find((x) => x.tile[0] === 1)!, { tile: [5, 5], plants: [], ids: [], moved: [], erased: [] }]);
+    // The editor's read names each drawn plant (its Plants rail picks by them), the moved one, and the erased one where its rules put it.
+    const named = t1.tiles.flatMap((x) => x.plants.map((q, i) => ({ q, id: x.ids![i]! })));
+    expect(named.find((n) => n.q.at[0] === to[0] && n.q.at[2] === to[2])!.id).toBe(keyOf(mover));
+    expect(t1.tiles.find((x) => x.tile[0] === 1)!.moved).toEqual([keyOf(mover)]);
+    expect(t1.tiles.find((x) => x.tile[0] === 0)!.erased).toEqual([{ id: keyOf(gone), at: [...gone.at] }]);
+    for (const x of t1.tiles) expect(x.ids).toHaveLength(x.plants.length);
     expect((await fetch(`${base()}/api/v1/projects/${PROJECT}/voxels/${WORLD}/plants?tiles=nope`, { headers: auth })).status).toBe(400);
     // Play's locator answers the same.
     const set = backend._test.playContent.publish({ playSessionId: 'play-plants', projectId: PROJECT, revision: await revision(), snapshotId: 'snap', buildId: 'build', contentDigest: 'd', manifestBytes: new Uint8Array(0), artifacts: [], voxelWorlds: [WORLD] });
     expect(set.ok).toBe(true);
     const play = (await (await fetch(`http://127.0.0.1:${backend.portPreview}/play-content/${set.ok ? set.contentId : ''}/voxels/${WORLD}/plants`)).json()) as Tiles;
-    expect(play).toEqual(t1);
+    // Play's locator is told what a page draws, never the names.
+    expect(play).toEqual(drawnOnly(t1));
+    expect(play.tiles.every((x) => x.ids === undefined && x.erased === undefined)).toBe(true);
 
     // An export: the world row's plants are the route's, its tree model ships, and nothing of the overrides does.
     const r = await fetch(`${base()}/api/v1/admin/projects/${PROJECT}/export`, { method: 'POST', headers: { authorization: `Bearer ${ADMIN}`, 'content-type': 'application/json' }, body: '{}' });

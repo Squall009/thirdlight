@@ -74,7 +74,7 @@ import type { TerrainEditor, TerrainEditorCallbacks } from './terrain-editor';
 import { decalSurfaceOf, DECAL_PREVIEW_ID, type DecalArm, type DecalToolCallbacks } from './decal-tool';
 import type { VertexPaintArm, VertexPaintToolCallbacks } from './vertex-paint-tool';
 import type { StructureArm, StructureToolCallbacks } from './structure-tool';
-import type { VoxelBrushArm, VoxelBrushCallbacks } from './voxel-brush-tool';
+import type { VoxelBrushArm, VoxelBrushCallbacks, VoxelBrushTool } from './voxel-brush-tool';
 import { aimAtPointer } from './scene-queries';
 import type { BrushStore } from '../session/brush';
 import { ViewportTools } from './tool-input';
@@ -361,11 +361,12 @@ export class Viewport {
       },
       brushStroke: (entityId, stroke) => this.cb.onBrushStroke?.(entityId, stroke) ?? Promise.resolve(false),
       voxelSurface: (world, cell) => this.voxels.surface(world, cell),
+      voxelPlantNear: (world, x, z, r, erased) => this.voxels.plantNear(world, x, z, r, erased),
       structure: {
-        pick: (x, y) => {
+        pick: (x, y, props) => {
           const r = new THREE.Raycaster();
           aimAtPointer(r, this.camera, x, y, this.root.getBoundingClientRect());
-          return this.voxels.pickHit(r.ray.origin, r.ray.direction, this.camera.far);
+          return this.voxels.pickHit(r.ray.origin, r.ray.direction, this.camera.far, props === true);
         },
         place: (id, stored) => this.voxels.structurePlace(id, stored),
         preview: (id, t) => {
@@ -1122,6 +1123,7 @@ export class Viewport {
    * - `waterLeaks`: where the water bodies leak (the backend's reports), marked in the view (an empty list: none);
    * - `splineMarks`: the cells splines' last writes left alone or could not keep, marked the same way;
    * - `coverClear`: the boxes of the props ground cover keeps clear of, as the view last read them (null: none);
+   * - `plantAction`: the Plants rail's buttons and fields on the plant its gesture picked (one plant command each);
    * - `gasOverlay`: fog drawn by its density (the world mode's switch) or as a game draws it.
    */
   readonly voxelWorlds = {
@@ -1146,6 +1148,7 @@ export class Viewport {
       this.requestRender();
     },
     coverClear: (): Float32Array | null => this.voxels.coverClear(),
+    plantAction: (act: Parameters<VoxelBrushTool['plantAction']>[0]): boolean => this.tools.voxelBrush.plantAction(act),
     gasOverlay: (on: boolean): void => {
       this.voxels.gasOverlay(on);
       // What the view draws fog as (tests and pictures read it).

@@ -66,7 +66,7 @@ import { textureSlotSetKey, type TextureSlotSet } from '@thirdlight/project-mode
 import type { ProjectedEntity } from '../session/projection';
 import type { ScenePickHit, SceneSurfaceRead, SceneVoxelsIn, SceneVoxelsOut } from '../voxel-world/scene-voxels-wire';
 import { WaterLeakMarkers, type WaterLeakMark } from './water-leaks';
-import { ScenePlants } from './scene-plants';
+import { ScenePlants, type PickedPlant } from './scene-plants';
 
 /** Where the editor reads a project's voxel worlds: the backend's route of a world and the headers it needs. */
 export interface SceneVoxelsSource {
@@ -552,12 +552,17 @@ export class SceneVoxels {
    * What a ray (world metres) meets first within `within` metres in every open world and its grids, each grid in its
    * own frame: the world, the grid, the cell and the face it entered by (null: nothing; null at once with no world open).
    */
-  pickHit(origin: THREE.Vector3, dir: THREE.Vector3, within: number): Promise<ScenePickHit | null> | null {
+  pickHit(origin: THREE.Vector3, dir: THREE.Vector3, within: number, props = false): Promise<ScenePickHit | null> | null {
     if (this.worker === null) return null;
     const id = ++this.pickSeq;
     const answer = new Promise<ScenePickHit | null>((ok) => this.picks.set(id, ok));
-    this.post({ t: 'pick', id, origin: [origin.x, origin.y, origin.z], dir: [dir.x, dir.y, dir.z], maxM: within });
+    this.post({ t: 'pick', id, origin: [origin.x, origin.y, origin.z], dir: [dir.x, dir.y, dir.z], maxM: within, ...(props ? { props } : {}) });
     return answer;
+  }
+
+  /** A world's large plant nearest (x, z) across the ground within `radiusM`, as the view last read them (erased ones only when asked; null: none). */
+  plantNear(world: string, x: number, z: number, radiusM: number, erased = false): PickedPlant | null {
+    return this.plants?.near(world, x, z, radiusM, erased) ?? null;
   }
 
   /**

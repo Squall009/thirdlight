@@ -17,7 +17,7 @@
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { decodePlantOverrides, decodePlantTile, effectivePlants, encodePlantTile, largePlantsOfTile, NO_PLANT_OVERRIDES, PLANT_TILE_M, plantsByTile, plantTileKey, type PlantTileList, type PointSurfaceSource, type VoxelCoverTable } from '@thirdlight/project-model';
+import { decodePlantOverrides, decodePlantTile, effectivePlants, encodePlantTile, largePlantsOfTile, NO_PLANT_OVERRIDES, PLANT_TILE_M, plantKey, plantsByTile, plantTileKey, plantTileOf, type PlantTileList, type PointSurfaceSource, type VoxelCoverTable } from '@thirdlight/project-model';
 import { chunksPerRegionSide, composePropValue, createDenseChunk, denseRecordAt, localIndex, valueMaterial, valueRole, valueShape, valueWetness, VOXEL_SIZE_M, VOXEL_WORLD_NAME_RE, type DenseChunk, type FarCells, type GridPlacement, type ShippedPlant } from '@thirdlight/voxel';
 import { sha256HexNative } from './digest';
 import { FarWorldSource } from './voxel-far-cache';
@@ -250,22 +250,72 @@ export function worldPlants(worldDir: string): ReturnType<typeof effectivePlants
   return effectivePlants(lists.values(), overrides);
 }
 
+/** What the editor is told of a tile's plants beside what a page draws: their names and the hand edits standing there. */
+export interface PlantTileNames {
+  /** Each drawn plant's name (`plants`' order): its candidate key, or `+<n>` for an added one. */
+  readonly ids: readonly string[];
+  /** The names of the drawn plants an override moved. */
+  readonly moved: readonly string[];
+  /** The generated plants erased by hand whose candidates lie in the tile, where their rules put them. */
+  readonly erased: ReadonlyArray<{ readonly id: string; readonly at: readonly [number, number, number] }>;
+}
+
 /** A world's plants as a page draws them: tile by tile, overrides applied. */
 export interface PlantTilesAnswer {
   readonly ok: true;
   readonly world: string;
   /** Each tile asked (absent `only`: every tile holding a plant), z then x; a tile with none has an empty list. */
-  readonly tiles: ReadonlyArray<{ readonly tile: readonly [number, number]; readonly plants: readonly ShippedPlant[] }>;
+  readonly tiles: ReadonlyArray<{ readonly tile: readonly [number, number]; readonly plants: readonly ShippedPlant[] } & Partial<PlantTileNames>>;
 }
 
 /**
  * The plants of the world in `worldDir` (named `world`) by the tile each stands in now (`only`: those tiles, each
- * answered, empty where none stands): what the Scene view and Play draw, read from the files as they are.
+ * answered, empty where none stands): what the Scene view and Play draw, read from the files as they are. `names`:
+ * each tile also names its plants and the hand edits standing there (the editor's Plants rail picks by them; Play
+ * and a build are never told).
  */
-export function plantTilesAnswer(worldDir: string, world: string, only?: ReadonlyArray<readonly [number, number]>): PlantTilesAnswer {
-  const by = plantsByTile(worldPlants(worldDir)?.plants ?? []);
-  const tiles = only === undefined ? [...by.values()] : only.map((t) => by.get(plantTileKey(t)) ?? { tile: [t[0], t[1]] as const, plants: [] });
-  return { ok: true, world, tiles };
+export function plantTilesAnswer(worldDir: string, world: string, only?: ReadonlyArray<readonly [number, number]>, names = false): PlantTilesAnswer {
+  const set = worldPlants(worldDir);
+  const placed = set?.plants ?? [];
+  const by = plantsByTile(placed);
+  const blank = (t: readonly [number, number]) => ({ tile: [t[0], t[1]] as const, plants: [] as ShippedPlant[] });
+  const tiles = only === undefined ? [...by.values()] : only.map((t) => by.get(plantTileKey(t)) ?? blank(t));
+  if (!names) return { ok: true, world, tiles };
+  let overrides = NO_PLANT_OVERRIDES;
+  try {
+    overrides = readPlantOverrides(worldDir);
+  } catch {
+    // Read as none, as `worldPlants` reads it.
+  }
+  const ids = new Map<string, string[]>();
+  for (const p of placed) {
+    const k = plantTileKey(plantTileOf(p.at[0], p.at[2]));
+    (ids.get(k) ?? ids.set(k, []).get(k)!).push(p.id);
+  }
+  const erasedKeys = new Set(overrides.erased);
+  const erased = new Map<string, Array<{ id: string; at: readonly [number, number, number] }>>();
+  if (erasedKeys.size > 0) {
+    for (const list of readPlantLists(worldDir).values()) {
+      for (const p of list.plants) {
+        const id = plantKey(p.dressing, p.species, p.key);
+        if (!erasedKeys.has(id)) continue;
+        const k = plantTileKey(list.tile);
+        (erased.get(k) ?? erased.set(k, []).get(k)!).push({ id, at: p.at });
+      }
+    }
+  }
+  // An erased plant's tile is listed even with nothing drawn there, so the rail can offer it back.
+  const all = only === undefined ? [...tiles, ...[...erased.keys()].filter((k) => !by.has(k)).map((k) => blank(k.split(',').map(Number) as [number, number]))] : tiles;
+  const moved = new Set(Object.keys(overrides.moved));
+  return {
+    ok: true,
+    world,
+    tiles: all.map((t) => {
+      const k = plantTileKey(t.tile);
+      const own = ids.get(k) ?? [];
+      return { ...t, ids: own, moved: own.filter((id) => moved.has(id)), erased: erased.get(k) ?? [] };
+    }),
+  };
 }
 
 /** The tiles a `?tiles=` query names (`tx,tz;tx,tz`; null: not that form). */

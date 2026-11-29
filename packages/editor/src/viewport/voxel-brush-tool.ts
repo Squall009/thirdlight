@@ -36,6 +36,9 @@
  * - the **rules probe** (`voxel-rules-probe.ts`): armed with it, the pointer
  *   reads the surface under it for the Rules rail and a click pins the
  *   read; nothing is sent.
+ * - the **plants gesture** (`voxel-plants-gesture.ts`): armed with it, the
+ *   pick meets the large plants' whole cells too; a press picks a plant (and
+ *   a drag moves it), Add places one; each one plant command.
  *
  * Tests read `data-voxel-brush`: the tool, the cell under the pointer, the
  * stroke in flight and the last one sent.
@@ -53,6 +56,7 @@ import { BrushControl } from './brush-control';
 import { BrushCursor, tokenColour } from './brush-cursor';
 import type { ToolPress } from './tool-input';
 import { VoxelFillGesture, type VoxelFillArm, type VoxelFillCallbacks } from './voxel-fill-gesture';
+import { VoxelPlantsGesture, type PlantsArm, type PlantsHost, type PlantsState } from './voxel-plants-gesture';
 import { VoxelRulesProbe, type RulesProbeHost, type RulesProbeRead } from './voxel-rules-probe';
 
 /** What an edit mode arms the brush with. */
@@ -80,6 +84,8 @@ export interface VoxelBrushArm {
   readonly fill?: VoxelFillArm;
   /** The rules probe has the tool in place of the brush: the pointer reads the surface under it, a click pins the read. */
   readonly probe?: boolean;
+  /** The plants gesture has the tool in place of the brush (the Plants rail): picks, moves and adds large plants. */
+  readonly plants?: PlantsArm;
 }
 
 export interface VoxelBrushHost {
@@ -87,12 +93,14 @@ export interface VoxelBrushHost {
   readonly camera: THREE.PerspectiveCamera;
   canvas(): HTMLCanvasElement;
   requestRender(): void;
-  /** What the voxel worlds meet first under a pointer (null: no world open). */
-  pick(clientX: number, clientY: number): Promise<ScenePickHit | null> | null;
+  /** What the voxel worlds meet first under a pointer (null: no world open); `props`: a prop's whole cells too. */
+  pick(clientX: number, clientY: number, props?: boolean): Promise<ScenePickHit | null> | null;
   /** Where a structure object's grid is drawn now (null: not drawn yet). */
   place(entityId: string): GridPlacement | null;
   /** The surface under a cell of a world's own lattice with its fields, as the view holds its cells; absent: the view reads none. */
   surface?: RulesProbeHost['surface'];
+  /** A world's large plant nearest a point, as the view holds them; absent: the view reads none. */
+  plantNear?: PlantsHost['plantNear'];
 }
 
 export interface VoxelBrushCallbacks {
@@ -108,6 +116,8 @@ export interface VoxelBrushCallbacks {
   made?: VoxelFillCallbacks['made'];
   /** What the rules probe reads under the pointer (null: nothing); absent: the mode arms no probe. */
   probe?(read: RulesProbeRead | null): void;
+  /** What the plants gesture has picked and where (null: off); absent: the mode arms no plants gesture. */
+  plants?(state: PlantsState | null): void;
 }
 
 /** Where a lattice stands: its cell 0's corner and its turn about the vertical. */
@@ -160,6 +170,7 @@ export class VoxelBrushTool {
   private unstore: (() => void) | null = null;
   private readonly fill: VoxelFillGesture;
   private readonly probe: VoxelRulesProbe;
+  private readonly plants: VoxelPlantsGesture;
 
   constructor(private readonly host: VoxelBrushHost, private readonly cb: VoxelBrushCallbacks) {
     this.fill = new VoxelFillGesture(host, () => ({
@@ -170,6 +181,14 @@ export class VoxelBrushTool {
       made: (what, id) => cb.made?.(what, id),
     }));
     this.probe = new VoxelRulesProbe(host, (read) => cb.probe?.(read));
+    this.plants = new VoxelPlantsGesture(host, () => ({
+      send: async (op, args) => {
+        const r = await (cb.send?.(op, args) ?? Promise.resolve({ ok: false, code: 'no_sender', message: 'nothing takes the command here' }));
+        return r.ok ? { ok: true } : { ok: false, message: r.message };
+      },
+      refused: (m) => cb.refused(m),
+      say: (state) => cb.plants?.(state),
+    }));
     this.cursor = new BrushCursor(host.overlay, 'voxel-brush-cursor');
     this.control = new BrushControl({ canvas: host.canvas(), surfaceAt: () => this.hoverPoint(), ctrlChanged: () => this.redraw() });
     const line = (): THREE.LineBasicMaterial => new THREE.LineBasicMaterial({ color: tokenColour('--brush'), depthTest: false, depthWrite: false, transparent: true, opacity: 0.9 });
@@ -195,19 +214,21 @@ export class VoxelBrushTool {
   /** Arm the brush (null: off; a stroke in flight is dropped). */
   arm(a: VoxelBrushArm | null): void {
     const was = this.arming;
-    if (a?.kind !== was?.kind || a?.grid !== was?.grid || a?.world !== was?.world || a?.navigate !== was?.navigate || a?.fill?.kind !== was?.fill?.kind || a?.probe !== was?.probe) this.cancel();
+    if (a?.kind !== was?.kind || a?.grid !== was?.grid || a?.world !== was?.world || a?.navigate !== was?.navigate || a?.fill?.kind !== was?.fill?.kind || a?.probe !== was?.probe || a?.plants?.tool !== was?.plants?.tool) this.cancel();
     // A read stays while the Rules rail is shown (pinned, the pointer may be on the column), and goes with it.
     if (a?.probe !== true || a.world !== was?.world) this.probe.reset();
     // A refused flood's marks stay while the fill tools are in hand, and go with them.
     if (a?.fill === undefined || a.navigate || a.world !== was?.world) this.fill.reset();
+    // A pick stays while the Plants rail is shown, Navigate included (its buttons act on it).
+    this.plants.arm(a?.plants !== undefined ? a.world : null);
     if (a?.store !== was?.store) {
       this.unstore?.();
       this.unstore = a?.store.subscribe(() => this.redraw()) ?? null;
     }
     this.arming = a;
     const on = a !== null && !a.navigate;
-    // A fill and the rules probe have no brush: its keys and in-view drags are off.
-    const brush = on && a.fill === undefined && a.probe !== true;
+    // A fill, the rules probe and the plants gesture have no brush: its keys and in-view drags are off.
+    const brush = on && a.fill === undefined && a.probe !== true && a.plants === undefined;
     this.control.setStore(brush ? a.store : null, brush ? this.controlUses(a) : []);
     this.control.arm(brush);
     if (!on) this.hover = null;
@@ -227,6 +248,7 @@ export class VoxelBrushTool {
   // ---- input ---------------------------------------------------------------------------------
 
   key(e: KeyboardEvent): boolean {
+    if (this.armed() && this.arming?.plants !== undefined) return this.plants.key(e);
     if (!this.armed() || this.stroke !== null || this.arming?.fill !== undefined || this.arming?.probe === true) return false;
     return this.control.key(e);
   }
@@ -242,6 +264,11 @@ export class VoxelBrushTool {
       this.probe.press(a.world, h);
       this.redraw();
       return 'consume';
+    }
+    if (a.plants !== undefined) {
+      const took = this.plants.press(a.plants, h);
+      this.redraw();
+      return took;
     }
     if (a.fill !== undefined) {
       const took = this.fill.press(a.fill, h, e);
@@ -272,12 +299,18 @@ export class VoxelBrushTool {
       this.redraw();
       return true;
     }
+    if (this.plants.dragging()) return true;
     if (this.stroke === null) return false;
     this.host.requestRender();
     return true;
   }
 
   pointerUp(_e: PointerEvent): boolean {
+    if (this.plants.dragging()) {
+      this.plants.release();
+      this.redraw();
+      return true;
+    }
     if (this.fill.active()) {
       const a = this.arming;
       if (a?.fill === undefined) this.fill.cancel();
@@ -304,7 +337,7 @@ export class VoxelBrushTool {
   /** Esc: an F drag's value put back, else the stroke in flight dropped (nothing is sent). */
   cancel(): boolean {
     if (this.control.cancel()) return true;
-    if (this.probe.cancel()) {
+    if (this.probe.cancel() || this.plants.cancel()) {
       this.redraw();
       return true;
     }
@@ -382,7 +415,8 @@ export class VoxelBrushTool {
       this.pendingPointer = { x, y };
       return;
     }
-    const p = this.host.pick(x, y);
+    // The plants gesture picks a plant by its whole cells; a drag carries it over the ground under them.
+    const p = this.host.pick(x, y, this.arming?.plants !== undefined && !this.plants.dragging());
     if (p === null) return;
     this.picking = true;
     void p.then((hit) => {
@@ -393,6 +427,7 @@ export class VoxelBrushTool {
       const s = this.stroke;
       if (a !== null) this.fill.hover(hit !== null && this.mine(a, hit) ? hit : null);
       if (a?.probe === true && !a.navigate) this.probe.hover(a.world, hit !== null && this.mine(a, hit) ? hit : null);
+      if (a?.plants !== undefined && !a.navigate) this.plants.hover(hit !== null && this.mine(a, hit) ? hit : null);
       if (s !== null && a !== null && hit !== null && this.mine(a, hit) && s.trail.add(dabCell(s.kind, hit.cell, hit.normal)) > 0) this.say();
       const next = this.pendingPointer;
       this.pendingPointer = null;
@@ -464,6 +499,11 @@ export class VoxelBrushTool {
       this.drawProbe();
       return;
     }
+    if (a.plants !== undefined) {
+      this.box.visible = false;
+      this.drawPlants(a.plants);
+      return;
+    }
     this.box.visible = over && a.shape === 'box';
     if (!over) {
       this.cursor.hide();
@@ -501,6 +541,26 @@ export class VoxelBrushTool {
     this.cursor.place({ centre: new THREE.Vector3(r.at[0], r.at[1], r.at[2]), rx: PROBE_RING_M, rz: PROBE_RING_M, fill: !r.pinned });
   }
 
+  /** The plants gesture's mark: a ring at the picked plant's foot (filled while dragged), or under the pointer for Add. */
+  private drawPlants(a: PlantsArm): void {
+    const m = this.plants.marks();
+    const at = a.tool === 'add' ? m.cursor : m.foot;
+    if (at === null) return this.cursor.hide();
+    this.cursor.setLook({ falloff: 'constant', hardness: 1, strength: 1, mask: null, state: a.tool === 'add' && a.species === null ? 'off' : 'paint' });
+    const r = a.tool === 'add' ? 1 : 0.75;
+    this.cursor.place({ centre: new THREE.Vector3(at[0], at[1], at[2]), rx: r, rz: r, fill: a.tool === 'add' || this.plants.dragging() });
+  }
+
+  /**
+   * The Plants rail's buttons and fields on the picked plant: erase it, restore it, or turn or size it where it
+   * stands; each one command (false: nothing picked to do it to).
+   */
+  plantAction(act: 'erase' | 'restore' | { readonly yaw?: number; readonly scale?: number }): boolean {
+    const ok = act === 'erase' ? this.plants.erase() : act === 'restore' ? this.plants.restore() : this.plants.pose(act);
+    this.redraw();
+    return ok;
+  }
+
   /** The stroke's dabs as a line through their cells' middles (grid metres). */
   private drawTrail(): void {
     const cells = this.stroke?.trail.cells ?? [];
@@ -531,7 +591,7 @@ export class VoxelBrushTool {
     }
     this.draw();
     const h = this.hover;
-    const mark = JSON.stringify({ kind: a.kind, navigate: a.navigate, world: a.world, grid: a.grid, shape: a.shape, across: brushCells(a.store.get().size), stroke: this.stroke === null ? null : { kind: this.stroke.kind, dabs: this.stroke.trail.cells.length }, hover: h === null ? null : { grid: h.grid, cell: h.cell, normal: h.normal, at: this.hoverAtPx, mine: this.mine(a, h) }, cursor: this.cursor.visible(), last: this.last, ...(a.fill !== undefined ? { fill: this.fill.mark(a.fill) } : {}), ...(a.probe === true ? { probe: this.probe.current() } : {}) });
+    const mark = JSON.stringify({ kind: a.kind, navigate: a.navigate, world: a.world, grid: a.grid, shape: a.shape, across: brushCells(a.store.get().size), stroke: this.stroke === null ? null : { kind: this.stroke.kind, dabs: this.stroke.trail.cells.length }, hover: h === null ? null : { grid: h.grid, cell: h.cell, normal: h.normal, at: this.hoverAtPx, mine: this.mine(a, h) }, cursor: this.cursor.visible(), last: this.last, ...(a.fill !== undefined ? { fill: this.fill.mark(a.fill) } : {}), ...(a.probe === true ? { probe: this.probe.current() } : {}), ...(a.plants !== undefined ? { plants: this.plants.state() } : {}) });
     if (mark !== this.stamp) {
       this.stamp = mark;
       root.setAttribute('data-voxel-brush', mark);
