@@ -233,7 +233,7 @@ export class Viewport {
       instanceChunkSize: () => this.instanceChunk,
     });
     this.source.setCamera(this.camera);
-    this.voxels = new SceneVoxels({ adapter: () => this.adapter, requestRender: () => this.requestRender(), source: options.voxels ?? null, overlay: this.overlay, arrayBytes: (set) => this.assets.loadBytes(slotTextureKey(set)), localOf: (id) => this.source.localOf(id), coverClear: (entities) => this.queries.staticModelBoxes(entities, (assetId) => this.assets.models.rowOf?.(assetId)?.stamped === true) });
+    this.voxels = new SceneVoxels({ adapter: () => this.adapter, requestRender: () => this.requestRender(), source: options.voxels ?? null, overlay: this.overlay, arrayBytes: (set) => this.assets.loadBytes(slotTextureKey(set)), localOf: (id) => this.source.localOf(id), coverClear: (entities) => this.queries.staticModelBoxes(entities, (assetId) => this.assets.models.rowOf?.(assetId)?.stamped === true), modelBounds: (assetId) => this.assets.modelBounds(assetId) });
     this.look = new ViewportLook({ adapter: () => this.adapter, source: this.source, projected: () => this.projected, requestRender: () => this.requestRender() });
     this.overlay.name = 'scene-view-overlays';
     // The view's own drawing (grid, gizmo, outlines, handles, brush cursors) is never an occludee.
@@ -361,7 +361,7 @@ export class Viewport {
       },
       brushStroke: (entityId, stroke) => this.cb.onBrushStroke?.(entityId, stroke) ?? Promise.resolve(false),
       voxelSurface: (world, cell) => this.voxels.surface(world, cell),
-      voxelPlantNear: (world, x, z, r, erased) => this.voxels.plantNear(world, x, z, r, erased),
+      voxelPlantNear: (world, x, z, erased) => this.voxels.plantNear(world, x, z, erased),
       structure: {
         pick: (x, y, props) => {
           const r = new THREE.Raycaster();

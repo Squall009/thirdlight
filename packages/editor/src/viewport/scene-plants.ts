@@ -10,7 +10,7 @@
 import type { VoxelsChangedPayload } from '@thirdlight/protocol';
 import type { VoxelCoverTable } from '@thirdlight/project-model';
 import type { VoxelPlants } from '@thirdlight/three-adapter';
-import type { ShippedPlant } from '@thirdlight/voxel';
+import { VOXEL_SIZE_M, type ShippedPlant } from '@thirdlight/voxel';
 
 /** Where a world's plants are read (its route; the headers it needs). */
 export interface ScenePlantsSource {
@@ -32,12 +32,33 @@ export interface PickedPlant extends ShippedPlant {
   readonly erased: boolean;
 }
 
-/** The plant standing nearest a point across the ground within `radiusM` (null: none), erased ones only when asked. */
-export function nearestPlant(plants: Iterable<PickedPlant>, x: number, z: number, radiusM: number, erased = false): PickedPlant | null {
+/** A model's box in its own metres (what its plants' stamp boxes are made from at each plant's size and turn). */
+export type PlantModelBox = { readonly min: readonly number[]; readonly max: readonly number[] };
+
+/**
+ * Whether ground point (x, z) is under a plant: within its model's box across the ground at the plant's own size
+ * and turn, a cell's width round it (the pick lands on a cell). A plant whose box is not known yet is picked at its
+ * foot's cell alone.
+ */
+export function plantCovers(p: PickedPlant, box: PlantModelBox | null, x: number, z: number): boolean {
+  const dx = x - p.at[0];
+  const dz = z - p.at[2];
+  if (box === null) return Math.hypot(dx, dz) <= VOXEL_SIZE_M;
+  // Into the model's own frame: turned back by the plant's yaw about up, then by its size.
+  const t = (p.yaw * Math.PI) / 180;
+  const lx = dx * Math.cos(t) - dz * Math.sin(t);
+  const lz = dx * Math.sin(t) + dz * Math.cos(t);
+  const m = VOXEL_SIZE_M;
+  const s = p.scale;
+  return lx >= box.min[0]! * s - m && lx <= box.max[0]! * s + m && lz >= box.min[2]! * s - m && lz <= box.max[2]! * s + m;
+}
+
+/** The plant under a ground point nearest it by its foot (null: none), erased ones only when asked; `boxOf` names each plant's model box. */
+export function nearestPlant(plants: Iterable<PickedPlant>, x: number, z: number, boxOf: (p: PickedPlant) => PlantModelBox | null, erased = false): PickedPlant | null {
   let best: PickedPlant | null = null;
-  let bestD = radiusM * radiusM;
+  let bestD = Infinity;
   for (const p of plants) {
-    if (p.erased !== erased) continue;
+    if (p.erased !== erased || !plantCovers(p, boxOf(p), x, z)) continue;
     const d = (p.at[0] - x) ** 2 + (p.at[2] - z) ** 2;
     if (d <= bestD) {
       bestD = d;
@@ -58,6 +79,8 @@ export class ScenePlants {
     private readonly source: ScenePlantsSource,
     private readonly plants: () => VoxelPlants | null,
     private readonly changed: () => void,
+    /** A model's box (the asset's recorded bounds; null: not known yet). */
+    private readonly modelBox: (assetId: string) => PlantModelBox | null = () => null,
   ) {}
 
   /** What the project's dressings grow (the kits' read): which model each species draws. */
@@ -116,10 +139,15 @@ export class ScenePlants {
     this.changed();
   }
 
-  /** A world's plants (and its erased ones) within `radiusM` of (x, z) across the ground, the nearest first; erased plants only when `erased`. */
-  near(world: string, x: number, z: number, radiusM: number, erased = false): PickedPlant | null {
+  /** A world's plant under (x, z) by its own box (its species' model at its size and turn), the nearest by its foot; erased plants only when `erased`. */
+  near(world: string, x: number, z: number, erased = false): PickedPlant | null {
     const by = this.named.get(world);
-    return by === undefined ? null : nearestPlant([...by.values()].flat(), x, z, radiusM, erased);
+    if (by === undefined) return null;
+    const boxOf = (p: PickedPlant): PlantModelBox | null => {
+      const model = this.table?.dressings.find((d) => d.dressingId === p.dressing)?.species[p.species]?.model;
+      return typeof model === 'string' && model !== '' ? this.modelBox(model) : null;
+    };
+    return nearestPlant([...by.values()].flat(), x, z, boxOf, erased);
   }
 
   private name(world: string, tiles: readonly TileAnswer[], whole: boolean): void {

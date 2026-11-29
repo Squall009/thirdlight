@@ -22,6 +22,9 @@ import type { PlantsArm, PlantsState } from './voxel-plants-gesture';
 
 const RECT = { left: 0, top: 0, width: 800, height: 600, x: 0, y: 0, right: 800, bottom: 600 };
 
+/** The species' model box (model metres): a crown 2 m across, so a plant's own box at its size is 2 m × its size. */
+const TREE_BOX = { min: [-1, 0, -1], max: [1, 5, 1] };
+
 /** Two generated plants and one erased, on flat ground whose surface is at 2 m. */
 const PLANTS: PickedPlant[] = [
   { world: 'yard', id: 'woods:0:3,4', dressing: 'woods', species: 0, at: [8.25, 2, 8.25], yaw: 30, scale: 1.2, moved: false, erased: false },
@@ -29,7 +32,7 @@ const PLANTS: PickedPlant[] = [
   { world: 'yard', id: 'woods:0:9,9', dressing: 'woods', species: 0, at: [14.25, 2, 20.25], yaw: 0, scale: 1, moved: false, erased: true },
 ];
 
-function rig() {
+function rig(plants: readonly PickedPlant[] = PLANTS) {
   const attrs = new Map<string, string>();
   const canvas = { getBoundingClientRect: () => RECT, setAttribute: (k: string, v: string) => void attrs.set(k, v), removeAttribute: (k: string) => void attrs.delete(k), getAttribute: (k: string) => attrs.get(k) ?? null, parentElement: null } as unknown as HTMLCanvasElement;
   const camera = new THREE.PerspectiveCamera(50, RECT.width / RECT.height, 0.1, 500);
@@ -58,7 +61,7 @@ function rig() {
         return Promise.resolve(hit);
       },
       place: () => null,
-      plantNear: (world, x, z, r, erased) => nearestPlant(PLANTS.filter((p) => p.world === world), x, z, r, erased),
+      plantNear: (world, x, z, erased) => nearestPlant(plants.filter((p) => p.world === world), x, z, () => TREE_BOX, erased),
     },
     {
       stroke: async () => undefined,
@@ -112,6 +115,28 @@ describe('the Plants rail on the voxel brush tool', () => {
     r.tool.pointerUp(r.over(30, 2));
     await flush();
     expect(r.state()?.picked).toBeNull();
+    expect(r.sent).toEqual([]);
+  });
+
+  it('picks a plant by its own box at its size: a tree at scale 3 from 2.9 m off its foot, a sapling at 0.5 not from 1.5 m', async () => {
+    const big: PickedPlant = { world: 'yard', id: 'woods:0:1,1', dressing: 'woods', species: 0, at: [10.25, 2, 10.25], yaw: 0, scale: 3, moved: false, erased: false };
+    const small: PickedPlant = { world: 'yard', id: 'woods:0:2,2', dressing: 'woods', species: 0, at: [24.25, 2, 10.25], yaw: 0, scale: 0.5, moved: false, erased: false };
+    const r = rig([big, small]);
+    r.tool.arm(arm());
+    const pickAt = async (x: number, z: number): Promise<string | null> => {
+      await moveTo(r, x, z);
+      r.tool.pointerDown(r.over(x, z));
+      r.tool.pointerUp(r.over(x, z));
+      await flush();
+      return r.state()?.picked?.id ?? null;
+    };
+    // Its crown reaches 3 m round the foot at scale 3: a point 2.9 m off is under it (a fixed 2.5 m missed it).
+    expect(await pickAt(big.at[0] + 2.9, big.at[2])).toBe(big.id);
+    // Past its box and the cell round it: nothing.
+    expect(await pickAt(big.at[0] + 3.8, big.at[2])).toBeNull();
+    // A sapling's crown reaches 0.5 m: 1.5 m off is open ground (a fixed 2.5 m picked it), its trunk is picked.
+    expect(await pickAt(small.at[0] + 1.5, small.at[2])).toBeNull();
+    expect(await pickAt(small.at[0] + 0.3, small.at[2])).toBe(small.id);
     expect(r.sent).toEqual([]);
   });
 

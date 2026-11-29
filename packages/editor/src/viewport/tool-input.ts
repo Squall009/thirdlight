@@ -246,7 +246,7 @@ export class ViewportTools {
       },
     );
     this.voxelBrush = new VoxelBrushTool(
-      { overlay: host.overlay, camera: host.camera, canvas: () => host.canvas(), requestRender: () => host.requestRender(), pick: (x, y, props) => host.structure.pick(x, y, props), place: (id) => host.structure.place(id), surface: (w, cell) => host.voxelSurface(w, cell), plantNear: (w, x, z, r, erased) => host.voxelPlantNear(w, x, z, r, erased) },
+      { overlay: host.overlay, camera: host.camera, canvas: () => host.canvas(), requestRender: () => host.requestRender(), pick: (x, y, props) => host.structure.pick(x, y, props), place: (id) => host.structure.place(id), surface: (w, cell) => host.voxelSurface(w, cell), plantNear: (w, x, z, erased) => host.voxelPlantNear(w, x, z, erased) },
       {
         stroke: (w, c) => this.voxelBrushCb?.stroke(w, c) ?? off(),
         refused: (m) => this.voxelBrushCb?.refused(m),

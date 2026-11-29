@@ -42,6 +42,8 @@ export interface SceneViewAssets {
   readonly files: ModelFiles;
   /** What decides how an asset's placements are drawn (its version, vertex colours, default materials, images). */
   assetKey(assetId: string): string;
+  /** A model's box as its import recorded it (model metres; null: not read yet, or none recorded). */
+  modelBounds(assetId: string): { readonly min: readonly number[]; readonly max: readonly number[] } | null;
   /** Report what is resident now (a model or texture arrived). */
   report(): void;
   dispose(): void;
@@ -250,6 +252,7 @@ export function createSceneViewAssets(o: {
       const row = rowOf(assetId);
       return row === undefined ? '' : JSON.stringify([row.version, row.vertexColors ?? null, row.materials ?? null, row.textures ?? null, row.clipsFor ?? null, row.lod ?? null, row.occluder ?? null]);
     },
+    modelBounds: (assetId) => client.content.getAsset(assetId)?.bounds ?? null,
     report,
     dispose() {
       materialLibrary.dispose();
