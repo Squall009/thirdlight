@@ -40,6 +40,7 @@ import { createDenseChunk, type DenseChunk } from './dense-chunk';
 import type { ChunkBox, GridFrame } from './grid-place';
 import { LIGHT_STOP_COVERAGE } from './occupancy-walk';
 import { PROP_SAMPLES_PER_AXIS, type PropLocalCoverage } from './prop-coverage';
+import type { LitStamp } from './prop-channel';
 import { damagedIntegrity, DENSITY_FULL, isConstructionRole, MATERIAL_AIR, recordValue, valueDensity, valueMaterial, valueRole, valueShape } from './record';
 import { isCoverRole, isPortalRole, roleClosesRegions, roleStopsLight } from './role-traits';
 import { integrityCoverage } from './damage-stages';
@@ -325,4 +326,43 @@ export class GridStampSampler {
       }
     }
   }
+}
+
+/** The id a structure grid's stamp has in its world's prop channel (beside the props' object ids). */
+export const gridStampId = (gridId: number): string => `grid:${gridId}`;
+
+/** What a grid's stamp reads of the streamer holding its cells: which chunks are resident and their cells. */
+export interface GridStampStream {
+  readonly grid: ChunkGrid;
+  isResident(cx: number, cy: number, cz: number): boolean;
+  readonly overlay: { exportChunk(cx: number, cy: number, cz: number, out: DenseChunk): boolean };
+}
+
+/**
+ * A grid's stamp into its world grid by `rule` from the cells `stream` holds over `extent`, where `frame` places it,
+ * as the world's prop channel places it (a {@link LitStamp}: its world box, and its sampling whole or a row of world
+ * cells at a time; `timed` hears the µs of each step), and the box of its cells that are not open (null: none held).
+ * Every view that stamps a world's grids (a game's world, the editor's Scene view) makes the stamp here.
+ */
+export function structureLitStamp(stream: GridStampStream, extent: ChunkBox, frame: GridFrame, rule: StructureStampRule, cellM: number, timed?: (us: number) => void): { readonly stamp: LitStamp; readonly cells: Pick<GridStampCells, 'lo' | 'size'> } | null {
+  const cells = gridStampCellsOfChunks(stream.grid, extent, (cx, cy, cz, out) => stream.isResident(cx, cy, cz) && stream.overlay.exportChunk(cx, cy, cz, out));
+  if (cells === null) return null;
+  const b = gridStampBounds(cells, frame, cellM);
+  const stamp: LitStamp = {
+    stamp: true,
+    bounds: () => b,
+    sample: (m) => stampGrid(cells, frame, rule, m),
+    sampler: (m) => {
+      const run = new GridStampSampler(cells, frame, rule, m);
+      return {
+        step: (more) => {
+          const t0 = performance.now();
+          const done = run.step(more);
+          timed?.((performance.now() - t0) * 1000);
+          return done ? run.result() : null;
+        },
+      };
+    },
+  };
+  return { stamp, cells: { lo: cells.lo, size: cells.size } };
 }

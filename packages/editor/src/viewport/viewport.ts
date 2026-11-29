@@ -441,6 +441,8 @@ export class Viewport {
       background: SCENE_BACKGROUND,
       // The project's LOD tuning, AO kind, occlusion culling and architecture styles as last set.
       ...this.look.adapterOptions(),
+      // The voxel worlds answer the rooms the previews' subject stands in, as a game page's do (see-through-preview.ts).
+      seeThrough: { rooms: this.voxels.views.rooms },
       // Occlusion culling as Play culls; `?occlusion=` and `?portals=off` on the editor page compare, as in Play.
       occlusion: occlusionFromUrl(pageSearch()),
       occlusionPyramid: occlusionPyramidFromUrl(pageSearch()),
@@ -1084,7 +1086,7 @@ export class Viewport {
   dispose(): void {
     this.tools.dispose();
     this.views.effects.release();
-    this.views.map.dispose();
+    this.views.dispose();
     this.copies.dispose();
     this.outline.dispose();
     this.ground.dispose();

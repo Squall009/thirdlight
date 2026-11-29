@@ -70,6 +70,7 @@ import type { ScenePickHit, SceneSurfaceRead, SceneVoxelsIn, SceneVoxelsOut, Wor
 import type { MapPlantTile, MapStructure } from './world-map-markers';
 import { WaterLeakMarkers, type WaterLeakMark } from './water-leaks';
 import { ScenePlants, type PickedPlant } from './scene-plants';
+import { SceneVoxelViews } from './scene-voxel-views';
 
 /** Where the editor reads a project's voxel worlds: the backend's route of a world and the headers it needs. */
 export interface SceneVoxelsSource {
@@ -197,9 +198,12 @@ export class SceneVoxels {
   private readonly splineCells: WaterLeakMarkers | null;
   /** The open worlds' large plants, read from the backend and drawn by the adapter (null: no source). */
   private readonly plants: ScenePlants | null;
+  /** The View menu's voxel debug views, and the rooms the see-through subjects stand in (both answered by the worker). */
+  readonly views: SceneVoxelViews;
 
   constructor(private readonly host: SceneVoxelsHost) {
     this.textureStreamer = createTextureStreamer({ budgetBytes: textureBudgetBytesOf(undefined), onChange: () => host.requestRender() });
+    this.views = new SceneVoxelViews(() => host.overlay ?? null, (m) => this.post(m), () => host.requestRender());
     this.draws = this.makeDraws();
     this.leaks = host.overlay === undefined ? null : new WaterLeakMarkers(host.overlay);
     this.splineCells = host.overlay === undefined ? null : new WaterLeakMarkers(host.overlay, 'spline-cells');
@@ -366,6 +370,8 @@ export class SceneVoxels {
       // The view's loader hands each array over to the caller: the draws dispose those they stop drawing.
       ...(this.host.arrayBytes !== undefined ? { textures: (_map: unknown, set: TextureSlotSet) => this.loadArray(set), release: (t: THREE.Texture) => t.dispose() } : {}),
       residency: { level: () => adapter().qualityLevelSettings?.() ?? null, limit: (t, level) => this.textureStreamer.limit(t, level) },
+      // The worlds' answers of the rooms the see-through subjects stand in (the view's previews cut and fade them).
+      rooms: this.views.rooms,
     });
   }
 
@@ -409,6 +415,8 @@ export class SceneVoxels {
       } else if (m.t === 'surface') {
         this.surfaceReads.get(m.id)?.(m.read);
         this.surfaceReads.delete(m.id);
+      } else if (m.t === 'overlay') {
+        this.views.received(m);
       } else if (m.t === 'state') {
         this.states.set(m.world, m);
         this.problems.delete(m.world);
@@ -419,6 +427,7 @@ export class SceneVoxels {
       }
     };
     this.worker = w;
+    this.views.started((m) => w.postMessage(m));
     // A worker started later (the first world opened after the kits were read) is told what grows and what to keep clear of.
     if (this.coverKey !== null) w.postMessage({ t: 'cover', table: this.coverTable, clear: this.clearList } satisfies SceneVoxelsIn);
     else if (this.clearList !== null) w.postMessage({ t: 'cover', clear: this.clearList } satisfies SceneVoxelsIn);
@@ -447,6 +456,7 @@ export class SceneVoxels {
       this.problems.delete(name);
       this.post({ t: 'close', world: name });
       this.plants?.closed(name);
+      this.views.drop(name);
       this.posted.delete(name);
       this.gridsSent.delete(name);
       this.components.delete(name);
@@ -681,6 +691,7 @@ export class SceneVoxels {
       this.post({ t: 'close', world: name });
       this.plants?.closed(name);
     }
+    this.views.drop();
     // The new draws are placed again; the worlds opened again are told their grids again.
     for (const st of this.structures.values()) delete st.drawn;
     this.gridsSent.clear();
@@ -693,6 +704,7 @@ export class SceneVoxels {
 
   /** What is drawn (`data-voxels` on the view: tests read it); absent with no world. */
   stamp(root: HTMLElement): void {
+    this.views.stamp(root);
     if (this.open.size === 0 && this.stampMark === '') return;
     const drawn = this.draws.stats();
     // The ground cover as the view's cover path holds it (only once something grows).
@@ -706,6 +718,7 @@ export class SceneVoxels {
 
   dispose(): void {
     this.leaks?.dispose();
+    this.views.dispose();
     this.splineCells?.dispose();
     for (const answer of this.picks.values()) answer(null);
     this.picks.clear();

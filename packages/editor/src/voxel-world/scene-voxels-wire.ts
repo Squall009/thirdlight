@@ -33,7 +33,11 @@ export type SceneVoxelsIn =
   /** What a ray (world metres) meets first within `maxM` in every world and its drawn grids, each grid in its own frame (`props`: a prop's whole cells too, which no other pick meets; `far`: the far nodes drawn too, where no level knows the place). */
   | { readonly t: 'pick'; readonly id: number; readonly origin: readonly [number, number, number]; readonly dir: readonly [number, number, number]; readonly maxM: number; readonly props?: boolean; readonly far?: boolean }
   /** The surface under a cell of `world`'s own lattice and its fields, the two distances with them, as the view holds the cells now. */
-  | { readonly t: 'surface'; readonly id: number; readonly world: string; readonly cell: readonly [number, number, number] };
+  | { readonly t: 'surface'; readonly id: number; readonly world: string; readonly cell: readonly [number, number, number] }
+  /** Where the page's see-through subjects stand (world cells, x y z each; `n` its number for them): every world answers their rooms with its batches (ChunkDrawBatcher.setFocus). */
+  | { readonly t: 'roomFocus'; readonly n: number; readonly cells: readonly number[] }
+  /** The View menu's voxel debug views from now on (scene-voxels-overlays.ts). */
+  | { readonly t: 'views'; readonly views: VoxelViewsOn };
 
 /** Worker → page. */
 export type SceneVoxelsOut =
@@ -43,11 +47,31 @@ export type SceneVoxelsOut =
   /** The world could not be opened or read again (it is not drawn, or drawn as it was). */
   | { readonly t: 'problem'; readonly world: string; readonly message: string }
   /** What a world holds (after it settles; tests and the status read it) and its extent (its listed regions' box, metres; null: none listed). */
-  | { readonly t: 'state'; readonly world: string; readonly revision: number; readonly resident: number; readonly settled: boolean; readonly bytes: number; readonly grids?: Readonly<Record<string, { readonly resident: number; readonly settled: boolean }>>; readonly extent?: WorldExtent | null; readonly farWalk?: { readonly nodes: number; readonly bytes: number } }
+  | { readonly t: 'state'; readonly world: string; readonly revision: number; readonly resident: number; readonly settled: boolean; readonly bytes: number; readonly grids?: Readonly<Record<string, { readonly resident: number; readonly settled: boolean }>>; readonly extent?: WorldExtent | null; readonly farWalk?: { readonly nodes: number; readonly bytes: number }; readonly rooms?: SceneRoomsState }
   /** A pick's answer: the nearest stop (metres along the ray), its world and grid (0: the world grid), or none. */
   | { readonly t: 'picked'; readonly id: number; readonly hit: ScenePickHit | null }
   /** A surface read's answer (null: the world is not open). */
-  | { readonly t: 'surface'; readonly id: number; readonly read: SceneSurfaceRead | null };
+  | { readonly t: 'surface'; readonly id: number; readonly read: SceneSurfaceRead | null }
+  /** A voxel debug view of `world` as built now (debug-overlay-geometry.ts' arrays, world metres; empty: nothing, or the view off) and what it holds. */
+  | { readonly t: 'overlay'; readonly world: string; readonly kind: VoxelViewKind; readonly positions: Float32Array; readonly colours: Float32Array; readonly lines?: Float32Array; readonly counts: Readonly<Record<string, number>> };
+
+/** The Scene view's voxel debug views (the View menu's Voxels). */
+export type VoxelViewKind = 'regions' | 'walk' | 'roles';
+export type VoxelViewsOn = Readonly<Record<VoxelViewKind, boolean>>;
+
+/** What a world's open regions cost the view's worker so far (scene-voxels-rooms.ts), beside its streamer's derive. */
+export interface SceneRoomsState {
+  readonly stitchMs: number;
+  readonly chunks: number;
+  readonly stampMs: number;
+  readonly slices: number;
+  /** The streamer's derives as sampled: how many, and their summed milliseconds (its recent samples). */
+  readonly derives: number;
+  readonly deriveMs: number;
+  /** Regions and enclosed regions stitched now. */
+  readonly regions: number;
+  readonly enclosed: number;
+}
 
 /** A world's extent: the box of its listed region files (world metres). */
 export interface WorldExtent {

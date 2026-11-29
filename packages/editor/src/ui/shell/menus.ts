@@ -20,6 +20,7 @@ import type { EditorDialogsState } from './useEditorDialogs';
 import type { OcclusionViewState } from '../../viewport/occlusion-view';
 import type { SceneLightingState } from '../../viewport/lighting-view';
 import type { WorldMapModel } from '../map/useWorldMap';
+import type { VoxelViewsModel } from './useVoxelViews';
 import { BOTTOM_TABS, type BottomTab } from './dock-tabs';
 import { resetToolWindows, TOOL_WINDOWS, type ToolWindowId } from '../tools/tool-windows';
 
@@ -48,6 +49,8 @@ export interface EditorMenuInput {
   sceneLighting: SceneLightingState;
   /** The world map (the View menu's Map, M). */
   worldMap: Pick<WorldMapModel, 'state' | 'toggle'>;
+  /** The Cut-away preview, the previews' pin and the voxel debug views (the View menu's). */
+  voxelViews: VoxelViewsModel;
   setSceneLighting: Dispatch<SetStateAction<SceneLightingState>>;
   workspace: WorkspaceState;
   workspaceDispatch: Dispatch<WorkspaceAction>;
@@ -237,6 +240,21 @@ export function editorMenus(input: EditorMenuInput): Menu[] {
       items: [
         // The Scene view's camera over the whole world, its far field and markers (nothing saved).
         { label: `Map: ${input.worldMap.state.open ? 'on' : 'off'} (M)`, onSelect: () => input.worldMap.toggle() },
+        'separator',
+        // Play's cut-away round the previews' subject (the selection, or the pinned point) in its voxel room; rooms stay dark.
+        { label: `Cut-away preview: ${input.voxelViews.cutAway ? 'on' : 'off'}`, onSelect: () => input.voxelViews.toggleCutAway() },
+        { label: `Pin preview at the cursor: ${input.voxelViews.pinned !== null ? 'on' : 'off'} (P)`, onSelect: () => input.voxelViews.togglePin() },
+        // The voxel worlds' debug views: unlit tints over the near surfaces, never in Play or an export.
+        {
+          label: 'Voxels',
+          items: (
+            [
+              ['regions', 'Regions'],
+              ['walk', 'Walk graph'],
+              ['roles', 'Roles'],
+            ] as const
+          ).map<MenuEntry>(([key, label]) => ({ label: `${label}: ${input.voxelViews.views[key] ? 'on' : 'off'}`, onSelect: () => input.voxelViews.toggleView(key) })),
+        },
         'separator',
         // As Play culls (the project's setting, the renderer's path); off draws everything in view.
         { label: `Occlusion culling: ${occlusionView.culling ? 'on' : 'off'}`, onSelect: () => setOcclusionView((v) => ({ ...v, culling: !v.culling })) },

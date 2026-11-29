@@ -307,6 +307,7 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
     setOcclusionView,
     sceneLighting: bake.sceneLighting,
     worldMap: m.worldMap,
+    voxelViews: m.voxelViews,
     setSceneLighting: bake.setSceneLighting,
     workspace,
     workspaceDispatch,

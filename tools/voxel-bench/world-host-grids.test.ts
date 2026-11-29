@@ -14,6 +14,10 @@
  * one made before a structure existed (nothing to report, the house stands), one whose structure is gone (its pieces
  * reported, never applied), one whose structure was rebuilt since (the base-mismatch rule, as for the world's own).
  *
+ * The Scene view's rooms (its worker's open regions, the grids' stamps with them): a made house's rooms answered by
+ * the view's batcher as a game's batches answer them (the same boxes), and the view's Regions, Walk graph and Roles
+ * views built and cleared over the same world.
+ *
  * And stamped objects' cells in the running world (their cells written into the files as an export flattens the prop
  * overlay; Play composes the same cells, so the files stand for both): a path round a trunk, a light ray stopped at it, a body
  * dropped on a rock resting on its cells, a table in the 30° house's grid that the grid's own walk graph routes round
@@ -28,6 +32,12 @@ import { presentVoxelWorlds } from '@thirdlight/game-host';
 import { coverPointAt, voxelCoverTable, type VoxelCoverSet } from '@thirdlight/project-model';
 import {
   anchoredDefinition,
+  ChunkDrawBatcher,
+  GRID_EXTENT_MARGIN_CHUNKS,
+  grownChunkBox,
+  worldStreamer,
+  type FocusRoomsWire,
+  type VoxelStreamer,
   baseChunkHash,
   BUILDING_GENERATOR,
   BUILDING_GENERATOR_VERSION,
@@ -53,7 +63,11 @@ import {
   type StructureDefinition,
 } from '@thirdlight/voxel';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { resolveVoxelWorld } from '@thirdlight/project-model/voxel-world';
 import { RegionSet } from './regions';
+import { SceneOverlays } from '../../packages/editor/src/voxel-world/scene-voxels-overlays';
+import { SceneRooms } from '../../packages/editor/src/voxel-world/scene-voxels-rooms';
+import type { SceneVoxelsOut } from '../../packages/editor/src/voxel-world/scene-voxels-wire';
 import { rockGlb, testTreeGlb } from './prop-stamp-models';
 import { cellsOf, placeAt, stampOf, wholeOf } from './prop-world';
 import { bundleWorker, DiskRegions, nodePoolWorker, REPO, TEST_WORLD_ID } from './stream-node';
@@ -876,4 +890,138 @@ describe('stamped objects in the running world', () => {
     expect(crosses(through), `without it the path crosses where it stood: ${JSON.stringify(through.points.map((p) => frameOf(2).toGrid(p[0], p[1], p[2]).map((v) => +(v / M).toFixed(2))))}`).toBe(true);
     expect(round.length).toBeGreaterThan(through.length);
   }, 240_000);
+});
+
+/** The Scene view's worker's side over the test world and houses: the world's and the grids' streamers, the rooms, a batcher answering them. */
+async function sceneView(grids: ReadonlyArray<{ readonly id: number; readonly folder: string }>, focusM: readonly [number, number, number]): Promise<{ rooms: SceneRooms; world: VoxelStreamer; grids: { gridId: number; streamer: VoxelStreamer; extent: import('@thirdlight/voxel').ChunkBox; frame: GridFrame }[]; batches: ChunkDrawBatch[]; batcher: ChunkDrawBatcher; settle(): Promise<void>; close(): void }> {
+  // The settings the view's worker streams with: the world object's own, resolved as the Scene view resolves them.
+  const settings = resolveVoxelWorld({ world: 'a', ring: { loadRadius: 40, loadHeight: 24 }, collision: { radius: 24, height: 16 } } as never);
+  const pool = new WorkerPool({ size: 2, create: () => nodePoolWorker(workerFile), timeoutMs: 10_000, maxQueued: 256 });
+  const disk = new DiskRegions(join(dir, 'world'));
+  disks.push(disk);
+  const world = worldStreamer({ grid, source: disk.source(grid, 'stacked', 512), pool }, settings);
+  const cells = focusM.map((v) => Math.floor(v / M)) as [number, number, number];
+  world.setFocus(...cells);
+  const opened = await Promise.all(
+    grids.map(async (g) => {
+      const d = new DiskRegions(join(dir, g.folder));
+      disks.push(d);
+      const source = d.source(grid, 'stacked', 512, 64, g.id);
+      const names = [...new RegionSet(houseStores.get(g.folder.replace('grid-', ''))!, 'stacked', 512, TEST_WORLD_ID, g.id).allFiles()].map(([n]) => n);
+      const extent = (await gridChunkExtent(source, 'stacked', names))!;
+      const place = PLACES.find((p) => p.gridId === g.id)!;
+      // As the view's grid streams (scene-voxels-grids.ts): its own streamer under the world's tracker, focus in its frame.
+      const streamer = worldStreamer({ grid, source, pool, gridId: g.id, tracker: world.tracker, extent: grownChunkBox(extent, GRID_EXTENT_MARGIN_CHUNKS), fineBricks: false }, settings);
+      const frame = new GridFrame(place);
+      const f = frame.toGrid(...focusM).map((v) => Math.floor(v / M)) as [number, number, number];
+      streamer.setFocus(...f);
+      return { gridId: g.id, streamer, extent, frame };
+    }),
+  );
+  const rooms = new SceneRooms(world);
+  rooms.setGrids(opened);
+  const batches: ChunkDrawBatch[] = [];
+  const batcher = new ChunkDrawBatcher('a', world, settings.sectionEdge, (b) => batches.push(b), { rooms: rooms.stitch });
+  const settle = async (): Promise<void> => {
+    await Promise.all([world.settle(), ...opened.map((g) => g.streamer.settle())]);
+    // The regions' upkeep runs in its own slices after the chunks arrive.
+    const t0 = performance.now();
+    while (rooms.pending && performance.now() - t0 < 30_000) await sleep(5);
+    await sleep(20);
+  };
+  return { rooms, world, grids: opened, batches, batcher, settle, close: () => (rooms.close(), batcher.close(), pool.close()) };
+}
+
+/** A room answer's boxes (six numbers each) as a sorted list of boxes. */
+const boxSet = (flat: readonly number[]): string[] => Array.from({ length: flat.length / 6 }, (_, i) => flat.slice(i * 6, i * 6 + 6).join(',')).sort();
+
+/** The last rooms answer a batch carried for the page's focus `n`. */
+const roomsAnswer = (batches: readonly ChunkDrawBatch[], n: number): FocusRoomsWire | undefined => batches.filter((b) => b.world === 'a' && b.rooms?.focus === n).at(-1)?.rooms;
+
+describe('the Scene view\'s rooms, as Play\'s', () => {
+  it('a made house\'s room (0°, 30°, 45°, each its own grid stamped into the world) answers the Scene view\'s batcher with the boxes Play\'s batches answer; the street answers none in both', async () => {
+    const batches: ChunkDrawBatch[] = [];
+    let present: ReturnType<typeof presentVoxelWorlds> | null = null;
+    const g = await game(ALL, [], { wrap: (ports) => (present = presentVoxelWorlds(ports, (b) => batches.push(b), [], 0)).ports });
+    await g.inStep(ready, 'the houses loaded and derived');
+    // The see-through subjects: one in each house's room, one on the street before house 1.
+    const points = [...HOUSES.map((h) => inRoom(h.id)), street(1)];
+    const cells = points.flatMap((p) => p.map((v) => Math.floor(v / M)));
+    present!.setFocus(1, cells);
+    const play = await g.inStep(() => {
+      const a = roomsAnswer(batches, 1);
+      // The 45° house's room is open to the street at the default stamp rule (its turned walls leak): Play answers none there.
+      return a !== undefined && a.rooms[0] !== null && a.rooms[1] !== null ? a : undefined;
+    }, "Play's rooms answered");
+    // A few steps more: the answer as it stands once the stamps and the stitch are done.
+    for (let k = 0; k < 30; k++) await g.inStep(() => true, 'a step');
+    const playNow = roomsAnswer(batches, 1)!;
+
+    const scene = await sceneView(ALL, [0, 1, -6]);
+    await scene.settle();
+    scene.batcher.setFocus(1, cells);
+    const t0 = performance.now();
+    while ((roomsAnswer(scene.batches, 1)?.rooms[1] ?? null) === null && performance.now() - t0 < 30_000) await sleep(10);
+    await sleep(200);
+    const view = roomsAnswer(scene.batches, 1)!;
+    expect(play.rooms.length).toBe(4);
+    expect(view.rooms.length).toBe(4);
+    for (let i = 0; i < 4; i++) {
+      // Each answer's boxes as Play's, or none where Play has none (the regions' ids are each stitching's own numbering).
+      const p = playNow.rooms[i] ?? null;
+      const v = view.rooms[i] ?? null;
+      expect(v === null, `subject ${i}`).toBe(p === null);
+      // The same boxes; their order is the order each stitching met the room's parts in.
+      if (p !== null && v !== null) expect(boxSet(v.boxes), `subject ${i}`).toEqual(boxSet(p.boxes));
+    }
+    // The 0° and 30° houses' rooms are answered (boxes of their open cells), the street none.
+    for (const i of [0, 1]) expect(view.rooms[i]!.boxes.length).toBeGreaterThan(0);
+    expect(view.rooms[3]).toBeNull();
+    // Recorded, not asserted: what the stitch cost the view's side beside the derive of the same chunks.
+    const d = scene.world.deriveUs.sorted();
+    const deriveMs = (d.reduce((a, b) => a + b, 0) / Math.max(1, d.length)) * scene.world.deriveUs.count / 1000;
+    console.log(`[scene rooms] stitch ${scene.rooms.cost.stitchMs.toFixed(1)} ms over ${scene.rooms.cost.chunks} chunks in ${scene.rooms.cost.slices} slices; grid stamps and channel ${scene.rooms.cost.stampMs.toFixed(1)} ms; the world's derives ${scene.world.deriveUs.count} sections, ${deriveMs.toFixed(1)} ms of worker time`);
+    scene.close();
+  }, 120_000);
+
+  it('the Regions, Walk graph and Roles views: each built round the focus when on (a house room tinted, standing cells, the ground\'s and the house\'s roles\' faces), and cleared when off', async () => {
+    const focusM = inRoom(2);
+    const scene = await sceneView(ALL, focusM);
+    await scene.settle();
+    const sent: Extract<SceneVoxelsOut, { t: 'overlay' }>[] = [];
+    const focus = { x: Math.floor(focusM[0] / M), y: Math.floor(focusM[1] / M), z: Math.floor(focusM[2] / M) };
+    const overlays = new SceneOverlays((m) => void (m.t === 'overlay' && sent.push(m)), () => focus);
+    const ow = { name: 'a', streamer: scene.world, rooms: scene.rooms, ring: { loadRadius: 40, unloadRadius: 48, loadHeight: 24, unloadHeight: 28 }, grids: () => scene.grids };
+    const last = (k: string) => sent.filter((m) => m.kind === k).at(-1);
+    overlays.set({ regions: true, walk: true, roles: true }, [ow]);
+    // The walk graph is made once switched on: built again as it fills.
+    const t0 = performance.now();
+    while (((last('walk')?.positions.length ?? 0) === 0 || scene.rooms.pending) && performance.now() - t0 < 30_000) {
+      await sleep(100);
+      overlays.poke(ow);
+    }
+    await sleep(600);
+    overlays.poke(ow);
+    const regions = last('regions')!;
+    expect(regions.counts['enclosed']).toBeGreaterThan(0);
+    expect(regions.counts['portal']).toBeGreaterThan(0);
+    expect(regions.positions.length).toBe(regions.colours.length);
+    expect(last('walk')!.positions.length).toBeGreaterThan(0);
+    expect(last('walk')!.lines!.length).toBeGreaterThan(0);
+    const roles = last('roles')!;
+    // The ground and the house's walls, roof and slab (its generator writes the slab as foundation where it has no depth).
+    for (const name of ['terrain', 'wall', 'roof', 'foundation']) expect(roles.counts[name], name).toBeGreaterThan(0);
+    // No face of a role the table draws as no body near (the door's opening, air).
+    expect(roles.counts['opening']).toBeUndefined();
+    // Off: an empty overlay of each kind goes to the page, and the walk graph is let go.
+    const before = sent.length;
+    overlays.set({ regions: false, walk: false, roles: false }, [ow]);
+    const off = sent.slice(before);
+    expect(off.map((m) => m.kind).sort()).toEqual(['regions', 'roles', 'walk']);
+    for (const m of off) expect(m.positions.length).toBe(0);
+    expect(scene.rooms.walk).toBeNull();
+    overlays.poke(ow);
+    expect(sent.length).toBe(before + 3);
+    scene.close();
+  }, 120_000);
 });

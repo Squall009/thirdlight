@@ -1,10 +1,12 @@
 /**
  * The voxel debug overlays over a streamer's resident chunks round a target:
  * the open regions' tint (region-overlay.ts) and the walk graph
- * (walk-overlay.ts), set up together in the scene that draws the world.
- * One entry for every view that offers them, so each sets them up the same
- * way; the voxel world page starts each from its URL (`?regions=1`,
- * `?walk=1`) and serves their hooks.
+ * (walk-overlay.ts), set up together in the scene that draws the world, on
+ * the thread its streamer runs on. Their faces are made by the builders the
+ * Scene view's Regions and Walk graph views use too (debug-overlay-geometry.ts,
+ * drawn by debug-overlay-mesh.ts), so both views draw the same overlay; the
+ * voxel world page starts each from its URL (`?regions=1`, `?walk=1`) and
+ * serves their hooks.
  */
 import type * as THREE from 'three';
 import type { ChunkGrid, FloatingOrigin, VoxelStreamer } from '@thirdlight/voxel';

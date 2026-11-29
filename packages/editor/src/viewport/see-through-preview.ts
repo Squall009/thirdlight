@@ -1,9 +1,14 @@
 /**
- * The Scene view's See-through preview: level builders see what Play's
- * see-through will thin while they edit, with the project's settings and one
- * subject (the selection when it is something a camera would follow, else
- * the scene's camera target). It is the view's own state: nothing is saved,
- * and the project's setting stays what Play and the export use.
+ * The Scene view's See-through and Cut-away previews: level builders see what
+ * Play's see-through will thin, or what its cut-away (a camera's `cutAway`)
+ * will leave out above a subject standing in a voxel room, while they edit,
+ * with the project's settings and one subject: the selection when it is
+ * something a camera would follow, else the scene's camera target; or, with
+ * the preview's pin, a point (the cursor's, when pinned), measured as a
+ * character standing there. The rooms come from the view's voxel worlds as
+ * in Play (the worker's open regions), and the boxes are Play's own
+ * (see-through.ts, the same view). It is the view's own state: nothing is
+ * saved, and the project's setting stays what Play and the export use.
  */
 import { SEE_THROUGH_DEFAULTS, type SeeThroughSettings } from '@thirdlight/runtime';
 import type { SceneAdapter } from '@thirdlight/three-adapter';
@@ -58,9 +63,20 @@ export function previewSubject(selectedId: string | null, entities: readonly Pro
   return cameraTarget(entities);
 }
 
+/** The id the pinned point goes by as the preview's subject (no entity has it: ids are the project's own). */
+export const PREVIEW_PIN_SUBJECT = '\u0000preview-pin';
+
+/** The preview's subject: the pinned point when there is one, else {@link previewSubject}. */
+export function previewSubjectOf(pin: readonly [number, number, number] | null, selectedId: string | null, entities: readonly ProjectedEntity[]): string | null {
+  return pin !== null ? PREVIEW_PIN_SUBJECT : previewSubject(selectedId, entities);
+}
+
 /** The preview's state and what was last handed to the adapter. */
 export class SeeThroughPreview {
   private on = false;
+  private cut = false;
+  /** The pinned point (world metres; null: the subject follows the selection). */
+  private pinned: readonly [number, number, number] | null = null;
   private settings: SeeThroughSettings = { ...SEE_THROUGH_DEFAULTS };
   private applied = '';
   private stamped = '';
@@ -71,19 +87,35 @@ export class SeeThroughPreview {
     this.settings = { ...settings };
   }
 
+  /** The Cut-away preview on or off: on, the preview cuts away what stands above the subject round its room, as Play's cut-away. */
+  setCut(on: boolean): void {
+    this.cut = on;
+  }
+
+  /** The preview's subject pinned at a point (world metres: where it stands), or following the selection again (null). */
+  pin(at: readonly [number, number, number] | null): void {
+    this.pinned = at === null ? null : [at[0], at[1], at[2]];
+  }
+
+  get pinnedAt(): readonly [number, number, number] | null {
+    return this.pinned;
+  }
+
   /** Hand the adapter the preview when it changed (`fresh`: a new adapter, which starts off). Returns whether it did. */
   apply(adapter: SceneAdapter, selectedId: string | null, entities: readonly ProjectedEntity[], fresh = false): boolean {
-    const subject = this.on ? previewSubject(selectedId, entities) : null;
+    const active = this.on || this.cut;
+    const subject = active ? previewSubjectOf(this.pinned, selectedId, entities) : null;
     // The project's own setting keeps the view armed from load (as Play builds its programs then): on, round no one.
-    const enabled = this.on || this.settings.enabled;
-    const key = JSON.stringify([enabled, this.settings, subject]);
+    const enabled = active || this.settings.enabled;
+    const key = JSON.stringify([enabled, this.settings, subject, this.cut, this.pinned]);
     if (key === this.applied && !fresh) return false;
     if (fresh && !enabled) {
       this.applied = key;
       return false;
     }
     this.applied = key;
-    adapter.seeThrough?.().set({ ...this.settings, enabled, subjects: subject === null ? [] : [subject] });
+    // Cut-away on as the preview says (off: as the scene's camera says, as before); the pin a point subject.
+    adapter.seeThrough?.().set({ ...this.settings, enabled, subjects: subject === null ? [] : [subject], cutAway: this.cut ? true : null, points: this.pinned !== null && subject === PREVIEW_PIN_SUBJECT ? { [PREVIEW_PIN_SUBJECT]: this.pinned } : {} });
     return true;
   }
 

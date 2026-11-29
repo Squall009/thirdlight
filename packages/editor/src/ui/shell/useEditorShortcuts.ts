@@ -12,6 +12,7 @@ import type { GizmoMode } from '../../viewport/viewport';
 import type { ViewportRef } from './commands';
 import type { SceneEditing } from './useSceneEditing';
 import { toggleWorldMap } from '../map/useWorldMap';
+import { togglePreviewPin } from './useVoxelViews';
 
 export interface EditorShortcutsDeps {
   viewportRef: ViewportRef;
@@ -24,6 +25,8 @@ export interface EditorShortcutsDeps {
   setSelectedId: (id: string | null) => void;
   setGizmoMode: (mode: GizmoMode) => void;
   scene: Pick<SceneEditing, 'undo' | 'redo' | 'del' | 'editRef'>;
+  /** Says something where the editor says things (the preview pin's refusal). */
+  notice: (text: string | null) => void;
 }
 
 export function useEditorShortcuts(deps: EditorShortcutsDeps): void {
@@ -90,6 +93,12 @@ export function useEditorShortcuts(deps: EditorShortcutsDeps): void {
           if (key === 'm') {
             e.preventDefault();
             toggleWorldMap(viewportRef.current);
+            return;
+          }
+          // The previews' pin (the View menu's): their subject at the voxel point under the cursor, or following the selection again.
+          if (key === 'p') {
+            e.preventDefault();
+            void togglePreviewPin(viewportRef.current, deps.notice);
             return;
           }
           if (key === 'f' && selectedIdRef.current !== null) {

@@ -81,6 +81,7 @@ import type { N } from './effects-tsl';
 import { copyKeep } from './node-materials';
 import { addRefreshRule } from './observer-refresh';
 import type { RenderGraph } from './render-graph';
+import { withPointSubjects } from './see-through-points';
 import { roomCutBoxes, roomCutKey, roomShellBoxes, SEE_THROUGH_ROOM_DRAW_KEY, type SeeThroughRoom, type SeeThroughRooms } from './see-through-room-shell';
 import { layerOccluders, memberOccluders, mergeToFit, readMemberBounds, PieceCache, SEE_THROUGH_MEMBERS_KEY, SEE_THROUGH_PIECES_KEY, sphereMeetsBox, SubjectVolume, type OccluderBox, type OccluderLayer, type PackedBox, type SeeThroughMembers } from './see-through-occluders';
 
@@ -655,6 +656,16 @@ export interface SeeThroughDiagnostics {
  */
 export interface SeeThroughPatch extends Partial<SeeThroughSettings> {
   readonly subjects?: readonly string[] | null;
+  /**
+   * Cut-away on or off as the host says, where no pin does (null: as the camera says, its `cutAway`): an editor's
+   * Cut-away preview. Absent: unchanged.
+   */
+  readonly cutAway?: boolean | null;
+  /**
+   * Subjects that are points (world metres) under ids of the host's own, each measured as a character standing
+   * there (see-through-points.ts), from now on (every point the host still wants). Absent: unchanged.
+   */
+  readonly points?: Readonly<Record<string, readonly [number, number, number]>>;
 }
 
 /** What the game's scripts set, as the runtime's view carries it (`ctx.camera.setSeeThrough`): whole settings and the subjects. */
@@ -803,8 +814,12 @@ export class SeeThroughView implements SeeThroughControl {
   private base: SeeThroughSettings;
   private baseNamed: readonly string[] | null = null;
   private script: SeeThroughScripted | null = null;
-  /** The occlusion mode of the camera on screen, as last followed. */
+  /** The occlusion mode of the camera on screen, as last followed; the host's cut-away over it (null: the camera's). */
   private cameraMode: string | null = null;
+  private hostCut: boolean | null = null;
+  /** The host's point subjects by id (world metres: where each stands). */
+  private readonly points = new Map<string, THREE.Vector3>();
+  private readonly d: SeeThroughDeps;
   private readonly slots: (Slot | null)[] = new Array<Slot | null>(SEE_THROUGH_SUBJECTS).fill(null);
   private readonly packs: SubjectPack[] = Array.from({ length: SEE_THROUGH_SUBJECTS }, emptyPack);
   /** Each slot's boxes as packed for the shader (min xyz + nudge, max xyz + fade), and how many each holds. */
@@ -858,10 +873,8 @@ export class SeeThroughView implements SeeThroughControl {
   /** The bits and whole-draw fades each draw (render object) was last refreshed with. */
   private readonly uploaded = new WeakMap<object, { bits: number; whole: THREE.Vector4 }>();
 
-  constructor(
-    private readonly d: SeeThroughDeps,
-    settings?: Partial<SeeThroughSettings>,
-  ) {
+  constructor(d: SeeThroughDeps, settings?: Partial<SeeThroughSettings>) {
+    this.d = withPointSubjects(d, this.points);
     this.base = seeThroughSettingsOf(settings ?? {}, SEE_THROUGH_DEFAULTS);
     this.ahead = d.prebuild === true;
     this.s = this.resolved();
@@ -870,6 +883,11 @@ export class SeeThroughView implements SeeThroughControl {
   set(patch: SeeThroughPatch): void {
     this.base = seeThroughSettingsOf(patch, this.base);
     if (patch.subjects !== undefined) this.baseNamed = patch.subjects === null ? null : [...patch.subjects];
+    if (patch.cutAway !== undefined) this.hostCut = patch.cutAway;
+    if (patch.points !== undefined) {
+      this.points.clear();
+      for (const [id, p] of Object.entries(patch.points)) this.points.set(id, new THREE.Vector3(p[0], p[1], p[2]));
+    }
     this.s = this.resolved();
     this.d.onChange?.();
   }
@@ -883,7 +901,7 @@ export class SeeThroughView implements SeeThroughControl {
     if (sc?.enabled !== undefined) s.enabled = sc.enabled;
     else if (this.cameraMode !== null) s.enabled = this.cameraMode === 'seeThrough' || this.cameraMode === 'cutAway';
     if (this.d.pinned !== undefined) s.enabled = this.d.pinned;
-    this.cut = s.enabled && (this.d.pinnedCut ?? this.cameraMode === 'cutAway');
+    this.cut = s.enabled && (this.d.pinnedCut ?? this.hostCut ?? this.cameraMode === 'cutAway');
     return s;
   }
 

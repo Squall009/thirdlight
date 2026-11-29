@@ -25,6 +25,12 @@
  * nodes drawn too (kept for the walk as they arrive, as Play's host keeps
  * them): what the world map's jump lands on.
  *
+ * Each world's open regions are stitched here as a game's world host stitches them, its structure grids' stamps
+ * included (scene-voxels-rooms.ts), and its batcher answers the rooms the page's see-through subjects stand in
+ * (`roomFocus`), so the Scene view's See-through and Cut-away previews fade and cut a voxel room as Play does. The
+ * View menu's voxel debug views (`views`: regions, the walk graph, roles) are built here from the same and sent to
+ * the page as arrays (scene-voxels-overlays.ts).
+ *
  * The world map (`map`): while its camera is set every world and grid lets
  * its near field go and reads no chunk, and each world's far field is
  * selected from the camera, so the whole world draws from its far nodes.
@@ -39,8 +45,10 @@
  */
 import { ChunkCoverStream, ChunkDrawBatcher, chunksPerRegionSide, type CoverClearBoxes, chunkDrawBatchTransfer, chunkKey, FarWalkNodes, streamerSurfaceSource, streamerWalkSource, VOXEL_SIZE_M, walkRay, walkWithGrids, worldPieceTable, worldStreamer, type ChunkCoord, type GridPlacement, type PieceKitSource, type VoxelStreamer, type WalkSource } from '@thirdlight/voxel';
 import { RangeWorld, type WorldChange } from './range-world';
+import { SceneOverlays, type OverlayWorld } from './scene-voxels-overlays';
+import { SceneRooms } from './scene-voxels-rooms';
 import { SceneGridStream } from './scene-voxels-grids';
-import { regionsExtent, sceneSurfaceRead, type SceneSurfaceRead, type SceneVoxelsIn, type SceneVoxelsOut } from './scene-voxels-wire';
+import { regionsExtent, sceneSurfaceRead, type SceneRoomsState, type SceneSurfaceRead, type SceneVoxelsIn, type SceneVoxelsOut } from './scene-voxels-wire';
 
 interface Streamed {
   readonly name: string;
@@ -68,6 +76,8 @@ interface Streamed {
   /** The world's cells as a pick walks them (made with the streamer), its far nodes drawn (null: no far field). */
   walk: WalkSource | null;
   far: FarWalkNodes | null;
+  /** The world's open regions and their grids' stamps (null until it opens). */
+  rooms: SceneRooms | null;
   settled: boolean;
 }
 
@@ -80,6 +90,32 @@ const growing: { table: unknown; clear: CoverClearBoxes | null } = { table: null
 let focus: { x: number; y: number; z: number; m: readonly [number, number, number] } | null = null;
 /** The world map's camera in cells (null: no map). */
 let mapEye: readonly [number, number, number] | null = null;
+/** Where the page's see-through subjects stand, as last told (a world opened later answers it too). */
+let roomFocus: { readonly n: number; readonly cells: readonly number[] } | null = null;
+const overlays = new SceneOverlays((m, transfer) => post(m, transfer), () => focus);
+
+/** A world as its debug views read it (null: not open yet). */
+function overlayWorld(w: Streamed): OverlayWorld | null {
+  if (w.streamer === null || w.rooms === null || w.open === null) return null;
+  return { name: w.name, streamer: w.streamer, rooms: w.rooms, ring: w.open.ring, grids: () => [...w.grids.values()].filter((g): g is SceneGridStream => g instanceof SceneGridStream).map((g) => ({ streamer: g.streamer, extent: g.extent, frame: g.frame })) };
+}
+
+/** The grids a world streams now, as its regions read their stamps. */
+function roomGrids(w: Streamed): void {
+  w.rooms?.setGrids([...w.grids.values()].filter((g): g is SceneGridStream => g instanceof SceneGridStream).map((g) => ({ gridId: g.gridId, streamer: g.streamer, extent: g.extent, frame: g.frame })));
+}
+
+/** What a world's open regions cost so far, beside its streamer's derives (their kept samples' mean times their count). */
+function roomsState(w: Streamed): SceneRoomsState | null {
+  const r = w.rooms;
+  if (r === null || w.streamer === null) return null;
+  const d = w.streamer.deriveUs;
+  const kept = d.sorted();
+  const mean = kept.length === 0 ? 0 : kept.reduce((a, b) => a + b, 0) / kept.length;
+  const st = r.stitch.stats();
+  const ms = (v: number): number => Math.round(v * 100) / 100;
+  return { stitchMs: ms(r.cost.stitchMs), chunks: r.cost.chunks, stampMs: ms(r.cost.stampMs), slices: r.cost.slices, derives: d.count, deriveMs: ms((mean * d.count) / 1000), regions: st.regions, enclosed: st.enclosed };
+}
 
 function kick(w: Streamed): void {
   const k = w.kick;
@@ -94,7 +130,8 @@ function postState(w: Streamed): void {
   for (const g of w.grids.values()) if (g instanceof SceneGridStream) grids[g.name] = { resident: g.streamer.metrics().resident, settled: g.settled };
   const world = w.world;
   const extent = regionsExtent(world.files.keys(), world.manifest.layout, chunksPerRegionSide(world.grid, world.manifest.footprint) * world.grid.edge);
-  post({ t: 'state', world: w.name, revision: world.revision, resident: w.resident.size, settled: w.settled && (w.cover?.settled ?? true), bytes: w.streamer.metrics().bytes.total, ...(w.grids.size > 0 ? { grids } : {}), extent, ...(w.far !== null ? { farWalk: { nodes: w.far.count, bytes: w.far.bytes } } : {}) });
+  const rooms = roomsState(w);
+  post({ t: 'state', world: w.name, revision: world.revision, resident: w.resident.size, settled: w.settled && (w.cover?.settled ?? true), bytes: w.streamer.metrics().bytes.total, ...(w.grids.size > 0 ? { grids } : {}), extent, ...(w.far !== null ? { farWalk: { nodes: w.far.count, bytes: w.far.bytes } } : {}), ...(rooms !== null ? { rooms } : {}) });
 }
 
 async function stream(w: Streamed, streamer: VoxelStreamer): Promise<void> {
@@ -107,6 +144,8 @@ async function stream(w: Streamed, streamer: VoxelStreamer): Promise<void> {
     if (w.closed) return;
     w.settled = true;
     postState(w);
+    const ow = overlayWorld(w);
+    if (ow !== null) overlays.poke(ow);
     await new Promise<void>((ok) => (w.kick = ok));
     w.settled = false;
   }
@@ -145,9 +184,11 @@ function syncGrids(w: Streamed, again: ReadonlySet<number> = new Set()): void {
       if (w.grids.get(id) !== p) return void g?.close();
       if (g === null) w.grids.delete(id);
       else w.grids.set(id, g);
+      roomGrids(w);
       postState(w);
     });
   }
+  roomGrids(w);
   postState(w);
 }
 
@@ -172,7 +213,7 @@ async function change(w: Streamed, c: WorldChange): Promise<void> {
 }
 
 async function open(m: Extract<SceneVoxelsIn, { t: 'open' }>): Promise<void> {
-  const w: Streamed = { name: m.world, world: null, streamer: null, batcher: null, cover: null, resident: new Map(), early: [], relief: null, kits: null, closed: false, kick: null, open: m, pieces: { kits: m.kits, seed: m.pieceSeed }, places: new Map(), grids: new Map(), walk: null, far: null, settled: false };
+  const w: Streamed = { name: m.world, world: null, streamer: null, batcher: null, cover: null, resident: new Map(), early: [], relief: null, kits: null, closed: false, kick: null, open: m, pieces: { kits: m.kits, seed: m.pieceSeed }, places: new Map(), grids: new Map(), walk: null, far: null, rooms: null, settled: false };
   worlds.set(m.world, w);
   let world: RangeWorld;
   try {
@@ -199,11 +240,21 @@ async function open(m: Extract<SceneVoxelsIn, { t: 'open' }>): Promise<void> {
   streamer.on((e) => {
     if (e.type === 'loaded') w.resident.set(chunkKey(world.grid, e.cx, e.cy, e.cz), { cx: e.cx, cy: e.cy, cz: e.cz });
     else if (e.type === 'unloaded') w.resident.delete(chunkKey(world.grid, e.cx, e.cy, e.cz));
+    if (e.type === 'unloaded' || (e.type === 'chunk' && !e.shaderOnly)) overlays.touched(w.name);
   });
+  // Its open regions, as a game's host stitches them; the debug views follow each slice.
+  const rooms = new SceneRooms(streamer, () => {
+    const ow = overlayWorld(w);
+    if (ow !== null) overlays.poke(ow);
+  });
+  w.rooms = rooms;
+  rooms.setWalk(overlays.views.walk);
   if (w.relief !== null) streamer.relief?.set(w.relief.ring);
   // Its ground cover grows as in a game: a job a chunk column in the world's pool after the column's chunks are drawn.
-  const batcher = new ChunkDrawBatcher(m.world, streamer, m.sectionEdge, (batch) => post({ t: 'batch', batch }, chunkDrawBatchTransfer(batch)), { cover: { drawn: (cx, cy, cz, parts) => w.cover?.drawn(cx, cy, cz, parts), removed: (cx, cy, cz) => w.cover?.removed(cx, cy, cz) } });
+  // The batches answer the rooms the page's see-through subjects stand in from the regions (no sky heights: nothing here lights).
+  const batcher = new ChunkDrawBatcher(m.world, streamer, m.sectionEdge, (batch) => post({ t: 'batch', batch }, chunkDrawBatchTransfer(batch)), { cover: { drawn: (cx, cy, cz, parts) => w.cover?.drawn(cx, cy, cz, parts), removed: (cx, cy, cz) => w.cover?.removed(cx, cy, cz) }, rooms: rooms.stitch });
   w.batcher = batcher;
+  if (roomFocus !== null) batcher.setFocus(roomFocus.n, roomFocus.cells);
   w.cover = new ChunkCoverStream({ stream: streamer, pool: world.pool, send: (c) => batcher.cover(c), idle: () => postState(w) });
   w.cover.setTable(growing.table);
   w.cover.setClear(growing.clear);
@@ -223,6 +274,8 @@ function close(name: string): void {
   w.grids.clear();
   w.cover?.close();
   w.batcher?.close();
+  w.rooms?.close();
+  overlays.forget(name);
   w.world?.pool.close();
   kick(w);
 }
@@ -266,9 +319,18 @@ scope.onmessage = (e) => {
         w.streamer.setFocus(f.x, f.y, f.z);
         for (const g of w.grids.values()) if (g instanceof SceneGridStream) g.focus(m.x, m.y, m.z);
         kick(w);
+        const ow = overlayWorld(w);
+        if (ow !== null) overlays.poke(ow);
       }
       break;
     }
+    case 'roomFocus':
+      roomFocus = { n: m.n, cells: [...m.cells] };
+      for (const w of worlds.values()) w.batcher?.setFocus(m.n, m.cells);
+      break;
+    case 'views':
+      overlays.set(m.views, [...worlds.values()].map(overlayWorld).filter((o): o is OverlayWorld => o !== null));
+      break;
     case 'map': {
       mapEye = m.eye === null ? null : [m.eye[0] / VOXEL_SIZE_M, m.eye[1] / VOXEL_SIZE_M, m.eye[2] / VOXEL_SIZE_M];
       for (const w of worlds.values()) {

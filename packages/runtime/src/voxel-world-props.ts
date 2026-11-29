@@ -13,10 +13,10 @@ import {
   PropLightChannel,
   SampleRing,
   streamerWalkSource,
+  gridStampId,
   VOXEL_SIZE_M,
   type FarWalkNodes,
   type LitShape,
-  type LitStamp,
   type PropShape,
   type ShutOpeningWire,
   type StructureStampRule,
@@ -34,9 +34,6 @@ import { cellCoverage, structureAt } from './voxel-grid-access';
 const GRID_STAMP_SPAN = threadProfiler.span('structure grids stamped into the world', 'voxelStream');
 /** Stamping the lit props into the lighting occupancy (prop-channel.ts), in the derive's slice. */
 const PROP_STAMP_SPAN = threadProfiler.span('prop light stamped', 'voxelStream');
-
-/** The id a structure grid's stamp has in its world's prop channel (beside the props' object ids). */
-const gridStampId = (gridId: number): string => `grid:${gridId}`;
 
 /** A cell's record read by `coverageAt` (one use at a time, on this thread). */
 const SCRATCH_CELL: VoxelRecord = { material: 0, role: 0, shape: 0, wetness: 0 };
@@ -118,27 +115,8 @@ export class WorldProps {
     try {
       for (const g of this.grids()) {
         if (!g.stampDirty) continue;
-        const stamp = g.stamp(rule, VOXEL_SIZE_M);
-        const shape: LitStamp | null =
-          stamp === null
-            ? null
-            : {
-                stamp: true,
-                bounds: () => stamp.bounds(),
-                sample: (m) => stamp.sample(m),
-                // Sampled a row of world cells at a time in the derive slice: a large building arriving takes steps.
-                sampler: (m) => {
-                  const run = stamp.sampler(m);
-                  return {
-                    step: (more) => {
-                      const t0 = performance.now();
-                      const done = run.step(more);
-                      this.gridStampUs.add((performance.now() - t0) * 1000);
-                      return done ? run.result() : null;
-                    },
-                  };
-                },
-              };
+        // Sampled a row of world cells at a time in the derive slice: a large building arriving takes steps.
+        const shape = g.stamp(rule, VOXEL_SIZE_M, (us) => this.gridStampUs.add(us));
         (changes ??= []).push([gridStampId(g.frame.gridId), shape]);
       }
       if (changes !== null) channel.apply(changes);

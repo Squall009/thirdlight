@@ -26,7 +26,9 @@ export class SceneGridStream {
   readonly name: string;
   readonly streamer: VoxelStreamer;
   readonly batcher: ChunkDrawBatcher;
-  private frame: GridFrame;
+  readonly gridId: number;
+  /** Where its object places it now (its world's regions stamp it there). */
+  frame: GridFrame;
   /** The chunks the grid's files held when opened, and the box its streamer reads (metres in its frame). */
   readonly extent: ChunkBox;
   private readonly box: { readonly min: readonly number[]; readonly max: readonly number[] };
@@ -51,6 +53,7 @@ export class SceneGridStream {
     private readonly onSettled: () => void,
   ) {
     this.name = gridDrawName(worldName, place.gridId);
+    this.gridId = place.gridId;
     this.frame = new GridFrame(place);
     this.extent = extent;
     const read = grownChunkBox(extent, GRID_EXTENT_MARGIN_CHUNKS);
