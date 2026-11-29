@@ -39,7 +39,7 @@
  * open world) and spill to the project's cache folder; they last as long as
  * the world is open in this process.
  */
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { REQUEST_ID_RE } from '@thirdlight/project-model/request-id';
 import { plantsByTile, sceneFogBodies, sceneStructures, sceneWaterBodies, structureDefinitionOf, structurePlacements, voxelWorldBakeLevel, voxelWorldBakeLevels, type SceneFogBody, type SceneWaterBody } from '@thirdlight/project-model';
@@ -55,8 +55,6 @@ import {
   valueRole,
   isLiquidRole,
   CellSet,
-  UndoStore,
-  VOXEL_WORLD_NAME_RE,
   WORLD_GRID_ID,
   VOXEL_GRID_ID_MAX,
   FAR_MIN_LEVEL,
@@ -77,10 +75,10 @@ import { isVoxelWorldOp, type VoxelWorldOp } from '@thirdlight/commands/mutation
 import type { StructureOverrides } from '@thirdlight/voxel';
 import { parseOrigin } from '@thirdlight/commands';
 import { sha256HexNative } from './digest';
-import { commitWorldsStaged, DiskUndoSpill, REGION_FILE_NAME_RE, RegionWorld, replaceFile, addressName, addressOf, type StagedFile, type StagedOutcome } from './voxel-world-files';
+import { commitWorldsStaged, REGION_FILE_NAME_RE, RegionWorld, replaceFile, type StagedFile, type StagedOutcome } from './voxel-world-files';
 import { applyStructureChanges, capturedOverrides, readOverrides, StructureWriteRefused, STRUCTURE_OVERRIDES_FILE, type StructureChange, type StructureChangeReport, type StructureGridHost } from './voxel-structure-writes';
 import { farBricksFolder } from './voxel-far-bake';
-import { FAR_EXPORT_WAIT_MS, farCacheBuildDir, farCacheDir, farCacheFiles, farCacheStale, FarWorldSource, placedGridChunks, readFarCacheManifest, swapFarCache, type FarCacheManifest } from './voxel-far-cache';
+import { FAR_EXPORT_WAIT_MS, farCacheBuildDir, farCacheFiles, farCacheStale, FarWorldSource, placedGridChunks, readFarCacheManifest, swapFarCache, type FarCacheManifest } from './voxel-far-cache';
 import { farFineComplete, farFinePending, farFineProgress, rebakeFarFine, startFarFine, writeFarFineColumn, type FarFineResult } from './voxel-far-fine';
 import { FarFollow } from './voxel-far-follow';
 import { inProcessFarJobs, type FarCacheJobs } from './voxel-far-jobs';
@@ -88,9 +86,10 @@ import { gridBoxInWorld, WaterBodies, type WaterBodyReport, type WaterChange, ty
 import { followFog, rewriteFog, type FogChange, type FogWrites } from './voxel-fog';
 import { applySplineChanges, listedSplineRecords, readSplineRecord, splineRecordFile, SPLINE_RECORDS_FOLDER, type HeldRecord, type SplineChange, type SplineChangeReport } from './voxel-spline-writes';
 
-import { gridFolder, liftManifest, manifestBytes, parseVoxelWorldManifest, propsFolder, worldOptions, VOXEL_WORLD_MANIFEST, VOXEL_WORLDS_FOLDER, type VoxelPropOverlay, type VoxelWorldManifest } from './voxel-world-manifest';
+import { gridFolder, manifestBytes, propsFolder, worldOptions, VOXEL_WORLD_MANIFEST, type VoxelPropOverlay, type VoxelWorldManifest } from './voxel-world-manifest';
 import { applyPropWrites, chunksBox, flattenedFiles, PROP_WRITE_PARTS, type PropChunkWrite } from './voxel-props-store';
-import { fileStamp, isFarLevel, NO_CELLS, refuse, splineReportAt, strokeRecords, waitAtMost, worldKey, type FarBuild, type FarRebuilt, type FineBake, type HistoryEntry, type OpenWorld, type RegionFileAnswer, type ShippedWorldFiles, type StructureGridReport, type VoxelCommandApplied, type VoxelCommandResult, type VoxelFarInfo, type VoxelFineBake, type VoxelStepDirection, type VoxelWaterAnswer, type VoxelWorldError, type VoxelWorldInfo, type VoxelWorldsOptions, type WorldState, FOG_WRITE_OP, NO_STROKE, PROPS_WRITE_OP, SPLINE_WRITE_OP, STRUCTURE_WRITE_OP, WATER_WRITE_OP } from './voxel-world-answers';
+import { fileStamp, isFarLevel, NO_CELLS, refuse, splineReportAt, strokeRecords, waitAtMost, worldKey, type FarBuild, type FarRebuilt, type FineBake, type HistoryEntry, type OpenWorld, type RegionFileAnswer, type ShippedWorldFiles, type StructureGridReport, type VoxelCommandApplied, type VoxelCommandResult, type VoxelFarInfo, type VoxelFineBake, type VoxelStepDirection, type VoxelWaterAnswer, type VoxelWorldError, type VoxelWorldInfo, type VoxelWorldsOptions, FOG_WRITE_OP, NO_STROKE, PROPS_WRITE_OP, SPLINE_WRITE_OP, STRUCTURE_WRITE_OP, WATER_WRITE_OP } from './voxel-world-answers';
+import { changedRefusal, fileName, fileTag, OpenWorlds, queued, regionNamed } from './voxel-world-open';
 import { writeKitTestScene } from './voxel-kit-scene-write';
 import { PLANT_OVERRIDES_FILE, readPlantOverrideBytes, worldPlants } from './voxel-plants';
 import { isPlantOp, PLANT_OP_FIELDS, plantOpFlip, plantOverridesDir, plantOverridesHash, type PlantOverridesFlip } from './voxel-plant-ops';
@@ -123,9 +122,8 @@ function mediaSide(water: VoxelWaterAnswer | undefined, fog: FogWrites): VoxelWa
  * again, so a client re-reads what changed before it edits.
  */
 export class VoxelWorlds {
-  private readonly open = new Map<string, Promise<OpenWorld | { ok: false; error: VoxelWorldError }>>();
-  /** The worlds opened, by their pending open (what {@link residency} reads without waiting). */
-  private readonly known = new WeakMap<Promise<unknown>, OpenWorld>();
+  /** The worlds open in this process (opened on first use). */
+  private readonly worlds: OpenWorlds;
   /** Far cache builds running, by world. */
   private readonly farBuilds = new Map<string, FarBuild>();
   /** Fine bakes running, by world. */
@@ -151,134 +149,10 @@ export class VoxelWorlds {
   private readonly farFollowing = new Map<string, OpenWorld>();
 
   constructor(private readonly opts: VoxelWorldsOptions) {
+    this.worlds = new OpenWorlds(opts);
     this.farGather = new FarFollow((key, before, chunks) => this.farFollowRun(key, before, chunks), opts.farFollowSettleMs);
     this.farJobs = opts.farJobs ?? inProcessFarJobs();
     this.generator = opts.structureGenerator ?? BUILDING_GENERATOR;
-  }
-
-  private load(projectId: string, name: string): Promise<OpenWorld | { ok: false; error: VoxelWorldError }> {
-    if (!VOXEL_WORLD_NAME_RE.test(name)) return Promise.resolve(refuse('invalid_request', 'validation', `a world name matches ${VOXEL_WORLD_NAME_RE.source}`, '/world'));
-    const key = `${projectId}\u0000${name}`;
-    let p = this.open.get(key);
-    if (p === undefined) {
-      p = this.openWorld(projectId, name);
-      this.open.set(key, p);
-      const opened = p;
-      void opened.then((w) => {
-        if (!('ok' in w)) this.known.set(opened, w);
-      });
-      // A world that could not be opened is tried again next time (it may be written meanwhile).
-      void p.then((w) => {
-        if ('ok' in w && this.open.get(key) === p) this.open.delete(key);
-      });
-    }
-    return p;
-  }
-
-  private async openWorld(projectId: string, name: string): Promise<OpenWorld | { ok: false; error: VoxelWorldError }> {
-    const projectDir = this.opts.projectDir(projectId);
-    if (projectDir === null) return refuse('project_not_found', 'not_found', `project ${projectId} cannot be opened`);
-    const dir = join(projectDir, VOXEL_WORLDS_FOLDER, name);
-    const state = await this.readState(projectDir, dir, name);
-    if ('ok' in state) return state;
-    return { projectId, name, dir, farDir: farCacheDir(projectDir, name), farTags: new Map(), ...state, answers: new Map(), queue: Promise.resolve() };
-  }
-
-  /** Reads a world folder: manifest, region files, a fresh undo store and the files' stamps. */
-  private async readState(projectDir: string, dir: string, name: string): Promise<WorldState | { ok: false; error: VoxelWorldError }> {
-    let manifest: VoxelWorldManifest;
-    let manifestHash: string;
-    const manifestPath = join(dir, VOXEL_WORLD_MANIFEST);
-    const manifestStamp = fileStamp(manifestPath);
-    try {
-      const bytes = readFileSync(manifestPath);
-      manifestHash = sha256HexNative(bytes);
-      manifest = parseVoxelWorldManifest(liftManifest(JSON.parse(bytes.toString('utf8')) as Record<string, unknown>, dir));
-    } catch (e) {
-      if (!existsSync(manifestPath)) return refuse('world_not_found', 'not_found', `this project has no voxel world ${name}`);
-      return refuse('world_unreadable', 'internal', `voxel world ${name}: ${e instanceof Error ? e.message : String(e)}`);
-    }
-    const opts = worldOptions(manifest);
-    const gridDir = join(dir, gridFolder(WORLD_GRID_ID));
-    const stamps = new Map<string, string>([[manifestPath, manifestStamp]]);
-    // Stamped before the read: a change while reading moves the stamp, and the next check reads the world again.
-    for (const file of manifest.regions) stamps.set(join(gridDir, file), fileStamp(join(gridDir, file)));
-    // Opened on demand: a file's chunks load when an edit reaches them, so a world of any size is served in bounded memory.
-    const world = RegionWorld.scan(gridDir, opts, manifest.regions, this.opts.residentBytes);
-    const grids = new Map<number, RegionWorld>();
-    for (const g of manifest.grids) {
-      const dirOf = join(dir, gridFolder(g.id));
-      for (const file of g.regions) stamps.set(join(dirOf, file), fileStamp(join(dirOf, file)));
-      grids.set(g.id, RegionWorld.scan(dirOf, worldOptions(manifest, g.id), g.regions, this.opts.residentBytes));
-    }
-    // Each lattice's prop overlay: its files stamped and checked as region files are (opened on demand).
-    const props = new Map<number, RegionWorld>();
-    for (const [id, listing] of [[WORLD_GRID_ID, manifest.props] as const, ...manifest.grids.map((g) => [g.id, g.props] as const)]) {
-      if (listing === undefined) continue;
-      const dirOf = join(dir, propsFolder(id));
-      for (const file of listing.regions) stamps.set(join(dirOf, file), fileStamp(join(dirOf, file)));
-      props.set(id, RegionWorld.scan(dirOf, worldOptions(manifest, id), listing.regions, this.opts.residentBytes));
-    }
-    // A grid's overrides file is stamped with its region files (read when a command first needs it).
-    for (const g of manifest.grids) {
-      const path = join(dir, gridFolder(g.id), STRUCTURE_OVERRIDES_FILE);
-      stamps.set(path, fileStamp(path));
-    }
-    // So is every spline's record.
-    for (const id of listedSplineRecords(dir)) {
-      const path = join(dir, SPLINE_RECORDS_FOLDER, splineRecordFile(id));
-      stamps.set(path, fileStamp(path));
-    }
-    // Undo records of an earlier run (or of the files before someone else changed them) are gone: the folder starts empty.
-    const spillDir = join(projectDir, 'cache', 'voxel-undo', name);
-    rmSync(spillDir, { recursive: true, force: true });
-    mkdirSync(spillDir, { recursive: true });
-    return { manifest, manifestHash, world, grids, props, overrides: new Map(), reports: new Map(), records: new Map(), splineReports: new Map(), undo: new UndoStore(opts.grid, new DiskUndoSpill(spillDir)), history: [], redo: [], stamps };
-  }
-
-  /**
-   * The files of a world (the manifest and `files`, by default every listed
-   * region of every grid; a structure grid's named `grid-<id>/<file>`)
-   * someone else changed since this process last read or wrote them: a
-   * moved stamp whose bytes still hash to what this process knows is not a
-   * change (the stamp is renewed).
-   */
-  private changedOnDisk(w: OpenWorld, files?: readonly string[]): string[] {
-    const checks: Array<{ name: string; path: string; known: string | null | undefined }> = [{ name: VOXEL_WORLD_MANIFEST, path: join(w.dir, VOXEL_WORLD_MANIFEST), known: w.manifestHash }];
-    const overlays = [...(w.manifest.props?.regions ?? []).map((f) => `${propsFolder(WORLD_GRID_ID)}/${f}`), ...w.manifest.grids.flatMap((g) => (g.props?.regions ?? []).map((f) => `${propsFolder(g.id)}/${f}`))];
-    const all = files ?? [...w.manifest.regions, ...w.manifest.grids.flatMap((g) => g.regions.map((f) => `${gridFolder(g.id)}/${f}`)), ...overlays];
-    for (const name of all) {
-      const { world: g, file } = this.regionNamed(w, name);
-      if (g === undefined) continue;
-      checks.push({ name, path: join(g.dir, file), known: g.files.get(file)?.hash });
-    }
-    if (files === undefined) {
-      for (const g of w.manifest.grids) {
-        const held = w.overrides.get(g.id);
-        // A file this process never read: any change of its stamp is someone else's (absent: known absent).
-        checks.push({ name: `${gridFolder(g.id)}/${STRUCTURE_OVERRIDES_FILE}`, path: join(w.dir, gridFolder(g.id), STRUCTURE_OVERRIDES_FILE), known: held === undefined ? undefined : held.hash });
-      }
-      for (const id of new Set([...listedSplineRecords(w.dir), ...w.records.keys()])) {
-        const held = w.records.get(id);
-        checks.push({ name: `${SPLINE_RECORDS_FOLDER}/${splineRecordFile(id)}`, path: join(w.dir, SPLINE_RECORDS_FOLDER, splineRecordFile(id)), known: held === undefined ? undefined : held.hash });
-      }
-    }
-    const changed: string[] = [];
-    for (const c of checks) {
-      const stamp = fileStamp(c.path);
-      const was = w.stamps.get(c.path);
-      if (was === stamp) continue;
-      if (was === undefined && stamp === 'absent') continue;
-      let now: string | null = null;
-      try {
-        now = stamp === 'absent' ? null : sha256HexNative(readFileSync(c.path));
-      } catch {
-        now = null;
-      }
-      if (c.known !== undefined && now !== null && now === c.known) w.stamps.set(c.path, stamp);
-      else changed.push(c.name);
-    }
-    return changed;
   }
 
   /**
@@ -287,15 +161,15 @@ export class VoxelWorlds {
    * (then it is closed, and opened again on next use).
    */
   private async refresh(w: OpenWorld, files?: readonly string[]): Promise<string[] | { ok: false; error: VoxelWorldError }> {
-    const changed = this.changedOnDisk(w, files);
+    const changed = this.worlds.changedOnDisk(w, files);
     if (changed.length === 0) return changed;
     // Someone else's change: a far cache being built meanwhile cannot tell which chunks it missed.
     const build = this.farBuilds.get(worldKey(w));
     if (build !== undefined) build.lost = true;
     const projectDir = this.opts.projectDir(w.projectId);
-    const state = projectDir === null ? refuse('project_not_found', 'not_found', `project ${w.projectId} cannot be opened`) : await this.readState(projectDir, w.dir, w.name);
+    const state = projectDir === null ? refuse('project_not_found', 'not_found', `project ${w.projectId} cannot be opened`) : await this.worlds.readState(projectDir, w.dir, w.name);
     if ('ok' in state) {
-      this.forget(w);
+      this.worlds.forget(w);
       return state;
     }
     Object.assign(w, state);
@@ -304,23 +178,11 @@ export class VoxelWorlds {
     return changed;
   }
 
-  private forget(w: OpenWorld): void {
-    const key = `${w.projectId}\u0000${w.name}`;
-    if (this.open.has(key)) this.open.delete(key);
-  }
-
-  /** Runs `fn` after the world's queued commands (reads see no half-applied command). */
-  private queued<T>(w: OpenWorld, fn: () => Promise<T>): Promise<T> {
-    const run = w.queue.then(fn);
-    w.queue = run.catch(() => undefined);
-    return run;
-  }
-
   /** The world's manifest and its region files with their entity tags. */
   async info(projectId: string, name: string): Promise<VoxelWorldInfo> {
-    const w = await this.load(projectId, name);
+    const w = await this.worlds.load(projectId, name);
     if ('ok' in w) return w;
-    return this.queued(w, async (): Promise<VoxelWorldInfo> => {
+    return queued(w, async (): Promise<VoxelWorldInfo> => {
       const fresh = await this.refresh(w);
       if (!Array.isArray(fresh)) return fresh;
       const tags = (g: RegionWorld): Array<{ name: string; etag: string | null }> => g.listedRegions().map((file) => ({ name: file, etag: g.files.get(file)?.hash ?? null }));
@@ -358,14 +220,7 @@ export class VoxelWorlds {
    * and drops since it opened (null: not open).
    */
   residency(projectId: string, name: string): { residentBytes: number; loaded: number; listed: number; loads: number; drops: number } | null {
-    const p = this.open.get(`${projectId}\u0000${name}`);
-    if (p === undefined) return null;
-    const known = this.known.get(p);
-    if (known === undefined) return null;
-    const world = known.world;
-    let loaded = 0;
-    for (const f of world.files.values()) if (f.loaded && f.hash !== null) loaded++;
-    return { residentBytes: world.residentBytes, loaded, listed: world.listedRegions().length, loads: world.counters.loads, drops: world.counters.drops };
+    return this.worlds.residency(projectId, name);
   }
 
   /**
@@ -379,9 +234,9 @@ export class VoxelWorlds {
   async regionFile(projectId: string, name: string, file: string, gridId: number = WORLD_GRID_ID, props = false): Promise<RegionFileAnswer> {
     if (!REGION_FILE_NAME_RE.test(file)) return refuse('invalid_request', 'validation', 'not a region file name', '/file');
     if (!Number.isInteger(gridId) || gridId < 0 || gridId > VOXEL_GRID_ID_MAX) return refuse('invalid_request', 'validation', 'not a grid id', '/grid');
-    const w = await this.load(projectId, name);
+    const w = await this.worlds.load(projectId, name);
     if ('ok' in w) return w;
-    return this.queued(w, async (): Promise<RegionFileAnswer> => {
+    return queued(w, async (): Promise<RegionFileAnswer> => {
       const entry = w.manifest.grids.find((g) => g.id === gridId);
       const listed = props ? ((gridId === WORLD_GRID_ID ? w.manifest.props : entry?.props)?.regions ?? []) : gridId === WORLD_GRID_ID ? w.manifest.regions : (entry?.regions ?? []);
       const key = props ? `${propsFolder(gridId)}/${file}` : gridId === WORLD_GRID_ID ? file : `${gridFolder(gridId)}/${file}`;
@@ -403,7 +258,7 @@ export class VoxelWorlds {
    * {@link buildFar}) and the answer is `far_cache_building` until it lands.
    */
   async farInfo(projectId: string, name: string): Promise<VoxelFarInfo> {
-    const w = await this.load(projectId, name);
+    const w = await this.worlds.load(projectId, name);
     if ('ok' in w) return w;
     // What commands left to build goes first: a cache read now is the one they made.
     await this.farGather.settle(worldKey(w));
@@ -412,7 +267,7 @@ export class VoxelWorlds {
       void this.buildFar(w);
       return refuse('far_cache_building', 'conflict', `voxel world ${name}'s far cache is being built (${stale}); ask again shortly`);
     }
-    return this.queued(w, async (): Promise<VoxelFarInfo> => {
+    return queued(w, async (): Promise<VoxelFarInfo> => {
       const fresh = await this.refresh(w);
       if (!Array.isArray(fresh)) return fresh;
       const now = farCacheStale(w.farDir, w.manifest);
@@ -449,7 +304,7 @@ export class VoxelWorlds {
     job.done = (async () => {
       if (farCacheStale(w.farDir, w.manifest) === null) return;
       await this.farJobs.build(w.dir, fresh, this.placements(w));
-      await this.queued(w, async () => {
+      await queued(w, async () => {
         // From here commands see no build under way: theirs rebuild the landed cache themselves.
         drop();
         swapFarCache(fresh, w.farDir);
@@ -511,7 +366,7 @@ export class VoxelWorlds {
    * bakes (a far read does not start it either); resumed, it goes on from the columns written. Answers the bake's state.
    */
   async fineBakeControl(projectId: string, name: string, run: boolean): Promise<VoxelFarInfo> {
-    const w = await this.load(projectId, name);
+    const w = await this.worlds.load(projectId, name);
     if ('ok' in w) return w;
     const key = worldKey(w);
     if (run) {
@@ -528,7 +383,7 @@ export class VoxelWorlds {
 
   /** A world's fine bake toward the level its scenes ask, started now (its far cache built first where not current). */
   private async startFineBake(projectId: string, name: string): Promise<void> {
-    const w = await this.load(projectId, name);
+    const w = await this.worlds.load(projectId, name);
     if ('ok' in w) return;
     const key = worldKey(w);
     const level = this.wantedBake(w);
@@ -562,11 +417,11 @@ export class VoxelWorlds {
     };
     const current = (): boolean => !this.farBuilds.has(key) && farCacheStale(w.farDir, w.manifest) === null;
     job.done = (async () => {
-      const pending = await this.queued(w, () => Promise.resolve(current() ? farFinePending(startFarFine(w.farDir, level), new FarWorldSource(w.dir, this.placements(w)), level) : []));
+      const pending = await queued(w, () => Promise.resolve(current() ? farFinePending(startFarFine(w.farDir, level), new FarWorldSource(w.dir, this.placements(w)), level) : []));
       if (pending.length === 0) return;
       for await (const r of this.farJobs.bakeFine(pending.map((t) => ({ worldDir: w.dir, ...t, grids: this.placements(w) })))) {
         if (job.stopped) break;
-        const landed = await this.queued(w, () => Promise.resolve(current() && !job.stopped && this.landFine(w, job, r)));
+        const landed = await queued(w, () => Promise.resolve(current() && !job.stopped && this.landFine(w, job, r)));
         if (!landed) break;
       }
     })()
@@ -604,9 +459,9 @@ export class VoxelWorlds {
   /** Where a far cache file is and its tag (`level`: `L<n>`), when the cache lists it (a stale one is built again meanwhile). */
   async farFile(projectId: string, name: string, level: string, file: string): Promise<RegionFileAnswer> {
     if (!isFarLevel(level) || !REGION_FILE_NAME_RE.test(file)) return refuse('invalid_request', 'validation', 'not a far cache file name', '/file');
-    const w = await this.load(projectId, name);
+    const w = await this.worlds.load(projectId, name);
     if ('ok' in w) return w;
-    return this.queued(w, async (): Promise<RegionFileAnswer> => {
+    return queued(w, async (): Promise<RegionFileAnswer> => {
       // A stale cache (the world changed on disk) is served as it is while it is built again: a page drawing it
       // keeps the old far field rather than a hole, and the build replaces the folder whole.
       if (farCacheStale(w.farDir, w.manifest) !== null) void this.buildFar(w);
@@ -645,7 +500,7 @@ export class VoxelWorlds {
   private farFollowRun(key: string, before: number, chunks: ChunkCoord[]): Promise<FarRebuilt | { readonly stale: string } | null> {
     const w = this.farFollowing.get(key);
     if (w === undefined) return Promise.resolve(null);
-    return this.queued(w, async () => {
+    return queued(w, async () => {
       const build = this.farBuilds.get(key);
       if (build !== undefined) {
         for (const c of chunks) build.changed.set(`${c.cx},${c.cy},${c.cz}`, c);
@@ -664,7 +519,7 @@ export class VoxelWorlds {
    * waited, or the world has no far cache). Benches and tests read the far cache current with it.
    */
   async farSettled(projectId: string, world: string): Promise<FarRebuilt | { readonly stale: string } | null> {
-    const w = await this.load(projectId, world);
+    const w = await this.worlds.load(projectId, world);
     if ('ok' in w) return null;
     return this.farGather.settle(worldKey(w));
   }
@@ -678,14 +533,14 @@ export class VoxelWorlds {
    * wait; one still not current then is left out, and `farNote` says so.
    */
   async shippedFiles(projectId: string, name: string): Promise<ShippedWorldFiles> {
-    const w = await this.load(projectId, name);
+    const w = await this.worlds.load(projectId, name);
     if ('ok' in w) return { ok: false, code: w.error.code, message: w.error.message };
     const wait = this.opts.farExportWaitMs ?? FAR_EXPORT_WAIT_MS;
     const t0 = performance.now();
     await this.farGather.settle(worldKey(w));
     if (farCacheStale(w.farDir, w.manifest) !== null) await waitAtMost(this.buildFar(w), wait);
     if (this.wantedBake(w) < FAR_MIN_LEVEL && farCacheStale(w.farDir, w.manifest) === null) await waitAtMost(this.bakeFine(w), Math.max(0, wait - (performance.now() - t0)));
-    return this.queued(w, async (): Promise<ShippedWorldFiles> => {
+    return queued(w, async (): Promise<ShippedWorldFiles> => {
       const fresh = await this.refresh(w);
       if (!Array.isArray(fresh)) return { ok: false, code: fresh.error.code, message: fresh.error.message };
       const m = w.manifest;
@@ -781,9 +636,9 @@ export class VoxelWorlds {
     const extra = Object.keys(a).find((k) => !allowed.includes(k));
     if (extra !== undefined) return refuse('invalid_request', 'validation', `unknown field ${extra}`, `/args/${extra}`);
     if (typeof a.world !== 'string') return refuse('invalid_request', 'validation', 'args.world names the voxel world', '/args/world');
-    const w = await this.load(projectId, a.world);
+    const w = await this.worlds.load(projectId, a.world);
     if ('ok' in w) return w;
-    return this.queued(w, () => this.apply(w, op, a, rid ?? null, expected as number | undefined));
+    return queued(w, () => this.apply(w, op, a, rid ?? null, expected as number | undefined));
   }
 
   /**
@@ -793,9 +648,9 @@ export class VoxelWorlds {
    */
   async writeStructures(projectId: string, world: string, changes: readonly StructureChange[], requestId: string | null): Promise<VoxelCommandResult> {
     if (changes.length === 0) return refuse('no_change', 'validation', 'no structure to write');
-    const w = await this.load(projectId, world);
+    const w = await this.worlds.load(projectId, world);
     if ('ok' in w) return w;
-    return this.queued(w, () => this.apply(w, STRUCTURE_WRITE_OP, { changes }, requestId));
+    return queued(w, () => this.apply(w, STRUCTURE_WRITE_OP, { changes }, requestId));
   }
 
   /**
@@ -805,9 +660,9 @@ export class VoxelWorlds {
    */
   async writeSplines(projectId: string, world: string, changes: readonly SplineChange[], requestId: string | null): Promise<VoxelCommandResult> {
     if (changes.length === 0) return refuse('no_change', 'validation', 'no spline to write');
-    const w = await this.load(projectId, world);
+    const w = await this.worlds.load(projectId, world);
     if ('ok' in w) return w;
-    return this.queued(w, () => this.apply(w, SPLINE_WRITE_OP, { changes }, requestId));
+    return queued(w, () => this.apply(w, SPLINE_WRITE_OP, { changes }, requestId));
   }
 
   /**
@@ -818,9 +673,9 @@ export class VoxelWorlds {
    */
   async writeWater(projectId: string, world: string, changes: readonly WaterChange[], boxes: readonly CellBox[], requestId: string | null): Promise<VoxelCommandResult> {
     if (changes.length === 0 && boxes.length === 0) return refuse('no_change', 'validation', 'no water to write');
-    const w = await this.load(projectId, world);
+    const w = await this.worlds.load(projectId, world);
     if ('ok' in w) return w;
-    return this.queued(w, () => this.apply(w, WATER_WRITE_OP, { changes, boxes }, requestId));
+    return queued(w, () => this.apply(w, WATER_WRITE_OP, { changes, boxes }, requestId));
   }
 
   /**
@@ -831,9 +686,9 @@ export class VoxelWorlds {
    */
   async writeFog(projectId: string, world: string, changes: readonly FogChange[], boxes: readonly CellBox[], requestId: string | null): Promise<VoxelCommandResult> {
     if (changes.length === 0 && boxes.length === 0) return refuse('no_change', 'validation', 'no fog to write');
-    const w = await this.load(projectId, world);
+    const w = await this.worlds.load(projectId, world);
     if ('ok' in w) return w;
-    return this.queued(w, () => this.apply(w, FOG_WRITE_OP, { changes, boxes }, requestId));
+    return queued(w, () => this.apply(w, FOG_WRITE_OP, { changes, boxes }, requestId));
   }
 
   /**
@@ -845,12 +700,12 @@ export class VoxelWorlds {
    */
   async writeProps(projectId: string, world: string, writes: readonly PropChunkWrite[], requestId: string | null): Promise<VoxelCommandResult> {
     if (writes.length === 0) return refuse('no_change', 'validation', 'no prop cells to write');
-    const w = await this.load(projectId, world);
+    const w = await this.worlds.load(projectId, world);
     if ('ok' in w) return w;
-    return this.queued(w, async (): Promise<VoxelCommandResult> => {
+    return queued(w, async (): Promise<VoxelCommandResult> => {
       const fresh = await this.refresh(w);
       if (!Array.isArray(fresh)) return fresh;
-      if (fresh.length > 0) return this.changedRefusal(w, fresh);
+      if (fresh.length > 0) return changedRefusal(w, fresh);
       const t0 = performance.now();
       let changed: PropChunkWrite[];
       try {
@@ -867,7 +722,7 @@ export class VoxelWorlds {
         // rewrites only the placements it changes, so the refusal is answered and the overlay stays out of step until then.
         const again = await this.refresh(w);
         if (!Array.isArray(again)) return again;
-        if (saved.kind === 'external') return this.changedRefusal(w, saved.changed);
+        if (saved.kind === 'external') return changedRefusal(w, saved.changed);
         w.props = new Map();
         return refuse('write_failed', 'internal', `voxel world ${w.name}: ${saved.why}`);
       }
@@ -910,9 +765,9 @@ export class VoxelWorlds {
    * objects hold are skipped.
    */
   async nextGridId(projectId: string, world: string): Promise<number | { ok: false; error: VoxelWorldError }> {
-    const w = await this.load(projectId, world);
+    const w = await this.worlds.load(projectId, world);
     if ('ok' in w) return w;
-    return this.queued(w, async () => {
+    return queued(w, async () => {
       const key = worldKey(w);
       let top = this.gridsGiven.get(key) ?? 0;
       for (const g of w.manifest.grids) top = Math.max(top, g.id);
@@ -931,7 +786,7 @@ export class VoxelWorlds {
    * read sees a file before or after a write).
    */
   async gridFarChunks(projectId: string, world: string, places: readonly GridPlacement[]): Promise<Map<number, Array<readonly [number, number, number]>>> {
-    const w = await this.load(projectId, world);
+    const w = await this.worlds.load(projectId, world);
     if ('ok' in w) return new Map();
     return farCacheStale(w.farDir, w.manifest) === 'not built' ? new Map() : new Map(places.map((p) => [p.gridId, placedGridChunks(w.dir, [p])]));
   }
@@ -942,7 +797,7 @@ export class VoxelWorlds {
    * the world's queue, so a drag's moves gather into one rebuild while each is answered. Null: no far cache yet.
    */
   async farFollow(projectId: string, world: string, chunks: ReadonlyArray<readonly [number, number, number]>): Promise<VoxelCommandApplied['far']> {
-    const w = await this.load(projectId, world);
+    const w = await this.worlds.load(projectId, world);
     if ('ok' in w || chunks.length === 0) return null;
     return this.farAfter(w, w.manifest.revision, [...new Map(chunks.map((c) => [c.join(','), c])).values()]);
   }
@@ -955,8 +810,8 @@ export class VoxelWorlds {
    * answer names the stroke's chunks, box, parts and material changes.
    */
   async step(projectId: string, world: string, direction: VoxelStepDirection, stroke: number, requestId: string | null): Promise<VoxelCommandResult> {
-    const w = await this.load(projectId, world);
-    const r = 'ok' in w ? w : await this.queued(w, () => this.apply(w, direction, {}, requestId, undefined, stroke));
+    const w = await this.worlds.load(projectId, world);
+    const r = 'ok' in w ? w : await queued(w, () => this.apply(w, direction, {}, requestId, undefined, stroke));
     // A world deleted, unreadable or changed on disk (read again: its history cleared) holds none of its strokes now.
     if (!r.ok && STROKES_LOST.has(r.error.code)) return refuse('history_gone', 'conflict', `stroke ${stroke} of voxel world ${world} cannot be ${direction === 'undo' ? 'undone' : 'redone'}: ${r.error.message}`);
     return r;
@@ -968,7 +823,7 @@ export class VoxelWorlds {
    * waiting for the world's queue: a step under way may have taken it off one stack and not put it on the other yet.
    */
   strokeSide(projectId: string, world: string, stroke: number): VoxelStepDirection | null {
-    const w = this.openNow(projectId, world);
+    const w = this.worlds.openNow(projectId, world);
     if (w === null) return null;
     if (w.history.some((e) => e.stroke === stroke)) return 'undo';
     return w.redo.some((e) => e.stroke === stroke) ? 'redo' : null;
@@ -976,28 +831,17 @@ export class VoxelWorlds {
 
   /** The stroke a step of a world this process has open would take next: its newest undoable one, or the last undone (null: none, or not open). */
   newestStroke(projectId: string, world: string, side: VoxelStepDirection = 'undo'): number | null {
-    const w = this.openNow(projectId, world);
+    const w = this.worlds.openNow(projectId, world);
     return (side === 'undo' ? w?.history : w?.redo)?.at(-1)?.stroke ?? null;
   }
 
   /** Drops a world's undone strokes (a new edit elsewhere in the project's one timeline ends their redo). */
   clearRedo(projectId: string, world: string): Promise<void> {
-    const w = this.openNow(projectId, world);
+    const w = this.worlds.openNow(projectId, world);
     if (w === null) return Promise.resolve();
-    return this.queued(w, async () => {
+    return queued(w, async () => {
       for (const e of w.redo.splice(0)) await w.undo.drop(e.id);
     });
-  }
-
-  private openNow(projectId: string, world: string): OpenWorld | null {
-    const p = this.open.get(`${projectId}\u0000${world}`);
-    return p === undefined ? null : (this.known.get(p) ?? null);
-  }
-
-  /** The refusal of a command that met files someone else changed: the world is read again first. */
-  private changedRefusal(w: OpenWorld, changed: readonly string[]): { ok: false; error: VoxelWorldError } {
-    const shown = changed.slice(0, 4).join(', ') + (changed.length > 4 ? `, … (${changed.length})` : '');
-    return refuse('world_changed', 'conflict', `voxel world ${w.name} changed on disk outside this backend (${shown}); reloaded at revision ${w.manifest.revision}, undo history cleared: read the world again, then send the edit again`);
   }
 
   private async apply(w: OpenWorld, op: VoxelWorldOp | VoxelStepDirection | typeof STRUCTURE_WRITE_OP | typeof SPLINE_WRITE_OP | typeof WATER_WRITE_OP | typeof FOG_WRITE_OP, a: Record<string, unknown>, requestId: string | null, expectedRevision?: number, stroke?: number): Promise<VoxelCommandResult> {
@@ -1007,7 +851,7 @@ export class VoxelWorlds {
     }
     const fresh = await this.refresh(w);
     if (!Array.isArray(fresh)) return fresh;
-    if (fresh.length > 0) return this.changedRefusal(w, fresh);
+    if (fresh.length > 0) return changedRefusal(w, fresh);
     if (expectedRevision !== undefined && expectedRevision !== w.manifest.revision) {
       return { ok: false, error: { code: 'revision_conflict', cls: 'conflict', message: `voxel world ${w.name} is at revision ${w.manifest.revision}, not ${expectedRevision}: read the world again, then send the edit again`, expectedRevision, currentRevision: w.manifest.revision } };
     }
@@ -1185,7 +1029,7 @@ export class VoxelWorlds {
       // Someone else's files: read the world again (memory and history describe the old ones).
       const again = await this.refresh(w);
       if (!Array.isArray(again)) return again;
-      return this.changedRefusal(w, saved.changed);
+      return changedRefusal(w, saved.changed);
     }
     if (!saved.ok && saved.kind === 'failed') {
       // Nothing was written: memory and history go back to what the files hold (the chunks stay dirty; the next save rewrites them as they are).
@@ -1224,7 +1068,7 @@ export class VoxelWorlds {
     // The far field reads the grids where they stand: a hand edit on a grid builds the world chunks under it again
     // (a structure command does that itself once its objects are where the command leaves them).
     const far = await this.farAfter(w, w.manifest.revision - 1, [...chunks, ...(structural ? [] : this.farChunksOf(w, record))]);
-    const files = [...new Set(record.map((u) => this.fileName(w, u)))].sort().map((name) => ({ name, etag: saved.tags.get(name) ?? this.fileTag(w, name) }));
+    const files = [...new Set(record.map((u) => fileName(w, u)))].sort().map((name) => ({ name, etag: saved.tags.get(name) ?? fileTag(w, name) }));
     const answer: VoxelCommandApplied = {
       ok: true,
       op,
@@ -1254,29 +1098,6 @@ export class VoxelWorlds {
       if (w.answers.size > ANSWERS_KEPT) w.answers.delete(w.answers.keys().next().value!);
     }
     return answer;
-  }
-
-  /** A chunk's region file name as answers name it: the world grid's by name, a structure grid's `grid-<id>/<name>`. */
-  private fileName(w: OpenWorld, c: ChunkCoord & { readonly grid?: number }): string {
-    const name = addressName(addressOf(w.world.opts.grid, w.manifest.layout, w.manifest.footprint, c));
-    return c.grid === undefined || c.grid === WORLD_GRID_ID ? name : `${gridFolder(c.grid)}/${name}`;
-  }
-
-  /** A region file's tag as last written or read ({@link fileName}'s names). */
-  private fileTag(w: OpenWorld, name: string): string | null {
-    const { world, file } = this.regionNamed(w, name);
-    return world?.files.get(file)?.hash ?? null;
-  }
-
-  /**
-   * The region world a file name of an answer belongs to and its name there: the world grid's `<name>`, a structure
-   * grid's `grid-<id>/<name>`, a prop overlay's `props/<name>` (the world grid's) or `grid-<id>/props/<name>`.
-   */
-  private regionNamed(w: OpenWorld, name: string): { world: RegionWorld | undefined; file: string } {
-    const overlay = /^(?:grid-(\d+)\/)?props\/([^/]+)$/.exec(name);
-    if (overlay !== null) return { world: w.props.get(overlay[1] === undefined ? WORLD_GRID_ID : Number(overlay[1])), file: overlay[2]! };
-    const inGrid = /^grid-(\d+)\/(.+)$/.exec(name);
-    return inGrid === null ? { world: w.world, file: name } : { world: w.grids.get(Number(inGrid[1])), file: inGrid[2]! };
   }
 
   /** The prop overlay of lattice `id` (one not on disk yet starts empty, in its folder to be). */
@@ -1534,7 +1355,7 @@ export class VoxelWorlds {
    * again. A command already running finishes on the world it started on.
    */
   close(projectId?: string): void {
-    for (const key of [...this.open.keys()]) if (projectId === undefined || key.startsWith(`${projectId}\u0000`)) this.open.delete(key);
+    this.worlds.close(projectId);
     if (projectId === undefined) this.bakeAsked.clear();
     else this.bakeAsked.delete(projectId);
   }
