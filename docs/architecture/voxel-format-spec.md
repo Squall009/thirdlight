@@ -687,13 +687,29 @@ file names, sorted, each once), `props` (optional, P3), `grids` and `revision` (
   Absent, the lattice has no overlay: a world written before reads as one without, and its manifest is written byte
   for byte as before. A listed overlay file that is missing, unreadable or of another tile or lattice is a damaged
   region, never air, as any listed region. Read and written by the store layer only (workspace `voxel-world-props.ts`:
-  `openPropOverlay`, `writePropOverlay`); a command's save writes the base and the grids' regions and keeps the
-  overlay's listing as it was. **Composition** (`composePropValue`, `@thirdlight/voxel` `prop-overlay.ts`, the one
+  `openPropOverlay`, `writePropOverlay`); a stroke's save writes the base and the grids' regions and keeps the
+  overlay's listing as it was; the overlay's own write lists a lattice's overlay by its files (none left: no listing,
+  and a structure grid's entry may hold an overlay alone). **Composition** (`composePropValue`, `@thirdlight/voxel` `prop-overlay.ts`, the one
   function every reader uses): a prop value takes a cell whose base value is air, a liquid or a gas; a body or an
   opening keeps its cell; two prop values in a cell (`strongerProp`): a whole one first, else the higher coverage,
-  then the lower material id, in either order. Which lattice an object is stamped into, the writer, the readers that
-  compose it (the Scene view's worker, Play, the far build, the cover and surface-fields jobs) and an export's
-  flattening are 47p.4; until then nothing but tests writes an overlay.
+  then the lower material id, in either order. **Which lattice** (47p.4): a stamped object (P5) whose middle (its
+  stamp's box placed at its whole world transform) lies in a structure grid's box (its generator's cells, placed by
+  its structure object) is resampled into that grid's overlay, its transform taken relative to the structure
+  object's (a grid's place: position and yaw, unit scale), else into the world grid's; the lower grid id where boxes
+  overlap. **Written** by the backend only (workspace `voxel-props.ts`, `prop-commands.ts`), never by a stroke, as a
+  function of the records: after every project command and every undo or redo of one, and after a model's re-import
+  by any path, each world's placements before and after are compared (lattice, place, the model file's digest, the
+  two materials) and exactly the chunks a changed placement left or reaches are made again from every placement
+  there (the resampler, the stronger prop of two) and written where they differ, in one staged write with the next
+  manifest; no undo record is kept (nothing is held between steps). So a grid's overlay moves and turns with its
+  structure object unwritten, an object crossing a grid's edge moves between overlays, and a structure deleted
+  leaves its overlay empty (its props fall to the world's lattice). **Read composed** by one function over chunk
+  reads (`composedChunkCodec`, `ComposedChunkSource`, `@thirdlight/voxel` `prop-source.ts`): the Scene view's worker
+  and Play (`…/voxels/<world>/props/<file>`, a grid's `…/grids/<id>/props/<file>`, beside its `regions/`, on the
+  editor's route and a play's locator), the far build and its follow-up (`FarWorldSource`: the world's cells and
+  each placed grid's composed before the grid is resampled, its content key reading the composed bytes). **An export
+  ships it flattened**: each region of a lattice the overlay holds cells in is written again composed (in the
+  project's `cache/voxel-flat/`), shipped under the region's own name by digest, and no `props/` file ships.
 - **The prop stamp, an import product (P2, approved by the owner 2026-11-29 with plan 47p §4; built 47p.3;
   `PROP_STAMP_VERSION` 1).** What an overlay's cells are made from: made once per model file after its import (the
   backend's import queue, beside its distance bricks), kept in the project's import cache keyed by the file's digest,
@@ -724,6 +740,25 @@ file names, sorted, each once), `props` (optional, P3), `grids` and `revision` (
   and what the stamp gives (`strongerProp`), so placements and chunks are written in any order to the same bytes. The
   `stamp` edit kind (0.5 m `StampShape`, nearest sample) is a different, unchanged thing.
 
+- **Stamp materials on a model asset (P4, approved by the owner 2026-11-29 with plan 47p §4; built 47p.4).** Add-only
+  on a model asset's record (project content, captured into the runtime manifest's asset row where set):
+  `"voxelStamp": { "solid"?: id, "cover"?: id }`, the voxel material ids its solid cells and its cover cells carry
+  (one alone stands for both); validated as voxel material ids (1-4095), refused on any other asset kind, rebuilt
+  field by field (`canonicalVoxelStamp`, project-model `model-stamp.ts`); set by `setAssetOptions` (`voxelStamp`,
+  null clears it). Absent, the first stamp of the model in a project (a stamped object of it whose file has a stamp)
+  makes both: one `setMaterial` each, plain `terrain` materials named `<model> solid` and `<model> cover`
+  (`mat-<name>`, numbered when taken), each the mean albedo of the model's closed or open render parts (base colour
+  factor × the texture's mean texel, weighed by triangles; a model of one kind gives both its colour), at the next
+  free voxel ids (`freeVoxelId`), then `setAssetOptions` naming them, run after the command and grouped with it into
+  one undo step.
+- **Which objects are stamped (P5, approved by the owner 2026-11-29 with plan 47p §4; built 47p.4).** An object
+  marked Static with a `model` component, unless the component says `"stamp": false` (add-only, a boolean, absent or
+  true: stamped; carried by `setComponent` and the canonical field order), never a `voxelPortal` object (a portal's
+  leaf), stamped into its scene's one voxel world (a scene naming none or several stamps nothing), at its whole world
+  transform (every parent's applied: position, rotation, scale per axis), where its model's file has a stamp and the
+  model has stamp materials (`isStampedObject`, `stampedObjects`, project-model `model-stamp.ts`). That such an
+  object leaves the prop light channel and the cover keep-clear list (its cells do both) is the running world's,
+  47p.5.
 - **Which regions exist (R4).** A region the manifest does not list is all air. A listed region that is missing,
   unreadable or of another tile is damaged: the backend reports it (`region_damaged`, 409, on the range route;
   `etag: null` in the world's file list), the chunk source reports its chunks damaged, edits into it are refused

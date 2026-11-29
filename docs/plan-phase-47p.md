@@ -147,7 +147,7 @@ Each names its foundation (`voxel-engine.md` §6).
 | 47p.1 | done 2026-11-29 (checked with 47p.2, green): rows in role-rows.ts; nearBody/farBody, light/walkers/collision by cover (`whole`), regions, shape cover, mip far; class prop (no face, box and walk block where whole, light = cover, `light.undrawn`); far holds a crown, drops a trunk; cover changes feed no mesh. 688 digests of rows 0–10 equal; test-only row 11 proven. Results §9 |
 | 47p.2 | done 2026-11-29: row 11 `prop` (count 12, dry as a gas); `composePropValue`, `strongerProp`; manifest `props: {regions}` within format 3, world and grid entries (`props/`, `grid-<id>/props/`, prop values only), `voxel-world-props.ts`; derived 36; 694 digests equal but the version. Far sun tops and far light nodes read the prop bricks: stopped, D854. Results §9 |
 | 47p.3 | done 2026-11-29: stamp v1 made per model file after import into the import cache by digest (never in project files or exports; workspace `prop-stamps.ts`); `buildPropStamp` (cover by fill and card alpha, solid from `_COL` by touch); one resampler `prop-stamp.ts` (whole by box overlap, else mean of 4³). Thin trunk, sapling, sweep, crowns, worker proven. Results §9 |
-| 47p.4 | not started |
+| 47p.4 | done 2026-11-29: writer `voxel-props.ts` (a stamped object into the world's or its structure grid's overlay by its middle, written again from the records after every command, undo, redo and re-import; no undo record); first stamp's two materials in one undo step; one composition for Scene view, Play, far build; export flattened. 8 HTTP tests, each broken once. Results §9 |
 | 47p.5 | not started |
 | 47p.6 | not started |
 | 47p.7 | not started |
@@ -289,6 +289,22 @@ Each names its foundation (`voxel-engine.md` §6).
   (9) **One stamp per model file, all its pieces**: an object showing one `piece` of a file is 47p.4's to decide.
   (10) The thin-trunk proof also runs at **scale 0.3**: at 0.6 the stamp's touch rule already makes the solid 0.15 m,
   wider than a cell's sample spacing, so a point-sampling resampler passed there too; at 0.3 only the overlap holds it.
+
+- **2026-11-29 — 47p.4, defaults chosen, owner to confirm** (item agent): (1) **the overlay is on no line of strokes**:
+  its write (`writeProps`, `NO_STROKE`) follows each command, undo, redo and re-import from the records, so it is
+  never undone or redone itself (default 6). (2) **An object's middle** is its stamp's box placed at its transform; the
+  grid's box is its generator's cells (`box(def)`), not the chunks its files hold. (3) **A scene naming several voxel
+  worlds stamps nothing** (one world, as a spline's). (4) **`stamp` is a boolean** (`true` as absent), as the
+  Inspector's switch writes it. (5) **The first stamp's materials** are named `<model> solid` and `<model> cover`, each
+  the mean albedo (factor × texture mean) of the closed or the open render parts weighed by triangles, both made for
+  a model of one kind; run after the command and grouped into its undo step, the answer's `followed`; a refused one
+  takes back those made, and the model is stamped once they can be made. (6) **The undo group goes through the
+  structures' step** entry by entry, so the overlay follows each. (7) **A re-import by any path** (files check, MCP)
+  is followed from the feed's `publishAsset` change, after the answer, its records before being today's with the
+  change's previous record. (8) **`voxelStamp` ships** in the runtime manifest's asset row, where 47p.5 tells a stamped
+  object in an export. (9) **An export's flattened regions** are written into `cache/voxel-flat/<world>/`. (10) **The
+  command for P4's field** is `setAssetOptions` `voxelStamp` (null clears it). (11) A transform the resampler refuses
+  (a zero scale) stamps nothing.
 
 ## 9. Results
 
@@ -465,6 +481,53 @@ Each names its foundation (`voxel-engine.md` §6).
   after it, with the reason. `tools/gate.sh check --failed` 113 s: the four files green; the boot step RED with "No
   tests found" (the boot had failed at load, so the run left no failed test to rerun); the boot check run by hand the
   gate's way once: 5 passed, 26 s. Test time 394 s.
+
+### 47p.4
+
+- **What was built.** project-model `model-stamp.ts`: P5's rule (`isStampedObject`, `stampedObjects`: Static, a model,
+  not `stamp: false`, never a `voxelPortal`, its scene's one world, its world matrix through its parents), P4's field
+  (`ModelVoxelStamp`, `validateVoxelStampField`, `canonicalVoxelStamp`; in content records, the runtime manifest's row,
+  `setAssetOptions`), `stampMaterialRecord`; `freeVoxelId` and `newMaterialId` moved from the editor into
+  `voxel-materials.ts` (one definition); `modelColourSources`, `materialMeanAlbedo`, `modelStampAlbedo`. The model
+  component's `stamp` (type, validation, descriptor, field order, null clears). `@thirdlight/voxel` `prop-source.ts`:
+  `composePropCells`, `composedChunkCodec`, `ComposedChunkSource`. Workspace: `voxel-props.ts` (lattice rule
+  `latticeAt`, `propPlacements`, `propChunkWrites`: the changed placements' old and new chunks made again from every
+  placement there, a box index by chunk), `prop-commands.ts` (records, stamps from the import cache, first-stamp
+  commands, `writePropChanges`), `voxel-props-store.ts` (`applyPropWrites`, `flattenedFiles`), `VoxelWorlds.writeProps`
+  (one staged write with the manifest, the overlays listed by their files; far follow-up over the world chunks and
+  under a grid where it stands), overlays in the world's state, stamps, `info` and `regionFile`; `FarWorldSource`
+  composes each lattice before the grids' resample (its content key reads composed bytes, its columns include the
+  overlay's); `StructureCommands` writes props last in a command's step and after every undo or redo, and follows a
+  re-import (`assetChanged`). Backend: `props/` routes on the editor's origin and a play's locator; the undo group's
+  entries through the structures' step; the answer's `followed`, `stepRevision`, `props`. Editor `range-world.ts`
+  `latticeChunkSource`: the world's and each grid's source composed (Scene view and Play), change names `props/…`.
+- **Writer's time, recorded (never a bound)**, `[props]` lines of the test, alone on the shared host: rock made (its
+  stamp read, one placement) 22.2 ms of a 76.6 ms command; rock moved 5.0 ms of 18.8 ms; table placed in the house
+  1.2 ms of 35.1 ms. In the check (load mean 11): 86.4, 24.0 and 2.7 ms.
+- **Tests** (`tests/integration/voxel-world/voxel-props.test.ts`, 8, one backend over HTTP, about 12 s): a rock's first
+  stamp makes `mat-rock-solid` and `mat-rock-cover` (terrain) and its `voxelStamp`, writes only `props/` (8 × 6 × 8
+  whole cells in the solid material, in its box's chunks), one undo takes rock, cells and both materials back and a
+  redo gives the folder's hashes back; a move and a scale change only the chunks it left and reaches (16 × 6 × 8 cells
+  scaled), no ground file moves, two undos and two redos give each state's hashes back; one chunk read through the
+  editor's route and a play's locator is the same composed bytes (a prop over its cells) and the export's region file
+  holds the same cells, no `props/` shipped; the far cache's level-2 node holds the rock's material, not once the rock
+  moves away (the follow-up), again after the undo; a stroke over the rock writes no overlay file; `stamp: false` then
+  Static writes nothing, a second rock of the model makes no material; a table as the child of a house turned 30°
+  goes into the house's overlay on its lattice (its cells x 6–9 in the house's frame, some over the back wall's cells
+  in the overlay, none composed over a wall), the house moved and turned to 45° writes no overlay file, the table out
+  of the door empties the grid's overlay (its listing goes) and fills the world's, an undo puts it back; a re-import
+  of the rock 1 m taller (files check) adds 16 × 2 × 8 cells. Descriptor and script-access pins follow the `stamp`
+  field. **Broken on purpose, each once**: composition off (editor/Play and the house: 2 red); every object in the
+  world lattice (the house: 1); the first-stamp commands not grouped (2); the far build not composing (1); the export
+  not flattened (1); a changed placement's old chunks not written (6); `stamp: false` ignored (1); a stroke writing
+  into the overlay (1); the grid frame absolute (1); steps writing no props (6); re-imports not followed (1). Restored.
+- **Gate**: generators by hand (the reference pages for `stamp`, `voxelStamp`), `npm run build` (twice: a boundary
+  refusal of the editor's value import of project-model's root fixed by moving the helpers to `voxel-materials`),
+  `npm run lint`, `node tools/check-docs.mjs`, green; `tools/gate.sh check` 279 s RED: `script-fields.test.ts`'s
+  pinned script-access digest (the model's new optional `stamp`), re-pinned for the same schema version as the file
+  says; `tools/gate.sh check --failed` 35 s GREEN. Boot 5 passed (the export runs). Test time 314 s.
+- **Unverified**: the Scene view and Play drawing the composed cells in a browser (the same source function is proven
+  in Node; drawing prop cells is 47p.5's). No picture is named by the row.
 
 ## 10. Questions (at most five; each default stands if not answered)
 
