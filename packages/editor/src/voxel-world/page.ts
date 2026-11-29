@@ -119,8 +119,7 @@ import { PendingEdits, type SwapSeen } from './pending-edits';
 import { EDIT_VISIBLE_TIMEOUT_MS, LevelDrawLog, localEditHooks } from './local-edits';
 import { rangeReadStats } from './range-reads';
 import { RangeWorld } from './range-world';
-import { pageRegions } from './region-overlay';
-import { pageWalk } from './walk-overlay';
+import { voxelDebugOverlays } from './debug-overlays';
 
 const params = new URLSearchParams(location.search);
 const projectId = params.get('project') ?? '';
@@ -237,6 +236,13 @@ async function postEnvelope(envelope: Record<string, unknown>): Promise<{ status
 /** Reads the project's revision now into {@link knownRevision}. */
 async function readRevision(): Promise<void> {
   knownRevision = Number((await postEnvelope({ op: 'queryProject', args: {} })).body['revision']);
+}
+
+let requestCounter = 0;
+/** A request id for the page's commands: a count, so ids never repeat on the page, and random bytes, so they never meet another page's. */
+function requestId(): string {
+  const r = crypto.getRandomValues(new Uint8Array(12));
+  return `req-${(++requestCounter).toString(16).padStart(8, '0')}${[...r].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
 }
 
 /**
@@ -442,12 +448,6 @@ async function main(): Promise<void> {
 
   const lastEdits: EditTiming[] = [];
 
-  let requestCounter = 0;
-  function requestId(): string {
-    const r = crypto.getRandomValues(new Uint8Array(12));
-    return `req-${(++requestCounter).toString(16).padStart(8, '0')}${[...r].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
-  }
-
   /**
    * Sends a voxel command and waits until what it changed is drawn. The
    * answer's box (the cells the edit, or the edit an undo takes back, can
@@ -620,7 +620,7 @@ async function main(): Promise<void> {
     clearKitScene: kitScene.clear,
     ...localEditHooks({ streamer, grid, pending, derivedLogs, bodySetAt, chunkSetAt, levelLog, resident, shown, edit, frameStats: () => ({ frames, missed, longestMs }), resetLongest: () => (longestMs = 0) }),
     /** The last swaps seen (frame, report, page build ms). */
-    swaps: () => swaps.slice(), ...pageRegions({ streamer, grid, origin, scene, target, on: params.get('regions') === '1' }).hooks(), ...pageWalk({ streamer, grid, origin, scene, target, on: params.get('walk') === '1' }).hooks(),
+    swaps: () => swaps.slice(), ...voxelDebugOverlays({ streamer, grid, origin, scene, target, regions: params.get('regions') === '1', walk: params.get('walk') === '1' }).hooks(),
     ...assemblyProbes({ streamer, grid, origin, collision, scene, files, kitPiece: (material, piece, variant) => meshes.kits?.describe(material, piece, variant) ?? null }),
     /** A dab at the cell under a screen point. */
     pickAndEdit,
