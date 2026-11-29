@@ -1146,10 +1146,9 @@ async function stairsDrag(page: Page, mode: Locator, house: { position: number[]
   }, 30_000);
   if (!armed.ok) return { dragged: false, why: armed.what };
   const pts = house.def.footprint[0]!.points;
-  const minX = Math.min(...pts.map((q) => q[0]!));
-  const minZ = Math.min(...pts.map((q) => q[1]!));
-  // Three cells in from the footprint's corner (the wall is its edge cell), climbing five cells toward +x.
-  const foot = [minX + 3, minZ + 3] as const;
+  const mid = [0, 1].map((k) => Math.floor((Math.min(...pts.map((q) => q[k]!)) + Math.max(...pts.map((q) => q[k]!))) / 2));
+  // Across the room's middle, climbing five cells toward +x (clear of the house's icon at its corner and of the box).
+  const foot = [mid[0]! - 3, mid[1]!] as const;
   const head = [foot[0] + 5, foot[1]] as const;
   const floorY = house.position[1]! + VOXEL_SIZE_M;
   const at = (c: readonly [number, number]): [number, number, number] => [house.position[0]! + (c[0] + 0.5) * VOXEL_SIZE_M, floorY, house.position[2]! + (c[1] + 0.5) * VOXEL_SIZE_M];
@@ -1198,10 +1197,11 @@ async function cutawayScreen(page: Page, be: E2EBackend, ids: Record<string, str
   const position = ((stored?.['transform'] as { position?: number[] } | undefined)?.position ?? [0, 0, 0]).slice(0, 3);
   const def = stored?.['voxelStructure'] as { footprint: { points: number[][] }[]; storeyHeight: number } | undefined;
   if (def === undefined) throw new Error('the house has no structure');
-  // The room's middle, its feet on the ground floor (the slab's top, a cell over the house's origin).
+  // In the room's corner across from where the flight is drawn (so neither hides the other), its feet on the ground
+  // floor (the slab's top, a cell over the house's origin).
   const pts = def.footprint[0]!.points;
-  const mid = [0, 1].map((k) => (Math.min(...pts.map((q) => q[k]!)) + Math.max(...pts.map((q) => q[k]!))) / 2);
-  const visitorAt = [position[0]! + mid[0]! * VOXEL_SIZE_M, position[1]! + VOXEL_SIZE_M + VISITOR.size[1] / 2, position[2]! + mid[1]! * VOXEL_SIZE_M];
+  const far = [0, 1].map((k) => Math.max(...pts.map((q) => q[k]!)) - 4);
+  const visitorAt = [position[0]! + far[0]! * VOXEL_SIZE_M, position[1]! + VOXEL_SIZE_M + VISITOR.size[1] / 2, position[2]! + far[1]! * VOXEL_SIZE_M];
   const visitor = String((await mustCommand(be, 'createEntity', { sceneId: 'scene-main', parentId: null, kind: 'box', name: 'Visitor', transform: { position: visitorAt }, box: { size: [...VISITOR.size], material: { color: VISITOR.color } } }, { clientId: 'pictures' }))['createdId']);
   await until(page, async () => ((await page.locator(`.tl-hierarchy__list li[data-entity-id="${visitor}"]`).count()) > 0 ? null : 'the box not in the Hierarchy'), 30_000);
   await select(page, ids['house']!);
@@ -1214,7 +1214,11 @@ async function cutawayScreen(page: Page, be: E2EBackend, ids: Record<string, str
   await until(page, async () => (Array.isArray(await stairsStored()) && ((await stairsStored()) as unknown[]).length > 0 ? sceneSettled(page) : 'no flight stored'), 30_000);
   const stairs = await stairsStored();
   await mode.getByRole('button', { name: /^Done/ }).click().catch(() => undefined);
+  // The room from nearer: the view the mode framed the house in, moved in two wheel steps over its middle.
   await select(page, visitor);
+  const vb = (await page.locator('canvas.tl-viewport').boundingBox())!;
+  await page.mouse.move(vb.x + vb.width / 2, vb.y + vb.height / 2);
+  for (let k = 0; k < 2; k++) await page.mouse.wheel(0, -300);
   const cutLabel = await viewMenu(page, /^Cut-away preview: off/).catch((e: unknown) => `could not switch: ${String(e).slice(0, 200)}`);
   const cut = await until(page, async () => {
     const st = await seeThroughStamp(page);
