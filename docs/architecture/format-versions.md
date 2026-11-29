@@ -45,7 +45,7 @@ value and reads as before; a build before it refuses a world that holds one.
 | Content storage | `CONTENT_STORAGE_VERSION` (workspace/store-v4.ts) | 5 |
 | Asset sidecar | `SIDECAR_FORMAT` (workspace/asset-files.ts) | 3 |
 | Resource file | `RESOURCE_FORMAT` (workspace/resource-files.ts) | 1 |
-| Runtime content manifest | `RUNTIME_CONTENT_MANIFEST_VERSION_5` (project-model/manifest-v5.ts) | 5 (a world row's `grids`, F2, added within it: add-only, 47a.4; the catalog block `dressings`, G5, added within it: add-only, 47b.8) |
+| Runtime content manifest | `RUNTIME_CONTENT_MANIFEST_VERSION_5` (project-model/manifest-v5.ts) | 5 (a world row's `grids`, F2, added within it: add-only, 47a.4; the catalog block `dressings`, G5, added within it: add-only, 47b.8; a world row's `plants`, P6, the large plants with overrides applied: add-only, 47p.7) |
 | Game save | `PROJECT_SAVE_FORMAT_VERSION` (project-model/save-schema.ts) | 2 |
 | Binary container | `BINARY_CONTAINER_VERSION` (project-model/binary-container.ts) | 1 |
 | Decal clip | `DECAL_CLIP_VERSION` (project-model/decal-clip.ts) | 1 |

@@ -506,6 +506,8 @@ function regionSpans(r: ProfileReport | null): Record<string, number> | null {
 
 /** The stamped objects' models the page drew and cut at its view (the bench stand's: stamped-draw-cut.ts; null: none). */
 const stampedModelsNow = (game: PlayGame): Promise<unknown> => game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: { stampedModels?(): unknown } }).__tlVoxelPlay?.stampedModels?.() ?? null).catch(() => null);
+/** The large plants the page drew and cut at its view (voxel-plants-draw.ts; null: none held). */
+const plantsNow = (game: PlayGame): Promise<unknown> => game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: { plants?(): unknown } }).__tlVoxelPlay?.plants?.() ?? null).catch(() => null);
 
 /** The simulation's spans of the lit props: own ms a frame (mean, worst) of their stamping and of the walk's packing. */
 const PROP_SPANS = ['prop light stamped', 'walk blocks packed'];
@@ -898,7 +900,7 @@ async function main(): Promise<void> {
         storeState: lit.state,
         storeLitS: lit.litS,
         sincePlayS,
-        volumeCells, stampedModels: await stampedModelsNow(game),
+        volumeCells, stampedModels: await stampedModelsNow(game), plants: await plantsNow(game),
         ...(O.freshCells ? { freshCells: fresh } : {}),
         ...(O.textureUnits !== null ? { textureUnits: await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay: { light: { textureUnits(): unknown } } }).__tlVoxelPlay.light.textureUnits()) } : {}),
         ...(O.arrivalShots ? { arrival, arrivedToLitS: lit.litS === null ? null : Number(((Date.now() - arrived) / 1000).toFixed(1)) } : {}),

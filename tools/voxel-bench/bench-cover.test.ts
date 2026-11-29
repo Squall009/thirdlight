@@ -11,7 +11,7 @@ import { applyEdit, canonicalEditCommand, chunkGrid, createWorldStore, surfaceFi
 import { canonicalDressings, coverPointAt, validateDressings, voxelCoverPoints, voxelCoverTable, type CoverPoint, type VoxelCoverOutput } from '@thirdlight/project-model';
 import { describe, expect, it } from 'vitest';
 
-import { BENCH_STAND, BENCH_STAND_FOLDER, placeBenchStand } from './bench-stand';
+import { BENCH_STAND, BENCH_STAND_FOLDER, placeBenchStand, STAND_WOODS, standWoodsPaint } from './bench-stand';
 import { BENCH_COVER_PACK, BENCH_MEADOW_DRESSING, BENCH_ROAD_DRESSING, BENCH_SPECIES, benchCoverDressings, benchCoverModels, coverRoadStroke, coverShelfStroke, placeBenchCover } from './bench-cover';
 import { FAR_TOWN_SHIFT_CELLS } from './far-world';
 import { BENCH_COVER, LIGHT_CHECK_CAMERAS } from './lighting-cameras';
@@ -303,6 +303,19 @@ describe('the bench stand', () => {
     expect(Math.hypot(far.eye[0] - mid[0]!, far.eye[1], far.eye[2] - mid[1]!)).toBeLessThan(155);
     const [x, y, z] = near.eye.map((m) => Math.floor(m / M)) as [number, number, number];
     for (let dy = -1; dy <= 1; dy++) expect(s.voxelAt(x, y + dy, z, v).material).toBe(0);
+    // The rule-grown patch: on the lot's grass, every top cell grass with air over it, its middle ahead of the near camera.
+    const p = STAND_WOODS.patch;
+    expect(p.x0 >= x0 && p.x1 <= x0 + 20 && p.z0 >= z0 && p.z1 <= z0 + 20).toBe(true);
+    for (let cx = Math.round(p.x0 / M); cx < Math.round(p.x1 / M); cx++) for (let cz = Math.round(p.z0 / M); cz < Math.round(p.z1 / M); cz++) {
+      expect(s.voxelAt(cx, -1, cz, v).material, `cell ${cx},${cz}`).toBe(MAT.grass);
+      expect(s.voxelAt(cx, 0, cz, v).material, `cell ${cx},${cz}`).toBe(0);
+    }
+    const ahead = [(p.x0 + p.x1) / 2 - near.eye[0], (p.z0 + p.z1) / 2 - near.eye[2]];
+    const look = [-Math.sin(near.yaw), -Math.cos(near.yaw)];
+    expect((ahead[0]! * look[0]! + ahead[1]! * look[1]!) / Math.hypot(ahead[0]!, ahead[1]!)).toBeGreaterThan(Math.cos((35 * Math.PI) / 180));
+    for (const id of [STAND_WOODS.material.id, ...STAND_WOODS.stamp.map((m) => m.id)]) expect(Object.values(MAT)).not.toContain(id);
+    // Its paint is one stroke of the patch's top cells, put back with the town's grass.
+    expect(standWoodsPaint(MAT.grass)).toMatchObject({ kind: 'fill', mode: 'paint', min: [p.x0 / M, -1, p.z0 / M], max: [p.x1 / M - 1, -1, p.z1 / M - 1], voxel: { material: MAT.grass } });
   });
 
   it('is placed through the commands (one import, its stamp materials, an object a createEntity, Static) and taken out by the undo, newest first, its files removed', async () => {

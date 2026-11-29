@@ -801,8 +801,17 @@ file names, sorted, each once), `props` (optional, P3), `grids` and `revision` (
   - **Stamped** as a hand-placed prop is: each plant a placement of the overlay writer (the lattice rule, its
     species' model's stamp and stamp materials, made by the model's first stamp as an object's are), at its own
     place, turn about up and uniform size (`at`, `yaw`, `scale`), written from the records with the objects.
-  - **Shipped**: the lists with the overrides applied, as a world row's `plants` block (47p.7); overrides never ship.
-    Their cells ship flattened with the overlay.
+  - **Shipped** (built 47p.7): the lists with the overrides applied, as the catalog world row's `plants` (add-only
+    inside runtime manifest 5, after `far` and `grids`; absent where the world holds none): `[{ "dressing",
+    "species", "at": [x, y, z], "yaw", "scale" }]`, exactly those fields (a dressing id, a place ≥ 0 in its list,
+    world metres, 0–360 degrees, a size > 0), the plants of each tile by the tile each stands in now (z, then x),
+    in the order `effectivePlants` gives; no candidate key, no name. The overrides file is authoring data and never
+    read by an export; the species' models ship with the dressings that name them (the build's dependencies).
+    Their cells ship flattened with the overlay. A page draws them from this block (an export), from the plants
+    route as the files are when the world opens (Play), or from the route and the change feed (the Scene view):
+    `GET …/voxels/<world>/plants[?tiles=tx,tz;…]` answers `{ ok, world, tiles: [{ tile, plants }] }` by the same
+    rule, a tile asked with none an empty list, and a step whose overlay write changes the plants of some tiles
+    names them in its answer and on the feed (`plantTiles`). Nothing of this is stored.
 - **Which regions exist (R4).** A region the manifest does not list is all air. A listed region that is missing,
   unreadable or of another tile is damaged: the backend reports it (`region_damaged`, 409, on the range route;
   `etag: null` in the world's file list), the chunk source reports its chunks damaged, edits into it are refused

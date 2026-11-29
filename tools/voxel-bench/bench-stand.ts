@@ -14,6 +14,8 @@ import { join } from 'node:path';
 
 import { stampMaterialRecord } from '@thirdlight/project-model';
 
+import { VOXEL_SIZE_M } from '@thirdlight/voxel';
+
 import { rockGlb, testTreeGlb } from './prop-stamp-models';
 
 /** The folder of the game folder the stand's models are written into and imported from. */
@@ -142,3 +144,31 @@ export async function placeBenchStand(b: BenchStandApi, log: (s: string) => void
   }
 }
 
+// ---- the rule-grown woods beside the stand (stand-woods-cli.ts places and removes them) ----------------------
+
+/**
+ * The patch (world metres, its cells from the least corner up to the greatest; on the stand's lot round its west half,
+ * ahead of the near camera), the folder the tree is imported from, its stamp materials, the dressing, the instance of
+ * the town's grass painted over the patch's top cells, and the large species. The species is sparse on purpose (a
+ * candidate costs its column's read wherever it stands, over every tile); its seed puts four candidates in
+ * the patch.
+ */
+export const STAND_WOODS = Object.freeze({
+  patch: Object.freeze({ x0: -28, x1: -16, z0: -8, z1: 2 }),
+  folder: 'assets/bench-woods',
+  file: 'woods-tree.glb',
+  stamp: Object.freeze([
+    { materialId: 'mat-bench-woods-bark', name: 'Bench woods bark', id: 204, colour: [0.35, 0.22, 0.12] as const },
+    { materialId: 'mat-bench-woods-leaves', name: 'Bench woods leaves', id: 205, colour: [0.2, 0.5, 0.2] as const },
+  ]),
+  dressing: 'bench-woods',
+  material: Object.freeze({ materialId: 'mat-bench-woods-floor', name: 'Bench woods floor', id: 203, instanceOf: 'voxel-grass' }),
+  species: Object.freeze({ class: 'large', density: 0.015, spacing: 3, scale: [0.55, 0.85] as const, seed: 26 }),
+});
+
+/** The paint of the patch's top cells with `material` (one stroke; each cell keeps its role). */
+export function standWoodsPaint(material: number): Record<string, unknown> {
+  const c = (v: number): number => Math.round(v / VOXEL_SIZE_M);
+  const p = STAND_WOODS.patch;
+  return { v: 3, grid: 0, kind: 'fill', min: [c(p.x0), -1, c(p.z0)], max: [c(p.x1) - 1, -1, c(p.z1) - 1], mode: 'paint', voxel: { material, wetness: 0 } };
+}
