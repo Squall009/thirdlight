@@ -200,7 +200,8 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   a body should own fog of its gas painted inside its box (today it does: an erase there is written back); the
   water bodies' export test reads the manifest and `content/` only, while scenes ship in `scene.json` and
   `scenes/` (it would not see a record shipped; found when the fog body's twin of it was broken on purpose); the
-  Fill panel's one Density slider shared by the fog brush and the fog body.
+  Fill panel's one Density slider shared by the fog brush and the fog body; `gate.sh check --failed` calls a failed
+  file order-dependent when its own text is unchanged, though the docs it reads were the cause and were fixed.
 
 Research inputs for 47–51: `docs/research/` (derived fields and shared tools, water, fog, vegetation, the
 duplication audit). Independent of the order, for an idle session: the liquid shader on today's river spline,
