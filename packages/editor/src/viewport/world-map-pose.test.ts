@@ -170,6 +170,9 @@ describe('the world map markers', () => {
     });
     expect(sides[0]).toBeCloseTo(256 * 0.9, 6);
     expect(sides[1]).toBeCloseTo(256 * 0.9 * 0.5, 6);
+    // A fog box 20 m across seen from 10 km (20 m a pixel) keeps a dot at its point: lines spanning more than its box.
+    const fogAt20 = mapMarkerLines(m, 20).fog.filter((_, i) => i % 3 === 0);
+    expect(Math.max(...fogAt20) - Math.min(...fogAt20)).toBeGreaterThan(20);
     const off = mapMarkerLines(m, 1, { ...ALL_MAP_MARKERS, prop: false, plants: false });
     expect(off.prop).toEqual([]);
     expect(off.plants).toEqual([]);

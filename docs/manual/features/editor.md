@@ -365,6 +365,31 @@ The Scene view's camera turns around a point in front of it:
 - A larger browser window gives the Scene view more room; the Project /
   Console / Problems dock and the side panels take the rest.
 
+## The world map
+
+**View → Map** (or **M** in the Scene view) lifts the Scene view's camera
+over the whole of the scene's voxel worlds: it looks down at 60° (not
+straight down, so hills read), and the worlds are drawn from their far
+field alone, seen from the camera, so nothing of the detailed ring near the
+ground is loaded up there. It is the same view and the same drawing, not a
+picture: nothing is stored, and it closes with **M**, **Esc** or the
+panel's **Close map**, back to where the view was.
+
+- **Drag** pans across the ground, the **wheel** zooms toward the cursor;
+  the map keeps over the worlds' extent and does not turn.
+- **Markers** stand for what the scene holds: structures (their outline),
+  water bodies (the seed and a ring at the level), fog bodies (their box),
+  stamped props (a cross) and large plants (a square a 256 m tile, larger
+  where more grow; only the tiles the view has read round where it looks).
+  Each kind has a switch on the map's panel with its count; hovering a
+  marker names it, clicking it selects its object.
+- **A click on the ground** jumps there: the view drops to a working view
+  of the point clicked (the ground under it as the far field draws it), the
+  map closes and the detail streams in round the new point. **x, z** on the
+  panel (metres) jumps to a typed place the same way.
+- A world whose far cache is still being built has no far field to show:
+  the map is then empty until the backend has built it.
+
 ## Icons and gizmos
 
 The Scene view and the hierarchy show what an object is, with the same

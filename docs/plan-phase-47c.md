@@ -1,7 +1,7 @@
 # Plan — phase 47c: the editor at world scale, MCP and the manual
 
 **Status: APPROVED 2026-11-29 by the owner as written: the five §10 defaults and format entries C1 and C2, no
-changes. Building 47c.0–47c.9.** Branch `phase-45`. Start commit: the commit that records the approval. Next free D-number: D864 (block D800–D899).
+changes. Building 47c.0–47c.9.** Branch `phase-45`. Start commit: the commit that records the approval. Next free D-number: D866 (block D800–D899).
 
 The roadmap's line (owner, 2026-11-12, order of 2026-11-26): "**47c**: the world map as the far field seen from
 above; MCP; manual." Plan 45 §4 gave it more words before the roadmap took the order over (`plan-phase-45.md:612`,
@@ -172,7 +172,7 @@ Each names its foundation (`voxel-engine.md` §6).
 | 47c.2 | done 2026-11-29: `queryVoxels` (MCP `tl_content_query target="voxels"`): worlds listed; cells and surfaces at points (structure first, overlay composed, surface fields), top heights (cap 1,024), plants by tile; backend's open worlds, new module `voxel-world-query.ts`. Guide `guides/voxel-world-agent.md`, its 26 steps run as written over MCP. 47c.1+2 check green (287 s). Results §9 |
 | 47c.3 | done 2026-11-29: the editor forwards each change of a world Play streams (bridge `tl.voxels.changed`; Play reports `tl.voxels.streams`); Play's ports read the named chunks and grids' chunks again (`RangeWorld.follow`, shared with the Scene view); a save reads re-reading bases from the files; Play's plants by tile in reach (`PlantTileReader`). D459 fixed, D864 opened. Results §9 |
 | 47c.4 | done 2026-11-29: edit command v4, `copy` (C2: box, to, turn, mirror, move, skipAir; one grid, source read first, index arithmetic, authored cells only, bodies follow, both boxes' chunks bound it, undo per chunk; `edit-copy.ts`); world mode Select rail (box, Ctrl+C/X/V ghost, R, M, one command a click), unverified in the real editor; MCP docs; spec C2. Results §9 |
-| 47c.5 | not started |
+| 47c.5 | done 2026-11-29: Map (View menu, M): the Scene view's camera over the worlds' extent at 60°, planes round it, near ring let go (`VoxelStreamer.setMap`), far field from the camera; pan, zoom, a click or typed x, z jumps to the far nodes' ground; markers by kind, hover, select; plants by tile round the target. Town: 622 far nodes, 382 MiB. Picture E12. D865 opened. Results §9 |
 | 47c.6 | not started |
 | 47c.7 | not started |
 | 47c.8 | not started |
@@ -329,6 +329,31 @@ Each names its foundation (`voxel-engine.md` §6).
      `types-c-m.md` → `types-c-l.md`, `types-m-s.md` → `types-l-s.md`); the nine manual links to them were pointed at
      the pages now holding their anchors.
   Nothing stored beyond C2. Cut order (§7) not needed: the Select rail's mirror and move are built.
+
+- **2026-11-29 — 47c.5, defaults chosen, owner to confirm** (item agent):
+  1. **The map's look and bounds**: 60° down (`MAP_PITCH_DEG`), screen up −z (the camera south of its target, not
+     the view's heading), the extent the box round the open worlds' listed region files (a column layout's height
+     taken as a region side either way of the ground), fitted whole with 8 % room; the zoom from 120 m to 1.6 × the
+     whole-world distance, the pan's target kept over the footprint, the planes the near half the camera's height
+     over the extent's top and the far 1.1 × its farthest corner (on the town 4.2 km and 15.8 km). The map turns
+     nothing (a drag pans).
+  2. **The jump** lands on the far nodes drawn: the view's worker keeps them for its walk (`FarWalkNodes`, as Play's
+     host does; 66–72 MB of copies on the town) and a pick with `far` walks them from where the pointer's ray enters
+     the extent (the map's camera stands above the highest cell a world can hold, 4,095 m); a click that meets no far
+     node (past the world's edge, a far cache still being built) stays on the map and says so. The working view is
+     40 m from the point at a working view's pitch, the view's planes as they were before the map.
+  3. **Plant markers** are the tiles the Scene view has read (a square a 256 m tile by its count), not a whole-world
+     density: the plants route has no tile summary, and a summary would be a new answer of the route (noted for after
+     the merge, not built). The Scene view's plants follow the orbit target, so on the map they are the tiles round
+     where it looks. Cut order (§7) not needed beyond this.
+  4. **M** opens and closes the map in the default Scene view only (an edit mode's key map keeps its own keys; the
+     Select rail's M is a paste's); Esc closes it too. While it is open the view's icons and light ranges step
+     aside (the markers stand in for them), and under a map eye the levels over level 0 go dormant too (they would
+     be built from chunks that are let go).
+  5. **E12's markers are laid for the picture** (staging's town holds no structure, body or prop): a house, a fog
+     body in the bench mist and a water body whose level is under the ground (it writes nothing), taken out by the
+     project's undo with the residency strokes; the editor is opened at `?quality=low`.
+  Nothing stored.
 
 ## 9. Results
 
@@ -547,6 +572,65 @@ Each names its foundation (`voxel-engine.md` §6).
   the tool through the edit mode's key map, and a paste on a turned structure's grid have not been seen (the picture
   for the editor comes later in the phase).
 - **Check** (§7, once): the generators (`gen-reference` rewrote the ops, MCP and type pages: the two new types moved the type pages' splits), `npm run build`, `npm run lint`, `node tools/check-docs.mjs` green by hand; `tools/gate.sh check` RED in 287 s at 240b56fd (build 26 s, lint 10 s, fast unit 1,030 files 223 s: two tests still asserting the written version 3, `tools/voxel-bench/edits.test.ts` taking 4 as the next unknown version and `voxel-world.test.ts` the editor's brush command as `v: 3`; boot 5 of 5; log `gate-check-20261129-193811`); both moved to version 4 (the cause: the version step), then `tools/gate.sh check --failed` GREEN in 54 s (the two files, 25 s; log `gate-check-20261129-194334`).
+
+### 47c.5
+
+- **Built** (nothing stored, no second renderer): voxel `VoxelStreamer.setMap` (under a map eye: no chunk read,
+  every chunk dropped, the levels over level 0 dormant, the far field selected from the eye with no near ring, idle
+  once its reads are back; cleared, planned again from nothing). Editor: `viewport/world-map.ts` (`WorldMap`, wired
+  as `viewport.views.map`, its input a router tool, `Viewport` stays 108 members), `world-map-pose.ts` (pose, planes,
+  bounds, jump, typed place: pure), `world-map-markers.ts` (markers, their lines for a pixel's ground, the one under
+  the pointer: pure); the worker's `map` message, each world's extent from its listed regions in its `state`, its far
+  nodes kept for the walk and `pick` with `far`; `SceneVoxels.mapEye` / `mapInput`; `scene-plants.ts` on
+  `PlantTileReader` round the orbit target (the reach the adapter's plants report); `ui/map/` (the panel: switches with
+  counts, x, z, the hover label; `useWorldMap`), the View menu's **Map (M)** and the M key. Picture E12
+  (`tools/voxel-bench/world-map-screen.ts`, `picture-list.ts`, `docs/pictures.md`). Manual: `features/editor.md`
+  *The world map*; `voxel-engine.md` §4 and the plants line.
+- **Tests** (unit; `npx vitest run <file>`):
+  - `packages/editor/src/viewport/world-map-pose.test.ts` (7): the 8 km extent's pose at three aspects (every corner
+    inside the view and between the planes, a corner within 15 % of the edge, 60° from level, the far/near ratio
+    under 20); the planes and bounds while panning and zooming, a small world; the jump's working view (its horizon
+    `WORK_VIEW_SKY` below the top, 40 m off, the view's planes); a typed place; markers from a made projection,
+    structure draw and plant tiles (a turned house's outline, a fog box, a water body's level, a static stamped prop
+    and not a non-static one, plant tiles by count); their lines (dots a fixed number of pixels at any height, plant
+    squares by count, a fog box keeping a dot from 10 km, kinds switched off); the marker under the pointer.
+  - `packages/editor/src/viewport/world-map.test.ts` (4, a real three.js camera, the view's worlds stood in): opening
+    gives the pose and tells the worker the camera as the eye, a pan past the edge is kept over it, Esc puts the view
+    back; a click on a marker selects its object, a click elsewhere walks the far nodes from the extent's top and jumps
+    (40 m, the eye cleared), a drag is no click; no ground: the map stays and says so; a typed place; no world: no map.
+  - `packages/voxel/src/far-map-eye.test.ts` (1): on a made 4 km far index, the same 2 px error from 6 km up picks 64
+    level-5 nodes against 2,008 of levels 2–4 from the ground (1,328 / 676 / 4), both covering every node once.
+  - `tools/voxel-bench/stream-map.test.ts` (1; real workers, files on disk, derived with the world's rules and a
+    level-1 ring): under a map eye every chunk is let go, level 1 holds nothing, a focus panned across the world asks
+    no chunk; cleared, the chunks read are round the new focus. Broken on purpose (`setMap` a no-op) it fails at the
+    first resident count; without the dormant levels at `nodeCount`; without the map idle the settle never ends.
+  - `packages/editor/src/viewport/scene-plants.test.ts` (1): the route is asked only the tiles within the reach of the
+    target (never the whole world: the stand-in route refuses that), nothing before the adapter tells the reach,
+    those left behind emptied, a change reads only held tiles, a world no longer drawn lets its tiles go.
+- **The town** (staging's `voxel-slice` world `far`, 8 km, 3,056 region files; editor at `?quality=low`, WebGPU,
+  1600 × 900, the display's 60 Hz cap; load 1.6 / 3.4 / 3.9; the second of two runs, the first's read the same):
+  - Map pose: camera (0, 9,843, 5,314) m, target (0, 640, 0), 10,627 m off, near 4,154 m, far 15,838 m; settled 4.8 s
+    after M (the far counts still for 3 s). **Far nodes drawn 622** (11,269 bricks, 4 draws), **GPU 400,860,709 B
+    (382.3 MiB: the low tier's 384 MiB budget)**; near chunks 0, the backend's open files untouched by the map. The
+    view at working height before it: 5,807 nodes, 95,722 bricks, 401,203,469 B. After the jump, settled: 6,509 nodes,
+    108,396 bricks, 496,716,887 B (473.7 MiB, over the budget when the near ring had settled), 177 near chunks.
+  - Pan at the cap (a real-pointer drag over 3 s): 180 frames, interval p50 16.7 ms, p95 16.8, max 16.8; the render
+    call's CPU p50 1.9 ms, p95 2.5. The editor's cap here is the display's 60 Hz, not the low tier's 30 Hz frame cap
+    (a game page's); unverified on target hardware above low.
+  - The worker's far-walk copies: 5,807 nodes, 66.9–72.2 MB (what a jump walks).
+  - **Backend residency** (fresh backend, first run): 0 of 3,056 files at the start; 4 files, 8,588,488 B after the
+    markers' ground reads and the map flight (the map reads no region file); **9 files, 16,207,912 B** after three dig
+    strokes 4 km apart ((−2000, −2000), (2000, −2000), (2000, 2000); 26, 32 and 17 cells), no drop; the same after the
+    eight undos. The 256 MiB a grid budget is not approached.
+  - **D865** (opened): the far cache stopped following the world during each run (535 against 543, then 545 against
+    553) and the far route built it whole again, about 25 minutes of two cores each time, with no far field drawn
+    meanwhile. One run left it behind by stopping staging (D845); the next run's map was then empty (no far node,
+    nothing to jump to) and is not used here. The run now waits for the cache to be current before it lays anything
+    and asks again after its undo; staging was stopped only once the cache was current.
+- **Picture E12** (`~/.cache/thirdlight-phase47c/work/47c.5/pictures-5/E12-world-map.png`; the jump
+  `pictures-5.raw/screen-world-map-jumped.png`; read in `pictures-5/read.md`):
+  READ_E12
+- **Check** (§7, once): CHECK_LINE
 
 ## 10. Questions (at most five; each default stands if not answered)
 

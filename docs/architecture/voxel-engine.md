@@ -393,8 +393,9 @@ page in the same commit.
   the lists come from**: the backend's plants route (`…/voxels/<world>/plants`, by tile, overrides applied; Play's
   under its locator, `?tiles=`: the tiles within the plants' reach of where the adapter sees the world from, read as
   they come within it and let go as they leave, `@thirdlight/voxel` `plant-tiles.ts` `PlantTileReader`, game-host
-  `voxel-plants-page.ts`), the change feed's `plantTiles` (the Scene view reads those tiles again, editor
-  `scene-plants.ts`; Play the held ones of them, forwarded by the editor), and an export's world row
+  `voxel-plants-page.ts`; the Scene view the same way round the point it orbits, with the same reader, editor
+  `scene-plants.ts`: never a world's whole list), the change feed's `plantTiles` (the Scene view and Play read the
+  held ones of them again, Play's forwarded by the editor), and an export's world row
   (`plants`). The species' models come from the dressings the page holds (the build's, the project's). Plants cast no
   key-light shadow (a dressing's species, as cover). **What it costs**: a change of what the worlds' materials grow
   makes every plant tile of every world again before the command answers: 1,024 tiles of the 8 km town in 311 s for a
@@ -474,6 +475,13 @@ seen through its windows are not lit as the street is; not a minimum (no light f
   returns from the camera outward when the focus stops.
 - **Collision** is on its own path round moving bodies; a **coarse floor** from the 2 m data stops anything
   falling through when fine collision is late.
+- **Under a map eye** (`VoxelStreamer.setMap`, the editor's world map): no chunk is read, every chunk and every
+  level over level 0 is let go, and the far field is selected from the eye (the camera kilometres up) with no near
+  ring; cleared, the focus is planned again from nothing. The world map is a mode of the Scene view's camera
+  (editor `viewport/world-map.ts`: the pose over the worlds' listed regions at 60°, its planes round them,
+  `world-map-pose.ts`; markers from the objects and plant tiles the view holds, `world-map-markers.ts`; a jump
+  lands on the far nodes drawn, walked by the view's worker): no second renderer, nothing stored. On the 8 km town:
+  622 far nodes drawn with the whole town in view (47c.5).
 - Measured at 150 m/s on the low tier (export): longest frame 40–49 ms, ground solid 0.03 s after a stop, full
   detail 3.7–4.0 s on a world baked to 0.5 m.
 

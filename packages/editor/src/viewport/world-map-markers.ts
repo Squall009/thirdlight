@@ -11,7 +11,9 @@
  * ground a pixel covers at the map's height), so a prop's dot or a water
  * body's ring stays a few pixels across however far the map is zoomed out;
  * the outlines of structures and fog boxes and the plant squares are the
- * ground they cover, at least a dot's size. A marker under the pointer is
+ * ground they cover (a plant square at least a dot's size), and structures
+ * and fog boxes keep a dot at their point, so a small one stays seen from
+ * high up. A marker under the pointer is
  * found on screen, by its point or inside its outline.
  */
 import { isStampedObject } from '@thirdlight/project-model/model-stamp';
@@ -144,6 +146,8 @@ export function mapMarkerLines(markers: readonly MapMarker[], metresPerPixel: nu
       loop(list, m.outline);
       loop(list, top);
       for (let i = 0; i < m.outline.length; i++) seg(list, m.outline[i]!, top[i]!);
+      // A box a few metres across is under a pixel from high up: its point stays a dot's size.
+      loop(list, square(m.at, dot * 0.6));
     } else if (m.kind === 'water') {
       // The seed's dot, a post up to the level and the level's ring round it.
       loop(list, square(m.at, dot));
