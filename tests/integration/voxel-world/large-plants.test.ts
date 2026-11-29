@@ -8,14 +8,19 @@
  * moved plant stays moved after a regeneration elsewhere and its cells go
  * with it; erase, move, add and restore are a step each, their undo and
  * redo giving the files' hashes back; a plant whose candidate is gone is a
- * misfit, kept and reported; no plant is a scene object.
+ * misfit, kept and reported; no plant is a scene object. What a page
+ * draws them from: the plants route of the editor and of Play's locator (the
+ * lists with the overrides applied, by tile), the tiles a step changed named
+ * in its answer (the change feed's), and an export's world row, which ships
+ * them with their model and never the overrides.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { dirname, join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createTestBackend, testTempBase } from '@thirdlight/backend/testing';
 import type { Backend } from '@thirdlight/backend/services';
-import { decodePlantTile, plantKey, type LargePlant } from '@thirdlight/project-model';
+import { decodePlantTile, plantKey, readRuntimeContentSync, type LargePlant, type ShippedPlant, type ShippedVoxelWorld } from '@thirdlight/project-model';
 import { chunkGrid, chunkOfKey, createDenseChunk, createWorldStore, denseValue, exportOrAir, isCoverRole, SHAPE_FULL, valueMaterial, valueRole, valueShape, VOXEL_ROLE } from '@thirdlight/voxel';
 import { openPropOverlay, readVoxelWorldManifest, writeVoxelWorld } from '@thirdlight/workspace';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -26,6 +31,8 @@ import { commandEnvelope } from '../../support/commands';
 
 const ORIGIN = 'http://127.0.0.1:8531';
 const TOKEN = 'plants-token';
+const ADMIN = 'plants-admin-token';
+const REPO = dirname(dirname(dirname(dirname(fileURLToPath(import.meta.url)))));
 const PROJECT = 'plants';
 const WORLD = 'forest';
 const WORLD_ID = '2a3b4c5d6e7f80918293a4b5c6d7e8f9';
@@ -135,7 +142,7 @@ const reportOf = (j: Record<string, unknown>): Report => ((j['plants'] as Report
 
 beforeAll(async () => {
   root = mkdtempSync(join(testTempBase(), 'tl-large-plants-'));
-  const tb = await createTestBackend({ dataRoot: join(root, 'data'), authoringOrigin: ORIGIN, previewOrigin: 'http://127.0.0.1:8532', authoringOrigins: [ORIGIN], tokens: [{ token: TOKEN, scope: `authoring:${PROJECT}` }] });
+  const tb = await createTestBackend({ dataRoot: join(root, 'data'), exportRoot: join(root, 'exports'), engineRoot: REPO, authoringOrigin: ORIGIN, previewOrigin: 'http://127.0.0.1:8532', authoringOrigins: [ORIGIN], tokens: [{ token: TOKEN, scope: `authoring:${PROJECT}` }, { token: ADMIN, scope: 'admin' }] });
   backend = tb.backend;
   teardown = tb.teardown;
   expect(backend._test.service.createProject(PROJECT, 'Plants').ok).toBe(true);
@@ -318,4 +325,72 @@ describe('the large-plant set through the commands', () => {
     await lineStep('undo');
     expect(folderState()).toEqual(s0);
   }, 120_000);
+
+  it("answers a page the plants by tile, overrides applied, names a step's changed tiles, and an export ships them with their model and never the overrides", async () => {
+    type Tiles = { ok: boolean; tiles: Array<{ tile: [number, number]; plants: ShippedPlant[] }> };
+    const route = async (q = ''): Promise<Tiles> => (await (await fetch(`${base()}/api/v1/projects/${PROJECT}/voxels/${WORLD}/plants${q}`, { headers: auth })).json()) as Tiles;
+    const drawn = (t: Tiles): ShippedPlant[] => t.tiles.flatMap((x) => x.plants);
+    const want = (): ShippedPlant[] => allPlants().map((q) => ({ dressing: q.dressing, species: q.species, at: [...q.at] as [number, number, number], yaw: q.yaw, scale: q.scale }));
+    const s0 = folderState();
+    // As the lists hold them: every plant, by the tile it stands in.
+    const t0 = await route();
+    expect(t0.tiles.map((x) => x.tile)).toEqual([[0, 0], [1, 0]]);
+    expect(drawn(t0)).toEqual(want());
+    expect((await fetch(`${base()}/api/v1/projects/${PROJECT}/voxels/${WORLD}/plants`)).status).toBe(401);
+    // An erase and a move across the tiles' edge: the answers name the tiles whose drawn plants they changed.
+    const gone = lists().get('tile_0_0.json')![2]!;
+    const mover = lists().get('tile_0_0.json')!.find((q) => q.at[0] > 240 && q.at[0] < 255)!;
+    const erased = await voxelOk('plantsErase', { plant: keyOf(gone) });
+    const tilesOf = (j: Record<string, unknown>): unknown[] => ((j['followed'] as Array<{ plantTiles?: unknown }> | undefined) ?? []).flatMap((f) => (f.plantTiles !== undefined ? [f.plantTiles] : []));
+    expect(tilesOf(erased)).toEqual([[[0, 0]]]);
+    const to: [number, number, number] = [258, mover.at[1], mover.at[2]];
+    const moved = await voxelOk('plantsMove', { plant: keyOf(mover), at: to, yaw: 45, scale: 1.25 });
+    expect(tilesOf(moved)).toEqual([[[0, 0], [1, 0]]]);
+    // The route answers the plants with the overrides applied; a tile asked alone, and one holding none, empty.
+    const t1 = await route();
+    const applied = drawn(t1);
+    expect(applied.length).toBe(want().length - 1);
+    expect(applied).toContainEqual({ dressing: 'woods', species: 0, at: to, yaw: 45, scale: 1.25 });
+    expect(applied.some((q) => q.at[0] === gone.at[0] && q.at[2] === gone.at[2])).toBe(false);
+    expect(applied.some((q) => q.at[0] === mover.at[0] && q.at[2] === mover.at[2])).toBe(false);
+    const one = await route('?tiles=1,0;5,5');
+    expect(one.tiles).toEqual([t1.tiles.find((x) => x.tile[0] === 1)!, { tile: [5, 5], plants: [] }]);
+    expect((await fetch(`${base()}/api/v1/projects/${PROJECT}/voxels/${WORLD}/plants?tiles=nope`, { headers: auth })).status).toBe(400);
+    // Play's locator answers the same.
+    const set = backend._test.playContent.publish({ playSessionId: 'play-plants', projectId: PROJECT, revision: await revision(), snapshotId: 'snap', buildId: 'build', contentDigest: 'd', manifestBytes: new Uint8Array(0), artifacts: [], voxelWorlds: [WORLD] });
+    expect(set.ok).toBe(true);
+    const play = (await (await fetch(`http://127.0.0.1:${backend.portPreview}/play-content/${set.ok ? set.contentId : ''}/voxels/${WORLD}/plants`)).json()) as Tiles;
+    expect(play).toEqual(t1);
+
+    // An export: the world row's plants are the route's, its tree model ships, and nothing of the overrides does.
+    const r = await fetch(`${base()}/api/v1/admin/projects/${PROJECT}/export`, { method: 'POST', headers: { authorization: `Bearer ${ADMIN}`, 'content-type': 'application/json' }, body: '{}' });
+    const exported = (await r.json()) as Record<string, unknown>;
+    expect(r.status, JSON.stringify(exported).slice(0, 600)).toBe(200);
+    const out = join(root, 'exports', String(exported['outputDir']));
+    const content = readRuntimeContentSync(JSON.parse(readFileSync(join(out, 'manifest.json'), 'utf8')), (path) => {
+      try {
+        return new Uint8Array(readFileSync(join(out, path)));
+      } catch {
+        return null;
+      }
+    }) as unknown as { voxelWorlds?: ShippedVoxelWorld[]; dependencies?: Array<{ assetId: string }> };
+    expect(content.voxelWorlds!.map((w) => w.world)).toEqual([WORLD]);
+    expect(content.voxelWorlds![0]!.plants).toEqual(applied);
+    expect(content.dependencies!.map((d) => d.assetId)).toContain(treeId);
+    const files: string[] = [];
+    const walk = (dir: string): void => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) (e.isDirectory() ? walk : (f: string) => files.push(f))(join(dir, e.name));
+    };
+    walk(out);
+    const overrideBytes = readFileSync(join(worldDir, 'plants', 'overrides.json'));
+    for (const f of files) {
+      const b = readFileSync(f);
+      expect(b.equals(overrideBytes), relative(out, f)).toBe(false);
+      // The data the build ships (its catalog, its content files) names no override; the engine's code may.
+      if (!/\.(js|map)$/.test(f)) expect(b.includes('"erased"') || b.includes('"moved"'), relative(out, f)).toBe(false);
+    }
+    await lineStep('undo');
+    await lineStep('undo');
+    expect(folderState()).toEqual(s0);
+  }, 240_000);
 });
