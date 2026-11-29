@@ -144,7 +144,7 @@ Each names its foundation (`voxel-engine.md` §6).
 | Item | Status |
 |---|---|
 | 47p.0 | done 2026-11-29: three.js still 0.187.0 (nothing newer); VoxelWorldHost, VoxelChunkView, VoxelWorldDraws, VoxelStreamer 80 → 68 members each, createVoxelSurface 396 → 369 lines, model draw cut left to 47p.5 (no seam yet); D849 fixed: a cover job gets its column's boxes only, 5,000 made boxes give the same bytes for 1.21 M box tests of 160.7 M. Results §9 |
-| 47p.1 | not started |
+| 47p.1 | done 2026-11-29 (check with 47p.2): rows in role-rows.ts; nearBody/farBody, light/walkers/collision by cover (`whole`), regions, shape cover, mip far; class prop (no face, box and walk block where whole, light = cover, `light.undrawn`); far holds a crown, drops a trunk; cover changes feed no mesh. 688 digests of rows 0–10 equal; test-only row 11 proven. Results §9 |
 | 47p.2 | not started |
 | 47p.3 | not started |
 | 47p.4 | not started |
@@ -236,6 +236,19 @@ Each names its foundation (`voxel-engine.md` §6).
   `structure:<object id>`**, apart from the same object's model box. (5) D849 moved to `audit-closed.md` now (the
   row asked it), not at the phase's end.
 
+- **2026-11-29 — 47p.1, defaults chosen, owner to confirm** (item agent): (1) **the rows in a module of their own**
+  (`role-rows.ts`, no imports), so a test mocks one module and every consumer is made from its table; the real table
+  holds no cover row yet. (2) **A held far cell is whole** (shape 15, as a construction parent is intact), so a crown
+  that held level 1 holds level 2. (3) **Ground too thin to round to a level holds nothing**, so the prop cells over it
+  take the parent (bodies first only where they hold). (4) **Structure stamps read the `regions` column**: a cover cell
+  in a structure grid stamps as open (no room closed, and so no light stop through the world's stamp either: a stamp
+  class is one for both); 47p.4–5 decide what a table in a house stops in the world. (5) **The far faces are left as
+  they were** (every cell with a material that is no medium is built, an opening's too), so a cover cell is built far
+  at any level, also at a 0.5 m bake (level 0 cells; partly covered cells by their density). (6) **The roof words read
+  the near rows at every level** (a far-only body beside a roof is open to its words). (7) **Sun heights' far half
+  reads the far bricks as drawn**: once 47p.2 adds the row, forests in the bricks shade the far sun heights (a
+  lighting change the owner left for after the merge): flagged for 47p.2 to keep or cut.
+
 ## 9. Results
 
 ### 47p.0
@@ -277,6 +290,49 @@ Each names its foundation (`voxel-engine.md` §6).
 - **Gate**: generators, `npm run build` (79 s), `npm run lint`, `node tools/check-docs.mjs` by hand, green;
   `tools/gate.sh check` 266 s RED (`tests/voxel-texture-residency.test.ts` imported `capVoxelArrays` from its old
   file; the import fixed); `tools/gate.sh check --failed` 39 s GREEN. Test time 305 s.
+
+### 47p.1
+
+- **The table** (`packages/voxel/src/role-rows.ts`, the rows and their kinds; `role-traits.ts` the predicates and
+  lookups): `body` split into `nearBody` and `farBody`; `blocksWalkers` and `collides` take `true`, `false` or `whole`;
+  `regions`; shape `cover`; mip kind `far`. Rows 0–10 hold the same answers (`nearBody = farBody = regions` = the old
+  `body`). `checkRoleTraits` now checks what the derive carries (§2 of the design page: a near body is all of them;
+  open space none; a cover row is open to the regions, one shape for walkers and collision, held far by `far` after
+  every other body's rank) in place of refusing any row that differs from `body`.
+- **The derive**: `Neighbourhood.level` (set where its cells are filled and by `deriveChunk`/`deriveCollision`;
+  `openRolesAt(level)`: near rows at 0, far rows above) read by the placeholder rules, the terrain rules' fill, the
+  hole test and the shader data; `ASSEMBLY_CLASS.prop` (6) for cover rows; `propForm`: level 0 `FORM_PROP_WHOLE` (box,
+  base `FORM_BASE_UNDRAWN`: no face, hides none, not `FORM_HOLE`) where `roleBlocksAt(role, shape 15)`, else none;
+  a coarser level `FORM_BODY` where drawn far. Render occupancy (and so the regions and the walk) never holds a prop
+  cell; light coverage is its density at level 0 where it stops light, 0 above; `LightOut.undrawn` (a bit a cell)
+  only where a unit has prop cells, so the canonical bytes are unchanged without them. The mips: `MIP_FAR_ROLES`,
+  `MIP_FAR_HOLD_SHAPE` 8. `changeFeeds`: open space ↔ cover cell, or a cover cell's role or shape, feeds
+  `COVER_FEEDS` (collision, nav, light; with a medium's part where one leaves or comes), a cover cell's material the
+  shader data (the levels' colour). Grid stamps read `regions` (§8 47p.1 (4)).
+- **Rows 0–10 unchanged, measured**: 47b.0's one-off digest file (`role-before-after.tmp.test.ts`, kept in
+  `~/.cache/thirdlight-phase47b/work/47b.0/`; the values loop widened to the eleven roles), run on the tree at
+  1dabaa3a (`before.json`) and after (`after.json`, again after the last change to `record.ts`), copied into
+  `tools/voxel-bench/` for each run and removed: the town (128 m), the hills and the hard-case row, each chunk under
+  four rule sets and as sections, the mips to level 3 under two, far bricks from faces at two scales, the value-level
+  answers; 694 entries (47b.0's 688 digests), **0 differ**. A Python diff of the two JSON files, key by key.
+- **Tests**: `tools/voxel-bench/role-traits-prop.test.ts` (5, new; the rows module mocked with a prop-like row on
+  value 11, name null so the record still knows eleven roles): the lookups from the row; the hand-built derive (ground,
+  a wall, a five-cell trunk, a crown of 18 cells at cover 5, a rock, a cell against the wall) under the placeholder,
+  terrain and edge rules: drawn and open parts byte-equal to the world without props, per cell collision, walk block,
+  light and `undrawn` as built by hand, standing on the rock and the trunk; the mips at levels 1 and 2 (crown held in
+  material 6, trunk dropped; the half rule and its edges) and the level-1 node drawn with no occupancy, no light, the
+  walk's light and solid stops passing it; the feeds; all 16 values through the derive near and far and the
+  placeholder class. `role-traits.test.ts`: new columns for rows 0–10 and 11–15, the new refusals. `gas.test.ts`: the
+  gas row's new columns. **Broken on purpose, each once**: a whole prop drawn near (`FORM_BODY`): 3 red; the far
+  hold at 9: the mip test red; no cover feeds: the feeds test red; prop cells render solid: 3 red; the regions check
+  removed: the refusal test red; the prop's material in the near shader data: 3 red.
+- **Green by hand** (no `tools/gate.sh check`: it is 47p.2's, with this item's): `npm run build` (87 s,
+  check-role-traits 1,760 files), `npm run lint`; `packages/voxel/src` (44 files), `role-traits`, `role-traits-prop`,
+  `check-role-traits.test.mjs` (the build check's own test, unchanged and green), `gas`, `case-forms`, `kit-cases`,
+  `edge-cases`, `open-regions-town`, `edits`, `coverage`: 474 tests; `derived`, `mesh-cases`, `surface-fields`,
+  `collision-ready`, `kit-house`, `voxel-chunk-view`, `voxel-light-volume-rooms`, `walk-feed`: 102 tests.
+- **Left for later items**: the walk's light stop reading `light.undrawn` (47p.5); the real `prop` row, the
+  spec text and the derived version (47p.2).
 
 
 ## 10. Questions (at most five; each default stands if not answered)

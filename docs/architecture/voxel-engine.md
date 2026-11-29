@@ -29,29 +29,45 @@ page in the same commit.
   A material's voxel use is construction, terrain, liquid or gas; a gas material carries its plain look's two
   fields, a colour and a full density per metre (`voxel.gas`); a construction or terrain material may name a
   **dressing** (`voxel.dressing`), the asset that says what grows on its surfaces (§6 row 6).
-- **What a role does is one row of the role traits table** (`@thirdlight/voxel` `role-traits.ts`, a row for each of
-  the 16 values of the role bits; the five unassigned read as plain open space): drawn as a body, stops light, blocks
-  walkers, collides, the medium it holds (liquid, gas), what its shape bits mean (none, fill, level,
-  integrity, density), a portal's gap, whether the placeholder rules read beams and rails from it, and how it holds a
-  cell of a coarser level (by its cells, by any fill, by its share, as a gap, never) with its rank (bodies first; where
-  no body holds, a liquid, then an opening, then a gas: `MIP_OPEN_ROLES`). Every consumer asks
-  the table through its predicates (`isBodyRole`, `isMediumRole`, `isLiquidRole`, `isPortalRole`, `isFillRole`,
-  `isConstructionRole`, `roleStopsLight`, the per-role lookups a hot loop indexes, the mips' `MIP_ROLE_PRIORITY` and
+- **What a role does is one row of the role traits table** (`@thirdlight/voxel` `role-rows.ts`, a row for each of
+  the 16 values of the role bits; the five unassigned read as plain open space; `role-traits.ts` makes the predicates
+  and lookups from the rows): drawn as a body **near** (`nearBody`: the near mesher, the rule sets, the kit cases, the
+  surface fields) and **far** (`farBody`: the mips, the mesh rings, the far faces and bricks), stops light, blocks
+  walkers and collides (each yes, no, or `whole`: only where the cell's shape is whole), closes the **regions** (open
+  regions, rooms, sky columns, sun heights), the medium it holds (liquid, gas), what its shape bits mean (none, fill,
+  level, integrity, density, **cover**: the share of the cell an object covers), a portal's gap, whether the
+  placeholder rules read beams and rails from it, and how it holds a cell of a coarser level (by its cells, by any
+  fill, **far**, by its share, as a gap, never) with its rank (bodies first, `far` after every other body; where no
+  body holds, a liquid, then an opening, then a gas: `MIP_OPEN_ROLES`). Every consumer asks
+  the table through its predicates (`isBodyRole` near, `isFarBodyRole`, `openRolesAt(level)`, `isMediumRole`,
+  `isLiquidRole`, `isPortalRole`, `isFillRole`, `isCoverRole`, `isConstructionRole`, `roleStopsLight`, `roleBlocksAt`,
+  `roleClosesRegions`, the per-role lookups a hot loop indexes, the mips' `MIP_ROLE_PRIORITY`, `MIP_FAR_ROLES` and
   `MIP_MEDIUM_ROLES` made from the rows) and none compares a role id; `npm run build` refuses a comparison outside the
   table and the files that own a role's own behaviour (`tools/check-role-traits.mjs`: the record's constants, the roof's
   words and its relay in the mips, the kit cases' vocabulary, catalogue and piece order, the building generator, the
   water fill and bodies; each entry names its roles and why, and one nothing needs fails). A role added later is a row:
   **gas** (47b.2) was one, and besides the row it met six places that named the liquid alone or assumed two media
   (plan-47b §9 "47b.2": the change feed, the coarser levels' order against openings, the level fill, the wetness a
-  cell may hold, a flag sharing the new part's bit, the material uses). **A row is enough only for a role made of
-  trait values that already exist**: the table refuses a row whose light stop, walkers or collision differ from
-  "drawn as a body" (the level-0 derive reads all four from one class), and it has no mip kind for "not drawn near,
-  kept far", so a `prop` role needs the derive and the table widened first (plan-47b §8, the review's note 12).
-  Two limits a new row meets: a level-0 cell's mesh, collision, navigation and light coverage are all read from the one
-  class a body derives to, so the table refuses a row whose light stop, walkers or collision differ from `body` until
-  the derive carries them apart (47p's `prop` needs that); and nothing on the GPU reads a role today (the walk reads the
-  occupancy the CPU derives), so the 16-entry lookup made from the same rows (`roleTraitBits`, `roleTraitsWgsl`) has no
-  shader reading it yet.
+  cell may hold, a flag sharing the new part's bit, the material uses). **What a row can be** is what the derive
+  carries, and `checkRoleTraits` refuses the rest at load: (1) a body drawn near (a fill or an integrity) stops light,
+  blocks walkers, collides, closes the regions and is drawn far, all read from the one class it derives to; (2) open
+  space (air, a medium, an opening) is drawn nowhere and stops nothing; (3) since 47p.1, a **cover** row: not drawn
+  near, open to the regions (they read the drawn occupancy), read by light, walkers and collision only through its
+  shape (walkers and collision alike), and, where drawn far, held by `far`. Its cells derive to the assembly class
+  `prop` (the Neighbourhood says the chunk-tree level its cells are read at): at level 0 no surface (a form base past
+  the case vocabulary, so it hides no neighbour's face and is no hole), a collision box and a walk block where its row
+  and shape say whole (a walker stands on it), its cover's share of the light listed in `light.undrawn` (absent, the
+  derive's bytes are as before), never occupancy, regions or the near shader data; at a coarser level a body the base
+  surface draws in its material, solid to nothing else (the walk's coarse levels pass it). The mips hold a `far` role
+  where no other body holds and half of the 8 are its cells covered by half or more (`MIP_FAR_HOLD_SHAPE`), whole, in
+  the material most of them carry. A change only between open space and a cover cell feeds collision, navigation and
+  light (`COVER_FEEDS`), and through them the coarser levels, never the mesh. No assigned role is a cover row yet
+  (`prop` is 47p.2); a test-only table proves the paths. What reads the near rows at every level: the roof words (a
+  far-only body beside a roof reads as open to them), the kit and edge cases (level 0 only). The far faces read every
+  cell that holds a material and is not a medium, so they build a cover cell as they build an opening's. Nothing on
+  the GPU reads a role today (the walk reads the occupancy the CPU derives; reading `light.undrawn` for the light stop
+  is 47p.5), so the 16-entry lookup made from the same rows (`roleTraitBits`, `roleTraitsWgsl`) has no shader reading
+  it yet.
 - **Derived data is never stored**: meshes, collision, navigation, light coverage, occupancy, detail pieces, the
   liquid and gas parts (§3), ground cover's points (§3 *Ground cover*) and open regions (region labels, chunk face connectivity, sky columns) are rebuilt in workers from voxels; the surface
   fields (§6 row 1) are computed from voxels when asked and kept nowhere. The one stored derivative is the **far cache** (levels 2 and up of the mips,
