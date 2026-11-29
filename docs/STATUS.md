@@ -1,6 +1,6 @@
 # Thirdlight — Status
 
-Updated 2026-11-27. Current work: **47b is done** (`docs/plan-phase-47b.md`): the world edit mode (Sculpt, Paint, Fill, Splines, Rules), fog as a `gas` role with a plain look, fields derived from voxels, dressing rules and ground cover, a role traits table. Its phase run was green on unit and boot and RED on one picture (L3, the cave: D852). Acceptance `docs/briefs/acceptance-47b.md` on the review page, five questions for the owner. **47p (props in the world) is next and has no plan yet: its plan is written first, on the owner's word.** 47T, 47L and 47a are done and accepted.
+Updated 2026-11-29. Current work: **47b is done** (`docs/plan-phase-47b.md`): the world edit mode (Sculpt, Paint, Fill, Splines, Rules), fog as a `gas` role with a plain look, fields derived from voxels, dressing rules and ground cover, a role traits table. Its phase run was green on unit and boot and RED on one picture (L3, the cave: D852). Acceptance `docs/briefs/acceptance-47b.md` on the review page, five questions for the owner. Its increment (47b.12 the fog brush, 47b.13 the fog body) is built, to be tried by hand after the merge. **47p (props in the world) is next: its plan `docs/plan-phase-47p.md` is PROPOSED and waits for the owner's approval; nothing of it is built.** 47T, 47L and 47a are done and accepted.
 What the engine is now:
 `docs/architecture/voxel-engine.md`; owner decisions: `docs/decisions/owner-decisions.md`; order: `docs/roadmap.md`.
 

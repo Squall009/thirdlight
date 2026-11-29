@@ -1,0 +1,246 @@
+# Plan — phase 47p: props in the world
+
+**Status: PROPOSED 2026-11-29: waits for the owner's approval. Nothing is built.** Branch `phase-45`. Start
+commit: the commit that records the approval. Next free D-number: D854.
+
+The roadmap's line (owner, 2026-11-26, with the corrections of 2026-11-27): "a `prop` role as one more row of the
+role traits table; stamps voxelized from models at import; a prop's voxels as a generated overlay over the base
+world (composed where the editor reads chunks, flattened at export, never authored voxels); rule-placed large
+plants (the dressing's large class) and hand-placed large static objects stamped alike; the near mesher skips
+prop cells and the object's own model is drawn, while light, paths and collision read the cells and the far bake
+includes them, so forests and rocks show in the far bricks. Collision from the voxels, rough, for now. No fade
+between model and brick: a known limitation until the rings phase."
+
+What the owner has decided for it, and this plan does not reopen (register, `docs/decisions/owner-decisions.md`):
+- 2026-11-26: large static objects are stamped into the voxel data under a `prop` role; the near mesher skips
+  those cells and the model is drawn; light, paths, collision and the far bricks read them; collision from the
+  voxels, rough; a prop's far colour is its cells' material ids, as terrain's; overlays: a prop's voxels are a
+  generated overlay, flattened at export; splines move onto it in 48; structure grids keep their own lattice.
+- 2026-11-26: draw rings, LOD stages and fades are a phase after 51; until then props turn to voxels where the
+  bricks begin (about 45 m on the low tier). The order sticks through 48 and the merge; nothing is inserted.
+- 2026-11-27: dressing **cover** is run-time placement only and never writes voxels. The **large** class stays in
+  the same dressing asset, is placed by its rules in the editor at edit time, each plant stamped exactly as a
+  hand-placed prop is. A turned prop is stamped by sampling its import-time stamp into the world's cells (a cell
+  off at the edges accepted; thin parts need a rule).
+- 2026-11-27: rule-placed large plants are a **generated set with overrides, never scene objects** ("otherwise you
+  are going to have millions of objects in a large scene"); stamping honours each plant's own scale.
+- 2026-11-27: lighting is revisited as a whole after the merge; the pictures are a baseline for deviation.
+
+## 1. Where things stand (read 2026-11-29 at cb739481)
+
+**What 47b's review found the table lacks for this row** (plan-47b §8, the review's note 12):
+- `checkRoleTraits` refuses a row whose light stop, walkers or collision differ from `body`
+  (`packages/voxel/src/role-traits.ts:125`), because the level-0 derive reads mesh, collision, navigation and light
+  coverage from one assembly class.
+- The rule sets map rows to four classes (`assembly.ts:290` `PLAIN_CLASS`: ground for a fill body, wall for any
+  other body, liquid, empty); `ASSEMBLY_CLASS` (`assembly.ts:34`) has no class for "collides, not meshed".
+- `RoleMipHold` (`role-traits.ts:37`: never, cells, fill, share, gap) has no kind for "not drawn near, kept far";
+  `body` means both "the near mesher draws it" and "the far faces build it".
+- `FIELD_FEEDS` (`record.ts:333`) is by field, not by role: a prop-only change would feed the mesh it never makes.
+- Surface fields read sky as "a body closes it" (`surface-fields.ts:202`), so what a prop row says about `body`
+  decides whether the starter Meadow (`sky: true`) grows under a stamped tree.
+- Values 11–15 of the role bits are free (`role-traits.ts:89`, `VOXEL_ROLE_COUNT` 11).
+
+**D849** (open, M): every cover job is handed the scene's whole keep-clear list (`cover-stream.ts:372`; the list is
+every Static object with a model, `runtime/src/voxel-worlds.ts:79` and `:390–405`), and `clearedByProp`
+(`dressing-rules.ts:161`) scans it per candidate per species. 47p brings thousands of props.
+
+**The review's note 14**: `VoxelWorldHost` (`runtime/src/voxel-world-host.ts:376`), `VoxelChunkView`
+(`three-adapter/src/voxel-chunk-view.ts:379`), `VoxelWorldDraws` (`three-adapter/src/voxel-world-draws.ts:308`)
+and `VoxelStreamer` (`voxel/src/voxel-streamer.ts:432`) each stand at exactly 80 members; `createVoxelSurface`
+(`three-adapter/src/voxel-surface.ts:922`) at 396 of 400 lines. 47p adds to all four classes.
+
+**What 47p sits on:**
+- **Stamps today.** `StampShape` (`stamp-shape.ts:10`): a box of 0.5 m cells, one coverage byte each, named by
+  hash; the edit command's `stamp` kind samples it at the nearest cell centre (`edit-apply.ts:292`), writing
+  authored voxels. Nothing makes a `StampShape` from a model yet.
+- **Props' light today.** Objects whose model is `affectsLighting` are sampled at 4³ points a cell
+  (`prop-coverage.ts:19`) from their collider or model bounds (`runtime/src/prop-light-shape.ts:144`) into the
+  prop channel (`prop-channel.ts`), joined into the walk's light stop at level 0. "Props give no classes, so the
+  regions and mips see no prop" (`prop-channel.ts:32`). Structure stamps use the same sampling with five rules
+  (`structure-stamp.ts:51`: share, quarter, any, roles, majority; default share, `:65`).
+- **Model import.** Bounds are computed at inspection (`asset-pipeline/src/inspect-glb-scene.ts:268`). A model's
+  `_COL` nodes are its collision geometry, its LOD0 render geometry where it has none
+  (`project-model/src/model-collision.ts:1–34`, `modelCollisionParts`). Distance-field bricks are already made
+  per model file after each import and kept in the import cache by digest (`backend/src/model-bricks.ts`,
+  `exporter/src/model-bricks.ts`): the pattern a stamp follows.
+- **Chunk reads.** Every reader goes through a `ChunkSource` (`region-source.ts:23`): the Scene view's worker and
+  Play read the backend's region files by range; the far build reads `FarWorldSource` (`workspace/src/
+  voxel-far-cache.ts:327`), which already lays placed grids over the world's cells (`grid-resample.ts`).
+- **Records that write voxels.** Water bodies, fog bodies and splines are written by the backend from records in
+  the scene edit's undo step (`voxel-engine.md` §6 row 5); a spline keeps what it replaced (F5,
+  `structures/world-writer.ts`). No layer apart from the base exists.
+- **The large class.** `class: 'large'` is stored, shipped and placed by nothing (`project-model/src/dressing.ts:58`,
+  `voxel-dressing-source.ts:300`); a species has `scale` [min, max] (`dressing.ts:71`, bounds 0.01–100,
+  `scatter.ts:134`) and `yaw` 0–n degrees (`dressing.ts:73`). The scatter core already keeps hand overrides per
+  candidate cell (`scatter.ts:347`, `added` / `erased`).
+- **Instanced draws.** Stored copies are rows of the culled-instance table with LOD levels by screen size and a
+  cross-fade (`three-adapter/src/copy-rows.ts`; `voxel-engine.md` §6 row 6).
+
+## 2. What exists at the end
+
+A person places a rock or a tree in a scene with a voxel world, and the world has it: walkers go round it,
+bodies rest on it, light stops at its trunk and passes partly through its crown, ground cover keeps off its foot,
+and from far off it is part of the brick field in its own colours. They give a material's dressing a large
+species, and trees grow on that ground in the editor at the sizes of the species' range; they move, delete or add
+one tree by hand, and the hand edit survives when the ground elsewhere is repainted. None of these trees is a
+scene object. Play and an export show the same props and trees, from the same flattened voxels and plant lists.
+
+## 3. Scope
+
+**In:** the items of §5.
+
+**Out, with where it goes:**
+- Fades and LOD stages between model, mesh ring and brick; how far a model is drawn: the **rings phase** after 51.
+  Until then a stamped object's model is cut at the world's detail reach and its cells draw beyond it (a pop).
+- Plant rendering: LODs tuned on real trees, impostors (only if the bricks do not carry the middle distance),
+  hierarchical tree wind, canopy shading: **50**.
+- Voxel splines onto the overlay: **48**, when the old terrain splines go.
+- A prop standing inside a structure grid (furniture in a turned house) is stamped into the world grid only; the
+  structure's own walk graph does not see it. Stamping into a structure's grid belongs to the unification of grids,
+  props and splines (roadmap, after the merge).
+- Mesh or per-trunk colliders for a forest: a line on the performance page, measured later (owner 2026-11-26).
+- Trees a player fells, props a game moves: game state (register 2026-11-12); an export holds them as flattened
+  cells, and `ctx.voxels.dig` there digs them like any cell.
+- **Lighting**: nothing of the light volume, its walk, pacing or pictures' looks is changed (owner 2026-11-27).
+  Prop cells reach the light only where the prop channel reaches it today (§4 P1). L3 stays a known red (D852).
+- Main and the game repos.
+
+## 4. Format entries (for the owner's approval with this plan)
+
+Each is add-only. The exact spec text is written in 47p.2 from these lines; anything a builder finds it needs
+beyond them is a stop for the owner.
+
+| # | Entry | What changes |
+|---|---|---|
+| P1 | **Role `prop`, value 11** (`VOXEL_ROLE_COUNT` 12) | One more value of the existing 4 role bits (5 free): no bit added, record value form 2 stands, a world written before it holds no 11 and reads as before; an older build refuses a world that holds one. **Shape = coverage** in 16 levels: 15 a whole cell (collides, blocks walkers, stops light), 1–14 a partly covered cell (lets light through by 1 − coverage as the walk's `trans` does today, collides with nothing, blocks no walker); 0 is written as air. Material = a voxel material id (its far colour, as terrain's). Wetness and reserved bits 0 (refused as for a gas). Its row: not drawn near; drawn far; light stop, walkers and collision as above at level 0; no class for the open regions, rooms, sky columns or sun heights (as props have none today); held in coarser levels by the new mip kind `far` (P1b). |
+| P1b | **Mip kind `far`** | A role held in a coarser cell as a body, after every other body by rank, when at least half of the 8 cells under it are prop cells of coverage 8 or more; the coarse cell takes the most common prop material. From level 1 up it is drawn and built as a body (the mesh rings, far faces, far bricks, the fine bake); the walk's coarse levels read it as open, so light past the detail ring is as today. A thin trunk is gone from 1 m up; a crown stays. |
+| P2 | **The prop stamp, an import product** (`PROP_STAMP_VERSION` 1) | Made once per model file after its import, kept in the import cache keyed by the file's digest (as distance bricks are), never in the project's files and never shipped. A box of 0.125 m cells (a quarter of a world cell: the 4³ samples props and structure stamps already take) in the model's frame, one byte a cell: cover 0–15 (4 bits), a `solid` bit, a part bit (which of the two stamp materials). **Solid** cells are those the `_COL` parts touch at all (conservative); **cover** is the render geometry's: closed parts filled inside, open surfaces (leaf cards) by the share of the cell their triangles cross, times the material's mean alpha. A model with no `_COL`: solid where its render geometry fills half a cell. |
+| P3 | **The prop overlay** | Per voxel world, `voxels/<world>/props/`: region files (region file v2, in the world grid's own cells) holding only prop values, written by the backend from the records (P5, P6) and the stamps, never by a stroke; listed in the manifest (`props: {regions}`, add-only inside world format 3). **Composition** (one function in `@thirdlight/voxel`, used by every reader): a prop value takes a cell whose base value is air, a liquid or a gas; a body keeps its cell; two props in a cell: a whole one first, else the higher coverage, then the lower material id. Readers: the Scene view's worker, Play, the far build and its follow-up, the cover and surface-fields jobs (as below). **An export flattens it into the shipped region files**; nothing of it ships apart. |
+| P4 | **Stamp materials on a model asset** | Add-only on the model asset's record: `voxelStamp: { solid?: voxelId, cover?: voxelId }`, the two voxel materials its solid and cover cells carry (a rock names one; a tree bark and leaves). Absent: the first stamp of the model in a project makes both by one `setMaterial` each (plain terrain-use materials named after the model, the mean albedo of the parts' render materials, the next free voxel ids) in the same undo step (§10 q3). |
+| P5 | **Which objects are stamped** | An object marked Static with a model whose file has a stamp, unless its `model` component says `stamp: false` (add-only field; the canonicalizer carries it); a portal's leaf never (its opening stops what it stops). Its whole transform is read (position, rotation, scale per axis), as `propLightShape` does. A stamped object leaves the prop light channel and the cover keep-clear list: its cells do both. |
+| P6 | **The large-plant set and its overrides** | Per voxel world, `voxels/<world>/plants/`. **Definition**: no new record: the dressings' large species (G5) on the world's ground. **Generated list**, stored and rebuildable (as the far cache): a file a 256 m region tile, each plant's species (dressing id and index), candidate key, position, yaw and scale, format 1. **Overrides** (`plants/overrides.json`, format 1, authoring data): `erased` candidate keys, `moved` (key → position, yaw, scale), `added` (dressing id, species index, position, yaw, scale), keyed by the scatter core's own candidate keys. An override whose candidate is gone is a misfit: kept, reported. **Shipped**: the generated lists with overrides applied, as a world row's `plants` block (add-only inside manifest 5); overrides never ship. |
+
+Nothing else in an approved spec changes. The two reserved bits held for vegetation density stay unspent.
+
+## 5. Items (the contract; status goes in §6)
+
+Order inside an item: schema and commands, then runtime, adapter and host, then editor, exporter, tests, docs.
+Each names its foundation (`voxel-engine.md` §6).
+
+| Item | Builds | Proven by |
+|---|---|---|
+| 47p.0 | **Opening.** The three.js release check and its assessment against `docs/three-upgrade-checklist.md` (no update). **Splits** before adding (note 14): the four 80-member classes each moved under 70 by taking out a part 47p touches (the host's prop and keep-clear handling, the view's and the draws' per-world sets, the streamer's source), `createVoxelSurface` under 380, `createModelsRealization` (973, ratchet) kept from growing by putting the model draw cut in a module of its own. **D849 fixed**: a cover column is handed only the boxes within its reach (the stream's own reach, binned by column once when the list changes, `setClear` keyed by id not string), and the scan exits on the material test first. Behaviour unchanged. | unit: the classes' member counts in `check-size`; a column's job input holds only the boxes within its reach; cover bytes equal before and after on the bench town with 5,000 made boxes (candidate scans counted, not timed) |
+| 47p.1 | **The role traits table widened** (note 12; foundation: the table): `body` split into `nearBody` (mesher, rule sets, kit cases, surface fields) and `farBody` (coarser levels, mesh rings, far faces and bricks); `stopsLight`, `blocksWalkers`, `collides` carried apart from `nearBody` in the level-0 derive, read by the shape where a row says `whole` (a new assembly class `prop`: no mesh or kit case; collision box and walk block where whole; light coverage = shape); the mip kind `far`; a `regions` column (open regions, rooms, sky columns, sun heights); `checkRoleTraits`'s refusal replaced by checks of what the derive now carries; `FIELD_FEEDS` read per role where a change's two values are a prop or open (a prop-only change feeds collision, nav, light and the coarser levels, not the mesh). Rows 0–10 unchanged. | unit: all 16 values through every consumer; a test-only table with a prop-like row on value 11 against a hand-built expected derive; 688 derived digests of rows 0–10 equal before and after (as 47b.0); the build check's own test |
+| 47p.2 | **Formats in the data** (P1, P1b, P3's composition, spec text, `format-versions.md`, derived 35 → 36): the `prop` row; the composition function; P3's manifest field and region folder read and written. | unit: conformance; a world with prop cells derives no mesh face in them, collision boxes and walk blocks where whole, light stop by coverage, no change to open regions or sky columns; mips hold a crown at 1 m and 2 m and drop a one-cell trunk; far faces build them in their material ids; composition on made cases (air, liquid, gas, a body, two props) |
+| 47p.3 | **The import-time stamp** (P2; foundation: the import cache): voxelizing a model after import (solid from `_COL` by touch, cover from the render mesh filled and by surface share × alpha), its version and cache key; **one resampler** (`@thirdlight/voxel` `prop-stamp.ts`) into world cells for a full transform: a world cell is whole if any 0.125 m solid cell under any of its 4³ samples' footprints overlaps it (a conservative overlap, not a point sample, so no part thinner than a cell is lost), else its coverage is the mean cover of its samples, its material by the part bit of the majority. **One stamp resampled per placement**, not one per scale bucket: each plant has its own yaw too, so buckets save no work, and a bucket's voxels would differ from the model drawn at the exact scale. The edit command's `stamp` kind keeps its 0.5 m shape and nearest-sample path (approved format, read by nothing new). | unit, the thin-part and scale tests: **a 0.15 m `_COL` trunk at scale 0.6** (0.09 m) at yaw 0°, 30°, 45° and 7° tilt stamps a whole cell in every row from its foot to its crown, and a made ray at the trunk's height is stopped, a walker's path goes round it; **a 0.5× sapling** of the test tree: whole-cell count against the 1× stamp's within the edge allowance (about 1/8 of the volume, never 0 rows of trunk); a scale sweep 0.5–2.0 in steps gives monotone cell counts and a crown height that follows the scale; a sparse card crown (30 % alpha share) gives cells of coverage under 8, the walk passes 1 − coverage through each; a dense crown stops; no `_COL`: solid only where half filled; the same placement gives the same bytes in any order and in a worker |
+| 47p.4 | **The prop overlay and hand-placed props** (P3, P4, P5; foundation 5): the backend's writer (`voxel-props.ts`, a chunk at a time, by the box index of the stamped objects) written in the scene edit's undo step when a stamped object is created, moved, turned, scaled, deleted or its model re-imported; undo and redo write the overlay again from the records (it is a function of them: nothing is kept between steps); the composed `ChunkSource` for the Scene view's worker and Play; `FarWorldSource` and the far follow-up composing it; the export flattening it; P4's materials made on a model's first stamp. | unit, over HTTP in Node: create, move, scale and delete a stamped rock: the overlay's chunks and only those change; undo and redo give the files' hashes back; the editor's read and Play's read of a chunk are the same bytes; an export's region file equals the composed read; the far build's nodes over the rock hold its material; a stroke never writes the overlay; the boot check's export still runs |
+| 47p.5 | **Prop cells in the running world** (foundations 1, 2, 6): prop cells undrawn near (the table), collided as rough boxes, read by the walk graph and by the light stop at level 0 (a stamped object leaves the prop channel: never counted twice); ground cover kept off where a whole prop cell stands over the surface, and the surface fields read prop cells as open (§10 q1: no sky closed); the model of a stamped object drawn to the world's detail reach and cut there, beyond which its cells are drawn by the mesh rings or bricks. | unit: no mesh face in a prop cell; a body dropped on a rock's cells rests on them; `findPath` goes round a trunk; the cover job grows nothing at a trunk's foot and grows under its crown; the model's draw cut at the reach in Play and the Scene view; pictures **L27** (a stand of stamped trees and rocks in the town, 6 m off: models, cover round their feet) and **L28** (the same from 150 m: their bricks in their materials' colours) |
+| 47p.6 | **The large-plant generated set** (P6; foundations 1, 5): generated in the backend's workers by the scatter core through the voxel source (its ring widened to the large species' spacing), on the world's ground without the overlay (base and structures: so the set does not read its own trees); kept clear of hand-placed props' whole cells and of each other by the core's spacing; each plant's scale and yaw from the species' ranges by the core's hash; each plant stamped into the overlay by the resampler of 47p.3 at its own scale. **Regenerated**, tile by tile, when a dressing's large species change, a material's dressing changes, or ground is painted or sculpted within a species' reach (the stroke's box widened by the largest large spacing); a tile whose list comes out the same is not written. Overrides through commands (`plantsErase`, `plantsMove`, `plantsAdd`, `plantsRestore`), one undo step each. | unit: the same set from the same world in any tile order and in a worker; a stroke far off moves nothing; a paint under one species' reach rewrites only its tiles; a moved plant stays moved after a regeneration elsewhere and its stamp moves with it; a plant whose candidate is gone is a reported misfit; plants of a [0.5, 1.5] species stamp at their own scales (the 47p.3 sapling check run through the set) |
+| 47p.7 | **Drawing the large set** (foundation 6): each species of a world a set of stored copies in the culled-instance table (rows from the generated lists, the model's LOD levels by the shared screen-size rule), the plants within the world's detail reach; the same lists in the Scene view, Play and exports (the export ships them, P6, and their models); a tile's rows replaced when its list changes. | unit: the rows of a made tile; an export's `plants` block and models, the bundle scan passing; picture **L27** holds rule-grown trees beside the hand-placed ones |
+| 47p.8 | **Authoring**: the Dressing card's large species (its fields as cover's, a spacing up to the core's 100 m); the world mode's **Plants** rail (pick a generated plant by its cells, delete, move by the gizmo, add one of a species at the cursor, restore; each the command of 47p.6) and the Rules rail naming a large species' "why not"; the model's **Stamp** section in the asset Inspector (on or off, its two materials, the stamp's whole and partial cells shown on the preview); a starter tree, bush and rock with `_COL` in the Basic Kit (game-ready, reported with triangle counts, LODs, texture and file sizes); manual pages and reference entries. | unit: the rail with a fake pick (as `voxel-brush-tool.test.ts`): each gesture is one command; the Stamp section's commands; picture **E11** (the Dressing card with a large species beside a grown stand on the yard; after it, with the real pointer, one plant deleted and one moved, kept in the raw folder) |
+| 47p.9 | **Close.** One independent review; fixes; `tools/gate.sh phase` once; the pictures (36 and L27, L28, E11) each opened and read as a baseline for deviation (what changed from 47b's set); the reading against 47b's performance report with a forest in view; `voxel-engine.md` brought up to date; the acceptance page with at most five questions. | the review; the phase run; the read; the page |
+
+## 6. Progress
+
+| Item | Status |
+|---|---|
+| 47p.0 | not started |
+| 47p.1 | not started |
+| 47p.2 | not started |
+| 47p.3 | not started |
+| 47p.4 | not started |
+| 47p.5 | not started |
+| 47p.6 | not started |
+| 47p.7 | not started |
+| 47p.8 | not started |
+| 47p.9 | not started |
+
+## 7. How this phase is run
+
+- **Tests** (`AGENTS.md` "Tests and the gate"): unit tests at the boundary each item changes; `tools/gate.sh check`
+  once an item, at its end; `tools/gate.sh phase` once, at 47p.9. A red is fixed or the test goes. No pixel or
+  timing bound is written.
+- **Test time: about 70 min.** Seven checks at about 4.5 min (32 min): one each for 47p.0, 47p.3, 47p.4, 47p.5
+  and 47p.8, one at the end of 47p.2 for 47p.1 and 47p.2 together, one at the end of 47p.7 for 47p.6 and 47p.7
+  (inside an item, and between the two items of a pair, a commit is green on the build and the unit files it
+  touched). The close has no check of its own: its fixes go into the one phase run, about 38 min (47b's was 38.1
+  min with 35 pictures; three more pictures add a minute or two). Before each check the generators, the build and
+  lint are run by hand (four of 47b's checks went red on stale generated files). Over the owner's hour by about a
+  sixth, as AGENTS.md's "about eight checks and one phase run" gives; a `--failed` run after a real fix comes on top.
+- **Pictures**: three join the list (L27, L28, E11), 39 in all. L27 and L28 run in the cover run (`bench-cover.ts`:
+  the stand placed through the commands before Play and taken out after by the project's undo), so the day and
+  lamp runs keep their scenes. Expected changes elsewhere, to be read as such: the day run's two lit props are
+  Static with a model, so they become stamped (P5) and their light comes from their cells.
+- **Performance is recorded, never a gate**: the headroom reading on the town with the bench stand and a rule
+  forest of a few thousand trees in view, beside 47b's report; the backend's regeneration time for the forest's
+  tiles; the overlay's bytes on disk. Soft targets from the research (`vegetation.md` §3): mesh trees in view
+  ≤ 400 and ≤ 600k triangles on the low tier (unverified on target hardware).
+- **Agents**: one at a time, in the foreground, with a written brief; no timers; a `progress.txt` in
+  `~/.cache/thirdlight-phase47p/work/<item>/`; each green part committed and pushed at once.
+- **Art**: the starter tree, bush and rock follow the art pipeline's rules (triangle budget, baked normals, LODs,
+  `_COL` collision, compressed textures) and are reported with their counts and sizes.
+- **No scope is added in the phase.** What comes up is a line in `roadmap.md` under "noted for after the merge".
+- **Estimate**: 28–38 hours of agent time. The uncertain parts: 47p.1 (carrying the traits apart touches the
+  mesher's classes, collision, navigation and light in one derive: 47b.0's 688-digest check is the guard);
+  47p.3 (voxelizing open leaf-card meshes by surface share and alpha, never done here); 47p.6 (regeneration cost
+  and reach on a large world: about 9 ms of surface fields a chunk column, so a 1 km² world's full set is tens of
+  seconds of backend work on a dressing change); the model draw cut (it sits beside a ratchet function); a save in
+  Play in the editor is made against composed chunks (its hashes must match the export's flattened ones).
+- **If the phase runs long, cut in this order** (each a logged decision, never a silent one): the starter tree,
+  bush and rock (a test model stands in); the Stamp section's cell preview; the Plants rail's add and move (delete
+  and restore stay; the commands exist for MCP); the Rules rail's large "why not"; picture E11.
+
+## 8. Decision log
+
+- **2026-11-29 — defaults chosen in this plan, owner to confirm** (lead):
+  1. **A prop's two kinds of cell are told apart by the shape bits, not by two roles**: 15 whole (collides, blocks
+     walkers, stops light), 1–14 partial (light by share only). One role, as decided; a crown's leaves never
+     collide and a trunk always does.
+  2. **The thin-part rule is the collider's**: whole cells come from the `_COL` parts by a conservative overlap,
+     so a trunk thinner than a cell still stops walkers and light where it stands, a cell wide (two where it
+     straddles a boundary: the accepted cell off at the edges). A model without `_COL` has no such guarantee; the
+     art rule already asks every model for one. Through a sparse crown light passes by 1 − coverage per cell; a
+     dense crown stops it as a wall does.
+  3. **Props reach the light only as the prop channel reaches it today**: the walk's light stop at level 0. No
+     regions, rooms, sky columns or sun heights; the walk's coarse levels read prop cells as open. This keeps the
+     owner's "lighting after the merge" and has a cost: past the detail ring a forest does not darken the light
+     volume (§10 q4).
+  4. **One import-time stamp, resampled per placement** at the plant's or object's own transform (47p.3), at
+     0.125 m. Per-scale buckets were weighed and left: every placement has its own yaw anyway.
+  5. **The set reads the world without the overlay** (base and structures), so trees never read their own cells
+     and a regeneration does not depend on the order tiles are made in. Hand-placed props keep it clear by their
+     whole cells.
+  6. **The overlay is written again from the records on undo and redo**, not kept as undo records (it is a function
+     of the records and the stamps); the files' hashes are the proof.
+  7. **A stamped object with a `collider` component keeps its own body**: nothing of an existing scene's physics is
+     taken away; the voxels add the rough shell round it.
+  8. **The model of a stamped object, and the large set, are drawn to the world's detail reach and cut there**:
+     "props turn to voxels where the bricks begin". On a world baked to 2 m the mesh rings draw the cells from
+     there to 192 m, then the bricks.
+  9. **Defect numbering**: rows found in the phase take D854 on, inside the branch's D800–D899 block.
+  10. **Seven checks, not ten** (lead): items 47p.1–47p.2 and 47p.6–47p.7 share a check, and the close's fixes are
+      proven by the phase run, so the test time is about 70 min with a 38-minute phase run (§7).
+
+## 9. Results
+
+(empty: nothing is built)
+
+## 10. Questions (at most five; each default stands if not answered)
+
+1. **Do a prop's cells close the sky for the dressing rules?** With the starter Meadow (`sky: true`): if they do,
+   no grass grows under any tree's crown or a rock's overhang, a bare patch under every stamped tree; if they do
+   not, grass grows under the crown up to the trunk, whose foot is kept clear by its whole cells. **Default: they
+   do not close the sky** (a crown is not a roof; "outdoors" stays the rule's meaning). A dressing can still
+   exclude ground near props by its other conditions.
+2. **Which objects are stamped?** **Default: every object marked Static with a model**, unless its model component
+   says `stamp: false` (P5). What changes in existing scenes: a static prop that was not marked `affectsLighting`
+   now stops light at its cells, and walkers and bodies meet its cells (rough, up to a cell larger than its
+   collider). Small props (a cup) are stamped as partial cells only, unless their `_COL` makes a whole cell.
+3. **Far colour materials of a model's stamp** (P4). Voxel materials are a project's own (a kit carries none,
+   47b.6), so a kit's tree cannot bring its far colours. **Default: a model's first stamp in a project makes two
+   plain materials from its render materials' mean colours** (solid and cover), editable in the Stamp section.
+   The alternative is that a model without them is not stamped and Problems says so.
+4. **Light past the detail ring sees no props** (§8 default 3): far forests do not shade the light volume, as
+   props do not today. **Default: left so until lighting is revisited after the merge**; the other way is a
+   lighting change in this phase.
