@@ -9,7 +9,8 @@ describe('the picture list', () => {
   it('has unique ids, a title and a line of what to look for on every entry, and only known cameras and screens', () => {
     expect(pictureListProblems(PICTURES)).toEqual([]);
     expect(PICTURES.length).toBeGreaterThanOrEqual(25);
-    expect(PICTURES.length).toBeLessThanOrEqual(35);
+    // About 30 (the owner's default), 36 with the six 47b added (docs/pictures.md).
+    expect(PICTURES.length).toBeLessThanOrEqual(36);
   });
 
   it('names what is wrong with a bad list', () => {

@@ -27,7 +27,7 @@ export const PICTURE_RUNS = Object.freeze({
 export type PictureRun = keyof typeof PICTURE_RUNS;
 
 /** The editor screens (editor-screens.ts takes each). */
-export const SCREEN_NAMES = ['editor', 'structure', 'water', 'spline', 'voxel-world-page', 'play-profiler', 'world-mode', 'world-fill', 'dressing-card'] as const;
+export const SCREEN_NAMES = ['editor', 'structure', 'water', 'spline', 'voxel-world-page', 'play-profiler', 'world-mode', 'world-fill', 'dressing-card', 'fog-body'] as const;
 export type ScreenName = (typeof SCREEN_NAMES)[number];
 
 interface PictureBase {
@@ -87,6 +87,7 @@ export const PICTURES: readonly PictureEntry[] = Object.freeze([
   screen('E7', 'world-mode', 'World edit mode', 'the world mode on the yard: a hill raised and smoothed by brush strokes with a patch of another material painted on its top, the Sculpt rail\'s tools and palette, the brush panel, the brush cursor on the ground'),
   screen('E8', 'world-fill', 'World mode: a fog fill and a leak', 'the world mode\'s Fill rail on the yard: two dug hollows, the farther one filled with fog by a click and a drag of the level (the fog drawn in it), the nearer breached by a trench so its fill is refused and its leak marked in red; the level ring, the Fill panel with its fog view switch, the status line'),
   screen('E9', 'dressing-card', 'The Dressing card beside a meadow', 'the yard with the Basic Kit\'s Meadow grown on its grass (grass clumps, flowers, none against the house) and the grass material\'s Inspector beside it: the voxel section\'s Dressing card naming Meadow, who shares it, its species list with the first entry\'s fields and conditions open; the plants\' size against the house\'s door'),
+  screen('E10', 'fog-body', 'A fog body laid by a drag', 'the yard after a real pointer drag on the world mode\'s Fill rail with the Fog body tool, from a dug hollow\'s floor to the grass beyond it: the box\'s mist filling the hollow and lying on the ground round it, thinning toward the box\'s sides and top; the mode closed and the body selected, the Inspector\'s fog body section (size, fog, density, fade) beside the view'),
 ]);
 
 /** What is wrong with a picture list (empty: nothing): ids unique, every entry has its title and its line, every camera and screen known. */

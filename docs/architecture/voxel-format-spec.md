@@ -806,9 +806,10 @@ voxels), so there is no upgrade step. The undo record, its budget and the answer
     metres for the world grid, the grid's own frame for a structure's), as a water body's leaks. The message
     names the first four.
   - **It follows nothing.** A flood is a stroke: its cells are ordinary voxels afterwards, and a later edit of
-    the ground does not move them (a lake that follows the ground is a water body, F6). A stroke inside a water
-    body's reach is followed by that body as any stroke is: a drain of a body's water is written again by
-    the body in the same stroke.
+    the ground does not move them (a lake that follows the ground is a water body, F6; fog that follows it, of
+    any width, a fog body, G8). A stroke inside a water body's reach is followed by that body as any stroke is:
+    a drain of a body's water is written again by the body in the same stroke; a stroke inside a fog body's box
+    likewise by the fog body.
   - **Feeds.** Each cell's change is decided on its own (§2.2): a gas flood answers the gas part alone, a liquid
     flood the liquid part, a drain the parts of the media it took.
 - **`smooth` and `flatten`** are brush modes: the brush's shapes, dabs and coverage as above. They move what is

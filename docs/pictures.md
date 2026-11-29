@@ -27,7 +27,7 @@ one line of what to look for.
   the meadow from 2.4 m up with the road across it, L26 the pond's reeds from 8.5 m off. Their run's own JSON
   (`<pack>.raw/cover/light-shots.json`) holds the cover as the page's cover path holds it (species, sets, points)
   and the count of clumps and triangles the view drew.
-- **E1–E9, editor screens**, 1600 × 900: the editor with a scene, structure mode, a water body, a spline road (a
+- **E1–E10, editor screens**, 1600 × 900: the editor with a scene, structure mode, a water body, a spline road (a
   fresh backend's made yard), the voxel world page and Play with the Profiler (staging's town), and the world mode
   (E7, on the yard: a hill raised, smoothed and painted there by the strokes the mode's brush sends, then one
   Add stroke dragged with the real pointer; the view before that drag is kept beside it in the raw folder as
@@ -43,7 +43,11 @@ one line of what to look for.
   pointer: the grass's density typed lower on the card, the material's dressing cleared in the card's picker and
   picked again, and the world mode's Rules rail reading a point of the meadow, kept in the raw folder as
   `screen-dressing-card-rules.png`; the facts say what the Scene view's cover did at each step and what the
-  rail listed). E7, E8 and E9 each open the editor anew (a browser context of their own), so each frames its view
+  rail listed), and a fog body (E10, after E9: a third hollow dug by a command, the mist made if the project has
+  none; then with the real pointer on the Fill rail, the Fog body tool, its height, density and fade typed into the
+  panel, one drag from the hollow's floor to the grass beyond it, which is one `createEntity` of the body; the mode
+  closed and the body selected, its Inspector section beside the view. The facts hold the drag's cells, the
+  answer, the record as stored and the Scene view's gas as drawn). E7, E8, E9 and E10 each open the editor anew (a browser context of their own), so each frames its view
   from the editor's opening view whichever screens were taken before it; E1–E4 share one page, each framed from
   the one before.
 
@@ -52,7 +56,7 @@ texture level loading and the light volume settled (world pictures); the Scene v
 with no frame wanted, the page's `settle`, or Play's counts still and the light volume settled (screens). A
 picture that does not settle in time is kept as `<id>-…-UNSETTLED.png` and listed "did not settle: <what>".
 
-Changing the list: add an entry (a new id, never a reused one), keep it about 30 pictures (the owner's default; 35 with 47b.7's two, 47b.9's two and 47b.10's one),
+Changing the list: add an entry (a new id, never a reused one), keep it about 30 pictures (the owner's default; 36 with 47b.7's two, 47b.9's two, 47b.10's one and 47b.13's one),
 and say in the phase's results what was added or dropped.
 
 ## Running it

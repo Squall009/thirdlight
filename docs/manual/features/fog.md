@@ -3,8 +3,9 @@
 Fog, mist and smoke are **voxels**, like ground and water: cells whose role
 is `gas`. A gas cell holds a material (which fog it is) and a **density** in
 16 steps (0 none, 15 the material's full density). It is painted with the
-voxel brush and filled to a level in the [world editor](world-editor.md),
-or written with the same `editVoxels` commands over the API. A cell is
+voxel brush, filled to a level in a hollow, or held as a box by a **fog
+body** in the [world editor](world-editor.md), or written with the same
+commands over the API. A cell is
 ground, water or gas, never two.
 
 What a voxel world is: [Voxel worlds](voxel-worlds.md).
@@ -60,7 +61,45 @@ A leak is refused with `flood_leaks`, and the error's `leaks` lists the
 places in metres. To drain, send the same with
 `"value": {"material": 0, "role": 0}` and no `fade`. One fill reaches about
 60 m from its seed at most, and a fill that meets its reach is refused as a
-leak: an open hollow wider than about 120 m cannot be filled yet (D850).
+leak: a fill is for small, closed hollows. For a valley, a moor or any open
+ground, lay a fog body.
+
+## A fog body: a box of fog
+
+A fog body is an object whose fog the editor writes: a **box** standing on
+the object's position (its bottom centre), axis-aligned, with a **fog** (a
+gas material), a **density** (1 to 15) and a **fade** in metres. Its fog
+fills every open cell inside the box (air, or its own fog), never ground,
+walls, doorways, water or another fog. The density thins toward the box's
+four sides and its top over the fade (a cell `d` metres from the nearest of
+them takes density × d / fade, rounded; 0 is a hard box). The bottom is not
+faded: fog lies on the ground. It has no reach and never leaks, so a bank of
+any width is one body.
+
+It **follows the ground**: dig inside the box and the hole fills with fog in
+the same undo step; raise ground there and it holds none. Moving the object,
+changing its size, fog, density or fade, or deleting it writes the fog
+again (or takes it away) as part of that one step. Two bodies over a cell:
+the denser wins. Fog of the body's own material painted inside its box is
+the body's: it is written over.
+
+**In the editor**: the world editor's **Fill** rail, **Fog body** (B). Set
+the **Height**, **Density** and **Fade** on the panel, then drag on the
+ground from one corner of the box to the other; the box is drawn while you
+drag and stands on the lower of the two ends. The Inspector's **Fog body**
+section edits it afterwards. The details: [Fill](world-editor.md#fill).
+
+**Through the API**: a [`fogBody`](../reference/components-rendering-2.md#component-fogBody)
+component on a root object of the world's scene:
+
+```json
+{"op": "createEntity", "args": {"sceneId": "scene-main", "kind": "group", "name": "Moor fog",
+  "transform": {"position": [0, 0, 0]},
+  "components": {"fogBody": {"world": "yard", "size": [240, 4, 180],
+    "material": 31, "density": 9, "fade": 2}}}}
+```
+
+An export ships the fog's voxels, never the record.
 
 ## Painting fog
 
@@ -131,8 +170,8 @@ Density), so fog too thin to see can be found and erased.
   against a wall) looks as thick as the view behind it is far, and shows
   the cells it is made of. Fog reads best in or against something.
 - **A fill does not follow the ground.** Dig the bank away later and the
-  fog stays where it was. Fill again, or drain first. (A lake does follow:
-  it is a water body.)
+  fog stays where it was. Fill again, or drain first. (A fog body does
+  follow, as a lake does: it is a water body.)
 - Fog does not block light, walkers or collisions, and nothing grows or
   stops growing because of it.
 
@@ -145,6 +184,8 @@ reads one cell (role 10 is gas; its shape is the density).
 
 ## Which to use
 
-Use the editor: a bank is judged by eye, and the level gesture shows where
-it will lie. Use the API to place fog from data (every hollow of a
-generated map), sending a `flood` a hollow.
+Use the editor: a bank is judged by eye, and the level gesture and the
+fog body's box show where it will lie. A fog body for a bank that should
+follow later ground edits or is wider than a fill reaches; a fill for a
+small closed hollow; the brush for touches. Use the API to place fog from
+data, a `fogBody` a bank.

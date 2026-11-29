@@ -319,7 +319,7 @@ function FillColumn(view: SceneModeView): JSX.Element {
   return (
     <div className="tl-world-mode" aria-label="world fill tools">
       <Section title="Tool">
-        <ToolGrid tools={FILL_TOOLS} active={state.fill} onPick={(id) => set({ fill: id as FillKind })} aria="world fill tool" cols={2} disabled={world === null} />
+        <ToolGrid tools={FILL_TOOLS} active={state.fill} onPick={(id) => set({ fill: id as FillKind })} aria="world fill tool" cols={3} disabled={world === null} />
       </Section>
       {gasPicked && <MaterialPalette view={view} palette={gas} picked={pickedEntry(gas, state.gas)} onPick={(id) => set({ gas: id })} title="Fog" aria="gas voxel materials" empty={<MakeMedium view={view} use="gas" />} />}
       {state.fill === 'water' && <MaterialPalette view={view} palette={liquid} picked={pickedEntry(liquid, state.liquid)} onPick={(id) => set({ liquid: id })} title="Liquid" aria="liquid voxel materials" empty={<MakeMedium view={view} use="liquid" />} />}

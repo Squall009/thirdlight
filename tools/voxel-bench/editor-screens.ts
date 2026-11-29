@@ -408,9 +408,14 @@ type ViewPoint = { x: number; y: number };
  * a few dozen pixels high behind its near bank, so the rows are close).
  */
 async function floorPoints(page: Page, hollows: readonly { z0: number; z1: number }[]): Promise<(ViewPoint | null)[]> {
-  const box = (await page.locator('canvas.tl-viewport').boundingBox())!;
-  const found: (ViewPoint | null)[] = hollows.map(() => null);
   const inFloor = (c: readonly number[], h: { z0: number; z1: number }): boolean => c[1] === HOLLOW.floor && c[0]! >= HOLLOW.x0 + 1 && c[0]! <= HOLLOW.x1 - 1 && c[2]! >= h.z0 + 1 && c[2]! <= h.z1 - 1;
+  return pointsWhere(page, hollows.map((h) => (c: readonly number[]) => inFloor(c, h)));
+}
+
+/** Where the pointer is over a cell of the world each test takes (the view's left three quarters, scanned row by row until every test has a point). */
+async function pointsWhere(page: Page, tests: readonly ((cell: readonly number[]) => boolean)[]): Promise<(ViewPoint | null)[]> {
+  const box = (await page.locator('canvas.tl-viewport').boundingBox())!;
+  const found: (ViewPoint | null)[] = tests.map(() => null);
   for (let fy = 0.2; fy <= 0.9 && found.includes(null); fy += 0.025) {
     for (let fx = 0.1; fx <= 0.76 && found.includes(null); fx += 0.025) {
       const p = { x: Math.round(box.x + box.width * fx), y: Math.round(box.y + box.height * fy) };
@@ -424,8 +429,8 @@ async function floorPoints(page: Page, hollows: readonly { z0: number; z1: numbe
         await page.waitForTimeout(15);
       }
       if (hover?.mine !== true) continue;
-      hollows.forEach((h, i) => {
-        if (found[i] === null && inFloor(hover!.cell, h)) found[i] = p;
+      tests.forEach((t, i) => {
+        if (found[i] === null && t(hover!.cell)) found[i] = p;
       });
     }
   }
@@ -503,6 +508,86 @@ async function fogStroke(page: Page, mode: ReturnType<Page['getByRole']>, from: 
     return last !== null && last.stroke === 'fog' && last.ok != null ? null : 'the fog stroke not answered';
   }, 30_000);
   return { dragged: true, from, toX: from.x + 96, answered: answered.ok, last: (await brushStamp(page))?.last ?? null };
+}
+
+/** A mode's tool tile by its label exactly (Fog is not Fog body). */
+const toolTile = (mode: Locator, label: string): Locator => mode.locator('button.tl-tool').filter({ has: mode.page().locator('span', { hasText: new RegExp(`^${label}$`) }) });
+
+/**
+ * The fog body's hollow in the yard's open side (cells; the ground's top is y = 0): 6 m square and 2 m deep, clear
+ * of the house, the hill, the lake and the Fill rail's hollows; the drag runs from its floor to the grass beyond.
+ */
+const FOG_HOLLOW = Object.freeze({ x0: -40, x1: -29, z0: 8, z1: 19, floor: -5, beyond: { x0: -22, x1: -18, z0: 25, z1: 29 } });
+const FOG_BODY = Object.freeze({ heightM: 3, fadeM: 1.5, density: 10 });
+
+/** The fog body's hollow dug, a mist material made if the project has none, and a curve over the box to be that the view is framed on. */
+async function makeFogHollow(be: E2EBackend): Promise<{ view: string | null }> {
+  // The Fill rail's screen may have made the mist already.
+  await be.command({ op: 'setMaterial', projectId: be.projectId, args: { material: { materialId: 'mat-mist', name: 'Mist', shader: 'standard', params: { color: '#dfe6ea' }, textures: {}, voxel: { id: YARD_MAT.mist, use: 'gas', gas: { color: '#dfe6ea' } } } } });
+  const h = FOG_HOLLOW;
+  const r = await be.command({ op: 'editVoxels', projectId: be.projectId, args: { world: YARD, command: { v: 2, grid: 0, kind: 'fill', min: [h.x0, h.floor + 1, h.z0], max: [h.x1, -1, h.z1], mode: 'dig' } } });
+  if (r['ok'] !== true) throw new Error(`the fog body's hollow: ${JSON.stringify(r).slice(0, 300)}`);
+  const view = await mustCommand(be, 'createEntity', { sceneId: 'scene-main', parentId: null, kind: 'group', name: 'Fog view', transform: { position: [-14, 0, 9] }, components: { spline: { points: [{ at: [-8, 0, -5] }, { at: [0, 3, 0] }, { at: [8, 0, 5] }], width: 10 } } }, { clientId: 'pictures' }).then((x) => String(x['createdId']), () => null);
+  return { view };
+}
+
+/**
+ * The fog body laid with the real pointer on the Fill rail (the Mist picked, the Fog body tool, its height, density
+ * and fade typed into the panel): pressed on the hollow's floor, dragged in steps to the grass beyond, released:
+ * one createEntity. Told, never asserted: where it pressed and released, the answer, the object made.
+ */
+async function fogBodyDrag(page: Page, mode: Locator): Promise<Record<string, unknown>> {
+  const rail = mode.getByRole('tab', { name: /Fill/ });
+  const tile = toolTile(mode, 'Fog body');
+  const mist = mode.getByRole('radio', { name: 'voxel material Mist', exact: true });
+  const armed = await until(page, async () => {
+    if ((await rail.getAttribute('aria-selected')) !== 'true') {
+      await rail.click();
+      return 'the Fill rail not shown';
+    }
+    if ((await tile.getAttribute('aria-pressed')) !== 'true') {
+      await tile.click();
+      return 'the Fog body tool not armed';
+    }
+    if ((await mist.getAttribute('aria-checked')) !== 'true') {
+      await mist.click();
+      return 'the Mist not picked';
+    }
+    const stamp = await brushStamp(page);
+    return stamp?.navigate === false && stamp.fill?.kind === 'fogBody' ? null : 'the fog body not armed in the Scene view';
+  }, 30_000);
+  if (!armed.ok) return { dragged: false, why: armed.what };
+  const typed: Record<string, string | null> = {};
+  for (const [aria, v] of [['world fog body height', FOG_BODY.heightM], ['world fog body density', FOG_BODY.density], ['world fill fade', FOG_BODY.fadeM]] as const) {
+    const field = mode.getByLabel(aria, { exact: true });
+    await field.fill(String(v));
+    await field.press('Enter');
+    typed[aria] = await field.inputValue().catch(() => null);
+  }
+  const h = FOG_HOLLOW;
+  const [from, to] = await pointsWhere(page, [
+    (c) => c[1] === h.floor && c[0]! >= h.x0 + 1 && c[0]! <= h.x0 + 3 && c[2]! >= h.z0 + 1 && c[2]! <= h.z0 + 3,
+    (c) => c[1] === -1 && c[0]! >= h.beyond.x0 && c[0]! <= h.beyond.x1 && c[2]! >= h.beyond.z0 && c[2]! <= h.beyond.z1,
+  ]);
+  if (from == null || to == null) return { dragged: false, typed, why: `no point of the view over the ${from == null ? 'hollow\'s floor corner' : 'grass beyond'}` };
+  await page.mouse.move(from.x - 3, from.y);
+  await page.mouse.move(from.x, from.y);
+  await until(page, async () => ((await brushStamp(page))?.hover?.mine === true ? null : 'the pointer not over the world'), 3000);
+  const pressCell = (await brushStamp(page))?.hover?.cell ?? null;
+  await page.mouse.down();
+  await until(page, async () => ((await brushStamp(page))?.fill?.gesture != null ? null : 'the press not taken'), 3000);
+  for (let i = 1; i <= 16; i++) {
+    await page.mouse.move(from.x + ((to.x - from.x) * i) / 16, from.y + ((to.y - from.y) * i) / 16);
+    await page.waitForTimeout(40);
+  }
+  const releaseCell = (await brushStamp(page))?.hover?.cell ?? null;
+  await page.mouse.up();
+  const answered = await until(page, async () => {
+    const last = (await brushStamp(page))?.fill?.last ?? null;
+    return last !== null && last.fill === 'fogBody' && last.ok != null ? null : 'the fog body\'s createEntity not answered';
+  }, 30_000);
+  const last = ((await brushStamp(page))?.fill?.last ?? null) as Record<string, unknown> | null;
+  return { dragged: true, typed, from, to, pressCell, releaseCell, answered: answered.ok, last, created: last?.['created'] ?? null };
 }
 
 async function editorOpen(page: Page, url: string): Promise<Wait> {
@@ -646,7 +731,7 @@ export async function yardScreens(browser: Browser, want: readonly ScreenName[],
       await select(page, ids['yard']!);
       await page.locator('[data-tl-inspector]').getByRole('button', { name: 'Edit world', exact: true }).click();
       const mode = page.getByRole('region', { name: 'edit mode', exact: true });
-      const tile = mode.locator('button.tl-tool', { hasText: 'Fog' });
+      const tile = toolTile(mode, 'Fog');
       const revision = async (): Promise<number | null> => (await sceneVoxels(page))?.states[YARD]?.revision ?? null;
       const armed = await until(page, async () => {
         if ((await mode.getAttribute('data-edit-mode')) !== 'world') return 'world mode not open';
@@ -740,11 +825,41 @@ export async function yardScreens(browser: Browser, want: readonly ScreenName[],
       f['cardDriven'] = shown.ok ? await driveCard(page).catch((e: unknown) => ({ driven: false, why: String(e).slice(0, 300) })) : { driven: false, why: 'the card was not shown' };
       f['rules'] = await rulesRead(page, ids['yard']!, files('dressing-card').replace(/\.png$/, '-rules.png')).catch((e: unknown) => ({ read: false, why: String(e).slice(0, 300) }));
     }
+    if (want.includes('fog-body')) out.set('fog-body', await fogBodyScreen(await open(), be, ids, idOf('fog-body'), files('fog-body'), facts));
     await (context as BrowserContext | null)?.close();
   } finally {
     await be.stop();
   }
   return out;
+}
+
+/**
+ * The fog body's screen, after the yard's others on a page of its own: the box laid by a real drag on the Fill rail
+ * from a hollow's floor to the grass beyond, the mode closed, the body selected: its fog in the view (thinning toward
+ * the box's sides and top) and the Inspector's fog body section beside it.
+ */
+async function fogBodyScreen(page: Page, be: E2EBackend, ids: Record<string, string>, id: string, file: string, facts: (screen: string, extra?: Record<string, unknown>) => Record<string, unknown>): Promise<PictureResult> {
+  const revision = async (): Promise<number | null> => (await sceneVoxels(page))?.states[YARD]?.revision ?? null;
+  const made = await makeFogHollow(be);
+  await select(page, made.view ?? ids['lane']!);
+  await frame(page, made.view !== null ? 3 : 8);
+  await select(page, ids['yard']!);
+  await page.locator('[data-tl-inspector]').getByRole('button', { name: 'Edit world', exact: true }).click();
+  const mode = page.getByRole('region', { name: 'edit mode', exact: true });
+  const opened = await until(page, async () => ((await mode.getAttribute('data-edit-mode')) === 'world' ? sceneSettled(page) : 'world mode not open'));
+  const before = await revision();
+  const drag = opened.ok ? await fogBodyDrag(page, mode) : { dragged: false, why: opened.what };
+  if (drag['answered'] === true) await until(page, async () => ((await revision()) !== before ? null : 'the view\'s world still at the revision before the fog body'), 30_000);
+  await mode.getByRole('button', { name: /^Done/ }).click().catch(() => undefined);
+  const created = typeof drag['created'] === 'string' ? drag['created'] : null;
+  if (created !== null) await select(page, created);
+  const section = page.locator('[aria-label="fog body settings"]');
+  await section.scrollIntoViewIfNeeded().catch(() => undefined);
+  const w = await until(page, async () => ((await section.count()) === 0 ? 'the fog body section not in the Inspector' : sceneSettled(page)));
+  const stored = created === null ? null : ((await be.command({ op: 'queryEntity', projectId: be.projectId, args: { entityId: created } }))['entity'] as { components?: Record<string, unknown> } | undefined)?.components ?? null;
+  const gasDrawn = (await sceneVoxels(page))?.worlds[YARD]?.gas ?? null;
+  const wait: Wait = !opened.ok ? opened : w;
+  return shoot(page, file, wait, facts('fog-body', { fogBody: drag, stored: stored === null ? null : { transform: stored['transform'] ?? null, fogBody: stored['fogBody'] ?? null }, gasDrawn, revisionBefore: before, revisionAfter: await revision() }), id, 'the fog body laid by a drag on the Fill rail, the mode closed, the body selected with its Inspector section, the Scene view settled');
 }
 
 /** Staging's town: where its pictures look from (the town's middle, metres; cells are 0.5 m). */

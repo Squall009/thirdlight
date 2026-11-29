@@ -165,7 +165,7 @@ D829; the Rules rail's "why not"; the fog smooth-density brush.
 | 47b.10 | done 2026-11-27: the Dressing card on a material (pick, create, clear; species and the ten conditions, each edit the dressing's command), the world mode's Rules rail with "why not" built (the rules' own answer at the cursor), four starter cover plants and the dressings Meadow, Shore, Gravel in the Basic Kit, manual pages. E9, L25, L26 read. D847, D848. Results §9 |
 | 47b.11 | done 2026-11-27: review (nothing stored beyond G1–G6; D849–D851); one phase run, 2,287 s: unit and boot green, RED on pictures (33 of 35: E8 the script's, fixed and retaken; L3 the cave, D852, open); 35 pictures read, 30 with something wrong; test time 87.5 min of 75; `acceptance-47b.md` published, five questions. 47p not begun |
 | 47b.12 | done 2026-11-29: edit command v3's gas brush (G7): `gas` writes a gas into open cells at density × coverage, never lowering; `degas` lowers gas cells of any gas, to air at none; the gas part alone. The fog brush sends them: one brush command a stroke, by the rim, no cell read, no 8 m cap. D838, D840 fixed. E8 read. Built after the phase run: tried by hand after the merge. Results §9 |
-| 47b.13 | not started (G8 approved by the owner 2026-11-29) |
+| 47b.13 | done 2026-11-29: the `fogBody` component (G8); the backend writes its box's open cells a chunk at a time as a `writeFog` stroke in the scene edit's step, again after strokes in its box; no reach, no stroke budget (220 m tested). The Fill rail's Fog body drag, the Inspector's section. D850 fixed. E10 read. Built after the phase run: tried by hand after the merge. Results §9 |
 
 ## 7. How this phase is run
 
@@ -716,6 +716,48 @@ D829; the Rules rail's "why not"; the fog smooth-density brush.
      slider for Erase. An Erase over no fog is sent and answered `no_change` (the editor no longer knows the cells
      before it sends). The `cells` worker message, `fogCells`, `fogCellsCommand`, `dabsBox`, `gasValue`,
      `CELL_NOT_LOADED`, `FOG_BRUSH` and `FOG_BRUSH_BOUNDS` went: nothing else used them.
+
+- **2026-11-29 — 47b.13, defaults chosen, owner to confirm** (item agent; the lead's defaults built as given, the
+  rest where the code had to choose):
+  1. **The box** is axis-aligned on the world grid and stands on the object's position (its bottom centre); the
+     object's rotation and scale are not read. A cell is inside when its middle is (`[min, max)` each way).
+  2. **Fade**: a cell's density is round(density × min(1, d / fade)), d the metres from its middle to the nearest
+     of the four sides and the top; the bottom is not faded; a cell that rounds to none is air; fade 0 is a hard
+     box. `fade` may be left out (1 m); the other four fields are required. Nothing else is stored.
+  3. **Which cells**: inside the box, air and the gas of a body whose box holds the cell (the gas brush's rule:
+     never another gas, a liquid, an opening, ground or built cells), and not a cell a structure's wall stands
+     over (read as the water's fill reads the world: its structure stamps). **A body owns its gas material's cells
+     in its box**: a rewrite clears that gas in the boxes the changed bodies left, then writes; fog of the same
+     material painted inside a body's box is the body's and written over (an erase there is written back by the
+     body's follow-up). Another gas painted there stays. The world is read to its cell bounds, past the listed
+     region files (as a flood's edge), so fog over open ground makes the region files it needs.
+  4. **Two bodies over a cell**: the denser wins, never a sum; as dense, the cell's own gas stays, else the lower
+     material id.
+  5. **Undo is the water bodies' way, checked**: water bodies do not write again from the record on an undo; the
+     command's `writeWater` stroke keeps a chunk record on the world's undo store, attached to the scene edit's
+     step. A fog body's `writeFog` stroke is the same, so undo and redo put back the bytes (tested to the files'
+     hashes), and nothing is held between steps (each cell follows from the records and itself).
+  6. **Order and follow-ups**: a command writes ground, buildings, splines, water, then fog (`writeFog` after
+     `writeWater`); the bodies it left alone are written again where its structures', splines' and water's cells
+     meet their boxes. A stroke is followed by the water, then by every fog body whose box the stroke's box or the
+     water's written box meets, in the same stroke. A stroke's answer carries the fog it wrote in its `water` side
+     (box, parts, chunks: the media written after the edit), so the view's refresh and an undo's answer need no
+     new field; `water.bodies` stays the water bodies' reports. A fog body reports nothing (it has no breach): the
+     Inspector shows no cell count.
+  7. **The world grid only**; the gas part alone is fed (the narrowed feed: tested, a body's write answers
+     `DERIVED_PART.gas`). No work bound of a stroke and no count cap: a box is bound only by the world.
+  8. **The editor**: the Fill rail's **Fog body** (B) takes the gas palette, a Height (4 m to start), the fog
+     brush's Density (one slider for both) and the fill's Fade. The footprint runs from the cell pressed to the cell
+     under the pointer at the release, both whole; the box stands on the lower of the two ends (press in a hollow,
+     release on the ground beyond: the hollow and the ground round it), drawn as its twelve edges while dragging;
+     a drag under 1 m both ways lays nothing; the mode stays open. The Inspector's section: width, height, depth,
+     the gas (a picker of the project's gases), density, fade, each edit one `setComponent` of the whole value.
+     No box handle in the Scene view (the descriptor's `box3` handle is centred on the object; the box stands on
+     its bottom): a line for after the merge.
+  9. **Shared with water bodies, their tests unchanged and green**: the scene reader (`sceneObjectsWith`, which
+     `sceneWaterBodies` now uses), the world reader (`waterFillWorld`, with a `listedOnly` flag defaulting to the
+     water's reading), the step's write collector (`StepWrites`, exported), the scene-names-its-world check
+     (`sceneNamesWorld`) and the structure boxes a command moved (one method for both). No code path copied.
 
 ## 9. Results
 
@@ -2049,6 +2091,87 @@ Built after 47b's phase run: tried by hand after the merge. Work folder `~/.cach
   release's wait on a 20–32 m brush was not measured); fog painted under thin ground or into a cave below the
   pointer (the ball reaches every open cell it covers; seen only in the HTTP test's made world); WebGL 2 not
   looked at.
+
+### 47b.13
+
+Built after 47b's phase run: tried by hand after the merge. Work folder `~/.cache/thirdlight-phase47b/work/47b.13/`.
+
+- **What exists.** The `fogBody` component (G8; project-model `fog-body.ts`, its descriptor, the scene validator's
+  check that it stands at the scene's root, canonical field by field, out of prefabs and scripts; spec text in
+  `format-versions.md`'s project schema row and `voxel-format-spec.md`'s flood). The writer, one pure function a
+  chunk at a time (`@thirdlight/voxel` `fog/body.ts`: `fogChunkWrites`, `fogRegions`, `fogDensityAt`). The
+  backend: workspace `voxel-fog.ts` (`rewriteFog`, `followFog`) and `fog-commands.ts` (`writeFogChanges`), a
+  `writeFog` op on the world's line of strokes after the water's in a command's step (`structure-commands.ts`),
+  and the stroke path's follow-up after the water's (`voxel-worlds.ts`), its cells in the answer's `water` side.
+  The editor: the Fill rail's **Fog body** (B) tool (`session/world-mode.ts`, `session/voxel-fill.ts`
+  `fogBodyCreate`, the gesture's drag and box lines in `viewport/voxel-fill-gesture.ts`, the panel's Height,
+  Density and Fade), the Inspector's section (`ui/fog/FogBodyFields.tsx`, `useFogBodyTools.ts`); `tl_command`'s
+  text; manual (fog page: *A fog body*; world editor page: Fill and the API table), reference pages generated;
+  `voxel-engine.md` §2 and §6 rows 5 and 8. D850 moved to `audit-closed.md`, fixed. Nothing stored beyond G8.
+- **Tests** (unit; no browser test, no pixel or time bound). `voxel/src/fog/body.test.ts` (9, made worlds written a
+  chunk at a time): a box over a hollow and open ground with a wall, an opening, water, another gas and thin fog of
+  its own gas in the hollow (every cell against the fade worked out in the test; the special cells untouched; the
+  bottom unfaded; written again: nothing changes); a hard box; a 240 × 210 m box (806,400 cells, 224 chunks); a
+  move and a resize (old cells gone, another gas kept); a ground edit (raised ground holds none, a pit under the
+  bottom stays open) and a pit dug inside the box filled; two bodies (the denser wins, never a sum; one removed,
+  the other takes its cells back); deletion back to the first state; a structure's stop cell and the world's edge.
+  `project-model/src/fog-body.test.ts` (5): kept field by field in canonical order (fade default 1 m, 0 kept), a
+  canonical form that drops what G8 does not name, refusals by pointer (a rotation, a reach, a colour, a level
+  among them), at the root, out of prefabs and scripts, bodies read back. `tests/integration/voxel-world/
+  voxel-fog.test.ts` (6, a real backend over HTTP in Node): the world mode's own createEntity args make a body
+  (one `writeFog` stroke, the gas part alone, every gas cell equal to the box worked out in the test, ground,
+  wall, water and the other gas hashed unchanged; undo and redo to the files' hashes); a `setComponent` resize and
+  a move (old cells gone; two undos to the first bytes); a dig in the box filled and ground raised over the fog
+  holding none in the same strokes (two undos back); a 220 × 210 m body (369,600 cells in 196 chunks, about
+  0.26 s for the command, undone whole); deleted and undone; the export ships the region files with the fog and
+  no `fogBody` in any file but the engine's code. `editor/src/viewport/voxel-fill-tool.test.ts` (1 added: a drag
+  is one createEntity of the box the drag laid, its twelve edges drawn at the two heights while dragging, no
+  stroke, a click lays nothing, no gas refused at the press); `session/voxel-fill.test.ts` (1 added and the
+  arming: the footprint whole cells, on the lower end, a 240 m drag one body).
+- **Broken on purpose, each once, then restored** (13): a cell written whatever gas it holds → 2 writer and 5 HTTP
+  tests red; the fade ignored → 2 writer and 4 HTTP tests; the bottom faded too → 3 writer and 4 HTTP; two
+  bodies summed → the overlap test; the left box not cleared → 3 writer and 3 HTTP; the stroke not followed → the
+  HTTP stroke test (and two after it); the world read only to the listed region files → 5 HTTP tests; a field
+  kept by the canonical form → 2 model tests; an unknown field not refused → 1; the footprint not snapped → the
+  tool test and the session test; the box on the press end → the session test; the fog body sent down the flood
+  path → the tool test. **Two were green at first and were fixed**: the record left in the export (the test read
+  the manifest and `content/` only; scenes ship in `scene.json` and `scenes/`: it now reads every file but `js/`,
+  red when broken) and the box on the press end (the case had the press as the lower end; now the release is).
+  The writer's own "air or gas" check removed stays green: the ownership test (a cell's gas must be a covering
+  body's) already keeps ground, water and walls out; the check stays as the first, cheap exit.
+- **Picture E10** (new, `tools/voxel-bench/picture-list.ts` and `editor-screens.ts`'s `fogBodyScreen`;
+  `pictures --only E1,E2,E3,E4,E7,E8,E9,E10`, capped scope, 79 s a take, two takes, 8 of 8 settled):
+  `47b.13/pictures/E10-fog-body.png`. The real pointer on the Fill rail: the Fog body tool, Height 3, Density 10,
+  Fade 1.5 typed into the panel, a drag from the hollow's floor cell (−39, −5, 12) to the grass at (−22, −1, 25),
+  answered by one createEntity; stored `size [9, 3, 7.5]` at (−15, −2, 9.25), the view's world at a new revision,
+  694 gas triangles drawn. **Sees**: the mode closed, the Fog object selected in the Hierarchy, the Inspector's
+  FOG BODY section (Width 9, Height 3, Depth 7.5, Fog Mist · 31, Density 10, Fade 1.5, its hint); in the Scene
+  view a pale see-through slab of mist on the meadow beside the hill, the hollow inside it lighter (more fog in
+  it), the grass and flowers showing through the thinner part over the ground, the box's rim fainter than its
+  middle. **Wrong**: it still reads as a box (straight sides, a flat top, square corners); the hollow's banks are
+  hard to make out through it; the fade's grading is not readable in the plain look at this distance (no density
+  view was taken for it); the selection gizmo sits on the hollow's floor in the middle of the fog. Problems shows
+  2 (not read). Sure: high for what is in view; the look is 47b.7's plain draw. **E8**: take 1 had the Fill
+  panel's tool grid in two columns, which scrolled the armed Fog tile out of view (worse); back to three columns,
+  take 2 shows Navigate, Fog (armed), Drain / Water, Fog body and the reach text pointing to the fog body,
+  otherwise as 47b.12's. E9 unchanged in its facts (not opened).
+- **Gate calls:** the generators (`gen-reference` wrote the reference, re-splitting the project-model limits pages;
+  the two behaviour generators changed nothing), `npm run build` (24 s), `npm run lint` (98 s), then
+  `tools/gate.sh check` once: RED in 271 s (build 26 s, lint 11 s, unit 207 s: 989 files passed, 1 failed,
+  `tools/manual-links.test.mjs`: two manual links to the texture budget's anchor, which the generator's re-split
+  moved from `limits-project-model-2.md` to `-3.md`; boot 5 passed, 27 s). Fixed (the two links), then
+  `tools/gate.sh check --failed` once: RED in 30 s by its rule, the file passing alone (5 of 5): the rule calls a
+  failed file whose own text and code are unchanged order-dependent, and does not see that the docs it reads
+  changed. No further call. Earlier, by hand: `npm run build` four times (82, 82, 85 s; 24 s), unit files of the
+  touched packages, the 13 breaks (about 4 min).
+- **Unverified:** the drag and the Inspector's fields with the owner's pointer (only the picture's scripted
+  pointer); a fog body in Play and an export opened in a browser; Ctrl+Z in the editor after a fog body; how a
+  wide box feels to make and to change (a 220 m body's command took about 0.26 s in the HTTP test, the view's
+  re-derive not timed); a fog body beside a structure's walls in the editor (the stop cells are tested with a
+  made reader only); WebGL 2 not looked at.
+- **Left out, and why:** a box handle in the Scene view (the descriptor's `box3` handle is centred on its object;
+  the box stands on its bottom); a body turned with its object (not read, by the default); water bodies as boxes
+  (the owner's, after he has used the fog body).
 
 ## 10. The proposed plan's questions and how each stands
 

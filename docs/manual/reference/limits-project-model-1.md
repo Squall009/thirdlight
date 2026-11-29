@@ -295,6 +295,13 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 |---|---|---|
 | <a id="limit-event-cue-limits"></a>`EVENT_CUE_LIMITS` | `{"name":64}` | Engine limits: the name length (a signal name's). The table has as many rows as the game needs. |
 
+<a id="limits-project-model--fog-body"></a>
+## `fog-body.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-fog-body-fade-default-m"></a>`FOG_BODY_FADE_DEFAULT_M` | `1` | A body's fade when none is set (metres). |
+
 <a id="limits-project-model--frame-rate-cap"></a>
 ## `frame-rate-cap.ts`
 
@@ -328,11 +335,3 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-input-hold-min"></a>`INPUT_HOLD_MIN` | `0.05` | A binding's hold modifier — the binding counts only after it has been held this long (seconds): a hold instead of a tap. 0.05 s is about three frames at 60 Hz (shorter is indistinguishable from a tap); 10 s bounds a deliberate long hold. |
 | <a id="limit-input-settings-max-bytes"></a>`INPUT_SETTINGS_MAX_BYTES` | `65536` | The input settings' size: no count of actions, maps or glyphs, since a game with many abilities, hotbar slots or modes names as many as it needs. The settings are one value that one `setInput` writes whole, so they are bounded by the request's bytes, and a project file is held to the same bytes so every bound derived from them holds for what is on disk too. |
 | <a id="limit-max-input-bindings"></a>`MAX_INPUT_BINDINGS` | `8` |  |
-
-<a id="limits-project-model--instance-brush"></a>
-## `instance-brush.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-instance-brush-defaults"></a>`INSTANCE_BRUSH_DEFAULTS` | `{"radius":2,"density":1,"spacing":0.5,"scale":[0.8,1.2],"yaw":360,"align":0,"seed":1}` | A new brush's settings (the editor's starting point). |
-| <a id="limit-instance-brush-limits"></a>`INSTANCE_BRUSH_LIMITS` | `{"dabs":256,"samples":1536,"radius":{"min":0.05,"max":50},"density":{"min":0.001,"max":100},"spacing":{"min":0,"max":50},"scale":{"min":0.01,"max":100},"yaw":{"min":0,"max":360},"align":{"min":0,"max":1},"extent":100000}` | What one stroke may carry. `dabs` and `samples` keep a stroke (with its surface, three numbers per candidate) inside one command request; the rest are the fields' sane ranges. |

@@ -100,7 +100,8 @@ brush becomes the fog brush:
 
 ## Fill
 
-The Fill rail fills the open space joined to a point, up to a level.
+The Fill rail fills the open space joined to a point, up to a level, or lays
+a box of fog that follows the ground.
 
 - **Fog** (G): pick a gas, **press** on a point in a hollow and **drag up or
   down** to set the level, then release. The ring in the view shows the level;
@@ -131,12 +132,25 @@ The Fill rail fills the open space joined to a point, up to a level.
   Inspector after **Done** (see [water bodies](voxel-worlds.md)); where it
   leaks is marked as a fill's leak is. The editor stays open, so several can
   be made.
+- **Fog body** (B): pick a gas, set the box's **Height**, the **Density**
+  and the **Fade** on the panel, then **drag** on the ground from one corner
+  of the box to the other. The box is drawn while you drag; it stands on the
+  lower of the two ends (press in a hollow and release on the ground beyond
+  it to fog the hollow and the ground round it). The release makes a **fog
+  body**: an object whose fog fills the open cells in the box, thinning over
+  the fade toward its sides and top, and fills them again whenever the ground
+  in the box changes. It has no reach and never leaks: a valley or a moor is
+  one body. Its size, fog, density and fade are changed in the Inspector's
+  **Fog body** section after **Done**; move the object to move the box. A
+  click without a drag lays nothing. See [A fog body](fog.md#a-fog-body-a-box-of-fog).
 - When the project has no gas or no liquid material yet, the panel offers
   **Make a mist material** or **Make a water material**: a plain material
   with the next free voxel id, to change in its material editor.
 
 A fog fill is a stroke: it does not follow later ground edits (dig the bank
-away and the fog stays where it was). Fill again, or drain it first.
+away and the fog stays where it was). Fill again, or drain it first. One fill
+reaches about 60 m: it is for small hollows. For wide fog, or fog that should
+follow the ground, lay a fog body.
 
 ## How fog looks
 
@@ -214,8 +228,9 @@ cells, its `points` are x, y, z triples.
 | Flatten | `"mode": "flatten", "height": h` (the plane's height in cells) |
 | Paint | `"mode": "paint", "smooth": false, "voxel": {"material": 3, "wetness": 2}` (no `role`: every cell keeps what it is) |
 | Fog fill, Drain | a `flood`: [Fog](fog.md#filling-a-hollow) |
-| Fog brush | a `set`, a `dig` or a `smooth` of named cells: [Fog](fog.md#painting-fog) |
+| Fog brush | a `brush` with `"mode": "gas"`, `"degas"` or `"smooth"`: [Fog](fog.md#painting-fog) |
 | Water | `createEntity` of an object with `waterBody: {world, level, material}` at the point |
+| Fog body | `createEntity` of an object with `fogBody: {world, size, material, density, fade}` at the box's bottom centre: [Fog](fog.md#a-fog-body-a-box-of-fog) |
 | Road, Path, River | `createEntity` of an object with a `spline` whose `voxels` section is set |
 
 Each is wrapped as `{"op": "editVoxels", "args": {"world": "<world>",

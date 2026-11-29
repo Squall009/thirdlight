@@ -172,8 +172,8 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   command at the release); a wetness-only paint and a noise mask on the command (each a command field); a brush
   cursor that follows the ground's height; a menu or toolbar entry for the world mode.
 - From 47b.6: the brush mode that writes a gas into open cells at a density and erases gas only now exists
-  (47b.12: `gas` and `degas`, G7; D838 fixed); a fog
-  body that follows ground edits, as a water body does; a preview of what a fill would cover before the release;
+  (47b.12: `gas` and `degas`, G7; D838 fixed), and so does a fog body that follows ground edits (47b.13, G8);
+  a preview of what a fill would cover before the release;
   a starter voxel material set a kit can carry (voxel ids given when the kit is added).
 - From 47b.7: a far side for free-standing fog (D841: a second depth for the hull, or 51's march); a fog colour
   that follows the scene's light or exposure; a density view of a bank's inner cells; the fog's and the eye
@@ -194,6 +194,13 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   patch reads in the plain look as steps of pale cubes at its rim (the gas draw's faces between density levels);
   the fog brush's ball fills every open cell it covers, a cave under thin ground too (a footprint over the
   surface would keep it out).
+- 47b.13 the fog body: built after 47b's phase run: tried by hand after the merge. From it: a box handle for a fog
+  body in the Scene view (resize and move by its faces; today the Inspector's fields and the object's gizmo); a
+  fog body turned with its object (rotation is not read); a cell count or state in its Inspector section; whether
+  a body should own fog of its gas painted inside its box (today it does: an erase there is written back); the
+  water bodies' export test reads the manifest and `content/` only, while scenes ship in `scene.json` and
+  `scenes/` (it would not see a record shipped; found when the fog body's twin of it was broken on purpose); the
+  Fill panel's one Density slider shared by the fog brush and the fog body.
 
 Research inputs for 47–51: `docs/research/` (derived fields and shared tools, water, fog, vegetation, the
 duplication audit). Independent of the order, for an idle session: the liquid shader on today's river spline,
