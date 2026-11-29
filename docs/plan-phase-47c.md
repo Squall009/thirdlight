@@ -172,7 +172,7 @@ Each names its foundation (`voxel-engine.md` §6).
 | 47c.2 | done 2026-11-29: `queryVoxels` (MCP `tl_content_query target="voxels"`): worlds listed; cells and surfaces at points (structure first, overlay composed, surface fields), top heights (cap 1,024), plants by tile; backend's open worlds, new module `voxel-world-query.ts`. Guide `guides/voxel-world-agent.md`, its 26 steps run as written over MCP. 47c.1+2 check green (287 s). Results §9 |
 | 47c.3 | done 2026-11-29: the editor forwards each change of a world Play streams (bridge `tl.voxels.changed`; Play reports `tl.voxels.streams`); Play's ports read the named chunks and grids' chunks again (`RangeWorld.follow`, shared with the Scene view); a save reads re-reading bases from the files; Play's plants by tile in reach (`PlantTileReader`). D459 fixed, D864 opened. Results §9 |
 | 47c.4 | done 2026-11-29: edit command v4, `copy` (C2: box, to, turn, mirror, move, skipAir; one grid, source read first, index arithmetic, authored cells only, bodies follow, both boxes' chunks bound it, undo per chunk; `edit-copy.ts`); world mode Select rail (box, Ctrl+C/X/V ghost, R, M, one command a click), unverified in the real editor; MCP docs; spec C2. Results §9 |
-| 47c.5 | done 2026-11-29: Map (View menu, M): the Scene view's camera over the worlds' extent at 60°, planes round it, near ring let go (`VoxelStreamer.setMap`), far field from the camera; pan, zoom, a click or typed x, z jumps to the far nodes' ground; markers by kind, hover, select; plants by tile round the target. Town: 622 far nodes, 382 MiB. Picture E12. D865 opened. Results §9 |
+| 47c.5 | done 2026-11-29: Map (View menu, M): the Scene view's camera over the worlds' extent at 60°, planes round it, near ring let go (`VoxelStreamer.setMap`), far field from the camera; pan, zoom, a click or typed x, z jumps to the far nodes' ground; markers by kind, hover, select; plants by tile round the target. Town: 622 far nodes drawn. Picture E12. D865 opened. Results §9 |
 | 47c.6 | not started |
 | 47c.7 | not started |
 | 47c.8 | not started |
@@ -608,15 +608,18 @@ Each names its foundation (`voxel-engine.md` §6).
     target (never the whole world: the stand-in route refuses that), nothing before the adapter tells the reach,
     those left behind emptied, a change reads only held tiles, a world no longer drawn lets its tiles go.
 - **The town** (staging's `voxel-slice` world `far`, 8 km, 3,056 region files; editor at `?quality=low`, WebGPU,
-  1600 × 900, the display's 60 Hz cap; load 1.6 / 3.4 / 3.9; the second of two runs, the first's read the same):
-  - Map pose: camera (0, 9,843, 5,314) m, target (0, 640, 0), 10,627 m off, near 4,154 m, far 15,838 m; settled 4.8 s
-    after M (the far counts still for 3 s). **Far nodes drawn 622** (11,269 bricks, 4 draws), **GPU 400,860,709 B
-    (382.3 MiB: the low tier's 384 MiB budget)**; near chunks 0, the backend's open files untouched by the map. The
-    view at working height before it: 5,807 nodes, 95,722 bricks, 401,203,469 B. After the jump, settled: 6,509 nodes,
-    108,396 bricks, 496,716,887 B (473.7 MiB, over the budget when the near ring had settled), 177 near chunks.
-  - Pan at the cap (a real-pointer drag over 3 s): 180 frames, interval p50 16.7 ms, p95 16.8, max 16.8; the render
-    call's CPU p50 1.9 ms, p95 2.5. The editor's cap here is the display's 60 Hz, not the low tier's 30 Hz frame cap
-    (a game page's); unverified on target hardware above low.
+  1600 × 900, the display's 60 Hz cap; three runs that settled, load 1.6–2.0 / 3.3 / 3.7–3.9; the picture's run 5):
+  - Map pose: camera (0, 9,843, 5,314) m, target (0, 640, 0), 10,627 m off, near 4,154 m, far 15,838 m; settled
+    4.6–4.8 s after M (the far counts still for 3 s). **Far nodes drawn 622** (11,269 bricks, 4 draws) in every run;
+    near chunks 0. **Far GPU bytes 324,643,759 (309.6 MiB) in run 5, 400,860,709 (382.3 MiB, the low tier's 384 MiB
+    budget) in runs 3 and 4**: each the same as the view held just before the map opened (5,124 nodes, 84,650 bricks,
+    324,942,639 B in run 5; 5,807 nodes, 95,722 bricks, 401,203,469 B before): the brick pool is not given back when
+    the map's 622 nodes need fewer bricks, so the map's own need is not what this number says. After the jump,
+    settled: 6,509 nodes, 108,396 bricks, 496,716,887 B (473.7 MiB, over the 384 MiB budget when the near ring had
+    settled, in runs 4 and 5), 177 near chunks, 271,054 triangles, 49.9–50.9 s after the click.
+  - Pan at the cap (a real-pointer drag over 3 s): 180 frames, interval p50 16.7 ms, p95 16.7–16.8, max 16.8; the
+    render call's CPU p50 1.4–1.9 ms, p95 2.2–2.5. The editor's cap here is the display's 60 Hz, not the low tier's
+    30 Hz frame cap (a game page's); unverified on target hardware above low.
   - The worker's far-walk copies: 5,807 nodes, 66.9–72.2 MB (what a jump walks).
   - **Backend residency** (fresh backend, first run): 0 of 3,056 files at the start; 4 files, 8,588,488 B after the
     markers' ground reads and the map flight (the map reads no region file); **9 files, 16,207,912 B** after three dig
@@ -629,7 +632,25 @@ Each names its foundation (`voxel-engine.md` §6).
     and asks again after its undo; staging was stopped only once the cache was current.
 - **Picture E12** (`~/.cache/thirdlight-phase47c/work/47c.5/pictures-5/E12-world-map.png`; the jump
   `pictures-5.raw/screen-world-map-jumped.png`; read in `pictures-5/read.md`):
-  READ_E12
+  - Sees: the whole 8 km world as a tilted square from the south, about 450 × 340 px of the 990 px Scene view, all
+    four edges in view, nothing cut by the far plane, no depth fighting or holes seen; green ground, grey ridges west
+    and south-east; three markers (the water body's blue ring and seed, the house's orange dot, the fog box's white
+    dot); the panel with the five switches and their counts (1, 1, 1, 0, 0), x, z and Close map; the entity icons
+    gone. The hover read named "Map house" at its point (the label, from the run's facts). The jumped view: grass
+    filling the frame from a few metres up, no horizon or landmark (the ground north of the point rises: the far
+    plane is the view's 1,000 m again).
+  - Wrong: the house's 12 × 8 m outline is about a pixel at this zoom and does not show, only its dot (a structure
+    reads like any dot until zoomed in); a small dark red square near the world's middle is not a marker (its source
+    not found: the view's ground square and the Perf far camera's helper stand at the origin). The first run showed
+    the fog box invisible at this zoom: fixed (a box keeps a dot). Before that, a click past the world's far edge
+    landed the view in the air (fixed: a click on no ground stays), and a first jump walk started above the world's
+    4,095 m cell bound and met nothing (fixed: it starts where the ray enters the extent).
+  - Sure: high for the world drawn whole and the panel; medium for the marker colours (a few pixels); low for the
+    dark square.
+  - The pictures: `~/.cache/thirdlight-phase47c/work/47c.5/pictures-5/E12-world-map.png`,
+    `~/.cache/thirdlight-phase47c/work/47c.5/pictures-5.raw/screen-world-map-jumped.png`; the run's facts in
+    `pictures-5/pictures.json`. Reproduce: `node tools/voxel-bench/run.mjs pictures --only E12 --out DIR` in a capped
+    scope, staging's far cache current first (it waits up to 4 minutes, then goes on).
 - **Check** (§7, once): CHECK_LINE
 
 ## 10. Questions (at most five; each default stands if not answered)
