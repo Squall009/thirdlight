@@ -442,3 +442,25 @@ you added (should be none beyond G1–G6); "default chosen" decisions you logged
 and why; lines for "noted for after the merge".
 DONE = unit tests at the boundary changed, `tools/gate.sh check` green, §6's row and §9's results written (§5
 untouched), pushed, nothing left running.
+
+47b INCREMENT (owner 2026-11-29): 47b.12 the fog brush (G7, approved), then 47b.13 the fog body (G8, approved as plan-47b
+§5b words it). The "47b" section above holds, with these changes:
+- CONTRACT: plan-47b §5b (G7, G8 and the two rows). Never edit §5b. Status in §6's row (at most 400 characters), results
+  in §9 under "### 47b.12" / "### 47b.13", decisions in §8 as "default chosen, owner to confirm".
+- FORMATS: only G7 (47b.12) and G8 (47b.13). Anything stored beyond them is an OWNER STOP: report it, finish the rest.
+  Water bodies are NOT changed (a box as a lake's bound waits for the owner).
+- GATE: no `tools/gate.sh phase`, no full picture set. BEFORE the one check run by hand, in this order: the generators
+  (`node tools/gen-reference.mjs`, `node tools/gen-behavior-api.mjs`, `node tools/gen-behavior-graph-api.mjs`; commit
+  what they change), `npm run build`, `npm run lint` (four of 47b's checks went red on stale generated files or lists).
+  Then `timeout 560 tools/gate.sh check` ONCE at the item's end. Red: fix the cause (or archive the test with its reason),
+  then `tools/gate.sh check --failed` once. Never rerun to see whether it passes. No pixel or timing bounds.
+- PICTURE: the item's own editor picture only (47b.12: E8 retaken; 47b.13: a new id after E9), taken with the fresh
+  backend's yard screens in their full order: `node tools/voxel-bench/run.mjs pictures --only E1,E2,E3,E4,E7,E8,E9[,new]
+  --out <work folder>` in a capped scope; only your item's picture is read and reported (the others are discarded
+  unless one changed for the worse: then say so). Open it with the Read tool and describe it honestly as a deviation
+  from the previous take (`~/.cache/thirdlight-phase47b/work/close-fix/pictures-2/`): docs/pictures.md "baseline".
+  Lighting is not touched; L3 stays red (D852).
+- NOTES: the item's §9 results and docs/roadmap.md's "noted for after the merge" list each say "built after 47b's phase
+  run: tried by hand after the merge". Anything else that comes up is a line for that list; do not build it.
+- Work folder ~/.cache/thirdlight-phase47b/work/<item>/progress.txt. Trailer: Co-Authored-By: Claude Opus 5.5
+  <noreply@anthropic.com>. `node tools/check-docs.mjs` alone, never piped or chained.
