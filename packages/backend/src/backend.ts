@@ -20,7 +20,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { existsSync, mkdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parseStrictJsonBytes, sessionError, statusFor, type SessionError } from '@thirdlight/protocol';
-import { openWorkspaceService, plantWorldDir, readMarker, StructureCommands, UndoTimeline, VoxelWorlds, type CommandError, type WorkspaceService } from '@thirdlight/workspace';
+import { openWorkspaceService, plantWorldDir, readMarker, StructureCommands, UndoTimeline, VoxelQueries, VoxelWorlds, type CommandError, type WorkspaceService } from '@thirdlight/workspace';
 import { mergeTimeouts, parseBackendConfig, type BackendConfig } from './config';
 import { createAssetInspector, createBehaviorCompilerPort, type ContentRoutes } from './content';
 import type { TextureSlotAssembler } from './texture-slots';
@@ -349,14 +349,16 @@ export function createBackend(
   const { behaviorSourceRoute } = makeBehaviorSourceRoutes({ service, sessions, behaviorCompiler, sendJson, sendError, requireAuth, readBody, workspaceError, recordProblem, notifyMutationApplied });
   // A project's voxel worlds: region files served by range, edited by the voxel world commands; read again once their project is released or unregistered.
   const farJobs = createFarCacheJobs(FAR_CACHE_WORKER);
+  /** A project's scenes as stored (what the worlds' structures, bodies and bake levels are read from). */
+  const storedScenes = (projectId: string): readonly unknown[] => {
+    const captured = service.readCapturedV3(projectId);
+    return captured.ok ? [captured.read.scene, ...(captured.read.scenes ?? [])] : [];
+  };
   const voxelWorlds = new VoxelWorlds({
     projectDir: (projectId) => service.projectDir(projectId),
     farJobs,
     // The scenes name each world's bake level: its far cache bakes down to the finest any of them asks.
-    scenes: (projectId) => {
-      const captured = service.readCapturedV3(projectId);
-      return captured.ok ? [captured.read.scene, ...(captured.read.scenes ?? [])] : [];
-    },
+    scenes: storedScenes,
   });
   const { adminCreateProject, adminRegisterProject, adminUnregisterProject, adminProjectOp, adminExportRoute } = makeAdminRoutes({ config, behaviorCompiler, service, sendJson, sendError, requireAuth, readBody, workspaceError, recordProblem, ensureImported: assetFiles.ensureImported, textureSlots, packs, resolveExternal: external.resolve, onProjectClosed: (projectId) => voxelWorlds.close(projectId), voxelWorlds: { files: (projectId, world) => voxelWorlds.shippedFiles(projectId, world) } });
 
@@ -372,7 +374,9 @@ export function createBackend(
   // One undo for the project: every scene command and voxel stroke on one line, stepped by `undo` / `redo`.
   const undoTimeline = new UndoTimeline(service, voxelWorlds);
   structureCommands = new StructureCommands(service, voxelWorlds, undoTimeline, stampImageDecode, farJobs.plants?.bind(farJobs));
-  const voxels = makeVoxelRoutes({ worlds: voxelWorlds, worldDir: (projectId, world) => plantWorldDir(service.projectDir(projectId), world), requireAuth, sendJson, sendError, recordProblem, onApplied: (projectId, change) => channel.sendVoxelsChanged(projectId, change), run: (projectId, envelope) => structureCommands!.voxelCommand(projectId, envelope) });
+  // An agent's reads of the worlds, through the same open worlds the commands edit.
+  const voxelQueries = new VoxelQueries({ worlds: voxelWorlds, projectDir: (projectId) => service.projectDir(projectId), scenes: storedScenes });
+  const voxels = makeVoxelRoutes({ worlds: voxelWorlds, worldDir: (projectId, world) => plantWorldDir(service.projectDir(projectId), world), requireAuth, sendJson, sendError, recordProblem, onApplied: (projectId, change) => channel.sendVoxelsChanged(projectId, change), run: (projectId, envelope) => structureCommands!.voxelCommand(projectId, envelope), query: (projectId, args) => voxelQueries.query(projectId, args) });
   const { serveEditorPage, dispatchPreview } = makePreviewRoutes({ config, logStartup, playContent, sendJson, parseQuery, serveStatic, previewCsp, locatorBaseHeaders, previewTemplate, previewShellHtml, isolationHeaders, playBuild, openFile: (projectId, file) => service.openBlobFile(projectId, file), onFileChanged, voxels: voxels.reads });
   const { establishSession, listSessions, sessionLog, commandRoute } = makeSessionRoutes({ timeouts, nowMs, service, sessions, sendJson, sendError, bearerToken, tokenScope, requireAuth, readBody, fullState, workspaceError, sessionView, recordProblem, notifyMutationApplied, headless, folderImport, textures, erosion: createErosionRunner(EROSION_WORKER), voxelCommand: voxels.command, undoTimeline, structures: structureCommands, voxelApplied: voxels.applied, onOwnerLost: (sessionId: string, detail?: string) => plays.onOwnerDisconnected(sessionId, detail) });
   const library = makeLibraryRoutes({ service, requireAuth });

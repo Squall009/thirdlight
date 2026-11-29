@@ -164,6 +164,7 @@ export {
   type VoxelWaterAnswer,
 } from './voxel-worlds';
 export { type WaterBodyReport } from './voxel-water';
+export { VoxelQueries, VOXEL_QUERY_OP, type VoxelQueryCell, type VoxelQueryDeps, type VoxelQueryResult, type VoxelQuerySurface, type VoxelWorldSummary } from './voxel-world-query';
 export { UndoTimeline, type AttachedStroke, type SkippedStep, type TimelineEntry, type TimelineStep } from './undo-timeline';
 export { StructureCommands, type StructureCommandOutcome } from './structure-commands';
 export { STRUCTURE_OVERRIDES_FILE, type StructureChange, type StructureChangeReport } from './voxel-structure-writes';

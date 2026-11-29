@@ -28,7 +28,7 @@
 import { closeSync, createReadStream, fstatSync, openSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { parseStrictJsonBytes, sessionError, statusFor, type SessionError, type VoxelsChangedPayload } from '@thirdlight/protocol';
-import { parsePlantTilesQuery, plantTilesAnswer, type VoxelCommandApplied, type VoxelCommandResult, type VoxelWorlds } from '@thirdlight/workspace';
+import { parsePlantTilesQuery, plantTilesAnswer, VOXEL_QUERY_OP, type VoxelCommandApplied, type VoxelCommandResult, type VoxelQueryResult, type VoxelWorlds } from '@thirdlight/workspace';
 
 import type { Problem } from './backend';
 import { readBody } from './http';
@@ -45,6 +45,8 @@ export interface VoxelRoutesContext {
   readonly run?: (projectId: string, envelope: Record<string, unknown>) => Promise<VoxelCommandResult>;
   /** A world's folder (null: no such project, or not a world name): where its plant files are read from. */
   readonly worldDir?: (projectId: string, world: string) => string | null;
+  /** Answers `queryVoxels` (the reads of the project's worlds; none: the op is refused). */
+  readonly query?: (projectId: string, args: unknown) => Promise<VoxelQueryResult>;
 }
 
 /** The single byte range a `Range` header asks for, against a file of `size` bytes. */
@@ -206,8 +208,19 @@ export function makeVoxelRoutes(ctx: VoxelRoutesContext) {
     sendJson(res, r.ok ? 200 : r.error.code === 'far_cache_building' ? 202 : statusFor(r.error.cls), r);
   };
 
-  /** A voxel world command from the command route (envelope already parsed as strict JSON). */
+  /** `queryVoxels` from the command route: a read, so no revision, history or change feed. */
+  const query = async (res: ServerResponse, projectId: string, envelope: Record<string, unknown>): Promise<void> => {
+    const extra = Object.keys(envelope).find((k) => !['op', 'projectId', 'args'].includes(k));
+    if (extra !== undefined) return sendError(res, sessionError('invalid_request', 'validation', `a query envelope is {op, projectId, args} (not ${extra})`));
+    if (envelope.projectId !== projectId) return sendError(res, sessionError('invalid_request', 'validation', 'projectId must be the project of the route'));
+    if (ctx.query === undefined) return sendError(res, sessionError('invalid_request', 'validation', 'this backend serves no voxel queries'));
+    const r = await ctx.query(projectId, envelope.args);
+    sendJson(res, r.ok ? 200 : statusFor(r.error.cls), r);
+  };
+
+  /** A voxel world command from the command route (envelope already parsed as strict JSON); the voxel query is answered beside them. */
   const command = async (res: ServerResponse, projectId: string, envelope: Record<string, unknown>): Promise<void> => {
+    if (envelope.op === VOXEL_QUERY_OP) return query(res, projectId, envelope);
     const r = await run(projectId, envelope);
     if (r.ok) {
       sendJson(res, 200, r);

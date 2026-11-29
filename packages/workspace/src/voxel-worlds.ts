@@ -122,8 +122,8 @@ function mediaSide(water: VoxelWaterAnswer | undefined, fog: FogWrites): VoxelWa
  * again, so a client re-reads what changed before it edits.
  */
 export class VoxelWorlds {
-  /** The worlds open in this process (opened on first use). */
-  private readonly worlds: OpenWorlds;
+  /** The worlds open in this process (opened on first use; the voxel queries read through the same open). */
+  readonly worlds: OpenWorlds;
   /** Far cache builds running, by world. */
   private readonly farBuilds = new Map<string, FarBuild>();
   /** Fine bakes running, by world. */
@@ -1313,8 +1313,8 @@ export class VoxelWorlds {
     // The plant overrides as the step leaves them, over the file it read (absent after: the file goes once the manifest is written).
     const plantDir = plantOverridesDir(w.dir);
     if (plantFlip?.after != null) extra.push({ dir: plantDir, name: PLANT_OVERRIDES_FILE, bytes: plantFlip.after, expect: plantOverridesHash(readPlantOverrideBytes(w.dir)) });
-    // A new grid's folder (or overlay's) is made before its files are staged in it.
-    for (const p of [...parts.slice(1), ...overlays]) if (p.prepared.some((x) => x.bytes !== null)) mkdirSync(p.world.dir, { recursive: true });
+    // A new grid's folder (or overlay's, or the world grid's of a world made empty) is made before its files are staged in it.
+    for (const p of [...parts, ...overlays]) if (p.prepared.some((x) => x.bytes !== null)) mkdirSync(p.world.dir, { recursive: true });
     for (const f of extra) mkdirSync(f.dir, { recursive: true });
     const out = commitWorldsStaged([...parts, ...overlays], [{ dir: w.dir, name: VOXEL_WORLD_MANIFEST, bytes, expect: w.manifestHash }], this.opts.writeOps, extra);
     const written = out.ok || out.kind === 'partial' ? out.hashes : new Map<string, string>();

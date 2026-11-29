@@ -1088,8 +1088,10 @@ These come later; worlds made now keep working when they arrive:
   and the physical section in the Inspector (profiles are set over the API).
 - **Lighting**: the far field's bounce light, and what reads the light
   coverage props stamp; culling and navigation over voxels.
-- **Structures** that move (a ship, a moving building), and more MCP voxel
-  tools.
+- **Structures** that move (a ship, a moving building). Over MCP an agent
+  makes, edits and reads a world (`tl_content_query target="voxels"`):
+  [Build a voxel world through MCP](../guides/voxel-world-agent.md); rooms
+  and paths are read in a running game.
 - **Plants**: trees, bushes and rocks placed by rule (a dressing's `large`
   species are stored and not placed yet), and ground cover farther than
   40 m from the camera.

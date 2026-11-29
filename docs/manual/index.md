@@ -85,6 +85,7 @@ use and why.
   - [Switching to a plane and back (a side-view stretch in a 3D level)](guides/switching-to-a-plane.md)
   - [Saves](guides/saves.md)
   - [Script a voxel world (`ctx.voxels`)](guides/voxel-scripts.md)
+  - [Build a voxel world through MCP (an agent's guide)](guides/voxel-world-agent.md)
   - [Input and rebinding](guides/input.md)
   - [Local co-op players](guides/co-op.md)
 - Presentation

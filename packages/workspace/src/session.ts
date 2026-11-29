@@ -1353,5 +1353,7 @@ export function serveQuery(
   }
   if (op === 'queryTerrain') return serveQueryTerrain(core, s, projectId, args ?? {});
   if (op === 'querySurface') return serveQuerySurface(core, s, projectId, args ?? {});
+  // A voxel world's files are the backend's (it holds the worlds open): it answers this op on the command route.
+  if (op === 'queryVoxels') return queryFailure(op, projectId, envelopeInvalidRequest('/op', op, 'a query this workspace serves', 'queryVoxels is answered by the backend that holds the voxel worlds'));
   return serveQueryV4(s, op, projectId, args, workspaceBlock(s));
 }

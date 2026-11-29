@@ -5,7 +5,7 @@ import type { ErosionRunner } from './erosion-runner';
 import { randomBytes } from 'node:crypto';
 import { type IncomingMessage, type ServerResponse } from 'node:http';
 import { parseCommandEnvelope, parseEstablishRequest, parseStrictJsonBytes, sessionError, statusFor, isMutationOp, isStructureOp, isVoxelWorldOp, withBoundedAssembled, type SessionError } from '@thirdlight/protocol';
-import { type CommandError, type MutationResult, type QueryResult, type StructureCommandOutcome, type StructureCommands, type UndoTimeline, type VoxelCommandApplied, type WorkspaceService } from '@thirdlight/workspace';
+import { VOXEL_QUERY_OP, type CommandError, type MutationResult, type QueryResult, type StructureCommandOutcome, type StructureCommands, type UndoTimeline, type VoxelCommandApplied, type WorkspaceService } from '@thirdlight/workspace';
 import { SessionRegistry, type SessionRecord } from './sessions';
 
 import { SESSION_LIST_MAX, newConnId, newWsToken, type OriginDoc } from './util';
@@ -191,9 +191,9 @@ export function makeSessionRoutes(ctx: SessionRoutesContext) {
       sendError(res, sessionError('session_required', 'validation', 'a browser-origin command requires a registered authoring session for the project'), 403);
       return true;
     };
-    // A voxel world command: the same route, envelope and caller binding; the workspace applies it to the world's files.
+    // A voxel world command (and the voxel query, read where the worlds are held open): the same route, envelope and caller binding.
     const raw = strict.value;
-    if (voxelCommand !== undefined && typeof raw === 'object' && raw !== null && !Array.isArray(raw) && isVoxelWorldOp((raw as Record<string, unknown>).op)) {
+    if (voxelCommand !== undefined && typeof raw === 'object' && raw !== null && !Array.isArray(raw) && (isVoxelWorldOp((raw as Record<string, unknown>).op) || (raw as Record<string, unknown>).op === VOXEL_QUERY_OP)) {
       const venv = raw as Record<string, unknown>;
       if (unbound(originOf(venv))) return;
       const vsession = sessions.sessionForProject(projectId);

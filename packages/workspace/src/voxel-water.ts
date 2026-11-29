@@ -155,7 +155,7 @@ export function gridBoxInWorld(b: CellBox, place: GridPlacement): CellBox {
 }
 
 /** The cells a grid's stored chunks span, in its own cells (null: it holds none). */
-function gridCells(rw: RegionWorld): CellBox | null {
+export function gridCells(rw: RegionWorld): CellBox | null {
   const g = rw.opts.grid;
   const s = g.shift;
   let b: CellBox | null = null;
@@ -172,7 +172,7 @@ function gridCells(rw: RegionWorld): CellBox | null {
  * fill knows (a region inside them that is not listed is all air, one outside is nowhere), so water that would run
  * past them leaves the loaded world.
  */
-function worldCells(rw: RegionWorld): CellBox | null {
+export function worldCells(rw: RegionWorld): CellBox | null {
   const g = rw.opts.grid;
   const side = chunksPerRegionSide(g, rw.opts.footprint) * g.edge;
   let b: CellBox | null = null;

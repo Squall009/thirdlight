@@ -203,6 +203,8 @@ export const QUERY_OPS = [
   'queryTerrain',
   // The ground at points from whichever block layer or terrain is there.
   'querySurface',
+  // Voxel worlds: the project's worlds, cells and surfaces at points, top heights, large plants by tile (served by the backend beside its worlds).
+  'queryVoxels',
 ] as const;
 export type QueryOp = (typeof QUERY_OPS)[number];
 
