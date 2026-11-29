@@ -548,6 +548,60 @@ Each names its foundation (`voxel-engine.md` §6).
 - **Unverified**: the Scene view and Play drawing the composed cells in a browser (the same source function is proven
   in Node; drawing prop cells is 47p.5's). No picture is named by the row.
 
+### 47p.5
+
+- **What was built.** `@thirdlight/voxel`: `derivedWalkView` reads a result's `light.undrawn` cells by their coverage
+  for the light stop (whole stops, partial joins the walk's `partial`, made once a result), so `packWalkBlock`'s pages
+  carry them to the GPU walk unchanged; the solid stop reads none. `structure-stamp.ts`: `stampCellOfValue`,
+  `STAMP_COVER_BASE` (a grid cell's byte holds a cover cell's coverage), the sampler adding that share to the light
+  byte under every rule, never to the class. Project-model `voxel-dressing-source.ts`: a surface a whole prop cell
+  stands on grows nothing (the row's `whole`, asked of the table); the surface fields already read prop cells as open.
+  Runtime: `VoxelWorldPorts.stampedModels`, `RuntimeVoxels` leaving stamped objects out of the lit props and the
+  keep-clear boxes; game-host passes the build's stamped models (asset facts) to the worker and the page's own
+  simulation; the v5 facts row copies `voxelStamp`; the content closure ships it (it did not: `modelRowExtras`, out of
+  the ratchet function). Three-adapter `stamped-draw-cut.ts` (`StampedDrawCut`, `stampedDrawReach`, `cutBeyondReach`,
+  `applyStampedCut`), `RenderGraph.setCut` (an entity's own drawables), the model row's `stamped` (Play from the asset
+  row, the Scene view from `queryAssets`' summary, which now echoes `voxelStamp`), `stampedModels` in the adapter's
+  diagnostics and the play hook. Editor: the Scene view's keep-clear boxes leave stamped objects out.
+- **Tests.** `tools/voxel-bench/prop-cells.test.ts` (6, new; the small stamped world moved to `prop-world.ts`, shared
+  with the stamp's tests): no surface in a prop cell (every section's ground, base and pieces byte-equal to the bare
+  world's) and a full collision box in each whole cell; level 0's light walk stopped at a trunk and a rock at four
+  headings, the bare world passing, the solid stop passing; a sparse crown passing with a transmittance under 0.95;
+  the GPU walk's packed pages holding the same stop and cover per prop cell; the cover job growing nothing in a trunk's
+  columns and as much under its crown as the bare ground; the surface fields' one surface under the crown with sky;
+  a table in a house turned 30° covering the world's light by its coverage under all five rules, the classes kept.
+  `world-host-grids.test.ts` (3, new, a running game over files with real workers and Rapier): a stamped tree whose
+  path goes round its trunk, a light ray stopped at it at three headings and not by the solid stop, coverage 0 inside
+  its model's bounds (no lit prop), cover none at its foot and grown under its crown while an unstamped crate's box is
+  kept clear, the prop channel empty; a body dropped on a rock's cells resting at 1.5 m (on the bare world at 0); the
+  30° house with a table in its grid: the grid's own walk graph routes round it into the room, and through where it
+  stood without it, longer with it. `stamped-draw-cut.test.ts` (4, new): the reach from the level-0 ring; for Play's
+  given rows and the Scene view's live rows, the drawn stamped models counted against the camera's place at four
+  places (7, 11, 1, 11 of 20 within 40 m), every unstamped, `stamp: false`, not Static and spawned model and a cut
+  rock's child drawn; no cut with no world or two. `m3-closure.test.ts` (1 new): a build's catalog entry and facts
+  carry `voxelStamp`. `bench-cover.test.ts` (2 new) and the picture list's bound (39). **Broken on purpose, each once**:
+  the walk's undrawn read off: 2 red; whole-cell cover keep-off off: 1 red; cover cells adding no light to the grid
+  stamp: 1 red; stamped objects kept as lit props and boxes: the tree test red (the ray stopped 1.55 m off by the
+  model's box); props blocking nothing (`roleBlocksAt` whole off): all three game tests red; the render graph ignoring
+  the cut: 2 red; a reach four times wider: 2 red; the closure without `voxelStamp`: red; the facts without it: red.
+- **Pictures** (`~/.cache/thirdlight-phase47p/work/47p.5/pictures-3/`, read in its `read.md`; `pictures --only
+  L25,L26,L27,L28`, 142 s, all settled): L27 the stand from 6 m: four trunks and a rock as models, grass and flowers up
+  to their feet and under the crowns, no voxel face; the page counted 10 drawn, 0 cut. L28 from 150 m: 10 cut, 0
+  drawn; the stand is a small pale cluster with green points in the far field, its materials not told apart at that
+  size. L25 and L26 against 47b's: new coloured specks on kit pieces' roof and window edges (clusters 2 → 30, 1 → 11):
+  the code-made test models drawn at all put them there (the same with the objects not Static; none with them imported
+  and not placed): D856. The first take drew L26's pond green: a model's first stamp took voxel id 5, the town's
+  water's, which no record names (D855); the bench now sets its own stamp materials at 200–202. On the way: the bench
+  shots never settled because Play's diagnostics outgrew the relay's 16 KiB bound with the stand and the trim dropped
+  the world's row (the bench reads the runtime section alone now), and a 10 × 10 mask texture was refused by the GPU's
+  compressed format (the test mask is 20 × 20, with normals and coordinates). **The day run** (not taken): its two lit
+  props are made by `benchPropEntity` without `static`, so they are not stamped and their pictures should not change.
+- **Gate**: generators by hand (no change), `npm run build` (24 s), `npm run lint` (100 s), `node tools/check-docs.mjs`,
+  green; `tools/gate.sh check` 278 s GREEN at e1c8490f (unit 997 files, boot 5). Test time 278 s.
+- **Unverified**: Play in the editor and the Scene view drawing the cut by eye (the counts are the page's, the Scene
+  view's are the same adapter path proven in Node); the light volume's look round a stamped tree (lighting is read
+  as a baseline after the merge).
+
 ## 10. Questions (at most five; each default stands if not answered)
 
 1. **Do a prop's cells close the sky for the dressing rules?** With the starter Meadow (`sky: true`): if they do,
