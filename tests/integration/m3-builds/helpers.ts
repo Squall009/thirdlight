@@ -44,6 +44,7 @@ export function minimalWav(frames = 96): Uint8Array {
 
 /** The SHA-256 (lowercase hex) of the bytes (independent `node:crypto`). */
 import { glbBytes, sha256Hex } from '@thirdlight/shared';
+import { PROP_STAMP_IMPORTER } from '@thirdlight/project-model';
 export { sha256Hex };
 
 /** A synthetic v3 authoring envelope (scene + content) with one model asset
@@ -176,6 +177,8 @@ export function fakeService(opts?: {
   tamperDigest?: string;
   /** The revision the `queryProject` re-read returns (a late edit bumps this). */
   revision?: number;
+  /** The model files (by digest) whose prop stamp the import cache holds. */
+  stamps?: ReadonlySet<string>;
 }) {
   const behaviors = opts?.behaviors ?? [];
   const blobs = opts?.blobs;
@@ -207,6 +210,8 @@ export function fakeService(opts?: {
         return { ok: true, assetId: req.assetId, version: req.version, file: { digest: opts?.tamperDigest ?? b.digest, byteLength: b.byteLength, real: `/fake/${req.assetId}` } };
       }),
     }),
+    // The import cache: a prop stamp for the files `stamps` names, nothing else.
+    locateImportedArtifact: (_projectId: string, key: { sourceDigest: string; importer: string }) => (key.importer === PROP_STAMP_IMPORTER && opts?.stamps?.has(key.sourceDigest) === true ? { digest: key.sourceDigest, byteLength: 1, real: `/fake/stamp/${key.sourceDigest}` } : null),
     // Serving a located file (the export copies it): its bytes in one chunk.
     openBlobFile: (_projectId: string, file: { real: string }) => {
       const b = blobs?.get(file.real.slice('/fake/'.length));

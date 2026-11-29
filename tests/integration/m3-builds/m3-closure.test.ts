@@ -12,7 +12,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { buildContentClosureM3 } from '@thirdlight/exporter';
-import { readRuntimeContentSync } from '@thirdlight/project-model';
+import { isStampedModelRow, readRuntimeContentSync } from '@thirdlight/project-model';
 
 import { fakeService, sha256Hex, syntheticV3 } from './helpers';
 
@@ -75,16 +75,30 @@ describe('B19 the M3 shared closure derives the v2 manifest from one capture', (
 });
 
 describe('a model\'s stamp materials in a build', () => {
-  it('ship in its catalog entry and its asset facts, so the game knows which static objects its voxel worlds hold as prop cells', async () => {
+  const build = async (stamped: boolean) => {
     const plain = syntheticV3();
     const content = { ...(plain.content as Record<string, unknown>), assets: ((plain.content as { assets: Record<string, unknown>[] }).assets).map((a) => (a['kind'] === 'model' ? { ...a, voxelStamp: { solid: 7, cover: 8 } } : a)) };
-    const res = await buildContentClosureM3({ service: fakeService({ blobs: plain.blobs }), compiler: {} as never, projectId: CTX.projectId, revision: CTX.revision, capturedAt: CTX.capturedAt, scene: plain.scene, content: content as never });
+    const model = (content.assets as Array<{ kind: string; versions: Array<{ sourceDigest: string }> }>).find((a) => a.kind === 'model')!;
+    const stamps = new Set(stamped ? [model.versions[0]!.sourceDigest] : []);
+    const res = await buildContentClosureM3({ service: fakeService({ blobs: plain.blobs, stamps }), compiler: {} as never, projectId: CTX.projectId, revision: CTX.revision, capturedAt: CTX.capturedAt, scene: plain.scene, content: content as never });
     expect(res.ok).toBe(true);
-    if (!res.ok) return;
+    if (!res.ok) throw new Error('refused');
     const files = new Map(res.closure.contentFileArtifacts.map((f) => [f.path, f.bytes]));
-    const read = readRuntimeContentSync(res.closure.manifest, (p) => files.get(p) ?? null) as unknown as { assets: Record<string, unknown>[]; facts?: Record<string, unknown>[] };
+    return readRuntimeContentSync(res.closure.manifest, (p) => files.get(p) ?? null) as unknown as { assets: Record<string, unknown>[]; facts?: Record<string, unknown>[] };
+  };
+
+  it('ship in its catalog entry and its asset facts when the import cache holds its stamp, so the game knows which static objects its voxel worlds hold as prop cells', async () => {
+    const read = await build(true);
     expect(read.assets.find((a) => a['kind'] === 'model')?.['voxelStamp']).toEqual({ solid: 7, cover: 8 });
     expect(read.facts?.find((f) => f['kind'] === 'model')?.['voxelStamp']).toEqual({ solid: 7, cover: 8 });
+    expect(isStampedModelRow(read.facts?.find((f) => f['kind'] === 'model'))).toBe(true);
+  });
+
+  it('do not ship for a model the stamp refused (none in the import cache): its row is not stamped', async () => {
+    const read = await build(false);
+    expect(read.assets.find((a) => a['kind'] === 'model')?.['voxelStamp']).toBeUndefined();
+    expect(read.facts?.find((f) => f['kind'] === 'model')?.['voxelStamp']).toBeUndefined();
+    expect(isStampedModelRow(read.facts?.find((f) => f['kind'] === 'model'))).toBe(false);
   });
 });
 

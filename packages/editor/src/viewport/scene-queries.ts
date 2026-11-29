@@ -10,6 +10,7 @@
  */
 import { BATCHED_LAYER, drawOwner, type SceneAdapter } from '@thirdlight/three-adapter';
 import * as THREE from 'three';
+import { isStampedObject } from '@thirdlight/project-model/model-stamp';
 import type { ProjectedEntity } from '../session/projection';
 import type { EffectiveEntityFlags } from '../session/hierarchy';
 import { getSnapSettings } from '../session/snapping';
@@ -155,8 +156,9 @@ export class SceneQueries {
     let synced = false;
     for (const e of entities) {
       if (e.kind !== 'model' || flags.get(e.id)?.static !== true || flags.get(e.id)?.active === false || e.components['voxelPortal'] !== undefined) continue;
-      const model = e.components['model'] as { asset?: { assetId?: unknown }; stamp?: unknown } | undefined;
-      if (model?.stamp !== false && typeof model?.asset?.assetId === 'string' && stamped(model.asset.assetId)) continue;
+      // Static by its effective flag (a parent's counts), then the one rule of which objects the overlay stamps.
+      const assetId = (e.components['model'] as { asset?: { assetId?: unknown } } | undefined)?.asset?.assetId;
+      if (isStampedObject({ static: true, components: e.components }) && typeof assetId === 'string' && stamped(assetId)) continue;
       if (!synced) this.host.adapter().sync?.();
       synced = true;
       const box = this.boundsOf([e.id], () => true);

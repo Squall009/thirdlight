@@ -9,7 +9,7 @@
 
 export * from './types';
 export { openWorkspaceService } from './service';
-export { ensurePropStamp, PROP_STAMP_IMPORTER, propStampBlob, propStampKey, type StampImageDecode } from './prop-stamps';
+export { ensurePropStamp, propStampBlob, type StampImageDecode } from './prop-stamps';
 // The erosion a terrain erode runs: the backend runs it on its worker thread ahead of the command.
 export { erodeGrid, type ErosionGrid, type ErosionSettings } from '@thirdlight/project-model';
 // One way a Problems line names its objects ("a, b and 3 more"), shared with the upgrade's lines.

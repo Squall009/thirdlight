@@ -7,23 +7,14 @@
  * A cache without it (an import before stamps, a cleared cache) makes it
  * again when it is asked for.
  */
-import { buildPropStamp, materialMeanAlpha, modelAlphaSources, readModelGeometry } from '@thirdlight/project-model';
-import { encodePropStamp, PROP_STAMP_VERSION } from '@thirdlight/voxel';
+import { buildPropStamp, materialMeanAlpha, modelAlphaSources, propStampKey, readModelGeometry } from '@thirdlight/project-model';
+import { encodePropStamp } from '@thirdlight/voxel';
 
-import type { ImportKey } from './asset-files';
 import type { BlobFile } from './blob-files';
 import type { WorkspaceService } from './types';
 
 /** An image's texels as 8-bit RGBA (PNG, JPEG, WebP, KTX2: the backend's decoder), or why not. */
 export type StampImageDecode = (bytes: Uint8Array) => Promise<{ ok: true; data: Uint8Array } | { ok: false; message: string }>;
-
-/** The import cache's importer name of a model's prop stamp. */
-export const PROP_STAMP_IMPORTER = 'prop-stamp';
-
-/** The import cache key of the prop stamp of the model file `sourceDigest`. */
-export function propStampKey(sourceDigest: string): ImportKey {
-  return { sourceDigest, importer: PROP_STAMP_IMPORTER, importerVersion: String(PROP_STAMP_VERSION), settings: {} };
-}
 
 /**
  * The stamp blob of a model file (null bytes: nothing to stamp, no triangles),

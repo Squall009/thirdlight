@@ -15,11 +15,32 @@
  * makes both, plain terrain materials named after the model in the mean
  * colour of its solid and its cover parts.
  */
-import { MATERIAL_ID_MAX } from '@thirdlight/voxel';
+import { MATERIAL_ID_MAX, PROP_STAMP_VERSION } from '@thirdlight/voxel';
 
 import type { ModelErrorV2 } from './errors';
 import { fieldType, fieldValue, unexpectedField } from './validate';
 import { decompose, worldMatrix, type HierarchyNode, type Mat4 } from './world-matrix';
+
+/** The import cache's importer name of a model's prop stamp. */
+export const PROP_STAMP_IMPORTER = 'prop-stamp';
+
+/**
+ * The import cache key of the prop stamp of the model file `sourceDigest`: the backend makes and finds the stamp by
+ * it, and a build asks by it whether the stamp exists.
+ */
+export function propStampKey(sourceDigest: string): { readonly sourceDigest: string; readonly importer: string; readonly importerVersion: string; readonly settings: Readonly<Record<string, unknown>> } {
+  return { sourceDigest, importer: PROP_STAMP_IMPORTER, importerVersion: String(PROP_STAMP_VERSION), settings: {} };
+}
+
+/**
+ * Whether a model row is stamped: its static objects stand as a voxel world's prop cells (they leave the lit props
+ * and the keep-clear boxes, and their model is cut past the detail reach). The row names stamp materials only where
+ * the model has a stamp: a build ships `voxelStamp` for a model whose stamp the import cache holds, never for one
+ * the stamp refused (too large), so such a model keeps its light shape, its keep-clear box and its model everywhere.
+ */
+export function isStampedModelRow(row: { readonly kind?: unknown; readonly voxelStamp?: unknown } | null | undefined): boolean {
+  return row?.kind === 'model' && row.voxelStamp !== undefined && row.voxelStamp !== null;
+}
 
 /** A model asset's stamp materials: the voxel material its solid cells carry and its cover cells' (each absent: not chosen yet). */
 export interface ModelVoxelStamp {

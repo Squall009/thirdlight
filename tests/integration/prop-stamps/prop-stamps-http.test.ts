@@ -3,7 +3,8 @@
  * backend and the real disk: made right after the model is imported, kept in
  * the import cache by the file's digest (found again by it), made again for
  * a re-imported file with another digest, never among the project's own
- * files, and not in an export that places the model.
+ * files, and not in an export that places the model; a model the stamp refused
+ * (too large) ships no stamp materials in a build, so its row is not stamped.
  */
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
@@ -11,7 +12,8 @@ import { join, relative, resolve, sep } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { decodePropStamp, PROP_STAMP_SOLID } from '@thirdlight/voxel';
-import { propStampBlob, propStampKey } from '@thirdlight/workspace';
+import { isStampedModelRow, propStampKey, readRuntimeContentSync } from '@thirdlight/project-model';
+import { propStampBlob } from '@thirdlight/workspace';
 import { stampImageDecode } from '../../../packages/backend/src/model-bricks';
 import { api, startBackend, type TestBackend } from '../../../packages/backend/src/test-helpers';
 import { mustCommand, type CommandRoute } from '../../support/commands';
@@ -107,11 +109,21 @@ describe('a model\'s prop stamp, an import product', () => {
     expect(tb.backend._test.service.locateImportedArtifact(PID, propStampKey(first.digest)), 'the first file\'s, by its own digest').not.toBeNull();
   }, 120_000);
 
-  it('is not in an export that places the model static', async () => {
+  it('is not in an export that places the model static; a model the stamp refused ships no stamp materials, so it is not stamped', async () => {
+    // A cliff 48 × 20 × 48 m: over the stamp's cell cap, so the import makes no stamp of it.
+    mkdirSync(game('assets', 'cliffs'), { recursive: true });
+    writeFileSync(game('assets', 'cliffs', 'cliff.glb'), rockGlb([-24, 0, -24], [24, 20, 24], false, { min: [-24, 0, -24], max: [24, 20, 24] }));
+    await send('importAssets', { folder: 'assets/cliffs' });
     await tb.backend._test.modelBricks.idle();
     const tree = models().find((a) => a.assetId.includes('tree'))!;
-    const id = String((await send('createEntity', { sceneId: 'scene-main', kind: 'model', name: 'Tree', model: { asset: { assetId: tree.assetId } } }))['createdId']);
-    await send('updateEntity', { entityId: id, static: true });
+    const cliff = models().find((a) => a.assetId.includes('cliff'))!;
+    expect(tb.backend._test.service.locateImportedArtifact(PID, propStampKey(stored(cliff).digest)), 'the cliff\'s stamp, refused').toBeNull();
+    // Both name stamp materials, as a project can (set before the cap was met, or by hand).
+    for (const a of [tree, cliff]) await send('setAssetOptions', { assetId: a.assetId, voxelStamp: { solid: 7, cover: 8 } });
+    for (const a of [tree, cliff]) {
+      const id = String((await send('createEntity', { sceneId: 'scene-main', kind: 'model', name: a.assetId, model: { asset: { assetId: a.assetId } } }))['createdId']);
+      await send('updateEntity', { entityId: id, static: true });
+    }
     const r = await api(`${tb.authUrl}/api/v1/admin/projects/${PID}/export`, { body: {}, token: tb.adminToken, origin: null });
     expect(r.status, JSON.stringify(r.json)).toBe(200);
     const out = join(exportRoot, String((r.json as { outputDir: string }).outputDir));
@@ -119,5 +131,19 @@ describe('a model\'s prop stamp, an import product', () => {
     const files = filesUnder(out);
     expect(files.length).toBeGreaterThan(3);
     expect(files.filter((f) => sameBytes(new Uint8Array(readFileSync(f)), cached))).toEqual([]);
+    // The build's asset facts: the tree's row is stamped, the cliff's is not (no stamp materials shipped for it).
+    const content = readRuntimeContentSync(JSON.parse(readFileSync(join(out, 'manifest.json'), 'utf8')), (path) => {
+      try {
+        return new Uint8Array(readFileSync(join(out, path)));
+      } catch {
+        return null;
+      }
+    }) as unknown as { facts?: Array<Record<string, unknown>> };
+    const fact = (assetId: string): Record<string, unknown> | undefined => content.facts?.find((f) => f['assetId'] === assetId);
+    expect(fact(tree.assetId)?.['voxelStamp']).toEqual({ solid: 7, cover: 8 });
+    expect(isStampedModelRow(fact(tree.assetId))).toBe(true);
+    expect(fact(cliff.assetId)).toBeDefined();
+    expect(fact(cliff.assetId)?.['voxelStamp']).toBeUndefined();
+    expect(isStampedModelRow(fact(cliff.assetId))).toBe(false);
   }, 240_000);
 });

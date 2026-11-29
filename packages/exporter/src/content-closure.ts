@@ -31,6 +31,7 @@ import { architectureCopies, architectureGraphsOf, architectureLayerFurnishing, 
 import { animatorsForRuntime, effectsForRuntime, type EffectDef, materialFunctionsForRuntime, materialsForRuntime, type GraphDocument, captureContentViewV3, captureManifestV5, restampManifestV5, type CatalogFile, dependencyTables, scanDependencies, M3_ENGINE_PINS, resolveMediaIdentityV3, type GameplaySettings, type ManifestAssetInputV2, type ManifestAssetInputV5, type ManifestBehaviorInput, type MediaBlock, type RuntimeContentManifestV5, type ManifestSceneRow, planeLockOf, type PlaneLock, resolveRequiredModules, materialsInUse, decalSheetsOf, resolveMaterialInstances, hasTextureSlots, hasVoxelSurfaceTextures, withAssembledSlots, withLayerSheetRows, textureSlotSetKey, loadableAssetIds, loadableResourceIds, loadableRows, scriptLibraryContainerText, scriptLibraryDigest, type ScriptLibrary } from '@thirdlight/project-model';
 import { collidersOfModel } from './closure-model-colliders';
 import { shipModelBricks, staticModelUses } from './model-bricks';
+import { propStampKey } from '@thirdlight/project-model';
 import { isStoredVertexColors, playChecks, projectWideRoots, startDrawSet, withBuildingInteriors, withFurnishingLights, type LightSourceEntity, type MissingPlayFile, type PlayCheck, type SceneV4 } from '@thirdlight/project-model';
 import { ASSET_QUERY_PAGE_MAX, audioLoadOf, COLLIDER_3D_LIMITS, MODEL_RIG_LIMITS, modelCollisionParts, sceneColliderPoints, readModelGeometry, readModelRig, textureStreamingOf, type AudioLoadType, type ManifestMipPart, type ModelRig } from '@thirdlight/project-model';
 import type { BlobFile, WorkspaceService } from '@thirdlight/workspace';
@@ -690,10 +691,23 @@ function scenePlaneRow(sc: unknown): { plane?: PlaneLock } {
 
 /**
  * A model row's settings beside its file: its LOD group, and its stamp materials (the game's voxel worlds read from them
- * which static objects their prop cells stand for).
+ * which static objects their prop cells stand for). The materials ship only when `stamped`: the model file's stamp is
+ * in the import cache. A model the stamp refused (too large) writes no cell, so its row must not say it does: its
+ * objects keep their light shape and keep-clear box, and its model is drawn past the detail reach.
  */
-function modelRowExtras(a: { readonly lod?: ManifestAssetInputV2['lod']; readonly voxelStamp?: ManifestAssetInputV2['voxelStamp'] }): Pick<ManifestAssetInputV2, 'lod' | 'voxelStamp'> {
-  return { ...(a.lod !== undefined ? { lod: a.lod } : {}), ...(a.voxelStamp !== undefined ? { voxelStamp: { ...a.voxelStamp } } : {}) };
+function modelRowExtras(a: { readonly lod?: ManifestAssetInputV2['lod']; readonly voxelStamp?: ManifestAssetInputV2['voxelStamp'] }, stamped: boolean): Pick<ManifestAssetInputV2, 'lod' | 'voxelStamp'> {
+  return { ...(a.lod !== undefined ? { lod: a.lod } : {}), ...(a.voxelStamp !== undefined && stamped ? { voxelStamp: { ...a.voxelStamp } } : {}) };
+}
+
+/**
+ * Whether a model file's prop stamp is in the import cache (asked only of a model that names stamp materials). Its
+ * presence is part of what the catalog is made from (`shippedKey`'s last entry, the row's own file): a stamp made
+ * after a build changes the next one.
+ */
+function hasPropStamp(service: WorkspaceService, projectId: string, a: { readonly kind: string; readonly voxelStamp?: unknown; readonly sourceDigest: string }, shippedKey: string[]): boolean {
+  const stamped = a.kind === 'model' && a.voxelStamp !== undefined && service.locateImportedArtifact(projectId, propStampKey(a.sourceDigest)) !== null;
+  if (stamped) shippedKey[shippedKey.length - 1] += ':stamp';
+  return stamped;
 }
 
 export async function buildContentClosureM3(given: ContentClosureM3Input): Promise<{ ok: true; closure: ContentClosureM3 } | { ok: false; error: ContentClosureError }> {
@@ -905,7 +919,7 @@ export async function buildContentClosureM3(given: ContentClosureM3Input): Promi
       ...(a.materials !== undefined ? { materials: { ...a.materials } } : {}),
       ...(a.textures !== undefined ? { textures: { ...a.textures } } : {}),
       ...(a.clipsFor !== undefined ? { clipsFor: a.clipsFor } : {}),
-      ...modelRowExtras(a),
+      ...modelRowExtras(a, hasPropStamp(service, projectId, a, shippedKey)),
       ...(a.bounds !== undefined ? { bounds: a.bounds } : {}),
       ...(a.kind === 'audio' && durationOf(a.assetId, a.version) !== undefined ? { durationMs: durationOf(a.assetId, a.version)! } : {}),
       // How the game holds the file (the runtime's audio loading reads it).
