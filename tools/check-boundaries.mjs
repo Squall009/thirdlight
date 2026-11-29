@@ -605,6 +605,14 @@ const BUNDLE_ENTRY_EDGES = {
     node: [],
     computedDynamicImport: 'locator',
   },
+  // How Play opens its voxel worlds (the play page's and the preview simulation worker's ports): they
+  // follow the edits the editor forwards, so they implement game-host's followed-ports shape — part of
+  // the same play-preview graph as preview-m3.ts and sim-worker.ts.
+  'packages/editor/src/preview/voxel-ports.ts': {
+    packages: ['runtime', 'game-host', 'voxel'],
+    external: [],
+    node: [],
+  },
   // The input exercise's frames resolved on the play page (a virtual gamepad read through the
   // project's bindings) — part of the same play-preview graph as preview-m3.ts.
   'packages/editor/src/preview/relay-frames.ts': {
