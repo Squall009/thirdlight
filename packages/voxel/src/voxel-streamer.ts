@@ -36,6 +36,13 @@
  * chunks and invalidate every chunk within R of the edit, whose derived
  * results are then rebuilt in the `edit` lane.
  *
+ * A map eye ({@link VoxelStreamer.setMap}: a camera high over the world, the
+ * editor's world map) lets the near field go: while it is set no chunk is
+ * read, every chunk held is dropped, and the far field is selected from that
+ * eye with no near ring to leave to, so only far nodes are drawn and the
+ * nodes are as coarse as the eye's distance makes them. Cleared, the focus
+ * is planned again from nothing, as after a jump.
+ *
  * When another writer changed the source (a backend applied an edit command
  * and saved it), {@link VoxelStreamer.refresh} reads the chunks it names
  * again: a resident chunk keeps its content until the new one lands, then
@@ -397,6 +404,8 @@ export class VoxelStreamer {
   private readonly restoring = new PendingRestore();
   private readonly listeners: Array<(e: StreamEvent) => void> = [];
   private focus: Focus = { x: 0, y: 0, z: 0 };
+  /** The map eye (cells; null: none): set, the near field is let go and the far field is seen from here. */
+  private mapEye: readonly [number, number, number] | null = null;
   /** Motion, lead point and held reads (stream-reads.ts). */
   private readonly plan: StreamReadPlan<HeldRead>;
   /** How far the voxels are read round the focus: the ring as set, ended on a baked world at the detail ring's reach. */
@@ -722,6 +731,20 @@ export class VoxelStreamer {
   }
 
   /**
+   * The map eye (cells; null: none, the near field streams round the focus again): while it is set nothing is read,
+   * every chunk held is let go at the next update, and the far field is selected from the eye with no near ring.
+   */
+  setMap(eye: readonly [number, number, number] | null): void {
+    if (eye === null && this.mapEye !== null) {
+      // Planned again from nothing at the next update, wherever the focus is now.
+      this.plan.setBase(this.plan.baseRing);
+      this.plan.moved(this.focus, performance.now());
+    }
+    this.mapEye = eye === null ? null : [eye[0], eye[1], eye[2]];
+    this.poke();
+  }
+
+  /**
    * Whether every derive section of a chunk has its result, or waits for a chunk that is not coming (the load ring's
    * edge; without derives: whether it is resident). A chunk's `chunk` event comes with its first sections' results,
    * its body then built from those; what stands on it waits for this.
@@ -844,6 +867,7 @@ export class VoxelStreamer {
 
   /** One planning step (see the file comment); cheap when the focus stays in its chunk. */
   update(): void {
+    if (this.mapEye !== null) return this.mapUpdate();
     const t0 = performance.now();
     this.tick++;
     const g = this.grid;
@@ -926,6 +950,21 @@ export class VoxelStreamer {
     };
     countGround(this.counters.ground, this.grid, this.focus, this.plan.lead, this.ring.loadHeight, ground);
     this.source.forgetOld(t0);
+    this.planMs.add(performance.now() - t0);
+  }
+
+  /** An update under a map eye: nothing asked of the source, every chunk let go, the far field seen from the eye. */
+  private mapUpdate(): void {
+    const t0 = performance.now();
+    this.tick++;
+    for (const c of [...this.chunks.values()]) this.drop(c, false);
+    this.plan.held.length = 0;
+    this.source.wanted = [];
+    this.source.cursor = 0;
+    this.derives?.cancelQueued(() => false);
+    const [x, y, z] = this.mapEye!;
+    this.far?.setEye(x, y, z, null);
+    this.far?.update();
     this.planMs.add(performance.now() - t0);
   }
 
