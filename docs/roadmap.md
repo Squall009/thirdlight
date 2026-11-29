@@ -202,6 +202,8 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   `scenes/` (it would not see a record shipped; found when the fog body's twin of it was broken on purpose); the
   Fill panel's one Density slider shared by the fog brush and the fog body; `gate.sh check --failed` calls a failed
   file order-dependent when its own text is unchanged, though the docs it reads were the cause and were fixed.
+- From 47p.0: the Scene view's keep-clear change test still joins every box and id into one string a sync
+  (`scene-voxels.ts` `syncClear`; the cover stream diffs by id now).
 
 Research inputs for 47–51: `docs/research/` (derived fields and shared tools, water, fog, vegetation, the
 duplication audit). Independent of the order, for an idle session: the liquid shader on today's river spline,

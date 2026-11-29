@@ -282,7 +282,8 @@ page in the same commit.
   `ChunkCoverStream`): a `voxel-cover` job a chunk column (project-model `voxelCoverPoints`, served by every voxel
   worker entry), asked once a chunk of the column is drawn at level 0, for the rows of its drawn chunks, from the
   column and the eight round it as the game sees them (its changes laid over), the build's cover table, the
-  keep-clear boxes and the structures' stamps. Not a derive part (the scatter core is above the voxel package):
+  keep-clear boxes within 8 m of the column (binned by column once when the list changes, each box named by its
+  prop's id, `CoverClearBoxes`) and the structures' stamps. Not a derive part (the scatter core is above the voxel package):
   the job waits in the pool's background queue, at most a quarter of the workers, and is not asked while a load or
   a derive waits for a worker, so a mesh never waits for cover. **Carried by the chunk draw batch**
   (`ChunkDrawBatch.cover`, applied after the batch's chunks): a column's cover comes after its chunks' draws and

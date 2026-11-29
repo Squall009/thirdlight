@@ -19,7 +19,8 @@ import { DEFAULT_QUALITY_LEVELS, levelVoxels, VOXEL_TEXEL_DENSITY_BY_TIER, type 
 import { validateQualityLevels } from '../packages/project-model/src/materials';
 import { VOXEL_AUTHORED_TEXEL_DENSITY, voxelArrayTopLevel } from '../packages/project-model/src/voxel-surface-textures';
 import { createTextureStreamer, StreamedArrayTexture, WORLD_MAPPED_TEXTURES_KEY, wholeKtx2Source, type TextureStreamer } from '../packages/three-adapter/src/texture-streaming';
-import { capVoxelArrays, voxelTexelDensityAt } from '../packages/three-adapter/src/voxel-world-draws';
+import { voxelTexelDensityAt } from '../packages/three-adapter/src/voxel-world-draws';
+import { capVoxelArrays } from '../packages/three-adapter/src/voxel-world-looks';
 import { transcodeKtx2Levels } from '../tools/voxel-bench/three-basis';
 
 const EDGE = 1024;

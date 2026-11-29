@@ -143,7 +143,7 @@ Each names its foundation (`voxel-engine.md` §6).
 
 | Item | Status |
 |---|---|
-| 47p.0 | not started |
+| 47p.0 | done 2026-11-29: three.js still 0.187.0 (nothing newer); VoxelWorldHost, VoxelChunkView, VoxelWorldDraws, VoxelStreamer 80 → 68 members each, createVoxelSurface 396 → 369 lines, model draw cut left to 47p.5 (no seam yet); D849 fixed: a cover job gets its column's boxes only, 5,000 made boxes give the same bytes for 1.21 M box tests of 160.7 M. Results §9 |
 | 47p.1 | not started |
 | 47p.2 | not started |
 | 47p.3 | not started |
@@ -225,9 +225,59 @@ Each names its foundation (`voxel-engine.md` §6).
       object's middle stands, as a portal prop joins the opening it stands in. About 3–5 more agent hours in 47p.4
       and 47p.5.
 
+- **2026-11-29 — 47p.0, defaults chosen, owner to confirm** (item agent): (1) **the seams**: the host's props
+  (lit shapes, grid stamps, portals: `WorldProps`), the view's kit pieces (`ChunkKits`), the draws' looks and texture
+  arrays (`WorldLooks`), the streamer's reads from its source (`StreamSource`); each is a part 47p touches or sits
+  beside, and each holds state nothing else writes. (2) **The model draw cut is not split out now**:
+  `createModelsRealization` holds no distance cut to move (its LOD switch is `lod-switch.ts` already); 47p.5 puts
+  the cut in a module of its own and calls it. (3) **A cover column's reach for keep-clear boxes is 8 m**
+  (`SURFACE_DISTANCE_CAP_M`), the reach the stream already marked columns by; 5,000 made boxes give the same bytes
+  with it, and fewer metres (0) do not. (4) **The Scene view names a structure's keep-clear box
+  `structure:<object id>`**, apart from the same object's model box. (5) D849 moved to `audit-closed.md` now (the
+  row asked it), not at the phase's end.
+
 ## 9. Results
 
-(empty: nothing is built)
+### 47p.0
+
+- **three.js release check (2026-11-29):** `npm view three versions` and `gh release list -R mrdoob/three.js` both end at
+  0.187.0 / r187 (2026-10-30), the pinned version. No newer release, so no notes to read against
+  `docs/three-upgrade-checklist.md`: no hook, pixel or fix to assess. Not updated.
+- **Splits** (members by `tools/check-size.mjs`'s count, before → after; nothing in `tools/size-ratchet.json` changed:
+  none of these was on it, `createModelsRealization` stays at 973):
+  - `VoxelWorldHost` 80 → 68: the props part to `runtime/src/voxel-world-props.ts` (`WorldProps`: the lit shapes by
+    object, the channel, the portals, the grid stamps' rule, sampling and spans, the light walk without stamps,
+    `coverageAt`); the four memory-report unregisters as one list; the one-line `collisionFeed` inlined. Why: 47p.4–5
+    add stamped props beside exactly these, and the host keeps the stream, bodies and `ctx.voxels`.
+  - `VoxelChunkView` 80 → 68: the kit pieces to `three-adapter/src/voxel-chunk-kits.ts` (`ChunkKits`: the kit set,
+    crack layers, a draw's piece runs and their place, the batch flush). Why: pieces read only the instance words and
+    where a draw stands, never its surfaces, grid region or seams.
+  - `VoxelWorldDraws` 80 → 68: the material tables and texture arrays to `three-adapter/src/voxel-world-looks.ts`
+    (`WorldLooks`, with `capVoxelArrays` and `VoxelTextureResidency`). Why: they hold nothing of a world; 47p.4's
+    stamp materials arrive through them.
+  - `VoxelStreamer` 80 → 68: what it reads from its `ChunkSource` to `voxel/src/stream-source.ts` (`StreamSource`: the
+    read order, reads in flight, first loads, decodes, landing, refresh reads and swaps; the chunk record and its
+    helpers). Why: 47p.4 composes the source; the streamer sees chunks land and swap.
+  - `createVoxelSurface` 396 → 369 lines: the table write to `writeMaterialLooks` (same file).
+  - Behaviour unchanged: the derive was not touched (no digest run needed). By hand before the check: 17 unit files
+    of the touched classes (127 tests) and the streamer's bench files `stream`, `world-host`, `structure-grid`,
+    `relief-ring`, `walk-feed`, `collision-ready` (45 tests) green.
+- **D849 fixed** (`voxel/src/cover-stream.ts`): `setClear` takes the boxes with their props' ids (`CoverClearBoxes`;
+  runtime, Play and the Scene view pass them) and diffs by id; when the list changes the boxes are binned once by the
+  columns each reaches (`binClearBoxes`, `clearBoxColumns`: the same 8 m the marking uses) and a column's job gets
+  its own bin (none: no `clear`). `clearedByProp` already ran after the material test's exit
+  (`voxel-dressing-source.ts`: `grows()` first), unchanged. On the made world (16 columns) with 5,000 made boxes over
+  a 400 m square: bins of 25–48 boxes, every column's bytes equal to the whole list's, 325 points kept clear, box tests
+  (the list's length reads in `clearedByProp`, counted) 1,212,528 against 160,655,589.
+- **Tests** (`tools/voxel-bench/cover-stream.test.ts`, two new): a column's job input holds exactly the boxes within
+  its reach, a box moved far off asks nothing; the same bytes binned and whole, with fewer than a twentieth of the box
+  tests. **Broken on purpose**: the whole list handed to every job: both red (5,000 boxes against 38; the jobs' box
+  tests as many as the whole list's, 160.7 M); a reach of 0 m: both red (column 2,1's meadow bytes differ); boxes never equal by id: the cart test
+  and the reach test red (26 and 48 jobs where 22 and 32 were).
+- **Gate**: generators, `npm run build` (79 s), `npm run lint`, `node tools/check-docs.mjs` by hand, green;
+  `tools/gate.sh check` 266 s RED (`tests/voxel-texture-residency.test.ts` imported `capVoxelArrays` from its old
+  file; the import fixed); `tools/gate.sh check --failed` 39 s GREEN. Test time 305 s.
+
 
 ## 10. Questions (at most five; each default stands if not answered)
 
