@@ -17,6 +17,11 @@
  *   (structure-stamp.ts) stop light there too, and at the mip levels by
  *   their stopping cells (a level's cell stops where one under it does);
  *   props stop nothing at the mips. The far nodes are the voxels' alone.
+ * - **Stamped objects' cells** (the `prop` role) are drawn by no surface
+ *   near, so they occupy nothing; level 0's light stop reads them by their
+ *   coverage all the same (the derive lists them in `light.undrawn`): a
+ *   whole cell stops light, a partial one passes it by the share it leaves.
+ *   The solid stop does not read them.
  * - **Far nodes** are the bricks of the nodes the far field draws, copied
  *   as they go to the page (their samples, brick table and boxes; not their
  *   looks), dropped as they go from it, counted in the world's resident
@@ -114,8 +119,55 @@ function partialStopMask(light: LightOut, cells: number): Uint32Array | null {
   return m;
 }
 
-/** A derived result (a section's or a node's assembly) as one stop reads it. */
+/**
+ * The cells of a derived result no surface draws that the light stop reads by their coverage (`light.undrawn`: a
+ * stamped object's cells): those covering half or more stop light, the others pass it by the share they leave (null:
+ * none).
+ */
+function undrawnCellsOf(light: LightOut, e: number): { readonly stops: Uint32Array | null; readonly parts: Map<number, number> | null } | null {
+  const undrawn = light.undrawn;
+  if (undrawn === undefined) return null;
+  let stops: Uint32Array | null = null;
+  let parts: Map<number, number> | null = null;
+  for (let w = 0; w < undrawn.length; w++) {
+    let bits = undrawn[w]!;
+    while (bits !== 0) {
+      const b = 31 - Math.clz32(bits);
+      bits &= ~(1 << b);
+      const i = w * 32 + b;
+      const c = lightCoverageAt(light, i, 0);
+      if (c >= LIGHT_STOP_COVERAGE) (stops ??= new Uint32Array(Math.ceil((e * e * e) / 32)))[i >>> 5]! |= 1 << (i & 31);
+      else if (c > 0) (parts ??= new Map()).set(i, c);
+    }
+  }
+  return { stops, parts };
+}
+
+/** Light-stop views of derived results holding undrawn cells, made once a result (a walk enters a block often). */
+const undrawnViews = new WeakMap<DerivedData, WalkBlockView>();
+
+/**
+ * A derived result (a section's or a node's assembly) as one stop reads it. The light stop also reads the cells no
+ * surface draws by their coverage (`light.undrawn`, level 0: a stamped object's cells), as it reads a body's: the
+ * solid stop does not (they occupy nothing drawn).
+ */
 export function derivedWalkView(d: DerivedData, stop: WalkStop): WalkBlockView {
+  if (stop === 'light' && d.light.undrawn !== undefined) {
+    let v = undrawnViews.get(d);
+    if (v === undefined) {
+      const base = d.occupancy.flag === OCCUPANCY.empty ? WALK_EMPTY_VIEW : drawnWalkView(d, stop);
+      const u = undrawnCellsOf(d.light, d.edge)!;
+      const withParts = u.parts === null ? base : withPartial(base, u.parts, d.edge);
+      v = u.stops === null ? withParts : maskStopView(withParts, u.stops, d.edge);
+      undrawnViews.set(d, v);
+    }
+    return v;
+  }
+  return drawnWalkView(d, stop);
+}
+
+/** A derived result as one stop reads its drawn cells (bodies). */
+function drawnWalkView(d: DerivedData, stop: WalkStop): WalkBlockView {
   const occ = d.occupancy;
   if (occ.flag === OCCUPANCY.empty) return WALK_EMPTY_VIEW;
   const e = d.edge;

@@ -12,7 +12,9 @@
  *
  * **Who grows where.** A surface grows a species when its cell's material
  * names the species' dressing (instance chains folded in, voxel-materials.ts
- * `voxelDressingIds`), no prop keeps the point clear, and the species'
+ * `voxelDressingIds`), no stamped object's whole cell stands on it (a trunk's
+ * foot; a crown's partial cells over it close no sky, so grass grows under a
+ * tree), no prop's box keeps the point clear, and the species'
  * conditions (the one arithmetic of dressing-rules.ts) give a share above 0.
  * A share under 1 keeps that share of the candidates, picked by a hash of
  * the candidate's own point and floor, so a plant's fate never depends on
@@ -43,6 +45,8 @@ import {
   dressingRule,
   dressingShare,
   fillLevel,
+  isCoverRole,
+  roleBlocksAt,
   SHAPE_FULL,
   SURFACE_DISTANCE_CAP_M,
   surfaceFieldsCells,
@@ -175,6 +179,16 @@ export function voxelScatterSurface(reader: VoxelSurfaceReader, species: VoxelSp
     const v = values[c * sy + row]!;
     return (oy + row + fillLevel(valueRole(v), valueShape(v)) / SHAPE_FULL) * cellM;
   };
+  /**
+   * Whether a stamped object's whole cell stands on the surface (box column c, row): a trunk's foot, a rock. Its
+   * partial cells (a crown) close nothing over the ground, so plants grow under them.
+   */
+  const wholeCoverOver = (c: number, row: number): boolean => {
+    if (row + 1 >= sy) return false;
+    const v = values[c * sy + row + 1]!;
+    const role = valueRole(v);
+    return v !== 0 && isCoverRole(role) && roleBlocksAt(role, valueShape(v) === SHAPE_FULL);
+  };
   /** The ground of box surface (cx, cz, row) for the point (x, z). */
   const answer = (x: number, z: number, cx: number, cz: number, row: number): ScatterGround => {
     const c = cx * sz + cz;
@@ -186,7 +200,7 @@ export function voxelScatterSurface(reader: VoxelSurfaceReader, species: VoxelSp
     ground.ny = 1;
     ground.nz = 0;
     grows = 0;
-    if (!species.grows(valueMaterial(values[c * sy + row]!)) || clearedByProp(species.clear, x, ground.y, z)) return ground;
+    if (!species.grows(valueMaterial(values[c * sy + row]!)) || wholeCoverOver(c, row) || clearedByProp(species.clear, x, ground.y, z)) return ground;
     const p = reader.fields(cx, cz, row, species.rule.distances);
     const share = dressingShare(species.rule, p, x, z);
     // A share of the candidates, each picked by its own point and floor: the same pick from whichever chunk asks.

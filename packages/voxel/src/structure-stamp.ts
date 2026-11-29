@@ -17,6 +17,12 @@
  *   cell, whose row the regions pass) among them. The derive's thin forms (a beam, a rail,
  *   a post: open there) read their neighbours, which a cell's record does
  *   not have, so a stamp counts them as stopping.
+ * - **A cover cell** (a stamped object's, the `prop` row: a table standing
+ *   in the house) is open to the regions, as the world's own cover cells
+ *   are, and covers light by its shape, as level 0 of the world reads one:
+ *   a grid cell keeps its coverage ({@link stampCellOfValue}), and each
+ *   sample in it adds that share to its world cell's light byte, never to
+ *   its class (so no room is closed and no mip stops by it).
  * - **Sampling.** Each world cell in the grid's turned box is sampled at
  *   {@link PROP_SAMPLES_PER_AXIS}³ points as a prop is; each point falls in
  *   one grid cell. Yaw is about the vertical, so a column's sixteen points
@@ -34,8 +40,8 @@ import { createDenseChunk, type DenseChunk } from './dense-chunk';
 import type { ChunkBox, GridFrame } from './grid-place';
 import { LIGHT_STOP_COVERAGE } from './occupancy-walk';
 import { PROP_SAMPLES_PER_AXIS, type PropLocalCoverage } from './prop-coverage';
-import { damagedIntegrity, DENSITY_FULL, isConstructionRole, MATERIAL_AIR, recordValue, valueDensity, valueMaterial, valueRole } from './record';
-import { isPortalRole, roleClosesRegions, roleStopsLight } from './role-traits';
+import { damagedIntegrity, DENSITY_FULL, isConstructionRole, MATERIAL_AIR, recordValue, valueDensity, valueMaterial, valueRole, valueShape } from './record';
+import { isCoverRole, isPortalRole, roleClosesRegions, roleStopsLight } from './role-traits';
 import { integrityCoverage } from './damage-stages';
 
 /** A grid cell's or a stamped world cell's class: open, stopping light (a body for the regions), or an opening (a portal). */
@@ -81,7 +87,26 @@ export function stampClassOfValue(v: number): number {
   return valueDensity(v) * 2 >= DENSITY_FULL ? STAMP_CLASS.stop : STAMP_CLASS.open;
 }
 
-/** A grid's cells as a stamp reads them: a box of its cells (its frame) and one class a cell, index `(x · size[2] + z) · size[1] + y`. */
+/**
+ * A grid cell's byte in {@link GridStampCells}: its {@link STAMP_CLASS}, or for a cell whose row's shape is a cover
+ * (a stamped object's) {@link STAMP_COVER_BASE} plus its shape, the fifteenths of the cell it covers (0: none).
+ */
+export function stampCellOfValue(v: number): number {
+  const role = valueRole(v);
+  if (isCoverRole(role) && valueMaterial(v) !== MATERIAL_AIR) {
+    const c = valueShape(v);
+    return c === 0 ? STAMP_CLASS.open : STAMP_COVER_BASE + c;
+  }
+  return stampClassOfValue(v);
+}
+
+/** Where a grid cell's byte is a cover cell's: the byte less this is its coverage in fifteenths (1 … 15). */
+export const STAMP_COVER_BASE = 16;
+
+/**
+ * A grid's cells as a stamp reads them: a box of its cells (its frame) and one byte a cell ({@link stampCellOfValue}:
+ * a class, or a cover cell's coverage), index `(x · size[2] + z) · size[1] + y`.
+ */
 export interface GridStampCells {
   readonly lo: readonly [number, number, number];
   readonly size: readonly [number, number, number];
@@ -116,7 +141,7 @@ export function gridStampCellsOfChunks(grid: ChunkGrid, extent: ChunkBox, chunk:
     for (let x = 0; x < E; x++) for (let z = 0; z < E; z++) for (let y = 0; y < E; y++) {
       const i = localIndex(grid, x, y, z);
       if (dense.material[i] === MATERIAL_AIR && !isPortalRole(dense.role[i]!)) continue;
-      const k = stampClassOfValue(recordValue(dense.material[i]!, dense.role[i]!, dense.shape[i]!, dense.wetness[i]!));
+      const k = stampCellOfValue(recordValue(dense.material[i]!, dense.role[i]!, dense.shape[i]!, dense.wetness[i]!));
       if (k === STAMP_CLASS.open) continue;
       const p = [ox + x, oy + y, oz + z];
       all[(p[0]! * size0[2]! + p[2]!) * size0[1]! + p[1]!] = k;
@@ -158,8 +183,20 @@ export function gridStampBounds(cells: Pick<GridStampCells, 'lo' | 'size'>, fram
   return { min, max };
 }
 
-/** A world cell's light byte and class from its samples in stopping cells and in openings. */
-function cellOf(rule: StructureStampRule, stop: number, opening: number): [number, number] {
+/**
+ * A world cell's light byte and class from its samples in stopping cells and in openings, and the fifteenths its samples
+ * in cover cells cover (`cover`: their sum): those add their share to the light byte under every rule, and leave the
+ * class as the stopping and opening samples make it.
+ */
+function cellOf(rule: StructureStampRule, stop: number, opening: number, cover: number): [number, number] {
+  const [own, cls] = classOf(rule, stop, opening);
+  if (cover === 0) return [own, cls];
+  // The share rule's stopping samples and the cover's fifteenths in one share; another rule's byte is 0 or 255.
+  const light = rule === 'share' ? Math.round(((stop * 15 + cover) * 255) / (15 * SAMPLES)) : own === 255 ? 255 : Math.round((cover * 255) / (15 * SAMPLES));
+  return [Math.min(255, light), cls];
+}
+
+function classOf(rule: StructureStampRule, stop: number, opening: number): [number, number] {
   switch (rule) {
     case 'share': {
       const cover = Math.round((stop * 255) / SAMPLES);
@@ -266,6 +303,7 @@ export class GridStampSampler {
       for (let y = 0; y < size[1]; y++) {
         let stop = 0;
         let opening = 0;
+        let covered = 0;
         for (let c = 0; c < P * P; c++) {
           const row = cols[c]!;
           if (row < 0) continue;
@@ -275,10 +313,11 @@ export class GridStampSampler {
             const k = cells.classes[row + gy]!;
             if (k === STAMP_CLASS.stop) stop++;
             else if (k === STAMP_CLASS.opening) opening++;
+            else if (k > STAMP_COVER_BASE) covered += k - STAMP_COVER_BASE;
           }
         }
-        if (stop === 0 && opening === 0) continue;
-        const [cover, cls] = cellOf(this.rule, stop, opening);
+        if (stop === 0 && opening === 0 && covered === 0) continue;
+        const [cover, cls] = cellOf(this.rule, stop, opening, covered);
         const idx = (x * size[2] + z) * size[1] + y;
         this.bytes[idx] = cover;
         this.classes[idx] = cls;
