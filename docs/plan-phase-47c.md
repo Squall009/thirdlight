@@ -167,7 +167,7 @@ Each names its foundation (`voxel-engine.md` §6).
 
 | Item | Status |
 |---|---|
-| 47c.0 | not started |
+| 47c.0 | done 2026-11-29: three.js still 0.187.0 (nothing newer); VoxelWorlds 80 → 68, FarField 80 → 69, Viewport 113 → 108 (ratchet lowered), see-through.ts 1,686 → 1,659 lines, page main 399 → 393; new modules voxel-world-open, far-eye, far-read-cache, view-previews, see-through-room-shell, debug-overlays. Behaviour unchanged; check green (281 s). Results §9 |
 | 47c.1 | not started |
 | 47c.2 | not started |
 | 47c.3 | not started |
@@ -246,7 +246,39 @@ Each names its foundation (`voxel-engine.md` §6).
 
 ## 9. Results
 
-(empty)
+### 47c.0
+
+- **three.js release check (2026-11-29):** `npm view three version` and dist-tag `latest` say 0.187.0;
+  `gh api repos/mrdoob/three.js/releases` ends at r187 (2026-10-30), the pinned version (`package-lock.json`). No newer
+  release, so no notes to read against `docs/three-upgrade-checklist.md`: no hook, pixel or fix to assess. Not updated.
+- **Splits** (`tools/check-size.mjs`'s counts, before → after; behaviour unchanged, the moved parts' tests pass as they
+  were):
+  - workspace `VoxelWorlds` 80 → 68 members: the open and listing part to `workspace/src/voxel-world-open.ts`
+    (`OpenWorlds`: the open worlds by project and name, `load`, the folder read `readState`, the stamp check
+    `changedOnDisk`, `forget`, `openNow`, `residency`, `close`; free functions `queued`, `changedRefusal`, `fileName`,
+    `fileTag`, `regionNamed`). `VoxelWorlds` keeps `refresh` (it drops far builds and water state) and delegates
+    `residency` and `close`. Where 47c.1's `createVoxelWorld` lands. Workspace unit files: 32 files, 191 tests green.
+  - `FarField` 80 → 69: the eye and the selection's state to `voxel/src/far-eye.ts` (`FarEye`: eye, near ring,
+    `due`, the selection under way, `wanted` and `target`; `move`, `take`, `start`; `FAR_RESELECT_CELLS` and
+    `FarNearRing` live there, re-exported from `far-field.ts`); the stored-node read cache to
+    `voxel/src/far-read-cache.ts` (`FarReadCache`: the LRU entries and their bytes, the neighbourhoods done). 47c.5's
+    camera eye goes into `FarEye`. `packages/voxel/src` with `far-world.test.ts` and `world-host-grids.test.ts`: 46
+    files, 431 tests green.
+  - `Viewport` 113 → 108 (ratchet entry lowered to 108): the See-through preview, the occlusion views and the effect
+    preview with their setters to `editor/src/viewport/view-previews.ts` (`ViewPreviews`, wired as `viewport.views`;
+    the shell calls `views.setSeeThrough`, `views.setOcclusion`, `views.setEffect`). The map's camera mode, the voxel
+    views and the cut-away preview are added there or as modules it wires, not to `Viewport`.
+  - `see-through.ts` 1,686 → 1,659 lines (`SeeThroughView` stays 75): the room shell to
+    `three-adapter/src/see-through-room-shell.ts` (`SeeThroughRoom`, `SeeThroughRooms`, `SEE_THROUGH_ROOM_DRAW_KEY`,
+    re-exported; `roomShellBoxes`, `roomCutKey`, `roomCutBoxes`: the thinning shell and the cut-away columns as pure
+    box rules), so 47c.6's preview makes Play's boxes from the same code.
+  - the voxel world page's `main` 399 → 393 lines: the region and walk overlays are set up through
+    `editor/src/voxel-world/debug-overlays.ts` (`voxelDebugOverlays`: both overlays over a streamer, each on from its
+    flag, one hooks object), which 47c.6 extends for the Scene view; the page's request id helper moved to module level
+    (same ids: a count and 12 random bytes).
+- **Check** (§7, once): generators changed nothing, `npm run build`, `npm run lint`, `node tools/check-docs.mjs` green
+  by hand; `tools/gate.sh check` GREEN in 281 s at e00349d6 (build 25 s, lint 9 s, fast unit 1,006 files 219 s, boot
+  5 of 5; log `gate-check-20261129-172746`).
 
 ## 10. Questions (at most five; each default stands if not answered)
 
