@@ -388,6 +388,60 @@ Each names its foundation (`voxel-engine.md` §6).
   water, on steep ground or near construction); no starter-ground button for it. (10) **The bench's cover run takes
   the kit's cover-only dressings** (the Woodland is the large set's).
 
+- **2026-11-29 — the independent review** (a fresh agent that built none of it; read only, `dbb36605..ee9ee4d3`+docs;
+  the lead's actions after it: must-fix 1–5 given to the close's fix agent, with D859 and D862 fixed there, D858's
+  dropped error reported there and its whole rebuild left open, D860 and D861 opened; the five questions folded into
+  the acceptance page). Its page, condensed by the lead:
+
+  **Verdict: 47p can close after a short list of fixes. No stored format beyond P1–P6, but one shipped field goes past
+  P4's approved text and was never stopped for the owner (`voxelStamp` in the runtime manifest's asset row). The
+  owner's rules hold in the code. Two real defects in the overlay's bookkeeping. Mostly honest.**
+
+  **Must fix before close:** (1) history comments: `runtime/src/voxel-worlds.ts:281` ("P5's rule"),
+  `tools/voxel-bench/large-plants.test.ts:111` ("The 47p.3 sapling check"), `picture-list.test.ts:12`,
+  `world-host-grids.test.ts:18`; "until the rings phase" in `stamped-draw-cut.ts`. (2) `workspace/src/voxel-worlds.ts:866`
+  claims a failed save is put right by the next write (it is not: only changed placements are rewritten), and
+  `structure-commands.ts:303` drops the overlay writer's error so the command answers ok. (3) Copied constants:
+  `world-mode.tsx:486` hard-codes `DRESSING_LIMITS.scale` and 360; `prop-stamp-build.ts:36` `COVER_STEPS = 15` copies
+  `PROP_STAMP_COVER_MASK`. (4) The "own scale" proof is one-sided: the HTTP test checks a plant's expected whole cells are
+  present (a plant stamped too large passes); the bench test builds its placement itself and never goes through
+  `propPlacements`. The code is right (`voxel-props.ts:139-142`); the proof should compare a lone plant's cells for
+  equality. (5) Texts: D857's closed row omits that the 12 s run made no tile; §9 47p.8 says three bushes, its read four.
+
+  **Defect rows proposed:** D858 (M) the overlay is written only as a step's difference and a refused write is dropped,
+  so it can stay out of step with the records; nothing rebuilds it whole. D859 (M) "stamped" read from `voxelStamp`
+  being present, not from a stamp existing: a model over the stamp's cap with materials set loses its light shape and
+  keep-clear box and is cut past the reach with no cells in its place. D860 (M) a large species added to a widely used
+  material still remakes nearly every tile inside the command step (311 s on the town; D857's fix helps only materials
+  in few places). D861 (L) hand-added plants are named by their place in the list and renumber on erase; plant ops
+  carry no revision. D862 (L) the Plants rail picks within a fixed 2.5 m whatever the plant's size.
+
+  **Owner questions:** (1) D854's default: forests in the far bricks shade far light; no lighting code changed (the diff
+  agrees: only level-0 undrawn cells and the grid stamp). (2) `voxelStamp` shipped in the runtime manifest (P4 approved
+  it on the asset record only; missing from `format-versions.md`). (3) The stamp's 2²⁴-cell cap (about 32 × 32 × 16 m):
+  cliffs and big rocks silently not stamped. (4) Rule-grown plants cast no shadow; a hand-placed copy does. (5) Strokes
+  can still write role 11 into the base world.
+
+  **Notes:** stored things judged (`stamp`: P5; the tile and overrides files: exactly P6; the `plants` block: P6; the
+  route's ids: an answer; `cache/voxel-flat/`: a derived cache; `voxelStamp` in the content view changes project
+  digests once set). Rules held: cover writes no voxels; plants are never scene objects (asserted over HTTP); the lattice
+  from the middle (`latticeAt`); a table in a 30° house seen by the grid's walk graph and light stamp (real workers and
+  Rapier); no lighting file changed beyond the level-0 undrawn read. Partial cells of coverage 8–14 stop light fully as
+  body partials do (`walk-sources.ts:139`): P1's "1 − coverage" holds below 8. Limits: spacing 100 m is the core's;
+  two voxel materials per stamped model in 4,095 ids is a soft ceiling of about 2,000 models, failing silently
+  (`prop-commands.ts:163`). Copies: one composition, one draw-cut rule; the overlay follows records and copies no
+  `StepWrites`. Sizes: ratchets unchanged; the four classes at 68; workspace `VoxelWorlds` went 77 → **80** members
+  (split first next phase); `light-shots-cli main` held at 400; `makeSessionRoutes` 394 → 397. Tests: no `vi.mock`, no
+  skips, one `spyOn(performance.now)` for determinism, timings logged never asserted. Honesty: five claims checked, all
+  hold but the bush count. Art: budgets, three LODs, `_COL`, baked normals, KTX2 and sizes reported; the rock's 512²
+  bake blocky up close.
+
+  **Still needs the owner's eyes:** anything in motion (the pop at the cut, the trunk gone from 1 m up, walking a
+  stamped forest, bodies on rough collision); Add on the Plants rail with a real pointer; the Stamp section and the
+  Rules rail's large lines in a browser; kit plants in Play, an export, at night, in wind; forests' colours in the far
+  bricks (L28 a pale blob); D856's specks; the light round stamped trees; E11's 2 Problems; an existing scene's Static
+  props now stopping light and walkers.
+
 ## 9. Results
 
 ### 47p.0
