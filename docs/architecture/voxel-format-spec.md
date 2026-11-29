@@ -18,7 +18,7 @@ refer to it.
 The world is a grid of 0.5 m voxels. Each voxel is **one 32-bit value** (owner 2026-11-02, §2.2):
 
 - a **material** (12 bits, 4,096 a world; 0 means air);
-- a **role** (4 bits): air, terrain, liquid, wall, floor, roof, foundation, stair, pillar, opening or gas (G1, 2026-11-26);
+- a **role** (4 bits): air, terrain, liquid, wall, floor, roof, foundation, stair, pillar, opening, gas (G1, 2026-11-26) or prop (P1, 2026-11-29);
 - a **shape**: 16 fill levels (4 bits), inside the value for every voxel;
 - a **wetness** (3 bits), which only changes shading;
 - 9 **reserved** bits (0; the shoreline liquid level, O15, is the first candidate).
@@ -229,9 +229,9 @@ runtime overlay all hold whole values, so reading or writing a voxel is one 32-b
 | Bits | Field | Values | Notes |
 |---|---|---|---|
 | 0–11 | material | 0 = air, 1–4,095 (`MATERIAL_ID_MAX`) | 4,096 ids a world: a format width, not a count cap on anything else (O12, owner). The id refers to the material record (46d) |
-| 12–15 | role | see the role table; 11 assigned (10 until G1, 2026-11-26), 16 at most | Unassigned values are refused by every writer and reader (`VOXEL_ROLE_COUNT`) |
-| 16–19 | shape | 0 empty … 15 full (`SHAPE_FULL`) | 16 levels, stored for every voxel inside the value: the fill for terrain, the fill level for liquid, the **integrity** for construction roles (wall, floor, roof, foundation, stair, pillar: 15 intact, lower a damage stage, air broken; owner 2026-11-04, no new bits; §3.7 *Kits*), the **density** for gas (0 none, 15 its material's full density; G1). Derived consumers read it on a 0–255 scale (`shapeDensity` = shape × 17) |
-| 20–22 | wetness | 0 dry … 7 (`WETNESS_MAX`); 0 for a gas (G1) | Feeds the shader data only. Authored in base files, set at runtime in the overlay. The shader darkens albedo, lowers roughness and fills in normals as it rises (R111; the 45.10b slice shader only darkens) |
+| 12–15 | role | see the role table; 12 assigned (10 until G1, 2026-11-26; 11 until P1, 2026-11-29), 16 at most | Unassigned values are refused by every writer and reader (`VOXEL_ROLE_COUNT`) |
+| 16–19 | shape | 0 empty … 15 full (`SHAPE_FULL`) | 16 levels, stored for every voxel inside the value: the fill for terrain, the fill level for liquid, the **integrity** for construction roles (wall, floor, roof, foundation, stair, pillar: 15 intact, lower a damage stage, air broken; owner 2026-11-04, no new bits; §3.7 *Kits*), the **density** for gas (0 none, 15 its material's full density; G1), the **coverage** for prop (1–14 the share of the cell an object covers, 15 whole; P1). Derived consumers read it on a 0–255 scale (`shapeDensity` = shape × 17) |
+| 20–22 | wetness | 0 dry … 7 (`WETNESS_MAX`); 0 for a gas (G1) and a prop (P1) | Feeds the shader data only. Authored in base files, set at runtime in the overlay. The shader darkens albedo, lowers roughness and fills in normals as it rises (R111; the 45.10b slice shader only darkens) |
 | 23–31 | reserved | must be 0 | 9 bits. A value with any set is refused everywhere raw values are read. O15 (shoreline / liquid level in a ground cell) is the first candidate |
 
 **Roles** (`VOXEL_ROLE`; what a stored voxel is for):
@@ -249,6 +249,7 @@ runtime overlay all hold whole values, so reading or writing a voxel is one 32-b
 | 8 | pillar | built |
 | 9 | opening | open, empty (the door or window is a kit piece) |
 | 10 | gas | open, empty (G1; its own part draws it) |
+| 11 | prop | a class of its own, `prop` (P1): no surface near; a collision box and a walk block where whole |
 
 Beams, banisters, posts, soffits and mouldings are **not roles**: the assembly rules infer them from the
 arrangement, every time (§3.7). The role set is what the stored value says about intent (Q-a, owner); what each role
@@ -261,8 +262,8 @@ before it is voxelized (its command carries yaw and scale, §3.3); everything fi
   store's `setVoxel`, the cell delta, the commands, `valueOf`), and every reader refuses a material-0 value with any
   other bit set.
 - **Every field is checked** before it is packed (`checkVoxel`, the codec's `checkField`) and every raw value after
-  it is read (`checkRecordValue`): a role past the assigned set, a reserved bit, air that is not 0, or a gas with
-  wetness (G1) is refused. A refused region table refuses the file, so its chunks are reported damaged.
+  it is read (`checkRecordValue`): a role past the assigned set, a reserved bit, air that is not 0, or a gas or a
+  prop with wetness (G1, P1) is refused. A refused region table refuses the file, so its chunks are reported damaged.
 - **Role `gas`, value 10 (G1, approved by the owner 2026-11-26 with plan 47b §4; built 47b.2; add-only).** One more
   value of the 4 role bits (16 values, 10 used before it): no bit is added to the value, record value form 2 and
   every stored format's version stand, and a world written before it is read as before (it holds no value 10).
@@ -277,6 +278,23 @@ before it is voxelized (its command carries yaw and scale, §3.3); everything fi
   value a cell, one role a value; fog over a lake is gas cells above liquid cells, and the level fill passes through
   gas as through air and takes its cells (`fillPasses`). An older build refuses a world that holds a gas cell
   (unassigned role 10), which is what a reader that cannot draw it should do.
+- **Role `prop`, value 11 (P1, approved by the owner 2026-11-29 with plan 47p §4; built 47p.1–47p.2; add-only).**
+  One more value of the 4 role bits (five were free): no bit is added, record value form 2 and every stored format's
+  version stand, and a world written before it holds no value 11 and reads and derives as before (the 694 derived
+  digests of the test worlds 47p.1 took are equal but for the derived version's number); an older build refuses a
+  world that holds one (unassigned role 11). `VOXEL_ROLE_COUNT` is 12; values 12–15 are refused. A prop cell is a
+  stamped object's cell (a rock, a tree). Its **shape is its coverage** in 16 levels: 15 a whole cell (it collides,
+  blocks walkers and stops light), 1–14 a partly covered cell (light passes it by 1 − coverage, as the walk's `trans`
+  already passes a partly covered cell; it collides with nothing and blocks no walker); a cell of coverage 0 is
+  written as air. Its **material** is a voxel material id: what the cell shows far off, as terrain's does. Its
+  **wetness and reserved bits are 0**, refused as a gas's are (`isDryRole`: a gas or a cover row, read by
+  `heldWetness`, `checkVoxel`, `checkRecordValue` and the edit command's voxel). Its row of the role traits table
+  (`role-rows.ts`): not drawn near (`nearBody` false: the object's own model is drawn there), drawn far (`farBody`),
+  stops light, blocks walkers and collides where `whole`, closes no region (open regions, rooms, sky columns and sun
+  heights read it as open, as they read props today), shape `cover`, held in coarser cells by the mip kind `far` at
+  rank 10, after terrain (§3.7 *Voxel mips*). What the derive makes of it: §3.7 *Derived data 35 → 36*. Where its
+  cells live: the prop overlay (§3.2 *World manifest*). A stroke's voxel may still name it (the format refuses no
+  role a command names); nothing but the backend's overlay writer is meant to write it.
 - **Record value form 2** (`RECORD_VALUE_FORM`, `checkValueForm`). Every format that stores raw values outside the
   chunk codec names the form it holds: the region file (header byte 10), the undo record (byte 7), the save (byte 8)
   and the structure overrides (byte 6). Form 2 is the u32 above. Form 1 (the draft 23/4/5 value with the shape beside
@@ -301,6 +319,7 @@ before it is voxelized (its command carries yaw and scale, §3.3); everything fi
 | wetness | shader data | the same |
 | *a cell changing only between air and liquid, or a liquid's fill level or material* (F7, owner 2026-11-20) | the **liquid part** alone | rebuilds the liquid part of the derive sections within one cell (`LIQUID_REACH_CELLS`) of the changed cells, and nothing else: no mesh, collision, nav, light, shader data, coarser level or fine far brick |
 | *a cell changing only between air and gas, or a gas cell's density or material* (G6, owner 2026-11-26) | the **gas part** alone | feeds nothing else: no mesh, collision, nav, light, shader data, liquid part, coarser level or fine far brick |
+| *a cell changing only between open space (air, a liquid, a gas) and a prop cell, or a prop cell's role or coverage* (P1; built 47p.1) | collision, nav, light (`COVER_FEEDS`), and a medium's part where one comes or goes | the coarser levels through them (they draw it); never the mesh or the near shader data, which read a prop cell as the air it stands in. A prop cell's material alone feeds the shader data (the coarser levels wear it) |
 
 - **The liquid rule (F7, approved by the owner 2026-11-20, built 47a.9).** The table's rows are what a field drives
   when nothing else is known of the change (`FIELD_FEEDS`, `fieldsFeed`: since 47a.9 a role or shape change also
@@ -634,7 +653,7 @@ A world is a folder holding `world.json` and its grids' folders (`grid-0/` for t
 each structure grid). The manifest is
 JSON with two-space indents and a closing newline, in this field order: `format` (3), `worldId` (32 hex digits, the id its region files carry), `edge`
 (16 or 32), `layout` (`stacked` or `column`), `footprint` (512 or 1,024 cells), `regions` (the world grid's region
-file names, sorted, each once), `grids` and `revision` (moves by one with every applied change). Unknown fields are refused.
+file names, sorted, each once), `props` (optional, P3), `grids` and `revision` (moves by one with every applied change). Unknown fields are refused.
 
 - **Structure grids (format 3; entry F2, owner 2026-11-20: "Everything as proposed is fine").** `grids` is a list
   of `{ "id": 7, "regions": ["r.0.0.0.vxr"] }`, sorted by id, each id once, 1 … 2³² − 1 (0 is the world grid and
@@ -658,6 +677,23 @@ file names, sorted, each once), `grids` and `revision` (moves by one with every 
   file shipped whole by digest as the world grid's; the scenes ship without `voxelStructure` and no `overrides.tlvo`
   is read. The runtime manifest's version does not move (an optional field, as `far` was).
 - **Not in the format:** a tilt or a scale of a grid; two structures sharing one grid.
+- **The prop overlay (P3, approved by the owner 2026-11-29 with plan 47p §4, a grid's own overlay the owner's change of
+  that day; listing and files built 47p.2; add-only inside format 3).** A stamped object's cells are a generated
+  layer, never authored voxels: per lattice, region files (region file v2, in that lattice's own cells, the header's
+  grid id the lattice's: 0 for the world grid) holding **only prop values** (air or a value of a cover row; refused
+  when written and when read, `checkPropOverlayStore`), the world grid's in `props/`, a structure grid's in
+  `grid-<id>/props/`. Listed as `"props": { "regions": [...] }` (sorted names, each once, exactly that field): the
+  world grid's after `regions`, a structure grid's in its entry after its `regions` (`{ "id", "regions", "props" }`).
+  Absent, the lattice has no overlay: a world written before reads as one without, and its manifest is written byte
+  for byte as before. A listed overlay file that is missing, unreadable or of another tile or lattice is a damaged
+  region, never air, as any listed region. Read and written by the store layer only (workspace `voxel-world-props.ts`:
+  `openPropOverlay`, `writePropOverlay`); a command's save writes the base and the grids' regions and keeps the
+  overlay's listing as it was. **Composition** (`composePropValue`, `@thirdlight/voxel` `prop-overlay.ts`, the one
+  function every reader uses): a prop value takes a cell whose base value is air, a liquid or a gas; a body or an
+  opening keeps its cell; two prop values in a cell (`strongerProp`): a whole one first, else the higher coverage,
+  then the lower material id, in either order. Which lattice an object is stamped into, the writer, the readers that
+  compose it (the Scene view's worker, Play, the far build, the cover and surface-fields jobs) and an export's
+  flattening are 47p.4; until then nothing but tests writes an overlay.
 
 - **Which regions exist (R4).** A region the manifest does not list is all air. A listed region that is missing,
   unreadable or of another tile is damaged: the backend reports it (`region_damaged`, 409, on the range route;
@@ -1539,6 +1575,16 @@ planes are appended to it (v15) and damage holes draw no faces (v16; v25 by the 
   opening, gas, from the role traits table's ranks). Fog lying on the ground is lost from the 2 m level up (its
   cells share their parents with the ground), as shore water is: no painted fog in the far field until 51. The far
   cache's nodes (levels 2 and up) hold the gas cells this rule keeps, as they hold liquid; nothing reads them.
+- **The mip kind `far` (P1b, approved by the owner 2026-11-29 with plan 47p §4; built 47p.1, on the `prop` row since
+  47p.2; derived 36).** A role drawn only far (`MIP_FAR_ROLES`: `prop`) holds a node cell as a body after every other
+  body by rank: where no body above holds it (ground too thin to round to a level holds nothing), it is the prop's
+  when at least half of the 8 cells under it are prop cells of coverage `MIP_FAR_HOLD_SHAPE` (8) or more; the cell is
+  whole (15) and takes the material most of its prop cells carry. From level 1 up it is drawn and built as a body
+  (the mesh rings' base surface, the far faces and bricks, the fine bake) and is solid to nothing else: the walk's
+  coarse levels read it as open (no occupancy, no light stop), so light past the detail ring is as without it. A trunk
+  one cell thick is gone from the 1 m level up; a crown holds the 1 m and 2 m levels. The far faces read the finer
+  cells themselves, so a prop cell covered by half or more is solid in a brick's field built from faces at any scale,
+  a 0.5 m bake's level-0 cells included.
   (Derived 31 adds narrow openings closing and wider ones kept as openings, and the far cache keeps levels 2 and
   up of the mips as a derived cache: [voxel-render-spec.md](voxel-render-spec.md) §4.)
 - Its material is the one its surface shows (derived 8). Among the counted cells nearest the surface it takes the
@@ -1736,6 +1782,7 @@ and radius). Every owner note is "default chosen, owner to confirm" unless it na
 
 | 33 → 34 | 47b.2 | the gas role (G1) is open space to every output; the downsample keeps gas by G2 (above: only where the cells without it give air); three entries join the derived list, never stored (G6): the **surface fields** a column, the **gas part** a derive section, **cover points** a chunk | level-0 results v33's for a world without gas, and for one with gas but for its gas part; nodes differ only where a cell that was air is gas | **owner 2026-11-26**: G1, G2 and G6 approved with plan 47b (§4) |
 | 34 → 35 | 47b.7 | the **gas part** of the derived list (G6) is built: a level-0 unit's gas faces against open space merged into quads with their material and the density behind them, and its gas as runs up its columns; outside the canonical bytes | the media's 16-byte quad (its spare byte two densities) and an 8-byte run (below); every other output v34's | **owner 2026-11-26**: G6 approved with plan 47b (§4); the part's layout a default chosen, owner to confirm (plan-47b §8 "47b.7") |
+| 35 → 36 | 47p.1–2 | the role `prop` (P1), a cover row: the assembly class `prop` (no surface near, a collision box and a walk block where whole, its coverage of the light with the cells listed in `light.undrawn`), drawn as a body at the coarser levels, held there by the mip kind `far` (P1b) | `light.undrawn` (a bit a cell) in the canonical bytes only where a unit has prop cells; every output v35's for a world without them | **owner 2026-11-29**: P1 and P1b approved with plan 47p (§4); the class's forms a default chosen, owner to confirm (plan-47p §8 "47p.1") |
 
 **Derived data 31 → 32 (46e.3; owner 2026-11-14, add-only, these three outputs only).** Per level-0 unit (`OpenRegionsOut`): `labels` (a byte or u16 a cell, 0 solid; none when uniform), `volume`, `flags` (faces reached, portal bit), `links` (region, portal) pairs, `connect` (15 face-pair bits), `sky` (a byte a column, or one value). Rebuilt by the derive workers with every full derive, never stored, saved or exported; no world regenerated. Definitions and numbers: `plan-phase-46e.md` §8a 46e.3.
 
@@ -1748,6 +1795,8 @@ and radius). Every owner note is "default chosen, owner to confirm" unless it na
 47b.2 writes the list and the feed; each entry's layout is written here by the item that builds it. No world regenerated.
 
 **Derived data 34 → 35 (47b.7; G6, owner 2026-11-26; never stored).** `gas` (`GasPart`, `derived-gas.ts`), per level-0 derive unit (a section), built in every full derive and alone by a `derive` job with `parts` of only `shader`, `liquid` and `gas` (`DERIVED_PART.gas` = 64, `ALL_DERIVED_PARTS` 127; apron `GAS_REACH_CELLS` = 1), cached with the section's other parts and joined per chunk for the draw (`JoinedDraw.gas`, a chunk batch's `gas` entry). **Faces**: a gas cell (density 1–15; density 0 counts as air) shows its whole face toward open space (air, an opening, ground below the surface iso, and a liquid: read as the air it stands in, so the feeds rule holds) and none toward ground at the surface, a built role, or gas of any material or density: the quads are a bank's hull, with nothing inside it and nothing where it lies on the ground. Positions are whole cells (`GAS_STEPS_PER_CELL` 1). Faces of one direction in one cell layer merge into rectangles of one material and one pair of densities; no quad crosses a section. **Bytes**, the media's quad (16, little-endian, shared with the liquid part: `derived-medium.ts`): x0, y0, z0, x1, y1, z1 (u16, steps from the unit's corner), material (u16), face (u8: +x, −x, +y, −y, +z, −z = 0–5), and a byte the part gives its own meaning: the liquid's 0; the gas's two densities, its own cell's in the low four bits and in the high four the density of the cell behind the face (0: not gas), which is what a draw of a hull knows of a density that rises behind the surface (a fill's soft top). **Runs** (`GAS_RUN_BYTES` 8 a run, little-endian): x, z, the first row and the row past the last (u8, cells from the unit's corner), material (u16), the sum of the cells' densities (u16): each column's touching gas cells of one material, so a draw can tell that a point is in gas where the hull has no face (a bank lying in a hollow, mist under a roof). A unit with no gas cell has no part (null; one look at its cells); a unit whose gas shows no face keeps its runs. Joined per chunk, a run that crosses a section's top is two runs. How it is drawn: [render spec §1](voxel-render-spec.md) (the `gas` look) and `voxel-engine.md` §3 *Gas*. No world regenerated.
+
+**Derived data 35 → 36 (47p.1–47p.2; P1, P1b, owner 2026-11-29; never stored).** A prop cell derives to the assembly class `prop` (`ASSEMBLY_CLASS.prop`, 6) under every rule set. At level 0 it has no surface: a form base past the case vocabulary (`FORM_BASE_UNDRAWN`) that hides no neighbour's face and is no hole, so the mesh, kit cases and pieces, render occupancy, the open regions (and with them rooms, face connectivity and sky columns) and the near shader data are the world's without it, byte for byte; where whole (coverage 15) it is a collision box and a walk block (a walker stands on it); its light coverage is its coverage's density (`shapeDensity`), and the unit lists its prop cells in `light.undrawn` (one bit a cell, x-major as the occupancy; absent where the unit has none, so a unit without prop cells keeps its bytes). At a coarser level a held prop cell is a body the base surface draws in its material, with no occupancy, light, collision or walk block. Measured: the 694 digests of 47p.1's one-off file (the town, the hills, the hard cases, four rule sets and sections, the mips to level 3, far bricks from faces at two scales, the value-level answers of roles 0–10) are equal to 47p.1's with the version held at 35; at 36 the 680 that carry the version differ by it alone. The walk's light stop does not read `light.undrawn` yet (47p.5). No world regenerated.
 
 **The surface fields (47b.4; G6; never stored, saved, exported or kept in the far cache).** `SurfaceFieldColumns` (`surface-fields.ts`): one value a cell column of a chunk column's footprint (index `x · edge + z`), the fields of the column's highest surface, made by one function from a box of record values and, where a structure stands, its stamp's stopping cells: `row` (i32, the surface cell's row; −2³¹ with no surface), `height` (f32, metres: the row plus the cell's fill, a block whole), `slope` (f32, degrees, from the four columns beside; a wall standing beside is left out), `material` (u16), `role` (u8), `wetness` (u8), `sky` (u8, 0 or 1: no closed cell over it in the box), `waterTop`, `waterDepth` (f32, metres; NaN and 0 with none) and `waterMaterial` (u16), `gasBottom`, `gasTop` (f32, metres; NaN with none), `gasDensity` (f32, 0 … 1: the mean of the lowest bank's cells) and `gasMaterial` (u16), `materialEdge` and `construction` (f32, metres between column centres, searched and capped at 8 m: 16 cells of 0.5 m, 4 of 2 m; on the surface's own sheet, a row a column of distance). A surface is a cell drawn as a body whose cell above is not closed; the same function answers any one of a column's surfaces (a cave's floor, a storey), which is the per-point form. A footprint reads the columns within the cap round it (a chunk column: the eight beside it). It runs at any level of the chunk tree: level 0 from chunks, the far cache's 2 m nodes from their stored bytes (what a 2 m cell cannot hold is not in its result: plan-47b §9 "47b.4"). **Not a derive part**: nothing is built a chunk and nothing is cached; a `surface-fields` job answers a column when a consumer asks, so it has no bit in the parts mask and the narrowed feeds stand. A consumer that keeps a result drops it when a change's parts are among mesh, shader, liquid and gas (`SURFACE_FIELDS_FED_BY`) in the column or one beside it. No world regenerated.
 
@@ -1824,14 +1873,14 @@ culling, rays and the far field skip whole empty or solid subtrees without readi
 |---|---|---|---|---|
 | Chunk codec | `VC` | 2 | a newer one refused | `CHUNK_CODEC_UPGRADES`, add-only, keyed by the version lifted from (v2 has none) |
 | Region file | `TLVR` | 2 (+ codec version byte) | a newer one refused | `REGION_UPGRADES` (header and table; chunks by the codec's steps), add-only (v2 has none) |
-| World manifest | `world.json` `format` | 3 | a newer one refused | step 1 → 2 lists the region files found; 2 → 3 adds `grids: []` (§3.2) |
+| World manifest | `world.json` `format` | 3 | a newer one refused | step 1 → 2 lists the region files found; 2 → 3 adds `grids: []` (§3.2); `props` added within 3, absent where a lattice has no overlay (P3) |
 | Edit command | `v` | 3 (2 read as written) | refused | none needed: v3 is add-only and nothing stores a command (§3.3, *Stroke command v3*) |
 | Undo record | `TLVU` | 2 | refused | not needed (session data) |
 | Save | `TLVS` | 2 | a newer one refused | `SAVE_UPGRADES`, append-only (v2 has none) |
 | Structure overrides | `TLVO` | 2 | a newer one refused | `OVERRIDE_UPGRADES`, append-only (v2 has none) |
 | Record value form | byte in `TLVR`, `TLVU`, `TLVS`, `TLVO` | 2 | any other refused | new fields take reserved bits (§2.2) |
 | Job message | `v` | 1 | refused | not needed (same build both ends) |
-| Derived data | `DERIVED_FORMAT_VERSION` + rules ref | 35 | refused | rebuilt, never upgraded |
+| Derived data | `DERIVED_FORMAT_VERSION` + rules ref | 36 | refused | rebuilt, never upgraded |
 | Far cache ([render spec §4](voxel-render-spec.md#4-far-field-data)) | `far.json` `format` | 3 (reads 1, 2 and 3) | refused, built again | add-only steps: 2 adds the nodes' baked bricks (`bricks`, `B<level>/`; a format-1 cache reads as one without them, the backend builds it again); 3 adds the fine levels a world bakes (`fine`, `B0/`, `B1/`; a format-2 cache is current for a world baked to 2 m); rebuilt when its world's revision or its bricks' build differs |
 | Kit piece table | `PIECE_TABLE_FORMAT` (u16, first in its bytes) | 5 | refused | rebuilt from the kits, never stored |
 | Voxel kit record ([kit page](voxel-kit-format.md) §3.9, final) | `kitFormat` | 1 | any other refused whole | add-only fields (v1 has none to lift) |

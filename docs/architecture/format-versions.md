@@ -10,7 +10,7 @@ where the format is an owner hard stop (the voxel formats: `voxel-format-spec.md
 
 | Format | Constant (package/file) | Value | Last raised for |
 |---|---|---|---|
-| Voxel world record | `VOXEL_WORLD_FORMAT` (workspace/voxel-world-manifest.ts) | 3 | structure grids listed in the manifest, F2 (47a.1; owner 2026-11-20) |
+| Voxel world record | `VOXEL_WORLD_FORMAT` (workspace/voxel-world-manifest.ts) | 3 | structure grids listed in the manifest, F2 (47a.1; owner 2026-11-20); the prop overlays listed within it (`props: { regions }` beside the world grid's regions and in a grid's entry, absent where a lattice has none; files in `props/` and `grid-<id>/props/`, region file v2, prop values only), P3 (47p.2; owner 2026-11-29): add-only, no step |
 | Region file | `REGION_FORMAT_VERSION` (voxel/region-file.ts) | 2 | — |
 | Palette codec | `PALETTE_CODEC_VERSION` (voxel/palette-codec.ts) | 2 | value v2 (45.10a) |
 | Edit command | `VOXEL_EDIT_VERSION` (voxel/edit-command.ts) | 3 | the `flood` kind, the brush modes `smooth` and `flatten`, a `paint` that keeps each cell's role, G4 (47b.3; owner 2026-11-26); the gas brush modes `gas` and `degas` with `density`, G7 (47b.12; owner 2026-11-27). Add-only: version 2 is read as written (`VOXEL_EDIT_VERSIONS`); no command is stored, so no upgrade step |
@@ -18,7 +18,7 @@ where the format is an owner hard stop (the voxel formats: `voxel-format-spec.md
 | Save file / base form codec | `SAVE_FORMAT_VERSION`, `BASE_FORM_CODEC_VERSION` (voxel/save-file.ts) | 2 / 2 | — |
 | Structure overrides | `OVERRIDE_FORMAT_VERSION` (voxel/structure-overrides.ts) | 2 | from draft to used, F3 (47a.3; owner 2026-11-20); its layout also holds what a world-grid structure replaced, F5 (`voxels/<world>/structures/<object id>.tlvo`, before and written; 47a.11) |
 | Building generator (a structure record's `generator`, F1) | `BUILDING_GENERATOR_VERSION` (voxel/structures/building.ts) | 1 | the first building generator (47a.3) |
-| Derived data (never stored; a version of the rules) | `DERIVED_FORMAT_VERSION` (voxel/derived-data.ts) | 35 | the gas part built (a section's gas faces as quads with the density behind them, and its runs), G6 (47b.7; owner 2026-11-26); 34: the gas role open to every output, its mip rule, and three entries of the derived list (surface fields, the gas part, cover points), G1, G2, G6 (47b.2) |
+| Derived data (never stored; a version of the rules) | `DERIVED_FORMAT_VERSION` (voxel/derived-data.ts) | 36 | the prop role (P1): no surface near, a collision box and walk block where whole, light by coverage with its cells in `light.undrawn`, a body at the coarser levels held by the mip kind `far` (P1b) (47p.1–47p.2; owner 2026-11-29); 35: the gas part built (a section's gas faces as quads with the density behind them, and its runs), G6 (47b.7; owner 2026-11-26); 34: the gas role open to every output, its mip rule, and three entries of the derived list (surface fields, the gas part, cover points), G1, G2, G6 (47b.2) |
 | Piece table | `PIECE_TABLE_FORMAT` (voxel/piece-table.ts) | 5 | — |
 | Far cache | `FAR_CACHE_FORMAT` (voxel/far-tree.ts) | 3 | the bake level: fine levels by region (46d.26) |
 | Baked bricks blob | `FAR_BRICKS_BLOB_VERSION` (voxel/far-bricks-baked.ts) | 1 | — |
@@ -30,9 +30,10 @@ where the format is an owner hard stop (the voxel formats: `voxel-format-spec.md
 Voxel values and stores are upgraded by the `liftVersion` chain in `@thirdlight/voxel`; proposals waiting for the
 owner are listed in `docs/decisions/owner-decisions.md`.
 
-**The voxel value's roles** are not a version: `VOXEL_ROLE_COUNT` (voxel/record.ts) is 11 since the `gas` role, value
-10 of the existing role bits (G1, 47b.2; owner 2026-11-26). Record value form 2 and every stored version above stand:
-a world written before it holds no value 10 and reads as before; a build before it refuses a world that holds one.
+**The voxel value's roles** are not a version: `VOXEL_ROLE_COUNT` (voxel/record.ts) is 12 since the `prop` role, value
+11 of the existing role bits (P1, 47p.2; owner 2026-11-29), 11 since the `gas` role, value 10 (G1, 47b.2; owner
+2026-11-26). Record value form 2 and every stored version above stand: a world written before either holds no such
+value and reads as before; a build before it refuses a world that holds one.
 
 ## Project, content and protocol
 

@@ -144,8 +144,8 @@ Each names its foundation (`voxel-engine.md` §6).
 | Item | Status |
 |---|---|
 | 47p.0 | done 2026-11-29: three.js still 0.187.0 (nothing newer); VoxelWorldHost, VoxelChunkView, VoxelWorldDraws, VoxelStreamer 80 → 68 members each, createVoxelSurface 396 → 369 lines, model draw cut left to 47p.5 (no seam yet); D849 fixed: a cover job gets its column's boxes only, 5,000 made boxes give the same bytes for 1.21 M box tests of 160.7 M. Results §9 |
-| 47p.1 | done 2026-11-29 (check with 47p.2): rows in role-rows.ts; nearBody/farBody, light/walkers/collision by cover (`whole`), regions, shape cover, mip far; class prop (no face, box and walk block where whole, light = cover, `light.undrawn`); far holds a crown, drops a trunk; cover changes feed no mesh. 688 digests of rows 0–10 equal; test-only row 11 proven. Results §9 |
-| 47p.2 | not started |
+| 47p.1 | done 2026-11-29 (checked with 47p.2, green): rows in role-rows.ts; nearBody/farBody, light/walkers/collision by cover (`whole`), regions, shape cover, mip far; class prop (no face, box and walk block where whole, light = cover, `light.undrawn`); far holds a crown, drops a trunk; cover changes feed no mesh. 688 digests of rows 0–10 equal; test-only row 11 proven. Results §9 |
+| 47p.2 | done 2026-11-29: row 11 `prop` (count 12, dry as a gas); `composePropValue`, `strongerProp`; manifest `props: {regions}` within format 3, world and grid entries (`props/`, `grid-<id>/props/`, prop values only), `voxel-world-props.ts`; derived 36; 694 digests equal but the version. Far sun tops and far light nodes read the prop bricks: stopped, D854. Results §9 |
 | 47p.3 | not started |
 | 47p.4 | not started |
 | 47p.5 | not started |
@@ -248,6 +248,19 @@ Each names its foundation (`voxel-engine.md` §6).
   the near rows at every level** (a far-only body beside a roof is open to its words). (7) **Sun heights' far half
   reads the far bricks as drawn**: once 47p.2 adds the row, forests in the bricks shade the far sun heights (a
   lighting change the owner left for after the merge): flagged for 47p.2 to keep or cut.
+
+- **2026-11-29 — 47p.2, defaults chosen, owner to confirm** (item agent): (1) **an opening keeps its cell** against a
+  prop, as a body does (P3 names air, a liquid and a gas as what a prop takes; an opening is a portal's gap). (2) **A
+  base cell that is itself a prop** (an export's flattened cells under a live overlay) meets the overlay's by the
+  two-props rule. (3) **A grid's overlay is listed in its grid entry** as `props: { regions }`, the world grid's field
+  in the same form; a command's save keeps every listing as it was, and keeps a grid entry that holds only an
+  overlay. (4) **A prop of coverage 0 is not refused** by the checks (it is written as air, as a gas of density 0 is);
+  wetness on a prop is refused by a table predicate (`isDryRole`: a gas or a cover row), the error naming the row.
+  (5) **Strokes may still name the prop role**: the edit command refuses no assigned role, and refusing one would be
+  a command change; 47p.4's writer is the one meant to write prop cells. (6) **An overlay is opened whole** and checked
+  cell by cell when read (a stand of props, not a world's ground). (7) **The keep-out of far light is stopped**: the
+  sun heights' far tops and the walk's far nodes read the drawn bricks, which hold no role, so no table read keeps a
+  forest out of them; nothing changes until 47p.4 writes an overlay (D854, for the owner).
 
 ## 9. Results
 

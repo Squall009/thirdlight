@@ -22,15 +22,16 @@ page in the same commit.
 ## 2. Data
 
 - **Cell** 0.5 m; **chunk** 32³ cells (16 m), derived in 16³ sections; region files in 256 m tiles.
-- **Record** (32 bits): material 12 bits, role 4 bits (11 of 16 assigned: air, terrain, liquid, wall, floor,
-  roof, foundation, stair, pillar, opening, gas), shape 4 bits (the fill for terrain, the fill level for liquid, the
-  integrity for construction roles, the density for gas: 15 its material's full density), wetness 3 bits (0 for a
-  gas: a gas with wetness is refused), 9 reserved bits (two are held, unspent, for a vegetation density value).
+- **Record** (32 bits): material 12 bits, role 4 bits (12 of 16 assigned: air, terrain, liquid, wall, floor,
+  roof, foundation, stair, pillar, opening, gas, prop), shape 4 bits (the fill for terrain, the fill level for liquid,
+  the integrity for construction roles, the density for gas: 15 its material's full density, the coverage for a prop:
+  15 a whole cell, 1–14 a part), wetness 3 bits (0 for a gas or a prop: refused otherwise), 9 reserved bits (two are
+  held, unspent, for a vegetation density value).
   A material's voxel use is construction, terrain, liquid or gas; a gas material carries its plain look's two
   fields, a colour and a full density per metre (`voxel.gas`); a construction or terrain material may name a
   **dressing** (`voxel.dressing`), the asset that says what grows on its surfaces (§6 row 6).
 - **What a role does is one row of the role traits table** (`@thirdlight/voxel` `role-rows.ts`, a row for each of
-  the 16 values of the role bits; the five unassigned read as plain open space; `role-traits.ts` makes the predicates
+  the 16 values of the role bits; the four unassigned read as plain open space; `role-traits.ts` makes the predicates
   and lookups from the rows): drawn as a body **near** (`nearBody`: the near mesher, the rule sets, the kit cases, the
   surface fields) and **far** (`farBody`: the mips, the mesh rings, the far faces and bricks), stops light, blocks
   walkers and collides (each yes, no, or `whole`: only where the cell's shape is whole), closes the **regions** (open
@@ -61,13 +62,24 @@ page in the same commit.
   surface draws in its material, solid to nothing else (the walk's coarse levels pass it). The mips hold a `far` role
   where no other body holds and half of the 8 are its cells covered by half or more (`MIP_FAR_HOLD_SHAPE`), whole, in
   the material most of them carry. A change only between open space and a cover cell feeds collision, navigation and
-  light (`COVER_FEEDS`), and through them the coarser levels, never the mesh. No assigned role is a cover row yet
-  (`prop` is 47p.2); a test-only table proves the paths. What reads the near rows at every level: the roof words (a
+  light (`COVER_FEEDS`), and through them the coarser levels, never the mesh. The **`prop`** row (value 11, 47p.2) is
+  the one cover row: a stamped object's cells (whole: collide, block walkers, stop light; partial: light by the share
+  left), held far by `far` at rank 10, dry as a gas (`isDryRole`). What reads the near rows at every level: the roof words (a
   far-only body beside a roof reads as open to them), the kit and edge cases (level 0 only). The far faces read every
   cell that holds a material and is not a medium, so they build a cover cell as they build an opening's. Nothing on
   the GPU reads a role today (the walk reads the occupancy the CPU derives; reading `light.undrawn` for the light stop
   is 47p.5), so the 16-entry lookup made from the same rows (`roleTraitBits`, `roleTraitsWgsl`) has no shader reading
   it yet.
+- **The prop overlay** (47p.2, P3): a stamped object's cells are a generated layer per lattice, never authored voxels:
+  region files of prop values only in `voxels/<world>/props/` (the world grid) and `grid-<id>/props/` (a structure
+  grid), in that lattice's cells, listed by the manifest's `props: { regions }` (within format 3; absent: none), read
+  and written by the store layer only (workspace `voxel-world-props.ts`). Every reader composes it over the base by
+  one function (`composePropValue`, `@thirdlight/voxel` `prop-overlay.ts`): a prop takes a cell whose base is air, a
+  liquid or a gas, a body or an opening keeps its cell, two props: a whole one, else the higher coverage, then the
+  lower material id. Nothing writes or composes it yet (the writer, readers and an export's flattening are 47p.4).
+  **Light past the detail ring and props**: the walk's coarse levels pass prop cells, but the sun heights' far tops
+  and the walk's far nodes read the far bricks as drawn, which build prop cells; once an overlay is written a forest
+  in the bricks shades them (D854).
 - **Derived data is never stored**: meshes, collision, navigation, light coverage, occupancy, detail pieces, the
   liquid and gas parts (§3), ground cover's points (§3 *Ground cover*) and open regions (region labels, chunk face connectivity, sky columns) are rebuilt in workers from voxels; the surface
   fields (§6 row 1) are computed from voxels when asked and kept nowhere. The one stored derivative is the **far cache** (levels 2 and up of the mips,
