@@ -151,7 +151,7 @@ Each names its foundation (`voxel-engine.md` §6).
 | 47p.5 | done 2026-11-29: level 0's light stop reads undrawn prop cells by coverage (GPU pages too); a grid's stamp takes a table's coverage, no class; cover off whole prop cells; stamped objects leave the lit props and keep-clear boxes; models cut at the detail reach (`stamped-draw-cut.ts`); a build ships `voxelStamp`; L27, L28; D855, D856. Results §9 |
 | 47p.6 | done 2026-11-29 (green with 47p.7): `plants/` tile lists by the scatter core through the voxel source read point by point (far cache worker threads; no overlay read, hand props' whole cells in), overrides `plantsErase`/`Move`/`Add`/`Restore` a step each, tiles made again in the step of what changed them, each plant a placement at its own size. 1 km²: 3,195 plants, 1.5 s. Results §9 |
 | 47p.7 | done 2026-11-29 (with 47p.6's check: 283 s GREEN): a species a stored copies set of the stored scatter (table rows, model LODs), cut at the detail reach by the stamped rule; plants route by tile, feed `plantTiles`, Play's read, export row `plants` (no override). L27 4 plants drawn, L28 4 cut; woods placed around the run (D857: 1,024 tiles in 311 s). Results §9 |
-| 47p.8 | not started |
+| 47p.8 | done 2026-11-29: D857 fixed (tiles where a changed material lies, by region palettes; none for cover-only; candidates read top down: town 311 s → 12 s cold); Plants rail, Rules large why-not, card's large species, Stamp section (cell preview cut); Basic Kit tree, bush, rock with `_COL` and Woodland; E11. Results §9 |
 | 47p.9 | not started |
 
 ## 7. How this phase is run
@@ -364,6 +364,29 @@ Each names its foundation (`voxel-engine.md` §6).
   species, as cover; lighting left alone). (7) **The bench's woods are placed around the cover run** (`run.mjs
   stand-woods place|remove`), not inside it: naming their dressing makes every tile of the 8 km town again (D857),
   longer than a picture run's step may wait; their ground names only the large species, so no grass grows there.
+
+- **2026-11-29 — 47p.8, defaults chosen, owner to confirm** (item agent): (1) **D857's tiles come from the region
+  files' chunk palettes** (every material a chunk holds, buried ones too, so never fewer tiles than the surface
+  meets), held in the backend's memory by file and read again when a file's size or time changes: no stored list
+  (a per-tile material list would be a new file); a structure grid's materials count over its whole placed box.
+  (2) **A material changes** when the large species its dressing holds (with their places in the list, which the
+  keys name) differ, or it names another dressing with large species; a cover-only edit changes none. (3) **The
+  pick meets a plant by its whole cells** (the walk's light stop, asked by the pick's `props`), and takes the plant
+  standing nearest that point within 2.5 m across the ground: a crown's partial cells are passed, so a click on a
+  crown picks by the ground under it. (4) **"Move by the gizmo" is a drag of the plant's foot over the ground**
+  (a ring at the foot, one `plantsMove` at the release), its turn and size typed on the rail: P6 holds a plant
+  upright on its surface, and the object gizmo would lift it off the ground. (5) **The editor's plants route
+  names each plant and the hand edits per tile** (`ids`, `moved`, `erased`); Play's locator and a build are never
+  told (a route's answer, nothing stored). (6) **Plant overrides are sent as voxel world ops** with no project
+  revision, as a stroke is (the first E11 take found them refused with `revision_conflict`). (7) **A large species
+  on the card hides the lean** (a plant stands upright). (8) **The Stamp section's cell preview is cut** (§7's
+  order, the first cut after the art): the section sets and clears the two materials and says what the cells do.
+  (9) **The Basic Kit's large plants**: a 5.1 m broadleaf tree (a trunk `_COL` of 0.2 m radius, 2.6 m), a 1 m bush
+  (stems `_COL`), a 1.7 m rock (its own low hull as `_COL`); faceted crowns (the kit's painted low-poly look, no
+  cards); the rock's normal and colour baked from a sculpt at 512², the bark's grooves in the plants' 256² atlas;
+  the **Woodland** dressing grows them with grass (trees 7 m apart, bushes in noise patches, a rare rock, none in
+  water, on steep ground or near construction); no starter-ground button for it. (10) **The bench's cover run takes
+  the kit's cover-only dressings** (the Woodland is the large set's).
 
 ## 9. Results
 
@@ -735,6 +758,86 @@ Each names its foundation (`voxel-engine.md` §6).
   `node tools/check-docs.mjs` green; `tools/gate.sh check` 283 s GREEN at 14d60069 (unit 1,001 files, boot 5).
 - **Unverified**: the Scene view drawing the plants and replacing a tile on an override by eye (the same adapter path
   proven in Node, the route and the feed over HTTP); Play reading the plants on a page other than the bench's.
+
+### 47p.8
+
+- **D857 fixed** (`audit-closed.md`). project-model `changedLargeMaterials` (the materials whose large plants two
+  tables decide otherwise); workspace `plant-materials.ts` (`tilesOfMaterials`: each region file's materials and the
+  box of chunks holding each, from its chunks' palettes, `@thirdlight/voxel` `paletteMaterials`, held by file);
+  `PlantFollow.regenerate` makes again the tiles where a changed material lies grown by the reach (the larger of the
+  two tables'), none for a cover-only edit; `voxelPointScatterSurface` reads a candidate's column from the top down
+  (`surfaceTopDown`) to its surface, its material before any row under it. **Times, recorded (never a bound)**, the
+  bench woods on staging's 8 km town (`run.mjs stand-woods place`, a fresh backend): naming the dressing 311 s
+  (47p.7) → **12 s** cold (the palettes of 3,056 region files, 5.8 M chunk entries, no tile made: the instance's
+  material lies nowhere yet) → **under 1 s** held (the second place); the paint after it made 2 tiles in about 2 s.
+  The first form read each chunk's codec bytes with their body checksum twice: 62.7 s cold; reading the palette
+  after the region's own stored-bytes check, 12.1 s. Staging left as it was (the woods removed, the far read).
+- **Plants rail** (`viewport/voxel-plants-gesture.ts`, the brush tool's; `session/world-mode.ts` `PLANTS_TOOLS`,
+  `largeSpeciesOptions`; `ui/editmode/world-mode.tsx` `PlantsColumn`): Pick (by a pick with `props`: the worker's
+  walk by the light stop, so a trunk's whole cells are met; the nearest plant within 2.5 m), a drag of the foot,
+  Delete (button or key), Restore, turn and size typed, Add at the cursor; each one override command.
+  `ScenePlants` keeps each world's named plants (`near`, `nearestPlant`); the editor's plants route answers
+  `ids`, `moved`, `erased` a tile (`plantTilesAnswer(…, names)`), Play's not. **Rules rail**: a large species judged
+  by `dressingWhyNot`/`dressingShare` without the cover's boxes, worded as where the set may place one. **Dressing
+  card**: large species with the cover's fields bar the lean, spacing to 100 m. **Stamp section** (model asset
+  Inspector, `session/model-stamp-edits.ts`): the whole and partial cells' materials, one `setAssetOptions`
+  `voxelStamp` each, clear; the cell preview cut (§8). `WORLD_REVISION_OPS` is every voxel world op.
+- **The starter art** (`packs/basic-kit/tools/large-plants.py`, headless Blender 5.2 through `bpipe`, 20 s a run,
+  three runs; manifest `packs/basic-kit/source/large-plants.json`; budgets checked by the script: a level over its
+  budget or with a face of no area fails the run; vertices a few millimetres under the ground lifted onto it):
+
+  | Asset | Triangles LOD0 / 1 / 2 (budget) | `_COL` | Size (m) | GLB |
+  |---|---|---|---|---|
+  | `basic-tree` (trunk, three limbs, a crown of three lobes) | 718 / 318 / 120 (900 / 360 / 120) | 28 tris, trunk cylinder 0.2 × 2.6 | 3.7 across, 5.13 tall | 192,056 B |
+  | `basic-bush` (three stems, a round crown) | 324 / 132 / 44 (360 / 140 / 48) | 20 tris, stems 0.14 × 0.45 | 1.5 across, 1.03 tall | 91,148 B |
+  | `basic-rock` (a sculpt decimated, no underside) | 312 / 116 / 38 (320 / 120 / 40) | 48 tris, its own hull | 1.68 × 1.24, 0.62 tall | 46,516 B |
+
+  Textures (KTX2, mipmapped): the plants' atlas 256² colour **9,879 B** (ETC1S sRGB, from a 42,424 B PNG) and
+  normal **1,522 B** (UASTC, the bark's grooves); the rock's 512² colour **28,124 B** (ETC1S sRGB) and normal
+  **233,889 B** (UASTC), both baked from a 20k-triangle sculpt (cracks, chips). Vertex data: position, normal,
+  UV, tangent; COLOR_0 foliage data on the tree and bush. Materials: `basic-bark` (standard, atlas + normal),
+  `basic-leaves` (foliage), `basic-rock-stone` (standard, rock maps). The kit: 17 files, **3,386,445 B** (was
+  2,783,311), 24 commands; the **Woodland** dressing (grass cover, tree 0.012 /m² spacing 7 m, bush 0.03 /m²
+  spacing 2.5 m in noise patches, rock 0.004 /m² spacing 5 m). Looked at in the script's renders: the three in a
+  row at three levels read as a low-poly broadleaf, bush and boulder; the rock's baked texture is blocky close up
+  (512² over many small UV islands).
+- **Tests** (new: `project-model/src/large-plants-regrow.test.ts` 4, `tools/voxel-bench/plant-regrowth.test.ts` 1,
+  `viewport/voxel-plants-tool.test.ts` 6, `session/model-stamp-edits.test.ts` 3, `tools/voxel-bench/
+  starter-large.test.ts` 3; added to: `world-rules.test.ts`, `own-commands.test.ts`, `packs.test.ts` (4),
+  `tests/integration/voxel-world/large-plants.test.ts`; changed: `starter-cover.test.ts`, `bench-cover.ts`): a
+  cover-only edit and a material moved between dressings without large species change no material; a large
+  species, a cover species put in front of it, a material naming the woods: those materials; a candidate on stone
+  reads its own column from row 64 down to 39 and no row under (28 reads, counted), one on grass the cells round
+  it; through `PlantFollow` on 16 tiles: a tree on heath (in 2 tiles) makes those 2 and reads 16 files, a cover edit
+  none, a sparser tree the same 2 with no file read again, a tree on the grass all 16 (tile jobs counted); the rail
+  with a fake pick: a pick sends nothing, a drag one `plantsMove` at the cell under the release, Esc drops it,
+  Delete one `plantsErase`, a turn one `plantsMove` in place, Restore one `plantsRestore`, an erased plant picked
+  where it stood, Add one `plantsAdd` with the species, turn and size (none without a species), nothing in Navigate,
+  the pick asked with props until a drag; the Rules rail's large species (the failing condition, the candidate
+  area and spacing, the fade, no prop box); the Stamp section's commands; a plant op sent with no project revision;
+  the route naming plants, the moved and the erased one, Play's not; the kit's three models (levels in budget, a
+  `_COL`, on the ground, the script's bytes), its four maps, its three materials; the Woodland valid and canonical
+  with no material id; the kit's tree stamping a whole trunk from its foot and partial crown cells over it, the bush
+  whole stems under partial leaves, the rock whole. **Broken on purpose, each once**: every known tile made on a
+  table change (regrowth red); palettes read as none (red); a bottom-up column read (counting red); cover species in
+  the signature (red); a click sending a move (4 red); a drag not following the pointer (red); Delete not erasing
+  (red); the large species judged with the cover's boxes (red); the pick never asked with props (red); gas and
+  liquid offered as stamp materials (red); a same pick sending again (red); plant ops with the project's revision
+  (red); a material id in the Woodland and a tree without its leaves' material (2 red); the rock's file in the
+  tree's place (stamp red). Restored after each.
+- **Pictures** (`~/.cache/thirdlight-phase47p/work/47p.8/pictures-2/`, read in its `read.md`; `pictures --only
+  E1,E2,E3,E4,E7,E8,E9,E10,E11`, 100 s, all settled): **E11** the yard's painted patch with two Basic Kit trees and
+  three bushes in view, grass and flowers round them, the card on Woodland with the tree species open (large,
+  0.012, spacing 7, scale 0.8–1.25); the raw `screen-large-plants-edited.png`: the left tree deleted by the Delete
+  key (gone from the route) and a bush dragged 7.9 m toward the house, the rail saying "moved by hand", Restore
+  enabled. Wrong: the Stand view group used to frame is selected, its gizmo over the stand; no rock grew on 224 m²;
+  no shadows under the plants (47p.7's default). The first take (`pictures-1`) found the overrides refused
+  (`revision_conflict`: the editor sent the project's revision): fixed, default 6. E1–E10 not opened (settled).
+- **Gate**: generators by hand (`gen-reference`: the four ops' entries name the Plants rail), `npm run build` (25 s),
+  `npm run lint` (99 s), `node tools/check-docs.mjs`, green; `tools/gate.sh check` **282 s GREEN** at ee9ee4d3 (unit 1,006 files, boot 5; the docs uncommitted). Test time 282 s.
+- **Unverified**: the Stamp section and the Rules rail's large lines in a browser (unit-tested only); Add on the rail
+  with the real pointer; the kit's rock in the editor (none grew in E11); the plants at night, in wind, in Play and
+  in an export's page with the kit's models; the tree's LOD switch distances.
 
 ## 10. Questions (at most five; each default stands if not answered)
 

@@ -42,7 +42,7 @@ one line of what to look for.
   west, 45° down (past the detail reach: its cells in the stamp materials' colours). The run's JSON holds what each
   `createEntity` answered of its props (`benchCover.stand`) and the page's drawn and cut stamped models and plants
   (`stampedModels`, `plants`).
-- **E1–E10, editor screens**, 1600 × 900: the editor with a scene, structure mode, a water body, a spline road (a
+- **E1–E11, editor screens**, 1600 × 900: the editor with a scene, structure mode, a water body, a spline road (a
   fresh backend's made yard), the voxel world page and Play with the Profiler (staging's town), and the world mode
   (E7, on the yard: a hill raised, smoothed and painted there by the strokes the mode's brush sends, then one
   Add stroke dragged with the real pointer; the view before that drag is kept beside it in the raw folder as
@@ -62,7 +62,12 @@ one line of what to look for.
   none; then with the real pointer on the Fill rail, the Fog body tool, its height, density and fade typed into the
   panel, one drag from the hollow's floor to the grass beyond it, which is one `createEntity` of the body; the mode
   closed and the body selected, its Inspector section beside the view. The facts hold the drag's cells, the
-  answer, the record as stored and the Scene view's gas as drawn). E7, E8, E9 and E10 each open the editor anew (a browser context of their own), so each frames its view
+  answer, the record as stored and the Scene view's gas as drawn), and a grown stand (E11, after E10: the Basic Kit's
+  Woodland named by a ground material and a patch north of the house painted with it, the large set growing trees and
+  bushes there; the view framed on the patch and the material's Dressing card beside it with its tree species open.
+  After the picture, with the real pointer on the world mode's Plants rail: one plant picked and deleted with the
+  Delete key, one pressed and dragged over the ground, kept in the raw folder as `screen-large-plants-edited.png`; the
+  facts hold the plants grown, what each gesture picked and its result, and the plants after). E7, E8, E9, E10 and E11 each open the editor anew (a browser context of their own), so each frames its view
   from the editor's opening view whichever screens were taken before it; E1–E4 share one page, each framed from
   the one before.
 

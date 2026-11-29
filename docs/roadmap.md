@@ -212,6 +212,11 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 - From 47p.7: a change of what the worlds grow remakes every plant tile before the command answers (D857: minutes on
   the 8 km town); large plants cast no key-light shadow; Play reads a world's plants once (no feed); a step that
   changes plants but no overlay cell names no tile on the feed; the bench's woods sit outside the cover run.
+- From 47p.8: the Stamp section's preview of a model's whole and partial cells (cut); a material list a tile kept
+  beside the plant lists (a new stored file: the backend reads every region's palettes once a backend, 12 s on the
+  town); the transform gizmo for a plant (its foot is dragged over the ground today); a starter-ground button for
+  the Woodland; a rock-heavy dressing (the kit's rock is rare in the Woodland); the kit rock's texture is blocky
+  close up (512² over many small UV islands); plants cast no shadow (47p.7).
 
 Research inputs for 47–51: `docs/research/` (derived fields and shared tools, water, fog, vegetation, the
 duplication audit). Independent of the order, for an idle session: the liquid shader on today's river spline,

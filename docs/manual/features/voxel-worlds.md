@@ -176,7 +176,13 @@ A stamped object is not also a lit prop or a box ground cover keeps clear of:
 its cells do both, so it is never counted twice, and **Affects lighting** does
 nothing more for it. The model component's **Stamped** switch (`stamp: false`)
 leaves an object out. Its model's two stamp materials are its asset's
-`voxelStamp` (made on its first stamp when not set).
+`voxelStamp` (made on its first stamp when not set), set in the model's
+**Stamp** section of the asset Inspector (the Project window → the model):
+the material of its **whole cells** and of its **partial cells**, each a
+ground or construction voxel material (one `setAssetOptions` each), or
+**clear**, so the next stamp makes two plain ones from the model's colours.
+A dressing's large species are stamped the same way ([Large
+species](dressing.md#large-species)).
 
 ### Light in a voxel world
 

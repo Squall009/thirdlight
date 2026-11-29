@@ -1,4 +1,4 @@
-# The world editor: sculpt, paint, fill and read the rules of a voxel world
+# The world editor: sculpt, paint, fill, read the rules and place the plants of a voxel world
 
 The world editor is the edit mode of a voxel world's ground. It works on the
 live Scene view, in the same frame as every other editor (the header with
@@ -11,8 +11,8 @@ step of the project's undo (Ctrl+Z takes a stroke back, Ctrl+Shift+Z puts it
 back). A water body and a spline made here are one object each, made by the
 command that makes any object, and one undo step too.
 
-The rail has five parts: **Sculpt**, **Paint**, **Fill**, **Splines** and
-**Rules**. Fog has a page of its own ([Fog](fog.md)), and so has what grows
+The rail has six parts: **Sculpt**, **Paint**, **Fill**, **Splines**,
+**Rules** and **Plants**. Fog has a page of its own ([Fog](fog.md)), and so has what grows
 on the ground ([Dressing](dressing.md)).
 
 ## Opening it
@@ -192,7 +192,11 @@ why not" for the plants a material's [dressing](dressing.md) grows.
   - ✗ **does not grow**, with the first condition that fails and the number
     read against what the condition asks ("the slope here is 41°; it grows
     where it is at most 35°"), or "a static prop stands here";
-  - a `large` species says it is stored and placed in a later phase.
+  - a `large` species is judged by the same conditions: where they hold it
+    says the editor's set may place one here (its candidate area and
+    spacing, the share kept where a condition fades), where not the
+    failing condition and the number read. Whether a plant stands at this
+    very point is the Plants rail's to show.
   A material that names no dressing says so.
 - **The ground here**: the numbers the conditions are checked against at
   that point: material, role, slope, height, open sky or under cover,
@@ -212,6 +216,33 @@ view looks.
 The answer is the engine's own: the same check that decides where plants
 are made. A script reads the same numbers with
 [`ctx.voxels.surfaceAt`](../guides/voxel-scripts.md#surfaces-surfaceat).
+
+## Plants
+
+The Plants rail works on the **large plants** the rules grew (a dressing's
+large species: [Large species](dressing.md#large-species)). They are not
+scene objects, so the Hierarchy does not list them and the gizmo does not
+move them; this rail does. Each gesture is one command and one undo step:
+
+- **Pick**: click a tree, bush or rock (its trunk, or the ground under its
+  crown: the plant standing nearest the point is picked). The column names
+  it (its model, dressing and species, whether a hand edit stands on it),
+  where it stands, its turn and size.
+- **Move**: press on the picked plant and drag: its foot follows the ground
+  under the pointer (a ring at the foot), and the release is one
+  `plantsMove`. A plant stays on its ground: it is never lifted. Its
+  **turn** and **size** are typed on the column (one `plantsMove` each,
+  where it stands).
+- **Delete** (the button or the Delete key): one `plantsErase`. An erased
+  plant draws nothing; click where it stood to pick it again.
+- **Restore**: one `plantsRestore`: a moved or erased plant back where its
+  rules put it.
+- **Add**: pick one of the project's large species, a turn and a size, and
+  click the ground: one `plantsAdd` there.
+
+A hand edit is kept when the ground elsewhere is repainted or the rules
+change; one whose plant the rules no longer grow is kept and reported, and
+stands again if the ground is put back.
 
 ## The same edits through the API
 

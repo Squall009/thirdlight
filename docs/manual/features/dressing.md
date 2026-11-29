@@ -59,12 +59,12 @@ species:
 | Field | What it is |
 |---|---|
 | `model` | the model asset placed |
-| `class` | `cover`: small plants made near the camera (this page). `large`: trees, bushes, boulders; **stored, and placed by nothing yet** (a later phase) |
+| `class` | `cover`: small plants made near the camera (this page). `large`: trees, bushes, boulders, placed by the editor and stamped into the world ([Large species](#large-species)) |
 | `density` | candidates a square metre (0.0001–100). Each is kept where every condition holds; where a condition fades, that share of them |
-| `spacing` | metres kept between this species' own plants (0: none; a cover species at most 8) |
+| `spacing` | metres kept between this species' own plants (0: none; a cover species at most 8, a large one at most 100) |
 | `scale` | `[min, max]`: each plant's random size |
 | `yaw` | each plant is turned about up by a random angle from 0 to this (360 when left out) |
-| `align` | 0 stands upright, 1 stands square on a slope |
+| `align` | 0 stands upright, 1 stands square on a slope (cover only: a large plant stands upright) |
 | `seed` | another whole number gives other positions, sizes and turns |
 | `conditions` | where it grows (below). None: on every surface of the materials naming the dressing |
 
@@ -262,7 +262,40 @@ from data.
   how the foliage material lights a two-sided face today.
 - Where cover is first drawn the page can stall for a moment (a long frame
   as the first plants of a place arrive).
-- `large` species are stored and shown nowhere.
+- `large` species are not cover: see [Large species](#large-species).
+
+## Large species
+
+A species of class `large` (a tree, a bush, a boulder) grows by the same
+fields and the same ten conditions as cover, but it is not made near the
+camera: the editor **places** its plants on the world's ground and
+**stamps** each one into the world's cells, as a static prop is stamped
+([Stamped props](voxel-worlds.md#stamped-props)). Walkers go round a trunk,
+bodies rest on a rock, light stops at a trunk and passes partly through a
+crown, ground cover keeps off its foot, and from far off it is part of the
+far field in its two stamp materials' colours. **No plant is a scene
+object**: a large world holds them by the hundred thousand.
+
+- **Where they grow**: on the ground of every material naming the dressing
+  where the conditions hold, one candidate a `1 / density` m², none within
+  `spacing` of another of its species (up to 100 m), each its own size and
+  turn from `scale` and `yaw`; never on a hand-placed prop's foot. A plant
+  stands upright.
+- **When they are made again**: a change of a dressing's large species, or of
+  which dressing a material names, makes again the 256 m tiles where that
+  material lies (a cover-only change makes none); a sculpt, paint or
+  structure change makes again the tiles round it. Each is in the step of
+  the command that caused it, on the one undo line.
+- **By hand**: the world editor's **Plants** rail
+  ([world editor](world-editor.md#plants)) picks one, moves it, deletes it,
+  restores it or adds one of a species; a hand edit is kept through every
+  later regeneration (an edit whose plant is gone is kept and reported).
+- **Drawn** within the world's detail reach (about 45 m on the low tier) as
+  models, by their levels of detail; beyond it their cells are drawn.
+- **Its model** wants `_COL` collision parts (the trunk, the stems, the
+  rock): those are its whole cells; the rest (leaves) are partly covered
+  cells. The Basic Kit's tree, bush and rock are made so; its **Woodland**
+  dressing grows them with grass (name it on a grass-like ground material).
 
 ## Budget
 
