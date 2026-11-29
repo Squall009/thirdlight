@@ -459,7 +459,7 @@ How to build a level step by step: [the block layers guide](../guides/block-laye
     (`basic-door`, `basic-window`: three render levels and a collision mesh
     each) in its door and window slots. For voxel worlds it also brings
     starter ground cover: four small plant models and the dressings Meadow,
-    Shore and Gravel ([Dressing](dressing.md)). Its files go into
+    Shore and Gravel ([Dressing](voxel/dressing.md)). Its files go into
     `assets/basic-kit/`. The items are the project's own copies — change
     them freely, or point the kit at a sheet of your own made to the same
     spec. It is added once: a project that already has one of its items is

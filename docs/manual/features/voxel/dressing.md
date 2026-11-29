@@ -3,11 +3,13 @@
 A **dressing** says what grows on the ground of a voxel world: grass,
 flowers, reeds, pebbles. A voxel material names one dressing, and wherever
 that material is the surface, the dressing's plants appear by its rules.
-Nothing is placed by hand and nothing is stored a plant: the plants are made
-again from the voxels whenever the ground is sculpted, painted or flooded,
-in the editor's Scene view, in Play and in an exported game alike.
+Its ground **cover** is never placed by hand and nothing of it is stored: it
+is made again from the voxels whenever the ground is sculpted, painted or
+flooded, in the editor's Scene view, in Play and in an exported game alike.
+Its **large** species (trees, bushes, rocks) are placed by the editor,
+stored by tile and stamped into the world ([Large species](#large-species)).
 
-What a voxel world and a voxel material are: [Voxel worlds](voxel-worlds.md).
+What a voxel world and a voxel material are: [What a voxel world is](world.md) and [Voxel materials](materials.md).
 The mode that sculpts and paints the ground, and reads the rules at a
 point: [The world editor](world-editor.md).
 
@@ -31,7 +33,7 @@ a starter set:
 The kit brings no voxel material of its own, because a voxel material's id
 belongs to the project (two materials with one id are refused). That is why
 step 3 makes one. Through the API the same is one
-[`setMaterial`](../reference/ops-detail.md#op-setMaterial):
+[`setMaterial`](../../reference/ops-detail.md#op-setMaterial):
 
 ```json
 {"op": "setMaterial", "args": {"material": {"materialId": "grass", "name": "Grass",
@@ -69,7 +71,7 @@ species:
 | `conditions` | where it grows (below). None: on every surface of the materials naming the dressing |
 
 Every field of the record:
-[`DressingDef`](../reference/types-c-l.md#type-dressing-def).
+[`DressingDef`](../../reference/types-c-l.md#type-dressing-def).
 
 **A species grows only on materials that name its dressing.** A species
 with no `material` condition grows on all of them; that is how the kit's
@@ -207,7 +209,7 @@ condition that fails and the number read there.
 
 The same commands, with `tl_command` over MCP:
 
-- [`setDressing`](../reference/ops-detail.md#op-setDressing)
+- [`setDressing`](../../reference/ops-detail.md#op-setDressing)
   `{dressing}` creates or replaces one dressing, whole:
 
   ```json
@@ -216,11 +218,11 @@ The same commands, with `tl_command` over MCP:
                  "conditions": {"sky": true, "waterDepth": {"max": 0}}}]}}}
   ```
 
-- A material names it with [`setMaterial`](../reference/ops-detail.md#op-setMaterial):
+- A material names it with [`setMaterial`](../../reference/ops-detail.md#op-setMaterial):
   `"voxel": {"id": 3, "use": "terrain", "dressing": "heath"}`. A dressing
   the project lacks is refused (`dressing_missing`), and so is one on a
   liquid or a gas.
-- [`deleteDressing`](../reference/ops-detail.md#op-deleteDressing)
+- [`deleteDressing`](../../reference/ops-detail.md#op-deleteDressing)
   `{dressingId}`: refused while a material names it; clear the material's
   field first.
 - Read them with `tl_content_query` or `queryGameConfig` (`dressings`,
@@ -229,7 +231,7 @@ The same commands, with `tl_command` over MCP:
   (the editor's Create → Basic Kit): one undo step.
 
 A script reads the numbers a rule reads with
-[`ctx.voxels.surfaceAt`](../guides/voxel-scripts.md#surfaces-surfaceat)
+[`ctx.voxels.surfaceAt`](scripting.md#surfaces-surfaceat)
 (`{ distances: true }` for the two distances).
 
 ## Which to use
@@ -242,8 +244,8 @@ from data.
 ## What cover does and does not do
 
 - **It is drawn near the camera only**: within 40 m, thinning from 24 m. Past
-  that the ground is bare. Level-of-detail rings beyond it come in a later
-  phase.
+  that the ground is bare. Level-of-detail rings beyond it are not built
+  yet.
 - **It keeps clear of static props.** An object marked **Static** that has a
   model keeps the plants out of its box (its collider, else its model's
   bounds). An object not marked Static is grown over. A tree model with no
@@ -254,7 +256,7 @@ from data.
   the chunks round the edit are made again.
 - It does not collide, and it casts no shadow (it receives them). Plants
   wearing a foliage material sway in the scene's wind and part round
-  interactors ([Grow a meadow](../guides/meadow.md) describes both).
+  interactors ([Grow a meadow](../../guides/meadow.md) describes both).
 - A species' `model` is not checked: a model that is missing grows nothing
   and reports nothing.
 - **A blade seen from behind is shaded darker** than one seen from the
@@ -270,7 +272,7 @@ A species of class `large` (a tree, a bush, a boulder) grows by the same
 fields and the same ten conditions as cover, but it is not made near the
 camera: the editor **places** its plants on the world's ground and
 **stamps** each one into the world's cells, as a static prop is stamped
-([Stamped props](voxel-worlds.md#stamped-props)). Walkers go round a trunk,
+([Stamped props](props-and-plants.md#stamped-props)). Walkers go round a trunk,
 bodies rest on a rock, light stops at a trunk and passes partly through a
 crown, ground cover keeps off its foot, and from far off it is part of the
 far field in its two stamp materials' colours. **No plant is a scene
@@ -310,3 +312,5 @@ about 6,000 clumps and 77,000 triangles in view there. To stay inside:
 - Keep the **total density** of a dressing's cover species near 10 a m² or
   under.
 - A model for cover has **no collision node** and one small texture.
+
+Next: [The world map, cut-aways and views](map-and-views.md).

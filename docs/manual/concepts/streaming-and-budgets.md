@@ -23,7 +23,7 @@ each:
   you set it).
 - **Voxel worlds** stream round the camera inside their own budget, one a
   world (768 MiB at low), which counts their cells, the game's changes, meshes and
-  colliders — see [voxel worlds](../features/voxel-worlds.md#streaming-and-memory).
+  colliders — see [voxel worlds](../features/voxel/streaming.md#streaming-and-memory).
 - **Quality levels** let the player trade picture for speed (render scale,
   shadows, effects); with **dynamic resolution** on (`dynamic_resolution`),
   the game lowers its render scale by itself while frames run long.

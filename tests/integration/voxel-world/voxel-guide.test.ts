@@ -1,5 +1,5 @@
 /**
- * The agent's guide `guides/voxel-world-agent.md` run as written: its steps
+ * The agent's guide `features/voxel/agents.md` run as written: its steps
  * are read from the page itself (each fenced block `json <tool> <step>` or
  * `http <step>`, in order), so the page and this test share one list and
  * the page cannot drift. Each step goes through the real MCP adapter (an
@@ -36,7 +36,7 @@ import { createMcpServer } from '../../../packages/mcp-adapter/src/server';
 import { rockGlb, testTreeGlb } from '../../../tools/voxel-bench/prop-stamp-models';
 
 const REPO = resolve(import.meta.dirname, '..', '..', '..');
-const PAGE = join(REPO, 'docs', 'manual', 'guides', 'voxel-world-agent.md');
+const PAGE = join(REPO, 'docs', 'manual', 'features', 'voxel', 'agents.md');
 const ORIGIN = 'http://127.0.0.1:8561';
 const PREVIEW = 'http://127.0.0.1:8562';
 const TOKEN = 'guide-token';
@@ -104,7 +104,7 @@ function filesUnder(dir: string, rel = ''): string[] {
 
 describe('the agent\'s voxel world guide, run as written', () => {
   it('tl_docs serves the page', async () => {
-    const page = await call('tl_docs', { topic: 'guides/voxel-world-agent' });
+    const page = await call('tl_docs', { topic: 'features/voxel/agents' });
     expect(page.isError, JSON.stringify(page.body)).toBe(false);
     expect(page.text?.startsWith('# Build a voxel world through MCP')).toBe(true);
   });

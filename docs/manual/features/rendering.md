@@ -178,7 +178,7 @@ subject, a GPU constant, not a cap: when more pieces stand in front, the
 nearest boxes merge, so none is ever left out.
 
 **Voxel rooms.** In a voxel world a room is an enclosed open region (see
-[`regionAt`](../guides/voxel-scripts.md#regions-regionat)). While a subject
+[`regionAt`](voxel/scripting.md#regions-regionat)). While a subject
 stands in one, the world's surfaces and kit pieces thin for it only inside
 that room's shell (the room's boxes grown by a voxel and the padding): its
 walls and roof between the camera and the subject thin, the next house's

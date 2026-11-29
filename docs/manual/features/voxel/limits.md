@@ -1,0 +1,47 @@
+# Limits and what is not built
+
+What a voxel world does not do yet, in one place. Worlds made now keep
+working when these arrive. Part of the [voxel chapter](index.md).
+
+## Limits of today's features
+
+Each page says the limits of what it describes:
+
+- the world editor: [Limits to know](world-editor.md#limits-to-know);
+- fog's plain look: [Limits of the plain look](fog.md#limits-of-the-plain-look);
+- ground cover: [What cover does and does not do](dressing.md#what-cover-does-and-does-not-do);
+- the far field: the limits at the end of [The far field](streaming.md#the-far-field).
+
+## Not built yet
+
+- **Worlds**: deleting or renaming a world by command; a world generator
+  (a new world starts empty or flat, [Create a world](creating.md)).
+- **Converters** from terrain and block layers, and `ctx.grid` over voxels
+  ([migration note](../migration.md#voxel-worlds-beside-block-layers-and-terrain)).
+- **Kits**: a kit page in the editor (slots assigned by drag and drop; for
+  now through `setVoxelKit`); the fringe pieces where buildings meet the
+  ground.
+  How to make a kit today: [Make a voxel kit and a material set](make-a-kit.md).
+- **Materials**: texture sets in the material Inspector (set over the API),
+  and the physical section in the Inspector (profiles are set over the API).
+- **Lighting**: the far field's bounce light.
+- **Structures** that move (a ship, a moving building), and pillar or
+  terrace options in a structure's definition (pillars are painted with the
+  pillar role, terraces flattened with the brush).
+- **Copy and paste** between structure grids, between worlds, or kept after
+  the editor closes: a copy stays in one grid, and nothing is stored between
+  commands ([Copy and paste](edits.md#copy-and-paste-a-box-of-cells)).
+- **The world map**: saved places or bookmarks; its plant markers show the
+  tiles the Scene view has read round where it looks, not the whole world
+  ([The world map](map-and-views.md#the-world-map)).
+- **Props**: a fade between a stamped prop's model and its cells at the
+  detail reach ([Stamped props](props-and-plants.md#stamped-props)).
+- **Plants**: ground cover farther than 40 m from the camera; a gizmo for a
+  large plant (the world editor's Plants rail moves them).
+- **Water**: flowing water, its own surface look, water drawn far away,
+  and buoyancy.
+- **Fog**: lit, drifting fog and fog seen from far away
+  ([Fog](fog.md#limits-of-the-plain-look)).
+- **Agents**: an agent makes, edits and reads a world over MCP
+  ([Build a voxel world through MCP](agents.md)); rooms, paths and light are
+  read only in a running game (`ctx.voxels`).

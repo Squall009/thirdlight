@@ -21,7 +21,7 @@ unique textures.
 | The mark | Use | Why |
 |---|---|---|
 | A wet patch, a scratch or crack in the normal only, a change of roughness or metalness | projected | Only a projected decal blends one channel into the surface before it is lit; mesh and clipped decals blend their own lit colour over it. |
-| A mark on terrain | projected | Terrain's levels of detail change its surface with distance, so a clipped mesh would float or sink; a projected decal follows the pixel. A voxel world's ground and buildings take both kinds ([voxel worlds](voxel-worlds.md#decals)). |
+| A mark on terrain | projected | Terrain's levels of detail change its surface with distance, so a clipped mesh would float or sink; a projected decal follows the pixel. A voxel world's ground and buildings take both kinds ([voxel worlds](voxel/world.md#decals)). |
 | Many static marks on blocks, walls, generated architecture and props: dirt, stains, signs, leaks | clipped | Clipped once at load (cached), merged into the static cells: one draw per cell per decal material, and no receiving shader changes. A pixel pays only where a mark is. |
 | A mark modelled with the asset (a sign on a crate, a painted stripe) | mesh | Its geometry ships in the model file and draws the same way as a clipped mark. |
 | Marks left during play (bullet holes, footprints, scorch) | spawned (projected) | A script spawns them from a prefab; the transient budget keeps the newest. |

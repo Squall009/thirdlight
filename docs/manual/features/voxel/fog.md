@@ -8,7 +8,7 @@ body** in the [world editor](world-editor.md), or written with the same
 commands over the API. A cell is
 ground, water or gas, never two.
 
-What a voxel world is: [Voxel worlds](voxel-worlds.md).
+What a voxel world is: [What a voxel world is](world.md); part of the [voxel chapter](index.md).
 
 This first version of fog has a **plain look**: one flat colour, see-through
 by how much of it lies behind each pixel, unlit, drawn near the camera only.
@@ -25,7 +25,7 @@ Voxel use section; in a fresh project the world editor's Fill panel offers
   0.5 when left out: two metres of it hide about two thirds of what is
   behind).
 
-Through the API it is a [`setMaterial`](../reference/ops-detail.md#op-setMaterial):
+Through the API it is a [`setMaterial`](../../reference/ops-detail.md#op-setMaterial):
 
 ```json
 {"op": "setMaterial", "args": {"material": {"materialId": "mist", "name": "Mist",
@@ -47,7 +47,7 @@ leave the world is a **leak**: nothing is written and red marks show where.
 [Fill](world-editor.md#fill).
 
 **Through the API**: one `flood` stroke of
-[`editVoxels`](../reference/ops-detail.md#op-editVoxels). Positions are
+[`editVoxels`](../../reference/ops-detail.md#op-editVoxels). Positions are
 cells of 0.5 m; `level` is a height in cells, `reach` a distance in cells,
 `fade` metres:
 
@@ -64,7 +64,7 @@ places in metres. To drain, send the same with
 leak: a fill is for small, closed hollows. For a valley, a moor or any open
 ground, lay a fog body.
 
-## A fog body: a box of fog
+## A fog body (`fogBody`): a box of fog
 
 A fog body is an object whose fog the editor writes: a **box** standing on
 the object's position (its bottom centre), axis-aligned, with a **fog** (a
@@ -89,7 +89,7 @@ ground from one corner of the box to the other; the box is drawn while you
 drag and stands on the lower of the two ends. The Inspector's **Fog body**
 section edits it afterwards. The details: [Fill](world-editor.md#fill).
 
-**Through the API**: a [`fogBody`](../reference/components-rendering-2.md#component-fogBody)
+**Through the API**: a [`fogBody`](../../reference/components-rendering-2.md#component-fogBody)
 component on a root object of the world's scene:
 
 ```json
@@ -171,13 +171,13 @@ Density), so fog too thin to see can be found and erased.
   the cells it is made of. Fog reads best in or against something.
 - **A fill does not follow the ground.** Dig the bank away later and the
   fog stays where it was. Fill again, or drain first. (A fog body does
-  follow, as a lake does: it is a water body.)
+  follow, as a lake's [water body](water.md) does.)
 - Fog does not block light, walkers or collisions, and nothing grows or
   stops growing because of it.
 
 ## Reading fog from a script
 
-[`ctx.voxels.surfaceAt`](../guides/voxel-scripts.md#surfaces-surfaceat)
+[`ctx.voxels.surfaceAt`](scripting.md#surfaces-surfaceat)
 answers the lowest bank of gas over the surface under a point: its `bottom`
 and `top` (metres), mean `density` (0 to 1) and `material`. `ctx.voxels.get`
 reads one cell (role 10 is gas; its shape is the density).
@@ -189,3 +189,5 @@ fog body's box show where it will lie. A fog body for a bank that should
 follow later ground edits or is wider than a fill reaches; a fill for a
 small closed hollow; the brush for touches. Use the API to place fog from
 data, a `fogBody` a bank.
+
+Next: [Splines](splines.md).

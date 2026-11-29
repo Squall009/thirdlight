@@ -5,8 +5,8 @@ material's tiling texture; a **kit** adds the detail pieces where faces meet
 (edges, corners, roof edges) and round damage holes. This guide is the
 workflow from an empty Blender template to a kit the engine draws, without
 reading engine code. What the engine stores and draws is in
-[voxel worlds](../features/voxel-worlds.md#voxel-kits); every slot has its
-own sheet in [the slot sheets](voxel-kit-slots/index.md).
+[Voxel kits](kits.md#voxel-kits); every slot has its
+own sheet in [the slot sheets](../../guides/voxel-kit-slots/index.md).
 
 What you make for one material type (wood, stone, …):
 
@@ -52,7 +52,7 @@ The owner-approved texture layout, v1:
   log lines and joints at multiples of 0.5 m (or 0.25 m inside a cell) meet
   the voxel edges and the edge pieces.
 - **Dirt, moss and soot are decals** and whole-voxel material swaps, never
-  painted into the tile ([decals](decals.md)).
+  painted into the tile ([decals](../../guides/decals.md)).
 - **Avoid one eye-catching mark** in the tile: it shows once every 4 m. Far
   away the world draws each material as one colour, its albedo's **mean**
   (times the material's `color`), so keep the tile's overall colour the one
@@ -67,7 +67,7 @@ The owner-approved texture layout, v1:
 | `orm` | R ambient occlusion, G roughness, B metalness | linear |
 
 **Height is 0–1 in the albedo's alpha**, as on every layered surface of
-the engine (see [Height in alpha](height-in-alpha.md)); the normal map's
+the engine (see [Height in alpha](../../guides/height-in-alpha.md)); the normal map's
 alpha is not read. Use the whole range: the engine moves the
 surface by it near the camera (relief), blends neighbouring materials by it
 and fills it with water from the bottom as a cell gets wet, so the joints,
@@ -230,7 +230,7 @@ It writes `voxel-kit-templates.blend` (a committed copy is
 **Axes.** Blender is Z up, the engine +y up; the export turns it. In Blender
 a piece's **open side faces −Y** (the Front view), its **run is +X** (a
 vertical edge: +Z), up is +Z, and the voxel body is toward +Y. The cell is
-−0.25 … +0.25 m round the slot empty. Each [slot sheet](voxel-kit-slots/index.md)
+−0.25 … +0.25 m round the slot empty. Each [slot sheet](../../guides/voxel-kit-slots/index.md)
 gives the anchor, open side, run and both boxes in Blender's axes too.
 
 ## 3. Model one slot at a time
@@ -356,7 +356,7 @@ with each borrowing slot's rotation, each mesh's weight and mirror, and the
    own: take it from `queryAssets`), then `setVoxelKit {kit}` (MCP:
    `tl_command setVoxelKit {kit}`; one undo). Bind it on each material
    that wears it: `setMaterial` with `voxel: {id, use: "construction", kit:
-   "<voxelKitId>"}` ([Voxel materials](../features/voxel-worlds.md#voxel-materials)).
+   "<voxelKitId>"}` ([Voxel materials](materials.md#voxel-materials)).
    The kit's own `materials` list still binds ids no material record names.
 3. **Read the kit check** in **Problems** (MCP: `tl_diagnostics`, lines
    `voxel_kit_check`): errors draw wrong or not at all (an unknown slot, a
@@ -430,3 +430,5 @@ plain voxels.
 
 Open `voxel-kit-sample.blend` (the script's `sample --blend`) to see a
 filled template.
+
+Next: [Create a world](creating.md).

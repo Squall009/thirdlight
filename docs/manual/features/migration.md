@@ -319,7 +319,7 @@ relies on it.
 
 ### Voxel worlds beside block layers and terrain
 
-Voxel worlds ([Voxel worlds](voxel-worlds.md)) are new and stand beside
+Voxel worlds ([Voxel worlds](voxel/index.md)) are new and stand beside
 what a project already has; nothing is converted and no upgrade step runs.
 
 - **Block layers, terrain and generated architecture are unchanged.** They
@@ -328,7 +328,7 @@ what a project already has; nothing is converted and no upgrade step runs.
   [`ctx.surface`](scripting.md#the-ground-at-a-point-ctxsurface) and the
   terrain calls read them as before. `ctx.grid` does not read voxel worlds;
   scripts reach those through
-  [`ctx.voxels`](../guides/voxel-scripts.md).
+  [`ctx.voxels`](voxel/scripting.md).
 - **Existing games keep running** with no change: a project with no
   `voxelWorld` component opens no world and pays nothing for it.
 - **Later**, converters will turn terrain and block layers into voxel

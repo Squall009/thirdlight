@@ -104,7 +104,7 @@ pieces load when it is chosen, not to draw its tile).
   names (`t:AudioClip`, `t:Texture2D`, `t:Prefab`), `l:voice` (several `l:`
   must all match), `f:voxel` (materials with that badge: `mesh`, `voxel`,
   `kit`, `liquid`, `decal`, `graph`, shown on each material's tile; see
-  [voxel materials](voxel-worlds.md#voxel-materials)), the rest a part of
+  [voxel materials](voxel/materials.md#voxel-materials)), the rest a part of
   the name, id or file; in a folder the search covers its subfolders. The
   kind menu writes the `t:` for you.
 - **Choosing**: click, Ctrl/Cmd-click, Shift-click (a range, also past the

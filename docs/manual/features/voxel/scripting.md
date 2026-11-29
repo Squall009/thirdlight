@@ -1,12 +1,12 @@
 # Script a voxel world (`ctx.voxels`)
 
 **Goal:** a script that reads, digs, builds and paints a
-[voxel world](../features/voxel-worlds.md) while the game runs, waits for
+[voxel world](index.md) while the game runs, waits for
 ground to load, reacts to changes, and keeps the player's changes in the
 game's save. The calls:
-[`ctx.voxels`](../reference/script-api.md#ctx-voxels) and its types
-[`BehaviorVoxels`](../reference/script-types-behavior-random.md#script-type-behavior-voxels),
-[`BehaviorVoxelWorld`](../reference/script-types-behavior-pointer.md#script-type-behavior-voxel-world).
+[`ctx.voxels`](../../reference/script-api.md#ctx-voxels) and its types
+[`BehaviorVoxels`](../../reference/script-types-behavior-random.md#script-type-behavior-voxels),
+[`BehaviorVoxelWorld`](../../reference/script-types-behavior-pointer.md#script-type-behavior-voxel-world).
 
 `ctx.voxels` reaches the worlds of the loaded scenes (a scene names a world
 with a `voxelWorld` component). Its own calls act on the **first world
@@ -133,8 +133,10 @@ Rain is a paint: `voxels.paint({min: [0, 0, 0], max: [64, 20, 64]},
 `coverageAt(x, y, z)` gives how much light the cell at a point blocks, 0
 (open) to 1 (solid): the world's own cells joined with the props whose model
 has **Affects lighting** on. Null where the world is not loaded there or the
-cell's piece is not built yet. Nothing draws from it yet; it is there for
-scripts and the world's lighting later.
+cell's piece is not built yet. The voxel light volume reads the same
+coverage: a cell at least half covered stops its rays, a partly covered one
+lets light through by the share it leaves
+([Props that block light](props-and-plants.md#props-that-block-light)).
 
 ## Rays: `raycast`
 
@@ -251,7 +253,7 @@ for (const a of ctx.voxels.paths) if (a.path === state.asked) {
 ## Surfaces: `surfaceAt`
 
 `surfaceAt(x, y, z)` answers what the surface under a point is, from the
-voxels alone: a [`VoxelSurface`](../reference/script-types-behavior-camera-state.md#script-type-voxel-surface),
+voxels alone: a [`VoxelSurface`](../../reference/script-types-behavior-camera-state.md#script-type-voxel-surface),
 or `null` where there is no surface there or the world is not loaded there.
 The surface is the one the point is on, in, or up to 2 m over; water and gas
 are passed whatever their depth, so a swimmer's position reads the lake's
@@ -284,10 +286,10 @@ if (s !== null && s.water !== null && s.water.depth > 1.2) startSwimming();
 if (s !== null && s.slope > 40) slide();
 ```
 
-These are the fields a material's [dressing](../features/dressing.md) rules
+These are the fields a material's [dressing](dressing.md) rules
 are decided on, by the same arithmetic: what a script reads here is what a
 rule reads. In the editor, the world editor's
-[Rules rail](../features/world-editor.md#rules) shows the same numbers at
+[Rules rail](world-editor.md#rules) shows the same numbers at
 the pointer.
 
 ## Materials: `materialAt`, `materialOf`
@@ -311,7 +313,7 @@ if (m !== null) ctx.audio.play(m.gameData?.footstep ?? 'step-default');
 
 The engine has no voxel section in a save: **the game keeps its world
 changes in its own save**, like the rest of its state
-([saves](saves.md)).
+([saves](../../guides/saves.md)).
 
 1. **Which fields.** A save keeps the fields the `voxelWorld` component's
    **Saved fields** name (default material, role and shape: wetness is
@@ -381,4 +383,6 @@ call them from a TypeScript script.
   arrived at this step's start; read them every step.
 - **Edits in the editor are different:** `editVoxels` changes the world's
   files and takes cells, not metres
-  ([edits](../features/voxel-worlds.md#edits-editvoxels)).
+  ([edits](edits.md#edits-editvoxels)).
+
+Next: [Build a voxel world through MCP](agents.md).

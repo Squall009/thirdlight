@@ -1,6 +1,6 @@
 # Build a voxel world through MCP (an agent's guide)
 
-**Goal:** an agent with no editor open makes a [voxel world](../features/voxel-worlds.md),
+**Goal:** an agent with no editor open makes a [voxel world](index.md),
 gives it materials, shapes and paints its ground, builds a house with a door
 and a flight of stairs, fills a pond, lays a bank of fog and a road, stamps a
 rock into it, grows trees from a material's dressing, reads it all back, plays
@@ -169,7 +169,7 @@ dressing, then name it from the turf.
 {"op": "setMaterial", "expectedRevision": "$revision", "args": {"material": {"materialId": "turf", "name": "Turf", "shader": "standard", "params": {"color": "#52733a"}, "textures": {}, "voxel": {"id": 1, "use": "terrain", "dressing": "woods"}}}}
 ```
 
-## 10. Read it back
+## 10. Read it back: `tl_content_query target="voxels"`
 
 Without a world, `target="voxels"` lists the project's worlds (revision, the
 box its region files span, its structure grids and where they stand, its far
@@ -204,7 +204,7 @@ commands take (`plantsErase`, `plantsMove`).
 ```
 
 Rooms, portals and paths are not here: they are a running game's reads
-(`ctx.voxels.regionAt`, `findPath`: [Script a voxel world](voxel-scripts.md)).
+(`ctx.voxels.regionAt`, `findPath`: [Script a voxel world](scripting.md)).
 
 ## 11. Play
 
@@ -225,7 +225,7 @@ backend opens its own headless one); watch it with `tl_game_observe` and
 An export is the owner's (an admin token): `POST
 /api/v1/admin/projects/$projectId/export` writes a build that runs on its own
 with the world's region files in it (the editor's File → Export does the same;
-[Export a game](export.md)).
+[Export a game](../../guides/export.md)).
 
 ```http export
 POST /api/v1/admin/projects/$projectId/export
@@ -237,3 +237,5 @@ Every step above is one step on the project's undo line: `tl_command {op:
 "undo", expectedRevision}` takes back the newest (a stroke, a house, a
 material), `redo` puts it back. Undoing the world's creation removes its
 folder, once nothing made after it names it.
+
+Next: [Limits and what is not built](limits.md).

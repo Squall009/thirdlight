@@ -3,10 +3,10 @@
 The world editor is the edit mode of a voxel world's ground. It works on the
 live Scene view, in the same frame as every other editor (the header with
 undo and **Done**, the rail on the left, the settings column on the right,
-the status line with its keys). What a voxel world is: [Voxel worlds](voxel-worlds.md).
+the status line with its keys). What a voxel world is: [What a voxel world is](world.md); the chapter: [Voxel worlds](index.md).
 
 Every stroke is one `editVoxels` command, the same one a script or an AI
-agent sends ([Edits: `editVoxels`](voxel-worlds.md#edits-editvoxels)), and one
+agent sends ([Edits: `editVoxels`](edits.md#edits-editvoxels)), and one
 step of the project's undo (Ctrl+Z takes a stroke back, Ctrl+Shift+Z puts it
 back). A water body and a spline made here are one object each, made by the
 command that makes any object, and one undo step too.
@@ -62,7 +62,7 @@ blocks.
 - **Material**: the project's voxel materials for ground and construction.
   Materials that stand alone are listed under **Ground** and
   **Construction**; a material that has **variants** (material instances of
-  it with a voxel id of their own, see [Voxel materials](voxel-worlds.md#voxel-materials))
+  it with a voxel id of their own, see [Voxel materials](materials.md#voxel-materials))
   is shown with them under its own name, the variants marked **V**. The
   number keys 1–9 pick a tile.
 - **Wetness**: 0 (dry) to 7. Painted cells get the picked material **and**
@@ -129,7 +129,7 @@ a box of fog that follows the ground.
   level. This makes a **water body**: an object at that point which fills the
   basin, and fills it again whenever the ground there changes, so a shore
   follows your sculpting. Its level, liquid and reach are changed in the
-  Inspector after **Done** (see [water bodies](voxel-worlds.md)); where it
+  Inspector after **Done** (see [Water bodies](water.md)); where it
   leaks is marked as a fill's leak is. The editor stays open, so several can
   be made.
 - **Fog body** (B): pick a gas, set the box's **Height**, the **Density**
@@ -142,7 +142,7 @@ a box of fog that follows the ground.
   in the box changes. It has no reach and never leaks: a valley or a moor is
   one body. Its size, fog, density and fade are changed in the Inspector's
   **Fog body** section after **Done**; move the object to move the box. A
-  click without a drag lays nothing. See [A fog body](fog.md#a-fog-body-a-box-of-fog).
+  click without a drag lays nothing. See [A fog body](fog.md#a-fog-body-fogbody-a-box-of-fog).
 - When the project has no gas or no liquid material yet, the panel offers
   **Make a mist material** or **Make a water material**: a plain material
   with the next free voxel id, to change in its material editor.
@@ -175,7 +175,8 @@ made as an object with those two points and its voxels section already set
 (a road or path on a metre of bed; a river of the liquid), and the editor
 **closes with it selected**: move, add and remove its points with its handles
 in the Scene view, and set its width, bed and shoulders in the Inspector. A
-click without a drag makes nothing.
+click without a drag makes nothing. What the spline writes and keeps:
+[Splines](splines.md).
 
 ## Rules
 
@@ -215,7 +216,7 @@ view looks.
 
 The answer is the engine's own: the same check that decides where plants
 are made. A script reads the same numbers with
-[`ctx.voxels.surfaceAt`](../guides/voxel-scripts.md#surfaces-surfaceat).
+[`ctx.voxels.surfaceAt`](scripting.md#surfaces-surfaceat).
 
 ## Plants
 
@@ -248,7 +249,7 @@ stands again if the ground is put back.
 
 The Select rail copies a box of cells to another place: a piece of a hill,
 a ruin, a wall. Each paste is one `copy` command
-([Copy and paste](voxel-worlds.md#edits-editvoxels)) and one undo step.
+([Copy and paste](edits.md#copy-and-paste-a-box-of-cells)) and one undo step.
 
 - **Box**: drag over the world's ground (or over a building's cells) to box
   them. The box covers the columns dragged over, from **Under** below the
@@ -274,7 +275,7 @@ rules); a water or fog body the paste reaches fills again in the same step.
 ## The same edits through the API
 
 Every tool sends an ordinary command, which an agent sends with
-`tl_command` ([Edits: `editVoxels`](voxel-worlds.md#edits-editvoxels) has
+`tl_command` ([Edits: `editVoxels`](edits.md#edits-editvoxels) has
 every field). Positions are **cells of 0.5 m**; a brush's `size` is in
 cells, its `points` are x, y, z triples.
 
@@ -288,12 +289,36 @@ cells, its `points` are x, y, z triples.
 | Fog fill, Drain | a `flood`: [Fog](fog.md#filling-a-hollow) |
 | Fog brush | a `brush` with `"mode": "gas"`, `"degas"` or `"smooth"`: [Fog](fog.md#painting-fog) |
 | Water | `createEntity` of an object with `waterBody: {world, level, material}` at the point |
-| Fog body | `createEntity` of an object with `fogBody: {world, size, material, density, fade}` at the box's bottom centre: [Fog](fog.md#a-fog-body-a-box-of-fog) |
+| Fog body | `createEntity` of an object with `fogBody: {world, size, material, density, fade}` at the box's bottom centre: [Fog](fog.md#a-fog-body-fogbody-a-box-of-fog) |
 | Road, Path, River | `createEntity` of an object with a `spline` whose `voxels` section is set |
 | Select: a paste | `{"v": 4, "grid": 0, "kind": "copy", "min": [x, y, z], "max": [x, y, z], "to": [x, y, z], "turn": 1, "mirror": "x", "move": true, "skipAir": true}` (all but the box and `to` optional) |
 
 Each is wrapped as `{"op": "editVoxels", "args": {"world": "<world>",
 "command": {…}}}`. One command is one undo step (`tl_command` `undo`).
+
+## The world in the Scene view and on its own page
+
+- **The Scene view draws the world** of every `voxelWorld` object in the
+  open scenes, streamed round the point the view orbits (no colliders in
+  the editor). Adding the component shows the world and deleting the
+  object removes it at once, with no reload.
+- **Edits show without a reload:** every applied `editVoxels`, and every
+  undo or redo of one (from any client, or an AI agent), reaches the open
+  editor, and the Scene view rebuilds the chunks it changed.
+- **Edit → Undo / Redo** (Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y) take voxel strokes
+  back and apply them again in turn with the scene's edits
+  ([One undo for scene and voxels](edits.md#one-undo-for-scene-and-voxels)).
+- **A structure's** own cells, openings and stairs are edited in its
+  structure editor ([Structures, openings and stairs](structures.md)).
+- **The voxel world page**, `/voxel-world.html?project=<id>&world=<name>`
+  (optionally `&at=x,y,z`, `&renderer=webgl2`), opens one world on its own:
+  drag to orbit, wheel to zoom, W A S D to move; a click digs a 1 m ball,
+  shift-click adds one of the material picked bottom left (the picker lists
+  the project's voxel materials only; with none it adds voxel id 2), Z is
+  the project's one undo (it takes back the project's newest edit: a scene
+  edit taken back shows nothing on this page). It sends the same commands as any client and
+  never writes a file itself. It reads the material records again when the
+  window gets the focus back.
 
 ## Limits to know
 
@@ -315,3 +340,5 @@ Each is wrapped as `{"op": "editVoxels", "args": {"world": "<world>",
   **Voxel use** section.
 - The Rules rail reads the world's own ground. Over a structure it reads
   nothing: a structure's floors grow nothing.
+
+Next: [Structures, openings and stairs](structures.md).

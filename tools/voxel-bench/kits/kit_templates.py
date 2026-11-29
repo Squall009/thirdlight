@@ -310,7 +310,7 @@ def build_templates(bpy, contract, kit):
     wall_tile(bpy, ref, (-1.0, rows + 1.0, 0.0), mat)
     u_ruler(bpy, ref, (4.0, rows + 1.0, 0.0), layout, mat)
     readme = bpy.data.texts.new('README')
-    readme.write(README.format(guide='docs/manual/guides/voxel-kits.md', sheets='docs/manual/guides/voxel-kit-slots/'))
+    readme.write(README.format(guide='docs/manual/features/voxel/make-a-kit.md', sheets='docs/manual/guides/voxel-kit-slots/'))
     script = bpy.data.texts.new('kit_templates.py')
     with open(os.path.abspath(__file__)) as f:
         script.write(f.read())

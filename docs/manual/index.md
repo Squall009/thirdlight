@@ -49,10 +49,7 @@ use and why.
 
 - [Which tool for which job](guides/which-tool.md)
 - Building worlds
-  - [Voxel worlds: cells, the `voxelWorld` component, streaming and edits](features/voxel-worlds.md)
-  - [The world editor: sculpt, paint, fill and read the rules of a voxel world](features/world-editor.md)
-  - [Dressing: what grows on a voxel material](features/dressing.md)
-  - [Fog: gas voxels](features/fog.md)
+  - [Voxel worlds: the chapter, in order (cells and materials, kits, creating a world, the world editor, structures, water, fog, splines, props and plants, dressing, the map and views, streaming, edits and undo, exports and saves, scripting, agents, limits)](features/voxel/index.md)
   - [Level editors: terrain, blocks, vertex paint, decals and their keys](guides/level-editors.md)
   - [Build a level with block layers](guides/block-layers.md)
   - [The block editor: modes, palette, block types](guides/block-editor.md)
@@ -69,7 +66,6 @@ use and why.
   - [Trim sheets](guides/trim-sheets.md)
   - [Trim sheet spec: authoring a sheet for every kit](guides/trim-sheet-spec.md)
   - [The kit editor: slots, pieces and the trim checker](guides/kit-editor.md)
-  - [Make a voxel kit and a material set (Blender templates, slot sheets, sample kit)](guides/voxel-kits.md)
   - [Height in alpha: layers that blend along their stones](guides/height-in-alpha.md)
   - [Decals](guides/decals.md)
   - [Vertex paint](guides/vertex-paint.md)
@@ -84,8 +80,6 @@ use and why.
   - [Game modes](guides/game-modes.md)
   - [Switching to a plane and back (a side-view stretch in a 3D level)](guides/switching-to-a-plane.md)
   - [Saves](guides/saves.md)
-  - [Script a voxel world (`ctx.voxels`)](guides/voxel-scripts.md)
-  - [Build a voxel world through MCP (an agent's guide)](guides/voxel-world-agent.md)
   - [Input and rebinding](guides/input.md)
   - [Local co-op players](guides/co-op.md)
 - Presentation
@@ -103,7 +97,7 @@ use and why.
 
 [Features](features/index.md) holds the full description of each feature
 area, one page per area: everything a feature does, its settings and its
-edge cases. New: [Voxel worlds](features/voxel-worlds.md), [Occlusion culling](features/occlusion.md). Growing now: [Decals](features/decals.md) and
+edge cases. New: [Voxel worlds](features/voxel/index.md), [Occlusion culling](features/occlusion.md). Growing now: [Decals](features/decals.md) and
 [Vertex paint](features/vertex-paint.md) (painted in the Scene view or over
 MCP and drawn; the phase's acceptance follows).
 
