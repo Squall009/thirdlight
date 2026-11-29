@@ -101,6 +101,7 @@ export {
 } from './record';
 export * from './role-traits';
 export { checkPropOverlayValue, composePropValue, isPropOverlayValue, strongerProp } from './prop-overlay';
+export { checkPropStamp, decodePropStamp, encodePropStamp, PROP_STAMP_CELL_M, PROP_STAMP_CELLS_MAX, PROP_STAMP_COVER_MASK, PROP_STAMP_PART, PROP_STAMP_SOLID, PROP_STAMP_VERSION, propStampBox, propStampCell, resamplePropStampInto, type PropPlace, type PropStamp, type PropStampMaterials } from './prop-stamp';
 export {
   clearDenseChunk,
   copyDenseChunk,

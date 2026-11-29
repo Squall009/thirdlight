@@ -85,6 +85,8 @@ export interface ModelGeometryPrimitive {
   lod?: number | null;
   /** With `surface`: the name of its glTF material (null: none or unnamed), what an asset's material map names. */
   material?: string | null;
+  /** With `surface`: the index of its glTF material (null: none), what the file's own material facts are read by. */
+  materialIndex?: number | null;
   /** With `surface`: TEXCOORD_0 (u, v pairs; null: none, or not readable). */
   uv?: readonly number[] | null;
   /** With `surface`: the primitive carries COLOR_0. */
@@ -332,6 +334,7 @@ export function readModelGeometry(bytes: Uint8Array, options: { surface?: boolea
           const uv = attrs['TEXCOORD_0'] !== undefined ? readNumbers(json, bin, attrs['TEXCOORD_0'], cache) : null;
           surface.lod = level;
           surface.material = isPlainObject(mat) && typeof mat['name'] === 'string' ? mat['name'] : null;
+          surface.materialIndex = isPlainObject(mat) ? (prim['material'] as number) : null;
           surface.uv = uv !== null && typeof uv !== 'string' && uv.size === 2 ? uv.data : null;
           surface.colour = attrs['COLOR_0'] !== undefined;
         }
@@ -360,7 +363,7 @@ export function readModelGeometry(bytes: Uint8Array, options: { surface?: boolea
 }
 
 /** The collision primitives of a piece (its `<piece>_COL` node), or of every `_COL` node with `piece` null. */
-function collisionPrimitives(g: ModelGeometry, piece: string | null): ModelGeometryPrimitive[] {
+export function modelCollisionPrimitives(g: ModelGeometry, piece: string | null): ModelGeometryPrimitive[] {
   return g.primitives.filter((p) => p.collision && (piece === null || (p.pieceCollision && p.piece === piece)));
 }
 
@@ -430,7 +433,7 @@ export interface ModelCollisionPart {
 export function modelCollisionParts(g: ModelGeometry, piece: string | null): { parts: ModelCollisionPart[]; skipped: string[] } {
   const parts: ModelCollisionPart[] = [];
   const skipped = [...g.skipped];
-  collisionPrimitives(g, piece).forEach((p, i) => {
+  modelCollisionPrimitives(g, piece).forEach((p, i) => {
     const made = convexFromPoints(p.positions, 'collision node');
     if (made.ok && made.shape.type === 'convex') parts.push({ points: made.shape.points });
     else if (!made.ok) skipped.push(`part ${i}: ${made.message}`);
@@ -500,7 +503,7 @@ export function modelColliderShape(g: ModelGeometry, piece: string | null, kind:
     if (!made.ok) return made;
     return { ok: true, shape: made.shape, source: 'geometry', skipped: [] };
   }
-  const cols = collisionPrimitives(g, piece);
+  const cols = modelCollisionPrimitives(g, piece);
   const source: 'collision' | 'geometry' = cols.length > 0 ? 'collision' : 'geometry';
   const what = source === 'collision' ? 'collision node' : 'geometry';
   if (kind === 'polygon') {

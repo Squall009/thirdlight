@@ -1,16 +1,22 @@
 /**
- * A model's distance-field bricks are made when it is imported: after a
- * change that adds or re-imports model files, each new file's bricks are
- * made and kept in the project's import cache (`ensureModelBricks`), one
- * file at a time off the command's path, so Play and the export find them
- * ready. A failure is only a log line: the build makes them itself, or
- * says why in Problems.
+ * A model's import products are made when it is imported: after a change
+ * that adds or re-imports model files, each new file's distance-field
+ * bricks (`ensureModelBricks`) and prop stamp (`ensurePropStamp`) are made
+ * and kept in the project's import cache, one file at a time off the
+ * command's path, so Play, the export and the stamped objects' writer find
+ * them ready. A failure is only a log line: whatever reads them makes them
+ * itself, or says why in Problems.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import { ensureModelBricks } from '@thirdlight/exporter';
 import { parseAssetByteParams, sessionError, type SessionError } from '@thirdlight/protocol';
-import type { CommandError, WorkspaceService } from '@thirdlight/workspace';
+import { ensurePropStamp, type CommandError, type StampImageDecode, type WorkspaceService } from '@thirdlight/workspace';
+
+import { decodeTextureRgba, KTX2_IMAGE_PIXELS_MAX } from './texture-encode';
+
+/** A model's texture texels for its stamp's alphas, decoded in this thread (the importer's caps bound its images). */
+export const stampImageDecode: StampImageDecode = (bytes) => decodeTextureRgba(bytes, KTX2_IMAGE_PIXELS_MAX);
 
 type RecordLike = { assetId?: unknown; kind?: unknown; currentVersion?: unknown; versions?: readonly { version?: unknown; sourceDigest?: unknown }[] };
 
@@ -40,31 +46,40 @@ export function createModelBrickImports(deps: { service: WorkspaceService; log?:
   let timer: ReturnType<typeof setTimeout> | null = null;
   let waiters: (() => void)[] = [];
   let disposed = false;
-  const next = (): void => {
-    timer = null;
+  const next = async (): Promise<void> => {
     const job = queue.shift();
     if (job === undefined || disposed) {
+      timer = null;
       for (const w of waiters.splice(0)) w();
       return;
     }
+    const read = (): Uint8Array | null => {
+      const r = deps.service.readBlob(job.projectId, { assetId: job.assetId, version: job.version });
+      return r.ok ? r.bytes : null;
+    };
     try {
-      const made = ensureModelBricks(deps.service, job.projectId, job.sourceDigest, () => {
-        const r = deps.service.readBlob(job.projectId, { assetId: job.assetId, version: job.version });
-        return r.ok ? r.bytes : null;
-      });
+      const made = ensureModelBricks(deps.service, job.projectId, job.sourceDigest, read);
       if (!made.ok) deps.log?.(`model bricks: ${job.assetId}: ${made.message}`);
     } catch (e) {
       deps.log?.(`model bricks: ${job.assetId}: ${e instanceof Error ? e.message : String(e)}`);
     }
+    try {
+      const stamp = await ensurePropStamp(deps.service, job.projectId, job.sourceDigest, read, stampImageDecode);
+      if (!stamp.ok) deps.log?.(`prop stamp: ${job.assetId}: ${stamp.message}`);
+      else for (const n of stamp.notes) deps.log?.(`prop stamp: ${job.assetId}: ${n}`);
+    } catch (e) {
+      deps.log?.(`prop stamp: ${job.assetId}: ${e instanceof Error ? e.message : String(e)}`);
+    }
     // One file per turn of the event loop: a folder of models never holds up the commands behind it.
-    timer = setTimeout(next, 0);
+    timer = disposed ? null : setTimeout(() => void next(), 0);
+    if (timer === null) for (const w of waiters.splice(0)) w();
   };
   return {
     changed(projectId, change) {
       const files = importedModelFiles(change);
       if (files.length === 0 || disposed) return;
       for (const f of files) queue.push({ projectId, ...f });
-      timer ??= setTimeout(next, 0);
+      timer ??= setTimeout(() => void next(), 0);
     },
     idle() {
       return timer === null && queue.length === 0 ? Promise.resolve() : new Promise((resolve) => waiters.push(resolve));
