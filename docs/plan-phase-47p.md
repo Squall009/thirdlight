@@ -262,6 +262,14 @@ Each names its foundation (`voxel-engine.md` §6).
   sun heights' far tops and the walk's far nodes read the drawn bricks, which hold no role, so no table read keeps a
   forest out of them; nothing changes until 47p.4 writes an overlay (D854, for the owner).
 
+- **2026-11-29 — D854, the lead's default, owner to confirm**: the far bricks build prop cells (P1b, the owner's
+  "forests and rocks show in the far bricks"), and the sun heights' far tops and the light walk's far nodes read
+  those bricks with no role in them, so once 47p.4 writes props, forests past the detail ring shade far light.
+  §10 q4's default ("light past the detail ring sees no props") cannot be kept by a table read; keeping it would be a
+  lighting change, which the owner put after the merge. **Default chosen: forests shade far light as the bricks
+  draw them; no lighting code is changed in 47p**; the acceptance page asks it, and the lighting revisit after the
+  merge owns D854.
+
 ## 9. Results
 
 ### 47p.0
