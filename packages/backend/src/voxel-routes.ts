@@ -12,6 +12,10 @@
  * have that. One `bytes=` range per request (what the chunk source sends);
  * anything else gets the whole file, as RFC 9110 lets a server do.
  *
+ * A world's large plants (`…/plants`) are answered as a page draws them:
+ * the generated lists with the overrides applied, by tile; a change's feed
+ * names the tiles whose plants changed, read again by `?tiles=`.
+ *
  * A world's far cache (the far field's nodes, rebuilt by the workspace on
  * every change and built whole when missing) is served the same way under
  * `…/far`: its manifest and files, each file by range; `…/far/bake` pauses or
@@ -24,7 +28,7 @@
 import { closeSync, createReadStream, fstatSync, openSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { parseStrictJsonBytes, sessionError, statusFor, type SessionError, type VoxelsChangedPayload } from '@thirdlight/protocol';
-import type { VoxelCommandApplied, VoxelCommandResult, VoxelWorlds } from '@thirdlight/workspace';
+import { parsePlantTilesQuery, plantTilesAnswer, type VoxelCommandApplied, type VoxelCommandResult, type VoxelWorlds } from '@thirdlight/workspace';
 
 import type { Problem } from './backend';
 import { readBody } from './http';
@@ -39,6 +43,8 @@ export interface VoxelRoutesContext {
   readonly onApplied?: (projectId: string, change: VoxelsChangedPayload) => void;
   /** Applies a voxel command (the project's undo timeline, which records the stroke; default the worlds themselves). */
   readonly run?: (projectId: string, envelope: Record<string, unknown>) => Promise<VoxelCommandResult>;
+  /** A world's folder (null: no such project, or not a world name): where its plant files are read from. */
+  readonly worldDir?: (projectId: string, world: string) => string | null;
 }
 
 /** The single byte range a `Range` header asks for, against a file of `size` bytes. */
@@ -70,7 +76,7 @@ export function makeVoxelRoutes(ctx: VoxelRoutesContext) {
 
   /** Tells the editor's feed what a voxel change (a stroke, or the project's undo or redo of one) changed. */
   const applied = (projectId: string, r: VoxelCommandApplied, origin: unknown): void => {
-    onApplied?.(projectId, { op: r.op, world: r.world, revision: r.revision, chunks: r.chunks, box: r.box, parts: r.parts, materialSwaps: r.materialSwaps, files: r.files, ...(r.grids !== undefined ? { grids: r.grids } : {}), ...(r.water !== undefined ? { water: { box: r.water.box, parts: r.water.parts, chunks: r.water.chunks } } : {}), requestId: r.requestId, origin: originOf(origin) });
+    onApplied?.(projectId, { op: r.op, world: r.world, revision: r.revision, chunks: r.chunks, box: r.box, parts: r.parts, materialSwaps: r.materialSwaps, files: r.files, ...(r.grids !== undefined ? { grids: r.grids } : {}), ...(r.water !== undefined ? { water: { box: r.water.box, parts: r.water.parts, chunks: r.water.chunks } } : {}), ...(r.plantTiles !== undefined && r.plantTiles.length > 0 ? { plantTiles: r.plantTiles } : {}), requestId: r.requestId, origin: originOf(origin) });
   };
 
   /** The manifest and the region files with their tags (the caller checked who may read them). */
@@ -83,6 +89,18 @@ export function makeVoxelRoutes(ctx: VoxelRoutesContext) {
   /** A region file of the world grid or of structure grid `grid`, whole or one byte range (the caller checked who may read it). */
   const sendRegion = async (req: IncomingMessage, res: ServerResponse, projectId: string, world: string, file: string, grid?: number, props = false): Promise<void> => {
     sendFile(req, res, await worlds.regionFile(projectId, world, file, grid, props), file);
+  };
+
+  /**
+   * The world's large plants, overrides applied, by the tile each stands in (`tiles`: the query's `tx,tz;…`, each
+   * answered; absent: every tile holding one): what a page draws. The caller checked who may read them.
+   */
+  const sendPlants = (res: ServerResponse, projectId: string, world: string, tiles: string | undefined): void => {
+    const dir = ctx.worldDir?.(projectId, world) ?? null;
+    if (dir === null) return sendError(res, sessionError('invalid_request', 'not_found', `no voxel world ${world}`), 404);
+    const only = tiles === undefined ? undefined : parsePlantTilesQuery(tiles);
+    if (only === null) return sendError(res, sessionError('invalid_request', 'validation', 'tiles is tx,tz;tx,tz…'));
+    sendJson(res, 200, plantTilesAnswer(dir, world, only));
   };
 
   /** The far cache's manifest and files with their tags (the caller checked who may read them). */
@@ -150,6 +168,13 @@ export function makeVoxelRoutes(ctx: VoxelRoutesContext) {
     else await sendRegion(req, res, projectId, world, file, grid, props);
   };
 
+  /** GET …/voxels/:world/plants[?tiles=tx,tz;…] — the world's large plants by tile, overrides applied. */
+  const plants = (req: IncomingMessage, res: ServerResponse, projectId: string, world: string, tiles: string | undefined): void => {
+    const auth = requireAuth(req, projectId, false);
+    if (auth !== null) sendError(res, auth);
+    else sendPlants(res, projectId, world, tiles);
+  };
+
   /** GET …/voxels/:world/far — the far cache's manifest and files with their tags. */
   const farInfo = async (req: IncomingMessage, res: ServerResponse, projectId: string, world: string): Promise<void> => {
     const auth = requireAuth(req, projectId, false);
@@ -192,5 +217,5 @@ export function makeVoxelRoutes(ctx: VoxelRoutesContext) {
     sendJson(res, statusFor(r.error.cls), r);
   };
 
-  return { info, region, farInfo, farRegion, farBake, command, applied, reads: { info: sendInfo, region: sendRegion, farInfo: sendFarInfo, farFile: sendFarFile } };
+  return { info, region, plants, farInfo, farRegion, farBake, command, applied, reads: { info: sendInfo, region: sendRegion, plants: sendPlants, farInfo: sendFarInfo, farFile: sendFarFile } };
 }

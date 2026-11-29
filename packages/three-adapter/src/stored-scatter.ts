@@ -259,6 +259,22 @@ export class StoredScatter {
     for (const key of [...src.cells.keys()]) if (!seen.has(key)) this.setDigest(src, key, null);
   }
 
+  /**
+   * A source whose copies arrive made (a voxel world's large plants, voxel-plants-draw.ts): its rules, the side of
+   * its square cells (m, keyed "x,z" from the world origin) and the cells that changed, each one's copies by rule
+   * (null: none there). Only the groups holding a changed cell are made again.
+   */
+  setCells(id: string, rules: readonly ScatterRule[], cellSize: number, cells: Iterable<readonly [string, ScatterCell | null]>): void {
+    const src = this.source(id, rules, [0, 0, 0], cellSize);
+    if (src === null) return;
+    for (const [key, cell] of cells) {
+      const c = this.cellOf(src, key);
+      if (c.cell === cell) continue;
+      c.cell = cell;
+      this.touch(src, c);
+    }
+  }
+
   setOrigin(id: string, origin: readonly number[]): void {
     const src = this.sources.get(id);
     if (src === undefined) return;

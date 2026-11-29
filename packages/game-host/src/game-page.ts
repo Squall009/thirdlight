@@ -38,6 +38,7 @@ import { architectureFromUrl, BATCHING_URL_PARAM, DECALS_URL_PARAM, seeThroughCu
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
 import { fineBricksFromUrl, textureUnitGuardOf, VOXEL_LIGHT_STORES, VoxelFocusRooms, VoxelKitMeshes, voxelKitImageRefs, voxelKitMeshRefs, VoxelWorldDraws, walkBenchRays, type GlbLoaderPort, type WalkBenchKind, type WalkGpuRay, type VoxelKitTextures, type VoxelGridRenderer, type VoxelKitRecordLike, type VoxelLightStore, type VoxelLookRecord } from '@thirdlight/three-adapter';
 import type { ShippedVoxelWorld } from './voxel-shipped';
+import { pagePlants, type PagePlantsRead } from './voxel-plants-page';
 import { voxelMeter } from './voxel-meter';
 import type { EffectDefLike, EnvironmentLike, FrameDrawnInfo, TextureStreamer, LightingBakeLike, MaterialDefLike, MaterialFunctionLike, SceneAdapter, SceneAdapterModels, SceneAdapterOptions, WindLike } from '@thirdlight/three-adapter';
 import {
@@ -261,10 +262,12 @@ export interface GamePageOptions {
    * The play's voxel worlds: `root`, the absolute URL the simulation
    * worker's entry opens them under (its `voxelPorts`); `ports`, how the
    * page's own simulation opens them (single-thread mode); `worlds`, an
-   * export's shipped worlds, handed to the worker's entry with the root.
+   * export's shipped worlds, handed to the worker's entry with the root;
+   * `plants`, how the page reads a world's large plants (Play: the backend's
+   * route; an export: its world rows; absent: none drawn).
    * Absent: voxel worlds stream nothing.
    */
-  readonly voxels?: { readonly root: string; readonly worlds?: readonly ShippedVoxelWorld[]; ports(): VoxelWorldPorts };
+  readonly voxels?: { readonly root: string; readonly worlds?: readonly ShippedVoxelWorld[]; ports(): VoxelWorldPorts; plants?: PagePlantsRead };
 }
 
 export interface GamePageHandle {
@@ -822,6 +825,12 @@ function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, adapter
   // Where the see-through subjects stand goes there too: the worlds answer the rooms they are in.
   let focus: (n: number, cells: readonly number[]) => void = () => undefined;
   const rooms = new VoxelFocusRooms((n, cells) => focus(n, cells));
+  // A world's large plants are read when its first draws arrive, and drawn by the adapter's plants.
+  const plants = pagePlants(voxels.plants, () => adapter()?.plants?.() ?? null, cover);
+  const receive = (b: Parameters<VoxelWorldDraws['receive']>[0]): void => {
+    plants.seen(b.world, b.closed === true);
+    draws.receive(b);
+  };
   const kitMeshes = new VoxelKitMeshes();
   if (voxelKitMeshRefs(kits.records).length + voxelKitImageRefs(kits.records).length > 0) void kitMeshes.load(kits.records, (ref) => kits.bytes(ref.assetId), kits.loader(), undefined, (assetId) => kits.texture(assetId));
   const draws = new VoxelWorldDraws({
@@ -890,12 +899,12 @@ function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, adapter
       focus = (n, cells) => h.post({ t: 'voxels.focus', n, cells });
       return {
         ...h,
-        listen: (onMessage) => h.listen((m) => (typeof m === 'object' && m !== null && (m as { t?: unknown }).t === 'voxels' ? draws.receive((m as { batch: Parameters<VoxelWorldDraws['receive']>[0] }).batch) : onMessage(m))),
+        listen: (onMessage) => h.listen((m) => (typeof m === 'object' && m !== null && (m as { t?: unknown }).t === 'voxels' ? receive((m as { batch: Parameters<VoxelWorldDraws['receive']>[0] }).batch) : onMessage(m))),
       };
     },
     /** The page's own simulation opens its worlds through these ports. */
     single(): VoxelWorldPorts {
-      const p = presentVoxelWorlds(voxels.ports(), (b) => draws.receive(b), kits.records, kits.seed, qualityLevels, materials, fineBricksFromUrl(pageSearch()), draws.walkFeed, gridPlacementsFromUrl(pageSearch()), gridStampFromUrl(pageSearch()), cover, stampedModels);
+      const p = presentVoxelWorlds(voxels.ports(), (b) => receive(b), kits.records, kits.seed, qualityLevels, materials, fineBricksFromUrl(pageSearch()), draws.walkFeed, gridPlacementsFromUrl(pageSearch()), gridStampFromUrl(pageSearch()), cover, stampedModels);
       report = (world, bytes, coarse, kitBytes) => p.drawn(world, bytes, coarse, kitBytes);
       farSeen = (world, seen) => p.farSeen(world, seen);
       fineOff = () => p.setFine(false);

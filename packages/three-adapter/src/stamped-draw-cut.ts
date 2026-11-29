@@ -77,6 +77,18 @@ export class StampedDrawCut {
     this.candidates.set(e.id, { sceneId, assetId });
   }
 
+  /**
+   * The detail reach of world `world` at `level` (metres): as its stamped objects' (a scene whose voxel world objects
+   * name it alone); null: no loaded scene draws it so. The large plants are cut at it too (voxel-plants-draw.ts).
+   */
+  reachOf(world: string, level: QualityLevelConfig | null): number | null {
+    for (const m of this.worlds.values()) {
+      const first = m.values().next().value!;
+      if (first.world === world && [...m.values()].every((c) => c.world === world)) return stampedDrawReach(first, level);
+    }
+    return null;
+  }
+
   /** An object went. */
   released(id: string): void {
     this.candidates.delete(id);

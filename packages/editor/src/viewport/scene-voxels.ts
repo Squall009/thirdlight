@@ -51,6 +51,9 @@
  * changes), the boxes of the static model objects it keeps clear of are
  * read from the objects as drawn; both go to the worker, which makes each
  * chunk column's cover and sends it with the draws.
+ *
+ * A world's large plants are read from the backend when it opens and a tile
+ * again when the feed names it (scene-plants.ts), and drawn as in Play.
  */
 import { resolveVoxelWorld, type VoxelWorldComponent } from '@thirdlight/project-model/voxel-world';
 import { BUILDING_GENERATOR, GridFrame, type CoverClearBoxes, gridDrawName, gridPlacementProblem, parseStructureDefinition, VOXEL_SIZE_M, worldReliefRing, type GridPlacement, type ReliefRingSettings } from '@thirdlight/voxel';
@@ -63,6 +66,7 @@ import { textureSlotSetKey, type TextureSlotSet } from '@thirdlight/project-mode
 import type { ProjectedEntity } from '../session/projection';
 import type { ScenePickHit, SceneSurfaceRead, SceneVoxelsIn, SceneVoxelsOut } from '../voxel-world/scene-voxels-wire';
 import { WaterLeakMarkers, type WaterLeakMark } from './water-leaks';
+import { ScenePlants } from './scene-plants';
 
 /** Where the editor reads a project's voxel worlds: the backend's route of a world and the headers it needs. */
 export interface SceneVoxelsSource {
@@ -188,12 +192,15 @@ export class SceneVoxels {
   private readonly leaks: WaterLeakMarkers | null;
   /** The cells splines' last writes left alone or could not keep. */
   private readonly splineCells: WaterLeakMarkers | null;
+  /** The open worlds' large plants, read from the backend and drawn by the adapter (null: no source). */
+  private readonly plants: ScenePlants | null;
 
   constructor(private readonly host: SceneVoxelsHost) {
     this.textureStreamer = createTextureStreamer({ budgetBytes: textureBudgetBytesOf(undefined), onChange: () => host.requestRender() });
     this.draws = this.makeDraws();
     this.leaks = host.overlay === undefined ? null : new WaterLeakMarkers(host.overlay);
     this.splineCells = host.overlay === undefined ? null : new WaterLeakMarkers(host.overlay, 'spline-cells');
+    this.plants = host.source === null ? null : new ScenePlants(host.source, () => host.adapter().plants?.() ?? null, () => host.requestRender());
   }
 
   /** The places water bodies leak, marked in the view (an empty list clears them). */
@@ -222,6 +229,8 @@ export class SceneVoxels {
       this.kitsKey = kitsKeyOf(kits);
       this.draws.setKits(this.kitSet(kits));
       this.setCover(kits.cover ?? null);
+      // The large plants' models are their dressings' species, read with the kits as the cover's are.
+      this.plants?.setTable(kits.cover ?? null);
     });
     return this.kits;
   }
@@ -270,6 +279,7 @@ export class SceneVoxels {
       if (this.kits !== read) return;
       // What grows changes with a dressing or a material's dressing: the worlds' cover is made again, no chunk derived.
       this.setCover(kits.cover ?? null);
+      this.plants?.setTable(kits.cover ?? null);
       const key = kitsKeyOf(kits);
       if (key === this.kitsKey) return;
       this.kitsKey = key;
@@ -433,6 +443,7 @@ export class SceneVoxels {
       this.states.delete(name);
       this.problems.delete(name);
       this.post({ t: 'close', world: name });
+      this.plants?.closed(name);
       this.posted.delete(name);
       this.gridsSent.delete(name);
       this.components.delete(name);
@@ -453,6 +464,7 @@ export class SceneVoxels {
         this.reliefLevel = this.host.adapter().qualityLevelSettings?.()?.id ?? null;
         this.post({ t: 'open', world: name, url: source.url(name), headers: source.headers, workerUrl: new URL(DERIVE_SCRIPT, document.baseURI).href, ring: s.ring, levels: { ...s.levels, relief: relief.radius * VOXEL_SIZE_M }, collision: s.collision, sectionEdge: s.sectionEdge, reliefSteps: relief.n, kits: kits.kits, pieceSeed: kits.seed });
         if (this.focusSent !== null) this.post({ t: 'focus', x: this.focusSent[0], y: this.focusSent[1], z: this.focusSent[2] });
+        this.plants?.opened(name);
         this.gridsSent.delete(name);
         this.postGrids();
       });
@@ -612,6 +624,7 @@ export class SceneVoxels {
   changed(c: VoxelsChangedPayload): void {
     for (const l of this.listeners) l(c);
     if (!this.open.has(c.world)) return;
+    this.plants?.feed(c);
     this.post({ t: 'changed', world: c.world, change: c });
   }
 
@@ -632,7 +645,10 @@ export class SceneVoxels {
     this.kitsKey = null;
     this.pending = null;
     const names = [...this.open.keys()];
-    for (const name of names) this.post({ t: 'close', world: name });
+    for (const name of names) {
+      this.post({ t: 'close', world: name });
+      this.plants?.closed(name);
+    }
     // The new draws are placed again; the worlds opened again are told their grids again.
     for (const st of this.structures.values()) delete st.drawn;
     this.gridsSent.clear();

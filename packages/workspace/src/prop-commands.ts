@@ -27,6 +27,7 @@ import {
   structureDefinitionOf,
   structurePlacementOf,
   largePlantTable,
+  changedPlantTiles,
   tableHasPlants,
   type DressingDef,
   type PlacedPlant,
@@ -220,7 +221,9 @@ export async function writePropChanges(worlds: VoxelWorlds, source: PropRecordSo
     resampled += plan.resampled;
     if (plan.writes.length === 0) continue;
     const r = await worlds.writeProps(projectId, world, plan.writes, null);
-    if (r.ok) voxels.push(r);
+    // The plant tiles whose drawn plants the step changed go with the write: a page reads those tiles' rows again.
+    const tiles = changedPlantTiles(before.plants?.get(world) ?? [], after.plants?.get(world) ?? []);
+    if (r.ok) voxels.push(tiles.length > 0 ? { ...r, plantTiles: tiles } : r);
     else if (r.error.code !== 'no_change') return { ok: false, error: r.error };
   }
   return { ok: true, outcome: { voxels, ms, resampled } };

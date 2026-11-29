@@ -42,7 +42,7 @@ import { gpuMeasureDigest, profileDigest, rendererOf } from '@thirdlight/game-ho
 import type { SceneAdapter } from '@thirdlight/three-adapter';
 import type { InputConfigLike } from '@thirdlight/input';
 import { Bridge } from './bridge';
-import { playVoxelPorts } from './voxel-ports';
+import { playVoxelPlants, playVoxelPorts } from './voxel-ports';
 import { answerScreenshotRequest } from './screenshot-answer';
 import { profileAnswer } from './profile-answer';
 import { awaitRestart } from './replay-answer';
@@ -243,7 +243,7 @@ export async function startM3Preview(cfg: M3PreviewConfig): Promise<M3PreviewHan
     ...(cfg.onProblem !== undefined ? { onProblem: cfg.onProblem } : {}),
     ...(timings !== undefined ? { timings } : {}),
     // The project's voxel worlds, read by range under this play's locator (the worker opens them there, or this page).
-    voxels: ((root: string) => ({ root, ports: () => playVoxelPorts(root, new URL(`${cfg.buildRoot ?? '/'}${PREVIEW_VOXEL_WORKER_FILE}`, location.href).href) }))(new URL(`${cfg.contentRoot}voxels/`, location.href).href),
+    voxels: ((root: string) => ({ root, ports: () => playVoxelPorts(root, new URL(`${cfg.buildRoot ?? '/'}${PREVIEW_VOXEL_WORKER_FILE}`, location.href).href), plants: (world: string) => playVoxelPlants(root, world) }))(new URL(`${cfg.contentRoot}voxels/`, location.href).href),
   });
   if (handle.access === null) {
     handle.dispose();

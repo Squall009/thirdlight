@@ -54,6 +54,7 @@ export interface ApiRoutes {
   readonly voxels: {
     readonly info: Route<[projectId: string, world: string]>;
     readonly region: Route<[projectId: string, world: string, file: string, grid?: number, props?: boolean]>;
+    readonly plants: Route<[projectId: string, world: string, tiles: string | undefined]>;
     readonly farInfo: Route<[projectId: string, world: string]>;
     readonly farRegion: Route<[projectId: string, world: string, level: string, file: string]>;
     readonly farBake: Route<[projectId: string, world: string]>;
@@ -212,6 +213,10 @@ export function makeApiRouter(r: ApiRoutes) {
     // GET /api/v1/projects/:projectId/voxels/:world — a voxel world's manifest and region files (with their tags)
     if (parts.length === 6 && parts[2] === 'projects' && parts[4] === 'voxels') {
       return only('GET', () => voxels.info(req, res, parts[3]!, decodeURIComponent(parts[5]!)));
+    }
+    // GET /api/v1/projects/:projectId/voxels/:world/plants[?tiles=tx,tz;…] — the world's large plants by tile, overrides applied
+    if (parts.length === 7 && parts[2] === 'projects' && parts[4] === 'voxels' && parts[6] === 'plants') {
+      return only('GET', () => voxels.plants(req, res, parts[3]!, decodeURIComponent(parts[5]!), query.get('tiles')));
     }
     // GET /api/v1/projects/:projectId/voxels/:world/far — the world's far cache: its manifest and files (with their tags)
     if (parts.length === 7 && parts[2] === 'projects' && parts[4] === 'voxels' && parts[6] === 'far') {

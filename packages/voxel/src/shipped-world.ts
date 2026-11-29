@@ -51,6 +51,22 @@ export interface ShippedVoxelWorld {
   readonly far?: ShippedFarCache;
   /** Its placed structure grids, by id (absent: none). */
   readonly grids?: readonly ShippedVoxelGrid[];
+  /**
+   * Its large plants (the generated lists with the overrides applied; absent: none), drawn as stored copies of
+   * their species' models: never scene objects. Their cells ship flattened into the region files with the props.
+   */
+  readonly plants?: readonly ShippedPlant[];
+}
+
+/** One shipped large plant: its species (its dressing's id and the species' place in its list) and where it stands. */
+export interface ShippedPlant {
+  readonly dressing: string;
+  readonly species: number;
+  /** World metres: its foot on its surface. */
+  readonly at: readonly [number, number, number];
+  /** Its turn about up (degrees, 0-360) and its uniform size. */
+  readonly yaw: number;
+  readonly scale: number;
 }
 
 /** One shipped structure grid: its id (≥ 1), where it stands (its cell (0, 0, 0)'s corner in metres, and a yaw in radians) and its region files. */
@@ -75,6 +91,8 @@ export interface ShippedFarCache {
 
 /** A shipped world's fields, in their canonical order. */
 const WORLD_KEYS = 'world,worldId,edge,layout,footprint,revision,files';
+/** The optional fields a shipped world may add after them, in their order: each subset of far, grids, plants. */
+const OPTIONAL_WORLD_KEYS = new Set(['far', 'grids', 'plants'].reduce<string[]>((all, k) => [...all, ...all.map((s) => `${s},${k}`)], ['']));
 const FILE_KEYS = 'name,digest,byteLength';
 const DIGEST = /^[0-9a-f]{64}$/;
 const WORLD_ID = new RegExp(`^[0-9a-f]{${WORLD_ID_BYTES * 2}}$`);
@@ -94,7 +112,29 @@ export function canonicalShippedVoxelWorld(w: ShippedVoxelWorld): ShippedVoxelWo
     files: sortedFiles(w.files),
     ...(w.far !== undefined ? { far: { minLevel: w.far.minLevel, maxLevel: w.far.maxLevel, files: sortedFiles(w.far.files), ...(w.far.bakeLevel !== undefined ? { bakeLevel: w.far.bakeLevel } : {}) } } : {}),
     ...(w.grids !== undefined && w.grids.length > 0 ? { grids: [...w.grids].sort((a, b) => a.id - b.id).map((g) => ({ id: g.id, position: [g.position[0], g.position[1], g.position[2]] as const, yawRad: g.yawRad, files: sortedFiles(g.files) })) } : {}),
+    ...(w.plants !== undefined && w.plants.length > 0 ? { plants: w.plants.map((p) => ({ dressing: p.dressing, species: p.species, at: [p.at[0], p.at[1], p.at[2]] as const, yaw: p.yaw, scale: p.scale })) } : {}),
   };
+}
+
+/** A shipped plant's fields, in their canonical order. */
+const PLANT_KEYS = 'dressing,species,at,yaw,scale';
+/** A dressing id as a plant names it (a project resource id's form). */
+const PLANT_DRESSING = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+
+/** Why a shipped world's plants are not a list of plants (null: they are). */
+function plantsProblem(at: string, list: unknown): string | null {
+  if (!Array.isArray(list)) return `${at} is a list`;
+  for (const [k, raw] of (list as unknown[]).entries()) {
+    if (typeof raw !== 'object' || raw === null || Object.keys(raw).join(',') !== PLANT_KEYS) return `${at}[${k}] has the keys ${PLANT_KEYS.replace(/,/g, ', ')}`;
+    const p = raw as Record<string, unknown>;
+    const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+    if (typeof p.dressing !== 'string' || !PLANT_DRESSING.test(p.dressing)) return `${at}[${k}].dressing is a dressing id`;
+    if (typeof p.species !== 'number' || !Number.isInteger(p.species) || p.species < 0) return `${at}[${k}].species is a whole number ≥ 0`;
+    if (!Array.isArray(p.at) || p.at.length !== 3 || !p.at.every(finite)) return `${at}[${k}].at is [x, y, z] in metres`;
+    if (!finite(p.yaw) || p.yaw < 0 || p.yaw > 360) return `${at}[${k}].yaw is 0-360 degrees`;
+    if (!finite(p.scale) || p.scale <= 0) return `${at}[${k}].scale is a positive number`;
+  }
+  return null;
 }
 
 function sortedFiles(files: readonly ShippedVoxelFile[]): ShippedVoxelFile[] {
@@ -123,7 +163,8 @@ export function shippedVoxelWorldsProblem(v: unknown): string | null {
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return `voxelWorlds[${i}] is not an object`;
     const w = raw as Record<string, unknown>;
     const keys = Object.keys(w).join(',');
-    if (![WORLD_KEYS, `${WORLD_KEYS},far`, `${WORLD_KEYS},grids`, `${WORLD_KEYS},far,grids`].includes(keys)) return `voxelWorlds[${i}] has the keys ${WORLD_KEYS.replace(/,/g, ', ')} (and far, grids)`;
+    const extra = keys.startsWith(WORLD_KEYS) ? keys.slice(WORLD_KEYS.length) : null;
+    if (extra === null || !OPTIONAL_WORLD_KEYS.has(extra)) return `voxelWorlds[${i}] has the keys ${WORLD_KEYS.replace(/,/g, ', ')} (and far, grids, plants)`;
     if (typeof w.world !== 'string' || !VOXEL_WORLD_NAME_RE.test(w.world)) return `voxelWorlds[${i}].world is not a world name`;
     if (i > 0 && !(last < w.world)) return 'voxelWorlds are in ascending world name order, each once';
     last = w.world;
@@ -162,6 +203,10 @@ export function shippedVoxelWorldsProblem(v: unknown): string | null {
         const p = filesProblem(`${at}.files`, r.files, (name) => parseRegionFileName(w.layout as RegionLayout, name) !== null, `a ${w.layout} region file name`);
         if (p !== null) return p;
       }
+    }
+    if (w.plants !== undefined) {
+      const p = plantsProblem(`voxelWorlds[${i}].plants`, w.plants);
+      if (p !== null) return p;
     }
   }
   return null;

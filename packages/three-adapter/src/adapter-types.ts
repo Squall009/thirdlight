@@ -639,6 +639,8 @@ export interface SceneAdapter {
   scatter?(): import('./stored-scatter').StoredScatter;
   /** The ground cover near the camera (tests read it). */
   cover?(): import('./cover-view').CoverView;
+  /** The voxel worlds' large plants (their lists handed over by the host; drawn within each world's detail reach). */
+  plants?(): import('./voxel-plants-draw').VoxelPlants;
   /** The renderer drawing now (null before it is ready). */
   currentRenderer?(): AnyRenderer | null;
   /** The probe light the materials sample (its packed tiles; the editor's probe debug view draws them), or null without probes. */

@@ -28,7 +28,7 @@
  * Pure: no I/O.
  */
 import { isPlainObject } from '@thirdlight/shared';
-import { dressingRule, SURFACE_DISTANCE_CAP_M, VOXEL_SIZE_M } from '@thirdlight/voxel';
+import { dressingRule, SURFACE_DISTANCE_CAP_M, VOXEL_SIZE_M, type ShippedPlant } from '@thirdlight/voxel';
 import { DRESSING_LIMITS, dressingSpeciesRule } from './dressing';
 import { bakeScatterCell, scatterCandidateTurn, scatterRuleSeed } from './scatter';
 import { ID_RE } from './validate';
@@ -311,4 +311,43 @@ export function effectivePlants(lists: Iterable<PlantTileList>, o: PlantOverride
   o.added.forEach((a, i) => plants.push({ id: `+${i}`, ...a }));
   const misfits = [...new Set([...o.erased, ...Object.keys(o.moved)])].filter((k) => !seen.has(k)).sort();
   return { plants, misfits };
+}
+
+// ---- shipped and drawn ------------------------------------------------------------------------
+
+/** A placed plant as a build ships it and a page draws it (`ShippedPlant`): its species and pose, no name (overrides never ship). */
+export function shippedPlantOf(p: AddedPlant): ShippedPlant {
+  return { dressing: p.dressing, species: p.species, at: [p.at[0], p.at[1], p.at[2]], yaw: p.yaw, scale: p.scale };
+}
+
+/** A tile's key (`tx,tz`). */
+export const plantTileKey = (t: readonly [number, number]): string => `${t[0]},${t[1]}`;
+
+/**
+ * Placed plants by the tile each stands in now (a moved or added plant in the tile its place lies in), the tiles z
+ * then x, each tile's plants in the order given: what a page draws a tile's rows from.
+ */
+export function plantsByTile(plants: Iterable<AddedPlant>): Map<string, { readonly tile: readonly [number, number]; readonly plants: ShippedPlant[] }> {
+  const by = new Map<string, { tile: [number, number]; plants: ShippedPlant[] }>();
+  for (const p of plants) {
+    const tile = plantTileOf(p.at[0], p.at[2]);
+    const k = plantTileKey(tile);
+    let e = by.get(k);
+    if (e === undefined) by.set(k, (e = { tile, plants: [] }));
+    e.plants.push(shippedPlantOf(p));
+  }
+  return new Map([...by].sort((a, b) => a[1].tile[1] - b[1].tile[1] || a[1].tile[0] - b[1].tile[0]));
+}
+
+/** The tiles (z then x) whose drawn plants differ between two sets of a world's placed plants. */
+export function changedPlantTiles(before: Iterable<AddedPlant>, after: Iterable<AddedPlant>): Array<[number, number]> {
+  const a = plantsByTile(before);
+  const b = plantsByTile(after);
+  const out: Array<[number, number]> = [];
+  for (const k of new Set([...a.keys(), ...b.keys()])) {
+    const x = a.get(k);
+    const y = b.get(k);
+    if (JSON.stringify(x?.plants ?? []) !== JSON.stringify(y?.plants ?? [])) out.push([...(x ?? y)!.tile] as [number, number]);
+  }
+  return out.sort((p, q) => p[1] - q[1] || p[0] - q[0]);
 }

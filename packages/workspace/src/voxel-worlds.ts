@@ -42,7 +42,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { REQUEST_ID_RE } from '@thirdlight/project-model/request-id';
-import { sceneFogBodies, sceneStructures, sceneWaterBodies, structureDefinitionOf, structurePlacements, voxelWorldBakeLevel, voxelWorldBakeLevels, type SceneFogBody, type SceneWaterBody } from '@thirdlight/project-model';
+import { plantsByTile, sceneFogBodies, sceneStructures, sceneWaterBodies, structureDefinitionOf, structurePlacements, voxelWorldBakeLevel, voxelWorldBakeLevels, type SceneFogBody, type SceneWaterBody } from '@thirdlight/project-model';
 import {
   canonicalEditCommand,
   editBounds,
@@ -92,7 +92,7 @@ import { gridFolder, liftManifest, manifestBytes, parseVoxelWorldManifest, props
 import { applyPropWrites, chunksBox, flattenedFiles, PROP_WRITE_PARTS, type PropChunkWrite } from './voxel-props-store';
 import { fileStamp, isFarLevel, NO_CELLS, refuse, splineReportAt, strokeRecords, waitAtMost, worldKey, type FarBuild, type FarRebuilt, type FineBake, type HistoryEntry, type OpenWorld, type RegionFileAnswer, type ShippedWorldFiles, type StructureGridReport, type VoxelCommandApplied, type VoxelCommandResult, type VoxelFarInfo, type VoxelFineBake, type VoxelStepDirection, type VoxelWaterAnswer, type VoxelWorldError, type VoxelWorldInfo, type VoxelWorldsOptions, type WorldState, FOG_WRITE_OP, NO_STROKE, PROPS_WRITE_OP, SPLINE_WRITE_OP, STRUCTURE_WRITE_OP, WATER_WRITE_OP } from './voxel-world-answers';
 import { writeKitTestScene } from './voxel-kit-scene-write';
-import { PLANT_OVERRIDES_FILE, readPlantOverrideBytes } from './voxel-plants';
+import { PLANT_OVERRIDES_FILE, readPlantOverrideBytes, worldPlants } from './voxel-plants';
 import { isPlantOp, PLANT_OP_FIELDS, plantOpFlip, plantOverridesDir, plantOverridesHash, type PlantOverridesFlip } from './voxel-plant-ops';
 
 export * from './voxel-world-manifest';
@@ -721,7 +721,10 @@ export class VoxelWorlds {
         gridFiles.sort((a, b) => (a.name < b.name ? -1 : 1));
         grids.push({ id: place.gridId, position: [place.position[0], place.position[1], place.position[2]], yawRad: place.yawRad, files: gridFiles });
       }
-      const withGrids = grids.length > 0 ? { grids } : {};
+      // The large plants ship as the world row's list, overrides applied (the overrides themselves never ship).
+      const placed = worldPlants(w.dir)?.plants ?? [];
+      const plants = [...plantsByTile(placed).values()].flatMap((t) => t.plants);
+      const withGrids = { ...(grids.length > 0 ? { grids } : {}), ...(plants.length > 0 ? { plants } : {}) };
       const stale = farCacheStale(w.farDir, m);
       if (stale !== null) {
         void this.buildFar(w);

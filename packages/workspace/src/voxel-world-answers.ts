@@ -14,6 +14,7 @@ import {
   type RegionFootprint,
   type RegionLayout,
   type KitTestLabel,
+  type ShippedPlant,
   type VoxelEditCommand,
 } from '@thirdlight/voxel';
 import { type VoxelWorldOp } from '@thirdlight/commands/mutation-ops';
@@ -126,6 +127,8 @@ export type ShippedWorldFiles =
       far?: { minLevel: number; maxLevel: number; files: Array<{ name: string; path: string; digest: string; byteLength: number }>; bakeLevel?: number };
       /** Why the world ships without its far cache, or without the fine levels its bake level asks (still being built when the export stopped waiting). */
       farNote?: string;
+      /** Its large plants, overrides applied, tile by tile (absent: none): the world row's `plants`. */
+      plants?: ShippedPlant[];
     }
   | { ok: false; code: string; message: string };
 
@@ -252,6 +255,8 @@ export interface VoxelCommandApplied {
   readonly chunks: ReadonlyArray<readonly [number, number, number]>;
   /** The structure grids' chunks that changed, by grid (absent: none). */
   readonly grids?: ReadonlyArray<{ readonly grid: number; readonly chunks: ReadonlyArray<readonly [number, number, number]> }>;
+  /** The overlay's write of a step: the plant tiles (tx, tz) whose drawn plants it changed (absent: none), what a page reads again. */
+  readonly plantTiles?: ReadonlyArray<readonly [number, number]>;
   /** A structure command's writes, a grid each: cells, kept and absorbed overrides, misfits (in the grid's cells and in world metres). */
   readonly structures?: readonly StructureGridReport[];
   /** A spline command's writes, a spline each: cells put back, written, left alone (edited since), kept and misfits by the fit rule. */

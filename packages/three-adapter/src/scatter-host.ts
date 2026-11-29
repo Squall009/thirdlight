@@ -1,7 +1,8 @@
 /**
  * The adapter's rule scatter: the stored copies' view (`stored-scatter.ts`)
  * and ground cover's (`cover-view.ts`), and the one sink the block and
- * terrain views hand their sources to, which feeds both.
+ * terrain views hand their sources to, which feeds both; the voxel worlds'
+ * large plants are sources of the stored copies' view (voxel-plants-draw.ts).
  */
 import type * as THREE from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
@@ -12,6 +13,7 @@ import { CoverView } from './cover-view';
 import type { LodTuning } from './lod-switch';
 import type { WarmDraw } from './program-warmer';
 import { StoredScatter, type ScatterSink } from './stored-scatter';
+import { VoxelPlants } from './voxel-plants-draw';
 import type { TerrainTile } from '@thirdlight/project-model';
 import type { TerrainCoverSurface } from './terrain-view';
 import type { CullView } from './view-cull';
@@ -48,6 +50,8 @@ export interface ScatterHostDeps {
 export interface ScatterHost {
   readonly stored: StoredScatter;
   readonly cover: CoverView;
+  /** The voxel worlds' large plants, drawn as the stored copies' sources. */
+  readonly plants: VoxelPlants;
   /** What the block and terrain views tell (undefined: scatter not drawn). */
   readonly sink: ScatterSink | undefined;
   /** Put both views' figures on the adapter's diagnostics. */
@@ -59,6 +63,7 @@ export function createScatterHost(deps: ScatterHostDeps): ScatterHost {
   // The models' impostors (far copies), baked with the page's renderer when a rule first asks for one.
   const impostors = new ImpostorStore({ renderer: () => deps.renderer?.() ?? null, template: deps.template, dress: deps.dress });
   const stored = new StoredScatter({ template: deps.template, dress: deps.dress, read: deps.read, place: deps.place, shapeChanged: deps.shapeChanged, tuning: deps.tuning, changed: deps.changed, impostors, stream: deps.stream ?? null, ...(deps.warm !== undefined ? { warm: deps.warm } : {}), ...(deps.scatterWorker !== undefined ? { worker: deps.scatterWorker } : {}) });
+  const plants = new VoxelPlants(stored);
   const cover = new CoverView({ template: deps.template, dress: deps.dress, place: deps.place, tile: deps.tile, ...(deps.worker !== undefined ? { worker: deps.worker } : {}), tuning: deps.tuning, changed: deps.changed, surface: deps.surface, ...(deps.worldMatrix !== undefined ? { worldMatrix: deps.worldMatrix } : {}), ...(deps.warm !== undefined ? { warm: deps.warm } : {}) });
   const sink: ScatterSink | undefined = !deps.drawn
     ? undefined
@@ -96,12 +101,14 @@ export function createScatterHost(deps: ScatterHostDeps): ScatterHost {
   return {
     stored,
     cover,
+    plants,
     sink,
     diagnostics(d): void {
       if (stored.ids().length > 0) d.scatter = { ...stored.diagnostics(), impostors: impostors.diagnostics() };
       if (cover.ids().length > 0) d.cover = cover.diagnostics();
     },
     dispose(): void {
+      plants.dispose();
       stored.dispose();
       cover.dispose();
       impostors.dispose();

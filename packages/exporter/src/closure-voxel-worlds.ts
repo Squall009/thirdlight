@@ -10,6 +10,11 @@
  * its content reader, never by range (it has no backend). A world a scene names that the project
  * does not hold, or whose listed file is missing, fails the export.
  *
+ * Its large plants ship as the row's `plants`: the generated lists with
+ * the overrides applied (the overrides file is authoring data, never
+ * read here); their species' models ship with the dressings that name
+ * them, and their cells are in the flattened region files.
+ *
  * Each structure grid the project's structure objects place ships its
  * region files the same way, with where it stands (the row's `grids`);
  * never resampled into the world grid. A structure's definition and its
@@ -20,7 +25,7 @@
  * time and checks each against the digest the backend gave, so a world
  * edited while the export runs fails it instead of shipping mixed files.
  */
-import type { ShippedVoxelWorld } from '@thirdlight/project-model';
+import type { ShippedPlant, ShippedVoxelWorld } from '@thirdlight/project-model';
 
 /** One listed region file of a world, where the backend has it. */
 export interface ExportVoxelFile {
@@ -44,6 +49,8 @@ export type ExportVoxelWorldAnswer =
       readonly far?: { readonly minLevel: number; readonly maxLevel: number; readonly files: readonly ExportVoxelFile[]; readonly bakeLevel?: number };
       /** Why the world ships without its far cache (still being built when the backend stopped waiting). */
       readonly farNote?: string;
+      /** Its large plants with the overrides applied (absent: none): the row's `plants`, drawn as stored copies. */
+      readonly plants?: readonly ShippedPlant[];
     }
   | { readonly ok: false; readonly code: string; readonly message: string };
 
@@ -117,7 +124,7 @@ export async function shipVoxelWorlds(
     if (got.farNote !== undefined) notes.push({ code: 'voxel_far_cache_building', message: got.farNote });
     const row = (f: ExportVoxelFile): { name: string; digest: string; byteLength: number } => ({ name: f.name, digest: f.digest, byteLength: f.byteLength });
     const grids = (got.grids ?? []).map((g) => ({ id: g.id, position: [g.position[0], g.position[1], g.position[2]] as const, yawRad: g.yawRad, files: g.files.map(row) }));
-    worlds.push({ ...got.world, world: name, files: got.files.map(row), ...(got.far !== undefined ? { far: { minLevel: got.far.minLevel, maxLevel: got.far.maxLevel, files: got.far.files.map(row), ...(got.far.bakeLevel !== undefined ? { bakeLevel: got.far.bakeLevel } : {}) } } : {}), ...(grids.length > 0 ? { grids } : {}) });
+    worlds.push({ ...got.world, world: name, files: got.files.map(row), ...(got.far !== undefined ? { far: { minLevel: got.far.minLevel, maxLevel: got.far.maxLevel, files: got.far.files.map(row), ...(got.far.bakeLevel !== undefined ? { bakeLevel: got.far.bakeLevel } : {}) } } : {}), ...(grids.length > 0 ? { grids } : {}), ...(got.plants !== undefined && got.plants.length > 0 ? { plants: got.plants } : {}) });
     for (const f of [...got.files, ...(got.far?.files ?? []), ...(got.grids ?? []).flatMap((g) => g.files)]) if (!files.has(f.digest)) files.set(f.digest, { path: `content/sha256/${f.digest}`, digest: f.digest, byteLength: f.byteLength, source: f.path });
   }
   return { ok: true, worlds, files: [...files.values()].sort((a, b) => (a.path < b.path ? -1 : 1)), notes };

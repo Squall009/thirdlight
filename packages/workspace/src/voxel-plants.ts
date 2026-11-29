@@ -17,11 +17,12 @@
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { decodePlantOverrides, decodePlantTile, encodePlantTile, largePlantsOfTile, PLANT_TILE_M, type PlantTileList, type PointSurfaceSource, type VoxelCoverTable } from '@thirdlight/project-model';
-import { chunksPerRegionSide, composePropValue, createDenseChunk, denseRecordAt, localIndex, valueMaterial, valueRole, valueShape, valueWetness, VOXEL_SIZE_M, type DenseChunk, type FarCells, type GridPlacement } from '@thirdlight/voxel';
+import { decodePlantOverrides, decodePlantTile, effectivePlants, encodePlantTile, largePlantsOfTile, NO_PLANT_OVERRIDES, PLANT_TILE_M, plantsByTile, plantTileKey, type PlantTileList, type PointSurfaceSource, type VoxelCoverTable } from '@thirdlight/project-model';
+import { chunksPerRegionSide, composePropValue, createDenseChunk, denseRecordAt, localIndex, valueMaterial, valueRole, valueShape, valueWetness, VOXEL_SIZE_M, VOXEL_WORLD_NAME_RE, type DenseChunk, type FarCells, type GridPlacement, type ShippedPlant } from '@thirdlight/voxel';
 import { sha256HexNative } from './digest';
 import { FarWorldSource } from './voxel-far-cache';
 import { replaceFile } from './voxel-world-files';
+import { VOXEL_WORLDS_FOLDER } from './voxel-world-manifest';
 
 /** The folder of a world's plant files, under its folder. */
 export const PLANTS_FOLDER = 'plants';
@@ -231,4 +232,54 @@ export function writePlantTile(worldDir: string, tile: readonly [number, number]
   const r = replaceFile(dir, name, bytes, before === null ? null : sha256HexNative(before));
   if (!r.ok) throw new Error(`plant list ${name}: ${r.why}`);
   return true;
+}
+
+/**
+ * A world's plants as its files hold them now, overrides applied (`effectivePlants`), and the misfits; null where it
+ * has no plant file. A malformed overrides file holds no override here (the plant commands refuse to write over it).
+ */
+export function worldPlants(worldDir: string): ReturnType<typeof effectivePlants> | null {
+  const lists = readPlantLists(worldDir);
+  let overrides = NO_PLANT_OVERRIDES;
+  try {
+    overrides = readPlantOverrides(worldDir);
+  } catch {
+    // Read as none, as the overlay writer reads it: what is drawn and shipped is what is stamped.
+  }
+  if (lists.size === 0 && overrides.added.length === 0 && overrides.erased.length === 0 && Object.keys(overrides.moved).length === 0) return null;
+  return effectivePlants(lists.values(), overrides);
+}
+
+/** A world's plants as a page draws them: tile by tile, overrides applied. */
+export interface PlantTilesAnswer {
+  readonly ok: true;
+  readonly world: string;
+  /** Each tile asked (absent `only`: every tile holding a plant), z then x; a tile with none has an empty list. */
+  readonly tiles: ReadonlyArray<{ readonly tile: readonly [number, number]; readonly plants: readonly ShippedPlant[] }>;
+}
+
+/**
+ * The plants of the world in `worldDir` (named `world`) by the tile each stands in now (`only`: those tiles, each
+ * answered, empty where none stands): what the Scene view and Play draw, read from the files as they are.
+ */
+export function plantTilesAnswer(worldDir: string, world: string, only?: ReadonlyArray<readonly [number, number]>): PlantTilesAnswer {
+  const by = plantsByTile(worldPlants(worldDir)?.plants ?? []);
+  const tiles = only === undefined ? [...by.values()] : only.map((t) => by.get(plantTileKey(t)) ?? { tile: [t[0], t[1]] as const, plants: [] });
+  return { ok: true, world, tiles };
+}
+
+/** The tiles a `?tiles=` query names (`tx,tz;tx,tz`; null: not that form). */
+export function parsePlantTilesQuery(q: string): Array<[number, number]> | null {
+  const out: Array<[number, number]> = [];
+  for (const part of q.split(';')) {
+    const m = /^(-?\d{1,6}),(-?\d{1,6})$/.exec(part);
+    if (m === null) return null;
+    out.push([Number(m[1]), Number(m[2])]);
+  }
+  return out;
+}
+
+/** A world's folder under a project's (null: no project, or not a world name, so no path outside the worlds is read). */
+export function plantWorldDir(projectDir: string | null, world: string): string | null {
+  return projectDir === null || !VOXEL_WORLD_NAME_RE.test(world) ? null : join(projectDir, VOXEL_WORLDS_FOLDER, world);
 }

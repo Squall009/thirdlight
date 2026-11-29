@@ -252,6 +252,7 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     terrains: () => level.terrains,
     scatter: () => level.scatter.stored,
     cover: () => level.scatter.cover,
+    plants: () => level.scatter.plants,
     currentRenderer: () => (state.disposed ? null : p.renderer.current()),
     frameSkipped: () => frame.skipped || p.precompile.active(),
     lightSettling: () => p.surfaceLight !== null && p.surfaceLight.live && (!(p.surfaceCache!.relight.isSettled && p.surfaceCache!.probesSettled) || p.surfaceLight.viewBehind || p.surfaceLight.probesBehind),

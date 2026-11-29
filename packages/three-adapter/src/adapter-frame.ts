@@ -442,10 +442,16 @@ export class AdapterFrame {
     }
   }
 
-  /** The stamped objects cut for this camera (stamped-draw-cut.ts): the render graph takes the set when it changed. */
+  /**
+   * The stamped objects cut for this camera (stamped-draw-cut.ts): the render graph takes the set when it changed;
+   * and the large plants within the same reach (voxel-plants-draw.ts).
+   */
   private cutStamped(camera: THREE.PerspectiveCamera): void {
     const p = this.p;
-    applyStampedCut(p.entities.stampCut, p.graph, p.opts.models, p.qualityControl.level(), camera);
+    const level = p.qualityControl.level();
+    applyStampedCut(p.entities.stampCut, p.graph, p.opts.models, level, camera);
+    const eye = camera.matrixWorld.elements;
+    p.level.scatter.plants.update(eye[12]!, eye[14]!, (world) => p.entities.stampCut.reachOf(world, level));
   }
 
   /** LODs, batches, the view cull, rooms, isolation, shadow budgets, terrain nodes, cover, occlusion, see-through. */

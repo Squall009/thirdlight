@@ -17,12 +17,12 @@
  * the overrides together.
  */
 import { join } from 'node:path';
-import { effectivePlants, largePlantTable, NO_PLANT_OVERRIDES, plantReachM, plantTilesOfRect, PLANT_TILE_M, structurePlacements, tableHasPlants, type PlacedPlant } from '@thirdlight/project-model';
+import { type effectivePlants, largePlantTable, plantReachM, plantTilesOfRect, PLANT_TILE_M, structurePlacements, tableHasPlants, type PlacedPlant } from '@thirdlight/project-model';
 import { chunkGrid, createDenseChunk, denseRecordAt, isCoverRole, resamplePropStampInto, roleBlocksAt, SHAPE_FULL, valueRole, valueShape, VOXEL_SIZE_M, WORLD_GRID_ID, type CellBox, type ChunkEdge, type ChunkGrid } from '@thirdlight/voxel';
 import type { WorkspaceService } from './types';
 import { projectRecords, scenesWorlds, type ProjectRecords, type PropRecordSource } from './prop-commands';
 import { propPlacements, type PropPlacement } from './voxel-props';
-import { inThreadPlantTiles, plantTileFile, readPlantLists, readPlantOverrides, worldPlantTiles, writePlantTile, type PlantTileResult, type PlantTileTask } from './voxel-plants';
+import { inThreadPlantTiles, plantTileFile, readPlantLists, worldPlants, worldPlantTiles, writePlantTile, type PlantTileResult, type PlantTileTask } from './voxel-plants';
 import { readVoxelWorldManifest, VOXEL_WORLDS_FOLDER } from './voxel-world-manifest';
 
 /** What a step made of a world's plant set. */
@@ -116,15 +116,7 @@ export class PlantFollow {
   /** A world's plants and misfits now (null: it has no plant files). */
   private plantSet(projectId: string, world: string): ReturnType<typeof effectivePlants> | null {
     const dir = this.worldDir(projectId, world);
-    if (dir === null) return null;
-    const lists = readPlantLists(dir);
-    let overrides = NO_PLANT_OVERRIDES;
-    try {
-      overrides = readPlantOverrides(dir);
-    } catch {
-      // A malformed overrides file holds no override here: the plant commands refuse to write over it.
-    }
-    return lists.size === 0 && overrides.added.length === 0 && overrides.erased.length === 0 && Object.keys(overrides.moved).length === 0 ? null : effectivePlants(lists.values(), overrides);
+    return dir === null ? null : worldPlants(dir);
   }
 
   /**

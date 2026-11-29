@@ -675,7 +675,7 @@ export { canonicalDressing, canonicalDressings, DRESSING_CLASSES, DRESSING_FORMA
 // The voxel source of the rule scatter core: a chunk's cover points from its cells and its materials' dressings.
 export { bakedSpeciesRule, VOXEL_COVER_JOB, VOXEL_COVER_REACH_M, voxelCoverJobHandlers, voxelCoverOfCells, voxelCoverPoints, voxelCoverTable, voxelCoverTransfer, voxelPointScatterSurface, voxelScatterSurface, voxelSurfaceReader, type PointSurfaceSource, type VoxelCoverDressing, type VoxelCoverInput, type VoxelCoverOutput, type VoxelCoverSet, type VoxelCoverTable, type VoxelSpeciesSurface, type VoxelSurfaceReader } from './voxel-dressing-source';
 // The large-plant set: the dressings' large species placed by their rules on a voxel world's ground, tile by tile, with overrides.
-export { canonicalPlantOverrides, decodePlantOverrides, decodePlantTile, effectivePlants, encodePlantOverrides, encodePlantTile, largePlantsOfTile, largePlantTable, NO_PLANT_OVERRIDES, parsePlantKey, PLANT_TILE_M, plantKey, plantPoseError, plantReachM, plantTileOf, plantTilesOfRect, PLANTS_FORMAT, tableHasPlants, type AddedPlant, type LargePlant, type PlacedPlant, type PlantOverrides, type PlantPose, type PlantTileList } from './large-plants';
+export { canonicalPlantOverrides, changedPlantTiles, decodePlantOverrides, decodePlantTile, effectivePlants, encodePlantOverrides, encodePlantTile, largePlantsOfTile, largePlantTable, NO_PLANT_OVERRIDES, parsePlantKey, PLANT_TILE_M, plantKey, plantPoseError, plantReachM, plantsByTile, plantTileKey, plantTileOf, plantTilesOfRect, PLANTS_FORMAT, shippedPlantOf, tableHasPlants, type AddedPlant, type LargePlant, type PlacedPlant, type PlantOverrides, type PlantPose, type PlantTileList } from './large-plants';
 // Voxel kits (content.voxelKits): a material type's detail pieces as slots (one a case), shipped whole.
 export { canonicalVoxelKit, canonicalVoxelKits, validateVoxelKit, validateVoxelKits, voxelKitImages, voxelKitMeshes, VOXEL_KIT_FORMAT, VOXEL_KIT_LIMITS, type VoxelKit, type VoxelKitDamage, type VoxelKitImage, type VoxelKitJson, type VoxelKitMesh, type VoxelKitSlot, type VoxelKitSlotMesh } from './voxel-kit';
 export { GAME_DATA_DEPTH_MAX, isGameData, validateGameData, type GameDataJson } from './game-data';
@@ -878,7 +878,7 @@ export * from './water-body';
 export * from './fog-body';
 export * from './scene-objects';
 // The voxel worlds a build ships (the catalog's `voxelWorlds` block; the format is the voxel package's).
-export type { ShippedVoxelFile, ShippedVoxelWorld } from '@thirdlight/voxel';
+export type { ShippedPlant, ShippedVoxelFile, ShippedVoxelWorld } from '@thirdlight/voxel';
 // Decals: the component, decal layers and decal materials' trim sheet cells.
 export * from './decals';
 // Vertex paint: the component, instance sets' paint, strokes and paint in path space.
