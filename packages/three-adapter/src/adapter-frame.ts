@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import type { ExposureLook, GridRenderChange } from '@thirdlight/runtime';
 import { threadProfiler as P } from '@thirdlight/shared';
+import { applyStampedCut } from './stamped-draw-cut';
 
 import type { AdapterParts } from './adapter-parts';
 import type { DecalRequestLike } from './decal-projectors';
@@ -441,10 +442,18 @@ export class AdapterFrame {
     }
   }
 
+  /** The stamped objects cut for this camera (stamped-draw-cut.ts): the render graph takes the set when it changed. */
+  private cutStamped(camera: THREE.PerspectiveCamera): void {
+    const p = this.p;
+    applyStampedCut(p.entities.stampCut, p.graph, p.opts.models, p.qualityControl.level(), camera);
+  }
+
   /** LODs, batches, the view cull, rooms, isolation, shadow budgets, terrain nodes, cover, occlusion, see-through. */
   private cullView(renderer: AnyRenderer, camera: THREE.PerspectiveCamera): void {
     const p = this.p;
     const { graph, level, viewCull, batcher } = p;
+    // Stamped objects past their world's detail reach leave the scene (their cells are drawn there), before the batches.
+    this.cutStamped(camera);
     // The level of detail each LOD draws attached (the batcher and the draw see only that one).
     graph.lodTuning.beginFrame();
     graph.updateLods(camera);

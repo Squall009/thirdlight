@@ -170,7 +170,7 @@ export function createSceneViewAssets(o: {
     const a = client.content.getAsset(assetId);
     const key = `${assetId}@${v.version}`;
     const hit = rows.get(key);
-    if (hit !== undefined && hit.materials === a?.materials && hit.textures === a?.textures && hit.vertexColors === a?.vertexColors && hit.clipsFor === a?.clipsFor && hit.lod === a?.lod && hit.occluder === a?.occluder) return hit;
+    if (hit !== undefined && hit.materials === a?.materials && hit.textures === a?.textures && hit.vertexColors === a?.vertexColors && hit.clipsFor === a?.clipsFor && hit.lod === a?.lod && hit.occluder === a?.occluder && hit.stamped === (a?.voxelStamp !== undefined ? true : undefined)) return hit;
     const row: SceneAdapterModelAsset = {
       assetId,
       version: v.version,
@@ -181,6 +181,8 @@ export function createSceneViewAssets(o: {
       ...(a?.textures !== undefined ? { textures: a.textures } : {}),
       ...(a?.lod !== undefined ? { lod: a.lod } : {}),
       ...(a?.occluder !== undefined ? { occluder: a.occluder } : {}),
+      // Its static objects in a voxel world are that world's prop cells: their model is drawn to the detail reach.
+      ...(a?.voxelStamp !== undefined ? { stamped: true } : {}),
       // Every model version's distance-field file can be asked of the backend (made there when missing): static
       // placements feed the live light and the bakes with their shape and surfels, as in Play.
       bricks: true,

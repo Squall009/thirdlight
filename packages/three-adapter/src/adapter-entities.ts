@@ -24,6 +24,7 @@ import { disposeObjectTree } from './dispose';
 import type { EffectComponentLike } from './effects-player';
 import { materialParamsOf, modelRefsOf, pathPaintOf } from './entity-refs';
 import { applyEntityRenderFlags } from './entity-render-flags';
+import { StampedDrawCut } from './stamped-draw-cut';
 import type { FogVolumeLike } from './environment';
 import type { WindZoneLike } from './wind-field';
 import type { WindZoneComponent } from '@thirdlight/project-model';
@@ -86,6 +87,8 @@ export class AdapterEntities {
   /** Objects with an `interactor` component (they press into the interaction field). */
   private readonly interactorIds = new Set<string>();
   private readonly tmpWorld: number[] = [0, 0, 0];
+  /** The stamped objects among the realized ones, cut past their world's detail reach (each frame, by the camera). */
+  readonly stampCut = new StampedDrawCut();
 
   /** `docs`: the documents of every realized entity (the loaded scenes), read by the other parts. */
   constructor(
@@ -159,6 +162,7 @@ export class AdapterEntities {
     if (scope !== null) this.staticScopes.set(e.id, scope);
     graph.world.setLocal(e.id, t.position, t.rotation, t.scale);
     this.docs.set(e.id, e);
+    this.stampCut.realized(e as unknown as Parameters<StampedDrawCut['realized']>[0], sceneId);
     // Only an entity that shows something (or anchors an effect) gets a node, when it does; the rest is the table row.
     const own: { geometries: THREE.BufferGeometry[]; materials: THREE.Material[]; shared?: THREE.Material } = { geometries: [], materials: [] };
     const boxMesh = this.realizeBox(e, scope, own);
@@ -224,6 +228,7 @@ export class AdapterEntities {
   release(id: string): void {
     const { graph, materials } = this.deps;
     if (this.docLayers.delete(id)) this.deps.blockView.removeLayer(id);
+    this.stampCut.released(id);
     this.deps.terrains.removeTerrain(id);
     this.deps.splines.remove(id);
     this.deps.architecture.remove(id);
