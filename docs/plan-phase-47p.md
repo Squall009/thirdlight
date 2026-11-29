@@ -442,6 +442,14 @@ Each names its foundation (`voxel-engine.md` §6).
   bricks (L28 a pale blob); D856's specks; the light round stamped trees; E11's 2 Problems; an existing scene's Static
   props now stopping light and walkers.
 
+- **2026-11-29 — the phase run's memory cap, the lead's default, owner to confirm**: the first phase run at 8b1da37c
+  was killed by the gate's 12 GB cap in its unit step (build and lint green; about 170 of 1,040 files done; every
+  slow-list file had finished). 47b's run had peaked at 10.9 GB. Measured one shared worker alone: the new HTTP files
+  peak at 780–790 MiB, as the older water and fog files do (829), so no file leaks; the suite's total under six
+  workers outgrew the cap. **The gate's default cap is raised to 14 GB** (`tools/gate.sh`; the host keeps about 28 GB
+  free; staging starts only after the unit step). The killed run counts in the test time; the phase run is made once
+  more on the same code with the new cap, not to see whether it passes.
+
 ## 9. Results
 
 ### 47p.0

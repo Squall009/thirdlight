@@ -41,7 +41,9 @@ mode=${1:-}
 shift || true
 LOGS=$HOME/.cache/thirdlight-logs
 UNIT=thirdlight-gate
-MEM=${TL_GATE_MEM:-12G}
+# Six unit workers over the whole suite peaked at 10.9 GB with about 1,010 files and were killed at 12 GB with
+# about 1,040 (no file leaks: each new one peaks as the older HTTP files do alone); the host keeps about 28 GB free.
+MEM=${TL_GATE_MEM:-14G}
 CPU=${TL_GATE_CPU:-1100%}
 WORKERS=${TL_VITEST_WORKERS:-6}
 [ "$WORKERS" -le 6 ] 2> /dev/null || WORKERS=6
