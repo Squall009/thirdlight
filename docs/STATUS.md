@@ -5,7 +5,7 @@ What the engine is now:
 `docs/architecture/voxel-engine.md`; owner decisions: `docs/decisions/owner-decisions.md`; order: `docs/roadmap.md`.
 
 Defects: open rows in `docs/audit-2026-09-22.md`, closed rows in `docs/audit-closed.md` (D-numbers below).
-On 2026-11-27 (after 47b.11): 226 open (M 35, L 191; no C or H); closed 627 (439 fixed, 177 superseded, 11 won't fix); next free D854.
+On 2026-11-29 (after 47b.12): 224 open (M 35, L 189; no C or H); closed 629 (441 fixed, 177 superseded, 11 won't fix); next free D854.
 
 Done: its unit tests prove the behaviour, `tools/gate.sh check` is green, and anything visual was looked at in a picture
 opened by the agent (else it is "unverified"); the owner then looks and uses the editor by hand (`AGENTS.md`).
@@ -71,7 +71,7 @@ The owner reviews by building in the game folders; a problem comes back as a gam
 | 47a | Structures and water bodies: regenerated structures (buildings on their own grids, road, path and river splines), doors and windows as props with portal state, water bodies that follow ground edits, a plain liquid look — `docs/plan-phase-47a.md` | done 2026-11-24 (47a.0–47a.11, close 47a.13; 47a.12 not built, D741 open); owner look pending: `acc47a`, five questions |
 | 47L | The lighting pass (owner 2026-11-24, before 47b): mid-distance specks and missing house parts dated and fixed, light through walls, corners and shut doors, patchy indirect light, partial cells (D741), the 128-lamp scene (D740) — `docs/plan-phase-47l.md` | done; accepted 2026-11-25 (`acc47l`; D810 fixed, WebGL 2 unchecked, D692/D808 accepted, costs on `docs/perf-recommendations.md`) |
 | 47T | The test suite reset (owner 2026-11-26, before 47b): unit tests first, a five-test boot check, looks from pictures, performance recorded not gating, cached worlds, a check under 5 min, about one hour of test time a phase — `docs/plan-phase-47t.md` | DONE 2026-11-26: check 39 → 4 min; 180 browser files archived; 355 → 212 open; `acc47t` ACCEPTED (all defaults). 47b not begun |
-| 47b | The world edit mode, a role traits table, fields derived from voxels, the level fill as a stroke, fog as a gas role, dressing rules and ground cover — `docs/plan-phase-47b.md` | DONE 2026-11-27 (G1–G6 only). Phase run red on picture L3 (D852). `docs/briefs/acceptance-47b.md` published. Increment: 47b.12 (fog brush) being built, 47b.13 (fog body) proposed. 47p needs a plan first |
+| 47b | The world edit mode, a role traits table, fields derived from voxels, the level fill as a stroke, fog as a gas role, dressing rules and ground cover — `docs/plan-phase-47b.md` | DONE 2026-11-27 (G1–G6). Phase run red on L3 (D852). Acceptance page published. Increment: 47b.12 (fog brush, G7) done 2026-11-29, tried by hand after the merge; 47b.13 (fog body) next. 47p needs a plan first |
 | — | Engine verdict (owner request) — `docs/verdict-2026-10-04.md` | 2026-10-04: keep; the owner resumed feature phases with 28b; open D153, D156 |
 
 Phases 0–43 are owner look pending where visual or audible (see above). A row's open D-rows are the ones it named;

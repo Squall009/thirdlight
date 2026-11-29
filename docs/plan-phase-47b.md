@@ -164,7 +164,7 @@ D829; the Rules rail's "why not"; the fog smooth-density brush.
 | 47b.9 | done 2026-11-27: cover drawn on voxel chunks: a `voxel-cover` job a chunk column after its chunks' draws (the pool's background queue, never before a mesh), sent in the draw batch, drawn as point sources of the point-set path (rows of the culled table); made again by the feeds, dressings, stamps and static props; a memory entry and a slice a tier. L25, L26 read. D844–D846. Results §9 |
 | 47b.10 | done 2026-11-27: the Dressing card on a material (pick, create, clear; species and the ten conditions, each edit the dressing's command), the world mode's Rules rail with "why not" built (the rules' own answer at the cursor), four starter cover plants and the dressings Meadow, Shore, Gravel in the Basic Kit, manual pages. E9, L25, L26 read. D847, D848. Results §9 |
 | 47b.11 | done 2026-11-27: review (nothing stored beyond G1–G6; D849–D851); one phase run, 2,287 s: unit and boot green, RED on pictures (33 of 35: E8 the script's, fixed and retaken; L3 the cave, D852, open); 35 pictures read, 30 with something wrong; test time 87.5 min of 75; `acceptance-47b.md` published, five questions. 47p not begun |
-| 47b.12 | not started (increment, owner 2026-11-27) |
+| 47b.12 | done 2026-11-29: edit command v3's gas brush (G7): `gas` writes a gas into open cells at density × coverage, never lowering; `degas` lowers gas cells of any gas, to air at none; the gas part alone. The fog brush sends them: one brush command a stroke, by the rim, no cell read, no 8 m cap. D838, D840 fixed. E8 read. Built after the phase run: tried by hand after the merge. Results §9 |
 | 47b.13 | waits for the owner's yes on G8 |
 
 ## 7. How this phase is run
@@ -697,6 +697,25 @@ D829; the Rules rail's "why not"; the fog smooth-density brush.
   the picture script's fix, in the screens' order; the rest is the phase run's own. (4) **Not built, by the
   owner's stops**: a brush form for media on the edit command (D838) and anything else a format entry does not
   name. (5) The phase closed over its test budget (87.5 min of 75): no check was skipped to hide it.
+- **2026-11-29 — 47b.12, defaults chosen, owner to confirm** (item agent; the lead's defaults, built as given):
+  1. **The mode names are `gas` and `degas`** beside `place`, `add`, `dig`, `paint`, `smooth`, `flatten`: short,
+     the command's word for the medium (a fog is the editor's name for a gas).
+  2. **`density` (1–15) is required for both modes.** For `gas` it is the density written where the brush covers a
+     whole cell; for `degas` the strength, lowered by round(density × coverage), so the panel's Density slider is
+     Erase's strength too; a hard `degas` at 15 empties the cells to air. No other mode takes it.
+  3. **Over a stroke's dabs a cell takes the most coverage any dab gives it**: checked, every brush already did so
+     (`brushPlan`'s cover keeps the largest); the gas modes are the same code, never a sum (tested).
+  4. **`gas` writes air and cells of that same gas only**: a cell of another gas, an opening, a liquid and a body are
+     left. **`degas` lowers every gas cell, of any material** ("take fog out").
+  5. **Rounding**: round(density × coverage), 0 leaving the cell; a cell already as dense or denser keeps its
+     value; a gas lowered to 0 or under becomes air (material 0, role 0). A hard rim's coverage is 1 for every
+     cell covered half or more, as every hard stroke.
+  6. **Undo** is any brush's: one stroke, one record, one step on the project's one line.
+  7. **The editor**: the fog brush keeps its own size store but takes every voxel brush's bounds (to 32 m); the
+     rim switch now shows for Fog and Erase too (soft to start, as the mode's other brushes), and the Density
+     slider for Erase. An Erase over no fog is sent and answered `no_change` (the editor no longer knows the cells
+     before it sends). The `cells` worker message, `fogCells`, `fogCellsCommand`, `dabsBox`, `gasValue`,
+     `CELL_NOT_LOADED`, `FOG_BRUSH` and `FOG_BRUSH_BOUNDS` went: nothing else used them.
 
 ## 9. Results
 
@@ -1972,6 +1991,64 @@ Work folder `~/.cache/thirdlight-phase47b/work/close-fix/`.
   L7 (`lamps-room`, 108–109 s in both phase runs, 5.7 bricks a dispatch) stands 11 s from the same red.
 - **Runs:** two picture runs (236 s, 46 s), both in a capped scope; staging stopped after each by the command
   (run 1 wrote nothing to staging's world: the cave was there, the props are placed and taken off by the bench).
+
+### 47b.12
+
+Built after 47b's phase run: tried by hand after the merge. Work folder `~/.cache/thirdlight-phase47b/work/47b.12/`.
+
+- **What exists.** Edit command v3's gas brush (G7, spec text in `voxel-format-spec.md` §3.3 *The gas brush*,
+  `format-versions.md`'s edit command row): brush modes `gas` and `degas` with the field `density` (1–15), parsed
+  in `edit-command.ts` (`GAS_MODES`; refused in v2, on a fill or stamp, without a density or with one out of range,
+  a `gas` without a gas voxel or with another role, a `degas` with a voxel, a density on any other mode) and
+  applied in `edit-apply.ts` (`nextVoxel`: the brush's coverage, the most of any dab, scales the density; a hard
+  rim covers whole). Every change is between air and a gas or of a gas's density, so the answer's parts are the
+  gas part alone by the existing per-cell feed (`changeFeeds`); undo and redo are any brush's. v3 commands written
+  before read as before; no version step, nothing else stored. `tl_command`'s text (`tool-docs.ts`) and the
+  generated reference pages name both. The world mode's fog brush (`session/voxel-brush.ts` `voxelStrokeCommand`):
+  Fog is one `gas` brush command a stroke with the dabs as points, Erase one `degas`, both at the panel's density
+  and rim; Smooth unchanged. The cell read (`cells` worker message, `scene-voxels.ts`'s `cells`, the tool host's
+  `cells`), `fogCells`, `fogCellsCommand` and the 8 m `FOG_BRUSH_BOUNDS` went; the fog brush's settings come from
+  `worldBrushStore` (every voxel brush's bounds). Docs: `voxel-engine.md` §2 *Edits* and §6 row 8, the manual's
+  fog page and world editor page, `pictures.md`'s E8. D838 and D840 moved to `audit-closed.md` as fixed.
+- **Tests** (unit; no browser test, no pixel or time bound). `voxel/src/edit-strokes.test.ts` "the gas brush" (4):
+  a row of every kind of cell (a wall, an opening, water, another gas, thin and dense fog, air, ground) under a
+  hard `gas`: only the air and the thinner fog change, the denser keeps 12, parts = gas alone; a soft two-dab ball
+  in air: every cell's density is round(10 × the larger dab's coverage), over 20 partial cells, cells where a sum
+  would differ exist, a hard ball of radius 3 writes 123 cells all at 10; `degas` at 5 lowers 12 to 7, empties 3
+  and another gas's 4 to air, leaves the rest, at 15 empties all gas, at a soft rim lowers by half; parse refusals;
+  each applied with undo and redo exact and a twin world's same bytes (`proven`). `editor/src/session/
+  voxel-fill.test.ts`: the stroke command for Fog, Erase and Smooth as the backend reads it, a 20 m brush, the fog
+  store's bounds, the arming's rim. `editor/src/viewport/voxel-fill-tool.test.ts` (the tool with a camera, a
+  stand-in canvas and a fake pick): a fog drag is one `gas` command with the density, the rim and its dabs as
+  points, an erase one `degas`, a 20 m brush allowed; a `cells` reader offered on the host is never called.
+  `tests/integration/voxel-world/voxel-world.test.ts` (real backend over HTTP in Node): a 10 m soft fog stroke
+  (over 2,000 cells, over 50 thinned at the rim) from rock past a wall onto a pond, the files equal to the oracle,
+  a hash of every non-gas cell unchanged; a 3 m hard erase at 15; an erase over bare rock answered `no_change`;
+  smooth, fill, leak, drain as before; five undos give the first bytes back.
+- **Broken on purpose** (each once, then restored): `gas` into any medium → the row test red (and the HTTP test,
+  at the answer's parts); `gas` lowering denser fog → the row test red; `degas` taking any medium → the erase test
+  red; coverage summed over dabs → the soft-rim test red; a hard rim scaled by coverage → the soft-rim test red (the
+  hard ball's count); the fog brush sent as `add`/`dig` → six editor tests red; the density not passed by the
+  tool → the tool's paint test red; the 8 m cap back on the fog store → the store test red; the fog arming forced
+  hard → the arming test red; the tool reading the host's `cells` → three tool tests red.
+- **Picture E8** (`pictures --only E1,E2,E3,E4,E7,E8,E9`, capped scope, 46 s, 7 of 7 settled; staging stopped by
+  the command): `47b.12/pictures/E08-world-fill.png`, opened beside `close-fix/pictures-2/E08-world-fill.png`. Same
+  view, panel, far hollow's fill, red ring and status line (one leak at (21.0, −1.3, 8.8) m). **Changed:** the
+  near hollow's brush patch (3 dabs, one `gas` stroke, soft rim, density 8) is now a heap of fog cells whose
+  edge thins: its outer cells are fainter than its middle, and in the Density view
+  (`pictures.raw/screen-world-fill-density.png`) the patch is magenta (about half) in the middle with blue (thin)
+  cells on its top and rim, where before it was one density with a block edge. **Wrong:** in the plain look the
+  thinner rim cells read as separate pale cubes, steps of cubes rather than a soft edge: the patch looks more
+  voxel-built than before (the gas draw's faces between density levels, 47b.7's look; not changed here). The fill
+  and gas triangles (458 against 290) follow from the stroke's graded cells. Sure: high for what is in view; the
+  others of the run were not read (E7 opened: unchanged in kind).
+- **Gate calls:** `npm run build` 85 s and 26 s, `npm run lint` 98 s, the generators (gen-reference wrote 73
+  files, seven changed by the new type text; the two behaviour generators changed nothing), `tools/gate.sh check`
+  once, GREEN in 264 s (unit 987 files, boot 5). No `check --failed`, no phase run.
+- **Unverified:** the stroke with a real pointer in the owner's editor and how a wide fog stroke feels (the
+  release's wait on a 20–32 m brush was not measured); fog painted under thin ground or into a cave below the
+  pointer (the ball reaches every open cell it covers; seen only in the HTTP test's made world); WebGL 2 not
+  looked at.
 
 ## 10. The proposed plan's questions and how each stands
 

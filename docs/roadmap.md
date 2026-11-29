@@ -171,8 +171,8 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 - From 47b.5: the ground changing while a brush is dragged (joined undo steps or a local preview: today one
   command at the release); a wetness-only paint and a noise mask on the command (each a command field); a brush
   cursor that follows the ground's height; a menu or toolbar entry for the world mode.
-- From 47b.6: a brush mode of the edit command that writes a medium into open cells at a density and erases
-  media only (D838: painted fog has one density, a hard edge and an 8 m brush until then; a command field); a fog
+- From 47b.6: the brush mode that writes a gas into open cells at a density and erases gas only now exists
+  (47b.12: `gas` and `degas`, G7; D838 fixed); a fog
   body that follows ground edits, as a water body does; a preview of what a fill would cover before the release;
   a starter voxel material set a kit can carry (voxel ids given when the kit is added).
 - From 47b.7: a far side for free-standing fog (D841: a second depth for the hull, or 51's march); a fog colour
@@ -190,6 +190,10 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   behind shade dark and blue); a kit's new contents reaching a project that already holds the kit; whether undoing
   a pack's add removes its files (D848); a dressing editor of its own and an overlay of where a condition holds;
   starter flowers and clumps with more variety.
+- 47b.12 the fog brush: built after 47b's phase run: tried by hand after the merge. From it: a soft-rimmed fog
+  patch reads in the plain look as steps of pale cubes at its rim (the gas draw's faces between density levels);
+  the fog brush's ball fills every open cell it covers, a cave under thin ground too (a footprint over the
+  surface would keep it out).
 
 Research inputs for 47–51: `docs/research/` (derived fields and shared tools, water, fog, vegetation, the
 duplication audit). Independent of the order, for an idle session: the liquid shader on today's river spline,

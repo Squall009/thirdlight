@@ -71,18 +71,24 @@ evens its density so an edge thins. Ground, walls and water under the brush
 are never changed. The details:
 [Fog with the brush](world-editor.md#fog-with-the-brush).
 
-**Through the API**: fog is written into the cells you name. Painting is a
-`set` of open cells with the gas at a density (`shape` is the density, 1 to
-15); erasing is a `dig` of the gas cells; smoothing is the brush's `smooth`
-mode with the gas as its `voxel`:
+**Through the API**: the brush's gas modes. `gas` writes the gas into the
+open cells under the brush (air, or cells of that same gas) at `density`
+(1 to 15) times how much of each cell the brush covers, and never thins a
+denser cell; `degas` lowers every fog cell under it, of any gas, by
+`density` times the cover, emptying it at none. Both leave ground, walls,
+doorways, water and (for `gas`) another fog as they are. `smooth: true`
+fades them over the brush's rim; `false` writes whole cells. Smoothing is
+the brush's `smooth` mode with the gas as its `voxel`:
 
 ```json
-{"v": 3, "grid": 0, "kind": "set", "cells": [10, 2, 10, 11, 2, 10, 12, 2, 10],
- "voxel": {"material": 31, "role": 10, "shape": 8, "wetness": 0}}
+{"v": 3, "grid": 0, "kind": "brush", "shape": "sphere", "size": [9, 9, 9],
+ "points": [11, 2, 10, 15, 2, 10], "mode": "gas", "smooth": true, "density": 8,
+ "voxel": {"material": 31, "role": 10, "wetness": 0}}
 ```
 
 ```json
-{"v": 3, "grid": 0, "kind": "dig", "cells": [10, 2, 10, 11, 2, 10]}
+{"v": 3, "grid": 0, "kind": "brush", "shape": "sphere", "size": [9, 9, 9],
+ "points": [11, 2, 10], "mode": "degas", "smooth": false, "density": 15}
 ```
 
 ```json
@@ -91,10 +97,10 @@ mode with the gas as its `voxel`:
  "voxel": {"material": 31, "role": 10, "wetness": 0}}
 ```
 
-A `set` writes exactly the cells it lists, whatever they held: list open
-cells only (air or gas), or it replaces ground. The editor's brush reads the
-cells first for that reason. A brush in `add` mode is no substitute: it
-writes full density and also takes water's cells.
+A `set` of gas cells also works, but writes exactly the cells it lists,
+whatever they held: list open cells only, or it replaces ground. A brush
+in `add` mode is no substitute either: it writes full density and also
+takes water's cells.
 
 ## How fog looks
 
@@ -118,9 +124,9 @@ Density), so fog too thin to see can be found and erased.
 - **Unlit.** One flat colour: the sun, lamps and shadows do not light it. A
   pale fog stays pale at night and in a dark cave.
 - **Still.** It does not drift or react to anything.
-- **One density from the brush.** A painted stroke writes one density with a
-  hard edge; Smooth softens it. A fill's fade is the only gradient written
-  for you. A fog brush is at most 8 m across.
+- **The brush's gradient is its rim.** A soft-rimmed stroke thins over the
+  brush's last cell or so; a hard one writes one density to its edge. Smooth
+  evens a bank out further, and a fill's fade grades it under its level.
 - **Fog standing free** (a blob in open air, not lying in a hollow or
   against a wall) looks as thick as the view behind it is far, and shows
   the cells it is made of. Fog reads best in or against something.

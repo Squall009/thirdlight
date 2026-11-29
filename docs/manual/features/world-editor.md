@@ -90,9 +90,13 @@ brush becomes the fog brush:
   cell holds fog in 16 steps; 15 is the material's own density).
 - The brush sits on the cell **over** the ground under the pointer, so half
   of a ball brush reaches into the ground and writes nothing there.
-- A fog brush is at most 8 m across. A wider bank is made with the Fill
-  rail.
-- Fog painted or erased has a hard edge; go over it with Smooth.
+- The fog brush is as large as any brush (to 32 m) and keeps its own size.
+- **Soft rim** (Shape): fog painted or erased fades over the brush's rim, so
+  a patch thins at its edge; **Hard rim** writes whole cells to the edge.
+  Smooth evens it out further.
+- **Density** is Fog's thickness and Erase's strength: Erase at 15 with a
+  hard rim empties the fog under the brush; lower takes part of it out.
+  Painting never thins fog that is already denser.
 
 ## Fill
 
