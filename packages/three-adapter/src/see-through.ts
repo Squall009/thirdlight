@@ -81,6 +81,7 @@ import type { N } from './effects-tsl';
 import { copyKeep } from './node-materials';
 import { addRefreshRule } from './observer-refresh';
 import type { RenderGraph } from './render-graph';
+import { roomCutBoxes, roomCutKey, roomShellBoxes, SEE_THROUGH_ROOM_DRAW_KEY, type SeeThroughRoom, type SeeThroughRooms } from './see-through-room-shell';
 import { layerOccluders, memberOccluders, mergeToFit, readMemberBounds, PieceCache, SEE_THROUGH_MEMBERS_KEY, SEE_THROUGH_PIECES_KEY, sphereMeetsBox, SubjectVolume, type OccluderBox, type OccluderLayer, type PackedBox, type SeeThroughMembers } from './see-through-occluders';
 
 /** TSL untyped: three's typings lag the node API used here. */
@@ -91,30 +92,7 @@ const { Fn, If, all, cameraWorldMatrix, float, int, max, min, mix, normalViewGeo
 export const SEE_THROUGH_KEY = '__tlSeeThrough';
 /** `mesh.userData[SUBJECT_DRAW_KEY] === true`: its object is a see-through subject now, drawn out of batches and merged cells. */
 export const SUBJECT_DRAW_KEY = '__tlSeeThroughSubject';
-/**
- * `object.userData[SEE_THROUGH_ROOM_DRAW_KEY] === true`: a draw of a world whose rooms the view is told of
- * (`SeeThroughRooms`): while a subject stands in a room it fades for that subject only inside the room's boxes, never as
- * a whole; one with no bounds of its own (an instanced draw across chunks) takes every box of the subject's.
- */
-export const SEE_THROUGH_ROOM_DRAW_KEY = '__tlSeeThroughRoomDraw';
-
-/** A room a subject stands in: its parts' boxes of open cells (world metres), the cell size its shell is a cell of, and a key naming it as it is. */
-export interface SeeThroughRoom {
-  readonly key: string;
-  readonly boxes: readonly THREE.Box3[];
-  readonly cell: number;
-}
-
-/** Where the rooms come from (a page's voxel worlds): asked where the subjects stand, answering the room each slot's subject is in. */
-export interface SeeThroughRooms {
-  /** The subjects' centres (world metres) by slot (null: the slot holds none), each frame some slot holds one. */
-  focus(points: readonly (THREE.Vector3 | null)[]): void;
-  /** The room slot `k`'s subject stands in, as last answered (null: none, outdoors, or not known yet). */
-  room(k: number): SeeThroughRoom | null;
-}
-
-/** The height a cut box reaches (metres): every storey over a subject. */
-const CUT_TOP = 1e6;
+export { SEE_THROUGH_ROOM_DRAW_KEY, type SeeThroughRoom, type SeeThroughRooms } from './see-through-room-shell';
 
 /** The key a view arms a renderer's context with. */
 const CONTEXT_KEY = 'tlSeeThrough';
@@ -1110,10 +1088,7 @@ export class SeeThroughView implements SeeThroughControl {
     for (const l of layers) layerOccluders(l, vol, found, this.pieces.of(l));
     // The subject's room: its shell (its parts' boxes grown by a cell and the padding) thins, round the subject only.
     const room = sl.room;
-    if (room !== null && !this.cut) {
-      const g = room.cell + this.s.padding;
-      room.boxes.forEach((b, j) => found.push({ key: `room:${room.key}:${j}`, min: b.min.clone().subScalar(g), max: b.max.clone().addScalar(g), nudge: room.cell / 4 }));
-    }
+    if (room !== null && !this.cut) roomShellBoxes(room, this.s.padding, found);
     for (const draw of this.memberDraws.keys()) {
       const members = draw.userData[SEE_THROUGH_MEMBERS_KEY] as SeeThroughMembers | undefined;
       if (members === undefined) continue;
@@ -1196,12 +1171,10 @@ export class SeeThroughView implements SeeThroughControl {
     const want = this.cut && room !== null && sl.wanted ? 1 : 0;
     if (room !== null && want === 1) {
       const head = sl.ext.feet + sl.ext.height;
-      const g = room.cell + this.s.padding;
-      const key = `${room.key}|${head.toFixed(3)}|${g}`;
+      const key = roomCutKey(room, head, this.s.padding);
       if (key !== sl.cutKey) {
         sl.cutKey = key;
-        sl.cuts = room.boxes.map((b) => ({ min: new THREE.Vector3(b.min.x - g, head, b.min.z - g), max: new THREE.Vector3(b.max.x + g, CUT_TOP, b.max.z + g), nudge: room.cell / 4, fade: 0 }));
-        mergeToFit(sl.cuts, SEE_THROUGH_OCCLUDERS);
+        sl.cuts = roomCutBoxes(room, head, this.s.padding);
       }
     }
     sl.cutFade = want > sl.cutFade ? Math.min(want, sl.cutFade + step) : Math.max(want, sl.cutFade - step);
