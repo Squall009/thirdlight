@@ -119,11 +119,13 @@ export {
   type RegionAddress,
   type WorldDirOptions,
 } from './voxel-world-files';
+export { checkPropOverlayStore, listedPropRegions, openPropOverlay, writePropOverlay } from './voxel-world-props';
 export {
   gridFolder,
   liftManifest,
   openShippedWorld,
   parseVoxelWorldManifest,
+  propsFolder,
   readVoxelWorldManifest,
   VOXEL_WORLD_FORMAT,
   VOXEL_WORLD_MANIFEST,
@@ -137,6 +139,7 @@ export {
   type FarRebuilt,
   type VoxelFarFollow,
   type VoxelWorldError,
+  type VoxelPropOverlay,
   type VoxelWorldGrid,
   type VoxelWorldInfo,
   type VoxelWorldManifest,

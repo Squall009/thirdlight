@@ -4,8 +4,8 @@
  *
  *   bits  0–11  material   (4,096 ids a world; 0 is air)
  *   bits 12–15  role       (what the voxel is for: terrain, wall, roof, …)
- *   bits 16–19  shape      (16 levels: a fill, a liquid's level, a block's integrity, a gas's density)
- *   bits 20–22  wetness    (0 dry … 7 soaked; a gas holds none)
+ *   bits 16–19  shape      (16 levels: a fill, a liquid's level, a block's integrity, a gas's density, a prop's coverage)
+ *   bits 20–22  wetness    (0 dry … 7 soaked; a gas or a prop holds none)
  *   bits 23–31  reserved   (0; the next per-voxel field takes them)
  *
  * The value is the unit everywhere: palettes, aprons, cell deltas, region
@@ -22,7 +22,7 @@
  * This module names the roles (the format's constants); what a role does
  * is the role traits table's (role-traits.ts), which every consumer asks.
  */
-import { INTEGRITY_ROLES, isGasRole, isIntegrityRole, ROLE_SLOTS, ROLE_TRAITS, type RoleMedium } from './role-traits';
+import { INTEGRITY_ROLES, isDryRole, isIntegrityRole, ROLE_SLOTS, ROLE_TRAITS, type RoleMedium } from './role-traits';
 
 /** One voxel's fields (material 12 bits, role 4, shape 4, wetness 3). */
 export interface VoxelRecord {
@@ -54,10 +54,11 @@ export const VOXEL_ROLE = Object.freeze({
   pillar: 8,
   opening: 9,
   gas: 10,
+  prop: 11,
 });
 
 /** Roles assigned so far; a stored role of this value or above is refused. */
-export const VOXEL_ROLE_COUNT = 11;
+export const VOXEL_ROLE_COUNT = 12;
 
 // The traits table's rows are these roles: a name a row, and no row past the assigned ones.
 for (let r = 0; r < ROLE_SLOTS; r++) {
@@ -187,12 +188,12 @@ export function valueDensity(v: number): number {
 }
 
 /**
- * The wetness a cell of `role` holds: a gas holds none (its value's wetness
- * bits are 0), every other role what it is given. A writer that keeps a
+ * The wetness a cell of `role` holds: a gas or a prop holds none (its
+ * value's wetness bits are 0), every other role what it is given. A writer that keeps a
  * cell's role and sets its wetness (rain over a region) passes through here.
  */
 export function heldWetness(role: number, wetness: number): number {
-  return isGasRole(role) ? 0 : wetness;
+  return isDryRole(role) ? 0 : wetness;
 }
 
 /**
@@ -281,18 +282,18 @@ export function isAir(v: Readonly<VoxelRecord>): boolean {
   return v.material === MATERIAL_AIR;
 }
 
-/** Throws unless every field fits its width and holds an assigned value, and a gas holds no wetness. */
+/** Throws unless every field fits its width and holds an assigned value, and a gas or a prop holds no wetness. */
 export function checkVoxel(v: Readonly<VoxelRecord>): void {
   const ok = (n: number, max: number): boolean => Number.isInteger(n) && n >= 0 && n <= max;
   if (!ok(v.material, MATERIAL_ID_MAX) || !ok(v.role, VOXEL_ROLE_COUNT - 1) || !ok(v.shape, SHAPE_FULL) || !ok(v.wetness, WETNESS_MAX)) {
     throw new RangeError(`voxel field out of range: ${JSON.stringify(v)}`);
   }
-  if (v.material !== MATERIAL_AIR && heldWetness(v.role, v.wetness) !== v.wetness) throw new RangeError(`voxel field out of range: a gas holds no wetness: ${JSON.stringify(v)}`);
+  if (v.material !== MATERIAL_AIR && heldWetness(v.role, v.wetness) !== v.wetness) throw new RangeError(`voxel field out of range: a ${ROLE_TRAITS[v.role]!.name} holds no wetness: ${JSON.stringify(v)}`);
 }
 
 /**
  * Throws unless a value is one the format holds: a u32, air as the one
- * value 0, an assigned role, reserved bits 0, a gas with no wetness. `what`
+ * value 0, an assigned role, reserved bits 0, a gas or a prop with no wetness. `what`
  * names the bytes it was read from.
  */
 export function checkRecordValue(v: number, what = 'voxel value'): void {
@@ -303,7 +304,7 @@ export function checkRecordValue(v: number, what = 'voxel value'): void {
     return;
   }
   if (valueRole(v) >= VOXEL_ROLE_COUNT) throw new RangeError(`${what}: unassigned role ${valueRole(v)}`);
-  if (heldWetness(valueRole(v), valueWetness(v)) !== valueWetness(v)) throw new RangeError(`${what}: a gas with wetness`);
+  if (heldWetness(valueRole(v), valueWetness(v)) !== valueWetness(v)) throw new RangeError(`${what}: a ${ROLE_TRAITS[valueRole(v)]!.name} with wetness`);
 }
 
 /**

@@ -268,8 +268,14 @@ const REGIONS_SPAN = threadProfiler.span('open regions', 'voxelMesh');
  * against air merged into quads with their material and the density behind
  * them, and its gas as runs up its columns; null without gas; outside the
  * canonical bytes. Every other output is v34's.
+ *
+ * v36: the prop role, a cover row of the role traits table: not drawn
+ * near (a collision box and a walk block where whole, its coverage of the
+ * light, listed apart as undrawn cells), drawn as a body at the coarser
+ * levels, which hold it by the far kind. Results differ from v35's only in
+ * a world that holds prop cells.
  */
-export const DERIVED_FORMAT_VERSION = 35;
+export const DERIVED_FORMAT_VERSION = 36;
 
 /** Chunk and brick occupancy flags. */
 export const OCCUPANCY = Object.freeze({ empty: 0, solid: 1, mixed: 2 });

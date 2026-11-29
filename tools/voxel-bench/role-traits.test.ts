@@ -4,7 +4,7 @@
  * were, as the reference: every one of the 16 role values goes through
  * every consumer's question, and every cell of the test worlds through the
  * consumers that answer from a whole value. The reference knows the ten
- * roles the consumers compared; a role added since (gas) has its own file.
+ * roles the consumers compared; a role added since (gas, prop) has its own file.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -98,7 +98,7 @@ const ALL = Array.from({ length: ROLE_SLOTS }, (_, r) => r);
 const ASSIGNED = ALL.filter((r) => r < VOXEL_ROLE_COUNT);
 const UNASSIGNED = ALL.filter((r) => r >= VOXEL_ROLE_COUNT);
 /** The roles the consumers' own checks knew: every assigned role but those added as rows since. */
-const COMPARED = ASSIGNED.filter((r) => r !== R.gas);
+const COMPARED = ASSIGNED.filter((r) => r !== R.gas && r !== R.prop);
 
 const OLD_CONSTRUCTION: number[] = [R.wall, R.floor, R.roof, R.foundation, R.stair, R.pillar];
 const OLD_FRAME: number[] = [R.wall, R.floor, R.foundation, R.stair, R.pillar];
@@ -229,14 +229,14 @@ function placeholderClass(role: number): number {
 }
 
 describe('role traits table', () => {
-  it('has a row for each of the 16 role values: the record\'s eleven roles by name, five unassigned', () => {
+  it('has a row for each of the 16 role values: the record\'s twelve roles by name, four unassigned', () => {
     expect(ROLE_TRAITS).toHaveLength(16);
     for (const [name, id] of Object.entries(VOXEL_ROLE)) expect(ROLE_TRAITS[id]!.name).toBe(name);
     for (const r of UNASSIGNED) expect(ROLE_TRAITS[r]!.name).toBeNull();
-    expect(ASSIGNED).toHaveLength(11);
-    expect(UNASSIGNED).toEqual([11, 12, 13, 14, 15]);
-    expect(ASSIGNED.map((r) => roleShape(r))).toEqual(['none', 'fill', 'level', 'integrity', 'integrity', 'integrity', 'integrity', 'integrity', 'integrity', 'none', 'density']);
-    expect(ASSIGNED.map((r) => roleTraits(r).medium)).toEqual(['none', 'none', 'liquid', 'none', 'none', 'none', 'none', 'none', 'none', 'none', 'gas']);
+    expect(ASSIGNED).toHaveLength(12);
+    expect(UNASSIGNED).toEqual([12, 13, 14, 15]);
+    expect(ASSIGNED.map((r) => roleShape(r))).toEqual(['none', 'fill', 'level', 'integrity', 'integrity', 'integrity', 'integrity', 'integrity', 'integrity', 'none', 'density', 'cover']);
+    expect(ASSIGNED.map((r) => roleTraits(r).medium)).toEqual(['none', 'none', 'liquid', 'none', 'none', 'none', 'none', 'none', 'none', 'none', 'gas', 'none']);
   });
 
   it('answers every consumer\'s question for each assigned role as the consumer\'s own check did', () => {
@@ -333,17 +333,18 @@ describe('role traits table', () => {
       const name = `ROLE_${column.replace(/[A-Z]/g, (m) => `_${m}`).toUpperCase()}`;
       expect(wgsl).toContain(`const ${name}: u32 = ${bits}u;`);
     }
-    expect(roleTraitBits('stopsLight')).toBe(ASSIGNED.filter((r) => OLD.construction(r) || r === R.terrain).reduce((m, r) => m | (1 << r), 0));
+    expect(roleTraitBits('stopsLight')).toBe(ASSIGNED.filter((r) => OLD.construction(r) || r === R.terrain).reduce((m, r) => m | (1 << r), 1 << R.prop));
+    expect(roleTraitBits('cover')).toBe(1 << R.prop);
     expect(roleTraitBits('medium')).toBe((1 << R.liquid) | (1 << R.gas));
     expect(roleTraitBits('gas')).toBe(1 << R.gas);
     expect(wgsl).toContain('fn role_has(bits: u32, role: u32) -> bool');
     // A row added (a second gas at the first unassigned value) reaches the lookup with no other change.
     const next = UNASSIGNED[0]!;
-    const withRow = ROLE_TRAITS.map((t, r): RoleTraits => (r === next ? { ...t, name: 'vapour', medium: 'gas', shape: 'density', mip: 'share', mipRank: 10 } : t));
+    const withRow = ROLE_TRAITS.map((t, r): RoleTraits => (r === next ? { ...t, name: 'vapour', medium: 'gas', shape: 'density', mip: 'share', mipRank: 11 } : t));
     expect(() => checkRoleTraits(withRow)).not.toThrow();
     expect(roleTraitBits('gas', withRow)).toBe((1 << R.gas) | (1 << next));
     expect(roleTraitBits('nearBody', withRow)).toBe(roleTraitBits('nearBody'));
-    expect(roleTraitBits('farBody')).toBe(roleTraitBits('nearBody'));
+    expect(roleTraitBits('farBody')).toBe(roleTraitBits('nearBody') | (1 << R.prop));
     expect(roleTraitsWgsl(withRow)).toContain(`const ROLE_MEDIUM: u32 = ${(1 << R.liquid) | (1 << R.gas) | (1 << next)}u;`);
   });
 
@@ -360,14 +361,13 @@ describe('role traits table', () => {
     expect(() => checkRoleTraits(edit(R.liquid, { collides: true }))).toThrow(/one shape that walkers and collision both read/);
     expect(() => checkRoleTraits(edit(R.opening, { stopsLight: true }))).toThrow(/read by its coverage/);
     expect(() => checkRoleTraits(edit(R.liquid, { nearBody: true, farBody: true, stopsLight: true, blocksWalkers: true, collides: true, regions: true }))).toThrow(/a medium is open space/);
-    // A body drawn only far is a covered cell held by the far kind, after every other body.
-    const prop: Partial<RoleTraits> = { name: null, farBody: true, stopsLight: true, blocksWalkers: 'whole', collides: 'whole', shape: 'cover', mip: 'far', mipRank: 10 };
-    expect(() => checkRoleTraits(edit(UNASSIGNED[0]!, prop))).not.toThrow();
-    expect(() => checkRoleTraits(edit(UNASSIGNED[0]!, { ...prop, mip: 'cells' }))).toThrow(/bodies hold a coarser cell by cells or fill/);
-    expect(() => checkRoleTraits(edit(UNASSIGNED[0]!, { ...prop, farBody: false }))).toThrow(/far kind, and only it/);
-    expect(() => checkRoleTraits(edit(UNASSIGNED[0]!, { ...prop, shape: 'none' }))).toThrow(/read by its coverage/);
-    expect(() => checkRoleTraits(edit(UNASSIGNED[0]!, { ...prop, mipRank: 5.5 }))).toThrow(/mip rank/);
-    expect(() => checkRoleTraits(edit(UNASSIGNED[0]!, { ...prop, mipRank: 5 }).map((t, r) => (r === R.roof ? { ...t, mipRank: 10 } : t)))).toThrow(/after every other body/);
+    // A body drawn only far (the prop row) is a covered cell held by the far kind, after every other body.
+    expect(() => checkRoleTraits(edit(R.prop, { mip: 'cells' }))).toThrow(/bodies hold a coarser cell by cells or fill/);
+    expect(() => checkRoleTraits(edit(R.prop, { farBody: false }))).toThrow(/far kind, and only it/);
+    expect(() => checkRoleTraits(edit(R.prop, { shape: 'none' }))).toThrow(/read by its coverage/);
+    expect(() => checkRoleTraits(edit(R.prop, { regions: true }))).toThrow(/only a body drawn near closes them/);
+    expect(() => checkRoleTraits(edit(R.prop, { mipRank: 5.5 }))).toThrow(/mip rank/);
+    expect(() => checkRoleTraits(edit(R.prop, { mipRank: 5 }).map((t, r) => (r === R.roof ? { ...t, mipRank: 10 } : t)))).toThrow(/after every other body/);
     expect(() => checkRoleTraits(edit(R.floor, { mipRank: 0 }))).toThrow(/mip rank/);
     expect(() => checkRoleTraits(edit(R.terrain, { shape: 'integrity' }))).toThrow(/whole blocks/);
     expect(() => checkRoleTraits(edit(R.opening, { mip: 'never' }))).toThrow(/an opening/);

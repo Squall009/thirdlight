@@ -88,7 +88,7 @@ import { gridBoxInWorld, WaterBodies, type WaterBodyReport, type WaterChange, ty
 import { followFog, rewriteFog, type FogChange, type FogWrites } from './voxel-fog';
 import { applySplineChanges, listedSplineRecords, readSplineRecord, splineRecordFile, SPLINE_RECORDS_FOLDER, type HeldRecord, type SplineChange, type SplineChangeReport } from './voxel-spline-writes';
 
-import { gridFolder, liftManifest, manifestBytes, parseVoxelWorldManifest, worldOptions, VOXEL_WORLD_MANIFEST, VOXEL_WORLDS_FOLDER, type VoxelWorldManifest } from './voxel-world-manifest';
+import { gridFolder, liftManifest, manifestBytes, parseVoxelWorldManifest, worldOptions, VOXEL_WORLD_MANIFEST, VOXEL_WORLDS_FOLDER, type VoxelPropOverlay, type VoxelWorldManifest } from './voxel-world-manifest';
 import { fileStamp, isFarLevel, NO_CELLS, refuse, splineReportAt, strokeRecords, waitAtMost, worldKey, type FarBuild, type FarRebuilt, type FineBake, type HistoryEntry, type OpenWorld, type RegionFileAnswer, type ShippedWorldFiles, type StructureGridReport, type VoxelCommandApplied, type VoxelCommandResult, type VoxelFarInfo, type VoxelFineBake, type VoxelStepDirection, type VoxelWaterAnswer, type VoxelWorldError, type VoxelWorldInfo, type VoxelWorldsOptions, type WorldState, FOG_WRITE_OP, SPLINE_WRITE_OP, STRUCTURE_WRITE_OP, WATER_WRITE_OP } from './voxel-world-answers';
 import { writeKitTestScene } from './voxel-kit-scene-write';
 
@@ -1333,10 +1333,15 @@ export class VoxelWorlds {
       return [...listed].sort();
     };
     const parts = [w.world, ...[...w.grids.keys()].sort((x, y) => x - y).map((id) => w.grids.get(id)!)].map((world) => ({ world, prepared: world.prepareSaves() }));
+    // A grid's prop overlay is listed as it was: nothing here writes it.
+    const overlayOf = (id: number): { props?: VoxelPropOverlay } => {
+      const props = w.manifest.grids.find((g) => g.id === id)?.props;
+      return props !== undefined ? { props } : {};
+    };
     const grids = parts
       .slice(1)
-      .map((p) => ({ id: p.world.gridId, regions: listedAfter(p.world, p.prepared) }))
-      .filter((g) => g.regions.length > 0);
+      .map((p) => ({ id: p.world.gridId, regions: listedAfter(p.world, p.prepared), ...overlayOf(p.world.gridId) }))
+      .filter((g) => g.regions.length > 0 || g.props !== undefined);
     const next: VoxelWorldManifest = { ...w.manifest, regions: listedAfter(w.world, parts[0]!.prepared), grids, revision: w.manifest.revision + 1 };
     const bytes = manifestBytes(next);
     const manifestPath = join(w.dir, VOXEL_WORLD_MANIFEST);

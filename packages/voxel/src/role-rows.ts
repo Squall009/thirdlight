@@ -96,7 +96,7 @@ export const UNASSIGNED_ROLE: RoleTraits = Object.freeze<RoleTraits>({ name: nul
  * first by rank: whole-cell bodies before ground, so a wall standing in a
  * node of ground keeps its block and the ground's surface closes round it;
  * walls and their footings before floors, so a wall meeting a slab keeps
- * its height; terrain last. Where no body holds: a liquid, then an opening,
+ * its height; terrain, then a prop (only where no other body holds). Where no body holds: a liquid, then an opening,
  * then a gas, so a gas takes a coarser cell only where the world without it
  * has air there (a doorway full of mist is still the doorway the levels
  * above measure and close).
@@ -113,7 +113,10 @@ export const ROLE_TRAITS: readonly RoleTraits[] = Object.freeze([
   /* 8 */ Object.freeze(construction('pillar', 2)),
   /* 9 */ Object.freeze<RoleTraits>({ name: 'opening', ...OPEN, portal: true, medium: 'none', shape: 'none', mip: 'gap', mipRank: 8 }),
   /* 10 */ Object.freeze<RoleTraits>({ name: 'gas', ...OPEN, medium: 'gas', shape: 'density', mip: 'share', mipRank: 9 }),
-  /* 11 */ UNASSIGNED_ROLE,
+  // A stamped object's cells (a rock, a tree): drawn by the object's own model near and as a body far; whole cells
+  // collide, block walkers and stop light, partly covered ones let light through by the share they leave; open to the
+  // regions; held in a coarser cell after every other body, so a crown stays where a trunk is too thin to hold.
+  /* 11 */ Object.freeze<RoleTraits>({ name: 'prop', nearBody: false, farBody: true, stopsLight: true, blocksWalkers: 'whole', collides: 'whole', regions: false, medium: 'none', shape: 'cover', portal: false, frame: false, mip: 'far', mipRank: 10 }),
   /* 12 */ UNASSIGNED_ROLE,
   /* 13 */ UNASSIGNED_ROLE,
   /* 14 */ UNASSIGNED_ROLE,

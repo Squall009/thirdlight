@@ -88,7 +88,7 @@ const AIR = { material: 0, role: 0, shape: 0, wetness: 0 };
 describe('the gas role in the record', () => {
   it('is value 10 of the role field, the eleventh assigned role: open space that holds a gas, its shape a density', () => {
     expect(R.gas).toBe(10);
-    expect(VOXEL_ROLE_COUNT).toBe(11);
+    expect(VOXEL_ROLE_COUNT).toBe(12);
     expect(ROLE_TRAITS[10]).toEqual({ name: 'gas', nearBody: false, farBody: false, stopsLight: false, blocksWalkers: false, collides: false, regions: false, medium: 'gas', shape: 'density', portal: false, frame: false, mip: 'share', mipRank: 9 });
     expect([isGasRole(R.gas), isMediumRole(R.gas), isLiquidRole(R.gas), isBodyRole(R.gas), roleStopsLight(R.gas), roleBlocksWalkers(R.gas), roleCollides(R.gas)]).toEqual([true, true, false, false, false, false, false]);
     expect(OPEN_ROLE[R.gas]).toBe(1);
@@ -101,12 +101,12 @@ describe('the gas role in the record', () => {
     expect([...MIP_OPEN_ROLES]).toEqual([R.liquid, R.opening, R.gas]);
   });
 
-  it('is held by every form that checks a value, at every density; values 11 to 15 stay refused, and a gas with wetness or a reserved bit is refused', () => {
+  it('is held by every form that checks a value, at every density; values past the assigned ones stay refused, and a gas with wetness or a reserved bit is refused', () => {
     for (let d = 1; d <= SHAPE_FULL; d++) {
       expect(() => checkRecordValue(gas(d))).not.toThrow();
       expect(() => checkVoxel({ material: MIST, role: R.gas, shape: d, wetness: 0 })).not.toThrow();
     }
-    for (let role = 11; role <= 15; role++) {
+    for (let role = VOXEL_ROLE_COUNT; role <= 15; role++) {
       expect(() => checkRecordValue(recordValue(MIST, role, 8, 0)), `role ${role}`).toThrow(/unassigned role/);
       expect(() => checkVoxel({ material: MIST, role, shape: 8, wetness: 0 }), `role ${role}`).toThrow(/out of range/);
     }
@@ -142,7 +142,7 @@ describe('the gas role in the record', () => {
     expect(store.voxelAt(3, 9, 5, v)).toEqual({ material: MIST, role: R.gas, shape: 4, wetness: 0 });
     expect(() => canonicalEditCommand({ v: 2, grid: 0, kind: 'set', cells: [3, 9, 5], voxel: { material: MIST, role: R.gas, shape: 4, wetness: 2 } })).toThrow(EditCommandError);
     expect(() => canonicalEditCommand({ v: 2, grid: 0, kind: 'fill', min: [0, 8, 0], max: [1, 8, 1], mode: 'add', voxel: { material: MIST, role: R.gas, wetness: 1 } })).toThrow(EditCommandError);
-    expect(() => canonicalEditCommand({ v: 2, grid: 0, kind: 'set', cells: [3, 9, 5], voxel: { material: MIST, role: 11, shape: 4, wetness: 0 } })).toThrow(EditCommandError);
+    expect(() => canonicalEditCommand({ v: 2, grid: 0, kind: 'set', cells: [3, 9, 5], voxel: { material: MIST, role: VOXEL_ROLE_COUNT, shape: 4, wetness: 0 } })).toThrow(EditCommandError);
   });
 
   it('keeps a save\'s gas dry when a kept role lands on a base cell that was wet', () => {

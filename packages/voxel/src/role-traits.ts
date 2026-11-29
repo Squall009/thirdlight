@@ -115,6 +115,8 @@ const FILL = roleLookup((t) => t.shape === 'fill');
 const INTEGRITY = roleLookup((t) => t.shape === 'integrity');
 const FRAME = roleLookup((t) => t.frame);
 const AIR = roleLookup((t) => t.name === 'air');
+/** A gas's shape is its density, a cover cell's its coverage: neither is a surface that rain wets. */
+const DRY = roleLookup((t) => t.medium === 'gas' || t.shape === 'cover');
 
 /**
  * The per-role open lookup of a chunk-tree level: level 0 reads the near
@@ -192,6 +194,11 @@ export function isLiquidRole(role: number): boolean {
 /** Whether a role's cells hold a gas: its shape is a density, and it carries no wetness. */
 export function isGasRole(role: number): boolean {
   return GAS[role & SLOT_MASK] === 1;
+}
+
+/** Whether a role's cells hold no wetness (a gas, a cover cell): their value's wetness bits are 0, refused otherwise. */
+export function isDryRole(role: number): boolean {
+  return DRY[role & SLOT_MASK] === 1;
 }
 
 /** Whether a role is a gap a portal prop stands in ({@link RoleTraits.portal}). */

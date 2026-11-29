@@ -1,22 +1,11 @@
 /**
- * The role traits table widened, proven with a table the real one does not
- * hold yet: a prop-like row on the first unassigned value (not drawn near,
- * drawn far, light by its coverage, collision and walkers where whole, no
- * regions, held in coarser cells by the `far` kind). The rows module is
- * mocked, so every consumer is made from this table at load, as it would be
- * from a real row. Its name stays null: the record knows no such role, so no
- * store holds one and the derive is read from neighbourhoods built by hand.
+ * The prop role (value 11): a row of the role traits table no surface draws
+ * near (the object's own model does), drawn as a body far; light, walkers
+ * and collision read its cells by their coverage (15 whole, 1–14 a part),
+ * the open regions never. Derived from neighbourhoods built by hand and from
+ * a stand of props written into the test town by the overlay's composition.
  */
-import { describe, expect, it, vi } from 'vitest';
-import type { RoleTraits } from '../../packages/voxel/src/role-rows';
-
-/** The test-only row (value 11), made before the mock that reads it. */
-const PROP_ROW: RoleTraits = vi.hoisted(() => Object.freeze<RoleTraits>({ name: null, nearBody: false, farBody: true, stopsLight: true, blocksWalkers: 'whole', collides: 'whole', regions: false, medium: 'none', shape: 'cover', portal: false, frame: false, mip: 'far', mipRank: 10 }));
-
-vi.mock('../../packages/voxel/src/role-rows', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../../packages/voxel/src/role-rows')>();
-  return { ...real, ROLE_TRAITS: Object.freeze(real.ROLE_TRAITS.map((t, r) => (r === 11 ? PROP_ROW : t))) };
-});
+import { describe, expect, it } from 'vitest';
 
 import {
   ASSEMBLY_CLASS,
@@ -61,13 +50,36 @@ import {
   shapeDensity,
   stampClassOfValue,
   valueDensity,
+  VOXEL_ROLE_COUNT,
+  WORLD_RULES,
+  canonicalEditCommand,
+  checkRecordValue,
+  checkVoxel,
+  composePropValue,
+  createWorldStore,
+  decodeDenseChunk,
+  deriveFromStore,
+  EditCommandError,
+  encodeDenseChunk,
+  farBricksFromFaces,
+  heldWetness,
+  isPropOverlayValue,
+  readValue,
+  strongerProp,
+  isMediumRole,
+  valueRole,
+  valueShape,
   type AssemblyRuleSet,
   type DenseChunk,
   type DerivedData,
+  type PaletteStore,
 } from '@thirdlight/voxel';
+import { townWorld } from './town';
+import { loadAreaCached } from './world-cache';
+import { MAT } from './world-kit';
 
-const P = 11;
 const R = VOXEL_ROLE;
+const P = R.prop;
 const RULES: readonly AssemblyRuleSet[] = [PLACEHOLDER_RULES, TERRAIN_RULES, EDGE_RULES];
 const E = 16;
 type Cell = readonly [x: number, y: number, z: number, value: number];
@@ -110,9 +122,10 @@ for (let x = 3; x < 5; x++) for (let z = 3; z < 5; z++) {
 PROPS.push([13, 5, 8, recordValue(5, P, SHAPE_FULL, 0)]);
 WHOLE.add(key(13, 5, 8));
 
-describe('a test-only table with a prop-like row on value 11', () => {
-  it('loads: every consumer is made from it, and its answers are the row\'s', () => {
-    expect(ROLE_TRAITS[P]).toBe(PROP_ROW);
+describe('the prop role, value 11 of the role field', () => {
+  it('is the record\'s twelfth role, and every consumer answers from its row', () => {
+    expect([P, VOXEL_ROLE_COUNT]).toEqual([11, 12]);
+    expect(ROLE_TRAITS[P]).toEqual({ name: 'prop', nearBody: false, farBody: true, stopsLight: true, blocksWalkers: 'whole', collides: 'whole', regions: false, medium: 'none', shape: 'cover', portal: false, frame: false, mip: 'far', mipRank: 10 });
     expect([OPEN_ROLE[P], FAR_OPEN_ROLE[P], FAR_BODY_ROLE[P]]).toEqual([1, 0, 1]);
     expect([roleStopsLight(P), roleBlocksAt(P, true), roleBlocksAt(P, false), roleClosesRegions(P), isCoverRole(P), isFarBodyRole(P)]).toEqual([true, true, false, false, true, true]);
     expect([...MIP_FAR_ROLES]).toEqual([P]);
@@ -249,7 +262,7 @@ describe('a test-only table with a prop-like row on value 11', () => {
       const v = recordValue(3, r, SHAPE_FULL, 0);
       const fill = t.shape === 'fill';
       for (const rules of [PLACEHOLDER_RULES, EDGE_RULES]) {
-        const at = `${rules.id}: role ${r} (${t.name ?? (r === P ? 'test prop' : 'unassigned')})`;
+        const at = `${rules.id}: role ${r} (${t.name ?? 'unassigned'})`;
         const nearD = derive(one(v), rules, 0);
         const near = cellOutputs(nearD, 8, 8, 8);
         const cover = t.shape === 'cover';
@@ -279,6 +292,188 @@ describe('a test-only table with a prop-like row on value 11', () => {
       })();
       const want = t.nearBody ? (t.shape === 'fill' ? ASSEMBLY_CLASS.ground : ASSEMBLY_CLASS.wall) : t.medium === 'liquid' ? ASSEMBLY_CLASS.liquid : t.shape === 'cover' ? ASSEMBLY_CLASS.prop : ASSEMBLY_CLASS.empty;
       expect(k, `placeholder class of role ${r}`).toBe(want);
+    }
+  });
+});
+
+describe('a prop value in the record', () => {
+  it('is held at every coverage with no wetness and refused with wetness or a reserved bit, through the checks, the chunk codec and a stroke', () => {
+    for (let c = 1; c <= SHAPE_FULL; c++) {
+      expect(() => checkRecordValue(recordValue(40, P, c, 0))).not.toThrow();
+      expect(() => checkVoxel({ material: 40, role: P, shape: c, wetness: 0 })).not.toThrow();
+    }
+    expect(() => checkRecordValue(recordValue(40, P, 9, 1))).toThrow(/a prop with wetness/);
+    expect(() => checkVoxel({ material: 40, role: P, shape: 9, wetness: 4 })).toThrow(/a prop holds no wetness/);
+    expect(() => checkRecordValue((recordValue(40, P, 9, 0) | (1 << 23)) >>> 0)).toThrow(/reserved bits/);
+    expect([heldWetness(P, 6), heldWetness(R.terrain, 6)]).toEqual([0, 6]);
+    expect(() => canonicalEditCommand({ v: 2, grid: 0, kind: 'set', cells: [1, 1, 1], voxel: { material: 40, role: P, shape: 9, wetness: 2 } })).toThrow(EditCommandError);
+    const grid = chunkGrid(E);
+    const d = createDenseChunk(grid);
+    for (let x = 0; x < E; x++) for (let z = 0; z < E; z++) for (let y = 0; y < 4; y++) {
+      const i = localIndex(grid, x, y, z);
+      d.material[i] = 40 + ((x + z) & 3);
+      d.role[i] = P;
+      d.shape[i] = 1 + ((x * 5 + y * 3 + z) % 15);
+    }
+    const back = decodeDenseChunk(grid, encodeDenseChunk(grid, d), createDenseChunk(grid));
+    for (const plane of ['material', 'role', 'shape', 'wetness'] as const) expect(Buffer.from(back[plane].buffer).equals(Buffer.from(d[plane].buffer)), plane).toBe(true);
+  });
+});
+
+describe('the prop overlay composed over the base cells', () => {
+  const ground = recordValue(MAT.grass, R.terrain, SHAPE_FULL, 3);
+  const thinGround = recordValue(MAT.grass, R.terrain, 4, 0);
+  const wall = recordValue(2, R.wall, 9, 0);
+  const opening = recordValue(2, R.opening, 0, 0);
+  const water = recordValue(9, R.liquid, 12, 0);
+  const mist = recordValue(8, R.gas, 6, 0);
+  const trunk = recordValue(40, P, SHAPE_FULL, 0);
+  const leaves = recordValue(41, P, 5, 0);
+
+  it('gives a prop the cells of air, a liquid and a gas, and keeps a body\'s or an opening\'s', () => {
+    for (const prop of [trunk, leaves]) {
+      expect(composePropValue(0, prop)).toBe(prop);
+      expect(composePropValue(water, prop)).toBe(prop);
+      expect(composePropValue(mist, prop)).toBe(prop);
+      for (const body of [ground, thinGround, wall, opening]) expect(composePropValue(body, prop), `${body} under ${prop}`).toBe(body);
+    }
+    // Nothing stamped: the base as it is.
+    for (const base of [0, ground, water, mist, trunk]) expect(composePropValue(base, 0)).toBe(base);
+  });
+
+  it('keeps a whole prop over a partial one, else the higher coverage, then the lower material, in either order', () => {
+    const cases: Array<[number, number, number]> = [
+      [trunk, leaves, trunk],
+      [recordValue(50, P, SHAPE_FULL, 0), recordValue(40, P, 14, 0), recordValue(50, P, SHAPE_FULL, 0)],
+      [recordValue(40, P, 6, 0), recordValue(41, P, 9, 0), recordValue(41, P, 9, 0)],
+      [recordValue(44, P, 7, 0), recordValue(43, P, 7, 0), recordValue(43, P, 7, 0)],
+      [recordValue(44, P, SHAPE_FULL, 0), recordValue(43, P, SHAPE_FULL, 0), recordValue(43, P, SHAPE_FULL, 0)],
+    ];
+    for (const [a, b, want] of cases) {
+      expect(strongerProp(a, b), `${a} with ${b}`).toBe(want);
+      expect(strongerProp(b, a), `${b} with ${a}`).toBe(want);
+      // A base cell that is a prop (a flattened export) meets the overlay's by the same rule.
+      expect(composePropValue(a, b)).toBe(want);
+      expect(composePropValue(b, a)).toBe(want);
+    }
+    expect([strongerProp(0, leaves), strongerProp(leaves, 0)]).toEqual([leaves, leaves]);
+  });
+
+  it('holds only air and prop values in an overlay', () => {
+    expect([0, trunk, leaves].every(isPropOverlayValue)).toBe(true);
+    expect([ground, wall, opening, water, mist].some(isPropOverlayValue)).toBe(false);
+  });
+});
+
+describe('a stand of props in the test town', () => {
+  const grid = chunkGrid(32);
+  const C = grid.edge;
+  const TRUNK = 200;
+  const LEAVES = 201;
+  const CROWN = 9;
+  /** The town's 128 m, and the same with a stand of props composed over its open cells. */
+  const town = (): PaletteStore => {
+    const s = createWorldStore(grid);
+    loadAreaCached(townWorld({ footprint: 128 }).grids[0]!, s, 0, 0, 128, 128);
+    return s;
+  };
+  const clean = town();
+  const stood = town();
+  const whole = new Set<string>();
+  const part = new Set<string>();
+  const touched = new Set<string>();
+  const cell = { material: 0, role: 0, shape: 0, wetness: 0 };
+  const valueAt = (s: PaletteStore, x: number, y: number, z: number): number => {
+    s.voxelAt(x, y, z, cell);
+    return cell.material === 0 ? 0 : recordValue(cell.material, cell.role, cell.shape, cell.wetness);
+  };
+  /** A prop value composed over the cell there, as a reader composes the overlay. */
+  let kept = 0;
+  const stamp = (x: number, y: number, z: number, prop: number): void => {
+    const before = valueAt(stood, x, y, z);
+    const now = composePropValue(before, prop);
+    if (now === before) {
+      kept++;
+      return;
+    }
+    stood.setVoxel(x, y, z, readValue(now, { material: 0, role: 0, shape: 0, wetness: 0 }));
+    (valueShape(prop) === SHAPE_FULL ? whole : part).add(key(x, y, z));
+    touched.add(key(x >> 5, y >> 5, z >> 5));
+  };
+  // Nine trees on a 6 m grid over the town's open ground: a trunk six cells tall, a dense crown five cells a side and
+  // three deep (coverage 9: light passes 6/15 of each cell, and it is held far).
+  const tops: Array<[number, number, number]> = [];
+  for (let tx = 0; tx < 3; tx++) for (let tz = 0; tz < 3; tz++) {
+    const x = 70 + tx * 12;
+    const z = 70 + tz * 12;
+    let y = 63;
+    while (y > -32 && valueAt(clean, x, y, z) === 0) y--;
+    if (valueRole(valueAt(clean, x, y, z)) !== R.terrain) continue;
+    tops.push([x, y + 6, z]);
+    for (let k = 1; k <= 6; k++) stamp(x, y + k, z, recordValue(TRUNK, P, SHAPE_FULL, 0));
+    for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) for (let dy = 7; dy <= 9; dy++) stamp(x + dx, y + dy, z + dz, recordValue(LEAVES, P, CROWN, 0));
+  }
+
+  it('stands: whole trunks and partly covered crowns, written only into open cells', () => {
+    expect(tops.length, 'trees standing on ground').toBeGreaterThanOrEqual(6);
+    expect(whole.size + part.size + kept).toBe(tops.length * 81);
+    expect(whole.size).toBeGreaterThan(tops.length * 5);
+    expect(part.size).toBeGreaterThan(tops.length * 60);
+    for (const w of [...whole, ...part]) {
+      const [x, y, z] = w.split(',').map(Number) as [number, number, number];
+      const v = valueAt(clean, x, y, z);
+      expect(v === 0 || isMediumRole(valueRole(v)), `cell ${w} was open`).toBe(true);
+    }
+  });
+
+  it('derives no mesh face in a prop cell, a collision box and a walk block where whole, light by coverage, and the open regions and sky columns as without it', () => {
+    const chunks = new Set<string>();
+    for (const k of touched) {
+      const [cx, cy, cz] = k.split(',').map(Number) as [number, number, number];
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) chunks.add(key(cx + dx, cy + dy, cz + dz));
+    }
+    let checked = 0;
+    for (const k of chunks) {
+      const [cx, cy, cz] = k.split(',').map(Number) as [number, number, number];
+      const a = deriveFromStore(clean, cx, cy, cz, WORLD_RULES);
+      const b = deriveFromStore(stood, cx, cy, cz, WORLD_RULES);
+      // What is drawn and what is open (the mesh, the pieces, the occupancy, the regions and their sky columns, the
+      // near shader data) is the town's without the stand, byte for byte.
+      expect([b.ground, b.base, b.instances, b.occupancy, b.regions, b.shader], `chunk ${k}: drawn and open parts`).toEqual([a.ground, a.base, a.instances, a.occupancy, a.regions, a.shader]);
+      for (const set of [whole, part]) for (const w of set) {
+        const [x, y, z] = w.split(',').map(Number) as [number, number, number];
+        if (x >> 5 !== cx || y >> 5 !== cy || z >> 5 !== cz) continue;
+        const o = cellOutputs(b, x - cx * C, y - cy * C, z - cz * C);
+        const at = `cell ${w}`;
+        expect(o.baseFaces, `${at} faces`).toBe(0);
+        expect(o.renderSolid, `${at} render solid`).toBe(false);
+        expect(o.collision, `${at} collision`).toBe(set === whole ? 'full' : 'none');
+        expect(o.navBlocks, `${at} walk block`).toBe(set === whole);
+        expect(o.light, `${at} light`).toBe(set === whole ? DENSITY_FULL : shapeDensity(CROWN));
+        checked++;
+      }
+    }
+    expect(checked).toBe(whole.size + part.size);
+    // A walker stands on top of a trunk (a crown cell over it is open to walkers).
+    for (const [x, y, z] of tops) {
+      const [cx, cy, cz] = [x >> 5, (y + 1) >> 5, z >> 5];
+      expect(cellOutputs(deriveFromStore(stood, cx, cy, cz, WORLD_RULES), x - cx * C, y + 1 - cy * C, z - cz * C).standable, `stands on the trunk at ${x},${y},${z}`).toBe(true);
+    }
+  });
+
+  it('builds the far faces of the stand in its material ids', () => {
+    // A 2 m node's bricks over the stand, read from the cells four times finer (the far cache's finest level).
+    for (const scale of [2, 4]) {
+      const level = Math.log2(scale);
+      const span = C << level;
+      const [x0, , z0] = tops[0]!;
+      const node: [number, number, number] = [Math.floor(x0 / span), Math.floor(tops[0]![1] / span), Math.floor(z0 / span)];
+      const a = farBricksFromFaces(grid, clean, node, scale);
+      const b = farBricksFromFaces(grid, stood, node, scale);
+      const looks = (bricks: { readonly looks: Uint16Array }): Set<number> => new Set([...bricks.looks].map((w) => w & 0xfff));
+      expect(looks(a).has(LEAVES), `×${scale}: no crown without the stand`).toBe(false);
+      expect(looks(b).has(LEAVES), `×${scale}: the crowns' material`).toBe(true);
+      expect(Buffer.from(b.samples.buffer).equals(Buffer.from(a.samples.buffer)), `×${scale}: the field moved`).toBe(false);
     }
   });
 });

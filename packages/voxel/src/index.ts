@@ -100,6 +100,7 @@ export {
   type VoxelRecord,
 } from './record';
 export * from './role-traits';
+export { checkPropOverlayValue, composePropValue, isPropOverlayValue, strongerProp } from './prop-overlay';
 export {
   clearDenseChunk,
   copyDenseChunk,
