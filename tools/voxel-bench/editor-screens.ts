@@ -15,7 +15,9 @@
  * world mode's Rules rail reads a point of that meadow (kept beside it in the raw folder). Each of those three
  * opens the editor anew, in a browser context of its own, so its view is the same whichever screens were taken
  * before it: F keeps the view's distance, and on a page the earlier screens had backed away on, the Fill rail's
- * hollows stood too small for the pointer to find their floors. The voxel world
+ * hollows stood too small for the pointer to find their floors. After them, a cut-away house: a flight of stairs
+ * drawn in the house's structure mode with the real pointer, then the ground-floor room under the Cut-away preview
+ * with a box standing in it as its subject (its Regions view beside it in the raw folder). The voxel world
  * page and Play are taken on staging's 8 km town (what the world pictures show), which they only read; the world map
  * after them on the same town (world-map-screen.ts), whose marker objects and strokes its undo takes out.
  *
@@ -23,9 +25,9 @@
  * the page's `settle`, Play's streaming counts and light volume), never a fixed sleep; a screen that does not settle
  * within its timeout is saved but reported "did not settle: <what>".
  */
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
-import { chunkGrid, createWorldStore, VOXEL_ROLE } from '@thirdlight/voxel';
+import { chunkGrid, createWorldStore, VOXEL_ROLE, VOXEL_SIZE_M } from '@thirdlight/voxel';
 import { VOXEL_WORLDS_FOLDER, writeVoxelWorld } from '@thirdlight/workspace';
 import { voxelStrokeCommand, type VoxelStroke } from '../../packages/editor/src/session/voxel-brush';
 import { startBackend, type E2EBackend } from '../../tests/e2e/backend';
@@ -829,6 +831,7 @@ export async function yardScreens(browser: Browser, want: readonly ScreenName[],
     }
     if (want.includes('fog-body')) out.set('fog-body', await fogBodyScreen(await open(), be, ids, idOf('fog-body'), files('fog-body'), facts));
     if (want.includes('large-plants')) out.set('large-plants', await largePlantsScreen(await open(), be, want.includes('dressing-card'), idOf('large-plants'), files('large-plants'), facts));
+    if (want.includes('cutaway')) out.set('cutaway', await cutawayScreen(await open(), be, ids, idOf('cutaway'), files('cutaway'), facts));
     await (context as BrowserContext | null)?.close();
   } finally {
     await be.stop();
@@ -1090,4 +1093,150 @@ export async function stagingScreens(browser: Browser, want: readonly ScreenName
     await context.close();
   }
   return out;
+}
+
+/** The cut-away screen's subject: a box of a person's size standing in the house's ground-floor room (feet on its floor). */
+const VISITOR = Object.freeze({ size: [0.6, 1.8, 0.6] as const, color: '#2050f0' });
+
+type StructureStamp = { tool?: string; navigate?: boolean; last?: Record<string, unknown> | null; stairs?: { storey: number; selected: string | null; hover: { cell: number[]; at: number[] } | null; ghost: { stair: Record<string, unknown>; problem: string | null } | null } };
+const structureStamp = async (page: Page): Promise<StructureStamp | null> => JSON.parse((await page.locator('canvas.tl-viewport').getAttribute('data-structure-tool')) ?? 'null') as StructureStamp | null;
+
+/** Client px of a world point through the Scene view's view-projection (null: behind the camera or not stamped yet). */
+async function worldPx(page: Page, p: readonly [number, number, number]): Promise<ViewPoint | null> {
+  const view = page.locator('canvas.tl-viewport');
+  const m = JSON.parse((await view.getAttribute('data-view-proj')) ?? 'null') as number[] | null;
+  const box = await view.boundingBox();
+  if (m === null || box === null) return null;
+  const w = m[3]! * p[0] + m[7]! * p[1] + m[11]! * p[2] + m[15]!;
+  if (w <= 0) return null;
+  const x = (m[0]! * p[0] + m[4]! * p[1] + m[8]! * p[2] + m[12]!) / w;
+  const y = (m[1]! * p[0] + m[5]! * p[1] + m[9]! * p[2] + m[13]!) / w;
+  return { x: Math.round(box.x + ((x + 1) / 2) * box.width), y: Math.round(box.y + ((1 - y) / 2) * box.height) };
+}
+
+/** A View menu entry clicked with the real pointer (`sub`: the submenu it is in); the entry's label as it read. */
+async function viewMenu(page: Page, label: RegExp, sub?: string): Promise<string | null> {
+  const bar = page.getByRole('menubar');
+  await bar.getByRole('menuitem', { name: 'View', exact: true }).click();
+  if (sub !== undefined) await bar.getByRole('menuitem', { name: sub, exact: true }).hover();
+  const item = bar.getByRole('menuitem', { name: label });
+  const text = await item.first().getAttribute('aria-label').catch(() => null);
+  await item.first().click();
+  return text;
+}
+
+/**
+ * The flight drawn with the real pointer on the house's Stairs tool, on the ground floor: pressed over the foot's cell,
+ * dragged to the head's, released. What the tool said at each step and what its gesture sent are told, never asserted.
+ */
+async function stairsDrag(page: Page, mode: Locator, house: { position: number[]; def: { footprint: { points: number[][] }[]; storeyHeight: number } }, dragFile: string): Promise<Record<string, unknown>> {
+  const rail = mode.getByRole('tab', { name: /^Stairs/ });
+  const tile = toolTile(mode, 'Draw');
+  const armed = await until(page, async () => {
+    if ((await rail.getAttribute('aria-selected')) !== 'true') {
+      await rail.click();
+      return 'the Stairs rail not shown';
+    }
+    if ((await tile.getAttribute('aria-pressed')) !== 'true') {
+      await tile.click();
+      return 'the Draw tool not armed';
+    }
+    const st = await structureStamp(page);
+    return st?.tool === 'stairs' && st.navigate === false && st.stairs !== undefined ? sceneSettled(page) : 'the Stairs tool not armed in the Scene view';
+  }, 30_000);
+  if (!armed.ok) return { dragged: false, why: armed.what };
+  const pts = house.def.footprint[0]!.points;
+  const minX = Math.min(...pts.map((q) => q[0]!));
+  const minZ = Math.min(...pts.map((q) => q[1]!));
+  // Three cells in from the footprint's corner (the wall is its edge cell), climbing five cells toward +x.
+  const foot = [minX + 3, minZ + 3] as const;
+  const head = [foot[0] + 5, foot[1]] as const;
+  const floorY = house.position[1]! + VOXEL_SIZE_M;
+  const at = (c: readonly [number, number]): [number, number, number] => [house.position[0]! + (c[0] + 0.5) * VOXEL_SIZE_M, floorY, house.position[2]! + (c[1] + 0.5) * VOXEL_SIZE_M];
+  const from = await worldPx(page, at(foot));
+  const to = await worldPx(page, at(head));
+  if (from === null || to === null) return { dragged: false, why: 'the foot or the head is not in front of the camera', foot, head };
+  await page.mouse.move(from.x - 4, from.y);
+  await page.mouse.move(from.x, from.y);
+  await until(page, async () => ((await structureStamp(page))?.stairs?.hover?.at?.[0] === from.x ? null : 'the tool has not read the pointer'), 3000);
+  const pressCell = (await structureStamp(page))?.stairs?.hover?.cell ?? null;
+  await page.mouse.down();
+  for (let i = 1; i <= 12; i++) {
+    await page.mouse.move(from.x + ((to.x - from.x) * i) / 12, from.y + ((to.y - from.y) * i) / 12);
+    await page.waitForTimeout(40);
+  }
+  const before = await structureStamp(page);
+  const ghost = before?.stairs?.ghost ?? null;
+  const releaseCell = before?.stairs?.hover?.cell ?? null;
+  // The ghost under the real pointer before the release (kept in the raw folder).
+  await page.screenshot({ path: dragFile }).catch(() => undefined);
+  await page.mouse.up();
+  const answered = await until(page, async () => {
+    const last = (await structureStamp(page))?.last ?? null;
+    return last !== null && last['gesture'] === 'stair' && last['ok'] != null ? null : 'the flight\'s setComponent not answered';
+  }, 30_000);
+  const last = (await structureStamp(page))?.last ?? null;
+  const status = await page.locator('.tl-hints__text').first().textContent().catch(() => null);
+  return { dragged: true, foot, head, from, to, pressCell, releaseCell, ghostWhileDragging: ghost, answered: answered.ok, last, status: status?.slice(0, 300) ?? null };
+}
+
+type SeeThroughStamp = { enabled: boolean; armed: boolean; cutAway?: boolean; subjects: { id: string; fade: number; inRoom?: boolean; cuts?: { min: number[]; max: number[]; fade: number }[] }[] };
+const seeThroughStamp = async (page: Page): Promise<SeeThroughStamp | null> => JSON.parse((await page.locator('canvas.tl-viewport').getAttribute('data-see-through')) ?? 'null') as SeeThroughStamp | null;
+
+/**
+ * The cut-away screen, last on the yard on a page of its own: a box of a person's size laid in the house's ground-floor
+ * room by a command; the house framed and its structure mode opened, a flight of stairs drawn with the real pointer on
+ * the Stairs tool; the mode closed, the box selected and the View menu's Cut-away preview switched on with the real
+ * pointer: the room seen with the storey above it left out round the box. Then the menu's Voxels → Regions, kept in
+ * the raw folder as `screen-voxel-regions.png`. The facts hold the drag's command and answer, the stairs as stored and
+ * the cut boxes the view holds.
+ */
+async function cutawayScreen(page: Page, be: E2EBackend, ids: Record<string, string>, id: string, file: string, facts: (screen: string, extra?: Record<string, unknown>) => Record<string, unknown>): Promise<PictureResult> {
+  const raw = dirname(file);
+  const query = async (entityId: string): Promise<Record<string, unknown> | null> => ((await be.command({ op: 'queryEntity', projectId: be.projectId, args: { entityId } }))['entity'] as { components?: Record<string, unknown> } | undefined)?.components ?? null;
+  const stored = await query(ids['house']!);
+  const position = ((stored?.['transform'] as { position?: number[] } | undefined)?.position ?? [0, 0, 0]).slice(0, 3);
+  const def = stored?.['voxelStructure'] as { footprint: { points: number[][] }[]; storeyHeight: number } | undefined;
+  if (def === undefined) throw new Error('the house has no structure');
+  // The room's middle, its feet on the ground floor (the slab's top, a cell over the house's origin).
+  const pts = def.footprint[0]!.points;
+  const mid = [0, 1].map((k) => (Math.min(...pts.map((q) => q[k]!)) + Math.max(...pts.map((q) => q[k]!))) / 2);
+  const visitorAt = [position[0]! + mid[0]! * VOXEL_SIZE_M, position[1]! + VOXEL_SIZE_M + VISITOR.size[1] / 2, position[2]! + mid[1]! * VOXEL_SIZE_M];
+  const visitor = String((await mustCommand(be, 'createEntity', { sceneId: 'scene-main', parentId: null, kind: 'box', name: 'Visitor', transform: { position: visitorAt }, box: { size: [...VISITOR.size], material: { color: VISITOR.color } } }, { clientId: 'pictures' }))['createdId']);
+  await until(page, async () => ((await page.locator(`.tl-hierarchy__list li[data-entity-id="${visitor}"]`).count()) > 0 ? null : 'the box not in the Hierarchy'), 30_000);
+  await select(page, ids['house']!);
+  await frame(page, 2);
+  await page.locator('[data-tl-inspector]').getByRole('button', { name: 'Edit structure', exact: true }).click();
+  const mode = page.getByRole('region', { name: 'edit mode', exact: true });
+  const opened = await until(page, async () => ((await mode.getAttribute('data-edit-mode')) === 'structure' ? sceneSettled(page) : 'structure mode not open'));
+  const drag = opened.ok ? await stairsDrag(page, mode, { position, def }, join(raw, 'screen-stairs-drag.png')) : { dragged: false, why: opened.what };
+  const stairsStored = async (): Promise<unknown> => ((await query(ids['house']!))?.['voxelStructure'] as { stairs?: unknown } | undefined)?.stairs ?? null;
+  await until(page, async () => (Array.isArray(await stairsStored()) && ((await stairsStored()) as unknown[]).length > 0 ? sceneSettled(page) : 'no flight stored'), 30_000);
+  const stairs = await stairsStored();
+  await mode.getByRole('button', { name: /^Done/ }).click().catch(() => undefined);
+  await select(page, visitor);
+  const cutLabel = await viewMenu(page, /^Cut-away preview: off/).catch((e: unknown) => `could not switch: ${String(e).slice(0, 200)}`);
+  const cut = await until(page, async () => {
+    const st = await seeThroughStamp(page);
+    if (st?.cutAway !== true) return 'the Cut-away preview not on';
+    const sub = st.subjects.find((x) => x.id === visitor);
+    if (sub === undefined) return 'the box not the preview\'s subject';
+    if (sub.inRoom !== true) return 'the box not in a room';
+    if ((sub.cuts?.length ?? 0) === 0 || sub.cuts!.some((c) => c.fade < 1)) return 'the cut not eased in';
+    return sceneSettled(page);
+  }, 60_000);
+  const seeThrough = await seeThroughStamp(page);
+  const shot = await shoot(page, file, cut, facts('cutaway', { visitor: { id: visitor, at: visitorAt, size: VISITOR.size }, stairsDrag: drag, stairsStored: stairs, cutAwayMenu: cutLabel, seeThrough }), id, 'the flight drawn and stored, the mode closed, the box in the ground-floor room selected, the Cut-away preview\'s cut eased in, the Scene view settled');
+  // The Regions view of the same, kept beside it.
+  const regionsLabel = await viewMenu(page, /^Regions: off/, 'Voxels').catch((e: unknown) => `could not switch: ${String(e).slice(0, 200)}`);
+  const regions = await until(page, async () => {
+    const v = JSON.parse((await page.locator('canvas.tl-viewport').getAttribute('data-voxel-views')) ?? 'null') as { on?: { regions?: boolean }; worlds?: Record<string, { regions?: { faces: number } }> } | null;
+    if (v?.on?.regions !== true) return 'the Regions view not on';
+    if ((v.worlds?.[YARD]?.regions?.faces ?? 0) === 0) return 'no region face drawn';
+    return sceneSettled(page);
+  }, 60_000);
+  await page.screenshot({ path: join(raw, 'screen-voxel-regions.png') });
+  const f = shot.facts as Record<string, unknown>;
+  f['regions'] = { menu: regionsLabel, settled: regions.ok ? `after ${regions.s} s` : `did not settle: ${regions.what}`, drawn: JSON.parse((await page.locator('canvas.tl-viewport').getAttribute('data-voxel-views')) ?? 'null') as unknown, file: join(raw, 'screen-voxel-regions.png') };
+  return shot;
 }

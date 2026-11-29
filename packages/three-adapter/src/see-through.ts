@@ -642,7 +642,7 @@ export interface SeeThroughDiagnostics {
   /** Whether the view's renderer builds the mask. */
   readonly armed: boolean;
   /** The subjects in its slots, how far each has faded in (0 … 1, before the max fade) and its occluder boxes (found, fading out too). */
-  readonly subjects: readonly { readonly id: string; readonly slot: number; readonly fade: number; readonly occluders: number }[];
+  readonly subjects: readonly { readonly id: string; readonly slot: number; readonly fade: number; readonly occluders: number; readonly inRoom?: true; readonly cuts?: readonly { readonly min: readonly number[]; readonly max: readonly number[]; readonly fade: number }[] }[];
   /** Subjects asked for past the array size, last frame (the farthest left out). */
   readonly leftOut: number;
   /** Main-thread milliseconds the occluder search took last frame (0: nothing moved). */
@@ -924,9 +924,13 @@ export class SeeThroughView implements SeeThroughControl {
   }
 
   diagnostics(): SeeThroughDiagnostics {
-    const subjects: { id: string; slot: number; fade: number; occluders: number }[] = [];
+    const subjects: SeeThroughDiagnostics['subjects'][number][] = [];
+    const r3 = (v: THREE.Vector3): number[] => [v.x, v.y, v.z].map((x) => Math.round(x * 1000) / 1000);
     this.slots.forEach((sl, i) => {
-      if (sl !== null) subjects.push({ id: sl.id, slot: i, fade: sl.fade, occluders: sl.boxes.size });
+      if (sl === null) return;
+      // A subject's room and its cut-away boxes only where it has them (what a bench reads of a cut).
+      const cuts = sl.cutFade > 0 ? sl.cuts.slice(0, SEE_THROUGH_OCCLUDERS).map((b) => ({ min: r3(b.min), max: r3(b.max), fade: Math.round(sl.cutFade * 100) / 100 })) : [];
+      subjects.push({ id: sl.id, slot: i, fade: sl.fade, occluders: sl.boxes.size, ...(sl.room !== null ? { inRoom: true as const } : {}), ...(cuts.length > 0 ? { cuts } : {}) });
     });
     return { enabled: this.s.enabled, armed: this.armed !== null, subjects, leftOut: this.leftOut, searchMs: this.searchMs };
   }
