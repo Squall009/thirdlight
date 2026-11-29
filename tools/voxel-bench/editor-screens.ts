@@ -45,7 +45,7 @@ const POLL_MS = 250;
 const YARD = 'yard';
 /** The yard's half side in cells (0.5 m): 64 m across. */
 const YARD_HALF = 64;
-const YARD_MAT = { road: 21, dryGrass: 22, water: 30, mist: 31 } as const;
+const YARD_MAT = { road: 21, dryGrass: 22, woodland: 23, water: 30, mist: 31 } as const;
 
 type Results = Map<ScreenName, PictureResult>;
 type Wait = { ok: true; s: number } | { ok: false; what: string };
@@ -826,6 +826,7 @@ export async function yardScreens(browser: Browser, want: readonly ScreenName[],
       f['rules'] = await rulesRead(page, ids['yard']!, files('dressing-card').replace(/\.png$/, '-rules.png')).catch((e: unknown) => ({ read: false, why: String(e).slice(0, 300) }));
     }
     if (want.includes('fog-body')) out.set('fog-body', await fogBodyScreen(await open(), be, ids, idOf('fog-body'), files('fog-body'), facts));
+    if (want.includes('large-plants')) out.set('large-plants', await largePlantsScreen(await open(), be, want.includes('dressing-card'), idOf('large-plants'), files('large-plants'), facts));
     await (context as BrowserContext | null)?.close();
   } finally {
     await be.stop();
@@ -860,6 +861,139 @@ async function fogBodyScreen(page: Page, be: E2EBackend, ids: Record<string, str
   const gasDrawn = (await sceneVoxels(page))?.worlds[YARD]?.gas ?? null;
   const wait: Wait = !opened.ok ? opened : w;
   return shoot(page, file, wait, facts('fog-body', { fogBody: drag, stored: stored === null ? null : { transform: stored['transform'] ?? null, fogBody: stored['fogBody'] ?? null }, gasDrawn, revisionBefore: before, revisionAfter: await revision() }), id, 'the fog body laid by a drag on the Fill rail, the mode closed, the body selected with its Inspector section, the Scene view settled');
+}
+
+/** The stand's patch of the yard (cells; the ground's top row is y = -1): open grass north of the house, clear of the hollows. */
+const STAND = Object.freeze({ x0: 0, x1: 31, z0: 30, z1: 57 });
+
+type RoutePlant = { at: number[]; dressing: string; species: number };
+type RouteTile = { tile: number[]; plants: RoutePlant[]; ids?: string[]; erased?: { id: string }[] };
+
+/** The yard's plants as the editor's route answers them: each with its name. */
+async function yardPlants(be: E2EBackend): Promise<Array<RoutePlant & { id: string }>> {
+  const r = await fetch(`${be.origin}/api/v1/projects/${be.projectId}/voxels/${YARD}/plants`, { headers: { authorization: `Bearer ${be.token}` } });
+  const j = (await r.json().catch(() => ({}))) as { tiles?: RouteTile[] };
+  return (j.tiles ?? []).flatMap((t) => t.plants.map((q, i) => ({ ...q, id: t.ids?.[i] ?? '' })));
+}
+
+/**
+ * The large plants' screen, after the yard's others on a page of its own: the Basic Kit's Woodland named by a ground
+ * material and a patch of the yard painted with it (the commands the editor sends), so the large set grows a stand
+ * there; the view framed on it and the material's Dressing card beside it with its tree species open. After the
+ * picture, with the real pointer on the world mode's Plants rail: one plant picked and deleted (the Delete key), one
+ * pressed and dragged a few metres over the ground; kept in the raw folder. What each did is told, never asserted.
+ */
+async function largePlantsScreen(page: Page, be: E2EBackend, kitAdded: boolean, id: string, file: string, facts: (screen: string, extra?: Record<string, unknown>) => Record<string, unknown>): Promise<PictureResult> {
+  const cmd = (op: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => mustCommand(be, op, args, { clientId: 'pictures' });
+  // The Dressing card's screen adds the kit; taken without it, this one does.
+  const kit = kitAdded ? 'added before' : await yardMeadow(be).then(() => 'added here', (e: unknown) => `not added: ${String(e).slice(0, 200)}`);
+  await cmd('setMaterial', { material: { materialId: 'mat-woodland', name: 'Woodland ground', shader: 'standard', params: { color: '#4a6e33' }, textures: {}, voxel: { id: YARD_MAT.woodland, use: 'terrain', dressing: 'basic-woodland' } } });
+  const painted = await be.command({ op: 'editVoxels', projectId: be.projectId, args: { world: YARD, command: { v: 3, grid: 0, kind: 'fill', min: [STAND.x0, -1, STAND.z0], max: [STAND.x1, -1, STAND.z1], mode: 'paint', voxel: { material: YARD_MAT.woodland, wetness: 0 } } } });
+  const grown = await yardPlants(be);
+  const view = await mustCommand(be, 'createEntity', { sceneId: 'scene-main', parentId: null, kind: 'group', name: 'Stand view', transform: { position: [((STAND.x0 + STAND.x1) / 4), 0, ((STAND.z0 + STAND.z1) / 4)] } }, { clientId: 'pictures' }).then((x) => String(x['createdId']), () => null);
+  if (view !== null) {
+    await select(page, view);
+    await frame(page, 3);
+  }
+  await page.locator('.tl-dock--bottom > [role=tablist] [role=tab]', { hasText: 'Project' }).click().catch(() => undefined);
+  await page.getByLabel('search the project', { exact: true }).fill('t:material Woodland');
+  const tile = page.locator('li[data-item-kind="material"][data-item-id="mat-woodland"]');
+  const card = page.locator('[aria-label="dressing card"]');
+  const shown = await until(page, async () => {
+    if ((await card.count()) === 0) {
+      if ((await tile.count()) === 0) return 'the woodland material not listed in the Project window';
+      await tile.first().click();
+      return 'the material\'s Inspector not showing its Dressing card';
+    }
+    return (await card.getAttribute('data-dressing')) === 'basic-woodland' ? null : 'the card not on the Woodland';
+  }, 30_000);
+  // The tree's entry opened: its class (large), density, spacing to 100 m, size range and conditions.
+  const fields = card.getByRole('button', { name: 'species 2 fields', exact: true });
+  if (shown.ok && (await fields.getAttribute('aria-expanded').catch(() => null)) !== 'true') await fields.click().catch(() => undefined);
+  await card.scrollIntoViewIfNeeded().catch(() => undefined);
+  const w = await until(page, async () => ((await card.getByLabel('species 2 class', { exact: true }).count()) === 0 ? 'the tree\'s fields not open on the card' : sceneSettled(page)), 60_000);
+  const wait: Wait = !shown.ok ? shown : w;
+  const shot = await shoot(page, file, wait, facts('large-plants', { kit, paint: { ok: painted['ok'] ?? null, cells: (STAND.x1 - STAND.x0 + 1) * (STAND.z1 - STAND.z0 + 1) }, plants: grown.map((q) => ({ id: q.id, species: q.species, at: q.at })), card: { dressing: await card.getAttribute('data-dressing').catch(() => null), species: await card.locator('[data-species]').count().catch(() => 0) } }), id, 'the Woodland grown on the painted patch, the Dressing card open on its tree species, the Scene view settled');
+  const f = shot.facts as Record<string, unknown>;
+  f['plantsRail'] = await plantsRail(page, be, grown, file.replace(/\.png$/, '-edited.png')).catch((e: unknown) => ({ driven: false, why: String(e).slice(0, 300) }));
+  return shot;
+}
+
+/** What the Plants rail's gesture publishes on the view (`data-voxel-brush`'s `plants`). */
+const plantsStamp = async (page: Page): Promise<{ picked: { id: string; erased: boolean; moved: boolean; at: number[] } | null; dragging: number[] | null } | null> => ((await brushStamp(page)) as unknown as { plants?: { picked: { id: string; erased: boolean; moved: boolean; at: number[] } | null; dragging: number[] | null } } | null)?.plants ?? null;
+
+/**
+ * The world mode's Plants rail with the real pointer on the stand: the Pick tool armed, one plant found under the
+ * pointer (the pick meets its trunk's cells or the ground under its crown), clicked and deleted with the Delete key;
+ * another pressed and dragged a few metres over the ground and released. A picture after both, into `file`.
+ */
+async function plantsRail(page: Page, be: E2EBackend, grown: Array<RoutePlant & { id: string }>, file: string): Promise<Record<string, unknown>> {
+  if (grown.length < 2) return { driven: false, why: `${grown.length} plants grown: two are needed` };
+  await page.locator('.tl-hierarchy__list li', { hasText: 'Yard' }).first().click();
+  await page.locator('[data-tl-inspector]').getByRole('button', { name: 'Edit world', exact: true }).click();
+  const mode = page.getByRole('region', { name: 'edit mode', exact: true });
+  const rail = mode.getByRole('tab', { name: /Plants/ });
+  const pick = toolTile(mode, 'Pick');
+  const armed = await until(page, async () => {
+    if ((await mode.getAttribute('data-edit-mode')) !== 'world') return 'world mode not open';
+    if ((await rail.getAttribute('aria-selected')) !== 'true') {
+      await rail.click();
+      return 'the Plants rail not shown';
+    }
+    if ((await pick.getAttribute('aria-pressed')) !== 'true') {
+      await pick.click();
+      return 'the Pick tool not armed';
+    }
+    return (await brushStamp(page))?.navigate === false ? sceneSettled(page) : 'the plants gesture not armed in the Scene view';
+  }, 30_000);
+  if (!armed.ok) return { driven: false, why: armed.what };
+  const cell = (q: RoutePlant): [number, number] => [Math.floor(q.at[0]! / 0.5), Math.floor(q.at[2]! / 0.5)];
+  const near = (c: readonly number[], q: RoutePlant, r: number): boolean => Math.max(Math.abs(c[0]! - cell(q)[0]), Math.abs(c[2]! - cell(q)[1])) <= r;
+  // Two plants, the nearest the view's middle first; the second's new place 3 to 5 m off it on open ground of the patch.
+  const [a, b] = grown;
+  const [pa, pb, to] = await pointsWhere(page, [
+    (c) => near(c, a!, 2),
+    (c) => near(c, b!, 2),
+    (c) => c[1] === -1 && !near(c, b!, 5) && near(c, b!, 10) && c[0]! >= STAND.x0 && c[0]! <= STAND.x1 && c[2]! >= STAND.z0 && c[2]! <= STAND.z1,
+  ]);
+  const out: Record<string, unknown> = { first: a!.id, second: b!.id, points: { first: pa, second: pb, to } };
+  if (pa != null) {
+    await page.mouse.move(pa.x - 3, pa.y);
+    await page.mouse.move(pa.x, pa.y);
+    await until(page, async () => ((await brushStamp(page))?.hover?.mine === true ? null : 'the pointer not over the world'), 3000);
+    await page.mouse.down();
+    await page.mouse.up();
+    const picked = await until(page, async () => ((await plantsStamp(page))?.picked != null ? null : 'no plant picked'), 4000);
+    const was = (await plantsStamp(page))?.picked ?? null;
+    if (picked.ok) await page.keyboard.press('Delete');
+    const erased = await until(page, async () => ((await plantsStamp(page))?.picked?.erased === true ? null : 'the pick not erased'), 15_000);
+    out['deleted'] = { picked: was, erased: erased.ok };
+  }
+  if (pb != null && to != null) {
+    await page.mouse.move(pb.x - 3, pb.y);
+    await page.mouse.move(pb.x, pb.y);
+    await until(page, async () => ((await brushStamp(page))?.hover?.mine === true ? null : 'the pointer not over the world'), 3000);
+    await page.mouse.down();
+    const took = await until(page, async () => ((await plantsStamp(page))?.dragging != null ? null : 'the press took no plant'), 4000);
+    const was = (await plantsStamp(page))?.picked ?? null;
+    for (let i = 1; i <= 16; i++) {
+      await page.mouse.move(pb.x + ((to.x - pb.x) * i) / 16, pb.y + ((to.y - pb.y) * i) / 16);
+      await page.waitForTimeout(40);
+    }
+    await page.mouse.up();
+    const moved = await until(page, async () => ((await plantsStamp(page))?.picked?.moved === true ? null : 'the plant not moved'), 15_000);
+    out['moved'] = { picked: was, took: took.ok, now: (await plantsStamp(page))?.picked ?? null, ok: moved.ok };
+  }
+  const after = await yardPlants(be);
+  out['plantsAfter'] = after.length;
+  out['erasedGone'] = !after.some((q) => q.id === a!.id);
+  out['movedTo'] = after.find((q) => q.id === b!.id)?.at ?? null;
+  const settled = await until(page, () => sceneSettled(page), 60_000);
+  await page.screenshot({ path: file });
+  out['file'] = file;
+  out['settled'] = settled.ok;
+  await mode.getByRole('button', { name: /^Done/ }).click().catch(() => undefined);
+  return out;
 }
 
 /** Staging's town: where its pictures look from (the town's middle, metres; cells are 0.5 m). */
