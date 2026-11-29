@@ -169,7 +169,7 @@ Each names its foundation (`voxel-engine.md` §6).
 |---|---|
 | 47c.0 | done 2026-11-29: three.js still 0.187.0 (nothing newer); VoxelWorlds 80 → 68, FarField 80 → 69, Viewport 113 → 108 (ratchet lowered), see-through.ts 1,686 → 1,659 lines, page main 399 → 393; new modules voxel-world-open, far-eye, far-read-cache, view-previews, see-through-room-shell, debug-overlays. Behaviour unchanged; check green (281 s). Results §9 |
 | 47c.1 | done 2026-11-29: `createVoxelWorld` (C1) on the one route via the undo line (workspace `voxel-world-create.ts`, a `world` line entry); empty or flat start, engine storage; undo removes the folder (`world_in_use` guard), redo same bytes; Inspector New world…; tool docs, `op.createVoxelWorld`, spec C1. 4 × 4 km flat: 256 files, 2.27 MB. No check of its own (47c.2's). Results §9 |
-| 47c.2 | not started |
+| 47c.2 | done 2026-11-29: `queryVoxels` (MCP `tl_content_query target="voxels"`): worlds listed; cells and surfaces at points (structure first, overlay composed, surface fields), top heights (cap 1,024), plants by tile; backend's open worlds, new module `voxel-world-query.ts`. Guide `guides/voxel-world-agent.md`, its 26 steps run as written over MCP. 47c.1+2 check green (287 s). Results §9 |
 | 47c.3 | not started |
 | 47c.4 | not started |
 | 47c.5 | not started |
@@ -262,6 +262,29 @@ Each names its foundation (`voxel-engine.md` §6).
      rectangle); New world… sits in every voxel world object's section and sets its `world` by one `setComponent`
      after the create (two commands; a refused create sends no second).
 
+- **2026-11-29 — 47c.2, defaults chosen, owner to confirm** (item agent):
+  1. **Where the read is served**: `queryVoxels` is one of the commands' query ops (the wire accepts it as every
+     query), answered by the backend beside the worlds it holds open (the command route hands it to the voxel routes,
+     as the voxel world ops; the workspace's own query path refuses it). The reads are a module of their own
+     (`workspace/src/voxel-world-query.ts`); `VoxelWorlds` keeps 68 members (its `worlds`, the open worlds, is read by
+     the module instead of a new member).
+  2. **A point's form**: `[x, y, z]` asks the cell there and the surface under it (the per-point form's snap: inside a
+     body up to its top, else at most 4 open cells down, media passed); `[x, z]` asks the column's top (the highest
+     body cell over every lattice there) and answers that surface and its cell, as `querySurface` takes both forms.
+  3. **Structures in a read**: the structure grids whose region tiles stand within the fields' reach of an asked
+     column are loaded whole for the read (as the water fill loads them: they are small), the world grid a region
+     file at a time as reads reach it; every lattice read is trimmed back to its resident budget after.
+  4. **The listing's far state** is "current" or why not (`not built`, or what is stale), not "building": whether a
+     build runs is the worlds' private state and no field of theirs was added for it.
+  5. **Plants** answer as the editor's plants route does (each plant named with its key and the hand edits per
+     tile), with no bound of their own on the tiles asked: no new limit.
+  6. **The guide's placeholders**: the page writes `$revision`, `$sceneId`, `$asset:<file>`, `$playSessionId`,
+     `$projectId` where an agent fills in a value it reads first; the test fills them the way the page says and
+     changes nothing else. Its export step is the admin route (no MCP tool exports; an agent with the owner's token).
+  7. **A defect of 47c.1 fixed here**: a stroke on a world made empty was refused `write_failed` (its world grid's
+     folder was never made; the save made a folder for new structure grids and overlays only). The save now makes the
+     world grid's too; the reads test strokes an empty created world.
+
 ## 9. Results
 
 ### 47c.0
@@ -334,6 +357,58 @@ Each names its foundation (`voxel-engine.md` §6).
 - **Green**: `npm run build` (43 s), `npm run lint`, the generators (`gen-reference` wrote the op's page and the tool
   area's title; the two behaviour generators changed nothing), the unit files above with `own-commands`,
   `tool-docs`, `voxel-worlds`, `docs`, `gen-reference`, `manual-links`, `history-comments`. No gate check (47c.2's).
+
+### 47c.2
+
+- **Built**: the query op `queryVoxels` (`commands` `QUERY_OPS`) on the one command route, answered by the backend's
+  voxel routes (`voxel-routes.ts` `query`, wired in `backend.ts` with the stored scenes, one reader shared with the
+  worlds) through workspace `voxel-world-query.ts` (`VoxelQueries`, its per-read `WorldRead`). Foundation 1: the
+  cells are read through `surface-fields.ts`'s per-point form (`surfaceRowUnder`, `surfacePoint`, `surfaceTopDown`),
+  no second evaluator; the order and the stamps as runtime `voxel-surface-read.ts` (a structure's surface first,
+  ascending grid id, the world's cells closed where a structure's stamp stops), the cell as `ctx.voxels.get` (a
+  structure's where not air, else the world's), each lattice's prop overlay composed (`composePropValue`). Cells come
+  from the backend's open worlds (`OpenWorlds`, region files by `ensureNow` as a read reaches them; past the listed
+  files air; a listed file that cannot be read answers `damaged`, never air), in the world's queue, files changed on
+  disk read again first. The points cap is the `terrain` read's `TERRAIN_QUERY_POINTS_MAX` (imported). MCP:
+  `tl_content_query target="voxels"` with `world`, `points`, `distances`, `heights`, `plants` (`tools.ts`), its text
+  in `tool-docs.ts` (and a pointer from `tl_command`'s voxel worlds area), the reference regenerated. Rooms and paths
+  are not read (a running game's `ctx.voxels`). Nothing stored.
+- **The guide** `docs/manual/guides/voxel-world-agent.md` (in the index; `features/voxel-worlds.md`'s stale "more MCP
+  voxel tools" line points at it): materials, create, sculpt and paint, a house with a door and stairs, a pond, a fog
+  bank, a road, a stamped rock, trees from a dressing, the reads, Play, export, undo. Its steps are its fenced blocks
+  (`json <tool> <step>`, `http <step>`), 26 of them.
+- **Tests** (unit; `npx vitest run <file>`):
+  - `tests/integration/voxel-world/voxel-query.test.ts` (8 tests, about 15 s; a real backend over HTTP, a world made
+    by `createVoxelWorld` and strokes that set the cells of the surface fields' own cases): a fill's height from the
+    fill, material, role, wetness (cell and surface; the `[x, z]` form the same); a pond's bed, water top and depth
+    (`(3 + 8/15 + 6/15) × 0.5`); a gas bank's bottom, top and density 32/60; the distance to another material (5, 1,
+    1 cells, the cap) and to a wall (6 cells, 1, 5 past its end) with `distances`, the wall's top a surface of role
+    wall at distance 0; a point 4 km past the listed region reads air with no file loaded (`loads` unchanged) and a
+    world not there `world_not_found`; a heights grid of the top surfaces, 1,025 columns or points refused, 1,024
+    taken; the listing (revision, extent of the listed tile, grids, overlay, bake level, far, residency); a 4 × 4 km
+    flat world read at points 4 km apart (each read loads at most 4 files).
+  - `tests/integration/voxel-world/voxel-guide.test.ts` (2 tests, about 17 s): `tl_docs` serves the page; the page's
+    26 steps read from the file and sent in order through the real MCP adapter (in-memory client) into a real
+    backend, `$…` filled as the page says, then checked: the world made at revision 0, the pond `filled`, plants
+    grown; the listing names the house's grid with its place and the overlay; the house floor read in the house's
+    grid, the rock's middle a `prop` cell, the pond's water top at the level (-1 m), the hilltop and the road gravel;
+    the heights grid; the plants read equal the plants grown. Broken on purpose (the overlay not composed; the
+    structure-first surface skipped) it fails at the rock and at the house floor.
+  - **What the guide test runs and does not**: every `tl_command` and `tl_content_query` in full. **Play**: the
+    backend's side only: `tl_play_start` builds the play (its closure names the world), the test reads the world's
+    manifest and plants under the play's locator as Play's page does (plants equal), then `tl_play_stop`; with no
+    browser a registered authoring session with its WebSocket stands in for the editor (the page's headless editor is
+    a browser): no frame drawn, nothing simulated. **Export**: the admin route writes the build; every file the
+    world ships (`shippedFiles`: its region files with the overlay laid in, the house's grid, its far cache) is in the
+    build by hash, and its plants; the build is not served or run (the boot check does that, in a browser).
+- **Residency** (recorded, not asserted beyond "a handful, never the world"; the 4 × 4 km flat world, 256 region
+  files, made in about 1.9 s): one read at the west edge loads 2 files (9,984 store bytes), a second 4 km east 2 more
+  (19,968 bytes); a 32 × 32 heights grid over the whole world then loads all 256 (1.5 MB, no drop under the 256 MiB
+  budget). Reproduce: `npx vitest run tests/integration/voxel-world/voxel-query.test.ts -t "residency" --reporter=verbose`.
+- **Check** (§7, 47c.1 and 47c.2 together, once): the generators (`gen-reference` rewrote `mcp-tools-3.md` for the
+  new target; the two behaviour generators changed nothing), `npm run build`, `npm run lint`, `node tools/check-docs.mjs`
+  green by hand; `tools/gate.sh check` GREEN in 287 s at e366c16f with the docs of this item uncommitted (build 27 s,
+  lint 9 s, fast unit 1,010 files 224 s, boot 5 of 5; log `gate-check-20261129-182705`).
 
 ## 10. Questions (at most five; each default stands if not answered)
 
