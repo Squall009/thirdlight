@@ -31,13 +31,14 @@ one line of what to look for.
   dense crown, the same with leaf cards cut to 40 %, a rock) written into `assets/bench-stand/` and imported, then
   six trees and four rocks made Static on the empty lot (5, 6) by `createEntity` (each model's first stamp makes
   its two stamp materials in the same undo step), so their cells are the world's prop overlay; taken out by the
-  project's undo before the cover is (and the folder removed). **The rule-grown woods beside it** are placed on
-  staging before the cover run and taken out after it, each in a call of its own: `node tools/voxel-bench/run.mjs
-  stand-woods place` (a tree model made by code imported into `assets/bench-woods/` with its stamp materials, a
-  dressing whose one large species is that tree, an instance of the town's grass naming it, one paint of the patch
-  x −28 … −16 m, z −8 … 2 m; the large-plant set grows four trees there, stamped and drawn as stored copies, never
-  scene objects) and `… stand-woods remove` (the patch painted back to grass, the rest deleted). Not inside the run:
-  naming the dressing makes every plant tile of the 8 km town again, about 5 minutes (D857). L27 a tree and a rock
+  project's undo before the cover is (and the folder removed). **The rule-grown woods beside it** are placed by
+  the cover run itself, first (`placeStandWoods`: a tree model made by code imported into `assets/bench-woods/`
+  with its stamp materials, a dressing whose one large species is that tree, an instance of the town's grass naming
+  it, one paint of the patch x −28 … −16 m, z −8 … 2 m; the large-plant set grows four trees there, stamped and drawn
+  as stored copies, never scene objects; naming the dressing takes about 12 s since D857's fix), and taken out by
+  commands of their own after every undo-taken part (the patch painted back to grass, the rest deleted, the far
+  cache read so its rebuild lands before the backend stops). `node tools/voxel-bench/run.mjs stand-woods
+  place|remove` does the same by hand (and takes out what a stopped run left). L27 a tree and a rock
   from 6 m off with the rule-grown trees behind them (models, cover round their feet), L28 the whole stand from 150 m
   west, 45° down (past the detail reach: its cells in the stamp materials' colours). The run's JSON holds what each
   `createEntity` answered of its props (`benchCover.stand`) and the page's drawn and cut stamped models and plants

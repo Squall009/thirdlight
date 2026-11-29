@@ -31,7 +31,7 @@
  *   node tools/voxel-bench/run.mjs cull-page [options]  # occlusion culling at the connectivity views in Play: draws kept by the pyramid, seen by the oracle, a perfect pre-filter's page and GPU ms (cull-page-cli.ts)
  *   node tools/voxel-bench/run.mjs connectivity [options]  # connectivity culling measured: the flood's units and chunks against the frustum, rays and the page's lists (connectivity-cli.ts)
  *   node tools/voxel-bench/run.mjs town-grids --variant w|g0|g30|g45|restore  # the 8 km world's town houses in the world grid or each in its own grid at 0°, 30°, 45°: bench data, staging stopped (town-grids-cli.ts)
- *   node tools/voxel-bench/run.mjs stand-woods place|remove # the bench stand's rule-grown woods on staging, before and after the cover run (stand-woods-cli.ts)
+ *   node tools/voxel-bench/run.mjs stand-woods place|remove # the bench stand's rule-grown woods on staging by hand (the cover run places and removes them itself; stand-woods-cli.ts)
  *   node tools/voxel-bench/run.mjs pictures [--out DIR] # the phase's picture set: the fixed list's world pictures and editor screens, settled, as a pack an agent reads (pictures-cli.ts; docs/pictures.md)
  *   node tools/voxel-bench/run.mjs paths [--play]  # the walk graph: build ms a chunk, bytes, the fixed path queries three ways, 100 queued, an edit to its answer; in Play the path-finding span (paths-cli.ts)
  *

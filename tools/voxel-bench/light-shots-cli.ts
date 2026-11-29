@@ -106,7 +106,7 @@ import { manyLampsBehaviour, manyLampsCounts, manyLampsScene, MANY_LAMPS_COMMAND
 import { dayBehaviour, DAY_ARC_DEG, DAY_COMMANDS, DAY_SPEEDS } from './day-cycle';
 import { crackGlowMask, placeholderPng, withAlpha } from './texture-sets';
 import { placeBenchCover } from './bench-cover';
-import { placeBenchStand } from './bench-stand';
+import { placeBenchStand, placeStandWoods } from './bench-stand';
 import { placeBenchFog } from './bench-fog';
 import { benchProps, parsePropsOption, placeBenchProps, PROP_READINGS, volumeBoxLight } from './bench-props';
 import { L_ROOM_COMMAND, parseRoomsOption, placeBenchRooms, roomsBehaviour } from './bench-rooms';
@@ -461,6 +461,8 @@ async function prepare(b: ReturnType<typeof benchApi>): Promise<() => Promise<vo
   const raw = async (op: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => (await b.api('commands', commandEnvelope(op, O.project, op === 'editVoxels' ? undefined : await b.revision(), args, 'voxel-bench-light-shots'))).json;
   // After a bench's undo the far cache is read once, so the backend builds what the undo left before it is stopped.
   const settleFar = (): Promise<unknown> => b.api(`voxels/${O.world}/far`, {}, 'GET');
+  // The stand's rule-grown woods first (taken out by commands of their own, so after every undo-taken part).
+  const woods = !ONLY.some((n) => n.startsWith('cover-stand-')) ? null : await placeStandWoods({ raw, projectDir: PROJECT_DIR, settleFar }, O.world);
   const cover = !ONLY.some((n) => n.startsWith('cover-')) ? null : await placeBenchCover({ raw, addPack: async (id) => (await b.api(`packs/${id}`, { origin: { kind: 'mcp', clientId: 'voxel-bench-light-shots' } })).json, settleFar, projectDir: PROJECT_DIR }, O.world);
   benchCover = cover?.facts ?? null;
   // The bench stand (the stand cameras' bench data) after the cover, so its steps are undone before the cover's.
@@ -474,6 +476,7 @@ async function prepare(b: ReturnType<typeof benchApi>): Promise<() => Promise<vo
     await fog?.undo().catch((err: unknown) => console.error(`bench fog not taken out: ${String(err)}`));
     await stand?.undo().catch((err: unknown) => console.error(`bench stand not taken out: ${String(err)}`));
     await cover?.undo().catch((err: unknown) => console.error(`bench cover not taken out: ${String(err)}`));
+    await woods?.remove().catch((err: unknown) => console.error(`stand woods not taken out: ${String(err)}`));
     if (O.autoExposure && camEntity !== undefined && camWas !== null) await b.command('setComponent', { entityId: camEntity.id, component: 'virtualCamera', value: camWas }).catch((err: unknown) => console.error(`camera not set back: ${String(err)}`));
     for (const lamp of lamps) {
       const e = sceneEntities().find((x) => x.name === lamp.name);

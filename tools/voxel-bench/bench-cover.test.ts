@@ -11,7 +11,7 @@ import { applyEdit, canonicalEditCommand, chunkGrid, createWorldStore, surfaceFi
 import { canonicalDressings, coverPointAt, validateDressings, voxelCoverPoints, voxelCoverTable, type CoverPoint, type VoxelCoverOutput } from '@thirdlight/project-model';
 import { describe, expect, it } from 'vitest';
 
-import { BENCH_STAND, BENCH_STAND_FOLDER, placeBenchStand, STAND_WOODS, standWoodsPaint } from './bench-stand';
+import { BENCH_STAND, BENCH_STAND_FOLDER, placeBenchStand, placeStandWoods, STAND_WOODS, standWoodsPaint } from './bench-stand';
 import { BENCH_COVER_PACK, BENCH_MEADOW_DRESSING, BENCH_ROAD_DRESSING, BENCH_SPECIES, benchCoverDressings, benchCoverModels, coverRoadStroke, coverShelfStroke, placeBenchCover } from './bench-cover';
 import { FAR_TOWN_SHIFT_CELLS } from './far-world';
 import { BENCH_COVER, LIGHT_CHECK_CAMERAS } from './lighting-cameras';
@@ -353,6 +353,61 @@ describe('the bench stand', () => {
     calls.length = 0;
     await expect(placeBenchStand(api, () => undefined)).rejects.toThrow(/there already/);
     expect(calls).toEqual([]);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('grows its rule-grown woods in the cover run through the commands (import, stamp materials, dressing, the instance naming it, the paint) and takes them out by commands of their own, newest first, the far cache read last', async () => {
+    const dir = `${process.env['TMPDIR'] ?? '.'}/bench-woods-test-${process.pid}`;
+    const { mkdirSync, writeFileSync, rmSync, existsSync, readdirSync } = await import('node:fs');
+    mkdirSync(dir, { recursive: true });
+    const calls: Array<[string, Record<string, unknown>]> = [];
+    let fail: string | null = null;
+    const api = {
+      projectDir: dir,
+      raw: (op: string, args: Record<string, unknown>) => {
+        calls.push([op, args]);
+        if (op === fail) return Promise.resolve({ ok: false, error: { code: 'internal' } });
+        if (op === 'importAssets') {
+          const folder = `${dir}/${String(args['folder'])}`;
+          for (const f of readdirSync(folder)) if (f.endsWith('.glb')) writeFileSync(`${folder}/${f}.tlasset`, JSON.stringify({ record: { assetId: 'asset-woods-tree' } }));
+        }
+        if (op === 'setMaterial' && (args['material'] as { voxel?: { dressing?: string } }).voxel?.dressing === STAND_WOODS.dressing) return Promise.resolve({ ok: true, plants: [{ tiles: 3, ms: 12_000 }] });
+        if (op === 'editVoxels') return Promise.resolve({ ok: true, plants: [{ plants: 4, written: ['tile_0_0.json'] }] });
+        return Promise.resolve({ ok: true });
+      },
+      settleFar: () => (calls.push(['far', {}]), Promise.resolve({})),
+    };
+    const W = STAND_WOODS;
+    const woods = await placeStandWoods(api, 'far', () => undefined);
+    expect(calls.map(([op]) => op)).toEqual(['importAssets', 'setMaterial', 'setMaterial', 'setAssetOptions', 'setDressing', 'setMaterial', 'editVoxels']);
+    expect(calls[0]![1]).toEqual({ folder: W.folder });
+    expect(calls[3]![1]).toEqual({ assetId: 'asset-woods-tree', voxelStamp: { solid: W.stamp[0]!.id, cover: W.stamp[1]!.id } });
+    expect((calls[4]![1]['dressing'] as { species: Array<{ model: string; class: string }> }).species).toMatchObject([{ model: 'asset-woods-tree', class: 'large' }]);
+    expect(calls[5]![1]['material']).toMatchObject({ materialId: W.material.materialId, instanceOf: W.material.instanceOf, voxel: { id: W.material.id, dressing: W.dressing } });
+    expect(calls[6]![1]).toEqual({ world: 'far', command: standWoodsPaint(W.material.id) });
+    expect(woods.facts).toMatchObject({ tree: 'asset-woods-tree', grown: { plants: 4 } });
+    calls.length = 0;
+    await woods.remove();
+    expect(calls).toEqual([
+      ['editVoxels', { world: 'far', command: standWoodsPaint(MAT.grass) }],
+      ['deleteMaterial', { materialId: W.material.materialId }],
+      ['deleteDressing', { dressingId: W.dressing }],
+      ['deleteAsset', { assetId: 'asset-woods-tree' }],
+      ...[...W.stamp].reverse().map((m) => ['deleteMaterial', { materialId: m.materialId }]),
+      ['far', {}],
+    ]);
+    expect(existsSync(`${dir}/${W.folder}`)).toBe(false);
+    // A folder a stopped run left is refused before anything is written.
+    mkdirSync(`${dir}/${W.folder}`, { recursive: true });
+    calls.length = 0;
+    await expect(placeStandWoods(api, 'far', () => undefined)).rejects.toThrow(/there already/);
+    expect(calls).toEqual([]);
+    rmSync(`${dir}/${W.folder}`, { recursive: true, force: true });
+    // A step refused: the placing throws, and what was made is taken out (the folder removed).
+    fail = 'setDressing';
+    await expect(placeStandWoods(api, 'far', () => undefined)).rejects.toThrow(/setDressing/);
+    fail = null;
+    expect(existsSync(`${dir}/${W.folder}`)).toBe(false);
     rmSync(dir, { recursive: true, force: true });
   });
 });
