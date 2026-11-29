@@ -274,7 +274,9 @@ describe('fog bodies through the commands', () => {
     const out = join(exportRoot, String(json.outputDir));
     const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : [join(dir, e.name)]));
     const all = files(out);
-    const data = [join(out, 'manifest.json'), ...files(join(out, 'content'))];
+    // Every file but the engine's code (which names the component, as it names every one): the scenes, the catalog, the content.
+    const data = all.filter((f) => !relative(out, f).startsWith('js/'));
+    expect(data.some((f) => relative(out, f) === 'scene.json')).toBe(true);
     expect(data.filter((f) => readFileSync(f).includes('"fogBody"')).map((f) => relative(out, f)), 'no fog body record in the export').toEqual([]);
     const m = readVoxelWorldManifest(worldDir);
     const shipped = new Set(all.map((f) => f.split('/').pop()));

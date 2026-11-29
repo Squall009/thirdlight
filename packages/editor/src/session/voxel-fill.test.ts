@@ -67,7 +67,7 @@ describe('water and splines are objects made by createEntity', () => {
     expect(fogBodyFootprint([2.25, 0, -3.75], [-6.25, 0, 10.25])).toEqual({ min: [-6.5, -4], max: [2.5, 10.5] });
     // Ends in one cell's column: that one cell.
     expect(fogBodyFootprint([0.25, 0, 0.25], [0.25, 1, 0.25])).toEqual({ min: [0, 0], max: [0.5, 0.5] });
-    const made = fogBodyCreate({ sceneId: 's', world: 'yard', from: [2.25, -1.5, -3.75], to: [-6.25, 0, 10.25], heightM: 4, material: 41, density: 7, fadeM: 2 })!;
+    const made = fogBodyCreate({ sceneId: 's', world: 'yard', from: [2.25, 0, -3.75], to: [-6.25, -1.5, 10.25], heightM: 4, material: 41, density: 7, fadeM: 2 })!;
     expect(made).toEqual({ sceneId: 's', parentId: null, kind: 'group', name: 'Fog', transform: { position: [-2, -1.5, 3.25] }, components: { fogBody: { world: 'yard', size: [9, 4, 14.5], material: 41, density: 7, fade: 2 } } });
     // A 240 m drag is one body: nothing bounds it but the world.
     expect((fogBodyCreate({ sceneId: null, world: 'yard', from: [-120.25, 0, 0.25], to: [119.75, 0, 50.25], heightM: 3, material: 41, density: 7, fadeM: 0 })!['components'] as { fogBody: FogBodyComponent }).fogBody.size).toEqual([240.5, 3, 50.5]);
