@@ -149,7 +149,7 @@ Each names its foundation (`voxel-engine.md` §6).
 | 47p.3 | done 2026-11-29: stamp v1 made per model file after import into the import cache by digest (never in project files or exports; workspace `prop-stamps.ts`); `buildPropStamp` (cover by fill and card alpha, solid from `_COL` by touch); one resampler `prop-stamp.ts` (whole by box overlap, else mean of 4³). Thin trunk, sapling, sweep, crowns, worker proven. Results §9 |
 | 47p.4 | done 2026-11-29: writer `voxel-props.ts` (a stamped object into the world's or its structure grid's overlay by its middle, written again from the records after every command, undo, redo and re-import; no undo record); first stamp's two materials in one undo step; one composition for Scene view, Play, far build; export flattened. 8 HTTP tests, each broken once. Results §9 |
 | 47p.5 | done 2026-11-29: level 0's light stop reads undrawn prop cells by coverage (GPU pages too); a grid's stamp takes a table's coverage, no class; cover off whole prop cells; stamped objects leave the lit props and keep-clear boxes; models cut at the detail reach (`stamped-draw-cut.ts`); a build ships `voxelStamp`; L27, L28; D855, D856. Results §9 |
-| 47p.6 | not started |
+| 47p.6 | done 2026-11-29 (check with 47p.7): `plants/` tile lists by the scatter core through the voxel source read point by point (far cache worker threads; no overlay read, hand props' whole cells in), overrides `plantsErase`/`Move`/`Add`/`Restore` a step each, tiles made again in the step of what changed them, each plant a placement at its own size. 1 km²: 3,195 plants, 1.5 s. Results §9 |
 | 47p.7 | not started |
 | 47p.8 | not started |
 | 47p.9 | not started |
@@ -324,6 +324,31 @@ Each names its foundation (`voxel-engine.md` §6).
   bench stand** sets its own stamp materials at voxel ids 200–202 (D855), and the bench reads the play diagnostics'
   runtime section alone (the whole answer outgrew the 16 KiB relay bound with the stand, and its trim drops the
   world's row first).
+
+- **2026-11-29 — 47p.6, defaults chosen, owner to confirm** (item agent): (1) **homes**: the set's arithmetic and its
+  files' formats in project-model `large-plants.ts` (pure), the voxel source read point by point beside the box form
+  (`voxelPointScatterSurface`, `voxel-dressing-source.ts`: the same grows, keep-off and share rules; the surface
+  fields' per-point form, so a 100 m spacing holds no box of its reach), a tile's job and the files in workspace
+  `voxel-plants.ts` (the world read as the far build reads it, `FarWorldSource` with its overlays left out, a bounded
+  number of decoded chunks held), the follow-up of a step in `plant-commands.ts`, the override ops in
+  `voxel-plant-ops.ts`; the tile jobs are the far cache jobs' fourth kind (`FarCacheJobs.plants`, `plants` messages
+  to the far cache worker's threads). (2) **A plant stands upright**: P6 holds a yaw and no lean, so a species'
+  `align` is not read. (3) **The highest surface of a column** only (as the stored scatter reads), every structure
+  composed into the world's cells as the far build composes it (so a roof is a surface; a roof material names no
+  dressing). (4) **Hand-placed props keep plants off by their whole cells in the world lattice** (the cover's rule: a
+  whole cell over the surface); a prop in a structure grid keeps none off. (5) **A tile is made whole** when its inputs
+  change (not only the candidates near the change): its list comes out the same where nothing moved, and only then is
+  it written. (6) **Every tile of every world is made again when the worlds' large table changes** (any dressing's
+  large species, any material's dressing), not only the tiles holding the changed material. (7) **A structure grid's
+  hand edit makes no tile again** (a grid stroke's world box is empty); a structure written, moved or deleted does. (8)
+  **An added plant is named `+<n>`** by its place in `added` (no id is stored: P6's entry holds none), and erasing one
+  renumbers those after it. (9) **`plantsAdd` checks the form only**: a dressing or species the project lacks stamps
+  nothing (as a species whose model is missing grows nothing). (10) **A model of a large species gets its first
+  stamp materials** with the objects' (`firstStampCommands`), once a world's materials grow it. (11) **The overrides
+  file is written in the world's staged write** (its bytes before and after in the step's record, the manifest's
+  revision moving), not stamped for changes from outside; the tile lists are written outside it (replaced whole, as
+  the far cache's files), never undo records: a step makes them again from the same inputs. (12) **The 1 km² bench is
+  on the slow list** (14 s, a real-scale world) and drives the backend's own worker script, bundled.
 
 ## 9. Results
 
@@ -601,6 +626,53 @@ Each names its foundation (`voxel-engine.md` §6).
 - **Unverified**: Play in the editor and the Scene view drawing the cut by eye (the counts are the page's, the Scene
   view's are the same adapter path proven in Node); the light volume's look round a stamped tree (lighting is read
   as a baseline after the merge).
+
+### 47p.6
+
+- **What was built.** Project-model `large-plants.ts` (P6): `PLANTS_FORMAT` 1, `PLANT_TILE_M` 256, a tile's list and
+  the overrides as files (`encodePlantTile`/`decodePlantTile`, `encodePlantOverrides`/`decodePlantOverrides`, strict:
+  another format, an unknown field or a malformed value refused), `plantKey`, `largePlantTable` (the large species the
+  worlds' materials grow), `plantReachM`, `largePlantsOfTile` (each large species through `bakeScatterCell`, size and
+  turn by `scatterCandidateTurn`, now the core's one definition), `effectivePlants` (overrides applied, misfits).
+  `voxel-dressing-source.ts`: `voxelPointScatterSurface`, `bakedSpeciesRule`, the share pick in one function.
+  Workspace `voxel-plants.ts` (`plantCellSource`, `plantTileJob`, `worldPlantTiles`, the files), `plant-commands.ts`
+  (`PlantFollow`: a step's tiles due, the hand props' whole cells, the jobs, the lists written where they differ),
+  `voxel-plant-ops.ts`; `voxel-props.ts` places the plants among the objects (`PropPlant`, `plantPlacementId`);
+  `prop-commands.ts` reads them with the records; `StructureCommands.voxelCommand` and its step follow a stroke and a
+  plant op; `VoxelWorlds` writes the overrides in its staged save and steps them; `FarWorldSource` without overlays;
+  the far cache worker's `plants` kind. Commands `plantsErase`, `plantsMove`, `plantsAdd`, `plantsRestore`
+  (`VOXEL_WORLD_OPS`), their reference entries (generated) and the MCP tool text. Spec text: format spec §3.2 *The
+  large-plant set* and the §3.8 row, `format-versions.md`, design page §6 rows 1, 5, 6.
+- **Time and count, recorded (never a bound)**, the 1 km² plain world (plain terrain, grass, made once and cached under
+  `~/.cache/thirdlight-voxel-bench/plant-worlds/`), a species of density 0.004, spacing 9 m, scale 0.5–1.5, load 1.8:
+  16 tiles, **3,195 plants**, **1,522 ms** on the far cache worker's four threads (a tile 277–415 ms); stamping all of
+  them at once, the overlay writer's `propChunkWrites`, 3,405 chunks in 5,186 ms. Over HTTP (35 plants on two tiles):
+  the growth 108 ms of a 289 ms command; the made 2 × 2 tiles of the unit test 103–133 ms a tile.
+- **Tests.** `tools/voxel-bench/large-plants.test.ts` (3; a 128 m square of the plain world round the corner of four
+  tiles, on disk): the four tiles the same bytes made forward, in reverse and in a `worker_threads` worker running the
+  workspace's tile job bundled, each plant in its own tile, no two closer than the spacing across the tiles; sizes over
+  the [0.5, 1.5] range and turns over 360°, each plant's stamp at its own size against the 1× stamp's within the
+  sapling check's edge allowance with its trunk whole in every row; a hand-placed rock's whole cells keep the plants
+  off their feet. `tools/voxel-bench/large-plants-km.test.ts` (1, slow list): the 1 km² set on the backend's worker
+  script's threads, two tiles the same as in this thread, the writer's time. `tests/integration/voxel-world/
+  large-plants.test.ts` (5, one backend over HTTP): a dressing named by no material grows nothing; the material
+  naming it grows plants on two tiles, the tree's first stamp materials made, every trunk a whole cell of its solid
+  material, each plant's whole cells its own size's (sizes 0.5–1.5), the scene's objects unchanged, one undo and redo
+  giving the folder's hashes back; a stroke 45 m off the grass makes its tile again and writes nothing, a paint under
+  the reach writes tile (0, 0) alone and changes the overlay only near it, its undo putting both back; a moved plant's
+  cells go with it and stay through a paint in the other tile, undo and redo by hashes; erase, restore, add and an
+  added plant's move, each refusal (`plant_not_found`, `no_change`) and every undo and redo by the folder's hashes; an
+  erased plant whose ground is painted over is a misfit, kept in the overrides, standing again under its erase once
+  undone. **Broken on purpose, each once**: the surface cut at its tile (spacing across tiles red); a turn counted
+  across tiles (the order test red); every size the range's least (the range test red); the hand props' cells not
+  laid in (keep-off red); plants stamped at size 1 (own size red); no tile made on a table change (4 red); a list
+  written though unchanged (2 red); a stroke's box grown by no reach (3 red); moves not applied (1 red); an override
+  step not putting its file back (3 red); no misfit reported (1 red). Restored after each.
+- **Green by hand** (no `tools/gate.sh check`: 47p.7's, with this item's): the generators (`gen-reference`: the four
+  ops' entries and the MCP tool page), `npm run build`, `npm run lint`, `node tools/check-docs.mjs`; the new files and
+  `voxel-props`, `voxel-world`, `scatter`, `voxel-dressing-source`, `dressing-cover`, `tool-docs` green.
+- **Unverified**: nothing is drawn (47p.7): the plants' cells are in the overlay and so in the near collision, walks,
+  light and the far bricks, not looked at in a picture.
 
 ## 10. Questions (at most five; each default stands if not answered)
 

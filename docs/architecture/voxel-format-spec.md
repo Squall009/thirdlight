@@ -759,6 +759,50 @@ file names, sorted, each once), `props` (optional, P3), `grids` and `revision` (
   model has stamp materials (`isStampedObject`, `stampedObjects`, project-model `model-stamp.ts`). That such an
   object leaves the prop light channel and the cover keep-clear list (its cells do both) is the running world's,
   47p.5.
+- **The large-plant set and its overrides (P6, approved by the owner 2026-11-29 with plan 47p §4; built 47p.6;
+  `PLANTS_FORMAT` 1).** No new record: the dressings' `large` species on the world's ground, a generated set with
+  overrides, never scene objects. Per voxel world, `voxels/<world>/plants/`:
+  - **A generated list a 256 m tile** (`PLANT_TILE_M`; world metres [tx · 256, (tx + 1) · 256) by the same along z),
+    `tile_<tx>_<tz>.json`: `{ "plantsFormat": 1, "tile": [tx, tz], "plants": [{ "dressing", "species", "key":
+    [ix, iz], "at": [x, y, z], "yaw", "scale" }] }`, exactly those fields, plants by dressing (id order), species
+    (its place in the dressing's list), then candidate (z, then x); no file where the tile holds no plant. Stored
+    and rebuildable (as the far cache): made again tile by tile (below), a tile whose list comes out the same not
+    written, a list that does not read made again by its tile's next generation. Made by the scatter core
+    (`bakeScatterCell`) as it places any stored rule: the species is the core's rule (`dressingSpeciesRule`), one
+    candidate a cell of `1 / density` m² at its jittered point, kept where the species grows on the column's
+    highest surface (the voxel source's answer read point by point, `voxelPointScatterSurface`: the material names
+    the species' dressing, no whole prop cell stands on it, the share of its ten conditions picked by the
+    candidate's own point and floor; the surface fields' per-point form, `gatherSurfaceCells`) and no wanted
+    neighbour within the spacing ranks higher; `key` the candidate cell; `at` its point on the surface; `scale` and
+    `yaw` (degrees) from the species' ranges by the candidate's own hash (`scatterCandidateTurn`); a plant stands
+    upright (the species' `align` is not read). A plant belongs to the tile its point lies in; a tile is the same
+    made alone, in any order and on any thread. **What it reads**: the world's region files and its structure grids
+    where their objects stand (as the far build composes them), never a prop overlay (so the set never reads its
+    own plants), with the hand-placed props' whole cells in the world lattice laid in (a plant keeps off a rock's
+    foot); made on the far cache worker threads (`plants` jobs; in the calling thread from source).
+  - **Overrides** (`overrides.json`, authoring data): `{ "plantsFormat": 1, "erased": [key], "moved": { key: { "at",
+    "yaw", "scale" } }, "added": [{ "dressing", "species", "at", "yaw", "scale" }] }`, exactly those fields, keys
+    ascending, `added` in the order made; no file where none. A **key** is the core's candidate key, text
+    `<dressing>:<species>:<ix>,<iz>`; an added plant is named `+<n>` by its place in `added` (a name, not stored).
+    Applied over the lists (`effectivePlants`): an erased key has no plant, a moved key's plant stands where given, the
+    added ones stand as given. **An override whose candidate no list holds is a misfit**: kept, reported (the
+    answer's `plants[].misfits`), applied again when its candidate comes back.
+  - **Commands** (voxel world ops on the project's one undo line, a step each; they write `overrides.json` in the
+    world's staged write, its bytes before and after in the step's record): `plantsErase` (a key: erased, its move
+    dropped; `+<n>`: gone), `plantsMove` (`at`, `yaw` 0–360, `scale` the dressing's bounds), `plantsAdd` (`dressing`,
+    `species` and a pose), `plantsRestore` (a key's erase or move taken back). A key the lists do not hold is
+    refused `plant_not_found`, a step that changes nothing `no_change`.
+  - **Made again** (workspace `plant-commands.ts`, after the voxels a step writes and before the overlays), in the
+    step of what caused it, forward or by undo and redo: every tile of every world when the large species the
+    worlds' materials grow change (`largePlantTable`: a dressing's large species, a material's dressing); else the
+    tiles a step's world cells meet once grown by the reach (`plantReachM`: the largest large spacing, the fields'
+    8 m and a cell more): a stroke's box, the structures it wrote, moved or deleted, the splines', water's and fog's
+    writes, a hand-placed stamped object made, moved or gone. An override changes no list.
+  - **Stamped** as a hand-placed prop is: each plant a placement of the overlay writer (the lattice rule, its
+    species' model's stamp and stamp materials, made by the model's first stamp as an object's are), at its own
+    place, turn about up and uniform size (`at`, `yaw`, `scale`), written from the records with the objects.
+  - **Shipped**: the lists with the overrides applied, as a world row's `plants` block (47p.7); overrides never ship.
+    Their cells ship flattened with the overlay.
 - **Which regions exist (R4).** A region the manifest does not list is all air. A listed region that is missing,
   unreadable or of another tile is damaged: the backend reports it (`region_damaged`, 409, on the range route;
   `etag: null` in the world's file list), the chunk source reports its chunks damaged, edits into it are refused
@@ -1946,6 +1990,7 @@ culling, rays and the far field skip whole empty or solid subtrees without readi
 | Job message | `v` | 1 | refused | not needed (same build both ends) |
 | Derived data | `DERIVED_FORMAT_VERSION` + rules ref | 36 | refused | rebuilt, never upgraded |
 | Prop stamp (P2; import cache only) | `TLPS`, u16 version | 1 | refused, made again from the model file | none needed: an import product keyed by its version, made again when another is asked |
+| Large-plant files (P6; `plants/`) | `plantsFormat` | 1 | refused: a tile's list made again by its next generation; the overrides refused by the plant commands (`plants_unreadable`) and read as none by the writer | none yet |
 | Far cache ([render spec §4](voxel-render-spec.md#4-far-field-data)) | `far.json` `format` | 3 (reads 1, 2 and 3) | refused, built again | add-only steps: 2 adds the nodes' baked bricks (`bricks`, `B<level>/`; a format-1 cache reads as one without them, the backend builds it again); 3 adds the fine levels a world bakes (`fine`, `B0/`, `B1/`; a format-2 cache is current for a world baked to 2 m); rebuilt when its world's revision or its bricks' build differs |
 | Kit piece table | `PIECE_TABLE_FORMAT` (u16, first in its bytes) | 5 | refused | rebuilt from the kits, never stored |
 | Voxel kit record ([kit page](voxel-kit-format.md) §3.9, final) | `kitFormat` | 1 | any other refused whole | add-only fields (v1 has none to lift) |

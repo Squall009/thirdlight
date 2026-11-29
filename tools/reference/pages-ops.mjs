@@ -23,10 +23,10 @@ const STRUCTURE_OP_NOTE =
 const VOXEL_OP_REFUSAL = {
   editVoxels: 'A stroke that changes no voxel is refused with `no_change`.',
   writeKitTestScene: 'A scene written over the same scene changes no voxel and is refused with `no_change`.',
-  plantsErase: 'A plant erased already is refused with `no_change`; one the lists do not hold with `plant_not_found`.',
-  plantsMove: 'A plant moved to where it stands is refused with `no_change`; one the lists do not hold, or erased, with `plant_not_found`.',
-  plantsAdd: 'Every add is a change: a plant more.',
-  plantsRestore: 'A plant with no erase or move to take back is refused with `no_change`.',
+  plantsErase: 'A large plant taken away (the large-plant set\'s overrides, `plants/overrides.json`; its cells leave the prop overlay in the same step): `plant` a generated one\'s candidate key `<dressing>:<species>:<ix>,<iz>` (erased whatever its rules say, until restored) or `+<n>` for an added one (gone). A plant erased already is refused with `no_change`; one the lists do not hold with `plant_not_found`.',
+  plantsMove: 'A large plant stood at `at` (world metres, its foot), turned `yaw` degrees about up, at size `scale`, kept so through every generation of its tile while its candidate stands. A plant moved to where it stands is refused with `no_change`; one the lists do not hold, or erased, with `plant_not_found`.',
+  plantsAdd: 'A large plant of species `species` of dressing `dressing` added where the rules put none (named `+<n>` by its place among the added). Every add is a change: a plant more.',
+  plantsRestore: 'A generated plant\'s erase or move taken back: it stands as its rules make it (an added plant is erased instead). A plant with no erase or move to take back is refused with `no_change`.',
 };
 
 export function opPages(ops, types, opLists, descriptors, envelope, routing) {

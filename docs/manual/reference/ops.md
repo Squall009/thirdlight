@@ -113,6 +113,10 @@ interface MutationFailure {
 | [`paintInstances`](ops-detail.md#op-paintInstances) | PaintInstancesArgs |  |
 | [`paintVertices`](ops-detail.md#op-paintVertices) | PaintVerticesArgs |  |
 | [`pasteEntities`](ops-detail.md#op-pasteEntities) | PasteEntitiesArgs |  |
+| [`plantsAdd`](ops-detail.md#op-plantsAdd) | { world: string; dressing: string; species: number; at: [number, number, number]; yaw: number; scale: number } |  |
+| [`plantsErase`](ops-detail.md#op-plantsErase) | { world: string; plant: string } |  |
+| [`plantsMove`](ops-detail.md#op-plantsMove) | { world: string; plant: string; at: [number, number, number]; yaw: number; scale: number } |  |
+| [`plantsRestore`](ops-detail.md#op-plantsRestore) | { world: string; plant: string } |  |
 | [`publishAsset`](ops-detail.md#op-publishAsset) | PublishAssetArgs | `assets` |
 | [`publishBehavior`](ops-detail.md#op-publishBehavior) | PublishBehaviorArgs | `behaviors` |
 | [`redo`](ops-detail.md#op-redo) | EmptyArgs |  |
