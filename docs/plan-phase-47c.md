@@ -1,0 +1,266 @@
+# Plan — phase 47c: the editor at world scale, MCP and the manual
+
+**Status: PROPOSED 2026-11-29: waits for the owner's approval. Nothing is built.** Branch `phase-45`. Start commit:
+the commit that records the approval. Next free D-number: D864 (block D800–D899).
+
+The roadmap's line (owner, 2026-11-12, order of 2026-11-26): "**47c**: the world map as the far field seen from
+above; MCP; manual." Plan 45 §4 gave it more words before the roadmap took the order over (`plan-phase-45.md:612`,
+superseded in part by the note at `:563`): "the world-map view, an editor that streams only the region being
+edited, per-chunk undo, cut-aways and see-through from roles, debug views, MCP and the manual."
+
+What the records hand to 47c, and this plan does not reopen:
+- "47c's world map is the far field seen from above in the Scene view, not a new renderer"
+  (`research/duplication-audit.md:86`).
+- R65 "The editor streams: loads only the region being edited; the backend never holds the whole world" (owner) and
+  R57 "Undo is per chunk; copy/paste are voxel blocks" (owner) (`voxel-format-requirements.md:119`, `:106`); the
+  spec's table marks R57 "served; … copy/paste 47c" and R65 "later: 47c" (`voxel-format-spec.md:2085`, `:2091`).
+- 46a's gap (owner, 2026-11-03): "no editor command creates a voxel world … A create-world command (name, edge,
+  layout, footprint, an empty or flat start) on the one command path, with the Inspector and MCP sending it, belongs
+  with 47c's MCP voxel tools" (`plan-phase-46a.md:1034–1037`).
+- D459 (open, L): Play reads a world's live files with no change feed; "47c either pins Play to the revision at its
+  start or forwards `voxelsChanged` to the play" (`audit-2026-09-22.md:111`).
+- "The stairs tool in structure mode (D775), pillar and terrace options: 47c's plan decides. The world map, the full
+  MCP guide and the manual's voxel chapter: **47c**" (`plan-phase-47b.md:80–81`).
+- 2026-11-26: the order sticks through 48 and the merge; nothing is inserted; what comes up is noted for after the
+  merge. Nothing on the roadmap's "noted for after the merge" list (`roadmap.md:145–244`) is pulled in.
+- 2026-11-27: lighting is revisited as a whole after the merge; the pictures are a baseline for deviation.
+- 2026-11-10 / 11-25: WebGPU only. Generic engine only (`AGENTS.md`).
+
+## 1. Where things stand (read 2026-11-29 at 59438e78)
+
+**The far field and the Scene view's camera.**
+- The Scene view draws every world a `voxelWorld` object names through the same streamer and chunk views as Play,
+  far field included: `scene-voxels-worker.ts:181` passes the world's far cache (`range-world.ts:110–135`) to
+  `worldStreamer` (`voxel/src/world-streamer.ts:151`: "the far field is made wherever the world has a far cache").
+- The streaming focus is the orbit target (`viewport.ts:781` → `scene-voxels.ts:604`), and the far field's eye is
+  that focus (`voxel-streamer.ts:912` `far.setEye(focus…)`; `far-field.ts:520`). From 2 km up the far nodes are
+  chosen by their distance from the point on the ground, not from the camera.
+- The camera is made with a far plane of 1,000 m (`viewport.ts:228`); only framing raises it, to
+  `max(1000, distance × 10)` (`view-framing.ts:144`, `:197`). Above about 1 km the world is clipped.
+- There is no map, top view or jump in the Scene view (no match for a map or top view in `packages/editor/src`).
+
+**Streaming at world scale (R65).**
+- The editor half is served: the Scene view's worker streams each world round the orbit target within the world's
+  ring (192 m by default, `voxel-engine.md` §4), and drops what leaves it.
+- The backend half is served: a world opens with only its listings; "a file's chunks load when an edit reaches them,
+  so a world of any size is served in bounded memory" (`workspace/src/voxel-worlds.ts:206–207`), under
+  `REGION_WORLD_RESIDENT_BYTES` = 256 MiB a grid (`voxel-world-files.ts:292`); `residency()` reports it
+  (`voxel-worlds.ts:360`). Whole reads remain where they are bounded on purpose: the water fill loads structure grids
+  whole (`:1339`, "they are small"), an export flattens, the plant tiles read the region palettes once (47p.8).
+- **One gap**: the Scene view reads every large-plant tile of a world when it opens (`scene-plants.ts:1–8`), and Play
+  reads them once whole (plan-47p §8, 47p.7 default 5). The route already takes `?tiles=` (`api-router.ts:218`). On
+  the 8 km town at 47p's density (3,195 plants a km²) that is about 200,000 plants read at open.
+
+**Undo (R57).** Served: an undo record holds a delta or a before-image per chunk (`voxel-format-spec.md` §3.4), the
+budget is 64 MiB per open world with no step count, spilling to `cache/voxel-undo/` (`:1054`), and the project's one
+undo line steps scene edits and strokes together (`voxel-engine.md:199–201`). 46a's "per-chunk undo at world scale"
+(`plan-phase-46a.md:832`) needs nothing more. **Copy/paste of voxel blocks does not exist**: the edit command has
+brush, fill, stamp, set, dig and flood (`edit-command.ts:361`, `VOXEL_EDIT_VERSION` 3 at `:31`). Block layers had a
+`copy` kind (`project-model/src/block-grid.ts:817`: box, to, rotation, mirror, move, mode), the shape to follow.
+
+**Cut-aways, see-through and debug views.**
+- Play's see-through and cut-away read rooms from roles: the page sends where its subjects stand and the batches
+  answer the room (`three-adapter/src/voxel-focus-rooms.ts`, used only by `game-host/src/game-page.ts:827`).
+- The Scene view's See-through preview exists (`viewport/see-through-preview.ts`), but its worlds have no rooms: the
+  Scene view's batcher is made without `rooms` (`scene-voxels-worker.ts:191`; optional at `chunk-batch.ts:280`), so
+  the preview never cuts or fades a voxel room as Play does.
+- The debug views are on the voxel world page only: `?regions=1` and `?walk=1` (`voxel-world/page.ts:623`; the
+  overlay covers 3 chunks round the target, `region-overlay.ts:17`), `?farShow`, `?collision` (`page.ts:337–338`).
+  The Scene view's View menu has debug views for lighting and occlusion (`lighting-view.ts`, `occlusion-view.ts`)
+  and none for voxels; the world mode has a fog Density view (`world-mode.tsx:240`).
+
+**MCP.**
+- Exposed: `editVoxels`, `writeKitTestScene`, `plantsErase`/`Move`/`Add`/`Restore` (`commands/src/mutation-ops.ts:161`),
+  `regenerateStructures` (`:175`), the `voxelStructure`, `waterBody`, `fogBody` and spline `voxels` components, stamped
+  props by `createEntity` and `setAssetOptions voxelStamp`, all documented in `tool-docs.ts:500–521`, with tl_docs
+  areas `voxel-worlds` and `voxel-structures` (`tool-docs.ts:836–837`).
+- **Missing**: a command that creates a world (above); any read of a voxel world. `tl_content_query`
+  `target="surface"` reads "whichever block layer or terrain is there" (`tool-docs.ts:547`), never voxels; the query
+  ops (`mutation-ops.ts:189–205`) hold none for voxels; the backend's voxel routes serve files and plants to pages
+  (`api-router.ts:214–238`), not to MCP. An agent can read a world's rooms, paths and surface only from a running
+  game (`ctx.voxels`, `guides/voxel-scripts.md`). There is no guide for building a world through MCP.
+
+**D459.** Play opens each world as a `RangeWorld` over the play's locator (`editor/src/preview/voxel-ports.ts:18–21`).
+`RangeWorld.applyChange` (`range-world.ts:242`) is what the Scene view calls on `voxelsChanged`; Play never gets one.
+
+**D775.** The structure record holds `stairs[]` {id, polygon, from, at, facing} (`voxel-structure.ts:41`;
+`tool-docs.ts:516`); the mode only counts them (`ui/structure/StructureFields.tsx:140`). Pillar is role 8
+(`voxel/src/role-rows.ts:113`) and no world holds one (plan-47b §9); "terrace" is a terrain mesh case
+(`terrain-rules.ts:3`), not a role. Plan 45 put "pillar every 3 m" and "terrace every N m" options in the authoring
+tools (`plan-phase-45.md:106`); nothing stores either.
+
+**The manual.** Voxel pages are scattered: `features/voxel-worlds.md` (1,091 lines: cells, the component, props,
+light, streaming, levels, the far field, editor, edits, undo, decals, exports, kits, materials),
+`features/world-editor.md` (287), `features/dressing.md` (312), `features/fog.md` (191), `guides/voxel-kits.md`,
+`guides/voxel-scripts.md`. Structures, openings, water bodies and splines have no page of their own (only lines in
+these). `voxel-worlds.md:1071–1091` "Not built yet" still says large plants are "stored and not placed yet" (47p
+placed them) and asks for "more MCP voxel tools".
+
+**Sizes** (`tools/check-size.mjs` counts at 59438e78): workspace `VoxelWorlds` **80** members (`voxel-worlds.ts:125`,
+the limit; plan-47p §8 note: split first); `Viewport` 113 (`viewport.ts:148`, on the ratchet: may not grow);
+`FarField` **80** (`far-field.ts:391`); `SeeThroughView` 75 and `see-through.ts` 1,686 lines (`:820`); the voxel world
+page's `main` 399 of 400 lines (`page.ts:288`); `makeSessionRoutes` 397 (`session-routes.ts:51`); `SceneVoxels` 68.
+
+**Finding that changes a recorded goal**: R65 and R57's undo half are already met (above); 47c measures R65 at world
+scale and builds only the plant-tile read, and builds copy/paste for R57.
+
+## 2. What exists at the end
+
+A person opens a scene with a world of kilometres and presses **Map**: the Scene view rises above the world and
+shows all of it from the far field, with the outlines of structures, the water and fog bodies, the stamped props
+and where plants grow. They pan and zoom across it, click a place, and the view drops to working height there with
+the world streaming round it. They box a piece of a hill or a ruin, copy it and paste it turned elsewhere, one undo
+each. In a house they draw a flight of stairs, and see the ground floor's room with the storeys above it cut away,
+as Play will cut it, and a View menu tints rooms, the walk graph or roles. Play started in the editor shows an edit
+made meanwhile. An agent with no editor open creates a world, builds on it, reads back its cells and surface, and
+follows one guide page; the manual has one voxel chapter.
+
+## 3. Scope
+
+**In:** the items of §5.
+
+**Out, with where it goes:**
+- A second renderer, a 2D map texture or a map stored in the project: never (the map is the far field seen from
+  above).
+- Saved map bookmarks or named places: not built (§10 q4); a line under "noted for after the merge" if wanted.
+- Pillar and terrace options: out (§10 q2), a line under "noted for after the merge".
+- Copy and paste between structure grids of different turns, across worlds, or across sessions (a stored clipboard):
+  out (§10 q3).
+- A world generator (noise, erosion) for the create command: out; empty and flat only (§10 q5).
+- Deleting or renaming a world by command: out; noted for after the merge.
+- Everything already on the "noted for after the merge" list (`roadmap.md:145–244`), among them: a menu or toolbar
+  entry for the world mode, a box handle for fog bodies, a plant gizmo, edit-time costs of props and plants (D860
+  and the rest), the large-stamp world feature, the general layer workflow.
+- **Lighting**: nothing of the light volume, its walk or the lit look is changed. The Scene view's cut-away uses
+  Play's rule, rooms under it stay dark (register 2026-11-20). The Roles view is an unlit debug tint.
+- Main and the game repos.
+
+## 4. Format entries (for the owner's approval with this plan)
+
+Each is add-only; the spec text is written in its item from these lines. Anything a builder finds it needs beyond
+them is a stop for the owner. The world map, the views, the stairs tool and the plant-tile read store nothing new.
+
+| # | Entry | What changes |
+|---|---|---|
+| C1 | **`createVoxelWorld {world, start?}`**, a voxel world op on the one command route | `world`: a new folder name (`VOXEL_WORLD_NAME_RE`, `voxel/src/region-file.ts:122`); refused `world_exists` if a folder or manifest is there. The grid is the storage pick (edge 32, the engine's layout and footprint; not chosen by the caller). `start`: absent or `{kind: 'empty'}` writes a manifest of format 3 with no regions; `{kind: 'flat', height (m), material (a voxel material id, terrain use), min [x, z], max [x, z] (m)}` writes ground up to the height over the rectangle, as uniform chunks (13 bytes each at rest). Nothing else is stored: the manifest and region files are today's formats. One undo step on the project's line: undo removes the folder it wrote (refused `world_in_use` while a later step on the line names that world, which then comes first), redo writes the same bytes. The far cache is built after it as after any change. |
+| C2 | **Edit command v4: the `copy` kind** (`VOXEL_EDIT_VERSION` 3 → 4; v2 and v3 read as before) | `{v: 4, grid, kind: 'copy', min, max (the source cells, inclusive box), to (the cell the box's min lands on), turn? 0\|1\|2\|3 (quarter turns about the vertical), mirror? 'x'\|'z', move? (true: the source cells left as air after the copy), skipAir? (true: air in the source writes nothing)}`. Source and destination in the one grid the command names. Reads the source before it writes (overlapping boxes are exact). Copies authored cells only: the prop overlay is a function of the records and is not copied; a water or fog body whose box or reach it meets follows in the same step, as for a stroke. The work bound and `over_budget` as for every stroke (§3.3). No clipboard is stored: the editor holds the box. |
+
+## 5. Items (the contract; status goes in §6)
+
+Order inside an item: schema and commands, then runtime, adapter and host, then editor, exporter, tests, docs.
+Each names its foundation (`voxel-engine.md` §6).
+
+| Item | Builds | Proven by |
+|---|---|---|
+| 47c.0 | **Opening.** The three.js release check and its assessment against `docs/three-upgrade-checklist.md` (no update). **Splits** before adding: workspace `VoxelWorlds` 80 → under 70 (a world's open and listing part, where C1 lands, into a module of its own); `FarField` 80 → under 70 if 47c.5 adds to it (its eye and selection's state apart); `Viewport` (113, ratchet) gets the map, the views and the cut-away preview only as modules it wires, a part moved out first so its count shrinks; `see-through.ts` (1,686 lines) and the page's `main` (399) each lose the part 47c.6 shares (the room shell, the region and walk overlays' set-up). Behaviour unchanged. | unit: member and line counts in `check-size`; the moved parts' own tests pass unchanged |
+| 47c.1 | **Create a world** (C1; foundation: the one command path): the op, its checks and the workspace's write (manifest, flat ground's region files, far cache after); the undo step and its refusal; the voxel world section of the Inspector: **New world…** (a name, empty or flat with height, material and size) sends it and sets the component's `world`; tool docs and `op.createVoxelWorld`. | unit, over HTTP in Node: create empty and flat; the manifest and region files read back; a chunk under the flat ground holds the material to the height; a 4 × 4 km flat start's file count and bytes recorded; undo removes the folder, redo gives the same hashes; a name taken, a bad name, a non-terrain material refused; the Inspector section with a fake host sends one command |
+| 47c.2 | **MCP reads and the guide** (foundation 1, the derived fields): a query op `queryVoxels` on the one route and `tl_content_query target="voxels"`: no world, the project's worlds (name, revision, extent from its listed regions, grids, overlay, bake level, far cache state, `residency()`); with `world` and `points`, the cell at each (material, role name, shape, wetness, the overlay composed) and the surface under each (`surfacePoint`: height, slope, material, role, sky, water, gas, the two distances when asked); `heights {min, max, step}` a grid of top heights (at most 1,024 points, the `terrain` read's cap, `tool-docs.ts:547`); `plants {tiles}` (the route's answer). Read through the backend's bounded open (no whole load). Rooms and paths stay a running game's (`ctx.voxels`). **The guide page** `guides/voxel-world-agent.md`, served by `tl_docs`: create, materials, sculpt and paint, a structure with an opening and stairs, a water body, a fog body, a road, a stamped prop, a dressing with large plants, read back, Play, export. | unit, over HTTP in Node: each read against made cells and a made surface (the values the surface fields' own tests hold); a read past the world's listed regions answers air; a heights grid past the cap is refused; residency stays bounded across reads 4 km apart on a made world; **the guide's command sequence run as written** against a real backend (the page and the test share one list of steps, so the page cannot drift) |
+| 47c.3 | **Play hears edits** (D459, §10 q1): the editor forwards each `voxelsChanged` (and `plantTiles`) of a world the running play streams to the play (the preview bridge), where the world's `RangeWorld.applyChange` reads the chunks again as the Scene view does; plants in Play read by tile within reach (as 47c.5's reader). A save made in Play after an edit records the files' hashes as they are then. | unit: a play's world (real backend, the play locator's routes) gets a change and reads exactly the named chunks again; chunks read before and after are of one revision; a save's base hashes equal the files'; a change to a world the play does not stream is not sent; the boot check's Play still starts and stops |
+| 47c.4 | **Copy and paste voxel blocks** (C2, R57; foundation: the edit command and its undo): the `copy` kind in the command, its apply (deterministic, read-then-write, quarter turns and mirror by index arithmetic), its undo record (per chunk, §3.4), bodies following; the world mode's **Select** rail: drag a box on the world or a grid, Copy (Ctrl+C), Paste (Ctrl+V) shows the box as a ghost at the cursor, R turns, M mirrors, a click sends one `copy` command; Move (Ctrl+X then paste) sends one with `move`. MCP: the same command, documented. | unit: apply on made cells for each turn and mirror; an overlapping move; `skipAir`; over the budget refused; undo and redo give the files' hashes back; a water body in reach follows; the prop overlay unchanged by a copy; the rail with a fake pick (as `voxel-brush-tool.test.ts`): each gesture one command |
+| 47c.5 | **The world map** (foundations: the far field, the streamer; R65): a **Map** switch in the Scene view (View menu and M): the camera rises to see the world's extent from above (looking down, pitch kept off vertical so heights read), its far plane and near plane set for that height; **the far field's eye is the camera** while the map is open, and the near ring is let go (nothing of level 0 asked from up there); pan by drag, zoom by wheel towards the cursor, over the world's extent; a click (or a typed `x, z`) jumps: the orbit target to that point on the ground (the surface under it from the far nodes), the camera to working height, the near ring streaming there. **Markers** drawn over it from what the Scene view already holds: structure footprints (outline), water bodies (seed and level ring), fog bodies (box), stamped props (dots), plants (a dot a tile, its size by the tile's count, from the plants route's tile summary), each kind switchable, a name on hover, a click on a marker selects its object. The Scene view's plants read **by tile within the world's detail reach** round the orbit target, not whole at open (R65's one gap). | unit: the map pose for an extent and aspect (height, pitch, near, far); the jump pose; markers from a made scene projection and tile summaries (pure); in map mode the streamer asks no level-0 chunk and the far selection from the camera's eye picks coarser nodes for the same screen error than from the ground (counts on a made far index); the plants reader asks only the tiles in reach and drops those that leave. A bench run records on the 8 km town: far nodes drawn and GPU bytes with the whole town in view, the backend's residency after a map flight and edits at three places 4 km apart (recorded, never asserted). Picture **E12** |
+| 47c.6 | **Cut-aways and debug views in the Scene view** (foundation 2, open regions; R101, R102): the Scene view's worker stitches open regions as Play's host does and gives its batcher `rooms`, so the See-through preview fades a voxel room as Play does, and a **Cut-away** preview (Play's `cutAway` rule, the same code) leaves out what stands above the subject round its room; the subject is the selection, or with the preview's pin, the cursor's point. **View menu → Voxels**: Regions (rooms, portals, outdoors not tinted; the voxel world page's overlay, now one module both use, over the near ring), Walk graph (the page's walk overlay, the same module), Roles (each near surface tinted by its cell's role, an unlit debug tint: never in Play or an export). The page's `?regions=1` and `?walk=1` use the shared modules. | unit: a made house's rooms answered in the Scene view's worker as in Play's host (same boxes); the preview's subject from a selection and a pinned point; the cut-away boxes equal Play's for one subject; each view's on and off; the Roles tint table from the role traits table (no role compared by id: `check-role-traits`). Picture **E13** |
+| 47c.7 | **The stairs tool** (D775, §10 q2; foundation 5, the building record): in the structure mode, **Stairs**: on a storey's floor, a drag from foot to head draws a flight (its polygon a stair's width by the drag's run, `from` the storey, `facing` by the drag's direction, `at` the foot), red where the generator refuses it (it reads the same fit check); click selects a flight, drag moves it, Delete removes it; each one `setComponent` of the structure (writes `stairs[]`, F1, no new field). | unit: the tool with a fake pick: a drag gives one command with the record's fields; a refused place sends nothing and says why; move and delete one command each; the generator's stairs from the tool's record (cells as its own tests) |
+| 47c.8 | **The manual's voxel chapter**: one chapter under `features/voxel/` read in order: what a voxel world is (cells, roles, materials); creating one (47c.1); the world editor; structures, openings and stairs (new page); water and fog bodies; splines; props and plants; dressing; the world map, cut-aways and views (new); streaming, levels and the far field; edits, undo, copy and paste; exports and saves; scripting (`ctx.voxels`, the guide moved in); agents (47c.2's guide); limits and what is not built (the stale lines fixed). `voxel-worlds.md` is split along these lines, not rewritten; links from other pages and the reference kept (the generator's page names held); the index's voxel lines one entry. | the docs check (links, row lengths) in the build; a unit test that every voxel world op, voxel component and query target named in `tool-docs.ts` has a section in the chapter |
+| 47c.9 | **Close.** One independent review; fixes; `tools/gate.sh phase` once; the pictures (39 and E12, E13) each opened and read as a baseline for deviation (what changed from 47p's set); `voxel-engine.md` brought up to date (§6 rows 2, 5, 8 and the editor's lines); the register; the acceptance page with at most five questions. | the review; the phase run; the read; the page |
+
+## 6. Progress
+
+| Item | Status |
+|---|---|
+| 47c.0 | not started |
+| 47c.1 | not started |
+| 47c.2 | not started |
+| 47c.3 | not started |
+| 47c.4 | not started |
+| 47c.5 | not started |
+| 47c.6 | not started |
+| 47c.7 | not started |
+| 47c.8 | not started |
+| 47c.9 | not started |
+
+## 7. How this phase is run
+
+- **Tests** (`AGENTS.md` "Tests and the gate"): unit tests at the boundary each item changes (commands over HTTP
+  against a real backend in Node, real workers where workers are claimed); `tools/gate.sh check` once per check
+  below; `tools/gate.sh phase` once, at 47c.9. A red is fixed or the test goes. No pixel or timing bound is written.
+  No new browser test: the boot check stays five tests.
+- **Test time: about 75 min** (owner, 2026-11-29: "the next phase plans about 75 minutes"). **Seven checks at about
+  4.7 min (33 min)**: one each for 47c.0, 47c.3, 47c.4, 47c.5 and 47c.8; one at the end of 47c.2 for 47c.1 and 47c.2
+  together; one at the end of 47c.7 for 47c.6 and 47c.7 together (between the two items of a pair a commit is green
+  on the build and the unit files it touched). The close has no check of its own: its fixes go into the **one phase
+  run, about 40 min** (47p's green run was 1,991 s with 39 pictures; two more screens and the new unit files add a
+  few minutes). Before each check the generators, the build and lint are run by hand. A `--failed` run after a real
+  fix comes on top.
+- **Pictures**: two join the list, 41 in all (near 40). **E12, the world map**, is taken with the town screens (after
+  E5 and E6, on staging's town: the yard is a few hundred metres, the map needs kilometres): the editor on the
+  town's scene, Map on, the whole town in view with its markers; then with the real pointer one click on the far
+  side of the town, kept in the raw folder as `screen-world-map-jumped.png`; the facts hold the far nodes drawn, the
+  markers by kind and the pose before and after the jump. **E13, a cut-away house**, is taken with the yard screens
+  in order, after E11: the yard's house in structure mode, a flight of stairs drawn with the real pointer on the
+  Stairs tool, then the mode closed, the house's ground-floor room under the Cut-away preview with the storey above
+  left out; the Regions view of the same is kept in the raw folder as `screen-voxel-regions.png`. Expected changes
+  elsewhere, read as such: none (no look changes in Play).
+- **Performance is recorded, never a gate**: 47c.5's map reading on the town (far nodes and GPU bytes with the town in
+  view, frame time on the low tier at the cap, unverified on target hardware above low) and the backend's residency
+  after the flight; the Scene view's worker cost of the region stitch (47c.6) beside the near ring's derive.
+- **Agents**: one at a time, in the foreground, with a written brief; no timers; a `progress.txt` in
+  `~/.cache/thirdlight-phase47c/work/<item>/`; each green part committed and pushed at once.
+- **No scope is added in the phase.** What comes up is a line in `roadmap.md` under "noted for after the merge".
+- **Estimate: 33–50 hours of agent time** (47c.0 2–3, 47c.1 3–4, 47c.2 4–6, 47c.3 2–4, 47c.4 4–6, 47c.5 6–9, 47c.6
+  4–7, 47c.7 2–4, 47c.8 3–4, 47c.9 3–4). **The uncertain parts**: 47c.5 (the far field from 1–10 km up: depth
+  precision with a far plane of tens of kilometres on WebGPU, the far GPU budget of 384 MiB at low with a whole
+  8 km world in view, a far cache still building when the map opens); 47c.6 (the stitch in the Scene view's worker
+  beside the derive: Play's host pays it already, the editor never has); 47c.3 (a save made while chunks are being
+  read again); 47c.4 (a copy's undo record at the work bound when source and destination are far apart: two sets of
+  chunks); 47c.8 (splitting a 1,091-line page without breaking the reference's links, as a rename once broke 13).
+- **If the phase runs long, cut in this order** (each a logged decision, never a silent one): the Roles view; the
+  map's plant markers (the tile reader stays); the Select rail's mirror and move (copy, paste and turn stay; the
+  command keeps them for MCP); the stairs tool's move (draw and delete stay); the MCP `heights` read; picture E13's
+  stairs (the cut-away stays). The manual chapter, the create command, the MCP guide and D459 are not cut.
+
+## 8. Decision log
+
+- **2026-11-29 — defaults chosen in this plan, owner to confirm** (lead, drafting):
+  1. **R65 and R57's undo are met; 47c records them, it does not rebuild them** (§1). The backend's bounded open and
+     the Scene view's ring stay; the plant-tile read is the one world-scale gap built.
+  2. **The map is a mode of the Scene view's camera**, not a panel or a second view: the same draws, the far field's
+     eye moved to the camera while it is open, markers from records the view already holds. No new draw path.
+  3. **Play hears edits** (D459): the editor forwards the changes it already receives; Play reads the named chunks
+     again through the same `applyChange`. Pinning Play to its start revision would need a copy of the files at
+     every start (minutes and gigabytes on the 8 km town) for a smaller gain.
+  4. **The stairs tool is in, pillar and terrace options out.** The stairs record exists (F1); the tool stores
+     nothing new and closes D775. A pillar or terrace option is a new field and a generator change for a result the
+     brush gives by hand today (role paint for pillars, flatten for terraces); noted for after the merge.
+  5. **Copy/paste is one command kind, in one grid, with no stored clipboard** (C2): the editor holds the box; an
+     agent sends the box. Between grids of different turns it would need a resample (cells off at the edges).
+  6. **The create command takes no grid parameters**: edge, layout and footprint are the storage pick every world
+     has; a caller choosing them would make a world the streaming budgets were not measured on.
+  7. **MCP reads go through the backend's bounded open** and stop at cells, surfaces, heights and plants; rooms, paths
+     and light stay a running game's reads (`ctx.voxels`), since the stitch and the walk run where the world streams.
+  8. **The manual is split, not rewritten**: the chapter keeps today's text where it is true and fixes the stale lines.
+  9. **Defect numbering**: rows found in the phase take D864 on, inside the branch's D800–D899 block.
+  10. **Seven checks** (lead): 47c.1–47c.2 and 47c.6–47c.7 share a check and the close's fixes go into the phase run,
+      so the test time is about 73 min with a 40-minute phase run (§7).
+
+## 9. Results
+
+(empty)
+
+## 10. Questions (at most five; each default stands if not answered)
+
+1. **Does Play hear edits made while it runs (D459)?** With it, a stroke or a structure changed in the editor or by an
+   agent shows in the running Play within a moment, as in the Scene view; without it, Play keeps what it has read and
+   later reads mix revisions (seams) until it restarts. **Default: Play hears them** (the changes the editor already
+   gets are forwarded, §8 3). The other way pins Play to the files at its start.
+2. **Stairs tool in; pillar and terrace options out?** In a game: stairs are drawn in the structure mode instead of
+   typed into the Inspector; pillars and terraces stay hand work (paint the pillar role, flatten in steps).
+   **Default: stairs in, pillar and terrace options noted for after the merge** (§8 4).
+3. **Copy and paste in one grid only, no clipboard kept?** A ruin copied across the world works, turned and mirrored;
+   copying furniture from a turned house into the world grid, or pasting tomorrow what was copied today, does not.
+   **Default: yes** (C2, §8 5).
+4. **What the map shows.** Structures, water bodies, fog bodies, stamped props and plant density by tile, each
+   switchable; no saved places or bookmarks. **Default: as listed, nothing stored**; bookmarks would be a project
+   field (a format entry) and are noted for after the merge if wanted.
+5. **How a new world starts.** Empty, or flat ground of one material over a rectangle at a height; no generated
+   hills, and no delete or rename command yet (a world's folder stays until removed by hand). **Default: empty or
+   flat only** (C1); a generator is the brush's job, or the large-stamp feature's after the merge.
