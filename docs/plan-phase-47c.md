@@ -471,7 +471,10 @@ Each names its foundation (`voxel-engine.md` §6).
   editor while Play runs showing in the game (the boot check only starts and stops Play; no picture was taken for
   this item), the plants appearing and going by tile as the camera moves, and a change reaching a play whose
   simulation runs on the page (`?threads=off`): the unit test drives the ports, bridges and streamer, not a page.
-- **Check**: see below.
+- **Check** (§7, once): the generators (`gen-reference` added the protocol's `bridge-voxels.ts` limits; the two
+  behaviour generators changed nothing), `npm run build`, `npm run lint`, `node tools/check-docs.mjs` green by hand;
+  `tools/gate.sh check` GREEN in 284 s at 52985982 (build 26 s, lint 10 s, fast unit 1,014 files 222 s, boot 5 of 5,
+  Play started and stopped; log `gate-check-20261129-190437`).
 
 ## 10. Questions (at most five; each default stands if not answered)
 
