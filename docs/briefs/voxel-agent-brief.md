@@ -9,9 +9,9 @@ branch code. Nothing is merged or deployed in phase 46 (the merge is 48c). tools
 folder with main, so one gate at a time still holds.
 Main at the freeze: d4053cab. Phase 46 base on the branch: aeb8114a (phase 45 done, format spec v1 APPROVED by the owner 2026-11-02).
 46a DONE at ac283f22 (2026-11-03); 46b DONE at 6ffc2031 (2026-11-04). Last D-row used: D499; NEW BLOCK D500–D599 (continue at D500).
-CURRENT PHASE: 47p, props in the world (docs/plan-phase-47p.md; the lead's prompt names your item; the "47p" section
-at the very end is your rules). The sections between are history: read only the ones the 47p section names. NEVER
-start 47c or any later phase.
+CURRENT PHASE: 47c, the editor at world scale, MCP and the manual (docs/plan-phase-47c.md; the lead's prompt names
+your item; the "47c" section at the very end is your rules). The sections between are history: read only the ones the
+47c section names. NEVER start 48 or any later phase.
 TESTS AND GATES (from 47T on; AGENTS.md "Tests and the gate" is the rule, and it replaces every older gate, e2e and rerun
 line of this brief): unit tests prove behaviour (commands over HTTP in Node count); the boot check
 (tests/e2e/boot.e2e.ts, five tests) is the only browser test, and no other is written; looks are judged from pictures
@@ -508,3 +508,52 @@ the feature broken; pictures by path with your read; D-rows opened or closed; an
 none); "default chosen" decisions; unverified; left out and why; lines for "noted for after the merge".
 DONE = unit tests at the boundary changed, the item's check green, §6's row and §9's results written (§5 untouched),
 pushed, nothing left running.
+
+47c (owner, approved 2026-11-29 as written). CURRENT PHASE = 47c: docs/plan-phase-47c.md §5 is the item table (the
+CONTRACT: never edit it; status in §6's row, at most 400 characters; results in §9 under "### 47c.<n>"; decisions in §8
+as "default chosen, owner to confirm"). D-rows continue at D864 (block to D899; grep both audit files first).
+READ: AGENTS.md in full; docs/plan-phase-47c.md in full; docs/architecture/voxel-engine.md; docs/decisions/owner-decisions.md;
+in this brief the "Host rules" list, the "47a" section's SCOPE FENCE and HOW YOU WORK, and the "47p" section (its rules
+hold where this section does not replace them); then only what the lead's prompt points at.
+OWNER'S RULES FOR 47c (do not cross, do not re-litigate):
+- SCOPE IS FIXED: your item's row and nothing more. Anything that comes up is one line for docs/roadmap.md's "noted for
+  after the merge" (report it to the lead; do not build it). Nothing from that list is pulled in. LIGHTING IS NOT
+  CHANGED (the light volume, its walk, the lit look; rooms under a cut-away stay dark). No second renderer, no map
+  texture, nothing stored for the map. Nothing inside block layers, heightfield terrain or generated architecture (48).
+- FORMATS: only C1 (`createVoxelWorld`) and C2 (edit command v4, the `copy` kind) exactly as §4 words them. Anything
+  stored beyond them (a field, a file, a manifest key, a record bit, a command field) is an OWNER STOP: do not build it,
+  report what you need and why, finish the rest. The map, the views, the stairs tool and the plant-tile read store
+  nothing new; the stairs tool writes only the existing `stairs[]` (F1).
+- TESTS AND GATE: unit tests prove behaviour (real files, real workers, commands over HTTP in Node); no new browser
+  test (the boot check stays five tests), no pixel or timing bound. Inside an item a commit is green on `npm run build`
+  and the unit files you touched. The checks (§7): ONE each for 47c.0, 47c.3, 47c.4, 47c.5, 47c.8; ONE at the end of
+  47c.2 for 47c.1+47c.2; ONE at the end of 47c.7 for 47c.6+47c.7 (47c.1 and 47c.6 run none). Before the check, by hand:
+  the generators (`node tools/gen-reference.mjs`, `node tools/gen-behavior-api.mjs`, `node tools/gen-behavior-graph-api.mjs`;
+  commit what they change), `npm run build`, `npm run lint`, `node tools/check-docs.mjs`; THEN `timeout 560
+  tools/gate.sh check` once. Red: fix the cause or archive the test (`git mv`) with its reason, then `tools/gate.sh check
+  --failed` once. Never rerun to see. Never `tools/gate.sh phase` or a full picture set (the lead's, at the close).
+- TIMEOUTS (47p's lesson: agents let build and lint pass the tool timeout twice): EVERY command, build and lint
+  included, is `timeout 540 …` with the tool's timeout set to 600000. Never `run_in_background`.
+- PICTURES: 47c.5 adds E12 (the world map, with the town screens after E5 and E6) and 47c.7 (with 47c.6's views) adds
+  E13 (a cut-away house, with the yard screens after E11), each as §7 says, to tools/voxel-bench/picture-list.ts and
+  docs/pictures.md; taken with only the pictures of its run (`node tools/voxel-bench/run.mjs pictures --only <ids>
+  --out <work folder>`, capped scope), every gesture §7 names made with the real pointer; OPENED with the Read tool and
+  described honestly in §9 and the pack's read.md (Sees / Wrong / Sure). A gesture proven only with a fake pick is not
+  proven in the real editor: say so. A bench that edits staging's world lets the far follow land before it stops (D845).
+- SIZES: split before growing (no file over 2,000 lines, function 400, class 80 members; ratchet entries only shrink).
+  47c.0 makes the splits its row names; later items add to the new modules, not to `Viewport`, `VoxelWorlds` or
+  `FarField`. A limit raised in one place may have a copy: grep the old value first.
+- Role checks only through the role traits table (`check-role-traits`): the Roles view's tint table comes from it.
+- You run in the FOREGROUND of the lead's turn: no detached helper, no timer, no sub-agent of your own; every command one
+  blocking call under 10 minutes. export TMPDIR=~/.cache/tmp; never /tmp. Keep the shared host's load low (one heavy run
+  at a time, capped scope). Leave nothing running.
+- Work folder ~/.cache/thirdlight-phase47c/work/<item>/progress.txt (a dated line a step). Commit and push each green
+  slice at once (your files, by path). Trailer: Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>.
+- Docs with the code: spec text for C1/C2 where your item builds them, voxel-engine.md where it changes, the manual and
+  reference pages and `tool-docs.ts` entries your row names, §6's row and §9's results, STATUS's 47c row (at most 400
+  characters). `node tools/check-docs.mjs` alone, never piped or chained.
+REPORT to the lead (at most 25 lines): commits; each gate call with its seconds and result; what each new test does with
+the feature broken; pictures by path with your read; D-rows opened or closed; anything stored beyond C1/C2 (should be
+none); "default chosen" decisions; unverified; left out and why; lines for "noted for after the merge".
+DONE = unit tests at the boundary changed, the item's check green (or the pair's, at its second item), §6's row and §9's
+results written (§5 untouched), pushed, nothing left running.
