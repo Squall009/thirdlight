@@ -31,14 +31,22 @@
  * project entry, then the strokes in order. A stroke its world no longer
  * holds is skipped and named, as any.
  *
+ * A new voxel world (`createVoxelWorld`, voxel-world-create.ts) is a step
+ * of its own: its undo removes the folder it wrote, refused while the world
+ * holds a later edit (that edit is the newer step and comes first), its redo
+ * writes the same bytes; a folder that is no longer the world it wrote is
+ * skipped and named, as a stroke is.
+ *
  * Steps of one project run one at a time in arrival order; a request id
  * seen again answers as the first time (an undo resent after a lost answer
  * does not take back a second step).
  */
 import { randomBytes } from 'node:crypto';
 import type { MutationResult } from '@thirdlight/commands';
+import type { MaterialDef } from '@thirdlight/project-model';
 import type { WorkspaceService } from './types';
 import type { VoxelCommandApplied, VoxelCommandResult, VoxelStepDirection, VoxelWorlds } from './voxel-worlds';
+import { CREATE_WORLD_OP, WorldCreations, type CreatedWorld } from './voxel-world-create';
 
 /** A voxel stroke made with a project entry (one step with it). */
 export interface AttachedStroke {
@@ -46,8 +54,8 @@ export interface AttachedStroke {
   readonly stroke: number;
 }
 
-/** One step on the line: a project history entry, or a voxel world's stroke. */
-export type TimelineEntry = { readonly kind: 'project'; readonly requestId: string } | { readonly kind: 'voxel'; readonly world: string; readonly stroke: number };
+/** One step on the line: a project history entry, a voxel world's stroke, or a new voxel world. */
+export type TimelineEntry = { readonly kind: 'project'; readonly requestId: string } | { readonly kind: 'voxel'; readonly world: string; readonly stroke: number } | { readonly kind: 'world'; readonly world: string; readonly made: CreatedWorld };
 
 /** A step the line held whose store no longer has it: left out of the undo (or redo) and named in its answer. */
 export interface SkippedStep {
@@ -88,11 +96,23 @@ const same = (a: readonly string[], b: readonly string[]): boolean => a.length =
 
 export class UndoTimeline {
   private readonly lines = new Map<string, Line>();
+  /** The new worlds' writes and their steps. */
+  private readonly created: WorldCreations;
 
   constructor(
-    private readonly service: Pick<WorkspaceService, 'runCommand' | 'undoHistory' | 'dropRedoTail'>,
-    private readonly worlds: Pick<VoxelWorlds, 'command' | 'step' | 'strokeSide' | 'newestStroke' | 'clearRedo'>,
-  ) {}
+    private readonly service: Pick<WorkspaceService, 'runCommand' | 'undoHistory' | 'dropRedoTail' | 'projectDir' | 'readCapturedV3'>,
+    private readonly worlds: Pick<VoxelWorlds, 'command' | 'step' | 'strokeSide' | 'newestStroke' | 'clearRedo' | 'farInfo'>,
+  ) {
+    this.created = new WorldCreations({
+      projectDir: (projectId) => service.projectDir(projectId),
+      materials: (projectId) => {
+        const captured = service.readCapturedV3(projectId);
+        return captured.ok ? ((captured.read.content as { materials?: readonly MaterialDef[] }).materials ?? []) : [];
+      },
+      // A new world's far cache is built at once, as after any change (its first read would build it too).
+      written: (projectId, world) => void worlds.farInfo(projectId, world).catch(() => undefined),
+    });
+  }
 
   private line(projectId: string): Line {
     let l = this.lines.get(projectId);
@@ -121,6 +141,11 @@ export class UndoTimeline {
     const l = this.line(projectId);
     return this.serial(l, async () => {
       l.skipped.push(...this.reconcile(projectId, l, true));
+      if (envelope.op === CREATE_WORLD_OP) {
+        const { result, made } = this.created.create(projectId, envelope);
+        if (result.ok && !result.duplicated && made !== undefined) this.recordEntry(projectId, l, { kind: 'world', world: made.world, made });
+        return result;
+      }
       const r = await this.worlds.command(projectId, envelope);
       // A partial write applied the stroke too (the refusal says which files hold it): it is undoable all the same.
       const world = (envelope.args as { world?: unknown } | undefined)?.world;
@@ -195,11 +220,11 @@ export class UndoTimeline {
         if (h !== null && typeof expected === 'number' && expected !== h.revision) {
           return { kind: 'refused', error: { code: 'revision_conflict', cls: 'conflict', message: `the project is at revision ${h.revision}, not ${expected}: an ${op} now would step a change this view has not seen`, expectedRevision: expected, currentRevision: h.revision }, skipped };
         }
-        const result = await this.worlds.step(projectId, e.world, op, e.stroke, requestId);
+        const result = e.kind === 'world' ? this.worldStep(projectId, l, at, op, e, requestId) : await this.worlds.step(projectId, e.world, op, e.stroke, requestId);
         if (!result.ok && result.error.code === 'history_gone') {
           l.entries.splice(at, 1);
           if (at < l.cursor) l.cursor--;
-          skipped.push({ world: e.world, stroke: e.stroke, reason: result.error.message });
+          skipped.push({ world: e.world, stroke: e.kind === 'world' ? -1 : e.stroke, reason: result.error.message });
           continue;
         }
         if (result.ok && !result.duplicated) l.cursor += op === 'undo' ? -1 : 1;
@@ -208,11 +233,26 @@ export class UndoTimeline {
     });
   }
 
-  /** Which store the next `undo` (or `redo`) goes to (null: nothing to step). */
+  /**
+   * A new world's step: undo removes its folder, refused `world_in_use` while the world holds an edit made after it
+   * (a later step on the line, or one its world holds undoable), which is taken back first; redo writes it again.
+   */
+  private worldStep(projectId: string, l: Line, at: number, op: VoxelStepDirection, e: Extract<TimelineEntry, { kind: 'world' }>, requestId: string | null): VoxelCommandResult {
+    if (op === 'undo') {
+      const later = l.entries.slice(at + 1, l.cursor).some((x) => (x.kind === 'project' ? (l.attached.get(x.requestId) ?? []).some((s) => s.world === e.world) : x.world === e.world));
+      if (later || this.worlds.newestStroke(projectId, e.world) !== null) {
+        return { ok: false, error: { code: 'world_in_use', cls: 'conflict', message: `voxel world ${e.world} holds edits made after it was created: undo them first` } };
+      }
+    }
+    return this.created.step(projectId, op, e.made, requestId);
+  }
+
+  /** Which store the next `undo` (or `redo`) goes to (null: nothing to step; a new world's step is the voxel side's). */
   next(projectId: string, op: VoxelStepDirection): 'project' | 'voxel' | null {
     const l = this.line(projectId);
     this.read(projectId, l);
-    return l.entries[op === 'undo' ? l.cursor - 1 : l.cursor]?.kind ?? null;
+    const kind = l.entries[op === 'undo' ? l.cursor - 1 : l.cursor]?.kind;
+    return kind === undefined ? null : kind === 'project' ? 'project' : 'voxel';
   }
 
   /** The undo and redo depths of the one line (what the editor's Edit menu and MCP read as the project's history). */
@@ -249,8 +289,13 @@ export class UndoTimeline {
   /** A new stroke: the redo tail of both kinds goes, the stroke is the newest step. */
   private recordStroke(projectId: string, l: Line, world: string, stroke: number): void {
     if (l.entries.some((e) => e.kind === 'voxel' && e.world === world && e.stroke === stroke)) return;
+    this.recordEntry(projectId, l, { kind: 'voxel', world, stroke });
+  }
+
+  /** A new step of the voxel side: the redo tail of both kinds goes, it is the newest step. */
+  private recordEntry(projectId: string, l: Line, entry: TimelineEntry): void {
     this.dropTail(projectId, l);
-    l.entries.push({ kind: 'voxel', world, stroke });
+    l.entries.push(entry);
     l.cursor = l.entries.length;
   }
 
@@ -291,6 +336,8 @@ export class UndoTimeline {
           }
           continue;
         }
+        // A new world's folder is checked when it is stepped (a folder no longer its own is skipped then).
+        if (e.kind === 'world') continue;
         const side = this.worlds.strokeSide(projectId, e.world, e.stroke);
         if (side === (i < l.cursor ? 'undo' : 'redo')) continue;
         l.entries.splice(i, 1);
@@ -315,10 +362,10 @@ export class UndoTimeline {
     }
     // The history started afresh or lost entries: its entries in its order, the strokes kept in theirs.
     const held = new Set(ids);
-    const keptApplied = l.entries.slice(0, l.cursor).filter((e) => e.kind === 'voxel' || held.has(e.requestId));
-    const keptRedo = l.entries.slice(l.cursor).filter((e) => e.kind === 'voxel' || held.has(e.requestId));
-    const strokesApplied = keptApplied.filter((e) => e.kind === 'voxel');
-    const strokesRedo = keptRedo.filter((e) => e.kind === 'voxel');
+    const keptApplied = l.entries.slice(0, l.cursor).filter((e) => e.kind !== 'project' || held.has(e.requestId));
+    const keptRedo = l.entries.slice(l.cursor).filter((e) => e.kind !== 'project' || held.has(e.requestId));
+    const strokesApplied = keptApplied.filter((e) => e.kind !== 'project');
+    const strokesRedo = keptRedo.filter((e) => e.kind !== 'project');
     const asEntries = (list: readonly string[]): TimelineEntry[] => list.map((requestId) => ({ kind: 'project', requestId }));
     const nowApplied = same(projectIds(0, l.cursor).filter((id) => held.has(id)), applied) ? keptApplied : [...strokesApplied, ...asEntries(applied)];
     const nowRedo = same(projectIds(l.cursor, l.entries.length).filter((id) => held.has(id)), redo) ? keptRedo : [...asEntries(redo), ...strokesRedo];

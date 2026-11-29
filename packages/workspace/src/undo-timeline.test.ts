@@ -7,9 +7,14 @@
  * (the world read again after a checkout, or deleted) is skipped and named
  * instead of stopping every later undo, a project history started afresh
  * keeps the strokes, a resent undo steps once, and a stale revision is
- * refused (the project's for the one undo, the world's for a stroke).
+ * refused (the project's for the one undo, the world's for a stroke); a new
+ * world (`createVoxelWorld`) is a step of the line: undone after the edits
+ * made on it (refused `world_in_use` while it holds one), its folder removed,
+ * written again byte for byte by its redo, and skipped when its folder is no
+ * longer the one it wrote.
  */
-import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createWorldStore, chunkGrid, VOXEL_ROLE } from '@thirdlight/voxel';
@@ -210,5 +215,73 @@ describe('the one undo', () => {
     expect(await dig(line, 'a', 4, { expectedRevision: worldRev })).toMatchObject({ ok: true, revision: worldRev + 1, undoable: 1, redoable: 0 });
     expect(line.depths(P)).toEqual({ undoDepth: 1, redoDepth: 0 });
     expect(worlds.newestStroke(P, 'a', 'redo')).toBeNull();
+  });
+});
+
+describe('a new world on the one undo line', () => {
+  /** Every file of a world folder by path and hash (the bytes the create wrote). */
+  const folder = (dir: string): Record<string, string> => {
+    const out: Record<string, string> = {};
+    const walk = (d: string, at: string): void => {
+      for (const e of readdirSync(d, { withFileTypes: true })) {
+        if (e.isDirectory()) walk(join(d, e.name), `${at}${e.name}/`);
+        else out[`${at}${e.name}`] = createHash('sha256').update(readFileSync(join(d, e.name))).digest('hex');
+      }
+    };
+    walk(dir, '');
+    return out;
+  };
+  const create = (line: UndoTimeline, world: string, start?: Record<string, unknown>): Promise<VoxelCommandResult> =>
+    line.voxelCommand(P, { op: 'createVoxelWorld', projectId: P, requestId: rid(), origin: { kind: 'mcp', clientId: 'vitest' }, args: { world, ...(start !== undefined ? { start } : {}) } });
+  const FLAT = { kind: 'flat', height: 2, material: 7, min: [-20, -20], max: [20, 20] };
+
+  it('steps with scene edits and strokes in order: a stroke on it is undone first, the create removes its folder, redo writes the same bytes', async () => {
+    const { service, line, worldDir, entity } = setUp('create-order');
+    run(service, 'setMaterial', { material: { materialId: 'turf', name: 'Turf', shader: 'standard', params: {}, textures: {}, voxel: { id: 7, use: 'terrain' } } });
+    move(service, entity, 1);
+    const made = await create(line, 'c', FLAT);
+    expect(made, JSON.stringify(made).slice(0, 300)).toMatchObject({ ok: true, op: 'createVoxelWorld', world: 'c', revision: 0 });
+    const wrote = folder(worldDir('c'));
+    const dug = await line.voxelCommand(P, { op: 'editVoxels', projectId: P, requestId: rid(), args: { world: 'c', command: { v: 2, grid: 0, kind: 'brush', shape: 'sphere', size: [2, 2, 2], points: [0, 3, 0], mode: 'dig', smooth: false } } });
+    expect(dug.ok).toBe(true);
+    move(service, entity, 2);
+    // The object made, the material, two moves, the create and the stroke.
+    expect(line.depths(P)).toEqual({ undoDepth: 6, redoDepth: 0 });
+    expect(kind(await step(service, line, 'undo'))).toBe('project');
+    expect(kind(await step(service, line, 'undo'))).toBe('voxel c undo');
+    const removed = await step(service, line, 'undo');
+    expect(kind(removed)).toBe('voxel c undo');
+    expect(removed.kind === 'voxel' && removed.result.ok && removed.result.files.length).toBeGreaterThan(0);
+    expect(existsSync(worldDir('c'))).toBe(false);
+    expect(xOf(service, entity)).toBe(1);
+    expect(kind(await step(service, line, 'redo'))).toBe('voxel c redo');
+    expect(folder(worldDir('c'))).toEqual(wrote);
+    // The world was read again from the bytes the redo wrote: the stroke made on the files before is no longer held.
+    const again = await step(service, line, 'redo');
+    expect(again.skipped.map((s) => s.world)).toEqual(['c']);
+    expect(kind(again)).toBe('project');
+    expect(xOf(service, entity)).toBe(2);
+  });
+
+  it('refuses world_in_use while the world holds a later edit, which comes first; a folder no longer its own is skipped, not removed', async () => {
+    const { service, worlds, line, worldDir } = setUp('create-in-use');
+    run(service, 'setMaterial', { material: { materialId: 'turf', name: 'Turf', shader: 'standard', params: {}, textures: {}, voxel: { id: 7, use: 'terrain' } } });
+    expect((await create(line, 'd', FLAT)).ok).toBe(true);
+    // An edit the world holds that the line did not record (sent past the line): the create may not go first.
+    const past = await worlds.command(P, { op: 'editVoxels', projectId: P, requestId: rid(), args: { world: 'd', command: { v: 2, grid: 0, kind: 'brush', shape: 'sphere', size: [2, 2, 2], points: [0, 3, 0], mode: 'dig', smooth: false } } });
+    expect(past.ok).toBe(true);
+    expect(kind(await step(service, line, 'undo'))).toBe('world_in_use');
+    expect(existsSync(join(worldDir('d'), 'world.json'))).toBe(true);
+    expect((await worlds.step(P, 'd', 'undo', past.ok ? past.stroke : 0, null)).ok).toBe(true);
+    expect(kind(await step(service, line, 'undo'))).toBe('voxel d undo');
+    expect(existsSync(worldDir('d'))).toBe(false);
+    // Made again by hand meanwhile (another world of that name): the redo leaves it and is skipped.
+    expect((await create(line, 'e')).ok).toBe(true);
+    expect(kind(await step(service, line, 'undo'))).toBe('voxel e undo');
+    cpSync(worldDir('a'), worldDir('e'), { recursive: true });
+    const r = await step(service, line, 'redo');
+    expect(r.skipped.map((s) => s.world)).toEqual(['e']);
+    expect(readFileSync(join(worldDir('e'), 'world.json'), 'utf8')).toBe(readFileSync(join(worldDir('a'), 'world.json'), 'utf8'));
+    expect(line.depths(P).redoDepth).toBe(0);
   });
 });

@@ -620,6 +620,8 @@ export class VoxelWorlds {
   async command(projectId: string, envelope: Record<string, unknown>): Promise<VoxelCommandResult> {
     const op = envelope.op;
     if (!isVoxelWorldOp(op)) return refuse('invalid_request', 'validation', 'not a voxel world op', '/op');
+    // A new world is a step of the project's undo line (voxel-world-create.ts), not an edit of an open world.
+    if (op === 'createVoxelWorld') return refuse('invalid_request', 'validation', 'createVoxelWorld runs on the project undo line', '/op');
     if (envelope.projectId !== projectId) return refuse('invalid_request', 'validation', 'projectId must name the project of the route', '/projectId');
     const rid = envelope.requestId;
     if (rid !== undefined && (typeof rid !== 'string' || !REQUEST_ID_RE.test(rid))) return refuse('invalid_request', 'validation', 'requestId must be req- + 32 hex', '/requestId');

@@ -34,6 +34,20 @@ import { type VoxelWorldManifest } from './voxel-world-manifest';
  */
 export type VoxelWorldOpArgs =
   | {
+      op: 'createVoxelWorld';
+      /**
+       * A new world: the folder `voxels/<world>/` (refused `world_exists` when a folder of that name is there), in the
+       * storage every world uses (32-cell chunks, stacked 256 m region tiles; not the caller's choice). `start`
+       * absent or `{kind: 'empty'}`: a manifest and no voxels. `{kind: 'flat', height, material, min [x, z], max [x, z]}`
+       * (metres, whole 0.5 m cells): ground of `material` (a voxel material id whose use is terrain, else refused
+       * `material_not_terrain`) over the rectangle from min up to max, its surface at `height`, reaching down
+       * through the chunk the surface lies in and the two chunks below it. One undo step on the project's line: undo
+       * removes the folder (refused `world_in_use` while the world holds a later edit, which then comes first), redo
+       * writes the same bytes. The far cache is built after it, as after any change.
+       */
+      args: { world: string; start?: { kind: 'empty' } | { kind: 'flat'; height: number; material: number; min: [number, number]; max: [number, number] } };
+    }
+  | {
       op: 'editVoxels';
       /** One stroke; `command` is the voxel edit command format (`v`, `grid`, `kind`, …), rebuilt field by field. */
       args: { world: string; command: VoxelEditCommand };

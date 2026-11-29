@@ -840,6 +840,27 @@ file names, sorted, each once), `props` (optional, P3), `grids` and `revision` (
   grid's region files found in the folder when it is lifted, the most an old world can say. Format 2 had no
   `grids`; its step (add-only) reads it as a world without structure grids, and nothing is rewritten until the
   world's next applied change writes its manifest in format 3.
+- **A new world by command (C1, approved by the owner 2026-11-29 with plan 47c §4; built 47c.1; add-only: nothing
+  new is stored).** `createVoxelWorld {world, start?}` is a voxel world op on the one command route (no
+  `expectedRevision`: a new world has none). `world` is a new folder name (`VOXEL_WORLD_NAME_RE`); refused
+  `world_exists` (409) when a folder of that name is there, with or without a manifest. The grid is the storage pick,
+  not the caller's choice: edge 32, layout `stacked`, footprint 512 (workspace `NEW_WORLD_STORAGE`); the world id is
+  16 random bytes. `start` absent or `{kind: 'empty'}` writes a manifest of format 3 at revision 0 with no regions;
+  `{kind: 'flat', height, material, min [x, z], max [x, z]}` (metres, each a whole number of 0.5 m cells; min below max
+  on both axes) writes ground of `material` (role terrain, shape full, wetness 0) over x and z in [min, max) with its
+  surface at `height`: the cells below `height` from the floor of the chunk the surface lies in less two chunks
+  (`FLAT_START_CHUNKS_BELOW`), so the ground is 32 m (plus the cut chunk's part) to 48 m deep. `material` is a voxel
+  material id of the project whose use is terrain (refused `material_not_terrain`; `material_not_found` when no
+  material has that id); a rectangle or height past the world's cells is refused `invalid_request`. The files are
+  today's formats: region file v2 in `grid-0/`, every chunk wholly in the ground a uniform table entry (12 bytes, no
+  stored bytes), a chunk the surface or the rectangle's edges cut stored as the codec stores it (the same cut encoded
+  once and its bytes reused); written a region tile column at a time, then the manifest last (a folder without one
+  holds no world; a failed write removes the folder). The far cache is built after it, as after any change. One undo
+  step on the project's line: its undo removes the folder it wrote (refused `world_in_use` while the world holds an
+  edit made after it, which comes first; skipped and named when the folder no longer holds the world it wrote), its
+  redo writes the same bytes (the same world id and start; skipped when a folder of that name is there by then). A
+  request id sent again answers as the first time. Measured (47c.1): a 4 × 4 km flat start at height 0 is 256 region
+  files, 2,266,384 bytes and a 5,551-byte manifest, written in 634 ms.
 
 **Measured (45.3)**
 - **Size:** hilly 4 km² is 64 column files (128 stacked), 23.1 MB; header plus table are 5.8 % of it.

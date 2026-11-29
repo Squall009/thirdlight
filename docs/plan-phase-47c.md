@@ -168,7 +168,7 @@ Each names its foundation (`voxel-engine.md` §6).
 | Item | Status |
 |---|---|
 | 47c.0 | done 2026-11-29: three.js still 0.187.0 (nothing newer); VoxelWorlds 80 → 68, FarField 80 → 69, Viewport 113 → 108 (ratchet lowered), see-through.ts 1,686 → 1,659 lines, page main 399 → 393; new modules voxel-world-open, far-eye, far-read-cache, view-previews, see-through-room-shell, debug-overlays. Behaviour unchanged; check green (281 s). Results §9 |
-| 47c.1 | not started |
+| 47c.1 | done 2026-11-29: `createVoxelWorld` (C1) on the one route via the undo line (workspace `voxel-world-create.ts`, a `world` line entry); empty or flat start, engine storage; undo removes the folder (`world_in_use` guard), redo same bytes; Inspector New world…; tool docs, `op.createVoxelWorld`, spec C1. 4 × 4 km flat: 256 files, 2.27 MB. No check of its own (47c.2's). Results §9 |
 | 47c.2 | not started |
 | 47c.3 | not started |
 | 47c.4 | not started |
@@ -244,6 +244,24 @@ Each names its foundation (`voxel-engine.md` §6).
   10. **Seven checks** (lead): 47c.1–47c.2 and 47c.6–47c.7 share a check and the close's fixes go into the phase run,
       so the test time is about 73 min with a 40-minute phase run (§7).
 
+- **2026-11-29 — 47c.1, defaults chosen, owner to confirm** (item agent):
+  1. **Flat ground's depth**: C1 says "ground up to the height" and the spec has no world base, so the ground reaches
+     down through the chunk its surface lies in and two whole chunks below (32–48 m deep;
+     `FLAT_START_CHUNKS_BELOW`). Whole chunks are uniform entries; the chunk the surface cuts (and those the
+     rectangle's edges cut) is stored as the codec stores it, so "uniform chunks" holds for every chunk wholly in the
+     ground, not for the cut ones (a height on a 16 m step cuts none).
+  2. **Metres in whole cells**: `height`, `min` and `max` must be whole 0.5 m cells (else `invalid_request`), the
+     rectangle is [min, max), and a non-terrain material is `material_not_terrain`, an unknown id
+     `material_not_found`; `expectedRevision` on a create is refused (a new world has none).
+  3. **A stroke's redo across an undone create is lost**: create, stroke, undo, undo (folder removed), redo (the
+     create's bytes, revision 0) reads the world again, so the stroke's redo is skipped and named (`skipped`), as any
+     step whose store no longer holds it. Keeping it would need the undo to keep the folder's last bytes.
+  4. **What undo leaves**: only the world's folder is removed; its far cache in `cache/` stays (derived; valid again
+     after the redo, which writes the same world id; a new world of that name has another id and builds its own).
+  5. **The Inspector's flat ground** is a square of the size centred on the world's origin (MCP takes any
+     rectangle); New world… sits in every voxel world object's section and sets its `world` by one `setComponent`
+     after the create (two commands; a refused create sends no second).
+
 ## 9. Results
 
 ### 47c.0
@@ -279,6 +297,43 @@ Each names its foundation (`voxel-engine.md` §6).
 - **Check** (§7, once): generators changed nothing, `npm run build`, `npm run lint`, `node tools/check-docs.mjs` green
   by hand; `tools/gate.sh check` GREEN in 281 s at e00349d6 (build 25 s, lint 9 s, fast unit 1,006 files 219 s, boot
   5 of 5; log `gate-check-20261129-172746`).
+
+### 47c.1
+
+- **Built**: `createVoxelWorld {world, start?}` in `VOXEL_WORLD_OPS` (so the editor and MCP send it without a project
+  revision, as every voxel world op); the args documented in `VoxelWorldOpArgs` (the reference's `op.createVoxelWorld`).
+  It runs on the project's undo line (`UndoTimeline.voxelCommand` takes it before the worlds; `VoxelWorlds.command`
+  refuses it, so `VoxelWorlds` stays at 68 members): workspace `voxel-world-create.ts` (`WorldCreations`:
+  checks, write, undo, redo, answers kept by request id; `writeNewWorld`, `flatStartBox`, `NEW_WORLD_STORAGE`). The line
+  holds a third entry kind, `world` (its world id and start, what writes it again). Undo is `world_in_use` while the
+  world holds an undoable stroke or a later applied step names it; a folder no longer its own is skipped and named.
+  After every write the far cache is asked for (`farInfo`), which builds it. Editor: `session/voxel-world-create.ts`
+  (form → args, `makeNewWorld`: one `createVoxelWorld`, then one `setComponent` of `voxelWorld.world`) and
+  `ui/NewVoxelWorld.tsx` in the Inspector's voxel world section. Tool docs (`tool-docs.ts` voxel worlds area, the
+  `tl_command` op list's line, `tools.ts`'s `expectedRevision` text), the reference's refusal line
+  (`tools/reference/pages-ops.mjs`), the spec's C1 text (§3.2 under the world manifest), and the manual's stale "no
+  command yet to create a world" line in `features/voxel-worlds.md`. Nothing stored beyond C1.
+- **Tests** (unit; `npx vitest run` on the files): `tests/integration/voxel-world/voxel-create.test.ts` (a real backend
+  over HTTP, 6 tests, about 14 s): an empty world (manifest format 3, 32 / stacked / 512, revision 0, no regions; the
+  route's info); flat ground 3 m high over a rectangle whose edges cut chunks: the manifest's regions equal the
+  answer's files, the route's tags equal the files' hashes, every cell of the rectangle and a one-cell ring round it
+  from below the ground to over it is the material inside and air outside (worked out from the rectangle, not by the
+  writer; tried broken: the ground a cell higher fails the box, the cut chunks in another material fail 692,872 cells), whole chunks `uniform`, cut ones `stored`, the far cache
+  served with the world's id; a stroke on it undone first, then the create's undo removes the folder (route 404), redo
+  gives the same hashes; `world_exists` for a world and for a bare folder, a bad name, `material_not_terrain`,
+  `material_not_found`, a height off the cells, none writing anything or moving the line; a resent request
+  `duplicated`. `packages/workspace/src/undo-timeline.test.ts` (+2): the order with scene edits and a stroke, the
+  stroke's redo skipped after the create's redo; `world_in_use` while the world holds an edit sent past the line;
+  a redo skipped when a folder of the name is there. `packages/editor/src/session/voxel-world-create.test.ts` (4): the
+  section with a fake host sends one `createVoxelWorld` (flat: the square's min and max) then one `setComponent`
+  keeping the component's other fields; a refused create sends no second; a form that cannot be sent sends nothing.
+- **4 × 4 km flat start** (recorded, not asserted; the HTTP test, height 0, so every chunk is whole): 256 region files,
+  2,266,384 bytes (187,500 uniform entries of 12 bytes and 256 headers) and a 5,551-byte manifest; written in 634 ms,
+  the command's round trip 1,441 ms (the rest the follow-up of plants and prop overlays over its box). Reproduce:
+  `npx vitest run tests/integration/voxel-world/voxel-create.test.ts -t "4 × 4 km" --reporter=verbose`.
+- **Green**: `npm run build` (43 s), `npm run lint`, the generators (`gen-reference` wrote the op's page and the tool
+  area's title; the two behaviour generators changed nothing), the unit files above with `own-commands`,
+  `tool-docs`, `voxel-worlds`, `docs`, `gen-reference`, `manual-links`, `history-comments`. No gate check (47c.2's).
 
 ## 10. Questions (at most five; each default stands if not answered)
 

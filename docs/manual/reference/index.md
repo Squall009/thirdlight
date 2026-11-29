@@ -26,7 +26,7 @@ What the engine offers, generated from its source: the objects, components and c
 | [Scene environment](scene-environment.md) | sky — Sky, fog — Fog, heightFog — Height fog, post — Post-processing, wind — Wind, wetness — Wetness |
 | [UI documents](ui.md) | UI document, Widget, Style, Tween |
 | [Command ops](ops.md) | The request, Every op |
-| [Command op arguments](ops-detail.md) | 100 sections |
+| [Command op arguments](ops-detail.md) | 101 sections |
 | [Types (AcknowledgeBehaviorTrustArgs to ConvertedFrom)](types-a-c.md) | 74 sections |
 | [Types (CreateEntityArgs to MATERIAL_PARAMETER_TYPES)](types-c-m.md) | 98 sections |
 | [Types (MATERIAL_SHADERS to SetTagsArgs)](types-m-s.md) | 94 sections |

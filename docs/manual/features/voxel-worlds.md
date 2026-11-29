@@ -61,10 +61,18 @@ layers and terrain: [the migration note](migration.md#voxel-worlds-beside-block-
   saves ([saves](../guides/voxel-scripts.md#save-and-restore)). The editor's
   commands, by contrast, write the files.
 
-Thirdlight has no command yet to create a world or to turn terrain and
-block layers into one (that comes with the converters, later). The worlds
-there are today are written by tools: the engine's own test world comes
-from `node tools/voxel-bench/run.mjs slice-world --project-dir <project>`.
+A world is made by the `createVoxelWorld` command: in the Inspector, a
+voxel world object's **New world…** (a name, and an empty start or flat
+ground with its height, terrain material and size) makes it and points the
+object at it; MCP sends the same command (`op.createVoxelWorld`). Flat
+ground is one terrain material over a square on the world's origin (MCP:
+any rectangle), its surface at the height, reaching down through the chunk
+the surface lies in and two chunks below. Making a world is one undo step:
+undo removes its folder (an edit made on it is undone first), redo writes
+it again. There is no command yet to delete or rename a world, or to turn
+terrain and block layers into one (that comes with the converters, later);
+the engine's own test world still comes from
+`node tools/voxel-bench/run.mjs slice-world --project-dir <project>`.
 
 ## The `voxelWorld` component
 

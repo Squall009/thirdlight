@@ -41,6 +41,8 @@ import { ItemInspector } from '../project/ItemInspector';
 import { DressingHostContext, type DressingHost } from '../material/DressingCard';
 import { freeItemId } from '../../session/project-items';
 import { VoxelBakeStatus, type FineBakeState } from '../VoxelBakeStatus';
+import { NewVoxelWorld } from '../NewVoxelWorld';
+import type { NewWorldHost } from '../../session/voxel-world-create';
 import type { ItemActions } from '../project/useItemActions';
 import type { ProjectItem } from '../../session/project-items';
 import { assetPlacementAvailable } from '../../session/placement';
@@ -333,6 +335,18 @@ const COVER_HEIGHT_TRACK: readonly [number, number] = [-20, 100];
 function EntityInspector(props: InspectorDockProps): JSX.Element {
   const { clientRef, viewportRef, entities, selected, selection, hierarchyFlags, fieldContext, gizmoMode, setGizmoMode, instanceChunks, selectedCopy, setSelectedCopy, instanceBrush, reportFailure, setNotice } = props;
   const readFineBake = useCallback((world: string, run?: boolean): Promise<FineBakeState> => clientRef.current?.voxelFineBake(world, run) ?? Promise.resolve(null), [clientRef]);
+  // New world…: its two commands through the editor's client, and the terrain materials flat ground may take.
+  const newWorldHost = useMemo((): NewWorldHost => ({
+    command: async (op, args) => {
+      const c = clientRef.current;
+      if (c === null) return { ok: false, message: 'not connected' };
+      const r = await c.command(op, args, c.projection.revision);
+      if (r.ok) return { ok: true };
+      const res = r.response as { code?: string; message?: string };
+      return { ok: false, ...(res.code !== undefined ? { code: res.code } : {}), ...(res.message !== undefined ? { message: res.message } : {}) };
+    },
+  }), [clientRef]);
+  const terrainMaterials = useMemo(() => props.structure.materials.filter((m) => m.use === 'terrain'), [props.structure.materials]);
   const { declarations, materials, registry } = props.content;
   const { settings, tags } = props.settings;
   const copy = usePrefabCopy({ clientRef, selected, entities, runTypedCommand: props.entity.runTypedCommand, setNotice, openPrefab: props.openPrefab });
@@ -472,11 +486,14 @@ function EntityInspector(props: InspectorDockProps): JSX.Element {
               ...(typeof (selected.components['voxelWorld'] as { world?: unknown } | undefined)?.world === 'string'
                 ? {
                     voxelWorld: (
-                      <VoxelBakeStatus
-                        world={(selected.components['voxelWorld'] as { world: string }).world}
-                        bakeLevelM={Number((selected.components['voxelWorld'] as { bakeLevel?: number }).bakeLevel ?? 2)}
-                        read={readFineBake}
-                      />
+                      <>
+                        <NewVoxelWorld entityId={selected.id} component={selected.components['voxelWorld'] as Record<string, unknown>} terrain={terrainMaterials} host={newWorldHost} />
+                        <VoxelBakeStatus
+                          world={(selected.components['voxelWorld'] as { world: string }).world}
+                          bakeLevelM={Number((selected.components['voxelWorld'] as { bakeLevel?: number }).bakeLevel ?? 2)}
+                          read={readFineBake}
+                        />
+                      </>
                     ),
                   }
                 : {}),

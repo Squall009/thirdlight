@@ -21,6 +21,7 @@ const STRUCTURE_OP_NOTE =
   'It answers the project result with `voxels` (each world\'s stroke: cells, kept and absorbed overrides, misfits).';
 /** What each voxel world op adds to the note: its own refusal when there is nothing to do. */
 const VOXEL_OP_REFUSAL = {
+  createVoxelWorld: 'A name whose folder is there already (a world or any folder) is refused with `world_exists`; a flat start whose material is not a terrain voxel material with `material_not_terrain` (`material_not_found` when no material has that id); a name, height or rectangle out of bounds with `invalid_request`. It takes no `expectedRevision` (a new world starts at revision 0). Its undo removes the folder it wrote and is refused with `world_in_use` while the world holds an edit made after it; its redo writes the same bytes. The editor sends it from a voxel world object\'s **New world…** in the Inspector.',
   editVoxels: 'A stroke that changes no voxel is refused with `no_change`.',
   writeKitTestScene: 'A scene written over the same scene changes no voxel and is refused with `no_change`.',
   plantsErase: 'A large plant taken away (the large-plant set\'s overrides, `plants/overrides.json`; its cells leave the prop overlay in the same step): `plant` a generated one\'s candidate key `<dressing>:<species>:<ix>,<iz>` (erased whatever its rules say, until restored) or `+<n>` for an added one (gone). A plant erased already is refused with `no_change`; one the lists do not hold with `plant_not_found`. The editor sends it from the world editor\'s Plants rail (Delete on a picked plant).',

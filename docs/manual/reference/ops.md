@@ -80,6 +80,7 @@ interface MutationFailure {
 | [`createPrefab`](ops-detail.md#op-createPrefab) | CreatePrefabArgs | `prefabs` |
 | [`createPrefabVariant`](ops-detail.md#op-createPrefabVariant) | CreatePrefabVariantArgs | `prefabs` |
 | [`createScene`](ops-detail.md#op-createScene) | SceneIndexArgs | `scenes` |
+| [`createVoxelWorld`](ops-detail.md#op-createVoxelWorld) | { world: string; start?: { kind: 'empty' } \| { kind: 'flat'; height: number; material: number; min: [number, number]; ma |  |
 | [`deleteAnimator`](ops-detail.md#op-deleteAnimator) | { controllerId: string } | `animators` |
 | [`deleteAsset`](ops-detail.md#op-deleteAsset) | { assetId: string } | `assets` |
 | [`deleteBehavior`](ops-detail.md#op-deleteBehavior) | { behaviorId: string } | `behaviors` |
