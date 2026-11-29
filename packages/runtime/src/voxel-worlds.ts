@@ -27,9 +27,14 @@
  * Where the build grows ground cover (its dressings), the props that stay
  * where they are placed give every world their boxes, which rule plants keep
  * clear of ({@link coverKeepsClearOf}).
+ *
+ * An object stamped into the worlds' prop overlay (Static, its model's row
+ * names stamp materials: `isStampedObject`) is neither: its cells stop the
+ * light and keep the cover off where they are whole, so it is never counted
+ * twice.
  */
 import { deepFreeze, threadProfiler } from '@thirdlight/shared';
-import { frameBudgetMs, levelFrameBudget, qualityLevelsOf, resolveVoxelWorld, voxelMaterialInfos, voxelPortalOf, type VoxelPortalComponent, type EntityV3, type QualityLevelConfig, type VoxelMaterialInfo, type VoxelWorldComponent } from '@thirdlight/project-model';
+import { frameBudgetMs, isStampedObject, levelFrameBudget, qualityLevelsOf, resolveVoxelWorld, voxelMaterialInfos, voxelPortalOf, type VoxelPortalComponent, type EntityV3, type QualityLevelConfig, type VoxelMaterialInfo, type VoxelWorldComponent } from '@thirdlight/project-model';
 import { PROP_SAMPLES_PER_AXIS, propClearances, VOXEL_SIZE_M, type PropShape } from '@thirdlight/voxel';
 import type { PhysicsPort3D } from './ports';
 import type { BehaviorVoxels, BehaviorVoxelWorld, VoxelChange, VoxelMismatch, VoxelPathAnswer, VoxelRayOptions, VoxelReachAnswer, VoxelRefused, VoxelRestoreResult, VoxelRings, VoxelSaveAnswer, VoxelSurfaceOptions, VoxelWaitAnswer, VoxelWalkOptions } from './voxel-api';
@@ -142,6 +147,8 @@ export class RuntimeVoxels {
   private readonly clears = new Map<string, { readonly components: Readonly<Record<string, unknown>>; box: readonly number[] | null }>();
   private clearsDirty = false;
   private readonly growsCover: boolean;
+  /** The model assets whose static objects are stamped into the worlds' prop overlay (VoxelWorldPorts.stampedModels). */
+  private readonly stampedModels: ReadonlySet<string>;
   private editSeq = 0;
   private waitSeq = 0;
   private saveSeq = 0;
@@ -159,6 +166,7 @@ export class RuntimeVoxels {
     const first = (): BehaviorVoxelWorld | null => this.worlds.values().next().value?.host.api ?? null;
     this.materials = new Map([...voxelMaterialInfos(ports?.materials ?? [])].map(([id, m]) => [id, deepFreeze(m)]));
     this.growsCover = (ports?.cover?.dressings.length ?? 0) > 0;
+    this.stampedModels = new Set(ports?.stampedModels ?? []);
     const voxels = this;
     this.api = Object.freeze({
       worlds: () => Object.freeze([...this.worlds.keys()]),
@@ -232,12 +240,14 @@ export class RuntimeVoxels {
   /** Objects arrived (a scene loaded): those with a `voxelWorld` bring their world, or join it. */
   add(entities: readonly EntityV3[]): void {
     for (const e of entities) {
-      const model = (e.components as { model?: { affectsLighting?: boolean } }).model;
+      const model = (e.components as { model?: { affectsLighting?: boolean; asset?: { assetId?: string } } }).model;
       const portal = voxelPortalOf(e.components as unknown as Readonly<Record<string, unknown>>);
+      // Its cells in the overlay stop light and keep the cover off: neither its light shape nor its box is added.
+      const stamped = this.isStamped(e);
       // A prop with a portal is not stamped by its shape: its opening does the stopping, whatever its thickness.
       if (portal !== null && !this.portals.has(e.id)) this.portals.set(e.id, { authored: portal, components: e.components as unknown as Readonly<Record<string, unknown>>, sent: null, shape: null, pose: null });
-      else if (model?.affectsLighting === true && !this.props.has(e.id)) this.props.set(e.id, { components: e.components as unknown as Readonly<Record<string, unknown>>, pose: null, shape: null });
-      if (this.growsCover && !this.clears.has(e.id) && coverKeepsClearOf(e as unknown as { static?: boolean; components: Readonly<Record<string, unknown>> })) {
+      else if (model?.affectsLighting === true && !stamped && !this.props.has(e.id)) this.props.set(e.id, { components: e.components as unknown as Readonly<Record<string, unknown>>, pose: null, shape: null });
+      if (this.growsCover && !stamped && !this.clears.has(e.id) && coverKeepsClearOf(e as unknown as { static?: boolean; components: Readonly<Record<string, unknown>> })) {
         this.clears.set(e.id, { components: e.components as unknown as Readonly<Record<string, unknown>>, box: null });
         this.clearsDirty = true;
       }
@@ -266,6 +276,13 @@ export class RuntimeVoxels {
       this.clearsDirty ||= this.clears.size > 0;
       host.stampProps([...this.props].filter(([, p]) => p.shape !== null).map(([id, p]) => [id, p.shape] as const), [...this.portals].filter(([, p]) => p.sent !== null).map(([id, p]) => [id, p.sent] as const));
     }
+  }
+
+  /** Whether an object is stamped into the worlds' prop overlay: P5's rule, its model's row naming stamp materials. */
+  private isStamped(e: EntityV3): boolean {
+    if (this.stampedModels.size === 0 || !isStampedObject(e as unknown as Parameters<typeof isStampedObject>[0])) return false;
+    const assetId = (e.components as { model?: { asset?: { assetId?: string } } }).model?.asset?.assetId;
+    return assetId !== undefined && this.stampedModels.has(assetId);
   }
 
   /** Objects left (a scene unloaded): a world no object names any more is disposed. */

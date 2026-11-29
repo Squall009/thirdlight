@@ -43,6 +43,8 @@ export interface AssetSummary {
   lod?: import('@thirdlight/project-model').ModelLodSettings;
   /** Model only: what of it counts as an occluder (absent: auto). */
   occluder?: 'occ' | 'none';
+  /** Model only: the voxel materials its stamped cells carry (absent: none chosen; its objects are not stamped yet). */
+  voxelStamp?: import('@thirdlight/project-model').ModelVoxelStamp;
   /** Model only: an animation-only file whose clips play on this model asset's rig. */
   clipsFor?: string;
   /** Model only: the "extract textures" import setting is on. */

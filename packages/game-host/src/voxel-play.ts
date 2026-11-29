@@ -64,9 +64,10 @@ export interface VoxelPresentation {
  * `kits` with the project's piece `seed`; `qualityLevels` the project's (absent: the engine's), `materials` the build's
  * voxel materials (absent: the ports'); `fineBricks` fine far bricks past the detail ring built in every world (the page's
  * bench switch; false: each world's own `fineBuild`, until {@link VoxelPresentation.setFine} says otherwise); `walkFeed`
- * the page's walk feed to start with ({@link VoxelPresentation.setWalkFeed}; 0: off).
+ * the page's walk feed to start with ({@link VoxelPresentation.setWalkFeed}; 0: off); `stampedModels` the models whose
+ * static objects the worlds hold as prop cells (absent: the ports').
  */
-export function presentVoxelWorlds(ports: VoxelWorldPorts, send: (b: ChunkDrawBatch) => void, kits: readonly PieceKitSource[], seed: number, qualityLevels?: readonly QualityLevelConfig[], materials?: VoxelMaterialSources, fineBricks = false, walkFeed = 0, grids: ReadonlyMap<string, readonly GridPlacement[]> = new Map(), gridStamp?: StructureStampRule | null, cover?: VoxelCoverTable): VoxelPresentation {
+export function presentVoxelWorlds(ports: VoxelWorldPorts, send: (b: ChunkDrawBatch) => void, kits: readonly PieceKitSource[], seed: number, qualityLevels?: readonly QualityLevelConfig[], materials?: VoxelMaterialSources, fineBricks = false, walkFeed = 0, grids: ReadonlyMap<string, readonly GridPlacement[]> = new Map(), gridStamp?: StructureStampRule | null, cover?: VoxelCoverTable, stampedModels?: readonly string[]): VoxelPresentation {
   const batchers = new Map<string, ChunkDrawBatcher>();
   let walk = walkFeed;
   // The page's last focus: a world opened later answers it too.
@@ -80,8 +81,10 @@ export function presentVoxelWorlds(ports: VoxelWorldPorts, send: (b: ChunkDrawBa
   // What grows on the worlds' ground (none: no cover is made, and no job is ever asked).
   const grows = cover ?? ports.cover;
   const growsAny = (grows?.dressings.length ?? 0) > 0;
+  const stamped = stampedModels ?? ports.stampedModels;
   return {
     ports: {
+      ...(stamped !== undefined ? { stampedModels: stamped } : {}),
       ...(levels !== undefined ? { qualityLevels: levels } : {}),
       ...(mats !== undefined ? { materials: mats } : {}),
       ...(grows !== undefined ? { cover: grows } : {}),

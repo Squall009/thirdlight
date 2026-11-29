@@ -248,6 +248,12 @@ export interface VoxelWorldPorts {
    * absent or without dressings: nothing grows, and no prop's box is gathered).
    */
   readonly cover?: VoxelCoverTable;
+  /**
+   * The model assets whose placed objects are stamped into the worlds' prop overlay (their asset rows' `voxelStamp`;
+   * absent: none): such an object's cells stop light and keep cover clear, so it is left out of the lit props and the
+   * keep-clear boxes (project-model `isStampedObject`).
+   */
+  readonly stampedModels?: readonly string[];
 }
 
 /** Materials as the build ships them, the voxel ones read by voxel id. */

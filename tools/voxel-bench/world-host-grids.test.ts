@@ -13,11 +13,17 @@
  * (the hole is back), each grid chunk's entry made against its shipped chunk's hash; and saves met by other files:
  * one made before a structure existed (nothing to report, the house stands), one whose structure is gone (its pieces
  * reported, never applied), one whose structure was rebuilt since (the base-mismatch rule, as for the world's own).
+ *
+ * And stamped objects' cells in the running world (their cells written into the files as an export flattens the prop
+ * overlay; Play composes the same cells, 47p.4's proof): a path round a trunk, a light ray stopped at it, a body
+ * dropped on a rock resting on its cells, a table in the 30° house's grid that the grid's own walk graph routes round
+ * (and through the room without it), and a stamped object that is neither a lit prop nor a keep-clear box: cover
+ * grows under its crown and not at its trunk's foot.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createPhysicsPort3D } from '@thirdlight/physics-rapier';
-import { createBehaviorModuleSpec, createSimulationRegistry, instantiateRuntime, neutralFrame, registerSimulationModule, type BehaviorArtifact, type BehaviorVoxels, type VoxelWorldConnection, type VoxelWorldPorts } from '@thirdlight/runtime';
+import { createBehaviorModuleSpec, createSimulationRegistry, instantiateRuntime, neutralFrame, registerSimulationModule, VoxelWorldHost, type BehaviorArtifact, type BehaviorVoxels, type VoxelWorldConnection, type VoxelWorldPorts } from '@thirdlight/runtime';
 import { presentVoxelWorlds } from '@thirdlight/game-host';
 import { coverPointAt, voxelCoverTable, type VoxelCoverSet } from '@thirdlight/project-model';
 import {
@@ -27,12 +33,17 @@ import {
   BUILDING_GENERATOR_VERSION,
   boxChunks,
   chunkGrid,
+  composePropValue,
   createDenseChunk,
   createWorldStore,
   gridChunkExtent,
   GridFrame,
   parseStructureDefinition,
   readSave,
+  recordValue,
+  valueMaterial,
+  valueRole,
+  valueShape,
   VOXEL_ROLE,
   VOXEL_SIZE_M,
   WorkerPool,
@@ -43,6 +54,8 @@ import {
 } from '@thirdlight/voxel';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { RegionSet } from './regions';
+import { rockGlb, testTreeGlb } from './prop-stamp-models';
+import { cellsOf, placeAt, stampOf, wholeOf } from './prop-world';
 import { bundleWorker, DiskRegions, nodePoolWorker, REPO, TEST_WORLD_ID } from './stream-node';
 
 const grid = chunkGrid(32);
@@ -131,6 +144,22 @@ beforeAll(async () => {
     houseStores.set(name, s);
     writeStore(s, join(dir, `grid-${name}`), Number(name.split('-')[0]));
   }
+  // The stand: its cells laid over the ground as the prop overlay's composition lays them (prop-overlay.ts).
+  const stand = createWorldStore(grid);
+  for (let x = -128; x < 128; x++) for (let z = -128; z < 128; z++) for (let y = -8; y < 0; y++) stand.setVoxel(x, y, z, g);
+  const v = { material: 0, role: 0, shape: 0, wetness: 0 };
+  for (const cells of [TREE_CELLS, ROCK_CELLS]) for (const [k, p] of cells) {
+    const [x, y, z] = k.split(',').map(Number) as [number, number, number];
+    stand.voxelAt(x, y, z, v);
+    const c = composePropValue(recordValue(v.material, v.role, v.shape, v.wetness), p);
+    stand.setVoxel(x, y, z, { material: valueMaterial(c), role: valueRole(c), shape: valueShape(c), wetness: 0 });
+  }
+  writeStore(stand, join(dir, 'world-props'), 0);
+  // The 30° house with a table in its grid's cells (on its floor, between the door and the room's middle).
+  const tabled = houseStore(houseDefinition());
+  for (let x = TABLE.x[0]; x <= TABLE.x[1]; x++) for (let z = TABLE.z[0]; z <= TABLE.z[1]; z++) for (let y = 1; y <= 2; y++) tabled.setVoxel(x, y, z, { material: TABLE_MATERIAL, role: VOXEL_ROLE.prop, shape: 15, wetness: 0 });
+  houseStores.set('2-table', tabled);
+  writeStore(tabled, join(dir, 'grid-2-table'), 2);
 }, 120_000);
 
 afterAll(async () => {
@@ -142,16 +171,28 @@ afterAll(async () => {
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
+/** A stamped tree (trunk 0.6 m, `_COL`; a dense crown from 4 m to 7 m) and a rock (1.6 × 1.2 × 1.2 m) on the open ground north of the houses. */
+const TREE_AT: [number, number, number] = [-6.2, 0, 11.3];
+const ROCK_AT: [number, number, number] = [4.3, 0, 12.6];
+const TREE_CELLS = cellsOf(stampOf(testTreeGlb({ kind: 'dense' })), placeAt(TREE_AT, 30, 1));
+const ROCK_CELLS = cellsOf(stampOf(rockGlb([-0.8, 0, -0.6], [0.8, 1.2, 0.6], false, { min: [-0.8, 0, -0.6], max: [0.8, 1.2, 0.6] })), placeAt(ROCK_AT, 20, 1));
+/** The trunk's columns: its whole cells on the ground's top row. */
+const TRUNK_COLUMNS = new Set(wholeOf(TREE_CELLS).filter((c) => c[1] === 0).map((c) => `${c[0]},${c[2]}`));
+const inTrunk = (p: readonly number[]): boolean => TRUNK_COLUMNS.has(`${Math.floor(p[0]! / M)},${Math.floor(p[2]! / M)}`);
+/** A table in the 30° house: its cells (the house's own), whole, rows 1 and 2 on the floor. */
+const TABLE = { x: [4, 8], z: [3, 4] } as const;
+const TABLE_MATERIAL = 21;
+
 /** What a job reads of the script's context: the voxels and the generic component access. */
 type Ctx = { voxels: BehaviorVoxels; entity(id: string): { set(component: string, patch: Record<string, unknown>): { ok: boolean; message: string } } | null };
 
 /** A running game over the test world with the houses `grids` names (each grid's folder, by its id): `inStep` runs a function in the script's next step. */
-async function game(grids: ReadonlyArray<{ readonly id: number; readonly folder: string }>, extra: readonly Record<string, unknown>[] = [], play: { wrap?(ports: VoxelWorldPorts): VoxelWorldPorts; modelBounds?: Record<string, { min: number[]; max: number[] }> } = {}): Promise<{ inStep<R>(fn: (v: BehaviorVoxels, ctx: Ctx) => R | undefined, what: string): Promise<R>; changes: BehaviorVoxels['changes'][number][]; mismatches: BehaviorVoxels['mismatches'][number][]; walk(): { pending: boolean; grids?: { pending: number; links: number } } | undefined }> {
+async function game(grids: ReadonlyArray<{ readonly id: number; readonly folder: string }>, extra: readonly Record<string, unknown>[] = [], play: { wrap?(ports: VoxelWorldPorts): VoxelWorldPorts; modelBounds?: Record<string, { min: number[]; max: number[] }>; world?: string } = {}): Promise<{ inStep<R>(fn: (v: BehaviorVoxels, ctx: Ctx) => R | undefined, what: string): Promise<R>; changes: BehaviorVoxels['changes'][number][]; mismatches: BehaviorVoxels['mismatches'][number][]; walk(): { pending: boolean; grids?: { pending: number; links: number } } | undefined; stats(): { propChannelBytes?: number } | undefined }> {
   const r = await createPhysicsPort3D({ character: { position: { x: 0, y: 0, z: 0 }, radius: 0.3, halfHeight: 0.5, offset: { x: 0, y: 0.8, z: 0 } }, noCharacter: true, statics: [], solver: { hz: 60, gravityY: -9.81 }, controller: { offsetSkin: 0.01, groundSnap: 0.1, maxSlopeClimbRad: 0.8, minSlopeSlideRad: 0.9, autostep: false } });
   if (!r.ok) throw new Error(r.error.message);
   const ports = {
     open: async (): Promise<VoxelWorldConnection> => {
-      const disk = new DiskRegions(join(dir, 'world'));
+      const disk = new DiskRegions(join(dir, play.world ?? 'world'));
       disks.push(disk);
       const pool = new WorkerPool({ size: 2, create: () => nodePoolWorker(workerFile), timeoutMs: 10_000, maxQueued: 256 });
       const opened = await Promise.all(
@@ -242,7 +283,12 @@ async function game(grids: ReadonlyArray<{ readonly id: number; readonly folder:
     const d = rt.getDiagnostics();
     return d.ok ? (d.diagnostics as { voxelWorlds?: Array<{ walk?: { pending: boolean; grids?: { pending: number; links: number } } }> }).voxelWorlds?.[0]?.walk : undefined;
   };
-  return { inStep, changes, mismatches, walk };
+  /** The world's stats (the host's: its prop channel among them). */
+  const stats = (): { propChannelBytes?: number } | undefined => {
+    const d = rt.getDiagnostics();
+    return d.ok ? (d.diagnostics as { voxelWorlds?: Array<{ propChannelBytes?: number }> }).voxelWorlds?.[0] : undefined;
+  };
+  return { inStep, changes, mismatches, walk, stats };
 }
 
 const ALL = HOUSES.map((h) => ({ id: h.id, folder: `grid-${h.id}` }));
@@ -674,4 +720,160 @@ describe('ctx.voxels.surfaceAt', () => {
     // The ground under a house's floor is no surface; nor is there one within reach 2 m over the open ground, nor where nothing is loaded.
     expect([out.under, out.high, out.far, out.bad]).toEqual([null, null, null, null]);
   });
+});
+
+describe('stamped objects in the running world', () => {
+  it('a stamped tree: a path goes round its trunk, a light ray stops at it, cover grows under its crown and not at its foot; it is no lit prop and no keep-clear box', async () => {
+    const table = voxelCoverTable({
+      materials: [{ materialId: 'ground', name: 'Ground', shader: 'standard', params: {}, textures: {}, voxel: { id: GROUND, use: 'terrain', dressing: 'turf' } }] as never,
+      dressings: [{ dressingFormat: 1, dressingId: 'turf', name: 'Turf', species: [{ model: 'tuft', class: 'cover', density: 8 }] }],
+    });
+    const batches: ChunkDrawBatch[] = [];
+    // The tree's object: Static, its model's row names stamp materials, lit (it would be a lit prop if not stamped).
+    const tree = { id: 'tree', static: true, components: { transform: { position: TREE_AT, ...T }, model: { asset: { assetId: 'tree' }, affectsLighting: true } } };
+    // A static crate whose model is not stamped: still kept clear by its box.
+    const crate = { id: 'crate', static: true, components: { transform: { position: [10, 0, 12], ...T }, model: { asset: { assetId: 'crate' } } } };
+    const g = await game([], [tree, crate], {
+      world: 'world-props',
+      wrap: (ports) => presentVoxelWorlds(ports, (b) => batches.push(b), [], 0, undefined, undefined, false, 0, new Map(), undefined, table, ['tree']).ports,
+      modelBounds: { tree: { min: [-1.5, 0, -1.5], max: [1.5, 7, 1.5] }, crate: { min: [-1, 0, -1], max: [1, 1.5, 1] } },
+    });
+    const area = { min: [-16, -4, 0] as [number, number, number], max: [16, 8, 20] as [number, number, number] };
+    const besideTrunk: [number, number, number] = [TREE_AT[0] + 1.2, 0.75, TREE_AT[2]];
+    await g.inStep((v) => (v.isResident(area) && v.coverageAt(...besideTrunk) !== null ? true : undefined), 'the stand loaded and derived');
+    let still = 0;
+    await g.inStep(() => {
+      const w = g.walk();
+      still = w !== undefined && !w.pending ? still + 1 : 0;
+      return still >= 10 ? true : undefined;
+    }, 'the walk graph made');
+    let pathId = -1;
+    const out = await g.inStep((v) => {
+      if (pathId < 0) pathId = v.findPath([TREE_AT[0] - 5, 0.25, TREE_AT[2]], [TREE_AT[0] + 5, 0.25, TREE_AT[2]]);
+      const p = v.paths.find((x) => x.path === pathId);
+      if (p === undefined) return undefined;
+      // Asked again while the graph round its ends is still being made (an end not known yet).
+      if (p.status === 'unknown') {
+        pathId = -1;
+        return undefined;
+      }
+      const at = (h: number, yawDeg: number, stop: 'light' | 'solid') => {
+        const d: [number, number, number] = [Math.cos((yawDeg * Math.PI) / 180), 0, Math.sin((yawDeg * Math.PI) / 180)];
+        return v.raycast([TREE_AT[0] - d[0] * 4, h, TREE_AT[2] - d[2] * 4], d, 8, { stop });
+      };
+      return { path: p, light: [0, 50, 120].map((yaw) => at(1.5, yaw, 'light')), solid: at(1.5, 0, 'solid'), beside: v.coverageAt(...besideTrunk), trunk: v.coverageAt(TREE_AT[0], 1.25, TREE_AT[2]) };
+    }, 'the path answered');
+    expect(out.path.status, JSON.stringify({ ...out.path, points: out.path.points.length })).toBe('found');
+    expect(out.path.points.some(inTrunk), 'the path stands in no trunk cell').toBe(false);
+    expect(out.path.length, 'round the trunk, not straight through').toBeGreaterThan(10);
+    for (const hit of out.light) {
+      expect(hit, 'the light ray is stopped').not.toBeNull();
+      expect(Math.hypot(hit!.at[0] - TREE_AT[0], hit!.at[2] - TREE_AT[2])).toBeLessThanOrEqual(1);
+    }
+    expect(out.solid, 'the solid stop reads no prop cell').toBeNull();
+    // Its cells cover light where they are; its model's box (bounds 3 m across) is not in the prop channel.
+    expect(out.trunk).toBe(1);
+    expect(out.beside, 'beside the trunk, inside the model\'s bounds: nothing').toBe(0);
+    // Cover: what each column holds as the batches left it, once no batch brought cover for a while.
+    const held = new Map<string, readonly VoxelCoverSet[]>();
+    let readN = 0;
+    let quiet = 0;
+    await g.inStep(() => {
+      const before = readN;
+      for (; readN < batches.length; readN++) for (const c of batches[readN]!.cover ?? []) {
+        if (c.sets === undefined) held.delete(`${c.cx},${c.cz}`);
+        else held.set(`${c.cx},${c.cz}`, c.sets as unknown as VoxelCoverSet[]);
+      }
+      quiet = held.size > 0 && readN === before ? quiet + 1 : 0;
+      return quiet >= 120 ? true : undefined;
+    }, 'the ground cover of the drawn columns');
+    const points = [...held.values()].flatMap((sets) => sets.flatMap((s) => Array.from({ length: s.points.count }, (_, i) => coverPointAt(s.points, i))));
+    expect(points.length).toBeGreaterThan(1000);
+    expect(points.filter((p) => inTrunk([p.x, p.y, p.z])), 'none at the trunk\'s foot').toEqual([]);
+    const underCrown = points.filter((p) => Math.hypot(p.x - TREE_AT[0], p.z - TREE_AT[2]) < 1.4 && !inTrunk([p.x, p.y, p.z])).length;
+    expect(underCrown, 'grown under the crown (the model\'s box keeps nothing clear)').toBeGreaterThan(5);
+    expect(points.filter((p) => Math.abs(p.x - 10) < 0.95 && Math.abs(p.z - 12) < 0.95), 'the unstamped crate\'s box is kept clear').toEqual([]);
+    // Nothing of the world's lit props is in the channel: the tree was the only lit object and it is stamped.
+    expect(g.stats()?.propChannelBytes ?? 0).toBe(0);
+  }, 240_000);
+
+  it('a body dropped on a rock\'s cells rests on them', async () => {
+    const r = await createPhysicsPort3D({ character: { position: { x: ROCK_AT[0], y: 4, z: ROCK_AT[2] }, radius: 0.3, halfHeight: 0.5, offset: { x: 0, y: 0.8, z: 0 } }, statics: [], solver: { hz: 60, gravityY: -9.81 }, controller: { offsetSkin: 0.01, groundSnap: 0.1, maxSlopeClimbRad: 0.8, minSlopeSlideRad: 0.9, autostep: false } });
+    if (!r.ok) throw new Error(r.error.message);
+    const port = r.port;
+    const rest = async (folder: string): Promise<number> => {
+      const disk = new DiskRegions(join(dir, folder));
+      disks.push(disk);
+      const host = new VoxelWorldHost(
+        { world: 'w', ring: { loadRadius: 32, loadHeight: 24 }, collision: { radius: 16, height: 16 } } as never,
+        { id: 'test', lighting: 'low', voxelFarField: 'off' } as never,
+        { open: async () => ({ grid, worldId: TEST_WORLD_ID, source: disk.source(grid, 'stacked', 512), pool: new WorkerPool({ size: 2, create: () => nodePoolWorker(workerFile), timeoutMs: 30_000, maxQueued: 256 }) }) },
+        port,
+        { changed: () => undefined, answered: () => undefined, nextWait: () => 0, saved: () => undefined, nextSave: () => 0, mismatch: () => undefined, pathAnswered: () => undefined, reachAnswered: () => undefined, nextQuery: () => 0, warn: (m) => console.warn(m) },
+        () => 0,
+      );
+      runtimes.push(host);
+      let pos = { x: ROCK_AT[0], y: 4, z: ROCK_AT[2] };
+      port.placeCharacter(pos);
+      let fall = 0;
+      let grounded = 0;
+      const t0 = performance.now();
+      while (grounded < 30) {
+        if (performance.now() - t0 > 60_000) throw new Error(`the body did not come to rest over ${folder}`);
+        const at: [number, number, number] = [pos.x, pos.y, pos.z];
+        host.step({ stream: at, collide: [at] });
+        const held = !host.collisionReadyAt(pos.x, pos.z, pos.y);
+        port.suspendCharacter(held);
+        if (!held) {
+          fall = Math.min(fall + 9.81 / 60, 30);
+          port.stageCharacterMove({ x: 0, y: -fall / 60, z: 0 });
+        }
+        const res = port.step();
+        pos = { x: res.position.x, y: res.position.y, z: res.position.z };
+        if (res.grounded) fall = 0;
+        grounded = res.grounded && !held ? grounded + 1 : 0;
+        await sleep(2);
+      }
+      host.dispose();
+      return pos.y;
+    };
+    // The rock's whole cells reach 1.5 m (its 1.2 m top lies in the third row of cells): the body stands there.
+    const onRock = await rest('world-props');
+    expect(onRock).toBeGreaterThan(1.4);
+    expect(onRock).toBeLessThan(1.6);
+    // Without the rock's cells it falls to the ground's top.
+    const onGround = await rest('world');
+    expect(Math.abs(onGround)).toBeLessThan(0.1);
+  }, 180_000);
+
+  it('a table in the 30° house\'s grid: the grid\'s own walk graph routes round it into the room, and through where it stood without it', async () => {
+    const withTable = await game([{ id: 1, folder: 'grid-1' }, { id: 2, folder: 'grid-2-table' }, { id: 3, folder: 'grid-3' }]);
+    const without = await game(ALL);
+    const tableCell = (p: readonly number[]): boolean => {
+      const q = frameOf(2).toGrid(p[0]!, p[1]!, p[2]!);
+      const [x, z] = [Math.floor(q[0] / M), Math.floor(q[2] / M)];
+      return x >= TABLE.x[0] && x <= TABLE.x[1] && z >= TABLE.z[0] && z <= TABLE.z[1];
+    };
+    /** Whether a path's way (its points and the straight runs between them, every 5 cm) crosses a table cell. */
+    const crosses = (a: PathAnswer): boolean => a.points.some((p, i) => {
+      const q = a.points[i + 1];
+      if (q === undefined) return tableCell(p);
+      const n = Math.ceil(Math.hypot(q[0] - p[0], q[2] - p[2]) / 0.05);
+      for (let k = 0; k <= n; k++) if (tableCell([p[0] + ((q[0] - p[0]) * k) / n, p[1], p[2] + ((q[2] - p[2]) * k) / n])) return true;
+      return false;
+    });
+    const answers: PathAnswer[] = [];
+    for (const g of [withTable, without]) {
+      await g.inStep(ready, 'the houses loaded and derived');
+      await walkMade(g);
+      answers.push((await paths(g, [{}])).get('2:0')!);
+    }
+    const [round, through] = answers as [PathAnswer, PathAnswer];
+    expect(round.status).toBe('found');
+    expect(endsIn(round, 2)).toBe(true);
+    expect(crosses(round), 'the path never crosses the table').toBe(false);
+    expect(through.status).toBe('found');
+    expect(crosses(through), `without it the path crosses where it stood: ${JSON.stringify(through.points.map((p) => frameOf(2).toGrid(p[0], p[1], p[2]).map((v) => +(v / M).toFixed(2))))}`).toBe(true);
+    expect(round.length).toBeGreaterThan(through.length);
+  }, 240_000);
 });

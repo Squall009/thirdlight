@@ -279,6 +279,8 @@ export function queryAssets(
     if (lod !== undefined) summary.lod = { ...(lod.screenSizes !== undefined ? { screenSizes: [...lod.screenSizes] } : {}), ...(lod.cullSize !== undefined ? { cullSize: lod.cullSize } : {}) };
     const occluder = (a as { occluder?: 'occ' | 'none' }).occluder;
     if (occluder !== undefined) summary.occluder = occluder;
+    const voxelStamp = (a as { voxelStamp?: { solid?: number; cover?: number } }).voxelStamp;
+    if (voxelStamp !== undefined) summary.voxelStamp = { ...voxelStamp };
     const extracted = a as { extractTextures?: true; textures?: Record<string, string> };
     if (extracted.extractTextures === true) summary.extractTextures = true;
     if (extracted.textures !== undefined) summary.textures = { ...extracted.textures };

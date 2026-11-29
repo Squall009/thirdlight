@@ -144,8 +144,10 @@ export class SceneQueries {
   /**
    * The world boxes of the static model objects among `entities` (six floats each: least corner, then greatest), by id:
    * what rule-grown ground cover keeps clear of. `pending`: one of them draws nothing yet (its model is loading).
+   * An object stamped into its world's prop overlay (its model's row says `stamped`, `stamped(assetId)`) keeps the
+   * cover off by its whole cells instead, and has no box here.
    */
-  staticModelBoxes(entities: readonly ProjectedEntity[]): { ids: string[]; boxes: Float32Array; pending: boolean } {
+  staticModelBoxes(entities: readonly ProjectedEntity[], stamped: (assetId: string) => boolean = () => false): { ids: string[]; boxes: Float32Array; pending: boolean } {
     const flags = this.host.flags();
     const out: number[] = [];
     const ids: string[] = [];
@@ -153,6 +155,8 @@ export class SceneQueries {
     let synced = false;
     for (const e of entities) {
       if (e.kind !== 'model' || flags.get(e.id)?.static !== true || flags.get(e.id)?.active === false || e.components['voxelPortal'] !== undefined) continue;
+      const model = e.components['model'] as { asset?: { assetId?: unknown }; stamp?: unknown } | undefined;
+      if (model?.stamp !== false && typeof model?.asset?.assetId === 'string' && stamped(model.asset.assetId)) continue;
       if (!synced) this.host.adapter().sync?.();
       synced = true;
       const box = this.boundsOf([e.id], () => true);
