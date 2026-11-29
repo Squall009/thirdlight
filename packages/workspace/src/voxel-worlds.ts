@@ -46,6 +46,7 @@ import { plantsByTile, sceneFogBodies, sceneStructures, sceneWaterBodies, struct
 import {
   canonicalEditCommand,
   editBounds,
+  editBoxes,
   editChunks,
   materialSwap,
   swapFrom,
@@ -861,6 +862,8 @@ export class VoxelWorlds {
     let record: readonly ChunkUndo[];
     let cells: number;
     let box: Readonly<CellBox>;
+    /** The boxes apart when `box` is the box round several (a moving copy). */
+    let boxes: ReadonlyArray<Readonly<CellBox>> | undefined;
     let parts: number;
     let materialSwaps: readonly number[];
     /** The stroke a step takes from one stack to the other (null: a forward op). */
@@ -893,6 +896,8 @@ export class VoxelWorlds {
         record = out.chunks;
         cells = out.cells;
         box = cmd.grid === WORLD_GRID_ID ? editBounds(w.world.opts.grid, cmd) : NO_CELLS;
+        const apart = cmd.grid === WORLD_GRID_ID ? editBoxes(w.world.opts.grid, cmd) : [];
+        if (apart.length > 1) boxes = apart;
         parts = out.parts;
         materialSwaps = out.materialSwaps;
         // A hand edit on a structure's grid is kept as overrides over what its generator makes there.
@@ -903,7 +908,7 @@ export class VoxelWorlds {
         }
         // The bodies whose reach the stroke meets follow it, in the same stroke: ground (or a building's hand edit) first, then water.
         const bodies = this.waterBodies(w);
-        const reached = bodies.length === 0 ? [] : cmd.grid === WORLD_GRID_ID ? [box] : this.gridEditBoxes(w, cmd.grid, out.chunks);
+        const reached = bodies.length === 0 ? [] : cmd.grid === WORLD_GRID_ID ? (boxes ?? [box]) : this.gridEditBoxes(w, cmd.grid, out.chunks);
         const followed = reached.length === 0 ? null : this.water.follow(await this.waterWorld(w), bodies, reached);
         if (followed !== null) {
           record = [...followed.record, ...record];
@@ -913,7 +918,7 @@ export class VoxelWorlds {
         }
         // Then the fog bodies whose boxes the stroke or its water met: last, over what the ground and water left.
         const fogs = this.fogBodies(w);
-        const fogReached = fogs.length === 0 ? [] : [...(cmd.grid === WORLD_GRID_ID ? [box] : this.gridEditBoxes(w, cmd.grid, out.chunks)), ...(followed?.box != null ? [followed.box] : [])];
+        const fogReached = fogs.length === 0 ? [] : [...(cmd.grid === WORLD_GRID_ID ? (boxes ?? [box]) : this.gridEditBoxes(w, cmd.grid, out.chunks)), ...(followed?.box != null ? [followed.box] : [])];
         const fogged = fogReached.length === 0 ? null : followFog(await this.waterWorld(w), fogs, fogReached);
         if (fogged !== null) {
           record = [...fogged.record, ...record];
@@ -1017,6 +1022,7 @@ export class VoxelWorlds {
       if (top.plants !== undefined) plantFlip = { before: op === 'undo' ? top.plants.after : top.plants.before, after: op === 'undo' ? top.plants.before : top.plants.after };
       cells = top.cells;
       box = top.box;
+      boxes = top.boxes;
       parts = top.parts;
       // Undoing a change takes each cell back from the material it took to the one it left; a redo makes it again.
       materialSwaps = op === 'undo' ? top.materialSwaps.map((sw) => materialSwap(swapTo(sw), swapFrom(sw))).sort((x, y) => x - y) : top.materialSwaps;
@@ -1054,7 +1060,7 @@ export class VoxelWorlds {
       made = this.nextStroke++;
       const overrides = [...flips].map(([grid, f]) => ({ grid, before: f.before, after: f.after }));
       const records = [...recordFlips].map(([entityId, f]) => ({ entityId, before: f.before, after: f.after }));
-      w.history.push({ stroke: made, id: await w.undo.put(record), cells, box, parts, materialSwaps, ...(overrides.length > 0 ? { overrides } : {}), ...(records.length > 0 ? { records } : {}), ...(structural ? { structural: true as const } : {}), ...(water !== undefined && op === 'editVoxels' ? { water: { box: water.box, parts: water.parts, chunks: water.chunks } } : {}), ...(plantFlip !== undefined ? { plants: plantFlip } : {}) });
+      w.history.push({ stroke: made, id: await w.undo.put(record), cells, box, ...(boxes !== undefined ? { boxes } : {}), parts, materialSwaps, ...(overrides.length > 0 ? { overrides } : {}), ...(records.length > 0 ? { records } : {}), ...(structural ? { structural: true as const } : {}), ...(water !== undefined && op === 'editVoxels' ? { water: { box: water.box, parts: water.parts, chunks: water.chunks } } : {}), ...(plantFlip !== undefined ? { plants: plantFlip } : {}) });
       // A new edit ends the redo of what was undone before it.
       for (const e of w.redo.splice(0)) await w.undo.drop(e.id);
       for (const r of structures ?? []) if (r.kind === 'write') w.reports.set(r.grid, r);
@@ -1085,6 +1091,7 @@ export class VoxelWorlds {
       ...(splines !== undefined ? { splines: splines.map(splineReportAt) } : {}),
       ...(water !== undefined ? { water } : {}),
       box,
+      ...(boxes !== undefined ? { boxes } : {}),
       parts,
       materialSwaps,
       files,

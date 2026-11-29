@@ -26,11 +26,12 @@
  */
 import { chunkKey, chunkOfKey, cellInWorld, type ChunkCoord, type ChunkGrid } from './coords';
 import { CellDelta, chunkScratch, DELTA_CELL_BYTES, encodeDenseChunk, exportOrAir } from './cell-delta';
-import { type BrushEdit, type EditMode, type EditVoxel, type GasMode, type FloodEdit, type StampEdit, type VoxelEditCommand } from './edit-command';
+import { type BrushEdit, type CopyEdit, type EditMode, type EditVoxel, type GasMode, type FloodEdit, type StampEdit, type VoxelEditCommand } from './edit-command';
+import { copyBoxes, copyValues } from './edit-copy';
 import { floodBox, floodFill, floodSpec, gasSmoothWrites, SMOOTH_READ_MARGIN_CELLS, surfaceWrites, type EachCovered, type ReadCell } from './edit-surface';
 import { scratchImage, uniformImage } from './palette-chunk';
 import { encodePaletteImage } from './palette-codec';
-import { changedFields, changeFeeds, DENSITY_FULL, heldWetness, isConstructionRole, MATERIAL_AIR, materialSwap, SHAPE_FULL, valueOf, type VoxelRecord } from './record';
+import { changedFields, changeFeeds, DENSITY_FULL, heldWetness, isConstructionRole, MATERIAL_AIR, materialSwap, readValue, SHAPE_FULL, valueOf, type VoxelRecord } from './record';
 import { isGasRole, isMediumRole } from './role-traits';
 import type { StampResolver, StampShape } from './stamp-shape';
 import type { VoxelStoreCandidate } from './store';
@@ -161,6 +162,12 @@ interface Plan {
    * refuse.
    */
   readonly whole?: (grid: ChunkGrid, read: ReadCell) => CellWrites;
+  /**
+   * A copy: the boxes whose chunks it reads and writes (the source's and the
+   * destination's: a copy across the world touches two sets of chunks, not
+   * the box round both), the boxes it writes, and its command.
+   */
+  readonly copy?: { readonly cmd: CopyEdit; readonly touched: readonly CellBox[]; readonly written: readonly CellBox[] };
 }
 
 function emptyBox(): CellBox {
@@ -356,7 +363,24 @@ function planOf(grid: ChunkGrid, cmd: VoxelEditCommand, stamps: StampResolver | 
       return listPlan(grid, cmd.cells, cmd.voxel.material === MATERIAL_AIR ? 'dig' : 'place', cmd.voxel.material === MATERIAL_AIR ? undefined : cmd.voxel, cmd.voxel.shape);
     case 'dig':
       return listPlan(grid, cmd.cells, 'dig');
+    case 'copy':
+      return copyPlan(cmd);
   }
+}
+
+/** A copy: the cells it can change are its destination's (and with `move` its source's), the chunks it touches both boxes'. */
+function copyPlan(cmd: CopyEdit): Plan {
+  const { source, written } = copyBoxes(cmd);
+  const box = emptyBox();
+  for (const b of written) grow(box, b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ);
+  return { box, mode: 'place', smooth: false, copy: { cmd, touched: [written[0]!, source], written } };
+}
+
+/** The chunks of several cell boxes, each once, in key order (x, then z, then y). */
+function chunksOfBoxes(grid: ChunkGrid, boxes: readonly CellBox[]): ChunkCoord[] {
+  const keys = new Set<number>();
+  for (const b of boxes) for (const c of chunksOf(grid, b)) keys.add(chunkKey(grid, c.cx, c.cy, c.cz));
+  return [...keys].sort((p, q) => p - q).map((k) => chunkOfKey(grid, k));
 }
 
 /**
@@ -518,6 +542,17 @@ export function editBounds(grid: ChunkGrid, cmd: VoxelEditCommand, stamps?: Stam
   return { ...planOf(grid, cmd, stamps).box };
 }
 
+/**
+ * The cell boxes a command (canonical) can change, apart: one box for every
+ * kind but a moving copy, whose source and destination may lie far apart
+ * (followers read each, not the box round both). Their union is
+ * {@link editBounds}.
+ */
+export function editBoxes(grid: ChunkGrid, cmd: VoxelEditCommand, stamps?: StampResolver): CellBox[] {
+  const plan = planOf(grid, cmd, stamps);
+  return plan.copy !== undefined ? plan.copy.written.map((b) => ({ ...b })) : [{ ...plan.box }];
+}
+
 /** Chunks a cell box spans (a count, without listing them). */
 function boxChunkCount(grid: ChunkGrid, b: CellBox): number {
   const s = grid.shift;
@@ -532,6 +567,10 @@ function boxChunkCount(grid: ChunkGrid, b: CellBox): number {
  */
 function touchedChunks(grid: ChunkGrid, cmd: VoxelEditCommand, plan: Plan, limit: number): number {
   if (plan.cells !== undefined) return plan.cells.size;
+  if (plan.copy !== undefined) {
+    if (plan.copy.touched.some((b) => boxChunkCount(grid, b) > limit)) return limit + 1;
+    return chunksOfBoxes(grid, plan.copy.touched).length;
+  }
   if (cmd.kind !== 'brush') return boxChunkCount(grid, plan.box);
   const p = cmd.points;
   const s = grid.shift;
@@ -565,6 +604,7 @@ function checkBudget(grid: ChunkGrid, cmd: VoxelEditCommand, plan: Plan, budgetB
 function planChunks(grid: ChunkGrid, plan: Plan): ChunkCoord[] {
   const b = plan.box;
   if (!cellInWorld(b.minX, b.minY, b.minZ) || !cellInWorld(b.maxX, b.maxY, b.maxZ)) throw new EditRefused('outside_world', 'the edit reaches outside the world');
+  if (plan.copy !== undefined) return chunksOfBoxes(grid, plan.copy.touched);
   return plan.cells !== undefined ? [...plan.cells.keys()].sort((p, q) => p - q).map((k) => chunkOfKey(grid, k)) : chunksOf(grid, b);
 }
 
@@ -592,6 +632,8 @@ export function applyEdit(grids: EditGrids, cmd: VoxelEditCommand, opts: EditOpt
     return { cells: done.cells, chunks: done.chunks, fields: done.fields, parts: done.parts, materialSwaps: done.materialSwaps };
   }
   const next: VoxelRecord = { material: 0, role: 0, shape: 0, wetness: 0 };
+  // A copy reads its whole source before the first write: what each written cell takes.
+  const copied = plan.copy === undefined ? null : copyValues(plan.copy.cmd, (x, y, z) => valueOf(store.voxelAt(x, y, z, old)));
   const undo: ChunkUndo[] = [];
   let changed = 0;
   let fields = 0;
@@ -611,7 +653,11 @@ export function applyEdit(grids: EditGrids, cmd: VoxelEditCommand, opts: EditOpt
       const y = oy + ly;
       const z = oz + lz;
       store.voxelAt(x, y, z, old);
-      if (!nextVoxel(plan, cov, old, next)) return;
+      if (copied !== null) {
+        const v = copied(x, y, z);
+        if (v < 0 || v === valueOf(old)) return;
+        readValue(v, next);
+      } else if (!nextVoxel(plan, cov, old, next)) return;
       const before = valueOf(old);
       const after = valueOf(next);
       fields |= changedFields(before, after);
@@ -626,7 +672,25 @@ export function applyEdit(grids: EditGrids, cmd: VoxelEditCommand, opts: EditOpt
       store.setVoxel(x, y, z, next);
     };
     const listed = plan.cells?.get(chunkKey(grid, c.cx, c.cy, c.cz));
-    if (listed !== undefined) {
+    if (plan.copy !== undefined) {
+      // The written boxes' cells in this chunk in local-index order (a delta's cells ascend), each once.
+      const boxes = plan.copy.written.filter((wb) => wb.maxX >= ox && wb.minX <= ox + m && wb.maxY >= oy && wb.minY <= oy + m && wb.maxZ >= oz && wb.minZ <= oz + m);
+      if (boxes.length === 0) continue;
+      const lo = (k: 'minX' | 'minY' | 'minZ', o: number): number => Math.max(Math.min(...boxes.map((wb) => wb[k])), o) - o;
+      const hi = (k: 'maxX' | 'maxY' | 'maxZ', o: number): number => Math.min(Math.max(...boxes.map((wb) => wb[k])), o + m) - o;
+      const x0 = lo('minX', ox);
+      const x1 = hi('maxX', ox);
+      const y0 = lo('minY', oy);
+      const y1 = hi('maxY', oy);
+      const z0 = lo('minZ', oz);
+      const z1 = hi('maxZ', oz);
+      for (let lx = x0; lx <= x1; lx++) for (let lz = z0; lz <= z1; lz++) for (let ly = y0; ly <= y1; ly++) {
+        const x = ox + lx;
+        const y = oy + ly;
+        const z = oz + lz;
+        if (boxes.some((wb) => x >= wb.minX && x <= wb.maxX && y >= wb.minY && y <= wb.maxY && z >= wb.minZ && z <= wb.maxZ)) visit(lx, ly, lz, 1);
+      }
+    } else if (listed !== undefined) {
       for (const i of listed) visit(i >>> (s << 1), i & m, (i >>> s) & m, 1);
     } else {
       const cover = plan.cover!(grid, c.cx, c.cy, c.cz);

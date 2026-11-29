@@ -61,7 +61,7 @@ import {
   CollisionRing,
   collisionLeadPoints,
   collisionRingBounds,
-  editBounds,
+  editBoxes,
   EditCommandError,
   EditRefused,
   FarGround,
@@ -1190,14 +1190,21 @@ export class VoxelWorldHost {
  * over it stands, and the clearance of those under it), as chunks.
  */
 function walkEditChunks(grid: ChunkGrid, cmd: VoxelEditCommand): (readonly [number, number, number])[] {
-  let b: CellBox;
+  let boxes: CellBox[];
   try {
-    b = editBounds(grid, cmd);
+    boxes = editBoxes(grid, cmd);
   } catch {
     return [];
   }
   const s = grid.shift;
+  const seen = new Set<string>();
   const out: (readonly [number, number, number])[] = [];
-  for (let cx = (b.minX - 1) >> s; cx <= (b.maxX + 1) >> s; cx++) for (let cy = (b.minY - 1) >> s; cy <= (b.maxY + 1) >> s; cy++) for (let cz = (b.minZ - 1) >> s; cz <= (b.maxZ + 1) >> s; cz++) out.push([cx, cy, cz]);
+  // Each box apart: a moving copy's source and destination may lie far apart.
+  for (const b of boxes) for (let cx = (b.minX - 1) >> s; cx <= (b.maxX + 1) >> s; cx++) for (let cy = (b.minY - 1) >> s; cy <= (b.maxY + 1) >> s; cy++) for (let cz = (b.minZ - 1) >> s; cz <= (b.maxZ + 1) >> s; cz++) {
+    const k = `${cx},${cy},${cz}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push([cx, cy, cz]);
+  }
   return out;
 }

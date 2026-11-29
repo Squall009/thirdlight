@@ -167,10 +167,11 @@ export {
   type RegionRange,
   type RegionTile,
 } from './region-file';
-export { canonicalEditCommand, BRUSH_MODES, BRUSH_SHAPES, EDIT_MODES, EditCommandError, SURFACE_MODES, VOXEL_EDIT_VERSION, VOXEL_EDIT_VERSIONS, type BrushEdit, type BrushMode, type BrushShape, type DigEdit, type EditMode, type EditVersion, type EditVoxel, type FillEdit, type FloodEdit, type FloodValue, type SurfaceMode, type SetEdit, type SetVoxel, type StampEdit, type VoxelEditCommand } from './edit-command';
+export { canonicalEditCommand, BRUSH_MODES, BRUSH_SHAPES, EDIT_MODES, EditCommandError, SURFACE_MODES, VOXEL_EDIT_VERSION, VOXEL_EDIT_VERSIONS, type BrushEdit, type BrushMode, type BrushShape, type CopyEdit, type CopyTurn, type DigEdit, type EditMode, type EditVersion, type EditVoxel, type FillEdit, type FloodEdit, type FloodValue, type SurfaceMode, type SetEdit, type SetVoxel, type StampEdit, type VoxelEditCommand } from './edit-command';
+export { copyBoxes, copySourceOffset, type CopyBoxes } from './edit-copy';
 export { CellDelta, chunkScratch, decodeDenseChunk, DELTA_CELL_BYTES, denseValue, diffDense, encodeDenseChunk, exportOrAir, writeDenseValue } from './cell-delta';
 export { checkStampShape, STAMP_SIDE_MAX, stampShapeHash, type StampResolver, type StampShape } from './stamp-shape';
-export { applyEdit, applyUndo, chunkWorstUndoBytes, editBounds, editChunks, EditRefused, UNDO_CHUNK_HEADER_BYTES, UNDO_IMAGE_CHECK_BYTES, UNDO_MEMORY_BUDGET_BYTES, undoRecordBytes, type ChunkBefore, type ChunkUndo, type EditGrids, type EditOptions, type EditOutcome, type EditRefusal } from './edit-apply';
+export { applyEdit, applyUndo, chunkWorstUndoBytes, editBounds, editBoxes, editChunks, EditRefused, UNDO_CHUNK_HEADER_BYTES, UNDO_IMAGE_CHECK_BYTES, UNDO_MEMORY_BUDGET_BYTES, undoRecordBytes, type ChunkBefore, type ChunkUndo, type EditGrids, type EditOptions, type EditOutcome, type EditRefusal } from './edit-apply';
 export { decodeUndoRecord, encodeUndoRecord, UNDO_RECORD_VERSION, UndoStore, type UndoSpill } from './undo-store';
 export {
   applySave,

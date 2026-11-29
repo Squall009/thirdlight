@@ -107,14 +107,15 @@ function count(store: PaletteStore, box: Box, pick: (v: number) => boolean): num
 }
 
 describe('command version 3: what it reads', () => {
-  it('writes version 3 and reads version 2 as it was', () => {
-    expect(VOXEL_EDIT_VERSION).toBe(3);
+  it('reads version 2 as it was, and version 3 (the build writes 4: the copy kind, edit-copy.test.ts)', () => {
+    expect(VOXEL_EDIT_VERSION).toBe(4);
     const v2 = { v: 2, grid: 0, kind: 'brush', shape: 'sphere', size: [2, 9, 9], points: [1, 2, 3], mode: 'add', voxel: { material: 3, role: 1, wetness: 0 }, smooth: true };
     expect(canonicalEditCommand(v2)).toEqual({ ...v2, size: [2, 2, 2] });
     expect(canonicalEditCommand({ v: 2, grid: 0, kind: 'dig', cells: [3, 0, 0, 1, 0, 0] })).toEqual({ v: 2, grid: 0, kind: 'dig', cells: [1, 0, 0, 3, 0, 0] });
     // The same stroke sent as version 3 is the same stroke, and stays version 3.
     expect(canonicalEditCommand({ ...v2, v: 3 })).toEqual({ ...v2, v: 3, size: [2, 2, 2] });
-    expect(() => canonicalEditCommand({ ...v2, v: 4 })).toThrow(EditCommandError);
+    expect(canonicalEditCommand({ ...v2, v: 4 })).toEqual({ ...v2, v: 4, size: [2, 2, 2] });
+    expect(() => canonicalEditCommand({ ...v2, v: 5 })).toThrow(EditCommandError);
     expect(() => canonicalEditCommand({ ...v2, v: 1 })).toThrow(EditCommandError);
   });
 

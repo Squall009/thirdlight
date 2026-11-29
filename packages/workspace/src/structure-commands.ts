@@ -249,7 +249,7 @@ export class StructureCommands {
     if (step.kind === 'project' && step.result.ok && !step.result.duplicated && recordsBefore !== null) {
       // The plants and the prop overlays follow the records the step put back, and the voxels it stepped with them.
       const edits = this.movedStructureBoxes(held, heldOf(this.scenes(projectId)));
-      for (const v of step.voxels ?? []) if (v.box.maxX >= v.box.minX) (edits.get(v.world) ?? edits.set(v.world, []).get(v.world)!).push(v.box);
+      for (const v of step.voxels ?? []) if (v.box.maxX >= v.box.minX) (edits.get(v.world) ?? edits.set(v.world, []).get(v.world)!).push(...(v.boxes ?? [v.box]));
       await this.plants!.regenerate(projectId, recordsBefore, projectRecords(this.service, projectId) ?? recordsBefore, edits);
       const props = await this.writeProps(projectId, recordsBefore);
       if (props !== null && props.voxels.length > 0) withProps = { ...step, voxels: [...(step.voxels ?? []), ...props.voxels] };
@@ -275,7 +275,7 @@ export class StructureCommands {
 
   /** A stroke's (or its step's) follow-up: the plants' tiles its box meets made again, then the prop overlays from the records. */
   private async followStroke(projectId: string, before: ProjectRecords, r: VoxelCommandApplied): Promise<VoxelCommandApplied> {
-    const boxes: PlantBoxes = new Map(r.box.maxX >= r.box.minX ? [[r.world, [r.box]]] : []);
+    const boxes: PlantBoxes = new Map(r.box.maxX >= r.box.minX ? [[r.world, r.boxes ?? [r.box]]] : []);
     const plants = await this.plants!.regenerate(projectId, before, before, boxes);
     const props = await this.writeProps(projectId, before);
     return { ...r, ...(plants.length > 0 ? { plants } : {}), ...(props !== null && props.voxels.length > 0 ? { followed: props.voxels } : {}) };

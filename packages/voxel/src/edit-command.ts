@@ -1,6 +1,7 @@
 /**
- * Voxel edit commands, stroke command format v3: one command is one stroke (a brush
- * drag, a box fill, a stamp, a flood to a level, or a runtime set/dig of a few cells), so undo,
+ * Voxel edit commands, stroke command format v4: one command is one stroke (a brush
+ * drag, a box fill, a stamp, a flood to a level, a box of cells copied, or a runtime
+ * set/dig of a few cells), so undo,
  * MCP, the editor and game sessions edit at a useful granularity and history
  * stays small.
  *
@@ -18,6 +19,11 @@
  * `degas` with their `density`, and a `paint` whose voxel names no role. A
  * version 2 command is read as before and stays version 2.
  *
+ * Version 4 adds to version 3 and changes nothing of it: the `copy` kind (a
+ * box of cells copied, or moved, to another place of the same grid, turned
+ * by quarter turns and mirrored). Versions 2 and 3 are read as before and
+ * stay what they are.
+ *
  * Positions are in cells of the command's grid (the world grid, or a
  * structure's own grid), continuous: cell (x, y, z) spans [x, x + 1) on each
  * axis, so its centre is x + 0.5.
@@ -28,13 +34,13 @@ import { VOXEL_GRID_ID_MAX } from './region-file';
 import { isGasRole, isMediumRole } from './role-traits';
 
 /** The edit command format this build writes. */
-export const VOXEL_EDIT_VERSION = 3;
+export const VOXEL_EDIT_VERSION = 4;
 
 /** The edit command versions this build reads: each is read as it was written. */
-export const VOXEL_EDIT_VERSIONS: readonly number[] = Object.freeze([2, 3]);
+export const VOXEL_EDIT_VERSIONS: readonly number[] = Object.freeze([2, 3, 4]);
 
 /** A version this build reads. */
-export type EditVersion = 2 | 3;
+export type EditVersion = 2 | 3 | 4;
 
 /**
  * What a stroke does to the cells it covers:
@@ -176,7 +182,7 @@ export interface DigEdit extends EditBase {
  * the media it reaches instead.
  */
 export interface FloodEdit extends EditBase {
-  readonly v: 3;
+  readonly v: 3 | 4;
   readonly kind: 'flood';
   /** The cell the fill starts from (above the level: from the level's row in its column). */
   readonly seed: readonly [number, number, number];
@@ -189,7 +195,33 @@ export interface FloodEdit extends EditBase {
   readonly fade?: number;
 }
 
-export type VoxelEditCommand = BrushEdit | FillEdit | StampEdit | SetEdit | DigEdit | FloodEdit;
+/** A quarter turn count about the vertical (0 … 3), counter-clockwise seen from above. */
+export type CopyTurn = 0 | 1 | 2 | 3;
+
+/**
+ * A box of cells copied to another place of the same grid (edit-copy.ts):
+ * every source cell is read before the first write, so boxes that overlap
+ * are exact. The box is turned by `turn` quarter turns about the vertical,
+ * then mirrored across its own middle (`mirror`), by index arithmetic; `to`
+ * is the cell the turned box's min corner lands on. `move` leaves the
+ * source cells air (those the copy does not write over); `skipAir` writes
+ * nothing where the source holds air. Defaults (turn 0, no mirror, false)
+ * are left out of the canonical form, so one copy has one payload.
+ */
+export interface CopyEdit extends EditBase {
+  readonly v: 4;
+  readonly kind: 'copy';
+  /** The source cells, both corners inclusive. */
+  readonly min: readonly [number, number, number];
+  readonly max: readonly [number, number, number];
+  readonly to: readonly [number, number, number];
+  readonly turn?: 1 | 2 | 3;
+  readonly mirror?: 'x' | 'z';
+  readonly move?: true;
+  readonly skipAir?: true;
+}
+
+export type VoxelEditCommand = BrushEdit | FillEdit | StampEdit | SetEdit | DigEdit | FloodEdit | CopyEdit;
 
 /** A command the format refuses: `path` names the field (JSON pointer). */
 export class EditCommandError extends Error {
@@ -345,6 +377,26 @@ function cellList(v: unknown, path: string): number[] {
   return out;
 }
 
+/** A copy's fields rebuilt (version 4): the source box, where it lands (inside the world), and its options. */
+function copyEdit(o: Json, grid: number): CopyEdit {
+  only(o, '', ['v', 'grid', 'kind', 'min', 'max', 'to', 'turn', 'mirror', 'move', 'skipAir']);
+  const min = triple(o.min, '/min', (x, p) => int(x, p, -0x8000, 0x7fff));
+  const max = triple(o.max, '/max', (x, p) => int(x, p, -0x8000, 0x7fff));
+  if (min[0] > max[0] || min[1] > max[1] || min[2] > max[2]) throw new EditCommandError('/max', 'max below min');
+  if (!cellInWorld(...min) || !cellInWorld(...max)) throw new EditCommandError('/min', 'box outside the world');
+  const to = triple(o.to, '/to', (x, p) => int(x, p, -0x8000, 0x7fff));
+  const turn = o.turn === undefined ? 0 : int(o.turn, '/turn', 0, 3);
+  const mirror = o.mirror === undefined ? undefined : oneOf(o.mirror, '/mirror', ['x', 'z'] as const);
+  const move = o.move === undefined ? false : bool(o.move, '/move');
+  const skipAir = o.skipAir === undefined ? false : bool(o.skipAir, '/skipAir');
+  // A turn by an odd count swaps the box's x and z extents.
+  const ex = max[0] - min[0];
+  const ez = max[2] - min[2];
+  const [dx, dz] = turn % 2 === 1 ? [ez, ex] : [ex, ez];
+  if (!cellInWorld(...to) || !cellInWorld(to[0] + dx, to[1] + max[1] - min[1], to[2] + dz)) throw new EditCommandError('/to', 'the copy lands outside the world');
+  return { v: 4, grid, kind: 'copy', min, max, to, ...(turn !== 0 ? { turn: turn as 1 | 2 | 3 } : {}), ...(mirror !== undefined ? { mirror } : {}), ...(move ? { move: true as const } : {}), ...(skipAir ? { skipAir: true as const } : {}) };
+}
+
 /** Stamp yaw: cos² + sin² must be 1 within this (a resolved rotation, not a scale). */
 const YAW_TOLERANCE = 1e-9;
 
@@ -358,7 +410,7 @@ export function canonicalEditCommand(input: unknown): VoxelEditCommand {
   if (!VOXEL_EDIT_VERSIONS.includes(o.v as number)) throw new EditCommandError('/v', `unknown edit command version ${String(o.v)}`);
   const v = o.v as EditVersion;
   const grid = int(o.grid, '/grid', 0, VOXEL_GRID_ID_MAX);
-  const kind = oneOf(o.kind, '/kind', v >= 3 ? (['brush', 'fill', 'stamp', 'set', 'dig', 'flood'] as const) : (['brush', 'fill', 'stamp', 'set', 'dig'] as const));
+  const kind = oneOf(o.kind, '/kind', v >= 4 ? (['brush', 'fill', 'stamp', 'set', 'dig', 'flood', 'copy'] as const) : v >= 3 ? (['brush', 'fill', 'stamp', 'set', 'dig', 'flood'] as const) : (['brush', 'fill', 'stamp', 'set', 'dig'] as const));
   let cmd: VoxelEditCommand;
   switch (kind) {
     case 'brush': {
@@ -420,9 +472,12 @@ export function canonicalEditCommand(input: unknown): VoxelEditCommand {
         fade = num(o.fade, '/fade');
         if (fade <= 0) throw new EditCommandError('/fade', 'a fade is > 0 (leave it out for full density everywhere)');
       }
-      cmd = { v: 3, grid, kind, seed, level: num(o.level, '/level'), value, reach, ...(fade !== undefined ? { fade } : {}) };
+      cmd = { v: v === 4 ? 4 : 3, grid, kind, seed, level: num(o.level, '/level'), value, reach, ...(fade !== undefined ? { fade } : {}) };
       break;
     }
+    case 'copy':
+      cmd = copyEdit(o, grid);
+      break;
   }
   if ((cmd.kind === 'brush' || cmd.kind === 'stamp') && cmd.smooth && cmd.mode !== 'add' && cmd.mode !== 'dig' && cmd.mode !== 'smooth' && cmd.mode !== 'flatten' && cmd.mode !== 'gas' && cmd.mode !== 'degas') throw new EditCommandError('/smooth', 'only add, dig, gas and degas strokes are smooth');
   return cmd;

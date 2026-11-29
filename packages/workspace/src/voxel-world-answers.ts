@@ -289,6 +289,14 @@ export interface VoxelCommandApplied {
    */
   readonly box: Readonly<CellBox>;
   /**
+   * The boxes the change can have touched apart, when `box` is the box round
+   * more than one (a copy that moves: its source and its destination, which
+   * may lie kilometres apart); absent: `box` alone. What follows a change by
+   * place (the plants' tiles, the bodies' reach) reads these, not the box
+   * round them.
+   */
+  readonly boxes?: ReadonlyArray<Readonly<CellBox>>;
+  /**
    * The derived parts the change makes stale (DERIVED_PART bits of
    * @thirdlight/voxel, from the fields that changed): a client rebuilds
    * only these (only `shader` when only material or wetness changed: the
@@ -336,6 +344,8 @@ export interface HistoryEntry {
   readonly id: number;
   readonly cells: number;
   readonly box: Readonly<CellBox>;
+  /** The boxes apart, when `box` is the box round more than one (a moving copy's source and destination). */
+  readonly boxes?: ReadonlyArray<Readonly<CellBox>>;
   readonly parts: number;
   readonly materialSwaps: readonly number[];
   /** Structure grids' overrides files the stroke changed: their bytes before and after (null: no file). */
