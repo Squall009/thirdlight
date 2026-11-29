@@ -64,7 +64,7 @@ export function useSceneViewFollow(deps: SceneViewFollowDeps) {
   // The See-through preview draws with the project's see-through settings (the preview's own on/off over theirs).
   const seeThroughSettings = JSON.stringify(seeThroughSettingsOfProject(settings));
   useEffect(() => {
-    viewportRef.current?.setSeeThroughPreview(seeThroughPreview, JSON.parse(seeThroughSettings) as SeeThroughSettings);
+    viewportRef.current?.views.setSeeThrough(seeThroughPreview, JSON.parse(seeThroughSettings) as SeeThroughSettings);
   }, [viewportRef, seeThroughPreview, seeThroughSettings]);
 
   // The project's render_backend setting (under the page's ?renderer= flag) picks the

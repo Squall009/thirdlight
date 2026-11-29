@@ -181,7 +181,7 @@ export function useEditorModel() {
   const [effectPreview, setEffectPreview] = useState(false);
   // Occlusion culling in the Scene view (the View menu): on as Play culls, the culled draws' boxes, the depth pyramid.
   const [occlusionView, setOcclusionView] = useState<OcclusionViewState>(OCCLUSION_VIEW_DEFAULT);
-  useEffect(() => viewportRef.current?.setOcclusionView(occlusionView), [occlusionView]);
+  useEffect(() => viewportRef.current?.views.setOcclusion(occlusionView), [occlusionView]);
   const [assetDropActive, setAssetDropActive] = useState(false);
   const [lightingMode, setLightingMode] = useState<'editor' | 'game'>('editor');
   const [seeThroughPreview, setSeeThroughPreview] = useState(false);

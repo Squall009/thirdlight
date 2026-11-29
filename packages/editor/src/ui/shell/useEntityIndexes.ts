@@ -62,7 +62,7 @@ export function useEntityIndexes(deps: EntityIndexesDeps) {
   const selectedEffectKey = selectedEffect !== undefined && selectedEntity !== null ? `${selectedEntity.id}|${JSON.stringify(selectedEffect)}` : '';
   useEffect(() => {
     const target = selectedEffect !== undefined && selectedEntity !== null ? { id: selectedEntity.id, component: selectedEffect } : null;
-    viewportRef.current?.setEffectPreview(effectPreview, effects as never, target, loadTextureRef.current);
+    viewportRef.current?.views.setEffect(effectPreview, effects as never, target, loadTextureRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the selected effect is keyed by selectedEffectKey so unrelated entity edits don't rebuild the preview
   }, [effectPreview, effects, selectedEffectKey]);
   const structureKey = `${clientRef.current?.projection.structureVersion ?? 0}|${clientRef.current?.getSceneView().open.join(',') ?? ''}`;

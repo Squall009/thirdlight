@@ -42,8 +42,6 @@ import {
   occlusionPyramidFromUrl,
   PORTALS_URL_PARAM,
   pageSearch,
-  type EffectComponentLike,
-  type EffectDefLike,
   type EnvironmentLike,
   type LightingBakeLike,
   type RendererInfo,
@@ -57,7 +55,7 @@ import {
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
 import type { BlockType, DecalComponent, InstanceBrush, InstanceStroke } from '@thirdlight/project-model';
 import * as THREE from 'three';
-import type { ArchitectureGraphLike, SeeThroughSettings, OcclusionCulling, ArchitecturePreview, EnvironmentBlendView } from '@thirdlight/runtime';
+import type { ArchitectureGraphLike, OcclusionCulling, ArchitecturePreview, EnvironmentBlendView } from '@thirdlight/runtime';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { ProjectedEntity } from '../session/projection';
 import { effectiveFlagsOf, type EffectiveEntityFlags } from '../session/hierarchy';
@@ -65,7 +63,6 @@ import type { DescriptorRegistry, PlaneLock } from '@thirdlight/project-model';
 import { gizmoPlaneAxis } from '../session/scene-planes';
 import { HelperOverlay } from './helper-overlay';
 import type { WaterLeakMark } from './water-leaks';
-import { SeeThroughPreview } from './see-through-preview';
 import type { CopyTransform } from '../session/instance-copies';
 import { iconTableOf } from './icons';
 import { planSync, removedIds, helperRelevant } from './sync-plan';
@@ -83,8 +80,7 @@ import { ViewIsolationState, type ViewIsolation } from './view-isolation';
 import { SceneSource } from './scene-source';
 import { EntityOverlays } from './entity-overlays';
 import type { SceneViewAssets } from './scene-assets';
-import { EffectPreview } from './effect-preview';
-import { SceneViewOcclusion, type OcclusionViewState } from './occlusion-view';
+import { ViewPreviews } from './view-previews';
 import type { FrameInsets } from './frame-view';
 import { ViewportLook } from './viewport-look';
 import { ViewportBlocks, type BlockLayersInput } from './viewport-blocks';
@@ -158,10 +154,18 @@ export class Viewport {
   private adapter: SceneAdapter;
   /** Everything the viewport draws itself, in the adapter's scene. */
   private readonly overlay = new THREE.Group();
-  /** The See-through preview (the view's own, never saved). */
-  private readonly seeThrough = new SeeThroughPreview();
-  /** Occlusion culling in this view: the View menu's switches, and what is never culled. */
-  private readonly occlusion = new SceneViewOcclusion(() => this.adapter, () => this.root, occlusionFromUrl(pageSearch()));
+  /** The View and Gizmos menus' previews and debug views (this view's own, never saved). */
+  readonly views = new ViewPreviews({
+    overlay: this.overlay,
+    camera: () => this.camera,
+    canvas: () => this.root,
+    adapter: () => this.adapter,
+    materialLibrary: () => this.assets.materialLibrary,
+    api: () => this.rendererInfoNow.api,
+    requestRender: () => this.requestRender(),
+    selected: () => this.selectedId,
+    projected: () => this.projected,
+  });
   private readonly entityOverlays: EntityOverlays;
   private selectedId: string | null = null;
   /** An edit mode's isolation: what is drawn and what can be hit while a mode is open. */
@@ -503,17 +507,6 @@ export class Viewport {
     this.look.setOcclusionCulling(mode);
   }
 
-  /** The See-through preview on or off, with the project's see-through settings (view only: nothing is saved). */
-  setSeeThroughPreview(on: boolean, settings: Readonly<SeeThroughSettings>): void {
-    this.seeThrough.set(on, settings);
-    if (this.seeThrough.apply(this.adapter, this.selectedId, this.projected)) this.requestRender();
-  }
-
-  /** The View menu's occlusion switches (culling on or off here, the culled boxes, the depth pyramid). */
-  setOcclusionView(state: OcclusionViewState): void {
-    if (this.occlusion.set(state)) this.requestRender();
-  }
-
   /** A loaded instance buffer (the copies' transforms), if here. */
   instanceBuffer(digest: string): Float32Array | undefined {
     return this.adapter.instanceBuffer?.(digest);
@@ -677,27 +670,6 @@ export class Viewport {
     this.framing.focus(id);
   }
 
-  // ---- The edit-mode effect preview ------------------------------------
-  private readonly effects = new EffectPreview({
-    overlay: this.overlay,
-    camera: () => this.camera,
-    canvas: () => this.root,
-    adapter: () => this.adapter,
-    materialLibrary: () => this.assets.materialLibrary,
-    api: () => this.rendererInfoNow.api,
-    requestRender: () => this.requestRender(),
-  });
-
-  /**
-   * Play the selected object's effect in the Scene view (the Gizmos menu's
-   * toggle): the same player Play uses, on this view's renderer (WebGPU
-   * compute or the CPU executor). A finished one-shot starts again. Off (or
-   * no effect on the selection): nothing plays.
-   */
-  setEffectPreview(on: boolean, defs: readonly EffectDefLike[], target: { id: string; component: EffectComponentLike } | null, loadTexture: ((assetId: string) => Promise<THREE.Texture | null>) | null): void {
-    this.effects.set(on, defs, target, loadTexture);
-  }
-
   /** The Game view is in front (the view draws nothing meanwhile). */
   setHidden(on: boolean): void {
     this.visibility.setHidden(on);
@@ -771,13 +743,13 @@ export class Viewport {
     this.marks.pose(root, this.camera);
     const renderer = adapter.currentRenderer?.() ?? null;
     // The effect preview steps before the frame and keeps the view drawing while it plays.
-    const playing = this.effects.step(renderer);
+    const playing = this.views.effects.step(renderer);
     // Animated materials (wind, water) tick with the frame (the adapter ticks them) and keep the view drawing;
     // nothing else draws unless something asked for a frame (render on demand).
     const animated = this.assets.materialLibrary.animated();
     const terrain = adapter.terrainDiagnostics?.() ?? null;
     this.marks.viewProjection(root, this.camera);
-    this.occlusion.keepWorkedOn({ selected: this.selectedId, projected: this.projected, edited: this.isolation.ids }, (id) => this.queries.subtreeIds(id));
+    this.views.occlusion.keepWorkedOn({ selected: this.selectedId, projected: this.projected, edited: this.isolation.ids }, (id) => this.queries.subtreeIds(id));
     this.voxels.focus(this.orbit.target);
     this.ground.frame(this.camera, Math.max(1, root.clientHeight || root.height));
     const r0 = performance.now();
@@ -795,9 +767,9 @@ export class Viewport {
     if (terrain !== null) root.setAttribute('data-terrain', JSON.stringify(adapter.terrainDiagnostics?.() ?? terrain));
     else root.removeAttribute('data-terrain');
     this.tools.afterFrame();
-    this.occlusion.afterFrame();
+    this.views.occlusion.afterFrame();
     this.sceneLighting.afterFrame();
-    this.seeThrough.stamp(root, adapter);
+    this.views.seeThrough.stamp(root, adapter);
     this.marks.drawn(root);
     // An edit mode's isolation: drawables hidden and swept at this frame (tests and the perf check read it).
     if (this.isolation.active) {
@@ -808,8 +780,8 @@ export class Viewport {
     this.voxels.stamp(root);
     this.marks.failures(adapter, this.cb.onModelFailures);
     // The live light settles over frames (a lamp switched, a bake's light restored): drawn again until it has.
-    if (playing || animated || this.occlusion.animating || this.sceneLighting.animating || adapter.lightSettling?.() === true) this.requestRender();
-    if (!playing) this.effects.idle();
+    if (playing || animated || this.views.occlusion.animating || this.sceneLighting.animating || adapter.lightSettling?.() === true) this.requestRender();
+    if (!playing) this.views.effects.idle();
   }
 
   // ---- The renderer backend --------------------------------------------
@@ -834,7 +806,7 @@ export class Viewport {
     const next = document.createElement('canvas');
     for (const a of [...old.attributes]) if (!a.name.startsWith('data-tl-renderer')) next.setAttribute(a.name, a.value);
     this.pointer.unbindCanvas();
-    this.effects.rendererGone();
+    this.views.effects.rendererGone();
     this.overlay.removeFromParent();
     // The old canvas is never drawn to again: the adapter frees its renderer (and its WebGL context).
     this.adapter.dispose();
@@ -847,10 +819,10 @@ export class Viewport {
     this.helpers.setCanvas(next);
     this.rendererInfoNow = { requested: preference, source, backend: null, api: null, state: 'initialising', reason: 'choosing a backend', recoveries: 0 };
     this.adapter = this.makeAdapter(next);
-    this.occlusion.apply();
+    this.views.occlusion.apply();
     this.sceneLighting.apply();
     this.isolation.apply();
-    this.seeThrough.apply(this.adapter, this.selectedId, this.projected, true);
+    this.views.seeThrough.apply(this.adapter, this.selectedId, this.projected, true);
     this.look.adapterReplaced();
     this.blocks.adapterReplaced();
     this.voxels.adapterReplaced();
@@ -918,7 +890,7 @@ export class Viewport {
     this.look.applyLightingMode();
     this.cameras.syncCameras(entities);
     // The preview's subject follows a camera target or a selection that changed.
-    this.seeThrough.apply(this.adapter, this.selectedId, entities);
+    this.views.seeThrough.apply(this.adapter, this.selectedId, entities);
     // A timeline scrub preview stays on top of the synced transforms.
     if (this.cameras.scrubbing) this.cameras.applyTimeline();
     // The helper overlay syncs from the SAME projection pass
@@ -991,7 +963,7 @@ export class Viewport {
     // A body on a plane (its own, or its scene's default) is moved in the plane and turned about its normal only.
     this.gizmo.aim(id, take, mode, gizmoPlaneAxis(id === null ? undefined : this.synced.get(id), this.helpers.planes));
     this.helpers.setSelected(id);
-    this.seeThrough.apply(this.adapter, id, this.projected);
+    this.views.seeThrough.apply(this.adapter, id, this.projected);
     this.stampGizmoCounts();
     this.requestRender();
   }
@@ -1094,7 +1066,7 @@ export class Viewport {
 
   dispose(): void {
     this.tools.dispose();
-    this.effects.release();
+    this.views.effects.release();
     this.copies.dispose();
     this.outline.dispose();
     this.ground.dispose();
