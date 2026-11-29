@@ -1,7 +1,7 @@
 # Plan — phase 47c: the editor at world scale, MCP and the manual
 
-**Status: PROPOSED 2026-11-29: waits for the owner's approval. Nothing is built.** Branch `phase-45`. Start commit:
-the commit that records the approval. Next free D-number: D864 (block D800–D899).
+**Status: APPROVED 2026-11-29 by the owner as written: the five §10 defaults and format entries C1 and C2, no
+changes. Building 47c.0–47c.9.** Branch `phase-45`. Start commit: the commit that records the approval. Next free D-number: D864 (block D800–D899).
 
 The roadmap's line (owner, 2026-11-12, order of 2026-11-26): "**47c**: the world map as the far field seen from
 above; MCP; manual." Plan 45 §4 gave it more words before the roadmap took the order over (`plan-phase-45.md:612`,
@@ -220,6 +220,8 @@ Each names its foundation (`voxel-engine.md` §6).
 
 ## 8. Decision log
 
+- **2026-11-29 — owner approval**: the plan as written, its five §10 defaults and C1, C2; no changes. The defaults
+  below are thereby confirmed.
 - **2026-11-29 — defaults chosen in this plan, owner to confirm** (lead, drafting):
   1. **R65 and R57's undo are met; 47c records them, it does not rebuild them** (§1). The backend's bounded open and
      the Scene view's ring stay; the plant-tile read is the one world-scale gap built.
