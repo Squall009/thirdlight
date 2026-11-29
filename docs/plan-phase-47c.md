@@ -540,12 +540,13 @@ Each names its foundation (`voxel-engine.md` §6).
     structure's grid the grid's command, a paste on the world refused with nothing sent, a grid of no structure left
     to the view; Copy with no box said; Esc's order; a refused paste said; Navigate takes no press.
   - Moved to the written version: `edit-strokes.test.ts`, `voxel-brush.test.ts`, `voxel-fill.test.ts`,
-    `voxel-brush-tool.test.ts`, `voxel-fill-tool.test.ts` (`v: 3` → `v: 4`, what the build writes).
+    `voxel-brush-tool.test.ts`, `voxel-fill-tool.test.ts`, and after the check `tools/voxel-bench/edits.test.ts` and
+    `tests/integration/voxel-world/voxel-world.test.ts` (`v: 3` → `v: 4`, what the build writes; 5 the next unknown).
 - **Unverified in the real editor**: the Select rail was driven only with a fake pick (the gestures and their
   commands); the box's lines and the ghost drawn in the Scene view, the ghost following the cursor, the keys reaching
   the tool through the edit mode's key map, and a paste on a turned structure's grid have not been seen (the picture
   for the editor comes later in the phase).
-- **Check**: CHECK_LINE
+- **Check** (§7, once): the generators (`gen-reference` rewrote the ops, MCP and type pages: the two new types moved the type pages' splits), `npm run build`, `npm run lint`, `node tools/check-docs.mjs` green by hand; `tools/gate.sh check` RED in 287 s at 240b56fd (build 26 s, lint 10 s, fast unit 1,030 files 223 s: two tests still asserting the written version 3, `tools/voxel-bench/edits.test.ts` taking 4 as the next unknown version and `voxel-world.test.ts` the editor's brush command as `v: 3`; boot 5 of 5; log `gate-check-20261129-193811`); both moved to version 4 (the cause: the version step), then `tools/gate.sh check --failed` GREEN in 54 s (the two files, 25 s; log `gate-check-20261129-194334`).
 
 ## 10. Questions (at most five; each default stands if not answered)
 
