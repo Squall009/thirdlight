@@ -35,7 +35,8 @@ const packFile = (): { folder: string; commands: { op: string; args: Record<stri
 /** The kit's dressings as its pack holds them (what a project receives). */
 export function benchCoverDressings(): DressingDef[] {
   const pack = packFile();
-  return pack.commands.filter((c) => c.op === 'setDressing').map((c) => c.args['dressing'] as DressingDef);
+  // The cover run grows cover only: a dressing with large species (the kit's Woodland) is placed by the large set, apart.
+  return pack.commands.filter((c) => c.op === 'setDressing').map((c) => c.args['dressing'] as DressingDef).filter((d) => d.species.every((s) => s.class === 'cover'));
 }
 
 /** The kit's plant models as their maker reported them: triangles a level and the file's bytes, by asset id. */

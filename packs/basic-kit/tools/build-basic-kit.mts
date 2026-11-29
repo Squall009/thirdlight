@@ -16,15 +16,21 @@
  * (3) takes the starter cover plants from the Blender output of
  * `cover-plants.py` when its folder is given (`--cover <dir>`: the four
  * models are copied, their one colour atlas encoded to KTX2, the script's
- * manifest kept as `source/cover-plants.json`), and (4) writes `pack.json`,
- * with the cover's two materials and the three starter dressings (Meadow,
- * Shore, Gravel) that name the plants. Re-running it gives the same bytes.
+ * manifest kept as `source/cover-plants.json`), (4) takes the starter large
+ * plants from `large-plants.py`'s output when its folder is given
+ * (`--large <dir>`: a tree, a bush and a rock with `_COL` collision, the
+ * plants' atlas and the rock's baked maps encoded to KTX2, the manifest kept
+ * as `source/large-plants.json`), and (5) writes `pack.json`, with the
+ * cover's two materials, the large plants' three, the three starter
+ * dressings (Meadow, Shore, Gravel) that name the cover plants and the
+ * Woodland that grows the large ones. Re-running it gives the same bytes.
  *
  * Run (from the repository root):
  *   npx esbuild packs/basic-kit/tools/build-basic-kit.mts --bundle --platform=node \
  *     --format=esm --external:ktx2-encoder --outfile=node_modules/.cache/tl-basic-kit.mjs \
  *     && node node_modules/.cache/tl-basic-kit.mjs [--sheet <dir>] [--cover <dir>]
- * The plants first: `bpipe packs/basic-kit/tools/cover-plants.py --out <dir>`.
+ * The plants first: `bpipe packs/basic-kit/tools/cover-plants.py --out <dir>` and
+ * `bpipe packs/basic-kit/tools/large-plants.py --out <dir>`.
  */
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -63,6 +69,17 @@ export const IDS = {
   meadow: 'basic-meadow',
   shore: 'basic-shore',
   gravel: 'basic-gravel',
+  tree: 'basic-tree',
+  bush: 'basic-bush',
+  rock: 'basic-rock',
+  bark: 'basic-bark',
+  leaves: 'basic-leaves',
+  rockMaterial: 'basic-rock-stone',
+  plantsAlbedo: 'basic-plants-albedo',
+  plantsNormal: 'basic-plants-normal',
+  rockAlbedo: 'basic-rock-albedo',
+  rockNormal: 'basic-rock-normal',
+  woodland: 'basic-woodland',
 } as const;
 
 /* ---------------------------------------------------------- textures --- */
@@ -480,6 +497,88 @@ async function takeCover(dir: string): Promise<void> {
   writeFileSync(join(ROOT, 'source', 'cover-plants.json'), `${JSON.stringify({ ...manifest, texture: { ...manifest.texture, ktx2: { file: COVER_ATLAS.file, bytes: out.byteLength, encoding: 'ETC1S, sRGB, mipmapped' } } }, null, 1)}\n`);
 }
 
+/* ------------------------------------------------------------- large --- */
+
+/** The starter large plants (large-plants.py's output): three models of three levels and a `_COL` each, four maps. */
+const LARGE_MAPS = [
+  { assetId: IDS.plantsAlbedo, png: 'plants_albedo.png', file: 'textures/basic-plants-albedo.ktx2', name: 'Basic plants: colour', mode: 'color' },
+  { assetId: IDS.plantsNormal, png: 'plants_normal.png', file: 'textures/basic-plants-normal.ktx2', name: 'Basic plants: normal', mode: 'normal' },
+  { assetId: IDS.rockAlbedo, png: 'rock_albedo.png', file: 'textures/basic-rock-albedo.ktx2', name: 'Basic rock: colour', mode: 'color' },
+  { assetId: IDS.rockNormal, png: 'rock_normal.png', file: 'textures/basic-rock-normal.ktx2', name: 'Basic rock: normal', mode: 'normal' },
+] as const;
+const LARGE_MODELS = [
+  { assetId: IDS.tree, file: 'models/basic-tree.glb', name: 'Tree (Basic Kit)', materials: { bark: IDS.bark, leaves: IDS.leaves } },
+  { assetId: IDS.bush, file: 'models/basic-bush.glb', name: 'Bush (Basic Kit)', materials: { bark: IDS.bark, leaves: IDS.leaves } },
+  { assetId: IDS.rock, file: 'models/basic-rock.glb', name: 'Rock (Basic Kit)', materials: { rock: IDS.rockMaterial } },
+] as const;
+
+async function takeLarge(dir: string): Promise<void> {
+  mkdirSync(join(ASSETS, 'models'), { recursive: true });
+  mkdirSync(join(ASSETS, 'textures'), { recursive: true });
+  for (const m of LARGE_MODELS) copyFileSync(join(dir, m.file.slice('models/'.length)), join(ASSETS, m.file));
+  const ktx: Record<string, { file: string; bytes: number; encoding: string }> = {};
+  for (const m of LARGE_MAPS) {
+    const r = decodePngRgba(new Uint8Array(readFileSync(join(dir, m.png))), { maxPixels: 4096 * 4096, inflate: (d, max) => new Uint8Array(inflateSync(d, { maxOutputLength: max })) });
+    if (!r.ok) throw new Error(`${m.png}: ${r.message}`);
+    const { width, height, rgba } = r.png;
+    const colour = m.mode === 'color';
+    // Colour in sRGB ETC1S (the engine's colour encoding); a normal map needs UASTC's precision.
+    const out = await ktx2.encodeToKTX2(new Uint8Array(0), {
+      imageDecoder: async () => ({ width, height, data: rgba }),
+      isUASTC: !colour,
+      generateMipmap: true,
+      isKTX2File: true,
+      isNormalMap: !colour,
+      isPerceptual: colour,
+      isSetKTX2SRGBTransferFunc: colour,
+      ...(colour ? { qualityLevel: 128 } : { needSupercompression: true, enableRDO: true, rdoQualityLevel: 4 }),
+      enableDebug: false,
+    });
+    writeFileSync(join(ASSETS, m.file), out);
+    ktx[m.png] = { file: m.file, bytes: out.byteLength, encoding: colour ? 'ETC1S, sRGB, mipmapped' : 'UASTC, RDO + zstd, mipmapped, normal map' };
+    console.log(`  ${m.file}: ${width}×${height}, ${out.byteLength} B`);
+  }
+  const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')) as { textures: Record<string, { file: string }> };
+  const textures = Object.fromEntries(Object.entries(manifest.textures).map(([k, t]) => [k, { ...t, ktx2: ktx[t.file] }]));
+  writeFileSync(join(ROOT, 'source', 'large-plants.json'), `${JSON.stringify({ ...manifest, textures }, null, 1)}\n`);
+}
+
+/**
+ * The large plants' materials: bark (standard, its grooves in the atlas's
+ * normal map), leaves (the foliage shader, as the cover's, swaying near the
+ * camera) on the plants' atlas, and the rock's stone on its baked maps.
+ */
+function largeMaterials(): MaterialDef[] {
+  return [
+    { materialId: IDS.bark, name: 'Basic bark', shader: 'standard', params: { color: '#ffffff', roughness: 0.85, metalness: 0 }, textures: { map: IDS.plantsAlbedo, normalMap: IDS.plantsNormal } },
+    { materialId: IDS.leaves, name: 'Basic leaves', shader: 'foliage', params: { color: '#ffffff', roughness: 0.7, metalness: 0, subsurface: 0.15, windDistance: FOLIAGE_NEAR_METRES }, textures: { map: IDS.plantsAlbedo } },
+    { materialId: IDS.rockMaterial, name: 'Basic rock', shader: 'standard', params: { color: '#ffffff', roughness: 0.85, metalness: 0 }, textures: { map: IDS.rockAlbedo, normalMap: IDS.rockNormal } },
+  ];
+}
+
+/**
+ * **Woodland** (for a grass ground under trees): grass as the Meadow's, and
+ * the large species the editor places and stamps: trees kept 7 m apart, bushes
+ * between them, a rock here and there; none in water, on steep ground or near
+ * construction (a path's edge, a wall's foot).
+ */
+function largeDressings(): DressingDef[] {
+  const dry = { waterDepth: { max: 0 } };
+  return [
+    {
+      dressingFormat: 1,
+      dressingId: IDS.woodland,
+      name: 'Woodland',
+      species: [
+        { model: IDS.grass, class: 'cover', density: 5, scale: [0.7, 1.2], align: 0.3, conditions: { slope: { max: 40, fade: 10 }, sky: true, ...dry } },
+        { model: IDS.tree, class: 'large', density: 0.012, spacing: 7, scale: [0.8, 1.25], seed: 1, conditions: { slope: { max: 25, fade: 5 }, sky: true, ...dry, construction: { min: 3 } } },
+        { model: IDS.bush, class: 'large', density: 0.03, spacing: 2.5, scale: [0.7, 1.2], seed: 2, conditions: { slope: { max: 30 }, sky: true, ...dry, construction: { min: 2 }, noise: { min: 0.4, fade: 0.1, scale: 12, seed: 3 } } },
+        { model: IDS.rock, class: 'large', density: 0.004, spacing: 5, scale: [0.6, 1.4], seed: 3, conditions: { ...dry, construction: { min: 2 } } },
+      ],
+    },
+  ];
+}
+
 /**
  * The plants' materials: the foliage shader for the three that sway (the
  * colour is the atlas's; a leaf's roughness, a little light through it, wind
@@ -549,9 +648,12 @@ async function main(): Promise<void> {
   if (sheetAt >= 0) await encodeMaps(resolve(process.argv[sheetAt + 1] ?? '.'));
   const coverAt = process.argv.indexOf('--cover');
   if (coverAt >= 0) await takeCover(resolve(process.argv[coverAt + 1] ?? '.'));
+  const largeAt = process.argv.indexOf('--large');
+  if (largeAt >= 0) await takeLarge(resolve(process.argv[largeAt + 1] ?? '.'));
   SPEC = readSheet();
   for (const m of MAPS) if (!existsSync(join(ASSETS, m.file))) throw new Error(`${m.file} is missing: run with --sheet <dir of the Texture Designer's PNGs>`);
   for (const f of [COVER_ATLAS.file, ...COVER_MODELS.map((m) => m.file)]) if (!existsSync(join(ASSETS, f))) throw new Error(`${f} is missing: run with --cover <dir of cover-plants.py's output>`);
+  for (const f of [...LARGE_MAPS.map((m) => m.file), ...LARGE_MODELS.map((m) => m.file)]) if (!existsSync(join(ASSETS, f))) throw new Error(`${f} is missing: run with --large <dir of large-plants.py's output>`);
   mkdirSync(join(ASSETS, 'models'), { recursive: true });
   const pieces = [
     { assetId: IDS.door, model: door(), file: 'models/basic-door.glb', name: 'Door (Basic Kit)' },
@@ -563,7 +665,7 @@ async function main(): Promise<void> {
   const kit: KitDef = {
     kitId: IDS.kit,
     name: 'Basic Kit',
-    description: 'The engine’s neutral prototype kit: a trim sheet made to the trim sheet spec, room and rail presets on it, block types wearing it, a placeholder door and window, and starter ground cover for voxel worlds (a grass clump, flowers, reeds and pebbles, with the dressings Meadow, Shore and Gravel that grow them). Change the copies freely; swap the trim material for a sheet of your own made to the same spec.',
+    description: 'The engine’s neutral prototype kit: a trim sheet made to the trim sheet spec, room and rail presets on it, block types wearing it, a placeholder door and window, and starter ground cover for voxel worlds (a grass clump, flowers, reeds and pebbles, with the dressings Meadow, Shore and Gravel that grow them), and starter large plants (a tree, a bush and a rock, with the dressing Woodland that grows them). Change the copies freely; swap the trim material for a sheet of your own made to the same spec.',
     trimMaterial: IDS.trim,
     presets: PRESETS.map((p) => p.graphId),
     blockTypes: BLOCKS.map((b) => b.blockId),
@@ -585,6 +687,8 @@ async function main(): Promise<void> {
       ...pieces.map((p) => ({ assetId: p.assetId, kind: 'model', displayName: p.name, ...file(p.file), materials: { trim: IDS.trim } })),
       { assetId: IDS.coverAlbedo, kind: 'texture', displayName: COVER_ATLAS.name, ...file(COVER_ATLAS.file) },
       ...COVER_MODELS.map((m) => ({ assetId: m.assetId, kind: 'model', displayName: m.name, ...file(m.file), materials: m.materials })),
+      ...LARGE_MAPS.map((m) => ({ assetId: m.assetId, kind: 'texture', displayName: m.name, ...file(m.file) })),
+      ...LARGE_MODELS.map((m) => ({ assetId: m.assetId, kind: 'model', displayName: m.name, ...file(m.file), materials: m.materials })),
     ],
     commands: [
       { op: 'setMaterial', args: { material } },
@@ -593,6 +697,8 @@ async function main(): Promise<void> {
       { op: 'setKit', args: { kit } },
       ...coverMaterials().map((m) => ({ op: 'setMaterial', args: { material: m } })),
       ...coverDressings().map((dressing) => ({ op: 'setDressing', args: { dressing } })),
+      ...largeMaterials().map((m) => ({ op: 'setMaterial', args: { material: m } })),
+      ...largeDressings().map((dressing) => ({ op: 'setDressing', args: { dressing } })),
     ],
   };
   writeFileSync(join(ROOT, 'pack.json'), JSON.stringify(pack, null, 2) + '\n');

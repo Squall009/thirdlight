@@ -16,7 +16,8 @@ import { describe, expect, it } from 'vitest';
 
 const REPO = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 const PACK = JSON.parse(readFileSync(join(REPO, 'packs', 'basic-kit', 'pack.json'), 'utf8')) as { assets: { assetId: string; kind: string }[]; commands: { op: string; args: Record<string, unknown> }[] };
-const DRESSINGS = PACK.commands.filter((c) => c.op === 'setDressing').map((c) => c.args['dressing'] as DressingDef);
+/** The cover dressings (the kit's Woodland, with large species, is starter-large.test.ts's). */
+const DRESSINGS = PACK.commands.filter((c) => c.op === 'setDressing').map((c) => c.args['dressing'] as DressingDef).filter((d) => d.dressingId !== 'basic-woodland');
 const PLANTS = ['basic-grass', 'basic-flower', 'basic-reed', 'basic-pebbles'];
 
 const GRASS = 3;

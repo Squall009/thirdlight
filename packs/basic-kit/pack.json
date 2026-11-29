@@ -2,7 +2,7 @@
   "format": 1,
   "packId": "basic-kit",
   "name": "Basic Kit",
-  "description": "The engine’s neutral prototype kit: a trim sheet made to the trim sheet spec, room and rail presets on it, block types wearing it, a placeholder door and window, and starter ground cover for voxel worlds (a grass clump, flowers, reeds and pebbles, with the dressings Meadow, Shore and Gravel that grow them). Change the copies freely; swap the trim material for a sheet of your own made to the same spec.",
+  "description": "The engine’s neutral prototype kit: a trim sheet made to the trim sheet spec, room and rail presets on it, block types wearing it, a placeholder door and window, and starter ground cover for voxel worlds (a grass clump, flowers, reeds and pebbles, with the dressings Meadow, Shore and Gravel that grow them), and starter large plants (a tree, a bush and a rock, with the dressing Woodland that grows them). Change the copies freely; swap the trim material for a sheet of your own made to the same spec.",
   "source": {
     "designer": "art-factory Texture Designer",
     "sheet": "thirdlight/basic_kit_trim@4",
@@ -107,6 +107,73 @@
       "bytes": 9364,
       "materials": {
         "stone": "basic-cover-stone"
+      }
+    },
+    {
+      "assetId": "basic-plants-albedo",
+      "kind": "texture",
+      "displayName": "Basic plants: colour",
+      "file": "textures/basic-plants-albedo.ktx2",
+      "sha256": "dcce7457dda5254ac41b9653b9fadf310f86007f5208ad88555d6d2ee26de02d",
+      "bytes": 9879
+    },
+    {
+      "assetId": "basic-plants-normal",
+      "kind": "texture",
+      "displayName": "Basic plants: normal",
+      "file": "textures/basic-plants-normal.ktx2",
+      "sha256": "7a9c8326832c63bcca9e1faf59f44fb0498affbd1e66c4821016be25958174ba",
+      "bytes": 1522
+    },
+    {
+      "assetId": "basic-rock-albedo",
+      "kind": "texture",
+      "displayName": "Basic rock: colour",
+      "file": "textures/basic-rock-albedo.ktx2",
+      "sha256": "2ed7f40432e21132862f063e2d5029e77fdf7ef74af41cd80baa56cf2259ca6c",
+      "bytes": 28124
+    },
+    {
+      "assetId": "basic-rock-normal",
+      "kind": "texture",
+      "displayName": "Basic rock: normal",
+      "file": "textures/basic-rock-normal.ktx2",
+      "sha256": "951b65fe06e7e91087d81d315326a01f436e10d506f44b69ba40cc55de2968b8",
+      "bytes": 233889
+    },
+    {
+      "assetId": "basic-tree",
+      "kind": "model",
+      "displayName": "Tree (Basic Kit)",
+      "file": "models/basic-tree.glb",
+      "sha256": "084bcafc8f9c7a1151808eebd1d605899a7de6c6fda2285a9631a135d5285bcb",
+      "bytes": 192056,
+      "materials": {
+        "bark": "basic-bark",
+        "leaves": "basic-leaves"
+      }
+    },
+    {
+      "assetId": "basic-bush",
+      "kind": "model",
+      "displayName": "Bush (Basic Kit)",
+      "file": "models/basic-bush.glb",
+      "sha256": "8acec2c1815d52a718b10b39c545d4ed75f4dc717d30d78cc20eadf45e19168c",
+      "bytes": 91148,
+      "materials": {
+        "bark": "basic-bark",
+        "leaves": "basic-leaves"
+      }
+    },
+    {
+      "assetId": "basic-rock",
+      "kind": "model",
+      "displayName": "Rock (Basic Kit)",
+      "file": "models/basic-rock.glb",
+      "sha256": "b8af8e4217299868233dc990d53fa5230217e55b5670476cae75769bb7bb61ed",
+      "bytes": 46516,
+      "materials": {
+        "rock": "basic-rock-stone"
       }
     }
   ],
@@ -548,7 +615,7 @@
         "kit": {
           "kitId": "basic-kit",
           "name": "Basic Kit",
-          "description": "The engine’s neutral prototype kit: a trim sheet made to the trim sheet spec, room and rail presets on it, block types wearing it, a placeholder door and window, and starter ground cover for voxel worlds (a grass clump, flowers, reeds and pebbles, with the dressings Meadow, Shore and Gravel that grow them). Change the copies freely; swap the trim material for a sheet of your own made to the same spec.",
+          "description": "The engine’s neutral prototype kit: a trim sheet made to the trim sheet spec, room and rail presets on it, block types wearing it, a placeholder door and window, and starter ground cover for voxel worlds (a grass clump, flowers, reeds and pebbles, with the dressings Meadow, Shore and Gravel that grow them), and starter large plants (a tree, a bush and a rock, with the dressing Woodland that grows them). Change the copies freely; swap the trim material for a sheet of your own made to the same spec.",
           "trimMaterial": "basic-trim",
           "presets": [
             "basic-room",
@@ -841,6 +908,168 @@
                 "materialEdge": {
                   "max": 0.75,
                   "fade": 0.25
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "op": "setMaterial",
+      "args": {
+        "material": {
+          "materialId": "basic-bark",
+          "name": "Basic bark",
+          "shader": "standard",
+          "params": {
+            "color": "#ffffff",
+            "roughness": 0.85,
+            "metalness": 0
+          },
+          "textures": {
+            "map": "basic-plants-albedo",
+            "normalMap": "basic-plants-normal"
+          }
+        }
+      }
+    },
+    {
+      "op": "setMaterial",
+      "args": {
+        "material": {
+          "materialId": "basic-leaves",
+          "name": "Basic leaves",
+          "shader": "foliage",
+          "params": {
+            "color": "#ffffff",
+            "roughness": 0.7,
+            "metalness": 0,
+            "subsurface": 0.15,
+            "windDistance": 40
+          },
+          "textures": {
+            "map": "basic-plants-albedo"
+          }
+        }
+      }
+    },
+    {
+      "op": "setMaterial",
+      "args": {
+        "material": {
+          "materialId": "basic-rock-stone",
+          "name": "Basic rock",
+          "shader": "standard",
+          "params": {
+            "color": "#ffffff",
+            "roughness": 0.85,
+            "metalness": 0
+          },
+          "textures": {
+            "map": "basic-rock-albedo",
+            "normalMap": "basic-rock-normal"
+          }
+        }
+      }
+    },
+    {
+      "op": "setDressing",
+      "args": {
+        "dressing": {
+          "dressingFormat": 1,
+          "dressingId": "basic-woodland",
+          "name": "Woodland",
+          "species": [
+            {
+              "model": "basic-grass",
+              "class": "cover",
+              "density": 5,
+              "scale": [
+                0.7,
+                1.2
+              ],
+              "align": 0.3,
+              "conditions": {
+                "slope": {
+                  "max": 40,
+                  "fade": 10
+                },
+                "sky": true,
+                "waterDepth": {
+                  "max": 0
+                }
+              }
+            },
+            {
+              "model": "basic-tree",
+              "class": "large",
+              "density": 0.012,
+              "spacing": 7,
+              "scale": [
+                0.8,
+                1.25
+              ],
+              "seed": 1,
+              "conditions": {
+                "slope": {
+                  "max": 25,
+                  "fade": 5
+                },
+                "sky": true,
+                "waterDepth": {
+                  "max": 0
+                },
+                "construction": {
+                  "min": 3
+                }
+              }
+            },
+            {
+              "model": "basic-bush",
+              "class": "large",
+              "density": 0.03,
+              "spacing": 2.5,
+              "scale": [
+                0.7,
+                1.2
+              ],
+              "seed": 2,
+              "conditions": {
+                "slope": {
+                  "max": 30
+                },
+                "sky": true,
+                "waterDepth": {
+                  "max": 0
+                },
+                "construction": {
+                  "min": 2
+                },
+                "noise": {
+                  "min": 0.4,
+                  "fade": 0.1,
+                  "scale": 12,
+                  "seed": 3
+                }
+              }
+            },
+            {
+              "model": "basic-rock",
+              "class": "large",
+              "density": 0.004,
+              "spacing": 5,
+              "scale": [
+                0.6,
+                1.4
+              ],
+              "seed": 3,
+              "conditions": {
+                "waterDepth": {
+                  "max": 0
+                },
+                "construction": {
+                  "min": 2
                 }
               }
             }

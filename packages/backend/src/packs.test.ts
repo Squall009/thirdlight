@@ -56,7 +56,7 @@ describe('the Basic Kit pack', () => {
     const total = PACK.assets.reduce((n, a) => n + a.bytes, 0);
     // The kit's sheet and pieces download in at most 4 MB.
     expect(total).toBeLessThanOrEqual(4_000_000);
-    expect(PACK.commands.map((c) => c.op)).toEqual(['setMaterial', ...Array(6).fill('setGraph'), ...Array(7).fill('setBlockType'), 'setKit', 'setMaterial', 'setMaterial', ...Array(3).fill('setDressing')]);
+    expect(PACK.commands.map((c) => c.op)).toEqual(['setMaterial', ...Array(6).fill('setGraph'), ...Array(7).fill('setBlockType'), 'setKit', 'setMaterial', 'setMaterial', ...Array(3).fill('setDressing'), ...Array(3).fill('setMaterial'), 'setDressing']);
   });
 
   describe('the starter cover', () => {
@@ -110,6 +110,58 @@ describe('the Basic Kit pack', () => {
       expect(COVER_MATERIALS.map((m) => [m.materialId, m.shader, m.textures])).toEqual([['basic-cover', 'foliage', { map: 'basic-cover-albedo' }], ['basic-cover-stone', 'standard', { map: 'basic-cover-albedo' }]]);
       // The four models together are a few kilobytes.
       expect(PLANTS.reduce((n, id) => n + PACK.assets.find((a) => a.assetId === id)!.bytes, 0)).toBeLessThan(40_000);
+    });
+  });
+
+  describe('the starter large plants', () => {
+    const SOURCE = JSON.parse(readFileSync(join(REPO, 'packs', 'basic-kit', 'source', 'large-plants.json'), 'utf8')) as { models: Record<string, { triangles: number[]; budget: number[]; bytes: number; digest: string; materials: string[]; collisionTriangles: number }>; textures: Record<string, { size: number[]; ktx2: { file: string; bytes: number } }> };
+    const LARGE = [
+      ['basic-tree', { bark: 'basic-bark', leaves: 'basic-leaves' }, 7],
+      ['basic-bush', { bark: 'basic-bark', leaves: 'basic-leaves' }, 1.6],
+      ['basic-rock', { rock: 'basic-rock-stone' }, 1.2],
+    ] as const;
+
+    it.each(LARGE)('%s is a game-ready model: three levels inside its budget, a _COL collision mesh, on the ground, the file the script made', (assetId, materials, tallest) => {
+      const asset = PACK.assets.find((a) => a.assetId === assetId)!;
+      const made = SOURCE.models[assetId]!;
+      expect([asset.bytes, asset.sha256]).toEqual([made.bytes, made.digest]);
+      const facts = pieceFacts(fileOf(assetId), assetId);
+      expect(facts.unreadable).toBeNull();
+      expect(facts.pieces).toEqual([assetId]);
+      expect(facts.lods).toEqual([0, 1, 2]);
+      expect(facts.triangles).toEqual(made.triangles);
+      facts.triangles.forEach((n, lod) => expect(n, `LOD${lod}`).toBeLessThanOrEqual(made.budget[lod]!));
+      expect(facts.triangles[1]! * 2).toBeLessThan(facts.triangles[0]!);
+      expect(facts.triangles[2]! * 2).toBeLessThan(facts.triangles[1]!);
+      // Its collision mesh is what the stamp's whole cells come from: a trunk, the stems, the rock.
+      expect(facts.collider).toBe(true);
+      expect(made.collisionTriangles).toBeGreaterThan(0);
+      expect(facts.moved).toEqual([]);
+      const b = facts.bounds!;
+      expect(b.min[1]).toBeGreaterThanOrEqual(-0.001);
+      expect(b.min[1]).toBeLessThan(0.01);
+      expect(b.max[1]).toBeLessThan(tallest);
+      expect(asset.materials).toEqual(materials);
+      expect(facts.surfaces.map((x) => x.material).sort()).toEqual([...made.materials].sort());
+      expect(new TextDecoder().decode(fileOf(assetId).subarray(0, 4096))).not.toContain('"images"');
+    });
+
+    it('has its maps compressed: colour in sRGB, normals in linear UASTC, the rock baked at 512', () => {
+      const want: Record<string, [string, number, boolean]> = { 'basic-plants-albedo': ['plants_albedo', 256, true], 'basic-plants-normal': ['plants_normal', 256, false], 'basic-rock-albedo': ['rock_albedo', 512, true], 'basic-rock-normal': ['rock_normal', 512, false] };
+      for (const [id, [key, size, srgb]] of Object.entries(want)) {
+        const k = readKtx2(fileOf(id))!;
+        expect([k.width, k.height], id).toEqual([size, size]);
+        expect(SOURCE.textures[key]!.size, id).toEqual([size, size]);
+        expect(k.levels.length, id).toBe(Math.log2(size) + 1);
+        expect(k.transfer === KTX2_TRANSFER_SRGB, id).toBe(srgb);
+        expect(PACK.assets.find((a) => a.assetId === id)!.bytes, id).toBe(SOURCE.textures[key]!.ktx2.bytes);
+      }
+      const mats = PACK.commands.filter((c) => c.op === 'setMaterial').map((c) => c.args['material'] as MaterialDef).filter((m) => ['basic-bark', 'basic-leaves', 'basic-rock-stone'].includes(m.materialId));
+      expect(mats.map((m) => [m.materialId, m.shader, m.textures])).toEqual([
+        ['basic-bark', 'standard', { map: 'basic-plants-albedo', normalMap: 'basic-plants-normal' }],
+        ['basic-leaves', 'foliage', { map: 'basic-plants-albedo' }],
+        ['basic-rock-stone', 'standard', { map: 'basic-rock-albedo', normalMap: 'basic-rock-normal' }],
+      ]);
     });
   });
 
@@ -181,7 +233,7 @@ describe('adding the Basic Kit to a project over HTTP', () => {
     expect(c['assets'].find((a: { assetId: string }) => a.assetId === 'basic-door').materials).toEqual({ trim: 'basic-trim' });
     expect(kitProblems(c as never)).toEqual([]);
     // The starter cover: the dressings as the pack holds them, their models the project's own assets wearing the cover's materials.
-    expect(c['dressings'].map((d: { dressingId: string }) => d.dressingId)).toEqual(['basic-gravel', 'basic-meadow', 'basic-shore']);
+    expect(c['dressings'].map((d: { dressingId: string }) => d.dressingId)).toEqual(['basic-gravel', 'basic-meadow', 'basic-shore', 'basic-woodland']);
     for (const d of c['dressings'] as DressingDef[]) for (const model of d.species.map((x) => x.model)) expect(c['assets'].find((a: { assetId: string }) => a.assetId === model)?.kind, model).toBe('model');
     expect(c['assets'].find((a: { assetId: string }) => a.assetId === 'basic-grass').materials).toEqual({ cover: 'basic-cover' });
     expect(c['assets'].find((a: { assetId: string }) => a.assetId === 'basic-pebbles').materials).toEqual({ stone: 'basic-cover-stone' });
@@ -214,7 +266,7 @@ describe('adding the Basic Kit to a project over HTTP', () => {
     await step('redo', undone, 'b');
     expect(kitsNow()).toEqual(['basic-kit']);
     expect(assetsNow()).toContain('basic-door');
-    expect(dressingsNow()).toEqual(['basic-gravel', 'basic-meadow', 'basic-shore']);
+    expect(dressingsNow()).toEqual(['basic-gravel', 'basic-meadow', 'basic-shore', 'basic-woodland']);
     const again = await post(`/api/v1/projects/${P}/packs/basic-kit`);
     expect(again.status).toBe(409);
     expect(again.json['error'].code).toBe('pack_present');
