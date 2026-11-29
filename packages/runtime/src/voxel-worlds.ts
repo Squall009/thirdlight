@@ -278,7 +278,7 @@ export class RuntimeVoxels {
     }
   }
 
-  /** Whether an object is stamped into the worlds' prop overlay: P5's rule, its model's row naming stamp materials. */
+  /** Whether an object is stamped into the worlds' prop overlay: its model's row naming stamp materials. */
   private isStamped(e: EntityV3): boolean {
     if (this.stampedModels.size === 0 || !isStampedObject(e as unknown as Parameters<typeof isStampedObject>[0])) return false;
     const assetId = (e.components as { model?: { asset?: { assetId?: string } } }).model?.asset?.assetId;

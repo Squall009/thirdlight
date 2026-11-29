@@ -10,10 +10,10 @@
  * overlay on its lattice, kept off the walls, moves with the house unwritten
  * and goes back to the world's overlay through the door; a model's first
  * stamp makes its two materials in the same undo step; `stamp: false`
- * writes nothing.
+ * writes nothing; a refused overlay write is answered beside the command.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { createTestBackend, testTempBase } from '@thirdlight/backend/testing';
 import type { Backend } from '@thirdlight/backend/services';
@@ -414,5 +414,24 @@ describe('stamped objects through the commands', () => {
     for (let i = 0; i < 40 && (await count()) === was; i++) await new Promise((ok) => setTimeout(ok, 100));
     // The scaled rock (16 × 6 × 8 cells, and the table's in the world after the undo above) grows by two rows.
     expect((await count()) - was).toBe(16 * 2 * 8);
+  });
+
+  it('answers a refused overlay write beside the command, which stands: the last entry of followed, not ok', async () => {
+    const rock = await modelId('rock');
+    const props0 = filesUnder('props');
+    // The overlay's folder unwritable: the writer's save refuses, the scene edit is already applied.
+    chmodSync(join(worldDir, 'props'), 0o555);
+    let r: { status: number; json: Record<string, unknown> };
+    try {
+      r = await cmd('createEntity', { sceneId: 'scene-main', kind: 'model', name: 'Refused rock', static: true, transform: { position: [60, 0, -60] }, model: { asset: { assetId: rock } } });
+    } finally {
+      chmodSync(join(worldDir, 'props'), 0o755);
+    }
+    expect(r.status, JSON.stringify(r.json).slice(0, 300)).toBe(200);
+    expect(typeof r.json['createdId']).toBe('string');
+    const followed = r.json['followed'] as Array<{ op: string; ok: boolean; error?: { code: string } }> | undefined;
+    expect(followed?.at(-1)).toMatchObject({ op: 'writeProps', ok: false, error: { code: 'write_failed' } });
+    expect(filesUnder('props')).toEqual(props0);
+    await lineStep('undo');
   });
 });

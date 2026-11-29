@@ -863,7 +863,8 @@ export class VoxelWorlds {
       const saved = this.save(w);
       for (const o of w.props.values()) o.trim();
       if (!saved.ok) {
-        // The overlays are read again as their files hold them (they are a function of the records: the next write puts them right).
+        // The overlays are read again as their files hold them. Nothing puts the cells of this write back: a later write
+        // rewrites only the placements it changes, so the refusal is answered and the overlay stays out of step until then.
         const again = await this.refresh(w);
         if (!Array.isArray(again)) return again;
         if (saved.kind === 'external') return this.changedRefusal(w, saved.changed);

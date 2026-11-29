@@ -9,7 +9,7 @@ describe('the picture list', () => {
   it('has unique ids, a title and a line of what to look for on every entry, and only known cameras and screens', () => {
     expect(pictureListProblems(PICTURES)).toEqual([]);
     expect(PICTURES.length).toBeGreaterThanOrEqual(25);
-    // About 30 (the owner's default), 36 with the six 47b added, 39 with the three of 47p (docs/pictures.md).
+    // About 30 is the owner's default; the list's growth past it is accounted for in docs/pictures.md.
     expect(PICTURES.length).toBeLessThanOrEqual(39);
   });
 

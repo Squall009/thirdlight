@@ -5,7 +5,8 @@
  * is also cells of the world's prop overlay; the near mesher draws no face
  * for those cells, so inside the reach the model is what shows. Past it the
  * world's coarser levels draw the cells (the mesh rings, then the bricks),
- * and the model is cut there, a pop with no fade until the rings phase.
+ * and the model is cut there: a pop, since nothing fades the model into
+ * the rings' cells yet.
  *
  * **The reach** is the world's level-0 ring as its streamer resolves it at
  * the quality level drawn (`worldLevelRings`: the level-0 distance, never

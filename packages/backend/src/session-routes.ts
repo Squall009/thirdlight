@@ -480,7 +480,8 @@ function structureReplies(d: {
       }
       for (const v of out.voxels) d.voxelApplied?.(projectId, v, origin);
     }
-    const last = out.followed?.at(-1);
+    // The project's revision after the step: the last follow-up that moved it (a refused overlay write moves none).
+    const last = out.followed?.filter((r) => r.ok).at(-1);
     const extra = { ...(out.voxels.length > 0 ? { voxels: out.voxels } : {}), ...(out.far.length > 0 ? { far: out.far } : {}), ...(out.followed !== undefined && out.followed.length > 0 ? { followed: out.followed.map((r) => ({ op: r.op, ok: r.ok, ...(r.ok ? { requestId: r.requestId, revision: r.revision } : { error: r.error }) })), ...(last?.ok === true ? { stepRevision: last.revision } : {}) } : {}), ...(out.props !== undefined ? { props: out.props } : {}), ...(out.plants !== undefined ? { plants: out.plants } : {}) };
     d.sendJson(res, 200, withBoundedAssembled({ ...result, ...extra }));
   };

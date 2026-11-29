@@ -108,7 +108,7 @@ describe('the large-plant set', () => {
       const place = (s: number) => placeAt([p.at[0], p.at[1], p.at[2]], p.yaw, s);
       const big = wholeOf(cellsOf(DENSE, place(1))).length;
       const mine = wholeOf(cellsOf(DENSE, place(p.scale)));
-      // The 47p.3 sapling check at the plant's own size: whole cells against the 1× stamp's by the cube of the size,
+      // The sapling check at the plant's own size: whole cells against the 1× stamp's by the cube of the size,
       // within the cells a one-cell layer round its trunk's turned box adds; the trunk whole in every row.
       const turn = Math.abs(Math.cos(p.yaw * DEG)) + Math.abs(Math.sin(p.yaw * DEG));
       const side = (TEST_TREE.trunkSide * p.scale * turn) / M;

@@ -101,6 +101,8 @@ export const DRESSING_LIMITS = Object.freeze({
   scale: SCATTER_LIMITS.scale,
   /** Slopes are degrees from level. */
   slopeMax: 90,
+  /** A turn about up, degrees: a species' random turn and a plant's own are within 0 … this (a whole turn). */
+  yawMax: 360,
   wetnessMax: WETNESS_MAX,
   /** The two distances are capped by the surface fields; a bound past the cap could never hold. */
   distanceMax: SURFACE_DISTANCE_CAP_M,
@@ -171,7 +173,7 @@ function validateSpecies(s: unknown, path: string, errors: ModelErrorV2[]): void
   const sc = s['scale'];
   if (sc !== undefined && !(Array.isArray(sc) && sc.length === 2 && sc.every((v) => finite(v) && v >= L.scale.min && v <= L.scale.max) && (sc[0] as number) <= (sc[1] as number))) err(errors, 'field_value', `${path}/scale`, `scale is [min, max] with ${L.scale.min} ≤ min ≤ max ≤ ${L.scale.max}`, sc);
   const yaw = s['yaw'];
-  if (yaw !== undefined && !(finite(yaw) && yaw >= 0 && yaw <= 360)) err(errors, 'field_value', `${path}/yaw`, 'yaw is 0-360 (degrees of random turn)', yaw);
+  if (yaw !== undefined && !(finite(yaw) && yaw >= 0 && yaw <= L.yawMax)) err(errors, 'field_value', `${path}/yaw`, `yaw is 0-${L.yawMax} (degrees of random turn)`, yaw);
   const align = s['align'];
   if (align !== undefined && !(finite(align) && align >= 0 && align <= 1)) err(errors, 'field_value', `${path}/align`, 'align is 0-1 (0 upright, 1 along the ground\'s normal)', align);
   if (s['seed'] !== undefined && !Number.isSafeInteger(s['seed'])) err(errors, 'field_value', `${path}/seed`, 'seed is a whole number', s['seed']);
@@ -243,7 +245,7 @@ function canonicalSpecies(s: DressingSpecies): DressingSpecies {
   const out: DressingSpecies = { model: s.model, class: s.class, density: s.density };
   if (s.spacing !== undefined && s.spacing > 0) out.spacing = s.spacing;
   if (s.scale !== undefined && !(s.scale[0] === 1 && s.scale[1] === 1)) out.scale = [s.scale[0], s.scale[1]];
-  if (s.yaw !== undefined && s.yaw !== 360) out.yaw = s.yaw;
+  if (s.yaw !== undefined && s.yaw !== DRESSING_LIMITS.yawMax) out.yaw = s.yaw;
   if (s.align !== undefined && s.align !== 0) out.align = s.align;
   if (s.seed !== undefined && s.seed !== 0) out.seed = s.seed;
   const conditions = s.conditions !== undefined ? canonicalConditions(s.conditions) : undefined;

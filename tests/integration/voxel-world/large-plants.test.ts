@@ -3,7 +3,8 @@
  * HTTP with a project, its tree model and its voxel world on disk: a
  * dressing's large species named by a material grows plants on that ground,
  * a list a 256 m tile, each plant stamped into the world's prop overlay at
- * its own size; a paint under the species' reach makes its tiles again and
+ * its own size (a lone plant of each of two sizes, and a tree placed by hand
+ * at 0.6, exactly the resampler's cells at its size and turn); a paint under the species' reach makes its tiles again and
  * writes only those whose list changed, a stroke far off moves nothing; a
  * moved plant stays moved after a regeneration elsewhere and its cells go
  * with it; erase, move, add and restore are a step each, their undo and
@@ -25,7 +26,7 @@ import { chunkGrid, chunkOfKey, createDenseChunk, createWorldStore, denseValue, 
 import { openPropOverlay, readVoxelWorldManifest, writeVoxelWorld } from '@thirdlight/workspace';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { testTreeGlb } from '../../../tools/voxel-bench/prop-stamp-models';
-import { cellsOf, placeAt, stampOf, wholeOf } from '../../../tools/voxel-bench/prop-world';
+import { cellsOf, MATS, placeAt, rotation, stampOf, wholeOf } from '../../../tools/voxel-bench/prop-world';
 import { putVoxel } from '../../../tools/voxel-bench/scenes';
 import { commandEnvelope } from '../../support/commands';
 
@@ -208,6 +209,45 @@ describe('the large-plant set through the commands', () => {
     expect(folderState()).toEqual(before);
     await lineStep('redo');
     expect(folderState()).toEqual(after);
+  }, 120_000);
+
+  it('stamps a lone plant of each of two sizes, and a hand-placed tree at 0.6, as exactly the resampler\'s cells at its own size and turn', async () => {
+    const stamp = ((await query('queryAssets', { limit: 50, offset: 0 }))['assets'] as Array<{ assetId: string; voxelStamp?: { solid: number } }>).find((a) => a.assetId === treeId)!.voxelStamp!;
+    // A cell as the overlay holds it and as the resampler makes it: its shape and which of the two materials.
+    const fromOverlay = (v: number): string => `${valueShape(v)}:${valueMaterial(v) === stamp.solid ? 'solid' : 'cover'}`;
+    const fromResampler = (v: number): string => `${valueShape(v)}:${valueMaterial(v) === MATS.solid ? 'solid' : 'cover'}`;
+    const boxOf = (cells: Map<string, number>): { min: number[]; max: number[] } => {
+      const ks = [...cells.keys()].map((k) => k.split(',').map(Number));
+      return { min: [0, 1, 2].map((i) => Math.min(...ks.map((k) => k[i]!)) - 1), max: [0, 1, 2].map((i) => Math.max(...ks.map((k) => k[i]!)) + 1) };
+    };
+    const inBox = (k: string, b: { min: number[]; max: number[] }): boolean => k.split(',').map(Number).every((v, i) => v >= b.min[i]! && v <= b.max[i]!);
+    /** The overlay's cells in a placement's box (one cell round it) equal the resampler's cells for that placement, cell for cell. */
+    const expectExact = async (own: Map<string, number>, what: string): Promise<void> => {
+      const b = boxOf(own);
+      const held = new Map([...(await overlayCells())].filter(([k]) => inBox(k, b)).map(([k, v]) => [k, fromOverlay(v)]));
+      const want = new Map([...own].map(([k, v]) => [k, fromResampler(v)]));
+      expect(own.size, what).toBeGreaterThan(0);
+      expect([...held.keys()].sort(), what).toEqual([...want.keys()].sort());
+      expect(Object.fromEntries(held), what).toEqual(Object.fromEntries(want));
+    };
+    // Each plant's cells as the resampler makes them; a lone plant: no other plant's cells within its box.
+    const plants = allPlants();
+    const cellsOfPlant = new Map(plants.map((p) => [keyOf(p), cellsOf(TREE_STAMP, placeAt([p.at[0], p.at[1], p.at[2]], p.yaw, p.scale))] as const));
+    const lone = plants.filter((p) => {
+      const b = boxOf(cellsOfPlant.get(keyOf(p))!);
+      return plants.every((q) => q === p || ![...cellsOfPlant.get(keyOf(q))!.keys()].some((k) => inBox(k, b)));
+    });
+    const small = lone.find((p) => p.scale < 0.8);
+    const large = lone.find((p) => p.scale > 1.2);
+    expect(small, `a lone plant under 0.8 of ${lone.length} lone`).toBeDefined();
+    expect(large, `a lone plant over 1.2 of ${lone.length} lone`).toBeDefined();
+    for (const p of [small!, large!]) await expectExact(cellsOfPlant.get(keyOf(p))!, `plant ${keyOf(p)} at ${p.scale.toFixed(2)}, ${p.yaw.toFixed(0)}°`);
+    // A tree placed by hand on the stone (no plant grows there), at 0.6 and turned 30°.
+    const at: [number, number, number] = [340, SURFACE_M, 30];
+    const made = await ok('createEntity', { sceneId: 'scene-main', kind: 'model', name: 'Sapling', static: true, transform: { position: at, rotation: rotation(30), scale: [0.6, 0.6, 0.6] }, model: { asset: { assetId: treeId } } });
+    expect(typeof made['createdId']).toBe('string');
+    await expectExact(cellsOf(TREE_STAMP, placeAt(at, 30, 0.6)), 'the hand-placed tree at 0.6');
+    await lineStep('undo');
   }, 120_000);
 
   it('makes again only the tiles a paint under the reach changes, and moves nothing for a stroke far off', async () => {

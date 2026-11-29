@@ -15,7 +15,7 @@
  * reported, never applied), one whose structure was rebuilt since (the base-mismatch rule, as for the world's own).
  *
  * And stamped objects' cells in the running world (their cells written into the files as an export flattens the prop
- * overlay; Play composes the same cells, 47p.4's proof): a path round a trunk, a light ray stopped at it, a body
+ * overlay; Play composes the same cells, so the files stand for both): a path round a trunk, a light ray stopped at it, a body
  * dropped on a rock resting on its cells, a table in the 30° house's grid that the grid's own walk graph routes round
  * (and through the room without it), and a stamped object that is neither a lit prop nor a keep-clear box: cover
  * grows under its crown and not at its trunk's foot.

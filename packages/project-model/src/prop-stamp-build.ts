@@ -26,14 +26,12 @@
 import { decodePngRgba } from './png-decode';
 import { modelCollisionPrimitives, modelRenderPrimitives, type ModelGeometry, type ModelGeometryPrimitive } from './model-collision';
 import { isPlainObject, readGlb } from '@thirdlight/shared';
-import { PROP_STAMP_CELL_M, PROP_STAMP_CELLS_MAX, propStampCell, type PropStamp } from '@thirdlight/voxel';
+import { PROP_STAMP_CELL_M, PROP_STAMP_CELLS_MAX, PROP_STAMP_COVER_MASK, propStampCell, type PropStamp } from '@thirdlight/voxel';
 
 /** Sub-points a stamp cell is filled by along each axis. */
 const SUB = 4;
 /** Sub-points a stamp cell holds. */
 const SUBS = SUB * SUB * SUB;
-/** Cover steps of a stamp cell (15: covered whole). */
-const COVER_STEPS = 15;
 /** A cell is pulled in by this (metres) before a `_COL` triangle is tested against it, so a face lying on a cell's face touches only its own side. */
 const TOUCH_M = 1e-6;
 /** Vertices closer than this (metres, per axis) are one when a part is tested for being closed. */
@@ -435,7 +433,7 @@ export function buildPropStamp(g: ModelGeometry, alphas: readonly number[]): Pro
   const cells = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
     const closedShare = filledAlpha[i]! / SUBS;
-    const cover = Math.round(COVER_STEPS * Math.min(1, closedShare + share[i]!));
+    const cover = Math.round(PROP_STAMP_COVER_MASK * Math.min(1, closedShare + share[i]!));
     cells[i] = propStampCell(cover, solid[i] === 1, share[i]! > closedShare ? 1 : 0);
   }
   return { stamp: { lo, size, cells }, collision, notes };

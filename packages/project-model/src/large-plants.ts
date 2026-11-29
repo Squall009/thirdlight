@@ -227,7 +227,7 @@ function readSpecies(o: Record<string, unknown>, what: string): void {
 export function plantPoseError(o: Record<string, unknown>): string | null {
   const at = o['at'];
   if (!(Array.isArray(at) && at.length === 3 && at.every(finite))) return 'at is [x, y, z] in world metres';
-  if (!(finite(o['yaw']) && (o['yaw'] as number) >= 0 && (o['yaw'] as number) <= 360)) return 'yaw is 0-360 degrees';
+  if (!(finite(o['yaw']) && (o['yaw'] as number) >= 0 && (o['yaw'] as number) <= DRESSING_LIMITS.yawMax)) return `yaw is 0-${DRESSING_LIMITS.yawMax} degrees`;
   const L = DRESSING_LIMITS.scale;
   if (!(finite(o['scale']) && (o['scale'] as number) >= L.min && (o['scale'] as number) <= L.max)) return `scale is ${L.min}-${L.max}`;
   return null;

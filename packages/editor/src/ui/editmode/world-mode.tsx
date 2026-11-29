@@ -42,6 +42,7 @@
  * Browser-only (React).
  */
 import { useEffect, useMemo, useState, type JSX } from 'react';
+import { DRESSING_LIMITS } from '@thirdlight/project-model/dressing';
 import { SHAPE_FULL, VOXEL_SIZE_M, WETNESS_MAX, type BrushShape } from '@thirdlight/voxel';
 
 import type { BrushStore } from '../../session/brush';
@@ -479,11 +480,11 @@ function PickedPlantSection({ view }: { view: SceneModeView }): JSX.Element {
         <>
           <label className="tl-field" title="Its turn about up, degrees: one move of the plant where it stands.">
             <span className="tl-field__label">turn °</span>
-            <NumberField aria="picked plant turn" value={Math.round(p.yaw * 10) / 10} placeholder="0" min={0} max={360} step={15} onCommit={(v) => v !== undefined && b.plantAction({ yaw: v })} />
+            <NumberField aria="picked plant turn" value={Math.round(p.yaw * 10) / 10} placeholder="0" min={0} max={DRESSING_LIMITS.yawMax} step={15} onCommit={(v) => v !== undefined && b.plantAction({ yaw: v })} />
           </label>
           <label className="tl-field" title="Its uniform size: one move of the plant where it stands.">
             <span className="tl-field__label">size</span>
-            <NumberField aria="picked plant size" value={Math.round(p.scale * 100) / 100} placeholder="1" min={0.01} max={100} step={0.05} onCommit={(v) => v !== undefined && b.plantAction({ scale: v })} />
+            <NumberField aria="picked plant size" value={Math.round(p.scale * 100) / 100} placeholder="1" min={DRESSING_LIMITS.scale.min} max={DRESSING_LIMITS.scale.max} step={0.05} onCommit={(v) => v !== undefined && b.plantAction({ scale: v })} />
           </label>
         </>
       )}

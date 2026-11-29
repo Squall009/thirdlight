@@ -51,7 +51,7 @@ import type { VoxelCommandApplied, VoxelStepDirection, VoxelWorldError, VoxelWor
 import { gridBoxInWorld, type WaterChange } from './voxel-water';
 import { scenesHoldVoxelSplines, writeSplineChanges } from './spline-commands';
 import { scenesHoldFogBodies, writeFogChanges } from './fog-commands';
-import { sceneNamesWorld } from './voxel-world-answers';
+import { PROPS_WRITE_OP, sceneNamesWorld } from './voxel-world-answers';
 import { projectRecords, PropRecordSource, runFirstStampCommands, scenesHoldStampedObjects, scenesWorlds, writePropChanges, type ProjectRecords, type PropWritesOutcome } from './prop-commands';
 import { PlantFollow, type PlantBoxes, type PlantReport } from './plant-commands';
 import { largePlantTable, tableHasPlants } from '@thirdlight/project-model';
@@ -116,7 +116,8 @@ export interface StructureCommandOutcome {
   readonly rolledBack?: readonly MutationResult[];
   /**
    * The commands run after it in the same undo step (a model's first stamp materials), in order: each moved the
-   * project's revision, so the editors' feeds are told of each after the command's own.
+   * project's revision, so the editors' feeds are told of each after the command's own. A refused write of the prop
+   * overlays is its last entry, not ok (`writeProps`, the overlay writer's reason): the command stands.
    */
   readonly followed?: readonly MutationResult[];
   /** The prop overlays' writer: its ms and the placements it resampled (absent: no stamped object was met). */
@@ -297,10 +298,15 @@ export class StructureCommands {
 
   /** The prop overlays written again from the records after a step that started from `before` (null: nothing to write, or it was refused). */
   private async writeProps(projectId: string, before: ProjectRecords): Promise<PropWritesOutcome | null> {
+    const r = await this.writePropsOrRefusal(projectId, before);
+    return r === null || !r.ok ? null : r.outcome;
+  }
+
+  /** As {@link writeProps}, with the overlay writer's refusal kept: a command answers it beside its own result. */
+  private async writePropsOrRefusal(projectId: string, before: ProjectRecords): Promise<{ ok: true; outcome: PropWritesOutcome } | { ok: false; error: VoxelWorldError } | null> {
     const after = this.records(projectId);
     if (this.props === null || after === null) return null;
-    const r = await writePropChanges(this.worlds, this.props, projectId, before, after);
-    return r.ok ? r.outcome : null;
+    return writePropChanges(this.worlds, this.props, projectId, before, after);
   }
 
   /**
@@ -313,8 +319,13 @@ export class StructureCommands {
     const due = await this.props.firstStampCommands(projectId, now);
     const followed = due.length === 0 ? [] : runFirstStampCommands(this.service, projectId, due, origin, revision);
     const plants = await this.plants.regenerate(projectId, before, projectRecords(this.service, projectId) ?? now, edits);
-    const outcome = await this.writeProps(projectId, before);
-    return outcome === null ? null : { outcome, followed, plants };
+    const written = await this.writePropsOrRefusal(projectId, before);
+    if (written === null) return null;
+    if (written.ok) return { outcome: written.outcome, followed, plants };
+    // The command and its records stand; the overlay is out of step with them until a later write of the same
+    // placements. The refusal is answered as a refused follow-up command is: an entry of `followed` that is not ok.
+    const refused: MutationResult = { ok: false, op: PROPS_WRITE_OP, projectId, error: { ...written.error } };
+    return { outcome: { voxels: [], ms: 0, resampled: 0 }, followed: [...followed, refused], plants };
   }
 
   /**
