@@ -445,6 +445,7 @@ export const NODE_SIDE_ALLOWED = {
         'voxel-world', // the Scene view streams a world with the settings the game resolves for it
         'voxel-materials', // the views bind kit pieces to voxel materials as the build ships them
         'dressing', // the Dressing card edits a dressing inside the bounds, classes and format the model checks
+        'model-stamp', // the Scene view reads a model row as stamped by the one rule Play's build and worlds read
         'content-helpers', // a content digest's format is defined once, where the model checks it
         'authoring-rules', // property values and prefab captures are checked by the commands' own rules before sending
       ],
