@@ -122,9 +122,14 @@ export class StructureOverlay {
   }
 
   /** A box's edges in the structure's frame (grid metres): the ghost of a new height, a cursor's cells, a misfit's marker (null: gone). */
-  setBox(name: 'ghost' | 'marker' | 'opening', box: { min: readonly number[]; max: readonly number[] } | null, colour?: 'ghost' | 'cursor' | 'misfit' | 'dig'): void {
+  setBox(name: 'ghost' | 'marker' | 'opening' | 'stair', box: { min: readonly number[]; max: readonly number[] } | null, colour?: 'ghost' | 'cursor' | 'misfit' | 'dig'): void {
     const c = colour === 'misfit' || colour === 'dig' ? this.colours.misfit : colour === 'cursor' ? this.colours.line : this.colours.ghost;
     this.setLines(name, box === null ? null : boxEdges(box.min, box.max), c, name === 'ghost' ? 0.7 : 1);
+  }
+
+  /** Several boxes' edges as one faint part in the structure's frame (grid metres): a storey's flights of stairs (empty: gone). */
+  setBoxes(name: 'stairs', boxes: readonly { min: readonly number[]; max: readonly number[] }[]): void {
+    this.setLines(name, boxes.length === 0 ? null : boxes.flatMap((b) => boxEdges(b.min, b.max)), this.colours.ghost, 0.45);
   }
 
   /** The turn knob's ring (centre and radius in grid metres, at a height; null: gone). */

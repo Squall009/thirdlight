@@ -16,6 +16,10 @@
  *   selects it (its handle moves it along its wall, Delete removes it); the
  *   openings listed with their props, the selected one's size, prop (the
  *   project's models that fit it) and glass flag (`OpeningsPanel`).
+ * - **Stairs**: on a storey's floor, a drag from a flight's foot toward its
+ *   head draws it (its ghost red where the generator refuses it); a click
+ *   on a flight selects it, a drag moves it, Delete removes it; the flights
+ *   listed (`StairsPanel`).
  *
  * Every edit is an existing command (the structure tool, `useStructureTools`;
  * the voxel brush, `useVoxelBrush`).
@@ -36,6 +40,7 @@ import type { StructureToolKind } from '../../viewport/structure-tool';
 import { useBrush } from '../brush/useBrush';
 import { StructureFields } from '../structure/StructureFields';
 import { OpeningSizePicker, OpeningsList, shapeOf, type OpeningSizeChoice } from '../structure/OpeningsPanel';
+import { StairStoreyPicker, StairsList } from '../structure/StairsPanel';
 import type { OpeningShape } from '../../session/structure-openings';
 import { brushPanels } from './brush-panels';
 import { Section, Segmented } from './controls';
@@ -63,6 +68,10 @@ const OPENING_TOOLS = [
   { id: 'openings', label: 'Place', glyph: 'plus', key: 'O', hint: 'Over a wall: the ghost of the opening (red where it cannot go); click to place it. Click an opening to select it: drag its handle along the wall; Delete removes it.' },
 ] as const;
 
+const STAIR_TOOLS = [
+  { id: 'stairs', label: 'Draw', glyph: 'ramp', key: 'T', hint: 'On the storey\'s floor, drag from the foot of the stairs toward where they climb (red where they cannot go). Click a flight to select it, drag it to move it; Delete removes it.' },
+] as const;
+
 /** The hand-edit brush: one cell across to start (a voxel is the unit a hand edit means); size only. */
 const HAND_BRUSH = { ...VOXEL_BRUSH, size: VOXEL_SIZE_M };
 const HAND_BOUNDS = { ...VOXEL_BRUSH_BOUNDS, size: [VOXEL_SIZE_M, 8] as const };
@@ -70,7 +79,7 @@ const handStore = (): BrushStore => brushStore('structure', 'hand', HAND_BRUSH, 
 type HandKind = Extract<VoxelBrushKind, 'dig' | 'add' | 'paint'>;
 
 /** Remembered for the page: the tool of each column, the brush's shape, Add's role and the materials picked. */
-const remembered = { shape: 'shape' as StructureToolKind, hand: 'dig' as HandKind, brushShape: 'box' as 'box' | 'sphere', role: VOXEL_ROLE.wall as number, material: null as number | null, opening: { pick: 0, custom: { kind: 'window', width: 2, height: 2, sill: 2 } } as OpeningSizeChoice };
+const remembered = { shape: 'shape' as StructureToolKind, hand: 'dig' as HandKind, brushShape: 'box' as 'box' | 'sphere', role: VOXEL_ROLE.wall as number, material: null as number | null, opening: { pick: 0, custom: { kind: 'window', width: 2, height: 2, sill: 2 } } as OpeningSizeChoice, storey: 0 };
 
 /** The marker of the picked misfit, when it is this structure's. */
 function markerOf(view: EditModeView): readonly [number, number, number] | null {
@@ -84,16 +93,16 @@ function outdatedCount(entities: readonly ProjectedEntity[]): number {
 }
 
 /** Arms the structure tool for a column while it shows (off when it goes); `idle`: only its grid, outline and marker draw (another tool has the pointer). */
-function useArm(view: EditModeView, tool: StructureToolKind, extra: { idle?: boolean; opening?: { shape: OpeningShape; selected: string | null } }): boolean {
+function useArm(view: EditModeView, tool: StructureToolKind, extra: { idle?: boolean; opening?: { shape: OpeningShape; selected: string | null }; stairs?: { storey: number; selected: string | null } }): boolean {
   const armed = useToolArmed();
   const value = valueOf(view.entity) ?? null;
   const marker = markerOf(view);
   const arm = view.host.structure.arm;
   const entityId = view.entity.id;
   const idle = extra.idle === true;
-  const key = JSON.stringify([tool, armed, idle, value, marker, extra.opening ?? null]);
+  const key = JSON.stringify([tool, armed, idle, value, marker, extra.opening ?? null, extra.stairs ?? null]);
   useEffect(() => {
-    arm({ tool, navigate: idle || !armed, entityId, value, marker, ...(extra.opening !== undefined ? { opening: extra.opening } : {}) });
+    arm({ tool, navigate: idle || !armed, entityId, value, marker, ...(extra.opening !== undefined ? { opening: extra.opening } : {}), ...(extra.stairs !== undefined ? { stairs: extra.stairs } : {}) });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- every value the arm reads is in `key` (its objects are made again each render)
   }, [key, arm, entityId]);
   useEffect(() => () => arm(null), [arm]);
@@ -273,7 +282,34 @@ function OpeningsColumn(view: EditModeView): JSX.Element {
   );
 }
 
-const COLUMNS: Readonly<Record<string, (v: EditModeView) => JSX.Element>> = { shape: ShapeColumn, hand: HandColumn, openings: OpeningsColumn };
+function StairsColumn(view: EditModeView): JSX.Element {
+  const value = valueOf(view.entity)!;
+  const [storey, setStorey] = useState(Math.max(0, Math.min(remembered.storey, value.storeys - 2)));
+  const s = view.host.structure;
+  const selected = s.stair?.entityId === view.entity.id ? s.stair.id : null;
+  useArm(view, 'stairs', { stairs: { storey, selected } });
+  useStructureStatus(view, 'Stairs', STAIR_TOOLS[0].hint);
+  return (
+    <div className="tl-structure-mode" aria-label="structure stairs tools">
+      <Section title="Tool">
+        <ToolGrid tools={STAIR_TOOLS} active="stairs" onPick={() => undefined} aria="structure stairs tool" cols={3} />
+      </Section>
+      <Section title="From storey">
+        <StairStoreyPicker
+          storeys={value.storeys}
+          storey={storey}
+          onChange={(v) => {
+            remembered.storey = v;
+            setStorey(v);
+          }}
+        />
+      </Section>
+      <StairsList entityId={view.entity.id} value={value} tools={s} selected={selected} onSelect={(id) => s.selectStair(id === null ? null : { entityId: view.entity.id, id })} />
+    </div>
+  );
+}
+
+const COLUMNS: Readonly<Record<string, (v: EditModeView) => JSX.Element>> = { shape: ShapeColumn, hand: HandColumn, openings: OpeningsColumn, stairs: StairsColumn };
 
 export const structureMode: ObjectEditModeKind = {
   kind: 'structure',
@@ -290,6 +326,7 @@ export const structureMode: ObjectEditModeKind = {
     { id: 'shape', label: 'Shape', glyph: 'select', hint: 'Drag the handles to reshape the building; Extend draws a wing.', navigate: 'A drag orbits; pick Shape (S) or Extend (E) to edit.' },
     { id: 'hand', label: 'Hand edits', glyph: 'paint', hint: 'Dig, add or paint cells of the structure; they are kept over what the definition makes.', navigate: 'A drag orbits; pick Dig (D), Add (A) or Paint (P).' },
     { id: 'openings', label: 'Openings', glyph: 'place', hint: 'Place doors and windows on the walls; give each a prop that fits it.', keys: [{ keys: ['Del'], label: 'Delete the selected opening' }], navigate: 'A drag orbits; pick Place (O) to put openings in the walls.' },
+    { id: 'stairs', label: 'Stairs', glyph: 'ramp', hint: 'Draw flights of stairs between storeys on a storey\'s floor.', keys: [{ keys: ['Del'], label: 'Delete the selected flight' }], navigate: 'A drag orbits; pick Draw (T) to draw stairs on the storey\'s floor.' },
   ],
   tools: ['structure', 'voxel-brush'],
   bounds: (e) => {

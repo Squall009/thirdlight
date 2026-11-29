@@ -23,6 +23,14 @@
  *   selected opening's handle drags it along its wall (one `setComponent` at
  *   the release) and Delete removes it. A refused opening is not sent: the
  *   reason is said (structure-openings.ts).
+ * - **Stairs**: on the chosen storey's floor (a plane through the
+ *   building, so the roof does not stand in the way), a drag from a flight's
+ *   foot toward its head draws one (`at` the foot, `facing` the drag's way;
+ *   its ghost red where the generator refuses it); a press on a flight and a
+ *   drag moves it by whole cells, a press without a drag selects it, and
+ *   Delete removes the selected one. Each is one `setComponent` of the
+ *   definition's `stairs[]`; a refused flight is not sent and the
+ *   generator's reason is said (structure-stairs.ts).
  *
  * The structure's hand edits (dig, add, paint on its own cells) are the
  * voxel brush tool's (`voxel-brush-tool.ts`), armed on the structure's grid
@@ -37,13 +45,14 @@ import * as THREE from 'three';
 import { BUILDING_GENERATOR, VOXEL_SIZE_M, GridFrame, type GridPlacement, type StructureDefinition } from '@thirdlight/voxel';
 
 import { movedOpening, openingAtCell, openingBox, openingOnWall, openingProblem, openingWords, wallUnderCell, withOpening, withoutOpening, type OpeningShape } from '../session/structure-openings';
+import { movedStair, stairAtCell, stairBox, stairFromDrag, stairProblem, stairWords, withoutStair, withStair } from '../session/structure-stairs';
 import { addPolygon, cellsIn, definitionOf, footprintBox, footprintMiddle, moveCorner, moveEdge, rectPoints, snapYaw, storeysFor, structureProblem, turnedPosition, withPolygonPoints, type CellPoint, type StructureValue } from '../session/structure-shape';
 import type { ScenePickHit } from '../voxel-world/scene-voxels-wire';
 import { aimAtPointer } from './scene-queries';
 import { StructureOverlay, type OverlayHandle } from './structure-overlay';
 import type { ToolPress } from './tool-input';
 
-export type StructureToolKind = 'create' | 'shape' | 'extend' | 'openings';
+export type StructureToolKind = 'create' | 'shape' | 'extend' | 'openings' | 'stairs';
 
 /** What the structure mode (or GameObject → Structure) arms the tool with. */
 export interface StructureArm {
@@ -59,6 +68,8 @@ export interface StructureArm {
   readonly marker: readonly [number, number, number] | null;
   /** The Openings tool: the size a click places and the opening selected (absent: not the Openings tool). */
   readonly opening?: { readonly shape: OpeningShape; readonly selected: string | null };
+  /** The Stairs tool: the storey whose floor a drag draws on, and the flight selected (absent: not the Stairs tool). */
+  readonly stairs?: { readonly storey: number; readonly selected: string | null };
 }
 
 export interface StructureToolHost {
@@ -87,6 +98,8 @@ export interface StructureToolCallbacks {
   readout(text: string | null): void;
   /** An opening picked in the view, or just placed (null: none selected). */
   selectOpening?(id: string | null): void;
+  /** A flight picked in the view, or just drawn or moved (null: none selected). */
+  selectStair?(id: string | null): void;
 }
 
 /** A pointer within this many pixels of a handle grabs it. */
@@ -104,7 +117,9 @@ type Drag =
   | { kind: 'corner' | 'edge'; poly: number; k: number; start: [number, number]; points: [number, number][] | null }
   | { kind: 'storey'; start: number; anchorY: number; normal: THREE.Vector3; point: THREE.Vector3; storeys: number }
   | { kind: 'yaw'; start: number; startYaw: number; yaw: number }
-  | { kind: 'opening'; id: string; height: number; startCell: number; cells: number };
+  | { kind: 'opening'; id: string; height: number; startCell: number; cells: number }
+  | { kind: 'stair'; storey: number; from: [number, number]; to: [number, number] }
+  | { kind: 'stair-move'; id: string; storey: number; start: [number, number]; dx: number; dz: number };
 
 export class StructureTool {
   private arming: StructureArm | null = null;
@@ -122,6 +137,8 @@ export class StructureTool {
   private stamp = '';
   /** The Openings tool's last readout over a wall. */
   private said: string | null = null;
+  /** The Stairs tool: the floor cell under the pointer and the client px it was read at. */
+  private stairHover: { cell: [number, number]; at: [number, number] } | null = null;
 
   constructor(private readonly host: StructureToolHost, private readonly cb: StructureToolCallbacks) {
     this.overlay = new StructureOverlay(host.overlay);
@@ -136,6 +153,7 @@ export class StructureTool {
     if (a?.entityId !== this.arming?.entityId || a?.tool !== this.arming?.tool) this.cancel();
     this.arming = a;
     if (a === null || a.navigate || a.tool !== 'openings') this.hover = null;
+    if (a === null || a.navigate || a.tool !== 'stairs') this.stairHover = null;
     if (a === null) this.overlay.clear();
     this.host.requestRender();
   }
@@ -152,6 +170,13 @@ export class StructureTool {
       this.cb.selectOpening?.(null);
       return true;
     }
+    if (a.tool === 'stairs' && (e.key === 'Delete' || e.key === 'Backspace') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const id = a.stairs?.selected ?? null;
+      if (id === null || a.value === null || a.entityId === null) return false;
+      this.define(a.entityId, withoutStair(definitionOf(a.value), id), 'remove-stair', { id });
+      this.cb.selectStair?.(null);
+      return true;
+    }
     return false;
   }
 
@@ -163,6 +188,7 @@ export class StructureTool {
     if (place === null || a.value === null) return null;
     if (a.tool === 'shape') return this.beginHandle(e, a, place);
     if (a.tool === 'openings') return this.pressOpening(e, a, place);
+    if (a.tool === 'stairs') return this.pressStair(e, a, place);
     if (a.tool === 'extend') {
       const at = this.floorPoint(e, place);
       if (at === null) return null;
@@ -186,6 +212,11 @@ export class StructureTool {
         }
       }
       if (a.tool === 'openings') this.hoverAt(e.clientX, e.clientY);
+      if (a.tool === 'stairs' && place !== null) {
+        const c = this.storeyCell(e, place, a);
+        this.stairHover = c === null ? null : { cell: c, at: [Math.round(e.clientX), Math.round(e.clientY)] };
+        this.host.requestRender();
+      }
       if (a.tool === 'openings' && place !== null) {
         const g = this.grab(e.clientX, e.clientY);
         if (g !== this.hot) {
@@ -231,6 +262,18 @@ export class StructureTool {
       if (c !== null) d.cells = c - d.startCell;
       const o = this.draggedOpening(a.value, d);
       if (o !== null) this.cb.readout(openingProblem(definitionOf(a.value), o) ?? `${openingWords(o)}: ${d.cells >= 0 ? '+' : ''}${(d.cells * VOXEL_SIZE_M).toFixed(1)} m along the wall`);
+    } else if ((d.kind === 'stair' || d.kind === 'stair-move') && place !== null && a.value !== null) {
+      const c = this.storeyCell(e, place, a);
+      if (c !== null) {
+        this.stairHover = { cell: c, at: [Math.round(e.clientX), Math.round(e.clientY)] };
+        if (d.kind === 'stair') d.to = c;
+        else {
+          d.dx = c[0] - d.start[0];
+          d.dz = c[1] - d.start[1];
+        }
+      }
+      const s = this.draggedStair(a.value, d);
+      this.cb.readout(s === null ? 'Drag from the foot of the stairs toward its head' : (stairProblem(definitionOf(a.value), s) ?? (d.kind === 'stair' ? `Stairs ${stairWords(s)}` : `${stairWords(s)}: moved ${(d.dx * VOXEL_SIZE_M).toFixed(1)}, ${(d.dz * VOXEL_SIZE_M).toFixed(1)} m`)));
     }
     this.host.requestRender();
     return true;
@@ -278,7 +321,7 @@ export class StructureTool {
           this.last = { gesture: 'move-opening', ok: false, refused: why };
         } else this.define(id, withOpening(def, o), 'move-opening');
       }
-    }
+    } else if (d.kind === 'stair' || d.kind === 'stair-move') this.releaseStair(id, a.value, d);
     return true;
   }
 
@@ -422,6 +465,63 @@ export class StructureTool {
     return 'consume';
   }
 
+  /** A press with the Stairs tool: on a flight of the storey, its move begins (a release where it was pressed selects it); elsewhere on the floor, a new flight's foot. */
+  private pressStair(e: PointerEvent, a: StructureArm, place: GridPlacement): ToolPress {
+    if (a.value === null || a.entityId === null || a.stairs === undefined) return null;
+    const c = this.storeyCell(e, place, a);
+    if (c === null) return null;
+    const on = stairAtCell(definitionOf(a.value), a.stairs.storey, c);
+    this.drag = on !== null ? { kind: 'stair-move', id: on.id, storey: a.stairs.storey, start: c, dx: 0, dz: 0 } : { kind: 'stair', storey: a.stairs.storey, from: c, to: c };
+    this.host.requestRender();
+    return 'capture';
+  }
+
+  /** What a stairs drag would store (null: a draw that has not left its foot's cell, or a moved flight gone from the definition). */
+  private draggedStair(value: StructureValue, d: Extract<Drag, { kind: 'stair' | 'stair-move' }>): ReturnType<typeof stairFromDrag> {
+    const def = definitionOf(value);
+    return d.kind === 'stair' ? stairFromDrag(def, d.storey, d.from, d.to) : movedStair(def, d.id, d.dx, d.dz);
+  }
+
+  /** The end of a stairs drag: a flight drawn or moved (one define each, the generator's check first), or a flight selected. */
+  private releaseStair(id: string, value: StructureValue, d: Extract<Drag, { kind: 'stair' | 'stair-move' }>): void {
+    const def = definitionOf(value);
+    if (d.kind === 'stair-move' && d.dx === 0 && d.dz === 0) {
+      this.cb.selectStair?.(d.id);
+      this.last = { gesture: 'select-stair', ok: true, id: d.id };
+      return;
+    }
+    const s = this.draggedStair(value, d);
+    const gesture = d.kind === 'stair' ? 'stair' : 'move-stair';
+    if (s === null) {
+      const why = 'Drag from the foot of the stairs toward its head (the way it climbs): a press alone draws nothing.';
+      this.cb.refused(why);
+      this.last = { gesture, ok: false, refused: why };
+      return;
+    }
+    const why = stairProblem(def, s);
+    if (why !== null) {
+      this.cb.refused(why);
+      this.last = { gesture, ok: false, refused: why, stair: s };
+      return;
+    }
+    this.define(id, withStair(def, s), gesture, { stair: s });
+    this.cb.selectStair?.(s.id);
+  }
+
+  /** The floor cell of the Stairs tool's storey under the pointer, [x, z] in the structure's grid (null: off the plane). */
+  private storeyCell(e: PointerEvent, place: GridPlacement, a: StructureArm): [number, number] | null {
+    if (a.value === null || a.stairs === undefined) return null;
+    const p = this.planePoint(e, place.position[1] + this.storeyFloorM(a));
+    if (p === null) return null;
+    const g = new GridFrame(place).toGrid(p.x, p.y, p.z);
+    return [Math.floor(g[0] / VOXEL_SIZE_M), Math.floor(g[2] / VOXEL_SIZE_M)];
+  }
+
+  /** The top of the Stairs tool's storey's floor slab, in its grid's metres (where a flight's foot stands). */
+  private storeyFloorM(a: StructureArm): number {
+    return ((a.stairs?.storey ?? 0) * (a.value?.storeyHeight ?? 0) + 1) * VOXEL_SIZE_M;
+  }
+
   /** The cell along a dragged opening's wall under the pointer (its edge's own count, from the edge's start; null: off the plane). */
   private alongCell(e: PointerEvent, place: GridPlacement, value: StructureValue, d: Extract<Drag, { kind: 'opening' }>): number | null {
     const def = definitionOf(value);
@@ -456,14 +556,14 @@ export class StructureTool {
     return { opening: o, problem: openingProblem(def, o) };
   }
 
-  private define(entityId: string, def: StructureDefinition, what: string): void {
+  private define(entityId: string, def: StructureDefinition, what: string, extra: Record<string, unknown> = {}): void {
     const why = structureProblem(def);
     if (why !== null) {
       this.cb.refused(why);
-      this.last = { gesture: what, ok: false, refused: why };
+      this.last = { gesture: what, ok: false, refused: why, ...extra };
       return;
     }
-    void this.send(this.cb.define(entityId, def), what, { storeys: def.storeys, polygons: def.footprint.length });
+    void this.send(this.cb.define(entityId, def), what, { storeys: def.storeys, polygons: def.footprint.length, ...extra });
   }
 
   /** Sends a gesture's command; the last gesture's answer and its time are kept for the tests and measurements. */
@@ -606,7 +706,8 @@ export class StructureTool {
     this.overlay.scaleHandles(this.host.camera);
     const handles = this.overlay.handlePoints(this.host.camera, root.getBoundingClientRect());
     const ghost = a.tool === 'openings' && !a.navigate ? this.openingGhost(a) : null;
-    const mark = JSON.stringify({ tool: a.tool, navigate: a.navigate, entityId: a.entityId, drag: d?.kind ?? null, marker: a.marker, handles, hover: this.hover === null ? null : { grid: this.hover.grid, cell: this.hover.cell, normal: this.hover.normal, at: this.hoverAtPx }, last: this.last, ...(a.opening !== undefined ? { opening: { selected: a.opening.selected, ghost } } : {}) });
+    const stairs = a.stairs === undefined ? {} : { stairs: { storey: a.stairs.storey, selected: a.stairs.selected, hover: this.stairHover, ghost: this.stairGhost(a, d) } };
+    const mark = JSON.stringify({ tool: a.tool, navigate: a.navigate, entityId: a.entityId, drag: d?.kind ?? null, marker: a.marker, handles, hover: this.hover === null ? null : { grid: this.hover.grid, cell: this.hover.cell, normal: this.hover.normal, at: this.hoverAtPx }, last: this.last, ...(a.opening !== undefined ? { opening: { selected: a.opening.selected, ghost } } : {}), ...stairs });
     if (mark !== this.stamp) {
       this.stamp = mark;
       root.setAttribute('data-structure-tool', mark);
@@ -638,8 +739,10 @@ export class StructureTool {
     const def = definitionOf(a.value);
     const fb = footprintBox(def);
     const floor = VOXEL_SIZE_M;
-    this.overlay.setGrid({ minX: fb.minX - GRID_MARGIN, maxX: fb.maxX + GRID_MARGIN, minZ: fb.minZ - GRID_MARGIN, maxZ: fb.maxZ + GRID_MARGIN }, floor);
-    this.overlay.setOutline('outline', def.footprint.map((p) => p.points), floor);
+    // The Stairs tool draws on its storey's floor: the grid and outline stand there.
+    const level = a.tool === 'stairs' && !a.navigate ? this.storeyFloorM(a) : floor;
+    this.overlay.setGrid({ minX: fb.minX - GRID_MARGIN, maxX: fb.maxX + GRID_MARGIN, minZ: fb.minZ - GRID_MARGIN, maxZ: fb.maxZ + GRID_MARGIN }, level);
+    this.overlay.setOutline('outline', def.footprint.map((p) => p.points), level);
     // The live preview: a dragged polygon, a wing being drawn.
     let preview: (readonly (readonly [number, number])[])[] | null = null;
     if ((d?.kind === 'corner' || d?.kind === 'edge') && d.points !== null) preview = [d.points];
@@ -651,8 +754,13 @@ export class StructureTool {
     // The storey drag's ghost: the footprint's box up to the new height.
     if (d?.kind === 'storey') this.overlay.setBox('ghost', { min: [fb.minX * VOXEL_SIZE_M, 0, fb.minZ * VOXEL_SIZE_M], max: [fb.maxX * VOXEL_SIZE_M, d.storeys * def.storeyHeight * VOXEL_SIZE_M, fb.maxZ * VOXEL_SIZE_M] }, 'ghost');
     else if (a.tool === 'openings' && !a.navigate) this.frameOpenings(a, def, d);
+    else if (a.tool === 'stairs' && !a.navigate) this.frameStairs(a, def, d);
     else this.overlay.setBox('ghost', null);
     if (a.tool !== 'openings') this.overlay.setBox('opening', null);
+    if (a.tool !== 'stairs' || a.navigate) {
+      this.overlay.setBox('stair', null);
+      this.overlay.setBoxes('stairs', []);
+    }
     const shape = a.tool === 'shape' && !a.navigate;
     const handles = shape ? this.handles(a.value) : a.tool === 'openings' && !a.navigate ? this.openingHandles(def, a) : [];
     this.overlay.setHandles(handles, this.hot);
@@ -669,6 +777,24 @@ export class StructureTool {
     this.overlay.setBox('ghost', ghost === null ? null : openingBox(def, ghost.opening), ghost?.problem == null ? 'ghost' : 'misfit');
     const sel = a.opening?.selected == null ? undefined : def.openings.find((o) => o.id === a.opening!.selected);
     this.overlay.setBox('opening', sel === undefined ? null : openingBox(def, sel), 'cursor');
+  }
+
+  /** The Stairs tool's drawings: the flight being drawn or moved, red where refused; the storey's flights; the selected one. */
+  private frameStairs(a: StructureArm, def: StructureDefinition, d: Drag | null): void {
+    const g = this.stairGhost(a, d);
+    this.overlay.setBox('ghost', g === null ? null : stairBox(def, g.stair), g?.problem == null ? 'ghost' : 'misfit');
+    const storey = a.stairs?.storey ?? 0;
+    const moving = d?.kind === 'stair-move' ? d.id : null;
+    this.overlay.setBoxes('stairs', def.stairs.filter((s) => s.from === storey && s.id !== moving).map((s) => stairBox(def, s)));
+    const sel = a.stairs?.selected == null ? undefined : def.stairs.find((s) => s.id === a.stairs!.selected);
+    this.overlay.setBox('stair', sel === undefined || sel.id === moving ? null : stairBox(def, sel), 'cursor');
+  }
+
+  /** The flight a stairs drag in flight would store and why it would be refused (null: no drag, or one that has not left its foot). */
+  private stairGhost(a: StructureArm, d: Drag | null): { stair: NonNullable<ReturnType<typeof stairFromDrag>>; problem: string | null } | null {
+    if (a.value === null || (d?.kind !== 'stair' && d?.kind !== 'stair-move')) return null;
+    const s = this.draggedStair(a.value, d);
+    return s === null ? null : { stair: s, problem: stairProblem(definitionOf(a.value), s) };
   }
 
   /** The status line's readout over a wall with the Openings tool: what a click adds there, or why it would not (said once a change). */

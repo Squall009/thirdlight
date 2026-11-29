@@ -67,6 +67,9 @@ export interface StructureTools {
   /** The opening selected in the view or the list (null: none). */
   readonly opening: { readonly entityId: string; readonly id: string } | null;
   selectOpening(o: { entityId: string; id: string } | null): void;
+  /** The flight of stairs selected in the view or the list (null: none). */
+  readonly stair: { readonly entityId: string; readonly id: string } | null;
+  selectStair(s: { entityId: string; id: string } | null): void;
   /** The project's models as the prop picker reads them (read again after every asset change; null: not read yet). */
   readonly propAssets: readonly PropAsset[] | null;
   /** Put a model in an opening as its prop (null: none, an open hole), replacing the prop it has; `glass`: light passes it while shut. */
@@ -114,6 +117,7 @@ export function useStructureTools(deps: Deps): StructureTools {
   const [picked, pick] = useState<{ entityId: string; misfit: MisfitLike } | null>(null);
   const [infos, setInfos] = useState<ReadonlyMap<string, ReadonlyMap<number, StructureGridInfo>>>(new Map());
   const [opening, selectOpening] = useState<{ entityId: string; id: string } | null>(null);
+  const [stair, selectStair] = useState<{ entityId: string; id: string } | null>(null);
   const [propAssets, setPropAssets] = useState<readonly PropAsset[] | null>(null);
   const latest = useRef(deps);
   latest.current = deps;
@@ -208,6 +212,10 @@ export function useStructureTools(deps: Deps): StructureTools {
     selectOpening: (id: string | null) => {
       const a = armedRef.current;
       selectOpening(id === null || a === null ? null : { entityId: a, id });
+    },
+    selectStair: (id: string | null) => {
+      const a = armedRef.current;
+      selectStair(id === null || a === null ? null : { entityId: a, id });
     },
   }), [clientRef, viewportRef, run, refresh, setNotice]);
 
@@ -318,5 +326,5 @@ export function useStructureTools(deps: Deps): StructureTools {
   const splines = useSplineVoxelTools({ clientRef, viewportRef, materials, entities: deps.entities });
   const fog = useFogBodyTools({ clientRef, materials });
 
-  return { startCreate, arm, materials, define, regenerateAll, grids, refresh, readout, refusal, creating, picked, pick, opening, selectOpening, propAssets, setProp, setGlass, entities: deps.entities, water, fog, splines };
+  return { startCreate, arm, materials, define, regenerateAll, grids, refresh, readout, refusal, creating, picked, pick, opening, selectOpening, stair, selectStair, propAssets, setProp, setGlass, entities: deps.entities, water, fog, splines };
 }

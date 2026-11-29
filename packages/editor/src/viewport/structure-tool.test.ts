@@ -4,9 +4,10 @@
  * structure mode stores: a rectangle on the ground makes a house of the cells it spans, an edge handle dragged 2 m
  * widens it by four cells, the storey arrow dragged up adds storeys (a structure's hand edits are the voxel brush
  * tool's: voxel-brush-tool.test.ts). The overlay and the readout are drawing; only what is sent is checked here.
+ * The Stairs tool's drags on a storey's floor give the `stairs[]` record the generator builds its steps from.
  */
 import * as THREE from 'three';
-import { BUILDING_GENERATOR, VOXEL_SIZE_M, type GridPlacement, type StructureDefinition } from '@thirdlight/voxel';
+import { BUILDING_GENERATOR, chunkGrid, createDenseChunk, createWorldStore, VOXEL_ROLE, VOXEL_SIZE_M, type GridPlacement, type StructureDefinition, type VoxelRecord } from '@thirdlight/voxel';
 import { describe, expect, it } from 'vitest';
 
 import { openingOnWall, wallUnderCell, withOpening } from '../session/structure-openings';
@@ -32,7 +33,7 @@ function rig(pick: (x: number, y: number) => ScenePickHit | null) {
   camera.position.set(4.5, 14, 22);
   camera.lookAt(4.5, 0, 3.5);
   camera.updateMatrixWorld();
-  const sent = { create: [] as unknown[][], define: [] as [string, StructureDefinition][], refused: [] as string[], selected: [] as (string | null)[] };
+  const sent = { create: [] as unknown[][], define: [] as [string, StructureDefinition][], refused: [] as string[], selected: [] as (string | null)[], stairs: [] as (string | null)[] };
   const cb: StructureToolCallbacks = {
     create: async (...a) => void sent.create.push(a),
     define: async (id, def) => void sent.define.push([id, def]),
@@ -40,6 +41,7 @@ function rig(pick: (x: number, y: number) => ScenePickHit | null) {
     refused: (m) => void sent.refused.push(m),
     readout: () => undefined,
     selectOpening: (id) => void sent.selected.push(id),
+    selectStair: (id) => void sent.stairs.push(id),
   };
   const place: GridPlacement = { gridId: 7, position: [0, 0, 0], yawRad: 0 };
   const tool = new StructureTool(
@@ -70,7 +72,11 @@ function rig(pick: (x: number, y: number) => ScenePickHit | null) {
     tool.frame();
     return (JSON.parse(canvas.getAttribute('data-structure-tool')!) as { handles: { id: string; x: number; y: number }[] }).handles;
   };
-  return { tool, sent, screen, ground, ev, handles, camera };
+  const stamp = (): Record<string, unknown> => {
+    tool.frame();
+    return JSON.parse(canvas.getAttribute('data-structure-tool')!) as Record<string, unknown>;
+  };
+  return { tool, sent, screen, ground, ev, handles, camera, stamp };
 }
 
 const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
@@ -173,5 +179,122 @@ describe('the structure tool: pointer to command', () => {
     r.tool.pointerDown(r.ev({ x: 410, y: 300 }));
     expect(r.sent.define).toHaveLength(1);
     expect(r.sent.refused.at(-1)).toMatch(/an opening goes in a wall/);
+  });
+});
+
+/** Client px over the middle of floor cell (x, z) of storey `storey` (the rig's grid stands at the origin, unturned). */
+const floorPx = (r: ReturnType<typeof rig>, storeyHeight: number, storey: number, x: number, z: number): { x: number; y: number } => r.screen((x + 0.5) * VOXEL_SIZE_M, (storey * storeyHeight + 1) * VOXEL_SIZE_M, (z + 0.5) * VOXEL_SIZE_M);
+
+/** A drag of the real tool's handlers from one point to another, in a few moves. */
+function drag(r: ReturnType<typeof rig>, from: { x: number; y: number }, to: { x: number; y: number }): void {
+  expect(r.tool.pointerDown(r.ev(from))).toBe('capture');
+  for (let i = 1; i <= 4; i++) r.tool.pointerMove(r.ev({ x: from.x + ((to.x - from.x) * i) / 4, y: from.y + ((to.y - from.y) * i) / 4 }));
+  r.tool.pointerUp(r.ev(to));
+}
+
+describe('the structure tool: stairs', () => {
+  // Two storeys of the default 3 m (6 cells); the anchored 8 × 6 m house's rooms are cells 2…15 × 2…11 (walls at 1 and 16, 1 and 12).
+  const twoStoreys = () => ({ ...house(), storeys: 2 });
+  const stairsArm = (value: ReturnType<typeof twoStoreys>, selected: string | null = null, storey = 0) => arm({ tool: 'stairs', entityId: 'house-1', value, stairs: { storey, selected } });
+
+  it('a drag on the ground floor from foot to head sends one define with the record (at the foot, facing the drag, the polygon, the storey) and selects it; the generator builds its steps', () => {
+    const value = twoStoreys();
+    const def = definitionOf(value);
+    const r = rig(() => null);
+    r.tool.arm(stairsArm(value));
+    const from = floorPx(r, value.storeyHeight, 0, 3, 3);
+    // Mostly along +x, a little along +z: the longer axis climbs.
+    const to = floorPx(r, value.storeyHeight, 0, 7, 4);
+    expect(r.tool.pointerDown(r.ev(from))).toBe('capture');
+    r.tool.pointerMove(r.ev(to));
+    // While dragging, the ghost is the flight to be stored, not refused.
+    expect((r.stamp()['stairs'] as { ghost: unknown }).ghost).toEqual({ stair: { id: 'stair-1', polygon: 'main', from: 0, at: [3, 3], facing: '+x' }, problem: null });
+    r.tool.pointerUp(r.ev(to));
+    const stair = { id: 'stair-1', polygon: 'main', from: 0, at: [3, 3], facing: '+x' };
+    expect(r.sent.define).toEqual([['house-1', { ...def, stairs: [stair] }]]);
+    expect(r.sent.stairs).toEqual(['stair-1']);
+    expect(r.sent.refused).toEqual([]);
+    expect(r.stamp()['last']).toMatchObject({ gesture: 'stair', stair });
+
+    // The generator from the record the tool sent: five steps a row and a cell up toward +x, two wide, the floor
+    // above open over them and whole at the landing (as the generator's own stairs test reads its cells).
+    const sentDef = BUILDING_GENERATOR.canonical(r.sent.define[0]![1]);
+    const grid = chunkGrid(32);
+    const store = createWorldStore(grid);
+    const out = createDenseChunk(grid);
+    const b = BUILDING_GENERATOR.box(sentDef);
+    for (let cx = Math.floor(b.minX / 32); cx <= Math.floor(b.maxX / 32); cx++)
+      for (let cy = Math.floor(b.minY / 32); cy <= Math.floor(b.maxY / 32); cy++)
+        for (let cz = Math.floor(b.minZ / 32); cz <= Math.floor(b.maxZ / 32); cz++) if (BUILDING_GENERATOR.chunk(sentDef, grid, cx, cy, cz, out)) store.importChunk(cx, cy, cz, out);
+    const v: VoxelRecord = { material: 0, role: 0, shape: 0, wetness: 0 };
+    const roleAt = (x: number, y: number, z: number): number => {
+      const c = store.voxelAt(x, y, z, { ...v });
+      return c.material === 0 ? -1 : c.role;
+    };
+    for (let k = 0; k < 5; k++) for (const z of [3, 4]) {
+      expect(roleAt(3 + k, 1 + k, z), `step ${k}`).toBe(VOXEL_ROLE.stair);
+      expect(roleAt(3 + k, 6, z), `hole ${k}`).toBe(-1);
+    }
+    expect([roleAt(8, 6, 3), roleAt(8, 6, 4), roleAt(10, 6, 8)]).toEqual([VOXEL_ROLE.floor, VOXEL_ROLE.floor, VOXEL_ROLE.floor]);
+  });
+
+  it('a flight the generator refuses sends nothing and says its reason: into a wall, on a one-storey house, a press without a drag', () => {
+    const value = twoStoreys();
+    const r = rig(() => null);
+    r.tool.arm(stairsArm(value));
+    // From x 13 toward +x the run reaches the wall at x 16.
+    const from = floorPx(r, value.storeyHeight, 0, 13, 5);
+    const to = floorPx(r, value.storeyHeight, 0, 15, 5);
+    r.tool.pointerDown(r.ev(from));
+    r.tool.pointerMove(r.ev(to));
+    expect((r.stamp()['stairs'] as { ghost: { problem: string } }).ghost.problem).toMatch(/is in a wall|outside polygon/);
+    r.tool.pointerUp(r.ev(to));
+    expect(r.sent.define).toEqual([]);
+    expect(r.sent.refused.at(-1)).toMatch(/stair "stair-1": step \d at cell \(16, 5\) is in a wall/);
+    expect(r.stamp()['last']).toMatchObject({ gesture: 'stair', ok: false });
+
+    const one = house();
+    r.tool.arm(stairsArm(one as ReturnType<typeof twoStoreys>));
+    drag(r, floorPx(r, one.storeyHeight, 0, 3, 3), floorPx(r, one.storeyHeight, 0, 7, 3));
+    expect(r.sent.define).toEqual([]);
+    expect(r.sent.refused.at(-1)).toMatch(/needs a storey above it/);
+
+    r.tool.arm(stairsArm(value));
+    const at = floorPx(r, value.storeyHeight, 0, 4, 4);
+    r.tool.pointerDown(r.ev(at));
+    r.tool.pointerUp(r.ev(at));
+    expect(r.sent.define).toEqual([]);
+    expect(r.sent.refused.at(-1)).toMatch(/a press alone draws nothing/);
+  });
+
+  it('a click on a flight selects it (nothing sent), a drag moves it by whole cells (one define), Delete removes the selected one (one define)', () => {
+    const stair = { id: 'stair-1', polygon: 'main', from: 0, at: [3, 3] as [number, number], facing: '+x' as const };
+    const value = { ...twoStoreys(), stairs: [stair] };
+    const def = definitionOf(value);
+    const r = rig(() => null);
+    r.tool.arm(stairsArm(value));
+    const on = floorPx(r, value.storeyHeight, 0, 5, 4);
+    r.tool.pointerDown(r.ev(on));
+    r.tool.pointerUp(r.ev(on));
+    expect(r.sent.define).toEqual([]);
+    expect(r.sent.stairs).toEqual(['stair-1']);
+
+    // Pressed on the flight's middle, dragged 1 m along +z: its foot moves two cells.
+    drag(r, on, floorPx(r, value.storeyHeight, 0, 5, 6));
+    expect(r.sent.define).toEqual([['house-1', { ...def, stairs: [{ ...stair, at: [3, 5] }] }]]);
+    expect(r.stamp()['last']).toMatchObject({ gesture: 'move-stair', stair: { ...stair, at: [3, 5] } });
+
+    // Moved into the wall: refused, nothing more sent.
+    drag(r, on, floorPx(r, value.storeyHeight, 0, 5, 12));
+    expect(r.sent.define).toHaveLength(1);
+    expect(r.sent.refused.at(-1)).toMatch(/is in a wall|outside polygon/);
+
+    r.tool.arm(stairsArm(value, 'stair-1'));
+    expect(r.tool.key({ key: 'Delete', ctrlKey: false, metaKey: false, altKey: false } as KeyboardEvent)).toBe(true);
+    expect(r.sent.define[1]).toEqual(['house-1', { ...def, stairs: [] }]);
+    expect(r.sent.stairs.at(-1)).toBeNull();
+    // Nothing selected: Delete is not the tool's.
+    r.tool.arm(stairsArm(value, null));
+    expect(r.tool.key({ key: 'Delete', ctrlKey: false, metaKey: false, altKey: false } as KeyboardEvent)).toBe(false);
   });
 });
