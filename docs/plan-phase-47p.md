@@ -149,8 +149,8 @@ Each names its foundation (`voxel-engine.md` §6).
 | 47p.3 | done 2026-11-29: stamp v1 made per model file after import into the import cache by digest (never in project files or exports; workspace `prop-stamps.ts`); `buildPropStamp` (cover by fill and card alpha, solid from `_COL` by touch); one resampler `prop-stamp.ts` (whole by box overlap, else mean of 4³). Thin trunk, sapling, sweep, crowns, worker proven. Results §9 |
 | 47p.4 | done 2026-11-29: writer `voxel-props.ts` (a stamped object into the world's or its structure grid's overlay by its middle, written again from the records after every command, undo, redo and re-import; no undo record); first stamp's two materials in one undo step; one composition for Scene view, Play, far build; export flattened. 8 HTTP tests, each broken once. Results §9 |
 | 47p.5 | done 2026-11-29: level 0's light stop reads undrawn prop cells by coverage (GPU pages too); a grid's stamp takes a table's coverage, no class; cover off whole prop cells; stamped objects leave the lit props and keep-clear boxes; models cut at the detail reach (`stamped-draw-cut.ts`); a build ships `voxelStamp`; L27, L28; D855, D856. Results §9 |
-| 47p.6 | done 2026-11-29 (check with 47p.7): `plants/` tile lists by the scatter core through the voxel source read point by point (far cache worker threads; no overlay read, hand props' whole cells in), overrides `plantsErase`/`Move`/`Add`/`Restore` a step each, tiles made again in the step of what changed them, each plant a placement at its own size. 1 km²: 3,195 plants, 1.5 s. Results §9 |
-| 47p.7 | not started |
+| 47p.6 | done 2026-11-29 (green with 47p.7): `plants/` tile lists by the scatter core through the voxel source read point by point (far cache worker threads; no overlay read, hand props' whole cells in), overrides `plantsErase`/`Move`/`Add`/`Restore` a step each, tiles made again in the step of what changed them, each plant a placement at its own size. 1 km²: 3,195 plants, 1.5 s. Results §9 |
+| 47p.7 | done 2026-11-29 (with 47p.6's check: 283 s GREEN): a species a stored copies set of the stored scatter (table rows, model LODs), cut at the detail reach by the stamped rule; plants route by tile, feed `plantTiles`, Play's read, export row `plants` (no override). L27 4 plants drawn, L28 4 cut; woods placed around the run (D857: 1,024 tiles in 311 s). Results §9 |
 | 47p.8 | not started |
 | 47p.9 | not started |
 
@@ -349,6 +349,21 @@ Each names its foundation (`voxel-engine.md` §6).
   revision moving), not stamped for changes from outside; the tile lists are written outside it (replaced whole, as
   the far cache's files), never undo records: a step makes them again from the same inputs. (12) **The 1 km² bench is
   on the slow list** (14 s, a real-scale world) and drives the backend's own worker script, bundled.
+
+- **2026-11-29 — 47p.7, defaults chosen, owner to confirm** (item agent): (1) **the plants are a source of the stored
+  scatter's path** (`StoredScatter.setCells`: cells made by the caller, a 256 m tile each, groups of 2,048 m), not a
+  path of their own: the same sets, worker preparation, model LODs and table rows as a terrain's stored trees.
+  (2) **Only the plants within the detail reach are handed over**, a tile's cell at a time, by the stamped objects'
+  reach and cut (`StampedDrawCut.reachOf`, `cutBeyondReach`); the stats count a plant drawn when it is within the reach
+  (a species the page lacks draws nothing). (3) **The shipped block** is a flat list after `far` and `grids`, by
+  tile (z then x), each plant `{dressing, species, at, yaw, scale}`: no key or name (overrides never ship). (4) **The
+  Scene view reads** `…/plants` when a world opens and `?tiles=` for the tiles a change names (`plantTiles` on the
+  overlay write's answer and the feed, from the plants before and after the step); a step that changes plants but no
+  overlay cell (a species whose model has no stamp) names nothing. (5) **Play reads a world's plants once**, when its
+  first draws arrive (no feed in Play, as for its region files). (6) **Plants cast no key-light shadow** (a dressing's
+  species, as cover; lighting left alone). (7) **The bench's woods are placed around the cover run** (`run.mjs
+  stand-woods place|remove`), not inside it: naming their dressing makes every tile of the 8 km town again (D857),
+  longer than a picture run's step may wait; their ground names only the large species, so no grass grows there.
 
 ## 9. Results
 
@@ -673,6 +688,53 @@ Each names its foundation (`voxel-engine.md` §6).
   `voxel-props`, `voxel-world`, `scatter`, `voxel-dressing-source`, `dressing-cover`, `tool-docs` green.
 - **Unverified**: nothing is drawn (47p.7): the plants' cells are in the overlay and so in the near collision, walks,
   light and the far bricks, not looked at in a picture.
+
+### 47p.7
+
+- **What was built.** `@thirdlight/voxel` `shipped-world.ts`: `ShippedPlant`, a world row's `plants` (add-only, after
+  `far` and `grids`), its canonical form and its checks. Project-model `large-plants.ts`: `shippedPlantOf`,
+  `plantsByTile`, `changedPlantTiles`, `plantTileKey`. Workspace: `worldPlants` (lists with overrides, the one read
+  of them; `PlantFollow` uses it), `plantTilesAnswer`, `parsePlantTilesQuery`, `plantWorldDir`; `shippedFiles` ships
+  the world's plants; the overlay write's answer names the tiles whose plants a step changed (`plantTiles`, from the
+  records' plants before and after). Backend: `GET …/voxels/<world>/plants[?tiles=]` and Play's
+  `/play-content/<id>/voxels/<world>/plants`; the feed's `voxelsChanged` carries `plantTiles`. Exporter: the row's
+  `plants`; the bootstrap hands them to the page. Three-adapter `voxel-plants-draw.ts` (`VoxelPlants`,
+  `plantSpeciesRules`, `plantTileCopies`), `StoredScatter.setCells`, `StampedDrawCut.reachOf`, the scatter host's
+  `plants` and the adapter's `plants()`, updated each frame beside the stamped cut. Game-host `voxel-plants-page.ts`
+  (a world's plants read when its first draws arrive, with the build's dressings), the play hook's `plants`. Editor
+  `scene-plants.ts` (the Scene view's reads and the feed's tiles), Play's `playVoxelPlants`. Bench: `run.mjs
+  stand-woods place|remove` (`stand-woods-cli.ts`, `STAND_WOODS` in `bench-stand.ts`), the shots' `plants`.
+- **Tests.** `three-adapter/src/voxel-plants-draw.test.ts` (3, new; a real `StoredScatter` with a 2 × 4 × 1 m test
+  model): a tile's rows, one copy a plant of a large species (a cover species and a missing dressing none), each copy's
+  box at the plant's foot, 4 m × its size tall, its footprint turned by its yaw, the rows' ten floats; a tile's list
+  changed replaces its group's set and leaves the other group's the same object, the same list sent again makes
+  nothing, an emptied tile's set goes; 40 plants on a line counted drawn against the camera at five places with the
+  reach `StampedDrawCut.reachOf` gives (equal to `stampedDrawReach`), the copies the same count, none past the reach,
+  none with no scene naming the world. `project-model/src/large-plants-shipped.test.ts` (3, new): by tile, the
+  changed tiles (a move across a tile edge names both), the row's block and its checks. `tests/integration/voxel-world/
+  large-plants.test.ts` (1 new, the same backend): the route by tile equal to the lists, 401 without a token; an
+  erase's and a move's answers naming [0, 0] and [0, 0], [1, 0]; overrides applied; `?tiles=` with an empty tile,
+  400 on a bad query; Play's locator the same; an export over the admin route (its bundle scanned) whose world row's
+  `plants` equal the route's, the tree model among its dependencies, no shipped file the overrides' bytes and no data
+  file naming `erased` or `moved`. `bench-cover.test.ts`: the woods' patch on the lot's grass ahead of the near camera,
+  its paint. **Broken on purpose, each once**: yaw dropped (rows red); every tile resent on a change (replace red);
+  the reach ignored (cut red); the route without overrides (HTTP red, 35 against 34); no `plantTiles` (red); the
+  closure without `plants` (red). Restored after each.
+- **Pictures** (`~/.cache/thirdlight-phase47p/work/47p.7/pictures-3/`, read in its `read.md`; `pictures --only
+  L27,L28`, 120 s, both settled; the woods placed before by `stand-woods place` and taken out after): L27 shows four
+  smaller test trees behind the stand, drawn as stored copies (page: 4 plants drawn, 0 cut; 10 stamped models
+  drawn), on a patch with no grass (the woods' ground grows only them); L28 cuts all of them (4 cut, 0 drawn) and the
+  stand's far cluster is a little larger. **On the way**: the first two takes failed: with the woods inside the run,
+  naming their dressing made every plant tile of the 8 km town again (a 0.12 a m² species about 52 CPU-minutes; the
+  bench's client gave up at 560 s and at undici's 300 s header timeout); staging was set back by hand both times
+  (each step the runs had made undone, the bench lamps deleted, the folders removed). D857.
+- **Time and count, recorded**: naming the woods' dressing (0.015 a m², staging's town) made 1,024 tiles again in
+  311 s on the far cache's threads; the paint after it made 2 tiles; `stand-woods remove` (a table without large
+  species runs no tile job) 3 s.
+- **Gate** (47p.6 and 47p.7 together): generators by hand (no change), `npm run build` 26 s, `npm run lint` 100 s,
+  `node tools/check-docs.mjs` green; `tools/gate.sh check` 283 s GREEN at 14d60069 (unit 1,001 files, boot 5).
+- **Unverified**: the Scene view drawing the plants and replacing a tile on an override by eye (the same adapter path
+  proven in Node, the route and the feed over HTTP); Play reading the plants on a page other than the bench's.
 
 ## 10. Questions (at most five; each default stands if not answered)
 
