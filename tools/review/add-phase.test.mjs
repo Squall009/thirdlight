@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { addPhase, dropPhaseFolder, KEPT_PHASES, packPictures, parseAcceptance, parseArgs, parseRead, perfTable, readState } from './add-phase.mjs';
+import { addPhase, dropPhaseFolder, KEPT_PHASES, packPictures, parseAcceptance, parseArgs, parseRead, perfTable, readState, readsWrong } from './add-phase.mjs';
 
 const dirs = [];
 const temp = (name) => {
@@ -111,6 +111,9 @@ describe('the read', () => {
     expect(r.summary).toEqual(['two pictures', 'one wrong']);
     expect(r.pictures.get('L1')).toEqual({ id: 'L1', title: 'Street at noon', sees: 'a street, two houses.', wrong: 'specks on the gable (D828).', sure: 'high' });
     expect(r.pictures.get('L2').wrong).toBe('nothing seen.');
+    expect(readsWrong({ wrong: 'As before: no difference seen from the previous picture.' })).toBe(false);
+    expect(readsWrong({ wrong: 'nothing seen.' })).toBe(false);
+    expect(readsWrong({ wrong: 'Changed for the worse: specks on the roof.' })).toBe(true);
     expect(r.pictures.get('L3')).toMatchObject({ sees: null, wrong: null, sure: null });
   });
 

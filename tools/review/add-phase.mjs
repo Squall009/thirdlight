@@ -129,8 +129,12 @@ export function parseRead(md) {
   return { summary, pictures };
 }
 
-/** A read says something is wrong unless its Wrong line is missing or starts "nothing seen". */
-export const readsWrong = (read) => Boolean(read && read.wrong && !/^nothing seen\b/i.test(read.wrong));
+/**
+ * A read says something is wrong unless its Wrong line is missing or starts "nothing seen" or "as before": the set is
+ * a baseline for deviation (docs/pictures.md), so a picture that looks as the previous phase's is not a finding and
+ * does not bury the changed and new ones.
+ */
+export const readsWrong = (read) => Boolean(read && read.wrong && !/^(nothing seen|as before)\b/i.test(read.wrong));
 
 /**
  * The pictures of a pack in the page's order: those whose read says something is wrong, or that did not settle,
