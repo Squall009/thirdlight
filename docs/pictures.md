@@ -43,7 +43,7 @@ one line of what to look for.
   west, 45° down (past the detail reach: its cells in the stamp materials' colours). The run's JSON holds what each
   `createEntity` answered of its props (`benchCover.stand`) and the page's drawn and cut stamped models and plants
   (`stampedModels`, `plants`).
-- **E1–E11, editor screens**, 1600 × 900: the editor with a scene, structure mode, a water body, a spline road (a
+- **E1–E12, editor screens**, 1600 × 900: the editor with a scene, structure mode, a water body, a spline road (a
   fresh backend's made yard), the voxel world page and Play with the Profiler (staging's town), and the world mode
   (E7, on the yard: a hill raised, smoothed and painted there by the strokes the mode's brush sends, then one
   Add stroke dragged with the real pointer; the view before that drag is kept beside it in the raw folder as
@@ -68,7 +68,15 @@ one line of what to look for.
   bushes there; the view framed on the patch and the material's Dressing card beside it with its tree species open.
   After the picture, with the real pointer on the world mode's Plants rail: one plant picked and deleted with the
   Delete key, one pressed and dragged over the ground, kept in the raw folder as `screen-large-plants-edited.png`; the
-  facts hold the plants grown, what each gesture picked and its result, and the plants after). E7, E8, E9, E10 and E11 each open the editor anew (a browser context of their own), so each frames its view
+  facts hold the plants grown, what each gesture picked and its result, and the plants after), and the world map
+  (E12, on staging's town after E5 and E6, `world-map-screen.ts`: three marker objects laid by commands, a house, a
+  fog body in the bench mist and a water body whose level stands under the ground so it writes nothing; the editor
+  opened at `?quality=low`, Map switched on with M and settled by the far field's counts standing still, the whole
+  town in view. Then with the real pointer a drag across the map, its frames timed, and one click on the town's far
+  side, the view settled where it landed, kept in the raw folder as `screen-world-map-jumped.png`; after it three
+  small dig strokes 4 km apart read the backend's residency. Everything laid is taken out by the project's undo,
+  newest first, and the far cache is read once after. The facts hold the far nodes drawn and their GPU bytes, the
+  markers by kind, the pose before and after the jump, the pan's frame intervals and each residency read). E7, E8, E9, E10 and E11 each open the editor anew (a browser context of their own), so each frames its view
   from the editor's opening view whichever screens were taken before it; E1–E4 share one page, each framed from
   the one before.
 
@@ -77,7 +85,7 @@ texture level loading and the light volume settled (world pictures); the Scene v
 with no frame wanted, the page's `settle`, or Play's counts still and the light volume settled (screens). A
 picture that does not settle in time is kept as `<id>-…-UNSETTLED.png` and listed "did not settle: <what>".
 
-Changing the list: add an entry (a new id, never a reused one), keep it about 30 pictures (the owner's default; 36 with 47b.7's two, 47b.9's two, 47b.10's one and 47b.13's one; 38 with 47p.5's two, 39 with 47p.8's E11),
+Changing the list: add an entry (a new id, never a reused one), keep it about 30 pictures (the owner's default; 36 with 47b.7's two, 47b.9's two, 47b.10's one and 47b.13's one; 38 with 47p.5's two, 39 with 47p.8's E11, 40 with 47c.5's E12),
 and say in the phase's results what was added or dropped.
 
 ## Running it

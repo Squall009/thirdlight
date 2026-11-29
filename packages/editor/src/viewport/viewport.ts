@@ -174,6 +174,10 @@ export class Viewport {
       },
       staticOf: (id) => this.hierarchyFlags.get(id)?.static === true,
       select: (id) => this.cb.onPick(id),
+      helpers: (shown) => {
+        this.entityOverlays.setGizmos({ icons: shown && this.gizmos.icons, lights: shown && this.gizmos.lights });
+        this.requestRender();
+      },
     },
   });
   private readonly entityOverlays: EntityOverlays;

@@ -16,7 +16,8 @@
  * opens the editor anew, in a browser context of its own, so its view is the same whichever screens were taken
  * before it: F keeps the view's distance, and on a page the earlier screens had backed away on, the Fill rail's
  * hollows stood too small for the pointer to find their floors. The voxel world
- * page and Play are taken on staging's 8 km town (what the world pictures show), which they only read.
+ * page and Play are taken on staging's 8 km town (what the world pictures show), which they only read; the world map
+ * after them on the same town (world-map-screen.ts), whose marker objects and strokes its undo takes out.
  *
  * Each screen waits for the editor's own settle signals (the Scene view's voxel worlds settled and no frame wanted,
  * the page's `settle`, Play's streaming counts and light volume), never a fixed sleep; a screen that does not settle
@@ -34,6 +35,7 @@ import type { ScreenName } from './picture-list';
 import type { PictureResult } from './picture-pack';
 import { flatGround } from './scenes';
 import { TEST_WORLD_ID } from './test-world-id';
+import { worldMapScreen } from './world-map-screen';
 import { MAT } from './world-kit';
 
 /** The editor window's size for every screen (the world pictures' 1280 × 720 plus room for the editor's docks). */
@@ -1078,6 +1080,11 @@ export async function stagingScreens(browser: Browser, want: readonly ScreenName
       out.set('play-profiler', await shoot(page, files('play-profiler'), w, facts('play-profiler', { camera: 'the project\'s Perf far camera as its behaviour holds it' }), idOf('play-profiler'), 'Play drawing, its streaming counts still for 3 s and the light volume settled, the Profiler timeline shown with frames and page bars'));
       await page.getByTitle('Stop the play preview').click().catch(() => undefined);
       await page.locator('iframe.tl-app__preview-frame').waitFor({ state: 'detached', timeout: 30_000 }).catch(() => undefined);
+    }
+    if (want.includes('world-map')) {
+      const f = files('world-map');
+      const r = await worldMapScreen(page, s, idOf('world-map'), f, f.replace(/screen-world-map\.png$/, 'screen-world-map-jumped.png'), (t) => console.log(`pictures: ${t}`));
+      out.set('world-map', { ...r, facts: { ...facts('world-map'), ...r.facts } });
     }
   } finally {
     await context.close();

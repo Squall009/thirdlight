@@ -5,7 +5,7 @@
  * nothing, where the focus stands then.
  */
 import { join } from 'node:path';
-import { createWorldStore, VoxelStreamer, type ChunkCoord, type ChunkSource } from '@thirdlight/voxel';
+import { createWorldStore, jobRadius, VoxelStreamer, WORLD_RULES, type ChunkCoord, type ChunkSource } from '@thirdlight/voxel';
 import { describe, expect, it } from 'vitest';
 import { DiskRegions } from './stream-node';
 import { dir, disks, grid, pool, RING, useStreamWorld } from './stream-fixture';
@@ -32,7 +32,8 @@ function countingSource(): { source: ChunkSource; asked: ChunkCoord[] } {
 describe('the streamer under a map eye', () => {
   it('asks no chunk while the eye is set and lets every held chunk go; cleared, it streams round the focus again', async () => {
     const { source, asked } = countingSource();
-    const s = new VoxelStreamer({ store: createWorldStore(grid), source, pool: pool(2), ring: RING, budgetBytes: 256 * 1024 * 1024, dependencyRadius: 1, derive: false });
+    // Derived with the world's rules and a mesh level over level 0, as the Scene view streams: the levels drawn go too.
+    const s = new VoxelStreamer({ store: createWorldStore(grid), source, pool: pool(4), ring: RING, budgetBytes: 256 * 1024 * 1024, dependencyRadius: jobRadius(WORLD_RULES), derive: true, rules: WORLD_RULES, sectionEdge: 32, deriveMsPerUpdate: 10_000, mips: [{ level: 1, radius: 64 }] });
     const unloaded: string[] = [];
     s.on((e) => void (e.type === 'unloaded' && unloaded.push(`${e.cx},${e.cy},${e.cz}`)));
     s.setFocus(0, 20, 0);
@@ -47,6 +48,9 @@ describe('the streamer under a map eye', () => {
     await s.settle();
     expect(s.metrics().resident).toBe(0);
     expect(unloaded.length).toBe(near);
+    // Nothing of level 1 is left either: it went with the chunks under it.
+    expect(s.mips!.nodeCount).toBe(0);
+    expect(s.mips!.bytes).toBe(0);
     // The focus pans across the world under the map: still nothing asked.
     for (const [x, z] of [[200, 0], [-300, 150], [400, -400]] as const) {
       s.setFocus(x, 20, z);

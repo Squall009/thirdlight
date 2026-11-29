@@ -41,6 +41,8 @@ export interface WorldMapHost {
   readonly staticOf: (id: string) => boolean;
   /** Selects an object (a click on its marker). */
   readonly select: (id: string) => void;
+  /** The view's own icons and light ranges shown or not (the markers stand in for them while the map is open). */
+  readonly helpers?: (shown: boolean) => void;
   readonly requestRender: () => void;
 }
 
@@ -53,6 +55,25 @@ export interface WorldMapState {
   readonly counts: Readonly<Record<MapMarkerKind, number>>;
   /** The marker under the pointer and where (canvas pixels). */
   readonly hover: { readonly name: string; readonly kind: MapMarkerKind; readonly x: number; readonly y: number } | null;
+}
+
+/** The metres along a ray where it enters and leaves a box (null: it misses it). */
+export function rayThroughBox(o: THREE.Vector3, d: THREE.Vector3, box: MapExtent): [number, number] | null {
+  let t0 = 0;
+  let t1 = Infinity;
+  const os = [o.x, o.y, o.z];
+  const ds = [d.x, d.y, d.z];
+  for (let a = 0; a < 3; a++) {
+    if (Math.abs(ds[a]!) < 1e-12) {
+      if (os[a]! < box.min[a]! || os[a]! > box.max[a]!) return null;
+      continue;
+    }
+    const ta = (box.min[a]! - os[a]!) / ds[a]!;
+    const tb = (box.max[a]! - os[a]!) / ds[a]!;
+    t0 = Math.max(t0, Math.min(ta, tb));
+    t1 = Math.min(t1, Math.max(ta, tb));
+  }
+  return t0 <= t1 ? [t0, t1] : null;
 }
 
 /** Each kind's colour on the map. */
@@ -162,6 +183,7 @@ export class WorldMap {
     orbit.maxDistance = zoom.max;
     orbit.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
     this.place(pose);
+    this.host.helpers?.(false);
     this.host.voxels().mapEye([pose.position[0], pose.position[1], pose.position[2]]);
     this.eyeSent = camera.position.clone();
     this.markersKey = '';
@@ -179,18 +201,12 @@ export class WorldMap {
     this.emit();
   }
 
-  /** Jumps to a typed place (x, z metres): the ground there from the far nodes drawn, else the height the map looks at. */
+  /** Jumps to a typed place (x, z metres): the ground there as the far nodes drawn give it (none: the map stays, saying so). */
   goTo(x: number, z: number): void {
     const e = this.extent;
     if (this.saved === null || e === null) return;
     const top = e.max[1] + 1;
-    const click = ++this.clicks;
-    const fallback = new THREE.Vector3(x, this.host.orbit().target.y, z);
-    const hit = this.host.voxels().pickHit(new THREE.Vector3(x, top, z), new THREE.Vector3(0, -1, 0), top - e.min[1] + 1, false, true);
-    if (hit === null) return this.jump(fallback);
-    void hit.then((h) => {
-      if (click === this.clicks) this.jump(h === null ? fallback : new THREE.Vector3(x, top - h.t, z));
-    });
+    this.landOn(new THREE.Vector3(x, top, z), new THREE.Vector3(0, -1, 0), top - e.min[1] + 1);
   }
 
   /**
@@ -304,18 +320,32 @@ export class WorldMap {
     const camera = this.host.camera();
     const ray = new THREE.Raycaster();
     aimAtPointer(ray, camera, clientX, clientY, this.host.canvas().getBoundingClientRect());
-    const o = ray.ray.origin.clone();
     const d = ray.ray.direction.clone();
-    // Where the ray meets the height the map looks at, when no far node is met (a far cache still building).
-    const t = this.host.orbit().target.y;
-    const fallback = Math.abs(d.y) < 1e-6 ? null : o.clone().addScaledVector(d, (t - o.y) / d.y);
+    // The walk starts where the ray enters the world's box: the map's camera stands above the cells a world can hold.
+    const span = rayThroughBox(ray.ray.origin, d, this.extent!);
+    if (span === null) return this.noGround();
+    this.landOn(ray.ray.origin.clone().addScaledVector(d, span[0]), d, span[1] - span[0]);
+  }
+
+  /**
+   * Walks a ray (world metres, `within` metres long) through the far nodes drawn and jumps to where it meets them;
+   * where it meets none (past the world's edge, a far cache still being built) the map stays open and says so.
+   */
+  private landOn(o: THREE.Vector3, d: THREE.Vector3, within: number): void {
     const click = ++this.clicks;
-    const hit = this.host.voxels().pickHit(o, d, camera.far, false, true);
-    const land = (p: THREE.Vector3 | null): void => {
-      if (click === this.clicks && p !== null) this.jump(p);
-    };
-    if (hit === null) return land(fallback);
-    void hit.then((h) => land(h === null ? fallback : o.clone().addScaledVector(d, h.t)));
+    const hit = this.host.voxels().pickHit(o, d, within, false, true);
+    if (hit === null) return this.noGround();
+    void hit.then((h) => {
+      if (click !== this.clicks || this.saved === null) return;
+      if (h === null) this.noGround();
+      else this.jump(o.clone().addScaledVector(d, h.t));
+    });
+  }
+
+  private noGround(): void {
+    this.refused = 'no ground is drawn there (past the world\'s edge, or its far field is still being built)';
+    this.emit();
+    this.refused = null;
   }
 
   /** Lands on `at`: a working view of it, the map closed, the near ring streaming there. */
@@ -343,6 +373,7 @@ export class WorldMap {
     this.place(pose ?? { position: s.position.toArray() as [number, number, number], target: s.target.toArray() as [number, number, number], near: s.near, far: s.far, distance: s.position.distanceTo(s.target) });
     // The worlds stream round the new target again (the view's next frame tells the worker where it is).
     this.host.voxels().mapEye(null);
+    this.host.helpers?.(true);
     this.eyeSent = null;
     this.down = null;
     this.hover = null;

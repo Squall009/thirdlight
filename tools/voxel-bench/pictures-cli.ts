@@ -103,7 +103,7 @@ async function main(): Promise<number> {
         const taken = new Map<ScreenName, PictureResult>();
         const want = screens.map((p) => p.screen);
         try {
-          const staged: ScreenName[] = want.filter((s) => s === 'voxel-world-page' || s === 'play-profiler');
+          const staged: ScreenName[] = want.filter((s) => s === 'voxel-world-page' || s === 'play-profiler' || s === 'world-map');
           if (staged.length > 0 && stagingUp) {
             log(`editor screens on staging: ${staged.join(', ')}`);
             const token = readFileSync(join(STAGING.root, 'owner-token'), 'utf8').trim();
@@ -117,7 +117,7 @@ async function main(): Promise<number> {
         } finally {
           await browser.close().catch(() => undefined);
         }
-        for (const p of screens) results.push(taken.get(p.screen) ?? { id: p.id, source: null, settled: false, settle: `not taken: ${p.screen === 'voxel-world-page' || p.screen === 'play-profiler' ? (stagingUp ? 'the screen failed (see the log)' : 'staging did not start') : 'the screen failed (see the log)'}`, specks: null, facts: { screen: p.screen } });
+        for (const p of screens) results.push(taken.get(p.screen) ?? { id: p.id, source: null, settled: false, settle: `not taken: ${p.screen === 'voxel-world-page' || p.screen === 'play-profiler' || p.screen === 'world-map' ? (stagingUp ? 'the screen failed (see the log)' : 'staging did not start') : 'the screen failed (see the log)'}`, specks: null, facts: { screen: p.screen } });
       }
     }
   } finally {

@@ -404,8 +404,8 @@ export class VoxelStreamer {
   private readonly restoring = new PendingRestore();
   private readonly listeners: Array<(e: StreamEvent) => void> = [];
   private focus: Focus = { x: 0, y: 0, z: 0 };
-  /** The map eye (cells; null: none): set, the near field is let go and the far field is seen from here. */
-  private mapEye: readonly [number, number, number] | null = null;
+  /** The map eye (cells; null: none): set, the near field is let go and the far field is seen from here; and whether the levels were dormant before it. */
+  private map: { readonly eye: readonly [number, number, number]; readonly dormant: boolean } | null = null;
   /** Motion, lead point and held reads (stream-reads.ts). */
   private readonly plan: StreamReadPlan<HeldRead>;
   /** How far the voxels are read round the focus: the ring as set, ended on a baked world at the detail ring's reach. */
@@ -735,12 +735,16 @@ export class VoxelStreamer {
    * every chunk held is let go at the next update, and the far field is selected from the eye with no near ring.
    */
   setMap(eye: readonly [number, number, number] | null): void {
-    if (eye === null && this.mapEye !== null) {
-      // Planned again from nothing at the next update, wherever the focus is now.
+    const was = this.map;
+    if (eye === null && was !== null) {
+      // Planned again from nothing at the next update, wherever the focus is now; the levels rebuilt if they were.
+      if (!was.dormant) this.mips?.setDormant(false);
       this.plan.setBase(this.plan.baseRing);
       this.plan.moved(this.focus, performance.now());
     }
-    this.mapEye = eye === null ? null : [eye[0], eye[1], eye[2]];
+    // The levels over level 0 hold nothing while the map is open: they would be built from chunks that are let go.
+    if (eye !== null && was === null) this.mips?.setDormant(true);
+    this.map = eye === null ? null : { eye: [eye[0], eye[1], eye[2]], dormant: was?.dormant ?? this.mips?.isDormant ?? true };
     this.poke();
   }
 
@@ -867,7 +871,7 @@ export class VoxelStreamer {
 
   /** One planning step (see the file comment); cheap when the focus stays in its chunk. */
   update(): void {
-    if (this.mapEye !== null) return this.mapUpdate();
+    if (this.map !== null) return this.mapUpdate();
     const t0 = performance.now();
     this.tick++;
     const g = this.grid;
@@ -962,7 +966,7 @@ export class VoxelStreamer {
     this.source.wanted = [];
     this.source.cursor = 0;
     this.derives?.cancelQueued(() => false);
-    const [x, y, z] = this.mapEye!;
+    const [x, y, z] = this.map!.eye;
     this.far?.setEye(x, y, z, null);
     this.far?.update();
     this.planMs.add(performance.now() - t0);
@@ -997,6 +1001,8 @@ export class VoxelStreamer {
    * moves: how a host streaming many grids skips a grid's update.
    */
   idle(quiet = false): boolean {
+    // Under a map eye nothing is asked and nothing held: idle once the reads already out have come back.
+    if (this.map !== null) return this.source.reads === 0 && this.chunks.size === 0;
     if (quiet) {
       // Quiet looks past work out (reads, decodes, jobs: each ends with a poke, moving `activity`) at what could be
       // asked for now: stored chunks held for the pool's room, sections, nodes and bodies' ground that could go out.

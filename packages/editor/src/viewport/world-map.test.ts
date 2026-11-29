@@ -27,11 +27,13 @@ function setup(extent: MapExtent | null = EXTENT) {
   const picks: Array<{ origin: number[]; dir: number[]; far: boolean }> = [];
   // The far nodes put the ground 12 m up everywhere.
   const GROUND = 12;
+  const missing = { on: false };
   const voxels = {
     mapInput: () => ({ extent, structures: [], plantTiles: [] }),
     mapEye: (e: readonly number[] | null) => void eyes.push(e === null ? null : [...e]),
     pickHit: (o: THREE.Vector3, d: THREE.Vector3, _within: number, _props: boolean, far: boolean) => {
       picks.push({ origin: o.toArray(), dir: d.toArray(), far });
+      if (missing.on) return Promise.resolve(null);
       return Promise.resolve({ world: 'town', grid: 0, t: (GROUND - o.y) / d.y, cell: [0, 0, 0], normal: [0, 1, 0], record: null });
     },
   } as unknown as SceneVoxels;
@@ -59,7 +61,7 @@ function setup(extent: MapExtent | null = EXTENT) {
     const v = new THREE.Vector3(p[0], p[1], p[2]).project(camera);
     return [((v.x + 1) / 2) * W, ((1 - v.y) / 2) * H];
   };
-  return { map, camera, orbit, eyes, picks, selected, attrs, press, screenOf, GROUND };
+  return { map, camera, orbit, eyes, picks, selected, attrs, press, screenOf, GROUND, missing };
 }
 
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
@@ -102,9 +104,11 @@ describe('the world map in the Scene view', () => {
     s.press(lx + 2, ly - 1);
     expect(s.selected).toEqual(['lake']);
     expect(s.map.isOpen).toBe(true);
-    // A click on the far side of the town: the walk asked with the far nodes, from the camera through the pointer.
+    // A click on the far side of the town: the walk asked with the far nodes, from where the pointer's ray enters
+    // the world's box (the camera stands above any cell a world holds).
     s.press(W / 2, H * 0.2);
     expect(s.picks.at(-1)!.far).toBe(true);
+    expect(s.picks.at(-1)!.origin[1]).toBeCloseTo(EXTENT.max[1], 3);
     await settle();
     expect(s.map.isOpen).toBe(false);
     const t = s.orbit.target;
@@ -120,6 +124,19 @@ describe('the world map in the Scene view', () => {
     s.map.tool.pointerDown({ clientX: 100, clientY: 100, button: 0 } as PointerEvent);
     expect(s.map.tool.pointerUp({ clientX: 160, clientY: 120, button: 0 } as PointerEvent)).toBeNull();
     expect(s.map.isOpen).toBe(true);
+  });
+
+  it('stays open where no far node is met (past the world\'s edge), saying so', async () => {
+    const s = setup();
+    s.map.set(true);
+    const said: Array<string | null> = [];
+    s.map.listen((st) => void said.push(st.refused));
+    s.missing.on = true;
+    s.press(W / 2, H * 0.2);
+    await settle();
+    expect(s.map.isOpen).toBe(true);
+    expect(said.some((r) => r !== null && /no ground/.test(r))).toBe(true);
+    expect(s.map.state().refused).toBeNull();
   });
 
   it('jumps to a typed place on the ground there, and does not open over no world', async () => {

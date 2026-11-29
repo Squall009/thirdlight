@@ -28,9 +28,9 @@ export type MapMarkerKind = (typeof MAP_MARKER_KINDS)[number];
 export const ALL_MAP_MARKERS: Readonly<Record<MapMarkerKind, boolean>> = Object.freeze({ structure: true, water: true, fog: true, prop: true, plants: true });
 
 /** A dot's side on screen (px): a prop, a water body's seed, the least a plant square or an outline shrinks to. */
-export const MAP_DOT_PX = 7;
+export const MAP_DOT_PX = 9;
 /** A water body's level ring's radius on screen (px). */
-export const MAP_RING_PX = 11;
+export const MAP_RING_PX = 14;
 /** How near the pointer must come to a marker's point to be over it (px). */
 export const MAP_PICK_PX = 9;
 /** The share of a tile's side the square of its densest tile covers. */
