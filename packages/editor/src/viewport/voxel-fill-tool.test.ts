@@ -276,6 +276,46 @@ describe('the Fill rail: a click and a drag are one command', () => {
     expect(r.tool.pointerDown(r.ev(a))).toBe('consume');
     expect(r.refused.at(-1)).toMatch(/^No voxel material for it/);
   });
+
+  it('a fog body: a drag lays the footprint, drawn as the box while dragging; the release is one createEntity of the box the drag laid; a click lays nothing', async () => {
+    const r = rig({ answer: () => ({ ok: true, createdId: 'e-fog' }) });
+    const fill: VoxelFillArm = { ...FILL, kind: 'fogBody', fadeM: 1.5, heightM: 3, density: 9 };
+    r.tool.arm(arm({ fill }));
+    const a = r.screen(2.2, 0, 8.2);
+    r.tool.pointerMove(r.ev(a));
+    await flush();
+    expect(r.tool.pointerDown(r.ev(a))).toBe('capture');
+    for (const x of [4.2, 8.2, 12.2]) {
+      r.tool.pointerMove(r.ev(r.screen(x, 0, 10.2)));
+      await flush();
+    }
+    expect(r.stamp().fill).toMatchObject({ gesture: { to: [12.25, 0, 10.25] }, ring: true });
+    // The box's twelve edges stand from the lower end up its height.
+    const lines = r.overlay.getObjectByName('voxel-fill-level') as THREE.LineSegments;
+    const ys = [...(lines.geometry.getAttribute('position').array as Float32Array)].filter((_, i) => i % 3 === 1);
+    expect(ys.length).toBe(24);
+    expect(new Set(ys)).toEqual(new Set([0, 3]));
+    expect(r.sent).toEqual([]);
+    r.tool.pointerUp(r.ev(r.screen(12.2, 0, 10.2)));
+    await flush();
+    // From the cell pressed (2.25, 8.25) to the cell released (12.25, 10.25), both whole: x 2 … 12.5 m, z 8 … 10.5 m.
+    expect(r.sent).toEqual([['createEntity', { sceneId: 'scene-main', parentId: null, kind: 'group', name: 'Fog', transform: { position: [7.25, 0, 9.25] }, components: { fogBody: { world: 'yard', size: [10.5, 3, 2.5], material: 40, density: 9, fade: 1.5 } } }]]);
+    expect(r.made).toEqual([['fogBody', 'e-fog']]);
+    expect(r.strokes).toEqual([]);
+    expect(r.depths).toEqual([]);
+    // A press and a release in place: nothing sent, said why.
+    r.tool.pointerMove(r.ev(a));
+    await flush();
+    r.tool.pointerDown(r.ev(a));
+    r.tool.pointerUp(r.ev(a));
+    await flush();
+    expect(r.sent.length).toBe(1);
+    expect(r.refused.at(-1)).toMatch(/^Drag from one corner of the fog body/);
+    // No gas picked: said at the press.
+    r.tool.arm(arm({ fill: { ...fill, material: null } }));
+    expect(r.tool.pointerDown(r.ev(a))).toBe('consume');
+    expect(r.refused.at(-1)).toMatch(/^Fog needs a gas material/);
+  });
 });
 
 describe('the fog brush on the Paint rail', () => {

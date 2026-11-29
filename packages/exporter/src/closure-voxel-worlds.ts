@@ -76,10 +76,10 @@ export function referencedVoxelWorlds(scenes: readonly unknown[]): string[] {
   return [...names].sort();
 }
 
-/** Components that are authoring definitions of voxels (a building, a water body): an export ships their voxels, never them. */
-const VOXEL_DEFINITIONS: readonly string[] = ['voxelStructure', 'waterBody'];
+/** Components that are authoring definitions of voxels (a building, a water body, a fog body): an export ships their voxels, never them. */
+const VOXEL_DEFINITIONS: readonly string[] = ['voxelStructure', 'waterBody', 'fogBody'];
 
-/** A scene as an export ships it: its structure and water body objects without their definitions, its splines without their `voxels` sections (authoring data; the voxels ship). */
+/** A scene as an export ships it: its structure, water body and fog body objects without their definitions, its splines without their `voxels` sections (authoring data; the voxels ship). */
 export function withoutStructureDefinitions<T>(scene: T): T {
   const entities = (scene as { entities?: unknown } | null)?.entities;
   const comps = (e: unknown): Record<string, unknown> | undefined => (e as { components?: Record<string, unknown> } | null)?.components;

@@ -38,7 +38,7 @@
  * Browser-only (React).
  */
 import { useEffect, useMemo, useState, type JSX } from 'react';
-import { SHAPE_FULL, WETNESS_MAX, type BrushShape } from '@thirdlight/voxel';
+import { SHAPE_FULL, VOXEL_SIZE_M, WETNESS_MAX, type BrushShape } from '@thirdlight/voxel';
 
 import type { BrushStore } from '../../session/brush';
 import type { ProjectedEntity } from '../../session/projection';
@@ -115,6 +115,7 @@ function useWorldBrush(view: SceneModeView, rail: WorldRail): { state: WorldBrus
       depth: (m) => set({ depth: Math.max(FILL_LEVEL_STEP_M, Math.round(m / FILL_LEVEL_STEP_M) * FILL_LEVEL_STEP_M) }),
       made: (what, id) => {
         if (what === 'spline') handOver(id);
+        else if (what === 'fogBody') setNote('Fog body made: it fills its box now and again when the ground changes. Select it (after Done) for its size, fog, density and fade.');
         else setNote('Water body made: it fills the basin now and again when the ground changes. Select it (after Done) for its level, liquid and reach.');
       },
     });
@@ -313,25 +314,37 @@ function FillColumn(view: SceneModeView): JSX.Element {
   const t = FILL_TOOLS.find((x) => x.id === state.fill) ?? FILL_TOOLS[0];
   useWorldStatus(view, t.label, t.hint, world, { brush: false, note });
   const bound = fillReachBoundM();
+  const body = state.fill === 'fogBody';
+  const gasPicked = state.fill === 'fog' || body;
   return (
     <div className="tl-world-mode" aria-label="world fill tools">
       <Section title="Tool">
-        <ToolGrid tools={FILL_TOOLS} active={state.fill} onPick={(id) => set({ fill: id as FillKind })} aria="world fill tool" cols={3} disabled={world === null} />
+        <ToolGrid tools={FILL_TOOLS} active={state.fill} onPick={(id) => set({ fill: id as FillKind })} aria="world fill tool" cols={2} disabled={world === null} />
       </Section>
-      {state.fill === 'fog' && <MaterialPalette view={view} palette={gas} picked={pickedEntry(gas, state.gas)} onPick={(id) => set({ gas: id })} title="Fog" aria="gas voxel materials" empty={<MakeMedium view={view} use="gas" />} />}
+      {gasPicked && <MaterialPalette view={view} palette={gas} picked={pickedEntry(gas, state.gas)} onPick={(id) => set({ gas: id })} title="Fog" aria="gas voxel materials" empty={<MakeMedium view={view} use="gas" />} />}
       {state.fill === 'water' && <MaterialPalette view={view} palette={liquid} picked={pickedEntry(liquid, state.liquid)} onPick={(id) => set({ liquid: id })} title="Liquid" aria="liquid voxel materials" empty={<MakeMedium view={view} use="liquid" />} />}
-      <Section title="Level">
-        <SliderField label="Depth" aria="world fill depth" value={state.depth} min={FILL_LEVEL_STEP_M} max={32} step={FILL_LEVEL_STEP_M} unit="m" decimals={2} hint="The level a click gives, over the point clicked. Dragging up or down after the press changes it, and the ring in the view shows it." onChange={(depth) => set({ depth })} />
-        {state.fill === 'fog' && <SliderField label="Fade" aria="world fill fade" value={state.fade} min={0} max={8} step={FILL_LEVEL_STEP_M} unit="m" decimals={2} hint="The metres under the level over which the fog thins to nothing at the level (0: full density up to the level)." onChange={(fade) => set({ fade })} />}
-      </Section>
+      {body ? (
+        <Section title="Box" aside={<span className="tl-sec__note">{densityPercent(state.density)} %</span>}>
+          <SliderField label="Height" aria="world fog body height" value={state.boxHeight} min={VOXEL_SIZE_M} max={64} step={VOXEL_SIZE_M} unit="m" decimals={1} hint="How high the box stands over the lower end of the drag; the drag lays its footprint." onChange={(boxHeight) => set({ boxHeight })} />
+          <SliderField label="Density" aria="world fog body density" value={state.density} min={1} max={SHAPE_FULL} step={1} hint={`How thick the fog is inside the box: 1 the thinnest a cell holds … ${SHAPE_FULL} the material's full density.`} onChange={(density) => set({ density })} />
+          <SliderField label="Fade" aria="world fill fade" value={state.fade} min={0} max={8} step={FILL_LEVEL_STEP_M} unit="m" decimals={2} hint="The metres over which the fog thins to nothing toward the box's sides and top (0: a hard box). The bottom is not faded: fog lies on the ground." onChange={(fade) => set({ fade })} />
+        </Section>
+      ) : (
+        <Section title="Level">
+          <SliderField label="Depth" aria="world fill depth" value={state.depth} min={FILL_LEVEL_STEP_M} max={32} step={FILL_LEVEL_STEP_M} unit="m" decimals={2} hint="The level a click gives, over the point clicked. Dragging up or down after the press changes it, and the ring in the view shows it." onChange={(depth) => set({ depth })} />
+          {state.fill === 'fog' && <SliderField label="Fade" aria="world fill fade" value={state.fade} min={0} max={8} step={FILL_LEVEL_STEP_M} unit="m" decimals={2} hint="The metres under the level over which the fog thins to nothing at the level (0: full density up to the level)." onChange={(fade) => set({ fade })} />}
+        </Section>
+      )}
       {state.fill !== 'water' && <FogViewSection state={state} set={set} />}
       {state.fill === 'water' ? (
         <p className="tl-hint">A water body is an object at the point clicked: it fills the basin joined to it, and again whenever the ground there changes. Its level, liquid and reach are in the Inspector; where it leaks is marked in red.</p>
+      ) : body ? (
+        <p className="tl-hint">A fog body is an object whose box the drag lays: its fog fills the open cells in the box (never ground, walls, water or another fog), and again whenever the ground there changes. It has no reach and never leaks, so a bank of any width is one body. Its size, fog, density and fade are in the Inspector.</p>
       ) : (
         <Section title="Reach">
           <SliderField label="Reach" aria="world fill reach" value={Math.min(state.reach, bound)} min={1} max={bound} step={1} unit="m" hint="How far from the point clicked the fill may spread, and how deep under it." onChange={(reach) => set({ reach })} />
           <p className="tl-hint">
-            A fill that would pass its reach, or leave the world, is a leak: nothing is written and the places are marked in red. One fill reaches at most {bound} m (the work one stroke may take), so a hollow wider than twice that cannot be filled yet. {state.fill === 'fog' ? 'A fog fill does not follow later ground edits.' : 'A drain in open ground leaks as a fill does; fog on open ground is erased with the fog brush (Paint, a gas picked).'}
+            A fill that would pass its reach, or leave the world, is a leak: nothing is written and the places are marked in red. One fill reaches at most {bound} m (the work one stroke may take): it is for small hollows. {state.fill === 'fog' ? 'For wide fog, a valley or a moor, lay a Fog body: it has no reach and follows later ground edits, which a fill does not.' : 'A drain in open ground leaks as a fill does; fog on open ground is erased with the fog brush (Paint, a gas picked).'}
           </p>
         </Section>
       )}

@@ -13,6 +13,9 @@
  *   one-off stroke from here);
  * - **a road, path or river**: one `createEntity` of a `spline` object whose
  *   `voxels` section is preset, handed to the spline's own point handles;
+ * - **a fog body**: one `createEntity` of a `fogBody` object whose box is
+ *   the footprint a drag laid, so the fog follows later ground edits and a
+ *   bank of any width is one record (a flood's reach bounds a fill);
  * The fog brush (paint, erase and smooth of a gas's density) is a brush
  * command like the others: `voxelStrokeCommand` in `session/voxel-brush.ts`.
  *
@@ -23,8 +26,8 @@ import { chunkGrid, editChunks, EditRefused, canonicalEditCommand, VOXEL_EDIT_VE
 import type { FloodLeakPlace } from './envelope';
 import type { VoxelCell } from './voxel-brush';
 
-/** What a fill gesture makes: fog to a level, the media under a level drained, a water body, a spline. */
-export type VoxelFillKind = 'fog' | 'drain' | 'water' | 'spline';
+/** What a fill gesture makes: fog to a level, the media under a level drained, a water body, a fog body, a spline. */
+export type VoxelFillKind = 'fog' | 'drain' | 'water' | 'fogBody' | 'spline';
 
 export type SplineStartKind = 'road' | 'path' | 'river';
 
@@ -142,6 +145,42 @@ export function waterBodyCreate(o: { sceneId: string | null; world: string; seed
   };
 }
 
+/** A length to the millimetre, never -0. */
+const round3 = (v: number): number => {
+  const r = Math.round(v * 1000) / 1000;
+  return r === 0 ? 0 : r;
+};
+
+/** A footprint shorter than this both ways is a click, not a drag: nothing to lay a fog body's box on. */
+export const FOG_BODY_MIN_M = 1;
+
+/** The footprint a fog body's drag lays (metres): from the cell pressed to the cell released, both whole (the ends snapped outward to the cells' edges). */
+export function fogBodyFootprint(from: readonly [number, number, number], to: readonly [number, number, number]): { readonly min: readonly [number, number]; readonly max: readonly [number, number] } {
+  const m = VOXEL_SIZE_M;
+  const lo = (a: number, b: number): number => Math.floor(Math.min(a, b) / m) * m;
+  const hi = (a: number, b: number): number => Math.max(lo(a, b) + m, Math.ceil(Math.max(a, b) / m) * m);
+  return { min: [lo(from[0], to[0]), lo(from[2], to[2])], max: [hi(from[0], to[0]), hi(from[2], to[2])] };
+}
+
+/**
+ * A fog body laid by a drag from `from` to `to` (surface points in the scene, metres): `createEntity`'s args for an
+ * object standing at the footprint's middle on the lower of the two ends (the box's bottom centre), its box the
+ * footprint wide and `heightM` high. Null: the drag is a click (shorter than {@link FOG_BODY_MIN_M} both ways).
+ */
+export function fogBodyCreate(o: { sceneId: string | null; world: string; from: readonly [number, number, number]; to: readonly [number, number, number]; heightM: number; material: number; density: number; fadeM: number; name?: string }): Record<string, unknown> | null {
+  if (Math.abs(o.to[0] - o.from[0]) < FOG_BODY_MIN_M && Math.abs(o.to[2] - o.from[2]) < FOG_BODY_MIN_M) return null;
+  const f = fogBodyFootprint(o.from, o.to);
+  const bottom = Math.min(o.from[1], o.to[1]);
+  return {
+    ...(o.sceneId !== null ? { sceneId: o.sceneId } : {}),
+    parentId: null,
+    kind: 'group',
+    name: o.name ?? 'Fog',
+    transform: { position: [round3((f.min[0] + f.max[0]) / 2), round3(bottom), round3((f.min[1] + f.max[1]) / 2)] },
+    components: { fogBody: { world: o.world, size: [round3(f.max[0] - f.min[0]), round3(Math.max(VOXEL_SIZE_M, o.heightM)), round3(f.max[1] - f.min[1])], material: o.material, density: o.density, fade: Math.max(0, o.fadeM) } },
+  };
+}
+
 /** A spline's `voxels` section as it starts. */
 export interface SplineStartVoxels {
   readonly kind: SplineStartKind;
@@ -161,11 +200,6 @@ export const SPLINE_START_WIDTH_M: Readonly<Record<SplineStartKind, number>> = O
 
 /** A first stretch shorter than this is a click, not a drag: nothing to lay a road along. */
 export const SPLINE_START_MIN_M = 1;
-
-const round3 = (v: number): number => {
-  const r = Math.round(v * 1000) / 1000;
-  return r === 0 ? 0 : r;
-};
 
 /**
  * A spline started by a drag from `from` to `to` (metres in the scene):

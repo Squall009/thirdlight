@@ -63,8 +63,10 @@ import type { EntityEditing } from './useEntityEditing';
 import { KitInspectorLink } from '../kit/KitPanels';
 import { StructureFields } from '../structure/StructureFields';
 import { WaterBodyFields } from '../water/WaterBodyFields';
+import { FogBodyFields } from '../fog/FogBodyFields';
 import { SplineVoxelFields } from '../spline/SplineVoxelFields';
 import type { WaterBodyValue } from './useWaterTools';
+import type { FogBodyValue } from './useFogBodyTools';
 import type { StructureTools } from './useStructureTools';
 import type { StructureValue } from '../../session/structure-shape';
 import type { KitEditor } from '../kit/useKitEditor';
@@ -454,6 +456,8 @@ function EntityInspector(props: InspectorDockProps): JSX.Element {
               ...(selected.components['voxelStructure'] !== undefined ? { voxelStructure: <StructureFields entityId={selected.id} value={selected.components['voxelStructure'] as StructureValue} tools={props.structure} /> } : {}),
               // A lake's level, liquid and reach, and what the backend says of its water (a leak's warning).
               ...(selected.components['waterBody'] !== undefined ? { waterBody: <WaterBodyFields entityId={selected.id} value={selected.components['waterBody'] as WaterBodyValue} tools={props.structure.water} /> } : {}),
+              // A fog bank's box, gas, density and fade; the box stands on the object.
+              ...(selected.components['fogBody'] !== undefined ? { fogBody: <FogBodyFields entityId={selected.id} value={selected.components['fogBody'] as FogBodyValue} tools={props.structure.fog} /> } : {}),
             }
       }
       extensions={

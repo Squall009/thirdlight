@@ -2,14 +2,15 @@
  * The world edit mode's state, apart from its drawing: which brush each rail
  * arms (Sculpt: Add, Dig, Smooth, Flatten; Paint: a material and a wetness
  * through the noise mask, or with a gas picked the fog brush: paint at a
- * density, erase, smooth; Fill: fog to a level, a drain, a water body;
+ * density, erase, smooth; Fill: fog to a level, a drain, a water body, a
+ * fog body;
  * Splines: a road, a path or a river started; Rules: the probe that reads
  * the surface under the pointer), what each writes, and the material
  * palettes as tiles (a base material heading its variants).
  *
  * Pure.
  */
-import { SHAPE_FULL, VOXEL_ROLE, WETNESS_MAX, type BrushShape } from '@thirdlight/voxel';
+import { SHAPE_FULL, VOXEL_ROLE, VOXEL_SIZE_M, WETNESS_MAX, type BrushShape } from '@thirdlight/voxel';
 
 import { brushStore, type BrushStore, type BrushUse } from './brush';
 import type { PaletteLayer } from './layer-palette';
@@ -46,13 +47,15 @@ export interface WorldBrushState {
   readonly fade: number;
   /** A fill's reach from the point clicked, metres. */
   readonly reach: number;
+  /** A fog body's height, metres (a drag lays its footprint). */
+  readonly boxHeight: number;
   /** What the spline entry starts. */
   readonly spline: SplineStartKind;
   /** Whether the Scene view shows fog by its density (the overlay) while a fog tool's column shows. */
   readonly overlay: boolean;
 }
 
-export const WORLD_BRUSH_START: WorldBrushState = Object.freeze({ sculpt: 'add', shape: 'sphere', soft: true, material: null, wetness: 0, fog: 'fog', density: 8, fill: 'fog', gas: null, liquid: null, depth: 2, fade: 1, reach: 32, spline: 'road', overlay: false });
+export const WORLD_BRUSH_START: WorldBrushState = Object.freeze({ sculpt: 'add', shape: 'sphere', soft: true, material: null, wetness: 0, fog: 'fog', density: 8, fill: 'fog', gas: null, liquid: null, depth: 2, fade: 1, reach: 32, boxHeight: 4, spline: 'road', overlay: false });
 
 export const SCULPT_TOOLS = [
   { id: 'add', label: 'Add', glyph: 'raise', key: 'A', hint: 'Drag over the ground to add the picked material in front of it (hold Ctrl to dig instead).' },
@@ -74,6 +77,7 @@ export const FILL_TOOLS = [
   { id: 'fog', label: 'Fog', glyph: 'fill', key: 'G', hint: 'Click in a hollow and drag up or down to set the level: the picked fog fills the open space joined to that point, up to the level.' },
   { id: 'drain', label: 'Drain', glyph: 'erase', key: 'R', hint: 'Click and drag the level as for a fill: fog and water under the level, joined to that point, are taken out.' },
   { id: 'water', label: 'Water', glyph: 'drop', key: 'L', hint: 'Click in a basin and drag the level: a water body is made there, which fills the basin and fills it again when the ground changes.' },
+  { id: 'fogBody', label: 'Fog body', glyph: 'box', key: 'B', hint: 'Drag on the ground to lay a box of fog, its height set here: a fog body is made there, which fills the open cells in its box, thinning toward its sides and top, and fills them again when the ground changes. Any width.' },
 ] as const;
 
 export const SPLINE_TOOLS = [
@@ -115,7 +119,7 @@ export interface WorldBrushArming {
   /** A fill has the tool in place of the brush (the Fill rail, the spline entry). */
   /** The rules probe has the tool in place of the brush (the Rules rail): the pointer reads, nothing is written. */
   readonly probe?: boolean;
-  readonly fill?: { readonly kind: VoxelFillKind; readonly material: number | null; readonly depthM: number; readonly reachM: number; readonly fadeM: number; readonly sceneId: string | null; readonly spline?: SplineStartVoxels | null };
+  readonly fill?: { readonly kind: VoxelFillKind; readonly material: number | null; readonly depthM: number; readonly reachM: number; readonly fadeM: number; readonly sceneId: string | null; readonly spline?: SplineStartVoxels | null; readonly heightM?: number; readonly density?: number };
 }
 
 /**
@@ -138,7 +142,8 @@ export function paintsFog(s: WorldBrushState, palettes: Pick<WorldPalettes, 'pai
  * picked material and wetness and no role, so each cell keeps its own; with
  * a gas picked, the fog brush (the gas, dry, at the density, with the
  * brush's soft rim). Fill: fog (the picked gas), a drain or a water body (the
- * picked liquid) at the depth, reach and fade set. Splines: a road or path
+ * picked liquid) at the depth, reach and fade set, or a fog body (the picked
+ * gas at the fog brush's density, the fade and a height). Splines: a road or path
  * of the picked ground material, a river of the picked liquid. Rules: the
  * probe, which writes nothing. `sceneId`:
  * the scene a made object goes into.
@@ -151,6 +156,7 @@ export function worldBrushArming(rail: WorldRail, s: WorldBrushState, palettes: 
     const base = { kind: 'fog' as const, shape: s.shape, soft: false, voxel: null, uses: WORLD_BRUSH_USES[rail] };
     const fill = { depthM: Math.max(0, s.depth), reachM: Math.max(1, s.reach), fadeM: Math.max(0, s.fade), sceneId };
     if (rail === 'spline') return { ...base, fill: { ...fill, kind: 'spline', material: null, spline: splineStartVoxels(s.spline, pickedEntry(palettes.solid, s.material)?.id ?? null, liquid?.id ?? null) } };
+    if (s.fill === 'fogBody') return { ...base, fill: { ...fill, kind: 'fogBody', material: gas?.id ?? null, heightM: Math.max(VOXEL_SIZE_M, s.boxHeight), density: fogDensity(s.density) } };
     return { ...base, fill: { ...fill, kind: s.fill, material: s.fill === 'fog' ? (gas?.id ?? null) : s.fill === 'water' ? (liquid?.id ?? null) : null } };
   }
   if (rail === 'paint') {

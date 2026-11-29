@@ -30,6 +30,7 @@
 import { isPlainObject } from '@thirdlight/shared';
 import { MATERIAL_ID_MAX, VOXEL_WORLD_NAME_RE } from '@thirdlight/voxel';
 import type { ModelErrorV2 } from './errors';
+import { sceneObjectsWith } from './scene-objects';
 
 export interface WaterBodyComponent {
   /** The voxel world it fills (a `voxelWorld` object of its scene names it). */
@@ -83,22 +84,9 @@ export interface SceneWaterBody {
 
 /** Every water body object of the scenes (as stored), in scene and entity order. */
 export function sceneWaterBodies(scenes: readonly unknown[]): SceneWaterBody[] {
-  const out: SceneWaterBody[] = [];
-  // A scene given twice (the project's read names its main scene among its scenes too) is read once.
-  const seen = new Set<string>();
-  for (const sc of scenes) {
-    const entities = (sc as { entities?: unknown } | null)?.entities;
-    if (!Array.isArray(entities)) continue;
-    const sceneId = typeof (sc as { sceneId?: unknown }).sceneId === 'string' ? (sc as { sceneId: string }).sceneId : null;
-    if (sceneId !== null && seen.has(sceneId)) continue;
-    if (sceneId !== null) seen.add(sceneId);
-    for (const e of entities as Array<{ id?: unknown; components?: Record<string, unknown> } | null>) {
-      const b = e?.components?.['waterBody'] as Partial<WaterBodyComponent> | undefined;
-      if (b === undefined || typeof e?.id !== 'string' || typeof b.world !== 'string' || typeof b.level !== 'number' || typeof b.material !== 'number') continue;
-      const p = (e.components?.['transform'] as { position?: unknown } | undefined)?.position;
-      const seed = Array.isArray(p) && p.length >= 3 && p.slice(0, 3).every((v) => typeof v === 'number') ? ([p[0], p[1], p[2]] as [number, number, number]) : null;
-      out.push({ sceneId, entityId: e.id, body: { world: b.world, level: b.level, material: b.material, reach: typeof b.reach === 'number' ? b.reach : WATER_BODY_REACH_DEFAULT_M }, seed });
-    }
-  }
-  return out;
+  return sceneObjectsWith(scenes, 'waterBody').flatMap(({ sceneId, entityId, value, position }) => {
+    const b = (value ?? {}) as Partial<WaterBodyComponent>;
+    if (typeof b.world !== 'string' || typeof b.level !== 'number' || typeof b.material !== 'number') return [];
+    return [{ sceneId, entityId, body: { world: b.world, level: b.level, material: b.material, reach: typeof b.reach === 'number' ? b.reach : WATER_BODY_REACH_DEFAULT_M }, seed: position }];
+  });
 }

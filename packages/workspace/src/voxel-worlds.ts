@@ -42,7 +42,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { REQUEST_ID_RE } from '@thirdlight/project-model/request-id';
-import { sceneStructures, sceneWaterBodies, structureDefinitionOf, structurePlacements, voxelWorldBakeLevel, voxelWorldBakeLevels, type SceneWaterBody } from '@thirdlight/project-model';
+import { sceneFogBodies, sceneStructures, sceneWaterBodies, structureDefinitionOf, structurePlacements, voxelWorldBakeLevel, voxelWorldBakeLevels, type SceneFogBody, type SceneWaterBody } from '@thirdlight/project-model';
 import {
   canonicalEditCommand,
   editBounds,
@@ -85,10 +85,11 @@ import { farFineComplete, farFinePending, farFineProgress, rebakeFarFine, startF
 import { FarFollow } from './voxel-far-follow';
 import { inProcessFarJobs, type FarCacheJobs } from './voxel-far-jobs';
 import { gridBoxInWorld, WaterBodies, type WaterBodyReport, type WaterChange, type WaterWorld } from './voxel-water';
+import { followFog, rewriteFog, type FogChange, type FogWrites } from './voxel-fog';
 import { applySplineChanges, listedSplineRecords, readSplineRecord, splineRecordFile, SPLINE_RECORDS_FOLDER, type HeldRecord, type SplineChange, type SplineChangeReport } from './voxel-spline-writes';
 
 import { gridFolder, liftManifest, manifestBytes, parseVoxelWorldManifest, worldOptions, VOXEL_WORLD_MANIFEST, VOXEL_WORLDS_FOLDER, type VoxelWorldManifest } from './voxel-world-manifest';
-import { fileStamp, isFarLevel, NO_CELLS, refuse, splineReportAt, strokeRecords, waitAtMost, worldKey, type FarBuild, type FarRebuilt, type FineBake, type HistoryEntry, type OpenWorld, type RegionFileAnswer, type ShippedWorldFiles, type StructureGridReport, type VoxelCommandApplied, type VoxelCommandResult, type VoxelFarInfo, type VoxelFineBake, type VoxelStepDirection, type VoxelWaterAnswer, type VoxelWorldError, type VoxelWorldInfo, type VoxelWorldsOptions, type WorldState, SPLINE_WRITE_OP, STRUCTURE_WRITE_OP, WATER_WRITE_OP } from './voxel-world-answers';
+import { fileStamp, isFarLevel, NO_CELLS, refuse, splineReportAt, strokeRecords, waitAtMost, worldKey, type FarBuild, type FarRebuilt, type FineBake, type HistoryEntry, type OpenWorld, type RegionFileAnswer, type ShippedWorldFiles, type StructureGridReport, type VoxelCommandApplied, type VoxelCommandResult, type VoxelFarInfo, type VoxelFineBake, type VoxelStepDirection, type VoxelWaterAnswer, type VoxelWorldError, type VoxelWorldInfo, type VoxelWorldsOptions, type WorldState, FOG_WRITE_OP, SPLINE_WRITE_OP, STRUCTURE_WRITE_OP, WATER_WRITE_OP } from './voxel-world-answers';
 import { writeKitTestScene } from './voxel-kit-scene-write';
 
 export * from './voxel-world-manifest';
@@ -98,6 +99,16 @@ export * from './voxel-world-answers';
 const ANSWERS_KEPT = 256;
 /** Refusals of a step that mean the world no longer holds its strokes. */
 const STROKES_LOST = new Set(['world_changed', 'world_not_found', 'world_unreadable', 'project_not_found']);
+
+/** A stroke's media side (the water it followed, if any) with the fog that followed it: one box, the parts of both, their chunks. */
+function mediaSide(water: VoxelWaterAnswer | undefined, fog: FogWrites): VoxelWaterAnswer {
+  const fb = fog.box ?? NO_CELLS;
+  if (water === undefined) return { box: fb, parts: fog.parts, chunks: fog.chunks, ms: fog.ms };
+  const wb = water.box;
+  const box = fb.maxX < fb.minX ? wb : wb.maxX < wb.minX ? fb : { minX: Math.min(wb.minX, fb.minX), minY: Math.min(wb.minY, fb.minY), minZ: Math.min(wb.minZ, fb.minZ), maxX: Math.max(wb.maxX, fb.maxX), maxY: Math.max(wb.maxY, fb.maxY), maxZ: Math.max(wb.maxZ, fb.maxZ) };
+  const chunks = [...new Map([...water.chunks, ...fog.chunks].map((c) => [c.join(','), c])).values()];
+  return { ...water, box, parts: water.parts | fog.parts, chunks, ms: (water.ms ?? 0) + fog.ms };
+}
 
 /**
  * The voxel worlds of every project this process serves, opened on first
@@ -788,6 +799,19 @@ export class VoxelWorlds {
   }
 
   /**
+   * A command's fog as one stroke of the world (voxel-fog.ts): the bodies it made, changed, moved or deleted
+   * (`changes`, as the scenes held them before and hold them now) written again over the boxes they left and
+   * stand in, and every body's box where `boxes` (the world cells the command's structures, splines and water
+   * wrote) meet it. `no_change` when no cell changes.
+   */
+  async writeFog(projectId: string, world: string, changes: readonly FogChange[], boxes: readonly CellBox[], requestId: string | null): Promise<VoxelCommandResult> {
+    if (changes.length === 0 && boxes.length === 0) return refuse('no_change', 'validation', 'no fog to write');
+    const w = await this.load(projectId, world);
+    if ('ok' in w) return w;
+    return this.queued(w, () => this.apply(w, FOG_WRITE_OP, { changes, boxes }, requestId));
+  }
+
+  /**
    * The next free structure grid id of a world, given out once: one above every id the world's manifest lists, the
    * project's structure objects name, a command made in this process and this process gave out before. So an id is
    * never given again while this backend runs, which is as long as an undo can bring back a deleted structure (the
@@ -885,7 +909,7 @@ export class VoxelWorlds {
     return refuse('world_changed', 'conflict', `voxel world ${w.name} changed on disk outside this backend (${shown}); reloaded at revision ${w.manifest.revision}, undo history cleared: read the world again, then send the edit again`);
   }
 
-  private async apply(w: OpenWorld, op: VoxelWorldOp | VoxelStepDirection | typeof STRUCTURE_WRITE_OP | typeof SPLINE_WRITE_OP | typeof WATER_WRITE_OP, a: Record<string, unknown>, requestId: string | null, expectedRevision?: number, stroke?: number): Promise<VoxelCommandResult> {
+  private async apply(w: OpenWorld, op: VoxelWorldOp | VoxelStepDirection | typeof STRUCTURE_WRITE_OP | typeof SPLINE_WRITE_OP | typeof WATER_WRITE_OP | typeof FOG_WRITE_OP, a: Record<string, unknown>, requestId: string | null, expectedRevision?: number, stroke?: number): Promise<VoxelCommandResult> {
     if (requestId !== null) {
       const seen = w.answers.get(requestId);
       if (seen !== undefined) return { ...seen, duplicated: true };
@@ -948,6 +972,16 @@ export class VoxelWorlds {
           for (const sw of followed.materialSwaps) if (!materialSwaps.includes(sw)) materialSwaps = [...materialSwaps, sw].sort((x, y) => x - y);
           water = { box: followed.box ?? NO_CELLS, parts: followed.parts, chunks: followed.chunks, bodies: followed.bodies, ms: followed.ms };
         }
+        // Then the fog bodies whose boxes the stroke or its water met: last, over what the ground and water left.
+        const fogs = this.fogBodies(w);
+        const fogReached = fogs.length === 0 ? [] : [...(cmd.grid === WORLD_GRID_ID ? [box] : this.gridEditBoxes(w, cmd.grid, out.chunks)), ...(followed?.box != null ? [followed.box] : [])];
+        const fogged = fogReached.length === 0 ? null : followFog(await this.waterWorld(w), fogs, fogReached);
+        if (fogged !== null) {
+          record = [...fogged.record, ...record];
+          cells += fogged.cells;
+          for (const sw of fogged.materialSwaps) if (!materialSwaps.includes(sw)) materialSwaps = [...materialSwaps, sw].sort((x, y) => x - y);
+          water = mediaSide(water, fogged);
+        }
       } catch (e) {
         if (e instanceof EditCommandError) return refuse('invalid_args', 'validation', e.message, `/args/command${e.path}`);
         if (e instanceof EditRefused) {
@@ -1006,6 +1040,14 @@ export class VoxelWorlds {
       parts = made.parts;
       materialSwaps = made.materialSwaps;
       water = { box, parts, chunks: made.chunks, bodies: made.bodies, ms: made.ms };
+    } else if (op === FOG_WRITE_OP) {
+      const made = rewriteFog(await this.waterWorld(w), w.name, a.changes as readonly FogChange[], this.fogBodies(w), a.boxes as readonly CellBox[]);
+      if (made === null) return refuse('no_change', 'validation', 'the fog bodies already hold this fog: nothing to write');
+      record = made.record;
+      cells = made.cells;
+      box = made.box ?? NO_CELLS;
+      parts = made.parts;
+      materialSwaps = made.materialSwaps;
     } else {
       const top = from[from.length - 1];
       if (top === undefined || top.stroke !== stroke) return refuse('history_gone', 'conflict', `voxel world ${w.name} holds no stroke ${stroke} to ${op} (the world was read again since, or the stroke was stepped by another command)`);
@@ -1163,6 +1205,11 @@ export class VoxelWorlds {
   /** The world's water bodies as the project's scenes hold them now (placed ones only: a seed is a place). */
   private waterBodies(w: OpenWorld): SceneWaterBody[] {
     return this.opts.scenes === undefined ? [] : sceneWaterBodies(this.opts.scenes(w.projectId)).filter((b) => b.body.world === w.name && b.seed !== null);
+  }
+
+  /** The world's fog bodies as the project's scenes hold them now (placed ones only: their position is their box's place). */
+  private fogBodies(w: OpenWorld): SceneFogBody[] {
+    return this.opts.scenes === undefined ? [] : sceneFogBodies(this.opts.scenes(w.projectId)).filter((b) => b.body.world === w.name && b.at !== null);
   }
 
   /** The world as its water reads it: its grid and its placed structure grids, loaded whole (they are small). */

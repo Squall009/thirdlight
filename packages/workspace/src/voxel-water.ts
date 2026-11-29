@@ -185,13 +185,18 @@ function worldCells(rw: RegionWorld): CellBox | null {
   return b;
 }
 
+/** Every cell: what a reader not held to the listed regions checks against (the world's bounds are checked beside it). */
+const WHOLE_WORLD: CellBox = Object.freeze({ minX: -Infinity, minY: -Infinity, minZ: -Infinity, maxX: Infinity, maxY: Infinity, maxZ: Infinity });
+
 /**
  * The world as the fill reads it: the world grid's cells within its listed
  * regions (each region file loaded when the walk first reaches it; a cell
  * past them, past the world's bounds or of a damaged chunk is outside),
- * closed where a structure's cell over it stops light.
+ * closed where a structure's cell over it stops light. `listedOnly` false
+ * (a fog body's box, which no fill walks out of) reads past the listed
+ * regions too, as air, to the world's bounds.
  */
-export function waterFillWorld(w: WaterWorld): FillWorld {
+export function waterFillWorld(w: WaterWorld, listedOnly = true): FillWorld {
   const rw = w.world;
   const grid = rw.opts.grid;
   const s = grid.shift;
@@ -202,7 +207,7 @@ export function waterFillWorld(w: WaterWorld): FillWorld {
     return cells === null ? [] : [{ frame: new GridFrame(g.place), store: g.world.store, box: gridBoxInWorld(cells, g.place) }];
   });
   const m = VOXEL_SIZE_M;
-  const known = worldCells(rw);
+  const known = listedOnly ? worldCells(rw) : WHOLE_WORLD;
   const value = (x: number, y: number, z: number): number => {
     if (known === null || x < known.minX || x > known.maxX || y < known.minY || y > known.maxY || z < known.minZ || z > known.maxZ || !cellInWorld(x, y, z)) return FILL_OUTSIDE;
     const key = chunkKeyOrNone(grid, x >> s, y >> s, z >> s);
@@ -226,8 +231,8 @@ export function waterFillWorld(w: WaterWorld): FillWorld {
   };
 }
 
-/** Collects one step's writes over its bodies. */
-class StepWrites {
+/** Collects one step's writes over its bodies (a fog body's writer collects its own the same way). */
+export class StepWrites {
   record: ChunkUndo[] = [];
   cells = 0;
   fields = 0;

@@ -3,14 +3,14 @@
  * (`canonicalEditCommand`, the project model's checks): a fog stroke is one brush command of the gas modes, and the
  * reach the panel states is the command's own bound.
  */
-import type { ModelErrorV2 } from '@thirdlight/project-model';
+import type { FogBodyComponent, ModelErrorV2 } from '@thirdlight/project-model';
 import { validateMaterialVoxel } from '@thirdlight/project-model/voxel-materials';
 import { canonicalEditCommand, chunkGrid, editChunks, EditRefused, SHAPE_FULL, VOXEL_ROLE, type BrushEdit, type FloodEdit } from '@thirdlight/voxel';
 import { describe, expect, it } from 'vitest';
 
 import { resetBrushStores } from './brush';
 import { brushCells, fogDensity, GAS_PALETTE_USES, LIQUID_PALETTE_USES, PAINT_PALETTE_USES, VOXEL_BRUSH_BOUNDS, voxelPalette, voxelStrokeCommand } from './voxel-brush';
-import { cellMiddleM, draggedLevelM, floodCommand, floodReachBoundM, leakMessage, metresPerPixel, seedCell, snapLevelM, splineCreate, splineStartVoxels, waterBodyCreate } from './voxel-fill';
+import { cellMiddleM, draggedLevelM, floodCommand, floodReachBoundM, leakMessage, metresPerPixel, seedCell, snapLevelM, splineCreate, splineStartVoxels, waterBodyCreate, fogBodyCreate, fogBodyFootprint } from './voxel-fill';
 import { densityPercent, gasOverlayShown, worldBrushStore, paletteTiles, paintsFog, starterMedium, WORLD_BRUSH_START, worldBrushArming, type WorldPalettes } from './world-mode';
 
 describe('a fill is one flood command', () => {
@@ -61,6 +61,17 @@ describe('water and splines are objects made by createEntity', () => {
     const args = waterBodyCreate({ sceneId: 'scene-main', world: 'yard', seed: [-10, -4, 6], levelM: -0.75, material: 30 });
     expect(args).toEqual({ sceneId: 'scene-main', parentId: null, kind: 'group', name: 'Water', transform: { position: [-4.75, -1.75, 3.25] }, components: { waterBody: { world: 'yard', level: -0.75, material: 30 } } });
     expect(waterBodyCreate({ sceneId: null, world: 'yard', seed: [0, 0, 0], levelM: 1, material: 3 })).not.toHaveProperty('sceneId');
+  });
+
+  it('a fog body: the footprint from the cell pressed to the cell released, both whole, on the lower end; a click lays nothing (how the backend reads it is in the HTTP test)', () => {
+    expect(fogBodyFootprint([2.25, 0, -3.75], [-6.25, 0, 10.25])).toEqual({ min: [-6.5, -4], max: [2.5, 10.5] });
+    // Ends in one cell's column: that one cell.
+    expect(fogBodyFootprint([0.25, 0, 0.25], [0.25, 1, 0.25])).toEqual({ min: [0, 0], max: [0.5, 0.5] });
+    const made = fogBodyCreate({ sceneId: 's', world: 'yard', from: [2.25, -1.5, -3.75], to: [-6.25, 0, 10.25], heightM: 4, material: 41, density: 7, fadeM: 2 })!;
+    expect(made).toEqual({ sceneId: 's', parentId: null, kind: 'group', name: 'Fog', transform: { position: [-2, -1.5, 3.25] }, components: { fogBody: { world: 'yard', size: [9, 4, 14.5], material: 41, density: 7, fade: 2 } } });
+    // A 240 m drag is one body: nothing bounds it but the world.
+    expect((fogBodyCreate({ sceneId: null, world: 'yard', from: [-120.25, 0, 0.25], to: [119.75, 0, 50.25], heightM: 3, material: 41, density: 7, fadeM: 0 })!['components'] as { fogBody: FogBodyComponent }).fogBody.size).toEqual([240.5, 3, 50.5]);
+    expect(fogBodyCreate({ sceneId: 's', world: 'yard', from: [0, 0, 0], to: [0.75, 2, 0.5], heightM: 4, material: 41, density: 7, fadeM: 2 })).toBeNull();
   });
 
   it('a spline from the drag\'s start to its end with its voxels preset; a click is no stretch; no material, no start', () => {
@@ -178,6 +189,8 @@ describe('the palettes and what each rail arms', () => {
     expect(worldBrushArming('fill', s, palettes, 'scene-main').fill).toEqual({ kind: 'fog', material: 41, depthM: 3, reachM: 20, fadeM: 0.5, sceneId: 'scene-main' });
     expect(worldBrushArming('fill', { ...s, fill: 'drain' }, palettes).fill).toMatchObject({ kind: 'drain', material: null, sceneId: null });
     expect(worldBrushArming('fill', { ...s, fill: 'water' }, palettes).fill).toMatchObject({ kind: 'water', material: 31 });
+    // A fog body: the picked gas, the fog brush's density, the fade and the box's height.
+    expect(worldBrushArming('fill', { ...s, fill: 'fogBody', density: 11, boxHeight: 6 }, palettes, 'scene-main').fill).toEqual({ kind: 'fogBody', material: 41, depthM: 3, reachM: 20, fadeM: 0.5, sceneId: 'scene-main', heightM: 6, density: 11 });
     // None picked: the group's first; an empty group: none.
     expect(worldBrushArming('fill', WORLD_BRUSH_START, palettes).fill?.material).toBe(41);
     expect(worldBrushArming('fill', WORLD_BRUSH_START, { ...palettes, gas: [] }).fill?.material).toBeNull();

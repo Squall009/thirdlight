@@ -160,8 +160,10 @@ export interface SplineReportAt extends Omit<SplineChangeReport, 'leftAlone' | '
 }
 /** A command's water (voxel-water.ts: bodies made, changed or deleted, and those round the structures it wrote), its own op on the world's line of strokes. */
 export const WATER_WRITE_OP = 'writeWater';
+/** A command's fog (voxel-fog.ts: bodies made, changed or deleted, and their boxes where the command's other writes met them), its own op on the world's line of strokes. */
+export const FOG_WRITE_OP = 'writeFog';
 
-/** The water a stroke wrote after its edit, in the same stroke: what a client derives again for it (the liquid part, round `box`), and each body's report. */
+/** The water and fog a stroke wrote after its edit, in the same stroke: what a client derives again for it (the liquid and gas parts, round `box`), and each water body's report. */
 export interface VoxelWaterAnswer {
   readonly box: Readonly<CellBox>;
   readonly parts: number;
@@ -169,6 +171,12 @@ export interface VoxelWaterAnswer {
   readonly bodies?: readonly WaterBodyReport[];
   /** Milliseconds the water took (inside `ms.apply`). */
   readonly ms?: number;
+}
+
+/** Whether the scene `sceneId` of `scenes` holds a `voxelWorld` object naming `world` (a body made from a record stands in the scene of its world). */
+export function sceneNamesWorld(scenes: readonly unknown[], sceneId: string | null, world: string): boolean {
+  const scene = scenes.find((s) => ((s as { sceneId?: string }).sceneId ?? null) === sceneId) as { entities?: Array<{ components?: { voxelWorld?: { world?: unknown } } }> } | undefined;
+  return (scene?.entities ?? []).some((e) => e.components?.voxelWorld?.world === world);
 }
 
 /** An empty cell box: a change of structure grids only touches no cell of the world grid. */
@@ -187,8 +195,8 @@ export interface StructureGridReport extends Omit<StructureChangeReport, 'misfit
 /** What an applied voxel command answers. */
 export interface VoxelCommandApplied {
   readonly ok: true;
-  /** The op applied: a forward op (a structure command's writes: {@link STRUCTURE_WRITE_OP}; its splines: {@link SPLINE_WRITE_OP}; its water: {@link WATER_WRITE_OP}), or `undo` / `redo` of one of the world's strokes ({@link VoxelWorlds.step}). */
-  readonly op: VoxelWorldOp | VoxelStepDirection | typeof STRUCTURE_WRITE_OP | typeof SPLINE_WRITE_OP | typeof WATER_WRITE_OP;
+  /** The op applied: a forward op (a structure command's writes: {@link STRUCTURE_WRITE_OP}; its splines: {@link SPLINE_WRITE_OP}; its water: {@link WATER_WRITE_OP}; its fog: {@link FOG_WRITE_OP}), or `undo` / `redo` of one of the world's strokes ({@link VoxelWorlds.step}). */
+  readonly op: VoxelWorldOp | VoxelStepDirection | typeof STRUCTURE_WRITE_OP | typeof SPLINE_WRITE_OP | typeof WATER_WRITE_OP | typeof FOG_WRITE_OP;
   readonly requestId: string | null;
   readonly world: string;
   /** The world's revision after the change. */
@@ -212,9 +220,10 @@ export interface VoxelCommandApplied {
   /** A spline command's writes, a spline each: cells put back, written, left alone (edited since), kept and misfits by the fit rule. */
   readonly splines?: readonly SplineReportAt[];
   /**
-   * The water bodies the stroke followed after its edit (absent: none met): the cells their liquid took or left,
-   * which feed the liquid part alone (`box` and `parts` above are the edit's own). A {@link WATER_WRITE_OP} step
-   * answers its bodies here too, its `box` and `parts` its own.
+   * The water and fog bodies the stroke followed after its edit (absent: none met): the cells their liquid or gas
+   * took or left, which feed the liquid and gas parts alone (`box` and `parts` above are the edit's own); `bodies`
+   * reports the water bodies. A {@link WATER_WRITE_OP} step answers its bodies here too, its `box` and `parts` its
+   * own.
    */
   readonly water?: VoxelWaterAnswer;
   /**
@@ -275,7 +284,7 @@ export interface HistoryEntry {
   readonly records?: ReadonlyArray<{ readonly entityId: string; readonly before: Uint8Array | null; readonly after: Uint8Array | null }>;
   /** A structure command's writes: the far field under its grids is the command's to build again (its objects may come or go with it). */
   readonly structural?: true;
-  /** The water a stroke wrote after its edit (answered again by its undo and redo). */
+  /** The water and fog a stroke wrote after its edit (answered again by its undo and redo). */
   readonly water?: { readonly box: Readonly<CellBox>; readonly parts: number; readonly chunks: ReadonlyArray<readonly [number, number, number]> };
 }
 

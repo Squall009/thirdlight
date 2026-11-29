@@ -501,6 +501,7 @@ const COMPONENT_BASES: Record<string, J[]> = {
   voxelStructure: [{ world: 'town_1', grid: 3, footprint: [{ id: 'main', points: [[0, 0], [16, 0], [16, 12], [0, 12]] }], storeys: 2, storeyHeight: 6, foundationDepth: 2, roof: { shape: 'gable', overhang: 1, axis: 'x' }, materials: { wall: 3, floor: 4, roof: 5, foundation: 6, stair: 7 }, openings: [{ id: 'door', polygon: 'main', edge: 0, storey: 0, at: 4, width: 2, height: 4, sill: 0, prop: 'door-oak' }], stairs: [{ id: 's1', polygon: 'main', from: 0, at: [2, 6], facing: '+x' }], generator: 1 }],
   voxelPortal: [{ open: false, stops: { light: true, sight: true, walk: true } }, { open: true, stops: { light: false, sight: false, walk: true } }],
   waterBody: [{ world: 'town_1', level: 12.5, material: 40, reach: 256 }],
+  fogBody: [{ world: 'town_1', size: [40, 6, 30], material: 41, density: 8, fade: 2 }, { world: 'town_1', size: [0.5, 0.5, 0.5], material: 41, density: 15, fade: 0 }],
   vertexPaint: [{ meshes: [{ mesh: 'Body/Hull#0', vertices: 120, positions: 'a'.repeat(16), paint: 'b'.repeat(64) }], paths: [{ path: 'spline', side: 'top', origin: [-4, -8], size: [40, 16], paint: 'c'.repeat(64) }] }],
   decal: [{ size: [2, 1, 0.5], mode: 'clipped', material: 'mat-a', opacity: { albedo: 0.5, normal: 1, roughness: 0, metalness: 0.2, occlusion: 0.7, emission: 0.1 }, normalFade: 60, edgeFade: [0.1, 0.4], fadeDistance: 40, sortOrder: -3, layers: 6 }],
   architecture: [{ elements: [{ id: 'wall', kind: 'sweep', path: { points: [[0, 0, 0], [6, 0, 0]] }, profile: 'wall' }], profiles: { wall: { points: [[0, 0], [0, 3]], slots: ['lower_wall'] } }, overrides: [{ element: 'wall', segment: 0, model: { assetId: 'model-a' } }], chunkSize: 16, seed: 7, ao: { strength: 0.5, radius: 0.4 }, lodDistance: 30, castShadow: false, receiveShadow: false, baked: 'd'.repeat(64), layer: 'floor' , decalLayers: 1, kitId: 'town', seeThrough: false, furnishing: 'starter-furnishing' }],
@@ -1101,8 +1102,8 @@ describe('descriptor registry', () => {
     // a water body — its level and its handle, liquid and reach — about 1.6 KB; a spline's voxels — kind, material,
     // bed, shoulders, clear — about 1.5 KB; a voxel material's gas use and its look — colour, full density — about
     // 0.6 KB; a project's dressings — species, their placement and conditions — and a voxel material's dressing,
-    // about 4.1 KB)
-    expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(394_400);
+    // about 4.1 KB; a fog body — its box, gas, density and fade — about 2 KB)
+    expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(396_600);
     for (const c of DESCRIPTORS.components) expect(c.value.key).toBe(c.name);
   });
 

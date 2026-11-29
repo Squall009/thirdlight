@@ -43,6 +43,8 @@ import type { StructureChange } from './voxel-structure-writes';
 import type { VoxelCommandApplied, VoxelStepDirection, VoxelWorldError, VoxelWorlds } from './voxel-worlds';
 import { gridBoxInWorld, type WaterChange } from './voxel-water';
 import { scenesHoldVoxelSplines, writeSplineChanges } from './spline-commands';
+import { scenesHoldFogBodies, writeFogChanges } from './fog-commands';
+import { sceneNamesWorld } from './voxel-world-answers';
 
 /** The ops whose arguments can bring a structure into a scene. */
 const BRINGING_OPS: ReadonlySet<string> = new Set(['createEntity', 'createEntities', 'pasteEntities', 'setComponent']);
@@ -102,6 +104,16 @@ type Refusal = { ok: false; error: { code: string; cls: 'validation' | 'conflict
 
 const refusal = (code: string, cls: Refusal['error']['cls'], message: string, path?: string): Refusal => ({ ok: false, error: { code, cls, message, ...(path !== undefined ? { path } : {}) } });
 
+/** The world cells a command's structures, splines and water wrote, by world: where the fog bodies it left alone are written again. */
+function fogEdits(structures: ReadonlyMap<string, readonly CellBox[]>, splines: ReadonlyMap<string, readonly CellBox[]>, water: readonly VoxelCommandApplied[]): Map<string, CellBox[]> {
+  const out = new Map<string, CellBox[]>();
+  const add = (world: string, b: readonly CellBox[]): void => void (out.get(world) ?? out.set(world, []).get(world)!).push(...b);
+  for (const [world, b] of structures) add(world, b);
+  for (const [world, b] of splines) add(world, b);
+  for (const r of water) if (r.box.maxX >= r.box.minX) add(r.world, [r.box]);
+  return out;
+}
+
 export class StructureCommands {
   /** Per project and world, the world chunks each grid was last seen over (what the far field builds again when it goes or moves). */
   private readonly farSeen = new Map<string, Map<number, Array<readonly [number, number, number]>>>();
@@ -127,9 +139,9 @@ export class StructureCommands {
   /** Whether a project envelope can change structures or water bodies (else it runs as any command). */
   touches(projectId: string, env: Record<string, unknown>): boolean {
     const args = BRINGING_OPS.has(String(env.op)) ? JSON.stringify(env.args ?? null) : '';
-    if (args.includes('"voxelStructure"') || args.includes('"waterBody"') || args.includes('"voxels"')) return true;
+    if (args.includes('"voxelStructure"') || args.includes('"waterBody"') || args.includes('"fogBody"') || args.includes('"voxels"')) return true;
     const scenes = this.scenes(projectId);
-    return sceneStructures(scenes).length > 0 || sceneWaterBodies(scenes).length > 0 || scenesHoldVoxelSplines(scenes);
+    return sceneStructures(scenes).length > 0 || sceneWaterBodies(scenes).length > 0 || scenesHoldVoxelSplines(scenes) || scenesHoldFogBodies(scenes);
   }
 
   /**
@@ -151,16 +163,19 @@ export class StructureCommands {
       const written = await this.writeChanges(projectId, held, after, prepared.copies, result.requestId);
       // Ground, then buildings, then the splines' roads and rivers, then water: the bodies the command changed, and those round what it wrote.
       const splined = written.ok ? await writeSplineChanges(this.worlds, projectId, before, scenesAfter) : null;
-      const wet = written.ok && splined?.ok === true ? await this.writeWater(projectId, before, scenesAfter, held, after, splined.boxes) : null;
-      if (!written.ok || (splined !== null && !splined.ok) || (wet !== null && !wet.ok)) {
-        const made = [...(written.ok ? written.voxels : []), ...(splined?.ok === true ? splined.voxels : [])];
+      const moved = this.movedStructureBoxes(held, after);
+      const wet = written.ok && splined?.ok === true ? await this.writeWater(projectId, before, scenesAfter, moved, splined.boxes) : null;
+      // Then fog: the bodies the command changed, and their boxes where the structures, splines and water it wrote meet them.
+      const fogged = wet?.ok === true && splined?.ok === true ? await writeFogChanges(this.worlds, projectId, before, scenesAfter, fogEdits(moved, splined.boxes, wet.voxels)) : null;
+      if (!written.ok || (splined !== null && !splined.ok) || (wet !== null && !wet.ok) || (fogged !== null && !fogged.ok)) {
+        const made = [...(written.ok ? written.voxels : []), ...(splined?.ok === true ? splined.voxels : []), ...(wet?.ok === true ? wet.voxels : [])];
         for (const done of made.reverse()) await this.worlds.step(projectId, done.world, 'undo', done.stroke, null);
         const undone = this.service.runCommand({ op: 'undo', projectId, requestId: `req-${randomBytes(16).toString('hex')}`, expectedRevision: result.revision, args: {} });
         this.service.dropRedoTail(projectId);
-        const error = !written.ok ? written.error : splined !== null && !splined.ok ? splined.error : (wet as { ok: false; error: VoxelWorldError }).error;
+        const error = !written.ok ? written.error : splined !== null && !splined.ok ? splined.error : wet !== null && !wet.ok ? wet.error : (fogged as { ok: false; error: VoxelWorldError }).error;
         return { result: { ok: false, op: result.op, projectId, requestId: result.requestId, error } as MutationResult, voxels: [], strokes: [], far: [], rolledBack: [result, undone] };
       }
-      const voxels = [...written.voxels, ...(splined?.ok === true ? splined.voxels : []), ...(wet?.ok === true ? wet.voxels : [])];
+      const voxels = [...written.voxels, ...(splined?.ok === true ? splined.voxels : []), ...(wet?.ok === true ? wet.voxels : []), ...(fogged?.ok === true ? fogged.voxels : [])];
       const far = await this.followFar(projectId, held, after);
       return { result, voxels, strokes: voxels.map((v) => ({ world: v.world, stroke: v.stroke })), far };
     });
@@ -362,7 +377,7 @@ export class StructureCommands {
    * the bodies round the structures it made, changed, moved or deleted (their world cells before and after). A body
    * whose scene holds no `voxelWorld` object naming its world is refused, as a structure is.
    */
-  private async writeWater(projectId: string, scenesBefore: readonly unknown[], scenes: readonly unknown[], before: ReadonlyMap<string, Held>, after: ReadonlyMap<string, Held>, splines: ReadonlyMap<string, CellBox[]>): Promise<{ ok: true; voxels: VoxelCommandApplied[] } | { ok: false; error: VoxelWorldError }> {
+  private async writeWater(projectId: string, scenesBefore: readonly unknown[], scenes: readonly unknown[], structures: ReadonlyMap<string, readonly CellBox[]>, splines: ReadonlyMap<string, CellBox[]>): Promise<{ ok: true; voxels: VoxelCommandApplied[] } | { ok: false; error: VoxelWorldError }> {
     const was = new Map(sceneWaterBodies(scenesBefore).map((b) => [b.entityId, b]));
     const now = new Map(sceneWaterBodies(scenes).map((b) => [b.entityId, b]));
     const same = (a: SceneWaterBody, b: SceneWaterBody): boolean => JSON.stringify([a.body, a.seed]) === JSON.stringify([b.body, b.seed]);
@@ -373,31 +388,13 @@ export class StructureCommands {
       const b = now.get(id) ?? null;
       if (a !== null && b !== null && same(a, b)) continue;
       if (b !== null) {
-        const scene = scenes.find((s) => ((s as { sceneId?: string }).sceneId ?? null) === b.sceneId) as { entities?: Array<{ components?: { voxelWorld?: { world?: unknown } } }> } | undefined;
-        if (!(scene?.entities ?? []).some((e) => e.components?.voxelWorld?.world === b.body.world)) {
+        if (!sceneNamesWorld(scenes, b.sceneId, b.body.world)) {
           return { ok: false, error: { code: 'reference_missing', cls: 'validation', message: `water body ${b.entityId} names voxel world "${b.body.world}", which no voxelWorld object of its scene names: a body stands in the scene of its world`, path: '/components/waterBody/world' } };
         }
       }
       for (const world of new Set([a?.body.world, b?.body.world].filter((x): x is string => x !== undefined))) add(world, { before: a, after: b });
     }
-    // The world cells under every structure the command wrote or moved, where it stood and where it stands.
-    const boxes = new Map<string, CellBox[]>();
-    const gen = this.worlds.generator;
-    for (const key of new Set([...before.keys(), ...after.keys()])) {
-      const x = before.get(key);
-      const y = after.get(key);
-      if (x !== undefined && y !== undefined && samePlace(x.place, y.place) && x.def === y.def) continue;
-      for (const h of [x, y]) {
-        if (h === undefined || h.place === null) continue;
-        let cells: CellBox;
-        try {
-          cells = gen.box(gen.canonical(structureDefinitionOf(h.component as unknown as Record<string, unknown>)));
-        } catch {
-          continue;
-        }
-        (boxes.get(h.component.world) ?? boxes.set(h.component.world, []).get(h.component.world)!).push(gridBoxInWorld(cells, h.place));
-      }
-    }
+    const boxes = new Map<string, CellBox[]>([...structures].map(([world, b]) => [world, [...b]]));
     // And the world cells the splines changed.
     for (const [world, b] of splines) (boxes.get(world) ?? boxes.set(world, []).get(world)!).push(...b);
     const voxels: VoxelCommandApplied[] = [];
@@ -416,6 +413,28 @@ export class StructureCommands {
       return { ok: false, error: r.error };
     }
     return { ok: true, voxels };
+  }
+
+  /** The world cells under every structure the command wrote or moved, where it stood and where it stands, by world. */
+  private movedStructureBoxes(before: ReadonlyMap<string, Held>, after: ReadonlyMap<string, Held>): Map<string, CellBox[]> {
+    const boxes = new Map<string, CellBox[]>();
+    const gen = this.worlds.generator;
+    for (const key of new Set([...before.keys(), ...after.keys()])) {
+      const x = before.get(key);
+      const y = after.get(key);
+      if (x !== undefined && y !== undefined && samePlace(x.place, y.place) && x.def === y.def) continue;
+      for (const h of [x, y]) {
+        if (h === undefined || h.place === null) continue;
+        let cells: CellBox;
+        try {
+          cells = gen.box(gen.canonical(structureDefinitionOf(h.component as unknown as Record<string, unknown>)));
+        } catch {
+          continue;
+        }
+        (boxes.get(h.component.world) ?? boxes.set(h.component.world, []).get(h.component.world)!).push(gridBoxInWorld(cells, h.place));
+      }
+    }
+    return boxes;
   }
 
   private async gridListed(projectId: string, world: string, grid: number): Promise<boolean> {

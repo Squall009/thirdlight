@@ -145,6 +145,7 @@ export {
   type VoxelStepDirection,
   STRUCTURE_WRITE_OP,
   WATER_WRITE_OP,
+  FOG_WRITE_OP,
   type StructureGridReport,
   type StructureMisfitAt,
   type VoxelWaterAnswer,

@@ -27,6 +27,7 @@ import { defaultMaterials, definitionOf, newStructure, NO_CONSTRUCTION_MATERIAL,
 import type { StructureArm } from '../../viewport/structure-tool';
 import type { ClientRef, SetNotice, ViewportRef } from './commands';
 import { useWaterTools, type WaterTools } from './useWaterTools';
+import { useFogBodyTools, type FogBodyTools } from './useFogBodyTools';
 import { useSplineVoxelTools, type SplineVoxelTools } from './useSplineVoxelTools';
 
 /** A grid as the world's route answers it (what the mode reads). */
@@ -74,6 +75,8 @@ export interface StructureTools {
   setGlass(propId: string, glass: boolean): Promise<void>;
   /** The water bodies' section and reports (the same voxel materials and world routes). */
   readonly water: WaterTools;
+  /** The fog bodies' section (the same voxel materials). */
+  readonly fog: FogBodyTools;
   /** Splines that write voxels: their Inspector section's commands and the backend's reports. */
   readonly splines: SplineVoxelTools;
 }
@@ -313,6 +316,7 @@ export function useStructureTools(deps: Deps): StructureTools {
 
   const water = useWaterTools({ clientRef, viewportRef, materials, entities: deps.entities });
   const splines = useSplineVoxelTools({ clientRef, viewportRef, materials, entities: deps.entities });
+  const fog = useFogBodyTools({ clientRef, materials });
 
-  return { startCreate, arm, materials, define, regenerateAll, grids, refresh, readout, refusal, creating, picked, pick, opening, selectOpening, propAssets, setProp, setGlass, entities: deps.entities, water, splines };
+  return { startCreate, arm, materials, define, regenerateAll, grids, refresh, readout, refusal, creating, picked, pick, opening, selectOpening, propAssets, setProp, setGlass, entities: deps.entities, water, fog, splines };
 }

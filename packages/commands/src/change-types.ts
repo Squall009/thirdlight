@@ -89,7 +89,9 @@ export type V3OwnedComponent =
   /** v4 scenes only: open or shut state of a prop standing in an opening of a voxel structure. */
   | 'voxelPortal'
   /** v4 scenes only: a lake's definition, its liquid voxels written by the backend. */
-  | 'waterBody';
+  | 'waterBody'
+  /** v4 scenes only: a box of fog's definition, its gas voxels written by the backend. */
+  | 'fogBody';
 
 /** Every `setComponent`-owned component (the base five plus the six v3 ones). */
 export type OwnedComponent =

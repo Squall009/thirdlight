@@ -16,6 +16,10 @@
  *   is made or the tool is put down; nothing was written.
  * - **A spline**: the press is its first point, the drag's end its second;
  *   the release makes the object and hands it to the spline's own handles.
+ * - **A fog body**: the press is a corner of its footprint, the drag's end
+ *   the other; the box is drawn as it will stand (on the lower of the two
+ *   ends, the panel's height); the release is one `createEntity` of the
+ *   `fogBody` object, and the mode stays.
  *
  * Esc drops a gesture in flight; nothing is sent.
  *
@@ -26,7 +30,7 @@ import { VOXEL_SIZE_M } from '@thirdlight/voxel';
 
 import { heightRingLines, SCENE_HEIGHT_RING_M } from '../session/handles';
 import { surfaceHeightCells } from '../session/voxel-brush';
-import { cellMiddleM, draggedLevelM, FILL_LEVEL_STEP_M, floodCommand, leakMessage, metresPerPixel, seedCell, snapLevelM, splineCreate, waterBodyCreate, type FloodLeak, type SplineStartVoxels, type VoxelFillKind } from '../session/voxel-fill';
+import { cellMiddleM, draggedLevelM, FILL_LEVEL_STEP_M, floodCommand, fogBodyCreate, fogBodyFootprint, leakMessage, metresPerPixel, seedCell, snapLevelM, splineCreate, waterBodyCreate, type FloodLeak, type SplineStartVoxels, type VoxelFillKind } from '../session/voxel-fill';
 import type { ScenePickHit } from '../voxel-world/scene-voxels-wire';
 import { tokenColour } from './brush-cursor';
 import { WaterLeakMarkers } from './water-leaks';
@@ -46,6 +50,9 @@ export interface VoxelFillArm {
   readonly sceneId: string | null;
   /** A spline's `voxels` section as it starts (null: no material for it). */
   readonly spline?: SplineStartVoxels | null;
+  /** A fog body's height (metres) and density (1–15); its fade is `fadeM`. */
+  readonly heightM?: number;
+  readonly density?: number;
 }
 
 /** A command's answer as the gesture reads it. */
@@ -60,8 +67,8 @@ export interface VoxelFillCallbacks {
   readout(text: string | null): void;
   /** A gesture ended at this depth over its surface: the next click starts there. */
   depth?(m: number): void;
-  /** An object was made: a water body (the mode stays), a spline (handed to its own handles). */
-  made?(what: 'water' | 'spline', entityId: string): void;
+  /** An object was made: a water body or a fog body (the mode stays), a spline (handed to its own handles). */
+  made?(what: 'water' | 'fogBody' | 'spline', entityId: string): void;
 }
 
 export interface VoxelFillHost {
@@ -80,7 +87,7 @@ interface Gesture {
   readonly perPixelM: number;
   readonly startLevelM: number;
   levelM: number;
-  /** A spline: where the drag is now (metres). */
+  /** A spline or a fog body: where the drag is now (metres). */
   to: [number, number, number];
 }
 
@@ -89,7 +96,10 @@ const ORDER = 22;
 /** Who the flood's leak marks belong to (the markers name an object for a water body's). */
 const FLOOD_MARKS = 'flood';
 
-const WHAT: Readonly<Record<VoxelFillKind, string>> = Object.freeze({ fog: 'The fog', drain: 'The drain', water: 'The water', spline: 'The spline' });
+const WHAT: Readonly<Record<VoxelFillKind, string>> = Object.freeze({ fog: 'The fog', drain: 'The drain', water: 'The water', fogBody: 'The fog body', spline: 'The spline' });
+
+/** Whether a gesture lays something by a drag (its end follows the pointer's pick) rather than a level. */
+const dragged = (k: VoxelFillKind): boolean => k === 'spline' || k === 'fogBody';
 
 /** The surface a hit shows, metres in the grid: ground met from above at the height its fill gives, else the seed cell's floor. */
 export function hitSurfaceM(h: Pick<ScenePickHit, 'cell' | 'normal' | 'record'>): [number, number, number] {
@@ -97,6 +107,21 @@ export function hitSurfaceM(h: Pick<ScenePickHit, 'cell' | 'normal' | 'record'>)
   const mid = cellMiddleM(seed);
   const y = h.normal[1] > 0 ? surfaceHeightCells(h.cell, h.record) * VOXEL_SIZE_M : seed[1] * VOXEL_SIZE_M;
   return [mid[0], y, mid[2]];
+}
+
+/** The twelve edges of the box a fog body's drag from `from` to `to` lays (its footprint, standing on the lower end, `heightM` high), as line pairs. */
+export function boxLines(from: readonly [number, number, number], to: readonly [number, number, number], heightM: number): number[] {
+  const f = fogBodyFootprint(from, to);
+  const y0 = Math.min(from[1], to[1]);
+  const y1 = y0 + Math.max(VOXEL_SIZE_M, heightM);
+  const c: Array<[number, number]> = [[f.min[0], f.min[1]], [f.max[0], f.min[1]], [f.max[0], f.max[1]], [f.min[0], f.max[1]]];
+  const out: number[] = [];
+  for (let i = 0; i < 4; i++) {
+    const [x, z] = c[i]!;
+    const [nx, nz] = c[(i + 1) % 4]!;
+    out.push(x, y0, z, nx, y0, nz, x, y1, z, nx, y1, nz, x, y0, z, x, y1, z);
+  }
+  return out;
 }
 
 export class VoxelFillGesture {
@@ -133,7 +158,7 @@ export class VoxelFillGesture {
   /** A press on a cell of the armed grid: the gesture begins there ('consume': refused in words, nothing begins). */
   press(a: VoxelFillArm, h: ScenePickHit, e: PointerEvent): 'capture' | 'consume' {
     const cb = this.cb();
-    const why = a.kind === 'fog' && a.material === null ? 'Fog needs a gas material: pick one in the palette, or make one.' : a.kind === 'water' && a.material === null ? 'Water needs a liquid material: pick one in the palette, or make one.' : a.kind === 'spline' && (a.spline ?? null) === null ? 'No voxel material for it: a road or path takes a ground or construction material, a river a liquid.' : null;
+    const why = (a.kind === 'fog' || a.kind === 'fogBody') && a.material === null ? 'Fog needs a gas material: pick one in the palette, or make one.' : a.kind === 'water' && a.material === null ? 'Water needs a liquid material: pick one in the palette, or make one.' : a.kind === 'spline' && (a.spline ?? null) === null ? 'No voxel material for it: a road or path takes a ground or construction material, a river a liquid.' : null;
     if (why !== null) {
       cb.refused(why);
       return 'consume';
@@ -155,7 +180,7 @@ export class VoxelFillGesture {
   /** The pointer moved: the level follows it up and down the screen. */
   move(e: PointerEvent): void {
     const g = this.gesture;
-    if (g === null || g.kind === 'spline') return;
+    if (g === null || dragged(g.kind)) return;
     g.levelM = Math.max(snapLevelM(g.base[1]) + FILL_LEVEL_STEP_M, draggedLevelM(g.startLevelM, g.pressY - e.clientY, g.perPixelM));
     this.say();
   }
@@ -163,7 +188,7 @@ export class VoxelFillGesture {
   /** The cell under the pointer was picked (null: none of the grid's): a spline's drag ends there. */
   hover(h: ScenePickHit | null): void {
     const g = this.gesture;
-    if (g === null || g.kind !== 'spline' || h === null) return;
+    if (g === null || !dragged(g.kind) || h === null) return;
     g.to = hitSurfaceM(h);
     this.say();
   }
@@ -173,6 +198,10 @@ export class VoxelFillGesture {
     const cb = this.cb();
     if (g === null) return cb.readout(null);
     if (g.kind === 'spline') return cb.readout(`${Math.hypot(g.to[0] - g.base[0], g.to[2] - g.base[2]).toFixed(1)} m: release where the first stretch ends, Esc to drop`);
+    if (g.kind === 'fogBody') {
+      const f = fogBodyFootprint(g.base, g.to);
+      return cb.readout(`${(f.max[0] - f.min[0]).toFixed(1)} × ${(f.max[1] - f.min[1]).toFixed(1)} m: release at the box's far corner, Esc to drop`);
+    }
     cb.readout(`Level ${g.levelM.toFixed(2)} m (${(g.levelM - g.base[1]).toFixed(2)} m over the point): drag up or down, release to ${g.kind === 'drain' ? 'drain' : 'fill'}, Esc to drop`);
   }
 
@@ -201,6 +230,14 @@ export class VoxelFillGesture {
         this.last = { fill: g.kind, ok: false, refused: 'short' };
         return;
       }
+    } else if (g.kind === 'fogBody') {
+      op = 'createEntity';
+      args = fogBodyCreate({ sceneId: a.sceneId, world, from: g.base, to: g.to, heightM: a.heightM ?? 0, material: a.material!, density: a.density ?? 1, fadeM: a.fadeM });
+      if (args === null) {
+        cb.refused('Drag from one corner of the fog body to the other: a click alone lays nothing.');
+        this.last = { fill: g.kind, ok: false, refused: 'short' };
+        return;
+      }
     } else if (g.kind === 'water') {
       op = 'createEntity';
       args = waterBodyCreate({ sceneId: a.sceneId, world, seed: g.seed, levelM: g.levelM, material: a.material! });
@@ -208,7 +245,7 @@ export class VoxelFillGesture {
       op = 'editVoxels';
       args = { world, command: floodCommand({ grid, seed: g.seed, levelM: g.levelM, gas: g.kind === 'fog' ? a.material : null, reachM: a.reachM, fadeM: a.fadeM }) };
     }
-    if (g.kind !== 'spline') cb.depth?.(g.levelM - g.base[1]);
+    if (!dragged(g.kind)) cb.depth?.(g.levelM - g.base[1]);
     const entry: Record<string, unknown> = { fill: g.kind, seed: g.seed, level: g.levelM, ok: null };
     this.last = entry;
     void cb.send(op, args).then(
@@ -218,7 +255,7 @@ export class VoxelFillGesture {
           this.setLeaks([]);
           if (r.createdId !== undefined) {
             entry['created'] = r.createdId;
-            if (g.kind === 'water' || g.kind === 'spline') cb.made?.(g.kind, r.createdId);
+            if (g.kind === 'water' || g.kind === 'fogBody' || g.kind === 'spline') cb.made?.(g.kind, r.createdId);
           }
           return;
         }
@@ -257,6 +294,8 @@ export class VoxelFillGesture {
         const to = g?.to ?? base;
         pts.push(base[0], base[1], base[2], to[0], to[1], to[2]);
         for (const p of [base, to]) pts.push(p[0] - 0.5, p[1], p[2], p[0] + 0.5, p[1], p[2], p[0], p[1], p[2] - 0.5, p[0], p[1], p[2] + 0.5, p[0], p[1], p[2], p[0], p[1] + 1, p[2]);
+      } else if (a.kind === 'fogBody') {
+        pts.push(...boxLines(base, g?.to ?? base, a.heightM ?? 0));
       } else {
         const level = g?.levelM ?? this.levelFor(a, base);
         // The level ring of a water body's handle; its post stands at the point clicked, up the ring's middle to the
@@ -278,7 +317,7 @@ export class VoxelFillGesture {
   /** The gesture's state for the tool's published mark (tests read it). */
   mark(a: VoxelFillArm): Record<string, unknown> {
     const g = this.gesture;
-    return { kind: a.kind, gesture: g === null ? null : { seed: g.seed, level: g.levelM, ...(g.kind === 'spline' ? { to: g.to } : {}) }, ring: this.lines.visible, leaks: this.leaks.map((l) => l.at), last: this.last };
+    return { kind: a.kind, gesture: g === null ? null : { seed: g.seed, level: g.levelM, ...(dragged(g.kind) ? { to: g.to } : {}) }, ring: this.lines.visible, leaks: this.leaks.map((l) => l.at), last: this.last };
   }
 
   dispose(): void {
