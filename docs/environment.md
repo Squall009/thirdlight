@@ -30,7 +30,7 @@ The server the engine is built, tested and served on (checked 2026-10-30). The 2
   `node tools/voxel-bench/run.mjs slice-world --project-dir ~/thirdlight-staging-p45/projects/voxel-slice` (in a
   capped scope, before the backend opens it); the page is
   `http://127.0.0.1:4180/voxel-world.html?project=voxel-slice&world=slice&at=0,103,-32` (token from the editor).
-- `thirdlight-gate`: the detached unit `tools/gate.sh start phase` runs the phase run in, capped at 12 GB
+- `thirdlight-gate`: the detached unit `tools/gate.sh start phase` runs the phase run in, capped at 14 GB (12 until 2026-11-29, when the unit step outgrew it)
   (`TL_GATE_MEM`) and 1100 % CPU, 11 of the 16 threads (`TL_GATE_CPU`); `tools/gate.sh check` takes the same caps in a
   scope of its own and blocks. The boot check runs Chromium on the Iris Xe.
 

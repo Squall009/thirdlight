@@ -14,8 +14,8 @@ import { readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 const GiB = 1024 ** 3;
-/** The largest cap a run may sit under: the gate's own cap (12G on the 32 GiB host), so the gate's perf check runs. */
-export const MAX_CAP_BYTES = 12 * GiB;
+/** The largest cap a run may sit under: the gate's own cap (`MEM` in tools/gate.sh, 14G on the 32 GiB host), so the gate's perf check and pictures run. */
+export const MAX_CAP_BYTES = 14 * GiB;
 /** Memory left to the rest of the host while the run fills its cap. */
 export const HEADROOM_BYTES = 2 * GiB;
 /** The flag that skips the check. */

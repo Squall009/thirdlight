@@ -29,7 +29,7 @@
 #   tools/gate.sh wait             blocks until the detached run ends; prints its summary. A unit the cap's OOM
 #                                  killer (or a signal) ended is RED, whatever its summary got to say.
 #
-# Every run is memory- and CPU-capped (TL_GATE_MEM, default 12G; TL_GATE_CPU, default 1100%: 11 of the host's 16
+# Every run is memory- and CPU-capped (TL_GATE_MEM, default 14G; TL_GATE_CPU, default 1100%: 11 of the host's 16
 # threads, which it shares with production, staging and the agents): run straight from a shell, it starts itself in
 # a capped scope and blocks. Unit tests run on TL_VITEST_WORKERS workers (default and most 6), the boot check on one.
 # One run at a time (a lock in the log folder, shared with every checkout on this host). Each run writes its logs to
@@ -43,6 +43,7 @@ LOGS=$HOME/.cache/thirdlight-logs
 UNIT=thirdlight-gate
 # Six unit workers over the whole suite peaked at 10.9 GB with about 1,010 files and were killed at 12 GB with
 # about 1,040 (no file leaks: each new one peaks as the older HTTP files do alone); the host keeps about 28 GB free.
+# tools/perf/memory-cap.mjs MAX_CAP_BYTES must be at least this: a bench refuses a larger cap.
 MEM=${TL_GATE_MEM:-14G}
 CPU=${TL_GATE_CPU:-1100%}
 WORKERS=${TL_VITEST_WORKERS:-6}

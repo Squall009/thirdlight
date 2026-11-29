@@ -448,7 +448,10 @@ Each names its foundation (`voxel-engine.md` §6).
   peak at 780–790 MiB, as the older water and fog files do (829), so no file leaks; the suite's total under six
   workers outgrew the cap. **The gate's default cap is raised to 14 GB** (`tools/gate.sh`; the host keeps about 28 GB
   free; staging starts only after the unit step). The killed run counts in the test time; the phase run is made once
-  more on the same code with the new cap, not to see whether it passes.
+  more on the same code with the new cap, not to see whether it passes. The second run (d1386162) was green on unit (1,032 files, peak 12.9 GB) and boot, and RED at
+  once on perf and pictures: the benches refuse a cap above `MAX_CAP_BYTES` (`tools/perf/memory-cap.mjs`, a second copy
+  of the gate's 12 GB the lead had not changed). Both now say 14 GB and name each other; the phase run is made a third
+  time on the final code, so one run holds every step.
 
 ## 9. Results
 
