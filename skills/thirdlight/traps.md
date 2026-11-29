@@ -26,7 +26,7 @@ the exact fields and ops are in `tl_docs`.
   that re-sends the values it read treats that answer as done.
 - **Voxel worlds are edited by stroke commands, not by files**: the world's
   region files are the backend's; set and dig through the commands (or
-  `ctx.voxels` in a running game) (`features/voxel-worlds`, `guides/voxel-scripts`). Block layers,
+  `ctx.voxels` in a running game) (`features/voxel/index`, `features/voxel/edits`, `features/voxel/scripting`). Block layers,
   terrain and generated architecture are being replaced by voxel worlds:
   start new level work on a voxel world.
 
