@@ -7,8 +7,8 @@
  *
  * - **Pick**: the view's pick meets a plant's whole cells (its trunk, a
  *   rock: the walk's light stop, which the solid pick passes), or the ground
- *   under its crown; of the plants whose own box (their model's, at their
- *   size and turn) stands over that point, the nearest by its foot is picked. An erased plant draws nothing: a click where it stood
+ *   under its crown; the plant standing nearest that point across the ground
+ *   is the one picked. An erased plant draws nothing: a click where it stood
  *   picks it, so it can be restored.
  * - **Move**: a press on the picked plant and a drag carry its foot over the
  *   ground (its handle: a ring at the foot), the release one `plantsMove`. A
@@ -54,8 +54,8 @@ export interface PlantsState {
 }
 
 export interface PlantsHost {
-  /** A world's plant under (x, z) by its own box (its model at its size and turn), as the view holds them (erased ones only when asked); absent: the view reads none. */
-  plantNear?(world: string, x: number, z: number, erased: boolean): PickedPlant | null;
+  /** A world's plant nearest (x, z) within `radiusM`, as the view holds them (erased ones only when asked); absent: the view reads none. */
+  plantNear?(world: string, x: number, z: number, radiusM: number, erased: boolean): PickedPlant | null;
   requestRender(): void;
 }
 
@@ -66,6 +66,9 @@ export interface PlantsCallbacks {
   /** The gesture's state for the rail. */
   say(state: PlantsState | null): void;
 }
+
+/** How far across the ground from the point picked a plant's foot may stand and still be the one picked (a crown's reach). */
+export const PLANT_PICK_RADIUS_M = 2.5;
 
 /** A drag shorter than this is a click: the plant stays where it is. */
 const DRAG_MIN_M = VOXEL_SIZE_M;
@@ -126,7 +129,7 @@ export class VoxelPlantsGesture {
       this.run('plantsAdd', { world: this.world, dressing: a.species.dressing, species: a.species.species, at, yaw: a.yaw, scale: a.scale });
       return 'consume';
     }
-    const near = (erased: boolean): PickedPlant | null => this.host.plantNear?.(this.world, at[0], at[2], erased) ?? null;
+    const near = (erased: boolean): PickedPlant | null => this.host.plantNear?.(this.world, at[0], at[2], PLANT_PICK_RADIUS_M, erased) ?? null;
     const p = near(false) ?? near(true);
     this.picked = p;
     // A press on a standing plant may drag it; an erased one is only picked (to be restored).

@@ -91,8 +91,6 @@ export interface SceneVoxelsHost {
    * greatest), and whether a prop's model is still loading (asked again then); absent: none.
    */
   readonly coverClear?: (entities: readonly ProjectedEntity[]) => { readonly ids: readonly string[]; readonly boxes: Float32Array; readonly pending: boolean };
-  /** A model's box as its import recorded it (the Plants rail picks a plant by its own box); absent: by its foot alone. */
-  readonly modelBounds?: (assetId: string) => { readonly min: readonly number[]; readonly max: readonly number[] } | null;
 }
 
 type WorldState = Extract<SceneVoxelsOut, { t: 'state' }>;
@@ -202,7 +200,7 @@ export class SceneVoxels {
     this.draws = this.makeDraws();
     this.leaks = host.overlay === undefined ? null : new WaterLeakMarkers(host.overlay);
     this.splineCells = host.overlay === undefined ? null : new WaterLeakMarkers(host.overlay, 'spline-cells');
-    this.plants = host.source === null ? null : new ScenePlants(host.source, () => host.adapter().plants?.() ?? null, () => host.requestRender(), (id) => host.modelBounds?.(id) ?? null);
+    this.plants = host.source === null ? null : new ScenePlants(host.source, () => host.adapter().plants?.() ?? null, () => host.requestRender());
   }
 
   /** The places water bodies leak, marked in the view (an empty list clears them). */
@@ -562,9 +560,9 @@ export class SceneVoxels {
     return answer;
   }
 
-  /** A world's large plant under (x, z) by its own box, as the view last read them (erased ones only when asked; null: none). */
-  plantNear(world: string, x: number, z: number, erased = false): PickedPlant | null {
-    return this.plants?.near(world, x, z, erased) ?? null;
+  /** A world's large plant nearest (x, z) across the ground within `radiusM`, as the view last read them (erased ones only when asked; null: none). */
+  plantNear(world: string, x: number, z: number, radiusM: number, erased = false): PickedPlant | null {
+    return this.plants?.near(world, x, z, radiusM, erased) ?? null;
   }
 
   /**
