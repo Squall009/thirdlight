@@ -21,7 +21,14 @@
  * A world's structure grids stream beside it where the page says their
  * objects place them (scene-voxels-grids.ts); a change naming a grid's
  * chunks reads only those again. A pick walks every world and its grids,
- * each grid in its own frame (`walkWithGrids`).
+ * each grid in its own frame (`walkWithGrids`), and with `far` the far
+ * nodes drawn too (kept for the walk as they arrive, as Play's host keeps
+ * them): what the world map's jump lands on.
+ *
+ * The world map (`map`): while its camera is set every world and grid lets
+ * its near field go and reads no chunk, and each world's far field is
+ * selected from the camera, so the whole world draws from its far nodes.
+ * Cleared, they stream round the focus again.
  *
  * Ground cover grows on a world as in a game (`@thirdlight/voxel`
  * cover-stream.ts): the page hands over what the project's dressings grow
@@ -30,10 +37,10 @@
  * view runs no structure stamps, so a rule's distance to construction reads
  * the world grid's own cells only.
  */
-import { ChunkCoverStream, ChunkDrawBatcher, type CoverClearBoxes, chunkDrawBatchTransfer, chunkKey, streamerSurfaceSource, streamerWalkSource, VOXEL_SIZE_M, walkRay, walkWithGrids, worldPieceTable, worldStreamer, type ChunkCoord, type GridPlacement, type PieceKitSource, type VoxelStreamer, type WalkSource } from '@thirdlight/voxel';
+import { ChunkCoverStream, ChunkDrawBatcher, chunksPerRegionSide, type CoverClearBoxes, chunkDrawBatchTransfer, chunkKey, FarWalkNodes, streamerSurfaceSource, streamerWalkSource, VOXEL_SIZE_M, walkRay, walkWithGrids, worldPieceTable, worldStreamer, type ChunkCoord, type GridPlacement, type PieceKitSource, type VoxelStreamer, type WalkSource } from '@thirdlight/voxel';
 import { RangeWorld, type WorldChange } from './range-world';
 import { SceneGridStream } from './scene-voxels-grids';
-import { sceneSurfaceRead, type SceneSurfaceRead, type SceneVoxelsIn, type SceneVoxelsOut } from './scene-voxels-wire';
+import { regionsExtent, sceneSurfaceRead, type SceneSurfaceRead, type SceneVoxelsIn, type SceneVoxelsOut } from './scene-voxels-wire';
 
 interface Streamed {
   readonly name: string;
@@ -58,8 +65,9 @@ interface Streamed {
   /** Where the page places the world's grids (by id), and those streamed (a grid opening is a promise until it is). */
   places: Map<number, GridPlacement>;
   readonly grids: Map<number, SceneGridStream | Promise<SceneGridStream | null>>;
-  /** The world's cells as a pick walks them (made with the streamer). */
+  /** The world's cells as a pick walks them (made with the streamer), its far nodes drawn (null: no far field). */
   walk: WalkSource | null;
+  far: FarWalkNodes | null;
   settled: boolean;
 }
 
@@ -70,6 +78,8 @@ const worlds = new Map<string, Streamed>();
 const growing: { table: unknown; clear: CoverClearBoxes | null } = { table: null, clear: null };
 /** The view's focus in cells (where it looks). */
 let focus: { x: number; y: number; z: number; m: readonly [number, number, number] } | null = null;
+/** The world map's camera in cells (null: no map). */
+let mapEye: readonly [number, number, number] | null = null;
 
 function kick(w: Streamed): void {
   const k = w.kick;
@@ -82,7 +92,9 @@ function postState(w: Streamed): void {
   if (w.closed || w.world === null || w.streamer === null) return;
   const grids: Record<string, { resident: number; settled: boolean }> = {};
   for (const g of w.grids.values()) if (g instanceof SceneGridStream) grids[g.name] = { resident: g.streamer.metrics().resident, settled: g.settled };
-  post({ t: 'state', world: w.name, revision: w.world.revision, resident: w.resident.size, settled: w.settled && (w.cover?.settled ?? true), bytes: w.streamer.metrics().bytes.total, ...(w.grids.size > 0 ? { grids } : {}) });
+  const world = w.world;
+  const extent = regionsExtent(world.files.keys(), world.manifest.layout, chunksPerRegionSide(world.grid, world.manifest.footprint) * world.grid.edge);
+  post({ t: 'state', world: w.name, revision: world.revision, resident: w.resident.size, settled: w.settled && (w.cover?.settled ?? true), bytes: w.streamer.metrics().bytes.total, ...(w.grids.size > 0 ? { grids } : {}), extent, ...(w.far !== null ? { farWalk: { nodes: w.far.count, bytes: w.far.bytes } } : {}) });
 }
 
 async function stream(w: Streamed, streamer: VoxelStreamer): Promise<void> {
@@ -107,6 +119,7 @@ async function openGrid(w: Streamed, place: GridPlacement): Promise<SceneGridStr
   if (opened === null || opened.extent === null || w.closed || w.places.get(place.gridId) === undefined) return null;
   const g = new SceneGridStream(world, w.name, w.places.get(place.gridId)!, opened.source, opened.extent, w.open!, { tracker: w.streamer!.tracker, pieces: worldPieceTable(w.pieces.kits, w.pieces.seed) }, (batch) => post({ t: 'batch', batch }, chunkDrawBatchTransfer(batch)), () => postState(w));
   if (focus !== null) g.focus(focus.m[0], focus.m[1], focus.m[2]);
+  if (mapEye !== null) g.map(mapEye);
   return g;
 }
 
@@ -159,7 +172,7 @@ async function change(w: Streamed, c: WorldChange): Promise<void> {
 }
 
 async function open(m: Extract<SceneVoxelsIn, { t: 'open' }>): Promise<void> {
-  const w: Streamed = { name: m.world, world: null, streamer: null, batcher: null, cover: null, resident: new Map(), early: [], relief: null, kits: null, closed: false, kick: null, open: m, pieces: { kits: m.kits, seed: m.pieceSeed }, places: new Map(), grids: new Map(), walk: null, settled: false };
+  const w: Streamed = { name: m.world, world: null, streamer: null, batcher: null, cover: null, resident: new Map(), early: [], relief: null, kits: null, closed: false, kick: null, open: m, pieces: { kits: m.kits, seed: m.pieceSeed }, places: new Map(), grids: new Map(), walk: null, far: null, settled: false };
   worlds.set(m.world, w);
   let world: RangeWorld;
   try {
@@ -178,7 +191,11 @@ async function open(m: Extract<SceneVoxelsIn, { t: 'open' }>): Promise<void> {
   const streamer = worldStreamer({ grid: world.grid, source: world.source, pool: world.pool, pieces: worldPieceTable(kits.kits, kits.pieceSeed), far: world.far }, m);
   w.world = world;
   w.streamer = streamer;
-  w.walk = streamerWalkSource(streamer, null);
+  // The far nodes drawn, kept for the walk before the batches hand their buffers to the page.
+  const far = streamer.far === null ? null : new FarWalkNodes(world.grid.edge, true);
+  if (far !== null) streamer.far!.on((e) => far.apply(e));
+  w.far = far;
+  w.walk = streamerWalkSource(streamer, far);
   streamer.on((e) => {
     if (e.type === 'loaded') w.resident.set(chunkKey(world.grid, e.cx, e.cy, e.cz), { cx: e.cx, cy: e.cy, cz: e.cz });
     else if (e.type === 'unloaded') w.resident.delete(chunkKey(world.grid, e.cx, e.cy, e.cz));
@@ -191,6 +208,7 @@ async function open(m: Extract<SceneVoxelsIn, { t: 'open' }>): Promise<void> {
   w.cover.setTable(growing.table);
   w.cover.setClear(growing.clear);
   if (focus !== null) streamer.setFocus(focus.x, focus.y, focus.z);
+  if (mapEye !== null) streamer.setMap(mapEye);
   void stream(w, streamer);
   syncGrids(w);
   for (const c of w.early.splice(0)) await change(w, c);
@@ -218,7 +236,7 @@ function pick(m: Extract<SceneVoxelsIn, { t: 'pick' }>): Extract<SceneVoxelsOut,
     if (w.walk === null) continue;
     const grids = [...w.grids.values()].filter((g): g is SceneGridStream => g instanceof SceneGridStream).map((g) => g.walk());
     // The light stop meets a prop's undrawn cells where whole (a trunk, a rock), which the solid stop passes.
-    const h = walkWithGrids(w.walk, grids, ray, best?.t ?? m.maxM, { far: false, ...(m.props === true ? { stop: 'light' as const } : {}) });
+    const h = walkWithGrids(w.walk, grids, ray, best?.t ?? m.maxM, { far: m.far === true, ...(m.props === true ? { stop: 'light' as const } : {}) });
     if (h !== null && (best === null || h.t < best.t)) best = { world: w.name, grid: h.gridId, t: h.t, cell: h.hit.cell, normal: h.hit.normal, record: h.hit.record };
   }
   return best;
@@ -247,6 +265,16 @@ scope.onmessage = (e) => {
         if (w.streamer === null) continue;
         w.streamer.setFocus(f.x, f.y, f.z);
         for (const g of w.grids.values()) if (g instanceof SceneGridStream) g.focus(m.x, m.y, m.z);
+        kick(w);
+      }
+      break;
+    }
+    case 'map': {
+      mapEye = m.eye === null ? null : [m.eye[0] / VOXEL_SIZE_M, m.eye[1] / VOXEL_SIZE_M, m.eye[2] / VOXEL_SIZE_M];
+      for (const w of worlds.values()) {
+        if (w.streamer === null) continue;
+        w.streamer.setMap(mapEye);
+        for (const g of w.grids.values()) if (g instanceof SceneGridStream) g.map(mapEye);
         kick(w);
       }
       break;

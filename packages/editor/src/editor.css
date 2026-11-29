@@ -126,6 +126,22 @@ button, input, select, textarea { font-family: inherit; }
 /* The Viewport owns the canvas inside this host (a renderer backend change swaps it). */
 .tl-viewport-host { position: absolute; inset: 0; }
 .tl-viewport { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+/* The world map's panel over the Scene view (View menu Map, M) and the name of the marker under the pointer. */
+.tl-world-map { position: absolute; right: 8px; top: 8px; width: 230px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px;
+  font: 12px/1.4 system-ui, sans-serif; color: #e8ecf2; background: rgba(12, 14, 18, 0.85); border-radius: 4px; }
+.tl-world-map__title { font-weight: 600; }
+.tl-world-map__kind { display: flex; align-items: center; gap: 6px; }
+.tl-world-map__swatch { width: 10px; height: 10px; border: 1px solid rgba(255, 255, 255, 0.4); }
+.tl-world-map__swatch--structure { background: #ffb347; }
+.tl-world-map__swatch--water { background: #4aa8ff; }
+.tl-world-map__swatch--fog { background: #d8dde3; }
+.tl-world-map__swatch--prop { background: #ff5a5a; }
+.tl-world-map__swatch--plants { background: #5ad16a; }
+.tl-world-map__go { display: flex; gap: 4px; }
+.tl-world-map__go input { flex: 1; min-width: 0; }
+.tl-world-map__hint { color: #aab3bf; }
+.tl-world-map__label { position: absolute; padding: 2px 6px; pointer-events: none; font: 12px/1.4 system-ui, sans-serif; color: #fff;
+  background: rgba(12, 14, 18, 0.85); border-radius: 3px; white-space: nowrap; }
 /* The lighting's pass times over the Scene view (View menu): read-only, never in the way of a click. */
 .tl-lighting-passes { position: absolute; left: 8px; bottom: 8px; padding: 6px 8px; white-space: pre; pointer-events: none;
   font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: #e8ecf2; background: rgba(12, 14, 18, 0.78); border-radius: 4px; }

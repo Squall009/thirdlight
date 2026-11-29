@@ -183,6 +183,8 @@ export interface ViewportToolsHost {
   handleEdit(entityId: string, component: string, value: Record<string, unknown>): void;
   /** Why an edit cannot be stored (shown to the user). */
   refused(message: string): void;
+  /** The world map's input (open, it takes clicks first: a jump or a marker's selection). */
+  readonly map?: SceneTool;
   /** The view's sides of the Decal tool, the vertex paint tool and the instance brush. */
   decal: DecalToolHost;
   paint: VertexPaintToolHost;
@@ -260,7 +262,7 @@ export class ViewportTools {
       },
     );
     // The voxel brush before the structure tool: a structure's hand edits arm both, the structure tool in Navigate.
-    this.router = new ToolRouter({ canvas: () => host.canvas(), setOrbit: (on) => (host.orbit.enabled = on) }, [this.paintTool(), this.blockTool(), this.terrainTool(), this.decalTool(), this.voxelBrushTool(), this.structureTool(), this.handleTool(), this.brushTool()], ['voxel-brush', 'structure', 'block', 'terrain', 'handles', 'brush', 'decal', 'paint']);
+    this.router = new ToolRouter({ canvas: () => host.canvas(), setOrbit: (on) => (host.orbit.enabled = on) }, [...(host.map !== undefined ? [host.map] : []), this.paintTool(), this.blockTool(), this.terrainTool(), this.decalTool(), this.voxelBrushTool(), this.structureTool(), this.handleTool(), this.brushTool()], ['voxel-brush', 'structure', 'block', 'terrain', 'handles', 'brush', 'decal', 'paint']);
   }
 
   /** The block-layer tools (made on first use with the App's callbacks). */

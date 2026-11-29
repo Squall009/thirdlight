@@ -2,7 +2,7 @@
  * The messages between the editor page and the worker that streams the
  * Scene view's voxel worlds (scene-voxels-worker.ts).
  */
-import { surfacePoint, surfacePointOut, type ChunkDrawBatch, type CoverClearBoxes, type GridPlacement, type PieceKitSource, type ReliefRingSettings, type SectionEdge, type SurfacePoint, type SurfaceSource, type WorldLevelsMetres, type WorldRingMetres } from '@thirdlight/voxel';
+import { parseRegionFileName, surfacePoint, surfacePointOut, VOXEL_SIZE_M, type RegionLayout, type ChunkDrawBatch, type CoverClearBoxes, type GridPlacement, type PieceKitSource, type ReliefRingSettings, type SectionEdge, type SurfacePoint, type SurfaceSource, type WorldLevelsMetres, type WorldRingMetres } from '@thirdlight/voxel';
 import type { WorldChange } from './range-world';
 
 /** Page → worker. */
@@ -22,14 +22,16 @@ export type SceneVoxelsIn =
   | { readonly t: 'cover'; readonly table?: unknown; readonly clear?: CoverClearBoxes | null }
   /** Where the view looks (metres): every world streams around it. */
   | { readonly t: 'focus'; readonly x: number; readonly y: number; readonly z: number }
+  /** The world map's camera (metres; null: the map closed): while it is set no world reads a chunk, its near field is let go, and its far field is selected from there. */
+  | { readonly t: 'map'; readonly eye: readonly [number, number, number] | null }
   /** A change the backend applied to `world` (the editor feed's `voxelsChanged`). */
   | { readonly t: 'changed'; readonly world: string; readonly change: WorldChange }
   /** The page's GPU bytes of drawn chunks (`[cx, cy, cz, bytes]` repeated) of a world or a structure grid (its draw name). */
   | { readonly t: 'drawn'; readonly world: string; readonly bytes: readonly number[]; readonly coarse: number; readonly kits: number }
   /** Where the open scenes' structure objects of `world` place its grids (every one; a grid left out is not drawn). */
   | { readonly t: 'grids'; readonly world: string; readonly places: readonly GridPlacement[] }
-  /** What a ray (world metres) meets first within `maxM` in every world and its drawn grids, each grid in its own frame (`props`: a prop's whole cells too, which no other pick meets). */
-  | { readonly t: 'pick'; readonly id: number; readonly origin: readonly [number, number, number]; readonly dir: readonly [number, number, number]; readonly maxM: number; readonly props?: boolean }
+  /** What a ray (world metres) meets first within `maxM` in every world and its drawn grids, each grid in its own frame (`props`: a prop's whole cells too, which no other pick meets; `far`: the far nodes drawn too, where no level knows the place). */
+  | { readonly t: 'pick'; readonly id: number; readonly origin: readonly [number, number, number]; readonly dir: readonly [number, number, number]; readonly maxM: number; readonly props?: boolean; readonly far?: boolean }
   /** The surface under a cell of `world`'s own lattice and its fields, the two distances with them, as the view holds the cells now. */
   | { readonly t: 'surface'; readonly id: number; readonly world: string; readonly cell: readonly [number, number, number] };
 
@@ -40,12 +42,41 @@ export type SceneVoxelsOut =
   | { readonly t: 'kits'; readonly world: string; readonly group: number }
   /** The world could not be opened or read again (it is not drawn, or drawn as it was). */
   | { readonly t: 'problem'; readonly world: string; readonly message: string }
-  /** What a world holds (after it settles; tests and the status read it). */
-  | { readonly t: 'state'; readonly world: string; readonly revision: number; readonly resident: number; readonly settled: boolean; readonly bytes: number; readonly grids?: Readonly<Record<string, { readonly resident: number; readonly settled: boolean }>> }
+  /** What a world holds (after it settles; tests and the status read it) and its extent (its listed regions' box, metres; null: none listed). */
+  | { readonly t: 'state'; readonly world: string; readonly revision: number; readonly resident: number; readonly settled: boolean; readonly bytes: number; readonly grids?: Readonly<Record<string, { readonly resident: number; readonly settled: boolean }>>; readonly extent?: WorldExtent | null; readonly farWalk?: { readonly nodes: number; readonly bytes: number } }
   /** A pick's answer: the nearest stop (metres along the ray), its world and grid (0: the world grid), or none. */
   | { readonly t: 'picked'; readonly id: number; readonly hit: ScenePickHit | null }
   /** A surface read's answer (null: the world is not open). */
   | { readonly t: 'surface'; readonly id: number; readonly read: SceneSurfaceRead | null };
+
+/** A world's extent: the box of its listed region files (world metres). */
+export interface WorldExtent {
+  readonly min: readonly [number, number, number];
+  readonly max: readonly [number, number, number];
+}
+
+/** The box (world metres) a world's listed region files cover (`names`: the files; null: none of them a region of `layout`). */
+export function regionsExtent(names: Iterable<string>, layout: RegionLayout, side: number): WorldExtent | null {
+  let lo: [number, number, number] | null = null;
+  let hi: [number, number, number] = [0, 0, 0];
+  for (const n of names) {
+    const r = parseRegionFileName(layout, n);
+    if (r === null) continue;
+    // A column's height is not in its name: a region side either way of the ground, as a stack's first row.
+    const a = [r.rx, layout === 'column' ? -1 : r.ry, r.rz];
+    const b = [r.rx + 1, layout === 'column' ? 1 : r.ry + 1, r.rz + 1];
+    if (lo === null) {
+      lo = [a[0]!, a[1]!, a[2]!];
+      hi = [b[0]!, b[1]!, b[2]!];
+    } else
+      for (let i = 0; i < 3; i++) {
+        lo[i] = Math.min(lo[i]!, a[i]!);
+        hi[i] = Math.max(hi[i]!, b[i]!);
+      }
+  }
+  const m = side * VOXEL_SIZE_M;
+  return lo === null ? null : { min: [lo[0] * m, lo[1] * m, lo[2] * m], max: [hi[0] * m, hi[1] * m, hi[2] * m] };
+}
 
 /**
  * What lies under a cell: a surface with its fields (the ones a dressing

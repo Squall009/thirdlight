@@ -1,6 +1,6 @@
 /**
- * The editor's keyboard shortcuts (tools, frame, delete, undo/redo,
- * duplicate/copy/paste, the block tools' and the instance brush's keys) and Shift held to turn
+ * The editor's keyboard shortcuts (tools, frame, the world map, delete,
+ * undo/redo, duplicate/copy/paste, the block tools' and the instance brush's keys) and Shift held to turn
  * snapping off for one gesture. Never while typing into a field; with
  * the editor window or an edit mode showing only undo/redo stay on (an edit
  * mode has its own key map, `edit-keys.ts`).
@@ -11,6 +11,7 @@ import { activeDoc, type WorkspaceState } from '../../session/editor-window';
 import type { GizmoMode } from '../../viewport/viewport';
 import type { ViewportRef } from './commands';
 import type { SceneEditing } from './useSceneEditing';
+import { toggleWorldMap } from '../map/useWorldMap';
 
 export interface EditorShortcutsDeps {
   viewportRef: ViewportRef;
@@ -83,6 +84,12 @@ export function useEditorShortcuts(deps: EditorShortcutsDeps): void {
           const mode = key === 'w' ? 'translate' : key === 'e' ? 'rotate' : key === 'r' ? 'scale' : null;
           if (mode !== null) {
             setGizmoMode(mode);
+            return;
+          }
+          // The world map (the View menu's Map): the view's camera over the whole world, or back.
+          if (key === 'm') {
+            e.preventDefault();
+            toggleWorldMap(viewportRef.current);
             return;
           }
           if (key === 'f' && selectedIdRef.current !== null) {

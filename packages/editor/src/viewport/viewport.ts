@@ -165,6 +165,16 @@ export class Viewport {
     requestRender: () => this.requestRender(),
     selected: () => this.selectedId,
     projected: () => this.projected,
+    map: {
+      orbit: () => this.orbit,
+      voxels: () => this.voxels,
+      positionOf: (id) => {
+        const m = this.queries.worldOf(id);
+        return m === null ? null : (new THREE.Vector3().setFromMatrixPosition(m).toArray() as [number, number, number]);
+      },
+      staticOf: (id) => this.hierarchyFlags.get(id)?.static === true,
+      select: (id) => this.cb.onPick(id),
+    },
   });
   private readonly entityOverlays: EntityOverlays;
   private selectedId: string | null = null;
@@ -354,6 +364,7 @@ export class Viewport {
       terrains: () => this.adapter.terrains?.() ?? null,
       handleEdit: (id, component, value) => this.cb.onHandleEdit?.(id, component, value),
       refused: (m) => this.cb.onHandleRefused?.(m),
+      map: this.views.map.tool,
       brush: {
         scene: this.overlay,
         camera: this.camera,
@@ -750,6 +761,8 @@ export class Viewport {
     const terrain = adapter.terrainDiagnostics?.() ?? null;
     this.marks.viewProjection(root, this.camera);
     this.views.occlusion.keepWorkedOn({ selected: this.selectedId, projected: this.projected, edited: this.isolation.ids }, (id) => this.queries.subtreeIds(id));
+    // The world map keeps its camera over the world and its planes round it before the worlds hear where it looks.
+    this.views.map.frame();
     this.voxels.focus(this.orbit.target);
     this.ground.frame(this.camera, Math.max(1, root.clientHeight || root.height));
     const r0 = performance.now();
@@ -1067,6 +1080,7 @@ export class Viewport {
   dispose(): void {
     this.tools.dispose();
     this.views.effects.release();
+    this.views.map.dispose();
     this.copies.dispose();
     this.outline.dispose();
     this.ground.dispose();

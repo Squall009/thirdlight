@@ -40,6 +40,7 @@ import { onPrefabStage } from './usePrefabStage';
 import type { BottomTab } from './dock-tabs';
 import type { EditorModel } from './useEditorModel';
 import { waitFor } from '../wait-for';
+import { WorldMapPanel } from '../map/WorldMapPanel';
 
 /** The kit editor's host (its tab and the Inspector beside it share its state). */
 function makeKitHost(m: EditorModel): KitDocumentHost {
@@ -191,6 +192,7 @@ function renderSceneStage(m: EditorModel): JSX.Element {
       }}
     >
       <div ref={viewportHostRef} className="tl-viewport-host" />
+      {centerTab === 'scene' && <WorldMapPanel map={m.worldMap} />}
       {centerTab === 'game' && !playing && (
         <div className="tl-app__game-empty">Press ▶ play to run the game here.</div>
       )}
@@ -304,6 +306,7 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
     occlusionView,
     setOcclusionView,
     sceneLighting: bake.sceneLighting,
+    worldMap: m.worldMap,
     setSceneLighting: bake.setSceneLighting,
     workspace,
     workspaceDispatch,

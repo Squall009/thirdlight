@@ -52,8 +52,10 @@
  * read from the objects as drawn; both go to the worker, which makes each
  * chunk column's cover and sends it with the draws.
  *
- * A world's large plants are read from the backend when it opens and a tile
- * again when the feed names it (scene-plants.ts), and drawn as in Play.
+ * A world's large plants are read from the backend by tile within the
+ * world's detail reach of the point the view orbits, let go past it, and a
+ * held tile read again when the feed names it (scene-plants.ts); drawn as in
+ * Play.
  */
 import { resolveVoxelWorld, type VoxelWorldComponent } from '@thirdlight/project-model/voxel-world';
 import { BUILDING_GENERATOR, GridFrame, type CoverClearBoxes, gridDrawName, gridPlacementProblem, parseStructureDefinition, VOXEL_SIZE_M, worldReliefRing, type GridPlacement, type ReliefRingSettings } from '@thirdlight/voxel';
@@ -64,7 +66,8 @@ import { pageKitPieces, readVoxelKits, type KitRoute, type ProjectVoxelKits } fr
 import * as THREE from 'three';
 import { textureSlotSetKey, type TextureSlotSet } from '@thirdlight/project-model/texture-slots';
 import type { ProjectedEntity } from '../session/projection';
-import type { ScenePickHit, SceneSurfaceRead, SceneVoxelsIn, SceneVoxelsOut } from '../voxel-world/scene-voxels-wire';
+import type { ScenePickHit, SceneSurfaceRead, SceneVoxelsIn, SceneVoxelsOut, WorldExtent } from '../voxel-world/scene-voxels-wire';
+import type { MapPlantTile, MapStructure } from './world-map-markers';
 import { WaterLeakMarkers, type WaterLeakMark } from './water-leaks';
 import { ScenePlants, type PickedPlant } from './scene-plants';
 
@@ -552,12 +555,35 @@ export class SceneVoxels {
    * What a ray (world metres) meets first within `within` metres in every open world and its grids, each grid in its
    * own frame: the world, the grid, the cell and the face it entered by (null: nothing; null at once with no world open).
    */
-  pickHit(origin: THREE.Vector3, dir: THREE.Vector3, within: number, props = false): Promise<ScenePickHit | null> | null {
+  pickHit(origin: THREE.Vector3, dir: THREE.Vector3, within: number, props = false, far = false): Promise<ScenePickHit | null> | null {
     if (this.worker === null) return null;
     const id = ++this.pickSeq;
     const answer = new Promise<ScenePickHit | null>((ok) => this.picks.set(id, ok));
-    this.post({ t: 'pick', id, origin: [origin.x, origin.y, origin.z], dir: [dir.x, dir.y, dir.z], maxM: within, ...(props ? { props } : {}) });
+    this.post({ t: 'pick', id, origin: [origin.x, origin.y, origin.z], dir: [dir.x, dir.y, dir.z], maxM: within, ...(props ? { props } : {}), ...(far ? { far } : {}) });
     return answer;
+  }
+
+  /**
+   * The world map's camera (world metres; null: the map closed), told to the worker: while it is set no world reads
+   * a chunk and each draws its whole extent from far nodes selected from the camera.
+   */
+  mapEye(eye: readonly [number, number, number] | null): void {
+    this.post({ t: 'map', eye });
+  }
+
+  /**
+   * What the world map shows of the worlds: the box round every open world's listed regions (null: none known yet),
+   * the structure objects' grids as drawn now, and the large-plant tiles read.
+   */
+  mapInput(): { extent: WorldExtent | null; structures: MapStructure[]; plantTiles: MapPlantTile[] } {
+    let extent: WorldExtent | null = null;
+    for (const [name, st] of this.states) {
+      const e = this.open.has(name) ? (st.extent ?? null) : null;
+      if (e === null) continue;
+      extent = extent === null ? e : { min: [0, 1, 2].map((i) => Math.min(extent!.min[i]!, e.min[i]!)) as [number, number, number], max: [0, 1, 2].map((i) => Math.max(extent!.max[i]!, e.max[i]!)) as [number, number, number] };
+    }
+    const structures = [...this.structures].map(([id, d]) => ({ id, box: d.box, place: d.drawn ?? d.place }));
+    return { extent, structures, plantTiles: this.plants?.tiles() ?? [] };
   }
 
   /** A world's large plant nearest (x, z) across the ground within `radiusM`, as the view last read them (erased ones only when asked; null: none). */
@@ -623,6 +649,7 @@ export class SceneVoxels {
     if (f !== null && Math.abs(f[0] - at.x) < 0.5 && Math.abs(f[1] - at.y) < 0.5 && Math.abs(f[2] - at.z) < 0.5) return;
     this.focusSent = [at.x, at.y, at.z];
     this.post({ t: 'focus', x: at.x, y: at.y, z: at.z });
+    this.plants?.focus(at.x, at.z);
   }
 
   /** A voxel world change from the editor feed (its listeners hear of it too). */

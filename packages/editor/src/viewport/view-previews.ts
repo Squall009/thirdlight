@@ -1,10 +1,11 @@
 /**
  * The Scene view's previews and debug views: what the View and Gizmos
  * menus switch on in this view only, never saved and never in Play or an
- * export. Today the See-through preview, the occlusion views and the
- * selected objects' effects; each is its own module, and this one wires
- * them to the view (its adapter, canvas, selection and redraws), so a new
- * preview or view is added here rather than to the viewport.
+ * export. Today the See-through preview, the occlusion views, the selected
+ * objects' effects and the world map (a mode of the view's camera); each is
+ * its own module, and this one wires them to the view (its adapter, canvas,
+ * selection and redraws), so a new preview or view is added here rather
+ * than to the viewport.
  */
 import { occlusionFromUrl, pageSearch, type EffectComponentLike, type EffectDefLike } from '@thirdlight/three-adapter';
 import type { SeeThroughSettings } from '@thirdlight/runtime';
@@ -13,6 +14,7 @@ import type { ProjectedEntity } from '../session/projection';
 import { EffectPreview, type EffectPreviewHost } from './effect-preview';
 import { SceneViewOcclusion, type OcclusionViewState } from './occlusion-view';
 import { SeeThroughPreview } from './see-through-preview';
+import { WorldMap, type WorldMapHost } from './world-map';
 
 /** What the previews read of their Scene view. */
 export interface ViewPreviewsHost extends EffectPreviewHost {
@@ -20,6 +22,8 @@ export interface ViewPreviewsHost extends EffectPreviewHost {
   selected(): string | null;
   /** The entities the view draws, as last synced. */
   projected(): readonly ProjectedEntity[];
+  /** What the world map reads of the view besides (its camera's orbit, its voxel worlds, where objects stand, a selection). */
+  readonly map: Omit<WorldMapHost, 'camera' | 'canvas' | 'overlay' | 'projected' | 'requestRender'>;
 }
 
 export class ViewPreviews {
@@ -29,10 +33,13 @@ export class ViewPreviews {
   readonly occlusion: SceneViewOcclusion;
   /** The edit-mode effect preview. */
   readonly effects: EffectPreview;
+  /** The world map (the View menu's Map, M): the view's camera over the whole world. */
+  readonly map: WorldMap;
 
   constructor(private readonly host: ViewPreviewsHost) {
     this.occlusion = new SceneViewOcclusion(() => host.adapter(), () => host.canvas(), occlusionFromUrl(pageSearch()));
     this.effects = new EffectPreview(host);
+    this.map = new WorldMap({ ...host.map, camera: () => host.camera() as THREE.PerspectiveCamera, canvas: () => host.canvas() as HTMLCanvasElement, overlay: host.overlay, projected: () => host.projected(), requestRender: () => host.requestRender() });
   }
 
   /** The See-through preview on or off, with the project's see-through settings (view only: nothing is saved). */

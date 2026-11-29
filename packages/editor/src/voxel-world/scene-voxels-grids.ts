@@ -114,6 +114,13 @@ export class SceneGridStream {
     this.wake();
   }
 
+  /** The world map's camera (cells; null: closed): its near field let go while it is set, streamed round the focus again after. */
+  map(eye: readonly [number, number, number] | null): void {
+    this.streamer.setMap(eye);
+    this.told = null;
+    this.wake();
+  }
+
   /** A change the backend applied to the grid's chunks: they are read again, only what they reach derived again. */
   changed(chunks: ReadonlyArray<readonly [number, number, number]>, parts: number, materialSwaps: readonly number[] | undefined): void {
     if (chunks.length === 0) return;

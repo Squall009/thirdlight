@@ -1,16 +1,22 @@
 /**
  * The Scene view's large plants: each open voxel world's plants read from
- * the backend's plants route when it opens (the generated lists with the
- * overrides applied, tile by tile), and a tile read again when a change's
- * feed names it (`plantTiles`: a step that made a tile again, or an
- * override's erase, move, add or restore), handed to the adapter's plants,
- * which draw them as Play does (three-adapter voxel-plants-draw.ts): stored
- * copies within the world's detail reach, never scene objects.
+ * the backend's plants route by tile (the generated lists with the overrides
+ * applied), only the tiles within the world's detail reach of the point the
+ * view orbits (`@thirdlight/voxel` plant-tiles.ts, the reader Play uses), so
+ * a world of kilometres is never read whole; a tile that leaves the reach is
+ * let go, and a held tile is read again when a change's feed names it
+ * (`plantTiles`: a step that made a tile again, or an override's erase,
+ * move, add or restore). The tiles go to the adapter's plants, which draw
+ * them as Play does (three-adapter voxel-plants-draw.ts): stored copies
+ * within the world's detail reach, never scene objects. The reach is the
+ * adapter's for the world at the view's quality level (what it reports to
+ * `watch`); the tiles held, with their counts, are what the world map marks.
  */
 import type { VoxelsChangedPayload } from '@thirdlight/protocol';
 import type { VoxelCoverTable } from '@thirdlight/project-model';
 import type { VoxelPlants } from '@thirdlight/three-adapter';
-import type { ShippedPlant } from '@thirdlight/voxel';
+import { PlantTileReader, plantTileKey, type PlantTileDraw, type ShippedPlant } from '@thirdlight/voxel';
+import type { MapPlantTile } from './world-map-markers';
 
 /** Where a world's plants are read (its route; the headers it needs). */
 export interface ScenePlantsSource {
@@ -48,17 +54,32 @@ export function nearestPlant(plants: Iterable<PickedPlant>, x: number, z: number
 }
 
 export class ScenePlants {
-  /** The worlds open, each with the reads made of it (a read answered after a newer one began is dropped). */
-  private readonly open = new Map<string, number>();
+  /** The worlds open (each held in the adapter's plants so its updates say the reach). */
+  private readonly open = new Set<string>();
   private table: VoxelCoverTable | null = null;
   /** Each open world's plants by tile, named (the Plants rail picks among them). */
   private readonly named = new Map<string, Map<string, PickedPlant[]>>();
+  /** Each open world's tiles held: how many grow there and their mean height (the world map's plant markers). */
+  private readonly counts = new Map<string, Map<string, MapPlantTile>>();
+  /** Each world's plant reach as the adapter last said it (metres; null: no scene draws it). */
+  private readonly reach = new Map<string, number | null>();
+  /** Where the view orbits (x, z; null: not told yet). */
+  private target: readonly [number, number] | null = null;
+  /** The adapter's plants the reader feeds (a new one starts empty: what is in reach is read again for it). */
+  private bound: VoxelPlants | null = null;
+  private readonly reader: PlantTileReader;
 
   constructor(
     private readonly source: ScenePlantsSource,
     private readonly plants: () => VoxelPlants | null,
     private readonly changed: () => void,
-  ) {}
+  ) {
+    this.reader = new PlantTileReader(
+      (world, tiles) => this.readTiles(world, tiles),
+      { setTiles: (world, tiles) => this.landed(world, [...tiles] as TileAnswer[]) },
+      (world, e) => console.warn(`[voxels] world ${world}: its large plants were not read (${e instanceof Error ? e.message : String(e)})`),
+    );
+  }
 
   /** What the project's dressings grow (the kits' read): which model each species draws. */
   setTable(table: VoxelCoverTable | null): void {
@@ -67,52 +88,90 @@ export class ScenePlants {
     this.changed();
   }
 
-  /** A world opened: all its plants read. */
+  /** A world opened: held in the adapter's plants, its tiles read once the reach round the view's target is known. */
   opened(world: string): void {
-    this.open.set(world, 0);
-    void this.read(world, null);
+    this.open.add(world);
+    this.bind()?.setTiles(world, []);
+    this.follow(world);
   }
 
   /** A world closed: its plants go. */
   closed(world: string): void {
     this.named.delete(world);
+    this.counts.delete(world);
+    this.reach.delete(world);
+    this.reader.close(world);
     if (!this.open.delete(world)) return;
     this.plants()?.close(world);
   }
 
-  /** A change from the feed: the tiles it names read again. */
+  /** Where the view orbits now (world metres): each open world's tiles within reach of it are read, those past it let go. */
+  focus(x: number, z: number): void {
+    this.target = [x, z];
+    this.bind();
+    for (const world of this.open) this.follow(world);
+  }
+
+  /** A change from the feed: the tiles it names, of those held, read again. */
   feed(c: VoxelsChangedPayload): void {
     if (!this.open.has(c.world) || c.plantTiles === undefined || c.plantTiles.length === 0) return;
-    void this.read(c.world, c.plantTiles);
+    this.reader.changed(c.world, c.plantTiles);
   }
 
-  /** The adapter was replaced: its plants are empty, so every open world's are read again. */
-  replaced(): void {
-    this.plants()?.setTable(this.table);
-    for (const world of this.open.keys()) void this.read(world, null);
+  /** The tiles held, with their counts (every open world's). */
+  tiles(): MapPlantTile[] {
+    return [...this.counts.values()].flatMap((m) => [...m.values()]);
   }
 
-  private async read(world: string, tiles: ReadonlyArray<readonly [number, number]> | null): Promise<void> {
-    const n = (this.open.get(world) ?? 0) + 1;
-    this.open.set(world, n);
-    const query = tiles === null ? '' : `?tiles=${tiles.map((t) => `${t[0]},${t[1]}`).join(';')}`;
-    let answer: TilesAnswer;
-    try {
-      const r = await fetch(`${this.source.url(world)}/plants${query}`, { headers: this.source.headers });
-      if (!r.ok) return;
-      answer = (await r.json()) as TilesAnswer;
-    } catch {
-      return;
-    }
-    // A whole read begun later replaces this one; a tile read lands whenever it comes (it is newer for its tiles).
-    if (!this.open.has(world) || (tiles === null && this.open.get(world) !== n)) return;
-    this.name(world, answer.tiles ?? [], tiles === null);
+  /** The tiles of a world read or being read (keys): what a test reads. */
+  held(world: string): string[] {
+    return this.reader.tiles(world);
+  }
+
+  /** A world's tiles followed round the target with its reach (none known yet: nothing asked). */
+  private follow(world: string): void {
+    const t = this.target;
+    if (t === null || !this.reach.has(world)) return;
+    this.reader.focus(world, t[0], t[1], this.reach.get(world)!);
+  }
+
+  /** The adapter's plants, watched for each world's reach; a new one is handed the open worlds and read for again. */
+  private bind(): VoxelPlants | null {
     const p = this.plants();
+    if (p === null || p === this.bound) return p;
+    if (this.bound !== null) this.reader.forget();
+    this.bound = p;
+    p.setTable(this.table);
+    p.watch((world, _x, _z, reach) => {
+      if (!this.open.has(world) || this.reach.get(world) === reach) return;
+      this.reach.set(world, reach);
+      this.follow(world);
+    });
+    for (const world of this.open) p.setTiles(world, []);
+    return p;
+  }
+
+  private async readTiles(world: string, tiles: ReadonlyArray<readonly [number, number]>): Promise<readonly PlantTileDraw[]> {
+    const query = `?tiles=${tiles.map((t) => `${t[0]},${t[1]}`).join(';')}`;
+    const r = await fetch(`${this.source.url(world)}/plants${query}`, { headers: this.source.headers });
+    if (!r.ok) throw new Error(`the plants route answered ${r.status}`);
+    return ((await r.json()) as TilesAnswer).tiles ?? [];
+  }
+
+  /** Tiles the reader landed (an empty list: one let go): named, counted and handed to the adapter's plants. */
+  private landed(world: string, tiles: readonly TileAnswer[]): void {
+    if (!this.open.has(world)) return;
+    this.name(world, tiles);
+    let counts = this.counts.get(world);
+    if (counts === undefined) this.counts.set(world, (counts = new Map()));
+    for (const t of tiles) {
+      const k = plantTileKey(t.tile);
+      if (t.plants.length === 0) counts.delete(k);
+      else counts.set(k, { world, tile: [t.tile[0], t.tile[1]], count: t.plants.length, y: t.plants.reduce((a, p) => a + p.at[1], 0) / t.plants.length });
+    }
+    const p = this.bind();
     if (p === null) return;
-    if (this.table !== null) p.setTable(this.table);
-    const drawn = (answer.tiles ?? []).map((t) => ({ tile: t.tile, plants: t.plants }));
-    if (tiles === null) p.setWorld(world, drawn.flatMap((t) => t.plants));
-    else p.setTiles(world, drawn);
+    p.setTiles(world, tiles.map((t) => ({ tile: t.tile, plants: t.plants })));
     this.changed();
   }
 
@@ -122,17 +181,22 @@ export class ScenePlants {
     return by === undefined ? null : nearestPlant([...by.values()].flat(), x, z, radiusM, erased);
   }
 
-  private name(world: string, tiles: readonly TileAnswer[], whole: boolean): void {
+  private name(world: string, tiles: readonly TileAnswer[]): void {
     let by = this.named.get(world);
-    if (by === undefined || whole) this.named.set(world, (by = new Map()));
+    if (by === undefined) this.named.set(world, (by = new Map()));
     for (const t of tiles) {
+      const key = plantTileKey(t.tile);
+      if (t.plants.length === 0 && (t.erased ?? []).length === 0) {
+        by.delete(key);
+        continue;
+      }
       const moved = new Set(t.moved ?? []);
       const own: PickedPlant[] = t.plants.map((p, i) => ({ ...p, world, id: t.ids?.[i] ?? '', moved: moved.has(t.ids?.[i] ?? ''), erased: false }));
       for (const e of t.erased ?? []) {
         const [dressing, species] = e.id.split(':');
         own.push({ world, id: e.id, dressing: dressing!, species: Number(species), at: e.at, yaw: 0, scale: 1, moved: false, erased: true });
       }
-      by.set(`${t.tile[0]},${t.tile[1]}`, own.filter((p) => p.id !== ''));
+      by.set(key, own.filter((p) => p.id !== ''));
     }
   }
 }
