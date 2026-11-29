@@ -651,7 +651,9 @@ Each names its foundation (`voxel-engine.md` §6).
     `~/.cache/thirdlight-phase47c/work/47c.5/pictures-5.raw/screen-world-map-jumped.png`; the run's facts in
     `pictures-5/pictures.json`. Reproduce: `node tools/voxel-bench/run.mjs pictures --only E12 --out DIR` in a capped
     scope, staging's far cache current first (it waits up to 4 minutes, then goes on).
-- **Check** (§7, once): CHECK_LINE
+- **Check** (§7, once): the generators changed nothing, `npm run build`, `npm run lint`, `node tools/check-docs.mjs`
+  green by hand; `tools/gate.sh check` GREEN in 286 s at 3c86e7c5 (build 26 s, lint 8 s, fast unit 1,022 files 224 s,
+  boot 5 of 5; log `gate-check-20261129-222423`). Staging stopped once its far cache was current (revision 563).
 
 ## 10. Questions (at most five; each default stands if not answered)
 
