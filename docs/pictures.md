@@ -43,7 +43,7 @@ one line of what to look for.
   west, 45° down (past the detail reach: its cells in the stamp materials' colours). The run's JSON holds what each
   `createEntity` answered of its props (`benchCover.stand`) and the page's drawn and cut stamped models and plants
   (`stampedModels`, `plants`).
-- **E1–E12, editor screens**, 1600 × 900: the editor with a scene, structure mode, a water body, a spline road (a
+- **E1–E13, editor screens**, 1600 × 900: the editor with a scene, structure mode, a water body, a spline road (a
   fresh backend's made yard), the voxel world page and Play with the Profiler (staging's town), and the world mode
   (E7, on the yard: a hill raised, smoothed and painted there by the strokes the mode's brush sends, then one
   Add stroke dragged with the real pointer; the view before that drag is kept beside it in the raw folder as
@@ -76,7 +76,14 @@ one line of what to look for.
   side, the view settled where it landed, kept in the raw folder as `screen-world-map-jumped.png`; after it three
   small dig strokes 4 km apart read the backend's residency. Everything laid is taken out by the project's undo,
   newest first, and the far cache is read once after. The facts hold the far nodes drawn and their GPU bytes, the
-  markers by kind, the pose before and after the jump, the pan's frame intervals and each residency read). E7, E8, E9, E10 and E11 each open the editor anew (a browser context of their own), so each frames its view
+  markers by kind, the pose before and after the jump, the pan's frame intervals and each residency read), and a cut-away house (E13, last on the yard after E11, `cutawayScreen` in `editor-screens.ts`: a box of a
+  person's size laid in the house's ground-floor room by a command; the house's structure mode opened and, with the
+  real pointer on the Stairs column's Draw tool, one flight dragged across the room's middle on the ground floor;
+  the mode closed, the box selected, and the View menu's Cut-away preview switched on with the real pointer: the
+  room seen with what stands over the box's head round it left out, as Play cuts it. The same view with View →
+  Voxels → Regions is kept in the raw folder as `screen-voxel-regions.png`, and the drag's ghost before the release
+  as `screen-stairs-drag.png`; the facts hold the drag's cells, the tool's command and answer, the stairs as stored
+  and the cut boxes the view holds (`data-see-through`)). E7, E8, E9, E10 and E11 each open the editor anew (a browser context of their own), so each frames its view
   from the editor's opening view whichever screens were taken before it; E1–E4 share one page, each framed from
   the one before.
 
@@ -85,7 +92,7 @@ texture level loading and the light volume settled (world pictures); the Scene v
 with no frame wanted, the page's `settle`, or Play's counts still and the light volume settled (screens). A
 picture that does not settle in time is kept as `<id>-…-UNSETTLED.png` and listed "did not settle: <what>".
 
-Changing the list: add an entry (a new id, never a reused one), keep it about 30 pictures (the owner's default; 36 with 47b.7's two, 47b.9's two, 47b.10's one and 47b.13's one; 38 with 47p.5's two, 39 with 47p.8's E11, 40 with 47c.5's E12),
+Changing the list: add an entry (a new id, never a reused one), keep it about 30 pictures (the owner's default; 36 with 47b.7's two, 47b.9's two, 47b.10's one and 47b.13's one; 38 with 47p.5's two, 39 with 47p.8's E11, 40 with 47c.5's E12, 41 with 47c.7's E13),
 and say in the phase's results what was added or dropped.
 
 ## Running it

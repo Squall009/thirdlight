@@ -1,7 +1,7 @@
 # Plan — phase 47c: the editor at world scale, MCP and the manual
 
 **Status: APPROVED 2026-11-29 by the owner as written: the five §10 defaults and format entries C1 and C2, no
-changes. Building 47c.0–47c.9.** Branch `phase-45`. Start commit: the commit that records the approval. Next free D-number: D866 (block D800–D899).
+changes. Building 47c.0–47c.9.** Branch `phase-45`. Start commit: the commit that records the approval. Next free D-number: D867 (block D800–D899).
 
 The roadmap's line (owner, 2026-11-12, order of 2026-11-26): "**47c**: the world map as the far field seen from
 above; MCP; manual." Plan 45 §4 gave it more words before the roadmap took the order over (`plan-phase-45.md:612`,
@@ -174,7 +174,7 @@ Each names its foundation (`voxel-engine.md` §6).
 | 47c.4 | done 2026-11-29: edit command v4, `copy` (C2: box, to, turn, mirror, move, skipAir; one grid, source read first, index arithmetic, authored cells only, bodies follow, both boxes' chunks bound it, undo per chunk; `edit-copy.ts`); world mode Select rail (box, Ctrl+C/X/V ghost, R, M, one command a click), unverified in the real editor; MCP docs; spec C2. Results §9 |
 | 47c.5 | done 2026-11-29: Map (View menu, M): the Scene view's camera over the worlds' extent at 60°, planes round it, near ring let go (`VoxelStreamer.setMap`), far field from the camera; pan, zoom, a click or typed x, z jumps to the far nodes' ground; markers by kind, hover, select; plants by tile round the target. Town: 622 far nodes drawn. Picture E12. D865 opened. Results §9 |
 | 47c.6 | done 2026-11-29: the Scene view's worker stitches open regions with its grids' stamps as Play's host (`scene-voxels-rooms.ts`, one `structureLitStamp`); See-through and a Cut-away preview fade and cut voxel rooms as Play; pin (P) at the cursor's voxel point; View → Voxels: Regions, Walk graph, Roles (role-table tint), one builder with `?regions=1`, `?walk=1`. Unseen in a browser. §9 |
-| 47c.7 | not started |
+| 47c.7 | done 2026-11-29: structure mode's Stairs column: on a storey's floor a drag foot→head draws a flight (at, facing, polygon, from; F1's `stairs[]`, nothing new), ghost red by the generator's own check, click selects, drag moves, Delete removes; one `setComponent` each. E13 taken with the real pointer: the cut-away room seen; D775 fixed, D866 opened. 47c.6+7 check: see §9 |
 | 47c.8 | not started |
 | 47c.9 | not started |
 
@@ -378,6 +378,26 @@ Each names its foundation (`voxel-engine.md` §6).
      `data-voxel-views` (faces and counts by world and view) and `data-see-through` (now with `cutAway` and `pinned`)
      on the view say what is drawn; the worlds' `state` in `data-voxels` carries `rooms` (the stitch's cost).
   Nothing stored. Cut order (§7) not needed: the Roles view is built.
+
+- **2026-11-29 — 47c.7, defaults chosen, owner to confirm** (item agent):
+  1. **The drag runs on the storey's floor as a plane**, the storey picked in the Stairs column (0 → 1, …), not on
+     the voxel the pointer meets: from outside a house the roof and walls stand over every floor, so a pick would
+     never reach one. The tool's grid and the footprint's outline move to that floor while it is armed; its lines
+     draw through the building as the mode's other overlays do.
+  2. **The drag sets the way, not the run**: the record has no length (F1); every flight climbs its storey's height
+     in steps of a cell, so the ghost is the flight's own cells (two cells by the storey's height in cells) wherever
+     the drag ends. "Its polygon a stair's width by the drag's run" is read so; `facing` is the drag's longer axis
+     (x on a tie), `at` the cell pressed, `polygon` the footprint polygon whose cells hold the foot (the first such;
+     a foot outside every polygon names the first, and the generator says where it is wrong).
+  3. **A press on a flight of the picked storey grabs it**: released where pressed it selects (nothing sent),
+     dragged it moves by whole cells (its polygon taken again where its new foot stands). The list beside selects and
+     deletes too. The refusal is only the generator's (`structureProblem` of the definition with the flight); a
+     drag that never leaves its foot's cell is refused in words ("a press alone draws nothing").
+  4. **E13's subject is a box of a person's size** (0.6 × 1.8 × 0.6 m) laid by a command in the room's far corner and
+     selected after the mode closes; the Cut-away preview switched on in the View menu with the real pointer. The
+     see-through's diagnostics now name a subject's room (`inRoom`) and its cut boxes (`cuts`), so `data-see-through`
+     carries what a bench needs to say what was cut (nothing stored, nothing drawn differently).
+  Nothing stored beyond F1. Cut order (§7) not needed: the move and E13's stairs are built.
 
 ## 9. Results
 
@@ -729,6 +749,50 @@ Each names its foundation (`voxel-engine.md` §6).
   drawn on the Scene view's voxel draws, the overlays' look, the P key and the menu entries, and the worker's stitch on
   a real world are proven only in node (the preview with a real `SeeThroughView` and a stand-in room; the rooms with
   real streamers and workers, not the editor's worker bundle).
+
+### 47c.7
+
+- **Built** (nothing stored beyond F1; foundation 5): editor `session/structure-stairs.ts` (pure: the flight a drag
+  draws, `facingOf`, `polygonAtCell` from the generator's own plan, `stairColumns`/`stairBox` for the ghost,
+  `stairAtCell`, `withStair`, `withoutStair`, `movedStair`, `stairProblem` = the building generator's check of the
+  definition with it); the Scene view's `structure-tool.ts` a `stairs` tool (press on a flight: select or move; else
+  draw; Delete; the storey's floor as a plane; `data-structure-tool` carries `stairs` {storey, selected, hover,
+  ghost}); `structure-overlay.ts` the storey's flights and the selected one as boxes; `useStructureTools` the
+  selected flight; `ui/structure/StairsPanel.tsx` (the storey picker, the flights listed with select and delete);
+  the structure mode's fourth column, **Stairs** (Draw, T; Del). Three-adapter: the see-through's diagnostics name
+  a subject's room and its cut boxes (`data-see-through`), for E13's facts. Manual: `features/voxel-worlds.md` *In
+  the editor* (the structure editor's columns, the Stairs tool); `voxel-engine.md` §6 row 5.
+- **Tests** (unit; `npx vitest run packages/editor/src/viewport/structure-tool.test.ts`, +3, the real tool with a
+  camera, a canvas rectangle and pointer events): a drag on the ground floor from cell (3, 3) to (7, 4) gives one
+  define whose `stairs` is exactly {stair-1, main, from 0, at [3, 3], +x} and selects it, the ghost while dragging
+  that record unrefused; the generator run on the definition the tool sent writes the five steps a row and a cell up,
+  two wide, the floor over them open and the landing whole (as `building.test.ts` reads its own stairs). A drag into
+  the wall, a flight on a one-storey house and a press without a drag send nothing and say the generator's reason (or
+  "a press alone draws nothing"). A click on a flight selects it with nothing sent; a drag moves it two cells (one
+  define with `at` [3, 5]); a move into the wall is refused; Delete with a flight selected sends one define without
+  it, and with none selected is not the tool's. Broken on purpose: with `stairProblem` answering null the refused
+  drag's ghost is not red and the second test fails; with the drag's facing fixed to +z the first two fail.
+- **Picture E13** (`~/.cache/thirdlight-phase47c/work/47c.7/pictures/E13-cutaway.png`; raw
+  `pictures.raw/screen-voxel-regions.png` and `pictures.raw/screen-stairs-drag.png`; read in `pictures/read.md`;
+  taken with the yard screens in one run, `node tools/voxel-bench/run.mjs pictures --only
+  E1,E2,E3,E4,E7,E8,E9,E10,E11,E13 --out …/pictures` in a capped scope, 110 s, 10 of 10 settled, so not split):
+  - The drag with the real pointer on the Stairs column's Draw tool: pressed over cell (8, 9) of the ground floor,
+    released over (13, 9); the tool's `setComponent` answered ok in 813 ms; stored `stairs` [{stair-1, main, from 0,
+    at [8, 9], +x}]. The cut: the box's room found (`inRoom`), one cut box (4.2, 2.3, 3.7)–(14.8, ∞, 13.3) eased to 1.
+    Regions: 2,326 faces, 114 of them portals, 14 regions.
+  - Sees: the mode closed, the box in the ground-floor room selected, the storey above, the roof over the room and
+    the walls over about 2.3 m left out; the room's floor, the box and the flight's lower steps seen from above;
+    the Regions view tints the room yellow and its door and windows cyan. The drag shot shows the flight's ghost on
+    the ground floor under the pointer and the readout naming the record.
+  - Wrong: the gable's overhanging verges stay drawn as slanted slivers over the cut room (D866: Play's cut misses
+    the roof overhang; not changed here, it would change Play's look); the room's floor reads lit, not dark (cannot
+    tell from the picture whether the Scene view lights a room as Play; lighting left alone); the flight's upper steps
+    are cut with the walls above the box's head.
+  - This was the first sight of 47c.6's Cut-away preview and Regions view in a real browser: both work in the real
+    editor (the room cut round the selection, the tint, the portals); nothing of 47c.6 needed a fix.
+  - The other nine as before against 47p's pack (`gate-phase-20261129-125102`); expected changes only: the structure
+    rail's Stairs column (E2), the world rail's Select (E7, E8; 47c.4). None changed for the worse.
+- **D-rows**: D775 fixed (`3d5a41b0`); D866 opened (above).
 
 ## 10. Questions (at most five; each default stands if not answered)
 

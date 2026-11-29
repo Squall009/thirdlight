@@ -509,6 +509,21 @@ Limits today:
   splines (select the voxel world object, **Edit world**):
   [The world editor](world-editor.md). Edits are also sent by the voxel world
   page or over the API (below).
+- **The structure editor** (select a structure object, **Edit structure**)
+  has four columns: **Shape** (corner and edge handles, the storey arrow,
+  the turn knob, Extend for a wing, the structure's settings), **Hand
+  edits** (dig, add, paint its own cells), **Openings** (a door or window
+  size, a ghost on the wall under the pointer, a click places it; click to
+  select, drag its handle along the wall, Delete) and **Stairs**: pick the
+  storey a flight climbs from, then on that storey's floor drag from where
+  the stairs start toward where they climb. The flight's foot is the cell
+  pressed and it climbs the drag's longer way, a storey's height in steps
+  of one cell (the drag's length only shows the way); its ghost is red where
+  the building's checks refuse it (into a wall, out of its polygon, over
+  another flight, from the top storey) and the reason is said, nothing sent.
+  Click a flight to select it, drag it to move it by whole cells, Delete (or
+  the list's delete) removes it. Each change is one `setComponent` of the
+  structure's `stairs` list, one undo step; MCP sends the same.
 - **The voxel world page**, `/voxel-world.html?project=<id>&world=<name>`
   (optionally `&at=x,y,z`, `&renderer=webgl2`), opens one world on its own:
   drag to orbit, wheel to zoom, W A S D to move; a click digs a 1 m ball,
