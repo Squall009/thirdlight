@@ -9,9 +9,9 @@ branch code. Nothing is merged or deployed in phase 46 (the merge is 48c). tools
 folder with main, so one gate at a time still holds.
 Main at the freeze: d4053cab. Phase 46 base on the branch: aeb8114a (phase 45 done, format spec v1 APPROVED by the owner 2026-11-02).
 46a DONE at ac283f22 (2026-11-03); 46b DONE at 6ffc2031 (2026-11-04). Last D-row used: D499; NEW BLOCK D500–D599 (continue at D500).
-CURRENT PHASE: 47b, the world edit mode (docs/plan-phase-47b.md; the lead's prompt names your item; the "47b" section
-at the very end is your rules). The sections between are history: read only the ones the 47b section names. NEVER
-start 47p or any later phase.
+CURRENT PHASE: 47p, props in the world (docs/plan-phase-47p.md; the lead's prompt names your item; the "47p" section
+at the very end is your rules). The sections between are history: read only the ones the 47p section names. NEVER
+start 47c or any later phase.
 TESTS AND GATES (from 47T on; AGENTS.md "Tests and the gate" is the rule, and it replaces every older gate, e2e and rerun
 line of this brief): unit tests prove behaviour (commands over HTTP in Node count); the boot check
 (tests/e2e/boot.e2e.ts, five tests) is the only browser test, and no other is written; looks are judged from pictures
@@ -464,3 +464,47 @@ untouched), pushed, nothing left running.
   run: tried by hand after the merge". Anything else that comes up is a line for that list; do not build it.
 - Work folder ~/.cache/thirdlight-phase47b/work/<item>/progress.txt. Trailer: Co-Authored-By: Claude Opus 5.5
   <noreply@anthropic.com>. `node tools/check-docs.mjs` alone, never piped or chained.
+
+47p (owner, approved 2026-11-29). CURRENT PHASE = 47p: docs/plan-phase-47p.md §5 is the item table (the CONTRACT: never
+edit it; status in §6's row, at most 400 characters; results in §9 under a heading for your item; decisions in §8 as
+"default chosen, owner to confirm"). D-rows continue at D854 (block to D899; grep both audit files first).
+READ: AGENTS.md in full; docs/plan-phase-47p.md in full; docs/architecture/voxel-engine.md; docs/decisions/owner-decisions.md;
+in this brief the "Host rules" list, the "47a" section's SCOPE FENCE and HOW YOU WORK, and the "47b" section (its
+rules hold where this section does not replace them); plan-47b §8's review page (note 12, 14, D849) where your item
+touches it; then only what the lead's prompt points at.
+OWNER'S RULES FOR 47p (do not cross, do not re-litigate):
+- SCOPE IS FIXED: your item's row and nothing more. Anything that comes up is one line for docs/roadmap.md's "noted
+  for after the merge"; do not build it. Dressing COVER never writes voxels; only stamped objects and the large set do.
+  Lighting is not changed (owner: after the merge); L3 stays a known red (D852). Water bodies, fog bodies, splines and
+  the kit format are not changed. Nothing inside block layers, heightfield terrain or generated architecture (48).
+- FORMATS: only P1–P6 as §4 words them (P3 includes the per-structure-grid overlay). Anything stored beyond them (a
+  field, a file, a manifest key, a record bit, a command field) is an OWNER STOP: do not build it, report what you need
+  and why, finish the rest. The two reserved vegetation bits stay unspent.
+- TESTS AND GATE: unit tests prove behaviour (real files, real workers, commands over HTTP in Node); no new browser
+  test, no pixel or timing bound. Inside an item a commit is green on `npm run build` and the unit files you touched.
+  The item's ONE check (§7 says which items share one): FIRST by hand the generators (`node tools/gen-reference.mjs`,
+  `node tools/gen-behavior-api.mjs`, `node tools/gen-behavior-graph-api.mjs`; commit what they change), `npm run build`,
+  `npm run lint`, `node tools/check-docs.mjs`; THEN `timeout 560 tools/gate.sh check` once (tool timeout 600000). Red:
+  fix the cause or archive the test with its reason, then `tools/gate.sh check --failed` once. Never rerun to see.
+  Never `tools/gate.sh phase` or a full picture set (the lead's, at the close).
+- PICTURES: a picture your row names is added to tools/voxel-bench/picture-list.ts (a new id) and docs/pictures.md,
+  taken with only the pictures of its run (`node tools/voxel-bench/run.mjs pictures --only <ids> --out <work folder>`,
+  capped scope; editor screens with the yard screens in order, E1,E2,E3,E4,E7,E8,E9,E10,<new>), OPENED with the Read
+  tool and described honestly in §9 and in the pack's read.md (Sees / Wrong / Sure). Pictures are a baseline: say what
+  changed. A bench that edits staging's world lets the far follow land before it stops (D845).
+- ART (47p.8): game-ready assets by the art pipeline's rules (triangle budget, baked normals, LODs, `_COL` collision,
+  compressed textures), reported with triangles per LOD, texture sizes and file sizes.
+- SIZES: split before growing (no file over 2,000 lines, function 400, class 80 members; 47p.0 splits the four classes).
+- You run in the FOREGROUND of the lead's turn: never `run_in_background`, no detached helper, no timer, no sub-agent of
+  your own; every command one blocking call under 10 minutes. export TMPDIR=~/.cache/tmp; never /tmp. Keep the shared
+  host's load low (one heavy run at a time, capped scope). Leave nothing running.
+- Work folder ~/.cache/thirdlight-phase47p/work/<item>/progress.txt (a dated line a step). Commit and push each green
+  slice at once (your files, by path). Trailer: Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>.
+- Docs with the code: spec text for the entries your item builds, voxel-engine.md where it changes, the manual and
+  reference pages your row names, §6's row and §9's results, STATUS's 47p row (at most 400 characters).
+  `node tools/check-docs.mjs` alone, never piped or chained.
+REPORT to the lead (at most 25 lines): commits; each gate call with its seconds and result; what each new test does with
+the feature broken; pictures by path with your read; D-rows opened or closed; anything stored beyond P1–P6 (should be
+none); "default chosen" decisions; unverified; left out and why; lines for "noted for after the merge".
+DONE = unit tests at the boundary changed, the item's check green, §6's row and §9's results written (§5 untouched),
+pushed, nothing left running.

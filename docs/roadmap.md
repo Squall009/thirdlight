@@ -109,7 +109,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 4. **47b World edit mode** (`docs/plan-phase-47b.md`): one mode on the brush kit in the Scene view; fields derived from voxels; the
    height-based fill for water and fog; the fog role and fog painting with a plain look; material dressing,
    scatter rules and vegetation rules as one item.
-5. **47p Props in the world** (owner, 2026-11-26; plan `docs/plan-phase-47p.md`, proposed 2026-11-29): a `prop` role as one more
+5. **47p Props in the world** (owner, 2026-11-26; plan `docs/plan-phase-47p.md`, approved 2026-11-29; props in a structure grid stamped into its lattice): a `prop` role as one more
    row of the role traits table; stamps voxelized from models at import; a prop's voxels as a generated overlay
    over the base world (composed where the editor reads chunks, flattened at export, never authored voxels);
    rule-placed large plants (the dressing's large class) and hand-placed large static objects stamped alike; the
