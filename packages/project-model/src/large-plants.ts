@@ -1,0 +1,314 @@
+/**
+ * The large-plant set: the dressings' `large` species (trees, bushes,
+ * boulders) placed by their rules on a voxel world's ground, as a generated
+ * set with overrides, never as scene objects (a large world holds millions
+ * of them).
+ *
+ * **Generated**: a list a 256 m tile of the world's ground ({@link PLANT_TILE_M}),
+ * each plant's species (its dressing's id and its place in the list), its
+ * candidate key (the scatter core's candidate cell, the same through every
+ * generation that keeps it), its place, its turn about up and its size. The
+ * core places a large species as it places any stored scatter rule
+ * (`bakeScatterCell`): one candidate a cell of `1 / density` m², kept where
+ * the species grows (the voxel source's answer, voxel-dressing-source.ts)
+ * and no wanted neighbour within its spacing ranks higher; its size and turn
+ * from the species' ranges by the candidate's own hash
+ * (`scatterCandidateTurn`). A plant stands upright on its surface: the list
+ * holds no lean. A plant belongs to the tile its candidate point lies in, and
+ * every decision reads only the candidate's surroundings, so one tile made
+ * alone is what a whole-world generation makes there, in any order and on
+ * any thread. A list is a function of the world's ground and the dressings,
+ * stored to be read and made again whenever it is gone.
+ *
+ * **Overrides** (authoring data, by the core's candidate keys): `erased` keys
+ * (no plant there), `moved` keys (the plant stands at the place, turn and
+ * size given), and `added` plants of a species where the rules put none. A
+ * key whose candidate the lists no longer hold is a misfit: kept, reported.
+ *
+ * Pure: no I/O.
+ */
+import { isPlainObject } from '@thirdlight/shared';
+import { dressingRule, SURFACE_DISTANCE_CAP_M, VOXEL_SIZE_M } from '@thirdlight/voxel';
+import { DRESSING_LIMITS, dressingSpeciesRule } from './dressing';
+import { bakeScatterCell, scatterCandidateTurn, scatterRuleSeed } from './scatter';
+import { ID_RE } from './validate';
+import { bakedSpeciesRule, voxelCoverTable, voxelPointScatterSurface, type PointSurfaceSource, type VoxelCoverTable } from './voxel-dressing-source';
+import type { BindableMaterial } from './voxel-materials';
+import type { DressingDef } from './dressing';
+
+/** The plant files' format this build writes and reads. */
+export const PLANTS_FORMAT = 1;
+
+/** The side of a plant list's tile, in metres (a region file's footprint at the default 512 cells). */
+export const PLANT_TILE_M = 256;
+
+/** One generated plant. */
+export interface LargePlant {
+  /** Its species: the dressing's id and the species' place in its list. */
+  readonly dressing: string;
+  readonly species: number;
+  /** The scatter core's candidate cell (ix, iz) of its species. */
+  readonly key: readonly [number, number];
+  /** Where it stands (world metres: the candidate's point on its surface). */
+  readonly at: readonly [number, number, number];
+  /** Its turn about up, degrees. */
+  readonly yaw: number;
+  /** Its uniform size. */
+  readonly scale: number;
+}
+
+/** A tile's generated list. */
+export interface PlantTileList {
+  readonly plantsFormat: typeof PLANTS_FORMAT;
+  /** The tile (tx, tz): world metres [tx · 256, (tx + 1) · 256) by the same along z. */
+  readonly tile: readonly [number, number];
+  /** By dressing (the table's order), species, then candidate (z, then x). */
+  readonly plants: readonly LargePlant[];
+}
+
+/** A plant's place, turn and size as an override gives it. */
+export interface PlantPose {
+  readonly at: readonly [number, number, number];
+  readonly yaw: number;
+  readonly scale: number;
+}
+
+/** A plant added by hand: its species and its pose. */
+export interface AddedPlant extends PlantPose {
+  readonly dressing: string;
+  readonly species: number;
+}
+
+/** A world's plant overrides (`plants/overrides.json`). */
+export interface PlantOverrides {
+  readonly plantsFormat: typeof PLANTS_FORMAT;
+  /** Candidate keys ({@link plantKey}) with no plant, ascending. */
+  readonly erased: readonly string[];
+  /** Candidate keys whose plant stands where given, by key (ascending in the file). */
+  readonly moved: Readonly<Record<string, PlantPose>>;
+  /** Plants added by hand, in the order they were added. */
+  readonly added: readonly AddedPlant[];
+}
+
+/** No overrides. */
+export const NO_PLANT_OVERRIDES: PlantOverrides = Object.freeze({ plantsFormat: PLANTS_FORMAT, erased: Object.freeze([]), moved: Object.freeze({}), added: Object.freeze([]) });
+
+/** A plant as the world holds it once the overrides are applied: its name, species and pose. */
+export interface PlacedPlant extends AddedPlant {
+  /** A generated plant's candidate key, or `+<n>` for the n-th added plant. */
+  readonly id: string;
+}
+
+/** A plant's candidate key as the overrides name it: `<dressing>:<species>:<ix>,<iz>`. */
+export function plantKey(dressing: string, species: number, key: readonly [number, number]): string {
+  return `${dressing}:${species}:${key[0]},${key[1]}`;
+}
+
+const KEY_RE = /^([a-z0-9][a-z0-9_-]*):(\d{1,6}):(-?\d{1,10}),(-?\d{1,10})$/;
+
+/** A candidate key's parts (null: not a key). */
+export function parsePlantKey(s: string): { dressing: string; species: number; key: [number, number] } | null {
+  const m = KEY_RE.exec(s);
+  if (m === null || !ID_RE.test(m[1]!)) return null;
+  const key: [number, number] = [Number(m[3]), Number(m[4])];
+  return key.every(Number.isSafeInteger) ? { dressing: m[1]!, species: Number(m[2]), key } : null;
+}
+
+/** The dressings some voxel material names that hold a large species, as the generator reads them (plain data: sent to a worker as it is). */
+export function largePlantTable(content: { readonly materials?: readonly BindableMaterial[]; readonly dressings?: readonly DressingDef[] } | null | undefined): VoxelCoverTable {
+  const all = voxelCoverTable(content);
+  const keep = all.dressings.map((d) => d.species.some((s) => s.class === 'large'));
+  const index = new Map<number, number>();
+  const dressings = all.dressings.filter((_, i) => {
+    if (keep[i]) index.set(i, index.size);
+    return keep[i];
+  });
+  return { dressings, materials: all.materials.flatMap(([m, i]) => (index.has(i) ? [[m, index.get(i)!] as const] : [])) };
+}
+
+/** Whether a table places any plant. */
+export function tableHasPlants(t: VoxelCoverTable): boolean {
+  return t.materials.length > 0 && t.dressings.some((d) => d.species.some((s) => s.class === 'large'));
+}
+
+/**
+ * Metres past a changed cell within which a plant may be decided otherwise: the largest large species' spacing (a
+ * candidate's neighbours) and the surface fields' own reach (slope and the two distances), a cell more for the
+ * neighbour's slope.
+ */
+export function plantReachM(t: VoxelCoverTable): number {
+  let spacing = 0;
+  for (const d of t.dressings) for (const s of d.species) if (s.class === 'large') spacing = Math.max(spacing, s.spacing ?? 0);
+  return spacing + SURFACE_DISTANCE_CAP_M + 2 * VOXEL_SIZE_M;
+}
+
+/** The tile a world point (x, z) lies in. */
+export function plantTileOf(x: number, z: number): [number, number] {
+  return [Math.floor(x / PLANT_TILE_M), Math.floor(z / PLANT_TILE_M)];
+}
+
+/** The tiles a rectangle of world metres [x0, z0, x1, z1] (inclusive) meets once grown by `reach`, z then x. */
+export function plantTilesOfRect(x0: number, z0: number, x1: number, z1: number, reach: number): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  const [ax, az] = plantTileOf(x0 - reach, z0 - reach);
+  const [bx, bz] = plantTileOf(x1 + reach, z1 + reach);
+  for (let tz = az; tz <= bz; tz++) for (let tx = ax; tx <= bx; tx++) out.push([tx, tz]);
+  return out;
+}
+
+/**
+ * A tile's generated plants from a world's cells read point by point
+ * (`src`: its ground, its structures, and its hand-placed props' cells, never
+ * the set's own), every large species of the table's dressings in turn.
+ */
+export function largePlantsOfTile(src: PointSurfaceSource, tile: readonly [number, number], table: VoxelCoverTable): LargePlant[] {
+  const out: LargePlant[] = [];
+  if (table.materials.length === 0) return out;
+  const rect: [number, number, number, number] = [tile[0] * PLANT_TILE_M, tile[1] * PLANT_TILE_M, (tile[0] + 1) * PLANT_TILE_M, (tile[1] + 1) * PLANT_TILE_M];
+  const dressingOf = new Map(table.materials);
+  table.dressings.forEach((d, di) => {
+    d.species.forEach((s, si) => {
+      if (s.class !== 'large') return;
+      const rule = dressingSpeciesRule(s, si);
+      const surface = voxelPointScatterSurface(src, { rule: dressingRule(s.conditions), seed: scatterRuleSeed(rule), grows: (m) => dressingOf.get(m) === di });
+      const baked = bakeScatterCell([bakedSpeciesRule(rule)], surface, null, rect, null, [0, 0, 0]).cell.get(rule.id);
+      if (baked === undefined) return;
+      for (let i = 0; i < baked.cells.length / 2; i++) {
+        const ix = baked.cells[i * 2]!;
+        const iz = baked.cells[i * 2 + 1]!;
+        const c = baked.copies;
+        const turn = scatterCandidateTurn(rule, ix, iz);
+        out.push({ dressing: d.dressingId, species: si, key: [ix, iz], at: [c[i * 10]!, c[i * 10 + 1]!, c[i * 10 + 2]!], yaw: turn.yaw, scale: turn.scale });
+      }
+    });
+  });
+  return out;
+}
+
+// ---- files ----------------------------------------------------------------------------------
+
+const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const enc = (v: unknown): Uint8Array => new TextEncoder().encode(`${JSON.stringify(v)}\n`);
+
+function fieldsOnly(o: Record<string, unknown>, allowed: readonly string[], what: string): void {
+  for (const k of Object.keys(o)) if (!allowed.includes(k)) throw new Error(`${what}: unknown field "${k}"`);
+}
+
+function readFormat(o: Record<string, unknown>, what: string): void {
+  const f = o['plantsFormat'];
+  if (f !== PLANTS_FORMAT) throw new Error(typeof f === 'number' && f > PLANTS_FORMAT ? `${what}: plants format ${f} is newer than this engine reads (${PLANTS_FORMAT})` : `${what}: plantsFormat is ${PLANTS_FORMAT}`);
+}
+
+function readSpecies(o: Record<string, unknown>, what: string): void {
+  if (typeof o['dressing'] !== 'string' || !ID_RE.test(o['dressing'])) throw new Error(`${what}: dressing names a dressing id`);
+  if (!Number.isInteger(o['species']) || (o['species'] as number) < 0) throw new Error(`${what}: species is a place in the dressing's list`);
+}
+
+/** Why a pose is not one (null: it is). */
+export function plantPoseError(o: Record<string, unknown>): string | null {
+  const at = o['at'];
+  if (!(Array.isArray(at) && at.length === 3 && at.every(finite))) return 'at is [x, y, z] in world metres';
+  if (!(finite(o['yaw']) && (o['yaw'] as number) >= 0 && (o['yaw'] as number) <= 360)) return 'yaw is 0-360 degrees';
+  const L = DRESSING_LIMITS.scale;
+  if (!(finite(o['scale']) && (o['scale'] as number) >= L.min && (o['scale'] as number) <= L.max)) return `scale is ${L.min}-${L.max}`;
+  return null;
+}
+
+function readPose(o: unknown, what: string): PlantPose {
+  if (!isPlainObject(o)) throw new Error(`${what}: a pose is {at, yaw, scale}`);
+  const why = plantPoseError(o);
+  if (why !== null) throw new Error(`${what}: ${why}`);
+  const at = o['at'] as number[];
+  return { at: [at[0]!, at[1]!, at[2]!], yaw: o['yaw'] as number, scale: o['scale'] as number };
+}
+
+/** A tile's list as its file's bytes (null: no plant there, no file). */
+export function encodePlantTile(list: PlantTileList): Uint8Array | null {
+  if (list.plants.length === 0) return null;
+  return enc({ plantsFormat: PLANTS_FORMAT, tile: [list.tile[0], list.tile[1]], plants: list.plants.map((p) => ({ dressing: p.dressing, species: p.species, key: [p.key[0], p.key[1]], at: [p.at[0], p.at[1], p.at[2]], yaw: p.yaw, scale: p.scale })) });
+}
+
+/** A tile's list from its file's bytes (throws, naming what is wrong). */
+export function decodePlantTile(bytes: Uint8Array): PlantTileList {
+  const v = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+  if (!isPlainObject(v)) throw new Error('plant list: not an object');
+  readFormat(v, 'plant list');
+  fieldsOnly(v, ['plantsFormat', 'tile', 'plants'], 'plant list');
+  const tile = v['tile'];
+  if (!(Array.isArray(tile) && tile.length === 2 && tile.every(Number.isSafeInteger))) throw new Error('plant list: tile is [tx, tz]');
+  if (!Array.isArray(v['plants'])) throw new Error('plant list: plants is a list');
+  const plants = (v['plants'] as unknown[]).map((p, i): LargePlant => {
+    const what = `plant list: plants/${i}`;
+    if (!isPlainObject(p)) throw new Error(`${what}: a plant is {dressing, species, key, at, yaw, scale}`);
+    fieldsOnly(p, ['dressing', 'species', 'key', 'at', 'yaw', 'scale'], what);
+    readSpecies(p, what);
+    const key = p['key'];
+    if (!(Array.isArray(key) && key.length === 2 && key.every(Number.isSafeInteger))) throw new Error(`${what}: key is the candidate cell [ix, iz]`);
+    const pose = readPose(p, what);
+    return { dressing: p['dressing'] as string, species: p['species'] as number, key: [key[0] as number, key[1] as number], ...pose };
+  });
+  return { plantsFormat: PLANTS_FORMAT, tile: [tile[0] as number, tile[1] as number], plants };
+}
+
+/** Overrides in canonical form: erased and moved keys ascending, added in order. */
+export function canonicalPlantOverrides(o: PlantOverrides): PlantOverrides {
+  const moved: Record<string, PlantPose> = {};
+  for (const k of Object.keys(o.moved).sort()) moved[k] = { at: [o.moved[k]!.at[0], o.moved[k]!.at[1], o.moved[k]!.at[2]], yaw: o.moved[k]!.yaw, scale: o.moved[k]!.scale };
+  return { plantsFormat: PLANTS_FORMAT, erased: [...new Set(o.erased)].sort(), moved, added: o.added.map((a) => ({ dressing: a.dressing, species: a.species, at: [a.at[0], a.at[1], a.at[2]], yaw: a.yaw, scale: a.scale })) };
+}
+
+/** Overrides as their file's bytes (null: none, no file). */
+export function encodePlantOverrides(o: PlantOverrides): Uint8Array | null {
+  const c = canonicalPlantOverrides(o);
+  return c.erased.length === 0 && Object.keys(c.moved).length === 0 && c.added.length === 0 ? null : enc(c);
+}
+
+/** Overrides from their file's bytes (null: no file; throws, naming what is wrong). */
+export function decodePlantOverrides(bytes: Uint8Array | null): PlantOverrides {
+  if (bytes === null) return NO_PLANT_OVERRIDES;
+  const v = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+  if (!isPlainObject(v)) throw new Error('plant overrides: not an object');
+  readFormat(v, 'plant overrides');
+  fieldsOnly(v, ['plantsFormat', 'erased', 'moved', 'added'], 'plant overrides');
+  const erased = v['erased'];
+  if (!(Array.isArray(erased) && erased.every((k) => typeof k === 'string' && parsePlantKey(k) !== null))) throw new Error('plant overrides: erased is a list of candidate keys');
+  const moved = v['moved'];
+  if (!isPlainObject(moved)) throw new Error('plant overrides: moved is {key: {at, yaw, scale}}');
+  const m: Record<string, PlantPose> = {};
+  for (const [k, p] of Object.entries(moved)) {
+    if (parsePlantKey(k) === null) throw new Error(`plant overrides: moved names "${k}", not a candidate key`);
+    m[k] = readPose(p, `plant overrides: moved/${k}`);
+  }
+  if (!Array.isArray(v['added'])) throw new Error('plant overrides: added is a list');
+  const added = (v['added'] as unknown[]).map((a, i): AddedPlant => {
+    const what = `plant overrides: added/${i}`;
+    if (!isPlainObject(a)) throw new Error(`${what}: an added plant is {dressing, species, at, yaw, scale}`);
+    fieldsOnly(a, ['dressing', 'species', 'at', 'yaw', 'scale'], what);
+    readSpecies(a, what);
+    return { dressing: a['dressing'] as string, species: a['species'] as number, ...readPose(a, what) };
+  });
+  return { plantsFormat: PLANTS_FORMAT, erased: erased as string[], moved: m, added };
+}
+
+/**
+ * The plants a world holds: every generated plant not erased, a moved one
+ * where it was moved to, then the added ones; and the misfits, the erased and
+ * moved keys whose candidate no list holds (kept in the overrides, reported).
+ */
+export function effectivePlants(lists: Iterable<PlantTileList>, o: PlantOverrides): { plants: PlacedPlant[]; misfits: string[] } {
+  const erased = new Set(o.erased);
+  const seen = new Set<string>();
+  const plants: PlacedPlant[] = [];
+  for (const list of lists) {
+    for (const p of list.plants) {
+      const id = plantKey(p.dressing, p.species, p.key);
+      seen.add(id);
+      if (erased.has(id)) continue;
+      const pose = o.moved[id] ?? p;
+      plants.push({ id, dressing: p.dressing, species: p.species, at: pose.at, yaw: pose.yaw, scale: pose.scale });
+    }
+  }
+  o.added.forEach((a, i) => plants.push({ id: `+${i}`, ...a }));
+  const misfits = [...new Set([...o.erased, ...Object.keys(o.moved)])].filter((k) => !seen.has(k)).sort();
+  return { plants, misfits };
+}

@@ -371,8 +371,8 @@ export function createBackend(
   };
   // One undo for the project: every scene command and voxel stroke on one line, stepped by `undo` / `redo`.
   const undoTimeline = new UndoTimeline(service, voxelWorlds);
-  structureCommands = new StructureCommands(service, voxelWorlds, undoTimeline, stampImageDecode);
-  const voxels = makeVoxelRoutes({ worlds: voxelWorlds, requireAuth, sendJson, sendError, recordProblem, onApplied: (projectId, change) => channel.sendVoxelsChanged(projectId, change), run: (projectId, envelope) => undoTimeline.voxelCommand(projectId, envelope) });
+  structureCommands = new StructureCommands(service, voxelWorlds, undoTimeline, stampImageDecode, farJobs.plants?.bind(farJobs));
+  const voxels = makeVoxelRoutes({ worlds: voxelWorlds, requireAuth, sendJson, sendError, recordProblem, onApplied: (projectId, change) => channel.sendVoxelsChanged(projectId, change), run: (projectId, envelope) => structureCommands!.voxelCommand(projectId, envelope) });
   const { serveEditorPage, dispatchPreview } = makePreviewRoutes({ config, logStartup, playContent, sendJson, parseQuery, serveStatic, previewCsp, locatorBaseHeaders, previewTemplate, previewShellHtml, isolationHeaders, playBuild, openFile: (projectId, file) => service.openBlobFile(projectId, file), onFileChanged, voxels: voxels.reads });
   const { establishSession, listSessions, sessionLog, commandRoute } = makeSessionRoutes({ timeouts, nowMs, service, sessions, sendJson, sendError, bearerToken, tokenScope, requireAuth, readBody, fullState, workspaceError, sessionView, recordProblem, notifyMutationApplied, headless, folderImport, textures, erosion: createErosionRunner(EROSION_WORKER), voxelCommand: voxels.command, undoTimeline, structures: structureCommands, voxelApplied: voxels.applied, onOwnerLost: (sessionId: string, detail?: string) => plays.onOwnerDisconnected(sessionId, detail) });
   const library = makeLibraryRoutes({ service, requireAuth });

@@ -357,26 +357,31 @@ export class FarWorldSource implements FarSource {
   private readonly store: PaletteStore;
   private readonly placed: PlacedFarGrid[] = [];
 
+  /**
+   * `withProps` false: the lattices' prop overlays are left out (the large-plant set reads the world without them, so
+   * it never reads its own plants).
+   */
   constructor(
     readonly worldDir: string,
     grids: readonly GridPlacement[] = [],
+    withProps = true,
   ) {
     this.manifest = readVoxelWorldManifest(worldDir);
     this.grid = chunkGrid(this.manifest.edge);
     const id = hexToBytes(this.manifest.worldId);
     this.folder = new RegionFolder(join(worldDir, gridFolder(WORLD_GRID_ID)), this.grid, id, this.manifest.footprint, this.manifest.layout, new Set(this.manifest.regions));
-    this.props = propsFolderOf(worldDir, this.manifest, WORLD_GRID_ID, this.grid, id);
+    this.props = withProps ? propsFolderOf(worldDir, this.manifest, WORLD_GRID_ID, this.grid, id) : null;
     this.store = pickStore(this.grid);
     for (const place of grids) {
       const listed = this.manifest.grids.find((g) => g.id === place.gridId);
       if (listed === undefined) continue;
       const folder = new RegionFolder(join(worldDir, gridFolder(place.gridId)), this.grid, id, this.manifest.footprint, this.manifest.layout, new Set(listed.regions), 4, place.gridId);
-      const props = propsFolderOf(worldDir, this.manifest, place.gridId, this.grid, id);
+      const props = withProps ? propsFolderOf(worldDir, this.manifest, place.gridId, this.grid, id) : null;
       // Its cell box: the chunks its files and its overlay's hold.
       const lo = [Infinity, Infinity, Infinity];
       const hi = [-Infinity, -Infinity, -Infinity];
       const c = { cx: 0, cy: 0, cz: 0 };
-      const files = [...listed.regions.map((name) => ({ name, from: folder })), ...(listed.props?.regions ?? []).map((name) => ({ name, from: props! }))];
+      const files = [...listed.regions.map((name) => ({ name, from: folder })), ...(props === null ? [] : (listed.props?.regions ?? [])).map((name) => ({ name, from: props! }))];
       for (const { name, from } of files) {
         const at = parseRegionFileName(this.manifest.layout, name);
         if (at === null) continue;
@@ -493,7 +498,7 @@ export class FarWorldSource implements FarSource {
     const rows = new Set<number>();
     const shift = this.columnLevel;
     // The world grid's files, then its prop overlay's (a stand of props over a column the ground leaves empty).
-    const named = [...this.manifest.regions.map((name) => ({ name, from: this.folder })), ...(this.manifest.props?.regions ?? []).map((name) => ({ name, from: this.props! }))];
+    const named = [...this.manifest.regions.map((name) => ({ name, from: this.folder })), ...(this.props === null ? [] : (this.manifest.props?.regions ?? [])).map((name) => ({ name, from: this.props! }))];
     for (const { name, from } of named) {
       const at = parseRegionFileName(this.manifest.layout, name);
       if (at === null || at.rx !== rx || at.rz !== rz) continue;

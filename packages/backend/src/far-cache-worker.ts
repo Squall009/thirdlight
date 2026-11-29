@@ -10,11 +10,12 @@
  * build: its bake jobs go to threads of this same file (`bake` messages),
  * so a world of kilometres bakes in minutes rather than most of an hour. A
  * world's fine levels bake on threads of this file too (`fine` messages, a
- * region column each), sent by the backend's far cache jobs.
+ * region column each), sent by the backend's far cache jobs, and so do the
+ * large-plant set's tiles (`plants` messages, a 256 m tile each).
  */
 import { parentPort } from 'node:worker_threads';
 
-import { bakeFarFineColumn, buildFarCacheInto, FarWorldSource, rebuildFarWorldCache, runFarBakeFromCache, type FarBakeResult, type FarBakeRunner, type FarBakeTask, type FarFineResult, type FarFineTask } from '@thirdlight/workspace';
+import { bakeFarFineColumn, buildFarCacheInto, FarWorldSource, plantTileJob, rebuildFarWorldCache, runFarBakeFromCache, type FarBakeResult, type FarBakeRunner, type FarBakeTask, type FarFineResult, type FarFineTask, type PlantTileResult, type PlantTileTask } from '@thirdlight/workspace';
 
 import type { FarCacheTask } from './far-cache-runner';
 import { threadPoolRun, type ThreadAnswer, type ThreadJob } from './far-cache-threads';
@@ -33,7 +34,18 @@ function answer(id: number, result: FarBakeResult | FarFineResult): void {
   parentPort!.postMessage({ id, ok: true, result } satisfies ThreadAnswer<FarBakeResult | FarFineResult>, transfer);
 }
 
-parentPort?.on('message', (t: FarCacheTask | ThreadJob<FarBakeTask> | ThreadJob<FarFineTask>) => {
+parentPort?.on('message', (t: FarCacheTask | ThreadJob<FarBakeTask> | ThreadJob<FarFineTask> | ThreadJob<PlantTileTask>) => {
+  if (t.kind === 'plants') {
+    // A large-plant tile: read from the world's files, answered with its list's bytes (written by the backend).
+    const id = (t as ThreadJob<PlantTileTask>).id;
+    try {
+      const result = plantTileJob((t as ThreadJob<PlantTileTask>).task);
+      parentPort!.postMessage({ id, ok: true, result } satisfies ThreadAnswer<PlantTileResult>);
+    } catch (e) {
+      parentPort!.postMessage({ id, ok: false, error: e instanceof Error ? e.message : String(e) } satisfies ThreadAnswer<never>);
+    }
+    return;
+  }
   if (t.kind === 'bake' || t.kind === 'fine') {
     try {
       if (t.kind === 'bake') answer(t.id, runFarBakeFromCache((t as ThreadJob<FarBakeTask>).task));

@@ -23,6 +23,10 @@ const STRUCTURE_OP_NOTE =
 const VOXEL_OP_REFUSAL = {
   editVoxels: 'A stroke that changes no voxel is refused with `no_change`.',
   writeKitTestScene: 'A scene written over the same scene changes no voxel and is refused with `no_change`.',
+  plantsErase: 'A plant erased already is refused with `no_change`; one the lists do not hold with `plant_not_found`.',
+  plantsMove: 'A plant moved to where it stands is refused with `no_change`; one the lists do not hold, or erased, with `plant_not_found`.',
+  plantsAdd: 'Every add is a change: a plant more.',
+  plantsRestore: 'A plant with no erase or move to take back is refused with `no_change`.',
 };
 
 export function opPages(ops, types, opLists, descriptors, envelope, routing) {

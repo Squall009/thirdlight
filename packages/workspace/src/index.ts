@@ -124,6 +124,9 @@ export { checkPropOverlayStore, listedPropRegions, openPropOverlay, writePropOve
 export { latticeAt, propChunkWrites, propPlacements, stampMaterialsOf, type PropGrid, type PropModel, type PropPlacement, type PropRecords, type PropWritePlan } from './voxel-props';
 export { PROP_WRITE_PARTS, type PropChunkWrite } from './voxel-props-store';
 export { PropRecordSource, projectRecords, type ProjectRecords } from './prop-commands';
+export { inThreadPlantTiles, plantCellSource, plantTileFile, plantTileJob, PLANT_OVERRIDES_FILE, PLANTS_FOLDER, readPlantLists, readPlantOverrides, worldPlantTiles, type PlantTileResult, type PlantTileTask } from './voxel-plants';
+export { PlantFollow, type PlantBoxes, type PlantReport } from './plant-commands';
+export { PLANT_OPS, isPlantOp, type PlantOp } from './voxel-plant-ops';
 export {
   gridFolder,
   liftManifest,

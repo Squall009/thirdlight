@@ -92,6 +92,8 @@ import { gridFolder, liftManifest, manifestBytes, parseVoxelWorldManifest, props
 import { applyPropWrites, chunksBox, flattenedFiles, PROP_WRITE_PARTS, type PropChunkWrite } from './voxel-props-store';
 import { fileStamp, isFarLevel, NO_CELLS, refuse, splineReportAt, strokeRecords, waitAtMost, worldKey, type FarBuild, type FarRebuilt, type FineBake, type HistoryEntry, type OpenWorld, type RegionFileAnswer, type ShippedWorldFiles, type StructureGridReport, type VoxelCommandApplied, type VoxelCommandResult, type VoxelFarInfo, type VoxelFineBake, type VoxelStepDirection, type VoxelWaterAnswer, type VoxelWorldError, type VoxelWorldInfo, type VoxelWorldsOptions, type WorldState, FOG_WRITE_OP, NO_STROKE, PROPS_WRITE_OP, SPLINE_WRITE_OP, STRUCTURE_WRITE_OP, WATER_WRITE_OP } from './voxel-world-answers';
 import { writeKitTestScene } from './voxel-kit-scene-write';
+import { PLANT_OVERRIDES_FILE, readPlantOverrideBytes } from './voxel-plants';
+import { isPlantOp, PLANT_OP_FIELDS, plantOpFlip, plantOverridesDir, plantOverridesHash, type PlantOverridesFlip } from './voxel-plant-ops';
 
 export * from './voxel-world-manifest';
 export * from './voxel-world-answers';
@@ -772,7 +774,7 @@ export class VoxelWorlds {
     const args = envelope.args;
     if (typeof args !== 'object' || args === null || Array.isArray(args)) return refuse('invalid_request', 'validation', 'args must be an object', '/args');
     const a = args as Record<string, unknown>;
-    const allowed = op === 'editVoxels' ? ['world', 'command'] : ['world', 'origin', 'material'];
+    const allowed = op === 'editVoxels' ? ['world', 'command'] : isPlantOp(op) ? PLANT_OP_FIELDS[op] : ['world', 'origin', 'material'];
     const extra = Object.keys(a).find((k) => !allowed.includes(k));
     if (extra !== undefined) return refuse('invalid_request', 'validation', `unknown field ${extra}`, `/args/${extra}`);
     if (typeof a.world !== 'string') return refuse('invalid_request', 'validation', 'args.world names the voxel world', '/args/world');
@@ -1024,6 +1026,8 @@ export class VoxelWorlds {
     let water: VoxelWaterAnswer | undefined;
     /** A step's chunks as it found them: the other way's record, and written back if the step cannot be saved. */
     let inverse: ChunkUndo[] = [];
+    /** The plant overrides file this change writes (absent: none). */
+    let plantFlip: PlantOverridesFlip | undefined;
     const isStep = op === 'undo' || op === 'redo';
     const from = op === 'undo' ? w.history : w.redo;
     const to = op === 'undo' ? w.redo : w.history;
@@ -1133,6 +1137,15 @@ export class VoxelWorlds {
       box = made.box ?? NO_CELLS;
       parts = made.parts;
       materialSwaps = made.materialSwaps;
+    } else if (isPlantOp(op)) {
+      const made = plantOpFlip(w.dir, op, a);
+      if ('ok' in made) return made;
+      plantFlip = made;
+      record = [];
+      cells = 0;
+      box = NO_CELLS;
+      parts = 0;
+      materialSwaps = [];
     } else {
       const top = from[from.length - 1];
       if (top === undefined || top.stroke !== stroke) return refuse('history_gone', 'conflict', `voxel world ${w.name} holds no stroke ${stroke} to ${op} (the world was read again since, or the stroke was stepped by another command)`);
@@ -1151,6 +1164,7 @@ export class VoxelWorlds {
       this.undoInto(w, record);
       for (const f of top.overrides ?? []) flips.set(f.grid, { before: op === 'undo' ? f.after : f.before, after: op === 'undo' ? f.before : f.after });
       for (const f of top.records ?? []) recordFlips.set(f.entityId, { before: op === 'undo' ? f.after : f.before, after: op === 'undo' ? f.before : f.after });
+      if (top.plants !== undefined) plantFlip = { before: op === 'undo' ? top.plants.after : top.plants.before, after: op === 'undo' ? top.plants.before : top.plants.after };
       cells = top.cells;
       box = top.box;
       parts = top.parts;
@@ -1159,7 +1173,7 @@ export class VoxelWorlds {
     }
     const t1 = performance.now();
     const structural = op === STRUCTURE_WRITE_OP || stepped?.structural === true;
-    const saved = this.save(w, flips, recordFlips);
+    const saved = this.save(w, flips, recordFlips, plantFlip);
     // Saved files are clean: they may be dropped again (the next edit reaching them reads them back).
     w.world.trim();
     for (const g of w.grids.values()) g.trim();
@@ -1190,7 +1204,7 @@ export class VoxelWorlds {
       made = this.nextStroke++;
       const overrides = [...flips].map(([grid, f]) => ({ grid, before: f.before, after: f.after }));
       const records = [...recordFlips].map(([entityId, f]) => ({ entityId, before: f.before, after: f.after }));
-      w.history.push({ stroke: made, id: await w.undo.put(record), cells, box, parts, materialSwaps, ...(overrides.length > 0 ? { overrides } : {}), ...(records.length > 0 ? { records } : {}), ...(structural ? { structural: true as const } : {}), ...(water !== undefined && op === 'editVoxels' ? { water: { box: water.box, parts: water.parts, chunks: water.chunks } } : {}) });
+      w.history.push({ stroke: made, id: await w.undo.put(record), cells, box, parts, materialSwaps, ...(overrides.length > 0 ? { overrides } : {}), ...(records.length > 0 ? { records } : {}), ...(structural ? { structural: true as const } : {}), ...(water !== undefined && op === 'editVoxels' ? { water: { box: water.box, parts: water.parts, chunks: water.chunks } } : {}), ...(plantFlip !== undefined ? { plants: plantFlip } : {}) });
       // A new edit ends the redo of what was undone before it.
       for (const e of w.redo.splice(0)) await w.undo.drop(e.id);
       for (const r of structures ?? []) if (r.kind === 'write') w.reports.set(r.grid, r);
@@ -1429,7 +1443,7 @@ export class VoxelWorlds {
    * staged write (every file staged on disk first, the manifest renamed
    * last), then renews the files' stamps; the new tags by region file.
    */
-  private save(w: OpenWorld, flips: ReadonlyMap<number, { readonly after: Uint8Array | null; readonly value?: StructureOverrides }> = new Map(), recordFlips: ReadonlyMap<string, { readonly after: Uint8Array | null; readonly value?: HeldRecord['value'] }> = new Map()): { ok: true; tags: Map<string, string | null> } | Exclude<StagedOutcome, { ok: true }> {
+  private save(w: OpenWorld, flips: ReadonlyMap<number, { readonly after: Uint8Array | null; readonly value?: StructureOverrides }> = new Map(), recordFlips: ReadonlyMap<string, { readonly after: Uint8Array | null; readonly value?: HeldRecord['value'] }> = new Map(), plantFlip?: PlantOverridesFlip): { ok: true; tags: Map<string, string | null> } | Exclude<StagedOutcome, { ok: true }> {
     const listedAfter = (rw: RegionWorld, prepared: ReturnType<RegionWorld['prepareSaves']>): string[] => {
       const listed = new Set(rw.listedRegions());
       for (const p of prepared) {
@@ -1469,6 +1483,9 @@ export class VoxelWorlds {
       if (f.after === null) continue;
       extra.push({ dir: join(w.dir, SPLINE_RECORDS_FOLDER), name: splineRecordFile(id), bytes: f.after, expect: this.recordOf(w, id).hash });
     }
+    // The plant overrides as the step leaves them, over the file it read (absent after: the file goes once the manifest is written).
+    const plantDir = plantOverridesDir(w.dir);
+    if (plantFlip?.after != null) extra.push({ dir: plantDir, name: PLANT_OVERRIDES_FILE, bytes: plantFlip.after, expect: plantOverridesHash(readPlantOverrideBytes(w.dir)) });
     // A new grid's folder (or overlay's) is made before its files are staged in it.
     for (const p of [...parts.slice(1), ...overlays]) if (p.prepared.some((x) => x.bytes !== null)) mkdirSync(p.world.dir, { recursive: true });
     for (const f of extra) mkdirSync(f.dir, { recursive: true });
@@ -1499,6 +1516,7 @@ export class VoxelWorlds {
       w.records.set(id, { bytes: f.after, hash: f.after === null ? null : sha256HexNative(f.after), value: f.after === null ? { ...value, chunks: new Map() } : value });
       w.stamps.set(path, fileStamp(path));
     }
+    if (plantFlip !== undefined && plantFlip.after === null && out.ok) replaceFile(plantDir, PLANT_OVERRIDES_FILE, null, null);
     if (!out.ok) return out;
     const tags = new Map<string, string | null>();
     for (const p of parts) for (const x of p.prepared) tags.set(p.world.gridId === WORLD_GRID_ID ? x.name : `${gridFolder(p.world.gridId)}/${x.name}`, p.world.files.get(x.name)?.hash ?? null);

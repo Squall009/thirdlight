@@ -34,7 +34,10 @@
  *
  * Then the stamped objects' prop overlays (prop-commands.ts): written again from the records after the command,
  * and after every undo or redo of one, on no line of strokes; a model's first stamp makes its two stamp
- * materials, grouped with the command into one undo step.
+ * materials, grouped with the command into one undo step. The worlds' large plants (plant-commands.ts) come just
+ * before: the tiles whose inputs the step changed are made again, and the plants are placements of the overlays
+ * with the objects. A stroke, a plant override command and the step of either go the same way
+ * ({@link StructureCommands.voxelCommand}).
  */
 import { randomBytes } from 'node:crypto';
 import type { MutationResult } from '@thirdlight/commands';
@@ -49,8 +52,15 @@ import { gridBoxInWorld, type WaterChange } from './voxel-water';
 import { scenesHoldVoxelSplines, writeSplineChanges } from './spline-commands';
 import { scenesHoldFogBodies, writeFogChanges } from './fog-commands';
 import { sceneNamesWorld } from './voxel-world-answers';
-import { projectRecords, PropRecordSource, runFirstStampCommands, scenesHoldStampedObjects, writePropChanges, type ProjectRecords, type PropWritesOutcome } from './prop-commands';
+import { projectRecords, PropRecordSource, runFirstStampCommands, scenesHoldStampedObjects, scenesWorlds, writePropChanges, type ProjectRecords, type PropWritesOutcome } from './prop-commands';
+import { PlantFollow, type PlantBoxes, type PlantReport } from './plant-commands';
+import { largePlantTable, tableHasPlants } from '@thirdlight/project-model';
+import type { VoxelCommandResult } from './voxel-world-answers';
+import type { FarCacheJobs } from './voxel-far-jobs';
 import type { StampImageDecode } from './prop-stamps';
+
+/** The ops that can change what a voxel material grows: its dressing, or a dressing's species. */
+const DRESSING_OPS: ReadonlySet<string> = new Set(['setDressing', 'deleteDressing', 'setMaterial', 'deleteMaterial']);
 
 /** The ops whose arguments can bring a structure into a scene. */
 const BRINGING_OPS: ReadonlySet<string> = new Set(['createEntity', 'createEntities', 'pasteEntities', 'setComponent']);
@@ -111,13 +121,15 @@ export interface StructureCommandOutcome {
   readonly followed?: readonly MutationResult[];
   /** The prop overlays' writer: its ms and the placements it resampled (absent: no stamped object was met). */
   readonly props?: Pick<PropWritesOutcome, 'ms' | 'resampled'>;
+  /** The large-plant set's tiles the command made again, by world (absent: none). */
+  readonly plants?: readonly PlantReport[];
 }
 
 type Refusal = { ok: false; error: { code: string; cls: 'validation' | 'conflict' | 'not_found' | 'internal'; message: string; path?: string } };
 
 const refusal = (code: string, cls: Refusal['error']['cls'], message: string, path?: string): Refusal => ({ ok: false, error: { code, cls, message, ...(path !== undefined ? { path } : {}) } });
 
-/** The world cells a command's structures, splines and water wrote, by world: where the fog bodies it left alone are written again. */
+/** The world cells a command's structures, splines and water (and fog) wrote, by world: where the fog bodies it left alone are written again, and the large plants made again. */
 function fogEdits(structures: ReadonlyMap<string, readonly CellBox[]>, splines: ReadonlyMap<string, readonly CellBox[]>, water: readonly VoxelCommandApplied[]): Map<string, CellBox[]> {
   const out = new Map<string, CellBox[]>();
   const add = (world: string, b: readonly CellBox[]): void => void (out.get(world) ?? out.set(world, []).get(world)!).push(...b);
@@ -133,14 +145,24 @@ export class StructureCommands {
 
   /** What the prop overlays' writer reads of the records (null: the backend gave no image decoder: no stamps made here). */
   private readonly props: PropRecordSource | null;
+  /** The large-plant set's follow-up (null: no stamps made here, so no plant either). */
+  private readonly plants: PlantFollow | null;
 
   constructor(
     private readonly service: WorkspaceService,
     private readonly worlds: VoxelWorlds,
     private readonly timeline: UndoTimeline,
     stampDecode?: StampImageDecode,
+    /** Where the large-plant set's tiles are made (the far cache's worker threads; absent: this thread). */
+    plantJobs?: FarCacheJobs['plants'],
   ) {
     this.props = stampDecode === undefined ? null : new PropRecordSource(service, worlds.generator, stampDecode);
+    this.plants = this.props === null ? null : new PlantFollow(service, this.props, plantJobs);
+  }
+
+  /** The records the prop overlays are written from, the worlds' plants with them (null: none written here). */
+  private records(projectId: string): ProjectRecords | null {
+    return this.plants === null ? null : this.plants.read(projectId);
   }
 
   private scenes(projectId: string): readonly unknown[] {
@@ -164,6 +186,12 @@ export class StructureCommands {
     // Stamped objects: any command of a project holding one (a model re-imported, a flag, a move), or one that can make one in a world.
     if (this.props === null) return false;
     if (scenesHoldStampedObjects(scenes)) return true;
+    // Large plants: a dressing or a material changed in a project with a world, or any command of one whose worlds grow plants.
+    if (scenesWorlds(scenes).size > 0) {
+      if (DRESSING_OPS.has(String(env.op))) return true;
+      const captured = this.service.readCapturedV3(projectId);
+      if (captured.ok && tableHasPlants(largePlantTable(captured.read.content as Parameters<typeof largePlantTable>[0]))) return true;
+    }
     const all = JSON.stringify(env.args ?? null);
     const bringsOne = all.includes('"model"') || all.includes('"static"');
     return bringsOne && scenes.some((sc) => ((sc as { entities?: Array<{ components?: Record<string, unknown> } | null> } | null)?.entities ?? []).some((e) => e?.components?.['voxelWorld'] !== undefined));
@@ -175,7 +203,7 @@ export class StructureCommands {
    */
   command(projectId: string, env: Record<string, unknown>): Promise<StructureCommandOutcome> {
     return this.timeline.structureCommand(projectId, async () => {
-      const recordsBefore = this.props === null ? null : projectRecords(this.service, projectId);
+      const recordsBefore = this.records(projectId);
       const before = this.scenes(projectId);
       const held = heldOf(before);
       const prepared = await this.prepare(projectId, env, held);
@@ -203,24 +231,53 @@ export class StructureCommands {
       }
       const voxels = [...written.voxels, ...(splined?.ok === true ? splined.voxels : []), ...(wet?.ok === true ? wet.voxels : []), ...(fogged?.ok === true ? fogged.voxels : [])];
       const far = await this.followFar(projectId, held, after);
-      // Last, the prop overlays (a model's first stamp materials made first, in the same undo step).
-      const stamped = recordsBefore === null ? null : await this.commandProps(projectId, recordsBefore, env.origin, result.revision);
-      return { result, voxels: [...voxels, ...(stamped?.outcome.voxels ?? [])], strokes: voxels.map((v) => ({ world: v.world, stroke: v.stroke })), far, ...(stamped !== null && stamped.followed.length > 0 ? { followed: stamped.followed } : {}), ...(stamped !== null ? { props: { ms: stamped.outcome.ms, resampled: stamped.outcome.resampled } } : {}) };
+      // Last, the prop overlays (a model's first stamp materials made first, in the same undo step; then the plants' tiles).
+      const edits = fogEdits(moved, splined?.ok === true ? splined.boxes : new Map(), [...(wet?.ok === true ? wet.voxels : []), ...(fogged?.ok === true ? fogged.voxels : [])]);
+      const stamped = recordsBefore === null ? null : await this.commandProps(projectId, recordsBefore, env.origin, result.revision, edits);
+      return { result, voxels: [...voxels, ...(stamped?.outcome.voxels ?? [])], strokes: voxels.map((v) => ({ world: v.world, stroke: v.stroke })), far, ...(stamped !== null && stamped.followed.length > 0 ? { followed: stamped.followed } : {}), ...(stamped !== null ? { props: { ms: stamped.outcome.ms, resampled: stamped.outcome.resampled } } : {}), ...(stamped !== null && stamped.plants.length > 0 ? { plants: stamped.plants } : {}) };
     });
   }
 
   /** `undo` / `redo` on the line, then the far field under the structures the step moved, made or deleted. */
   async step(projectId: string, op: VoxelStepDirection, env: Record<string, unknown>): Promise<TimelineStep & { readonly far?: StructureCommandOutcome['far'] }> {
     const held = heldOf(this.scenes(projectId));
-    const recordsBefore = this.props === null ? null : projectRecords(this.service, projectId);
+    const recordsBefore = this.records(projectId);
     await this.rememberFar(projectId, held);
     const step = await this.timeline.step(projectId, op, env);
-    // The prop overlays follow the records the step put back (a stroke's step changes no record).
-    const props = step.kind === 'project' && step.result.ok && !step.result.duplicated && recordsBefore !== null ? await this.writeProps(projectId, recordsBefore) : null;
-    const withProps = props !== null && props.voxels.length > 0 && step.kind === 'project' ? { ...step, voxels: [...(step.voxels ?? []), ...props.voxels] } : step;
+    let withProps: TimelineStep = step;
+    if (step.kind === 'project' && step.result.ok && !step.result.duplicated && recordsBefore !== null) {
+      // The plants and the prop overlays follow the records the step put back, and the voxels it stepped with them.
+      const edits = this.movedStructureBoxes(held, heldOf(this.scenes(projectId)));
+      for (const v of step.voxels ?? []) if (v.box.maxX >= v.box.minX) (edits.get(v.world) ?? edits.set(v.world, []).get(v.world)!).push(v.box);
+      await this.plants!.regenerate(projectId, recordsBefore, projectRecords(this.service, projectId) ?? recordsBefore, edits);
+      const props = await this.writeProps(projectId, recordsBefore);
+      if (props !== null && props.voxels.length > 0) withProps = { ...step, voxels: [...(step.voxels ?? []), ...props.voxels] };
+    } else if (step.kind === 'voxel' && step.result.ok && !step.result.duplicated && recordsBefore !== null) {
+      // A stroke's step changes no record, but its ground: the plants over it are made again, and the overlays follow.
+      withProps = { ...step, result: await this.followStroke(projectId, recordsBefore, step.result) };
+    }
     if (held.size === 0 && step.kind !== 'project') return withProps;
     const far = await this.followFar(projectId, held, heldOf(this.scenes(projectId)));
     return far.length > 0 ? { ...withProps, far } : withProps;
+  }
+
+  /**
+   * A voxel world command (a stroke, a plant override) through the line, then the large plants over what it wrote
+   * made again and the prop overlays written from the records: the answer's `plants` and `followed`.
+   */
+  async voxelCommand(projectId: string, env: Record<string, unknown>): Promise<VoxelCommandResult> {
+    const before = this.records(projectId);
+    const r = await this.timeline.voxelCommand(projectId, env);
+    if (!r.ok || r.duplicated || before === null) return r;
+    return this.followStroke(projectId, before, r);
+  }
+
+  /** A stroke's (or its step's) follow-up: the plants' tiles its box meets made again, then the prop overlays from the records. */
+  private async followStroke(projectId: string, before: ProjectRecords, r: VoxelCommandApplied): Promise<VoxelCommandApplied> {
+    const boxes: PlantBoxes = new Map(r.box.maxX >= r.box.minX ? [[r.world, [r.box]]] : []);
+    const plants = await this.plants!.regenerate(projectId, before, before, boxes);
+    const props = await this.writeProps(projectId, before);
+    return { ...r, ...(plants.length > 0 ? { plants } : {}), ...(props !== null && props.voxels.length > 0 ? { followed: props.voxels } : {}) };
   }
 
   /**
@@ -231,7 +288,7 @@ export class StructureCommands {
   async assetChanged(projectId: string, change: unknown): Promise<VoxelCommandApplied[]> {
     const c = change as { type?: unknown; assetId?: unknown; previous?: { kind?: unknown } | null; next?: { kind?: unknown } | null } | null;
     if (this.props === null || c?.type !== 'publishAsset' || typeof c.assetId !== 'string' || c.previous?.kind !== 'model') return [];
-    const now = projectRecords(this.service, projectId);
+    const now = this.records(projectId);
     if (now === null || !scenesHoldStampedObjects(now.scenes)) return [];
     const assets = ((now.content as { assets?: unknown[] } | null)?.assets ?? []).map((a) => ((a as { assetId?: unknown }).assetId === c.assetId ? c.previous : a));
     const before = { scenes: now.scenes, content: { ...(now.content as Record<string, unknown>), assets } };
@@ -240,20 +297,24 @@ export class StructureCommands {
 
   /** The prop overlays written again from the records after a step that started from `before` (null: nothing to write, or it was refused). */
   private async writeProps(projectId: string, before: ProjectRecords): Promise<PropWritesOutcome | null> {
-    const after = projectRecords(this.service, projectId);
+    const after = this.records(projectId);
     if (this.props === null || after === null) return null;
     const r = await writePropChanges(this.worlds, this.props, projectId, before, after);
     return r.ok ? r.outcome : null;
   }
 
-  /** A command's prop overlays: a model's first stamp materials run (grouped with it), then the overlays written. */
-  private async commandProps(projectId: string, before: ProjectRecords, origin: unknown, revision: number): Promise<{ outcome: PropWritesOutcome; followed: MutationResult[] } | null> {
+  /**
+   * A command's prop overlays: a model's first stamp materials run (grouped with it), the large plants' tiles whose
+   * inputs it changed made again (`edits`: the world cells its voxels wrote), then the overlays written.
+   */
+  private async commandProps(projectId: string, before: ProjectRecords, origin: unknown, revision: number, edits: PlantBoxes): Promise<{ outcome: PropWritesOutcome; followed: MutationResult[]; plants: PlantReport[] } | null> {
     const now = projectRecords(this.service, projectId);
-    if (this.props === null || now === null) return null;
+    if (this.props === null || this.plants === null || now === null) return null;
     const due = await this.props.firstStampCommands(projectId, now);
     const followed = due.length === 0 ? [] : runFirstStampCommands(this.service, projectId, due, origin, revision);
+    const plants = await this.plants.regenerate(projectId, before, projectRecords(this.service, projectId) ?? now, edits);
     const outcome = await this.writeProps(projectId, before);
-    return outcome === null ? null : { outcome, followed };
+    return outcome === null ? null : { outcome, followed, plants };
   }
 
   /**

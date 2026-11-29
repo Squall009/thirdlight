@@ -20,7 +20,10 @@
  * place, its stamp and its materials) and writes again exactly the chunks a
  * changed placement left or reaches, from every placement there (a box index
  * of the placements by chunk). An undo or redo is such a step: nothing is
- * kept between steps, and the files come back to the same bytes. A structure
+ * kept between steps, and the files come back to the same bytes. The
+ * world's large plants (voxel-plants.ts) are placements too, each at its own
+ * place, turn and size: a plant is stamped exactly as a hand-placed prop is.
+ * A structure
  * regenerated rewrites nothing of its overlay unless its box changed under a
  * prop (the overlay holds the props' cells, not the walls': a reader composes
  * them, so a wall regenerated under a table keeps its cell).
@@ -73,12 +76,24 @@ export interface PropPlacement {
   readonly key: string;
 }
 
+/** A large plant as the writer places it: its name in the set, its species' model and its pose. */
+export interface PropPlant {
+  readonly id: string;
+  readonly assetId: string;
+  readonly at: readonly [number, number, number];
+  /** Degrees about up. */
+  readonly yaw: number;
+  readonly scale: number;
+}
+
 /** What the writer reads of a project to place its stamped objects. */
 export interface PropRecords {
   /** Every scene (each once). */
   readonly scenes: readonly unknown[];
   /** Model assets by id. */
   readonly models: ReadonlyMap<string, PropModel>;
+  /** The large plants of a world, each stamped as a hand-placed prop is (absent: none). */
+  plants?(world: string): readonly PropPlant[];
   /** The world's structure grids by id. */
   grids(world: string): ReadonlyMap<number, PropGrid>;
   /** A model file's stamp (null: it has nothing to stamp, or it cannot be made). */
@@ -120,8 +135,17 @@ function gridMatrix(p: GridPlacement): Mat4 {
   return compose({ position: [p.position[0], p.position[1], p.position[2]], rotation: [0, Math.sin(p.yawRad / 2), 0, Math.cos(p.yawRad / 2)], scale: [1, 1, 1] });
 }
 
+/** A plant's matrix: its place, its turn about up and its uniform size. */
+function plantMatrix(p: PropPlant): Mat4 {
+  const h = (p.yaw * Math.PI) / 360;
+  return compose({ position: [p.at[0], p.at[1], p.at[2]], rotation: [0, Math.sin(h), 0, Math.cos(h)], scale: [p.scale, p.scale, p.scale] });
+}
+
+/** The placement id of a large plant (apart from every object id). */
+export const plantPlacementId = (id: string): string => `plant:${id}`;
+
 /** One stamped object placed in its lattice (null: its model has no stamp or no materials yet). */
-async function placementOf(r: PropRecords, o: StampedObject, grids: ReadonlyMap<number, PropGrid>): Promise<PropPlacement | null> {
+async function placementOf(r: PropRecords, o: Pick<StampedObject, 'entityId' | 'assetId' | 'matrix'>, grids: ReadonlyMap<number, PropGrid>): Promise<PropPlacement | null> {
   const model = r.models.get(o.assetId);
   if (model === undefined) return null;
   const materials = stampMaterialsOf(model.voxelStamp);
@@ -143,14 +167,24 @@ async function placementOf(r: PropRecords, o: StampedObject, grids: ReadonlyMap<
   return { entityId: o.entityId, lattice, place, stamp, materials, lo: box.lo, hi: box.hi, key };
 }
 
-/** Every placed stamped object of `world`, by object id (the first of an id read twice). */
-export async function propPlacements(r: PropRecords, world: string): Promise<Map<string, PropPlacement>> {
+/**
+ * Every placed stamped object of `world`, by object id (the first of an id read twice), then its large plants by
+ * {@link plantPlacementId} (each placed as a hand-placed object is, its model its species'); `plants` false: the
+ * hand-placed objects alone.
+ */
+export async function propPlacements(r: PropRecords, world: string, plants = true): Promise<Map<string, PropPlacement>> {
   const grids = r.grids(world);
   const out = new Map<string, PropPlacement>();
   for (const o of stampedObjects(r.scenes)) {
     if (o.world !== world || out.has(o.entityId)) continue;
     const p = await placementOf(r, o, grids);
     if (p !== null) out.set(o.entityId, p);
+  }
+  if (!plants) return out;
+  for (const plant of r.plants?.(world) ?? []) {
+    const entityId = plantPlacementId(plant.id);
+    const p = await placementOf(r, { entityId, assetId: plant.assetId, matrix: plantMatrix(plant) }, grids);
+    if (p !== null) out.set(entityId, p);
   }
   return out;
 }

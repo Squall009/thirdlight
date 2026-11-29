@@ -26,6 +26,10 @@ import {
   stampMaterialRecord,
   structureDefinitionOf,
   structurePlacementOf,
+  largePlantTable,
+  tableHasPlants,
+  type DressingDef,
+  type PlacedPlant,
 } from '@thirdlight/project-model';
 import { chunkGrid, type ChunkEdge, type PropStamp, type StructureDefinition, type StructureGenerator } from '@thirdlight/voxel';
 import type { MutationResult } from '@thirdlight/commands';
@@ -34,10 +38,18 @@ import type { WorkspaceService } from './types';
 import { propChunkWrites, propPlacements, readStampFile, stampMaterialsOf, stampedWorlds, type PropGrid, type PropModel, type PropRecords } from './voxel-props';
 import type { VoxelCommandApplied, VoxelWorldError, VoxelWorlds } from './voxel-worlds';
 
-/** A project as the writer reads it: every scene once, and its content block (model records, materials). */
+/** A project as the writer reads it: every scene once, its content block (model records, materials, dressings), and its worlds' large plants as their files hold them. */
 export interface ProjectRecords {
   readonly scenes: readonly unknown[];
   readonly content: unknown;
+  /** Each world's large plants, overrides applied (voxel-plants.ts; absent: none read). */
+  readonly plants?: ReadonlyMap<string, readonly PlacedPlant[]>;
+}
+
+/** The model a plant's species places (null: its dressing or species is gone). */
+function plantModel(content: unknown, p: Pick<PlacedPlant, 'dressing' | 'species'>): string | null {
+  const dressings = ((content as { dressings?: unknown } | null)?.dressings ?? []) as DressingDef[];
+  return dressings.find((d) => d.dressingId === p.dressing)?.species[p.species]?.model ?? null;
 }
 
 type AssetLike = { assetId?: unknown; kind?: unknown; displayName?: unknown; currentVersion?: unknown; versions?: Array<{ version?: unknown; sourceDigest?: unknown }>; voxelStamp?: PropModel['voxelStamp'] };
@@ -47,6 +59,18 @@ export function projectRecords(service: Pick<WorkspaceService, 'readCapturedV3'>
   const captured = service.readCapturedV3(projectId);
   if (!captured.ok) return null;
   return { scenes: captured.read.scenes ?? [captured.read.scene], content: captured.read.content };
+}
+
+/** The voxel worlds the scenes' `voxelWorld` objects name. */
+export function scenesWorlds(scenes: readonly unknown[]): Set<string> {
+  const out = new Set<string>();
+  for (const sc of scenes) {
+    for (const e of ((sc as { entities?: Array<{ components?: Record<string, unknown> } | null> } | null)?.entities ?? [])) {
+      const w = (e?.components?.['voxelWorld'] as { world?: unknown } | undefined)?.world;
+      if (typeof w === 'string') out.add(w);
+    }
+  }
+  return out;
 }
 
 /** Whether any scene holds a stamped object in its one voxel world. */
@@ -83,6 +107,10 @@ export class PropRecordSource {
     return {
       scenes: read.scenes,
       models,
+      plants: (world) => (read.plants?.get(world) ?? []).flatMap((p) => {
+        const assetId = plantModel(read.content, p);
+        return assetId === null ? [] : [{ id: p.id, assetId, at: p.at, yaw: p.yaw, scale: p.scale }];
+      }),
       grids: (world) => {
         const out = new Map<number, PropGrid>();
         for (const s of sceneStructures(read.scenes)) {
@@ -120,7 +148,10 @@ export class PropRecordSource {
     const taken = new Set<number>();
     const out: Array<{ op: string; args: Record<string, unknown> }> = [];
     const records = this.records(projectId, read);
-    for (const assetId of [...new Set(stampedObjects(read.scenes).map((o) => o.assetId))].sort()) {
+    // The models of the large species a world can grow are stamped as its plants: theirs are made with the objects'.
+    const table = largePlantTable(read.content as Parameters<typeof largePlantTable>[0]);
+    const plantModels = !tableHasPlants(table) || scenesWorlds(read.scenes).size === 0 ? [] : table.dressings.flatMap((d) => d.species.filter((x) => x.class === 'large').map((x) => x.model));
+    for (const assetId of [...new Set([...stampedObjects(read.scenes).map((o) => o.assetId), ...plantModels])].sort()) {
       const model = models.get(assetId);
       if (model === undefined || stampMaterialsOf(model.voxelStamp) !== null) continue;
       if ((await records.stamp(assetId, model)) === null) continue;
@@ -172,7 +203,7 @@ export interface PropWritesOutcome {
  * in one write. A refusal other than `no_change` answers why (what was written stands: it is the records' own).
  */
 export async function writePropChanges(worlds: VoxelWorlds, source: PropRecordSource, projectId: string, before: ProjectRecords, after: ProjectRecords): Promise<{ ok: true; outcome: PropWritesOutcome } | { ok: false; error: VoxelWorldError }> {
-  const names = [...new Set([...stampedWorlds(before.scenes), ...stampedWorlds(after.scenes)])].sort();
+  const names = [...new Set([...stampedWorlds(before.scenes), ...stampedWorlds(after.scenes), ...(before.plants?.keys() ?? []), ...(after.plants?.keys() ?? [])])].sort();
   const voxels: VoxelCommandApplied[] = [];
   let ms = 0;
   let resampled = 0;

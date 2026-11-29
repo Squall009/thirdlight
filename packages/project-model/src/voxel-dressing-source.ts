@@ -32,7 +32,10 @@
  * The work is a pure function of plain data, so it runs in a worker as it
  * runs on the page.
  *
- * The `large` class is stored and never placed here.
+ * The `large` class is placed from the same species fields, conditions and
+ * share pick by the large-plant set (large-plants.ts), through
+ * {@link voxelPointScatterSurface}: the same answers read point by point from
+ * a world's cells, since a large species' spacing reaches far past a chunk.
  *
  * Nothing is stored: the point sets are derived, made again when the
  * voxels, a dressing or a material's dressing change.
@@ -45,6 +48,7 @@ import {
   dressingRule,
   dressingShare,
   fillLevel,
+  gatherSurfaceCells,
   isCoverRole,
   roleBlocksAt,
   SHAPE_FULL,
@@ -55,6 +59,8 @@ import {
   surfacePointOut,
   surfaceRows,
   surfaceTable,
+  surfaceTop,
+  SURFACE_NO_ROW,
   valueMaterial,
   valueRole,
   valueShape,
@@ -64,6 +70,7 @@ import {
   type SurfaceCells,
   type SurfaceFieldsInput,
   type SurfacePoint,
+  type SurfaceSource,
   type SurfaceTable,
 } from '@thirdlight/voxel';
 import { bakeCoverPoints, COVER_POINT_FLOATS, type CoverPointSet } from './cover-points';
@@ -202,9 +209,8 @@ export function voxelScatterSurface(reader: VoxelSurfaceReader, species: VoxelSp
     grows = 0;
     if (!species.grows(valueMaterial(values[c * sy + row]!)) || wholeCoverOver(c, row) || clearedByProp(species.clear, x, ground.y, z)) return ground;
     const p = reader.fields(cx, cz, row, species.rule.distances);
-    const share = dressingShare(species.rule, p, x, z);
     // A share of the candidates, each picked by its own point and floor: the same pick from whichever chunk asks.
-    if (share <= 0 || (share < 1 && seedCellHash(species.seed ^ Math.imul(oy + row, 0x9e3779b1), Math.round(x * SHARE_POINT_STEPS), Math.round(z * SHARE_POINT_STEPS), SHARE_LANE) / 4294967296 >= share)) return ground;
+    if (!shareKeeps(species.seed, oy + row, x, z, dressingShare(species.rule, p, x, z))) return ground;
     reader.normal(cx, cz, row, n);
     ground.slope = p.slope;
     ground.nx = n[0]!;
@@ -236,8 +242,79 @@ export function voxelScatterSurface(reader: VoxelSurfaceReader, species: VoxelSp
   };
 }
 
+/** Whether a species' share keeps a candidate at its point (x, z) on the surface of cell row `row`: picked by the candidate's own point and floor, the same from whichever chunk or tile asks. */
+function shareKeeps(seed: number, row: number, x: number, z: number, share: number): boolean {
+  return share >= 1 || (share > 0 && seedCellHash(seed ^ Math.imul(row, 0x9e3779b1), Math.round(x * SHARE_POINT_STEPS), Math.round(z * SHARE_POINT_STEPS), SHARE_LANE) / 4294967296 < share);
+}
+
+/** A world's cells read point by point, with the lowest row of a column that can hold anything (nothing is read under it). */
+export interface PointSurfaceSource extends SurfaceSource {
+  bottom(x: number, z: number): number;
+}
+
+/**
+ * A world's cells, read point by point, as one species' scatter surface (the
+ * grid's own metres): a column's highest surface, judged as
+ * {@link voxelScatterSurface} judges it (the material's dressing, no whole
+ * stamped cell standing on it, the share of its conditions picked by the
+ * candidate's own point and floor), its fields by the per-point form
+ * (`gatherSurfaceCells`: only the cells the kernel reads for it). For a
+ * species whose spacing reaches far past a chunk: no box of the reach is
+ * held, the source reads its cells as asked.
+ */
+export function voxelPointScatterSurface(src: PointSurfaceSource, species: VoxelSpeciesSurface): ScatterSurface {
+  const cellM = src.cellM;
+  const known = new Map<string, ScatterGround | null>();
+  const out = surfacePointOut();
+  const n: number[] = [0, 1, 0];
+  /** The highest surface row of column (cx, cz), or null. */
+  const topRow = (cx: number, cz: number): number | null => {
+    const lo = src.bottom(cx, cz);
+    const hi = src.top(cx, cz) + 1;
+    if (hi < lo) return null;
+    const values = new Uint32Array(hi - lo + 1);
+    for (let y = lo; y <= hi; y++) values[y - lo] = src.value(cx, y, cz);
+    const r = surfaceTop(surfaceTable({ sx: 1, sy: values.length, sz: 1, ox: cx, oy: lo, oz: cz, cellM, values }), 0, 0);
+    return r === SURFACE_NO_ROW ? null : lo + r;
+  };
+  const answer = (x: number, z: number): ScatterGround | null => {
+    const cx = Math.floor(x / cellM);
+    const cz = Math.floor(z / cellM);
+    const row = topRow(cx, cz);
+    if (row === null) return null;
+    const v = src.value(cx, row, cz);
+    const above = src.value(cx, row + 1, cz);
+    const aboveRole = valueRole(above);
+    const whole = above !== 0 && isCoverRole(aboveRole) && roleBlocksAt(aboveRole, valueShape(above) === SHAPE_FULL);
+    const y = (row + fillLevel(valueRole(v), valueShape(v)) / SHAPE_FULL) * cellM;
+    const g: ScatterGround = { x, y, z, slope: 0, wall: false, nx: 0, ny: 1, nz: 0, cavity: () => 0, layer: () => 0 };
+    if (!species.grows(valueMaterial(v)) || whole || clearedByProp(species.clear, x, y, z)) return g;
+    const cells = gatherSurfaceCells(src, cx, cz, row, species.rule.distances);
+    if (cells === null) return g;
+    const t = surfaceTable(cells);
+    const mid = (cells.sx - 1) / 2;
+    const p = surfaceFieldsOf(t, mid, mid, row - cells.oy, species.rule.distances, out);
+    if (!shareKeeps(species.seed, row, x, z, dressingShare(species.rule, p, x, z))) return g;
+    surfaceNormal(t, mid, mid, row - cells.oy, n);
+    g.slope = p.slope;
+    g.nx = n[0]!;
+    g.ny = n[1]!;
+    g.nz = n[2]!;
+    g.layer = (layer) => (layer === GROWS_LAYER ? 1 : 0);
+    return g;
+  };
+  return {
+    at(x, z) {
+      const key = `${x},${z}`;
+      let g = known.get(key);
+      if (g === undefined) known.set(key, (g = answer(x, z)));
+      return g;
+    },
+  };
+}
+
 /** The rule the core bakes a species by: its placement, and the one condition that asks the surface whether it grows. */
-function bakedRule(rule: ScatterRule): ScatterRule {
+export function bakedSpeciesRule(rule: ScatterRule): ScatterRule {
   return { ...rule, layers: [{ layer: GROWS_LAYER, min: 1 }] };
 }
 
@@ -315,7 +392,7 @@ export function voxelCoverOfCells(cells: SurfaceCells, rect: ScatterRect, table:
       if (s.class !== 'cover') return;
       const rule = dressingSpeciesRule(s, si);
       const surface = voxelScatterSurface(reader, { rule: dressingRule(s.conditions), seed: scatterRuleSeed(rule), grows: (m) => dressingOf.get(m) === di, ...(clear !== undefined ? { clear } : {}) });
-      const points = bakeCoverPoints(bakedRule(rule), surface, rect, [0, 0, 0]);
+      const points = bakeCoverPoints(bakedSpeciesRule(rule), surface, rect, [0, 0, 0]);
       if (points.count > 0) sets.push({ dressing: d.dressingId, species: si, rule, points });
     });
   });

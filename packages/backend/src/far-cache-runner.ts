@@ -1,6 +1,6 @@
 /**
  * Voxel far cache work off the backend's event loop: full builds, fine
- * bakes and the rebuild after each edit run on worker threads
+ * bakes, the large-plant set's tiles and the rebuild after each edit run on worker threads
  * (`far-cache-worker.ts`).
  * A full build gets a thread of its own, so a world of kilometres being
  * built never delays another world's edit; edits share one kept thread,
@@ -9,7 +9,7 @@
  */
 import { Worker } from 'node:worker_threads';
 
-import { inProcessFarJobs, type FarCacheJobs, type FarFineResult, type FarFineTask, type FarRebuildReport } from '@thirdlight/workspace';
+import { inProcessFarJobs, type FarCacheJobs, type FarFineResult, type FarFineTask, type FarRebuildReport, type PlantTileResult, type PlantTileTask } from '@thirdlight/workspace';
 
 /** Where a world's structure grids stand, as the far jobs take them. */
 type GridPlacement = NonNullable<Parameters<FarCacheJobs['build']>[2]>[number];
@@ -133,6 +133,9 @@ export function createFarCacheJobs(workerUrl: URL | null): FarCacheJobs {
     },
     bakeFine(tasks) {
       return threadPoolRun<FarFineTask, FarFineResult>(workerUrl, 'fine', tasks);
+    },
+    plants(tasks) {
+      return threadPoolRun<PlantTileTask, PlantTileResult>(workerUrl, 'plants', tasks);
     },
     close() {
       if (idle !== null) clearTimeout(idle);

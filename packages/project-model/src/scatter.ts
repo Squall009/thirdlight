@@ -479,12 +479,21 @@ class RulePlacer {
     const g = this.surface.at(x, z);
     if (g === null) return false;
     const r = this.rule;
-    const sc = r.scale ?? [1, 1];
-    const s = sc[0] + brushHash(this.seed, ix, iz, 2) * (sc[1] - sc[0]);
-    const q = copyRotation(g.nx, g.ny, g.nz, r.align ?? 0, brushHash(this.seed, ix, iz, 3) * (r.yaw ?? 360));
+    const { scale: s, yaw } = scatterCandidateTurn(r, ix, iz);
+    const q = copyRotation(g.nx, g.ny, g.nz, r.align ?? 0, yaw);
     out.push(x - origin[0]!, g.y - (r.sink ?? 0) - origin[1]!, z - origin[2]!, q[0], q[1], q[2], q[3], s, s, s);
     return true;
   }
+}
+
+/**
+ * The size and the turn about up (degrees) the core gives candidate cell (ix, iz) of a rule, from the rule's ranges
+ * by the candidate's own hash: the same through every bake that keeps it, whatever ground it stands on.
+ */
+export function scatterCandidateTurn(rule: Pick<ScatterRule, 'id' | 'seed' | 'scale' | 'yaw'>, ix: number, iz: number): { scale: number; yaw: number } {
+  const seed = scatterRuleSeed(rule);
+  const sc = rule.scale ?? [1, 1];
+  return { scale: sc[0] + brushHash(seed, ix, iz, 2) * (sc[1] - sc[0]), yaw: brushHash(seed, ix, iz, 3) * (rule.yaw ?? 360) };
 }
 
 /** A surface steeper than this (normal Y) takes no copy (a wall). */

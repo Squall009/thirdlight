@@ -8,6 +8,7 @@
 import type { GridPlacement } from '@thirdlight/voxel';
 import { buildFarCacheInto, rebuildFarCache, yieldingFarRunner, type FarRebuildReport } from './voxel-far-cache';
 import { inThreadFarFine, rebakeFarFine, type FarFineResult, type FarFineTask } from './voxel-far-fine';
+import { inThreadPlantTiles, type PlantTileResult, type PlantTileTask } from './voxel-plants';
 
 export interface FarCacheJobs {
   /** A whole cache built into `fresh` ({@link buildFarCacheInto}), structure grids resampled where `grids` place them; the cache in use is left as it is. */
@@ -16,6 +17,8 @@ export interface FarCacheJobs {
   rebuild(worldDir: string, cacheDir: string, chunks: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }>, grids?: readonly GridPlacement[]): Promise<FarRebuildReport>;
   /** Fine bake jobs (voxel-far-fine.ts), each answered as it is built (nothing is written: the caller writes the columns). */
   bakeFine(tasks: readonly FarFineTask[]): AsyncIterable<FarFineResult>;
+  /** Tile jobs of the large-plant set (voxel-plants.ts), each answered as it is made (nothing is written: the caller writes the lists); absent: run in this thread. */
+  plants?(tasks: readonly PlantTileTask[]): AsyncIterable<PlantTileResult>;
   /** Stops what it started (its worker threads). */
   close(): void;
 }
@@ -40,6 +43,7 @@ export function inProcessFarJobs(): FarCacheJobs {
     },
     rebuild: (worldDir, cacheDir, chunks, grids = []) => Promise.resolve(rebuildFarWorldCache(worldDir, cacheDir, chunks, grids)),
     bakeFine: (tasks) => inThreadFarFine()(tasks),
+    plants: (tasks) => inThreadPlantTiles(tasks),
     close: () => undefined,
   };
 }

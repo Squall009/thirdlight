@@ -1,0 +1,234 @@
+/**
+ * The large-plant set of a voxel world as the backend makes and keeps it
+ * (the set itself is project-model large-plants.ts): `voxels/<world>/plants/`
+ * holds a generated list a 256 m tile (`tile_<tx>_<tz>.json`, stored to be
+ * read, made again whenever it is gone or its inputs change) and the
+ * overrides (`overrides.json`, authoring data, written by the plant commands
+ * on the project's one undo line).
+ *
+ * **A tile's job** ({@link plantTileJob}) reads the world as the set must see
+ * it: its region files and its structure grids where their objects stand,
+ * without any prop overlay (so the set never reads its own plants), with the
+ * hand-placed props' whole cells laid in (handed over with the job: a plant
+ * keeps off a trunk's or a rock's foot). It reads cells point by point as
+ * the scatter core asks, a bounded number of decoded chunks held, so a tile
+ * with a 100 m spacing reads no box of its whole reach. It is plain data in
+ * and out: the backend runs it on its far cache worker threads.
+ */
+import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { decodePlantOverrides, decodePlantTile, encodePlantTile, largePlantsOfTile, PLANT_TILE_M, type PlantTileList, type PointSurfaceSource, type VoxelCoverTable } from '@thirdlight/project-model';
+import { chunksPerRegionSide, composePropValue, createDenseChunk, denseRecordAt, localIndex, valueMaterial, valueRole, valueShape, valueWetness, VOXEL_SIZE_M, type DenseChunk, type FarCells, type GridPlacement } from '@thirdlight/voxel';
+import { sha256HexNative } from './digest';
+import { FarWorldSource } from './voxel-far-cache';
+import { replaceFile } from './voxel-world-files';
+
+/** The folder of a world's plant files, under its folder. */
+export const PLANTS_FOLDER = 'plants';
+/** The overrides file in it. */
+export const PLANT_OVERRIDES_FILE = 'overrides.json';
+
+const TILE_FILE_RE = /^tile_(-?\d{1,6})_(-?\d{1,6})\.json$/;
+
+/** A tile's list file name. */
+export function plantTileFile(tile: readonly [number, number]): string {
+  return `tile_${tile[0]}_${tile[1]}.json`;
+}
+
+/**
+ * Decoded chunks a tile's job holds at once (about 0.2 MB each at 32 cells): a memory bound of one job, the reads
+ * running along the core's candidate rows, so a tile of any reach is read in bounded memory.
+ */
+const CHUNKS_HELD = 384;
+
+/** One tile to make. */
+export interface PlantTileTask {
+  readonly worldDir: string;
+  /** Where the world's structure grids stand (their objects' places). */
+  readonly grids: readonly GridPlacement[];
+  readonly tile: readonly [number, number];
+  readonly table: VoxelCoverTable;
+  /** The hand-placed props' whole cells within the tile's reach: world cells and their values, 4 numbers each (x, y, z, value as int32). */
+  readonly whole: Int32Array;
+}
+
+/** A tile made: its list file's bytes (null: no plant there) and what it took. */
+export interface PlantTileResult {
+  readonly tile: readonly [number, number];
+  readonly bytes: Uint8Array | null;
+  readonly plants: number;
+  readonly ms: number;
+}
+
+/**
+ * A world's cells as the large-plant set reads them, point by point: the
+ * world read through `src` (no overlay), the hand-placed props' cells in
+ * `whole` composed over it (`composePropValue`, as every reader composes).
+ */
+export function plantCellSource(src: FarWorldSource, whole: Int32Array): PointSurfaceSource {
+  const g = src.grid;
+  const sh = g.shift;
+  const e = g.edge;
+  const side = chunksPerRegionSide(g, src.manifest.footprint);
+  const regionShift = Math.log2(side);
+  const laid = new Map<string, Array<[number, number]>>();
+  for (let i = 0; i + 3 < whole.length; i += 4) {
+    const x = whole[i]!, y = whole[i + 1]!, z = whole[i + 2]!;
+    const key = `${x >> sh},${y >> sh},${z >> sh}`;
+    (laid.get(key) ?? laid.set(key, []).get(key)!).push([localIndex(g, x & g.mask, y & g.mask, z & g.mask), whole[i + 3]! >>> 0]);
+  }
+  const held = new Map<string, FarCells>();
+  const load = (cx: number, cy: number, cz: number, key: string): FarCells => {
+    let c = src.chunk(cx, cy, cz);
+    const props = laid.get(key);
+    if (props !== undefined) {
+      const d: DenseChunk = createDenseChunk(g);
+      if (typeof c === 'number') {
+        d.material.fill(valueMaterial(c));
+        d.role.fill(valueRole(c));
+        d.shape.fill(valueShape(c));
+        d.wetness.fill(valueWetness(c));
+      } else if (c !== null) {
+        d.material.set(c.material);
+        d.role.set(c.role);
+        d.shape.set(c.shape);
+        d.wetness.set(c.wetness);
+      }
+      for (const [i, v] of props) {
+        const out = composePropValue(denseRecordAt(d, i), v);
+        d.material[i] = valueMaterial(out);
+        d.role[i] = valueRole(out);
+        d.shape[i] = valueShape(out);
+        d.wetness[i] = valueWetness(out);
+      }
+      c = d;
+    }
+    if (held.size >= CHUNKS_HELD) held.delete(held.keys().next().value!);
+    held.set(key, c);
+    return c;
+  };
+  // Reads run along columns: the last chunk asked is remembered.
+  let lk = '';
+  let lc: FarCells = null;
+  const chunkAt = (cx: number, cy: number, cz: number): FarCells => {
+    const key = `${cx},${cy},${cz}`;
+    if (key === lk) return lc;
+    let c = held.get(key);
+    if (c === undefined) c = load(cx, cy, cz, key);
+    lk = key;
+    lc = c;
+    return c;
+  };
+  /** A chunk column's rows that can hold anything: the region rows its column holds, as chunk rows (inclusive), or null. */
+  const rows = new Map<string, [number, number] | null>();
+  const rowsOf = (cx: number, cz: number): [number, number] | null => {
+    const key = `${cx},${cz}`;
+    let r = rows.get(key);
+    if (r === undefined) {
+      const list = src.columnRows(cx >> regionShift, cz >> regionShift);
+      r = list.length === 0 ? null : [list[0]! * side, (list[list.length - 1]! + 1) * side - 1];
+      rows.set(key, r);
+    }
+    return r;
+  };
+  const tops = new Map<string, number>();
+  return {
+    cellM: VOXEL_SIZE_M,
+    value: (x, y, z) => {
+      const c = chunkAt(x >> sh, y >> sh, z >> sh);
+      return c === null ? 0 : typeof c === 'number' ? c : denseRecordAt(c, localIndex(g, x & g.mask, y & g.mask, z & g.mask));
+    },
+    top: (x, z) => {
+      const cx = x >> sh;
+      const cz = z >> sh;
+      const key = `${cx},${cz}`;
+      let t = tops.get(key);
+      if (t === undefined) {
+        const r = rowsOf(cx, cz);
+        t = r === null ? -1 : r[0] * e - 1;
+        if (r !== null) for (let cy = r[1]; cy >= r[0]; cy--) if (chunkAt(cx, cy, cz) !== null) {
+          t = (cy + 1) * e - 1;
+          break;
+        }
+        tops.set(key, t);
+      }
+      return t;
+    },
+    bottom: (x, z) => {
+      const r = rowsOf(x >> sh, z >> sh);
+      return r === null ? 0 : r[0] * e;
+    },
+  };
+}
+
+/** A tile made from the world's files as they are now (the job a worker thread runs). */
+export function plantTileJob(task: PlantTileTask): PlantTileResult {
+  const t0 = performance.now();
+  const src = new FarWorldSource(task.worldDir, task.grids, false);
+  const plants = largePlantsOfTile(plantCellSource(src, task.whole), task.tile, task.table);
+  const bytes = encodePlantTile({ plantsFormat: 1, tile: task.tile, plants });
+  return { tile: task.tile, bytes, plants: plants.length, ms: performance.now() - t0 };
+}
+
+/** Tile jobs in this thread, answered in order, the event loop given back between tiles. */
+export async function* inThreadPlantTiles(tasks: readonly PlantTileTask[]): AsyncIterable<PlantTileResult> {
+  for (const t of tasks) {
+    yield plantTileJob(t);
+    await new Promise((ok) => setImmediate(ok));
+  }
+}
+
+/** The tiles (tx, tz) a world's ground can hold plants in: every tile its region columns and its placed grids' columns meet. */
+export function worldPlantTiles(worldDir: string, grids: readonly GridPlacement[]): Array<[number, number]> {
+  const src = new FarWorldSource(worldDir, grids, false);
+  const regionM = src.manifest.footprint * VOXEL_SIZE_M;
+  const out = new Map<string, [number, number]>();
+  for (const [rx, rz] of src.columns()) {
+    const x0 = Math.floor((rx * regionM) / PLANT_TILE_M);
+    const z0 = Math.floor((rz * regionM) / PLANT_TILE_M);
+    const x1 = Math.ceil(((rx + 1) * regionM) / PLANT_TILE_M) - 1;
+    const z1 = Math.ceil(((rz + 1) * regionM) / PLANT_TILE_M) - 1;
+    for (let tz = z0; tz <= z1; tz++) for (let tx = x0; tx <= x1; tx++) out.set(`${tx},${tz}`, [tx, tz]);
+  }
+  return [...out.values()].sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+}
+
+/** A world's stored tile lists, by file name (a file that does not read is left out: it is made again on the next generation). */
+export function readPlantLists(worldDir: string): Map<string, PlantTileList> {
+  const dir = join(worldDir, PLANTS_FOLDER);
+  const out = new Map<string, PlantTileList>();
+  if (!existsSync(dir)) return out;
+  for (const name of readdirSync(dir).sort()) {
+    if (!TILE_FILE_RE.test(name)) continue;
+    try {
+      out.set(name, decodePlantTile(new Uint8Array(readFileSync(join(dir, name)))));
+    } catch {
+      // A damaged list is rebuildable: the next generation of its tile writes it again.
+    }
+  }
+  return out;
+}
+
+/** The overrides file's bytes (null: none). */
+export function readPlantOverrideBytes(worldDir: string): Uint8Array | null {
+  const path = join(worldDir, PLANTS_FOLDER, PLANT_OVERRIDES_FILE);
+  return existsSync(path) ? new Uint8Array(readFileSync(path)) : null;
+}
+
+/** The overrides as stored (none where the file is absent; throws on a malformed file). */
+export function readPlantOverrides(worldDir: string): ReturnType<typeof decodePlantOverrides> {
+  return decodePlantOverrides(readPlantOverrideBytes(worldDir));
+}
+
+/** Writes a tile's list where it differs from the file (null: no plant there, the file goes); true when the file changed. */
+export function writePlantTile(worldDir: string, tile: readonly [number, number], bytes: Uint8Array | null): boolean {
+  const dir = join(worldDir, PLANTS_FOLDER);
+  const name = plantTileFile(tile);
+  const path = join(dir, name);
+  const before = existsSync(path) ? new Uint8Array(readFileSync(path)) : null;
+  if (before === null ? bytes === null : bytes !== null && before.length === bytes.length && before.every((b, i) => b === bytes[i])) return false;
+  if (bytes !== null) mkdirSync(dir, { recursive: true });
+  const r = replaceFile(dir, name, bytes, before === null ? null : sha256HexNative(before));
+  if (!r.ok) throw new Error(`plant list ${name}: ${r.why}`);
+  return true;
+}

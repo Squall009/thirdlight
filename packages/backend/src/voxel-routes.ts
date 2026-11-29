@@ -185,7 +185,7 @@ export function makeVoxelRoutes(ctx: VoxelRoutesContext) {
     const r = await run(projectId, envelope);
     if (r.ok) {
       sendJson(res, 200, r);
-      if (!r.duplicated) applied(projectId, r, envelope.origin);
+      if (!r.duplicated) for (const a of [r, ...(r.followed ?? [])]) applied(projectId, a, envelope.origin);
       return;
     }
     if (r.error.code !== 'no_change') recordProblem(projectId, 'command', r.error.code, `${String(envelope.op)}: ${r.error.message}`);

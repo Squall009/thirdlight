@@ -400,7 +400,7 @@ export function makeSessionRoutes(ctx: SessionRoutesContext) {
         return;
       }
       sendJson(res, 200, { ok: true, op, requestId: r.requestId, revision: step.revision, duplicated: r.duplicated, voxels: r, ...extra });
-      if (!r.duplicated) voxelApplied?.(projectId, r, envOrigin);
+      if (!r.duplicated) for (const a of [r, ...(r.followed ?? [])]) voxelApplied?.(projectId, a, envOrigin);
       return;
     }
     const result = step.result;

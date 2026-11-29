@@ -49,6 +49,34 @@ export type VoxelWorldOpArgs =
        * exhibit's centre with its role, case and run section.
        */
       args: { world: string; origin: [number, number, number]; material: number };
+    }
+  | {
+      op: 'plantsErase';
+      /**
+       * The world's large plant `plant` taken away: a generated one (its candidate key
+       * `<dressing>:<species>:<ix>,<iz>`) erased, whatever its rules say, until restored; an added one (`+<n>`, its
+       * place in the added list) gone. Writes `plants/overrides.json`; the plant's cells leave the prop overlay in
+       * the same step.
+       */
+      args: { world: string; plant: string };
+    }
+  | {
+      op: 'plantsMove';
+      /**
+       * Large plant `plant` (a candidate key, or `+<n>`) stood at `at` (world metres: its foot), turned `yaw`
+       * degrees about up, at size `scale`: kept so through every generation of its tile while its candidate stands.
+       */
+      args: { world: string; plant: string; at: [number, number, number]; yaw: number; scale: number };
+    }
+  | {
+      op: 'plantsAdd';
+      /** A plant of species `species` of dressing `dressing` added where the rules put none (named `+<n>` after). */
+      args: { world: string; dressing: string; species: number; at: [number, number, number]; yaw: number; scale: number };
+    }
+  | {
+      op: 'plantsRestore';
+      /** A generated plant's erase or move taken back: it stands as its rules make it (an added plant is erased instead). */
+      args: { world: string; plant: string };
     };
 
 /** Why a world, a file or a command was refused. */
@@ -268,6 +296,10 @@ export interface VoxelCommandApplied {
   readonly ms: { readonly apply: number; readonly save: number };
   /** `writeKitTestScene` only: the scene's box (inclusive) and its labels. */
   readonly scene?: { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number]; readonly labels: readonly KitTestLabel[] };
+  /** What the step made of the world's large-plant set: tiles made again, the lists written, the plants held, the misfits (plant-commands.ts). */
+  readonly plants?: ReadonlyArray<{ readonly world: string; readonly tiles: number; readonly written: readonly string[]; readonly plants: number; readonly misfits: readonly string[]; readonly ms: number }>;
+  /** The prop overlays' writes that followed the step (each its own answer, on the editor's feed too). */
+  readonly followed?: readonly VoxelCommandApplied[];
 }
 
 export type VoxelCommandResult = VoxelCommandApplied | { ok: false; error: VoxelWorldError };
@@ -295,6 +327,8 @@ export interface HistoryEntry {
   readonly structural?: true;
   /** The water and fog a stroke wrote after its edit (answered again by its undo and redo). */
   readonly water?: { readonly box: Readonly<CellBox>; readonly parts: number; readonly chunks: ReadonlyArray<readonly [number, number, number]> };
+  /** A plant override command's overrides file: its bytes before and after (null: no file). */
+  readonly plants?: { readonly before: Uint8Array | null; readonly after: Uint8Array | null };
 }
 
 /** What a world folder holds as this process last read or wrote it. */
