@@ -14,8 +14,9 @@
  * round, which IEEE-754 defines exactly; no sin/cos/pow at apply time.
  *
  * Version 3 adds to version 2 and changes nothing of it: the `flood` kind,
- * the brush modes `smooth` and `flatten`, and a `paint` whose voxel names
- * no role. A version 2 command is read as before and stays version 2.
+ * the brush modes `smooth` and `flatten`, the gas brush modes `gas` and
+ * `degas` with their `density`, and a `paint` whose voxel names no role. A
+ * version 2 command is read as before and stays version 2.
  *
  * Positions are in cells of the command's grid (the world grid, or a
  * structure's own grid), continuous: cell (x, y, z) spans [x, x + 1) on each
@@ -56,9 +57,22 @@ export const EDIT_MODES: readonly EditMode[] = Object.freeze(['place', 'add', 'd
 export type SurfaceMode = 'smooth' | 'flatten';
 export const SURFACE_MODES: readonly SurfaceMode[] = Object.freeze(['smooth', 'flatten']);
 
+/**
+ * The gas brush: it writes or takes out a gas in open cells and leaves
+ * every other cell (ground, built cells, openings, liquids) as it is.
+ * - `gas` writes its voxel's gas into air and into cells of that same gas,
+ *   each at `density` × its coverage, never lowering a denser cell; a cell
+ *   of another gas is left;
+ * - `degas` lowers every gas cell's density, whatever its material, by
+ *   `density` × its coverage, a cell lowered to none becoming air.
+ * The coverage is the soft rim's when `smooth`, else 1 inside the brush.
+ */
+export type GasMode = 'gas' | 'degas';
+export const GAS_MODES: readonly GasMode[] = Object.freeze(['gas', 'degas']);
+
 /** A brush's mode. */
-export type BrushMode = EditMode | SurfaceMode;
-export const BRUSH_MODES: readonly BrushMode[] = Object.freeze([...EDIT_MODES, ...SURFACE_MODES]);
+export type BrushMode = EditMode | SurfaceMode | GasMode;
+export const BRUSH_MODES: readonly BrushMode[] = Object.freeze([...EDIT_MODES, ...SURFACE_MODES, ...GAS_MODES]);
 
 /** The voxel a stroke writes: its shape comes from the stroke (full, or its coverage when smooth). */
 export interface EditVoxel {
@@ -101,16 +115,18 @@ export interface BrushEdit extends EditBase {
   /** Dab centres, x y z flat, in cells (at least one dab). */
   readonly points: readonly number[];
   readonly mode: BrushMode;
-  /** Absent for `dig`, `flatten` and a `smooth` of the ground; a `smooth` of a gas names the gas. */
+  /** Absent for `dig`, `degas`, `flatten` and a `smooth` of the ground; a `smooth` or a `gas` names the gas. */
   readonly voxel?: EditVoxel;
   /**
    * A soft rim: partial density there for `add` and `dig` (projected
-   * materials); for `smooth` and `flatten` the stroke's weight falls with
-   * the coverage instead of ending at half of it.
+   * materials) and for `gas` and `degas`; for `smooth` and `flatten` the
+   * stroke's weight falls with the coverage instead of ending at half of it.
    */
   readonly smooth: boolean;
   /** `flatten` only: the plane's height in cells. */
   readonly height?: number;
+  /** `gas` and `degas` only (1 … 15): the density written, or taken out, where the brush covers a whole cell. */
+  readonly density?: number;
 }
 
 /** A box of whole cells, both corners inclusive. */
@@ -269,11 +285,24 @@ function modeVoxel(o: Json, path: string, v: EditVersion): { mode: EditMode; vox
   return { mode, voxel: editVoxel(o.voxel, `${path}/voxel`, v >= 3 && mode === 'paint') };
 }
 
-/** A brush's mode with what it writes: the four voxel modes, or from version 3 a surface mode. */
-function brushMode(o: Json, v: EditVersion): { mode: BrushMode; voxel?: EditVoxel; height?: number } {
+/** A brush's mode with what it writes: the four voxel modes, or from version 3 a surface or a gas mode. */
+function brushMode(o: Json, v: EditVersion): { mode: BrushMode; voxel?: EditVoxel; height?: number; density?: number } {
   // A version 2 command names one of its own four modes, and is refused as it always was.
   if (v < 3) return modeVoxel(o, '', v);
   const mode = oneOf(o.mode, '/mode', BRUSH_MODES);
+  if (mode === 'gas' || mode === 'degas') {
+    if (o.height !== undefined) throw new EditCommandError('/height', 'only a flatten names a height');
+    if (o.density === undefined) throw new EditCommandError('/density', `a ${mode} names its density (1 … ${SHAPE_FULL})`);
+    const density = int(o.density, '/density', 1, SHAPE_FULL);
+    if (mode === 'degas') {
+      if (o.voxel !== undefined) throw new EditCommandError('/voxel', 'a degas writes no voxel: it lowers every gas under the brush');
+      return { mode, density };
+    }
+    const voxel = editVoxel(o.voxel, '/voxel', false);
+    if (!isGasRole(voxel.role!)) throw new EditCommandError('/voxel/role', 'a gas brush writes a gas: name a voxel whose role is a gas');
+    return { mode, voxel, density };
+  }
+  if (o.density !== undefined) throw new EditCommandError('/density', 'only a gas or a degas names a density');
   if (mode !== 'smooth' && mode !== 'flatten') {
     if (o.height !== undefined) throw new EditCommandError('/height', 'only a flatten names a height');
     return modeVoxel(o, '', v);
@@ -333,7 +362,7 @@ export function canonicalEditCommand(input: unknown): VoxelEditCommand {
   let cmd: VoxelEditCommand;
   switch (kind) {
     case 'brush': {
-      only(o, '', v >= 3 ? ['v', 'grid', 'kind', 'shape', 'size', 'points', 'mode', 'voxel', 'smooth', 'height'] : ['v', 'grid', 'kind', 'shape', 'size', 'points', 'mode', 'voxel', 'smooth']);
+      only(o, '', v >= 3 ? ['v', 'grid', 'kind', 'shape', 'size', 'points', 'mode', 'voxel', 'smooth', 'height', 'density'] : ['v', 'grid', 'kind', 'shape', 'size', 'points', 'mode', 'voxel', 'smooth']);
       const shape = oneOf(o.shape, '/shape', BRUSH_SHAPES);
       const given = triple(o.size, '/size', (x, p) => {
         const n = num(x, p);
@@ -344,7 +373,7 @@ export function canonicalEditCommand(input: unknown): VoxelEditCommand {
       if (!Array.isArray(o.points) || o.points.length === 0 || o.points.length % 3 !== 0) throw new EditCommandError('/points', 'expected x y z triples, at least one');
       const points = o.points.map((p, i) => num(p, `/points/${i}`));
       const mv = brushMode(o, v);
-      cmd = { v, grid, kind, shape, size, points, mode: mv.mode, ...(mv.voxel !== undefined ? { voxel: mv.voxel } : {}), smooth: bool(o.smooth, '/smooth'), ...(mv.height !== undefined ? { height: mv.height } : {}) };
+      cmd = { v, grid, kind, shape, size, points, mode: mv.mode, ...(mv.voxel !== undefined ? { voxel: mv.voxel } : {}), smooth: bool(o.smooth, '/smooth'), ...(mv.height !== undefined ? { height: mv.height } : {}), ...(mv.density !== undefined ? { density: mv.density } : {}) };
       break;
     }
     case 'fill': {
@@ -395,6 +424,6 @@ export function canonicalEditCommand(input: unknown): VoxelEditCommand {
       break;
     }
   }
-  if ((cmd.kind === 'brush' || cmd.kind === 'stamp') && cmd.smooth && cmd.mode !== 'add' && cmd.mode !== 'dig' && cmd.mode !== 'smooth' && cmd.mode !== 'flatten') throw new EditCommandError('/smooth', 'only add and dig strokes are smooth');
+  if ((cmd.kind === 'brush' || cmd.kind === 'stamp') && cmd.smooth && cmd.mode !== 'add' && cmd.mode !== 'dig' && cmd.mode !== 'smooth' && cmd.mode !== 'flatten' && cmd.mode !== 'gas' && cmd.mode !== 'degas') throw new EditCommandError('/smooth', 'only add, dig, gas and degas strokes are smooth');
   return cmd;
 }

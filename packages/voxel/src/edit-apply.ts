@@ -26,12 +26,12 @@
  */
 import { chunkKey, chunkOfKey, cellInWorld, type ChunkCoord, type ChunkGrid } from './coords';
 import { CellDelta, chunkScratch, DELTA_CELL_BYTES, encodeDenseChunk, exportOrAir } from './cell-delta';
-import { type BrushEdit, type EditMode, type EditVoxel, type FloodEdit, type StampEdit, type VoxelEditCommand } from './edit-command';
+import { type BrushEdit, type EditMode, type EditVoxel, type GasMode, type FloodEdit, type StampEdit, type VoxelEditCommand } from './edit-command';
 import { floodBox, floodFill, floodSpec, gasSmoothWrites, SMOOTH_READ_MARGIN_CELLS, surfaceWrites, type EachCovered, type ReadCell } from './edit-surface';
 import { scratchImage, uniformImage } from './palette-chunk';
 import { encodePaletteImage } from './palette-codec';
 import { changedFields, changeFeeds, DENSITY_FULL, heldWetness, isConstructionRole, MATERIAL_AIR, materialSwap, SHAPE_FULL, valueOf, type VoxelRecord } from './record';
-import { isMediumRole } from './role-traits';
+import { isGasRole, isMediumRole } from './role-traits';
 import type { StampResolver, StampShape } from './stamp-shape';
 import type { VoxelStoreCandidate } from './store';
 import type { CellBox } from './stroke';
@@ -141,10 +141,12 @@ type Cover = (x: number, y: number, z: number) => number;
 interface Plan {
   /** The cells the command can change or, for a stroke computed whole, read. */
   readonly box: CellBox;
-  readonly mode: EditMode;
+  readonly mode: EditMode | GasMode;
   readonly smooth: boolean;
-  /** The voxel written (absent for a dig). */
+  /** The voxel written (absent for a dig and a degas). */
   readonly voxel?: EditVoxel;
+  /** A gas brush's density at full coverage (gas and degas only). */
+  readonly density?: number;
   /** The exact shape written (set only). */
   readonly shape?: number;
   /** Coverage for the cells of one chunk, or null when the stroke cannot reach it. */
@@ -191,8 +193,8 @@ function dabCover(shape: BrushEdit['shape'], ex: number, ey: number, ez: number,
   return clamp01(Math.min(ex - Math.abs(dx), ey - Math.abs(dy), ez - Math.abs(dz)) + 0.5);
 }
 
-/** The four modes that write a cell from the cell alone. */
-const cellMode = (c: BrushEdit): EditMode => (c.mode === 'smooth' || c.mode === 'flatten' ? 'place' : c.mode);
+/** The modes that write a cell from the cell alone. */
+const cellMode = (c: BrushEdit): EditMode | GasMode => (c.mode === 'smooth' || c.mode === 'flatten' ? 'place' : c.mode);
 
 /** A dab's cells with `margin` more round them: cells whose centre lies within extent + half a cell of the dab. */
 function dabBox(c: BrushEdit, i: number, margin: number): CellBox {
@@ -284,7 +286,7 @@ function brushPlan(c: BrushEdit): Plan {
       return best;
     };
   };
-  return { box, mode: cellMode(c), smooth: c.smooth, ...(c.voxel !== undefined ? { voxel: c.voxel } : {}), cover };
+  return { box, mode: cellMode(c), smooth: c.smooth, ...(c.voxel !== undefined ? { voxel: c.voxel } : {}), ...(c.density !== undefined ? { density: c.density } : {}), cover };
 }
 
 function stampPlan(c: StampEdit, shape: StampShape): Plan {
@@ -394,6 +396,38 @@ function nextVoxel(plan: Plan, cov: number, old: Readonly<VoxelRecord>, out: Vox
     case 'dig': {
       if (oldAir) return false;
       const left = smooth ? Math.min(old.shape, SHAPE_FULL - t) : 0;
+      if (left <= 0) {
+        out.material = MATERIAL_AIR;
+        out.role = 0;
+        out.wetness = 0;
+        out.shape = 0;
+      } else {
+        out.material = old.material;
+        out.role = old.role;
+        out.wetness = old.wetness;
+        out.shape = left;
+      }
+      break;
+    }
+    case 'gas': {
+      // The coverage scales the density (a hard rim covers a cell whole); what rounds to none leaves the cell.
+      const d = Math.round(plan.density! * (smooth ? cov : 1));
+      if (d <= 0) return false;
+      // Air, or the same gas thinner than this: never another gas, a liquid, an opening or a body.
+      const same = !oldAir && isGasRole(old.role) && old.material === v!.material;
+      if (!oldAir && !(same && old.shape < d)) return false;
+      out.material = v!.material;
+      out.role = v!.role!;
+      out.wetness = 0;
+      out.shape = d;
+      break;
+    }
+    case 'degas': {
+      // Any gas, of any material; everything else under the brush is left.
+      if (oldAir || !isGasRole(old.role)) return false;
+      const d = Math.round(plan.density! * (smooth ? cov : 1));
+      if (d <= 0) return false;
+      const left = old.shape - d;
       if (left <= 0) {
         out.material = MATERIAL_AIR;
         out.role = 0;

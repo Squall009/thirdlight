@@ -847,6 +847,29 @@ voxels), so there is no upgrade step. The undo record, its budget and the answer
   be loaded. Their undo records are cell deltas a chunk (§3.4, unchanged).
 - **Refusals added:** `flood_leaks`, `flood_blocked` (both before the first write).
 
+#### The gas brush (G7, owner 2026-11-27; `edit-command.ts`, `edit-apply.ts`)
+
+An add-only part of v3: two brush modes and one brush field. A v3 command written before it reads exactly as
+before; a `v: 2` command is refused both modes and the field. No version step: nothing stored holds a command.
+
+| kind | Fields |
+|---|---|
+| `brush` | as v3, and: `mode` may be `gas` or `degas` · `density` (an integer 1–15; `gas` and `degas` only, and required there) |
+
+- **`gas`** names a `voxel` whose role is a gas (its material and role; wetness 0). It writes into **open cells
+  only**: air, and cells of that same gas (material and role). Each covered cell's density is
+  d = round(`density` · c), c its coverage: the soft rim's (`smooth: true`, the brush coverage above), or 1 for
+  every cell covered half or more (`smooth: false`). A cell whose d is 0 is left; **a cell already as dense or
+  denser keeps its value** (never lowered); an air cell becomes the gas at d. Ground, built cells, openings,
+  liquids and another gas are never written.
+- **`degas`** names no `voxel`. In every gas cell under the brush, whatever its material, the density falls by
+  round(`density` · c); a cell lowered to 0 or under becomes air (material 0, role 0). Nothing else is written: a
+  hard `degas` at 15 empties every gas cell it covers.
+- **Over a stroke's dabs** a cell takes the most coverage any dab gives it (as every brush), never a sum.
+- **Feeds.** Every change is between air and a gas or of a gas's density, so the answer's parts are the gas part
+  alone (§2.2, G6).
+- Neither mode takes `height`; no other mode takes `density`; a `fill` or a `stamp` has neither mode.
+
 ### 3.4 Undo record v2 (`undo-store.ts`; magic `TLVU`) and budget
 
 An undo record holds, for every chunk the command changed, what that chunk was before. It holds whichever of two

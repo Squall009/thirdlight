@@ -1,7 +1,7 @@
 /**
  * The strokes of command version 3 on made cases: a flood to a level (a
  * basin, a breached basin, the reach, the world's edge, a drain), the brush
- * modes smooth and flatten, and a paint that keeps each cell's role; each
+ * modes smooth and flatten, the gas brush (gas, degas), and a paint that keeps each cell's role; each
  * deterministic, with an exact undo and redo; version 2 read as before.
  */
 import { describe, expect, it } from 'vitest';
@@ -529,6 +529,92 @@ describe('a paint that keeps each cell\'s role', () => {
       run(store, { v, grid: 0, kind: 'fill', min: [0, 0, 0], max: [6, 0, 0], mode: 'paint', voxel: { material: 12, role: VOXEL_ROLE.floor, wetness: 2 } });
       expect([0, 1, 2, 3, 4].map((x) => valueRole(at(store, x, 0, 0)))).toEqual(Array(5).fill(VOXEL_ROLE.floor));
     }
+  });
+});
+
+describe('the gas brush: gas and degas', () => {
+  const MIST = 51;
+  const OPENING = recordValue(5, VOXEL_ROLE.opening, SHAPE_FULL, 0);
+  const WATER_V = recordValue(WATER, VOXEL_ROLE.liquid, SHAPE_FULL, 0);
+  const fog = (d: number, m = FOG) => recordValue(m, VOXEL_ROLE.gas, d, 0);
+  const FOG_VOXEL = { material: FOG, role: VOXEL_ROLE.gas, wetness: 0 };
+  /** Ground under a row of every kind of cell at y = 1: a wall, an opening, water, another gas, thin fog, dense fog, air, ground. */
+  const row = [WALL, OPENING, WATER_V, fog(4, MIST), fog(3), fog(12), 0, ROCK];
+  const ROW: Box = [0, 0, 0, 7, 1, 0];
+  const made = () => build((x, y) => (y === 0 ? ROCK : y === 1 ? (row[x] ?? 0) : 0), ROW);
+  const hard = (more: Record<string, unknown>) => ({ v: 3, grid: 0, kind: 'brush', shape: 'box', size: [4, 1, 0.5], points: [4, 1, 0.5], smooth: false, ...more });
+  const shapes = (store: PaletteStore) => [0, 1, 2, 3, 4, 5, 6, 7].map((x) => at(store, x, 1, 0));
+
+  it('writes the gas into air and thinner cells of that gas only, never lowering, and feeds the gas part alone', () => {
+    const { store, out } = proven(made, hard({ mode: 'gas', voxel: FOG_VOXEL, density: 8 }), ROW);
+    // The wall, the opening, the water, the other gas, the denser fog and the ground stay; the ground row under them too.
+    expect(shapes(store)).toEqual([WALL, OPENING, WATER_V, fog(4, MIST), fog(8), fog(12), fog(8), ROCK]);
+    for (let x = 0; x <= 7; x++) expect(at(store, x, 0, 0)).toBe(ROCK);
+    expect(out.cells).toBe(2);
+    expect(out.parts).toBe(DERIVED_PART.gas);
+  });
+
+  it('takes the soft rim\'s coverage as the density, and over two dabs the most either gives (never a sum)', () => {
+    const AIR: Box = [-8, -8, -8, 16, 8, 8];
+    const empty = () => build(() => 0, AIR);
+    const { store, out } = proven(empty, { v: 3, grid: 0, kind: 'brush', shape: 'sphere', size: [3, 3, 3], points: [0.5, 0.5, 0.5, 4.5, 0.5, 0.5], mode: 'gas', voxel: FOG_VOXEL, density: 10, smooth: true }, AIR);
+    expect(out.parts).toBe(DERIVED_PART.gas);
+    const cover = (x: number, y: number, z: number, px: number) => Math.min(1, Math.max(0, 3 - Math.hypot(x + 0.5 - px, y + 0.5 - 0.5, z + 0.5 - 0.5) + 0.5));
+    let partial = 0;
+    let summedWouldDiffer = 0;
+    for (let x = -5; x <= 9; x++) for (let y = -5; y <= 5; y++) for (let z = -5; z <= 5; z++) {
+      const a = cover(x, y, z, 0.5);
+      const b = cover(x, y, z, 4.5);
+      const d = Math.round(10 * Math.max(a, b));
+      const v = at(store, x, y, z);
+      expect(v === 0 ? 0 : valueShape(v)).toBe(d);
+      if (d > 0) expect(valueMaterial(v)).toBe(FOG);
+      if (d > 0 && d < 10) partial++;
+      if (a > 0 && b > 0 && Math.round(10 * Math.min(1, a + b)) !== d) summedWouldDiffer++;
+    }
+    expect(partial).toBeGreaterThan(20);
+    expect(summedWouldDiffer).toBeGreaterThan(0);
+    expect(valueShape(at(store, 0, 0, 0))).toBe(10);
+    // A hard rim writes the density whole in every cell whose centre it holds, the rim's cells too.
+    const hardRim = empty();
+    run(hardRim, { v: 3, grid: 0, kind: 'brush', shape: 'sphere', size: [3, 3, 3], points: [0.5, 0.5, 0.5], mode: 'gas', voxel: FOG_VOXEL, density: 10, smooth: false });
+    expect(count(hardRim, AIR, (v) => v !== 0)).toBe(count(hardRim, AIR, (v) => v === fog(10)));
+    expect(count(hardRim, AIR, (v) => v === fog(10))).toBe(123);
+  });
+
+  it('erases gas of any material by the density, to air at none, and touches nothing else', () => {
+    const { store, out } = proven(made, hard({ mode: 'degas', density: 5 }), ROW);
+    expect(shapes(store)).toEqual([WALL, OPENING, WATER_V, 0, 0, fog(7), 0, ROCK]);
+    for (let x = 0; x <= 7; x++) expect(at(store, x, 0, 0)).toBe(ROCK);
+    expect(out.cells).toBe(3);
+    expect(out.parts).toBe(DERIVED_PART.gas);
+    // A hard erase at 15 empties every gas cell.
+    const all = made();
+    run(all, hard({ mode: 'degas', density: 15 }));
+    expect(shapes(all)).toEqual([WALL, OPENING, WATER_V, 0, 0, 0, 0, ROCK]);
+    // At a soft rim it lowers by the coverage: a cell covered half is lowered by half the density.
+    const soft = build((x, y) => (y === 1 ? fog(12) : 0), [0, 1, 0, 0, 1, 0]);
+    run(soft, { v: 3, grid: 0, kind: 'brush', shape: 'box', size: [1, 5, 5], points: [1.5, 1.5, 0.5], mode: 'degas', density: 8, smooth: true });
+    expect(at(soft, 0, 1, 0)).toBe(fog(12 - 4));
+  });
+
+  it('holds the gas modes to their fields', () => {
+    const brush = { v: 3, grid: 0, kind: 'brush', shape: 'sphere', size: [2, 2, 2], points: [1, 2, 3], smooth: true };
+    expect(canonicalEditCommand({ ...brush, mode: 'gas', voxel: FOG_VOXEL, density: 9 })).toEqual({ ...brush, mode: 'gas', voxel: FOG_VOXEL, density: 9 });
+    expect(canonicalEditCommand({ ...brush, mode: 'degas', density: 15 })).toEqual({ ...brush, mode: 'degas', density: 15 });
+    for (const density of [undefined, 0, 16, 2.5, '8']) {
+      expect(() => canonicalEditCommand({ ...brush, mode: 'gas', voxel: FOG_VOXEL, density })).toThrow(/density/);
+      expect(() => canonicalEditCommand({ ...brush, mode: 'degas', density })).toThrow(/density/);
+    }
+    expect(() => canonicalEditCommand({ ...brush, mode: 'gas', density: 8 })).toThrow(/voxel/);
+    for (const role of [VOXEL_ROLE.terrain, VOXEL_ROLE.wall, VOXEL_ROLE.liquid, VOXEL_ROLE.opening]) expect(() => canonicalEditCommand({ ...brush, mode: 'gas', voxel: { material: 3, role, wetness: 0 }, density: 8 })).toThrow(/gas/);
+    expect(() => canonicalEditCommand({ ...brush, mode: 'degas', voxel: FOG_VOXEL, density: 8 })).toThrow(/voxel/);
+    expect(() => canonicalEditCommand({ ...brush, mode: 'gas', voxel: FOG_VOXEL, density: 8, height: 2 })).toThrow(/height/);
+    // No other mode names a density, and version 2 knows neither mode.
+    expect(() => canonicalEditCommand({ ...brush, mode: 'add', voxel: FOG_VOXEL, density: 8 })).toThrow(/density/);
+    expect(() => canonicalEditCommand({ ...brush, mode: 'smooth', density: 8 })).toThrow(/density/);
+    expect(() => canonicalEditCommand({ ...brush, v: 2, mode: 'gas', voxel: FOG_VOXEL, density: 8 })).toThrow(/mode|density/);
+    expect(() => canonicalEditCommand({ v: 3, grid: 0, kind: 'fill', min: [0, 0, 0], max: [1, 1, 1], mode: 'gas', voxel: FOG_VOXEL, density: 8 })).toThrow(/mode|density/);
   });
 });
 
