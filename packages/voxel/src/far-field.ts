@@ -43,8 +43,10 @@ import { FarGpuLedger } from './far-gpu-ledger';
 import { FAR_SEEN_RELEASE_SHARE, FAR_SEEN_RESELECT_MS, FAR_SEEN_TURN_MS, FAR_UNSEEN_ERROR_SCALE, FarSeenLog, type FarSeenWire } from './far-seen';
 import { FAR_FINE_COMMIT_BYTES, FAR_FINE_GPU_FORESEEN_BYTES, farFineBytes, farFineDirty, farFineFade, isFarFine, type FarFineCells, type FarFineHost, type FarFineRefused } from './far-fine';
 import { FarFineNodes } from './far-fine-nodes';
+import { FarEye, type FarNearRing } from './far-eye';
+import { FarReadCache } from './far-read-cache';
 import { farMeshBytes, farNeighbourIndex, type FarMesh, type FarMeshInput } from './far-mesh';
-import { FAR_BUDGET_BYTES, FAR_ERROR_PIXELS, farAncestors, farCellPixels, farNodeBox, farNodeDistance, FarNodeIndex, FarSelection, type FarDrawn, type FarSelected } from './far-tree';
+import { FAR_BUDGET_BYTES, FAR_ERROR_PIXELS, farAncestors, farCellPixels, farNodeBox, farNodeDistance, FarNodeIndex, type FarDrawn, type FarSelected } from './far-tree';
 import { parseRegionFileName, REGION_ENTRY_BYTES, WORLD_GRID_ID, type RegionByteSource, type RegionChunkRead } from './region-file';
 import { RegionChunkSource } from './region-source';
 import type { StoredChunk } from './stream-job';
@@ -93,8 +95,7 @@ export const FAR_ERROR_PIXELS_RANGE = Object.freeze({ min: 0.5, max: 16 });
 /** Pixels a radian of the view the far field selects for when the host gives none: 720 rows at a 60° vertical field of view. */
 export const FAR_VIEW_PIXELS_PER_RADIAN = 720 / (2 * Math.tan(Math.PI / 6));
 
-/** Cells the eye moves before the far selection runs again (8 m): the error a node makes changes by a few per cent over it. */
-export const FAR_RESELECT_CELLS = 16;
+export { FAR_RESELECT_CELLS, type FarNearRing } from './far-eye';
 
 /** Far mesh jobs in the pool at once: the near field's jobs keep the queue. */
 export const FAR_JOBS_IN_FLIGHT = 8;
@@ -333,17 +334,6 @@ export interface FarFieldOptions {
 }
 
 /**
- * Where the near field draws: the cylinder round the focus it loads (cells: horizontal radius, vertical
- * half-height) and whether it draws a chunk now. A far node it draws every chunk of is hidden under it, so making
- * that node can wait; in a fast flight the near field draws little, and the far field there is all there is.
- */
-export interface FarNearRing {
-  readonly radius: number;
-  readonly height: number;
-  drawn(cx: number, cy: number, cz: number): boolean;
-}
-
-/**
  * Wanted nodes outside the near field's cylinder still drawn by a coarser stand-in: how many (`coarse`: two or more
  * levels coarser), the nearest of those (metres from the eye), and the largest error a stand-in makes in pixels
  * with the error its wanted node would make there.
@@ -391,20 +381,8 @@ function fineBakeLevelDrawn(fine: FarFineNodes, draw: FarDrawKind, source: FarNo
 export class FarField {
   private index: FarNodeIndex | null = null;
   private failed: string | null = null;
-  private readonly selection = new FarSelection();
-  private eye: [number, number, number] = [0, 0, 0];
-  private selectedAt: [number, number, number] | null = null;
-  private reselect = true;
-  /** The latest selection, by node key: what the far field draws once everything is made. */
-  private wanted = new Map<string, FarDrawn>();
-  /**
-   * The nodes made and put in next on the way to {@link wanted}: a wanted node whose drawn stand-in is two or more
-   * levels coarser is reached one level at a time (the stand-in's children first, then theirs), so a coarse node
-   * gives way within a few jobs instead of waiting for every finer node under it.
-   */
-  private target = new Map<string, FarDrawn>();
-  /** The near field's load cylinder (null: none known); nodes wholly inside it are made after the rest. */
-  private near: FarNearRing | null = null;
+  /** The eye, the near ring round it and the selection made from there. */
+  private readonly look = new FarEye();
   /** Nodes drawn now (null mesh: drawn as nothing, a node of air surfaces). */
   private readonly shown = new Map<string, MipNode>();
   /** The drawn and made nodes' GPU bytes, and the budget's bookkeeping. */
@@ -420,13 +398,8 @@ export class FarField {
   private readonly jobs = new Map<string, { id: number; stamp: number }>();
   private readonly stamps = new Map<string, number>();
   /** Stored nodes read, least recently used first. */
-  private readonly entries = new Map<string, { cells: StoredChunk | null; bytes: number }>();
-  private entryBytes = 0;
+  private readonly read = new FarReadCache(FAR_ENTRY_CACHE_BYTES);
   private reading = false;
-  /** A selection under way ({@link selectStep}) and the ms it took so far. */
-  private selecting: { readonly steps: Generator<void, FarSelected, void>; ms: number } | null = null;
-  /** Nodes whose neighbourhoods were read (checked again when sent: the read cache may have dropped some). */
-  private readonly readDone = new Set<string>();
   /** When the last pump ran (an update between events pumps at most every {@link FAR_PUMP_MS}). */
   private pumpedAt = -Infinity;
   /** Target nodes to mesh, nearest first, and how far {@link pump} got through them. */
@@ -475,7 +448,7 @@ export class FarField {
       fine: host.fine,
       wanted: () => this.opts.fine === true && this.draw === 'bricks',
       baked: () => (this.draw === 'bricks' && opts.source.fineBaked !== undefined ? { baked: (n) => opts.source.fineBaked!(n) } : null),
-      held: (key) => this.shown.has(key) || this.target.has(key),
+      held: (key) => this.shown.has(key) || this.look.target.has(key),
       remake: (key) => this.remake(key),
       made: (key, fine) => {
         this.ready.set(key, { made: fine === null ? null : { fine }, gpu: fine === null ? 0 : FAR_FINE_GPU_FORESEEN_BYTES });
@@ -486,7 +459,7 @@ export class FarField {
         if (!this.closed) void this.pump();
       },
       reselect: () => {
-        this.reselect = true;
+        this.look.due = true;
         setTimeout(() => this.update(), 0);
       },
     });
@@ -497,7 +470,7 @@ export class FarField {
         this.fineNodes.setIndex(idx);
         this.firsts.index = performance.now() - this.made;
         this.host.indexed?.();
-        this.reselect = true;
+        this.look.due = true;
         this.update();
       },
       (e: unknown) => {
@@ -517,15 +490,10 @@ export class FarField {
   }
 
   /** Where the far field is looked at from (world cells), and the near field's load cylinder round it. */
-  setEye(x: number, y: number, z: number, near: FarNearRing | null = this.near): void {
-    this.eye = [x, y, z];
-    this.near = near;
+  setEye(x: number, y: number, z: number, near: FarNearRing | null = this.look.near): void {
+    const moved = this.look.move(x, y, z, near);
     this.seen.near = near === null ? null : { eye: [x, y, z], radius: near.radius, height: near.height, edge: this.host.grid.edge };
-    const at = this.selectedAt;
-    if (at === null || Math.hypot(x - at[0], y - at[1], z - at[2]) >= FAR_RESELECT_CELLS) {
-      this.reselect = true;
-      this.gpu.overReselects = 0;
-    }
+    if (moved) this.gpu.overReselects = 0;
   }
 
   /** The selection's settings changed (a quality level): selects again. */
@@ -534,7 +502,7 @@ export class FarField {
     Object.assign(this.opts as { -readonly [K in keyof FarFieldOptions]: FarFieldOptions[K] }, o);
     this.gpu.overReselects = 0;
     if ((this.opts.draw ?? 'mesh') !== drawWas) this.remakeAll();
-    this.reselect = true;
+    this.look.due = true;
     this.update();
   }
 
@@ -552,7 +520,7 @@ export class FarField {
 
   /** Every node is made again (the draw kind changed): each drawn one stays until its new draw replaces it. */
   private remakeAll(): void {
-    for (const key of new Set([...this.shown.keys(), ...this.wanted.keys(), ...this.target.keys(), ...this.jobs.keys()])) {
+    for (const key of new Set([...this.shown.keys(), ...this.look.wanted.keys(), ...this.look.target.keys(), ...this.jobs.keys()])) {
       this.stamps.set(key, (this.stamps.get(key) ?? 0) + 1);
       if (this.shown.has(key)) this.stale.add(key);
     }
@@ -593,9 +561,8 @@ export class FarField {
   /** Selects again if the eye moved far enough, and starts the meshes the selection needs. */
   update(): void {
     if (this.closed || this.index === null) return;
-    if (this.reselect && this.selecting === null) {
-      this.reselect = false;
-      this.selectedAt = [...this.eye];
+    if (this.look.due && this.look.running === null) {
+      this.look.take();
       if (this.opts.enabled === false) this.selected(null);
       else {
         const coarseGpu = this.gpu.foresee();
@@ -609,7 +576,7 @@ export class FarField {
         const unseen = this.seen.running(at) && this.liveGpu >= FAR_SEEN_RELEASE_SHARE * this.gpuBudget ? (n: MipNode) => this.seen.unseen(n, at) : undefined;
         // Baked level 0 is held to the tier's reach (levels 2 and 1 open over it there): it costs no build, only memory and drawing.
         const hold = fine && this.opts.fineHoldM !== undefined && fineBakeLevelDrawn(this.fineNodes, this.draw, this.opts.source) === 0 ? this.opts.fineHoldM / VOXEL_SIZE_M : undefined;
-        this.selecting = { steps: this.selection.steps(fineIndex ?? this.index, { eye: this.eye, pixelsPerRadian: this.opts.pixelsPerRadian ?? FAR_VIEW_PIXELS_PER_RADIAN, errorPixels: this.opts.errorPixels ?? FAR_ERROR_PIXELS, budgetBytes: this.opts.budgetBytes ?? FAR_BUDGET_BYTES, gpuBudgetBytes: this.gpuBudget, gpuBytesOf, near: null, ...(unseen !== undefined ? { unseen, unseenScale: FAR_UNSEEN_ERROR_SCALE } : {}), ...(hold !== undefined ? { openWithin: [undefined, hold, hold] } : {}) }), ms: 0 };
+        this.look.start(fineIndex ?? this.index, { pixelsPerRadian: this.opts.pixelsPerRadian ?? FAR_VIEW_PIXELS_PER_RADIAN, errorPixels: this.opts.errorPixels ?? FAR_ERROR_PIXELS, budgetBytes: this.opts.budgetBytes ?? FAR_BUDGET_BYTES, gpuBudgetBytes: this.gpuBudget, gpuBytesOf, near: null, ...(unseen !== undefined ? { unseen, unseenScale: FAR_UNSEEN_ERROR_SCALE } : {}), ...(hold !== undefined ? { openWithin: [undefined, hold, hold] } : {}) });
         this.selectStep();
       }
       return;
@@ -624,7 +591,7 @@ export class FarField {
    * eye moved). The drawn nodes and the jobs follow the last finished selection meanwhile.
    */
   private selectStep(): void {
-    const s = this.selecting;
+    const s = this.look.running;
     if (s === null || this.closed) return;
     const t0 = performance.now();
     const slice = frameSliceMs('farSelect');
@@ -635,7 +602,7 @@ export class FarField {
         s.ms += performance.now() - t0;
         threadProfiler.add(FAR_SELECT_SPAN, span, performance.now() - t0);
         this.samples.selectMs.add(s.ms);
-        this.selecting = null;
+        this.look.running = null;
         this.selected(r.value);
         // The eye moved on meanwhile: the next selection starts at the next update.
         return;
@@ -652,24 +619,24 @@ export class FarField {
     this.counters.selections++;
     this.gpu.selected = sel?.gpuBytes ?? 0;
     this.gpu.held = sel?.heldByBudget ?? 0;
-    this.wanted = new Map((sel?.drawn ?? []).map((d) => [mipNodeKey(d.node), d]));
+    this.look.wanted = new Map((sel?.drawn ?? []).map((d) => [mipNodeKey(d.node), d]));
     const at = this.seen.selectingAt;
     this.seen.selectedUnseen = new Set();
-    if (this.seen.running(at) && this.liveGpu >= FAR_SEEN_RELEASE_SHARE * this.gpuBudget) for (const [key, d] of this.wanted) if (this.seen.unseen(d.node, at)) this.seen.selectedUnseen.add(key);
+    if (this.seen.running(at) && this.liveGpu >= FAR_SEEN_RELEASE_SHARE * this.gpuBudget) for (const [key, d] of this.look.wanted) if (this.seen.unseen(d.node, at)) this.seen.selectedUnseen.add(key);
     this.restep();
     this.commitSoon();
     void this.pump();
   }
 
   /**
-   * The next nodes toward the selection from what is drawn ({@link target}): a wanted node is made itself when it is
+   * The next nodes toward the selection from what is drawn ({@link FarEye.target}): a wanted node is made itself when it is
    * drawn, nothing is drawn over it, its stand-in is one level coarser, or the step between is not kept; else the
    * stand-in's child over it is made first. Jobs and made nodes no step needs go.
    */
   private restep(): void {
     const next = new Map<string, FarDrawn>();
     const ppr = this.opts.pixelsPerRadian ?? FAR_VIEW_PIXELS_PER_RADIAN;
-    for (const [key, d] of this.wanted) {
+    for (const [key, d] of this.look.wanted) {
       const a = this.shown.has(key) ? null : drawnAbove(this.shown, d.node, this.index?.maxLevel ?? d.node.level);
       if (a === null || a - d.node.level < 2 || this.index === null) {
         next.set(key, d);
@@ -683,16 +650,16 @@ export class FarField {
         next.set(key, d);
         continue;
       }
-      const distance = farNodeDistance(this.host.grid, step, this.eye);
+      const distance = farNodeDistance(this.host.grid, step, this.look.eye);
       next.set(sk, { node: step, errorPixels: farCellPixels(step.level, distance, ppr), distance, bytes: this.index.bytesOf(step), nearOverlap: false });
     }
-    this.target = next;
+    this.look.target = next;
     for (const [key, j] of this.jobs) {
-      if (this.target.has(key)) continue;
+      if (this.look.target.has(key)) continue;
       this.host.pool.cancel(j.id);
       this.jobs.delete(key);
     }
-    for (const key of [...this.ready.keys()]) if (!this.target.has(key)) this.ready.delete(key);
+    for (const key of [...this.ready.keys()]) if (!this.look.target.has(key)) this.ready.delete(key);
     this.todo = null;
   }
 
@@ -740,7 +707,7 @@ export class FarField {
       const over = this.liveGpu > this.gpuBudget;
       this.todoOver = over;
       this.refines = new Set();
-      for (const [key, d] of this.target) {
+      for (const [key, d] of this.look.target) {
         if (!this.needs(key)) continue;
         let error: number;
         if (this.shown.has(key)) error = d.errorPixels;
@@ -757,7 +724,7 @@ export class FarField {
         // Only refinements wait for the eye: nothing drawn in its place is a hole, and a node closing over finer ones
         // gives memory back (first over the budget).
         const unseen = fed && this.refines.has(key) && this.seen.unseen(d.node, now);
-        list.push({ d, error, hidden: underNear(this.host.grid, d.node, this.eye, this.near), unseen });
+        list.push({ d, error, hidden: underNear(this.host.grid, d.node, this.look.eye, this.look.near), unseen });
       }
       list.sort((a, b) => Number(a.hidden) - Number(b.hidden) || Number(a.unseen) - Number(b.unseen) || b.error - a.error || a.d.distance - b.d.distance);
       this.todo = list.map((e) => e.d);
@@ -777,7 +744,7 @@ export class FarField {
     const now = performance.now();
     if (!this.seen.apply(fb, now, this.counters.events) || !this.seen.running(now)) return;
     let moved = false;
-    for (const [key, d] of this.wanted) {
+    for (const [key, d] of this.look.wanted) {
       if (this.seen.unseen(d.node, now) === this.seen.selectedUnseen.has(key)) continue;
       moved = true;
       break;
@@ -786,10 +753,10 @@ export class FarField {
     this.todo = null;
     // Below the release share a selection would draw the same nodes: only the order changes.
     if (this.liveGpu < FAR_SEEN_RELEASE_SHARE * this.gpuBudget && this.seen.selectedUnseen.size === 0) return;
-    if (this.reselect || this.selecting !== null || now - this.seen.reselectedAt < FAR_SEEN_RESELECT_MS) return;
+    if (this.look.due || this.look.running !== null || now - this.seen.reselectedAt < FAR_SEEN_RESELECT_MS) return;
     this.seen.reselectedAt = now;
     this.counters.seenReselects++;
-    this.reselect = true;
+    this.look.due = true;
     setTimeout(() => this.update(), 0);
   }
 
@@ -808,14 +775,14 @@ export class FarField {
 
   /** Whether a target node needs a mesh it does not have yet. */
   private needs(key: string): boolean {
-    return this.target.has(key) && (!this.shown.has(key) || this.stale.has(key)) && !this.ready.has(key);
+    return this.look.target.has(key) && (!this.shown.has(key) || this.stale.has(key)) && !this.ready.has(key);
   }
 
   /** Nodes still to mesh before what is drawn is the selection. */
   get pending(): number {
     let n = 0;
-    for (const key of this.target.keys()) if ((!this.shown.has(key) || this.stale.has(key)) && !this.ready.has(key)) n++;
-    for (const key of this.wanted.keys()) if (!this.target.has(key)) n++;
+    for (const key of this.look.target.keys()) if ((!this.shown.has(key) || this.stale.has(key)) && !this.ready.has(key)) n++;
+    for (const key of this.look.wanted.keys()) if (!this.look.target.has(key)) n++;
     return n;
   }
 
@@ -828,7 +795,7 @@ export class FarField {
   /** Nothing left to read, mesh or put in (or nothing can be: closed, or the cache failed). */
   private get idle(): boolean {
     if (this.closed || this.failed !== null) return true;
-    return this.index !== null && !this.reselect && this.selecting === null && !this.waitUpdate && this.rereads === 0 && !this.reading && this.jobs.size === 0 && this.commitTimer === null && this.pending === 0;
+    return this.index !== null && !this.look.due && this.look.running === null && !this.waitUpdate && this.rereads === 0 && !this.reading && this.jobs.size === 0 && this.commitTimer === null && this.pending === 0;
   }
 
   private wake(): void {
@@ -881,13 +848,13 @@ export class FarField {
       const n = todo[i]!.node;
       const key = mipNodeKey(n);
       if (this.fineNodes.built(n) || !this.needs(key) || this.jobs.has(key) || (hold && this.refines.has(key))) continue;
-      if (this.readDone.has(key)) {
+      if (this.read.done.has(key)) {
         if (room <= 0) continue;
         if (this.neighbourhoodRead(n)) {
-          this.readDone.delete(key);
+          this.read.done.delete(key);
           this.submit(n);
           room--;
-        } else this.readDone.delete(key);
+        } else this.read.done.delete(key);
       } else if (!this.reading && unread.length < FAR_READ_BATCH) unread.push(n);
     }
     this.samples.pumpMs.add(performance.now() - tp);
@@ -903,15 +870,15 @@ export class FarField {
       this.wake();
       return;
     }
-    if (this.readDone.size > FAR_READ_DONE_KEPT) this.readDone.clear();
-    for (const n of unread) this.readDone.add(mipNodeKey(n));
+    if (this.read.done.size > FAR_READ_DONE_KEPT) this.read.done.clear();
+    for (const n of unread) this.read.done.add(mipNodeKey(n));
     this.reading = false;
     if (!this.closed) void this.pump();
   }
 
   /** Whether a node's 27 cells are read (a mesh job can be sent). */
   private neighbourhoodRead(n: MipNode): boolean {
-    for (const m of this.reads(n)) if (!this.entries.has(mipNodeKey(m)) && holdsRead(this.index!, m)) return false;
+    for (const m of this.reads(n)) if (!this.read.has(mipNodeKey(m)) && holdsRead(this.index!, m)) return false;
     return true;
   }
 
@@ -921,11 +888,11 @@ export class FarField {
     for (const n of nodes) {
       for (const m of this.reads(n)) {
         const key = mipNodeKey(m);
-        if (this.entries.has(key)) continue;
+        if (this.read.has(key)) continue;
         let l = byLevel.get(m.level);
         if (l === undefined) byLevel.set(m.level, (l = new Map()));
         if (!holdsRead(this.index!, m)) {
-          this.keep(key, null);
+          this.read.keep(key, null);
           continue;
         }
         l.set(key, { cx: m.nx, cy: m.ny, cz: m.nz });
@@ -947,42 +914,16 @@ export class FarField {
           if (baked) this.counters.bakedReadBytes += r.bytes.byteLength;
         }
         // A copy: a read's bytes may be a view of the whole range fetched for many nodes, which a kept view would hold.
-        this.keep(keys[i]!, r.kind === 'air' ? null : r.kind === 'uniform' ? { uniform: r.value } : { stored: r.bytes.slice(), raw: r.raw });
+        this.read.keep(keys[i]!, r.kind === 'air' ? null : r.kind === 'uniform' ? { uniform: r.value } : { stored: r.bytes.slice(), raw: r.raw });
       });
     }
-  }
-
-  private keep(key: string, cells: StoredChunk | null): void {
-    const old = this.entries.get(key);
-    if (old !== undefined) {
-      this.entries.delete(key);
-      this.entryBytes -= old.bytes;
-    }
-    const bytes = cells !== null && 'stored' in cells ? cells.stored.byteLength + 16 : 16;
-    this.entries.set(key, { cells, bytes });
-    this.entryBytes += bytes;
-    while (this.entryBytes > FAR_ENTRY_CACHE_BYTES && this.entries.size > 0) {
-      const [k, e] = this.entries.entries().next().value!;
-      this.entries.delete(k);
-      this.entryBytes -= e.bytes;
-    }
-  }
-
-  private cellsOf(n: MipNode): StoredChunk | null {
-    const key = mipNodeKey(n);
-    const e = this.entries.get(key);
-    if (e === undefined) return null;
-    // Most recently used last.
-    this.entries.delete(key);
-    this.entries.set(key, e);
-    return e.cells;
   }
 
   private submit(n: MipNode): void {
     const key = mipNodeKey(n);
     const baked = this.bakedReadOf(n);
     // A baked fine node the cache does not hold draws nothing (only nodes that draw are stored).
-    if (baked !== null && isFarFine(n) && this.cellsOf(baked) === null) {
+    if (baked !== null && isFarFine(n) && this.read.cellsOf(baked) === null) {
       this.ready.set(key, { made: null, gpu: 0 });
       this.commitSoon();
       return;
@@ -994,10 +935,10 @@ export class FarField {
     // Baked bricks are only decoded there; else the builder gets the cells the bake gave it (farBrickJobCells).
     const input: FarMeshInput =
       baked !== null
-        ? { edge, level: n.level, node: [n.nx, n.ny, n.nz], cells: [], rules, baked: copyCells(this.cellsOf(baked)) }
+        ? { edge, level: n.level, node: [n.nx, n.ny, n.nz], cells: [], rules, baked: copyCells(this.read.cellsOf(baked)) }
         : this.draw === 'bricks'
-          ? { edge, rules, ...farBrickJobCells(n, FAR_BRICK_BUILD, this.index?.minLevel ?? Infinity, (m) => copyCells(this.cellsOf(m))) }
-          : { edge, rules, level: n.level, node: [n.nx, n.ny, n.nz], cells: farMeshCells(n, (m) => copyCells(this.cellsOf(m))) };
+          ? { edge, rules, ...farBrickJobCells(n, FAR_BRICK_BUILD, this.index?.minLevel ?? Infinity, (m) => copyCells(this.read.cellsOf(m))) }
+          : { edge, rules, level: n.level, node: [n.nx, n.ny, n.nz], cells: farMeshCells(n, (m) => copyCells(this.read.cellsOf(m))) };
     const transfer: ArrayBuffer[] = [];
     for (const c of [...input.cells, ...(input.fine?.cells ?? []), ...(input.baked != null ? [input.baked] : [])]) if (c !== null && 'stored' in c) transfer.push(c.stored.buffer as ArrayBuffer);
     const id = this.nextId--;
@@ -1031,7 +972,7 @@ export class FarField {
       }
       return;
     }
-    if ((this.stamps.get(key) ?? 0) !== stamp || !this.target.has(key)) {
+    if ((this.stamps.get(key) ?? 0) !== stamp || !this.look.target.has(key)) {
       void this.pump();
       return;
     }
@@ -1049,8 +990,8 @@ export class FarField {
     const gpu = madeGpuBytes(made);
     this.ready.set(key, { made, gpu });
     // The foreseen bytes were off: the selection is made again with the made nodes' ratio.
-    if (this.gpu.made(key, gpu, this.target.get(key)?.bytes ?? 0) && !this.reselect) {
-      this.reselect = true;
+    if (this.gpu.made(key, gpu, this.look.target.get(key)?.bytes ?? 0) && !this.look.due) {
+      this.look.due = true;
       setTimeout(() => this.update(), 0);
     }
     this.commitSoon();
@@ -1073,7 +1014,7 @@ export class FarField {
       if (ra !== rb) parent.set(ra, rb);
     };
     const fresh: string[] = [];
-    for (const [key, d] of this.target) {
+    for (const [key, d] of this.look.target) {
       if (this.shown.has(key)) continue;
       fresh.push(key);
       find(key);
@@ -1082,10 +1023,10 @@ export class FarField {
     }
     const gone: string[] = [];
     for (const [key, n] of this.shown) {
-      if (this.target.has(key)) continue;
+      if (this.look.target.has(key)) continue;
       gone.push(key);
       find(key);
-      const a = ancestorIn(this.target, n, this.index?.maxLevel ?? n.level);
+      const a = ancestorIn(this.look.target, n, this.index?.maxLevel ?? n.level);
       if (a !== null) join(key, a);
     }
     const blocked = new Set<string>();
@@ -1133,8 +1074,8 @@ export class FarField {
     }
     // Nodes an edit made stale: replaced alone (their place is drawn either way).
     for (const key of [...this.stale]) {
-      if (!this.shown.has(key) || !this.target.has(key)) {
-        if (!this.target.has(key)) this.stale.delete(key);
+      if (!this.shown.has(key) || !this.look.target.has(key)) {
+        if (!this.look.target.has(key)) this.stale.delete(key);
         continue;
       }
       if (!this.ready.has(key)) continue;
@@ -1156,7 +1097,7 @@ export class FarField {
       this.counters.swappedOut += removed.length;
       this.firsts.drawn ??= performance.now() - this.made;
       // Baked fine levels need no chunk resident: the load ring does not end them.
-      const ring = fineBakeLevelDrawn(this.fineNodes, this.draw, this.opts.source) !== null ? Infinity : (this.near?.radius ?? Infinity);
+      const ring = fineBakeLevelDrawn(this.fineNodes, this.draw, this.opts.source) !== null ? Infinity : (this.look.near?.radius ?? Infinity);
       const holdM = fineBakeLevelDrawn(this.fineNodes, this.draw, this.opts.source) === 0 ? (this.opts.fineHoldM ?? 0) : 0;
       const fade = this.fineNodes.selecting ? farFineFade(this.opts.errorPixels ?? FAR_ERROR_PIXELS, this.opts.pixelsPerRadian ?? FAR_VIEW_PIXELS_PER_RADIAN, ring, this.host.grid.edge, holdM) : null;
       const e: FarEvent = { type: 'far', seq: this.counters.events, added, removed, ...(fade !== null ? { fineFade: fade } : {}) };
@@ -1169,9 +1110,9 @@ export class FarField {
     if (this.liveGpu > this.gpuBudget !== this.todoOver) this.todo = null;
     // All in, yet over the budget: the selection foresaw nodes it had not made smaller than they came. It selects
     // again with the drawn nodes' own bytes (a few times at most before the eye moves on).
-    if (this.gpu.drawn > this.gpuBudget && this.ready.size === 0 && this.jobs.size === 0 && !this.reselect && this.selecting === null && this.gpu.overReselects < FAR_OVER_BUDGET_RESELECTS && [...this.wanted.keys()].every((k) => this.shown.has(k))) {
+    if (this.gpu.drawn > this.gpuBudget && this.ready.size === 0 && this.jobs.size === 0 && !this.look.due && this.look.running === null && this.gpu.overReselects < FAR_OVER_BUDGET_RESELECTS && [...this.look.wanted.keys()].every((k) => this.shown.has(k))) {
       this.gpu.overReselects++;
-      this.reselect = true;
+      this.look.due = true;
       setTimeout(() => this.update(), 0);
     }
     if (cut) {
@@ -1183,7 +1124,7 @@ export class FarField {
   }
 
   private show(key: string, added: FarNodeDraw[]): void {
-    const d = this.target.get(key)!;
+    const d = this.look.target.get(key)!;
     const r = this.ready.get(key)!;
     this.ready.delete(key);
     this.shown.set(key, d.node);
@@ -1224,11 +1165,7 @@ export class FarField {
       const bakedByLevel = new Map<number, ChunkCoord[]>();
       for (const n of dirty) {
         const b = { level: FAR_BAKED_LEVELS + n.level, nx: n.nx, ny: n.ny, nz: n.nz };
-        const old = this.entries.get(mipNodeKey(b));
-        if (old !== undefined) {
-          this.entries.delete(mipNodeKey(b));
-          this.entryBytes -= old.bytes;
-        }
+        this.read.drop(mipNodeKey(b));
         bakedByLevel.set(b.level, [...(bakedByLevel.get(b.level) ?? []), { cx: n.nx, cy: n.ny, cz: n.nz }]);
       }
       for (const [level, nodes] of bakedByLevel) src.invalidate(level, nodes);
@@ -1240,14 +1177,10 @@ export class FarField {
       for (const n of farFineDirty(chunks)) {
         if (!src.fineBaked(n)) continue;
         const b = { level: FAR_BAKED_LEVELS + n.level, nx: n.nx, ny: n.ny, nz: n.nz };
-        const old = this.entries.get(mipNodeKey(b));
-        if (old !== undefined) {
-          this.entries.delete(mipNodeKey(b));
-          this.entryBytes -= old.bytes;
-        }
+        this.read.drop(mipNodeKey(b));
         fineByLevel.set(b.level, [...(fineByLevel.get(b.level) ?? []), { cx: n.nx, cy: n.ny, cz: n.nz }]);
         const key = mipNodeKey(n);
-        if (this.shown.has(key) || this.target.has(key)) this.remake(key);
+        if (this.shown.has(key) || this.look.target.has(key)) this.remake(key);
       }
       for (const [level, nodes] of fineByLevel) src.invalidate(level, nodes);
     }
@@ -1269,11 +1202,7 @@ export class FarField {
     if (this.index === null) return;
     for (const a of ancestors) {
       const key = mipNodeKey(a);
-      const old = this.entries.get(key);
-      if (old !== undefined) {
-        this.entries.delete(key);
-        this.entryBytes -= old.bytes;
-      }
+      this.read.drop(key);
     }
     const byLevel = new Map<number, MipNode[]>();
     for (const a of ancestors) byLevel.set(a.level, [...(byLevel.get(a.level) ?? []), a]);
@@ -1283,7 +1212,7 @@ export class FarField {
         const n = nodes[i]!;
         const key = mipNodeKey(n);
         const cells: StoredChunk | null = r.kind === 'stored' ? { stored: r.bytes.slice(), raw: r.raw } : r.kind === 'uniform' ? { uniform: r.value } : null;
-        this.keep(key, cells);
+        this.read.keep(key, cells);
         if (cells === null) this.index!.remove(n);
         else this.index!.add(n, ('stored' in cells ? cells.stored.byteLength : 0) + REGION_ENTRY_BYTES);
       });
@@ -1291,7 +1220,7 @@ export class FarField {
     for (const a of ancestors) {
       for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
         const key = mipNodeKey({ level: a.level, nx: a.nx + dx, ny: a.ny + dy, nz: a.nz + dz });
-        if (!this.shown.has(key) && !this.target.has(key)) continue;
+        if (!this.shown.has(key) && !this.look.target.has(key)) continue;
         this.stamps.set(key, (this.stamps.get(key) ?? 0) + 1);
         this.ready.delete(key);
         const j = this.jobs.get(key);
@@ -1303,18 +1232,18 @@ export class FarField {
       }
     }
     this.todo = null;
-    this.reselect = true;
+    this.look.due = true;
   }
 
   /** What the far field holds and draws. */
   metrics(): { draw: FarDrawKind; nodes: number; drawn: number; pending: number; jobs: number; entryBytes: number; sourceBytes: number; selectMs: { p50: number; p95: number }; meshUs: { p50: number; p95: number }; queueMs: { p50: number; p95: number }; readMs: { p50: number; p95: number; n: number }; pumpMs: { p50: number; p95: number; n: number; sum: number }; commitMs: { p50: number; p95: number; n: number }; firsts: FarField['firsts']; problem: string | null; counters: FarField['counters']; gpu: { budget: number; drawn: number; live: number; selected: number; held: number; reselects: number; perStored: number }; standIns: FarStandIns; index: number[] | null; seen: FarSeenLog['counters'] & { unseenWanted: number; turnMs: number }; fine: FarFineNodes['counters'] & { on: boolean; bakeLevel: number | null; bakedDrawn: boolean; refused: FarFineRefused | null; ms: { p50: number; p95: number; n: number; sum: number }; drawn: number[] } } {
     return {
       draw: this.draw,
-      nodes: this.wanted.size,
+      nodes: this.look.wanted.size,
       drawn: this.shown.size,
       pending: this.pending,
       jobs: this.jobs.size,
-      entryBytes: this.entryBytes,
+      entryBytes: this.read.bytes,
       sourceBytes: this.opts.source.memoryBytes(),
       selectMs: { p50: this.samples.selectMs.quantile(0.5), p95: this.samples.selectMs.quantile(0.95) },
       meshUs: { p50: this.samples.meshUs.quantile(0.5), p95: this.samples.meshUs.quantile(0.95) },
@@ -1326,7 +1255,7 @@ export class FarField {
       problem: this.failed,
       counters: { ...this.counters },
       gpu: { budget: this.gpuBudget, drawn: this.gpu.drawn, live: this.liveGpu, selected: this.gpu.selected, held: this.gpu.held, reselects: this.gpu.overReselects, perStored: this.gpu.ratio },
-      standIns: farStandIns(this.wanted, this.shown, this.index?.maxLevel ?? 0, this.opts.pixelsPerRadian ?? FAR_VIEW_PIXELS_PER_RADIAN, (n) => underNear(this.host.grid, n, this.eye, this.near)),
+      standIns: farStandIns(this.look.wanted, this.shown, this.index?.maxLevel ?? 0, this.opts.pixelsPerRadian ?? FAR_VIEW_PIXELS_PER_RADIAN, (n) => underNear(this.host.grid, n, this.look.eye, this.look.near)),
       index: this.index?.counts() ?? null,
       seen: { ...this.seen.counters, unseenWanted: this.seen.selectedUnseen.size, turnMs: this.seen.turnMs },
       fine: { on: this.fineNodes.on, bakeLevel: this.opts.source.fineBakeLevel?.() ?? null, bakedDrawn: fineBakeLevelDrawn(this.fineNodes, this.draw, this.opts.source) !== null, ...this.fineNodes.counters, refused: this.fineNodes.selectIndex?.refused ?? null, ms: { p50: this.fineNodes.ms.quantile(0.5), p95: this.fineNodes.ms.quantile(0.95), n: this.fineNodes.ms.count, sum: sumOf(this.fineNodes.ms) }, drawn: [0, 1].map((l) => [...this.shown.values()].filter((n) => n.level === l).length) },
@@ -1336,7 +1265,7 @@ export class FarField {
 
   /** Bytes the far field holds where the world runs (its read nodes and the source's tables). */
   get bytes(): number {
-    return this.entryBytes + this.opts.source.memoryBytes();
+    return this.read.bytes + this.opts.source.memoryBytes();
   }
 
   close(): void {
@@ -1347,7 +1276,7 @@ export class FarField {
     for (const j of this.jobs.values()) this.host.pool.cancel(j.id);
     this.jobs.clear();
     this.ready.clear();
-    this.entries.clear();
+    this.read.clear();
     for (const w of this.waiters.splice(0)) w();
   }
 }
