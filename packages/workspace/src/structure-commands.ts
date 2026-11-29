@@ -31,6 +31,10 @@
  * object, or writes or moves a structure inside a body's reach, writes the
  * water as its own stroke a world (voxel-water.ts), attached to the same
  * project entry.
+ *
+ * Then the stamped objects' prop overlays (prop-commands.ts): written again from the records after the command,
+ * and after every undo or redo of one, on no line of strokes; a model's first stamp makes its two stamp
+ * materials, grouped with the command into one undo step.
  */
 import { randomBytes } from 'node:crypto';
 import type { MutationResult } from '@thirdlight/commands';
@@ -45,6 +49,8 @@ import { gridBoxInWorld, type WaterChange } from './voxel-water';
 import { scenesHoldVoxelSplines, writeSplineChanges } from './spline-commands';
 import { scenesHoldFogBodies, writeFogChanges } from './fog-commands';
 import { sceneNamesWorld } from './voxel-world-answers';
+import { projectRecords, PropRecordSource, runFirstStampCommands, scenesHoldStampedObjects, writePropChanges, type ProjectRecords, type PropWritesOutcome } from './prop-commands';
+import type { StampImageDecode } from './prop-stamps';
 
 /** The ops whose arguments can bring a structure into a scene. */
 const BRINGING_OPS: ReadonlySet<string> = new Set(['createEntity', 'createEntities', 'pasteEntities', 'setComponent']);
@@ -98,6 +104,13 @@ export interface StructureCommandOutcome {
    * revision, so the editors' feeds are told of both (a connected editor would otherwise hold a revision two behind).
    */
   readonly rolledBack?: readonly MutationResult[];
+  /**
+   * The commands run after it in the same undo step (a model's first stamp materials), in order: each moved the
+   * project's revision, so the editors' feeds are told of each after the command's own.
+   */
+  readonly followed?: readonly MutationResult[];
+  /** The prop overlays' writer: its ms and the placements it resampled (absent: no stamped object was met). */
+  readonly props?: Pick<PropWritesOutcome, 'ms' | 'resampled'>;
 }
 
 type Refusal = { ok: false; error: { code: string; cls: 'validation' | 'conflict' | 'not_found' | 'internal'; message: string; path?: string } };
@@ -118,11 +131,17 @@ export class StructureCommands {
   /** Per project and world, the world chunks each grid was last seen over (what the far field builds again when it goes or moves). */
   private readonly farSeen = new Map<string, Map<number, Array<readonly [number, number, number]>>>();
 
+  /** What the prop overlays' writer reads of the records (null: the backend gave no image decoder: no stamps made here). */
+  private readonly props: PropRecordSource | null;
+
   constructor(
-    private readonly service: Pick<WorkspaceService, 'runCommand' | 'readCapturedV3' | 'dropRedoTail'>,
+    private readonly service: WorkspaceService,
     private readonly worlds: VoxelWorlds,
     private readonly timeline: UndoTimeline,
-  ) {}
+    stampDecode?: StampImageDecode,
+  ) {
+    this.props = stampDecode === undefined ? null : new PropRecordSource(service, worlds.generator, stampDecode);
+  }
 
   private scenes(projectId: string): readonly unknown[] {
     const captured = this.service.readCapturedV3(projectId);
@@ -141,7 +160,13 @@ export class StructureCommands {
     const args = BRINGING_OPS.has(String(env.op)) ? JSON.stringify(env.args ?? null) : '';
     if (args.includes('"voxelStructure"') || args.includes('"waterBody"') || args.includes('"fogBody"') || args.includes('"voxels"')) return true;
     const scenes = this.scenes(projectId);
-    return sceneStructures(scenes).length > 0 || sceneWaterBodies(scenes).length > 0 || scenesHoldVoxelSplines(scenes) || scenesHoldFogBodies(scenes);
+    if (sceneStructures(scenes).length > 0 || sceneWaterBodies(scenes).length > 0 || scenesHoldVoxelSplines(scenes) || scenesHoldFogBodies(scenes)) return true;
+    // Stamped objects: any command of a project holding one (a model re-imported, a flag, a move), or one that can make one in a world.
+    if (this.props === null) return false;
+    if (scenesHoldStampedObjects(scenes)) return true;
+    const all = JSON.stringify(env.args ?? null);
+    const bringsOne = all.includes('"model"') || all.includes('"static"');
+    return bringsOne && scenes.some((sc) => ((sc as { entities?: Array<{ components?: Record<string, unknown> } | null> } | null)?.entities ?? []).some((e) => e?.components?.['voxelWorld'] !== undefined));
   }
 
   /**
@@ -150,6 +175,7 @@ export class StructureCommands {
    */
   command(projectId: string, env: Record<string, unknown>): Promise<StructureCommandOutcome> {
     return this.timeline.structureCommand(projectId, async () => {
+      const recordsBefore = this.props === null ? null : projectRecords(this.service, projectId);
       const before = this.scenes(projectId);
       const held = heldOf(before);
       const prepared = await this.prepare(projectId, env, held);
@@ -177,18 +203,57 @@ export class StructureCommands {
       }
       const voxels = [...written.voxels, ...(splined?.ok === true ? splined.voxels : []), ...(wet?.ok === true ? wet.voxels : []), ...(fogged?.ok === true ? fogged.voxels : [])];
       const far = await this.followFar(projectId, held, after);
-      return { result, voxels, strokes: voxels.map((v) => ({ world: v.world, stroke: v.stroke })), far };
+      // Last, the prop overlays (a model's first stamp materials made first, in the same undo step).
+      const stamped = recordsBefore === null ? null : await this.commandProps(projectId, recordsBefore, env.origin, result.revision);
+      return { result, voxels: [...voxels, ...(stamped?.outcome.voxels ?? [])], strokes: voxels.map((v) => ({ world: v.world, stroke: v.stroke })), far, ...(stamped !== null && stamped.followed.length > 0 ? { followed: stamped.followed } : {}), ...(stamped !== null ? { props: { ms: stamped.outcome.ms, resampled: stamped.outcome.resampled } } : {}) };
     });
   }
 
   /** `undo` / `redo` on the line, then the far field under the structures the step moved, made or deleted. */
   async step(projectId: string, op: VoxelStepDirection, env: Record<string, unknown>): Promise<TimelineStep & { readonly far?: StructureCommandOutcome['far'] }> {
     const held = heldOf(this.scenes(projectId));
+    const recordsBefore = this.props === null ? null : projectRecords(this.service, projectId);
     await this.rememberFar(projectId, held);
     const step = await this.timeline.step(projectId, op, env);
-    if (held.size === 0 && step.kind !== 'project') return step;
+    // The prop overlays follow the records the step put back (a stroke's step changes no record).
+    const props = step.kind === 'project' && step.result.ok && !step.result.duplicated && recordsBefore !== null ? await this.writeProps(projectId, recordsBefore) : null;
+    const withProps = props !== null && props.voxels.length > 0 && step.kind === 'project' ? { ...step, voxels: [...(step.voxels ?? []), ...props.voxels] } : step;
+    if (held.size === 0 && step.kind !== 'project') return withProps;
     const far = await this.followFar(projectId, held, heldOf(this.scenes(projectId)));
-    return far.length > 0 ? { ...step, far } : step;
+    return far.length > 0 ? { ...withProps, far } : withProps;
+  }
+
+  /**
+   * A model re-imported (a `publishAsset` change of a model's record, by any path: the Inspector, a files check, MCP):
+   * the prop overlays written again from the records, the records before it being the records now with the model's
+   * record as the change found it. An undo or redo that came through {@link step} wrote them already: nothing differs.
+   */
+  async assetChanged(projectId: string, change: unknown): Promise<VoxelCommandApplied[]> {
+    const c = change as { type?: unknown; assetId?: unknown; previous?: { kind?: unknown } | null; next?: { kind?: unknown } | null } | null;
+    if (this.props === null || c?.type !== 'publishAsset' || typeof c.assetId !== 'string' || c.previous?.kind !== 'model') return [];
+    const now = projectRecords(this.service, projectId);
+    if (now === null || !scenesHoldStampedObjects(now.scenes)) return [];
+    const assets = ((now.content as { assets?: unknown[] } | null)?.assets ?? []).map((a) => ((a as { assetId?: unknown }).assetId === c.assetId ? c.previous : a));
+    const before = { scenes: now.scenes, content: { ...(now.content as Record<string, unknown>), assets } };
+    return (await this.writeProps(projectId, before))?.voxels ?? [];
+  }
+
+  /** The prop overlays written again from the records after a step that started from `before` (null: nothing to write, or it was refused). */
+  private async writeProps(projectId: string, before: ProjectRecords): Promise<PropWritesOutcome | null> {
+    const after = projectRecords(this.service, projectId);
+    if (this.props === null || after === null) return null;
+    const r = await writePropChanges(this.worlds, this.props, projectId, before, after);
+    return r.ok ? r.outcome : null;
+  }
+
+  /** A command's prop overlays: a model's first stamp materials run (grouped with it), then the overlays written. */
+  private async commandProps(projectId: string, before: ProjectRecords, origin: unknown, revision: number): Promise<{ outcome: PropWritesOutcome; followed: MutationResult[] } | null> {
+    const now = projectRecords(this.service, projectId);
+    if (this.props === null || now === null) return null;
+    const due = await this.props.firstStampCommands(projectId, now);
+    const followed = due.length === 0 ? [] : runFirstStampCommands(this.service, projectId, due, origin, revision);
+    const outcome = await this.writeProps(projectId, before);
+    return outcome === null ? null : { outcome, followed };
   }
 
   /**

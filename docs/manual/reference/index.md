@@ -29,9 +29,9 @@ What the engine offers, generated from its source: the objects, components and c
 | [Command op arguments](ops-detail.md) | 96 sections |
 | [Types (AcknowledgeBehaviorTrustArgs to ConvertedFrom)](types-a-c.md) | 74 sections |
 | [Types (CreateEntityArgs to MATERIAL_PARAMETER_TYPES)](types-c-m.md) | 98 sections |
-| [Types (MATERIAL_SHADERS to SettingsEngineBinding)](types-m-s.md) | 95 sections |
-| [Types (SettingsField to VoxelKitDamage)](types-s-v.md) | 83 sections |
-| [Types (VoxelKitImage to WindOctave)](types-v-w.md) | 12 sections |
+| [Types (MATERIAL_SHADERS to SetTagsArgs)](types-m-s.md) | 94 sections |
+| [Types (SETTINGS_ENGINE_BINDINGS to VoxelKit)](types-s-v.md) | 84 sections |
+| [Types (VoxelKitDamage to WindOctave)](types-v-w.md) | 13 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 19 sections |
 | [Script API types (from `BehaviorRandom`)](script-types-behavior-random.md) | 23 sections |

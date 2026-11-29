@@ -19,6 +19,7 @@
  *
  * Browser-only (React).
  */
+import { newMaterialId } from '@thirdlight/project-model/voxel-materials';
 import { useEffect, useState, type DragEvent, type JSX } from 'react';
 import type { MaterialDef, MaterialParameterValue, MaterialParamType, MaterialParamValue, MaterialShader, MaterialValue } from '@thirdlight/project-model';
 import { MATERIAL_SHADER_LABELS } from '@thirdlight/project-model/material-reads';
@@ -56,13 +57,7 @@ const SLOT_LABEL: Record<string, string> = {
   macroNormalMap: 'macro normal (UV1)',
 };
 
-/** A free material id from a name (`mat-<name>`, numbered when taken). */
-export function newMaterialId(existing: readonly MaterialDef[], name: string): string {
-  const base = `mat-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50) || 'material'}`;
-  let id = base;
-  for (let n = 2; existing.some((m) => m.materialId === id); n += 1) id = `${base}-${n}`;
-  return id;
-}
+export { newMaterialId };
 
 /** Every material as it draws (instances resolved against their parents). */
 function resolvedMaterials(list: readonly MaterialDef[]): MaterialDef[] {

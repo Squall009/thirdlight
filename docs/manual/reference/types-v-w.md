@@ -1,8 +1,27 @@
-# Types (VoxelKitImage to WindOctave)
+# Types (VoxelKitDamage to WindOctave)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-voxel-kit-damage"></a>
+### VoxelKitDamage
+
+Declared in `packages/project-model/src/voxel-kit.ts`.
+
+```ts
+/** A kit's damage stages (voxel damage-stages.ts; absent fields: the engine's). */
+interface VoxelKitDamage {
+  /** Cracks: the integrity range (1-14) whose block is drawn with the crack overlay (null: the kit has no crack stage). */
+  stage1?: DamageStageSpan | null;
+  /** A hole whose neighbour faces carry many pieces of the `damage-stage-2` slot (`pieces` a face). */
+  stage2?: DamageStageSpan | null;
+  /** A hole whose neighbour faces carry fewer pieces of the `damage-stage-3` slot. */
+  stage3?: DamageStageSpan | null;
+  /** The crack overlay's map (its red channel) over one 4 × 4 m construction tile, replacing the engine's. */
+  crackTexture?: VoxelKitImage;
+}
+```
 
 <a id="type-voxel-kit-image"></a>
 ### VoxelKitImage

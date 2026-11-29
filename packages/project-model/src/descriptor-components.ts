@@ -86,6 +86,7 @@ export const model: ComponentDescriptor = {
     seeThroughField(),
     json('scatter', 'Ground cover', 'Cover rules ({cover: true, …}, the scatter rule format) on its faces that look up, made near the camera (the Ground cover panel).', { readOnly: true, shape: 'ScatterRule[]' }),
     bool('affectsLighting', 'Affects lighting', "Blocks light in a voxel world: its shape is stamped into the world's lighting occupancy (never its voxels). On for large static props (boulders, trees); off for small ones, which only receive light.", { default: false, omitDefault: true }),
+    bool('stamp', 'Stamped', "Off: a Static object never stamps its model's cells into a voxel world's prop overlay (on, the default: a Static object whose model has a stamp does).", { default: true, omitDefault: true }),
   ]),
   add: { kind: 'pick', value: { asset: {} }, pick: ['asset/assetId'] },
   handles: [],

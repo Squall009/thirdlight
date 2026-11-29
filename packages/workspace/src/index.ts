@@ -121,6 +121,9 @@ export {
   type WorldDirOptions,
 } from './voxel-world-files';
 export { checkPropOverlayStore, listedPropRegions, openPropOverlay, writePropOverlay } from './voxel-world-props';
+export { latticeAt, propChunkWrites, propPlacements, stampMaterialsOf, type PropGrid, type PropModel, type PropPlacement, type PropRecords, type PropWritePlan } from './voxel-props';
+export { PROP_WRITE_PARTS, type PropChunkWrite } from './voxel-props-store';
+export { PropRecordSource, projectRecords, type ProjectRecords } from './prop-commands';
 export {
   gridFolder,
   liftManifest,
@@ -148,6 +151,8 @@ export {
   type VoxelWorldsOptions,
   type VoxelStepDirection,
   STRUCTURE_WRITE_OP,
+  PROPS_WRITE_OP,
+  NO_STROKE,
   WATER_WRITE_OP,
   FOG_WRITE_OP,
   type StructureGridReport,

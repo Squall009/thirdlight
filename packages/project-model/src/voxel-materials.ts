@@ -489,3 +489,18 @@ export function voxelDressingIds(materials: readonly BindableMaterial[]): Map<nu
   }
   return out;
 }
+
+/** The first voxel material id no material of the list holds (null: every id is taken). */
+export function freeVoxelId(materials: readonly { readonly voxel?: { readonly id: number } }[], taken: ReadonlySet<number> = new Set()): number | null {
+  const held = new Set([...taken, ...materials.flatMap((m) => (m.voxel !== undefined ? [m.voxel.id] : []))]);
+  for (let id = VOXEL_MATERIAL_LIMITS.idMin; id <= VOXEL_MATERIAL_LIMITS.idMax; id++) if (!held.has(id)) return id;
+  return null;
+}
+
+/** A free material id from a name (`mat-<name>`, numbered when taken). */
+export function newMaterialId(existing: readonly { readonly materialId: string }[], name: string): string {
+  const base = `mat-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50) || 'material'}`;
+  let id = base;
+  for (let n = 2; existing.some((m) => m.materialId === id); n += 1) id = `${base}-${n}`;
+  return id;
+}

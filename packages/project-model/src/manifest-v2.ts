@@ -271,6 +271,8 @@ export interface CapturedAssetV3 {
   lod?: import('./model-lod').ModelLodSettings;
   /** Model only: what of it counts as an occluder (absent: auto; `model-occluders.ts`). */
   occluder?: import('./model-occluders').ModelOccluderMode;
+  /** Model only: the voxel materials its stamped cells carry (absent: none chosen; `model-stamp.ts`). */
+  voxelStamp?: import('./model-stamp').ModelVoxelStamp;
   /** Model only: the version's recorded bounds (absent for versions imported before). */
   bounds?: { min: [number, number, number]; max: [number, number, number] };
 }
@@ -329,6 +331,8 @@ export interface ManifestAssetInputV2 {
   lod?: import('./model-lod').ModelLodSettings;
   /** Model only: what of it counts as an occluder (absent: auto; `model-occluders.ts`). */
   occluder?: import('./model-occluders').ModelOccluderMode;
+  /** Model only: the voxel materials its stamped cells carry (absent: none chosen; `model-stamp.ts`). */
+  voxelStamp?: import('./model-stamp').ModelVoxelStamp;
   /** Model only: the version's recorded bounds (the runtime's pickups without a size read them). */
   bounds?: { min: [number, number, number]; max: [number, number, number] };
   /** Audio: the version's recorded duration, ms (script sounds' ends are computed from it). */
@@ -704,6 +708,8 @@ export function captureContentViewV3(
       ...(record.kind === 'model' && record.lod !== undefined ? { lod: lodCopy(record.lod) } : {}),
       // Set only (auto is the default: the digests of projects without the setting are unchanged).
       ...(record.kind === 'model' && (record.occluder === 'occ' || record.occluder === 'none') ? { occluder: record.occluder } : {}),
+      // Set only (the digests of projects without stamp materials are unchanged).
+      ...(record.kind === 'model' && record.voxelStamp !== undefined ? { voxelStamp: { ...record.voxelStamp } } : {}),
       // A model version's recorded bounds (absent before; the digests of older captures are unchanged).
       ...(record.kind === 'model' && (version.metrics as { bounds?: CapturedAssetV3['bounds'] }).bounds !== undefined ? { bounds: boundsCopy((version.metrics as { bounds: NonNullable<CapturedAssetV3['bounds']> }).bounds) } : {}),
     })));
@@ -835,6 +841,7 @@ export function manifestAssetRow(a: ManifestAssetInputV2): Record<string, unknow
     ...(a.clipsFor !== undefined ? { clipsFor: a.clipsFor } : {}),
     ...(a.lod !== undefined && a.kind === 'model' ? { lod: lodCopy(a.lod) } : {}),
     ...((a.occluder === 'occ' || a.occluder === 'none') && a.kind === 'model' ? { occluder: a.occluder } : {}),
+    ...(a.voxelStamp !== undefined && a.kind === 'model' ? { voxelStamp: { ...a.voxelStamp } } : {}),
     ...(a.bounds !== undefined ? { bounds: boundsCopy(a.bounds) } : {}),
     ...(a.durationMs !== undefined && a.kind === 'audio' ? { durationMs: a.durationMs } : {}),
     ...(a.loadType !== undefined && a.kind === 'audio' ? { loadType: a.loadType, preload: a.preload !== false } : {}),

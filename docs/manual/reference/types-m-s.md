@@ -1,4 +1,4 @@
-# Types (MATERIAL_SHADERS to SettingsEngineBinding)
+# Types (MATERIAL_SHADERS to SetTagsArgs)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -336,6 +336,19 @@ Declared in `packages/project-model/src/model-occluders.ts`.
 
 ```ts
 type ModelOccluderMode = (typeof MODEL_OCCLUDER_MODES)[number];
+```
+
+<a id="type-model-voxel-stamp"></a>
+### ModelVoxelStamp
+
+Declared in `packages/project-model/src/model-stamp.ts`.
+
+```ts
+/** A model asset's stamp materials: the voxel material its solid cells carry and its cover cells' (each absent: not chosen yet). */
+interface ModelVoxelStamp {
+  solid?: number;
+  cover?: number;
+}
 ```
 
 <a id="type-mode-physics"></a>
@@ -1446,6 +1459,8 @@ interface SetAssetOptionsArgs {
   lod?: ModelLodSettings | null;
   /** Model only: what of it counts as an occluder — auto (its `_OCC` nodes, else its opaque surfaces; stored as absence), occ or none. */
   occluder?: ModelOccluderMode;
+  /** Model only: the voxel materials its stamped cells carry, its solid and its cover cells' (null = none chosen: its next stamp makes them). */
+  voxelStamp?: ModelVoxelStamp | null;
 }
 ```
 
@@ -1550,23 +1565,4 @@ Declared in `packages/commands/src/types.ts`.
 interface SetTagsArgs {
   tags: { bit?: number; name: string }[];
 }
-```
-
-<a id="type-settings-engine-bindings"></a>
-### SETTINGS_ENGINE_BINDINGS
-
-Declared in `packages/project-model/src/save-schema.ts`.
-
-```ts
-/** Engine settings a settings field may drive (the host applies them). */
-const SETTINGS_ENGINE_BINDINGS: readonly ["music", "sfx", "ui", "quality", "frameRateCap", "ambientOcclusion", "renderScale", "dynamicResolution"];
-```
-
-<a id="type-settings-engine-binding"></a>
-### SettingsEngineBinding
-
-Declared in `packages/project-model/src/save-schema.ts`.
-
-```ts
-type SettingsEngineBinding = (typeof SETTINGS_ENGINE_BINDINGS)[number];
 ```

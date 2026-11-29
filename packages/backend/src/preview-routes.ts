@@ -32,7 +32,7 @@ export interface PreviewRoutesContext {
   /** A project's voxel worlds as read files (voxel-routes.ts `reads`): served under a play's locator. */
   readonly voxels?: {
     info(res: ServerResponse, projectId: string, world: string): Promise<void>;
-    region(req: IncomingMessage, res: ServerResponse, projectId: string, world: string, file: string, grid?: number): Promise<void>;
+    region(req: IncomingMessage, res: ServerResponse, projectId: string, world: string, file: string, grid?: number, props?: boolean): Promise<void>;
     farInfo(res: ServerResponse, projectId: string, world: string): Promise<void>;
     farFile(req: IncomingMessage, res: ServerResponse, projectId: string, world: string, level: string, file: string): Promise<void>;
   };
@@ -46,7 +46,7 @@ export interface PreviewRoutesContext {
  * scenes name from there as the backend has them now; another world of the project is not served under the
  * locator.
  */
-const PLAY_VOXELS_RE = /^\/play-content\/([^/]+)\/voxels\/([^/]+)(?:\/regions\/([^/]+)|\/(far)(?:\/([LB]\d{1,2})\/([^/]+))?|\/grids\/(\d{1,10})\/regions\/([^/]+))?$/;
+const PLAY_VOXELS_RE = /^\/play-content\/([^/]+)\/voxels\/([^/]+)(?:\/(regions|props)\/([^/]+)|\/(far)(?:\/([LB]\d{1,2})\/([^/]+))?|\/grids\/(\d{1,10})\/(regions|props)\/([^/]+))?$/;
 
 export function makePreviewRoutes(ctx: PreviewRoutesContext) {
   const { config, logStartup, playContent, sendJson, parseQuery, serveStatic, previewCsp, locatorBaseHeaders, previewTemplate, previewShellHtml, isolationHeaders, playBuild, openFile, onFileChanged, voxels } = ctx;
@@ -215,8 +215,8 @@ export function makePreviewRoutes(ctx: PreviewRoutesContext) {
     let farFile: string | undefined;
     try {
       world = decodeURIComponent(m[2]!);
-      file = m[3] !== undefined ? decodeURIComponent(m[3]) : m[8] !== undefined ? decodeURIComponent(m[8]) : undefined;
-      farFile = m[6] !== undefined ? decodeURIComponent(m[6]) : undefined;
+      file = m[4] !== undefined ? decodeURIComponent(m[4]) : m[10] !== undefined ? decodeURIComponent(m[10]) : undefined;
+      farFile = m[7] !== undefined ? decodeURIComponent(m[7]) : undefined;
     } catch {
       locatorError(res, sessionError('path_rejected', 'validation', 'the voxel world path is not valid'), 400);
       return;
@@ -226,8 +226,10 @@ export function makePreviewRoutes(ctx: PreviewRoutesContext) {
       return;
     }
     locatorBaseHeaders(res);
-    const far = m[4] !== undefined;
-    const sent = far ? (farFile === undefined ? voxels!.farInfo(res, set.projectId, world) : voxels!.farFile(req, res, set.projectId, world, m[5]!, farFile)) : file === undefined ? voxels!.info(res, set.projectId, world) : voxels!.region(req, res, set.projectId, world, file, m[7] !== undefined ? Number(m[7]) : undefined);
+    const far = m[5] !== undefined;
+    // A lattice's prop overlay file (`…/props/<file>`, a grid's `…/grids/<id>/props/<file>`) beside its region files.
+    const props = (m[3] ?? m[9]) === 'props';
+    const sent = far ? (farFile === undefined ? voxels!.farInfo(res, set.projectId, world) : voxels!.farFile(req, res, set.projectId, world, m[6]!, farFile)) : file === undefined ? voxels!.info(res, set.projectId, world) : voxels!.region(req, res, set.projectId, world, file, m[8] !== undefined ? Number(m[8]) : undefined, props);
     sent.catch((e: unknown) => {
       logStartup(`play voxels: ${e instanceof Error ? e.message : String(e)}`);
       if (!res.headersSent) sendJson(res, 500, { ok: false, error: sessionError('invalid_request', 'internal', 'internal error') });

@@ -101,6 +101,7 @@ export {
 } from './record';
 export * from './role-traits';
 export { checkPropOverlayValue, composePropValue, isPropOverlayValue, strongerProp } from './prop-overlay';
+export { composedChunkCodec, ComposedChunkSource, composePropCells, type ComposedChunkSourceOptions } from './prop-source';
 export {
   clearDenseChunk,
   copyDenseChunk,

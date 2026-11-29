@@ -88,8 +88,9 @@ import { gridBoxInWorld, WaterBodies, type WaterBodyReport, type WaterChange, ty
 import { followFog, rewriteFog, type FogChange, type FogWrites } from './voxel-fog';
 import { applySplineChanges, listedSplineRecords, readSplineRecord, splineRecordFile, SPLINE_RECORDS_FOLDER, type HeldRecord, type SplineChange, type SplineChangeReport } from './voxel-spline-writes';
 
-import { gridFolder, liftManifest, manifestBytes, parseVoxelWorldManifest, worldOptions, VOXEL_WORLD_MANIFEST, VOXEL_WORLDS_FOLDER, type VoxelPropOverlay, type VoxelWorldManifest } from './voxel-world-manifest';
-import { fileStamp, isFarLevel, NO_CELLS, refuse, splineReportAt, strokeRecords, waitAtMost, worldKey, type FarBuild, type FarRebuilt, type FineBake, type HistoryEntry, type OpenWorld, type RegionFileAnswer, type ShippedWorldFiles, type StructureGridReport, type VoxelCommandApplied, type VoxelCommandResult, type VoxelFarInfo, type VoxelFineBake, type VoxelStepDirection, type VoxelWaterAnswer, type VoxelWorldError, type VoxelWorldInfo, type VoxelWorldsOptions, type WorldState, FOG_WRITE_OP, SPLINE_WRITE_OP, STRUCTURE_WRITE_OP, WATER_WRITE_OP } from './voxel-world-answers';
+import { gridFolder, liftManifest, manifestBytes, parseVoxelWorldManifest, propsFolder, worldOptions, VOXEL_WORLD_MANIFEST, VOXEL_WORLDS_FOLDER, type VoxelPropOverlay, type VoxelWorldManifest } from './voxel-world-manifest';
+import { applyPropWrites, chunksBox, flattenedFiles, PROP_WRITE_PARTS, type PropChunkWrite } from './voxel-props-store';
+import { fileStamp, isFarLevel, NO_CELLS, refuse, splineReportAt, strokeRecords, waitAtMost, worldKey, type FarBuild, type FarRebuilt, type FineBake, type HistoryEntry, type OpenWorld, type RegionFileAnswer, type ShippedWorldFiles, type StructureGridReport, type VoxelCommandApplied, type VoxelCommandResult, type VoxelFarInfo, type VoxelFineBake, type VoxelStepDirection, type VoxelWaterAnswer, type VoxelWorldError, type VoxelWorldInfo, type VoxelWorldsOptions, type WorldState, FOG_WRITE_OP, NO_STROKE, PROPS_WRITE_OP, SPLINE_WRITE_OP, STRUCTURE_WRITE_OP, WATER_WRITE_OP } from './voxel-world-answers';
 import { writeKitTestScene } from './voxel-kit-scene-write';
 
 export * from './voxel-world-manifest';
@@ -208,6 +209,14 @@ export class VoxelWorlds {
       for (const file of g.regions) stamps.set(join(dirOf, file), fileStamp(join(dirOf, file)));
       grids.set(g.id, RegionWorld.scan(dirOf, worldOptions(manifest, g.id), g.regions, this.opts.residentBytes));
     }
+    // Each lattice's prop overlay: its files stamped and checked as region files are (opened on demand).
+    const props = new Map<number, RegionWorld>();
+    for (const [id, listing] of [[WORLD_GRID_ID, manifest.props] as const, ...manifest.grids.map((g) => [g.id, g.props] as const)]) {
+      if (listing === undefined) continue;
+      const dirOf = join(dir, propsFolder(id));
+      for (const file of listing.regions) stamps.set(join(dirOf, file), fileStamp(join(dirOf, file)));
+      props.set(id, RegionWorld.scan(dirOf, worldOptions(manifest, id), listing.regions, this.opts.residentBytes));
+    }
     // A grid's overrides file is stamped with its region files (read when a command first needs it).
     for (const g of manifest.grids) {
       const path = join(dir, gridFolder(g.id), STRUCTURE_OVERRIDES_FILE);
@@ -222,7 +231,7 @@ export class VoxelWorlds {
     const spillDir = join(projectDir, 'cache', 'voxel-undo', name);
     rmSync(spillDir, { recursive: true, force: true });
     mkdirSync(spillDir, { recursive: true });
-    return { manifest, manifestHash, world, grids, overrides: new Map(), reports: new Map(), records: new Map(), splineReports: new Map(), undo: new UndoStore(opts.grid, new DiskUndoSpill(spillDir)), history: [], redo: [], stamps };
+    return { manifest, manifestHash, world, grids, props, overrides: new Map(), reports: new Map(), records: new Map(), splineReports: new Map(), undo: new UndoStore(opts.grid, new DiskUndoSpill(spillDir)), history: [], redo: [], stamps };
   }
 
   /**
@@ -234,11 +243,10 @@ export class VoxelWorlds {
    */
   private changedOnDisk(w: OpenWorld, files?: readonly string[]): string[] {
     const checks: Array<{ name: string; path: string; known: string | null | undefined }> = [{ name: VOXEL_WORLD_MANIFEST, path: join(w.dir, VOXEL_WORLD_MANIFEST), known: w.manifestHash }];
-    const all = files ?? [...w.manifest.regions, ...w.manifest.grids.flatMap((g) => g.regions.map((f) => `${gridFolder(g.id)}/${f}`))];
+    const overlays = [...(w.manifest.props?.regions ?? []).map((f) => `${propsFolder(WORLD_GRID_ID)}/${f}`), ...w.manifest.grids.flatMap((g) => (g.props?.regions ?? []).map((f) => `${propsFolder(g.id)}/${f}`))];
+    const all = files ?? [...w.manifest.regions, ...w.manifest.grids.flatMap((g) => g.regions.map((f) => `${gridFolder(g.id)}/${f}`)), ...overlays];
     for (const name of all) {
-      const inGrid = /^grid-(\d+)\/(.+)$/.exec(name);
-      const g = inGrid === null ? w.world : w.grids.get(Number(inGrid[1]));
-      const file = inGrid === null ? name : inGrid[2]!;
+      const { world: g, file } = this.regionNamed(w, name);
       if (g === undefined) continue;
       checks.push({ name, path: join(g.dir, file), known: g.files.get(file)?.hash });
     }
@@ -321,12 +329,14 @@ export class VoxelWorlds {
         world: name,
         manifest: w.manifest,
         files: tags(w.world),
+        ...(w.props.has(WORLD_GRID_ID) ? { props: tags(w.props.get(WORLD_GRID_ID)!) } : {}),
         grids: w.manifest.grids.map((g) => {
           const report = w.reports.get(g.id);
           const place = places.find((p) => p.gridId === g.id);
           let overrides = 0;
           for (const c of host.overrides(g.id).value.chunks.values()) overrides += c.value.count;
-          return { id: g.id, files: tags(this.gridOf(w, g.id)), ...(place !== undefined ? { place } : {}), ...(report !== undefined ? { lastRegenerate: this.reportAt(w, report) } : {}), overrides };
+          const overlay = w.props.get(g.id);
+          return { id: g.id, files: tags(this.gridOf(w, g.id)), ...(overlay !== undefined ? { props: tags(overlay) } : {}), ...(place !== undefined ? { place } : {}), ...(report !== undefined ? { lastRegenerate: this.reportAt(w, report) } : {}), overrides };
         }),
         bodies: await this.waterReports(w),
         splines: [...new Set([...listedSplineRecords(w.dir), ...w.splineReports.keys()])].sort().map((id) => {
@@ -364,18 +374,19 @@ export class VoxelWorlds {
    * `gridId`: the grid the file is of (default the world grid); a grid the
    * world does not list has no region.
    */
-  async regionFile(projectId: string, name: string, file: string, gridId: number = WORLD_GRID_ID): Promise<RegionFileAnswer> {
+  async regionFile(projectId: string, name: string, file: string, gridId: number = WORLD_GRID_ID, props = false): Promise<RegionFileAnswer> {
     if (!REGION_FILE_NAME_RE.test(file)) return refuse('invalid_request', 'validation', 'not a region file name', '/file');
     if (!Number.isInteger(gridId) || gridId < 0 || gridId > VOXEL_GRID_ID_MAX) return refuse('invalid_request', 'validation', 'not a grid id', '/grid');
     const w = await this.load(projectId, name);
     if ('ok' in w) return w;
     return this.queued(w, async (): Promise<RegionFileAnswer> => {
-      const listed = gridId === WORLD_GRID_ID ? w.manifest.regions : (w.manifest.grids.find((g) => g.id === gridId)?.regions ?? []);
-      const key = gridId === WORLD_GRID_ID ? file : `${gridFolder(gridId)}/${file}`;
+      const entry = w.manifest.grids.find((g) => g.id === gridId);
+      const listed = props ? ((gridId === WORLD_GRID_ID ? w.manifest.props : entry?.props)?.regions ?? []) : gridId === WORLD_GRID_ID ? w.manifest.regions : (entry?.regions ?? []);
+      const key = props ? `${propsFolder(gridId)}/${file}` : gridId === WORLD_GRID_ID ? file : `${gridFolder(gridId)}/${file}`;
       // Only a listed file can be stale here; a file the manifest does not list is no part of the world (a new one comes with a changed manifest).
       const fresh = await this.refresh(w, listed.includes(file) ? [key] : []);
       if (!Array.isArray(fresh)) return fresh;
-      const g = gridId === WORLD_GRID_ID ? w.world : w.grids.get(gridId);
+      const g = props ? w.props.get(gridId) : gridId === WORLD_GRID_ID ? w.world : w.grids.get(gridId);
       const broken = g?.damagedRegions.get(file);
       if (broken !== undefined) return refuse('region_damaged', 'conflict', `voxel world ${name} lists region ${key}, which cannot be read: ${broken}`);
       const f = g?.files.get(file);
@@ -677,26 +688,35 @@ export class VoxelWorlds {
       if (!Array.isArray(fresh)) return { ok: false, code: fresh.error.code, message: fresh.error.message };
       const m = w.manifest;
       const files: Array<{ name: string; path: string; digest: string; byteLength: number }> = [];
+      // Each lattice's prop overlay ships laid into its region files (written into the project's cache), never apart.
+      const flatDir = (id: number): string => join(this.opts.projectDir(w.projectId) ?? w.dir, 'cache', 'voxel-flat', w.name, gridFolder(id));
+      const flat = await flattenedFiles(w.world, w.props.get(WORLD_GRID_ID), flatDir(WORLD_GRID_ID));
       for (const file of w.world.listedRegions()) {
         const broken = w.world.damagedRegions.get(file);
         const f = w.world.files.get(file);
         if (broken !== undefined || f === undefined || f.hash === null) return { ok: false, code: 'region_damaged', message: `voxel world ${name} lists region ${file}, which cannot be read${broken !== undefined ? `: ${broken}` : ''}` };
         const path = join(w.world.dir, file);
-        files.push({ name: file, path, digest: f.hash, byteLength: statSync(path).size });
+        files.push(flat.get(file) !== undefined ? { name: file, ...flat.get(file)! } : { name: file, path, digest: f.hash, byteLength: statSync(path).size });
       }
+      // A region only the overlay holds cells in ships as its flattened file.
+      for (const [file, f] of flat) if (!files.some((x) => x.name === file)) files.push({ name: file, ...f });
+      files.sort((a, b) => (a.name < b.name ? -1 : 1));
       // Each placed structure grid ships its region files as the world grid's are, with its place (never resampled into the world grid).
       const grids: NonNullable<Extract<ShippedWorldFiles, { ok: true }>['grids']> = [];
       for (const place of this.placements(w)) {
         if (!m.grids.some((g) => g.id === place.gridId)) continue;
         const rw = this.gridOf(w, place.gridId);
         const gridFiles: (typeof grids)[number]['files'] = [];
+        const gridFlat = await flattenedFiles(rw, w.props.get(place.gridId), flatDir(place.gridId));
         for (const file of rw.listedRegions()) {
           const broken = rw.damagedRegions.get(file);
           const f = rw.files.get(file);
           if (broken !== undefined || f === undefined || f.hash === null) return { ok: false, code: 'region_damaged', message: `voxel world ${name} lists region ${gridFolder(place.gridId)}/${file}, which cannot be read${broken !== undefined ? `: ${broken}` : ''}` };
           const path = join(rw.dir, file);
-          gridFiles.push({ name: file, path, digest: f.hash, byteLength: statSync(path).size });
+          gridFiles.push(gridFlat.get(file) !== undefined ? { name: file, ...gridFlat.get(file)! } : { name: file, path, digest: f.hash, byteLength: statSync(path).size });
         }
+        for (const [file, f] of gridFlat) if (!gridFiles.some((x) => x.name === file)) gridFiles.push({ name: file, ...f });
+        gridFiles.sort((a, b) => (a.name < b.name ? -1 : 1));
         grids.push({ id: place.gridId, position: [place.position[0], place.position[1], place.position[2]], yawRad: place.yawRad, files: gridFiles });
       }
       const withGrids = grids.length > 0 ? { grids } : {};
@@ -809,6 +829,71 @@ export class VoxelWorlds {
     const w = await this.load(projectId, world);
     if ('ok' in w) return w;
     return this.queued(w, () => this.apply(w, FOG_WRITE_OP, { changes, boxes }, requestId));
+  }
+
+  /**
+   * The stamped objects' cells written into the world's prop overlays (voxel-props.ts decides them: each chunk's
+   * cells as its lattice's placements give them), only where they differ, the overlays' files and the next manifest
+   * in one staged write. On no line of strokes: an undo or redo writes the overlays again from the records. The
+   * answer names the world chunks and each grid's chunks that changed, read composed by every reader, and their far
+   * field follows (a grid's chunks: the world chunks where it stands). `no_change` when no chunk differs.
+   */
+  async writeProps(projectId: string, world: string, writes: readonly PropChunkWrite[], requestId: string | null): Promise<VoxelCommandResult> {
+    if (writes.length === 0) return refuse('no_change', 'validation', 'no prop cells to write');
+    const w = await this.load(projectId, world);
+    if ('ok' in w) return w;
+    return this.queued(w, async (): Promise<VoxelCommandResult> => {
+      const fresh = await this.refresh(w);
+      if (!Array.isArray(fresh)) return fresh;
+      if (fresh.length > 0) return this.changedRefusal(w, fresh);
+      const t0 = performance.now();
+      let changed: PropChunkWrite[];
+      try {
+        changed = await applyPropWrites((id) => this.propsOf(w, id), writes);
+      } catch (e) {
+        return refuse('region_damaged', 'conflict', `voxel world ${w.name}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+      if (changed.length === 0) return refuse('no_change', 'validation', 'the prop overlays already hold these cells: nothing to write');
+      const t1 = performance.now();
+      const saved = this.save(w);
+      for (const o of w.props.values()) o.trim();
+      if (!saved.ok) {
+        // The overlays are read again as their files hold them (they are a function of the records: the next write puts them right).
+        const again = await this.refresh(w);
+        if (!Array.isArray(again)) return again;
+        if (saved.kind === 'external') return this.changedRefusal(w, saved.changed);
+        w.props = new Map();
+        return refuse('write_failed', 'internal', `voxel world ${w.name}: ${saved.why}`);
+      }
+      const at = (id: number): Array<readonly [number, number, number]> => changed.filter((c) => c.grid === id).map((c) => [c.cx, c.cy, c.cz] as const);
+      const chunks = at(WORLD_GRID_ID);
+      const gridIds = [...new Set(changed.map((c) => c.grid).filter((g) => g !== WORLD_GRID_ID))].sort((x, y) => x - y);
+      // A grid's overlay is drawn far where the grid stands: the world chunks under it are built again.
+      const under = gridIds.length === 0 || farCacheStale(w.farDir, w.manifest) === 'not built' ? [] : placedGridChunks(w.dir, this.placements(w).filter((p) => gridIds.includes(p.gridId)));
+      const far = await this.farAfter(w, w.manifest.revision - 1, [...chunks, ...under]);
+      const files = [...saved.tags].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([name, etag]) => ({ name, etag }));
+      const answer: VoxelCommandApplied = {
+        ok: true,
+        op: PROPS_WRITE_OP,
+        requestId,
+        world: w.name,
+        revision: w.manifest.revision,
+        far,
+        cells: changed.length,
+        chunks,
+        ...(gridIds.length > 0 ? { grids: gridIds.map((grid) => ({ grid, chunks: at(grid) })) } : {}),
+        box: chunksBox(w.world.opts.grid.shift, chunks.map(([cx, cy, cz]) => ({ cx, cy, cz }))),
+        parts: PROP_WRITE_PARTS,
+        materialSwaps: [],
+        files,
+        undoable: w.history.length,
+        redoable: w.redo.length,
+        stroke: NO_STROKE,
+        duplicated: false,
+        ms: { apply: t1 - t0, save: performance.now() - t1 },
+      };
+      return answer;
+    });
   }
 
   /**
@@ -1161,8 +1246,29 @@ export class VoxelWorlds {
 
   /** A region file's tag as last written or read ({@link fileName}'s names). */
   private fileTag(w: OpenWorld, name: string): string | null {
+    const { world, file } = this.regionNamed(w, name);
+    return world?.files.get(file)?.hash ?? null;
+  }
+
+  /**
+   * The region world a file name of an answer belongs to and its name there: the world grid's `<name>`, a structure
+   * grid's `grid-<id>/<name>`, a prop overlay's `props/<name>` (the world grid's) or `grid-<id>/props/<name>`.
+   */
+  private regionNamed(w: OpenWorld, name: string): { world: RegionWorld | undefined; file: string } {
+    const overlay = /^(?:grid-(\d+)\/)?props\/([^/]+)$/.exec(name);
+    if (overlay !== null) return { world: w.props.get(overlay[1] === undefined ? WORLD_GRID_ID : Number(overlay[1])), file: overlay[2]! };
     const inGrid = /^grid-(\d+)\/(.+)$/.exec(name);
-    return inGrid === null ? (w.world.files.get(name)?.hash ?? null) : (w.grids.get(Number(inGrid[1]))?.files.get(inGrid[2]!)?.hash ?? null);
+    return inGrid === null ? { world: w.world, file: name } : { world: w.grids.get(Number(inGrid[1])), file: inGrid[2]! };
+  }
+
+  /** The prop overlay of lattice `id` (one not on disk yet starts empty, in its folder to be). */
+  private propsOf(w: OpenWorld, id: number): RegionWorld {
+    let o = w.props.get(id);
+    if (o === undefined) {
+      o = RegionWorld.scan(join(w.dir, propsFolder(id)), worldOptions(w.manifest, id), [], this.opts.residentBytes);
+      w.props.set(id, o);
+    }
+    return o;
   }
 
   /** The region world of grid `id` (a structure grid not on disk yet starts empty, in its folder to be). */
@@ -1333,16 +1439,24 @@ export class VoxelWorlds {
       return [...listed].sort();
     };
     const parts = [w.world, ...[...w.grids.keys()].sort((x, y) => x - y).map((id) => w.grids.get(id)!)].map((world) => ({ world, prepared: world.prepareSaves() }));
-    // A grid's prop overlay is listed as it was: nothing here writes it.
+    const overlays = [...w.props.keys()].sort((x, y) => x - y).map((id) => ({ id, world: w.props.get(id)!, prepared: w.props.get(id)!.prepareSaves() }));
+    // A lattice's prop overlay is listed by its files after the write (none left: no listing).
     const overlayOf = (id: number): { props?: VoxelPropOverlay } => {
-      const props = w.manifest.grids.find((g) => g.id === id)?.props;
-      return props !== undefined ? { props } : {};
+      const o = overlays.find((x) => x.id === id);
+      const regions = o === undefined ? (id === WORLD_GRID_ID ? w.manifest.props : w.manifest.grids.find((g) => g.id === id)?.props)?.regions : listedAfter(o.world, o.prepared);
+      return regions !== undefined && regions.length > 0 ? { props: { regions } } : {};
     };
-    const grids = parts
-      .slice(1)
-      .map((p) => ({ id: p.world.gridId, regions: listedAfter(p.world, p.prepared), ...overlayOf(p.world.gridId) }))
+    // A grid with an overlay and no entry yet (its structure's files not written) is listed by its overlay alone.
+    const gridIds = [...new Set([...parts.slice(1).map((p) => p.world.gridId), ...overlays.map((o) => o.id).filter((id) => id !== WORLD_GRID_ID)])].sort((x, y) => x - y);
+    const grids = gridIds
+      .map((id) => {
+        const p = parts.find((x) => x.world.gridId === id && x.world !== w.world);
+        const regions = p !== undefined ? listedAfter(p.world, p.prepared) : (w.manifest.grids.find((g) => g.id === id)?.regions ?? []);
+        return { id, regions, ...overlayOf(id) };
+      })
       .filter((g) => g.regions.length > 0 || g.props !== undefined);
-    const next: VoxelWorldManifest = { ...w.manifest, regions: listedAfter(w.world, parts[0]!.prepared), grids, revision: w.manifest.revision + 1 };
+    const { props: _listed, ...held } = w.manifest;
+    const next: VoxelWorldManifest = { ...held, regions: listedAfter(w.world, parts[0]!.prepared), ...overlayOf(WORLD_GRID_ID), grids, revision: w.manifest.revision + 1 };
     const bytes = manifestBytes(next);
     const manifestPath = join(w.dir, VOXEL_WORLD_MANIFEST);
     const extra: StagedFile[] = [];
@@ -1355,16 +1469,16 @@ export class VoxelWorlds {
       if (f.after === null) continue;
       extra.push({ dir: join(w.dir, SPLINE_RECORDS_FOLDER), name: splineRecordFile(id), bytes: f.after, expect: this.recordOf(w, id).hash });
     }
-    // A new grid's folder is made before its files are staged in it.
-    for (const p of parts.slice(1)) if (p.prepared.some((x) => x.bytes !== null)) mkdirSync(p.world.dir, { recursive: true });
+    // A new grid's folder (or overlay's) is made before its files are staged in it.
+    for (const p of [...parts.slice(1), ...overlays]) if (p.prepared.some((x) => x.bytes !== null)) mkdirSync(p.world.dir, { recursive: true });
     for (const f of extra) mkdirSync(f.dir, { recursive: true });
-    const out = commitWorldsStaged(parts, [{ dir: w.dir, name: VOXEL_WORLD_MANIFEST, bytes, expect: w.manifestHash }], this.opts.writeOps, extra);
+    const out = commitWorldsStaged([...parts, ...overlays], [{ dir: w.dir, name: VOXEL_WORLD_MANIFEST, bytes, expect: w.manifestHash }], this.opts.writeOps, extra);
     const written = out.ok || out.kind === 'partial' ? out.hashes : new Map<string, string>();
     for (const path of written.keys()) w.stamps.set(path, fileStamp(path));
     if (written.has(manifestPath)) {
       w.manifest = next;
       w.manifestHash = sha256HexNative(bytes);
-      if (out.ok) for (const p of parts) p.world.flushRemovals();
+      if (out.ok) for (const p of [...parts, ...overlays]) p.world.flushRemovals();
     }
     for (const [grid, f] of flips) {
       const path = join(w.dir, gridFolder(grid), STRUCTURE_OVERRIDES_FILE);
@@ -1388,6 +1502,7 @@ export class VoxelWorlds {
     if (!out.ok) return out;
     const tags = new Map<string, string | null>();
     for (const p of parts) for (const x of p.prepared) tags.set(p.world.gridId === WORLD_GRID_ID ? x.name : `${gridFolder(p.world.gridId)}/${x.name}`, p.world.files.get(x.name)?.hash ?? null);
+    for (const o of overlays) for (const x of o.prepared) tags.set(`${propsFolder(o.id)}/${x.name}`, o.world.files.get(x.name)?.hash ?? null);
     return { ok: true, tags };
   }
 

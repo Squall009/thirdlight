@@ -17,8 +17,9 @@
  * it that long after its last change and then reads the far nodes over the
  * changed chunks again (and only those: nothing near is derived again).
  */
+import { decompress } from 'fzstd';
 import { hexToBytes } from '@thirdlight/shared';
-import { chunkGrid, defaultVoxelWorkers, FAR_BAKED_LEVELS, FAR_FOLLOW_SETTLE_MS, eventTargetWorker, gridChunkExtent, OPEN_REGION_FILES, regionFarSource, RegionChunkSource, STREAM_POOL_SETTINGS, WORLD_GRID_ID, WorkerPool, type CellBox, type ChunkBox, type ChunkCoord, type ChunkEdge, type ChunkGrid, type FarNodeSource, type GridPlacement, type VoxelStreamer } from '@thirdlight/voxel';
+import { chunkGrid, ComposedChunkSource, defaultVoxelWorkers, FAR_BAKED_LEVELS, FAR_FOLLOW_SETTLE_MS, eventTargetWorker, gridChunkExtent, OPEN_REGION_FILES, regionFarSource, RegionChunkSource, STREAM_POOL_SETTINGS, WORLD_GRID_ID, WorkerPool, type CellBox, type ChunkBox, type ChunkCoord, type ChunkEdge, type ChunkGrid, type ChunkSource, type FarNodeSource, type GridPlacement, type VoxelStreamer } from '@thirdlight/voxel';
 import { rangeByteSource, type RangeReadStats } from './range-reads';
 
 export interface VoxelWorldManifest {
@@ -34,8 +35,10 @@ interface WorldInfo {
   ok: boolean;
   manifest?: VoxelWorldManifest;
   files?: Array<{ name: string; etag: string | null }>;
-  /** The structure grids' region files (format 3 worlds), and where each one's structure object places it (absent: none does). */
-  grids?: Array<{ id: number; files: Array<{ name: string; etag: string | null }>; place?: GridPlacement }>;
+  /** The world grid's prop overlay files (absent: none). */
+  props?: Array<{ name: string; etag: string | null }>;
+  /** The structure grids' region files (format 3 worlds), their prop overlays, and where each one's structure object places it (absent: none does). */
+  grids?: Array<{ id: number; files: Array<{ name: string; etag: string | null }>; props?: Array<{ name: string; etag: string | null }>; place?: GridPlacement }>;
   error?: { message: string };
 }
 
@@ -54,10 +57,27 @@ export interface WorldChange {
   readonly water?: { readonly box: CellBox; readonly parts: number; readonly chunks: ReadonlyArray<readonly [number, number, number]> };
 }
 
-/** A structure grid's region file as a change names it (`grid-<id>/<name>`): its grid and name (null: a world grid file). */
-function gridFileOf(name: string): { grid: number; name: string } | null {
+/**
+ * A region file as a change names it: the world grid's `<name>` (null), a structure grid's `grid-<id>/<name>`, a
+ * prop overlay's `props/<name>` (the world grid's) or `grid-<id>/props/<name>`.
+ */
+function gridFileOf(name: string): { grid: number; name: string; props: boolean } | null {
+  const o = /^(?:grid-(\d+)\/)?props\/([^/]+)$/.exec(name);
+  if (o !== null) return { grid: o[1] === undefined ? WORLD_GRID_ID : Number(o[1]), name: o[2]!, props: true };
   const m = /^grid-(\d+)\/(.+)$/.exec(name);
-  return m === null ? null : { grid: Number(m[1]), name: m[2]! };
+  return m === null ? null : { grid: Number(m[1]), name: m[2]!, props: false };
+}
+
+/**
+ * The chunk source of one lattice as every reader of a project's world reads it: its region files by range, with its
+ * prop overlay's laid over them (`ComposedChunkSource`, the one composition). `listed` / `props` are the files the
+ * world lists now (read when a file is opened, so a change's new tags are seen); `base` is the lattice's route.
+ */
+export function latticeChunkSource(o: { readonly base: string; readonly worldId: Uint8Array; readonly gridId: number; readonly grid: ChunkGrid; readonly manifest: VoxelWorldManifest; readonly listed: ReadonlyMap<string, string | null>; readonly props: ReadonlyMap<string, string | null>; readonly headers: Readonly<Record<string, string>>; readonly stats?: RangeReadStats }): { source: ChunkSource; regions: RegionChunkSource; overlay: RegionChunkSource } {
+  const opts = { worldId: o.worldId, gridId: o.gridId, grid: o.grid, layout: o.manifest.layout, footprint: o.manifest.footprint, maxOpen: OPEN_REGION_FILES } as const;
+  const regions = new RegionChunkSource({ ...opts, open: (name) => (o.listed.has(name) ? rangeByteSource(`${o.base}/regions/${encodeURIComponent(name)}`, o.headers, o.stats) : null) });
+  const overlay = new RegionChunkSource({ ...opts, open: (name) => (o.props.has(name) ? rangeByteSource(`${o.base}/props/${encodeURIComponent(name)}`, o.headers, o.stats) : null) });
+  return { source: new ComposedChunkSource({ grid: o.grid, base: regions, props: overlay, decompress }), regions, overlay };
 }
 
 export interface RangeWorldOptions {
@@ -138,17 +158,18 @@ function rangeFarSource(url: string, grid: ChunkGrid, worldId: Uint8Array, footp
   };
 }
 
-async function readInfo(url: string, headers: Readonly<Record<string, string>>): Promise<{ manifest: VoxelWorldManifest; files: NonNullable<WorldInfo['files']>; grids: NonNullable<WorldInfo['grids']> }> {
+async function readInfo(url: string, headers: Readonly<Record<string, string>>): Promise<{ manifest: VoxelWorldManifest; files: NonNullable<WorldInfo['files']>; grids: NonNullable<WorldInfo['grids']>; props: NonNullable<WorldInfo['props']> }> {
   const res = await fetch(url, { headers });
   const info = (await res.json()) as WorldInfo;
   if (!info.ok || info.manifest === undefined) throw new Error(info.error?.message ?? `HTTP ${res.status}`);
-  return { manifest: info.manifest, files: info.files ?? [], grids: info.grids ?? [] };
+  return { manifest: info.manifest, files: info.files ?? [], grids: info.grids ?? [], props: info.props ?? [] };
 }
 
 export class RangeWorld {
   readonly grid: ChunkGrid;
   readonly worldId: Uint8Array;
-  readonly source: RegionChunkSource;
+  /** The world grid's chunks with its prop overlay laid over them. */
+  readonly source: ChunkSource;
   /** The world's far cache (its index read when the far field first asks; `opened`: it asked and the manifest came). */
   readonly far: FarNodeSource & { readonly opened: () => boolean };
   readonly pool: WorkerPool;
@@ -156,6 +177,8 @@ export class RangeWorld {
   readonly files = new Map<string, string | null>();
   /** Each structure grid's listed region files and their tags, by grid id. */
   readonly gridFiles = new Map<number, Map<string, string | null>>();
+  /** Each lattice's prop overlay files and their tags, by grid id (0 the world grid's). */
+  readonly propFiles = new Map<number, Map<string, string | null>>();
   /** Where the world's structure objects placed its grids when it was opened (what Play streams them at). */
   readonly placements: readonly GridPlacement[];
   revision: number;
@@ -172,24 +195,26 @@ export class RangeWorld {
     readonly manifest: VoxelWorldManifest,
     files: ReadonlyArray<{ name: string; etag: string | null }>,
     grids: NonNullable<WorldInfo['grids']>,
+    props: NonNullable<WorldInfo['props']>,
   ) {
     for (const f of files) this.files.set(f.name, f.etag);
     for (const g of grids) this.gridFiles.set(g.id, new Map(g.files.map((f) => [f.name, f.etag])));
+    this.propFiles.set(WORLD_GRID_ID, new Map(props.map((f) => [f.name, f.etag])));
+    for (const g of grids) this.propFiles.set(g.id, new Map((g.props ?? []).map((f) => [f.name, f.etag])));
     this.placements = grids.flatMap((g) => (g.place !== undefined ? [g.place] : []));
     this.revision = manifest.revision;
     this.grid = chunkGrid(manifest.edge as ChunkEdge);
     this.worldId = hexToBytes(manifest.worldId);
     const headers = o.headers ?? {};
-    const open = (name: string): ReturnType<typeof rangeByteSource> | null => (this.files.has(name) ? rangeByteSource(`${o.url}/regions/${encodeURIComponent(name)}`, headers, o.stats) : null);
-    this.source = new RegionChunkSource({ worldId: this.worldId, gridId: WORLD_GRID_ID, grid: this.grid, layout: manifest.layout, footprint: manifest.footprint, open, maxOpen: OPEN_REGION_FILES });
+    this.source = latticeChunkSource({ base: o.url, worldId: this.worldId, gridId: WORLD_GRID_ID, grid: this.grid, manifest, listed: this.files, props: this.propFiles.get(WORLD_GRID_ID)!, headers, ...(o.stats !== undefined ? { stats: o.stats } : {}) }).source;
     this.far = rangeFarSource(o.url, this.grid, this.worldId, manifest.footprint, headers, o.stats);
     const options: WorkerOptions = { type: 'module', ...(o.workerName !== undefined ? { name: o.workerName } : {}) };
     this.pool = new WorkerPool({ size: o.workers ?? defaultVoxelWorkers(), create: () => eventTargetWorker(new Worker(o.workerUrl, options)), ...STREAM_POOL_SETTINGS });
   }
 
   static async open(o: RangeWorldOptions): Promise<RangeWorld> {
-    const { manifest, files, grids } = await readInfo(o.url, o.headers ?? {});
-    return new RangeWorld(o, manifest, files, grids);
+    const { manifest, files, grids, props } = await readInfo(o.url, o.headers ?? {});
+    return new RangeWorld(o, manifest, files, grids, props);
   }
 
   /**
@@ -197,13 +222,16 @@ export class RangeWorld {
    * does not list holds only air), and the chunks its files hold (from their tables); null: the world lists no such
    * grid. A change naming its files ({@link applyChange}) updates the list it reads.
    */
-  async openGrid(gridId: number): Promise<{ source: RegionChunkSource; extent: ChunkBox | null } | null> {
+  async openGrid(gridId: number): Promise<{ source: ChunkSource; extent: ChunkBox | null } | null> {
     const listed = this.gridFiles.get(gridId);
     if (listed === undefined) return null;
-    const headers = this.o.headers ?? {};
-    const open = (name: string): ReturnType<typeof rangeByteSource> | null => (listed.has(name) ? rangeByteSource(`${this.o.url}/grids/${gridId}/regions/${encodeURIComponent(name)}`, headers, this.o.stats) : null);
-    const source = new RegionChunkSource({ worldId: this.worldId, gridId, grid: this.grid, layout: this.manifest.layout, footprint: this.manifest.footprint, open, maxOpen: OPEN_REGION_FILES });
-    return { source, extent: await gridChunkExtent(source, this.manifest.layout, [...listed.keys()]) };
+    const props = this.propFiles.get(gridId) ?? this.propFiles.set(gridId, new Map()).get(gridId)!;
+    const s = latticeChunkSource({ base: `${this.o.url}/grids/${gridId}`, worldId: this.worldId, gridId, grid: this.grid, manifest: this.manifest, listed, props, headers: this.o.headers ?? {}, ...(this.o.stats !== undefined ? { stats: this.o.stats } : {}) });
+    // Its extent: what its files and its overlay's hold (a table stands inside its house, but either may be all it has).
+    const a = await gridChunkExtent(s.regions, this.manifest.layout, [...listed.keys()]);
+    const b = await gridChunkExtent(s.overlay, this.manifest.layout, [...props.keys()]);
+    const extent = a === null ? b : b === null ? a : { min: [0, 1, 2].map((i) => Math.min(a.min[i]!, b.min[i]!)) as [number, number, number], max: [0, 1, 2].map((i) => Math.max(a.max[i]!, b.max[i]!)) as [number, number, number] };
+    return { source: s.source, extent };
   }
 
   /**
@@ -216,7 +244,8 @@ export class RangeWorld {
     for (const f of c.files) {
       // A structure grid's file (`grid-<id>/<name>`) goes to its grid's list (a grid made by the change gets one).
       const g = gridFileOf(f.name);
-      const list = g === null ? this.files : (this.gridFiles.get(g.grid) ?? this.gridFiles.set(g.grid, new Map()).get(g.grid)!);
+      const by = g?.props === true ? this.propFiles : this.gridFiles;
+      const list = g === null ? this.files : (by.get(g.grid) ?? by.set(g.grid, new Map()).get(g.grid)!);
       const name = g === null ? f.name : g.name;
       if (f.etag === null) list.delete(name);
       else list.set(name, f.etag);

@@ -40,6 +40,7 @@ import {
   type GridCellBox,
   type GridPlacement,
   chunksPerRegionSide,
+  composedChunkCodec,
   FAR_BRICK_BUILD,
   FAR_BRICKS_BLOB_VERSION,
   FAR_CACHE_FORMAT,
@@ -69,7 +70,7 @@ import {
   type RegionLayout,
 } from '@thirdlight/voxel';
 import { hexToBytes } from '@thirdlight/shared';
-import { gridFolder, readVoxelWorldManifest, type VoxelWorldManifest } from './voxel-worlds';
+import { gridFolder, propsFolder, readVoxelWorldManifest, type VoxelWorldManifest } from './voxel-worlds';
 import { pickStore, zstdCompress, zstdDecompress } from './voxel-world-files';
 import { writeAtomic } from './write';
 import { bakedEntry, bakeFarBricks, farBakeStore, farBrickContentKey, farBricksFolder, FarRebuiltStore, inThreadFarBake, runFarBakeTask, type FarBakeResult, type FarBakeRunner, type FarBakeTask, type FarBricksRebuild } from './voxel-far-bake';
@@ -291,9 +292,32 @@ class RegionFolder {
   }
 }
 
+/**
+ * A lattice's chunk as its readers see it: its own region read with its prop
+ * overlay's laid over it (one composition, `composedChunkCodec`); the read as
+ * stored where the overlay holds nothing there. Throws on a damaged chunk.
+ */
+function readComposed(grid: ChunkGrid, own: RegionFolder, props: RegionFolder | null, cx: number, cy: number, cz: number): RegionChunkRead {
+  const r = own.read(cx, cy, cz);
+  if (props === null) return r;
+  const p = props.read(cx, cy, cz);
+  if (p.kind === 'air' || r.kind === 'damaged') return r;
+  if (p.kind === 'damaged') return { cx, cy, cz, kind: 'damaged', reason: `prop overlay: ${p.reason}` };
+  const bytes = composedChunkCodec(grid, r, p, zstdDecompress);
+  return bytes === null ? { cx, cy, cz, kind: 'air' } : { cx, cy, cz, kind: 'stored', bytes, raw: true };
+}
+
+/** A lattice's prop overlay folder as its manifest lists it (null: none). */
+function propsFolderOf(worldDir: string, m: VoxelWorldManifest, gridId: number, grid: ChunkGrid, worldId: Uint8Array): RegionFolder | null {
+  const props = gridId === WORLD_GRID_ID ? m.props : m.grids.find((g) => g.id === gridId)?.props;
+  return props === undefined ? null : new RegionFolder(join(worldDir, propsFolder(gridId)), grid, worldId, m.footprint, m.layout, new Set(props.regions), 4, gridId);
+}
+
 /** A structure grid placed for a far build: its files, its cell box, where it stands, its chunks decoded as read. */
 interface PlacedFarGrid {
   readonly folder: RegionFolder;
+  /** Its prop overlay (null: none). */
+  readonly props: RegionFolder | null;
   readonly frame: GridFrame;
   readonly box: GridCellBox;
   /** The world chunks its turned box touches (inclusive). */
@@ -309,7 +333,7 @@ function placedGridContent(g: PlacedFarGrid, grid: ChunkGrid): Uint8Array[] {
   const out: Uint8Array[] = [new TextEncoder().encode(JSON.stringify({ grid: f.gridId, at: f.position, yaw: f.yawRad }))];
   const e = grid.edge;
   for (let cx = g.box.lo[0] / e; cx < g.box.hi[0] / e; cx++) for (let cy = g.box.lo[1] / e; cy < g.box.hi[1] / e; cy++) for (let cz = g.box.lo[2] / e; cz < g.box.hi[2] / e; cz++) {
-    const r = g.folder.read(cx, cy, cz);
+    const r = readComposed(grid, g.folder, g.props, cx, cy, cz);
     if (r.kind === 'air') out.push(Uint8Array.of(0));
     else if (r.kind === 'uniform') out.push(Uint8Array.of(1, r.value & 0xff, (r.value >>> 8) & 0xff, (r.value >>> 16) & 0xff, r.value >>> 24));
     else if (r.kind === 'stored') out.push(Uint8Array.of(2, r.raw ? 1 : 0), r.bytes);
@@ -328,6 +352,8 @@ export class FarWorldSource implements FarSource {
   readonly manifest: VoxelWorldManifest;
   readonly grid: ChunkGrid;
   private readonly folder: RegionFolder;
+  /** The world grid's prop overlay (null: none). */
+  private readonly props: RegionFolder | null;
   private readonly store: PaletteStore;
   private readonly placed: PlacedFarGrid[] = [];
 
@@ -339,19 +365,22 @@ export class FarWorldSource implements FarSource {
     this.grid = chunkGrid(this.manifest.edge);
     const id = hexToBytes(this.manifest.worldId);
     this.folder = new RegionFolder(join(worldDir, gridFolder(WORLD_GRID_ID)), this.grid, id, this.manifest.footprint, this.manifest.layout, new Set(this.manifest.regions));
+    this.props = propsFolderOf(worldDir, this.manifest, WORLD_GRID_ID, this.grid, id);
     this.store = pickStore(this.grid);
     for (const place of grids) {
       const listed = this.manifest.grids.find((g) => g.id === place.gridId);
       if (listed === undefined) continue;
       const folder = new RegionFolder(join(worldDir, gridFolder(place.gridId)), this.grid, id, this.manifest.footprint, this.manifest.layout, new Set(listed.regions), 4, place.gridId);
-      // Its cell box: the chunks its files hold.
+      const props = propsFolderOf(worldDir, this.manifest, place.gridId, this.grid, id);
+      // Its cell box: the chunks its files and its overlay's hold.
       const lo = [Infinity, Infinity, Infinity];
       const hi = [-Infinity, -Infinity, -Infinity];
       const c = { cx: 0, cy: 0, cz: 0 };
-      for (const name of listed.regions) {
+      const files = [...listed.regions.map((name) => ({ name, from: folder })), ...(listed.props?.regions ?? []).map((name) => ({ name, from: props! }))];
+      for (const { name, from } of files) {
         const at = parseRegionFileName(this.manifest.layout, name);
         if (at === null) continue;
-        const f = folder.file(at.rx, at.ry, at.rz);
+        const f = from.file(at.rx, at.ry, at.rz);
         if (f === null) continue;
         for (let i = 0; i < f.index.size; i++) {
           f.index.coordOf(i, c);
@@ -367,7 +396,7 @@ export class FarWorldSource implements FarSource {
       const box: GridCellBox = { lo: [lo[0]! * e, lo[1]! * e, lo[2]! * e], hi: [hi[0]! * e, hi[1]! * e, hi[2]! * e] };
       const frame = new GridFrame(place);
       const w = gridWorldCellBox(box, frame, VOXEL_SIZE_M);
-      this.placed.push({ folder, frame, box, chunks: { lo: w.lo.map((v) => Math.floor(v / e)), hi: w.hi.map((v) => Math.floor((v - 1) / e)) }, cells: new Map() });
+      this.placed.push({ folder, props, frame, box, chunks: { lo: w.lo.map((v) => Math.floor(v / e)), hi: w.hi.map((v) => Math.floor((v - 1) / e)) }, cells: new Map() });
     }
   }
 
@@ -395,11 +424,11 @@ export class FarWorldSource implements FarSource {
 
   /** A level-0 chunk's region read as stored (a content key reads its bytes). Throws on a damaged file. */
   read(cx: number, cy: number, cz: number): RegionChunkRead {
-    return this.folder.read(cx, cy, cz);
+    return readComposed(this.grid, this.folder, this.props, cx, cy, cz);
   }
 
   chunk(cx: number, cy: number, cz: number): FarCells {
-    const r = this.folder.read(cx, cy, cz);
+    const r = this.read(cx, cy, cz);
     if (r.kind === 'damaged') throw new Error(`chunk (${cx}, ${cy}, ${cz}): ${r.reason}`);
     const own = readCells(this.grid, this.store, r);
     const over = this.placed.filter((g) => cx >= g.chunks.lo[0]! && cx <= g.chunks.hi[0]! && cy >= g.chunks.lo[1]! && cy <= g.chunks.hi[1]! && cz >= g.chunks.lo[2]! && cz <= g.chunks.hi[2]!);
@@ -427,7 +456,7 @@ export class FarWorldSource implements FarSource {
     const key = `${x >> sh},${y >> sh},${z >> sh}`;
     let c = g.cells.get(key);
     if (c === undefined) {
-      const r = g.folder.read(x >> sh, y >> sh, z >> sh);
+      const r = readComposed(this.grid, g.folder, g.props, x >> sh, y >> sh, z >> sh);
       if (r.kind === 'damaged') throw new Error(`grid ${g.frame.gridId} chunk (${x >> sh}, ${y >> sh}, ${z >> sh}): ${r.reason}`);
       c = readCells(this.grid, this.store, r);
       g.cells.set(key, c);
@@ -448,7 +477,7 @@ export class FarWorldSource implements FarSource {
    */
   columns(): Array<readonly [number, number]> {
     const seen = new Map<string, readonly [number, number]>();
-    for (const name of this.manifest.regions) {
+    for (const name of [...this.manifest.regions, ...(this.manifest.props?.regions ?? [])]) {
       const at = parseRegionFileName(this.manifest.layout, name);
       if (at !== null) seen.set(`${at.rx},${at.rz}`, [at.rx, at.rz]);
     }
@@ -463,14 +492,16 @@ export class FarWorldSource implements FarSource {
   columnRows(rx: number, rz: number): number[] {
     const rows = new Set<number>();
     const shift = this.columnLevel;
-    for (const name of this.manifest.regions) {
+    // The world grid's files, then its prop overlay's (a stand of props over a column the ground leaves empty).
+    const named = [...this.manifest.regions.map((name) => ({ name, from: this.folder })), ...(this.manifest.props?.regions ?? []).map((name) => ({ name, from: this.props! }))];
+    for (const { name, from } of named) {
       const at = parseRegionFileName(this.manifest.layout, name);
       if (at === null || at.rx !== rx || at.rz !== rz) continue;
       if (this.manifest.layout === 'stacked') {
         rows.add(at.ry);
         continue;
       }
-      const f = this.folder.file(rx, 0, rz)!;
+      const f = from.file(rx, 0, rz)!;
       const c = { cx: 0, cy: 0, cz: 0 };
       for (let i = 0; i < f.index.size; i++) rows.add(f.index.coordOf(i, c).cy >> shift);
     }

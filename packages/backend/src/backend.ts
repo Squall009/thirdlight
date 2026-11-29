@@ -74,7 +74,7 @@ import { makeHeightAlphaRoute } from './height-alpha';
 
 import { MAX_DIAGNOSTICS, MAX_HTTP_BODY, SESSION_LIST_MAX, STARTUP_LOG_RING, utf8Len, type OriginDoc } from './util';
 export { MAX_DIAGNOSTICS, MAX_HTTP_BODY, SESSION_LIST_MAX, STARTUP_LOG_RING };
-import { createModelBrickImports, type ModelBrickImports } from './model-bricks';
+import { createModelBrickImports, stampImageDecode, type ModelBrickImports } from './model-bricks';
 
 export interface SessionView {
   sessionId: string;
@@ -311,6 +311,10 @@ export function createBackend(
   ): void => {
     checks.changed(projectId, change);
     modelBricks.changed(projectId, change);
+    // A model re-imported (by any path): the stamped objects' cells follow its new file.
+    void structureCommands?.assetChanged(projectId, change).then((written) => {
+      for (const v of written) voxels.applied(projectId, v, origin);
+    }, (e: unknown) => logStartup(`prop overlays after a re-import: ${e instanceof Error ? e.message : String(e)}`));
     // A scene's voxel world asking another bake level starts (or stops) its fine bake now, not at its next far read.
     if (JSON.stringify(change ?? null).includes('voxelWorld')) voxelWorlds.scenesChanged(projectId);
     channel.sendMutationApplied(projectId, requestId, revision, origin, change, sceneId);
@@ -367,7 +371,7 @@ export function createBackend(
   };
   // One undo for the project: every scene command and voxel stroke on one line, stepped by `undo` / `redo`.
   const undoTimeline = new UndoTimeline(service, voxelWorlds);
-  structureCommands = new StructureCommands(service, voxelWorlds, undoTimeline);
+  structureCommands = new StructureCommands(service, voxelWorlds, undoTimeline, stampImageDecode);
   const voxels = makeVoxelRoutes({ worlds: voxelWorlds, requireAuth, sendJson, sendError, recordProblem, onApplied: (projectId, change) => channel.sendVoxelsChanged(projectId, change), run: (projectId, envelope) => undoTimeline.voxelCommand(projectId, envelope) });
   const { serveEditorPage, dispatchPreview } = makePreviewRoutes({ config, logStartup, playContent, sendJson, parseQuery, serveStatic, previewCsp, locatorBaseHeaders, previewTemplate, previewShellHtml, isolationHeaders, playBuild, openFile: (projectId, file) => service.openBlobFile(projectId, file), onFileChanged, voxels: voxels.reads });
   const { establishSession, listSessions, sessionLog, commandRoute } = makeSessionRoutes({ timeouts, nowMs, service, sessions, sendJson, sendError, bearerToken, tokenScope, requireAuth, readBody, fullState, workspaceError, sessionView, recordProblem, notifyMutationApplied, headless, folderImport, textures, erosion: createErosionRunner(EROSION_WORKER), voxelCommand: voxels.command, undoTimeline, structures: structureCommands, voxelApplied: voxels.applied, onOwnerLost: (sessionId: string, detail?: string) => plays.onOwnerDisconnected(sessionId, detail) });

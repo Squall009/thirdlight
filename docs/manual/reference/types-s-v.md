@@ -1,8 +1,27 @@
-# Types (SettingsField to VoxelKitDamage)
+# Types (SETTINGS_ENGINE_BINDINGS to VoxelKit)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-settings-engine-bindings"></a>
+### SETTINGS_ENGINE_BINDINGS
+
+Declared in `packages/project-model/src/save-schema.ts`.
+
+```ts
+/** Engine settings a settings field may drive (the host applies them). */
+const SETTINGS_ENGINE_BINDINGS: readonly ["music", "sfx", "ui", "quality", "frameRateCap", "ambientOcclusion", "renderScale", "dynamicResolution"];
+```
+
+<a id="type-settings-engine-binding"></a>
+### SettingsEngineBinding
+
+Declared in `packages/project-model/src/save-schema.ts`.
+
+```ts
+type SettingsEngineBinding = (typeof SETTINGS_ENGINE_BINDINGS)[number];
+```
 
 <a id="type-settings-field"></a>
 ### SettingsField
@@ -1542,24 +1561,5 @@ interface VoxelKit {
   wallTopFill?: boolean;
   /** The game's own data for the whole kit, never read by the engine. */
   gameData?: VoxelKitJson;
-}
-```
-
-<a id="type-voxel-kit-damage"></a>
-### VoxelKitDamage
-
-Declared in `packages/project-model/src/voxel-kit.ts`.
-
-```ts
-/** A kit's damage stages (voxel damage-stages.ts; absent fields: the engine's). */
-interface VoxelKitDamage {
-  /** Cracks: the integrity range (1-14) whose block is drawn with the crack overlay (null: the kit has no crack stage). */
-  stage1?: DamageStageSpan | null;
-  /** A hole whose neighbour faces carry many pieces of the `damage-stage-2` slot (`pieces` a face). */
-  stage2?: DamageStageSpan | null;
-  /** A hole whose neighbour faces carry fewer pieces of the `damage-stage-3` slot. */
-  stage3?: DamageStageSpan | null;
-  /** The crack overlay's map (its red channel) over one 4 × 4 m construction tile, replacing the engine's. */
-  crackTexture?: VoxelKitImage;
 }
 ```

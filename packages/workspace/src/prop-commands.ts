@@ -1,0 +1,223 @@
+/**
+ * Stamped objects through the commands: after a project command, and after
+ * each undo or redo of one, the prop overlays of every world whose stamped
+ * objects, model records or structure grids it changed are written again
+ * from the records (voxel-props.ts), as one write a world after the
+ * structures', splines', water's and fog's. The overlay is on no line of
+ * strokes: it is what the records make, so stepping the records writes it.
+ *
+ * **A model's first stamp** in a project (a stamped object whose model has a
+ * stamp and no `voxelStamp` yet) makes its two stamp materials in the same
+ * undo step: one `setMaterial` each (plain terrain materials named after the
+ * model in the mean colour of its solid and its cover parts, the next free
+ * voxel ids) and the model's `voxelStamp` by `setAssetOptions`, run after the
+ * command and grouped with it into one step.
+ */
+import { randomBytes } from 'node:crypto';
+import {
+  freeVoxelId,
+  materialMeanAlbedo,
+  modelColourSources,
+  modelStampAlbedo,
+  newMaterialId,
+  readModelGeometry,
+  sceneStructures,
+  stampedObjects,
+  stampMaterialRecord,
+  structureDefinitionOf,
+  structurePlacementOf,
+} from '@thirdlight/project-model';
+import { chunkGrid, type ChunkEdge, type PropStamp, type StructureDefinition, type StructureGenerator } from '@thirdlight/voxel';
+import type { MutationResult } from '@thirdlight/commands';
+import { ensurePropStamp, type StampImageDecode } from './prop-stamps';
+import type { WorkspaceService } from './types';
+import { propChunkWrites, propPlacements, readStampFile, stampMaterialsOf, stampedWorlds, type PropGrid, type PropModel, type PropRecords } from './voxel-props';
+import type { VoxelCommandApplied, VoxelWorldError, VoxelWorlds } from './voxel-worlds';
+
+/** A project as the writer reads it: every scene once, and its content block (model records, materials). */
+export interface ProjectRecords {
+  readonly scenes: readonly unknown[];
+  readonly content: unknown;
+}
+
+type AssetLike = { assetId?: unknown; kind?: unknown; displayName?: unknown; currentVersion?: unknown; versions?: Array<{ version?: unknown; sourceDigest?: unknown }>; voxelStamp?: PropModel['voxelStamp'] };
+
+/** The project's scenes and content block as stored now (null: not open). */
+export function projectRecords(service: Pick<WorkspaceService, 'readCapturedV3'>, projectId: string): ProjectRecords | null {
+  const captured = service.readCapturedV3(projectId);
+  if (!captured.ok) return null;
+  return { scenes: captured.read.scenes ?? [captured.read.scene], content: captured.read.content };
+}
+
+/** Whether any scene holds a stamped object in its one voxel world. */
+export function scenesHoldStampedObjects(scenes: readonly unknown[]): boolean {
+  return stampedObjects(scenes).length > 0;
+}
+
+function modelsOf(content: unknown): Map<string, PropModel & { displayName: string }> {
+  const out = new Map<string, PropModel & { displayName: string }>();
+  const assets = (content as { assets?: unknown } | null)?.assets;
+  for (const a of (Array.isArray(assets) ? assets : []) as AssetLike[]) {
+    if (a?.kind !== 'model' || typeof a.assetId !== 'string') continue;
+    const v = a.versions?.find((x) => x.version === a.currentVersion);
+    if (typeof v?.version !== 'number' || typeof v.sourceDigest !== 'string') continue;
+    out.set(a.assetId, { version: v.version, digest: v.sourceDigest, displayName: typeof a.displayName === 'string' ? a.displayName : a.assetId, ...(a.voxelStamp !== undefined ? { voxelStamp: a.voxelStamp } : {}) });
+  }
+  return out;
+}
+
+/** What the writer needs to place stamped objects, read from a project's records (stamps from its import cache). */
+export class PropRecordSource {
+  /** Stamps decoded by file digest (a digest names its bytes for good). */
+  private readonly stamps = new Map<string, PropStamp | null>();
+
+  constructor(
+    private readonly service: WorkspaceService,
+    private readonly generator: StructureGenerator<StructureDefinition>,
+    private readonly decode: StampImageDecode,
+  ) {}
+
+  records(projectId: string, read: ProjectRecords): PropRecords {
+    const models = modelsOf(read.content);
+    const gen = this.generator;
+    return {
+      scenes: read.scenes,
+      models,
+      grids: (world) => {
+        const out = new Map<number, PropGrid>();
+        for (const s of sceneStructures(read.scenes)) {
+          if (s.component.world !== world || s.transform === null || out.has(s.component.grid)) continue;
+          try {
+            out.set(s.component.grid, { place: structurePlacementOf(s.component.grid, s.transform), box: gen.box(gen.canonical(structureDefinitionOf(s.component as unknown as Record<string, unknown>))) });
+          } catch {
+            // A definition the generator refuses writes no grid: nothing stands in it.
+          }
+        }
+        return out;
+      },
+      stamp: async (assetId, model) => {
+        if (this.stamps.has(model.digest)) return this.stamps.get(model.digest)!;
+        const made = await ensurePropStamp(this.service, projectId, model.digest, () => {
+          const r = this.service.readBlob(projectId, { assetId, version: model.version });
+          return r.ok ? r.bytes : null;
+        }, this.decode);
+        const stamp = made.ok ? readStampFile(made.file?.real ?? null) : null;
+        // A failure is not kept: the file may be readable on the next step.
+        if (made.ok) this.stamps.set(model.digest, stamp);
+        return stamp;
+      },
+    };
+  }
+
+  /**
+   * The commands that give each model a stamped object of `read` stands for its first stamp materials: two
+   * `setMaterial` and one `setAssetOptions` a model, in that order (empty: none due).
+   */
+  async firstStampCommands(projectId: string, read: ProjectRecords): Promise<Array<{ op: string; args: Record<string, unknown> }>> {
+    const models = modelsOf(read.content);
+    const materials = ((read.content as { materials?: unknown } | null)?.materials ?? []) as Array<{ materialId: string; voxel?: { id: number } }>;
+    const ids = [...materials];
+    const taken = new Set<number>();
+    const out: Array<{ op: string; args: Record<string, unknown> }> = [];
+    const records = this.records(projectId, read);
+    for (const assetId of [...new Set(stampedObjects(read.scenes).map((o) => o.assetId))].sort()) {
+      const model = models.get(assetId);
+      if (model === undefined || stampMaterialsOf(model.voxelStamp) !== null) continue;
+      if ((await records.stamp(assetId, model)) === null) continue;
+      const colours = await this.albedo(projectId, assetId, model);
+      const made: number[] = [];
+      for (const [part, colour] of [['solid', colours.solid], ['cover', colours.cover]] as const) {
+        const voxelId = freeVoxelId(materials, taken);
+        if (voxelId === null) return out;
+        taken.add(voxelId);
+        const name = `${model.displayName} ${part}`;
+        const materialId = newMaterialId(ids, name);
+        ids.push({ materialId });
+        out.push({ op: 'setMaterial', args: { material: stampMaterialRecord(materialId, name, voxelId, colour) } });
+        made.push(voxelId);
+      }
+      out.push({ op: 'setAssetOptions', args: { assetId, voxelStamp: { solid: made[0]!, cover: made[1]! } } });
+    }
+    return out;
+  }
+
+  /** The mean colour of a model's solid and cover parts (mid grey where its file cannot be read). */
+  private async albedo(projectId: string, assetId: string, model: PropModel): Promise<ReturnType<typeof modelStampAlbedo>> {
+    const grey = { solid: [0.5, 0.5, 0.5] as [number, number, number], cover: [0.5, 0.5, 0.5] as [number, number, number] };
+    const r = this.service.readBlob(projectId, { assetId, version: model.version });
+    if (!r.ok) return grey;
+    const g = readModelGeometry(r.bytes, { surface: true });
+    const sources = modelColourSources(r.bytes);
+    if (!g.ok || typeof sources === 'string') return grey;
+    // Each material's factor times its base colour texture's mean texel (a texture that does not decode: the factor).
+    const albedos: Array<[number, number, number]> = [];
+    for (const src of sources) {
+      const d = src.image === null ? null : await this.decode(src.image.bytes);
+      albedos.push(materialMeanAlbedo(src, d !== null && d.ok ? d.data : null));
+    }
+    return modelStampAlbedo(g.geometry, albedos);
+  }
+}
+
+/** What a step's prop writes answered: each world's write, the ms the writer took and the placements it resampled. */
+export interface PropWritesOutcome {
+  readonly voxels: VoxelCommandApplied[];
+  readonly ms: number;
+  readonly resampled: number;
+}
+
+/**
+ * The prop overlays of every world a step could change written again from the records after it: the worlds the
+ * stamped objects stood in before or stand in now, each world's placements compared and its changed chunks written
+ * in one write. A refusal other than `no_change` answers why (what was written stands: it is the records' own).
+ */
+export async function writePropChanges(worlds: VoxelWorlds, source: PropRecordSource, projectId: string, before: ProjectRecords, after: ProjectRecords): Promise<{ ok: true; outcome: PropWritesOutcome } | { ok: false; error: VoxelWorldError }> {
+  const names = [...new Set([...stampedWorlds(before.scenes), ...stampedWorlds(after.scenes)])].sort();
+  const voxels: VoxelCommandApplied[] = [];
+  let ms = 0;
+  let resampled = 0;
+  if (names.length === 0) return { ok: true, outcome: { voxels, ms, resampled } };
+  const was = source.records(projectId, before);
+  const now = source.records(projectId, after);
+  for (const world of names) {
+    const info = await worlds.info(projectId, world);
+    if (!info.ok) continue;
+    const grid = chunkGrid(info.manifest.edge as ChunkEdge);
+    const t0 = performance.now();
+    const plan = propChunkWrites(grid, await propPlacements(was, world), await propPlacements(now, world));
+    ms += performance.now() - t0;
+    resampled += plan.resampled;
+    if (plan.writes.length === 0) continue;
+    const r = await worlds.writeProps(projectId, world, plan.writes, null);
+    if (r.ok) voxels.push(r);
+    else if (r.error.code !== 'no_change') return { ok: false, error: r.error };
+  }
+  return { ok: true, outcome: { voxels, ms, resampled } };
+}
+
+/**
+ * Runs a model's first stamp materials after a command (`firstStampCommands`), each as its own project command, and
+ * groups them with the command into one undo step. The results in order (each moved the project's revision); a
+ * refusal stops there and answers the results so far.
+ */
+export function runFirstStampCommands(service: Pick<WorkspaceService, 'runCommand' | 'groupHistory' | 'dropRedoTail'>, projectId: string, commands: ReadonlyArray<{ op: string; args: Record<string, unknown> }>, origin: unknown, revision: number): MutationResult[] {
+  const out: MutationResult[] = [];
+  let at = revision;
+  for (const c of commands) {
+    const r = service.runCommand({ op: c.op, projectId, requestId: `req-${randomBytes(16).toString('hex')}`, expectedRevision: at, ...(origin !== undefined ? { origin } : {}), args: c.args });
+    if (r.ok) at = r.revision;
+    out.push(r);
+    if (!r.ok) break;
+  }
+  if (out.length > 0 && out.every((r) => r.ok)) service.groupHistory(projectId, out.length + 1);
+  else {
+    // One refused: those applied are taken back (the model is stamped on a later step, once its materials can be made).
+    for (const r of out.filter((x) => x.ok).reverse()) {
+      const u = service.runCommand({ op: 'undo', projectId, requestId: `req-${randomBytes(16).toString('hex')}`, expectedRevision: at, args: {} });
+      if (u.ok) at = u.revision;
+      void r;
+    }
+    service.dropRedoTail(projectId);
+  }
+  return out;
+}

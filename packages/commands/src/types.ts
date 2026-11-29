@@ -401,6 +401,8 @@ export interface SetAssetOptionsArgs {
   lod?: import('@thirdlight/project-model').ModelLodSettings | null;
   /** Model only: what of it counts as an occluder — auto (its `_OCC` nodes, else its opaque surfaces; stored as absence), occ or none. */
   occluder?: import('@thirdlight/project-model').ModelOccluderMode;
+  /** Model only: the voxel materials its stamped cells carry, its solid and its cover cells' (null = none chosen: its next stamp makes them). */
+  voxelStamp?: import('@thirdlight/project-model').ModelVoxelStamp | null;
 }
 
 export interface SetTransformArgs {

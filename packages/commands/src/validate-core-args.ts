@@ -10,6 +10,9 @@ import {
   isValidSourcePath,
   MODEL_OCCLUDER_MODES,
   modelLodProblems,
+  canonicalVoxelStamp,
+  validateVoxelStampField,
+  type ModelErrorV2,
   type ModelOccluderMode,
 } from '@thirdlight/project-model';
 import { ENTITY_FLAGS, MAX_TAGS, TAG_NAME_RE } from '@thirdlight/project-model';
@@ -430,14 +433,14 @@ export function validateSetAssetOptionsArgs(args: Record<string, unknown>):
   | { ok: true; args: SetAssetOptionsArgs }
   | { ok: false; error: CommandError } {
   for (const key of Object.keys(args)) {
-    if (key !== 'assetId' && key !== 'vertexColors' && key !== 'materials' && key !== 'clipsFor' && key !== 'sourcePath' && key !== 'loadType' && key !== 'preload' && key !== 'streaming' && key !== 'lod' && key !== 'occluder') {
-      return { ok: false, error: fieldUnexpected(`/args/${pointerSegment(key)}`, key, 'assetId, vertexColors, materials, clipsFor, sourcePath, loadType, preload, streaming, lod, occluder') };
+    if (key !== 'assetId' && key !== 'vertexColors' && key !== 'materials' && key !== 'clipsFor' && key !== 'sourcePath' && key !== 'loadType' && key !== 'preload' && key !== 'streaming' && key !== 'lod' && key !== 'occluder' && key !== 'voxelStamp') {
+      return { ok: false, error: fieldUnexpected(`/args/${pointerSegment(key)}`, key, 'assetId, vertexColors, materials, clipsFor, sourcePath, loadType, preload, streaming, lod, occluder, voxelStamp') };
     }
   }
   if (args['assetId'] === undefined) return { ok: false, error: fieldMissing('/args/assetId', 'assetId') };
   if (typeof args['assetId'] !== 'string') return { ok: false, error: fieldType('/args/assetId', args['assetId'], 'string (asset ID)') };
-  if (args['vertexColors'] === undefined && args['materials'] === undefined && args['clipsFor'] === undefined && args['sourcePath'] === undefined && args['loadType'] === undefined && args['preload'] === undefined && args['streaming'] === undefined && args['lod'] === undefined && args['occluder'] === undefined) {
-    return { ok: false, error: fieldMissing('/args/vertexColors', 'vertexColors, materials, clipsFor, sourcePath, loadType, preload, streaming, lod or occluder') };
+  if (args['vertexColors'] === undefined && args['materials'] === undefined && args['clipsFor'] === undefined && args['sourcePath'] === undefined && args['loadType'] === undefined && args['preload'] === undefined && args['streaming'] === undefined && args['lod'] === undefined && args['occluder'] === undefined && args['voxelStamp'] === undefined) {
+    return { ok: false, error: fieldMissing('/args/vertexColors', 'vertexColors, materials, clipsFor, sourcePath, loadType, preload, streaming, lod, occluder or voxelStamp') };
   }
   // A model's LOD group settings (null: the defaults).
   const lod = args['lod'];
@@ -449,6 +452,14 @@ export function validateSetAssetOptionsArgs(args: Record<string, unknown>):
   const occluder = args['occluder'];
   if (occluder !== undefined && !(MODEL_OCCLUDER_MODES as readonly unknown[]).includes(occluder)) {
     return { ok: false, error: fieldValue('/args/occluder', occluder, '"auto", "occ" or "none"', 'occluder is auto (its _OCC nodes, else its opaque surfaces), occ (only its _OCC nodes) or none') };
+  }
+  // A model's stamp materials (null: none chosen, its next stamp makes them).
+  const voxelStamp = args['voxelStamp'];
+  if (voxelStamp !== undefined && voxelStamp !== null) {
+    if (!isPlainObjectStrict(voxelStamp) || Object.keys(voxelStamp).length === 0) return { ok: false, error: fieldType('/args/voxelStamp', voxelStamp, 'object { solid?, cover? } (voxel material ids) or null') };
+    const problems: ModelErrorV2[] = [];
+    validateVoxelStampField({ voxelStamp }, '/args', problems, true);
+    if (problems[0] !== undefined) return { ok: false, error: { ...(problems[0] as unknown as CommandError), cls: 'validation' } };
   }
   // A texture's mip streaming (null: the default for its size).
   const streaming = args['streaming'];
@@ -495,6 +506,7 @@ export function validateSetAssetOptionsArgs(args: Record<string, unknown>):
       ...(streaming !== undefined ? { streaming: streaming as boolean | null } : {}),
       ...(lod !== undefined ? { lod: lod as SetAssetOptionsArgs['lod'] } : {}),
       ...(occluder !== undefined ? { occluder: occluder as ModelOccluderMode } : {}),
+      ...(voxelStamp !== undefined ? { voxelStamp: voxelStamp === null ? null : canonicalVoxelStamp(voxelStamp)! } : {}),
     },
   };
 }

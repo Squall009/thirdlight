@@ -486,7 +486,7 @@ const COMPONENT_BASES_PLACED: Record<string, J> = {
 /** Every component's variant bases (each fills every field that applies). */
 const COMPONENT_BASES: Record<string, J[]> = {
   transform: [{ position: [1, 2, 3], rotation: [0, 0, 0, 1], scale: [1, 2, 1] }],
-  model: [{ asset: { assetId: 'model-a' }, piece: 'Tree', castShadow: false, receiveShadow: true, lightLayers: 2, localLights: 'pixel', decalLayers: 5, occluder: false, seeThrough: false, affectsLighting: true }],
+  model: [{ asset: { assetId: 'model-a' }, piece: 'Tree', castShadow: false, receiveShadow: true, lightLayers: 2, localLights: 'pixel', decalLayers: 5, occluder: false, seeThrough: false, affectsLighting: true, stamp: false }],
   box: [{ size: [1, 2, 3], material: { color: '#aabbcc' }, castShadow: true, receiveShadow: false, lightLayers: 3, localLights: 'none', decalLayers: 0, occluder: true, seeThrough: true }],
   materials: [{ '*': 'mat-a', Bark: 'mat-b' }],
   materialParams: [{ 'mat-a': { tint: '#aabbcc', speed: 2, offset: [1, 2] } }],
@@ -1102,8 +1102,8 @@ describe('descriptor registry', () => {
     // a water body — its level and its handle, liquid and reach — about 1.6 KB; a spline's voxels — kind, material,
     // bed, shoulders, clear — about 1.5 KB; a voxel material's gas use and its look — colour, full density — about
     // 0.6 KB; a project's dressings — species, their placement and conditions — and a voxel material's dressing,
-    // about 4.1 KB; a fog body — its box, gas, density and fade — about 2 KB)
-    expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(396_600);
+    // about 4.1 KB; a fog body — its box, gas, density and fade — about 2 KB; a model's stamp flag, about 0.2 KB)
+    expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(396_800);
     for (const c of DESCRIPTORS.components) expect(c.value.key).toBe(c.name);
   });
 

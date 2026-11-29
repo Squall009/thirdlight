@@ -16,6 +16,7 @@
  *
  * Browser-only (React).
  */
+import { freeVoxelId } from '@thirdlight/project-model/voxel-materials';
 import type { JSX } from 'react';
 import type { MaterialDef } from '@thirdlight/project-model';
 import { materialBadges, VOXEL_MATERIAL_LIMITS, VOXEL_MATERIAL_USES, voxelGasLook, voxelTileMetresDefault, voxelUseTakesKit, type MaterialVoxel, type VoxelGasLook, type VoxelMaterialUse } from '@thirdlight/project-model/voxel-materials';
@@ -47,12 +48,7 @@ export function MaterialBadges(p: { badges: readonly string[] }): JSX.Element {
   );
 }
 
-/** The smallest voxel id no material has (null: all are taken). */
-export function freeVoxelId(materials: readonly MaterialDef[]): number | null {
-  const taken = new Set(materials.flatMap((m) => (m.voxel !== undefined ? [m.voxel.id] : [])));
-  for (let id = VOXEL_MATERIAL_LIMITS.idMin; id <= VOXEL_MATERIAL_LIMITS.idMax; id++) if (!taken.has(id)) return id;
-  return null;
-}
+export { freeVoxelId };
 
 /**
  * The voxel section of a material (or instance) record. `resolved`: the record with its chain folded in (what it

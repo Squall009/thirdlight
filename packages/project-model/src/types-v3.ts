@@ -472,6 +472,8 @@ export interface AssetRecordV3 {
   lod?: import('./model-lod').ModelLodSettings;
   /** Model only: what of it counts as an occluder — only its `_OCC` nodes, or nothing (absent: auto; `model-occluders.ts`). */
   occluder?: import('./model-occluders').ModelOccluderMode;
+  /** Model only: the voxel materials its stamped cells carry (absent: made by its first stamp; `model-stamp.ts`). */
+  voxelStamp?: import('./model-stamp').ModelVoxelStamp;
 }
 
 /** The v3 content block: the accepted five keys plus the required `game`. */

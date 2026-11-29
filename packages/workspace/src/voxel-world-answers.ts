@@ -75,8 +75,10 @@ export type VoxelWorldInfo =
       world: string;
       manifest: VoxelWorldManifest;
       files: Array<{ name: string; etag: string | null }>;
+      /** The world grid's prop overlay files (absent: none). */
+      props?: Array<{ name: string; etag: string | null }>;
       /** Each structure grid the manifest lists: its files, where its structure object stands (absent: no object owns it), its last regenerate's report this backend holds (absent: none since the world was opened, or undone since), and how many cells its hand edits (overrides) hold. */
-      grids: Array<{ id: number; files: Array<{ name: string; etag: string | null }>; place?: GridPlacement; lastRegenerate?: StructureGridReport; overrides: number }>;
+      grids: Array<{ id: number; files: Array<{ name: string; etag: string | null }>; props?: Array<{ name: string; etag: string | null }>; place?: GridPlacement; lastRegenerate?: StructureGridReport; overrides: number }>;
       /** Each water body of the world (its object placed): its state after the last step that wrote it, or as the fill finds it now (filled, drained by a leak and where, its start cell blocked). Memory only, never stored. */
       bodies: WaterBodyReport[];
       /** Each spline writing into the world: the cells its record holds, and its last rewrite's report this backend holds (absent: none since the world was opened, or undone since). */
@@ -162,6 +164,13 @@ export interface SplineReportAt extends Omit<SplineChangeReport, 'leftAlone' | '
 export const WATER_WRITE_OP = 'writeWater';
 /** A command's fog (voxel-fog.ts: bodies made, changed or deleted, and their boxes where the command's other writes met them), its own op on the world's line of strokes. */
 export const FOG_WRITE_OP = 'writeFog';
+/**
+ * The stamped objects' prop overlays written again (voxel-props.ts): on no line of strokes (`stroke` is
+ * {@link NO_STROKE}), since the overlay is a function of the records and every step writes it again from them.
+ */
+export const PROPS_WRITE_OP = 'writeProps';
+/** The stroke of an answer that made none (a {@link PROPS_WRITE_OP}). */
+export const NO_STROKE = -1;
 
 /** The water and fog a stroke wrote after its edit, in the same stroke: what a client derives again for it (the liquid and gas parts, round `box`), and each water body's report. */
 export interface VoxelWaterAnswer {
@@ -196,7 +205,7 @@ export interface StructureGridReport extends Omit<StructureChangeReport, 'misfit
 export interface VoxelCommandApplied {
   readonly ok: true;
   /** The op applied: a forward op (a structure command's writes: {@link STRUCTURE_WRITE_OP}; its splines: {@link SPLINE_WRITE_OP}; its water: {@link WATER_WRITE_OP}; its fog: {@link FOG_WRITE_OP}), or `undo` / `redo` of one of the world's strokes ({@link VoxelWorlds.step}). */
-  readonly op: VoxelWorldOp | VoxelStepDirection | typeof STRUCTURE_WRITE_OP | typeof SPLINE_WRITE_OP | typeof WATER_WRITE_OP | typeof FOG_WRITE_OP;
+  readonly op: VoxelWorldOp | VoxelStepDirection | typeof STRUCTURE_WRITE_OP | typeof SPLINE_WRITE_OP | typeof WATER_WRITE_OP | typeof FOG_WRITE_OP | typeof PROPS_WRITE_OP;
   readonly requestId: string | null;
   readonly world: string;
   /** The world's revision after the change. */
@@ -296,6 +305,8 @@ export interface WorldState {
   world: RegionWorld;
   /** The structure grids' region files by grid id (a grid a command made is here before the manifest lists it). */
   grids: Map<number, RegionWorld>;
+  /** The prop overlays' region files by lattice (0 the world grid's; opened on first use). */
+  props: Map<number, RegionWorld>;
   /** The structure grids' overrides as read or written (read on first use). */
   overrides: Map<number, HeldOverrides>;
   /** The last regenerate's report of each structure grid (memory only: answered again, never stored). */

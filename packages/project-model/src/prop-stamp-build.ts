@@ -50,8 +50,25 @@ export interface ModelAlphaSource {
   readonly image: { readonly bytes: Uint8Array; readonly mimeType: string } | null;
 }
 
+/** What a file's material says of its colour: its base colour factor (linear RGB) and texture. */
+export interface ModelColourSource {
+  readonly factor: readonly [number, number, number];
+  readonly image: ModelAlphaSource['image'];
+}
+
 /** Each material of a GLB (by its index) as a {@link ModelAlphaSource}, or why the file cannot be read. */
 export function modelAlphaSources(glb: Uint8Array): ModelAlphaSource[] | string {
+  const both = modelMaterialSources(glb);
+  return typeof both === 'string' ? both : both.map((m) => m.alpha);
+}
+
+/** Each material of a GLB (by its index) as its colour's source (the texture whatever its alpha mode), or why the file cannot be read. */
+export function modelColourSources(glb: Uint8Array): ModelColourSource[] | string {
+  const both = modelMaterialSources(glb);
+  return typeof both === 'string' ? both : both.map((m) => m.colour);
+}
+
+function modelMaterialSources(glb: Uint8Array): Array<{ alpha: ModelAlphaSource; colour: ModelColourSource }> | string {
   const parts = readGlb(glb);
   if (typeof parts === 'string') return parts;
   const { json, bin } = parts;
@@ -77,14 +94,57 @@ export function modelAlphaSources(glb: Uint8Array): ModelAlphaSource[] | string 
     if (off < 0 || len < 0 || off + len > bin.byteLength) return null;
     return { bytes: bin.subarray(off, off + len), mimeType: typeof img['mimeType'] === 'string' ? img['mimeType'] : '' };
   };
-  return list('materials').map((m) => {
+  return list('materials').map((m): { alpha: ModelAlphaSource; colour: ModelColourSource } => {
     const mat = isPlainObject(m) ? m : {};
     const pbr = isPlainObject(mat['pbrMetallicRoughness']) ? (mat['pbrMetallicRoughness'] as Record<string, unknown>) : {};
     const f = Array.isArray(pbr['baseColorFactor']) && typeof pbr['baseColorFactor'][3] === 'number' ? (pbr['baseColorFactor'][3] as number) : 1;
     const mode = mat['alphaMode'] === 'MASK' || mat['alphaMode'] === 'BLEND' ? mat['alphaMode'] : 'OPAQUE';
     const tex = isPlainObject(pbr['baseColorTexture']) ? pbr['baseColorTexture']['index'] : undefined;
-    return { alphaMode: mode, factor: Math.min(1, Math.max(0, f)), cutoff: typeof mat['alphaCutoff'] === 'number' ? mat['alphaCutoff'] : 0.5, image: mode === 'OPAQUE' ? null : imageOf(tex) };
+    const rgb = Array.isArray(pbr['baseColorFactor']) ? (pbr['baseColorFactor'] as unknown[]) : [];
+    const channel = (i: number): number => (typeof rgb[i] === 'number' ? Math.min(1, Math.max(0, rgb[i] as number)) : 1);
+    const image = imageOf(tex);
+    return {
+      alpha: { alphaMode: mode, factor: Math.min(1, Math.max(0, f)), cutoff: typeof mat['alphaCutoff'] === 'number' ? mat['alphaCutoff'] : 0.5, image: mode === 'OPAQUE' ? null : image },
+      colour: { factor: [channel(0), channel(1), channel(2)], image },
+    };
   });
+}
+
+/** A material's mean albedo (linear RGB 0 … 1): its factor times its texture's mean texel (sRGB decoded; null texels: the factor alone). */
+export function materialMeanAlbedo(src: ModelColourSource, rgba: Uint8Array | null): [number, number, number] {
+  if (rgba === null || rgba.length < 4) return [src.factor[0], src.factor[1], src.factor[2]];
+  const n = rgba.length >>> 2;
+  const sum = [0, 0, 0];
+  const lin = (v: number): number => {
+    const c = v / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) sum[k]! += lin(rgba[i * 4 + k]!);
+  return [0, 1, 2].map((k) => (src.factor[k]! * sum[k]!) / n) as [number, number, number];
+}
+
+/**
+ * The mean albedo of a model's solid and cover parts (linear RGB), each
+ * weighed by triangle count: the closed render parts give the solid
+ * material's colour and the open surfaces (cards) the cover's, as the stamp's
+ * part bit tells its cells apart. A model with only one kind gives both its
+ * colour; `albedos` by material index (a primitive without one is mid grey).
+ */
+export function modelStampAlbedo(g: ModelGeometry, albedos: ReadonlyArray<readonly [number, number, number]>): { solid: [number, number, number]; cover: [number, number, number] } {
+  const render = modelRenderPrimitives(g, null).filter((p) => p.triangles.length > 0);
+  const sums = { solid: [0, 0, 0, 0], cover: [0, 0, 0, 0] };
+  for (const p of render) {
+    const c = typeof p.materialIndex === 'number' ? (albedos[p.materialIndex] ?? [0.5, 0.5, 0.5]) : [0.5, 0.5, 0.5];
+    const into = isClosed(p) ? sums.solid : sums.cover;
+    const w = p.triangles.length;
+    for (let k = 0; k < 3; k++) into[k]! += c[k]! * w;
+    into[3]! += w;
+  }
+  const mean = (a: number[], other: number[]): [number, number, number] => {
+    const from = a[3]! > 0 ? a : other[3]! > 0 ? other : [0.5, 0.5, 0.5, 1];
+    return [from[0]! / from[3]!, from[1]! / from[3]!, from[2]! / from[3]!];
+  };
+  return { solid: mean(sums.solid, sums.cover), cover: mean(sums.cover, sums.solid) };
 }
 
 /**

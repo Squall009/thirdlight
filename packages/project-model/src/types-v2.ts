@@ -54,6 +54,11 @@ export interface ModelComponent {
   scatter?: ScatterRule[];
   /** Blocks light in a voxel world's lighting occupancy (its shape stamped round it, never into the world's voxels; absent: false). */
   affectsLighting?: boolean;
+  /**
+   * `false`: never stamped into a voxel world's prop overlay, though it is Static and its model has a stamp
+   * (`stampedObjects`; absent or true: stamped where the rules say so).
+   */
+  stamp?: boolean;
 }
 
 /** Seven-type property value vocabulary. */

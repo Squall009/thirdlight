@@ -422,7 +422,9 @@ export function makeSessionRoutes(ctx: SessionRoutesContext) {
       while (group !== null) {
         const g = service.historyGroups(projectId);
         if ((op === 'undo' ? g.undo : g.redo) !== group || undoTimeline.next(projectId, op) !== 'project') break;
-        const s = await undoTimeline.step(projectId, op, { op, projectId, expectedRevision: last.revision, requestId: `req-${randomBytes(16).toString('hex')}`, ...(envOrigin !== null ? { origin: envOrigin } : {}), args: {} });
+        // Through the structures' step when there are any, so the voxels written from the records follow each entry.
+        const genv = { op, projectId, expectedRevision: last.revision, requestId: `req-${randomBytes(16).toString('hex')}`, ...(envOrigin !== null ? { origin: envOrigin } : {}), args: {} };
+        const s = structures !== undefined ? await structures.step(projectId, op, genv) : await undoTimeline.step(projectId, op, genv);
         const r = s.kind === 'project' ? s.result : null;
         if (r === null || !r.ok) {
           const why = r === null ? 'a step of another kind came first' : (r.error.message ?? r.error.code);
@@ -432,6 +434,7 @@ export function makeSessionRoutes(ctx: SessionRoutesContext) {
         }
         notifyMutationApplied(projectId, r.requestId, r.revision, envOrigin, r.change, (r as { sceneId?: string }).sceneId);
         if (session) sessions.record(session, 'command', r.requestId, r.revision, nowMs());
+        if (s.kind === 'project') for (const v of s.voxels ?? []) voxelApplied?.(projectId, v, envOrigin);
         last = r;
       }
     }
@@ -469,9 +472,16 @@ function structureReplies(d: {
     if (result.duplicated === false) {
       d.notifyMutationApplied(projectId, result.requestId, result.revision, origin, result.change, (result as { sceneId?: string }).sceneId);
       if (session) d.record(session, result.requestId, result.revision);
+      // The commands run after it in its undo step (a model's first stamp materials), each on the feeds.
+      for (const r of out.followed ?? []) {
+        if (!r.ok || r.duplicated !== false) continue;
+        d.notifyMutationApplied(projectId, r.requestId, r.revision, origin, r.change, (r as { sceneId?: string }).sceneId);
+        if (session) d.record(session, r.requestId, r.revision);
+      }
       for (const v of out.voxels) d.voxelApplied?.(projectId, v, origin);
     }
-    const extra = { ...(out.voxels.length > 0 ? { voxels: out.voxels } : {}), ...(out.far.length > 0 ? { far: out.far } : {}) };
+    const last = out.followed?.at(-1);
+    const extra = { ...(out.voxels.length > 0 ? { voxels: out.voxels } : {}), ...(out.far.length > 0 ? { far: out.far } : {}), ...(out.followed !== undefined && out.followed.length > 0 ? { followed: out.followed.map((r) => ({ op: r.op, ok: r.ok, ...(r.ok ? { requestId: r.requestId, revision: r.revision } : { error: r.error }) })), ...(last?.ok === true ? { stepRevision: last.revision } : {}) } : {}), ...(out.props !== undefined ? { props: out.props } : {}) };
     d.sendJson(res, 200, withBoundedAssembled({ ...result, ...extra }));
   };
 }
