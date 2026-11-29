@@ -101,7 +101,6 @@ export {
 } from './record';
 export * from './role-traits';
 export { checkPropOverlayValue, composePropValue, isPropOverlayValue, strongerProp } from './prop-overlay';
-export { checkPropStamp, decodePropStamp, encodePropStamp, PROP_STAMP_CELL_M, PROP_STAMP_CELLS_MAX, PROP_STAMP_COVER_MASK, PROP_STAMP_PART, PROP_STAMP_SOLID, PROP_STAMP_VERSION, propStampBox, propStampCell, resamplePropStampInto, type PropPlace, type PropStamp, type PropStampMaterials } from './prop-stamp';
 export {
   clearDenseChunk,
   copyDenseChunk,
@@ -491,6 +490,8 @@ export { FAR_BAKED_LEVELS, FAR_ENTRY_CACHE_BYTES, FAR_FOLLOW_SETTLE_MS, FAR_ERRO
 export { deriveMipNode, MipTree, type MipLevelView, type MipSource } from './mip-derive';
 export { buildFaceSeam, seamBytes, SEAM_PIECE_PAD_CELLS, SEAM_RIM_CELLS, SEAM_WALK_STEPS, type FaceSeam, type NodeFace, type SeamCounts, type SeamFaceInput, type SeamPiece, type SeamSurface } from './lod-seam';
 export { combineCoverage, lightCoverage, lightCoverageAt, PROP_SAMPLES_PER_AXIS, propBounds, propCellBox, propCoverageChunk, propCoverageLocal, type PropLocalCoverage, type PropShape } from './prop-coverage';
+// After prop-coverage: the stamp reads its sample count, and the package's import cycle must reach prop-coverage first.
+export { checkPropStamp, decodePropStamp, encodePropStamp, PROP_STAMP_CELL_M, PROP_STAMP_CELLS_MAX, PROP_STAMP_COVER_MASK, PROP_STAMP_PART, PROP_STAMP_SOLID, PROP_STAMP_VERSION, propStampBox, propStampCell, resamplePropStampInto, type PropPlace, type PropStamp, type PropStampMaterials } from './prop-stamp';
 export { PROP_COVERAGE_PART, PropLightChannel, type LitShape, type LitStamp, type PropChannelHost } from './prop-channel';
 export { GRID_STAMP_URL_PARAM, gridStampBounds, gridStampCells, gridStampCellsOfChunks, STAMP_CLASS, STRUCTURE_STAMP_DEFAULT, STAMP_QUARTER_SAMPLES, GridStampSampler, stampClassOfValue, stampGrid, STRUCTURE_STAMP_RULES, type GridStampCells, type StructureStampLocal, type StructureStampRule } from './structure-stamp';
 export { GRID_WALK_TILE_M, GridWalkIndex, gridWalkOf, walkWithGrids, type GridWalk, type GridWalkCounts, type GridWalkHit } from './grid-walk';

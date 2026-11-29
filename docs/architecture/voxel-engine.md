@@ -77,6 +77,13 @@ page in the same commit.
   one function (`composePropValue`, `@thirdlight/voxel` `prop-overlay.ts`): a prop takes a cell whose base is air, a
   liquid or a gas, a body or an opening keeps its cell, two props: a whole one, else the higher coverage, then the
   lower material id. Nothing writes or composes it yet (the writer, readers and an export's flattening are 47p.4).
+  **What it is written from: a model's prop stamp** (47p.3, P2): each model file voxelized once after its import into
+  a box of 0.125 m cells in its own frame (cover by the drawn parts' fill and the cards' alpha, solid from its `_COL`
+  parts by touch, or where filled to half without them, a part bit naming the solid or cover material), kept in the
+  import cache by the file's digest (workspace `prop-stamps.ts`), never shipped; one resampler (`@thirdlight/voxel`
+  `prop-stamp.ts`) writes it into a lattice's cells per placement at its full transform: whole where a solid stamp cell
+  overlaps the cell at all (so a trunk thinner than a cell keeps a cell in every row), else the mean cover of 4³
+  samples. The edit command's `stamp` kind (0.5 m shapes) is apart and unchanged.
   **Light past the detail ring and props**: the walk's coarse levels pass prop cells, but the sun heights' far tops
   and the walk's far nodes read the far bricks as drawn, which build prop cells; once an overlay is written a forest
   in the bricks shades them (D854).

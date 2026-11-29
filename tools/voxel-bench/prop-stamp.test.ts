@@ -27,6 +27,7 @@ import {
   jobRadius,
   LIGHT_STOP_COVERAGE,
   localIndex,
+  PROP_SAMPLES_PER_AXIS,
   PROP_STAMP_CELL_M,
   PROP_STAMP_COVER_MASK,
   PROP_STAMP_SOLID,
@@ -44,6 +45,7 @@ import {
   valueShape,
   voxel,
   VOXEL_ROLE,
+  VOXEL_SIZE_M,
   WalkGraph,
   WalkQueries,
   WORLD_RULES,
@@ -193,7 +195,7 @@ const TRUNK_AT: [number, number, number] = [8.3, GROUND_M, 8.6];
 
 describe('the prop stamp format', () => {
   it('holds a box of 0.125 m cells, a byte a cell, in version 1, and refuses another version or a reserved bit', () => {
-    expect([PROP_STAMP_VERSION, PROP_STAMP_CELL_M]).toEqual([1, 0.125]);
+    expect([PROP_STAMP_VERSION, PROP_STAMP_CELL_M]).toEqual([1, VOXEL_SIZE_M / PROP_SAMPLES_PER_AXIS]);
     expect(propStampCell(9, true, 1)).toBe(9 | PROP_STAMP_SOLID | 0x20);
     const bytes = encodePropStamp(THIN);
     const back = decodePropStamp(bytes);

@@ -23,6 +23,7 @@ where the format is an owner hard stop (the voxel formats: `voxel-format-spec.md
 | Far cache | `FAR_CACHE_FORMAT` (voxel/far-tree.ts) | 3 | the bake level: fine levels by region (46d.26) |
 | Baked bricks blob | `FAR_BRICKS_BLOB_VERSION` (voxel/far-bricks-baked.ts) | 1 | — |
 | Distance bricks | `DISTANCE_BRICKS_VERSION` (project-model/distance-bricks.ts) | 2 | — |
+| Prop stamp (an import product, never in a project's files, never shipped) | `PROP_STAMP_VERSION` (voxel/prop-stamp.ts) | 1 | P2 (47p.3; owner 2026-11-29): a box of 0.125 m cells in the model's frame, a byte a cell (cover 4 bits, solid, part), made per model file after import and kept in the import cache by the file's digest; `voxel-format-spec.md` §3.2 *The prop stamp* |
 | Stream job | `STREAM_JOB_VERSION` (voxel/stream-job.ts) | 1 | — |
 | Voxel kit | `VOXEL_KIT_FORMAT` (project-model/voxel-kit.ts) | 1 | kit format 1 (46c) |
 | Dressing asset | `DRESSING_FORMAT` (project-model/dressing.ts) | 1 | format 1: an ordered list of species entries (model, class, density, spacing, scale, yaw, align, seed, conditions), G5 (47b.8; owner 2026-11-26). Field by field: `voxel-render-spec.md` §1 *The dressing asset* |

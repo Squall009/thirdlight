@@ -694,6 +694,35 @@ file names, sorted, each once), `props` (optional, P3), `grids` and `revision` (
   then the lower material id, in either order. Which lattice an object is stamped into, the writer, the readers that
   compose it (the Scene view's worker, Play, the far build, the cover and surface-fields jobs) and an export's
   flattening are 47p.4; until then nothing but tests writes an overlay.
+- **The prop stamp, an import product (P2, approved by the owner 2026-11-29 with plan 47p §4; built 47p.3;
+  `PROP_STAMP_VERSION` 1).** What an overlay's cells are made from: made once per model file after its import (the
+  backend's import queue, beside its distance bricks), kept in the project's import cache keyed by the file's digest,
+  importer `prop-stamp` and the version (workspace `prop-stamps.ts`: `propStampKey`, `ensurePropStamp`: made again
+  where the cache lacks it), **never in the project's files and never shipped** (an export carries the overlay's
+  cells, flattened). Bytes (`encodePropStamp`, `@thirdlight/voxel` `prop-stamp.ts`): magic `TLPS`, u16 version, u16 0,
+  the box's corner as three i32 in stamp cells of the model's frame, its three sides as u32, then a byte a cell,
+  index `(x · size z + z) · size y + y`; another version, a reserved header bit or cell bit, or a box over
+  `PROP_STAMP_CELLS_MAX` (2²⁴) cells is refused (a larger model is not stamped and the import says why). A cell is
+  `PROP_STAMP_CELL_M` = 0.125 m (a world cell's sample spacing). Its byte: **cover** 0–15 (bits 0–3), **solid**
+  (bit 4), **part** (bit 5: 0 the object's solid material, 1 its cover material), bits 6–7 zero. Made from the file
+  (project-model `prop-stamp-build.ts`, `buildPropStamp`): cover from the render geometry at LOD0 (no `_COL` or `_OCC`
+  node): a closed part (every edge of the primitive shared by exactly two of its triangles, vertices welded by place)
+  by the share of the cell's 4³ sub-points inside it, an open surface by its triangles' area inside the cell over the
+  cell's face, each times its material's mean alpha (opaque 1; a cut-out the share of its base colour texels kept at
+  its cutoff, × its factor; a blend the mean of factor × alpha; a texture not decoded: the factor's), summed, held to
+  1, in 15 steps. **Solid**: with `_COL` parts, every cell a `_COL` triangle crosses or a closed part's sub-point lies
+  in (conservative: a part 5 mm into a cell makes it solid); without, where the closed render parts fill half the
+  cell's sub-points or more (an open surface never). **Part**: 1 where open surfaces give the cell more cover than
+  closed parts. **The one resampler** (`resamplePropStampInto`, `propStampBox`) writes one stamp into a lattice
+  chunk's cells (the world grid or a structure grid, 0.5 m) for one placement: position, unit quaternion and a
+  non-zero scale per axis, the model point m at `position + R · (scale ⊙ m)`; one resample per placement, never a
+  scale bucket. A cell is **whole** (shape 15) where any solid stamp cell, as its turned and scaled box, overlaps it
+  (separating axes; a touch under 10⁻⁷ of a cell is none), else its **coverage** is the mean cover of its 4³ sample
+  points (each the cover of the stamp cell it falls in), rounded, at most 14 (0: nothing written); its **material** is
+  the solid or cover id (inputs) by the majority part bit of what made it: the overlapping solid cells of a whole cell,
+  the samples in non-empty stamp cells of a partial one, a tie the solid. A chunk keeps the stronger of what it holds
+  and what the stamp gives (`strongerProp`), so placements and chunks are written in any order to the same bytes. The
+  `stamp` edit kind (0.5 m `StampShape`, nearest sample) is a different, unchanged thing.
 
 - **Which regions exist (R4).** A region the manifest does not list is all air. A listed region that is missing,
   unreadable or of another tile is damaged: the backend reports it (`region_damaged`, 409, on the range route;
@@ -1881,6 +1910,7 @@ culling, rays and the far field skip whole empty or solid subtrees without readi
 | Record value form | byte in `TLVR`, `TLVU`, `TLVS`, `TLVO` | 2 | any other refused | new fields take reserved bits (§2.2) |
 | Job message | `v` | 1 | refused | not needed (same build both ends) |
 | Derived data | `DERIVED_FORMAT_VERSION` + rules ref | 36 | refused | rebuilt, never upgraded |
+| Prop stamp (P2; import cache only) | `TLPS`, u16 version | 1 | refused, made again from the model file | none needed: an import product keyed by its version, made again when another is asked |
 | Far cache ([render spec §4](voxel-render-spec.md#4-far-field-data)) | `far.json` `format` | 3 (reads 1, 2 and 3) | refused, built again | add-only steps: 2 adds the nodes' baked bricks (`bricks`, `B<level>/`; a format-1 cache reads as one without them, the backend builds it again); 3 adds the fine levels a world bakes (`fine`, `B0/`, `B1/`; a format-2 cache is current for a world baked to 2 m); rebuilt when its world's revision or its bricks' build differs |
 | Kit piece table | `PIECE_TABLE_FORMAT` (u16, first in its bytes) | 5 | refused | rebuilt from the kits, never stored |
 | Voxel kit record ([kit page](voxel-kit-format.md) §3.9, final) | `kitFormat` | 1 | any other refused whole | add-only fields (v1 has none to lift) |

@@ -146,7 +146,7 @@ Each names its foundation (`voxel-engine.md` §6).
 | 47p.0 | done 2026-11-29: three.js still 0.187.0 (nothing newer); VoxelWorldHost, VoxelChunkView, VoxelWorldDraws, VoxelStreamer 80 → 68 members each, createVoxelSurface 396 → 369 lines, model draw cut left to 47p.5 (no seam yet); D849 fixed: a cover job gets its column's boxes only, 5,000 made boxes give the same bytes for 1.21 M box tests of 160.7 M. Results §9 |
 | 47p.1 | done 2026-11-29 (checked with 47p.2, green): rows in role-rows.ts; nearBody/farBody, light/walkers/collision by cover (`whole`), regions, shape cover, mip far; class prop (no face, box and walk block where whole, light = cover, `light.undrawn`); far holds a crown, drops a trunk; cover changes feed no mesh. 688 digests of rows 0–10 equal; test-only row 11 proven. Results §9 |
 | 47p.2 | done 2026-11-29: row 11 `prop` (count 12, dry as a gas); `composePropValue`, `strongerProp`; manifest `props: {regions}` within format 3, world and grid entries (`props/`, `grid-<id>/props/`, prop values only), `voxel-world-props.ts`; derived 36; 694 digests equal but the version. Far sun tops and far light nodes read the prop bricks: stopped, D854. Results §9 |
-| 47p.3 | not started |
+| 47p.3 | done 2026-11-29: stamp v1 made per model file after import into the import cache by digest (never in project files or exports; workspace `prop-stamps.ts`); `buildPropStamp` (cover by fill and card alpha, solid from `_COL` by touch); one resampler `prop-stamp.ts` (whole by box overlap, else mean of 4³). Thin trunk, sapling, sweep, crowns, worker proven. Results §9 |
 | 47p.4 | not started |
 | 47p.5 | not started |
 | 47p.6 | not started |
@@ -269,6 +269,26 @@ Each names its foundation (`voxel-engine.md` §6).
   lighting change, which the owner put after the merge. **Default chosen: forests shade far light as the bricks
   draw them; no lighting code is changed in 47p**; the acceptance page asks it, and the lighting revisit after the
   merge owns D854.
+
+- **2026-11-29 — 47p.3, defaults chosen, owner to confirm** (item agent): (1) **homes**: the stamp's format and the
+  resampler in `@thirdlight/voxel` `prop-stamp.ts`, the voxelizer in project-model `prop-stamp-build.ts` (it reads the
+  GLB), the import product in workspace `prop-stamps.ts` (the backend may not import voxel or project-model values),
+  made in the backend's one model import queue after the distance bricks. (2) **Closed or open** is per primitive:
+  every edge shared by exactly two of its triangles once welded by place; a closed shape split over primitives counts
+  as open surfaces. (3) **An open surface's share** is its triangles' area inside the cell over the cell's face (one
+  card spanning a cell covers it), times the alpha, summed and held to 1; a card lying on a cell face counts in both.
+  (4) **Mean alpha** is over the whole base colour texture of the file's own glTF material (a cut-out: the share kept
+  at its cutoff; a blend: the mean), not the texels the cards' UVs use, and not an asset's material map; a texture
+  that does not decode gives the factor (logged). (5) A closed part's cover is weighed by its alpha too; the rule for
+  a model without `_COL` reads the fill alone. (6) **Part bit** 1 where open surfaces give more cover than closed
+  parts; a whole cell's material by the part bits of the solid stamp cells overlapping it, a partial one's by its
+  non-empty samples; a tie the solid. (7) **The overlap** is exact (separating axes of the turned, scaled stamp cell
+  against the lattice cell), not the turned cell's bounding box, which would add cells past the edge allowance; a
+  touch under 10⁻⁷ of a cell is none. (8) **A stamp holds at most 2²⁴ cells** (16 MB, a 32 × 32 × 16 m model is half
+  of it): a per-object memory bound, not a count; a model past it is not stamped and the import log says why.
+  (9) **One stamp per model file, all its pieces**: an object showing one `piece` of a file is 47p.4's to decide.
+  (10) The thin-trunk proof also runs at **scale 0.3**: at 0.6 the stamp's touch rule already makes the solid 0.15 m,
+  wider than a cell's sample spacing, so a point-sampling resampler passed there too; at 0.3 only the overlap holds it.
 
 ## 9. Results
 
@@ -394,6 +414,57 @@ Each names its foundation (`voxel-engine.md` §6).
   `node tools/check-docs.mjs`, green; `tools/gate.sh check` 263 s GREEN at 1b28b374 (unit 992 files, boot 5), the
   one check for 47p.1 and 47p.2. Test time 263 s.
 
+
+### 47p.3
+
+- **What was built.** `@thirdlight/voxel` `prop-stamp.ts`: `PROP_STAMP_VERSION` 1, `PROP_STAMP_CELL_M` 0.125, the
+  byte's bits, `encodePropStamp` / `decodePropStamp` (`TLPS`), `propStampBox` (the lattice cells a placement can
+  write) and `resamplePropStampInto` (one placement into one chunk's cells, keeping the stronger prop): what 47p.4
+  needs and nothing else. Project-model `prop-stamp-build.ts`: `buildPropStamp`, `modelAlphaSources`,
+  `materialMeanAlpha`, `pngAlphaTexels`; `readModelGeometry` names each primitive's material index, and
+  `modelCollisionPrimitives` is exported. Workspace `prop-stamps.ts`: `propStampKey` (importer `prop-stamp`, the
+  version, the file's digest), `propStampBlob`, `ensurePropStamp`; the backend's model import queue makes it after the
+  bricks with its texture decoder (PNG, JPEG, WebP, KTX2). The `stamp` edit kind is untouched. Spec text: format
+  spec §3.2 *The prop stamp* and the §3.8 row, `format-versions.md`, design page §2.
+- **Test models** (GLB written by `tools/voxel-bench/prop-stamp-models.ts`): the thin trunk (a 0.15 m trunk 3 m tall,
+  its `_COL` a box as wide, a 1 m crown) 7,532 B, stamp 16 × 40 × 16 (10,240 cells); the test tree, dense crown (0.6 m
+  trunk 4 m, `_COL` box, a 1.5 m sphere) 8,100 B, 24 × 56 × 24 (32,256); the same with upright cards every 0.125 m cut
+  to 30 % (or 100 %) of a 10 × 10 PNG's texels 4,976 B, 24 × 56 × 24; the rock with a fern card 1,628 B, 11 × 8 × 6.
+- **Bake time per model, recorded (never a bound)**: in Node, warm, on the shared host: thin trunk 6.7 ms, dense tree
+  15.8 ms, card tree 21.3 ms (30 %) and 16.1 ms (100 %), rock 0.7 ms. A placement's resample 1–8 ms (the dense tree at
+  2×: 1,436 cells, 5 ms).
+- **What the proofs found.** Thin trunk at 0.6: whole cells a row 1 at yaw 0° (4 rows: 4 cells), 2 at 30° and 45° (8),
+  7 tilted 7°; every row from foot to crown holds one, each within a cell of the axis. The stamp's own rule widens the
+  0.15 m `_COL` to two 0.125 m cells, so the case at 0.6 also passes with point samples; at 0.3 it does not (§8 47p.3
+  (10)). The test tree: 1× 48 whole cells at yaw 0° and 56 at 30°, the 0.5× sapling 8 and 12 (1/8 would be 6 and 7;
+  the allowance, a one-cell layer round the sapling's trunk box, is 20), every trunk row whole. Sweep 0.5–2.0 by 0.25
+  at 30°: whole 12, 36, 56, 100, 144, 210, 304; all cells 40 to 1,436; the crown's top row follows 2 m + 7 m × scale.
+  Scale (2, 1, 0.5): the trunk's whole cells 1.5 m × 4 m × 0.5 m. Card crown at 30 %: 328 cells, partial ones of
+  coverage 1–5 in the cover material; at 100 % and as a sphere: the middle of the crown 13–14, a ray stopped.
+- **Tests** (`tools/voxel-bench/prop-stamp.test.ts`, 11, 3 s; `tests/integration/prop-stamps/prop-stamps-http.test.ts`,
+  3, over HTTP with the real backend, 10 s): the format (round trip, version, reserved bits); the thin trunk at 0.6
+  at 0°, 30°, 45°, 7° tilt and at 0.3 at 30° and 45° tilted: rows, a ray through the derived light stopped at the
+  trunk at five headings (passing the bare ground), the walk graph's path round it (through it without the stamp);
+  the sapling; the sweep; a scale per axis; the crowns by alpha (the derive's light = the coverage's density, under
+  the stop); no `_COL`: solid exactly where half the sub-points are inside, the fern's cards never; with `_COL`: solid
+  exactly where a part touches, 5 mm in; the same bytes in two orders and in a `worker_threads` worker running the
+  package bundled by esbuild; the import cache: made after import, by digest, equal to the file's own stamp, under
+  `cache/imported/<digest>`, no other project file holds it, made again for a re-import (the editor's check files)
+  with another digest, the first kept, no file of an export holds it. **Broken on purpose, each once**: whole cells
+  from point samples: the rows test red (0.3 tilted, row 5 empty); alpha ignored: sparse crown red (11 ≥ 8); no
+  `_COL` solid on any fill: rock red; part vote reversed: material red; overwrite in place of the stronger prop: the
+  order test red; scale buckets of 0.5: rows and sweep red; the scale per axis read as x's: per-axis red; closed
+  parts not filled: crowns and rock red; `_COL` touch off: the touch test red; whole cells written at 7: rows, ray,
+  walker (no trunk cells left), sapling, per-axis red; the queue making no stamp: all three HTTP red; one key for
+  every file: the first two red; the export shipping the stamp (as the bricks' key): all three red. Restored after
+  each.
+- **Gate**: generators by hand (no change), `npm run build` (29 s warm), `npm run lint`, `node tools/check-docs.mjs`,
+  green; `tools/gate.sh check` 255 s RED: four structure-grid unit files and the boot check, one cause: the new
+  export line in the voxel index came before `prop-coverage`'s, so the package's import cycle reached
+  `structure-stamp.ts` before `PROP_SAMPLES_PER_AXIS` was set (a TDZ error at load). Fixed by placing the export
+  after it, with the reason. `tools/gate.sh check --failed` 113 s: the four files green; the boot step RED with "No
+  tests found" (the boot had failed at load, so the run left no failed test to rerun); the boot check run by hand the
+  gate's way once: 5 passed, 26 s. Test time 394 s.
 
 ## 10. Questions (at most five; each default stands if not answered)
 
