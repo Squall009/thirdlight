@@ -347,14 +347,12 @@ terrain, as **flat sloped planes** with the roof material's tiling texture laid 
 - **The fallback is voxel faces.** Flat roofs, plans other than 90° hips and valleys, and
   the few cells where the two ridges of a 1:2 L cross (D518) keep their voxel faces, so a roof never disappears.
 - **The underside is always the parallel slope** one cell (0.5 m) below the top (owner C4), never voxel floors.
-- **Wall tops: stepped, or filled where the roof's kit asks** (owner 2026-11-06: an artistic choice, default off).
-  Without it the walls under a roof keep their stepped voxel tops under the parallel underside: a gable shows its
-  steps with a small triangle open between each step and the slope, an eave wall stopping a cell under the roof
-  leaves that cell open. With the roof kit's `wallTopFill` a wall (any body) directly under a plane cell, or under
-  one air cell under it, has its top cut to that underside: the roof closes down onto it, so no voxel step shows
-  inside the attic or outside under the eave and verge, and a gable's end wall follows the slope. A body two or more
-  cells under the roof (an attic partition, a room's ceiling) is left as it is. A wall or chimney through the roof
-  keeps its own faces. (47a's building object may override the fill per building.)
+- **Wall tops are filled** (owner 2026-11-27, replacing the 2026-11-06 choice of stepped or filled per roof kit):
+  a wall (any body) directly under a plane cell, or under one air cell under it, has its top cut to that underside,
+  for every roof material, in a kit or not: the roof closes down onto it, so no voxel step shows inside the attic or
+  outside under the eave and verge, and a gable's end wall follows the slope. There is no stepped variant (it left a
+  dark triangle open into the attic above every step, D829). A body two or more cells under the roof (an attic
+  partition, a room's ceiling) is left as it is. A wall or chimney through the roof keeps its own faces.
 - **Wall and roof never blend** (owner 2026-11-06, D519). The roof planes show the roof's material up to the seam,
   the fill the wall's; walls and chimneys next to a roof show their own cells' materials, unblended. A wall face
   that merges with one next to a roof (the same plane, one rectangle) is unblended whole. **v1 add-only note**
@@ -538,7 +536,7 @@ A kit belongs to a material type and draws the pieces of every cell whose materi
 cell's). Every case of §5–§7 is a **slot**; the case id is the slot's stable name (owner A13). The kit record (kit
 format 1, final since the v1 freeze: later formats only add fields) holds `slots: {<case id>: {meshes: [{mesh, rotation?, weight?, mirror?}], gameData?}}` (a
 mesh marked `mirror` is drawn mirrored across its case's run, winding and normal-map tangents flipped: one mesh for
-both hands of a handed piece; owner 2026-11-06), the kit's `jitter` (§9), its `damage` stages (§7), `wallTopFill` (a roof kit's, §6; default off), an optional trim
+both hands of a handed piece; owner 2026-11-06), the kit's `jitter` (§9), its `damage` stages (§7), an optional trim
 layout (named, or its own `sheetLayout`: the trim layout page) and opaque game data.
 
 - **Every slot is optional** (owner G2). An empty slot draws nothing: the place shows its plain square voxel edge (a
@@ -707,7 +705,7 @@ empty; no textures (the runtime debug set), no LODs, collision from the voxels.
   flush pieces at `opening` cells (§3).
 - The 17 cases of `edges-draft` v3 as slots, and their orientation convention (§4–§7).
 - Roofs: flat, 45° and 1:2, one slope a roof, voxel faces as the fallback, the parallel underside, wall tops
-  stepped or filled up to it by the roof kit's choice, no blend across the seam, collision as the planes; one
+  filled up to it whatever the kit (owner 2026-11-27), no blend across the seam, collision as the planes; one
   roof-edge mesh pitched for both slopes, the mirrored verge, half pieces at hip apexes (§6).
 - Damage: three stages a kit (ranges, piece counts, crack texture), solid until air, light by integrity, near
   ring only (§7).
@@ -750,7 +748,7 @@ owner has not answered stands).
 17. Pitching one roof-edge mesh: eaves and verges turned rigidly, ridges, hips and valleys squashed to half height
     (16d).
 18. "Walls under a roof" = a body directly under a plane cell or under one air cell under it (16d). **Changed by the
-    owner:** whether they are filled is an artistic choice, the roof kit's `wallTopFill`, default off (16j; see 28).
+    owner:** filled always (2026-11-27; the roof kit's `wallTopFill` of 16j, default off, is withdrawn; see 28).
 19. The hole's kit decides the stage, the face's kit the damage pieces (16e).
 20. Default damage counts 6 (stage 2) and 3 (stage 3) pieces a face, at most 16, one fragment a slot spread by the
     engine (16e).
@@ -771,7 +769,8 @@ Stand as approved (46c.16j/k defaults the owner has not answered; owner review m
 27. An owned face shows its cell alone, no blend: two roof materials meet in a hard line on the cell boundary, a wall
     within one cell of a roof (or a chimney through one) no longer blends with other wall materials there, and
     wetness on those faces steps per cell (16j).
-28. The wall-top fill is read from the roof cell's kit only; a fill on the wall's kit does nothing (16j).
+28. The wall-top fill is read from the roof cell's kit only; a fill on the wall's kit does nothing (16j). Withdrawn
+    with the option (owner 2026-11-27): every roof fills.
 29. Roof rows merge whatever their materials (the mesh never depends on a material); pixels exactly on a row's two
     end edges may show the cell past the end (16k).
 30. A slot mesh's `mirror` is across its case's run (left and right along an edge; up and down on a vertical edge);

@@ -22,11 +22,10 @@
  *   texture replacing the engine's (an image asset; its red channel is read,
  *   brighter cracks showing first). Absent: the engine's split; a stage set
  *   to null is not used by the kit.
- * - **Wall-top fill** (`wallTopFill`, a roof kit's): whether a roof of the
- *   kit's materials closes its slab down onto the walls under it, cutting
- *   their tops to its underside (voxel roof-words.ts). Absent or false: the
- *   walls keep their stepped tops under the roof's parallel underside (the
- *   builder's choice per kit; a building may later override it).
+ * - **Withdrawn fields** (`wallTopFill`): a kit stored while the field
+ *   existed still opens; the field is read past, whatever its value, and the
+ *   canonical form never writes it. Every roof now closes its slab down onto
+ *   the walls under it (voxel roof-words.ts), so the choice it held is gone.
  * - **One texture set a kit** (one trim sheet or one material for every
  *   piece): the kit check's rule, never a refusal here.
  * - **A kit belongs to a material type** (wood, stone), never to one
@@ -142,8 +141,6 @@ export interface VoxelKit {
   sheetLayout?: VoxelKitSheetLayout;
   /** Its damage stages and crack texture (absent: the engine's). */
   damage?: VoxelKitDamage;
-  /** Its roofs fill the wall tops under them up to their underside (absent: false, the walls keep their steps). */
-  wallTopFill?: boolean;
   /** The game's own data for the whole kit, never read by the engine. */
   gameData?: VoxelKitJson;
 }
@@ -173,7 +170,9 @@ export const VOXEL_KIT_LIMITS = Object.freeze({
   sheetSizeMax: 16384,
 });
 
-const KIT_FIELDS = ['kitFormat', 'voxelKitId', 'name', 'version', 'materialType', 'materials', 'slots', 'jitter', 'trimLayout', 'sheetLayout', 'damage', 'wallTopFill', 'gameData'];
+const KIT_FIELDS = ['kitFormat', 'voxelKitId', 'name', 'version', 'materialType', 'materials', 'slots', 'jitter', 'trimLayout', 'sheetLayout', 'damage', 'gameData'];
+/** Fields format 1 once had: a stored kit holding one still opens; it is read past and never written again. */
+const KIT_WITHDRAWN_FIELDS = ['wallTopFill'];
 const SHEET_FIELDS = ['size', 'pxPerMetre', 'regions'];
 const REGION_FIELDS = ['id', 'kind', 'metres', 'y', 'x'];
 const REGION_KINDS = ['field', 'strip', 'profiled', 'cap'];
@@ -192,8 +191,9 @@ function err(errors: ModelErrorV2[], code: string, path: string, message: string
   errors.push({ code, path, message, ...(found !== undefined ? { found } : {}), ...(expected !== undefined ? { expected } : {}) } as ModelErrorV2);
 }
 
-function fields(v: Record<string, unknown>, known: readonly string[], path: string, what: string, errors: ModelErrorV2[]): void {
-  for (const k of Object.keys(v)) if (!known.includes(k)) err(errors, 'field_unexpected', `${path}/${k}`, `unknown ${what} field "${k}"`, k, known.join(', '));
+/** Refuses a key `known` lacks; a `withdrawn` one is read past and never offered. */
+function fields(v: Record<string, unknown>, known: readonly string[], path: string, what: string, errors: ModelErrorV2[], withdrawn: readonly string[] = []): void {
+  for (const k of Object.keys(v)) if (!known.includes(k) && !withdrawn.includes(k)) err(errors, 'field_unexpected', `${path}/${k}`, `unknown ${what} field "${k}"`, k, known.join(', '));
 }
 
 function id(v: unknown, path: string, what: string, errors: ModelErrorV2[]): void {
@@ -297,7 +297,7 @@ function slot(v: unknown, path: string, errors: ModelErrorV2[]): void {
 
 /** Validate one kit's shape (what its case, section and asset ids name is the kit check's, never refused here). */
 export function validateVoxelKit(v: unknown, path: string, errors: ModelErrorV2[]): void {
-  if (!isPlainObject(v)) return err(errors, 'field_type', path, 'a voxel kit is {kitFormat, voxelKitId, name, version, materialType, slots, materials?, jitter?, trimLayout?, sheetLayout?, damage?, wallTopFill?, gameData?}', v, 'object');
+  if (!isPlainObject(v)) return err(errors, 'field_type', path, 'a voxel kit is {kitFormat, voxelKitId, name, version, materialType, slots, materials?, jitter?, trimLayout?, sheetLayout?, damage?, gameData?}', v, 'object');
   // The format first: a newer kit is refused whole, never read in part.
   const f = v['kitFormat'];
   if (f === undefined) return err(errors, 'field_missing', `${path}/kitFormat`, 'kitFormat is required', undefined, String(VOXEL_KIT_FORMAT));
@@ -305,7 +305,7 @@ export function validateVoxelKit(v: unknown, path: string, errors: ModelErrorV2[
     const newer = typeof f === 'number' && Number.isInteger(f) && f > VOXEL_KIT_FORMAT;
     return err(errors, newer ? 'kit_format_unsupported' : 'field_value', `${path}/kitFormat`, newer ? `kit format ${f} is newer than this engine reads (${VOXEL_KIT_FORMAT})` : `kitFormat is ${VOXEL_KIT_FORMAT}`, f, String(VOXEL_KIT_FORMAT));
   }
-  fields(v, KIT_FIELDS, path, 'voxel kit', errors);
+  fields(v, KIT_FIELDS, path, 'voxel kit', errors, KIT_WITHDRAWN_FIELDS);
   id(v['voxelKitId'], `${path}/voxelKitId`, 'voxelKitId', errors);
   if (typeof v['name'] !== 'string' || !isValidName(v['name'])) err(errors, 'field_value', `${path}/name`, 'name is 1-128 characters without control characters', v['name']);
   const ver = v['version'];
@@ -329,7 +329,6 @@ export function validateVoxelKit(v: unknown, path: string, errors: ModelErrorV2[
   sheetLayout(v['sheetLayout'], `${path}/sheetLayout`, errors);
   if (v['trimLayout'] !== undefined && v['sheetLayout'] !== undefined) err(errors, 'field_value', `${path}/sheetLayout`, 'a kit names a trimLayout or declares its own sheetLayout, not both', v['sheetLayout']);
   damage(v['damage'], `${path}/damage`, errors);
-  if (v['wallTopFill'] !== undefined && typeof v['wallTopFill'] !== 'boolean') err(errors, 'field_type', `${path}/wallTopFill`, 'wallTopFill is true or false', v['wallTopFill'], 'boolean');
   validateGameData(v['gameData'], `${path}/gameData`, errors);
   const slots = v['slots'];
   if (!isPlainObject(slots)) return err(errors, slots === undefined ? 'field_missing' : 'field_type', `${path}/slots`, 'slots is {caseId: {meshes, gameData?}}', slots, 'object');
@@ -385,7 +384,7 @@ function byKey<T, U>(rec: Record<string, T>, f: (v: T) => U): Record<string, U> 
 /**
  * One kit in canonical form, rebuilt field by field: fields in order, maps by
  * key, materials ascending, rotations of 0, weights of 1, mirrors of false, a jitter of 1 and
- * a wall-top fill of false left out, game data with its keys sorted (its values exactly as given).
+ * game data with its keys sorted (its values exactly as given).
  */
 export function canonicalVoxelKit(k: VoxelKit): VoxelKit {
   return {
@@ -408,7 +407,6 @@ export function canonicalVoxelKit(k: VoxelKit): VoxelKit {
     ...(k.trimLayout !== undefined ? { trimLayout: k.trimLayout } : {}),
     ...(k.sheetLayout !== undefined ? { sheetLayout: canonicalSheetLayout(k.sheetLayout) } : {}),
     ...(k.damage !== undefined && Object.keys(canonicalDamage(k.damage)).length > 0 ? { damage: canonicalDamage(k.damage) } : {}),
-    ...(k.wallTopFill === true ? { wallTopFill: true } : {}),
     ...(k.gameData !== undefined ? { gameData: canonicalJsonValue(k.gameData) as VoxelKitJson } : {}),
   };
 }

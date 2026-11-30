@@ -274,8 +274,14 @@ const REGIONS_SPAN = threadProfiler.span('open regions', 'voxelMesh');
  * light, listed apart as undrawn cells), drawn as a body at the coarser
  * levels, which hold it by the far kind. Results differ from v35's only in
  * a world that holds prop cells.
+ *
+ * v37: one roof path: every roof closes down onto the body under it, or
+ * under one air cell under it, whatever its material and kit (the kits'
+ * wall-top fill is gone, piece table 6); no wall keeps a stepped top under a
+ * roof. Surfaces, collision ramps and instances differ from v36's round
+ * roofs that were not filled; the layout is v36's.
  */
-export const DERIVED_FORMAT_VERSION = 36;
+export const DERIVED_FORMAT_VERSION = 37;
 
 /** Chunk and brick occupancy flags. */
 export const OCCUPANCY = Object.freeze({ empty: 0, solid: 1, mixed: 2 });

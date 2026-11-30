@@ -84,9 +84,9 @@ the material model and texture sets 46d's.
   shallow, gap, eave / verge / ridge sides, centre ridge, a phase bit a direction); `roofSurface` emits a closed
   prism a plane cell, in quarter cells: the top through the stair's outer corners (45°: T to T + 1 across a cell;
   1:2: T to T + ½ on a pair's low cell, T + ½ to T + 1 on its high one), the underside the parallel plane one cell
-  lower (owner C4); where the roof's kit fills wall tops (`wallTopFill`, §3.9; v27, default off: the walls keep their
-  steps) a cell over a body, or over one air cell over a body (`supported`, `gap`), closes down onto the
-  body's top instead, its floor on the body's top face, so the body reads as cut to the underside slope (a gable's
+  lower (owner C4); a cell over a body, or over one air cell over a body (`supported`, `gap`), closes down onto the
+  body's top instead, for every roof material, in a kit or not (owner 2026-11-27: one path, no stepped wall tops
+  under a roof; derived 37), its floor on the body's top face, so the body reads as cut to the underside slope (a gable's
   end wall under its verge, an eave wall up to the slope inside the attic) and the edge pass dresses no edge round that
   air cell (`isRoofGapCell`); ridge, hip and apex take the lowest plane, a valley the highest; shared sides cancel,
   each polygon names the cell it shows (the owner offset: the slab its plane cell, the closing floor and sides the
@@ -139,10 +139,10 @@ the material model and texture sets 46d's.
   `latticeHash4(cell, seed + level·φ + slot·c)` (slot = case index << 4 | placement << 2 | yaw, seed the project's
   `voxel_piece_seed`, replacing crc32(kitId)) among the meshes' weights, so a cell's edges vary on their own and an
   edit elsewhere never moves them; bit 15 (`PIECE_VARIANT_MIRROR`) the mirror (a verge rising toward its own −x).
-- **The piece table** (format 5, `PIECE_TABLE_FORMAT`; `piece-table.ts`): built on the main thread from the
+- **The piece table** (format 6, `PIECE_TABLE_FORMAT`; `piece-table.ts`): built on the main thread from the
   project's kits (§3.9), the catalogue and the project seed, carried by every derive job, never stored. Bytes: u16
   format, rule id (text), u16 rule version, u16 case count, u32 project seed, u16 kit count; per kit (by id) its id
-  (text), f32 jitter, u16 wall-top fill (0/1; format 5), its three damage stages (each u16 used, min, max, pieces a face; format 4), u16 piece count, case count × u16 (its piece, or `NO_PIECE` 0xffff: an empty slot), per piece a
+  (text), f32 jitter (format 5's u16 wall-top fill dropped in 6), its three damage stages (each u16 used, min, max, pieces a face; format 4), u16 piece count, case count × u16 (its piece, or `NO_PIECE` 0xffff: an empty slot), per piece a
   u16 count + u16 mesh weight thresholds; then u32 pair count and (u16 material, u16 kit) pairs. **Material → kit**
   from the material records (`voxel.kit`; a kit's own `materials` list binds only the ids no material record
   names: [render spec](voxel-render-spec.md) §1); a material no kit binds (`NO_KIT`) draws no pieces. No default kit (`default-kit.ts` archived). A kit's hash is crc32 of its part xor-mixed with the
@@ -227,12 +227,13 @@ no record of an earlier shape ships, so no step).
   canonically), `trimLayout?` (an id; absent: no trim sheet), `sheetLayout?` (46c.16k, owner O1: the kit's own sheet,
   `{size 16–16384 px, pxPerMetre, regions: [{id, kind field|strip|profiled|cap, metres, y: [top, end), x? (caps)}]}`,
   regions not overlapping; instead of `trimLayout`, never both), `damage?` (46c.16e: `stage1?`, `stage2?`, `stage3?`
-  each `{min, max, pieces?}` or null, `crackTexture?` `{assetId, digest}` an image asset; see below), `wallTopFill?`
-  (46c.16j; a boolean, false left out canonically), `gameData?`.
-- **Wall-top fill (owner 2026-11-06 follow-up choices; 46c.16j).** On a roof's kit (the kit of the
-  roof cell's material): true closes the roof's slab down onto a body under it, or under one air cell under it (the
-  body's top cut to the roof's underside, *The roof mesher* above); absent or false, and for a material without a kit, the
-  walls keep their stepped tops under the parallel underside. 47a's building object may override it per building.
+  each `{min, max, pieces?}` or null, `crackTexture?` `{assetId, digest}` an image asset; see below), `gameData?`.
+- **Withdrawn field `wallTopFill`** (owner 2026-11-27; it was 46c.16j's roof-kit choice between stepped and filled
+  wall tops under a roof). Every roof now closes down onto the wall under it (*The roof mesher* above), so the field
+  is gone from the record, the descriptor, the editor and MCP. A kit stored with it (any value) still opens: the
+  reader reads past it and the canonical form never writes it, so the next write of that kit leaves it out. No
+  version step: `kitFormat` stays 1, since every kit format 1 ever wrote still reads (the reader accepts a superset of
+  what it writes), and the name is never reused for another meaning. The piece table drops its byte (format 6).
 - **Damage (owner 2026-11-05/06 A9 revised, G1; 46c.16e).** A stage absent is the engine's
   (`DAMAGE_STAGES_DEFAULT`: 11–14 cracks, 6–10 a hole with 6 pieces a face, 1–5 with 3), null leaves it out; ranges
   are integrities 1–14, `min` ≤ `max`, no two stages sharing one; `pieces` (stages 2 and 3 only) 1–16. The checks are

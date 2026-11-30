@@ -263,9 +263,6 @@ function wordAt(s: PaletteStore, x: number, y: number, z: number): number {
   return wordReader(s)(x, y, z);
 }
 
-/** A roof kit asking for the wall tops under its roofs to be filled (the roof tiles' kit; no pieces). */
-const FILL = worldPieceTable([{ voxelKitId: 'roofing', materials: [MAT.roofTile], slots: {}, wallTopFill: true }], 0);
-
 const GABLE = rect('gable', 3, 4, 2, 10, 9, false);
 const HIP = rect('hip', 20, 4, 1, 13, 8, true);
 const PYRAMID = rect('pyramid', 40, 3, 30, 9, 9, true);
@@ -609,8 +606,8 @@ describe('the roof mesher', () => {
     }
     // A 2 × 2 chimney through the roof's slope, two cells above its top (one cell across would read as a post).
     for (let y = r.y0 - 4; y < r.y0 + 8; y++) for (const [dx, dz] of [[5, 2], [6, 2], [5, 3], [6, 3]] as const) putVoxel(s, r.x0 + dx, y, r.z0 + dz, MAT.stone, R.wall);
-    // The roof's kit fills the wall tops (without it the gable keeps its steps: 'the roof over its walls').
-    const base = rampMesh(s, [r], 'base', false, FILL);
+    // The roof tiles are in no kit: every roof closes onto the walls under it.
+    const base = rampMesh(s, [r], 'base', false, null);
     expect(unbalanced(base)).toBe(0);
     // The chimney keeps its faces above the roof: its top.
     const top = r.y0 + 8;
@@ -862,9 +859,9 @@ describe('the roof over its walls', () => {
       const [x0, yb, z0, w, d, h] = [4, 3, 4, 12, 11, 4];
       const r = walledHouse(s, x0, yb, z0, w, d, h, hip, slope);
       const tag = r.name;
-      const base = rampMesh(s, [r], 'base', false, FILL);
+      const base = rampMesh(s, [r], 'base', false, null);
       expect(unbalanced(base), tag).toBe(0);
-      const read = wordReader(s, FILL);
+      const read = wordReader(s);
       // Every roof cell a plane cell; those over the eave walls (and a gable's end walls) carried by them.
       const words = roofWords(s, r, read);
       expect(words.filter((c) => c.w === 0).length, tag).toBe(0);
@@ -904,8 +901,8 @@ describe('the roof over its walls', () => {
       return { s, r: walledHouse(s, x0, yb, z0, w, d, h, false, 1) };
     };
     const intact = house();
-    // The roof's kit fills the wall tops: the engine's damage stages, the cut kept over a cracked wall.
-    const intactWords = roofWords(intact.s, intact.r, wordReader(intact.s, FILL));
+    // No kit: the engine's damage stages, the cut kept over a cracked wall.
+    const intactWords = roofWords(intact.s, intact.r, wordReader(intact.s));
     // A roof cell mid-slope over the attic, and the eave wall's top cell the attic ray below looks at (under the roof's gap).
     const rc = intactWords.find((c) => c.x === 10 && c.z === z0 + 2)!;
     const wall: [number, number, number] = [10, yb + h - 1, z0];
@@ -914,7 +911,7 @@ describe('the roof over its walls', () => {
     const slopedCracks = (s: PaletteStore, table: PieceTable | null): Array<{ x: number; z: number; w: number }> => {
       const out: Array<{ x: number; z: number; w: number }> = [];
       for (const c of roofChunks([intact.r])) {
-        const b = deriveFromStore(s, ...c, WORLD_RULES, undefined, table ?? FILL).base;
+        const b = deriveFromStore(s, ...c, WORLD_RULES, undefined, table).base;
         const view = new DataView(b.vertices.buffer, b.vertices.byteOffset, b.vertices.byteLength);
         for (let v = 0; v < b.vertexCount; v++) {
           const o = v * SURFACE_VERTEX_BYTES;
@@ -932,7 +929,7 @@ describe('the roof over its walls', () => {
     const cracked = house();
     crack(cracked.s, [rc.x, rc.y, rc.z], MAT.roofTile, R.roof, 12);
     crack(cracked.s, wall, MAT.timber, R.wall, 12);
-    expect(roofWords(cracked.s, cracked.r, wordReader(cracked.s, FILL))).toEqual(intactWords);
+    expect(roofWords(cracked.s, cracked.r, wordReader(cracked.s))).toEqual(intactWords);
     const marks = slopedCracks(cracked.s, null);
     expect(marks.length).toBeGreaterThan(0);
     for (const m of marks) {
@@ -941,19 +938,19 @@ describe('the roof over its walls', () => {
     }
     expect(slopedCracks(intact.s, null)).toEqual([]);
     // The planes and voxel faces stay closed, and the attic still has no step over the cracked eave-wall cell.
-    const base = rampMesh(cracked.s, [cracked.r], 'base', false, FILL);
+    const base = rampMesh(cracked.s, [cracked.r], 'base', false, null);
     expect(unbalanced(base)).toBe(0);
     // The roof collides as before: the same closed ramps (split where the cracked cell's planes are its own).
-    const ramps = rampMesh(cracked.s, [cracked.r], 'ramps', false, FILL);
+    const ramps = rampMesh(cracked.s, [cracked.r], 'ramps', false, null);
     expect(unbalanced(ramps)).toBe(0);
     const area = areaByNormal(ramps);
-    for (const [k, a] of areaByNormal(rampMesh(intact.s, [intact.r], 'ramps', false, FILL))) expect(area.get(k) ?? 0, `ramps facing ${k}`).toBeCloseTo(a, 6);
+    for (const [k, a] of areaByNormal(rampMesh(intact.s, [intact.r], 'ramps', false, null))) expect(area.get(k) ?? 0, `ramps facing ${k}`).toBeCloseTo(a, 6);
     const [xc, zc] = [x0 + w / 2 + 0.25, z0 + d / 2];
     const under = roofTop(cracked.r, xc, z0 + 1) - 1;
     for (let y = yb + h + 0.05; y < under - 0.02; y += 0.1) expect(rayHit(base, [xc, y, zc], [0, 0, -1]), `eave wall at y ${y.toFixed(2)}`).toBeCloseTo(zc - (z0 + 1), 6);
 
     // A kit leaving stage 1 out draws 12 intact (no crack); a kit whose hole stage covers 12 takes the cell out of the planes.
-    const kit = (damage: PieceKitSource['damage']): PieceTable => worldPieceTable([{ ...fullTestKit('roofing', [MAT.roofTile, MAT.timber], 1), damage, wallTopFill: true }], 0);
+    const kit = (damage: PieceKitSource['damage']): PieceTable => worldPieceTable([{ ...fullTestKit('roofing', [MAT.roofTile, MAT.timber], 1), damage }], 0);
     const none = kit({ stage1: null });
     expect(roofWords(cracked.s, cracked.r, wordReader(cracked.s, none))).toEqual(intactWords);
     expect(slopedCracks(cracked.s, none)).toEqual([]);
@@ -1015,12 +1012,14 @@ describe('the roof over its walls', () => {
 
   it('shows a two-material house\'s walls and roof apart: the roof\'s material on its planes up to the seam, the wall\'s on the geometry the roof closes onto it, never blended', { timeout: 60_000 }, () => {
     const [x0, yb, z0, w, d, h] = [4, 3, 4, 12, 11, 4];
-    for (const slope of [1, 0.5]) for (const hip of [false, true]) for (const fill of [true, false]) {
+    // The roof tiles in no kit, and in a kit of their own: the same closing geometry either way.
+    const roofKit = worldPieceTable([{ voxelKitId: 'roofing', materials: [MAT.roofTile], slots: {} }], 0);
+    for (const slope of [1, 0.5]) for (const hip of [false, true]) for (const table of [null, roofKit]) {
       const s = createWorldStore(grid);
       const r = walledHouse(s, x0, yb, z0, w, d, h, hip, slope);
-      const tag = `${r.name} fill ${fill}`;
-      const read = wordReader(s, fill ? FILL : null);
-      const tris = shownMaterials(s, r, fill ? FILL : null);
+      const tag = `${r.name} ${table === null ? 'no kit' : 'roof kit'}`;
+      const read = wordReader(s, table);
+      const tris = shownMaterials(s, r, table);
       let roof = 0;
       let wall = 0;
       for (const t of tris) {
@@ -1060,7 +1059,7 @@ describe('the roof over its walls', () => {
       }
       const tag = `${r.name}`;
       // One kit dresses both roof materials (a kit is the derive's business, a material within it is not).
-      const fill = worldPieceTable([{ voxelKitId: 'roofing', materials: [MAT.roofTile, MAT.plank], slots: {}, wallTopFill: true }], 0);
+      const fill = worldPieceTable([{ voxelKitId: 'roofing', materials: [MAT.roofTile, MAT.plank], slots: {} }], 0);
       // Material and wetness feed the shader data alone: the mesh and collision are byte for byte the one-material house's.
       for (const ch of roofChunks([r])) {
         const a = deriveFromStore(plain, ...ch, WORLD_RULES, undefined, fill);
@@ -1109,15 +1108,15 @@ describe('the roof over its walls', () => {
       }
       const tag = r.name;
       for (const ch of roofChunks([r])) {
-        const a = deriveFromStore(plain, ...ch, WORLD_RULES, undefined, FILL);
-        const b = deriveFromStore(striped, ...ch, WORLD_RULES, undefined, FILL);
+        const a = deriveFromStore(plain, ...ch, WORLD_RULES, undefined, null);
+        const b = deriveFromStore(striped, ...ch, WORLD_RULES, undefined, null);
         expect(Buffer.from(b.base.vertices).equals(Buffer.from(a.base.vertices)), `${tag} base vertices`).toBe(true);
         expect([...b.base.indices], `${tag} base indices`).toEqual([...a.base.indices]);
       }
-      const read = wordReader(striped, FILL);
+      const read = wordReader(striped);
       let eave = 0;
       let shown = 0;
-      for (const t of shownMaterials(striped, r, FILL)) {
+      for (const t of shownMaterials(striped, r, null)) {
         // The outer face of the eave wall at z0, from the ground to the eaves: one rectangle, so owned at every point.
         const onEave = t.n[2]! < -0.99 && Math.abs(t.c[2]! - z0) < 1e-6 && t.c[1]! < yb + h;
         if (!t.owned) {
@@ -1140,52 +1139,34 @@ describe('the roof over its walls', () => {
     }
   });
 
-  it('fills the wall tops only where the roof\'s kit asks:no kit or a kit without it keeps the stepped tops under the parallel underside, closed, the gable open between each step and the slope', { timeout: 60_000 }, () => {
+  it('closes a stepped gable wall onto the roof over it whatever kit holds the roof material (none, its own, a kit of the walls\' material): every roof cell over a wall carried, no gap between a step and the slope', { timeout: 60_000 }, () => {
     const [x0, yb, z0, w, d, h] = [4, 3, 4, 12, 11, 4];
     for (const slope of [1, 0.5]) {
       const s = createWorldStore(grid);
+      // The gable's end walls are laid as voxel steps under the verges (walledHouse): the stepped top a roof covers.
       const r = walledHouse(s, x0, yb, z0, w, d, h, false, slope);
-      const plain = worldPieceTable([{ voxelKitId: 'roofing', materials: [MAT.roofTile], slots: {} }], 0);
-      // A fill on the walls' kit is not the roof's: it fills nothing.
-      const wallKit = worldPieceTable([{ voxelKitId: 'walls', materials: [MAT.timber], slots: {}, wallTopFill: true }], 0);
-      const filled = roofWords(s, r, wordReader(s, FILL));
-      expect(filled.some((c) => (c.w & ROOF_WORD.supported) !== 0), r.name).toBe(true);
-      for (const table of [null, plain, wallKit]) {
+      const roofKit = worldPieceTable([{ voxelKitId: 'roofing', materials: [MAT.roofTile], slots: {} }], 0);
+      const wallKit = worldPieceTable([{ voxelKitId: 'walls', materials: [MAT.timber], slots: {} }], 0);
+      const reference = roofWords(s, r, wordReader(s));
+      for (const table of [null, roofKit, wallKit]) {
+        const tag = `${r.name} ${table === null ? 'roof material in no kit' : table === roofKit ? 'roof kit' : 'walls\' kit'}`;
         const words = roofWords(s, r, wordReader(s, table));
-        const tag = `${r.name} ${table === null ? 'no kit' : table === plain ? 'kit without fill' : 'fill on the walls\' kit'}`;
-        // The same plane cells, none carried.
-        expect(words.map((c) => c.w & ~(ROOF_WORD.supported | ROOF_WORD.gap)), tag).toEqual(filled.map((c) => c.w & ~(ROOF_WORD.supported | ROOF_WORD.gap)));
-        expect(words.filter((c) => (c.w & ROOF_WORD.supported) !== 0), tag).toEqual([]);
+        // The same words whatever the kits: support is the geometry's, never a kit's.
+        expect(words, tag).toEqual(reference);
+        // Every roof cell over a gable end wall (x0 and the far end) is carried by it.
+        const overGable = words.filter((c) => (c.x === x0 || c.x === x0 + w - 1) && c.z >= z0 && c.z < z0 + d);
+        expect(overGable.length, tag).toBe(2 * d);
+        for (const c of overGable) expect(c.w & ROOF_WORD.supported, `${tag} roof cell ${c.x},${c.y},${c.z} over the gable`).not.toBe(0);
         const base = rampMesh(s, [r], 'base', false, table);
         expect(unbalanced(base), tag).toBe(0);
-        // Every face of the roof turned down lies on the plane one cell under the top, over the walls too.
-        let undersides = 0;
-        for (let t = 0; t < base.tris.length; t += 3) {
-          if (base.normals[t + 1]! > -0.3 || base.normals[t + 1]! < -0.99) continue;
-          undersides++;
-          for (let k = 0; k < 3; k++) {
-            const [x, y, z] = [0, 1, 2].map((a) => base.pos[3 * base.tris[t + k]! + a]! / STEPS) as [number, number, number];
-            expect(Math.abs(y - (roofTop(r, x, z) - 1)), `${tag} underside at ${x},${y},${z}`).toBeLessThanOrEqual(1 / 1024);
+        // From outside each gable end, every ray under the slope's underside meets the wall's face: none passes over
+        // a step into the attic.
+        for (const [x, dir] of [[x0, 1], [x0 + w, -1]] as const) {
+          for (let z = z0 + 0.25; z < z0 + d; z += 0.5) for (let y = yb + 0.25; y < roofTop(r, x - (dir < 0 ? 1 : 0), z) - 1.05; y += 0.125) {
+            expect(rayHit(base, [x - 3 * dir, y, z], [dir, 0, 0]), `${tag} gable at x ${x}, y ${y}, z ${z}`).toBeCloseTo(3, 6);
           }
         }
-        expect(undersides, tag).toBeGreaterThan(0);
-        // From outside the gable end: below each wall step's top the ray meets the wall's face; between the step
-        // and the slope's underside it passes on into the attic (the stepped top shows, nothing fills it).
-        let open = 0;
-        for (let z = z0 + 0.25; z < z0 + d; z += 0.5) {
-          const under = roofTop(r, x0, z) - 1;
-          for (let y = yb + 0.25; y < under - 0.05; y += 0.125) {
-            const hit = rayHit(base, [x0 - 3, y, z], [1, 0, 0]);
-            if (Math.abs(hit - 3) < 1e-6) continue;
-            open++;
-            expect(hit, `${tag} into the attic at y ${y}, z ${z}`).toBeGreaterThan(3 + 1);
-          }
-        }
-        expect(open, tag).toBeGreaterThan(0);
       }
-      // With the fill the gable is closed up to the slope (as 'closes the slab down onto the walls under it' checks).
-      const closed = rampMesh(s, [r], 'base', false, FILL);
-      for (let z = z0 + 0.25; z < z0 + d; z += 0.5) for (let y = yb + 0.25; y < roofTop(r, x0, z) - 1.05; y += 0.25) expect(rayHit(closed, [x0 - 3, y, z], [1, 0, 0]), `${r.name} filled gable at y ${y}, z ${z}`).toBeCloseTo(3, 6);
     }
   });
 });

@@ -544,7 +544,6 @@ export const CONTENT: readonly ContentBlockDescriptor[] = [
       num('jitter', 'Jitter', `How far every piece moves into the solid and twists, as a share of the engine's stagger (1: 1/64-1/32 cell in, up to 2°; 0: on the lattice; at most ${VOXEL_KIT_LIMITS.jitterMax}).`, { min: 0, max: VOXEL_KIT_LIMITS.jitterMax, step: 0.05, default: 1 }),
       str('trimLayout', 'Trim layout', 'The trim layout the pieces\' UVs follow (absent: the kit uses no trim sheet, or its own sheet layout).', ID),
       json('sheetLayout', 'Sheet layout', `The kit's own sheet instead of a named trim layout: {size (${VOXEL_KIT_LIMITS.sheetSizeMin}-${VOXEL_KIT_LIMITS.sheetSizeMax} px a side), pxPerMetre, regions: [{id, kind: field|strip|profiled|cap, metres, y: [top, end), x?: [left, end) (caps only)}]}; its strips get world-anchored U and the kit check reads its regions. Voxel faces keep the 4 × 4 m tiling textures.`, { shape: 'VoxelKitSheetLayout' }),
-      bool('wallTopFill', 'Wall-top fill', 'A roof kit\'s: its roofs close their slab down onto the walls under them, cutting the wall tops to the roof\'s underside. Off: the walls keep their stepped tops under the parallel underside.', { default: false }),
       json('gameData', 'Game data', `The game's own data for the kit (break, sound, physics defaults …): JSON nested at most ${VOXEL_KIT_LIMITS.gameDataDepth} deep, shipped as it is, never read by the engine.`),
     ]), { default: [] }),
     ops: ['setVoxelKit', 'deleteVoxelKit'],

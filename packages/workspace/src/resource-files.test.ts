@@ -284,6 +284,32 @@ describe('project resources as files', () => {
     }
   });
 
+  it('opens a voxel kit file still holding the withdrawn wallTopFill (true or false): the kit loads without it, and its next write leaves it out', () => {
+    for (const fill of [true, false]) {
+      const { dir, open } = project(`kit-fill-${String(fill)}`);
+      let s = open();
+      const kit = { kitFormat: 1, voxelKitId: 'roofing', name: 'Roofing', version: 1, materialType: 'tile', materials: [13], slots: {} };
+      ok(s, 'setVoxelKit', { kit });
+      s.close();
+      // The file as a kit was stored while the field existed.
+      const path = join(dir, 'assets', 'voxel-kits', 'roofing.voxelkit.json');
+      const stored = json(path) as { data: Record<string, unknown> };
+      writeFileSync(path, `${JSON.stringify({ ...stored, data: { ...stored.data, wallTopFill: fill } }, null, 2)}\n`);
+      s = open();
+      try {
+        const idx = s.query({ op: 'queryIndex', projectId: PID, args: { kind: 'voxelkit', records: true } }) as unknown as { entries: { id: string; record?: Record<string, unknown> }[] };
+        expect(idx.entries.map((e) => e.id), String(fill)).toEqual(['roofing']);
+        expect(idx.entries[0]!.record, String(fill)).toEqual(kit);
+        // A command that writes the kit writes its canonical form: the field is gone from the file.
+        ok(s, 'setVoxelKit', { kit: { ...kit, version: 2 } });
+        const written = json(path) as { data: Record<string, unknown> };
+        expect(written.data, String(fill)).toEqual({ ...kit, version: 2 });
+      } finally {
+        s.close();
+      }
+    }
+  });
+
   it('pages the index by kinds, text and ids, with records by id, and leaves lists out of the game config', () => {
     const { open } = project('index-query');
     const s = open();

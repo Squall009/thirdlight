@@ -327,7 +327,7 @@ cell's centre; the wire cube is the 0.5 m cell). The open side faces -Y (Front v
   tl_weight (relative weight, default 1) and tl_mirror (1: drawn mirrored across the run) are exported.
 - To fill a slot with another slot's meshes, set the slot empty's tl_source to that slot and tl_rotation to the
   rotation the slot sheet lists (e.g. edge-out-bottom: edge-out-top, 5).
-- Kit fields (id, name, material type, jitter, sheetLayout or trimLayout, damage, wallTopFill, gameData): the scene's
+- Kit fields (id, name, material type, jitter, sheetLayout or trimLayout, damage, gameData): the scene's
   custom property tl_kit (JSON).
 - No faces against the voxel body or under a roof plane; smooth members, flat cut faces; fine detail as baked normals.
   At most the slot sheet's triangles a mesh. No LODs; collision comes from the voxels.
@@ -437,8 +437,8 @@ def export_kit(bpy, contract, out_dir, materials=None):
     if kit.get('materials'):
         record['materials'] = sorted(kit['materials'])
     record['slots'] = dict(sorted(record_slots.items()))
-    for key in ('jitter', 'trimLayout', 'sheetLayout', 'damage', 'wallTopFill', 'gameData'):
-        if key in kit and not (key == 'jitter' and kit[key] == contract['jitter']['default']) and not (key == 'wallTopFill' and not kit[key]):
+    for key in ('jitter', 'trimLayout', 'sheetLayout', 'damage', 'gameData'):
+        if key in kit and not (key == 'jitter' and kit[key] == contract['jitter']['default']):
             record[key] = kit[key]
     path = os.path.join(out_dir, f'{kit_id}.voxelkit.json')
     with open(path, 'w') as f:

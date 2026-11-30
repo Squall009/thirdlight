@@ -2,7 +2,7 @@
  * The voxel kit record (slots): its canonical form keeps every field (a
  * field the canonicalizer forgot would be dropped silently), in one order
  * however it was built; a newer format, unknown fields and bad values are
- * refused; the
+ * refused (a withdrawn field, `wallTopFill`, is read past and dropped); the
  * content block holds kits as a list of records, and a build's catalog block
  * takes them as they are, game data untouched.
  */
@@ -22,7 +22,6 @@ function full(): VoxelKit {
   return {
     gameData: { sound: { step: 'wood-step' }, break: { hits: 3, debris: ['splinter', 'plank'] }, physics: null },
     trimLayout: 'detail-pieces-draft',
-    wallTopFill: true,
     // Its own damage stages (fields out of order): cracks as the engine's, a wider stage 2, no stage 3, its own crack texture.
     damage: { crackTexture: { digest: D2, assetId: 'cracks' }, stage3: null, stage2: { pieces: 4, max: 10, min: 4 }, stage1: { max: 14, min: 11 } },
     jitter: 1.5,
@@ -88,7 +87,6 @@ describe('voxel kit record', () => {
         jitter: 1.5,
         trimLayout: 'detail-pieces-draft',
         damage: { stage1: { min: 11, max: 14 }, stage2: { min: 4, max: 10, pieces: 4 }, stage3: null, crackTexture: { assetId: 'cracks', digest: D2 } },
-        wallTopFill: true,
         gameData: { break: { debris: ['splinter', 'plank'], hits: 3 }, physics: null, sound: { step: 'wood-step' } },
       }),
     );
@@ -96,12 +94,28 @@ describe('voxel kit record', () => {
     expect(problems(canon)).toEqual([]);
     // A jitter of 1 is the default: left out.
     expect(canonicalVoxelKit({ ...kit, jitter: 1 }).jitter).toBeUndefined();
-    // No wall-top fill is the default (the walls keep their stepped tops under a roof): left out; anything but true or false refused.
-    expect('wallTopFill' in canonicalVoxelKit({ ...kit, wallTopFill: false })).toBe(false);
-    for (const f of [1, 'yes', null]) expect(problems({ ...kit, wallTopFill: f })[0], String(f)).toMatchObject({ code: 'field_type', path: '/wallTopFill' });
     // The canonical form is a copy: changing it leaves the kit it came from as it was.
     (canon.slots['edge-out-top']!.gameData as { break: { hits: number } }).break.hits = 9;
     expect((kit.slots['edge-out-top']!.gameData as { break: { hits: number } }).break.hits).toBe(1);
+  });
+
+  it('opens a kit stored with the withdrawn wallTopFill (true, false or any value): valid, and its canonical form, alone and in a content block, is the kit without it', () => {
+    const kit = full();
+    const canon = JSON.stringify(canonicalVoxelKit(kit));
+    for (const f of [true, false, 1, null]) {
+      const stored = { ...kit, wallTopFill: f } as unknown as VoxelKit;
+      expect(problems(stored), String(f)).toEqual([]);
+      const errors: ModelErrorV2[] = [];
+      validateVoxelKits([stored], '/voxelKits', errors);
+      expect(errors, String(f)).toEqual([]);
+      const out = canonicalVoxelKit(stored);
+      expect('wallTopFill' in out, String(f)).toBe(false);
+      expect(JSON.stringify(out), String(f)).toBe(canon);
+      expect(JSON.stringify(canonicalVoxelKits([stored])), String(f)).toBe(`[${canon}]`);
+      expect(catalogBlockProblem('voxelKits', canonicalVoxelKits([stored])), String(f)).toBeNull();
+    }
+    // Withdrawn is not unknown: any other field is still refused.
+    expect(problems({ ...kit, wallTopFil: true })[0]).toMatchObject({ code: 'field_unexpected', path: '/wallTopFil' });
   });
 
   it('an empty kit (no slot filled) is valid: every edge stays a plain voxel edge', () => {

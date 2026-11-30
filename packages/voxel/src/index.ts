@@ -360,7 +360,6 @@ export { caseFlushFaces, cutFlush, DAMAGE_SCATTER_REACH, damageScatter, isDamage
 export {
   buildPieceTable,
   cellDamageStages,
-  cellWallTopFill,
   crackStrengthOf,
   damageStageOf,
   kitPieceList,

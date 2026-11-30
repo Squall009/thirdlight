@@ -12,8 +12,7 @@
  * side and T + 1 on its high side; at 1:2 the pair's low cell runs from T
  * to T + ½ and its high cell from T + ½ to T + 1. Its underside is the
  * parallel plane one cell lower. A supported cell (a body under it,
- * directly or across one air cell, where the roof's kit asks for the wall
- * tops to be filled: roof-words.ts) closes down onto the body's top
+ * directly or across one air cell: roof-words.ts) closes down onto the body's top
  * instead: its sides reach down to it and its floor lies on the body's top
  * face, so the body's top reads as cut to the roof's underside and no step
  * shows under the roof. A cell rising in several directions takes the

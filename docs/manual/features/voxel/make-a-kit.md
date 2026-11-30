@@ -225,7 +225,7 @@ It writes `voxel-kit-templates.blend` (a committed copy is
   (the export).
 - **The scene's `tl_kit` property** (JSON): the kit record's own fields
   (`voxelKitId`, `name`, `version`, `materialType`, `materials`, `jitter`,
-  `sheetLayout` or `trimLayout`, `damage`, `wallTopFill`, `gameData`).
+  `sheetLayout` or `trimLayout`, `damage`, `gameData`).
 
 **Axes.** Blender is Z up, the engine +y up; the export turns it. In Blender
 a piece's **open side faces −Y** (the Front view), its **run is +X** (a
@@ -395,9 +395,9 @@ on its planes.
   4 × 4 m construction tile** laid on the build grid like the base texture,
   so neighbouring cracked cells show one pattern: make it seamless at 4 m,
   its bottom edge the 0 m line (the engine's is 512², 128 px/m).
-- **Wall-top fill** (`wallTopFill`, a roof kit's, default off): the walls
-  under its roofs are cut to the roof's underside, so no voxel steps show in
-  the attic or under the eaves. An artistic choice: off keeps the steps.
+- **Roof over walls**: no setting. Every roof closes down onto the walls
+  under it. A kit saved with the old `wallTopFill` field still opens; the
+  field is ignored and dropped the next time the kit is saved.
 - **Mirror** per slot mesh (`mirror`, from `tl_mirror`) and **rotation**
   (`rotation`, from `tl_rotation`): one of the 24 cube rotations, never a
   mirror.
