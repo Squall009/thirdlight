@@ -136,7 +136,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 8. **49 Water**: the liquid derive, surface shader, flow, falls, queries and buoyancy; far-node side channels.
    Widened by the owner 2026-11-30: drop-in fluids by material (lava too; flow known to custom shaders), a run-time
    settle, underwater, ripples and wind-driven waves, optional caustics, every default overridable per fluid (plan
-   `docs/plan-phase-49.md`, proposed 2026-11-30). The demo project runs beside it.
+   `docs/plan-phase-49.md`, approved 2026-11-30 with the sea and a water table split). The demo project runs beside it.
 9. **50 Vegetation rendering**: LODs; impostors only if 47p's bricks do not carry the middle distance (decided
    from pictures of the demo scene).
 10. **51 Fog**: lit fog in the fog node, the slab march, the interactive ground fog on the interaction field;
