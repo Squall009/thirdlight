@@ -377,5 +377,12 @@ describe('voxel changes forwarded to a play', () => {
     expect(validateBridgePreviewToEditor({ v: 2, type: 'tl.voxels.streams', playSessionId: play, worlds: ['vale', 'town'] }).ok).toBe(true);
     expect(validateBridgePreviewToEditor({ v: 2, type: 'tl.voxels.streams', playSessionId: play, worlds: [''] }).ok).toBe(false);
     expect(validateBridgePreviewToEditor({ v: 2, type: 'tl.voxels.streams', playSessionId: play, worlds: 'vale' }).ok).toBe(false);
+    // No count of its own: a play streaming many worlds is heard, the message bound holds the list.
+    const many = Array.from({ length: 1000 }, (_, i) => `w${i}`);
+    expect(validateBridgePreviewToEditor({ v: 2, type: 'tl.voxels.streams', playSessionId: play, worlds: many }).ok).toBe(true);
+    // A world name is the voxel format's: a name it would never give a world is refused.
+    for (const bad of ['Vale', '-vale', 'v'.repeat(65)]) expect(validateBridgePreviewToEditor({ v: 2, type: 'tl.voxels.streams', playSessionId: play, worlds: [bad] }).ok).toBe(false);
+    expect(validateBridgePreviewToEditor({ v: 2, type: 'tl.voxels.streams', playSessionId: play, worlds: ['v'.repeat(64)] }).ok).toBe(true);
+    expect(send({ ...ok, world: 'Vale' })).toBe(false);
   });
 });

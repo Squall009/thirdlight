@@ -10,13 +10,12 @@
  * does after a change it missed. Pure: no I/O.
  */
 import { isPlainObject } from '@thirdlight/shared';
+import { VOXEL_WORLD_NAME_RE } from '@thirdlight/voxel';
 import { BRIDGE_MESSAGE_MAX_BYTES } from './delivery';
 import type { VoxelsChangedPayload } from './ws-events';
 
 /** A change's own bound inside a bridge message (the envelope's fields take the rest of BRIDGE_MESSAGE_MAX_BYTES). */
 export const BRIDGE_VOXEL_CHANGE_MAX_BYTES = BRIDGE_MESSAGE_MAX_BYTES - 1024;
-/** The worlds one `tl.voxels.streams` names (a play streams the worlds its loaded scenes name). */
-export const BRIDGE_VOXEL_STREAMS_MAX = 256;
 
 /** The change fields a play reads (the feed's, without op, requestId and origin). */
 const CHANGE_KEYS = ['world', 'revision', 'chunks', 'box', 'parts', 'materialSwaps', 'files', 'grids', 'water', 'plantTiles'] as const;
@@ -38,7 +37,7 @@ const ints = (v: unknown, n: number): boolean => Array.isArray(v) && v.length ==
 const list = (v: unknown, each: (x: unknown) => boolean): boolean => Array.isArray(v) && v.every(each);
 const boxOk = (v: unknown): boolean => isPlainObject(v) && Object.keys(v).length === BOX_KEYS.length && BOX_KEYS.every((k) => int(v[k]));
 const chunksOk = (v: unknown): boolean => list(v, (c) => ints(c, 3));
-const isVoxelWorldName = (v: unknown): v is string => typeof v === 'string' && v.length >= 1 && v.length <= 64;
+const isVoxelWorldName = (v: unknown): v is string => typeof v === 'string' && VOXEL_WORLD_NAME_RE.test(v);
 
 /** Why a bridged change is refused (null: it is one). */
 export function bridgeVoxelChangeProblem(v: unknown): string | null {
@@ -62,8 +61,8 @@ export function bridgeVoxelChangeProblem(v: unknown): string | null {
   return null;
 }
 
-/** Why a streamed worlds list is refused (null: it is one). */
+/** Why a streamed worlds list is refused (null: it is one). It has no count of its own: the bridge's message bound holds it. */
 export function bridgeVoxelStreamsProblem(v: unknown): string | null {
-  if (!Array.isArray(v) || v.length > BRIDGE_VOXEL_STREAMS_MAX || !v.every(isVoxelWorldName)) return `worlds must be at most ${BRIDGE_VOXEL_STREAMS_MAX} world names`;
+  if (!Array.isArray(v) || !v.every(isVoxelWorldName)) return 'worlds must be a list of world names';
   return null;
 }
