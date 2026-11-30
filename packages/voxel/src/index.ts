@@ -285,6 +285,7 @@ export {
   type SurfaceSource,
   type SurfaceTable,
 } from './surface-fields';
+export { composeSurface, surfaceAnswerFields, type SurfaceAnswerFields, type SurfaceHit, type SurfaceLattice } from './surface-compose';
 export { clearedByProp, DRESSING_CLEAR_FLOATS, DRESSING_CLEAR_UNDER_M, DRESSING_CONDITIONS, DRESSING_ROLE_NAMES, dressingConditionAt, dressingNoise, dressingRule, dressingShare, dressingWhyNot, propClearances, type DressingConditionName, type DressingConditions, type DressingNoise, type DressingRule, type DressingWhyNot } from './dressing-rules';
 export { decodeStoredChunk, surfaceFieldsCells, surfaceFieldsInputOf, surfaceFieldsOfColumn, surfaceFieldsPad, type SurfaceFieldsChunk, type SurfaceFieldsInput } from './surface-fields-job';
 export { COLLISION_ALONE_PART, CollisionDerives, type CollisionDeriveHost, type CollisionEvent } from './stream-collision';

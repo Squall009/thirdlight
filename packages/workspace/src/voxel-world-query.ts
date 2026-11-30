@@ -38,15 +38,15 @@ import {
   chunkKeyOrNone,
   chunksPerRegionSide,
   composePropValue,
+  composeSurface,
   GridFrame,
   roleTraits,
   stampClassOfValue,
   STAMP_CLASS,
   SURFACE_NO_ROW,
   SURFACE_UNKNOWN,
-  surfacePoint,
   surfacePointOut,
-  surfaceRowUnder,
+  surfaceAnswerFields,
   surfaceTopDown,
   valueMaterial,
   valueOf,
@@ -61,6 +61,8 @@ import {
   SURFACE_PAD_CELLS,
   type CellBox,
   type GridPlacement,
+  type SurfaceHit,
+  type SurfaceLattice,
   type SurfaceSource,
   type VoxelRecord,
 } from '@thirdlight/voxel';
@@ -313,22 +315,15 @@ class WorldRead {
    */
   surface(x: number, y: number, z: number, distances: boolean): VoxelQuerySurface | null | 'unknown' {
     const out = surfacePointOut();
-    for (const g of this.gridsAt(x, z)) {
-      const c = this.cellIn(g, x, y, z);
-      const src = this.source(g);
-      const row = surfaceRowUnder(src, c[0], c[1], c[2]);
-      if (row === null) return 'unknown';
-      if (row === SURFACE_NO_ROW) continue;
-      const got = surfacePoint(src, c[0], row, c[2], distances, out);
-      if (got !== true) return got === null ? 'unknown' : null;
-      const dy = g.frame!.toWorld(0, 0, 0)[1];
-      return answer(g.id, g.frame!.toWorld((c[0] + 0.5) * M, (row + 0.5) * M, (c[2] + 0.5) * M), dy, distances, out);
-    }
-    const c = this.cellIn(this.world, x, y, z);
-    if (!cellInWorld(c[0], c[1], c[2])) return null;
-    const got = surfacePoint(this.source(this.world), c[0], c[1], c[2], distances, out);
-    if (got !== true) return got === null ? 'unknown' : null;
-    return answer(WORLD_GRID_ID, [(c[0] + 0.5) * M, (out.row + 0.5) * M, (c[2] + 0.5) * M], 0, distances, out);
+    const hit = composeSurface(this.gridsAt(x, z).map((g) => this.lattice(g)), this.lattice(this.world), x, y, z, distances, out);
+    return hit === null || hit === 'unknown' ? hit : answer(hit, distances, out);
+  }
+
+  /** A lattice as the composition reads it (its source the same at every row). */
+  private lattice(l: Lattice): SurfaceLattice {
+    const src = this.source(l);
+    const frame = l.frame;
+    return { grid: l.id, cellAt: (x, y, z) => this.cellIn(l, x, y, z), source: () => src, ...(frame !== null ? { toWorld: (x: number, y: number, z: number) => frame.toWorld(x, y, z) } : {}) };
   }
 
   /** The world height (metres) of the middle of a column's highest body cell over every lattice standing there; null: none. */
@@ -350,22 +345,10 @@ class WorldRead {
   }
 }
 
-/** The surface fields as a script reads them, from the kernel's values in a lattice whose cells start `dy` metres up. */
-function answer(grid: number, at: readonly [number, number, number], dy: number, distances: boolean, p: ReturnType<typeof surfacePointOut>): VoxelQuerySurface {
-  return {
-    grid,
-    at: [at[0], at[1], at[2]],
-    height: p.height + dy,
-    slope: p.slope,
-    material: p.material,
-    role: p.role,
-    roleName: roleTraits(p.role).name,
-    wetness: p.wetness,
-    sky: p.sky === 1,
-    water: p.waterMaterial === 0 ? null : { top: p.waterTop + dy, depth: p.waterDepth, material: p.waterMaterial },
-    gas: p.gasMaterial === 0 ? null : { bottom: p.gasBottom + dy, top: p.gasTop + dy, density: p.gasDensity, material: p.gasMaterial },
-    ...(distances ? { materialEdge: p.materialEdge, construction: p.construction } : {}),
-  };
+/** The surface fields as the query answers them: the composed fields with the role's name, the distances only when asked. */
+function answer(hit: SurfaceHit, distances: boolean, p: ReturnType<typeof surfacePointOut>): VoxelQuerySurface {
+  const { materialEdge, construction, ...f } = surfaceAnswerFields(hit, p, distances);
+  return { ...f, roleName: roleTraits(f.role).name, ...(distances ? { materialEdge: materialEdge!, construction: construction! } : {}) };
 }
 
 /** The voxel world reads of `queryVoxels`, over the backend's open worlds. */

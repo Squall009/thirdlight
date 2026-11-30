@@ -33,6 +33,7 @@ import {
   type SurfacePoint,
   type SurfaceSource,
 } from './surface-fields';
+import { composeSurface, surfaceAnswerFields, type SurfaceLattice } from './surface-compose';
 
 const R = VOXEL_ROLE;
 const GRASS = 3;
@@ -505,6 +506,40 @@ function scanDistances(b: Box, x: number, z: number, row: number): { edge: numbe
   const cap = (v: number): number => (v === Infinity ? CAP : v * b.cellM);
   return { edge: cap(edge), built: cap(built) };
 }
+
+describe('surface fields: composed over a world and its structures', () => {
+  it('answers a structure under the point before the world, in its own cells and frame, else the world; unknown and none apart', () => {
+    // The world: flat ground; a structure 3 m up (a slab, its own cells from 0), standing over part of it.
+    const world = new Box(16, 24, 16, 0, 0, 0).flat(4);
+    const slab = new Box(6, 4, 6, 0, 0, 0);
+    for (let x = 0; x < 6; x++) for (let z = 0; z < 6; z++) slab.set(x, 0, z, block(R.floor, WOOD));
+    const lift = 3;
+    const cell = (v: number): number => Math.floor(v / M);
+    const own: SurfaceLattice = { grid: 0, cellAt: (x, y, z) => [cell(x), cell(y), cell(z)], source: () => surfaceCellsSource(world.cells()) };
+    const structure = (src: SurfaceSource): SurfaceLattice => ({
+      grid: 7,
+      cellAt: (x, y, z) => [cell(x), cell(y - lift), cell(z)],
+      reaches: (c) => c[0] >= 0 && c[0] < 6 && c[2] >= 0 && c[2] < 6,
+      source: () => src,
+      toWorld: (x, y, z) => [x, y + lift, z],
+    });
+    const slabSrc = surfaceCellsSource(slab.cells());
+    const out = surfacePointOut();
+    // On the slab: the slab's floor, its height in world metres, its middle cell's centre.
+    const hit = composeSurface([structure(slabSrc)], own, 1.25, lift + 0.6, 1.25, false, out);
+    expect(hit).toEqual({ grid: 7, at: [1.25, lift + 0.25, 1.25], dy: lift });
+    const f = surfaceAnswerFields(hit as Exclude<typeof hit, null | 'unknown'>, out, false);
+    expect([f.grid, f.material, f.role, f.height, f.materialEdge]).toEqual([7, WOOD, R.floor, lift + M, null]);
+    // Past the slab's columns (or under it, out of its snap): the world's ground.
+    expect(composeSurface([structure(slabSrc)], own, 5.25, 2.2, 5.25, false, out)).toEqual({ grid: 0, at: [5.25, 1.75, 5.25], dy: 0 });
+    expect(out.height).toBeCloseTo(2, 12);
+    expect(composeSurface([structure(slabSrc)], own, 1.25, 2.2, 1.25, false, out)).toMatchObject({ grid: 0 });
+    // A structure cell not known: unknown, never the world under it; nothing within reach: none.
+    const lost: SurfaceSource = { ...slabSrc, value: () => SURFACE_UNKNOWN };
+    expect(composeSurface([structure(lost)], own, 1.25, lift + 0.6, 1.25, false, out)).toBe('unknown');
+    expect(composeSurface([], own, 5.25, 11, 5.25, false, out)).toBeNull();
+  });
+});
 
 describe('surface fields: one arithmetic for both forms', () => {
   it('measures both distances as a plain scan of the definition does, on every surface of a made world', () => {
