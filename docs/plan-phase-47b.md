@@ -1980,7 +1980,7 @@ Each defect was reproduced or read from 47T's pictures first; the diagnostic pic
   E6 shows Problems 3 against 2.
 - **Defects**: D825, D827, D831, D832 and D762 moved to `audit-closed.md`; D835–D853 opened in the phase (19);
   226 open (M 35, L 191); next free D854.
-- **Acceptance**: `docs/briefs/acceptance-47b.md`, on the review page under `47b` (five questions, each with its
+- **Acceptance**: `archive/briefs/acceptance-47b.md`, on the review page under `47b` (five questions, each with its
   default). The interim text moved to `archive/briefs/`.
 
 ### 47b.11 — the phase run's two unsettled pictures

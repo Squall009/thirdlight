@@ -1,7 +1,7 @@
 # Plan — phase 47c: the editor at world scale, MCP and the manual
 
 **Status: APPROVED 2026-11-29 by the owner as written: the five §10 defaults and format entries C1 and C2, no
-changes. Building 47c.0–47c.9.** Branch `phase-45`. Start commit: the commit that records the approval. Next free D-number: D867 (block D800–D899).
+changes. DONE 2026-11-30: phase run GREEN at 439cce88; acceptance `docs/briefs/acceptance-47c.md` waits for the owner.** Branch `phase-45`. Start commit: the commit that records the approval. Next free D-number: D867 (block D800–D899).
 
 The roadmap's line (owner, 2026-11-12, order of 2026-11-26): "**47c**: the world map as the far field seen from
 above; MCP; manual." Plan 45 §4 gave it more words before the roadmap took the order over (`plan-phase-45.md:612`,
@@ -176,7 +176,7 @@ Each names its foundation (`voxel-engine.md` §6).
 | 47c.6 | done 2026-11-29: the Scene view's worker stitches open regions with its grids' stamps as Play's host (`scene-voxels-rooms.ts`, one `structureLitStamp`); See-through and a Cut-away preview fade and cut voxel rooms as Play; pin (P) at the cursor's voxel point; View → Voxels: Regions, Walk graph, Roles (role-table tint), one builder with `?regions=1`, `?walk=1`. Unseen in a browser. §9 |
 | 47c.7 | done 2026-11-29: structure mode's Stairs column: on a storey's floor a drag foot→head draws a flight (at, facing, polygon, from: F1's `stairs[]`), ghost red by the generator's own check; click selects, drag moves, Delete removes; one `setComponent` each. E13 with the real pointer: cut-away room seen; D775 fixed, D866 opened. Check RED (guide test, shared pool), isolated, --failed GREEN |
 | 47c.8 | done 2026-11-30: one chapter `manual/features/voxel/` (19 pages in order, index one entry): voxel-worlds.md split, world-editor, dressing, fog, the kit, script and agent guides moved in (git mv), new Structures and Map/views pages; links, `tl_docs` refs, skill topics updated; stale lines fixed; test: a heading for every voxel op, component, target. Check RED (skill topic), fixed. §9 |
-| 47c.9 | not started |
+| 47c.9 | done 2026-11-30: review (D867–D871), close fixes (D867, D868, D869 fixed; D865, D870, D871 open), E12 retaken; phase run GREEN at 439cce88 (2,348 s: 1,051 unit files, boot 5, perf, 41/41 pictures); read: 39 as before, E12 and E13 new with their own faults, no D-row; acceptance-47c.md on the review page. Test time about 75 min |
 
 ## 7. How this phase is run
 
@@ -938,6 +938,19 @@ Each names its foundation (`voxel-engine.md` §6).
   nodes, 11,269 bricks as before, its GPU bytes 382.3 MiB against 309.6; after the jump 6,512 nodes, 108,447 bricks,
   473.7 MiB (6,509, 108,396, 473.7 before), settled in 51.6 s (49.9); the pan's frames the same (p50 16.7 ms). The far
   follow did not land before staging stopped (D865 above).
+
+- **The phase run** (`gate-phase-20261130-012049`, at 439cce88): GREEN in 2,348 s: build 26 s, lint 101 s, 1,051 unit
+  files (13 skipped) in 487 s, boot 5 of 5, the performance report (30 fps, 0 missed, GPU frame 16.14 ms against 47p's
+  20.97; page heap 656 MiB; recorded), 41 of 41 pictures settled in 1,512 s; memory peak 10.8 GB under the 14 GB cap.
+  The transport reset of D870 did not recur. Test time of the phase: 7 checks and 3 `--failed` runs, 2,138 s, and the
+  phase run, 2,348 s: about 75 min against the 75 planned.
+- **The read** (a fresh agent, the pack's `read.md`, each picture beside 47p's of the same id): 39 as before (E2's
+  Stairs column and E7, E8's Select tool the expected changes; E11's raw edit shot now deletes and moves a plant). New:
+  E12 (the whole town, its markers and panel; a house a dot at full zoom, a small dark red square near the middle that
+  is no marker, source not found; the jump faces rising grass) and E13 (the room cut round the subject with the stairs
+  drawn by the real pointer; the gable verges stand, D866; the floor reads lit, lighting left alone). No D-row opened.
+- **Closed rows moved** to `audit-closed.md`: D459, D775, D867, D868, D869. Open from 47c: D864, D865, D866, D870, D871.
+- **Acceptance**: `docs/briefs/acceptance-47c.md`, five questions, on the review page with 47p.
 
 ## 10. Questions (at most five; each default stands if not answered)
 

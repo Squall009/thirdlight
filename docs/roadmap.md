@@ -219,6 +219,14 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   `scenes/` (it would not see a record shipped; found when the fog body's twin of it was broken on purpose); the
   Fill panel's one Density slider shared by the fog brush and the fog body; `gate.sh check --failed` calls a failed
   file order-dependent when its own text is unchanged, though the docs it reads were the cause and were fixed.
+- From 47c (2026-11-30): a whole-world plant summary on the plants route, so the map shows plant density everywhere
+  (today only the tiles already read); a structure drawn as its outline at whole-world map zoom (a dot today); the far
+  brick pool giving bytes back when the view needs fewer, and the Scene view's far-walk copies (about 70 MB on the town)
+  built only while the map is open (D871); the cut-away leaving a gable's overhanging verges standing (D866); a
+  structure grid made or moved in the editor reaching a running Play before its next start; a game's edit racing an
+  editor change's re-read (D864); the Select rail's mirror across z (MCP has it); a length or landing on a stair
+  flight (a record field); old `tl_docs` topic names answering for moved manual pages; `tools/gate-failed.mjs` counting
+  the data files a test reads as its change.
 - From 47p.0: the Scene view's keep-clear change test still joins every box and id into one string a sync
   (`scene-voxels.ts` `syncClear`; the cover stream diffs by id now).
 - From 47p.7: a change of what the worlds grow remakes every plant tile before the command answers (D857: minutes on
