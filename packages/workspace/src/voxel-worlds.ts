@@ -39,10 +39,11 @@
  * open world) and spill to the project's cache folder; they last as long as
  * the world is open in this process.
  */
+import { forgetSeaColumns, writeWorldSeaMask } from './voxel-sea';
 import { mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { REQUEST_ID_RE } from '@thirdlight/project-model/request-id';
-import { plantsByTile, sceneFogBodies, sceneStructures, sceneWaterBodies, structureDefinitionOf, structurePlacements, voxelWorldBakeLevel, voxelWorldBakeLevels, type SceneFogBody, type SceneWaterBody } from '@thirdlight/project-model';
+import { plantsByTile, sceneFogBodies, sceneStructures, sceneWaterBodies, structureDefinitionOf, structurePlacements, voxelWorldBakeLevel, voxelWorldBakeLevels, voxelWorldSea, type SceneFogBody, type SceneWaterBody } from '@thirdlight/project-model';
 import {
   canonicalEditCommand,
   editBounds,
@@ -311,7 +312,10 @@ export class VoxelWorlds {
         drop();
         swapFarCache(fresh, w.farDir);
         w.farTags.clear();
+        // A whole build replaces the folder that holds the sea mask: it is built again whole.
+        forgetSeaColumns(w.dir);
         if (!job.lost && job.changed.size > 0) await this.farRebuild(w, [...job.changed.values()]);
+        else this.seaAfter(w);
       });
       if (this.wantedBake(w) < FAR_MIN_LEVEL) void this.bakeFine(w);
     })()
@@ -325,6 +329,7 @@ export class VoxelWorlds {
   private async farRebuild(w: OpenWorld, chunks: readonly ChunkCoord[]): Promise<FarRebuilt | { readonly stale: string }> {
     try {
       const r = await this.farJobs.rebuild(w.dir, w.farDir, chunks, this.placements(w));
+      this.seaAfter(w, chunks);
       return { nodes: r.rebuilt.length, ms: r.ms, ...(r.bricks !== undefined ? { bricks: r.bricks } : {}), ...(r.fine !== undefined ? { fine: r.fine } : {}) };
     } catch (e) {
       rmSync(w.farDir, { recursive: true, force: true });
@@ -1255,6 +1260,15 @@ export class VoxelWorlds {
   private structureDefinition(w: OpenWorld, id: number): StructureDefinition | null {
     const s = this.structuresOf(w).find((x) => x.component.grid === id);
     return s === undefined ? null : this.generator.canonical(structureDefinitionOf(s.component as unknown as Record<string, unknown>));
+  }
+
+  /**
+   * The world's sea mask written beside its far cache at the cache's revision (voxel-sea.ts): read again over the
+   * changed chunks' columns, or whole; removed when the world has no sea.
+   */
+  private seaAfter(w: OpenWorld, chunks?: readonly ChunkCoord[]): void {
+    const sea = this.opts.scenes === undefined ? null : voxelWorldSea(this.opts.scenes(w.projectId), w.name);
+    writeWorldSeaMask(new FarWorldSource(w.dir, this.placements(w)), w.farDir, sea, readFarCacheManifest(w.farDir).revision, chunks);
   }
 
   /** Where the world's structure grids stand: their objects' places (what the far field and an export read). */

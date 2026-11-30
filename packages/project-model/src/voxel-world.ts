@@ -457,3 +457,18 @@ export function canonicalVoxelWorld(c: VoxelWorldComponent): VoxelWorldComponent
   if (c.waterTable !== undefined) out.waterTable = { level: c.waterTable.level, material: c.waterTable.material };
   return out;
 }
+
+/** The sea of a world (`voxelWorld.sea` of the first `voxelWorld` component naming it that holds one), or null: none. */
+export function voxelWorldSea(scenes: readonly unknown[], world: string): { readonly level: number; readonly material: number } | null {
+  for (const sc of scenes) {
+    const entities = (sc as { entities?: unknown } | null)?.entities;
+    if (!Array.isArray(entities)) continue;
+    for (const e of entities) {
+      const v = (e as { components?: { voxelWorld?: { world?: unknown; sea?: { level?: unknown; material?: unknown } } } } | null)?.components?.voxelWorld;
+      if (v?.world !== world || v.sea === undefined) continue;
+      const { level, material } = v.sea;
+      if (typeof level === 'number' && typeof material === 'number') return { level, material };
+    }
+  }
+  return null;
+}
