@@ -1,6 +1,6 @@
 /**
  * Ground cover on meshes, through the one GPU renderer: a model object's
- * upward faces and architecture's floors get point sets (made on the page
+ * upward faces get point sets (made on the page
  * here, the worker's generator), drawn per ring, and are let go with their
  * objects. The vertex stage's WGSL builds.
  */
@@ -38,7 +38,7 @@ function tuft(): ModelInstance {
 
 describe('ground cover on meshes', () => {
 
-  it('grows on a model object\'s upward faces where it settles and on architecture\'s floors, and lets both go', async () => {
+  it('grows on a model object\'s upward faces where it settles, and lets them go', async () => {
     const template = tuft();
     // An 8 × 8 m slab facing up (a plane turned flat inside the model), its object turned a quarter about up.
     const slab = new THREE.Group();
@@ -65,7 +65,7 @@ describe('ground cover on meshes', () => {
     await run(4);
     expect(cover.diagnostics().gpu?.pointSets ?? 0).toBe(0);
     await run(12);
-    let g = cover.diagnostics().gpu!;
+    const g = cover.diagnostics().gpu!;
     expect(g.pointsPending).toBe(0);
     expect(g.points / 128).toBeGreaterThan(0.85);
     expect(g.points / 128).toBeLessThan(1.15);
@@ -81,16 +81,8 @@ describe('ground cover on meshes', () => {
     expect(cover.diagnostics().gpu!.pointsPending).toBe(0);
     expect(drawsOf().length).toBeGreaterThan(0);
     expect(at()).toEqual(drawsOf().map(() => [60, 1, 20]));
-    // A generated floor (6 × 4 m) beside it: its points join, in their own source.
-    const floors = Float32Array.from([0, 0, 0, 0, 0, 4, 6, 0, 4, 0, 0, 0, 6, 0, 4, 6, 0, 0]);
-    cover.setArchitecture('house', [moss], [10, 0, 10], floors);
-    await run(3);
-    g = cover.diagnostics().gpu!;
-    expect(cover.diagnostics().sources).toBe(2);
-    expect((g.points - 128) / 48).toBeGreaterThan(0.6);
-    // The object let go (and not realized again): its cover goes; the floors' without rules too.
+    // The object let go (and not realized again): its cover goes.
     cover.setModel('rock', null);
-    cover.setArchitecture('house', undefined, [10, 0, 10], null);
     await run(2);
     expect(cover.diagnostics().sources).toBe(0);
     cover.dispose();

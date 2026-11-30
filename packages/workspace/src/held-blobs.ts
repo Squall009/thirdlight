@@ -1,5 +1,5 @@
 /**
- * Blobs a command makes (terrain tiles, a spline's made mesh), held until
+ * Blobs a command makes (a spline's made mesh), held until
  * the command is accepted and then published to the project's store, so a
  * refused command leaves none behind.
  */

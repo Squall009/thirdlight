@@ -7,21 +7,18 @@
  * - **Made at load and when a receiver changes.** The component stores the
  *   projector only. The surfaces a box reaches are the render graph's meshes
  *   at full detail (`onSurfaces`): placed models and boxes (their batch
- *   mark), block chunks, generated architecture chunks and spline meshes
- *   (their surface mark), each in one of the decal's layers. A chunk
- *   re-meshed, an architecture object made again, a model reimported come
- *   and go as surfaces, and every decal whose box their bounds meet is looked
- *   at again. Terrain is not a receiver: its levels of detail change the
- *   surface with distance (it takes projected decals).
+ *   mark) and spline meshes (their surface mark), each in one of the decal's
+ *   layers. A spline re-meshed or a model reimported comes and goes as
+ *   surfaces, and every decal whose box their bounds meet is looked at
+ *   again.
  * - **Cached by its inputs.** A clip's key hashes the projector, each
  *   receiver's geometry and its place relative to the decal's frame, and the
  *   clipper's version (`decal-clip-cache.ts`). Made meshes are kept by key in
- *   memory (a cache's bound, {@link CLIPPED_DECAL_CACHE_BYTES}) and, given a
- *   store, in an exported game's IndexedDB across visits, as generated
- *   architecture's chunks are: an unchanged key costs a lookup, not a clip.
- * - **On the generator's workers.** Each clip is a job for generated
- *   architecture's workers (`decal-clip-worker.ts`), which keep the
- *   receivers' arrays by hash so a big model crosses once; the page clips
+ *   memory (a cache's bound, {@link CLIPPED_DECAL_CACHE_BYTES}): an unchanged
+ *   key costs a lookup, not a clip.
+ * - **On workers.** Each clip is a job for the clip workers
+ *   (`decal-clip-workers.ts`, answered by `decal-clip-worker.ts`), which keep
+ *   the receivers' arrays by hash so a big model crosses once; the page clips
  *   itself when there are none.
  * - **Static ones merge.** The mesh carries the batch mark and, for a static
  *   entity, its scene's static scope, so the static merger draws a cell's
@@ -50,7 +47,7 @@
  */
 import * as THREE from 'three';
 import { frameSliceMs } from '@thirdlight/shared';
-import { DECAL_LAYERS_ALL, decalClipGeometryHash, decalClipKey, decalClipMeshBytes, decodeDecalClipMesh, encodeDecalClipMesh, sortDecalClipReceivers, type DecalClipMesh, type DecalClipProjector } from '@thirdlight/project-model';
+import { DECAL_LAYERS_ALL, decalClipGeometryHash, decalClipKey, decalClipMeshBytes, sortDecalClipReceivers, type DecalClipMesh, type DecalClipProjector } from '@thirdlight/project-model';
 
 import { BATCH_KEY } from './batching';
 import { answerDecalClipJob, type DecalClipJobReply, type DecalClipJobRequest, type DecalClipReceiverData } from './decal-clip-worker';
@@ -88,8 +85,6 @@ export const CLIPPED_DECAL_MOVING_MS = 1000;
  * take longer (a slow device, thousands of them) shows its first frame and draws the rest as they come.
  */
 export const CLIPPED_DECAL_START_HOLD_MS = 5000;
-/** The key prefix of clipped meshes in the store (it is shared with generated architecture's chunks). */
-export const CLIPPED_DECAL_STORE_PREFIX = 'decal-clip:';
 /** Performance marks: each decal drawn after a change (detail {decal, ms, where}) and every decal drawn (detail {ms, decals}). */
 export const CLIPPED_DECAL_MARK = 'tl:decal:clip';
 export const CLIPPED_DECALS_READY_MARK = 'tl:decal:clip-ready';
@@ -102,13 +97,7 @@ const GRID_CELL = 8;
 /** A box over more cells than this is kept apart and tested always (a long wall, a big model). */
 const GRID_CELLS_MAX = 512;
 
-/** Made meshes kept across visits (an exported game's IndexedDB), by key. */
-export interface ClippedDecalStore {
-  get(key: string): Promise<Uint8Array | null>;
-  put(key: string, bytes: Uint8Array): void;
-}
-
-/** The generator's workers as the clips use them (architecture-view.ts `sideWorker`/`postSide`/`onSideJobs`). */
+/** The workers as the clips use them (`decal-clip-workers.ts`). */
 export interface ClippedDecalWorkers {
   sideWorker(): number | 'page' | null;
   postSide(worker: number, message: unknown, transfer?: readonly ArrayBuffer[]): void;
@@ -121,10 +110,9 @@ export interface ClippedDecalsDeps {
   /** Put the decal material on a clipped mesh (the undo; null: no such material). */
   dress(mesh: THREE.Mesh, materialId: string): (() => void) | null;
   workers: ClippedDecalWorkers | null;
-  store?: ClippedDecalStore | null;
   /** Something new to draw. */
   changed(): void;
-  /** Every surface the adapter was making is made (models settled, no block chunk or generated mesh in flight). */
+  /** Every surface the adapter was making is made (models settled, no generated mesh in flight). */
   surfacesIn?(): boolean;
 }
 
@@ -138,8 +126,8 @@ export interface ClippedDecalsDiagnostics {
   /** Their meshes' triangles, and the surfaces they may be cut from. */
   readonly triangles: number;
   readonly surfaces: number;
-  /** Meshes made, by where: clipped on a worker or the page, found in memory or the store. */
-  readonly made: { worker: number; page: number; memory: number; store: number };
+  /** Meshes made, by where: clipped on a worker or the page, or found in memory. */
+  readonly made: { worker: number; page: number; memory: number };
   /** Clip time per decal (ms) on the workers and the page: mean and worst. */
   readonly workerMs: { mean: number; max: number };
   readonly pageMs: { mean: number; max: number };
@@ -379,7 +367,7 @@ export class ClippedDecals implements SurfaceListener {
   private readonly noWait = new Set<string>();
   private readonly cache = new Map<string, { mesh: DecalClipMesh; bytes: number }>();
   private cacheBytes = 0;
-  /** Keys waiting for a job, being made (on a worker or read from the store), and the jobs on workers. */
+  /** Keys waiting for a job, being made (on a worker or the page), and the jobs on workers. */
   private queue: Job[] = [];
   private readonly making = new Set<string>();
   private readonly jobs = new Map<number, { job: Job; worker: number }>();
@@ -387,7 +375,7 @@ export class ClippedDecals implements SurfaceListener {
   /** Per worker: the geometries it holds (hash → bytes, oldest first) and their total. */
   private readonly held: { geometries: Map<string, number>; bytes: number }[] = [];
   private readonly pageHeld = new Map<string, DecalClipReceiverData>();
-  private readonly made = { worker: 0, page: 0, memory: 0, store: 0 };
+  private readonly made = { worker: 0, page: 0, memory: 0 };
   private readonly ms = { worker: [0, 0, 0], page: [0, 0, 0] };
   private readonly problems = new Set<string>();
   private frameNo = 0;
@@ -769,23 +757,7 @@ export class ClippedDecals implements SurfaceListener {
     }
     if (this.making.has(key)) return;
     this.making.add(key);
-    const job: Job = { key, projector, receivers };
-    const store = this.deps.store ?? null;
-    if (store === null) {
-      this.queue.push(job);
-      return;
-    }
-    void store.get(CLIPPED_DECAL_STORE_PREFIX + key).then(
-      (bytes) => {
-        const mesh = bytes === null ? null : decodeDecalClipMesh(bytes);
-        if (mesh === null || this.disposed) {
-          if (!this.disposed) this.queue.push(job);
-          return;
-        }
-        this.arrived(key, mesh, 'store', 0);
-      },
-      () => this.queue.push(job),
-    );
+    this.queue.push({ key, projector, receivers });
   }
 
   /** Jobs to free workers (or made on the page when there are none, within the frame's budget). */
@@ -895,17 +867,14 @@ export class ClippedDecals implements SurfaceListener {
     for (const rec of this.decals.values()) if (rec.key === key) this.show(rec, null, key, 'page');
   }
 
-  /** A made mesh: kept by its key, written to the store when it was clipped here, and shown on the decals that want it. */
-  private arrived(key: string, mesh: DecalClipMesh, where: 'worker' | 'page' | 'store', ms: number): void {
+  /** A made mesh: kept by its key and shown on the decals that want it. */
+  private arrived(key: string, mesh: DecalClipMesh, where: 'worker' | 'page', ms: number): void {
     this.making.delete(key);
     this.made[where] += 1;
-    if (where !== 'store') {
-      const t = this.ms[where];
-      t[0] = t[0]! + 1;
-      t[1] = t[1]! + ms;
-      t[2] = Math.max(t[2]!, ms);
-      this.deps.store?.put(CLIPPED_DECAL_STORE_PREFIX + key, encodeDecalClipMesh(mesh));
-    }
+    const t = this.ms[where];
+    t[0] = t[0]! + 1;
+    t[1] = t[1]! + ms;
+    t[2] = Math.max(t[2]!, ms);
     this.remember(key, mesh);
     for (const rec of this.decals.values()) if (rec.key === key && rec.shown !== key) this.show(rec, mesh, key, where);
     this.settle(performance.now());
@@ -934,7 +903,7 @@ export class ClippedDecals implements SurfaceListener {
   }
 
   /** Draw `m` (null: nothing) as the decal's mesh, in place of what it drew. */
-  private show(rec: DecalRec, m: DecalClipMesh | null, key: string, where: 'worker' | 'page' | 'memory' | 'store'): void {
+  private show(rec: DecalRec, m: DecalClipMesh | null, key: string, where: 'worker' | 'page' | 'memory'): void {
     const node = this.deps.node(rec.id);
     this.dropMesh(rec);
     rec.shown = key;

@@ -266,7 +266,7 @@ export class SceneSource implements SceneRuntime {
   private docOf(e: ProjectedEntity, t: Trs): Doc {
     const components: Record<string, unknown> = { ...e.components, transform: { position: [...t.position], rotation: [...t.rotation], scale: [...t.scale] } };
     if (e.kind === 'folder') delete components['folder'];
-    // The block tools hand the adapter's block view the layer's cells themselves.
+    // A block layer is a retired format kept as stored: the adapter draws nothing of it.
     delete components['blockLayer'];
     if (this.rig) delete components['light'];
     const inst = components['instances'] as { chunkSize?: number } | undefined;

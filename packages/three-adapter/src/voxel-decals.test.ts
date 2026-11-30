@@ -151,7 +151,6 @@ describe('clipped decals on a voxel world', () => {
         return null;
       },
       workers: null,
-      store: null,
       changed: () => undefined,
     });
     graph.onSurfaces(clipped);

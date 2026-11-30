@@ -124,7 +124,7 @@ export function createAdapterLevel(d: AdapterLevelDeps): AdapterLevel {
   graph.setMembership(bothMemberships(movers, bothMemberships(batcher, d.viewCull)));
   // Clipped decals: cut from the surfaces the graph holds, on workers of their own (the page clips without them).
   const clipWorkers = new DecalClipWorkers(opts.meshWorkerUrl !== undefined ? () => createBrowserMeshWorker(opts.meshWorkerUrl!, 'thirdlight-decals') : undefined);
-  const clipped = opts.clippedDecals !== false ? new ClippedDecals({ node: (id) => graph.nodeFor(id) ?? null, dress: (mesh, id) => materialLibrary?.apply(mesh, { '*': id }, null) ?? null, workers: clipWorkers, store: null, changed, surfacesIn: () => d.startModelsIn() && !splines.making() }) : null;
+  const clipped = opts.clippedDecals !== false ? new ClippedDecals({ node: (id) => graph.nodeFor(id) ?? null, dress: (mesh, id) => materialLibrary?.apply(mesh, { '*': id }, null) ?? null, workers: clipWorkers, changed, surfacesIn: () => d.startModelsIn() && !splines.making() }) : null;
   graph.onSurfaces(clipped);
   // A measurement reads their diagnostics from the scene (as the projected decals').
   if (clipped !== null) scene.userData[CLIPPED_DECALS_KEY] = { diagnostics: () => clipped.diagnostics() };

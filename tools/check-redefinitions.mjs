@@ -244,7 +244,7 @@ export const OWNED_FAMILIES = Object.freeze([
  * generator's meshes and colliders with the room drawing that lays them out on
  * a block layer, and their specs): their files keep their copies until they
  * are deleted, so their entries are marked rather than moved. The files
- * themselves are listed in tools/retiring-files.json. Scatter, paint, trim
+ * themselves were listed in archive/tools-retired-48/retiring-files.json. Scatter, paint, trim
  * sheets, voxel kits, spline meshes and the gameplay building blocks
  * (`blocks.ts`: movers, triggers, switches) are kept, so they are not marked.
  */

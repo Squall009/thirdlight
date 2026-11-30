@@ -7,9 +7,8 @@
  * surface code can work out, made on a worker (`cover-worker.ts`).
  *
  * Meshes carry cover rules too: a model object's faces that look up
- * (`cover-models.ts`, read once the object settles) and generated
- * architecture's floors (its view hands them over when it expands). Their
- * triangles go to the worker, which bakes their point sets per square
+ * (`cover-models.ts`, read once the object settles). Their triangles go to
+ * the worker, which bakes their point sets per square
  * ({@link MESH_COVER_CHUNK_METRES}).
  */
 import type * as THREE from 'three';
@@ -61,9 +60,8 @@ interface HeldMesh {
   readonly triangles: Float32Array;
 }
 
-/** The suffixes of an object's mesh sources: its model's faces and its architecture's floors (one object may have both). */
+/** The suffix of an object's mesh source (its model's faces), apart from the object's own id. */
 const MODEL_MESH = '|model';
-const ARCHITECTURE_MESH = '|architecture';
 
 export class CoverView {
   private port: MeshWorkerPort | null | undefined = undefined;
@@ -102,11 +100,6 @@ export class CoverView {
   /** Object `id`'s model and its cover rules (null: it has none, or was let go). */
   setModel(id: string, model: CoverModelLike | null): void {
     this.models?.set(id, model);
-  }
-
-  /** Object `id`'s architecture floors (object frame, 9 floats a triangle) at `origin` and its cover rules (null: none). */
-  setArchitecture(id: string, rules: readonly ScatterRule[] | undefined, origin: readonly number[], floors: Float32Array | null): void {
-    this.setMesh(`${id}${ARCHITECTURE_MESH}`, id, rules ?? [], origin, floors);
   }
 
   /** A mesh source's faces, rules and place; the same values change nothing, new ones make every set again. */

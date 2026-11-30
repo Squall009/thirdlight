@@ -1,7 +1,7 @@
 /**
  * Clipped decals in the adapter: which surfaces a box is cut from, when a
  * decal is clipped again and when its key holds, the caches (memory, the
- * store, the workers' held receivers), how the meshes merge and sort, and
+ * workers' held receivers), how the meshes merge and sort, and
  * what the decal material builds with and without the fade stream.
  */
 import * as THREE from 'three';
@@ -11,7 +11,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { bakedDecalMaterialName, clipDecal, decalClipGlb } from '@thirdlight/project-model';
 
 import { BATCH_KEY, createAutoBatcher } from './batching';
-import { CLIPPED_DECAL_EMPTY_WAIT_MS, CLIPPED_DECAL_KEY, CLIPPED_DECAL_SETTLE_MS, ClippedDecals, CLIPPED_DECAL_STORE_PREFIX, isDecalSurface, type ClippedDecalStore, type ClippedDecalWorkers } from './clipped-decals';
+import { CLIPPED_DECAL_EMPTY_WAIT_MS, CLIPPED_DECAL_KEY, CLIPPED_DECAL_SETTLE_MS, ClippedDecals, isDecalSurface, type ClippedDecalWorkers } from './clipped-decals';
 import { answerDecalClipJob, type DecalClipJobRequest, type DecalClipReceiverData } from './decal-clip-worker';
 import { DECAL_FADE_ATTRIBUTE } from './decal-material';
 import { digestOf } from './material-graph';
@@ -51,7 +51,7 @@ interface Rig {
   decal(id: string, at: number[], decal: Record<string, unknown>, opts?: { rotation?: number[]; parent?: string; scope?: string | null }): void;
 }
 
-function rig(opts: { workers?: ClippedDecalWorkers | null; store?: ClippedDecalStore | null; surfacesIn?: () => boolean } = {}): Rig {
+function rig(opts: { workers?: ClippedDecalWorkers | null; surfacesIn?: () => boolean } = {}): Rig {
   const scene = new THREE.Scene();
   const graph = new RenderGraph(scene, () => false);
   const materials = new Map<string, THREE.Material>([['mark', decalMaterial(2)]]);
@@ -65,7 +65,6 @@ function rig(opts: { workers?: ClippedDecalWorkers | null; store?: ClippedDecalS
       return () => void (mesh.material = before);
     },
     workers: opts.workers ?? null,
-    store: opts.store ?? null,
     changed: () => undefined,
     ...(opts.surfacesIn !== undefined ? { surfacesIn: opts.surfacesIn } : {}),
   });
@@ -112,7 +111,7 @@ describe('clipped decals', () => {
     // A clipped mesh is never a surface (no decal clips another).
     expect(isDecalSurface(mesh)).toBe(false);
     const d = r.clipped.diagnostics();
-    expect(d).toMatchObject({ decals: 1, drawn: 1, pending: 0, made: { page: 1, worker: 0, memory: 0, store: 0 } });
+    expect(d).toMatchObject({ decals: 1, drawn: 1, pending: 0, made: { page: 1, worker: 0, memory: 0 } });
     expect(d.readyMs).not.toBeNull();
   });
 
@@ -291,31 +290,6 @@ describe('clipped decals', () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it('an exported game finds its clips in the store on a second visit', async () => {
-    const kept = new Map<string, Uint8Array>();
-    const store: ClippedDecalStore = { get: async (k) => kept.get(k) ?? null, put: (k, b) => void kept.set(k, b) };
-    const visit = async (): Promise<Rig> => {
-      const r = rig({ store });
-      r.graph.listStatic(floor(8, 0));
-      r.decal('d1', [0.3, 0, 0.2], {});
-      r.frame();
-      r.frame();
-      for (let i = 0; i < 4; i++) {
-        await settle();
-        r.frame();
-      }
-      return r;
-    };
-    const first = await visit();
-    expect(first.clipped.diagnostics().made).toMatchObject({ page: 1, store: 0 });
-    expect([...kept.keys()].every((k) => k.startsWith(CLIPPED_DECAL_STORE_PREFIX))).toBe(true);
-    const second = await visit();
-    expect(second.clipped.diagnostics().made).toMatchObject({ page: 0, store: 1 });
-    const a = first.clipped.meshOf('d1')!.geometry.getAttribute('position').array;
-    const b = second.clipped.meshOf('d1')!.geometry.getAttribute('position').array;
-    expect(Array.from(b)).toEqual(Array.from(a));
   });
 
   it('on workers, a receiver\'s arrays cross once and the worker forgets them only when told', async () => {
