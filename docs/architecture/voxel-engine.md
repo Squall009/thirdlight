@@ -204,7 +204,8 @@ page in the same commit.
   in the backend, per project); a stroke's undo and redo write back the records its world's undo store keeps
   (redo exact, the same byte budget); a stroke whose world dropped it is skipped and named. Voxels written from a
   record follow the scene edit or the stroke that changes what they depend on, in the same undo step: a water
-  body's liquid (F6), then a fog body's gas (G8, 47b.13: the open cells in a box at a density thinned toward its
+  body's liquid (F6) with its wet bank (49a.3: the solid cells over its shore, 7 at the waterline fading over a metre,
+  dried where a moved, lowered or deleted body no longer reaches; render spec §1 *Wet banks*), then a fog body's gas (G8, 47b.13: the open cells in a box at a density thinned toward its
   sides and top; §6 row 5).
 - **Structure grids**: a world may hold structure grids beside the world grid (manifest format 3: `grids`, each
   grid's region files in `grid-<id>/`, ids 1 to `VOXEL_GRID_ID_MAX` = 2³² − 1, the region header's u32), each the same 0.5 m cells in a frame of its own, placed by a position and a
@@ -316,9 +317,9 @@ page in the same commit.
 
 - **Liquid** (47a.9, the plain look; 49 replaces it): inside the detail ring each chunk's liquid part (49a.2: its
   derive sections' liquid tops, the bottoms seen from below and the sides only where the liquid pours or steps down,
-  exact to the fill level, each quad with four vertices' depth to the bed, distance to the shore and flow (0 until
-  the flow function), capped at the derive's 3-cell pad, and the liquid's runs for the eye test; `derived-liquid.ts`,
-  render spec §1 *The liquid part*) is one more mesh of the chunk's draw (`voxel-liquid-draw.ts`, which reads the
+  exact to the fill level, each quad with four vertices' depth to the bed, distance to the shore and flow, capped at
+  the derive's 3-cell pad, and the liquid's runs for the eye test; `derived-liquid.ts`, render spec §1 *The liquid
+  part*) is one more mesh of the chunk's draw (`voxel-liquid-draw.ts`, which reads the
   quads alone): the material's
   colour (table colour times its texture set's mean, as the far field reads it), opaque, lit as any voxel surface
   (sun and its maps, lamps, the light volume's read), receiving shadows and casting none; replaced alone when only
@@ -339,6 +340,17 @@ page in the same commit.
   composed in its voxel workers by the sea job, `SEA_COMPOSE_JOB`, from the shipped mask: its simulation thread
   decodes no zstd frame; the sea is the one its `voxelWorld` component sets, passed to the ports' `open`) compose it,
   one composition (`composeSeaColumn`).
+  **Flow** (49a.3, `@thirdlight/voxel` `water/flow.ts`; render spec §1 *Flow*): one function of the cells and the
+  world's flow records (its scenes' flow guides, a spline's `flow` section or a river spline's, and each liquid's
+  `flow.speedScale`: project-model `flowFieldOf`, made alike by the Scene view's page, the runtime from the shipped
+  scene and materials, and tests). Guides move the fluid along their curve, a surface that is not level flows
+  downhill, a side where it pours falls; a still body reads exactly 0. The liquid part's vertices carry it (the
+  records reach a derive job cut to the guides' segments that reach its chunk, `StreamFlow`, beside the piece
+  table; a changed guide derives again only the liquid part of the chunks its band reaches); the runtime's world
+  host answers it at a point (`flowAt`, what `ctx.water` will call) and its fall points over a box (`fallsIn`, what
+  mist and sound will place from), byte for byte as the vertices. Nothing draws it yet (the fluid shader reads it).
+  A river spline's writer (version 2) wets its banks too; the shared course arithmetic (nearest segment, tangent)
+  is `structures/course.ts`, the writer's and the guides' one.
 - **Gas** (47b.7, the plain look of fog; 51 replaces it): inside the detail ring each chunk's gas part (its derive
   sections' gas faces against open space, whole cell faces merged into quads with their material and two densities,
   the face's own cell's and the cell's behind it; and the sections' gas as runs up their columns; `derived-gas.ts`,

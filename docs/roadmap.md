@@ -248,6 +248,10 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   grids and now keys on grids and sea; a structure moved or regenerated that flips the sea is built by the far
   rebuild but not named on the feed; the editor's page shows a moved sea only once the far route answers after the
   change (the gathered rebuild).
+- From 49a.3: every loaded world reads every loaded scene's flow guides (a guide is not kept to its scene's world);
+  a structure grid's liquid flows by its slope and falls only (its streams get no guides); a river's bank and a
+  water body's bank on one cell: the later write's wetness stands, and the river's next rewrite leaves that cell alone
+  and reports it; a bank fades with height only (a wide beach is wet a cell deep).
 - From 48.6: the editor's instance brush onto a voxel world's ground (it lands only on objects with a collider);
   the decal-clip mesh encode and decode in project-model, used only by their test (or used again if a decal store
   comes back);

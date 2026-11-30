@@ -190,7 +190,7 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 | 49a.0 | done 2026-11-30: three.js 0.187.0 is the newest. D855 fixed (free ids skip ids world cells hold; 98f1d304). Water id 5 recorded (`voxel-water`) on the bench and staging. Water cameras L29–L36 and E16 (bench-water.ts) and their baseline taken and read; D900 opened (black sky at the west edge). Check green. Results §9 |
 | 49a.1 | done 2026-11-30: W1 fluid block, W2 fluid node (zeros), W3/W3b sea and water table, W4 flow guides, W5 records shipped (water body, river kind and flow), W7 far format 4 (liquid channel) and the sea mask's bytes, stroke command v5 (water-table preview); specs and reference. Over HTTP: set, read back, refused, old records byte for byte, export. Results §9 |
 | 49a.2 | done 2026-11-30: liquid part (derived v38: tops, sides where it pours, bottoms, vertex depth and shore, runs); the sea (W3): mask flooded and rebuilt with the ground, composed by the far build, the page and exports (a worker job); a sea set again builds only its columns' chunks, named on the feed with a breach's; `BENCH_SEA`. Over HTTP and an export. Pictures: the sea in L35. §9 |
-| 49a.3 | not started |
+| 49a.3 | done 2026-11-30: flow (voxel `water/flow.ts`): guides along their curve, a moving surface downhill, falls out and down, still 0; per vertex (derived v39), at a point and over a box (host `flowAt`, `fallsIn`), equal in workers, page and host; guides from scenes and materials, cut per chunk. Wet banks by bodies and rivers (7 to 1 over 1 m), undo exact. Results §9 |
 | 49a.4 | not started |
 | 49a.5 | not started |
 | 49a.6 | not started |
@@ -324,6 +324,30 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
      component (no field stored: the ports' call gains an argument).
   7. **A sea set again moves the world's revision** with no cell written (`seaChanged`), so an open view applies its
      chunks in place as the next revision; the scene's undo sets it back the same way.
+
+- **2026-11-30 — 49a.3, defaults chosen, owner to confirm**:
+  1. **The flow's numbers** (`water/flow.ts`, each defined once there): a guide moves the fluid within 4 m above or
+     below its curve (`FLOW_GUIDE_DEPTH_M`), its weight 1 inside its half width and fading linearly over its falloff;
+     overlapping guides add; a surface's slope flows 4 m/s for a slope of one (`FLOW_SLOPE_MS`), only for the share no
+     guide covers; a fall leaves its lip at 0.5 m/s out and down (`FALL_LIP_MS`) and gathers speed as a free fall;
+     a fall point's height is looked for 64 cells (32 m) down. The liquid's `flow.speedScale` scales all of it.
+  2. **A river spline is a guide by default** (no `flow` section: speed 1 m/s, the spline's width, falloff 4 m), so
+     rivers written before 49a.1's `flow: {}` flow too.
+  3. **Where flow is said**: a top's or bottom's corner carries the surface's flow (y 0); a side the fall's; a point
+     reads its surface cell's four corners blended (`liquidFlowAt`), so it equals the drawn vertices. Fall points are
+     answered over a box from the cells (`fallPointsIn`, the host's `fallsIn`), not stored in the liquid part: a run
+     of surface cells along one side, in one row and material, whose neighbour's column has no ground as high.
+  4. **The records' way to a derive** is the piece table's: the streamer holds the world's field (`StreamFlow`) and
+     hands each job the guides' segments that reach its chunk (within half width and falloff); a guide's change
+     derives again the liquid part of the resident chunks holding liquid within its band, a liquid's scale those
+     holding it. The runtime gives every loaded world the loaded scenes' guides; the Scene view's page sends the open
+     scenes' guides to its worker. Derived v39 (the layout is v38's).
+  5. **The bank's band**: a cell whose floor stands h metres over the waterline takes wetness 7 − round(6h) under
+     1 m (`bankWetness`: 7, 7, 4 up a wall whose waterline lies on a cell face); a body's bank is the ground beside
+     its surface row's cells four ways, written in the body's step and dried where it no longer reaches; it takes
+     the bank's wetness over any painted there. A river's (spline writer v2) is every column within a cell past its
+     half width, from the course's height up. The shared course arithmetic of the writer and the guides moved to
+     `structures/course.ts`.
 
 ## 9. Results
 
@@ -507,6 +531,42 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 - **Not built**: a structure's move or regenerate that flips the sea is built by the far rebuild but not named on
   the feed (only strokes and sea edits are); the page's re-read of a media chunk waits for the far route's answer
   (the gathered rebuild) before it shows the moved sea.
+
+### 49a.3
+
+- **Built** (557cab2a, 1dffd442): `@thirdlight/voxel` `water/flow.ts` (the flow function: `cornerFlow`, `fallFlow`,
+  `liquidFlowAt`, `fallPointsIn`, `flowFieldNear`), `liquid-kind.ts` (the cell reading the liquid part and the flow
+  share), `structures/course.ts` (the spline writer's nearest-segment arithmetic, now the guides' too),
+  `stream-flow.ts` (`StreamFlow`, `residentFlowCells`); the liquid part's vertices carry it (derived v39); derive
+  jobs take `flow` (DeriveInput) beside `pieces`; project-model `fluid-flow.ts` (`flowFieldOf`: a scene's guides and
+  the liquids' scales); the runtime's `VoxelWorlds` feeds every world the loaded scenes' guides, `VoxelWorldHost`
+  `setFlow`, `flowAt`, `fallsIn` (what 49a.6's `ctx.water` calls; not built here); the Scene view's page sends the
+  field (`flow` message) to its worker. Wet banks: `water/bank.ts` (`bankWetness`, `bodyBank`, `bankWrites`), the
+  backend's bodies (`voxel-water.ts`: whole, local follow, delete) and the spline writer (v2) write them.
+- **Tests and what each does with the feature broken** (each break made once, then put back; log
+  `~/.cache/thirdlight-phase49/work/49a.3/broken.log`): `tools/voxel-bench/fluid-flow.test.ts` (5 tests, 25 s): a
+  river written by the spline writer on the town flows within 5° of its curve's own tangent (read from project-model's
+  curve, not the guide's segments) at the guide's speed at 6,558 vertices inside its band; the river's bank on the
+  town (221 cells) wet by height; the town's ponds unguided read exactly 0 at every vertex, and a guide laid over one
+  gives [8, 0, 0] inside its band (320), between 0 and 8 in its falloff (120) and 0 past it (392); a fall cut into the
+  cliff world's face gives one point at the lip (4 m wide, 19.5 m high, its foot's speed) and its 16 face quads flow
+  out and down; 1,398 top cells (1,024 moving) answered alike by the liquid part derived in real `worker_threads`
+  workers, the point form over the cells on the test's thread and the runtime host's `flowAt` (the guide narrower
+  than its river, so liquid lies in its falloff). Broken: the guide's tangent reversed, the river and the pond tests
+  fail; a shore read as a surface a row up, the same two fail (the ponds read non-zero); the fall's foot looked for
+  only 3 cells down, the fall test fails; the worker's cut without the falloff, the equality test fails (first with
+  a guide as wide as its river it passed: no liquid in the falloff, so the guide was narrowed); a river writing no
+  bank, the bank test fails. `tests/integration/voxel-world/voxel-water.test.ts` (real backend over HTTP): a body
+  made writes its bank (480 cells, 7, 7, 4 up each wall) in its step, undo and redo byte for byte; a bank dug back
+  moves it (42 cells); a level raised moves it up and lowered back; a body deleted dries every bank cell, undo and
+  redo exact. Broken (no drying), the level and delete tests fail.
+- **Tests changed**: `liquid-derive.test.ts`'s reference reads each vertex's flow as the flow function reads the
+  whole store (it asserted 0); `voxel-water.test.ts` (parts liquid and shader, the bank written, the step's box and
+  count with its bank); `voxel-splines.test.ts` (a river into a lake: the lake's step now writes its bank round the
+  mouth, `writeWater` after `writeSplines`). None archived.
+- **Stored beyond W1–W7 and W3b**: none (wetness is stored already; the flow is derived). No D-row opened or closed.
+- **Not built (by the contract's split)**: the settle's wet writes are 49a.4's (`bankWetness` is the rule, `bankWrites`
+  the drying form); `ctx.water` is 49a.6's (`VoxelWorldHost.flowAt` answers it); nothing draws flow before 49b.0.
 
 ## 10. Questions (at most five; each default stands if not answered)
 

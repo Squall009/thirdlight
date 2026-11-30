@@ -129,13 +129,41 @@ tops and bottoms, z, y for x sides, x, y for z sides), 6 bytes each: **depth** (
 first closed cell under it, capped at 45 = 1.5 m; a top's or bottom's corner the rounded mean of the columns meeting
 there that show that face, a side's its own column's), **shore** (u8, sixteenths of a cell: the distance from the
 corner to the nearest cell of its row that is not liquid, 0 on the waterline, capped at 48 = 1.5 m) and **flow**
-(x, y, z i8, eighths of a metre a second: 0 until the flow function fills it; still water is the true answer for a
-world without flow guides or a moving surface). The caps are the derive's own pad (3 cells, the world rules' job
+(x, y, z i8, eighths of a metre a second, the flow function's answer at the vertex, derived v39: below). The caps are the derive's own pad (3 cells, the world rules' job
 radius), so a value never depends on which chunks are resident and a ground edit's reach derives it again; 8 m
 (the surface fields' cap) would need a 16-cell apron on every derive. Tops and bottoms merge into rectangles only
 where every cell's four corners carry one value (a lake's middle); otherwise a quad is a cell. The liquid's **runs**
 (the media's run: x, z, rows, material, its value the top cell's fill) say where a point is under a liquid's
 surface: `liquidEyeAt`, the eye-in-liquid test underwater drawing reads.
+
+**Flow (49a.3; derived v39, never stored; default chosen, owner to confirm)** (`@thirdlight/voxel` `water/flow.ts`):
+one function of the cells and the world's flow records, answered per vertex by the liquid part (in a worker's
+derive), at a point (`liquidFlowAt`: the surface over the point, its cell's four corners blended) and over a box
+(`fallPointsIn`) on the page and the simulation thread, byte for byte alike. A top's or bottom's corner flows by the
+**flow guides** (a spline's `flow` section, a river spline's by default: along the curve, first point to last, at
+its speed within its half width, blending out linearly over its falloff, within 4 m above or below the curve;
+overlapping guides add), then by the **slope** for the share no guide covers (the four cells meeting at the corner,
+each column's surface looked for a row up or down, the mean difference of whole fill steps across x and z: 4 m/s for
+a slope of one, downhill; a level surface reads exactly 0). A side (where the liquid pours, or steps down to a lower
+liquid) is a **fall**: out over the lip at 0.5 m/s and down at √(0.5² + 2·9.81·d), d its drop under the side's top. A
+**fall point** is a run of surface cells along one side, in one row and material, beside an open cell whose column's
+first ground lies lower than its own (looked for 64 cells down): its lip's middle at the surface, its width, its mean
+height to the foot (the first cell under it that is not open) and the speed there. Every speed is scaled by the
+liquid's `flow.speedScale` (W1). The world's records reach a derive job cut to the guides' segments that reach its
+chunk (within half width and falloff), which answer every place there as the whole field does; a guide added, moved
+or taken away derives again the liquid part of the resident chunks holding liquid within its band (any height), a
+liquid's scale changed those holding it. Flow is not drawn in the plain look (the fluid shader reads it).
+
+**Wet banks (49a.3; no format change: wetness is stored already; default chosen, owner to confirm)**
+(`water/bank.ts`): what writes a liquid writes the solid cells over its shore wet, most where the waterline crosses
+or meets a cell and fading up the bank: a cell whose floor stands h metres over the waterline takes 7 − round(6h)
+for h under 1 m (7, then 7, 4 for a waterline on a cell face; dry from a metre up). A water body's bank: the cells of
+ground (not air, a medium, a gas or a prop) beside its surface row's cells four ways, from that row up, written in the
+same step as its liquid, a function of what the body owns: a bank it no longer has (moved, lowered, shrunk, deleted)
+is written dry, so undo and redo restore both byte for byte; a bank's cell takes the bank's wetness over any painted
+there. A river's (spline writer v2): every column within a cell past its half width, its solid cells from the course's
+height up, as written (after its shoulder), so a river moved or deleted takes its bank back with the cells it
+replaced. A wetness-only change feeds the shader data alone. The run-time settle's banks are 49a.4's (`bankWetness` is the rule to use).
 
 **The dressing asset, format 1 (47b.8, G5)** (`content.dressings`, project-model `dressing.ts`; a project resource
 of kind `dressing`, each its own file `<name>.dressing.json`, `assets/dressings/` by default; set and deleted by
