@@ -189,7 +189,7 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 |---|---|
 | 49a.0 | done 2026-11-30: three.js 0.187.0 is the newest. D855 fixed (free ids skip ids world cells hold; 98f1d304). Water id 5 recorded (`voxel-water`) on the bench and staging. Water cameras L29–L36 and E16 (bench-water.ts) and their baseline taken and read; D900 opened (black sky at the west edge). Check green. Results §9 |
 | 49a.1 | done 2026-11-30: W1 fluid block, W2 fluid node (zeros), W3/W3b sea and water table, W4 flow guides, W5 records shipped (water body, river kind and flow), W7 far format 4 (liquid channel) and the sea mask's bytes, stroke command v5 (water-table preview); specs and reference. Over HTTP: set, read back, refused, old records byte for byte, export. Results §9 |
-| 49a.2 | in progress: liquid part (derived v38), sea flood, column rule as W3 (a sealed cave stays dry), `sea.bin` built before a whole far build and after edits (flipped columns rebuilt), the far build and the editor's page compose the sea, a scene sea edit rebuilds, `BENCH_SEA` on; over HTTP proven. Left: an export's runtime, pictures. §9 |
+| 49a.2 | done 2026-11-30: liquid part (derived v38: tops, sides where it pours, bottoms, vertex depth and shore, runs); the sea (W3): mask flooded and rebuilt with the ground, composed by the far build, the page and exports (a worker job); a sea set again builds only its columns' chunks, named on the feed with a breach's; `BENCH_SEA`. Over HTTP and an export. Pictures: the sea in L35. §9 |
 | 49a.3 | not started |
 | 49a.4 | not started |
 | 49a.5 | not started |
@@ -486,6 +486,22 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
   its region files hold none; without a sea named it opens dry (broken, no composition: air where the sea is). Run
   broken once each, then restored. `voxel-sea.test.ts` (workspace), `bench-water`, `voxel-fluid-formats`,
   `voxel-worlds`, `stream-core`, `voxel-play-edits` green with it.
+- **Pictures** (`~/.cache/thirdlight-phase49/work/49a.2/pictures/`, 10 of 10 in 289 s, against the 49a.0
+  baseline; staging's far cache was current at 709, then at 717 after a whole rebuild (D865: 2 revisions behind after
+  the wading screen's undos, each run); the first two runs took no water picture: the bench's sea query was refused,
+  fixed in d8b0954a). Sees / Wrong / Sure, all the plain liquid look:
+  - L35 sea's shore: **the sea now shows**: a pale blue flat sheet filling the valley's channel to its banks at the
+    sea's level, out toward the world's edge; the grass and dug banks round it as before. Wrong: one flat colour,
+    the sky black from the horizon up (D900). Sure: high.
+  - L36 sea from far: unchanged: the valley's grey channel dry from 660 m off. Wrong: no sea past the detail ring (the
+    far field draws no liquid before 49b.3's channel). Sure: high.
+  - L26 (the town's pond with reeds), L29 lake, L30 river, E16 wading: the same water, faces and shores; a lighter
+    blue than the baseline's; L29 now has the far hills behind the lake (the baseline's horizon was flat: its far
+    field was not drawn). No wall of water at any bank. Sure: high.
+  - L31 fall: the same narrow strip stepping down the face, its steps' sides where it pours. Wrong: reads as stairs
+    (the plain look). Sure: high.
+  - L32 under the lake, L33 waterline: unchanged (no surface seen from below or at its height before 49b.2). L34
+    lava at night: black, refused by the bench (no voxel surface in the frame), as the baseline. Sure: high.
 - **Not built**: a structure's move or regenerate that flips the sea is built by the far rebuild but not named on
   the feed (only strokes and sea edits are); the page's re-read of a media chunk waits for the far route's answer
   (the gathered rebuild) before it shows the moved sea.
