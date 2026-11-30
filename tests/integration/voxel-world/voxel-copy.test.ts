@@ -143,7 +143,8 @@ describe('copy through the commands', () => {
     const r = await copy({ min: [PIT, 2, -4], max: [PIT + 3, 7, 3], to: [PIT, -6, -4] });
     expect(r.status, JSON.stringify(r.json).slice(0, 400)).toBe(200);
     const water = r.json['water'] as { bodies: Array<{ entityId: string; status: string; written: number }> };
-    expect(water.bodies).toEqual([expect.objectContaining({ entityId: lake, status: 'filled', written: 4 * 8 * 4 })]);
+    // The bay's liquid and its new wet bank (the new wall, 8 cells, and the bay's sides past the old wall, 3 each, 3 rows).
+    expect(water.bodies).toEqual([expect.objectContaining({ entityId: lake, status: 'filled', written: 4 * 8 * 4 + (8 + 2 * 3) * 3 })]);
     const s = await onDisk();
     expect(valueRole(cell(s, PIT + 3, -3, 0))).toBe(VOXEL_ROLE.liquid);
     expect(cell(s, PIT + 3, -2, 0)).toBe(0);

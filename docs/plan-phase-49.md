@@ -578,6 +578,12 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
   - L31 fall: no change seen (342 scattered pixels). Wrong: reads as stairs (the plain look). Sure: high.
   - L35 sea's shore: no bank (the sea is composed, not a body: none is written); the changes are a pixel's line
     along the sea's and the hills' edges. Wrong: the sky black (D900). Sure: high.
+- **Check**: `tools/gate.sh check` 296 s RED (`gate-check-20261130-221335`: 952 of 955 unit files, boot 5 of 5):
+  `voxel-copy.test.ts` (a copy opening the bank counted the bay's liquid only: now with its new bank, 42 cells), and
+  two export tests (`frozen-engine`, `voxel-fluid-formats`) refused with "the configured exportRoot is not a
+  directory", as in 49a.1's first check; after the fix `check --failed` GREEN, 143 s (`gate-check-20261130-221903`:
+  the three files pass). The export refusal is not found (49a.1's note stands).
+- `voxel-copy.test.ts` changed too (the bay's bank in its count).
 - **Not built (by the contract's split)**: the settle's wet writes are 49a.4's (`bankWetness` is the rule, `bankWrites`
   the drying form); `ctx.water` is 49a.6's (`VoxelWorldHost.flowAt` answers it); nothing draws flow before 49b.0.
 
