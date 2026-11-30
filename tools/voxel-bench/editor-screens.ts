@@ -25,6 +25,7 @@
  * the page's `settle`, Play's streaming counts and light volume), never a fixed sleep; a screen that does not settle
  * within its timeout is saved but reported "did not settle: <what>".
  */
+import { cpSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
 import { chunkGrid, createWorldStore, VOXEL_ROLE, VOXEL_SIZE_M } from '@thirdlight/voxel';
@@ -659,11 +660,49 @@ async function starterScreen(browser: Browser, id: string, file: string): Promis
   }
 }
 
-/** The authoring screens on a fresh backend's yard (the 3D starter's screen on a backend of its own). */
+/** The project holding the retired level systems (tests/fixtures/retired-systems, made by the engine's own commands) and its id. */
+const RETIRED_FIXTURE = join(dirname(new URL(import.meta.url).pathname), '..', '..', 'tests', 'fixtures', 'retired-systems');
+const RETIRED_PROJECT = 'retired-0001';
+
+/**
+ * E15: a copy of the retired-systems fixture opened in the editor, the Problems tab showing its
+ * `retired-systems` lines. The copy replaces a fresh project of the same id while the backend is stopped, so the
+ * backend opens it as it would open a user's project.
+ */
+async function retiredScreen(browser: Browser, id: string, file: string): Promise<PictureResult> {
+  const be = await startBackend(RETIRED_PROJECT);
+  const context = await browser.newContext({ viewport: SCREEN_VIEWPORT, deviceScaleFactor: 1 });
+  try {
+    await be.halt();
+    rmSync(be.projectDir, { recursive: true, force: true });
+    cpSync(RETIRED_FIXTURE, be.projectDir, { recursive: true });
+    await be.restart();
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('console', (m) => void (m.type() === 'error' && errors.push(m.text().slice(0, 200))));
+    page.on('pageerror', (e) => void errors.push(e.message.slice(0, 200)));
+    const opened = await editorOpen(page, `${be.origin}/?project=${be.projectId}&renderer=webgpu#token=${be.token}`);
+    if (!opened.ok) throw new Error(`the editor did not open: ${opened.what}`);
+    await page.locator('.tl-dock--bottom > [role=tablist] [role=tab]', { hasText: 'Problems' }).click();
+    const lines = page.locator('.tl-dock--bottom').getByText('removed with the voxel world');
+    const w = await until(page, async () => ((await lines.count()) > 0 && (await lines.first().isVisible()) ? null : 'no retired-systems line in the Problems tab'), 30_000);
+    const problems = (await fetch(`${be.origin}/api/v1/projects/${be.projectId}/problems`, { headers: { authorization: `Bearer ${be.token}`, origin: be.origin } }).then((r) => r.json()).catch(() => null)) as { problems?: { source?: string; message?: string }[] } | null;
+    const retired = (problems?.problems ?? []).filter((p) => p.source === 'retired-systems').map((p) => String(p.message).slice(0, 120));
+    const hierarchy = await page.locator('.tl-hierarchy__list li').allTextContents().catch(() => [] as string[]);
+    const facts = { screen: 'retired', backend: 'fresh backend, a copy of tests/fixtures/retired-systems', viewport: SCREEN_VIEWPORT, consoleErrors: errors.slice(0, 5), hierarchy, retiredLines: retired.length, retired, linesShown: await lines.count() };
+    return await shoot(page, file, w, facts, id, 'the editor open on the fixture, the Problems tab showing its retired-systems lines');
+  } finally {
+    await context.close();
+    await be.stop();
+  }
+}
+
+/** The authoring screens on a fresh backend's yard (the 3D starter's and the retired fixture's screens on backends of their own). */
 export async function yardScreens(browser: Browser, want: readonly ScreenName[], idOf: (s: ScreenName) => string, files: (s: ScreenName) => string): Promise<Results> {
   const out: Results = new Map();
   if (want.includes('starter')) out.set('starter', await starterScreen(browser, idOf('starter'), files('starter')));
-  if (want.every((s) => s === 'starter')) return out;
+  if (want.includes('retired')) out.set('retired', await retiredScreen(browser, idOf('retired'), files('retired')));
+  if (want.every((s) => s === 'starter' || s === 'retired')) return out;
   const be = await startBackend('pictures-yard');
   try {
     const ids = await makeYard(be);

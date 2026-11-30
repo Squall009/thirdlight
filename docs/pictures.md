@@ -43,7 +43,7 @@ one line of what to look for.
   west, 45° down (past the detail reach: its cells in the stamp materials' colours). The run's JSON holds what each
   `createEntity` answered of its props (`benchCover.stand`) and the page's drawn and cut stamped models and plants
   (`stampedModels`, `plants`).
-- **E1–E14, editor screens**, 1600 × 900: the editor with a scene, structure mode, a water body, a spline road (a
+- **E1–E15, editor screens**, 1600 × 900: the editor with a scene, structure mode, a water body, a spline road (a
   fresh backend's made yard), the voxel world page and Play with the Profiler (staging's town), and the world mode
   (E7, on the yard: a hill raised, smoothed and painted there by the strokes the mode's brush sends, then one
   Add stroke dragged with the real pointer; the view before that drag is kept beside it in the raw folder as
@@ -87,7 +87,11 @@ one line of what to look for.
   in `editor-screens.ts`, on a fresh backend of its own: the project made from `templates/starter-3d` as the
   Projects page makes it, the editor opened on it, the player selected and framed, backed off six wheel steps, and
   the picture taken once the Meadow's cover has grown on the starter's grass and its world is settled; the facts
-  hold the Hierarchy's rows, the cover as drawn and the project's Problems). E7, E8, E9, E10 and E11 each open the editor anew (a browser context of their own), so each frames its view
+  hold the Hierarchy's rows, the cover as drawn and the project's Problems), and a project holding the removed level
+  systems (E15, `retiredScreen`, on a fresh backend of its own: a copy of `tests/fixtures/retired-systems` put in
+  place of a new project of the same id while the backend is stopped, the editor opened on it and the Problems tab
+  shown once a `retired-systems` line is in it; the facts hold the Hierarchy's rows and the project's
+  `retired-systems` lines). E7, E8, E9, E10 and E11 each open the editor anew (a browser context of their own), so each frames its view
   from the editor's opening view whichever screens were taken before it; E1–E4 share one page, each framed from
   the one before.
 
@@ -96,7 +100,7 @@ texture level loading and the light volume settled (world pictures); the Scene v
 with no frame wanted, the page's `settle`, or Play's counts still and the light volume settled (screens). A
 picture that does not settle in time is kept as `<id>-…-UNSETTLED.png` and listed "did not settle: <what>".
 
-Changing the list: add an entry (a new id, never a reused one), keep it about 30 pictures (the owner's default; 36 with 47b.7's two, 47b.9's two, 47b.10's one and 47b.13's one; 38 with 47p.5's two, 39 with 47p.8's E11, 40 with 47c.5's E12, 41 with 47c.7's E13, 42 with 48.5's E14),
+Changing the list: add an entry (a new id, never a reused one), keep it about 30 pictures (the owner's default; 36 with 47b.7's two, 47b.9's two, 47b.10's one and 47b.13's one; 38 with 47p.5's two, 39 with 47p.8's E11, 40 with 47c.5's E12, 41 with 47c.7's E13, 42 with 48.5's E14, 43 with 48.6's E15),
 and say in the phase's results what was added or dropped.
 
 ## Running it
