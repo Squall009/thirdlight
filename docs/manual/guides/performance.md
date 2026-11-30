@@ -14,12 +14,11 @@ For level-building content the engine aims at:
 | Measure | Target |
 |---|---|
 | Whole frame | p95 ≤ 16.7 ms, GPU and CPU |
-| Terrain GPU time | ≤ 2 ms |
-| Scatter and ground cover GPU time | ≤ 3 ms |
-| Terrain and scatter draw calls | ≤ 60 |
-| Main-thread work for terrain, scatter and streaming | ≤ 2 ms a frame |
-| Frames over 16.7 ms while streaming or re-baking | none in a 60 s flight |
-| Generated architecture | ≤ 5 ms a chunk on a worker; the spawn's chunks ready ≤ 100 ms after load |
+| Ground cover and large plants GPU time | ≤ 3 ms |
+| Frames over 16.7 ms while streaming | none in a 60 s flight |
+
+A voxel world's own budgets (its rings, far field and memory) are in
+[Voxel worlds: streaming](../features/voxel/streaming.md).
 
 Use the same numbers for your own game unless you target something else.
 
@@ -35,12 +34,10 @@ Use the same numbers for your own game unless you target something else.
   `$flow.stats`) — for a debug HUD, never for game rules.
 - **Play diagnostics:** `tl_diagnostics` (or `POST …/play/<id>/diagnostics`)
   carries `frameTimes`, `framePacing` and per-system blocks:
-  `renderer.terrain`, `renderer.streaming`, `renderer.architecture`,
-  `renderer.probes`, `renderer.lod`, `runtime.blockMemory` and more.
+  `renderer.probes`, `renderer.lod` and more.
 - **Switches** on the game page's URL turn one feature off to see what it
   costs: `?probes=off`, `?shadowcache=off`, `?batching=off`,
-  `?terrain=off`, `?scatter=off`, `?splines=off`, `?architecture=off`,
-  `?portals=off`, `?occlusion=off`, `?quality=<id>`, `?renderScale=0.75`. On the editor's URL
+  `?scatter=off` (large plants), `?splines=off`, `?occlusion=off`, `?quality=<id>`, `?renderScale=0.75`. On the editor's URL
   they are passed on to Play.
 
 ## Keep it inside budget
@@ -53,12 +50,11 @@ Use the same numbers for your own game unless you target something else.
   **dynamic resolution**
   (`dynamic_resolution` 1) lowers the render scale by itself while frames
   run long. See [lighting](lighting.md).
-- **Memory budgets** are project settings: textures (`texture_budget_mb`,
-  512 MiB) and world streaming (`streaming_budget_mb`, 768 MiB). See
+- **Memory budgets**: textures (`texture_budget_mb`, 512 MiB, a project
+  setting) and each voxel world's own. See
   [Streaming and budgets](../concepts/streaming-and-budgets.md).
-- **Thin and shorten:** density falloff and impostors on scatter and
-  instance sets, shadows only near the camera, wind only near (the foliage
-  policy in [Terrain](../features/terrain.md#foliage-best-practice-the-foliage-policy)),
+- **Thin and shorten:** density falloff and impostors on instance sets, shadows only near the camera, wind only near (the foliage
+  policy in [Environment](../features/environment.md#foliage-best-practice-the-foliage-policy)),
   few shadowed lamps in interiors (they share the shadow atlas; unshadowed
   lamps cost only the pixels they reach).
 - **Let solid things hide the rest:** occlusion culling (`occlusion_culling: 2`;

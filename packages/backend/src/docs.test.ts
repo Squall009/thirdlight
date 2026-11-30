@@ -61,11 +61,11 @@ describe('the manual lookup', () => {
   });
 
   it('answers a reference topic with its section', () => {
-    const op = text(manual.lookup({ topic: 'op.editBlocks' }));
-    expect(op).toMatch(/^<a id="op-editBlocks"><\/a>\n## editBlocks/);
-    expect(op).not.toContain('## editTerrain');
+    const op = text(manual.lookup({ topic: 'op.editVoxels' }));
+    expect(op).toMatch(/^<a id="op-editVoxels"><\/a>\n## editVoxels/);
+    expect(op).not.toContain('## graphEdit');
     expect(text(manual.lookup({ topic: 'component.light' }))).toContain('light');
-    expect(text(manual.lookup({ topic: 'tool.tl_command.terrain' }))).toContain('editTerrain');
+    expect(text(manual.lookup({ topic: 'tool.tl_command.voxel-worlds' }))).toContain('createVoxelWorld');
     // An anchor inside a table answers with the section holding it.
     expect(text(manual.lookup({ topic: 'limit.MAX_TAGS' }))).toContain('MAX_TAGS');
   });
@@ -94,14 +94,14 @@ describe('the manual lookup', () => {
   });
 
   it('searches topic names and titles, then section text; an unknown topic suggests some', () => {
-    const q = manual.lookup({ query: 'editBlocks' });
-    expect(q.ok && q.kind === 'query' && q.matches[0]?.topic === 'op.editBlocks').toBe(true);
+    const q = manual.lookup({ query: 'editVoxels' });
+    expect(q.ok && q.kind === 'query' && q.matches[0]?.topic === 'op.editVoxels').toBe(true);
     const many = manual.lookup({ query: 'node' });
     expect(many.ok && many.kind === 'query' && many.matches.length === DOCS_QUERY_MAX && many.total > DOCS_QUERY_MAX).toBe(true);
-    const terrain = manual.lookup({ query: 'terrain sculpt' });
-    expect(terrain.ok && terrain.kind === 'query' && terrain.matches.some((m) => m.topic.startsWith('guides/terrain'))).toBe(true);
-    const missing = manual.lookup({ topic: 'op.editBlock' });
+    const sculpt = manual.lookup({ query: 'voxel sculpt' });
+    expect(sculpt.ok && sculpt.kind === 'query' && sculpt.matches.some((m) => m.topic.startsWith('features/voxel/'))).toBe(true);
+    const missing = manual.lookup({ topic: 'op.editVoxel' });
     expect(missing).toMatchObject({ ok: false, code: 'docs_topic_not_found' });
-    expect(!missing.ok && missing.suggestions?.some((s) => s.topic === 'op.editBlocks')).toBe(true);
+    expect(!missing.ok && missing.suggestions?.some((s) => s.topic === 'op.editVoxels')).toBe(true);
   });
 });

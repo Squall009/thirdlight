@@ -19,11 +19,11 @@ manual of the running build:
 - a page: its path without `.md` (`guides/terrain`, `concepts/game-flow`,
   `reference/ops`, `deployment`);
 - a section: `page#anchor`, from its heading to the next heading of its
-  level; a link copied from a page (`../guides/terrain.md#sculpting`) works
-  as it is;
-- a reference topic: `op.editBlocks`, `component.light`, `ctx.grid`,
+  level; a link copied from a page (`../features/voxel/world-editor.md#sculpt`)
+  works as it is;
+- a reference topic: `op.editVoxels`, `component.light`, `ctx.voxels`,
   `node.material.pbr`, `limit.MAX_TAGS`, `tool.tl_command` (a tool's full
-  text; `tool.tl_command.terrain` one area of it);
+  text; `tool.tl_command.voxel-worlds` one area of it);
 - `query`: topic names and titles holding every word, best first (up to 40;
   when nothing is named so, the sections whose text holds them).
 

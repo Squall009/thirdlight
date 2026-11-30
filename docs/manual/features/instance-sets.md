@@ -34,8 +34,8 @@ detail. Copies have no ids, colliders or scripts.
   min/max** (a random size each), **Rotation** (a random turn about up, 0 to
   that many degrees), **Align** (0 upright, 1 leaning along the surface
   normal) and **Seed**; the settings are kept per browser. Drag in the Scene
-  view: copies land on anything that collides — block layers (their
-  colliders' shape) and objects with a collider (their drawn shape) — straight
+  view: copies land on objects with a collider (their drawn shape; a voxel
+  world's ground takes none yet) — straight
   down within two radii above or below the stroke; nothing lands where
   nothing collides. Erase takes away the copies within the radius (and two
   radii up and down). Alt+drag orbits, Esc drops a stroke. One stroke is one
@@ -48,7 +48,7 @@ detail. Copies have no ids, colliders or scripts.
   long stroke is as dense as one dab. The backend makes the copies (in the
   set's own space, after its copies, within its chunking); the editor sends
   the surface it found under each place (`surface`, `[y, nx, nz]` or null),
-  and an MCP caller without one gets the scene's block layers. One stroke
+  and an MCP caller without one places none. One stroke
   carries up to 256 dabs and 1,536 places (`INSTANCE_BRUSH_LIMITS`, so it fits
   one 64 KiB command); a longer drag in the editor goes on as the next
   stroke, so a long drag is several strokes and takes several undos to take

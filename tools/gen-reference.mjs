@@ -114,7 +114,7 @@ export async function generateReference() {
   const owners = constantOwners(program, ROOT, VALUE_PACKAGES);
   const pages = [
     ...descriptorPages(pm.DESCRIPTORS),
-    ...opPages(shapes, types, { project: commands.MUTATION_OPS, voxel: commands.VOXEL_WORLD_OPS, structure: commands.STRUCTURE_OPS }, pm.DESCRIPTORS, { request, results: `${success}\n\n${failure}` }, values['workspace/scene-routing']),
+    ...opPages(shapes, types, { project: commands.MUTATION_OPS, voxel: commands.VOXEL_WORLD_OPS, structure: commands.STRUCTURE_OPS, retiredEdit: pm.RETIRED_EDIT_OPS, retiredRemove: pm.RETIRED_REMOVE_OPS }, pm.DESCRIPTORS, { request, results: `${success}\n\n${failure}` }, values['workspace/scene-routing']),
     ...typePages(types),
     ...scriptPages(behaviorApiModel()),
     ...graphPages(pm.GRAPH_KINDS),

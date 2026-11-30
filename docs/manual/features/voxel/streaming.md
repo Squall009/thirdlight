@@ -28,8 +28,7 @@ of the [voxel chapter](index.md).
   never dropped to make room (a chunk that leaves gets them back when it
   loads again): a game that changes a great deal keeps a smaller ring
   loaded instead. This budget is the
-  world's own, apart from the project's streaming budget for terrain tiles
-  and block chunks ([streaming and budgets](../../concepts/streaming-and-budgets.md)).
+  world's own ([streaming and budgets](../../concepts/streaming-and-budgets.md)).
 - **There is no count limit** on a world's size, chunks or changes; the
   budget is the only bound.
 - **Far from the origin.** Voxel draws stay steady kilometres out (each

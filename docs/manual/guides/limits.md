@@ -7,7 +7,7 @@ and which ones you can change.
 
 A project holds as many assets, resources and scenes as a full game needs:
 models, textures, sounds, prefabs, scripts, materials, scenes, dialogues,
-block types, presets. There is no per-project count of any of them. Each is
+voxel kits, dressings. There is no per-project count of any of them. Each is
 its own file, so what is bounded is **one file's size** and **the running
 game's memory**.
 
@@ -72,8 +72,8 @@ The editor shows the same message under **Problems**.
 
 ## Change a budget
 
-**Editor:** **File → Project Settings…**: **Quality → Rendering → Streaming budget**
-and **Texture budget**.
+**Editor:** **File → Project Settings…**: **Quality → Rendering → Texture
+budget**.
 
 **API:** [`setSettings`](../reference/ops-detail.md#op-setSettings)
 `{"settings": {"texture_budget_mb": 768}}`

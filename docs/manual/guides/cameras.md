@@ -67,7 +67,7 @@ Other script calls ([`ctx.camera`](../reference/script-api.md#ctx-camera)):
 {distance, yaw, pitch, fovY, letterbox, …})`, `shake(amplitude, seconds)`,
 `worldToScreen`, `screenToRay` and `setSeeThrough` (walls between the
 camera and the player thin to a dither: see
-[the interiors guide](interiors.md)).
+[Rendering → See-through](../features/rendering.md#see-through)).
 
 ## Which to use
 

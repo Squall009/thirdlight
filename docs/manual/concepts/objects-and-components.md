@@ -34,8 +34,7 @@ surface needs a box or a model).
 
 The engine has forty kinds, in ten categories: Object, Rendering,
 Physics, Camera, Lighting, Gameplay, Audio, Animation, Scripting and
-Organisation. Block layers, terrain, splines and generated architecture are
-components too. The reference lists every kind and
+Organisation. Voxel worlds, structures and splines are components too. The reference lists every kind and
 every field with its unit, range and default:
 [components](../reference/objects.md#component-index).
 
@@ -48,8 +47,8 @@ a score, an opened door) is decided by your scripts. See
 ## In the editor
 
 - **GameObject** menu: create a folder, an empty object, a box, a light, a
-  camera (GameObject → Cameras), a model from an asset, an instance set, a
-  block layer, terrain or a prefab copy.
+  camera (GameObject → Cameras), a model from an asset, an instance set or a
+  prefab copy.
 - The **Inspector** shows the selected object: its name, flags and tags,
   then one section per component. Every field has a control, with its unit
   in the label and what it does in the tooltip. A field left at its engine

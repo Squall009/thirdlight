@@ -29,7 +29,7 @@ const POINTS_NEW = [{ at: [0, 0, 0] }, { at: [20, 0, 0] }, { at: [40, 0, 0] }];
 export const spline: ComponentDescriptor = {
   name: 'spline',
   label: 'Spline',
-  tooltip: 'A curve through points, each with its own width and roll: roads, paths and rivers carved and painted into terrain or written as voxels, meshes and models along it, and a path scripts read (ctx.splines).',
+  tooltip: 'A curve through points, each with its own width and roll: roads, paths and rivers written as voxels, meshes and models along it, and a path scripts read (ctx.splines).',
   category: 'Rendering',
   value: obj('spline', 'Spline', "A curve through points, as offsets from the object's position (its rotation and scale are not applied).", [
     list('points', 'Points', `${L.minPoints}-${L.maxPoints} points the curve passes through, in order.`, obj('*', 'Point', 'One point of the curve.', [

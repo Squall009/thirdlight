@@ -31,12 +31,8 @@ The pages, and the Deployment sections each took:
 | [debugging.md](debugging.md) | Test and debug entry points | done |
 | [tuning.md](tuning.md) | Tuning values, Engine limits, Engine defaults | done |
 | [timelines.md](timelines.md) | Timelines (sequencer) | done |
-| [blocks.md](blocks.md) | Block layers, Block layer editing, Blocks on terrain | done |
-| [terrain.md](terrain.md) | Terrain, Terrain edit layers, stamps and erosion, Rule scatter and ground cover, Splines | done |
-| [architecture.md](architecture.md) | Generated architecture, Architecture styles and presets, Rooms and paths, Rooms drive culling and lighting, Buildings, Floor plans and furnishing | done |
 | [decals.md](decals.md) | — (new: the decal component, decal layers, decal materials, trim sheet decal cells) | growing |
-| [vertex-paint.md](vertex-paint.md) | — (new: vertex paint on models, instance copies and generated meshes; the paintVertices command; the Scene view's paint mode) | growing |
-| [streaming.md](streaming.md) | World streaming | done |
+| [vertex-paint.md](vertex-paint.md) | — (new: vertex paint on models, instance copies and spline meshes; the paintVertices command; the Scene view's paint mode) | growing |
 | [performance.md](performance.md) | Performance | done |
 | [profiler.md](profiler.md) | — (new: the Profiler tab, the overlay's profiler view, capture files, the profile in `tl_diagnostics`) | done |
 | [occlusion.md](occlusion.md) | — (new: occlusion culling, its setting and paths, `_OCC` stand-ins, switches and diagnostics) | done |

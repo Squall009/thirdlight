@@ -7,9 +7,9 @@ the vertex paint editor. The full description is in
 
 ## Open the editor
 
-Select a placed model, an instance set, generated architecture or a spline,
-then **Paint vertices** in the Inspector. The vertex paint editor takes the
-work area over, as the [terrain editor](terrain.md) does:
+Select a placed model, an instance set or a spline with a mesh, then
+**Paint vertices** in the Inspector. The vertex paint editor takes the
+work area over, as the [world editor](../features/voxel/world-editor.md) does:
 
 - the header names the object (**Done** or Esc goes back, the selection
   as before); undo and redo are the project's one history;
@@ -77,10 +77,9 @@ materials on it.
    step.
    - On an instance set, the drag paints the copy it starts on, and only
      that copy.
-   - On generated architecture, it paints the path nearest where it starts
-     (an outline, a building, a swept element) on the side the face looks
-     to; the paint stays put when the wall is made again (a new door,
-     another storey, another preset).
+   - On a spline's mesh, it paints the side the face looks to; the paint
+     stays put when the mesh is made again (a moved point, another
+     profile).
 
 Keys: `[` / `]` size, `Shift+[` / `Shift+]` strength, `F` then drag to
 resize in the view (`Shift+F`: strength), `Ctrl` held erases one stroke,
@@ -108,14 +107,13 @@ source and trim sheet (see [Material graphs](material-graphs.md) and
 The same stroke is one `paintVertices` command (`tl_command`): the object,
 the dabs (world points) and the brush — `channel`, plus `channels` for more
 painted alike (the base: `channel` 0 with `channels` [1, 2] and `erase`);
-`copy` for a copy, `path` and `side` for generated objects. See the feature
+`copy` for a copy, `path` (`spline`) and `side` for a spline's mesh. See the feature
 page for the arguments.
 
 ## Good to know
 
-- Paint lands on vertices: a mesh with few vertices takes soft paint (a
-  generated wall has a vertex about every metre along). Use a decal for a
-  sharp mark.
+- Paint lands on vertices: a mesh with few vertices takes soft paint. Use
+  a decal for a sharp mark.
 - A reimport that changes a painted mesh leaves its paint undrawn and
   reported (`paint_mismatch` in Problems). A stroke over it is refused; the
   editor offers **Remove its stale paint** (Paint and Channels), then paint

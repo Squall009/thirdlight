@@ -245,6 +245,8 @@ Arguments (`args`):
 <a id="op-deleteBlockStamp"></a>
 ## deleteBlockStamp
 
+A retired system's op: block layers, heightfield terrain, generated architecture and level kits were removed, and a project that holds their data keeps it as stored ([Retired level systems](../features/migration.md#retired-level-systems)). It removes that data, and passes.
+
 Arguments (`args`):
 
 ```ts
@@ -253,6 +255,8 @@ Arguments (`args`):
 
 <a id="op-deleteBlockType"></a>
 ## deleteBlockType
+
+A retired system's op: block layers, heightfield terrain, generated architecture and level kits were removed, and a project that holds their data keeps it as stored ([Retired level systems](../features/migration.md#retired-level-systems)). It removes that data, and passes.
 
 Arguments (`args`):
 
@@ -323,6 +327,8 @@ Arguments (`args`):
 
 <a id="op-deleteKit"></a>
 ## deleteKit
+
+A retired system's op: block layers, heightfield terrain, generated architecture and level kits were removed, and a project that holds their data keeps it as stored ([Retired level systems](../features/migration.md#retired-level-systems)). It removes that data, and passes.
 
 Arguments (`args`):
 
@@ -449,6 +455,8 @@ Arguments (`args`):
 <a id="op-editBlocks"></a>
 ## editBlocks
 
+A retired system's op: block layers, heightfield terrain, generated architecture and level kits were removed, and a project that holds their data keeps it as stored ([Retired level systems](../features/migration.md#retired-level-systems)). It would create or change that data, so it is always refused with `retired_format`.
+
 Arguments (`args`):
 
 ```ts
@@ -457,6 +465,8 @@ Arguments (`args`):
 
 <a id="op-editTerrain"></a>
 ## editTerrain
+
+A retired system's op: block layers, heightfield terrain, generated architecture and level kits were removed, and a project that holds their data keeps it as stored ([Retired level systems](../features/migration.md#retired-level-systems)). It would create or change that data, so it is always refused with `retired_format`.
 
 Arguments (`args`):
 
@@ -929,6 +939,8 @@ interface SetBehaviorPropertiesArgs {
 <a id="op-setBlockStamp"></a>
 ## setBlockStamp
 
+A retired system's op: block layers, heightfield terrain, generated architecture and level kits were removed, and a project that holds their data keeps it as stored ([Retired level systems](../features/migration.md#retired-level-systems)). It would create or change that data, so it is always refused with `retired_format`.
+
 Arguments (`args`):
 
 ```ts
@@ -940,6 +952,8 @@ Types: [`RetiredObject`](types-i-s.md#type-retired-object).
 <a id="op-setBlockType"></a>
 ## setBlockType
 
+A retired system's op: block layers, heightfield terrain, generated architecture and level kits were removed, and a project that holds their data keeps it as stored ([Retired level systems](../features/migration.md#retired-level-systems)). It would create or change that data, so it is always refused with `retired_format`.
+
 Arguments (`args`):
 
 ```ts
@@ -950,6 +964,8 @@ Types: [`RetiredObject`](types-i-s.md#type-retired-object).
 
 <a id="op-setCellFields"></a>
 ## setCellFields
+
+A retired system's op: block layers, heightfield terrain, generated architecture and level kits were removed, and a project that holds their data keeps it as stored ([Retired level systems](../features/migration.md#retired-level-systems)). It would create or change that data, so it is always refused with `retired_format`.
 
 Arguments (`args`):
 
@@ -1105,6 +1121,8 @@ Types: [`InputConfig`](types-i-s.md#type-input-config).
 
 <a id="op-setKit"></a>
 ## setKit
+
+A retired system's op: block layers, heightfield terrain, generated architecture and level kits were removed, and a project that holds their data keeps it as stored ([Retired level systems](../features/migration.md#retired-level-systems)). It would create or change that data, so it is always refused with `retired_format`.
 
 Arguments (`args`):
 

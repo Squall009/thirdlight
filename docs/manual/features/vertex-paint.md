@@ -1,7 +1,6 @@
 # Vertex paint
 
-Paint on placed models, instance copies and generated meshes
-(architecture and splines) is painted in the Scene view's
+Paint on placed models, instance copies and spline meshes is painted in the Scene view's
 [paint mode](#painting-in-the-scene-view) or over MCP, stored, undone,
 checked against reimports, drawn in the Scene view, Play and the export,
 and shipped with an export. How-to: [Vertex paint](../guides/vertex-paint.md).
@@ -36,7 +35,7 @@ result.
 - **brush.strength** (0–1]: how far one dab moves a vertex at its centre
   toward 255 (with **erase**: toward 0).
 - **brush.falloff**: `smooth` (default), `linear` or `constant`, the same
-  brush as block layer paint.
+  brush as the other brushes.
 - **brush.channel**: 0–3 (R, G, B, A). The channels stand alone: painting
   one leaves the others.
 - **brush.channels** (optional): more channels painted alike with
@@ -53,7 +52,6 @@ What the stroke paints depends on the object:
 |---|---|---|
 | a model | every mesh of its model (or `mesh`: one, e.g. `"Body/Hull#0"`) | `vertexPaint.meshes` |
 | an instance set | `copy`: one copy, by its place in the set's buffer | `instances.paint` |
-| generated architecture | `path` (`outline:<id>`, `building:<id>`, `element:<id>`) and `side` | `vertexPaint.paths` |
 | a spline | `path: "spline"` and `side` | `vertexPaint.paths` |
 
 A stroke that reaches nothing is refused with `no_change`. Painting back to
@@ -83,9 +81,8 @@ live Scene view showing only the painted object:
   object keeps that drawing until the stored paint replaces it, so it never
   blinks or goes missing;
 - what a drag paints is fixed when it starts: the model's meshes; the copy
-  under the pointer (only that copy); or, on generated architecture, the
-  path nearest the point and the side the face looks to (left or right of
-  travel, or a face looking up or down); dabs land only on that object;
+  under the pointer (only that copy); or, on a spline's mesh, the side the
+  face looks to (left or right of travel, or a face looking up or down); dabs land only on that object;
 - the **channel view** shows one channel as grey (white: full, black:
   unpainted), for paint a material reads only faintly;
 - Esc drops a stroke in progress (nothing is stored).
@@ -133,25 +130,20 @@ paint (the editor sends the table with the move); over MCP, send the set's
 `paint` with the new `buffer` to keep it as it is. Undo brings dropped
 paint back.
 
-## Generated meshes
+## Spline meshes
 
-Generated architecture and spline meshes are made again whenever their
-parameters change, so their paint is kept along the path that makes them,
-not on their vertices: a grid per side of a path, a point every 0.25 m
-along the path and up a wall face (`left`, `right` of travel) or across a
-face looking up or down (`top`: a road surface, a wall's top). Faces within
-2 m of the path take its paint. A wall cut by a new door, raised a storey,
-lengthened or given another profile keeps its paint where it was painted;
-vertices that come out where there was no paint stay unpainted. Generated
-walls have a vertex about every metre along, so paint on them is soft.
-Path space is measured from the object's own position: generated meshes
-are drawn at it, without its rotation, scale or parent, and the brush, the
-backend and the drawing all read paint the same way.
-
-Paint names its path by key: an outline, a building or a sweep element of
-the object's `architecture` (`outline:<id>`, `building:<id>`,
-`element:<id>`), or `spline`. A path that is deleted leaves its paint
-unused.
+A spline's mesh is made again whenever the spline changes, so its paint is
+kept along the curve, not on its vertices: a grid per side, a point every
+0.25 m along the curve and up a side (`left`, `right` of travel) or across
+a face looking up or down (`top`: a road surface). Faces within 2 m of the
+curve take its paint. A spline moved, widened or given another profile
+keeps its paint where it was painted; vertices that come out where there
+was no paint stay unpainted. Path space is measured from the object's own
+position: the mesh is drawn at it, without its rotation, scale or parent,
+and the brush, the backend and the drawing all read paint the same way.
+Paint names its path `spline`. Paint a project stored under an
+architecture path's key is kept and read by nothing
+([Retired level systems](migration.md#retired-level-systems)).
 
 ## Drawing it
 
@@ -160,7 +152,7 @@ Paint changes nothing until a material reads it. Four readers:
 | Material | What it does with the paint |
 |---|---|
 | a standard material with **Paint tint** (`paintTint: true`) | multiplies its albedo by the paint's RGB, by the paint's A (A 0: no tint). Off by default. |
-| the trim shader (generated walls) | one layer: adds A to its wetness (on top of the trim data's A), as A is the wetness on every layered surface. R, G and B (layers 2–4) need a layered surface. Paint stored with the old trim meaning (B wetness) moves to A once, at an older project's first open (`project.json` records it under `upgrades`; paint made later is never moved). |
+| the trim shader | one layer: adds A to its wetness (on top of the trim data's A), as A is the wetness on every layered surface. R, G and B (layers 2–4) need a layered surface. Paint stored with the old trim meaning (B wetness) moves to A once, at an older project's first open (`project.json` records it under `upgrades`; paint made later is never moved). |
 | a graph's **Vertex colour** node, set **paint** | gives the paint as RGBA (an unpainted vertex reads (0, 0, 0, 0), whatever *Without the set* says). |
 | a graph's **Height blend** node with its weights unwired | takes the paint as the four layers' weights (an unpainted vertex shows the first layer). |
 
@@ -177,10 +169,9 @@ How it is drawn (the same in the Scene view, Play and the export):
   never splits the draw.
 - **Static objects merged into a cell**: the paint is copied into the
   cell's vertices (unpainted members 0).
-- **Generated architecture and splines**: the path paint is sampled onto
-  the vertices whenever a chunk or a spline's mesh is drawn, so it stays
-  where it was painted when the mesh is made again (a regenerated room, a
-  swapped preset, a moved spline point).
+- **Spline meshes**: the path paint is sampled onto the vertices whenever
+  a spline's mesh is drawn, so it stays where it was painted when the mesh
+  is made again (a moved spline point).
 
 An object with paint is drawn once its paint has arrived (no unpainted
 first frame). A draw with paint has a program of its own (one more per
@@ -222,6 +213,5 @@ in the generated reference, which holds this build's value.
 
 Best practice: paint where a material reads it (a `paintTint` standard
 material, the trim shader's wetness, a graph's **Vertex colour
-(paint)**, height-blend weights); generated walls have a vertex about every
-metre along, so paint on them is soft — use a [decal](decals.md) for a sharp
-mark.
+(paint)**, height-blend weights); a mesh with few vertices takes paint
+softly — use a [decal](decals.md) for a sharp mark.

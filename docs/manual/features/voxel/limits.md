@@ -16,8 +16,6 @@ Each page says the limits of what it describes:
 
 - **Worlds**: deleting or renaming a world by command; a world generator
   (a new world starts empty or flat, [Create a world](creating.md)).
-- **Converters** from terrain and block layers, and `ctx.grid` over voxels
-  ([migration note](../migration.md#voxel-worlds-beside-block-layers-and-terrain)).
 - **Kits**: a kit page in the editor (slots assigned by drag and drop; for
   now through `setVoxelKit`); the fringe pieces where buildings meet the
   ground.

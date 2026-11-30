@@ -128,10 +128,9 @@ to a dither in a soft circle round it, so rooms, doorways and paths behind
 walls stay readable while the rest of the scene is drawn as before: the
 occluder fade (x-ray) of isometric and third-person games. It is a camera
 feature and works on everything drawn: boxes, models, characters, instance
-sets, block layers, terrain, generated architecture, scatter copies, decals
-and graph materials. It does not hide whole zones; that is what a block
-layer's [cut-aways](blocks.md#block-layers) do, and the two combine
-(see [the interiors guide](../guides/interiors.md)).
+sets, voxel worlds, decals and graph materials. It does not hide whole
+zones; that is what a voxel world's [cut-aways](voxel/map-and-views.md#cut-aways-and-voxel-views)
+do, and the two combine.
 
 **Turning it on.** Each virtual camera chooses it: **Occlusion** See
 through (`occlusion: "seeThrough"`; the others pull the camera in or do
@@ -157,9 +156,7 @@ in [the limits reference](../reference/limits-project-model-2.md#limits-project-
 **What fades: only true occluders.** Each frame (only when the camera or a
 subject moved) the engine finds what really stands between the camera and
 each subject: the space from the camera to the subject's body (its capsule),
-widened by the padding and ending at the body. A block layer's hits are
-grown into whole pieces (a wall run, a pillar, a slab), so a whole wall in
-front fades, not a ragged part of it; a placed model counts by its bounds
+widened by the padding and ending at the body. A placed model counts by its bounds
 (a merged cell or an instance set by each member's own). A pixel then
 fades only when all of these hold: it belongs to one of the subject's
 occluders, it is inside the subject's circle (centred on the middle of its
@@ -212,10 +209,7 @@ cell (a draw or two), and it rejoins once its fade has gone.
 
 **Opting out.** Everything takes part unless it says otherwise: the
 **See-through** checkbox (`seeThrough: false`) in the Inspector section of a
-box, a model, an instance set, a block layer (per layer), terrain and an
-architecture object (its rooms' walls, floors and ceilings follow it), and
-the toggle on a scatter rule's card (`seeThrough` on the
-[rule](../reference/types-s-v.md#type-scatter-rule)). Off draws it solid
+box, a model and an instance set. Off draws it solid
 always: a sign that must stay readable, a glass case. It is a per-draw
 value, so it adds no shader per object, and automatic batching and merged
 statics keep objects that opt out apart from the rest.

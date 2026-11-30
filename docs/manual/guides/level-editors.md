@@ -1,6 +1,6 @@
 # Level editors
 
-**Goal:** know the four editors a level is made in, how to open each, and
+**Goal:** know the editors a level is made in, how to open each, and
 what they share — moving around, selecting, the Esc key, the panels over
 the view, framing — so moving from one to the next needs nothing new.
 
@@ -15,14 +15,13 @@ sends.
 
 | Editor | Edits | Open it | Modes |
 |---|---|---|---|
-| [Terrain editor](terrain.md) | a terrain: its heights, layers, holes, rules, scatter, stack, tiles | double-click a terrain, **Edit terrain** in its Inspector, **GameObject → Terrain** | Sculpt, Paint, Holes, Material rules, Scatter, Stack, Tiles, Settings |
-| [Block editor](block-editor.md) | a block layer: its cells, slopes, paint, regions, rooms and buildings, rules | double-click a block layer, **Edit blocks** in its Inspector, **GameObject → Block layer**; a rooms object's **Edit in block editor** | Build, Shape, Paint, Regions, Rooms & buildings, Rules |
-| [Vertex paint editor](vertex-paint.md) | a model, instance set, generated architecture or spline: colours and layers painted on its vertices | **Paint vertices** in its Inspector | Paint, Channels, Material |
+| [World editor](../features/voxel/world-editor.md) | a voxel world's ground: sculpt, paint, fill, splines, rules, plants, copy and paste | double-click the voxel world object, **Edit world** in its Inspector | Sculpt, Paint, Fill, Splines, Rules, Plants, Select |
+| [Structure editor](../features/voxel/structures.md) | a structure: its footprint, storeys, roof, openings, stairs and hand edits | **Edit structure** in its Inspector | its own rail |
+| [Vertex paint editor](vertex-paint.md) | a model, instance set or spline mesh: colours and layers painted on its vertices | **Paint vertices** in its Inspector | Paint, Channels, Material |
 | [Decal editor](decals.md) | the scene's decals (the whole scene stays drawn; only decals are picked) | **Window → Decals**, or the **decal** button in the tool row | Place, Scatter, Select |
 
-The kit a level is built from is edited in the [kit editor](kit-editor.md),
-a tab of the editor window rather than an edit mode: it edits an item, not
-the scene. Its settings are panels too.
+A voxel kit is edited as an item, not in an edit mode ([Make a
+kit](../features/voxel/make-a-kit.md)).
 
 ## Navigate: no tool
 
@@ -32,20 +31,15 @@ each tool grid.
 - A **drag** orbits the view; Shift + drag or a right drag pans; the wheel
   zooms.
 - With no tool (**Navigate**), a **click** selects what the editor edits: a
-  room, building or path, a block, a decal, a terrain stamp or tile. What a
+  decal, a large plant, a spline. What a
   click would select is outlined under the pointer; the selection's settings
   open in a panel. With a tool armed, every click is the tool's (the first
   Esc drops the tool, back to Navigate).
 - Pick a tool by its tile or its letter. A click on the lit tile drops it
   (back to Navigate). **Space** arms the last tool again; its tile has a
   small *last* mark.
-- No tool selects on a click, Rect included: Rect draws, also over a
-  building (a room inside it); Polygon, Path and Building place a corner
-  with every click, the first one too.
-- In Navigate a click on a building selects the building; a
-  **double-click** goes in and selects the room or path drawn inside it
-  under the pointer (through its walls or roof), and a click there again
-  selects the building.
+- No tool selects on a click: a tool that draws places a point with
+  every click, the first one too.
 - With a tool armed, Alt + drag orbits.
 
 ## Esc
@@ -67,7 +61,7 @@ something else first.
 
 The column holds what you pick from: the tool grid, palettes, lists. The
 settings of what is picked — the brush and its noise mask, the selection,
-the picked stamp or block type, a tool's options — are **panels** over the
+the picked material or decal, a tool's options — are **panels** over the
 view. Each editor's guide lists which are where.
 
 - **Docks.** A panel sits in one of eight docks: the view's four corners
@@ -91,13 +85,12 @@ view. Each editor's guide lists which are where.
 - **Project.** Every editor has the project window as a panel, collapsed on
   the bottom edge (the edit mode covers the bottom dock). Open it and drag
   an asset from it onto a palette: a texture onto a layer tile, a model onto
-  **New type**, a texture onto the decal palette's drop zone (a decal
+  a palette, a texture onto the decal palette's drop zone (a decal
   material from it).
 
 ## Framing
 
-- **Home** frames the selection (a building, the selected cells, decals, a
-  stamp) or, with nothing selected, the whole object. The camera goes
+- **Home** frames the selection (the selected cells, decals) or, with nothing selected, the whole object. The camera goes
   outside it, looking down at it, and keeps its heading.
 - **F** in the Scene view keeps the distance and turns around the selected
   object; when that would put the camera inside the object (a building's
@@ -108,13 +101,12 @@ view. Each editor's guide lists which are where.
 - On entering an editor the view is kept when it already shows the object
   from outside and above it. When the camera is inside the object, below
   it, nearly level with the ground or looking away, the editor frames the
-  object (the terrain editor: the middle of the terrain, about 64 m
-  across).
+  object.
 
 ## While textures load
 
-A new texture on a layered material's layer (on blocks, walls or a model;
-**Make it paintable**) takes seconds to encode. Meanwhile the layer
+A new texture on a layered material's layer (on a model; **Make it
+paintable**) takes seconds to encode. Meanwhile the layer
 is drawn with stand-ins, each replaced as the next arrives:
 
 1. mid grey, until the colour is known;
@@ -122,7 +114,7 @@ is drawn with stand-ins, each replaced as the next arrives:
 3. a small preview of the texture;
 4. the full texture.
 
-So blocks and walls are never white while their textures load; a plain,
+So a model is never white while their textures load; a plain,
 flat colour means the texture is still on its way. A texture that cannot
 be made keeps its last stand-in, and the reason is in **Problems**.
 
@@ -140,7 +132,7 @@ atlas** panel says "Preview in … ms · composing the pages…" meanwhile, and
 | Shift + `1` … `9` | Switch the rail's mode |
 | a letter on a tool tile | Arm that tool (`C`, `F` and `X` are never a tool's letter) |
 | `Space` | Arm the last tool again (from Navigate) |
-| `1` … `9` | Pick a palette entry (a layer, a block type) by its number |
+| `1` … `9` | Pick a palette entry (a material, a layer) by its number |
 | `[` / `]` | Smaller / larger brush |
 | Shift + `[` / `]` | Less / more strength |
 | `F` (Shift + `F`), then move | Resize the brush (its strength) on the surface; a click keeps it, Esc puts it back |
@@ -154,15 +146,14 @@ atlas** panel says "Preview in … ms · composing the pages…" meanwhile, and
 
 The brushes share their settings (size, strength, opacity, falloff,
 spacing, the noise mask), their cursor and their sliders: see
-[Brushes](brushes.md). The block editor adds **PageUp** / **PageDown** for
-its slice and **T** to turn a block.
+[Brushes](brushes.md).
 
 ## Which editor for which job
 
-- The ground of an outdoor level, hills and cliffs: the **terrain editor**.
-- Floors, walls, platforms, stairs and anything on a grid, and the rooms
-  and buildings drawn on it: the **block editor**
-  ([what the engine makes and what you model](../concepts/kits-blocks-and-rooms.md)).
+- The ground of a level, hills, cliffs and caves, its paths and plants: the
+  **world editor**.
+- A building's footprint, storeys, roof, doors, windows and stairs: the
+  **structure editor**.
 - Moss at a wall's foot, a second material blended into one mesh, a tinted
   prop: the **vertex paint editor**.
 - Dirt, cracks, leaks, signs and scorch marks over all of it: the **decal

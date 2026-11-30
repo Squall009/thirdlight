@@ -19,6 +19,10 @@ const STRUCTURE_OP_NOTE =
   'A structure op: it rides the same command route and envelope (`expectedRevision` the project\'s) and the backend runs it as a project command on ' +
   'structure objects (`voxelStructure`), writing their voxels with it: the scene edit and the voxel strokes are one undo step. ' +
   'It answers the project result with `voxels` (each world\'s stroke: cells, kept and absorbed overrides, misfits).';
+/** What a retired system's op says first (block layers, terrain and level kits were removed; a project's data is kept). */
+const RETIRED_OP_NOTE =
+  'A retired system\'s op: block layers, heightfield terrain, generated architecture and level kits were removed, and a project that holds their data ' +
+  'keeps it as stored ([Retired level systems](../features/migration.md#retired-level-systems)).';
 /** What each voxel world op adds to the note: its own refusal when there is nothing to do. */
 const VOXEL_OP_REFUSAL = {
   createVoxelWorld: 'A name whose folder is there already (a world or any folder) is refused with `world_exists`; a flat start whose material is not a terrain voxel material with `material_not_terrain` (`material_not_found` when no material has that id); a name, height or rectangle out of bounds with `invalid_request`. It takes no `expectedRevision` (a new world starts at revision 0). Its undo removes the folder it wrote and is refused with `world_in_use` while the world holds an edit made after it; its redo writes the same bytes. The editor sends it from a voxel world object\'s **New world…** in the Inspector.',
@@ -35,6 +39,8 @@ export function opPages(ops, types, opLists, descriptors, envelope, routing) {
   for (const b of descriptors.content) for (const op of b.ops) writes.set(op, [...(writes.get(op) ?? []), b.key]);
   const voxelOps = new Set(opLists.voxel);
   const structureOps = new Set(opLists.structure ?? []);
+  const retiredEdits = new Set(opLists.retiredEdit ?? []);
+  const retiredRemoves = new Set(opLists.retiredRemove ?? []);
   const sorted = [...opLists.project, ...opLists.voxel, ...(opLists.structure ?? [])].sort((a, b) => a.localeCompare(b));
 
   const opSection = (op) => {
@@ -45,6 +51,8 @@ export function opPages(ops, types, opLists, descriptors, envelope, routing) {
       lines.push(`${VOXEL_OP_NOTE} ${VOXEL_OP_REFUSAL[op]}`, '');
     }
     if (structureOps.has(op)) lines.push(`${STRUCTURE_OP_NOTE} Nothing to regenerate is refused with \`no_change\`.`, '');
+    if (retiredEdits.has(op)) lines.push(`${RETIRED_OP_NOTE} It would create or change that data, so it is always refused with \`retired_format\`.`, '');
+    if (retiredRemoves.has(op)) lines.push(`${RETIRED_OP_NOTE} It removes that data, and passes.`, '');
     const w = writes.get(op);
     if (w !== undefined) lines.push(`Writes: ${w.map((k) => ref(`content-${k}`, code(`content.${k}`))).join(', ')}.`, '');
     lines.push('Arguments (`args`):', '');

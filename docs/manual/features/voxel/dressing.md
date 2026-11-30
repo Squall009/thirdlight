@@ -256,7 +256,8 @@ from data.
   the chunks round the edit are made again.
 - It does not collide, and it casts no shadow (it receives them). Plants
   wearing a foliage material sway in the scene's wind and part round
-  interactors ([Grow a meadow](../../guides/meadow.md) describes both).
+  interactors ([Wind](../environment.md#wind), [Foliage gives way to
+  interactors](../environment.md#foliage-gives-way-to-interactors)).
 - A species' `model` is not checked: a model that is missing grows nothing
   and reports nothing.
 - **A blade seen from behind is shaded darker** than one seen from the

@@ -756,7 +756,7 @@ export function compileMaterialGraph(input: { graph: MaterialGraphLike; paramete
           const c = T.Fn((builder: { geometry?: THREE.BufferGeometry }) => (builder.geometry?.hasAttribute(TRIM_DATA_ATTRIBUTE) === true ? T.attribute(TRIM_DATA_ATTRIBUTE, 'vec4') : T.vec4(0, 0, 0, 0)))();
           return { rgba: { t: 'vec4', n: c }, rgb: { t: 'vec3', n: c.xyz }, alpha: { t: 'float', n: c.w } };
         }
-        // COLOR_1 is three's `color_1` (glTF's second set; a painted block layer's wetness).
+        // COLOR_1 is three's `color_1` (glTF's second set).
         const name = str(field(node, 'set'), 'COLOR_0') === 'COLOR_1' ? 'color_1' : 'color';
         if (env.surface !== undefined) {
           const own = env.surface.vertexColor(name) ?? missing();

@@ -120,25 +120,21 @@ note back.
 | circle colliders became cylinders | `collider.shape.height` (the depth across the plane) |
 | one-way platforms | `collider.oneWay`: the platform holds from its local +Y side (by position, not by the contact normal) |
 | controllers took the arcade profile | `controller.profile`: keep `arcade` for the old feel, or try `character` |
-| block layers' plane cut | `blockLayer.planeZ` is no longer read: the layer collides as 3D blocks; check what crosses the plane |
 | circle triggers are spheres | `trigger.radius` |
 | `[w, h]` triggers, switches, hitboxes, collectibles, climb volumes, patrols and gravity areas are as deep as wide | their `size`: add a third value for a depth of its own |
 | box triggers and switches test the capsule | `trigger.size` / `switch.size`: a corner is reached up to 9 cm later at the default radius (2D tested the capsule's bounding box) |
 | areas on turned objects turn with them | `transform.rotation` of triggers, switches, hitboxes and collectibles (2D kept them axis-aligned) |
 | mover and patrol waypoints with a z part | `mover.waypoints`, `patrol.waypoints` / `patrol.direction`: a z offset now moves the collision in depth too, unless the body is on the plane |
-| terrain, spline surfaces, generated architecture, block layers' scatter copies collide now | see below |
+| spline surfaces collide now | see below |
 | model colliders are their `_COL` parts in 3D | `collider.shape` and the object's depth: 2D flattened the parts onto the plane, so a part off the plane no longer reaches it |
 
-**Scenery collides now.** The 2D backend never collided with terrain, spline
-surfaces, generated architecture or scatter copies; the one backend does, so
-in a side view anything of theirs that crosses the play plane is solid
-there (background hills or a house behind the level, if they reach z = 0).
-Each kind gets its own Problems line naming the objects. Where a game wants
-the old behaviour, make it scenery only: `terrain.collision: false` (and
-`collide` off on its scatter rules), `spline.mesh.collision: false`,
-`collide: false` on architecture elements (or the style's collide setting
-for rooms and buildings), `collide` off on a block layer's scatter rules.
-Editing the component clears its line.
+**Scenery collides now.** The 2D backend never collided with spline
+surfaces; the one backend does, so in a side view a spline mesh that
+crosses the play plane is solid there. It gets a Problems line naming the
+objects. Where a game wants the old behaviour, make it scenery only:
+`spline.mesh.collision: false`. Editing the component clears its line. A
+2D project's block layers, terrain and architecture are retired like a 3D
+one's ([Retired level systems](#retired-level-systems)).
 
 **Behaviour within stated tolerances.** The arcade profile on a plane was
 measured against recorded traces of the 2D controller (jump apex and air
@@ -317,25 +313,94 @@ Saves written before load in both cases: a game without `world` ignores a
 save's world. The default changes (no `world` unless listed) once no game
 relies on it.
 
-### Voxel worlds beside block layers and terrain
+### Retired level systems
 
-Voxel worlds ([Voxel worlds](voxel/index.md)) are new and stand beside
-what a project already has; nothing is converted and no upgrade step runs.
+The engine builds levels one way: the [voxel world](voxel/index.md). Block
+layers, heightfield terrain, generated architecture and level kits were
+removed, and **nothing converts them** (no converter, no migration helper,
+no bake to models): a project that used them is rebuilt in the voxel
+workflow, by hand, in its own repo. Until then it opens and plays without
+them.
 
-- **Block layers, terrain and generated architecture are unchanged.** They
-  draw, collide, stream and save as before, and
-  `ctx.grid`,
-  [`ctx.surface`](scripting.md#the-ground-at-a-point-ctxsurface) and the
-  terrain calls read them as before. `ctx.grid` does not read voxel worlds;
-  scripts reach those through
-  [`ctx.voxels`](voxel/scripting.md).
-- **Existing games keep running** with no change: a project with no
-  `voxelWorld` component opens no world and pays nothing for it.
-- **Later**, converters will turn terrain and block layers into voxel
-  worlds, and `ctx.grid` will then work over the converted world, so
-  scripts written against it keep working. Until then, the two are
-  separate: a voxel world and a block layer in one scene do not affect each
-  other's cells.
+**What a project must rebuild.**
+
+- **Block layers** (`blockLayer`, with block footprints `blockFootprint`,
+  the scene's `blocks` and its chunk files `scenes/<id>.blocks/*`, block
+  types `content.blockTypes`, cell fields `content.cellFields`, block stamps
+  `content.blockStamps`): build the ground, walls and floors as a voxel
+  world ([Creating a world](voxel/creating.md), [The world
+  editor](voxel/world-editor.md)) and buildings as structures
+  ([Structures](voxel/structures.md)).
+- **Heightfield terrain** (`terrain`, its tiles, rule materials, scatter
+  and ground cover): a voxel world's terrain role, its
+  [materials](voxel/materials.md) and [dressings](voxel/dressing.md) (ground
+  cover and large plants).
+- **Generated architecture** (`architecture`, the graphs of kind
+  `architecture-style`, `architecture-preset`, `room-program`,
+  `furnishing-set`): [structures](voxel/structures.md) and voxel
+  [kits](voxel/kits.md) for the detail pieces; placed props stay models.
+- **Level kits** (`content.kits`): voxel kits ([Make a kit](voxel/make-a-kit.md)).
+- **Scripts** that used `ctx.grid`, `ctx.surface` or `ctx.scatter`, and
+  visual scripts with `api.grid.*`, `api.surface.*` or `api.scatter.*`
+  nodes: [`ctx.voxels`](voxel/scripting.md) (`get`, `surfaceAt`,
+  `raycast`, edits) answers the same questions on a voxel world. MCP's
+  `tl_content_query` targets `blocks`, `terrain` and `surface` are gone:
+  use `target="voxels"`.
+- **Splines' `terrain` and `scatter` sections** (a road flattening and
+  painting a terrain, keeping its scatter clear): a spline's `voxels`
+  section writes a road, path or river into a voxel world
+  ([Splines](voxel/splines.md)); its mesh and pieces work as before.
+- **The two settings** `block_chunk_storage` and `streaming_budget_mb`
+  (world streaming of terrain tiles and block chunks): a voxel world
+  streams itself ([Streaming](voxel/streaming.md)); nothing to set.
+
+**How the Problems lines read.** The Problems panel
+lists what a project still holds, source `retired-systems`, code
+`retired_systems`: one line per scene and kind naming its objects, one per
+content kind naming its entries. For example (a project holding one of
+each):
+
+```
+Block layers were removed with the voxel world (scene "scene-main", 1 object): nothing draws or collides with them; data kept as stored; rebuild with voxel worlds (tl_docs "features/voxel/index"). group-000001
+Block footprints were removed with the voxel world (scene "scene-main", 1 object): the props stay, the footprints do nothing; data kept as stored; rebuild with voxel worlds (tl_docs "features/voxel/index"). box-000001
+Heightfield terrain was removed with the voxel world (scene "scene-main", 1 object): nothing draws or collides with it; data kept as stored; rebuild with voxel worlds (tl_docs "features/voxel/index"). group-000002
+Generated architecture was removed with the voxel world (scene "scene-main", 1 object): nothing draws or collides with it; data kept as stored; rebuild with voxel worlds (tl_docs "features/voxel/index"). group-000003
+Spline terrain and scatter sections were removed with the voxel world (scene "scene-main", 1 object): the splines stay, the sections do nothing; data kept as stored; rebuild with voxel worlds (tl_docs "features/voxel/index"). group-000004
+Block types were removed with the voxel world (2 entries): nothing draws or collides with them; data kept as stored; rebuild with voxel worlds (tl_docs "features/voxel/index"). stone, wall
+Settings of the removed block layers and world streaming were removed with the voxel world (2 settings): nothing reads them; data kept as stored; rebuild with voxel worlds (tl_docs "features/voxel/index"). block_chunk_storage, streaming_budget_mb
+```
+
+Block cell fields, block stamps and level kits read like block types
+(`Block cell fields were removed …`, `Block stamps were removed …`,
+`Level kits were removed …`); the graphs read `Generated architecture's
+<kind> graphs were removed with the voxel world (… graphs): nothing reads
+them; …`; visual scripts read `Visual scripts hold nodes of block layers,
+terrain surfaces or scatter, removed with the voxel world (… scripts): they
+do not compile until the nodes go; …`. Past five names a line ends `and
+<n> more`. A line goes when the last of its kind does, and changes when
+what it names does.
+
+**What happens to the data.**
+
+- **It is kept and saved back unchanged.** The project still opens (its
+  schema stays 8; no upgrade step runs). The components, chunk files,
+  content entries, graphs, spline sections and settings are kept as they
+  were read and written back as they were at every save; nothing in the
+  project is rewritten. Nothing draws, collides or plays with them.
+- **Edits are refused.** Any command that would create or change them is
+  refused with `retired_format`: `editBlocks`, `editTerrain`,
+  `setComponent` of `blockLayer`, `blockFootprint`, `terrain` or
+  `architecture`, `setBlockType`, `setCellFields`, `setBlockStamp`,
+  `setKit`, `setGraph` of the four graph kinds, a spline's `terrain` or
+  `scatter` section, and a paste or prefab that would bring one in.
+- **Removing is allowed.** Deleting the object, removing its component,
+  `deleteBlockType`, `deleteBlockStamp`, `deleteKit` and `deleteGraph`
+  pass; deleting a scene's last block layer drops its chunk files. Each
+  removal withdraws its Problems line.
+- **Play and exports run without them.** A built game ships none of it; an
+  export's warnings list the same lines.
+- **A visual script with a removed node** opens and keeps its nodes, but
+  does not compile until they are taken out; the compile names the node.
 
 ### What else behaves differently for an existing game
 
@@ -358,12 +423,6 @@ engine:
 - **Play diagnostics fold copies and trim instead of refusing.** Repeated
   rows come as one with `count`; an answer over 16 KiB carries `trimmed`
   ([Play tools](play-tools.md#diagnostics-and-observations-that-fit)).
-- **Block layers collide as 3D blocks everywhere** (also on a plane; the
-  former 2D plane cut at *Play plane z* is gone). A layer meant as scenery
-  only stands clear of the plane's depth (behind the play area) ([Blocks](blocks.md#block-layers)).
-- **An unpainted wall with material rules** that name only tops is the
-  material's second layer, as [Blocks](blocks.md#block-layers) says,
-  instead of the first.
 - **3D movers push a player sideways** when they move into it (they used
   to stop against it).
 - **A transform key on a plane-locked player character** places it (before: a
@@ -383,10 +442,9 @@ engine:
   lights and spawn points.
 - **A trim sheet draws at its own colours.** A trim material's **color**
   tints its sheet, white by default, wherever it is put; it no longer takes
-  the colour of the surface under it (generated architecture's grey
-  stand-in `#9a968c`, or a model's own material colour). A trim material
+  the colour of the surface under it (a grey stand-in `#9a968c`, or a
+  model's own material colour). A trim material
   that stored no colour therefore draws brighter (an exception to keeping
   the look, the owner's call); its row in Problems says so until a colour is
-  stored: `#9a968c` keeps the old look on generated architecture, `#ffffff`
-  the sheet's own. A layered surface made from a trim sheet (**Make it
+  stored: `#9a968c` keeps the old grey, `#ffffff` the sheet's own. A layered surface made from a trim sheet (**Make it
   paintable**) draws its base at its own **color** the same way.

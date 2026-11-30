@@ -4,14 +4,16 @@ How to light and bake a scene step by step: [the lighting guide](../guides/light
 
 ## How lighting works
 
-One system lights every static surface: the **surface cache**. It holds the
-diffuse light falling on block layers, terrain, generated buildings and
-static models, a texel about every 10 cm near the camera and coarser
+One system lights every static model: the **surface cache**. It holds the
+diffuse light falling on static models, a texel about every 10 cm near the camera and coarser
 farther away. Everything else reads from it: the surfaces themselves, the
 light probes (bounced light), and the reflections. The cache is computed
 only where something changed, so a still scene costs almost nothing once
 its light has settled. The same system, run until it settles and saved, is
-the bake: there is one baker, not two.
+the bake: there is one baker, not two. A voxel world is lit by its own
+**voxel light volume** on WebGPU ([Light in a voxel
+world](voxel/world.md#light-in-a-voxel-world)); this page is about the
+surface cache, the probes and the lights every scene shares.
 
 **What is cached, what is per pixel.**
 
@@ -28,16 +30,14 @@ the bake: there is one baker, not two.
 
 | Surface | Diffuse light | Bounce |
 |---|---|---|
-| Block layers, terrain, generated architecture | The cache (one filtered lookup a pixel) | Probes |
 | Static models with a second UV set (UV1) | The cache at their UV1 | Probes |
 | Static models without UV1 | The cache at surfels spread over them at import (no unwrap needed; the light steps at the surfel spacing) | Probes |
 | Static boxes, moving objects, skinned characters, foliage, ground cover, particles | Per-pixel sun, point, spot and area lights and effects' lights (through the light clusters) | Probes |
 
-A surface with no cache texel under it yet (not resident, a trim off its
-wall's plane) is lit per pixel until it has one. Moving objects **receive**
+A surface with no cache texel under it yet (not resident) is lit per pixel until it has one. Moving objects **receive**
 all of this but do not **block or bounce** it: they cast the sun's and
 local lights' per-pixel shadows, not the cache's, and a character in a
-doorway darkens nothing in the room's bounced light.
+doorway darkens nothing in the bounced light.
 
 **Light kinds.** Directional (the sun), point, spot and `area` (rect or
 line, [Area lights](#area-lights)) lights light the cache; the sky's light
@@ -67,34 +67,23 @@ one and lights live from there: only what the bake lacks is lit again.
 
 **Updates follow changes.** A light switched, dimmed, recoloured (2 % or
 more) or moved (1 cm or more), the sun or time of day turning half a degree,
-a block placed or dug (in the editor or by a script), terrain heights or
-holes changed, generated architecture made again, a static object moved, a
-chunk streamed in or out: each marks the cache units and probes it touches
+a static object moved, added or removed: each marks the cache units and probes it touches
 stale. The level's GPU time a frame re-lights stale work nearest the camera
 first (work that waits long moves up). Measured on the Iris Xe at the
-medium tier: a lamp switched in a closed block room re-lights the room's
-texels in about 270 ms and its probes with it in about 450 ms; a sun step
-re-lights the whole village perf class's surfaces in about 2.5 s and its
-probes in about 16 s. A large change (a sun sweep, much terrain dug at
-once) shows the light catching up over frames.
+medium tier (before the old level systems were retired): a lamp switched in
+a closed room re-lit the room's texels in about 270 ms and its probes with
+it in about 450 ms; a sun step re-lit the whole village perf class's
+surfaces in about 2.5 s and its probes in about 16 s. A large change (a sun
+sweep) shows the light catching up over frames.
 
 **Memory.** The cache's size is the quality level's `surfaceCacheMiB`
 (32 / 64 / 128 MiB by tier): a budget, never a count of surfaces or lights.
 Tiles stay resident round the camera at texel sizes from 10 cm (to 12 m;
 24 m on high) to 3.2 m, coarser with distance; when the budget is full the
-farthest tiles take coarser texels, then are let go. Terrain takes at most a
-quarter of it in rings round the camera (7 rings of 512² texels, 14 MiB,
-whatever the terrain's size). The village and landscape perf classes use
-12–15 MiB.
+farthest tiles take coarser texels, then are let go.
 
 **What it traces.** Shadow and bounce rays go through the static scene as
-the engine knows it: block layers cell by cell (a block whose type fills its
-cell stops light; half blocks, ramps, stairs and custom shapes let it
-through), terrain exactly within about 512 of its cells round the camera and
-from coarser rings beyond, generated architecture as boxes of its pieces'
-real thickness (every piece but detail: ceilings and roofs stop light whether
-or not they collide; glass and trims let it through), and static models as
-distance-field bricks made at import (cached with the model and shipped in
+the engine knows it: static models as distance-field bricks made at import (cached with the model and shipped in
 the export for models placed static). Static boxes, moving objects, foliage
 and ground cover are not traced.
 
@@ -116,8 +105,7 @@ What glows into the cache today, and what does not:
   it has no per-pixel light) or `realtime` (nothing saved: there it lights
   nothing around it).
 - **Everything else that glows** — a model whose material is emissive, a
-  block type with an emissive material, generated architecture's glowing
-  trims, a graph material's emission: they draw their glow on their own
+  graph material's emission: they draw their glow on their own
   pixels (and bloom takes it) but light nothing around them, neither in the
   cache nor through the probes. A neon sign that should light the street
   needs a static glowing box behind it or an area light in front of it.
@@ -142,29 +130,23 @@ This is the only baker. The earlier ones — the browser lightmap bake
 final bake with its backend service and `THIRDLIGHT_BAKE_*` settings — are
 gone; what they baked still draws (below).
 
-- **What is saved** — the static surfaces' light (block layers, generated
-  buildings and static models: the Scene view reads each static model's
+- **What is saved** — the static surfaces' light (static models: the Scene view reads each static model's
   distance-field file from the backend, which makes it first for a model
   imported before such files existed; a model with nothing to make one of
   keeps its per-pixel lights and the probes)
-  and the probes (each room's grid and the bricks). The lights' modes decide what: a `baked` light's direct
+  and the probes (the bricks). The lights' modes decide what: a `baked` light's direct
   light and its bounce, a `mixed` light's bounce (its direct light stays per
   pixel, with its shadows), a `realtime` light nothing. The bake first lets
   the baked and mixed lights light the cache, then starts the probes over
   from it (none of the light they held live before is kept) until both
   settle, then holds the probes and lets only the baked lights' direct light
-  settle in the cache. Terrain is saved as its rings: the finest ring has
-  the bake's texel size and they stand round the scene's content (the
-  middle of its saved surfaces and lights; a scene of bare terrain, the
-  terrain's middle), out to the terrain's far edge; WebGL 2 and the low
-  tier read them through the same lookup, and terrain past the last ring
-  keeps its per-pixel lights. Static boxes are not saved (they never read
+  settle in the cache. Static boxes are not saved (they never read
   the cache, live or saved). With
   several scenes open, all are lit together (each lights and shades the
   others) but only the baked scene is saved: its surfaces at the level
   that fits them, the probes over them and its own lights.
-- **How fine** — every tile at one level, the finest whose pages and
-  terrain rings (2 MiB each) fit 32 MiB together (`SAVED_SURFACE_CACHE_MIB`,
+- **How fine** — every tile at one level, the finest whose pages fit
+  32 MiB together (`SAVED_SURFACE_CACHE_MIB`,
   the low lighting tier's whole cache budget): 10 cm texels for a small
   scene, coarser for a large one, so a low-tier device holds a scene's
   saved light whole.
@@ -193,15 +175,13 @@ gone; what they baked still draws (below).
   geometry changed since, one added since and one gone since (where the bake
   saved it) are marked as an edit is: the light round them is lit again,
   the rest keeps the bake. Baked lights are not drawn per pixel while a bake is used.
-- **What stops light** — generated architecture stops light with every
-  piece that is not detail, whether or not it collides: ceilings, vaults and
-  roofs close their rooms though nobody walks on them. Glass panes and trims
-  let it through.
+- **What stops light** — static models (their distance fields); static
+  boxes and moving objects do not.
 - **The Scene view as Play** — both draw through the same adapter: the same
   quality level decides saved or live, the same lookup and the same probe
   lighting. The editor keeps drawing while the live light settles.
 
-A bake whose static objects (generated buildings included), baked or mixed
+A bake whose static objects, baked or mixed
 lights or the sky's turn changed since is shown as stale; it is still drawn
 until it is baked again or cleared (Clear bake). A bake made by the earlier
 bakers (lightmaps and probe grids, before "Bake lighting") keeps drawing as
@@ -221,10 +201,10 @@ many saved probes).
 ### Probes
 
 **How the probes light the scene.** Every lit 3D object — models, boxes,
-graph and kit materials, foliage and water, instance sets, block chunks,
+graph and kit materials, foliage and water, instance sets,
 skinned characters, moving or not — takes its indirect light per pixel from
 the probes around it, in place of the flat ambient light, wherever it is
-inside a probe tile (a room's grid or a brick); outside every tile the flat
+inside a probe tile (a brick); outside every tile the flat
 ambient light stays. What the probes replace: the sky's image-based diffuse
 light and the ambient and hemisphere lights whose mode is `baked` or
 `mixed` (the probes hold them); `realtime` ambient and hemisphere lights are
@@ -256,7 +236,7 @@ probes.
   probes moved out of geometry have a yellow rim, filled ones a red rim.
 - A **Probe volume** component (GameObject → Light → Probe volume) placed
   the earlier probe bake's probes; it is not read now (the live probes stand
-  where the scene's geometry and rooms put them).
+  where the scene's geometry puts them).
 
 ## Light layers
 
@@ -265,7 +245,7 @@ mask and shadow caster mask, Unity's rendering layers). There are 8 layers
 (`LIGHT_LAYER_COUNT`, project-model `light-layers.ts`); every mask is a bit
 mask, bit n = layer n + 1, 255 = every layer.
 
-- **Objects** — a box, model, instance set or block layer has **Light
+- **Objects** — a box, model or instance set has **Light
   layers** in the Inspector (`lightLayers`, 1–255; absent: every layer): the
   layers it is in. An object is in at least one layer.
 - **Lights** — every light has a **Light mask** (`lightMask`, 0–255): it
@@ -287,11 +267,9 @@ mask, bit n = layer n + 1, 255 = every layer.
   every layer to fewer (or back) rebuilds the lit shaders once, as adding a
   light does. Batching, static merging and instancing keep objects of
   different layers in different draws.
-- **Rooms** — generated rooms are a light layer of their own, set by the
-  engine, not one of the 8 (see [Rooms drive culling and lighting](architecture.md#rooms-drive-culling-and-lighting)): a lamp
-  in a room lights only that room. A drawable a light leaves out skips the
-  light's work altogether (a branch on the draw's own test), so layers and
-  rooms make lit pixels cheaper, not dearer.
+- A drawable a light leaves out skips the light's work altogether (a
+  branch on the draw's own test), so layers make lit pixels cheaper, not
+  dearer.
 
 ## Area lights
 
@@ -318,8 +296,8 @@ rather than one point. Add one with **GameObject → Light → Area light** (a
   side it shines toward.
 - **How it lights** — on static surfaces through the surface cache: on
   WebGPU at medium and high quality its light and soft shadows are traced
-  into the cache of the static surfaces around it, and block layers,
-  terrain, generated buildings and static models draw its diffuse light
+  into the cache of the static surfaces around it, and static models draw
+  its diffuse light
   from there and only its highlight per pixel. Everything else — moving
   objects, static boxes, characters, foliage, and every surface on WebGL 2
   or where no cache texel is found — gets its light per pixel through the
@@ -347,26 +325,16 @@ only where something changed:
   boxes (a `surface` with an emissive colour: each face lights as a
   rectangle light as bright as the box glows). Every light in the scene
   counts, baked ones included.
-- **Shadows** — traced through the static scene (blocks, terrain,
-  generated buildings, static models). A light with **Cast shadows** off
+- **Shadows** — traced through the static scene (static models). A light with **Cast shadows** off
   lights through everything. **Light mask** and **Shadow caster mask** work
   as they do per pixel: a light lights only surfaces sharing a layer with
-  its mask, and only objects in its caster mask cast its shadow. Terrain
-  casts its shadows exactly within about 512 of its cells round the eye;
-  farther ground casts them from rings of coarser samples (each ring
-  twice as coarse and twice as wide), so a large terrain costs the same
-  memory as a small one, and walking moves the rings a little at a time,
-  never in one frame.
-- **Bounced light** — live probes carry it: a grid inside each room of
-  generated architecture, and elsewhere bricks of 4 × 4 × 4 probes placed
+  its mask, and only objects in its caster mask cast its shadow.
+- **Bounced light** — live probes carry it: bricks of 4 × 4 × 4 probes placed
   by the geometry — 2 m apart where surfaces meet (a wall on a floor,
   steps, props, buildings), 6 m over flat ground, 18 m in the open above
-  it, none far up in the sky; over terrain only near the eye (6 m within
-  about 25 m, 18 m to about 100 m, moving with you). A probe that would
-  stand inside geometry is left out, a room's too (one just under the ground is moved up
-  onto it), and a brick's probe standing in a room is left to the room's
-  own grid. When the static scene changes (a block dug, a chunk streamed
-  in) the probes are placed again within about a second, a little each
+  it, none far up in the sky. A probe that would stand inside geometry is
+  left out (one just under the ground is moved up onto it). When the static
+  scene changes (a static model moved) the probes are placed again within about a second, a little each
   frame, and the ones that kept their place keep their light. Each stale probe casts rays that read the
   cache's light where they hit, the probes' own light there and the sky
   where they hit nothing, so bounces build up over a few updates. The
@@ -379,32 +347,22 @@ only where something changed:
   too — reads them through the usual probe lighting, in place of baked
   probes while the light is live. A bounce takes the colour of the surface
   it leaves: the surfaces that read the cache write their own colour beside
-  it (one frame in 30, at half the cache's resolution, a quarter on
-  terrain); where no material has drawn yet, it bounces as albedo 0.3.
-  When colours change — the scene comes in, a surface is made again (a
-  block edit, architecture restyled), a material is edited — the colours
+  it (one frame in 30, at half the cache's resolution); where no material has drawn yet, it bounces as albedo 0.3.
+  When colours change — the scene comes in, a model is moved, a material
+  is edited — the colours
   are written on the next frame and the probes round the change update
   once more, so their bounce takes the new colours.
-- **Rooms and portals** — a point, spot or area light standing in a room of
-  generated architecture lights only that room and the rooms its open
-  doorways join to it; a shut door (a door piece across the doorway) holds
-  its light in, though the door piece itself does not stop rays. A probe in
-  a room sees out only through open doorways, no probe sees through a shut
-  one, and a lamp switched in a room marks only its room and what it sees
-  through its doorways. Interiors of blocks or models keep the probes'
-  walls instead. Details and measured leaks: [Rooms, portals and
-  leaks](#rooms-portals-and-leaks).
+- **Leaks** — interiors of models keep the probes' walls: [Leaks
+  through walls](#leaks-through-walls).
 - **Light modes** — live, every light lights the cache whatever its mode.
   What "Bake lighting" saves follows the mode (see [Baked
   lighting](#baked-lighting)): a `baked` light's direct light and its
   bounce, a `mixed` light's bounce only, a `realtime` light nothing; a
   static glowing box's surface names its own (`emissiveMode`, absent
   `baked`).
-- **What surfaces draw** — block layers, terrain and generated buildings
-  read their diffuse light from the cache: one filtered lookup a pixel,
-  found from where the pixel is and which way it faces. Static models (in
-  a built game and in the editor's Scene view, from their distance-field
-  files) read it too: a model
+- **What surfaces draw** — static models (in a built game and in the
+  editor's Scene view, from their distance-field files) read their diffuse
+  light from the cache: a model
   with a second UV set (UV1) at its UV1, filtered; any other at the surfel
   nearest the pixel (one value per surfel, so the light steps at the
   model's surfel spacing). A model placed whole with several top-level
@@ -420,13 +378,13 @@ only where something changed:
   same lights would give the pixel unshadowed), so a lamp's highlight fades
   in its shadow. It is one share for all of them: a pixel in one lamp's
   shadow and another's light takes the mix. A pixel with no cache texel under it (its surface not
-  resident yet, a trim off its wall's plane) is lit per pixel as before. A
+  resident yet) is lit per pixel as before. A
   surface that has a baked lightmap keeps drawing it until the scene is
   baked again. Static boxes, moving objects, foliage and ground cover are
   lit as before (probes and per-pixel lights). Add
   `?surfaceRead=0` to a game page's address to light the cache without any
   surface reading it (to compare), or name the kinds that read it,
-  `?surfaceRead=blocks,terrain,arch,model` (any of them: each kind's cost).
+  `?surfaceRead=model`.
 - **What it is not** — WebGL 2 and the low tier compute nothing live
   (they draw the saved light, [Baked lighting](#baked-lighting)). The rest
   is in [What the lighting does not cover](#what-the-lighting-does-not-cover).
@@ -451,9 +409,6 @@ scene has a light; **light: editor** is a fixed rig).
   surface (`?surfaceCacheView=1`).
 - **Light probes** — every probe as a small sphere lit by its own light
   (`?probesView=1`; the saved probes where the light is not live).
-- **Rooms and portals** — the rooms light keeps to: each room's outline
-  from floor to top in cyan, each portal's outline green while light passes
-  it and red, crossed, while a door piece shuts it.
 - **Stale pages** — an orange box round each unit of the cache still to be
   lit (none once the light has settled).
 - **Light clusters** — a heat map of the local-light lists: the view is
@@ -492,42 +447,40 @@ scene has a light; **light: editor** is a fixed rig).
   of them first, and an edit that takes the copy back to the engine's
   removes it again.
 
-## Rooms, portals and leaks
+## Leaks through walls
 
-Light must not leak through a closed wall. Two mechanisms see to it:
+Light must not leak through a closed wall. The probes record how far each
+one sees along its axes (`edgeWalls`), and a pixel samples the probes on its
+own side of a wall only: an inside wall, floor or object by a closed wall
+does not read the sunlit probes outside. The cache's direct light needs
+nothing extra: its shadow rays meet the models' distance fields. A voxel
+world's interiors are held by the voxel light volume's own walk ([Light in
+a voxel world](voxel/world.md#light-in-a-voxel-world)).
 
-- **Rooms and portals (generated architecture).** The rooms a building's
-  floor plans make, and the portals between them (doorways, openings, holes,
-  open tops), are what the lighting keeps light to. A point, spot or area
-  light standing in a room whose open portals do not reach the outside
-  lights only the rooms those portals join: the cache's texels are tested
-  per room, so its light stops at the room's walls even where a wall piece
-  is thin. A **shut door** (a door piece across a doorway) closes that
-  portal: the lamp's light stays in, and no probe ray passes it. The door
-  piece itself does not stop rays (it opens and shuts); the portal does.
-  Probes inside a room are a grid of the room's own (probes that would
-  stand inside geometry are dropped), their rays end at the room's walls
-  unless they leave by an open portal, and a pixel in a room reads only its
-  room's probes. A lamp switched in a room re-lights only its room and what
-  it sees through its open doorways. A light with **Cast shadows** off
-  lights only its own room too, in the cache as per pixel.
-- **The probes' walls (`edgeWalls`), everywhere else.** Interiors built
-  from block layers or imported models have no rooms. There the probes
-  record how far each one sees along its axes, and a pixel samples the
-  probes on its own side of a wall only: an inside wall, floor or object by
-  a closed wall does not read the sunlit probes outside. The cache's direct
-  light needs nothing extra there: its shadow rays meet the blocks and the
-  models' distance fields.
+## Local light shadows (shadow rules)
 
-Measured (a lamp behind a shut generated door, WebGPU live and the saved
-light on both renderers): 0.07 % of the outside picture's pixels brighter by
-more than 8 of 255 — the 10 cm gap over the door piece, seen directly — and
-5–6.5 % with the door gone. A closed starter room's saved probes keep
-nothing of the sunlit yard next to it.
+Interiors are lit by many small lamps, and a lamp's shadow is the dearest
+thing it does (a point light's is six views of the scene, a spot's one).
+The engine follows these rules, and games should too:
 
-Rooms and portals show in the Scene view's **View → Rooms and portals**
-([In the Scene view](#in-the-scene-view)); culling uses the same rooms
-([Rooms drive culling and lighting](architecture.md#rooms-drive-culling-and-lighting)).
+- **No shadow by default.** A light casts only when its `castShadow` says
+  so.
+- **A budget of shadowed lamps per view.** Shadowed point, spot and area
+  lights share the quality level's shadow atlas (`shadowAtlas`, a memory
+  budget): the lamps largest on screen (their reach over their distance),
+  in view, get the larger tiles, and a lamp the atlas has no room for lights
+  unshadowed. A spot takes one tile (128–1,024 texels); a point light six
+  faces (64–512 each, ranked at half weight); an area light five (six when
+  two-sided). Prefer spots where a shadow matters.
+- **Fade with distance.** Atlas shadows fade out between 30 and 40 m
+  (`LOCAL_SHADOW_DISTANCE`), and in or out over a quarter second when a
+  lamp gains or loses its tiles, so nothing pops.
+- **Cached tiles.** A lamp's tiles are drawn when it gets them, when it
+  moves, when the static casters change, and while something that moves is
+  within its reach; a lamp in a still room draws its tiles once. The sun's
+  shadow keeps its cached static map and dynamic map.
+- Diagnostics: `renderer.clusters.atlas` {side, lights, tiled, waiting,
+  drawn, drawnTexels, used, mib}.
 
 ## Contact shadows
 
@@ -585,7 +538,7 @@ reflect what is around them, on WebGPU.
   none has none. Perspective cameras only.
 - **What it is not** — WebGL 2 keeps the environment and probes (no
   reflections). The traced rays see only what the surface cache holds:
-  blocks, terrain, generated buildings and static models; glowing boxes,
+  static models; glowing boxes,
   moving objects and foliage show only where the screen shows them. Mirror-
   sharp reflections of things off screen are out of scope.
 - **Comparing** — add `?reflections=0` to a game page's address to draw none,
@@ -632,27 +585,24 @@ The design's limits, and what is not built yet:
   clusters) and glowing boxes only as bounce through the probes.
 - **Static boxes** neither stop the cache's light nor read it, and a bake
   does not save their light: a lamp behind a static box lights the wall
-  behind it through the box. Use block layers, generated architecture or a
-  model for walls that must stop light.
+  behind it through the box. Use a model (or a voxel world) for walls that
+  must stop light.
 - **Emissive materials** light nothing but their own pixels; only static
   glowing boxes light the cache ([Emissive light](#emissive-light)).
-- **What a bake leaves out.** Static boxes (they read no cache); terrain
-  past its last saved ring, and the live light starts terrain over (its
-  rings are drawn from the bake only where the light is not live); an
+- **What a bake leaves out.** Static boxes (they read no cache); an
   environment preset's `lightmap`
   multiplier does not reach the saved light (only an earlier bake's
   lightmaps); the saved probes are all on the GPU while their scene is
   loaded, not streamed; the **Probe volume** component is not read.
 - **Reflections** are screen-space with a traced fallback that sees only
-  what the cache holds (blocks, terrain, generated buildings, static
-  models). Mirror-sharp reflections of things off screen are out of scope;
+  what the cache holds (static models). Mirror-sharp reflections of things off screen are out of scope;
   WebGL 2 has no reflections.
 - **Approximations you may see.** A large change shows the light catching
   up over frames; a probe keeps some (10–30 %) of the light it held before a
   change for a few updates; light can step in brightness where one cache
   chart meets the next; models without UV1 show their light in steps of
-  their surfel spacing; a level built mostly of imported models is traced
-  through distance fields, coarser than blocks' exact cells; contact shadows
+  their surfel spacing; models are traced through distance fields, coarser
+  than their meshes; contact shadows
   are cast by everything in the depth, an object with **Cast shadows** off
   included; a pixel's highlights share one shadowing value for all its
   lights. A bright procedural sky can wash out the probes' bounce (open).

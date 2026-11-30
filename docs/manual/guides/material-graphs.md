@@ -133,5 +133,5 @@ meets the ground, without a new texture. The data and the command:
 - **Lighting nodes** (Main light, Shadow, Diffuse and Ambient light) work
   under a Custom-lit output only.
 
-Related: [trim sheets](trim-sheets.md), [effects](effects.md),
+Related: [trim sheets](../features/material-graphs.md#trim-sheets), [effects](effects.md),
 [the graph editor](../features/editor.md#graph-editing).

@@ -13,7 +13,7 @@ every texel is "as high" as every other, and the blend is a soft, even fade.
 
 | Material | Colour texture RGB | Colour texture A |
 |---|---|---|
-| Opaque, blendable (Layered surface: terrain, block ground and walls, generated architecture, painted props) | colour, sRGB | **height**, linear (0 = low, 1 = high) |
+| Opaque, blendable (Layered surface: painted props, spline meshes, models) | colour, sRGB | **height**, linear (0 = low, 1 = high) |
 | Cut-out, transparent and decal (foliage, decals, alpha clip, blended surfaces) | colour, sRGB | **opacity** |
 
 The engine works out which one a material is from what it reads (the

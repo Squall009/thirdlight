@@ -20,8 +20,8 @@ that, and copy its files back. A template may also hold `template.json`
 (`name`, `description`, `picture` — a small image the picker shows on the
 template's card —, `packs` — engine packs a new project gets, such as
 `basic-kit` — and `requiredModules`) and `setup/pack.json`: a pack of asset
-files and commands run once the project exists (materials, terrain, block
-layers, the scene's look). A project made from a template starts with
+files and commands run once the project exists (materials, a voxel world,
+the scene's look). A project made from a template starts with
 nothing to undo.
 Two ship, neither with game rules:
 
@@ -37,18 +37,12 @@ Two ship, neither with game rules:
   map in KTX2, clips Idle, Run, Airborne, Walk, Jump and Land in place);
   the controller's capsule collides, not the model.
 - `templates/starter-3d` ("3D starter"): 3D physics, the same character with
-  a follow / orbit camera on a spawn point, a sun and a gradient sky, a
-  ground block layer on the Basic Kit (added from `packs/basic-kit` when the
-  project is made), and a 64 m terrain with a layered ground material
-  (grass, soil, rock by slope; 512² KTX2 maps, 1.4 MB). It also holds
-  grass for ground cover, placed nowhere until a cover rule uses it: the
-  model `meadow-grass` (pieces `grass_a`, `grass_b`, `grass_c`, tall to
-  short, each `_LOD0..2` of 55–70 / 21 / 6 triangles, wind weights in
-  COLOR_0, no collider; 26 KB) and its `meadow-grass` foliage material
-  with a 64×256 KTX2 colour texture (4 KB); [Grow a meadow](../guides/meadow.md)
-  uses it. Its setup is written by
-  `templates/starter-3d/tools/build-template.mts` (the grass from
-  `templates/starter-3d/tools/grass.py`, run in Blender with `bpipe`). The engine ships no sample
+  a follow / orbit camera on a spawn point, a sun and a gradient sky, and a
+  flat 64 m square of voxel ground (the world `ground`, object "Ground")
+  whose grass material grows the Basic Kit's Meadow (the kit added from
+  `packs/basic-kit` when the project is made), with a gravel material to
+  paint paths with ([Voxel worlds](voxel/index.md)). Its setup is written
+  by `templates/starter-3d/tools/build-template.mts`. The engine ships no sample
 games: games live in their own repositories.
 
 A project directory holds:

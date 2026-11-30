@@ -48,8 +48,7 @@ detail is in [Lighting](../features/lighting.md).
    WebGPU; the window says so on WebGL 2). A bake shown *stale* is still
    used until you bake again or clear it; a bake of the earlier bakers
    (lightmaps, probe grids) shows as stale and draws until you bake again.
-3. **View** menu: **Cache texels**, **Light probes**, **Rooms and
-   portals**, **Stale pages**, **Light clusters** and **Lighting pass times** show what the
+3. **View** menu: **Cache texels**, **Light probes**, **Stale pages**, **Light clusters** and **Lighting pass times** show what the
    lighting holds and what each pass costs. The Lighting window previews a
    quality level, turns live lighting off for the view, and sets the
    level's lighting budgets ([In the Scene view](../features/lighting.md#in-the-scene-view)).
@@ -104,12 +103,12 @@ way.
 ## Pitfalls
 
 - **Bake lighting needs WebGPU** (the saved light draws on both renderers).
-- **Terrain and static boxes are not baked**: they keep their per-pixel
+- **Static boxes are not baked**: they keep their per-pixel
   lights and the probes on WebGL 2 and the low level. Glowing boxes are not
   baked either: on WebGL 2 they light nothing around them.
 - **Static boxes do not stop light** in the surface cache: build walls that
-  must hold light in from block layers, generated architecture or models.
-- **Emissive materials light nothing around them** (models, blocks, trims):
+  must hold light in from models (or a voxel world).
+- **Emissive materials light nothing around them** (models):
   add a static glowing box or an area light where the glow should fall.
 - **Area lights cast shadows on what they light per pixel** (moving
   objects included) through the shadow atlas, like spots and points: five
@@ -125,9 +124,8 @@ way.
   for the few that need them: shadowed spot, point and area lights share the
   quality level's shadow atlas (`shadowAtlas`; the largest on screen get the
   most texels, a lamp without room lights unshadowed; a point light takes six
-  faces, so prefer a spot where one view will do). Generated rooms keep a lamp's light inside its room;
-  see the interior lighting best practice in
-  [Generated architecture](../features/architecture.md#interior-lighting-best-practice-shadow-rules).
+  faces, so prefer a spot where one view will do); see the
+  [shadow rules](../features/lighting.md#local-light-shadows-shadow-rules).
 - **`setEnvironment` replaces the whole document it names:** send the
   quality levels together with the presets and the rest of the project's
   environment. See [environment](environment.md).

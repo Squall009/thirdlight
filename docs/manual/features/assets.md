@@ -350,7 +350,6 @@ does not move it) and scaled with the object's (or copy's) size.
   (absent: never). A model without levels and a cull size is culled as one;
   a model with levels culls its other parts (meshes outside its `_LOD`
   groups) where its first group is culled, as an instance set's copies are.
-  Block layers use the switch points but never cull (a chunk holds many models).
 - **Project** (Project Settings → Quality → Rendering): **LOD bias** (`lod_bias`,
   0.25–4, default 1) divides every switch point and cull size — 2 keeps every
   level twice as far, 0.5 halves the distances (cheaper); **LOD hysteresis**
@@ -385,14 +384,12 @@ Every imported model also gets **distance-field bricks**: a sparse signed
 distance field of its render geometry (level 0, without `_COL` and `_OCC`
 nodes), one set per top-level piece, made right after the import and kept
 in the import cache under the file's digest (a build makes them if the cache
-lacks them). The lighting tracer traces imported models by them; blocks,
-terrain and generated architecture are traced exactly from their own data.
+lacks them). The lighting tracer traces imported models by them.
 Samples lie at least 32 and at most 128 to the model's longest side, else
 10 cm apart, in bricks of 8 × 8 × 8 cells that store a byte per sample, and
 only bricks the surface passes through hold samples (the starter character,
 4,796 triangles: 19 KB, made in about 0.14 s). Play and the export ship them
-only for models a scene places **static** (the object's static flag, and
-generated architecture's kit copies), as a buffer the model's catalog row
+only for models a scene places **static** (the object's static flag), as a buffer the model's catalog row
 names (`bricks`); a model placed movable ships none.
 
 The same import spreads **surfels** over each piece, at the field's sample
@@ -434,9 +431,7 @@ geometry, its vertex paint and its generated levels.
   are not drawn at all).
 - **Per object**: a box's or model's `occluder: false` keeps it from hiding
   anything (its stand-ins too). Transparent, alpha-tested and double-sided
-  materials never count; terrain, block layers and generated architecture
-  count by kind and are drawn first, so what hides the most fills the depth
-  before the detail behind it is shaded.
+  materials never count.
 
 The setting, the paths and when culling pays: [Occlusion culling](occlusion.md).
 
@@ -502,7 +497,7 @@ touched.
 A script is deleted the same way: project window → choose the script →
 **delete** in its Inspector (or Delete in its context menu; MCP:
 `deleteBehavior {behaviorId}`). It is refused while an object in any scene
-or a prefab (and so a live block type) carries it; the script's resource
+or a prefab carries it; the script's resource
 file leaves the game folder, and one undo brings it back.
 
 **Script trust.** File → Project Settings… → **Script trust** lists every

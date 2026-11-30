@@ -6,8 +6,8 @@ cheaply, placed by hand with a brush or from a list. Every setting is in
 
 An instance set is one object that draws up to 65,536 copies of one model.
 Copies have no ids, colliders or scripts. For copies a player interacts
-with, use objects or prefabs; for copies laid by rules over terrain or
-blocks, use [rule scatter](terrain.md#rule-scatter-and-ground-cover) (see
+with, use objects or prefabs; for plants laid by rules over a voxel world,
+use a material's [dressing](../features/voxel/dressing.md) (see
 [which tool](which-tool.md)).
 
 ## In the editor
@@ -21,7 +21,8 @@ blocks, use [rule scatter](terrain.md#rule-scatter-and-ground-cover) (see
    copies' own settings: **Density** (copies per m²), **Spacing**, **Scale
    min/max**, **Rotation**, **Align** (0 upright, 100 % along the surface)
    and **Seed**. Drag in the Scene view: copies land on anything that
-   collides — block layers and objects with a collider. One stroke is one
+   collides — objects with a collider (a voxel world's ground takes none
+   yet). One stroke is one
    undo step. The brush keys work while it is on: `[` / `]` size, `F` then
    drag to resize in the view, `X` paint / erase, `Ctrl` held erases one
    stroke.
@@ -59,16 +60,15 @@ repository so you can run it again.
 
 ## Pitfalls
 
-- **An API brush stroke lands only on block layers.** The editor sends the
-  surface it found under the pointer; a `paintInstances` without `surface`
-  uses the scene's block layers, and a stroke over nothing is refused with
-  `no_change`.
+- **An API brush stroke needs its surface.** The editor sends the surface
+  it found under the pointer; a `paintInstances` without `surface` places
+  no copy, and a stroke that places none is refused with `no_change`.
 - **Instance sets cast no shadow unless they say so** (`castShadow: true`).
   Foliage rarely needs one; see the foliage policy in
-  [Terrain](../features/terrain.md#foliage-best-practice-the-foliage-policy).
+  [Environment](../features/environment.md#foliage-best-practice-the-foliage-policy).
 - **Thin far copies out.** Set **Thinnest density** (`densityMin`, 0.25 is a
   good start): sets made before thinning existed draw every copy.
 - **A long drag is several strokes** (256 dabs and 1,536 places each), so it
   takes several undos to take back.
 - **No colliders.** A copy the player must bump into needs to be an object
-  with a collider, or a scatter rule with **Collides**.
+  with a collider (or a large plant, stamped into the voxel world).

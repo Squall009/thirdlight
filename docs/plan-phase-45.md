@@ -706,8 +706,10 @@ sub-phase on staging; the merge to `main` happens once, at the end of 48.
     cache is retired with the old systems.
 - **The script API transition.** Games call `ctx.grid` (block layers) and terrain queries today.
   - Phase 46 adds `ctx.voxels`.
-  - Phase 48 keeps `ctx.grid` as a deprecated wrapper over voxels (layer coordinates mapped to structure and world
-    grids), with a Problems line wherever it is used, so games keep running until they port.
+  - ~~Phase 48 keeps `ctx.grid` as a deprecated wrapper over voxels (layer coordinates mapped to structure and world
+    grids), with a Problems line wherever it is used, so games keep running until they port.~~ **Superseded**
+    (owner, 2026-11-30, `owner-decisions.md`): no converters and no migration helper; `ctx.grid`, `ctx.surface` and
+    `ctx.scatter` went in 48 with the systems they read, and a game rebuilds on `ctx.voxels`.
   - Each game ports in its own repo; the engine never edits game repos.
   - The manual's migration page and the request docs tell each game what to change.
 - **Rapier with many chunk colliders.** Static trimeshes per chunk, streamed in and out. Measure the add/remove cost

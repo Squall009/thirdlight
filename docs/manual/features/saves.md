@@ -43,8 +43,7 @@ Project Settings → **Saves** (MCP: `setSaveSchema {schema | null}`):
   newer than the game, or one whose migration no script registered, is not
   loaded (nothing changes; the outcome says why).
 - **Slots**: 1–99 (engine limit 99).
-- **Included state** (opt-in): *block cells* (the cells scripts changed,
-  `ctx.grid`), *material values* (`ctx.materials`), *spawned objects*
+- **Included state** (opt-in): *material values* (`ctx.materials`), *spawned objects*
   (prefab copies with their placement and ids; their scripts start fresh),
   *script storage* (`ctx.save`), *environment* (the preset blend,
   `ctx.environment`), *dialogue* (its variables and the lines seen),

@@ -169,12 +169,12 @@ must agree). `guides/playtesting`, `features/play-tools`.
   uncapped frame reads the host's load), on a real GPU, on WebGPU; the
   headless editor renders in software and the Scene view draws everything,
   so neither says much about speed.
-- Many copies of one thing: instance sets or rule scatter, not objects.
-  Level geometry: block layers or terrain, not piles of boxes.
+- Many copies of one thing: instance sets or a material's dressing, not
+  objects. Level geometry: a voxel world, not piles of boxes.
 - Lights: give lamps a range, shadows to few; cheap fill lights per vertex
   (`guides/lighting`).
-- Big worlds stream: split into scenes, set streaming rings and budgets
-  (`concepts/streaming-and-budgets`). Limits are per file, per object, per
+- Big worlds stream: a voxel world streams round the camera; split a game
+  into scenes (`concepts/streaming-and-budgets`). Limits are per file, per object, per
   request or per step - never a count of assets in the project
   (`guides/limits`). Meeting one means split the thing, not raise it.
 - `ctx.stats` is for a debug HUD only, never for game rules.

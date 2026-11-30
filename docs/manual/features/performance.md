@@ -17,8 +17,7 @@ frame's draw calls, triangles and heap, the quality tier's frame budget per thre
 category's use against it (`FRAME_BUDGET_BY_TIER` in project-model's `quality-levels.ts`), the time slices the
 frame arbiter hands out (`frameSliceMs` in `@thirdlight/shared`: one table every system that spreads work over
 frames reads its milliseconds from; it does not add the slices up against the frame, pass unused time on or react
-to load, so on a busy frame they can still add to more than the frame; block layers', heightfield terrain's and
-streamed arrivals' own slices are outside it), the tier's memory budgets with the bytes each system holds now (`MEMORY_BUDGET_BY_TIER` beside the frame
+to load, so on a busy frame they can still add to more than the frame), the tier's memory budgets with the bytes each system holds now (`MEMORY_BUDGET_BY_TIER` beside the frame
 budget: one entry per budget a system keeps, each the constant that system reads, summed against the tier's page
 and GPU target; `counters.memory`, the Profiler tab's Memory table), and the last long frames with what every
 thread did over them. A page's tools read all of it as plain data
@@ -106,6 +105,16 @@ check of the harness itself is `tests/perf/plumbing.test.ts` (generator and
 comparison).
 Frame and load times on a real GPU: owner look pending.
 
+**Perf classes built on the retired level systems.** The village class's
+block ground, the level classes' block interiors and terrain, the meadow
+class's terrain and the look scenes' block room, generated house and hilly
+terrain were built on block layers, heightfield terrain and generated
+architecture. Since those were removed ([Retired level
+systems](migration.md#retired-level-systems)) that part of each class draws
+nothing; the numbers below were measured before the removal. Their rebuild
+on voxel worlds is noted for after the merge; the voxel benches are
+`tools/voxel-bench`.
+
 **The village class against plain three.js.** `node tools/perf/run.mjs
 village` builds the village class (`tools/perf/village.ts`: ~1,000 entities,
 650 placed models with `_LOD` levels, 50 instance sets, 20 animated skinned
@@ -167,8 +176,6 @@ defined once, in the package named, and imported wherever else it is used:
 | Worker pipeline | One tick per drawn frame, sent on the animation frame before the draw; the page never blocks on it (Play diagnostics `simulation.pipeline`) | `game-host/src/sim-remote.ts` | Simulation and drawing overlap; one frame of latency accepted |
 | Frame-rate cap (`FRAME_RATE_CAPS`, `FRAME_RATE_CAP_CHOICES`) | 30, 60, 120 or none | `project-model/src/frame-rate-cap.ts` | The values a game, a player setting and the UI action may set |
 | Frame pacing (`EARLY_SHARE`, `DISPLAY_MATCH`, `DISPLAY_SAMPLES`, `DISPLAY_MIN_SAMPLES`) | A frame up to a quarter of the cap's interval and at most half a refresh early draws; a cap at ≥ 0.9× the display's rate draws every frame; the display's rate is the median of the last 15 intervals, pacing starts after 5 | `runtime/src/frame-pacing.ts` (the loop that uses it: `runtime/src/frame-loop.ts`) | vsync jitter must not move a draw to the neighbouring refresh |
-| Block mesh workers (`MESH_WORKERS_MAX`, `meshWorkerCount`) | The host's cores − 2, at least 1, at most 2 | `three-adapter/src/block-mesh-pool.ts` | Leave the page and the simulation worker their cores |
-| Edit meshing on the page (`SYNC_MESH_BUDGET_MS`) | An edit's chunks mesh on the page while their measured cost fits 8 ms a frame; the rest go to the workers | `three-adapter/src/block-layers.ts` | A small edit shows in the same frame, a large one never hitches |
 | Instancing and merge cell (`createAutoBatcher` options) | 64 m cells; an instanced group needs 4 members; geometry from 256 triangles is split per cell | `three-adapter/src/batching.ts` (static merging gets the cell size from the batcher) | Off-screen cells are culled while a cell still holds many objects |
 | Culling inside a draw (`ViewCuller`, `VIEW_SAME_TOLERANCE`) | The members of a batch, the copies of an instance-set chunk and the objects of a merged cell are tested against the view one by one; those in view lead the draw nearest first and the view draws only them, shadow maps draw all; a draw is put in order again only when what is in view changes (camera matrices equal within 1e-9 count as still) | `three-adapter/src/view-cull.ts` | three culls a whole draw: a batch spread over the scene drew its members out of view too (the village class: 204k → 107k triangles a frame). The cell size then barely matters: 16, 32, 64 and 128 m measured within noise on the class and on a game's copy, so 64 m stays |
 | Merged cells (`MIN_MERGE`, `MERGE_QUIET_MS`, the frame arbiter's `staticMerge` slice, `MERGED_RENDER_ORDER`) | At least 2 members; a moved static member rejoins after 500 ms still; the editor builds 4 ms of cells a frame (Play and the export at load); cells draw first (render order −1); block-layer chunks merge per layer, material and 64 m square (the landscape class: 106 chunk draws → 14) | `three-adapter/src/static-merge.ts` | Cells are the level's occluders; a cell's centre would otherwise sort it behind what stands in front of it |
@@ -212,9 +219,7 @@ on an export's URL they apply directly):
 - `?buildKeep=N` — holds a released node program or pipeline N ms (0 to the
   default 10,000) for a re-bake to reuse, then releases it (leak tests read
   the renderer's counts back sooner);
-- `?workers=off` (editor only) — the editor's jobs inline (block meshing
-  in Play and the export has no switch: without `Worker` it meshes on the
-  page).
+- `?workers=off` (editor only) — the editor's jobs inline.
 
 `node tools/perf/run.mjs village --switches 'batching=off,merging=off,shadowcache=off,threads=off'`
 measures the export again with each switch in the same browser after its own
@@ -278,7 +283,7 @@ draws (budget 64), cover's main thread about +0.5 ms over the bare ground
 at full clock (the ground alone 5.8 ms). The split, by switching parts off: the grass's vertices and
 rasterising about 2.4 ms, its fragments 3.3 ms, its received shadows
 0.9 ms, the sky dome 0.65 ms. Cover rules, wind and bending: [Ground
-cover](terrain.md#ground-cover), [Wind](environment.md#wind).
+cover](voxel/dressing.md), [Wind](environment.md#wind).
 
 <a id="look-scenes"></a>
 **The look-reference scenes.** `node tools/perf/run.mjs look` builds four
@@ -292,12 +297,8 @@ nothing), exported, measured on both renderers at the 60 Hz cap and
 photographed (`--shots DIR`, `--shot-prefix P`). `node tools/perf/run.mjs
 gpu-features` lists what the host's WebGPU adapter offers in the same
 browser: features, limits, WGSL language features and which storage-texture
-formats compute can read, write or read and write. `node tools/perf/run.mjs
-cache-spike` is the lighting phase's go/no-go spike: the door room (with a
-ceiling lamp, a pillar and hills round it) lit by rays traced through the
-block grid and the terrain into a cache on the block faces, re-lit after
-light changes at a budget of texels per frame, at the 60 Hz cap, with GPU
-time and the GPU clock per re-light (`--P`, `--budgets`, `--shots`).
+formats compute can read, write or read and write. The lighting phase's cache spike (a block room) was archived with block
+layers.
 
 **Instance sets cast no shadow unless they say so.** An instance set's
 `castShadow` is off when absent (the Inspector's "Casts shadows" on an instance

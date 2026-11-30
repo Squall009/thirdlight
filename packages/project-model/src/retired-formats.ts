@@ -46,7 +46,25 @@ export const RETIRED_SPLINE_SECTIONS = Object.freeze(['terrain', 'scatter'] as c
 export const RETIRED_SETTINGS = Object.freeze(['block_chunk_storage', 'streaming_budget_mb'] as const);
 
 /** The visual-script node families that read block layers, terrain surfaces and scatter (`api.grid.*`, `api.surface.*`, `api.scatter.*`). */
-const RETIRED_NODE_PREFIXES = Object.freeze(['api.grid.', 'api.surface.', 'api.scatter.'] as const);
+export const RETIRED_NODE_PREFIXES = Object.freeze(['api.grid.', 'api.surface.', 'api.scatter.'] as const);
+
+/**
+ * The ops kept for projects that hold retired data: these would create or
+ * change it, so they are always refused `retired_format`.
+ */
+export const RETIRED_EDIT_OPS = Object.freeze(['editBlocks', 'editTerrain', 'setBlockType', 'setCellFields', 'setBlockStamp', 'setKit'] as const);
+/** The ops kept so a project can remove retired data: they pass. */
+export const RETIRED_REMOVE_OPS = Object.freeze(['deleteBlockType', 'deleteBlockStamp', 'deleteKit'] as const);
+
+/**
+ * Names that left the engine with the retired systems and must not be offered
+ * as present by the manual, the reference or the MCP tool texts: the script
+ * context members (`ctx.grid`, `ctx.surface`, `ctx.scatter`), the read ops and
+ * the `tl_content_query` targets that read block layers, terrain and surfaces.
+ */
+export const REMOVED_CTX_MEMBERS = Object.freeze(['grid', 'surface', 'scatter'] as const);
+export const REMOVED_QUERY_OPS = Object.freeze(['queryBlocks', 'queryTerrain', 'querySurface'] as const);
+export const REMOVED_QUERY_TARGETS = Object.freeze(['blocks', 'terrain', 'surface'] as const);
 export const isRetiredNodeType = (type: unknown): boolean => typeof type === 'string' && RETIRED_NODE_PREFIXES.some((p) => type.startsWith(p));
 
 /** The error code of a command that would create or edit a retired format. */

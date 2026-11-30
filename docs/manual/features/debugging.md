@@ -266,8 +266,8 @@ only what it sets:
   texels a side: the one depth texture every shadowed point, spot and area
   light draws its shadow into, a tile each; the lights largest on screen get
   the larger tiles and a light without room lights unshadowed — a quality
-  budget, never a count of lights; see [Interior lighting best
-  practice](architecture.md#interior-lighting-best-practice-shadow-rules)).
+  budget, never a count of lights; see [the shadow
+  rules](lighting.md#local-light-shadows-shadow-rules)).
   A level has no count of local or shadowed lights: projects that stored
   `localLights` or `shadowedLights` lose them on open ([Migration
   notes](migration.md#light-counts-retired)).

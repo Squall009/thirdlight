@@ -5,8 +5,8 @@ side, streamed round the camera while a scene that names it is loaded. A
 game digs, builds and paints it at run time; the editor and AI agents edit
 its files through the same commands. This chapter says what a world is, how
 it is made, built on, streamed, shown at a distance, edited, exported and
-scripted, and what is not built yet. Next to block layers and terrain:
-[the migration note](../migration.md#voxel-worlds-beside-block-layers-and-terrain).
+scripted, and what is not built yet. It replaces block layers, heightfield
+terrain and generated architecture: [the migration note](../migration.md#retired-level-systems).
 
 ## The chapter, in order
 

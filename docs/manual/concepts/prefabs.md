@@ -84,8 +84,8 @@ folders' tags included), so scripts find placed and spawned copies with
 `ctx.tags`. A component that names an object of the prefab (a camera's
 target, a rail's path, a socket's model) names that object of each copy.
 
-What stays in the scene is what the scene itself keeps: a block layer's
-cells, an instance set, a terrain, vertex paint, and folders. The exact list
+What stays in the scene is what the scene itself keeps: an instance set,
+vertex paint, folders, voxel worlds, structures, water and fog bodies. The exact list
 is in [prefabs in the reference](../reference/content-blocks-save-schema.md#content-prefabs).
 
 The scene's own rules hold for copies: a player controller is a root object,
@@ -109,12 +109,6 @@ override the second copy's input actions so it reads its own keys.
   the players and the physics world, and the next player becomes the first
   (the one a call naming no object means). A new run removes every spawned
   copy.
-- A block type's look can be a prefab, a variant or a prefab with nested
-  copies, drawn as assembled; a **live** block spawns that prefab in its
-  cell ([blocks](../features/blocks.md)).
-- A copy's parts write their block footprints like plain objects: placing,
-  moving or deleting a copy, moving one of its parts, or editing the prefab
-  rewrites the cells (in every scene holding copies) in the same undo step.
 - [`ctx.decals.spawn`](../reference/script-api.md#ctx-decals) leaves a
   prefab's decal (a variant's too) on a surface.
 

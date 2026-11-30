@@ -15,9 +15,7 @@ ground is one terrain material over a square on the world's origin (MCP:
 any rectangle), its surface at the height, reaching down through the chunk
 the surface lies in and two chunks below. Making a world is one undo step:
 undo removes its folder (an edit made on it is undone first), redo writes
-it again. There is no command yet to delete or rename a world, or to turn
-terrain and block layers into one (that comes with the converters, later);
-the engine's own test world still comes from
+it again. There is no command yet to delete or rename a world; the engine's own test world still comes from
 `node tools/voxel-bench/run.mjs slice-world --project-dir <project>`.
 
 Over MCP: `{"op": "createVoxelWorld", "args": {"world": "vale", "start":

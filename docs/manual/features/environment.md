@@ -179,7 +179,7 @@ multiplier yet.
 One wind per scene: the scene's look holds the **global wind**
 (Environment window → *Wind*; `setEnvironment {sceneId, environment: {wind}}`)
 and **wind zones** change it locally. Foliage materials bend by it (every
-foliage mesh: ground cover, scatter and instance copies, placed models), and
+foliage mesh: ground cover, large plants and instance copies, placed models), and
 a graph's *Wind* node reads the same field.
 
 - `direction` [x, z], `strength` (base bend), `gust` (extra strength at the
@@ -197,7 +197,7 @@ a graph's *Wind* node reads the same field.
   1, so a 1 m plant moves as the old fixed sway did). A mesh without COLOR_0
   sways by its height share of its first metre. The material's `windBend`
   and `windFlutter` scale it, and its `windDistance` (m) keeps the wind's
-  work near the camera ([the foliage policy](terrain.md#foliage-best-practice-the-foliage-policy)).
+  work near the camera ([the foliage policy](#foliage-best-practice-the-foliage-policy)).
 - The physical sky's clouds drift along the global wind at its `speed`
   (see *Clouds*).
 - **In the editor** foliage holds still in the Scene view (the view draws
@@ -230,6 +230,23 @@ values over a script's wind.
 on foliage and a calm zone in view held the cap on both renderers (p95
 16.8 ms, no missed frame); past the wind map, or with no zone near, shaders
 read the global wind alone and skip the map.
+
+### Foliage best practice (the foliage policy)
+
+Foliage is most of a landscape's copies, and the shadow map is where it
+costs most: every caster is drawn once more per shadow pass, and a swaying
+one cannot live in the cached static map. The engine's defaults follow this
+policy, and games should too:
+
+- **No map shadows by default.** Instance sets cast nothing unless they say
+  `castShadow`; grass and small plants never should. A voxel world's ground
+  cover casts none ([Dressing](voxel/dressing.md)).
+- **Wind only near.** A foliage material's `windDistance` (m; 40 m is the
+  policy's near ring) moves vertices only that close to the camera; past it
+  they skip the wind's work and stand still (it fades out over the last
+  fifth). Absent or 0: everywhere.
+- **Thin out with distance.** Ground cover thins to nothing at its reach on
+  its own; keep large plants and rocks to what the view needs.
 
 ## Foliage gives way to interactors
 
