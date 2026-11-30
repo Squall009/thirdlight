@@ -187,7 +187,7 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 
 | Item | Status |
 |---|---|
-| 49a.0 | not started |
+| 49a.0 | done 2026-11-30: three.js 0.187.0 is the newest. D855 fixed (free ids skip ids world cells hold; 98f1d304). Water id 5 recorded (`voxel-water`) on the bench and staging. Water cameras L29–L36 and E16 (bench-water.ts) and their baseline taken and read; D900 opened (black sky at the west edge). Check green. Results §9 |
 | 49a.1 | not started |
 | 49a.2 | not started |
 | 49a.3 | not started |
@@ -255,6 +255,23 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 - **2026-11-30 — 49a lead, defaults chosen, owner to confirm**:
   1. 49a's D-rows use D900–D949, reserved on the branch (main continues from D879, so the two cannot meet before the
      merge); the brief's section for 49a's agents is "49a" in `voxel-agent-brief.md`.
+- **2026-11-30 — 49a.0, defaults chosen, owner to confirm**:
+  1. **D855's free id**: a new voxel material skips every id the cells of the project's worlds hold (the world grid's
+     and every structure grid's region palettes, read with the plant tiles' palette reader, held by file); the backend
+     uses it for a model's first stamp materials and answers it at `GET …/projects/<id>/voxel-ids` (a read, nothing
+     stored), which the editor's Make a water/mist/ground material and the voxel use picker read. Prop overlays and
+     the undo store's old cells are not read.
+  2. **The bench worlds' water record**: voxel id 5 (the town's ponds, the hilly world's lakes, the caves' pools: one
+     id) is a plain liquid `voxel-water` in `#2a5fc0`, the colour the editor's "Make a water material" gives; set by
+     `run.mjs textures` (`--water` alone) and on staging's project by that command.
+  3. **The water cameras' places**, all on the 8 km world `far` (the picture set's world): the lake is a bowl dug on
+     the flat ground east of the town (x 150–200 m) with a water body 0.5 m under its rim; the river a river spline on
+     the flat ground south of it; the fall a river spline laid down the slope's steep face at x 780–900 m (about
+     0.8 m a metre: a cascade of steps, the steepest face near the town); the lava a flood of a bench liquid with an
+     emissive colour in a trench beside the reference house; the sea's place the valley whose floor (15–22 m) runs out
+     of the world at its west edge (z 2,660–2,780 m), framed from its side and from 660 m off, a sea level of 24 m
+     noted for 49a.1 (`BENCH_SEA`; nothing dug); the walker a box with the 3D character controller in the lake's west
+     shallows (about 0.6 m deep) under a follow camera, ids L29–L36 and E16.
 
 ## 9. Results
 
@@ -263,6 +280,42 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 - **three.js release check (2026-11-30):** installed 0.187.0; `npm view three` dist-tag `latest` is 0.187.0
   (published 2026-10-30) and `gh api repos/mrdoob/three.js/releases` ends at r187. No newer release, so no notes to
   read against `docs/three-upgrade-checklist.md`: no hook, pixel or fix to assess. Not updated.
+- **D855 fixed** (98f1d304): `heldMaterialIds` (workspace `plant-materials.ts`, the plant tiles' palette reader, held by
+  file) lists the ids every world's and structure grid's region palettes hold; a model's first stamp materials skip
+  them, and `GET …/projects/<id>/voxel-ids` answers them for the editor's three free-id callers. Staging's town:
+  `[1–7, 10–15]` in 14 s. Test `tests/integration/voxel-world/free-voxel-id.test.ts` (real backend over HTTP, a world
+  on disk holding ids 1, 2, 3 and 5 with no record): the route lists them, and the rock's stamp materials take 4 and
+  6. With the fix taken out the stamp takes 1 and 2 and the first free id is the ground's own (1).
+- **The water record**: `run.mjs textures --water` (and every `--import`) sets `voxel-water` (id 5, liquid,
+  `#2a5fc0`); set on staging's `voxel-slice`. The town's pond drew a pale stand-in blue before (L26 of
+  `gate-phase-20261130-113934`); with the record it draws the record's deeper blue (L29, E16).
+- **The water cameras** (`bench-water.ts`, light-shots' run `water`, E16 `wadingScreen`): L29–L36 and E16, 52
+  pictures in the list. The first pack showed the lake as three dry-rimmed bowls (the dig's balls 15 m apart did not
+  meet under the level; the walker stood in a dry one): the balls moved to 11 m apart, the unit test now asserts
+  water over every bowl and at the walker's feet, and L29, L32, L33, E16 were taken again; L32 looked only at sky
+  (pitch −1.1) and was tilted to −0.45 and taken again. Baseline: `~/.cache/thirdlight-phase49/work/49a.0/baseline/`
+  (its README names each picture's pack). Staging's far cache was 8 revisions behind (D865's kind): the far route
+  rebuilt it whole (the first try OOM-killed staging at the picture command's 6 GB cap after 22 min; at 10 GB it
+  took 25 min), and after the picture runs it was behind again and rebuilt whole before staging stopped.
+- **The read** (Sees / Wrong / Sure; all a baseline of the plain liquid look):
+  - L29 lake: one blue lake in a dug bowl on flat grass, a thin brown dug rim, its shore stepped. Wrong: one flat
+    colour, no depth or shore change (the plain look). Sure: high.
+  - L30 river: a blue river curving away over flat ground toward the town, a dark edge of cut bank. Wrong: nothing
+    beyond the plain look; flow unverified (a still). Sure: high.
+  - L31 fall: a narrow blue strip stepping down the steep grass slope, its cell steps seen along its side. Wrong:
+    reads as stairs, not falling water (the plain look; no fall sheet). Sure: high.
+  - L32 under the lake: the bowl's dug terraces and the sky through the surface as if in air. Wrong: no surface
+    seen from below, no tint or fog (no underwater look before 49b.2). Sure: high.
+  - L33 waterline: the lake's grey rock bed and dug terraces seen through the water as if empty, sky above. Wrong:
+    the surface is not seen at all from its own height (no waterline split before 49b.2). Sure: high.
+  - L34 lava at night: almost black; faint outlines only. Wrong: the lava does not glow or show (a liquid takes no
+    glow; 49b.0). Sure: high.
+  - L35 sea's shore, L36 sea from far: grass and the valley's grey channel toward the world's edge, no sea (none
+    placed). Wrong: the sky is black from the horizon up in both (D900). Sure: high.
+  - E16 wading: Play on the town, the red walker box standing in the lake's shallows, the water up to its lower
+    third, the shore and grass round. Wrong: nothing beyond the plain look. Sure: high.
+- **Check**: `tools/gate.sh check` green at c8da4f44 with this item's docs, 275 s (`gate-check-20261130-173826`:
+  948 unit files, boot 5 of 5).
 
 ## 10. Questions (at most five; each default stands if not answered)
 
