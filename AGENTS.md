@@ -7,8 +7,11 @@ Thirdlight is a self-hosted browser game editor and engine built on three.js, be
 
 ## Where the project stands
 
-- Work happens on the branch `phase-45` (worktree `~/projects/thirdlight-p45`). `main` is frozen and runs as
-  production until the voxel phases are done; then the branch merges and becomes production.
+- Work happens on `main`. The voxel branch `phase-45` was merged at 48.8 and is production
+  (`thirdlight.service` runs the main checkout's `dist/`). Levels are built as voxel worlds only: block layers,
+  heightfield terrain, generated architecture and level kits were removed in phase 48, with no converter; a project
+  that holds them opens, keeps their data unchanged and lists them in Problems (`retired-systems`), and is
+  rebuilt by hand (`docs/manual/features/migration.md`, "Retired level systems").
 - Game projects (Sprout, Skyforge Tactics, Temporal, the demo) are on hold until the engine has a usable voxel
   path. They may stop loading until their migration; do not spend effort keeping them working or answering
   their open requests. They live outside this repo and are never edited from here; their requests reach the

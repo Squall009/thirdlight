@@ -1,6 +1,6 @@
 # Plan — phase 48: the old level systems retired, then the merge to main
 
-**Status: APPROVED 2026-11-30 by the owner as written** (its five §10 defaults and format entry H1; no changes; 47c's acceptance: the defaults stand). Building 48.0–48.7; 48.8 only on the owner's word. Branch `phase-45`. Start commit: the
+**Status: APPROVED 2026-11-30 by the owner as written** (its five §10 defaults and format entry H1; no changes; 47c's acceptance: the defaults stand). Built 48.0–48.8; merged into main and deployed 2026-11-30. Branch `phase-45`. Start commit: the
 commit that records the approval. Next free D-number: D872 (block D800–D899).
 
 The roadmap's line (owner, order of 2026-11-12 and 2026-11-26, changed 2026-11-30): "**48**: retirement of block
@@ -173,7 +173,7 @@ on a voxel or plain fixture where it proves something that stays, else archived 
 | 48.5 | done 2026-11-30: the 3D starter's setup makes a flat 64 m voxel world by `createVoxelWorld` (a template setup runs voxel world ops on the undo line, forgotten after it), grass and gravel naming Meadow and Gravel; the Basic Kit keeps its door, plants and dressings (block types, kit, presets, trim out; files archived). Fixture 7/7; no check (48.6's). E14 taken and read. Results §9 |
 | 48.6 | done 2026-11-30: 13 manual pages archived (what stays moved first), migration.md to the owner's rule with the real Problems lines, ~50 pages edited; tool-docs one retired area, voxel examples; reference regenerated (retired ops noted); skill, voxel-engine.md, plan 45. tools/retired-names.test.mjs. E15 taken and read. Check for 48.5+48.6 green (266 s). Results §9 |
 | 48.7 | done 2026-11-30: review (D872–D876, fixed in the close), phase run at 03ee890a RED on E6 alone (did not settle in 120 s; units 972, boot 5, 42 of 43 settled, 2,390 s, 10.6 GB), picture read (40 as before; E14, E15 new; D877), acceptance-48 (5 q) on the review page. 48.8 waits for the owner |
-| 48.8 | not started |
+| 48.8 | done 2026-11-30 on the owner's word: data root copied (286 MB, ~/backups/thirdlight-pre-48-20261130), phase-45 merged into main (b66473da, no fast-forward), built, service restarted; manual serves the voxel chapter; 4 of 5 projects open (Temporal: stale_ownership, D878); check on main GREEN 343 s; AGENTS.md switched |
 
 ## 7. How this phase is run
 
@@ -845,6 +845,39 @@ on a voxel or plain fixture where it proves something that stays, else archived 
 - **Rows**: D877 opened; D205, D242, D872–D876 moved to `audit-closed.md`. Open from 47c: D864, D865, D866, D870, D871.
 - **The page**: `docs/briefs/acceptance-48.md` (five questions), published with the pack (48 and 47c on the page;
   47p's section dropped, `acceptance-47p.md` archived).
+
+### 48.8 the merge and deploy
+
+- **The owner's word** (2026-11-30): "I think we are ready to merge"; E6 to the performance list (row 49).
+- **The copy**: `~/thirdlight` (287 MB on disk) copied to `~/backups/thirdlight-pre-48-20261130` (286 MB; `diff -rq`
+  clean). The game repos were not copied or touched by hand; no session or connection was working in them before the
+  restart.
+- **The merge**: `phase-45` (1394fba4) into `main` (a9ef030f), no fast-forward: b66473da; main's three commits kept (the
+  reference images in `examples/`). `compose.mts` (untracked, not ours) left alone. The branch is kept; its worktree
+  is left as it is.
+- **The build**: `NODE_ENV=development npm ci --include=dev` (the lockfile changed), `npm run build` (14 built).
+  `sudo systemctl restart thirdlight`: active, listening on 8501/8502; the editor answers 200; `tl_docs`
+  `features/voxel/index` answers, `features/migration` holds "Retired level systems", `features/blocks` is not found.
+- **Each registered project opened** (`queryProject` over HTTP, then its Problems log), recorded, not fixed:
+
+  | Project | Open | Problems | Of them `retired-systems` |
+  |---|---|---|---|
+  | cursed-night | ok, revision 10495 | 17 (workspace 8) | 9 (block layers, terrain, architecture in three scenes) |
+  | demo | ok | 4 (workspace 3) | 1 (a retired setting) |
+  | skyforge | ok, revision 23004 | 23 (compile 5, workspace 8) | 10 (block layers, terrain, architecture, spline sections) |
+  | sprout | ok, revision 474445 | 31 (compile 1, workspace 12) | 18 (block layers in its scenes and the rest) |
+  | temporal | **refused** `project_unavailable`, `stale_ownership` | — | — |
+
+  Temporal's ownership record names a backend (pid 1173872, opened 2026-10-24, lock epoch 12) that is no longer
+  running; the automatic takeover of a dead holder did not take it, so it stays unopened (D878). The lock predates
+  the merge.
+- **What the opens wrote**: Skyforge (schema 7) took the open's one upgrade revision (schema 8, its recorded upgrade
+  steps), 16 files changed in its working tree; its 40 retired values compared before and after are equal (key order
+  only, H1, D876). Sprout's working tree gained one changed file (it held 145 uncommitted changes of the owner's
+  before). Nothing in a game was committed or fixed from here.
+- **The check on main** (`tools/gate.sh check`, b66473da with AGENTS.md's switch uncommitted): GREEN in 343 s (build
+  24 s, lint 88 s, fast unit 946 files 206 s, boot 5 of 5; `gate-check-20261130-142641`).
+- **AGENTS.md**: "Where the project stands" switched to the paragraph of §9 "48.6": work happens on `main`.
 
 ## 10. Questions (at most five; each default stands if not answered)
 
