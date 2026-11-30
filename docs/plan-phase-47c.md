@@ -175,7 +175,7 @@ Each names its foundation (`voxel-engine.md` §6).
 | 47c.5 | done 2026-11-29: Map (View menu, M): the Scene view's camera over the worlds' extent at 60°, planes round it, near ring let go (`VoxelStreamer.setMap`), far field from the camera; pan, zoom, a click or typed x, z jumps to the far nodes' ground; markers by kind, hover, select; plants by tile round the target. Town: 622 far nodes drawn. Picture E12. D865 opened. Results §9 |
 | 47c.6 | done 2026-11-29: the Scene view's worker stitches open regions with its grids' stamps as Play's host (`scene-voxels-rooms.ts`, one `structureLitStamp`); See-through and a Cut-away preview fade and cut voxel rooms as Play; pin (P) at the cursor's voxel point; View → Voxels: Regions, Walk graph, Roles (role-table tint), one builder with `?regions=1`, `?walk=1`. Unseen in a browser. §9 |
 | 47c.7 | done 2026-11-29: structure mode's Stairs column: on a storey's floor a drag foot→head draws a flight (at, facing, polygon, from: F1's `stairs[]`), ghost red by the generator's own check; click selects, drag moves, Delete removes; one `setComponent` each. E13 with the real pointer: cut-away room seen; D775 fixed, D866 opened. Check RED (guide test, shared pool), isolated, --failed GREEN |
-| 47c.8 | not started |
+| 47c.8 | done 2026-11-30: one chapter `manual/features/voxel/` (19 pages in order, index one entry): voxel-worlds.md split, world-editor, dressing, fog, the kit, script and agent guides moved in (git mv), new Structures and Map/views pages; links, `tl_docs` refs, skill topics updated; stale lines fixed; test: a heading for every voxel op, component, target. Check RED (skill topic), fixed. §9 |
 | 47c.9 | not started |
 
 ## 7. How this phase is run
@@ -398,6 +398,22 @@ Each names its foundation (`voxel-engine.md` §6).
      see-through's diagnostics now name a subject's room (`inRoom`) and its cut boxes (`cuts`), so `data-see-through`
      carries what a bench needs to say what was cut (nothing stored, nothing drawn differently).
   Nothing stored beyond F1. Cut order (§7) not needed: the move and E13's stairs are built.
+
+- **2026-11-30 — 47c.8, defaults chosen, owner to confirm** (item agent):
+  1. **The chapter's pages**: 19 in order under `features/voxel/` (§9); the item's "what a voxel world is (cells,
+     roles, materials)" is four pages (the world, materials, kits, the kit guide), water and fog bodies two (water,
+     fog), and light and decals stay with "what a world is" (no line of the row names them). The kit's generated
+     slot sheets stay at `guides/voxel-kit-slots/` (`SLOT_PAGES_DIR`); their links follow the generator.
+  2. **Old `tl_docs` topics do not answer**: the manual has no alias, and one would be a code change; every
+     reference outside the history docs was updated instead (`tool-docs.ts`, the guide's test, the engine skill's
+     `traps.md`, the kit templates' README path). Plans and briefs keep the old paths as history.
+  3. **The editor page's world map and cut-away sections** moved into the chapter's map page (a pointer stays in
+     `features/editor.md`), so the chapter holds them once.
+  4. **What the test reads as a name**: in `tl_command`'s voxel areas, a `name {…}` that the command route lists as a
+     voxel world or structure op, and every "a `name` component"; of `tl_content_query`, the targets whose name
+     starts with "voxel". A section is a heading of a chapter page whose code span is the name (a target's span
+     holds `target="voxels"`). Four headings were reworded to carry the name (the fog body, the kit test scene,
+     the agent guide's read step, the plants' ops); the fog body's anchor changed with it and its links followed.
 
 ## 9. Results
 
@@ -801,6 +817,45 @@ Each names its foundation (`voxel-engine.md` §6).
   cause (the tool's error with its cause printed) it passed; the shared state was not found, so the file runs in a
   process of its own (`vitest.config.mts` `ISOLATED_FILES`, with why; `523c8878`). `tools/gate.sh check --failed`
   GREEN in 47 s (log `gate-check-20261129-233638`).
+
+### 47c.8
+
+- **The chapter** (`docs/manual/features/voxel/`, `index.md` lists it in this order; each page ends with the next):
+  `world.md` (what a world is: cells, roles, files, light, decals), `materials.md`, `kits.md` (with the kit test
+  scene), `make-a-kit.md`, `creating.md` (`createVoxelWorld`, the `voxelWorld` component), `world-editor.md`,
+  `structures.md` (new: drawing one, the structure editor's four columns, the component, openings and portals,
+  stairs, `regenerateStructures`, in a game and an export), `water.md`, `fog.md`, `splines.md`,
+  `props-and-plants.md` (stamped props, props that block light, large plants and their four ops), `dressing.md`,
+  `map-and-views.md` (new: the editor page's two sections), `streaming.md` (streaming, levels, relief, the far field,
+  the editor and backend's bounded open), `edits.md` (`editVoxels`, copy and paste as its own section, one undo),
+  `exports.md` (exports, saves), `scripting.md`, `agents.md`, `limits.md`.
+- **Moved with `git mv`**: `features/voxel-worlds.md` → `voxel/world.md` (then split by line ranges, the text kept;
+  git sees it as a delete and adds, no piece holding half of it), `features/world-editor.md`, `features/dressing.md`,
+  `features/fog.md`, `guides/voxel-kits.md` → `make-a-kit.md`, `guides/voxel-scripts.md` → `scripting.md`,
+  `guides/voxel-world-agent.md` → `agents.md` (its test reads it there; `tl_docs` topic `features/voxel/agents`).
+  Every manual link was rewritten by its old target and anchor (112 links in 38 pages, the reference's page names
+  untouched); the manual index's six voxel lines are one entry; `features/index.md` one row.
+- **Stale lines fixed**: large plants "stored and not placed yet" (placed since 47p; the limits page lists what is
+  not built: cover past 40 m, a plant gizmo); "more MCP voxel tools" (an agent makes, edits and reads a world; rooms,
+  paths and light stay a running game's); a gas cell "nothing draws a gas yet" (drawn as fog); `coverageAt` "nothing
+  draws from it yet" (the light volume reads it) and the limits' "what reads the light coverage" and "culling and
+  navigation over voxels" (both exist); fog "a fog body … is a water body"; dressing "nothing is placed by hand and
+  nothing is stored" (true of cover only); two "a later phase" lines in prose. New limits lines from the phase:
+  copy and paste in one grid, no map bookmarks, plant markers round the view, pillar and terrace options, no world
+  generator, delete or rename.
+- **Test** (`tools/manual-voxel-chapter.test.mjs`, 4 tests, reads the names from `tool-docs.ts` and the command
+  route's op lists): 8 ops (createVoxelWorld, editVoxels, writeKitTestScene, the four plants ops,
+  regenerateStructures; read from the text), 5 components (voxelWorld, voxelStructure, waterBody, fogBody, spline),
+  1 target (voxels), each with a heading in the chapter. Broken on purpose: the water page's heading without
+  `waterBody` fails it naming `waterBody`. `tools/manual-links.test.mjs` (links, anchors, no orphan page) green.
+- **Check** (§7): the generators (`mcp-tools-3.md` changed with the topic), the slot sheets' generator, `npm run
+  build`, `npm run lint`, `node tools/check-docs.mjs` green by hand; the touched unit files green (the guide's test
+  8.6 s). `tools/gate.sh check` RED in 283 s at 8860eb69 (log `gate-check-20261129-235328`): `tools/skill.test.mjs`,
+  the engine skill named the moved topics `features/voxel-worlds` and `guides/voxel-scripts`; fixed in a3e1caa2 (the
+  chapter's topics) and the file green alone. `tools/gate.sh check --failed` RED in 41 s (log
+  `gate-check-20261129-235914`): it ran the file alone, it passed, and the tool called it order-dependent because the
+  test's text and code were unchanged (the fix is in the skill's markdown, which the tool does not count). Not run
+  again.
 
 ## 10. Questions (at most five; each default stands if not answered)
 
