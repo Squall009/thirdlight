@@ -574,8 +574,20 @@ export async function handleToolCall(
     // Network/abort failures and unexpected throws become a structured error.
     const msg = err instanceof Error ? err.message : String(err);
     const aborted = msg.includes('abort');
-    return toolError(aborted ? 'request to the backend timed out or was aborted' : `internal tool error: ${msg.slice(0, 128)}`);
+    return toolError(aborted ? 'request to the backend timed out or was aborted' : `internal tool error: ${msg.slice(0, 128)}${causeOf(err)}`);
   }
+}
+
+/**
+ * Why a throw happened when its own message does not say: fetch rejects with "fetch failed" for every transport
+ * failure, and only its cause tells a refused connection from a socket the backend closed or reset.
+ */
+function causeOf(err: unknown): string {
+  const cause = isPlainObject(err) || err instanceof Error ? (err as { cause?: unknown }).cause : undefined;
+  if (cause === undefined || cause === null) return '';
+  if (!(cause instanceof Error)) return ` (cause: ${String(cause).slice(0, 128)})`;
+  const code = (cause as { code?: unknown }).code;
+  return ` (cause: ${typeof code === 'string' ? `${code} ` : ''}${cause.message.slice(0, 128)})`;
 }
 
 async function inspect(ctx: McpContext, a: Record<string, unknown>): Promise<CallToolResult> {
