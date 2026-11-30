@@ -191,7 +191,7 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 | 49a.1 | done 2026-11-30: W1 fluid block, W2 fluid node (zeros), W3/W3b sea and water table, W4 flow guides, W5 records shipped (water body, river kind and flow), W7 far format 4 (liquid channel) and the sea mask's bytes, stroke command v5 (water-table preview); specs and reference. Over HTTP: set, read back, refused, old records byte for byte, export. Results §9 |
 | 49a.2 | done 2026-11-30: liquid part (derived v38: tops, sides where it pours, bottoms, vertex depth and shore, runs); the sea (W3): mask flooded and rebuilt with the ground, composed by the far build, the page and exports (a worker job); a sea set again builds only its columns' chunks, named on the feed with a breach's; `BENCH_SEA`. Over HTTP and an export. Pictures: the sea in L35. §9 |
 | 49a.3 | done 2026-11-30: flow (voxel `water/flow.ts`): guides along their curve, a moving surface downhill, falls out and down, still 0; per vertex (derived v39), at a point and over a box (host `flowAt`, `fallsIn`), equal in workers, page and host; guides from scenes and materials, cut per chunk. Wet banks by bodies and rivers (7 to 1 over 1 m), undo exact. Results §9 |
-| 49a.4 | not started |
+| 49a.4 | done 2026-11-30: the settle (voxel `water/settle.ts`): an active set ticked in key order at 20 Hz of game time, ≤2,048 cells moving a tick; sources (sea, `source` bodies, rivers, the table's seep), down, sideways by flow rate, a level search; written a chunk a write through the overlay; the editor's table preview fills its stroke. D782/D783 to 49b. Results §9 |
 | 49a.5 | not started |
 | 49a.6 | not started |
 | 49a.7 | not started |
@@ -348,6 +348,34 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
      the bank's wetness over any painted there. A river's (spline writer v2) is every column within a cell past its
      half width, from the course's height up. The shared course arithmetic of the writer and the guides moved to
      `structures/course.ts`.
+
+- **2026-11-30 — 49a.4, defaults chosen, owner to confirm**:
+  1. **The tick**: 20 ticks a second of game time on the fixed step (`SETTLE_TICK_HZ`, at most 4 a step), at most
+     2,048 cells moving a tick and 8,192 looked at (`SETTLE_CELLS_PER_TICK`, `SETTLE_LOOKS_PER_TICK`), the rest carried
+     in key order (row, z, x) from where the tick stopped. The `fluidSettle` slice (2 ms, every tier) is a reading: a
+     tick over it is counted (`overSlice`), never cut, since a time cut would make the cells depend on the machine.
+  2. **The moves**: down first (as much as the cell under takes); sideways only when nothing more goes down, toward
+     neighbours two steps or more lower, a share of the difference each (at least one), the lowest first; a step off a
+     neighbour searches its row's surface (1,024 cells, `SETTLE_LEVEL_SEARCH_CELLS`) for a place two steps lower (or
+     one that falls) to give a step to, or two higher to take one from, so a surface rests within a step. A flow rate
+     r moves sideways on the ticks where ⌊t·r⌋ grows (water every tick, lava every 20th; above 1 as 1). A cave under
+     water fills to within a step of full in its top row (the air a ceiling traps; no pressure rule).
+  3. **Sources** (a cell refills to a value): the sea's cells as composed (the base the streamer reads) below its
+     level; a `source` body's shipped liquid within its reach and under its level; **a river's shipped liquid within
+     a cell of its half width and 4 m of its course** (`SETTLE_RIVER_DEPTH_M`: the owner's q3 "a river's inflow");
+     the water table: ground the world ships, open now, under the table's level, full (its row to the level).
+  4. **What wakes**: a `ctx.voxels` edit's boxes (the liquid within a cell of them and the cells a source fills), a
+     restore's changed cells with their neighbours, every cell beside one the settle changed, a sleeping cell's
+     neighbour a step higher; a cell needing a cell of a chunk not resident is parked on that chunk and wakes when it
+     arrives. Nothing at load (a world at rest stays as it is).
+  5. **Wet banks**: the ground beside a surface a tick wrote takes `bankWetness` by its height over that surface,
+     only ever wetter (never dried by the settle); wetness is not in the default saved fields, so a restore drops it.
+  6. **The writes**: a tick is one change (`ctx.voxels.changes` reports it); its cells a write a chunk
+     (`VoxelStreamer.editCells`, `writeCells` into the overlay, derived round that chunk's own cells by what changed).
+  7. **The editor's table preview**: a stroke with `waterTable` on reads its boxes' ground under the table before the
+     edit and fills what the edit left as air after the bodies follow it, before the fog, in the stroke's own step.
+  8. **D782 and D783** stay open for 49b.3 and 49b.4 with W7's channel: the stream mips keep no liquid of their own to
+     refresh cheaply (they drop media where a body shares the parent cell), and D783 is the backend far cache's.
 
 ## 9. Results
 
@@ -591,6 +619,44 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
   untouched 6 h (`-mmin +360`, as its files), and the same run is green. No repo code changed.
 - **Not built (by the contract's split)**: the settle's wet writes are 49a.4's (`bankWetness` is the rule, `bankWrites`
   the drying form); `ctx.water` is 49a.6's (`VoxelWorldHost.flowAt` answers it); nothing draws flow before 49b.0.
+
+### 49a.4
+
+- **Built** (1f00b288, 45d9cebe, 6ffdf39b): `@thirdlight/voxel` `water/settle.ts` (`FluidSettle`, the constants of
+  §8 49a.4), `VoxelStreamer.editCells`; runtime `voxel-world-settle.ts` (`WorldSettle`: wakes, due ticks, a tick's
+  writes by chunk), `VoxelWorldHost.settleStep`, `setWater`, `settleState`, the wakes in `apply` and `restore`, the
+  parked cells on `loaded`; `RuntimeVoxels` feeds every world the loaded `source` bodies and rivers and the liquids'
+  rates (project-model `fluidSettleRates`, `riverCourse`, `sourceWaterBodies`) and steps the settle after streaming
+  each fixed step; shared `fluidSettle` slice; workspace `voxel-water-table.ts` and its call in the stroke; project-model
+  `voxelWorldWaterTable`. Docs: `voxel-engine.md` (the settle, §6 row 7), format spec W3b.
+- **Tests and what each does with the feature broken** (each break once, then put back; log
+  `~/.cache/thirdlight-phase49/work/49a.4/broken.log`): `tools/voxel-bench/fluid-settle.test.ts` (7 tests, 19 s, the
+  real streamer and world host, real `worker_threads` workers): on the town (its largest pond, 208 top cells), 200
+  ticks with no edit change no cell; a 10-cell trench dug off the pond fills, every fill step kept (none added), the
+  pond and the channel one level within a step, the pond lower by exactly what the channel holds (85 ticks, at most 35
+  cells moving a tick); the pond as a `source` body refills to its shipped cells, the channel at its level; a rate of
+  0.05 moves less into the trench than water in 60 ticks; two runs loaded in two orders give the same cells after 15
+  ticks and at rest; a save taken at tick 15 restored into a fresh host holds those cells (but the banks' wetness) and
+  settles to the same cells; a sea over a bed with a pocket sealed under it: a shaft dug fills the pocket (its top row
+  within a step of full), the sea full again, and the sea gave exactly what the pocket and shaft hold; a pit dug under
+  the water table fills to the table's level while a dry basin the world ships stays dry.
+  `packages/voxel/src/water/settle.test.ts` (7, in memory): a wall of water spreads level within a step, every step
+  kept; the same cells for two wake orders; lava's rate against water's; a source refills, a dug cell under the table
+  seeps, a shipped open cell stays dry; parking and waking on a chunk; banks wet; a 120 × 120 pool moves at most 2,048
+  cells a tick and carries the rest. `tests/integration/voxel-world/voxel-water-table.test.ts` (over HTTP): a shaft dug
+  without the preview opens 32 cells and no water; with it 40 (the 8 under the table full), the water side's box
+  rows -8 … -7, one undo step. Broken: down never first: the channel, two-runs, sea cave and the source test (in
+  memory) fail; sources off: both source tests, the sea cave and the table fail; the rate ignored: both rate tests
+  fail; a restore waking nothing: the two-runs/restore test fails; the low-place search off: the sea cave fails (the
+  high-place search alone levels the town's channel); the table fill skipped in the stroke: the HTTP test fails.
+- **The bound on a breached town lake**: the town's ponds hold 208 top cells at most, so a breach there moves 35 cells
+  a tick at most and never reaches 2,048 (the count held, the bound not met); the carry is proven on the 120 × 120 pool.
+- **Tests changed**: `profiler.test.ts` (the slice list gains `fluidSettle: 2`). None archived. `overSlice` on this
+  host: 68 of 70 ticks on the pond (a tick's derive requests), a reading only.
+- **Stored beyond W1–W7 and W3b**: none (the settle's state is its cells; no save section, field or file). No D-row
+  opened or closed (D782, D783 to 49b.3/49b.4, §8 49a.4 #8).
+- **Unverified**: motion (stills only); a woken sea at the world's edge pours off it, a river's open end spills
+  (roadmap's notes).
 
 ## 10. Questions (at most five; each default stands if not answered)
 

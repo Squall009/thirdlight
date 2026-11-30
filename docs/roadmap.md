@@ -252,6 +252,12 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   a structure grid's liquid flows by its slope and falls only (its streams get no guides); a river's bank and a
   water body's bank on one cell: the later write's wetness stands, and the river's next rewrite leaves that cell alone
   and reports it; a bank fades with height only (a wide beach is wet a cell deep).
+- From 49a.4: a surface wider than the settle's level search (1,024 cells of a row) can rest a step or two off level
+  near a breach; a sea cell the settle wakes at the world's edge pours off it (nothing stands past the edge), as a
+  river's open end spills once woken; a restore resumes from the first key, so a save taken while a tick carried
+  cells, or a slow liquid's rate phase, can settle a step apart from an unbroken run; the settle's wet banks never
+  dry (a drained lake's bank stays wet) and are not saved unless a game saves wetness; a tick's derive requests make
+  it pass its 2 ms slice on this host (`overSlice`); a structure grid's liquid does not settle (world grid only).
 - From 48.6: the editor's instance brush onto a voxel world's ground (it lands only on objects with a collider);
   the decal-clip mesh encode and decode in project-model, used only by their test (or used again if a decal store
   comes back);

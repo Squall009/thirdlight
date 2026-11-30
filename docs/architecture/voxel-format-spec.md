@@ -2134,9 +2134,12 @@ work as described with a separate water level for when dug into the ground beyon
   `@thirdlight/voxel` `far-liquid.ts` (`encodeSeaMask`, `decodeSeaMask`, `seaMaskAt`); workspace `writeSeaMask`,
   `readSeaMask`.
 - **W3b — the water table** (`voxelWorld.waterTable`, `{ level, material }`, the same fields and rules as the sea):
-  ground the world as shipped holds that a run-time dig opens below the level fills from it (the settle, 49a.4); the
-  world's own open cells stay dry. In the editor only a stroke made with the table's preview on fills: the stroke
-  command's `waterTable` (§3.3, *Stroke command v5*).
+  ground the world as shipped holds that a run-time dig opens below the level fills from it (the settle, 49a.4: such
+  a cell is a source, full below the table's row and its own row filled to the level, as the level fill fills one);
+  the world's own open cells stay dry (water that flows into them from elsewhere is the settle's, as any liquid's).
+  In the editor only a stroke made with the table's preview on fills, the same way, in the stroke's own undo step:
+  the stroke command's `waterTable` (§3.3, *Stroke command v5*). The sea is a source too: its cells as composed
+  refill at run time (a cave a dig opens to it fills to its level), as a `source` body's and a river's do (W5).
 - **W4 — flow guides** (`spline.flow`, `{ speed?, width?, falloff? }`, in that order, beside `voxels`): `speed`
   0–100 m/s along the curve, first point to last (absent: `SPLINE_WATER_FLOW_DEFAULT`, 1); `width` metres above 0, at
   most 1,000 (absent: the spline's width); `falloff` 0–1,000 m past the half width (absent: `SPLINE_FALLOFF_DEFAULT`,
