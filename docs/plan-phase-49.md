@@ -258,7 +258,11 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 
 ## 9. Results
 
-(empty)
+### 49a.0
+
+- **three.js release check (2026-11-30):** installed 0.187.0; `npm view three` dist-tag `latest` is 0.187.0
+  (published 2026-10-30) and `gh api repos/mrdoob/three.js/releases` ends at r187. No newer release, so no notes to
+  read against `docs/three-upgrade-checklist.md`: no hook, pixel or fix to assess. Not updated.
 
 ## 10. Questions (at most five; each default stands if not answered)
 
