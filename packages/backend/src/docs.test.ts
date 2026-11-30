@@ -56,8 +56,8 @@ describe('the manual lookup', () => {
     expect(text(manual.lookup({ topic: `../getting-started/first-project.md#${second.id}` }))).toBe(sec);
     expect(text(manual.lookup({ topic: 'deployment' }))).toContain('MCP');
     // A same-folder link from a reference page, copied without its folder.
-    expect(text(manual.lookup({ topic: 'types-a-e#type-ambient-occlusion-kind' }))).toBe(text(manual.lookup({ topic: 'reference/types-a-e#type-ambient-occlusion-kind' })));
-    expect(text(manual.lookup({ topic: 'types-a-e.md#type-ambient-occlusion-kind' }))).toContain('AmbientOcclusionKind');
+    expect(text(manual.lookup({ topic: 'types-a-h#type-ambient-occlusion-kind' }))).toBe(text(manual.lookup({ topic: 'reference/types-a-h#type-ambient-occlusion-kind' })));
+    expect(text(manual.lookup({ topic: 'types-a-h.md#type-ambient-occlusion-kind' }))).toContain('AmbientOcclusionKind');
   });
 
   it('answers a reference topic with its section', () => {

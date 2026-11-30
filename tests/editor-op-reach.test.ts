@@ -41,6 +41,8 @@ const API_ONLY: Readonly<Record<string, string>> = {
   setCellFields: 'block layers are retired: only removing fields is accepted; no editor panel',
   setBlockStamp: 'block layers are retired: refused unless unchanged (retired_format); no editor panel',
   deleteBlockStamp: 'block layers are retired: removing a kept stamp is over MCP; no editor panel',
+  setKit: 'level kits are retired: refused (retired_format); no editor panel',
+  deleteKit: 'level kits are retired: removing a kept kit is over MCP; no editor panel',
 };
 
 function sourceFiles(dir: string, out: string[] = []): string[] {

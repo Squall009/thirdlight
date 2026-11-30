@@ -20,7 +20,7 @@ step. Part of the [voxel chapter](index.md).
 ## A water body: `waterBody`
 
 All its fields:
-[`waterBody`](../../reference/components-rendering-2.md#component-waterBody).
+[`waterBody`](../../reference/components-rendering-1.md#component-waterBody).
 Its object is a root object of the scene that holds its world's
 `voxelWorld` object, its position the seed.
 

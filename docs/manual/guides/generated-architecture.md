@@ -96,9 +96,9 @@ take it).
 
 1. Rooms and a building on a block layer, one
    [`createEntity`](../reference/ops-detail.md#op-createEntity) with an
-   [`architecture`](../reference/components-rendering-1.md#component-architecture)
-   component (outlines are [`ArchitectureOutline`](../reference/types-a-e.md#type-architecture-outline)s,
-   buildings [`ArchitectureBuilding`](../reference/types-a-e.md#type-architecture-building)s;
+   `architecture`
+   component (outlines are `ArchitectureOutline`s,
+   buildings `ArchitectureBuilding`s;
    points in metres from the object, which stands at the layer's place):
    ```json
    {"sceneId": "scene-main", "kind": "group", "name": "Rooms", "components": {"architecture": {
@@ -112,7 +112,7 @@ take it).
    An opening's `at` is metres along the path to its middle.
 2. A preset of your own: [`setGraph`](../reference/ops-detail.md#op-setGraph)
    with a graph of kind `architecture-preset`
-   ([nodes](../reference/graph-architecture-preset.md#graph-architecture-preset)):
+   (nodes):
    ```json
    {"graph": {"graphId": "low-room", "kind": "architecture-preset", "name": "Low room", "graph": {"nodes": [
      {"id": "p", "type": "preset", "position": [0, 0], "data": {"base": "starter-room", "sheet": "<trim material>"}},

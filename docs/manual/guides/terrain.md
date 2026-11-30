@@ -159,7 +159,7 @@ camera while the game runs (a whole field of grass in wind:
 [Grow a meadow](meadow.md)).
 
 **API:** `editTerrain` kind `bake` with `scatter`
-([`ScatterRule`](../reference/types-p-t.md#type-scatter-rule)):
+([`ScatterRule`](../reference/types-s-v.md#type-scatter-rule)):
 
 ```json
 {"entityId": "<terrain>", "kind": "bake", "scatter": [

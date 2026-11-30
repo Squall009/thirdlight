@@ -49,7 +49,7 @@ the engine's, the column offers **Regenerate all** (below).
 ## The `voxelStructure` component
 
 All its fields:
-[`voxelStructure`](../../reference/components-rendering-2.md#component-voxelStructure).
+[`voxelStructure`](../../reference/components-rendering-1.md#component-voxelStructure).
 Every number is in cells of the structure's own grid (0.5 m), its object's
 position its cell 0.
 

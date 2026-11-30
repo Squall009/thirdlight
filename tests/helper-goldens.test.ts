@@ -244,8 +244,8 @@ const DRAWS = 64;
 const draws = (next: () => number): number[] => Array.from({ length: DRAWS }, next);
 
 /**
- * mulberry32: the shared one, the particles' generator built on it and the
- * architecture generator's copy (a retired area), one golden. Not here: the
+ * mulberry32: the shared one and the particles' generator built on it, one
+ * golden. Not here: the
  * GPU copy (three-adapter TslRng, a shader node), the visual-script
  * prelude's copy (behavior-build, source text compiled into scripts) and the
  * terrain erosion generator (a retired area).
@@ -255,12 +255,10 @@ const RANDOM_COPIES: Record<string, (seed: number) => () => number> = {
     const rng = new Rng(seed);
     return () => rng.next();
   },
-  'project-model seededRandom': seededRandom,
   'shared mulberry32': shared.mulberry32,
 };
 const RANDOM_GOLDENS: Record<string, string> = {
   "effects Rng": 'bca8278e289d4c17e90716b2f716c266e1ba9781c4c6bac3ff6dc88bd43467bd',
-  "project-model seededRandom": 'bca8278e289d4c17e90716b2f716c266e1ba9781c4c6bac3ff6dc88bd43467bd',
   "shared mulberry32": 'bca8278e289d4c17e90716b2f716c266e1ba9781c4c6bac3ff6dc88bd43467bd',
 };
 

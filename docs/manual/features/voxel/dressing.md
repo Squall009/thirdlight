@@ -71,7 +71,7 @@ species:
 | `conditions` | where it grows (below). None: on every surface of the materials naming the dressing |
 
 Every field of the record:
-[`DressingDef`](../../reference/types-a-e.md#type-dressing-def).
+[`DressingDef`](../../reference/types-a-h.md#type-dressing-def).
 
 **A species grows only on materials that name its dressing.** A species
 with no `material` condition grows on all of them; that is how the kit's

@@ -18,7 +18,7 @@ and MCP (`tl_command`) send alike:
   `fill`, a `stamp`, a `flood` (a liquid or a gas filled to a level), a
   `copy` of a box of cells to another place (below), or exact cells
   (`set`, `dig`). The command format:
-  [`VoxelEditCommand`](../../reference/types-u-w.md#type-voxel-edit-command).
+  [`VoxelEditCommand`](../../reference/types-v-w.md#type-voxel-edit-command).
   **Positions here are cells (0.5 m), not metres.** A command names its
   format version: `"v": 4` for everything on this page (`"v": 3` for all
   but `copy`); `"v": 2` and `"v": 3` commands are read as before.
