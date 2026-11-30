@@ -280,6 +280,9 @@ on a voxel or plain fixture where it proves something that stays, else archived 
      JSON, its edges unchecked), so 48.2–48.3 can drop the definitions; `checkBehaviorGraph` fails its compile naming it.
   8. **Not changed** (noted): the open-time `light-counts` upgrade still rewrites a schema-7 project's furnishing-set
      graphs (a retired kind) once; the fixture's maker no longer runs (the commands it sends are refused).
+- **2026-11-30 — default chosen, owner to confirm** (lead, after 48.1): the `light-counts` step stays as it is. It is the
+  existing schema 7→8 upgrade, not a new format, and H1 governs projects already at 8. When 48.4 removes the
+  architecture code, the step keeps working on the graphs as plain JSON.
 
 ## 9. Results
 
