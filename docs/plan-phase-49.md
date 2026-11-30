@@ -502,6 +502,8 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
     (the plain look). Sure: high.
   - L32 under the lake, L33 waterline: unchanged (no surface seen from below or at its height before 49b.2). L34
     lava at night: black, refused by the bench (no voxel surface in the frame), as the baseline. Sure: high.
+- **Check** (third agent): `tools/gate.sh check` GREEN at 7d3febb8, 293 s (`gate-check-20261130-205823`: 954 unit
+  files, boot 5 of 5).
 - **Not built**: a structure's move or regenerate that flips the sea is built by the far rebuild but not named on
   the feed (only strokes and sea edits are); the page's re-read of a media chunk waits for the far route's answer
   (the gathered rebuild) before it shows the moved sea.
