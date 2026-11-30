@@ -34,8 +34,8 @@
  * twice.
  */
 import { deepFreeze, threadProfiler } from '@thirdlight/shared';
-import { flowFieldOf, frameBudgetMs, isStampedObject, levelFrameBudget, qualityLevelsOf, resolveVoxelWorld, voxelMaterialInfos, voxelPortalOf, type VoxelPortalComponent, type EntityV3, type QualityLevelConfig, type VoxelMaterialInfo, type VoxelWorldComponent } from '@thirdlight/project-model';
-import { PROP_SAMPLES_PER_AXIS, propClearances, VOXEL_SIZE_M, type FlowField, type PropShape } from '@thirdlight/voxel';
+import { flowFieldOf, fluidSettleRates, riverCourse, sourceWaterBodies, canonicalSpline, frameBudgetMs, isStampedObject, levelFrameBudget, qualityLevelsOf, resolveVoxelWorld, voxelMaterialInfos, voxelPortalOf, type VoxelPortalComponent, type EntityV3, type QualityLevelConfig, type VoxelMaterialInfo, type VoxelWorldComponent } from '@thirdlight/project-model';
+import { courseIndex, PROP_SAMPLES_PER_AXIS, propClearances, VOXEL_SIZE_M, type FlowField, type PropShape, type SettleRiver } from '@thirdlight/voxel';
 import type { PhysicsPort3D } from './ports';
 import type { BehaviorVoxels, BehaviorVoxelWorld, VoxelChange, VoxelMismatch, VoxelPathAnswer, VoxelRayOptions, VoxelReachAnswer, VoxelRefused, VoxelRestoreResult, VoxelRings, VoxelSaveAnswer, VoxelSurfaceOptions, VoxelWaitAnswer, VoxelWalkOptions } from './voxel-api';
 import { noPathAnswer, noReachAnswer } from './voxel-paths';
@@ -150,6 +150,11 @@ export class RuntimeVoxels {
   private readonly guides = new Map<string, unknown>();
   private flowField: FlowField | null = null;
   private flowDirty = false;
+  /** The loaded water bodies marked `source` and the river splines, by object: what the worlds' settles refill from. */
+  private readonly waters = new Map<string, unknown>();
+  private watersDirty = false;
+  /** Each liquid's settle flow rate by voxel id (the build's materials). */
+  private readonly settleRates: ReadonlyMap<number, number>;
   private readonly growsCover: boolean;
   /** The model assets whose static objects are stamped into the worlds' prop overlay (VoxelWorldPorts.stampedModels). */
   private readonly stampedModels: ReadonlySet<string>;
@@ -171,6 +176,7 @@ export class RuntimeVoxels {
     this.materials = new Map([...voxelMaterialInfos(ports?.materials ?? [])].map(([id, m]) => [id, deepFreeze(m)]));
     this.growsCover = (ports?.cover?.dressings.length ?? 0) > 0;
     this.stampedModels = new Set(ports?.stampedModels ?? []);
+    this.settleRates = fluidSettleRates((ports?.materials ?? []) as Parameters<typeof fluidSettleRates>[0]);
     const voxels = this;
     this.api = Object.freeze({
       worlds: () => Object.freeze([...this.worlds.keys()]),
@@ -260,6 +266,11 @@ export class RuntimeVoxels {
         this.guides.set(e.id, e);
         this.flowDirty = true;
       }
+      const wb = (e.components as { waterBody?: { source?: boolean } }).waterBody;
+      if ((wb?.source === true || sp?.voxels?.kind === 'river') && !this.waters.has(e.id)) {
+        this.waters.set(e.id, e);
+        this.watersDirty = true;
+      }
       const c = (e.components as { voxelWorld?: VoxelWorldComponent }).voxelWorld;
       if (c === undefined || this.worldOf.has(e.id)) continue;
       this.worldOf.set(e.id, c.world);
@@ -282,6 +293,7 @@ export class RuntimeVoxels {
         warn: (m) => this.view.warn(m),
       }, () => ++this.editSeq, this.materials);
       this.worlds.set(c.world, { host, objects: [e.id] });
+      this.watersDirty = true;
       this.clearsDirty ||= this.clears.size > 0;
       // Every world reads the loaded scenes' guides (made again at the step's start when one came or went).
       if (this.flowField !== null) host.setFlow(this.flowField);
@@ -303,6 +315,7 @@ export class RuntimeVoxels {
     for (const id of ids) if (this.props.delete(id)) gone.push([id, null]);
     for (const id of ids) if (this.clears.delete(id)) this.clearsDirty = true;
     for (const id of ids) if (this.guides.delete(id)) this.flowDirty = true;
+    for (const id of ids) if (this.waters.delete(id)) this.watersDirty = true;
     for (const held of this.worlds.values()) held.host.stampProps(gone);
     const portalsGone: (readonly [string, null])[] = [];
     for (const id of ids) if (this.portals.delete(id)) portalsGone.push([id, null]);
@@ -326,8 +339,10 @@ export class RuntimeVoxels {
    * waits whose regions are loaded; the changes swapped and the waits
    * answered since the last step become `changes` and `waits`.
    */
-  beginStep(): void {
+  beginStep(step?: number, hz?: number): void {
     this.streamAll();
+    // The settle after streaming (the chunks that arrived wake what was parked on them), before the step's scripts.
+    if (step !== undefined && hz !== undefined) for (const held of this.worlds.values()) held.host.settleStep(step, hz);
     this.servePaths();
     this.stepChanges = Object.freeze(this.pending);
     this.pending = [];
@@ -381,6 +396,7 @@ export class RuntimeVoxels {
     this.feedPortals();
     this.feedClears();
     this.feedFlow();
+    this.feedWater();
     const camera = v.camera();
     for (const held of this.worlds.values()) {
       const at = camera ?? v.positionOf(held.objects[0]!) ?? [0, 0, 0];
@@ -452,6 +468,33 @@ export class RuntimeVoxels {
     this.flowDirty = false;
     this.flowField = flowFieldOf([...this.guides.values()], this.ports?.materials ?? []);
     for (const held of this.worlds.values()) held.host.setFlow(this.flowField);
+  }
+
+  /**
+   * What every world's settle refills from: the loaded source bodies naming it and every loaded river (in cells,
+   * their courses indexed), with the build's liquids' flow rates; given when one came or went or a world opened.
+   */
+  private feedWater(): void {
+    if (!this.watersDirty) return;
+    this.watersDirty = false;
+    const m = VOXEL_SIZE_M;
+    const all = [...this.waters.values()];
+    const rivers: SettleRiver[] = [];
+    for (const e of all) {
+      const comps = (e as { components: Record<string, unknown> }).components;
+      const sp = comps['spline'] as Parameters<typeof canonicalSpline>[0] | undefined;
+      const p = (comps['transform'] as { position?: number[] } | undefined)?.position;
+      if (sp === undefined || p === undefined) continue;
+      const r = riverCourse(canonicalSpline(sp), p);
+      if (r !== null) rivers.push({ course: courseIndex(r.course, m), material: r.material });
+    }
+    const bodies = sourceWaterBodies(all);
+    const rates = this.settleRates;
+    const rateOf = (id: number): number => rates.get(id) ?? 1;
+    for (const [name, held] of this.worlds) {
+      const mine = bodies.filter((b) => b.world === name).map((b) => ({ seed: [Math.floor(b.seed[0] / m), Math.floor(b.seed[1] / m), Math.floor(b.seed[2] / m)] as const, level: b.level / m, material: b.material, reach: b.reach / m }));
+      held.host.setWater(mine, rivers, rateOf);
+    }
   }
 
   /**

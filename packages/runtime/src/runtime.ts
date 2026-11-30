@@ -1146,7 +1146,7 @@ export class RuntimeInstance implements Runtime {
     this.scenes.goToListed();
     this.modes.beginStep(this.sim.stepIndex + 1);
     P.begin(S.voxels);
-    this.entities.voxels.beginStep();
+    this.entities.voxels.beginStep(this.sim.stepIndex + 1, this.sim.hz);
     P.end(S.voxels);
     this.chars.suspendBodies();
     this.materials.beginStep(this.sim.stepIndex + 1);

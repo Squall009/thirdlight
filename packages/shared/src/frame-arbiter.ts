@@ -23,7 +23,7 @@
 import type { SpanCategory } from './profiler';
 
 /** The time slices the arbiter hands out. */
-export const FRAME_SLICE_IDS = ['voxelBatch', 'farSelect', 'voxelDerive', 'voxelEditDerive', 'voxelCollisionAdd', 'staticMerge', 'decalClip', 'surfacePrepare', 'probePlace', 'scenePrep', 'scatterBuild', 'farFinePack', 'voxelCover'] as const;
+export const FRAME_SLICE_IDS = ['voxelBatch', 'farSelect', 'voxelDerive', 'voxelEditDerive', 'voxelCollisionAdd', 'staticMerge', 'decalClip', 'surfacePrepare', 'probePlace', 'scenePrep', 'scatterBuild', 'farFinePack', 'voxelCover', 'fluidSettle'] as const;
 export type FrameSliceId = (typeof FRAME_SLICE_IDS)[number];
 
 /** One slice: a share of the frame interval, or fixed milliseconds; the budget category it is spent in, and the thread it runs on. */
@@ -45,7 +45,9 @@ export interface FrameSlice {
  * surface cache's charts and trace rings 1 ms, a probe placement 1 ms; a
  * loaded scene's preparation 4 ms a step; stored scatter's sets 4 ms a frame;
  * the far field's fine nodes' blocks 4 ms an update; voxel ground cover's
- * point sets arriving on the page 1 ms a frame.
+ * point sets arriving on the page 1 ms a frame; the liquid settle's tick 2 ms
+ * (a reading only: the settle's work is bounded by cells a tick, so it moves
+ * the same on every machine, and a tick over its slice is counted, never cut).
  */
 export const FRAME_SLICE_DEFAULTS: Readonly<Record<FrameSliceId, FrameSlice>> = Object.freeze({
   voxelBatch: Object.freeze({ category: 'voxelApply', thread: 'page', share: 0.25 }),
@@ -61,6 +63,7 @@ export const FRAME_SLICE_DEFAULTS: Readonly<Record<FrameSliceId, FrameSlice>> = 
   scatterBuild: Object.freeze({ category: 'props', thread: 'page', ms: 4 }),
   farFinePack: Object.freeze({ category: 'voxelStream', thread: 'sim', ms: 4 }),
   voxelCover: Object.freeze({ category: 'voxelApply', thread: 'page', ms: 1 }),
+  fluidSettle: Object.freeze({ category: 'voxelStream', thread: 'sim', ms: 2 }),
 } satisfies Record<FrameSliceId, FrameSlice>);
 
 /** A slice as a reader of the arbiter gets it: its milliseconds at the interval it was asked at. */
