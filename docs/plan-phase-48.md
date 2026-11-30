@@ -171,7 +171,7 @@ on a voxel or plain fixture where it proves something that stays, else archived 
 | 48.3 | done 2026-11-30: heightfield terrain removed (70 files and level-views.ts; RuntimeLevel: splines and architecture; editTerrain refused, terrain kept as stored; phase-42 stack fed no terrain); 26 test files archived, cases of 8 extracted, the rest rewritten. Fixture test 7/7. Check red (8 files), fixed, --failed red (3), fixed, files green run directly (278 s + 39 s). Results §9 |
 | 48.4 | done 2026-11-30: generated architecture, level kits and room culling removed (56 source files, about 23,000 lines; RuntimeLevel gone, the runtime holds RuntimeSplines; phase-42 stack fed no architecture or rooms); 24 test files archived, cases of 9 extracted; retiring set empty. Fixture test 7/7. Check red (6 files), fixed, --failed green (268 s + 37 s). Results §9 |
 | 48.5 | done 2026-11-30: the 3D starter's setup makes a flat 64 m voxel world by `createVoxelWorld` (a template setup runs voxel world ops on the undo line, forgotten after it), grass and gravel naming Meadow and Gravel; the Basic Kit keeps its door, plants and dressings (block types, kit, presets, trim out; files archived). Fixture 7/7; no check (48.6's). E14 taken and read. Results §9 |
-| 48.6 | not started |
+| 48.6 | done 2026-11-30: 13 manual pages archived (what stays moved first), migration.md to the owner's rule with the real Problems lines, ~50 pages edited; tool-docs one retired area, voxel examples; reference regenerated (retired ops noted); skill, voxel-engine.md, plan 45. tools/retired-names.test.mjs. E15 taken and read. Check for 48.5+48.6 green (266 s). Results §9 |
 | 48.7 | not started |
 | 48.8 | not started |
 
@@ -365,6 +365,27 @@ on a voxel or plain fixture where it proves something that stays, else archived 
   5. **The template card's picture is a crop of E14's Scene view** (editor gizmos in it; the old one showed the block
      ground and the terrain). Both packs are written by their build tools: the door's GLB came out byte for byte, the
      kit's kept commands and assets unchanged.
+
+- **2026-11-30 — 48.6: defaults chosen, owner to confirm** (item agent):
+  1. **What stays on an archived page moved first**: the spline's own section (points, handles, mesh, pieces, river
+     water, `ctx.splines`) to `features/voxel/splines.md`; the foliage policy (rewritten without scatter rules) to
+     `features/environment.md`; the local lights' shadow rules to `features/lighting.md`; the trim sheet's row table
+     already lived in `features/material-graphs.md#trim-sheets`, which the trim links now name.
+  2. **`trim-sheet-spec.md` stays** as the spec for models UVed against a trim sheet; voxel kits follow their own trim
+     layout (`features/voxel/kits.md`), so its slot table for generated rooms and block layers, the wall-piece and
+     cell-sizing rules and the kit editor's checklist went.
+  3. **`lighting.md` describes the surface cache on static models**, points voxel worlds to the light volume, and its
+     "Rooms, portals and leaks" section is now "Leaks through walls" (the probes' walls); numbers measured before the
+     removal are kept and say so. No lighting behaviour was changed.
+  4. **The retired ops stay in the reference with a note** (`RETIRED_EDIT_OPS` always refused `retired_format`,
+     `RETIRED_REMOVE_OPS` pass), listed in project-model `retired-formats.ts` beside H1's lists; the names that left
+     (`REMOVED_CTX_MEMBERS`, `REMOVED_QUERY_OPS`, `REMOVED_QUERY_TARGETS`) are listed there too and feed the test.
+  5. **tool-docs keeps one `retired` area** (two lines, pointing to the migration page); the old `block-layers` area's
+     other text (voxel kits and dressings) is now the area `voxel-kits`.
+  6. **The perf page's benches built on the retired systems** (village, level, meadow, look) keep their text with a note
+     that their numbers come from before the removal; their rebuild is noted for after the merge.
+  7. **The docs follow the code where they disagreed**: the editor's instance brush lands only on objects with a
+     collider (not on a voxel world's ground) and an MCP stroke without `surface` places nothing; written so, noted.
 
 ## 9. Results
 
@@ -617,6 +638,85 @@ on a voxel or plain fixture where it proves something that stays, else archived 
 - **Noted for after the merge**: the starter's card picture from Play rather than the Scene view; an edge to the
   starter's square (the player can walk off it); the perf benches `meadow-run` (its grass archived) and `pipe` (laid
   out on the old block ground); a voxel world op in a pack added to an existing project (one undo step with it).
+
+### 48.6
+
+- **Manual pages archived** with `git mv` into `archive/manual-retired-48/docs/manual/` (paths kept, a README there):
+  features `blocks.md`, `terrain.md`, `architecture.md`, `streaming.md`; guides `block-editor.md`, `block-layers.md`,
+  `generated-architecture.md`, `interiors.md`, `kit-editor.md`, `terrain.md`, `meadow.md`, `trim-sheets.md`; concepts
+  `kits-blocks-and-rooms.md`. What stayed moved first (§8 48.6 1); every link repointed (the manual links test and
+  check-docs green).
+- **`features/migration.md`** "Retired level systems" (anchor `retired-level-systems`, which the voxel chapter, the
+  tool texts and the reference link): no converters; what a project rebuilds and with what (block layers and their
+  content, heightfield terrain, generated architecture and its four graph kinds, level kits, `ctx.grid` /
+  `ctx.surface` / `ctx.scatter` and the three node families, the query targets, splines' `terrain` and `scatter`, the
+  two settings); the Problems lines quoted as `retired-problems.ts` writes them for the fixture (seven lines, the
+  other kinds' wording after them); the data kept and saved back unchanged, edits refused `retired_format` (the ops
+  named), removal allowed, Play and exports without them, a visual script's compile. The old "beside block layers"
+  section and its converter promise are gone; the 2D upgrade's block rows went.
+- **Other pages edited** (about 50): lighting (both), level-editors, which-tool, occlusion, streaming-and-budgets,
+  projects (the starter), brushes, trim-sheet-spec (§8 48.6 2), material-graphs (both), decals (both), vertex-paint
+  (both), instance-sets (both), performance (both), tuning, editor, assets, scripting (`ctx.surface` section now
+  points to `ctx.voxels.surfaceAt`), physics, rendering, scenes-and-cameras, input, saves, play-tools, environment,
+  the concepts pages, prefabs, export, limits, height-in-alpha, switching-to-a-plane (its floor on the starter's
+  voxel ground), the voxel chapter's index, creating, limits, splines, streaming, dressing, and both indexes. The
+  first-project line was 48.5's.
+- **MCP**: `tool-docs.ts`'s areas `terrain`, `architecture` and `block-layers` became one area `retired` (two lines,
+  pointing to `features/migration#retired-level-systems`); the voxel kits and dressings text of the old block-layers
+  area is the area `voxel-kits`; the `blocks`, `terrain` and `surface` query targets' text, the instance brush's
+  "onto block layers", decals', light layers' and prefabs' retired kinds went; `tl_docs` and `tl_command` examples
+  are `features/voxel/index`, `features/voxel/world-editor#sculpt`, `op.editVoxels`. `tools.ts`: the `tl_docs` topic
+  examples and a texture example.
+- **The reference** regenerated (`node tools/gen-reference.mjs`): the retired ops carry a note (§8 48.6 4), the
+  `tool.tl_command.*` topics follow the areas, and four descriptor texts no longer name removed systems (the spline's
+  tooltip, vertex paint's `paths`, the material graph's Vertex colour and Layer weights). The four graph pages went in
+  48.4. `gen-behavior-api` and `gen-behavior-graph-api` changed nothing.
+- **Also**: `skills/thirdlight` (traps: the 2D block levels section and the terrain, block and architecture traps out,
+  one retired-systems trap in; SKILL: level geometry is a voxel world); `voxel-engine.md` (row 6's texel cover, row
+  7's slices, the edit-mode shell's modes: prefab, structure, world, vertex paint, decal; `block-walk.ts` gone);
+  plan 45 §5c's `ctx.grid` wrapper struck through as superseded. AGENTS.md names no removed system as present:
+  unchanged.
+- **AGENTS.md after the merge** (48.8 switches this in for the first bullet of "Where the project stands"; not
+  switched now):
+
+  > - Work happens on `main`. The voxel branch `phase-45` was merged at 48.8 and is production
+  >   (`thirdlight.service` runs the main checkout's `dist/`). Levels are built as voxel worlds only: block layers,
+  >   heightfield terrain, generated architecture and level kits were removed in phase 48, with no converter; a project
+  >   that holds them opens, keeps their data unchanged and lists them in Problems (`retired-systems`), and is
+  >   rebuilt by hand (`docs/manual/features/migration.md`, "Retired level systems").
+
+- **The test** `tools/retired-names.test.mjs` (4 tests): with the names from `retired-formats.ts`, no `tl_docs`
+  topic of the reference's index names a removed component, content kind, graph kind, node family, `ctx` member or
+  read op; no MCP tool text or input schema reaches `ctx.grid` / `ctx.surface` / `ctx.scatter`, a removed query
+  target or read op, or a removed component's, content kind's or graph kind's topic; no manual link reaches such a
+  name or lands on an archived page. With the feature broken: the old tool texts (`target="blocks"`, `ctx.surface`)
+  fail the third, a link to `../features/blocks.md` or `#ctx-grid` the fourth, a `component.blockLayer` topic the
+  second. **Rewritten**: backend `docs.test` and mcp-adapter `onboarding.test` (their examples `op.editBlocks`,
+  `tool.tl_command.terrain`, `guides/terrain` moved to `op.editVoxels`, `tool.tl_command.voxel-worlds`, the voxel
+  chapter; the retired area is read for `retired_format` and the migration topic). None archived. The manual chapter
+  test (47c.8) green.
+- **Check for 48.5 + 48.6**: the generators, `npm run build`, `npm run lint` and `node tools/check-docs.mjs` by hand,
+  then `tools/gate.sh check` GREEN in 266 s at f5d06fdf (build 24 s, lint 8 s, unit 945 files 208 s, boot 5 in 26 s).
+  **Fixture test** 7/7.
+- **Picture E15** (`~/.cache/thirdlight-phase48/work/48.6/pictures/E15-retired.png`, taken alone; the list holds 43):
+  a project holding the removed level systems. Sees: the editor open on `retired-0001`; the Hierarchy holds Main
+  camera, Sun, Ambient, Ground blocks, Hut (a box), Hills, Walls, Road; the Scene view shows only the grid, three
+  object icons (a camera, a light and one more at the far edge) and a grey box (the Hut), nothing of the block
+  ground, the terrain or the walls; the Problems tab is open with the badge 16, five lines in view, each tagged `retired-systems`: the visual
+  script with nodes of block layers (`grid-reader`), the two settings (`block_chunk_storage`, `streaming_budget_mb`),
+  the furnishing-set, room-program and architecture-preset graphs, each saying the data is kept and naming
+  `tl_docs "features/voxel/index"`; the status bar connected, saved, revision 26. Facts: 16 `retired-systems` lines
+  from the backend, no console error. Wrong: nothing seen; the tab lists newest first, so the block layer's and the
+  terrain's lines are below the fold. Sure: high.
+- Nothing stored beyond H1 (the new lists are names in code, not data). No D-row opened or closed: none open is
+  wholly about the manual of the removed systems (D244's terrain part went with terrain; its sort-order and WGSL
+  parts stay).
+- **Unverified**: `?scatter=off` hiding the large plants (read from the page's code, not seen).
+- **Noted for after the merge** (`roadmap.md`): the instance brush onto a voxel world's ground; the setting
+  `architecture_ship_meshes`, its `api.settings` node and `architectureShipsMeshesOf` still there, read by nothing;
+  the perf classes on the retired systems rebuilt on voxels; type doc comments still naming block layers or terrain
+  (`ScatterRule`'s conditions, lightmap chunk entries); the editor's "Height-blended layers (painted terrain)" label;
+  `body-suspension.ts`'s comment naming `SimWorldStream`.
 
 ## 10. Questions (at most five; each default stands if not answered)
 

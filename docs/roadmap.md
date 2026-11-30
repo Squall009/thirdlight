@@ -237,6 +237,11 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 - From 48.5: the 3D starter's card picture taken in Play (a Scene view crop today); an edge to the starter's ground
   (the player can walk off its 64 m square); the perf benches `meadow-run` and `pipe` rebuilt on the voxel starter; a
   voxel world op in a pack added to an existing project, as one undo step with the rest.
+- From 48.6: the editor's instance brush onto a voxel world's ground (it lands only on objects with a collider);
+  the setting `architecture_ship_meshes`, its `api.settings` node and `architectureShipsMeshesOf`, read by nothing;
+  the perf classes built on the retired systems (village, level, meadow, look) rebuilt on voxels; type doc comments
+  still naming block layers or terrain (`ScatterRule`'s conditions, lightmap chunk entries); the editor's
+  "Height-blended layers (painted terrain)" label; `body-suspension.ts`'s comment naming `SimWorldStream`.
 - From 47p.0: the Scene view's keep-clear change test still joins every box and id into one string a sync
   (`scene-voxels.ts` `syncClear`; the cover stream diffs by id now).
 - From 47p.7: a change of what the worlds grow remakes every plant tile before the command answers (D857: minutes on
