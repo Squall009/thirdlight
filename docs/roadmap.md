@@ -238,7 +238,8 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   (the player can walk off its 64 m square); the perf benches `meadow-run` and `pipe` rebuilt on the voxel starter; a
   voxel world op in a pack added to an existing project, as one undo step with the rest.
 - From 48.6: the editor's instance brush onto a voxel world's ground (it lands only on objects with a collider);
-  the setting `architecture_ship_meshes`, its `api.settings` node and `architectureShipsMeshesOf`, read by nothing;
+  the decal-clip mesh encode and decode in project-model, used only by their test (or used again if a decal store
+  comes back);
   the perf classes built on the retired systems (village, level, meadow, look) rebuilt on voxels; type doc comments
   still naming block layers or terrain (`ScatterRule`'s conditions, lightmap chunk entries); the editor's
   "Height-blended layers (painted terrain)" label; `body-suspension.ts`'s comment naming `SimWorldStream`.
