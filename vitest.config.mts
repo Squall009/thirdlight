@@ -82,7 +82,8 @@ const ISOLATED_FILES: string[] = [
   'packages/workspace/src/corrupt-project-startup.test.ts',
   // A real backend and an MCP client over loopback HTTP in the test's own process: in a shared worker, after the
   // backend's far-cache and play files, one step's request ended "fetch failed" (no answer from the backend, nothing
-  // refused); alone it passes. Cause not traced further.
+  // refused); alone it passes. Not seen again in three shared runs (the files before it in one worker, those beside it
+  // on six, the whole shared set); the tool error now carries the transport failure's cause code, so the next red names it.
   'tests/integration/voxel-world/voxel-guide.test.ts',
 ];
 const TEST_NAME = /\.(test|spec)\.[cm]?[jt]sx?$/;
