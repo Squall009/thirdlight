@@ -515,8 +515,8 @@ export class VoxelWorlds {
       if (stale === 'not built') return { result: null, revision: null };
       if (stale !== null) return { result: { stale }, revision: null };
       const r = await this.farRebuild(w, chunks);
-      // The rebuild wrote the cache at the world's revision as the queue holds it now.
-      return { result: r, revision: 'stale' in r ? null : w.manifest.revision };
+      // What changes gathered meanwhile are checked against: the revision the rebuild wrote, as its manifest holds it.
+      return { result: r, revision: 'stale' in r ? null : readFarCacheManifest(w.farDir).revision };
     });
   }
 
