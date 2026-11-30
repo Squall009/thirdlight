@@ -167,7 +167,7 @@ on a voxel or plain fixture where it proves something that stays, else archived 
 |---|---|
 | 48.0 | done 2026-11-30: three.js still 0.187.0; shared pieces moved out of retiring files, cover, stored scatter and spline follows split; RETIRED_AREAS corrected; tools/retiring-importers.mjs over tools/retiring-files.json (blocks 74+39 tests, terrain 70+27, architecture 59+23): none outside the set and its cut lists. Check green (320 s). Results §9 |
 | 48.1 | done 2026-11-30: fixture tests/fixtures/retired-systems/ (made by today's commands); H1 in validators, canonicalizers, store, Play/export; `retired_format` on any op that creates or changes retired data; `retired-systems` Problems source. Fixture test 7/7; 7 retiring test files archived, 2 cases extracted, 14 rewritten. Check red (3 files), fixed, --failed green (288 s + 46 s) |
-| 48.2 | not started |
+| 48.2 | done 2026-11-30: block layers removed (76 source files, 23,165 lines; RuntimeLevel holds the non-block level half); 41 test files archived, block cases of 35 files extracted beside them, the rest rewritten; menus and Inspector offer no block layer (unit). Fixture test 7/7. Check red (28 files), fixed, --failed green (289 s + 45 s). Results §9 |
 | 48.3 | not started |
 | 48.4 | not started |
 | 48.5 | not started |
@@ -283,6 +283,31 @@ on a voxel or plain fixture where it proves something that stays, else archived 
 - **2026-11-30 — default chosen, owner to confirm** (lead, after 48.1): the `light-counts` step stays as it is. It is the
   existing schema 7→8 upgrade, not a new format, and H1 governs projects already at 8. When 48.4 removes the
   architecture code, the step keeps working on the graphs as plain JSON.
+- **2026-11-30 — 48.2: defaults chosen, owner to confirm** (item agents):
+  1. **`block-2d-3d.ts` stays**, off the blocks list: it names the gameplay blocks' 2D-to-3D notes, not block layers.
+     The 2D upgrade's block step is gone (no `blockLayer:plane-cut` / `scatter-collides` notes): a 2D project's block
+     layers are reported as retired, like a 3D one's.
+  2. **Deleted as block parts** (moved onto the blocks list): project-model `trim-paint.ts` and `arch-room-grid.ts`
+     (block wall paint and rooms on a layer's cells), workspace `prefab-footprints.ts`, editor `viewport/room-tool.ts`
+     (the layer's Rooms tool; no importer was left). Cut from staying files: cell-top snapping, the terrain mode's
+     From-a-block-layer panel, the Inspector's footprint buttons, rooms bound to a layer (`useRoomsBinding` keeps
+     `derivePreset`), the kit editor's block types, the instance brush's block surfaces.
+  3. **A save's `grid` section is written `{version: 1, layers: []}`** and a loaded save's grid is ignored (a save
+     schema may still name it). `queryBlocks` and MCP's `blocks` target are removed now.
+  4. **The runtime's non-block half of `grid.ts` is `RuntimeLevel`** (`level-sim.ts`: splines, terrain, scatter,
+     architecture, stream, surface); it is on the terrain and architecture cut lists.
+  5. **Phase 42's stack keeps its formats and shaders, fed no block layers** (lighting not changed): the surface
+     scene's block input and tiles are gone, the lookup and resolve write a layer count of 0, `TRACE_CHUNK` = 16 is the
+     tracer's own. The tracer, light and probe tests that read light through cells use a test-only cell grid
+     (`three-adapter/src/trace-cells-fixture.ts`).
+  6. **The kit preview's sample wall has plain metre UVs** (`KIT_PREVIEW_CELL` 1 m); ground cover is no longer kept
+     off block regions; the kit check passes no cell size.
+  7. **`setComponent` of a retired component is refused `retired_format` before its fields are read** (the block
+     components have no descriptor left to read them by).
+  8. **The scene-view bake's stale check no longer hashes block cells**: a bake made with a block layer reads stale.
+  9. **The perf benches built on blocks**: the cache spike (a block room) archived; the tracer and relight benches on
+     the test cell grid; the level bench's interior has no closed doors (they were block edges) and its classes still
+     send block commands, now refused (noted for after the merge).
 
 ## 9. Results
 
@@ -370,6 +395,49 @@ on a voxel or plain fixture where it proves something that stays, else archived 
   `fixtures/commands/envelope/valid/demo-0001-rev0/content.json` without the setting, count-caps makes neither), then
   `check --failed` GREEN in 46 s. The generators, build, lint and check-docs by hand before it.
 - Nothing stored beyond H1; no D-row opened or closed; no picture.
+
+### 48.2
+
+- **Removed**: 76 source files, 23,165 lines (the blocks list of §9 48.0 less `block-2d-3d.ts`, plus `trim-paint.ts`,
+  `arch-room-grid.ts`, `prefab-footprints.ts`, `room-tool.ts`); with them `ctx.grid` and its nodes, live blocks, the
+  block walk and meshing worker, the block mode and panels, block problems, block chunks in Play and exports (the
+  build manifest's `blockTypes`, `cellFields`), `MESH_APPLY_BUDGET_MS`, `BLOCK_LIMITS`, `SCULPT_LIMITS`, their limits
+  rows, the size ratchet's `BlockEditor`, `applyBlockEdits`, `RuntimeGrid`, `BlockLayerView` entries and 8
+  redefinition entries. New staying files: `runtime/level-sim.ts`, `commands/retired-block-ops.ts`,
+  `editor/ui/architecture/PresetPick.tsx`, `three-adapter/trace-cells-fixture.ts` (test-only).
+  `tools/retiring-files.json`: the blocks group and its cuts go; `retiring-importers.mjs` OK.
+- **Archived whole** (`git mv`, paths kept under `archive/tests-retired-48/`, 41): the blocks list's tests (backend
+  block-problems; commands terrain-blocks-ops; editor block-brush, block-mode; project-model block-ao, -connect,
+  -cutaway, -edges, -kit, -lightmap, -live, -paint, -sculpt, -smooth, -surface, -uv, -walk, -wall-paint,
+  terrain-blocks, trim-paint; runtime grid-edges, grid-walk, grid, live-blocks; three-adapter block-cell-uv,
+  block-cutaway-view, block-layers; tests/integration 3d/block-layers, m3-export/block-chunk-data,
+  m30-live-blocks, m38-block-plane, pointer/block-pick; tests/perf block-layers, block-walk, live-blocks), and
+  `tests/perf/terrain-blocks`, `tests/integration/m25-terrain/sloped-terrain` (a block lane and `ctx.grid.surface`),
+  `tests/integration/3d/suspended-bodies` (its streamed ground was a block floor), `tools/perf/cache-spike-{run,page,wgsl}`.
+- **Cases extracted** into `<name>-block-layers.test.ts` beside the archived path (35 files): backend kit-check;
+  commands terrain-spline-ops; editor room-draw; project-model architecture-pieces, descriptors, instance-brush,
+  paint-brush, play-checks, surface-query, surface-rules, terrain; runtime architecture (`architecture-grid`),
+  scatter-copies, surface, world-stream; three-adapter cover-placement, cover-view, dither-fade, material-swaps
+  (`-block-types`), probe-bricks, room-culling, see-through, surface-cache, surface-relight, surface-rooms,
+  world-stream; tests architecture-buildings, architecture-rooms, decal-clip, integration co-op, run-state; perf
+  architecture, level, scatter, surface-query.
+- **Rewritten** (each proves what stays): `block-chunk-binary` (on chunk values), `kit-edits` (no block types),
+  three-adapter tracer, surface-light, tracer-terrain-rings, surface-rooms, probe-bricks (on the test cell grid),
+  stored-scatter (on voxel cells); m39c `migration` (the run spawns the enemy only), `project-saves` (the grid section
+  written empty, a v1 save's grid ignored), `architecture-incremental` (no wall paint), `decal-clip`,
+  `architecture-floor-plans`, `upgrade-planes` (no block notes), `descriptors`, manifest-v2/-v5, `script-fields`
+  (re-pinned), `op-table` (`editBlocks` always refused, records nothing), `editor-op-reach` (the block setters
+  API-only), `catalogue`, backend `docs`, `three-hooks`, mcp `onboarding`; perf `run-start` on plain box meshes.
+- **New test** `tests/integration/m15-inspector/no-block-layer.test.ts` (2): the real registry's add list and create
+  entries, and the GameObject and Component menus, offer no block item; with a Block layer entry put back in the
+  GameObject menu it fails.
+- **Fixture test** 7/7, the same answers (after `setComponent` refused a retired component before reading its fields).
+- **Check**: by hand the generators, build, lint, check-docs; `tools/gate.sh check` RED in 289 s (build, lint, boot 5
+  green; unit 28 files, all from the removal, plus the fixture generator's stale new-project settings left by 48.1);
+  fixed, rewritten or archived as above, then `check --failed` GREEN in 45 s (26 files).
+- Nothing stored beyond H1; no D-row opened or closed (none open was only about block layers); no picture.
+- **Noted for after the merge**: the perf level bench's classes build block layers and send block commands (refused
+  now): they need a voxel rewrite; the manual's block-layer pages and mentions wait for 48.6.
 
 ## 10. Questions (at most five; each default stands if not answered)
 
