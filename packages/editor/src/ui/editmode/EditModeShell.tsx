@@ -225,7 +225,7 @@ export function EditModeShell(p: EditModeShellProps): JSX.Element | null {
       else {
         // Home frames the selection in the mode (a room, a building, decals, a stamp), else the whole object.
         const sel = t.selectionBox();
-        if (sel !== null) viewportRef.current?.frameBox(sel, sel.ground);
+        if (sel !== null) viewportRef.current?.frameBox(sel);
         else if (mode.entity !== undefined && !isSceneMode(k)) viewportRef.current?.frameEntity(mode.entity.id, k.bounds?.(mode.entity) ?? undefined);
       }
     };

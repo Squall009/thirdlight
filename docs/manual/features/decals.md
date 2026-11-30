@@ -21,8 +21,8 @@ unique textures.
 | The mark | Use | Why |
 |---|---|---|
 | A wet patch, a scratch or crack in the normal only, a change of roughness or metalness | projected | Only a projected decal blends one channel into the surface before it is lit; mesh and clipped decals blend their own lit colour over it. |
-| A mark on terrain | projected | Terrain's levels of detail change its surface with distance, so a clipped mesh would float or sink; a projected decal follows the pixel. |
-| Many static marks on blocks, walls, generated architecture and props: dirt, stains, signs, leaks | clipped | Clipped once at load (cached), merged into the static cells: one draw per cell per decal material, and no receiving shader changes. A pixel pays only where a mark is. |
+| A mark on a voxel world's distant ground | projected | A voxel world's levels of detail change its surface with distance, and clipped marks are cut only from its full-detail chunks; a projected decal follows the pixel at every level ([voxel worlds](voxel/world.md#decals)). |
+| Many static marks on walls, ground and props: dirt, stains, signs, leaks | clipped | Clipped once at load (cached), merged into the static cells: one draw per cell per decal material, and no receiving shader changes. A pixel pays only where a mark is. |
 | A mark modelled with the asset (a sign on a crate, a painted stripe) | mesh | Its geometry ships in the model file and draws the same way as a clipped mark. |
 | Marks left during play (bullet holes, footprints, scorch) | spawned (projected) | A script spawns them from a prefab; the transient budget keeps the newest. |
 | A mark on a character | mesh, parented to a bone | A world projector slides over a moving skin; skinned models take no projected decal by default. |
@@ -98,15 +98,14 @@ fields:
 - **layers** (decal layers, default every layer): which objects it marks.
 
 The component stores the projector only, never triangles: a clipped decal's
-mesh is made again whenever a surface under it changes (a block chunk, a
-regenerated wall), as generated architecture is.
+mesh is made again whenever a surface under it changes (a voxel chunk
+edited, a model reimported).
 
 There is no cap on decals in a project.
 
 ## Decal layers
 
-Every drawn object — box, model, instance set, block layer, terrain,
-generated architecture and spline — has **Decal layers** (`decalLayers`):
+Every drawn object — box, model, instance set, spline and voxel world — has **Decal layers** (`decalLayers`):
 eight checkboxes in the Inspector, a bit mask in the data (bit n is layer
 n + 1). A decal marks an object when its **layers** and the object's decal
 layers share one. Unchecking every box keeps every projected decal off the
@@ -193,11 +192,11 @@ How it draws:
 A decal component in `projected` mode (the default) draws in the material
 of every surface inside its box: the surface blends the decal into its own
 albedo, normal, roughness, metalness, occlusion and emission **before it is
-lit**, so the mark takes the surface's light, shadows, probes and room, and
+lit**, so the mark takes the surface's light, shadows and probes, and
 a wet patch can change roughness alone. It works the same on WebGPU and
-WebGL 2, and on every lit surface: block layers, terrain, props (models,
-boxes), instance copies, generated architecture, splines and static merged
-cells. Unlit materials and mesh decals take none.
+WebGL 2, and on every lit surface: props (models, boxes), instance copies,
+splines, static merged cells and voxel worlds (their faces at every distance level and their kit
+pieces). Unlit materials and mesh decals take none.
 
 How a pixel takes it:
 
@@ -302,13 +301,13 @@ off them, with the box's image coordinates. It then draws as a
 surfaces — so it changes no receiving shader and costs no pixel of a
 surface outside it. Use it for many static marks that need no per-channel
 blending; use a projected decal for a wet patch, a crack in the normal
-only, or a mark on terrain.
+only, or a mark on distant voxel ground.
 
-- **What it is cut from:** placed models (their base pose), boxes, block
-  layers' chunks, generated architecture and spline meshes, at full detail,
-  in one of the decal's layers. Not terrain (its levels of detail change the
-  surface with distance: a projected decal marks it), instance sets and
-  scatter copies, see-through materials or other decals.
+- **What it is cut from:** placed models (their base pose), boxes and
+  spline meshes, at full detail, and a voxel world's full-detail chunks
+  (ground and buildings within its level-0 distance), in one of the decal's
+  layers. Not a voxel world's coarser levels or its kit pieces, instance
+  sets and large plants, see-through materials or other decals.
 - **Fades:** faces turned past `normalFade` from the projector are left
   out, the rest fade over its last fifth; `edgeFade` fades the mark near the
   box's ends; the component's **albedo opacity** scales the whole mark.
@@ -324,8 +323,8 @@ only, or a mark on terrain.
   projected decal.
 - **Order:** the component's `sortOrder` is added to its material's.
 - **When it is made:** when the scene loads, and again when a surface under
-  it changes — a block chunk re-meshed, a generated object made again (a
-  slider, a preset swapped by a script), a model reimported, a surface that
+  it changes — a voxel chunk changed by an edit or streamed in, a spline
+  mesh made again, a model reimported, a surface that
   moves through the box — or when the decal itself moves over them. Until
   the new mesh is in, the old one stays drawn. A decal and the surfaces it
   marks moving together (a mark parented to the cart it is on) are never
@@ -337,19 +336,17 @@ only, or a mark on terrain.
   settled as soon as every surface is in. A level without clipped decals
   does not wait. A scene loaded later (a transition, streaming) shows its
   clipped decals a moment after the scene itself.
-- **On workers, cached:** each clip is a job for generated architecture's
-  worker pool; a big model's vertices cross to a worker once for all the
-  marks on it. A clip is kept by a hash of everything it is made from (the
-  box and fades, each surface's geometry and its place relative to the
-  decal, the clipper's version `DECAL_CLIP_VERSION`): in the page's memory
-  (an edit, an undo or a decal realized again finds it), and in an exported
-  game in the player's browser (IndexedDB, with the architecture's chunks),
-  so a second visit clips nothing.
+- **On workers, cached:** each clip is a job for the decal clip workers (at
+  most two; the page clips when there are none); a big model's vertices
+  cross to a worker once for all the marks on it. A clip is kept in the
+  page's memory by a hash of everything it is made from (the box and fades,
+  each surface's geometry and its place relative to the decal, the
+  clipper's version `DECAL_CLIP_VERSION`), so an edit, an undo or a decal
+  realized again finds it; an exported game clips its decals again each
+  visit.
 - **Drawn:** a static decal's mesh merges into the static cells — one draw
   per cell per decal material and sort order; a decal under a moving parent
-  is its own draw and follows it. A static mark is lit and culled with the
-  room its projector looks from (a mark across a room's outside corner is
-  outside).
+  is its own draw and follows it.
 - **Bake to model:** the Inspector's **Bake to model** button on a
   clipped decal writes its mesh, as the Scene view clipped it, as a model
   asset (a GLB: positions, normals, texture coordinates, tangents and the
@@ -387,7 +384,7 @@ only, or a mark on terrain.
 
 Decals are placed, scattered and edited in the **decal editor**, a
 full-screen edit mode on the Scene view (the shared edit-mode shell of the
-terrain and vertex paint editors; [Brushes](../guides/brushes.md) for the
+world and vertex paint editors; [Brushes](../guides/brushes.md) for the
 shared brush). Open it from **Window → Decals**, the tool row's **decal**
 button (which also closes it), a double-click on a decal in the Hierarchy
 or the Scene view (it opens in Select with that decal selected) or a decal's

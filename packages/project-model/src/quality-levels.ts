@@ -40,6 +40,19 @@
  *   shadowed local light's shadow shares: lights largest on screen get the
  *   larger tiles, and a light the atlas has no room for draws unshadowed (a
  *   quality budget, never a count of lights).
+ * - `voxelRings`: how much every voxel world's ring distances are scaled at
+ *   the level (load, collision, the detail levels; a scene may scale or set
+ *   its own per level, `voxelWorld.quality`). Absent: the tier's
+ *   (`VOXEL_RING_SCALES`: the area loaded halves or doubles from medium's).
+ *   The voxel stream budget is the tier's (`VOXEL_STREAM_BUDGET_BYTES`).
+ * - `frameRateCap`: the most frames a second the page draws at the level
+ *   (frame-rate-cap.ts). Under a game's own cap the lower of the two paces
+ *   the frames; dynamic resolution budgets from it.
+ *
+ * Each tier also has a frame budget (`FRAME_BUDGET_BY_TIER`): what every
+ * thread's frame may spend per category at the tier's frame rate, and the
+ * time slices the frame arbiter hands out there. Engine constants, never part
+ * of a project.
  *
  * A player's settings field bound to one of those renderer settings (`renderScale`,
  * `ambientOcclusion`, `dynamicResolution`) lays over the level: a player's own
@@ -47,6 +60,10 @@
  *
  * Pure: no I/O.
  */
+import { FRAME_SLICE_DEFAULTS, MEMORY_BUDGET_IDS, type FrameSlice, type FrameSliceId, type MemoryBudgetId, type SpanCategory } from '@thirdlight/shared';
+import { FAR_BUDGET_BYTES, FAR_ERROR_PIXELS_BY_TIER, FAR_FIELD_BY_TIER, FAR_FINE_HOLD_M_BY_TIER, FAR_GPU_BUDGET_BYTES_BY_TIER, RELIEF_RING_SCALES, RELIEF_STEPS_BY_TIER, UNDO_MEMORY_BUDGET_BYTES, VOXEL_REACH_SCALES, VOXEL_RING_SCALES, VOXEL_STREAM_BUDGET_BYTES, type FarFieldMode } from '@thirdlight/voxel';
+import { TEXTURE_BUDGET_DEFAULT_MB } from './texture-streaming';
+import type { FrameRateCap } from './frame-rate-cap';
 import type { PostConfig } from './materials';
 import type { AmbientOcclusionKind, OcclusionCulling } from './render-settings';
 
@@ -86,6 +103,22 @@ export const SURFACE_CACHE_MIB_MAX = 2048;
 export const SURFACE_LIGHT_MS_MIN = 0;
 export const SURFACE_LIGHT_MS_MAX = 8;
 
+/** The range of a ring scale (a level's `voxelRings`, a scene's per level): a quarter to four times the distances a scene sets. */
+export const VOXEL_RING_SCALE_MIN = 0.25;
+export const VOXEL_RING_SCALE_MAX = 4;
+
+/**
+ * Texel densities a level may keep for the voxel surfaces (px/m on a
+ * construction tile): powers of two, as the mip levels are.
+ */
+export const VOXEL_TEXEL_DENSITIES: readonly number[] = Object.freeze([64, 128, 256, 512, 1024, 2048, 4096]);
+
+/**
+ * A level's voxel texel density by its tier: an integrated GPU's low tier keeps half of the authored 1024 px/m, as
+ * medium does (the arrays fit inside low's memory budget, `LOW_MEMORY_BUDGET_MIB`); high keeps all of it.
+ */
+export const VOXEL_TEXEL_DENSITY_BY_TIER: Readonly<Record<'low' | 'medium' | 'high', number>> = Object.freeze({ low: 512, medium: 512, high: 1024 });
+
 /** A level's reflections: none, or screen-space rays with traced fallback at a quality. */
 export const REFLECTION_QUALITIES = ['off', 'medium', 'high'] as const;
 export type ReflectionQuality = (typeof REFLECTION_QUALITIES)[number];
@@ -105,6 +138,53 @@ export type ReflectionQuality = (typeof REFLECTION_QUALITIES)[number];
 export const LIGHTING_TIERS = ['low', 'medium', 'high'] as const;
 export type LightingTier = (typeof LIGHTING_TIERS)[number];
 
+/**
+ * What the voxel light volume's update does at a tier (three-adapter voxel-light-volume.ts; the light kept in the open
+ * cells beside voxel surfaces round the camera). Set from measurement on the low tier's target (an Iris Xe at 720p, the
+ * 30 Hz cap); medium and high scaled from low, not measured on their own hardware. Engine settings, not a project's:
+ * a level does not set them.
+ */
+export interface VoxelLightVolumeSettings {
+  /**
+   * The volume is the lighting store of the voxel worlds a game page draws at this tier (WebGPU only; WebGL 2 draws
+   * them without it). A page's `?voxelLight=off|volume` overrides it for a comparison.
+   */
+  readonly enabled: boolean;
+  /**
+   * Updates a moving sun's or sky's light is followed over: while the light keeps moving (a day) every kept brick is
+   * refreshed in turn and each estimate blended in by at least 1 / this (an exponential mean: the light lags the sun by
+   * about this many of a brick's refreshes, its noise held to a mean of this many updates' rays).
+   */
+  readonly followWindow: number;
+  /**
+   * Updates a brick past a changed lamp's reach (which saw only its bounce) takes from nothing to count as settled
+   * again; the bricks in its reach take `settleUpdates`.
+   */
+  readonly outerSettle: number;
+  /** Lamps a brick's lamp list holds at most (each slot of the pool keeps one list: memory against the volume's row). */
+  readonly listEntries: number;
+  /** Rays each cell face casts an update. */
+  readonly rays: number;
+  /** Metres a ray goes before what lies beyond counts (the sky, or the coarse levels' light there), and a walk toward the sun. */
+  readonly rayReachM: number;
+  readonly sunReachM: number;
+  /** A ray that meets nothing within its reach takes the coarse levels' light at its end where they hold it (the far houses and hills), not the sky. */
+  readonly reachCoarse: boolean;
+  /** Updates a brick takes from nothing to settle. */
+  readonly settleUpdates: number;
+  /** Updates a brick is refined to while nothing changes; then the update stops. */
+  readonly historyUpdates: number;
+  /** Level 0's window across (2 m bricks; up is half of it): the 0.5 m cells kept round the camera, ±this metres. */
+  readonly windowBricks: number;
+  /**
+   * Where the volume holds no light for a pixel (past its windows, or before its bricks are lit) the flat ambient,
+   * sky and environment light stand in; under a roof (its column's sky height above it) they are taken at this share
+   * (0 … 1; 1: as outdoors), so a room seen from afar or just arrived in is not lit as the street is. Not a minimum:
+   * once the volume holds light there it alone lights the pixel.
+   */
+  readonly indoorShare: number;
+}
+
 /** What a lighting tier sets. */
 export interface LightingTierSettings {
   /** The surface cache's memory budget (MiB). */
@@ -119,14 +199,59 @@ export interface LightingTierSettings {
   readonly surfaceReach: number;
   /** The shadow atlas's side (texels, one of `SHADOW_ATLAS_SIZES`): 16-bit depth and the R8 colour three's render target needs, so 12, 48 and 192 MiB. */
   readonly shadowAtlas: number;
+  /**
+   * Samples each column's march toward the sun takes over a voxel world's sun heights (run in compute a tile row a
+   * frame, written as each column's shade line; lit pixels past the sun's shadow map read the line of their column,
+   * not a march of their own: far mountains and houses shading valleys and streets; WebGPU), 0: off.
+   */
+  readonly voxelSunSteps: number;
+  /** The voxel light volume's update. */
+  readonly voxelLightVolume: Readonly<VoxelLightVolumeSettings>;
 }
+
+/**
+ * The flat term's share under a roof where the volume holds no light: the town's room camera read about a fifth as
+ * bright settled as at its first half-second, lit then by the flat term. The same at every tier: it is a look, not a
+ * cost.
+ */
+const INDOOR_SHARE = 0.2;
+
+/**
+ * The light volume by tier: on at every tier (WebGPU); low measured on its target; medium and high from it (unverified
+ * on target hardware): high refines twice as far and lists 24 lamps (both cost memory or idle time only); more rays or
+ * a longer reach cost every edit's settle and were not measured where they would run, so they stay low's (the Play test
+ * runs at high on the integrated GPU). The surfaces' read has no tier setting: every face toward the normal, the eight
+ * cells blended at every distance (one cell past a distance drew specks on roofs and by walls).
+ */
+const VOXEL_LIGHT_VOLUME_BY_TIER: Readonly<Record<LightingTier, Readonly<VoxelLightVolumeSettings>>> = Object.freeze({
+  low: Object.freeze({ enabled: true, followWindow: 8, outerSettle: 2, listEntries: 16, rays: 4, rayReachM: 24, sunReachM: 48, reachCoarse: false, settleUpdates: 8, historyUpdates: 64, windowBricks: 48, indoorShare: INDOOR_SHARE }),
+  medium: Object.freeze({ enabled: true, followWindow: 8, outerSettle: 2, listEntries: 16, rays: 4, rayReachM: 24, sunReachM: 48, reachCoarse: false, settleUpdates: 8, historyUpdates: 64, windowBricks: 48, indoorShare: INDOOR_SHARE }),
+  high: Object.freeze({ enabled: true, followWindow: 8, outerSettle: 2, listEntries: 24, rays: 4, rayReachM: 24, sunReachM: 48, reachCoarse: false, settleUpdates: 8, historyUpdates: 128, windowBricks: 48, indoorShare: INDOOR_SHARE }),
+});
 
 /** Each tier's settings: the one place they are defined (a level may lay its own surface-cache, live-light, contact-shadow and reflection values over them). */
 export const LIGHTING_TIER_SETTINGS: Readonly<Record<LightingTier, Readonly<LightingTierSettings>>> = Object.freeze({
-  low: Object.freeze({ surfaceCacheMiB: 32, surfaceLightMs: 0, contactShadows: false, reflections: 'off' as const, surfaceRays: 1, surfaceReach: 1, shadowAtlas: 2048 }),
-  medium: Object.freeze({ surfaceCacheMiB: 64, surfaceLightMs: 1.5, contactShadows: true, reflections: 'medium' as const, surfaceRays: 1, surfaceReach: 1, shadowAtlas: 4096 }),
-  high: Object.freeze({ surfaceCacheMiB: 128, surfaceLightMs: 3, contactShadows: true, reflections: 'high' as const, surfaceRays: 2, surfaceReach: 2, shadowAtlas: 8192 }),
+  low: Object.freeze({ surfaceCacheMiB: 32, surfaceLightMs: 0, contactShadows: false, reflections: 'off' as const, surfaceRays: 1, surfaceReach: 1, shadowAtlas: 2048, voxelSunSteps: 12, voxelLightVolume: VOXEL_LIGHT_VOLUME_BY_TIER.low }),
+  medium: Object.freeze({ surfaceCacheMiB: 64, surfaceLightMs: 1.5, contactShadows: true, reflections: 'medium' as const, surfaceRays: 1, surfaceReach: 1, shadowAtlas: 4096, voxelSunSteps: 16, voxelLightVolume: VOXEL_LIGHT_VOLUME_BY_TIER.medium }),
+  high: Object.freeze({ surfaceCacheMiB: 128, surfaceLightMs: 3, contactShadows: true, reflections: 'high' as const, surfaceRays: 2, surfaceReach: 2, shadowAtlas: 8192, voxelSunSteps: 24, voxelLightVolume: VOXEL_LIGHT_VOLUME_BY_TIER.high }),
 });
+
+/**
+ * What is wrong with a light volume's settings (empty: nothing): every count a whole number of at least one, the
+ * reaches positive metres, the window an even count of bricks of at least 8, the history at least the settle, the
+ * switch a boolean.
+ */
+export function voxelLightVolumeSettingsProblems(v: VoxelLightVolumeSettings): string[] {
+  const out: string[] = [];
+  for (const k of ['followWindow', 'outerSettle', 'listEntries', 'rays', 'settleUpdates', 'historyUpdates', 'windowBricks'] as const) if (!Number.isInteger(v[k]) || v[k] < 1) out.push(`${k} is a whole number of at least 1`);
+  for (const k of ['rayReachM', 'sunReachM'] as const) if (!(v[k] > 0)) out.push(`${k} is a positive number of metres`);
+  if (v.outerSettle > v.settleUpdates) out.push('outerSettle is at most settleUpdates');
+  if (v.historyUpdates < v.settleUpdates) out.push('historyUpdates is at least settleUpdates');
+  if (v.windowBricks % 2 !== 0 || v.windowBricks < 8) out.push('windowBricks is an even number of at least 8');
+  if (typeof v.enabled !== 'boolean') out.push('enabled is true or false');
+  if (!(v.indoorShare >= 0 && v.indoorShare <= 1)) out.push('indoorShare is from 0 to 1');
+  return out;
+}
 
 /** The tier of a level that names none. */
 export const DEFAULT_LIGHTING_TIER: LightingTier = 'medium';
@@ -160,6 +285,8 @@ export function levelLighting(level: Pick<QualityLevelConfig, 'lighting' | 'surf
     surfaceRays: t.surfaceRays,
     surfaceReach: t.surfaceReach,
     shadowAtlas: level.shadowAtlas ?? t.shadowAtlas,
+    voxelSunSteps: t.voxelSunSteps,
+    voxelLightVolume: t.voxelLightVolume,
   };
 }
 
@@ -207,6 +334,41 @@ export interface QualityLevelConfig {
   reflections?: ReflectionQuality;
   /** The shadow atlas's side in texels, one of `SHADOW_ATLAS_SIZES` (absent: the tier's). */
   shadowAtlas?: number;
+  /** 0.25–4: scales every voxel world's ring distances (absent: the tier's, `VOXEL_RING_SCALES`). */
+  voxelRings?: number;
+  /** Texels a metre the voxel surfaces keep resident at most, one of `VOXEL_TEXEL_DENSITIES` (absent: the tier's, `VOXEL_TEXEL_DENSITY_BY_TIER`). */
+  voxelTexelDensity?: number;
+  /** Relief lattice steps a voxel cell in the relief ring, one of `RELIEF_STEPS` (0: no relief mesh; absent: the tier's, `RELIEF_STEPS_BY_TIER`). */
+  voxelRelief?: number;
+  /** How voxel worlds are drawn past their near rings, one of `FAR_FIELD_MODES` (absent: the tier's, `FAR_FIELD_BY_TIER`). */
+  voxelFarField?: FarFieldMode;
+  /** The on-screen error (pixels) a far node's cell may make before finer nodes are drawn, `FAR_ERROR_PIXELS_RANGE` (absent: the tier's, `FAR_ERROR_PIXELS_BY_TIER`). */
+  voxelFarError?: number;
+  /** The most frames a second drawn at the level, one of `FRAME_RATE_CAPS` (absent: none; the game's cap, where it sets one, still holds). */
+  frameRateCap?: FrameRateCap;
+}
+
+/**
+ * What a level sets for the voxel worlds: the scale of their ring distances, their stream memory budget (bytes), the
+ * most texels a metre their surfaces keep resident and the relief lattice steps a cell in their relief rings, each by
+ * its tier unless the level sets it.
+ */
+export function levelVoxels(level: Pick<QualityLevelConfig, 'lighting' | 'voxelRings' | 'voxelTexelDensity' | 'voxelRelief' | 'voxelFarField' | 'voxelFarError'>): { readonly ringScale: number; readonly reachScale: number; readonly reliefScale: number; readonly budgetBytes: number; readonly texelDensity: number; readonly relief: number; readonly farField: FarFieldMode; readonly farError: number; readonly farGpuBudget: number; readonly farFineHoldM: number } {
+  const tier = level.lighting ?? DEFAULT_LIGHTING_TIER;
+  return {
+    ringScale: level.voxelRings ?? VOXEL_RING_SCALES[tier],
+    // The load ring and level 1 (the near field's reach): a level's own scale moves them too.
+    reachScale: level.voxelRings ?? VOXEL_REACH_SCALES[tier],
+    // A level's own ring scale moves relief by the same factor against its tier's, keeping relief's own tier scale.
+    reliefScale: level.voxelRings !== undefined ? (level.voxelRings / VOXEL_RING_SCALES[tier]) * RELIEF_RING_SCALES[tier] : RELIEF_RING_SCALES[tier],
+    budgetBytes: VOXEL_STREAM_BUDGET_BYTES[tier],
+    texelDensity: level.voxelTexelDensity ?? VOXEL_TEXEL_DENSITY_BY_TIER[tier],
+    relief: level.voxelRelief ?? RELIEF_STEPS_BY_TIER[tier],
+    farField: level.voxelFarField ?? FAR_FIELD_BY_TIER[tier],
+    farError: level.voxelFarError ?? FAR_ERROR_PIXELS_BY_TIER[tier],
+    farGpuBudget: FAR_GPU_BUDGET_BYTES_BY_TIER[tier],
+    farFineHoldM: FAR_FINE_HOLD_M_BY_TIER[tier],
+  };
 }
 
 /**
@@ -217,28 +379,53 @@ export interface QualityLevelConfig {
 export const SAVED_SURFACE_CACHE_MIB = LIGHTING_TIER_SETTINGS.low.surfaceCacheMiB;
 
 /**
- * The render scale of the engine's medium level: a 1080p screen drawn from
- * 1280 × 720 and upscaled by TAAU, with dynamic resolution below it (on an
- * integrated GPU every measured scene class holds 60 Hz there, and the
- * interior misses it at full resolution).
+ * The render scale of the engine's low and medium levels: a 1080p screen
+ * drawn from 1280 × 720 (a 720p one from 853 × 480) and upscaled by TAAU,
+ * with dynamic resolution below it (on an integrated GPU every measured
+ * scene class holds 60 Hz there at medium, and the interior misses it at
+ * full resolution).
  */
-export const MEDIUM_RENDER_SCALE = 0.667;
+export const UPSCALED_RENDER_SCALE = 0.667;
+
+/**
+ * The engine's low level's frame-rate cap: low is the integrated-GPU target
+ * (an Iris Xe at 720p upscaled), and 30 frames a second leaves it the room a
+ * 60 Hz frame does not.
+ */
+export const LOW_FRAME_RATE_CAP: FrameRateCap = 30;
+
+/**
+ * The memory the engine's low level is designed to (MiB): the minimum spec is
+ * an 8 GB machine, not a phone, and about half of it is the game's, page and
+ * GPU together (an integrated GPU's memory is the system's). Split as the
+ * page's JavaScript heap (with the array buffers it holds) and the GPU memory
+ * the browser's GPU process holds (the driver's resident count): the GPU side
+ * holds the voxel meshes, the far atlas and the texture arrays, which grow
+ * with the tier's budgets, the page only the copies it keeps to draw them.
+ * The low tier's budgets (voxel stream, far field, textures, surface cache)
+ * are sized to fit inside it; the benches report what they measure against
+ * it. Medium and high have no budget of their own until they are measured on
+ * their own hardware, and none of their budgets is below low's.
+ */
+export const LOW_MEMORY_BUDGET_MIB: Readonly<{ readonly total: number; readonly pageHeap: number; readonly gpu: number }> = Object.freeze({ total: 4096, pageHeap: 1536, gpu: 2560 });
 
 /**
  * The engine's levels, for a project that lists none, one per lighting
- * tier: low draws no bloom, ambient occlusion, depth of field or
- * anti-aliasing (no MSAA either); medium drops ambient occlusion and depth
- * of field and draws at `MEDIUM_RENDER_SCALE` with dynamic resolution
- * (defaults under the project's own `render_scale` and `dynamic_resolution`,
- * where it sets them: the adapter's quality control); high
- * draws the look as authored at the project's render scale. Medium and high
- * anti-alias with temporal upscaling where the look anti-aliases
- * (`ANTIALIAS_KINDS`: the look's own FXAA or SMAA in its place on WebGL 2 and
- * in the editor's Scene view).
+ * tier: low draws no bloom, ambient occlusion or depth of field, at
+ * `UPSCALED_RENDER_SCALE` with dynamic resolution (and, like medium, MSAA
+ * where no post stack anti-aliases: an upscale wants an anti-aliased input), capped at
+ * `LOW_FRAME_RATE_CAP`, its largest shadow map 2048; medium drops ambient
+ * occlusion and depth of field and draws at `UPSCALED_RENDER_SCALE` with
+ * dynamic resolution (the scale and dynamic resolution are defaults under the
+ * project's own `render_scale` and `dynamic_resolution`, where it sets them:
+ * the adapter's quality control); high draws the look as authored at the
+ * project's render scale. Every level anti-aliases with temporal upscaling
+ * where the look anti-aliases (`ANTIALIAS_KINDS`: the look's own FXAA or
+ * SMAA in its place on WebGL 2 and in the editor's Scene view).
  */
 export const DEFAULT_QUALITY_LEVELS: readonly Readonly<QualityLevelConfig>[] = Object.freeze([
-  Object.freeze({ id: 'low', name: 'Low', lighting: 'low' as const, post: { bloom: { enabled: false }, ssao: { enabled: false }, dof: { enabled: false }, antialias: 'none' as const }, msaa: 0 as const }),
-  Object.freeze({ id: 'medium', name: 'Medium', lighting: 'medium' as const, post: { ssao: { enabled: false }, dof: { enabled: false }, antialias: 'taau' as const }, renderScale: MEDIUM_RENDER_SCALE, dynamicResolution: true }),
+  Object.freeze({ id: 'low', name: 'Low', lighting: 'low' as const, post: { bloom: { enabled: false }, ssao: { enabled: false }, dof: { enabled: false }, antialias: 'taau' as const }, renderScale: UPSCALED_RENDER_SCALE, dynamicResolution: true, shadowMapSize: 2048, frameRateCap: LOW_FRAME_RATE_CAP }),
+  Object.freeze({ id: 'medium', name: 'Medium', lighting: 'medium' as const, post: { ssao: { enabled: false }, dof: { enabled: false }, antialias: 'taau' as const }, renderScale: UPSCALED_RENDER_SCALE, dynamicResolution: true }),
   Object.freeze({ id: 'high', name: 'High', lighting: 'high' as const, post: { antialias: 'taau' as const } }),
 ]);
 
@@ -288,5 +475,259 @@ export function levelPost<P extends PostConfig>(post: P | undefined, level: Qual
   const aa = level.antialias;
   if (aa !== undefined && post.antialias !== undefined && post.antialias !== 'none' && aa !== post.antialias) put('antialias', aa);
   return (out ?? post) as P;
+}
+
+
+/** What one thread's frame may spend per category, as shares of the tier's frame interval (categories left out: none planned). */
+export type FrameBudgetShares = Readonly<Partial<Record<SpanCategory, number>>>;
+
+/**
+ * A tier's frame budget: the frame rate it is made for, and per thread what
+ * each category may spend of that frame. Made from the hardware target (the
+ * low tier is the Iris Xe at 30 Hz: 33.3 ms), never from what a scene uses
+ * today. The profiler compares each category's use with it; the frame
+ * arbiter's time slices (`slices`) are installed from it.
+ */
+export interface FrameBudget {
+  readonly tier: LightingTier;
+  /** The frame rate the budget is made for (the tier's target). */
+  readonly hz: number;
+  readonly intervalMs: number;
+  /** The page's thread: the frame's sync, culling and draw submission, voxel draws made, the presentation's systems. */
+  readonly page: FrameBudgetShares;
+  /** The simulation's thread (a worker; the page's in single-thread mode): game logic and what steps with it. */
+  readonly sim: FrameBudgetShares;
+  /** One voxel job worker's frame. */
+  readonly jobs: FrameBudgetShares;
+  /** The GPU's frame, compared with pass shares (timestamps are not milliseconds at a cap). */
+  readonly gpu: FrameBudgetShares;
+  /**
+   * What each measured GPU pass plans for within its row (`GPU_PASS_BUDGET`), as shares of the frame: a pass that
+   * paces itself (the light volume's update under `lighting`) keeps to its own, leaving the others in its row theirs.
+   */
+  readonly gpuPasses: Readonly<Partial<Record<GpuPassCategory, number>>>;
+  /**
+   * What such a pass may spend while it only refines what it holds (nothing changed: the light volume converging while
+   * the view stands still), as shares of the frame; less than its own share, so a still frame keeps room.
+   */
+  readonly gpuIdle: Readonly<Partial<Record<GpuPassCategory, number>>>;
+  /** The frame arbiter's time slices at the tier. */
+  readonly slices: Readonly<Record<FrameSliceId, FrameSlice>>;
+}
+
+/**
+ * The shares every tier plans with (default chosen, owner to confirm). The
+ * page keeps about a seventh of its frame for the browser itself (input,
+ * compositing, garbage collection); the simulation a tenth for messages and
+ * collection; the GPU a twentieth for the compositor.
+ */
+const FRAME_SHARES: Readonly<{ page: FrameBudgetShares; sim: FrameBudgetShares; jobs: FrameBudgetShares; gpu: FrameBudgetShares }> = Object.freeze({
+  page: Object.freeze({ render: 0.25, voxelApply: 0.25, props: 0.08, characters: 0.04, effects: 0.04, lighting: 0.06, ui: 0.04, audio: 0.02, other: 0.07 }),
+  sim: Object.freeze({ scripts: 0.25, physics: 0.15, pathfinding: 0.1, characters: 0.1, voxelStream: 0.2, audio: 0.02, other: 0.08 }),
+  jobs: Object.freeze({ voxelMesh: 0.8, voxelStream: 0.1 }),
+  gpu: Object.freeze({ render: 0.55, lighting: 0.2, effects: 0.08, other: 0.12 }),
+});
+
+/** The frame rate medium and high are planned at (their levels set no cap: a 60 Hz display's rate). */
+const UNCAPPED_TIER_HZ = 60;
+
+/**
+ * The measured GPU passes' own shares within their rows: the shadow maps keep a fiftieth of the frame (0.67 ms at 30 Hz; the town measured 0.6–0.7 ms at the low tier); the live light (the light
+ * volume's update) what keeps the row's measured total within it. Its own timestamps read 1.2–1.4× short of what the
+ * frame pays for it (the read of a pool being written, the rest of the frame waiting), so its
+ * share is set from the measured row, not the row less the shadows. Medium and high keep the row less the shadow
+ * maps' (unverified on target hardware).
+ */
+const GPU_PASS_SHARES: Readonly<Record<LightingTier, Readonly<Partial<Record<GpuPassCategory, number>>>>> = Object.freeze({
+  low: Object.freeze({ shadows: 0.02, lighting: 0.105 }),
+  // A 60 Hz frame's share at low's would be 1.75 ms: the update's fixed cost a dispatch (4–5 ms read for one brick on
+  // the integrated GPU) then holds it to a brick a frame and it never settles; their shares stay as they were.
+  medium: Object.freeze({ shadows: 0.02, lighting: 0.18 }),
+  high: Object.freeze({ shadows: 0.02, lighting: 0.18 }),
+});
+
+/**
+ * The passes' shares while they only refine: the live light's, set as its live share is from what the row measures, so a view standing still converges in a minute or so and keeps most of the
+ * light's row free.
+ */
+const GPU_IDLE_SHARES: Readonly<Record<LightingTier, Readonly<Partial<Record<GpuPassCategory, number>>>>> = Object.freeze({
+  low: Object.freeze({ lighting: 0.0525 }),
+  medium: Object.freeze({ lighting: 0.09 }),
+  high: Object.freeze({ lighting: 0.09 }),
+});
+
+const frameBudget = (tier: LightingTier, hz: number): FrameBudget => Object.freeze({ tier, hz, intervalMs: 1000 / hz, ...FRAME_SHARES, gpuPasses: GPU_PASS_SHARES[tier], gpuIdle: GPU_IDLE_SHARES[tier], slices: FRAME_SLICE_DEFAULTS });
+
+/** Each tier's frame budget: the one place it is defined. */
+export const FRAME_BUDGET_BY_TIER: Readonly<Record<LightingTier, FrameBudget>> = Object.freeze({
+  low: frameBudget('low', LOW_FRAME_RATE_CAP),
+  medium: frameBudget('medium', UNCAPPED_TIER_HZ),
+  high: frameBudget('high', UNCAPPED_TIER_HZ),
+});
+
+/** A level's frame budget (its tier's). */
+export function levelFrameBudget(level: Pick<QualityLevelConfig, 'lighting'>): FrameBudget {
+  return FRAME_BUDGET_BY_TIER[level.lighting ?? DEFAULT_LIGHTING_TIER];
+}
+
+/** What a category may spend on a thread (ms) in a frame of the budget's interval (0: nothing planned). */
+export function frameBudgetMs(budget: FrameBudget, thread: 'page' | 'sim' | 'jobs' | 'gpu', category: SpanCategory): number {
+  return (budget[thread][category] ?? 0) * budget.intervalMs;
+}
+
+/** What a measured GPU pass may spend (ms) in a frame of the budget's interval (0: nothing planned). */
+export function gpuPassBudgetMs(budget: FrameBudget, pass: GpuPassCategory): number {
+  return (budget.gpuPasses[pass] ?? 0) * budget.intervalMs;
+}
+
+/** What a measured GPU pass may spend (ms) in a frame while it only refines what it holds (0: nothing planned). */
+export function gpuPassIdleBudgetMs(budget: FrameBudget, pass: GpuPassCategory): number {
+  return (budget.gpuIdle[pass] ?? 0) * budget.intervalMs;
+}
+
+/**
+ * The GPU's passes as the measured GPU time names them: each is read by
+ * hiding every pass registered under it (three-adapter gpu-pass-hides.ts).
+ * Near and far are the voxel worlds' draws, shadows the shadow maps, lighting
+ * the live light's compute (the surface light, probes, tracer), post the post
+ * stack, effects the particles and the interaction field.
+ */
+export const GPU_PASS_CATEGORIES = ['near', 'far', 'shadows', 'lighting', 'post', 'effects'] as const;
+export type GpuPassCategory = (typeof GPU_PASS_CATEGORIES)[number];
+
+/**
+ * The GPU budget row (`FrameBudget.gpu`) each measured category is held
+ * against: the draws are render, shadows join the lighting (a shadow is direct
+ * light, and the lighting choice is judged by both), the post stack is other.
+ */
+export const GPU_PASS_BUDGET: Readonly<Record<GpuPassCategory, SpanCategory>> = Object.freeze({ near: 'render', far: 'render', shadows: 'lighting', lighting: 'lighting', post: 'other', effects: 'effects' });
+
+const MIB = 1024 * 1024;
+
+/**
+ * Engine limit: the physics engine's WebAssembly memory may grow to
+ * this many bytes; past it the simulation stops with `physics_memory_limit`
+ * instead of growing without bound (a runaway spawn loop, a leak). 512 MiB is
+ * far above any benchmark scene (the 16 000-entity one uses a few MiB).
+ */
+export const PHYSICS_MEMORY_CAP_BYTES = 512 * MIB;
+
+/**
+ * The bytes one scene's document may take: about four times what 16,384
+ * plain objects take (a box as createEntity makes it is about 530 bytes).
+ * Here, not with the scene's byte count (`scene-memory.ts`), so the budget
+ * table reads it without the serializer's imports.
+ */
+export const SCENE_OBJECT_BUDGET_BYTES = 32 * MIB;
+
+/** GPU memory the resident probe tiles may take (bytes): the packed texture, as placed (each tile's column width and the deepest tile's depth). */
+export const PROBE_RESIDENT_BYTES = 128 * MIB;
+
+/**
+ * GPU memory the voxel light volume may take by tier (bytes): its pool of brick slots (each a brick's 64 cells' six
+ * faces, their colours and glows, and its lamp list), its index and the update's buffers. Its slots are as many as
+ * fit (the window's kept bricks: 8,977–9,910 of level 0 and the coarse levels at the town's views with ±48 m,
+ * measured in the phase plan), so the row is the pool's size, never a count of bricks a scene may have.
+ */
+export const LIGHT_VOLUME_BUDGET_BYTES_BY_TIER: Readonly<Record<LightingTier, number>> = Object.freeze({ low: 36 * MIB, medium: 36 * MIB, high: 48 * MIB });
+
+/**
+ * Memory the default path of a voxel world holds beside its streaming (bytes; measured on the town inside the 8 km
+ * world): the sun field's tops and shade lines on the GPU (55 MB with its page copy), the occupancy
+ * walk's blocks on the GPU (8.5 MB), the open regions' stitch on the page (4.2 MB). Budgets the profiler weighs them
+ * against; they are sized with room above those readings, not caps the systems keep to.
+ */
+export const SUN_FIELD_BUDGET_BYTES = 64 * MIB;
+export const VOXEL_WALK_GPU_BUDGET_BYTES = 16 * MIB;
+export const REGION_STITCH_BUDGET_BYTES = 8 * MIB;
+
+/**
+ * Memory voxel ground cover may take by tier (bytes): the chunk columns' point sets the page holds and their rows of
+ * the culled-instance table, {@link VOXEL_COVER_POINT_BYTES} a point. Sized from the low tier's target of about
+ * 100,000 clumps in view with three times as many resident round the camera; over it the cover thins evenly (each
+ * column keeps the share of its points with the lowest thresholds), it is never cut off by place.
+ */
+export const VOXEL_COVER_BUDGET_BYTES_BY_TIER: Readonly<Record<LightingTier, number>> = Object.freeze({ low: 32 * MIB, medium: 64 * MIB, high: 96 * MIB });
+
+/** Bytes a resident cover point is counted as: its 16 bytes as it arrived, as many in its rule's point atlas, and its 16 floats as a row of the culled-instance table. */
+export const VOXEL_COVER_POINT_BYTES = 96;
+
+/**
+ * Memory a voxel world's walk graph holds where the world runs (bytes): every resident chunk's standable cells with
+ * their clearance and pieces (about 6 bytes a cell and a column table of 2 KB a chunk that has any), the exits between
+ * pieces and the path searches' arrays. 0.64 MB over the generated town's 108 chunks (6 × 3 × 6, 58,000 cells, 994
+ * exits) in the phase plan's measurement; a budget the profiler weighs it against, with room above that, not a cap the
+ * graph keeps to.
+ */
+export const WALK_GRAPH_BUDGET_BYTES = 16 * MIB;
+
+/**
+ * One entry of a tier's memory budget: what it holds, where (`page`: the
+ * page's and its workers' heaps; `gpu`: GPU memory; `backend`: the editor's
+ * backend, not part of a game's memory), its bytes, and the constant (or
+ * project setting) the system that keeps it to the budget reads.
+ */
+export interface MemoryBudgetEntry {
+  readonly id: MemoryBudgetId;
+  readonly label: string;
+  readonly side: 'page' | 'gpu' | 'backend';
+  readonly bytes: number;
+  readonly from: string;
+}
+
+/** A tier's memory budget: every entry, and the hardware target the page and GPU entries must fit in (null: the tier has no target of its own yet). */
+export interface MemoryBudget {
+  readonly tier: LightingTier;
+  readonly entries: readonly MemoryBudgetEntry[];
+  /** The target's page and GPU memory (bytes). */
+  readonly target: { readonly page: number; readonly gpu: number } | null;
+  /** The page and GPU entries' sums (bytes). */
+  readonly sums: { readonly page: number; readonly gpu: number };
+}
+
+/**
+ * Each budget's bytes at a tier: every one the value its system had (the
+ * table gathers them; it changes none). Shown in this order.
+ */
+function memoryEntries(tier: LightingTier): readonly MemoryBudgetEntry[] {
+  const e = (id: MemoryBudgetId, label: string, side: MemoryBudgetEntry['side'], bytes: number, from: string): MemoryBudgetEntry => Object.freeze({ id, label, side, bytes, from });
+  const all: Readonly<Record<MemoryBudgetId, MemoryBudgetEntry>> = {
+    voxelStream: e('voxelStream', 'voxel streaming (chunks, derived parts, overlay, tables, mips, kits)', 'page', VOXEL_STREAM_BUDGET_BYTES[tier], 'VOXEL_STREAM_BUDGET_BYTES'),
+    regionStitch: e('regionStitch', 'voxel open regions stitched across chunks', 'page', REGION_STITCH_BUDGET_BYTES, 'REGION_STITCH_BUDGET_BYTES'),
+    walkGraph: e('walkGraph', "voxel walk graph (standable cells, pieces, exits, the path searches' arrays)", 'page', WALK_GRAPH_BUDGET_BYTES, 'WALK_GRAPH_BUDGET_BYTES'),
+    physics: e('physics', 'physics memory (the simulation stops past it)', 'page', PHYSICS_MEMORY_CAP_BYTES, 'PHYSICS_MEMORY_CAP_BYTES'),
+    farSelection: e('farSelection', 'far nodes drawn at once (their stored bytes)', 'page', FAR_BUDGET_BYTES, 'FAR_BUDGET_BYTES'),
+    sceneObjects: e('sceneObjects', "a scene's objects (each scene)", 'page', SCENE_OBJECT_BUDGET_BYTES, 'SCENE_OBJECT_BUDGET_BYTES'),
+    farGpu: e('farGpu', 'far field on the GPU', 'gpu', FAR_GPU_BUDGET_BYTES_BY_TIER[tier], 'FAR_GPU_BUDGET_BYTES_BY_TIER'),
+    textures: e('textures', 'streamed textures (the project may set its own)', 'gpu', TEXTURE_BUDGET_DEFAULT_MB * MIB, 'TEXTURE_BUDGET_DEFAULT_MB'),
+    surfaceCache: e('surfaceCache', 'surface cache', 'gpu', LIGHTING_TIER_SETTINGS[tier].surfaceCacheMiB * MIB, 'LIGHTING_TIER_SETTINGS.surfaceCacheMiB'),
+    probes: e('probes', 'probe tiles', 'gpu', PROBE_RESIDENT_BYTES, 'PROBE_RESIDENT_BYTES'),
+    lightVolume: e('lightVolume', 'voxel light volume (its pool of brick slots, index and lamp lists)', 'gpu', LIGHT_VOLUME_BUDGET_BYTES_BY_TIER[tier], 'LIGHT_VOLUME_BUDGET_BYTES_BY_TIER'),
+    sunField: e('sunField', "voxel sun field (columns' tops and shade lines)", 'gpu', SUN_FIELD_BUDGET_BYTES, 'SUN_FIELD_BUDGET_BYTES'),
+    voxelWalk: e('voxelWalk', "voxel occupancy walk's blocks on the GPU", 'gpu', VOXEL_WALK_GPU_BUDGET_BYTES, 'VOXEL_WALK_GPU_BUDGET_BYTES'),
+    voxelCover: e('voxelCover', "voxel ground cover (chunk columns' point sets and their rows of the culled-instance table)", 'page', VOXEL_COVER_BUDGET_BYTES_BY_TIER[tier], 'VOXEL_COVER_BUDGET_BYTES_BY_TIER'),
+    undo: e('undo', 'voxel undo (each world, in the backend)', 'backend', UNDO_MEMORY_BUDGET_BYTES, 'UNDO_MEMORY_BUDGET_BYTES'),
+  };
+  return Object.freeze(MEMORY_BUDGET_IDS.map((id) => all[id]));
+}
+
+const memoryBudget = (tier: LightingTier): MemoryBudget => {
+  const entries = memoryEntries(tier);
+  const sum = (side: MemoryBudgetEntry['side']): number => entries.filter((x) => x.side === side).reduce((n, x) => n + x.bytes, 0);
+  // Low is the hardware target (an 8 GB machine); medium and high have none of their own until measured on their hardware.
+  const target = tier === 'low' ? Object.freeze({ page: LOW_MEMORY_BUDGET_MIB.pageHeap * MIB, gpu: LOW_MEMORY_BUDGET_MIB.gpu * MIB }) : null;
+  return Object.freeze({ tier, entries, target, sums: Object.freeze({ page: sum('page'), gpu: sum('gpu') }) });
+};
+
+/** Each tier's memory budget: the one table of them (the frame budget's memory side). */
+export const MEMORY_BUDGET_BY_TIER: Readonly<Record<LightingTier, MemoryBudget>> = Object.freeze({
+  low: memoryBudget('low'),
+  medium: memoryBudget('medium'),
+  high: memoryBudget('high'),
+});
+
+/** A level's bytes for one entry of the memory budget table (its tier's). */
+export function memoryBudgetBytes(level: Pick<QualityLevelConfig, 'lighting'>, id: MemoryBudgetId): number {
+  return MEMORY_BUDGET_BY_TIER[level.lighting ?? DEFAULT_LIGHTING_TIER].entries.find((e) => e.id === id)!.bytes;
 }
 

@@ -7,12 +7,13 @@
   "exports": {
     ".": "./src/index.ts",
     "./gltf-loader": "./src/gltf-loader.ts",
-    "./block-mesh-worker": "./src/block-mesh-worker.ts"
+    "./mesh-worker-script": "./src/mesh-worker-script.ts"
   },
   "dependencies": {
     "@thirdlight/effects": "0.1.0",
     "@thirdlight/runtime": "0.1.0",
     "@thirdlight/shared": "0.1.0",
+    "@thirdlight/voxel": "0.1.0",
     "three": "0.187.0"
   },
   "devDependencies": {

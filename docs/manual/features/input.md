@@ -76,8 +76,6 @@ layers?, exclude? }`; picks count with the queries (1,024 a step). A scene witho
 still has physics when it has colliders (they answer the queries).
 Hover edges on objects are the script's own: compare this step's pick with
 the last one.
-A hit on a block layer names the layer (`entityId`) and carries `cell:
-[x, y, z]` (`ctx.grid` coordinates), so `pickAtPointer` picks cells too.
 
 **Collision layers.** **File → Project tags** also lists the project's
 collision layers ("default" is implicit; up to 15 more). A collider's

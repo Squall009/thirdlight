@@ -212,10 +212,7 @@ starts `after("close", 4)`, which shows it again.
     the object wore until the new material's textures are loaded (decoded
     and held in the resource manager), then puts it on — never a half-loaded
     material. `get('materials')` reads the mapping with the swaps over it.
-    Block types swap with `ctx.grid.setTypeMaterials(blockId, { slot:
-    materialId | null })` (every layer's cells; `typeMaterials(blockId)`
-    reads it; a save's `grid` section keeps it), and a timeline with a
-    **Material swap** key.
+    A timeline swaps with a **Material swap** key.
   Any other field is refused: the answer `{ok, field, code, message}` names
   it, nothing of the patch is written, and the refusal shows in the Console
   and `tl_diagnostics` (`entity_write`). A field two scripts write in one
@@ -248,7 +245,8 @@ scripts, the gameplay blocks, a player controller, cameras, lights), so a
 copy collides, is collected, patrols or flies like the original. A spawn
 uses the prefab as assembled, nested copies and variants included, and a
 spawned prefab with a player controller is one more player. What the scene
-keeps (block layers, instance sets, terrains, vertex paint, folders) never
+keeps (instance sets, vertex paint, folders, voxel worlds, structures,
+water and fog bodies) never
 goes into a prefab ([Prefabs](../concepts/prefabs.md#what-can-be-in-a-prefab)).
 
 - `ctx.spawn(prefabId, { position, rotation?, scale? })` — `position` is
@@ -356,46 +354,14 @@ and Assets error nodes.
   are for code scripts; the Pose object and Move object nodes do not take
   them.
 
-## The ground at a point (`ctx.surface`)
+## The ground at a point
 
-One query answers what ground is at a world point, from whichever block
-layer or terrain is there — for footsteps, effects, decals and placing
-things. Scripts ask `ctx.surface`; tools and MCP ask the backend's
-`querySurface` (MCP `tl_content_query target="surface"`); both read the
-same way, from the same cells and tiles, so they agree.
-
-- `ctx.surface.at([x, y, z])`: the ground at or below the point (a point
-  inside blocks gives their top); `ctx.surface.top(x, z)`: the highest
-  ground there. Null where nothing has ground (a hole, off the level, a
-  streamed tile not loaded yet). Graph nodes: **Surface at**, **Top
-  surface**.
-- The answer: `source` (`'blocks'` or `'terrain'`) and `object` (its id),
-  `height` and `point`, `normal`, `slope` (degrees), `layers` and `weights`
-  (the material layers showing there, strongest first, weights 0–1 summing
-  to 1), `wetness` (block paint's, 0–1; 0 on terrain), and on blocks `cell`
-  and `block` (read its metadata with `ctx.grid.meta`/`get`).
-- Which one answers: the highest ground at or below the point; a block
-  layer wins a tie and terrain within 1 cm above a block top
-  (`SURFACE_TIE_METRES`: terrain heights are 16-bit steps). A block area on
-  terrain therefore answers on its tops and the terrain round it; a bridge
-  answers only from above it. Terrain counts as below the point when it
-  stands at most 25 cm over it (`SURFACE_SINK_METRES`: a foot sunk into a
-  slope); higher terrain answers only when nothing lies below the point (a
-  point deep in the ground climbs to the surface), so a cellar or tunnel of
-  blocks under a hill answers on its own floor, not the hilltop.
-- Weights: on blocks, the paint the chunk's mesh shows there (hand paint
-  over the layer's material rules); on terrain, the nearest sample's layers
-  (baked rules under hand paint) — what the ground is drawn with.
-- `ctx.grid.surface` / `columnSurface` stay: they ask one block layer by
-  cell.
-- In a game the simulation (its worker) reads the terrain tiles the page
-  decoded: heights and holes at once (collision), the layer weights and hand
-  paint after them within 4 MiB a frame (a tile answers layer 0 until they
-  arrive, a frame or two). The weights take 8 bytes a sample (the heights
-  2; a 257² tile: 0.5 MB) and hand paint 9 more where a tile has it;
-  Play's diagnostics show them (`terrainMemory.layerBytes`). A query costs
-  about 2 µs on terrain and 11 µs on a block layer with material rules
-  (Node, `TL_PERF=1 npx vitest run tests/perf/surface-query.test.ts`).
+A voxel world answers what ground is at a world point — for footsteps,
+effects, decals and placing things — through `ctx.voxels.surfaceAt`, and
+tools and MCP through `tl_content_query target="voxels"`; both read the same
+cells ([Voxel scripting: surfaces](voxel/scripting.md#surfaces-surfaceat)).
+The older `ctx.surface` (block layers and terrain) was removed with them
+([Retired level systems](migration.md#retired-level-systems)).
 
 ## The Console: script logs and errors at their source lines
 

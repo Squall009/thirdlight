@@ -1,17 +1,8 @@
-# Graph: Visual script (part 4, from Health events (`api.health.events`))
+# Graph: Visual script (part 4, from Patrol)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
-
-<a id="node-behavior--api-health-events"></a>
-### Health events (`api.health.events`)
-
-Every object's health events of the previous step (damaged, healed, died), in the order they happened.
-
-Outputs:
-
-- `value` (list)
 
 <a id="graph-behavior--patrol"></a>
 ## Patrol
@@ -1052,159 +1043,205 @@ Outputs:
 
 - `value` (list)
 
-<a id="graph-behavior--grid"></a>
-## Grid
+<a id="graph-behavior--splines"></a>
+## Splines
 
-- Block layers (`api.grid.layers`): The block layers of the loaded scenes (their entity ids, in load order).
-- Get cell (`api.grid.get`): The cell at [x, y, z] of a layer, or null when it is empty (or no such layer).
-- Set cell (`api.grid.set`): Write a cell: a block and/or metadata overrides. False when refused.
-- Clear cell (`api.grid.clear`): Empty a cell (its block and metadata). False when refused or already empty.
-- Column top (`api.grid.columnTop`): The highest cell of a column holding a block (its y), or null.
-- Surface below (`api.grid.surface`): The ground straight down from a world position: the top of the layer's blocks at or below it (sloped tops, ramps and half blocks included; inside the blocks: the top of the blocks there), with its height, normal, slope and whether it is walkable; null when the column holds no block.
-- Column surface (`api.grid.columnSurface`): The top surface of a column at its centre (cell x, z): the highest block's top, its height, normal, slope and whether it is walkable; null when the column holds no block.
-- World to cell (`api.grid.worldToCell`): The cell holding a world position (it may lie outside the layer's bounds), or null for no such layer.
-- Cell to world (`api.grid.cellToWorld`): The world position of a cell's centre, or null for no such layer.
-- Cell metadata (`api.grid.meta`): One effective metadata value of a cell (defaults included), or null for an unknown field or layer.
-- Set cell metadata (`api.grid.setMeta`): Set one metadata value of a cell (null removes the override; an empty cell becomes a metadata-only cell). False when refused.
-- Pick cell (`api.grid.pick`): The first block cell a ray enters (every layer, or one), with the face it entered through; null when none within maxDistance (default 100 m).
-- Neighbour cells (`api.grid.neighbours`): The cells next to [x, y, z] inside the layer's bounds: the 6 face neighbours, or all 26 with diagonal.
-- Walk neighbours (`api.grid.walkNeighbours`): The places one step away from the place a cell names (the top it is, or the top a walker in that cell stands on): to the four neighbouring columns (eight with diagonal), within the step, drop and headroom limits, not across a wall or closed door; each with its cost (metres, times any cost field).
-- Walk path (`api.grid.path`): The cheapest walk between the places two cells name ([x, y, z] each), start and end included, each with the cost so far; null when there is none (or the search passes 65,536 places: `pathOutcome` tells which).
-- Walk path outcome (`api.grid.pathOutcome`): Why the last `path` call answered as it did: "found"; "none" (no walk joins the two places); "limit" (the search passed 65,536 places first: a path may still exist, e.g. ask for a nearer cell); "invalid" (a layer, cell or option that does not fit, or no place at a cell). Null before the first call.
-- Walk reach (`api.grid.reachable`): The places reachable from the place a cell names within a cost (metres, times any cost field), cheapest first, the start included (at most 65,536).
-- Regions (`api.grid.regions`): The region ids of a layer (each room drawn on it is one too: its outline's id, and "-s1", "-s2"… for its upper storeys).
-- Region cells (`api.grid.region`): The cells of a named region (at most 65,536), or null when the layer has no such region.
-- In region (`api.grid.inRegion`): Whether a cell lies in a named region.
-- Set cut-away (`api.grid.setCutaway`): Force a cut-away zone of a layer hidden (true) or shown (false) whatever the subject does, or give it back to the subject (null). A zone is a region the layer's cutaway lists, or "#<row>" for one of its height planes. Drawing only (it fades like any cut-away). False when refused (an unknown layer or zone).
-- Set cut-away subject (`api.grid.setCutawaySubject`): The object whose position decides the layers' cut-aways (what is cut while it stands under or inside it), or null for the camera's target (the default). False when the id is not a string.
-- Set cut-away point (`api.grid.setCutawayPoint`): A world point [x, y, z] that decides the layers' cut-aways in place of an object. False when it is not three finite numbers.
-- Set kit (`api.grid.setKit`): Show a kit over a layer (no region) or one of its regions: its block types are drawn, collide and spawn as each type's swap under the kit, without changing the cells (a dungeon burnt in place). Null shows no kit there (the authored one included); the layer re-meshes in the background, the old look drawn until the new is ready. False when refused (an unknown layer, kit or region). Saved with the gr
-- Kit (`api.grid.kit`): The kit a layer (no region) or one of its regions shows now (null: none).
-- Set architecture preset (`api.grid.setArchitecturePreset`): Restyle generated architecture: every outline styled by preset `from` is made by preset `to` instead (its style, values and trim sheet), in every loaded and later loaded scene, without touching the outlines; null puts `from` back. The page makes the changed chunks in the background, the old ones drawn until the new are in, and the colliders follow. False when refused (not preset ids, `to` not a pr
-- Architecture preset (`api.grid.architecturePreset`): The preset shown in place of `from` now (null: `from` itself).
-- Door link near (`api.grid.doorLink`): The linked door nearest a world point within `reach` metres (absent: 2) on the ground, or null.
-- Get edge (`api.grid.edge`): The edge piece on a side of a cell (a wall, door or fence between it and its neighbour), or null when none stands there.
-- Edge blocked (`api.grid.blocked`): Whether an edge piece blocks moving from a cell across one of its sides (a wall or a closed door does; an open door, a non-blocking piece or no piece does not). Where no piece stands, a room's wall drawn on the layer blocks (its doorways and windows do not).
-- Set edge (`api.grid.setEdge`): Put an edge piece on a side of a cell. False when refused (not an edge block type, outside the bounds, a rotation other than 0 or 180).
-- Clear edge (`api.grid.clearEdge`): Remove the edge piece on a side of a cell. False when refused or none stands there.
-- Open edge (`api.grid.setEdgeOpen`): Open or close the edge piece on a side of a cell (a door): open, it blocks no passage and has no collider. False when none stands there or it already is.
-- Edge object (`api.grid.edgeEntity`): The id of the object a live edge piece spawns (its prefab's root), or null when the edge shows no live piece.
-- Cell object (`api.grid.entity`): The id of the object a live block's cell spawns (its prefab's root; a cell a larger block covers names the block's), or null when the cell shows no live block. The id is the cell's from the write on; the object is in the game from the end of the step that wrote the cell.
-- Object cell (`api.grid.cellOf`): The cell a live block's object belongs to (its root or any of its children; the block's anchor cell; for a live edge piece the cell whose side it stands on, with that side), or null for any other object. An empty entity means this object.
+- Spline length (`api.splines.length`): Metres along an object's spline (null when the object carries none or is not loaded). An empty entity means this object.
+- Spline point at (`api.splines.at`): The place and cross-section `distance` metres along an object's spline (clamped to its ends; a closed one wraps), or null without one. An empty entity means this object.
+- Nearest on spline (`api.splines.nearest`): The nearest place on an object's spline to a world position (`level`: measured across the ground, x and z only), or null without one. An empty entity means this object.
 
-<a id="node-behavior--api-grid-layers"></a>
-### Block layers (`api.grid.layers`)
+<a id="node-behavior--api-splines-length"></a>
+### Spline length (`api.splines.length`)
 
-The block layers of the loaded scenes (their entity ids, in load order).
-
-Outputs:
-
-- `value` (list)
-
-<a id="node-behavior--api-grid-get"></a>
-### Get cell (`api.grid.get`)
-
-The cell at [x, y, z] of a layer, or null when it is empty (or no such layer).
+Metres along an object's spline (null when the object carries none or is not loaded). An empty entity means this object.
 
 Inputs:
 
-- `layer` (string)
-- `x` (number)
-- `y` (number)
-- `z` (number)
+- `entityId` "entity" (string)
 
 Outputs:
 
-- `block` (string)
-- `rot` (number)
-- `variant` (number)
-- `piece` (string)
-- `kitBlock` "kit block" (string)
-- `meta` (map)
-- `anchor_x` "anchor x" (number)
-- `anchor_y` "anchor y" (number)
-- `anchor_z` "anchor z" (number)
-- `corners` (list)
+- `value` (number)
 - `found` (boolean)
 
 Fields:
 
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
-| `layer` | layer | string | `""` | ≤ 256 chars |
-| `x` | x | number | `0` | -1000000000 – 1000000000 |
-| `y` | y | number | `0` | -1000000000 – 1000000000 |
-| `z` | z | number | `0` | -1000000000 – 1000000000 |
+| `entityId` | entity | string | `""` | ≤ 256 chars |
 
-<a id="node-behavior--api-grid-set"></a>
-### Set cell (`api.grid.set`)
+<a id="node-behavior--api-splines-at"></a>
+### Spline point at (`api.splines.at`)
 
-Write a cell: a block and/or metadata overrides. False when refused.
+The place and cross-section `distance` metres along an object's spline (clamped to its ends; a closed one wraps), or null without one. An empty entity means this object.
 
 Inputs:
 
-- `in` "" (exec): takes several wires
-- `layer` (string)
-- `x` (number)
-- `y` (number)
-- `z` (number)
-- `block` (string)
-- `rot` (number)
-- `variant` (number)
-- `corners` (list)
-- `meta` (map)
+- `entityId` "entity" (string)
+- `distance` (number)
 
 Outputs:
 
-- `then` "" (exec): one wire
-- `value` (boolean)
+- `distance` (number)
+- `position` (vector)
+- `tangent` (vector)
+- `right` (vector)
+- `up` (vector)
+- `width` (number)
+- `roll` (number)
+- `found` (boolean)
 
 Fields:
 
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
-| `layer` | layer | string | `""` | ≤ 256 chars |
-| `x` | x | number | `0` | -1000000000 – 1000000000 |
-| `y` | y | number | `0` | -1000000000 – 1000000000 |
-| `z` | z | number | `0` | -1000000000 – 1000000000 |
-| `block` | block | string | `""` | ≤ 256 chars |
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `distance` | distance | number | `0` | -1000000000 – 1000000000 |
 
-<a id="node-behavior--api-grid-clear"></a>
-### Clear cell (`api.grid.clear`)
+<a id="node-behavior--api-splines-nearest"></a>
+### Nearest on spline (`api.splines.nearest`)
 
-Empty a cell (its block and metadata). False when refused or already empty.
+The nearest place on an object's spline to a world position (`level`: measured across the ground, x and z only), or null without one. An empty entity means this object.
+
+Inputs:
+
+- `entityId` "entity" (string)
+- `position` (vector)
+- `level` (boolean)
+
+Outputs:
+
+- `distance` (number)
+- `position` (vector)
+- `offset` (number)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `position` | position | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
+| `level` | level | boolean | `false` |  |
+
+<a id="graph-behavior--voxels"></a>
+## Voxels
+
+- Worlds (`api.voxels.worlds`): The loaded worlds' names, in load order.
+- Voxels changes (`api.voxels.changes`): The changes swapped in since the previous step, every world's, in swap order.
+- Voxels waits (`api.voxels.waits`): The `whenResident` waits answered at this step's start.
+- Voxels saves (`api.voxels.saves`): The saves (`save()`) answered at this step's start.
+- Voxels paths (`api.voxels.paths`): The paths (`findPath`) answered at this step's start, in the order asked.
+- Voxels reaches (`api.voxels.reaches`): The reaches (`reach`) answered at this step's start, in the order asked.
+- Voxels mismatches (`api.voxels.mismatches`): The restored chunks found made on other world files than now, since the previous step, and whether the save was kept there.
+- Voxel at (`api.voxels.get`): The voxel at a world position, or null where the world is not loaded there (never air for that). Inside a structure: its voxel where its cell is not air, else the world's own.
+- Light coverage at (`api.voxels.coverageAt`): How much of the light a cell at a world position blocks, 0 (open) to 1 (solid): the world's own voxels joined with the props marked `affectsLighting` standing in it (never part of the voxels, never saved). In a structure's cell that is not air, the structure's own coverage. Null where the world is not loaded there, or the cell's piece is not built yet.
+- Save voxel changes (`api.voxels.save`): Make a save of the game's changes to the world (its structures' too): returns the save's id, answered in `ctx.voxels.saves` at a later step with the save's bytes (and the same as text for a save document).
+
+<a id="node-behavior--api-voxels-worlds"></a>
+### Worlds (`api.voxels.worlds`)
+
+The loaded worlds' names, in load order.
 
 Inputs:
 
 - `in` "" (exec): takes several wires
-- `layer` (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (list)
+
+<a id="node-behavior--api-voxels-changes"></a>
+### Voxels changes (`api.voxels.changes`)
+
+The changes swapped in since the previous step, every world's, in swap order.
+
+Outputs:
+
+- `value` (list)
+
+<a id="node-behavior--api-voxels-waits"></a>
+### Voxels waits (`api.voxels.waits`)
+
+The `whenResident` waits answered at this step's start.
+
+Outputs:
+
+- `value` (list)
+
+<a id="node-behavior--api-voxels-saves"></a>
+### Voxels saves (`api.voxels.saves`)
+
+The saves (`save()`) answered at this step's start.
+
+Outputs:
+
+- `value` (list)
+
+<a id="node-behavior--api-voxels-paths"></a>
+### Voxels paths (`api.voxels.paths`)
+
+The paths (`findPath`) answered at this step's start, in the order asked.
+
+Outputs:
+
+- `value` (list)
+
+<a id="node-behavior--api-voxels-reaches"></a>
+### Voxels reaches (`api.voxels.reaches`)
+
+The reaches (`reach`) answered at this step's start, in the order asked.
+
+Outputs:
+
+- `value` (list)
+
+<a id="node-behavior--api-voxels-mismatches"></a>
+### Voxels mismatches (`api.voxels.mismatches`)
+
+The restored chunks found made on other world files than now, since the previous step, and whether the save was kept there.
+
+Outputs:
+
+- `value` (list)
+
+<a id="node-behavior--api-voxels-get"></a>
+### Voxel at (`api.voxels.get`)
+
+The voxel at a world position, or null where the world is not loaded there (never air for that). Inside a structure: its voxel where its cell is not air, else the world's own.
+
+Inputs:
+
 - `x` (number)
 - `y` (number)
 - `z` (number)
 
 Outputs:
 
-- `then` "" (exec): one wire
-- `value` (boolean)
+- `material` (number)
+- `role` (number)
+- `shape` (number)
+- `wetness` (number)
+- `found` (boolean)
 
 Fields:
 
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
-| `layer` | layer | string | `""` | ≤ 256 chars |
 | `x` | x | number | `0` | -1000000000 – 1000000000 |
 | `y` | y | number | `0` | -1000000000 – 1000000000 |
 | `z` | z | number | `0` | -1000000000 – 1000000000 |
 
-<a id="node-behavior--api-grid-column-top"></a>
-### Column top (`api.grid.columnTop`)
+<a id="node-behavior--api-voxels-coverage-at"></a>
+### Light coverage at (`api.voxels.coverageAt`)
 
-The highest cell of a column holding a block (its y), or null.
+How much of the light a cell at a world position blocks, 0 (open) to 1 (solid): the world's own voxels joined with the props marked `affectsLighting` standing in it (never part of the voxels, never saved). In a structure's cell that is not air, the structure's own coverage. Null where the world is not loaded there, or the cell's piece is not built yet.
 
 Inputs:
 
-- `layer` (string)
 - `x` (number)
+- `y` (number)
 - `z` (number)
 
 Outputs:
@@ -1216,76 +1253,129 @@ Fields:
 
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
-| `layer` | layer | string | `""` | ≤ 256 chars |
 | `x` | x | number | `0` | -1000000000 – 1000000000 |
+| `y` | y | number | `0` | -1000000000 – 1000000000 |
 | `z` | z | number | `0` | -1000000000 – 1000000000 |
 
-<a id="node-behavior--api-grid-surface"></a>
-### Surface below (`api.grid.surface`)
+<a id="node-behavior--api-voxels-save"></a>
+### Save voxel changes (`api.voxels.save`)
 
-The ground straight down from a world position: the top of the layer's blocks at or below it (sloped tops, ramps and half blocks included; inside the blocks: the top of the blocks there), with its height, normal, slope and whether it is walkable; null when the column holds no block.
+Make a save of the game's changes to the world (its structures' too): returns the save's id, answered in `ctx.voxels.saves` at a later step with the save's bytes (and the same as text for a save document).
 
 Inputs:
 
-- `layer` (string)
-- `position` (vector)
+- `in` "" (exec): takes several wires
 
 Outputs:
 
-- `layer` (string)
-- `x` (number)
-- `y` (number)
-- `z` (number)
-- `height` (number)
-- `point_x` "point x" (number)
-- `point_y` "point y" (number)
-- `point_z` "point z" (number)
-- `normal_x` "normal x" (number)
-- `normal_y` "normal y" (number)
-- `normal_z` "normal z" (number)
-- `slope` (number)
-- `walkable` (boolean)
-- `found` (boolean)
+- `then` "" (exec): one wire
+- `value` (number)
+
+<a id="graph-behavior--camera"></a>
+## Camera
+
+- Activate camera (`api.camera.activate`): Enable a virtual camera and bring it in front of the cameras of its priority (it goes live unless a higher priority is enabled). `false` when there is no such camera.
+- Deactivate camera (`api.camera.deactivate`): Disable a virtual camera (the view blends to the next one, or to the default pose when none is left).
+- Set camera priority (`api.camera.setPriority`): Set a camera's priority (−1000–1000; the enabled camera with the highest is live).
+- Set camera target (`api.camera.setTarget`): Point a camera at another target entity ('' for none). An empty entity means this object.
+- Set camera rig (`api.camera.set`): Set a camera's rig values (each optional): distance, yaw, pitch (kept within its pitch limits), progress and railSpeed of a rail camera, field of view, letterbox, the orbit point, the target offset.
+- Turn camera (`api.camera.turn`): Turn a camera by whole steps (an orbit-a-point camera: its turn step; positive turns left).
+- Shake camera (`api.camera.shake`): Shake the view: up to `amplitude` metres (and `rotation` degrees), `frequency` times a second (default 8), fading out over `seconds`. Seeded: the same run shakes the same way (`seed` picks another pattern).
+- Set see-through (`api.camera.setSeeThrough`): Change see-through (each field optional; the rest stay as the project or an earlier call set them): what stands between the camera and a subject thins to a dither in a soft circle round it. Whether it is on is the live camera's choice (its occlusion mode) until a call names `enabled`, which then holds over every camera; `enabled: null` gives it back to the cameras. `subjects` are entity ids (as ma
+- Live camera (`api.camera.live`): The live virtual camera, or null while none is (the view holds the default pose).
+- Camera blending (`api.camera.blending`): A blend between two cameras is in progress.
+- Camera state (`api.camera.get`): A virtual camera's live rig values, or null when there is no such camera.
+- World to screen (`api.camera.worldToScreen`): Where a world point appears on screen (x, y 0–1 from the top left), how far in front of the camera it is, and whether it is in view.
+- Screen to ray (`api.camera.screenToRay`): The ray from the camera through a screen point (x, y 0–1 from the top left): its origin and unit direction.
+
+<a id="node-behavior--api-camera-activate"></a>
+### Activate camera (`api.camera.activate`)
+
+Enable a virtual camera and bring it in front of the cameras of its priority (it goes live unless a higher priority is enabled). `false` when there is no such camera.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `cameraId` "camera" (string)
+- `time` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
 
 Fields:
 
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
-| `layer` | layer | string | `""` | ≤ 256 chars |
-| `position` | position | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
+| `cameraId` | camera | string | `""` | ≤ 256 chars |
+| `blend` | blend | enum | `"cut"` | `cut`, `linear`, `eased`, `none` |
 
-<a id="node-behavior--api-grid-column-surface"></a>
-### Column surface (`api.grid.columnSurface`)
+<a id="node-behavior--api-camera-deactivate"></a>
+### Deactivate camera (`api.camera.deactivate`)
 
-The top surface of a column at its centre (cell x, z): the highest block's top, its height, normal, slope and whether it is walkable; null when the column holds no block.
+Disable a virtual camera (the view blends to the next one, or to the default pose when none is left).
 
 Inputs:
 
-- `layer` (string)
-- `x` (number)
-- `z` (number)
+- `in` "" (exec): takes several wires
+- `cameraId` "camera" (string)
+- `time` (number)
 
 Outputs:
 
-- `layer` (string)
-- `x` (number)
-- `y` (number)
-- `z` (number)
-- `height` (number)
-- `point_x` "point x" (number)
-- `point_y` "point y" (number)
-- `point_z` "point z" (number)
-- `normal_x` "normal x" (number)
-- `normal_y` "normal y" (number)
-- `normal_z` "normal z" (number)
-- `slope` (number)
-- `walkable` (boolean)
-- `found` (boolean)
+- `then` "" (exec): one wire
+- `value` (boolean)
 
 Fields:
 
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
-| `layer` | layer | string | `""` | ≤ 256 chars |
-| `x` | x | number | `0` | -1000000000 – 1000000000 |
-| `z` | z | number | `0` | -1000000000 – 1000000000 |
+| `cameraId` | camera | string | `""` | ≤ 256 chars |
+| `blend` | blend | enum | `"cut"` | `cut`, `linear`, `eased`, `none` |
+
+<a id="node-behavior--api-camera-set-priority"></a>
+### Set camera priority (`api.camera.setPriority`)
+
+Set a camera's priority (−1000–1000; the enabled camera with the highest is live).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `cameraId` "camera" (string)
+- `priority` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `cameraId` | camera | string | `""` | ≤ 256 chars |
+| `priority` | priority | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-camera-set-target"></a>
+### Set camera target (`api.camera.setTarget`)
+
+Point a camera at another target entity ('' for none). An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `cameraId` "camera" (string)
+- `entityId` "target" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `cameraId` | camera | string | `""` | ≤ 256 chars |
+| `entityId` | target | string | `""` | ≤ 256 chars |

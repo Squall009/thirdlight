@@ -126,6 +126,22 @@ button, input, select, textarea { font-family: inherit; }
 /* The Viewport owns the canvas inside this host (a renderer backend change swaps it). */
 .tl-viewport-host { position: absolute; inset: 0; }
 .tl-viewport { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+/* The world map's panel over the Scene view (View menu Map, M) and the name of the marker under the pointer. */
+.tl-world-map { position: absolute; right: 8px; top: 8px; width: 230px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px;
+  font: 12px/1.4 system-ui, sans-serif; color: #e8ecf2; background: rgba(12, 14, 18, 0.85); border-radius: 4px; }
+.tl-world-map__title { font-weight: 600; }
+.tl-world-map__kind { display: flex; align-items: center; gap: 6px; }
+.tl-world-map__swatch { width: 10px; height: 10px; border: 1px solid rgba(255, 255, 255, 0.4); }
+.tl-world-map__swatch--structure { background: #ffb347; }
+.tl-world-map__swatch--water { background: #4aa8ff; }
+.tl-world-map__swatch--fog { background: #d8dde3; }
+.tl-world-map__swatch--prop { background: #ff5a5a; }
+.tl-world-map__swatch--plants { background: #5ad16a; }
+.tl-world-map__go { display: flex; gap: 4px; }
+.tl-world-map__go input { flex: 1; min-width: 0; }
+.tl-world-map__hint { color: #aab3bf; }
+.tl-world-map__label { position: absolute; padding: 2px 6px; pointer-events: none; font: 12px/1.4 system-ui, sans-serif; color: #fff;
+  background: rgba(12, 14, 18, 0.85); border-radius: 3px; white-space: nowrap; }
 /* The lighting's pass times over the Scene view (View menu): read-only, never in the way of a click. */
 .tl-lighting-passes { position: absolute; left: 8px; bottom: 8px; padding: 6px 8px; white-space: pre; pointer-events: none;
   font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: #e8ecf2; background: rgba(12, 14, 18, 0.78); border-radius: 4px; }
@@ -480,7 +496,7 @@ input.tl-inspector__name:hover, input.tl-inspector__name:focus { border-color: v
 .tl-problem { display: flex; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--border); align-items: baseline; }
 .tl-problem__source { font-size: 10px; padding: 1px 5px; border-radius: 3px; background: var(--panel-2); color: var(--muted); flex: none; }
 .tl-problem__source--play, .tl-problem__source--export { color: var(--err); }
-.tl-problem__source--workspace { color: var(--warn); }
+.tl-problem__source--workspace, .tl-problem__source--retired-systems { color: var(--warn); }
 .tl-problem__message { overflow-wrap: anywhere; }
 .tl-problem--heading { color: var(--muted); }
 .tl-problem__path { font-family: monospace; }
@@ -988,6 +1004,21 @@ canvas.tl-viewport[data-lent="look"] { pointer-events: none; }
 .tl-material-layers__table thead th { text-align: center; }
 .tl-material-layers__table td { padding: 1px 2px; }
 .tl-material-layers__table .tl-input--num { width: 4.5em; }
+/* The world editor's Rules rail: the species at the cursor and the surface's fields. */
+.tl-world-rules { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.tl-world-rules__species { color: var(--muted); }
+.tl-world-rules__species.is-growing { color: var(--text); }
+.tl-world-rules__fields { margin: 0; display: grid; gap: 1px; }
+.tl-world-rules__field { display: flex; justify-content: space-between; gap: 8px; }
+.tl-world-rules__field dt { color: var(--muted); }
+.tl-world-rules__field dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; }
+/* The Dressing card of a voxel material: its species entries, a range's three fields in a row, a set's ticks. */
+.tl-dressing { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 4px; }
+.tl-dressing__species { border-left: 2px solid var(--border); margin: 4px 0; padding-left: 6px; }
+.tl-dressing__range { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.tl-dressing__range .tl-input--num { width: 4.4em; min-width: 0; }
+.tl-dressing__ticks { display: flex; flex-wrap: wrap; gap: 2px 8px; }
+.tl-dressing__tick { display: inline-flex; gap: 3px; align-items: center; white-space: nowrap; }
 .tl-material-params .tl-subhead { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .tl-material-param { display: grid; grid-template-columns: 1fr 70px; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: var(--radius); }
 .tl-material-param .tl-input { min-width: 0; }

@@ -24,15 +24,18 @@ function addText(add) {
   }
 }
 
-function componentSection(c) {
+/** A component named by another's facts: linked to its section, or plain where it has none (a retired one, kept as stored). */
+const componentRef = (described, n) => (described.has(n) ? ref(`component-${n}`, code(n)) : code(n));
+
+function componentSection(c, described) {
   const facts = [
     `- Category: ${c.category}`,
     `- Added: ${addText(c.add)}`,
     `- On prefab objects: ${c.prefab ? 'yes' : 'no'}`,
   ];
   if (c.legacy === true) facts.push('- Legacy: kept working for old data, not offered for new objects');
-  if (c.requiresAnyOf !== undefined) facts.push(`- Needs one of ${c.requiresAnyOf.components.map((n) => ref(`component-${n}`, code(n))).join(', ')} on the same object: ${c.requiresAnyOf.reason}`);
-  for (const e of c.excludes) facts.push(`- Cannot share an object with ${ref(`component-${e.component}`, code(e.component))}: ${e.reason}`);
+  if (c.requiresAnyOf !== undefined) facts.push(`- Needs one of ${c.requiresAnyOf.components.map((n) => componentRef(described, n)).join(', ')} on the same object: ${c.requiresAnyOf.reason}`);
+  for (const e of c.excludes) facts.push(`- Cannot share an object with ${componentRef(described, e.component)}: ${e.reason}`);
   if (c.icon !== undefined) {
     const by = [...new Set((c.iconVariants ?? []).map((v) => `${v.icon} as ${v.label}`))];
     facts.push(`- Icon: ${by.length > 0 ? `${by.join(', ')}, else ${c.icon}` : c.icon}${c.iconCount !== undefined ? ` (its tooltip counts ${c.iconCount.many})` : ''}`);
@@ -76,9 +79,10 @@ export function descriptorPages(D) {
       ),
     ]),
   );
+  const described = new Set(D.components.map((c) => c.name));
   for (const cat of categories) {
     const comps = D.components.filter((c) => c.category === cat);
-    pages.push(...splitPages(`components-${slug(cat)}`, `Components: ${cat}`, `The ${cat} components. Fields list the stored keys; paths with \`[]\` are list items and \`{}\` map values.`, comps.map(componentSection), (i) => ({ stem: String(i + 1), title: `part ${i + 1}` })));
+    pages.push(...splitPages(`components-${slug(cat)}`, `Components: ${cat}`, `The ${cat} components. Fields list the stored keys; paths with \`[]\` are list items and \`{}\` map values.`, comps.map((c) => componentSection(c, described)), (i) => ({ stem: String(i + 1), title: `part ${i + 1}` })));
   }
 
   // Content documents.

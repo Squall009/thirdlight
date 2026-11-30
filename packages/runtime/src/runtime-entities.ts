@@ -1,6 +1,6 @@
 /**
  * The entity set: how objects come into the simulation and leave it — a
- * loaded scene's, a spawned prefab copy's, a live block's — with everything
+ * loaded scene's or a spawned prefab copy's — with everything
  * that belongs to them (state and draw order, colliders, tags, animators,
  * gameplay blocks, views, sockets, written fields, sounds), and the scripts'
  * spawn and destroy requests applied at the step boundary.
@@ -19,7 +19,6 @@ import type { PlaneLocks } from './plane-locks';
 import type { ColliderSystem } from './collider-system';
 import type { EntityAccess } from './entity-access';
 import { clipMessage } from './errors';
-import type { RuntimeGrid } from './grid';
 import type { KeptObjects } from './kept';
 import type { RuntimeMaterials } from './material-params';
 import type { PlayerControllers } from './player-controllers';
@@ -32,6 +31,8 @@ import { SpawnScenes } from './spawn-scenes';
 import { deepFreeze } from './snapshot';
 import type { BehaviorSpawnControl, SimEntityData, SimulationPhaseModule } from './types';
 import type { RuntimeViews } from './views';
+import type { RuntimeVoxels } from './voxel-worlds';
+import type { RuntimeSplines } from './splines';
 
 /** The parts an object reaches, and the scene set's two answers about spawned copies. */
 export interface EntityHost {
@@ -39,7 +40,7 @@ export interface EntityHost {
   readonly colliders: ColliderSystem;
   /** The plane locks scripts set (an object that leaves the game drops its own). */
   readonly planes: PlaneLocks;
-  readonly grid: RuntimeGrid;
+  readonly splines: RuntimeSplines;
   readonly controllers: PlayerControllers;
   readonly placement: ControllerPlacements;
   readonly materials: RuntimeMaterials;
@@ -93,13 +94,13 @@ export class RuntimeEntities {
     private readonly faults: RuntimeFaults,
     private readonly host: EntityHost,
     prefabs: readonly PrefabDefinition[],
+    /** The scenes' voxel worlds: an object with a `voxelWorld` brings its world or leaves it. */
+    readonly voxels: RuntimeVoxels,
   ) {
     this.prefabs = new Map(prefabs.map((d) => [d.prefabId, d]));
     this.spawnRequests = new SpawnRequests({
       prefabs: this.prefabs,
       spawned: () => this.spawned,
-      live: (id) => this.host.grid.isLive(id),
-      liveCount: () => this.host.grid.liveCount,
       inGame: (id) => this.sim.entities.has(id),
       transformOf: (id) => this.sim.curr.get(id),
       entityRefKeysOf: (b) => this.entityRefKeysOf(b),
@@ -159,6 +160,7 @@ export class RuntimeEntities {
     host.views.add(frozen);
     // Their models and authored sockets (resolved at the end of the step).
     host.sockets.add(frozen);
+    this.voxels.add(frozen);
     // Children of a switched-off object arrive switched off.
     host.entityAccess.added();
   }
@@ -255,14 +257,14 @@ export class RuntimeEntities {
       const owners = instance.transformOwners;
       if (Array.isArray(owners)) entry.owners = owners.filter((id) => !ids.has(id));
     }
-    // Unloaded block layers take their chunk colliders and their live blocks' objects along.
-    const gridColliders = host.grid.removeLayers(ids);
-    this.removeSpawnedIds(new Set(host.grid.takeGoneLive().filter((id) => this.spawned.has(id))));
-    if (gridColliders.length > 0 && typeof sim.physics3d?.removeStaticColliders === 'function') {
+    // The unloaded level parts take their colliders along.
+    const levelColliders = host.splines.remove(ids);
+    this.voxels.remove(ids);
+    if (levelColliders.length > 0 && typeof sim.physics3d?.removeStaticColliders === 'function') {
       try {
-        sim.physics3d.removeStaticColliders(gridColliders);
+        sim.physics3d.removeStaticColliders(levelColliders);
       } catch (e) {
-        this.faults.record({ code: 'scene_load_failed', message: clipMessage(`removing the block colliders of ${what} failed: ${messageOf(e)}`), stepIndex: sim.stepIndex, reason: 'unload' });
+        this.faults.record({ code: 'scene_load_failed', message: clipMessage(`removing the level colliders of ${what} failed: ${messageOf(e)}`), stepIndex: sim.stepIndex, reason: 'unload' });
       }
     }
     if (colliderIds.length > 0 && typeof sim.physics3d?.removeStaticColliders === 'function') {
@@ -337,22 +339,6 @@ export class RuntimeEntities {
       }
     }
     return true;
-  }
-
-  /**
-   * The live blocks' objects follow their cells: those of the cells changed
-   * since the last call go and come through the spawned-copy path. Returns
-   * false after a fail-stop.
-   */
-  syncLiveBlocks(): boolean {
-    const d = this.host.grid.takeLive((id) => this.sim.entities.has(id), (b) => this.entityRefKeysOf(b));
-    if (d === null) return true;
-    this.removeSpawnedIds(new Set(d.remove.filter((id) => this.spawned.has(id))));
-    if (d.refused.length > 0) {
-      const message = clipMessage(`live blocks not spawned: objects of the game already have the ids ${d.refused.slice(0, 4).join(', ')}`);
-      this.faults.record({ code: 'spawn_refused', message, stepIndex: this.sim.stepIndex });
-    }
-    return d.add.length === 0 || this.addSpawned(d.add, true);
   }
 
   /** Add one spawned copy (colliders, state, blocks, scripts; `owned`: made for this call, not copied again). Returns false after a fail-stop. */

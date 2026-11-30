@@ -25,6 +25,7 @@ import { parseDecalPageTextureKey } from '../session/decal-atlas';
 import { parseSlotTextureKey } from '../session/texture-slots';
 import { ModelFiles } from './model-files';
 import { DIGEST_RE } from '@thirdlight/project-model/content-helpers';
+import { isStampedModelRow } from '@thirdlight/project-model/model-stamp';
 
 export interface SceneViewAssets {
   readonly resources: ResourceManager;
@@ -32,6 +33,7 @@ export interface SceneViewAssets {
   readonly loadTexture: (assetId: string) => Promise<THREE.Texture | null>;
   /** A slot array's stand-ins while the backend makes it (a material library's `previewTexture`). */
   readonly previewTexture: (key: string, show: (t: THREE.Texture) => void) => THREE.Texture | null;
+  /** A texture asset's stored bytes, or a slot list's assembled array's (its `slotTextureKey`). */
   readonly loadBytes: (assetId: string) => Promise<Uint8Array>;
   readonly materialLibrary: MaterialLibrary;
   /** The model rows and bytes the scene adapter realizes placements from (rows follow reimports). */
@@ -169,7 +171,7 @@ export function createSceneViewAssets(o: {
     const a = client.content.getAsset(assetId);
     const key = `${assetId}@${v.version}`;
     const hit = rows.get(key);
-    if (hit !== undefined && hit.materials === a?.materials && hit.textures === a?.textures && hit.vertexColors === a?.vertexColors && hit.clipsFor === a?.clipsFor && hit.lod === a?.lod && hit.occluder === a?.occluder) return hit;
+    if (hit !== undefined && hit.materials === a?.materials && hit.textures === a?.textures && hit.vertexColors === a?.vertexColors && hit.clipsFor === a?.clipsFor && hit.lod === a?.lod && hit.occluder === a?.occluder && hit.stamped === (isStampedModelRow(a) ? true : undefined)) return hit;
     const row: SceneAdapterModelAsset = {
       assetId,
       version: v.version,
@@ -180,6 +182,8 @@ export function createSceneViewAssets(o: {
       ...(a?.textures !== undefined ? { textures: a.textures } : {}),
       ...(a?.lod !== undefined ? { lod: a.lod } : {}),
       ...(a?.occluder !== undefined ? { occluder: a.occluder } : {}),
+      // Its static objects in a voxel world are that world's prop cells: their model is drawn to the detail reach.
+      ...(isStampedModelRow(a) ? { stamped: true } : {}),
       // Every model version's distance-field file can be asked of the backend (made there when missing): static
       // placements feed the live light and the bakes with their shape and surfels, as in Play.
       bricks: true,
@@ -225,8 +229,10 @@ export function createSceneViewAssets(o: {
     assetTexturesFor: (assetId) => client.content.getAsset(assetId)?.textures ?? null,
     ...(o.onFailuresChanged !== undefined ? { onFailuresChanged: o.onFailuresChanged } : {}),
   });
-  /** A texture asset's stored bytes (the probe tiles' files are data, never decoded as images). */
+  /** A texture asset's stored bytes (the probe tiles' files are data, never decoded as images); a slot list's assembled array's. */
   const loadBytes = async (assetId: string): Promise<Uint8Array> => {
+    const slots = parseSlotTextureKey(assetId);
+    if (slots !== null) return client.textureSlotBytes(slots.layers, slots.mode, slots.height === true);
     await client.catalog.ensureAssets([assetId]);
     const v = client.content.resolveVersion(assetId);
     if (v === null) throw new Error(`${assetId} is not an asset of this project`);

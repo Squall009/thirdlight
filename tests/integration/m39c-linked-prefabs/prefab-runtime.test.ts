@@ -6,11 +6,10 @@
  * of it overrides the cap green; a "blue gate" variant of the gate overrides
  * the nested cap again (an override inside a variant's nested copy). A
  * scorch prefab carries its decal on a child, and a variant of it is linked
- * to it. The door block type is live, its look the blue gate variant (the
- * look check reads the assembled prefab: the variant's root is a nested
- * copy). In the production game host: `ctx.spawn` of the variant makes the
- * whole assembled gate with the blue cap; a live door cell spawns the same;
- * `ctx.decals.spawn` of the scorch variant leaves the scorch's decal.
+ * to it. In the production game host: `ctx.spawn` of the variant makes the
+ * whole assembled gate with the blue cap; `ctx.decals.spawn` of the scorch
+ * variant leaves the scorch's decal. (Live blocks, a retired format, are no
+ * longer built.)
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -18,7 +17,7 @@ import { testTempBase } from '@thirdlight/backend/testing';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { BlockGrid, applyBlockEdits, readRuntimeContentSync } from '@thirdlight/project-model';
+import { readRuntimeContentSync } from '@thirdlight/project-model';
 import { physics3DConfigOf } from '@thirdlight/runtime';
 
 import { FakeEditor } from '../../../packages/backend/src/test-editor';
@@ -69,7 +68,7 @@ describe('nested prefabs and variants in the running game', () => {
     rmSync(exportRoot, { recursive: true, force: true });
   });
 
-  it('ctx.spawn of a variant, a live block and ctx.decals.spawn use the assembled prefab', async () => {
+  it('ctx.spawn of a variant and ctx.decals.spawn use the assembled prefab (live blocks, a retired format, are not built)', async () => {
     await command('setMaterial', { material: { materialId: 'mat-scorch', name: 'Scorch', shader: 'decal', params: {}, textures: {} } });
     // The post: a box with a red cap.
     const post = (await command('createEntity', { kind: 'box', name: 'Post', sceneId: 'scene-main' })).createdId as string;
@@ -95,8 +94,6 @@ describe('nested prefabs and variants in the running game', () => {
     await command('createPrefab', { prefabId: 'scorch', displayName: 'Scorch', sourceEntityId: scorch });
     await command('deleteEntity', { entityId: scorch });
     await command('createPrefabVariant', { basePrefabId: 'scorch', prefabId: 'scorch-big', displayName: 'Big scorch' });
-    // A live block whose look is the variant: its root is a nested copy, checked assembled.
-    await command('setBlockType', { block: { blockId: 'door', name: 'Door', variants: [{ prefab: 'blue-gate' }], shape: 'none', live: true } });
 
     // The Play build ships the prefabs flattened.
     const sessionId = mkSessionId();
@@ -116,19 +113,12 @@ describe('nested prefabs and variants in the running game', () => {
     ws.close();
     const shipped = (content.prefabs as Any[]).filter((x) => ['blue-gate', 'scorch-big'].includes(x.prefabId));
     expect(shipped).toHaveLength(2);
-    const door = (content.blockTypes as Any[]).find((t) => t.blockId === 'door');
+    expect(content.blockTypes).toBeUndefined();
 
-    // A layer with one door cell, the spawner, in the production game host.
-    const LAYER = { cellSize: [1, 0.5, 1], bounds: { min: [0, 0, 0], max: [8, 4, 8] } };
-    const g = new BlockGrid(LAYER as Any);
-    applyBlockEdits(g, [{ kind: 'fill', box: [2, 0, 2, 3, 1, 3], cell: { block: 'door' } }] as Any, { types: new Map([['door', door]]), stamps: new Map() });
-    const data = g.toData('ground-0001', null, g.takeDirty().chunks)!;
-    const entities: Any[] = [
-      { id: 'ground-0001', components: { transform: T([0, 0, 0]), blockLayer: LAYER } },
-      { id: 'spawner-0001', components: { transform: T([0, -5, 0]), behavior: { behaviorId: 'spawner', values: {} } } },
-    ];
+    // The spawner, in the production game host.
+    const entities: Any[] = [{ id: 'spawner-0001', components: { transform: T([0, -5, 0]), behavior: { behaviorId: 'spawner', values: {} } } }];
     const h = await startHarness('single', {
-      snapshot: { snapshotId: 'gates@r1', projectId: 'gates', revision: 1, scene: { schemaVersion: 4, sceneId: 'scene-main', revision: 1, entities, blocks: [data] }, scenes: [{ sceneId: 'scene-main', start: true, entityIds: entities.map((e) => e.id) }], blockTypes: [door], prefabs: shipped },
+      snapshot: { snapshotId: 'gates@r1', projectId: 'gates', revision: 1, scene: { schemaVersion: 4, sceneId: 'scene-main', revision: 1, entities }, scenes: [{ sceneId: 'scene-main', start: true, entityIds: entities.map((e) => e.id) }], prefabs: shipped },
       settings: SETTINGS,
       physics: physics3DConfigOf(entities, SETTINGS),
       storage: true,
@@ -138,14 +128,13 @@ describe('nested prefabs and variants in the running game', () => {
       for (let i = 1; i <= 8; i += 1) await h.tick(10 + i * DT);
       const spawned = h.rt.sceneSet().spawned as Any[];
       const caps = spawned.filter((e) => e.name === 'Cap');
-      // The spawned gate and the live door: each the whole assembled variant, its nested cap blue.
-      expect(caps).toHaveLength(2);
+      // The spawned gate: the whole assembled variant, its nested cap blue.
+      expect(caps).toHaveLength(1);
       for (const c of caps) expect(c.components.box.material.color).toBe('#0000cc');
       const values = await h.storage();
       const root = spawned.find((e) => e.id === values['gate']);
       expect(root).toMatchObject({ name: 'Gate', components: { transform: { position: [0, 4, 0] } } });
       expect(spawned.filter((e) => e.name === 'Post').map((e) => e.parentId)).toContain(root.id);
-      expect(spawned.some((e) => e.id.startsWith('ground-0001-') && e.name === 'Gate')).toBe(true);
       // The scorch variant's decal (on its base's child) was left: a prefab without one gives handle 0.
       expect(values['mark']).toBeGreaterThan(0);
     } finally {

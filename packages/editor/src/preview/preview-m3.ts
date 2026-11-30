@@ -32,16 +32,20 @@ import {
   type GameStartOptions,
   type HostDomNode,
   type PlayState,
+  type PlayVoxelChange,
   type SimAccess,
   type StartTimings,
   createStartTimings,
   simDelayFromUrl,
 } from '@thirdlight/game-host';
 import { GamePageError, startGamePage, type GamePageHandle, type GamePageManifest } from '@thirdlight/game-host/game-page';
+import { gpuMeasureDigest, profileDigest, rendererOf } from '@thirdlight/game-host/profile-view';
 import type { SceneAdapter } from '@thirdlight/three-adapter';
 import type { InputConfigLike } from '@thirdlight/input';
 import { Bridge } from './bridge';
-import { answerScreenshotWhenDrawn, answerScreenshotWithOverlay } from './screenshot-answer';
+import { PlayVoxelFeed, playVoxelPlantTiles, playVoxelPorts } from './voxel-ports';
+import { answerScreenshotRequest } from './screenshot-answer';
+import { profileAnswer } from './profile-answer';
 import { awaitRestart } from './replay-answer';
 import { resolveRelayFrames, type IncomingRelayFrame } from './relay-frames';
 import { fitGameObservation, fitPlayDiagnostics, GAME_OBSERVATION_HEADER, pickPlaySections, type GameControlCommand } from '@thirdlight/protocol';
@@ -60,6 +64,9 @@ const PREVIEW_SIM_WORKER_FILE = 'sim-worker.js';
 
 /** The block mesh worker's script, next to the simulation worker's (built from `../workers/mesh-worker.ts`). */
 const PREVIEW_MESH_WORKER_FILE = 'mesh-worker.js';
+
+/** The voxel worker's script (decoding and deriving a world's chunks), next to the simulation worker's (built from `../voxel-world/voxel-worker.ts`). */
+const PREVIEW_VOXEL_WORKER_FILE = 'voxel-worker.js';
 
 /**
  * The physics backend's script on the preview origin (built from
@@ -101,6 +108,8 @@ export interface M3PreviewConfig {
   readonly onProblem?: (code: string, message: string) => void;
   /** The page's start timings (stages, frames, scene loads); absent: none recorded. */
   readonly timings?: StartTimings;
+  /** Told the voxel worlds the play streams whenever that changes (the bridge's `tl.voxels.streams`). */
+  readonly onVoxelStreams?: (worlds: readonly string[]) => void;
 }
 
 export interface M3PreviewHandle extends GamePageHandle {
@@ -236,6 +245,9 @@ export async function startM3Preview(cfg: M3PreviewConfig): Promise<M3PreviewHan
     onProgress,
     ...(cfg.onProblem !== undefined ? { onProblem: cfg.onProblem } : {}),
     ...(timings !== undefined ? { timings } : {}),
+    // The project's voxel worlds, read by range under this play's locator (the worker opens them there, or this page).
+    // Their large plants by tile within reach; the worlds streamed are told to the editor, which forwards their changes.
+    voxels: ((root: string) => ({ root, ports: (streams: (worlds: readonly string[]) => void) => playVoxelPorts(root, new URL(`${cfg.buildRoot ?? '/'}${PREVIEW_VOXEL_WORKER_FILE}`, location.href).href, streams), plants: { tiles: playVoxelPlantTiles(root) }, ...(cfg.onVoxelStreams !== undefined ? { streams: cfg.onVoxelStreams } : {}) }))(new URL(`${cfg.contentRoot}voxels/`, location.href).href),
   });
   if (handle.access === null) {
     handle.dispose();
@@ -253,6 +265,21 @@ interface PreviewM3PageConfig {
   manifestPath: string;
 }
 
+/** The GPU measurement a profile read asks for, started (or stopped) before the read so its answer already says it runs. */
+function askGpu(host: M3PreviewHandle['host'], ask: 'measure' | 'cancel' | undefined): void {
+  if (ask === 'measure') host.measureGpu?.();
+  else if (ask === 'cancel') host.cancelGpuMeasure?.();
+}
+
+/** The diagnostics' GPU parts asked by name: `gpuMeasure` starts a measurement (unless one runs), each answers its state. */
+function gpuParts(host: M3PreviewHandle['host'], sections: readonly string[] | undefined): Record<string, unknown> {
+  const none = { state: 'unavailable', reason: 'this host has no GPU measurement' } as const;
+  const out: Record<string, unknown> = {};
+  if (sections?.includes('gpuMeasure') === true) out['gpuMeasure'] = gpuMeasureDigest(host.measureGpu?.() ?? none);
+  if (sections?.includes('gpu') === true) out['gpu'] = gpuMeasureDigest(host.gpuMeasureState?.() ?? none);
+  return out;
+}
+
 /**
  * The v3 preview page entry (the locator's `game.js` for a v3 play — the same
  * role as the M2 `preview.js`/`preview-bootstrap.ts`): read the page config,
@@ -266,6 +293,20 @@ interface PreviewM3PageConfig {
  *
  * Browser-only; the in-container-verified half is the Node play build.
  */
+/** The page's canvas and HUD root: the game fills the page exactly (fixed canvas, no scrolling, HUD on top). */
+function playSurface(): { canvas: HTMLCanvasElement; container: HTMLDivElement } {
+  const canvas = document.createElement('canvas');
+  canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;display:block;background:#0e1015;';
+  document.documentElement.style.cssText = 'margin:0;height:100%;overflow:hidden;';
+  document.body.style.cssText = 'margin:0;height:100%;overflow:hidden;';
+  document.body.appendChild(canvas);
+  const container = document.createElement('div');
+  container.id = 'tl-hud-root';
+  container.style.cssText = 'position:fixed;top:8px;left:8px;font:12px/1.4 system-ui,sans-serif;color:#9aa4b2;';
+  document.body.appendChild(container);
+  return { canvas, container };
+}
+
 export function bootstrapPreviewM3(): void {
   // The page's start timings, from its time origin (the bundle's download and evaluation first).
   const timings = createStartTimings();
@@ -282,16 +323,7 @@ export function bootstrapPreviewM3(): void {
     return;
   }
   const playId = cfg.playSessionId;
-  const canvas = document.createElement('canvas');
-  // The game fills the page exactly: fixed canvas, no scrolling, HUD on top.
-  canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;display:block;background:#0e1015;';
-  document.documentElement.style.cssText = 'margin:0;height:100%;overflow:hidden;';
-  document.body.style.cssText = 'margin:0;height:100%;overflow:hidden;';
-  document.body.appendChild(canvas);
-  const container = document.createElement('div');
-  container.id = 'tl-hud-root';
-  container.style.cssText = 'position:fixed;top:8px;left:8px;font:12px/1.4 system-ui,sans-serif;color:#9aa4b2;';
-  document.body.appendChild(container);
+  const { canvas, container } = playSurface();
 
   let trustedSource: unknown = null;
   const bridge = new Bridge({
@@ -309,14 +341,16 @@ export function bootstrapPreviewM3(): void {
   // dispose cancels its in-flight model loads — L9).
   let generation = 0;
   let handle: M3PreviewHandle | null = null;
+  /** Voxel changes the editor forwards: to the running page, kept while one starts. */
+  const voxelFeed = new PlayVoxelFeed();
   /** The running play's handle (read where a parameter shadows it: a wait ends when the play went). */
   const current = (): M3PreviewHandle | null => handle;
   let expectedBuildId = '';
-  const disposePlay = (): void => {
-    if (handle !== null) {
-      handle.dispose();
-      handle = null;
-    }
+  const disposePlay = (): Promise<void> => {
+    const h = handle;
+    handle = null;
+    voxelFeed.starting();
+    return h?.disposeAndWait() ?? Promise.resolve();
   };
 
   // The handshake records the expected build (the bridge records the nonce,
@@ -339,9 +373,10 @@ export function bootstrapPreviewM3(): void {
     if (snapshot === undefined) return;
     timings.end('snapshot');
     const gen = ++generation;
+    voxelFeed.starting();
     // A re-snapshot for the same play disposes the previous composition first
     // (the single active composition).
-    disposePlay();
+    void disposePlay();
     void startM3Preview({
       contentRoot,
       cacheRoot,
@@ -357,6 +392,7 @@ export function bootstrapPreviewM3(): void {
       onProblem: (code, message) => {
         if (gen === generation) bridge.sendProblem(playId, code, message);
       },
+      onVoxelStreams: (worlds) => void (gen === generation && bridge.sendVoxelStreams(playId, worlds)),
     })
       .then((h) => {
         if (gen !== generation) {
@@ -366,6 +402,7 @@ export function bootstrapPreviewM3(): void {
           return;
         }
         handle = h;
+        voxelFeed.ready(h);
         // Truthful ready: the composition is mounted AND the models have
         // settled. The real identity tuple:
         // verified snapshotId, snapshot revision, manifest buildId,
@@ -397,6 +434,19 @@ export function bootstrapPreviewM3(): void {
     void h.access.debugRequest({ behaviorId: body.behaviorId, breakpoints: body.breakpoints, ...(body.entityId !== undefined ? { entityId: body.entityId } : {}), ...(body.command !== undefined ? { command: body.command } : {}) }).then((result) => {
       bridge.sendDebugResult(playId, body.relayId, result === null ? notReady : { ok: true, result: result as never });
     });
+  });
+
+  // The editor's profiler panel: the page's frame profile since its last read, and what its capture header names.
+  bridge.on('tl.profile.request', (m) => {
+    const body = m as { relayId: string; after?: { page: number; sim: number; spikes: number }; gpu?: 'measure' | 'cancel' };
+    const h = handle;
+    if (h !== null) askGpu(h.host, body.gpu);
+    const report = h?.host.profile?.(body.after);
+    if (h === null || report === undefined) {
+      bridge.sendProfileResult(playId, body.relayId, notReady);
+      return;
+    }
+    bridge.sendProfileResult(playId, body.relayId, { ok: true, result: profileAnswer(report, h.identity.buildId, rendererOf(h.adapter)) });
   });
 
   bridge.on('tl.input.request', (m) => {
@@ -431,10 +481,7 @@ export function bootstrapPreviewM3(): void {
     const adapter = current.adapter;
     const capture = adapter === null ? null : (w: number) => adapter.captureScreenshot(w);
     // The game's UI and overlays over the frame, as the player sees it (unless asked for the frame alone).
-    const answered =
-      body.ui === false
-        ? answerScreenshotWhenDrawn(capture, body.maxWidth ?? 1024, body.answerWithinMs ?? 0, () => handle === current)
-        : answerScreenshotWithOverlay(capture, (frame) => current.withOverlay(frame), body.maxWidth ?? 1024, body.answerWithinMs ?? 0, () => handle === current);
+    const answered = answerScreenshotRequest(body, capture, (frame) => current.withOverlay(frame), () => handle === current);
     void answered.then((answer) => bridge.sendScreenshotResult(playId, body.relayId, answer));
   });
 
@@ -481,6 +528,10 @@ export function bootstrapPreviewM3(): void {
           frameTimes: h.host.frameStats?.() ?? null,
           // Where the project saves go, whether the browser keeps them under disk pressure (asked at the first save), usage and quota.
           saves: savesStorageOf(h.host.projectSaves ?? null),
+          // The frame profile's digest, only when asked by name (the read makes the profile's frames into objects).
+          ...(body.sections?.includes('profile') === true && h.host.profile !== undefined ? { profile: profileDigest(h.host.profile()) } : {}),
+          // The GPU measurement: started only by `gpuMeasure` (it runs a minute or two and loads the GPU), read by `gpu` or `gpuMeasure`.
+          ...gpuParts(h.host, body.sections),
         }, body.sections)),
       });
     });
@@ -638,12 +689,13 @@ export function bootstrapPreviewM3(): void {
     });
   };
 
+  let stopping: Promise<void> | null = null; // `tl.stopped` once the simulation worker is gone: the editor removes this page then
   bridge.on('tl.play.stop', () => {
     generation += 1; // fence any in-flight composition
-    disposePlay();
-    bridge.sendStopped(playId);
+    stopping ??= disposePlay().then(() => bridge.sendStopped(playId), () => bridge.sendStopped(playId));
   });
   bridge.on('tl.ping', () => bridge.sendPong());
+  bridge.on('tl.voxels.changed', (m) => voxelFeed.changed((m as { change: PlayVoxelChange }).change));
 
   window.addEventListener('message', (ev: MessageEvent) => {
     bridge.handleMessage({ origin: ev.origin, source: ev.source, data: ev.data });

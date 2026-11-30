@@ -1,6 +1,6 @@
 /**
  * Adaptive probe placement (probe-bricks.ts, probe-geometry.ts) from real
- * scene data — a `BlockGrid` and its surface cache charts, a
+ * scene data — a grid of cells with its faces marked as planes, a
  * `TerrainField`, a model's distance-field bricks — and its lookups against
  * brute force:
  *
@@ -15,32 +15,41 @@
  * - terrain probes follow the eye within the surface cache's rings.
  */
 import { describe, expect, it } from 'vitest';
-import { BlockGrid, TerrainField, buildDistanceBrickSet, placeProbeGrids, probeCount, type BlockType, type TerrainComponent, type TerrainTile } from '@thirdlight/project-model';
+import { buildDistanceBrickSet, placeProbeGrids, probeCount } from '@thirdlight/project-model';
 
 import { NO_BRICK, PROBE_BRICK_SIDE, PROBE_PLACED_DROPPED, PROBE_PLACED_MOVED, PROBE_PLACED_VALID, ProbeMarks, brickMapAt, brickSide, latticeKey, levelSpacing, placeProbeBricks, type PlacedBricks, type ProbeSolid } from './probe-bricks';
-import { blockTileMarks, insideDistanceBricks, probeSolid, terrainMarks, terrainProbeWindow } from './probe-geometry';
+import { insideDistanceBricks, probeSolid } from './probe-geometry';
 import { EMPTY_PROBE_INDEX, PROBE_INDEX_WIDTH, probeRowAt, withBrickMap } from './probe-index';
-import { blockChunkCharts } from './surface-cache-blocks';
 import { LiveProbes, PROBE_FLOATS, PROBE_UPDATES_AT, liveProbeWeight, probesIrradianceAt, shIrradiance } from './surface-probes';
-import { opaqueByBlockTypes } from './tracer-sources';
+import { CellGrid } from './trace-cells-fixture';
 import { SurfaceCacheHost } from './surface-cache-host';
 
 type V3 = [number, number, number];
 const SPACING = 2;
-const OPAQUE = opaqueByBlockTypes([{ blockId: 'rock', shape: 'full' } as BlockType]);
 
-/** A 96 m block ground 6 cells deep (its top at y 0) with a walled 8 m yard at one corner of the middle (and a solid 8 m cube), as the surface cache charts it. */
-function town(cube = false): { grid: BlockGrid; marks: () => ProbeMarks; solid: ProbeSolid } {
-  const grid = new BlockGrid({ cellSize: [1, 1, 1], bounds: { min: [-48, -6, -48], max: [48, 6, 48] } });
+/** A 96 m ground of 1 m cells 6 deep (its top at y 0) with a walled 8 m yard at one corner of the middle (and a solid 8 m cube): each open face marked as a plane, solid where a cell is. */
+function town(cube = false): { grid: CellGrid; marks: () => ProbeMarks; solid: ProbeSolid } {
+  const grid = new CellGrid({ cellSize: [1, 1, 1], bounds: { min: [-48, -6, -48], max: [48, 6, 48] } });
   for (let z = -48; z < 48; z += 1) for (let x = -48; x < 48; x += 1) for (let y = -6; y < 0; y += 1) grid.set(x, y, z, { block: 'rock' });
   for (let y = 0; y < 4; y += 1) for (let k = 0; k < 8; k += 1) for (const [x, z] of [[k, 0], [k, 7], [0, k], [7, k]] as const) grid.set(x, y, z, { block: 'rock' });
   if (cube) for (let z = 18; z < 26; z += 1) for (let x = 18; x < 26; x += 1) for (let y = 0; y < 6; y += 1) grid.set(x, y, z, { block: 'rock' });
   const marks = (): ProbeMarks => {
     const m = new ProbeMarks(SPACING);
-    for (let cz = -3; cz < 3; cz += 1) for (let cx = -3; cx < 3; cx += 1) blockTileMarks({ grid, origin: [0, 0, 0], made: blockChunkCharts(grid, OPAQUE, cx, cz) }, m);
+    grid.forEach((x, y, z) => {
+      for (let axis = 0; axis < 3; axis += 1) for (const facing of [-1, 1]) {
+        const n = [x, y, z];
+        n[axis]! += facing;
+        if (grid.has(n[0]!, n[1]!, n[2]!)) continue;
+        const min = [x, y, z];
+        const max = [x + 1, y + 1, z + 1];
+        const at = facing > 0 ? max[axis]! : min[axis]!;
+        min[axis] = max[axis] = at;
+        m.plane(min, max, axis, facing, at);
+      }
+    });
     return m.finish();
   };
-  return { grid, marks, solid: probeSolid({ layers: [{ grid, origin: [0, 0, 0], opaque: OPAQUE }] }, brickSide(SPACING, 0)) };
+  return { grid, marks, solid: { solid: (p) => grid.has(Math.floor(p[0]!), Math.floor(p[1]!), Math.floor(p[2]!)) } };
 }
 
 /** The finest placed brick holding `p` (half-open boxes), by a search over all of them. */
@@ -88,13 +97,13 @@ describe('probes: adaptive placement', () => {
     expect(placed.keys.length).toBeLessThan(placed.bricks.length * PROBE_BRICK_SIDE ** 3 * 0.6);
   });
 
-  it('validity: a probe inside blocks is dropped (moved out of a wall it would carry one side\'s light to the other), as the grid says', () => {
+  it('validity: a probe inside solid cells is dropped (moved out of a wall it would carry one side\'s light to the other), as the grid says', () => {
     const { grid, marks, solid } = town(true);
     const placed = placeProbeBricks(marks(), solid);
     const opaqueAt = (p: readonly number[]): boolean => {
       const c = p.map((v) => Math.floor(v));
       if (c[0]! < -48 || c[0]! >= 48 || c[1]! < -6 || c[1]! >= 6 || c[2]! < -48 || c[2]! >= 48) return false;
-      return grid.get(c[0]!, c[1]!, c[2]!)?.block === 'rock';
+      return grid.has(c[0]!, c[1]!, c[2]!);
     };
     let dropped = 0;
     for (let i = 0; i < placed.keys.length; i += 1) {
@@ -151,7 +160,7 @@ describe('probes: adaptive placement', () => {
     const { marks, solid } = town();
     const placed = placeProbeBricks(marks(), solid);
     const live = new LiveProbes(SPACING, 0.5);
-    live.place({ key: 'town', geometry: () => ({ marks: marks(), solid }) }, null);
+    live.place({ key: 'town', geometry: () => ({ marks: marks(), solid }) });
     const map = live.map;
     // The map's ids are the live grids' (after the rooms' grids, none here): brick i is grid i.
     const index = withBrickMap(EMPTY_PROBE_INDEX, map);
@@ -185,7 +194,7 @@ describe('probes: adaptive placement', () => {
   it("the live probes' irradiance at a point is the trilinear blend of the finest brick's probes there, by their weights", () => {
     const { marks, solid } = town();
     const live = new LiveProbes(SPACING, 0.5);
-    live.place({ key: 'town', geometry: () => ({ marks: marks(), solid }) }, null);
+    live.place({ key: 'town', geometry: () => ({ marks: marks(), solid }) });
     const placed = placeProbeBricks(marks(), solid);
     // Random light on every lit probe, some never updated (no weight).
     for (let i = 0; i < live.count; i += 1) {
@@ -218,60 +227,17 @@ describe('probes: adaptive placement', () => {
     }
   });
 
-  it('terrain: bricks over the ground near the eye within the surface cache rings, none beyond, none under it; they follow the eye', () => {
-    const n = 65;
-    const comp = { tileSamples: n, spacing: 2, heightRange: [-32, 32], tiles: [0, 1, 2].flatMap((z) => [0, 1, 2].map((x) => ({ x, z }))) } as unknown as TerrainComponent;
-    const tiles = new Map<string, TerrainTile>();
-    const h = (x: number, z: number): number => 6 * Math.sin(x / 23) * Math.cos(z / 31);
-    for (let tz = 0; tz < 3; tz += 1) for (let tx = 0; tx < 3; tx += 1) {
-      const heights = new Uint16Array(n * n);
-      for (let z = 0; z < n; z += 1) for (let x = 0; x < n; x += 1) heights[z * n + x] = Math.round(((h(-192 + (tx * (n - 1) + x) * 2, -192 + (tz * (n - 1) + z) * 2) + 32) / 64) * 65535);
-      tiles.set(`${tx},${tz}`, { samples: n, heights, weights: null, holes: null, paint: null });
-    }
-    const field = new TerrainField(comp, [-192, 0, -192], tiles);
-    const placeAt = (eye: V3): PlacedBricks => {
-      const marks = new ProbeMarks(SPACING);
-      terrainMarks(field, [eye[0], eye[2]], brickSide(SPACING, 1), marks);
-      return placeProbeBricks(marks.finish(), probeSolid({ terrains: [field] }, brickSide(SPACING, 0)));
-    };
-    const placed = placeAt([0, 4, 0]);
-    const ground = (x: number, z: number): number => field.heightAt(x, z)!;
-    expect(levelAt(placed, [5, ground(5, 5) + 1, 5])).toBe(1);
-    expect(levelAt(placed, [-70, ground(-70, 60) + 1, 60])).toBe(2);
-    const [, , far] = terrainProbeWindow(1, [0, 0], brickSide(SPACING, 1));
-    expect(levelAt(placed, [far + brickSide(SPACING, 2) + 1, ground(150, 0), 0])).toBe(-1);
-    // Lit probes stand above the ground: those just under it were moved up onto it (a tenth of their spacing over it), the others dropped.
-    let moved = 0;
-    for (let i = 0; i < placed.keys.length; i += 1) {
-      const pt = placed.points.subarray(i * 3, i * 3 + 3);
-      const o = placed.origins.subarray(i * 3, i * 3 + 3);
-      const g = field.heightAt(pt[0]!, pt[2]!)!;
-      const s = levelSpacing(SPACING, placed.levels[i]!);
-      if (placed.states[i] === PROBE_PLACED_MOVED) {
-        moved += 1;
-        expect(o[1]!).toBeCloseTo(g + 0.1 * s, 3);
-        expect(g + 0.1 * s - pt[1]!).toBeLessThanOrEqual(0.55 * s + 1e-6);
-      } else if (placed.states[i] === PROBE_PLACED_DROPPED) expect(g + 0.1 * s - pt[1]!).toBeGreaterThan(0.55 * s - 1e-6);
-      else expect(pt[1]!).toBeGreaterThanOrEqual(g);
-    }
-    expect(moved).toBeGreaterThan(0);
-    // 100 m on, the fine bricks went with the eye.
-    const on = placeAt([100, 4, 0]);
-    expect(levelAt(on, [105, ground(105, 5) + 1, 5])).toBe(1);
-    expect(levelAt(on, [5, ground(5, 5) + 1, 5])).toBe(2);
-  });
-
   it('a placement in steps keeps the probes as they were until its last step, then is the one made at once; the probes go on updating meanwhile', () => {
     const { marks, solid } = town(true);
     const at = new LiveProbes(SPACING, 0.5);
-    at.place({ key: 'town', geometry: () => ({ marks: marks(), solid }) }, null);
+    at.place({ key: 'town', geometry: () => ({ marks: marks(), solid }) });
     const live = new LiveProbes(SPACING, 0.5);
-    live.place({ key: 'yard', geometry: () => ({ marks: town().marks(), solid: town().solid }) }, null);
+    live.place({ key: 'yard', geometry: () => ({ marks: town().marks(), solid: town().solid }) });
     const before = { layout: live.layout, grids: live.grids.map((g) => g.key) };
     // A kept probe's light changes while the placement is being made: the placement carries the newer light.
     const kept = live.grids.findIndex((g) => at.grids.some((h) => h.key === g.key));
     const probe = live.lattice[live.grids[kept]!.at]!;
-    const steps = live.placeSteps({ key: 'town', geometry: () => ({ marks: marks(), solid }) }, null);
+    const steps = live.placeSteps({ key: 'town', geometry: () => ({ marks: marks(), solid }) });
     let n = 0;
     let r = steps.next();
     for (; r.done !== true; r = steps.next()) {
@@ -292,42 +258,4 @@ describe('probes: adaptive placement', () => {
     expect(live.state[moved * PROBE_FLOATS]).toBe(0.5);
   });
 
-  it('on the page: a changed surface is placed once it is made again (never without it), and the probes are not settled while a placement waits', async () => {
-    const hostOver = (grid: BlockGrid, gens: Map<string, number>): SurfaceCacheHost =>
-      new SurfaceCacheHost({ layers: () => [{ id: 'town', origin: [0, 0, 0], grid, version: 1, chunks: [...gens], opaque: OPAQUE }], terrains: () => [], architecture: () => [], models: () => [], bricks: () => null }, 64 * 1024 * 1024);
-    const gens = new Map<string, number>();
-    for (let cz = -3; cz < 3; cz += 1) for (let cx = -3; cx < 3; cx += 1) gens.set(`${cx},${cz}`, 1);
-    const { grid } = town();
-    const host = hostOver(grid, gens);
-    // Frame times from now on (the host makes tiles within a time share from the frame's start).
-    let now = performance.now();
-    const eye = [4, 2, 4];
-    const frames = async (n: number, each: (settled: boolean) => void = () => {}): Promise<void> => {
-      for (let f = 0; f < n; f += 1) {
-        host.update(eye, (now += 16));
-        await Promise.resolve();
-        each(host.diagnostics().probes.settled);
-      }
-    };
-    await frames(200);
-    const before = host.probes.layout;
-    expect(host.probes.grids.length).toBeGreaterThan(0);
-    // A wall of the yard dug through: its chunk is made again a frame later; the probes are placed once, over it.
-    for (let y = 0; y < 4; y += 1) grid.set(3, y, 0, null);
-    gens.set('0,0', 2);
-    let waited = 0;
-    await frames(200, (settled) => {
-      if (host.probes.layout === before && !settled) waited += 1;
-    });
-    expect(host.probes.layout).toBe(before + 1);
-    expect(waited).toBeGreaterThan(0);
-    // The same bricks as a page that loaded the dug scene.
-    const fresh = hostOver(grid, gens);
-    for (let f = 0; f < 200; f += 1) {
-      fresh.update(eye, (now += 16));
-      await Promise.resolve();
-    }
-    const keys = (h: SurfaceCacheHost): string[] => h.probes.grids.map((g) => g.key).sort();
-    expect(keys(host)).toEqual(keys(fresh));
-  });
 });

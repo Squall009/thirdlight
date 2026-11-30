@@ -1,0 +1,17 @@
+{
+  "tlresource": 1,
+  "kind": "graph",
+  "id": "fixture-furnishing",
+  "data": {
+    "graphId": "fixture-furnishing",
+    "kind": "furnishing-set",
+    "name": "Fixture furnishing",
+    "graph": {
+      "nodes": [
+        {"id":"furnishing","type":"furnishing","position":[0,0],"data":{"doorClearance":1}},
+        {"id":"lamp","type":"light","position":[0,0],"data":{"height":2}}
+      ],
+      "edges": []
+    }
+  }
+}

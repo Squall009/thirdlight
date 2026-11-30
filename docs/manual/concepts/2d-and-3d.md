@@ -58,11 +58,10 @@ plane:
 - a **cylinder** is the 3D form of a circle.
 
 Sphere, capsule, box, convex hull and mesh colliders work on and off a
-plane. Terrain, block layers, scatter, splines and generated architecture
-collide everywhere: a plane-locked character walks on the same collision
+plane. Voxel worlds and spline meshes and pieces collide everywhere: a plane-locked character walks on the same collision
 as a free one. Details: [Physics](../features/physics.md#one-3d-backend-planes).
 
-**One-way** colliders (`oneWay: true`) and one-way block types hold only
+**One-way** colliders (`oneWay: true`) hold only
 from the side their local +Y faces: the player jumps up through them, lands
 on top, and down + jump drops through. They work on a plane and in free 3D
 alike (a one-way floor in a 3D level; turned, a one-way wall).
@@ -88,8 +87,8 @@ default plane, else Z at 0. See
 
 ## Bodies outside the loaded world
 
-With world streaming, collision is loaded only round the camera, its target
-and the players. A body over ground whose collision is not loaded is
+A voxel world's collision is loaded only round the camera, its target and
+the players. A body over ground whose collision is not loaded is
 **suspended** (no gravity, movement or contacts, its state kept) and resumes
 in the step that collision arrives, on a plane or free. See
 [Physics](../features/physics.md#bodies-outside-the-loaded-world).
@@ -117,7 +116,8 @@ in the step that collision arrives, on a plane or free. See
 The **2D starter** (Projects page) is a side-view level: a scene with a
 default plane, Z at 0, its character on the arcade profile. The **3D
 starter** is a free 3D scene: the character with a follow / orbit camera,
-a ground block layer on the Basic Kit, a small terrain, a sun and a sky.
+a small square of voxel ground growing the Basic Kit's meadow, a sun and a
+sky.
 Either can gain the other's kind of play: give a 3D scene a side-on stretch
 with `setPlane`, or free a side-view character for a 3D room.
 

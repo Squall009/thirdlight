@@ -3,7 +3,7 @@
  * centre (Scene and Game views, the stage that takes asset and material
  * drops), the bottom dock, the one Inspector (on the right dock or beside the
  * editor window), edit modes, tool windows, Project Settings, the status bar
- * and the dialogs; and the hosts the kit editor and the edit modes read.
+ * and the dialogs; and the hosts the edit modes read.
  * Plain render functions over the editor's model (no hooks of their own), so
  * the page's element tree is the editor app's own.
  *
@@ -25,11 +25,8 @@ import { CentreTabs, EditorWindow } from '../workspace/EditorWindow';
 import { ProjectSettingsWindow } from '../settings/ProjectSettingsWindow';
 import { ProjectFilePicker } from '../ProjectFilePicker';
 import { workspaceHostOf } from '../workspace/workspace-host';
-import { presetSlidersHost } from '../architecture/PresetSliders';
 import { EditModeShell } from '../editmode/EditModeShell';
 import { editModeFor, editModeVia, isSceneMode, type EditModeHost } from '../editmode/modes';
-import type { BlockModeHost } from '../blocks/block-host';
-import type { KitDocumentHost } from '../kit/KitDocument';
 import { SceneToolWindows } from '../tools/SceneToolWindows';
 import { EditorDialogs } from './EditorDialogs';
 import { editorMenus, hierarchyContextMenu } from './menus';
@@ -40,86 +37,30 @@ import { onPrefabStage } from './usePrefabStage';
 import type { BottomTab } from './dock-tabs';
 import type { EditorModel } from './useEditorModel';
 import { waitFor } from '../wait-for';
-
-/** The kit editor's host (its tab and the Inspector beside it share its state). */
-function makeKitHost(m: EditorModel): KitDocumentHost {
-  const { kitEditor, content, materials, blocks, tileThumbnails, openDocument, clientRef } = m;
-  return {
-    editor: kitEditor,
-    kits: content.kits,
-    materials,
-    graphs: content.graphs,
-    blockTypes: blocks.blockTypes,
-    thumbnails: tileThumbnails,
-    onOpen: (kind, id) => openDocument(kind, id),
-    docs: async (topic) => clientRef.current?.docsText(topic) ?? { ok: false, error: { message: 'not connected' } },
-  };
-}
-
-/**
- * The block editor's host; with `via` (a grouped action's scope) its commands and model publishes are that
- * action's own, so the action's steps are grouped and nothing else sent meanwhile joins them.
- */
-function makeBlockModeHost(m: EditorModel, via?: SessionClient): BlockModeHost {
-  const { blocks, content, materials, docCmds, viewportRef, prefabSummaries, sceneEditing, setNotice, blockHandlersRef, clientRef, openDocument, reportFailure } = m;
-  return {
-    editor: blocks.blockEditor,
-    rows: blocks.blockRows,
-    types: blocks.blockTypes,
-    fields: blocks.cellFields,
-    stamps: blocks.blockStamps,
-    kits: content.kits,
-    graphs: content.graphs,
-    presets: presetSlidersHost(content.graphs, materials, (graphId, ops) => docCmds.sendGraphEdit({ kind: 'graph', id: graphId }, ops), (p) => void viewportRef.current?.previewArchitecture(p)),
-    prefabs: prefabSummaries,
-    setLayer: blocks.setEditedLayer,
-    run: (what, op, args) => blocks.blockRun(what, op, args, via),
-    // A scope's own `grouped` joins its action.
-    grouped: (action) => {
-      const c = via ?? clientRef.current;
-      return c !== null ? c.grouped((g) => action(makeBlockModeHost(m, g))) : action(makeBlockModeHost(m));
-    },
-    edit: (what, entityId, edits) => blocks.blockEdit(what, entityId, edits, via),
-    changeLayer: (what, entityId, change) => blocks.changeLayer(what, entityId, change, via),
-    setFlag: (id, flag, value) => void sceneEditing.setFlag(id, flag, value),
-    notice: setNotice,
-    handlers: blockHandlersRef,
-    importModel: async (file) => {
-      const c = via ?? clientRef.current;
-      if (c === null) return null;
-      if (!/\.glb$/i.test(file.name)) {
-        setNotice(`${file.name}: a block look is a GLB file (export glTF binary from the modelling tool).`);
-        return null;
-      }
-      const id = await publishFileAsset(c, new Uint8Array(await file.arrayBuffer()), file.name.replace(/\.[^.]+$/, ''), file.name, 'model');
-      if (typeof id === 'string') return id;
-      setNotice(id.message);
-      return null;
-    },
-    openKit: (kitId) => openDocument('kit', kitId),
-    clientRef: via === undefined ? clientRef : { current: via },
-    viewportRef,
-    reportFailure,
-  };
-}
+import { WorldMapPanel } from '../map/WorldMapPanel';
 
 /** What the edit modes read from the app. */
 function makeEditModeHost(m: EditorModel): Omit<EditModeHost, 'prefab'> {
-  const { terrainTools, vertexPaint, decalTools, decalAtlas, entities, activeScene, hierarchyFlags, blocks, tileThumbnails, materials, newMaterialId, openDocument, clientRef } = m;
+  const { paletteRun, vertexPaint, decalTools, decalAtlas, entities, activeScene, hierarchyFlags, tileThumbnails, materials, newMaterialId, openDocument, clientRef, structureTools, voxelBrush, viewportRef, editMode, setSelection } = m;
   return {
-    terrain: terrainTools,
+    structure: structureTools,
+    voxelBrush,
+    frameBox: (box) => viewportRef.current?.frameBox(box),
+    handOver: (entityId) => {
+      // Leaving puts back the selection from before the mode; the object made is selected after it.
+      editMode.leave();
+      setSelection({ ids: [entityId], primary: entityId });
+    },
     paint: vertexPaint,
     decals: decalTools,
     decalAtlas,
-    blocks: makeBlockModeHost(m),
     entities,
     scene: activeScene === null ? null : { sceneId: activeScene.sceneId, name: activeScene.name },
     flags: (id) => hierarchyFlags.get(id),
-    blockLayers: blocks.blockRows,
     palette: {
       thumbnails: tileThumbnails,
       materials,
-      run: terrainTools.terrainRun,
+      run: paletteRun,
       newMaterialId,
       openMaterial: (id) => openDocument('material', id),
       heightInAlpha: (ids) => clientRef.current?.heightInAlpha(ids) ?? Promise.resolve(null),
@@ -183,6 +124,7 @@ function renderSceneStage(m: EditorModel): JSX.Element {
       }}
     >
       <div ref={viewportHostRef} className="tl-viewport-host" />
+      {centerTab === 'scene' && <WorldMapPanel map={m.worldMap} />}
       {centerTab === 'game' && !playing && (
         <div className="tl-app__game-empty">Press ▶ play to run the game here.</div>
       )}
@@ -242,7 +184,7 @@ function renderSceneStage(m: EditorModel): JSX.Element {
 
 /** The editor's shell for a project (`projectId`: the page's project). */
 export function renderEditorShell(m: EditorModel, projectId: string): JSX.Element {
-  const { animatorTools, assetActions, assetSummary, assets, bake, blocks, bottomTab, centerTab, cfg, clientRef, closeSettings, closedScenes, content, cue, dialogs, docCmds, docState, dropAsset, editMode, effectPreview, entities, entityEditing, fieldContext, fileCheck, filePicker, gizmoMode, gizmos, groupUsage, hierarchyFlags, iconTable, inspect, inspectedItem, instanceBrush, instanceChunks, items, kitEditor, layerUsage, lightingMode, loadTextureRef, modelFilesRef, modes, move, notice, noticeTone, occlusionView, openDocument, play, playMode, playSession, playing, prefab, previewTextureRef, problems, projectSearch, projectSettings, registry, rename, reportFailure, resync, saveSchema, sceneAction, sceneEditing, sceneHeaders, sceneRenderer, sceneView, scripting, seeThroughPreview, selectedCopy, selectedEntity, selectedId, selection, sessionClient, setBottomTab, setCenterTab, setEffectPreview, setFilePicker, setGizmoMode, setGizmos, setLightingMode, setNotice, setOcclusionView, setProjectSearch, setSeeThroughPreview, setSelectedCopy, setSelectedId, setSelection, setSnapSettingsState, setSnapping, setWindPreview, settings, settingsWindow, showToolWindow, sizes, snapSettings, snapping, splitter, stop, structureKey, tagUsage, terrainTools, tileThumbnails, toolWindows, ui, uiPreviewAssets, viewFailures, viewportRef, windPreview, windowOpen, workareaRef, workspace, workspaceDispatch } = m;
+  const { animatorTools, assetActions, assetSummary, assets, bake, bottomTab, centerTab, cfg, clientRef, closeSettings, closedScenes, content, cue, dialogs, docCmds, docState, dropAsset, editMode, effectPreview, entities, entityEditing, fieldContext, fileCheck, filePicker, gizmoMode, gizmos, groupUsage, hierarchyFlags, iconTable, inspect, inspectedItem, instanceBrush, instanceChunks, items, layerUsage, lightingMode, loadTextureRef, modelFilesRef, modes, move, notice, noticeTone, occlusionView, openDocument, play, playMode, playSession, playing, prefab, previewTextureRef, problems, projectSearch, projectSettings, registry, rename, reportFailure, resync, saveSchema, sceneAction, sceneEditing, sceneHeaders, sceneRenderer, sceneView, scripting, seeThroughPreview, selectedCopy, selectedEntity, selectedId, selection, sessionClient, setBottomTab, setCenterTab, setEffectPreview, setFilePicker, setGizmoMode, setGizmos, setLightingMode, setNotice, setOcclusionView, setProjectSearch, setSeeThroughPreview, setSelectedCopy, setSelectedId, setSelection, setSnapSettingsState, setSnapping, setWindPreview, settings, settingsWindow, showToolWindow, sizes, snapSettings, snapping, splitter, stop, structureKey, tagUsage, tileThumbnails, toolWindows, ui, uiPreviewAssets, viewFailures, viewportRef, windPreview, windowOpen, workareaRef, workspace, workspaceDispatch } = m;
   const selected = selectedEntity;
   /** The components the selection carries (the Component menu's add/remove state). */
   const selectedComponents = new Set<string>(selected === null ? [] : Object.keys(selected.components));
@@ -251,7 +193,6 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
   const selectedVia = editModeVia(selected, entities);
   // The game block's pickers name objects in any scene.
   const { sceneId: _selectedScene, ...gameFieldContext } = fieldContext;
-  const kitHost = makeKitHost(m);
   const workspaceHost = workspaceHostOf({
     clientRef,
     modelFilesRef,
@@ -273,7 +214,6 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
     workspaceDispatch,
     sceneView,
     items,
-    kit: kitHost,
   });
 
   const menus = editorMenus({
@@ -296,6 +236,8 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
     occlusionView,
     setOcclusionView,
     sceneLighting: bake.sceneLighting,
+    worldMap: m.worldMap,
+    voxelViews: m.voxelViews,
     setSceneLighting: bake.setSceneLighting,
     workspace,
     workspaceDispatch,
@@ -315,8 +257,7 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
     showToolWindow,
     openDecals: () => void editMode.open('decals'),
     createPrefabFromSelection: () => void prefab.createPrefabFromSelection(),
-    createBlockLayer: () => void blocks.createBlockLayer(),
-    createTerrain: () => void terrainTools.createTerrain(),
+    createStructure: () => m.structureTools.startCreate(),
     resync,
     scene: sceneEditing,
     entity: entityEditing,
@@ -337,7 +278,6 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
       animator={animatorTools}
       entity={entityEditing}
       scene={sceneEditing}
-      blocks={blocks}
       play={playSession}
       entities={entities}
       selected={selected}
@@ -362,16 +302,16 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
       prefab={prefab}
       openPrefab={(prefabId) => void m.openPrefab(prefabId)}
       tileThumbnails={tileThumbnails}
-      kit={kitEditor}
       select={setSelectedId}
       sceneInFront={centerTab === 'scene'}
+      structure={m.structureTools}
       editMode={(() => {
         // A prefab's own objects are edited in the prefab editor, which is open.
         if (selected === null || onPrefabStage(selected)) return null;
         // A prefab's copy opens its prefab from the copy's header in the Inspector.
         const own = selectedEditMode === undefined ? null : { label: selectedEditMode.action, enter: () => void editMode.enter(selected.id), ...(!isSceneMode(selectedEditMode) && selectedEditMode.inspectorSkips !== undefined ? { skips: selectedEditMode.inspectorSkips } : {}) };
         if (selectedVia === undefined) return own;
-        // The editor of the object it belongs to first (the rooms' block editor); its own (vertex paint) beside it.
+        // The editor of the object it belongs to first (another mode's); its own (vertex paint) beside it.
         const via = { label: selectedVia.label, enter: () => void editMode.enter(selectedVia.entityId, undefined, false, selectedVia.mode), ...(selectedVia.skips !== undefined ? { skips: selectedVia.skips } : {}) };
         return own === null ? via : { ...via, also: { label: own.label, enter: own.enter } };
       })()}

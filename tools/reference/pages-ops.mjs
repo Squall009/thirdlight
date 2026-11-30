@@ -1,20 +1,58 @@
 /**
  * Reference pages for the command ops: every op the validator accepts
- * (`MUTATION_OPS`), its request arguments as the validator's per-op union
+ * (`MUTATION_OPS`) and the voxel world ops (`VOXEL_WORLD_OPS`), its request arguments as the validator's per-op union
  * types them (plus the scene a creating op names, which the workspace reads
  * before the validator) and the content block it writes; and the type pages: the
  * declarations those argument shapes and the descriptors' JSON shapes name.
  */
 import { code, fence, page, ref, section, splitPages, table, typeId } from './markdown.mjs';
 
-export function opPages(ops, types, mutationOps, descriptors, envelope, routing) {
+/** What every voxel world op's section says first: where it applies and what differs from a project op. */
+const VOXEL_OP_NOTE =
+  'A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` ' +
+  '(its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world\'s revision (a stale one is refused with `revision_conflict`), ' +
+  'and the project\'s one `undo` / `redo` take it back and apply it again in order with the scene edits. ' +
+  'It answers the world\'s new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; ' +
+  'the connected editor gets the same as a `voxelsChanged` event.';
+/** What every structure op's section says first. */
+const STRUCTURE_OP_NOTE =
+  'A structure op: it rides the same command route and envelope (`expectedRevision` the project\'s) and the backend runs it as a project command on ' +
+  'structure objects (`voxelStructure`), writing their voxels with it: the scene edit and the voxel strokes are one undo step. ' +
+  'It answers the project result with `voxels` (each world\'s stroke: cells, kept and absorbed overrides, misfits).';
+/** What a retired system's op says first (block layers, terrain and level kits were removed; a project's data is kept). */
+const RETIRED_OP_NOTE =
+  'A retired system\'s op: block layers, heightfield terrain, generated architecture and level kits were removed, and a project that holds their data ' +
+  'keeps it as stored ([Retired level systems](../features/migration.md#retired-level-systems)).';
+/** What each voxel world op adds to the note: its own refusal when there is nothing to do. */
+const VOXEL_OP_REFUSAL = {
+  createVoxelWorld: 'A name whose folder is there already (a world or any folder) is refused with `world_exists`; a flat start whose material is not a terrain voxel material with `material_not_terrain` (`material_not_found` when no material has that id); a name, height or rectangle out of bounds with `invalid_request`. It takes no `expectedRevision` (a new world starts at revision 0). Its undo removes the folder it wrote and is refused with `world_in_use` while the world holds an edit made after it; its redo writes the same bytes. The editor sends it from a voxel world object\'s **New world…** in the Inspector.',
+  editVoxels: 'A stroke that changes no voxel is refused with `no_change`.',
+  writeKitTestScene: 'A scene written over the same scene changes no voxel and is refused with `no_change`.',
+  plantsErase: 'A large plant taken away (the large-plant set\'s overrides, `plants/overrides.json`; its cells leave the prop overlay in the same step): `plant` a generated one\'s candidate key `<dressing>:<species>:<ix>,<iz>` (erased whatever its rules say, until restored) or `+<n>` for an added one (gone). A plant erased already is refused with `no_change`; one the lists do not hold with `plant_not_found`. The editor sends it from the world editor\'s Plants rail (Delete on a picked plant).',
+  plantsMove: 'A large plant stood at `at` (world metres, its foot), turned `yaw` degrees about up, at size `scale`, kept so through every generation of its tile while its candidate stands. A plant moved to where it stands is refused with `no_change`; one the lists do not hold, or erased, with `plant_not_found`. The editor sends it from the Plants rail (a drag of a picked plant\'s foot over the ground, a typed turn or size).',
+  plantsAdd: 'A large plant of species `species` of dressing `dressing` added where the rules put none (named `+<n>` by its place among the added). Every add is a change: a plant more. The editor sends it from the Plants rail\'s Add (a click on the ground).',
+  plantsRestore: 'A generated plant\'s erase or move taken back: it stands as its rules make it (an added plant is erased instead). A plant with no erase or move to take back is refused with `no_change`. The editor sends it from the Plants rail\'s Restore.',
+};
+
+export function opPages(ops, types, opLists, descriptors, envelope, routing) {
   const writes = new Map();
   for (const b of descriptors.content) for (const op of b.ops) writes.set(op, [...(writes.get(op) ?? []), b.key]);
-  const sorted = [...mutationOps].sort((a, b) => a.localeCompare(b));
+  const voxelOps = new Set(opLists.voxel);
+  const structureOps = new Set(opLists.structure ?? []);
+  const retiredEdits = new Set(opLists.retiredEdit ?? []);
+  const retiredRemoves = new Set(opLists.retiredRemove ?? []);
+  const sorted = [...opLists.project, ...opLists.voxel, ...(opLists.structure ?? [])].sort((a, b) => a.localeCompare(b));
 
   const opSection = (op) => {
     const o = ops[op];
     const lines = [];
+    if (voxelOps.has(op)) {
+      if (VOXEL_OP_REFUSAL[op] === undefined) throw new Error(`voxel world op ${op} has no refusal line in the reference`);
+      lines.push(`${VOXEL_OP_NOTE} ${VOXEL_OP_REFUSAL[op]}`, '');
+    }
+    if (structureOps.has(op)) lines.push(`${STRUCTURE_OP_NOTE} Nothing to regenerate is refused with \`no_change\`.`, '');
+    if (retiredEdits.has(op)) lines.push(`${RETIRED_OP_NOTE} It would create or change that data, so it is always refused with \`retired_format\`.`, '');
+    if (retiredRemoves.has(op)) lines.push(`${RETIRED_OP_NOTE} It removes that data, and passes.`, '');
     const w = writes.get(op);
     if (w !== undefined) lines.push(`Writes: ${w.map((k) => ref(`content-${k}`, code(`content.${k}`))).join(', ')}.`, '');
     lines.push('Arguments (`args`):', '');

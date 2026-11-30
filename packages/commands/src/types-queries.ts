@@ -35,12 +35,16 @@ export interface AssetSummary {
   audio?: import('@thirdlight/project-model').AudioSummary;
   /** Model only: `tint` = COLOR_0 multiplies the albedo (absent = shader data). */
   vertexColors?: import('@thirdlight/project-model').StoredVertexColors;
+  /** Model only: the current version's bounds in its own space (metres), as its import recorded them (absent: imported before bounds were recorded). */
+  bounds?: { min: [number, number, number]; max: [number, number, number] };
   /** Model only: the default material mapping of every placement. */
   materials?: Record<string, string>;
   /** Model only: its LOD group settings (absent: the defaults). */
   lod?: import('@thirdlight/project-model').ModelLodSettings;
   /** Model only: what of it counts as an occluder (absent: auto). */
   occluder?: 'occ' | 'none';
+  /** Model only: the voxel materials its stamped cells carry (absent: none chosen; its objects are not stamped yet). */
+  voxelStamp?: import('@thirdlight/project-model').ModelVoxelStamp;
   /** Model only: an animation-only file whose clips play on this model asset's rig. */
   clipsFor?: string;
   /** Model only: the "extract textures" import setting is on. */

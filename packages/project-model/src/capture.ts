@@ -13,7 +13,6 @@
 import { canonicalJsonText, sha256HexOfText } from '@thirdlight/shared';
 import { scatterRuleAssets, type ScatterRule } from './scatter';
 import { splinePieceAssets, type SplineComponent } from './spline';
-import { architectureModelAssets, type ArchitectureComponent } from './architecture';
 import { timelineRefs, type TimelineAsset } from './timelines';
 import { uiAssetRefs, type UiDocument, type UiTheme } from './ui-documents';
 import { dialogueAssetRefs, type DialogueDocument, type DialogueSpeaker } from './dialogue';
@@ -25,12 +24,13 @@ import { environmentPresetTextureRefs, type EnvironmentPreset } from './environm
 import { animatorAssetIds, type AnimatorController } from './animator';
 import { graphAssetRefs, type GraphDocument } from './graph';
 import { MATERIAL_FUNCTION_GRAPH_KIND } from './material-graph-kinds';
-import { FURNISHING_SET_GRAPH_KIND, FURNISHING_SET_KIND } from './arch-plan-kinds';
 import { environmentTextureRefs, materialFunctionsForRuntime, materialTextureRefs, resolveMaterialInstances, type MaterialDef, type SceneEnvironment } from './materials';
 import { effectAssetRefs, type EffectDef } from './effects';
 import type { ModelErrorV2, ModelResultV2 } from './errors';
 import type { CapturedAsset, CapturedContent, ContentCatalog, ImportRecipe, PropertyValue } from './types-v2';
 import type { ContentCatalogV3, SceneV3 } from './types-v3';
+import { dressingModels, namedDressings, type DressingDef } from './dressing';
+import { voxelKitImages, voxelKitMeshes, type VoxelKit } from './voxel-kit';
 
 function tag(errors: readonly ModelErrorV2[], document: 'scene' | 'content'): ModelErrorV2[] {
   return errors.map((e) => ({ ...e, document }));
@@ -121,13 +121,11 @@ export function collectAssetRefsV3(
     // An instance set places one model.
     const instances = (e.components as { instances?: { asset: { assetId: string } } }).instances;
     if (instances) setRef(instances.asset.assetId);
-    // The models scatter rules place on a terrain, a block layer, a model or architecture.
+    // The models scatter rules place on a model (a retired component's rules are not read).
     const scatter = e.components as Record<string, { scatter?: ScatterRule[] } | undefined>;
-    for (const id of scatterRuleAssets(['terrain', 'blockLayer', 'model', 'architecture'].flatMap((k) => scatter[k]?.scatter ?? []))) setRef(id);
+    for (const id of scatterRuleAssets(scatter['model']?.scatter ?? [])) setRef(id);
     // The models a spline repeats along it.
     for (const id of splinePieceAssets((e.components as { spline?: SplineComponent }).spline)) setRef(id);
-    // The kit models generated architecture places.
-    for (const id of architectureModelAssets((e.components as { architecture?: ArchitectureComponent }).architecture)) setRef(id);
     // An audio source's sound.
     const source = (e.components as { audioSource?: { assetId: string } }).audioSource;
     if (source) setRef(source.assetId);
@@ -148,10 +146,6 @@ export function collectAssetRefsV3(
   for (const m of materialDefs) for (const id of materialTextureRefs(m)) setRef(id);
   for (const g of materialFunctionsForRuntime(materialDefs, (content as { graphs?: GraphDocument[] }).graphs ?? [])) {
     for (const r of graphAssetRefs(MATERIAL_FUNCTION_GRAPH_KIND, g.graph)) if (r.asset === 'texture') setRef(r.id);
-  }
-  // The kit models furnishing sets place in buildings.
-  for (const g of (content as { graphs?: GraphDocument[] }).graphs ?? []) {
-    if (g.kind === FURNISHING_SET_KIND) for (const r of graphAssetRefs(FURNISHING_SET_GRAPH_KIND, g.graph)) if (r.asset === 'model') setRef(r.id);
   }
   // The models block types show (prefab looks are captured with the prefabs above).
   for (const t of (content as { blockTypes?: { variants: { model?: { assetId: string } }[] }[] }).blockTypes ?? []) for (const v of t.variants) if (v.model !== undefined) setRef(v.model.assetId);
@@ -181,6 +175,24 @@ export function collectAssetRefsV3(
     for (const g of bake.probes?.grids ?? []) setRef(g.asset);
     for (const id of bake.surface?.files ?? []) setRef(id);
   }
+  // The models voxel kits draw their pieces with (and the images, a crack texture, they draw damage with). A build ships one version of an asset, so a kit mesh's pin (the
+  // version its digest names) holds only for a model nothing else uses: it never moves a scene's, a prefab's or a
+  // bake's reference off the version they ship, and the first mesh naming a model decides for every later one. A
+  // digest no version has ships the current one. A mesh naming an asset the project lacks ships nothing: the kit
+  // check reports it and the fallback kit draws the case.
+  const records = new Map(content.assets.map((a) => [a.assetId, a]));
+  const kitPins = new Map<string, number | null>();
+  for (const kit of (content as { voxelKits?: VoxelKit[] }).voxelKits ?? []) {
+    for (const m of [...voxelKitMeshes(kit), ...voxelKitImages(kit)]) {
+      const record = records.get(m.assetId);
+      if (record !== undefined && !refs.has(m.assetId) && !kitPins.has(m.assetId)) kitPins.set(m.assetId, record.versions.find((v) => v.sourceDigest === m.digest)?.version ?? null);
+    }
+  }
+  for (const [assetId, version] of kitPins) setRef(assetId, version ?? undefined);
+  // The models the species of a dressing place, for the dressings a voxel material names (its own or its chain's):
+  // cover and large alike, so a stored large species ships with its dressing. A model the project lacks ships
+  // nothing and grows nothing.
+  for (const d of namedDressings(content as { materials?: MaterialDef[]; dressings?: DressingDef[] })) for (const id of dressingModels(d)) if (records.has(id)) setRef(id);
   // The textures a model's images were extracted into travel with the model.
   const extracted = new Map(content.assets.map((a) => [a.assetId, (a as { textures?: Record<string, string> }).textures]));
   for (const assetId of [...refs.keys()]) for (const id of Object.values(extracted.get(assetId) ?? {})) setRef(id);

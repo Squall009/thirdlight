@@ -1,32 +1,34 @@
 /**
- * Stored copies drawn by the GPU renderer ground cover draws with: rule
- * scatter's baked copies (trees, rocks) and the instance brush's hand-placed
- * sets. Their places come from the data (a copy texture), not from a hash,
- * but the draw is cover's: one draw per mesh of the model and level, its
- * vertex stage placing each instance from a list of blocks the page writes
- * per frame (`cover-gpu.ts`'s placement hook applies it), choosing the
- * copy's level of detail by its own distance and size and thinning it with
- * distance by its rank. The page does no per-copy work to draw.
+ * Stored copies drawn on the GPU: rule scatter's baked copies (trees, rocks)
+ * and the instance brush's hand-placed sets. One draw per mesh of the model
+ * and level; their places come from the data (a copy texture), not from a
+ * hash.
  *
- * Per frame (when the view or the set changed) the page lists, per draw, the
- * blocks of copies (`copies-prepare.ts`) whose levels it may draw: a block's
- * sphere and its copies' smallest and largest scale bound the levels its
- * copies take, so a block far from every switch point is listed in one
- * level's draw only. Each list holds the blocks the view sees first, then the
- * other candidates (a shadow map needs casters off screen), then, for the
- * most detailed level, every other block (a cached static shadow map draws
- * every copy at that level and is not drawn again as the view moves). Which
- * part a pass draws is chosen right before it (`onBeforeRender`).
+ * - **WebGPU: rows of the culled-instance table.** At its first draw a set
+ *   asks the scene's table (`occlusion-instances.ts`) to take it: its copies
+ *   are then picked in compute every frame (level with hysteresis and a
+ *   cross-fade, thinning, frustum, and the depth pyramid where occlusion
+ *   culling runs; `copy-rows.ts`, `copy-rows-select.ts`) and its draws read
+ *   their lists through indirect draws (`copy-rows-draw.ts`). The page only
+ *   hides the draws no copy can reach now, and picks the blocks' levels of a
+ *   set whose blocks draw one level each.
+ * - **WebGL 2 (no compute): the vertex stage.** Per frame (when the view or
+ *   the set changed) the page lists, per draw, the blocks of copies
+ *   (`copies-prepare.ts`) whose levels it may draw, and the vertex stage
+ *   places each instance, chooses the copy's level by its own distance and
+ *   size (the shared screen-size rule, without hysteresis) and thins it by
+ *   its rank (`cover-gpu.ts`'s placement hook applies it). Each list holds the
+ *   blocks the view sees first, then the other candidates (a shadow map needs
+ *   casters off screen), then, for the most detailed level, every other block
+ *   (a cached static shadow map draws every copy at that level). Which part a
+ *   pass draws is chosen right before it (`onBeforeRender`).
  *
- * Levels switch exactly at their distance (no hysteresis: nothing remembers
- * a copy's last level, and a still view shows no flicker). A rule's
- * `shadowDistance` draws its copies near the eye again into the moving
- * shadow map only (shadow-only draws, culled past the distance).
+ * A rule's `shadowDistance` draws its copies near the eye again into the
+ * moving shadow map only (shadow-only draws, culled past the distance).
  *
- * Every draw of every set shares one vertex stage: what differs per draw
- * (its textures, eye, level, distances) is bound per object, so the sets of
- * a scene build one program per material and vertex layout, as the CPU
- * instance sets did.
+ * Every draw of every set shares one vertex stage per path: what differs per
+ * draw (its textures or rows, eye, level, distances) is bound per object, so
+ * the sets of a scene build one program per material and vertex layout.
  *
  * Copies keep an identity only where something asks for one: a ray picks a
  * copy, an editor writes one (`setCopies`), the diagnostics count them. Those
@@ -35,15 +37,22 @@
 import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
 import { RenderObjectRefreshType } from 'three';
-import { NodeMaterial, type NodeBuilder } from 'three/webgpu';
-import { FOLIAGE_BEND_DEFAULTS, INSTANCE_FLOATS } from '@thirdlight/project-model';
+import { NodeMaterial, StorageBufferAttribute, type NodeBuilder } from 'three/webgpu';
+import { INTERACTOR_DEFAULTS, INSTANCE_FLOATS } from '@thirdlight/project-model';
+import { lodLevelOf, lodLevelStep } from '@thirdlight/shared';
 
-import { PAINT_SLOT_ATTRIBUTE, setGpuCopyColumns } from './attribute-instancing';
-import { CUTAWAY_LAYER } from './block-cutaway-view';
-import { BLOCK_FLOATS, COPY_ROW, COPY_TEXEL_FLOATS, COPY_TEXELS, copyDensityAt, copyRank, copyLevel, measureBlock, prepareCopies, writeCopyTexels, type PreparedCopies } from './copies-prepare';
+import { CULLED_COPIES_KEY, INSTANCE_CULLER_KEY, PAINT_SLOT_ATTRIBUTE, setGpuCopyColumns } from './attribute-instancing';
+import { buildDrawsCopyRows, COPY_ROW_KEY, COPY_ROWS_ATTRIBUTE, installCopyRows, rowsColumn, rowsIndex, rowsPlacement, type CopyRowDraw } from './copy-rows-draw';
+import type { CopyRowsMesh, CopyRowsSource } from './copy-rows';
+import { type CopyCamera, type CopyRowBinding, type InstanceOcclusion } from './occlusion-instances';
+import { vertexReachOf } from './vertex-reach';
+import { CUTAWAY_LAYER } from './cutaway-layer';
+import { BLOCK_FLOATS, COPY_ROW, COPY_TEXEL_FLOATS, COPY_TEXELS, copyDensityAt, copyDensitySteps, copyRank, measureBlock, prepareCopies, writeCopyTexels, type PreparedCopies } from './copies-prepare';
 import { COVER_DRAW_KEY, installCoverPlacement, type CoverPlacement } from './cover-gpu';
+import { COPY_ROW_FLOATS, modelSphereOf } from './copy-rows-rule';
 import { disposeSharingGeometry } from './dispose';
 import type { N } from './effects-tsl';
+import { TSL_SCALAR_OPS } from './field-ops';
 import { INSTANCE_SET_KEY, instanceSetPlan, type BuiltInstanceSet, type InstancePlanOptions, type InstanceSetOptions, type InstanceSetPlan, type InstanceSetStats } from './instancing';
 import { TAN_HALF_REFERENCE } from './instance-lod';
 import { lodSwitchesOf, LodTuning, pickLodLevel, type LodSwitch } from './lod-switch';
@@ -75,6 +84,11 @@ const LIST_ROW = 1024;
 const LIST_FIXED_HEADER = 3;
 /** Texels before a list's entries for a LOD group of `levels` levels. */
 const listHeaderTexels = (levels: number): number => LIST_FIXED_HEADER + Math.ceil(levels / 4);
+/**
+ * How long a row draw stays shown after no block could reach its level (ms): longer than a level's cross-fade and
+ * than the table's read-back of its lists' counts, which keeps it shown while the GPU still counts copies there.
+ */
+const COPY_ROW_SHOWN_MS = 1500;
 /** A switch distance never reached (a slot past the model's levels). */
 const NEVER = 3.4e38;
 
@@ -94,6 +108,8 @@ const floatTexture = (data: Float32Array, width: number, height: number): THREE.
  */
 const NO_COPIES = floatTexture(new Float32Array(4), 1, 1);
 const NO_LIST = floatTexture(new Float32Array(4), 1, 1);
+/** A row draw's pools before it has any (never read: it draws nothing then). */
+const NO_STORAGE = new StorageBufferAttribute(new Uint32Array(4), 1);
 
 /** One draw's per-object inputs (vec4s, so a draw updates a handful of uniforms). */
 interface CopyDraw {
@@ -154,22 +170,25 @@ function copyNodes(): { kept: N; pos: N; quat: N; scale: N; paint: N; slot: N; b
   const d = metres.mul(uEye.w).toVar();
   const s = max(max(abs(t2.x), abs(t2.y)), abs(t2.z)).mul(h0.z).toVar();
   const isStatic = uStatic.greaterThan(0.5);
-  // The rule of `copyLevel`: the levels whose switch distance (times the scale) the copy reached, level 0's (at 0) among them.
+  // The shared screen-size rule (`lodLevelStep`), switch by switch; this path keeps no level per copy (no hysteresis).
   const reached = float(0).toVar();
-  Loop({ start: uint(0), end: distanceTexels, type: 'uint', condition: '<' }, ({ i }: { i: N }) => {
-    const at = listTexture.load(ivec2(int(i).add(LIST_FIXED_HEADER), 0));
-    reached.addAssign(TSL.dot(TSL.step(at.mul(s), vec4(d)), vec4(1)));
+  const open = float(1).toVar();
+  Loop({ start: uint(1), end: uint(uLevel.y), type: 'uint', condition: '<' }, ({ i }: { i: N }) => {
+    const at = listTexture.load(ivec2(int(i.div(4)).add(LIST_FIXED_HEADER), 0));
+    const m = i.mod(4);
+    const switchAt = select(m.equal(0), at.x, select(m.equal(1), at.y, select(m.equal(2), at.z, at.w)));
+    const acc = lodLevelStep(TSL_SCALAR_OPS, { level: reached, open }, d, switchAt.mul(s), float(0));
+    reached.assign(acc.level);
+    open.assign(acc.open);
   });
-  const level = select(isStatic, float(0), reached.sub(1));
+  const level = select(isStatic, float(0), reached);
   const last = uLevel.y.sub(1);
   const culled = uLevel.z.greaterThan(0.5).and(level.greaterThanEqual(last));
   // Mode 0: the copy's own level is the draw's; 1: every listed copy not past its cull size (a mesh outside the levels, or
   // the list's blocks are at its level).
   const mine = select(uLevel.w.greaterThan(0.5), culled.not(), abs(level.sub(uLevel.x)).lessThan(0.5).and(culled.not()));
   // The rule of `copyDensityAt` (a static map keeps every copy).
-  const from = uDensity.x.mul(s);
-  const to = uDensity.y.mul(s);
-  const share = select(d.lessThanEqual(from), float(1), select(d.greaterThanEqual(to).or(to.lessThanEqual(from)), uDensity.z, float(1).sub(float(1).sub(uDensity.z).mul(d.sub(from)).div(max(to.sub(from), 1e-9)))));
+  const share = copyDensitySteps(TSL_SCALAR_OPS, d, uDensity.x.mul(s), uDensity.y.mul(s), uDensity.z);
   const thins = uDensity.w.greaterThan(0.5).and(isStatic.not());
   const keep = select(thins, t0.w.lessThan(share), float(1).greaterThan(0));
   const kept = float(k).lessThan(entry.y).and(mine).and(keep).and(metres.lessThanEqual(h0.y)).and(s.greaterThan(0));
@@ -242,11 +261,13 @@ export function installGpuCopies(): void {
   if (installed) return;
   installed = true;
   installCoverPlacement();
-  addRefreshRule('gpu-copies', (needs, builder) => (drawOf((builder as unknown as { object?: THREE.Object3D | null }).object) !== undefined ? refreshOnCopiesChange(needs) : null));
+  installCopyRows();
+  addRefreshRule('gpu-copies', (needs, builder) => (drawOf((builder as unknown as { object?: THREE.Object3D | null }).object) !== undefined && !buildDrawsCopyRows(builder) ? refreshOnCopiesChange(needs) : null));
+  // A set adopted by the culled-instance table reads its copies as the table's rows (WebGPU); else from its texture.
   setGpuCopyColumns({
     has: (builder) => drawOf((builder as unknown as { object?: THREE.Object3D | null }).object) !== undefined,
-    column: (i) => copyColumn(i),
-    index: () => copyNodes().slot,
+    column: (i) => Fn((builder: NodeBuilder) => (buildDrawsCopyRows(builder) ? rowsColumn(i) : copyColumn(i)))(),
+    index: () => Fn((builder: NodeBuilder) => (buildDrawsCopyRows(builder) ? rowsIndex() : copyNodes().slot))(),
   });
 }
 
@@ -271,6 +292,8 @@ interface CopyList {
   nAll: number;
   /** Copies in the blocks the view sees (diagnostics). */
   copiesInView: number;
+  /** Drawn as table rows: shown until then (ms; a fade out of its level may still be running). */
+  shownUntil: number;
 }
 
 /** How a copies set is made: an instance set's options, its copies prepared ahead (a worker's), and a shadow-only draw near the eye. */
@@ -332,9 +355,21 @@ export class GpuCopySet {
   private readonly switches: readonly (readonly LodSwitch[])[];
   private readonly blockMean: Float32Array;
   private readonly lists: CopyList[] = [];
-  private readonly draws: { mesh: THREE.Mesh; list: CopyList; part: InstanceSetPlan['parts'][number]; near: boolean; geometry: THREE.BufferGeometry }[] = [];
+  private readonly draws: { mesh: THREE.Mesh; list: CopyList; part: InstanceSetPlan['parts'][number]; near: boolean; geometry: THREE.InstancedBufferGeometry; binding: CopyRowBinding; row: CopyRowDraw }[] = [];
+  /**
+   * The culled-instance table drawing this set's copies as its rows (WebGPU: picked in compute, every copy at its
+   * own level), asked at the first draw; null: drawn by the vertex stage from the lists below (WebGL 2, or no table).
+   */
+  private table: InstanceOcclusion | null = null;
+  private adoptTried = false;
+  /** The view culler culled the set since the table last asked whether it is shown (it is in the scene). */
+  private culledSinceAsked = false;
+  /** What the table reads of this set (its source). */
+  private readonly rowsSource: CopyRowsSource;
   /** The farthest a model's point lies from its origin at scale 1 (most detailed level). */
   private readonly reach: number;
+  /** The model's sphere around its centre (scale 1), which the culled-instance table tests each copy with. */
+  private readonly sphere: ReturnType<typeof modelSphereOf>;
   private readonly tuning: LodTuning;
   private view: CullView | null = null;
   private stamp = -1;
@@ -390,6 +425,7 @@ export class GpuCopySet {
       box.union(b.copy(g.boundingBox!).applyMatrix4(part.local));
     }
     this.reach = box.isEmpty() ? 0 : Math.max(box.min.length(), box.max.length(), Math.hypot(box.max.x, box.min.y, box.min.z), Math.hypot(box.min.x, box.max.y, box.max.z), Math.hypot(box.min.x, box.min.y, box.max.z), Math.hypot(box.max.x, box.max.y, box.min.z), Math.hypot(box.max.x, box.min.y, box.max.z), Math.hypot(box.min.x, box.max.y, box.min.z));
+    this.sphere = modelSphereOf(box);
     const dens = this.plan.density;
     if (dens !== null && this.plan.radius > 0) this.density.set(this.plan.radius / (TAN_HALF_REFERENCE * dens.start), this.plan.radius / (TAN_HALF_REFERENCE * dens.end), dens.min, 1);
     const blocks = p.blocks.length / BLOCK_FLOATS;
@@ -399,7 +435,7 @@ export class GpuCopySet {
         const header = listHeaderTexels(this.groupOf(group)?.distances.length ?? 1);
         const rows = Math.max(1, Math.ceil((header + blocks) / LIST_ROW));
         const data = new Float32Array(rows * LIST_ROW * 4);
-        this.lists.push((l = { group, level, reach, staticAll, mode, header, data, texture: floatTexture(data, LIST_ROW, rows), nView: 0, nCand: 0, nAll: 0, copiesInView: 0 }));
+        this.lists.push((l = { group, level, reach, staticAll, mode, header, data, texture: floatTexture(data, LIST_ROW, rows), nView: 0, nCand: 0, nAll: 0, copiesInView: 0, shownUntil: 0 }));
         this.writeHeader(l);
       }
       return l;
@@ -442,20 +478,146 @@ export class GpuCopySet {
       mesh.userData[COVER_DRAW_KEY] = copiesPlacement;
       // Culled through the set (one listing a frame for all its draws); the frame probe reads the copies the view sees once per list.
       const firstOfList = !this.draws.some((x) => x.list === list);
-      mesh.userData[VIEW_CULL_KEY] = { cull: (): boolean => false, group: this.culler, get inView(): number { return firstOfList ? list.copiesInView : 0; } };
+      const firstOfSet = this.draws.length === 0;
+      const set = this;
+      mesh.userData[VIEW_CULL_KEY] = {
+        cull: (): boolean => false,
+        group: this.culler,
+        get inView(): number {
+          return set.table !== null ? (firstOfSet ? set.table.copySets.inViewOf(set.rowsSource) : 0) : firstOfList ? list.copiesInView : 0;
+        },
+      };
       mesh.userData[INSTANCE_SET_KEY] = true;
-      mesh.onBeforeRender = (_r, _s, camera) => {
+      const binding: CopyRowBinding = { mode: 0, list: 0, row: null };
+      const pools = { matrices: NO_STORAGE, slots: NO_STORAGE, lists: NO_STORAGE, visible: NO_STORAGE, counts: NO_STORAGE };
+      const row: CopyRowDraw = { binding, local: draw.local, bend: options.bendAway ?? INTERACTOR_DEFAULTS.ruleBend, pools: () => {
+          // One object, refreshed in place: asked for every draw every frame.
+          const t = this.table;
+          if (t === null || binding.row === null) return null;
+          pools.matrices = binding.row.matrices;
+          pools.slots = binding.row.slots;
+          pools.lists = binding.row.lists;
+          const extra = t.copyBuffers();
+          pools.visible = extra.state;
+          pools.counts = extra.counts;
+          return pools;
+        } };
+      mesh.onBeforeRender = (_r, scene, camera) => {
+        if (this.table === null && !this.adoptTried) this.adopt(scene);
+        if (this.table !== null && binding.row !== null) {
+          this.table.drawCopies(binding.row, geometry, this.cameraKind(camera), binding);
+          return;
+        }
         geometry.instanceCount = this.blocksFor(list, camera, mesh) * this.block;
       };
       // A ray picks the copies of the most detailed level's meshes (one hit per copy and mesh).
       // A ray picks a copy once, through whichever of the set's own draws is shown (the most detailed level's meshes test it).
       mesh.raycast = near ? () => undefined : (raycaster, hits) => this.raycastFrom(mesh, raycaster, hits);
       this.group.add(mesh);
-      this.draws.push({ mesh, list, part, near, geometry });
+      this.draws.push({ mesh, list, part, near, geometry, binding, row });
     };
     for (const part of this.plan.parts) makeDraw(part, false);
     if (options.shadowDistance !== undefined) for (const part of this.plan.parts) if (part.mesh.userData[KEEP_MATERIAL_KEY] !== true && (part.lod < 0 || part.level === 0)) makeDraw(part, true);
     this.updateBounds();
+    this.rowsSource = this.makeRowsSource();
+  }
+
+  /** What the culled-instance table reads of this set (copy-rows.ts). */
+  private makeRowsSource(): CopyRowsSource {
+    const set = this;
+    const p = this.prepared;
+    const groups = this.plan.groups.map((g) => ({ distances: g.distances, culls: g.culls }));
+    const meshes: CopyRowsMesh[] = this.draws.map((d) => ({ mesh: d.mesh, group: d.part.lod, level: d.part.lod >= 0 ? d.part.level : 0, near: d.near, staticAll: d.list.staticAll }));
+    return {
+      count: p.count,
+      groups,
+      meshes,
+      get copiesVersion() {
+        return set.revision;
+      },
+      writeCopies: (target, at) => {
+        for (let slot = 0; slot < p.count; slot += 1) {
+          const t = slot * COPY_TEXEL_FLOATS;
+          const o = (at + slot) * COPY_ROW_FLOATS;
+          for (let k = 0; k < 12; k += 1) target[o + k] = p.texels[t + k]!;
+          target[o + 12] = Math.max(Math.abs(p.texels[t + 8]!), Math.abs(p.texels[t + 9]!), Math.abs(p.texels[t + 10]!));
+          // Its block's place among the blocks' levels (block-major, a level per group), where blocks pick for their copies.
+          target[o + 13] = set.blockOf[slot]! * Math.max(1, groups.length);
+          target[o + 14] = 0;
+          target[o + 15] = 1;
+        }
+        return null;
+      },
+      get world() {
+        return set.draws[0]!.mesh.matrixWorld;
+      },
+      modelReach: this.sphere.radius,
+      modelCentre: this.sphere.centre,
+      get density() {
+        const d = set.density;
+        return d.w > 0.5 ? { from: d.x, to: d.y, min: d.z } : null;
+      },
+      nearReach: this.options.shadowDistance ?? null,
+      blockLevels: () => (set.perCopy ? null : set.blockLevels),
+      tuning: this.tuning,
+      vertexReach: () => {
+        let r = 0;
+        for (const d of set.draws) {
+          const v = vertexReachOf(d.mesh);
+          if (v === null) return null;
+          r = Math.max(r, v);
+        }
+        return r;
+      },
+      // In the scene this frame: the view culler (which hears what the render graph attaches) culled it since asked.
+      shown: () => {
+        const was = set.culledSinceAsked;
+        set.culledSinceAsked = false;
+        return !set.disposed && was;
+      },
+      released: () => set.unadopt(),
+    };
+  }
+
+  /** The scene's culled-instance table takes the set's draws as its rows, if there is one that can (asked at the first draw). */
+  private adopt(scene: THREE.Scene | null): void {
+    this.adoptTried = true;
+    const host = scene?.userData[INSTANCE_CULLER_KEY] as Partial<InstanceOcclusion> | undefined;
+    if (typeof host?.adoptCopies !== 'function' || !host.adoptCopies(this.rowsSource)) return;
+    const table = host as InstanceOcclusion;
+    this.table = table;
+    for (const d of this.draws) {
+      d.binding.row = table.copySets.rowOf(this.rowsSource, d.mesh);
+      // Its own program (the marker keys it) reads the table's pools; built at this, the draw's first, draw.
+      d.geometry.setAttribute(COPY_ROWS_ATTRIBUTE, d.geometry.getAttribute('position'));
+      d.mesh.userData[COVER_DRAW_KEY] = rowsPlacement;
+      d.mesh.userData[COPY_ROW_KEY] = d.row;
+      d.mesh.userData[CULLED_COPIES_KEY] = d.binding.row;
+    }
+    this.dirty = true;
+  }
+
+  /** The table let the set go (disposed): its draws draw from its lists again (their programs built again). */
+  private unadopt(): void {
+    if (this.table === null) return;
+    this.table = null;
+    this.adoptTried = false;
+    for (const d of this.draws) {
+      d.binding.row = null;
+      d.geometry.deleteAttribute(COPY_ROWS_ATTRIBUTE);
+      d.geometry.indirect = null;
+      d.mesh.userData[COVER_DRAW_KEY] = copiesPlacement;
+      delete d.mesh.userData[COPY_ROW_KEY];
+      delete d.mesh.userData[CULLED_COPIES_KEY];
+      for (const m of Array.isArray(d.mesh.material) ? d.mesh.material : [d.mesh.material]) m.needsUpdate = true;
+    }
+    this.dirty = true;
+  }
+
+  /** Which kind of camera a pass draws a row with: a cached static shadow map's, the view's (as culled), another's. */
+  private cameraKind(camera: THREE.Camera): CopyCamera {
+    if (camera.userData[STATIC_SHADOW_CAMERA_KEY] === true) return 'static';
+    return this.view !== null && this.view.stamp === this.stamp && this.view.is(camera) ? 'view' : 'other';
   }
 
   /** The copies with paint (their texels' paint slot is set): diagnostics. */
@@ -541,6 +703,7 @@ export class GpuCopySet {
   /** List each draw's blocks for `view` (when the view, the set's place, the tuning or a copy changed). */
   cull(view: CullView): boolean {
     if (this.disposed) return false;
+    this.culledSinceAsked = true;
     const first = this.draws[0]?.mesh;
     if (first === undefined) return false;
     const w = first.matrixWorld.elements;
@@ -562,7 +725,11 @@ export class GpuCopySet {
     const groups = this.plan.groups;
     const G = Math.max(1, groups.length);
     let changed = false;
-    if (!this.perCopy) this.pickBlockLevels(w, ws, toDistance);
+    // Drawn as the table's rows, every copy picks its own level (in compute): the page only hides the draws no copy
+    // can reach now (a level and its neighbours, for the project's hysteresis and a fade under way).
+    const rows = this.table !== null;
+    const perCopy = this.perCopy;
+    if (!perCopy) this.pickBlockLevels(w, ws, toDistance);
     // Each block once: its nearest and farthest metres from the eye, whether the view sees it, and (per copy) the levels
     // its copies may take in each group; the lists then only compare.
     const sc = this.cullScratch(nb, G);
@@ -576,11 +743,11 @@ export class GpuCopySet {
       const dc = Math.hypot(wx - ex, wy - ey, wz - ez);
       sc.near[b] = Math.max(0, dc - r);
       sc.seen[b] = view.camera === null || view.side(wx, wy, wz, r) !== SphereSide.Outside ? 1 : 0;
-      if (!this.perCopy) continue;
+      if (!perCopy) continue;
       for (let g = 0; g < groups.length; g += 1) {
         const dist = groups[g]!.distances;
-        sc.lo[b * G + g] = copyLevel(dist, sc.near[b]! * toDistance, bl[o + 5]! * ws);
-        sc.hi[b * G + g] = copyLevel(dist, (dc + r) * toDistance, bl[o + 4]! * ws);
+        sc.lo[b * G + g] = lodLevelOf(dist, sc.near[b]! * toDistance, bl[o + 5]! * ws);
+        sc.hi[b * G + g] = lodLevelOf(dist, (dc + r) * toDistance, bl[o + 4]! * ws);
       }
     }
     const fades = this.density.w > 0.5 && this.density.z <= 0;
@@ -596,13 +763,27 @@ export class GpuCopySet {
         // A falloff down to no copies (a blob disc's) ends the set: a block wholly past it draws nothing.
         if (fades && sc.near[b]! * toDistance >= this.density.y * bl[b * BLOCK_FLOATS + 5]! * ws) return false;
         if (!levelled) return true;
-        if (!this.perCopy) {
+        if (!perCopy) {
           const at = this.blockLevels[b * groups.length + gi]!;
           return list.group < 0 ? !(culls && at === last) : at === list.level && !(culls && at === last);
         }
         const lo = sc.lo[b * G + gi]!;
-        return list.group < 0 ? !(culls && lo === last) : lo <= list.level && list.level <= sc.hi[b * G + gi]! && !(culls && list.level === last);
+        const hi = sc.hi[b * G + gi]!;
+        return list.group < 0 ? !(culls && lo === last) : lo <= list.level && list.level <= hi && !(culls && list.level === last);
       };
+      if (rows) {
+        // Shown while some block may hold a copy it draws (the selection pass lists the copies themselves), for a while
+        // after (a copy fading out of the level, the counts' read-back catching up), and while the GPU last counted
+        // copies in its list (a copy the project's hysteresis holds at a coarser level than its distance says).
+        let any = false;
+        for (let b = 0; b < nb && !any; b += 1) any = candidate(b);
+        const now = performance.now();
+        if (any) list.shownUntil = now + COPY_ROW_SHOWN_MS;
+        const counted = this.draws.some((d) => d.list === list && d.binding.row !== null && d.binding.row.output.front + d.binding.row.output.back > 0);
+        list.nCand = any || counted || now < list.shownUntil ? 1 : 0;
+        list.nAll = list.staticAll ? nb : list.nCand;
+        continue;
+      }
       // Seen candidates from the front, unseen ones after them, the rest (a static map's) last.
       let n = 0;
       let inView = 0;
@@ -646,7 +827,7 @@ export class GpuCopySet {
     const g = this.groupOf(list.group);
     const distances = g?.distances ?? [0];
     const out = list.data;
-    out.set([this.block, Math.min(list.reach, NEVER), this.worldScale, this.options.bendAway ?? FOLIAGE_BEND_DEFAULTS.ruleBend, list.level, distances.length, g?.culls === true ? 1 : 0, list.mode, this.density.x, this.density.y, this.density.z, this.density.w], 0);
+    out.set([this.block, Math.min(list.reach, NEVER), this.worldScale, this.options.bendAway ?? INTERACTOR_DEFAULTS.ruleBend, list.level, distances.length, g?.culls === true ? 1 : 0, list.mode, this.density.x, this.density.y, this.density.z, this.density.w], 0);
     for (let k = 0; k < (list.header - LIST_FIXED_HEADER) * 4; k += 1) out[LIST_FIXED_HEADER * 4 + k] = k < distances.length ? distances[k]! : NEVER;
     list.texture.needsUpdate = true;
   }
@@ -829,10 +1010,13 @@ export class GpuCopySet {
     const last = dist.length - 1;
     const cullsAt = g0?.culls === true ? last : -1;
     const seen = new Uint8Array(p.blocks.length / BLOCK_FLOATS);
-    for (const list of this.lists) {
-      if (list.reach !== Number.POSITIVE_INFINITY) continue;
-      for (let n = 0; n < list.nView; n += 1) seen[this.blockOf[list.data[(list.header + n) * 4]!]!] = 1;
-    }
+    // The blocks the view saw: as listed, or (drawn as the table's rows) as the last cull found them.
+    if (this.table !== null && this.scratch !== null) seen.set(this.scratch.seen.subarray(0, seen.length));
+    else
+      for (const list of this.lists) {
+        if (list.reach !== Number.POSITIVE_INFINITY) continue;
+        for (let n = 0; n < list.nView; n += 1) seen[this.blockOf[list.data[(list.header + n) * 4]!]!] = 1;
+      }
     const bl = p.blocks;
     const count = (level: number, n: number, b: number): void => {
       if (level === cullsAt) culled += n;
@@ -850,8 +1034,8 @@ export class GpuCopySet {
       const sHi = bl[o + 5]! * ws;
       // A block's own level (picked whole), else the range its copies' levels lie in.
       const own = !this.perCopy && g0 !== undefined ? Math.max(0, this.blockLevels[b * this.plan.groups.length]!) : -1;
-      const lo = own >= 0 ? own : copyLevel(dist, Math.max(0, dc - r) * toDistance, sHi);
-      const hi = own >= 0 ? own : copyLevel(dist, (dc + r) * toDistance, sLo);
+      const lo = own >= 0 ? own : lodLevelOf(dist, Math.max(0, dc - r) * toDistance, sHi);
+      const hi = own >= 0 ? own : lodLevelOf(dist, (dc + r) * toDistance, sLo);
       if (lo === hi && sLo > 0 && (!thins || (dc + r) * toDistance <= d.x * sLo)) {
         count(lo, bl[o + 7]!, b);
         continue;
@@ -865,7 +1049,7 @@ export class GpuCopySet {
           thinned += 1;
           continue;
         }
-        count(own >= 0 ? own : copyLevel(dist, dd, s), 1, b);
+        count(own >= 0 ? own : lodLevelOf(dist, dd, s), 1, b);
       }
     }
     const stats = { copies: p.count, inView, byLevel, culled, thinned };
@@ -883,6 +1067,8 @@ export class GpuCopySet {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.table?.forgetCopies(this.rowsSource);
+    this.table = null;
     this.group.removeFromParent();
     for (const d of this.draws) {
       delete d.mesh.userData[VIEW_CULL_KEY];

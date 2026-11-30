@@ -36,6 +36,7 @@ import { AUDIO_PIPELINE_NAME, AUDIO_PIPELINE_VERSION, canonicalAudioMetrics, val
 import { validateTextureStreamingField } from './texture-streaming';
 import { LOD_SCREEN_SIZES_MAX, canonicalModelLod, validateModelLodField } from './model-lod';
 import { validateModelOccluderField } from './model-occluders';
+import { canonicalVoxelStamp, validateVoxelStampField } from './model-stamp';
 import {
   ASSET_LABEL_RE,
   ADDRESS_RE,
@@ -48,7 +49,7 @@ import {
   MAX_CONVERTED_SOURCE_BYTES,
   MAX_FONT_FAMILY_NAME,
   MAX_FONT_VERSIONS,
-  MAX_SOURCE_BYTES,
+  MAX_IMPORT_BYTES,
   MAX_TEXTURE_EDGE,
   MAX_TEXTURE_LAYERS,
   MAX_TEXTURE_VERSIONS,
@@ -83,7 +84,7 @@ const METRIC_ORDER: Exclude<keyof AssetMetrics, 'bounds'>[] = [
 
 /** A header-only recipe (font, texture) has no `extensions` key. */
 const AUDIO_RECIPE_FIELDS = new Set(['profile', 'recipeVersion', 'toolchain']);
-const KNOWN_ASSET_FIELDS = new Set(['assetId', 'kind', 'displayName', 'currentVersion', 'versions', 'vertexColors', 'materials', 'extractTextures', 'textures', 'clipsFor', 'labels', 'address', 'loadType', 'preload', 'streaming', 'lod', 'occluder']);
+const KNOWN_ASSET_FIELDS = new Set(['assetId', 'kind', 'displayName', 'currentVersion', 'versions', 'vertexColors', 'materials', 'extractTextures', 'textures', 'clipsFor', 'labels', 'address', 'loadType', 'preload', 'streaming', 'lod', 'occluder', 'voxelStamp']);
 const KNOWN_VERSION_FIELDS = new Set([
   'version',
   'sourceDigest',
@@ -349,14 +350,14 @@ function validateAssetVersion(v: unknown, path: string, errors: ModelErrorV2[], 
 
   const len = v['sourceByteLength'];
   if (len === undefined) errors.push(fieldMissing(`${path}/sourceByteLength`, 'sourceByteLength'));
-  else if (typeof len !== 'number' || !Number.isInteger(len) || len < 1 || len > MAX_SOURCE_BYTES) {
+  else if (typeof len !== 'number' || !Number.isInteger(len) || len < 1 || len > MAX_IMPORT_BYTES) {
     errors.push(
       withFound(
         {
           code: 'number_out_of_range',
           path: `${path}/sourceByteLength`,
-          message: `sourceByteLength must be an integer in [1, ${MAX_SOURCE_BYTES}]`,
-          expected: `integer 1..${MAX_SOURCE_BYTES}`,
+          message: `sourceByteLength must be an integer in [1, ${MAX_IMPORT_BYTES}]`,
+          expected: `integer 1..${MAX_IMPORT_BYTES}`,
         },
         len,
       ),
@@ -580,6 +581,7 @@ export function validateAsset(a: unknown, path: string, errors: ModelErrorV2[], 
   validateTextureStreamingField(a, path, errors, v3 && kind === 'texture');
   validateModelLodField(a, path, errors, v3 && kind === 'model');
   validateModelOccluderField(a, path, errors, v3 && kind === 'model');
+  validateVoxelStampField(a, path, errors, kind === 'model');
   const labels = a['labels'];
   if (labels !== undefined) {
     if (!v3) errors.push(unexpectedField(`${path}/labels`, 'labels', 'only a v3/v4 asset has labels'));
@@ -719,6 +721,7 @@ export function canonicalAssetV3(a: AssetRecordV3): AssetRecordV3 {
     ...(typeof a.streaming === 'boolean' ? { streaming: a.streaming } : {}),
     ...(canonicalModelLod(a.lod) !== undefined ? { lod: canonicalModelLod(a.lod)! } : {}),
     ...(a.occluder === 'occ' || a.occluder === 'none' ? { occluder: a.occluder } : {}),
+    ...(canonicalVoxelStamp(a.voxelStamp) !== undefined ? { voxelStamp: canonicalVoxelStamp(a.voxelStamp)! } : {}),
     ...(a.labels !== undefined ? { labels: [...a.labels] } : {}),
     ...(a.address !== undefined ? { address: a.address } : {}),
   };

@@ -104,7 +104,7 @@ the newest finished worker frame, sends the next tick (with this frame's
 input) and draws at once, every object blended between its last two finished
 steps, so the picture is one frame behind the simulation and a key press
 reaches the screen one frame later than in single-thread mode (Play's
-`inputToDrawMs`, about 17 ms at 60 fps; an e2e test measures it).
+`inputToDrawMs`, about 17 ms at 60 fps, measured in a real page; no test checks it).
 
 **Measuring.** `node tools/perf/run.mjs --surfaces play,export --threads
 worker,off` measures Play and the export in both modes; the report adds the
@@ -172,7 +172,7 @@ Colliders, free or on a plane:
   plane. The rule is the shape's lowest point along the platform's up
   against the platform's top (within 6 cm), and the shape not moving up
   through it, so a player half way through is never caught by it. One-way
-  block types work the same way ([Blocks](blocks.md#block-layers)). A spawn
+  A spawn
   inside a one-way platform is not blocked: the player drops to what is
   below. Free in 3D, a drop through a 1 m deep shelf can push the
   character up to 0.5 m along its depth (a known defect);
@@ -184,7 +184,7 @@ Colliders, free or on a plane:
   only); the player controller stays upright; the capsule's **Offset** may
   have a z component;
 - colliders that share a face or overlap (a floor of tiles, a wall of
-  stacked boxes, a slope cut in pieces, a block layer's chunk pieces) act
+  stacked boxes, a slope cut in pieces, a voxel world's chunk pieces) act
   as one surface: a character does not stand on or catch at the seams;
 - every collider shape takes a `center` ([x, y, z]; a plane reads x and y)
   and a `rotation` (a quaternion [x, y, z, w]; about Z only on a plane),
@@ -266,12 +266,12 @@ about it.
 
 ### Bodies outside the loaded world
 
-With world streaming, collision is loaded only round the camera, its target
-and the players. A player character, patrol or gravity body over streamed
-ground whose collision is not loaded is suspended (no gravity, movement or
+A voxel world's collision is loaded only round the camera, its target and
+the players. A player character, patrol or gravity body over ground whose
+collision is not loaded is suspended (no gravity, movement or
 contacts, its state kept) and resumes in the step that ground's collision
 arrives; `ctx.physics.isSuspended(id)` reads it. See
-[World streaming](streaming.md#world-streaming-terrain-tiles-and-block-chunks).
+[Streaming](voxel/streaming.md).
 
 ### The 3D character
 

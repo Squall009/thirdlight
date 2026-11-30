@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "license": "UNLICENSED",
-  "description": "Thirdlight \u2014 self-hosted browser game editor built on three.js. See docs/STATUS.md.",
+  "description": "Thirdlight — self-hosted browser game editor built on three.js. See docs/STATUS.md.",
   "engines": {
     "node": "^22.15.0"
   },
@@ -11,10 +11,10 @@
     "packages/*"
   ],
   "scripts": {
-    "build": "node tools/check-deps.mjs && node tools/check-boundaries.mjs && node tools/history-comments.mjs && node tools/check-size.mjs && node tools/check-docs.mjs && node tools/check-redefinitions.mjs && node tools/typecheck.mjs && node tools/build.mjs",
+    "build": "node tools/build-all.mjs",
     "start": "node tools/start.mjs",
     "typecheck": "node tools/typecheck.mjs",
-    "lint": "eslint .",
+    "lint": "node --max-old-space-size=7168 node_modules/eslint/bin/eslint.js .",
     "test": "vitest run",
     "check-deps": "node tools/check-deps.mjs",
     "check-boundaries": "node tools/check-boundaries.mjs",
@@ -27,6 +27,7 @@
     "esbuild": "0.28.2",
     "eslint": "10.11.0",
     "eslint-plugin-react-hooks": "7.1.1",
+    "fzstd": "0.1.1",
     "typescript": "5.9.3",
     "typescript-eslint": "8.71.0",
     "vitest": "5.0.1"

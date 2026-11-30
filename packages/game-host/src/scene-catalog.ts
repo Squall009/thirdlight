@@ -16,7 +16,6 @@
  */
 import { sceneEntitiesFromDocument, type LoadedSceneBatch, type RuntimeSceneRow } from '@thirdlight/runtime';
 
-import { withBlockChunkData } from './block-chunk-data';
 
 /** One `manifest.scenes` row. */
 export interface ManifestSceneRow {
@@ -59,8 +58,6 @@ export async function prepareSceneCatalog(
   catalog?: { sceneEntries(sceneId: string): Promise<unknown> | null },
   /** Each scene's look as its document is read (a start scene's at once, another's when it loads). */
   onLook?: (sceneId: string, look: SceneLookLike | null) => void,
-  /** A buffer's verified bytes by digest: a scene's block layers read their chunk data with it. */
-  readBuffer?: (digest: string) => Promise<ArrayBuffer>,
 ): Promise<{ rows: RuntimeSceneRow[]; loadScene: (sceneId: string) => Promise<LoadedSceneBatch['entities']> }> {
   const out: RuntimeSceneRow[] = [];
   for (const row of rows) {
@@ -80,7 +77,7 @@ export async function prepareSceneCatalog(
     if (row === undefined) throw new Error(`scene "${sceneId}" is not part of this build`);
     // The scene and the entries it needs, read together (the entries are known before its objects arrive).
     const [bytes] = await Promise.all([readVerified(io, row.path, row.digest, row.byteLength), catalog?.sceneEntries(sceneId) ?? null]);
-    const doc = await withBlockChunkData(JSON.parse(new TextDecoder().decode(bytes)), readBuffer);
+    const doc: unknown = JSON.parse(new TextDecoder().decode(bytes));
     const res = sceneEntitiesFromDocument(doc, sceneId);
     if (!res.ok) throw new Error(res.message);
     onLook?.(sceneId, lookOf(doc));

@@ -1,6 +1,7 @@
 /**
- * The mutation op names: which ops exist, which are forward (make history
- * entries), grouped by the format generation that brought them. Plain lists
+ * The op names: which mutation ops exist, which are forward (make history
+ * entries), grouped by the format generation that brought them, and the
+ * query ops. Plain lists
  * with no other imports, so the wire layer (protocol) and MCP read the very
  * list the validator checks against. Kept apart from the wire types so adding
  * an op does not grow that file.
@@ -80,6 +81,15 @@ export const V3_MUTATION_OPS = [
   // Kits
   'setKit',
   'deleteKit',
+  // Voxel kits
+  'setVoxelKit',
+  'deleteVoxelKit',
+  // Dressings
+  'setDressing',
+  'deleteDressing',
+  // Physical profiles
+  'setMaterialProfile',
+  'deleteMaterialProfile',
   // Project UI documents and themes
   'setUiDocument',
   'deleteUiDocument',
@@ -138,6 +148,63 @@ export type MutationOp = M1MutationOp | ContentMutationOp | PrefabMutationOp | V
 
 /** Every mutation op a request may name (the one list: records, the host, the wire and MCP check against it). */
 export const MUTATION_OPS: readonly MutationOp[] = [...M1_MUTATION_OPS, ...CONTENT_MUTATION_OPS, ...PREFAB_MUTATION_OPS, ...V3_MUTATION_OPS];
+
+/**
+ * The voxel world ops: a new world made, one stroke edit, or the engine's kit test scene
+ * written into a box. They ride the command route and envelope like every op (so the
+ * editor and MCP send them the same way), but a voxel world keeps its own
+ * revision and undo records beside its files, so the workspace's voxel worlds
+ * apply them, not the project pipeline: they are not in MUTATION_OPS. They
+ * are taken back and applied again by the project's one `undo` / `redo`,
+ * which follows every edit, scene or voxel, in the order it was made.
+ */
+export const VOXEL_WORLD_OPS = ['createVoxelWorld', 'editVoxels', 'writeKitTestScene', 'plantsErase', 'plantsMove', 'plantsAdd', 'plantsRestore'] as const;
+export type VoxelWorldOp = (typeof VOXEL_WORLD_OPS)[number];
+
+export function isVoxelWorldOp(op: unknown): op is VoxelWorldOp {
+  return typeof op === 'string' && (VOXEL_WORLD_OPS as readonly string[]).includes(op);
+}
+
+/**
+ * The structure ops: project commands the backend composes for structures
+ * (regenerate all: every structure an older generator wrote gets the
+ * generator's version, and its voxels are written again by it), the scene
+ * edit and the voxel writes one undo step. Not in MUTATION_OPS: the backend
+ * builds the project command they run (a `setComponent`).
+ */
+export const STRUCTURE_OPS = ['regenerateStructures'] as const;
+export type StructureOp = (typeof STRUCTURE_OPS)[number];
+
+export function isStructureOp(op: unknown): op is StructureOp {
+  return typeof op === 'string' && (STRUCTURE_OPS as readonly string[]).includes(op);
+}
+
+/**
+ * The query ops: reads of the last acknowledged state, served by the
+ * workspace on the same command route (never a mutation, no history). The one
+ * list: the wire's envelope check, the workspace's query envelope and its
+ * dispatch read it.
+ */
+export const QUERY_OPS = [
+  'queryProject',
+  'queryEntity',
+  'queryEntities',
+  // The bounded content queries.
+  'queryAssets',
+  'queryPrefabs',
+  'queryBehaviors',
+  // The game config (the pure function is `commands`' `queryGameConfig`).
+  'queryGameConfig',
+  // The project index: what the project holds and what references what.
+  'queryIndex',
+  // Voxel worlds: the project's worlds, cells and surfaces at points, top heights, large plants by tile (served by the backend beside its worlds).
+  'queryVoxels',
+] as const;
+export type QueryOp = (typeof QUERY_OPS)[number];
+
+export function isQueryOp(op: unknown): op is QueryOp {
+  return typeof op === 'string' && (QUERY_OPS as readonly string[]).includes(op);
+}
 
 /**
  * The forward ops that create history entries (undo/redo never do).

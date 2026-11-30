@@ -10,6 +10,7 @@
  */
 import { BATCHED_LAYER, drawOwner, type SceneAdapter } from '@thirdlight/three-adapter';
 import * as THREE from 'three';
+import { isStampedObject } from '@thirdlight/project-model/model-stamp';
 import type { ProjectedEntity } from '../session/projection';
 import type { EffectiveEntityFlags } from '../session/hierarchy';
 import { getSnapSettings } from '../session/snapping';
@@ -29,7 +30,22 @@ export function frameObject(): THREE.Object3D {
   return o;
 }
 
-export type CellTopSnap = (entityId: string | null, position: readonly number[], rotation: readonly number[]) => [number, number, number] | null;
+/** A pointer's screen rectangle: the element the client coordinates are measured against (CSS pixels). */
+export interface PointerRect {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * Aim a raycaster from a camera through a pointer: client coordinates (CSS pixels, as pointer events give them)
+ * over the element's rectangle to normalised device coordinates. The device pixel ratio does not enter: client
+ * coordinates and the rectangle are both CSS pixels.
+ */
+export function aimAtPointer(raycaster: THREE.Raycaster, camera: THREE.Camera, clientX: number, clientY: number, rect: PointerRect): void {
+  raycaster.setFromCamera(new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1), camera);
+}
 
 export interface SceneQueriesHost {
   readonly adapter: () => SceneAdapter;
@@ -45,11 +61,12 @@ export interface SceneQueriesHost {
   /** Where the camera looks (a drop that hits nothing lands there). */
   readonly focus: () => THREE.Vector3;
   readonly snapping: () => boolean;
-  readonly cellTopSnap: () => CellTopSnap | null;
 }
 
 export class SceneQueries {
   readonly raycaster = new THREE.Raycaster();
+  /** How far along the ray the last {@link pick} found its object (Infinity: none): a voxel pick answers only nearer. */
+  pickedAt = Infinity;
 
   constructor(private readonly host: SceneQueriesHost) {
     this.raycaster.layers.enable(BATCHED_LAYER);
@@ -122,6 +139,35 @@ export class SceneQueries {
     return box;
   }
 
+  /**
+   * The world boxes of the static model objects among `entities` (six floats each: least corner, then greatest), by id:
+   * what rule-grown ground cover keeps clear of. `pending`: one of them draws nothing yet (its model is loading).
+   * An object stamped into its world's prop overlay (its model's row says `stamped`, `stamped(assetId)`) keeps the
+   * cover off by its whole cells instead, and has no box here.
+   */
+  staticModelBoxes(entities: readonly ProjectedEntity[], stamped: (assetId: string) => boolean = () => false): { ids: string[]; boxes: Float32Array; pending: boolean } {
+    const flags = this.host.flags();
+    const out: number[] = [];
+    const ids: string[] = [];
+    let pending = false;
+    let synced = false;
+    for (const e of entities) {
+      if (e.kind !== 'model' || flags.get(e.id)?.static !== true || flags.get(e.id)?.active === false || e.components['voxelPortal'] !== undefined) continue;
+      // Static by its effective flag (a parent's counts), then the one rule of which objects the overlay stamps.
+      const assetId = (e.components['model'] as { asset?: { assetId?: unknown } } | undefined)?.asset?.assetId;
+      if (isStampedObject({ static: true, components: e.components }) && typeof assetId === 'string' && stamped(assetId)) continue;
+      if (!synced) this.host.adapter().sync?.();
+      synced = true;
+      const box = this.boundsOf([e.id], () => true);
+      if (box.isEmpty()) pending = true;
+      else {
+        out.push(box.min.x, box.min.y, box.min.z, box.max.x, box.max.y, box.max.z);
+        ids.push(e.id);
+      }
+    }
+    return { ids, boxes: new Float32Array(out), pending };
+  }
+
   /** The models drawn for an entity (its own and its children's), relative to its world position (null: none loaded). */
   modelBounds(entityId: string): { min: number[]; max: number[] } | null {
     this.host.adapter().sync?.();
@@ -149,8 +195,7 @@ export class SceneQueries {
 
   /** The raycaster aimed from the camera through a pointer position. */
   aim(clientX: number, clientY: number): void {
-    const rect = this.host.root().getBoundingClientRect();
-    this.raycaster.setFromCamera(new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1), this.host.camera);
+    aimAtPointer(this.raycaster, this.host.camera, clientX, clientY, this.host.root().getBoundingClientRect());
   }
 
   /** What a ray from the view hits among the drawn objects and the entities' overlays (nearest first); `all`: what an edit mode cannot pick too (a decal is placed on any surface). */
@@ -203,9 +248,7 @@ export class SceneQueries {
       const r = Math.round(v / step) * step;
       return Math.abs(r) < 1e-9 ? 0 : Number(r.toFixed(3));
     };
-    const snapped: [number, number, number] = [snap(p.x), snap(p.y), snap(p.z)];
-    // Onto the cell top under the drop point.
-    return this.host.cellTopSnap()?.(null, snapped, [0, 0, 0, 1]) ?? snapped;
+    return [snap(p.x), snap(p.y), snap(p.z)];
   }
 
   /** Pick the entity under a pointer position (client coords in the canvas). */
@@ -224,14 +267,23 @@ export class SceneQueries {
   private pickMesh(clientX: number, clientY: number): string | null {
     const adapter = this.host.adapter();
     const flags = this.host.flags();
+    this.pickedAt = Infinity;
     for (const h of this.castScene(clientX, clientY)) {
       // The drawable's entity (its logical parents up to the entity's node in the adapter).
       const id = adapter.entityOf?.(h.object) ?? null;
       if (id === null || !this.host.synced.has(id)) continue;
       // Hidden or locked entities are not pickable (try the next hit).
-      const f = flags.get(id);
-      if (f === undefined || (f.active && !f.locked)) return id;
+      if (this.pickable(id)) {
+        this.pickedAt = h.distance;
+        return id;
+      }
     }
     return null;
+  }
+
+  /** Whether a click may pick an entity: shown and not locked. */
+  pickable(id: string): boolean {
+    const f = this.host.flags().get(id);
+    return f === undefined || (f.active && !f.locked);
   }
 }

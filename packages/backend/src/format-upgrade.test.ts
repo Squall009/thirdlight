@@ -510,7 +510,7 @@ describe('a project with trim data in COLOR_0 and old trim paint opened over HTT
       closed = true;
       const manifestFile = join(tb.root, 'data', 'projects', PID, 'project.json');
       const manifest = (): Record<string, unknown> => JSON.parse(readFileSync(manifestFile, 'utf8')) as Record<string, unknown>;
-      expect(manifest()['upgrades']).toEqual(['bloom-exposure', 'light-counts', 'planes', 'trim-data']);
+      expect(manifest()['upgrades']).toEqual(['bloom-exposure', 'dressing', 'interactor', 'light-counts', 'planes', 'trim-data']);
       writeFileSync(manifestFile, `${JSON.stringify({ ...manifest(), upgrades: ['bloom-exposure', 'light-counts', 'planes'] }, null, 2)}\n`);
       // The same data root, a new backend: its first read of the project opens (and upgrades) it.
       const reopen = async (): Promise<{ backend: Backend; url: string; teardown: () => Promise<void> }> => {
@@ -545,7 +545,7 @@ describe('a project with trim data in COLOR_0 and old trim paint opened over HTT
           expect.stringContaining('1 painted trim surface had its wetness moved from B to A'),
         ]));
         // Recorded with the moved data.
-        expect(manifest()['upgrades']).toEqual(['bloom-exposure', 'light-counts', 'planes', 'trim-data']);
+        expect(manifest()['upgrades']).toEqual(['bloom-exposure', 'dressing', 'interactor', 'light-counts', 'planes', 'trim-data']);
 
         // Paint made after the upgrade, layers 3 and 4 (G and B) on both surfaces, the trim one included (a mapping can change).
         const paint = commands(second.backend, url);
@@ -600,9 +600,8 @@ describe('a project with the retired light counts opened over HTTP', () => {
         const r = await api(`${tb.authUrl}/api/v1/projects/${PID}/commands`, { body: { op, projectId: PID, expectedRevision: read.read.revision, requestId: mkRequestId(), origin: { kind: 'mcp', clientId: 'light-counts-upgrade' }, args }, token: tb.adminToken, origin: null });
         expect(r.status, JSON.stringify(r.json).slice(0, 400)).toBe(200);
       };
-      const set = (graphId: string): Record<string, unknown> => ({ graph: { graphId, kind: 'furnishing-set', name: graphId, graph: { nodes: [{ id: 'furnishing', type: 'furnishing', position: [0, 0], data: { doorClearance: 1 } }, { id: 'lamp', type: 'light', position: [0, 0], data: { height: 2 } }], edges: [] } } });
-      await cmd('setGraph', set('lit-set'));
-      await cmd('setGraph', set('dark-set'));
+      // Furnishing sets are a retired format no command makes: written as the resource files an engine before wrote.
+      const set = (graphId: string): Record<string, unknown> => ({ tlresource: 1, kind: 'graph', id: graphId, data: { graphId, kind: 'furnishing-set', name: graphId, graph: { nodes: [{ id: 'furnishing', type: 'furnishing', position: [0, 0], data: { doorClearance: 1 } }, { id: 'lamp', type: 'light', position: [0, 0], data: { height: 2 } }], edges: [] } } });
       // Bloom in looks exposed other than 1 (a scene's own, a preset without a threshold or strength) and at 1 (only
       // its strength written), and a level's threshold override over looks of different exposures (left, with a note).
       await cmd('setEnvironment', { environment: { qualityLevels: [{ id: 'low', shadowMapSize: 512 }, { id: 'high', post: { bloom: { threshold: 0.9 } } }], presets: [{ presetId: 'dusk', name: 'Dusk', post: { exposure: 0.5, bloom: { enabled: true } } }, { presetId: 'noon', name: 'Noon', post: { exposure: 1, bloom: { enabled: true, threshold: 0.7 } } }] } });
@@ -612,6 +611,8 @@ describe('a project with the retired light counts opened over HTTP', () => {
 
       // The files as an engine from before the step wrote them.
       const root = join(tb.root, 'data', 'projects', PID);
+      mkdirSync(join(root, 'assets', 'graphs'), { recursive: true });
+      for (const id of ['lit-set', 'dark-set']) writeFileSync(join(root, 'assets', 'graphs', `${id}.graph.json`), `${JSON.stringify(set(id), null, 2)}\n`);
       const files = readdirSync(root, { recursive: true }).map(String);
       const graphFile = (id: string): string => join(root, files.find((f) => f.endsWith(`${id}.graph.json`))!);
       const edit = (file: string, f: (doc: Record<string, unknown>) => void): void => {
@@ -631,7 +632,7 @@ describe('a project with the retired light counts opened over HTTP', () => {
       });
       const manifestFile = join(root, 'project.json');
       const manifest = (): Record<string, unknown> => JSON.parse(readFileSync(manifestFile, 'utf8')) as Record<string, unknown>;
-      expect(manifest()['upgrades']).toEqual(['bloom-exposure', 'light-counts', 'planes']);
+      expect(manifest()['upgrades']).toEqual(['bloom-exposure', 'dressing', 'interactor', 'light-counts', 'planes']);
       writeFileSync(manifestFile, `${JSON.stringify({ ...manifest(), upgrades: ['planes'] }, null, 2)}\n`);
 
       const reopen = async (): Promise<{ backend: typeof tb.backend; url: string; teardown: () => Promise<void> }> => {
@@ -660,7 +661,7 @@ describe('a project with the retired light counts opened over HTTP', () => {
         expect(nodesOf('dark-set').map((n) => n.type)).toEqual(['furnishing', 'light']);
         expect(nodesOf('dark-set')[0]!.data).toEqual({ doorClearance: 1 });
         expect(nodesOf('dark-set')[1]!.data).toEqual({ height: 2, on: false });
-        expect(manifest()['upgrades']).toEqual(['bloom-exposure', 'light-counts', 'planes']);
+        expect(manifest()['upgrades']).toEqual(['bloom-exposure', 'dressing', 'interactor', 'light-counts', 'planes']);
         // Bloom's threshold is compared after exposure now: scaled by the look's exposure, the same brightness glows;
         // the default strength fell, so a look that left it out keeps the old one.
         const looks = r.read.content as { environment: { presets: { presetId: string; post: Record<string, unknown> }[] } };

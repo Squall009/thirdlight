@@ -37,6 +37,12 @@ import {
 } from './descriptors';
 import { REMOVED_COMPONENTS } from './removed-game-data';
 import { COMPONENT_ENTITY_REFS } from './prefab-entity-refs';
+import { RETIRED_CONTENT_KEYS, RETIRED_SETTINGS } from './retired-formats';
+import { M2_SETTINGS_KEYS } from './content-settings';
+
+/** Block layers', heightfield terrain's and generated architecture's components went with their descriptors (a project's are kept as JSON values, H1). */
+const UNDESCRIBED = ['blockLayer', 'blockFootprint', 'terrain', 'architecture'];
+const described = (name: string): boolean => !UNDESCRIBED.includes(name.split('/')[0]!);
 import type { ModelErrorV2 } from './errors';
 import { validateInput } from './input';
 import { validateModes } from './modes';
@@ -44,7 +50,8 @@ import { validateEventCues } from './event-cues';
 import { validateShell } from './shell';
 import { MATERIAL_PARAMS, MATERIAL_SHADERS, MATERIAL_TEXTURE_SLOTS, validateEnvironment, validateMaterials, validateSceneEnvironment } from './materials';
 import { validateEffects } from './effects';
-import { validateBlockStamps, validateBlockTypes, validateCellFields } from './block-layers';
+import { isRetiredComponent } from './retired-formats';
+import { validateSplineComponent } from './spline';
 import { validateUiDocument } from './ui-documents';
 import { V4_REGISTRY, validateSceneV4 } from './scene-v3';
 
@@ -111,6 +118,10 @@ function discriminators(fields: readonly FieldDescriptor[]): Set<string> {
 // ---- the prober ------------------------------------------------------------------
 
 const visited = new Set<FieldDescriptor>();
+/** The validators of the components the scene keeps as stored (and of the spline, whose retired sections it keeps). */
+const RETIRED_OWN_VALIDATORS: Readonly<Record<string, (v: unknown, path: string, errors: ModelErrorV2[]) => void>> = {
+  spline: validateSplineComponent as never,
+};
 const failures: string[] = [];
 const fail = (msg: string): void => {
   failures.push(msg);
@@ -175,10 +186,10 @@ const ADJUST: Record<string, (o: Obj, v: number) => void> = {
 };
 
 /** List count probes that cannot run in a minimal base (their items must resolve against other data). */
-const SKIP_COUNT = new Set(['startScenes:', 'blockTypes:*.rotations', 'blockTypes:*.boxes.*']);
+const SKIP_COUNT = new Set(['startScenes:']);
 /** Optional fields of an exactly-one-of pair (removing the present one leaves none). */
 // Fields that come in pairs or one of a set, or that another field needs (a parent part needs its copy): removing one alone is refused.
-const ONE_OF_REMOVAL = new Set(['entity:parentId', 'uiWidget:worldAnchor.point', 'uiWidget:image', 'uiWidget:saveSlot', 'blockStamps:*.edgePalette', 'blockStamps:*.edges', 'blockTypes:*.variants.*.prefab']);
+const ONE_OF_REMOVAL = new Set(['entity:parentId', 'uiWidget:worldAnchor.point', 'uiWidget:image', 'uiWidget:saveSlot']);
 
 
 interface Ctx {
@@ -376,6 +387,8 @@ function probeList(ctx: Ctx, root: J, ptr: string, d: ListFieldDescriptor, dpath
 }
 
 const allKeys = (d: ObjectFieldDescriptor): Set<string> => new Set(d.fields.map((f) => f.key));
+/** Settings a project may keep that nothing reads: validated as before, never offered, so not described. */
+const RETIRED_SETTING_KEYS: ReadonlySet<string> = new Set(M2_SETTINGS_KEYS.filter((s) => s.retired === true).map((s) => s.key));
 
 function probeObject(ctx: Ctx, root: J, ptr: string, d: ObjectFieldDescriptor, dpath: string, parent: { obj: Obj; fields: readonly FieldDescriptor[] } | undefined): void {
   visited.add(d);
@@ -387,7 +400,7 @@ function probeObject(ctx: Ctx, root: J, ptr: string, d: ObjectFieldDescriptor, d
   const tokens = new Set(probeErrs.flatMap((e) => `${e.expected ?? ''} ${e.message}`.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? []));
   const described = allKeys(d);
   for (const t of tokens) {
-    if (described.has(t) || t === 'zz_probe') continue;
+    if (described.has(t) || t === 'zz_probe' || (ptr === '/settings' && RETIRED_SETTING_KEYS.has(t))) continue;
     const errs = ctx.validate(setAt(root, `${ptr}/${t}`, { zz: 1 })).filter((e) => e.path === `${ptr}/${t}` || e.path.startsWith(`${ptr}/${t}/`));
     // refused as unknown, or its key itself judged (key syntax), not its value
     if (!errs.some((e) => isUnknownKey(e) || e.found === t)) fail(`${ctx.label} ${ptr}: the validator knows "${t}" but it has no descriptor`);
@@ -452,7 +465,7 @@ const PARTNERS: Record<string, Obj> = {
   materialParams: { box: { size: [1, 1, 1] } },
   animator: { model: { asset: { assetId: 'model-a' } } },
   modelAnimation: { model: { asset: { assetId: 'model-a' } } },
-  // Painted meshes are a model's, painted paths a spline's (or generated architecture's).
+  // Painted meshes are a model's, painted paths a spline's.
   vertexPaint: { model: { asset: { assetId: 'model-a' } }, spline: { points: [{ at: [0, 0, 0] }, { at: [10, 0, 0] }] } },
 };
 function entityScene(name: string, value: J, extra: Obj = {}): J {
@@ -486,7 +499,7 @@ const COMPONENT_BASES_PLACED: Record<string, J> = {
 /** Every component's variant bases (each fills every field that applies). */
 const COMPONENT_BASES: Record<string, J[]> = {
   transform: [{ position: [1, 2, 3], rotation: [0, 0, 0, 1], scale: [1, 2, 1] }],
-  model: [{ asset: { assetId: 'model-a' }, piece: 'Tree', castShadow: false, receiveShadow: true, lightLayers: 2, localLights: 'pixel', decalLayers: 5, occluder: false, seeThrough: false }],
+  model: [{ asset: { assetId: 'model-a' }, piece: 'Tree', castShadow: false, receiveShadow: true, lightLayers: 2, localLights: 'pixel', decalLayers: 5, occluder: false, seeThrough: false, affectsLighting: true, stamp: false }],
   box: [{ size: [1, 2, 3], material: { color: '#aabbcc' }, castShadow: true, receiveShadow: false, lightLayers: 3, localLights: 'none', decalLayers: 0, occluder: true, seeThrough: true }],
   materials: [{ '*': 'mat-a', Bark: 'mat-b' }],
   materialParams: [{ 'mat-a': { tint: '#aabbcc', speed: 2, offset: [1, 2] } }],
@@ -496,11 +509,15 @@ const COMPONENT_BASES: Record<string, J[]> = {
   fogVolume: [{ size: [6, 3, 4], density: 0.25, color: '#dfe7ef', falloff: 0.5, heightFalloff: 0.3 }],
   probeVolume: [{ size: [16, 6, 16], spacing: 1.5 }],
   windZone: [{ shape: 'box', size: [20, 10, 20], blend: 2, priority: 3, direction: [0, 1], strength: 2, gust: 1, turbulence: 0.5, speed: 8, scale: 30 }, { shape: 'sphere', radius: 10 }],
-  foliageBend: [{ radius: 0.8, strength: 1.5, recovery: 2 }, {}],
+  interactor: [{ radius: 0.8, strength: 1.5, recovery: 2 }, {}],
+  voxelWorld: [{ world: 'town_1', ring: { loadRadius: 120, unloadRadius: 150, loadHeight: 60, unloadHeight: 80 }, collision: { radius: 40, height: 20 }, levels: { level0: 50, level1: 100, relief: 12 }, quality: { low: { scale: 0.5, ring: { loadRadius: 60, unloadRadius: 80, loadHeight: 30, unloadHeight: 40 }, collision: { radius: 20, height: 10 }, levels: { level0: 24, level1: 48, relief: 0 } }, high: { scale: 2 } }, sectionEdge: 32, savedFields: ['wetness'], decalLayers: 3, blendMetres: 0.125, bakeLevel: 1, fineBuild: 'compute' }, { world: 'w' }],
+  voxelStructure: [{ world: 'town_1', grid: 3, footprint: [{ id: 'main', points: [[0, 0], [16, 0], [16, 12], [0, 12]] }], storeys: 2, storeyHeight: 6, foundationDepth: 2, roof: { shape: 'gable', overhang: 1, axis: 'x' }, materials: { wall: 3, floor: 4, roof: 5, foundation: 6, stair: 7 }, openings: [{ id: 'door', polygon: 'main', edge: 0, storey: 0, at: 4, width: 2, height: 4, sill: 0, prop: 'door-oak' }], stairs: [{ id: 's1', polygon: 'main', from: 0, at: [2, 6], facing: '+x' }], generator: 1 }],
+  voxelPortal: [{ open: false, stops: { light: true, sight: true, walk: true } }, { open: true, stops: { light: false, sight: false, walk: true } }],
+  waterBody: [{ world: 'town_1', level: 12.5, material: 40, reach: 256 }],
+  fogBody: [{ world: 'town_1', size: [40, 6, 30], material: 41, density: 8, fade: 2 }, { world: 'town_1', size: [0.5, 0.5, 0.5], material: 41, density: 15, fade: 0 }],
   vertexPaint: [{ meshes: [{ mesh: 'Body/Hull#0', vertices: 120, positions: 'a'.repeat(16), paint: 'b'.repeat(64) }], paths: [{ path: 'spline', side: 'top', origin: [-4, -8], size: [40, 16], paint: 'c'.repeat(64) }] }],
   decal: [{ size: [2, 1, 0.5], mode: 'clipped', material: 'mat-a', opacity: { albedo: 0.5, normal: 1, roughness: 0, metalness: 0.2, occlusion: 0.7, emission: 0.1 }, normalFade: 60, edgeFade: [0.1, 0.4], fadeDistance: 40, sortOrder: -3, layers: 6 }],
-  architecture: [{ elements: [{ id: 'wall', kind: 'sweep', path: { points: [[0, 0, 0], [6, 0, 0]] }, profile: 'wall' }], profiles: { wall: { points: [[0, 0], [0, 3]], slots: ['lower_wall'] } }, overrides: [{ element: 'wall', segment: 0, model: { assetId: 'model-a' } }], chunkSize: 16, seed: 7, ao: { strength: 0.5, radius: 0.4 }, lodDistance: 30, castShadow: false, receiveShadow: false, baked: 'd'.repeat(64), layer: 'floor' , decalLayers: 1, kitId: 'town', seeThrough: false, furnishing: 'starter-furnishing' }],
-  spline: [{ points: [{ at: [0, 0, 0], tangent: [1, 0, 0], width: 6, roll: 5 }, { at: [10, 1, 0] }, { at: [20, 0, 5] }], closed: true, width: 8, terrain: { shape: 'carve', falloff: 3, depth: 1, offset: 0.2, paint: { layer: 2, strength: 0.5, width: 6, falloff: 1 }, order: 1 }, scatter: { margin: 2, rules: ['trees'] }, mesh: { kind: 'water', profile: [[-1, 0], [1, 0]], offset: -0.3, tiling: 8, step: 2, collision: false, castShadow: false, receiveShadow: false, flow: 2, foam: 1 }, pieces: [{ asset: { assetId: 'model-a', piece: 'Post' }, spacing: 3, start: 1, offset: [2, 0], yaw: 90, upright: false, collide: false, castShadow: false }], data: 'c'.repeat(64) , decalLayers: 1 }],
+  spline: [{ points: [{ at: [0, 0, 0], tangent: [1, 0, 0], width: 6, roll: 5 }, { at: [10, 1, 0] }, { at: [20, 0, 5] }], closed: true, width: 8, terrain: { shape: 'carve', falloff: 3, depth: 1, offset: 0.2, paint: { layer: 2, strength: 0.5, width: 6, falloff: 1 }, order: 1 }, scatter: { margin: 2, rules: ['trees'] }, mesh: { kind: 'water', profile: [[-1, 0], [1, 0]], offset: -0.3, tiling: 8, step: 2, collision: false, castShadow: false, receiveShadow: false, flow: 2, foam: 1 }, pieces: [{ asset: { assetId: 'model-a', piece: 'Post' }, spacing: 3, start: 1, offset: [2, 0], yaw: 90, upright: false, collide: false, castShadow: false }], data: 'c'.repeat(64) , decalLayers: 1 }, { points: [{ at: [0, 0, 0] }, { at: [10, 0, 0] }], voxels: { kind: 'road', material: 3, bed: { material: 4, depth: 1 }, shoulder: { width: 2, slope: 1 }, clear: 2 } }],
   terrain: [{ tileSamples: 129, spacing: 2, heightRange: [-10, 90], tiles: [{ x: 0, z: 0 }, { x: 1, z: -1, data: 'b'.repeat(64) }], lodDistance: 300, collision: false, macroDistance: 400, streaming: { render: 1200, collision: 96, scatter: 800, hysteresis: 32 }, overview: 'c'.repeat(64), uvOrigin: [16, -8] , decalLayers: 1, seeThrough: false }],
   collider: [
     { shape: { type: 'box', hx: 0.5, hy: 0.25 }, oneWay: true, depth: 2 },
@@ -592,10 +609,6 @@ const COMPONENT_BASES: Record<string, J[]> = {
   behavior: [{ behaviorId: 'beh-a', values: { speed: 3 } }],
   prefab: [{ prefabId: 'pre-a', localId: 'root' }, { prefabId: 'pre-a', overrides: [{ part: 'root', path: 'name', value: 'Door' }] }],
   folder: [{}],
-  // A block layer (every optional flag set to its non-default value).
-  blockLayer: [{ cellSize: [1, 0.5, 1], bounds: { min: [0, 0, 0], max: [8, 8, 8] }, metadataOnly: true, collision: false, planeZ: 1.5, castShadow: false, receiveShadow: false, maxSlope: 30, smoothAngle: 40, topSubdivision: 2, wallPaint: true, lightLayers: 128, cutaway: { regions: [{ region: 'roof', when: 'room' }], planes: [4], fade: 0.5 }, kits: [{ kit: 'ruined', region: 'hall' }], walk: { from: 'spawn', maxStep: 0.5, maxDrop: 1, headroom: 1.8, field: 'walkable', diagonal: true }, vertexAO: 0.6, streaming: { render: 256, collision: 48, scatter: 128, live: 32, hysteresis: 8 } , decalLayers: 1, kitId: 'town', seeThrough: false, furnishing: 'starter-furnishing' }],
-  // A prop's block footprint.
-  blockFootprint: [{ layer: 'layer-a', size: [2, 3], set: { blocked: true, cost: 4 } }],
 };
 
 const SKY_PROCEDURAL = { mode: 'procedural', turbidity: 6, rayleigh: 1.5, mieCoefficient: 0.005, mieDirectionalG: 0.8, cloudCoverage: 0.4, cloudDensity: 0.4, cloudTime: 0, sunFromLight: false, sunElevation: 35, sunAzimuth: 160, intensity: 1, environmentIntensity: 1 };
@@ -641,6 +654,12 @@ const ENV_BASES: J[] = [
         contactShadows: false,
         reflections: 'high',
         shadowAtlas: 2048,
+        voxelRings: 0.75,
+        voxelTexelDensity: 512,
+        voxelRelief: 2,
+        voxelFarField: 'mesh',
+        voxelFarError: 2,
+        frameRateCap: 30,
       },
       { id: 'high' },
     ],
@@ -724,6 +743,10 @@ const MATERIAL_BASES: J[] = [
   ]),
   // A decal material drawing a trim sheet's cell (no texture slots of its own).
   [{ materialId: 'mat-a', name: 'Decal', shader: 'decal', params: {}, textures: {}, decal: { sheet: 'mat-t', cell: 'sign' } }],
+  // A material with the material model's parts: physics, game data and a voxel use with its texture sets.
+  [{ materialId: 'mat-v', name: 'Oak', shader: 'standard', params: {}, textures: {}, physical: { profile: 'wood', density: 650, friction: 0.55, restitution: 0.2, flowRate: 0 }, gameData: { footstep: 'wood' }, voxel: { id: 12, use: 'construction', kit: 'log', tileMetres: 4, heightDepth: 0.03, blendMetres: 0.1, surfaces: { wall: { albedo: 'tex-a', normal: 'tex-n', orm: 'tex-o' }, floor: { albedo: 'tex-f' }, ceiling: { orm: 'tex-c' } }, dressing: 'meadow' } }],
+  // A gas material with its plain look.
+  [{ materialId: 'mat-g', name: 'Mist', shader: 'standard', params: {}, textures: {}, voxel: { id: 13, use: 'gas', gas: { color: '#c8d2dc', density: 0.25 } } }],
   // A layered material naming its layers for the palette.
   [{ materialId: 'mat-l', name: 'Layers', shader: 'standard', params: {}, textures: {}, layerNames: ['Grass', 'Dirt'] }],
   // A layered material whose first layer follows a trim sheet.
@@ -892,7 +915,11 @@ function runAllProbes(): void {
       fail(`component ${c.name} has no test base`);
       continue;
     }
-    bases.forEach((b, i) => probe(`${c.name}[${i}]`, sceneErrors, entityScene(c.name, b), `/entities/1/components/${c.name}`, c.value, `${c.name}:`));
+    // A retired format is kept as stored by the scene (and a spline's retired sections with it): its descriptor is
+    // matched against its own validator for as long as the retired code is there.
+    const own = RETIRED_OWN_VALIDATORS[c.name];
+    if (own !== undefined) bases.forEach((b, i) => probe(`${c.name}[${i}]`, (v) => errorsOf((e) => own(v, '', e)), b, '', c.value, `${c.name}:`));
+    else bases.forEach((b, i) => probe(`${c.name}[${i}]`, sceneErrors, entityScene(c.name, b), `/entities/1/components/${c.name}`, c.value, `${c.name}:`));
   }
   // the entity's own fields
   probe('entity', sceneErrors, { schemaVersion: 4, sceneId: 'main', revision: 1, entities: [{ id: 'parent-0001', components: { transform: T, prefab: { prefabId: 'pre-a' } } }, { id: 'subject-0001', name: 'Thing', parentId: 'parent-0001', parentPart: 'root', active: false, visible: false, locked: true, static: true, keepLoaded: true, tags: 5, components: { transform: T } }] }, '/entities/1', DESCRIPTORS.entity, 'entity:');
@@ -904,7 +931,7 @@ function runAllProbes(): void {
   EFFECT_BASES.forEach((b, i) => probe(`effects[${i}]`, (v) => errorsOf((e) => validateEffects(v, '', e)), b, '', block('effects'), 'effects:'));
   ANIMATOR_BASES.forEach((b, i) => probe(`animators[${i}]`, (v) => errorsOf((e) => validateAnimators(v, '', e)), b, '', block('animators'), 'animators:'));
   probe('tags', (v) => errorsOf((e) => validateTagRegistry(v, '', e)), [{ bit: 3, name: 'walker' }], '', block('tags'), 'tags:');
-  probe('settings', contentErrors, contentDoc({ settings: { gravity_y: -19.62, run_speed: 4, jump_velocity: 7, max_fall_speed: -30, max_slope_climb_deg: 45, min_slope_slide_deg: 30, fixed_step_hz: 240, audio_voices: 12, music_fade_s: 2, animation_crossfade_s: 0.3, render_backend: 1, sim_thread: 2, debug_console: 1, random_seed: 7, depth_buffer: 2, audio_spatial: 2, instance_chunk_m: 16, texture_budget_mb: 256, camera_fov_deg: 50, camera_near_m: 0.3, camera_far_m: 400, import_extract_textures: 1, block_chunk_storage: 1, stats_overlay: 2, frame_rate_cap: 30, lod_bias: 1.5, lod_hysteresis: 0.2, ambient_occlusion: 2, render_scale: 0.75, dynamic_resolution: 1, occlusion_culling: 0, streaming_budget_mb: 512, architecture_ship_meshes: 1, see_through: 1, see_through_radius: 0.3, see_through_softness: 0.5, see_through_max_fade: 0.6, see_through_depth_margin_m: 0.5, see_through_fade_s: 0.4, see_through_padding_m: 0.6 } }), '/settings', block('settings'), 'settings:');
+  probe('settings', contentErrors, contentDoc({ settings: { gravity_y: -19.62, run_speed: 4, jump_velocity: 7, max_fall_speed: -30, max_slope_climb_deg: 45, min_slope_slide_deg: 30, fixed_step_hz: 240, audio_voices: 12, music_fade_s: 2, animation_crossfade_s: 0.3, render_backend: 1, sim_thread: 2, debug_console: 1, random_seed: 7, depth_buffer: 2, audio_spatial: 2, instance_chunk_m: 16, texture_budget_mb: 256, camera_fov_deg: 50, camera_near_m: 0.3, camera_far_m: 400, import_extract_textures: 1, stats_overlay: 2, frame_rate_cap: 30, lod_bias: 1.5, lod_hysteresis: 0.2, ambient_occlusion: 2, render_scale: 0.75, dynamic_resolution: 1, occlusion_culling: 0, voxel_piece_seed: 1234567, see_through: 1, see_through_radius: 0.3, see_through_softness: 0.5, see_through_max_fade: 0.6, see_through_depth_margin_m: 0.5, see_through_fade_s: 0.4, see_through_padding_m: 0.6 } }), '/settings', block('settings'), 'settings:');
   probe('scenes', contentErrors, contentDoc(), '/scenes', block('scenes'), 'scenes:');
   probe('startScenes', contentErrors, contentDoc(), '/startScenes', block('startScenes'), 'startScenes:');
   const anims = { ...MODEL_ASSET, assetId: 'anims-0001', displayName: 'Anims', vertexColors: 'tint', materials: { '*': 'mat-a' }, extractTextures: true, textures: { '0': 'tex-albedo' }, clipsFor: MODEL_ASSET['assetId'], labels: ['level-3', 'voice'], address: 'anims/walk', occluder: 'occ' };
@@ -920,18 +947,9 @@ function runAllProbes(): void {
   probe('graphs', contentErrors, contentDoc({ graphs: [{ graphId: 'g-1', kind: 'test', name: 'G', graph: { nodes: [], edges: [] } }] }), '/graphs', block('graphs'), 'graphs:');
   // Shared script libraries (the files are free text, the item is json).
   probe('scriptLibraries', contentErrors, contentDoc({ scriptLibraries: [{ libraryId: 'lib-a', name: 'Lib', files: [{ path: 'src/index.ts', text: 'export const a = 1;\n' }] }] }), '/scriptLibraries', block('scriptLibraries'), 'scriptLibraries:');
-  // Block types, cell fields and stamps.
-  probe('blockTypes', (v) => errorsOf((e) => validateBlockTypes(v, '', e)), [{ blockId: 'grass', name: 'Grass', variants: [{ color: '#55aa55', weight: 2, uv: 'model' }], shape: 'full', solid: true, footprint: [1, 1, 1], rotations: [0], metadata: { walkable: true }, materials: { '*': 'mat-a' }, uv: 'world' }], '', block('blockTypes'), 'blockTypes:');
-  probe('blockTypes[1]', (v) => errorsOf((e) => validateBlockTypes(v, '', e)), [{ blockId: 'odd', name: 'Odd', variants: [{ model: { assetId: 'model-a', piece: 'Rock' } }], shape: 'custom', boxes: [[0, 0, 0, 1, 0.5, 1]] }], '', block('blockTypes'), 'blockTypes:');
-  probe('blockTypes[2]', (v) => errorsOf((e) => validateBlockTypes(v, '', e)), [{ blockId: 'door', name: 'Door', variants: [{ prefab: 'door' }], shape: 'none', live: true, oneWay: true }], '', block('blockTypes'), 'blockTypes:');
-  probe('blockTypes[3]', (v) => errorsOf((e) => validateBlockTypes(v, '', e)), [{ blockId: 'fence', name: 'Fence', variants: [{ color: '#886644' }], shape: 'half', placement: 'edge', blocking: false }], '', block('blockTypes'), 'blockTypes:');
-  probe('blockTypes[4]', (v) => errorsOf((e) => validateBlockTypes(v, '', e)), [{ blockId: 'wall', name: 'Wall', variants: [{ color: '#888888' }, { color: '#999999' }], shape: 'full', connect: { with: ['gate'], pieces: { single: { variant: 0, rot: 90 }, end: { variant: 1, rot: 90 }, straight: { variant: 1, rot: 90 }, corner: { variant: 1, rot: 180 }, t: { variant: 1, rot: 90 }, cross: { variant: 1, rot: 90 }, base: { variant: 0, rot: 180 }, cap: { variant: 1, rot: 270 } } } }], '', block('blockTypes'), 'blockTypes:');
-  probe('blockTypes[5]', (v) => errorsOf((e) => validateBlockTypes(v, '', e)), [{ blockId: 'wall', name: 'Wall', variants: [{ color: '#888888' }, { color: '#999999' }], shape: 'full', kits: { burnt: { block: 'wall-burnt', variant: 1, variants: [0, 1] } } }], '', block('blockTypes'), 'blockTypes:');
-  probe('cellFields', (v) => errorsOf((e) => validateCellFields(v, '', e)), [{ key: 'terrain', type: 'enum', values: ['grass', 'rock'], color: '#aa5500', label: 'Terrain' }], '', block('cellFields'), 'cellFields:');
-  probe('cellFields[1]', (v) => errorsOf((e) => validateCellFields(v, '', e)), [{ key: 'cost', type: 'int', default: 1, min: 0, max: 10 }], '', block('cellFields'), 'cellFields:');
-  probe('blockStamps', (v) => errorsOf((e) => validateBlockStamps(v, '', e)), [{ stampId: 'hut', name: 'Hut', size: [2, 1, 2], palette: [{ block: 'grass' }], columns: [[0, 0, 0, 1, 0]] }], '', block('blockStamps'), 'blockStamps:');
-  probe('blockStamps[1]', (v) => errorsOf((e) => validateBlockStamps(v, '', e)), [{ stampId: 'room', name: 'Room', size: [2, 1, 2], palette: [{ block: 'grass' }], columns: [[0, 0, 0, 1, 0]], edgePalette: [{ block: 'wall' }], edges: [[2, 0, 0, 0, 0]] }], '', block('blockStamps'), 'blockStamps:');
-  probe('kits', contentErrors, contentDoc({ kits: [{ kitId: 'town', name: 'Town', description: 'Plaster and timber', thumbnail: 'town-pic', trimMaterial: 'town-trim', presets: ['house'], blockTypes: ['wall'], pieces: { door: [{ assetId: 'doors', piece: 'Door_A', weight: 2 }] } }] }), '/kits', block('kits'), 'kits:');
+  probe('voxelKits', contentErrors, contentDoc({ voxelKits: [{ kitFormat: 1, voxelKitId: 'log', name: 'Log', version: 1, materialType: 'wood', materials: [3], slots: { 'edge-out-top': { meshes: [{ mesh: { assetId: 'logs', digest: 'a'.repeat(64) }, rotation: 5 }] } }, jitter: 1.5, trimLayout: 'detail-draft', wallTopFill: true, gameData: { hits: 2 } }] }), '/voxelKits', block('voxelKits'), 'voxelKits:');
+  // A dressing: a large species, whose spacing runs to the scatter rules' bound (a cover species' ends at the fields' reach).
+  probe('dressings', contentErrors, contentDoc({ dressings: [{ dressingFormat: 1, dressingId: 'meadow', name: 'Meadow', species: [{ model: 'grass-tuft', class: 'large', density: 2, spacing: 0.5, scale: [0.8, 1.2], yaw: 180, align: 0.5, seed: 3, conditions: { slope: { max: 30 } } }] }] }), '/dressings', block('dressings'), 'dressings:');
   // UI documents and themes (json items).
   probe('uiDocuments', contentErrors, contentDoc({ uiDocuments: [{ uiDocumentId: 'hud', name: 'HUD', root: { type: 'panel' } }] }), '/uiDocuments', block('uiDocuments'), 'uiDocuments:');
   probe('uiThemes', contentErrors, contentDoc({ uiThemes: [{ uiThemeId: 'base', name: 'Base', styles: {} }] }), '/uiThemes', block('uiThemes'), 'uiThemes:');
@@ -951,6 +969,7 @@ function runAllProbes(): void {
   // The UI editor's descriptors (a document's own fields, each widget type, styles, tweens).
   runUiProbes();
   // The named collision layers.
+  probe('materialProfiles', contentErrors, contentDoc({ materialProfiles: [{ profileId: 'oak', name: 'Oak', density: 700, friction: 0.6, restitution: 0.2, flowRate: 0, gameData: { footstep: 'wood' } }] }), '/materialProfiles', block('materialProfiles'), 'materialProfiles:');
   probe('lightLayers', contentErrors, contentDoc({ lightLayers: ['world', '', 'characters'] }), '/lightLayers', block('lightLayers'), 'lightLayers:');
   probe('collisionLayers', contentErrors, contentDoc({ collisionLayers: ['props', 'units'] }), '/collisionLayers', block('collisionLayers'), 'collisionLayers:');
   // The project save schema.
@@ -970,6 +989,8 @@ function runAllProbes(): void {
     if (allKeys(contentRoot).has(t) || t === 'zz_probe') continue;
     // `game` stays a stored key that is always null (a block is refused), so it has nothing to describe.
     if (t === 'game') continue;
+    // A retired content block is kept as its JSON value; block layers' went with their descriptors.
+    if ((RETIRED_CONTENT_KEYS as readonly string[]).includes(t)) continue;
     if (!contentErrors({ ...root, [t]: { zz: 1 } }).some((e) => e.path === `/${t}` && isUnknownKey(e))) fail(`content: the validator knows block "${t}" but it has no descriptor`);
   }
   for (const b of DESCRIPTORS.content) if (b.required) expectErr(ctx, setAt(root, `/${b.key}`, undefined), `/${b.key}`, 'removing a required block');
@@ -1040,7 +1061,7 @@ function fits(d: FieldDescriptor, v: unknown): string | null {
 
 describe('descriptor registry', () => {
   it('describes exactly the v4 components, in one registry that survives JSON', () => {
-    expect(DESCRIPTORS.components.map((c) => c.name).sort()).toEqual([...V4_REGISTRY].sort());
+    expect(DESCRIPTORS.components.map((c) => c.name).sort()).toEqual([...V4_REGISTRY].filter(described).sort());
     expect(new Set(DESCRIPTORS.components.map((c) => c.name)).size).toBe(DESCRIPTORS.components.length);
     expect(JSON.parse(JSON.stringify(DESCRIPTORS))).toEqual(DESCRIPTORS);
     // it travels in every queryGameConfig: keep it small
@@ -1067,8 +1088,24 @@ describe('descriptor registry', () => {
     // level's reflections, about 0.4 KB; temporal upscaling as an anti-aliasing kind, about 0.1 KB; a quality level's
     // lighting tier and the lighting fields' values per tier, about 0.7 KB; a static glowing box's glow mode, about 0.4 KB;
     // a quality level's shadow atlas side, about 0.3 KB; a virtual camera's occlusion mode and pull-in times, about 1.4 KB;
-    // a virtual camera's auto-exposure fields, about 2.1 KB)
-    expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(357_700);
+    // a virtual camera's auto-exposure fields, about 2.1 KB; a scene's voxel world — its world, load and collision rings,
+    // section edge and saved fields — and a model's lighting occupancy flag, about 3.4 KB; a voxel world's level
+    // distances, about 0.7 KB; a project's voxel kits, about 2.7 KB; a voxel world's distances per quality level and a
+    // quality level's voxel ring scale, about 3.1 KB; the voxel kits' slots and jitter in place of cases and join profiles,
+    // and the voxel detail seed setting, about 0.6 KB; a voxel world's decal layers, about 0.3 KB; a voxel kit's
+    // wall-top fill, about 0.3 KB; a voxel kit's own sheet layout and its slot meshes' mirror, about 0.45 KB; the
+    // material record's physics, game data and voxel use, and the physical profiles, about 4.7 KB; a quality level's
+    // voxel texel density, about 0.35 KB; a voxel world's relief distance and a quality level's voxel relief, about 1 KB;
+    // a quality level's voxel far field mode and detail, about 0.65 KB; a voxel material's and a voxel world's blend
+    // distance, about 0.7 KB; a quality level's frame-rate cap, about 0.25 KB; the voxel ring scale's floor for the
+    // load ring and level 1, about 0.06 KB; a voxel world's brick bake level, about 0.4 KB; a voxel world's fine build
+    // and the bake level's text on what draws past the detail ring, about 0.5 KB; a voxel structure — the building's
+    // definition, its world and grid — about 5.2 KB; a voxel portal — open, and what it stops while shut — about 2 KB;
+    // a water body — its level and its handle, liquid and reach — about 1.6 KB; a spline's voxels — kind, material,
+    // bed, shoulders, clear — about 1.5 KB; a voxel material's gas use and its look — colour, full density — about
+    // 0.6 KB; a project's dressings — species, their placement and conditions — and a voxel material's dressing,
+    // about 4.1 KB; a fog body — its box, gas, density and fade — about 2 KB; a model's stamp flag, about 0.2 KB)
+    expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(396_800);
     for (const c of DESCRIPTORS.components) expect(c.value.key).toBe(c.name);
   });
 
@@ -1105,16 +1142,16 @@ describe('descriptor registry', () => {
       if (f.type === 'object') for (const x of f.fields) walk(x, `${at}/${x.key}`);
     };
     for (const c of DESCRIPTORS.components) if (c.value.type === 'object') for (const x of c.value.fields) walk(x, `${c.name}/${x.key}`);
-    expect(found.sort()).toEqual([...COMPONENT_ENTITY_REFS].sort());
+    expect(found.sort()).toEqual([...COMPONENT_ENTITY_REFS].filter(described).sort());
   });
 
   it('the prefab vocabulary is the components marked prefab', () => {
-    const allowed = ['transform', 'model', 'box', 'behavior', ...PREFAB_V4_COMPONENTS].sort();
+    const allowed = ['transform', 'model', 'box', 'behavior', ...PREFAB_V4_COMPONENTS].filter(described).sort();
     expect(DESCRIPTORS.components.filter((c) => c.prefab).map((c) => c.name).sort()).toEqual(allowed);
     const prefabs = block('prefabs') as ListFieldDescriptor;
     const entities = (prefabs.item as ObjectFieldDescriptor).fields.find((f) => f.key === 'entities') as ListFieldDescriptor;
     const components = (entities.item as ObjectFieldDescriptor).fields.find((f) => f.key === 'components') as { allowed: readonly string[] };
-    expect([...components.allowed].sort()).toEqual(allowed);
+    expect([...components.allowed].filter(described).sort()).toEqual(allowed);
     // and the prefab validator agrees, component by component
     for (const c of DESCRIPTORS.components) {
       if (c.name === 'folder') continue;
@@ -1124,6 +1161,18 @@ describe('descriptor registry', () => {
       const errs = errorsOf((e) => validatePrefabDefinitions([def], '', e, 4)).filter((e) => e.path.startsWith(`/0/entities/0/components/${c.name}`) && /forbidden|unknown/.test(e.code));
       expect(errs.length === 0, `${c.name} on a prefab entity`).toBe(c.prefab);
     }
+  });
+
+  it('a retired setting is kept and validates but is not offered: no settings descriptor field (Project Settings, the reference) names it', () => {
+    const retired = M2_SETTINGS_KEYS.filter((s) => s.retired === true).map((s) => s.key);
+    // The two of format entry H1, and generated architecture's, which nothing reads either.
+    expect(retired).toEqual(expect.arrayContaining([...RETIRED_SETTINGS, 'architecture_ship_meshes']));
+    const fields = (block('settings') as ObjectFieldDescriptor).fields.map((f) => f.key);
+    for (const k of retired) expect(fields, k).not.toContain(k);
+    expect(fields.length).toBe(M2_SETTINGS_KEYS.length - retired.length);
+    // A project holding them still validates.
+    const held = contentErrors(contentDoc({ settings: { block_chunk_storage: 1, streaming_budget_mb: 512, architecture_ship_meshes: 1 } }));
+    expect(held).toEqual([]);
   });
 
   it('defaults, add values and presets fit their descriptors and validate', () => {
@@ -1191,7 +1240,8 @@ describe('descriptor registry', () => {
   });
 
   it('exclusions and requirements match the scene validator', () => {
-    const names = DESCRIPTORS.components.map((c) => c.name).filter((n) => n !== 'folder' && n !== 'transform');
+    // The scene keeps a retired format as stored: it excludes nothing and needs nothing.
+    const names = DESCRIPTORS.components.map((c) => c.name).filter((n) => n !== 'folder' && n !== 'transform' && !isRetiredComponent(n));
     const excluded = (a: string, b: string): boolean => comp(a).excludes.some((x) => x.component === b) || comp(b).excludes.some((x) => x.component === a);
     // symmetric
     for (const c of DESCRIPTORS.components) for (const x of c.excludes) expect(comp(x.component).excludes.some((y) => y.component === c.name), `${x.component} excludes ${c.name}`).toBe(true);
@@ -1225,7 +1275,7 @@ describe('descriptor registry', () => {
       }
     }
     for (const c of DESCRIPTORS.components) {
-      if (c.requiresAnyOf === undefined) continue;
+      if (c.requiresAnyOf === undefined || isRetiredComponent(c.name)) continue;
       const bare = { schemaVersion: 4, sceneId: 'main', revision: 1, entities: [SPAWN, { id: 'subject-0001', components: { transform: T, [c.name]: COMPONENT_BASES[c.name]![0] } }] };
       expect(sceneErrors(bare).some((e) => /missing|conflict/.test(e.code)), `${c.name} without ${c.requiresAnyOf.components.join('/')}`).toBe(true);
       for (const p of c.requiresAnyOf.components) {

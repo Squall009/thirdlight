@@ -102,8 +102,11 @@ pieces load when it is chosen, not to draw its tile).
 
 - **Search** as in Unity: `t:audio`, `t:material`, `t:scene`, Unity's type
   names (`t:AudioClip`, `t:Texture2D`, `t:Prefab`), `l:voice` (several `l:`
-  must all match), the rest a part of the name, id or file; in a folder the
-  search covers its subfolders. The kind menu writes the `t:` for you.
+  must all match), `f:voxel` (materials with that badge: `mesh`, `voxel`,
+  `kit`, `liquid`, `decal`, `graph`, shown on each material's tile; see
+  [voxel materials](voxel/materials.md#voxel-materials)), the rest a part of
+  the name, id or file; in a folder the search covers its subfolders. The
+  kind menu writes the `t:` for you.
 - **Choosing**: click, Ctrl/Cmd-click, Shift-click (a range, also past the
   tiles on screen), Ctrl/Cmd-A. The labels bar labels every chosen asset and
   resource at once; the Inspector sets the chosen item's address and labels.
@@ -191,7 +194,10 @@ import: the project window's **texture import encoding** → *KTX2 colour (ETC1S
 emissive art, *KTX2 normal map (UASTC)* for normal maps (MCP:
 `tl_content_upload {kind: "texture", ktx2: "color" | "normal"}`, then publish
 with the returned `convertedFrom`). Encoding takes seconds (a 2048² normal map
-about 40 s on the GPU host) in a worker thread; up to 12 Mpix; WebP sources
+about 40 s on the GPU host) in a worker thread; one encode takes up to 12
+Mpix, and a larger image (up to 32 Mpix, e.g. an authored 4096² tile) is
+encoded in UASTC in stripes and put together, whatever its encoding (about
+40 s a 4096² map, without changing a texel the encoder made); WebP sources
 and data maps (ORM, masks) stay images (a WebP is decoded with libwebp,
 `@jsquash/webp`, pinned, and encoded like a PNG). The selected asset shows
 `KTX2 · ETC1S · n mip levels` and the original it was encoded from. UI
@@ -263,7 +269,8 @@ UI images and effects read plain textures and refuse an array. The asset
 shows `KTX2 · … · n layers` and the textures it was packed from. MCP:
 `tl_content_upload {pack: {layers: [[{assetId, channel} | {value}, ×4], …],
 encoding}}`, then `publishAsset` with the returned `packedFrom`. The encoder
-takes at most 12 Mpix across the layers (four layers of 1024²).
+takes at most 12 Mpix across the layers (four layers of 1024²); a single
+layer up to 32 Mpix is encoded in UASTC stripes.
 
 KTX2 sources: when every layer is the whole of a UASTC KTX2 and all
 share size, mip count and the encoding's colour space (sRGB for colour,
@@ -320,7 +327,8 @@ only if something else uses them. 4 × 1024²: joined in about 14 ms (UASTC),
 encoded in about 9 s (ETC1S); a cached array is found in a few
 milliseconds (the layers' files are read and any PNG beside them hashed
 first, as both are part of the key). An array past the encoder's 12 Mpix
-(four 2048² layers) is encoded a layer at a time and joined, a colour one
+(four 2048² layers) is encoded a layer at a time and joined (a layer past
+12 Mpix itself, such as 4096², in UASTC stripes), a colour one
 in UASTC instead of ETC1S (larger: four 2048² albedos make 15 MiB in
 18 s on three encoder threads, where three in one ETC1S array make 1.3 MiB
 in 11 s). An array that cannot be
@@ -342,7 +350,6 @@ does not move it) and scaled with the object's (or copy's) size.
   (absent: never). A model without levels and a cull size is culled as one;
   a model with levels culls its other parts (meshes outside its `_LOD`
   groups) where its first group is culled, as an instance set's copies are.
-  Block layers use the switch points but never cull (a chunk holds many models).
 - **Project** (Project Settings → Quality → Rendering): **LOD bias** (`lod_bias`,
   0.25–4, default 1) divides every switch point and cull size — 2 keeps every
   level twice as far, 0.5 halves the distances (cheaper); **LOD hysteresis**
@@ -377,14 +384,12 @@ Every imported model also gets **distance-field bricks**: a sparse signed
 distance field of its render geometry (level 0, without `_COL` and `_OCC`
 nodes), one set per top-level piece, made right after the import and kept
 in the import cache under the file's digest (a build makes them if the cache
-lacks them). The lighting tracer traces imported models by them; blocks,
-terrain and generated architecture are traced exactly from their own data.
+lacks them). The lighting tracer traces imported models by them.
 Samples lie at least 32 and at most 128 to the model's longest side, else
 10 cm apart, in bricks of 8 × 8 × 8 cells that store a byte per sample, and
 only bricks the surface passes through hold samples (the starter character,
 4,796 triangles: 19 KB, made in about 0.14 s). Play and the export ship them
-only for models a scene places **static** (the object's static flag, and
-generated architecture's kit copies), as a buffer the model's catalog row
+only for models a scene places **static** (the object's static flag), as a buffer the model's catalog row
 names (`bricks`); a model placed movable ships none.
 
 The same import spreads **surfels** over each piece, at the field's sample
@@ -426,9 +431,7 @@ geometry, its vertex paint and its generated levels.
   are not drawn at all).
 - **Per object**: a box's or model's `occluder: false` keeps it from hiding
   anything (its stand-ins too). Transparent, alpha-tested and double-sided
-  materials never count; terrain, block layers and generated architecture
-  count by kind and are drawn first, so what hides the most fills the depth
-  before the detail behind it is shaded.
+  materials never count.
 
 The setting, the paths and when culling pays: [Occlusion culling](occlusion.md).
 
@@ -494,7 +497,7 @@ touched.
 A script is deleted the same way: project window → choose the script →
 **delete** in its Inspector (or Delete in its context menu; MCP:
 `deleteBehavior {behaviorId}`). It is refused while an object in any scene
-or a prefab (and so a live block type) carries it; the script's resource
+or a prefab carries it; the script's resource
 file leaves the game folder, and one undo brings it back.
 
 **Script trust.** File → Project Settings… → **Script trust** lists every

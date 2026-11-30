@@ -97,6 +97,7 @@ describe('public surface', () => {
       'animation_skin_unsupported',
       'animation_root_motion',
       'vertex_paint_stale',
+      'retired_format',
     ]);
     expect(MAX_REVISION).toBe(2 ** 53 - 1);
   });

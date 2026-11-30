@@ -14,6 +14,10 @@
  * algorithm uses (mulberry32's increment, the CRC-32 polynomial, SHA-256's
  * first round constant). A file that holds a fingerprint but no named
  * definition of the family counts as one copy, listed as `<family> fingerprint`.
+ * A family can instead be marked by the shape it builds (`shape`: property
+ * names an object literal has all of, inside a named function, in the files
+ * under `scope`): the test helpers that build a command envelope are found so,
+ * whatever they are called, listed under the helper's name.
  *
  * Copies that exist today are named in the ratchet list (RATCHET_FILE). It
  * only shrinks: the check fails on a copy not on the list, and on a listed
@@ -120,6 +124,15 @@ export const OWNED_FAMILIES = Object.freeze([
     names: ['isPlainObject', 'isPlainObjectStrict', 'isPlainRecord', 'isRecord', 'isObject', 'isObj', 'isPlain', 'isRow', 'isMap', 'deepFreeze', 'deepFreezeAll', 'deepFreezeExceptViews', 'deepFreezeForTest'],
   },
   { family: 'lru', owner: 'packages/shared/src/lru.ts', names: ['LruCache', 'LRUCache', 'LruMap', 'BoundedLru'] },
+  // One search core (A*, Dijkstra) and its open list. Block layers' walk (project-model block-walk.ts: its `Heap`,
+  // `findWalkPath`, `walkReach`) keeps its own until it retires with them; the ratchet takes no entry added by hand,
+  // so its names are not listed here.
+  { family: 'path-search', owner: 'packages/shared/src/path-search.ts', names: ['PathSearch', 'MinHeap', 'BinaryHeap', 'PriorityQueue', 'aStar', 'astar', 'dijkstra'] },
+  // A stamp comparable across a page's threads (time origin + monotonic clock).
+  { family: 'wall-clock', owner: 'packages/shared/src/clock.ts', names: ['wallClock'] },
+  // The frame profiler's spans and the one frame arbiter every per-frame time slice comes from.
+  { family: 'frame-profiler', owner: 'packages/shared/src/profiler.ts', names: ['SpanRecorder', 'threadProfiler', 'SPAN_CATEGORIES', 'PROFILER_THREADS'] },
+  { family: 'frame-arbiter', owner: 'packages/shared/src/frame-arbiter.ts', names: ['FrameArbiter', 'frameArbiter', 'frameSliceMs', 'FRAME_SLICE_DEFAULTS'] },
   {
     family: 'strict-json',
     owner: 'packages/shared/src/strict-json.ts',
@@ -147,6 +160,10 @@ export const OWNED_FAMILIES = Object.freeze([
   },
   { family: 'bounded-found', owner: 'packages/project-model/src/validate.ts', names: ['withFound', 'boundedFound'] },
   { family: 'request-id-format', owner: 'packages/project-model/src/request-id.ts', names: ['REQUEST_ID_RE'] },
+  // The voxel world ops: the route, the protocol, the workspace and MCP read the one list.
+  { family: 'voxel-world-ops', owner: 'packages/commands/src/mutation-ops.ts', names: ['VOXEL_WORLD_OPS', 'isVoxelWorldOp'] },
+  // The query ops: the wire's envelope check, the workspace's query envelope and dispatch, and MCP read the one list.
+  { family: 'query-ops', owner: 'packages/commands/src/mutation-ops.ts', names: ['QUERY_OPS', 'isQueryOp', 'V3_QUERY_OPS'] },
   {
     // The page's on-unless-off diagnostic switches; the names are the per-switch parsers each view once kept.
     family: 'page-flags',
@@ -167,6 +184,19 @@ export const OWNED_FAMILIES = Object.freeze([
       'terrainHorizonFromUrl',
     ],
   },
+  // The test and benchmark support (tests/support): the static file server, the backend process and the command
+  // envelope; a spec helper that builds the envelope itself (op, expectedRevision and requestId together) is a copy.
+  { family: 'serve-dir', owner: 'tests/support/serve-dir.ts', names: ['serveDir', 'SERVE_DIR_TYPES'] },
+  { family: 'backend-process', owner: 'tests/support/backend-process.ts', names: ['launchBackend', 'backendEnv'] },
+  {
+    family: 'test-command',
+    owner: 'tests/support/commands.ts',
+    names: ['commandEnvelope', 'sendCommand', 'mustCommand', 'newRequestId', 'projectRevision'],
+    shape: ['op', 'expectedRevision', 'requestId'],
+    scope: ['tests/', 'tools/'],
+  },
+  // A pointer's client position over its element to a ray from the view's camera: the Scene view's tools aim through it.
+  { family: 'pointer-ray', owner: 'packages/editor/src/viewport/scene-queries.ts', names: ['aimAtPointer', 'PointerRect'] },
   // Domain constants and lists: one definition in the model, read by every package that names them.
   { family: 'shadow-defaults', owner: 'packages/project-model/src/scene-v3.ts', names: ['DIRECTIONAL_SHADOW_DEFAULTS'] },
   { family: 'surface-presets', owner: 'packages/project-model/src/types-v3.ts', names: ['SURFACE_PRESETS', 'SURFACE_PRESET_NAMES'] },
@@ -184,6 +214,23 @@ export const OWNED_FAMILIES = Object.freeze([
   { family: 'toolchain-pins', owner: 'packages/project-model/src/manifest.ts', names: ['TOOLCHAIN_PINS', 'ESBUILD_PIN', 'TYPESCRIPT_PIN'] },
   { family: 'shell-screens', owner: 'packages/project-model/src/shell.ts', names: ['SHELL_SCREENS', 'UI_SHELL_SCREENS'] },
   { family: 'ui-engine-actions', owner: 'packages/project-model/src/ui-documents.ts', names: ['UI_ENGINE_ACTIONS', 'ENGINE_ACTIONS', 'UI_SAVE_SLOTS', 'SAVE_SLOTS'] },
+  // The camera-following window (placement, world ↔ texel mapping, scroll, state textures): every camera-centred map sits on it.
+  { family: 'camera-window', owner: 'packages/three-adapter/src/camera-window.ts', names: ['CameraWindow', 'windowUvSteps', 'windowEdgeSteps', 'scrolledSource', 'scrolledSourceAt', 'WindowTargets'] },
+  // Arithmetic written once for numbers and shader nodes.
+  { family: 'scalar-ops', owner: 'packages/shared/src/scalar-ops.ts', names: ['ScalarOps', 'CPU_SCALAR_OPS'] },
+  { family: 'field-ops', owner: 'packages/three-adapter/src/field-ops.ts', names: ['TSL_SCALAR_OPS'] },
+  // Growing a buffer by copy: one growth policy and one copy for typed arrays; the GPU's scratch buffers grow by it too.
+  { family: 'buffer-grow', owner: 'packages/shared/src/grow.ts', names: ['grownCapacity', 'grownArray'] },
+  { family: 'gpu-buffer-grow', owner: 'packages/three-adapter/src/tracer-gpu.ts', names: ['grownGpuBuffer'] },
+  // The memory budgets in one table per tier, and the per-thread registry of what each holds now.
+  { family: 'memory-budgets', owner: 'packages/project-model/src/quality-levels.ts', names: ['MEMORY_BUDGET_BY_TIER', 'PHYSICS_MEMORY_CAP_BYTES', 'PROBE_RESIDENT_BYTES', 'SCENE_OBJECT_BUDGET_BYTES'] },
+  { family: 'resident-bytes', owner: 'packages/shared/src/resident-bytes.ts', names: ['ResidentBytes', 'MEMORY_BUDGET_IDS'] },
+  // A region of a texture three owns written from the CPU, a texture grown by copy, and a new texture's version: the private three hooks they take live in this module alone.
+  { family: 'region-texture', owner: 'packages/three-adapter/src/region-texture.ts', names: ['uploadTextureRegion', 'copyTextureInto', 'freshTexture'] },
+  // Fast 64-bit text hashes for cache keys and layout digests (not SHA-256's job).
+  { family: 'text-hash', owner: 'packages/shared/src/text-hash.ts', names: ['textDigest', 'hashText64'] },
+  // Level of detail by screen size with hysteresis, for the CPU and shaders (voxel rings keep their own rings).
+  { family: 'lod-level', owner: 'packages/shared/src/lod-level.ts', names: ['lodLevelOf', 'lodLevelStep', 'lodSwitchMargin', 'copyLevel'] },
   // The module ids; the runtime's and the exporter's named ids alias these (a string literal id is not caught by name).
   {
     family: 'module-ids',
@@ -196,17 +243,16 @@ export const OWNED_FAMILIES = Object.freeze([
  * The areas the voxel world retires (block layers, terrain, the architecture
  * generator's meshes and colliders with the room drawing that lays them out on
  * a block layer, and their specs): their files keep their copies until they
- * are deleted, so their entries are marked rather than moved. Scatter, paint,
- * trim sheets, kits and room culling are kept by the voxel world, so they are
- * not marked.
+ * are deleted, so their entries are marked rather than moved. The files
+ * themselves were listed in archive/tools-retired-48/retiring-files.json. Scatter, paint, trim
+ * sheets, voxel kits, spline meshes and the gameplay building blocks
+ * (`blocks.ts`: movers, triggers, switches) are kept, so they are not marked.
  */
 export const RETIRED_AREAS = Object.freeze([
-  /(^|\/)blocks?[-.]/,
   /(^|\/)block-/,
   /(^|\/)terrain[-.]/,
   /(^|\/)architecture[-.]/,
   /(^|\/)arch-/,
-  /(^|\/)spline-mesh\./,
   /(^|\/)room-(?:draw|tool|walls)\./,
   /(^|\/)rooms-drawing\./,
 ]);
@@ -224,6 +270,7 @@ function scriptKind(file) {
 
 const byName = new Map(OWNED_FAMILIES.flatMap((f) => f.names.map((n) => [n, f])));
 const byFingerprint = new Map(OWNED_FAMILIES.flatMap((f) => (f.fingerprints ?? []).map((v) => [v, f])));
+const SHAPED = OWNED_FAMILIES.filter((f) => f.shape !== undefined);
 
 /** True when a variable only names another binding (an alias or re-binding, not a copy). */
 function isAlias(init) {
@@ -240,6 +287,9 @@ export function definitionsIn(text, file) {
   const lineOf = (node) => sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
   const named = [];
   const printed = new Map();
+  const shaped = SHAPED.filter((f) => f.scope.some((prefix) => file.startsWith(prefix)));
+  // The named functions the walk is inside (null: an anonymous one, such as a test's body).
+  const within = [];
   const visit = (node) => {
     let id;
     if ((ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)) && node.name) id = node.name;
@@ -249,7 +299,17 @@ export function definitionsIn(text, file) {
       const fam = byFingerprint.get(Number(node.text.replaceAll('_', '')));
       if (fam && !printed.has(fam.family)) printed.set(fam.family, lineOf(node));
     }
+    if (shaped.length > 0 && ts.isObjectLiteralExpression(node) && within.length > 0 && within[within.length - 1] !== null) {
+      const keys = new Set(node.properties.map((p) => (p.name && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) ? p.name.text : null)));
+      const fn = within[within.length - 1];
+      for (const fam of shaped) {
+        if (fam.shape.every((k) => keys.has(k)) && !named.some((d) => d.family === fam.family && d.name === fn.name)) named.push({ name: fn.name, family: fam.family, line: fn.line });
+      }
+    }
+    const fnName = functionName(node);
+    if (fnName !== undefined) within.push(fnName === null ? null : { name: fnName, line: lineOf(node) });
     ts.forEachChild(node, visit);
+    if (fnName !== undefined) within.pop();
   };
   visit(sf);
   const out = [...named];
@@ -258,6 +318,17 @@ export function definitionsIn(text, file) {
   }
   const owners = new Set(OWNED_FAMILIES.filter((f) => f.owner === file).map((f) => f.family));
   return out.filter((d) => !owners.has(d.family));
+}
+
+/** A function's name for the shape test: its own, the variable or property it is bound to, null when it has none; undefined: not a function. */
+function functionName(node) {
+  if (ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node)) return node.name && ts.isIdentifier(node.name) ? node.name.text : null;
+  if (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) {
+    const p = node.parent;
+    if (p && (ts.isVariableDeclaration(p) || ts.isPropertyAssignment(p)) && p.name && ts.isIdentifier(p.name)) return p.name.text;
+    return null;
+  }
+  return undefined;
 }
 
 /** Every copy under `root`: `[{ file, name, family, line }]`, sorted by file then name. */

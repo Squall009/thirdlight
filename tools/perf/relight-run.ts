@@ -20,9 +20,6 @@
  *   --no-models    the village without its props (its block ground alone)
  *   --load MS      a stand-in game frame of about MS ms GPU time before each update (default 6: the
  *                  village's frame at the cap; an idle page leaves the GPU at its floor clock), 0 for none
- *   --rooms        the door room as generated architecture would give it: a room on the block layer
- *                  with the doorway as its opening (a lamp's marks cut to the room and its doorway's sight)
- *   --door-shut    with --rooms: a door piece shuts the doorway (the lamp's light and marks stay inside)
  *
  * Every change also waits for the live probes to settle (their updates timed: `probes`).
  *
@@ -56,7 +53,6 @@ function doorInput(rounds: number, budgetMs: number, loadMs: number): RelightInp
     scene: 'door',
     grid: { min: [0, 0, 0], max: [24, 8, 24], cellSize: [1, 1, 1], origin: [0, 0, 0] },
     fills: [fill([0, 0, 0, 24, 1, 24], 'soil'), fill([8, 1, 8, 17, 5, 17], 'rock'), fill([9, 1, 9, 16, 4, 16], ''), fill([12, 1, 16, 14, 3, 17], ''), fill([14, 1, 12, 15, 3, 13], 'rock')],
-    terrain: { origin: [-52, 0, -52], samples: 65, spacing: 1, range: [-16, 48], tiles: [[0, 0], [1, 0], [0, 1], [1, 1]], bumps: [[64, 112, 12], [24, 40, 9], [108, 76, 10], [36, 104, 8], [100, 20, 7]], flat: [64, 64, 24] },
     models: [],
     files: {},
     eye: [10, 2.6, 9.6],
@@ -69,13 +65,7 @@ function doorInput(rounds: number, budgetMs: number, loadMs: number): RelightInp
     // The room's inside: its floor, walls, ceiling and pillar.
     room: { min: [9, 1, 9], max: [16, 4, 16] },
     loadMs,
-    rooms: null,
   };
-}
-
-/** The door room's plan as a generated room on the block layer gives it: its floor plan, the doorway as an opening. */
-function doorRooms(shut: boolean): RelightInput['rooms'] {
-  return { plan: { id: 'r', outline: 'r', storey: 0, points: [[9, 9], [16, 9], [16, 16], [9, 16]], floor: 1, top: 4, covered: true, holes: [], openings: [{ id: 'door', from: [12, 16], to: [14, 16], bottom: 1, top: 3 }] }, doorOpen: !shut };
 }
 
 function villageInput(rounds: number, budgetMs: number, loadMs: number): RelightInput {
@@ -115,7 +105,6 @@ function villageInput(rounds: number, budgetMs: number, loadMs: number): Relight
     scene: 'village',
     grid: { min: ground.bounds.min, max: ground.bounds.max, cellSize: ground.cellSize, origin: ground.at },
     fills: plan.groundEdits.map((ed) => ({ box: ed['box'] as number[], block: String((ed['cell'] as { block: string }).block) })),
-    terrain: null,
     models,
     files,
     eye: plan.camera.position,
@@ -126,7 +115,6 @@ function villageInput(rounds: number, budgetMs: number, loadMs: number): Relight
     cacheMiB: DEFAULT_SURFACE_CACHE_MIB,
     room: null,
     loadMs,
-    rooms: null,
   };
 }
 
@@ -188,7 +176,6 @@ export async function runRelightCli(argv: readonly string[]): Promise<void> {
     for (const name of scenes) {
       const input = name === 'door' ? doorInput(rounds, budgetMs, loadMs) : villageInput(rounds, budgetMs, loadMs);
       if (argv.includes('--no-models')) input.models = [];
-      if (name === 'door' && argv.includes('--rooms')) input.rooms = doorRooms(argv.includes('--door-shut'));
       const clock = gpuClockSampler();
       const got = (await p.evaluate((i) => (window as unknown as { __tlRelight: { run(i: unknown): Promise<Record<string, unknown>> } }).__tlRelight.run(i), input)) as Record<string, unknown>;
       const mhz = clock?.stop() ?? null;

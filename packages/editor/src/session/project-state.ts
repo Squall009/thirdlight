@@ -11,17 +11,10 @@
  */
 
 import { applyGraphOpsLocal } from '../graph/model';
-import type { BlockChunk, BlockLayerComponent, BlockRegion, BlockStamp, BlockType, CellField, KitDef, PlaneLock, SaveSchema } from '@thirdlight/project-model';
+import type { DressingDef, PlaneLock, SaveSchema } from '@thirdlight/project-model';
 import type { DialogueDocument, DialogueSettings, DialogueSpeaker } from '@thirdlight/project-model';
 import type { AnimatorController, DescriptorRegistry, GraphDocument, GraphKindDef, EnvironmentConfig, SceneEnvironment, InputConfig, LightingBake, MaterialDef, EffectDef, ScriptLibrary, UiDocument, UiTheme, TimelineAsset, GameMode, EventCue, GameShell, LoadableEntry } from '@thirdlight/project-model';
 import type { ChangeData } from '@thirdlight/commands';
-
-/** One block layer as the editor holds it (queryBlocks). */
-export interface BlockLayerView {
-  component: BlockLayerComponent;
-  chunks: Map<string, BlockChunk>;
-  regions: BlockRegion[];
-}
 
 /** A keyed list with one record replaced or removed (null), kept in id order. */
 function replaced<T>(list: readonly T[], idOf: (x: T) => string, id: string, next: T | null): T[] {
@@ -60,16 +53,8 @@ export class SessionProjectState {
   private effects: EffectDef[] = [];
   /** The shared script libraries (from queryGameConfig, then setScriptLibrary changes). */
   private scriptLibraries: ScriptLibrary[] = [];
-  /** Block types, the cell metadata schema and stamps (from queryGameConfig, then changes). */
-  private blockTypes: BlockType[] = [];
-  private cellFields: CellField[] = [];
-  private blockStamps: BlockStamp[] = [];
-  /** The kits (from queryGameConfig, then setKit changes). */
-  private kits: KitDef[] = [];
-  /** Every block layer's cells (queryBlocks; the chunks a change names are read again). */
-  protected blockLayers = new Map<string, BlockLayerView>();
-  /** Bumped whenever a layer's cells or the layer list change (the Scene view re-meshes). */
-  protected blockRevision = 0;
+  /** The dressings: what grows on voxel materials (from queryGameConfig, then setDressing changes). */
+  private dressings: DressingDef[] = [];
   /** The project UI documents and themes (from queryGameConfig, then setUi changes). */
   private uiDocuments: UiDocument[] = [];
   private uiThemes: UiTheme[] = [];
@@ -156,15 +141,8 @@ export class SessionProjectState {
     this.effects = Array.isArray(effects) ? structuredClone(effects) : [];
     const libraries = (g as { scriptLibraries?: ScriptLibrary[] }).scriptLibraries;
     this.scriptLibraries = Array.isArray(libraries) ? structuredClone(libraries) : [];
-    // Block types, cell fields and stamps.
-    const blockTypes = (g as { blockTypes?: BlockType[] }).blockTypes;
-    this.blockTypes = Array.isArray(blockTypes) ? structuredClone(blockTypes) : [];
-    const cellFields = (g as { cellFields?: CellField[] }).cellFields;
-    this.cellFields = Array.isArray(cellFields) ? structuredClone(cellFields) : [];
-    const blockStamps = (g as { blockStamps?: BlockStamp[] }).blockStamps;
-    this.blockStamps = Array.isArray(blockStamps) ? structuredClone(blockStamps) : [];
-    const kits = (g as { kits?: KitDef[] }).kits;
-    this.kits = Array.isArray(kits) ? structuredClone(kits) : [];
+    const dressings = (g as { dressings?: DressingDef[] }).dressings;
+    this.dressings = Array.isArray(dressings) ? structuredClone(dressings) : [];
     const uiDocs = (g as { uiDocuments?: UiDocument[] }).uiDocuments;
     this.uiDocuments = Array.isArray(uiDocs) ? structuredClone(uiDocs) : [];
     const uiThemes = (g as { uiThemes?: UiTheme[] }).uiThemes;
@@ -264,9 +242,9 @@ export class SessionProjectState {
       if (change.dialogueKind === 'dialogue') this.dialogues = replaced(this.dialogues, (d) => d.dialogueId, change.id, change.next as DialogueDocument | null);
       else if (change.dialogueKind === 'speaker') this.speakers = replaced(this.speakers, (x) => x.speakerId, change.id, change.next as DialogueSpeaker | null);
       else this.dialogueSettings = change.next === null ? null : structuredClone(change.next as DialogueSettings);
-    } else if (change.type === 'setKit') {
-      // One kit before/after (null = none).
-      this.kits = replaced(this.kits, (k) => k.kitId, change.kitId, change.next);
+    } else if (change.type === 'setDressing') {
+      // One dressing before/after (null = none).
+      this.dressings = replaced(this.dressings, (d) => d.dressingId, change.dressingId, change.next);
     } else if (change.type === 'setEffect') {
       // One effect before/after (null = none).
       this.effects = replaced(this.effects, (e) => e.effectId, change.effectId, change.next);
@@ -275,14 +253,6 @@ export class SessionProjectState {
     } else if (change.type === 'setLighting') {
       if (change.next === null) delete this.lighting[change.sceneId];
       else this.lighting[change.sceneId] = structuredClone(change.next);
-    } else if (change.type === 'setBlockType') {
-      // One block type before/after (null = none); the Scene view re-meshes.
-      this.blockTypes = replaced(this.blockTypes, (t) => t.blockId, change.blockId, change.next);
-      this.blockRevision += 1;
-    } else if (change.type === 'setCellFields') {
-      this.cellFields = structuredClone(change.next);
-    } else if (change.type === 'setBlockStamp') {
-      this.blockStamps = replaced(this.blockStamps, (x) => x.stampId, change.stampId, change.next);
     }
     return true;
   }
@@ -425,9 +395,10 @@ export class SessionProjectState {
     return this.graphs;
   }
 
-  /** The kits (the editor treats them as read-only values). */
-  getKits(): readonly KitDef[] {
-    return this.kits;
+
+  /** The dressings (the editor treats them as read-only values). */
+  getDressings(): readonly DressingDef[] {
+    return this.dressings;
   }
 
   /** The visual effects (the editor treats them as read-only values). */
@@ -478,31 +449,6 @@ export class SessionProjectState {
   /** The animator controllers. */
   getAnimators(): AnimatorController[] {
     return structuredClone(this.animators);
-  }
-
-  /** The block types (content.blockTypes). */
-  getBlockTypes(): readonly BlockType[] {
-    return this.blockTypes;
-  }
-
-  /** The cell metadata schema (content.cellFields). */
-  getCellFields(): readonly CellField[] {
-    return this.cellFields;
-  }
-
-  /** The saved stamps (content.blockStamps). */
-  getBlockStamps(): readonly BlockStamp[] {
-    return this.blockStamps;
-  }
-
-  /** Every block layer's component, chunks and regions (entity id → layer). */
-  getBlockLayers(): ReadonlyMap<string, BlockLayerView> {
-    return this.blockLayers;
-  }
-
-  /** Bumped whenever a layer's cells, the layer list or the block types change. */
-  getBlockRevision(): number {
-    return this.blockRevision;
   }
 
   /** Each scene's bake. */

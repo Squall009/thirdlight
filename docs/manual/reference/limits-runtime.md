@@ -169,13 +169,6 @@ The limits and defaults `@thirdlight/runtime` defines, by source file. Values ar
 | <a id="limit-default-random-seed"></a>`DEFAULT_RANDOM_SEED` | `0` | The seed a project uses until it sets `random_seed` (any fixed value works; 0 is the neutral one). |
 | <a id="limit-max-random-streams"></a>`MAX_RANDOM_STREAMS` | `64` | An engine limit protecting the runtime: named streams per script instance. |
 
-<a id="limits-runtime--scatter-copies"></a>
-## `scatter-copies.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-scatter-near-max"></a>`SCATTER_NEAR_MAX` | `1024` | The most copies one `ctx.scatter.near` answers (a per-call bound; ask a smaller circle for more). |
-
 <a id="limits-runtime--sockets"></a>
 ## `sockets.ts`
 

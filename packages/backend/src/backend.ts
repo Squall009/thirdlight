@@ -20,7 +20,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { existsSync, mkdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parseStrictJsonBytes, sessionError, statusFor, type SessionError } from '@thirdlight/protocol';
-import { openWorkspaceService, readMarker, type CommandError, type WorkspaceService } from '@thirdlight/workspace';
+import { openWorkspaceService, plantWorldDir, readMarker, StructureCommands, UndoTimeline, VoxelQueries, VoxelWorlds, type CommandError, type WorkspaceService } from '@thirdlight/workspace';
 import { mergeTimeouts, parseBackendConfig, type BackendConfig } from './config';
 import { createAssetInspector, createBehaviorCompilerPort, type ContentRoutes } from './content';
 import type { TextureSlotAssembler } from './texture-slots';
@@ -35,16 +35,16 @@ import { makeLibraryRoutes } from './library-routes';
 import { makeProjectRoutes } from './project-routes';
 import { createExternalEdits } from './external-edits';
 import { makeDecalAtlasRoutes } from './decal-atlas';
-import { createErosionRunner } from './erosion-runner';
+import { createFarCacheJobs } from './far-cache-runner';
 
 /** The script type check's worker beside the bundle (null from source: checks run in process). */
 const TYPE_CHECK_WORKER: URL | null = (() => {
   const url = new URL('./type-check-worker.mjs', import.meta.url);
   return url.protocol === 'file:' && existsSync(decodeURIComponent(url.pathname)) ? url : null;
 })();
-/** The terrain erosion worker script beside the bundle (null from source: erosion runs in process). */
-const EROSION_WORKER: URL | null = (() => {
-  const url = new URL('./erosion-worker.mjs', import.meta.url);
+/** The voxel far cache worker beside the bundle (null from source: far caches build in process). */
+const FAR_CACHE_WORKER: URL | null = (() => {
+  const url = new URL('./far-cache-worker.mjs', import.meta.url);
   return url.protocol === 'file:' && existsSync(decodeURIComponent(url.pathname)) ? url : null;
 })();
 import { createAuth } from './auth';
@@ -53,6 +53,7 @@ import { PlayContentStore } from './play-content';
 import { SessionRegistry, type SessionRecord } from './sessions';
 import { PlayManager, type PlayRecord } from './play';
 import { makeSessionRoutes } from './session-routes';
+import { makeVoxelRoutes } from './voxel-routes';
 import { createHeadlessEditors } from './headless';
 import { makePreviewRoutes } from './preview-routes';
 import { createPlayBuildCache } from './play-build';
@@ -67,7 +68,7 @@ import { makeHeightAlphaRoute } from './height-alpha';
 
 import { MAX_DIAGNOSTICS, MAX_HTTP_BODY, SESSION_LIST_MAX, STARTUP_LOG_RING, utf8Len, type OriginDoc } from './util';
 export { MAX_DIAGNOSTICS, MAX_HTTP_BODY, SESSION_LIST_MAX, STARTUP_LOG_RING };
-import { createModelBrickImports, type ModelBrickImports } from './model-bricks';
+import { createModelBrickImports, stampImageDecode, type ModelBrickImports } from './model-bricks';
 
 export interface SessionView {
   sessionId: string;
@@ -99,6 +100,7 @@ export interface Backend {
     textureSlots: TextureSlotAssembler;
     decalPages: { readonly stats: { composed: number; cached: number; arrays: number } };
     modelBricks: ModelBrickImports;
+    voxelWorlds: VoxelWorlds;
   };
 }
 
@@ -274,7 +276,9 @@ export function createBackend(
   // ---------- project problems log (editor Problems tab + MCP) and the checks that fill it ----------
   const problemLog = createProblemLog({ nowMs, sendToProject: (projectId, frame) => channel.sendToProject(projectId, frame) });
   const recordProblem = problemLog.record;
-  const checks = createProjectChecks({ service, recordProblem, withdrawProblem: problemLog.withdraw, logStartup, closed: () => closed, textureEncoder, heightChecks, assetFiles });
+  // Structure objects through the commands (made below, with the voxel worlds and the undo line).
+  let structureCommands: StructureCommands | undefined;
+  const checks = createProjectChecks({ service, recordProblem, withdrawProblem: problemLog.withdraw, logStartup, closed: () => closed, textureEncoder, heightChecks, assetFiles, structuresDue: (projectId) => structureCommands?.outdated(projectId).length ?? 0 });
   const { missingFiles } = checks;
   const missingFilesRoute = makeMissingFilesRoute({ missingFiles, requireAuth, sendJson, sendError });
   const heightAlphaRoute = makeHeightAlphaRoute({ problems: checks.heightProblems, requireAuth, sendJson, sendError });
@@ -301,6 +305,12 @@ export function createBackend(
   ): void => {
     checks.changed(projectId, change);
     modelBricks.changed(projectId, change);
+    // A model re-imported (by any path): the stamped objects' cells follow its new file.
+    void structureCommands?.assetChanged(projectId, change).then((written) => {
+      for (const v of written) voxels.applied(projectId, v, origin);
+    }, (e: unknown) => logStartup(`prop overlays after a re-import: ${e instanceof Error ? e.message : String(e)}`));
+    // A scene's voxel world asking another bake level starts (or stops) its fine bake now, not at its next far read.
+    if (JSON.stringify(change ?? null).includes('voxelWorld')) voxelWorlds.scenesChanged(projectId);
     channel.sendMutationApplied(projectId, requestId, revision, origin, change, sceneId);
   };
 
@@ -331,7 +341,20 @@ export function createBackend(
   });
 
   const { behaviorSourceRoute } = makeBehaviorSourceRoutes({ service, sessions, behaviorCompiler, sendJson, sendError, requireAuth, readBody, workspaceError, recordProblem, notifyMutationApplied });
-  const { adminCreateProject, adminRegisterProject, adminUnregisterProject, adminProjectOp, adminExportRoute } = makeAdminRoutes({ config, behaviorCompiler, service, sendJson, sendError, requireAuth, readBody, workspaceError, recordProblem, ensureImported: assetFiles.ensureImported, textureSlots, packs, resolveExternal: external.resolve });
+  // A project's voxel worlds: region files served by range, edited by the voxel world commands; read again once their project is released or unregistered.
+  const farJobs = createFarCacheJobs(FAR_CACHE_WORKER);
+  /** A project's scenes as stored (what the worlds' structures, bodies and bake levels are read from). */
+  const storedScenes = (projectId: string): readonly unknown[] => {
+    const captured = service.readCapturedV3(projectId);
+    return captured.ok ? [captured.read.scene, ...(captured.read.scenes ?? [])] : [];
+  };
+  const voxelWorlds = new VoxelWorlds({
+    projectDir: (projectId) => service.projectDir(projectId),
+    farJobs,
+    // The scenes name each world's bake level: its far cache bakes down to the finest any of them asks.
+    scenes: storedScenes,
+  });
+  const { adminCreateProject, adminRegisterProject, adminUnregisterProject, adminProjectOp, adminExportRoute } = makeAdminRoutes({ config, behaviorCompiler, service, sendJson, sendError, requireAuth, readBody, workspaceError, recordProblem, ensureImported: assetFiles.ensureImported, textureSlots, packs, setupVoxels: { run: (projectId, envelope) => structureCommands!.voxelCommand(projectId, envelope), forget: (projectId) => void undoTimeline.forget(projectId) }, resolveExternal: external.resolve, onProjectClosed: (projectId) => voxelWorlds.close(projectId), voxelWorlds: { files: (projectId, world) => voxelWorlds.shippedFiles(projectId, world) } });
 
   const { serveStatic, previewCsp, locatorBaseHeaders, previewTemplate, previewShellHtml, isolationHeaders } = makeStaticRoutes({ config, sendJson });
 
@@ -342,9 +365,14 @@ export function createBackend(
     recheckQueued.add(projectId);
     void assetFiles.check(projectId).finally(() => recheckQueued.delete(projectId));
   };
-  const { serveEditorPage, dispatchPreview } = makePreviewRoutes({ config, logStartup, playContent, sendJson, parseQuery, serveStatic, previewCsp, locatorBaseHeaders, previewTemplate, previewShellHtml, isolationHeaders, playBuild, openFile: (projectId, file) => service.openBlobFile(projectId, file), onFileChanged });
-
-  const { establishSession, listSessions, sessionLog, commandRoute } = makeSessionRoutes({ timeouts, nowMs, service, sessions, sendJson, sendError, bearerToken, tokenScope, requireAuth, readBody, fullState, workspaceError, sessionView, recordProblem, notifyMutationApplied, headless, folderImport, textures, erosion: createErosionRunner(EROSION_WORKER), onOwnerLost: (sessionId: string, detail?: string) => plays.onOwnerDisconnected(sessionId, detail) });
+  // One undo for the project: every scene command and voxel stroke on one line, stepped by `undo` / `redo`.
+  const undoTimeline = new UndoTimeline(service, voxelWorlds);
+  structureCommands = new StructureCommands(service, voxelWorlds, undoTimeline, stampImageDecode, farJobs.plants?.bind(farJobs));
+  // An agent's reads of the worlds, through the same open worlds the commands edit.
+  const voxelQueries = new VoxelQueries({ worlds: voxelWorlds, projectDir: (projectId) => service.projectDir(projectId), scenes: storedScenes });
+  const voxels = makeVoxelRoutes({ worlds: voxelWorlds, worldDir: (projectId, world) => plantWorldDir(service.projectDir(projectId), world), requireAuth, sendJson, sendError, recordProblem, onApplied: (projectId, change) => channel.sendVoxelsChanged(projectId, change), run: (projectId, envelope) => structureCommands!.voxelCommand(projectId, envelope), query: (projectId, args) => voxelQueries.query(projectId, args) });
+  const { serveEditorPage, dispatchPreview } = makePreviewRoutes({ config, logStartup, playContent, sendJson, parseQuery, serveStatic, previewCsp, locatorBaseHeaders, previewTemplate, previewShellHtml, isolationHeaders, playBuild, openFile: (projectId, file) => service.openBlobFile(projectId, file), onFileChanged, voxels: voxels.reads });
+  const { establishSession, listSessions, sessionLog, commandRoute } = makeSessionRoutes({ timeouts, nowMs, service, sessions, sendJson, sendError, bearerToken, tokenScope, requireAuth, readBody, fullState, workspaceError, sessionView, recordProblem, notifyMutationApplied, headless, folderImport, textures, voxelCommand: voxels.command, undoTimeline, structures: structureCommands, voxelApplied: voxels.applied, onOwnerLost: (sessionId: string, detail?: string) => plays.onOwnerDisconnected(sessionId, detail) });
   const library = makeLibraryRoutes({ service, requireAuth });
   const project = makeProjectRoutes({ config, service, sessions, problems: problemLog, checks, packs, requireAuth, authorized: auth.authorized, engine: async () => ({ ...engineInfo(), manual: await manualSummary(manual) }) });
 
@@ -366,12 +394,12 @@ export function createBackend(
     project: {
       historyGroup: project.historyGroupRoute,
       addPack: project.addPackRoute,
-      kitCheck: project.kitCheckRoute,
       exports: project.exportsRoute,
       problems: project.problemsRoute,
       missingFiles: missingFilesRoute,
       externalResolve: external.resolveRoute,
     },
+    voxels: { info: voxels.info, region: voxels.region, plants: voxels.plants, farInfo: voxels.farInfo, farRegion: voxels.farRegion, farBake: voxels.farBake },
     lighting: { bake: lightingBake.start, bakeJob: async (req, res, projectId, jobId) => lightingBake.read(req, res, projectId, jobId) },
     play: { start: playStartRoute, stop: playStopRoute, snapshot: playSnapshotRoute, relay: relayRoute, input: inputRelayRoute, control: gameControlRoute, observe: gameObserveRoute },
     admin: { createProject: adminCreateProject, registerProject: adminRegisterProject, unregisterProject: adminUnregisterProject, projectOp: adminProjectOp, exportProject: adminExportRoute },
@@ -432,6 +460,8 @@ export function createBackend(
         lightingBake.dispose();
         contentRoutes.dispose();
         playContent.dispose();
+        voxelWorlds.close();
+        farJobs.close();
         channel.close(() => {
           authoringServer.close(() => {
             previewServer.close(() => {
@@ -441,7 +471,7 @@ export function createBackend(
           });
         });
       }),
-    _test: { sessions, plays, startupLog, service, contentRoutes, playContent, textureSlots, decalPages, modelBricks },
+    _test: { sessions, plays, startupLog, service, contentRoutes, playContent, textureSlots, decalPages, modelBricks, voxelWorlds },
   };
 
   return { ok: true, backend };

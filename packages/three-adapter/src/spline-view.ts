@@ -1,11 +1,6 @@
 /**
- * The adapter's splines: what loaded objects carrying a `spline` make, drawn,
- * and their scatter bands handed to terrain ground cover.
+ * The adapter's splines: what loaded objects carrying a `spline` make, drawn.
  *
- * - Ground cover keeps clear of the splines' scatter bands as the stored
- *   copies do (those the backend bakes clear of them): the view hands the
- *   splines with a band to the cover generator whenever one is realized,
- *   changed or released.
  * - What a spline makes (its `data` blob: `spline-mesh.ts`) is read once per
  *   digest and drawn: each mesh piece a `THREE.LOD` of its levels (index
  *   lists over shared vertex buffers), switching where the next level's
@@ -25,7 +20,6 @@
 import * as THREE from 'three';
 import { LOD_REFERENCE_FOV_DEG, SPLINE_MATERIAL_SLOT, decodeSplineMade, type SplineComponent, type SplineMade } from '@thirdlight/project-model';
 
-import type { CoverSpline } from './cover-worker';
 import { buildInstanceSet, type BuiltInstanceSet } from './instancing';
 import type { LodTuning } from './lod-switch';
 import { STATIC_CASTER_KEY } from './shadow-casters';
@@ -48,8 +42,6 @@ export const SPLINES_URL_PARAM = 'splines';
 
 
 export interface SplineViewDeps {
-  /** The splines whose scatter bands terrain ground cover keeps clear of. */
-  cover(splines: readonly CoverSpline[]): void;
   /** Read a stored blob by digest (null: none can be read here). */
   read: ((digest: string) => Promise<ArrayBuffer>) | null;
   /** A model's template for instance sets (null: still loading; `onReady` is called once it is in). */
@@ -65,7 +57,7 @@ export interface SplineViewDeps {
   tuning?: LodTuning;
   /** Something new to draw. */
   changed(): void;
-  /** False: nothing made is drawn (a diagnostic comparison; ground cover still keeps clear of the bands). */
+  /** False: nothing made is drawn (a diagnostic comparison). */
   drawn?: boolean;
 }
 
@@ -132,7 +124,6 @@ export class SplineView {
     const had = this.splines.get(id);
     const rec: Rec = had ?? { component, origin: o, hidden: false, built: null, builtDigest: null, made: null, madeDigest: null, reading: null, leaving: false, paintGrids: undefined, paintSig: '', paint: null, builtPaint: '' };
     const moved = had !== undefined && had.origin.some((v, i) => v !== o[i]);
-    const coverBefore = had?.component.scatter !== undefined;
     const paintBefore = rec.paintSig;
     const curveBefore = rec.component;
     rec.leaving = false;
@@ -144,7 +135,6 @@ export class SplineView {
     this.overrides.stored(id, rec.paintSig);
     if (had === undefined || rec.paintSig !== paintBefore || curveBefore !== component) this.readPaint(id, rec);
     this.splines.set(id, rec);
-    if (coverBefore || component.scatter !== undefined) this.pushCover();
     const digest = this.deps.drawn === false ? null : (component.data ?? null);
     if (digest === null) {
       this.drop(rec);
@@ -222,15 +212,12 @@ export class SplineView {
 
   /** Drop the splines released and not set again (call once a frame, before the draw). */
   update(): void {
-    let cover = false;
     for (const [id, rec] of [...this.splines]) {
       if (!rec.leaving) continue;
       this.splines.delete(id);
       this.overrides.drop(id);
       this.drop(rec);
-      cover ||= rec.component.scatter !== undefined;
     }
-    if (cover) this.pushCover();
   }
 
   setHidden(id: string, hidden: boolean): void {
@@ -279,12 +266,6 @@ export class SplineView {
       for (const s of r.built.sets) copies += s.count;
     }
     return { splines: this.splines.size, painted, paintPending, meshPieces: pieces, triangles, copies, reading, errors: [...this.errors] };
-  }
-
-  private pushCover(): void {
-    const list: CoverSpline[] = [];
-    for (const [id, s] of this.splines) if (s.component.scatter !== undefined) list.push({ id, component: s.component, origin: s.origin });
-    this.deps.cover(list);
   }
 
   private load(id: string, rec: Rec, digest: string): void {

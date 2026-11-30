@@ -17,10 +17,9 @@ each:
   dropping what is least needed first. Textures that do not stream (arrays,
   [decal pages](../features/decals.md#decal-pages), small textures) count
   against the same budget.
-- **World streaming.** A terrain or block layer with **Streaming** rings
-  keeps only the tiles and chunks around the camera and the players loaded,
-  inside the **streaming budget** (`streaming_budget_mb`, 768 MiB unless
-  you set it).
+- **Voxel worlds** stream round the camera inside their own budget, one a
+  world (768 MiB at low), which counts their cells, the game's changes, meshes and
+  colliders — see [voxel worlds](../features/voxel/streaming.md#streaming-and-memory).
 - **Quality levels** let the player trade picture for speed (render scale,
   shadows, effects); with **dynamic resolution** on (`dynamic_resolution`),
   the game lowers its render scale by itself while frames run long.
@@ -28,9 +27,9 @@ each:
 What stays fixed are **engine limits** that protect the running game: the
 size of one file, how many objects one scene holds, how many lights shine
 at once and similar. They are listed, with their values, in
-[limits and defaults](../reference/limits.md#limits-index). Both budgets
-are project settings: see
-[the settings in the reference](../reference/content-blocks-settings.md#content-settings).
+[limits and defaults](../reference/limits.md#limits-index). The texture
+budget is a project setting: see
+[the settings in the reference](../reference/content-blocks-save-schema.md#content-settings).
 
 Guides: [measure and budget performance](../guides/performance.md),
 [limits](../guides/limits.md).

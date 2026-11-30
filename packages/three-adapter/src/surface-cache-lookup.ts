@@ -75,15 +75,14 @@
  *
  * Pure (no three.js, no device).
  */
-import { CHUNK_SIZE } from '@thirdlight/project-model';
 
-import { SURFACE_CHART_BORDER, SURFACE_CHART_METRES, areaTexels, type AtlasBlock, type SurfaceChart, type TilePacking } from './surface-cache-atlas';
-import { FACE_PLANE_AXES, type BlockChunkCharts } from './surface-cache-blocks';
+import { FACE_PLANE_AXES, SURFACE_CHART_BORDER, SURFACE_CHART_METRES, areaTexels, type AtlasBlock, type SurfaceChart, type TilePacking } from './surface-cache-atlas';
 import type { SurfaceCache } from './surface-cache';
 import { surfelLevelFor } from './surface-cache-atlas';
-import type { ArchTile, BlockTile, ModelTile, SurfaceScene } from './surface-cache-scene';
-import { TERRAIN_RINGS_MAX } from './surface-cache-terrain';
+import type { ModelTile, SurfaceScene } from './surface-cache-scene';
+import { TRACE_CHUNK } from './tracer-scene';
 import { Words, invertAffine } from './tracer-words';
+import { TERRAIN_RINGS_MAX } from './surface-cache-atlas';
 
 /** Texels a row of the lookup texture. */
 export const LOOKUP_WIDTH = 2048;
@@ -123,8 +122,6 @@ export const ARCH_CELL = 2;
 export const ARCH_PLANE_METRES = 0.05;
 /** How far (as a cosine) a pixel's normal may turn from its chart's and still read it. */
 export const ARCH_FACING = 0.5;
-/** A chart is listed under each facing whose axis it faces at least this much (a cosine): a pixel on its plane faces one of them. */
-const ARCH_FACING_LISTED = 0.25;
 /** How far (cells) behind its face a block pixel's point is taken, so it falls in its own cell. */
 export const BLOCK_INSET = 0.001;
 
@@ -194,123 +191,6 @@ function putChart(t: Texels, at: number, r: Resident, c: number): void {
     t.setU(at, 1, (b.x + place.x) | ((b.y + place.y) << 16));
     t.setU(at, 2, place.w | (place.h << 16));
   }
-}
-
-/** A layer's resident chunk column: its index and its faces. */
-interface LayerColumn {
-  readonly j: number;
-  readonly made: BlockChunkCharts;
-}
-
-/** Each face's slot in a layer's hash, kept while the same columns' faces are resident (residency levels move charts, not slots). */
-interface LayerHash {
-  readonly columns: readonly LayerColumn[];
-  readonly cap: number;
-  readonly probe: number;
-  readonly slotOf: readonly Uint32Array[];
-}
-
-const layerHashes = new WeakMap<object, LayerHash>();
-
-function layerHashOf(owner: object, columns: readonly LayerColumn[]): LayerHash {
-  const had = layerHashes.get(owner);
-  if (had !== undefined && had.columns.length === columns.length && had.columns.every((c, i) => c.j === columns[i]!.j && c.made === columns[i]!.made)) return had;
-  let faces = 0;
-  for (const c of columns) faces += c.made.keys.length;
-  const cap = faces === 0 ? 0 : pow2AtLeast(faces * 2);
-  const used = new Uint8Array(cap);
-  let probe = 0;
-  const slotOf = columns.map(({ j, made }) => {
-    const slots = new Uint32Array(made.keys.length);
-    for (let i = 0; i < made.keys.length; i += 1) {
-      let s = faceHash(j, made.keys[i]!, cap);
-      let n = 0;
-      while (used[s] === 1) {
-        s = (s + 1) & (cap - 1);
-        n += 1;
-      }
-      used[s] = 1;
-      slots[i] = s;
-      probe = Math.max(probe, n);
-    }
-    return slots;
-  });
-  const h = { columns, cap, probe, slotOf };
-  layerHashes.set(owner, h);
-  return h;
-}
-
-/** A plane rectangle of an architecture tile (one of its components) in world space: corner, axes, size and its charts. */
-interface ArchRect {
-  readonly o: readonly number[];
-  readonly u: readonly number[];
-  readonly v: readonly number[];
-  readonly w: number;
-  readonly h: number;
-  readonly nu: number;
-  readonly nv: number;
-  /** Its first chart (the tile's charts, row by row). */
-  readonly first: number;
-}
-
-/** The facings (`facingOf`) a pixel on a plane of normal `n` may have: each axis and sign `n` faces at least `ARCH_FACING_LISTED`. */
-function facingsOf(n: readonly number[]): number[] {
-  const out: number[] = [];
-  for (let a = 0; a < 3; a += 1) {
-    if (n[a]! >= ARCH_FACING_LISTED) out.push(a * 2);
-    if (-n[a]! >= ARCH_FACING_LISTED) out.push(a * 2 + 1);
-  }
-  return out;
-}
-
-/** An architecture tile's rectangles and the world cells and facings (`x,y,z × 8 + facing`) each may be read from, kept with its charts. */
-const archRects = new WeakMap<ArchTile['made'], { rects: ArchRect[]; cells: Map<string, number[]> }>();
-
-function archRectsOf(tile: ArchTile): { rects: ArchRect[]; cells: Map<string, number[]> } {
-  let got = archRects.get(tile.made);
-  if (got !== undefined) return got;
-  const rects: ArchRect[] = [];
-  const cells = new Map<string, number[]>();
-  for (const comp of tile.made.components) {
-    const o = [0, 1, 2].map((k) => comp.origin[k]! + comp.uAxis[k]! * comp.u0 + comp.vAxis[k]! * comp.v0);
-    let w = 0;
-    let h = 0;
-    const area = (c: number): { w: number; h: number } => {
-      const chart = tile.made.charts[c]!;
-      return chart.kind === 'area' ? chart : { w: 0, h: 0 };
-    };
-    for (let i = 0; i < comp.nu; i += 1) w += area(comp.first + i).w;
-    for (let j = 0; j < comp.nv; j += 1) h += area(comp.first + j * comp.nu).h;
-    const r: ArchRect = { o, u: comp.uAxis, v: comp.vAxis, w, h, nu: comp.nu, nv: comp.nv, first: comp.first };
-    const ri = rects.length;
-    rects.push(r);
-    // The cells its rectangle's box (a plane's tolerance thick) crosses.
-    const lo = [Infinity, Infinity, Infinity];
-    const hi = [-Infinity, -Infinity, -Infinity];
-    for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
-      for (let k = 0; k < 3; k += 1) {
-        const p = o[k]! + r.u[k]! * r.w * a + r.v[k]! * r.h * b;
-        lo[k] = Math.min(lo[k]!, p - ARCH_PLANE_METRES);
-        hi[k] = Math.max(hi[k]!, p + ARCH_PLANE_METRES);
-      }
-    }
-    const c0 = lo.map((v) => Math.floor(v / ARCH_CELL));
-    const c1 = hi.map((v) => Math.floor(v / ARCH_CELL));
-    const u = r.u;
-    const v = r.v;
-    const facings = facingsOf([u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!, u[0]! * v[1]! - u[1]! * v[0]!]);
-    for (let z = c0[2]!; z <= c1[2]!; z += 1) for (let y = c0[1]!; y <= c1[1]!; y += 1) for (let x = c0[0]!; x <= c1[0]!; x += 1) {
-      for (const facing of facings) {
-        const key = `${x},${y},${z * 8 + facing}`;
-        const list = cells.get(key);
-        if (list === undefined) cells.set(key, [ri]);
-        else list.push(ri);
-      }
-    }
-  }
-  got = { rects, cells };
-  archRects.set(tile.made, got);
-  return got;
 }
 
 /** A set's surfels of level `k` in buckets by cell and facing, kept with the set: placed copies share it. */
@@ -416,128 +296,18 @@ export function packSurfaceLookup(scene: SurfaceScene, cache: SurfaceCache, slot
   const t = new Texels();
   t.alloc(2);
   const view = scene.resolveView();
-  const layers = scene.input.blocks ?? [];
   const residentOf = new Map<string, Resident>();
   cache.forEachResident((key, level, blocks, packing, charts) => residentOf.set(key, { level, blocks, packing, charts }));
-  // Block layers.
-  const lrec = t.alloc(layers.length * LAYER_TEXELS);
-  t.setU(0, 0, layers.length);
-  t.setU(0, 1, lrec);
-  layers.forEach((layer, li) => {
-    const g = layer.grid;
-    const at = lrec + li * LAYER_TEXELS;
-    const cx0 = Math.floor(g.min[0]! / CHUNK_SIZE);
-    const cz0 = Math.floor(g.min[2]! / CHUNK_SIZE);
-    const ncx = Math.floor((g.max[0]! - 1) / CHUNK_SIZE) - cx0 + 1;
-    const ncz = Math.floor((g.max[2]! - 1) / CHUNK_SIZE) - cz0 + 1;
-    for (let k = 0; k < 3; k += 1) {
-      t.setF(at, k, layer.origin[k]!);
-      t.setF(at + 1, k, g.cellSize[k]!);
-    }
-    t.setU(at + 1, 3, g.min[1]! | 0);
-    t.setU(at + 2, 0, cx0 | 0);
-    t.setU(at + 2, 1, cz0 | 0);
-    t.setU(at + 2, 2, ncx);
-    t.setU(at + 2, 3, ncz);
-    t.setU(at + 3, 0, g.max[1]! | 0);
-    // The resident columns' faces, in one hash.
-    const columns: LayerColumn[] = [];
-    const resident: Resident[] = [];
-    if (ncx * ncz <= BLOCK_COLUMNS_MAX) {
-      for (let cz = cz0; cz < cz0 + ncz; cz += 1) {
-        for (let cx = cx0; cx < cx0 + ncx; cx += 1) {
-          const tile: BlockTile | undefined = view.blockTiles.get(`${li}/${cx},${cz}`);
-          const r = tile === undefined ? undefined : residentOf.get(tile.key);
-          if (tile === undefined || r === undefined) continue;
-          tile.charts();
-          columns.push({ j: (cz - cz0) * ncx + (cx - cx0), made: tile.made! });
-          resident.push(r);
-        }
-      }
-    }
-    const { cap, probe, slotOf } = layerHashOf(g, columns);
-    const hash = t.alloc(cap);
-    for (let s = 0; s < cap; s += 1) t.setU(hash + s, 0, EMPTY);
-    t.setU(at, 3, hash);
-    t.setU(at + 3, 1, cap);
-    t.setU(at + 3, 2, probe);
-    columns.forEach(({ j, made }, ci) => {
-      const r = resident[ci]!;
-      const slots = slotOf[ci]!;
-      // Each chart's place on its page, then each face's slot: its key, its chart's place and its own cell along it.
-      const place = r.charts.map((chart, c) => {
-        const pl = r.packing.places[c]!;
-        const b = r.blocks[pl.block]!;
-        return chart.kind !== 'area' ? null : { page: b.page, x: b.x + pl.x + SURFACE_CHART_BORDER, y: b.y + pl.y + SURFACE_CHART_BORDER, iw: areaTexels(chart.w, r.level), ih: areaTexels(chart.h, r.level) };
-      });
-      const frames = made.frames;
-      for (let i = 0; i < made.keys.length; i += 1) {
-        const c = made.chartOf[i]!;
-        const p = place[c];
-        // A face whose chart is not on a page keeps its slot (others probed past it), with no place: it reads as not found.
-        const sl = hash + slots[i]!;
-        t.setU(sl, 0, made.keys[i]!);
-        if (p === null || p === undefined) {
-          t.setU(sl, 3, ((j & 0xffff) << 16) >>> 0);
-          t.setU(sl, 1, ((j >>> 16) << 28) >>> 0);
-          continue;
-        }
-        const axis = frames[c * 4]! >> 1;
-        const [pu, pv] = FACE_PLANE_AXES[axis]!;
-        const chart = r.charts[c]! as { w: number; h: number };
-        const wc = Math.round(chart.w / g.cellSize[pu]!);
-        const hc = Math.round(chart.h / g.cellSize[pv]!);
-        const o = made.offsets[i]!;
-        t.setU(sl, 1, (p.page | (p.x << 12) | (p.y << 20) | ((j >>> 16) << 28)) >>> 0);
-        t.setU(sl, 2, (p.iw | (p.ih << 8) | ((o & 255) << 16) | ((o >> 8) << 24)) >>> 0);
-        t.setU(sl, 3, (wc | (hc << 8) | ((j & 0xffff) << 16)) >>> 0);
-      }
-    });
-  });
-  // Terrains with rings.
-  const ringKeys = cache.ringTerrains();
-  const trec = t.alloc(ringKeys.length * TERRAIN_TEXELS);
-  t.setU(0, 2, ringKeys.length);
-  t.setU(0, 3, trec);
-  ringKeys.forEach((key, ti) => {
-    const at = trec + ti * TERRAIN_TEXELS;
-    const rings = cache.ringsOf(key)!;
-    const windows = rings.windows();
-    t.setU(at, 0, windows.length);
-    t.setU(at, 1, cache.ringLayerBase(key));
-    windows.forEach((win, k) => {
-      t.setF(at + 1 + k, 0, (win[0] + win[2]) / 2);
-      t.setF(at + 1 + k, 1, (win[1] + win[3]) / 2);
-      t.setF(at + 1 + k, 2, (win[2] - win[0]) / 2);
-      t.setF(at + 1 + k, 3, rings.texelMetres(k));
-    });
-  });
-  // Architecture: every resident rectangle's record with its charts' places, and the world cells' lists of them.
+  // Block layers: no scene kind feeds them any more; the record count stays in the header so the format and its readers are unchanged.
+  t.setU(0, 0, 0);
+  t.setU(0, 1, t.alloc(0));
+  // Terrains: no scene kind feeds them any more (heightfield terrain retired); the ring count stays in the header so the
+  // format and its readers are unchanged.
+  t.setU(0, 2, 0);
+  t.setU(0, 3, t.alloc(0));
+  // Architecture: no scene kind feeds it any more (generated architecture retired); its cell table stays, empty, so
+  // the format and its readers are unchanged.
   const lists = new Map<string, number[]>();
-  for (const o of view.arch) {
-    const r = residentOf.get(o.tile.key);
-    if (r === undefined) continue;
-    const { rects, cells } = archRectsOf(o.tile);
-    const at = rects.map((f) => {
-      const fa = t.alloc(RECT_TEXELS + f.nu * f.nv);
-      for (let k = 0; k < 3; k += 1) {
-        t.setF(fa, k, f.o[k]!);
-        t.setF(fa + 1, k, f.u[k]!);
-        t.setF(fa + 2, k, f.v[k]!);
-      }
-      t.setF(fa, 3, f.w);
-      t.setF(fa + 1, 3, f.h);
-      t.setU(fa + 2, 3, f.nu | (f.nv << 16));
-      for (let c = 0; c < f.nu * f.nv; c += 1) putChart(t, fa + RECT_TEXELS + c, r, f.first + c);
-      return fa;
-    });
-    for (const [key, list] of cells) {
-      const all = lists.get(key);
-      const mine = list.map((i) => at[i]!);
-      if (all === undefined) lists.set(key, mine);
-      else all.push(...mine);
-    }
-  }
   const cap = pow2AtLeast(lists.size * 2);
   const slots = t.alloc(cap);
   t.setU(1, 0, cap);
@@ -610,8 +380,8 @@ export function lookupSurfaceCpu(words: Uint32Array, kind: SurfaceReadKind, p: r
       const cell = q.map(Math.floor);
       const y0 = i32(u[at + 7]!);
       if (cell[1]! < y0 || cell[1]! >= i32(u[at + 12]!)) continue;
-      const cx = Math.floor(cell[0]! / CHUNK_SIZE);
-      const cz = Math.floor(cell[2]! / CHUNK_SIZE);
+      const cx = Math.floor(cell[0]! / TRACE_CHUNK);
+      const cz = Math.floor(cell[2]! / TRACE_CHUNK);
       const jx = cx - i32(u[at + 8]!);
       const jz = cz - i32(u[at + 9]!);
       const ncx = u[at + 10]!;
@@ -620,7 +390,7 @@ export function lookupSurfaceCpu(words: Uint32Array, kind: SurfaceReadKind, p: r
       const cap = u[at + 13]!;
       if (cap === 0) continue;
       const j = jz * ncx + jx;
-      const key = (((cell[1]! - y0) * CHUNK_SIZE + (cell[2]! - cz * CHUNK_SIZE)) * CHUNK_SIZE + (cell[0]! - cx * CHUNK_SIZE)) * 6 + face;
+      const key = (((cell[1]! - y0) * TRACE_CHUNK + (cell[2]! - cz * TRACE_CHUNK)) * TRACE_CHUNK + (cell[0]! - cx * TRACE_CHUNK)) * 6 + face;
       for (let s = faceHash(j, key, cap), tries = 0; tries <= u[at + 14]!; s = (s + 1) & (cap - 1), tries += 1) {
         const w = (hash + s) * 4;
         if (u[w] === EMPTY) break;

@@ -77,8 +77,6 @@ export function everyOptionalKey(): Record<string, unknown> {
     rigs: { 'asset-1': { nodes: [{ name: 'root', parent: -1, t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] }], clips: [] } },
     modelColliders: { 'asset-1': { '': [[[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]]] } },
     prefabs: [{ prefabId: 'pf-a', displayName: 'Pf', createdRevision: 1, entityCount: 1, depth: 1, entities: [{ localId: 'root', name: 'Root', parentLocalId: null, components: { transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } } }] }],
-    blockTypes: [{ blockId: 'bt-a', name: 'Bt', shape: 'full', variants: [{ color: '#808080' }] }],
-    cellFields: [{ key: 'depth', type: 'int' }],
     input: { actions: [{ name: 'use', type: 'button', map: 'gameplay', bindings: [{ kind: 'key', code: 'KeyE' }] }] },
     collisionLayers: ['world'],
     saveSchema: { version: 1, slots: 1 },
@@ -89,7 +87,6 @@ export function everyOptionalKey(): Record<string, unknown> {
     timelines: [{ timelineId: 'tl-a', name: 'Tl', duration: 1, tracks: [] }],
     eventCues: [{ on: 'signal', name: 'tick', assetId: 'asset-1' }],
     shell: { hud: ['hud'] },
-    architectureStyles: [{ graphId: 'arch-p', kind: 'architecture-preset', name: 'P', graph: { nodes: [{ id: 'preset', type: 'preset', position: [0, 0], data: { style: '', base: 'starter-room', sheet: '' } }], edges: [] } }],
     scenes: [{ sceneId: 'scene-a', path: 'scenes/scene-a.json', digest: 'e'.repeat(64), byteLength: 10, start: true }],
     buffers: [{ digest: 'f'.repeat(64), byteLength: 48 }],
     // The shared script library modules.

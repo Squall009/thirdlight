@@ -2,59 +2,137 @@
   "format": 1,
   "packId": "basic-kit",
   "name": "Basic Kit",
-  "description": "The engine’s neutral prototype kit: a trim sheet made to the trim sheet spec, room and rail presets on it, block types wearing it, a placeholder door and window. Change the copies freely; swap the trim material for a sheet of your own made to the same spec.",
+  "description": "The engine’s neutral starter content: a placeholder door, starter ground cover for voxel worlds (a grass clump, flowers, reeds and pebbles, with the dressings Meadow, Shore and Gravel that grow them), and starter large plants (a tree, a bush and a rock, with the dressing Woodland that grows them). Change the copies freely.",
   "source": {
-    "designer": "art-factory Texture Designer",
-    "sheet": "thirdlight/basic_kit_trim@4",
-    "packing": "albedo + height in A, normal, ORM (a shared packing of the designer)",
-    "note": "Original content rendered from the shared library graphs (no downloaded or third-party textures)."
+    "note": "Original content: the door built by this script, the plants modelled by cover-plants.py and large-plants.py in Blender (the art-factory pipeline, bpipe)."
   },
   "folder": "assets/basic-kit",
   "assets": [
-    {
-      "assetId": "basic-trim-albedo",
-      "kind": "texture",
-      "displayName": "Basic trim: albedo + height",
-      "file": "textures/basic-trim-albedo.ktx2",
-      "sha256": "a23a45ad81fcab2db71a904bb164de14ae3469913a2a8bd9dabd0168c29b5c97",
-      "bytes": 764401
-    },
-    {
-      "assetId": "basic-trim-normal",
-      "kind": "texture",
-      "displayName": "Basic trim: normal",
-      "file": "textures/basic-trim-normal.ktx2",
-      "sha256": "b1a5044b18fbeb4c0c46c8698549e24fd858f9a441cd3d05aa79b3c8ce84db37",
-      "bytes": 1626338
-    },
-    {
-      "assetId": "basic-trim-orm",
-      "kind": "texture",
-      "displayName": "Basic trim: occlusion, roughness, metalness",
-      "file": "textures/basic-trim-orm.ktx2",
-      "sha256": "a26d512e3db34df25f9bfa9ac5ff1a1e44b865657f18685bd464565d3e579689",
-      "bytes": 326281
-    },
     {
       "assetId": "basic-door",
       "kind": "model",
       "displayName": "Door (Basic Kit)",
       "file": "models/basic-door.glb",
       "sha256": "e8d42e1d6dc49d019520b04dbafdbf7677a6304b66ea4cfac06547c218dca3a4",
-      "bytes": 17468,
+      "bytes": 17468
+    },
+    {
+      "assetId": "basic-cover-albedo",
+      "kind": "texture",
+      "displayName": "Basic cover: colour",
+      "file": "textures/basic-cover-albedo.ktx2",
+      "sha256": "ed452353bdd772179edfb1657aa00cb3266fa2eb116d46f66548dff541125ff1",
+      "bytes": 3995
+    },
+    {
+      "assetId": "basic-grass",
+      "kind": "model",
+      "displayName": "Grass clump (Basic Kit)",
+      "file": "models/basic-grass.glb",
+      "sha256": "709e3b35422850826e1f156cfd0cf58c081d7c10246cd786f90b5dd8272d512d",
+      "bytes": 7804,
       "materials": {
-        "trim": "basic-trim"
+        "cover": "basic-cover"
       }
     },
     {
-      "assetId": "basic-window",
+      "assetId": "basic-flower",
       "kind": "model",
-      "displayName": "Window (Basic Kit)",
-      "file": "models/basic-window.glb",
-      "sha256": "2e2eddda8010cf247a1e5e6edaab965c5e7b02d8490fd2dee6b10c4cfb87abeb",
-      "bytes": 12968,
+      "displayName": "Flowers (Basic Kit)",
+      "file": "models/basic-flower.glb",
+      "sha256": "17277182d9c59a66ee2f5ac899c5fa056fa0099ee9a4ba14dd124cacbea0afa8",
+      "bytes": 7076,
       "materials": {
-        "trim": "basic-trim"
+        "cover": "basic-cover"
+      }
+    },
+    {
+      "assetId": "basic-reed",
+      "kind": "model",
+      "displayName": "Reeds (Basic Kit)",
+      "file": "models/basic-reed.glb",
+      "sha256": "57021bbc3caef2e183753b5b7f023326f909fc42b595bba8fdc50791e7d0e600",
+      "bytes": 7616,
+      "materials": {
+        "cover": "basic-cover"
+      }
+    },
+    {
+      "assetId": "basic-pebbles",
+      "kind": "model",
+      "displayName": "Pebbles (Basic Kit)",
+      "file": "models/basic-pebbles.glb",
+      "sha256": "cf6182b80b75fdee54d9ad3fb0c42d3afe43d45b4a3dd761b697b5291fb45fd4",
+      "bytes": 9364,
+      "materials": {
+        "stone": "basic-cover-stone"
+      }
+    },
+    {
+      "assetId": "basic-plants-albedo",
+      "kind": "texture",
+      "displayName": "Basic plants: colour",
+      "file": "textures/basic-plants-albedo.ktx2",
+      "sha256": "dcce7457dda5254ac41b9653b9fadf310f86007f5208ad88555d6d2ee26de02d",
+      "bytes": 9879
+    },
+    {
+      "assetId": "basic-plants-normal",
+      "kind": "texture",
+      "displayName": "Basic plants: normal",
+      "file": "textures/basic-plants-normal.ktx2",
+      "sha256": "7a9c8326832c63bcca9e1faf59f44fb0498affbd1e66c4821016be25958174ba",
+      "bytes": 1522
+    },
+    {
+      "assetId": "basic-rock-albedo",
+      "kind": "texture",
+      "displayName": "Basic rock: colour",
+      "file": "textures/basic-rock-albedo.ktx2",
+      "sha256": "2ed7f40432e21132862f063e2d5029e77fdf7ef74af41cd80baa56cf2259ca6c",
+      "bytes": 28124
+    },
+    {
+      "assetId": "basic-rock-normal",
+      "kind": "texture",
+      "displayName": "Basic rock: normal",
+      "file": "textures/basic-rock-normal.ktx2",
+      "sha256": "951b65fe06e7e91087d81d315326a01f436e10d506f44b69ba40cc55de2968b8",
+      "bytes": 233889
+    },
+    {
+      "assetId": "basic-tree",
+      "kind": "model",
+      "displayName": "Tree (Basic Kit)",
+      "file": "models/basic-tree.glb",
+      "sha256": "084bcafc8f9c7a1151808eebd1d605899a7de6c6fda2285a9631a135d5285bcb",
+      "bytes": 192056,
+      "materials": {
+        "bark": "basic-bark",
+        "leaves": "basic-leaves"
+      }
+    },
+    {
+      "assetId": "basic-bush",
+      "kind": "model",
+      "displayName": "Bush (Basic Kit)",
+      "file": "models/basic-bush.glb",
+      "sha256": "8acec2c1815d52a718b10b39c545d4ed75f4dc717d30d78cc20eadf45e19168c",
+      "bytes": 91148,
+      "materials": {
+        "bark": "basic-bark",
+        "leaves": "basic-leaves"
+      }
+    },
+    {
+      "assetId": "basic-rock",
+      "kind": "model",
+      "displayName": "Rock (Basic Kit)",
+      "file": "models/basic-rock.glb",
+      "sha256": "b8af8e4217299868233dc990d53fa5230217e55b5670476cae75769bb7bb61ed",
+      "bytes": 46516,
+      "materials": {
+        "rock": "basic-rock-stone"
       }
     }
   ],
@@ -63,472 +141,425 @@
       "op": "setMaterial",
       "args": {
         "material": {
-          "materialId": "basic-trim",
-          "name": "Basic trim sheet",
-          "shader": "trim",
+          "materialId": "basic-cover",
+          "name": "Basic cover plants",
+          "shader": "foliage",
           "params": {
-            "color": "#ffffff"
+            "color": "#ffffff",
+            "roughness": 0.75,
+            "metalness": 0,
+            "subsurface": 0.15,
+            "windDistance": 40
           },
           "textures": {
-            "map": "basic-trim-albedo",
-            "normalMap": "basic-trim-normal",
-            "ormMap": "basic-trim-orm"
+            "map": "basic-cover-albedo"
+          }
+        }
+      }
+    },
+    {
+      "op": "setMaterial",
+      "args": {
+        "material": {
+          "materialId": "basic-cover-stone",
+          "name": "Basic cover stones",
+          "shader": "standard",
+          "params": {
+            "color": "#ffffff",
+            "roughness": 0.85,
+            "metalness": 0
           },
-          "trim": {
-            "size": [
-              2048,
-              2048
-            ],
-            "texelDensity": 512,
-            "padding": 8,
-            "rows": [
-              {
-                "slot": "floor",
-                "top": 8,
-                "bottom": 520,
-                "tileV": true
-              },
-              {
-                "slot": "upper_wall",
-                "top": 536,
-                "bottom": 1048,
-                "tileV": true
-              },
-              {
-                "slot": "lower_wall",
-                "top": 1064,
-                "bottom": 1320,
-                "tileV": true
-              },
-              {
-                "slot": "baseboard",
-                "top": 1336,
-                "bottom": 1416
-              },
-              {
-                "slot": "crown",
-                "top": 1432,
-                "bottom": 1496
-              },
-              {
-                "slot": "frame",
-                "top": 1512,
-                "bottom": 1576
-              },
-              {
-                "slot": "column",
-                "top": 1592,
-                "bottom": 1720,
-                "tileV": true
-              },
-              {
-                "slot": "bevel",
-                "top": 1736,
-                "bottom": 1768,
-                "tileV": true
-              },
-              {
-                "slot": "emissive",
-                "top": 1784,
-                "bottom": 1848
-              }
-            ],
-            "cells": [
-              {
-                "name": "panel",
-                "rect": [
-                  8,
-                  1864,
-                  128,
-                  128
-                ]
-              }
-            ],
-            "realHeight": true
+          "textures": {
+            "map": "basic-cover-albedo"
           }
         }
       }
     },
     {
-      "op": "setGraph",
+      "op": "setDressing",
       "args": {
-        "graph": {
-          "graphId": "basic-room",
-          "kind": "architecture-preset",
-          "name": "Room (Basic Kit)",
-          "graph": {
-            "nodes": [
-              {
-                "id": "preset",
-                "type": "preset",
-                "position": [
-                  0,
-                  0
-                ],
-                "data": {
-                  "style": "",
-                  "base": "starter-room",
-                  "sheet": "basic-trim"
-                }
-              },
-              {
-                "id": "v-baseboard_height",
-                "type": "value",
-                "position": [
-                  0,
-                  150
-                ],
-                "data": {
-                  "parameter": "baseboard_height",
-                  "value": 0.15625
-                }
-              }
-            ],
-            "edges": []
-          }
-        }
-      }
-    },
-    {
-      "op": "setGraph",
-      "args": {
-        "graph": {
-          "graphId": "basic-room-tall",
-          "kind": "architecture-preset",
-          "name": "Tall room (Basic Kit)",
-          "graph": {
-            "nodes": [
-              {
-                "id": "preset",
-                "type": "preset",
-                "position": [
-                  0,
-                  0
-                ],
-                "data": {
-                  "style": "",
-                  "base": "starter-room-tall",
-                  "sheet": "basic-trim"
-                }
-              },
-              {
-                "id": "v-baseboard_height",
-                "type": "value",
-                "position": [
-                  0,
-                  150
-                ],
-                "data": {
-                  "parameter": "baseboard_height",
-                  "value": 0.15625
-                }
-              }
-            ],
-            "edges": []
-          }
-        }
-      }
-    },
-    {
-      "op": "setGraph",
-      "args": {
-        "graph": {
-          "graphId": "basic-hall",
-          "kind": "architecture-preset",
-          "name": "Vaulted hall (Basic Kit)",
-          "graph": {
-            "nodes": [
-              {
-                "id": "preset",
-                "type": "preset",
-                "position": [
-                  0,
-                  0
-                ],
-                "data": {
-                  "style": "",
-                  "base": "starter-hall",
-                  "sheet": "basic-trim"
-                }
-              },
-              {
-                "id": "v-baseboard_height",
-                "type": "value",
-                "position": [
-                  0,
-                  150
-                ],
-                "data": {
-                  "parameter": "baseboard_height",
-                  "value": 0.15625
-                }
-              }
-            ],
-            "edges": []
-          }
-        }
-      }
-    },
-    {
-      "op": "setGraph",
-      "args": {
-        "graph": {
-          "graphId": "basic-rail",
-          "kind": "architecture-preset",
-          "name": "Rail (Basic Kit)",
-          "graph": {
-            "nodes": [
-              {
-                "id": "preset",
-                "type": "preset",
-                "position": [
-                  0,
-                  0
-                ],
-                "data": {
-                  "style": "",
-                  "base": "starter-rail",
-                  "sheet": "basic-trim"
-                }
-              }
-            ],
-            "edges": []
-          }
-        }
-      }
-    },
-    {
-      "op": "setGraph",
-      "args": {
-        "graph": {
-          "graphId": "basic-fence",
-          "kind": "architecture-preset",
-          "name": "Fence (Basic Kit)",
-          "graph": {
-            "nodes": [
-              {
-                "id": "preset",
-                "type": "preset",
-                "position": [
-                  0,
-                  0
-                ],
-                "data": {
-                  "style": "",
-                  "base": "starter-fence",
-                  "sheet": "basic-trim"
-                }
-              }
-            ],
-            "edges": []
-          }
-        }
-      }
-    },
-    {
-      "op": "setGraph",
-      "args": {
-        "graph": {
-          "graphId": "basic-pipe",
-          "kind": "architecture-preset",
-          "name": "Pipe (Basic Kit)",
-          "graph": {
-            "nodes": [
-              {
-                "id": "preset",
-                "type": "preset",
-                "position": [
-                  0,
-                  0
-                ],
-                "data": {
-                  "style": "",
-                  "base": "starter-pipe",
-                  "sheet": "basic-trim"
-                }
-              }
-            ],
-            "edges": []
-          }
-        }
-      }
-    },
-    {
-      "op": "setBlockType",
-      "args": {
-        "block": {
-          "blockId": "basic-ground",
-          "name": "Ground",
-          "variants": [
+        "dressing": {
+          "dressingFormat": 1,
+          "dressingId": "basic-meadow",
+          "name": "Meadow",
+          "species": [
             {
-              "color": "#ffffff"
-            }
-          ],
-          "shape": "full",
-          "materials": {
-            "*": "basic-trim"
-          }
-        }
-      }
-    },
-    {
-      "op": "setBlockType",
-      "args": {
-        "block": {
-          "blockId": "basic-wall",
-          "name": "Wall",
-          "variants": [
-            {
-              "color": "#ffffff"
-            }
-          ],
-          "shape": "full",
-          "materials": {
-            "*": "basic-trim"
-          }
-        }
-      }
-    },
-    {
-      "op": "setBlockType",
-      "args": {
-        "block": {
-          "blockId": "basic-half",
-          "name": "Half block",
-          "variants": [
-            {
-              "color": "#ffffff"
-            }
-          ],
-          "shape": "half",
-          "materials": {
-            "*": "basic-trim"
-          }
-        }
-      }
-    },
-    {
-      "op": "setBlockType",
-      "args": {
-        "block": {
-          "blockId": "basic-ramp",
-          "name": "Ramp",
-          "variants": [
-            {
-              "color": "#ffffff"
-            }
-          ],
-          "shape": "ramp",
-          "materials": {
-            "*": "basic-trim"
-          }
-        }
-      }
-    },
-    {
-      "op": "setBlockType",
-      "args": {
-        "block": {
-          "blockId": "basic-stairs",
-          "name": "Stairs",
-          "variants": [
-            {
-              "color": "#ffffff"
-            }
-          ],
-          "shape": "stairs",
-          "materials": {
-            "*": "basic-trim"
-          }
-        }
-      }
-    },
-    {
-      "op": "setBlockType",
-      "args": {
-        "block": {
-          "blockId": "basic-slab",
-          "name": "Floor slab",
-          "variants": [
-            {
-              "color": "#ffffff"
-            }
-          ],
-          "shape": "custom",
-          "boxes": [
-            [
-              0,
-              0,
-              0,
-              1,
-              0.25,
-              1
-            ]
-          ],
-          "materials": {
-            "*": "basic-trim"
-          }
-        }
-      }
-    },
-    {
-      "op": "setBlockType",
-      "args": {
-        "block": {
-          "blockId": "basic-edge-wall",
-          "name": "Edge wall",
-          "variants": [
-            {
-              "color": "#ffffff"
-            }
-          ],
-          "shape": "full",
-          "placement": "edge",
-          "materials": {
-            "*": "basic-trim"
-          }
-        }
-      }
-    },
-    {
-      "op": "setKit",
-      "args": {
-        "kit": {
-          "kitId": "basic-kit",
-          "name": "Basic Kit",
-          "description": "The engine’s neutral prototype kit: a trim sheet made to the trim sheet spec, room and rail presets on it, block types wearing it, a placeholder door and window. Change the copies freely; swap the trim material for a sheet of your own made to the same spec.",
-          "trimMaterial": "basic-trim",
-          "presets": [
-            "basic-room",
-            "basic-room-tall",
-            "basic-hall",
-            "basic-rail",
-            "basic-fence",
-            "basic-pipe"
-          ],
-          "blockTypes": [
-            "basic-ground",
-            "basic-wall",
-            "basic-half",
-            "basic-ramp",
-            "basic-stairs",
-            "basic-slab",
-            "basic-edge-wall"
-          ],
-          "pieces": {
-            "door": [
-              {
-                "assetId": "basic-door",
-                "piece": "door"
+              "model": "basic-grass",
+              "class": "cover",
+              "density": 7,
+              "scale": [
+                0.75,
+                1.3
+              ],
+              "align": 0.3,
+              "conditions": {
+                "slope": {
+                  "max": 40,
+                  "fade": 10
+                },
+                "sky": true,
+                "waterDepth": {
+                  "max": 0
+                }
               }
-            ],
-            "window": [
-              {
-                "assetId": "basic-window",
-                "piece": "window"
+            },
+            {
+              "model": "basic-flower",
+              "class": "cover",
+              "density": 1.2,
+              "spacing": 0.35,
+              "scale": [
+                0.8,
+                1.2
+              ],
+              "seed": 3,
+              "conditions": {
+                "slope": {
+                  "max": 30,
+                  "fade": 5
+                },
+                "sky": true,
+                "waterDepth": {
+                  "max": 0
+                },
+                "construction": {
+                  "min": 2
+                },
+                "noise": {
+                  "min": 0.62,
+                  "fade": 0.08,
+                  "scale": 9,
+                  "seed": 4
+                }
               }
-            ]
+            },
+            {
+              "model": "basic-flower",
+              "class": "cover",
+              "density": 2,
+              "spacing": 0.35,
+              "scale": [
+                0.8,
+                1.2
+              ],
+              "seed": 5,
+              "conditions": {
+                "sky": true,
+                "waterDepth": {
+                  "max": 0
+                },
+                "materialEdge": {
+                  "max": 1.5,
+                  "fade": 0.5
+                },
+                "construction": {
+                  "min": 2
+                }
+              }
+            },
+            {
+              "model": "basic-reed",
+              "class": "cover",
+              "density": 3,
+              "spacing": 0.3,
+              "scale": [
+                0.75,
+                1.25
+              ],
+              "seed": 7,
+              "conditions": {
+                "waterDepth": {
+                  "min": 0.05,
+                  "max": 0.7
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "op": "setDressing",
+      "args": {
+        "dressing": {
+          "dressingFormat": 1,
+          "dressingId": "basic-shore",
+          "name": "Shore",
+          "species": [
+            {
+              "model": "basic-reed",
+              "class": "cover",
+              "density": 4,
+              "spacing": 0.25,
+              "scale": [
+                0.75,
+                1.3
+              ],
+              "conditions": {
+                "waterDepth": {
+                  "min": 0.05,
+                  "max": 0.7
+                }
+              }
+            },
+            {
+              "model": "basic-pebbles",
+              "class": "cover",
+              "density": 1.5,
+              "scale": [
+                0.6,
+                1.4
+              ],
+              "seed": 2,
+              "conditions": {
+                "waterDepth": {
+                  "max": 0.1
+                },
+                "noise": {
+                  "min": 0.45,
+                  "fade": 0.15,
+                  "scale": 4,
+                  "seed": 9
+                }
+              }
+            },
+            {
+              "model": "basic-grass",
+              "class": "cover",
+              "density": 1.5,
+              "scale": [
+                0.6,
+                1
+              ],
+              "seed": 4,
+              "conditions": {
+                "sky": true,
+                "waterDepth": {
+                  "max": 0
+                },
+                "noise": {
+                  "min": 0.55,
+                  "fade": 0.1,
+                  "scale": 6,
+                  "seed": 11
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "op": "setDressing",
+      "args": {
+        "dressing": {
+          "dressingFormat": 1,
+          "dressingId": "basic-gravel",
+          "name": "Gravel",
+          "species": [
+            {
+              "model": "basic-pebbles",
+              "class": "cover",
+              "density": 3,
+              "scale": [
+                0.5,
+                1.4
+              ],
+              "conditions": {
+                "waterDepth": {
+                  "max": 0.3
+                },
+                "noise": {
+                  "min": 0.3,
+                  "fade": 0.2,
+                  "scale": 5,
+                  "seed": 6
+                }
+              }
+            },
+            {
+              "model": "basic-grass",
+              "class": "cover",
+              "density": 2,
+              "scale": [
+                0.5,
+                0.9
+              ],
+              "seed": 8,
+              "conditions": {
+                "sky": true,
+                "waterDepth": {
+                  "max": 0
+                },
+                "materialEdge": {
+                  "max": 0.75,
+                  "fade": 0.25
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "op": "setMaterial",
+      "args": {
+        "material": {
+          "materialId": "basic-bark",
+          "name": "Basic bark",
+          "shader": "standard",
+          "params": {
+            "color": "#ffffff",
+            "roughness": 0.85,
+            "metalness": 0
+          },
+          "textures": {
+            "map": "basic-plants-albedo",
+            "normalMap": "basic-plants-normal"
           }
+        }
+      }
+    },
+    {
+      "op": "setMaterial",
+      "args": {
+        "material": {
+          "materialId": "basic-leaves",
+          "name": "Basic leaves",
+          "shader": "foliage",
+          "params": {
+            "color": "#ffffff",
+            "roughness": 0.7,
+            "metalness": 0,
+            "subsurface": 0.15,
+            "windDistance": 40
+          },
+          "textures": {
+            "map": "basic-plants-albedo"
+          }
+        }
+      }
+    },
+    {
+      "op": "setMaterial",
+      "args": {
+        "material": {
+          "materialId": "basic-rock-stone",
+          "name": "Basic rock",
+          "shader": "standard",
+          "params": {
+            "color": "#ffffff",
+            "roughness": 0.85,
+            "metalness": 0
+          },
+          "textures": {
+            "map": "basic-rock-albedo",
+            "normalMap": "basic-rock-normal"
+          }
+        }
+      }
+    },
+    {
+      "op": "setDressing",
+      "args": {
+        "dressing": {
+          "dressingFormat": 1,
+          "dressingId": "basic-woodland",
+          "name": "Woodland",
+          "species": [
+            {
+              "model": "basic-grass",
+              "class": "cover",
+              "density": 5,
+              "scale": [
+                0.7,
+                1.2
+              ],
+              "align": 0.3,
+              "conditions": {
+                "slope": {
+                  "max": 40,
+                  "fade": 10
+                },
+                "sky": true,
+                "waterDepth": {
+                  "max": 0
+                }
+              }
+            },
+            {
+              "model": "basic-tree",
+              "class": "large",
+              "density": 0.012,
+              "spacing": 7,
+              "scale": [
+                0.8,
+                1.25
+              ],
+              "seed": 1,
+              "conditions": {
+                "slope": {
+                  "max": 25,
+                  "fade": 5
+                },
+                "sky": true,
+                "waterDepth": {
+                  "max": 0
+                },
+                "construction": {
+                  "min": 3
+                }
+              }
+            },
+            {
+              "model": "basic-bush",
+              "class": "large",
+              "density": 0.03,
+              "spacing": 2.5,
+              "scale": [
+                0.7,
+                1.2
+              ],
+              "seed": 2,
+              "conditions": {
+                "slope": {
+                  "max": 30
+                },
+                "sky": true,
+                "waterDepth": {
+                  "max": 0
+                },
+                "construction": {
+                  "min": 2
+                },
+                "noise": {
+                  "min": 0.4,
+                  "fade": 0.1,
+                  "scale": 12,
+                  "seed": 3
+                }
+              }
+            },
+            {
+              "model": "basic-rock",
+              "class": "large",
+              "density": 0.004,
+              "spacing": 5,
+              "scale": [
+                0.6,
+                1.4
+              ],
+              "seed": 3,
+              "conditions": {
+                "waterDepth": {
+                  "max": 0
+                },
+                "construction": {
+                  "min": 2
+                }
+              }
+            }
+          ]
         }
       }
     }

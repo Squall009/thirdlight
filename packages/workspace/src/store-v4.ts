@@ -1,9 +1,9 @@
 /**
  * Storage version 4 — a project is several files.
  *
- *   project.json            manifest schemaVersion 7 (id, name, engine, createdAt,
+ *   project.json            manifest schemaVersion 8 (id, name, engine, createdAt,
  *                           the one-time upgrades it has had;
- *                           a 6 is upgraded on open, older ones are refused)
+ *                           a 6 or a 7 is upgraded on open, older ones are refused)
  *   content.json            { storageVersion: 5, type: "project-content", projectId,
  *                             revision, content (the project-wide settings), retry }
  *   <game folder>/…/<name>.<kind>.json   one project resource each (prefab,
@@ -325,8 +325,9 @@ export function sceneFileBytes(projectId: string, scene: SceneV4, records: reado
 }
 
 /**
- * A scene as its file stores it (each layer entry without its
- * chunks; entries with regions only keep them) plus the chunk index.
+ * A scene as its file stores it (each layer entry without its chunks, every
+ * other key kept as it is: the entries are a retired format, kept as read)
+ * plus the chunk index.
  */
 function splitSceneBlocks(scene: SceneV4): { scene: SceneV4; index: { entityId: string; cx: number; cz: number }[] } {
   if (scene.blocks === undefined || scene.blocks.length === 0) return { scene, index: [] };
@@ -334,7 +335,8 @@ function splitSceneBlocks(scene: SceneV4): { scene: SceneV4; index: { entityId: 
   const entries: BlockLayerData[] = [];
   for (const b of scene.blocks) {
     for (const c of b.chunks ?? []) index.push({ entityId: b.entityId, cx: c.cx, cz: c.cz });
-    entries.push({ entityId: b.entityId, ...(b.regions !== undefined ? { regions: b.regions } : {}) });
+    const { chunks: _chunks, ...rest } = b;
+    entries.push(rest);
   }
   return { scene: { ...scene, blocks: entries }, index };
 }

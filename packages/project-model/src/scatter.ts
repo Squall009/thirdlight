@@ -35,11 +35,11 @@
  * the project is edited (the backend), never per frame.
  */
 import type { ModelErrorV2 } from './errors';
-import { FOLIAGE_BEND_DEFAULTS, FOLIAGE_BEND_LIMITS } from './foliage-bend';
+import { INTERACTOR_DEFAULTS, INTERACTOR_LIMITS } from './interactor';
 import { brushHash, copyRotation } from './instance-brush';
 import { INSTANCE_DENSITY_SIZE_MIN, MAX_INSTANCE_CHUNK_SIZE } from './model-lod';
 import { canonicalRuleRange, ruleConditionsAt, ruleRangeAt, validateRuleConditions, validateRuleRange, SURFACE_RULE_BLOCK_LAYERS, SURFACE_RULE_CAVITY_RADIUS, type RuleConditions, type RuleRange, type SurfacePoint } from './surface-rules';
-import { TERRAIN_LAYER_MAX } from './terrain-sizes';
+import { MATERIAL_LAYER_MAX } from './material-layers';
 import { INSTANCE_FLOATS } from './types-v3';
 import { ID_RE } from './validate';
 import { decodeBase64, encodeBase64 } from './png-decode';
@@ -112,9 +112,9 @@ export interface ScatterRule extends RuleConditions {
   /** Drawing: the copies thin to a dither round a subject behind them (see-through.ts; absent: true). */
   seeThrough?: boolean;
   /**
-   * Drawing: how readily the copies give way to the view's subjects as they
-   * pass (foliage-bend.ts; a factor on each subject's strength, 0: never;
-   * absent: 1). Only a foliage material bends.
+   * Drawing: how readily the copies give way to interactors as they pass
+   * (interactor.ts; a factor on each one's strength, 0: never; absent: 1).
+   * Only a foliage material bends.
    */
   bendAway?: number;
 }
@@ -188,7 +188,7 @@ export function validateScatterRules(value: unknown, path: string, errors: Model
     return;
   }
   const L = SCATTER_LIMITS;
-  const layerMax = blocks ? SURFACE_RULE_BLOCK_LAYERS - 1 : TERRAIN_LAYER_MAX;
+  const layerMax = blocks ? SURFACE_RULE_BLOCK_LAYERS - 1 : MATERIAL_LAYER_MAX;
   const ids = new Set<string>();
   value.forEach((r, i) => {
     const p = `${path}/${i}`;
@@ -222,7 +222,7 @@ export function validateScatterRules(value: unknown, path: string, errors: Model
     num('coverDistance', L.coverDistance.min, L.coverDistance.max, 'metres ground cover reaches from the camera');
     num('shadowDistance', L.shadowDistance.min, L.shadowDistance.max, 'metres from the camera the copies cast within');
     num('blobShadow', L.blobShadow.min, L.blobShadow.max, 'metres of the disc under each copy');
-    num('bendAway', FOLIAGE_BEND_LIMITS.ruleBend.min, FOLIAGE_BEND_LIMITS.ruleBend.max, 'a factor on how far subjects bend the copies');
+    num('bendAway', INTERACTOR_LIMITS.ruleBend.min, INTERACTOR_LIMITS.ruleBend.max, 'a factor on how far subjects bend the copies');
     num('impostorSize', L.impostorSize.min, L.impostorSize.max, 'the screen size below which a copy is an impostor');
     if (r['impostorSize'] !== undefined && r['cover'] === true) err(errors, 'field_unexpected', `${p}/impostorSize`, 'ground cover never draws far enough for impostors (it thins out near the camera)', r['impostorSize']);
     if (r['shadowDistance'] !== undefined && r['castShadow'] !== true) err(errors, 'field_unexpected', `${p}/shadowDistance`, 'shadowDistance belongs to a rule whose copies cast (castShadow: true)', r['shadowDistance']);
@@ -287,7 +287,7 @@ export function canonicalScatterRules(rules: readonly ScatterRule[]): ScatterRul
     if (r.cover === true) out.cover = true;
     if (r.coverDistance !== undefined) out.coverDistance = r.coverDistance;
     if (r.seeThrough === false) out.seeThrough = false;
-    if (r.bendAway !== undefined && r.bendAway !== FOLIAGE_BEND_DEFAULTS.ruleBend) out.bendAway = r.bendAway;
+    if (r.bendAway !== undefined && r.bendAway !== INTERACTOR_DEFAULTS.ruleBend) out.bendAway = r.bendAway;
     return out;
   });
 }
@@ -479,12 +479,21 @@ class RulePlacer {
     const g = this.surface.at(x, z);
     if (g === null) return false;
     const r = this.rule;
-    const sc = r.scale ?? [1, 1];
-    const s = sc[0] + brushHash(this.seed, ix, iz, 2) * (sc[1] - sc[0]);
-    const q = copyRotation(g.nx, g.ny, g.nz, r.align ?? 0, brushHash(this.seed, ix, iz, 3) * (r.yaw ?? 360));
+    const { scale: s, yaw } = scatterCandidateTurn(r, ix, iz);
+    const q = copyRotation(g.nx, g.ny, g.nz, r.align ?? 0, yaw);
     out.push(x - origin[0]!, g.y - (r.sink ?? 0) - origin[1]!, z - origin[2]!, q[0], q[1], q[2], q[3], s, s, s);
     return true;
   }
+}
+
+/**
+ * The size and the turn about up (degrees) the core gives candidate cell (ix, iz) of a rule, from the rule's ranges
+ * by the candidate's own hash: the same through every bake that keeps it, whatever ground it stands on.
+ */
+export function scatterCandidateTurn(rule: Pick<ScatterRule, 'id' | 'seed' | 'scale' | 'yaw'>, ix: number, iz: number): { scale: number; yaw: number } {
+  const seed = scatterRuleSeed(rule);
+  const sc = rule.scale ?? [1, 1];
+  return { scale: sc[0] + brushHash(seed, ix, iz, 2) * (sc[1] - sc[0]), yaw: brushHash(seed, ix, iz, 3) * (rule.yaw ?? 360) };
 }
 
 /** A surface steeper than this (normal Y) takes no copy (a wall). */

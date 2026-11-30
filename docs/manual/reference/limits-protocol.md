@@ -4,6 +4,13 @@ _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit
 
 The limits and defaults `@thirdlight/protocol` defines, by source file. Values are the running build's.
 
+<a id="limits-protocol--bridge-voxels"></a>
+## `bridge-voxels.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-bridge-voxel-change-max-bytes"></a>`BRIDGE_VOXEL_CHANGE_MAX_BYTES` | `64512` | A change's own bound inside a bridge message (the envelope's fields take the rest of BRIDGE_MESSAGE_MAX_BYTES). |
+
 <a id="limits-protocol--bridge"></a>
 ## `bridge.ts`
 
@@ -13,18 +20,19 @@ The limits and defaults `@thirdlight/protocol` defines, by source file. Values a
 | <a id="limit-bridge-debug-result-max-bytes"></a>`BRIDGE_DEBUG_RESULT_MAX_BYTES` | `32768` | The `tl.debug.result` body bound. |
 | <a id="limit-bridge-input-max-bytes"></a>`BRIDGE_INPUT_MAX_BYTES` | `16384` |  |
 | <a id="limit-bridge-input-max-frames"></a>`BRIDGE_INPUT_MAX_FRAMES` | `600` | `tl.input.request` frames/bytes cap: an input request carries one relay. |
+| <a id="limit-bridge-profile-result-max-bytes"></a>`BRIDGE_PROFILE_RESULT_MAX_BYTES` | `1048576` | The `tl.profile.result` bound: the frames every thread closed since the panel's last read, with their spans (a fraction of a second's frames, some tens of KiB; the first read carries the rings, a few hundred). |
 
 <a id="limits-protocol--content"></a>
 ## `content.ts`
 
 | Constant | Value | What it is |
 |---|---|---|
-| <a id="limit-content-asset-bytes-max"></a>`CONTENT_ASSET_BYTES_MAX` | `33554432` | The asset byte-read response cap (32 MiB). |
+| <a id="limit-content-asset-bytes-max"></a>`CONTENT_ASSET_BYTES_MAX` | `68423696` | The asset byte-read response cap: any imported file reads back whole. |
 | <a id="limit-content-assets-limit-default"></a>`CONTENT_ASSETS_LIMIT_DEFAULT` | `50` |  |
 | <a id="limit-content-assets-limit-max"></a>`CONTENT_ASSETS_LIMIT_MAX` | `128` | The asset-list/query page ceiling (the `queryAssets` command's). |
 | <a id="limit-content-proposal-max-bytes"></a>`CONTENT_PROPOSAL_MAX_BYTES` | `262144` | Proposal response ≤ 256 KiB. |
 | <a id="limit-content-stage-create-response-max"></a>`CONTENT_STAGE_CREATE_RESPONSE_MAX` | `4096` | The response `Content-Length` bound for a JSON route. |
-| <a id="limit-content-stage-max"></a>`CONTENT_STAGE_MAX` | `33554432` | One staged source (and one authoritative source blob): the model's source bound. |
+| <a id="limit-content-stage-max"></a>`CONTENT_STAGE_MAX` | `68423696` | One staged source (and one authoritative source blob): the model's source bound. |
 | <a id="limit-content-upload-frame-max"></a>`CONTENT_UPLOAD_FRAME_MAX` | `1048576` | One upload frame ≤ 1 MiB. |
 | <a id="limit-instance-buffer-inline-max"></a>`INSTANCE_BUFFER_INLINE_MAX` | `4096` | The most instance-set copies one request carries inline (the buffer route, reads included); larger sets upload through a stage. |
 

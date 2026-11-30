@@ -7,7 +7,6 @@
  * light layers.
  */
 import { describe, expect, it } from 'vitest';
-import { BlockGrid, type BlockType } from '@thirdlight/project-model';
 
 import type { CacheLight } from './surface-changes';
 import { lightFrameCpu } from './surface-light-cpu';
@@ -17,7 +16,7 @@ import type { SurfaceCacheHost } from './surface-cache-host';
 import { TRACE_ARCH, TRACE_UNFINISHED, packTraceScene, type PackedTraceScene } from './tracer-scene';
 import type { TraceBox } from './tracer-objects';
 import { sceneView, traceRayCpu } from './tracer-cpu';
-import { opaqueByBlockTypes, traceBlockLayerOf } from './tracer-sources';
+import { CellGrid, traceCells } from './trace-cells-fixture';
 
 type V3 = [number, number, number];
 
@@ -72,9 +71,9 @@ describe('surface cache: direct light per light kind', () => {
     expect(meanAt([0, 0, 0], [0, 1, 0], sun)).toBeCloseTo((2 * 0.8) / l, 4);
     expect(meanAt([0, 0, 0], [0, -1, 0], sun)).toBe(0);
     // A slab overhead: in its shadow, unless the sun casts none.
-    const grid = new BlockGrid({ cellSize: [1, 1, 1], bounds: { min: [-20, 0, -20], max: [20, 4, 20] } });
+    const grid = new CellGrid({ cellSize: [1, 1, 1], bounds: { min: [-20, 0, -20], max: [20, 4, 20] } });
     for (let z = -20; z < 20; z += 1) for (let x = -20; x < 20; x += 1) grid.set(x, 3, z, { block: 'rock' });
-    const roof = packTraceScene({ blocks: [traceBlockLayerOf(grid, [0, 0, 0], opaqueByBlockTypes([{ blockId: 'rock', shape: 'full' } as BlockType]))] });
+    const roof = packTraceScene({ blocks: [traceCells(grid, [0, 0, 0])] });
     expect(meanAt([0.5, 0, 0.5], [0, 1, 0], sun, roof)).toBe(0);
     expect(meanAt([0.5, 0, 0.5], [0, 1, 0], { ...sun, shadows: false }, roof)).toBeCloseTo((2 * 0.8) / l, 4);
     // The sun's share (what materials take back out, drawing the sun per pixel): the cosine where it reaches, 0 in shadow.
@@ -154,9 +153,9 @@ describe('surface cache: direct light per light kind', () => {
 
   it('soft shadows: a blocker under a rectangle light leaves an umbra, a penumbra and full light', () => {
     // A 2 × 2 m panel at 3 m over a 1 m block on the floor's middle at 1.5 m.
-    const grid = new BlockGrid({ cellSize: [1, 1, 1], bounds: { min: [-8, 0, -8], max: [8, 4, 8] } });
+    const grid = new CellGrid({ cellSize: [1, 1, 1], bounds: { min: [-8, 0, -8], max: [8, 4, 8] } });
     grid.set(0, 1, 0, { block: 'rock' });
-    const scene = packTraceScene({ blocks: [traceBlockLayerOf(grid, [0, 0, 0], opaqueByBlockTypes([{ blockId: 'rock', shape: 'full' } as BlockType]))] });
+    const scene = packTraceScene({ blocks: [traceCells(grid, [0, 0, 0])] });
     const rect = light({ kind: 'area', position: [0.5, 3, 0.5], direction: [0, -1, 0], color: [40, 40, 40], range: 12, area: { u: [1, 0, 0], v: [0, 0, 1], twoSided: false } });
     const at = (x: number): number => meanAt([x, 0, 0.5], [0, 1, 0], rect, scene) / meanAt([x, 0, 0.5], [0, 1, 0], rect);
     const under = at(0.5);
@@ -171,9 +170,9 @@ describe('surface cache: direct light per light kind', () => {
   });
 
   it('shadow caster masks: an object outside the caster mask of a light casts none of its shadow', () => {
-    const grid = new BlockGrid({ cellSize: [1, 1, 1], bounds: { min: [-8, 0, -8], max: [8, 4, 8] } });
+    const grid = new CellGrid({ cellSize: [1, 1, 1], bounds: { min: [-8, 0, -8], max: [8, 4, 8] } });
     grid.set(0, 1, 0, { block: 'rock' });
-    const layer = traceBlockLayerOf(grid, [0, 0, 0], opaqueByBlockTypes([{ blockId: 'rock', shape: 'full' } as BlockType]));
+    const layer = traceCells(grid, [0, 0, 0]);
     const scene = packTraceScene({ blocks: [{ ...layer, layers: 0b10 }] });
     const lamp = light({ kind: 'point', position: [0.5, 3.5, 0.5], color: [20, 20, 20], range: 8, shadows: true });
     const under: V3 = [0.5, 0, 0.5];
@@ -209,9 +208,9 @@ describe('surface cache: direct light per light kind', () => {
   it('two suns: each lights the texel, and the share materials take back out is the drawn suns\' luminance share', () => {
     const up = light({ kind: 'directional', id: 'up', direction: [0, 1, 0], color: [2, 2, 2] });
     const slant = light({ kind: 'directional', id: 'slant', direction: [0.6, 0.8, 0], color: [0, 3, 0] });
-    const grid = new BlockGrid({ cellSize: [1, 1, 1], bounds: { min: [-20, 0, -20], max: [20, 4, 20] } });
+    const grid = new CellGrid({ cellSize: [1, 1, 1], bounds: { min: [-20, 0, -20], max: [20, 4, 20] } });
     for (let z = -20; z < 20; z += 1) for (let x = -20; x < 20; x += 1) grid.set(x, 3, z, { block: 'rock' });
-    const roof = packTraceScene({ blocks: [traceBlockLayerOf(grid, [0, 0, 0], opaqueByBlockTypes([{ blockId: 'rock', shape: 'full' } as BlockType]))] });
+    const roof = packTraceScene({ blocks: [traceCells(grid, [0, 0, 0])] });
     const run = (scene: PackedTraceScene, drawn?: ReadonlySet<string>): { e: Float32Array; share: number } => {
       const frame: LightPassFrame = { points: Float32Array.from([0.5, 0, 0.5, 0, 1, 0]), slices: [{ texels: 1, lights: [], suns: 0b11, level: 0 }], lights: [], suns: [up, { ...slant, shadows: false }], ...(drawn !== undefined ? { drawnSuns: drawn } : {}) };
       const out = new Float32Array(1);

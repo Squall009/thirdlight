@@ -15,8 +15,11 @@
  * Pure: works on the raw documents before they are validated; a project that
  * uses none of these fields is returned as it was.
  */
-import { FURNISHING_SET_KIND } from './arch-plan-kinds';
+import { RETIRED_GRAPH_KINDS } from './retired-formats';
 import { isPlainObject } from './validate';
+
+/** The retired furnishing-set graph kind, read here as plain JSON. */
+const FURNISHING_SET_KIND: (typeof RETIRED_GRAPH_KINDS)[number] = 'furnishing-set';
 
 type Obj = Record<string, unknown>;
 

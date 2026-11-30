@@ -6,9 +6,10 @@ camera and two lights. "2D" is not a kind of project: the scene has a
 default plane (Scene settings, Z at 0) its bodies stay on, and the toolbar's
 **side view** button looks across it. It has no game rules; you add those yourself. For a
 3D game pick the **3D starter** instead: the same character with a follow
-camera, a block ground on the Basic Kit, a small terrain, a sun and sky (see
-[Kits, blocks and rooms](../concepts/kits-blocks-and-rooms.md)); the steps
-below are the same, its objects differ.
+camera on a 64 m square of flat voxel ground whose grass grows the Basic
+Kit's Meadow, a gravel material to paint paths with, a sun and sky (see
+[Voxel worlds](../features/voxel/index.md)); the steps below are the same,
+its objects differ.
 
 ## In the editor
 

@@ -165,6 +165,7 @@ export {
   makePlayStopRequest,
   makePlayStopped,
   makeScreenshotRequest,
+  makeVoxelsChanged,
   parseInboundEvent,
   type InboundEvent,
   type PlayStopReason,
@@ -173,6 +174,7 @@ export {
   type RuntimeSnapshotDoc,
   type PlayStartResolved,
   type ServerEventType,
+  type VoxelsChangedPayload,
   type ClientEventType,
 } from './ws-events';
 
@@ -182,6 +184,7 @@ export {
   BRIDGE_INPUT_MAX_BYTES,
   BRIDGE_DEBUG_MAX_BREAKPOINTS,
   BRIDGE_DEBUG_RESULT_MAX_BYTES,
+  BRIDGE_PROFILE_RESULT_MAX_BYTES,
   BRIDGE_DEBUG_COMMANDS,
   BRIDGE_INPUT_MAX_FRAMES,
   BRIDGE_LOAD_PROGRESS_MAX_BYTES,
@@ -195,6 +198,7 @@ export {
   type BridgePreviewToEditorType,
   type LoadPhase,
 } from './bridge';
+export { BRIDGE_VOXEL_CHANGE_MAX_BYTES, bridgeVoxelChangeOf, type BridgeVoxelChange } from './bridge-voxels';
 
 // Play delivery: the locator + bounded input relay.
 export {
@@ -256,7 +260,6 @@ export {
   V3_CONTENT_KEYS,
   V3_ENVELOPE_KEYS,
   V3_MUTATION_OPS,
-  V3_QUERY_OPS,
   V3_SCHEMA_VERSION,
   V3_SCENE_KEYS,
   V3_STORAGE_VERSION,
@@ -322,4 +325,4 @@ export { RESOURCE_CREATING_OPS } from '@thirdlight/project-model/limits';
 export { REPEATED_ROW_ENTITY_IDS_MAX } from '@thirdlight/project-model/repeated-rows';
 
 // Every mutation op the wire accepts (defined once, in commands).
-export { MUTATION_OPS } from '@thirdlight/commands/mutation-ops';
+export { MUTATION_OPS, VOXEL_WORLD_OPS, isVoxelWorldOp, type VoxelWorldOp, STRUCTURE_OPS, isStructureOp } from '@thirdlight/commands/mutation-ops';

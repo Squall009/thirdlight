@@ -1,0 +1,167 @@
+/**
+ * The draw batcher's budget bookkeeping: what the page reports for a chunk
+ * it draws is the chunk's mesh part, and a draw taken away from a chunk that
+ * stays resident takes its part with it.
+ */
+import { describe, expect, it } from 'vitest';
+import { ChunkDrawBatcher, MESH_PART, NEAR_COVER_EDGE, NEAR_COVER_HIDDEN, type ChunkDrawBatch, type ChunkDrawFeed } from './chunk-batch';
+import type { JoinedDraw } from './chunk-join';
+import { chunkGrid } from './coords';
+import { ALL_DERIVED_PARTS } from './record';
+import type { StreamEvent } from './voxel-streamer';
+import type { FarEvent } from './far-field';
+
+function feed(): { feed: ChunkDrawFeed; emit(e: StreamEvent): void; parts: Map<string, number>; joins: Map<string, JoinedDraw | null> } {
+  const grid = chunkGrid(32);
+  let listener: ((e: StreamEvent) => void) | null = null;
+  const parts = new Map<string, number>();
+  const joins = new Map<string, JoinedDraw | null>();
+  return {
+    parts,
+    joins,
+    emit: (e) => listener?.(e),
+    feed: {
+      grid,
+      pieces: { gpuBytes: 0 },
+      on: (l) => void (listener = l),
+      joinedChunk: (cx, cy, cz) => joins.get(`${cx},${cy},${cz}`) ?? null,
+      setPart: (cx, cy, cz, part, bytes) => {
+        const k = `${cx},${cy},${cz}:${part}`;
+        if (bytes > 0) parts.set(k, bytes);
+        else parts.delete(k);
+        return true;
+      },
+    },
+  };
+}
+
+const surface = { vertexCount: 3, vertices: new Uint8Array(36), indices: new Uint32Array([0, 1, 2]) };
+const draw = { edge: 32, ground: surface, base: surface, instances: { count: 0, data: new Uint32Array(0) }, solid: 1, side: 34, liquid: null, gas: null } as unknown as JoinedDraw;
+
+describe('ChunkDrawBatcher', () => {
+  it("sets a resident chunk's mesh part to 0 when its draw is removed (nothing derived with assembly any more)", () => {
+    const f = feed();
+    const sent: ChunkDrawBatch[] = [];
+    let flush: () => void = () => {};
+    const b = new ChunkDrawBatcher('w', f.feed, 16, (x) => sent.push(x), (fn) => (flush = fn));
+    f.joins.set('1,0,2', draw);
+    f.emit({ type: 'chunk', cx: 1, cy: 0, cz: 2, shaderOnly: false, reliefOnly: false, parts: ALL_DERIVED_PARTS });
+    flush();
+    expect(sent.at(-1)!.chunks.map((c) => c.kind)).toEqual(['draw']);
+    b.drawn([1, 0, 2, 4096], 0, 5000);
+    expect(f.parts.get(`1,0,2:${MESH_PART}`)).toBe(4096);
+    // The kit meshes' bytes the page reports with its draws go to the streamer's budget.
+    expect(f.feed.pieces!.gpuBytes).toBe(5000);
+    // Its sections no longer join to anything: the page drops the draw and the budget its bytes.
+    f.joins.set('1,0,2', null);
+    f.emit({ type: 'chunk', cx: 1, cy: 0, cz: 2, shaderOnly: false, reliefOnly: false, parts: ALL_DERIVED_PARTS });
+    flush();
+    expect(sent.at(-1)!.chunks.map((c) => c.kind)).toEqual(['remove']);
+    expect(f.parts.has(`1,0,2:${MESH_PART}`)).toBe(false);
+    // A late report for the removed draw counts nothing.
+    b.drawn([1, 0, 2, 4096], 0);
+    expect(f.parts.has(`1,0,2:${MESH_PART}`)).toBe(false);
+  });
+
+  it('sends where the near field draws, by chunk and eroded by one, with the far field, and only when it changed', () => {
+    const f = feed();
+    const drawn: Array<{ level: number; nx: number; ny: number; nz: number }> = [];
+    const farListeners: Array<(e: FarEvent) => void> = [];
+    const levels = { lod: { drawn: { drawn: () => true, nodes: () => drawn } }, derivedOf: () => null, seams: { seamOf: () => null }, gpuBytes: 0 };
+    const withFar: ChunkDrawFeed = { ...f.feed, mips: levels, far: { on: (l) => void farListeners.push(l), gpuBytes: 0 } };
+    const sent: ChunkDrawBatch[] = [];
+    let flush: () => void = () => {};
+    new ChunkDrawBatcher('w', withFar, 16, (x) => sent.push(x), (fn) => (flush = fn));
+    // A 4 × 4 × 4 block of chunks at level 0 and one level-1 node (2 chunks a side) beside it on x.
+    for (let x = 0; x < 4; x++) for (let y = 0; y < 4; y++) for (let z = 0; z < 4; z++) drawn.push({ level: 0, nx: x, ny: y, nz: z });
+    drawn.push({ level: 1, nx: 2, ny: 0, nz: 0 });
+    f.emit({ type: 'levels', reason: 'swap', added: drawn, removed: [] });
+    flush();
+    const c = sent.at(-1)!.nearCover!;
+    expect(c.min).toEqual([0, 0, 0]);
+    expect(c.size).toEqual([6, 4, 4]);
+    const at = (x: number, y: number, z: number): number => c.cells[x + c.size[0] * (y + c.size[1] * z)]!;
+    // Only chunks drawn with every chunk round them drawn too: the edge ring is the far field's to overlap.
+    const inner: string[] = [];
+    const edge: string[] = [];
+    for (let x = 0; x < 6; x++) for (let y = 0; y < 4; y++) for (let z = 0; z < 4; z++) {
+      if (at(x, y, z) === NEAR_COVER_HIDDEN) inner.push(`${x},${y},${z}`);
+      else if (at(x, y, z) === NEAR_COVER_EDGE) edge.push(`${x},${y},${z}`);
+      else expect(at(x, y, z), `${x},${y},${z} not drawn`).toBe(0);
+    }
+    // The level-1 node's chunks are only two high, so the block's x = 3 layer has undrawn chunks round it.
+    expect(inner).toEqual(['1,1,1', '1,1,2', '1,2,1', '1,2,2', '2,1,1', '2,1,2', '2,2,1', '2,2,2']);
+    // The rest of the drawn chunks are the edge ring, where the far field draws behind the near field: the block's
+    // 64 and the node's 8, less the 8 inside.
+    expect(edge.length).toBe(64 + 8 - 8);
+    expect(edge).toContain('5,1,1');
+    expect(edge).not.toContain('5,2,1');
+    // Nothing changed: no cover again; a far event goes out in a batch of its own.
+    f.emit({ type: 'levels', reason: 'swap', added: [], removed: [] });
+    const mesh = { vertexCount: 0, vertices: new Uint8Array(0), indices: new Uint16Array(0), skirtTriangles: 0 };
+    for (const l of farListeners) l({ type: 'far', seq: 1, added: [{ level: 2, nx: 5, ny: 0, nz: 0, mesh }], removed: [] });
+    flush();
+    expect(sent.at(-1)!.nearCover).toBeUndefined();
+    expect(sent.at(-1)!.far!.added.map((a) => [a.level, a.nx])).toEqual([[2, 5]]);
+  });
+  it("answers the rooms of the page's focus points from the regions as kept: once a change, again after the regions moved, never for nothing", () => {
+    const f = feed();
+    const sent: ChunkDrawBatch[] = [];
+    let flush: () => void = () => undefined;
+    // A room (id 7, two parts) at x < 10, the outdoors past it; `changes` as the stitch bumps it.
+    let changes = 1;
+    let roomOpen = false;
+    const updated: Array<() => void> = [];
+    let summaries = 0;
+    const rooms = {
+      get changes() {
+        return changes;
+      },
+      regionAt: (x: number) => (summaries++, x < 10 ? { id: 7, enclosed: !roomOpen } : { id: 1, enclosed: false }) as never,
+      boxesOf: () => [[0, 0, 0, 4, 4, 9] as const, [5, 0, 0, 9, 4, 4] as const],
+      onUpdate: (u: () => void) => void updated.push(u),
+    };
+    const b = new ChunkDrawBatcher('w', f.feed, 16, (x) => sent.push(x), { schedule: (fn) => (flush = fn), rooms });
+    b.setFocus(1, [2, 1, 2, 20, 1, 2]);
+    flush();
+    expect(sent.map((x) => x.rooms)).toEqual([{ focus: 1, rooms: [{ id: 7, boxes: [0, 0, 0, 4, 4, 9, 5, 0, 0, 9, 4, 4] }, null] }]);
+    // The subject moved within the room: the same answer, nothing sent.
+    b.setFocus(2, [3, 1, 2, 20, 1, 2]);
+    flush();
+    expect(sent.length).toBe(1);
+    // The regions updated with no change for the room: read again, nothing sent; then the room opened (a wall dug).
+    changes++;
+    for (const u of updated) u();
+    flush();
+    expect(sent.length).toBe(1);
+    roomOpen = true;
+    changes++;
+    for (const u of updated) u();
+    flush();
+    expect(sent.at(-1)!.rooms).toEqual({ focus: 2, rooms: [null, null] });
+    // With nothing changed, a flush reads nothing.
+    const read = summaries;
+    flush();
+    expect(summaries).toBe(read);
+  });
+  it("sends a grid's shut openings that stop light as a whole set when it changes, and never the same set twice", () => {
+    const f = feed();
+    const sent: ChunkDrawBatch[] = [];
+    let flush: () => void = () => undefined;
+    const b = new ChunkDrawBatcher('w#1', f.feed, 16, (x) => sent.push(x), { schedule: (fn) => (flush = fn) });
+    b.setShut([{ id: 'b', cells: [1, 1, 0] }, { id: 'a', cells: [5, 1, 0, 5, 2, 0] }]);
+    flush();
+    expect(sent.map((x) => x.shut)).toEqual([[{ id: 'a', cells: [5, 1, 0, 5, 2, 0] }, { id: 'b', cells: [1, 1, 0] }]]);
+    // The same set (in another order): nothing sent.
+    b.setShut([{ id: 'a', cells: [5, 1, 0, 5, 2, 0] }, { id: 'b', cells: [1, 1, 0] }]);
+    flush();
+    expect(sent.length).toBe(1);
+    // Every door opened: the empty set goes, and a later batch carries none.
+    b.setShut([]);
+    flush();
+    expect(sent.at(-1)!.shut).toEqual([]);
+    b.setShut([]);
+    flush();
+    expect(sent.length).toBe(2);
+  });
+});

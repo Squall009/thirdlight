@@ -8,7 +8,7 @@ import { type BackendConfig } from './config';
 import { createBehaviorCompilerPort } from './content';
 import { PlayContentStore, sha256HexBytes, type PlayServed } from './play-content';
 import { buildPlayContentM3 } from './play-m3';
-import { withProjectSceneDerivations, type ClosureTextureSlots } from '@thirdlight/exporter';
+import { contentWithoutRetired, referencedVoxelWorlds, sceneWithoutRetired, type ClosureTextureSlots } from '@thirdlight/exporter';
 import { SessionRegistry, type SessionRecord } from './sessions';
 import { PlayManager, type PlayRecord, type RelayOutcome, type InputRelayOutcome, type GameRelayOutcome, type GameRelayCode } from './play';
 import type { HeadlessEditors } from './headless';
@@ -315,7 +315,7 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
       );
       return;
     }
-    let builtCore: { buildId: string; contentDigest: string; manifestBytes: Uint8Array; artifacts: readonly PlayServed[]; needsBasis: boolean };
+    let builtCore: { buildId: string; contentDigest: string; manifestBytes: Uint8Array; artifacts: readonly PlayServed[]; needsBasis: boolean; voxelWorlds: readonly string[] };
     // The compiled outputs' source maps (kept on the play record, never served).
     let playSourceMaps: ReadonlyMap<string, { behaviorId?: string; libraryId?: string; sourceMap: string }> | undefined;
     let startNotes: string[] = [];
@@ -366,14 +366,10 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
         );
         return;
       }
-      // A v4 project plays its start scenes (merged) and ships
-      // every scene for on-demand loading.
+      // A v4 project plays its start scenes (merged) and ships every scene for on-demand loading; without the formats
+      // the voxel world retired (kept in the project, never built), as the build has it.
       const v4 = captured.read.scenes !== undefined;
-      if (v4) snapshot.scene = captured.read.scene as RuntimeSnapshotDoc['scene'];
-      // Buildings' interiors and furnishing lights, made into the start scene as the build makes them into the scene files.
-      type LitEntity = RuntimeSnapshotDoc['scene']['entities'][number] & { id: string; components: object };
-      const made = withProjectSceneDerivations({ entities: snapshot.scene.entities as readonly LitEntity[] }, v4 ? (captured.read.scenes as readonly { sceneId: string; entities: readonly LitEntity[] }[]) : undefined, captured.read.startScenes ?? [], captured.read.content);
-      snapshot.scene = { ...snapshot.scene, entities: made.merged.entities as RuntimeSnapshotDoc['scene']['entities'] };
+      snapshot.scene = sceneWithoutRetired(v4 ? (captured.read.scene as RuntimeSnapshotDoc['scene']) : snapshot.scene);
       const closureTimings: Record<string, number> = {};
       const builtM3 = await buildPlayContentM3({
         service,
@@ -408,15 +404,14 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
       // preview checks it against the manifest).
       const tags = (captured.read.content as { tags?: unknown[] }).tags;
       if (Array.isArray(tags) && tags.length > 0) (snapshot as { tags?: unknown }).tags = tags;
-      // The snapshot is the captured scene: its streamed terrains get the overviews the build made.
-      const overviews = builtM3.built.terrainOverviews;
-      if (overviews !== undefined) snapshot.scene = withTerrainOverviews(snapshot.scene, overviews);
       builtCore = {
         buildId: builtM3.built.buildId,
         contentDigest: builtM3.built.contentDigest,
         manifestBytes: builtM3.built.manifestBytes,
         artifacts: builtM3.built.artifacts,
         needsBasis: builtM3.built.needsBasis,
+        // Any scene of the play may be loaded, so every world a scene names may be read.
+        voxelWorlds: referencedVoxelWorlds([snapshot.scene, ...(captured.read.scenes ?? [])]),
       };
       playSourceMaps = new Map(builtM3.built.sourceMaps.map((m) => [m.outputDigest, m] as const));
       placeholders = builtM3.built.placeholders;
@@ -429,11 +424,7 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
       projectId,
       revision: state.revision,
       snapshotId,
-      buildId: builtCore.buildId,
-      contentDigest: builtCore.contentDigest,
-      manifestBytes: builtCore.manifestBytes,
-      artifacts: builtCore.artifacts,
-      needsBasis: builtCore.needsBasis,
+      ...builtCore,
     });
     mark('publish');
     if (!published.ok) {
@@ -905,11 +896,4 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
 
 
   return { playStartRoute, playStopRoute, playSnapshotRoute, relayRoute, inputRelayRoute, gameControlRoute, gameObserveRoute, warmPlay };
-}
-
-/** A scene whose terrains named in `overviews` (entity → digest) carry them (the others as they are). */
-function withTerrainOverviews<T>(scene: T, overviews: Readonly<Record<string, string>>): T {
-  const d = scene as unknown as { entities?: readonly { id?: string; components?: { terrain?: object } }[] };
-  if (d.entities === undefined) return scene;
-  return { ...d, entities: d.entities.map((e) => (e.id !== undefined && overviews[e.id] !== undefined && e.components?.terrain !== undefined ? { ...e, components: { ...e.components, terrain: { ...e.components.terrain, overview: overviews[e.id] } } } : e)) } as unknown as T;
 }

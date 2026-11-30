@@ -189,15 +189,17 @@ describe('identical results in the page and in the simulation worker', () => {
 describe('physics in the worker', () => {
   it('dispose frees the simulation in the worker (acknowledged before the worker ends)', async () => {
     const { snapshot, physics } = level();
-    const worker = await startNodeSimWorker();
+    const node = await startNodeSimWorker();
+    // What the worker answers, as the simulation reads it: the end comes from its `disposed` answer, not the fallback timer.
+    const answers: unknown[] = [];
+    const worker: typeof node = { ...node, listen: (onMessage) => node.listen((m) => { answers.push((m as { t?: unknown }).t); onMessage(m); }) };
     const remote = await startRemoteSimulation({ worker, init: { snapshot, settings: SETTINGS, physics, behaviors: { rows: [], urls: {}, enginePins: [] } }, input: null, driver: 'manual' });
     remote.runtimeFactory(() => undefined);
     await remote.tick(1);
     await remote.tick(1 + DT);
-    const t0 = Date.now();
     await remote.dispose();
-    // The worker answered `disposed` (runtime + Rapier world freed) well before the 2 s fallback.
-    expect(Date.now() - t0).toBeLessThan(1500);
+    // The worker answered `disposed` (runtime + Rapier world freed) by the time the wait ended.
+    expect(answers).toContain('disposed');
     expect(remote.runtime.getInterpolatedState().ok).toBe(false);
   }, 60_000);
 
@@ -323,6 +325,73 @@ describe('the page draws one frame behind the worker (animation frames by hand)'
     } finally {
       raf.restore();
       await remote.dispose();
+    }
+  }, 60_000);
+});
+
+describe('the frame profile in either threading mode', () => {
+  /** A game of one-step frames for `frames` frames; the page's profile read after it. */
+  async function profiled(mode: Mode, frames: number): Promise<{ h: Harness; profile: Any; from: number }> {
+    const from = performance.timeOrigin + performance.now();
+    const { snapshot, physics } = level();
+    const h = await startHarness(mode, {
+      snapshot,
+      settings: SETTINGS,
+      physics,
+      behaviors: [behaviorModule('director', DIRECTOR)],
+      input: { sample: (stepIndex: number) => ({ stepIndex, ...driveAt(stepIndex) }), sampleMenu: () => ({ confirm: false, mute: false, confirmNeedsRelease: false }), markConfirmConsumed: () => undefined, dispose: () => undefined },
+    });
+    let now = 10;
+    for (let i = 0; i < frames; i++) await h.tick((now += DT));
+    return { h, profile: h.host.profile!(), from };
+  }
+
+  it('in single-thread mode the steps are spans of the page\'s own frames', async () => {
+    const { h, profile, from } = await profiled('single', 30);
+    try {
+      // This run's frames (the page's rings still hold the file's earlier runs).
+      const page: Any[] = profile.threads.page.filter((f: Any) => f.start >= from);
+      expect(page.length).toBeGreaterThanOrEqual(25);
+      const names = new Set(page.flatMap((f) => f.spans.map((s: Any) => s.name)));
+      for (const n of ['step', 'scripts', 'physics']) expect(names.has(n), n).toBe(true);
+      expect(profile.threads.sim.filter((f: Any) => f.start >= from).length).toBe(0);
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
+
+  it('the worker\'s step spans arrive with the ticks that ran them, beside the page\'s own frames', async () => {
+    const { h, profile, from } = await profiled('worker', 60);
+    try {
+      const sim: Any[] = profile.threads.sim.filter((f: Any) => f.start >= from);
+      // One worker frame a tick, tagged with the tick it ran, in order.
+      expect(sim.length).toBeGreaterThanOrEqual(55);
+      const ticks = sim.map((f) => f.tick);
+      expect(ticks.every((t, i) => i === 0 || t === ticks[i - 1] + 1)).toBe(true);
+      expect(sim.every((f) => f.thread === 'sim')).toBe(true);
+      // The simulation's stages, nested in their step, on the worker's thread only.
+      const names = new Set(sim.flatMap((f) => f.spans.map((s: Any) => s.name)));
+      for (const n of ['step', 'scripts', 'physics', 'camera', 'animation']) expect(names.has(n), n).toBe(true);
+      const steps = sim.flatMap((f) => f.spans.filter((s: Any) => s.name === 'step'));
+      expect(steps.length).toBeGreaterThanOrEqual(50);
+      expect(sim.flatMap((f) => f.spans).filter((s: Any) => s.name === 'scripts').every((s: Any) => s.depth === 1)).toBe(true);
+      // A frame's category sums are its spans' own times (none counted twice); the settle pre-roll's frame has more
+      // spans than a frame keeps (they are counted, and summed, not kept).
+      expect(sim.filter((f) => f.dropped > 0).length).toBeLessThanOrEqual(1);
+      for (const f of sim.filter((x) => x.dropped === 0)) {
+        const own = f.spans.reduce((n: number, s: Any) => n + s.selfMs, 0);
+        const sums = Object.values(f.byCategory as Record<string, number>).reduce((n, v) => n + v, 0);
+        expect(sums).toBeCloseTo(own, 3);
+      }
+      // The page's frames of this run (the ring still holds the last test's) have the host's stages, not steps.
+      const page = profile.threads.page.filter((f: Any) => f.start >= from);
+      expect(page.length).toBeGreaterThanOrEqual(55);
+      expect(page.flatMap((f: Any) => f.spans).some((s: Any) => s.name === 'step')).toBe(false);
+      expect(page.flatMap((f: Any) => f.spans).some((s: Any) => s.name === 'render frame')).toBe(true);
+      expect(profile.budget.rows.some((r: Any) => r.thread === 'sim' && r.category === 'scripts' && r.budgetMs > 0)).toBe(true);
+      expect(JSON.parse(JSON.stringify(profile))).toEqual(profile);
+    } finally {
+      await h.dispose();
     }
   }, 60_000);
 });

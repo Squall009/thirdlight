@@ -7,7 +7,7 @@ Each op's arguments as the validator types them. The full validation rules for a
 <a id="op-acknowledgeBehaviorTrust"></a>
 ## acknowledgeBehaviorTrust
 
-Writes: [`content.behaviorTrust`](content-blocks-settings.md#content-behaviorTrust).
+Writes: [`content.behaviorTrust`](content-blocks-save-schema.md#content-behaviorTrust).
 
 Arguments (`args`):
 
@@ -21,7 +21,7 @@ interface AcknowledgeBehaviorTrustArgs {
 <a id="op-applyPrefabOverrides"></a>
 ## applyPrefabOverrides
 
-Writes: [`content.prefabs`](content-blocks-settings.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-save-schema.md#content-prefabs).
 
 Arguments (`args`):
 
@@ -89,7 +89,7 @@ Arguments (`args`):
 
 Also `sceneId?: string` (read before validation): The scene every new object goes into. Required unless the items' `parentId`s name objects (all of one scene, which must match a named scene). Missing both: refused with `field_missing` at `/args/sceneId`.
 
-Types: [`CreateEntityArgs`](types-a-c.md#type-create-entity-args).
+Types: [`CreateEntityArgs`](types-a-h.md#type-create-entity-args).
 
 <a id="op-createEntity"></a>
 ## createEntity
@@ -149,7 +149,7 @@ interface CreateFolderArgs {
 <a id="op-createPrefab"></a>
 ## createPrefab
 
-Writes: [`content.prefabs`](content-blocks-settings.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-save-schema.md#content-prefabs).
 
 Arguments (`args`):
 
@@ -168,7 +168,7 @@ interface CreatePrefabArgs {
 <a id="op-createPrefabVariant"></a>
 ## createPrefabVariant
 
-Writes: [`content.prefabs`](content-blocks-settings.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-save-schema.md#content-prefabs).
 
 Arguments (`args`):
 
@@ -184,7 +184,7 @@ interface CreatePrefabVariantArgs {
 <a id="op-createScene"></a>
 ## createScene
 
-Writes: [`content.scenes`](content-blocks-settings.md#content-scenes).
+Writes: [`content.scenes`](content-blocks-save-schema.md#content-scenes).
 
 Arguments (`args`):
 
@@ -198,10 +198,21 @@ type SceneIndexArgs =
   | { op: 'setStartScenes'; sceneIds: string[] };
 ```
 
+<a id="op-createVoxelWorld"></a>
+## createVoxelWorld
+
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A name whose folder is there already (a world or any folder) is refused with `world_exists`; a flat start whose material is not a terrain voxel material with `material_not_terrain` (`material_not_found` when no material has that id); a name, height or rectangle out of bounds with `invalid_request`. It takes no `expectedRevision` (a new world starts at revision 0). Its undo removes the folder it wrote and is refused with `world_in_use` while the world holds an edit made after it; its redo writes the same bytes. The editor sends it from a voxel world object's **New world…** in the Inspector.
+
+Arguments (`args`):
+
+```ts
+{ world: string; start?: { kind: 'empty' } | { kind: 'flat'; height: number; material: number; min: [number, number]; max: [number, number] } }
+```
+
 <a id="op-deleteAnimator"></a>
 ## deleteAnimator
 
-Writes: [`content.animators`](content-blocks-materials.md#content-animators).
+Writes: [`content.animators`](content-blocks-animators.md#content-animators).
 
 Arguments (`args`):
 
@@ -212,7 +223,7 @@ Arguments (`args`):
 <a id="op-deleteAsset"></a>
 ## deleteAsset
 
-Writes: [`content.assets`](content-blocks-settings.md#content-assets).
+Writes: [`content.assets`](content-blocks-save-schema.md#content-assets).
 
 Arguments (`args`):
 
@@ -223,7 +234,7 @@ Arguments (`args`):
 <a id="op-deleteBehavior"></a>
 ## deleteBehavior
 
-Writes: [`content.behaviors`](content-blocks-settings.md#content-behaviors).
+Writes: [`content.behaviors`](content-blocks-save-schema.md#content-behaviors).
 
 Arguments (`args`):
 
@@ -234,7 +245,7 @@ Arguments (`args`):
 <a id="op-deleteBlockStamp"></a>
 ## deleteBlockStamp
 
-Writes: [`content.blockStamps`](content-blocks-effects.md#content-blockStamps).
+A retired system's op: block layers, heightfield terrain, generated architecture and level kits were removed, and a project that holds their data keeps it as stored ([Retired level systems](../features/migration.md#retired-level-systems)). It removes that data, and passes.
 
 Arguments (`args`):
 
@@ -245,7 +256,7 @@ Arguments (`args`):
 <a id="op-deleteBlockType"></a>
 ## deleteBlockType
 
-Writes: [`content.blockTypes`](content-blocks-effects.md#content-blockTypes).
+A retired system's op: block layers, heightfield terrain, generated architecture and level kits were removed, and a project that holds their data keeps it as stored ([Retired level systems](../features/migration.md#retired-level-systems)). It removes that data, and passes.
 
 Arguments (`args`):
 
@@ -256,7 +267,7 @@ Arguments (`args`):
 <a id="op-deleteDialogue"></a>
 ## deleteDialogue
 
-Writes: [`content.dialogues`](content-blocks-effects.md#content-dialogues).
+Writes: [`content.dialogues`](content-blocks-animators.md#content-dialogues).
 
 Arguments (`args`):
 
@@ -264,10 +275,21 @@ Arguments (`args`):
 { dialogueId: string }
 ```
 
+<a id="op-deleteDressing"></a>
+## deleteDressing
+
+Writes: [`content.dressings`](content-blocks-animators.md#content-dressings).
+
+Arguments (`args`):
+
+```ts
+{ dressingId: string }
+```
+
 <a id="op-deleteEffect"></a>
 ## deleteEffect
 
-Writes: [`content.effects`](content-blocks-effects.md#content-effects).
+Writes: [`content.effects`](content-blocks-animators.md#content-effects).
 
 Arguments (`args`):
 
@@ -295,7 +317,7 @@ interface DeleteEntityArgs {
 <a id="op-deleteGraph"></a>
 ## deleteGraph
 
-Writes: [`content.graphs`](content-blocks-effects.md#content-graphs).
+Writes: [`content.graphs`](content-blocks-animators.md#content-graphs).
 
 Arguments (`args`):
 
@@ -306,7 +328,7 @@ Arguments (`args`):
 <a id="op-deleteKit"></a>
 ## deleteKit
 
-Writes: [`content.kits`](content-blocks-effects.md#content-kits).
+A retired system's op: block layers, heightfield terrain, generated architecture and level kits were removed, and a project that holds their data keeps it as stored ([Retired level systems](../features/migration.md#retired-level-systems)). It removes that data, and passes.
 
 Arguments (`args`):
 
@@ -325,10 +347,21 @@ Arguments (`args`):
 { materialId: string }
 ```
 
+<a id="op-deleteMaterialProfile"></a>
+## deleteMaterialProfile
+
+Writes: [`content.materialProfiles`](content-blocks-animators.md#content-materialProfiles).
+
+Arguments (`args`):
+
+```ts
+{ profileId: string }
+```
+
 <a id="op-deletePrefab"></a>
 ## deletePrefab
 
-Writes: [`content.prefabs`](content-blocks-settings.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-save-schema.md#content-prefabs).
 
 Arguments (`args`):
 
@@ -339,7 +372,7 @@ Arguments (`args`):
 <a id="op-deleteScene"></a>
 ## deleteScene
 
-Writes: [`content.scenes`](content-blocks-settings.md#content-scenes).
+Writes: [`content.scenes`](content-blocks-save-schema.md#content-scenes).
 
 Arguments (`args`):
 
@@ -356,7 +389,7 @@ type SceneIndexArgs =
 <a id="op-deleteScriptLibrary"></a>
 ## deleteScriptLibrary
 
-Writes: [`content.scriptLibraries`](content-blocks-effects.md#content-scriptLibraries).
+Writes: [`content.scriptLibraries`](content-blocks-animators.md#content-scriptLibraries).
 
 Arguments (`args`):
 
@@ -367,7 +400,7 @@ Arguments (`args`):
 <a id="op-deleteSpeaker"></a>
 ## deleteSpeaker
 
-Writes: [`content.speakers`](content-blocks-effects.md#content-speakers).
+Writes: [`content.speakers`](content-blocks-animators.md#content-speakers).
 
 Arguments (`args`):
 
@@ -378,7 +411,7 @@ Arguments (`args`):
 <a id="op-deleteTimeline"></a>
 ## deleteTimeline
 
-Writes: [`content.timelines`](content-blocks-effects.md#content-timelines).
+Writes: [`content.timelines`](content-blocks-animators.md#content-timelines).
 
 Arguments (`args`):
 
@@ -389,7 +422,7 @@ Arguments (`args`):
 <a id="op-deleteUiDocument"></a>
 ## deleteUiDocument
 
-Writes: [`content.uiDocuments`](content-blocks-effects.md#content-uiDocuments).
+Writes: [`content.uiDocuments`](content-blocks-animators.md#content-uiDocuments).
 
 Arguments (`args`):
 
@@ -400,7 +433,7 @@ Arguments (`args`):
 <a id="op-deleteUiTheme"></a>
 ## deleteUiTheme
 
-Writes: [`content.uiThemes`](content-blocks-effects.md#content-uiThemes).
+Writes: [`content.uiThemes`](content-blocks-animators.md#content-uiThemes).
 
 Arguments (`args`):
 
@@ -408,81 +441,56 @@ Arguments (`args`):
 { uiThemeId: string }
 ```
 
-<a id="op-editBlocks"></a>
-## editBlocks
+<a id="op-deleteVoxelKit"></a>
+## deleteVoxelKit
+
+Writes: [`content.voxelKits`](content-blocks-animators.md#content-voxelKits).
 
 Arguments (`args`):
 
 ```ts
-{ entityId: string; edits: BlockEdit[] }
+{ voxelKitId: string }
 ```
 
-Types: [`BlockEdit`](types-a-c.md#type-block-edit).
+<a id="op-editBlocks"></a>
+## editBlocks
+
+A retired system's op: block layers, heightfield terrain, generated architecture and level kits were removed, and a project that holds their data keeps it as stored ([Retired level systems](../features/migration.md#retired-level-systems)). It would create or change that data, so it is always refused with `retired_format`.
+
+Arguments (`args`):
+
+```ts
+{ entityId: string; edits: unknown[] }
+```
 
 <a id="op-editTerrain"></a>
 ## editTerrain
 
+A retired system's op: block layers, heightfield terrain, generated architecture and level kits were removed, and a project that holds their data keeps it as stored ([Retired level systems](../features/migration.md#retired-level-systems)). It would create or change that data, so it is always refused with `retired_format`.
+
 Arguments (`args`):
 
 ```ts
-/** `editTerrain` args (which keys a kind takes: `EDIT_TERRAIN_KEYS`). */
-interface EditTerrainArgs {
-  entityId: string;
-  kind: EditTerrainKind;
-  /** Brush kinds: the stroke's points (world x, z). */
-  dabs?: [number, number][];
-  /** Metres (a ramp: half its width). */
-  radius?: number;
-  /** raise, lower, noise: metres at the centre; the others: the blend at the centre (0–1]. */
-  strength?: number;
-  falloff?: BrushFalloff;
-  /** A curve falloff's share of the radius at full strength (0–0.95; absent: 0.5). */
-  hardness?: number;
-  /** paint: the most of the way to the layer one stroke takes a sample, (0, 1] (strength is one dab's); absent: no ceiling. */
-  opacity?: number;
-  /** Sculpt kinds and paint: noise a dab's weight is multiplied by, anchored to the terrain (seamless across its tiles and strokes); absent: none. */
-  mask?: BrushMask;
-  /** flatten: the world height levelled to. */
-  height?: number;
-  /** noise: the size of its bumps (metres) and its seed. */
-  scale?: number;
-  seed?: number;
-  /** ramp: its two ends (world x, y, z). */
-  from?: [number, number, number];
-  to?: [number, number, number];
-  /** paint: the material layer painted (0–255). */
-  layer?: number;
-  /** paint: take hand paint back toward the baked layers; holes: fill holes back; scatter: take the rule's copies off. */
-  erase?: boolean;
-  /** scatter: the scatter rule whose copies the stroke puts on (or, with erase, takes off). */
-  rule?: string;
-  /** import: the staged file, its form, (raw16) its size and byte order, the tile it starts at, and the heights its 0 and 65535 stand for (metres above the terrain object; absent: the terrain's range). */
-  stageId?: string;
-  format?: HeightmapFormat;
-  size?: [number, number];
-  byteOrder?: 'little' | 'big';
-  at?: [number, number];
-  range?: [number, number];
-  /** fromBlocks: the block layer object converted. */
-  source?: string;
-  /** bake: the material rules set and baked (absent: the terrain's own baked again — unless only `scatter` is given; empty: none, every sample layer 0 again). */
-  rules?: SurfaceRule[];
-  /** bake: the scatter rules set and baked (absent: the terrain's own baked again; empty: none, their copies and hand edits gone). */
-  scatter?: ScatterRule[];
-  /** erode: the erosion layer written (absent: "erosion"), the world box [x0, z0, x1, z1], the runs (and `seed`). */
-  layerId?: string;
-  rect?: [number, number, number, number];
-  hydraulic?: ErosionSettings['hydraulic'];
-  thermal?: ErosionSettings['thermal'];
-  /** addTiles: the tile coordinates made ([x, z]), each carrying on from its neighbours' edges. */
-  tiles?: [number, number][];
-}
+{ entityId: string }
 ```
+
+<a id="op-editVoxels"></a>
+## editVoxels
+
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A stroke that changes no voxel is refused with `no_change`.
+
+Arguments (`args`):
+
+```ts
+{ world: string; command: VoxelEditCommand }
+```
+
+Types: [`VoxelEditCommand`](types-v-w.md#type-voxel-edit-command).
 
 <a id="op-graphEdit"></a>
 ## graphEdit
 
-Writes: [`content.effects`](content-blocks-effects.md#content-effects), [`content.dialogues`](content-blocks-effects.md#content-dialogues), [`content.graphs`](content-blocks-effects.md#content-graphs).
+Writes: [`content.effects`](content-blocks-animators.md#content-effects), [`content.dialogues`](content-blocks-animators.md#content-dialogues), [`content.graphs`](content-blocks-animators.md#content-graphs).
 
 Arguments (`args`):
 
@@ -490,12 +498,12 @@ Arguments (`args`):
 { owner: { kind: string; id: string }; ops: GraphOp[] }
 ```
 
-Types: [`GraphOp`](types-c-m.md#type-graph-op).
+Types: [`GraphOp`](types-a-h.md#type-graph-op).
 
 <a id="op-importAssets"></a>
 ## importAssets
 
-Writes: [`content.assets`](content-blocks-settings.md#content-assets).
+Writes: [`content.assets`](content-blocks-save-schema.md#content-assets).
 
 Arguments (`args`):
 
@@ -528,7 +536,7 @@ type ImportResourcesArgs = Record<string, never>;
 <a id="op-instantiatePrefab"></a>
 ## instantiatePrefab
 
-Writes: [`content.prefabs`](content-blocks-settings.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-save-schema.md#content-prefabs).
 
 Arguments (`args`):
 
@@ -627,10 +635,54 @@ interface PasteEntitiesArgs {
 
 Also `sceneId?: string` (read before validation): The scene the pasted objects go into. Required unless `parentId` names an object (then the object's scene; naming both, they must match). Missing both: refused with `field_missing` at `/args/sceneId`.
 
+<a id="op-plantsAdd"></a>
+## plantsAdd
+
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A large plant of species `species` of dressing `dressing` added where the rules put none (named `+<n>` by its place among the added). Every add is a change: a plant more. The editor sends it from the Plants rail's Add (a click on the ground).
+
+Arguments (`args`):
+
+```ts
+{ world: string; dressing: string; species: number; at: [number, number, number]; yaw: number; scale: number }
+```
+
+<a id="op-plantsErase"></a>
+## plantsErase
+
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A large plant taken away (the large-plant set's overrides, `plants/overrides.json`; its cells leave the prop overlay in the same step): `plant` a generated one's candidate key `<dressing>:<species>:<ix>,<iz>` (erased whatever its rules say, until restored) or `+<n>` for an added one (gone). A plant erased already is refused with `no_change`; one the lists do not hold with `plant_not_found`. The editor sends it from the world editor's Plants rail (Delete on a picked plant).
+
+Arguments (`args`):
+
+```ts
+{ world: string; plant: string }
+```
+
+<a id="op-plantsMove"></a>
+## plantsMove
+
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A large plant stood at `at` (world metres, its foot), turned `yaw` degrees about up, at size `scale`, kept so through every generation of its tile while its candidate stands. A plant moved to where it stands is refused with `no_change`; one the lists do not hold, or erased, with `plant_not_found`. The editor sends it from the Plants rail (a drag of a picked plant's foot over the ground, a typed turn or size).
+
+Arguments (`args`):
+
+```ts
+{ world: string; plant: string; at: [number, number, number]; yaw: number; scale: number }
+```
+
+<a id="op-plantsRestore"></a>
+## plantsRestore
+
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A generated plant's erase or move taken back: it stands as its rules make it (an added plant is erased instead). A plant with no erase or move to take back is refused with `no_change`. The editor sends it from the Plants rail's Restore.
+
+Arguments (`args`):
+
+```ts
+{ world: string; plant: string }
+```
+
 <a id="op-publishAsset"></a>
 ## publishAsset
 
-Writes: [`content.assets`](content-blocks-settings.md#content-assets).
+Writes: [`content.assets`](content-blocks-save-schema.md#content-assets).
 
 Arguments (`args`):
 
@@ -680,7 +732,7 @@ interface PublishAssetArgs {
 <a id="op-publishBehavior"></a>
 ## publishBehavior
 
-Writes: [`content.behaviors`](content-blocks-settings.md#content-behaviors).
+Writes: [`content.behaviors`](content-blocks-save-schema.md#content-behaviors).
 
 Arguments (`args`):
 
@@ -710,10 +762,21 @@ interface EmptyArgs {
 }
 ```
 
+<a id="op-regenerateStructures"></a>
+## regenerateStructures
+
+A structure op: it rides the same command route and envelope (`expectedRevision` the project's) and the backend runs it as a project command on structure objects (`voxelStructure`), writing their voxels with it: the scene edit and the voxel strokes are one undo step. It answers the project result with `voxels` (each world's stroke: cells, kept and absorbed overrides, misfits). Nothing to regenerate is refused with `no_change`.
+
+Arguments (`args`):
+
+```ts
+Record<string, never>
+```
+
 <a id="op-renameEffect"></a>
 ## renameEffect
 
-Writes: [`content.effects`](content-blocks-effects.md#content-effects).
+Writes: [`content.effects`](content-blocks-animators.md#content-effects).
 
 Arguments (`args`):
 
@@ -737,7 +800,7 @@ interface RenameFolderArgs {
 <a id="op-renameScene"></a>
 ## renameScene
 
-Writes: [`content.scenes`](content-blocks-settings.md#content-scenes).
+Writes: [`content.scenes`](content-blocks-save-schema.md#content-scenes).
 
 Arguments (`args`):
 
@@ -777,7 +840,7 @@ interface PrefabOverrideTargetArgs {
 <a id="op-revokeBehaviorTrust"></a>
 ## revokeBehaviorTrust
 
-Writes: [`content.behaviorTrust`](content-blocks-settings.md#content-behaviorTrust).
+Writes: [`content.behaviorTrust`](content-blocks-save-schema.md#content-behaviorTrust).
 
 Arguments (`args`):
 
@@ -788,7 +851,7 @@ Arguments (`args`):
 <a id="op-setAddress"></a>
 ## setAddress
 
-Writes: [`content.loadable`](content-blocks-effects.md#content-loadable), [`content.assets`](content-blocks-settings.md#content-assets).
+Writes: [`content.loadable`](content-blocks-animators.md#content-loadable), [`content.assets`](content-blocks-save-schema.md#content-assets).
 
 Arguments (`args`):
 
@@ -804,7 +867,7 @@ interface SetAddressArgs {
 <a id="op-setAnimator"></a>
 ## setAnimator
 
-Writes: [`content.animators`](content-blocks-materials.md#content-animators).
+Writes: [`content.animators`](content-blocks-animators.md#content-animators).
 
 Arguments (`args`):
 
@@ -812,12 +875,12 @@ Arguments (`args`):
 { controller: AnimatorController }
 ```
 
-Types: [`AnimatorController`](types-a-c.md#type-animator-controller).
+Types: [`AnimatorController`](types-a-h.md#type-animator-controller).
 
 <a id="op-setAssetOptions"></a>
 ## setAssetOptions
 
-Writes: [`content.assets`](content-blocks-settings.md#content-assets).
+Writes: [`content.assets`](content-blocks-save-schema.md#content-assets).
 
 Arguments (`args`):
 
@@ -841,13 +904,15 @@ interface SetAssetOptionsArgs {
   lod?: ModelLodSettings | null;
   /** Model only: what of it counts as an occluder — auto (its `_OCC` nodes, else its opaque surfaces; stored as absence), occ or none. */
   occluder?: ModelOccluderMode;
+  /** Model only: the voxel materials its stamped cells carry, its solid and its cover cells' (null = none chosen: its next stamp makes them). */
+  voxelStamp?: ModelVoxelStamp | null;
 }
 ```
 
 <a id="op-setBehaviorGroups"></a>
 ## setBehaviorGroups
 
-Writes: [`content.behaviorGroups`](content-blocks-effects.md#content-behaviorGroups).
+Writes: [`content.behaviorGroups`](content-blocks-animators.md#content-behaviorGroups).
 
 Arguments (`args`):
 
@@ -874,46 +939,46 @@ interface SetBehaviorPropertiesArgs {
 <a id="op-setBlockStamp"></a>
 ## setBlockStamp
 
-Writes: [`content.blockStamps`](content-blocks-effects.md#content-blockStamps).
+A retired system's op: block layers, heightfield terrain, generated architecture and level kits were removed, and a project that holds their data keeps it as stored ([Retired level systems](../features/migration.md#retired-level-systems)). It would create or change that data, so it is always refused with `retired_format`.
 
 Arguments (`args`):
 
 ```ts
-{ stamp?: BlockStamp; stampId?: string; name?: string; entityId?: string; box?: number[] }
+{ stamp: RetiredObject }
 ```
 
-Types: [`BlockStamp`](types-a-c.md#type-block-stamp).
+Types: [`RetiredObject`](types-i-s.md#type-retired-object).
 
 <a id="op-setBlockType"></a>
 ## setBlockType
 
-Writes: [`content.blockTypes`](content-blocks-effects.md#content-blockTypes).
+A retired system's op: block layers, heightfield terrain, generated architecture and level kits were removed, and a project that holds their data keeps it as stored ([Retired level systems](../features/migration.md#retired-level-systems)). It would create or change that data, so it is always refused with `retired_format`.
 
 Arguments (`args`):
 
 ```ts
-{ block: BlockType }
+{ block: RetiredObject }
 ```
 
-Types: [`BlockType`](types-a-c.md#type-block-type).
+Types: [`RetiredObject`](types-i-s.md#type-retired-object).
 
 <a id="op-setCellFields"></a>
 ## setCellFields
 
-Writes: [`content.cellFields`](content-blocks-effects.md#content-cellFields).
+A retired system's op: block layers, heightfield terrain, generated architecture and level kits were removed, and a project that holds their data keeps it as stored ([Retired level systems](../features/migration.md#retired-level-systems)). It would create or change that data, so it is always refused with `retired_format`.
 
 Arguments (`args`):
 
 ```ts
-{ fields: CellField[] }
+{ fields: RetiredObject[] }
 ```
 
-Types: [`CellField`](types-a-c.md#type-cell-field).
+Types: [`RetiredObject`](types-i-s.md#type-retired-object).
 
 <a id="op-setCollisionLayers"></a>
 ## setCollisionLayers
 
-Writes: [`content.collisionLayers`](content-blocks-effects.md#content-collisionLayers).
+Writes: [`content.collisionLayers`](content-blocks-animators.md#content-collisionLayers).
 
 Arguments (`args`):
 
@@ -953,7 +1018,7 @@ interface SetComponentArgs {
 <a id="op-setDialogue"></a>
 ## setDialogue
 
-Writes: [`content.dialogues`](content-blocks-effects.md#content-dialogues).
+Writes: [`content.dialogues`](content-blocks-animators.md#content-dialogues).
 
 Arguments (`args`):
 
@@ -961,12 +1026,12 @@ Arguments (`args`):
 { dialogue: { dialogueId: string; name: string; graph?: GraphData } }
 ```
 
-Types: [`GraphData`](types-c-m.md#type-graph-data).
+Types: [`GraphData`](types-a-h.md#type-graph-data).
 
 <a id="op-setDialogueSettings"></a>
 ## setDialogueSettings
 
-Writes: [`content.dialogueSettings`](content-blocks-effects.md#content-dialogueSettings).
+Writes: [`content.dialogueSettings`](content-blocks-animators.md#content-dialogueSettings).
 
 Arguments (`args`):
 
@@ -974,12 +1039,25 @@ Arguments (`args`):
 { settings: DialogueSettings | null }
 ```
 
-Types: [`DialogueSettings`](types-c-m.md#type-dialogue-settings).
+Types: [`DialogueSettings`](types-a-h.md#type-dialogue-settings).
+
+<a id="op-setDressing"></a>
+## setDressing
+
+Writes: [`content.dressings`](content-blocks-animators.md#content-dressings).
+
+Arguments (`args`):
+
+```ts
+{ dressing: DressingDef }
+```
+
+Types: [`DressingDef`](types-a-h.md#type-dressing-def).
 
 <a id="op-setEffect"></a>
 ## setEffect
 
-Writes: [`content.effects`](content-blocks-effects.md#content-effects).
+Writes: [`content.effects`](content-blocks-animators.md#content-effects).
 
 Arguments (`args`):
 
@@ -987,7 +1065,7 @@ Arguments (`args`):
 { effect: EffectDef }
 ```
 
-Types: [`EffectDef`](types-c-m.md#type-effect-def).
+Types: [`EffectDef`](types-a-h.md#type-effect-def).
 
 <a id="op-setEnvironment"></a>
 ## setEnvironment
@@ -1000,12 +1078,12 @@ Arguments (`args`):
 { environment: EnvironmentConfig | SceneEnvironment; sceneId?: string }
 ```
 
-Types: [`EnvironmentConfig`](types-c-m.md#type-environment-config), [`SceneEnvironment`](types-o-t.md#type-scene-environment).
+Types: [`EnvironmentConfig`](types-a-h.md#type-environment-config), [`SceneEnvironment`](types-s-v.md#type-scene-environment).
 
 <a id="op-setEventCues"></a>
 ## setEventCues
 
-Writes: [`content.eventCues`](content-blocks-effects.md#content-eventCues).
+Writes: [`content.eventCues`](content-blocks-animators.md#content-eventCues).
 
 Arguments (`args`):
 
@@ -1013,12 +1091,12 @@ Arguments (`args`):
 { cues: EventCue[] }
 ```
 
-Types: [`EventCue`](types-c-m.md#type-event-cue).
+Types: [`EventCue`](types-a-h.md#type-event-cue).
 
 <a id="op-setGraph"></a>
 ## setGraph
 
-Writes: [`content.graphs`](content-blocks-effects.md#content-graphs).
+Writes: [`content.graphs`](content-blocks-animators.md#content-graphs).
 
 Arguments (`args`):
 
@@ -1026,7 +1104,7 @@ Arguments (`args`):
 { graph: GraphDocument }
 ```
 
-Types: [`GraphDocument`](types-c-m.md#type-graph-document).
+Types: [`GraphDocument`](types-a-h.md#type-graph-document).
 
 <a id="op-setInput"></a>
 ## setInput
@@ -1039,25 +1117,25 @@ Arguments (`args`):
 { input: InputConfig | null }
 ```
 
-Types: [`InputConfig`](types-c-m.md#type-input-config).
+Types: [`InputConfig`](types-i-s.md#type-input-config).
 
 <a id="op-setKit"></a>
 ## setKit
 
-Writes: [`content.kits`](content-blocks-effects.md#content-kits).
+A retired system's op: block layers, heightfield terrain, generated architecture and level kits were removed, and a project that holds their data keeps it as stored ([Retired level systems](../features/migration.md#retired-level-systems)). It would create or change that data, so it is always refused with `retired_format`.
 
 Arguments (`args`):
 
 ```ts
-{ kit: KitDef }
+{ kit: RetiredObject }
 ```
 
-Types: [`KitDef`](types-c-m.md#type-kit-def).
+Types: [`RetiredObject`](types-i-s.md#type-retired-object).
 
 <a id="op-setLabels"></a>
 ## setLabels
 
-Writes: [`content.loadable`](content-blocks-effects.md#content-loadable), [`content.assets`](content-blocks-settings.md#content-assets).
+Writes: [`content.loadable`](content-blocks-animators.md#content-loadable), [`content.assets`](content-blocks-save-schema.md#content-assets).
 
 Arguments (`args`):
 
@@ -1073,7 +1151,7 @@ interface SetLabelsArgs {
 <a id="op-setLighting"></a>
 ## setLighting
 
-Writes: [`content.lighting`](content-blocks-settings.md#content-lighting).
+Writes: [`content.lighting`](content-blocks-save-schema.md#content-lighting).
 
 Arguments (`args`):
 
@@ -1081,12 +1159,12 @@ Arguments (`args`):
 { sceneId: string; lighting: LightingBake | null }
 ```
 
-Types: [`LightingBake`](types-c-m.md#type-lighting-bake).
+Types: [`LightingBake`](types-i-s.md#type-lighting-bake).
 
 <a id="op-setLightLayers"></a>
 ## setLightLayers
 
-Writes: [`content.lightLayers`](content-blocks-effects.md#content-lightLayers).
+Writes: [`content.lightLayers`](content-blocks-animators.md#content-lightLayers).
 
 Arguments (`args`):
 
@@ -1105,12 +1183,25 @@ Arguments (`args`):
 { material: MaterialDef }
 ```
 
-Types: [`MaterialDef`](types-c-m.md#type-material-def).
+Types: [`MaterialDef`](types-i-s.md#type-material-def).
+
+<a id="op-setMaterialProfile"></a>
+## setMaterialProfile
+
+Writes: [`content.materialProfiles`](content-blocks-animators.md#content-materialProfiles).
+
+Arguments (`args`):
+
+```ts
+{ profile: MaterialProfile }
+```
+
+Types: [`MaterialProfile`](types-i-s.md#type-material-profile).
 
 <a id="op-setModes"></a>
 ## setModes
 
-Writes: [`content.modes`](content-blocks-effects.md#content-modes).
+Writes: [`content.modes`](content-blocks-animators.md#content-modes).
 
 Arguments (`args`):
 
@@ -1118,12 +1209,12 @@ Arguments (`args`):
 { modes: GameMode[] }
 ```
 
-Types: [`GameMode`](types-c-m.md#type-game-mode).
+Types: [`GameMode`](types-a-h.md#type-game-mode).
 
 <a id="op-setSaveSchema"></a>
 ## setSaveSchema
 
-Writes: [`content.saveSchema`](content-blocks-effects.md#content-saveSchema).
+Writes: [`content.saveSchema`](content-blocks-save-schema.md#content-saveSchema).
 
 Arguments (`args`):
 
@@ -1131,7 +1222,7 @@ Arguments (`args`):
 { schema: SaveSchema | null }
 ```
 
-Types: [`SaveSchema`](types-o-t.md#type-save-schema).
+Types: [`SaveSchema`](types-i-s.md#type-save-schema).
 
 <a id="op-setScenePlane"></a>
 ## setScenePlane
@@ -1142,12 +1233,12 @@ Arguments (`args`):
 { sceneId: string; plane: PlaneLock | null }
 ```
 
-Types: [`PlaneLock`](types-o-t.md#type-plane-lock).
+Types: [`PlaneLock`](types-i-s.md#type-plane-lock).
 
 <a id="op-setScriptLibrary"></a>
 ## setScriptLibrary
 
-Writes: [`content.scriptLibraries`](content-blocks-effects.md#content-scriptLibraries).
+Writes: [`content.scriptLibraries`](content-blocks-animators.md#content-scriptLibraries).
 
 Arguments (`args`):
 
@@ -1155,12 +1246,12 @@ Arguments (`args`):
 ScriptLibraryPatch
 ```
 
-Types: [`ScriptLibraryPatch`](types-o-t.md#type-script-library-patch).
+Types: [`ScriptLibraryPatch`](types-s-v.md#type-script-library-patch).
 
 <a id="op-setSettings"></a>
 ## setSettings
 
-Writes: [`content.settings`](content-blocks-settings.md#content-settings).
+Writes: [`content.settings`](content-blocks-save-schema.md#content-settings).
 
 Arguments (`args`):
 
@@ -1175,7 +1266,7 @@ interface SetSettingsArgs {
 <a id="op-setShell"></a>
 ## setShell
 
-Writes: [`content.shell`](content-blocks-effects.md#content-shell).
+Writes: [`content.shell`](content-blocks-animators.md#content-shell).
 
 Arguments (`args`):
 
@@ -1183,12 +1274,12 @@ Arguments (`args`):
 { shell: GameShell | null }
 ```
 
-Types: [`GameShell`](types-c-m.md#type-game-shell).
+Types: [`GameShell`](types-a-h.md#type-game-shell).
 
 <a id="op-setSpeaker"></a>
 ## setSpeaker
 
-Writes: [`content.speakers`](content-blocks-effects.md#content-speakers).
+Writes: [`content.speakers`](content-blocks-animators.md#content-speakers).
 
 Arguments (`args`):
 
@@ -1196,12 +1287,12 @@ Arguments (`args`):
 { speaker: DialogueSpeaker }
 ```
 
-Types: [`DialogueSpeaker`](types-c-m.md#type-dialogue-speaker).
+Types: [`DialogueSpeaker`](types-a-h.md#type-dialogue-speaker).
 
 <a id="op-setStartScenes"></a>
 ## setStartScenes
 
-Writes: [`content.startScenes`](content-blocks-settings.md#content-startScenes).
+Writes: [`content.startScenes`](content-blocks-save-schema.md#content-startScenes).
 
 Arguments (`args`):
 
@@ -1218,7 +1309,7 @@ type SceneIndexArgs =
 <a id="op-setTags"></a>
 ## setTags
 
-Writes: [`content.tags`](content-blocks-effects.md#content-tags).
+Writes: [`content.tags`](content-blocks-animators.md#content-tags).
 
 Arguments (`args`):
 
@@ -1236,7 +1327,7 @@ interface SetTagsArgs {
 <a id="op-setTimeline"></a>
 ## setTimeline
 
-Writes: [`content.timelines`](content-blocks-effects.md#content-timelines).
+Writes: [`content.timelines`](content-blocks-animators.md#content-timelines).
 
 Arguments (`args`):
 
@@ -1244,7 +1335,7 @@ Arguments (`args`):
 { timeline: TimelineAsset }
 ```
 
-Types: [`TimelineAsset`](types-o-t.md#type-timeline-asset).
+Types: [`TimelineAsset`](types-s-v.md#type-timeline-asset).
 
 <a id="op-setTransform"></a>
 ## setTransform
@@ -1261,7 +1352,7 @@ interface SetTransformArgs {
 <a id="op-setUiDocument"></a>
 ## setUiDocument
 
-Writes: [`content.uiDocuments`](content-blocks-effects.md#content-uiDocuments).
+Writes: [`content.uiDocuments`](content-blocks-animators.md#content-uiDocuments).
 
 Arguments (`args`):
 
@@ -1269,12 +1360,12 @@ Arguments (`args`):
 { document: UiDocument }
 ```
 
-Types: [`UiDocument`](types-t-w.md#type-ui-document).
+Types: [`UiDocument`](types-s-v.md#type-ui-document).
 
 <a id="op-setUiTheme"></a>
 ## setUiTheme
 
-Writes: [`content.uiThemes`](content-blocks-effects.md#content-uiThemes).
+Writes: [`content.uiThemes`](content-blocks-animators.md#content-uiThemes).
 
 Arguments (`args`):
 
@@ -1282,7 +1373,20 @@ Arguments (`args`):
 { theme: UiTheme }
 ```
 
-Types: [`UiTheme`](types-t-w.md#type-ui-theme).
+Types: [`UiTheme`](types-s-v.md#type-ui-theme).
+
+<a id="op-setVoxelKit"></a>
+## setVoxelKit
+
+Writes: [`content.voxelKits`](content-blocks-animators.md#content-voxelKits).
+
+Arguments (`args`):
+
+```ts
+{ kit: VoxelKit }
+```
+
+Types: [`VoxelKit`](types-v-w.md#type-voxel-kit).
 
 <a id="op-undo"></a>
 ## undo
@@ -1333,7 +1437,7 @@ interface UpdateEntityArgs {
 <a id="op-updatePrefab"></a>
 ## updatePrefab
 
-Writes: [`content.prefabs`](content-blocks-settings.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-save-schema.md#content-prefabs).
 
 Arguments (`args`):
 
@@ -1347,4 +1451,15 @@ interface UpdatePrefabArgs {
   /** A new name (absent: the prefab keeps its own). */
   displayName?: string;
 }
+```
+
+<a id="op-writeKitTestScene"></a>
+## writeKitTestScene
+
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A scene written over the same scene changes no voxel and is refused with `no_change`.
+
+Arguments (`args`):
+
+```ts
+{ world: string; origin: [number, number, number]; material: number }
 ```

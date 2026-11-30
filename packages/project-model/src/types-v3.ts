@@ -214,15 +214,25 @@ export interface EntityComponentsV3 extends EntityComponentsV2 {
   /** v4 only: a box or sphere that overrides the scene's wind inside it. */
   windZone?: import('./wind').WindZoneComponent;
   /** v4 only: how the object parts foliage while it is a view subject. */
-  foliageBend?: import('./foliage-bend').FoliageBendComponent;
+  interactor?: import('./interactor').InteractorComponent;
+  /** v4 only: one of the project's voxel worlds, streamed while the scene is loaded. */
+  voxelWorld?: import('./voxel-world').VoxelWorldComponent;
+  /** v4 only: a building's definition, written into its own grid of a voxel world by the backend. */
+  voxelStructure?: import('./voxel-structure').VoxelStructureComponent;
+  /** v4 only: open or shut state of a prop standing in an opening of a voxel structure. */
+  voxelPortal?: import('./voxel-portal').VoxelPortalComponent;
+  /** v4 only: a lake's definition (level, liquid, reach; the seed is the object's position), its liquid voxels written by the backend. */
+  waterBody?: import('./water-body').WaterBodyComponent;
+  /** v4 only: a bank of fog as a box (size, gas, density, fade; it stands on the object's position), its gas voxels written by the backend. */
+  fogBody?: import('./fog-body').FogBodyComponent;
   /** v4 only: vertex paint on the object's model meshes or its generated mesh's paths. */
   vertexPaint?: import('./vertex-paint').VertexPaintComponent;
-  /** v4 only: a heightfield of tiles (their data are blobs named by digest). */
-  terrain?: import('./terrain').TerrainComponent;
+  /** v4 only: a heightfield terrain (retired: kept as stored, read by nothing; retired-formats.ts). */
+  terrain?: import('./retired-formats').RetiredObject;
   /** v4 only: a curve through points (roads, rivers, rails) and what is made along it. */
   spline?: import('./spline').SplineComponent;
-  /** v4 only: generated architecture: walls, mouldings, fills and repeats made at load from these parameters. */
-  architecture?: import('./architecture').ArchitectureComponent;
+  /** v4 only: generated architecture (retired: kept as stored, read by nothing; retired-formats.ts). */
+  architecture?: import('./retired-formats').RetiredObject;
   /** v4 only: rides on a named node of another entity's model (with an offset). */
   socketAttach?: import('./sockets').SocketAttachComponent;
   /** v4 only: the animator controller that plays the model's clips. */
@@ -245,10 +255,10 @@ export interface EntityComponentsV3 extends EntityComponentsV2 {
   modelAnimation?: ModelAnimationComponent;
   /** Scene schemaVersion 4 only: an instance set. */
   instances?: InstancesComponent;
-  /** v4 only: a grid of blocks (its cells are the scene's `blocks`). */
-  blockLayer?: import('./block-layers').BlockLayerComponent;
-  /** v4 only: the metadata a prop writes into the block cells beneath it. */
-  blockFootprint?: import('./block-layers').BlockFootprintComponent;
+  /** v4 only: a retired block layer (its cells are the scene's `blocks`), kept as read. */
+  blockLayer?: import('./retired-formats').RetiredObject;
+  /** v4 only: a retired block footprint, kept as read. */
+  blockFootprint?: import('./retired-formats').RetiredObject;
   /** v4 only: the behavior group the entity's behavior belongs to (game modes tick groups). */
   behaviorGroup?: import('./modes').BehaviorGroupComponent;
 }
@@ -360,8 +370,8 @@ export interface SceneV4 {
   /** What the upgrade of a former 2D project converted here, until each item is saved again (`migrated-2d.ts`). */
   migratedFrom2D?: import('./migrated-2d').Migrated2DMarks;
   entities: SceneEntityV3[];
-  /** The block layers' cells and regions (one entry per layer holding any; absent = none). */
-  blocks?: import('./block-layers').BlockLayerData[];
+  /** Retired block layers' cells and regions, kept as read (absent = none). */
+  blocks?: import('./block-chunk-binary').BlockLayerData[];
 }
 
 /**
@@ -462,6 +472,8 @@ export interface AssetRecordV3 {
   lod?: import('./model-lod').ModelLodSettings;
   /** Model only: what of it counts as an occluder — only its `_OCC` nodes, or nothing (absent: auto; `model-occluders.ts`). */
   occluder?: import('./model-occluders').ModelOccluderMode;
+  /** Model only: the voxel materials its stamped cells carry (absent: made by its first stamp; `model-stamp.ts`). */
+  voxelStamp?: import('./model-stamp').ModelVoxelStamp;
 }
 
 /** The v3 content block: the accepted five keys plus the required `game`. */
@@ -502,14 +514,20 @@ export interface ContentCatalogV4 extends Omit<ContentCatalogV3, 'game'> {
   effects?: import('./effects').EffectDef[];
   /** Shared script libraries behaviors import as `@lib/<id>` (absent = none). */
   scriptLibraries?: import('./script-libraries').ScriptLibrary[];
-  /** Block definitions for block layers (absent = none). */
-  blockTypes?: import('./block-layers').BlockType[];
-  /** The cell metadata schema (absent = none). */
-  cellFields?: import('./block-layers').CellField[];
-  /** Saved cell patterns (absent = none). */
-  blockStamps?: import('./block-layers').BlockStamp[];
-  /** Kits: a trim sheet, presets, block types and piece slots gathered as one item (editor-side; absent = none). */
-  kits?: import('./kits').KitDef[];
+  /** Retired block types, kept as read (absent = none). */
+  blockTypes?: import('./retired-formats').RetiredObject[];
+  /** Retired cell fields, kept as read (absent = none). */
+  cellFields?: import('./retired-formats').RetiredObject[];
+  /** Retired block stamps, kept as read (absent = none). */
+  blockStamps?: import('./retired-formats').RetiredObject[];
+  /** Retired level kits, kept as read (absent = none). */
+  kits?: import('./retired-formats').RetiredObject[];
+  /** Voxel kits: a material type's detail pieces per case and section (shipped whole; absent = none). */
+  voxelKits?: import('./voxel-kit').VoxelKit[];
+  /** Dressings: what grows on the voxel materials that name them, as ordered species entries (shipped with the materials that name them; absent = none). */
+  dressings?: import('./dressing').DressingDef[];
+  /** The project's physical profiles (by id; one with an engine profile's id overrides it; absent = the engine's only). */
+  materialProfiles?: import('./material-profiles').MaterialProfile[];
   /** Project UI documents drawn by the game host (absent = none). */
   uiDocuments?: import('./ui-documents').UiDocument[];
   /** UI themes (named styles and icons documents share; absent = none). */

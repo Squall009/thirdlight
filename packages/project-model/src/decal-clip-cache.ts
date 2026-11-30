@@ -18,7 +18,7 @@
  *
  * Pure: no three.js, no I/O.
  */
-import { hashText64 } from './arch-math';
+import { hashText64 } from '@thirdlight/shared';
 import { DECAL_CLIP_VERSION, decalClipSettings, type DecalClipMesh } from './decal-clip';
 
 /** Two 32-bit lanes over a run of 32-bit words (cyrb53's mixing, as `hashText64` does for text). */

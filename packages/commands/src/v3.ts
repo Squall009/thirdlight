@@ -13,12 +13,11 @@
  * No I/O, no transport, no renderer: values in, values out.
  */
 
-import { CONTROLLER_FIELDS, DECAL_FIELDS, VERTEX_PAINT_FIELDS, WIND_ZONE_FIELDS, FOLIAGE_BEND_FIELDS, validateFoliageBendComponent, validateDecalComponent, validateVertexPaintComponent, validateWindZoneComponent } from '@thirdlight/project-model';
+import { CONTROLLER_FIELDS, DECAL_FIELDS, VERTEX_PAINT_FIELDS, WIND_ZONE_FIELDS, INTERACTOR_FIELDS, validateInteractorComponent, VOXEL_WORLD_FIELDS, validateVoxelWorldComponent, VOXEL_STRUCTURE_FIELDS, validateVoxelStructureComponent, VOXEL_PORTAL_FIELDS, validateVoxelPortalComponent, WATER_BODY_FIELDS, validateWaterBodyComponent, FOG_BODY_FIELDS, validateFogBodyComponent, validateDecalComponent, validateVertexPaintComponent, validateWindZoneComponent } from '@thirdlight/project-model';
 import { CAMERA_PATH_FIELDS, CAMERA_REGION_FIELDS, VIRTUAL_CAMERA_FIELDS, validateCameraPathComponent, validateCameraRegionComponent, validateVirtualCameraComponent, validateProbeVolumeComponent } from '@thirdlight/project-model';
-import { BLOCK_LAYER_FIELDS, validateBlockLayerComponent, validateBlockFootprintComponent } from '@thirdlight/project-model';
+import { validateRetiredValue } from '@thirdlight/project-model';
 import { ANIMATION_ROLE_KEYS, validateBehaviorGroupComponent } from '@thirdlight/project-model';
-import { SPLINE_FIELDS, TERRAIN_FIELDS, validateSplineComponent, validateTerrainComponent } from '@thirdlight/project-model';
-import { ARCHITECTURE_FIELDS, validateArchitectureComponent } from '@thirdlight/project-model';
+import { SPLINE_FIELDS, validateSplineComponent } from '@thirdlight/project-model';
 import { SOCKET_ATTACH_FIELDS, validateSocketAttachComponent } from '@thirdlight/project-model';
 import { BLOCK_COMPONENTS, validateAnimatorComponent, validateFogVolumeComponent, validateMaterialMapping, validateMaterialParamsComponent, validateEffectComponent } from '@thirdlight/project-model';
 import {
@@ -68,10 +67,9 @@ export const COMPONENT_FIELD_ORDER_V3: Record<V3OwnedComponent, readonly string[
   cameraPath: CAMERA_PATH_FIELDS,
   // Sockets (project-model sockets.ts field order).
   socketAttach: SOCKET_ATTACH_FIELDS,
-  // A block layer's settings (its cells are editBlocks' data).
-  blockLayer: BLOCK_LAYER_FIELDS,
-  // A prop's block footprint (`set` is replaced whole).
-  blockFootprint: ['layer', 'size', 'set'],
+  // A retired block layer and a prop's block footprint: kept as stored (replaced whole; only removing passes the retired-format check).
+  blockLayer: [],
+  blockFootprint: [],
   // The behavior group an entity's behavior belongs to (game modes tick groups).
   behaviorGroup: ['group'],
   // The generic primitives (project-model blocks.ts field order).
@@ -83,13 +81,19 @@ export const COMPONENT_FIELD_ORDER_V3: Record<V3OwnedComponent, readonly string[
   // A camera region (project-model cameras.ts field order).
   cameraRegion: CAMERA_REGION_FIELDS,
   probeVolume: ['size', 'spacing'],
-  terrain: TERRAIN_FIELDS,
+  // A retired heightfield terrain and generated architecture: kept as stored, like the block layer.
+  terrain: [],
   spline: SPLINE_FIELDS,
-  architecture: ARCHITECTURE_FIELDS,
+  architecture: [],
   decal: DECAL_FIELDS,
   vertexPaint: VERTEX_PAINT_FIELDS,
   windZone: WIND_ZONE_FIELDS,
-  foliageBend: FOLIAGE_BEND_FIELDS,
+  interactor: INTERACTOR_FIELDS,
+  voxelWorld: VOXEL_WORLD_FIELDS,
+  voxelStructure: VOXEL_STRUCTURE_FIELDS,
+  voxelPortal: VOXEL_PORTAL_FIELDS,
+  waterBody: WATER_BODY_FIELDS,
+  fogBody: FOG_BODY_FIELDS,
 };
 
 /**
@@ -101,7 +105,7 @@ export const COMPONENT_FIELD_ORDER: Record<OwnedComponent, readonly string[]> = 
   box: ['size', 'material', 'castShadow', 'receiveShadow', 'lightLayers', 'localLights', 'decalLayers', 'occluder', 'seeThrough'],
   camera: ['type', 'fovY', 'near', 'far'],
   // The piece of a multi-piece file is an Inspector field too.
-  model: ['asset', 'piece', 'castShadow', 'receiveShadow', 'lightLayers', 'localLights', 'decalLayers', 'occluder', 'seeThrough', 'scatter'],
+  model: ['asset', 'piece', 'castShadow', 'receiveShadow', 'lightLayers', 'localLights', 'decalLayers', 'occluder', 'seeThrough', 'scatter', 'affectsLighting', 'stamp'],
   // The shape, the one-way flag, the collision layers, the plane lock and the 2D shapes' depth (all optional).
   collider: ['shape', 'oneWay', 'layers', 'plane', 'depth'],
   // The capsule, then the movement tuning (all optional; `null` goes back to the default).
@@ -168,7 +172,12 @@ export const V3_COMPONENTS: readonly V3OwnedComponent[] = [
   'vertexPaint',
   // v4 scenes only.
   'windZone',
-  'foliageBend',
+  'interactor',
+  'voxelWorld',
+  'voxelStructure',
+  'voxelPortal',
+  'waterBody',
+  'fogBody',
 ];
 
 /** Every component `setComponent` may address. */
@@ -251,14 +260,8 @@ export function validateV3ComponentValue(
     case 'probeVolume':
       validateProbeVolumeComponent(value, path, errors as unknown as Parameters<typeof validateProbeVolumeComponent>[2]);
       break;
-    case 'terrain':
-      validateTerrainComponent(value, path, errors as unknown as Parameters<typeof validateTerrainComponent>[2]);
-      break;
     case 'spline':
       validateSplineComponent(value, path, errors as unknown as Parameters<typeof validateSplineComponent>[2]);
-      break;
-    case 'architecture':
-      validateArchitectureComponent(value, path, errors as unknown as Parameters<typeof validateArchitectureComponent>[2]);
       break;
     case 'decal':
       validateDecalComponent(value, path, errors as unknown as Parameters<typeof validateDecalComponent>[2]);
@@ -269,8 +272,23 @@ export function validateV3ComponentValue(
     case 'windZone':
       validateWindZoneComponent(value, path, errors as unknown as Parameters<typeof validateWindZoneComponent>[2]);
       break;
-    case 'foliageBend':
-      validateFoliageBendComponent(value, path, errors as unknown as Parameters<typeof validateFoliageBendComponent>[2]);
+    case 'interactor':
+      validateInteractorComponent(value, path, errors as unknown as Parameters<typeof validateInteractorComponent>[2]);
+      break;
+    case 'voxelWorld':
+      validateVoxelWorldComponent(value, path, errors as unknown as Parameters<typeof validateVoxelWorldComponent>[2]);
+      break;
+    case 'voxelStructure':
+      validateVoxelStructureComponent(value, path, errors as unknown as Parameters<typeof validateVoxelStructureComponent>[2]);
+      break;
+    case 'voxelPortal':
+      validateVoxelPortalComponent(value, path, errors as unknown as Parameters<typeof validateVoxelPortalComponent>[2]);
+      break;
+    case 'waterBody':
+      validateWaterBodyComponent(value, path, errors as unknown as Parameters<typeof validateWaterBodyComponent>[2]);
+      break;
+    case 'fogBody':
+      validateFogBodyComponent(value, path, errors as unknown as Parameters<typeof validateFogBodyComponent>[2]);
       break;
     case 'socketAttach':
       validateSocketAttachComponent(value, path, errors as unknown as Parameters<typeof validateSocketAttachComponent>[2]);
@@ -279,10 +297,9 @@ export function validateV3ComponentValue(
       validateFogVolumeComponent(value, path, errors as unknown as Parameters<typeof validateFogVolumeComponent>[2]);
       break;
     case 'blockLayer':
-      validateBlockLayerComponent(value, path, errors as unknown as Parameters<typeof validateBlockLayerComponent>[2]);
-      break;
     case 'blockFootprint':
-      validateBlockFootprintComponent(value, path, errors as unknown as Parameters<typeof validateBlockFootprintComponent>[2]);
+    case 'terrain':
+      validateRetiredValue(value, path, errors as unknown as Parameters<typeof validateRetiredValue>[2], component);
       break;
     case 'behaviorGroup':
       validateBehaviorGroupComponent(value, path, errors as unknown as Parameters<typeof validateBehaviorGroupComponent>[2]);

@@ -72,10 +72,6 @@ export interface Runtime {
   lightOverrides?(): ReadonlyMap<string, import('./entity-access').LightOverride>;
   /** The material swaps made (slot → material over each object's authored mapping); the renderer puts them on once loaded. */
   materialSwaps?(): ReadonlyMap<string, Readonly<Record<string, string>>>;
-  /** The block types' material swaps, by block id; the renderer puts them on once loaded. */
-  blockMaterialSwaps?(): ReadonlyMap<string, Readonly<Record<string, string>>>;
-  /** What scripts set for the block layers' cut-aways (forced zones, the subject); the renderer decides what is cut. */
-  blockCutaways?(): import('./grid').GridCutawayState;
   /** The fields scripts wrote as digest text (null while none). */
   entityFieldsState?(): string | null;
   /** The sounds scripts played since the last call. The audio intent log's commands. */
@@ -86,12 +82,8 @@ export interface Runtime {
   takeEffectRequests?(): EffectRequest[];
   /** The decal requests since the last call (`ctx.decals`); presentation only. */
   takeDecalRequests?(): DecalRequest[];
-  /** The block-layer chunks to re-mesh since the last call (their cells now); the adapter applies them. */
-  takeGridChanges?(): import('./grid').GridRenderChange[];
-  /** The block cells changed since the run started (plain data). */
-  gridDiff?(): import('./grid').GridDiff;
-  /** Terrain tiles decoded on the page (by digest): their terrains' colliders are built (between steps). */
-  addTerrainTiles?(tiles: readonly import('./scatter-copies').TerrainSimData[]): void;
+  /** Splines' made data decoded on the page (by digest): their colliders are built (between steps). */
+  addSplineData?(items: readonly import('./splines').SplineSimData[]): void;
   /** The material parameters scripts changed since the last call (one change per parameter); the adapter applies them. */
   takeMaterialChanges?(): import('./material-params').MaterialRenderChange[];
   /** The material parameters scripts set, as digest text (null while none is set). */
@@ -108,6 +100,11 @@ export interface Runtime {
   /** Manual driver only; rAF driver ⇒ `tick_not_allowed`. */
   tick(nowSeconds: number): { ok: true } | { ok: false; error: RuntimeError };
   getDiagnostics(): { ok: true; diagnostics: RuntimeDiagnostics } | { ok: false; error: RuntimeError };
+  /**
+   * The few diagnostics fields a frame reads every time, without building the rest: the full set walks every
+   * voxel world's streamer, far field and open regions, which a per-frame reader would pay for nothing.
+   */
+  diagnosticsHead?(): RuntimeDiagnosticsHead;
   getInterpolatedState(): { ok: true; state: InterpolatedState } | { ok: false; error: RuntimeError };
   /**
    * The same interpolated transforms without allocating — each
@@ -150,8 +147,11 @@ export interface Runtime {
   setStats?(stats: unknown): boolean;
   /** The game's frame-rate cap (`ctx.display.frameRateCap`): 30, 60 or 120 fps, null for none. */
   frameRateCap?(): number | null;
-  /** Set the game's frame-rate cap (30, 60, 120, or null for none; a player's setting, the UI); false for another value. */
-  setFrameRateCap?(fps: unknown): boolean;
+  /**
+   * Set the game's frame-rate cap (30, 60, 120, or null for none; a player's setting, the UI), or with `level`
+   * the cap of the quality level drawn (the frames follow the lower of the two); false for another value.
+   */
+  setFrameRateCap?(fps: unknown, source?: 'game' | 'level'): boolean;
   /**
    * Pace the frames at this cap whatever the game sets (null: uncapped — a
    * measurement), or follow the game's again (undefined); false for another value.
@@ -388,21 +388,12 @@ export interface RuntimeDiagnostics {
    * once a send was refused.
    */
   messageQueue?: { refused: number; firstRefusedStep: number; lastRefusedStep: number; perStepLimit: number; warning: string };
-  /**
-   * What the loaded block layers' cells take in memory: bytes in all, and per
-   * layer (largest first) its chunks, columns, cells and bytes. Present while
-   * a layer is loaded; a layer has no cell cap, so this is what bounds it.
-   */
-  blockMemory?: import('./grid').BlockMemoryDiagnostics;
-  /** What terrain collision holds (tiles' heights and holes, colliders, the last build's time). Present while a terrain with collision is loaded. */
-  terrainMemory?: import('./terrain-collision').TerrainCollisionDiagnostics;
-  /** The terrains' and block layers' scatter copies: held, hidden, removed, their colliders and the last build's time. Present while one with stored scatter rules is loaded. */
-  scatterCopies?: import('./scatter-copies').ScatterCopiesDiagnostics;
   /** The splines' colliders (what they make): built, waiting for their data, the last build. Present while a spline is loaded. */
   splines?: import('./splines').SplineCollisionDiagnostics;
-  /** Generated architecture's colliders: objects, colliders, the last build. Present while an object with architecture is loaded. */
-  architecture?: import('./architecture').ArchitectureCollisionDiagnostics;
-  /** World streaming in the simulation: its sources, the tiles and chunks in the collision and live rings and those waiting. Present while a streamed terrain or block layer is loaded. */
-  worldStream?: import('./world-stream').SimStreamDiagnostics;
+  /** The voxel worlds loaded (with any): their streams, pools and far fields. */
+  voxelWorlds?: import('./voxel-world-host').VoxelHostStats[];
 
 }
+
+/** The diagnostics fields a frame reads every time (`Runtime.diagnosticsHead`). */
+export type RuntimeDiagnosticsHead = Pick<RuntimeDiagnostics, 'state' | 'stepIndex' | 'simTime' | 'frameCount' | 'errorCount'>;

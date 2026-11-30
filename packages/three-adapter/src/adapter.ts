@@ -49,6 +49,7 @@ import { compileIntoTarget, type Precompile } from './environment-nodes';
 import { materialParamsOf } from './entity-refs';
 import { applyEntityRenderFlags } from './entity-render-flags';
 import { createGpuTiming } from './gpu-timing';
+import { GpuLoad } from './gpu-headroom';
 import { drawOwner, IsolationView } from './isolation-view';
 import { addBoxLightmapUv, createLightmapSet, type LightingBakeLike, type LightmapSet } from './lightmaps';
 import { createSceneLights } from './lights-shadows';
@@ -68,7 +69,7 @@ import { RenderGraph } from './render-graph';
 import { pageSearch, type AnyRenderer } from './renderer-factory';
 import { PROBES_URL_PARAM } from './probe-lighting';
 import { createScenePreparations } from './scene-preparation';
-import { StaticShadowRevision } from './shadow-casters';
+import { attachSceneShadows, StaticShadowRevision } from './shadow-casters';
 import { markStatic } from './static-merge';
 import { textureHolds } from './texture-holds';
 import { ViewCuller } from './view-cull';
@@ -136,6 +137,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   });
   const effects = new AdapterEffects(scene, resources, opts, materialLibrary);
   const gpuTiming = createGpuTiming();
+  const gpuLoad = new GpuLoad(scene, () => environment.renderer !== null);
   // AO kind, render scale and dynamic resolution, applied to the environment renderer.
   const renderControl = createRenderControl(opts.render);
   // Where the view starts (the runtime's camera brain resolved it before the first frame; the shots move it from there).
@@ -145,6 +147,8 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   const staticShadows = opts.shadowCache === false ? null : new StaticShadowRevision();
   const staticChanged = staticShadows === null ? null : (where: Parameters<StaticShadowRevision['touched']>[0] | null) => (where === null ? staticShadows.bump() : staticShadows.touched(where));
   graph.onStaticChange(staticChanged);
+  // Draws under the scene outside the graph (voxel worlds) report their static casters' changes and the ground here.
+  attachSceneShadows(scene, { revision: staticShadows, ground: null });
   /** The loaded scenes' lights and the key light's shadow (lights-shadows.ts): a point or spot light hangs on its entity's node; the others off the scene. */
   const lights = createSceneLights({
     scene, staticShadows, startView, resources,
@@ -179,11 +183,12 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   const level = createAdapterLevel({
     opts, scene, resources, canvas, graph, materialLibrary, effectiveMaterials: materials.effective, components: (id) => entityDocs.get(id)?.components,
     realization: () => models.realization, lightmaps: () => state.lightmaps, staticShadows, batcher, viewCull, renderer: () => renderer.current(), lights,
-    precompile: () => precompile, startModelsIn: () => models.startIn,
+    precompile: () => precompile, startModelsIn: () => models.startIn, interactors: () => entities.interactorsNow(),
   });
+  effects.registerGpuHide(level.interactors);
   const entities = new AdapterEntities(entityDocs, {
-    graph, lights, blockView: level.blockView, terrains: level.terrains, splines: level.splines, architecture: level.architecture, cover: level.scatter.sink !== undefined ? level.scatter.cover : null, clipped: level.clipped, effects, materials,
-    lightmaps: () => state.lightmaps, realization: () => models.realization, unitBox, vertexPaint: opts.vertexPaint !== false, terrain: opts.terrain !== false,
+    graph, lights, splines: level.splines, cover: level.scatter.drawn ? level.scatter.cover : null, clipped: level.clipped, voxelDecals: level.voxelDecals, effects, materials,
+    lightmaps: () => state.lightmaps, realization: () => models.realization, unitBox, vertexPaint: opts.vertexPaint !== false,
   });
   {
     // The start scenes' entities, each with its scene (the snapshot's own scene when the runtime has no scene set).
@@ -202,7 +207,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     entityMaterials: (entityId) => materials.effective(entityId, (entityDocs.get(entityId)?.components as { materials?: Record<string, string> } | undefined)?.materials) ?? null,
     entityMaterialParams: (entityId) => materialParamsOf(entityDocs.get(entityId)?.components),
     // A copy dragged in place: the shadowed lamps near it draw their maps again.
-    copiesMoved: (spheres) => level.archHost.rooms.noteMoved(spheres),
+    copiesMoved: (spheres) => level.movers.noteMoved(spheres),
     // Painted again in place (stored paint, a brush's preview): batches and merged cells take the new paint.
     repainted: (entityId) => {
       regroupEntity(entityId);
@@ -230,12 +235,9 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     components: (id) => entityDocs.get(id)?.components,
     disposed: () => state.disposed,
     assetMaterials: (assetId) => (assetId === undefined ? undefined : opts.models?.assets.find((a) => a.assetId === assetId)?.materials),
-    blockTypes: () => level.blockTypes,
     restyleView: (entityId, c) => {
-      // A spline's, an architecture's or a terrain's object: its view's meshes wear it (no entity node of their own).
+      // A spline's object: its view's meshes wear it (no entity node of their own).
       if ((c as { spline?: unknown }).spline !== undefined) level.splines.restyle(entityId);
-      else if ((c as { architecture?: unknown }).architecture !== undefined) level.architecture.restyle(entityId);
-      else if ((c as { terrain?: unknown }).terrain !== undefined) level.terrains.restyle(entityId, materials.effective(entityId, (c as { materials?: Record<string, string> }).materials) ?? null, materialParamsOf(c));
       else return false;
       return true;
     },
@@ -243,7 +245,6 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     lightmaps: () => state.lightmaps,
     reapplyModel: (id) => models.realization?.reapplyMaterials(id) ?? null,
     regroup: regroupEntity,
-    setBlockTypes: (types) => level.blockView.setTypes(types),
   }, opts.materials?.textureRefs);
   // The renderer, made on the first frame (WebGPURenderer initialises asynchronously; set up once ready).
   const renderer: AdapterRenderer = new AdapterRenderer(canvas as CanvasLike | null, opts, {
@@ -262,7 +263,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   // Occlusion culling (occlusion.ts): the project's or quality level's setting, the renderer's path, the page's pin.
   const occlusion = new OcclusionCuller({ scene, setting: () => renderControl.occlusionCulling(), renderer: () => renderer.backend, pinned: opts.occlusion ?? null, showPyramid: opts.occlusionPyramid ?? null, view: viewCull.view, gpu: () => (renderer.backend === 'webgpu' ? renderer.current() : null), computeMs: () => gpuTiming.computeMs(), canvas: renderer.canvas, changed: () => opts.onChange?.(), keep: { scene, entityOf: (o) => surface.entityOf?.(o) ?? null, node: (id) => graph.node(id), drawOf: (m) => batcher?.drawOf(m) ?? null }, fades: (o, c) => level.seeThrough.bitsFor(o, c) !== 0, ...(opts.occlusionProblem !== undefined ? { onProblem: opts.occlusionProblem } : {}) });
   /** Scenes prepared ahead of their load (released once realized). */
-  const preparations = createScenePreparations({ disposed: () => state.disposed, realization: () => models.realization, materialLibrary, architecture: level.architecture, blocks: level.blockView.prepared });
+  const preparations = createScenePreparations({ disposed: () => state.disposed, realization: () => models.realization, materialLibrary });
   /** The realized scenes as last followed, and the live light that draws their saved lighting (made after the scenes). */
   let followed: string[] = [];
   let surfaceLightNow: AdapterSurfaceLight | null = null;
@@ -308,7 +309,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   const clusters = new AdapterClusters({
     scene, lights, docs: entityDocs, graph,
     hidden: () => state.hiddenIds,
-    roomSeen: (k) => level.archHost.rooms.roomSeen(k),
+    roomSeen: () => true,
     bakedLight: (id) => state.lightmaps?.isBakedLight(id) === true,
     sceneNames: () => (followed.length > 0 ? followed : [(opts.snapshot.scene as { sceneId?: string }).sceneId ?? '']),
     canvas: renderer.canvas as { setAttribute?(name: string, value: string): void } | null,
@@ -316,8 +317,9 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
       precompile.want();
       opts.onChange?.();
     },
-    movers: () => level.archHost.rooms.movers(),
+    movers: () => level.movers.movers(),
     staticRevision: () => staticShadows?.value ?? 0,
+    staticChanges: () => staticShadows?.takeLocal() ?? null,
     drawAgain: () => opts.onChange?.(),
   }, new URLSearchParams(pageSearch()).get('clusterView') === '1');
   /** The quality level drawn and its renderer settings (quality-control.ts). */
@@ -348,7 +350,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   clustersNow = clusters;
   clusters.syncLight();
   const parts: AdapterParts = {
-    opts, scene, state, graph, materials, effects, entities, scenes, models, renderer, environment, lights, clusters, probes, level, surfaceCache, surfaceLight, liveLighting, batcher, viewCull, isolation, occlusion, precompile, qualityControl, renderControl, gpuTiming,
+    opts, scene, state, graph, materials, effects, entities, scenes, models, renderer, environment, lights, clusters, probes, level, surfaceCache, surfaceLight, liveLighting, batcher, viewCull, isolation, occlusion, precompile, qualityControl, renderControl, gpuTiming, gpuLoad,
     clockStart, selectLights, regroupEntity,
     environmentFrame: {
       needed: () => qualityControl.needsEnvironment() || renderControl.needsEnvironment() || occlusion.needsEnvironment(),

@@ -161,7 +161,7 @@ the bake reuses its target, so the scene's environment texture never
 changes during a blend. A blend that only changes fog, exposure, grading or
 lights never re-bakes. A script may give `blend(a, b, t)` a new t every step:
 measured on the GPU host (Iris Xe), no step is dropped once loaded
-(`environment-blend-cost.e2e.ts`). Fog of different kinds converts (linear
+(a measurement, not a check). Fog of different kinds converts (linear
 ↔ exp2 by density = 2 / far); a look without fog thins it. Tone mapping,
 anti-aliasing, AO, depth of field and the LUT image cannot blend: the
 heavier look's is used.
@@ -179,7 +179,7 @@ multiplier yet.
 One wind per scene: the scene's look holds the **global wind**
 (Environment window → *Wind*; `setEnvironment {sceneId, environment: {wind}}`)
 and **wind zones** change it locally. Foliage materials bend by it (every
-foliage mesh: ground cover, scatter and instance copies, placed models), and
+foliage mesh: ground cover, large plants and instance copies, placed models), and
 a graph's *Wind* node reads the same field.
 
 - `direction` [x, z], `strength` (base bend), `gust` (extra strength at the
@@ -197,7 +197,7 @@ a graph's *Wind* node reads the same field.
   1, so a 1 m plant moves as the old fixed sway did). A mesh without COLOR_0
   sways by its height share of its first metre. The material's `windBend`
   and `windFlutter` scale it, and its `windDistance` (m) keeps the wind's
-  work near the camera ([the foliage policy](terrain.md#foliage-best-practice-the-foliage-policy)).
+  work near the camera ([the foliage policy](#foliage-best-practice-the-foliage-policy)).
 - The physical sky's clouds drift along the global wind at its `speed`
   (see *Clouds*).
 - **In the editor** foliage holds still in the Scene view (the view draws
@@ -231,29 +231,64 @@ on foliage and a calm zone in view held the cap on both renderers (p95
 16.8 ms, no missed frame); past the wind map, or with no zone near, shaders
 read the global wind alone and skip the map.
 
-## Foliage gives way to subjects
+### Foliage best practice (the foliage policy)
 
-Foliage materials also bend away from
-the view's **subjects**: the camera's target, or the objects a script names
-with `ctx.camera.setSeeThrough({ subjects: [...] })` (the same list
-see-through fades round, whether see-through is on or off; the nearest four
-per view). Within a radius of a subject's body a vertex is pushed away from
-it by the subject's strength × its bend weight (COLOR_0 R, squared) × its
-height above its root, and lowered so the plant keeps its length (it lies
-nearly flat at most, never past). Behind a moving subject the pressed path
-stands up again over its recovery time; round one standing still the plants
-stay parted. There is no simulation and nothing stored per plant.
+Foliage is most of a landscape's copies, and the shadow map is where it
+costs most: every caster is drawn once more per shadow pass, and a swaying
+one cannot live in the cached static map. The engine's defaults follow this
+policy, and games should too:
 
-- The `foliageBend` component on a subject (Inspector → *Add component* →
-  *Foliage bend*) sets `radius` (metres; absent: the body's radius + 0.3 m),
-  `strength` (0–4, default 1: a tip leans by about its own height at the
-  body; 0 parts nothing) and `recovery` (seconds, default 1). A subject
-  without it uses these defaults.
+- **No map shadows by default.** Instance sets cast nothing unless they say
+  `castShadow`; grass and small plants never should. A voxel world's ground
+  cover casts none ([Dressing](voxel/dressing.md)).
+- **Wind only near.** A foliage material's `windDistance` (m; 40 m is the
+  policy's near ring) moves vertices only that close to the camera; past it
+  they skip the wind's work and stand still (it fades out over the last
+  fifth). Absent or 0: everywhere.
+- **Thin out with distance.** Ground cover thins to nothing at its reach on
+  its own; keep large plants and rocks to what the view needs.
+
+## Foliage gives way to interactors
+
+Foliage materials bend away from every object with an **interactor**
+component, however many there are, and from the view's **subjects** (the
+camera's target, or the objects a script names with
+`ctx.camera.setSeeThrough({ subjects: [...] })`, whether see-through is on
+or off) even without one. Each frame every such object is stamped into the
+**interaction field**, a 64 m square round the camera (256 × 256 cells of
+0.25 m): a soft footprint round its body, swept from where it stood a frame
+ago, holding how hard it pressed, its velocity (m/s) and its body's
+feet-to-top span. A foliage vertex there leans away from the body (sideways
+out of the path behind a moving object) by the press × its bend weight
+(COLOR_0 R, squared) × its height above its root, where its height lies
+inside that span, and is lowered so the plant keeps its length (it lies
+nearly flat at most, never past). What was pressed stands up again over the
+object's recovery time; round one standing still the plants stay parted.
+The field is visual only: scripts and the simulation never read it. Fog and
+water will read the same field.
+
+- The `interactor` component (Inspector → *Add component* → *Interactor*)
+  sets `radius` (metres; absent: the body's radius + 0.3 m), `strength`
+  (0–4, default 1: a tip leans by about its own height at the body; 0
+  presses nothing) and `recovery` (seconds, default 1). A subject without
+  it uses these defaults. Projects that used the older `foliageBend`
+  component open with it renamed (same fields).
 - A scatter or cover rule's `bendAway` (0–4, default 1; the rule card's
   *Gives way* slider) scales how readily its copies give way (0 for trees
   or rocks drawn with a foliage material).
-- `tl_diagnostics` `renderer.foliageBend` lists the subjects bent round now.
-- Cost: eight uniforms shared by every foliage draw and a vertex-stage push
-  that skips vertices which cannot lean; no new shader per subject. On the
-  meadow perf class at the cap the bend measured within noise of none
-  (WebGPU GPU 10.98 against 11.21 ms), with no missed frame.
+- The field is a WebGPU compute pass. On WebGL 2 (the fallback) there is
+  no field: foliage bends only round the view's subjects (at most the
+  nearest four; an `interactor` component on a subject gives its radius,
+  strength and recovery), with the same falloff, lean and recovery behind a
+  moving subject; other objects with the component do not press there.
+- `tl_diagnostics` `renderer.interaction` lists the objects pressing now
+  (each with its ease in) and the field's state (stamps, passes, centre,
+  bytes). The frame profiler shows its page time as *interaction field*
+  and its state in *Counters*.
+- Cost: nothing until something presses (no texture on the GPU, no pass);
+  then about 2 MiB of GPU memory, one compute pass a frame while anything in
+  it still moves or stands up again (none while everything pressing stands
+  still), and a vertex-stage read that skips vertices which cannot lean. On
+  the meadow perf class at the low tier's 30 Hz cap: 0.03–0.14 ms of page
+  time a frame, the pass 0.1 ms of GPU time with one mover and 0.8 ms with
+  eight at the cap's ~520 MHz (about 0.3 ms at full clock), no missed frame.

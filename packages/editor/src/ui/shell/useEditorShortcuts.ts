@@ -1,6 +1,6 @@
 /**
- * The editor's keyboard shortcuts (tools, frame, delete, undo/redo,
- * duplicate/copy/paste, the block tools' and the instance brush's keys) and Shift held to turn
+ * The editor's keyboard shortcuts (tools, frame, the world map, delete,
+ * undo/redo, duplicate/copy/paste, the block tools' and the instance brush's keys) and Shift held to turn
  * snapping off for one gesture. Never while typing into a field; with
  * the editor window or an edit mode showing only undo/redo stay on (an edit
  * mode has its own key map, `edit-keys.ts`).
@@ -11,6 +11,8 @@ import { activeDoc, type WorkspaceState } from '../../session/editor-window';
 import type { GizmoMode } from '../../viewport/viewport';
 import type { ViewportRef } from './commands';
 import type { SceneEditing } from './useSceneEditing';
+import { toggleWorldMap } from '../map/useWorldMap';
+import { togglePreviewPin } from './useVoxelViews';
 
 export interface EditorShortcutsDeps {
   viewportRef: ViewportRef;
@@ -23,6 +25,8 @@ export interface EditorShortcutsDeps {
   setSelectedId: (id: string | null) => void;
   setGizmoMode: (mode: GizmoMode) => void;
   scene: Pick<SceneEditing, 'undo' | 'redo' | 'del' | 'editRef'>;
+  /** Says something where the editor says things (the preview pin's refusal). */
+  notice: (text: string | null) => void;
 }
 
 export function useEditorShortcuts(deps: EditorShortcutsDeps): void {
@@ -83,6 +87,18 @@ export function useEditorShortcuts(deps: EditorShortcutsDeps): void {
           const mode = key === 'w' ? 'translate' : key === 'e' ? 'rotate' : key === 'r' ? 'scale' : null;
           if (mode !== null) {
             setGizmoMode(mode);
+            return;
+          }
+          // The world map (the View menu's Map): the view's camera over the whole world, or back.
+          if (key === 'm') {
+            e.preventDefault();
+            toggleWorldMap(viewportRef.current);
+            return;
+          }
+          // The previews' pin (the View menu's): their subject at the voxel point under the cursor, or following the selection again.
+          if (key === 'p') {
+            e.preventDefault();
+            void togglePreviewPin(viewportRef.current, deps.notice);
             return;
           }
           if (key === 'f' && selectedIdRef.current !== null) {

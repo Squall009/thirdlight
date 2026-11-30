@@ -48,11 +48,13 @@ describe('image thumbnails', () => {
     expect(await makeImageThumbnail(new TextEncoder().encode('glTF not an image'))).toBeNull();
   });
 
-  it('a KTX2 with no image of its own (the Basic Kit sheet\'s albedo) gets a thumbnail from its pixels', async () => {
-    const ktx2 = new Uint8Array(readFileSync(resolve(import.meta.dirname, '..', '..', '..', 'packs', 'basic-kit', 'assets', 'textures', 'basic-trim-albedo.ktx2')));
+  it('a KTX2 with no image of its own (the Basic Kit rock\'s albedo) gets a thumbnail from its pixels', async () => {
+    const ktx2 = new Uint8Array(readFileSync(resolve(import.meta.dirname, '..', '..', '..', 'packs', 'basic-kit', 'assets', 'textures', 'basic-rock-albedo.ktx2')));
     const out = decodePngRgba((await makeImageThumbnail(ktx2))!, { inflate });
     expect(out.ok && [out.png.width, out.png.height]).toEqual([ASSET_THUMBNAIL_EDGE, ASSET_THUMBNAIL_EDGE]);
-    // The floor row's light grey tiles at the top, not an empty picture.
-    expect(out.ok && out.png.rgba[(10 * ASSET_THUMBNAIL_EDGE + 10) * 4]!).toBeGreaterThan(60);
+    // The rock's grey stone, not an empty picture: the red channel's mean over the thumbnail.
+    let red = 0;
+    if (out.ok) for (let i = 0; i < out.png.rgba.length; i += 4) red += out.png.rgba[i]!;
+    expect(red / (ASSET_THUMBNAIL_EDGE * ASSET_THUMBNAIL_EDGE)).toBeGreaterThan(60);
   });
 });

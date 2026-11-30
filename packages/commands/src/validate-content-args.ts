@@ -27,9 +27,10 @@ import {
   limitsExceeded,
   settingUnknown,
 } from './errors';
-import { COLLIDER_SHAPE_TYPES, MAX_BEHAVIOR_SOURCE_BYTES, isValidSourcePath, type PropertyValue, type SettingsKeySpec, DIGEST_RE } from '@thirdlight/project-model';
+import { COLLIDER_SHAPE_TYPES, MAX_BEHAVIOR_SOURCE_BYTES, MAX_IMPORT_BYTES, isValidSourcePath, type PropertyValue, type SettingsKeySpec, DIGEST_RE } from '@thirdlight/project-model';
 import { COMPONENT_FIELD_ORDER } from './v3';
-import { SURFACE_PRESET_NAMES } from '@thirdlight/project-model';
+import { RETIRED_COMPONENTS, SURFACE_PRESET_NAMES } from '@thirdlight/project-model';
+import { retiredOpRefusal } from './retired-format-check';
 import type {
   AcknowledgeBehaviorTrustArgs,
   ApplySurfacePresetArgs,
@@ -135,13 +136,13 @@ export function validatePublishAssetArgs(
   if (typeof len !== 'number' || !Number.isInteger(len)) {
     return { ok: false, error: fieldType('/args/sourceByteLength', len, 'integer') };
   }
-  if (len < 1 || len > 33_554_432) {
+  if (len < 1 || len > MAX_IMPORT_BYTES) {
     return {
       ok: false,
       error: fieldValue(
         '/args/sourceByteLength',
         len,
-        'integer in [1, 33554432]',
+        `integer in [1, ${MAX_IMPORT_BYTES}]`,
         'sourceByteLength must be a positive integer within the source-byte cap',
       ),
     };
@@ -518,7 +519,12 @@ const OWNED: readonly OwnedComponent[] = [
   'decal',
   'vertexPaint',
   'windZone',
-  'foliageBend',
+  'interactor',
+  'voxelWorld',
+  'voxelStructure',
+  'voxelPortal',
+  'waterBody',
+  'fogBody',
 ];
 // Box and model are added (a complete value) and removed
 // like every other component (the Inspector's "+ Add component").
@@ -562,7 +568,12 @@ const REMOVABLE: readonly OwnedComponent[] = [
   'decal',
   'vertexPaint',
   'windZone',
-  'foliageBend',
+  'interactor',
+  'voxelWorld',
+  'voxelStructure',
+  'voxelPortal',
+  'waterBody',
+  'fogBody',
 ];
 /** The components whose ADD value may be `{}` (playerSpawn has no fields; the controller's capsule is optional). */
 // A gravity body's fields are all optional too (the project's gravity on a 1 m body).
@@ -676,6 +687,8 @@ function validateSetComponentOne(
     }
     return { ok: true, args: { entityId: args['entityId'], component: component as OwnedComponent, value: null } };
   }
+  // A retired component whose fields went with its system is refused as retired, before its fields are read.
+  if ((RETIRED_COMPONENTS as readonly string[]).includes(component)) return { ok: false, error: retiredOpRefusal(`object ${args['entityId']} ${component}`) };
   if (!isPlainObjectStrict(value)) {
     return { ok: false, error: fieldType('/args/value', value, 'object (non-empty partial component)') };
   }
@@ -798,7 +811,12 @@ function validateSetComponentOne(
     component === 'decal' ||
     component === 'vertexPaint' ||
     component === 'windZone' ||
-    component === 'foliageBend'
+    component === 'interactor' ||
+    component === 'voxelWorld' ||
+    component === 'voxelStructure' ||
+    component === 'voxelPortal' ||
+    component === 'waterBody' ||
+    component === 'fogBody'
   ) {
     // The v3 field values (types, ranges, requiredness, the role-binding
     // stages) are the model's and the role-binding helper's; nothing structural is

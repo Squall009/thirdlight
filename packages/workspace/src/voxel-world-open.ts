@@ -1,0 +1,217 @@
+/**
+ * Which voxel worlds this process has open, and how one is opened: a world
+ * is read from its folder on first use (its manifest, the listings of its
+ * grids' region files and prop overlays, the files' stamps and a fresh undo
+ * store), and kept until its project closes or its files cannot be read.
+ * A world that could not be opened is tried again next time. The names
+ * answers give a world's region files, and how a world's commands queue,
+ * live here too, beside the world they read.
+ */
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { UndoStore, VOXEL_WORLD_NAME_RE, WORLD_GRID_ID, type ChunkCoord } from '@thirdlight/voxel';
+import { sha256HexNative } from './digest';
+import { DiskUndoSpill, RegionWorld, addressName, addressOf } from './voxel-world-files';
+import { STRUCTURE_OVERRIDES_FILE } from './voxel-structure-writes';
+import { farCacheDir } from './voxel-far-cache';
+import { listedSplineRecords, splineRecordFile, SPLINE_RECORDS_FOLDER } from './voxel-spline-writes';
+import { gridFolder, liftManifest, parseVoxelWorldManifest, propsFolder, worldOptions, VOXEL_WORLD_MANIFEST, VOXEL_WORLDS_FOLDER, type VoxelWorldManifest } from './voxel-world-manifest';
+import { fileStamp, refuse, type OpenWorld, type VoxelWorldError, type VoxelWorldsOptions, type WorldState } from './voxel-world-answers';
+
+/** The voxel worlds open in this process, by project and name. */
+export class OpenWorlds {
+  private readonly open = new Map<string, Promise<OpenWorld | { ok: false; error: VoxelWorldError }>>();
+  /** The worlds opened, by their pending open (what {@link residency} reads without waiting). */
+  private readonly known = new WeakMap<Promise<unknown>, OpenWorld>();
+
+  constructor(private readonly opts: Pick<VoxelWorldsOptions, 'projectDir' | 'residentBytes'>) {}
+
+  load(projectId: string, name: string): Promise<OpenWorld | { ok: false; error: VoxelWorldError }> {
+    if (!VOXEL_WORLD_NAME_RE.test(name)) return Promise.resolve(refuse('invalid_request', 'validation', `a world name matches ${VOXEL_WORLD_NAME_RE.source}`, '/world'));
+    const key = `${projectId}\u0000${name}`;
+    let p = this.open.get(key);
+    if (p === undefined) {
+      p = this.openWorld(projectId, name);
+      this.open.set(key, p);
+      const opened = p;
+      void opened.then((w) => {
+        if (!('ok' in w)) this.known.set(opened, w);
+      });
+      // A world that could not be opened is tried again next time (it may be written meanwhile).
+      void p.then((w) => {
+        if ('ok' in w && this.open.get(key) === p) this.open.delete(key);
+      });
+    }
+    return p;
+  }
+
+  private async openWorld(projectId: string, name: string): Promise<OpenWorld | { ok: false; error: VoxelWorldError }> {
+    const projectDir = this.opts.projectDir(projectId);
+    if (projectDir === null) return refuse('project_not_found', 'not_found', `project ${projectId} cannot be opened`);
+    const dir = join(projectDir, VOXEL_WORLDS_FOLDER, name);
+    const state = await this.readState(projectDir, dir, name);
+    if ('ok' in state) return state;
+    return { projectId, name, dir, farDir: farCacheDir(projectDir, name), farTags: new Map(), ...state, answers: new Map(), queue: Promise.resolve() };
+  }
+
+  /** Reads a world folder: manifest, region files, a fresh undo store and the files' stamps. */
+  async readState(projectDir: string, dir: string, name: string): Promise<WorldState | { ok: false; error: VoxelWorldError }> {
+    let manifest: VoxelWorldManifest;
+    let manifestHash: string;
+    const manifestPath = join(dir, VOXEL_WORLD_MANIFEST);
+    const manifestStamp = fileStamp(manifestPath);
+    try {
+      const bytes = readFileSync(manifestPath);
+      manifestHash = sha256HexNative(bytes);
+      manifest = parseVoxelWorldManifest(liftManifest(JSON.parse(bytes.toString('utf8')) as Record<string, unknown>, dir));
+    } catch (e) {
+      if (!existsSync(manifestPath)) return refuse('world_not_found', 'not_found', `this project has no voxel world ${name}`);
+      return refuse('world_unreadable', 'internal', `voxel world ${name}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    const opts = worldOptions(manifest);
+    const gridDir = join(dir, gridFolder(WORLD_GRID_ID));
+    const stamps = new Map<string, string>([[manifestPath, manifestStamp]]);
+    // Stamped before the read: a change while reading moves the stamp, and the next check reads the world again.
+    for (const file of manifest.regions) stamps.set(join(gridDir, file), fileStamp(join(gridDir, file)));
+    // Opened on demand: a file's chunks load when an edit reaches them, so a world of any size is served in bounded memory.
+    const world = RegionWorld.scan(gridDir, opts, manifest.regions, this.opts.residentBytes);
+    const grids = new Map<number, RegionWorld>();
+    for (const g of manifest.grids) {
+      const dirOf = join(dir, gridFolder(g.id));
+      for (const file of g.regions) stamps.set(join(dirOf, file), fileStamp(join(dirOf, file)));
+      grids.set(g.id, RegionWorld.scan(dirOf, worldOptions(manifest, g.id), g.regions, this.opts.residentBytes));
+    }
+    // Each lattice's prop overlay: its files stamped and checked as region files are (opened on demand).
+    const props = new Map<number, RegionWorld>();
+    for (const [id, listing] of [[WORLD_GRID_ID, manifest.props] as const, ...manifest.grids.map((g) => [g.id, g.props] as const)]) {
+      if (listing === undefined) continue;
+      const dirOf = join(dir, propsFolder(id));
+      for (const file of listing.regions) stamps.set(join(dirOf, file), fileStamp(join(dirOf, file)));
+      props.set(id, RegionWorld.scan(dirOf, worldOptions(manifest, id), listing.regions, this.opts.residentBytes));
+    }
+    // A grid's overrides file is stamped with its region files (read when a command first needs it).
+    for (const g of manifest.grids) {
+      const path = join(dir, gridFolder(g.id), STRUCTURE_OVERRIDES_FILE);
+      stamps.set(path, fileStamp(path));
+    }
+    // So is every spline's record.
+    for (const id of listedSplineRecords(dir)) {
+      const path = join(dir, SPLINE_RECORDS_FOLDER, splineRecordFile(id));
+      stamps.set(path, fileStamp(path));
+    }
+    // Undo records of an earlier run (or of the files before someone else changed them) are gone: the folder starts empty.
+    const spillDir = join(projectDir, 'cache', 'voxel-undo', name);
+    rmSync(spillDir, { recursive: true, force: true });
+    mkdirSync(spillDir, { recursive: true });
+    return { manifest, manifestHash, world, grids, props, overrides: new Map(), reports: new Map(), records: new Map(), splineReports: new Map(), undo: new UndoStore(opts.grid, new DiskUndoSpill(spillDir)), history: [], redo: [], stamps };
+  }
+
+  /**
+   * The files of a world (the manifest and `files`, by default every listed
+   * region of every grid; a structure grid's named `grid-<id>/<file>`)
+   * someone else changed since this process last read or wrote them: a
+   * moved stamp whose bytes still hash to what this process knows is not a
+   * change (the stamp is renewed).
+   */
+  changedOnDisk(w: OpenWorld, files?: readonly string[]): string[] {
+    const checks: Array<{ name: string; path: string; known: string | null | undefined }> = [{ name: VOXEL_WORLD_MANIFEST, path: join(w.dir, VOXEL_WORLD_MANIFEST), known: w.manifestHash }];
+    const overlays = [...(w.manifest.props?.regions ?? []).map((f) => `${propsFolder(WORLD_GRID_ID)}/${f}`), ...w.manifest.grids.flatMap((g) => (g.props?.regions ?? []).map((f) => `${propsFolder(g.id)}/${f}`))];
+    const all = files ?? [...w.manifest.regions, ...w.manifest.grids.flatMap((g) => g.regions.map((f) => `${gridFolder(g.id)}/${f}`)), ...overlays];
+    for (const name of all) {
+      const { world: g, file } = regionNamed(w, name);
+      if (g === undefined) continue;
+      checks.push({ name, path: join(g.dir, file), known: g.files.get(file)?.hash });
+    }
+    if (files === undefined) {
+      for (const g of w.manifest.grids) {
+        const held = w.overrides.get(g.id);
+        // A file this process never read: any change of its stamp is someone else's (absent: known absent).
+        checks.push({ name: `${gridFolder(g.id)}/${STRUCTURE_OVERRIDES_FILE}`, path: join(w.dir, gridFolder(g.id), STRUCTURE_OVERRIDES_FILE), known: held === undefined ? undefined : held.hash });
+      }
+      for (const id of new Set([...listedSplineRecords(w.dir), ...w.records.keys()])) {
+        const held = w.records.get(id);
+        checks.push({ name: `${SPLINE_RECORDS_FOLDER}/${splineRecordFile(id)}`, path: join(w.dir, SPLINE_RECORDS_FOLDER, splineRecordFile(id)), known: held === undefined ? undefined : held.hash });
+      }
+    }
+    const changed: string[] = [];
+    for (const c of checks) {
+      const stamp = fileStamp(c.path);
+      const was = w.stamps.get(c.path);
+      if (was === stamp) continue;
+      if (was === undefined && stamp === 'absent') continue;
+      let now: string | null = null;
+      try {
+        now = stamp === 'absent' ? null : sha256HexNative(readFileSync(c.path));
+      } catch {
+        now = null;
+      }
+      if (c.known !== undefined && now !== null && now === c.known) w.stamps.set(c.path, stamp);
+      else changed.push(c.name);
+    }
+    return changed;
+  }
+
+  forget(w: OpenWorld): void {
+    const key = `${w.projectId}\u0000${w.name}`;
+    if (this.open.has(key)) this.open.delete(key);
+  }
+
+  openNow(projectId: string, world: string): OpenWorld | null {
+    const p = this.open.get(`${projectId}\u0000${world}`);
+    return p === undefined ? null : (this.known.get(p) ?? null);
+  }
+  /**
+   * What an open world holds in this process: the store bytes of its loaded
+   * region files, how many of its listed files are loaded, and the loads
+   * and drops since it opened (null: not open).
+   */
+  residency(projectId: string, name: string): { residentBytes: number; loaded: number; listed: number; loads: number; drops: number } | null {
+    const known = this.openNow(projectId, name);
+    if (known === null) return null;
+    const world = known.world;
+    let loaded = 0;
+    for (const f of world.files.values()) if (f.loaded && f.hash !== null) loaded++;
+    return { residentBytes: world.residentBytes, loaded, listed: world.listedRegions().length, loads: world.counters.loads, drops: world.counters.drops };
+  }
+
+  /** Forgets a project's open worlds (or every world). */
+  close(projectId?: string): void {
+    for (const key of [...this.open.keys()]) if (projectId === undefined || key.startsWith(`${projectId}\u0000`)) this.open.delete(key);
+  }
+}
+
+/** Runs `fn` after the world's queued commands (reads see no half-applied command). */
+export function queued<T>(w: OpenWorld, fn: () => Promise<T>): Promise<T> {
+  const run = w.queue.then(fn);
+  w.queue = run.catch(() => undefined);
+  return run;
+}
+
+/** The refusal of a command that met files someone else changed: the world is read again first. */
+export function changedRefusal(w: OpenWorld, changed: readonly string[]): { ok: false; error: VoxelWorldError } {
+  const shown = changed.slice(0, 4).join(', ') + (changed.length > 4 ? `, … (${changed.length})` : '');
+  return refuse('world_changed', 'conflict', `voxel world ${w.name} changed on disk outside this backend (${shown}); reloaded at revision ${w.manifest.revision}, undo history cleared: read the world again, then send the edit again`);
+}
+
+/** A chunk's region file name as answers name it: the world grid's by name, a structure grid's `grid-<id>/<name>`. */
+export function fileName(w: OpenWorld, c: ChunkCoord & { readonly grid?: number }): string {
+  const name = addressName(addressOf(w.world.opts.grid, w.manifest.layout, w.manifest.footprint, c));
+  return c.grid === undefined || c.grid === WORLD_GRID_ID ? name : `${gridFolder(c.grid)}/${name}`;
+}
+
+/** A region file's tag as last written or read ({@link fileName}'s names). */
+export function fileTag(w: OpenWorld, name: string): string | null {
+  const { world, file } = regionNamed(w, name);
+  return world?.files.get(file)?.hash ?? null;
+}
+
+/**
+ * The region world a file name of an answer belongs to and its name there: the world grid's `<name>`, a structure
+ * grid's `grid-<id>/<name>`, a prop overlay's `props/<name>` (the world grid's) or `grid-<id>/props/<name>`.
+ */
+export function regionNamed(w: OpenWorld, name: string): { world: RegionWorld | undefined; file: string } {
+  const overlay = /^(?:grid-(\d+)\/)?props\/([^/]+)$/.exec(name);
+  if (overlay !== null) return { world: w.props.get(overlay[1] === undefined ? WORLD_GRID_ID : Number(overlay[1])), file: overlay[2]! };
+  const inGrid = /^grid-(\d+)\/(.+)$/.exec(name);
+  return inGrid === null ? { world: w.world, file: name } : { world: w.grids.get(Number(inGrid[1])), file: inGrid[2]! };
+}

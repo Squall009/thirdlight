@@ -1,30 +1,8 @@
-# Limits and defaults: project-model (part 2, from `manifest.ts`)
+# Limits and defaults: project-model (part 2, from `materials.ts`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The limits and defaults `@thirdlight/project-model` defines, by source file. Values are the running build's.
-
-<a id="limits-project-model--manifest"></a>
-## `manifest.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-manifest-content-file-max-bytes"></a>`MANIFEST_CONTENT_FILE_MAX_BYTES` | `33554432` | The most bytes one content file of a Play build or an export may hold; the play content store takes it as its single-artifact cap. |
-| <a id="limit-runtime-content-manifest-max-bytes"></a>`RUNTIME_CONTENT_MANIFEST_MAX_BYTES` | `33554432` | The manifest document cap: the manifest is one file like the content files it lists, so it has their per-file cap. Asset rows, rigs and prefabs are still inline and grow with the game; a fixed cap below a file's would bound how many assets a game ships. |
-
-<a id="limits-project-model--material-graph-kinds"></a>
-## `material-graph-kinds.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-material-data-max"></a>`MATERIAL_DATA_MAX` | `64` | The largest data parameter, cells per side (engine limit): 64 × 64 RGBA8 is 16 KiB per object — enough for a per-cell overlay of a large board or map region, small enough to send whole on every change. |
-
-<a id="limits-project-model--material-schema"></a>
-## `material-schema.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-default-wind"></a>`DEFAULT_WIND` | `{"direction":[1,0],"strength":0.5,"gust":0.4,"gustFrequency":0.3,"turbulence":0.3}` | The wind when a project sets none — a light breeze along +X (0.5 with 0.4 gusts every ~3 s, a little turbulence): foliage moves a little in any scene; 0 strength stills it. |
 
 <a id="limits-project-model--materials"></a>
 ## `materials.ts`
@@ -119,17 +97,32 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 |---|---|---|
 | <a id="limit-default-contact-shadows"></a>`DEFAULT_CONTACT_SHADOWS` | `true` |  |
 | <a id="limit-default-lighting-tier"></a>`DEFAULT_LIGHTING_TIER` | `"medium"` | The tier of a level that names none. |
-| <a id="limit-default-quality-levels"></a>`DEFAULT_QUALITY_LEVELS` | `[{"id":"low","name":"Low","lighting":"low","post":{"bloom":{"enabled":false},"ssao":{"enabled":false},"dof":{"enabled":false},"antialias":"none"},"msaa":0},{"id":"medium","name":"Medium","lighting":"medium","post":{"ssao":{"enabled":false},"dof":{"enabled":false},"antialias":"taau"},"renderScale":0.667,"dynamicResolution":true},{"id":"high","name":"High","lighting":"high","post":{"antialias":"taau"}}]` | The engine's levels, for a project that lists none, one per lighting tier: low draws no bloom, ambient occlusion, depth of field or anti-aliasing (no MSAA either); medium drops ambient occlusion and depth of field and draws at `MEDIUM_RENDER_SCALE` with dynamic resolution (defaults under the project's own `render_scale` and `dynamic_resolution`, where it sets them: the adapter's quality control); high draws the look as authored at the project's render scale. Medium and high anti-alias with temporal upscaling where the look anti-aliases (`ANTIALIAS_KINDS`: the look's own FXAA or SMAA in its place on WebGL 2 and in the editor's Scene view). |
+| <a id="limit-default-quality-levels"></a>`DEFAULT_QUALITY_LEVELS` | `[{"id":"low","name":"Low","lighting":"low","post":{"bloom":{"enabled":false},"ssao":{"enabled":false},"dof":{"enabled":false},"antialias":"taau"},"renderScale":0.667,"dynamicResolution":true,"shadowMapSize":2048,"frameRateCap":30},{"id":"medium","name":"Medium","lighting":"medium","post":{"ssao":{"enabled":false},"dof":{"enabled":false},"antialias":"taau"},"renderScale":0.667,"dynamicResolution":true},{"id":"high","name":"High","lighting":"high","post":{"antialias":"taau"}}]` | The engine's levels, for a project that lists none, one per lighting tier: low draws no bloom, ambient occlusion or depth of field, at `UPSCALED_RENDER_SCALE` with dynamic resolution (and, like medium, MSAA where no post stack anti-aliases: an upscale wants an anti-aliased input), capped at `LOW_FRAME_RATE_CAP`, its largest shadow map 2048; medium drops ambient occlusion and depth of field and draws at `UPSCALED_RENDER_SCALE` with dynamic resolution (the scale and dynamic resolution are defaults under the project's own `render_scale` and `dynamic_resolution`, where it sets them: the adapter's quality control); high draws the look as authored at the project's render scale. Every level anti-aliases with temporal upscaling where the look anti-aliases (`ANTIALIAS_KINDS`: the look's own FXAA or SMAA in its place on WebGL 2 and in the editor's Scene view). |
 | <a id="limit-default-reflections"></a>`DEFAULT_REFLECTIONS` | `"medium"` |  |
 | <a id="limit-default-shadow-atlas"></a>`DEFAULT_SHADOW_ATLAS` | `4096` |  |
 | <a id="limit-default-surface-cache-mib"></a>`DEFAULT_SURFACE_CACHE_MIB` | `64` | The settings of a level that names neither a tier nor the setting (the default tier's). |
 | <a id="limit-default-surface-light-ms"></a>`DEFAULT_SURFACE_LIGHT_MS` | `1.5` |  |
+| <a id="limit-frame-budget-by-tier"></a>`FRAME_BUDGET_BY_TIER` | `{"low":{"tier":"low","hz":30,"intervalMs":33.333333333333336,"page":{"render":0.25,"voxelApply":0.25,"props":0.08,"characters":0.04,"effects":0.04,"lighting":0.06,"ui":0.04,"audio":0.02,"other":0.07},"sim":{"scripts":0.25,"physics":0.15,"pathfinding":0.1,"characters":0.1,"voxelStream":0.2,"audio":0.02,"other":0.08},"jobs":{"voxelMesh":0.8,"voxelStream":0.1},"gpu":{"render":0.55,"lighting":0.2,"effects":0.08,"other":0.12},"gpuPasses":{"shadows":0.02,"lighting":0.105},"gpuIdle":{"lighting":0.0525},"slices":{"voxelBatch":{"category":"voxelApply","thread":"page","share":0.25},"farSelect":{"category":"voxelStream","thread":"sim","ms":2},"voxelDerive":{"category":"voxelStream","thread":"sim","ms":2},"voxelEditDerive":{"category":"voxelStream","thread":"sim","ms":8},"voxelCollisionAdd":{"category":"physics","thread":"sim","ms":4},"staticMerge":{"category":"props","thread":"page","ms":4},"decalClip":{"category":"props","thread":"page","ms":4},"surfacePrepare":{"category":"lighting","thread":"page","ms":1},"probePlace":{"category":"lighting","thread":"page","ms":1},"scenePrep":{"category":"other","thread":"sim","ms":4},"scatterBuild":{"category":"props","thread":"page","ms":4},"farFinePack":{"category":"voxelStream","thread":"sim","ms":4},"voxelCover":{"category":"voxelApply","thread":"page","ms":1}}},"medium":{"tier":"medium","hz":60,"intervalMs":16.666666666666668,"page":{"render":0.25,"voxelApply":0.25,"props":0.08,"characters":0.04,"effects":0.04,"lighting":0.06,"ui":0.04,"audio":0.02,"other":0.07},"sim":{"scripts":0.25,"physics":0.15,"pathfinding":0.1,"characters":0.1,"voxelStream":0.2,"audio":0.02,"other":0.08},"jobs":{"voxelMesh":0.8,"voxelStream":0.1},"gpu":{"render":0.55,"lighting":0.2,"effects":0.08,"other":0.12},"gpuPasses":{"shadows":0.02,"lighting":0.18},"gpuIdle":{"lighting":0.09},"slices":{"voxelBatch":{"category":"voxelApply","thread":"page","share":0.25},"farSelect":{"category":"voxelStream","thread":"sim","ms":2},"voxelDerive":{"category":"voxelStream","thread":"sim","ms":2},"voxelEditDerive":{"category":"voxelStream","thread":"sim","ms":8},"voxelCollisionAdd":{"category":"physics","thread":"sim","ms":4},"staticMerge":{"category":"props","thread":"page","ms":4},"decalClip":{"category":"props","thread":"page","ms":4},"surfacePrepare":{"category":"lighting","thread":"page","ms":1},"probePlace":{"category":"lighting","thread":"page","ms":1},"scenePrep":{"category":"other","thread":"sim","ms":4},"scatterBuild":{"category":"props","thread":"page","ms":4},"farFinePack":{"category":"voxelStream","thread":"sim","ms":4},"voxelCover":{"category":"voxelApply","thread":"page","ms":1}}},"high":{"tier":"high","hz":60,"intervalMs":16.666666666666668,"page":{"render":0.25,"voxelApply":0.25,"props":0.08,"characters":0.04,"effects":0.04,"lighting":0.06,"ui":0.04,"audio":0.02,"other":0.07},"sim":{"scripts":0.25,"physics":0.15,"pathfinding":0.1,"characters":0.1,"voxelStream":0.2,"audio":0.02,"other":0.08},"jobs":{"voxelMesh":0.8,"voxelStream":0.1},"gpu":{"render":0.55,"lighting":0.2,"effects":0.08,"other":0.12},"gpuPasses":{"shadows":0.02,"lighting":0.18},"gpuIdle":{"lighting":0.09},"slices":{"voxelBatch":{"category":"voxelApply","thread":"page","share":0.25},"farSelect":{"category":"voxelStream","thread":"sim","ms":2},"voxelDerive":{"category":"voxelStream","thread":"sim","ms":2},"voxelEditDerive":{"category":"voxelStream","thread":"sim","ms":8},"voxelCollisionAdd":{"category":"physics","thread":"sim","ms":4},"staticMerge":{"category":"props","thread":"page","ms":4},"decalClip":{"category":"props","thread":"page","ms":4},"surfacePrepare":{"category":"lighting","thread":"page","ms":1},"probePlace":{"category":"lighting","thread":"page","ms":1},"scenePrep":{"category":"other","thread":"sim","ms":4},"scatterBuild":{"category":"props","thread":"page","ms":4},"farFinePack":{"category":"voxelStream","thread":"sim","ms":4},"voxelCover":{"category":"voxelApply","thread":"page","ms":1}}}}` | Each tier's frame budget: the one place it is defined. |
+| <a id="limit-gpu-pass-budget"></a>`GPU_PASS_BUDGET` | `{"near":"render","far":"render","shadows":"lighting","lighting":"lighting","post":"other","effects":"effects"}` | The GPU budget row (`FrameBudget.gpu`) each measured category is held against: the draws are render, shadows join the lighting (a shadow is direct light, and the lighting choice is judged by both), the post stack is other. |
+| <a id="limit-light-volume-budget-bytes-by-tier"></a>`LIGHT_VOLUME_BUDGET_BYTES_BY_TIER` | `{"low":37748736,"medium":37748736,"high":50331648}` | GPU memory the voxel light volume may take by tier (bytes): its pool of brick slots (each a brick's 64 cells' six faces, their colours and glows, and its lamp list), its index and the update's buffers. Its slots are as many as fit (the window's kept bricks: 8,977–9,910 of level 0 and the coarse levels at the town's views with ±48 m, measured in the phase plan), so the row is the pool's size, never a count of bricks a scene may have. |
+| <a id="limit-low-frame-rate-cap"></a>`LOW_FRAME_RATE_CAP` | `30` | The engine's low level's frame-rate cap: low is the integrated-GPU target (an Iris Xe at 720p upscaled), and 30 frames a second leaves it the room a 60 Hz frame does not. |
+| <a id="limit-low-memory-budget-mib"></a>`LOW_MEMORY_BUDGET_MIB` | `{"total":4096,"pageHeap":1536,"gpu":2560}` | The memory the engine's low level is designed to (MiB): the minimum spec is an 8 GB machine, not a phone, and about half of it is the game's, page and GPU together (an integrated GPU's memory is the system's). Split as the page's JavaScript heap (with the array buffers it holds) and the GPU memory the browser's GPU process holds (the driver's resident count): the GPU side holds the voxel meshes, the far atlas and the texture arrays, which grow with the tier's budgets, the page only the copies it keeps to draw them. The low tier's budgets (voxel stream, far field, textures, surface cache) are sized to fit inside it; the benches report what they measure against it. Medium and high have no budget of their own until they are measured on their own hardware, and none of their budgets is below low's. |
+| <a id="limit-memory-budget-by-tier"></a>`MEMORY_BUDGET_BY_TIER` | `{"low":{"tier":"low","entries":[{"id":"voxelStream","label":"voxel streaming (chunks, derived parts, overlay, tables, mips, kits)","side":"page","bytes":805306368,"from":"VOXEL_STREAM_BUDGET_BYTES"},{"id":"regionStitch","label":"voxel open regions stitched across chunks","side":"page","bytes":8388608,"from":"REGION_STITCH_BUDGET_BYTES"},{"id":"walkGraph","label":"voxel walk graph (standable cells, pieces, exits, the path searches' arrays)","side":"page","bytes":16777216,"from":"WALK_GRAPH_BUDGET_BYTES"},{"id":"physics","label":"physics memory (the simulation stops past it)","side":"page","bytes":536870912,"from":"PHYSICS_MEMORY_CAP_BYTES"},{"id":"farSelection","label":"far nodes drawn at once (their stored bytes)","side":"page","bytes":50331648,"from":"FAR_BUDGET_BYTES"},{"id":"sceneObjects","label":"a scene's objects (each scene)","side":"page","bytes":33554432,"from":"SCENE_OBJECT_BUDGET_BYTES"},{"id":"farGpu","label":"far field on the GPU","side":"gpu","bytes":402653184,"from":"FAR_GPU_BUDGET_BYTES_BY_TIER"},{"id":"textures","label":"streamed textures (the project may set its own)","side":"gpu","bytes":536870912,"from":"TEXTURE_BUDGET_DEFAULT_MB"},{"id":"surfaceCache","label":"surface cache","side":"gpu","bytes":33554432,"from":"LIGHTING_TIER_SETTINGS.surfaceCacheMiB"},{"id":"probes","label":"probe tiles","side":"gpu","bytes":134217728,"from":"PROBE_RESIDENT_BYTES"},{"id":"lightVolume","label":"voxel light volume (its pool of brick slots, index and lamp lists)","side":"gpu","bytes":37748736,"from":"LIGHT_VOLUME_BUDGET_BYTES_BY_TIER"},{"id":"sunField","label":"voxel sun field (columns' tops and shade lines)","side":"gpu","bytes":67108864,"from":"SUN_FIELD_BUDGET_BYTES"},{"id":"voxelWalk","label":"voxel occupancy walk's blocks on the GPU","side":"gpu","bytes":16777216,"from":"VOXEL_WALK_GPU_BUDGET_BYTES"},{"id":"voxelCover","label":"voxel ground cover (chunk columns' point sets and their rows of the culled-instance table)","side":"page","bytes":33554432,"from":"VOXEL_COVER_BUDGET_BYTES_BY_TIER"},{"id":"undo","label":"voxel undo (each world, in the backend)","side":"backend","bytes":67108864,"from":"UNDO_MEMORY_BUDGET_BYTES"}],"target":{"page":1610612736,"gpu":2684354560},"sums":{"page":1484783616,"gpu":1228931072}},"medium":{"tier":"medium","entries":[{"id":"voxelStream","label":"voxel streaming (chunks, derived parts, overlay, tables, mips, kits)","side":"page","bytes":805306368,"from":"VOXEL_STREAM_BUDGET_BYTES"},{"id":"regionStitch","label":"voxel open regions stitched across chunks","side":"page","bytes":8388608,"from":"REGION_STITCH_BUDGET_BYTES"},{"id":"walkGraph","label":"voxel walk graph (standable cells, pieces, exits, the path searches' arrays)","side":"page","bytes":16777216,"from":"WALK_GRAPH_BUDGET_BYTES"},{"id":"physics","label":"physics memory (the simulation stops past it)","side":"page","bytes":536870912,"from":"PHYSICS_MEMORY_CAP_BYTES"},{"id":"farSelection","label":"far nodes drawn at once (their stored bytes)","side":"page","bytes":50331648,"from":"FAR_BUDGET_BYTES"},{"id":"sceneObjects","label":"a scene's objects (each scene)","side":"page","bytes":33554432,"from":"SCENE_OBJECT_BUDGET_BYTES"},{"id":"farGpu","label":"far field on the GPU","side":"gpu","bytes":402653184,"from":"FAR_GPU_BUDGET_BYTES_BY_TIER"},{"id":"textures","label":"streamed textures (the project may set its own)","side":"gpu","bytes":536870912,"from":"TEXTURE_BUDGET_DEFAULT_MB"},{"id":"surfaceCache","label":"surface cache","side":"gpu","bytes":67108864,"from":"LIGHTING_TIER_SETTINGS.surfaceCacheMiB"},{"id":"probes","label":"probe tiles","side":"gpu","bytes":134217728,"from":"PROBE_RESIDENT_BYTES"},{"id":"lightVolume","label":"voxel light volume (its pool of brick slots, index and lamp lists)","side":"gpu","bytes":37748736,"from":"LIGHT_VOLUME_BUDGET_BYTES_BY_TIER"},{"id":"sunField","label":"voxel sun field (columns' tops and shade lines)","side":"gpu","bytes":67108864,"from":"SUN_FIELD_BUDGET_BYTES"},{"id":"voxelWalk","label":"voxel occupancy walk's blocks on the GPU","side":"gpu","bytes":16777216,"from":"VOXEL_WALK_GPU_BUDGET_BYTES"},{"id":"voxelCover","label":"voxel ground cover (chunk columns' point sets and their rows of the culled-instance table)","side":"page","bytes":67108864,"from":"VOXEL_COVER_BUDGET_BYTES_BY_TIER"},{"id":"undo","label":"voxel undo (each world, in the backend)","side":"backend","bytes":67108864,"from":"UNDO_MEMORY_BUDGET_BYTES"}],"target":null,"sums":{"page":1518338048,"gpu":1262485504}},"high":{"tier":"high","entries":[{"id":"voxelStream","label":"voxel streaming (chunks, derived parts, overlay, tables, mips, kits)","side":"page","bytes":1073741824,"from":"VOXEL_STREAM_BUDGET_BYTES"},{"id":"regionStitch","label":"voxel open regions stitched across chunks","side":"page","bytes":8388608,"from":"REGION_STITCH_BUDGET_BYTES"},{"id":"walkGraph","label":"voxel walk graph (standable cells, pieces, exits, the path searches' arrays)","side":"page","bytes":16777216,"from":"WALK_GRAPH_BUDGET_BYTES"},{"id":"physics","label":"physics memory (the simulation stops past it)","side":"page","bytes":536870912,"from":"PHYSICS_MEMORY_CAP_BYTES"},{"id":"farSelection","label":"far nodes drawn at once (their stored bytes)","side":"page","bytes":50331648,"from":"FAR_BUDGET_BYTES"},{"id":"sceneObjects","label":"a scene's objects (each scene)","side":"page","bytes":33554432,"from":"SCENE_OBJECT_BUDGET_BYTES"},{"id":"farGpu","label":"far field on the GPU","side":"gpu","bytes":402653184,"from":"FAR_GPU_BUDGET_BYTES_BY_TIER"},{"id":"textures","label":"streamed textures (the project may set its own)","side":"gpu","bytes":536870912,"from":"TEXTURE_BUDGET_DEFAULT_MB"},{"id":"surfaceCache","label":"surface cache","side":"gpu","bytes":134217728,"from":"LIGHTING_TIER_SETTINGS.surfaceCacheMiB"},{"id":"probes","label":"probe tiles","side":"gpu","bytes":134217728,"from":"PROBE_RESIDENT_BYTES"},{"id":"lightVolume","label":"voxel light volume (its pool of brick slots, index and lamp lists)","side":"gpu","bytes":50331648,"from":"LIGHT_VOLUME_BUDGET_BYTES_BY_TIER"},{"id":"sunField","label":"voxel sun field (columns' tops and shade lines)","side":"gpu","bytes":67108864,"from":"SUN_FIELD_BUDGET_BYTES"},{"id":"voxelWalk","label":"voxel occupancy walk's blocks on the GPU","side":"gpu","bytes":16777216,"from":"VOXEL_WALK_GPU_BUDGET_BYTES"},{"id":"voxelCover","label":"voxel ground cover (chunk columns' point sets and their rows of the culled-instance table)","side":"page","bytes":100663296,"from":"VOXEL_COVER_BUDGET_BYTES_BY_TIER"},{"id":"undo","label":"voxel undo (each world, in the backend)","side":"backend","bytes":67108864,"from":"UNDO_MEMORY_BUDGET_BYTES"}],"target":null,"sums":{"page":1820327936,"gpu":1342177280}}}` | Each tier's memory budget: the one table of them (the frame budget's memory side). |
+| <a id="limit-physics-memory-cap-bytes"></a>`PHYSICS_MEMORY_CAP_BYTES` | `536870912` | Engine limit: the physics engine's WebAssembly memory may grow to this many bytes; past it the simulation stops with `physics_memory_limit` instead of growing without bound (a runaway spawn loop, a leak). 512 MiB is far above any benchmark scene (the 16 000-entity one uses a few MiB). |
 | <a id="limit-pixel-ratio-cap-max"></a>`PIXEL_RATIO_CAP_MAX` | `2` |  |
 | <a id="limit-pixel-ratio-cap-min"></a>`PIXEL_RATIO_CAP_MIN` | `1` | The range of a level's pixel-ratio cap. Below 1 the render scale is the knob (it upscales with FSR 1); above 2 a HiDPI display draws four times the pixels of a 1080p one for a difference few players see. |
+| <a id="limit-region-stitch-budget-bytes"></a>`REGION_STITCH_BUDGET_BYTES` | `8388608` |  |
+| <a id="limit-scene-object-budget-bytes"></a>`SCENE_OBJECT_BUDGET_BYTES` | `33554432` | The bytes one scene's document may take: about four times what 16,384 plain objects take (a box as createEntity makes it is about 530 bytes). Here, not with the scene's byte count (`scene-memory.ts`), so the budget table reads it without the serializer's imports. |
+| <a id="limit-sun-field-budget-bytes"></a>`SUN_FIELD_BUDGET_BYTES` | `67108864` | Memory the default path of a voxel world holds beside its streaming (bytes; measured on the town inside the 8 km world): the sun field's tops and shade lines on the GPU (55 MB with its page copy), the occupancy walk's blocks on the GPU (8.5 MB), the open regions' stitch on the page (4.2 MB). Budgets the profiler weighs them against; they are sized with room above those readings, not caps the systems keep to. |
 | <a id="limit-surface-cache-mib-max"></a>`SURFACE_CACHE_MIB_MAX` | `2048` |  |
 | <a id="limit-surface-cache-mib-min"></a>`SURFACE_CACHE_MIB_MIN` | `16` | The range of a level's surface-cache budget (MiB): below 16 the terrain rings alone fill it; above 2 GiB no integrated GPU has it to spare. |
 | <a id="limit-surface-light-ms-max"></a>`SURFACE_LIGHT_MS_MAX` | `8` |  |
 | <a id="limit-surface-light-ms-min"></a>`SURFACE_LIGHT_MS_MIN` | `0` | The range of a level's GPU time a frame for live surface light (ms): above 8 a 60 Hz frame has little left to draw with. |
+| <a id="limit-voxel-cover-budget-bytes-by-tier"></a>`VOXEL_COVER_BUDGET_BYTES_BY_TIER` | `{"low":33554432,"medium":67108864,"high":100663296}` | Memory voxel ground cover may take by tier (bytes): the chunk columns' point sets the page holds and their rows of the culled-instance table, {@link VOXEL_COVER_POINT_BYTES} a point. Sized from the low tier's target of about 100,000 clumps in view with three times as many resident round the camera; over it the cover thins evenly (each column keeps the share of its points with the lowest thresholds), it is never cut off by place. |
+| <a id="limit-voxel-ring-scale-max"></a>`VOXEL_RING_SCALE_MAX` | `4` |  |
+| <a id="limit-voxel-ring-scale-min"></a>`VOXEL_RING_SCALE_MIN` | `0.25` | The range of a ring scale (a level's `voxelRings`, a scene's per level): a quarter to four times the distances a scene sets. |
+| <a id="limit-voxel-walk-gpu-budget-bytes"></a>`VOXEL_WALK_GPU_BUDGET_BYTES` | `16777216` |  |
+| <a id="limit-walk-graph-budget-bytes"></a>`WALK_GRAPH_BUDGET_BYTES` | `16777216` | Memory a voxel world's walk graph holds where the world runs (bytes): every resident chunk's standable cells with their clearance and pieces (about 6 bytes a cell and a column table of 2 KB a chunk that has any), the exits between pieces and the path searches' arrays. 0.64 MB over the generated town's 108 chunks (6 × 3 × 6, 58,000 cells, 994 exits) in the phase plan's measurement; a budget the profiler weighs it against, with room above that, not a cap the graph keeps to. |
 
 <a id="limits-project-model--render-settings"></a>
 ## `render-settings.ts`
@@ -169,13 +162,6 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-scatter-cover-distance-default"></a>`SCATTER_COVER_DISTANCE_DEFAULT` | `40` | How far (m) ground cover reaches from the camera when its rule says nothing. |
 | <a id="limit-scatter-limits"></a>`SCATTER_LIMITS` | `{"idLength":32,"density":{"min":0.0001,"max":100},"spacingMax":100,"scale":{"min":0.01,"max":100},"sinkMax":100,"regionName":64,"coverDistance":{"min":1,"max":10000},"shadowDistance":{"min":1,"max":10000},"blobShadow":{"min":0.05,"max":100},"impostorSize":{"min":0.0001,"max":1}}` | Bounds of a rule's values (dimensions of a value, not counts). |
 | <a id="limit-scatter-min-normal-y"></a>`SCATTER_MIN_NORMAL_Y` | `0.05` | A surface steeper than this (normal Y) takes no copy (a wall). |
-
-<a id="limits-project-model--scene-memory"></a>
-## `scene-memory.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-scene-object-budget-bytes"></a>`SCENE_OBJECT_BUDGET_BYTES` | `33554432` | The bytes one scene's document may take: about four times what 16,384 plain objects take (a box as createEntity makes it is about 530 bytes). |
 
 <a id="limits-project-model--scene-v3"></a>
 ## `scene-v3.ts`
@@ -227,11 +213,19 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-spline-falloff-default"></a>`SPLINE_FALLOFF_DEFAULT` | `4` | Metres past the half width over which a carve, flatten or paint fades out. |
 | <a id="limit-spline-limits"></a>`SPLINE_LIMITS` | `{"minPoints":2,"maxPoints":4096,"coordinate":100000,"widthMax":1000,"rollMax":89,"distanceMax":1000,"profilePoints":64,"pieces":16}` | The bounds of one spline's values (per request: the 64 KiB command bounds a spline's points first). |
 | <a id="limit-spline-mesh-step-default"></a>`SPLINE_MESH_STEP_DEFAULT` | `1` | Metres between the cross-sections of a spline's mesh (its finest level). |
+| <a id="limit-spline-river-depth-default"></a>`SPLINE_RIVER_DEPTH_DEFAULT` | `1` | A river's depth (metres) when its `voxels` section names no bed. |
 | <a id="limit-spline-scatter-margin-default"></a>`SPLINE_SCATTER_MARGIN_DEFAULT` | `1` | Metres past the half width kept clear of scatter. |
 | <a id="limit-spline-surface-offset-default"></a>`SPLINE_SURFACE_OFFSET_DEFAULT` | `0.05` | Metres a surface mesh sits above its points (above ground the spline flattened to them). |
 | <a id="limit-spline-water-flow-default"></a>`SPLINE_WATER_FLOW_DEFAULT` | `1` | A river's flow along the spline (m/s) and how far its foam reaches in from each bank (m). |
 | <a id="limit-spline-water-foam-default"></a>`SPLINE_WATER_FOAM_DEFAULT` | `1.5` |  |
 | <a id="limit-spline-width-default"></a>`SPLINE_WIDTH_DEFAULT` | `4` | A point without a width of its own, and a spline without `width`, is this wide (m): a lane and its verges. |
+
+<a id="limits-project-model--streaming-limits"></a>
+## `streaming-limits.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-streaming-radius-limits"></a>`STREAMING_RADIUS_LIMITS` | `{"min":1,"max":100000}` | A ring's radius (metres). |
 
 <a id="limits-project-model--surface-rules"></a>
 ## `surface-rules.ts`
@@ -239,66 +233,6 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | Constant | Value | What it is |
 |---|---|---|
 | <a id="limit-surface-rule-limits"></a>`SURFACE_RULE_LIMITS` | `{"value":100000,"cavityRadiusMax":64,"noiseScaleMin":0.01,"noiseScaleMax":100000,"nameLength":64}` | Bounds of the values a rule holds (dimensions of a value, not counts). |
-
-<a id="limits-project-model--terrain-blocks"></a>
-## `terrain-blocks.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-terrain-blocks-blend-default"></a>`TERRAIN_BLOCKS_BLEND_DEFAULT` | `8` | Metres over which the ground outside a footprint fades from the border's height and paint to its own, when absent. |
-| <a id="limit-terrain-blocks-blend-limits"></a>`TERRAIN_BLOCKS_BLEND_LIMITS` | `{"min":0,"max":256}` |  |
-
-<a id="limits-project-model--terrain-edit"></a>
-## `terrain-edit.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-terrain-brush-limits"></a>`TERRAIN_BRUSH_LIMITS` | `{"dabs":1024,"radiusMax":2048,"heightStrengthMax":1000,"noiseScaleMax":10000,"samples":16777216}` | Per-request bounds of one stroke (they protect a single request, like the block edit bounds; nothing here caps a terrain): dabs, the brush, and the samples all its dabs may cover together. |
-
-<a id="limits-project-model--terrain-erosion"></a>
-## `terrain-erosion.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-erosion-limits"></a>`EROSION_LIMITS` | `{"droplets":[0,8],"erosion":[0,1],"deposition":[0,1],"capacity":[0,64],"evaporation":[0,0.5],"inertia":[0,0.95],"lifetime":[1,256],"radius":[1,8],"iterations":[1,1000],"talus":[1,89],"amount":[0,1]}` | Each setting's range ([min, max]; `open` mins exclude the bound). |
-| <a id="limit-erosion-max-samples"></a>`EROSION_MAX_SAMPLES` | `4198401` | A per-request bound on the samples one run erodes (2,049² — eight 257-sample tiles a side): not a terrain size. |
-| <a id="limit-hydraulic-defaults"></a>`HYDRAULIC_DEFAULTS` | `{"droplets":0.5,"erosion":0.3,"deposition":0.3,"capacity":4,"evaporation":0.01,"inertia":0.05,"lifetime":30,"radius":3}` |  |
-| <a id="limit-thermal-defaults"></a>`THERMAL_DEFAULTS` | `{"iterations":40,"talus":35,"amount":0.5}` |  |
-
-<a id="limits-project-model--terrain-import"></a>
-## `terrain-import.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-heightmap-max-samples"></a>`HEIGHTMAP_MAX_SAMPLES` | `67125249` | The most samples one heightmap import reads (8,193²): a per-request bound on memory, not a terrain size. |
-| <a id="limit-terrain-add-tiles-max"></a>`TERRAIN_ADD_TILES_MAX` | `64` | The most tiles one `editTerrain addTiles` makes: a per-request bound on the work, not on the terrain. |
-
-<a id="limits-project-model--terrain-layers"></a>
-## `terrain-layers.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-terrain-stamp-falloff-default"></a>`TERRAIN_STAMP_FALLOFF_DEFAULT` | `0.15` | The stamp's edge fade when absent. |
-| <a id="limit-terrain-stamp-size-limits"></a>`TERRAIN_STAMP_SIZE_LIMITS` | `{"min":0.5,"max":100000}` | Metres a stamp's side may span. |
-
-<a id="limits-project-model--terrain-sizes"></a>
-## `terrain-sizes.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-terrain-layer-max"></a>`TERRAIN_LAYER_MAX` | `255` | The most material layers a terrain can index (one byte per index). |
-
-<a id="limits-project-model--terrain"></a>
-## `terrain.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-terrain-height-limit"></a>`TERRAIN_HEIGHT_LIMIT` | `100000` | The farthest a height range reaches (metres either way). |
-| <a id="limit-terrain-lod-distance-limits"></a>`TERRAIN_LOD_DISTANCE_LIMITS` | `{"min":1,"max":100000}` | Metres a terrain's finest level reaches from the camera (each coarser level twice as far): the renderer's level-of-detail distance. Absent: the nearest the renderer allows for the tile size, which is also the floor a smaller value is raised to (its levels must stay within one of their neighbours' to meet without cracks). |
-| <a id="limit-terrain-macro-distance-limits"></a>`TERRAIN_MACRO_DISTANCE_LIMITS` | `{"min":1,"max":100000}` | Metres from the camera past which the terrain draws each tile's macro texture (its look baked from above, albedo and normal) instead of its layer stack: two texture reads instead of the material's. |
-| <a id="limit-terrain-spacing-limits"></a>`TERRAIN_SPACING_LIMITS` | `{"min":0.05,"max":64}` | Metres between samples. |
-| <a id="limit-terrain-tile-coord-max"></a>`TERRAIN_TILE_COORD_MAX` | `4096` | The tile coordinates a terrain may use (either way): a dimension of the grid, not a count — 4,096 tiles of 1,025 samples at 64 m reach far past any view distance. |
-| <a id="limit-terrain-tile-samples-default"></a>`TERRAIN_TILE_SAMPLES_DEFAULT` | `257` | A new terrain's tile size: 256 m tiles at 1 m spacing. |
 
 <a id="limits-project-model--texture-streaming"></a>
 ## `texture-streaming.ts`
@@ -369,6 +303,43 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 |---|---|---|
 | <a id="limit-vertex-paint-limits"></a>`VERTEX_PAINT_LIMITS` | `{"meshKey":512,"vertices":4000000,"along":400000,"across":4000}` | What one painted mesh and one path's paint grid may hold: a mesh's name, its vertices (as many as a model read decodes, so any mesh the engine draws can be painted), and a path grid's points along and across its path. Bounds of one record, not a cap on painted objects. |
 
+<a id="limits-project-model--voxel-kit"></a>
+## `voxel-kit.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-kit-limits"></a>`KIT_LIMITS` | `{"descriptionChars":1024,"piecesPerSlot":8,"weightMax":1000}` | A kit's limits: its description's length, the weighted pieces a slot holds (as many as a block type has looks) and a piece's weight range (a block look's), which a voxel kit's slot meshes share. |
+| <a id="limit-voxel-kit-limits"></a>`VOXEL_KIT_LIMITS` | `{"gameDataDepth":32,"materialIdMax":4095,"weightMax":1000,"jitterMax":4,"sheetSizeMin":16,"sheetSizeMax":16384}` |  |
+
+<a id="limits-project-model--voxel-materials"></a>
+## `voxel-materials.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-voxel-material-limits"></a>`VOXEL_MATERIAL_LIMITS` | `{"idMin":1,"idMax":4095,"tileMetresMin":0.5,"tileMetresMax":64,"heightDepthMax":0.25,"heightDepthDefault":0.02,"blendMetresMax":0.5,"blendMetresDefault":0.25,"gasColorDefault":"#ffffff","gasDensityDefault":0.5,"gasDensityMax":8}` |  |
+
+<a id="limits-project-model--voxel-portal"></a>
+## `voxel-portal.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-voxel-portal-defaults"></a>`VOXEL_PORTAL_DEFAULTS` | `{"open":false,"stops":{"light":true,"sight":true,"walk":true}}` | A door: shut, stopping light, sight and walkers (what a new portal starts as). |
+
+<a id="limits-project-model--voxel-world"></a>
+## `voxel-world.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-voxel-piece-seed-max"></a>`VOXEL_PIECE_SEED_MAX` | `4294967295` | The largest voxel piece seed (a voxel piece table holds a u32). |
+| <a id="limit-voxel-world-defaults"></a>`VOXEL_WORLD_DEFAULTS` | `{"ring":{"loadRadius":192,"unloadRadius":224,"loadHeight":96,"unloadHeight":128},"collision":{"radius":48,"height":24},"levels":{"level0":64,"level1":128,"relief":16},"sectionEdge":16,"savedFields":["material","role","shape"],"blendMetres":0.25,"bakeLevel":2,"fineBuild":"off"}` | The voxel format's defaults in metres, as a world without its own settings streams. |
+
+<a id="limits-project-model--water-body"></a>
+## `water-body.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-water-body-reach-default-m"></a>`WATER_BODY_REACH_DEFAULT_M` | `256` | A body's reach when none is set (metres): a lake of half a kilometre across. |
+
 <a id="limits-project-model--wind"></a>
 ## `wind.ts`
 
@@ -376,13 +347,3 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 |---|---|---|
 | <a id="limit-wind-defaults"></a>`WIND_DEFAULTS` | `{"scale":20,"octave":{"scale":0.27,"speed":1.6},"zoneBlend":2,"zonePriority":0,"zoneSize":[20,10,20],"zoneRadius":10}` | Defaults of the optional values. A 20 m pattern is a field's gust size; the second layer is about a quarter of it and a little faster, at a ratio that is not a whole number so the two never line up. |
 | <a id="limit-wind-limits"></a>`WIND_LIMITS` | `{"strengthMax":10,"gustMax":10,"gustFrequencyMax":10,"speedMax":100,"scaleMin":0.5,"scaleMax":10000,"octaveScaleMin":0.05,"octaveScaleMax":4,"octaveSpeedMax":8,"zoneSizeMax":100000,"blendMax":10000,"priorityMin":-1000,"priorityMax":1000}` | The bounds of the wind's values (validation, the editor's sliders). |
-
-<a id="limits-project-model--world-streaming"></a>
-## `world-streaming.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-streaming-budget-default-mb"></a>`STREAMING_BUDGET_DEFAULT_MB` | `768` | The memory streamed world cells may take on the page (MiB): decoded terrain tiles and their texture layers, block chunks' meshes. The default holds the render rings of an 8 km landscape of 512 m tiles and a 1 km block area many times over beside the texture budget on a laptop sharing 8–16 GiB with its integrated GPU; a ring that holds more is reported. |
-| <a id="limit-streaming-budget-max-mb"></a>`STREAMING_BUDGET_MAX_MB` | `65536` |  |
-| <a id="limit-streaming-budget-min-mb"></a>`STREAMING_BUDGET_MIN_MB` | `1` |  |
-| <a id="limit-streaming-radius-limits"></a>`STREAMING_RADIUS_LIMITS` | `{"min":1,"max":100000}` | A ring's radius and a hysteresis (metres). |

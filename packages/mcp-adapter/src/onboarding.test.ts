@@ -87,13 +87,14 @@ describe('MCP onboarding (real client, real backend)', () => {
     expect(page.body).toMatchObject({ ok: true, kind: 'page' });
     expect(page.text?.startsWith('# ')).toBe(true);
 
-    const section = await call('tl_docs', { topic: 'op.editBlocks' });
-    expect(section.body).toMatchObject({ ok: true, kind: 'section', title: 'editBlocks' });
-    expect(section.text).toContain('## editBlocks');
-    expect(section.text).not.toContain('## editTerrain');
+    const section = await call('tl_docs', { topic: 'op.editVoxels' });
+    expect(section.body).toMatchObject({ ok: true, kind: 'section', title: 'editVoxels' });
+    expect(section.text).toContain('## editVoxels');
+    expect(section.text).not.toContain('## graphEdit');
 
-    const area = await call('tl_docs', { topic: 'tool.tl_command.block-layers' });
-    expect(area.text).toContain('setBlockType');
+    const area = await call('tl_docs', { topic: 'tool.tl_command.retired' });
+    expect(area.text).toContain('retired_format');
+    expect(area.text).toContain('features/migration#retired-level-systems');
 
     const search = await call('tl_docs', { query: 'component light' });
     expect((search.body.matches as { topic: string }[]).some((m) => m.topic === 'component.light')).toBe(true);

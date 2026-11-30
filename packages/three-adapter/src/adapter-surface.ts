@@ -14,10 +14,11 @@ import type { SceneAdapter } from './adapter-types';
 import { createFrameCapture } from './capture';
 import type { QualityLevel } from './environment';
 import { ENV_STALE } from './environment-look';
+import { gpuMeasureTarget, type GpuMeasureTargetLike } from './gpu-measure-target';
+import { gpuPassHides } from './gpu-pass-hides';
 import type { LightingBakeLike, LightmapSet } from './lightmaps';
 import { EntityNode } from './render-graph';
 import type { ScenePreparations } from './scene-preparation';
-import { TERRAIN_ENTITY_KEY } from './terrain-view';
 import { PaintChannelView } from './vertex-paint-channel-view';
 import { PATH_PAINT_ENTITY_KEY } from './vertex-paint-paths-view';
 
@@ -61,6 +62,7 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
   const projectScratch = new THREE.Vector3();
   const projectWorld: number[] = [0, 0, 0];
   const projectScratch2 = new THREE.Vector3();
+  let measureTarget: GpuMeasureTargetLike | undefined;
   const { captureScreenshot, captureThumbnail } = createFrameCapture({ canvas: p.renderer.canvas, drawFrame: () => frame.draw(true), skipped: () => frame.skipped });
 
   function dispose(): { ok: true; alreadyDisposed?: true } {
@@ -68,6 +70,7 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     state.disposed = true;
     channelView?.dispose();
     p.isolation.dispose();
+    p.gpuLoad.dispose();
     models.disposePlayers();
     p.effects.dispose();
     state.lightmaps?.dispose();
@@ -92,12 +95,9 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     p.batcher?.dispose();
     p.viewCull.dispose();
     p.occlusion.dispose();
-    level.blockView.dispose();
-    level.terrains.dispose();
     level.splines.dispose();
-    level.archHost.dispose();
+    level.clipWorkers.dispose();
     level.scatter.dispose();
-    level.ownTiles?.dispose();
     p.entities.disposeBoxMaterials();
     x.unitBox.dispose();
     p.entities.docs.clear();
@@ -126,12 +126,18 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     },
     setQuality: (level: QualityLevel | null): boolean => p.qualityControl.choose(level),
     qualityLevel: (): QualityLevel => p.qualityControl.level().id,
+    qualityLevelSettings: () => p.qualityControl.level(),
+    qualityFrameRateCap: () => p.qualityControl.level().frameRateCap ?? null,
     lightingState: () => {
       const light = p.surfaceLight;
       const starting = state.disposed || p.renderer.backend === null;
       return { tier: p.qualityControl.tier(), live: light?.live === true, settled: !starting && (light === null || light.settled) };
     },
+    localLights: () => p.clusters.lights,
     takeGpuTime: () => p.gpuTiming.take(),
+    gpuPasses: () => p.gpuTiming.lastPasses(),
+    gpuLoad: () => p.gpuLoad,
+    gpuMeasure: () => (measureTarget ??= gpuMeasureTarget(p.gpuLoad, gpuPassHides, p.renderControl, () => p.renderer.current(), () => state.disposed || p.renderer.starting())),
     projectToScreen(target, out): boolean {
       const camera = state.camera;
       if (state.disposed || camera === null) return false;
@@ -177,8 +183,6 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
       state.lightmaps = x.lightmapSetOf(bakes);
       p.probes.setBakes(bakes);
       p.surfaceLight?.setBakes(bakes);
-      for (const id of level.blockView.layerIds()) level.blockView.setLightmapUv(id, state.lightmaps?.hasChunks(id) === true);
-      level.blockView.remeshAll();
     },
     setLightingView: (view) => {
       p.surfaceLight?.setLightingView(view);
@@ -187,10 +191,6 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     setLiveLighting: (on) => p.liveLighting.set(on),
     lightingReport: () => lightingReportOf(p, state.disposed),
     bakeLighting: (o) => (state.disposed || p.surfaceLight === null ? Promise.resolve({ ok: false as const, message: 'this view has no surface cache' }) : p.surfaceLight.bake(o)),
-    setArchitectureStyles(graphs): void {
-      if (!state.disposed) level.architecture.setStyles(graphs);
-    },
-    previewArchitecture: (preview): number => (state.disposed ? 0 : level.architecture.preview(preview)),
     materialsChanged(): void {
       state.lightmaps?.refresh();
       // What the probes bounce is the surfaces' colours.
@@ -208,7 +208,6 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     entityObject: (entityId, create) => (state.disposed ? null : ((create === true ? graph.nodeFor(entityId) : graph.node(entityId)) ?? null)),
     entityOf(object): string | null {
       for (let o: THREE.Object3D | null = object; o !== null; o = o.parent) if (o instanceof EntityNode) return o.entityId;
-      else if (typeof o.userData[TERRAIN_ENTITY_KEY] === 'string') return o.userData[TERRAIN_ENTITY_KEY] as string;
       return null;
     },
     occlusion: () => p.occlusion,
@@ -223,7 +222,7 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     clippedDecalWaits: (entityId, wait) => level.clipped?.waitForSurfaces(entityId, wait),
     paintPreview(entityId, target) {
       if (state.disposed || opts.vertexPaint === false) return null;
-      if ('path' in target) return target.path === 'spline' ? level.splines.paintPreview(entityId, target.side) : level.architecture.paintPreview(entityId, target.path, target.side);
+      if ('path' in target) return target.path === 'spline' ? level.splines.paintPreview(entityId, target.side) : null;
       return models.realization?.paintPreview(entityId, target.copy) ?? null;
     },
     paintOwnerOf(object): string | null {
@@ -236,15 +235,13 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     instanceSet: (entityId) => models.realization?.instanceSet(entityId) ?? null,
     instanceBuffer: (digest) => models.realization?.instanceBuffer(digest),
     modelFailures: () => models.realization?.failures() ?? new Map(),
-    blockLayers: () => level.blockView,
     seeThrough: () => level.seeThrough,
-    terrainDiagnostics: () => (level.terrains.ids().length > 0 ? level.terrains.diagnostics() : null),
-    terrains: () => level.terrains,
     scatter: () => level.scatter.stored,
     cover: () => level.scatter.cover,
+    plants: () => level.scatter.plants,
     currentRenderer: () => (state.disposed ? null : p.renderer.current()),
     frameSkipped: () => frame.skipped || p.precompile.active(),
-    lightSettling: () => p.surfaceLight !== null && p.surfaceLight.live && (!(p.surfaceCache!.relight.isSettled && p.surfaceCache!.probes.isSettled) || p.surfaceLight.viewBehind),
+    lightSettling: () => p.surfaceLight !== null && p.surfaceLight.live && (!(p.surfaceCache!.relight.isSettled && p.surfaceCache!.probesSettled) || p.surfaceLight.viewBehind || p.surfaceLight.probesBehind),
     lastFrame: () => ({ drawCalls: frame.counts.drawCalls, triangles: frame.counts.triangles, samples: frame.msaaMark, batching: p.batcher !== null && frame.drawn ? p.batcher.diagnostics() : null }),
   };
   // The settle surface — present iff the `models` option was given; never rejects.

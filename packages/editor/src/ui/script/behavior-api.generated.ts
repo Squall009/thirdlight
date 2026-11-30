@@ -830,22 +830,6 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "Project debug commands (run by tools and the in-game console, recorded with the input)."
     },
     {
-      "name": "grid",
-      "kind": "property",
-      "detail": "BehaviorGrid | undefined",
-      "type": "BehaviorGrid",
-      "optional": true,
-      "doc": "The block layers of the loaded scenes — read and write cells and their metadata, pick a cell with a ray, neighbours, named regions, change events, a diff for saves."
-    },
-    {
-      "name": "scatter",
-      "kind": "property",
-      "detail": "BehaviorScatter | undefined",
-      "type": "BehaviorScatter",
-      "optional": true,
-      "doc": "The trees, rocks and other copies the terrains' and block layers' scatter rules placed — find them by place, read them by address, hide, show or remove one (a ray that hits one names it: `PhysicsHit.scatter`)."
-    },
-    {
       "name": "splines",
       "kind": "property",
       "detail": "BehaviorSplines | undefined",
@@ -854,12 +838,12 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "The splines of the loaded scenes — a place and cross-section along one, its length, the nearest place on it."
     },
     {
-      "name": "surface",
+      "name": "voxels",
       "kind": "property",
-      "detail": "BehaviorSurface | undefined",
-      "type": "BehaviorSurface",
+      "detail": "BehaviorVoxels | undefined",
+      "type": "BehaviorVoxels",
       "optional": true,
-      "doc": "The ground at a point from whichever block layer or terrain is there — height, normal, slope, material layer weights (footsteps, effects, placing things)."
+      "doc": "The voxel worlds of the loaded scenes — read a voxel at a world position (null where the world is not loaded), set, dig and paint regions (read at once; meshes and colliders follow in one swap), wait for a region to load, and the changes sw"
     },
     {
       "name": "spawn",
@@ -1386,298 +1370,6 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "max",
       "kind": "property",
       "detail": "number"
-    }
-  ],
-  "BehaviorGrid": [
-    {
-      "name": "layers",
-      "kind": "method",
-      "detail": "(): readonly string[]",
-      "doc": "The block layers of the loaded scenes (their entity ids, in load order)."
-    },
-    {
-      "name": "get",
-      "kind": "method",
-      "detail": "(layer: string, x: number, y: number, z: number): GridCell | null",
-      "returns": "GridCell",
-      "doc": "The cell at [x, y, z] of a layer, or null when it is empty (or no such layer)."
-    },
-    {
-      "name": "set",
-      "kind": "method",
-      "detail": "(layer: string, x: number, y: number, z: number, cell: GridCellInput): boolean",
-      "doc": "Write a cell: a block and/or metadata overrides. False when refused."
-    },
-    {
-      "name": "clear",
-      "kind": "method",
-      "detail": "(layer: string, x: number, y: number, z: number): boolean",
-      "doc": "Empty a cell (its block and metadata). False when refused or already empty."
-    },
-    {
-      "name": "columnTop",
-      "kind": "method",
-      "detail": "(layer: string, x: number, z: number): number | null",
-      "doc": "The highest cell of a column holding a block (its y), or null."
-    },
-    {
-      "name": "surface",
-      "kind": "method",
-      "detail": "(layer: string, position: readonly [number, number, number]): GridSurface | null",
-      "returns": "GridSurface",
-      "doc": "The ground straight down from a world position: the top of the layer's blocks at or below it (sloped tops, ramps and half blocks included; inside the blocks: the top of the blocks there), with its height, normal, slope and whether it is wal"
-    },
-    {
-      "name": "columnSurface",
-      "kind": "method",
-      "detail": "(layer: string, x: number, z: number): GridSurface | null",
-      "returns": "GridSurface",
-      "doc": "The top surface of a column at its centre (cell x, z): the highest block's top, its height, normal, slope and whether it is walkable; null when the column holds no block."
-    },
-    {
-      "name": "worldToCell",
-      "kind": "method",
-      "detail": "(layer: string, position: readonly [number, number, number]): GridVec3 | null",
-      "returns": "GridVec3",
-      "doc": "The cell holding a world position (it may lie outside the layer's bounds), or null for no such layer."
-    },
-    {
-      "name": "cellToWorld",
-      "kind": "method",
-      "detail": "(layer: string, x: number, y: number, z: number): GridVec3 | null",
-      "returns": "GridVec3",
-      "doc": "The world position of a cell's centre, or null for no such layer."
-    },
-    {
-      "name": "meta",
-      "kind": "method",
-      "detail": "(layer: string, x: number, y: number, z: number, key: string): string | number | boolean | null",
-      "doc": "One effective metadata value of a cell (defaults included), or null for an unknown field or layer."
-    },
-    {
-      "name": "setMeta",
-      "kind": "method",
-      "detail": "(layer: string, x: number, y: number, z: number, key: string, value: string | number | boolean | null): boolean",
-      "doc": "Set one metadata value of a cell (null removes the override; an empty cell becomes a metadata-only cell). False when refused."
-    },
-    {
-      "name": "pick",
-      "kind": "method",
-      "detail": "(origin: readonly [number, number, number], direction: readonly [number, number, number], maxDistance?: number | undefined, layer?: string | undefined): GridPick | null",
-      "returns": "GridPick",
-      "doc": "The first block cell a ray enters (every layer, or one), with the face it entered through; null when none within maxDistance (default 100 m)."
-    },
-    {
-      "name": "neighbours",
-      "kind": "method",
-      "detail": "(layer: string, x: number, y: number, z: number, diagonal?: boolean | undefined): readonly GridVec3[]",
-      "doc": "The cells next to [x, y, z] inside the layer's bounds: the 6 face neighbours, or all 26 with diagonal."
-    },
-    {
-      "name": "walkNeighbours",
-      "kind": "method",
-      "detail": "(layer: string, cell: readonly number[], options?: GridWalkOptions | undefined): readonly GridWalkPlace[]",
-      "doc": "The places one step away from the place a cell names (the top it is, or the top a walker in that cell stands on): to the four neighbouring columns (eight with diagonal), within the step, drop and headroom limits, not across a wall or closed"
-    },
-    {
-      "name": "path",
-      "kind": "method",
-      "detail": "(layer: string, from: readonly number[], to: readonly number[], options?: GridWalkOptions | undefined): readonly GridWalkPlace[] | null",
-      "doc": "The cheapest walk between the places two cells name ([x, y, z] each), start and end included, each with the cost so far; null when there is none (or the search passes 65,536 places: `pathOutcome` tells which)."
-    },
-    {
-      "name": "pathOutcome",
-      "kind": "method",
-      "detail": "(): GridWalkPathOutcome | null",
-      "doc": "Why the last `path` call answered as it did: \"found\"; \"none\" (no walk joins the two places); \"limit\" (the search passed 65,536 places first: a path may still exist, e.g. ask for a nearer cell); \"invalid\" (a layer, cell or option that does n"
-    },
-    {
-      "name": "reachable",
-      "kind": "method",
-      "detail": "(layer: string, from: readonly number[], maxCost: number, options?: GridWalkOptions | undefined): readonly GridWalkPlace[]",
-      "doc": "The places reachable from the place a cell names within a cost (metres, times any cost field), cheapest first, the start included (at most 65,536)."
-    },
-    {
-      "name": "regions",
-      "kind": "method",
-      "detail": "(layer: string): readonly string[]",
-      "doc": "The region ids of a layer (each room drawn on it is one too: its outline's id, and \"-s1\", \"-s2\"… for its upper storeys)."
-    },
-    {
-      "name": "region",
-      "kind": "method",
-      "detail": "(layer: string, regionId: string): readonly GridVec3[] | null",
-      "doc": "The cells of a named region (at most 65,536), or null when the layer has no such region."
-    },
-    {
-      "name": "inRegion",
-      "kind": "method",
-      "detail": "(layer: string, regionId: string, x: number, y: number, z: number): boolean",
-      "doc": "Whether a cell lies in a named region."
-    },
-    {
-      "name": "setTypeMaterials",
-      "kind": "method",
-      "detail": "(blockId: string, materials: Readonly<Record<string, string | null>>): boolean",
-      "doc": "Swap the materials a block type wears in every layer (`{slot: materialId}`, a slot of its look or \"*\"; `null` puts a slot back to the type's own). It is part of the simulation at once; the cells show it once the material has loaded. False w"
-    },
-    {
-      "name": "typeMaterials",
-      "kind": "method",
-      "detail": "(blockId: string): Readonly<Record<string, string>> | null",
-      "doc": "The materials a block type wears now (its own mapping with the swaps over it), or null (an unknown type, or no project materials)."
-    },
-    {
-      "name": "setCutaway",
-      "kind": "method",
-      "detail": "(layer: string, zone: string, cut: boolean | null): boolean",
-      "doc": "Force a cut-away zone of a layer hidden (true) or shown (false) whatever the subject does, or give it back to the subject (null). A zone is a region the layer's cutaway lists, or \"#<row>\" for one of its height planes. Drawing only (it fades"
-    },
-    {
-      "name": "setCutawaySubject",
-      "kind": "method",
-      "detail": "(targetId: string | null): boolean",
-      "doc": "The object whose position decides the layers' cut-aways (what is cut while it stands under or inside it), or null for the camera's target (the default). False when the id is not a string."
-    },
-    {
-      "name": "setCutawayPoint",
-      "kind": "method",
-      "detail": "(point: readonly number[]): boolean",
-      "doc": "A world point [x, y, z] that decides the layers' cut-aways in place of an object. False when it is not three finite numbers."
-    },
-    {
-      "name": "setKit",
-      "kind": "method",
-      "detail": "(layer: string, kit: string | null, region?: string | undefined): boolean",
-      "doc": "Show a kit over a layer (no region) or one of its regions: its block types are drawn, collide and spawn as each type's swap under the kit, without changing the cells (a dungeon burnt in place). Null shows no kit there (the authored one incl"
-    },
-    {
-      "name": "kit",
-      "kind": "method",
-      "detail": "(layer: string, region?: string | undefined): string | null",
-      "doc": "The kit a layer (no region) or one of its regions shows now (null: none)."
-    },
-    {
-      "name": "setArchitecturePreset",
-      "kind": "method",
-      "detail": "(from: string, to: string | null): boolean",
-      "doc": "Restyle generated architecture: every outline styled by preset `from` is made by preset `to` instead (its style, values and trim sheet), in every loaded and later loaded scene, without touching the outlines; null puts `from` back. The page "
-    },
-    {
-      "name": "architecturePreset",
-      "kind": "method",
-      "detail": "(from: string): string | null",
-      "doc": "The preset shown in place of `from` now (null: `from` itself)."
-    },
-    {
-      "name": "doorLinks",
-      "kind": "method",
-      "detail": "(): readonly GridDoorLink[]",
-      "doc": "The doors of the loaded buildings whose interiors are scenes of their own, from each side that is loaded: the door's place, where one arriving through it stands and the way out there (degrees, as `character_place`'s facing), and the same of"
-    },
-    {
-      "name": "doorLink",
-      "kind": "method",
-      "detail": "(point: readonly number[], reach?: number | undefined): GridDoorLink | null",
-      "returns": "GridDoorLink",
-      "doc": "The linked door nearest a world point within `reach` metres (absent: 2) on the ground, or null."
-    },
-    {
-      "name": "edge",
-      "kind": "method",
-      "detail": "(layer: string, x: number, y: number, z: number, side: '-x' | '+x' | '-z' | '+z'): GridEdge | null",
-      "returns": "GridEdge",
-      "doc": "The edge piece on a side of a cell (a wall, door or fence between it and its neighbour), or null when none stands there."
-    },
-    {
-      "name": "blocked",
-      "kind": "method",
-      "detail": "(layer: string, x: number, y: number, z: number, side: '-x' | '+x' | '-z' | '+z'): boolean",
-      "doc": "Whether an edge piece blocks moving from a cell across one of its sides (a wall or a closed door does; an open door, a non-blocking piece or no piece does not). Where no piece stands, a room's wall drawn on the layer blocks (its doorways an"
-    },
-    {
-      "name": "setEdge",
-      "kind": "method",
-      "detail": "(layer: string, x: number, y: number, z: number, side: '-x' | '+x' | '-z' | '+z', edge: GridEdgeInput): boolean",
-      "doc": "Put an edge piece on a side of a cell. False when refused (not an edge block type, outside the bounds, a rotation other than 0 or 180)."
-    },
-    {
-      "name": "clearEdge",
-      "kind": "method",
-      "detail": "(layer: string, x: number, y: number, z: number, side: '-x' | '+x' | '-z' | '+z'): boolean",
-      "doc": "Remove the edge piece on a side of a cell. False when refused or none stands there."
-    },
-    {
-      "name": "setEdgeOpen",
-      "kind": "method",
-      "detail": "(layer: string, x: number, y: number, z: number, side: '-x' | '+x' | '-z' | '+z', open: boolean): boolean",
-      "doc": "Open or close the edge piece on a side of a cell (a door): open, it blocks no passage and has no collider. False when none stands there or it already is."
-    },
-    {
-      "name": "edgeEntity",
-      "kind": "method",
-      "detail": "(layer: string, x: number, y: number, z: number, side: '-x' | '+x' | '-z' | '+z'): string | null",
-      "doc": "The id of the object a live edge piece spawns (its prefab's root), or null when the edge shows no live piece."
-    },
-    {
-      "name": "entity",
-      "kind": "method",
-      "detail": "(layer: string, x: number, y: number, z: number): string | null",
-      "doc": "The id of the object a live block's cell spawns (its prefab's root; a cell a larger block covers names the block's), or null when the cell shows no live block. The id is the cell's from the write on; the object is in the game from the end o"
-    },
-    {
-      "name": "cellOf",
-      "kind": "method",
-      "detail": "(entityId: string): (GridVec3 & { readonly layer: string; readonly side?: '-x' | '-z' | undefined; }) | null",
-      "returns": "BehaviorGrid.cellOf()",
-      "doc": "The cell a live block's object belongs to (its root or any of its children; the block's anchor cell; for a live edge piece the cell whose side it stands on, with that side), or null for any other object."
-    },
-    {
-      "name": "changes",
-      "kind": "method",
-      "detail": "(): readonly GridChange[]",
-      "doc": "The cells scripts wrote in the previous step, in write order."
-    },
-    {
-      "name": "diff",
-      "kind": "method",
-      "detail": "(): GridDiff",
-      "returns": "GridDiff",
-      "doc": "The cells changed since the run started, as plain data for a save."
-    },
-    {
-      "name": "applyDiff",
-      "kind": "method",
-      "detail": "(diff: GridDiff): boolean",
-      "doc": "Re-apply a saved diff (after loading a save). False when it does not fit the loaded layers."
-    }
-  ],
-  "BehaviorGrid.cellOf()": [
-    {
-      "name": "x",
-      "kind": "property",
-      "detail": "number"
-    },
-    {
-      "name": "y",
-      "kind": "property",
-      "detail": "number"
-    },
-    {
-      "name": "z",
-      "kind": "property",
-      "detail": "number"
-    },
-    {
-      "name": "layer",
-      "kind": "property",
-      "detail": "string"
-    },
-    {
-      "name": "side",
-      "kind": "property",
-      "detail": "'-x' | '-z' | undefined",
-      "optional": true
     }
   ],
   "BehaviorHealth": [
@@ -2431,45 +2123,6 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "Change a value of the project settings document (kept in the player's browser; an engine setting it drives — volume, quality — applies at once). False when the key is unknown or the value does not fit."
     }
   ],
-  "BehaviorScatter": [
-    {
-      "name": "near",
-      "kind": "method",
-      "detail": "(position: readonly [number, number, number], radius: number, options?: { rule?: string | undefined; source?: string | undefined; hidden?: boolean | undefined; limit?: number | undefined; } | undefined): readonly ScatterCopyInfo[]",
-      "doc": "The copies standing within `radius` metres of a world position (measured across the ground, x and z), nearest first: of one rule or object only, hidden ones too (`hidden: true`), at most `limit` (default 64, at most 1,024)."
-    },
-    {
-      "name": "get",
-      "kind": "method",
-      "detail": "(address: string): ScatterCopyInfo | null",
-      "returns": "ScatterCopyInfo",
-      "doc": "The copy at an address (hidden ones too), or null when there is none or it was removed."
-    },
-    {
-      "name": "hide",
-      "kind": "method",
-      "detail": "(address: string): boolean",
-      "doc": "Hide a copy: it is not drawn and does not collide until shown again. False when there is no such copy or it is hidden already."
-    },
-    {
-      "name": "show",
-      "kind": "method",
-      "detail": "(address: string): boolean",
-      "doc": "Show a hidden copy again. False when it is not hidden."
-    },
-    {
-      "name": "remove",
-      "kind": "method",
-      "detail": "(address: string): boolean",
-      "doc": "Remove a copy for the rest of the run (not drawn, no collider). False when there is no such copy (or it is gone already)."
-    },
-    {
-      "name": "changed",
-      "kind": "method",
-      "detail": "(): readonly { readonly address: string; readonly state: 'hidden' | 'removed'; }[]",
-      "doc": "The copies scripts hid or removed this run (for a save: put them back with `hide` and `remove`)."
-    }
-  ],
   "BehaviorSceneControl": [
     {
       "name": "load",
@@ -2881,22 +2534,6 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "number"
     }
   ],
-  "BehaviorSurface": [
-    {
-      "name": "at",
-      "kind": "method",
-      "detail": "(position: readonly [number, number, number]): SurfaceInfo | null",
-      "returns": "SurfaceInfo",
-      "doc": "The ground at or below a world position (a point inside blocks gives their top), or null where no block layer or loaded terrain tile has ground (a hole, off the level)."
-    },
-    {
-      "name": "top",
-      "kind": "method",
-      "detail": "(x: number, z: number): SurfaceInfo | null",
-      "returns": "SurfaceInfo",
-      "doc": "The highest ground at world x, z, or null where there is none."
-    }
-  ],
   "BehaviorTagQuery": [
     {
       "name": "mask",
@@ -3158,6 +2795,319 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "Device pixels per CSS px."
     }
   ],
+  "BehaviorVoxelWorld": [
+    {
+      "name": "name",
+      "kind": "property",
+      "detail": "string",
+      "doc": "The world's name (its `voxelWorld` component's `world`)."
+    },
+    {
+      "name": "get",
+      "kind": "method",
+      "detail": "(x: number, y: number, z: number): VoxelValue | null",
+      "returns": "VoxelValue",
+      "doc": "The voxel at a world position, or null where the world is not loaded there (never air for that). Inside a structure: its voxel where its cell is not air, else the world's own."
+    },
+    {
+      "name": "coverageAt",
+      "kind": "method",
+      "detail": "(x: number, y: number, z: number): number | null",
+      "doc": "How much of the light a cell at a world position blocks, 0 (open) to 1 (solid): the world's own voxels joined with the props marked `affectsLighting` standing in it (never part of the voxels, never saved). In a structure's cell that is not "
+    },
+    {
+      "name": "raycast",
+      "kind": "method",
+      "detail": "(origin: readonly [number, number, number], direction: readonly [number, number, number], maxDistance: number, options?: VoxelRayOptions | undefined): VoxelRayHit | null",
+      "returns": "VoxelRayHit",
+      "doc": "The first voxel a ray meets from `origin` along `direction` (metres; any length) within `maxDistance` metres, or null. The ray steps from cell face to cell face (never between two cells that touch only by an edge); past the full-detail ring"
+    },
+    {
+      "name": "regionAt",
+      "kind": "method",
+      "detail": "(x: number, y: number, z: number): VoxelRegionInfo | null",
+      "returns": "VoxelRegionInfo",
+      "doc": "The open region the cell at a world position is in: its id, whether it is enclosed, its volume (m³), whether the cell is under open sky, and its portals (door and window openings), and the structure whose box holds the point (`grid`). Null "
+    },
+    {
+      "name": "portalsOf",
+      "kind": "method",
+      "detail": "(regionId: number): readonly VoxelPortalInfo[]",
+      "doc": "The portals (door and window openings) of a region by its id (`regionAt`'s), each with its box and the regions it joins; of a portal's id, that portal. Empty when the id is not a region now (an edit split or joined it)."
+    },
+    {
+      "name": "findPath",
+      "kind": "method",
+      "detail": "(from: readonly [number, number, number], to: readonly [number, number, number], options?: VoxelWalkOptions | undefined): number",
+      "doc": "Asks for a way a walker can go from `from` to `to` (world metres: where it stands or its middle; the standing place under it, to 2 m, or beside it, is taken). Returns the query's id, answered in `ctx.voxels.paths` at a later step: its waypo"
+    },
+    {
+      "name": "reach",
+      "kind": "method",
+      "detail": "(from: readonly [number, number, number], maxDistance: number, options?: (VoxelWalkOptions & { readonly points?: boolean | undefined; }) | undefined): number",
+      "doc": "Asks for every place a walker can stand within `maxDistance` metres walked from `from`, structures' rooms through their doors included. Returns the query's id, answered in `ctx.voxels.reaches` at a later step: how many, their box and floor "
+    },
+    {
+      "name": "surfaceAt",
+      "kind": "method",
+      "detail": "(x: number, y: number, z: number, options?: VoxelSurfaceOptions | undefined): VoxelSurface | null",
+      "returns": "VoxelSurface",
+      "doc": "The surface at a world position and what the voxels say of it: the surface the point is on, in or up to 2 m over (open air; any depth of water or gas, so a swimmer reads the bed). A structure's surface under the point answers before the wor"
+    },
+    {
+      "name": "materialAt",
+      "kind": "method",
+      "detail": "(x: number, y: number, z: number): VoxelMaterialInfo | null",
+      "returns": "VoxelMaterialInfo",
+      "doc": "The material record of the voxel at a world position (null where the world is not loaded there, the cell is air, or its id has no material record in the build)."
+    },
+    {
+      "name": "materialOf",
+      "kind": "method",
+      "detail": "(id: number): VoxelMaterialInfo | null",
+      "returns": "VoxelMaterialInfo",
+      "doc": "The material record a voxel material id is (null: no material in the build has that id)."
+    },
+    {
+      "name": "set",
+      "kind": "method",
+      "detail": "(region: VoxelRegion, voxel: VoxelWrite): VoxelEditResult",
+      "doc": "Write a voxel into every cell of a region (readable at once; meshes and colliders follow in one swap): a structure's cells there that are not air take it in the structure, the world's own cells everywhere else (none inside a structure's sol"
+    },
+    {
+      "name": "dig",
+      "kind": "method",
+      "detail": "(region: VoxelRegion): VoxelEditResult",
+      "doc": "Empty every cell of a region to air: the world's own cells and every structure's whose centres lie in it (a dig through a house's wall into the ground opens both)."
+    },
+    {
+      "name": "paint",
+      "kind": "method",
+      "detail": "(region: VoxelRegion, paint: VoxelPaint): VoxelEditResult",
+      "doc": "Change the material or wetness of the non-air cells of a region (the world's and every structure's), keeping their shape and role (only shader data changes)."
+    },
+    {
+      "name": "isResident",
+      "kind": "method",
+      "detail": "(region: VoxelRegion): boolean",
+      "doc": "Whether every cell of a region is loaded (reads give values, changes are accepted)."
+    },
+    {
+      "name": "whenResident",
+      "kind": "method",
+      "detail": "(region: VoxelRegion): number",
+      "doc": "Waits for every cell of a region to be loaded: returns the wait's id, answered in `ctx.voxels.waits` at a later step's start (resident, or not when the world unloaded first)."
+    },
+    {
+      "name": "setSavedFields",
+      "kind": "method",
+      "detail": "(fields: readonly VoxelField[]): boolean",
+      "doc": "Which fields of the game's changes a save keeps (the world's `savedFields` until set; each run starts with them again). False when the list names something else."
+    },
+    {
+      "name": "rings",
+      "kind": "method",
+      "detail": "(): VoxelRings",
+      "returns": "VoxelRings",
+      "doc": "The distances the world streams with now (metres, the quality level applied)."
+    },
+    {
+      "name": "setRings",
+      "kind": "method",
+      "detail": "(change: VoxelRingChange | null): VoxelRingsResult",
+      "doc": "Change the world's distances while the game runs (merged into its scene's; null: back to the scene's own). Applied without a reload: the levels drawn change in one swap, chunks past a smaller load ring go."
+    },
+    {
+      "name": "save",
+      "kind": "method",
+      "detail": "(): number",
+      "doc": "Make a save of the game's changes to the world (its structures' too): returns the save's id, answered in `ctx.voxels.saves` at a later step with the save's bytes (and the same as text for a save document)."
+    },
+    {
+      "name": "restore",
+      "kind": "method",
+      "detail": "(save: string | Uint8Array<ArrayBufferLike>, onMismatch: VoxelMismatchChoice): VoxelRestoreResult",
+      "doc": "Restore a save (its bytes, or its text) in place of the game's changes: loaded cells read it at once, the rest as they load. `onMismatch`: what wins where the world's files changed since the save (a structure's too; the pieces of a structur"
+    }
+  ],
+  "BehaviorVoxels": [
+    {
+      "name": "worlds",
+      "kind": "method",
+      "detail": "(): readonly string[]",
+      "doc": "The loaded worlds' names, in load order."
+    },
+    {
+      "name": "world",
+      "kind": "method",
+      "detail": "(name: string): BehaviorVoxelWorld | null",
+      "returns": "BehaviorVoxelWorld",
+      "doc": "A loaded world by name (null: no loaded scene names it)."
+    },
+    {
+      "name": "changes",
+      "kind": "property",
+      "detail": "readonly VoxelChange[]",
+      "doc": "The changes swapped in since the previous step, every world's, in swap order."
+    },
+    {
+      "name": "waits",
+      "kind": "property",
+      "detail": "readonly VoxelWaitAnswer[]",
+      "doc": "The `whenResident` waits answered at this step's start."
+    },
+    {
+      "name": "saves",
+      "kind": "property",
+      "detail": "readonly VoxelSaveAnswer[]",
+      "doc": "The saves (`save()`) answered at this step's start."
+    },
+    {
+      "name": "paths",
+      "kind": "property",
+      "detail": "readonly VoxelPathAnswer[]",
+      "doc": "The paths (`findPath`) answered at this step's start, in the order asked."
+    },
+    {
+      "name": "reaches",
+      "kind": "property",
+      "detail": "readonly VoxelReachAnswer[]",
+      "doc": "The reaches (`reach`) answered at this step's start, in the order asked."
+    },
+    {
+      "name": "mismatches",
+      "kind": "property",
+      "detail": "readonly VoxelMismatch[]",
+      "doc": "The restored chunks found made on other world files than now, since the previous step, and whether the save was kept there."
+    },
+    {
+      "name": "get",
+      "kind": "method",
+      "detail": "(x: number, y: number, z: number): VoxelValue | null",
+      "returns": "VoxelValue",
+      "doc": "The voxel at a world position, or null where the world is not loaded there (never air for that). Inside a structure: its voxel where its cell is not air, else the world's own."
+    },
+    {
+      "name": "coverageAt",
+      "kind": "method",
+      "detail": "(x: number, y: number, z: number): number | null",
+      "doc": "How much of the light a cell at a world position blocks, 0 (open) to 1 (solid): the world's own voxels joined with the props marked `affectsLighting` standing in it (never part of the voxels, never saved). In a structure's cell that is not "
+    },
+    {
+      "name": "raycast",
+      "kind": "method",
+      "detail": "(origin: readonly [number, number, number], direction: readonly [number, number, number], maxDistance: number, options?: VoxelRayOptions | undefined): VoxelRayHit | null",
+      "returns": "VoxelRayHit",
+      "doc": "The first voxel a ray meets from `origin` along `direction` (metres; any length) within `maxDistance` metres, or null. The ray steps from cell face to cell face (never between two cells that touch only by an edge); past the full-detail ring"
+    },
+    {
+      "name": "regionAt",
+      "kind": "method",
+      "detail": "(x: number, y: number, z: number): VoxelRegionInfo | null",
+      "returns": "VoxelRegionInfo",
+      "doc": "The open region the cell at a world position is in: its id, whether it is enclosed, its volume (m³), whether the cell is under open sky, and its portals (door and window openings), and the structure whose box holds the point (`grid`). Null "
+    },
+    {
+      "name": "portalsOf",
+      "kind": "method",
+      "detail": "(regionId: number): readonly VoxelPortalInfo[]",
+      "doc": "The portals (door and window openings) of a region by its id (`regionAt`'s), each with its box and the regions it joins; of a portal's id, that portal. Empty when the id is not a region now (an edit split or joined it)."
+    },
+    {
+      "name": "findPath",
+      "kind": "method",
+      "detail": "(from: readonly [number, number, number], to: readonly [number, number, number], options?: VoxelWalkOptions | undefined): number",
+      "doc": "Asks for a way a walker can go from `from` to `to` (world metres: where it stands or its middle; the standing place under it, to 2 m, or beside it, is taken). Returns the query's id, answered in `ctx.voxels.paths` at a later step: its waypo"
+    },
+    {
+      "name": "reach",
+      "kind": "method",
+      "detail": "(from: readonly [number, number, number], maxDistance: number, options?: (VoxelWalkOptions & { readonly points?: boolean | undefined; }) | undefined): number",
+      "doc": "Asks for every place a walker can stand within `maxDistance` metres walked from `from`, structures' rooms through their doors included. Returns the query's id, answered in `ctx.voxels.reaches` at a later step: how many, their box and floor "
+    },
+    {
+      "name": "surfaceAt",
+      "kind": "method",
+      "detail": "(x: number, y: number, z: number, options?: VoxelSurfaceOptions | undefined): VoxelSurface | null",
+      "returns": "VoxelSurface",
+      "doc": "The surface at a world position and what the voxels say of it: the surface the point is on, in or up to 2 m over (open air; any depth of water or gas, so a swimmer reads the bed). A structure's surface under the point answers before the wor"
+    },
+    {
+      "name": "materialAt",
+      "kind": "method",
+      "detail": "(x: number, y: number, z: number): VoxelMaterialInfo | null",
+      "returns": "VoxelMaterialInfo",
+      "doc": "The material record of the voxel at a world position (null where the world is not loaded there, the cell is air, or its id has no material record in the build)."
+    },
+    {
+      "name": "materialOf",
+      "kind": "method",
+      "detail": "(id: number): VoxelMaterialInfo | null",
+      "returns": "VoxelMaterialInfo",
+      "doc": "The material record a voxel material id is (null: no material in the build has that id)."
+    },
+    {
+      "name": "set",
+      "kind": "method",
+      "detail": "(region: VoxelRegion, voxel: VoxelWrite): VoxelEditResult",
+      "doc": "Write a voxel into every cell of a region (readable at once; meshes and colliders follow in one swap): a structure's cells there that are not air take it in the structure, the world's own cells everywhere else (none inside a structure's sol"
+    },
+    {
+      "name": "dig",
+      "kind": "method",
+      "detail": "(region: VoxelRegion): VoxelEditResult",
+      "doc": "Empty every cell of a region to air: the world's own cells and every structure's whose centres lie in it (a dig through a house's wall into the ground opens both)."
+    },
+    {
+      "name": "paint",
+      "kind": "method",
+      "detail": "(region: VoxelRegion, paint: VoxelPaint): VoxelEditResult",
+      "doc": "Change the material or wetness of the non-air cells of a region (the world's and every structure's), keeping their shape and role (only shader data changes)."
+    },
+    {
+      "name": "isResident",
+      "kind": "method",
+      "detail": "(region: VoxelRegion): boolean",
+      "doc": "Whether every cell of a region is loaded (reads give values, changes are accepted)."
+    },
+    {
+      "name": "whenResident",
+      "kind": "method",
+      "detail": "(region: VoxelRegion): number",
+      "doc": "Waits for every cell of a region to be loaded: returns the wait's id, answered in `ctx.voxels.waits` at a later step's start (resident, or not when the world unloaded first)."
+    },
+    {
+      "name": "setSavedFields",
+      "kind": "method",
+      "detail": "(fields: readonly VoxelField[]): boolean",
+      "doc": "Which fields of the game's changes a save keeps (the world's `savedFields` until set; each run starts with them again). False when the list names something else."
+    },
+    {
+      "name": "rings",
+      "kind": "method",
+      "detail": "(): VoxelRings",
+      "returns": "VoxelRings",
+      "doc": "The distances the world streams with now (metres, the quality level applied)."
+    },
+    {
+      "name": "setRings",
+      "kind": "method",
+      "detail": "(change: VoxelRingChange | null): VoxelRingsResult",
+      "doc": "Change the world's distances while the game runs (merged into its scene's; null: back to the scene's own). Applied without a reload: the levels drawn change in one swap, chunks past a smaller load ring go."
+    },
+    {
+      "name": "save",
+      "kind": "method",
+      "detail": "(): number",
+      "doc": "Make a save of the game's changes to the world (its structures' too): returns the save's id, answered in `ctx.voxels.saves` at a later step with the save's bytes (and the same as text for a save document)."
+    },
+    {
+      "name": "restore",
+      "kind": "method",
+      "detail": "(save: string | Uint8Array<ArrayBufferLike>, onMismatch: VoxelMismatchChoice): VoxelRestoreResult",
+      "doc": "Restore a save (its bytes, or its text) in place of the game's changes: loaded cells read it at once, the rest as they load. `onMismatch`: what wins where the world's files changed since the save (a structure's too; the pieces of a structur"
+    }
+  ],
   "BehaviorWorldView": [
     {
       "name": "transform",
@@ -3403,329 +3353,6 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "message",
       "kind": "property",
       "detail": "string"
-    }
-  ],
-  "GridCell": [
-    {
-      "name": "block",
-      "kind": "property",
-      "detail": "string | null"
-    },
-    {
-      "name": "rot",
-      "kind": "property",
-      "detail": "number",
-      "doc": "Degrees about +Y the block is shown at: 0, 90, 180 or 270 (a connected block: the turn its neighbours resolve)."
-    },
-    {
-      "name": "variant",
-      "kind": "property",
-      "detail": "number",
-      "doc": "The variant shown (an unset variant resolved from the weights and the position, or a connected block's piece)."
-    },
-    {
-      "name": "piece",
-      "kind": "property",
-      "detail": "string | undefined",
-      "optional": true,
-      "doc": "A connected block's piece (single, end, straight, corner, t, cross, base, cap); absent: not connected or no rule for it."
-    },
-    {
-      "name": "kitBlock",
-      "kind": "property",
-      "detail": "string | undefined",
-      "optional": true,
-      "doc": "The block a kit draws in its place (`setKit`; rot, variant and piece are that block's); absent: no kit swaps it. `block` stays the cell's own."
-    },
-    {
-      "name": "meta",
-      "kind": "property",
-      "detail": "Readonly<Record<string, string | number | boolean>>",
-      "doc": "The effective metadata (schema defaults, then the block's defaults, then the cell's own values)."
-    },
-    {
-      "name": "anchor",
-      "kind": "property",
-      "detail": "GridVec3 | undefined",
-      "type": "GridVec3",
-      "optional": true,
-      "doc": "For a cell covered by a larger block's footprint: that block's anchor cell (absent otherwise)."
-    },
-    {
-      "name": "corners",
-      "kind": "property",
-      "detail": "readonly number[] | undefined",
-      "optional": true,
-      "doc": "A sloped top: the heights of its corners (−x−z, +x−z, +x+z, −x+z) in cell heights above its bottom, 0-4 (absent: a flat full top, all 1)."
-    }
-  ],
-  "GridDiff": [
-    {
-      "name": "version",
-      "kind": "property",
-      "detail": "1"
-    },
-    {
-      "name": "layers",
-      "kind": "property",
-      "detail": "readonly { readonly layer: string; readonly cells: readonly (readonly [number, number, number, BlockCell | null])[]; readonly edges?: readonly (readonly [number, number, number, number, BlockEdge | null])[] | undefined; }[]"
-    },
-    {
-      "name": "types",
-      "kind": "property",
-      "detail": "Readonly<Record<string, Readonly<Record<string, string>>>> | undefined",
-      "optional": true,
-      "doc": "The block types' material swaps (block id → slot → material over the type's own mapping); absent: none."
-    },
-    {
-      "name": "kits",
-      "kind": "property",
-      "detail": "readonly (readonly [string, string | null, string | null])[] | undefined",
-      "optional": true,
-      "doc": "The kits scripts set (`setKit`): [layer, region (null: the whole layer), kit (null: none)]; absent: none."
-    },
-    {
-      "name": "architecturePresets",
-      "kind": "property",
-      "detail": "readonly (readonly [string, string])[] | undefined",
-      "optional": true,
-      "doc": "The architecture presets scripts swapped (`setArchitecturePreset`): [preset, the one shown in its place]; absent: none."
-    }
-  ],
-  "GridDoorLink": [
-    {
-      "name": "id",
-      "kind": "property",
-      "detail": "string",
-      "doc": "`<building>/<door>`: the same on both sides."
-    },
-    {
-      "name": "building",
-      "kind": "property",
-      "detail": "string"
-    },
-    {
-      "name": "door",
-      "kind": "property",
-      "detail": "string"
-    },
-    {
-      "name": "entity",
-      "kind": "property",
-      "detail": "string",
-      "doc": "The object this side is drawn on, and its scene (null: none known)."
-    },
-    {
-      "name": "scene",
-      "kind": "property",
-      "detail": "string | null"
-    },
-    {
-      "name": "side",
-      "kind": "property",
-      "detail": "'outside' | 'inside'"
-    },
-    {
-      "name": "to",
-      "kind": "property",
-      "detail": "GridDoorSide & { readonly scene: string; }",
-      "type": "GridDoorLink.to",
-      "doc": "The other side: the scene it is in, its door and where one arriving through it stands."
-    },
-    {
-      "name": "position",
-      "kind": "property",
-      "detail": "readonly [number, number, number]"
-    },
-    {
-      "name": "spawn",
-      "kind": "property",
-      "detail": "readonly [number, number, number]"
-    },
-    {
-      "name": "facing",
-      "kind": "property",
-      "detail": "number"
-    }
-  ],
-  "GridDoorLink.to": [
-    {
-      "name": "position",
-      "kind": "property",
-      "detail": "readonly [number, number, number]"
-    },
-    {
-      "name": "spawn",
-      "kind": "property",
-      "detail": "readonly [number, number, number]"
-    },
-    {
-      "name": "facing",
-      "kind": "property",
-      "detail": "number"
-    },
-    {
-      "name": "scene",
-      "kind": "property",
-      "detail": "string"
-    }
-  ],
-  "GridEdge": [
-    {
-      "name": "block",
-      "kind": "property",
-      "detail": "string"
-    },
-    {
-      "name": "rot",
-      "kind": "property",
-      "detail": "number",
-      "doc": "0, or 180: it faces the other way (a connected piece: the way its ends resolve)."
-    },
-    {
-      "name": "variant",
-      "kind": "property",
-      "detail": "number",
-      "doc": "The look shown (an unset one resolved from the weights and the place, or a connected piece)."
-    },
-    {
-      "name": "piece",
-      "kind": "property",
-      "detail": "string | undefined",
-      "optional": true,
-      "doc": "A connected piece's piece (single, end, straight, corner, base, cap); absent: not connected or no rule for it."
-    },
-    {
-      "name": "kitBlock",
-      "kind": "property",
-      "detail": "string | undefined",
-      "optional": true,
-      "doc": "The edge piece a kit draws in its place (rot, variant, piece and blocked are that piece's); absent: no kit swaps it."
-    },
-    {
-      "name": "open",
-      "kind": "property",
-      "detail": "boolean",
-      "doc": "Open (a door)."
-    },
-    {
-      "name": "blocked",
-      "kind": "property",
-      "detail": "boolean",
-      "doc": "Whether it blocks passage across the edge now (its type blocks, and it is not open)."
-    }
-  ],
-  "GridPick": [
-    {
-      "name": "layer",
-      "kind": "property",
-      "detail": "string"
-    },
-    {
-      "name": "x",
-      "kind": "property",
-      "detail": "number"
-    },
-    {
-      "name": "y",
-      "kind": "property",
-      "detail": "number"
-    },
-    {
-      "name": "z",
-      "kind": "property",
-      "detail": "number"
-    },
-    {
-      "name": "normal",
-      "kind": "property",
-      "detail": "GridVec3",
-      "type": "GridVec3",
-      "doc": "The face the ray entered through (a unit axis vector)."
-    },
-    {
-      "name": "distance",
-      "kind": "property",
-      "detail": "number",
-      "doc": "Metres along the ray."
-    },
-    {
-      "name": "point",
-      "kind": "property",
-      "detail": "GridVec3",
-      "type": "GridVec3"
-    }
-  ],
-  "GridSurface": [
-    {
-      "name": "layer",
-      "kind": "property",
-      "detail": "string"
-    },
-    {
-      "name": "x",
-      "kind": "property",
-      "detail": "number",
-      "doc": "The cell whose top it is."
-    },
-    {
-      "name": "y",
-      "kind": "property",
-      "detail": "number"
-    },
-    {
-      "name": "z",
-      "kind": "property",
-      "detail": "number"
-    },
-    {
-      "name": "height",
-      "kind": "property",
-      "detail": "number",
-      "doc": "The world height of the surface there (metres)."
-    },
-    {
-      "name": "point",
-      "kind": "property",
-      "detail": "GridVec3",
-      "type": "GridVec3",
-      "doc": "The surface point in world space."
-    },
-    {
-      "name": "normal",
-      "kind": "property",
-      "detail": "GridVec3",
-      "type": "GridVec3",
-      "doc": "The surface's unit normal."
-    },
-    {
-      "name": "slope",
-      "kind": "property",
-      "detail": "number",
-      "doc": "Degrees from level."
-    },
-    {
-      "name": "walkable",
-      "kind": "property",
-      "detail": "boolean",
-      "doc": "Whether the slope is at most the layer's maxSlope (absent: the project's steepest walkable slope)."
-    }
-  ],
-  "GridVec3": [
-    {
-      "name": "x",
-      "kind": "property",
-      "detail": "number"
-    },
-    {
-      "name": "y",
-      "kind": "property",
-      "detail": "number"
-    },
-    {
-      "name": "z",
-      "kind": "property",
-      "detail": "number"
     }
   ],
   "InputDeviceStatus": [
@@ -4001,20 +3628,6 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "property",
       "detail": "number",
       "doc": "Metres from the ray's origin."
-    },
-    {
-      "name": "cell",
-      "kind": "property",
-      "detail": "[number, number, number] | undefined",
-      "optional": true,
-      "doc": "A block layer's cell when the ray hit one (then `entityId` is the layer): [x, y, z] in `ctx.grid` coordinates — the cell just inside the surface."
-    },
-    {
-      "name": "scatter",
-      "kind": "property",
-      "detail": "string | undefined",
-      "optional": true,
-      "doc": "A scatter copy's address when the ray hit one (then `entityId` is the terrain or layer it stands on; `ctx.scatter` takes it)."
     }
   ],
   "PhysicsStepClient": [
@@ -4373,14 +3986,21 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "property",
       "detail": "number | undefined",
       "optional": true,
-      "doc": "The memory streamed terrain tiles and block chunks may take in Play and the export, MiB (absent: `STREAMING_BUDGET_DEFAULT_MB`)."
+      "doc": "Retired with world streaming: the value a project kept, read by nothing in the engine."
     },
     {
       "name": "architecture_ship_meshes",
       "kind": "property",
       "detail": "number | undefined",
       "optional": true,
-      "doc": "Exports ship generated architecture's meshes too (0 no, 1 yes; absent: no, generated at load)."
+      "doc": "Retired with generated architecture: the value a project kept, read by nothing in the engine."
+    },
+    {
+      "name": "voxel_piece_seed",
+      "kind": "property",
+      "detail": "number | undefined",
+      "optional": true,
+      "doc": "The voxel world's piece seed: which of a kit slot's meshes each piece draws (`VOXEL_PIECE_SEED_KEY`; absent: 0)."
     },
     {
       "name": "see_through",
@@ -4449,6 +4069,37 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "readonly [number, number, number]"
     }
   ],
+  "ResolvedPhysical": [
+    {
+      "name": "profile",
+      "kind": "property",
+      "detail": "string | undefined",
+      "optional": true,
+      "doc": "The profile it came from (absent: none named)."
+    },
+    {
+      "name": "density",
+      "kind": "property",
+      "detail": "number"
+    },
+    {
+      "name": "friction",
+      "kind": "property",
+      "detail": "number"
+    },
+    {
+      "name": "restitution",
+      "kind": "property",
+      "detail": "number"
+    },
+    {
+      "name": "flowRate",
+      "kind": "property",
+      "detail": "number | undefined",
+      "optional": true,
+      "doc": "Absent: not a liquid (no profile or override gives one)."
+    }
+  ],
   "SaveStorageInfo": [
     {
       "name": "persisted",
@@ -4464,53 +4115,6 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "quota",
       "kind": "property",
       "detail": "number | null"
-    }
-  ],
-  "ScatterCopyInfo": [
-    {
-      "name": "address",
-      "kind": "property",
-      "detail": "string",
-      "doc": "Its address (what `get`, `hide`, `show` and `remove` take, and what a ray hit names)."
-    },
-    {
-      "name": "source",
-      "kind": "property",
-      "detail": "string",
-      "doc": "The terrain or block layer it stands on."
-    },
-    {
-      "name": "rule",
-      "kind": "property",
-      "detail": "string"
-    },
-    {
-      "name": "cell",
-      "kind": "property",
-      "detail": "readonly [number, number]",
-      "doc": "Its candidate cell [ix, iz] (the rule's grid)."
-    },
-    {
-      "name": "position",
-      "kind": "property",
-      "detail": "readonly [number, number, number]",
-      "doc": "Where it stands (world), its turn (quaternion [x, y, z, w]) and its size (the model's times this)."
-    },
-    {
-      "name": "rotation",
-      "kind": "property",
-      "detail": "readonly [number, number, number, number]"
-    },
-    {
-      "name": "scale",
-      "kind": "property",
-      "detail": "number"
-    },
-    {
-      "name": "hidden",
-      "kind": "property",
-      "detail": "boolean",
-      "doc": "A script hid it (it is not drawn and does not collide)."
     }
   ],
   "SceneTransitionView": [
@@ -4608,72 +4212,6 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "number"
     }
   ],
-  "SurfaceInfo": [
-    {
-      "name": "source",
-      "kind": "property",
-      "detail": "'blocks' | 'terrain'",
-      "doc": "What answered: `'blocks'` (a block layer) or `'terrain'`, and that object's id."
-    },
-    {
-      "name": "object",
-      "kind": "property",
-      "detail": "string"
-    },
-    {
-      "name": "height",
-      "kind": "property",
-      "detail": "number",
-      "doc": "World height of the ground (metres), and the point on it."
-    },
-    {
-      "name": "point",
-      "kind": "property",
-      "detail": "readonly [number, number, number]"
-    },
-    {
-      "name": "normal",
-      "kind": "property",
-      "detail": "readonly [number, number, number]",
-      "doc": "Unit normal."
-    },
-    {
-      "name": "slope",
-      "kind": "property",
-      "detail": "number",
-      "doc": "Degrees from level."
-    },
-    {
-      "name": "layers",
-      "kind": "property",
-      "detail": "readonly number[]",
-      "doc": "The material layers showing there, strongest first, and their weights (0–1, summing to 1)."
-    },
-    {
-      "name": "weights",
-      "kind": "property",
-      "detail": "readonly number[]"
-    },
-    {
-      "name": "wetness",
-      "kind": "property",
-      "detail": "number",
-      "doc": "Painted wetness 0–1 (block paint; 0 on terrain)."
-    },
-    {
-      "name": "cell",
-      "kind": "property",
-      "detail": "readonly [number, number, number] | undefined",
-      "optional": true,
-      "doc": "On a block layer: the cell whose top it is (`ctx.grid.get`/`meta` read it) and its block type."
-    },
-    {
-      "name": "block",
-      "kind": "property",
-      "detail": "string | undefined",
-      "optional": true
-    }
-  ],
   "TriggerEventRecord": [
     {
       "name": "type",
@@ -4747,6 +4285,425 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "y",
       "kind": "property",
       "detail": "number"
+    }
+  ],
+  "VoxelBox": [
+    {
+      "name": "min",
+      "kind": "property",
+      "detail": "readonly [number, number, number]"
+    },
+    {
+      "name": "max",
+      "kind": "property",
+      "detail": "readonly [number, number, number]"
+    }
+  ],
+  "VoxelMaterialInfo": [
+    {
+      "name": "id",
+      "kind": "property",
+      "detail": "number",
+      "doc": "The voxel material id."
+    },
+    {
+      "name": "materialId",
+      "kind": "property",
+      "detail": "string"
+    },
+    {
+      "name": "name",
+      "kind": "property",
+      "detail": "string"
+    },
+    {
+      "name": "use",
+      "kind": "property",
+      "detail": "'construction' | 'terrain' | 'liquid' | 'gas'"
+    },
+    {
+      "name": "kit",
+      "kind": "property",
+      "detail": "string | null",
+      "doc": "The kit whose pieces its edges draw (null: none)."
+    },
+    {
+      "name": "physical",
+      "kind": "property",
+      "detail": "ResolvedPhysical",
+      "type": "ResolvedPhysical"
+    },
+    {
+      "name": "gameData",
+      "kind": "property",
+      "detail": "GameDataJson",
+      "doc": "The game's own data (null: none), never read by the engine."
+    }
+  ],
+  "VoxelRayHit": [
+    {
+      "name": "distance",
+      "kind": "property",
+      "detail": "number",
+      "doc": "Metres from the origin to where the ray enters the voxel."
+    },
+    {
+      "name": "point",
+      "kind": "property",
+      "detail": "readonly [number, number, number]",
+      "doc": "That point (world metres)."
+    },
+    {
+      "name": "at",
+      "kind": "property",
+      "detail": "readonly [number, number, number]",
+      "doc": "The centre of the voxel hit (world metres): `get`, `dig` and `set` at it act on that voxel."
+    },
+    {
+      "name": "normal",
+      "kind": "property",
+      "detail": "readonly [number, number, number]",
+      "doc": "The face entered, as its outward normal (0, 0, 0: the ray started inside)."
+    },
+    {
+      "name": "voxel",
+      "kind": "property",
+      "detail": "VoxelValue | null",
+      "type": "VoxelValue",
+      "doc": "The voxel (null: met in the coarser levels or the far field, which hold no single voxel)."
+    },
+    {
+      "name": "far",
+      "kind": "property",
+      "detail": "boolean",
+      "doc": "Met in the far field or a coarser level than full detail."
+    },
+    {
+      "name": "grid",
+      "kind": "property",
+      "detail": "number",
+      "doc": "Whose cells it met: 0 the world's own, else the structure's grid id (its object's `voxelStructure.grid`)."
+    },
+    {
+      "name": "cell",
+      "kind": "property",
+      "detail": "readonly [number, number, number]",
+      "doc": "The cell met, in that grid's own cells (a structure's are turned with it: `at` is the same cell in world metres)."
+    }
+  ],
+  "VoxelRegionInfo": [
+    {
+      "name": "id",
+      "kind": "property",
+      "detail": "number",
+      "doc": "The region's id: the same while the region does not change (it is joined or split by an edit, or grows as chunks load)."
+    },
+    {
+      "name": "portal",
+      "kind": "property",
+      "detail": "boolean",
+      "doc": "The cell is in an opening (a portal between regions), not in a region."
+    },
+    {
+      "name": "enclosed",
+      "kind": "property",
+      "detail": "boolean",
+      "doc": "Nothing of the region is under open sky, it reaches no space that is not loaded yet, and not the world's edge: a room whose openings are its only ways out. A region reaching a chunk not loaded is never enclosed."
+    },
+    {
+      "name": "complete",
+      "kind": "property",
+      "detail": "boolean",
+      "doc": "The region reaches no space that is not loaded yet (false: it may continue there)."
+    },
+    {
+      "name": "volume",
+      "kind": "property",
+      "detail": "number",
+      "doc": "The region's volume in m³ (the loaded part of it while not complete)."
+    },
+    {
+      "name": "sky",
+      "kind": "property",
+      "detail": "boolean",
+      "doc": "This cell is under open sky: no solid voxel above it in its column (as far as the world is loaded)."
+    },
+    {
+      "name": "seesSky",
+      "kind": "property",
+      "detail": "boolean",
+      "doc": "Some cell of the region is under open sky."
+    },
+    {
+      "name": "portals",
+      "kind": "property",
+      "detail": "number",
+      "doc": "A region: the portals (openings) on its boundary; a portal: the regions it joins."
+    },
+    {
+      "name": "kind",
+      "kind": "property",
+      "detail": "VoxelRegionKind",
+      "doc": "A room, the outdoors, a portal, or not known yet ({@link VoxelRegionKind})."
+    },
+    {
+      "name": "grid",
+      "kind": "property",
+      "detail": "number",
+      "doc": "The structure whose box (of its cells that are not air, in its own turned grid) holds the point: its grid id (0: none). A room inside a building names the building's grid; the region itself is the world's (the structure is stamped into the "
+    },
+    {
+      "name": "bounds",
+      "kind": "property",
+      "detail": "VoxelBox",
+      "type": "VoxelBox",
+      "doc": "The box its cells fill (world metres; the loaded part while not complete)."
+    },
+    {
+      "name": "surface",
+      "kind": "property",
+      "detail": "number",
+      "doc": "Its surface against solid voxels in m² (cell faces of 0.25 m²; door and window openings are not surface)."
+    },
+    {
+      "name": "meanFreePath",
+      "kind": "property",
+      "detail": "number",
+      "doc": "Its mean free path in metres, 4 × volume / surface: the mean distance sound travels between two reflections in it (Sabine's room estimate; 0 with no surface). A 4 × 3 × 5 m room: 2.55 m."
+    }
+  ],
+  "VoxelRings": [
+    {
+      "name": "ring",
+      "kind": "property",
+      "detail": "{ readonly loadRadius: number; readonly unloadRadius: number; readonly loadHeight: number; readonly unloadHeight: number; }",
+      "type": "VoxelRings.ring"
+    },
+    {
+      "name": "collision",
+      "kind": "property",
+      "detail": "{ readonly radius: number; readonly height: number; }",
+      "type": "VoxelRings.collision"
+    },
+    {
+      "name": "levels",
+      "kind": "property",
+      "detail": "{ readonly level0: number; readonly level1: number; readonly relief: number; }",
+      "type": "VoxelRings.levels"
+    },
+    {
+      "name": "quality",
+      "kind": "property",
+      "detail": "string | null",
+      "doc": "The quality level (null: the page has not reported one yet; the scene's own distances apply)."
+    },
+    {
+      "name": "budgetBytes",
+      "kind": "property",
+      "detail": "number | null",
+      "doc": "The stream memory budget in bytes (null: the host's)."
+    },
+    {
+      "name": "reliefSteps",
+      "kind": "property",
+      "detail": "number",
+      "doc": "Relief lattice steps a cell within `levels.relief` (the quality level's; 0: no relief)."
+    }
+  ],
+  "VoxelRings.collision": [
+    {
+      "name": "radius",
+      "kind": "property",
+      "detail": "number"
+    },
+    {
+      "name": "height",
+      "kind": "property",
+      "detail": "number"
+    }
+  ],
+  "VoxelRings.levels": [
+    {
+      "name": "level0",
+      "kind": "property",
+      "detail": "number"
+    },
+    {
+      "name": "level1",
+      "kind": "property",
+      "detail": "number"
+    },
+    {
+      "name": "relief",
+      "kind": "property",
+      "detail": "number"
+    }
+  ],
+  "VoxelRings.ring": [
+    {
+      "name": "loadRadius",
+      "kind": "property",
+      "detail": "number"
+    },
+    {
+      "name": "unloadRadius",
+      "kind": "property",
+      "detail": "number"
+    },
+    {
+      "name": "loadHeight",
+      "kind": "property",
+      "detail": "number"
+    },
+    {
+      "name": "unloadHeight",
+      "kind": "property",
+      "detail": "number"
+    }
+  ],
+  "VoxelSurface": [
+    {
+      "name": "grid",
+      "kind": "property",
+      "detail": "number",
+      "doc": "Whose cells: 0 the world's own, else the structure's grid id."
+    },
+    {
+      "name": "at",
+      "kind": "property",
+      "detail": "readonly [number, number, number]",
+      "doc": "The surface voxel's centre (world metres): `get` at it reads that voxel."
+    },
+    {
+      "name": "height",
+      "kind": "property",
+      "detail": "number",
+      "doc": "The surface's height (world metres): the voxel's floor plus its fill (a block: its top)."
+    },
+    {
+      "name": "slope",
+      "kind": "property",
+      "detail": "number",
+      "doc": "Its slope in degrees, 0 (level) to 90: from the heights of the ground in the four columns beside it. A wall standing beside it is left out (ground at a wall's foot is as level as the ground), a cliff of ground is not."
+    },
+    {
+      "name": "material",
+      "kind": "property",
+      "detail": "number",
+      "doc": "The surface voxel's material id, role and wetness (0 dry … 7)."
+    },
+    {
+      "name": "role",
+      "kind": "property",
+      "detail": "number"
+    },
+    {
+      "name": "wetness",
+      "kind": "property",
+      "detail": "number"
+    },
+    {
+      "name": "sky",
+      "kind": "property",
+      "detail": "boolean",
+      "doc": "Nothing solid over it in its column, as far up as the world is loaded: under open sky."
+    },
+    {
+      "name": "water",
+      "kind": "property",
+      "detail": "VoxelSurfaceWater | null",
+      "type": "VoxelSurfaceWater",
+      "doc": "The water standing on it (null: none). A point in a lake reads the lake's bed and the water over it."
+    },
+    {
+      "name": "gas",
+      "kind": "property",
+      "detail": "VoxelSurfaceGas | null",
+      "type": "VoxelSurfaceGas",
+      "doc": "The lowest bank of gas over it (null: none)."
+    },
+    {
+      "name": "materialEdge",
+      "kind": "property",
+      "detail": "number | null",
+      "doc": "The distance (metres, between column centres) to the nearest ground of another material on the same surface: not the storey under it, nor the meadow over a cave. 8 where there is none within 8 m. Null unless asked for (`distances`)."
+    },
+    {
+      "name": "construction",
+      "kind": "property",
+      "detail": "number | null",
+      "doc": "The distance (metres) to the nearest voxel of a construction role standing on the same surface (a wall, a floor, a structure), 0 on one; 8 where there is none within 8 m. Null unless asked for (`distances`)."
+    }
+  ],
+  "VoxelSurfaceGas": [
+    {
+      "name": "bottom",
+      "kind": "property",
+      "detail": "number",
+      "doc": "Its lowest cell's floor and its highest cell's top (world metres)."
+    },
+    {
+      "name": "top",
+      "kind": "property",
+      "detail": "number"
+    },
+    {
+      "name": "density",
+      "kind": "property",
+      "detail": "number",
+      "doc": "The mean density of its cells, 0 … 1 of its material's full density."
+    },
+    {
+      "name": "material",
+      "kind": "property",
+      "detail": "number",
+      "doc": "The gas's material id."
+    }
+  ],
+  "VoxelSurfaceWater": [
+    {
+      "name": "top",
+      "kind": "property",
+      "detail": "number",
+      "doc": "The water's top (world metres)."
+    },
+    {
+      "name": "depth",
+      "kind": "property",
+      "detail": "number",
+      "doc": "The top less the surface's height (metres)."
+    },
+    {
+      "name": "material",
+      "kind": "property",
+      "detail": "number",
+      "doc": "The liquid's material id."
+    }
+  ],
+  "VoxelValue": [
+    {
+      "name": "material",
+      "kind": "property",
+      "detail": "number",
+      "doc": "Material id (0: air)."
+    },
+    {
+      "name": "role",
+      "kind": "property",
+      "detail": "number",
+      "doc": "Role (0: air): what the voxel is to meshing and collision (ground, wall, beam, …)."
+    },
+    {
+      "name": "shape",
+      "kind": "property",
+      "detail": "number",
+      "doc": "Fill level, 0 (empty) to 15 (full)."
+    },
+    {
+      "name": "wetness",
+      "kind": "property",
+      "detail": "number",
+      "doc": "Wetness, 0 (dry) to 7."
     }
   ]
 };

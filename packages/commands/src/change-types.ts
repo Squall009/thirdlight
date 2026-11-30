@@ -81,7 +81,17 @@ export type V3OwnedComponent =
   /** v4 scenes only: a box or sphere overriding the scene's wind. */
   | 'windZone'
   /** v4 scenes only: how a view subject parts foliage. */
-  | 'foliageBend';
+  | 'interactor'
+  /** v4 scenes only: one of the project's voxel worlds, streamed while the scene is loaded. */
+  | 'voxelWorld'
+  /** v4 scenes only: a building's definition, written into its own grid of a voxel world by the backend. */
+  | 'voxelStructure'
+  /** v4 scenes only: open or shut state of a prop standing in an opening of a voxel structure. */
+  | 'voxelPortal'
+  /** v4 scenes only: a lake's definition, its liquid voxels written by the backend. */
+  | 'waterBody'
+  /** v4 scenes only: a box of fog's definition, its gas voxels written by the backend. */
+  | 'fogBody';
 
 /** Every `setComponent`-owned component (the base five plus the six v3 ones). */
 export type OwnedComponent =
@@ -272,77 +282,93 @@ export interface SetScriptLibrariesChange {
   behaviors: { behaviorId: string; previous: BehaviorRecord; next: BehaviorRecord }[];
 }
 
-/**
- * `editBlocks` change data — the layer, the chunks [cx, cz] and
- * regions whose contents changed, and how many cells changed. Compact on
- * purpose (a large fill stays small in events and retry records); clients
- * read the chunks back with `queryBlocks`.
- */
-export interface EditBlocksChange {
-  type: 'editBlocks';
-  entityId: string;
-  chunks: [number, number][];
-  regions: string[];
-  cells: number;
-  /** Columns whose top row moved under the command's `surface` / `sculpt` edits (absent: it had none). */
-  rebased?: number;
-}
-
-/** undo/redo of `editBlocks` — the chunks and regions the edit changed, before and after. */
-export interface EditBlocksInverse {
-  kind: 'editBlocks';
-  entityId: string;
-  patch: import('./block-patch').BlockLayerPatch;
-}
-
 /** `setBlockType`/`deleteBlockType` change data. */
 export interface SetBlockTypeChange {
   type: 'setBlockType';
   blockId: string;
-  previous: import('@thirdlight/project-model').BlockType | null;
-  next: import('@thirdlight/project-model').BlockType | null;
+  previous: import('@thirdlight/project-model').RetiredObject | null;
+  next: import('@thirdlight/project-model').RetiredObject | null;
 }
 export interface SetBlockTypeInverse {
   kind: 'setBlockType';
   blockId: string;
-  restore: import('@thirdlight/project-model').BlockType | null;
+  restore: import('@thirdlight/project-model').RetiredObject | null;
 }
 
 /** `setCellFields` change data (the whole schema before and after). */
 export interface SetCellFieldsChange {
   type: 'setCellFields';
-  previous: import('@thirdlight/project-model').CellField[];
-  next: import('@thirdlight/project-model').CellField[];
+  previous: import('@thirdlight/project-model').RetiredObject[];
+  next: import('@thirdlight/project-model').RetiredObject[];
 }
 export interface SetCellFieldsInverse {
   kind: 'setCellFields';
-  restore: import('@thirdlight/project-model').CellField[];
+  restore: import('@thirdlight/project-model').RetiredObject[];
 }
 
 /** `setKit`/`deleteKit` change data: one kit before and after (null = none). */
 export interface SetKitChange {
   type: 'setKit';
   kitId: string;
-  previous: import('@thirdlight/project-model').KitDef | null;
-  next: import('@thirdlight/project-model').KitDef | null;
+  previous: import('@thirdlight/project-model').RetiredObject | null;
+  next: import('@thirdlight/project-model').RetiredObject | null;
 }
 export interface SetKitInverse {
   kind: 'setKit';
   kitId: string;
-  restore: import('@thirdlight/project-model').KitDef | null;
+  restore: import('@thirdlight/project-model').RetiredObject | null;
+}
+
+/** `setVoxelKit`/`deleteVoxelKit` change data: one voxel kit before and after (null = none). */
+export interface SetVoxelKitChange {
+  type: 'setVoxelKit';
+  voxelKitId: string;
+  previous: import('@thirdlight/project-model').VoxelKit | null;
+  next: import('@thirdlight/project-model').VoxelKit | null;
+}
+export interface SetVoxelKitInverse {
+  kind: 'setVoxelKit';
+  voxelKitId: string;
+  restore: import('@thirdlight/project-model').VoxelKit | null;
+}
+
+/** `setDressing`/`deleteDressing` change data: one dressing before and after (null = none). */
+export interface SetDressingChange {
+  type: 'setDressing';
+  dressingId: string;
+  previous: import('@thirdlight/project-model').DressingDef | null;
+  next: import('@thirdlight/project-model').DressingDef | null;
+}
+export interface SetDressingInverse {
+  kind: 'setDressing';
+  dressingId: string;
+  restore: import('@thirdlight/project-model').DressingDef | null;
+}
+
+/** `setMaterialProfile`/`deleteMaterialProfile` change data: one of the project's physical profiles before and after (null = none). */
+export interface SetMaterialProfileChange {
+  type: 'setMaterialProfile';
+  profileId: string;
+  previous: import('@thirdlight/project-model').MaterialProfile | null;
+  next: import('@thirdlight/project-model').MaterialProfile | null;
+}
+export interface SetMaterialProfileInverse {
+  kind: 'setMaterialProfile';
+  profileId: string;
+  restore: import('@thirdlight/project-model').MaterialProfile | null;
 }
 
 /** `setBlockStamp`/`deleteBlockStamp` change data. */
 export interface SetBlockStampChange {
   type: 'setBlockStamp';
   stampId: string;
-  previous: import('@thirdlight/project-model').BlockStamp | null;
-  next: import('@thirdlight/project-model').BlockStamp | null;
+  previous: import('@thirdlight/project-model').RetiredObject | null;
+  next: import('@thirdlight/project-model').RetiredObject | null;
 }
 export interface SetBlockStampInverse {
   kind: 'setBlockStamp';
   stampId: string;
-  restore: import('@thirdlight/project-model').BlockStamp | null;
+  restore: import('@thirdlight/project-model').RetiredObject | null;
 }
 
 /** Undo of a library op: restore the library and its dependents' records. */
@@ -785,11 +811,13 @@ export type ChangeData =
   | SetEffectChange
   | SetScriptLibraryChange
   | SetScriptLibrariesChange
-  | EditBlocksChange
   | SetBlockTypeChange
   | SetCellFieldsChange
   | SetBlockStampChange
   | SetKitChange
+  | SetVoxelKitChange
+  | SetDressingChange
+  | SetMaterialProfileChange
   | SetUiChange
   | SetDialogueChange
   | SetModesChange
@@ -842,11 +870,13 @@ export type ForwardChange =
   | SetEffectChange
   | SetScriptLibraryChange
   | SetScriptLibrariesChange
-  | EditBlocksChange
   | SetBlockTypeChange
   | SetCellFieldsChange
   | SetBlockStampChange
   | SetKitChange
+  | SetVoxelKitChange
+  | SetDressingChange
+  | SetMaterialProfileChange
   | SetUiChange
   | SetDialogueChange
   | SetModesChange
@@ -1055,11 +1085,13 @@ export interface SetSceneIndexInverse {
 
 export type InverseSpec =
   | import('./prefab-link-types').PrefabLinkEditInverse
-  | EditBlocksInverse
   | SetBlockTypeInverse
   | SetCellFieldsInverse
   | SetBlockStampInverse
   | SetKitInverse
+  | SetVoxelKitInverse
+  | SetDressingInverse
+  | SetMaterialProfileInverse
   | GraphEditInverse
   | SetGraphInverse
   | SetEffectInverse

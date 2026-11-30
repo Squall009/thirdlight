@@ -10,7 +10,7 @@
  * the suns lighting it as bits), the light lists, the suns (`SUN_WORDS`
  * each: direction toward it, caster mask, colour, shadows, its share
  * weight), the light records (`LIGHT_WORDS`), the room lists, and the
- * rooms (`surface-rooms.ts`) at `roomsAt`.
+ * rooms (`surface-room-words.ts`) at `roomsAt`.
  *
  * Every directional light on lights the cache (its bounce and reflections
  * read it). Materials draw directional lights per pixel, so a texel's
@@ -34,9 +34,8 @@
 import { LIGHT_LAYERS_ALL } from '@thirdlight/project-model';
 
 import { lightReach, type CacheLight } from './surface-changes';
-import type { SurfaceRooms } from './surface-rooms';
 import type { SurfaceCacheHost } from './surface-cache-host';
-import { TEXEL_POINT_FLOATS, patchTexelPoints, tileTexelPoints } from './surface-texels';
+import { TEXEL_POINT_FLOATS, tileTexelPoints } from './surface-texels';
 import { SURFACE_TEXEL_METRES } from './surface-cache-atlas';
 
 /**
@@ -146,7 +145,7 @@ export interface LightPassFrame {
   readonly slices: readonly { readonly texels: number; readonly lights: readonly number[]; readonly suns: number; readonly level: number; /** The rooms its texels may be in (absent: none). */ readonly rooms?: readonly number[] }[];
   /** The point, spot and area lights. */
   readonly lights: readonly CacheLight[];
-  /** Per light, the rooms it may light (null or absent: not held to rooms), and the packed rooms (`SurfaceRooms.words`). */
+  /** Per light, the rooms it may light (null or absent: not held to rooms), and the packed rooms (`surface-room-words.ts`). */
   readonly lightRooms?: readonly (readonly number[] | null)[];
   readonly rooms?: Uint32Array;
   /** The directional lights on (at most `MAX_CACHE_SUNS`). */
@@ -228,25 +227,22 @@ function lights(l: CacheLight, layers: number): boolean {
 /**
  * This frame's planned work from the host (`SurfaceCacheHost.slicesThisFrame`):
  * each slice's texel points, the lights whose reach touches its unit and
- * whose mask shares a layer with it, and the suns on whose mask does. With
- * rooms, a light standing in a closed room set reaches only the units
- * those rooms touch, and the pass tests each texel's room.
+ * whose mask shares a layer with it, and the suns on whose mask does. No
+ * light is held to rooms (the frame carries none: `surface-room-words.ts`).
  */
-export function lightFrameOf(host: SurfaceCacheHost, all: readonly CacheLight[], points: Float32Array | null = null, rooms: SurfaceRooms | null = null, rayScale = 1, drawnSuns?: ReadonlySet<string>): LightPassFrame {
+export function lightFrameOf(host: SurfaceCacheHost, all: readonly CacheLight[], points: Float32Array | null = null, rayScale = 1, drawnSuns?: ReadonlySet<string>): LightPassFrame {
   const slices = host.slicesThisFrame();
   const texels = slices.reduce((n, s) => n + (s.to - s.from), 0);
   const out = points !== null && points.length >= texels * TEXEL_POINT_FLOATS ? points : new Float32Array(texels * TEXEL_POINT_FLOATS);
   const local = all.filter((l) => l.on && l.kind !== 'directional');
   const suns = cacheSuns(all);
   const reach = local.map((l) => lightReach(l));
-  const held = rooms === null ? null : local.map((l) => rooms.lightRooms(l.position, l.shadows === false));
   const list: LightPassFrame['slices'][number][] = [];
   let at = 0;
   for (const s of slices) {
     const src = host.texelsOf(s.unit.key);
     const n = s.to - s.from;
     if (src === null) out.fill(0, at, at + n * TEXEL_POINT_FLOATS);
-    else if ('patch' in src) patchTexelPoints(src, s.from, s.to, out, at);
     else tileTexelPoints(src, s.from, s.to, out, at);
     at += n * TEXEL_POINT_FLOATS;
     const layers = s.unit.layers ?? LIGHT_LAYERS_ALL;
@@ -255,18 +251,15 @@ export function lightFrameOf(host: SurfaceCacheHost, all: readonly CacheLight[],
       if (!lights(l, layers)) return;
       const r = reach[j]!;
       for (let k = 0; k < 3; k += 1) if (l.position[k]! + r < s.unit.min[k]! || l.position[k]! - r > s.unit.max[k]!) return;
-      const h = held?.[j] ?? null;
-      if (h !== null && !rooms!.touches(s.unit.min, s.unit.max, h)) return;
       touching.push(j);
     });
-    const unitRooms = held !== null && touching.some((j) => held[j] !== null) ? rooms!.unitRooms(s.unit.min, s.unit.max) : [];
     let sunBits = 0;
     suns.forEach((l, i) => {
       if (lights(l, layers)) sunBits |= 1 << i;
     });
-    list.push({ texels: n, lights: touching, suns: sunBits >>> 0, level: src === null ? 0 : 'patch' in src ? Math.round(Math.log2(src.texel / SURFACE_TEXEL_METRES)) : src.level, ...(unitRooms.length > 0 ? { rooms: unitRooms } : {}) });
+    list.push({ texels: n, lights: touching, suns: sunBits >>> 0, level: src === null ? 0 : src.level});
   }
-  return { points: out, slices: list, lights: local, suns, ...(drawnSuns !== undefined ? { drawnSuns } : {}), ...(rayScale !== 1 ? { rayScale } : {}), ...(rooms !== null && held!.some((h) => h !== null) ? { lightRooms: held!, rooms: rooms.words } : {}) };
+  return { points: out, slices: list, lights: local, suns, ...(drawnSuns !== undefined ? { drawnSuns } : {}), ...(rayScale !== 1 ? { rayScale } : {}) };
 }
 
 /** A linear colour's luminance (Rec. 709). */

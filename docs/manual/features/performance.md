@@ -10,6 +10,24 @@ heap and GPU memory, load time, draw calls, simulation step cost and
 garbage, editor command latency, per scene class) are in
 `tools/perf/classes.ts`; they are for a mid-range desktop GPU at 1920×1080.
 
+**The frame profile.** Every game page (Play and an export) keeps a profile of its last frames: named spans of the
+page's thread (the host's and the renderer's stages), the simulation worker's (its steps: scripts, physics, voxel
+streaming, animation, sent with each tick) and the voxel job workers' (each job's time on its worker), each
+frame's draw calls, triangles and heap, the quality tier's frame budget per thread and category with each
+category's use against it (`FRAME_BUDGET_BY_TIER` in project-model's `quality-levels.ts`), the time slices the
+frame arbiter hands out (`frameSliceMs` in `@thirdlight/shared`: one table every system that spreads work over
+frames reads its milliseconds from; it does not add the slices up against the frame, pass unused time on or react
+to load, so on a busy frame they can still add to more than the frame), the tier's memory budgets with the bytes each system holds now (`MEMORY_BUDGET_BY_TIER` beside the frame
+budget: one entry per budget a system keeps, each the constant that system reads, summed against the tier's page
+and GPU target; `counters.memory`, the Profiler tab's Memory table), and the last long frames with what every
+thread did over them. A page's tools read all of it as plain data
+through `window.__tlProfiler.read()`; the perf harness and `tools/voxel-bench` headroom print each thread's CPU a
+frame from it. The GPU appears as pass shares only: at a frame-rate cap its timestamps are not milliseconds, and
+the headroom meter (`run.mjs headroom`) measures its room on demand. Recording costs about a microsecond a span
+(about 25 spans a page frame), and nothing is built until something reads it. The editor's **Profiler** tab, the
+overlay's profiler view (Shift+F3), capture files and the `tl_diagnostics` profile digest show it:
+[The frame profiler](profiler.md).
+
 **Benchmark projects.** Five classes — small (100 entities), medium (2000
 entities, 50 materials, 20 effects), large (16 000 entities over 10 scenes,
 four instance sets of 50 000 copies, 200 colliders per scene), script-heavy (500 scripted objects),
@@ -20,7 +38,7 @@ real HTTP API into a throwaway data root under
 Effects are generated with their emitter objects, and Play and exports draw them.
 
 **Run the harness** (needs `dist/`; not part of `npm test` or the default
-Playwright run):
+boot check):
 
 ```sh
 npm run build
@@ -87,13 +105,25 @@ check of the harness itself is `tests/perf/plumbing.test.ts` (generator and
 comparison).
 Frame and load times on a real GPU: owner look pending.
 
+**Perf classes built on the retired level systems.** The village class's
+block ground, the level classes' block interiors and terrain, the meadow
+class's terrain and the look scenes' block room, generated house and hilly
+terrain were built on block layers, heightfield terrain and generated
+architecture. Since those were removed ([Retired level
+systems](migration.md#retired-level-systems)) that part of each class draws
+nothing; the numbers below were measured before the removal. Their rebuild
+on voxel worlds is noted for after the merge; the voxel benches are
+`tools/voxel-bench`.
+
 **The village class against plain three.js.** `node tools/perf/run.mjs
 village` builds the village class (`tools/perf/village.ts`: ~1,000 entities,
 650 placed models with `_LOD` levels, 50 instance sets, 20 animated skinned
 figures, a block ground, 16 effect lights, the shadowed sun and the full post
 stack; generated, no game content) through a private backend, exports it and
-measures the export on the host's GPU at 1920×1080, DPR 1, uncapped, on WebGPU
-and WebGL 2: fps and frame p50/p95/p99, the main thread's time per frame and
+measures the export on the host's GPU at 1920×1080, DPR 1, on WebGPU and
+WebGL 2 (by default uncapped, for the comparison with plain three.js only:
+numbers you record or compare between runs are taken with `--vsync`, at the
+display's cap): fps and frame p50/p95/p99, the main thread's time per frame and
 its split by package (a CPU profile), the Object3Ds three walks, draws,
 triangles, uniform buffers and GPU time per render pass (three's timestamp
 queries; WebGPU only — on WebGL 2 three times just the outermost pass). It
@@ -110,10 +140,12 @@ page's line also gives the frame max and a histogram (share of frames below
 of game projects the same way (default: the game folders the script names; the copy is what
 gets registered, never the game's folder).
 
-**The frame-time gate.** On a host with a usable GPU (`gpuAvailable()` in
-`tests/e2e/browser-env.mjs`), `tools/gate.sh fast` ends with
-`node tools/perf/run.mjs village --gate --check tests/perf/village-baseline.json`
-(about 45 s). `--gate` measures the export at the display's 60 Hz cap (vsync),
+**The village frame-time check** (run by hand; the gate records performance
+but never gates on it: `tools/gate.sh phase` writes the headroom bench's frame
+rate, frame time, GPU time and memory beside the previous phase's). On a host
+with a usable GPU (`gpuAvailable()` in `tests/e2e/browser-env.mjs`):
+`node tools/perf/run.mjs village --gate --renderers webgpu --check tests/perf/village-baseline.json`
+(about 30 s; WebGPU only, the product's renderer). `--gate` measures the export at the display's 60 Hz cap (vsync),
 never uncapped: uncapped frame times read how hard this host's shared CPU/GPU
 power budget was pushed, and by what else. At the cap every frame is one
 refresh, so the check reads what a player sees and the work behind a frame. It
@@ -123,8 +155,7 @@ most refreshes, a busy host a few percent), when the main thread's CPU time per
 frame (CDP `ThreadTime`; not task wall time, which grows with the time the
 thread waited for a core) is more than 60 % above the baseline's
 (`CAP_MAIN_REGRESSION`: generous, as a busy neighbour still slows the thread by
-up to half), or when a renderer was not measured. `tools/gate.sh rerun` repeats
-a failed check alone. Without a GPU it is skipped. The baseline holds this
+up to half), or when a renderer was not measured. Without a GPU it is skipped. The baseline holds this
 host's main-thread times, so it is re-recorded (on an idle host) when the class
 changes (`VILLAGE_VERSION`), on another machine, or when a change makes the
 village faster on purpose:
@@ -145,12 +176,9 @@ defined once, in the package named, and imported wherever else it is used:
 | Worker pipeline | One tick per drawn frame, sent on the animation frame before the draw; the page never blocks on it (Play diagnostics `simulation.pipeline`) | `game-host/src/sim-remote.ts` | Simulation and drawing overlap; one frame of latency accepted |
 | Frame-rate cap (`FRAME_RATE_CAPS`, `FRAME_RATE_CAP_CHOICES`) | 30, 60, 120 or none | `project-model/src/frame-rate-cap.ts` | The values a game, a player setting and the UI action may set |
 | Frame pacing (`EARLY_SHARE`, `DISPLAY_MATCH`, `DISPLAY_SAMPLES`, `DISPLAY_MIN_SAMPLES`) | A frame up to a quarter of the cap's interval and at most half a refresh early draws; a cap at ≥ 0.9× the display's rate draws every frame; the display's rate is the median of the last 15 intervals, pacing starts after 5 | `runtime/src/frame-pacing.ts` (the loop that uses it: `runtime/src/frame-loop.ts`) | vsync jitter must not move a draw to the neighbouring refresh |
-| Block mesh workers (`MESH_WORKERS_MAX`, `meshWorkerCount`) | The host's cores − 2, at least 1, at most 2 | `three-adapter/src/block-mesh-pool.ts` | Leave the page and the simulation worker their cores |
-| Edit meshing on the page (`SYNC_MESH_BUDGET_MS`) | An edit's chunks mesh on the page while their measured cost fits 8 ms a frame; the rest go to the workers | `three-adapter/src/block-layers.ts` | A small edit shows in the same frame, a large one never hitches |
-| Worker meshes swapped in (`MESH_APPLY_BUDGET_MS`) | 4 ms a frame | `three-adapter/src/block-layers.ts` | Uploading many chunks at once would be the hitch the workers removed |
 | Instancing and merge cell (`createAutoBatcher` options) | 64 m cells; an instanced group needs 4 members; geometry from 256 triangles is split per cell | `three-adapter/src/batching.ts` (static merging gets the cell size from the batcher) | Off-screen cells are culled while a cell still holds many objects |
 | Culling inside a draw (`ViewCuller`, `VIEW_SAME_TOLERANCE`) | The members of a batch, the copies of an instance-set chunk and the objects of a merged cell are tested against the view one by one; those in view lead the draw nearest first and the view draws only them, shadow maps draw all; a draw is put in order again only when what is in view changes (camera matrices equal within 1e-9 count as still) | `three-adapter/src/view-cull.ts` | three culls a whole draw: a batch spread over the scene drew its members out of view too (the village class: 204k → 107k triangles a frame). The cell size then barely matters: 16, 32, 64 and 128 m measured within noise on the class and on a game's copy, so 64 m stays |
-| Merged cells (`MIN_MERGE`, `MERGE_QUIET_MS`, `MERGE_BACKGROUND_BUDGET_MS`, `MERGED_RENDER_ORDER`) | At least 2 members; a moved static member rejoins after 500 ms still; the editor builds 4 ms of cells a frame (Play and the export at load); cells draw first (render order −1); block-layer chunks merge per layer, material and 64 m square (the landscape class: 106 chunk draws → 14) | `three-adapter/src/static-merge.ts` | Cells are the level's occluders; a cell's centre would otherwise sort it behind what stands in front of it |
+| Merged cells (`MIN_MERGE`, `MERGE_QUIET_MS`, the frame arbiter's `staticMerge` slice, `MERGED_RENDER_ORDER`) | At least 2 members; a moved static member rejoins after 500 ms still; the editor builds 4 ms of cells a frame (Play and the export at load); cells draw first (render order −1); block-layer chunks merge per layer, material and 64 m square (the landscape class: 106 chunk draws → 14) | `three-adapter/src/static-merge.ts` | Cells are the level's occluders; a cell's centre would otherwise sort it behind what stands in front of it |
 | Cached sun shadow (`STATIC_SHADOW_STEP`, `STATIC_SHADOW_TURN_DEGREES`) | The static map follows the camera in steps of half the shadow square's half side (1,288² texels at the default 1,024² map); drawn again at a step, a turn of more than 0.05°, or a change within its reach | `three-adapter/src/cached-shadow.ts` | Static casters are drawn once, not every frame; texels line up with the dynamic map |
 | Effect lights | No count: listed by the light clusters like any local light | `three-adapter/src/effect-lights.ts` | A new effect light never recompiles; each costs the pixels its cells reach |
 | Light clusters (`CLUSTER_TILES_X`, `CLUSTER_SLICES`, `CLUSTER_INDEX_MIB`) | 16 tiles across × rows by the aspect × 24 depth slices per drawing camera, built on the CPU each frame; the index lists within 16 MiB (past it the lowest-ranked lights leave the cells that did not fit; `renderer.clusters.overflow`) | `three-adapter/src/cluster-build.ts`, `cluster-pack.ts` | A fixed cell count, so render scale and TAAU change nothing; a memory budget, not a count of lights. The many-lights class (`node tools/perf/run.mjs lights`, 64/256/1,000 lights) measures it ([Lighting](lighting.md#what-the-lighting-does-not-cover)) |
@@ -191,9 +219,7 @@ on an export's URL they apply directly):
 - `?buildKeep=N` — holds a released node program or pipeline N ms (0 to the
   default 10,000) for a re-bake to reuse, then releases it (leak tests read
   the renderer's counts back sooner);
-- `?workers=off` (editor only) — the editor's jobs inline (block meshing
-  in Play and the export has no switch: without `Worker` it meshes on the
-  page).
+- `?workers=off` (editor only) — the editor's jobs inline.
 
 `node tools/perf/run.mjs village --switches 'batching=off,merging=off,shadowcache=off,threads=off'`
 measures the export again with each switch in the same browser after its own
@@ -257,7 +283,7 @@ draws (budget 64), cover's main thread about +0.5 ms over the bare ground
 at full clock (the ground alone 5.8 ms). The split, by switching parts off: the grass's vertices and
 rasterising about 2.4 ms, its fragments 3.3 ms, its received shadows
 0.9 ms, the sky dome 0.65 ms. Cover rules, wind and bending: [Ground
-cover](terrain.md#ground-cover), [Wind](environment.md#wind).
+cover](voxel/dressing.md), [Wind](environment.md#wind).
 
 <a id="look-scenes"></a>
 **The look-reference scenes.** `node tools/perf/run.mjs look` builds four
@@ -271,12 +297,8 @@ nothing), exported, measured on both renderers at the 60 Hz cap and
 photographed (`--shots DIR`, `--shot-prefix P`). `node tools/perf/run.mjs
 gpu-features` lists what the host's WebGPU adapter offers in the same
 browser: features, limits, WGSL language features and which storage-texture
-formats compute can read, write or read and write. `node tools/perf/run.mjs
-cache-spike` is the lighting phase's go/no-go spike: the door room (with a
-ceiling lamp, a pillar and hills round it) lit by rays traced through the
-block grid and the terrain into a cache on the block faces, re-lit after
-light changes at a budget of texels per frame, at the 60 Hz cap, with GPU
-time and the GPU clock per re-light (`--P`, `--budgets`, `--shots`).
+formats compute can read, write or read and write. The lighting phase's cache spike (a block room) was archived with block
+layers.
 
 **Instance sets cast no shadow unless they say so.** An instance set's
 `castShadow` is off when absent (the Inspector's "Casts shadows" on an instance
@@ -359,7 +381,7 @@ editor URL (like `?renderer=webgl2`) to run them all inline. The editor does so 
 not tried again until the page reloads), when a worker stops during a job,
 and — for the bake — when the worker's canvas gets no renderer. The editor
 page needs no extra headers for this (no SharedArrayBuffer is used).
-`tests/e2e/editor-workers.e2e.ts` measures the main-thread long tasks before and after.
+`tests/editor-workers.test.ts` checks the jobs across a real worker boundary in Node; the main-thread long tasks in a real page are not measured by any test.
 
 **Rendering.**
 
@@ -393,8 +415,8 @@ page needs no extra headers for this (no SharedArrayBuffer is used).
   the next frame. A Scene view lent to an editor window's preview pane keeps
   drawing there.
 - *MSAA is the quality level's choice.* The environment's (or the player's)
-  quality level decides: the engine's low draws without MSAA, medium and high
-  with it, and a project's level says with `msaa` (a post stack uses its own
+  quality level decides: the engine's levels draw with it where no post
+  stack anti-aliases, and a project's level says with `msaa` (a post stack uses its own
   anti-aliasing instead). The Scene view follows the project's level with the
   editor lighting too, and Play applies a player's level also in projects
   without an environment.
@@ -442,7 +464,7 @@ time, stay at the memory they started with.
   the renderer's internals of the pinned three version (guarded: another
   version would only lose the early release).
 
-`tests/e2e/memory.e2e.ts` checks it: each document tab kind opened and closed
+The archived `archive/tests-e2e/memory.e2e.ts` checked it (no test does now: leaks show in the phase run's memory report and by hand): each document tab kind opened and closed
 50×, the preview panes 50×, an editor scene closed and opened 50×, instancing
 groups formed and dissolved 50×, the backend swapped 10×, Play started and
 stopped 20×, and in one Play session an additive scene loaded and unloaded
@@ -450,12 +472,7 @@ stopped 20×, and in one Play session an additive scene loaded and unloaded
 (after a garbage collection), the WebGL/WebGPU objects per live context and
 the renderer's own counts come back to where they were. The Scene view's
 canvas carries the renderer's counts in `data-memory`; Play's diagnostics
-(`tl_diagnostics` renderer.gpu) carry the same counts. Run it after
-`npm run build` with `TL_MEMORY=1 npx playwright test tests/e2e/memory.e2e.ts` (both
-projects; 10–15 min on a CPU renderer; `[memory] …` lines print each
-scenario's baseline and end counts); `TL_MEMORY_CYCLES=5` shortens it for a
-quick smoke run. Without `TL_MEMORY=1` the spec is skipped (the full gate
-sets it).
+(`tl_diagnostics` renderer.gpu) carry the same counts, so a leak shows there.
 
 **Scale bench.** A project of a full game's size — 10,000 voice lines
 (Ogg Opus, 1–15 s), 1,000 other sounds, 5,000 textures, 2,000 models, 5,000
@@ -494,6 +511,6 @@ Presets: `full`, `caps` (every kind at the count caps older engines had), `half-
 `--walk N`, `--lines N`, `--commands N`, `--seed N`,
 `--renderer webgl2|webgpu`, `--gpu`, `--keep`, `--out FILE`.
 The generated project is kept under `~/.cache/thirdlight-perf/scale/<preset>/`
-and copied for each run. `tests/e2e/count-caps.e2e.ts` (in the fast gate)
-runs the files, open, commands, play, walk and export steps on a project over
-every old count cap.
+and copied for each run. `tests/integration/count-caps` (in the check) runs
+the files, open, commands and export steps over HTTP on a project over every
+old count cap; Play and the walk of that project are not checked by a test.

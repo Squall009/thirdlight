@@ -37,7 +37,7 @@ fields: [Material graph nodes](../reference/graph-material.md).
 ## Through the API
 
 1. The material with its graph ([`setMaterial`](../reference/ops-detail.md#op-setMaterial),
-   [`MaterialDef`](../reference/types-c-m.md#type-material-def)):
+   [`MaterialDef`](../reference/types-i-s.md#type-material-def)):
    ```json
    {"material": {"materialId": "glow", "name": "Glow", "shader": "standard", "params": {}, "textures": {},
     "parameters": [
@@ -133,5 +133,5 @@ meets the ground, without a new texture. The data and the command:
 - **Lighting nodes** (Main light, Shadow, Diffuse and Ambient light) work
   under a Custom-lit output only.
 
-Related: [trim sheets](trim-sheets.md), [effects](effects.md),
+Related: [trim sheets](../features/material-graphs.md#trim-sheets), [effects](effects.md),
 [the graph editor](../features/editor.md#graph-editing).

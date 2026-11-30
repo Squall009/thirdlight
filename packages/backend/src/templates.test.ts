@@ -9,7 +9,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CONTENT_STORAGE_VERSION, UPGRADE_REPORT_FILE } from '@thirdlight/workspace';
+import { CONTENT_STORAGE_VERSION, UPGRADE_REPORT_FILE, VOXEL_WORLD_MANIFEST, VOXEL_WORLDS_FOLDER } from '@thirdlight/workspace';
 import type { Backend } from './backend';
 import { createTestBackend, testTempBase } from './testing';
 import { AUTHORING_ORIGIN, PREVIEW_ORIGIN } from './test-helpers';
@@ -294,7 +294,7 @@ describe('the 3D starter', () => {
       body: JSON.stringify({ op, projectId: 'w3', args, ...extra }),
     })).json()) as Record<string, any>;
 
-  it('is listed with its picture beside the 2D starter, and a project made from it is a 3D level on the Basic Kit with nothing to undo', async () => {
+  it('is listed with its picture beside the 2D starter, and a project made from it is a voxel world with the Basic Kit\'s cover and nothing to undo', async () => {
     const res = await fetch(`${base}/api/v1/templates`, { headers: { authorization: `Bearer ${ADMIN}` } });
     const list = ((await res.json()) as { templates: Array<{ id: string; name: string; packs: string[]; picture?: string }> }).templates;
     expect(list.map((t) => t.id)).toEqual(expect.arrayContaining(['starter', 'starter-3d']));
@@ -309,17 +309,23 @@ describe('the 3D starter', () => {
     // A 3D project: the retired setting is gone and its scene has no default plane.
     expect(content['settings']).not.toHaveProperty('physics_dimension');
     expect((read.read.scenes as { defaultPlane?: unknown }[]).every((sc) => sc.defaultPlane === undefined)).toBe(true);
-    expect(content['kits'].map((k: { kitId: string }) => k.kitId)).toEqual(['basic-kit']);
-    expect(content['materials'].map((m: { materialId: string }) => m.materialId)).toEqual(expect.arrayContaining(['basic-trim', 'starter-ground']));
-    // The grass clumps for ground cover: a model of three pieces with three levels each, wearing the foliage material and its KTX2 colour.
-    const grass = content['assets'].find((a: { assetId: string }) => a.assetId === 'meadow-grass');
-    expect(grass?.kind).toBe('model');
-    expect(content['materials'].find((m: { materialId: string }) => m.materialId === 'meadow-grass')).toMatchObject({ shader: 'foliage', textures: { map: 'meadow-grass-albedo' } });
-    expect(content['assets'].find((a: { assetId: string }) => a.assetId === 'meadow-grass-albedo')?.kind).toBe('texture');
+    // Nothing of a retired format: no level kit, block type, trim sheet, block layer or terrain, nor the terrain's material.
+    expect(content['kits']).toBeUndefined();
+    expect(content['blockTypes']).toBeUndefined();
+    const materialIds = content['materials'].map((m: { materialId: string }) => m.materialId);
+    for (const gone of ['basic-trim', 'starter-ground', 'meadow-grass']) expect(materialIds).not.toContain(gone);
+    expect((content['graphs'] ?? []).filter((g: { kind: string }) => g.kind === 'architecture-preset')).toEqual([]);
+    // The two ground materials: terrain voxel materials naming the Basic Kit's Meadow and Gravel, which the kit added.
+    const voxelMaterials = (content['materials'] as { materialId: string; voxel?: Record<string, unknown> }[]).filter((m) => m.voxel !== undefined);
+    expect(voxelMaterials.map((m) => [m.materialId, m.voxel])).toEqual([
+      ['starter-grass', { id: 1, use: 'terrain', dressing: 'basic-meadow' }],
+      ['starter-gravel', { id: 2, use: 'terrain', dressing: 'basic-gravel' }],
+    ]);
+    expect(content['dressings'].map((d: { dressingId: string }) => d.dressingId)).toEqual(expect.arrayContaining(['basic-meadow', 'basic-gravel']));
     const entities = (read.read.scene as { entities: unknown }).entities as { id: string; name: string; components: Record<string, any> }[];
     const named = (n: string): { id: string; components: Record<string, any> } => entities.find((e) => e.name === n)!;
-    expect(named('Ground blocks').components['blockLayer'].kitId).toBe('basic-kit');
-    expect(named('Terrain').components['materials']).toEqual({ '*': 'starter-ground' });
+    expect(entities.some((e) => e.components['blockLayer'] !== undefined || e.components['terrain'] !== undefined)).toBe(false);
+    expect(named('Ground').components['voxelWorld']).toEqual({ world: 'ground' });
     expect(named('Follow camera').components['virtualCamera']).toMatchObject({ rig: 'follow', target: named('Player').id });
     expect(named('Player').components['animator']).toBeDefined();
     expect(named('Spawn').components['playerSpawn']).toBeDefined();
@@ -328,15 +334,20 @@ describe('the 3D starter', () => {
     expect(look?.sky?.mode).toBe('procedural');
     // Edges smoothed by SMAA, not 4x MSAA (which dense ground cover makes too dear for a 60 Hz frame on WebGL 2).
     expect(look?.post?.antialias).toBe('smaa');
-    // The ground blocks hold cells.
-    const blocks = (read.read.scene as unknown as { blocks?: { entityId: string; chunks?: unknown[] }[] }).blocks ?? [];
-    expect(blocks.find((b) => b.entityId === named('Ground blocks').id)?.chunks?.length ?? 0).toBeGreaterThan(0);
+    expect((read.read.scene as unknown as { blocks?: unknown }).blocks).toBeUndefined();
     const problems = await fetch(`${base}/api/v1/projects/w3/problems`, { headers: { authorization: `Bearer ${ADMIN}`, origin: AUTHORING_ORIGIN } });
+    // No problem at all: none of the retired systems' lines, nothing else.
     expect(((await problems.json()) as { problems: unknown[] }).problems).toEqual([]);
-    expectCurrent('starter-3d', join(dataRoot, 'projects', 'w3'), ['trim-data']);
-    // The template is where the project starts: undo has nothing to take.
+    expectCurrent('starter-3d', join(dataRoot, 'projects', 'w3'));
+    // The world reads back as flat grass up to y = 0 over the 64 m square, and nothing past its edge.
+    const read3 = await call('queryVoxels', { world: 'ground', points: [[0, 0], [31.75, 31.75], [-31.75, -31.75], [31.75, -20], [32.25, 0], [0, -40]] });
+    const tops = (read3['points'] as { surface: { height: number; material: number; roleName: string } | null }[]).map((p) => p.surface);
+    for (const top of tops.slice(0, 4)) expect(top).toMatchObject({ height: 0, material: 1, roleName: 'terrain' });
+    expect(tops.slice(4)).toEqual([null, null]);
+    // The template is where the project starts: undo has nothing to take, the world's making included.
     const q = await call('queryProject');
     const undo = await call('undo', {}, { expectedRevision: q['revision'], requestId: `req-${'c'.repeat(32)}` });
     expect(undo['error']?.code ?? undo['code']).toBe('history_empty');
+    expect(existsSync(join(backend._test.service.projectDir('w3')!, VOXEL_WORLDS_FOLDER, 'ground', VOXEL_WORLD_MANIFEST))).toBe(true);
   }, 120000);
 });

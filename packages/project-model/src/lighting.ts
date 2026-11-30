@@ -23,11 +23,13 @@
  * (`lightingBakeIsOld`).
  */
 import { ID_RE } from './validate';
-import { BLOCK_LIMITS, CHUNK_SIZE } from './block-layers';
 import type { ModelErrorV2 } from './errors';
 import { canonicalProbeBake, validateProbeBake, type ProbeBake } from './probe-grids';
 import { SKY_ROTATION_MAX } from './materials';
 import { isPlainObject } from '@thirdlight/shared';
+
+/** A baked chunk's coordinates reach this far either way (a block layer's 4,096 cells across, 16-cell chunks). */
+const LIGHTMAP_CHUNK_COORD_MAX = 256;
 
 export interface LightingEntry {
   entityId: string;
@@ -225,7 +227,7 @@ export function validateLightingBake(value: unknown, path: string, errors: Model
     for (const k of Object.keys(e)) if (!['entityId', 'chunk', 'layout', 'atlas', 'scaleOffset'].includes(k)) err(errors, 'field_unexpected', `${p}/${k}`, `unknown entry field "${k}"`, k, 'entityId, chunk, layout, atlas, scaleOffset');
     const id = e['entityId'];
     const chunk = e['chunk'];
-    if (chunk !== undefined && !(Array.isArray(chunk) && chunk.length === 2 && chunk.every((c) => int(c, -BLOCK_LIMITS.coordinateXZ / CHUNK_SIZE, BLOCK_LIMITS.coordinateXZ / CHUNK_SIZE)))) err(errors, 'field_value', `${p}/chunk`, 'chunk is a block layer chunk [cx, cz]', chunk);
+    if (chunk !== undefined && !(Array.isArray(chunk) && chunk.length === 2 && chunk.every((c) => int(c, -LIGHTMAP_CHUNK_COORD_MAX, LIGHTMAP_CHUNK_COORD_MAX)))) err(errors, 'field_value', `${p}/chunk`, 'chunk is a block layer chunk [cx, cz]', chunk);
     if ((chunk === undefined) !== (e['layout'] === undefined)) err(errors, 'field_value', `${p}/layout`, 'a chunk entry has its layout digest, and only a chunk entry', e['layout']);
     else if (e['layout'] !== undefined && (typeof e['layout'] !== 'string' || !HASH_RE.test(e['layout']))) err(errors, 'field_value', `${p}/layout`, 'layout is 16 lowercase hex digits', e['layout']);
     const key = Array.isArray(chunk) ? `${String(id)}#${chunk.join(',')}` : String(id);

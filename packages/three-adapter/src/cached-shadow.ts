@@ -43,8 +43,18 @@ import { castsShadowFor, isLayeredLight } from './light-layers';
 import { DrawnCasters, isPreCompiling, isStaticCaster, type StaticShadowRevision } from './shadow-casters';
 import { withEmptyInstanceDraws } from './attribute-instancing';
 import { STATIC_SHADOW_CAMERA_KEY } from './view-cull';
-import { shadowSeesCutaways } from './block-cutaway-view';
+import { shadowSeesCutaways } from './cutaway-layer';
 import { perfMark } from './perf-marks';
+import { threadProfiler } from '@thirdlight/shared';
+
+/**
+ * Each map's draw as a span of the page's thread (inside the frame's draw submit, so in its category): three's walk
+ * of the scene for the map's camera, the filter, and the casters' submission.
+ */
+const STATIC_MAP_SPAN = threadProfiler.span('key light static shadow map', 'render');
+const DYNAMIC_MAP_SPAN = threadProfiler.span('key light dynamic shadow map', 'render');
+/** The frame's look over the static map's casters for one that changed since it was drawn. */
+const STATIC_CHECK_SPAN = threadProfiler.span('key light static map check', 'render');
 
 /** TSL untyped: three's typings lag the node API used here. */
 const TSL: N = TSLTyped;
@@ -179,8 +189,14 @@ class PassShadowNode extends ShadowNodeBase {
     this.drawn = 0;
     this.underlaid = false;
     this.drawnWith.clear();
-    if (this.staticPass) withEmptyInstanceDraws(() => this.updateShadow(frame));
-    else this.updateShadow(frame);
+    const span = this.staticPass ? STATIC_MAP_SPAN : DYNAMIC_MAP_SPAN;
+    threadProfiler.begin(span);
+    try {
+      if (this.staticPass) withEmptyInstanceDraws(() => this.updateShadow(frame));
+      else this.updateShadow(frame);
+    } finally {
+      threadProfiler.end(span);
+    }
   }
 
 
@@ -439,7 +455,9 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     this.staticLight.shadow.intensity = intensity;
     this.dynamicLight.shadow.intensity = intensity;
     // A static caster the map misses is drawn by the dynamic pass meanwhile; while changes are held it waits for their one redraw.
+    threadProfiler.begin(STATIC_CHECK_SPAN);
     if (renderer !== this.drawnBy || this.revision.value !== this.drawnRevision || (d.missed && !this.revision.holding) || s.drawnWith.changed()) this.staticDirty = true;
+    threadProfiler.end(STATIC_CHECK_SPAN);
     d.missed = false;
     if (this.staticDirty) {
       // The static map drawn again (measurements line it up with the frames: a large map is a GPU frame's worth).

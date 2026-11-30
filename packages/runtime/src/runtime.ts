@@ -18,23 +18,21 @@
  *   guard, transform-ownership validation, the settle pre-roll, per-step
  *   action sampling and fail-stop with no rollback.
  */
-import { RuntimeGrid, isOneWayGridCollider, worldStreamSources, type GridCutawayState, type GridRenderChange } from './grid';
-import type { TerrainSimData } from './scatter-copies';
+import { threadProfiler as P } from '@thirdlight/shared';
+import { runtimeVoxels } from './runtime-voxels';
+import type { RuntimeArgs } from './runtime-args';
+import { RuntimeSplines } from './splines';
 import { fail } from './runtime-config';
-import { RuntimeMaterials, type MaterialRenderChange, type RuntimeMaterialCatalog } from './material-params';
+import { RuntimeMaterials, type MaterialRenderChange } from './material-params';
 import { RuntimeAssetHandles, type AssetHandleAnswer, type AssetHandleRequest } from './asset-handles';
 import { PresentationRequests } from './presentation-requests';
 import { saveSectionsPort } from './save-sections';
 import { RuntimeSaves, type SaveEvent, type SaveRequest, type SaveSectionsPort, type WorldSave } from './project-saves';
-import { projectFrameRateCap, seeThroughSettingsOfProject, type SaveSchema } from '@thirdlight/project-model';
+import { projectFrameRateCap, seeThroughSettingsOfProject } from '@thirdlight/project-model';
 
 import { type InputBindingRequest } from './input-status';
-import type { BlockType, CellField } from '@thirdlight/project-model';
 import {
-  ENGINE_TIMING_DEFAULTS,
   type EntityV3,
-  type PrefabDefinition,
-  type RuntimeUiDocumentRow,
 } from '@thirdlight/project-model';
 import {
   neutralFrame,
@@ -45,7 +43,7 @@ import {
   } from './actions';
 
 import { type RuntimeError } from './errors';
-import { RuntimeSim, cloneCurr, messageOf, type ModuleEntry } from './runtime-sim';
+import { RuntimeSim, cloneCurr, messageOf } from './runtime-sim';
 import { RuntimeFaults, behaviorDebugOf, behaviorPropertiesOf } from './runtime-faults';
 import { RuntimeScenes } from './runtime-scenes';
 import { RuntimeEntities } from './runtime-entities';
@@ -62,11 +60,10 @@ import type { FramePacingStats } from './frame-pacing';
 import { FrameLoop } from './frame-loop';
 import { ModeState, type ModeView } from './modes';
 import type { BehaviorDebugView, BehaviorPropertyView } from './behavior';
-import { type LiveTagIndex } from './scene-set';
 import type { BehaviorLogLevel } from './intents';
 
 
-import { type AnimatorControllerLike, type AnimatorPose } from './animator';
+import { type AnimatorPose } from './animator';
 import { AnimatorSystem } from './animator-system';
 import { randomSeedOf } from './random';
 import { AudioMixer, type AudioCommand } from './audio-mixer';
@@ -78,40 +75,36 @@ import { RuntimeViews } from './views';
 import { KeptObjects } from './kept';
 import { EnvironmentDirector } from './environment-director';
 import { type EnvironmentBlendView } from './environment-blend';
-import type { ScriptStop } from './types';
 import { SocketSystem } from './sockets';
 import { TimelineSystem, type TimelineView } from './timeline';
-import type { TimelineAsset } from '@thirdlight/project-model';
 import { blocksCharacterOf, GameplayBlocks } from './blocks';
 import { createGameControl } from './game-control';
 import { createShellControl } from './scene-list';
 import { loadOp } from './scene-control';
 import { EntityAccess, type LightOverride } from './entity-access';
 import { StepReads, type DrawnSteps } from './step-reads';
+import { arbiterFollows, STEP_SPAN as S } from './step-spans';
 import { PlayerControllers } from './player-controllers';
-import type { PhysicsPort3D, Vec2 } from './ports';
+import type { Vec2 } from './ports';
 import {
   type CameraInfo,
-  type RuntimeSceneRow,
   type SceneLoadOptions,
   type SceneLoadRequest,
   type SceneSetView,
   type EffectRequest,
   type DecalRequest,
-  type GameplaySettings,
   type InterpolatedState,
   type InterpolatedVisitor,
   type StepPairVisitor,
-  type ModelBounds,
   type Runtime,
   type RuntimeDiagnostics,
-  type SimEntityData,
+  type RuntimeDiagnosticsHead,
   type SimState,
   type SimulationModule,
   type SimulationPhaseModule,
   type TransformState,
   type DebugCommandState,
-  } from './types';
+} from './types';
 
 export type { HeldPointer } from './runtime-input';
 
@@ -119,105 +112,7 @@ export { PHYSICS_QUERY_LIMIT } from './physics-query-args';
 
 export { EFFECT_MAX_QUEUED_REQUESTS } from './presentation-requests';
 export { catchUpSteps, MAX_CATCHUP_SECONDS } from './frame-clock';
-/**
- * The M2 settle pre-roll at 120 Hz — the engine's settle time
- * (0.1 s, `ENGINE_TIMING_DEFAULTS.settleTime`) converted at the step rate.
- */
-export const SETTLE_PREROLL_STEPS = 12;
-/** Steps a one-way platform lets the character drop through at 120 Hz (`ENGINE_TIMING_DEFAULTS.dropThroughTime`, 0.125 s). */
-export const DROP_THROUGH_STEPS = 15;
-
-/**
- * The engine timing in whole steps at `hz` (120 Hz gives
- * `SETTLE_PREROLL_STEPS` and `DROP_THROUGH_STEPS`).
- */
-export function engineTimingSteps(hz: number): { settleSteps: number; dropThroughSteps: number } {
-  return {
-    settleSteps: Math.max(0, Math.round(ENGINE_TIMING_DEFAULTS.settleTime * hz)),
-    dropThroughSteps: Math.max(1, Math.round(ENGINE_TIMING_DEFAULTS.dropThroughTime * hz)),
-  };
-}
-
-export interface BehaviorLogSink {
-  handler: ((moduleId: string, level: BehaviorLogLevel, message: string, at?: { file: string; line: number; column: number }) => void) | null;
-  stopped?: (moduleId: string, stop: ScriptStop) => void;
-}
-
-
-/** What the runtime is made of: `instantiateRuntime`'s validated, resolved inputs. */
-export interface RuntimeArgs {
-  snapshotId: string;
-  revision: number;
-  hz: number;
-  clock: () => number;
-  clockLabel: 'performance' | 'injected';
-  driverKind: 'raf' | 'manual';
-  onFrame?: () => void;
-  modules: string[];
-  entries: ModuleEntry[];
-  isM2: boolean;
-  /** The engine timing in steps. */
-  timing: { settleSteps: number; dropThroughSteps: number };
-  actions: ActionSource;
-  /** The physics port (absent: a game without physics). */
-  physics3d?: PhysicsPort3D;
-  settings: GameplaySettings;
-  /** The player controllers' objects, in snapshot order. */
-  controllerEntityIds: readonly string[];
-  order: string[];
-  entities: Map<string, SimEntityData>;
-  /** The project's lens (its camera settings): the view's while no camera sets its own. */
-  viewLens: { fovY: number; near: number; far: number };
-  prev: Map<string, TransformState>;
-  curr: Map<string, TransformState>;
-  logSink: BehaviorLogSink;
-  sceneRows: readonly RuntimeSceneRow[] | null;
-  startBatches: readonly { sceneId: string; entities: EntityV3[] }[];
-  liveTags: LiveTagIndex | null;
-  queryTags: LiveTagIndex | null;
-  /** The controllers, and the snapshot scene's entities (their `animator` components). */
-  animatorControllers: readonly AnimatorControllerLike[];
-  initialEntities: readonly EntityV3[];
-  /** The prefab definitions scripts spawn. */
-  prefabs: readonly PrefabDefinition[];
-  /** Model assetId -> its recorded bounds. */
-  modelBounds: Readonly<Record<string, ModelBounds>>;
-  /** audio assetId -> its recorded duration (ms). */
-  audioDurations: Readonly<Record<string, number>>;
-  /** Model rigs (sockets are resolved on them). */
-  rigs?: Readonly<Record<string, import('@thirdlight/project-model').ModelRig>>;
-  /** The models' `_COL` parts (colliders `{type: 'model'}` are made of them). */
-  modelColliders?: import('@thirdlight/project-model').ModelColliderTable;
-  /** Generated architecture's style and preset graphs. */
-  architectureStyles?: readonly import('@thirdlight/project-model').ArchitectureGraphLike[];
-  /** Injected script variables (validated; ctx.save from step 0). */
-  variables?: Readonly<Record<string, unknown>>;
-  /** The block types and cell fields of the project's block layers. */
-  blockTypes: readonly BlockType[];
-  cellFields: readonly CellField[];
-  /** The graph materials' parameters (ctx.materials). */
-  materialCatalog?: RuntimeMaterialCatalog;
-  /** Every project material the game ships (what a material swap may name). */
-  materialIds?: readonly string[];
-  /** The project save schema and the stored project settings document. */
-  saveSchema?: SaveSchema;
-  projectSettings?: Readonly<Record<string, unknown>>;
-  /** The project's UI documents (id, layer, modal). */
-  uiDocuments: readonly RuntimeUiDocumentRow[];
-  /** The compiled conversations, speakers and dialogue settings. */
-  dialogue?: import('@thirdlight/project-model').RuntimeDialogueData;
-  /** The project's game modes (absent: none) and the mode runs start in. */
-  modes?: import('@thirdlight/project-model').RuntimeModes;
-  startMode?: string;
-  /** The project's timelines. */
-  timelines?: readonly TimelineAsset[];
-  /** The event → cue table. */
-  eventCues?: readonly import('./types').RuntimeEventCue[];
-  /** The shell's ordered scene list. */
-  sceneList?: readonly import('./types').ListedScene[];
-  /** The environment preset ids (ctx.environment). */
-  environmentPresets: readonly string[];
-}
+export * from './runtime-args';
 
 const NO_LOOKS: ReadonlyMap<string, import('./primitives').EntityLook> = new Map();
 
@@ -293,8 +188,8 @@ export class RuntimeInstance implements Runtime {
   private readonly timelines: TimelineSystem;
   // ---- Gameplay building blocks ----
   private blocks: GameplayBlocks | null = null;
-  /** The loaded block layers (`ctx.grid`, their colliders and render changes). */
-  private readonly grid: RuntimeGrid;
+  /** The splines (what they make collides; `ctx.splines`). */
+  private readonly splines: RuntimeSplines;
   /** Graph-material parameters scripts set per object (`ctx.materials`). */
   private readonly materials: RuntimeMaterials;
   /** Every project material the game ships (null: not given — a material swap is refused). */
@@ -324,8 +219,18 @@ export class RuntimeInstance implements Runtime {
       this.frame.clock.alpha = 0;
     });
     this.frame = new FrameDriver(this.sim, {
-      step: () => (this.isM2 ? this.stepOnceM2() : this.stepOnce()),
-      prerollStep: () => this.stepOnceM2(neutralFrame(this.sim.stepIndex)),
+      step: () => {
+        P.begin(S.step);
+        const ok = this.isM2 ? this.stepOnceM2() : this.stepOnce();
+        P.end(S.step);
+        return ok;
+      },
+      prerollStep: () => {
+        P.begin(S.step);
+        const ok = this.stepOnceM2(neutralFrame(this.sim.stepIndex));
+        P.end(S.step);
+        return ok;
+      },
       pausedBoundary: () => this.scenes.applyOps(false),
       timeScale: () => (this.modes.active ? this.modes.timeScale() : null),
       frameDone: () => this.onFrame?.(),
@@ -348,7 +253,7 @@ export class RuntimeInstance implements Runtime {
     this.loop = new FrameLoop(projectFrameRateCap(args.settings), loopHost);
     this.chars = new RuntimeCharacters(this.sim, this.faults, {
       get blocks() { return rt.blocks; },
-      get grid() { return rt.grid; },
+      get splines() { return rt.splines; },
       get views() { return rt.views; },
       kept: this.kept,
       get scenes() { return rt.scenes; },
@@ -358,6 +263,7 @@ export class RuntimeInstance implements Runtime {
       queryTags: args.queryTags,
       requestRestart: () => void (rt.run.restartDue = true),
       yawSource: () => rt.cameraYawSource,
+      get voxels() { return rt.entities.voxels; },
     }, { controllerEntityIds: args.controllerEntityIds, initialEntities: args.initialEntities, ...(args.modelColliders !== undefined ? { modelColliders: args.modelColliders } : {}) });
     this.controllers = this.chars.controllers;
     this.phases = new RuntimePhases(this.sim, {
@@ -375,7 +281,7 @@ export class RuntimeInstance implements Runtime {
     this.scenes = new RuntimeScenes(this.sim, this.faults, {
       kept: this.kept,
       get colliders() { return rt.chars.colliders; },
-      get grid() { return rt.grid; },
+      get splines() { return rt.splines; },
       get controllers() { return rt.controllers; },
       get placement() { return rt.chars.placement; },
       get environment() { return rt.environment; },
@@ -402,7 +308,7 @@ export class RuntimeInstance implements Runtime {
       kept: this.kept,
       get colliders() { return rt.chars.colliders; },
       get planes() { return rt.chars.planes; },
-      get grid() { return rt.grid; },
+      get splines() { return rt.splines; },
       get controllers() { return rt.controllers; },
       get placement() { return rt.chars.placement; },
       get materials() { return rt.materials; },
@@ -416,22 +322,20 @@ export class RuntimeInstance implements Runtime {
       intentAxes: () => rt.phases.intents.axes,
       sceneOf: (id) => rt.scenes.sceneOf(id),
       sceneSetChanged: () => rt.scenes.changed(),
-    }, args.prefabs);
-    // The start scenes' block layers; their chunks collide.
-    this.grid = new RuntimeGrid(
-      args.blockTypes,
-      args.cellFields,
-      args.physics3d !== undefined,
-      args.settings.max_slope_climb_deg,
-      args.materialIds,
-      this.entities.prefabs,
-      args.modelColliders,
-      () => worldStreamSources(this.views.main.hasView() ? this.views.main.view() : null, this.controllers.ids, (id) => this.sim.curr.get(id)?.position),
-      args.architectureStyles,
-      (id) => this.scenes.sceneOf(id),
-    );
-    this.grid.addLayers(args.initialEntities);
-    this.grid.flushCollision(args.physics3d);
+    }, args.prefabs, runtimeVoxels(args, {
+      get views() { return rt.views; },
+      get sim() { return rt.sim; },
+      get controllers() { return rt.controllers; },
+      get chars() { return rt.chars; },
+      get entityAccess() { return rt.entityAccess; },
+      get faults() { return rt.faults; },
+    }));
+    // The start scenes' splines; what they make collides.
+    this.splines = new RuntimeSplines(args.physics3d !== undefined, args.modelColliders);
+    this.splines.add(args.initialEntities);
+    this.splines.flush(args.physics3d);
+    // The start scenes' voxel worlds.
+    this.entities.voxels.add(args.initialEntities);
     // The start set's graph materials (the values scripts set per object).
     this.materials = new RuntimeMaterials(args.materialCatalog);
     this.materialIds = args.materialIds !== undefined ? new Set(args.materialIds) : null;
@@ -581,7 +485,7 @@ export class RuntimeInstance implements Runtime {
       cursor: this.input.cursorControl,
       inputStatus: this.input.status,
       debugCommands: this.input.debugCommands,
-      grid: this.grid,
+      splines: this.splines,
       materials: this.materials,
       entityAccess: this.entityAccess,
       shell: createShellControl({ listedIndex: () => rt.scenes.listedIndex(), count: () => rt.scenes.list.length, goTo: (i) => rt.scenes.requestListed(i), problem: (code, message) => rt.faults.problem(code, message) }),
@@ -599,6 +503,7 @@ export class RuntimeInstance implements Runtime {
       behaviorGroupOf: this.entities.behaviorGroupOf,
       stepIndex: () => this.sim.stepIndex,
       cameraYaw: this.sim.physics3d !== undefined ? () => this.chars.cameraYaw3D() : null,
+      voxels: this.entities.voxels,
     });
   }
 
@@ -641,25 +546,10 @@ export class RuntimeInstance implements Runtime {
     return this.presentation.takeDecals();
   }
 
-  /**
-   * The block-layer chunks to re-mesh since the last call (their
-   * cells now; null: no cells left) — cells scripts wrote, layers of scenes
-   * loaded, a new run back to the authored cells. The renderer applies them
-   * to its copy of each layer. Taking them changes nothing the simulation computes.
-   */
-  takeGridChanges(): GridRenderChange[] {
-    return this.grid.takeRenderChanges();
-  }
-
-  /** Terrain tiles and scatter blobs decoded on the page (by digest): their colliders are built now (between steps). */
-  addTerrainTiles(tiles: readonly TerrainSimData[]): void {
-    this.grid.addTerrainData(tiles);
-    this.grid.flushCollision(this.sim.physics3d);
-  }
-
-  /** The cells changed since the run started (tests, saves). */
-  gridDiff(): import('./grid').GridDiff {
-    return this.grid.api.diff();
+  /** Splines' made data decoded on the page (by digest): their colliders are built now (between steps). */
+  addSplineData(items: readonly import('./splines').SplineSimData[]): void {
+    if (items.length > 0) this.splines.addMade(items);
+    this.splines.flush(this.sim.physics3d);
   }
 
   /**
@@ -739,7 +629,6 @@ export class RuntimeInstance implements Runtime {
   private buildSaveSections(): SaveSectionsPort {
     const rt = this;
     return saveSectionsPort({
-      get grid() { return rt.grid; },
       get materials() { return rt.materials; },
       get saveStore() { return rt.saveStore; },
       get dialogue() { return rt.dialogue; },
@@ -750,7 +639,6 @@ export class RuntimeInstance implements Runtime {
       spawnedCopies: () => rt.entities.spawnRequests.savedCopies(),
       spawnedCopiesProblem: (value) => rt.entities.spawnRequests.savedCopiesProblem(value),
       restoreSpawnedCopies: (copies) => rt.entities.spawnRequests.restore(copies),
-      syncLive: () => void rt.entities.syncLiveBlocks(),
       captureWorld: () => rt.captureWorld(),
       worldProblem: (world) => rt.scenes.worldProblem(world),
       // The saved scenes and spawn; the character is placed once the scenes are in and gets its saved velocity back.
@@ -856,16 +744,6 @@ export class RuntimeInstance implements Runtime {
   /** The material swaps made (`ctx.entity(id).set('materials', …)`, timeline keys), by object; the renderer puts them on once loaded. */
   materialSwaps(): ReadonlyMap<string, Readonly<Record<string, string>>> {
     return this.entityAccess.materialSwaps();
-  }
-
-  /** The block types' material swaps (`ctx.grid.setTypeMaterials`), by block id; the renderer puts them on once loaded. */
-  blockMaterialSwaps(): ReadonlyMap<string, Readonly<Record<string, string>>> {
-    return this.grid.typeMaterialSwaps();
-  }
-
-  /** What scripts set for the block layers' cut-aways (`ctx.grid.setCutaway`, …); the renderer decides what is cut. */
-  blockCutaways(): GridCutawayState {
-    return this.grid.cutawayState();
   }
 
   /** The light values scripts wrote (`ctx.entity(id).set('light', …)`), by object; the renderer applies them. */
@@ -997,13 +875,51 @@ export class RuntimeInstance implements Runtime {
     if (typeof nowSeconds !== 'number' || !Number.isFinite(nowSeconds)) {
       return { ok: false, error: fail('config_invalid', 'tick requires a finite number of seconds') };
     }
+    // A tick is one frame of the host: the steps it runs share the frame's budgets (the worlds' path finding).
+    this.entities.voxels.beginFrame();
     this.frame.run(nowSeconds);
     return { ok: true };
   }
 
   getDiagnostics(): { ok: true; diagnostics: RuntimeDiagnostics } | { ok: false; error: RuntimeError } {
     // Works in every state, including disposed.
-    return { ok: true, diagnostics: this.buildDiagnostics() };
+    const sim = this.sim;
+    const base: RuntimeDiagnostics = {
+      state: sim.stateName,
+      snapshotId: this.snapshotId,
+      revision: this.revision,
+      simTime: sim.simTime,
+      stepIndex: sim.stepIndex,
+      fixedStepHz: sim.hz,
+      droppedSteps: this.frame.clock.droppedSteps,
+      frameCount: this.frame.clock.frameCount,
+      entityCount: sim.entityCount,
+      modules: [...this.modules],
+      clock: this.clockLabel,
+      clockWarningCount: this.frame.clock.clockWarningCount,
+      ...this.faults.base(),
+    };
+    if (!this.isM2) return { ok: true, diagnostics: base };
+    const m2: RuntimeDiagnostics = {
+      ...base,
+      ...this.faults.phasedFields(this.actions, this.controllers.first, { inputSamples: this.input.samples, droppedInputSteps: this.frame.clock.droppedInputSteps, settleSteps: this.frame.settleSteps, physicsSteps: this.chars.physicsSteps, intentCommitCount: this.phases.commitCount }),
+    };
+    // Generic component writes (only once a script used them: every other diagnostics frame keeps its shape).
+    const ea = this.entityAccess;
+    if (ea.applied + ea.refused + ea.conflicts > 0) m2.entityWrites = { applied: ea.applied, refused: ea.refused, conflicts: ea.conflicts, inactive: ea.inactive().size };
+    // Script messages refused at the per-step limit (only once one was: the warning).
+    const queue = this.blocks?.messageQueueView() ?? null;
+    if (queue !== null) m2.messageQueue = queue;
+    const splines = this.splines.diagnostics();
+    if (splines !== null) m2.splines = splines;
+    const voxelWorlds = this.entities.voxels.stats();
+    if (voxelWorlds.length > 0) m2.voxelWorlds = voxelWorlds;
+    return { ok: true, diagnostics: Object.assign(m2, this.faults.failure()) };
+  }
+
+  diagnosticsHead(): RuntimeDiagnosticsHead {
+    const sim = this.sim;
+    return { state: sim.stateName, stepIndex: sim.stepIndex, simTime: sim.simTime, frameCount: this.frame.clock.frameCount, errorCount: this.faults.errorCount };
   }
 
   /** The two steps a draw reads now (a failed runtime draws its last committed step). */
@@ -1196,6 +1112,7 @@ export class RuntimeInstance implements Runtime {
       }
     }
     this.sim.entries = [];
+    this.entities.voxels.dispose();
     if (this.sim.physics3d) {
       try {
         this.sim.physics3d.dispose();
@@ -1217,16 +1134,20 @@ export class RuntimeInstance implements Runtime {
   /** One fixed M1 step (with module isolation). */
   private stepOnce(): boolean {
     // Scene loads/unloads requested by the host apply here too.
-    if (!this.scenes.applyOps()) return true;
+    P.begin(S.scenes);
+    const applied = this.scenes.applyOps();
+    P.end(S.scenes);
+    if (!applied) return true;
     // A scene transition's arrival once its scene is loaded, a loaded save's placement once its scenes are in.
     this.chars.placement.atBoundary();
     // A restart asked for, then the game mode's step start.
     if (this.run.restartDue && !this.restartRun(this.sim.stepIndex + 1)) return false;
     if (this.run.startDue && !this.startRun()) return false;
     this.scenes.goToListed();
-    if (!this.entities.syncLiveBlocks()) return false;
     this.modes.beginStep(this.sim.stepIndex + 1);
-    this.grid.beginStep(this.sim.stepIndex + 1);
+    P.begin(S.voxels);
+    this.entities.voxels.beginStep();
+    P.end(S.voxels);
     this.chars.suspendBodies();
     this.materials.beginStep(this.sim.stepIndex + 1);
     // Nothing in a plain step reads actions, but the input source is sampled all the same: what the host
@@ -1263,6 +1184,7 @@ export class RuntimeInstance implements Runtime {
       prev: this.sim.prev,
       curr: this.sim.curr,
     };
+    P.begin(S.scripts);
     for (const entry of this.sim.entries) {
       // Registration order (each module in registration order).
       try {
@@ -1273,6 +1195,7 @@ export class RuntimeInstance implements Runtime {
         break;
       }
     }
+    P.end(S.scripts);
     if (failed) {
       // The step is a no-op: curr restored, stepIndex and simTime do not
       // advance; a module_error diagnostic is recorded. The failed module
@@ -1307,7 +1230,9 @@ export class RuntimeInstance implements Runtime {
       try {
         this.chars.queries.beginStep();
         this.blocks?.beforeStep(stepOrdinal);
+        P.begin(S.physics);
         this.controllers.runPhysics3D(this.sim.physics3d);
+        P.end(S.physics);
         this.blocks?.afterPhysics(neutralFrame(stepOrdinal - 1));
       } catch (e) {
         this.sim.curr = cloneCurr(backup);
@@ -1318,7 +1243,9 @@ export class RuntimeInstance implements Runtime {
     // The timelines (no input frame in a plain step: a wait key needs its timeout).
     if (this.timelines.active) this.timelines.step(stepOrdinal, null);
     // The camera brains resolve the views on the step's transforms.
+    P.begin(S.camera);
     this.views.step(null);
+    P.end(S.camera);
     // Conversations advance (before the audio: a voice started now plays from this step).
     this.dialogue.endStep();
     // The environment blend advances with the step.
@@ -1330,12 +1257,13 @@ export class RuntimeInstance implements Runtime {
     this.sim.prev = backup; // prev := curr at the end of step n−1
     this.sim.stepIndex += 1;
     this.sim.simTime = this.sim.stepIndex / this.sim.hz; // single division
+    P.begin(S.animation);
     this.animators.step();
     // Attached entities follow their nodes (posed by the animators just stepped).
     if (this.sockets.active) this.sockets.resolve(null);
-    // Cells written after the physics phase collide from the next step; the live blocks' objects follow now.
-    this.grid.flushCollision(this.sim.physics3d);
-    if (!this.entities.syncLiveBlocks()) return false;
+    P.end(S.animation);
+    // What changed after the physics phase collides from the next step.
+    this.splines.flush(this.sim.physics3d);
     return true;
   }
 
@@ -1348,7 +1276,10 @@ export class RuntimeInstance implements Runtime {
     const ordinal = stepIndex + 1; // the 1-based executed-step index (fixtures)
     // Scene unloads/loads take effect at the step boundary,
     // before the arrivals (a spawn may be in a scene that just loaded).
-    if (!this.scenes.applyOps()) return false;
+    P.begin(S.scenes);
+    const applied = this.scenes.applyOps();
+    P.end(S.scenes);
+    if (!applied) return false;
     // A scene transition's arrival once its scene is loaded, a loaded save's placement once its scenes are in.
     this.chars.placement.atBoundary();
     // The spawns and destroys the last step requested, in order.
@@ -1359,12 +1290,13 @@ export class RuntimeInstance implements Runtime {
     if (this.run.restartDue && !this.restartRun(ordinal)) return false;
     if (this.run.startDue && !this.startRun()) return false;
     this.scenes.goToListed();
-    if (!this.entities.syncLiveBlocks()) return false;
     // The plane locks scripts asked for last step: bodies and characters snap onto their planes or go free.
     if (!this.chars.applyPlanes()) return false;
     this.modes.beginStep(ordinal);
     this.scenes.beginStep();
-    this.grid.beginStep(ordinal);
+    P.begin(S.voxels);
+    this.entities.voxels.beginStep();
+    P.end(S.voxels);
     // Bodies outside the rings' collision stand still this step.
     this.chars.suspendBodies();
     this.materials.beginStep(ordinal);
@@ -1396,10 +1328,12 @@ export class RuntimeInstance implements Runtime {
     // A game mode may hold physics (the controller, physics, movers and triggers stand still);
     // signals, trigger events and script messages turn over all the same.
     const held = this.modes.physicsHeld;
+    P.begin(S.blocks);
     if (held) this.blocks?.turnover(ordinal);
     else this.blocks?.beforeStep(ordinal);
+    P.end(S.blocks);
     this.chars.placement.beginStep();
-    action = this.controllers.dropThrough(action, (id) => this.blocks?.isOneWay(id) === true || (id !== null && isOneWayGridCollider(id)), this.timing.dropThroughSteps);
+    action = this.controllers.dropThrough(action, (id) => this.blocks?.isOneWay(id) === true, this.timing.dropThroughSteps);
     // The pre-step copy goes into the reused buffer `prev` does not hold.
     const backupMirror = this.sim.spareMirror();
     backupMirror.copyFrom(this.sim.curr, this.sim.currShape);
@@ -1414,6 +1348,7 @@ export class RuntimeInstance implements Runtime {
     // Reset in place (the committed writes are frozen copies, never handed out mutable).
     this.phases.beginStep(stepIndex);
     try {
+      P.begin(S.scripts);
       this.phases.run('intent', action);
       // The director's walks, holds and placements, then a respawn or a script's character_place, before the controller runs.
       this.chars.director.afterIntentPhase(held, action);
@@ -1422,12 +1357,19 @@ export class RuntimeInstance implements Runtime {
         this.phases.run('controller', action);
         // The impulses reached the controllers (a held step keeps them for the next one).
         if (this.controllers.clearImpulses()) this.phases.changed();
+        P.end(S.scripts);
+        P.begin(S.physics);
         this.controllers.runPhysics();
+        P.end(S.physics);
+        P.begin(S.scripts);
       }
       this.phases.run('transform', action);
+      P.end(S.scripts);
       // After the transform phase the blocks test the character (triggers,
       // switches, the primitives; not while a game mode holds physics).
+      P.begin(S.blocks);
       if (!held) this.blocks?.afterPhysics(action);
+      P.end(S.blocks);
     } catch (e) {
       this.faults.failStopFromError(e, stepIndex);
       return false;
@@ -1438,7 +1380,9 @@ export class RuntimeInstance implements Runtime {
     // The timelines, after every script phase and before the camera brain (on this step's input frame).
     if (this.timelines.active) {
       try {
+        P.begin(S.timelines);
         this.timelines.step(ordinal, action);
+        P.end(S.timelines);
       } catch (e) {
         this.faults.failStopFromError(e, stepIndex);
         return false;
@@ -1446,7 +1390,9 @@ export class RuntimeInstance implements Runtime {
     }
     // The camera brain, after every phase (the camera phase included):
     // the view is resolved in the step, so replays and the worker resolve it alike.
+    P.begin(S.camera);
     this.views.step(action);
+    P.end(S.camera);
     // Conversations advance: the frame's dialogue inputs and the scripts' calls apply, the view model follows.
     this.dialogue.endStep();
     // The environment blend advances with the step.
@@ -1456,7 +1402,9 @@ export class RuntimeInstance implements Runtime {
     // The event → cue table plays the sounds of this step's signals and events.
     if (this.eventCues.length > 0) playEventCues(this.eventCues, this.blocks, this.animators, this.audio);
     // Fades and clips advance; finished sounds are seen next step.
+    P.begin(S.audio);
     this.audio.endStep();
+    P.end(S.audio);
     // The step-end promotion (`state.prev` during step n holds the state at
     // the end of step n−2): `prev := backup`
     // below, where `backup` is the pre-step `curr` — the post-reset `curr`
@@ -1464,14 +1412,15 @@ export class RuntimeInstance implements Runtime {
     this.sim.prev = backup;
     this.sim.stepIndex += 1;
     this.sim.simTime = this.sim.stepIndex / this.sim.hz;
-    // Cells written after the physics phase collide from the next step; the live blocks' objects follow now.
-    this.grid.flushCollision(this.sim.physics3d);
-    if (!this.entities.syncLiveBlocks()) return false;
+    // What changed after the physics phase collides from the next step.
+    this.splines.flush(this.sim.physics3d);
     this.sim.committedMirror.copyFrom(this.sim.curr, this.sim.currShape);
     this.sim.committed = this.sim.committedMirror.map;
+    P.begin(S.animation);
     this.animators.step();
     // Attached entities follow their nodes (posed by the animators just stepped); the committed copy too.
     if (this.sockets.active) this.sockets.resolve(this.sim.committed);
+    P.end(S.animation);
     // The step's scene requests commit with it.
     this.scenes.commitStep();
     return true;
@@ -1484,7 +1433,12 @@ export class RuntimeInstance implements Runtime {
 
   /** The page's frame statistics (`ctx.stats`; false: not stats). */
   setStats(stats: unknown): boolean {
-    return this.sim.stateName !== 'disposed' && this.engineStats.set(stats);
+    if (this.sim.stateName === 'disposed' || !this.engineStats.set(stats)) return false;
+    // The simulation's time slices follow the frame rate and the tier the page draws at.
+    arbiterFollows(this.engineStats.now().frameRateCap, this.engineStats.now().lighting.tier);
+    // The voxel worlds' distances and budgets follow the quality level the page draws at.
+    this.entities.voxels.setQuality(this.engineStats.now().quality);
+    return true;
   }
 
   /** The game's frame-rate cap (`ctx.display.frameRateCap`). */
@@ -1492,9 +1446,9 @@ export class RuntimeInstance implements Runtime {
     return this.loop.pacer.frameRateCap;
   }
 
-  /** Set the game's frame-rate cap (false: not a cap). */
-  setFrameRateCap(fps: unknown): boolean {
-    return this.sim.stateName !== 'disposed' && this.loop.pacer.setCap(fps);
+  /** Set the game's frame-rate cap, or the quality level's (`level`: the frames follow the lower one); false: not a cap. */
+  setFrameRateCap(fps: unknown, source: 'game' | 'level' = 'game'): boolean {
+    return this.sim.stateName !== 'disposed' && (source === 'level' ? this.loop.pacer.setLevelCap(fps) : this.loop.pacer.setCap(fps));
   }
 
   /** Pace at this cap whatever the game sets (undefined: the game's again). */
@@ -1584,9 +1538,8 @@ export class RuntimeInstance implements Runtime {
     this.blocks?.resetRun();
     // Every field scripts wrote back as authored (switched-off objects come back, colliders included).
     this.entityAccess.reset();
-    // The live blocks start over as fresh objects at the next boundary.
-    this.entities.removeSpawnedIds(new Set(this.grid.reset().filter((id) => this.entities.spawned.has(id))));
-    this.grid.flushCollision(this.sim.physics3d);
+    this.splines.flush(this.sim.physics3d);
+    this.entities.voxels.reset();
     this.materials.reset();
     // No conversation, no save document and no play time yet, as at the first start.
     this.dialogue.resetRun();
@@ -1716,48 +1669,5 @@ export class RuntimeInstance implements Runtime {
   /** The property values every behavior instance on `entityId` reads (public and private), read-only, for the Play debug view. */
   behaviorProperties(entityId: string): BehaviorPropertyView[] {
     return behaviorPropertiesOf(this.sim.entries, entityId);
-  }
-
-  private buildDiagnostics(): RuntimeDiagnostics {
-    const sim = this.sim;
-    const base: RuntimeDiagnostics = {
-      state: sim.stateName,
-      snapshotId: this.snapshotId,
-      revision: this.revision,
-      simTime: sim.simTime,
-      stepIndex: sim.stepIndex,
-      fixedStepHz: sim.hz,
-      droppedSteps: this.frame.clock.droppedSteps,
-      frameCount: this.frame.clock.frameCount,
-      entityCount: sim.entityCount,
-      modules: [...this.modules],
-      clock: this.clockLabel,
-      clockWarningCount: this.frame.clock.clockWarningCount,
-      ...this.faults.base(),
-    };
-    if (!this.isM2) return base;
-    const m2: RuntimeDiagnostics = {
-      ...base,
-      ...this.faults.phasedFields(this.actions, this.controllers.first, { inputSamples: this.input.samples, droppedInputSteps: this.frame.clock.droppedInputSteps, settleSteps: this.frame.settleSteps, physicsSteps: this.chars.physicsSteps, intentCommitCount: this.phases.commitCount }),
-    };
-    // Generic component writes (only once a script used them: every other diagnostics frame keeps its shape).
-    const ea = this.entityAccess;
-    if (ea.applied + ea.refused + ea.conflicts > 0) m2.entityWrites = { applied: ea.applied, refused: ea.refused, conflicts: ea.conflicts, inactive: ea.inactive().size };
-    // Script messages refused at the per-step limit (only once one was: the warning); block layers' memory (with layers).
-    const queue = this.blocks?.messageQueueView() ?? null;
-    if (queue !== null) m2.messageQueue = queue;
-    const blockMemory = this.grid.memory();
-    if (blockMemory !== null) m2.blockMemory = blockMemory;
-    const terrainMemory = this.grid.terrain.memory();
-    if (terrainMemory !== null) m2.terrainMemory = terrainMemory;
-    const scatterCopies = this.grid.scatter.diagnostics();
-    if (scatterCopies !== null) m2.scatterCopies = scatterCopies;
-    const splines = this.grid.splines.diagnostics();
-    if (splines !== null) m2.splines = splines;
-    const architecture = this.grid.architecture.diagnostics();
-    if (architecture !== null) m2.architecture = architecture;
-    const worldStream = this.grid.stream.diagnostics();
-    if (worldStream !== null) m2.worldStream = { ...worldStream, suspended: this.chars.suspension.diagnostics() };
-    return Object.assign(m2, this.faults.failure());
   }
 }

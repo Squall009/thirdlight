@@ -1,15 +1,16 @@
 /**
  * The surface cache: the light of every static surface, kept in an atlas of
- * pages (a dynamic lightmap) and terrain rings. This module decides what is
- * resident: the tiles around the view (block chunk columns, architecture
- * objects, placed model pieces), each at a resolution level falling with its
+ * pages (a dynamic lightmap). This module decides what is
+ * resident: the tiles around the view (architecture objects, placed model
+ * pieces), each at a resolution level falling with its
  * distance, within the memory budget of the quality level. Tiles come and go
  * with the scene's own streaming (only loaded tiles are offered), the ones
  * the budget has no room for are let go farthest first, and a tile changing
  * level is packed again.
  *
- * The budget is bytes, never a count of surfaces or lights: terrain rings
- * take at most `TERRAIN_RING_SHARE` of it, pages the rest.
+ * The budget is bytes, never a count of surfaces or lights. The terrain ring
+ * section the passes and shaders still lay out (`TERRAIN_RINGS_MAX`) is fed
+ * nothing: heightfield terrain retired.
  *
  * A texel's light is not computed here (that is the lighting passes'
  * work); `takeChanges` names what became resident or moved, so they know
@@ -17,10 +18,9 @@
  *
  * Pure (no three.js, no device).
  */
-import { textDigest } from '@thirdlight/project-model';
+import { textDigest } from '@thirdlight/shared';
 
 import { SURFACE_CHART_BORDER, SURFACE_LEVELS, SURFACE_PAGE_BYTES, SURFACE_TEXEL_BYTES, PageAtlas, areaTexels, packTile, type AtlasBlock, type SurfaceChart, type TilePacking } from './surface-cache-atlas';
-import { TERRAIN_RING_BYTES, TERRAIN_RINGS_MAX, TerrainRings, terrainRingsNeeded, type RingTexel, type TerrainRingSource } from './surface-cache-terrain';
 
 /**
  * A tile as a saved bake holds it: what its charts were (`digest`), the
@@ -35,15 +35,6 @@ export interface SavedSurfaceTile {
   readonly max?: readonly number[];
 }
 
-/** A terrain's rings as a saved bake holds them: the finest one's level, each one's centre (x, z), its first layer of the saved rings. */
-export interface SavedTerrainRings {
-  readonly first: number;
-  readonly centres: readonly (readonly [number, number])[];
-  readonly layer: number;
-}
-
-/** At most this share of the budget goes to terrain rings (a bake's rings take what they need). */
-export const TERRAIN_RING_SHARE = 0.25;
 /** Level 0 (10 cm texels) reaches this far (m); each level after doubles the distance, as the texels double. */
 export const SURFACE_LEVEL_METRES = 12;
 /** A resident tile keeps its level until its distance is this share past the level's edge, so a still eye does not flip levels. */
@@ -63,21 +54,19 @@ export interface SurfaceTile {
   charts(): readonly SurfaceChart[];
 }
 
-/** A texel of the cache: on a page, or in a terrain's ring. */
-export type SurfaceTexel = { readonly page: number; readonly x: number; readonly y: number; readonly level: number } | { readonly terrain: string; readonly ring: number; readonly x: number; readonly y: number };
+/** A texel of the cache, on a page. */
+export type SurfaceTexel = { readonly page: number; readonly x: number; readonly y: number; readonly level: number };
 
 /** A point within a chart: metres along an area chart, or a surfel's index. */
 export type ChartPoint = { readonly u: number; readonly v: number } | { readonly index: number };
 
 export interface SurfaceCacheDiagnostics {
   readonly budgetBytes: number;
-  /** Bytes held: blocks handed out on the pages, and the rings. */
+  /** Bytes held: blocks handed out on the pages. */
   readonly usedBytes: number;
   readonly peakUsedBytes: number;
   readonly pageBytes: number;
   readonly pages: number;
-  readonly ringBytes: number;
-  readonly rings: Readonly<Record<string, number>>;
   readonly tiles: { readonly offered: number; readonly resident: number; readonly beyond: number };
   /** Resident tiles per level (index: level). */
   readonly levels: readonly number[];
@@ -119,22 +108,15 @@ export class SurfaceCache {
   private atlas: PageAtlas;
   private readonly resident = new Map<string, Resident>();
   private readonly packs = new Map<string, { version: number; charts: readonly SurfaceChart[]; byLevel: (TilePacking | undefined)[] }>();
-  private readonly rings = new Map<string, TerrainRings>();
   private at: number[] | null = null;
   private allocated: string[] = [];
   private freed: string[] = [];
-  private ringMoves: { terrain: string; rings: number[] }[] = [];
   private stats = { offered: 0, beyond: 0, evicted: 0, allocated: 0, relevelled: 0, ms: 0, peak: 0 };
   /** A bake's run: every tile at this level whatever its distance, coarser only where the budget has no room (null: by distance). */
   private bakeLevel: number | null = null;
-  /** A bake's rings: where they stand (x, z: round the scene's content), the finest at the bake's level (null: following the eye). */
-  private bakeRingsAt: readonly number[] | null = null;
-  /** The terrains as last offered. */
-  private terrains: readonly TerrainRingSource[] = [];
   /** A saved bake drawn (no live light): the tiles it holds stand where it put them, nothing else is resident (null: live residency). */
   private saved: ReadonlyMap<string, SavedSurfaceTile> | null = null;
   private savedPages = 0;
-  private savedRings: ReadonlyMap<string, SavedTerrainRings> | null = null;
   /** How far level 0 reaches (m): the lighting tier's reach × `SURFACE_LEVEL_METRES`. */
   private levelMetres = SURFACE_LEVEL_METRES;
   private rays = 1;
@@ -149,7 +131,6 @@ export class SurfaceCache {
     this.budget = bytes;
     for (const key of [...this.resident.keys()]) this.evict(key);
     this.atlas = new PageAtlas(0);
-    this.rings.clear();
     this.at = null;
   }
 
@@ -177,17 +158,11 @@ export class SurfaceCache {
 
   /**
    * A bake's run (`level`: every tile at it; null: back to levels by
-   * distance), and where its terrain rings stand (`ringsAt`, x and z; null:
-   * they follow the eye): every terrain's rings from the bake's level out
-   * to its far edge, whatever the rings' share of the budget. Everything is
-   * decided again on the next update.
+   * distance). Everything is decided again on the next update.
    */
-  setBakeLevel(level: number | null, ringsAt: readonly number[] | null = null): void {
-    const at = level === null ? null : ringsAt;
-    if (level === this.bakeLevel && at?.join() === this.bakeRingsAt?.join()) return;
+  setBakeLevel(level: number | null): void {
+    if (level === this.bakeLevel) return;
     this.bakeLevel = level;
-    this.bakeRingsAt = at;
-    this.rings.clear();
     for (const key of [...this.resident.keys()]) this.evict(key);
     this.at = null;
   }
@@ -195,16 +170,13 @@ export class SurfaceCache {
   /**
    * Draw a saved bake (`tiles` by key, on `pages` pages; null: live
    * residency again). A tile is resident where the bake put it while its
-   * charts are the ones it was lit with; a terrain's `rings` (by terrain)
-   * stand where the bake put them while the terrain is loaded.
+   * charts are the ones it was lit with.
    */
-  setSaved(tiles: ReadonlyMap<string, SavedSurfaceTile> | null, pages = 0, rings: ReadonlyMap<string, SavedTerrainRings> | null = null): void {
+  setSaved(tiles: ReadonlyMap<string, SavedSurfaceTile> | null, pages = 0): void {
     for (const key of [...this.resident.keys()]) this.evict(key);
     this.saved = tiles;
     this.savedPages = pages;
-    this.savedRings = tiles === null ? null : rings;
     this.atlas = new PageAtlas(0);
-    this.rings.clear();
     this.at = null;
   }
 
@@ -253,18 +225,11 @@ export class SurfaceCache {
 
   /**
    * Decides what is resident around `eye`: the offered tiles (the loaded
-   * ones) and terrains. Runs when the eye moved `SURFACE_RECHECK_METRES` or
+   * ones). Runs when the eye moved `SURFACE_RECHECK_METRES` or
    * `changed` says the offered tiles changed.
    */
-  update(eye: readonly number[], tiles: readonly SurfaceTile[], terrains: readonly TerrainRingSource[], changed: boolean): void {
+  update(eye: readonly number[], tiles: readonly SurfaceTile[], changed: boolean): void {
     const moved = this.at === null || Math.hypot(eye[0]! - this.at[0]!, eye[1]! - this.at[1]!, eye[2]! - this.at[2]!) >= SURFACE_RECHECK_METRES;
-    this.terrains = terrains;
-    const ringEye = this.ringEye(eye);
-    for (const [key, r] of this.rings) {
-      const steps = r.update(ringEye);
-      if (steps.length > 0) this.ringMoves.push({ terrain: key, rings: steps });
-    }
-    if (this.saved !== null) this.placeSavedRings(terrains);
     if (!moved && !changed) return;
     const t0 = performance.now();
     this.at = [eye[0]!, eye[1]!, eye[2]!];
@@ -273,11 +238,9 @@ export class SurfaceCache {
       this.stats.ms = performance.now() - t0;
       return;
     }
-    this.placeRings(terrains, eye);
-    const ringBytes = this.ringBytes();
-    const pages = Math.max(0, Math.floor((this.budget - ringBytes) / SURFACE_PAGE_BYTES));
+    const pages = Math.max(0, Math.floor(this.budget / SURFACE_PAGE_BYTES));
     if (pages !== this.atlas.pages) {
-      // The page count only changes with the rings' share; pack everything again.
+      // The page count only changes with the budget; pack everything again.
       for (const key of [...this.resident.keys()]) this.evict(key);
       this.atlas = new PageAtlas(pages);
     }
@@ -390,97 +353,13 @@ export class SurfaceCache {
     return false;
   }
 
-  /** Where the rings stand: round the eye, or where a bake put them (x, z). */
-  private ringEye(eye: readonly number[]): readonly number[] {
-    const at = this.bakeRingsAt;
-    return at === null ? eye : [at[0]!, 0, at[1]!];
-  }
-
-  /** The bytes a bake's rings take at `level` standing at `at` (x, z), over the terrains `owns` names (absent: all). */
-  bakeRingBytes(level: number, at: readonly number[], owns?: (key: string) => boolean): number {
-    let n = 0;
-    for (const src of this.terrains) if (owns === undefined || owns(src.key)) n += terrainRingsNeeded(src, level, at);
-    return n * TERRAIN_RING_BYTES;
-  }
-
-  /** A saved bake's rings, for the loaded terrains it holds. */
-  private placeSavedRings(terrains: readonly TerrainRingSource[]): void {
-    const keys = new Set<string>();
-    for (const src of terrains) {
-      const s = this.savedRings?.get(src.key);
-      if (s === undefined) continue;
-      keys.add(src.key);
-      if (this.rings.has(src.key)) continue;
-      this.rings.set(src.key, new TerrainRings(src, s.centres.length, s.first, s.centres));
-      // Placed: the lookup is packed again with them.
-      this.ringMoves.push({ terrain: src.key, rings: s.centres.map((_, k) => k) });
-    }
-    for (const key of [...this.rings.keys()]) if (!keys.has(key)) {
-      this.rings.delete(key);
-      this.ringMoves.push({ terrain: key, rings: [] });
-    }
-  }
-
-  /** The first texture layer of a terrain's rings: its place among the terrains holding rings live, where the saved rings put it. */
-  ringLayerBase(key: string): number {
-    if (this.saved !== null) return this.savedRings?.get(key)?.layer ?? 0;
-    return Math.max(0, this.ringTerrains().indexOf(key)) * TERRAIN_RINGS_MAX;
-  }
-
-  private placeRings(terrains: readonly TerrainRingSource[], eye: readonly number[]): void {
-    const keys = new Set(terrains.map((t) => t.key));
-    for (const key of [...this.rings.keys()]) if (!keys.has(key)) this.rings.delete(key);
-    const at = this.bakeRingsAt;
-    const first = this.bakeLevel ?? 0;
-    if (at !== null) {
-      // A bake's: each terrain's from the bake's level out to its far edge, standing round the scene's content.
-      for (const src of terrains) {
-        const n = terrainRingsNeeded(src, first, at);
-        let r = this.rings.get(src.key);
-        if (r === undefined || r.first !== first || r.rings !== n) this.rings.set(src.key, (r = new TerrainRings(src, n, first)));
-        const steps = r.update(this.ringEye(eye));
-        if (steps.length > 0) this.ringMoves.push({ terrain: src.key, rings: steps });
-      }
-      return;
-    }
-    // Rings in turn, finest first across terrains, within their share of the budget.
-    const share = Math.floor((this.budget * TERRAIN_RING_SHARE) / TERRAIN_RING_BYTES);
-    const need = terrains.map((t) => terrainRingsNeeded(t));
-    const give = terrains.map(() => 0);
-    let left = share;
-    for (let k = 0; left > 0; k += 1) {
-      let any = false;
-      terrains.forEach((_, i) => {
-        if (left > 0 && need[i]! > k) {
-          give[i]! += 1;
-          left -= 1;
-          any = true;
-        }
-      });
-      if (!any) break;
-    }
-    terrains.forEach((src, i) => {
-      let r = this.rings.get(src.key);
-      if (r === undefined || r.first !== 0) this.rings.set(src.key, (r = new TerrainRings(src, give[i]!)));
-      else r.rings = give[i]!;
-      const steps = r.update(eye);
-      if (steps.length > 0) this.ringMoves.push({ terrain: src.key, rings: steps });
-    });
-  }
-
-  private ringBytes(): number {
-    let s = 0;
-    for (const r of this.rings.values()) s += r.bytes;
-    return s;
-  }
-
   usedBytes(): number {
     if (this.saved !== null) {
       let texels = 0;
       for (const r of this.resident.values()) for (const b of r.blocks) texels += b.side * b.side;
-      return texels * SURFACE_TEXEL_BYTES + this.ringBytes();
+      return texels * SURFACE_TEXEL_BYTES;
     }
-    return this.atlas.usedTexels * SURFACE_TEXEL_BYTES + this.ringBytes();
+    return this.atlas.usedTexels * SURFACE_TEXEL_BYTES;
   }
 
   /** A resident tile's level (null: not resident). */
@@ -500,16 +379,6 @@ export class SurfaceCache {
   /** A resident tile's level, blocks, packing and charts (null: not resident). */
   residentOf(key: string): { level: number; blocks: readonly AtlasBlock[]; packing: TilePacking; charts: readonly SurfaceChart[] } | null {
     return this.resident.get(key) ?? null;
-  }
-
-  /** A terrain's rings (null: none). */
-  ringsOf(key: string): TerrainRings | null {
-    return this.rings.get(key) ?? null;
-  }
-
-  /** The terrains holding rings. */
-  ringTerrains(): string[] {
-    return [...this.rings.keys()];
   }
 
   /** The texel of a point in chart `chart` of tile `key` (null: the tile is not resident). */
@@ -532,23 +401,16 @@ export class SurfaceCache {
     return { page: b.page, x: b.x + place.x + SURFACE_CHART_BORDER + tx, y: b.y + place.y + SURFACE_CHART_BORDER + ty, level: r.level };
   }
 
-  /** The texel of world point (x, z) of terrain `key` (null: beyond its rings). */
-  ringTexelOf(key: string, x: number, z: number): (RingTexel & { terrain: string }) | null {
-    const t = this.rings.get(key)?.texelOf(x, z) ?? null;
-    return t === null ? null : { terrain: key, ...t };
-  }
-
   /** Each resident tile's blocks (for the passes that write light, and the checks). */
   forEachResident(cb: (key: string, level: number, blocks: readonly AtlasBlock[], packing: TilePacking, charts: readonly SurfaceChart[]) => void): void {
     for (const [key, r] of this.resident) cb(key, r.level, r.blocks, r.packing, r.charts);
   }
 
-  /** What became resident (or was packed again) and what was let go since the last call, and the rings that stepped. */
-  takeChanges(): { allocated: string[]; freed: string[]; rings: { terrain: string; rings: number[] }[] } {
-    const out = { allocated: this.allocated, freed: this.freed, rings: this.ringMoves };
+  /** What became resident (or was packed again) and what was let go since the last call. */
+  takeChanges(): { allocated: string[]; freed: string[] } {
+    const out = { allocated: this.allocated, freed: this.freed };
     this.allocated = [];
     this.freed = [];
-    this.ringMoves = [];
     return out;
   }
 
@@ -559,16 +421,12 @@ export class SurfaceCache {
       levels[r.level]! += 1;
       charts += r.charts.length;
     }
-    const rings: Record<string, number> = {};
-    for (const [k, r] of this.rings) rings[k] = r.rings;
     return {
       budgetBytes: this.budget,
       usedBytes: this.usedBytes(),
       peakUsedBytes: this.stats.peak,
       pageBytes: this.pageCount * SURFACE_PAGE_BYTES,
       pages: this.pageCount,
-      ringBytes: this.ringBytes(),
-      rings,
       tiles: { offered: this.stats.offered, resident: this.resident.size, beyond: this.stats.beyond },
       levels,
       charts,

@@ -1,6 +1,6 @@
 /**
  * The vertex paint editor: the edit mode of a placed model, an instance
- * set, generated architecture or a spline. Its rail: Paint (the palette of
+ * set or a spline. Its rail: Paint (the palette of
  * what the paint means on the object's material, the shared brush), Channels
  * (the channel view, what each byte means, stored and stale paint) and
  * Material (the material's layers). Over the view, in every mode: the
@@ -30,11 +30,6 @@ function kindOf(e: ProjectedEntity): string {
     const n = (e.components['instances'] as { count?: number }).count ?? 0;
     return `Instance set · ${n} ${n === 1 ? 'copy' : 'copies'}`;
   }
-  if (has(e, 'architecture')) {
-    const a = e.components['architecture'] as { outlines?: unknown[]; buildings?: unknown[] };
-    const n = (a.outlines?.length ?? 0) + (a.buildings?.length ?? 0);
-    return `Generated architecture · ${n} ${n === 1 ? 'room or building' : 'rooms and buildings'}`;
-  }
   if (has(e, 'spline')) return 'Spline';
   return 'Model';
 }
@@ -45,7 +40,8 @@ export const vertexPaintMode: ObjectEditModeKind = {
   kind: 'vertex-paint',
   label: 'Vertex paint',
   action: 'Paint vertices',
-  applies: (e) => has(e, 'model') || has(e, 'instances') || has(e, 'architecture') || has(e, 'spline'),
+  // Not generated architecture (a retired format kept as stored): nothing draws it, so paint would land on nothing.
+  applies: (e) => has(e, 'model') || has(e, 'instances') || has(e, 'spline'),
   activates: false,
   framesOnEnter: true,
   meta: (e) => `${kindOf(e)} · ${has(e, 'vertexPaint') || (e.components['instances'] as { paint?: unknown } | undefined)?.paint !== undefined ? 'painted' : 'not painted yet'}`,

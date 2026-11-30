@@ -45,7 +45,6 @@ import { sha256Hex, sha256HexOfText } from '@thirdlight/shared';
 import type { PlaneLock } from './plane-lock';
 import { MODULE_IDS } from './modules';
 import { canonicalSaveSchema, validateSaveSchema, type SaveSchema } from './save-schema';
-import { canonicalBlockTypes, canonicalCellFields, validateBlockTypes, validateCellFields, type BlockType, type CellField } from './block-layers';
 import { canonicalEnvironment, canonicalMaterialMapping, canonicalMaterials, validateEnvironment, validateMaterials, type EnvironmentConfig, type MaterialDef, type SceneEnvironment } from './materials';
 import { canonicalAnimators, validateAnimators, type AnimatorController } from './animator';
 import { validateModelRig, type ModelRig } from './model-rig';
@@ -55,7 +54,6 @@ import { validateCollisionLayers } from './components';
 import { canonicalLighting, validateLighting, type LightingMap } from './lighting';
 import { canonicalGraphDocuments, graphDocumentsContext, validateGraphDocuments, type GraphDocument } from './graph';
 import { GRAPH_KINDS } from './graph-kinds';
-import { ARCHITECTURE_GRAPH_KINDS, validateArchitectureGraphs } from './arch-style';
 import { canonicalEffects, validateEffects, type EffectDef } from './effects';
 import { canonicalUiDocuments, canonicalUiThemes, validateUiDocuments, validateUiThemes, type UiDocument, type UiTheme } from './ui-documents';
 import { canonicalModes, validateModes, type GameMode } from './modes';
@@ -149,7 +147,7 @@ export interface ManifestSceneRow {
 }
 
 /** Keys present only when they apply: tags, scenes, buffers. */
-const OPTIONAL_MANIFEST_KEYS = new Set(['tags', 'effects', 'environment', 'lighting', 'animators', 'rigs', 'modelColliders', 'prefabs', 'blockTypes', 'cellFields', 'input', 'collisionLayers', 'saveSchema', 'uiThemes', 'timelines', 'eventCues', 'shell', 'modes', 'architectureStyles', 'scenes', 'contentFiles', 'libraries', 'loadable']);
+const OPTIONAL_MANIFEST_KEYS = new Set(['tags', 'effects', 'environment', 'lighting', 'animators', 'rigs', 'modelColliders', 'prefabs', 'input', 'collisionLayers', 'saveSchema', 'uiThemes', 'timelines', 'eventCues', 'shell', 'modes', 'scenes', 'contentFiles', 'libraries', 'loadable']);
 
 /** The v2 manifest keys in their exact canonical order (`buildId` last). */
 export const MANIFEST_KEYS_V2 = [
@@ -176,9 +174,6 @@ export const MANIFEST_KEYS_V2 = [
   // The models' `_COL` parts colliders `{type: 'model'}` are made of — only when a collider names its model.
   'modelColliders',
   'prefabs',
-  // The block types and the cell metadata schema block layers use.
-  'blockTypes',
-  'cellFields',
   'input',
   // The named collision layers (3D physics; only when the project names some).
   'collisionLayers',
@@ -194,8 +189,6 @@ export const MANIFEST_KEYS_V2 = [
   'eventCues',
   // The game shell (menus and HUD documents, the ordered scene list; only when the project has one).
   'shell',
-  // Generated architecture's styles and presets (graphs; only when the project has some — the engine's starters are its own).
-  'architectureStyles',
   // The scene artifacts (dialogue data is a content file, under `contentFiles`).
   'scenes',
   // The blocks in their own content files (materials, materialFunctions, uiDocuments, dialogue, buffers).
@@ -271,6 +264,8 @@ export interface CapturedAssetV3 {
   lod?: import('./model-lod').ModelLodSettings;
   /** Model only: what of it counts as an occluder (absent: auto; `model-occluders.ts`). */
   occluder?: import('./model-occluders').ModelOccluderMode;
+  /** Model only: the voxel materials its stamped cells carry (absent: none chosen; `model-stamp.ts`). */
+  voxelStamp?: import('./model-stamp').ModelVoxelStamp;
   /** Model only: the version's recorded bounds (absent for versions imported before). */
   bounds?: { min: [number, number, number]; max: [number, number, number] };
 }
@@ -329,6 +324,8 @@ export interface ManifestAssetInputV2 {
   lod?: import('./model-lod').ModelLodSettings;
   /** Model only: what of it counts as an occluder (absent: auto; `model-occluders.ts`). */
   occluder?: import('./model-occluders').ModelOccluderMode;
+  /** Model only: the voxel materials its stamped cells carry (absent: none chosen; `model-stamp.ts`). */
+  voxelStamp?: import('./model-stamp').ModelVoxelStamp;
   /** Model only: the version's recorded bounds (the runtime's pickups without a size read them). */
   bounds?: { min: [number, number, number]; max: [number, number, number] };
   /** Audio: the version's recorded duration, ms (script sounds' ends are computed from it). */
@@ -382,8 +379,6 @@ export interface RuntimeContentManifestV2 {
   eventCues?: EventCue[];
   /** The game shell (present only when the project has one). */
   shell?: GameShell;
-  /** Generated architecture's style and preset graphs (present only when the project has some). */
-  architectureStyles?: GraphDocument[];
   /** The prefab definitions scripts spawn. */
   prefabs?: PrefabDefinition[];
   /** A v4 project's scene artifacts. */
@@ -515,7 +510,7 @@ export const M3_SETTINGS_KEYS = [
  * when the project sets them), in registry order — a project that never sets
  * one keeps its exact settings block and digests.
  */
-export const M3_OPTIONAL_SETTINGS_KEYS = ['fixed_step_hz', 'audio_voices', 'music_fade_s', 'animation_crossfade_s', 'render_backend', 'sim_thread', 'debug_console', 'random_seed', 'depth_buffer', 'instance_chunk_m', 'audio_spatial', 'texture_budget_mb', 'camera_fov_deg', 'camera_near_m', 'camera_far_m', 'import_extract_textures', 'block_chunk_storage', 'stats_overlay', 'frame_rate_cap', 'lod_bias', 'lod_hysteresis', 'ambient_occlusion', 'render_scale', 'dynamic_resolution', 'occlusion_culling', 'streaming_budget_mb', 'architecture_ship_meshes', SEE_THROUGH_SETTING_KEYS.enabled, SEE_THROUGH_SETTING_KEYS.radius, SEE_THROUGH_SETTING_KEYS.softness, SEE_THROUGH_SETTING_KEYS.maxFade, SEE_THROUGH_SETTING_KEYS.depthMargin, SEE_THROUGH_SETTING_KEYS.fadeTime, SEE_THROUGH_SETTING_KEYS.padding] as const;
+export const M3_OPTIONAL_SETTINGS_KEYS = ['fixed_step_hz', 'audio_voices', 'music_fade_s', 'animation_crossfade_s', 'render_backend', 'sim_thread', 'debug_console', 'random_seed', 'depth_buffer', 'instance_chunk_m', 'audio_spatial', 'texture_budget_mb', 'camera_fov_deg', 'camera_near_m', 'camera_far_m', 'import_extract_textures', 'block_chunk_storage', 'stats_overlay', 'frame_rate_cap', 'lod_bias', 'lod_hysteresis', 'ambient_occlusion', 'render_scale', 'dynamic_resolution', 'occlusion_culling', 'streaming_budget_mb', 'architecture_ship_meshes', 'voxel_piece_seed', SEE_THROUGH_SETTING_KEYS.enabled, SEE_THROUGH_SETTING_KEYS.radius, SEE_THROUGH_SETTING_KEYS.softness, SEE_THROUGH_SETTING_KEYS.maxFade, SEE_THROUGH_SETTING_KEYS.depthMargin, SEE_THROUGH_SETTING_KEYS.fadeTime, SEE_THROUGH_SETTING_KEYS.padding] as const;
 
 // ---------------------------------------------------------------------------
 // Media identity (`media`)
@@ -704,6 +699,8 @@ export function captureContentViewV3(
       ...(record.kind === 'model' && record.lod !== undefined ? { lod: lodCopy(record.lod) } : {}),
       // Set only (auto is the default: the digests of projects without the setting are unchanged).
       ...(record.kind === 'model' && (record.occluder === 'occ' || record.occluder === 'none') ? { occluder: record.occluder } : {}),
+      // Set only (the digests of projects without stamp materials are unchanged).
+      ...(record.kind === 'model' && record.voxelStamp !== undefined ? { voxelStamp: { ...record.voxelStamp } } : {}),
       // A model version's recorded bounds (absent before; the digests of older captures are unchanged).
       ...(record.kind === 'model' && (version.metrics as { bounds?: CapturedAssetV3['bounds'] }).bounds !== undefined ? { bounds: boundsCopy((version.metrics as { bounds: NonNullable<CapturedAssetV3['bounds']> }).bounds) } : {}),
     })));
@@ -777,11 +774,6 @@ export interface CaptureManifestV2Input {
   modelColliders?: ModelColliderTable;
   /** The prefab definitions scripts spawn (only when there are some). */
   prefabs?: readonly PrefabDefinition[];
-  /** Generated architecture's style and preset graphs (only when the project has some). */
-  architectureStyles?: readonly GraphDocument[];
-  /** The block types and cell fields (only when there are some). */
-  blockTypes?: readonly BlockType[];
-  cellFields?: readonly CellField[];
   /** The project's input actions (only when it has its own). */
   input?: InputConfig;
   /** The project's named collision layers (only when it names some). */
@@ -835,6 +827,7 @@ export function manifestAssetRow(a: ManifestAssetInputV2): Record<string, unknow
     ...(a.clipsFor !== undefined ? { clipsFor: a.clipsFor } : {}),
     ...(a.lod !== undefined && a.kind === 'model' ? { lod: lodCopy(a.lod) } : {}),
     ...((a.occluder === 'occ' || a.occluder === 'none') && a.kind === 'model' ? { occluder: a.occluder } : {}),
+    ...(a.voxelStamp !== undefined && a.kind === 'model' ? { voxelStamp: { ...a.voxelStamp } } : {}),
     ...(a.bounds !== undefined ? { bounds: boundsCopy(a.bounds) } : {}),
     ...(a.durationMs !== undefined && a.kind === 'audio' ? { durationMs: a.durationMs } : {}),
     ...(a.loadType !== undefined && a.kind === 'audio' ? { loadType: a.loadType, preload: a.preload !== false } : {}),
@@ -907,8 +900,6 @@ export function canonicalManifestBlocks(input: Omit<CaptureManifestV2Input, 'ass
     ...(input.rigs !== undefined && Object.keys(input.rigs).length > 0 ? { rigs: Object.fromEntries(Object.keys(input.rigs).sort().map((k) => [k, input.rigs![k]!])) } : {}),
     ...(input.modelColliders !== undefined && Object.keys(input.modelColliders).length > 0 ? { modelColliders: Object.fromEntries(Object.keys(input.modelColliders).sort().map((k) => [k, Object.fromEntries(Object.keys(input.modelColliders![k]!).sort().map((piece) => [piece, input.modelColliders![k]![piece]!]))])) } : {}),
     ...(input.prefabs !== undefined && input.prefabs.length > 0 ? { prefabs: canonicalPrefabs(input.prefabs) } : {}),
-    ...(input.blockTypes !== undefined && input.blockTypes.length > 0 ? { blockTypes: canonicalBlockTypes(input.blockTypes) } : {}),
-    ...(input.cellFields !== undefined && input.cellFields.length > 0 ? { cellFields: canonicalCellFields(input.cellFields) } : {}),
     ...(input.input !== undefined ? { input: canonicalInput(input.input) } : {}),
     ...(input.collisionLayers !== undefined && input.collisionLayers.length > 0 ? { collisionLayers: [...input.collisionLayers] } : {}),
     ...(input.saveSchema !== undefined ? { saveSchema: canonicalSaveSchema(input.saveSchema) } : {}),
@@ -917,7 +908,6 @@ export function canonicalManifestBlocks(input: Omit<CaptureManifestV2Input, 'ass
     ...(input.timelines !== undefined && input.timelines.length > 0 ? { timelines: canonicalTimelines(input.timelines) } : {}),
     ...(input.eventCues !== undefined && input.eventCues.length > 0 ? { eventCues: canonicalEventCues(input.eventCues) } : {}),
     ...(input.shell !== undefined ? { shell: canonicalShell(input.shell) } : {}),
-    ...(input.architectureStyles !== undefined && input.architectureStyles.length > 0 ? { architectureStyles: canonicalGraphDocuments(input.architectureStyles) } : {}),
   };
   const files: Partial<Record<ManifestContentFileKey, unknown>> = {
     ...(input.materials !== undefined && input.materials.length > 0 ? { materials: canonicalMaterials(input.materials) } : {}),
@@ -1230,13 +1220,6 @@ export function manifestBlocksProblem(d: Readonly<Record<string, unknown>>): Man
       if (why !== null) return manifestError('manifest_invalid', `rigs["${k}"]: ${why}`.slice(0, 256), 'field_value');
     }
   }
-  if (d['architectureStyles'] !== undefined) {
-    const v = d['architectureStyles'];
-    const graphErrors: ModelErrorV2[] = [];
-    validateGraphDocuments(GRAPH_KINDS, v, '/architectureStyles', graphErrors);
-    if (graphErrors.length === 0) validateArchitectureGraphs(v, '/architectureStyles', graphErrors);
-    if (graphErrors.length > 0 || !(v as { kind?: unknown }[]).every((g) => typeof g.kind === 'string' && ARCHITECTURE_GRAPH_KINDS.includes(g.kind))) return manifestError('manifest_invalid', 'architectureStyles holds valid architecture styles, presets, room programs and furnishing sets only', 'field_value');
-  }
   if (d['modelColliders'] !== undefined) {
     const why = validateModelColliderTable(d['modelColliders']);
     if (why !== null) return manifestError('manifest_invalid', `modelColliders: ${why}`.slice(0, 256), 'field_value');
@@ -1281,12 +1264,6 @@ export function manifestBlocksProblem(d: Readonly<Record<string, unknown>>): Man
     if (matErrors.length > 0) return manifestError('manifest_invalid', 'effects/environment/lighting are not valid', 'field_value');
   }
 
-  if (d['blockTypes'] !== undefined || d['cellFields'] !== undefined) {
-    const blockErrors: ModelErrorV2[] = [];
-    if (d['blockTypes'] !== undefined) validateBlockTypes(d['blockTypes'], '/blockTypes', blockErrors);
-    if (d['cellFields'] !== undefined) validateCellFields(d['cellFields'], '/cellFields', blockErrors);
-    if (blockErrors.length > 0) return manifestError('manifest_invalid', 'blockTypes/cellFields are not valid', 'field_value');
-  }
   if (d['loadable'] !== undefined) {
     const why = loadableRowsProblem(d['loadable']);
     if (why !== null) return manifestError('manifest_invalid', why.slice(0, 256), 'field_value');

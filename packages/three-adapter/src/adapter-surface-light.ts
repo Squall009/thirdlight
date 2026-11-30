@@ -34,8 +34,6 @@ import type { ProbeLightingHost } from './probe-grids';
 import { PROBE_HIT_LIFT, probesIrradianceAt } from './surface-probes';
 import type { GpuBuffer, GpuTexture, TracerDevice } from './tracer-gpu';
 import { SURFACE_PAGE_BYTES } from './surface-cache-atlas';
-import { TERRAIN_RING_SHARE } from './surface-cache';
-import { TERRAIN_RINGS_MAX, TERRAIN_RING_BYTES } from './surface-cache-terrain';
 import { packSurfaceLookup, SURFACE_READ } from './surface-cache-lookup';
 import { SURFACE_READ_ALL, SURFACE_READ_LIVE_KEY, SurfaceCacheTextures } from './surface-cache-read';
 import { savedLights, type CacheLight, type ColourChanges } from './surface-changes';
@@ -43,6 +41,8 @@ import { runSurfaceBake, type BakePart, type SurfaceBakeOptions, type SurfaceBak
 import { AdapterSavedLight, LOOKUP_MS, type SavedLightDiagnostics, type SurfaceBakeLike } from './adapter-saved-light';
 import { REFLECTION_TRACER_KEY, type ReflectionTracer } from './post-reflections';
 import { AdapterLightingViews, type LightingViewCounts, type LightingViewState } from './adapter-lighting-views';
+import { gpuPassHides } from './gpu-pass-hides';
+import { TERRAIN_RINGS_MAX, TERRAIN_RING_BYTES, TERRAIN_RING_SHARE } from './surface-cache-atlas';
 
 /** How often (ms) the debug look is drawn again while texels change. */
 const VIEW_MS = 200;
@@ -141,6 +141,13 @@ export class AdapterSurfaceLight {
   private readonly changed: () => void;
   /** The rooms and stale-pages debug views (the cache and probe views are this page's own). */
   private readonly views: AdapterLightingViews;
+  /**
+   * A GPU measurement hides the live light: its light, probe and reflection
+   * passes are not dispatched (the work stays planned, the light computed so
+   * far is still read), so the frame's saving is their GPU time.
+   */
+  private gpuHidden = false;
+  private readonly unregister: () => void;
 
   constructor(private readonly host: SurfaceCacheHost, private readonly scene: THREE.Scene, docs: ReadonlyMap<string, EntityDoc>, graph: RenderGraph, probes: ProbeLightingHost | null = null, lighting: { bakes: Readonly<Record<string, { surface?: SurfaceBakeLike } | undefined>> | null; loadBytes?: ((assetId: string) => Promise<Uint8Array>) | undefined; changed?: () => void } = { bakes: null }) {
     this.lights = new SurfaceLights(docs, graph);
@@ -155,6 +162,7 @@ export class AdapterSurfaceLight {
     const read = q.get(SURFACE_READ_URL_PARAM);
     this.readOn = read !== '0';
     this.readKinds = surfaceReadKinds(read);
+    this.unregister = gpuPassHides.register({ category: 'lighting', name: 'surface light, probes and reflection tracer', present: () => this.runtime !== null, hide: (h) => void (this.gpuHidden = h) });
   }
 
   /** Before the frame's programs are built (ahead of the probes' frame): whether the light is live with probes, so the probe light joins before the programs are built. */
@@ -185,7 +193,7 @@ export class AdapterSurfaceLight {
     if (device !== this.device || (device !== null && this.host.cache.budgetBytes !== this.budgetFor)) this.drop(device, renderer);
     this.off = this.runtime !== null ? null : this.failed ? 'failed' : this.host.relightBudgetMs <= 0 ? 'no-budget' : gpu === null ? 'no-webgpu' : 'starting';
     if (this.runtime !== null) this.runtime.drawnSuns = this.lights.drawnSuns;
-    this.runtime?.frame(lights);
+    if (!this.gpuHidden) this.runtime?.frame(lights);
     this.syncRead(lights, renderer);
     // Until the light is live (WebGL 2, a level without a live budget, a live light still starting) the saved light is drawn.
     if (this.runtime === null && this.readOn) this.saved.frame();
@@ -194,7 +202,7 @@ export class AdapterSurfaceLight {
       // Live: the saved light is where it starts.
       this.saved.seed();
     }
-    this.liveProbes?.frame(renderer, this.runtime);
+    if (!this.gpuHidden) this.liveProbes?.frame(renderer, this.runtime);
     this.drawView();
     this.views.frame();
   }
@@ -331,7 +339,7 @@ export class AdapterSurfaceLight {
         this.host.setLive(true);
         // Reflection rays that leave the screen are traced here, on the same device.
         const tracer: ReflectionTracer = {
-          trace: (rays, out, count) => rt.traceReflections(rays as GpuBuffer, out as GpuBuffer, count),
+          trace: (rays, out, count) => !this.gpuHidden && rt.traceReflections(rays as GpuBuffer, out as GpuBuffer, count),
           msPerRay: () => rt.reflectionPass.msPerRay,
           last: () => ({ ms: rt.reflectionPass.lastMs, rays: rt.reflectionPass.lastRays }),
         };
@@ -378,7 +386,7 @@ export class AdapterSurfaceLight {
 
   /** Whether the light drawn has caught up: live, nothing stale in the cache or the probes; else the followed scenes' saved light read (never while the live light is still starting). */
   get settled(): boolean {
-    if (this.runtime !== null) return this.host.relight.isSettled && this.host.probes.isSettled;
+    if (this.runtime !== null) return this.host.relight.isSettled && this.host.probesSettled && !(this.liveProbes?.behind ?? false);
     return this.off !== 'starting' && !this.saved.loading();
   }
 
@@ -411,6 +419,11 @@ export class AdapterSurfaceLight {
     return this.viewOn && rt !== null && (rt.viewReading > 0 || this.viewVersionOf(rt) !== this.viewVersion);
   }
 
+  /** The live probes hold light the picture does not show yet (a view drawn on demand asks for frames until it does). */
+  get probesBehind(): boolean {
+    return this.liveProbes?.behind === true;
+  }
+
   private viewVersionOf(rt: SurfaceLightRuntime): number {
     return rt.version * 1e6 + this.host.probes.diagnostics().updates;
   }
@@ -441,7 +454,6 @@ export class AdapterSurfaceLight {
     const mesh = this.view;
     const m = mesh.instanceMatrix.array as Float32Array;
     const probes = this.host.probes;
-    const rooms = this.host.rooms()?.words ?? null;
     const bounce = [0, 0, 0];
     const c = mesh.instanceColor!.array as Float32Array;
     let k = 0;
@@ -458,7 +470,7 @@ export class AdapterSurfaceLight {
         const bx = ny * tz - nz * ty, by = nz * tx - nx * tz, bz = nx * ty - ny * tx;
         m.set([tx * size, ty * size, tz * size, 0, bx * size, by * size, bz * size, 0, nx, ny, nz, 0, pts[o]! + nx * VIEW_LIFT, pts[o + 1]! + ny * VIEW_LIFT, pts[o + 2]! + nz * VIEW_LIFT, 1], k * 16);
         // Diffuse light off a mid-grey surface: albedo × (direct + its room's probes' bounce) / π.
-        probesIrradianceAt(probes, [pts[o]! + nx * PROBE_HIT_LIFT, pts[o + 1]! + ny * PROBE_HIT_LIFT, pts[o + 2]! + nz * PROBE_HIT_LIFT], [nx, ny, nz], bounce, rooms);
+        probesIrradianceAt(probes, [pts[o]! + nx * PROBE_HIT_LIFT, pts[o + 1]! + ny * PROBE_HIT_LIFT, pts[o + 2]! + nz * PROBE_HIT_LIFT], [nx, ny, nz], bounce, null);
         for (let q = 0; q < 3; q += 1) c[k * 3 + q] = (VIEW_ALBEDO * (light[i * 3 + q]! + bounce[q]!)) / Math.PI;
         k += 1;
       }
@@ -470,6 +482,7 @@ export class AdapterSurfaceLight {
   }
 
   dispose(): void {
+    this.unregister();
     this.clearView();
     this.views.dispose();
     this.saved.drop();

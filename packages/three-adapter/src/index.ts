@@ -201,7 +201,7 @@ export {
 export type { CreateInstanceOptions } from './visual';
 // KTX2 texture assets (the page names where the Basis transcoder is served).
 export { setKtx2DecoderBase } from './ktx2';
-export { createTextureStreamer, isStreamedTexture, SAMPLED_TEXTURES_KEY, StreamedDataTexture, StreamedTexture, type AnyStreamed, type MipPartRef, type StreamSource, type TextureStreamer, type TextureStreamerOptions, type TextureStreamingObservation } from './texture-streaming';
+export { createTextureStreamer, isStreamedTexture, SAMPLED_TEXTURES_KEY, StreamedArrayTexture, StreamedDataTexture, StreamedTexture, WORLD_MAPPED_TEXTURES_KEY, wholeKtx2Source, type AnyStreamed, type WorldMappedTextures, type MipPartRef, type StreamSource, type TextureStreamer, type TextureStreamerOptions, type TextureStreamingObservation } from './texture-streaming';
 export { planMipLevels, residentBytes, type MipCandidate, type MipPlan } from './texture-budget';
 // Project materials (shader types, global wind) at runtime.
 export {
@@ -216,6 +216,9 @@ export {
   type MaterialShaderName,
   type WindLike,
 } from './material-library';
+// The wind at a world point as a node any shader or compute pass may read (`MaterialLibrary.windSample`); what presses into foliage round the camera.
+export type { WindSample } from './wind-field';
+export type { InteractionField } from './interaction-field';
 // Material graphs compiled to TSL (the library uses it; tests and the editor's problem list too).
 export {
   compileMaterialGraph,
@@ -274,16 +277,9 @@ export {
 // An editor's edit mode drawing only the objects it edits.
 export { drawOwner, VIEW_OWNER_KEY, type IsolationDiagnostics } from './isolation-view';
 export { isStaticCaster, SHADOW_CACHE_URL_PARAM, STATIC_CASTER_KEY } from './shadow-casters';
-export { TERRAIN_HORIZON_URL_PARAM, TERRAIN_PAGE_LAYERS, TERRAIN_URL_PARAM, terrainFromUrl, terrainHorizonFromUrl, type TerrainPreviewStats, type TerrainView, type TerrainViewDiagnostics } from './terrain-view';
-export { SCATTER_BUILD_MS, SCATTER_GROUP_METRES, SCATTER_URL_PARAM, type StoredScatter, type StoredScatterDiagnostics } from './stored-scatter';
+export { SCATTER_GROUP_METRES, SCATTER_URL_PARAM, type StoredScatter, type StoredScatterDiagnostics } from './stored-scatter';
+export { plantSpeciesRules, plantTileCopies, VOXEL_PLANTS_SOURCE, VoxelPlants, type PlantCellSink, type VoxelPlantsCounts } from './voxel-plants-draw';
 export { SPLINES_URL_PARAM, type SplineViewDiagnostics } from './spline-view';
-export { ARCHITECTURE_STAND_IN_COLOUR, ARCHITECTURE_URL_PARAM, architectureFromUrl, type ArchitectureChunkStore, type ArchitectureViewDiagnostics } from './architecture-view';
-export { PORTALS_URL_PARAM, ROOMS_SWITCH_KEY, type RoomCullingDiagnostics, type RoomsSwitch } from './room-culling';
-export { brushDabOf, type PreviewDiff, type TerrainPreviewDab } from './terrain-preview';
-export type { TerrainBrushKind } from './terrain-brush-gpu';
-export { TERRAIN_DEFAULT_COLOURS } from './terrain-material';
-export { TERRAIN_GRID_QUADS, terrainLodLayout, terrainMinLodDistance } from './terrain-quadtree';
-export { TerrainTileStore, terrainPackShape, type PackedTerrainTile } from './terrain-tile-store';
 export { snapToLightGrid, staticShadowSize, STATIC_SHADOW_STEP, STATIC_SHADOW_TURN_DEGREES, type CachedShadowCounts } from './cached-shadow';
 // Static batching: static objects' meshes merged per material and world cell.
 export { markStatic, MERGE_QUIET_MS, mergeRefusal, OBJECT_FRAME_KEY, STATIC_KEY, type StaticMergeDiagnostics } from './static-merge';
@@ -339,7 +335,7 @@ export { BAKE_TIMEOUT_MS, type SurfaceBakeOptions, type SurfaceBakeOutcome } fro
 export { LIGHTING_VIEW_OFF, type LightingReport, type LightingViewCounts, type LightingViewState } from './adapter-lighting-views';
 export { createProbeGridSet, createProbeLightingHost, type LoadedProbeTile, type ProbeBakeLike, type ProbeGridSet, type ProbeGridsObservation, type ProbeLightingHost, type ProbeTileEntry } from './probe-grids';
 export { PROBE_ATLAS_SLACK, PROBE_RESIDENT_BYTES } from './probe-residency';
-export { fragmentTexturesOf, TEXTURE_UNIT_PROBLEM_KEY, textureUnitGuardOf, type TextureUnitGuard } from './texture-unit-guard';
+export { fragmentTexturesOf, TEXTURE_UNIT_PROBLEM_KEY, textureUnitGuardOf, type GuardedProgram, type TextureUnitGuard } from './texture-unit-guard';
 export { PROBE_PACK_MAX_EDGE } from './probe-atlas';
 // Poses a model from an animator pose (the Animator window's live preview).
 export { createAnimatorPlayer, type AnimatorPlayer, type AnimatorPlayerOptions, type AnimatorPoseLike, type RenderedNodePose } from './animator-player';
@@ -369,10 +365,8 @@ export { createStageClusters, type StageClusters } from './cluster-stage';
 // Releasing objects that leave the scene for good (render objects, node-made buffers, shadow maps).
 export { disposeObjectTree, disposeSharingGeometry, liveRenderers, releaseNodeAttributes, trackRenderer, type DisposeTreeOptions } from './dispose';
 // Block layers — merged chunk meshes (the Play/export adapter and the editor's Scene view share it).
-export { BlockLayerView, MESH_APPLY_BUDGET_MS, SYNC_MESH_BUDGET_MS, blockChunkKey, blockLookFromObject, type BlockChunkLightmapTarget, type BlockLayerViewDeps, type BlockLayerViewDiagnostics, type BlockModelLook } from './block-layers';
-export { MESH_WORKERS_MAX, createBrowserMeshWorker, meshWorkerCount, type MeshWorkerFactory, type MeshWorkerPort } from './block-mesh-pool';
+export { createBrowserMeshWorker, type MeshWorkerFactory, type MeshWorkerPort } from './worker-port';
 // The strip UVs block faces wear under a trim sheet (the kit preview's sample wall wears the same).
-export { trimStripUvs, trimWallRowSteps } from './block-cell-uv';
 // Probe lighting: the probe light every lit material samples, and the editor's probe debug view.
 export { isProbeLighting, PROBES_URL_PARAM, ProbeLighting } from './probe-lighting';
 export { packProbeTile, PROBE_WEIGHT_FILLED, PROBE_WEIGHT_MOVED, PROBE_WEIGHT_VALID, probeWeight, type PackedProbeTile } from './probe-pack';
@@ -380,7 +374,7 @@ export { createProbeDebugView, type ProbeDebugView } from './probe-debug';
 // Projected decals: blended into every lit material under them (`?decals=off` leaves them out).
 export { DECALS_URL_PARAM } from './projected-decals';
 // See-through: what stands between the camera and a subject dithers away round it (`?seethrough=on|off` over the project's setting).
-export { applyObjectSeeThrough, objectSeeThrough, SEE_THROUGH_KEY, SEE_THROUGH_URL_PARAM, seeThroughFromUrl, SeeThroughView, type SeeThroughControl, type SeeThroughDiagnostics, type SeeThroughPatch } from './see-through';
+export { applyObjectSeeThrough, objectSeeThrough, SEE_THROUGH_KEY, SEE_THROUGH_URL_PARAM, SEE_THROUGH_CUT_BIT, SEE_THROUGH_ROOM_DRAW_KEY, seeThroughCutFromUrl, seeThroughFromUrl, SeeThroughView, type SeeThroughControl, type SeeThroughDiagnostics, type SeeThroughPatch, type SeeThroughRoom, type SeeThroughRooms } from './see-through';
 export { PAINT_URL_PARAM } from './vertex-paint-draw';
 export type { MeshPaintPreview, PaintPreviewMesh, PaintPreviewTarget, PathPaintPreview, VertexPaintPreview } from './vertex-paint-preview';
 export { paintOnlyChange } from './vertex-paint-update';
@@ -395,9 +389,44 @@ export { OCCLUSION_ORACLE_KEY, type OracleResult } from './occlusion-oracle';
 export { hiddenFractions, ORACLE_KINDS, type OracleKind, type OracleShare } from './occlusion-oracle-count';
 // Occlusion culling: the page flag, the scene's switch tools read and pin, and the draws it may leave out.
 export { OCCLUSION_SWITCH_KEY, OCCLUSION_URL_PARAM, occlusionFromUrl, occlusionPyramidFromUrl, type OcclusionDiagnostics, type OcclusionSwitch } from './occlusion';
+// A page that draws its scene itself (the voxel world page) culls through the same culler.
+export { createOcclusionFrame, type OcclusionFrame, type OcclusionFrameOptions } from './occlusion-frame';
 // The depth pyramid's layout and rule (what a read-back is checked against).
 export { pyramidBreaks, pyramidLayout, type PyramidLayout } from './occlusion-pyramid-rule';
 export type { PyramidReadback } from './occlusion-pyramid';
 // Occluders: `_OCC` stand-ins (depth only, the view only) and the marks of what does not count.
 export { applyModelOccluders, isOccluderStandin, OCCLUDER_EARLY_RENDER_ORDER, OCCLUDER_STANDIN_RENDER_ORDER, occluderRoleOfDraw, type ModelOccluders } from './occluders';
 export { markHostDrawing, markOccludee, OCCLUDEE_KIND_KEY, occludeeFactsOf, occludeeKindOf, OccludeeRegistry, occludeeWorldBounds, type Occludee } from './occludees';
+// Voxel surfaces: the shader that blends materials from the shader data, and the grids' GPU home.
+export { CRACK_TEXELS, crackTexelsFromPixels, engineCrackTexels, browserCrackDecoder, type CrackImageDecoder } from './voxel-crack-texture';
+export { createVoxelSurface, PHASE_CELLS, VOXEL_CREASE_ATTRIBUTE, VOXEL_CRACK_ATTRIBUTE, VOXEL_GRID_MAX_EDGE, VOXEL_OWNER_ATTRIBUTE, VOXEL_PATTERNS, VOXEL_SURFACE_KEY, VoxelShaderGrids, type VoxelGridRenderer, type VoxelMaterialLook, type VoxelSurface, type VoxelSurfaceLayout, type VoxelReliefSettings, type VoxelSurfaceObject, type VoxelSurfaceOptions, type VoxelSurfaceTextureArrays } from './voxel-surface';
+export { SURFACE_READ_URL_PARAM } from './adapter-surface-light';
+export { VOLUME_SETTINGS_URL_PARAM } from './voxel-light-volume-settings';
+export { VOXEL_GAS_URL_PARAM, VOXEL_LIGHT_STORES, VOXEL_LIGHT_URL_PARAM, VOXEL_LIQUID_URL_PARAM, VOXEL_PATHS_URL_PARAM, VOXEL_SHADOWS_URL_PARAM, VOXEL_SUN_URL_PARAM, voxelLightStoreFor, voxelLightStoreFromUrl, type VoxelLightStore } from './voxel-surface-path';
+export { FAR_FEEDBACK_URL_PARAM } from './voxel-far-feedback';
+export { FINE_BRICKS_URL_PARAM, FINE_BUILD_CELLS_PER_FRAME, FINE_BUILD_SLOTS, FineBrickBuilder, fineBricksFromUrl, type FineBrickCheck, type FineBrickResult } from './voxel-fine-bricks';
+export { VoxelWalkGpu, walkBenchRays, type WalkBenchKind, type WalkBenchSpec, type WalkGpuCheck, type WalkGpuHit, type WalkGpuRay } from './voxel-walk-gpu';
+export { voxelWalkWgsl, walkStepsWgsl, WALK_GPU_MAX_STEPS, type VoxelWalkBindings } from './voxel-walk-wgsl';
+export { FAR_PASS_URL_PARAM } from './voxel-far-visibility';
+export { FAR_FINE_CELL_M_BELOW, FarFineShade, FINE_TEXTURE_URL_PARAM, fineTextureFromUrl, type FarFineTexture } from './voxel-far-fine-shade';
+export { RELIEF_TEST_LAYERS, RELIEF_TEST_MAX_DEPTH_M, RELIEF_TEST_SIZE, reliefTestHeights, voxelTestRelief, type VoxelReliefLook } from './voxel-relief';
+export { shadowSeesCutaways } from './cutaway-layer';
+export { VOXEL_FAR_LOOK_ATTRIBUTE, VoxelFarView, type VoxelFarViewOptions } from './voxel-far-mesh';
+export { applyChunkDrawBatch, VoxelBatchStage, voxelBatchFrameMs } from './voxel-batch-stage';
+export { VOXEL_CASTER_KEY, VoxelChunkView, voxelStandInLook, voxelSurfaceGeometry, type VoxelBatchApplied, type VoxelChunkDraw, type VoxelChunkViewOptions, type VoxelSeamPiece } from './voxel-chunk-view';
+export { TRIM_DEBUG_TEXTURE_SCALE, trimDebugTexture } from './voxel-trim-debug-texture';
+export { kitLookMaterial, kitLookOf, kitLookTextures, type VoxelKitLook } from './voxel-kit-look';
+export { TRIM_RUN_ATTRIBUTE, trimUPerMetre } from './voxel-trim-u';
+export { PIECE_SOURCE_KEY, VoxelPieceBatches, type PieceKind, type PieceRun } from './voxel-piece-batches';
+export { isPieceDraw, pieceCopyData, pieceCopyMatrix, pieceDrawCopies } from './voxel-piece-draw';
+export { KIT_DEBUG_TEXTURE_SIDE, voxelKitDebugTexture, voxelKitImageRefs, voxelKitMeshRefs, VoxelKitMeshes, VoxelKitSet, type VoxelKitTextures, type VoxelKitBytes, type VoxelKitDraw, type VoxelKitImageRef, type VoxelKitMeshRef, type VoxelKitRecordLike } from './voxel-kit-pieces';
+export { phaseTileMetres, voxelLooksKey, voxelRecordLooks, voxelRecordTextures, type VoxelLookRecord } from './voxel-material-looks';
+export { VoxelFocusRooms } from './voxel-focus-rooms';
+export { VOXEL_COVER_SOURCE, VoxelCover, type PointCoverPath, type VoxelCoverStats } from './voxel-cover';
+export { capVoxelArrays, type VoxelTextureResidency } from './voxel-world-looks';
+export { voxelTexelDensityAt, VoxelWorldDraws, type VoxelEditToScreen, type VoxelWorldDrawStats, type VoxelWorldDrawsOptions } from './voxel-world-draws';
+// GPU time per frame from timestamp queries (where the renderer records them).
+export { createGpuTiming, measuresGpuTime, type GpuTiming } from './gpu-timing';
+export { BALLAST_MAX, BALLAST_SIZE, BALLAST_STEPS, GpuLoad, HEADROOM_LAYER, type GpuLoadClock, type GpuLoadSettings, type GpuLoadState } from './gpu-headroom';
+export { gpuPassHides, GpuPassHides, type GpuPassHide } from './gpu-pass-hides';
+export type { GpuMeasureTargetLike } from './gpu-measure-target';

@@ -2,14 +2,14 @@
  * The Scene view's look: the lighting mode (the editor's key + fill rig, or
  * the scene's own lights, look and lightmaps as Play shows them), the
  * project environment and bakes, the preset-blend preview, and the project's
- * render settings (LOD tuning, ambient occlusion, occlusion culling,
- * architecture styles). Kept here so an adapter made again (another
+ * render settings (LOD tuning, ambient occlusion, occlusion culling).
+ * Kept here so an adapter made again (another
  * renderer) is given them all.
  *
  * Browser-only (the scene adapter).
  */
 import type { EnvironmentLike, LightingBakeLike, SceneAdapter } from '@thirdlight/three-adapter';
-import { AMBIENT_OCCLUSION_DEFAULT, type ArchitectureGraphLike, type ArchitecturePreview, type EnvironmentBlendView, type OcclusionCulling } from '@thirdlight/runtime';
+import { AMBIENT_OCCLUSION_DEFAULT, type EnvironmentBlendView, type OcclusionCulling } from '@thirdlight/runtime';
 import type { ProjectedEntity } from '../session/projection';
 import type { SceneSource } from './scene-source';
 
@@ -40,8 +40,6 @@ export class ViewportLook {
   private environmentValue: EnvironmentLike | null = null;
   private environmentSet = false;
   private bakes: Readonly<Record<string, LightingBakeLike>> | null = null;
-  /** Generated architecture's style and preset graphs. */
-  private archStyles: readonly ArchitectureGraphLike[] | null = null;
   private lighting: { mode: LightingMode; chosen: boolean } = { mode: 'editor', chosen: false };
   private envPreview: EnvironmentBlendView | null = null;
   private envPreviewTags: ReadonlyMap<string, number> | undefined;
@@ -50,13 +48,12 @@ export class ViewportLook {
 
   constructor(private readonly host: ViewportLookHost) {}
 
-  /** What a new adapter is made with (the render settings and architecture as last set). */
-  adapterOptions(): { lod?: { bias: number; hysteresis: number }; render: { ambientOcclusion: 'off' | 'ssao' | 'gtao'; fixedScale: true; occlusionCulling?: OcclusionCulling }; architectureStyles?: readonly ArchitectureGraphLike[] } {
+  /** What a new adapter is made with (the render settings as last set). */
+  adapterOptions(): { lod?: { bias: number; hysteresis: number }; render: { ambientOcclusion: 'off' | 'ssao' | 'gtao'; fixedScale: true; occlusionCulling?: OcclusionCulling } } {
     return {
       ...(this.lodTuning !== null ? { lod: this.lodTuning } : {}),
       // The project's AO kind; full resolution whatever the quality level's render scale (the Scene view is for editing).
       render: { ambientOcclusion: this.aoKind, fixedScale: true, ...(this.occlusionCulling !== null ? { occlusionCulling: this.occlusionCulling } : {}) },
-      ...(this.archStyles !== null ? { architectureStyles: this.archStyles } : {}),
     };
   }
 
@@ -99,18 +96,6 @@ export class ViewportLook {
     this.occlusionCulling = mode;
     this.host.adapter().setRenderSettings?.({ occlusionCulling: mode }, 'project');
     this.host.requestRender();
-  }
-
-  setArchitectureStyles(graphs: readonly ArchitectureGraphLike[]): void {
-    this.archStyles = graphs;
-    this.host.adapter().setArchitectureStyles?.(graphs);
-    this.host.requestRender();
-  }
-
-  previewArchitecture(preview: ArchitecturePreview | null): number {
-    const n = this.host.adapter().previewArchitecture?.(preview) ?? 0;
-    this.host.requestRender();
-    return n;
   }
 
   setLightmaps(bakes: Readonly<Record<string, LightingBakeLike>> | null): void {

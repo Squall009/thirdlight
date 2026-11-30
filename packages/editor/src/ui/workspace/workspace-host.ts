@@ -45,8 +45,6 @@ export interface WorkspaceHostInput {
   sceneView: PreviewDeps['sceneView'];
   /** Renaming an item (the editor header's name). */
   items: WorkspaceHost['items'];
-  /** The kit editor's tab (its state is shared with the Inspector beside it). */
-  kit: WorkspaceHost['kit'];
 }
 
 export function workspaceHostOf(input: WorkspaceHostInput): WorkspaceHost {
@@ -253,7 +251,6 @@ export function workspaceHostOf(input: WorkspaceHostInput): WorkspaceHost {
         onError: setUiError,
       }),
     },
-    kit: input.kit,
     close: (doc) => workspaceDispatch({ type: 'close', key: docKey(doc) }),
     items: input.items,
   };

@@ -188,7 +188,6 @@ const HierarchyRow = memo(function HierarchyRow({ entity: e, row: r, flags: f, s
   return (
     <li
       data-entity-id={r.id}
-      data-block-layer={e.components['blockLayer'] !== undefined ? '' : undefined}
       aria-selected={selected}
       style={{ paddingLeft: `${4 + r.depth * 14}px` }}
       data-prefab-part={e.prefab !== undefined ? e.prefab.prefabId : undefined}

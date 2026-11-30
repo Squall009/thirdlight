@@ -41,7 +41,7 @@ import {
   type CompileDiagnosticView,
 } from './behavior-publication';
 import type { ContentJobView } from '@thirdlight/protocol';
-import type { KitCheckReport, MissingAssetFile, PropertyDeclaration, TrimPaddingProblem, TrimSheet } from '@thirdlight/project-model';
+import type { MissingAssetFile, PropertyDeclaration, TrimPaddingProblem, TrimSheet } from '@thirdlight/project-model';
 
 /** The backend's check of a trim sheet's image: its size, whether it was read from a lossy KTX2, the padding rows that differ. */
 export interface TrimCheckView {
@@ -161,19 +161,6 @@ export class SessionClient extends SessionClientCore {
     try {
       const r = await this.api<{ ok: true; added: unknown[] }>(`/projects/${this.cfg.projectId}/packs/${encodeURIComponent(packId)}`, { origin: { kind: 'browser', clientId: this.sessionId } });
       return { ok: true, added: r.added.length };
-    } catch (e) {
-      return { ok: false, error: this.describeError(e) };
-    }
-  }
-
-  /**
-   * A kit checked against the trim sheet spec on the backend: its pieces from their files, its sheet's row
-   * table, and with `image` its albedo's pixels (decoded on the backend; a sheet checked before is not
-   * decoded again).
-   */
-  async kitCheck(kitId: string, image: boolean): Promise<KitCheckReport | { ok: false; error: { code: string; message: string } }> {
-    try {
-      return await this.request<KitCheckReport>(`/projects/${this.cfg.projectId}/kits/${encodeURIComponent(kitId)}/check${image ? '?image=1' : ''}`, { method: 'GET' });
     } catch (e) {
       return { ok: false, error: this.describeError(e) };
     }
@@ -901,6 +888,23 @@ export class SessionClient extends SessionClientCore {
     );
     if (!res.ok) throw { status: res.status, body: null };
     return new Uint8Array(await res.arrayBuffer());
+  }
+
+  /**
+   * A voxel world's fine bake as its far info answers it (null: the world asks none, or its far cache is still being
+   * built); `run` pauses (false) or resumes (true) it first.
+   */
+  async voxelFineBake(world: string, run?: boolean): Promise<{ bakeLevel: number; baking: boolean; paused: boolean; failed?: string; levels: Array<{ level: number; done: number; total: number }> } | null> {
+    const url = `${this.cfg.authoringOrigin}/api/v1/projects/${this.cfg.projectId}/voxels/${encodeURIComponent(world)}/far${run === undefined ? '' : '/bake'}`;
+    const res = await fetch(url, {
+      method: run === undefined ? 'GET' : 'POST',
+      headers: { authorization: `Bearer ${this.cfg.authoringToken}`, origin: this.cfg.authoringOrigin, ...(run === undefined ? {} : { 'content-type': 'application/json' }) },
+      ...(run === undefined ? {} : { body: JSON.stringify({ run }) }),
+    });
+    if (res.status === 202) return null;
+    if (!res.ok) throw new Error(`far info read failed (HTTP ${res.status})`);
+    const info = (await res.json()) as { fine?: { bakeLevel: number; baking: boolean; paused: boolean; failed?: string; levels: Array<{ level: number; done: number; total: number }> } };
+    return info.fine ?? null;
   }
 
   /** A model version's distance-field file (bricks and surfels; null: the model has nothing to make one of). */

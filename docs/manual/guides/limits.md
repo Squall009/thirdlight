@@ -7,7 +7,7 @@ and which ones you can change.
 
 A project holds as many assets, resources and scenes as a full game needs:
 models, textures, sounds, prefabs, scripts, materials, scenes, dialogues,
-block types, presets. There is no per-project count of any of them. Each is
+voxel kits, dressings. There is no per-project count of any of them. Each is
 its own file, so what is bounded is **one file's size** and **the running
 game's memory**.
 
@@ -18,18 +18,18 @@ holds this build's value.
 
 - **Per file or per object.** One content file is at most 1 MiB
   ([`MAX_CONTENT_FILE_BYTES`](../reference/limits-project-model-1.md#limit-max-content-file-bytes)),
-  one imported asset at most 32 MiB
-  ([`CONTENT_STAGE_MAX`](../reference/limits-protocol.md#limit-content-stage-max)),
+  one imported model or audio file at most 32 MiB
+  ([`MAX_SOURCE_BYTES`](../reference/limits-project-model-1.md#limit-max-source-bytes)), a texture
+  file at most 65.3 MiB (the largest texture as a PNG, however busy)
+  ([`MAX_TEXTURE_SOURCE_BYTES`](../reference/limits-project-model-1.md#limit-max-texture-source-bytes)),
   one scene's objects at most 32 MiB of scene document, about four times
   16,384 plain objects
   ([`SCENE_OBJECT_BUDGET_BYTES`](../reference/limits-project-model-2.md#limit-scene-object-budget-bytes);
   a memory budget, not a count: `tl_inspect target="project"` shows each
   scene's `objectBytes`),
   one instance set at most 65,536 copies
-  ([`MAX_INSTANCES`](../reference/limits-project-model-2.md#limit-max-instances)),
-  one block layer at most 1,024 × 256 × 1,024 cells of bounds
-  ([`BLOCK_LIMITS`](../reference/limits-project-model-1.md#limit-block-limits)
-  `layerWidth`, `layerHeight`). A big world is several scenes loaded
+  ([`MAX_INSTANCES`](../reference/limits-project-model-2.md#limit-max-instances)).
+  A big world is several scenes loaded
   together.
 - **Per request or per step.** One command is at most 64 KiB
   ([`MAX_REQUEST_BYTES`](../reference/limits-project-model-1.md#limit-max-request-bytes)):
@@ -41,8 +41,6 @@ holds this build's value.
 - **Runtime budgets.** Memory the running game may use: textures
   (`texture_budget_mb`, default
   [512 MiB](../reference/limits-project-model-2.md#limit-texture-budget-default-mb)),
-  streamed terrain tiles and block chunks (`streaming_budget_mb`, default
-  [768 MiB](../reference/limits-project-model-2.md#limit-streaming-budget-default-mb)),
   light probes (128 MiB of GPU memory, fixed; the renderer's, not in the
   reference). A budget is never a refusal: the least needed detail is
   dropped first, and a ring that alone needs more is reported once in
@@ -74,13 +72,13 @@ The editor shows the same message under **Problems**.
 
 ## Change a budget
 
-**Editor:** **File → Project Settings…**: **Quality → Rendering → Streaming budget**
-and **Texture budget**.
+**Editor:** **File → Project Settings…**: **Quality → Rendering → Texture
+budget**.
 
 **API:** [`setSettings`](../reference/ops-detail.md#op-setSettings)
-`{"settings": {"texture_budget_mb": 768, "streaming_budget_mb": 1024}}`
-(each [1](../reference/limits-project-model-2.md#limit-streaming-budget-min-mb)–[65,536](../reference/limits-project-model-2.md#limit-streaming-budget-max-mb) MiB; see
-[the settings](../reference/content-blocks-settings.md#content-settings)).
+`{"settings": {"texture_budget_mb": 768}}`
+(see
+[the settings](../reference/content-blocks-save-schema.md#content-settings)).
 
 Raise a budget only for machines that have the memory: the defaults hold a
 large landscape on a laptop with an integrated GPU sharing 8–16 GiB.

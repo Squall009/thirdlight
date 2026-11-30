@@ -165,6 +165,7 @@ describe('check 6 — dependency pinning', () => {
       eslint: '10.11.0',
       'typescript-eslint': '8.71.0',
       'eslint-plugin-react-hooks': '7.1.1',
+      fzstd: '0.1.1',
     });
   });
 });

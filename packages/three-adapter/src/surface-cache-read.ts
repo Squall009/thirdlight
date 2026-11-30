@@ -35,12 +35,12 @@ import { LIT } from './custom-lit';
 import { SURFACE_CHART_METRES, SURFACE_PAGE_TEXELS } from './surface-cache-atlas';
 import { buildReadsCopyColumns, instanceColumn } from './attribute-instancing';
 import { ALBEDO_CELLS, ALBEDO_PAGE_STEP, ALBEDO_RING_STEP, albedoWords, ARCH_CELL, ARCH_FACING, ARCH_PLANE_METRES, BLOCK_INSET, BLOCK_LAYERS_HELD, EMPTY, LAYER_TEXELS, LOOKUP_WIDTH, RECT_TEXELS, SLOT_TEXELS, SURFACE_READ, SURFEL_KEY_BITS, TERRAIN_TEXELS, type SurfaceReadKind } from './surface-cache-lookup';
-import { TERRAIN_RING_TEXELS, TERRAIN_RINGS_MAX } from './surface-cache-terrain';
+import { TRACE_CHUNK } from './tracer-scene';
 import { buildsHighlights, cacheVisibility } from './surface-highlights';
 import { UNCACHED_LIGHT_CONTEXT, type LightSums } from './cluster-lights';
 import { SURFACE_TEXEL_LIT } from './surface-light-wgsl';
-import { CHUNK_SIZE } from '@thirdlight/project-model';
 import { texelTexture } from './texel-texture-node';
+import { TERRAIN_RINGS_MAX, TERRAIN_RING_TEXELS } from './surface-cache-atlas';
 
 /** TSL untyped: three's typings lag the node API used here. */
 const TSL: N = TSLTyped;
@@ -349,7 +349,7 @@ function lookupNodes(builder: N, tex: SurfaceCacheTextures, kind: SurfaceReadKin
         const j = uint(jz.mul(L.ncx).add(jx)).toVar();
         const lx = uint(cell.x.sub(cx.shiftLeft(uint(CHUNK_SHIFT))));
         const lz = uint(cell.z.sub(cz.shiftLeft(uint(CHUNK_SHIFT))));
-        const key = uint(cell.y.sub(L.y0)).mul(uint(CHUNK_SIZE)).add(lz).mul(uint(CHUNK_SIZE)).add(lx).mul(uint(6)).add(face).toVar();
+        const key = uint(cell.y.sub(L.y0)).mul(uint(TRACE_CHUNK)).add(lz).mul(uint(TRACE_CHUNK)).add(lx).mul(uint(6)).add(face).toVar();
         const h0 = key.bitXor(j.mul(uint(0x85ebca6b))).mul(uint(0x9e3779b1));
         const s = h0.bitXor(h0.shiftRight(uint(15))).bitAnd(L.cap.sub(uint(1))).toVar();
         const done = bool(false).toVar();
@@ -647,8 +647,8 @@ function modelLookup(builder: N, tex: SurfaceCacheTextures, texel: (t: N) => N, 
 }
 
 /** The block grid's chunk side as a shift (a power of two: a cell's chunk column is its cell shifted, floor for negative cells too). */
-const CHUNK_SHIFT = Math.log2(CHUNK_SIZE);
-if (!Number.isInteger(CHUNK_SHIFT)) throw new Error(`surface cache lookup: the block chunk size ${CHUNK_SIZE} is not a power of two`);
+const CHUNK_SHIFT = Math.log2(TRACE_CHUNK);
+if (!Number.isInteger(CHUNK_SHIFT)) throw new Error(`surface cache lookup: the block chunk size ${TRACE_CHUNK} is not a power of two`);
 
 const asI = (v: N): N => TSL.int(v);
 

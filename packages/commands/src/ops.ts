@@ -10,7 +10,6 @@
  * project-model; any failure means no state change, no revision change.
  */
 
-import { withoutLayersOf } from './block-ops';
 import {
   serializeCanonical,
   validateContentV3,
@@ -87,6 +86,7 @@ import {
   animationVersionOf,
 } from './v3';
 import { worldKeepingLocal, type HierarchyNode } from './world-transform';
+import { withoutLayersOf } from './retired-block-ops';
 
 /** A scene entity: an object entity or a v3/v4 folder. */
 export type AnyEntity = EntityV3 | FolderEntityV3;

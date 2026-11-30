@@ -8,7 +8,20 @@ import type { WorkspaceService } from '@thirdlight/workspace';
 
 import type { ClosureTextureSlots } from './closure-texture-slots';
 import type { ContentClosureCompilerPort } from './content-closure';
-import type { GzipPort } from './block-chunk-data';
+import type { ExportVoxelWorlds } from './closure-voxel-worlds';
+
+/** A blob a build ships beside its documents, by digest (`manifest.buffers`). */
+export interface BuildBlob {
+  readonly digest: string;
+  readonly bytes: Uint8Array;
+}
+
+/** The host's gzip (node:zlib on the backend). */
+export interface GzipPort {
+  gzip(raw: Uint8Array): Uint8Array;
+  /** At most `maxLength` bytes out (throws past it). */
+  gunzip(stored: Uint8Array, maxLength: number): Uint8Array;
+}
 
 /**
  * The injected IO facade (export.md dependency-injection style — the
@@ -80,6 +93,8 @@ export interface ExportContext {
   textureSlots?: ClosureTextureSlots;
   /** The backend's gzip: block-layer cells ship as gzip-compressed chunk data (absent: uncompressed). */
   gzip?: GzipPort;
+  /** The project's voxel worlds as the backend holds them (absent: a project whose scenes name a world cannot be exported). */
+  voxelWorlds?: ExportVoxelWorlds;
   /**
    * The injectable wall clock (milliseconds since the epoch) used
    * for the manifest `capturedAt` and `meta.json.exportedAt`. Defaults to

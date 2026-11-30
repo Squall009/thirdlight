@@ -2,8 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import type { ModelErrorV2 } from './errors';
 import { canonicalEnvironment, validateEnvironment, type PostConfig } from './materials';
-import { DEFAULT_QUALITY_LEVELS, LIGHTING_TIER_SETTINGS, levelLighting, levelPost, MEDIUM_RENDER_SCALE, qualityLevelOf, qualityLevelsOf, type QualityLevelConfig } from './quality-levels';
+import { TEXTURE_BUDGET_DEFAULT_MB } from './texture-streaming';
+import { DEFAULT_QUALITY_LEVELS, FRAME_BUDGET_BY_TIER, GPU_PASS_BUDGET, GPU_PASS_CATEGORIES, gpuPassBudgetMs, gpuPassIdleBudgetMs, LIGHT_VOLUME_BUDGET_BYTES_BY_TIER, MEMORY_BUDGET_BY_TIER, PHYSICS_MEMORY_CAP_BYTES, PROBE_RESIDENT_BYTES, REGION_STITCH_BUDGET_BYTES, SUN_FIELD_BUDGET_BYTES, WALK_GRAPH_BUDGET_BYTES, VOXEL_COVER_BUDGET_BYTES_BY_TIER, VOXEL_WALK_GPU_BUDGET_BYTES, voxelLightVolumeSettingsProblems, frameBudgetMs, levelFrameBudget, LIGHTING_TIERS, LIGHTING_TIER_SETTINGS, levelLighting, levelPost, levelVoxels, LOW_FRAME_RATE_CAP, LOW_MEMORY_BUDGET_MIB, qualityLevelOf, UPSCALED_RENDER_SCALE, qualityLevelsOf, type QualityLevelConfig } from './quality-levels';
 import { validateQualityBindings } from './save-schema';
+import { FRAME_SLICE_DEFAULTS, MEMORY_BUDGET_IDS, SPAN_CATEGORIES } from '@thirdlight/shared';
+import { FAR_BUDGET_BYTES, FAR_GPU_BUDGET_BYTES_BY_TIER, UNDO_MEMORY_BUDGET_BYTES, VOXEL_STREAM_BUDGET_BYTES } from '@thirdlight/voxel';
+import { SCENE_OBJECT_BUDGET_BYTES } from './scene-memory';
 
 const errorsOf = (v: unknown): ModelErrorV2[] => {
   const errors: ModelErrorV2[] = [];
@@ -33,13 +37,16 @@ describe('quality levels', () => {
     expect(qualityLevelOf(own, 'low').id).toBe('ultra');
   });
 
-  it('the engine\'s levels draw as the fixed profile did: low no bloom/AO/DOF/AA, medium no AO/DOF, high the look; medium and high anti-alias by temporal upscaling', () => {
+  it('the engine\'s levels: low no bloom/AO/DOF, medium no AO/DOF, high the look; every level anti-aliases by temporal upscaling', () => {
     const [low, medium, high] = DEFAULT_QUALITY_LEVELS;
     const atLow = levelPost(LOOK, low!.post)!;
     expect(atLow.bloom?.enabled).toBe(false);
     expect(atLow.ssao?.enabled).toBe(false);
-    expect(atLow.antialias).toBe('none');
-    expect(low!.msaa).toBe(0);
+    // Low upscales by TAAU too (it draws at two thirds of the screen); a look without anti-aliasing keeps none.
+    expect(atLow.antialias).toBe('taau');
+    expect(levelPost({ ...LOOK, antialias: 'none' }, low!.post)!.antialias).toBe('none');
+    // Like medium, MSAA where no post stack anti-aliases (the upscale wants an anti-aliased input).
+    expect(low!.msaa).toBeUndefined();
     const atMedium = levelPost(LOOK, medium!.post)!;
     expect(atMedium.bloom).toEqual(LOOK.bloom);
     expect(atMedium.ssao?.enabled).toBe(false);
@@ -105,6 +112,33 @@ describe('quality levels', () => {
     expect(paths({ qualityLevels: [{ id: 'a', post: { exposure: 2 } }] })).toContain('/qualityLevels/0/post/exposure');
     expect(paths({ qualityLevels: [{ id: 'a', post: { ssao: { radius: 99 } } }] })).toEqual(['/qualityLevels/0/post/ssao/radius']);
     expect(paths({ qualityLevels: [{ id: 'a', fps: 60 }] })).toEqual(['/qualityLevels/0/fps']);
+    // A level's frame-rate cap is one of the caps a game may set.
+    expect(paths({ qualityLevels: [{ id: 'a', frameRateCap: 30 }, { id: 'b', frameRateCap: 120 }] })).toEqual([]);
+    expect(paths({ qualityLevels: [{ id: 'a', frameRateCap: 45 }] })).toEqual(['/qualityLevels/0/frameRateCap']);
+    expect(paths({ qualityLevels: [{ id: 'a', frameRateCap: '30' }] })).toEqual(['/qualityLevels/0/frameRateCap']);
+  });
+
+  it('the engine\'s low level is the integrated-GPU target: capped at 30 fps, its budgets inside its memory budget; no tier holds less than low', () => {
+    const [low, medium, high] = DEFAULT_QUALITY_LEVELS;
+    expect(LOW_FRAME_RATE_CAP).toBe(30);
+    expect([low!.frameRateCap, medium!.frameRateCap, high!.frameRateCap]).toEqual([30, undefined, undefined]);
+    // Medium and high are not measured on their own hardware: whatever low keeps, they keep at least as much.
+    for (const l of [medium!, high!]) {
+      expect(levelVoxels(l).farGpuBudget).toBeGreaterThanOrEqual(levelVoxels(low!).farGpuBudget);
+      expect(levelVoxels(l).budgetBytes).toBeGreaterThanOrEqual(levelVoxels(low!).budgetBytes);
+      expect(levelVoxels(l).texelDensity).toBeGreaterThanOrEqual(levelVoxels(low!).texelDensity);
+      expect(levelVoxels(l).farError).toBeLessThanOrEqual(levelVoxels(low!).farError);
+      expect(levelLighting(l).surfaceCacheMiB).toBeGreaterThanOrEqual(levelLighting(low!).surfaceCacheMiB);
+    }
+    expect(levelVoxels(medium!).budgetBytes).toBeLessThanOrEqual(levelVoxels(high!).budgetBytes);
+    expect(levelVoxels(medium!).farGpuBudget).toBeLessThanOrEqual(levelVoxels(high!).farGpuBudget);
+    expect(low!.shadowMapSize).toBe(2048);
+    // The GPU side holds the tier's far field, its voxel meshes (inside the stream budget), its texture budget and
+    // saved light, with room left for the frame's own targets.
+    const gpuBudgets = (levelVoxels(low!).farGpuBudget + levelVoxels(low!).budgetBytes) / 2 ** 20 + TEXTURE_BUDGET_DEFAULT_MB + levelLighting(low!).surfaceCacheMiB;
+    expect(gpuBudgets).toBeLessThan(LOW_MEMORY_BUDGET_MIB.gpu);
+    // The cap survives the canonical form a project stores.
+    expect(JSON.stringify(canonicalEnvironment({ qualityLevels: [{ id: 'low', frameRateCap: 30 }] }))).toBe('{"qualityLevels":[{"frameRateCap":30,"id":"low"}]}');
   });
 
   it('the engine\'s levels are one per lighting tier; a tier sets the lighting a level leaves out, a level\'s own value wins', () => {
@@ -113,8 +147,9 @@ describe('quality levels', () => {
     expect(levelLighting(low!)).toEqual({ tier: 'low', ...LIGHTING_TIER_SETTINGS.low });
     expect(levelLighting(low!)).toMatchObject({ surfaceLightMs: 0, contactShadows: false, reflections: 'off' });
     expect(levelLighting(high!)).toMatchObject({ surfaceCacheMiB: 128, surfaceLightMs: 3, reflections: 'high', surfaceRays: 2, surfaceReach: 2 });
-    // Medium upscales from about 720p with dynamic resolution; high draws at the project's scale.
-    expect([medium!.renderScale, medium!.dynamicResolution]).toEqual([MEDIUM_RENDER_SCALE, true]);
+    // Low and medium upscale from two thirds of the screen with TAAU and dynamic resolution; high draws at the project's scale.
+    expect([medium!.renderScale, medium!.dynamicResolution, medium!.post?.antialias]).toEqual([UPSCALED_RENDER_SCALE, true, 'taau']);
+    expect([low!.renderScale, low!.dynamicResolution, low!.post?.antialias]).toEqual([UPSCALED_RENDER_SCALE, true, 'taau']);
     expect([high!.renderScale, high!.dynamicResolution]).toEqual([undefined, undefined]);
     // A level that names no tier is medium; its own values lay over its tier's.
     expect(levelLighting({})).toEqual({ tier: 'medium', ...LIGHTING_TIER_SETTINGS.medium });
@@ -129,5 +164,149 @@ describe('quality levels', () => {
     const errors: ModelErrorV2[] = [];
     validateQualityBindings(schema, ['a', 'b'], '/saveSchema', errors);
     expect(errors.map((e) => e.path)).toEqual(['/saveSchema/settings/0/values']);
+  });
+});
+
+describe('the frame budget per tier', () => {
+  it('plans every tier at its hardware target: low at its 30 Hz cap (33.3 ms), medium and high at 60', () => {
+    expect(FRAME_BUDGET_BY_TIER.low.hz).toBe(LOW_FRAME_RATE_CAP);
+    expect(FRAME_BUDGET_BY_TIER.low.intervalMs).toBeCloseTo(33.333, 3);
+    expect(FRAME_BUDGET_BY_TIER.medium.intervalMs).toBeCloseTo(16.667, 3);
+    expect(FRAME_BUDGET_BY_TIER.high.intervalMs).toBeCloseTo(16.667, 3);
+    expect(frameBudgetMs(FRAME_BUDGET_BY_TIER.low, 'page', 'render')).toBeCloseTo(8.333, 3);
+    expect(frameBudgetMs(FRAME_BUDGET_BY_TIER.low, 'sim', 'scripts')).toBeCloseTo(8.333, 3);
+    expect(frameBudgetMs(FRAME_BUDGET_BY_TIER.low, 'page', 'pathfinding')).toBe(0);
+  });
+
+  it('gives each thread known categories only, never more than its whole frame, and the arbiter\'s slices', () => {
+    for (const tier of LIGHTING_TIERS) {
+      const b = FRAME_BUDGET_BY_TIER[tier];
+      expect(b.tier).toBe(tier);
+      for (const thread of ['page', 'sim', 'jobs', 'gpu'] as const) {
+        const shares = Object.entries(b[thread]);
+        expect(shares.every(([c, v]) => (SPAN_CATEGORIES as readonly string[]).includes(c) && v! > 0)).toBe(true);
+        expect(shares.reduce((n, [, v]) => n + v!, 0)).toBeLessThanOrEqual(1);
+      }
+      // Every category of the owner's list is planned somewhere (the page or the simulation; meshing on the job workers).
+      for (const c of SPAN_CATEGORIES) expect((b.page[c] ?? 0) + (b.sim[c] ?? 0) + (b.jobs[c] ?? 0)).toBeGreaterThan(0);
+      // Today's slices: no tier changes the pacing yet.
+      expect(b.slices).toBe(FRAME_SLICE_DEFAULTS);
+      // A slice fits the category it is spent in at the tier's rate.
+      expect(frameBudgetMs(b, 'page', 'voxelApply')).toBeGreaterThanOrEqual(FRAME_SLICE_DEFAULTS.voxelBatch.share! * b.intervalMs);
+    }
+    expect(levelFrameBudget({})).toBe(FRAME_BUDGET_BY_TIER.medium);
+    expect(levelFrameBudget(DEFAULT_QUALITY_LEVELS[0]!)).toBe(FRAME_BUDGET_BY_TIER.low);
+  });
+
+  it('splits a GPU row among the measured passes held against it, never past the row', () => {
+    for (const tier of LIGHTING_TIERS) {
+      const b = FRAME_BUDGET_BY_TIER[tier];
+      for (const row of Object.keys(b.gpu)) {
+        const passes = GPU_PASS_CATEGORIES.filter((p) => GPU_PASS_BUDGET[p] === row);
+        const planned = passes.reduce((n, p) => n + gpuPassBudgetMs(b, p), 0);
+        expect(planned).toBeLessThanOrEqual(frameBudgetMs(b, 'gpu', row as never) + 1e-9);
+      }
+    }
+    // The low tier's live light: 3.5 ms, which its measured 1.2–1.5 × over its own stamps keeps with the shadow maps'
+    // 0.67 ms inside the lighting row (6.67 ms).
+    const low = FRAME_BUDGET_BY_TIER.low;
+    expect(gpuPassBudgetMs(low, 'shadows')).toBeCloseTo(0.667, 3);
+    expect(gpuPassBudgetMs(low, 'lighting')).toBeCloseTo(3.5, 6);
+    expect(1.5 * gpuPassBudgetMs(low, 'lighting') + gpuPassBudgetMs(low, 'shadows')).toBeLessThanOrEqual(frameBudgetMs(low, 'gpu', 'lighting'));
+    expect(gpuPassBudgetMs(low, 'near')).toBe(0);
+  });
+
+  it("gives a pass that refines while idle less than its own share (the live light's: 1.75 ms at the low tier)", () => {
+    for (const tier of LIGHTING_TIERS) {
+      const b = FRAME_BUDGET_BY_TIER[tier];
+      for (const p of GPU_PASS_CATEGORIES) expect(gpuPassIdleBudgetMs(b, p)).toBeLessThanOrEqual(gpuPassBudgetMs(b, p));
+    }
+    expect(gpuPassIdleBudgetMs(FRAME_BUDGET_BY_TIER.low, 'lighting')).toBeCloseTo(1.75, 6);
+    expect(gpuPassIdleBudgetMs(FRAME_BUDGET_BY_TIER.low, 'near')).toBe(0);
+  });
+});
+
+describe('the memory budget per tier', () => {
+  const MIB = 2 ** 20;
+  it('lists every budget the systems had, each at the value its system holds to (MiB at low / medium / high)', () => {
+    const at = (id: string): number[] => LIGHTING_TIERS.map((t) => MEMORY_BUDGET_BY_TIER[t].entries.find((e) => e.id === id)!.bytes / MIB);
+    expect(MEMORY_BUDGET_BY_TIER.low.entries.map((e) => e.id)).toEqual([...MEMORY_BUDGET_IDS]);
+    expect(at('voxelStream')).toEqual([768, 768, 1024]);
+    expect(at('regionStitch')).toEqual([8, 8, 8]);
+    expect(at('walkGraph')).toEqual([16, 16, 16]);
+    expect(at('lightVolume')).toEqual([36, 36, 48]);
+    expect(at('sunField')).toEqual([64, 64, 64]);
+    expect(at('voxelWalk')).toEqual([16, 16, 16]);
+    expect(at('voxelCover')).toEqual([32, 64, 96]);
+    expect(at('physics')).toEqual([512, 512, 512]);
+    expect(at('farSelection')).toEqual([48, 48, 48]);
+    expect(at('sceneObjects')).toEqual([32, 32, 32]);
+    expect(at('farGpu')).toEqual([384, 384, 384]);
+    expect(at('textures')).toEqual([512, 512, 512]);
+    expect(at('surfaceCache')).toEqual([32, 64, 128]);
+    expect(at('probes')).toEqual([128, 128, 128]);
+    expect(at('undo')).toEqual([64, 64, 64]);
+    // The same numbers as the constants the systems read (the table gathers them; it changes none).
+    for (const t of LIGHTING_TIERS) {
+      const b = Object.fromEntries(MEMORY_BUDGET_BY_TIER[t].entries.map((e) => [e.id, e.bytes]));
+      expect(b).toEqual({
+        voxelStream: VOXEL_STREAM_BUDGET_BYTES[t],
+        regionStitch: REGION_STITCH_BUDGET_BYTES,
+        walkGraph: WALK_GRAPH_BUDGET_BYTES,
+        physics: PHYSICS_MEMORY_CAP_BYTES,
+        farSelection: FAR_BUDGET_BYTES,
+        sceneObjects: SCENE_OBJECT_BUDGET_BYTES,
+        farGpu: FAR_GPU_BUDGET_BYTES_BY_TIER[t],
+        textures: TEXTURE_BUDGET_DEFAULT_MB * MIB,
+        surfaceCache: LIGHTING_TIER_SETTINGS[t].surfaceCacheMiB * MIB,
+        probes: PROBE_RESIDENT_BYTES,
+        lightVolume: LIGHT_VOLUME_BUDGET_BYTES_BY_TIER[t],
+        sunField: SUN_FIELD_BUDGET_BYTES,
+        voxelWalk: VOXEL_WALK_GPU_BUDGET_BYTES,
+        voxelCover: VOXEL_COVER_BUDGET_BYTES_BY_TIER[t],
+        undo: UNDO_MEMORY_BUDGET_BYTES,
+      });
+      expect(levelVoxels({ lighting: t }).budgetBytes).toBe(b['voxelStream']);
+      expect(levelVoxels({ lighting: t }).farGpuBudget).toBe(b['farGpu']);
+    }
+  });
+
+  it("sums the page's and the GPU's entries against the low tier's hardware target (the undo is the backend's); medium and high have none of their own", () => {
+    const low = MEMORY_BUDGET_BY_TIER.low;
+    // The page: the stream, the regions' stitch, the walk graph, physics, far nodes, a scene, voxel ground cover; the GPU: the far field, textures, the
+    // surface cache and probes (the old scene kinds), the light volume, the sun field, the walk.
+    expect(low.sums).toEqual({ page: (768 + 8 + 16 + 512 + 48 + 32 + 32) * MIB, gpu: (384 + 512 + 32 + 128 + 36 + 64 + 16) * MIB });
+    expect(low.target).toEqual({ page: LOW_MEMORY_BUDGET_MIB.pageHeap * MIB, gpu: LOW_MEMORY_BUDGET_MIB.gpu * MIB });
+    expect(low.sums.page).toBeLessThanOrEqual(low.target!.page);
+    expect(low.sums.gpu).toBeLessThanOrEqual(low.target!.gpu);
+    expect(MEMORY_BUDGET_BY_TIER.high.sums).toEqual({ page: (1024 + 8 + 16 + 512 + 48 + 32 + 96) * MIB, gpu: (384 + 512 + 128 + 128 + 48 + 64 + 16) * MIB });
+    expect([MEMORY_BUDGET_BY_TIER.medium.target, MEMORY_BUDGET_BY_TIER.high.target]).toEqual([null, null]);
+  });
+});
+
+describe('the voxel light volume\'s settings per tier', () => {
+  it('gives every tier settings with nothing wrong, each tier at least low\'s rays, history and window; a level reads its tier\'s', () => {
+    const low = LIGHTING_TIER_SETTINGS.low.voxelLightVolume;
+    for (const t of LIGHTING_TIERS) {
+      const v = LIGHTING_TIER_SETTINGS[t].voxelLightVolume;
+      expect(voxelLightVolumeSettingsProblems(v), t).toEqual([]);
+      expect(v.rays).toBeGreaterThanOrEqual(low.rays);
+      expect(v.historyUpdates).toBeGreaterThanOrEqual(low.historyUpdates);
+      expect(v.windowBricks).toBeGreaterThanOrEqual(low.windowBricks);
+      expect(v.listEntries).toBeGreaterThanOrEqual(low.listEntries);
+      expect(levelLighting({ lighting: t }).voxelLightVolume).toBe(v);
+    }
+    // A level's own lighting values do not touch the volume's (engine settings, not a project's).
+    expect(levelLighting({ lighting: 'low', surfaceLightMs: 2 }).voxelLightVolume).toBe(low);
+  });
+
+  it('names what is wrong with settings that cannot run', () => {
+    const ok = LIGHTING_TIER_SETTINGS.low.voxelLightVolume;
+    expect(voxelLightVolumeSettingsProblems({ ...ok, rays: 0 })).toEqual(['rays is a whole number of at least 1']);
+    expect(voxelLightVolumeSettingsProblems({ ...ok, listEntries: 2.5 })).toEqual(['listEntries is a whole number of at least 1']);
+    expect(voxelLightVolumeSettingsProblems({ ...ok, rayReachM: 0 })).toEqual(['rayReachM is a positive number of metres']);
+    expect(voxelLightVolumeSettingsProblems({ ...ok, outerSettle: ok.settleUpdates + 1 })).toEqual(['outerSettle is at most settleUpdates']);
+    expect(voxelLightVolumeSettingsProblems({ ...ok, historyUpdates: ok.settleUpdates - 1 })).toEqual(['historyUpdates is at least settleUpdates']);
+    expect(voxelLightVolumeSettingsProblems({ ...ok, windowBricks: 33 })).toEqual(['windowBricks is an even number of at least 8']);
   });
 });

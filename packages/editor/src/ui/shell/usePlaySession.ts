@@ -7,7 +7,8 @@
  * renderer and game mode, clearing the Play save).
  */
 import { useCallback, useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
-import { BATCHING_URL_PARAM, OCCLUSION_URL_PARAM, occlusionFromUrl, PORTALS_URL_PARAM, BUILD_KEEP_URL_PARAM, buildKeepFromUrl, MERGING_URL_PARAM, RELEASED_BUILD_KEEP_MS, pageSearch, rendererPreferenceFromUrl, RENDERER_URL_PARAM, RENDER_URL_PARAMS, renderSettingsFromUrl, SHADOW_CACHE_URL_PARAM, SLOW_FRAMES_URL_PARAM, slowFramesFromUrl, UPSCALE_URL_PARAM, upscaleFilterFromUrl, TAAU_URL_PARAM, taauFlag } from '@thirdlight/three-adapter';
+import { BATCHING_URL_PARAM, OCCLUSION_URL_PARAM, occlusionFromUrl, BUILD_KEEP_URL_PARAM, buildKeepFromUrl, MERGING_URL_PARAM, RELEASED_BUILD_KEEP_MS, pageSearch, rendererPreferenceFromUrl, RENDERER_URL_PARAM, RENDER_URL_PARAMS, renderSettingsFromUrl, SHADOW_CACHE_URL_PARAM, SLOW_FRAMES_URL_PARAM, slowFramesFromUrl, UPSCALE_URL_PARAM, upscaleFilterFromUrl, TAAU_URL_PARAM, taauFlag, SURFACE_READ_URL_PARAM, VOLUME_SETTINGS_URL_PARAM, VOXEL_LIGHT_URL_PARAM, VOXEL_PATHS_URL_PARAM, VOXEL_GAS_URL_PARAM, VOXEL_LIQUID_URL_PARAM, VOXEL_SHADOWS_URL_PARAM, VOXEL_SUN_URL_PARAM, FAR_PASS_URL_PARAM, FAR_FEEDBACK_URL_PARAM, FINE_BRICKS_URL_PARAM, FINE_TEXTURE_URL_PARAM } from '@thirdlight/three-adapter';
+import { GRID_STAMP_URL_PARAM, VOXEL_GRIDS_URL_PARAM } from '@thirdlight/voxel';
 import { pageFlagOn } from '@thirdlight/shared';
 import { FRAME_RATE_CAP_URL_PARAM, frameRateCapFromUrl, SIM_DELAY_URL_PARAM, simDelayFromUrl } from '@thirdlight/runtime';
 import type { readEditorConfig } from '../../config';
@@ -123,6 +124,31 @@ export function usePlaySession(
     [playInfo],
   );
 
+  /**
+   * One poll of the profiler panel: the running Play's frame profile taken in
+   * since `after` (the cursor of the last answer; absent: all it keeps), with
+   * the build and renderer a capture's header names — over the preview
+   * bridge, answered by the play page; null when nothing answers in 2 s.
+   * `gpu` starts (or stops) the page's GPU measurement with the read.
+   */
+  const profilePlay = useCallback(
+    (after?: { page: number; sim: number; spikes: number }, gpu?: 'measure' | 'cancel'): Promise<Record<string, unknown> | null> =>
+      new Promise((resolve) => {
+        const b = bridgeRef.current;
+        if (b === null || playInfo === null) {
+          resolve(null);
+          return;
+        }
+        const relayId = localRelayId();
+        debugWaitersRef.current.set(relayId, resolve);
+        b.requestProfile(playInfo.playSessionId, relayId, after, gpu);
+        window.setTimeout(() => {
+          if (debugWaitersRef.current.delete(relayId)) resolve(null);
+        }, 2000);
+      }),
+    [playInfo],
+  );
+
   // The play's renderer (backend, state, reason) for the Play label, from its
   // diagnostics (every play has them; the observation needs a game).
   const playDiagnostics = useCallback(
@@ -227,7 +253,14 @@ export function usePlaySession(
     });
     // Load progress keeps the backend's present timeout from firing while the preview still moves.
     bridge.on('tl.load.progress', progress);
-    bridge.on('tl.stopped', () => {
+    bridge.on('tl.stopped', (m) => {
+      // Only the play still running ends here. When the backend stops a play and starts the next at once (a play-test's
+      // runs), the session already holds the next play while this page has not re-rendered, and the stopped page's
+      // report reaches this bridge (or the next one's, through the reused frame) late: it must not end the next play
+      // before its page loads.
+      const stopped = (m as { playSessionId?: unknown }).playSessionId;
+      const active = clientRef.current?.getActivePlay()?.playSessionId ?? null;
+      if (stopped !== playInfo.playSessionId || (active !== null && active !== stopped)) return;
       setPlaying(false);
       setPlayInfo(null);
     });
@@ -294,14 +327,16 @@ export function usePlaySession(
       }
       ack({ type: 'game.observe.ack', relayId: r.relayId, ...outcome(r, ['result']) });
     });
-    // The visual-script debugger's polls (the editor's own; never a backend relay).
-    bridge.on('tl.debug.result', (m) => {
+    // The visual-script debugger's and the profiler panel's polls (the editor's own; never a backend relay).
+    const ownAnswer = (m: unknown): void => {
       const r = m as Record<string, unknown>;
       const waiter = debugWaitersRef.current.get(String(r.relayId));
       if (waiter === undefined) return;
       debugWaitersRef.current.delete(String(r.relayId));
       waiter(r.ok === true && typeof r.result === 'object' && r.result !== null ? (r.result as Record<string, unknown>) : null);
-    });
+    };
+    bridge.on('tl.debug.result', ownAnswer);
+    bridge.on('tl.profile.result', ownAnswer);
 
     const onLoad = (): void => {
       // The editor holds the retained play.started snapshot; on the
@@ -360,7 +395,8 @@ export function usePlaySession(
   }, [clientRef, playInfo]);
   // The play loads from its own content locator on the preview origin.
   // The editor page's ?renderer= flag is passed on to the play page (and ?batching=off, ?threads=, ?simDelayMs=, ?frameRateCap=,
-  // the render settings' ?ao=, ?renderScale=, ?dynamicResolution=, ?upscale=bilinear and ?slowFrames=, and the culling
+  // the render settings' ?ao=, ?renderScale=, ?dynamicResolution=, ?upscale=bilinear, ?slowFrames=, ?voxelPaths=,
+  // ?voxelShadows=, ?voxelSun=, ?voxelLight=, ?farPass=, ?fineBricks=, ?fineTexture=, ?voxelGrids= and ?gridStamp=, and the culling
   // comparisons ?occlusion= and ?portals=off, which the Scene view draws with too).
   const previewSrc =
     playInfo?.playBase && playInfo.contentId !== null && playInfo.contentPath !== null
@@ -378,7 +414,7 @@ export function usePlaySession(
 
   return {
     playing, setPlaying, playInfo, setPlayInfo, bridgeRef, playIframeRef, forwardRelayRef, playRenderer, playMode, playSaveNote,
-    observeEntity, debugPlay, play, stop, previewSrc, clearPlaySave,
+    observeEntity, debugPlay, profilePlay, play, stop, previewSrc, clearPlaySave,
   };
 }
 
@@ -387,12 +423,17 @@ export type PlaySession = ReturnType<typeof usePlaySession>;
 /** The page's culling comparisons (`?occlusion=`, its pyramid view included, and `?portals=off`) as Play's query part. */
 function cullingFlags(search: string): string {
   const occlusion = occlusionFromUrl(search) !== null ? new URLSearchParams(search).get(OCCLUSION_URL_PARAM) : null;
-  return `${occlusion !== null ? `&${OCCLUSION_URL_PARAM}=${encodeURIComponent(occlusion)}` : ''}${pageFlagOn(search, PORTALS_URL_PARAM) ? '' : `&${PORTALS_URL_PARAM}=off`}`;
+  return `${occlusion !== null ? `&${OCCLUSION_URL_PARAM}=${encodeURIComponent(occlusion)}` : ''}`;
 }
 
 /** The page's render-setting flags (`?ao=`, `?renderScale=`, `?dynamicResolution=`) as Play's query part. */
 function renderFlags(search: string): string {
   const pinned = renderSettingsFromUrl(search);
   const taau = taauFlag(search);
-  return `${taau !== null ? `&${TAAU_URL_PARAM}=${taau}` : ''}${pinned.ambientOcclusion !== undefined ? `&${RENDER_URL_PARAMS.ao}=${pinned.ambientOcclusion}` : ''}${pinned.renderScale !== undefined ? `&${RENDER_URL_PARAMS.renderScale}=${pinned.renderScale}` : ''}${pinned.dynamicResolution !== undefined ? `&${RENDER_URL_PARAMS.dynamicResolution}=${pinned.dynamicResolution ? 'on' : 'off'}` : ''}`;
+  // The voxel surfaces' comparisons: every draw on the full program, the surfaces as static shadow casters, the far
+  // bricks shaded per fragment, the far field without visibility feedback, fine far bricks past the detail ring and what they read of the texture sets;
+  // the lighting store, its light lit but not read, and its settings laid over the tier's; a bench's structure grid placements.
+  const q = new URLSearchParams(search);
+  const voxel = [VOXEL_PATHS_URL_PARAM, VOXEL_LIQUID_URL_PARAM, VOXEL_GAS_URL_PARAM, VOXEL_SHADOWS_URL_PARAM, VOXEL_SUN_URL_PARAM, VOXEL_LIGHT_URL_PARAM, SURFACE_READ_URL_PARAM, VOLUME_SETTINGS_URL_PARAM, FAR_PASS_URL_PARAM, FAR_FEEDBACK_URL_PARAM, FINE_BRICKS_URL_PARAM, FINE_TEXTURE_URL_PARAM, VOXEL_GRIDS_URL_PARAM, GRID_STAMP_URL_PARAM].map((k) => (q.get(k) !== null ? `&${k}=${encodeURIComponent(q.get(k)!)}` : '')).join('');
+  return `${voxel}${taau !== null ? `&${TAAU_URL_PARAM}=${taau}` : ''}${pinned.ambientOcclusion !== undefined ? `&${RENDER_URL_PARAMS.ao}=${pinned.ambientOcclusion}` : ''}${pinned.renderScale !== undefined ? `&${RENDER_URL_PARAMS.renderScale}=${pinned.renderScale}` : ''}${pinned.dynamicResolution !== undefined ? `&${RENDER_URL_PARAMS.dynamicResolution}=${pinned.dynamicResolution ? 'on' : 'off'}` : ''}`;
 }

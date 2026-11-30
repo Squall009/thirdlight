@@ -45,6 +45,9 @@ import {
   parseRelayUiEdges,
   relayFrameEnd,
   MUTATION_OPS as PROTOCOL_MUTATION_OPS,
+  STRUCTURE_OPS,
+  VOXEL_WORLD_OPS,
+  isVoxelWorldOp,
 } from '@thirdlight/protocol';
 import {
   INSTANCE_FLOATS,
@@ -70,9 +73,8 @@ export interface ToolDefinition {
   readonly inputSchema: Record<string, unknown>;
 }
 
-// The protocol's op list (one list; a new op reaches MCP with it).
-const MUTATION_OPS = PROTOCOL_MUTATION_OPS;
-const QUERY_OPS = ['queryProject', 'queryEntity', 'queryEntities', 'queryAssets', 'queryPrefabs', 'queryBehaviors'] as const;
+// The protocol's mutation op list (a new op reaches MCP with it). Voxel world ops ride the same route.
+const MUTATION_OPS = [...PROTOCOL_MUTATION_OPS, ...VOXEL_WORLD_OPS, ...STRUCTURE_OPS];
 /**
  * The tool's commands: the relay's closed set plus `signal`, which the tool
  * sends as the engine's `signal` debug command (input of the next step, so a
@@ -90,7 +92,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        topic: { type: 'string', description: 'a page ("guides/terrain"), a section ("guides/terrain#sculpting") or a reference topic ("op.editBlocks"); absent: the contents' },
+        topic: { type: 'string', description: 'a page ("features/voxel/index"), a section ("features/voxel/world-editor#sculpt") or a reference topic ("op.editVoxels"); absent: the contents' },
         query: { type: 'string', description: 'words to find in topic names and titles (instead of topic)' },
         part: { type: 'integer', minimum: 1, description: 'the part of a long page or section (the answer\'s next names it)' },
       },
@@ -124,7 +126,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
       properties: {
         op: { type: 'string', enum: [...MUTATION_OPS, 'stageScriptLibrary'] },
         args: { type: 'object' },
-        expectedRevision: { type: 'integer', minimum: 0, description: 'required for every op but stageScriptLibrary (which changes no revision)' },
+        expectedRevision: { type: 'integer', minimum: 0, description: 'required for every op but stageScriptLibrary (which changes no revision); optional for the voxel world ops editVoxels/writeKitTestScene, and then the world\'s revision (a world keeps its own); left out for createVoxelWorld' },
         requestId: { type: 'string', pattern: '^req-[0-9a-f]{32}$' },
       },
       required: ['op'],
@@ -137,7 +139,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        target: { type: 'string', enum: ['assets', 'asset', 'prefabs', 'behaviors', 'integrity', 'game', 'projectFiles', 'blocks', 'materials', 'index', 'terrain', 'surface'] },
+        target: { type: 'string', enum: ['assets', 'asset', 'prefabs', 'behaviors', 'integrity', 'game', 'projectFiles', 'materials', 'index', 'voxels'] },
         kind: { type: 'string', description: 'target="index": one kind (an asset kind, a resource kind such as prefab or material, or scene)' },
         id: { type: 'string', description: 'target="index": one id' },
         label: { type: 'string', description: 'target="index": only entries with this label' },
@@ -146,6 +148,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
         referencing: { type: 'string', description: 'target="index": only the entries that reference this id (what uses it)' },
         text: { type: 'string', description: 'target="index": only the entries whose name, id or file contains this text (any case)' },
         labels: { type: 'array', items: { type: 'string' }, description: 'target="index": only entries with every one of these labels' },
+        badges: { type: 'array', items: { type: 'string', enum: ['mesh', 'voxel', 'kit', 'liquid', 'decal', 'graph'] }, description: 'target="index": only the materials with every one of these badges (what a material can be used for: voxel = it has a voxel use, kit = its voxel edges draw a kit, graph = its own shader)' },
         folder: { type: 'string', description: 'target="index": only entries whose file is in this folder of the game folder ("" its top)' },
         recursive: { type: 'boolean', description: 'target="index": with folder, its subfolders too' },
         folders: { type: 'boolean', description: 'target="index": also list the subfolders of folder (the folder tree)' },
@@ -155,13 +158,11 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
         check: { type: 'boolean', description: 'target="integrity": check the game folder first (moved files, changed files imported again)' },
         problems: { type: 'boolean', description: 'target="integrity": only the entries that are not ok (limit and offset page them; total counts them)' },
         withProblems: { type: 'boolean', description: 'target="materials": only materials whose graph has problems' },
-        sceneId: { type: 'string', description: 'target="blocks" / "terrain": the scene whose layers or terrains are listed; target="surface": the scene asked (absent: every scene)' },
-        entityId: { type: 'string', description: 'target="blocks": one block layer (the entity carrying blockLayer); target="terrain": one terrain' },
-        points: { type: 'array', items: { type: 'array', items: { type: 'number' } }, description: 'target="terrain": [[x, z], …] world points to read the surface at; target="surface": [[x, z] | [x, y, z], …]' },
-        scatter: { type: 'object', description: 'target="terrain" with entityId: {box?: [x0, z0, x1, z1]} — its stored scatter per rule (copies, added, erased), and with a box the copies in it {rule, x, y, z, cell} (cell: the copy\'s address, kept through every bake)' },
-        chunks: { type: 'array', items: { type: 'array', items: { type: 'integer' } }, description: 'target="blocks": [[cx, cz], …] chunks to read' },
-        box: { type: 'array', items: { type: 'integer' }, description: 'target="blocks": [x0, y0, z0, x1, y1, z1] cells to read' },
-        region: { type: 'string', description: 'target="blocks": a region id of the layer' },
+        points: { type: 'array', items: { type: 'array', items: { type: 'number' } }, description: 'target="voxels": [[x, z] | [x, y, z], …]' },
+        world: { type: 'string', description: 'target="voxels": the voxel world read (absent: the project\'s worlds listed)' },
+        distances: { type: 'boolean', description: 'target="voxels" with points: the surfaces\' two distances too' },
+        heights: { type: 'object', description: 'target="voxels": {min: [x, z], max: [x, z], step} a grid of top heights' },
+        plants: { type: 'object', description: 'target="voxels": {tiles: [[tx, tz], …]} the large plants of those 256 m tiles' },
         dir: { type: 'string', description: 'target="projectFiles": a folder relative to the game folder ("" = the game folder)' },
         assetId: { type: 'string' },
         prefabId: { type: 'string' },
@@ -205,7 +206,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
           description:
             'Pack a KTX2 texture (a texture array with several layers) from texture assets of the project: layers = per layer its [R, G, B, A] sources, each ' +
             '{assetId, channel: "r"|"g"|"b"|"a"} (a PNG/JPEG texture asset, its current version) or {value: 0-255}; all sources one size; at most 12 Mpix across the layers ' +
-            '(e.g. 4 layers of 1024²). encoding as ktx2. E.g. terrain: albedo RGB + height in A ("color"), normals ("normal"), occlusion/roughness/metalness ("data").',
+            '(e.g. 4 layers of 1024²; one layer up to 32 Mpix, encoded in UASTC stripes). encoding as ktx2. E.g. a layered ground material: albedo RGB + height in A ("color"), normals ("normal"), occlusion/roughness/metalness ("data").',
           properties: {
             layers: { type: 'array', items: { type: 'array', items: { type: 'object' } } },
             encoding: { type: 'string', enum: ['color', 'normal', 'data'] },
@@ -213,7 +214,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
           required: ['layers', 'encoding'],
           additionalProperties: false,
         },
-        addPack: { type: 'string', description: 'add an engine content pack to the project as its own items (one undo step), e.g. "basic-kit" (the Basic Kit: a spec trim sheet, presets, block types, door and window pieces and the kit naming them); goes alone' },
+        addPack: { type: 'string', description: 'add an engine content pack to the project as its own items (one undo step), e.g. "basic-kit" (the Basic Kit: a placeholder door, starter ground cover and large plants with the dressings that grow them); goes alone' },
         jobExport: {
           type: 'object',
           description: 'an asset tool\'s job export: {path} a folder or .zip relative to the game folder, or {} with dataBase64 of a zip',
@@ -515,7 +516,6 @@ export async function handleProjectFreeCall(
 }
 
 const MUTATION_SET = new Set<string>(MUTATION_OPS);
-const QUERY_SET = new Set<string>(QUERY_OPS);
 /** Dispatch one `tools/call` to the backend services. Never throws. */
 export async function handleToolCall(
   ctx: McpContext,
@@ -568,8 +568,20 @@ export async function handleToolCall(
     // Network/abort failures and unexpected throws become a structured error.
     const msg = err instanceof Error ? err.message : String(err);
     const aborted = msg.includes('abort');
-    return toolError(aborted ? 'request to the backend timed out or was aborted' : `internal tool error: ${msg.slice(0, 128)}`);
+    return toolError(aborted ? 'request to the backend timed out or was aborted' : `internal tool error: ${msg.slice(0, 128)}${causeOf(err)}`);
   }
+}
+
+/**
+ * Why a throw happened when its own message does not say: fetch rejects with "fetch failed" for every transport
+ * failure, and only its cause tells a refused connection from a socket the backend closed or reset.
+ */
+function causeOf(err: unknown): string {
+  const cause = isPlainObject(err) || err instanceof Error ? (err as { cause?: unknown }).cause : undefined;
+  if (cause === undefined || cause === null) return '';
+  if (!(cause instanceof Error)) return ` (cause: ${String(cause).slice(0, 128)})`;
+  const code = (cause as { code?: unknown }).code;
+  return ` (cause: ${typeof code === 'string' ? `${code} ` : ''}${cause.message.slice(0, 128)})`;
 }
 
 async function inspect(ctx: McpContext, a: Record<string, unknown>): Promise<CallToolResult> {
@@ -635,14 +647,16 @@ async function command(ctx: McpContext, a: Record<string, unknown>): Promise<Cal
   if (typeof op !== 'string' || !MUTATION_SET.has(op)) {
     return toolError(`op must be one of ${MUTATION_OPS.join(', ')}`);
   }
-  if (!isInt(a.expectedRevision) || a.expectedRevision < 0) {
-    return toolError('expectedRevision is required (an integer ≥ 0) for command submission');
+  // A voxel world keeps its own revision (the answer names it): optional there, and then the world's, not the project's.
+  const voxel = isVoxelWorldOp(op);
+  if (voxel ? a.expectedRevision !== undefined && (!isInt(a.expectedRevision) || a.expectedRevision < 0) : !isInt(a.expectedRevision) || a.expectedRevision < 0) {
+    return toolError(voxel ? "expectedRevision, when given for a voxel op, is the world's revision (an integer ≥ 0)" : 'expectedRevision is required (an integer ≥ 0) for command submission');
   }
   const requestId = typeof a.requestId === 'string' ? a.requestId : makeRequestId();
   const envelope: Record<string, unknown> = {
     op,
     projectId: ctx.projectId,
-    expectedRevision: a.expectedRevision,
+    ...(a.expectedRevision !== undefined ? { expectedRevision: a.expectedRevision } : {}),
     requestId,
     origin: { kind: 'mcp', clientId: ctx.clientId },
   };
@@ -925,25 +939,11 @@ async function contentQuery(ctx: McpContext, a: Record<string, unknown>): Promis
     const res = await ctx.client.command(ctx.projectId, { op: 'queryBehaviors', args: { ...args, ...paged.args } });
     return isPlainObject(res.body) && res.body.ok === true ? toolOk(res.body) : surfaceBackendError(res);
   }
-  // Block-layer cells and regions.
-  if (target === 'blocks') {
+  // Voxel worlds: the project's worlds, or one world's cells and surfaces at points, top heights, large plants by tile.
+  if (target === 'voxels') {
     const args: Record<string, unknown> = {};
-    for (const k of ['sceneId', 'entityId', 'chunks', 'box', 'region'] as const) if (a[k] !== undefined) args[k] = a[k];
-    const res = await ctx.client.command(ctx.projectId, { op: 'queryBlocks', args });
-    return isPlainObject(res.body) && res.body.ok === true ? toolOk(res.body) : surfaceBackendError(res);
-  }
-  // Terrains: tiles and their bytes, the surface at points.
-  if (target === 'terrain') {
-    const args: Record<string, unknown> = {};
-    for (const k of ['sceneId', 'entityId', 'points', 'scatter'] as const) if (a[k] !== undefined) args[k] = a[k];
-    const res = await ctx.client.command(ctx.projectId, { op: 'queryTerrain', args });
-    return isPlainObject(res.body) && res.body.ok === true ? toolOk(res.body) : surfaceBackendError(res);
-  }
-  // The ground at points from whichever block layer or terrain is there.
-  if (target === 'surface') {
-    const args: Record<string, unknown> = {};
-    for (const k of ['sceneId', 'points'] as const) if (a[k] !== undefined) args[k] = a[k];
-    const res = await ctx.client.command(ctx.projectId, { op: 'querySurface', args });
+    for (const k of ['world', 'points', 'distances', 'heights', 'plants'] as const) if (a[k] !== undefined) args[k] = a[k];
+    const res = await ctx.client.command(ctx.projectId, { op: 'queryVoxels', args });
     return isPlainObject(res.body) && res.body.ok === true ? toolOk(res.body) : surfaceBackendError(res);
   }
   // The project index: every asset, resource and scene (file, name, labels, what it references).
@@ -963,12 +963,16 @@ async function contentQuery(ctx: McpContext, a: Record<string, unknown>): Promis
       if (!Array.isArray(a.labels) || !a.labels.every((l) => typeof l === 'string')) return toolError('labels must be an array of strings');
       args.labels = a.labels;
     }
+    if (a.badges !== undefined) {
+      if (!Array.isArray(a.badges) || !a.badges.every((l) => typeof l === 'string')) return toolError('badges must be an array of strings');
+      args.badges = a.badges;
+    }
     const paged = pageArgs(a);
     if (!paged.ok) return paged.error;
     const res = await ctx.client.command(ctx.projectId, { op: 'queryIndex', args: { ...args, ...paged.args } });
     return isPlainObject(res.body) && res.body.ok === true ? toolOk(res.body) : surfaceBackendError(res);
   }
-  return toolError('target must be "assets", "asset", "prefabs", "behaviors", "integrity", "game", "projectFiles", "blocks", "materials" or "index"');
+  return toolError('target must be "assets", "asset", "prefabs", "behaviors", "integrity", "game", "projectFiles", "materials" or "index"');
 }
 
 function pageArgs(a: Record<string, unknown>): { ok: true; args: Record<string, unknown> } | { ok: false; error: CallToolResult } {

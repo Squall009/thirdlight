@@ -44,8 +44,7 @@ window), **Console** and **Problems** (Window menu lists just those).
   remembered per browser; each names the scene it edits and its picker
   makes another scene active. **Window → Decals** opens the [decal
   editor](decals.md#the-decal-editor), a full-screen edit mode on the
-  Scene view. A block layer's tools show in its Inspector while it
-  is selected; **GameObject → Create prefab from selection** (also the
+  Scene view. **GameObject → Create prefab from selection** (also the
   Hierarchy's right-click menu), and a prefab opens in the [prefab
   editor](../guides/prefabs.md#in-the-editor), a full-screen edit mode
   that shows it alone (double-click it or a copy); an audio asset's load type, preload and
@@ -86,13 +85,9 @@ window), **Console** and **Problems** (Window menu lists just those).
 - **Play diagnostics** carry an `audio` block (unlock state, what plays,
   cues skipped or late and why) and a warning when a script message queue
   refuses sends.
-- **Smooth block-layer tops**: a block layer's **Smoothing angle** shades
-  tops smooth across cells and chunks below that crease angle, and **Top
-  subdivision** 2 draws sloped tops cut 2 × 2 (see [Block layer
-  editing](blocks.md#block-layer-editing)); colliders keep the corners' shape.
 - **Instance brush**: with an instance set selected, **Paint** and **Erase**
-  in its Inspector drag copies onto anything that collides (block layers and
-  objects with a collider) with radius, density, spacing, scale, rotation,
+  in its Inspector drag copies onto objects with a collider (not yet onto a
+  voxel world's ground) with radius, density, spacing, scale, rotation,
   align and seed; one stroke is one `paintInstances` command and one undo,
   the same stroke over MCP gives the same copies (see [Instance sets](instance-sets.md#instance-sets)).
 - **Editing while a tool edits**: an editor command refused because an MCP
@@ -200,11 +195,9 @@ with the right component, e.g. a spawn), scene pickers, material, animator,
 script and prefab pickers, signal names (with the names already in use as
 suggestions), texts, nested groups (a **+ add** / **×** pair for optional
 ones, such as camera bounds), lists (waypoints, scenes: **+ add** and
-**×** per item) and cell metadata (a block footprint's: a row per cell
-field with its type's control, **+ add a field…** for the rest). A block
-layer's bounds are its **From** and **To** cells, a spline profile's points
-one box per axis. Data a tool writes whole (generated architecture, terrain
-tiles, painted vertices, scatter and material rules) shows read-only; its
+**×** per item). A spline
+profile's points are one box per axis. Data a tool writes whole (painted
+vertices, a voxel world's cells) shows read-only; its
 own editor changes it. A field left at its engine default shows its label in
 italics; an optional field set back to its default is removed from the data.
 Fields that only apply to one variant appear when it is chosen (a circle
@@ -212,12 +205,15 @@ trigger's radius, a spot light's cone): switching fills the new variant's
 fields from its preset or default and drops the old ones, in the same edit.
 
 Every edit is one command and one undo step (Edit → Undo, Ctrl+Z); a
-refused edit says why under the section (e.g. "a block layer is its own
-level geometry") and changes nothing. The history is the project's, shared
+refused edit says why under the section and changes nothing. The history is the project's, shared
 with MCP and other tools: an undo pressed before the view shows another
 tool's latest edit is refused (the status bar says "undo refused … press
 Ctrl+Z again") and not sent again, so it never takes back an edit you have
-not seen; press it again once the view shows the edit. Rules about what a game needs to
+not seen; press it again once the view shows the edit. Voxel strokes are on
+the same line: Undo and Redo (Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y) step the
+newest edit whether it moved an object or dug a voxel world, in the order
+the edits were made, and a new edit of either kind ends the redo of both
+(see [One undo for scene and voxels](voxel/edits.md#one-undo-for-scene-and-voxels)). Rules about what a game needs to
 start (a camera live, one player) are not checked per edit: Play and the
 export check them (see [The view, cameras and kept objects](scenes-and-cameras.md#the-view-cameras-and-kept-objects)).
 
@@ -350,9 +346,7 @@ The Scene view's camera turns around a point in front of it:
   Shift or Ctrl with a left drag pans too.
 - **F** moves the point to the selected object's origin and keeps the
   distance; when that would put the camera inside the object (a building's
-  walls), it frames the object from outside instead. A block layer's
-  origin is its corner, not its middle: after F, wheel in or pan to the
-  cells.
+  walls), it frames the object from outside instead.
 - In a level editor ([Level editors](../guides/level-editors.md)) with no
   tool (**Navigate**) a left drag turns the view and a click selects; with
   a tool armed the left button is the tool's and **Alt + left drag** turns
@@ -361,13 +355,19 @@ The Scene view's camera turns around a point in front of it:
 - A larger browser window gives the Scene view more room; the Project /
   Console / Problems dock and the side panels take the rest.
 
+## The world map, cut-aways and voxel views
+
+A voxel world's map (**View → Map**, **M**), the See-through and Cut-away
+previews of its rooms and the **View → Voxels** debug views (Regions, Walk
+graph, Roles) have a page in the voxel chapter:
+[The world map, cut-aways and views](voxel/map-and-views.md).
+
 ## Icons and gizmos
 
 The Scene view and the hierarchy show what an object is, with the same
 icon in both: a camera, a spawn, a light by its type (directional,
-ambient, point, spot, area, hemisphere), a terrain, a block layer, architecture,
-a spline (a road when it has a mesh, a river when its mesh is water or it
-carves a channel), a decal, an instance set, a probe volume, a fog volume,
+ambient, point, spot, area, hemisphere), a spline (a road when it has a mesh, a river when its mesh is water or it
+writes a river), a decal, an instance set, a probe volume, a fog volume,
 an effect, an audio source, a patrol, a mover, a switch, a collectible, a
 trigger, a hitbox, health, a prefab copy, a model or a box. An object with
 several of these shows the first in that order (what it is before what it
@@ -392,7 +392,7 @@ each draw culled now (the view keeps drawing while it shows), **Depth
 pyramid** draws the depth the culling tests against instead of the picture
 (WebGPU). The selected object and the object an edit mode edits are never
 culled, nor is anything the view draws itself (gizmos, outlines, handles,
-brush cursors). The project's `auto` culls nothing for now; with the
+brush cursors). The project's `auto` culls only where a voxel world's far field draws; with the
 setting on the view culls with the depth pyramid on WebGPU (WebGL 2 culls
 nothing), and the editor page's `?occlusion=hiz` pins it whatever the
 setting (in Play too).
@@ -454,7 +454,7 @@ scripts), so there is nothing of that kind to draw.
 
 Node graphs share one editor: the Animator's state graphs
 ([Animation](animation.md)), material graphs, visual scripts, effect graphs,
-dialogues and the architecture graphs use it. Each graph has a **kind** that sets its node
+and dialogues use it. Each graph has a **kind** that sets its node
 catalogue (categories, ports, fields — a port may repeat once
 per item of a node field, e.g. one output per case of a Switch), its port
 types with the implicit conversions between them (a control-flow type is
@@ -462,8 +462,7 @@ drawn thick with arrows), and its rules (cycles allowed or not, a node
 budget, nodes a graph must have, fixed nodes every graph of the kind has
 once). Graphs that belong to a document (an animator controller's layers
 and blend trees) open from that document. The standalone kinds (shared
-script functions, material functions, architecture styles and presets, room
-programs, furnishing sets) are their own items; [Graphs](../reference/graphs.md)
+script functions, material functions) are their own items; [Graphs](../reference/graphs.md)
 lists every kind and where it is stored. **Test graph** is a small numeric
 graph used to test the editor; it has no effect on the game and is never
 exported.

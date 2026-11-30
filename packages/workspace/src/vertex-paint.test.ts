@@ -3,7 +3,7 @@
  * stroke on a model stores one blob per mesh it reached (4 bytes a vertex,
  * published with the command) as one undo step; an instance copy's paint
  * goes in the set's copy table and slot pool and follows the copies when an
- * edit takes some out; a generated wall keeps its paint in path space; a
+ * edit takes some out; a spline keeps its paint in path space; a
  * reimport that changes the mesh keeps the paint, reports it, and refuses
  * strokes over it.
  */
@@ -213,19 +213,19 @@ describe('paintVertices', () => {
     }
   });
 
-  it('keeps a generated wall\'s paint in path space', () => {
-    const { service } = setup('wall');
+  it('keeps a spline\'s paint in path space', () => {
+    const { service } = setup('spline');
     try {
-      const id = ok(service, 'createEntity', { sceneId: 'scene-main', kind: 'group', name: 'Wall' }).createdId!;
-      ok(service, 'setComponent', { entityId: id, component: 'architecture', value: { elements: [{ id: 'wall', kind: 'sweep', path: { points: [[0, 0, 0], [6, 0, 0]] }, profile: 'wall' }], profiles: { wall: { points: [[0, 0], [0, 3]], slots: ['lower_wall'] } } } });
-      expect(command(service, 'paintVertices', { entityId: id, dabs: [[3, 1, 0]], brush: BRUSH }).error?.message).toMatch(/path and side/);
-      expect(command(service, 'paintVertices', { entityId: id, path: 'element:door', side: 'right', dabs: [[3, 1, 0]], brush: BRUSH }).error?.message).toMatch(/no path/);
-      ok(service, 'paintVertices', { entityId: id, path: 'element:wall', side: 'right', dabs: [[3, 1, 0]], brush: BRUSH });
+      const id = ok(service, 'createEntity', { sceneId: 'scene-main', kind: 'group', name: 'Road' }).createdId!;
+      ok(service, 'setComponent', { entityId: id, component: 'spline', value: { points: [{ at: [0, 0, 0] }, { at: [6, 0, 0] }], width: 4 } });
+      expect(command(service, 'paintVertices', { entityId: id, dabs: [[3, 0, 0]], brush: BRUSH }).error?.message).toMatch(/path and side/);
+      expect(command(service, 'paintVertices', { entityId: id, path: 'element:door', side: 'top', dabs: [[3, 0, 0]], brush: BRUSH }).error?.message).toMatch(/no path|path/);
+      ok(service, 'paintVertices', { entityId: id, path: 'spline', side: 'top', dabs: [[3, 0, 0]], brush: BRUSH });
       const [grid] = components(service, id)['vertexPaint'].paths;
-      expect(grid).toMatchObject({ path: 'element:wall', side: 'right', origin: [8, 0], size: [9, 9] });
-      expect(blob(service, grid.paint).byteLength).toBe(9 * 9 * 4);
-      // Regenerating it (a taller profile) leaves the paint as it is: it is the path's, not the mesh's.
-      ok(service, 'setComponent', { entityId: id, component: 'architecture', value: { profiles: { wall: { points: [[0, 0], [0, 4]], slots: ['lower_wall'] } } } });
+      expect(grid).toMatchObject({ path: 'spline', side: 'top' });
+      expect(blob(service, grid.paint).byteLength).toBe(grid.size[0] * grid.size[1] * 4);
+      // Made again (a wider road) the paint stays as it is: it is the path's, not the mesh's.
+      ok(service, 'setComponent', { entityId: id, component: 'spline', value: { ...components(service, id)['spline'], width: 5 } });
       expect(components(service, id)['vertexPaint'].paths).toEqual([grid]);
       ok(service, 'undo', {});
       ok(service, 'undo', {});

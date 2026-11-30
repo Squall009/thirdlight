@@ -9,7 +9,7 @@
  * (EntityInspector, with the button of the editor that edits it), and the running Play's
  * script values for it.
  */
-import type { JSX } from 'react';
+import { useCallback, useMemo, type JSX } from 'react';
 import type { ProjectedEntity } from '../../session/projection';
 import { effectiveFlagsOf } from '../../session/hierarchy';
 import { addEntries } from '../../session/descriptor-fields';
@@ -20,14 +20,8 @@ import { MaterialMappingEditor } from '../material/MaterialInspector';
 import { AnimatorInspector } from '../animator/AnimatorInspector';
 import { PlayDebugView } from '../PlayDebugView';
 import { GraphInspector } from '../../graph/GraphInspector';
-import { presetChoices } from '../architecture/preset-choices';
-import { PresetSliders, presetSlidersHost } from '../architecture/PresetSliders';
-import { RoomsObjectSection } from '../architecture/RoomsObjectSection';
-import { derivePreset } from '../architecture/useRoomsBinding';
-import type { ArchitectureComponent } from '@thirdlight/project-model';
 import type { ScatterRule } from '@thirdlight/runtime';
 import { ScatterRulesEditor } from '../rules/ScatterRuleCards';
-import { ARCHITECTURE_MATERIAL_SLOT, ARCHITECTURE_PRESET_KIND, type ArchitecturePreview } from '@thirdlight/runtime';
 import { effectPortContext, shownSystem } from '../effect/EffectDocument';
 import { functionName as scriptFunctionName } from '../../session/visual-debug';
 import { behaviorPortContext } from '../../session/behavior-graph';
@@ -38,6 +32,11 @@ import type { GizmoMode } from '../../viewport/viewport';
 import type { TileThumbnails } from '../../viewport/thumbnails';
 import { InstanceBrushPanel, type useInstanceBrush } from '../instances/InstanceBrush';
 import { ItemInspector } from '../project/ItemInspector';
+import { DressingHostContext, type DressingHost } from '../material/DressingCard';
+import { freeItemId } from '../../session/project-items';
+import { VoxelBakeStatus, type FineBakeState } from '../VoxelBakeStatus';
+import { NewVoxelWorld } from '../NewVoxelWorld';
+import type { NewWorldHost } from '../../session/voxel-world-create';
 import type { ItemActions } from '../project/useItemActions';
 import type { ProjectItem } from '../../session/project-items';
 import { assetPlacementAvailable } from '../../session/placement';
@@ -53,12 +52,17 @@ import type { ProjectSettings } from './useProjectSettings';
 import type { DocumentState } from '../workspace/useDocumentState';
 import type { DocumentCommands } from '../workspace/useDocumentCommands';
 import type { AnimatorTools } from './useAnimatorTools';
-import type { BlockLayers } from './useBlockLayers';
 import type { PlaySession } from './usePlaySession';
 import type { SceneEditing } from './useSceneEditing';
 import type { EntityEditing } from './useEntityEditing';
-import { KitInspectorLink } from '../kit/KitPanels';
-import type { KitEditor } from '../kit/useKitEditor';
+import { StructureFields } from '../structure/StructureFields';
+import { WaterBodyFields } from '../water/WaterBodyFields';
+import { FogBodyFields } from '../fog/FogBodyFields';
+import { SplineVoxelFields } from '../spline/SplineVoxelFields';
+import type { WaterBodyValue } from './useWaterTools';
+import type { FogBodyValue } from './useFogBodyTools';
+import type { StructureTools } from './useStructureTools';
+import type { StructureValue } from '../../session/structure-shape';
 
 export interface InspectorDockProps {
   width: number;
@@ -73,7 +77,6 @@ export interface InspectorDockProps {
   animator: AnimatorTools;
   entity: EntityEditing;
   scene: SceneEditing;
-  blocks: BlockLayers;
   play: PlaySession;
   entities: ProjectedEntity[];
   selected: ProjectedEntity | null;
@@ -102,17 +105,15 @@ export interface InspectorDockProps {
   /** Open a prefab in the prefab editor. */
   openPrefab: (prefabId: string) => void;
   tileThumbnails: TileThumbnails | null;
-  /** The kit editor: while a kit's tab is in front, the Inspector shows what is picked in it. */
-  kit: KitEditor;
   /** Select one object (a block layer chosen in its tools). */
   select: (id: string) => void;
   /** The Scene view is in front (a block layer's tools are armed only then). */
   sceneInFront: boolean;
   /** The selection's edit mode: its button's label and what opens it (null: none). */
   editMode: { label: string; enter: () => void; skips?: Readonly<Record<string, readonly string[]>>; also?: { label: string; enter: () => void } } | null;
+  /** The structure editor's commands and reports (a structure's section is drawn from them). */
+  structure: StructureTools;
 }
-
-const NO_KIT_NAMES = { materials: new Map<string, string>(), graphs: new Map<string, string>(), blockTypes: new Map<string, string>() };
 
 export function InspectorDock(props: InspectorDockProps): JSX.Element {
   const { width, selected, placement } = props;
@@ -124,19 +125,18 @@ export function InspectorDock(props: InspectorDockProps): JSX.Element {
   const { observeEntity, playInfo, playing } = props.play;
   const activeVisual = activeVisualId !== null ? (behaviorViews.find((b) => b.behaviorId === activeVisualId) ?? null) : null;
   const cueOwner = props.cue.previewOwnerRef.current;
-  // A preset open in the editor window shows its sliders (dragging previews in the Scene view).
-  const archProps = presetSlidersHost(graphs, materials, (graphId, ops) => sendGraphEdit({ kind: 'graph', id: graphId }, ops), (p: ArchitecturePreview | null) => void props.viewportRef.current?.previewArchitecture(p));
   const item = props.inspectedItem;
-  // A kit's Inspector names its parts (built only while a kit is shown).
-  const kitNames =
-    item?.kind === 'kit'
-      ? { materials: new Map(materials.map((m) => [m.materialId, m.name])), graphs: new Map(graphs.map((g) => [g.graphId, g.name])), blockTypes: new Map(props.blocks.blockTypes.map((t) => [t.blockId, t.name])) }
-      : NO_KIT_NAMES;
+  // What a material's Dressing card reads and sends.
+  const { dressings } = props.content;
+  const { dressingCommand } = props.docCmds;
+  const { clientRef } = props;
+  const dressingHost = useMemo<DressingHost>(
+    () => ({ dressings, command: dressingCommand, newId: (name) => freeItemId(name, 'dressing', (ids) => clientRef.current?.catalog.taken(ids, ['dressing']) ?? Promise.resolve(new Set<string>())) }),
+    [dressings, dressingCommand, clientRef],
+  );
   return (
     <div className={placement === 'dock' ? 'tl-dock tl-dock--right' : placement === 'edit' ? 'tl-editmode__inspector' : 'tl-dock tl-editor-window__inspector'} data-tl-inspector={placement} style={placement === 'edit' ? undefined : { width: width }}>
-    {placement === 'window' && props.kit.kit !== null ? (
-      <KitInspectorLink editor={props.kit} kit={props.kit.kit} />
-    ) : activeAnimatorId !== null && animators.some((a) => a.controllerId === activeAnimatorId) ? (
+    {activeAnimatorId !== null && animators.some((a) => a.controllerId === activeAnimatorId) ? (
       <div className="tl-inspector" aria-label="animator inspector">
         <div className="tl-panel__title">Inspector</div>
         <AnimatorInspector
@@ -185,7 +185,6 @@ export function InspectorDock(props: InspectorDockProps): JSX.Element {
     ) : openGraph !== null && graphKinds[openGraph.kind] !== undefined ? (
       <div className="tl-inspector">
         <div className="tl-panel__title">Inspector</div>
-        {openGraph.kind === ARCHITECTURE_PRESET_KIND && <PresetSliders presetId={openGraph.graphId} {...archProps} />}
         <GraphInspector
           kind={graphKinds[openGraph.kind]!}
           graph={openGraph.graph}
@@ -251,13 +250,13 @@ export function InspectorDock(props: InspectorDockProps): JSX.Element {
         })()}
       </div>
     ) : item !== null ? (
+      <DressingHostContext.Provider value={dressingHost}>
       <ItemInspector
         item={item}
         actions={props.items}
         open={props.assets.projectWindow.open}
         inspect={props.inspect}
         openDocument={props.openDocument}
-        kits={{ list: props.content.kits, names: kitNames }}
         loading={props.assets.loadingNames}
         asset={{
           assetOptions: props.assets.assetOptions,
@@ -273,6 +272,7 @@ export function InspectorDock(props: InspectorDockProps): JSX.Element {
                 onClipsFor={(rig) => void props.animator.setAssetClipsFor(item.id, rig)}
                 onMaterials={(mapping) => void props.assets.assetOptions.setAssetMaterials(item.id, mapping)}
                 onReimportExtract={(path, extract) => void props.assets.reimportWithExtract(item.id, path, extract)}
+                onStamp={(args) => void props.assets.assetOptions.setModelStamp(args)}
               />
             ) : undefined,
           listen: { status: cueOwner?.status() ?? { state: 'unsupported' }, diagnostics: cueOwner?.diagnostics() ?? [], onUnlock: props.cue.unlockPreview, onListen: (id) => void props.cue.previewCue(id) },
@@ -292,6 +292,7 @@ export function InspectorDock(props: InspectorDockProps): JSX.Element {
           onOverrideCommit: props.prefab.commitOverride,
         }}
       />
+      </DressingHostContext.Provider>
     ) : (
     <EntityInspector {...props} />
     )}
@@ -302,34 +303,32 @@ export function InspectorDock(props: InspectorDockProps): JSX.Element {
   );
 }
 
-/** The height sliders' track (m) of a model's or architecture's cover rules. */
+/** The height sliders' track (m) of a model's cover rules. */
 const COVER_HEIGHT_TRACK: readonly [number, number] = [-20, 100];
 
 /** The Inspector of the selected object (several selected: the primary one). */
 function EntityInspector(props: InspectorDockProps): JSX.Element {
   const { clientRef, viewportRef, entities, selected, selection, hierarchyFlags, fieldContext, gizmoMode, setGizmoMode, instanceChunks, selectedCopy, setSelectedCopy, instanceBrush, reportFailure, setNotice } = props;
+  const readFineBake = useCallback((world: string, run?: boolean): Promise<FineBakeState> => clientRef.current?.voxelFineBake(world, run) ?? Promise.resolve(null), [clientRef]);
+  // New world…: its two commands through the editor's client, and the terrain materials flat ground may take.
+  const newWorldHost = useMemo((): NewWorldHost => ({
+    command: async (op, args) => {
+      const c = clientRef.current;
+      if (c === null) return { ok: false, message: 'not connected' };
+      const r = await c.command(op, args, c.projection.revision);
+      if (r.ok) return { ok: true };
+      const res = r.response as { code?: string; message?: string };
+      return { ok: false, ...(res.code !== undefined ? { code: res.code } : {}), ...(res.message !== undefined ? { message: res.message } : {}) };
+    },
+  }), [clientRef]);
+  const terrainMaterials = useMemo(() => props.structure.materials.filter((m) => m.use === 'terrain'), [props.structure.materials]);
   const { declarations, materials, registry } = props.content;
   const { settings, tags } = props.settings;
   const copy = usePrefabCopy({ clientRef, selected, entities, runTypedCommand: props.entity.runTypedCommand, setNotice, openPrefab: props.openPrefab });
   const { addComponentTo, applyPreset, colliderFromModel3D, componentError, editComponent, editProperty, fitCapsuleToModel, propertyError, selectedSourceMaterials, setEntityMaterialParams, setEntityMaterials } = props.entity;
   const { editCopiesRef, editTransform, rename, setEntityTags, setFlag } = props.scene;
-  const { writeFootprint, snapLocal } = props.blocks;
-  // A rooms object drawn on no block layer edits its rooms' presets here (one on a layer: in its block editor).
-  const arch = selected?.components['architecture'] as ArchitectureComponent | undefined;
-  const layerless = arch !== undefined && (arch.layer === undefined || !entities.some((e) => e.id === arch.layer && e.components['blockLayer'] !== undefined));
-  const roomsSection = (() => {
-    if (selected === null || arch === undefined || !layerless) return null;
-    const graphs = props.content.graphs;
-    const host = presetSlidersHost(graphs, materials, (graphId, ops) => props.docCmds.sendGraphEdit({ kind: 'graph', id: graphId }, ops), (p: ArchitecturePreview | null) => void viewportRef.current?.previewArchitecture(p));
-    const mats = selected.components['materials'] as Readonly<Record<string, string>> | undefined;
-    const derive = (base: string): void => {
-      const c = clientRef.current;
-      if (c !== null) void c.grouped((g) => derivePreset({ current: g }, graphs, presetChoices(graphs), base, selected.id, reportFailure));
-    };
-    return <RoomsObjectSection component={arch} host={host} objectSheet={mats?.[ARCHITECTURE_MATERIAL_SLOT] ?? mats?.['*'] ?? null} onChange={(next) => void editComponent(selected.id, 'architecture', Object.fromEntries((['outlines', 'buildings'] as const).filter((k) => arch[k] !== undefined || next[k] !== undefined).map((k) => [k, next[k] ?? null])))} onDerive={derive} />;
-  })();
-  // Ground cover on a model's upward faces or architecture's floors: their cover rules, one setComponent.
-  const coverSection = (component: 'model' | 'architecture'): JSX.Element | null => {
+  // Ground cover on a model's upward faces: its cover rules, one setComponent.
+  const coverSection = (component: 'model'): JSX.Element | null => {
     const c = selected?.components[component] as { scatter?: ScatterRule[] } | undefined;
     if (selected === null || c === undefined) return null;
     return (
@@ -348,7 +347,6 @@ function EntityInspector(props: InspectorDockProps): JSX.Element {
     );
   };
   const modelCover = coverSection('model');
-  const archCover = coverSection('architecture');
   return (
     <>
     {copy.menu}
@@ -391,8 +389,11 @@ function EntityInspector(props: InspectorDockProps): JSX.Element {
       // model's own material names; a surface offers the built-in presets.
       alwaysShow={selected !== null && (selected.kind === 'model' || selected.kind === 'box' || selected.instances !== undefined) ? ['materials'] : []}
       addExtras={(() => {
+        if (selected === null || registry === null) return [];
+        // "Add component → Water body": filled from where the object stands (its world, its height, the first liquid).
+        const water = selected.components['waterBody'] !== undefined ? [] : [{ id: 'water-body', label: 'Water body', category: 'Rendering' as const, enabled: true, reason: null, run: () => void props.structure.water.add(selected).then((why) => why !== null && setNotice(why)) }];
         // "Add collider → box / polygon from model outline" (where a collider may be added).
-        if (selected === null || registry === null || selected.components['collider'] !== undefined) return [];
+        if (selected.components['collider'] !== undefined) return water;
         const entry = addEntries(registry, new Set(Object.keys(selected.components))).find((x) => x.component === 'collider');
         const enabled = entry?.enabled === true;
         const reason = entry?.reason ?? null;
@@ -402,6 +403,7 @@ function EntityInspector(props: InspectorDockProps): JSX.Element {
           { id: 'collider-convex-model', label: 'Collider: Convex hull from model', category: 'Physics' as const, enabled, reason, run: () => void colliderFromModel3D(selected.id, 'convex') },
           { id: 'collider-mesh-model', label: 'Collider: Mesh from model', category: 'Physics' as const, enabled, reason, run: () => void colliderFromModel3D(selected.id, 'mesh') },
           { id: 'collider-compound-model', label: 'Collider: Compound of the _COL parts', category: 'Physics' as const, enabled, reason, run: () => void colliderFromModel3D(selected.id, 'compound') },
+          ...water,
         ];
       })()}
       bodies={
@@ -424,39 +426,35 @@ function EntityInspector(props: InspectorDockProps): JSX.Element {
               ),
               // The overrides are edited in the Materials section above.
               materialParams: <p className="tl-inspector__hint">Edited in the Materials section (per graph material, public parameters only).</p>,
+              // A building's settings in metres and named materials; its footprint is the structure editor's handles.
+              ...(selected.components['voxelStructure'] !== undefined ? { voxelStructure: <StructureFields entityId={selected.id} value={selected.components['voxelStructure'] as StructureValue} tools={props.structure} /> } : {}),
+              // A lake's level, liquid and reach, and what the backend says of its water (a leak's warning).
+              ...(selected.components['waterBody'] !== undefined ? { waterBody: <WaterBodyFields entityId={selected.id} value={selected.components['waterBody'] as WaterBodyValue} tools={props.structure.water} /> } : {}),
+              // A fog bank's box, gas, density and fade; the box stands on the object.
+              ...(selected.components['fogBody'] !== undefined ? { fogBody: <FogBodyFields entityId={selected.id} value={selected.components['fogBody'] as FogBodyValue} tools={props.structure.fog} /> } : {}),
             }
       }
       extensions={
         selected === null
           ? {}
           : {
-              ...(roomsSection !== null || archCover !== null ? { architecture: <>{roomsSection}{archCover}</> } : {}),
               ...(modelCover !== null ? { model: modelCover } : {}),
-              // Write the footprint's metadata into the cells beneath, or land the object on the cell tops.
-              blockFootprint: (
-                <div className="tl-inspector__modes">
-                  <button className="tl-btn tl-btn--small" title="Write the footprint's metadata into the block cells beneath the object" onClick={() => void writeFootprint(selected.id)}>
-                    Write to cells
-                  </button>
-                  <button
-                    className="tl-btn tl-btn--small"
-                    title="Move the object onto the top of the block cells under it"
-                    onClick={() => {
-                      const c = clientRef.current;
-                      if (!c) return;
-                      // Under its parent: the cells beneath its world place, as a local position.
-                      const at = snapLocal(selected.id, selected.position, selected.rotation);
-                      if (at === null) return setNotice('Not over a block layer.');
-                      // The footprint moves with the object in the same command.
-                      void c.command('setTransform', { entityId: selected.id, transform: { position: at } }, c.projection.revision).then((r) => {
-                        if (!r.ok && (r.response as { code?: string }).code !== 'no_change') reportFailure('Snap to cell top', r);
-                      });
-                    }}
-                  >
-                    Snap to cell top
-                  </button>
-                </div>
-              ),
+              // What the spline writes into its scene's voxel world: named materials, and the backend's report of its last write.
+              ...(selected.components['spline'] !== undefined ? { spline: <SplineVoxelFields entity={selected} tools={props.structure.splines} /> } : {}),
+              ...(typeof (selected.components['voxelWorld'] as { world?: unknown } | undefined)?.world === 'string'
+                ? {
+                    voxelWorld: (
+                      <>
+                        <NewVoxelWorld entityId={selected.id} component={selected.components['voxelWorld'] as Record<string, unknown>} terrain={terrainMaterials} host={newWorldHost} />
+                        <VoxelBakeStatus
+                          world={(selected.components['voxelWorld'] as { world: string }).world}
+                          bakeLevelM={Number((selected.components['voxelWorld'] as { bakeLevel?: number }).bakeLevel ?? 2)}
+                          read={readFineBake}
+                        />
+                      </>
+                    ),
+                  }
+                : {}),
               // One copy of an instance set, and the copy brush.
               instances: (
                 <div className="tl-inspector__copies" data-copy={selectedCopy ?? ''}>

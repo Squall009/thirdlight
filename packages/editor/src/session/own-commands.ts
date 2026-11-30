@@ -24,6 +24,7 @@
  *
  * Pure: no I/O.
  */
+import { VOXEL_WORLD_OPS } from '@thirdlight/protocol';
 
 /**
  * Ops whose args carry a whole document (the shell, one material, …) rather
@@ -34,6 +35,13 @@
  * setting changed before the first one's answer reached the page goes on top
  * of it instead of being refused.
  */
+/**
+ * Ops whose revision is a voxel world's, not the project's (a stroke `editVoxels`, a large plant's override): sent
+ * without the project's revision (they apply to their world as the world stands), never rebased or sent again, and
+ * their answer, which carries the world's revision, is never applied to the projection.
+ */
+export const WORLD_REVISION_OPS: ReadonlySet<string> = new Set(VOXEL_WORLD_OPS);
+
 export const WHOLE_DOCUMENT_OPS: ReadonlySet<string> = new Set([
   'setTags',
   'setAssetOptions',
@@ -57,6 +65,7 @@ export const WHOLE_DOCUMENT_OPS: ReadonlySet<string> = new Set([
   'setGraph',
   'setEffect',
   'setKit',
+  'setMaterialProfile',
   // Project UI documents and themes.
   'setUiDocument',
   'setUiTheme',

@@ -24,7 +24,7 @@ export const vertexPaint: ComponentDescriptor = {
   category: 'Rendering',
   value: obj('vertexPaint', 'Vertex paint', 'Per model mesh a blob of 4 bytes a vertex, or per generated path a grid in path space.', [
     json('meshes', 'Meshes', 'A model\'s painted meshes: [{mesh, vertices, positions, paint}]: mesh the node path and primitive ("Body/Hull#0"), vertices and positions (a hash) what it was painted on, paint the SHA-256 of 4 bytes a vertex. A reimport that changes a mesh keeps its paint but does not draw it (Problems: paint_mismatch).', { readOnly: true, shape: 'VertexPaintMesh[]' }),
-    json('paths', 'Paths', `Generated architecture's or a spline's paint in path space, which survives regeneration: [{path, side, origin, size, paint}]: path outline:<id>, building:<id>, element:<id> or spline; side left, right (wall faces) or top (faces looking up or down); a grid of points ${PATH_PAINT_CELL} m apart along the path and up or across it, origin and size in points; paint the SHA-256 of 4 bytes a point.`, { readOnly: true, shape: 'PathPaintGrid[]' }),
+    json('paths', 'Paths', `A spline mesh's paint in path space, which survives regeneration (a retired architecture's path keys are kept as stored, read by nothing): [{path, side, origin, size, paint}]: path outline:<id>, building:<id>, element:<id> or spline; side left, right (wall faces) or top (faces looking up or down); a grid of points ${PATH_PAINT_CELL} m apart along the path and up or across it, origin and size in points; paint the SHA-256 of 4 bytes a point.`, { readOnly: true, shape: 'PathPaintGrid[]' }),
   ]),
   add: { kind: 'tool', tool: 'paintVertices (the vertex paint brush)' },
   handles: [],

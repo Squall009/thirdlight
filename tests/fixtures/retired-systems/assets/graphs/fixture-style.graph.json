@@ -1,0 +1,17 @@
+{
+  "tlresource": 1,
+  "kind": "graph",
+  "id": "fixture-style",
+  "data": {
+    "graphId": "fixture-style",
+    "kind": "architecture-style",
+    "name": "Fixture style",
+    "graph": {
+      "nodes": [
+        {"id":"outline","type":"outline","position":[0,0]},
+        {"id":"output","type":"output","position":[780,0]}
+      ],
+      "edges": []
+    }
+  }
+}

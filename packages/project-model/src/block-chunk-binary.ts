@@ -1,6 +1,7 @@
 /**
- * Block chunks as compact binary — the form a project may store its chunk
- * files in and the form an export ships a layer's cells in.
+ * Block chunks as compact binary — a form a project may hold a retired
+ * block layer's chunk files in. The store keeps them in the form it found
+ * them (retired formats are kept, not read), so it reads and writes this.
  *
  * Pretty-printed JSON of a large layer is mostly punctuation, and parsing it
  * is the slowest part of loading one. Here every number is a zig-zag varint
@@ -19,10 +20,62 @@
  * Pure: no compression here (node:zlib on the backend, the page's
  * DecompressionStream in a game).
  */
-import type { BlockCell, BlockChunk } from './block-layers';
-import type { BlockEdge } from './block-edges';
 import { decodeBase64, encodeBase64 } from './png-decode';
 import { BINARY_COMPRESSION, BINARY_CONTAINER_VERSION, BINARY_HEADER_BYTES, readBinaryBlob, wrapBinaryBlob, type BinaryCompression } from './binary-container';
+
+/** A metadata value a stored cell holds: bool, number (int/float) or string. */
+export type CellMetaValue = boolean | number | string;
+
+/**
+ * One stored cell's value, as a retired block layer's chunk files hold it.
+ * The store reads and writes chunk files as these values and nothing more.
+ */
+export interface BlockCell {
+  block?: string;
+  rot?: 90 | 180 | 270;
+  variant?: number;
+  corners?: [number, number, number, number];
+  meta?: Record<string, CellMetaValue>;
+}
+
+/** One stored edge piece's value. */
+export interface BlockEdge {
+  block: string;
+  rot?: 180;
+  variant?: number;
+  open?: boolean;
+}
+
+/**
+ * A stored chunk: 16 × 16 columns. `columns[i] = [lx, lz, y0, n0, p0, y1, n1,
+ * p1, …]` (runs of `n` cells from `y` holding `palette[p]`); `paint`,
+ * `wallPaint` and `scatter` are base64 bytes kept as read; `edges` rows are
+ * `[lx, lz, y, axis, p]` into `edgePalette`.
+ */
+export interface BlockChunk {
+  cx: number;
+  cz: number;
+  palette: BlockCell[];
+  columns: number[][];
+  paint?: string;
+  wallPaint?: string;
+  scatter?: string;
+  edgePalette?: BlockEdge[];
+  edges?: number[][];
+}
+
+/** A stored named set of cells: boxes `[x0, y0, z0, x1, y1, z1]`. */
+export interface BlockRegion {
+  regionId: string;
+  boxes: number[][];
+}
+
+/** One retired block layer's cells and regions as a scene stores them (`scene.blocks[]`). */
+export interface BlockLayerData {
+  entityId: string;
+  chunks?: BlockChunk[];
+  regions?: BlockRegion[];
+}
 
 /** The first bytes of a binary chunk blob ("TLBK"). */
 export const BLOCK_CHUNK_MAGIC = Object.freeze([0x54, 0x4c, 0x42, 0x4b]);

@@ -46,6 +46,7 @@ import {
   createBehaviorModuleSpec,
   createSimulationRegistry,
   instantiateRuntime,
+  pacedFrameRateCap,
   registerSimulationModule,
   type ActionSource,
   type CameraViewInfo,
@@ -58,7 +59,7 @@ import {
   type ModeView,
 } from '@thirdlight/runtime';
 import type { ScenePreloader } from './scene-preload';
-import type { RuntimeDiagnostics } from '@thirdlight/runtime';
+import type { RuntimeDiagnostics, VoxelWorldPorts } from '@thirdlight/runtime';
 import { createHostAssets, type HostAssets } from './host-assets';
 import { createHostAudio, type HostAudio, type HostAudioConfig } from './host-audio';
 import type { MenuSample } from '@thirdlight/input';
@@ -71,6 +72,9 @@ import { readProjectSettings, type ProjectSaveService } from './project-saves';
 import { savesObservation as savesObservationOf, shellSaves, slotPictures, startHostSaves, type ProjectSavesObservation } from './host-saves';
 import { createDebugConsole, type DebugConsole } from './debug-console';
 import { createHostStats } from './frame-stats';
+import { HOST_SPAN as HS, pageProfile } from './page-profile';
+import { profileCapture } from './profile-host';
+import { threadProfiler as P } from '@thirdlight/shared';
 import { createStatsOverlay, statsOverlayModeOf, type StatsOverlay } from './stats-overlay';
 import { createUiLayer, pageUiView, type UiLayer } from './ui-layer';
 import { hitUiTargets, type UiHitTarget } from './ui-hit';
@@ -282,6 +286,8 @@ export interface GameRuntimeArgs {
   readonly startMode?: string;
   /** The stored project settings document. */
   readonly projectSettings?: Readonly<Record<string, unknown>>;
+  /** How the scenes' voxel worlds are opened (absent: they stream nothing). */
+  readonly voxels?: VoxelWorldPorts;
 }
 
 /** Compose and start the game's runtime (see `GameRuntimeArgs`). */
@@ -328,6 +334,7 @@ export function composeGameRuntime(args: GameRuntimeArgs): { ok: true; runtime: 
     ...(args.variables !== undefined ? { variables: args.variables } : {}),
     ...(args.startMode !== undefined ? { startMode: args.startMode } : {}),
     ...(args.projectSettings !== undefined ? { projectSettings: args.projectSettings } : {}),
+    ...(args.voxels !== undefined ? { voxels: args.voxels } : {}),
   });
   if (res.ok === false) {
     return { ok: false, error: toControlError(res.error) };
@@ -345,6 +352,26 @@ function queueRestart(rt: Runtime | null, cause: string): void {
   const r = rt?.queueUiEvent?.({ kind: 'restart', doc: '', widget: '', name: cause });
   if (r !== undefined && r.ok === false) console.warn('[game-host] restart refused:', r.error.message);
 }
+
+/**
+ * The error that stopped a failed run: its fail-stop entry (the step it
+ * failed at; the last such, as nothing runs after it), else the last error
+ * that is not a log line (a simulation worker's own failure).
+ */
+const failureOf = (d: RuntimeDiagnostics): PlayFailure | undefined => {
+  if (d.state !== 'failed') return undefined;
+  const errors = d.errors.filter((e) => e.code !== 'behavior_log' && e.code !== 'entity_write');
+  const atFail = d.failedStepIndex !== undefined ? errors.filter((e) => e.stepIndex === d.failedStepIndex) : [];
+  const e = atFail.at(-1) ?? errors.at(-1);
+  if (e === undefined) return { code: 'failed', message: 'the run stopped on an error (see the diagnostics)' };
+  return { code: e.code, message: e.message, ...(e.stepIndex !== undefined ? { stepIndex: e.stepIndex } : {}), ...(e.moduleId !== undefined ? { moduleId: e.moduleId } : {}) };
+};
+
+/** The runtime's current step (0 when its diagnostics are unavailable). */
+const stepNow = (rt: Runtime): number => {
+  const d = rt.getDiagnostics();
+  return d.ok ? d.diagnostics.stepIndex : 0;
+};
 
 /** A scene engine action — reload (absent: the active scene), load, unload: an input-frame entry, so recordings replay it. */
 function queueSceneOp(rt: Runtime | null, op: 'reload' | 'load' | 'unload', sceneId: string | undefined): void {
@@ -396,11 +423,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
     ...(config.textureStreaming !== undefined ? { textureStreaming: config.textureStreaming } : {}),
     ...(config.resources !== undefined ? { resources: config.resources } : {}),
     worker: config.runtimeFactory !== undefined,
-    frameRateCap: () => {
-      const p = runtime?.framePacing?.();
-      if (p === undefined) return null;
-      return p.pinned !== undefined ? (p.pinned === 'none' ? null : p.pinned) : p.frameRateCap;
-    },
+    frameRateCap: () => (runtime?.framePacing !== undefined ? pacedFrameRateCap(runtime.framePacing()) : null),
     published: (s) => {
       runtime?.setStats?.(s);
       statsOverlay?.update(s);
@@ -785,8 +808,12 @@ export function createGameHost(config: GameHostConfig): GameHost {
   const hostFrame = (): void => {
     if (disposed || !mounted || runtime === null) return;
     hostStats.begin();
+    // The quality level drawn may cap the frames (a player's or the game's choice of level changes it any frame).
+    runtime.setFrameRateCap?.(adapter?.qualityFrameRateCap?.() ?? null, 'level');
+    P.lap(HS.scenes);
     serviceSceneRequests(runtime);
     serviceReadAhead(runtime);
+    P.lap(HS.input);
     debugConsole?.frame();
     serviceBindings(runtime);
     serviceUi(runtime);
@@ -817,6 +844,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
       const st = config.audio.status();
       void control(st.state === 'ready' && st.muted ? 'unmute' : 'mute');
     }
+    P.lap(HS.overlays);
     // (2) The overlays, sounds and the adapter — read from the runtime's
     // published views; no runtime internals, no scene-graph mutation.
     // The live camera's letterbox (an overlay the host draws over the view).
@@ -825,6 +853,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
     serviceFade(runtime);
     // The cursor (free/locked per input map, a script's request; hidden while a gamepad drives).
     serviceCursor(runtime);
+    P.lap(HS.host);
     // The simulation's save requests (a thumbnail is drawn now, in this frame; held ones go once it can be).
     if (projectSaves !== null) projectSaves.handle(runtime.takeSaveRequests?.() ?? []);
     // The simulation's problems for the author (Play's Problems; an export has none to show).
@@ -836,13 +865,20 @@ export function createGameHost(config: GameHostConfig): GameHost {
     });
     // The sounds of scripts, event cues, dialogue and timelines (the runtime's audio intent log), the audio
     // sources' loops, and the files the scenes and the running conversation have loaded ahead.
+    P.lap(HS.audio);
     hostAudio.frame(runtime);
+    P.lap(HS.render);
     adapter?.renderFrame();
+    P.lapEnd();
     hostStats.end();
+    P.lap(HS.anchors);
     serviceAnchors();
+    P.lapEnd();
     // The frame drew the step's scene changes: what lost its last holder in them is freed now
     // (a model unloaded and loaded again in one transition was taken again before this).
     assets.frameDone();
+    const counts = adapter?.lastFrame?.();
+    pageProfile.frameEnd(counts?.drawCalls ?? 0, counts?.triangles ?? 0);
   };
 
   /** The generic play state (the engine pause, a menu or the debugger hold the simulation; a fail-stop ends the run). */
@@ -851,20 +887,6 @@ export function createGameHost(config: GameHostConfig): GameHost {
     const d = runtime?.getDiagnostics();
     if (d?.ok === true && d.diagnostics.state === 'failed') return 'failed';
     return runtime?.isPaused === true || scenePaused ? 'paused' : 'running';
-  };
-
-  /**
-   * The error that stopped a failed run: its fail-stop entry (the step it
-   * failed at; the last such, as nothing runs after it), else the last error
-   * that is not a log line (a simulation worker's own failure).
-   */
-  const failureOf = (d: RuntimeDiagnostics): PlayFailure | undefined => {
-    if (d.state !== 'failed') return undefined;
-    const errors = d.errors.filter((e) => e.code !== 'behavior_log' && e.code !== 'entity_write');
-    const atFail = d.failedStepIndex !== undefined ? errors.filter((e) => e.stepIndex === d.failedStepIndex) : [];
-    const e = atFail.at(-1) ?? errors.at(-1);
-    if (e === undefined) return { code: 'failed', message: 'the run stopped on an error (see the diagnostics)' };
-    return { code: e.code, message: e.message, ...(e.stepIndex !== undefined ? { stepIndex: e.stepIndex } : {}), ...(e.moduleId !== undefined ? { moduleId: e.moduleId } : {}) };
   };
 
   const control = (action: GameControlAction): GameControlResult => {
@@ -893,12 +915,6 @@ export function createGameHost(config: GameHostConfig): GameHost {
         break;
     }
     return { ok: true, state: playState(), acceptedAtStep: stepNow(runtime) };
-  };
-
-  /** The runtime's current step (0 when its diagnostics are unavailable). */
-  const stepNow = (rt: Runtime): number => {
-    const d = rt.getDiagnostics();
-    return d.ok ? d.diagnostics.stepIndex : 0;
   };
 
   /**
@@ -977,7 +993,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
         ...(config.moduleSpecs !== undefined ? { moduleSpecs: config.moduleSpecs } : {}),
         actions: config.input,
         onFrame: hostFrame,
-        ...(config.variables !== undefined ? { variables: config.variables } : {}),
+        ...(config.variables !== undefined ? { variables: config.variables } : {}), ...(config.voxels !== undefined ? { voxels: config.voxels } : {}),
         ...(saveSchema !== undefined ? { projectSettings: readProjectSettings(saveSchema, config.saveStorage, saveNamespace) } : {}),
         ...(config.start?.mode !== undefined ? { startMode: config.start.mode } : {}),
       });
@@ -991,10 +1007,12 @@ export function createGameHost(config: GameHostConfig): GameHost {
       adapter = null; // a malformed factory result degrades to headless (the game keeps playing)
     }
 
+    // The page's profile reads this host's stats and adapter.
+    pageProfile.attach({ stats: () => hostStats.snapshot(), diagnostics: () => adapter?.diagnostics?.(), gpuPasses: () => adapter?.gpuPasses?.() ?? null, gpuMeasure: () => adapter?.gpuMeasure?.() ?? null });
     // The document the overlays (letterbox bars, fade, UI documents) are made in.
     hostDom = config.document ?? (globalThis as { document?: HostDom }).document ?? null;
     const dom: HostDom = hostDom ?? { createElement: () => { throw new Error('no document available for the overlays'); } };
-    if (statsOverlayModeOf(config.settings) !== 'off' && hostDom !== null) statsOverlay = createStatsOverlay({ dom: hostDom, container: config.container, shown: statsOverlayModeOf(config.settings) === 'shown' });
+    if (statsOverlayModeOf(config.settings) !== 'off' && hostDom !== null) statsOverlay = createStatsOverlay({ dom: hostDom, container: config.container, shown: statsOverlayModeOf(config.settings) === 'shown', profile: { read: () => pageProfile.read(), capture: () => profileCapture(config.buildId, () => adapter), measureGpu: () => void pageProfile.measureGpu() } });
     if (config.debugConsole === true) {
       const rt0 = res.runtime;
       debugConsole = createDebugConsole({
@@ -1402,6 +1420,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
     uiElements: (max?: number) => uiLayer?.elements(max) ?? [],
     uiFontRules: () => uiLayer?.fontRules() ?? Promise.resolve(''),
     frameStats: () => hostStats.snapshot(),
+    profile: (after) => pageProfile.read(after), measureGpu: (o) => pageProfile.measureGpu(o), gpuMeasureState: () => pageProfile.gpuState(), cancelGpuMeasure: () => pageProfile.cancelGpu(),
     get statsOverlay(): StatsOverlay | null {
       return statsOverlay;
     },

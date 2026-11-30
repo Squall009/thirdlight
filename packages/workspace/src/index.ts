@@ -9,10 +9,10 @@
 
 export * from './types';
 export { openWorkspaceService } from './service';
-// The erosion a terrain erode runs: the backend runs it on its worker thread ahead of the command.
-export { erodeGrid, type ErosionGrid, type ErosionSettings } from '@thirdlight/project-model';
+export { ensurePropStamp, propStampBlob, type StampImageDecode } from './prop-stamps';
 // One way a Problems line names its objects ("a, b and 3 more"), shared with the upgrade's lines.
 export { MIGRATED_2D_PROBLEM, migrated2DProblemLines, namedList } from '@thirdlight/project-model';
+export { RETIRED_FORMAT_CODE, RETIRED_SYSTEMS_PROBLEM, retiredSystemsProblemLines } from '@thirdlight/project-model';
 export { ERROR_CODES } from './errors';
 // Re-exported command/model surface so a consumer never reaches into
 // another package's internals (strict-boundary rule):
@@ -21,7 +21,7 @@ export { ERROR_CODES } from './errors';
 // workspace's own `QueryResult` owns that name on this surface.)
 export type { CommandError, MutationResult, MutationSuccess } from '@thirdlight/commands';
 export type { WriteOps } from './write';
-export { defaultOps as defaultWriteOps } from './write';
+export { defaultOps as defaultWriteOps, writeAtomic, type WriteAtomicOptions, type WriteOutcome } from './write';
 export type { EntityV3, SceneV4, Manifest, ModelError } from '@thirdlight/project-model';
 // Content storage: the public result/request
 // types of the stage/blob/integrity/capture operations. The operations
@@ -91,7 +91,111 @@ export type { ResourceCheckReport } from './resource-check';
 export { literalsIn, scriptNamedAssets, scriptsNaming } from './script-names';
 export { SCRIPT_NAMED_LABEL, UPGRADE_REPORT_FILE } from './upgrade-loadable';
 // A block layer's level checks (the backend's Problems after block edits).
-export { layerLevelChecks, type BlockCheckContent, type BlockLayerCheck } from './block-checks';
 export { paintMismatches, type PaintMeshCache, type PaintMismatchRow } from './paint-checks';
 // Linked prefab copies as Play, export and the editor see them (assembled; what assembly could not do).
 export { assembledChange, PrefabViews, type AssembledChange, type PrefabView, type ScenePrefabProblem } from './prefab-view';
+// A project's voxel worlds: region files on disk, edited by commands, served by range.
+export {
+  addressName,
+  addressOf,
+  DiskUndoSpill,
+  importRead,
+  listRegionFiles,
+  pickStore,
+  REGION_FILE_NAME_RE,
+  REGION_WORLD_RESIDENT_BYTES,
+  REGION_ZSTD_LEVEL,
+  RegionWorld,
+  regionOf,
+  replaceFile,
+  ShippedWorld,
+  storeEntry,
+  updateSave,
+  zstdCompress,
+  zstdDecompress,
+  type DamagedChunk,
+  type PreparedSave,
+  type RegionAddress,
+  type WorldDirOptions,
+} from './voxel-world-files';
+export { checkPropOverlayStore, listedPropRegions, openPropOverlay, writePropOverlay } from './voxel-world-props';
+export { latticeAt, propChunkWrites, propPlacements, stampMaterialsOf, type PropGrid, type PropModel, type PropPlacement, type PropRecords, type PropWritePlan } from './voxel-props';
+export { PROP_WRITE_PARTS, type PropChunkWrite } from './voxel-props-store';
+export { PropRecordSource, projectRecords, type ProjectRecords } from './prop-commands';
+export { inThreadPlantTiles, parsePlantTilesQuery, plantCellSource, plantTileFile, plantTileJob, PLANT_OVERRIDES_FILE, PLANTS_FOLDER, plantTilesAnswer, plantWorldDir, readPlantLists, readPlantOverrides, worldPlants, worldPlantTiles, type PlantTilesAnswer, type PlantTileResult, type PlantTileTask } from './voxel-plants';
+export { PlantFollow, type PlantBoxes, type PlantReport } from './plant-commands';
+export { plantMaterialReads, tilesOfMaterials } from './plant-materials';
+export { PLANT_OPS, isPlantOp, type PlantOp } from './voxel-plant-ops';
+export {
+  gridFolder,
+  liftManifest,
+  openShippedWorld,
+  parseVoxelWorldManifest,
+  propsFolder,
+  readVoxelWorldManifest,
+  VOXEL_WORLD_FORMAT,
+  VOXEL_WORLD_MANIFEST,
+  VOXEL_WORLDS_FOLDER,
+  VoxelWorlds,
+  writeVoxelWorld,
+  writeVoxelWorldManifest,
+  type RegionFileAnswer,
+  type VoxelCommandApplied,
+  type VoxelCommandResult,
+  type FarRebuilt,
+  type VoxelFarFollow,
+  type VoxelWorldError,
+  type VoxelPropOverlay,
+  type VoxelWorldGrid,
+  type VoxelWorldInfo,
+  type VoxelWorldManifest,
+  type VoxelWorldOpArgs,
+  type VoxelWorldsOptions,
+  type VoxelStepDirection,
+  STRUCTURE_WRITE_OP,
+  PROPS_WRITE_OP,
+  NO_STROKE,
+  WATER_WRITE_OP,
+  FOG_WRITE_OP,
+  type StructureGridReport,
+  type StructureMisfitAt,
+  type VoxelWaterAnswer,
+} from './voxel-worlds';
+export { type WaterBodyReport } from './voxel-water';
+export { VoxelQueries, VOXEL_QUERY_OP, type VoxelQueryCell, type VoxelQueryDeps, type VoxelQueryResult, type VoxelQuerySurface, type VoxelWorldSummary } from './voxel-world-query';
+export { UndoTimeline, type AttachedStroke, type SkippedStep, type TimelineEntry, type TimelineStep } from './undo-timeline';
+export { StructureCommands, type StructureCommandOutcome } from './structure-commands';
+export { STRUCTURE_OVERRIDES_FILE, type StructureChange, type StructureChangeReport } from './voxel-structure-writes';
+export {
+  buildFarCache,
+  FAR_CACHE_MANIFEST,
+  FAR_CACHE_SEGMENTS,
+  farCacheDir,
+  farCacheFiles,
+  FarCacheReader,
+  farCacheStale,
+  farColumnNodes,
+  farLevelFolder,
+  FarWorldSource,
+  readFarCacheManifest,
+  rebuildFarCache,
+  runFarBakeFromCache,
+  type FarBuildOptions,
+  type FarCacheBricks,
+  buildFarCacheInto,
+  farCacheBuildDir,
+  FAR_EXPORT_WAIT_MS,
+  swapFarCache,
+  yieldingFarRunner,
+  type FarBuildReport,
+  type FarCacheLevel,
+  type FarCacheManifest,
+  type FarColumnResult,
+  type FarColumnRunner,
+  type FarRebuildReport,
+  type FarCacheFine,
+  type FarCacheFineLevel,
+} from './voxel-far-cache';
+export { inProcessFarJobs, rebuildFarWorldCache, type FarCacheJobs } from './voxel-far-jobs';
+export { bakeFarFineColumn, farFineColumnKey, farFineColumns, farFineComplete, farFineContentKey, farFinePending, farFineProgress, farFineStored, inThreadFarFine, rebakeFarFine, startFarFine, writeFarFineColumn, type FarFineResult, type FarFineRunner, type FarFineTask } from './voxel-far-fine';
+export { bakeFarBricks, farBrickContentKey, farBricksFolder, FAR_REBUILT_FOLDER, FAR_REBUILT_STORE_BYTES, FarRebuiltStore, type FarBakeResult, type FarBakeRunner, type FarBakeTask, type FarBricksRebuild } from './voxel-far-bake';

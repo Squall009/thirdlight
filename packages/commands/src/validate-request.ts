@@ -35,11 +35,6 @@
 
 import {
   validateGraphOps,
-  blockEditsShapeError,
-  validateBlockType,
-  validateCellFields,
-  validateBlockStamp,
-  BLOCK_LIMITS,
   type GraphDocument,
   type GraphOp,
   type ModelErrorV2,
@@ -71,6 +66,7 @@ import {
   jsonType,
   limitsExceeded,
 } from './errors';
+import { retiredOpRefusal } from './retired-format-check';
 import { MUTATION_OPS } from './mutation-ops';
 import { validatePasteArgs } from './paste-ops';
 import {
@@ -88,7 +84,6 @@ import { validateImportResourcesArgs, type ImportResourcesArgs } from './import-
 import { validatePaintInstancesArgs, type PaintInstancesArgs } from './instance-stroke-ops';
 import { validatePaintVerticesArgs, type PaintVerticesArgs } from './vertex-paint-ops';
 import { validateColliderFromModelArgs, type ColliderFromModelArgs } from './collider-model-ops';
-import { validateEditTerrainArgs, type EditTerrainArgs } from './terrain-ops';
 import { validateCreateFolderArgs, validateMoveResourcesArgs, validateRenameFolderArgs, type CreateFolderArgs, type MoveResourcesArgs, type RenameFolderArgs } from './move-ops';
 import {
   validateCreatePrefabArgs,
@@ -371,49 +366,9 @@ function validateEnvelope(
   }
   let origin: Origin | null = null;
   if (req['origin'] !== undefined) {
-    const o = req['origin'];
-    if (!isPlainObjectStrict(o)) {
-      return {
-        ok: false,
-        error: invalidRequest('/origin', o, EXPECT.origin, 'origin must be an object { kind, clientId }'),
-      };
-    }
-    for (const key of Object.keys(o)) {
-      if (key !== 'kind' && key !== 'clientId') {
-        return {
-          ok: false,
-          error: invalidRequest(
-            `/origin/${pointerSegment(key)}`,
-            key,
-            'known fields: kind, clientId',
-            'unknown field is not permitted (strict M1 origin)',
-          ),
-        };
-      }
-    }
-    if (typeof o['kind'] !== 'string' || !(ORIGIN_KINDS as readonly string[]).includes(o['kind'])) {
-      return {
-        ok: false,
-        error: invalidRequest(
-          '/origin/kind',
-          o['kind'],
-          'one of: browser, mcp, admin',
-          'origin.kind must be one of browser, mcp, admin',
-        ),
-      };
-    }
-    if (typeof o['clientId'] !== 'string' || !isValidName(o['clientId'])) {
-      return {
-        ok: false,
-        error: invalidRequest(
-          '/origin/clientId',
-          o['clientId'],
-          'string, 1-128 chars, no control characters',
-          'origin.clientId must be 1-128 characters without control characters',
-        ),
-      };
-    }
-    origin = { kind: o['kind'] as Origin['kind'], clientId: o['clientId'] };
+    const parsed = parseOrigin(req['origin']);
+    if (!parsed.ok) return parsed;
+    origin = parsed.origin;
   }
   if (req['args'] === undefined) {
     return {
@@ -508,14 +463,20 @@ export type ValidatedOpArgs =
   | { op: 'setScriptLibrary'; args: import('@thirdlight/project-model').ScriptLibraryPatch }
   | { op: 'deleteScriptLibrary'; args: { libraryId: string } }
   | { op: 'commitScriptLibraryStage'; args: { stageId: string } }
-  | { op: 'editBlocks'; args: { entityId: string; edits: import('@thirdlight/project-model').BlockEdit[] } }
-  | { op: 'setBlockType'; args: { block: import('@thirdlight/project-model').BlockType } }
+  | { op: 'editBlocks'; args: { entityId: string; edits: unknown[] } }
+  | { op: 'setBlockType'; args: { block: import('@thirdlight/project-model').RetiredObject } }
   | { op: 'deleteBlockType'; args: { blockId: string } }
-  | { op: 'setCellFields'; args: { fields: import('@thirdlight/project-model').CellField[] } }
-  | { op: 'setBlockStamp'; args: { stamp?: import('@thirdlight/project-model').BlockStamp; stampId?: string; name?: string; entityId?: string; box?: number[] } }
+  | { op: 'setCellFields'; args: { fields: import('@thirdlight/project-model').RetiredObject[] } }
+  | { op: 'setBlockStamp'; args: { stamp: import('@thirdlight/project-model').RetiredObject } }
   | { op: 'deleteBlockStamp'; args: { stampId: string } }
-  | { op: 'setKit'; args: { kit: import('@thirdlight/project-model').KitDef } }
+  | { op: 'setKit'; args: { kit: import('@thirdlight/project-model').RetiredObject } }
   | { op: 'deleteKit'; args: { kitId: string } }
+  | { op: 'setVoxelKit'; args: { kit: import('@thirdlight/project-model').VoxelKit } }
+  | { op: 'setMaterialProfile'; args: { profile: import('@thirdlight/project-model').MaterialProfile } }
+  | { op: 'deleteMaterialProfile'; args: { profileId: string } }
+  | { op: 'deleteVoxelKit'; args: { voxelKitId: string } }
+  | { op: 'setDressing'; args: { dressing: import('@thirdlight/project-model').DressingDef } }
+  | { op: 'deleteDressing'; args: { dressingId: string } }
   | { op: 'setUiDocument'; args: { document: import('@thirdlight/project-model').UiDocument } }
   | { op: 'deleteUiDocument'; args: { uiDocumentId: string } }
   | { op: 'setUiTheme'; args: { theme: import('@thirdlight/project-model').UiTheme } }
@@ -552,75 +513,19 @@ export type ValidatedOpArgs =
   | { op: 'paintInstances'; args: PaintInstancesArgs }
   | { op: 'paintVertices'; args: PaintVerticesArgs }
   | { op: 'colliderFromModel'; args: ColliderFromModelArgs }
-  | { op: 'editTerrain'; args: EditTerrainArgs };
+  | { op: 'editTerrain'; args: { entityId: string } };
 
-/** The argument shapes of the block-layer ops (null: valid). */
+/** The argument shapes of the retired block-layer ops (null: valid): editBlocks is refused, the rest take plain JSON values. */
 function blockArgsError(op: string, args: Record<string, unknown>): CommandError | null {
-  const allowed: Record<string, string[]> = {
-    editBlocks: ['entityId', 'edits'],
-    setBlockType: ['block'],
-    deleteBlockType: ['blockId'],
-    setCellFields: ['fields'],
-    setBlockStamp: ['stamp', 'stampId', 'name', 'entityId', 'box'],
-    deleteBlockStamp: ['stampId'],
-  };
-  const keys = allowed[op]!;
-  for (const k of Object.keys(args)) if (!keys.includes(k)) return fieldUnexpected(`/args/${pointerSegment(k)}`, k, keys.join(', '));
-  const id = (k: string): CommandError | null => {
-    if (args[k] === undefined) return fieldMissing(`/args/${k}`, k);
-    if (typeof args[k] !== 'string' || !ID_RE.test(args[k] as string)) return fieldType(`/args/${k}`, args[k], `string (an id: [a-z0-9][a-z0-9_-]{0,63})`);
-    return null;
-  };
-  const modelErr = (errors: ModelErrorV2[], prefix: string): CommandError | null => {
-    const e = errors[0];
-    if (e === undefined) return null;
-    return { ...fieldValue(`${prefix}${e.path ?? ''}`, e.found, e.expected ?? 'a valid value', e.message), code: e.code === 'field_missing' ? 'field_missing' : e.code === 'field_unexpected' ? 'field_unexpected' : e.code === 'field_type' ? 'field_type' : 'field_value' } as CommandError;
-  };
-  switch (op) {
-    case 'editBlocks': {
-      const r = id('entityId');
-      if (r !== null) return r;
-      if (args['edits'] === undefined) return fieldMissing('/args/edits', 'edits');
-      const shape = blockEditsShapeError(args['edits']);
-      if (shape !== null) return { ...fieldValue(shape.path, undefined, 'a valid block edit', shape.message), code: shape.code } as CommandError;
-      return null;
-    }
-    case 'setBlockType': {
-      if (args['block'] === undefined) return fieldMissing('/args/block', 'block');
-      const errors: ModelErrorV2[] = [];
-      validateBlockType(args['block'], '', errors);
-      return modelErr(errors, '/args/block');
-    }
-    case 'deleteBlockType':
-      return id('blockId');
-    case 'setCellFields': {
-      if (args['fields'] === undefined) return fieldMissing('/args/fields', 'fields');
-      const errors: ModelErrorV2[] = [];
-      validateCellFields(args['fields'], '', errors);
-      return modelErr(errors, '/args/fields');
-    }
-    case 'setBlockStamp': {
-      if (args['stamp'] !== undefined) {
-        for (const k of ['stampId', 'name', 'entityId', 'box']) if (args[k] !== undefined) return fieldUnexpected(`/args/${k}`, k, 'stamp alone (or stampId, name, entityId, box without stamp)');
-        const errors: ModelErrorV2[] = [];
-        validateBlockStamp(args['stamp'], '', errors);
-        return modelErr(errors, '/args/stamp');
-      }
-      for (const k of ['stampId', 'entityId']) {
-        const r = id(k);
-        if (r !== null) return r;
-      }
-      if (typeof args['name'] !== 'string' || args['name'].length < 1 || args['name'].length > 128) return args['name'] === undefined ? fieldMissing('/args/name', 'name') : fieldType('/args/name', args['name'], 'string (1-128 characters)');
-      const box = args['box'];
-      if (box === undefined) return fieldMissing('/args/box', 'box');
-      if (!Array.isArray(box) || box.length !== 6 || !box.every((v) => Number.isSafeInteger(v)) || !((box[3] as number) > (box[0] as number) && (box[4] as number) > (box[1] as number) && (box[5] as number) > (box[2] as number))) return fieldType('/args/box', box, '[x0, y0, z0, x1, y1, z1] integers with max > min');
-      if ((box[3] as number) - (box[0] as number) > BLOCK_LIMITS.stampSize || (box[4] as number) - (box[1] as number) > BLOCK_LIMITS.stampSize || (box[5] as number) - (box[2] as number) > BLOCK_LIMITS.stampSize) return fieldValue('/args/box', box, `at most ${BLOCK_LIMITS.stampSize} cells per axis`, 'a stamp spans at most 64 cells per axis');
-      return null;
-    }
-    case 'deleteBlockStamp':
-      return id('stampId');
-  }
-  return null;
+  if (op === 'editBlocks') return retiredOpRefusal('a block layer edit (editBlocks)');
+  const allowed: Record<string, string> = { setBlockType: 'block', deleteBlockType: 'blockId', setCellFields: 'fields', setBlockStamp: 'stamp', deleteBlockStamp: 'stampId' };
+  const key = allowed[op]!;
+  for (const k of Object.keys(args)) if (k !== key) return k === 'entityId' || k === 'box' ? retiredOpRefusal('a block stamp saved from a layer (setBlockStamp)') : fieldUnexpected(`/args/${pointerSegment(k)}`, k, key);
+  const v = args[key];
+  if (v === undefined) return fieldMissing(`/args/${key}`, key);
+  if (key === 'blockId' || key === 'stampId') return typeof v === 'string' && ID_RE.test(v) ? null : fieldType(`/args/${key}`, v, 'string (an id: [a-z0-9][a-z0-9_-]{0,63})');
+  if (key === 'fields') return Array.isArray(v) && v.every((f) => isPlainObjectStrict(f)) ? null : fieldType('/args/fields', v, 'a list of cell fields (objects)');
+  return isPlainObjectStrict(v) ? null : fieldType(`/args/${key}`, v, 'object');
 }
 
 export type ArgsValidation =
@@ -657,6 +562,18 @@ function validateSceneFieldArgs(op: 'setLighting' | 'setScenePlane', args: Recor
   }
   return { ok: true, validated: { op, args } as ValidatedOpArgs };
 }
+
+/** The kit and profile ops' one argument: its key and, for a set, the record's shape (a delete names an id). */
+const RECORD_OP_ARGS: Readonly<Record<string, readonly [string, string | null]>> = {
+  setKit: ['kit', 'kitId, name, trimMaterial?, presets?, blockTypes?, pieces?'],
+  deleteKit: ['kitId', null],
+  setVoxelKit: ['kit', 'kitFormat, voxelKitId, name, version, materialType, slots, materials?, jitter?, trimLayout?, sheetLayout?, damage?, wallTopFill?, gameData?'],
+  deleteVoxelKit: ['voxelKitId', null],
+  setDressing: ['dressing', 'dressingFormat, dressingId, name, species'],
+  deleteDressing: ['dressingId', null],
+  setMaterialProfile: ['profile', 'profileId, name, density?, friction?, restitution?, flowRate?, gameData?'],
+  deleteMaterialProfile: ['profileId', null],
+};
 
 /**
  * Per-op `args` schema pass: failures are the `field_*`
@@ -741,11 +658,9 @@ export function validateOpArgs(
       if (!r.ok) return r;
       return { ok: true, validated: { op: 'colliderFromModel', args: r.args } };
     }
-    case 'editTerrain': {
-      const r = validateEditTerrainArgs(args);
-      if (!r.ok) return r;
-      return { ok: true, validated: { op: 'editTerrain', args: r.args } };
-    }
+    case 'editTerrain':
+      // Retired heightfield terrain (kept as stored; nothing edits it).
+      return { ok: false, error: retiredOpRefusal('a terrain edit (editTerrain)') };
     case 'importAssets': {
       const r = validateImportAssetsArgs(args);
       if (!r.ok) return r;
@@ -899,13 +814,13 @@ export function validateOpArgs(
       return { ok: true, validated: { op, args } as ValidatedOpArgs };
     }
     case 'setKit':
-    case 'deleteKit': {
-      // setKit {kit}; deleteKit {kitId} (the kit's values are the model's; here the shapes).
-      const key = op === 'setKit' ? 'kit' : 'kitId';
+    case 'deleteKit': case 'setVoxelKit': case 'deleteVoxelKit': case 'setDressing': case 'deleteDressing': case 'setMaterialProfile': case 'deleteMaterialProfile': {
+      // One record set {kit | dressing | profile}, or deleted by its id (the records' values are the model's; here the shapes).
+      const [key, shape] = RECORD_OP_ARGS[op]!, set = shape !== null;
       for (const k of Object.keys(args)) if (k !== key) return { ok: false, error: fieldUnexpected(`/args/${pointerSegment(k)}`, k, key) };
       if (args[key] === undefined) return { ok: false, error: fieldMissing(`/args/${key}`, key) };
-      if (op === 'setKit' ? !isPlainObjectStrict(args[key]) : typeof args[key] !== 'string') {
-        return { ok: false, error: fieldType(`/args/${key}`, args[key], op === 'setKit' ? 'object ({ kitId, name, trimMaterial?, presets?, blockTypes?, pieces? })' : 'string (kitId)') };
+      if (set ? !isPlainObjectStrict(args[key]) : typeof args[key] !== 'string') {
+        return { ok: false, error: fieldType(`/args/${key}`, args[key], set ? `object ({ ${shape} })` : `string (${key})`) };
       }
       return { ok: true, validated: { op, args } as ValidatedOpArgs };
     }
@@ -915,7 +830,7 @@ export function validateOpArgs(
     case 'setCellFields':
     case 'setBlockStamp':
     case 'deleteBlockStamp': {
-      // Block layers (the values are the model's; here the shapes).
+      // Retired block layers (their values are kept as plain JSON; the retired-format check refuses new ones).
       const r = blockArgsError(op, args);
       if (r !== null) return { ok: false, error: r };
       return { ok: true, validated: { op, args } as ValidatedOpArgs };
@@ -1116,4 +1031,53 @@ export function echoField(
 ): { present: true; value: string } | { present: false } {
   if (typeof raw !== 'string') return { present: false };
   return { present: true, value: raw.length > cap ? raw.slice(0, cap) : raw };
+}
+
+/**
+ * A command envelope's `origin` (who sent it), strict: every command that
+ * names one, whichever part of the backend applies it, takes it through here.
+ */
+export function parseOrigin(o: unknown): { ok: true; origin: Origin } | { ok: false; error: CommandError } {
+  if (!isPlainObjectStrict(o)) {
+    return {
+      ok: false,
+      error: invalidRequest('/origin', o, EXPECT.origin, 'origin must be an object { kind, clientId }'),
+    };
+  }
+  for (const key of Object.keys(o)) {
+    if (key !== 'kind' && key !== 'clientId') {
+      return {
+        ok: false,
+        error: invalidRequest(
+          `/origin/${pointerSegment(key)}`,
+          key,
+          'known fields: kind, clientId',
+          'unknown field is not permitted (strict M1 origin)',
+        ),
+      };
+    }
+  }
+  if (typeof o['kind'] !== 'string' || !(ORIGIN_KINDS as readonly string[]).includes(o['kind'])) {
+    return {
+      ok: false,
+      error: invalidRequest(
+        '/origin/kind',
+        o['kind'],
+        'one of: browser, mcp, admin',
+        'origin.kind must be one of browser, mcp, admin',
+      ),
+    };
+  }
+  if (typeof o['clientId'] !== 'string' || !isValidName(o['clientId'])) {
+    return {
+      ok: false,
+      error: invalidRequest(
+        '/origin/clientId',
+        o['clientId'],
+        'string, 1-128 chars, no control characters',
+        'origin.clientId must be 1-128 characters without control characters',
+      ),
+    };
+  }
+  return { ok: true, origin: { kind: o['kind'] as Origin['kind'], clientId: o['clientId'] } };
 }

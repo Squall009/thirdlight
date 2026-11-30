@@ -1,0 +1,86 @@
+/**
+ * The `fogBody` component through the whole scene validator: every field
+ * kept by the canonical form, rebuilt field by field (the fade given its
+ * default), unknown fields and bad values refused by their pointer, the
+ * object kept at the scene's root, out of prefabs and scripts, and the
+ * bodies read back with where they stand.
+ */
+import { describe, expect, it } from 'vitest';
+import { PREFAB_EXCLUDED_COMPONENTS } from './content-prefabs';
+import { DESCRIPTORS } from './descriptors';
+import { canonicalFogBody, FOG_BODY_FADE_DEFAULT_M, sceneFogBodies, type FogBodyComponent } from './fog-body';
+import { validateSceneV4 } from './scene-v3';
+
+const T = { position: [4, 6, -2], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
+const CAMERA = { id: 'cam-main', components: { transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, virtualCamera: { rig: 'fixed' } } };
+const WORLD = { id: 'world-000001', components: { transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, voxelWorld: { world: 'town' } } };
+const scene = (entities: unknown[]) => ({ schemaVersion: 4, sceneId: 'scene-main', revision: 1, entities: [CAMERA, WORLD, ...entities] });
+const FULL: FogBodyComponent = { world: 'town', size: [240, 6, 30], material: 41, density: 9, fade: 2.5 };
+const bank = (c: unknown, extra: Record<string, unknown> = {}) => ({ id: 'fog-000001', components: { transform: T, fogBody: c }, ...extra });
+
+function errorsOf(entities: unknown[]): Array<{ code: string; path: string }> {
+  const r = validateSceneV4(scene(entities));
+  return r.ok ? [] : (r.errors as unknown as Array<{ code: string; path: string }>);
+}
+
+describe('fogBody', () => {
+  it('keeps every field through the scene validator, in canonical order; the fade defaults to 1 m and 0 stays a hard box', () => {
+    const r = validateSceneV4(scene([bank(Object.fromEntries(Object.entries(FULL).reverse()))]));
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    const kept = (r.normalized.entities[2]!.components as { fogBody?: unknown }).fogBody;
+    expect(kept).toEqual(FULL);
+    expect(Object.keys(kept as object)).toEqual(['world', 'size', 'material', 'density', 'fade']);
+    const { fade: _f, ...noFade } = FULL;
+    const d = validateSceneV4(scene([bank(noFade)]));
+    if (!d.ok) throw new Error(JSON.stringify(d.errors));
+    expect((d.normalized.entities[2]!.components as { fogBody: FogBodyComponent }).fogBody.fade).toBe(FOG_BODY_FADE_DEFAULT_M);
+    const hard = validateSceneV4(scene([bank({ ...FULL, fade: 0 })]));
+    if (!hard.ok) throw new Error(JSON.stringify(hard.errors));
+    expect((hard.normalized.entities[2]!.components as { fogBody: FogBodyComponent }).fogBody.fade).toBe(0);
+  });
+
+  it('rebuilds the record field by field: nothing it does not name passes the canonical form', () => {
+    const odd = { ...FULL, size: [1, 2, 3, 4], extra: true } as unknown as FogBodyComponent;
+    const c = canonicalFogBody(odd);
+    expect(Object.keys(c)).toEqual(['world', 'size', 'material', 'density', 'fade']);
+    expect(c.size).toEqual([1, 2, 3]);
+  });
+
+  it('refuses unknown fields and bad values by their pointer, and a body under a parent', () => {
+    const at = (c: unknown) => errorsOf([bank(c)]).map((e) => e.path);
+    const p = '/entities/2/components/fogBody';
+    expect(at({ ...FULL, world: 'Bad World' })).toContain(`${p}/world`);
+    expect(at({ ...FULL, size: [10, 0, 10] })).toContain(`${p}/size`);
+    expect(at({ ...FULL, size: [10, 10] })).toContain(`${p}/size`);
+    expect(at({ ...FULL, size: [10, Number.NaN, 10] })).toContain(`${p}/size`);
+    expect(at({ ...FULL, material: 0 })).toContain(`${p}/material`);
+    expect(at({ ...FULL, density: 0 })).toContain(`${p}/density`);
+    expect(at({ ...FULL, density: 16 })).toContain(`${p}/density`);
+    expect(at({ ...FULL, density: 2.5 })).toContain(`${p}/density`);
+    expect(at({ ...FULL, fade: -1 })).toContain(`${p}/fade`);
+    // Anything G8 does not name is refused: a rotation, a reach, a colour.
+    for (const k of ['rotation', 'reach', 'color', 'level']) expect(at({ ...FULL, [k]: 1 })).toContain(`${p}/${k}`);
+    for (const k of ['world', 'size', 'material', 'density'] as const) {
+      const { [k]: _gone, ...without } = FULL;
+      expect(errorsOf([bank(without)]).find((e) => e.path === `${p}/${k}`)?.code).toBe('field_missing');
+    }
+    const parented = errorsOf([{ id: 'group-000001', components: { transform: T } }, bank(FULL, { parentId: 'group-000001' })]);
+    expect(parented.map((e) => e.path)).toContain('/entities/3/parentId');
+  });
+
+  it('stays out of prefabs and scripts (authoring data)', () => {
+    expect(PREFAB_EXCLUDED_COMPONENTS).toContain('fogBody');
+    const c = DESCRIPTORS.components.find((x) => x.name === 'fogBody')!;
+    expect(c.value.type === 'object' && c.value.fields.some((f) => 'scriptReadable' in f)).toBe(false);
+    expect(c.value.type === 'object' && c.value.fields.map((f) => f.key)).toEqual(['world', 'size', 'material', 'density', 'fade']);
+  });
+
+  it('reads the bodies of the scenes with where they stand, a scene given twice once', () => {
+    const sc = scene([bank(FULL), { id: 'mist-000001', components: { fogBody: { world: 'town', size: [2, 2, 2], material: 42, density: 3 } } }, { id: 'odd-000001', components: { fogBody: { world: 'town', size: [2, 0, 2], material: 42, density: 3 } } }]);
+    const bodies = sceneFogBodies([sc, sc]);
+    expect(bodies.map((b) => [b.entityId, b.at, b.body.fade])).toEqual([
+      ['fog-000001', [4, 6, -2], 2.5],
+      ['mist-000001', null, FOG_BODY_FADE_DEFAULT_M],
+    ]);
+  });
+});

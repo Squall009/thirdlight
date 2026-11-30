@@ -1,34 +1,33 @@
 /**
- * Rule scatter's stored copies drawn — the baked copies of terrains' and
- * block layers' scatter rules (`project-model/scatter.ts`: trees, rocks)
- * through the GPU renderer ground cover and the instance brush draw with
- * (`copies-gpu.ts`; ground cover, made near the camera, is `cover-view.ts`'s).
+ * Rule scatter's stored copies drawn — copies placed by scatter rules
+ * (`project-model/scatter.ts`: trees, rocks; a voxel world's large plants,
+ * `voxel-plants-draw.ts`) through the GPU renderer ground cover and the
+ * instance brush draw with (`copies-gpu.ts`; ground cover, made near the
+ * camera, is `cover-view.ts`'s).
  *
- * The block view and the terrain view hand each source over as they get it
- * (a block layer's chunks carry their scatter as text, a terrain's tiles
- * name a scatter blob, read here), so the editor's Scene view, Play and an
- * export draw the same copies from the same data.
+ * A source's copies arrive made, cell by cell (`setCells`), so the editor's
+ * Scene view, Play and an export draw the same copies from the same data.
  *
  * Copies are drawn per rule in groups of cells {@link SCATTER_GROUP_METRES}
  * wide: one copies set per rule and group, each copy at its own level of
  * detail and thinned by distance on the GPU, blocks of copies culled on the
- * page. A cell that changes (an edit baked again) rebuilds only its group. A
+ * page. A cell that changes rebuilds only its group. A
  * set's arithmetic (its copies put in compact blocks) is made on a worker
  * (`scatter-worker.ts`); the page makes the set's textures and draws from it
  * and puts it in place of the old one, which stays drawn until then, so a
- * re-bake or a streamed group never blinks.
+ * changed cell never blinks.
  *
  * Copies a game's scripts hide or remove are shrunk to nothing in place (the
  * set keeps their slot: only that copy's texels are written); a removed copy
  * is left out when its group's set is next made for another reason (a
- * re-bake, the group streamed in again).
+ * cell of its group changed).
  */
 import * as THREE from 'three';
 
-import { type ScatterCopyChange } from '@thirdlight/runtime';
-import { SCATTER_BLOB_DISTANCE, SCATTER_CHUNK_METERS_DEFAULT, INSTANCE_FLOATS, decodeChunkScatter, instanceDensityOf, resolveStreamingRings, scatterCellBytes, scatterCellOfBlob, squareDistance, storedScatterRules, type BlockChunk, type BlockLayerComponent, type BlockType, type ScatterCell, type ScatterRule, type StreamingRings, type StreamRing, type TerrainComponent } from '@thirdlight/project-model';
+import { frameSliceMs } from '@thirdlight/shared';
+import { SCATTER_BLOB_DISTANCE, SCATTER_CHUNK_METERS_DEFAULT, INSTANCE_FLOATS, instanceDensityOf, scatterCellBytes, type ScatterCell, type ScatterRule } from '@thirdlight/project-model';
 
-import type { MeshWorkerPort } from './block-mesh-pool';
+import type { MeshWorkerPort } from './worker-port';
 import { COVER_FADE_START } from './cover-placement';
 import { buildGpuCopySet, type GpuCopySetHandle, type GpuCopySetOptions } from './copies-gpu';
 import type { CopyChunking } from './copies-prepare';
@@ -41,15 +40,12 @@ import type { LodTuning } from './lod-switch';
 import { STATIC_CASTER_KEY } from './shadow-casters';
 import type { ModelInstance } from './visual';
 import type { WarmDraw } from './program-warmer';
-import { askingRing, eyeMoved, recheckMetres, type PageWorldStream, type StreamCell } from './world-stream';
 import { perfMark } from './perf-marks';
 import { VIEW_OWNER_KEY } from './isolation-view';
 import { SEE_THROUGH_KEY } from './see-through';
 
 /** The width (m) of the squares a rule's copies are drawn together in: a few draws for a landscape, a bounded rebuild per edit. */
 export const SCATTER_GROUP_METRES = 2048;
-/** Main-thread time (ms) a frame may spend making sets (at least one set a frame). */
-export const SCATTER_BUILD_MS = 4;
 
 /** The page query that leaves the scatter out (`?scatter=off`: a diagnostic comparison). */
 export const SCATTER_URL_PARAM = 'scatter';
@@ -61,8 +57,6 @@ export interface ScatterViewDeps {
   template(assetId: string, piece: string | undefined, onReady: () => void): ModelInstance | null;
   /** Dress a built set's meshes with the asset's materials; returns what takes them off again (before the set is dropped). */
   dress?(root: THREE.Object3D, assetId: string): (() => void) | null;
-  /** A blob's bytes by digest (a terrain tile's scatter). */
-  read: ((digest: string) => Promise<ArrayBuffer>) | null;
   /** A drawn group enters or leaves the scene (the render graph lists what it draws). */
   place(root: THREE.Object3D, shown: boolean): void;
   /** Copies that cast into the static shadow map appeared, moved or left. */
@@ -75,19 +69,18 @@ export interface ScatterViewDeps {
   impostors?: Pick<ImpostorStore, 'get' | 'update'>;
   /** Something was built (a frame should be drawn). */
   changed?(): void;
-  /** World streaming (a game page): a streamed terrain's or layer's groups are drawn only within its scatter ring (absent: all). */
-  stream?: PageWorldStream | null;
   /** Build a made set's programs ahead of their first draw, its levels no copy draws at yet too (absent: built when first drawn). */
   warm?(d: WarmDraw): void;
 }
 
-/** What the block and terrain views tell the scatter view (their sources as they get them), and the copies a game's scripts hid, showed or removed. */
-export type ScatterSink = Pick<StoredScatter, 'setBlockLayer' | 'replaceBlockChunks' | 'setTerrain' | 'setOrigin' | 'setHidden' | 'remove' | 'setCopyStates'> & {
-  /** The block types (ground cover reads a block layer's tops by them). */
-  setTypes?(types: readonly BlockType[]): void;
-  /** The splines whose scatter bands terrain ground cover keeps clear of (the stored copies are baked clear of them). */
-  setSplines?(splines: readonly import('./cover-worker').CoverSpline[]): void;
-};
+/** One copy to hide, show or remove: its source, the cell ("x,z") it lies in, its rule and candidate cell. */
+export interface ScatterCopyChange {
+  readonly entityId: string;
+  readonly key: string;
+  readonly rule: string;
+  readonly cell: readonly [number, number];
+  readonly state: 'shown' | 'hidden' | 'removed';
+}
 
 /** What the view holds (diagnostics). */
 export interface StoredScatterDiagnostics {
@@ -118,12 +111,7 @@ export interface StoredScatterDiagnostics {
 }
 
 interface Cell {
-  /** The stored form it was read from (a digest or the chunk's text); null: none. */
-  ref: string | null;
-  /** A streamed source's blob not read because its group is past the scatter ring (read when it comes near). */
-  want: string | null;
   cell: ScatterCell | null;
-  reading: string | null;
   group: string;
 }
 
@@ -178,14 +166,6 @@ interface Source {
   readonly groups: Map<string, Group>;
   /** The world box of a cell key ("x,z"). */
   cellSize: number;
-  /** Its scatter ring when it streams (null: every group drawn), and the groups it holds. */
-  ring: StreamRing | null;
-  readonly held: Set<string>;
-  /** Where its groups were last streamed from (x, z; null: not yet), and whether its cells changed since. */
-  streamAt: number[] | null;
-  streamDirty: boolean;
-  /** Its cells by group, kept until a cell comes or goes (null: to be gathered again). */
-  groupCells: Map<string, Cell[]> | null;
 }
 
 const groupKeyOf = (src: Source, key: string): string => {
@@ -193,12 +173,6 @@ const groupKeyOf = (src: Source, key: string): string => {
   const per = Math.max(1, Math.floor(SCATTER_GROUP_METRES / src.cellSize));
   return `${Math.floor(x / per)},${Math.floor(z / per)}`;
 };
-
-/** A streamed group's scatter before its blobs are read (a few hundred copies' worth). */
-const SCATTER_BLOB_BYTES_GUESS = 64 * 1024;
-
-/** Whether a cell's stored form is a block chunk's text rather than a blob digest (64 hex). */
-const isChunkText = (ref: string): boolean => !/^[0-9a-f]{64}$/.test(ref);
 
 /** A copy's state key within a source: its rule and candidate cell. */
 const stateKey = (rule: string, ix: number, iz: number): string => `${rule}\u0000${ix},${iz}`;
@@ -225,39 +199,20 @@ export class StoredScatter {
 
   constructor(private readonly deps: ScatterViewDeps) {}
 
-  /** A block layer's scatter: its rules and every chunk's stored copies. */
-  setBlockLayer(id: string, component: BlockLayerComponent, origin: readonly number[], chunks: Iterable<BlockChunk>): void {
-    const src = this.source(id, storedScatterRules(component.scatter), origin, 16 * component.cellSize[0]);
+  /**
+   * A source whose copies arrive made (a voxel world's large plants, voxel-plants-draw.ts): its rules, the side of
+   * its square cells (m, keyed "x,z" from the world origin) and the cells that changed, each one's copies by rule
+   * (null: none there). Only the groups holding a changed cell are made again.
+   */
+  setCells(id: string, rules: readonly ScatterRule[], cellSize: number, cells: Iterable<readonly [string, ScatterCell | null]>): void {
+    const src = this.source(id, rules, [0, 0, 0], cellSize);
     if (src === null) return;
-    this.ringOf(src, component.streaming);
-    const seen = new Set<string>();
-    for (const c of chunks) {
-      const key = `${c.cx},${c.cz}`;
-      seen.add(key);
-      this.setText(src, key, c.scatter ?? null);
+    for (const [key, cell] of cells) {
+      const c = this.cellOf(src, key);
+      if (c.cell === cell) continue;
+      c.cell = cell;
+      this.touch(src, c);
     }
-    for (const key of [...src.cells.keys()]) if (!seen.has(key)) this.setText(src, key, null);
-  }
-
-  /** Some chunks of a block layer changed (an edit, the simulation): their stored copies. */
-  replaceBlockChunks(id: string, chunks: readonly { cx: number; cz: number; chunk: BlockChunk | null }[]): void {
-    const src = this.sources.get(id);
-    if (src === undefined) return;
-    for (const c of chunks) this.setText(src, `${c.cx},${c.cz}`, c.chunk?.scatter ?? null);
-  }
-
-  /** A terrain's scatter: its rules and every tile's scatter blob. */
-  setTerrain(id: string, component: TerrainComponent, origin: readonly number[]): void {
-    const src = this.source(id, storedScatterRules(component.scatter), origin, (component.tileSamples - 1) * component.spacing);
-    if (src === null) return;
-    this.ringOf(src, component.streaming);
-    const seen = new Set<string>();
-    for (const t of component.tiles) {
-      const key = `${t.x},${t.z}`;
-      seen.add(key);
-      this.setDigest(src, key, t.scatter ?? null);
-    }
-    for (const key of [...src.cells.keys()]) if (!seen.has(key)) this.setDigest(src, key, null);
   }
 
   setOrigin(id: string, origin: readonly number[]): void {
@@ -286,9 +241,6 @@ export class StoredScatter {
   remove(id: string): void {
     const src = this.sources.get(id);
     if (src === undefined) return;
-    for (const gk of src.held) this.deps.stream?.forget('scatter-group', `${src.id}/${gk}`);
-    src.held.clear();
-    this.deps.stream?.forgetObject(`scatter:${src.id}`);
     for (const g of src.groups.values()) this.dropGroup(g);
     if (this.casts(src)) this.deps.shapeChanged?.();
     this.sources.delete(id);
@@ -377,11 +329,6 @@ export class StoredScatter {
   update(view: CullView | null = null): boolean {
     if (this.disposed) return false;
     const start = performance.now();
-    // Streamed sources: the groups in their scatter ring are read and made, those past it go.
-    if (view !== null && this.deps.stream != null) {
-      for (const src of this.sources.values()) if (src.ring !== null) this.streamGroups(src, view.eye);
-      this.deps.stream.spent(performance.now() - start);
-    }
     // A model's impostor baked (one a frame, before the frame's draw: it draws with the page's renderer).
     let built = this.deps.impostors?.update() ?? false;
     let casts = false;
@@ -397,7 +344,7 @@ export class StoredScatter {
           }
           for (const r of [...g.builds.keys()]) if (!ids.has(r)) g.builds.delete(r);
         }
-        if (g.dirty.size === 0 || (src.ring !== null && !src.held.has(g.key)) || !this.groupReady(src, g.key)) continue;
+        if (g.dirty.size === 0 || !this.groupReady(src)) continue;
         const rules = [...g.dirty];
         g.dirty.clear();
         for (const id of rules) {
@@ -407,9 +354,8 @@ export class StoredScatter {
       }
     }
     // Make what is prepared, oldest first, within the frame's time (at least one set a frame).
-    // A game page's streamed arrivals share their time with the block chunks' (world-stream.ts).
-    const tm = performance.now();
-    const until = Math.min(start + SCATTER_BUILD_MS, tm + (this.deps.stream?.arrivalLeft() ?? Number.POSITIVE_INFINITY));
+    // Main-thread time a frame may spend making sets (at least one set a frame): the arbiter's slice.
+    const until = start + frameSliceMs('scatterBuild');
     while (this.ready.length > 0) {
       if (built && performance.now() > until) break;
       const r = this.ready.shift()!;
@@ -418,7 +364,6 @@ export class StoredScatter {
       casts ||= done;
       built = true;
     }
-    if (built) this.deps.stream?.arrived(performance.now() - tm);
     this.buildMs = performance.now() - start;
     if (built) {
       this.buildMsMax = Math.max(this.buildMsMax, this.buildMs);
@@ -509,7 +454,7 @@ export class StoredScatter {
     let src = this.sources.get(id);
     if (src === undefined && rules.length === 0) return null;
     if (src === undefined) {
-      src = { id, rules, rulesKey: JSON.stringify(rules), origin: [origin[0] ?? 0, origin[1] ?? 0, origin[2] ?? 0], hidden: false, cells: new Map(), groups: new Map(), cellSize, ring: null, held: new Set(), streamAt: null, streamDirty: true, groupCells: null };
+      src = { id, rules, rulesKey: JSON.stringify(rules), origin: [origin[0] ?? 0, origin[1] ?? 0, origin[2] ?? 0], hidden: false, cells: new Map(), groups: new Map(), cellSize };
       this.sources.set(id, src);
       return src;
     }
@@ -527,89 +472,11 @@ export class StoredScatter {
     return src;
   }
 
-  /** A source's scatter ring (a game page's streamed terrain or layer). */
-  private ringOf(src: Source, streaming: StreamingRings | undefined): void {
-    src.ring = this.deps.stream != null ? (resolveStreamingRings(streaming)?.scatter ?? null) : null;
-    // Its cells may have changed (the caller sets them next).
-    src.streamDirty = true;
-  }
-
-  /**
-   * A streamed source's groups for the eye: those in its scatter ring (or
-   * kept within its hysteresis) have their blobs read and their sets made;
-   * the rest are let go (dropped at the resource manager's settle).
-   */
-  private streamGroups(src: Source, eye: ArrayLike<number>): void {
-    if (!src.streamDirty && !eyeMoved(src.streamAt, eye, recheckMetres(src.ring!))) return;
-    src.streamDirty = false;
-    src.streamAt = [eye[0]!, eye[2]!];
-    const stream = this.deps.stream!;
-    const per = Math.max(1, Math.floor(SCATTER_GROUP_METRES / src.cellSize)) * src.cellSize;
-    if (src.groupCells === null) {
-      src.groupCells = new Map();
-      for (const c of src.cells.values()) {
-        let list = src.groupCells.get(c.group);
-        if (list === undefined) src.groupCells.set(c.group, (list = []));
-        list.push(c);
-      }
-    }
-    const groups = src.groupCells;
-    const bytesOf = (list: readonly Cell[]): number => list.reduce((n, c) => n + (c.cell !== null ? scatterCellBytes(c.cell) : c.want !== null ? SCATTER_BLOB_BYTES_GUESS : 0), 0);
-    const cells: StreamCell[] = [];
-    for (const [gk, list] of groups) {
-      const [gx, gz] = gk.split(',').map(Number) as [number, number];
-      const x0 = src.origin[0] + gx * per;
-      const z0 = src.origin[2] + gz * per;
-      cells.push({ key: `${src.id}/${gk}`, d: squareDistance(x0, z0, x0 + per, z0 + per, eye[0]!, eye[2]!), bytes: bytesOf(list), resident: src.held.has(gk) });
-    }
-    const hold = stream.residency('scatter-group', `scatter:${src.id}`, cells, askingRing(src.ring!));
-    for (const [gk, list] of groups) {
-      const k = `${src.id}/${gk}`;
-      if (hold.has(k)) {
-        if (!src.held.has(gk)) {
-          src.held.add(gk);
-          // Its blobs read now (they mark the group to be made as they arrive); a layer's chunks' copies are in already.
-          for (const [key, c] of src.cells) if (c.group === gk && c.want !== null) this.setDigest(src, key, c.want);
-          for (const c of list) if (c.cell !== null) this.touch(src, c);
-        }
-        if (!stream.holds('scatter-group', k)) stream.hold('scatter-group', k, bytesOf(list), () => this.evictGroup(src, gk));
-      } else if (src.held.has(gk) && stream.holds('scatter-group', k)) stream.release('scatter-group', k);
-    }
-  }
-
-  /** A streamed group let go: its sets go, and its blobs' copies (read again when it comes back). */
-  private evictGroup(src: Source, gk: string): void {
-    if (this.disposed || this.sources.get(src.id) !== src || !src.held.delete(gk)) return;
-    src.streamDirty = true;
-    const g = src.groups.get(gk);
-    if (g !== undefined) {
-      const casts = g.sets.some((x) => x.casts);
-      this.dropGroup(g);
-      src.groups.delete(gk);
-      if (casts) this.deps.shapeChanged?.();
-    }
-    for (const c of src.cells.values()) {
-      if (c.group !== gk || c.want !== null) continue;
-      // A blob's copies go (a layer's chunk text stays: the layer holds it anyway).
-      if (c.ref !== null && !isChunkText(c.ref)) {
-        c.want = c.ref;
-        c.ref = null;
-        c.cell = null;
-      } else if (c.reading !== null) {
-        c.want = c.reading;
-        c.reading = null;
-      }
-    }
-    this.deps.changed?.();
-  }
-
   private cellOf(src: Source, key: string): Cell {
     let c = src.cells.get(key);
     if (c === undefined) {
-      c = { ref: null, want: null, cell: null, reading: null, group: groupKeyOf(src, key) };
+      c = { cell: null, group: groupKeyOf(src, key) };
       src.cells.set(key, c);
-      src.groupCells = null;
-      src.streamDirty = true;
     }
     return c;
   }
@@ -635,59 +502,8 @@ export class StoredScatter {
     for (const r of src.rules) this.markDirty(g, r.id);
   }
 
-  private setText(src: Source, key: string, text: string | null): void {
-    const c = this.cellOf(src, key);
-    if (c.ref === text) return;
-    c.ref = text;
-    c.cell = text === null ? null : decodeChunkScatter(text);
-    this.touch(src, c);
-  }
-
-  private setDigest(src: Source, key: string, digest: string | null): void {
-    const c = this.cellOf(src, key);
-    if (src.ring !== null && !src.held.has(c.group)) {
-      // Past the scatter ring: only remembered (read when the camera comes near).
-      c.want = digest;
-      c.ref = null;
-      c.cell = null;
-      c.reading = null;
-      return;
-    }
-    c.want = null;
-    if (c.ref === digest && c.reading === null) return;
-    if (digest === null) {
-      c.ref = null;
-      c.reading = null;
-      c.cell = null;
-      this.touch(src, c);
-      return;
-    }
-    if (c.reading === digest || this.deps.read === null) return;
-    c.reading = digest;
-    this.touch(src, c);
-    void this.deps.read(digest).then(
-      (bytes) => {
-        if (this.disposed || c.reading !== digest) return;
-        c.reading = null;
-        c.ref = digest;
-        try {
-          c.cell = scatterCellOfBlob(new Uint8Array(bytes));
-        } catch (e) {
-          console.warn(`scatter ${digest.slice(0, 12)}…: ${e instanceof Error ? e.message : String(e)}`);
-          c.cell = null;
-        }
-        this.touch(src, c);
-        this.deps.changed?.();
-      },
-      () => {
-        if (c.reading === digest) c.reading = null;
-      },
-    );
-  }
-
-  /** Whether a group can be prepared: its cells read and every rule's model ready. */
-  private groupReady(src: Source, group: string): boolean {
-    for (const c of src.cells.values()) if (c.group === group && c.reading !== null) return false;
+  /** Whether a source's groups can be prepared: every rule's model ready. */
+  private groupReady(src: Source): boolean {
     for (const r of src.rules) if (this.deps.template(r.asset.assetId, r.asset.piece, () => this.modelReady(src)) === null) return false;
     return true;
   }

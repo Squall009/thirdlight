@@ -221,14 +221,6 @@ export function makeProjectRoutes(deps: ProjectRoutesDeps) {
     else sendJson(res, r.status, { ok: false, error: { code: r.code, cls: r.status === 409 ? 'conflict' : 'validation', message: r.message }, ...(r.added !== undefined ? { added: r.added } : {}) });
   };
 
-  /** GET /api/v1/projects/:projectId/kits/:kitId/check[?image=1] — a kit against the trim sheet spec. */
-  const kitCheckRoute = async (req: IncomingMessage, res: ServerResponse, projectId: string, kitId: string, query: Query): Promise<void> => {
-    if (!projectCall(req, res, projectId, 'GET')) return;
-    const r = await checks.kitChecker.check(projectId, decodeURIComponent(kitId), { image: query.get('image') === '1' });
-    if (r.ok) sendJson(res, 200, r);
-    else sendJson(res, 404, { ok: false, error: { code: r.code, cls: 'validation', message: r.message } });
-  };
-
   /**
    * GET /api/v1/projects/:projectId/exports — this project's export directories;
    * GET /api/v1/projects/:projectId/exports/:dir/zip — one export as a stored zip.
@@ -280,5 +272,5 @@ export function makeProjectRoutes(deps: ProjectRoutesDeps) {
     sendJson(res, 200, { ok: true, projectId, total: list.length, problems: list.slice(-50), ...(rows !== null ? { materialProblems: rows.filter((r) => r.problems.length > 0).slice(0, 64) } : {}), ...(missing !== null ? { missingFiles: missing } : {}) });
   };
 
-  return { engineRoute, listProjectsRoute, resolveRoute, templatesRoute, packsRoute, materialsRoute, historyGroupRoute, addPackRoute, kitCheckRoute, exportsRoute, problemsRoute };
+  return { engineRoute, listProjectsRoute, resolveRoute, templatesRoute, packsRoute, materialsRoute, historyGroupRoute, addPackRoute, exportsRoute, problemsRoute };
 }

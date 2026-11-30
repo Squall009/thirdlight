@@ -1,0 +1,226 @@
+/**
+ * A fog body's writer on made worlds, written a chunk at a time as the
+ * backend writes it: the cells inside the box at the density the fade
+ * gives, everything that is not open left as it was, a box wider than 200 m,
+ * a move and a resize, a ground edit inside the box, two bodies over one
+ * cell, a deletion, and a structure's wall over a cell.
+ */
+import { describe, expect, it } from 'vitest';
+import { MATERIAL_AIR, recordValue, SHAPE_FULL, valueMaterial, valueRole, valueShape, VOXEL_ROLE } from '../record';
+import { isGasRole } from '../role-traits';
+import type { CellBox } from '../stroke';
+import { FILL_OUTSIDE, type FillWorld } from '../water/level-fill';
+import { fogBodySpec, fogCellBox, fogChunks, fogChunkWrites, fogDensityAt, fogRegions, type FogBodySpec } from './body';
+
+const M = 0.5;
+const SHIFT = 5;
+const MIST = 50;
+const SMOKE = 51;
+const ROCK = recordValue(7, VOXEL_ROLE.terrain, SHAPE_FULL, 0);
+const WALL = recordValue(8, VOXEL_ROLE.wall, SHAPE_FULL, 0);
+const OPENING = recordValue(8, VOXEL_ROLE.opening, 0, 0);
+const WATER = recordValue(40, VOXEL_ROLE.liquid, SHAPE_FULL, 0);
+const gas = (m: number, d: number): number => recordValue(m, VOXEL_ROLE.gas, d, 0);
+
+/** Ground under row 0 (rock), a hollow of `hollow` cells deep in a square, air over it; cells set by hand on top; outside |x|, |z| ≥ `edge` cells is outside the world. */
+class MadeWorld implements FillWorld {
+  readonly set = new Map<string, number>();
+  stopped = new Set<string>();
+  constructor(private readonly edge = 64, private readonly hollow: CellBox | null = null) {}
+  ground(x: number, y: number, z: number): number {
+    const h = this.hollow;
+    const inHollow = h !== null && x >= h.minX && x <= h.maxX && z >= h.minZ && z <= h.maxZ && y >= h.minY;
+    return y < 0 && !inHollow ? ROCK : 0;
+  }
+  value(x: number, y: number, z: number): number {
+    if (Math.abs(x) >= this.edge || Math.abs(z) >= this.edge) return FILL_OUTSIDE;
+    return this.set.get(`${x},${y},${z}`) ?? this.ground(x, y, z);
+  }
+  stops(x: number, y: number, z: number): boolean {
+    return this.stopped.has(`${x},${y},${z}`);
+  }
+  put(x: number, y: number, z: number, v: number): void {
+    this.set.set(`${x},${y},${z}`, v);
+  }
+  /** A rewrite as the backend makes it: a chunk's writes made before the next chunk is read. Returns the cells written. */
+  run(regions: readonly CellBox[], bodies: readonly FogBodySpec[], gone: readonly FogBodySpec[] = []): number {
+    let n = 0;
+    for (const c of fogChunks(regions, SHIFT)) {
+      const w = fogChunkWrites(c, SHIFT, regions, bodies, gone, this);
+      for (let i = 0; i < w.values.length; i++) this.put(w.cells[3 * i]!, w.cells[3 * i + 1]!, w.cells[3 * i + 2]!, w.values[i]!);
+      n += w.values.length;
+    }
+    return n;
+  }
+  /** Every cell set to a value other than the ground's, as a sorted list. */
+  snapshot(): string[] {
+    return [...this.set].filter(([k, v]) => {
+      const [x, y, z] = k.split(',').map(Number) as [number, number, number];
+      return v !== this.ground(x, y, z);
+    }).map(([k, v]) => `${k}=${v}`).sort();
+  }
+}
+
+/** A body written whole (as a command writes a new one). */
+const make = (w: MadeWorld, b: FogBodySpec, all: readonly FogBodySpec[] = [b]): number => w.run(fogRegions([b], all, []), all);
+
+describe('a fog body', () => {
+  it('fills the open cells of its box over a hollow and open ground, at the density the fade gives, and nothing else', () => {
+    // A 4 x 4 m hollow 2 m deep in the middle of an 8 x 3 x 8 m box standing on the hollow's floor (y = -2 m).
+    const hollow: CellBox = { minX: -4, maxX: 3, minY: -4, maxY: -1, minZ: -4, maxZ: 3 };
+    const w = new MadeWorld(64, hollow);
+    // In the hollow: a wall block, an opening, water, another gas, and thin fog of the body's own gas.
+    w.put(-4, -4, -4, WALL);
+    w.put(-3, -4, -4, OPENING);
+    w.put(-2, -4, -4, WATER);
+    w.put(-1, -4, -4, gas(SMOKE, 4));
+    w.put(0, -4, -4, gas(MIST, 2));
+    const b = fogBodySpec([0, -2, 0], [8, 3, 8], MIST, 10, 1, M);
+    expect(fogCellBox(b)).toEqual({ minX: -8, maxX: 7, minY: -4, maxY: 1, minZ: -8, maxZ: 7 });
+    const before = new Map([...w.set]);
+    make(w, b);
+    for (const [k, v] of before) if (k !== '0,-4,-4') expect(w.set.get(k), k).toBe(v);
+    let filled = 0;
+    for (let x = -10; x <= 9; x++) {
+      for (let z = -10; z <= 9; z++) {
+        for (let y = -6; y <= 3; y++) {
+          const v = w.value(x, y, z);
+          const was = before.get(`${x},${y},${z}`) ?? w.ground(x, y, z);
+          const inside = x >= -8 && x <= 7 && y >= -4 && y <= 1 && z >= -8 && z <= 7;
+          if (!inside || (was !== 0 && valueMaterial(was) !== MIST)) {
+            expect(v, `${x},${y},${z}`).toBe(was);
+            continue;
+          }
+          // The fade: metres from the cell's middle to the nearest side or the top, over 1 m.
+          const d = Math.min((x + 0.5) * M + 4, 4 - (x + 0.5) * M, (z + 0.5) * M + 4, 4 - (z + 0.5) * M, 1 - (y + 0.5) * M);
+          const want = Math.round(10 * Math.min(1, d / 1));
+          if (want === 0) expect(v).toBe(0);
+          else {
+            expect(isGasRole(valueRole(v)) && valueMaterial(v) === MIST, `${x},${y},${z}`).toBe(true);
+            expect(valueShape(v), `${x},${y},${z}`).toBe(want);
+            filled++;
+          }
+        }
+      }
+    }
+    // The hollow's floor in the middle is full: the bottom is not faded.
+    expect(valueShape(w.value(0, -4, 0))).toBe(10);
+    // The top row's cells are thin (a quarter metre under the top), the rim's too.
+    expect(valueShape(w.value(0, 1, 0))).toBe(3);
+    expect(valueShape(w.value(-8, 0, 0))).toBe(3);
+    // The thin fog of its own gas in the hollow is the body's now.
+    expect(valueShape(w.value(0, -4, -4))).toBe(Math.round(10 * Math.min(1, (0.5 * 0.5 + 2) / 1)));
+    // Ground under the open ground round the hollow holds none.
+    expect(w.value(-8, -1, -8)).toBe(ROCK);
+    expect(filled).toBeGreaterThan(16 * 16 * 2);
+    // Written again over itself: nothing changes.
+    expect(make(w, b)).toBe(0);
+  });
+
+  it('is a hard box with no fade', () => {
+    const w = new MadeWorld();
+    const b = fogBodySpec([0, 0, 0], [2, 1, 2], MIST, 7, 0, M);
+    expect(make(w, b)).toBe(4 * 2 * 4);
+    for (let x = -2; x <= 1; x++) for (let z = -2; z <= 1; z++) for (let y = 0; y <= 1; y++) expect(w.value(x, y, z)).toBe(gas(MIST, 7));
+    expect(w.value(2, 0, 0)).toBe(0);
+    expect(w.value(0, 2, 0)).toBe(0);
+  });
+
+  it('writes a box wider than 200 m, a chunk at a time', () => {
+    const w = new MadeWorld(1000);
+    const b = fogBodySpec([3, 0, -7], [240, 2, 210], MIST, 6, 1, M);
+    const cells = make(w, b);
+    // 480 x 420 columns, four rows; the fade thins the rim and the top row.
+    const box = fogCellBox(b)!;
+    expect(box.maxX - box.minX + 1).toBe(480);
+    expect(box.maxZ - box.minZ + 1).toBe(420);
+    expect(fogChunks([box], SHIFT).length).toBe(16 * 14);
+    let want = 0;
+    for (let x = box.minX; x <= box.maxX; x++) for (let z = box.minZ; z <= box.maxZ; z++) for (let y = 0; y <= 3; y++) if (fogDensityAt(b, x, y, z) > 0) want++;
+    expect(cells).toBe(want);
+    expect(cells).toBeGreaterThan(780_000);
+    // Inside: full under the top's fade; the top row a quarter metre under the top; the far rim as the near one.
+    expect(w.value(6, 0, -14)).toBe(gas(MIST, 6));
+    expect(w.value(6, 3, -14)).toBe(gas(MIST, 2));
+    expect(w.value(box.maxX, 0, -14)).toBe(gas(MIST, 2));
+    expect(w.value(box.maxX + 1, 0, -14)).toBe(0);
+  });
+
+  it('moves and resizes: its old cells go, the new are written, another gas stays', () => {
+    const w = new MadeWorld();
+    const a = fogBodySpec([0, 0, 0], [4, 1, 4], MIST, 8, 0, M);
+    make(w, a);
+    w.put(-1, 0, -1, gas(SMOKE, 5));
+    const moved = fogBodySpec([10, 0, 0], [6, 1.5, 2], MIST, 8, 0, M);
+    w.run(fogRegions([a, moved], [moved], []), [moved], [a]);
+    for (let x = -4; x <= 3; x++) for (let z = -4; z <= 3; z++) for (let y = 0; y <= 1; y++) expect(w.value(x, y, z), `${x},${y},${z}`).toBe(x === -1 && y === 0 && z === -1 ? gas(SMOKE, 5) : 0);
+    const nb = fogCellBox(moved)!;
+    for (let x = nb.minX; x <= nb.maxX; x++) for (let z = nb.minZ; z <= nb.maxZ; z++) for (let y = nb.minY; y <= nb.maxY; y++) expect(w.value(x, y, z)).toBe(gas(MIST, 8));
+    expect(nb).toEqual({ minX: 14, maxX: 25, minY: 0, maxY: 2, minZ: -2, maxZ: 1 });
+  });
+
+  it('follows a ground edit at its box: raised ground kept with no gas in it, a pit under its bottom left open', () => {
+    const w = new MadeWorld();
+    const b = fogBodySpec([0, 0, 0], [8, 2, 8], MIST, 12, 1, M);
+    make(w, b);
+    // A dig of a 1 x 1 m pit two cells deep, and ground raised 1 m over the gas beside it (written over the gas).
+    for (const [x, z] of [[0, 0], [0, 1], [1, 0], [1, 1]] as const) for (const y of [-1, -2]) w.put(x, y, z, 0);
+    for (const [x, z] of [[-3, -3], [-3, -2]] as const) for (const y of [0, 1]) w.put(x, y, z, ROCK);
+    const edit: CellBox = { minX: -3, maxX: 1, minY: -2, maxY: 1, minZ: -3, maxZ: 1 };
+    w.run(fogRegions([], [b], [edit]), [b]);
+    expect(fogDensityAt(b, 0, -1, 0)).toBe(-1);
+    // The box stands on y = 0: the pit is under its bottom, so only rows inside the box are filled.
+    for (const [x, z] of [[0, 0], [1, 1]] as const) for (const y of [-1, -2]) expect(w.value(x, y, z)).toBe(0);
+    for (const [x, z] of [[-3, -3], [-3, -2]] as const) for (const y of [0, 1]) expect(w.value(x, y, z)).toBe(ROCK);
+  });
+
+  it('fills a pit dug inside its box', () => {
+    const w = new MadeWorld();
+    const b = fogBodySpec([0, -2, 0], [8, 4, 8], MIST, 12, 1, M);
+    make(w, b);
+    expect(w.value(0, -2, 0)).toBe(ROCK);
+    for (const y of [-1, -2, -3]) w.put(0, y, 0, 0);
+    w.run(fogRegions([], [b], [{ minX: 0, maxX: 0, minY: -3, maxY: -1, minZ: 0, maxZ: 0 }]), [b]);
+    for (const y of [-1, -2, -3]) expect(w.value(0, y, 0)).toBe(gas(MIST, 12));
+  });
+
+  it('two bodies over a cell: the denser wins, never a sum', () => {
+    const w = new MadeWorld();
+    const a = fogBodySpec([0, 0, 0], [4, 1, 4], MIST, 6, 0, M);
+    const b = fogBodySpec([2, 0, 0], [4, 1, 4], SMOKE, 9, 0, M);
+    const c = fogBodySpec([-2, 0, 0], [4, 1, 4], MIST, 3, 0, M);
+    const all = [a, b, c];
+    w.run(fogRegions(all, all, []), all);
+    expect(w.value(1, 0, 0)).toBe(gas(SMOKE, 9));
+    expect(w.value(-1, 0, 0)).toBe(gas(MIST, 6));
+    expect(w.value(-5, 0, 0)).toBe(gas(MIST, 3));
+    expect(w.value(5, 0, 0)).toBe(gas(SMOKE, 9));
+    // The smoke body goes: its cells over the mist take the mist again.
+    w.run(fogRegions([b], [a, c], []), [a, c], [b]);
+    expect(w.value(1, 0, 0)).toBe(gas(MIST, 6));
+    expect(w.value(5, 0, 0)).toBe(0);
+  });
+
+  it('deleted, its gas goes and the world is as before it', () => {
+    const w = new MadeWorld(64, { minX: -2, maxX: 1, minY: -2, maxY: -1, minZ: -2, maxZ: 1 });
+    w.put(3, 0, 3, gas(SMOKE, 4));
+    const first = w.snapshot();
+    const b = fogBodySpec([0, -1, 0], [6, 2, 6], MIST, 9, 1.5, M);
+    make(w, b);
+    expect(w.snapshot()).not.toEqual(first);
+    w.run(fogRegions([b], [], []), [], [b]);
+    expect(w.snapshot()).toEqual(first);
+    expect(valueMaterial(w.value(0, -1, 0))).toBe(MATERIAL_AIR);
+  });
+
+  it('leaves a cell a structure stops, and cells outside the world', () => {
+    const w = new MadeWorld(4);
+    w.stopped.add('0,0,0');
+    const b = fogBodySpec([0, 0, 0], [8, 1, 8], MIST, 5, 0, M);
+    const n = make(w, b);
+    expect(w.value(0, 0, 0)).toBe(0);
+    expect(w.value(1, 0, 0)).toBe(gas(MIST, 5));
+    // 7 x 7 columns inside the world's edge, two rows, less the stopped cell.
+    expect(n).toBe(7 * 7 * 2 - 1);
+  });
+});

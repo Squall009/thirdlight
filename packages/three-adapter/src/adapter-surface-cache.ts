@@ -1,6 +1,6 @@
 /**
  * The adapter's surface cache (`surface-cache-host.ts`): fed from the level
- * views (block layers, terrains, architecture) and the static model objects
+ * views (terrains, architecture) and the static model objects
  * the entities realized, with their rows' distance-field files.
  */
 import * as THREE from 'three';
@@ -51,17 +51,9 @@ export function createAdapterSurfaceCache(d: { opts: SceneAdapterOptions; scene:
   };
   const host = new SurfaceCacheHost(
     {
-      layers: () => level.blockView.drawnLayers().map((l) => ({ id: l.id, origin: l.origin, grid: l.grid, version: l.surfaceVersion, chunks: l.chunks, opaque: l.opaque, ...layersOf(l.id) })),
-      terrains: () => level.terrains.ids().flatMap((id) => {
-        const field = level.terrains.field(id);
-        return field !== null ? [{ id, field, ...layersOf(id) }] : [];
-      }),
-      architecture: () => level.architecture.surfaceObjects().map((a) => ({ ...a, ...layersOf(a.id) })),
       models,
       bricks: (assetId, version) => opts.models?.resolveBricks?.(assetId, version) ?? null,
-      rooms: () => level.archHost.rooms.lighting(),
       modelAlive: (id) => docs.has(id) && entities.staticScopes.has(id),
-      building: () => level.blockView.meshing(),
     },
     DEFAULT_SURFACE_CACHE_MIB * MIB,
   );

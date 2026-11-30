@@ -45,10 +45,10 @@
  *
  * Pure (no three.js, no device).
  */
+import { grownCapacity } from '@thirdlight/shared';
 import { DISTANCE_BRICK_CELLS, surfelFacing, type DistanceBrickSet, type SurfelSet } from '@thirdlight/project-model';
 
-import { SURFACE_CHART_BORDER, SURFACE_CHART_METRES, areaTexels, surfelLevelFor, type AtlasBlock, type SurfaceChart, type TilePacking } from './surface-cache-atlas';
-import { FACE_PLANE_AXES } from './surface-cache-blocks';
+import { FACE_PLANE_AXES, SURFACE_CHART_BORDER, SURFACE_CHART_METRES, areaTexels, surfelLevelFor, type AtlasBlock, type SurfaceChart, type TilePacking } from './surface-cache-atlas';
 import type { SurfaceCache, SurfaceTexel } from './surface-cache';
 import type { SurfaceScene } from './surface-cache-scene';
 import { HIT_WORDS, TRACE_ARCH, TRACE_BLOCKS, TRACE_BRICKS, TRACE_TERRAIN } from './tracer-scene';
@@ -69,10 +69,9 @@ export const RESOLVE_RING = 2;
 export const TEXEL_WORDS = 2;
 const SURFELS_FLAG = 0x80000000;
 
-/** The packed table and the terrains its ring texels name by index. */
+/** The packed table. */
 export interface ResolveTable {
   readonly words: Uint32Array;
-  readonly terrains: readonly string[];
 }
 
 /** A surfel cell's slot in a hash of `cap` slots (the WGSL pass hashes alike, in u32). */
@@ -119,8 +118,7 @@ interface PackedSurfels {
 function packSurfels(w: Words, s: SurfelSet, k: number, uv1: boolean): PackedSurfels {
   const cell = s.spacing * 2 ** k;
   const n = s.levels[k] ?? 0;
-  let cap = 1;
-  while (cap < n * 2) cap *= 2;
+  const cap = grownCapacity(1, n * 2);
   const hash = w.alloc(cap * HASH_WORDS);
   for (let i = 0; i < cap; i += 1) w.setU(hash + i * HASH_WORDS + 3, EMPTY_SLOT);
   for (let i = 0; i < n; i += 1) {
@@ -155,123 +153,16 @@ export function packResolveTable(scene: SurfaceScene, cache: SurfaceCache): Reso
   const input = scene.input;
   const resident = new Map<string, Resident>();
   cache.forEachResident((key, level, blocks, packing, charts) => resident.set(key, { level, blocks, packing, charts }));
-  // Block layers: a column table per layer over its chunk columns.
-  const layers = input.blocks ?? [];
-  const lrec = w.alloc(layers.length * LAYER_R_WORDS);
-  w.setU(0, layers.length);
-  w.setU(1, lrec);
-  layers.forEach((layer, li) => {
-    const g = layer.grid;
-    const at = lrec + li * LAYER_R_WORDS;
-    const cx0 = Math.floor(g.min[0]! / 16);
-    const cz0 = Math.floor(g.min[2]! / 16);
-    const ncx = Math.floor((g.max[0]! - 1) / 16) - cx0 + 1;
-    const ncz = Math.floor((g.max[2]! - 1) / 16) - cz0 + 1;
-    for (let k = 0; k < 3; k += 1) {
-      w.setU(at + k, g.min[k]! | 0);
-      w.setU(at + 3 + k, g.max[k]! - g.min[k]!);
-      w.setF(at + 6 + k, g.cellSize[k]!);
-    }
-    w.setU(at + 9, cx0 | 0);
-    w.setU(at + 10, cz0 | 0);
-    w.setU(at + 11, ncx);
-    w.setU(at + 12, ncz);
-    const cols = w.alloc(ncx * ncz);
-    w.setU(at + 13, cols);
-    for (let cz = cz0; cz < cz0 + ncz; cz += 1) {
-      for (let cx = cx0; cx < cx0 + ncx; cx += 1) {
-        const tile = view.blockTiles.get(`${li}/${cx},${cz}`);
-        if (tile === undefined || cache.levelOf(tile.key) === null) continue;
-        tile.charts();
-        const made = tile.made!;
-        const rec = w.alloc(3);
-        const keys = w.alloc(made.keys.length * 2);
-        for (let i = 0; i < made.keys.length; i += 1) {
-          w.setU(keys + i * 2, made.keys[i]!);
-          w.setU(keys + i * 2 + 1, ((made.chartOf[i]! << 16) | made.offsets[i]!) >>> 0);
-        }
-        w.setU(rec, made.keys.length);
-        w.setU(rec + 1, keys);
-        w.setU(rec + 2, putCharts(w, resident.get(tile.key)));
-        w.setU(cols + (cz - cz0) * ncx + (cx - cx0), rec);
-      }
-    }
-  });
-  // Terrains: the local → world map and the rings resident now.
-  const terrains = input.terrain ?? [];
-  const trec = w.alloc(terrains.length * TERRAIN_R_WORDS);
-  w.setU(2, terrains.length);
-  w.setU(3, trec);
-  const ringKeys = cache.ringTerrains();
-  terrains.forEach((t, ti) => {
-    const at = trec + ti * TERRAIN_R_WORDS;
-    w.setU(at + 11, Math.max(0, ringKeys.indexOf(t.key)));
-    const m = invertAffine(t.trace.worldToLocal);
-    w.setU(at, t.trace.cellsX);
-    w.setU(at + 1, t.trace.cellX0 | 0);
-    w.setU(at + 2, t.trace.cellZ0 | 0);
-    w.setF(at + 3, t.trace.spacing);
-    [m[0]!, m[2]!, m[3]!, m[8]!, m[10]!, m[11]!].forEach((v, k) => w.setF(at + 4 + k, v));
-    const windows = cache.ringsOf(t.key)?.windows() ?? [];
-    w.setU(at + 10, windows.length);
-    windows.forEach((win, k) => {
-      w.setF(at + 12 + k * 4, (win[0] + win[2]) / 2);
-      w.setF(at + 12 + k * 4 + 1, (win[1] + win[3]) / 2);
-      w.setF(at + 12 + k * 4 + 2, (win[2] - win[0]) / 2);
-      w.setF(at + 12 + k * 4 + 3, cache.ringsOf(t.key)!.texelMetres(k));
-    });
-  });
-  // Architecture: per box and triangle its object, the boxes' frames and the triangles' corners; per object its pieces' components and charts.
-  const arch = view.arch;
-  const boxes = arch.reduce((n, o) => n + o.boxes, 0);
-  const tris = arch.reduce((n, o) => n + o.triangles, 0);
-  const arec = w.alloc(arch.length * ARCH_R_WORDS);
-  const boxObj = w.alloc(boxes);
-  const frames = w.alloc(boxes * 12);
-  const triObj = w.alloc(tris);
-  const corners = w.alloc(tris * 9);
-  w.setU(4, arch.length);
-  w.setU(5, arec);
-  w.setU(6, boxes);
-  w.setU(7, boxObj);
-  w.setU(8, frames);
-  w.setU(9, tris);
-  w.setU(10, triObj);
-  w.setU(11, corners);
-  let b0 = 0;
-  let t0 = 0;
-  arch.forEach((o, oi) => {
-    const at = arec + oi * ARCH_R_WORDS;
-    const { pieces, made } = o.tile;
-    w.setU(at, b0);
-    w.setU(at + 1, o.boxes);
-    w.setU(at + 2, t0);
-    w.setU(at + 3, o.triangles);
-    for (let i = 0; i < o.boxes; i += 1) {
-      const b = pieces.boxes[i]!;
-      w.setU(boxObj + b0 + i, oi);
-      invertAffine(worldToLocalOf(b.center, b.rotation, b.half)).forEach((v, k) => w.setF(frames + (b0 + i) * 12 + k, v));
-    }
-    for (let i = 0; i < o.triangles; i += 1) {
-      w.setU(triObj + t0 + i, oi);
-      for (let k = 0; k < 9; k += 1) w.setF(corners + (t0 + i) * 9 + k, pieces.triangles[i * 9 + k]!);
-    }
-    const pof = w.alloc(made.pieceOf.length);
-    made.pieceOf.forEach((c, i) => w.setU(pof + i, c));
-    const comps = w.alloc(made.components.length * COMP_WORDS);
-    made.components.forEach((c, i) => {
-      const ca = comps + i * COMP_WORDS;
-      [...c.origin, ...c.uAxis, ...c.vAxis, c.u0, c.v0].forEach((v, k) => w.setF(ca + k, v));
-      w.setU(ca + 11, c.nu);
-      w.setU(ca + 12, c.nv);
-      w.setU(ca + 13, c.first);
-    });
-    w.setU(at + 4, pof);
-    w.setU(at + 5, comps);
-    w.setU(at + 6, putCharts(w, resident.get(o.tile.key)));
-    b0 += o.boxes;
-    t0 += o.triangles;
-  });
+  // Block layers: no scene kind feeds them any more; the header keeps their count (none) so the table's format is unchanged.
+  w.setU(0, 0);
+  w.setU(1, w.alloc(0));
+  // Terrains: no scene kind feeds them any more (heightfield terrain retired); the count stays so the format is unchanged.
+  w.setU(2, 0);
+  w.setU(3, w.alloc(0));
+  // Architecture: no scene kind feeds it any more (generated architecture retired); its counts and offsets stay so
+  // the table's format is unchanged.
+  for (const k of [4, 6, 9]) w.setU(k, 0);
+  for (const k of [5, 7, 8, 10, 11]) w.setU(k, w.alloc(0));
   // Model pieces: the field's box, the normal map, and the surfels of the level the cache holds them at, hashed by cell and facing.
   const models = view.models;
   const shared = new Map<DistanceBrickSet, Map<number, PackedSurfels>>();
@@ -306,14 +197,13 @@ export function packResolveTable(scene: SurfaceScene, cache: SurfaceCache): Reso
     w.setU(at + 19, sl.pos);
     w.setU(at + 20, sl.uv);
   });
-  return { words: w.done(), terrains: ringKeys };
+  return { words: w.done() };
 }
 
 /** A texel as the resolve pass writes it (two words; [0, 0]: none). */
-export function texelWords(t: SurfaceTexel | null, terrains: readonly string[]): [number, number] {
+export function texelWords(t: SurfaceTexel | null): [number, number] {
   if (t === null) return [0, 0];
-  if ('page' in t) return [((RESOLVE_PAGE << 30) | t.page) >>> 0, (t.x | (t.y << 16)) >>> 0];
-  return [((RESOLVE_RING << 30) | (terrains.indexOf(t.terrain) << 3) | t.ring) >>> 0, (t.x | (t.y << 16)) >>> 0];
+  return [((RESOLVE_PAGE << 30) | t.page) >>> 0, (t.x | (t.y << 16)) >>> 0];
 }
 
 /** An area chart's texel at (u, v) metres, or a surfel chart's texel `index` (two words; [0, 0]: none). */

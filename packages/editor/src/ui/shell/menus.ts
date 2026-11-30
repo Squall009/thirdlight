@@ -19,6 +19,8 @@ import type { EntityEditing } from './useEntityEditing';
 import type { EditorDialogsState } from './useEditorDialogs';
 import type { OcclusionViewState } from '../../viewport/occlusion-view';
 import type { SceneLightingState } from '../../viewport/lighting-view';
+import type { WorldMapModel } from '../map/useWorldMap';
+import type { VoxelViewsModel } from './useVoxelViews';
 import { BOTTOM_TABS, type BottomTab } from './dock-tabs';
 import { resetToolWindows, TOOL_WINDOWS, type ToolWindowId } from '../tools/tool-windows';
 
@@ -45,6 +47,10 @@ export interface EditorMenuInput {
   setOcclusionView: Dispatch<SetStateAction<OcclusionViewState>>;
   /** The Scene view's lighting debug views and pass times (the View menu; the Lighting window's preview shares it). */
   sceneLighting: SceneLightingState;
+  /** The world map (the View menu's Map, M). */
+  worldMap: Pick<WorldMapModel, 'state' | 'toggle'>;
+  /** The Cut-away preview, the previews' pin and the voxel debug views (the View menu's). */
+  voxelViews: VoxelViewsModel;
   setSceneLighting: Dispatch<SetStateAction<SceneLightingState>>;
   workspace: WorkspaceState;
   workspaceDispatch: Dispatch<WorkspaceAction>;
@@ -60,9 +66,8 @@ export interface EditorMenuInput {
   openDecals: () => void;
   /** GameObject → Create prefab from selection. */
   createPrefabFromSelection: () => void;
-  /** GameObject → Block layer (a new layer, selected so its tools show). */
-  createBlockLayer: () => void;
-  createTerrain: () => void;
+  /** GameObject → Structure: the pointer draws the building's rectangle on the voxel world's ground. */
+  createStructure: () => void;
   resync: () => void;
   scene: SceneEditing;
   entity: EntityEditing;
@@ -71,7 +76,7 @@ export interface EditorMenuInput {
 
 export function editorMenus(input: EditorMenuInput): Menu[] {
   const { registry, sceneHeaders, closedScenes, entities, selected, selectedId, selectedComponents, ui, snapping, setSnapping, snapSettings } = input;
-  const { gizmos, setGizmos, effectPreview, setEffectPreview, occlusionView, setOcclusionView, sceneLighting, setSceneLighting, workspace, workspaceDispatch, setCenterTab, setBottomTab, showProject, openProjectSettings, showToolWindow, openDecals, createPrefabFromSelection, createBlockLayer, createTerrain, resync } = input;
+  const { gizmos, setGizmos, effectPreview, setEffectPreview, occlusionView, setOcclusionView, sceneLighting, setSceneLighting, workspace, workspaceDispatch, setCenterTab, setBottomTab, showProject, openProjectSettings, showToolWindow, openDecals, createPrefabFromSelection, createStructure, resync } = input;
   const { clipboardRef, copySelection, createEmpty, createEntityAt, createFolder, createLight, del, duplicate, newBox, paste, redo, undo } = input.scene;
   const { addComponentTo, colliderFromModel3D, editComponent } = input.entity;
   const { setDialog, setExportState, setSnapDraft } = input.dialogs;
@@ -146,7 +151,7 @@ export function editorMenus(input: EditorMenuInput): Menu[] {
         { label: 'Delete', shortcut: 'Del', disabled: noSelection, reason: need, onSelect: () => void del() },
         'separator',
         { label: `Snapping: ${snapping ? 'on' : 'off'}`, onSelect: () => setSnapping((v) => !v) },
-        { label: 'Snapping settings…', onSelect: () => { setSnapDraft({ translateM: String(snapSettings.translateM), rotateDeg: String(snapSettings.rotateDeg), scale: String(snapSettings.scale), cellTops: snapSettings.cellTops }); setDialog('snapping'); } },
+        { label: 'Snapping settings…', onSelect: () => { setSnapDraft({ translateM: String(snapSettings.translateM), rotateDeg: String(snapSettings.rotateDeg), scale: String(snapSettings.scale) }); setDialog('snapping'); } },
       ],
     },
     {
@@ -170,8 +175,7 @@ export function editorMenus(input: EditorMenuInput): Menu[] {
         // The project window lists them: a model is dragged in or placed from its Inspector, a prefab copy placed from its.
         { label: 'Model from asset…', onSelect: () => showProject('t:model') },
         { label: 'Instance set…', onSelect: () => setDialog('instances') },
-        { label: 'Block layer', onSelect: () => createBlockLayer() },
-        { label: 'Terrain', onSelect: () => createTerrain() },
+        { label: 'Structure', onSelect: () => createStructure() },
         { label: 'Prefab copy…', onSelect: () => showProject('t:prefab') },
         'separator',
         { label: 'Create prefab from selection', disabled: noSelection, reason: need, onSelect: () => createPrefabFromSelection() },
@@ -229,6 +233,24 @@ export function editorMenus(input: EditorMenuInput): Menu[] {
     {
       label: 'View',
       items: [
+        // The Scene view's camera over the whole world, its far field and markers (nothing saved).
+        { label: `Map: ${input.worldMap.state.open ? 'on' : 'off'} (M)`, onSelect: () => input.worldMap.toggle() },
+        'separator',
+        // Play's cut-away round the previews' subject (the selection, or the pinned point) in its voxel room; rooms stay dark.
+        { label: `Cut-away preview: ${input.voxelViews.cutAway ? 'on' : 'off'}`, onSelect: () => input.voxelViews.toggleCutAway() },
+        { label: `Pin preview at the cursor: ${input.voxelViews.pinned !== null ? 'on' : 'off'} (P)`, onSelect: () => input.voxelViews.togglePin() },
+        // The voxel worlds' debug views: unlit tints over the near surfaces, never in Play or an export.
+        {
+          label: 'Voxels',
+          items: (
+            [
+              ['regions', 'Regions'],
+              ['walk', 'Walk graph'],
+              ['roles', 'Roles'],
+            ] as const
+          ).map<MenuEntry>(([key, label]) => ({ label: `${label}: ${input.voxelViews.views[key] ? 'on' : 'off'}`, onSelect: () => input.voxelViews.toggleView(key) })),
+        },
+        'separator',
         // As Play culls (the project's setting, the renderer's path); off draws everything in view.
         { label: `Occlusion culling: ${occlusionView.culling ? 'on' : 'off'}`, onSelect: () => setOcclusionView((v) => ({ ...v, culling: !v.culling })) },
         { label: `Show culled draws: ${occlusionView.culled ? 'on' : 'off'}`, disabled: !occlusionView.culling, reason: 'occlusion culling is off', onSelect: () => setOcclusionView((v) => ({ ...v, culled: !v.culled })) },
@@ -239,7 +261,6 @@ export function editorMenus(input: EditorMenuInput): Menu[] {
           [
             ['cache', 'Cache texels'],
             ['probes', 'Light probes'],
-            ['rooms', 'Rooms and portals'],
             ['stale', 'Stale pages'],
             ['clusters', 'Light clusters'],
             ['passes', 'Lighting pass times'],

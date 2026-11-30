@@ -10,7 +10,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { SessionClient } from './client';
-import { OwnCommands, mergeDocumentEdit, mergeListEdit } from './own-commands';
+import { VOXEL_WORLD_OPS } from '@thirdlight/protocol';
+import { OwnCommands, mergeDocumentEdit, mergeListEdit, WORLD_REVISION_OPS } from './own-commands';
 
 describe('OwnCommands', () => {
   it('rebases over our own revisions only', () => {
@@ -131,6 +132,18 @@ describe('SessionClient — own commands made before the previous result arrived
     // No WS event was delivered: the projection advanced from the acks.
     expect(c.projection.revision).toBe(3);
     expect(be.state.box).toEqual({ color: '#ff0000', roughness: 0.2 });
+  });
+
+  it("sends a voxel world's ops (a stroke, a plant override) without the project's revision: the world keeps its own", async () => {
+    for (const op of VOXEL_WORLD_OPS) expect(WORLD_REVISION_OPS.has(op), op).toBe(true);
+    const be = fakeBackend();
+    vi.stubGlobal('fetch', be.fetchStub);
+    const c = makeClient();
+    // The fake refuses a project revision it does not hold: the editor at revision 1 against a project at 5.
+    be.state.revision = 5;
+    void c.command('plantsErase', { world: 'yard', plant: 'woods:0:3,4' }, c.projection.revision).catch(() => undefined);
+    await vi.waitFor(() => expect(be.sent).toHaveLength(1));
+    expect(be.sent[0]).toMatchObject({ op: 'plantsErase', expectedRevision: -1 });
   });
 
   it('a whole-document edit made on the old document keeps the edit made just before it', async () => {

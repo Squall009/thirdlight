@@ -84,8 +84,7 @@ export function physics3DConfigOf(
   const first = players[0];
   // Nothing to simulate or query: no physics. When the game needs a world later (`required`, from every
   // scene) an empty one is made anyway (a later scene's colliders and players are added to it).
-  // A block layer's chunks become colliders at run time, so it needs a world too.
-  if (options.required !== true && first === undefined && statics.length === 0 && !entities.some((e) => (e.components as Record<string, unknown> | undefined)?.['blockLayer'] !== undefined)) return null;
+  if (options.required !== true && first === undefined && statics.length === 0) return null;
   // Without a player the character is a placeholder the port ignores (the default capsule at the origin).
   const placeholder = first ?? { ...character3DOf({ id: '', components: { transform: { position: [0, 0, 0] } } }, settings), offset: { x: 0, y: 0, z: 0 } };
   return {

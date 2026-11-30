@@ -86,7 +86,7 @@ the frame-rate cap the page draws under (`frameRateCap`, null: none).
 It is presentation like `ctx.ui.view()`: not in the digest or a save. The
 project setting **Engine → Stats overlay** (`stats_overlay`: 0 off and no
 key, 1 shown with **F3** hiding it, 2 hidden until F3) draws them top right in Play
-and the export. Play diagnostics carry the same `frameTimes` and the
+and the export; **Shift+F3** adds the frame profiler's view under them ([The frame profiler](profiler.md)). Play diagnostics carry the same `frameTimes` and the
 environment renderer's post passes, quality, samples and fallback
 (`renderer.environment`).
 
@@ -214,11 +214,22 @@ A project lists its own quality levels in **Project
 Settings → Quality → Quality levels** (`environment.qualityLevels`, lowest
 first; *Customize levels* starts from the engine's three); a project that
 lists none has the engine's three, one per [lighting tier](#lighting-tiers):
-low (no bloom, ambient occlusion, depth of field, anti-aliasing or MSAA),
-medium (no ambient occlusion or depth of field; drawn at render scale 0.667,
-a 1080p screen from 1280 × 720, with dynamic resolution — both only where the
-project sets no `render_scale` or `dynamic_resolution` of its own) and high
-(the look as authored, at the project's render scale). *Starting level* is
+low (the integrated-GPU target: no bloom, ambient occlusion or depth of
+field; drawn at render scale 0.667 with dynamic resolution, a 720p screen
+from 853 × 480, anti-aliased as medium is — temporal upscaling where the look
+anti-aliases, else MSAA and FSR 1; capped at 30 frames a second
+(`frameRateCap`); voxel worlds at the tier's smaller rings, far detail and
+budgets; largest shadow map 2048), medium (no ambient occlusion or depth of
+field; drawn at render scale 0.667, a 1080p screen from 1280 × 720, with
+dynamic resolution — for low and medium both only where the project sets no
+`render_scale` or `dynamic_resolution` of its own) and high (the look as
+authored, at the project's render scale). A level's `frameRateCap` (30, 60
+or 120) paces the frames with the game's own cap: the lower one holds, and
+dynamic resolution budgets from it. Low is designed to a memory budget
+(`LOW_MEMORY_BUDGET_MIB`: about 4 GB of an 8 GB minimum-spec machine, page
+heap 1.5 GiB and GPU memory 2.5 GiB), which the voxel headroom and coverage
+benches report against; the other levels have none of their own yet, and none
+of their budgets is below low's. *Starting level* is
 `environment.quality` (absent: the device's level, below). Each level has an
 `id` (what a player's setting and game control name), a `name`, and changes
 only what it sets:
@@ -255,8 +266,8 @@ only what it sets:
   texels a side: the one depth texture every shadowed point, spot and area
   light draws its shadow into, a tile each; the lights largest on screen get
   the larger tiles and a light without room lights unshadowed — a quality
-  budget, never a count of lights; see [Interior lighting best
-  practice](architecture.md#interior-lighting-best-practice-shadow-rules)).
+  budget, never a count of lights; see [the shadow
+  rules](lighting.md#local-light-shadows-shadow-rules)).
   A level has no count of local or shadowed lights: projects that stored
   `localLights` or `shadowedLights` lose them on open ([Migration
   notes](migration.md#light-counts-retired)).
@@ -270,6 +281,12 @@ One table in the engine (`LIGHTING_TIER_SETTINGS`) says what each tier sets:
 | low | 32 MiB | 0 (saved light and probes, the sun's shadow map) | off | off | — | — | 2,048² (12 MiB) |
 | medium | 64 MiB | 1.5 ms | on | medium (screen-space, traced where the screen has no answer, probes on rough surfaces) | the engine's counts | 12 m | 4,096² (48 MiB) |
 | high | 128 MiB | 3 ms | on | high (more steps, more traced rays) | twice | 24 m | 8,192² (192 MiB) |
+
+Voxel worlds are lit by the [voxel light volume](voxel/world.md#light-in-a-voxel-world)
+on WebGPU at every tier; the tier's `voxelLightVolume` settings say how
+(the 0.5 m cells blended within 24 m of the eye on low, 32 m on medium,
+64 m on high, one cell past it; high lists 24 lamps a brick and refines
+twice as long).
 
 The device picks the starting level when neither the player, the game
 (game control, `environment.quality`) nor the page names one: once its

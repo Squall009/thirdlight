@@ -64,30 +64,28 @@ What `step(state, ctx)` and the other callbacks receive. A member's own page sec
 | `ctx.decals?` | property | `BehaviorDecals \| undefined` | [`BehaviorDecals`](script-types-behavior-messages.md#script-type-behavior-decals) | Leave decals on surfaces: bullet holes, footprints, scorch marks (presentation only, never part of the simulation). |
 | `ctx.save?` | property | `BehaviorSave \| undefined` | [`BehaviorSave`](script-types-behavior-messages.md#script-type-behavior-save) | Values kept in the player's save. |
 | `ctx.debug?` | property | `BehaviorDebug \| undefined` | [`BehaviorDebug`](script-types-behavior-messages.md#script-type-behavior-debug) | Project debug commands (run by tools and the in-game console, recorded with the input). |
-| `ctx.grid?` | property | `BehaviorGrid \| undefined` | [`BehaviorGrid`](script-types-behavior-messages.md#script-type-behavior-grid) | The block layers of the loaded scenes — read and write cells and their metadata, pick a cell with a ray, neighbours, named regions, change events, a diff for saves. |
-| `ctx.scatter?` | property | `BehaviorScatter \| undefined` | [`BehaviorScatter`](script-types-behavior-messages.md#script-type-behavior-scatter) | The trees, rocks and other copies the terrains' and block layers' scatter rules placed — find them by place, read them by address, hide, show or remove one (a ray that hits one names it: `PhysicsHit.scatter`). |
 | `ctx.splines?` | property | `BehaviorSplines \| undefined` | [`BehaviorSplines`](script-types-behavior-messages.md#script-type-behavior-splines) | The splines of the loaded scenes — a place and cross-section along one, its length, the nearest place on it. |
-| `ctx.surface?` | property | `BehaviorSurface \| undefined` | [`BehaviorSurface`](script-types-behavior-messages.md#script-type-behavior-surface) | The ground at a point from whichever block layer or terrain is there — height, normal, slope, material layer weights (footsteps, effects, placing things). |
+| `ctx.voxels?` | property | `BehaviorVoxels \| undefined` | [`BehaviorVoxels`](script-types-behavior-messages.md#script-type-behavior-voxels) | The voxel worlds of the loaded scenes — read a voxel at a world position (null where the world is not loaded), set, dig and paint regions (read at once; meshes and colliders follow in one swap), wait for a region to load, and the changes swapped in. |
 | `ctx.spawn?` | method | `(prefabId: string, options: { position: readonly number[]; rotation?: readonly number[] \| undefined; scale?: number \| readonly number[] \| undefined; properties?: Readonly<Record<string, unknown>> \| undefined; }): string \| null` |  | Copy a project prefab into the running game; returns the new root id (or null at an engine limit). |
 | `ctx.destroy?` | method | `(entityId: string): boolean` |  | Remove a spawned entity at the next step boundary. |
 | `ctx.emit` | method | `(intent: BehaviorIntent): boolean` |  | Commit one intent (a transform/pose of an owned entity, or a gameplay intent). |
 | `ctx.log` | method | `(level: BehaviorLogLevel, message: string): void` |  | Write to the play log (`'info' \| 'warn' \| 'error'`). |
 | `ctx.camera?` | property | `BehaviorCamera \| undefined` | [`BehaviorCamera`](script-types-behavior-messages.md#script-type-behavior-camera) | The virtual cameras — activate, priorities, rig values, shake, screen↔world. |
 | `ctx.sockets?` | property | `BehaviorSockets \| undefined` | [`BehaviorSockets`](script-types-behavior-messages.md#script-type-behavior-sockets) | Objects riding on named nodes of other objects' models — attach, detach, node poses. |
-| `ctx.materials?` | property | `BehaviorMaterials \| undefined` | [`BehaviorMaterials`](script-types-behavior-materials.md#script-type-behavior-materials) | Graph-material parameters per object — set a value (number, vector, colour, texture) or write the cells of a data parameter on one object; others wearing the material keep theirs. |
-| `ctx.saves?` | property | `BehaviorSaves \| undefined` | [`BehaviorSaves`](script-types-behavior-materials.md#script-type-behavior-saves) | The project's save document and numbered slots (save, load, delete, the slot list with title/chapter/location/play time/picture) and the project settings document. |
-| `ctx.assets?` | property | `BehaviorAssets \| undefined` | [`BehaviorAssets`](script-types-behavior-materials.md#script-type-behavior-assets) | Load assets by id, address or label and release them: a handle's state says when they are ready (the game never waits for a load); release every handle you load. |
-| `ctx.ui?` | property | `BehaviorUi \| undefined` | [`BehaviorUi`](script-types-behavior-materials.md#script-type-behavior-ui) | The project UI — publish view-model values, show and hide UI documents, read the step's UI events. |
-| `ctx.stats?` | property | `BehaviorStats \| undefined` | [`BehaviorStats`](script-types-behavior-materials.md#script-type-behavior-stats) | How the game runs on this device (read-only): fps, frame, CPU and GPU times (average and worst over the last window; GPU null where not measured), draw calls, triangles, resident texture bytes against the budget, geometry bytes, objects, the quality level. |
-| `ctx.display?` | property | `BehaviorDisplay \| undefined` | [`BehaviorDisplay`](script-types-behavior-materials.md#script-type-behavior-display) | The frame-rate cap: the most frames per second the page draws (30, 60, 120 or none) — read it and set it. |
-| `ctx.lighting?` | property | `BehaviorLighting \| undefined` | [`BehaviorLighting`](script-types-behavior-materials.md#script-type-behavior-lighting) | The lighting on this device: the quality level's lighting tier, whether it runs live, whether it has settled, and `justSettled` in the step after it settled. |
-| `ctx.dialogue?` | property | `BehaviorDialogue \| undefined` | [`BehaviorDialogue`](script-types-behavior-materials.md#script-type-behavior-dialogue) | Conversations — start a dialogue, advance, choose, skip seen lines, auto-advance, dialogue variables, the backlog and the events of lines, choices and signals. |
-| `ctx.modes?` | property | `BehaviorModes \| undefined` | [`BehaviorModes`](script-types-behavior-materials.md#script-type-behavior-modes) | The game modes — the current mode, switching (input maps, camera, UI, ticking groups together), enter/exit events. |
-| `ctx.lifecycle?` | property | `BehaviorLifecycle \| undefined` | [`BehaviorLifecycle`](script-types-behavior-materials.md#script-type-behavior-lifecycle) | The run lifecycle — respawn the character at a spawn, restart the run. |
-| `ctx.timeline?` | property | `BehaviorTimeline \| undefined` | [`BehaviorTimeline`](script-types-behavior-materials.md#script-type-behavior-timeline) | Timelines — play, pause, skip, seek and stop project timelines; their events and markers. |
-| `ctx.environment?` | property | `BehaviorEnvironment \| undefined` | [`BehaviorEnvironment`](script-types-behavior-materials.md#script-type-behavior-environment) | The environment presets — switch or blend sky, fog, lights, exposure and grading at run time. |
-| `ctx.entity?` | method | `(entityId: string \| null): BehaviorEntityHandle \| null` | [`BehaviorEntityHandle`](script-types-behavior-materials.md#script-type-behavior-entity-handle) | One loaded object by id (an object property's value, a spawned copy's id, `ctx.entityId`) — read any component (`get`: the step-start state of its script-readable fields) and write the fields marked writable (`set`: applied at the end of the step). |
-| `ctx.shell?` | property | `BehaviorShell \| undefined` | [`BehaviorShell`](script-types-behavior-materials.md#script-type-behavior-shell) | Deprecated: the game shell's scene list — move to the next entry (the shell's nextScene action). |
+| `ctx.materials?` | property | `BehaviorMaterials \| undefined` | [`BehaviorMaterials`](script-types-behavior-messages.md#script-type-behavior-materials) | Graph-material parameters per object — set a value (number, vector, colour, texture) or write the cells of a data parameter on one object; others wearing the material keep theirs. |
+| `ctx.saves?` | property | `BehaviorSaves \| undefined` | [`BehaviorSaves`](script-types-behavior-messages.md#script-type-behavior-saves) | The project's save document and numbered slots (save, load, delete, the slot list with title/chapter/location/play time/picture) and the project settings document. |
+| `ctx.assets?` | property | `BehaviorAssets \| undefined` | [`BehaviorAssets`](script-types-behavior-messages.md#script-type-behavior-assets) | Load assets by id, address or label and release them: a handle's state says when they are ready (the game never waits for a load); release every handle you load. |
+| `ctx.ui?` | property | `BehaviorUi \| undefined` | [`BehaviorUi`](script-types-behavior-messages.md#script-type-behavior-ui) | The project UI — publish view-model values, show and hide UI documents, read the step's UI events. |
+| `ctx.stats?` | property | `BehaviorStats \| undefined` | [`BehaviorStats`](script-types-behavior-messages.md#script-type-behavior-stats) | How the game runs on this device (read-only): fps, frame, CPU and GPU times (average and worst over the last window; GPU null where not measured), draw calls, triangles, resident texture bytes against the budget, geometry bytes, objects, the quality level. |
+| `ctx.display?` | property | `BehaviorDisplay \| undefined` | [`BehaviorDisplay`](script-types-behavior-messages.md#script-type-behavior-display) | The frame-rate cap: the most frames per second the page draws (30, 60, 120 or none) — read it and set it. |
+| `ctx.lighting?` | property | `BehaviorLighting \| undefined` | [`BehaviorLighting`](script-types-behavior-messages.md#script-type-behavior-lighting) | The lighting on this device: the quality level's lighting tier, whether it runs live, whether it has settled, and `justSettled` in the step after it settled. |
+| `ctx.dialogue?` | property | `BehaviorDialogue \| undefined` | [`BehaviorDialogue`](script-types-behavior-dialogue.md#script-type-behavior-dialogue) | Conversations — start a dialogue, advance, choose, skip seen lines, auto-advance, dialogue variables, the backlog and the events of lines, choices and signals. |
+| `ctx.modes?` | property | `BehaviorModes \| undefined` | [`BehaviorModes`](script-types-behavior-dialogue.md#script-type-behavior-modes) | The game modes — the current mode, switching (input maps, camera, UI, ticking groups together), enter/exit events. |
+| `ctx.lifecycle?` | property | `BehaviorLifecycle \| undefined` | [`BehaviorLifecycle`](script-types-behavior-dialogue.md#script-type-behavior-lifecycle) | The run lifecycle — respawn the character at a spawn, restart the run. |
+| `ctx.timeline?` | property | `BehaviorTimeline \| undefined` | [`BehaviorTimeline`](script-types-behavior-dialogue.md#script-type-behavior-timeline) | Timelines — play, pause, skip, seek and stop project timelines; their events and markers. |
+| `ctx.environment?` | property | `BehaviorEnvironment \| undefined` | [`BehaviorEnvironment`](script-types-behavior-dialogue.md#script-type-behavior-environment) | The environment presets — switch or blend sky, fog, lights, exposure and grading at run time. |
+| `ctx.entity?` | method | `(entityId: string \| null): BehaviorEntityHandle \| null` | [`BehaviorEntityHandle`](script-types-behavior-dialogue.md#script-type-behavior-entity-handle) | One loaded object by id (an object property's value, a spawned copy's id, `ctx.entityId`) — read any component (`get`: the step-start state of its script-readable fields) and write the fields marked writable (`set`: applied at the end of the step). |
+| `ctx.shell?` | property | `BehaviorShell \| undefined` | [`BehaviorShell`](script-types-behavior-dialogue.md#script-type-behavior-shell) | Deprecated: the game shell's scene list — move to the next entry (the shell's nextScene action). |
 
 <a id="ctx-docs"></a>
 ## Context members in full
@@ -157,16 +155,12 @@ those its object properties name).
 
 <a id="ctx-debug"></a>**`ctx.debug`** — Project debug commands (run by tools and the in-game console, recorded with the input).
 
-<a id="ctx-grid"></a>**`ctx.grid`** — The block layers of the loaded scenes — read and write cells and their
-metadata, pick a cell with a ray, neighbours, named regions, change events, a diff for saves.
-
-<a id="ctx-scatter"></a>**`ctx.scatter`** — The trees, rocks and other copies the terrains' and block layers' scatter
-rules placed — find them by place, read them by address, hide, show or
-remove one (a ray that hits one names it: `PhysicsHit.scatter`).
-
 <a id="ctx-splines"></a>**`ctx.splines`** — The splines of the loaded scenes — a place and cross-section along one, its length, the nearest place on it.
 
-<a id="ctx-surface"></a>**`ctx.surface`** — The ground at a point from whichever block layer or terrain is there — height, normal, slope, material layer weights (footsteps, effects, placing things).
+<a id="ctx-voxels"></a>**`ctx.voxels`** — The voxel worlds of the loaded scenes — read a voxel at a world position (null where the world is not loaded), set, dig and paint
+regions (read at once; meshes and colliders follow in one swap), wait for a region to load, and the changes swapped in.
+Always there in Play and in an exported game, also without voxel worlds (reads then give null and edits are
+refused); optional, like `grid` and `surface`, because contexts made outside the runtime (tools, tests) may leave it out.
 
 <a id="ctx-spawn"></a>**`ctx.spawn`** — Copy a project prefab into the running game; returns the new root id (or null at an engine limit).
 
@@ -229,7 +223,7 @@ marked writable (`set`: applied at the end of the step). Null for no id or an ob
 |---|---|---|---|---|
 | `behaviorId` | property | `string` |  |  |
 | `sourceDigest` | property | `string` |  |  |
-| `declaration` | property | `PropertyDeclaration` | [`PropertyDeclaration`](script-types-behavior-materials.md#script-type-property-declaration) |  |
+| `declaration` | property | `PropertyDeclaration` | [`PropertyDeclaration`](script-types-behavior-dialogue.md#script-type-property-declaration) |  |
 | `enginePins` | property | `readonly BehaviorEnginePin[]` |  |  |
 
 <a id="script-behavior-instance-info"></a>

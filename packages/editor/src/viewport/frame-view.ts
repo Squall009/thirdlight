@@ -20,8 +20,6 @@
  * Pure maths: vitest checks it without a renderer.
  */
 
-import type { TerrainStamp } from '@thirdlight/project-model';
-
 type V3 = readonly [number, number, number];
 
 /** The shallowest a framing view looks down (degrees below the horizon): lower would see walls edge-on, or a building's floor through its open top from inside. */
@@ -147,34 +145,17 @@ export function insideBox(p: V3, box: { readonly min: V3; readonly max: V3 }, ma
   return [0, 1, 2].every((i) => p[i]! >= box.min[i]! - margin && p[i]! <= box.max[i]! + margin);
 }
 
-/** A box to frame in world metres; `ground`: a terrain whose ground under the box's centre its heights are measured from. */
+/** A box to frame in world metres. */
 export interface FrameBox {
   readonly min: readonly number[];
   readonly max: readonly number[];
-  readonly ground?: string;
 }
 
-/** The box around every box given (null: none); the ground stays only when all measure from the same one. */
+/** The box around every box given (null: none). */
 export function unionBoxes(boxes: readonly (FrameBox | null)[]): FrameBox | null {
   const some = boxes.filter((b): b is FrameBox => b !== null);
   if (some.length === 0) return null;
   const min = [0, 1, 2].map((i) => Math.min(...some.map((b) => b.min[i]!)));
   const max = [0, 1, 2].map((i) => Math.max(...some.map((b) => b.max[i]!)));
-  const ground = some[0]!.ground;
-  return { min, max, ...(ground !== undefined && some.every((b) => b.ground === ground) ? { ground } : {}) };
-}
-
-/**
- * A terrain stamp's box in world metres: its square turned on the ground, as
- * high as it raises or digs — from its own height where it names one (max,
- * min with a `y`), else down (or up, a dig) from the ground under its
- * centre, which the stamp's full height has already raised (or lowered).
- */
-export function stampFrameBox(stamp: TerrainStamp, terrainId: string): FrameBox {
-  const turn = ((stamp.rotation ?? 0) * Math.PI) / 180;
-  const half = (stamp.size / 2) * (Math.abs(Math.cos(turn)) + Math.abs(Math.sin(turn)));
-  const [x, z] = stamp.at;
-  const own = stamp.mode !== undefined && stamp.mode !== 'add' && stamp.y !== undefined;
-  const [lo, hi] = own ? [stamp.y! + Math.min(0, stamp.height), stamp.y! + Math.max(0, stamp.height)] : [Math.min(0, -stamp.height), Math.max(0, -stamp.height)];
-  return { min: [x - half, lo, z - half], max: [x + half, hi, z + half], ...(own ? {} : { ground: terrainId }) };
+  return { min, max };
 }

@@ -15,7 +15,7 @@
  * Browser-only (React).
  */
 import { useEffect, useState, type DragEvent, type JSX, type ReactNode } from 'react';
-import { SURFACE_RULE_BLOCK_LAYERS, TERRAIN_LAYER_MAX, type SurfaceRule } from '@thirdlight/runtime';
+import { SURFACE_RULE_BLOCK_LAYERS, MATERIAL_LAYER_MAX, type SurfaceRule } from '@thirdlight/runtime';
 
 import { surfaceRuleSummary, surfaceRuleTitle } from '../../session/rule-text';
 import { SliderField } from '../brush/SliderField';
@@ -60,7 +60,7 @@ export function moved<T>(list: readonly T[], from: number, to: number): T[] {
 
 export function MaterialRuleCards(p: MaterialRuleCardsProps): JSX.Element {
   const [over, setOver] = useState<number | null>(null);
-  const layerMax = p.blocks ? SURFACE_RULE_BLOCK_LAYERS - 1 : TERRAIN_LAYER_MAX;
+  const layerMax = p.blocks ? SURFACE_RULE_BLOCK_LAYERS - 1 : MATERIAL_LAYER_MAX;
   const update = (i: number, patch: (r: SurfaceRule) => SurfaceRule): void => p.onChange(p.rules.map((r, k) => (k === i ? patch(structuredClone(r)) : r)));
   const set = (i: number) => (key: string, v: unknown): void =>
     update(i, (r) => {

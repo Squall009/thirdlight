@@ -37,13 +37,17 @@ and moves on; unanswered defaults count as approved (owner, 2026-10-26; `docs/de
 4. **The runtime never imports editor code**, exports run without the
    editor, determinism and replays hold (a data default equal to the old
    constant keeps every recorded replay valid).
-5. **Renderer target: WebGPU, with a WebGL2 fallback** (owner decision).
-   Shading is authored once (three.js TSL/node materials) and runs on both.
+5. **Renderer target: WebGPU** (owner decisions 2026-11-10, 2026-11-25).
+   Shading is authored once (three.js TSL/node materials). Rendering work is
+   designed, built, tested and measured on WebGPU; WebGL 2 is no longer
+   checked or kept working.
 6. **Observed, not claimed.** Visual/audio results are "owner look pending"
    unless observed in pixels by a test.
-7. **Performance first, with soft targets** (owner, 2026-10-03). Every
-   item is designed for 60 fps at 1080p on an integrated GPU and measured
-   there. A phase's performance targets guide the design; a missed target is
+7. **Performance first, with soft targets** (owner, 2026-10-03; targets
+   2026-11-10). The floor GPU (Intel Iris Xe) runs the low tier at 720p with
+   upscaling, capped at 30 Hz; streaming keeps a world around a camera at
+   150 m/s, coverage first. Every item is measured at the display's cap,
+   never uncapped. A phase's performance targets guide the design; a missed target is
    recorded with its cause and a follow-up, never a reason to throw away
    working progress.
 
@@ -88,16 +92,180 @@ and moves on; unanswered defaults count as approved (owner, 2026-10-26; `docs/de
 | 44 | `docs/plan-phase-44.md` | Consolidation (owner, 2026-10-26): the global audit's findings G1–G22 (`docs/audit-2026-10-26-global.md`), helpers with one home and a redefinition check, caps lifted, splits, a docs reset; no new features |
 | 44b | (owner draft) | Camera (owner, 2026-10-28): occlusion modes chosen per camera, adaptive exposure, the bloom fix |
 | 45–49 | `docs/plan-phase-45.md` | Voxel world (owner, 2026-10-28): one 0.5 m voxel world replaces block layers, terrain and generated architecture; formats first (45), then core (46a–d), structures and tools (47a–c), migration and merge (48a–c), water (49); the Iris Xe is the floor tier |
+| 46f | `docs/plan-phase-46f.md` | Shared foundations (owner, 2026-11-12), before 46e: a frame profiler with one budget table and frame arbiter, the interaction field on a camera-following window helper, trees and ground cover in the culled-instance table, one undo for scene and voxels, the cheap merges of `docs/research/duplication-audit.md` |
 
-Future, not planned yet:
-- **Water** (phase 49, after the voxel merge): ordinary voxels with a `liquid` role, rivers, lakes and waterfalls
-  (`docs/plan-phase-45.md` §8).
-- **A performance phase after 49** over the whole voxel world, from the numbers every phase recorded (owner,
-  2026-10-28); it also revisits occlusion culling on WebGPU (D282, D286). The Iris Xe is the floor tier: 720p at
-  60 Hz the goal, 30 Hz acceptable during 45–49.
+The voxel programme's order from 46d-c on (owner, 2026-11-12; it replaces `docs/plan-phase-45.md` §4's order;
+what each sits on: `docs/architecture/voxel-engine.md` §6):
+
+1. **46f Shared foundations** (`docs/plan-phase-46f.md`).
+2. **46e Lighting**: opens with one occupancy grid walk and open-region labelling; the surface cache against a
+   voxel light volume decided with the profiler; rooms as a derived "enclosed open region" for light, cut-away
+   and audio; connectivity culling only if it measures better than the depth pyramid; the walk graph on a
+   generic A* core.
+3. **47a Structures**: regenerated structures (a definition → voxels + overrides) for buildings and for road,
+   path and river splines; **water bodies** as definitions (seed, level, liquid material) whose liquid voxels
+   are regenerated when the ground in their reach is edited, in the editor only, bounded and flagged when
+   breached, with a plain liquid look; the regenerate step is what a later run-time settle calls.
+4. **47b World edit mode** (`docs/plan-phase-47b.md`): one mode on the brush kit in the Scene view; fields derived from voxels; the
+   height-based fill for water and fog; the fog role and fog painting with a plain look; material dressing,
+   scatter rules and vegetation rules as one item.
+5. **47p Props in the world** (owner, 2026-11-26; plan `docs/plan-phase-47p.md`, approved 2026-11-29; props in a structure grid stamped into its lattice): a `prop` role as one more
+   row of the role traits table; stamps voxelized from models at import; a prop's voxels as a generated overlay
+   over the base world (composed where the editor reads chunks, flattened at export, never authored voxels);
+   rule-placed large plants (the dressing's large class) and hand-placed large static objects stamped alike; the
+   near mesher skips prop cells and the object's own model is drawn, while light, paths and collision read the
+   cells and the far bake includes them, so forests and rocks show in the far bricks. Collision from the voxels,
+   rough, for now. No fade between model and brick: a known limitation until the rings phase.
+   **Owner, 2026-11-27: the dressing's classes differ by where they are placed.** Cover is run-time placement only
+   and never writes voxels (it receives light, force and wind and contributes to none; optional shadow casting, off
+   by default). The large class stays in the same dressing asset and is placed by its rules in the editor, at edit
+   time, each plant stamped as a hand-placed prop is. A turned prop is stamped by sampling its import-time stamp
+   into the world's cells (accepted: a cell off at the edges; thin parts need a rule). Rule-placed large plants
+   are a generated set with overrides (as structures are), never scene objects; stamping honours each plant's
+   own scale (the dressing's scale range), which the plan proves on small scales and thin trunks.
+   Its plan opens with what 47b's review found the role traits table still lacks for this row (plan-47b §8, the
+   review's note 12): light stop, walkers and collision carried apart from "drawn as a body" in the level-0
+   derive, a mip kind for "not drawn near, kept far", and whether a prop's cells close the sky for dressing rules.
+6. **47c**: the world map as the far field seen from above; MCP; manual (plan `docs/plan-phase-47c.md`, approved 2026-11-29).
+7. **48**: retirement of block layers, heightfield terrain and generated architecture, and the merge to main. **No
+   converters or migration helper** (owner, 2026-11-30): a project holding the removed systems opens with each removed
+   component reported and its data left untouched, and is broken until it is rebuilt in the voxel workflow in its own
+   repo (plan `docs/plan-phase-48.md`, approved 2026-11-30 as written); voxel splines stay on today's writer (their move onto 47p's
+   overlay is noted for after the merge: plan-48 §10 q1). The owner's demo project (real art, the stress scene) comes in
+   after the merge, built on the merged version.
+8. **49 Water**: the liquid derive, surface shader, flow, falls, queries and buoyancy; far-node side channels.
+9. **50 Vegetation rendering**: LODs; impostors only if 47p's bricks do not carry the middle distance (decided
+   from pictures of the demo scene).
+10. **51 Fog**: lit fog in the fog node, the slab march, the interactive ground fog on the interaction field;
+    painted fog seen at distance (the far channel of 49); froxels last.
+11. **Draw rings and LODs** (owner, 2026-11-26): the ring radii, LOD stages and smooth fades between model,
+    mesh ring and brick for terrain, props and plants; ground cover past the detail ring; tuned on the demo
+    scene's real assets.
+12. **Post-stack performance**, then the performance pass over the whole voxel world from the numbers every
+    phase recorded (it also revisits occlusion culling on WebGPU: D282, D286), starting from the measured
+    list in `docs/perf-recommendations.md`.
+
+**The order sticks through 48 and the merge to main, which is the priority; nothing is inserted before it**
+(owner, 2026-11-26). Noted for after the merge (add a line here, do not start it):
+- **Large stamps as a world feature** (owner, 2026-11-29): place a coarse geometry (a box, a span, a tower's shape) with a
+  voxel material in the world and the backend builds the voxels under it, an easy way to lay towers, bridges, cliffs
+  and the like; it is also where the model stamp's size cap is revisited (47p.3: at most 2²⁴ cells of 0.125 m, about a
+  32 m cube, so a larger model is not stamped today).
+- **Edit-time costs of props and plants** (owner, 2026-11-29: after the merge, kept here so no session loses them):
+  D860 (a large species added to a widely used material makes nearly every plant tile again inside the command:
+  minutes on the 8 km town; background making must keep the one undo step); every step in a project with plants reads
+  every tile list and places every plant for the overlay's diff, and a first growth of a 1 km² forest takes about
+  5.2 s of the writer in one step (47p.6); every command in a project holding a stamped object goes through the
+  structures' path, its scenes read before and after (D797's cost, 47p.4); a material or dressing change still remakes
+  every tile where a changed material lies (47p.8's D857 fix: 12 s for a first change on the town); the overlay is
+  written only as a step's difference and nothing rebuilds it whole (D858).
+- From 47p.6: a step in a project whose worlds grow plants reads every tile list and places every plant for the overlay's diff (a cache by the files' stamps and placements kept between steps); a first growth of a 1 km² forest stamps 3,195 plants in one step (5.2 s of the writer); every tile is made again on any change of the large table, not only the tiles of the material changed; a structure grid's hand edit and a prop in a grid make no tile again or keep no plant off; a list removed by hand comes back only with its tile's next generation; plants stand upright (a species' `align` unread); two dressings' species at one place in their lists share candidates (as cover's do); `plantsAdd` checks no dressing or species exists.
+- From 47p.5: a stamped object's model cut is by the camera's distance across the ground against the world's level-0 ring, while the levels are chosen a chunk at a time round the focus: near the edge both or neither can show for a chunk's width (the rings phase owns the hand-over); a model's first stamp materials can take an id a world's cells hold with no record (D855); code-made test models put specks on kit edges in the cover run (D856); Play's diagnostics answer outgrows its 16 KiB bound once a scene holds a few more models, and its trim drops the voxel world's row first (the bench now asks the runtime section alone); a build's content closure carries a model row's settings field by field (it dropped `voxelStamp`, and drops `occluder`).
+- From 47p.4: a project holding a stamped object sends every command through the structures' path (its scenes read before and after, as D797); a save made in Play in the editor is made against composed chunks, its entries' hashes not yet checked against an export's flattened files; a files check, a folder import and other paths that run commands themselves are followed for a model's re-import only (from the feed's `publishAsset` change, after the answer); an export's flattened regions are written into the project's `cache/voxel-flat/` each time.
+- From 47p.3: a model's stamp holds at most 2²⁴ cells of 0.125 m (about a 32 m cube): a larger model is not stamped and the import log says so (a sparse or coarser stamp for cliffs and large rocks); `tools/gate.sh check --failed` cannot rerun a boot check that failed at load ("No tests found"); the voxel package's import cycle makes its index's export order matter (`structure-stamp.ts` reads `prop-coverage.ts`'s constant at load); leaf textures in KTX2 or WebP through the stamp's alpha (only PNG tested).
+- From 47p.2: a stroke may still write role `prop` into the base world (a command-level refusal would keep prop cells generated only); D854 closed as the expected render (owner, 2026-11-29).
+- A general unification of structure grids, props and splines into one authoring workflow (they already share
+  "a definition generates voxels, hand edits are overrides"; storage differs because a turned building keeps its
+  own lattice).
+- **Lighting revisited as a whole** (owner, 2026-11-27): after it has been used in a real scene and seen in motion.
+  Until then the lighting pictures are a baseline, not a defect list: specks (D808's kind, the one fault the owner
+  sees in many shots), blotchy indirect light, dark rooms, the cave's slow settle (D852) and the rest wait here.
+- **Wall-top fill becomes how roofs work** (owner, 2026-11-27; closes D829): the kit's `wallTopFill` option and
+  47a's per-building override are removed from the kit format, the record, the editor and the docs, and the roof
+  mesher keeps one path: a roof's slab always closes down onto the wall under it, for every roof material, in a
+  kit or not. No stepped-top variant remains.
+- From 47b (2026-11-26), not built: the level-0 derive carries light stop, walkers and collision apart from "drawn
+  as a body", so a role can differ per column (47p's plan needs it for the `prop` row); the role check also scans
+  `tools/voxel-bench`;
+  why Play in the editor takes about 95 s to settle on the town (D835); a script that declares more than 32 debug
+  commands gets an error, not a log line.
+- From 47b.2: the reference generator keeps a page's name when it splits one by size (a rename broke 13 manual
+  links); a stroke's material use is checked against the role it writes, liquid and gas alike; `ALL_DERIVED_PARTS`
+  named for what it is (what a derive builds), and the flags beside the part bits allocated in one place.
+- From 47b.3: a strength for the smooth and flatten brushes; a smooth in three dimensions for overhangs and cave
+  walls; a flood wider than one stroke's work bound (about 60 m of reach); flood, smooth and flatten on
+  `ctx.voxels`; a nesting bound in the strict JSON parser (D836).
+- From 47b.4: the surface fields' two distances as a walk along the ground rather than a cone over one row a
+  column; a values-only read of the chunk the derive already holds (about half the fields job's time is reading
+  chunks); far fields for more than one node column at a time (the rings phase); sky as a share rather than yes/no.
+- From 47b.5: the ground changing while a brush is dragged (joined undo steps or a local preview: today one
+  command at the release); a wetness-only paint and a noise mask on the command (each a command field); a brush
+  cursor that follows the ground's height; a menu or toolbar entry for the world mode.
+- From 47b.6: the brush mode that writes a gas into open cells at a density and erases gas only now exists
+  (47b.12: `gas` and `degas`, G7; D838 fixed), and so does a fog body that follows ground edits (47b.13, G8);
+  a preview of what a fill would cover before the release;
+  a starter voxel material set a kit can carry (voxel ids given when the kit is added).
+- From 47b.7: a far side for free-standing fog (D841: a second depth for the hull, or 51's march); a fog colour
+  that follows the scene's light or exposure; a density view of a bank's inner cells; the fog's and the eye
+  layer's cost measured on a quiet machine.
+- From 47b.8: in a dressing, a yaw range that starts past 0, a sink for cover species, priority or exclusion
+  between species, "no dressing" on a variant, a clearance radius a prop (each a format field); a dressing that
+  names a missing model listed in Problems (D843); an icon of its own for the dressing kind.
+- From 47b.9: a cover distance, a shadow and a bend a species (format fields); the cover path handed the scene
+  and its row programs made before the first draw (D844: a 949 ms hitch where cover is first drawn); a backend
+  stop that lets the far cache's follow-up land (D845); structure stamps in the Scene view, so its cover round a
+  house matches a game's (D846); an edit's cell box at the cover stream, so a stroke re-makes fewer columns; cover
+  on a structure's own floors.
+- From 47b.10: foliage shading that keeps a model's normal on its back faces (D847: starter blades seen from
+  behind shade dark and blue); a kit's new contents reaching a project that already holds the kit; whether undoing
+  a pack's add removes its files (D848); a dressing editor of its own and an overlay of where a condition holds;
+  starter flowers and clumps with more variety.
+- 47b.12 the fog brush: built after 47b's phase run: tried by hand after the merge. From it: a soft-rimmed fog
+  patch reads in the plain look as steps of pale cubes at its rim (the gas draw's faces between density levels);
+  the fog brush's ball fills every open cell it covers, a cave under thin ground too (a footprint over the
+  surface would keep it out).
+- 47b.13 the fog body: built after 47b's phase run: tried by hand after the merge. From it: a box handle for a fog
+  body in the Scene view (resize and move by its faces; today the Inspector's fields and the object's gizmo); a
+  fog body turned with its object (rotation is not read); a cell count or state in its Inspector section; whether
+  a body should own fog of its gas painted inside its box (today it does: an erase there is written back); the
+  water bodies' export test reads the manifest and `content/` only, while scenes ship in `scene.json` and
+  `scenes/` (it would not see a record shipped; found when the fog body's twin of it was broken on purpose); the
+  Fill panel's one Density slider shared by the fog brush and the fog body; `gate.sh check --failed` calls a failed
+  file order-dependent when its own text is unchanged, though the docs it reads were the cause and were fixed.
+- From 47c (2026-11-30): a whole-world plant summary on the plants route, so the map shows plant density everywhere
+  (today only the tiles already read); a structure drawn as its outline at whole-world map zoom (a dot today); the far
+  brick pool giving bytes back when the view needs fewer, and the Scene view's far-walk copies (about 70 MB on the town)
+  built only while the map is open (D871); the cut-away leaving a gable's overhanging verges standing (D866); a
+  structure grid made or moved in the editor reaching a running Play before its next start; a game's edit racing an
+  editor change's re-read (D864); the Select rail's mirror across z (MCP has it); a length or landing on a stair
+  flight (a record field); old `tl_docs` topic names answering for moved manual pages; `tools/gate-failed.mjs` counting
+  the data files a test reads as its change.
+- From 48's plan (2026-11-30): voxel splines onto 47p's generated overlay (a format entry: "air here" apart from
+  "nothing here", overrides for a hand edit on a road); a 2D level tool, if wanted; room culling from voxel regions and
+  portals (the performance pass, with D282, D286); phase 42's lighting stack beyond the retired scene kinds (the
+  lighting revisit).
+- From 48.5: the 3D starter's card picture taken in Play (a Scene view crop today); an edge to the starter's ground
+  (the player can walk off its 64 m square); the perf benches `meadow-run` and `pipe` rebuilt on the voxel starter; a
+  voxel world op in a pack added to an existing project, as one undo step with the rest.
+- From 48.7: E6's settle under the town's flying camera (owner: a performance note, `perf-recommendations.md` row 49);
+  the editor showing a pack add's skipped commands;
+  a store for exported clipped decals; E14 framed so the player and flowers show; staging's far cache current before a
+  picture run without a 24-minute rebuild (D865).
+- From 48.6: the editor's instance brush onto a voxel world's ground (it lands only on objects with a collider);
+  the decal-clip mesh encode and decode in project-model, used only by their test (or used again if a decal store
+  comes back);
+  the perf classes built on the retired systems (village, level, meadow, look) rebuilt on voxels; type doc comments
+  still naming block layers or terrain (`ScatterRule`'s conditions, lightmap chunk entries); the editor's
+  "Height-blended layers (painted terrain)" label; `body-suspension.ts`'s comment naming `SimWorldStream`.
+- From 47p.0: the Scene view's keep-clear change test still joins every box and id into one string a sync
+  (`scene-voxels.ts` `syncClear`; the cover stream diffs by id now).
+- From 47p.7: a change of what the worlds grow remakes every plant tile before the command answers (D857: minutes on
+  the 8 km town); large plants cast no key-light shadow; Play reads a world's plants once (no feed); a step that
+  changes plants but no overlay cell names no tile on the feed; the bench's woods sit outside the cover run.
+- From 47p.8: the Stamp section's preview of a model's whole and partial cells (cut); a material list a tile kept
+  beside the plant lists (a new stored file: the backend reads every region's palettes once a backend, 12 s on the
+  town); the transform gizmo for a plant (its foot is dragged over the ground today); a starter-ground button for
+  the Woodland; a rock-heavy dressing (the kit's rock is rare in the Woodland); the kit rock's texture is blocky
+  close up (512² over many small UV islands); plants cast no shadow (47p.7).
+
+Research inputs for 47–51: `docs/research/` (derived fields and shared tools, water, fog, vegetation, the
+duplication audit). Independent of the order, for an idle session: the liquid shader on today's river spline,
+lit fog volumes in the fog node, impostor atlases as asset data.
+
+Also future:
 - **The owner's own dogfood pass**: building a small game from the docs alone (deferred from 31.8).
-- The one walk graph for blocks and terrain (owner, 2026-10-22) is now the voxel world's hierarchical walk graph
-  (46d); the lighting phase after 41 became phases 42 and 43.
+- The one walk graph for blocks and terrain (owner, 2026-10-22) is the voxel world's hierarchical walk graph
+  (46e); the lighting phase after 41 became phases 42 and 43.
 
 Phase 13 (material node graph) moved to phase 18, after the renderer phase,
 because the graph compiles to TSL (owner decision, 2026-09-24).

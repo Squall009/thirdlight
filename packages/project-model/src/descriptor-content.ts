@@ -13,6 +13,7 @@ import { ANIMATOR_CONDITION_OPS, ANIMATOR_PARAMETER_TYPES, MAX_ANIMATOR_CONDITIO
 import { MAX_TRANSITION_FADE } from './blocks';
 import { MAX_COLLISION_LAYERS } from './components';
 import { LIGHT_LAYER_COUNT, MAX_LIGHT_LAYER_NAME } from './light-layers';
+import { DRESSING_ROLE_NAMES, FAR_ERROR_PIXELS_RANGE, FAR_FIELD_MODES, RELIEF_STEPS } from '@thirdlight/voxel';
 import { RESOURCE_KIND_TABLE } from './loadable';
 import { ADDRESS_MAX_LENGTH, ASSET_LABEL_MAX_LENGTH, M2_SETTINGS_KEYS, MAX_ENUM_VALUES, MAX_DECLARATION_BYTES, MAX_PREFAB_ENTITIES, PREFAB_V4_COMPONENTS } from './content';
 import {
@@ -31,14 +32,18 @@ import { UI_LIMITS } from './ui-documents';
 import { DIALOGUE_LIMITS } from './dialogue';
 import { TIMELINE_LIMITS } from './timelines';
 import { SCRIPT_LIBRARY_LIMITS } from './script-libraries';
-import { BLOCK_LIMITS, BLOCK_UV_MODES } from './block-layers';
-import { BLOCK_CONNECT_WITH_MAX } from './block-connect';
-import { KIT_LIMITS, KIT_STANDARD_SLOTS } from './kits';
+import { VOXEL_KIT_FORMAT, VOXEL_KIT_LIMITS } from './voxel-kit';
+import { DRESSING_CLASSES, DRESSING_FORMAT, DRESSING_LIMITS } from './dressing';
+import { ENGINE_MATERIAL_PROFILES, PHYSICAL_DEFAULTS, PHYSICAL_LIMITS } from './material-profiles';
+import { VOXEL_MATERIAL_LIMITS, VOXEL_MATERIAL_USES, VOXEL_SURFACES, VOXEL_TEXTURE_MAPS } from './voxel-materials';
+import { GAME_DATA_DEPTH_MAX } from './game-data';
 import { ANTIALIAS_KINDS, BLOOM_DEFAULTS, BLOOM_LIMITS, DEFAULT_WIND, HEIGHT_FOG_DEFAULTS, HEIGHT_FOG_LIMITS, SKY_CLOUD_DEFAULTS, SKY_CLOUD_TIME_MAX, SKY_ROTATION_MAX, MATERIAL_PARAMS, MATERIAL_SHADERS, MATERIAL_TEXTURE_SLOTS, MAX_MATERIAL_PARAMETERS, MAX_MATERIAL_SLOTS, MATERIAL_LAYER_NAME_MAX, type MaterialParamType } from './materials';
 import { MATERIAL_DATA_MAX, MATERIAL_PARAMETER_TYPES } from './material-graph-kinds';
 import { TRIM_DENSITY_MAX, TRIM_DENSITY_MIN, TRIM_PADDING_MAX, TRIM_SHEET_DEFAULTS, TRIM_SHEET_SIZE_MAX, TRIM_STARTER_LAYOUT } from './trim-sheet';
 import { LOD_BIAS_MAX, LOD_BIAS_MIN } from './model-lod';
-import { DEFAULT_LIGHTING_TIER, LIGHTING_TIERS, lightingTierValues, MEDIUM_RENDER_SCALE, MSAA_SAMPLE_COUNTS, PIXEL_RATIO_CAP_MAX, PIXEL_RATIO_CAP_MIN, QUALITY_POST_EFFECTS, REFLECTION_QUALITIES, SHADOW_ATLAS_SIZES, SHADOW_MAP_SIZES, SURFACE_CACHE_MIB_MAX, SURFACE_CACHE_MIB_MIN, SURFACE_LIGHT_MS_MAX, SURFACE_LIGHT_MS_MIN } from './quality-levels';
+import { DEFAULT_LIGHTING_TIER, LIGHTING_TIERS, lightingTierValues, LOW_FRAME_RATE_CAP, MSAA_SAMPLE_COUNTS, PIXEL_RATIO_CAP_MAX, PIXEL_RATIO_CAP_MIN, QUALITY_POST_EFFECTS, UPSCALED_RENDER_SCALE, REFLECTION_QUALITIES, SHADOW_ATLAS_SIZES, SHADOW_MAP_SIZES, SURFACE_CACHE_MIB_MAX, SURFACE_CACHE_MIB_MIN, SURFACE_LIGHT_MS_MAX, SURFACE_LIGHT_MS_MIN, levelVoxels, VOXEL_RING_SCALE_MAX, VOXEL_RING_SCALE_MIN, VOXEL_TEXEL_DENSITIES } from './quality-levels';
+import { FRAME_RATE_CAPS } from './frame-rate-cap';
+import { VOXEL_AUTHORED_TEXEL_DENSITY } from './voxel-surface-textures';
 import { AMBIENT_OCCLUSION_KINDS, OCCLUSION_CULLING_MODES, RENDER_SCALE_MAX, RENDER_SCALE_MIN } from './render-settings';
 import { LIGHT_TYPES, MAX_TAGS } from './types-v3';
 import { WIND_DEFAULTS, WIND_LIMITS } from './wind';
@@ -210,11 +215,17 @@ const QUALITY_LEVEL = obj('level', 'Quality level', 'Graphics settings players p
   bool('contactShadows', 'Contact shadows', `Screen-space contact shadows on the sun's light, with the look's post effects (absent: the tier's, ${lightingTierValues((t) => (t.contactShadows ? 'on' : 'off'))}).`),
   enm('reflections', 'Reflections', `Glossy surfaces reflect what the screen shows, and where it misses the static world traced and lit from the surface cache; WebGPU, with the look's post effects (absent: the tier's, ${lightingTierValues((t) => t.reflections)}).`, [...REFLECTION_QUALITIES], { labels: { off: 'Off', medium: 'Medium', high: 'High' } }),
   int('shadowAtlas', 'Shadow atlas', `Side in texels of the depth texture every shadowed point and spot light shares: lights largest on screen get the larger tiles, a light without room draws unshadowed (absent: the tier's, ${lightingTierValues((t) => t.shadowAtlas)}).`, { values: [...SHADOW_ATLAS_SIZES] }),
+  num('voxelRings', 'Voxel ring scale', `Scales every voxel world's distances at this level: where chunks load, where they collide and where each detail level is drawn (a scene may set its own per level). The stream memory budget is the tier's (absent: the tier's scale, ${LIGHTING_TIERS.map((t) => `${t} ${levelVoxels({ lighting: t }).ringScale.toFixed(2)}`).join(', ')}, the area loaded halving or doubling from medium's; the tier's stream budget ${LIGHTING_TIERS.map((t) => `${levelVoxels({ lighting: t }).budgetBytes / (1024 * 1024)} MiB`).join(' / ')}; a tier never scales the load ring and level 1 under 1).`, { min: VOXEL_RING_SCALE_MIN, max: VOXEL_RING_SCALE_MAX, step: 0.05, unit: '×' }),
+  int('voxelTexelDensity', 'Voxel texel density', `The most texels a metre the voxel surfaces' texture sets keep resident (authored at ${VOXEL_AUTHORED_TEXEL_DENSITY}; the texture budget may keep fewer; absent: the tier's, ${LIGHTING_TIERS.map((t) => `${t} ${levelVoxels({ lighting: t }).texelDensity}`).join(', ')}).`, { values: [...VOXEL_TEXEL_DENSITIES] }),
+  int('voxelRelief', 'Voxel relief', `Relief lattice steps a voxel cell in each voxel world's relief ring (its \`levels.relief\`): surfaces there are meshed that much finer and moved by their materials' heights; 0 draws no relief mesh, the normal maps still shade the heights (absent: the tier's, ${LIGHTING_TIERS.map((t) => `${t} ${levelVoxels({ lighting: t }).relief}`).join(', ')}).`, { values: [...RELIEF_STEPS] }),
+  enm('voxelFarField', 'Voxel far field', `How each voxel world is drawn past its near rings, as far as the world reaches: bricks ray-marches the far tree's nodes as distance bricks built from their children's cells (the far field); mesh draws them meshed from their voxel mips (the fallback); off draws nothing past the load ring (absent: the tier's, ${LIGHTING_TIERS.map((t) => `${t} ${levelVoxels({ lighting: t }).farField}`).join(', ')}).`, [...FAR_FIELD_MODES], { labels: { off: 'Off', mesh: 'Meshes', bricks: 'Bricks' } }),
+  num('voxelFarError', 'Voxel far detail (px)', `How large a far node's cell may look on screen before finer nodes are drawn; smaller is sharper and costs more nodes (absent: the tier's, ${LIGHTING_TIERS.map((t) => `${t} ${levelVoxels({ lighting: t }).farError}`).join(', ')}).`, { min: FAR_ERROR_PIXELS_RANGE.min, max: FAR_ERROR_PIXELS_RANGE.max, step: 0.5, unit: 'px' }),
+  int('frameRateCap', 'Frame-rate cap', 'The most frames a second drawn at this level; under a game\'s own cap the lower one holds (absent: none).', { values: [...FRAME_RATE_CAPS] }),
 ], { rules: ['Level ids are unique.'] });
 
 const ENVIRONMENT: FieldDescriptor = obj('environment', 'Environment', 'The quality levels, the one a game starts at, and the presets; each scene has its own sky, fog, post-processing and wind.', [
   str('quality', 'Quality', 'The quality level a game starts at, one of the levels\' ids (players change it in Settings; absent: the highest level whose lighting tier the device fits, an untiered level counting as medium).', { minLength: 1 }),
-  list('qualityLevels', 'Quality levels', `The project's quality levels, lowest first (absent: the engine's low, medium and high, one per lighting tier: low draws no bloom, AO, depth of field, anti-aliasing or MSAA; medium no AO or depth of field, at a ${MEDIUM_RENDER_SCALE} render scale with dynamic resolution).`, QUALITY_LEVEL, { minItems: 1 }),
+  list('qualityLevels', 'Quality levels', `The project's quality levels, lowest first (absent: the engine's low, medium and high, one per lighting tier: low draws no bloom, capped at ${LOW_FRAME_RATE_CAP} fps; low and medium no AO or depth of field, at a ${UPSCALED_RENDER_SCALE} render scale with dynamic resolution and temporal upscaling).`, QUALITY_LEVEL, { minItems: 1 }),
   list('presets', 'Presets', 'Named looks scripts switch or blend to at run time (ctx.environment), laid over the active scene\'s look.', PRESET),
 ]);
 
@@ -283,6 +294,15 @@ function paramField(key: string, t: MaterialParamType, shader: string): FieldDes
   }
 }
 
+// A physical block's numbers (a material's and a profile's).
+const PHYSICAL_NUMBERS = [
+  num('density', 'Density', 'Mass density.', { min: 0, minExclusive: true, max: PHYSICAL_LIMITS.densityMax, step: 10, unit: 'kg/m³' }),
+  num('friction', 'Friction', 'Friction coefficient (0: ice-smooth).', { min: 0, max: PHYSICAL_LIMITS.frictionMax, step: 0.05 }),
+  num('restitution', 'Restitution', 'Bounciness (0: none, 1: perfectly elastic).', { min: 0, max: PHYSICAL_LIMITS.restitutionMax, step: 0.05 }),
+  num('flowRate', 'Flow rate', 'How fast a liquid spreads, relative to water (1); solids leave it out.', { min: 0, max: PHYSICAL_LIMITS.flowRateMax, step: 0.05 }),
+];
+const PHYSICAL_FIELDS = [str('profile', 'Profile', `A physical profile: an engine one (${ENGINE_MATERIAL_PROFILES.map((p) => p.profileId).join(', ')}) or one of the project's.`, ID), ...PHYSICAL_NUMBERS];
+
 const MATERIAL_ITEM = obj('*', 'Material', 'A project material: a shader and overrides.', [
   str('materialId', 'Id', 'The stable material id.', { ...ID, required: true }),
   str('name', 'Name', 'Shown in pickers.', { ...NAME, required: true }),
@@ -308,7 +328,7 @@ const MATERIAL_ITEM = obj('*', 'Material', 'A project material: a shader and ove
   str('instanceOf', 'Instance of', 'A material instance: the parent material (or instance) whose look it takes.', { ...ID }),
   json('values', 'Parameter values', "An instance of a graph material: its values for the parent's parameters (parameter key → value)."),
   // A trim material's row table (trim-sheet.ts).
-  obj('trim', 'Trim sheet', 'A trim material\'s row table: where each row (a strip that tiles along u) lies on the sheet, in pixels from the image\'s top. Generated architecture asks for rows by slot.', [
+  obj('trim', 'Trim sheet', 'A trim material\'s row table: where each row (a strip that tiles along u) lies on the sheet, in pixels from the image\'s top.', [
     vec2('size', 'Size', 'The sheet\'s width and height in pixels (its textures\' level 0).', { required: true, labels: ['width', 'height'], min: 1, max: TRIM_SHEET_SIZE_MAX, step: 1, unit: 'px', default: [...TRIM_SHEET_DEFAULTS.size] }),
     num('texelDensity', 'Texel density', 'Pixels per metre along a strip (each row may set its own).', { required: true, min: TRIM_DENSITY_MIN, max: TRIM_DENSITY_MAX, step: 1, unit: 'px', default: TRIM_SHEET_DEFAULTS.texelDensity }),
     int('padding', 'Padding', 'Pixels above and below every row that repeat its edge (or continue its wrap), so filtering and mips read only the row.', { required: true, min: 0, max: TRIM_PADDING_MAX, unit: 'px', default: TRIM_SHEET_DEFAULTS.padding }),
@@ -331,6 +351,23 @@ const MATERIAL_ITEM = obj('*', 'Material', 'A project material: a shader and ove
   list('layerNames', 'Layer names', `A layered material's names for its texture-array layers, as the layer palette shows them (index i = layer i; "" or past the end: the layer's texture's name). At most ${MAX_TEXTURE_LAYERS}.`, str('*', 'Name', 'The layer\'s name ("": its texture\'s).', { maxLength: MATERIAL_LAYER_NAME_MAX }), { maxItems: MAX_TEXTURE_LAYERS }),
   // The trim sheets a layered material's layers follow (layered-surface.ts).
   list('layerSheets', 'Trim sheets', `Per layer, the trim material whose rows the layer follows ("": none). At most ${MAX_TEXTURE_LAYERS}.`, str('*', 'Sheet', 'A trim material id.', { maxLength: 64 }), { maxItems: MAX_TEXTURE_LAYERS }),
+  // The material model: physics, the game's data and the voxel use (material-profiles.ts, voxel-materials.ts).
+  obj('physical', 'Physical', `Its physics: a profile and the numbers it changes (absent numbers: the profile's, else density ${PHYSICAL_DEFAULTS.density}, friction ${PHYSICAL_DEFAULTS.friction}, restitution ${PHYSICAL_DEFAULTS.restitution}). The engine reads friction and restitution where its physics has a slot; games read all of them.`, PHYSICAL_FIELDS),
+  json('gameData', 'Game data', `The game's own data for the material (sounds, break tags …): JSON nested at most ${GAME_DATA_DEPTH_MAX} deep, shipped as it is, never read by the engine. An instance's keys override its parent's.`),
+  obj('voxel', 'Voxel use', 'It is also a voxel material: its voxel id, what it is used for, its kit and its texture sets on walls, floors and ceilings. An instance with its own (and its own id) is a voxel variant.', [
+    int('id', 'Voxel id', `Its voxel material id (${VOXEL_MATERIAL_LIMITS.idMin}-${VOXEL_MATERIAL_LIMITS.idMax}), unique in the project; every world shares it.`, { required: true, min: VOXEL_MATERIAL_LIMITS.idMin, max: VOXEL_MATERIAL_LIMITS.idMax, default: 1 }),
+    enm('use', 'Use', 'Construction (grid-anchored tiles), terrain (triplanar), liquid or gas (fog, smoke: cells of the gas role). An instance may leave it to its parent.', VOXEL_MATERIAL_USES, { required: true, default: 'construction' }),
+    str('kit', 'Kit', 'The voxel kit whose detail pieces its edges draw (absent: plain voxel edges; never with liquid or gas).', ID),
+    num('tileMetres', 'Tile', 'Metres one texture repeat covers (absent: 4 construction, 2 terrain and liquid).', { min: VOXEL_MATERIAL_LIMITS.tileMetresMin, max: VOXEL_MATERIAL_LIMITS.tileMetresMax, step: 0.5, unit: 'm' }),
+    num('heightDepth', 'Height depth', `Metres between its height map's 1 (the surface) and 0 (absent: ${VOXEL_MATERIAL_LIMITS.heightDepthDefault}): sand shallow, rock deep.`, { min: 0, max: VOXEL_MATERIAL_LIMITS.heightDepthMax, step: 0.005, unit: 'm' }),
+    num('blendMetres', 'Blend', `Metres over which it blends into a neighbouring voxel material (0: a hard cell line; absent: its world's blend, else ${VOXEL_MATERIAL_LIMITS.blendMetresDefault}); where two meet, the smaller wins.`, { min: 0, max: VOXEL_MATERIAL_LIMITS.blendMetresMax, step: 0.05, unit: 'm' }),
+    json('surfaces', 'Surfaces', `Texture sets by surface: {${VOXEL_SURFACES.join('?, ')}?: {${VOXEL_TEXTURE_MAPS.join('?, ')}?: a plain texture asset}} (role and face direction pick one; floor and ceiling fall back to wall, wall to the material's own look).`, { shape: 'Partial<Record<VoxelSurface, VoxelTextureSet>>' }),
+    obj('gas', 'Gas look', 'A gas\'s plain look (only with the gas use): its colour and how dense it is at full density.', [
+      color('color', 'Colour', `The gas's colour (absent: ${VOXEL_MATERIAL_LIMITS.gasColorDefault}).`, { default: VOXEL_MATERIAL_LIMITS.gasColorDefault, omitDefault: true }),
+      num('density', 'Full density', `Density per metre of a cell at full density, shape 15 (absent: ${VOXEL_MATERIAL_LIMITS.gasDensityDefault}); a cell of density d holds d/15 of it.`, { min: 0, max: VOXEL_MATERIAL_LIMITS.gasDensityMax, step: 0.01 }),
+    ], { when: when('use', 'gas') }),
+    str('dressing', 'Dressing', 'The dressing whose species grow on its surfaces (a dressingId; absent: nothing grows; never with liquid or gas). A variant that names another one grows the same ground sparser, denser or with other plants.', ID),
+  ]),
 ]);
 
 // A visual effect (systems of particles, each a graph of kind "effect").
@@ -463,7 +500,7 @@ const DECLARED_PROPERTY = obj('*', 'Property', 'A property the script declares (
 
 const settingsUnit = (u: string): DescriptorUnit => (u === 'm/s^2' ? 'm/s²' : u === 'degrees' ? 'deg' : (u as DescriptorUnit));
 const settingsLabel = (key: string): string => key.replace(/_deg$/, '').replace(/_y$/, '').split('_').map((w, i) => (i === 0 ? w.charAt(0).toUpperCase() + w.slice(1) : w)).join(' ');
-const SETTINGS: FieldDescriptor = obj('settings', 'Gameplay settings', 'The player character\'s physics and movement, and the engine settings (step rate, sound voices, music fade, animation blend).', M2_SETTINGS_KEYS.map((s): FieldDescriptor => {
+const SETTINGS: FieldDescriptor = obj('settings', 'Gameplay settings', 'The player character\'s physics and movement, and the engine settings (step rate, sound voices, music fade, animation blend).', M2_SETTINGS_KEYS.filter((s) => s.retired !== true).map((s): FieldDescriptor => {
   const common = {
     ...(s.min !== undefined ? { min: s.min } : {}),
     ...(s.max !== undefined ? { max: s.max } : {}),
@@ -482,10 +519,6 @@ const SETTINGS: FieldDescriptor = obj('settings', 'Gameplay settings', 'The play
   });
 }), { required: true, default: {}, rules: ['min_slope_slide_deg ≤ max_slope_climb_deg'] });
 
-/** One piece of a connected block type: the look it shows and a turn added for looks made facing another way. */
-const connectPiece = (key: string, label: string, tooltip: string): FieldDescriptor =>
-  obj(key, label, tooltip, [int('variant', 'Look', 'Variant index.', { required: true, min: 0, max: BLOCK_LIMITS.variants - 1, default: 0 }), int('rot', 'Extra turn', 'Degrees (edges: 0, 180).', { values: [0, 90, 180, 270], default: 0, omitDefault: true })]);
-
 export const CONTENT: readonly ContentBlockDescriptor[] = [
   { key: 'environment', label: 'Environment', tooltip: 'The quality levels, the default level and the environment presets (each scene has its own look).', required: false, value: ENVIRONMENT, ops: ['setEnvironment'] },
   { key: 'input', label: 'Input', tooltip: 'Actions and their bindings.', required: false, value: INPUT, ops: ['setInput'] },
@@ -495,108 +528,62 @@ export const CONTENT: readonly ContentBlockDescriptor[] = [
   { key: 'effects', label: 'Effects', tooltip: 'Visual effects: particle systems authored as node graphs.', required: false, value: list('effects', 'Effects', 'The project\'s effects (each its own file).', EFFECT_ITEM, { default: [] }), ops: ['setEffect', 'deleteEffect', 'renameEffect', 'graphEdit'] },
   // Shared script libraries; their files are edited in the script editor (Library tab).
   { key: 'scriptLibraries', label: 'Script libraries', tooltip: 'Shared TypeScript and JSON modules every script can import as @lib/<id>.', required: false, value: list('scriptLibraries', 'Script libraries', 'The project\'s libraries (each its own file).', json('*', 'Library', 'A script library: { libraryId, name, files: [{ path, text }] }.', { readOnly: true, shape: 'ScriptLibrary' }), { default: [] }), ops: ['setScriptLibrary', 'deleteScriptLibrary'] },
-  // Block types, the cell metadata schema and stamps for block layers.
   {
-    key: 'blockTypes',
-    label: 'Block types',
-    tooltip: 'The blocks block layers are built from: their looks, collision shape, footprint, rotations and default cell metadata.',
+    key: 'voxelKits',
+    label: 'Voxel kits',
+    tooltip: 'The detail pieces a material type (wood, stone, …) draws a voxel world\'s edges, corners, roof edges and damage with, as slots: every case is a slot, filled with one or more weighted meshes each with a cube rotation (drawn in the near ring only), or left empty (plain voxel edges). One texture set a kit, a jitter for every piece, and the game\'s own data. Shipped whole with the build; the engine never reads the game data.',
     required: false,
-    value: list('blockTypes', 'Block types', 'The project\'s block types.', obj('*', 'Block type', 'One block.', [
-      str('blockId', 'Id', 'The stable block id cells name.', { ...ID, required: true }),
-      str('name', 'Name', 'Shown in the block palette.', { ...NAME, required: true }),
-      list('variants', 'Looks', `1–${BLOCK_LIMITS.variants} weighted looks (a cell without a variant picks one by weight, stably by position).`, obj('*', 'Look', 'One look: a model, a prefab or a colour.', [
-        obj('model', 'Model', 'A model asset, or one named part of it.', [
-          asset('assetId', 'Model', 'The model asset.', ['model'], { required: true }),
-          str('piece', 'Piece', 'One node of the model (its name); absent: the whole model.', { minLength: 1, maxLength: 128 }),
-        ]),
-        ref('prefab', 'Prefab', 'A prefab shown in the cell (spawned as real objects when the block is live).', 'prefab'),
-        color('color', 'Colour', "A coloured stand-in of the block's shape."),
-        num('weight', 'Weight', 'How often this look is picked against the others (absent: 1).', { min: 0, minExclusive: true, max: BLOCK_LIMITS.variantWeight }),
-        enm('uv', 'Texture mapping', "This look's own texture mapping (absent: the block type's).", BLOCK_UV_MODES, { labels: { model: 'Model', world: 'World (metres)' } }),
-      ], { rules: ['A look is one of a model, a prefab or a colour.'] }), { required: true, minItems: 1, maxItems: BLOCK_LIMITS.variants }),
-      enm('uv', 'Texture mapping', "Where the looks' texture coordinates come from. Model: the model's own (a coloured stand-in, or a model part without any, is mapped to the world). World: from the block's place in the layer, in metres, one flat projection per face (tops from above, walls from the side, slopes past 45° as walls), so a texture runs on across cells without a seam; a material's tiling sets how many metres one repeat covers. A look may set its own.", BLOCK_UV_MODES, { default: 'model', labels: { model: 'Model', world: 'World (metres)' } }),
-      enm('shape', 'Collision shape', 'The collision shape (and the coloured stand-in\'s shape): full, half, ramp, stairs (rising toward +Z), custom boxes or none.', ['full', 'half', 'ramp', 'stairs', 'custom', 'none'], { required: true }),
-      list('boxes', 'Custom boxes', `1–${BLOCK_LIMITS.customBoxes} boxes in footprint units (0–1).`, list('*', 'Box', '[x0, y0, z0, x1, y1, z1] in footprint units (0–1), max above min on every axis.', num('*', 'Corner', 'A coordinate in footprint units, 0–1.', { step: 0.05 }), { length: 6 }), { required: true, minItems: 1, maxItems: BLOCK_LIMITS.customBoxes, when: when('shape', 'custom') }),
-      bool('solid', 'Solid', 'Fills its cell and hides the faces of neighbours touching it (absent: a full shape is solid).'),
-      vec3('footprint', 'Footprint', 'Cells along x, y and z (a 2 × 1 × 2 well); the cells it covers stay empty.', { min: 1, max: BLOCK_LIMITS.footprint, step: 1, default: [1, 1, 1], labels: ['x', 'y', 'z'] }),
-      list('rotations', 'Rotations', 'The allowed rotations in degrees (absent: all).', int('*', 'Rotation', 'Degrees about up.', { values: [0, 90, 180, 270] }), { minItems: 1, maxItems: 4, unique: true }),
-      map('metadata', 'Default metadata', 'Cell metadata every cell of this block starts with (field → value).', 'Field', json('*', 'Value', "The field's value (its type is the cell field's).", { typedBy: 'cellField' }), { keyFormat: 'identifier' }),
-      // A picker per slot (as a model asset's default materials); "*" also maps a stand-in's one material.
-      map('materials', 'Materials', 'Material slot → project material: a model look\'s source material name, or "*" for every slot (a coloured stand-in has one: "*" gives it a material, e.g. a painted terrain material).', 'Slot', ref('*', 'Material', 'A project material.', 'material'), { keyFormat: 'materialSlot', minEntries: 1, maxEntries: 32 }),
-      bool('live', 'Live', "In the running game each cell showing a prefab look spawns that prefab as real objects (scripts, movers, lights, children), placed, removed and saved with the cell; the root's model stays merged with the blocks."),
-      bool('oneWay', 'One-way', 'The player jumps up through it and lands on top (a floating ledge); it drops through with down + jump.', { default: false }),
-      enm('placement', 'Placement', 'Cell: the block fills cells. Edge: it stands on the edge between two cells (a wall, door, window, fence), drawn along the edge and facing across it; its shape is a thin slab (full, half), boxes or none.', ['cell', 'edge'], { default: 'cell', labels: { cell: 'Cell', edge: 'Edge' } }),
-      bool('blocking', 'Blocks passage', 'An edge piece blocks moving across its edge (grid movement and pathfinding read it); an open one (a door) never does.', { default: true, when: when('placement', 'edge') }),
-      obj('connect', 'Connections', "The look follows the neighbours: paint the block and each cell (or edge) shows the straight, corner, T-join, cross, end, base or cap piece its neighbours call for, turned to fit. A piece not set keeps the ordinary look; a cell that names a variant keeps it.", [
-        list('with', 'Connects with', 'Other block types (of the same placement) that count as connected; the block itself always does.', str('*', 'Block type', 'A block type id.', { ...ID }), { maxItems: BLOCK_CONNECT_WITH_MAX, unique: true, default: [] }),
-        obj('pieces', 'Pieces', 'The look of each piece (unturned neighbours in its own frame).', [
-          connectPiece('single', 'Single', 'No neighbour.'),
-          connectPiece('end', 'End', 'One neighbour (+Z unturned); an edge piece: joined at +X only.'),
-          connectPiece('straight', 'Straight', 'Two opposite (−Z, +Z); an edge piece: both ends joined.'),
-          connectPiece('corner', 'Corner', 'Two at a right angle (+X, +Z); an edge piece: a turn at +X.'),
-          connectPiece('t', 'T-join', 'Three (−X, +X, +Z). Cells only.'),
-          connectPiece('cross', 'Cross', 'All four. Cells only.'),
-          connectPiece('base', 'Base', 'One above, none below.'),
-          connectPiece('cap', 'Cap', 'One below, none above.'),
-        ], { required: true, default: {} }),
-      ]),
-      map('kits', 'Themes', "What the block shows under each theme (a burnt, ruined or winter set): a layer, or a region of it, that shows the theme draws this block type instead, without changing the cells. The target keeps the layout: the same placement and footprint. A theme is every block's entry under one name (stored as kits).", 'Theme', obj('*', 'Swap', 'The block shown under this theme.', [
-        str('block', 'Block', 'The block type drawn instead (the same placement and footprint).', { ...ID, required: true }),
-        int('variant', 'Look', "The target's look (absent: the cell's own when the target has it, else one picked by the target's weights; a connected target keeps resolving its pieces).", { min: 0, max: BLOCK_LIMITS.variants - 1 }),
-        list('variants', 'Look per look', "Per look of this block (in order): the target's look shown. Wins over Look.", int('*', 'Look', 'Variant index of the target.', { min: 0, max: BLOCK_LIMITS.variants - 1 }), { maxItems: BLOCK_LIMITS.variants }),
-      ]), { keyFormat: 'id', minEntries: 1 }),
-    ]), { default: [] }),
-    ops: ['setBlockType', 'deleteBlockType'],
-  },
-  {
-    key: 'cellFields',
-    label: 'Cell fields',
-    tooltip: 'The project\'s cell metadata schema (walkable, slippery, move cost, terrain…): what every block-layer cell can carry.',
-    required: false,
-    value: list('cellFields', 'Cell fields', `Up to ${BLOCK_LIMITS.cellFields} fields.`, obj('*', 'Cell field', 'One metadata field.', [
-      str('key', 'Key', 'The field name scripts read (an identifier).', { required: true, format: 'identifier', minLength: 1, maxLength: 32 }),
-      enm('type', 'Type', 'Boolean, choice, whole number, number or text.', ['bool', 'enum', 'int', 'float', 'string'], { required: true }),
-      json('default', 'Default', 'The value a cell has when neither its block nor the cell sets one (absent: false / the first choice / 0 / "").'),
-      list('values', 'Choices', `The choices (1–${BLOCK_LIMITS.enumValues}).`, str('*', 'Choice', 'One choice.', { minLength: 1, maxLength: BLOCK_LIMITS.stringLength }), { required: true, minItems: 1, maxItems: BLOCK_LIMITS.enumValues, unique: true, when: when('type', 'enum') }),
-      num('min', 'Min', 'The smallest value.', { when: when('type', 'int', 'float') }),
-      num('max', 'Max', 'The largest value.', { when: when('type', 'int', 'float') }),
-      color('color', 'Overlay colour', 'The colour the editor paints this field with.'),
-      str('label', 'Label', 'Shown in the editor.', { minLength: 1, maxLength: 64 }),
-    ]), { maxItems: BLOCK_LIMITS.cellFields, default: [] }),
-    ops: ['setCellFields'],
-  },
-  {
-    key: 'blockStamps',
-    label: 'Block stamps',
-    tooltip: 'Saved patterns of cells (a cottage footprint, a bridge span) placed on block layers.',
-    required: false,
-    value: list('blockStamps', 'Block stamps', 'The project\'s stamps.', obj('*', 'Stamp', 'A saved pattern.', [
-      str('stampId', 'Id', 'The stable stamp id.', { ...ID, required: true }),
-      str('name', 'Name', 'Shown in the stamp list.', { ...NAME, required: true }),
-      vec3('size', 'Size', 'The pattern\'s extent in cells.', { required: true, min: 1, max: BLOCK_LIMITS.stampSize, step: 1, labels: ['x', 'y', 'z'] }),
-      json('palette', 'Palette', 'The cell values the runs name.', { required: true, readOnly: true }),
-      json('columns', 'Cells', `Run-length columns [x, z, y, n, p, …] (at most ${BLOCK_LIMITS.stampCells} cells).`, { required: true, readOnly: true }),
-      json('edgePalette', 'Edge pieces', 'The edge values the edge rows name.', { readOnly: true }),
-      json('edges', 'Edges', 'Edge rows [x, z, y, axis, p] (the outline included).', { readOnly: true }),
-    ]), { default: [] }),
-    ops: ['setBlockStamp', 'deleteBlockStamp'],
-  },
-  {
-    key: 'kits',
-    label: 'Kits',
-    tooltip: 'What a level style is built from, as one item: a trim sheet material, the architecture presets using it, block types and named piece slots (door, window, wall override, corner, stairs, railing, roof edge, or names of your own). A kit names its parts; they stay ordinary items. Editor-side: a build does not ship kits.',
-    required: false,
-    value: list('kits', 'Kits', 'The project\'s kits (each its own file).', obj('*', 'Kit', 'A kit.', [
-      str('kitId', 'Id', 'The stable kit id.', { ...ID, required: true }),
+    value: list('voxelKits', 'Voxel kits', 'The project\'s voxel kits (each its own file).', obj('*', 'Voxel kit', 'A voxel kit.', [
+      int('kitFormat', 'Format', `The kit record's format (${VOXEL_KIT_FORMAT}); a newer one is refused.`, { required: true, min: VOXEL_KIT_FORMAT, max: VOXEL_KIT_FORMAT, default: VOXEL_KIT_FORMAT, readOnly: true }),
+      str('voxelKitId', 'Id', 'The stable voxel kit id.', { ...ID, required: true }),
       str('name', 'Name', 'Shown in the project window.', { ...NAME, required: true }),
-      str('description', 'Description', 'What the kit is for.', { format: 'multiline', maxLength: KIT_LIMITS.descriptionChars }),
-      str('thumbnail', 'Picture', 'A texture asset shown as the kit\'s picture.', ID),
-      ref('trimMaterial', 'Trim sheet', 'The trim sheet material its presets and block faces read.', 'material'),
-      list('presets', 'Presets', 'Architecture preset graphs (styles for rooms, buildings and runs).', str('*', 'Preset', 'An architecture preset graph id.', ID), { unique: true }),
-      list('blockTypes', 'Block types', 'Block types the block editor\'s palette offers.', str('*', 'Block type', 'A block type id.', ID), { unique: true }),
-      json('pieces', 'Pieces', `Piece slots: {slot: [{assetId, piece?, weight?}, …]} (1-${KIT_LIMITS.piecesPerSlot} weighted pieces a slot). Standard slots: ${KIT_STANDARD_SLOTS.map((s) => s.slot).join(', ')}.`, { shape: 'Record<string, KitPiece[]>' }),
+      int('version', 'Version', 'The kit\'s own revision (a positive integer its author moves).', { required: true, min: 1, default: 1 }),
+      str('materialType', 'Material type', 'The material type the kit dresses (wood, stone, …): every material of the type shares its pieces.', { ...ID, required: true }),
+      list('materials', 'Materials', `Test binding: the voxel material ids (1-${VOXEL_KIT_LIMITS.materialIdMax}) the kit applies to, until materials name their kit.`, int('*', 'Material', 'A voxel material id.', { min: 1, max: VOXEL_KIT_LIMITS.materialIdMax }), { unique: true }),
+      json('slots', 'Slots', `{caseId: {meshes: [{mesh, rotation?, weight?, mirror?}, …], gameData?}}: a slot a case of the case catalogue, every one optional (left out: nothing drawn); a mesh is {assetId, digest (the GLB's SHA-256), node?}; rotation one of the 24 cube rotations 0-23 (absent 0); weight in (0, ${VOXEL_KIT_LIMITS.weightMax}], absent 1; mirror true draws it mirrored across its case's run (a handed piece's other hand). Which mesh a piece draws follows the project's voxel detail seed.`, { required: true, shape: 'Record<string, VoxelKitSlot>' }),
+      num('jitter', 'Jitter', `How far every piece moves into the solid and twists, as a share of the engine's stagger (1: 1/64-1/32 cell in, up to 2°; 0: on the lattice; at most ${VOXEL_KIT_LIMITS.jitterMax}).`, { min: 0, max: VOXEL_KIT_LIMITS.jitterMax, step: 0.05, default: 1 }),
+      str('trimLayout', 'Trim layout', 'The trim layout the pieces\' UVs follow (absent: the kit uses no trim sheet, or its own sheet layout).', ID),
+      json('sheetLayout', 'Sheet layout', `The kit's own sheet instead of a named trim layout: {size (${VOXEL_KIT_LIMITS.sheetSizeMin}-${VOXEL_KIT_LIMITS.sheetSizeMax} px a side), pxPerMetre, regions: [{id, kind: field|strip|profiled|cap, metres, y: [top, end), x?: [left, end) (caps only)}]}; its strips get world-anchored U and the kit check reads its regions. Voxel faces keep the 4 × 4 m tiling textures.`, { shape: 'VoxelKitSheetLayout' }),
+      bool('wallTopFill', 'Wall-top fill', 'A roof kit\'s: its roofs close their slab down onto the walls under them, cutting the wall tops to the roof\'s underside. Off: the walls keep their stepped tops under the parallel underside.', { default: false }),
+      json('gameData', 'Game data', `The game's own data for the kit (break, sound, physics defaults …): JSON nested at most ${VOXEL_KIT_LIMITS.gameDataDepth} deep, shipped as it is, never read by the engine.`),
     ]), { default: [] }),
-    ops: ['setKit', 'deleteKit'],
+    ops: ['setVoxelKit', 'deleteVoxelKit'],
+  },
+  {
+    key: 'dressings',
+    label: 'Dressings',
+    tooltip: 'What grows on voxel materials: a dressing is an ordered list of species entries (a model, a class, a density, how its copies are spaced, sized, turned and leaned, a seed and the conditions where it grows). A voxel material names one (voxel.dressing); a material instance names another to vary the density or the plants. The cover class is made near the camera from the voxels and never stored; the large class is kept and placed by no engine code yet.',
+    required: false,
+    value: list('dressings', 'Dressings', 'The project\'s dressings (each its own file).', obj('*', 'Dressing', 'A dressing.', [
+      int('dressingFormat', 'Format', `The dressing record's format (${DRESSING_FORMAT}); a newer one is refused.`, { required: true, min: DRESSING_FORMAT, max: DRESSING_FORMAT, default: DRESSING_FORMAT, readOnly: true }),
+      str('dressingId', 'Id', 'The stable dressing id.', { ...ID, required: true }),
+      str('name', 'Name', 'Shown in the project window.', { ...NAME, required: true }),
+      list('species', 'Species', 'The species entries, in order (an entry\'s place in the list is part of its seed: moving it moves its plants).', obj('*', 'Species', 'One species entry.', [
+        str('model', 'Model', 'The model asset placed.', { ...ID, required: true }),
+        enm('class', 'Class', 'cover: grass, flowers, reeds, pebbles, made near the camera from the voxels and never stored. large: trees, bushes, boulders; stored, and placed by no engine code yet.', DRESSING_CLASSES, { required: true, default: 'cover' }),
+        num('density', 'Density', 'Candidates per m² (each kept where its conditions hold fully).', { required: true, min: DRESSING_LIMITS.density.min, max: DRESSING_LIMITS.density.max, step: 0.1, default: 1 }),
+        num('spacing', 'Spacing', `Metres kept between the entry's copies (absent: 0; a cover species at most ${DRESSING_LIMITS.coverSpacingMax}, a large one ${DRESSING_LIMITS.spacingMax}).`, { min: 0, max: DRESSING_LIMITS.spacingMax, step: 0.1, unit: 'm' }),
+        json('scale', 'Scale', `[min, max]: a random uniform scale between them (${DRESSING_LIMITS.scale.min}-${DRESSING_LIMITS.scale.max}; absent [1, 1]).`, { shape: '[number, number]' }),
+        num('yaw', 'Yaw', 'A random turn about up, 0 to this many degrees (absent: 360).', { min: 0, max: 360, step: 1, unit: 'deg' }),
+        num('align', 'Align', '0 upright, 1 along the ground\'s normal (absent: 0).', { min: 0, max: 1, step: 0.05 }),
+        int('seed', 'Seed', 'Picks the entry\'s jitter, sizes and turns, with its place in the list (absent: 0).'),
+        json('conditions', 'Conditions', `Where it grows, each left out meaning any: {material?: [voxel ids], role?: [${DRESSING_ROLE_NAMES.join(' | ')}], slope?: range in degrees (0-${DRESSING_LIMITS.slopeMax}), height?: range in metres, sky?: true (open sky only) | false (under cover only), wetness?: range 0-${DRESSING_LIMITS.wetnessMax}, waterDepth?: range in metres of liquid standing on the surface (0: dry), materialEdge?: range in metres to the nearest surface of another material, construction?: range in metres to the nearest built cell (both distances 0-${DRESSING_LIMITS.distanceMax}: ${DRESSING_LIMITS.distanceMax} also means none nearer), noise?: range 0-1 over value noise with {scale (metres, ${DRESSING_LIMITS.noiseScaleMin}-${DRESSING_LIMITS.noiseScaleMax}), seed?}}. A range is {min?, max?, fade?}: 1 inside, fading to 0 over fade past an end; a species grows at the product of its conditions as a share of its density.`, { shape: 'DressingConditions' }),
+      ]), { required: true, default: [] }),
+    ]), { default: [] }),
+    ops: ['setDressing', 'deleteDressing'],
+  },
+  {
+    key: 'materialProfiles',
+    label: 'Physical profiles',
+    tooltip: `Shared physics (and the game's defaults as game data) materials name instead of repeating them. The engine has ${ENGINE_MATERIAL_PROFILES.map((p) => p.name).join(', ')}; a project profile with one of their ids overrides the fields it sets.`,
+    required: false,
+    value: list('materialProfiles', 'Physical profiles', "The project's profiles.", obj('*', 'Profile', 'A physical profile.', [
+      str('profileId', 'Id', 'The stable profile id (an engine profile\'s id overrides it).', { ...ID, required: true }),
+      str('name', 'Name', 'Shown in pickers.', { ...NAME, required: true }),
+      ...PHYSICAL_NUMBERS,
+      json('gameData', 'Game data', `The game's defaults for every material of the profile (footstep sound, break tags …): JSON nested at most ${GAME_DATA_DEPTH_MAX} deep, never read by the engine; a material's own keys override them.`),
+    ]), { default: [] }),
+    ops: ['setMaterialProfile', 'deleteMaterialProfile'],
   },
   // Project UI documents and themes (JSON widget trees, also edited in the visual UI editor).
   { key: 'uiDocuments', label: 'UI documents', tooltip: 'HUDs, menus and screens drawn by the game over the view (widget trees bound to script values).', required: false, value: list('uiDocuments', 'UI documents', 'The project\'s documents (each its own file).', json('*', 'Document', 'A UI document: { uiDocumentId, name, root, styles?, tweens?, … }.', { readOnly: true, shape: 'UiDocument' }), { default: [] }), ops: ['setUiDocument', 'deleteUiDocument'] },
@@ -667,7 +654,7 @@ export const CONTENT: readonly ContentBlockDescriptor[] = [
     tooltip: 'The resources (prefabs, materials, dialogue, …) a script may load by address or label; Play and export ship them even when no scene uses them.',
     required: false,
     value: list('loadable', 'Loadable resources', 'One entry per resource with an address or labels.', obj('*', 'Resource', 'A resource and the names scripts load it by.', [
-      enm('kind', 'Kind', 'The resource kind.', RESOURCE_KIND_TABLE.filter((k) => k.editorOnly !== true).map((k) => k.kind), { required: true, default: 'prefab' }),
+      enm('kind', 'Kind', 'The resource kind.', RESOURCE_KIND_TABLE.filter((k) => k.unaddressed === undefined).map((k) => k.kind), { required: true, default: 'prefab' }),
       str('id', 'Id', 'The resource id.', { ...ID, required: true }),
       str('address', 'Address', 'The one name a script loads it by (unique in the project).', { minLength: 1, maxLength: ADDRESS_MAX_LENGTH }),
       list('labels', 'Labels', 'Names a script loads it by, with everything else carrying them (ascending).', str('*', 'Label', 'A letter or digit, then letters, digits, _ - . /.', { minLength: 1, maxLength: ASSET_LABEL_MAX_LENGTH }), { minItems: 1, unique: true }),

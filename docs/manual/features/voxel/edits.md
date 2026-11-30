@@ -1,0 +1,169 @@
+# Edits, undo, copy and paste
+
+Every change to a world's files is a command: the editor's tools, the voxel
+world page and an agent over MCP send the same ones, and each is one step of
+the project's one undo line. A running game's own changes never reach the
+files ([Script a voxel world](scripting.md)). Part of the
+[voxel chapter](index.md).
+
+## Edits: `editVoxels`
+
+A world's files change through command ops, which the editor's pages
+and MCP (`tl_command`) send alike:
+
+- [`editVoxels`](../../reference/ops-detail.md#op-editVoxels)
+  `{world, command}` applies one **stroke**: a brush drag (`brush`: a
+  sphere, box or cylinder through one or more points, to `place`, `add`,
+  `dig` or `paint`, or to `smooth` or `flatten` what is there), a box
+  `fill`, a `stamp`, a `flood` (a liquid or a gas filled to a level), a
+  `copy` of a box of cells to another place (below), or exact cells
+  (`set`, `dig`). The command format:
+  [`VoxelEditCommand`](../../reference/types-v-w.md#type-voxel-edit-command).
+  **Positions here are cells (0.5 m), not metres.** A command names its
+  format version: `"v": 4` for everything on this page (`"v": 3` for all
+  but `copy`); `"v": 2` and `"v": 3` commands are read as before.
+- `writeKitTestScene` (below) writes the kit test scene as one stroke.
+
+An answer gives the world's new `revision`, the `cells` changed, the
+changed `chunks`, the `box` of cells it can have touched, the rewritten
+region files, how many of the world's edits can be undone and redone
+(`undoable`, `redoable`) and the `stroke` it made; the
+connected editor gets the same as a `voxelsChanged` event. A Play the
+editor runs hears it too when it streams that world: the editor passes the
+change on, and Play reads the changed chunks (and the changed large-plant
+tiles) again, as the Scene view does, so an edit made in the editor or by an
+agent shows in the running game within a moment, and a save the game makes
+after it names the world's files as they are then. A structure placed, moved
+or grown taller while Play runs shows when Play starts again. Over MCP, a dig
+of a 1 m ball at cell (0, 4, 0):
+
+```json
+{"op": "editVoxels", "args": {"world": "slice", "command":
+  {"v": 2, "grid": 0, "kind": "brush", "shape": "sphere", "size": [2, 2, 2],
+   "points": [0, 4, 0], "mode": "dig", "smooth": false}}}
+```
+
+- **Flood: a liquid or a gas to a level.** `{"v": 3, "grid": 0, "kind":
+  "flood", "seed": [x, y, z], "level": …, "value": {"material": …,
+  "role": …}, "reach": …}` fills the open cells joined to the seed cell
+  under `level` (a height in cells) with the value: a liquid (role 2: full
+  cells, the top row filled to the level) or a gas (role 10: fog, at full
+  density). With `"fade"` (metres, a gas only) the fog is at full density
+  that far under the level and thins in a straight line to nothing at the
+  level, so its top is soft. `reach` (cells) is how far the fill may run
+  from the seed: sideways from its column, and downward in rows.
+  - **It never spills.** A fill that would run past its reach or the
+    world's edge is refused with `flood_leaks` and writes nothing; the
+    error's `leaks` lists where, in metres (a place per 16 m of ground:
+    `{at, kind: "reach" | "world", cells}`), the way a water body's leaks
+    are told. Close the gap, lower the level or widen the reach, and send
+    it again. `flood_blocked`: the seed cell is in ground, in a built
+    cell or in another liquid.
+  - **Air drains.** `"value": {"material": 0, "role": 0}` empties every
+    liquid and gas cell the same walk reaches: the same seed and level
+    take a flood back (and so does undo).
+  - Water runs through fog and takes its cells; fog lies on water; one
+    fog does not flow through another.
+  - **A flood follows nothing.** Its cells are ordinary voxels: dig the
+    bank back later and the water stays where it was. For a lake whose
+    shore follows the ground, make a [water body](water.md). A flood of fog
+    over a lake leaves the lake as it is; a drain of a water body's water
+    is filled again by the body in the same stroke.
+- **Smooth and flatten** are brush modes (`"v": 3`, no `voxel`):
+  `"mode": "smooth"` relaxes the ground's surface under the brush toward
+  the mean of the ground round each column; `"mode": "flatten", "height":
+  …` moves it toward a level plane at that height (in cells).
+  `"smooth": true` on the brush gives a soft rim (the pull falls off
+  toward the edge); `false` moves everything under the brush the whole
+  way. The surface moves only inside the brush's own rows, new ground
+  takes the material of the ground it rises from, and built cells (walls,
+  floors, roofs, stairs) and the ground under them are left alone.
+  `smooth` with a `voxel` naming a gas (`{"material": …, "role": 10,
+  "wetness": 0}`) blurs that fog's density instead and touches nothing
+  else.
+- **Paint that keeps roles.** A `paint` whose `voxel` leaves `role` out
+  (`{"material": …, "wetness": …}`, `"v": 3`) changes material and wetness
+  and leaves every cell's role and shape: a brush over a wall's top and
+  the roof beside it repaints both and each stays what it is. With a
+  `role`, a paint writes that one role into every cell it covers.
+- **What follows a stroke.** A [water body](water.md) whose reach a stroke
+  meets writes its water again in the same step, and a [fog body](fog.md)
+  whose box it meets its fog; a [spline](splines.md) that writes voxels
+  keeps a cell dug, added or painted on it by hand where it still writes
+  there. A stroke on a structure's own cells names
+  its grid in `grid` ([Structures](structures.md)).
+
+- **The world's revision.** A world keeps its own revision, apart from
+  the project's: `expectedRevision` is optional on a voxel op, and when
+  given it is the world's (a stale one is refused with `revision_conflict`
+  and the world's `currentRevision`, as a project op is).
+- **Refusals:** `no_change` (the stroke changed no cell), `outside_world`
+  (it reaches past the world's bounds), `over_budget` (one stroke too large
+  to undo, about 64 MiB of undo; a flood counts its whole reach, so about
+  60 m of it at most), `flood_leaks` and `flood_blocked` (above),
+  `revision_conflict`, `world_not_found`,
+  and `invalid_args` naming the bad field. A request id sent again answers
+  once and applies nothing.
+
+## Copy and paste: a box of cells
+
+`{"v": 4, "grid": 0, "kind": "copy",
+"min": [x, y, z], "max": [x, y, z], "to": [x, y, z]}` copies the cells of
+the box from `min` to `max` (both included) so that the box's min corner
+lands on `to`, in the same grid (`grid`: the world's 0, or a structure's
+own; never from one grid or world to another). Options: `"turn": 1`, `2`
+or `3` quarter turns about up (counter-clockwise seen from above: a cell
+at (x, z) of a box W cells along x lands at (z, W − 1 − x), and the box's
+x and z sizes swap), `"mirror": "x"` or `"z"` (across the turned box's
+middle), `"move": true` (the cells left behind become air: a move), and
+`"skipAir": true` (the box's air writes nothing, so what stands there
+stays). Every cell of the box is read before any is written, so a move
+by a few cells onto its own box is exact. It copies the world's own
+cells: a stamped prop's cells belong to its object and large plants to
+their dressing, so neither is copied; a water or fog body the copy
+reaches follows it in the same step. Nothing is kept between commands:
+to paste again, send the box again. A copy counts the chunks of both
+boxes against the one-stroke bound (`over_budget`), however far apart
+they are. In the editor this is the world editor's
+[Select rail](world-editor.md#select-copy-and-paste).
+
+## One undo for scene and voxels
+
+The project has one undo line: every scene edit and every voxel stroke, in
+the order they were made. `undo` and `redo` (Edit → Undo / Redo, Ctrl+Z,
+Ctrl+Shift+Z or Ctrl+Y in the editor; `tl_command` `undo` / `redo` with the
+project's `expectedRevision` over MCP) step its newest edit, whichever kind
+it is: move an object, dig, move it again, and three undos take back the
+second move, the dig and the first move; three redos do them again in
+order.
+
+- **Redo is exact.** An undo keeps the voxels it took away; a redo writes
+  those back (no brush is run again). A stroke's undo and redo are each a
+  new revision of the world and rebuild what an edit would (meshes,
+  collision, far cache).
+- **A new edit of either kind ends the redo of both** (one line, the usual
+  rule).
+- **The answer** of a stroke's step is `{ok, op, revision (the project's,
+  unchanged), voxels: the world's answer}`; a scene step answers as before.
+- **Whose line.** The line is the backend's, for the project, shared by
+  every client (the editor, other tabs, MCP agents), as the project
+  history always was; a reconnecting editor reads its depths. It lives in
+  the backend process: after a backend restart nothing is undoable, as
+  before. An undo pressed before the editor has seen another client's
+  scene edit is refused; another client's stroke does not move the
+  project's revision, so it is undone like your own.
+- **Strokes that are gone are skipped, never a wall.** A world whose files
+  changed on disk (a checkout: it is read again and its undo records
+  dropped), a world closed with its project or deleted, or a stroke whose
+  record is lost, no longer holds its strokes: the next undo leaves them
+  out, says so (`skipped`, each with the reason; the editor's status bar and
+  the Problems list show it) and steps the next edit. A project history
+  started afresh (an external change taken in) keeps the strokes on the
+  line.
+- **Memory.** Undo and redo records share the world's undo budget (64 MiB
+  in memory per open world, the rest spilled to the project's cache
+  folder); no count of steps.
+- Edits made this way change the authored world; a running game's changes
+  never reach the files.
+
+Next: [Exports and saves](exports.md).

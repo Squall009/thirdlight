@@ -20,13 +20,13 @@ import { CharacterPlacement, ControllerPlacements } from './character-placement'
 import { ColliderSystem } from './collider-system';
 import type { EntityAccess } from './entity-access';
 import { clipMessage } from './errors';
-import type { RuntimeGrid } from './grid';
 import { phaseScopedState } from './guard';
 import type { KeptObjects } from './kept';
 import { PhysicsQueries } from './physics-queries';
 import { PlaneLocks } from './plane-locks';
 import { PlayerControllers } from './player-controllers';
 import type { Vec2 } from './ports';
+import type { RuntimeSplines } from './splines';
 import type { RuntimeFaults } from './runtime-faults';
 import type { RuntimeInput } from './runtime-input';
 import type { RuntimePhases } from './runtime-phases';
@@ -36,11 +36,12 @@ import { LIFECYCLE_RESTART_DEPRECATED } from './scene-control';
 import type { LiveTagIndex } from './scene-set';
 import type { BehaviorLifecycle, ModuleResetContext } from './types';
 import type { RuntimeViews } from './views';
+import type { RuntimeVoxels } from './voxel-worlds';
 
 /** The parts the physics bridge reaches (read when used: some are made after it). */
 export interface CharacterHost {
   readonly blocks: GameplayBlocks | null;
-  readonly grid: RuntimeGrid;
+  readonly splines: RuntimeSplines;
   readonly views: RuntimeViews;
   readonly kept: KeptObjects;
   readonly scenes: RuntimeScenes;
@@ -52,6 +53,8 @@ export interface CharacterHost {
   requestRestart(): void;
   /** Where the active camera's yaw comes from, if not the camera brain (null: the brain's view). */
   yawSource(): (() => number | undefined) | null;
+  /** The scenes' voxel worlds (their collision streams like the terrains'). */
+  readonly voxels: Pick<RuntimeVoxels, 'loadedAt' | 'active' | 'riseAt'>;
 }
 
 export class RuntimeCharacters {
@@ -83,9 +86,8 @@ export class RuntimeCharacters {
     a: { controllerEntityIds: readonly string[]; initialEntities: readonly EntityV3[]; modelColliders?: import('@thirdlight/project-model').ModelColliderTable },
   ) {
     const sim_ = sim;
-    // A terrain tile in its ring collides once its data has arrived.
-    const tileReady = (entityId: string, key: string): boolean => host.grid.terrain.tileReady(entityId, key);
-    this.suspension = new BodySuspension((x, z) => host.grid.stream.loadedAt(x, z, tileReady), () => host.grid.stream.active);
+    // Voxel worlds' collision streams too: a body waits over a column whose chunk bodies are not in yet.
+    this.suspension = new BodySuspension((x, z, y) => host.voxels.loadedAt(x, z, y), () => host.voxels.active);
     this.colliders = new ColliderSystem({
       get physics3d() {
         return sim_.physics3d;
@@ -106,7 +108,7 @@ export class RuntimeCharacters {
       curr: () => sim.curr,
       currentPhase: () => sim.currentPhase,
       carry3D: (id) => host.blocks?.carryDelta3(id) ?? [0, 0, 0],
-      flushCollision: () => host.grid.flushCollision(sim.physics3d),
+      flushCollision: () => host.splines.flush(sim.physics3d),
       countStep: () => void (this.physicsSteps += 1),
       status3D: (id) => {
         for (const entry of sim.entries) {
@@ -142,7 +144,7 @@ export class RuntimeCharacters {
       get physics3d() { return sim_.physics3d; },
       controllers,
       get views() { return host.views; },
-      get grid() { return host.grid; },
+      get splines() { return host.splines; },
       get tags() { return host.queryTags; },
       planes: this.planes,
       scenePlaneOf: (id) => host.scenes.planeOf(id),
@@ -162,10 +164,18 @@ export class RuntimeCharacters {
   suspendBodies(): void {
     const curr = this.sim.curr;
     const blocks = this.host.blocks;
+    // A character the fine ground holds inside it, where that ground replaced a voxel world's coarse floor under it
+    // this step, stands on it instead (the coarse floor lay lower than the fine ground there).
+    for (const id of this.controllers.ids) {
+      const t = curr.get(id);
+      if (t === undefined) continue;
+      const rise = this.host.voxels.riseAt(t.position[0], t.position[1], t.position[2]);
+      if (rise !== null) this.controllers.place3D(id, t.position[0], rise, t.position[2]);
+    }
     this.suspension.update((test) => {
       for (const id of this.controllers.ids) {
         const t = curr.get(id);
-        if (t !== undefined) test(id, t.position[0], t.position[2]);
+        if (t !== undefined) test(id, t.position[0], t.position[2], t.position[1]);
       }
       blocks?.primitives.suspensionPoints(test);
     });

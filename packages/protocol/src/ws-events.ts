@@ -44,6 +44,8 @@ export const SERVER_EVENT_TYPES = [
   'game.observe.request',
   // "Bake lighting" of a scene, asked of the project's editor (an agent's tl_bake_lighting).
   'lighting.bake.request',
+  // A voxel world edit or undo applied (from any client): what the other open clients read again.
+  'voxelsChanged',
   'error',
 ] as const;
 export type ServerEventType = (typeof SERVER_EVENT_TYPES)[number];
@@ -152,6 +154,37 @@ export function makeMutationApplied(payload: {
     origin: payload.origin,
     change: payload.change,
   });
+}
+
+/** A voxel world change as `voxelsChanged` carries it: the applied command's answer, without its timings and counters. */
+export interface VoxelsChangedPayload {
+  op: string;
+  world: string;
+  /** The world's revision after the change (a client holding an older one missed nothing else when it is one less). */
+  revision: number;
+  /** The chunks whose content changed ([cx, cy, cz]): what a client re-reads. */
+  chunks: ReadonlyArray<readonly [number, number, number]>;
+  /** The cells the change can have touched (inclusive): what a client derives again around. */
+  box: { minX: number; minY: number; minZ: number; maxX: number; maxY: number; maxZ: number };
+  /** The derived parts made stale (the voxel package's DERIVED_PART bits). */
+  parts: number;
+  /** The distinct material changes (the voxel package's `materialSwap`: from, to): whether a paint moves cells to another kit's pieces. */
+  materialSwaps: readonly number[];
+  /** The region files rewritten, with their new entity tags (null: the file is gone); a structure grid's as `grid-<id>/<name>`. */
+  files: ReadonlyArray<{ name: string; etag: string | null }>;
+  /** The structure grids' chunks whose content changed, by grid (absent: none): what a client re-reads of each grid. */
+  grids?: ReadonlyArray<{ grid: number; chunks: ReadonlyArray<readonly [number, number, number]> }>;
+  /** The water bodies a stroke followed after its edit (absent: none): their cells feed the liquid part alone, derived again round `box` in `chunks`. */
+  water?: { box: { minX: number; minY: number; minZ: number; maxX: number; maxY: number; maxZ: number }; parts: number; chunks: ReadonlyArray<readonly [number, number, number]> };
+  /** The large-plant tiles ([tx, tz]) whose drawn plants the change moved, added or took away (absent: none): what a client reads again. */
+  plantTiles?: ReadonlyArray<readonly [number, number]>;
+  /** The command's request id, so the client that sent it can tell its own change. */
+  requestId: string | null;
+  origin: Origin | null;
+}
+
+export function makeVoxelsChanged(p: VoxelsChangedPayload): string {
+  return emit({ type: 'voxelsChanged', op: p.op, world: p.world, revision: p.revision, chunks: p.chunks, box: p.box, parts: p.parts, materialSwaps: p.materialSwaps, files: p.files, ...(p.grids !== undefined ? { grids: p.grids } : {}), ...(p.water !== undefined ? { water: p.water } : {}), ...(p.plantTiles !== undefined ? { plantTiles: p.plantTiles } : {}), requestId: p.requestId, origin: p.origin });
 }
 
 /**

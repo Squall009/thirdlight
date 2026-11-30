@@ -4,13 +4,11 @@
  * model's meshes named by node path with a position hash that tells a
  * changed mesh from the one painted; dabs turned into bytes by the shared
  * brush; the copy table following copies taken out; and paint in path
- * space surviving a regeneration of generated architecture and a spline.
+ * space surviving a regeneration of a spline.
  */
 import { glbBytes } from '@thirdlight/shared';
 import { describe, expect, it } from 'vitest';
 
-import { generateArchitecture } from './arch-generate';
-import type { ArchitectureComponent } from './architecture';
 import type { ModelErrorV2 } from './errors';
 import { readModelGeometry } from './model-collision';
 import { validateSceneV4 } from './scene-v3';
@@ -208,53 +206,6 @@ describe('the copy table', () => {
 
 describe('paint in path space', () => {
   const brush: VertexPaintBrush = { radius: 1, strength: 1, channel: 0, falloff: 'constant' };
-  const SHEETS = { '*': defaultTrimSheet() };
-  const wall = (profile: [number, number][], end = 6, openings?: unknown[]): ArchitectureComponent => ({
-    elements: [{ id: 'wall', kind: 'sweep', path: { points: [[0, 0, 0], [end, 0, 0]] }, profile: 'wall', ...(openings !== undefined ? { openings } : {}) }],
-    profiles: { wall: { points: profile, slots: profile.slice(1).map(() => 'lower_wall') } },
-  } as ArchitectureComponent);
-  /** Every generated vertex's R paint by its place ("x,y,z"), and how many vertices were made. */
-  const painted = (c: ArchitectureComponent, grids: Partial<Record<'left' | 'right' | 'top', PathGrid>>): { paint: Map<string, number>; vertices: number } => {
-    const paint = new Map<string, number>();
-    let vertices = 0;
-    for (const chunk of generateArchitecture(c, SHEETS)) {
-      for (const m of chunk.meshes) {
-        const out = new Uint8Array((m.mesh.positions.length / 3) * VERTEX_PAINT_BYTES);
-        samplePathPaint([{ frame: pathPaintFrame({ architecture: c }, 'element:wall')!, grids }], m.mesh.positions, m.mesh.normals, out);
-        vertices += out.length / 4;
-        for (let i = 0; i < out.length / 4; i++) paint.set(`${m.mesh.positions[i * 3]!},${m.mesh.positions[i * 3 + 1]!},${m.mesh.positions[i * 3 + 2]!}`, out[i * 4]!);
-      }
-    }
-    return { paint, vertices };
-  };
-  it('a wall painted on its right face keeps the paint where it was when it is made again taller, longer, with another profile', () => {
-    const c = wall([[0, 0], [0, 3]]);
-    const frame = pathPaintFrame({ architecture: c }, 'element:wall')!;
-    // The face looks to the right of travel (+Z for a path along +X); a dab on it at x = 3, 1 m up.
-    const r = paintPathDabs(null, frame, 'right', [[3, 1, 0.01]], brush);
-    expect(r.changed).toBeGreaterThan(0);
-    const before = painted(c, { right: r.grid! });
-    const lit = [...before.paint].filter(([, v]) => v > 0);
-    expect(lit.length).toBeGreaterThan(0);
-    // Only vertices within the radius (on the face: along × up; one grid cell more where they lie between points) took paint.
-    for (const [k] of lit) {
-      const [x, y] = k.split(',').map(Number);
-      expect(Math.hypot(x! - 3, y! - 1), k).toBeLessThanOrEqual(1 + PATH_PAINT_CELL);
-    }
-    expect(Math.max(...lit.map(([, v]) => v))).toBe(255);
-    // Made again taller, longer, with a row more: every vertex that is where one was before has its paint.
-    const after = painted(wall([[0, 0], [0, 1.25], [0, 4]], 9), { right: r.grid! });
-    expect(after.vertices).toBeGreaterThan(before.vertices);
-    let same = 0;
-    for (const [k, v] of before.paint) {
-      if (!after.paint.has(k)) continue;
-      same++;
-      expect(after.paint.get(k), k).toBe(v);
-    }
-    expect(same).toBeGreaterThan(lit.length);
-    // The other side was not painted.
-    expect([...painted(c, { left: r.grid! }).paint.values()].every((v) => v === 0)).toBe(true);
-  });
   it('a spline\'s surface painted across keeps its paint when its mesh is made at another step', () => {
     const spline = (step: number): SplineComponent => ({ points: [{ at: [0, 0, 0] }, { at: [20, 0, 0] }], width: 4, mesh: { kind: 'surface', step } } as SplineComponent);
     const frame = pathPaintFrame({ spline: spline(1) }, 'spline')!;
@@ -274,14 +225,5 @@ describe('paint in path space', () => {
     expect(coarse.size).toBeGreaterThan(0);
     expect(fine.size).toBeGreaterThan(coarse.size);
     for (const [k, v] of coarse) expect(fine.get(k), k).toBe(v);
-  });
-  it('a closed path painted across its start paints both ends', () => {
-    const square = { points: [[0, 0, 0], [4, 0, 0], [4, 0, 4], [0, 0, 4]] as [number, number, number][], closed: true };
-    const frame = pathPaintFrame({ architecture: { elements: [{ id: 'room', kind: 'sweep', path: square, profile: 'w' }] } as unknown as ArchitectureComponent }, 'element:room')!;
-    const r = paintPathDabs(null, frame, 'right', [[0.1, 0, 0]], brush);
-    const g = r.grid!;
-    // Points near s = 0 and near s = 16 (the length) are both painted.
-    expect(g.origin[0]).toBe(0);
-    expect(g.origin[0] + g.size[0] - 1).toBe(64);
   });
 });

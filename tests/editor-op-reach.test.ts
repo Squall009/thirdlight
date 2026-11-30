@@ -27,6 +27,22 @@ const EDITOR_SRC = resolve(import.meta.dirname, '..', 'packages', 'editor', 'src
 const API_ONLY: Readonly<Record<string, string>> = {
   importResources:
     "sent by the backend's file check, which the editor starts (Check files, and after an import): resource and scene files found in the game folder come in as one undo step; no client builds it",
+  setVoxelKit:
+    'voxel kits have no editor page yet: MCP, scripts and tools make them over the command route until the case catalogue and trim layout they follow are approved; an editor page then sends it',
+  deleteVoxelKit: 'as setVoxelKit: no editor page for voxel kits yet',
+  setMaterialProfile:
+    "physical profiles have no editor panel yet (the material inspector's voxel and physical section comes with the record drawn and read): MCP, scripts and tools set them over the command route",
+  deleteMaterialProfile: 'as setMaterialProfile: no editor panel for physical profiles yet',
+  // Block layers are retired: their content is kept as stored, the setters refuse a change (retired_format), and a
+  // project cleans it up over MCP or by deleting the layer object; the editor has no block panels left to send them.
+  editTerrain: 'heightfield terrain is retired: always refused (retired_format); no editor tool',
+  setBlockType: 'block layers are retired: refused unless unchanged (retired_format); no editor panel',
+  deleteBlockType: 'block layers are retired: removing a kept block type is over MCP; no editor panel',
+  setCellFields: 'block layers are retired: only removing fields is accepted; no editor panel',
+  setBlockStamp: 'block layers are retired: refused unless unchanged (retired_format); no editor panel',
+  deleteBlockStamp: 'block layers are retired: removing a kept stamp is over MCP; no editor panel',
+  setKit: 'level kits are retired: refused (retired_format); no editor panel',
+  deleteKit: 'level kits are retired: removing a kept kit is over MCP; no editor panel',
 };
 
 function sourceFiles(dir: string, out: string[] = []): string[] {

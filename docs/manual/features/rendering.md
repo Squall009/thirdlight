@@ -48,8 +48,9 @@ standard, foliage wind (COLOR_0 + the scene's wind field: [Wind](environment.md#
 UV1 macro normal), unlit, water — and the lighting they read (the surface cache's light and
 an earlier bake's lightmaps: UV1, the bake's range, the lights a bake holds
 left out), the Scene view's selection tint and look
-overrides work there too. A pixel test compares each against the
-reference images the old WebGL renderer drew (`tests/e2e/shader-parity/`).
+overrides work there too. They were compared with reference images the old
+WebGL renderer drew (the archived `archive/tests-e2e/`); now their looks are
+judged from a phase's pictures.
 
 The environment draws the same on both backends too: every sky
 mode (physical — three's TSL sky —, gradient, colour, texture as an equirect
@@ -58,9 +59,9 @@ image or six cube faces) with its image-based lighting, fog, fog volumes
 in games without level bounds) and the whole post stack per quality level —
 ambient occlusion, depth of field, bloom, grading with lift/gamma/gain, the
 LUT and the vignette, SMAA/FXAA and AgX/ACES/Neutral tone mapping — as
-three's node post-processing. A level's own look works the same. A pixel
-test compares 21 environments with the old WebGL renderer's reference images
-(`tests/e2e/env-parity/`). Differences from the old WebGL renderer you may
+three's node post-processing. A level's own look works the same (once
+compared, 21 environments, with the old WebGL renderer's reference images;
+now judged from a phase's pictures). Differences from the old WebGL renderer you may
 see: scene fog is mixed before tone mapping (the WebGL renderer mixed it
 after when there was no post stack), so its tint is a little different;
 ambient occlusion has a different noise pattern and depth of field a
@@ -127,10 +128,9 @@ to a dither in a soft circle round it, so rooms, doorways and paths behind
 walls stay readable while the rest of the scene is drawn as before: the
 occluder fade (x-ray) of isometric and third-person games. It is a camera
 feature and works on everything drawn: boxes, models, characters, instance
-sets, block layers, terrain, generated architecture, scatter copies, decals
-and graph materials. It does not hide whole zones; that is what a block
-layer's [cut-aways](blocks.md#block-layers) do, and the two combine
-(see [the interiors guide](../guides/interiors.md)).
+sets, voxel worlds, decals and graph materials. It does not hide whole
+zones; that is what a voxel world's [cut-aways](voxel/map-and-views.md#cut-aways-and-voxel-views)
+do, and the two combine.
 
 **Turning it on.** Each virtual camera chooses it: **Occlusion** See
 through (`occlusion: "seeThrough"`; the others pull the camera in or do
@@ -156,9 +156,7 @@ in [the limits reference](../reference/limits-project-model-2.md#limits-project-
 **What fades: only true occluders.** Each frame (only when the camera or a
 subject moved) the engine finds what really stands between the camera and
 each subject: the space from the camera to the subject's body (its capsule),
-widened by the padding and ending at the body. A block layer's hits are
-grown into whole pieces (a wall run, a pillar, a slab), so a whole wall in
-front fades, not a ragged part of it; a placed model counts by its bounds
+widened by the padding and ending at the body. A placed model counts by its bounds
 (a merged cell or an instance set by each member's own). A pixel then
 fades only when all of these hold: it belongs to one of the subject's
 occluders, it is inside the subject's circle (centred on the middle of its
@@ -175,6 +173,20 @@ hands the fade to the next slab up. Each occluder fades in and out over the
 fade time on its own. The shader holds `SEE_THROUGH_OCCLUDERS` (6) boxes per
 subject, a GPU constant, not a cap: when more pieces stand in front, the
 nearest boxes merge, so none is ever left out.
+
+**Voxel rooms.** In a voxel world a room is an enclosed open region (see
+[`regionAt`](voxel/scripting.md#regions-regionat)). While a subject
+stands in one, the world's surfaces and kit pieces thin for it only inside
+that room's shell (the room's boxes grown by a voxel and the padding): its
+walls and roof between the camera and the subject thin, the next house's
+never do; outdoors a voxel chunk in front thins as a whole, as before. With
+a camera's **Occlusion** Cut away (or the page flag `?seethrough=cutaway`)
+the shell from the subject's head up is not drawn instead: the room's
+columns, roof and storeys above, faded out over the fade time. Drawing only:
+the roof still casts its shadow, collision and the light are unchanged. The
+room's boxes are its parts, one per 16 m chunk it reaches: an L-shaped room
+inside one chunk is cut as its bounding box, so a neighbour's roof in the
+notch of the L is cut too.
 
 **A dither, never gone.** The fade stops at the max fade (below 1), so a
 wall, a door or a tree in front stays visible as a see-through pattern. All
@@ -197,10 +209,7 @@ cell (a draw or two), and it rejoins once its fade has gone.
 
 **Opting out.** Everything takes part unless it says otherwise: the
 **See-through** checkbox (`seeThrough: false`) in the Inspector section of a
-box, a model, an instance set, a block layer (per layer), terrain and an
-architecture object (its rooms' walls, floors and ceilings follow it), and
-the toggle on a scatter rule's card (`seeThrough` on the
-[rule](../reference/types-o-t.md#type-scatter-rule)). Off draws it solid
+box, a model and an instance set. Off draws it solid
 always: a sign that must stay readable, a glass case. It is a per-draw
 value, so it adds no shader per object, and automatic batching and merged
 statics keep objects that opt out apart from the rest.

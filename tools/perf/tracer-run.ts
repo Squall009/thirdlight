@@ -9,7 +9,7 @@
  *
  *   --rays N     rays per batch (default 131072)
  *   --frames N   timed passes per batch (default 60)
- *   --kinds a,b  only these cases (blocks, terrain, mixed, arch, bricks)
+ *   --kinds a,b  only these cases (blocks, arch, bricks)
  *   --bounce M   how far bounce rays go (default: the tracer's cap at the default probe spacing)
  *   --any-hit    trace as shadow rays do: the first kind's hit
  *   --cone R     shadow rays' cone (radians) against models' distance fields (default 0: exact)
@@ -22,13 +22,12 @@ import { mulberry32 } from '@thirdlight/shared';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { BlockGrid, TerrainField, type BlockType, type TerrainComponent, type TerrainTile } from '@thirdlight/runtime';
 import { DEFAULT_PROBE_SPACING } from '@thirdlight/project-model';
 
 import { traceRaysCpu } from '../../packages/three-adapter/src/tracer-cpu';
 import { groupRays, reorderRays } from '../../packages/three-adapter/src/tracer-gpu';
-import { HIT_WORDS, RAY_FLOATS, TRACE_BLOCKS, TRACE_TERRAIN, TRACE_UNFINISHED, bounceRayMetres, packTraceScene, type PackedTraceScene, type TraceSceneSource } from '../../packages/three-adapter/src/tracer-scene';
-import { opaqueByBlockTypes, traceBlockLayerOf, traceTerrainOf } from '../../packages/three-adapter/src/tracer-sources';
+import { HIT_WORDS, RAY_FLOATS, TRACE_BLOCKS, TRACE_UNFINISHED, bounceRayMetres, packTraceScene, type PackedTraceScene, type TraceSceneSource } from '../../packages/three-adapter/src/tracer-scene';
+import { CellGrid, traceCells } from '../../packages/three-adapter/src/trace-cells-fixture';
 import { PERF_ROOT, REPO } from './backend';
 import { gpuClockSampler, gpuMaxMhz, launchGpuBrowser, serveStatic } from './frame-run';
 import { extraTracerCases } from './tracer-cases';
@@ -99,11 +98,11 @@ export function norm(v: V3): V3 {
   return [v[0] / l, v[1] / l, v[2] / l];
 }
 
-/** A block town: a ground slab, hollow houses with doors and windows, towers; 192 × 40 × 192 cells of 0.5 m. */
+/** A cell town (opaque cells as the packed format holds them; no level system feeds it): a ground slab, hollow houses with doors and windows, towers; 192 × 40 × 192 cells of 0.5 m. */
 function blockTown(): { scene: TraceSceneSource; sources: RaySource[] } {
   const cellSize: V3 = [0.5, 0.5, 0.5];
   const origin: V3 = [-48, 0, -48];
-  const grid = new BlockGrid({ cellSize, bounds: { min: [0, 0, 0], max: [192, 40, 192] } });
+  const grid = new CellGrid({ cellSize, bounds: { min: [0, 0, 0], max: [192, 40, 192] } });
   const r = mulberry32(42);
   for (let z = 0; z < 192; z += 1) for (let x = 0; x < 192; x += 1) for (let y = 0; y < 2; y += 1) grid.set(x, y, z, { block: 'rock' });
   for (let b = 0; b < 60; b += 1) {
@@ -125,7 +124,7 @@ function blockTown(): { scene: TraceSceneSource; sources: RaySource[] } {
     }
   }
   const sources: RaySource[] = [];
-  const solid = (x: number, y: number, z: number): boolean => grid.get(x, y, z) !== null;
+  const solid = (x: number, y: number, z: number): boolean => grid.has(x, y, z);
   const N: V3[] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
   // Exposed faces in cell order (a cache's texels are laid out by cell and face).
   grid.forEach((x, y, z) => {
@@ -136,50 +135,15 @@ function blockTown(): { scene: TraceSceneSource; sources: RaySource[] } {
       sources.push({ p: [origin[0] + c[0] * 0.5, origin[1] + c[1] * 0.5, origin[2] + c[2] * 0.5], n, kind: TRACE_BLOCKS });
     }
   });
-  const types: BlockType[] = [{ blockId: 'rock', shape: 'full' } as BlockType];
-  return { scene: { blocks: [traceBlockLayerOf(grid, origin, opaqueByBlockTypes(types))] }, sources };
+  return { scene: { blocks: [traceCells(grid, origin)] }, sources };
 }
 
-/** Hilly terrain: 4 × 4 tiles of 129 samples, 1 m apart (512 m square). */
-function hills(): { scene: TraceSceneSource; sources: RaySource[]; field: TerrainField } {
-  const comp = { tileSamples: 129, spacing: 1, heightRange: [-16, 48], tiles: [] as { x: number; z: number }[] } as unknown as TerrainComponent;
-  const tiles = new Map<string, TerrainTile>();
-  const H = (gx: number, gz: number): number => 6 + 14 * Math.sin(gx * 0.021) * Math.cos(gz * 0.017) + 4 * Math.sin(gx * 0.09 + gz * 0.05) + 1.2 * Math.sin(gx * 0.37) * Math.sin(gz * 0.29);
-  for (let tz = 0; tz < 4; tz += 1) {
-    for (let tx = 0; tx < 4; tx += 1) {
-      comp.tiles.push({ x: tx, z: tz });
-      const heights = new Uint16Array(129 * 129);
-      for (let z = 0; z < 129; z += 1) for (let x = 0; x < 129; x += 1) heights[z * 129 + x] = Math.round(((H(tx * 128 + x, tz * 128 + z) + 16) / 64) * 65535);
-      tiles.set(`${tx},${tz}`, { samples: 129, heights, weights: null, holes: null, paint: null });
-    }
-  }
-  const origin: V3 = [-256, 0, -256];
-  const field = new TerrainField(comp, origin, tiles);
-  const r = mulberry32(9);
-  const sources: RaySource[] = [];
-  // Texels in rows over the height grid.
-  for (let z = 0; z < 512; z += 4) {
-    for (let x = 0; x < 512; x += 4) {
-      const wx = origin[0] + x + r();
-      const wz = origin[2] + z + r();
-      const s = field.sample(wx, wz);
-      if (s === null) continue;
-      sources.push({ p: [wx, s.height, wz], n: s.normal as V3, kind: TRACE_TERRAIN });
-    }
-  }
-  return { scene: { terrain: [traceTerrainOf(field, comp.heightRange)!] }, sources, field };
-}
 
 /** The cases, by name. */
 function cases(): TracerCaseSource[] {
   const town = blockTown();
-  const land = hills();
-  // The town stands on the hills' flat middle: both kinds in one scene.
-  const mixedSources = [...town.sources.filter((_, i) => i % 2 === 0), ...land.sources.filter((_, i) => i % 2 === 0)];
   return [
     { name: 'blocks', scene: town.scene, sources: town.sources },
-    { name: 'terrain', scene: land.scene, sources: land.sources },
-    { name: 'mixed', scene: { ...town.scene, ...land.scene }, sources: mixedSources },
     ...extraTracerCases(),
   ];
 }

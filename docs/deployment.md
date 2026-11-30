@@ -155,7 +155,7 @@ Optional: `THIRDLIGHT_MCP_CLIENT_ID` (recorded as the command origin),
 `tl_diagnostics`, `tl_sessions`, `tl_play_start`/`tl_play_stop`,
 `tl_input_exercise`, `tl_game_control`, `tl_game_observe`, `tl_screenshot`,
 `tl_content_upload`, `tl_content_job`, `tl_content_query`,
-`tl_instance_buffer`, `tl_playtest`). What the play tools do:
+`tl_instance_buffer`, `tl_playtest`, `tl_bake_lighting`). What the play tools do:
 [Play tools](manual/features/play-tools.md).
 
 **The manual over MCP.** The server's instructions send an agent to
@@ -248,31 +248,23 @@ action, `ctx.shell`); a game loads its levels with `ctx.scenes.load` /
 ## Verification
 
 ```sh
-tools/gate.sh fast [e2e files…]             # per change: build, vitest, smoke e2e + the named files (minutes)
-tools/gate.sh full                          # everything incl. the leak test, before an item is done
-tools/gate.sh rerun                         # from the step the last red gate stopped at (lint, failed vitest files, failed e2e, perf)
-npm test                                    # unit + integration (vitest)
-npm run build && npm run test:e2e           # Playwright: real backend + Chromium
-npx playwright test --project=default       # every spec, WebGL 2 (no WebGPU)
-npx playwright test --project=webgpu        # the renderer-sensitive specs with headless WebGPU
+tools/gate.sh check                         # every green commit: build, lint (cached), the fast unit set, the boot check; under 5 min
+tools/gate.sh check --failed                # after a real fix: build, lint and only what failed in the last check
+tools/gate.sh start phase; tools/gate.sh wait   # a phase's close: everything, the picture set, the performance report
+tools/gate.sh start pictures; tools/gate.sh wait   # the picture set alone, for an agent's read (docs/pictures.md)
+npm test                                    # every unit test (vitest; TL_UNIT_SET=fast leaves out tests/slow-unit-files.json's)
+npm run build && npx playwright test tests/e2e/boot.e2e.ts   # the boot check alone: real backend + Chromium
 node tools/perf/run.mjs                     # the performance harness (long; see manual/features/performance.md)
 ```
 
-`npm run test:e2e` runs both Playwright projects: `default` (every spec,
-Chromium with WebGL 2 on SwiftShader and no WebGPU adapter, so `auto`, the
-default, covers the WebGL 2 fallback everywhere) and `webgpu` (the
-renderer-sensitive specs again with
-`--enable-unsafe-webgpu --enable-features=Vulkan --use-vulkan=swiftshader`:
-Dawn's SwiftShader adapter). The materials, textures, lightmaps,
-environment, lights, sky-texture, level-look and shadows specs run once per
-renderer variant: `auto` (no flag) and `webgl2` (forced with `?renderer=`)
-in `default`, `webgpu` in `webgpu` (the `auto` variant only with
-`TL_E2E_ALL_VARIANTS=1` where no WebGPU adapter exists, since it then draws
-exactly like `webgl2`); `TL_E2E_WORKERS=<n>` runs spec files in parallel
-(`tools/gate.sh` uses 2, its full gate 3 on a GPU host); the shader-parity and env-parity specs
-compare every shader type and environment with its reference image (drawn
-by the old WebGL renderer and frozen) on WebGL 2 and on WebGPU.
+The boot check (`tests/e2e/boot.e2e.ts`, five tests, one backend) is the only
+browser test; `npm run test:e2e` runs it too. The browser tests it replaced are
+in `archive/tests-e2e/` (historical, not run); what each checked and which
+unit test checks it now is in `docs/inventory-47t-ledger.md`. On a host with a
+usable GPU it draws on the product's renderer (`auto` → WebGPU); without one
+on SwiftShader with its WebGPU adapter. WebGL 2 is not checked (owner,
+2026-11-25; the old parity specs are in `archive/webgl2-parity/`).
 
-The browser tests need Playwright's Chromium (`npx playwright install
+The boot check needs Playwright's Chromium (`npx playwright install
 chromium`); on this LXC they use the library tree described in
 `tests/e2e/browser-env.mjs`.

@@ -7,13 +7,11 @@ import type { DecalPagesObservation } from './decal-pages';
 import type { DecalProjectorsObservation } from './decal-projectors';
 import type * as THREE from 'three';
 import type { Runtime, RuntimeSnapshot, EnvironmentBlendView, ResourceManager } from '@thirdlight/runtime';
-import type { LightingTier } from '@thirdlight/project-model';
+import type { LightingTier, QualityLevelConfig } from '@thirdlight/project-model';
 import type { MaterialFunctionLike } from './material-graph';
 import type { MaterialDefLike, MaterialLibrary, WindLike } from './material-library';
 import type { LightingBakeLike } from './lightmaps';
 import type { EnvironmentLayerLike, EnvironmentLike, QualityLevel } from './environment';
-import type { BlockLayerView, BlockLayerViewDiagnostics } from './block-layers';
-import type { TerrainViewDiagnostics } from './terrain-view';
 import type { BuiltInstanceSet, InstanceSetStats } from './instancing';
 import type { ViewCullDiagnostics } from './view-cull';
 import type { RuntimeMaterialsDiagnostics } from './runtime-materials';
@@ -53,39 +51,18 @@ export interface SceneAdapterOptions {
    */
   meshWorkerUrl?: string;
   /**
-   * A build's or the project's binary buffer by digest (terrain tiles; the
-   * game page's verified `manifest.buffers`, the editor's content route).
+   * A build's or the project's binary buffer by digest (splines' made data,
+   * instance buffers; the game page's verified `manifest.buffers`, the
+   * editor's content route).
    * Absent: the models' `resolveBuffer`, if any.
    */
   resolveBuffer?: (digest: string) => Promise<ArrayBuffer>;
-  /**
-   * The page's decoded terrain tiles, shared with collision (a game page
-   * reads its start scene's tiles before the simulation starts). Absent: the
-   * adapter keeps its own, read through `resolveBuffer` and packed in a
-   * worker of `meshWorkerUrl`.
-   */
-  terrainTiles?: import('./terrain-tile-store').TerrainTileStore;
-  /** Draw terrains (default true; false: none, a diagnostic comparison). */
-  terrain?: boolean;
-  /** The far ground's baked horizon light (default true; false: left out, a diagnostic comparison). */
-  terrainHorizon?: boolean;
-  /**
-   * World streaming (a game page): terrains and block layers with
-   * `streaming` keep only what is round the camera, within `budgetBytes`
-   * (the project's `streaming_budget_mb`); `onProblem` hears when the rings
-   * alone outgrow it. Absent (the editor's Scene view): everything loaded.
-   */
-  streaming?: { budgetBytes: number; onProblem?: (code: string, message: string) => void };
   /** Draw the scatter rules' copies (default true; false: none, a diagnostic comparison). */
   scatter?: boolean;
   /** Keep the surface cache resident round the view (default true; false: none, a diagnostic comparison). */
   surfaceCache?: boolean;
   /** Draw what splines make, their meshes and pieces (default true; false: none, a diagnostic comparison). */
   splines?: boolean;
-  /** Draw generated architecture (default true; false: none, a diagnostic comparison). */
-  architecture?: boolean;
-  /** Leave out what the rooms' portals do not show (default true; false: drawn anyway, a diagnostic comparison). */
-  portals?: boolean;
   /** The occlusion culling path the page pins (`?occlusion=`, a diagnostic comparison; absent or null: the setting's). */
   occlusion?: import('@thirdlight/runtime').OcclusionPath | null;
   /** The depth pyramid level drawn over the frame (`?occlusion=pyramid`; absent or null: the picture). */
@@ -94,10 +71,6 @@ export interface SceneAdapterOptions {
   occlusionProblem?: (code: string, message: string) => void;
   /** A problem for the game's author from a material whose shader samples more textures than the GPU allows (it draws a plain fallback), once a material. */
   textureUnitProblem?: (code: string, message: string) => void;
-  /** Where made architecture chunks are kept across visits (an exported game's IndexedDB; absent: memory only). */
-  architectureStore?: import('./architecture-view').ArchitectureChunkStore;
-  /** The style and preset graphs generated architecture's outlines are made by (absent: the engine's starters only). */
-  architectureStyles?: readonly import('@thirdlight/runtime').ArchitectureGraphLike[];
   /**
    * Something the next frame would draw differently arrived on its own (a
    * model, an instance set, a cookie): a host that draws on demand draws again.
@@ -263,9 +236,12 @@ export interface SceneAdapterOptions {
    * `seeThrough().set(…)`, and the game's scripts through the runtime's view
    * (`ctx.camera.setSeeThrough`, which then stands over the host's).
    * `pinned`: on or off whatever the project, the host or a script says (a
-   * page's `?seethrough=on|off`, a look and cost comparison).
+   * page's `?seethrough=on|off`, a look and cost comparison); `pinnedCut`:
+   * cut-away on or off whatever the camera says (`?seethrough=cutaway`).
+   * `rooms`: where the rooms the subjects stand in come from (a page's voxel
+   * worlds): their shells thin, or are cut away, round the subjects.
    */
-  seeThrough?: { readonly settings?: Partial<import('@thirdlight/runtime').SeeThroughSettings>; readonly pinned?: boolean; readonly prebuild?: boolean; readonly onProblem?: (code: string, message: string) => void };
+  seeThrough?: { readonly settings?: Partial<import('@thirdlight/runtime').SeeThroughSettings>; readonly pinned?: boolean; readonly pinnedCut?: boolean; readonly prebuild?: boolean; readonly rooms?: import('./see-through').SeeThroughRooms; readonly onProblem?: (code: string, message: string) => void };
   /**
    * The key light's shadow as a cached static map (static casters, drawn
    * only when they change) with a dynamic map on top (`cached-shadow.ts`;
@@ -316,8 +292,6 @@ export interface FrameDrawnInfo {
   /** The frame's draw calls, and the scene set revision it drew (the runtime's; -1 without scenes). */
   readonly draws?: number;
   readonly sceneRevision?: number;
-  /** Block layer chunks still waited to be meshed or swapped in when it was drawn (a scene's floor popping in after it). */
-  readonly blocksMeshing?: boolean;
 }
 
 /** Adapter diagnostics block (runtime.md, separate block; the shadow
@@ -398,23 +372,13 @@ export interface SceneAdapterDiagnostics {
   render?: Omit<RenderControlDiagnostics, 'upscale'> & { upscale: RenderControlDiagnostics['upscale'] | 'taau'; internal: [number, number] | null; taauHolding: boolean | null };
   /** The quality level drawn and its renderer settings; `keyShadowMapSize`: the key light's shadow map as drawn (absent: none). ABSENT after dispose. */
   quality?: QualityDiagnostics & { keyShadowMapSize?: number };
-  /** The block layers drawn (layers, chunk meshes, triangles). */
-  blocks?: BlockLayerViewDiagnostics;
-  /** The terrains drawn (tiles, texture bytes, nodes selected and in view per level, draws, main-thread ms). */
-  terrain?: TerrainViewDiagnostics;
-  /** World streaming (a game page): the budget, what is resident per kind, in the rings, kept past them and let go for the budget. */
-  streaming?: import('./world-stream').PageStreamDiagnostics;
   /** The splines' made meshes and pieces (present while an object carries a spline). */
   splines?: import('./spline-view').SplineViewDiagnostics;
-  /** Generated architecture: chunks drawn and being made, where they were made, generation times. */
-  architecture?: import('./architecture-view').ArchitectureViewDiagnostics;
-  /** The rooms generated architecture makes: rooms and portals, what the view sees, draws hidden, lights per room. */
-  rooms?: import('./room-culling').RoomCullingDiagnostics;
   /** Occlusion culling: the setting, the path frames cull on, the draws that could be left out and what the last frame left out. ABSENT after dispose. */
   /** The local lights' cluster lists (present once a frame was drawn). */
   clusters?: import('./cluster-frame').ClusterDiagnostics;
   occlusion?: import('./occlusion').OcclusionDiagnostics;
-  /** Rule scatter's stored copies drawn (block layers' and terrains'). */
+  /** Rule scatter's stored copies drawn (a voxel world's large plants). */
   scatter?: import('./stored-scatter').StoredScatterDiagnostics;
   /** Ground cover made near the camera. */
   cover?: import('./cover-view').CoverViewDiagnostics;
@@ -435,6 +399,11 @@ export interface SceneAdapterDiagnostics {
    */
   sceneGraph?: SceneGraphCounts;
   /**
+   * The stamped objects' models at the last frame (stamped-draw-cut.ts): those drawn (inside their voxel world's
+   * detail reach) and those cut past it; ABSENT where the loaded scenes hold none.
+   */
+  stampedModels?: { readonly drawn: number; readonly cut: number };
+  /**
    * The environment renderer — its post passes drawn (in order; `post` false: none), the quality level, the
    * MSAA samples, why it fell back to the direct path (null: it did not), and the image-based lighting re-bakes
    * of a sky changed in place (a blend, a moved sun light) so far — only when it moved past a threshold; ABSENT without one.
@@ -454,8 +423,8 @@ export interface SceneAdapterDiagnostics {
   vertexPaint?: import('./vertex-paint-draw').VertexPaintDiagnostics;
   /** See-through: whether it is on and armed, its subjects and their fades; ABSENT while it was never on. */
   seeThrough?: import('./see-through').SeeThroughDiagnostics;
-  /** The subjects foliage gives way to now, each with its ease in (0–1); absent: none. */
-  foliageBend?: { subjects: { id: string; ease: number }[] };
+  /** What presses into the interaction field now (each object with its ease in, 0–1) and the field's state; absent: nothing. */
+  interaction?: { objects: { id: string; ease: number }[]; field?: ReturnType<import('./interaction-field').InteractionField['state']> };
   /**
    * The precompiles (`renderer.compileAsync` before the first
    * present and after each scene attach): settled, failed (the frame then
@@ -499,6 +468,10 @@ export interface SceneAdapter {
   setRenderSettings?(settings: RenderSettingsLike, layer?: 'project' | 'player'): void;
   /** The quality level drawn (the page's, else the chosen one, else the project's, else the device's; the highest without any). */
   qualityLevel?(): QualityLevel;
+  /** The settings of the quality level drawn (what {@link qualityLevel} names, as the project or the engine lists it). */
+  qualityLevelSettings?(): QualityLevelConfig;
+  /** The frame-rate cap of the quality level drawn (its `frameRateCap`; null: none). */
+  qualityFrameRateCap?(): number | null;
   /**
    * The lighting drawn: the level's tier (`low` on WebGL 2), whether the
    * static surfaces' light runs live, and whether it has settled (live:
@@ -506,8 +479,16 @@ export interface SceneAdapter {
    * while the renderer or the live light is still starting).
    */
   lightingState?(): { readonly tier: LightingTier; readonly live: boolean; readonly settled: boolean };
+  /** The page's local lights as the clusters gathered them last (point, spot, area and effect lights, world space; read, never written). */
+  localLights?(): import('./cluster-build').ClusterLights;
   /** The GPU time (ms) and frames measured since the last call; null where nothing is measured (no timestamp queries). */
   takeGpuTime?(): { ms: number; frames: number; worst: number } | null;
+  /** GPU ms per frame of the render and compute passes in the last timestamp resolve, taking nothing (null: none measured); shares, not milliseconds, at a frame-rate cap. */
+  gpuPasses?(): { renderMs: number; computeMs: number | null } | null;
+  /** A measuring run's GPU load added to every frame (gpu-headroom.ts): ballast, copies of chosen roots, shadows hidden, the post stack bypassed. */
+  gpuLoad?(): import('./gpu-headroom').GpuLoad;
+  /** What the page's GPU measurement drives (game-host gpu-measure.ts): ballast, GPU frame times, the passes' hides, the scale's hold. */
+  gpuMeasure?(): import('./gpu-measure-target').GpuMeasureTargetLike;
   /**
    * Show an environment preset blend instead of the running
    * game's (an editor preview; null: the game's again).
@@ -556,10 +537,6 @@ export interface SceneAdapter {
   setLiveLighting?(on: boolean): void;
   /** What the lighting does now, per pass, and what the debug views draw (null: no surface cache). */
   lightingReport?(): import('./adapter-lighting-views').LightingReport | null;
-  /** Replace the architecture style and preset graphs (an edit): outlines are made again where their elements changed. */
-  setArchitectureStyles?(graphs: readonly import('@thirdlight/runtime').ArchitectureGraphLike[] | null): void;
-  /** A slider being dragged: values over one preset and those derived from it (null: the stored values). How many objects are made again. */
-  previewArchitecture?(preview: import('@thirdlight/runtime').ArchitecturePreview | null): number;
   /** A clipped decal's mesh as drawn now, in its entity's space (null: none, not made yet, or not a clipped decal): what "Bake to model" writes. */
   clippedDecalMesh?(entityId: string): THREE.Mesh | null;
   /** A clipped decal whose empty result is final at once (false: the editor's placement preview) or after the level's surfaces arrive (true, the default). */
@@ -571,7 +548,7 @@ export interface SceneAdapter {
    * stroke is drawn (vertex-paint-preview.ts). Null: nothing drawn to paint.
    */
   paintPreview?(entityId: string, target: import('./vertex-paint-preview').PaintPreviewTarget): import('./vertex-paint-preview').VertexPaintPreview | null;
-  /** The object a drawn mesh's vertex paint belongs to (a model or set: its entity; generated architecture or a spline: theirs), or null. */
+  /** The object a drawn mesh's vertex paint belongs to (a model or set: its entity; a spline: its), or null. */
   paintOwnerOf?(object: THREE.Object3D): string | null;
   /** Show one vertex paint channel (0–3: R, G, B, A) as grey over the view; null: the materials again. */
   paintChannelView?(channel: number | null): void;
@@ -607,25 +584,21 @@ export interface SceneAdapter {
   instanceBuffer?(digest: string): Float32Array | undefined;
   /** The model files that failed to load or build, with why (by asset id). */
   modelFailures?(): ReadonlyMap<string, { readonly code: string; readonly message: string }>;
-  /** The block layers drawn (a host drives layers of its own through it: the editor's block tools). */
-  blockLayers?(): BlockLayerView;
   /** The view's see-through: its settings and subjects (a game's script, the editor's preview). */
   seeThrough?(): import('./see-through').SeeThroughControl;
-  /** The terrains drawn (null: none): tiles, texture bytes, the nodes selected per level, draws. */
-  terrainDiagnostics?(): TerrainViewDiagnostics | null;
-  /** The terrains drawn: their fields (picking) and stroke previews (the editor's terrain tools). */
-  terrains?(): import('./terrain-view').TerrainView;
   /** The scatter rules' drawn copies (tests read their meshes). */
   scatter?(): import('./stored-scatter').StoredScatter;
   /** The ground cover near the camera (tests read it). */
   cover?(): import('./cover-view').CoverView;
+  /** The voxel worlds' large plants (their lists handed over by the host; drawn within each world's detail reach). */
+  plants?(): import('./voxel-plants-draw').VoxelPlants;
   /** The renderer drawing now (null before it is ready). */
   currentRenderer?(): AnyRenderer | null;
   /** The probe light the materials sample (its packed tiles; the editor's probe debug view draws them), or null without probes. */
   probeLighting?(): ProbeLighting | null;
   /** The last frame was not drawn (the renderer starting, a precompile running): a host drawing on demand asks again. */
   frameSkipped?(): boolean;
-  /** Whether the live light still has work (stale texels or probes, or texels its cache view has not drawn yet): a view drawn on demand draws again until it settles. */
+  /** Whether the live light still has work (stale texels or probes, a sky change or probe tiles not drawn yet, or texels its cache view has not drawn yet): a view drawn on demand draws again until it settles. */
   lightSettling?(): boolean;
   /** The last drawn frame's draw calls, triangles, MSAA samples and batches, without the whole diagnostics walk. */
   lastFrame?(): { drawCalls: number; triangles: number; samples: number; batching: AutoBatcherDiagnostics | null };

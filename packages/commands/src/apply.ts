@@ -28,7 +28,7 @@ import {
 } from './errors';
 import type { OpInput } from './content-ops';
 import { createHistory, executeRedo, executeUndo, recordForwardEdit } from './history';
-import { withFootprintChunks, writeSceneFootprints } from './footprint-ops';
+import { retiredFormatEdit } from './retired-format-check';
 import { withFollowChange } from './follow-ops';
 import type { OpSuccess } from './ops';
 import { assertRecorded, OP_ENTRIES } from './op-table';
@@ -133,10 +133,9 @@ function completeForward<S extends SceneDocument>(
   origin: HistoryEntry['origin'],
   applied: OpSuccess,
 ): ApplyOutcome<S> {
-  // Props' block footprints follow them in the same transaction (a cross-scene move leaves its cells).
-  const fp = applied.otherScene === undefined ? writeSceneFootprints(state.scene, applied.scene, state.content, applied.content ?? state.content, state.manifest) : null;
-  if (fp !== null && !fp.ok) return { ok: false, result: failure({ op, projectId, requestId }, fp.error) };
-  if (fp !== null && fp.scene !== null) applied = { ...applied, scene: fp.scene, change: withFootprintChunks(applied.change, fp.layers) };
+  // The formats the voxel world retired are kept as stored: an op may remove them, never create or change them.
+  const retired = retiredFormatEdit({ scene: state.scene, otherScene: state.otherScene?.scene, content: state.content }, { scene: applied.scene, otherScene: applied.otherScene?.scene, content: applied.content ?? state.content });
+  if (retired !== null) return { ok: false, result: failure({ op, projectId, requestId }, retired) };
   // An upgrade note (a former 2D project's) goes once the edit saved its component in the new form.
   const settled = withMigrationMarksCleared(state.scene as Parameters<typeof withMigrationMarksCleared>[0], applied.scene as Parameters<typeof withMigrationMarksCleared>[1]);
   if (settled !== applied.scene) applied = { ...applied, scene: settled as typeof applied.scene };
@@ -149,7 +148,6 @@ function completeForward<S extends SceneDocument>(
     change: applied.change,
     inverse: applied.inverse,
   };
-  if (fp !== null && fp.ok && fp.scene !== null) entry.footprints = fp.layers;
   // Components the op wrote besides its own change: the entry undoes and redoes them with it, and clients take them from the change.
   if (applied.follows !== undefined && applied.follows.length > 0) {
     entry.follows = applied.follows;

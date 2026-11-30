@@ -14,20 +14,6 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-max-blend-ground-speed"></a>`MAX_BLEND_GROUND_SPEED` | `1000` | A blend clip's ground speed bound (m/s): well past any running or driving clip. |
 | <a id="limit-max-layer-mask"></a>`MAX_LAYER_MASK` | `128` | Bone names in one layer mask (the import cap on joints per skin). |
 
-<a id="limits-project-model--architecture"></a>
-## `architecture.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-architecture-ao-defaults"></a>`ARCHITECTURE_AO_DEFAULTS` | `{"strength":0.6,"radius":0.5}` | Vertex AO: how dark a right-angled inside corner gets (0–1) and how far (m) the darkening reaches. |
-| <a id="limit-architecture-chunk-default"></a>`ARCHITECTURE_CHUNK_DEFAULT` | `16` | Metres a chunk side covers: what one worker job makes and one draw per material shows. |
-| <a id="limit-architecture-door-sill-max"></a>`ARCHITECTURE_DOOR_SILL_MAX` | `0.05` | An opening of a building's ground storey whose sill is at most this high over the floor (metres) is a door, linked to the interior when that is a scene of its own. |
-| <a id="limit-architecture-limits"></a>`ARCHITECTURE_LIMITS` | `{"coordinate":100000,"distanceMax":1000,"stepMin":0.05,"cellMin":0.1,"chunkMin":4,"chunkMax":1024,"profilePoints":256,"storeys":1000,"pieceElements":16,"bulgeMax":2.4}` | Bounds of one component's values: coordinates and sizes, so a request cannot ask for unbounded geometry. |
-| <a id="limit-architecture-lod-distance-default"></a>`ARCHITECTURE_LOD_DISTANCE_DEFAULT` | `40` | Metres from the camera past which the far level (no detail elements, no chamfers) is drawn. |
-| <a id="limit-architecture-roof-overhang-default"></a>`ARCHITECTURE_ROOF_OVERHANG_DEFAULT` | `0.3` | Metres a building's eaves reach past its walls when its roof names no overhang. |
-| <a id="limit-architecture-roof-slot-default"></a>`ARCHITECTURE_ROOF_SLOT_DEFAULT` | `"upper_wall"` | The trim slot a roof wears when it names none (the starter row layout has no roof row; a sheet with one names it). |
-| <a id="limit-architecture-step-default"></a>`ARCHITECTURE_STEP_DEFAULT` | `0.5` | Metres between samples on arcs and curves. |
-
 <a id="limits-project-model--area-lights"></a>
 ## `area-lights.ts`
 
@@ -43,62 +29,6 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 |---|---|---|
 | <a id="limit-behavior-graph-limits"></a>`BEHAVIOR_GRAPH_LIMITS` | `{"nodes":256,"functions":32,"loopIterationsPerStep":10000,"listItems":1024,"mapEntries":256,"switchCases":32}` |  |
 | <a id="limit-data-type-default"></a>`DATA_TYPE_DEFAULT` | `{"number":0,"boolean":false,"string":"","vector":[0,0,0]}` | The default value of each data type (an unwired collection is empty). |
-
-<a id="limits-project-model--block-connect"></a>
-## `block-connect.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-block-connect-with-max"></a>`BLOCK_CONNECT_WITH_MAX` | `32` | The most other block types one type connects with. |
-
-<a id="limits-project-model--block-grid"></a>
-## `block-grid.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-block-edit-max-cells"></a>`BLOCK_EDIT_MAX_CELLS` | `1048576` | Most cells one command may visit (a box volume, a flood, an array). |
-| <a id="limit-block-edit-max-edits"></a>`BLOCK_EDIT_MAX_EDITS` | `256` | Most edits in one command. |
-| <a id="limit-surface-edit-max-columns"></a>`SURFACE_EDIT_MAX_COLUMNS` | `4096` | Most columns one `surface` edit sets (one command stays well under the 64 KiB request cap). |
-
-<a id="limits-project-model--block-layers"></a>
-## `block-layers.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-block-corner-max"></a>`BLOCK_CORNER_MAX` | `4` | The highest corner of a sloped cell, in cell heights. A column's top cell is the row under its lowest corner, so a column whose corners differ by up to three rows is always one smooth surface (its cell reaches up to three rows into the cells above it, which stay empty); steeper columns keep a wall. Three rows covers 56° on half-height cells and 71° on cubes. |
-| <a id="limit-block-footprint-max"></a>`BLOCK_FOOTPRINT_MAX` | `64` | Largest footprint side in cells (a building lot, not a district). |
-| <a id="limit-block-layer-default"></a>`BLOCK_LAYER_DEFAULT` | `{"cellSize":[1,1,1],"bounds":{"min":[0,0,0],"max":[64,16,64]}}` | Engine default for a new layer: 1 m cubes (a common kit module; the E8 target's cell height is data — a half-metre step is `cellSize [1, 0.5, 1]`) over 64 × 16 × 64 cells (the interactive-editing target of E8). |
-| <a id="limit-block-limits"></a>`BLOCK_LIMITS` | `{"variants":8,"variantWeight":1000,"footprint":8,"customBoxes":8,"cellFields":32,"enumValues":32,"stringLength":64,"stampCells":16384,"stampSize":64,"layerWidth":1024,"layerHeight":256,"coordinateXZ":4096,"coordinateY":1024,"chunkPalette":4096,"regions":256,"regionBoxes":1024,"cellSizeMin":0.05,"cellSizeMax":64}` | Engine limits (they protect the runtime and keep requests under the 64 KiB command cap): block types of 8 variants, 32 metadata fields, stamps of at most 16,384 cells, a layer up to 1,024 × 256 × 1,024 cells, coordinates within ±4,096 horizontally and ±1,024 vertically, 256 regions of 1,024 boxes. A project has as many block types and stamps as it needs (each is edited alone; cells name a type by id through a per-chunk palette), a scene as many layers and a layer as many cells as its bounds hold: what bounds them is memory (`tl_content_query target="blocks"` and Play's diagnostics show each layer's; the streaming budget bounds streamed chunks), never a count. |
-| <a id="limit-block-max-slope-range"></a>`BLOCK_MAX_SLOPE_RANGE` | `{"min":1,"max":89}` | The steepest and flattest `maxSlope` a layer may set (degrees). |
-| <a id="limit-block-plane-z-max"></a>`BLOCK_PLANE_Z_MAX` | `262144` | How far from the world origin a layer's stored play plane z may lie (metres): the layer coordinates' reach at the largest cells. |
-
-<a id="limits-project-model--block-mesh"></a>
-## `block-mesh.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-collision-piece-limits"></a>`COLLISION_PIECE_LIMITS` | `{"vertices":1024,"triangles":2048}` | A collision piece is one mesh collider, so it keeps the mesh collider's limits. |
-
-<a id="limits-project-model--block-sculpt"></a>
-## `block-sculpt.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-sculpt-limits"></a>`SCULPT_LIMITS` | `{"radiusMin":0.5,"radiusMax":32,"strengthMax":16}` | The largest brush radius (cells) and strength (cells per dab for raise and lower). |
-
-<a id="limits-project-model--block-walk"></a>
-## `block-walk.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-walk-query-max-nodes"></a>`WALK_QUERY_MAX_NODES` | `65536` | The most places one path or reach query visits (an engine bound protecting a step's budget). |
-
-<a id="limits-project-model--block-wall-paint"></a>
-## `block-wall-paint.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-wall-paint-max-steps"></a>`WALL_PAINT_MAX_STEPS` | `16` | Most points per cell side across or per row in height (a large cell's points are further apart). |
 
 <a id="limits-project-model--blocks"></a>
 ## `blocks.ts`
@@ -133,7 +63,7 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 
 | Constant | Value | What it is |
 |---|---|---|
-| <a id="limit-collider-3-d-limits"></a>`COLLIDER_3D_LIMITS` | `{"convexPoints":64,"meshVertices":1024,"meshTriangles":2048,"pointsTotal":1048576,"heightfieldCells":1024}` | The limits of the 3D collider shapes. A hull of 64 points and a mesh of 1,024 vertices / 2,048 triangles are far beyond a collision proxy (a `_COL` node is a handful of boxes' worth of triangles) and keep one collider inside a command request (64 KiB); a scene holds at most 1,048,576 hull/mesh points in all (a thousand full meshes: Rapier builds them in about 2 s at load and steps them in under 1 ms, measured). Every coordinate lies within the 64 m collider extent, like a polygon's. A compound has no shape count of its own: its hulls' and meshes' points count toward that scene budget, and the command request bounds one edit. A heightfield (made by the engine from a terrain tile, never authored) has at most `heightfieldCells` cells a side: the largest tile's. |
+| <a id="limit-collider-3-d-limits"></a>`COLLIDER_3D_LIMITS` | `{"convexPoints":64,"meshVertices":1024,"meshTriangles":2048,"pointsTotal":1048576,"heightfieldCells":1024}` | The limits of the 3D collider shapes. A hull of 64 points and a mesh of 1,024 vertices / 2,048 triangles are far beyond a collision proxy (a `_COL` node is a handful of boxes' worth of triangles) and keep one collider inside a command request (64 KiB); a scene holds at most 1,048,576 hull/mesh points in all (a thousand full meshes: Rapier builds them in about 2 s at load and steps them in under 1 ms, measured). Every coordinate lies within the 64 m collider extent, like a polygon's. A compound has no shape count of its own: its hulls' and meshes' points count toward that scene budget, and the command request bounds one edit. A heightfield (made by the engine from a ground tile, never authored) has at most `heightfieldCells` cells a side: the largest tile's (1,025 samples). |
 | <a id="limit-max-collider-extent"></a>`MAX_COLLIDER_EXTENT` | `64` |  |
 | <a id="limit-max-polygon-vertices"></a>`MAX_POLYGON_VERTICES` | `8` | The points of one 2D polygon collider. A scene has no collider count of its own: every entity may carry one (the scene's entity cap bounds them); 16,384 static colliders cost Rapier about 3 ms a step (measured). |
 | <a id="limit-min-polygon-area"></a>`MIN_POLYGON_AREA` | `0.000001` |  |
@@ -187,18 +117,20 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-max-folder-depth"></a>`MAX_FOLDER_DEPTH` | `32` | The deepest folder of the game folder the editor reads resources and asset files from. |
 | <a id="limit-max-font-family-name"></a>`MAX_FONT_FAMILY_NAME` | `64` | The longest family name a font version records (characters). |
 | <a id="limit-max-font-versions"></a>`MAX_FONT_VERSIONS` | `8` | Versions of one font asset record (TTF, OTF, WOFF2, WOFF). |
-| <a id="limit-max-open-stages"></a>`MAX_OPEN_STAGES` | `8` | Open import stages per project, and their staged bytes together. |
+| <a id="limit-max-import-bytes"></a>`MAX_IMPORT_BYTES` | `68423696` | The largest imported file of any kind (bytes): the upload stage's bound, an asset record's `sourceByteLength` and a source read back. Each kind's own inspector keeps its own bound under it. |
+| <a id="limit-max-open-stages"></a>`MAX_OPEN_STAGES` | `8` | Open import stages per project, and their staged bytes together (four of the largest files at once). |
 | <a id="limit-max-owned-transforms"></a>`MAX_OWNED_TRANSFORMS` | `16` | The most entities a script may own the transforms of (`ownedTransforms`). |
 | <a id="limit-max-prefab-bytes"></a>`MAX_PREFAB_BYTES` | `1048576` |  |
 | <a id="limit-max-prefab-depth"></a>`MAX_PREFAB_DEPTH` | `16` |  |
 | <a id="limit-max-prefab-entities"></a>`MAX_PREFAB_ENTITIES` | `1024` | One prefab: its entities (a building or a vehicle of many parts) and its depth. A prefab is one content file, so its bytes have the content file cap. |
 | <a id="limit-max-prefab-overrides"></a>`MAX_PREFAB_OVERRIDES` | `64` | The most overrides one prefab instantiation request carries (commands and the editor's planner check it). |
 | <a id="limit-max-request-bytes"></a>`MAX_REQUEST_BYTES` | `65536` | The largest command request, in canonical bytes (the whole envelope). It bounds what one parse and one undo step carry, and with it how many objects one command names: a selection is moved, pasted, edited or deleted in one command (one undo step) with no count of its own. Only a stream of batches (a scatter or decal stroke as it is drawn) is split by these bytes. Defined here, not in commands, because the editor reads model limits but not commands. |
-| <a id="limit-max-source-bytes"></a>`MAX_SOURCE_BYTES` | `33554432` | The largest imported file (bytes): a model, an image, a font, an audio file of any length. It is the upload stage's bound too; the number of files is not bounded. |
+| <a id="limit-max-source-bytes"></a>`MAX_SOURCE_BYTES` | `33554432` | The largest imported model or audio file (bytes; an audio file of any length). Textures have their own bound ({@link MAX_TEXTURE_SOURCE_BYTES}); the upload stage takes the larger ({@link MAX_IMPORT_BYTES}). The number of files is not bounded. |
 | <a id="limit-max-source-path-length"></a>`MAX_SOURCE_PATH_LENGTH` | `512` | The longest accepted `sourcePath` (UTF-16 code units). |
-| <a id="limit-max-staged-bytes-per-project"></a>`MAX_STAGED_BYTES_PER_PROJECT` | `134217728` |  |
+| <a id="limit-max-staged-bytes-per-project"></a>`MAX_STAGED_BYTES_PER_PROJECT` | `273694784` |  |
 | <a id="limit-max-texture-edge"></a>`MAX_TEXTURE_EDGE` | `4096` | The largest texture edge (pixels): every GPU the engine targets samples it; texture streaming revisits it. |
 | <a id="limit-max-texture-layers"></a>`MAX_TEXTURE_LAYERS` | `256` | The layers of a texture array (WebGL 2 and WebGPU both guarantee 256). |
+| <a id="limit-max-texture-source-bytes"></a>`MAX_TEXTURE_SOURCE_BYTES` | `68423696` | The largest imported texture file (bytes): derived from the largest texture, so any image the engine can draw at full size imports, however busy (noise and normal maps barely compress: a 4096² normal map is ~60 MB as a PNG). The worst PNG of `MAX_TEXTURE_EDGE`² 8-bit RGBA stores its rows uncompressed; 1/256 more covers zlib's stored-block headers and IDAT chunks of at least 4 KiB, and 1 MiB its other chunks (colour profile, text). 16-bit images of that size may not fit. |
 | <a id="limit-max-texture-versions"></a>`MAX_TEXTURE_VERSIONS` | `8` | Versions of one texture asset record (PNG/JPEG/WebP/KTX2). |
 | <a id="limit-max-total-decoded-bytes"></a>`MAX_TOTAL_DECODED_BYTES` | `536870912` | The total decoded bytes of one model (`decodedGeometryBytes + decodedImageBytes`). |
 | <a id="limit-model-json-chunk-bytes-max"></a>`MODEL_JSON_CHUNK_BYTES_MAX` | `8388608` | The largest JSON chunk of an imported GLB (bytes). |
@@ -241,6 +173,13 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 |---|---|---|
 | <a id="limit-dialogue-defaults"></a>`DIALOGUE_DEFAULTS` | `{"textSpeed":40,"autoAdvance":false,"autoDelay":0.5,"duck":0.4,"backlog":50,"blipEvery":2,"blipVolume":0.6,"expression":"neutral","voiceMaxLateMs":1000}` | Engine defaults, each with a genre-neutral reason: - textSpeed 40 chars/s: comfortably faster than speech (~15 chars/s), so the text leads a voice and a silent line reads without waiting. - autoDelay 0.5 s: a beat after the voice ends before the next line. - duck 0.4: a voice stays clear over music and effects without silencing them. - backlog 50 lines: a scene's worth of history in a small view model. - blipEvery 2, blipVolume 0.6: a blip per syllable-ish, under the music. |
 | <a id="limit-dialogue-limits"></a>`DIALOGUE_LIMITS` | `{"nodes":1024,"portraits":32,"textChars":1024,"optionChars":256,"exprChars":512,"variables":256,"variableText":256,"bindings":16,"seen":8192,"backlog":100,"hopsPerStep":256,"frameInputs":8,"nameChars":64,"signalValueChars":256}` |  |
+
+<a id="limits-project-model--dressing"></a>
+## `dressing.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-dressing-limits"></a>`DRESSING_LIMITS` | `{"density":{"min":0.0001,"max":100},"spacingMax":100,"coverSpacingMax":8,"scale":{"min":0.01,"max":100},"slopeMax":90,"yawMax":360,"wetnessMax":7,"distanceMax":8,"noiseScaleMin":0.01,"noiseScaleMax":100000}` | Bounds of a dressing's values (dimensions of a value, not counts): the scatter rules' own where a field is one of theirs. |
 
 <a id="limits-project-model--effect-graph-kinds"></a>
 ## `effect-graph-kinds.ts`
@@ -286,13 +225,12 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 |---|---|---|
 | <a id="limit-event-cue-limits"></a>`EVENT_CUE_LIMITS` | `{"name":64}` | Engine limits: the name length (a signal name's). The table has as many rows as the game needs. |
 
-<a id="limits-project-model--foliage-bend"></a>
-## `foliage-bend.ts`
+<a id="limits-project-model--fog-body"></a>
+## `fog-body.ts`
 
 | Constant | Value | What it is |
 |---|---|---|
-| <a id="limit-foliage-bend-defaults"></a>`FOLIAGE_BEND_DEFAULTS` | `{"margin":0.3,"strength":1,"recovery":1,"ruleBend":1}` |  |
-| <a id="limit-foliage-bend-limits"></a>`FOLIAGE_BEND_LIMITS` | `{"radius":{"min":0.05,"max":50},"strength":{"min":0,"max":4},"recovery":{"min":0,"max":30},"ruleBend":{"min":0,"max":4}}` |  |
+| <a id="limit-fog-body-fade-default-m"></a>`FOG_BODY_FADE_DEFAULT_M` | `1` | A body's fade when none is set (metres). |
 
 <a id="limits-project-model--frame-rate-cap"></a>
 ## `frame-rate-cap.ts`
@@ -300,6 +238,13 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | Constant | Value | What it is |
 |---|---|---|
 | <a id="limit-frame-rate-cap-choices"></a>`FRAME_RATE_CAP_CHOICES` | `["30","60","120","none"]` | What a settings field bound to the cap may choose: each cap as text, and 'none' (no cap). |
+
+<a id="limits-project-model--game-data"></a>
+## `game-data.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-game-data-depth-max"></a>`GAME_DATA_DEPTH_MAX` | `32` | Nesting depth of game data (JSON parsers stop far deeper; this keeps a walk over it bounded). |
 
 <a id="limits-project-model--graph"></a>
 ## `graph.ts`
@@ -329,12 +274,13 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-instance-brush-defaults"></a>`INSTANCE_BRUSH_DEFAULTS` | `{"radius":2,"density":1,"spacing":0.5,"scale":[0.8,1.2],"yaw":360,"align":0,"seed":1}` | A new brush's settings (the editor's starting point). |
 | <a id="limit-instance-brush-limits"></a>`INSTANCE_BRUSH_LIMITS` | `{"dabs":256,"samples":1536,"radius":{"min":0.05,"max":50},"density":{"min":0.001,"max":100},"spacing":{"min":0,"max":50},"scale":{"min":0.01,"max":100},"yaw":{"min":0,"max":360},"align":{"min":0,"max":1},"extent":100000}` | What one stroke may carry. `dabs` and `samples` keep a stroke (with its surface, three numbers per candidate) inside one command request; the rest are the fields' sane ranges. |
 
-<a id="limits-project-model--kits"></a>
-## `kits.ts`
+<a id="limits-project-model--interactor"></a>
+## `interactor.ts`
 
 | Constant | Value | What it is |
 |---|---|---|
-| <a id="limit-kit-limits"></a>`KIT_LIMITS` | `{"descriptionChars":1024,"piecesPerSlot":8,"weightMax":1000}` |  |
+| <a id="limit-interactor-defaults"></a>`INTERACTOR_DEFAULTS` | `{"margin":0.3,"strength":1,"recovery":1,"ruleBend":1}` |  |
+| <a id="limit-interactor-limits"></a>`INTERACTOR_LIMITS` | `{"radius":{"min":0.05,"max":50},"strength":{"min":0,"max":4},"recovery":{"min":0,"max":30},"ruleBend":{"min":0,"max":4}}` |  |
 
 <a id="limits-project-model--light-layers"></a>
 ## `light-layers.ts`
@@ -352,3 +298,40 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-max-lightmap-atlases"></a>`MAX_LIGHTMAP_ATLASES` | `16` | One scene bake's atlases, entries and baked lights: the bake format's own bounds (scalable lighting reworks the bake). |
 | <a id="limit-max-lightmap-entries"></a>`MAX_LIGHTMAP_ENTRIES` | `4096` |  |
 | <a id="limit-max-surface-bake-files"></a>`MAX_SURFACE_BAKE_FILES` | `64` | Most files of one saved surface bake (each up to `MAX_TEXTURE_EDGE` rows of the container's width). |
+
+<a id="limits-project-model--manifest"></a>
+## `manifest.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-manifest-content-file-max-bytes"></a>`MANIFEST_CONTENT_FILE_MAX_BYTES` | `33554432` | The most bytes one content file of a Play build or an export may hold; the play content store takes it as its single-artifact cap. |
+| <a id="limit-runtime-content-manifest-max-bytes"></a>`RUNTIME_CONTENT_MANIFEST_MAX_BYTES` | `33554432` | The manifest document cap: the manifest is one file like the content files it lists, so it has their per-file cap. Asset rows, rigs and prefabs are still inline and grow with the game; a fixed cap below a file's would bound how many assets a game ships. |
+
+<a id="limits-project-model--material-graph-kinds"></a>
+## `material-graph-kinds.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-material-data-max"></a>`MATERIAL_DATA_MAX` | `64` | The largest data parameter, cells per side (engine limit): 64 × 64 RGBA8 is 16 KiB per object — enough for a per-cell overlay of a large board or map region, small enough to send whole on every change. |
+
+<a id="limits-project-model--material-layers"></a>
+## `material-layers.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-material-layer-max"></a>`MATERIAL_LAYER_MAX` | `255` | The most material layers a surface can index (one byte per index). |
+
+<a id="limits-project-model--material-profiles"></a>
+## `material-profiles.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-physical-defaults"></a>`PHYSICAL_DEFAULTS` | `{"density":1000,"friction":0.5,"restitution":0}` | What a material with no profile and no override has. |
+| <a id="limit-physical-limits"></a>`PHYSICAL_LIMITS` | `{"densityMax":30000,"frictionMax":4,"restitutionMax":1,"flowRateMax":100}` | The ranges of the physical numbers (a validator's and a descriptor's). |
+
+<a id="limits-project-model--material-schema"></a>
+## `material-schema.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-default-wind"></a>`DEFAULT_WIND` | `{"direction":[1,0],"strength":0.5,"gust":0.4,"gustFrequency":0.3,"turbulence":0.3}` | The wind when a project sets none — a light breeze along +X (0.5 with 0.4 gusts every ~3 s, a little turbulence): foliage moves a little in any scene; 0 strength stills it. |

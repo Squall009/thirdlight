@@ -12,7 +12,7 @@ export type DescriptorJson = null | boolean | number | string | readonly Descrip
 export type DescriptorScalar = string | number | boolean;
 
 /** The units a field may be in (display text; values are stored in these units). */
-export type DescriptorUnit = 'm' | 'm/s' | 'm/s²' | 's' | 'deg' | 'deg/s' | 'cd' | '1/m' | 'points' | 'points/s' | '×' | 'Hz' | 'voices' | 'px' | 'ms' | 'MiB' | '/s' | 'EV';
+export type DescriptorUnit = 'm' | 'm/s' | 'm/s²' | 's' | 'deg' | 'deg/s' | 'cd' | '1/m' | 'points' | 'points/s' | '×' | 'Hz' | 'voices' | 'px' | 'ms' | 'MiB' | '/s' | 'EV' | 'kg/m³';
 
 /** The Scene-view handle kinds (the Scene view draws and drags them). */
 export const HANDLE_KINDS = ['box2', 'box3', 'radius', 'capsule', 'cone', 'direction', 'path', 'polygon', 'point', 'height', 'bounds', 'spline'] as const;
@@ -143,6 +143,10 @@ export interface NumberFieldDescriptor extends FieldBase {
   /** 0 is refused. */
   readonly nonZero?: boolean;
   readonly step?: number;
+  /** Only these values (a choice of numbers, e.g. a cell size). */
+  readonly values?: readonly number[];
+  /** What each of `values` is called (same order; shown instead of the number). */
+  readonly valueLabels?: readonly string[];
 }
 export interface IntFieldDescriptor extends FieldBase {
   readonly type: 'int';
@@ -261,7 +265,7 @@ export interface ComponentsFieldDescriptor extends FieldBase {
 export interface JsonFieldDescriptor extends FieldBase {
   readonly type: 'json';
   /** Where its type comes from, when it is typed elsewhere. */
-  readonly typedBy?: 'behaviorDeclaration' | 'animatorParameter' | 'propertyType' | 'materialParameter' | 'effectParameter' | 'uiBinding' | 'uiAction' | 'uiStyleRef' | 'uiWidget' | 'uiPadding' | 'uiStyle' | 'uiStyleState' | 'cellField';
+  readonly typedBy?: 'behaviorDeclaration' | 'animatorParameter' | 'propertyType' | 'materialParameter' | 'effectParameter' | 'uiBinding' | 'uiAction' | 'uiStyleRef' | 'uiWidget' | 'uiPadding' | 'uiStyle' | 'uiStyleState';
   /** `uiBinding`: the plain value a binding stands in for (the editor offers it or a view-model path). */
   readonly valueType?: 'number' | 'text' | 'bool' | 'texture' | 'entity';
   /**
@@ -319,6 +323,8 @@ export interface HandleDescriptor {
   readonly loop?: FieldCondition;
   /** `height`: a capsule field (pointer to its object) whose feet the height is measured from (read, not dragged). */
   readonly from?: string;
+  /** `height`: the field is a height in the scene (a water level), not above the object; drawn over the object all the same. */
+  readonly scene?: true;
   /**
    * The frame's origin is another object — the one an entity
    * field (pointer) names, plus an optional offset field — instead of this

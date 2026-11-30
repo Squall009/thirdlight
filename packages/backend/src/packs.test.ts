@@ -1,88 +1,34 @@
 /**
- * The engine's Basic Kit pack, as files and over HTTP:
- *
- * - the pack resolves: `pack.json` reads, every file matches its digest;
- * - its trim sheet passes the trim sheet spec's checklist as the kit editor
- *   runs it (project-model `trimSpecChecks`: size, density, gutters, the
- *   standard slots at their bounds, safe mip level, gutters repeating their
- *   rows within the compression's tolerance, no seams, height in A), with
- *   KTX2 maps of the sheet's size (albedo sRGB, normal and ORM linear);
- * - the door and window pass the kit's piece checks (`kitPieceChecks`:
- *   origin at the bottom centre, transforms applied, whole cells, `_COL`,
- *   LOD0..2, trim UVs inside one row, no vertex colours), within their
- *   triangle budgets;
- * - `POST …/packs/basic-kit` adds it to a project as ordinary items (the
- *   assets published and inspected, the material, presets, block types and
- *   the kit) as one undo (and redo) step, the kit's references all resolve,
- *   a second add is refused, and the kit check (`GET …/kits/basic-kit/check`)
- *   finds its pieces and sheet to the spec.
+ * The engine's Basic Kit pack over HTTP: `POST …/packs/basic-kit` adds it to
+ * a project as ordinary items (the assets published and inspected, the
+ * cover's and the large plants' materials and the dressings; nothing of a
+ * retired format, so no command is skipped) as one undo (and redo) step, the
+ * dressings' models are the project's assets wearing the cover's materials,
+ * and a second add is refused. An old pack's commands that make a retired
+ * format are still left out and listed; a voxel world op is refused outside
+ * a template's setup.
  */
 import { resolve } from 'node:path';
 
-import type { MaterialDef } from '@thirdlight/project-model';
-import { kitProblems } from '@thirdlight/project-model/kits';
-import { kitPieceChecks, pieceFacts, trimSpecChecks, type KitCheckReport } from '@thirdlight/project-model/kit-checks';
-import { TRIM_STARTER_ROWS, type TrimSheet } from '@thirdlight/project-model/trim-sheet';
+import type { DressingDef, MaterialDef } from '@thirdlight/project-model';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { KTX2_TRANSFER_SRGB, readKtx2 } from './ktx2-container';
-import { TRIM_CHECK_TOLERANCE_TRANSCODED } from './trim-check';
 import { runCommandNow } from './asset-files';
 import { createAssetInspector } from './content';
-import { createPackInstaller, listPacks, loadPack, type Pack } from './packs';
+import { createPackInstaller, loadPack, type Pack } from './packs';
 import { api, startBackend, type TestBackend } from './test-helpers';
-import { decodeTextureRgba } from './texture-encode';
 
 const REPO = resolve(import.meta.dirname, '..', '..', '..');
 const loaded = loadPack(REPO, 'basic-kit');
 if (!loaded.ok) throw new Error(loaded.message);
 const PACK: Pack = loaded.pack;
 const FILES = loaded.files;
-const fileOf = (assetId: string): Uint8Array => FILES.get(PACK.assets.find((a) => a.assetId === assetId)!.file)!;
-const MATERIAL = (PACK.commands.find((c) => c.op === 'setMaterial')!.args['material'] as MaterialDef);
-const SHEET = MATERIAL.trim as TrimSheet;
-
-describe('the Basic Kit pack', () => {
-  it('resolves: listed, every file present with its digest, inside the download target', () => {
-    expect(listPacks(REPO).map((p) => p.packId)).toContain('basic-kit');
-    const total = PACK.assets.reduce((n, a) => n + a.bytes, 0);
-    // The kit's sheet and pieces download in at most 4 MB.
-    expect(total).toBeLessThanOrEqual(4_000_000);
-    expect(PACK.commands.map((c) => c.op)).toEqual(['setMaterial', ...Array(6).fill('setGraph'), ...Array(7).fill('setBlockType'), 'setKit']);
-  });
-
-  it('has a trim sheet made to the spec', async () => {
-    expect(SHEET.realHeight).toBe(true);
-    // The engine's starter rows are the spec's table.
-    for (const r of TRIM_STARTER_ROWS) expect(SHEET.rows.find((x) => x.slot === r.slot), r.slot).toEqual(r);
-    for (const id of [MATERIAL.textures['map']!, MATERIAL.textures['normalMap']!, MATERIAL.textures['ormMap']!]) {
-      const k = readKtx2(fileOf(id))!;
-      expect([k.width, k.height], id).toEqual([2048, 2048]);
-      expect(k.levels.length, id).toBe(12);
-      expect(k.transfer === KTX2_TRANSFER_SRGB, id).toBe(id === MATERIAL.textures['map']);
-    }
-    const albedo = await decodeTextureRgba(fileOf(MATERIAL.textures['map']!), 2048 * 2048);
-    if (!albedo.ok) throw new Error(albedo.message);
-    // The spec's checklist, as the kit editor runs it: gutters within what ETC1S moves.
-    const report = trimSpecChecks(SHEET, { rgba: albedo.data, width: albedo.width, height: albedo.height, tolerance: TRIM_CHECK_TOLERANCE_TRANSCODED });
-    expect(report.checks.filter((c) => c.state !== 'ok')).toEqual([]);
-    expect(report.rows.every((r) => r.state === 'ok')).toBe(true);
-  });
-
-  for (const [assetId, piece, budget] of [['basic-door', 'door', 500], ['basic-window', 'window', 400]] as const) {
-    it(`${piece}: passes the kit's piece checks within its triangle budget`, () => {
-      const facts = pieceFacts(fileOf(assetId), piece);
-      const asset = PACK.assets.find((a) => a.assetId === assetId)!;
-      const checks = kitPieceChecks(facts, { slot: piece, sheet: { materialId: MATERIAL.materialId, trim: SHEET }, materials: asset.materials! });
-      expect(checks.filter((c) => c.state !== 'ok')).toEqual([]);
-      expect(checks.map((c) => c.id)).toEqual(['origin', 'transform', 'size', 'collision', 'lods', 'uvs', 'colour']);
-      expect(facts.lods).toEqual([0, 1, 2]);
-      expect(facts.triangles[0]).toBeLessThanOrEqual(budget);
-      expect(facts.triangles[1]).toBeLessThan(facts.triangles[0]!);
-      expect(facts.triangles[2]).toBeLessThanOrEqual(facts.triangles[1]!);
-    });
-  }
-});
+/** Commands of an older pack that make a retired format (a block type, a level kit, an architecture preset): left out when it is added. */
+const RETIRED_PACK_COMMANDS: Pack['commands'] = [
+  { op: 'setBlockType', args: { block: { blockId: 'old-ground', name: 'Ground', variants: [{ color: '#ffffff' }], shape: 'full' } } },
+  { op: 'setKit', args: { kit: { kitId: 'old-kit', name: 'Old kit', blockTypes: ['old-ground'] } } },
+  { op: 'setGraph', args: { graph: { graphId: 'old-room', kind: 'architecture-preset', name: 'Room', graph: { nodes: [], edges: [] } } } },
+];
 
 describe('adding the Basic Kit to a project over HTTP', () => {
   let tb: TestBackend;
@@ -103,7 +49,10 @@ describe('adding the Basic Kit to a project over HTTP', () => {
     expect((listed.json as { packs: { packId: string }[] }).packs.map((p) => p.packId)).toContain('basic-kit');
     const r = await post(`/api/v1/projects/${P}/packs/basic-kit`, { origin: { kind: 'mcp', clientId: 'packs-test' } });
     expect(r.status, JSON.stringify(r.json).slice(0, 600)).toBe(200);
-    expect(r.json['added'].length).toBe(PACK.assets.length + 2 + PACK.commands.length);
+    // Every asset published, every command run (the kit holds nothing of a retired format: none skipped), and a material mapping a model.
+    expect(r.json['skipped']).toBeUndefined();
+    expect(PACK.commands.map((c) => c.op).filter((op) => op !== 'setMaterial' && op !== 'setDressing')).toEqual([]);
+    expect(r.json['added'].length).toBe(PACK.assets.length + PACK.assets.filter((a) => a.materials !== undefined).length + PACK.commands.length);
     const q = await post(`/api/v1/projects/${P}/commands`, { op: 'queryProject', projectId: P, args: {} });
     const content = await api(`${tb.authUrl}/api/v1/projects/${P}/content/assets`, { method: 'GET', token: tb.authToken, origin: null });
     const assets = (content.json as { assets?: { assetId: string; materials?: Record<string, string> }[]; entries?: { assetId: string }[] });
@@ -113,14 +62,26 @@ describe('adding the Basic Kit to a project over HTTP', () => {
     const captured = tb.backend._test.service.readCapturedV3(P);
     if (!captured.ok) throw new Error('no project');
     const c = captured.read.content as unknown as Record<string, any>;
-    expect(c['kits'].map((k: { kitId: string }) => k.kitId)).toEqual(['basic-kit']);
-    expect(c['blockTypes'].length).toBe(7);
-    expect(c['assets'].find((a: { assetId: string }) => a.assetId === 'basic-door').materials).toEqual({ trim: 'basic-trim' });
-    expect(kitProblems(c as never)).toEqual([]);
+    // Nothing of a retired format: no level kit, block type, architecture preset or trim sheet.
+    expect(c['kits']).toBeUndefined();
+    expect(c['blockTypes']).toBeUndefined();
+    expect(c['graphs'] ?? []).toEqual([]);
+    expect(c['materials'].filter((m: MaterialDef) => m.shader === 'trim')).toEqual([]);
+    // The door wears the grey material its own file carries.
+    expect(c['assets'].find((a: { assetId: string }) => a.assetId === 'basic-door').materials).toBeUndefined();
+    expect(c['assets'].map((a: { assetId: string }) => a.assetId)).not.toContain('basic-window');
+    // The starter cover: the dressings as the pack holds them, their models the project's own assets wearing the cover's materials.
+    expect(c['dressings'].map((d: { dressingId: string }) => d.dressingId)).toEqual(['basic-gravel', 'basic-meadow', 'basic-shore', 'basic-woodland']);
+    for (const d of c['dressings'] as DressingDef[]) for (const model of d.species.map((x) => x.model)) expect(c['assets'].find((a: { assetId: string }) => a.assetId === model)?.kind, model).toBe('model');
+    expect(c['assets'].find((a: { assetId: string }) => a.assetId === 'basic-grass').materials).toEqual({ cover: 'basic-cover' });
+    expect(c['assets'].find((a: { assetId: string }) => a.assetId === 'basic-pebbles').materials).toEqual({ stone: 'basic-cover-stone' });
+    expect(c['materials'].filter((m: MaterialDef) => m.materialId.startsWith('basic-cover')).map((m: MaterialDef) => m.textures['map'])).toEqual(['basic-cover-albedo', 'basic-cover-albedo']);
+    // The kit brings no voxel material: a project's voxel ids are its own.
+    expect(c['materials'].filter((m: MaterialDef) => m.voxel !== undefined)).toEqual([]);
     // The whole pack is one undo step, and one redo.
-    const kitsNow = (): string[] => {
+    const dressingsNow = (): string[] => {
       const read = tb.backend._test.service.readCapturedV3(P);
-      return read.ok ? ((read.read.content as unknown as { kits?: { kitId: string }[] }).kits ?? []).map((k) => k.kitId) : [];
+      return read.ok ? ((read.read.content as unknown as { dressings?: { dressingId: string }[] }).dressings ?? []).map((d) => d.dressingId) : [];
     };
     const assetsNow = (): string[] => {
       const read = tb.backend._test.service.readCapturedV3(P);
@@ -133,28 +94,20 @@ describe('adding the Basic Kit to a project over HTTP', () => {
     };
     const undone = await step('undo', r.json['revision'], 'a');
     expect(undone).toBe(r.json['revision'] + r.json['added'].length);
-    expect(kitsNow()).toEqual([]);
     expect(assetsNow().filter((id) => id.startsWith('basic-'))).toEqual([]);
+    expect(dressingsNow()).toEqual([]);
     await step('redo', undone, 'b');
-    expect(kitsNow()).toEqual(['basic-kit']);
     expect(assetsNow()).toContain('basic-door');
+    expect(dressingsNow()).toEqual(['basic-gravel', 'basic-meadow', 'basic-shore', 'basic-woodland']);
     const again = await post(`/api/v1/projects/${P}/packs/basic-kit`);
     expect(again.status).toBe(409);
     expect(again.json['error'].code).toBe('pack_present');
-    // The kit editor's check of it: both pieces and the sheet (its pixels read) meet the spec.
-    const check = await api(`${tb.authUrl}/api/v1/projects/${P}/kits/basic-kit/check?image=1`, { method: 'GET', token: tb.authToken, origin: null });
-    expect(check.status, JSON.stringify(check.json).slice(0, 300)).toBe(200);
-    const report = check.json as KitCheckReport;
-    expect(report.pieces.map((p) => [p.slot, p.piece, p.checks.filter((c) => c.state !== 'ok').map((c) => c.id)])).toEqual([['door', 'door', []], ['window', 'window', []]]);
-    expect(report.sheet?.imageRead).toBe(true);
-    expect(report.sheet?.report.checks.filter((c) => c.state !== 'ok')).toEqual([]);
-    expect((await api(`${tb.authUrl}/api/v1/projects/${P}/kits/nope/check`, { method: 'GET', token: tb.authToken, origin: null })).status).toBe(404);
-    // Each piece's size, which an opening sized to the piece takes: the door 1 × 2 m, the window 1 × 1 m.
-    expect(report.pieces.map((p) => p.size?.slice(0, 2))).toEqual([[1, 2], [1, 1]]);
+    // No level kit is made, so the kit editor's check has none to read.
+    expect((await api(`${tb.authUrl}/api/v1/projects/${P}/kits/basic-kit/check?image=1`, { method: 'GET', token: tb.authToken, origin: null })).status).toBe(404);
   });
 
   it("makes the commands of one editor action one undo step: only when nothing ran between them, only the caller's own, and an undo that stops part way says so", async () => {
-    const graph = (graphId: string): Record<string, unknown> => ({ graph: { graphId, kind: 'architecture-preset', name: graphId, graph: { nodes: [{ id: 'preset', type: 'preset', position: [0, 0], data: { style: '', base: 'starter-room', sheet: '' } }], edges: [] } } });
+    const graph = (graphId: string): Record<string, unknown> => ({ graph: { graphId, kind: 'material-function', name: graphId, graph: { nodes: [], edges: [] } } });
     const graphsNow = (): string[] => {
       const read = tb.backend._test.service.readCapturedV3(P);
       return read.ok ? ((read.read.content as unknown as { graphs?: { graphId: string }[] }).graphs ?? []).map((g) => g.graphId).filter((id) => id.startsWith('grp-')) : [];
@@ -235,7 +188,7 @@ describe('adding the Basic Kit to a project over HTTP', () => {
       return read.ok ? read.read.revision : -1;
     };
     const before = revision();
-    // The last of its commands is refused: the files, material, presets, block types and kit that ran are taken back.
+    // The last of its commands is refused: the files, materials and dressings that ran are taken back.
     const broken: Pack = { ...PACK, commands: [...PACK.commands, { op: 'setGraph', args: { graph: { graphId: 'Not An Id' } } }] };
     const r = await installer.install(Q, broken, FILES, origin);
     expect(r.ok).toBe(false);
@@ -258,15 +211,31 @@ describe('adding the Basic Kit to a project over HTTP', () => {
     // The same pack added again afterwards: all of it.
     const again = await installer.install(Q, PACK, FILES, origin);
     expect(again.ok, again.ok ? '' : again.message).toBe(true);
-    expect(ids(Q, 'kits', 'kitId')).toEqual(['basic-kit']);
-    expect(kitProblems(contentOf(Q) as never)).toEqual([]);
+    expect(ids(Q, 'dressings', 'dressingId')).toEqual(['basic-gravel', 'basic-meadow', 'basic-shore', 'basic-woodland']);
     // A project whose own item has one of the pack's ids: refused, naming it and what to do.
     const R = 'pack-0003';
     service.createProject(R, 'Three');
-    const own = runCommandNow(service, R, 'setMaterial', { material: { materialId: 'basic-trim', name: 'My trim', shader: 'standard', params: {}, textures: {} } }, origin);
+    const own = runCommandNow(service, R, 'setMaterial', { material: { materialId: 'basic-bark', name: 'My bark', shader: 'standard', params: {}, textures: {} } }, origin);
     expect(own.ok, own.ok ? '' : own.message).toBe(true);
     const clash = await installer.install(R, PACK, FILES, origin);
     expect(clash.ok ? null : clash.code).toBe('pack_present');
-    expect(clash.ok ? '' : clash.message).toMatch(/basic-trim \(materials\).*Rename those items/);
+    expect(clash.ok ? '' : clash.message).toMatch(/basic-bark \(materials\).*Rename those items/);
+    // An older pack whose commands make a retired format: added without them, each listed as skipped.
+    const S = 'pack-0004';
+    service.createProject(S, 'Four');
+    const old: Pack = { ...PACK, commands: [...RETIRED_PACK_COMMANDS, ...PACK.commands] };
+    const withOld = await installer.install(S, old, FILES, origin);
+    expect(withOld.ok, withOld.ok ? '' : withOld.message).toBe(true);
+    if (!withOld.ok) return;
+    expect(withOld.skipped).toEqual([{ op: 'setBlockType', id: 'old-ground' }, { op: 'setKit', id: 'old-kit' }, { op: 'setGraph', id: 'old-room' }]);
+    expect(contentOf(S)['kits']).toBeUndefined();
+    expect(ids(S, 'dressings', 'dressingId')).toEqual(['basic-gravel', 'basic-meadow', 'basic-shore', 'basic-woodland']);
+    // A voxel world op runs only in a new project's template setup: a pack added to a project is refused it before anything runs.
+    const T = 'pack-0005';
+    service.createProject(T, 'Five');
+    const world: Pack = { ...PACK, commands: [...PACK.commands, { op: 'createVoxelWorld', args: { world: 'w' } }] };
+    const refused = await installer.install(T, world, FILES, origin);
+    expect(refused.ok ? null : [refused.code, refused.message]).toEqual(['pack_invalid', expect.stringContaining('createVoxelWorld')]);
+    expect(ids(T, 'assets', 'assetId')).toEqual([]);
   });
 });

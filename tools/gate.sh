@@ -1,89 +1,86 @@
 #!/usr/bin/env bash
-# Thirdlight green gate. Three modes:
+# Thirdlight's green gate: two commands.
 #
-#   tools/gate.sh fast [e2e files or dirs…]   per commit: build + lint + vitest + the smoke set + the
-#                                             e2e files named (the ones for the area you changed) + on a
-#                                             GPU host the village perf class at the 60 Hz cap against its baseline
-#   tools/gate.sh full [--both-renderers]     per phase item / before STATUS says done: build +
-#                                             lint + vitest + every e2e spec, the leak test included
-#                                             (TL_MEMORY=1). On a GPU one pass in the
-#                                             product's own renderer; --both-renderers (for shader /
-#                                             rendering changes) adds the forced WebGL 2 variants and
-#                                             the webgpu project
-#   tools/gate.sh rerun                       the fix loop: the build, then the step the last RED gate
-#                                             stopped at (lint, the vitest files that failed, the e2e
-#                                             tests that failed, the perf check) and the steps after it
-#   tools/gate.sh start <mode> [args…]        the same, detached as the systemd unit thirdlight-gate
-#                                             under a memory cap (TL_GATE_MEM, default 7G): a caller
-#                                             that ends (an agent session) no longer kills the gate
-#                                             halfway. Prints its log folder.
-#   tools/gate.sh wait                        blocks until the detached gate ends; prints its summary.
-#                                             A unit the cap's OOM killer (or a signal) ended is RED,
-#                                             whatever its summary got to say
+#   tools/gate.sh check            every commit an agent calls green: the build (incremental), lint (cached), the
+#                                  fast unit set (every unit file but tests/slow-unit-files.json's) and the boot
+#                                  check (tests/e2e/boot.e2e.ts, the only browser test). Under 5 min.
+#   tools/gate.sh check --failed   the fix loop after a real fix: the build and lint again (seconds when warm),
+#                                  then only what failed in the last check (its failed unit files, its failed boot
+#                                  tests; everything after a failed build). Under 1 min. Not a "see if it passes
+#                                  this time" rerun: a red is fixed, or the test goes. A failed unit file whose
+#                                  text and code are unchanged since the failing run runs alone, and is RED even
+#                                  when it passes there (order-dependent: isolate it or fix it;
+#                                  tools/gate-failed.mjs).
+#                                  A red step does not stop the run (only a red build does): one run shows every
+#                                  failure.
+#   tools/gate.sh phase            once, at a phase's close: the full build, full lint (no cache), every unit test
+#                                  (the slow list too), the boot check, the performance report (frame rate, frame
+#                                  time, GPU time, memory beside the previous phase run's; recorded, never gating),
+#                                  then the picture set.
+#   tools/gate.sh pictures         the picture set alone (docs/pictures.md): the fixed list's world pictures and
+#                                  editor screens, settled, as a pack for an agent's read in
+#                                  ~/.cache/thirdlight-pictures/<run>/ (TL_PICTURES_DIR in place of the first part).
+#                                  RED when a picture could not be taken or did not settle; what a picture shows
+#                                  never turns it red. About 15 minutes: start it detached.
+#   tools/gate.sh start check|phase|pictures [--failed]
+#                                  the same, detached as the systemd unit thirdlight-gate (a caller that ends no
+#                                  longer kills it halfway); prints its log folder. For `phase` and `pictures`,
+#                                  which pass 10 minutes.
+#   tools/gate.sh wait             blocks until the detached run ends; prints its summary. A unit the cap's OOM
+#                                  killer (or a signal) ended is RED, whatever its summary got to say.
 #
-# One gate at a time (a lock in the log folder): two gates on this host starve each other into
-# timeouts. The summary ends with the run's memory peak.
-#
-# Every run writes its logs to its own folder (TL_GATE_LOGS, default
-# ~/.cache/thirdlight-logs/gate-<mode>-<time>/) and prints the last line GREEN or RED.
-# A failed full run reruns its failed tests once alone (load flakes on the
-# CPU-rendered host) before it says RED. TL_E2E_WORKERS sets Playwright's
-# worker count (the config's own default is 1). Here: 2 for fast and rerun, FULL_WORKERS for full on a GPU.
-# TL_VITEST_WORKERS caps vitest's workers (default: vitest's own, a CPU each): the unit run alone peaks
-# above a 5G cap with them all, so a gate started under 5G sets about 4.
-# On the GPU host the 29 heaviest e2e files took 600 s on 2 workers and 471–478 s on 3, at
-# 4.7 and 5.6 GB of anonymous memory (6.5 GB with the page cache the cap reclaims), each test
-# about 5 % slower than on 2: the cap holds 3, not 4 (+0.9 GB a worker). With --both-renderers
-# (every test in both renderers' browsers, the leak test on) 3 workers reached the 7 G cap and were
-# OOM-killed 18 min in, the terrain CDLOD file (the landscape class, 3.6 min alone) among the files
-# in flight; 2 workers ran those files at a 5.4 GB peak: FULL_WORKERS_BOTH.
+# Every run is memory- and CPU-capped (TL_GATE_MEM, default 14G; TL_GATE_CPU, default 1100%: 11 of the host's 16
+# threads, which it shares with production, staging and the agents): run straight from a shell, it starts itself in
+# a capped scope and blocks. Unit tests run on TL_VITEST_WORKERS workers (default and most 6), the boot check on one.
+# One run at a time (a lock in the log folder, shared with every checkout on this host). Each run writes its logs to
+# its own folder ~/.cache/thirdlight-logs/gate-<mode>-<time>/; the last line is GREEN or RED with the run's time,
+# memory peak and host load.
 set -u
+cd "$(dirname "$0")/.."
 mode=${1:-}
 shift || true
-cd "$(dirname "$0")/.."
-# The fast gate's smoke set: open and start, the authoring loop, Play and the export, scenes, the Inspector and
-# menus, rendering, MCP, a script in Play, and one project at scale (count-caps). Kept to ~2 min on 2 workers.
-SMOKE=(tests/e2e/start.e2e.ts tests/e2e/authoring-loop.e2e.ts tests/e2e/play-export.e2e.ts tests/e2e/scenes.e2e.ts tests/e2e/inspector.e2e.ts tests/e2e/menus.e2e.ts tests/e2e/rendering.e2e.ts tests/e2e/mcp.e2e.ts tests/e2e/script-api.e2e.ts tests/e2e/count-caps.e2e.ts)
-# The full gate has no fixed time budget (AGENTS.md): its summary gives its time beside the previous green full
-# gate's (the previous phase's end), so a phase's growth is seen and questioned in its review.
-FULL_WORKERS=3
-FULL_WORKERS_BOTH=2
-# A worker count the caller set wins in every mode.
-workers_set=${TL_E2E_WORKERS:+1}
-export TL_E2E_WORKERS=${TL_E2E_WORKERS:-2}
 LOGS=$HOME/.cache/thirdlight-logs
 UNIT=thirdlight-gate
+# Six unit workers over the whole suite peaked at 10.9 GB with about 1,010 files and were killed at 12 GB with
+# about 1,040 (no file leaks: each new one peaks as the older HTTP files do alone); the host keeps about 28 GB free.
+# tools/perf/memory-cap.mjs MAX_CAP_BYTES must be at least this: a bench refuses a larger cap.
+MEM=${TL_GATE_MEM:-14G}
+CPU=${TL_GATE_CPU:-1100%}
+WORKERS=${TL_VITEST_WORKERS:-6}
+[ "$WORKERS" -le 6 ] 2> /dev/null || WORKERS=6
+# What `check --failed` reads: the step the last check stopped at and what failed in it. A green check clears it.
+STATE=$LOGS/check-state
 mkdir -p "$LOGS"
 
+usage() { sed -n '2,/^set -u/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 2; }
+enough_memory() {
+  local need=${MEM%G} avail
+  avail=$(awk '/MemAvailable/ {print int($2 / 1048576)}' /proc/meminfo)
+  [ "$avail" -ge "$need" ] || { echo "not started: only ${avail} GB available (the cap is $MEM)"; exit 1; }
+}
+# The environment a capped run gets (the inner sudo -u keeps the GPU groups).
+capped_env() { echo env HOME="$HOME" PATH="$PATH" NODE_OPTIONS=--max-old-space-size=4096 TL_GATE_CAPPED=1 TL_VITEST_WORKERS="$WORKERS" ${TL_PICTURES_DIR:+TL_PICTURES_DIR="$TL_PICTURES_DIR"} "$@"; }
+
 case "$mode" in
+  check | phase | pictures) ;;
   start)
-    sub=${1:-}; [ -n "$sub" ] || { echo "usage: tools/gate.sh start fast|full|rerun [args…]"; exit 2; }
+    sub=${1:-}; case "$sub" in check | phase | pictures) ;; *) usage ;; esac
     shift
     if systemctl is-active --quiet "$UNIT"; then echo "a gate is already running ($UNIT); tools/gate.sh wait"; exit 1; fi
-    # A gate started short of memory gets its browsers killed by the cap halfway; wait for room.
-    need=${TL_GATE_MEM:-7G}; need_gb=${need%G}
-    for _ in $(seq 1 15); do
-      avail=$(awk '/MemAvailable/ {print int($2 / 1048576)}' /proc/meminfo)
-      [ "$avail" -ge "$need_gb" ] && break
-      echo "only ${avail} GB available (need ${need_gb}); waiting"; sleep 60
-    done
-    [ "$avail" -ge "$need_gb" ] || { echo "not started: only ${avail} GB available"; exit 1; }
+    enough_memory
     L=$LOGS/gate-$sub-$(date +%Y%m%d-%H%M%S)
     mkdir -p "$L"
     echo "$L" > "$LOGS/last-detached"
     sudo -n systemctl reset-failed "$UNIT" 2> /dev/null || true
-    # No --collect: a unit that failed stays loaded, so `wait` can read how it ended (reset above on the next start).
-    sudo -n systemd-run --unit="$UNIT" --quiet -p MemoryMax="$need" -p MemorySwapMax=0 \
-      --working-directory="$PWD" -- sudo -n -u "$(id -un)" -- env HOME="$HOME" PATH="$PATH" \
-      NODE_OPTIONS=--max-old-space-size=4096 TL_GATE_LOGS="$L" ${workers_set:+TL_E2E_WORKERS="$TL_E2E_WORKERS"} ${TL_VITEST_WORKERS:+TL_VITEST_WORKERS="$TL_VITEST_WORKERS"} \
-      tools/gate.sh "$sub" "$@" || exit 1
-    echo "started $UNIT ($sub), logs $L"
+    # No --collect: a unit that failed stays loaded, so `wait` can read how it ended (reset on the next start).
+    # shellcheck disable=SC2046
+    sudo -n systemd-run --unit="$UNIT" --quiet -p MemoryMax="$MEM" -p MemorySwapMax=0 -p CPUQuota="$CPU" \
+      --working-directory="$PWD" -- sudo -n -u "$(id -un)" -- $(capped_env TL_GATE_LOGS="$L") tools/gate.sh "$sub" "$@" || exit 1
+    echo "started $UNIT ($sub; caps: memory $MEM, CPU $CPU), logs $L"
     exit 0 ;;
   wait)
     L=$(cat "$LOGS/last-detached" 2> /dev/null)
-    while systemctl is-active --quiet "$UNIT"; do sleep 30; done
-    # How the unit ended: oom-kill (the cap), signal, core-dump or timeout means the run was cut off, even when the
-    # summary has a line (an OOM kill can take a browser and leave the script to write GREEN after its rerun).
+    while systemctl is-active --quiet "$UNIT"; do sleep 15; done
     res=$(systemctl show -p Result --value "$UNIT" 2> /dev/null)
     case "$res" in
       oom-kill | signal | core-dump | timeout | watchdog) cut="RED killed (unit result: $res; see journalctl -u $UNIT)" ;;
@@ -92,167 +89,200 @@ case "$mode" in
     if [ -z "$cut" ] && ! tail -1 "$L/summary.txt" 2> /dev/null | grep -qE '^(GREEN|RED)'; then cut="RED ended without a summary (unit result: ${res:-unknown})"; fi
     [ -n "$cut" ] && [ -n "$L" ] && echo "$cut" >> "$L/summary.txt"
     [ -n "$L" ] && cat "$L/summary.txt"
-    tail -1 "$L/summary.txt" 2> /dev/null | grep -q '^GREEN' ;
+    tail -1 "$L/summary.txt" 2> /dev/null | grep -q '^GREEN'
     exit $? ;;
+  *) usage ;;
 esac
+
+failed_only=''
+[ "${1:-}" = --failed ] && { [ "$mode" = check ] || usage; failed_only=1; shift; }
+[ $# -eq 0 ] || usage
+
+# Straight from a shell: start again inside a capped scope, blocking (a run with no cap once peaked at 12.7 GB and
+# took every session on the host with it).
+if [ -z "${TL_GATE_CAPPED:-}" ]; then
+  enough_memory
+  # shellcheck disable=SC2046
+  exec sudo -n systemd-run --scope --quiet -p MemoryMax="$MEM" -p MemorySwapMax=0 -p CPUQuota="$CPU" -- \
+    sudo -n -u "$(id -un)" -- $(capped_env) tools/gate.sh "$mode" ${failed_only:+--failed}
+fi
 
 exec 9> "$LOGS/gate.lock"
 flock -n 9 || { echo "another gate is running (lock $LOGS/gate.lock)"; exit 1; }
-# /tmp is RAM on this host (tmpfs) and doesn't show as used memory, so a gate's test projects, exports and caches
-# there pushed the host into the OOM killer. Every temp file of the run goes to disk instead and is removed at the end.
+# /tmp is RAM on this host: every temp file of the run goes to disk instead, removed at the end. The EXIT trap does
+# not run when the run is OOM-killed: under the lock, a folder untouched for an hour is an earlier run's.
 GATE_TMP=$HOME/.cache/thirdlight-tmp/gate-$$
-# The EXIT trap does not run when the unit is OOM-killed or sent SIGKILL: an earlier run's folder can be left. Under the
-# lock no other gate runs, so one untouched for an hour is left over.
-find "$HOME/.cache/thirdlight-tmp" -mindepth 1 -maxdepth 1 -type d -name 'gate-*' ! -name "gate-$$" -mmin +60 -exec rm -rf {} + 2> /dev/null
-rm -rf "$GATE_TMP" && mkdir -p "$GATE_TMP" && chmod 700 "$GATE_TMP"
+find "$HOME/.cache/thirdlight-tmp" -mindepth 1 -maxdepth 1 -type d -name 'gate-*' -mmin +60 -exec rm -rf {} + 2> /dev/null
+mkdir -p "$GATE_TMP" && chmod 700 "$GATE_TMP"
 export TMPDIR=$GATE_TMP TMP=$GATE_TMP TEMP=$GATE_TMP
-trap 'rm -rf "$GATE_TMP"' EXIT
-L=${TL_GATE_LOGS:-$HOME/.cache/thirdlight-logs/gate-$mode-$(date +%Y%m%d-%H%M%S)}
+L=${TL_GATE_LOGS:-$LOGS/gate-$mode-$(date +%Y%m%d-%H%M%S)}
 mkdir -p "$L"
 t0=$(date +%s)
-say() { echo "$*" | tee -a "$L/summary.txt"; }
-peak() { # the memory peak of this run's cgroup (the detached unit's, or the caller's scope)
-  local f=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)/memory.peak
-  [ -r "$f" ] && awk '{printf "memory peak %.1f GB", $1 / 1073741824}' "$f"
-}
-prev_full() { # the last green full gate before this one, from its summary: "<n> min on <its folder's time>"
-  local d m
-  for d in $(ls -d "$LOGS"/gate-full-* 2> /dev/null | sort -r); do
-    [ "$d" = "$L" ] && continue
-    m=$(grep -E '^GREEN' "$d/summary.txt" 2> /dev/null | tail -1 | grep -oE '\([0-9]+ min' | head -1 | tr -dc '0-9')
-    [ -n "$m" ] && { echo "$m min on ${d##*/gate-full-}"; return; }
-  done
-}
-done_() {
-  local min=$(( ($(date +%s) - t0) / 60 )) prev=''
-  [ "$mode" = full ] && prev=$(prev_full) && prev=", previous green full gate ${prev:-not recorded}"
-  say "$1 (${min} min${prev}, $(peak), logs $L)"; case "$1" in GREEN*) rm -rf "$STATE"; exit 0 ;; *) exit 1 ;; esac
-}
+# The host's 1-minute load every 15 s: the run shares the host, so how hard it pushed it is part of its result.
+# Its stdio is not the run's: a sleep still holding the caller's pipe would keep the caller waiting after the end.
+( exec 9>&-; while :; do cut -d' ' -f1 /proc/loadavg >> "$L/load.log"; sleep 15; done ) < /dev/null > /dev/null 2>&1 &
+SAMPLER=$!
+trap 'pkill -P "$SAMPLER" 2> /dev/null; kill "$SAMPLER" 2> /dev/null; rm -rf "$GATE_TMP"' EXIT
 
-# What `rerun` picks up (STATE): the gate that went RED (`mode`, its arguments in `args`), the step it stopped at
-# (`step`: lint, vitest, e2e or perf; a failed build reruns from lint) and the vitest files that failed (`vitest`;
-# empty: the whole suite). A GREEN gate clears it. The steps after the failed one never ran, so a rerun runs them too.
-STATE=$LOGS/rerun-state
-fail_at() { # fail_at <step> [vitest files]
-  mkdir -p "$STATE" && echo "$1" > "$STATE/step" && echo "${2:-}" > "$STATE/vitest"
+say() { echo "$*" | tee -a "$L/summary.txt"; }
+secs() { echo "$(( $(date +%s) - $1 )) s"; }
+finish() { # finish GREEN|RED… : the summary's last line, and the exit code
+  local f peak='' load
+  f=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)/memory.peak
+  [ -r "$f" ] && peak=$(awk '{printf ", memory peak %.1f GB", $1 / 1073741824}' "$f")
+  load=$(awk '{ v = $1 + 0; s += v; n++; if (v > m) m = v } END { if (n) printf ", load mean %.1f peak %.1f", s / n, m }' "$L/load.log" 2> /dev/null)
+  say "$1 ($(secs "$t0")$peak$load, logs $L)"
+  case "$1" in GREEN*) exit 0 ;; *) exit 1 ;; esac
 }
-begin_state() { # begin_state <mode> [args…]: a new fast or full gate replaces the last one's state
-  rm -rf "$STATE" && mkdir -p "$STATE" && echo "$1" > "$STATE/mode" && shift && printf '%s\0' "$@" > "$STATE/args"
+# A red step is recorded and the run goes on (all but the build: nothing after it can run on a broken build), so
+# one run shows every failure and `check --failed` has only failures to run again. FAILED: what failed, in order.
+FAILED=()
+fail() { # fail <step> <message> [items]: the step's failure, and for `check --failed` what to run again (empty: all of it)
+  FAILED+=("$1: $2")
+  say "$1: RED: $2"
+  if [ "$mode" = check ]; then
+    mkdir -p "$STATE"
+    # Unit failures add to what an earlier step of this run recorded (a file run alone, then the changed ones).
+    if [ "$1" = unit ] && [ -e "$STATE/unit" ]; then printf '%s\n' "${3:-}" >> "$STATE/unit"; else printf '%s\n' "${3:-}" > "$STATE/$1"; fi
+    # The digests `--failed` compares (its files' text and the code), taken now, at the failing run.
+    [ "$1" = unit ] && [ -n "${3:-}" ] && node tools/gate-failed.mjs record "$STATE" $(cat "$STATE/unit")
+  fi
 }
+strip() { sed 's/\x1b\[[0-9;]*m//g' "$1"; }
+
+# check --failed: what the last check recorded as failed. Build and lint always run (warm, they take seconds and
+# catch a fix that broke the build); the unit and boot steps run only where they failed, and only their failures.
+WANT_UNIT=1 WANT_BOOT=1 UNIT_FILES=() ALONE_FILES=() BOOT_ARGS=()
+if [ -n "$failed_only" ]; then
+  [ -d "$STATE" ] && [ -n "$(ls "$STATE")" ] || { echo "nothing failed in the last check (or it went green): run tools/gate.sh check"; exit 2; }
+  say "check --failed: the last check's failures: $(ls "$STATE" | grep -v '^unit-digests.json$' | tr '\n' ' ')"
+  if [ -e "$STATE/build" ]; then :; # nothing after the build ran: everything runs again
+  else
+    if [ -e "$STATE/unit" ]; then
+      # A failed file the fix deleted (or archived) has nothing left to run; one with nothing changed since the
+      # failing run runs alone (a pass there is order dependence, not a fix); a changed one runs as before.
+      while read -r kind f; do
+        case "$kind" in alone) ALONE_FILES+=("$f") ;; rerun) UNIT_FILES+=("$f") ;; esac
+      done < <(node tools/gate-failed.mjs plan "$STATE" $(cat "$STATE/unit"))
+      [ -n "$(tr -d ' \n' < "$STATE/unit")" ] && [ ${#UNIT_FILES[@]} -eq 0 ] && [ ${#ALONE_FILES[@]} -eq 0 ] && { say "unit: the files that failed are gone"; WANT_UNIT=''; }
+    else WANT_UNIT=''; fi
+    if [ -e "$STATE/boot" ]; then BOOT_ARGS=(--last-failed); else WANT_BOOT=''; fi
+  fi
+  rm -rf "$STATE"
+fi
 
 build() {
+  local t=$(date +%s)
   npm run build > "$L/build.log" 2>&1
-  grep -q '^build: done' "$L/build.log" || { grep -E 'FAIL|error' "$L/build.log" | head -20; [ -s "$STATE/step" ] || fail_at lint; done_ "RED build"; }
+  if ! grep -q '^build: done' "$L/build.log"; then
+    grep -E 'FAILED|error' "$L/build.log" | head -20
+    fail build "the build failed (build.log)"
+    [ "$mode" = check ] && : > "$STATE/unit" && : > "$STATE/boot"
+    finish "RED (build)"
+  fi
+  say "build: done ($(secs "$t"))"
 }
 
+# The check lints from a cache (node_modules/.cache/eslint, keyed by each file's content and the config): a changed
+# file is always linted again. What a cache cannot see: a type-aware rule's answer in an unchanged file whose import
+# changed (a function that became async); the phase run lints everything without it.
 lint() {
-  npm run lint > "$L/lint.log" 2>&1 || { grep -E 'error|✖' "$L/lint.log" | head -20; fail_at lint; done_ "RED lint (fix, then: tools/gate.sh rerun)"; }
-  say "lint: clean"
+  local t=$(date +%s) args=()
+  [ "$mode" = check ] && args=(-- --cache --cache-strategy content --cache-location node_modules/.cache/eslint/)
+  if npm run lint "${args[@]}" > "$L/lint.log" 2>&1; then say "lint: clean${args[*]:+ (cached)} ($(secs "$t"))"
+  else grep -E 'error|✖' "$L/lint.log" | head -20; fail lint "lint errors (lint.log; $(secs "$t"))"; fi
 }
 
-unit() { # unit [test files…]: the whole suite, or (a rerun) only the files named
-  npx vitest run --exclude '.claude/**' --exclude 'archive/**' ${TL_VITEST_WORKERS:+--maxWorkers="$TL_VITEST_WORKERS"} "$@" > "$L/vitest.log" 2>&1
-  if ! grep -qE 'Test Files .*passed' "$L/vitest.log" || grep -qE 'Test Files .*failed' "$L/vitest.log"; then
-    # Like the e2e step: rerun the failed files once alone (timeouts and CPU budgets on a loaded host).
-    local failed
-    # vitest colours its FAIL lines (D44): strip the escapes before matching.
-    failed=$(sed 's/\x1b\[[0-9;]*m//g' "$L/vitest.log" | grep -oE '^ *FAIL +[^ ]+\.(test|spec)\.[cm]?[jt]s' | awk '{print $2}' | sort -u | tr '\n' ' ')
-    if [ -n "$failed" ]; then
-      say "vitest: rerunning failed files alone: $failed"
-      # shellcheck disable=SC2086
-      npx vitest run $failed > "$L/vitest-rerun.log" 2>&1
-      if grep -qE 'Test Files .*passed' "$L/vitest-rerun.log" && ! grep -qE 'Test Files .*failed' "$L/vitest-rerun.log"; then
-        say "vitest-rerun: $(grep -E 'Test Files' "$L/vitest-rerun.log" | tail -1 | sed 's/^ *//') (failed once, passed alone)"
-      else
-        grep -E 'FAIL|✗|×' "$L/vitest-rerun.log" | head -20; fail_at vitest "$failed"; done_ "RED vitest (fix, then: tools/gate.sh rerun)"
-      fi
-    else
-      grep -E 'FAIL|✗|×' "$L/vitest.log" | head -20; fail_at vitest; done_ "RED vitest (fix, then: tools/gate.sh rerun)"
-    fi
+unit() { # unit <set> [files…]: a set of tests/slow-unit-files.json's split (fast, all), or only the files named
+  local t=$(date +%s) set=$1 failed
+  shift
+  TL_UNIT_SET=$set npx vitest run --maxWorkers="$WORKERS" --reporter=default --reporter=json --outputFile.json="$L/vitest.json" "$@" > "$L/vitest.log" 2>&1
+  local line="unit ($set${1:+, $# files}): $(strip "$L/vitest.log" | grep -E 'Test Files' | tail -1 | sed 's/^ *//') ($(secs "$t"))"
+  if ! strip "$L/vitest.log" | grep -qE 'Test Files .*passed' || strip "$L/vitest.log" | grep -qE 'Test Files .*failed'; then
+    # No JSON (vitest itself failed): nothing names a file, so `--failed` runs the whole set again.
+    failed=$(node -e "const r=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));console.log(r.testResults.filter(f=>f.status==='failed').map(f=>require('path').relative(process.cwd(),f.name)).join(' '))" "$L/vitest.json" 2> /dev/null)
+    strip "$L/vitest.log" | grep -E '^ *(FAIL|×)' | head -20
+    fail unit "$line; failed: ${failed:-see vitest.log}" "$failed"
+  else say "$line"; fi
+}
+
+unit_alone() { # unit_alone <file>: one failed file with nothing changed since, alone in its own run; red either way
+  local t=$(date +%s) f=$1 log out
+  log=$L/vitest-alone-$(echo "$f" | tr '/' '_').log
+  if TL_UNIT_SET=all npx vitest run --maxWorkers=1 --reporter=default "$f" > "$log" 2>&1 && strip "$log" | grep -qE 'Test Files .*passed' && ! strip "$log" | grep -qE 'Test Files .*failed'; then
+    out=$(node tools/gate-failed.mjs verdict "$f" passed)
+  else
+    out=$(node tools/gate-failed.mjs verdict "$f" failed)
   fi
-  say "$(sed 's/\x1b\[[0-9;]*m//g' "$L/vitest.log" | grep -E 'Test Files' | tail -1 | sed 's/^ *//')"
+  fail unit "unit (alone): $out ($(secs "$t"); ${log##*/})" "$f"
 }
 
-e2e() { # e2e <log> [playwright args…]
-  local log=$1; shift
-  npx playwright test "$@" > "$L/$log" 2>&1
-  say "$log: $(grep -E '^\s+[0-9]+ (passed|failed|flaky)' "$L/$log" | tr -s ' ' | tr '\n' ' ')"
-  grep -qE '^\s+[0-9]+ passed' "$L/$log" && ! grep -qE '^\s+[0-9]+ failed' "$L/$log"
+BOOT=tests/e2e/boot.e2e.ts
+# The boot check's own results folder: `--failed` reruns its failed tests from the run's .last-run.json there.
+BOOT_OUT=$LOGS/boot-results
+boot() { # boot [--last-failed]
+  local t=$(date +%s)
+  TL_E2E_WORKERS=1 npx playwright test "$BOOT" --project=default --output="$BOOT_OUT" "$@" > "$L/boot.log" 2>&1
+  local rc=$? line
+  line="boot${1:+ (its failed tests)}: $(grep -E '^\s+[0-9]+ (passed|failed|flaky|skipped)' "$L/boot.log" | tr -s ' ' | tr '\n' ' ')($(secs "$t"))"
+  if [ $rc -eq 0 ]; then say "$line"; else grep -E '✘' "$L/boot.log" | head -10; fail boot "$line (boot.log)" last-failed; fi
 }
 
-# The village perf class's export at the display's 60 Hz cap against its recorded baseline
-# (tests/perf/village-baseline.json): refreshes missed and the main thread's CPU time per frame, both renderers,
-# alone after the e2e step. Never uncapped: uncapped frame times read the host's load. Only on a GPU host:
-# SwiftShader frame times say nothing about the product. Re-record: docs/manual/features/performance.md.
-perf_check() {
+# The picture set (tools/voxel-bench/pictures-cli.ts): its pack, named after the run's log folder, holds the
+# pictures, their settle states and the newest performance report beside the one before. A picture that could not
+# be taken or did not settle is RED: the run did not do its job. What a picture shows is the agent's read, never
+# the gate's.
+pictures() {
+  local t=$(date +%s) out=${TL_PICTURES_DIR:-$HOME/.cache/thirdlight-pictures}/${L##*/}
+  if node tools/voxel-bench/run.mjs pictures --out "$out" > "$L/pictures.log" 2>&1; then
+    say "$(grep '^pictures: ' "$L/pictures.log" | tail -1) ($(secs "$t"))"
+  else
+    grep '^pictures: ' "$L/pictures.log" | tail -12
+    fail pictures "$(tail -1 "$L/pictures.log") (pictures.log; $(secs "$t"))"
+  fi
+}
+
+# Frame rate, frame time, GPU time and memory from the headroom bench on staging's 8 km world (low tier, at its cap),
+# after the tests so it runs alone (the pictures come after it, so their pack carries this run's report); written
+# beside the previous phase run's. Never gating: whatever happens here, the run's result is the other steps'.
+perf() {
+  local t=$(date +%s) started='' reports=$LOGS/perf-reports
   if ! node -e "import('./tests/e2e/browser-env.mjs').then((m) => process.exit(m.gpuAvailable() ? 0 : 1))"; then
-    # Not a pass: the gate's last line says the village class went unmeasured.
-    PERF_SKIPPED=" — perf SKIPPED: no usable GPU, the village class was NOT measured"
-    say "perf: SKIPPED (no usable GPU): the village class was NOT measured"; return 0
+    say "perf: not recorded (no usable GPU on this host)"; return 0
   fi
-  local t=$(date +%s) rc
-  node tools/perf/run.mjs village --gate --check tests/perf/village-baseline.json > "$L/perf.log" 2>&1
-  rc=$?
-  say "perf: $(grep -E '^village: (REGRESSION|webgpu|webgl2|the baseline)' "$L/perf.log" | sed 's/^village: //' | tr '\n' ';') ($(( $(date +%s) - t )) s)"
-  return $rc
+  if ! systemctl is-active --quiet thirdlight-staging; then
+    TL_STAGING_MEM=6G tools/staging.sh start > "$L/staging.log" 2>&1 || { say "perf: not recorded (staging did not start: staging.log)"; return 0; }
+    started=1
+  fi
+  node tools/voxel-bench/run.mjs headroom --quality low --rounds 1 --copies none --scales none --tag phase --out "$L/perf-headroom.json" > "$L/perf.log" 2>&1
+  [ -n "$started" ] && tools/staging.sh stop >> "$L/staging.log" 2>&1
+  if [ -s "$L/perf-headroom.json" ] && node tools/perf-report.mjs "$L/perf-headroom.json" "$reports" "$(git rev-parse --short HEAD)" > "$L/perf-report.md" 2>> "$L/perf.log"; then
+    say "perf: $(grep -E '^\| (frame rate|GPU frame|page heap)' "$L/perf-report.md" | awk -F' *\\| *' '{printf "%s %s; ", $2, $3}')report $L/perf-report.md ($(secs "$t"); recorded, never gating)"
+  else
+    say "perf: not recorded (the bench wrote no result: perf.log) ($(secs "$t"))"
+  fi
 }
 
-fast_e2e() { # fast_e2e [e2e files…]: the smoke set and the named files
-  e2e e2e.log --project=default "${SMOKE[@]}" "$@" || { fail_at e2e; done_ "RED e2e (fix, then: tools/gate.sh rerun)"; }
-}
-fast_perf() {
-  perf_check || { fail_at perf; done_ "RED perf (the village class at the cap; fix, then: tools/gate.sh rerun)"; }
-}
-full_e2e() { # full_e2e [--both-renderers]
-  # Measured on the GPU: a CPU-rendered host keeps 2 (SwiftShader slows every test past ~cores/3).
-  if [ -z "$workers_set" ] && node -e "import('./tests/e2e/browser-env.mjs').then((m) => process.exit(m.gpuAvailable() ? 0 : 1))"; then
-    export TL_E2E_WORKERS=$FULL_WORKERS
-    [ "${1:-}" = "--both-renderers" ] && export TL_E2E_WORKERS=$FULL_WORKERS_BOTH
-  fi
-  export TL_MEMORY=1
-  PROJECTS=(--project=default)
-  if [ "${1:-}" = "--both-renderers" ]; then export TL_E2E_ALL_VARIANTS=1; PROJECTS=(); fi
-  say "renderer: $(node -e "import('./tests/e2e/browser-env.mjs').then((m) => console.log(m.gpuAvailable() ? 'GPU' : 'SwiftShader (no usable GPU)'))") ${PROJECTS[*]:-both projects, all variants}, ${TL_E2E_WORKERS} workers"
-  if e2e e2e.log "${PROJECTS[@]}"; then done_ GREEN; fi
-  fail_at e2e
-  grep -qE '^\s+[0-9]+ failed' "$L/e2e.log" || done_ "RED e2e (no summary)"
-  say "rerunning the failed tests alone"
-  TL_E2E_WORKERS=1 e2e e2e-rerun.log --last-failed --trace=retain-on-failure && done_ "GREEN (failed once, passed alone: see e2e.log)"
-  done_ "RED e2e (fix, then: tools/gate.sh rerun)"
-}
+verdict() { if [ ${#FAILED[@]} -eq 0 ]; then finish GREEN; else finish "RED (${FAILED[*]%%:*})"; fi; }
 
 case "$mode" in
-  fast)
-    begin_state fast "$@"
-    build; lint; unit
-    fast_e2e "$@"
-    fast_perf
-    done_ "GREEN${PERF_SKIPPED:-}" ;;
-  full)
-    begin_state full "$@"
-    build; lint; unit
-    full_e2e "$@" ;;
-  rerun)
-    # The failed step of the last RED gate, then the steps after it; without a recorded step (an older gate's run),
-    # the e2e tests that failed last time.
-    step=$(cat "$STATE/step" 2> /dev/null); was=$(cat "$STATE/mode" 2> /dev/null)
-    args=(); [ -r "$STATE/args" ] && mapfile -d '' -t args < "$STATE/args"
-    say "rerun of the ${was:-last} gate from ${step:-its failed e2e tests}${args[*]:+ (${args[*]})}"
+  check)
+    say "check at $(git rev-parse --short HEAD)$( [ -n "$(git status --porcelain)" ] && echo ' with uncommitted changes')"
+    [ -z "$failed_only" ] && rm -rf "$STATE"
     build
-    case "$step" in
-      lint) lint; unit ;;
-      vitest)
-        # A failed file the fix deleted has nothing left to run (vitest refuses a missing file).
-        files=(); for f in $(cat "$STATE/vitest"); do [ -e "$f" ] && files+=("$f"); done
-        if [ -n "$(tr -d ' \n' < "$STATE/vitest")" ] && [ ${#files[@]} -eq 0 ]; then say "vitest: the files that failed are gone"; else unit "${files[@]}"; fi ;;
-    esac
-    case "$step" in
-      lint | vitest) if [ "$was" = full ]; then full_e2e "${args[@]}"; else fast_e2e "${args[@]}"; fi ;;
-      e2e | '')
-        export TL_MEMORY=1
-        e2e e2e.log --last-failed --trace=retain-on-failure || { [ -n "$step" ] && fail_at e2e; done_ "RED e2e"; } ;;
-    esac
-    [ "$was" = fast ] && fast_perf
-    done_ "GREEN${PERF_SKIPPED:-}" ;;
-  *) echo "usage: tools/gate.sh fast [e2e files…] | full [--both-renderers] | rerun | start <mode> [args…] | wait"; exit 2 ;;
+    lint
+    if [ -n "$WANT_UNIT" ]; then
+      for f in "${ALONE_FILES[@]}"; do unit_alone "$f"; done
+      if [ ${#UNIT_FILES[@]} -gt 0 ]; then unit all "${UNIT_FILES[@]}"; elif [ ${#ALONE_FILES[@]} -eq 0 ]; then unit fast; fi
+    fi
+    [ -n "$WANT_BOOT" ] && boot "${BOOT_ARGS[@]}"
+    verdict ;;
+  phase)
+    say "phase run at $(git rev-parse --short HEAD)"
+    build; lint; unit all; boot; perf; pictures
+    verdict ;;
+  pictures)
+    say "pictures at $(git rev-parse --short HEAD)"
+    pictures
+    verdict ;;
 esac

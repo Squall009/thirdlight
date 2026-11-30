@@ -1,0 +1,193 @@
+# Fog: gas voxels
+
+Fog, mist and smoke are **voxels**, like ground and water: cells whose role
+is `gas`. A gas cell holds a material (which fog it is) and a **density** in
+16 steps (0 none, 15 the material's full density). It is painted with the
+voxel brush, filled to a level in a hollow, or held as a box by a **fog
+body** in the [world editor](world-editor.md), or written with the same
+commands over the API. A cell is
+ground, water or gas, never two.
+
+What a voxel world is: [What a voxel world is](world.md); part of the [voxel chapter](index.md).
+
+This first version of fog has a **plain look**: one flat colour, see-through
+by how much of it lies behind each pixel, unlit, drawn near the camera only.
+Lit fog, drifting fog and fog seen from far away come later.
+
+## The gas material
+
+A fog is a material whose **voxel use** is `gas` (the material Inspector's
+Voxel use section; in a fresh project the world editor's Fill panel offers
+**Make a mist material**). It has two fields of its own:
+
+- **gas colour**: the fog's one colour (white when left out).
+- **full density /m**: how much a cell at density 15 hides a metre (0–8;
+  0.5 when left out: two metres of it hide about two thirds of what is
+  behind).
+
+Through the API it is a [`setMaterial`](../../reference/ops-detail.md#op-setMaterial):
+
+```json
+{"op": "setMaterial", "args": {"material": {"materialId": "mist", "name": "Mist",
+  "shader": "standard", "params": {"color": "#dfe6ea"}, "textures": {},
+  "voxel": {"id": 31, "use": "gas", "gas": {"color": "#dfe6ea", "density": 0.5}}}}}
+```
+
+A gas names no kit and no dressing. Changing the colour or the density is
+live: nothing is remeshed.
+
+## Filling a hollow
+
+**In the editor**: the world editor's **Fill** rail, **Fog** (G). Press on a
+point in a hollow, drag up or down to set the level, release. The fog fills
+every open cell joined to that point under the level. **Fade** thins its top;
+**Reach** bounds how far it may spread. A fill that would pass its reach or
+leave the world is a **leak**: nothing is written and red marks show where.
+**Drain** (R) takes fog and water out the same way. The details:
+[Fill](world-editor.md#fill).
+
+**Through the API**: one `flood` stroke of
+[`editVoxels`](../../reference/ops-detail.md#op-editVoxels). Positions are
+cells of 0.5 m; `level` is a height in cells, `reach` a distance in cells,
+`fade` metres:
+
+```json
+{"op": "editVoxels", "args": {"world": "yard", "command":
+  {"v": 3, "grid": 0, "kind": "flood", "seed": [40, -3, 12], "level": -1,
+   "value": {"material": 31, "role": 10}, "reach": 32, "fade": 1}}}
+```
+
+A leak is refused with `flood_leaks`, and the error's `leaks` lists the
+places in metres. To drain, send the same with
+`"value": {"material": 0, "role": 0}` and no `fade`. One fill reaches about
+60 m from its seed at most, and a fill that meets its reach is refused as a
+leak: a fill is for small, closed hollows. For a valley, a moor or any open
+ground, lay a fog body.
+
+## A fog body (`fogBody`): a box of fog
+
+A fog body is an object whose fog the editor writes: a **box** standing on
+the object's position (its bottom centre), axis-aligned, with a **fog** (a
+gas material), a **density** (1 to 15) and a **fade** in metres. Its fog
+fills every open cell inside the box (air, or its own fog), never ground,
+walls, doorways, water or another fog. The density thins toward the box's
+four sides and its top over the fade (a cell `d` metres from the nearest of
+them takes density × d / fade, rounded; 0 is a hard box). The bottom is not
+faded: fog lies on the ground. It has no reach and never leaks, so a bank of
+any width is one body.
+
+It **follows the ground**: dig inside the box and the hole fills with fog in
+the same undo step; raise ground there and it holds none. Moving the object,
+changing its size, fog, density or fade, or deleting it writes the fog
+again (or takes it away) as part of that one step. Two bodies over a cell:
+the denser wins. Fog of the body's own material painted inside its box is
+the body's: it is written over.
+
+**In the editor**: the world editor's **Fill** rail, **Fog body** (B). Set
+the **Height**, **Density** and **Fade** on the panel, then drag on the
+ground from one corner of the box to the other; the box is drawn while you
+drag and stands on the lower of the two ends. The Inspector's **Fog body**
+section edits it afterwards. The details: [Fill](world-editor.md#fill).
+
+**Through the API**: a [`fogBody`](../../reference/components-rendering-2.md#component-fogBody)
+component on a root object of the world's scene:
+
+```json
+{"op": "createEntity", "args": {"sceneId": "scene-main", "kind": "group", "name": "Moor fog",
+  "transform": {"position": [0, 0, 0]},
+  "components": {"fogBody": {"world": "yard", "size": [240, 4, 180],
+    "material": 31, "density": 9, "fade": 2}}}}
+```
+
+An export ships the fog's voxels, never the record.
+
+## Painting fog
+
+**In the editor**: on the **Paint** rail, pick a gas in the palette and the
+brush becomes the fog brush: **Fog** (P) paints it into the open cells under
+the brush at the **Density** set, **Erase** (E) takes fog out, **Smooth** (S)
+evens its density so an edge thins. Ground, walls and water under the brush
+are never changed. The details:
+[Fog with the brush](world-editor.md#fog-with-the-brush).
+
+**Through the API**: the brush's gas modes. `gas` writes the gas into the
+open cells under the brush (air, or cells of that same gas) at `density`
+(1 to 15) times how much of each cell the brush covers, and never thins a
+denser cell; `degas` lowers every fog cell under it, of any gas, by
+`density` times the cover, emptying it at none. Both leave ground, walls,
+doorways, water and (for `gas`) another fog as they are. `smooth: true`
+fades them over the brush's rim; `false` writes whole cells. Smoothing is
+the brush's `smooth` mode with the gas as its `voxel`:
+
+```json
+{"v": 3, "grid": 0, "kind": "brush", "shape": "sphere", "size": [9, 9, 9],
+ "points": [11, 2, 10, 15, 2, 10], "mode": "gas", "smooth": true, "density": 8,
+ "voxel": {"material": 31, "role": 10, "wetness": 0}}
+```
+
+```json
+{"v": 3, "grid": 0, "kind": "brush", "shape": "sphere", "size": [9, 9, 9],
+ "points": [11, 2, 10], "mode": "degas", "smooth": false, "density": 15}
+```
+
+```json
+{"v": 3, "grid": 0, "kind": "brush", "shape": "sphere", "size": [9, 9, 9],
+ "points": [11, 2, 10], "mode": "smooth", "smooth": true,
+ "voxel": {"material": 31, "role": 10, "wetness": 0}}
+```
+
+A `set` of gas cells also works, but writes exactly the cells it lists,
+whatever they held: list open cells only, or it replaces ground. A brush
+in `add` mode is no substitute either: it writes full density and also
+takes water's cells.
+
+## How fog looks
+
+Fog is drawn in the Scene view, in Play and in an exported game alike, in
+its material's colour and full density.
+
+- **From outside** a bank is see-through by how much of it lies behind each
+  pixel: thin where it meets the ground at its edge, thick over its middle.
+  A fill's fade makes its top thin.
+- **From inside** the whole view is fogged: near things clearer than far
+  ones, and clearer upward, where the view leaves the bank sooner.
+
+The world editor can show fog by its density instead (**Fog in the view**:
+Density), so fog too thin to see can be found and erased.
+
+## Limits of the plain look
+
+- **Near only.** Fog is drawn within the detail ring (about 45 m on the low
+  quality level, 64 m on medium). Farther away a bank is not there, and it
+  is not in the far field at all.
+- **Unlit.** One flat colour: the sun, lamps and shadows do not light it. A
+  pale fog stays pale at night and in a dark cave.
+- **Still.** It does not drift or react to anything.
+- **The brush's gradient is its rim.** A soft-rimmed stroke thins over the
+  brush's last cell or so; a hard one writes one density to its edge. Smooth
+  evens a bank out further, and a fill's fade grades it under its level.
+- **Fog standing free** (a blob in open air, not lying in a hollow or
+  against a wall) looks as thick as the view behind it is far, and shows
+  the cells it is made of. Fog reads best in or against something.
+- **A fill does not follow the ground.** Dig the bank away later and the
+  fog stays where it was. Fill again, or drain first. (A fog body does
+  follow, as a lake's [water body](water.md) does.)
+- Fog does not block light, walkers or collisions, and nothing grows or
+  stops growing because of it.
+
+## Reading fog from a script
+
+[`ctx.voxels.surfaceAt`](scripting.md#surfaces-surfaceat)
+answers the lowest bank of gas over the surface under a point: its `bottom`
+and `top` (metres), mean `density` (0 to 1) and `material`. `ctx.voxels.get`
+reads one cell (role 10 is gas; its shape is the density).
+
+## Which to use
+
+Use the editor: a bank is judged by eye, and the level gesture and the
+fog body's box show where it will lie. A fog body for a bank that should
+follow later ground edits or is wider than a fill reaches; a fill for a
+small closed hollow; the brush for touches. Use the API to place fog from
+data, a `fogBody` a bank.
+
+Next: [Splines](splines.md).

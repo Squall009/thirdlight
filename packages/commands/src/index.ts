@@ -193,6 +193,9 @@ export type {
   SetGraphChange,
   SetEffectChange,
   SetKitChange,
+  SetVoxelKitChange,
+  SetDressingChange,
+  SetMaterialProfileChange,
   SetEffectInverse,
   SetScriptLibraryChange,
   SetScriptLibraryInverse,
@@ -236,8 +239,6 @@ export type {
   DeleteEffectArgs,
   RenameEffectArgs,
   SetGraphInverse,
-  EditBlocksChange,
-  EditBlocksInverse,
   EditBlocksArgs,
   SetBlockTypeChange,
   SetBlockTypeInverse,
@@ -252,25 +253,20 @@ export type {
   DeleteBlockStampArgs,
 } from './types';
 // Block-layer commands and the helpers queries and projections share.
-export { blockStampsOf, blockTypesOf, cellFieldsOf, layerDataOf, withLayerData } from './block-ops';
-export { kitsOf } from './kit-ops';
-export { writeSceneFootprints, type FootprintChunks } from './footprint-ops';
-export type { BlockChunkSwap, BlockLayerPatch, BlockRegionSwap } from './block-patch';
+export { voxelKitsOf } from './voxel-kit-ops';
+export { dressingsOf } from './dressing-ops';
 export { instanceFloatsOf, planInstanceStroke, validatePaintInstancesArgs, type PaintInstancesArgs, type PreparedInstanceStroke } from './instance-stroke-ops';
 export { planVertexPaint, validatePaintVerticesArgs, type PaintVerticesArgs, type PreparedVertexPaint, type VertexPaintBlob, type VertexPaintReads } from './vertex-paint-ops';
 export { planModelCollider, validateColliderFromModelArgs, type ColliderFromModelArgs, type PreparedModelCollider } from './collider-model-ops';
-export { EDIT_TERRAIN_KEYS, EDIT_TERRAIN_KINDS, planTerrainEdit, terrainTilesAfter, validateEditTerrainArgs, type EditTerrainArgs, type EditTerrainKind, type PreparedTerrainEdit, type TerrainEditPlan, type TerrainScatterRead, type TerrainTileRead } from './terrain-ops';
-export { SPLINE_REBAKE_PIECE, blockedArea, planTerrainSplineRebake, splineBandRects, splineRebakeRects, type TerrainLayerReads, type TerrainSplinePlan } from './terrain-spline-ops';
-export { blockSeamRebakeRects, blocksLayerEntities, blocksLayerRects, blocksUvOrigin, terrainBlockSeams, terrainBlocksSources } from './terrain-blocks-ops';
-export { EROSION_LAYER_ID_DEFAULT, erodeArgsError, erosionInput, planErosion, type ErodeArgs, type ErosionInput, type ErosionPlan } from './terrain-erosion-ops';
+export { blockStampsOf, blockTypesOf, cellFieldsOf, layerDataOf, withLayerData } from './retired-block-ops';
 export { applyFollows, withFollows, type ComponentFollow, type FollowChange } from './follow-ops';
 // Graph commands (owner kinds and the shared apply used by undo/redo).
 export { GRAPH_OWNER_KINDS, GRAPH_OWNERS, editOwnerGraph, parseBehaviorOwnerId, type GraphOwnerAdapter } from './graph-ops';
 
 // Asset and prefab deletion (the in-use refusal the workspace also raises), bulk creation.
 export { contentInUse, type DeletedKind } from './delete-content-ops';
-export { MUTATION_OPS_EXPECTED } from './validate-request';
-export { MUTATION_OPS } from './mutation-ops';
+export { MUTATION_OPS_EXPECTED, parseOrigin } from './validate-request';
+export { MUTATION_OPS, VOXEL_WORLD_OPS, isVoxelWorldOp, type VoxelWorldOp, STRUCTURE_OPS, isStructureOp, type StructureOp, QUERY_OPS, isQueryOp, type QueryOp } from './mutation-ops';
 // A catalog record from import facts (the host rebuilds a lost sidecar's record the way an import makes one).
 export { createdAssetRecord } from './content-ops';
 export { validatePublishAssetArgs } from './validate-content-args';

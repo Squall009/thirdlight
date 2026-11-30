@@ -79,8 +79,7 @@ export class ViewFraming {
     const world = new THREE.Vector3().setFromMatrixPosition(m);
     const offset = camera.position.clone().sub(orbit.target);
     const box = queries.boundsOf(queries.subtreeIds(id), () => true);
-    const ground = adapter().terrains?.()?.field(id) != null;
-    if (!ground && !box.isEmpty() && insideBox(world.clone().add(offset).toArray(), { min: box.min.toArray(), max: box.max.toArray() }, camera.near)) {
+    if (!box.isEmpty() && insideBox(world.clone().add(offset).toArray(), { min: box.min.toArray(), max: box.max.toArray() }, camera.near)) {
       this.fitBox(box);
       return;
     }
@@ -122,8 +121,6 @@ export class ViewFraming {
     const boxOf = (b: LocalBox): THREE.Box3 => box3(b).applyMatrix4(world);
     const box = boxOf(localBox);
     const center = box.getCenter(new THREE.Vector3());
-    const ground = adapter().terrains?.()?.field(id)?.heightAt(center.x, center.z);
-    if (typeof ground === 'number' && Number.isFinite(ground)) center.y = ground;
     const span = Math.max(2, box.max.x - box.min.x, box.max.z - box.min.z);
     const heading = camera.position.clone().sub(orbit.target).setY(0);
     if (heading.lengthSq() < 1e-6) heading.set(0, 0, 1);
@@ -200,13 +197,9 @@ export class ViewFraming {
     this.host.requestRender();
   }
 
-  /** Frame a box in world metres; `ground`: a terrain object whose ground under the box's centre the box's heights are measured from. */
-  frameBox(box: LocalBox, ground?: string): void {
-    const b = box3(box);
-    const c = b.getCenter(new THREE.Vector3());
-    const y = ground === undefined ? undefined : this.host.adapter().terrains?.()?.field(ground)?.heightAt(c.x, c.z);
-    if (typeof y === 'number' && Number.isFinite(y)) b.translate(new THREE.Vector3(0, y, 0));
-    this.fitBox(b);
+  /** Frame a box in world metres. */
+  frameBox(box: LocalBox): void {
+    this.fitBox(box3(box));
   }
 
   /** An object's box in world metres: `localBox` (its own frame) through its transform, else the meshes it draws (null: none). */

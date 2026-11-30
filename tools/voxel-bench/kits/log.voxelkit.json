@@ -1,0 +1,217 @@
+{
+ "kitFormat": 1,
+ "voxelKitId": "log",
+ "name": "Log (placeholder)",
+ "version": 1,
+ "materialType": "wood",
+ "materials": [
+  11,
+  14
+ ],
+ "slots": {
+  "corner-out-bottom": {
+   "meshes": [
+    {
+     "mesh": {
+      "assetId": "voxel-kit-log",
+      "digest": "46e72402105269d734504d7ed7d02c579925c0a3d626a734655e6823ebc4f9e3",
+      "node": "corner-out-top_v0"
+     },
+     "rotation": 5
+    }
+   ]
+  },
+  "corner-out-top": {
+   "meshes": [
+    {
+     "mesh": {
+      "assetId": "voxel-kit-log",
+      "digest": "46e72402105269d734504d7ed7d02c579925c0a3d626a734655e6823ebc4f9e3",
+      "node": "corner-out-top_v0"
+     }
+    }
+   ]
+  },
+  "damage-stage-2": {
+   "meshes": [
+    {
+     "mesh": {
+      "assetId": "voxel-kit-log",
+      "digest": "46e72402105269d734504d7ed7d02c579925c0a3d626a734655e6823ebc4f9e3",
+      "node": "damage-stage-2_v0"
+     }
+    },
+    {
+     "mesh": {
+      "assetId": "voxel-kit-log",
+      "digest": "46e72402105269d734504d7ed7d02c579925c0a3d626a734655e6823ebc4f9e3",
+      "node": "damage-stage-2_v1"
+     }
+    }
+   ]
+  },
+  "damage-stage-3": {
+   "meshes": [
+    {
+     "mesh": {
+      "assetId": "voxel-kit-log",
+      "digest": "46e72402105269d734504d7ed7d02c579925c0a3d626a734655e6823ebc4f9e3",
+      "node": "damage-stage-3_v0"
+     }
+    },
+    {
+     "mesh": {
+      "assetId": "voxel-kit-log",
+      "digest": "46e72402105269d734504d7ed7d02c579925c0a3d626a734655e6823ebc4f9e3",
+      "node": "damage-stage-3_v1"
+     }
+    }
+   ]
+  },
+  "edge-in-bottom": {
+   "meshes": [
+    {
+     "mesh": {
+      "assetId": "voxel-kit-log",
+      "digest": "46e72402105269d734504d7ed7d02c579925c0a3d626a734655e6823ebc4f9e3",
+      "node": "edge-in-bottom_v0"
+     }
+    }
+   ]
+  },
+  "edge-in-top": {
+   "meshes": [
+    {
+     "mesh": {
+      "assetId": "voxel-kit-log",
+      "digest": "46e72402105269d734504d7ed7d02c579925c0a3d626a734655e6823ebc4f9e3",
+      "node": "edge-in-bottom_v0"
+     },
+     "rotation": 5
+    }
+   ]
+  },
+  "edge-in-vertical": {
+   "meshes": [
+    {
+     "mesh": {
+      "assetId": "voxel-kit-log",
+      "digest": "46e72402105269d734504d7ed7d02c579925c0a3d626a734655e6823ebc4f9e3",
+      "node": "edge-in-bottom_v0"
+     },
+     "rotation": 9
+    }
+   ]
+  },
+  "edge-out-bottom": {
+   "meshes": [
+    {
+     "mesh": {
+      "assetId": "voxel-kit-log",
+      "digest": "46e72402105269d734504d7ed7d02c579925c0a3d626a734655e6823ebc4f9e3",
+      "node": "edge-out-top_v0"
+     },
+     "rotation": 5
+    },
+    {
+     "mesh": {
+      "assetId": "voxel-kit-log",
+      "digest": "46e72402105269d734504d7ed7d02c579925c0a3d626a734655e6823ebc4f9e3",
+      "node": "edge-out-top_v1"
+     },
+     "rotation": 5
+    }
+   ]
+  },
+  "edge-out-top": {
+   "meshes": [
+    {
+     "mesh": {
+      "assetId": "voxel-kit-log",
+      "digest": "46e72402105269d734504d7ed7d02c579925c0a3d626a734655e6823ebc4f9e3",
+      "node": "edge-out-top_v0"
+     }
+    },
+    {
+     "mesh": {
+      "assetId": "voxel-kit-log",
+      "digest": "46e72402105269d734504d7ed7d02c579925c0a3d626a734655e6823ebc4f9e3",
+      "node": "edge-out-top_v1"
+     }
+    }
+   ]
+  },
+  "edge-out-vertical": {
+   "meshes": [
+    {
+     "mesh": {
+      "assetId": "voxel-kit-log",
+      "digest": "46e72402105269d734504d7ed7d02c579925c0a3d626a734655e6823ebc4f9e3",
+      "node": "edge-out-vertical_v0"
+     }
+    }
+   ]
+  },
+  "roof-eave": {
+   "meshes": [
+    {
+     "mesh": {
+      "assetId": "voxel-kit-log",
+      "digest": "46e72402105269d734504d7ed7d02c579925c0a3d626a734655e6823ebc4f9e3",
+      "node": "roof-eave_v0"
+     }
+    }
+   ]
+  },
+  "roof-gable": {
+   "meshes": [
+    {
+     "mesh": {
+      "assetId": "voxel-kit-log",
+      "digest": "46e72402105269d734504d7ed7d02c579925c0a3d626a734655e6823ebc4f9e3",
+      "node": "roof-gable_v0"
+     }
+    }
+   ]
+  },
+  "roof-hip": {
+   "meshes": [
+    {
+     "mesh": {
+      "assetId": "voxel-kit-log",
+      "digest": "46e72402105269d734504d7ed7d02c579925c0a3d626a734655e6823ebc4f9e3",
+      "node": "roof-hip_v0"
+     }
+    }
+   ]
+  },
+  "roof-ridge": {
+   "meshes": [
+    {
+     "mesh": {
+      "assetId": "voxel-kit-log",
+      "digest": "46e72402105269d734504d7ed7d02c579925c0a3d626a734655e6823ebc4f9e3",
+      "node": "roof-ridge_v0"
+     }
+    }
+   ]
+  },
+  "roof-valley": {
+   "meshes": [
+    {
+     "mesh": {
+      "assetId": "voxel-kit-log",
+      "digest": "46e72402105269d734504d7ed7d02c579925c0a3d626a734655e6823ebc4f9e3",
+      "node": "roof-valley_v0"
+     }
+    }
+   ]
+  }
+ },
+ "trimLayout": "detail-trim",
+ "gameData": {
+  "placeholder": true,
+  "break": "splinter",
+  "sound": "wood"
+ }
+}

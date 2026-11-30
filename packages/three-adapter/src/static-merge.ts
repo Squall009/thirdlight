@@ -41,11 +41,12 @@
 import * as THREE from 'three';
 
 import { LIGHT_LAYERS_ALL, type LocalLightMode } from '@thirdlight/project-model';
+import { frameSliceMs } from '@thirdlight/shared';
 
 import type { BatchKeyParts } from './batching';
 import { LIGHT_LAYERS_KEY, ROOM_KEY } from './light-layers';
 import { SEE_THROUGH_KEY } from './see-through';
-import { SEE_THROUGH_MEMBERS_KEY, SEE_THROUGH_PIECES_KEY, type SeeThroughMembers } from './see-through-occluders';
+import { SEE_THROUGH_MEMBERS_KEY, type SeeThroughMembers } from './see-through-occluders';
 import { LOCAL_LIGHTS_KEY } from './local-lights';
 import { SURFACE_READ } from './surface-cache-lookup';
 import { SURFACE_READ_KEY, SURFACE_SLOT_ATTRIBUTE, surfaceSlotOf } from './surface-cache-read';
@@ -82,8 +83,6 @@ export const MERGE_QUIET_MS = 500;
 /** Fewest members wanting a cell before it is built (one alone draws the same either way). */
 export const MIN_MERGE = 2;
 
-/** The time budget for building cells per frame: the editor's, and Play's once its level is merged (ms; at least one cell is built). */
-export const MERGE_BACKGROUND_BUDGET_MS = 4;
 
 /** Mark every plain mesh under `root` as static within `scope` (the host's scene); its instanced meshes cast into the static shadow map. */
 export function markStatic(root: THREE.Object3D, scope: string): void {
@@ -168,13 +167,16 @@ export interface StaticMergeDiagnostics {
 export interface StaticMergerOptions {
   /** Side of a world cell, m. */
   readonly cellSize: number;
-  /** Build time per frame (ms; Infinity: every pending cell before the frame is drawn). */
-  readonly budgetMs: number;
+  /**
+   * Build time per frame (ms; Infinity: every pending cell before the frame is drawn; absent: the frame arbiter's
+   * `staticMerge` slice, the editor's and Play's background budget; at least one cell is built a frame).
+   */
+  readonly budgetMs?: number;
   /**
    * Build time per frame once the first cells are built and none is left
-   * waiting (absent: `budgetMs`): with an unlimited `budgetMs` a run's level
-   * is merged before its first frame, while a later dig or streamed chunk
-   * rebuilds its square over frames instead of in one.
+   * waiting (absent: the arbiter's `staticMerge` slice): with an unlimited
+   * `budgetMs` a run's level is merged before its first frame, while a later
+   * dig or streamed chunk rebuilds its square over frames instead of in one.
    */
   readonly settledBudgetMs?: number;
   /** Where merged meshes are drawn. */
@@ -811,8 +813,7 @@ export function createStaticMerger(options: StaticMergerOptions): StaticMerger {
       box: (i, out) => {
         const slot = built.drawnSlots[i];
         const g = slot?.mesh.geometry;
-        // A member that fades by its pieces (a block chunk) is found by its layer's own search, never as a whole.
-        if (g === undefined || slot!.mesh.userData[SEE_THROUGH_PIECES_KEY] === true) return false;
+        if (g === undefined) return false;
         if (g.boundingBox === null) g.computeBoundingBox();
         if (g.boundingBox === null || g.boundingBox.isEmpty()) return false;
         out.copy(g.boundingBox).applyMatrix4(memberMatrix.fromArray(slot!.matrix));
@@ -902,7 +903,7 @@ export function createStaticMerger(options: StaticMergerOptions): StaticMerger {
       if (disposed) return;
       builds = 0;
       const t0 = now();
-      const budgetMs = settled ? (options.settledBudgetMs ?? options.budgetMs) : options.budgetMs;
+      const budgetMs = (settled ? options.settledBudgetMs : options.budgetMs) ?? frameSliceMs('staticMerge');
       for (const cell of queue) {
         if (!cell.needsBuild || cells.get(cell.key) !== cell) {
           queue.delete(cell);

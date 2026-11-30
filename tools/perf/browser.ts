@@ -8,19 +8,22 @@
  * from the play diagnostics. A raw-WebGL calibration page gives the machine's
  * speed for relative numbers.
  */
-import { createReadStream, existsSync, statSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
-import { extname, join, normalize } from 'node:path';
+import { join } from 'node:path';
 
 import { chromium, type Browser, type Frame, type Page } from '@playwright/test';
 
 import { browserLaunchEnv, GPU_ARGS } from '../../tests/e2e/browser-env.mjs';
 import type { FrameWatch, SceneLoadTiming, StartTimingsReport } from '../../packages/game-host/src/start-timings';
 import type { PerfBackend } from './backend';
+import { profileSummary, type ProfileReport, type ProfileSummary } from '@thirdlight/game-host';
 import { installPerfInstrumentation, readSample, startRecording, type PageSample } from './instrument';
 import { measureEditorOps, type EditorOpsResult } from './editor-ops';
 import { summarize, type Summary } from './stats';
 import { uncappedUrl } from './frame-run';
+import { serveDir } from '../../tests/support/serve-dir';
+
+/** A plain static file server: the exported game gets nothing else. */
+export { serveDir };
 
 export type RendererName = 'legacy' | 'webgl2' | 'webgpu' | 'auto';
 
@@ -71,6 +74,8 @@ export interface SurfaceResult {
   threads?: 'worker' | 'off';
   /** The page's main-thread task time per rendered frame (ms) and its share of the window. */
   mainThread?: { taskMsPerFrame: number; busyShare: number };
+  /** The engine's frame profile at the window's end (`__tlProfiler`): each thread's own ms a frame (null: the page has none). */
+  profile?: ProfileSummary | null;
   /** Play: where each Play's start went, the first Play first (a later one runs in the same editor page). */
   starts?: PlayStartSplit[];
   /** Play: a scene loaded during the first Play (a class with scenes that do not start). */
@@ -134,29 +139,6 @@ export function splitLine(s: PlayStartSplit): string {
   return `response ${s.responseMs} (backend ${s.backend === null ? '-' : Object.entries(s.backend).map(([k, v]) => `${k} ${v}`).join(', ')}), page ${s.pageMs ?? '-'}, ${stages}; ready ${s.readyMs ?? '-'}, first frame ${s.firstFrameMs ?? '-'}; after it ${f === null ? '-' : `${f.frames} frames, ${f.over50} > 50 ms, ${f.over250} > 250 ms, worst ${f.worst.map((w) => w.ms).join('/')}`}`;
 }
 
-const MIME: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.wasm': 'application/wasm', '.bin': 'application/octet-stream' };
-
-/** A plain static file server: the exported game gets nothing else. */
-export function serveDir(dir: string): Promise<{ url: string; close: () => Promise<void> }> {
-  const server: Server = createServer((req, res) => {
-    const rel = normalize(decodeURIComponent((req.url ?? '/').split('?')[0]!)).replace(/^\/+/, '') || 'index.html';
-    const file = join(dir, rel);
-    if (!file.startsWith(dir) || !existsSync(file) || !statSync(file).isFile()) {
-      res.statusCode = 404;
-      res.end();
-      return;
-    }
-    res.setHeader('content-type', MIME[extname(file)] ?? 'application/octet-stream');
-    createReadStream(file).pipe(res);
-  });
-  return new Promise((ok) => {
-    server.listen(0, '127.0.0.1', () => {
-      const port = (server.address() as { port: number }).port;
-      ok({ url: `http://127.0.0.1:${port}/`, close: () => new Promise((done) => server.close(() => done())) });
-    });
-  });
-}
-
 export async function poll<T>(fn: () => Promise<T>, ok: (v: T) => boolean, timeoutMs: number, what: string): Promise<T> {
   const until = Date.now() + timeoutMs;
   for (;;) {
@@ -204,7 +186,7 @@ async function record(target: Page | Frame, opts: SurfaceOptions): Promise<PageS
  * A cross-origin iframe in its own process is measured there; one sharing the
  * editor's process (same site) includes the (idle) editor's tasks.
  */
-async function recordWithMainThread(page: Page, target: Page | Frame, opts: SurfaceOptions): Promise<{ sample: PageSample; mainThread: SurfaceResult['mainThread'] }> {
+async function recordWithMainThread(page: Page, target: Page | Frame, opts: SurfaceOptions): Promise<{ sample: PageSample; mainThread: SurfaceResult['mainThread']; profile: ProfileSummary | null }> {
   let cdp;
   try {
     cdp = target === page ? await page.context().newCDPSession(page) : await page.context().newCDPSession(target as Frame);
@@ -221,7 +203,9 @@ async function recordWithMainThread(page: Page, target: Page | Frame, opts: Surf
   const taskMs = ((b['TaskDuration'] ?? 0) - (a['TaskDuration'] ?? 0)) * 1000;
   await cdp.detach().catch(() => undefined);
   const frames = Math.max(1, sample.frames.length);
-  return { sample, mainThread: { taskMsPerFrame: Math.round((taskMs / frames) * 100) / 100, busyShare: Math.round((taskMs / Math.max(1, wall)) * 1000) / 1000 } };
+  // The engine's own profile over the last frames of the window (each thread's spans), beside the trace's task time.
+  const report = (await target.evaluate(() => (window as unknown as { __tlProfiler?: { read(): unknown } }).__tlProfiler?.read() ?? null).catch(() => null)) as ProfileReport | null;
+  return { sample, mainThread: { taskMsPerFrame: Math.round((taskMs / frames) * 100) / 100, busyShare: Math.round((taskMs / Math.max(1, wall)) * 1000) / 1000 }, profile: report === null ? null : profileSummary(report) };
 }
 
 /**
@@ -269,7 +253,7 @@ export async function measurePlay(browser: Browser, be: PerfBackend, projectId: 
 
     const first = await startPlay();
     await new Promise((r) => setTimeout(r, opts.warmupMs));
-    const { sample, mainThread } = await recordWithMainThread(page, first.frame, opts);
+    const { sample, mainThread, profile } = await recordWithMainThread(page, first.frame, opts);
     const la = await loadavg();
     const { split, diag: firstDiag } = await splitFor(first);
     // The benchmark plays as a scene (the play state: running).
@@ -281,6 +265,7 @@ export async function measurePlay(browser: Browser, be: PerfBackend, projectId: 
     out.state = state;
     out.threads = threads;
     if (mainThread !== undefined) out.mainThread = mainThread;
+    out.profile = profile;
     out.starts = [split];
     if (extra.sceneLoad !== undefined) {
       // A scene that does not start, loaded like a script's ctx.scenes.load.
@@ -333,12 +318,13 @@ export async function measureExport(browser: Browser, exportDir: string, rendere
       notes.push('the run did not start; measured the title screen');
     }
     await new Promise((r) => setTimeout(r, opts.warmupMs));
-    const { sample, mainThread } = await recordWithMainThread(page, page, opts);
+    const { sample, mainThread, profile } = await recordWithMainThread(page, page, opts);
     const la = await loadavg();
     if (errors.length > 0) notes.push(`page errors: ${errors.slice(0, 3).join(' | ')}`);
     const out = result('export', renderer, sample, { firstFrameMs: first!, domContentLoadedMs: sample.nav?.domContentLoaded ?? -1, loadMs: sample.nav?.load ?? -1 }, notes, la);
     out.threads = threads;
     if (mainThread !== undefined) out.mainThread = mainThread;
+    out.profile = profile;
     return out;
   } finally {
     await context.close();

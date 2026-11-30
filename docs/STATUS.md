@@ -1,15 +1,14 @@
 # Thirdlight — Status
 
-Updated 2026-11-01. Current phase: **44b, camera** (`docs/plan-phase-44b.md`), after 44 (consolidation); then the
-voxel world, 45–49 (`docs/plan-phase-45.md`). Order and future work: `docs/roadmap.md`. Goal and scope:
-`docs/architecture/charter.md`. Work rules: `AGENTS.md`. Each phase's items, numbers and decisions are in its plan;
-this file holds one row per phase, two lines at most.
+Updated 2026-11-30. Current work: **47b is done** (`docs/plan-phase-47b.md`): the world edit mode (Sculpt, Paint, Fill, Splines, Rules), fog as a `gas` role with a plain look, fields derived from voxels, dressing rules and ground cover, a role traits table. Its phase run was green on unit and boot and RED on one picture (L3, the cave: D852). Accepted 2026-11-29 (`archive/briefs/acceptance-47b.md`). Its increment (47b.12 the fog brush, 47b.13 the fog body) is built, to be tried by hand after the merge. **47p (props in the world) is done** (`docs/plan-phase-47p.md`): its phase run was green; accepted 2026-11-29 on its defaults (`archive/briefs/acceptance-47p.md`). **47c (the editor at world scale, MCP, the manual) is done** (`docs/plan-phase-47c.md`): its phase run was green and accepted 2026-11-30 on its defaults (`docs/briefs/acceptance-47c.md`). **48 (the old level systems retired) is built** (`docs/plan-phase-48.md`): its phase run was RED on one picture (E6 did not settle) and `docs/briefs/acceptance-48.md` waits for the owner (five questions); the merge (48.8) runs on his word. 47T, 47L and 47a are done and accepted.
+What the engine is now:
+`docs/architecture/voxel-engine.md`; owner decisions: `docs/decisions/owner-decisions.md`; order: `docs/roadmap.md`.
 
-Defects: open and watch rows in `docs/audit-2026-09-22.md`, closed rows in `docs/audit-closed.md` (D-numbers below).
-On 2026-10-30: 118 open (M 31, L 87; no C or H), 18 watch; closed 284 (266 fixed, 14 superseded, 4 won't fix).
+Defects: open rows in `docs/audit-2026-09-22.md`, closed rows in `docs/audit-closed.md` (D-numbers below).
+On 2026-11-29 (after 47b.13): 223 open (M 34, L 189; no C or H); closed 630 (442 fixed, 177 superseded, 11 won't fix); next free D854.
 
-Done: an item works in a real browser and has an automated test at the boundary it fixes (Playwright for the editor).
-Visual and audible results no test observes in pixels are marked "owner look pending": that is the normal done state.
+Done: its unit tests prove the behaviour, `tools/gate.sh check` is green, and anything visual was looked at in a picture
+opened by the agent (else it is "unverified"); the owner then looks and uses the editor by hand (`AGENTS.md`).
 The owner reviews by building in the game folders; a problem comes back as a game request or a D-row.
 
 ## Phases
@@ -66,7 +65,16 @@ The owner reviews by building in the game folders; a problem comes back as a gam
 | 43 | Clustered forward lighting, shared shadow atlas, 16-light cap lifted — `docs/plan-phase-43.md` | done 2026-10-30; open D400, D405 |
 | 44 | Consolidation from the global audit (G1–G22) and a docs reset — `docs/plan-phase-44.md` | done 2026-11-01, owner look pending (e73f0f5a): G1–G22 fixed; @thirdlight/shared + redefinition ratchet 163→26; docs 6.3→4.3 MB; full gate green 30 min |
 | 44b | Camera: occlusion modes per camera, adaptive exposure — `docs/plan-phase-44b.md` | done 2026-11-01, owner look pending: pull-in/see-through/none per camera, auto-exposure, bloom after exposure, three r187; D339 fixed; full gate red→fixed; open D427, D429 |
-| 45–49 | Voxel world: formats (45), core (46a–d), structures and tools (47a–c), migration and merge (48a–c), water (49) — `docs/plan-phase-45.md` | planned 2026-10-28; on a branch, after 44b |
+| 45–49 | Voxel world: formats (45), core (46a–e), structures and tools (47a–c), migration and merge (48a–c), water (49) — `docs/plan-phase-45.md` | 45 done 2026-11-02; 46a–46d done 2026-11-03…09 (owner looks pending); 46d-b done 2026-11-11 (owner look pending: acc46d-b); 46d-c done 2026-11-13 (owner look pending: acc46d-c) |
+| 46f | Shared foundations: profiler + budget table + frame arbiter, interaction field, trees and cover in the culled table, one undo, cheap merges — `docs/plan-phase-46f.md` | done 2026-11-14, owner look pending (5 questions, plan §10): Profiler tab + overlay, interaction field, copies and cover as culled-table rows, one undo with voxel redo, memory table; open D646, D652, D654–D658 |
+| 46e | Lighting, regions and the walk graph: GPU time per pass, one occupancy walk, open regions, voxel shadows, the lighting storage A/B (46e-a); the choice built out, rooms, culling, walk graph (46e-b) — `docs/plan-phase-46e.md` | 46e-a done 2026-11-16: owner chose the volume. 46e-b done 2026-11-20 (volume on per tier; props; rooms; walk graph; D740 open): `archive/briefs/acceptance-46e-b.md` |
+| 47a | Structures and water bodies: regenerated structures (buildings on their own grids, road, path and river splines), doors and windows as props with portal state, water bodies that follow ground edits, a plain liquid look — `docs/plan-phase-47a.md` | done 2026-11-24 (47a.0–47a.11, close 47a.13; 47a.12 not built, D741 open); owner look pending: `acc47a`, five questions |
+| 47L | The lighting pass (owner 2026-11-24, before 47b): mid-distance specks and missing house parts dated and fixed, light through walls, corners and shut doors, patchy indirect light, partial cells (D741), the 128-lamp scene (D740) — `docs/plan-phase-47l.md` | done; accepted 2026-11-25 (`acc47l`; D810 fixed, WebGL 2 unchecked, D692/D808 accepted, costs on `docs/perf-recommendations.md`) |
+| 47T | The test suite reset (owner 2026-11-26, before 47b): unit tests first, a five-test boot check, looks from pictures, performance recorded not gating, cached worlds, a check under 5 min, about one hour of test time a phase — `docs/plan-phase-47t.md` | DONE 2026-11-26: check 39 → 4 min; 180 browser files archived; 355 → 212 open; `acc47t` ACCEPTED (all defaults). 47b not begun |
+| 47b | The world edit mode, a role traits table, fields derived from voxels, the level fill as a stroke, fog as a gas role, dressing rules and ground cover — `docs/plan-phase-47b.md` | DONE 2026-11-27 (G1–G6). Phase run red on L3 (D852). Acceptance page published. Increment done 2026-11-29: 47b.12 fog brush (G7), 47b.13 fog body (G8, D850 fixed); to try by hand after the merge. 47p's plan next |
+| 47p | Props in the world: a `prop` role, stamps from models at import, a generated prop overlay (world and structure grids), rule-placed large plants as a generated set — `docs/plan-phase-47p.md` | DONE 2026-11-29: phase run GREEN (39 of 39 pictures); `archive/briefs/acceptance-47p.md` on the review page, five questions; D854–D863 (8 open). 47c's plan proposed |
+| 47c | The editor at world scale: create a world, MCP reads and an agent guide, Play hears edits (D459), copy and paste of voxel blocks, the world map, cut-aways and voxel views in the Scene view, the stairs tool (D775), one manual chapter — `docs/plan-phase-47c.md` | DONE 2026-11-30: phase run GREEN; accepted 2026-11-30, defaults stand; D864–D871 (5 open) |
+| 48 | The old level systems retired (block layers, heightfield terrain, generated architecture; no converters, projects keep their data), the 3D starter on voxels, then the merge to main — `docs/plan-phase-48.md` | 48.0–48.7 DONE 2026-11-30: phase run RED on E6 alone (did not settle; units, boot green); acceptance-48 on the review page, five questions; the merge (48.8) waits for the owner |
 | — | Engine verdict (owner request) — `docs/verdict-2026-10-04.md` | 2026-10-04: keep; the owner resumed feature phases with 28b; open D153, D156 |
 
 Phases 0–43 are owner look pending where visual or audible (see above). A row's open D-rows are the ones it named;
@@ -74,8 +82,8 @@ the defect list holds the rest.
 
 ## Notes
 
-- Tests: `npm test` (unit/integration), `npm run build && npm run test:e2e` (Playwright, real backend + Chromium);
-  gates: `tools/gate.sh` (AGENTS.md).
+- Tests: `npm test` (every unit test); `tools/gate.sh check` per green commit (build, lint, the fast unit set, the
+  five-test boot check), `tools/gate.sh phase` at a phase's close (AGENTS.md "Tests and the gate").
 - Run it: `npm start` (`docs/deployment.md`). One owner token (`~/thirdlight/owner-token`) for the browser, MCP and
   admin routes. The service runs process-level inside the Proxmox LXC (`docs/environment.md`); no containers.
 - Project data: game folders registered in the data root (`/home/dadmin/thirdlight/projects/`).

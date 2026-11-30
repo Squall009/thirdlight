@@ -437,7 +437,9 @@ export class Projection {
     const result = this.applyChangeInner(change, kinds);
     // Components the project host wrote with the change (terrains shaped by splines): their values as written.
     for (const f of (change as { follows?: readonly { entityId: string; component: string; next: unknown }[] }).follows ?? []) {
-      this.applyChangeInner({ type: 'setComponent', id: f.entityId, component: f.component, previous: null, next: f.next, changedFields: [] } as unknown as ChangeData, kinds);
+      // A transform written with the change (a prop moved with its opening) is the object's place, as a setTransform.
+      if (f.component === 'transform') this.applyChangeInner({ type: 'setTransform', id: f.entityId, next: f.next } as unknown as ChangeData, kinds);
+      else this.applyChangeInner({ type: 'setComponent', id: f.entityId, component: f.component, previous: null, next: f.next, changedFields: [] } as unknown as ChangeData, kinds);
     }
     // The objects linked prefab copies make, as the change left them (whole values in, ids out).
     const assembled = (change as { assembled?: { upsert: readonly { sceneId: string; entities: readonly EntityV3[] }[]; removedIds: readonly string[] } }).assembled;
@@ -734,13 +736,14 @@ export class Projection {
       // Script libraries too (their dependents' records by the prefab projection).
       case 'setScriptLibrary':
       case 'setScriptLibraries':
-      // Block content and cells are tracked by the client (it reads the chunks a change names).
-      case 'editBlocks':
-      case 'setBlockType':
-      case 'setCellFields':
-      case 'setBlockStamp':
       // Kits too.
       case 'setKit':
+      // Voxel kits (the editor reads them from the next full state).
+      case 'setVoxelKit':
+      // Dressings (read from the next full state).
+      case 'setDressing':
+      // Physical profiles (read from the next full state).
+      case 'setMaterialProfile':
       // UI documents and themes too.
       case 'setUi':
       // Dialogue content too.

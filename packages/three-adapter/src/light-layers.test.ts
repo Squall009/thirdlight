@@ -50,7 +50,9 @@ describe('light layers', () => {
     expect(a.userData[LIGHT_LAYERS_KEY]).toBeUndefined();
     expect(lightLayersOfComponents({ box: { lightLayers: 4 } })).toBe(4);
     expect(lightLayersOfComponents({ instances: {} })).toBe(ALL);
-    expect(lightLayersOfComponents({ blockLayer: { lightLayers: 128 } })).toBe(128);
+    expect(lightLayersOfComponents({ model: { lightLayers: 128 } })).toBe(128);
+    // A block layer is kept as stored and draws nothing: its layers are not read.
+    expect(lightLayersOfComponents({ blockLayer: { lightLayers: 128 } })).toBe(ALL);
   });
 
   it('a layered light lights and shadows only the objects in its masks; a plain light every object', () => {

@@ -1,0 +1,96 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+
+import type { SceneAdapterModelAsset, SceneAdapterModels } from './models';
+import { RenderGraph } from './render-graph';
+import { applyStampedCut, StampedDrawCut, stampedDrawReach } from './stamped-draw-cut';
+
+/** A world whose level-0 ring is 40 m (its collision ring, 16 m and its hysteresis, inside it). */
+const WORLD = { world: 'a', levels: { level0: 40 }, collision: { radius: 16 } };
+const DIGEST = 'a'.repeat(64);
+const row = (assetId: string, stamped: boolean): SceneAdapterModelAsset => ({ assetId, version: 1, sourceDigest: DIGEST, ...(stamped ? { stamped: true } : {}) });
+
+/** Play's models block (every row given at creation) and the Scene view's (live rows asked of `rowOf`). */
+const PLAY: SceneAdapterModels = { assets: [row('rock', true), row('lamp', false)], animation: [] } as unknown as SceneAdapterModels;
+const SCENE_VIEW: SceneAdapterModels = { assets: [], animation: [], liveRows: true, rowOf: (id: string) => (id === 'rock' ? row('rock', true) : id === 'lamp' ? row('lamp', false) : undefined) } as unknown as SceneAdapterModels;
+
+/** A scene with the world, a row of stamped rocks every 5 m along x from 5 m to 100 m, lamps beside them, and a rock child on the farthest. */
+function scene(): { graph: RenderGraph; scene: THREE.Scene; cut: StampedDrawCut; drawn: (prefix: string) => number } {
+  const s = new THREE.Scene();
+  const graph = new RenderGraph(s, () => false);
+  const cut = new StampedDrawCut();
+  const meshOf = new Map<THREE.Object3D, string>();
+  const add = (id: string, parent: string | null, at: [number, number, number], doc: { static?: boolean; components: Record<string, unknown> }, sceneId: string | null = 'main'): void => {
+    graph.addEntity(id, parent);
+    graph.world.setLocal(id, at, [0, 0, 0, 1], [1, 1, 1]);
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+    meshOf.set(mesh, id);
+    graph.nodeFor(id)!.add(mesh);
+    cut.realized({ id, ...doc }, sceneId);
+  };
+  graph.addEntity('world', null);
+  cut.realized({ id: 'world', components: { voxelWorld: WORLD } }, 'main');
+  for (let d = 5; d <= 100; d += 5) {
+    add(`rock-${d}`, null, [d, 0, 3], { static: true, components: { model: { asset: { assetId: 'rock' } } } });
+    // Not stamped: a model whose row names no stamp materials, one marked `stamp: false`, one that is not Static.
+    add(`lamp-${d}`, null, [d, 0, -3], { static: true, components: { model: { asset: { assetId: 'lamp' } } } });
+    add(`off-${d}`, null, [d, 0, 6], { static: true, components: { model: { asset: { assetId: 'rock' }, stamp: false } } });
+    add(`loose-${d}`, null, [d, 0, 9], { components: { model: { asset: { assetId: 'rock' } } } });
+  }
+  // A spawned rock (no scene: the overlay never stamped it) and a child of the farthest rock (its own drawing stays).
+  add('spawned', null, [90, 0, 0], { static: true, components: { model: { asset: { assetId: 'rock' } } } }, null);
+  add('child', 'rock-100', [0, 2, 0], { components: { box: {} } });
+  graph.update();
+  const drawn = (prefix: string): number => s.children.filter((o) => meshOf.get(o)?.startsWith(prefix) === true).length;
+  return { graph, scene: s, cut, drawn };
+}
+
+const camera = (x: number, z = 0): THREE.PerspectiveCamera => {
+  const c = new THREE.PerspectiveCamera();
+  c.position.set(x, 30, z);
+  return c;
+};
+
+describe('a stamped object\'s model drawn to its world\'s detail reach', () => {
+  it('takes the reach from the world\'s level-0 ring at the quality level, never inside its collision ring', () => {
+    expect(stampedDrawReach(WORLD as never, null)).toBe(40);
+    // A collision ring wider than level 0 holds level 0 out to it and its hysteresis (16 cells).
+    expect(stampedDrawReach({ world: 'a', levels: { level0: 20 }, collision: { radius: 24 } } as never, null)).toBe(32);
+  });
+
+  for (const [name, models] of [['Play', PLAY], ['the Scene view', SCENE_VIEW]] as const) {
+    it(`cuts the stamped models past the reach across the ground, and only them (${name}: drawn instances counted against distance)`, () => {
+      const { graph, cut, drawn } = scene();
+      expect(drawn('rock-')).toBe(20);
+      for (const [x, z, inReach] of [[0, 0, 7], [20, 0, 11], [-30, 0, 1], [50, 30, 11]] as const) {
+        applyStampedCut(cut, graph, models, null, camera(x, z));
+        // The rocks within 40 m of the camera's place on the ground (30 m above it: height does not count).
+        const want = Array.from({ length: 20 }, (_, k) => 5 * (k + 1)).filter((d) => Math.hypot(d - x, 3 - z) <= 40).length;
+        expect(want, `camera at ${x}, ${z}`).toBe(inReach);
+        expect(drawn('rock-'), `camera at ${x}, ${z}`).toBe(want);
+        expect(cut.counts).toEqual({ drawn: want, cut: 20 - want });
+        // The rest are drawn wherever the camera is.
+        for (const p of ['lamp-', 'off-', 'loose-', 'spawned', 'child']) expect(drawn(p), `${p} at ${x}`).toBe(p === 'spawned' || p === 'child' ? 1 : 20);
+      }
+      // Back near: every rock is drawn again.
+      applyStampedCut(cut, graph, models, null, camera(50));
+      expect(drawn('rock-')).toBe(15);
+    });
+  }
+
+  it('cuts nothing in a scene that names no voxel world, or several', () => {
+    for (const worlds of [[], [{ world: 'a' }, { world: 'b' }]]) {
+      const s = new THREE.Scene();
+      const graph = new RenderGraph(s, () => false);
+      const cut = new StampedDrawCut();
+      worlds.forEach((w, i) => cut.realized({ id: `w${i}`, components: { voxelWorld: w } }, 'main'));
+      graph.addEntity('rock', null);
+      graph.world.setLocal('rock', [500, 0, 0], [0, 0, 0, 1], [1, 1, 1]);
+      graph.nodeFor('rock')!.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()));
+      cut.realized({ id: 'rock', static: true, components: { model: { asset: { assetId: 'rock' } } } }, 'main');
+      graph.update();
+      applyStampedCut(cut, graph, PLAY, null, camera(0));
+      expect(s.children.length, `${worlds.length} worlds`).toBe(1);
+    }
+  });
+});

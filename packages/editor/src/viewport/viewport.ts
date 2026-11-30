@@ -3,7 +3,7 @@
  *
  * The Scene view draws through the same scene adapter as Play and exports
  * (`createSceneAdapter`): the same drawables, lights and shadows, materials,
- * lightmaps, LOD switch, batching, block layers, instance sets and
+ * lightmaps, LOD switch, batching, instance sets and
  * environment. What it hands the adapter is the authored scene
  * (`SceneSource`, standing in for the runtime): the projection's entities
  * as documents, their authored transforms, and this view's camera.
@@ -20,8 +20,7 @@
  * drag has it) and the commit is ONE undoable command.
  *
  * The class is the view's surface and its frame; the areas are parts behind
- * small host interfaces: the look (`viewport-look.ts`), the block layers
- * (`viewport-blocks.ts`), the camera overlays (`camera-overlay.ts`), where
+ * small host interfaces: the look (`viewport-look.ts`), the camera overlays (`camera-overlay.ts`), where
  * things are and picking (`scene-queries.ts`), framing (`view-framing.ts`),
  * the gizmo (`selection-gizmo.ts`) and instance copies
  * (`copy-selection.ts`), pointer input (`view-pointer.ts`) and the frame's
@@ -40,10 +39,7 @@ import {
   markHostDrawing,
   occlusionFromUrl,
   occlusionPyramidFromUrl,
-  PORTALS_URL_PARAM,
   pageSearch,
-  type EffectComponentLike,
-  type EffectDefLike,
   type EnvironmentLike,
   type LightingBakeLike,
   type RendererInfo,
@@ -52,25 +48,27 @@ import {
   type SceneAdapter,
   type SurfaceBakeOptions,
   type SurfaceBakeOutcome,
+  type VoxelLookRecord,
 } from '@thirdlight/three-adapter';
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
-import type { BlockType, DecalComponent, InstanceBrush, InstanceStroke } from '@thirdlight/project-model';
+import type { DecalComponent, InstanceBrush, InstanceStroke } from '@thirdlight/project-model';
 import * as THREE from 'three';
-import type { ArchitectureGraphLike, SeeThroughSettings, OcclusionCulling, ArchitecturePreview, EnvironmentBlendView } from '@thirdlight/runtime';
+import type { OcclusionCulling, EnvironmentBlendView } from '@thirdlight/runtime';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { ProjectedEntity } from '../session/projection';
 import { effectiveFlagsOf, type EffectiveEntityFlags } from '../session/hierarchy';
 import type { DescriptorRegistry, PlaneLock } from '@thirdlight/project-model';
 import { gizmoPlaneAxis } from '../session/scene-planes';
 import { HelperOverlay } from './helper-overlay';
-import { SeeThroughPreview } from './see-through-preview';
+import type { WaterLeakMark } from './water-leaks';
 import type { CopyTransform } from '../session/instance-copies';
 import { iconTableOf } from './icons';
 import { planSync, removedIds, helperRelevant } from './sync-plan';
-import type { BlockEditor, BlockEditorCallbacks } from './block-editor';
-import type { TerrainEditor, TerrainEditorCallbacks } from './terrain-editor';
 import { decalSurfaceOf, DECAL_PREVIEW_ID, type DecalArm, type DecalToolCallbacks } from './decal-tool';
 import type { VertexPaintArm, VertexPaintToolCallbacks } from './vertex-paint-tool';
+import type { StructureArm, StructureToolCallbacks } from './structure-tool';
+import type { VoxelBrushArm, VoxelBrushCallbacks, VoxelBrushTool } from './voxel-brush-tool';
+import { aimAtPointer } from './scene-queries';
 import type { BrushStore } from '../session/brush';
 import { ViewportTools } from './tool-input';
 import { SceneVisibility } from './scene-visibility';
@@ -78,13 +76,11 @@ import { ViewIsolationState, type ViewIsolation } from './view-isolation';
 import { SceneSource } from './scene-source';
 import { EntityOverlays } from './entity-overlays';
 import type { SceneViewAssets } from './scene-assets';
-import { EffectPreview } from './effect-preview';
-import { SceneViewOcclusion, type OcclusionViewState } from './occlusion-view';
+import { ViewPreviews } from './view-previews';
 import type { FrameInsets } from './frame-view';
 import { ViewportLook } from './viewport-look';
-import { ViewportBlocks, type BlockLayersInput } from './viewport-blocks';
 import { CameraOverlay, type TimelinePreview } from './camera-overlay';
-import { SceneQueries, type CellTopSnap } from './scene-queries';
+import { SceneQueries } from './scene-queries';
 import { ViewFraming } from './view-framing';
 import { CopySelection } from './copy-selection';
 import { SelectionGizmo, type GizmoMode } from './selection-gizmo';
@@ -93,6 +89,9 @@ import { ViewMarks } from './view-marks';
 import { ViewGround } from './view-ground';
 import { SelectionOutline } from './selection-outline';
 import { SceneViewLighting } from './lighting-view';
+import { SceneVoxels, type SceneVoxelsSource } from './scene-voxels';
+import { slotTextureKey } from '../session/texture-slots';
+import type { VoxelsChangedPayload } from '@thirdlight/protocol';
 
 export interface ViewportCallbacks {
   onPick: (entityId: string | null) => void;
@@ -150,12 +149,32 @@ export class Viewport {
   private adapter: SceneAdapter;
   /** Everything the viewport draws itself, in the adapter's scene. */
   private readonly overlay = new THREE.Group();
-  /** The See-through preview (the view's own, never saved). */
-  private readonly seeThrough = new SeeThroughPreview();
-  /** Occlusion culling in this view: the View menu's switches, and what is never culled. */
-  private readonly occlusion = new SceneViewOcclusion(() => this.adapter, () => this.root, occlusionFromUrl(pageSearch()));
-  /** What occlusion culling leaves alone: the selection's subtree and the edited objects (made again when one changes). */
-  private occlusionKept: { selected: string | null; projected: readonly ProjectedEntity[]; edited: ReadonlySet<string> | null; ids: ReadonlySet<string> } | null = null;
+  /** The View and Gizmos menus' previews and debug views (this view's own, never saved). */
+  readonly views = new ViewPreviews({
+    overlay: this.overlay,
+    camera: () => this.camera,
+    canvas: () => this.root,
+    adapter: () => this.adapter,
+    materialLibrary: () => this.assets.materialLibrary,
+    api: () => this.rendererInfoNow.api,
+    requestRender: () => this.requestRender(),
+    selected: () => this.selectedId,
+    projected: () => this.projected,
+    map: {
+      orbit: () => this.orbit,
+      voxels: () => this.voxels,
+      positionOf: (id) => {
+        const m = this.queries.worldOf(id);
+        return m === null ? null : (new THREE.Vector3().setFromMatrixPosition(m).toArray() as [number, number, number]);
+      },
+      staticOf: (id) => this.hierarchyFlags.get(id)?.static === true,
+      select: (id) => this.cb.onPick(id),
+      helpers: (shown) => {
+        this.entityOverlays.setGizmos({ icons: shown && this.gizmos.icons, lights: shown && this.gizmos.lights });
+        this.requestRender();
+      },
+    },
+  });
   private readonly entityOverlays: EntityOverlays;
   private selectedId: string | null = null;
   /** An edit mode's isolation: what is drawn and what can be hit while a mode is open. */
@@ -198,21 +217,21 @@ export class Viewport {
   private readonly outline = new SelectionOutline(this.overlay);
   /** The project's instance-set chunk size (sets without their own use it). */
   private instanceChunk: number | undefined = undefined;
-  /** Snaps moved and dropped objects to block-layer cell tops (null: off). */
-  private cellTopSnap: CellTopSnap | null = null;
   /** The last synced entities. */
   private projected: readonly ProjectedEntity[] = [];
   private readonly marks = new ViewMarks();
   private readonly look: ViewportLook;
-  private readonly blocks = new ViewportBlocks({ adapter: () => this.adapter, requestRender: () => this.requestRender() });
   private readonly queries: SceneQueries;
   /** Framing, focus and the view's pose. */
   readonly framing: ViewFraming;
   private readonly cameras: CameraOverlay;
   private readonly copies: CopySelection;
   private readonly pointer: ViewPointer;
+  /** The voxel worlds the open scenes' `voxelWorld` objects name, streamed around where the view looks. */
+  private readonly voxels: SceneVoxels;
 
-  constructor(canvas: HTMLCanvasElement, cb: ViewportCallbacks, options: { assets: SceneViewAssets; snapping?: () => boolean; renderer?: { preference: RendererPreference; source: RendererPreferenceSource } }) {
+  /** `voxels`: where the project's voxel worlds are read (none: they are not drawn). */
+  constructor(canvas: HTMLCanvasElement, cb: ViewportCallbacks, options: { assets: SceneViewAssets; snapping?: () => boolean; renderer?: { preference: RendererPreference; source: RendererPreferenceSource }; voxels?: SceneVoxelsSource }) {
     this.root = canvas;
     this.cb = cb;
     this.assets = options.assets;
@@ -224,6 +243,7 @@ export class Viewport {
       instanceChunkSize: () => this.instanceChunk,
     });
     this.source.setCamera(this.camera);
+    this.voxels = new SceneVoxels({ adapter: () => this.adapter, requestRender: () => this.requestRender(), source: options.voxels ?? null, overlay: this.overlay, arrayBytes: (set) => this.assets.loadBytes(slotTextureKey(set)), localOf: (id) => this.source.localOf(id), coverClear: (entities) => this.queries.staticModelBoxes(entities, (assetId) => this.assets.models.rowOf?.(assetId)?.stamped === true) });
     this.look = new ViewportLook({ adapter: () => this.adapter, source: this.source, projected: () => this.projected, requestRender: () => this.requestRender() });
     this.overlay.name = 'scene-view-overlays';
     // The view's own drawing (grid, gizmo, outlines, handles, brush cursors) is never an occludee.
@@ -259,7 +279,6 @@ export class Viewport {
       helpers: this.helpers,
       focus: () => this.orbit.target,
       snapping: () => this.snapping(),
-      cellTopSnap: () => this.cellTopSnap,
     });
     this.framing = new ViewFraming({ adapter: () => this.adapter, camera: this.camera, orbit: this.orbit, queries: this.queries, requestRender: () => this.requestRender() });
     this.cameras = new CameraOverlay({
@@ -286,7 +305,6 @@ export class Viewport {
       copies: this.copies,
       mode: () => this.gizmoMode,
       snapping: () => this.snapping(),
-      cellTopSnap: () => this.cellTopSnap,
       gestureBegin: (id) => this.cb.onGestureBegin(id),
       gestureFrame: (id, t) => this.cb.onGestureFrame(id, t),
       gestureEnd: (id, t) => void this.cb.onGestureEnd(id, t),
@@ -304,6 +322,12 @@ export class Viewport {
       queries: this.queries,
       copies: this.copies,
       picked: (id) => this.cb.onPick(id),
+      voxelPick: (x, y, picked) => {
+        this.queries.aim(x, y);
+        const ray = this.queries.raycaster.ray;
+        const p = this.voxels.pick(ray.origin, ray.direction, Math.min(this.queries.pickedAt, this.camera.far));
+        return p?.then((s) => (s !== null && this.synced.has(s) && this.queries.pickable(s) ? s : picked)) ?? null;
+      },
       copyPicked: (id, index) => this.cb.onCopyPick?.(id, index),
       doublePicked: (id) => this.cb.onDoublePick?.(id),
       resize: () => this.resize(),
@@ -330,26 +354,37 @@ export class Viewport {
       gizmoAxis: () => this.gizmo.axis,
       snapping: () => this.snapping(),
       requestRender: () => this.requestRender(),
-      blockView: () => this.adapter.blockLayers!(),
-      terrains: () => this.adapter.terrains?.() ?? null,
       handleEdit: (id, component, value) => this.cb.onHandleEdit?.(id, component, value),
       refused: (m) => this.cb.onHandleRefused?.(m),
+      map: this.views.map.tool,
       brush: {
         scene: this.overlay,
         camera: this.camera,
         canvas: canvas,
         requestRender: () => this.requestRender(),
         colliders: (exceptId) => q.colliderObjects(exceptId),
-        blockRoot: () => this.adapter.blockLayers?.().root ?? null,
-        blockLayers: () => this.blocks.surfaces.layers(),
       },
       brushStroke: (entityId, stroke) => this.cb.onBrushStroke?.(entityId, stroke) ?? Promise.resolve(false),
+      voxelSurface: (world, cell) => this.voxels.surface(world, cell),
+      voxelPlantNear: (world, x, z, r, erased) => this.voxels.plantNear(world, x, z, r, erased),
+      structure: {
+        pick: (x, y, props) => {
+          const r = new THREE.Raycaster();
+          aimAtPointer(r, this.camera, x, y, this.root.getBoundingClientRect());
+          return this.voxels.pickHit(r.ray.origin, r.ray.direction, this.camera.far, props === true);
+        },
+        place: (id, stored) => this.voxels.structurePlace(id, stored),
+        preview: (id, t) => {
+          this.source.setOverride(id, t === null ? null : { position: [...t.position], rotation: [...t.rotation], scale: [1, 1, 1] });
+          this.requestRender();
+        },
+      },
       decal: {
         overlay: this.overlay,
         camera: this.camera,
         canvas: () => this.root,
-        surfaceAt: (x, y) => decalSurfaceOf(q.castScene(x, y, true), q.raycaster.ray, (o) => this.adapter.entityOf?.(o) ?? null, (id, wx, wz) => this.adapter.terrains?.()?.field(id)?.sample(wx, wz)?.normal ?? null),
-        surfaceOnRay: (o, d, far) => decalSurfaceOf(q.castRay(o, d, far), q.raycaster.ray, (x) => this.adapter.entityOf?.(x) ?? null, (id, wx, wz) => this.adapter.terrains?.()?.field(id)?.sample(wx, wz)?.normal ?? null),
+        surfaceAt: (x, y) => decalSurfaceOf(q.castScene(x, y, true), q.raycaster.ray, (o) => this.adapter.entityOf?.(o) ?? null, () => null),
+        surfaceOnRay: (o, d, far) => decalSurfaceOf(q.castRay(o, d, far), q.raycaster.ray, (x) => this.adapter.entityOf?.(x) ?? null, () => null),
         decals: () => this.projected.filter((e) => e.components['decal'] !== undefined && flags(e.id)?.active !== false && flags(e.id)?.locked !== true).map((e) => ({ id: e.id, trs: { position: e.position, rotation: e.rotation, scale: e.scale }, decal: e.components['decal'] as DecalComponent })),
         parentWorld: (id) => {
           const p = this.synced.get(id)?.parentId ?? null;
@@ -384,19 +419,22 @@ export class Viewport {
     const assets = this.assets;
     const adapter = createSceneAdapter(canvas, {
       runtime: this.source,
-      // Block chunks mesh off the frame in workers next to the editor page (`mesh-worker.js`).
+      // Ground cover, scatter and clipped decals are made off the frame in workers next to the editor page (`mesh-worker.js`).
       meshWorkerUrl: new URL('mesh-worker.js', document.baseURI).href,
       // The authored scene comes in through the source's scene set; a v4 snapshot with scenes lets rows arrive as they are read.
       snapshot: { scene: { schemaVersion: 4, entities: [] }, scenes: [] } as never,
       resources: assets.resources,
       background: SCENE_BACKGROUND,
-      // The project's LOD tuning, AO kind, occlusion culling and architecture styles as last set.
+      // The project's LOD tuning, AO kind and occlusion culling as last set.
       ...this.look.adapterOptions(),
+      // The voxel worlds answer the rooms the previews' subject stands in, as a game page's do (see-through-preview.ts).
+      seeThrough: { rooms: this.voxels.views.rooms },
       // Occlusion culling as Play culls; `?occlusion=` and `?portals=off` on the editor page compare, as in Play.
       occlusion: occlusionFromUrl(pageSearch()),
       occlusionPyramid: occlusionPyramidFromUrl(pageSearch()),
-      portals: pageFlagOn(pageSearch(), PORTALS_URL_PARAM),
       onChange: () => this.contentArrived(),
+      // The voxel arrays stream through the voxel worlds' streamer, updated with each frame drawn.
+      textureStreamer: this.voxels.textureStreamer,
       renderer: {
         ...this.rendererChoice,
         onChange: (info) => {
@@ -471,68 +509,17 @@ export class Viewport {
     this.look.setOcclusionCulling(mode);
   }
 
-  /** The See-through preview on or off, with the project's see-through settings (view only: nothing is saved). */
-  setSeeThroughPreview(on: boolean, settings: Readonly<SeeThroughSettings>): void {
-    this.seeThrough.set(on, settings);
-    if (this.seeThrough.apply(this.adapter, this.selectedId, this.projected)) this.requestRender();
-  }
-
-  /** The View menu's occlusion switches (culling on or off here, the culled boxes, the depth pyramid). */
-  setOcclusionView(state: OcclusionViewState): void {
-    if (this.occlusion.set(state)) this.requestRender();
-  }
-
-  /** The selection's subtree and the edited objects: never culled. */
-  private keptFromOcclusion(): ReadonlySet<string> {
-    const edited = this.isolation.ids;
-    const k = this.occlusionKept;
-    if (k !== null && k.selected === this.selectedId && k.projected === this.projected && k.edited === edited) return k.ids;
-    const ids = new Set<string>(this.selectedId !== null ? this.queries.subtreeIds(this.selectedId) : []);
-    for (const id of edited ?? []) ids.add(id);
-    this.occlusionKept = { selected: this.selectedId, projected: this.projected, edited, ids };
-    return ids;
-  }
-
   /** A loaded instance buffer (the copies' transforms), if here. */
   instanceBuffer(digest: string): Float32Array | undefined {
     return this.adapter.instanceBuffer?.(digest);
   }
 
-  /**
-   * The project's block layers (their component, stored chunks and origin)
-   * and block types; `revision` changes whenever cells, layers or types do.
-   * They are drawn by the adapter's block view (the same merged chunk meshes Play and exports draw).
-   */
-  setBlockLayers(types: readonly BlockType[], layers: BlockLayersInput, revision: number): void {
-    this.blocks.set(types, layers, revision);
-  }
-
   // ---- Scene-view tools ------------------------------------------------
-  /** The block-layer editing tools (created on first use with the App's callbacks). */
-  blockEditor(cb?: BlockEditorCallbacks): BlockEditor | null {
-    return this.tools.blockEditor(cb);
-  }
-
-  /** The terrain tools (created on first use with the App's callbacks). */
-  terrainEditor(cb?: TerrainEditorCallbacks): TerrainEditor | null {
-    return this.tools.terrainEditor(cb);
-  }
-
-  /**
-   * Snap moved and dropped objects to block-layer cell tops (null:
-   * off). The function maps an object's world position to the snapped one
-   * (null: not over a layer).
-   */
-  setCellTopSnap(fn: CellTopSnap | null): void {
-    this.cellTopSnap = fn;
-  }
-
   // ---- Lighting, lightmaps, environment ----------------------------------
   /**
-   * Draw an object with one component as given, without storing it (a room's
-   * wall being dragged): the adapter takes the patched document as an edit
-   * (generated architecture makes only the chunks that changed); null draws
-   * it as the projection has it.
+   * Draw an object with one component as given, without storing it (a handle
+   * being dragged): the adapter takes the patched document as an edit; null
+   * draws it as the projection has it.
    */
   previewComponent(entityId: string, component: string, value: unknown): boolean {
     const i = this.projected.findIndex((e) => e.id === entityId);
@@ -546,16 +533,6 @@ export class Viewport {
     this.adapter.sync?.();
     this.requestRender();
     return true;
-  }
-
-  /** The project's architecture style and preset graphs changed: outlines are made again where their elements changed. */
-  setArchitectureStyles(graphs: readonly ArchitectureGraphLike[]): void {
-    this.look.setArchitectureStyles(graphs);
-  }
-
-  /** A preset's slider being dragged (null: the stored values again); how many objects are made again. */
-  previewArchitecture(preview: ArchitecturePreview | null): number {
-    return this.look.previewArchitecture(preview);
   }
 
   /** The project's bakes (sceneId → bake); null clears them. They show with game lighting. */
@@ -656,27 +633,6 @@ export class Viewport {
     this.framing.focus(id);
   }
 
-  // ---- The edit-mode effect preview ------------------------------------
-  private readonly effects = new EffectPreview({
-    overlay: this.overlay,
-    camera: () => this.camera,
-    canvas: () => this.root,
-    adapter: () => this.adapter,
-    materialLibrary: () => this.assets.materialLibrary,
-    api: () => this.rendererInfoNow.api,
-    requestRender: () => this.requestRender(),
-  });
-
-  /**
-   * Play the selected object's effect in the Scene view (the Gizmos menu's
-   * toggle): the same player Play uses, on this view's renderer (WebGPU
-   * compute or the CPU executor). A finished one-shot starts again. Off (or
-   * no effect on the selection): nothing plays.
-   */
-  setEffectPreview(on: boolean, defs: readonly EffectDefLike[], target: { id: string; component: EffectComponentLike } | null, loadTexture: ((assetId: string) => Promise<THREE.Texture | null>) | null): void {
-    this.effects.set(on, defs, target, loadTexture);
-  }
-
   /** The Game view is in front (the view draws nothing meanwhile). */
   setHidden(on: boolean): void {
     this.visibility.setHidden(on);
@@ -750,29 +706,27 @@ export class Viewport {
     this.marks.pose(root, this.camera);
     const renderer = adapter.currentRenderer?.() ?? null;
     // The effect preview steps before the frame and keeps the view drawing while it plays.
-    const playing = this.effects.step(renderer);
+    const playing = this.views.effects.step(renderer);
     // Animated materials (wind, water) tick with the frame (the adapter ticks them) and keep the view drawing;
     // nothing else draws unless something asked for a frame (render on demand).
     const animated = this.assets.materialLibrary.animated();
-    const terrain = adapter.terrainDiagnostics?.() ?? null;
     this.marks.viewProjection(root, this.camera);
-    this.occlusion.keep(this.keptFromOcclusion());
+    this.views.occlusion.keepWorkedOn({ selected: this.selectedId, projected: this.projected, edited: this.isolation.ids }, (id) => this.queries.subtreeIds(id));
+    // The world map keeps its camera over the world and its planes round it before the worlds hear where it looks.
+    this.views.map.frame();
+    this.voxels.focus(this.orbit.target);
+    this.ground.frame(this.camera, Math.max(1, root.clientHeight || root.height));
+    const r0 = performance.now();
     const drawn = adapter.renderFrame();
+    this.marks.renderTime(root, performance.now() - r0);
     // The renderer starting or a precompile running skips the frame: ask again until one is drawn.
     if (!drawn.ok || adapter.frameSkipped?.() === true) {
       if (drawn.ok || drawn.error.code === 'render_context_lost') this.requestRender();
       return;
     }
-    // The block layers drawn (once the project's layers were handed over; tests read them).
-    const blocks = adapter.blockLayers?.();
-    if (blocks !== undefined && this.blocks.handedOver) root.setAttribute('data-block-layers', JSON.stringify(blocks.diagnostics()));
-    // The terrains drawn (tests read the tiles drawn and the nodes selected).
-    if (terrain !== null) root.setAttribute('data-terrain', JSON.stringify(adapter.terrainDiagnostics?.() ?? terrain));
-    else root.removeAttribute('data-terrain');
-    this.tools.afterFrame();
-    this.occlusion.afterFrame();
+    this.views.occlusion.afterFrame();
     this.sceneLighting.afterFrame();
-    this.seeThrough.stamp(root, adapter);
+    this.views.seeThrough.stamp(root, adapter);
     this.marks.drawn(root);
     // An edit mode's isolation: drawables hidden and swept at this frame (tests and the perf check read it).
     if (this.isolation.active) {
@@ -780,10 +734,11 @@ export class Viewport {
       if (d !== undefined) root.setAttribute('data-isolated-draws', `${d.hidden} ${d.swept}`);
     }
     this.marks.counts(root, adapter);
+    this.voxels.stamp(root);
     this.marks.failures(adapter, this.cb.onModelFailures);
     // The live light settles over frames (a lamp switched, a bake's light restored): drawn again until it has.
-    if (playing || animated || this.occlusion.animating || this.sceneLighting.animating || adapter.lightSettling?.() === true) this.requestRender();
-    if (!playing) this.effects.idle();
+    if (playing || animated || this.views.occlusion.animating || this.sceneLighting.animating || adapter.lightSettling?.() === true) this.requestRender();
+    if (!playing) this.views.effects.idle();
   }
 
   // ---- The renderer backend --------------------------------------------
@@ -808,7 +763,7 @@ export class Viewport {
     const next = document.createElement('canvas');
     for (const a of [...old.attributes]) if (!a.name.startsWith('data-tl-renderer')) next.setAttribute(a.name, a.value);
     this.pointer.unbindCanvas();
-    this.effects.rendererGone();
+    this.views.effects.rendererGone();
     this.overlay.removeFromParent();
     // The old canvas is never drawn to again: the adapter frees its renderer (and its WebGL context).
     this.adapter.dispose();
@@ -821,12 +776,13 @@ export class Viewport {
     this.helpers.setCanvas(next);
     this.rendererInfoNow = { requested: preference, source, backend: null, api: null, state: 'initialising', reason: 'choosing a backend', recoveries: 0 };
     this.adapter = this.makeAdapter(next);
-    this.occlusion.apply();
+    this.views.occlusion.apply();
     this.sceneLighting.apply();
     this.isolation.apply();
-    this.seeThrough.apply(this.adapter, this.selectedId, this.projected, true);
+    this.views.seeThrough.apply(this.adapter, this.selectedId, this.projected, true);
     this.look.adapterReplaced();
-    this.blocks.adapterReplaced();
+    this.voxels.adapterReplaced();
+    this.voxels.sync(this.projected);
     this.resize();
     this.cb.onRendererChange?.(this.rendererInfoNow);
   }
@@ -884,12 +840,13 @@ export class Viewport {
       }
     }
     this.source.sync(entities, full ? null : changed);
+    this.voxels.sync(entities);
     if (structural) this.isolation.follow();
     // Automatic lighting follows whether the scene has a light.
     this.look.applyLightingMode();
     this.cameras.syncCameras(entities);
     // The preview's subject follows a camera target or a selection that changed.
-    this.seeThrough.apply(this.adapter, this.selectedId, entities);
+    this.views.seeThrough.apply(this.adapter, this.selectedId, entities);
     // A timeline scrub preview stays on top of the synced transforms.
     if (this.cameras.scrubbing) this.cameras.applyTimeline();
     // The helper overlay syncs from the SAME projection pass
@@ -962,7 +919,7 @@ export class Viewport {
     // A body on a plane (its own, or its scene's default) is moved in the plane and turned about its normal only.
     this.gizmo.aim(id, take, mode, gizmoPlaneAxis(id === null ? undefined : this.synced.get(id), this.helpers.planes));
     this.helpers.setSelected(id);
-    this.seeThrough.apply(this.adapter, id, this.projected);
+    this.views.seeThrough.apply(this.adapter, id, this.projected);
     this.stampGizmoCounts();
     this.requestRender();
   }
@@ -970,7 +927,8 @@ export class Viewport {
   /** An outline around the selection's drawn bounds (what the adapter draws for it: a box, a model, an instance set). */
   private updateSelectionOutline(): void {
     const id = this.selectedId;
-    const box = id === null || this.hierarchyFlags.get(id)?.active === false || this.isolation.active ? null : this.queries.boundsOf([id], () => true);
+    // A structure object draws nothing itself: its box is its grid's cells where they stand.
+    const box = id === null || this.hierarchyFlags.get(id)?.active === false || this.isolation.active ? null : (this.voxels.structureBox(id) ?? this.queries.boundsOf([id], () => true));
     this.outline.update(this.root, id, box);
   }
 
@@ -1044,9 +1002,9 @@ export class Viewport {
     return this.framing.viewShows(box);
   }
 
-  /** Frame a box in world metres (`ground`: a terrain the box's heights are measured from). */
-  frameBox(box: { min: readonly number[]; max: readonly number[] }, ground?: string): void {
-    this.framing.frameBox(box, ground);
+  /** Frame a box in world metres. */
+  frameBox(box: { min: readonly number[]; max: readonly number[] }): void {
+    this.framing.frameBox(box);
   }
 
   /** An object's box in world metres: `localBox` (its own frame) through its transform, else the meshes it draws (null: none). */
@@ -1064,7 +1022,8 @@ export class Viewport {
 
   dispose(): void {
     this.tools.dispose();
-    this.effects.release();
+    this.views.effects.release();
+    this.views.dispose();
     this.copies.dispose();
     this.outline.dispose();
     this.ground.dispose();
@@ -1074,6 +1033,58 @@ export class Viewport {
     this.gizmo.dispose();
     this.orbit.dispose();
     this.sceneLighting.dispose();
+    this.voxels.dispose();
     this.adapter.dispose();
   }
+
+  /**
+   * The voxel worlds the view draws, as the editor reaches them:
+   * - `changed`: a voxel world edit or undo applied by any client (the editor feed): the world's changed chunks are
+   *   read again; `'kits'`: the project's voxel kits or settings changed: the worlds draw the new kit pieces,
+   *   re-deriving what they change; `{ materials }`: the project's material records (as the Scene view draws them):
+   *   the worlds' material tables follow;
+   * - `structureTool`: the structure tool armed (null: off; the gizmo stands aside while a tool of it is in hand), its
+   *   edits sent through `cb`;
+   * - `brushTool`: the voxel brush armed on a world's lattice or a structure's grid (null: off), its strokes sent
+   *   through `cb`;
+   * - `info`: a world's route as the backend answers it now (null: not read);
+   * - `listen`: the feed's voxel changes (the structure mode's counts and misfits); returns the unsubscribe;
+   * - `waterLeaks`: where the water bodies leak (the backend's reports), marked in the view (an empty list: none);
+   * - `splineMarks`: the cells splines' last writes left alone or could not keep, marked the same way;
+   * - `coverClear`: the boxes of the props ground cover keeps clear of, as the view last read them (null: none);
+   * - `plantAction`: the Plants rail's buttons and fields on the plant its gesture picked (one plant command each);
+   * - `selectAction`: the Select rail's buttons (copy, cut, paste, turn, mirror, clear), as its keys;
+   * - `gasOverlay`: fog drawn by its density (the world mode's switch) or as a game draws it.
+   */
+  readonly voxelWorlds = {
+    changed: (c: VoxelsChangedPayload | 'kits' | { readonly materials: readonly VoxelLookRecord[] }): void => {
+      if (c === 'kits') this.voxels.kitsChanged();
+      else if ('materials' in c) this.voxels.setMaterials(c.materials);
+      else this.voxels.changed(c);
+    },
+    structureTool: (arm: StructureArm | null, cb: StructureToolCallbacks | null): void => this.tools.setStructureTool(arm, cb),
+    brushTool: (arm: VoxelBrushArm | null, cb: VoxelBrushCallbacks | null): void => this.tools.setVoxelBrush(arm, cb),
+    info: (world: string): Promise<Record<string, unknown> | null> => this.voxels.worldInfo(world),
+    listen: (listener: (c: VoxelsChangedPayload) => void): (() => void) => this.voxels.listen(listener),
+    waterLeaks: (marks: readonly WaterLeakMark[]): void => {
+      this.voxels.waterLeaks(marks);
+      // Where the marks stand (tests read them).
+      this.root.setAttribute('data-water-leaks', JSON.stringify(marks.map((m) => m.at)));
+      this.requestRender();
+    },
+    splineMarks: (marks: readonly WaterLeakMark[]): void => {
+      this.voxels.splineMarks(marks);
+      this.root.setAttribute('data-spline-marks', JSON.stringify(marks.map((m) => m.at)));
+      this.requestRender();
+    },
+    coverClear: (): Float32Array | null => this.voxels.coverClear(),
+    plantAction: (act: Parameters<VoxelBrushTool['plantAction']>[0]): boolean => this.tools.voxelBrush.plantAction(act),
+    selectAction: (act: Parameters<VoxelBrushTool['selectAction']>[0]): boolean => this.tools.voxelBrush.selectAction(act),
+    gasOverlay: (on: boolean): void => {
+      this.voxels.gasOverlay(on);
+      // What the view draws fog as (tests and pictures read it).
+      this.root.setAttribute('data-gas-overlay', on ? 'density' : 'off');
+      this.requestRender();
+    },
+  };
 }

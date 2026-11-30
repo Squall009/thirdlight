@@ -94,6 +94,8 @@ interface Part {
   listed: boolean;
   /** Its entity (or an ancestor) is hidden by the simulation: out of the scene. */
   hidden: boolean;
+  /** Its entity's own drawing is cut by distance (a stamped object past its world's detail reach: stamped-draw-cut.ts). */
+  cut: boolean;
   /**
    * A node between it and its entity is invisible (`visible = false`, a model
    * file's hidden node): three would not draw it below that node, and the
@@ -247,6 +249,8 @@ export class RenderGraph {
   private readonly parked = new Set<THREE.Object3D>();
   /** Entities hidden by themselves or an ancestor. */
   private hidden: ReadonlySet<string> = new Set();
+  /** Entities whose own drawables are cut by distance ({@link setCut}; their children are not). */
+  private cutIds: ReadonlySet<string> = new Set();
   /** Bumped when entities or their parts change (the hidden set is derived again). */
   revision = 0;
   /** A part was added or left since the last `setHidden`: every node's parts are set again. */
@@ -576,6 +580,27 @@ export class RenderGraph {
     return out;
   }
 
+  /**
+   * The entities whose own drawables are cut now (stamped objects past their world's detail reach, where their cells
+   * are drawn instead): they leave the scene as hidden ones do, but an entity's children and its lights stay.
+   */
+  setCut(ids: ReadonlySet<string>): void {
+    const before = this.cutIds;
+    this.cutIds = ids;
+    const changed = (id: string): void => {
+      const node = this.nodes.get(id);
+      if (node === undefined) return;
+      const c = ids.has(id);
+      for (const p of this.held.get(node)?.parts ?? []) {
+        if ((p.object as THREE.Light).isLight === true || p.cut === c) continue;
+        p.cut = c;
+        this.gate(p);
+      }
+    };
+    for (const id of before) if (!ids.has(id)) changed(id);
+    for (const id of ids) if (!before.has(id)) changed(id);
+  }
+
   /** Whether an entity (or an ancestor) is hidden now. */
   isHidden(id: string): boolean {
     return this.hidden.has(id);
@@ -663,7 +688,7 @@ export class RenderGraph {
       // (A loose object's own parents are its owner's to show and hide.)
       let above = hiddenAbove;
       if (node !== null) for (let n: THREE.Object3D | null = o.parent; n !== null && n !== sub.parent && n !== node; n = n.parent) if (!n.visible) above = true;
-      const part: Part = { object: o, owner: sub, root, offset, gates, listed: false, hidden: false, hiddenAbove: above, matrixAutoUpdate: o.matrixAutoUpdate, matrixWorldAutoUpdate: o.matrixWorldAutoUpdate, posed };
+      const part: Part = { object: o, owner: sub, root, offset, gates, listed: false, hidden: false, cut: node !== null && this.cutIds.has(node.entityId), hiddenAbove: above, matrixAutoUpdate: o.matrixAutoUpdate, matrixWorldAutoUpdate: o.matrixWorldAutoUpdate, posed };
       // Placed (static, loose) or posed by its hierarchy (animated): either way the scene's own matrix walks
       // (the renderer's, the batcher's, the texture streamer's) have nothing to compose for it. A posed part
       // left to them was composed again on every walk (a village-sized level with ~170 character parts: 1–2 walks a frame).
@@ -792,7 +817,7 @@ export class RenderGraph {
 
   /** In the scene or not, as its LOD levels and the hidden entities say. */
   private gate(p: Part): void {
-    let on = !p.hidden && !p.hiddenAbove;
+    let on = !p.hidden && !p.cut && !p.hiddenAbove;
     for (const g of p.gates) {
       if (g.sw.active !== g.level) {
         on = false;

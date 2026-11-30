@@ -1,1161 +1,8 @@
-# Graph: Visual script (part 5, from World to cell (`api.grid.worldToCell`))
+# Graph: Visual script (part 5, from Set camera rig (`api.camera.set`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
-
-<a id="node-behavior--api-grid-world-to-cell"></a>
-### World to cell (`api.grid.worldToCell`)
-
-The cell holding a world position (it may lie outside the layer's bounds), or null for no such layer.
-
-Inputs:
-
-- `layer` (string)
-- `position` (vector)
-
-Outputs:
-
-- `x` (number)
-- `y` (number)
-- `z` (number)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `layer` | layer | string | `""` | ≤ 256 chars |
-| `position` | position | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
-
-<a id="node-behavior--api-grid-cell-to-world"></a>
-### Cell to world (`api.grid.cellToWorld`)
-
-The world position of a cell's centre, or null for no such layer.
-
-Inputs:
-
-- `layer` (string)
-- `x` (number)
-- `y` (number)
-- `z` (number)
-
-Outputs:
-
-- `x` (number)
-- `y` (number)
-- `z` (number)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `layer` | layer | string | `""` | ≤ 256 chars |
-| `x` | x | number | `0` | -1000000000 – 1000000000 |
-| `y` | y | number | `0` | -1000000000 – 1000000000 |
-| `z` | z | number | `0` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-grid-meta"></a>
-### Cell metadata (`api.grid.meta`)
-
-One effective metadata value of a cell (defaults included), or null for an unknown field or layer.
-
-Inputs:
-
-- `layer` (string)
-- `x` (number)
-- `y` (number)
-- `z` (number)
-- `key` (string)
-
-Outputs:
-
-- `value` (number): type from field `value_type`
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `layer` | layer | string | `""` | ≤ 256 chars |
-| `x` | x | number | `0` | -1000000000 – 1000000000 |
-| `y` | y | number | `0` | -1000000000 – 1000000000 |
-| `z` | z | number | `0` | -1000000000 – 1000000000 |
-| `key` | key | string | `""` | ≤ 256 chars |
-| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string` |
-
-<a id="node-behavior--api-grid-set-meta"></a>
-### Set cell metadata (`api.grid.setMeta`)
-
-Set one metadata value of a cell (null removes the override; an empty cell becomes a metadata-only cell). False when refused.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `layer` (string)
-- `x` (number)
-- `y` (number)
-- `z` (number)
-- `key` (string)
-- `value` (number): type from field `value_type`
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `layer` | layer | string | `""` | ≤ 256 chars |
-| `x` | x | number | `0` | -1000000000 – 1000000000 |
-| `y` | y | number | `0` | -1000000000 – 1000000000 |
-| `z` | z | number | `0` | -1000000000 – 1000000000 |
-| `key` | key | string | `""` | ≤ 256 chars |
-| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string` |
-| `value` | value | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-grid-pick"></a>
-### Pick cell (`api.grid.pick`)
-
-The first block cell a ray enters (every layer, or one), with the face it entered through; null when none within maxDistance (default 100 m).
-
-Inputs:
-
-- `origin` (vector)
-- `direction` (vector)
-- `maxDistance` "max distance" (number)
-- `layer` (string)
-
-Outputs:
-
-- `layer` (string)
-- `x` (number)
-- `y` (number)
-- `z` (number)
-- `normal_x` "normal x" (number)
-- `normal_y` "normal y" (number)
-- `normal_z` "normal z" (number)
-- `distance` (number)
-- `point_x` "point x" (number)
-- `point_y` "point y" (number)
-- `point_z` "point z" (number)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `origin` | origin | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
-| `direction` | direction | vector | `[0,-1,0]` | -1000000000 – 1000000000; 3 components |
-| `layer` | layer | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-grid-neighbours"></a>
-### Neighbour cells (`api.grid.neighbours`)
-
-The cells next to [x, y, z] inside the layer's bounds: the 6 face neighbours, or all 26 with diagonal.
-
-Inputs:
-
-- `layer` (string)
-- `x` (number)
-- `y` (number)
-- `z` (number)
-- `diagonal` (boolean)
-
-Outputs:
-
-- `value` (list)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `layer` | layer | string | `""` | ≤ 256 chars |
-| `x` | x | number | `0` | -1000000000 – 1000000000 |
-| `y` | y | number | `0` | -1000000000 – 1000000000 |
-| `z` | z | number | `0` | -1000000000 – 1000000000 |
-| `diagonal` | diagonal | boolean | `false` |  |
-
-<a id="node-behavior--api-grid-walk-neighbours"></a>
-### Walk neighbours (`api.grid.walkNeighbours`)
-
-The places one step away from the place a cell names (the top it is, or the top a walker in that cell stands on): to the four neighbouring columns (eight with diagonal), within the step, drop and headroom limits, not across a wall or closed door; each with its cost (metres, times any cost field).
-
-Inputs:
-
-- `layer` (string)
-- `cell` (list)
-- `maxStep` "max step" (number)
-- `maxDrop` "max drop" (number)
-- `headroom` (number)
-- `maxSlope` "max slope" (number)
-- `diagonal` (boolean)
-- `field` (string)
-- `costField` "cost field" (string)
-- `avoid` (list)
-
-Outputs:
-
-- `value` (list)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `layer` | layer | string | `""` | ≤ 256 chars |
-| `diagonal` | diagonal | boolean | `false` |  |
-| `field` | field | string | `""` | ≤ 256 chars |
-| `costField` | cost field | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-grid-path"></a>
-### Walk path (`api.grid.path`)
-
-The cheapest walk between the places two cells name ([x, y, z] each), start and end included, each with the cost so far; null when there is none (or the search passes 65,536 places: `pathOutcome` tells which).
-
-Inputs:
-
-- `layer` (string)
-- `from` (list)
-- `to` (list)
-- `maxStep` "max step" (number)
-- `maxDrop` "max drop" (number)
-- `headroom` (number)
-- `maxSlope` "max slope" (number)
-- `diagonal` (boolean)
-- `field` (string)
-- `costField` "cost field" (string)
-- `avoid` (list)
-
-Outputs:
-
-- `value` (list)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `layer` | layer | string | `""` | ≤ 256 chars |
-| `diagonal` | diagonal | boolean | `false` |  |
-| `field` | field | string | `""` | ≤ 256 chars |
-| `costField` | cost field | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-grid-path-outcome"></a>
-### Walk path outcome (`api.grid.pathOutcome`)
-
-Why the last `path` call answered as it did: "found"; "none" (no walk joins the two places); "limit" (the search passed 65,536 places first: a path may still exist, e.g. ask for a nearer cell); "invalid" (a layer, cell or option that does not fit, or no place at a cell). Null before the first call.
-
-Outputs:
-
-- `value` (string)
-- `found` (boolean)
-
-<a id="node-behavior--api-grid-reachable"></a>
-### Walk reach (`api.grid.reachable`)
-
-The places reachable from the place a cell names within a cost (metres, times any cost field), cheapest first, the start included (at most 65,536).
-
-Inputs:
-
-- `layer` (string)
-- `from` (list)
-- `maxCost` "max cost" (number)
-- `maxStep` "max step" (number)
-- `maxDrop` "max drop" (number)
-- `headroom` (number)
-- `maxSlope` "max slope" (number)
-- `diagonal` (boolean)
-- `field` (string)
-- `costField` "cost field" (string)
-- `avoid` (list)
-
-Outputs:
-
-- `value` (list)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `layer` | layer | string | `""` | ≤ 256 chars |
-| `maxCost` | max cost | number | `0` | -1000000000 – 1000000000 |
-| `diagonal` | diagonal | boolean | `false` |  |
-| `field` | field | string | `""` | ≤ 256 chars |
-| `costField` | cost field | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-grid-regions"></a>
-### Regions (`api.grid.regions`)
-
-The region ids of a layer (each room drawn on it is one too: its outline's id, and "-s1", "-s2"… for its upper storeys).
-
-Inputs:
-
-- `layer` (string)
-
-Outputs:
-
-- `value` (list)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `layer` | layer | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-grid-region"></a>
-### Region cells (`api.grid.region`)
-
-The cells of a named region (at most 65,536), or null when the layer has no such region.
-
-Inputs:
-
-- `layer` (string)
-- `regionId` "region" (string)
-
-Outputs:
-
-- `value` (list)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `layer` | layer | string | `""` | ≤ 256 chars |
-| `regionId` | region | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-grid-in-region"></a>
-### In region (`api.grid.inRegion`)
-
-Whether a cell lies in a named region.
-
-Inputs:
-
-- `layer` (string)
-- `regionId` "region" (string)
-- `x` (number)
-- `y` (number)
-- `z` (number)
-
-Outputs:
-
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `layer` | layer | string | `""` | ≤ 256 chars |
-| `regionId` | region | string | `""` | ≤ 256 chars |
-| `x` | x | number | `0` | -1000000000 – 1000000000 |
-| `y` | y | number | `0` | -1000000000 – 1000000000 |
-| `z` | z | number | `0` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-grid-set-cutaway"></a>
-### Set cut-away (`api.grid.setCutaway`)
-
-Force a cut-away zone of a layer hidden (true) or shown (false) whatever the subject does, or give it back to the subject (null). A zone is a region the layer's cutaway lists, or "#<row>" for one of its height planes. Drawing only (it fades like any cut-away). False when refused (an unknown layer or zone).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `layer` (string)
-- `zone` (string)
-- `cut` (boolean)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `layer` | layer | string | `""` | ≤ 256 chars |
-| `zone` | zone | string | `""` | ≤ 256 chars |
-| `cut` | cut | boolean | `false` |  |
-
-<a id="node-behavior--api-grid-set-cutaway-subject"></a>
-### Set cut-away subject (`api.grid.setCutawaySubject`)
-
-The object whose position decides the layers' cut-aways (what is cut while it stands under or inside it), or null for the camera's target (the default). False when the id is not a string.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `targetId` "target" (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `targetId` | target | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-grid-set-cutaway-point"></a>
-### Set cut-away point (`api.grid.setCutawayPoint`)
-
-A world point [x, y, z] that decides the layers' cut-aways in place of an object. False when it is not three finite numbers.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `point` (vector)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `point` | point | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
-
-<a id="node-behavior--api-grid-set-kit"></a>
-### Set kit (`api.grid.setKit`)
-
-Show a kit over a layer (no region) or one of its regions: its block types are drawn, collide and spawn as each type's swap under the kit, without changing the cells (a dungeon burnt in place). Null shows no kit there (the authored one included); the layer re-meshes in the background, the old look drawn until the new is ready. False when refused (an unknown layer, kit or region). Saved with the gr
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `layer` (string)
-- `kit` (string)
-- `region` (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `layer` | layer | string | `""` | ≤ 256 chars |
-| `kit` | kit | string | `""` | ≤ 256 chars |
-| `region` | region | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-grid-kit"></a>
-### Kit (`api.grid.kit`)
-
-The kit a layer (no region) or one of its regions shows now (null: none).
-
-Inputs:
-
-- `layer` (string)
-- `region` (string)
-
-Outputs:
-
-- `value` (string)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `layer` | layer | string | `""` | ≤ 256 chars |
-| `region` | region | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-grid-set-architecture-preset"></a>
-### Set architecture preset (`api.grid.setArchitecturePreset`)
-
-Restyle generated architecture: every outline styled by preset `from` is made by preset `to` instead (its style, values and trim sheet), in every loaded and later loaded scene, without touching the outlines; null puts `from` back. The page makes the changed chunks in the background, the old ones drawn until the new are in, and the colliders follow. False when refused (not preset ids, `to` not a pr
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `from` (string)
-- `to` (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `from` | from | string | `""` | ≤ 256 chars |
-| `to` | to | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-grid-architecture-preset"></a>
-### Architecture preset (`api.grid.architecturePreset`)
-
-The preset shown in place of `from` now (null: `from` itself).
-
-Inputs:
-
-- `from` (string)
-
-Outputs:
-
-- `value` (string)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `from` | from | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-grid-door-link"></a>
-### Door link near (`api.grid.doorLink`)
-
-The linked door nearest a world point within `reach` metres (absent: 2) on the ground, or null.
-
-Inputs:
-
-- `point` (vector)
-- `reach` (number)
-
-Outputs:
-
-- `id` (string)
-- `building` (string)
-- `door` (string)
-- `entity` (string)
-- `scene` (string)
-- `side` (string)
-- `to_position` "to position" (vector)
-- `to_spawn` "to spawn" (vector)
-- `to_facing` "to facing" (number)
-- `to_scene` "to scene" (string)
-- `position` (vector)
-- `spawn` (vector)
-- `facing` (number)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `point` | point | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
-| `reach` | reach | number | `2` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-grid-edge"></a>
-### Get edge (`api.grid.edge`)
-
-The edge piece on a side of a cell (a wall, door or fence between it and its neighbour), or null when none stands there.
-
-Inputs:
-
-- `layer` (string)
-- `x` (number)
-- `y` (number)
-- `z` (number)
-
-Outputs:
-
-- `block` (string)
-- `rot` (number)
-- `variant` (number)
-- `piece` (string)
-- `kitBlock` "kit block" (string)
-- `open` (boolean)
-- `blocked` (boolean)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `layer` | layer | string | `""` | ≤ 256 chars |
-| `x` | x | number | `0` | -1000000000 – 1000000000 |
-| `y` | y | number | `0` | -1000000000 – 1000000000 |
-| `z` | z | number | `0` | -1000000000 – 1000000000 |
-| `side` | side | enum | `"-x"` | `-x`, `+x`, `-z`, `+z` |
-
-<a id="node-behavior--api-grid-blocked"></a>
-### Edge blocked (`api.grid.blocked`)
-
-Whether an edge piece blocks moving from a cell across one of its sides (a wall or a closed door does; an open door, a non-blocking piece or no piece does not). Where no piece stands, a room's wall drawn on the layer blocks (its doorways and windows do not).
-
-Inputs:
-
-- `layer` (string)
-- `x` (number)
-- `y` (number)
-- `z` (number)
-
-Outputs:
-
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `layer` | layer | string | `""` | ≤ 256 chars |
-| `x` | x | number | `0` | -1000000000 – 1000000000 |
-| `y` | y | number | `0` | -1000000000 – 1000000000 |
-| `z` | z | number | `0` | -1000000000 – 1000000000 |
-| `side` | side | enum | `"-x"` | `-x`, `+x`, `-z`, `+z` |
-
-<a id="node-behavior--api-grid-set-edge"></a>
-### Set edge (`api.grid.setEdge`)
-
-Put an edge piece on a side of a cell. False when refused (not an edge block type, outside the bounds, a rotation other than 0 or 180).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `layer` (string)
-- `x` (number)
-- `y` (number)
-- `z` (number)
-- `block` (string)
-- `rot` (number)
-- `variant` (number)
-- `open` (boolean)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `layer` | layer | string | `""` | ≤ 256 chars |
-| `x` | x | number | `0` | -1000000000 – 1000000000 |
-| `y` | y | number | `0` | -1000000000 – 1000000000 |
-| `z` | z | number | `0` | -1000000000 – 1000000000 |
-| `side` | side | enum | `"-x"` | `-x`, `+x`, `-z`, `+z` |
-| `block` | block | string | `""` | ≤ 256 chars |
-| `open` | open | boolean | `false` |  |
-
-<a id="node-behavior--api-grid-clear-edge"></a>
-### Clear edge (`api.grid.clearEdge`)
-
-Remove the edge piece on a side of a cell. False when refused or none stands there.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `layer` (string)
-- `x` (number)
-- `y` (number)
-- `z` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `layer` | layer | string | `""` | ≤ 256 chars |
-| `x` | x | number | `0` | -1000000000 – 1000000000 |
-| `y` | y | number | `0` | -1000000000 – 1000000000 |
-| `z` | z | number | `0` | -1000000000 – 1000000000 |
-| `side` | side | enum | `"-x"` | `-x`, `+x`, `-z`, `+z` |
-
-<a id="node-behavior--api-grid-set-edge-open"></a>
-### Open edge (`api.grid.setEdgeOpen`)
-
-Open or close the edge piece on a side of a cell (a door): open, it blocks no passage and has no collider. False when none stands there or it already is.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `layer` (string)
-- `x` (number)
-- `y` (number)
-- `z` (number)
-- `open` (boolean)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `layer` | layer | string | `""` | ≤ 256 chars |
-| `x` | x | number | `0` | -1000000000 – 1000000000 |
-| `y` | y | number | `0` | -1000000000 – 1000000000 |
-| `z` | z | number | `0` | -1000000000 – 1000000000 |
-| `side` | side | enum | `"-x"` | `-x`, `+x`, `-z`, `+z` |
-| `open` | open | boolean | `false` |  |
-
-<a id="node-behavior--api-grid-edge-entity"></a>
-### Edge object (`api.grid.edgeEntity`)
-
-The id of the object a live edge piece spawns (its prefab's root), or null when the edge shows no live piece.
-
-Inputs:
-
-- `layer` (string)
-- `x` (number)
-- `y` (number)
-- `z` (number)
-
-Outputs:
-
-- `value` (string)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `layer` | layer | string | `""` | ≤ 256 chars |
-| `x` | x | number | `0` | -1000000000 – 1000000000 |
-| `y` | y | number | `0` | -1000000000 – 1000000000 |
-| `z` | z | number | `0` | -1000000000 – 1000000000 |
-| `side` | side | enum | `"-x"` | `-x`, `+x`, `-z`, `+z` |
-
-<a id="node-behavior--api-grid-entity"></a>
-### Cell object (`api.grid.entity`)
-
-The id of the object a live block's cell spawns (its prefab's root; a cell a larger block covers names the block's), or null when the cell shows no live block. The id is the cell's from the write on; the object is in the game from the end of the step that wrote the cell.
-
-Inputs:
-
-- `layer` (string)
-- `x` (number)
-- `y` (number)
-- `z` (number)
-
-Outputs:
-
-- `value` (string)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `layer` | layer | string | `""` | ≤ 256 chars |
-| `x` | x | number | `0` | -1000000000 – 1000000000 |
-| `y` | y | number | `0` | -1000000000 – 1000000000 |
-| `z` | z | number | `0` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-grid-cell-of"></a>
-### Object cell (`api.grid.cellOf`)
-
-The cell a live block's object belongs to (its root or any of its children; the block's anchor cell; for a live edge piece the cell whose side it stands on, with that side), or null for any other object. An empty entity means this object.
-
-Inputs:
-
-- `entityId` "entity" (string)
-
-Outputs:
-
-- `x` (number)
-- `y` (number)
-- `z` (number)
-- `layer` (string)
-- `side` (string)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-
-<a id="graph-behavior--scatter"></a>
-## Scatter
-
-- Scatter copies near (`api.scatter.near`): The copies standing within `radius` metres of a world position (measured across the ground, x and z), nearest first: of one rule or object only, hidden ones too (`hidden: true`), at most `limit` (default 64, at most 1,024).
-- Scatter copy (`api.scatter.get`): The copy at an address (hidden ones too), or null when there is none or it was removed.
-- Hide scatter copy (`api.scatter.hide`): Hide a copy: it is not drawn and does not collide until shown again. False when there is no such copy or it is hidden already.
-- Show scatter copy (`api.scatter.show`): Show a hidden copy again. False when it is not hidden.
-- Remove scatter copy (`api.scatter.remove`): Remove a copy for the rest of the run (not drawn, no collider). False when there is no such copy (or it is gone already).
-
-<a id="node-behavior--api-scatter-near"></a>
-### Scatter copies near (`api.scatter.near`)
-
-The copies standing within `radius` metres of a world position (measured across the ground, x and z), nearest first: of one rule or object only, hidden ones too (`hidden: true`), at most `limit` (default 64, at most 1,024).
-
-Inputs:
-
-- `position` (vector)
-- `radius` (number)
-- `rule` (string)
-- `source` (string)
-- `hidden` (boolean)
-- `limit` (number)
-
-Outputs:
-
-- `value` (list)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `position` | position | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
-| `radius` | radius | number | `10` | -1000000000 – 1000000000 |
-| `rule` | rule | string | `""` | ≤ 256 chars |
-| `source` | source | string | `""` | ≤ 256 chars |
-| `hidden` | hidden | boolean | `false` |  |
-
-<a id="node-behavior--api-scatter-get"></a>
-### Scatter copy (`api.scatter.get`)
-
-The copy at an address (hidden ones too), or null when there is none or it was removed.
-
-Inputs:
-
-- `address` (string)
-
-Outputs:
-
-- `address` (string)
-- `source` (string)
-- `rule` (string)
-- `cell` (vector)
-- `position` (vector)
-- `rotation` (list)
-- `scale` (number)
-- `hidden` (boolean)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `address` | address | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-scatter-hide"></a>
-### Hide scatter copy (`api.scatter.hide`)
-
-Hide a copy: it is not drawn and does not collide until shown again. False when there is no such copy or it is hidden already.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `address` (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `address` | address | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-scatter-show"></a>
-### Show scatter copy (`api.scatter.show`)
-
-Show a hidden copy again. False when it is not hidden.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `address` (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `address` | address | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-scatter-remove"></a>
-### Remove scatter copy (`api.scatter.remove`)
-
-Remove a copy for the rest of the run (not drawn, no collider). False when there is no such copy (or it is gone already).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `address` (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `address` | address | string | `""` | ≤ 256 chars |
-
-<a id="graph-behavior--splines"></a>
-## Splines
-
-- Spline length (`api.splines.length`): Metres along an object's spline (null when the object carries none or is not loaded). An empty entity means this object.
-- Spline point at (`api.splines.at`): The place and cross-section `distance` metres along an object's spline (clamped to its ends; a closed one wraps), or null without one. An empty entity means this object.
-- Nearest on spline (`api.splines.nearest`): The nearest place on an object's spline to a world position (`level`: measured across the ground, x and z only), or null without one. An empty entity means this object.
-
-<a id="node-behavior--api-splines-length"></a>
-### Spline length (`api.splines.length`)
-
-Metres along an object's spline (null when the object carries none or is not loaded). An empty entity means this object.
-
-Inputs:
-
-- `entityId` "entity" (string)
-
-Outputs:
-
-- `value` (number)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-splines-at"></a>
-### Spline point at (`api.splines.at`)
-
-The place and cross-section `distance` metres along an object's spline (clamped to its ends; a closed one wraps), or null without one. An empty entity means this object.
-
-Inputs:
-
-- `entityId` "entity" (string)
-- `distance` (number)
-
-Outputs:
-
-- `distance` (number)
-- `position` (vector)
-- `tangent` (vector)
-- `right` (vector)
-- `up` (vector)
-- `width` (number)
-- `roll` (number)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-| `distance` | distance | number | `0` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-splines-nearest"></a>
-### Nearest on spline (`api.splines.nearest`)
-
-The nearest place on an object's spline to a world position (`level`: measured across the ground, x and z only), or null without one. An empty entity means this object.
-
-Inputs:
-
-- `entityId` "entity" (string)
-- `position` (vector)
-- `level` (boolean)
-
-Outputs:
-
-- `distance` (number)
-- `position` (vector)
-- `offset` (number)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-| `position` | position | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
-| `level` | level | boolean | `false` |  |
-
-<a id="graph-behavior--surface"></a>
-## Surface
-
-- Surface at (`api.surface.at`): The ground at or below a world position (a point inside blocks gives their top), or null where no block layer or loaded terrain tile has ground (a hole, off the level).
-- Top surface (`api.surface.top`): The highest ground at world x, z, or null where there is none.
-
-<a id="node-behavior--api-surface-at"></a>
-### Surface at (`api.surface.at`)
-
-The ground at or below a world position (a point inside blocks gives their top), or null where no block layer or loaded terrain tile has ground (a hole, off the level).
-
-Inputs:
-
-- `position` (vector)
-
-Outputs:
-
-- `source` (string)
-- `object` (string)
-- `height` (number)
-- `point` (vector)
-- `normal` (vector)
-- `slope` (number)
-- `layers` (vector)
-- `weights` (vector)
-- `wetness` (number)
-- `cell` (vector)
-- `block` (string)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `position` | position | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
-
-<a id="node-behavior--api-surface-top"></a>
-### Top surface (`api.surface.top`)
-
-The highest ground at world x, z, or null where there is none.
-
-Inputs:
-
-- `x` (number)
-- `z` (number)
-
-Outputs:
-
-- `source` (string)
-- `object` (string)
-- `height` (number)
-- `point` (vector)
-- `normal` (vector)
-- `slope` (number)
-- `layers` (vector)
-- `weights` (vector)
-- `wetness` (number)
-- `cell` (vector)
-- `block` (string)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `x` | x | number | `0` | -1000000000 – 1000000000 |
-| `z` | z | number | `0` | -1000000000 – 1000000000 |
-
-<a id="graph-behavior--camera"></a>
-## Camera
-
-- Activate camera (`api.camera.activate`): Enable a virtual camera and bring it in front of the cameras of its priority (it goes live unless a higher priority is enabled). `false` when there is no such camera.
-- Deactivate camera (`api.camera.deactivate`): Disable a virtual camera (the view blends to the next one, or to the default pose when none is left).
-- Set camera priority (`api.camera.setPriority`): Set a camera's priority (−1000–1000; the enabled camera with the highest is live).
-- Set camera target (`api.camera.setTarget`): Point a camera at another target entity ('' for none). An empty entity means this object.
-- Set camera rig (`api.camera.set`): Set a camera's rig values (each optional): distance, yaw, pitch (kept within its pitch limits), progress and railSpeed of a rail camera, field of view, letterbox, the orbit point, the target offset.
-- Turn camera (`api.camera.turn`): Turn a camera by whole steps (an orbit-a-point camera: its turn step; positive turns left).
-- Shake camera (`api.camera.shake`): Shake the view: up to `amplitude` metres (and `rotation` degrees), `frequency` times a second (default 8), fading out over `seconds`. Seeded: the same run shakes the same way (`seed` picks another pattern).
-- Set see-through (`api.camera.setSeeThrough`): Change see-through (each field optional; the rest stay as the project or an earlier call set them): what stands between the camera and a subject thins to a dither in a soft circle round it. Whether it is on is the live camera's choice (its occlusion mode) until a call names `enabled`, which then holds over every camera; `enabled: null` gives it back to the cameras. `subjects` are entity ids (as ma
-- Live camera (`api.camera.live`): The live virtual camera, or null while none is (the view holds the default pose).
-- Camera blending (`api.camera.blending`): A blend between two cameras is in progress.
-- Camera state (`api.camera.get`): A virtual camera's live rig values, or null when there is no such camera.
-- World to screen (`api.camera.worldToScreen`): Where a world point appears on screen (x, y 0–1 from the top left), how far in front of the camera it is, and whether it is in view.
-- Screen to ray (`api.camera.screenToRay`): The ray from the camera through a screen point (x, y 0–1 from the top left): its origin and unit direction.
-
-<a id="node-behavior--api-camera-activate"></a>
-### Activate camera (`api.camera.activate`)
-
-Enable a virtual camera and bring it in front of the cameras of its priority (it goes live unless a higher priority is enabled). `false` when there is no such camera.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `cameraId` "camera" (string)
-- `time` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `cameraId` | camera | string | `""` | ≤ 256 chars |
-| `blend` | blend | enum | `"cut"` | `cut`, `linear`, `eased`, `none` |
-
-<a id="node-behavior--api-camera-deactivate"></a>
-### Deactivate camera (`api.camera.deactivate`)
-
-Disable a virtual camera (the view blends to the next one, or to the default pose when none is left).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `cameraId` "camera" (string)
-- `time` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `cameraId` | camera | string | `""` | ≤ 256 chars |
-| `blend` | blend | enum | `"cut"` | `cut`, `linear`, `eased`, `none` |
-
-<a id="node-behavior--api-camera-set-priority"></a>
-### Set camera priority (`api.camera.setPriority`)
-
-Set a camera's priority (−1000–1000; the enabled camera with the highest is live).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `cameraId` "camera" (string)
-- `priority` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `cameraId` | camera | string | `""` | ≤ 256 chars |
-| `priority` | priority | number | `0` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-camera-set-target"></a>
-### Set camera target (`api.camera.setTarget`)
-
-Point a camera at another target entity ('' for none). An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `cameraId` "camera" (string)
-- `entityId` "target" (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `cameraId` | camera | string | `""` | ≤ 256 chars |
-| `entityId` | target | string | `""` | ≤ 256 chars |
 
 <a id="node-behavior--api-camera-set"></a>
 ### Set camera rig (`api.camera.set`)
@@ -1582,3 +429,1151 @@ Fields:
 | `w` | w | number | `1` | -1000000000 – 1000000000 |
 | `h` | h | number | `1` | -1000000000 – 1000000000 |
 | `materialId` | material | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-materials-get-data"></a>
+### Material data cell (`api.materials.getData`)
+
+One cell of a data parameter on an object as [r, g, b, a] (0–255), or null (no such parameter or cell). An empty entity means this object.
+
+Inputs:
+
+- `entityId` "entity" (string)
+- `param` "parameter" (string)
+- `x` (number)
+- `y` (number)
+- `materialId` "material" (string)
+
+Outputs:
+
+- `value` (vector)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `param` | parameter | string | `""` | ≤ 256 chars |
+| `x` | x | number | `0` | -1000000000 – 1000000000 |
+| `y` | y | number | `0` | -1000000000 – 1000000000 |
+| `materialId` | material | string | `""` | ≤ 256 chars |
+
+<a id="graph-behavior--saves"></a>
+## Saves
+
+- Save version (`api.saves.version`): The save document's schema version (0: the project declares no save schema).
+- Save slot count (`api.saves.slotCount`): How many slots the game offers.
+- Write save document (`api.saves.write`): Replace the project's save document (any JSON value); false when it is not JSON or larger than 1 MiB.
+- Save document (`api.saves.read`): The project's save document (a copy; null before one is written or loaded).
+- Save to slot (`api.saves.save`): Save to a slot at the end of this step (the document and the engine sections of the schema); the outcome arrives in `results()`. `meta.meta`: the game's own fields for the slot card (names → texts; the record at most 4 KiB as JSON). False for a slot the game does not have or a meta that does not fit.
+- Load slot (`api.saves.load`): Load a slot: when storage answers, the document is migrated and restored at the end of that step (the outcome in `results()`).
+- Delete slot (`api.saves.delete`): Delete a slot (the outcome in `results()`).
+- Save slots (`api.saves.slots`): The used slots with what they show (title, chapter, location, play time, when, picture, the game's own `meta` fields).
+- Save slots ready (`api.saves.ready`): Whether the slot list has arrived from storage (it is empty before).
+- Save results (`api.saves.results`): The outcomes that arrived this step (saves, loads and deletes).
+- Save storage (`api.saves.storage`): The player's storage: whether the browser keeps the game's saves under disk pressure (`persisted`, asked for at the first save) and the site's `usage` and `quota` in bytes; null where the browser does not say.
+- Play time (`api.saves.playSeconds`): Play time in seconds (restored with a loaded save).
+- Setting (`api.saves.setting`): A value of the project settings document (its default until the player changes it).
+- Settings document (`api.saves.settings`): The whole project settings document (a copy).
+- Set setting (`api.saves.setSetting`): Change a value of the project settings document (kept in the player's browser; an engine setting it drives — volume, quality — applies at once). False when the key is unknown or the value does not fit.
+
+<a id="node-behavior--api-saves-version"></a>
+### Save version (`api.saves.version`)
+
+The save document's schema version (0: the project declares no save schema).
+
+Outputs:
+
+- `value` (number)
+
+<a id="node-behavior--api-saves-slot-count"></a>
+### Save slot count (`api.saves.slotCount`)
+
+How many slots the game offers.
+
+Outputs:
+
+- `value` (number)
+
+<a id="node-behavior--api-saves-write"></a>
+### Write save document (`api.saves.write`)
+
+Replace the project's save document (any JSON value); false when it is not JSON or larger than 1 MiB.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `doc` (number): type from field `doc_type`
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `doc_type` | doc type | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
+| `doc` | doc | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-saves-read"></a>
+### Save document (`api.saves.read`)
+
+The project's save document (a copy; null before one is written or loaded).
+
+Outputs:
+
+- `value` (number): type from field `value_type`
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
+
+<a id="node-behavior--api-saves-save"></a>
+### Save to slot (`api.saves.save`)
+
+Save to a slot at the end of this step (the document and the engine sections of the schema); the outcome arrives in `results()`. `meta.meta`: the game's own fields for the slot card (names → texts; the record at most 4 KiB as JSON). False for a slot the game does not have or a meta that does not fit.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `slot` (number)
+- `title` (string)
+- `chapter` (string)
+- `location` (string)
+- `thumbnail` (boolean)
+- `meta` (map)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `slot` | slot | number | `0` | -1000000000 – 1000000000 |
+| `title` | title | string | `""` | ≤ 256 chars |
+| `chapter` | chapter | string | `""` | ≤ 256 chars |
+| `location` | location | string | `""` | ≤ 256 chars |
+| `thumbnail` | thumbnail | boolean | `false` |  |
+
+<a id="node-behavior--api-saves-load"></a>
+### Load slot (`api.saves.load`)
+
+Load a slot: when storage answers, the document is migrated and restored at the end of that step (the outcome in `results()`).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `slot` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `slot` | slot | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-saves-delete"></a>
+### Delete slot (`api.saves.delete`)
+
+Delete a slot (the outcome in `results()`).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `slot` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `slot` | slot | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-saves-slots"></a>
+### Save slots (`api.saves.slots`)
+
+The used slots with what they show (title, chapter, location, play time, when, picture, the game's own `meta` fields).
+
+Outputs:
+
+- `value` (list)
+
+<a id="node-behavior--api-saves-ready"></a>
+### Save slots ready (`api.saves.ready`)
+
+Whether the slot list has arrived from storage (it is empty before).
+
+Outputs:
+
+- `value` (boolean)
+
+<a id="node-behavior--api-saves-results"></a>
+### Save results (`api.saves.results`)
+
+The outcomes that arrived this step (saves, loads and deletes).
+
+Outputs:
+
+- `value` (list)
+
+<a id="node-behavior--api-saves-storage"></a>
+### Save storage (`api.saves.storage`)
+
+The player's storage: whether the browser keeps the game's saves under disk pressure (`persisted`, asked for at the first save) and the site's `usage` and `quota` in bytes; null where the browser does not say.
+
+Outputs:
+
+- `persisted` (boolean)
+- `usage` (number)
+- `quota` (number)
+
+<a id="node-behavior--api-saves-play-seconds"></a>
+### Play time (`api.saves.playSeconds`)
+
+Play time in seconds (restored with a loaded save).
+
+Outputs:
+
+- `value` (number)
+
+<a id="node-behavior--api-saves-setting"></a>
+### Setting (`api.saves.setting`)
+
+A value of the project settings document (its default until the player changes it).
+
+Inputs:
+
+- `key` (string)
+
+Outputs:
+
+- `value` (number): type from field `value_type`
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `key` | key | string | `""` | ≤ 256 chars |
+| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string` |
+
+<a id="node-behavior--api-saves-settings"></a>
+### Settings document (`api.saves.settings`)
+
+The whole project settings document (a copy).
+
+Outputs:
+
+- `value` (map)
+
+<a id="node-behavior--api-saves-set-setting"></a>
+### Set setting (`api.saves.setSetting`)
+
+Change a value of the project settings document (kept in the player's browser; an engine setting it drives — volume, quality — applies at once). False when the key is unknown or the value does not fit.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `key` (string)
+- `value` (number): type from field `value_type`
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `key` | key | string | `""` | ≤ 256 chars |
+| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string` |
+| `value` | value | string | `""` | ≤ 256 chars |
+
+<a id="graph-behavior--assets"></a>
+## Assets
+
+- Load assets (`api.assets.load`): Start loading the asset or resource with this id or address, or every one with this label. Returns the handle (0 when the key is not an id, an address or a label). The state is 'loading' until the assets are ready, a later step.
+- Release assets (`api.assets.release`): Let go of what a handle loaded (a handle still loading is let go once it arrives). False for an unknown or released handle.
+- Assets state (`api.assets.state`): A handle's state: 'loading', 'ready', 'failed', or null for an unknown or released handle.
+- Assets ready (`api.assets.ready`): True once a handle's assets are loaded.
+- Assets error (`api.assets.error`): Why a failed handle failed ('' otherwise).
+
+<a id="node-behavior--api-assets-load"></a>
+### Load assets (`api.assets.load`)
+
+Start loading the asset or resource with this id or address, or every one with this label. Returns the handle (0 when the key is not an id, an address or a label). The state is 'loading' until the assets are ready, a later step.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `key` "id, address or label" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (number)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `key` | id, address or label | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-assets-release"></a>
+### Release assets (`api.assets.release`)
+
+Let go of what a handle loaded (a handle still loading is let go once it arrives). False for an unknown or released handle.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `handle` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-assets-state"></a>
+### Assets state (`api.assets.state`)
+
+A handle's state: 'loading', 'ready', 'failed', or null for an unknown or released handle.
+
+Inputs:
+
+- `handle` (number)
+
+Outputs:
+
+- `value` (string)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-assets-ready"></a>
+### Assets ready (`api.assets.ready`)
+
+True once a handle's assets are loaded.
+
+Inputs:
+
+- `handle` (number)
+
+Outputs:
+
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-assets-error"></a>
+### Assets error (`api.assets.error`)
+
+Why a failed handle failed ('' otherwise).
+
+Inputs:
+
+- `handle` (number)
+
+Outputs:
+
+- `value` (string)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
+
+<a id="graph-behavior--ui"></a>
+## UI
+
+- Set UI value (`api.ui.set`): Publish a value at a view-model path ("hud.hp", "party.0.name"): a number, text (≤ 1024), true/false, null, a list (≤ 256) or an object (≤ 64 keys). `false` for a bad path or value, or past the view model's 64 KiB.
+- UI value (`api.ui.get`): The published value at a path (null when there is none).
+- Clear UI value (`api.ui.clear`): Remove a path from the view model (`false` when it was not there).
+- Show UI (`api.ui.show`): Show a UI document (on top of its layer; `layer` and `modal` override the document's). `false` when there is no such document.
+- Hide UI (`api.ui.hide`): Hide a shown UI document (`false` when it was not shown).
+- UI shown (`api.ui.isShown`): The document is shown.
+- Play UI tween (`api.ui.play`): Play a tween of a document (on a widget, or the whole document). Presentation only.
+- Focus UI widget (`api.ui.focus`): Move the keyboard/gamepad focus to a widget of a shown document; `index` names the list item the widget is in (absent: the first such widget). `false` for an unknown document, a bad widget id or index.
+- UI view (`api.ui.view`): The view the UI is drawn over: its size in CSS px, its aspect (width / height) and the device pixels per CSS px. Read from the page each frame (not simulation state: a replay in another window reads that window's); 1280 × 720 at 1 until the page reported it.
+- UI events (`api.ui.events`): The UI events of this step (clicks, submits, focus changes, shows and hides), in order.
+- UI event (`api.ui.event`): The first UI event of this step with this name (a button's or an input's event), or null.
+
+<a id="node-behavior--api-ui-set"></a>
+### Set UI value (`api.ui.set`)
+
+Publish a value at a view-model path ("hud.hp", "party.0.name"): a number, text (≤ 1024), true/false, null, a list (≤ 256) or an object (≤ 64 keys). `false` for a bad path or value, or past the view model's 64 KiB.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `path` (string)
+- `value` (number): type from field `value_type`
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `path` | path | string | `""` | ≤ 256 chars |
+| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
+| `value` | value | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-ui-get"></a>
+### UI value (`api.ui.get`)
+
+The published value at a path (null when there is none).
+
+Inputs:
+
+- `path` (string)
+
+Outputs:
+
+- `value` (number): type from field `value_type`
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `path` | path | string | `""` | ≤ 256 chars |
+| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
+
+<a id="node-behavior--api-ui-clear"></a>
+### Clear UI value (`api.ui.clear`)
+
+Remove a path from the view model (`false` when it was not there).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `path` (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `path` | path | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-ui-show"></a>
+### Show UI (`api.ui.show`)
+
+Show a UI document (on top of its layer; `layer` and `modal` override the document's). `false` when there is no such document.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `docId` "document" (string)
+- `layer` (number)
+- `modal` (boolean)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `docId` | document | string | `""` | ≤ 256 chars |
+| `modal` | modal | boolean | `false` |  |
+
+<a id="node-behavior--api-ui-hide"></a>
+### Hide UI (`api.ui.hide`)
+
+Hide a shown UI document (`false` when it was not shown).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `docId` "document" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `docId` | document | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-ui-is-shown"></a>
+### UI shown (`api.ui.isShown`)
+
+The document is shown.
+
+Inputs:
+
+- `docId` "document" (string)
+
+Outputs:
+
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `docId` | document | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-ui-play"></a>
+### Play UI tween (`api.ui.play`)
+
+Play a tween of a document (on a widget, or the whole document). Presentation only.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `docId` "document" (string)
+- `tween` (string)
+- `widgetId` "widget" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `docId` | document | string | `""` | ≤ 256 chars |
+| `tween` | tween | string | `""` | ≤ 256 chars |
+| `widgetId` | widget | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-ui-focus"></a>
+### Focus UI widget (`api.ui.focus`)
+
+Move the keyboard/gamepad focus to a widget of a shown document; `index` names the list item the widget is in (absent: the first such widget). `false` for an unknown document, a bad widget id or index.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `docId` "document" (string)
+- `widgetId` "widget" (string)
+- `index` "list item" (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `docId` | document | string | `""` | ≤ 256 chars |
+| `widgetId` | widget | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-ui-view"></a>
+### UI view (`api.ui.view`)
+
+The view the UI is drawn over: its size in CSS px, its aspect (width / height) and the device pixels per CSS px. Read from the page each frame (not simulation state: a replay in another window reads that window's); 1280 × 720 at 1 until the page reported it.
+
+Outputs:
+
+- `width` (number)
+- `height` (number)
+- `aspect` (number)
+- `pixelRatio` "pixel ratio" (number)
+
+<a id="node-behavior--api-ui-events"></a>
+### UI events (`api.ui.events`)
+
+The UI events of this step (clicks, submits, focus changes, shows and hides), in order.
+
+Outputs:
+
+- `value` (list)
+
+<a id="node-behavior--api-ui-event"></a>
+### UI event (`api.ui.event`)
+
+The first UI event of this step with this name (a button's or an input's event), or null.
+
+Inputs:
+
+- `name` (string)
+
+Outputs:
+
+- `kind` (string)
+- `doc` (string)
+- `widget` (string)
+- `name` (string)
+- `value` (number): type from field `value_type`
+- `index` (number)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `name` | name | string | `""` | ≤ 256 chars |
+| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string` |
+
+<a id="graph-behavior--stats"></a>
+## Stats
+
+- Stats fps (`api.stats.fps`): Frames drawn per second over the window.
+- Stats frame ms (`api.stats.frameMs`): The time from one frame to the next (ms).
+- Stats cpu ms (`api.stats.cpuMs`): The page thread's work per frame (ms): the simulation's steps when it runs on the page, the frame's host work and the draw calls' submission.
+- Stats gpu ms (`api.stats.gpuMs`): The GPU's time per frame (ms) from timestamp queries; null where the browser or GPU has none (not measured).
+- Stats draw calls (`api.stats.drawCalls`): Draw calls of the last frame.
+- Stats triangles (`api.stats.triangles`): Triangles of the last frame.
+- Stats texture bytes (`api.stats.textureBytes`): Texture bytes resident on the GPU (streamed and fixed, images inside models included).
+- Stats texture budget bytes (`api.stats.textureBudgetBytes`): The texture budget (bytes; the setting texture_budget_mb).
+- Stats geometry bytes (`api.stats.geometryBytes`): Geometry bytes of the loaded models.
+- Stats entities (`api.stats.entities`): Objects in the simulation.
+- Stats quality (`api.stats.quality`): The quality level drawn: its id ("low", "medium", "high", or one of the project's own levels).
+- Stats frame rate cap (`api.stats.frameRateCap`): The frame-rate cap the page draws under (30, 60 or 120 fps), or null for none (the display's rate).
+- Stats occlusion (`api.stats.occlusion`): Occlusion culling in the last frame (the project's occlusion_culling setting, its quality level's).
+- Stats lighting (`api.stats.lighting`): The lighting drawn: its tier, live or saved, settled (reported again as soon as it changes).
+- Stats window ms (`api.stats.windowMs`): The window the times are measured over (ms).
+
+<a id="node-behavior--api-stats-fps"></a>
+### Stats fps (`api.stats.fps`)
+
+Frames drawn per second over the window.
+
+Outputs:
+
+- `value` (number)
+
+<a id="node-behavior--api-stats-frame-ms"></a>
+### Stats frame ms (`api.stats.frameMs`)
+
+The time from one frame to the next (ms).
+
+Outputs:
+
+- `avg` (number)
+- `worst` (number)
+
+<a id="node-behavior--api-stats-cpu-ms"></a>
+### Stats cpu ms (`api.stats.cpuMs`)
+
+The page thread's work per frame (ms): the simulation's steps when it runs on the page, the frame's host work and the draw calls' submission.
+
+Outputs:
+
+- `avg` (number)
+- `worst` (number)
+
+<a id="node-behavior--api-stats-gpu-ms"></a>
+### Stats gpu ms (`api.stats.gpuMs`)
+
+The GPU's time per frame (ms) from timestamp queries; null where the browser or GPU has none (not measured).
+
+Outputs:
+
+- `avg` (number)
+- `worst` (number)
+- `found` (boolean)
+
+<a id="node-behavior--api-stats-draw-calls"></a>
+### Stats draw calls (`api.stats.drawCalls`)
+
+Draw calls of the last frame.
+
+Outputs:
+
+- `value` (number)
+
+<a id="node-behavior--api-stats-triangles"></a>
+### Stats triangles (`api.stats.triangles`)
+
+Triangles of the last frame.
+
+Outputs:
+
+- `value` (number)
+
+<a id="node-behavior--api-stats-texture-bytes"></a>
+### Stats texture bytes (`api.stats.textureBytes`)
+
+Texture bytes resident on the GPU (streamed and fixed, images inside models included).
+
+Outputs:
+
+- `value` (number)
+
+<a id="node-behavior--api-stats-texture-budget-bytes"></a>
+### Stats texture budget bytes (`api.stats.textureBudgetBytes`)
+
+The texture budget (bytes; the setting texture_budget_mb).
+
+Outputs:
+
+- `value` (number)
+
+<a id="node-behavior--api-stats-geometry-bytes"></a>
+### Stats geometry bytes (`api.stats.geometryBytes`)
+
+Geometry bytes of the loaded models.
+
+Outputs:
+
+- `value` (number)
+
+<a id="node-behavior--api-stats-entities"></a>
+### Stats entities (`api.stats.entities`)
+
+Objects in the simulation.
+
+Outputs:
+
+- `value` (number)
+
+<a id="node-behavior--api-stats-quality"></a>
+### Stats quality (`api.stats.quality`)
+
+The quality level drawn: its id ("low", "medium", "high", or one of the project's own levels).
+
+Outputs:
+
+- `value` (string)
+
+<a id="node-behavior--api-stats-frame-rate-cap"></a>
+### Stats frame rate cap (`api.stats.frameRateCap`)
+
+The frame-rate cap the page draws under (30, 60 or 120 fps), or null for none (the display's rate).
+
+Outputs:
+
+- `value` (number)
+- `found` (boolean)
+
+<a id="node-behavior--api-stats-occlusion"></a>
+### Stats occlusion (`api.stats.occlusion`)
+
+Occlusion culling in the last frame (the project's occlusion_culling setting, its quality level's).
+
+Outputs:
+
+- `path` (string)
+- `tested` (number)
+- `culled` (number)
+
+<a id="node-behavior--api-stats-lighting"></a>
+### Stats lighting (`api.stats.lighting`)
+
+The lighting drawn: its tier, live or saved, settled (reported again as soon as it changes).
+
+Outputs:
+
+- `tier` (string)
+- `live` (boolean)
+- `settled` (boolean)
+
+<a id="node-behavior--api-stats-window-ms"></a>
+### Stats window ms (`api.stats.windowMs`)
+
+The window the times are measured over (ms).
+
+Outputs:
+
+- `value` (number)
+
+<a id="graph-behavior--display"></a>
+## Display
+
+- Frame-rate cap (`api.display.frameRateCap`): The cap in frames per second (30, 60 or 120), or null for none (the display's rate).
+- Set frame-rate cap (`api.display.setFrameRateCap`): Cap the frame rate at 30, 60 or 120 fps, or null (or 0) for none (the display's rate); false for any other value (nothing changes).
+
+<a id="node-behavior--api-display-frame-rate-cap"></a>
+### Frame-rate cap (`api.display.frameRateCap`)
+
+The cap in frames per second (30, 60 or 120), or null for none (the display's rate).
+
+Outputs:
+
+- `value` (number)
+- `found` (boolean)
+
+<a id="node-behavior--api-display-set-frame-rate-cap"></a>
+### Set frame-rate cap (`api.display.setFrameRateCap`)
+
+Cap the frame rate at 30, 60 or 120 fps, or null (or 0) for none (the display's rate); false for any other value (nothing changes).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `fps` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `fps` | fps | number | `0` | -1000000000 – 1000000000 |
+
+<a id="graph-behavior--lighting"></a>
+## Lighting
+
+- Lighting tier (`api.lighting.tier`): The lighting tier: 'low' (saved light only, always on WebGL 2), 'medium' or 'high' (live).
+- Lighting live (`api.lighting.live`): The static surfaces' light is computed live on this device.
+- Lighting settled (`api.lighting.settled`): The lighting has caught up (live: nothing left to light again; saved: the saved light read).
+- Lighting just settled (`api.lighting.justSettled`): True in the first step after the lighting settled (the event: a loading screen may lift then); false in every other step.
+
+<a id="node-behavior--api-lighting-tier"></a>
+### Lighting tier (`api.lighting.tier`)
+
+The lighting tier: 'low' (saved light only, always on WebGL 2), 'medium' or 'high' (live).
+
+Outputs:
+
+- `value` (string)
+
+<a id="node-behavior--api-lighting-live"></a>
+### Lighting live (`api.lighting.live`)
+
+The static surfaces' light is computed live on this device.
+
+Outputs:
+
+- `value` (boolean)
+
+<a id="node-behavior--api-lighting-settled"></a>
+### Lighting settled (`api.lighting.settled`)
+
+The lighting has caught up (live: nothing left to light again; saved: the saved light read).
+
+Outputs:
+
+- `value` (boolean)
+
+<a id="node-behavior--api-lighting-just-settled"></a>
+### Lighting just settled (`api.lighting.justSettled`)
+
+True in the first step after the lighting settled (the event: a loading screen may lift then); false in every other step.
+
+Outputs:
+
+- `value` (boolean)
+
+<a id="graph-behavior--dialogue"></a>
+## Dialogue
+
+- Start dialogue (`api.dialogue.start`): Start a conversation (at its Start, a named entry, or any node); bindings are values its lines and conditions read as $name. Returns the conversation number, or 0 (unknown dialogue, entry or node, or one is running).
+- Stop dialogue (`api.dialogue.stop`): End the running conversation.
+- Dialogue running (`api.dialogue.isRunning`): A conversation is running (this one, when given).
+- Dialogue state (`api.dialogue.current`): The conversation now (null when none).
+- Advance dialogue (`api.dialogue.advance`): Advance: reveal the rest of the line, or go on after it.
+- Choose option (`api.dialogue.choose`): Pick an option of the choice shown (0 = the first shown).
+- Resume dialogue (`api.dialogue.resume`): Continue after a Signal node that waits.
+- Set dialogue skip (`api.dialogue.setSkip`): Skip lines already seen (until an unseen line or a choice).
+- Set dialogue auto (`api.dialogue.setAuto`): The player's auto-advance (null: the project's setting).
+- Set text speed (`api.dialogue.setTextSpeed`): The player's text speed in characters per second (0: whole lines at once; null: the project's setting).
+- Dialogue events (`api.dialogue.events`): The dialogue events of the previous step (line starts and ends, choices, picks, signals, starts and ends), in order.
+- Dialogue event (`api.dialogue.event`): The first dialogue event of the previous step of this kind (and signal name), or null.
+- Dialogue variable (`api.dialogue.get`): A dialogue variable (null when unset).
+- Set dialogue variable (`api.dialogue.set`): Set a dialogue variable (conditions and effects read and write them); false for a bad name or value.
+- Line seen (`api.dialogue.seen`): The line (or option) was seen: "dialogueId/nodeId".
+
+<a id="node-behavior--api-dialogue-start"></a>
+### Start dialogue (`api.dialogue.start`)
+
+Start a conversation (at its Start, a named entry, or any node); bindings are values its lines and conditions read as $name. Returns the conversation number, or 0 (unknown dialogue, entry or node, or one is running).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `dialogueId` "dialogue" (string)
+- `entry` (string)
+- `node` (string)
+- `bindings` (map)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (number)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `dialogueId` | dialogue | string | `""` | ≤ 256 chars |
+| `entry` | entry | string | `""` | ≤ 256 chars |
+| `node` | node | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-dialogue-stop"></a>
+### Stop dialogue (`api.dialogue.stop`)
+
+End the running conversation.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+<a id="node-behavior--api-dialogue-is-running"></a>
+### Dialogue running (`api.dialogue.isRunning`)
+
+A conversation is running (this one, when given).
+
+Inputs:
+
+- `conversation` (number)
+
+Outputs:
+
+- `value` (boolean)
+
+<a id="node-behavior--api-dialogue-current"></a>
+### Dialogue state (`api.dialogue.current`)
+
+The conversation now (null when none).
+
+Outputs:
+
+- `conversation` (number)
+- `dialogueId` "dialogue" (string)
+- `nodeId` "node" (string)
+- `kind` (string)
+- `speaker` (string)
+- `text` (string)
+- `revealed` (number)
+- `total` (number)
+- `options` (list)
+- `found` (boolean)
+
+<a id="node-behavior--api-dialogue-advance"></a>
+### Advance dialogue (`api.dialogue.advance`)
+
+Advance: reveal the rest of the line, or go on after it.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+<a id="node-behavior--api-dialogue-choose"></a>
+### Choose option (`api.dialogue.choose`)
+
+Pick an option of the choice shown (0 = the first shown).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `index` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `index` | index | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-dialogue-resume"></a>
+### Resume dialogue (`api.dialogue.resume`)
+
+Continue after a Signal node that waits.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+<a id="node-behavior--api-dialogue-set-skip"></a>
+### Set dialogue skip (`api.dialogue.setSkip`)
+
+Skip lines already seen (until an unseen line or a choice).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `on` (boolean)
+
+Outputs:
+
+- `then` "" (exec): one wire
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `on` | on | boolean | `false` |  |
+
+<a id="node-behavior--api-dialogue-set-auto"></a>
+### Set dialogue auto (`api.dialogue.setAuto`)
+
+The player's auto-advance (null: the project's setting).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `on` (boolean)
+
+Outputs:
+
+- `then` "" (exec): one wire
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `on` | on | boolean | `false` |  |
+
+<a id="node-behavior--api-dialogue-set-text-speed"></a>
+### Set text speed (`api.dialogue.setTextSpeed`)
+
+The player's text speed in characters per second (0: whole lines at once; null: the project's setting).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `charsPerSecond` "chars per second" (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `charsPerSecond` | chars per second | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-dialogue-events"></a>
+### Dialogue events (`api.dialogue.events`)
+
+The dialogue events of the previous step (line starts and ends, choices, picks, signals, starts and ends), in order.
+
+Outputs:
+
+- `value` (list)
+
+<a id="node-behavior--api-dialogue-event"></a>
+### Dialogue event (`api.dialogue.event`)
+
+The first dialogue event of the previous step of this kind (and signal name), or null.
+
+Inputs:
+
+- `name` (string)
+
+Outputs:
+
+- `kind` (string)
+- `conversation` (number)
+- `dialogueId` "dialogue" (string)
+- `nodeId` "node" (string)
+- `speaker` (string)
+- `text` (string)
+- `name` (string)
+- `value` (string)
+- `index` (number)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `kind` | kind | enum | `"start"` | `start`, `lineStart`, `lineEnd`, `choice`, `chosen`, `signal`, `end` |
+| `name` | name | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-dialogue-get"></a>
+### Dialogue variable (`api.dialogue.get`)
+
+A dialogue variable (null when unset).
+
+Inputs:
+
+- `name` (string)
+
+Outputs:
+
+- `value` (number): type from field `value_type`
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `name` | name | string | `""` | ≤ 256 chars |
+| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string` |
+
+<a id="node-behavior--api-dialogue-set"></a>
+### Set dialogue variable (`api.dialogue.set`)
+
+Set a dialogue variable (conditions and effects read and write them); false for a bad name or value.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `name` (string)
+- `value` (number): type from field `value_type`
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `name` | name | string | `""` | ≤ 256 chars |
+| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string` |
+| `value` | value | string | `""` | ≤ 256 chars |

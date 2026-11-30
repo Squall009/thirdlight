@@ -1,9 +1,8 @@
 /**
  * The Scene view's tools and the routing of pointer input to them.
  *
- * Every tool that edits in the Scene view (vertex paint, block layers and
- * their room tool, terrain, decal grips, the selection's handle grips, the
- * instance brush) is a `SceneTool`. The viewport hands each pointer event to
+ * Every tool that edits in the Scene view (vertex paint, terrain, decal grips, structures, the voxel brush, the
+ * selection's handle grips, the instance brush) is a `SceneTool`. The viewport hands each pointer event to
  * the `ToolRouter` first; only what no tool takes reaches the viewport's own
  * behaviour (the gizmo, orbiting, click-to-pick). An armed tool owns the
  * left button, so the gizmo stands aside while any tool is armed. An
@@ -11,7 +10,7 @@
  * a left drag orbits, and the release, when it was a click, selects.
  *
  * The router's order is the tools' priority: a vertex paint press on
- * something paintable wins over block and terrain tools, those over the
+ * something paintable wins over the terrain tools, those over the
  * Decal tool's grips, those over handle grips, those over the brush.
  */
 
@@ -22,10 +21,10 @@ import { commitValue, type HandleShape } from '../session/handles';
 import type { BrushStore } from '../session/brush';
 import type { HelperOverlay } from './helper-overlay';
 import { InstanceBrushTool, type InstanceBrushDeps } from './instance-brush';
-import { BlockEditor, type BlockEditorCallbacks, type BlockEditorHost } from './block-editor';
-import { TerrainEditor, type TerrainEditorCallbacks, type TerrainEditorHost } from './terrain-editor';
 import { DecalTool, type DecalArm, type DecalToolCallbacks, type DecalToolHost } from './decal-tool';
 import { VertexPaintTool, type VertexPaintArm, type VertexPaintToolCallbacks, type VertexPaintToolHost } from './vertex-paint-tool';
+import { StructureTool, type StructureArm, type StructureToolCallbacks, type StructureToolHost } from './structure-tool';
+import { VoxelBrushTool, type VoxelBrushArm, type VoxelBrushCallbacks, type VoxelBrushHost } from './voxel-brush-tool';
 
 /** A pointer that moved less than this (px) between down and up is a click. */
 export const CLICK_SLOP_PX = 4;
@@ -76,9 +75,9 @@ export interface ToolRouterHost {
 
 /**
  * Hands pointer input and Esc to the Scene view's tools in priority order.
- * `escOrder` names the order Esc asks the tools in (a block layer's room
- * outline, drawn over several presses, is dropped before a stroke a later
- * press began); tools it does not name follow in priority order.
+ * `escOrder` names the order Esc asks the tools in (a drawing made over
+ * several presses is dropped before a stroke a later press began); tools it
+ * does not name follow in priority order.
  */
 export class ToolRouter {
   private readonly escOrder: readonly SceneTool[];
@@ -175,34 +174,41 @@ export interface ViewportToolsHost {
   gizmoAxis(): string | null;
   snapping(): boolean;
   requestRender(): void;
-  blockView: BlockEditorHost['view'];
-  terrains: TerrainEditorHost['terrains'];
   /** A handle drag or corner delete to store (one setComponent). */
   handleEdit(entityId: string, component: string, value: Record<string, unknown>): void;
   /** Why an edit cannot be stored (shown to the user). */
   refused(message: string): void;
+  /** The world map's input (open, it takes clicks first: a jump or a marker's selection). */
+  readonly map?: SceneTool;
   /** The view's sides of the Decal tool, the vertex paint tool and the instance brush. */
   decal: DecalToolHost;
   paint: VertexPaintToolHost;
+  /** The structure tool's view: the voxel pick, where structures are drawn, a turn's preview. */
+  structure: Pick<StructureToolHost, 'pick' | 'place' | 'preview'>;
+  /** The surface under a cell of a world's own lattice with its fields, as the view's worker holds its cells. */
+  voxelSurface: NonNullable<VoxelBrushHost['surface']>;
+  /** A world's large plant nearest a point, as the Scene view holds them. */
+  voxelPlantNear: NonNullable<VoxelBrushHost['plantNear']>;
   brush: Omit<InstanceBrushDeps, 'refused'>;
   brushStroke(entityId: string, stroke: InstanceStroke): Promise<boolean>;
 }
 
 /**
  * The Scene view's tools: made, armed and routed here. The vertex paint,
- * Decal and instance-brush tools are made with the view; the block and
- * terrain tools on first use, with the App's callbacks.
+ * Decal and instance-brush tools are made with the view.
  */
 export class ViewportTools {
   readonly decal: DecalTool;
   readonly paint: VertexPaintTool;
   readonly brush: InstanceBrushTool;
+  readonly structure: StructureTool;
+  readonly voxelBrush: VoxelBrushTool;
   readonly router: ToolRouter;
-  private blockEd: BlockEditor | null = null;
-  private terrainEd: TerrainEditor | null = null;
   /** Where the Decal tool's placements and grip edits go (set with the tool's settings). */
   private decalCb: DecalToolCallbacks | null = null;
   private paintCb: VertexPaintToolCallbacks | null = null;
+  private structureCb: StructureToolCallbacks | null = null;
+  private voxelBrushCb: VoxelBrushCallbacks | null = null;
   /** A handle drag is in flight (the overlay holds the previewed shape). */
   private handleDragging = false;
   /** The left button went down on a brush stroke (its release ends it, even one the brush gave up). */
@@ -221,25 +227,34 @@ export class ViewportTools {
       refused: (m) => decalCb()?.refused(m),
     }, CLICK_SLOP_PX);
     this.paint = new VertexPaintTool(host.paint, { stroke: (args) => this.paintCb?.stroke(args) ?? Promise.resolve({ ok: false, message: 'the Scene view is not connected' }), refused: (m) => this.paintCb?.refused(m) });
-    this.router = new ToolRouter({ canvas: () => host.canvas(), setOrbit: (on) => (host.orbit.enabled = on) }, [this.paintTool(), this.blockTool(), this.terrainTool(), this.decalTool(), this.handleTool(), this.brushTool()], ['block', 'terrain', 'handles', 'brush', 'decal', 'paint']);
-  }
-
-  /** The block-layer tools (made on first use with the App's callbacks). */
-  blockEditor(cb?: BlockEditorCallbacks): BlockEditor | null {
-    if (this.blockEd === null && cb !== undefined) {
-      const h = this.host;
-      this.blockEd = new BlockEditor({ scene: h.overlay, camera: h.camera, canvas: h.canvas(), slopPx: CLICK_SLOP_PX, requestRender: () => h.requestRender(), view: () => h.blockView(), armed: () => h.reselect() }, cb);
-    }
-    return this.blockEd;
-  }
-
-  /** The terrain tools (made on first use with the App's callbacks). */
-  terrainEditor(cb?: TerrainEditorCallbacks): TerrainEditor | null {
-    if (this.terrainEd === null && cb !== undefined) {
-      const h = this.host;
-      this.terrainEd = new TerrainEditor({ scene: h.overlay, camera: h.camera, canvas: h.canvas(), slopPx: CLICK_SLOP_PX, requestRender: () => h.requestRender(), terrains: () => h.terrains(), armed: () => h.reselect() }, cb);
-    }
-    return this.terrainEd;
+    const scb = (): StructureToolCallbacks | null => this.structureCb;
+    const off = (): Promise<void> => Promise.reject(new Error('the Scene view is not connected'));
+    this.structure = new StructureTool(
+      { overlay: host.overlay, camera: host.camera, canvas: () => host.canvas(), requestRender: () => host.requestRender(), ...host.structure },
+      {
+        create: (w, c, x, z) => scb()?.create(w, c, x, z) ?? off(),
+        define: (id, def) => scb()?.define(id, def) ?? off(),
+        place: (id, p, yaw) => scb()?.place(id, p, yaw) ?? off(),
+        refused: (m) => scb()?.refused(m),
+        readout: (t) => scb()?.readout(t),
+      },
+    );
+    this.voxelBrush = new VoxelBrushTool(
+      { overlay: host.overlay, camera: host.camera, canvas: () => host.canvas(), requestRender: () => host.requestRender(), pick: (x, y, props) => host.structure.pick(x, y, props), place: (id) => host.structure.place(id), surface: (w, cell) => host.voxelSurface(w, cell), plantNear: (w, x, z, r, erased) => host.voxelPlantNear(w, x, z, r, erased) },
+      {
+        stroke: (w, c) => this.voxelBrushCb?.stroke(w, c) ?? off(),
+        refused: (m) => this.voxelBrushCb?.refused(m),
+        readout: (t) => this.voxelBrushCb?.readout(t),
+        send: (op, args) => this.voxelBrushCb?.send?.(op, args) ?? Promise.resolve({ ok: false, code: 'no_sender', message: 'the mode sends no fill' }),
+        depth: (m) => this.voxelBrushCb?.depth?.(m),
+        made: (what, id) => this.voxelBrushCb?.made?.(what, id),
+        probe: (read) => this.voxelBrushCb?.probe?.(read),
+        plants: (state) => this.voxelBrushCb?.plants?.(state),
+        select: (state) => this.voxelBrushCb?.select?.(state),
+      },
+    );
+    // The voxel brush before the structure tool: a structure's hand edits arm both, the structure tool in Navigate.
+    this.router = new ToolRouter({ canvas: () => host.canvas(), setOrbit: (on) => (host.orbit.enabled = on) }, [...(host.map !== undefined ? [host.map] : []), this.paintTool(), this.decalTool(), this.voxelBrushTool(), this.structureTool(), this.handleTool(), this.brushTool()], ['voxel-brush', 'structure', 'terrain', 'handles', 'brush', 'decal', 'paint']);
   }
 
   /** The instance brush paints or erases copies of this set (null: off): the shared settings in `store`, the copies' own in `brush`. */
@@ -264,25 +279,34 @@ export class ViewportTools {
     this.host.reselect();
   }
 
+  /** The structure tool armed (null: off), its edits sent through `cb`. */
+  setStructureTool(arm: StructureArm | null, cb: StructureToolCallbacks | null): void {
+    this.structureCb = cb;
+    this.structure.arm(arm);
+    this.host.reselect();
+  }
+
+  /** The voxel brush armed on a world's lattice or a structure's grid (null: off), its strokes sent through `cb`. */
+  setVoxelBrush(arm: VoxelBrushArm | null, cb: VoxelBrushCallbacks | null): void {
+    this.voxelBrushCb = cb;
+    this.voxelBrush.arm(arm);
+    this.host.reselect();
+  }
+
   /** Before a frame: the tools' grips and published state follow the view. */
   frame(): void {
     this.decal.frame();
     this.paint.frame();
-  }
-
-  /** After a drawn frame. */
-  afterFrame(): void {
-    this.terrainEd?.afterFrame();
+    this.structure.frame();
+    this.voxelBrush.frame();
   }
 
   dispose(): void {
-    this.blockEd?.dispose();
-    this.blockEd = null;
-    this.terrainEd?.dispose();
-    this.terrainEd = null;
     this.brush.dispose();
     this.decal.dispose();
     this.paint.dispose();
+    this.structure.dispose();
+    this.voxelBrush.dispose();
   }
 
   // ---- The tools as the router sees them -----------------------------------
@@ -302,47 +326,34 @@ export class ViewportTools {
     };
   }
 
-  /** The block or terrain tools: armed, they take the left button (in Navigate, only a click); the Decal tool, opened over them, wins. */
-  private editorTool(name: string, ed: () => BlockEditor | TerrainEditor | null): SceneTool {
-    const live = (): BlockEditor | TerrainEditor | null => (this.decal.armed() ? null : ed());
+  /** The structure tool: armed, it owns the left button (a press that is not its own still orbits). */
+  private structureTool(): SceneTool {
+    const t = this.structure;
     return {
-      name,
-      armed: () => ed()?.isActive() === true,
-      pointerDown: (e) => {
-        const x = live();
-        return x?.isActive() === true && x.pointerDown(e) ? 'capture' : null;
-      },
-      pointerMove: (e) => {
-        const x = live();
-        return x?.isActive() === true && x.pointerMove(e);
-      },
-      // A stroke ends on release even when the tools were disarmed meanwhile.
-      pointerUp: (e) => (live()?.pointerUp(e) === true ? 'stop' : null),
-      // Navigate: a click selects; its press also went to the orbit controls.
-      click: (e) => (live()?.click(e) === true ? 'pass' : null),
-      // Navigate in Rooms & buildings: a double-click goes into the building.
-      doubleClick: (e) => {
-        const x = live();
-        return x instanceof BlockEditor && x.click(e, true);
-      },
-      cancel: () => ed()?.cancel() === true,
-      leave: () => {
-        const x = ed();
-        if (x !== null && 'leave' in x) x.leave();
-      },
-      key: (e) => {
-        const x = live();
-        return x !== null && 'key' in x && x.key(e);
-      },
+      name: 'structure',
+      armed: () => t.armed(),
+      pointerDown: (e) => t.pointerDown(e),
+      pointerMove: (e) => t.pointerMove(e),
+      pointerUp: (e) => (t.pointerUp(e) ? 'stop' : null),
+      leave: () => t.leave(),
+      cancel: () => t.cancel(),
+      key: (e) => t.key(e),
     };
   }
 
-  private blockTool(): SceneTool {
-    return this.editorTool('block', () => this.blockEd);
-  }
-
-  private terrainTool(): SceneTool {
-    return this.editorTool('terrain', () => this.terrainEd);
+  /** The voxel brush: armed, it owns the left button on its grid's cells (a press elsewhere still orbits). */
+  private voxelBrushTool(): SceneTool {
+    const t = this.voxelBrush;
+    return {
+      name: 'voxel-brush',
+      armed: () => t.armed(),
+      pointerDown: (e) => t.pointerDown(e),
+      pointerMove: (e) => t.pointerMove(e),
+      pointerUp: (e) => (t.pointerUp(e) ? 'stop' : null),
+      leave: () => t.leave(),
+      cancel: () => t.cancel(),
+      key: (e) => t.key(e),
+    };
   }
 
   private decalTool(): SceneTool {

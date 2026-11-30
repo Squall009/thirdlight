@@ -1,28 +1,25 @@
 /**
  * Vertex paint on generated meshes, kept in path space.
  *
- * Generated architecture and spline meshes are made again whenever their
- * parameters change, so paint cannot be stored per vertex. It is stored per
+ * Spline meshes are made again whenever their parameters change, so paint
+ * cannot be stored per vertex. It is stored per
  * path instead: a grid per side ({@link PATH_PAINT_SIDES}) of points
  * {@link PATH_PAINT_CELL} m apart, along the path × up a wall face (left
  * and right of travel) or across a face looking up or down (`top`: a
  * road's surface, a wall's top, a floor by its outline). A vertex finds its
- * place by the nearest point of the path on the ground and its normal (the
- * same way `trim-paint.ts` reads a block layer's wall paint), whenever the
- * mesh is made: a wall cut by a new door, raised a storey or restyled keeps
- * its paint where it was painted.
+ * place by the nearest point of the path on the ground and its normal,
+ * whenever the mesh is made: a road re-shaped keeps its paint where it was
+ * painted.
  *
  * A face more than {@link PATH_PAINT_REACH} m to the side of its path takes
  * no paint from it (a room's far wall is another outline's). Where two paths'
  * paint reach one vertex, each channel takes the larger.
  *
- * Positions are in the object's frame (architecture and splines are placed
- * by the object's position alone).
+ * Positions are in the object's frame (splines are placed by the object's
+ * position alone).
  *
  * Pure.
  */
-import { pathDistanceNear, pathPointAt, samplePath } from './arch-path';
-import type { ArchitectureComponent, ArchitecturePath } from './architecture';
 import { brushFalloff, latticeKey, strokeAmount, strokeCoverage, type DabStroke } from './paint-brush';
 import { SplineCurve, newSplineFrame } from './spline-curve';
 import type { SplineComponent } from './spline';
@@ -56,29 +53,6 @@ export interface PathFrame {
 
 export const newPathPlace = (): PathPlace => ({ s: 0, across: 0, up: 0, rx: 1, rz: 0 });
 
-/** An architecture path (outline, building or element) as a frame. */
-export function architecturePathFrame(p: ArchitecturePath): PathFrame {
-  const samples = samplePath(p);
-  const at = [0, 0, 0];
-  const tan = [0, 0, 1];
-  return {
-    length: samples.length,
-    closed: samples.closed,
-    locate(x, y, z, out) {
-      const s = pathDistanceNear(samples, x, z);
-      pathPointAt(samples, s, at, tan);
-      // Right of travel, level: (-tz, 0, tx), as the generator's offset operator.
-      const l = Math.hypot(tan[0]!, tan[2]!) || 1;
-      out.rx = -tan[2]! / l;
-      out.rz = tan[0]! / l;
-      out.s = s;
-      out.across = (x - at[0]!) * out.rx + (z - at[2]!) * out.rz;
-      out.up = y - at[1]!;
-      return out;
-    },
-  };
-}
-
 /** A spline's curve (at the object's origin) as a frame. */
 export function splinePathFrame(c: SplineComponent): PathFrame {
   const curve = SplineCurve.of(c, [0, 0, 0]);
@@ -102,7 +76,7 @@ export function splinePathFrame(c: SplineComponent): PathFrame {
 
 /**
  * A point the brush touched, in the world the page draws, as path space
- * reads it. Architecture and splines are drawn at the object's own
+ * reads it. Splines are drawn at the object's own
  * `transform.position`: a parent, the rotation and the scale are not applied
  * (their descriptors say so), so the backend's stroke, the editor's brush and
  * preview, and the drawn paint all take a point there by this one offset.
@@ -111,23 +85,14 @@ export function pathPaintPoint(position: readonly number[] | undefined, p: reado
   return [(p[0] ?? 0) - (position?.[0] ?? 0), (p[1] ?? 0) - (position?.[1] ?? 0), (p[2] ?? 0) - (position?.[2] ?? 0)];
 }
 
-/** The path a key names on an object (its architecture's outline, building or element, or its spline), or null. */
-export function pathOfKey(components: { architecture?: Pick<ArchitectureComponent, 'outlines' | 'buildings' | 'elements'>; spline?: SplineComponent }, key: string): ArchitecturePath | SplineComponent | null {
-  if (key === 'spline') return components.spline ?? null;
-  const a = components.architecture;
-  if (a === undefined) return null;
-  const colon = key.indexOf(':');
-  const kind = key.slice(0, colon);
-  const id = key.slice(colon + 1);
-  const found = kind === 'outline' ? a.outlines?.find((o) => o.id === id) : kind === 'building' ? a.buildings?.find((b) => b.id === id) : kind === 'element' ? a.elements.find((e) => e.id === id) : undefined;
-  return found?.path ?? null;
-}
-
-/** The frame of the path a key names (null: the object has no such path). */
-export function pathPaintFrame(components: { architecture?: Pick<ArchitectureComponent, 'outlines' | 'buildings' | 'elements'>; spline?: SplineComponent }, key: string): PathFrame | null {
-  const p = pathOfKey(components, key);
-  if (p === null) return null;
-  return key === 'spline' ? splinePathFrame(p as SplineComponent) : architecturePathFrame(p as ArchitecturePath);
+/**
+ * The frame of the path a key names (null: the object has no such path).
+ * Only a spline's (`spline`) is read: paint stored under a generated
+ * architecture path's key (`outline:…`, `building:…`, `element:…`) is kept
+ * but finds no path, since architecture is retired.
+ */
+export function pathPaintFrame(components: { spline?: SplineComponent }, key: string): PathFrame | null {
+  return key === 'spline' && components.spline !== undefined ? splinePathFrame(components.spline) : null;
 }
 
 /** One side's grid: its first point and size in cells, 4 bytes a point (rows up/across of points along). */

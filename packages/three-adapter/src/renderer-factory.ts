@@ -33,6 +33,8 @@ import { WebGPURenderer } from 'three/webgpu';
 import { registerLayeredLights } from './light-layers';
 import { registerScreenSpaceOcclusion } from './post-ao';
 import { registerContactShadows } from './post-contact-shadows';
+import { registerSunField } from './voxel-sun-field';
+import { registerVoxelLightVolume } from './voxel-light-volume-read';
 import { registerReflections } from './post-reflections';
 import { registerProbeLighting } from './probe-lighting';
 import { registerClusterHeat } from './cluster-heat';
@@ -357,6 +359,10 @@ const BROWSER_DEPS: RendererFactoryDeps = {
     // And the screen-space ambient occlusion, a light every lit material takes into its indirect light.
     registerScreenSpaceOcclusion();
     registerContactShadows();
+    // And the voxel sun heights, a light the key light's shadow reads past its map.
+    registerSunField();
+    // And the voxel light volume, a light voxel surfaces read their soft light from in place of the flat ambient.
+    registerVoxelLightVolume();
     registerReflections();
     // And objects that take no local light (their material's mode variant per draw).
     installLocalLightModes(r as never);

@@ -18,13 +18,13 @@ does is your game's script.
 
 ## The level
 
-Start from the **3D starter** (a player with a follow camera on block
+Start from the **3D starter** (a player with a follow camera on voxel
 ground). The stretch runs along world X at z = 0, the plane of the side
 view:
 
-- **The floor:** a block layer (cells of 1 m), 4 m deep along Z, with a pit
-  6 m wide. Past the exit, the same layer widens into a 16 × 16 m yard of
-  free 3D ground.
+- **The floor:** the starter's voxel ground, with a pit 6 m wide dug
+  across the plane (the [world editor](../features/voxel/world-editor.md)'s
+  Sculpt, or `editVoxels`). Past the exit the same ground is free 3D ground.
 - **The pit:** a box (2 × 0.5 × 2 m) with a collider and a mover:
   `{"waypoints": [[-4, 0, 0]], "speed": 2, "mode": "once", "startOn": "ride"}`,
   resting flush with the near edge, and a trigger above its rest
@@ -32,7 +32,7 @@ view:
   the player steps on and stops flush with the far edge.
 - **One-way platforms:** boxes with a collider `{"shape": {"type": "box",
   "hx": 1.5, "hy": 0.1, "hz": 1}, "oneWay": true}`, their tops at 1 m and
-  2 m, leading up onto a 2 m block wall.
+  2 m, leading up onto a 2 m wall (a box, or voxels built up).
 - **Two pipes:** each two posts and a lintel (boxes with colliders), and a
   trigger between them: `{"size": [1, 2.2, 2.8], "signal": "pipe-in"}` at
   the entry, `"pipe-out"` at the exit.
@@ -124,7 +124,7 @@ the exit next to the plane calls. See [input](input.md) for the maps.
 
 1. Create the project from the 3D starter, then the floor, pit, platforms,
    pipes and camera with [`createEntity`](../reference/ops-detail.md#op-createEntity)
-   and [`editBlocks`](../reference/ops-detail.md#op-editBlocks) (the values
+   and [`editVoxels`](../reference/ops-detail.md#op-editVoxels) (the values
    above).
 2. Publish the script ([the script guide](scripts.md#through-the-api)) and
    attach it with [`setBehaviorProperties`](../reference/ops-detail.md#op-setBehaviorProperties)

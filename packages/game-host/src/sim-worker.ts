@@ -19,6 +19,8 @@
  * boundary they reach in single-thread mode.
  */
 import { createRecordedActionSource, DEFAULT_FIXED_STEP_HZ, fixedStepHzOf, type ActionSource, type PhysicsPort3D, type Runtime, type SimulationModuleSpec } from '@thirdlight/runtime';
+import { residentBytes, threadProfiler } from '@thirdlight/shared';
+import { chunkDrawBatchTransfer, livePoolQueues, poolWorkersEnded, type ShippedVoxelWorld } from '@thirdlight/voxel';
 import { composeGameRuntime, linkBehaviorModules } from './host';
 import { PlayDebugger, type DebugRequest, type DebugRuntime } from './play-debug';
 import { RelayActionSource } from './relay-input';
@@ -28,6 +30,11 @@ import { FrameEncoder } from './sim-state';
 import { PHYSICS_MEMORY_CAP_BYTES, type MainToWorker, type SimCommand, type SimEndpoint, type SimInitMessage, type SimQuery, type WorkerToMain } from './sim-protocol';
 import { stepDigest } from './step-digest';
 import { TickInputSource } from './tick-input';
+import { gridPlacementsOf, presentVoxelWorlds, type FollowedVoxelPorts, type VoxelPresentation, type VoxelStreamsReport } from './voxel-play';
+
+/** The tick's work outside the runtime's steps: the frame's state for the page, and the scene requests handed out. */
+const STATE_SPAN = threadProfiler.span('frame state encoded', 'other');
+const SCENE_REQUESTS_SPAN = threadProfiler.span('scene requests', 'other');
 
 /** The longest a tick may be slowed by a debugging delay. */
 const MAX_TICK_DELAY_MS = 1000;
@@ -58,10 +65,17 @@ export interface SimWorkerDeps {
     createPhysicsPort3D(config: never): Promise<{ ok: true; port: unknown } | { ok: false; error: { code: string; message?: string } }>;
     physicsMemoryBytes3D?(): number | null;
   }>;
+  /**
+   * How the play's voxel worlds are opened from the root the page names, with the worlds an export ships (absent: they
+   * stream nothing); `streams` is told the worlds they stream (Play's ports follow the edits made meanwhile).
+   */
+  voxelPorts?(root: string, worlds: readonly ShippedVoxelWorld[], streams: VoxelStreamsReport): FollowedVoxelPorts;
 }
 
 /** Run the simulation worker on this endpoint (call once, at the worker's start). */
 export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
+  // This worker's spans are the simulation's thread in a profile.
+  threadProfiler.thread = 'sim';
   const post = (m: WorkerToMain, transfer?: readonly unknown[]): void => endpoint.post(m, transfer);
   let runtime: Runtime | null = null;
   let physics: PhysicsPort3D | null = null;
@@ -76,11 +90,14 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
   let memoryCap = PHYSICS_MEMORY_CAP_BYTES;
   /** The loaded backend's memory probe. */
   let memoryProbe: (() => number | null) | undefined;
+  let unregisterPhysics: (() => void) | undefined;
   let memoryStopped = false;
   let digestOn = false;
   let digests: string[] = [];
   let debugWatcher: ((stepIndex: number) => boolean) | null = null;
   let phase: 'idle' | 'starting' | 'ready' | 'disposed' = 'idle';
+  /** The voxel worlds' draws on their way to the page. */
+  let voxels: VoxelPresentation | null = null;
   const waiting: MainToWorker[] = [];
 
   const installWatcher = (): void => {
@@ -140,8 +157,16 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
     }
     const out = digests;
     digests = [];
+    threadProfiler.begin(STATE_SPAN);
     const { state, transfer } = encoder.encode(runtime, seq, { digests: out, ...(tickError !== undefined ? { tickError } : {}), memoryBytes: memory });
-    post({ t: 'frame', state }, transfer);
+    threadProfiler.end(STATE_SPAN);
+    // The tick's profiler frame (and the job workers' answers since the last) rides on the frame the page waits for.
+    threadProfiler.endFrame();
+    const profile = threadProfiler.pack();
+    const queues = livePoolQueues();
+    // This thread's resident bytes by budget (the voxel streamers', physics), for the page's memory report.
+    const resident = residentBytes.read();
+    post({ t: 'frame', state, resident, ...(profile !== null ? { profile } : {}), ...(queues !== null ? { queues } : {}) }, profile !== null ? [...transfer, profile.data.buffer as ArrayBuffer] : transfer);
   };
 
   const init = async (m: SimInitMessage): Promise<void> => {
@@ -158,6 +183,9 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
         }
         const backend = await deps.loadPhysics3D();
         memoryProbe = backend.physicsMemoryBytes3D;
+        // The memory report's physics entry: the probe the cap is checked with.
+        unregisterPhysics?.();
+        unregisterPhysics = residentBytes.register('physics', memoryNow);
         const made = await backend.createPhysicsPort3D(m.physics as never);
         if (!made.ok) {
           post({ t: 'failed', error: { code: 'physics_init_failed', message: `physics init failed: ${made.error.code}${made.error.message !== undefined ? ` (${made.error.message})` : ''}` } });
@@ -178,6 +206,8 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
       // A relayed pointer is hit-tested against the page's UI targets; UI edges and clicks go to the page.
       relay.setUiHit((x, y) => hitUiTargets(uiTargets, x, y)?.key ?? null);
       relay.setEffectSink((effect) => post({ t: 'relay.effect', effect }));
+      // Each swap's chunk draws go to the page in one message, their buffers handed over.
+      if (m.voxels !== undefined && deps.voxelPorts !== undefined) voxels = presentVoxelWorlds(deps.voxelPorts(m.voxels.root, m.voxels.worlds ?? [], (worlds) => post({ t: 'voxels.streams', worlds: [...worlds] })), (batch) => post({ t: 'voxels', batch }, chunkDrawBatchTransfer(batch)), m.voxels.kits ?? [], m.voxels.pieceSeed ?? 0, m.voxels.qualityLevels, m.voxels.materials, m.voxels.fineBricks === true, m.voxels.walkFeed ?? 0, gridPlacementsOf(m.voxels.grids), m.voxels.gridStamp, m.voxels.cover, m.voxels.stampedModels);
       const composed = composeGameRuntime({
         snapshot: m.snapshot,
         settings: m.settings,
@@ -190,6 +220,7 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
         ...(m.variables !== undefined ? { variables: m.variables } : {}),
         ...(m.startMode !== undefined ? { startMode: m.startMode } : {}),
         ...(m.projectSettings !== undefined ? { projectSettings: m.projectSettings } : {}),
+        ...(voxels !== null ? { voxels: voxels.ports } : {}),
       });
       if (!composed.ok) {
         port?.dispose?.();
@@ -242,8 +273,8 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
       case 'setFrameRateCap':
         rt.setFrameRateCap?.(c.fps);
         break;
-      case 'terrainTiles':
-        rt.addTerrainTiles?.(c.tiles);
+      case 'splineData':
+        rt.addSplineData?.(c.items);
         break;
       case 'debugCommand':
         r = rt.queueDebugCommand?.(c.call) ?? { ok: false, error: { code: 'game_command_invalid', message: 'this runtime has no debug commands' } };
@@ -315,7 +346,9 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
     physics = null;
     encoder = null;
     debug = null;
-    post({ t: 'disposed' });
+    // The page terminates this worker on `disposed`: the voxel workers it started get their time to end first (a worker
+    // terminated while its own workers are still ending can outlive the page), within the page's wait for the answer.
+    void poolWorkersEnded().then(() => post({ t: 'disposed' }));
   };
 
   const handle = (m: MainToWorker): void => {
@@ -336,6 +369,8 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
     const rt = runtime!;
     switch (m.t) {
       case 'tick': {
+        threadProfiler.beginFrame();
+        threadProfiler.tick(m.seq);
         if (m.give !== undefined) encoder?.give(m.give);
         if (m.uiTargets !== undefined) uiTargets = m.uiTargets;
         tickInput?.push(m.frame);
@@ -344,7 +379,9 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
           const r = rt.tick(m.now);
           if (!r.ok && r.error.code !== 'runtime_not_running') tickError = { code: r.error.code, message: r.error.message };
         }
+        threadProfiler.begin(SCENE_REQUESTS_SPAN);
         for (const req of rt.takeSceneRequests?.() ?? []) post({ t: 'scene.request', sceneId: req.sceneId });
+        threadProfiler.end(SCENE_REQUESTS_SPAN);
         // A slowed simulation (debugging, tests): the worker is busy this long before it answers.
         if (m.delayMs !== undefined && m.delayMs > 0) busyFor(Math.min(m.delayMs, MAX_TICK_DELAY_MS));
         sendFrame(m.seq, tickError);
@@ -383,6 +420,24 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
         return;
       case 'query':
         post({ t: 'query.result', id: m.id, result: query(m.query) });
+        return;
+      case 'voxels.drawn':
+        voxels?.drawn(m.world, m.bytes, m.coarse, m.kits);
+        return;
+      case 'voxels.farSeen':
+        voxels?.farSeen(m.world, m.seen);
+        return;
+      case 'voxels.fine':
+        voxels?.setFine(m.on);
+        return;
+      case 'voxels.walk':
+        voxels?.setWalkFeed(m.feed);
+        return;
+      case 'voxels.focus':
+        voxels?.setFocus(m.n, m.cells);
+        return;
+      case 'voxels.changed':
+        voxels?.changed(m.change);
         return;
       case 'dispose':
         dispose();

@@ -2,7 +2,7 @@
  * The editor's model: the session client and the Scene view (made once per
  * mount), the state the shell draws and every area's hook (`shell/*`,
  * `workspace/*`): Play and its preview bridge, the project's content and
- * settings, scene and Inspector edits, prefabs, blocks, bakes, scripts, the
+ * settings, scene and Inspector edits, prefabs, bakes, scripts, the
  * documents' commands and selections, the dialogs and the menus. The Scene
  * view follows it (`useSceneViewSync`, `useSceneViewFollow`); the shell
  * (`EditorShell.tsx`) draws it.
@@ -35,8 +35,6 @@ import { usePlaySession } from './usePlaySession';
 import { useDocumentState } from '../workspace/useDocumentState';
 import { useDocumentCommands } from '../workspace/useDocumentCommands';
 import { useEditorProblems } from './useEditorProblems';
-import { useBlockLayers } from './useBlockLayers';
-import { useTerrainTools } from './useTerrainTools';
 import { useSceneEditing } from './useSceneEditing';
 import { useEditorShortcuts } from './useEditorShortcuts';
 import { useEditorDialogs } from './useEditorDialogs';
@@ -60,12 +58,15 @@ import { defaultToolPlace } from '../tools/SceneToolWindows';
 import { useDecalAtlas } from './useDecalAtlas';
 import { useDecalTools } from './useDecalTools';
 import { useVertexPaintTools } from './useVertexPaintTools';
+import { useStructureTools } from './useStructureTools';
+import { useVoxelBrush } from './useVoxelBrush';
 import type { NoticeTone, ReportFailure, SetNotice } from './commands';
-import { useKitEditor } from '../kit/useKitEditor';
 import { useSceneViewSync } from './useSceneViewSync';
 import { useEditorMount } from './useEditorMount';
 import { useSceneViewFollow } from './useSceneViewFollow';
 import { useEntityIndexes } from './useEntityIndexes';
+import { useWorldMap } from '../map/useWorldMap';
+import { useVoxelViews } from './useVoxelViews';
 
 export function useEditorModel() {
   const cfg = useRef(readEditorConfig());
@@ -179,10 +180,14 @@ export function useEditorModel() {
   const [effectPreview, setEffectPreview] = useState(false);
   // Occlusion culling in the Scene view (the View menu): on as Play culls, the culled draws' boxes, the depth pyramid.
   const [occlusionView, setOcclusionView] = useState<OcclusionViewState>(OCCLUSION_VIEW_DEFAULT);
-  useEffect(() => viewportRef.current?.setOcclusionView(occlusionView), [occlusionView]);
+  useEffect(() => viewportRef.current?.views.setOcclusion(occlusionView), [occlusionView]);
   const [assetDropActive, setAssetDropActive] = useState(false);
   const [lightingMode, setLightingMode] = useState<'editor' | 'game'>('editor');
   const [seeThroughPreview, setSeeThroughPreview] = useState(false);
+  // The world map: the Scene view's camera over the whole world (the View menu's Map, M).
+  const worldMap = useWorldMap(viewportRef, setNotice);
+  // The Cut-away preview, the previews' pin and the Voxels debug views (the View menu's; P pins).
+  const voxelViews = useVoxelViews(viewportRef, setNotice);
   // The Scene view's wind preview (view only): off, foliage holds still there.
   const [windPreview, setWindPreview] = useState(false);
   const [snapping, setSnapping] = useState(true);
@@ -190,12 +195,20 @@ export function useEditorModel() {
   const [snapSettings, setSnapSettingsState] = useState<SnapSettings>({ ...DEFAULT_SNAP_SETTINGS });
   /** Opens an object's edit mode (set once the edit mode's hook below is made; false: the object has none). */
   const enterEditModeRef = useRef<(entityId: string, kind?: string, activated?: boolean) => boolean>(() => false);
-  // A new block layer opens in the block editor (one undo takes it away and closes the editor).
-  const blocks = useBlockLayers({ clientRef, viewportRef, registry, cellTops: snapSettings.cellTops, reportFailure, setNotice, created: (id) => void (enterEditModeRef.current(id, 'blocks') || setSelectedId(id)) });
-  const { setBlockEditor, blockHandlersRef, receive: receiveBlocks } = blocks;
   /** An edit mode shows (the default view's shortcuts stand aside). */
   const editModeShownRef = useRef(false);
-  const terrainTools = useTerrainTools({ clientRef, viewportRef, reportFailure, setNotice, created: (id) => void (enterEditModeRef.current(id, 'terrain') || setSelectedId(id)) });
+  /** A command of the material palette (true: stored; "nothing changed" is a notice). */
+  const paletteRun = useCallback(async (what: string, op: string, args: Record<string, unknown>): Promise<boolean> => {
+    const c = clientRef.current;
+    if (!c) return false;
+    const r = await c.command(op, args, c.projection.revision);
+    if (!r.ok && (r.response as { code?: string }).code === 'no_change') {
+      setNotice(`${what}: nothing changed`);
+      return false;
+    }
+    reportFailure(what, r);
+    return r.ok;
+  }, [clientRef, reportFailure, setNotice]);
   const modelFilesRef = useRef<ModelFiles | null>(null);
   const shiftRef = useRef(false);
   const snappingRef = useRef(true);
@@ -205,7 +218,7 @@ export function useEditorModel() {
 
   /** Models the scene view could not show (never silent). */
   const [viewFailures, setViewFailures] = useState<{ id: string; name: string; code: string; message: string }[]>([]);
-  const sceneSync = useSceneViewSync({ clientRef, viewportRef, setEntities, setLiveTransform, setSceneHeaders, setClosedScenes, setUi, receiveContent, receiveSettings, receiveBlocks });
+  const sceneSync = useSceneViewSync({ clientRef, viewportRef, setEntities, setLiveTransform, setSceneHeaders, setClosedScenes, setUi, receiveContent, receiveSettings });
   const { refreshEntities, sendMaterials, materialLibraryRef, decalPagesRef, loadTextureRef, previewTextureRef } = sceneSync;
   refreshRef.current = refreshEntities;
   useEffect(() => materialLibraryRef.current?.setWindHeld(!windPreview), [materialLibraryRef, windPreview, sessionClient]);
@@ -214,7 +227,7 @@ export function useEditorModel() {
   const lightingBakeRef = useRef<(relayId: string, sceneId: string) => void>(() => undefined);
   useEditorMount({
     cfg, clientRef, viewportRef, viewportHostRef, gestureRef, modelFilesRef, materialLibraryRef, loadTextureRef, previewTextureRef, workspaceRef, snappingRef, shiftRef, enterEditModeRef, gizmoMode,
-    play: playSession, blocks, terrainTools, content, lightingBakeRef,
+    play: playSession, content, lightingBakeRef,
     editCopies: () => editCopiesRef.current,
     forgetAssetPreview: () => assets.assetPreview.forget(),
     refreshEntities, setLiveTransform, setUi, setCenterTab, workspaceDispatch, setSessionClient, setSceneRenderer, setViewFailures, setInstanceChunks, setSelectedId, setSelectedCopy, setSnapSettingsState, setTileThumbnails, setCatalogTick, reportFailure, setNotice,
@@ -266,7 +279,7 @@ export function useEditorModel() {
   }, [selectedIdRef]);
   const sceneEditing = useSceneEditing({ clientRef, viewportRef, modelFilesRef, selectedIdRef, selectionRef, setSelectedId, selectLater, setSelectedCopy, setNotice, reportFailure, registry, refreshEntities, createParent });
   const { editCopiesRef, rename, move, sceneAction } = sceneEditing;
-  useEditorShortcuts({ viewportRef, gestureRef, shiftRef, workspaceRef, editModeShownRef, selectedIdRef, setSelectedId, setGizmoMode, scene: sceneEditing });
+  useEditorShortcuts({ viewportRef, gestureRef, shiftRef, workspaceRef, editModeShownRef, selectedIdRef, setSelectedId, setGizmoMode, scene: sceneEditing, notice: setNotice });
   // An object's full-screen editor on the Scene view (terrain): set aside while the Scene view is not in front.
   const editMode = useEditMode({ entities, selection, setSelection, workspaceDispatch, closeSettings, sceneInFront: centerTab === 'scene' && !windowOpen && !settingsWindow.open });
   /** Open a prefab in the prefab editor (from the project window, a copy, the Inspector). */
@@ -381,8 +394,6 @@ export function useEditorModel() {
   const { dropAsset } = assetActions;
   const { filePicker, setFilePicker } = assets;
   const docCmds = useDocumentCommands({ clientRef, viewportRef, workspaceDispatch, setGraphFocus: docState.setGraphFocus });
-  // The kit editor (its tab and the Inspector beside it share its state).
-  const kitEditor = useKitEditor(clientRef, workspace, content.kits, ui.revision);
   const activeScene = sceneHeaders?.find((h) => h.active) ?? null;
   const bake = useLightingBake(clientRef, viewportRef, activeScene, sceneRenderer?.api ?? null);
   lightingBakeRef.current = (relayId, sceneId) => {
@@ -406,6 +417,11 @@ export function useEditorModel() {
   }, [decalPagesRef, decalAtlas.drawn, sendMaterials]);
   // The vertex paint editor's brush wiring.
   const vertexPaint = useVertexPaintTools({ clientRef, viewportRef, setNotice });
+  // The structure editor's tool and commands; a new building opens in it.
+  const structureTools = useStructureTools({ clientRef, viewportRef, materials, entities, sceneId: activeScene?.sceneId ?? null, setNotice, created: (id) => void (enterEditModeRef.current(id, 'structure') || setSelectedId(id)) });
+
+  // The voxel brush (the world edit mode, a structure's hand edits) and its palette.
+  const voxelBrush = useVoxelBrush({ clientRef, viewportRef, materials, dressings: content.dressings });
 
   const scripting = useScripting({ clientRef, behaviorViews, scriptLibraries: content.scriptLibraries, refreshEntities, workspace, workspaceDispatch, openDocument, playInfo });
 
@@ -445,8 +461,8 @@ export function useEditorModel() {
   const uiPreviewAssets = useUiPreviewAssets(clientRef, uiDocuments, uiThemes, catalogTick);
 
   return {
-    activate, openPrefab, prefabStage, sceneEntities,
-    activeScene, animatorTools, assetActions, assetDropActive, assetSummary, assets, bake, blockHandlersRef, blocks, bottomTab, centerTab, cfg, clientRef, closeSettings, closedScenes, content, cue, decalAtlas, decalTools, dialogs, docCmds, docState, dropAsset, editMode, effectPreview, entities, entityEditing, fieldContext, fileCheck, filePicker, gizmoMode, gizmos, groupUsage, hierarchyFlags, iconTable, inspect, inspectedItem, instanceBrush, instanceChunks, items, kitEditor, layerUsage, lightingMode, loadTextureRef, materials, modelFilesRef, modes, move, newMaterialId, notice, noticeTone, occlusionView, openDocument, play, playIframeRef, playInfo, playMode, playRenderer, playSession, playing, prefab, prefabSummaries, previewSrc, previewTextureRef, problems, projectSearch, projectSettings, registry, rename, reportFailure, resync, saveSchema, sceneAction, sceneEditing, sceneHeaders, sceneRenderer, sceneView, scripting, seeThroughPreview, selectedCopy, selectedEntity, selectedId, selection, sessionClient, setAssetDropActive, setBottomTab, setCenterTab, setEffectPreview, setFilePicker, setGizmoMode, setGizmos, setLightingMode, setNotice, setOcclusionView, setProjectSearch, setSeeThroughPreview, setSelectedCopy, setSelectedId, setSelection, setSnapSettingsState, setSnapping, setWindPreview, settings, settingsWindow, showToolWindow, sizes, snapSettings, snapping, splitter, stageRef, stop, structureKey, tagUsage, terrainTools, tileThumbnails, toolWindows, ui, uiPreviewAssets, vertexPaint, viewFailures, viewportHostRef, viewportRef, windPreview, windowOpen, workareaRef, workspace, workspaceDispatch, gate,
+    activate, openPrefab, prefabStage, sceneEntities, worldMap, voxelViews,
+    activeScene, animatorTools, paletteRun, assetActions, assetDropActive, assetSummary, assets, bake, bottomTab, centerTab, cfg, clientRef, closeSettings, closedScenes, content, cue, decalAtlas, decalTools, dialogs, docCmds, docState, dropAsset, editMode, effectPreview, entities, entityEditing, fieldContext, fileCheck, filePicker, gizmoMode, gizmos, groupUsage, hierarchyFlags, iconTable, inspect, inspectedItem, instanceBrush, instanceChunks, items, layerUsage, lightingMode, loadTextureRef, materials, modelFilesRef, modes, move, newMaterialId, notice, noticeTone, occlusionView, openDocument, play, playIframeRef, playInfo, playMode, playRenderer, playSession, playing, prefab, prefabSummaries, previewSrc, previewTextureRef, problems, projectSearch, projectSettings, registry, rename, reportFailure, resync, saveSchema, sceneAction, sceneEditing, sceneHeaders, sceneRenderer, sceneView, scripting, seeThroughPreview, selectedCopy, selectedEntity, selectedId, selection, sessionClient, setAssetDropActive, setBottomTab, setCenterTab, setEffectPreview, setFilePicker, setGizmoMode, setGizmos, setLightingMode, setNotice, setOcclusionView, setProjectSearch, setSeeThroughPreview, setSelectedCopy, setSelectedId, setSelection, setSnapSettingsState, setSnapping, setWindPreview, settings, settingsWindow, showToolWindow, sizes, snapSettings, snapping, splitter, stageRef, stop, structureKey, tagUsage, tileThumbnails, toolWindows, ui, uiPreviewAssets, vertexPaint, structureTools, voxelBrush, viewFailures, viewportHostRef, viewportRef, windPreview, windowOpen, workareaRef, workspace, workspaceDispatch, gate,
   };
 }
 

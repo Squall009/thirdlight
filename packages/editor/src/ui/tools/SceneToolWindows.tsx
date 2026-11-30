@@ -182,7 +182,7 @@ export function SceneToolWindows(p: SceneToolWindowsProps): JSX.Element | null {
         levels={qualityLevelsOf(environment)}
         onEditLevel={(levelId, edit) => void saveEnvironment(withLevels(environment, levelsWithLighting(environment?.qualityLevels, levelId, edit)), environment)}
         levelError={materialError}
-        lightingStale={lighting[active.sceneId]?.surface !== undefined && surfaceBakeIsStale(lighting[active.sceneId]!.surface!, (p.clientRef.current?.projection.listEntities() ?? []).filter((e) => e.sceneId === active.sceneId), (id) => p.clientRef.current?.getBlockLayers().get(id)?.chunks, skyTurnDegrees(sceneLook?.sky))}
+        lightingStale={lighting[active.sceneId]?.surface !== undefined && surfaceBakeIsStale(lighting[active.sceneId]!.surface!, (p.clientRef.current?.projection.listEntities() ?? []).filter((e) => e.sceneId === active.sceneId), skyTurnDegrees(sceneLook?.sky))}
       />
     );
   return (

@@ -27,7 +27,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { BackendClient } from './backend-client';
 import { createMcpServer } from './server';
-import { MCP_TOOL_NAMES, type McpContext } from './tools';
+import { handleToolCall, MCP_TOOL_NAMES, type McpContext } from './tools';
 
 const PROJECT = 'demo-0001';
 const TOKEN = 'mcp-e2e-authoring-token';
@@ -191,6 +191,17 @@ describe('MCP end-to-end (real client + real backend)', () => {
     expect(Date.parse(engine.startedAt)).toBeLessThanOrEqual(Date.now());
     expect(typeof engine.dist.newerThanProcess).toBe('boolean');
     expect(engine.dist.reason.length).toBeGreaterThan(0);
+  });
+
+  it('a transport failure keeps its cause in the tool error (a refused connection, not only "fetch failed")', async () => {
+    // A backend that stopped: its port refuses the connection, and fetch says only "fetch failed" with the code in its cause.
+    const stopped = await createTestBackend({ authoringOrigin: 'http://127.0.0.1:8501', previewOrigin: 'http://127.0.0.1:8502', authoringOrigins: ['http://127.0.0.1:8501'], tokens: [{ token: TOKEN, scope: `authoring:${PROJECT}` }] });
+    const port = stopped.backend.portAuthoring;
+    await stopped.teardown();
+    const gone: McpContext = { client: new BackendClient({ authoringOrigin: `http://127.0.0.1:${port}`, token: TOKEN }), projectId: PROJECT, clientId: 'mcp-e2e-test' };
+    const res = await handleToolCall(gone, 'tl_inspect', { target: 'engine' });
+    expect(res.isError).toBe(true);
+    expect(JSON.stringify(res.content)).toMatch(/fetch failed \(cause: ECONNREFUSED /);
   });
 
   it('a graph material with problems shows in tl_content_query target="materials" and tl_diagnostics', async () => {

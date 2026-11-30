@@ -29,6 +29,7 @@ import { GAME_OBSERVATION_SECTIONS, PLAY_DIAGNOSTICS_SECTIONS, playSectionsProbl
 import { playProblemProblem } from './play-problems';
 import { debugCommandCallProblem, GAME_CONTROL_COMMANDS, GAME_OBSERVATION_MAX_BYTES, RELAY_ANSWER_WITHIN_MAX_MS } from './m3';
 import { isPlainObject } from '@thirdlight/shared';
+import { bridgeVoxelChangeProblem, bridgeVoxelStreamsProblem } from './bridge-voxels';
 import { isDigest } from '@thirdlight/project-model/content-helpers';
 
 /** The exhaustive allowlists (v2). */
@@ -43,6 +44,10 @@ export const BRIDGE_EDITOR_TO_PREVIEW_TYPES = [
   'tl.game.control',
   'tl.game.observe',
   'tl.debug.request',
+  // The editor's profiler panel: the frame profile taken in since its last read.
+  'tl.profile.request',
+  // A voxel world the play streams changed (the editor's feed): the play reads what it names.
+  'tl.voxels.changed',
   'tl.ping',
 ] as const;
 export type BridgeEditorToPreviewType = (typeof BRIDGE_EDITOR_TO_PREVIEW_TYPES)[number];
@@ -58,9 +63,12 @@ export const BRIDGE_PREVIEW_TO_EDITOR_TYPES = [
   'tl.game.control.result',
   'tl.game.observe.result',
   'tl.debug.result',
+  'tl.profile.result',
   'tl.error',
   // A problem the running game reports for its author (once per kind).
   'tl.play.problem',
+  // The voxel worlds the play streams now: the editor forwards changes of those alone.
+  'tl.voxels.streams',
   'tl.pong',
 ] as const;
 export type BridgePreviewToEditorType = (typeof BRIDGE_PREVIEW_TO_EDITOR_TYPES)[number];
@@ -77,6 +85,14 @@ export const BRIDGE_INPUT_MAX_BYTES = INPUT_RELAY_MAX_BODY_BYTES;
 export const BRIDGE_DEBUG_MAX_BREAKPOINTS = 64;
 /** The `tl.debug.result` body bound. */
 export const BRIDGE_DEBUG_RESULT_MAX_BYTES = 32_768;
+/**
+ * The `tl.profile.result` bound: the frames every thread closed since the
+ * panel's last read, with their spans (a fraction of a second's frames, some
+ * tens of KiB; the first read carries the rings, a few hundred).
+ */
+export const BRIDGE_PROFILE_RESULT_MAX_BYTES = 1_048_576;
+/** A profile cursor's counts (frames and spikes a page has taken in since it started). */
+const PROFILE_CURSOR_KEYS = ['page', 'sim', 'spikes'] as const;
 /** What a debug request may ask of the running play besides reading. */
 export const BRIDGE_DEBUG_COMMANDS = ['pause', 'resume', 'step'] as const;
 const ENTITY_ID_RE = ID_RE;
@@ -291,6 +307,32 @@ export function validateBridgeEditorToPreview(value: unknown): Verdict {
       }
       return { ok: true };
     }
+    case 'tl.profile.request': {
+      // `after`: the cursor the last answer carried (absent: everything the page keeps); `gpu`: start or stop the page's GPU measurement.
+      const bad = rejectUnknown(m, ['v', 'type', 'playSessionId', 'relayId', 'after', 'gpu']);
+      if (bad) return { ok: false, reason: bad.reason, path: bad.path };
+      if (!isPlaySessionId(m['playSessionId'])) return { ok: false, reason: 'playSessionId must be play- + 32 hex', path: '/playSessionId' };
+      if (!isRelayId(m['relayId'])) return { ok: false, reason: 'relayId must be relay- + 32 hex', path: '/relayId' };
+      const after = m['after'];
+      if (after !== undefined) {
+        if (!isPlainObject(after) || Object.keys(after).length !== PROFILE_CURSOR_KEYS.length || !PROFILE_CURSOR_KEYS.every((k) => int(after[k], 0, Number.MAX_SAFE_INTEGER))) {
+          return { ok: false, reason: `after must be { ${PROFILE_CURSOR_KEYS.join(', ')} } counts`, path: '/after' };
+        }
+      }
+      if (m['gpu'] !== undefined && m['gpu'] !== 'measure' && m['gpu'] !== 'cancel') return { ok: false, reason: 'gpu must be "measure" or "cancel"', path: '/gpu' };
+      return { ok: true };
+    }
+    case 'tl.voxels.changed': {
+      const bad = rejectUnknown(m, ['v', 'type', 'playSessionId', 'change']);
+      if (bad) return { ok: false, reason: bad.reason, path: bad.path };
+      if (!isPlaySessionId(m['playSessionId'])) return { ok: false, reason: 'playSessionId must be play- + 32 hex', path: '/playSessionId' };
+      const problem = bridgeVoxelChangeProblem(m['change']);
+      if (problem !== null) return { ok: false, reason: problem, path: '/change' };
+      // A change past the bound travels as its world and revision alone (bridgeVoxelChangeOf).
+      const big = tooLarge(m, BRIDGE_MESSAGE_MAX_BYTES);
+      if (big) return { ok: false, reason: big.reason };
+      return { ok: true };
+    }
     case 'tl.ping': {
       const bad = rejectUnknown(m, ['v', 'type']);
       if (bad) return { ok: false, reason: bad.reason, path: bad.path };
@@ -315,7 +357,8 @@ export function validateBridgePreviewToEditor(value: unknown): Verdict {
   // bound would refuse any real scene's PNG.
   // A screenshot answer that is not ok carries no image, so the general bound
   // holds for it as for every other message.
-  if (type !== 'tl.screenshot.result' || m['ok'] !== true) {
+  // A profile answer has its own bound likewise (its frames' spans).
+  if ((type !== 'tl.screenshot.result' && type !== 'tl.profile.result') || m['ok'] !== true) {
     const general = tooLarge(m, BRIDGE_MESSAGE_MAX_BYTES);
     if (general !== null) return { ok: false, reason: general.reason };
   }
@@ -432,6 +475,16 @@ export function validateBridgePreviewToEditor(value: unknown): Verdict {
       if (playDiagnosticsBytes(m['result'] ?? null) > GAME_OBSERVATION_MAX_BYTES) return { ok: false, reason: `result exceeds the ${GAME_OBSERVATION_MAX_BYTES}-byte bound`, path: '/result' };
       return { ok: true };
     }
+    case 'tl.profile.result': {
+      const bad = rejectUnknown(m, ['v', 'type', 'playSessionId', 'relayId', 'ok', 'result', 'error']);
+      if (bad) return { ok: false, reason: bad.reason, path: bad.path };
+      if (!isPlaySessionId(m['playSessionId'])) return { ok: false, reason: 'playSessionId must be play- + 32 hex', path: '/playSessionId' };
+      if (!isRelayId(m['relayId'])) return { ok: false, reason: 'relayId must be relay- + 32 hex', path: '/relayId' };
+      if (typeof m['ok'] !== 'boolean') return { ok: false, reason: 'ok must be a boolean', path: '/ok' };
+      if (m['ok'] && !isPlainObject(m['result'])) return { ok: false, reason: 'result required when ok', path: '/result' };
+      if (JSON.stringify(m['result'] ?? null).length > BRIDGE_PROFILE_RESULT_MAX_BYTES) return { ok: false, reason: `result exceeds the ${BRIDGE_PROFILE_RESULT_MAX_BYTES}-byte bound`, path: '/result' };
+      return { ok: true };
+    }
     case 'tl.debug.result': {
       const bad = rejectUnknown(m, ['v', 'type', 'playSessionId', 'relayId', 'ok', 'result', 'error']);
       if (bad) return { ok: false, reason: bad.reason, path: bad.path };
@@ -461,6 +514,14 @@ export function validateBridgePreviewToEditor(value: unknown): Verdict {
       if (!isPlaySessionId(m['playSessionId'])) return { ok: false, reason: 'playSessionId must be play- + 32 hex', path: '/playSessionId' };
       const problem = playProblemProblem(m['code'], m['message']);
       if (problem !== null) return { ok: false, reason: problem };
+      return { ok: true };
+    }
+    case 'tl.voxels.streams': {
+      const bad = rejectUnknown(m, ['v', 'type', 'playSessionId', 'worlds']);
+      if (bad) return { ok: false, reason: bad.reason, path: bad.path };
+      if (!isPlaySessionId(m['playSessionId'])) return { ok: false, reason: 'playSessionId must be play- + 32 hex', path: '/playSessionId' };
+      const problem = bridgeVoxelStreamsProblem(m['worlds']);
+      if (problem !== null) return { ok: false, reason: problem, path: '/worlds' };
       return { ok: true };
     }
     case 'tl.pong': {

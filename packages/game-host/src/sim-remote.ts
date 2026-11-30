@@ -28,7 +28,7 @@
  * worker computes one frame per drawn frame. With `driver: 'manual'` (Node,
  * tests) `tick(now)` resolves once the frame is applied and `onFrame` ran.
  */
-import { debugCallRefusal, ENGINE_DEBUG_COMMANDS, FramePacer, frameRateCapOf, projectFrameRateCap, validateAssetAnswers, validateDebugCommandCall, validateSaveEvents, type AssetHandleAnswer, type SaveEvent, type TerrainLayerData, type TerrainSimData } from '@thirdlight/runtime';
+import { debugCallRefusal, ENGINE_DEBUG_COMMANDS, FramePacer, frameRateCapOf, projectFrameRateCap, validateAssetAnswers, validateDebugCommandCall, validateSaveEvents, type AssetHandleAnswer, type SaveEvent, type SplineSimData } from '@thirdlight/runtime';
 import { cameraBlendOf, engineStatsOf, fixedStepHzOf, interpolateCameraPose, uiViewOf, validateDialogueInput, validateUiEvent, type DialogueInputRecord } from '@thirdlight/runtime';
 import type {
   UiEventRecord,
@@ -54,15 +54,7 @@ import { CAMERA_POSE_FLOATS, type FrameState, type MainToWorker, type SceneEntit
 import type { RelayPage, SimAccess } from './sim-access';
 import type { UiHitTarget } from './ui-hit';
 import type { RunDigests, RunNow } from './run-probe';
-
-/**
- * Terrain layer bytes handed to the simulation's worker a turn (about a
- * millisecond of copying on the page), and the turns' spacing (a frame):
- * tiles' heights go at once for their colliders, their larger layer weights
- * and paint follow without holding a frame.
- */
-const TERRAIN_LAYER_HANDOVER_BYTES = 4 * 1024 * 1024;
-const LAYER_HANDOVER_FRAME_MS = 16;
+import { pageProfile } from './page-profile';
 
 export interface RemoteSimulationOptions {
   readonly worker: SimWorkerHandle;
@@ -131,6 +123,26 @@ const NO_DEBUG_STATE: DebugCommandState = Object.freeze({ registered: ENGINE_DEB
 
 function rtError(code: string, message: string, extra: Partial<RuntimeError> = {}): RuntimeError {
   return { code, message, ...extra } as RuntimeError;
+}
+
+/** A camera step pose read from a frame's pose array. */
+interface CameraPoseScratch {
+  position: number[];
+  rotation: number[];
+  fovY: number;
+  near: number;
+  far: number;
+  letterbox: number;
+}
+
+/** Fills `out` from the frame's pose array at `o`. */
+function camPose(out: CameraPoseScratch, pose: readonly number[], o: number): void {
+  for (let k = 0; k < 3; k += 1) out.position[k] = pose[o + k]!;
+  for (let k = 0; k < 4; k += 1) out.rotation[k] = pose[o + 3 + k]!;
+  out.fovY = pose[o + 7]!;
+  out.near = pose[o + 8]!;
+  out.far = pose[o + 9]!;
+  out.letterbox = pose[o + 10]!;
 }
 
 /** Start the worker's simulation; resolves with the mirror once the worker has composed it. */
@@ -210,23 +222,6 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
     if (!disposed || m.t === 'dispose') worker.post(m, transfer);
   };
   const command = (c: SimCommand): void => post({ t: 'cmd', command: c });
-  /** Terrain tiles' layer weights and paint waiting to be handed to the worker, and the timer sending them. */
-  const layerQueue: TerrainLayerData[] = [];
-  let layerTimer: ReturnType<typeof setTimeout> | null = null;
-  const sendLayers = (): void => {
-    layerTimer = null;
-    if (disposed) return;
-    const batch: TerrainLayerData[] = [];
-    let bytes = 0;
-    // At least one array a turn, however large (a 1,025² tile's paint is 9.5 MB: about 2 ms to copy).
-    while (layerQueue.length > 0 && (batch.length === 0 || bytes + layerQueue[0]!.bytes.byteLength <= TERRAIN_LAYER_HANDOVER_BYTES)) {
-      const d = layerQueue.shift()!;
-      batch.push(d);
-      bytes += d.bytes.byteLength;
-    }
-    command({ op: 'terrainTiles', tiles: batch });
-    if (layerQueue.length > 0) layerTimer = setTimeout(sendLayers, LAYER_HANDOVER_FRAME_MS);
-  };
   const ask = (q: SimQuery): Promise<unknown> => {
     if (disposed) return Promise.resolve(null);
     const id = (queryId += 1);
@@ -313,6 +308,8 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
     if (typeof m !== 'object' || m === null) return;
     switch (m.t) {
       case 'frame': {
+        // The worker's profiler frames are taken in as they arrive (a later read lines them up by time and tick).
+        pageProfile.simFrames(m.profile, m.queues, m.resident);
         if (relayFinished !== null && relayFinished.seq === null) relayFinished.seq = m.state.seq;
         const f = inFlight;
         const answers = f !== null && f.seq === m.state.seq;
@@ -439,16 +436,8 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
   const scale: number[] = [1, 1, 1];
   const readAt = (i: number): void => mirror.readRow(i, position, rotation, scale);
   /** The camera's two step poses (scratch, filled from the frame's pose array). */
-  const camA = { position: [0, 0, 0], rotation: [0, 0, 0, 1], fovY: 60, near: 0.1, far: 100, letterbox: 0 };
-  const camB = { position: [0, 0, 0], rotation: [0, 0, 0, 1], fovY: 60, near: 0.1, far: 100, letterbox: 0 };
-  const camPose = (out: typeof camA, pose: readonly number[], o: number): void => {
-    for (let k = 0; k < 3; k += 1) out.position[k] = pose[o + k]!;
-    for (let k = 0; k < 4; k += 1) out.rotation[k] = pose[o + 3 + k]!;
-    out.fovY = pose[o + 7]!;
-    out.near = pose[o + 8]!;
-    out.far = pose[o + 9]!;
-    out.letterbox = pose[o + 10]!;
-  };
+  const camA: CameraPoseScratch = { position: [0, 0, 0], rotation: [0, 0, 0, 1], fovY: 60, near: 0.1, far: 100, letterbox: 0 };
+  const camB: CameraPoseScratch = { position: [0, 0, 0], rotation: [0, 0, 0, 1], fovY: 60, near: 0.1, far: 100, letterbox: 0 };
   const gone = (): boolean => disposed || mirror.state === 'disposed';
   const NO_LOADING: import('@thirdlight/runtime').SceneLoadingView = Object.freeze({ loading: Object.freeze([]), transition: null, swap: null });
   const emptySet: SceneSetView = Object.freeze({ revision: 0, batches: Object.freeze([]), status: Object.freeze({}), spawned: Object.freeze([]) }) as unknown as SceneSetView;
@@ -503,8 +492,6 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
     inactiveEntities: () => mirror.inactive,
     lightOverrides: () => mirror.lights,
     materialSwaps: () => mirror.swapEntities,
-    blockMaterialSwaps: () => mirror.swapBlocks,
-    blockCutaways: () => mirror.cutaway,
     // The look overrides (ctx.look).
     entityLooks: () => mirror.looks,
     animatorPoses: (): ReadonlyMap<string, AnimatorPose> => mirror.poses,
@@ -522,12 +509,6 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
       const out = mirror.decals;
       mirror.decals = [];
       return out as ReturnType<NonNullable<Runtime['takeDecalRequests']>>;
-    },
-    // The block-layer chunks the worker changed, in arrival order per chunk.
-    takeGridChanges: () => {
-      const out = [...mirror.grid.values()];
-      mirror.grid.clear();
-      return out;
     },
     // The worker's environment blend (interpolated there with the frame's alpha).
     readEnvironmentBlend: () => (gone() ? null : mirror.env),
@@ -639,27 +620,20 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
       command({ op: 'setUiView', width, height, pixelRatio });
       return true;
     },
-    // The frame-rate cap: paced here, held for scripts by the worker's runtime (a change on the page goes there too).
+    // The frame-rate cap: paced here, held for scripts by the worker's runtime (a change goes there; a level's cap only paces).
     frameRateCap: () => pacer.frameRateCap,
-    setFrameRateCap: (fps: unknown): boolean => {
+    setFrameRateCap: (fps: unknown, source?: 'game' | 'level'): boolean => {
       const cap = frameRateCapOf(fps);
-      if (gone() || cap === undefined) return false;
+      if (gone() || cap === undefined || source === 'level') return !gone() && cap !== undefined && pacer.setLevelCap(cap);
       pacer.setCap(cap);
       command({ op: 'setFrameRateCap', fps: cap });
       return true;
     },
     pinFrameRateCap: (fps: unknown): boolean => !gone() && pacer.pinCap(fps),
-    // Only what the simulation reads (heights, holes; a scatter blob's copies; what a spline made; tiles let go of), copied: the page keeps its tiles for drawing.
-    // A tile's layer weights and paint (four to nine times its heights' bytes) follow within a byte budget a frame.
-    addTerrainTiles: (tiles: readonly TerrainSimData[]): void => {
-      if (gone() || tiles.length === 0) return;
-      command({ op: 'terrainTiles', tiles: tiles.map((t) => ('dropped' in t || 'layer' in t ? t : 'scatter' in t ? { digest: t.digest, scatter: t.scatter } : 'spline' in t ? { digest: t.digest, spline: t.spline } : { digest: t.digest, samples: t.samples, heights: t.heights, holes: t.holes })) });
-      for (const t of tiles) {
-        if ('dropped' in t || 'layer' in t || 'scatter' in t || 'spline' in t) continue;
-        if (t.weights !== null && t.weights !== undefined) layerQueue.push({ digest: t.digest, layer: 'weights', bytes: t.weights });
-        if (t.paint !== null && t.paint !== undefined) layerQueue.push({ digest: t.digest, layer: 'paint', bytes: t.paint });
-      }
-      if (layerQueue.length > 0 && layerTimer === null) layerTimer = setTimeout(sendLayers, LAYER_HANDOVER_FRAME_MS);
+    // The splines' made data, copied to the worker (the page keeps its own for drawing).
+    addSplineData: (items: readonly SplineSimData[]): void => {
+      if (gone() || items.length === 0) return;
+      command({ op: 'splineData', items });
     },
     framePacing: () => pacer.stats(),
     setStats: (stats: unknown): boolean => {

@@ -28,8 +28,10 @@ import type { AddedCharacter3D, BodyPlaneChange, CharacterClearanceResult3D, Cha
 import { inPlane, isPlane, lockBody, onPlane, planePose } from './plane3d';
 import { capsuleLowAlong, holds, markOneWay, OneWaySweeps, upOf, type OneWayShape } from './oneway3d';
 import { createStepUp } from './step-up3d';
+import { estimateStaticBodyBytes3D } from './memory3d';
 import { groundContacts3D, type InternalEdgeWorld } from './internal-edges3d';
 import { offWallSweep, settleDrop, skinLift, sweepFrom, type SettleWorld } from './settle3d';
+import { castBall } from './sweep3d';
 import { moversNear, restoreMovers, stillMovers, type StilledBody } from './kinematic-still3d';
 import { CLEARANCE_PENETRATION_EPS, CLEARANCE_RAY_EPS, CLEARANCE_SUPPORT_PROBE, FIXED_HZ_CHOICES, FOOTPRINT_BALL, GROUND_NORMAL_TOLERANCE, MAX_DROP_THROUGH_STEPS, MAX_SHAPE_VALUE } from './constants';
 
@@ -103,6 +105,7 @@ export interface RapierPhysicsPort3D extends PhysicsPort3D {
   /** Let a character (absent id: the first) pass every one-way collider for the next `steps` steps (at most `MAX_DROP_THROUGH_STEPS`). */
   dropThrough(steps: number, characterId?: string): void;
   diagnostics(): Rapier3DDiagnostics;
+  staticBodyBytes(shape: ColliderShape3D): number;
 }
 
 export type Physics3DInitResult =
@@ -403,6 +406,20 @@ export function physicsMemoryBytes3D(): number | null {
   return wasmMemory !== null ? wasmMemory.buffer.byteLength : null;
 }
 
+/** The engine's init while one runs: ports created at once share it (two inits at once instantiate the module twice, and the first port's objects then belong to a replaced instance). */
+let initRunning: Promise<void> | null = null;
+
+function sharedInit(): Promise<void> {
+  if (initRunning === null) {
+    const unwatch = watchInstantiate();
+    initRunning = RAPIER.init().finally(() => {
+      unwatch();
+      initRunning = null;
+    });
+  }
+  return initRunning;
+}
+
 function awaitInit(signal?: AbortSignal): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     if (signal?.aborted) {
@@ -416,17 +433,14 @@ function awaitInit(signal?: AbortSignal): Promise<void> {
       reject(CANCELLED);
     };
     signal?.addEventListener('abort', onAbort, { once: true });
-    const unwatch = watchInstantiate();
-    RAPIER.init().then(
+    sharedInit().then(
       () => {
-        unwatch();
         if (settled) return;
         settled = true;
         signal?.removeEventListener('abort', onAbort);
         resolve();
       },
       (error: unknown) => {
-        unwatch();
         if (settled) return;
         settled = true;
         signal?.removeEventListener('abort', onAbort);
@@ -1009,13 +1023,14 @@ function sphereHit(world: RAPIER.World, infoByHandle: Map<number, Collider3DInfo
   const len = Math.hypot(direction.x, direction.y, direction.z);
   if (!(len > 0) || !finite(maxDistance) || maxDistance <= 0 || !finite(radius) || radius <= 0 || !isVec3(origin)) return null;
   const u = { x: direction.x / len, y: direction.y / len, z: direction.z / len };
-  const hit = world.castShape({ x: origin.x, y: origin.y, z: origin.z }, IDENTITY_Q, u, new RAPIER.Ball(Math.min(radius, 500)), 0, Math.min(maxDistance, 10000), false, undefined, groups, exclude, undefined, predicate);
+  // Heightfields are met a cell at a time (sweep3d.ts: Rapier's heightfield cast lands late across several cells).
+  const hit = castBall(world, { x: origin.x, y: origin.y, z: origin.z }, u, Math.min(radius, 500), Math.min(maxDistance, 10000), groups, exclude, predicate);
   if (hit === null) return null;
   const entityId = infoByHandle.get(hit.collider.handle)?.entityId;
-  return entityId === undefined ? null : { entityId, distance: hit.time_of_impact };
+  return entityId === undefined ? null : { entityId, distance: hit.distance };
 }
 
-function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, further: Map<string, CharacterBody3D>, config: PhysicsInitConfig3D, staticSpecs: Map<string, StaticColliderSpec3D>, bodies: Map<string, RAPIER.RigidBody>, infoByHandle: Map<number, Collider3DInfo>, bits: LayerBits, collidersOf: Map<string, RAPIER.Collider[]>): RapierPhysicsPort3D {
+function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, further: Map<string, CharacterBody3D>, config: PhysicsInitConfig3D, staticSpecs: Map<string, StaticColliderSpec3D>, bodies: Map<string, RAPIER.RigidBody>, infoByHandle: Map<number, Collider3DInfo>, bits: LayerBits, collidersOf: Map<string, RAPIER.Collider[]>): Omit<RapierPhysicsPort3D, 'staticBodyBytes'> {
   /** The world (`restartWorld` replaces it). */
   let world = initialWorld;
   /**
@@ -1711,7 +1726,9 @@ export async function createPhysicsPort3D(config: PhysicsInitConfig3D, signal?: 
     // One pipeline update so the first sweep and any ray see every collider (no dynamic bodies: nothing moves).
     world.step();
     // The adapter keeps the config without its statics: the specs it keeps are its own (arrays the world holds dropped).
-    return { ok: true, port: createAdapter(world, primary, further, { ...config, statics: [] }, staticSpecs, bodies, infoByHandle, bits, collidersOf) };
+    const adapter = createAdapter(world, primary, further, { ...config, statics: [] }, staticSpecs, bodies, infoByHandle, bits, collidersOf);
+    // What a static body costs the heap is a property of the engine, not of this world.
+    return { ok: true, port: Object.assign(adapter, { staticBodyBytes: estimateStaticBodyBytes3D }) };
   } catch (error) {
     world?.free();
     return { ok: false, error: { code: 'physics_init_failed', reason: 'wasm_unavailable', message: `Rapier 3D world construction failed: ${error instanceof Error ? error.message : String(error)}` } };

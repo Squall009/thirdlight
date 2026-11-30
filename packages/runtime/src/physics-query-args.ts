@@ -4,7 +4,6 @@
  * budget. A bad argument is a script error naming what it should be.
  */
 import type { PhysicsQuat } from './ports';
-import { SCATTER_ADDRESS_TAG } from './scatter-copies';
 
 /**
  * At most this many physics queries (rays, overlaps, picks; 2D and 3D) a
@@ -48,19 +47,6 @@ export function queryPositive(v: unknown, what: string): number {
   return v;
 }
 
-/**
- * The entity a physics collider belongs to — a block layer's
- * chunk collider (`<layer>#blocks:<chunk>:<piece>`) is its layer, a
- * terrain's tile collider (`<terrain>#terrain:<tile>:<piece>`) its terrain.
- */
-export function colliderEntityOf(colliderId: string): string {
-  const i = colliderId.indexOf('#blocks:');
-  if (i > 0) return colliderId.slice(0, i);
-  const t = colliderId.indexOf('#terrain:');
-  if (t > 0) return colliderId.slice(0, t);
-  const s = colliderId.indexOf(SCATTER_ADDRESS_TAG);
-  return s > 0 ? colliderId.slice(0, s) : colliderId;
-}
 
 /** A query's reach (absent: `fallback`; at most 10 km). */
 export function queryDistance(v: unknown, fallback: number, what: string): number {

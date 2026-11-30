@@ -1,7 +1,7 @@
 # Occlusion culling
 
 Occlusion culling leaves out of the view what something solid in front of
-it hides: the houses behind a wall, the scatter behind a hill, the props in
+it hides: the houses behind a wall, the plants behind a hill, the props in
 a room the camera cannot see into. The picture stays the same; the GPU has
 less to draw. It needs WebGPU: on WebGL 2 everything in view is drawn. Shadows, the surface cache's traced light, the probes and the
 cached static shadow always see everything, so a hidden object's shadow
@@ -10,11 +10,9 @@ still falls where you can see it.
 ## When it pays
 
 It pays where much is drawn and much of it is hidden: a street between
-buildings at eye height, a valley with a hill in front of dense scatter or
+buildings at eye height, a valley with a hill in front of dense plants or
 ground cover, a town seen through gaps. It saves little in an open view
-(nothing is hidden), in small scenes, and in interiors whose rooms already
-cull through their portals ([Rooms drive culling and lighting](architecture.md#rooms-drive-culling-and-lighting)):
-what the rooms hide is never tested again.
+(nothing is hidden) and in small scenes.
 
 What is tested is worth it by size: a draw needs at least
 [`OCCLUSION_MIN_TRIANGLES`](../reference/limits-runtime.md#limit-occlusion-min-triangles)
@@ -29,11 +27,13 @@ how far the wind bends it now.
 
 For a game:
 
-- **Walls, terrain, block layers and generated architecture** hide by
-  themselves and are drawn first. Solid buildings and hills between areas
-  are where culling pays most.
-- **Instance sets** (scatter, ground cover, kit copies) are culled copy by
-  copy on WebGPU: dense foliage behind a hill is the biggest saving.
+- **A voxel world's ground and walls, and solid models** hide by
+  themselves. Solid buildings and hills between areas are where culling
+  pays most.
+- **Instance sets** (ground cover, large plants, kit copies) are culled copy by
+  copy on WebGPU: dense foliage behind a hill is the biggest saving. So are
+  a [voxel world's](voxel/index.md) kit pieces (rails, frames, eaves)
+  behind its walls.
 - **Thin or see-through things** (a hedge, a fence, a lattice, glass) hide
   nothing unless they have an `_OCC` stand-in (below). Give one to large
   ones that stand between areas; small ones are not worth it.
@@ -41,7 +41,7 @@ For a game:
 ## The setting
 
 **Project Settings → Quality → Rendering → Occlusion culling**
-([`occlusion_culling`](../reference/content-blocks-settings.md#content-settings):
+([`occlusion_culling`](../reference/content-blocks-save-schema.md#content-settings):
 0 off, 1 auto, 2 on). A project that does not set it uses **auto**, which
 for now culls nothing: in the scenes measured so far the
 culling cost an open view more than it saved (the frame drawn in two passes

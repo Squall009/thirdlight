@@ -1,9 +1,9 @@
 import { type IncomingMessage, type ServerResponse } from 'node:http';
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
-import { EXPORT_BOOTSTRAP, EXPORT_ENGINE_DIR, exportProject, type ClosureTextureSlots, type ExportFs } from '@thirdlight/exporter';
+import { EXPORT_BOOTSTRAP, EXPORT_ENGINE_DIR, exportProject, type ClosureTextureSlots, type ExportFs, type ExportVoxelWorlds } from '@thirdlight/exporter';
 import { loadTemplate, resolveTemplateModules, type TemplateSource } from './templates';
-import { loadPackDir, type PackInstaller } from './packs';
+import { loadPackDir, type PackInstaller, type PackVoxelRunner } from './packs';
 import { engineIdentity } from './engine';
 import { installSkill } from './skill-install.mjs';
 import { parseAdminNoArgsBody, parseAdminCreateProjectRequest, parseStrictJsonBytes, sessionError, statusFor, type SessionError } from '@thirdlight/protocol';
@@ -31,15 +31,21 @@ export interface AdminRoutesContext {
   readonly textureSlots?: ClosureTextureSlots;
   /** Adds engine packs and a template's setup to a new project. */
   readonly packs?: PackInstaller;
+  /** A template setup's voxel world ops, run on the project's undo line; `forget` starts that line afresh after the setup. */
+  readonly setupVoxels?: { readonly run: PackVoxelRunner; readonly forget: (projectId: string) => void };
   /** Accept or discard a pending external edit (the one path, shared with the project route). */
   readonly resolveExternal: ReturnType<typeof createExternalEdits>['resolve'];
+  /** A project was released, taken over or unregistered: what this process holds open of it must be read again on next use. */
+  readonly onProjectClosed?: (projectId: string) => void;
+  /** The project's voxel worlds (an export ships the ones its scenes name). */
+  readonly voxelWorlds?: ExportVoxelWorlds;
 }
 
 /** A game folder's entries before a project was made in it ('absent': there was no folder; 'unknown': it could not be read). */
 type FolderBefore = ReadonlySet<string> | 'absent' | 'unknown';
 
 export function makeAdminRoutes(ctx: AdminRoutesContext) {
-  const { config, behaviorCompiler, service, sendJson, sendError, requireAuth, readBody, workspaceError, recordProblem, ensureImported, textureSlots, packs, resolveExternal } = ctx;
+  const { config, behaviorCompiler, service, sendJson, sendError, requireAuth, readBody, workspaceError, recordProblem, ensureImported, textureSlots, packs, setupVoxels, resolveExternal, onProjectClosed, voxelWorlds } = ctx;
 
   /**
    * A project just made from a template gets the template's packs, then its
@@ -58,10 +64,11 @@ export function makeAdminRoutes(ctx: AdminRoutesContext) {
     if (source.setupDir !== undefined) {
       const loaded = loadPackDir(source.setupDir, templateId);
       if (!loaded.ok) return loaded.message;
-      const r = await packs.install(projectId, loaded.pack, loaded.files, origin);
+      const r = await packs.install(projectId, loaded.pack, loaded.files, origin, setupVoxels?.run);
       if (!r.ok) return r.message;
     }
     service.forgetHistory(projectId);
+    setupVoxels?.forget(projectId);
     return null;
   };
 
@@ -80,6 +87,7 @@ export function makeAdminRoutes(ctx: AdminRoutesContext) {
     if (folder === null) {
       const released = service.releaseWorkspace(projectId);
       if (!released.ok) return released.error.message ?? released.error.code;
+      onProjectClosed?.(projectId);
       try {
         rmSync(join(config.dataRoot, 'projects', projectId), { recursive: true, force: true });
       } catch (e) {
@@ -89,6 +97,7 @@ export function makeAdminRoutes(ctx: AdminRoutesContext) {
     }
     const gone = service.unregisterProject(projectId);
     if (!gone.ok) return gone.error.message ?? gone.error.code;
+    onProjectClosed?.(projectId);
     try {
       if (folder === 'absent') rmSync(gone.folder, { recursive: true, force: true });
       else {
@@ -245,6 +254,7 @@ export function makeAdminRoutes(ctx: AdminRoutesContext) {
       sendError(res, workspaceError(result.error), statusFor(result.error.cls));
       return;
     }
+    onProjectClosed?.(projectId);
     sendJson(res, 200, { ok: true, projectId, folder: result.folder });
   };
 
@@ -290,6 +300,8 @@ export function makeAdminRoutes(ctx: AdminRoutesContext) {
         break;
     }
     if (result.ok) {
+      // Another owner may change the project's files after a release, and may have before a takeover.
+      if (op === 'release' || op === 'takeover') onProjectClosed?.(projectId);
       sendJson(res, 200, result);
       return;
     }
@@ -391,6 +403,7 @@ export function makeAdminRoutes(ctx: AdminRoutesContext) {
       ...(textureSlots !== undefined ? { textureSlots } : {}),
       // Block-layer cells ship as gzip-compressed chunk data.
       gzip: nodeGzip,
+      ...(voxelWorlds !== undefined ? { voxelWorlds } : {}),
       threePackageJson: join(engineRoot, 'node_modules/three/package.json'),
       typescriptPackageJson: join(engineRoot, 'node_modules/typescript/package.json'),
       lockfile: join(engineRoot, 'package-lock.json'),

@@ -19,6 +19,7 @@
  *
  * Browser-only (React).
  */
+import { newMaterialId } from '@thirdlight/project-model/voxel-materials';
 import { useEffect, useState, type DragEvent, type JSX } from 'react';
 import type { MaterialDef, MaterialParameterValue, MaterialParamType, MaterialParamValue, MaterialShader, MaterialValue } from '@thirdlight/project-model';
 import { MATERIAL_SHADER_LABELS } from '@thirdlight/project-model/material-reads';
@@ -34,6 +35,7 @@ import { defaultTrimSheet } from '@thirdlight/project-model/trim-sheet';
 import { TrimSheetTable, type TrimCheck } from './TrimSheetTable';
 import { DecalCellPicker } from './DecalCellPicker';
 import { OpenItemButton } from '../catalog/item-opener';
+import { MaterialVoxelSection } from './MaterialVoxelSection';
 
 /** The DataTransfer type a dragged material carries (dropped onto an object in the Scene view). */
 export const MATERIAL_DRAG_TYPE = 'application/x-thirdlight-material';
@@ -55,13 +57,7 @@ const SLOT_LABEL: Record<string, string> = {
   macroNormalMap: 'macro normal (UV1)',
 };
 
-/** A free material id from a name (`mat-<name>`, numbered when taken). */
-export function newMaterialId(existing: readonly MaterialDef[], name: string): string {
-  const base = `mat-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50) || 'material'}`;
-  let id = base;
-  for (let n = 2; existing.some((m) => m.materialId === id); n += 1) id = `${base}-${n}`;
-  return id;
-}
+export { newMaterialId };
 
 /** Every material as it draws (instances resolved against their parents). */
 function resolvedMaterials(list: readonly MaterialDef[]): MaterialDef[] {
@@ -106,6 +102,7 @@ export function MaterialItemInspector(p: { materialId: string; materials: readon
           <button className="tl-btn tl-btn--small" onClick={() => p.onOpen(selected.materialId)}>
             Open graph
           </button>
+          <MaterialVoxelSection material={selected} resolved={resolved.find((r) => r.materialId === selected.materialId) ?? selected} parent={null} materials={p.materials} onSave={p.onSave} />
           <button className="tl-btn tl-btn--small tl-btn--danger" onClick={() => p.onDelete(selected.materialId)} title="Delete (refused while an object or an asset uses it)">
             delete material
           </button>
@@ -235,6 +232,7 @@ function MaterialInspector(props: { material: MaterialDef; materials: readonly M
         </label>
       ))}
       {m.shader === 'trim' && <TrimSheetTable material={m} onSave={props.onSave} {...(props.onCheckTrim !== undefined ? { onCheck: props.onCheckTrim } : {})} />}
+      {m.shader !== 'decal' && <MaterialVoxelSection material={m} resolved={m} parent={null} materials={props.materials} onSave={props.onSave} />}
       <button className="tl-btn tl-btn--small tl-btn--danger" onClick={() => props.onDelete(m.materialId)} title="Delete (refused while an object or an asset uses it)">
         delete material
       </button>
@@ -354,6 +352,7 @@ function InstanceInspector(props: { instance: MaterialDef; materials: readonly M
           ))}
         </>
       )}
+      {parent !== null && parent.shader !== 'decal' && <MaterialVoxelSection material={m} resolved={resolved.find((r) => r.materialId === m.materialId) ?? m} parent={parent} materials={props.materials} onSave={props.onSave} />}
       <button className="tl-btn tl-btn--small tl-btn--danger" onClick={() => props.onDelete(m.materialId)} title="Delete (refused while an object, an asset or another instance uses it)">
         delete material
       </button>

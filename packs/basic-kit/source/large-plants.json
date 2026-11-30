@@ -1,0 +1,142 @@
+{
+ "name": "Basic Kit large plants",
+ "seed": 11,
+ "models": {
+  "basic-tree": {
+   "file": "basic-tree.glb",
+   "bytes": 192056,
+   "digest": "084bcafc8f9c7a1151808eebd1d605899a7de6c6fda2285a9631a135d5285bcb",
+   "triangles": [
+    718,
+    318,
+    120
+   ],
+   "budget": [
+    900,
+    360,
+    120
+   ],
+   "collisionTriangles": 28,
+   "halfExtentAndHeight": [
+    1.843,
+    1.924,
+    5.126
+   ],
+   "materials": [
+    "bark",
+    "leaves"
+   ],
+   "collision": "basic-tree_COL"
+  },
+  "basic-bush": {
+   "file": "basic-bush.glb",
+   "bytes": 91148,
+   "digest": "8acec2c1815d52a718b10b39c545d4ed75f4dc717d30d78cc20eadf45e19168c",
+   "triangles": [
+    324,
+    132,
+    44
+   ],
+   "budget": [
+    360,
+    140,
+    48
+   ],
+   "collisionTriangles": 20,
+   "halfExtentAndHeight": [
+    0.753,
+    0.659,
+    1.028
+   ],
+   "materials": [
+    "bark",
+    "leaves"
+   ],
+   "collision": "basic-bush_COL"
+  },
+  "basic-rock": {
+   "file": "basic-rock.glb",
+   "bytes": 46516,
+   "digest": "b8af8e4217299868233dc990d53fa5230217e55b5670476cae75769bb7bb61ed",
+   "triangles": [
+    312,
+    116,
+    38
+   ],
+   "budget": [
+    320,
+    120,
+    40
+   ],
+   "collisionTriangles": 48,
+   "halfExtentAndHeight": [
+    0.839,
+    0.619,
+    0.623
+   ],
+   "materials": [
+    "rock"
+   ],
+   "collision": "basic-rock_COL"
+  }
+ },
+ "textures": {
+  "plants_albedo": {
+   "file": "plants_albedo.png",
+   "size": [
+    256,
+    256
+   ],
+   "bytes": 42424,
+   "digest": "68b78b32f0582048d5adf58f0dcb4bfc6fff27077e7d78c1e716776bc128d897",
+   "ktx2": {
+    "file": "textures/basic-plants-albedo.ktx2",
+    "bytes": 9879,
+    "encoding": "ETC1S, sRGB, mipmapped"
+   }
+  },
+  "plants_normal": {
+   "file": "plants_normal.png",
+   "size": [
+    256,
+    256
+   ],
+   "bytes": 2157,
+   "digest": "6c1c501bf24921502f54abfb3aa7a7d9ce4d92366a329c472dc4f7e25f6a08f6",
+   "ktx2": {
+    "file": "textures/basic-plants-normal.ktx2",
+    "bytes": 1522,
+    "encoding": "UASTC, RDO + zstd, mipmapped, normal map"
+   }
+  },
+  "rock_albedo": {
+   "file": "rock_albedo.png",
+   "size": [
+    512,
+    512
+   ],
+   "bytes": 164201,
+   "digest": "deb406aae77c71dbf30f59aba9d3a18d5f387b153215f98ac8a1eedacf048ae5",
+   "ktx2": {
+    "file": "textures/basic-rock-albedo.ktx2",
+    "bytes": 28124,
+    "encoding": "ETC1S, sRGB, mipmapped"
+   }
+  },
+  "rock_normal": {
+   "file": "rock_normal.png",
+   "size": [
+    512,
+    512
+   ],
+   "bytes": 330444,
+   "digest": "86f35ac155a3e692b67453368d33185abebb06d12a8456fa8b08e94a9398dbff",
+   "ktx2": {
+    "file": "textures/basic-rock-normal.ktx2",
+    "bytes": 233889,
+    "encoding": "UASTC, RDO + zstd, mipmapped, normal map"
+   }
+  }
+ },
+ "normals": "rock: baked from a high-poly sculpt (tangent space, OpenGL +Y); bark: grooves in the plants' atlas; crowns: faceted, none"
+}

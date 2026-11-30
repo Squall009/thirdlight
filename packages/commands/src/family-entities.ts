@@ -7,7 +7,7 @@ import type { OpFamily } from './op-table-types';
 import { assembledView } from './prefab-copy-edit';
 import { applyMoveEntitiesScene, replaySceneMove } from './move-scene-ops';
 import { applyPasteEntities } from './paste-ops';
-import { withLayerData, withoutLayersOf } from './block-ops';
+import { withLayerData, withoutLayersOf } from './retired-block-ops';
 import { historyInvalid, type CommandError } from './errors';
 import { applyHeader, applyMove, finish, requireEntity } from './history-steps';
 import {

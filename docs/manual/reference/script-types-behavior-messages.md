@@ -507,314 +507,6 @@ export interface BehaviorDebug {
 }
 ```
 
-<a id="script-type-behavior-grid"></a>
-## `BehaviorGrid`
-
-```ts
-/**
- * `ctx.grid` — the block layers of the loaded scenes. Coordinates are cell
- * indices of a layer (x, y, z); a layer is named by its entity id. Writes
- * change cells, queries, rendering and (with a physics world) collision within the
- * same step; they are refused (`false`) when a value does not fit (unknown
- * block type or field, a rotation the block does not allow, outside the
- * layer's bounds, a larger block's footprint over other cells) or at the
- * engine limit of 4,096 writes per step.
- */
-export interface BehaviorGrid {
-  /**
-   * The block layers of the loaded scenes (their entity ids, in load order).
-   * @graphPure
-   * @graphNode Block layers
-   */
-  layers(): readonly string[];
-  /**
-   * The cell at [x, y, z] of a layer, or null when it is empty (or no such layer).
-   * @graphPure
-   * @graphNode Get cell
-   */
-  get(layer: string, x: number, y: number, z: number): GridCell | null;
-  /**
-   * Write a cell: a block and/or metadata overrides. False when refused.
-   * @graphNode Set cell
-   */
-  set(layer: string, x: number, y: number, z: number, cell: GridCellInput): boolean;
-  /**
-   * Empty a cell (its block and metadata). False when refused or already empty.
-   * @graphNode Clear cell
-   */
-  clear(layer: string, x: number, y: number, z: number): boolean;
-  /**
-   * The highest cell of a column holding a block (its y), or null.
-   * @graphPure
-   * @graphNode Column top
-   */
-  columnTop(layer: string, x: number, z: number): number | null;
-  /**
-   * The ground straight down from a world position: the top of the layer's blocks at or below it (sloped tops, ramps and half blocks included; inside the blocks: the top of the blocks there), with its height, normal, slope and whether it is walkable; null when the column holds no block.
-   * @graphPure
-   * @graphNode Surface below
-   */
-  surface(layer: string, position: readonly [number, number, number]): GridSurface | null;
-  /**
-   * The top surface of a column at its centre (cell x, z): the highest block's top, its height, normal, slope and whether it is walkable; null when the column holds no block.
-   * @graphPure
-   * @graphNode Column surface
-   */
-  columnSurface(layer: string, x: number, z: number): GridSurface | null;
-  /**
-   * The cell holding a world position (it may lie outside the layer's bounds), or null for no such layer.
-   * @graphPure
-   * @graphNode World to cell
-   */
-  worldToCell(layer: string, position: readonly [number, number, number]): GridVec3 | null;
-  /**
-   * The world position of a cell's centre, or null for no such layer.
-   * @graphPure
-   * @graphNode Cell to world
-   */
-  cellToWorld(layer: string, x: number, y: number, z: number): GridVec3 | null;
-  /**
-   * One effective metadata value of a cell (defaults included), or null for an unknown field or layer.
-   * @graphPure
-   * @graphNode Cell metadata
-   */
-  meta(layer: string, x: number, y: number, z: number, key: string): number | string | boolean | null;
-  /**
-   * Set one metadata value of a cell (null removes the override; an empty cell becomes a metadata-only cell). False when refused.
-   * @graphNode Set cell metadata
-   */
-  setMeta(layer: string, x: number, y: number, z: number, key: string, value: number | string | boolean | null): boolean;
-  /**
-   * The first block cell a ray enters (every layer, or one), with the face it entered through; null when none within maxDistance (default 100 m).
-   * @graphPure
-   * @graphNode Pick cell
-   * @graphDefault direction [0, -1, 0]
-   */
-  pick(origin: readonly [number, number, number], direction: readonly [number, number, number], maxDistance?: number, layer?: string): GridPick | null;
-  /**
-   * The cells next to [x, y, z] inside the layer's bounds: the 6 face neighbours, or all 26 with diagonal.
-   * @graphPure
-   * @graphNode Neighbour cells
-   */
-  neighbours(layer: string, x: number, y: number, z: number, diagonal?: boolean): readonly GridVec3[];
-  /**
-   * The places one step away from the place a cell names (the top it is, or the top a walker in that cell stands on): to the four neighbouring columns (eight with diagonal), within the step, drop and headroom limits, not across a wall or closed door; each with its cost (metres, times any cost field).
-   * @graphPure
-   * @graphNode Walk neighbours
-   * @graphType cell list
-   */
-  walkNeighbours(layer: string, cell: readonly number[], options?: GridWalkOptions): readonly GridWalkPlace[];
-  /**
-   * The cheapest walk between the places two cells name ([x, y, z] each), start and end included, each with the cost so far; null when there is none (or the search passes 65,536 places: `pathOutcome` tells which).
-   * @graphPure
-   * @graphNode Walk path
-   * @graphType from list
-   * @graphType to list
-   */
-  path(layer: string, from: readonly number[], to: readonly number[], options?: GridWalkOptions): readonly GridWalkPlace[] | null;
-  /**
-   * Why the last `path` call answered as it did: "found"; "none" (no walk joins the two places); "limit" (the search passed 65,536 places first: a path may still exist, e.g. ask for a nearer cell); "invalid" (a layer, cell or option that does not fit, or no place at a cell). Null before the first call.
-   * @graphPure
-   * @graphNode Walk path outcome
-   */
-  pathOutcome(): GridWalkPathOutcome | null;
-  /**
-   * The places reachable from the place a cell names within a cost (metres, times any cost field), cheapest first, the start included (at most 65,536).
-   * @graphPure
-   * @graphNode Walk reach
-   * @graphType from list
-   */
-  reachable(layer: string, from: readonly number[], maxCost: number, options?: GridWalkOptions): readonly GridWalkPlace[];
-  /**
-   * The region ids of a layer (each room drawn on it is one too: its outline's id, and "-s1", "-s2"… for its upper storeys).
-   * @graphPure
-   * @graphNode Regions
-   */
-  regions(layer: string): readonly string[];
-  /**
-   * The cells of a named region (at most 65,536), or null when the layer has no such region.
-   * @graphPure
-   * @graphNode Region cells
-   */
-  region(layer: string, regionId: string): readonly GridVec3[] | null;
-  /**
-   * Whether a cell lies in a named region.
-   * @graphPure
-   * @graphNode In region
-   */
-  inRegion(layer: string, regionId: string, x: number, y: number, z: number): boolean;
-  /**
-   * Swap the materials a block type wears in every layer (`{slot: materialId}`, a slot of its look or "*"; `null` puts a slot back to the type's own). It is part of the simulation at once; the cells show it once the material has loaded. False when refused (an unknown block type or a material this game does not ship).
-   * @graphNode skip a slot map is written by scripts and timelines
-   */
-  setTypeMaterials(blockId: string, materials: Readonly<Record<string, string | null>>): boolean;
-  /**
-   * The materials a block type wears now (its own mapping with the swaps over it), or null (an unknown type, or no project materials).
-   * @graphNode skip a slot map is read by scripts
-   */
-  typeMaterials(blockId: string): Readonly<Record<string, string>> | null;
-  /**
-   * Force a cut-away zone of a layer hidden (true) or shown (false) whatever the subject does, or give it back to the subject (null). A zone is a region the layer's cutaway lists, or "#<row>" for one of its height planes. Drawing only (it fades like any cut-away). False when refused (an unknown layer or zone).
-   * @graphNode Set cut-away
-   */
-  setCutaway(layer: string, zone: string, cut: boolean | null): boolean;
-  /**
-   * The object whose position decides the layers' cut-aways (what is cut while it stands under or inside it), or null for the camera's target (the default). False when the id is not a string.
-   * @graphNode Set cut-away subject
-   * @graphLabel targetId target
-   */
-  setCutawaySubject(targetId: string | null): boolean;
-  /**
-   * A world point [x, y, z] that decides the layers' cut-aways in place of an object. False when it is not three finite numbers.
-   * @graphNode Set cut-away point
-   */
-  setCutawayPoint(point: readonly number[]): boolean;
-  /**
-   * Show a kit over a layer (no region) or one of its regions: its block types are drawn, collide and spawn as each type's swap under the kit, without changing the cells (a dungeon burnt in place). Null shows no kit there (the authored one included); the layer re-meshes in the background, the old look drawn until the new is ready. False when refused (an unknown layer, kit or region). Saved with the grid.
-   */
-  setKit(layer: string, kit: string | null, region?: string): boolean;
-  /**
-   * The kit a layer (no region) or one of its regions shows now (null: none).
-   * @graphPure
-   */
-  kit(layer: string, region?: string): string | null;
-  /**
-   * Restyle generated architecture: every outline styled by preset `from` is made by preset `to` instead (its style, values and trim sheet), in every loaded and later loaded scene, without touching the outlines; null puts `from` back. The page makes the changed chunks in the background, the old ones drawn until the new are in, and the colliders follow. False when refused (not preset ids, `to` not a preset of the game). Saved with the grid.
-   * @graphNode Set architecture preset
-   */
-  setArchitecturePreset(from: string, to: string | null): boolean;
-  /**
-   * The preset shown in place of `from` now (null: `from` itself).
-   * @graphPure
-   * @graphNode Architecture preset
-   */
-  architecturePreset(from: string): string | null;
-  /**
-   * The doors of the loaded buildings whose interiors are scenes of their own, from each side that is loaded: the door's place, where one arriving through it stands and the way out there (degrees, as `character_place`'s facing), and the same of the other side with its scene. Using a door is the game's: e.g. `ctx.scenes.load(link.to.scene, { unload: [link.scene] })`, then placing its player at `link.to.spawn` once that scene is loaded.
-   * @graphPure
-   * @graphNode skip a list of objects; scripts walk it, graphs use Door link near
-   */
-  doorLinks(): readonly GridDoorLink[];
-  /**
-   * The linked door nearest a world point within `reach` metres (absent: 2) on the ground, or null.
-   * @graphPure
-   * @graphNode Door link near
-   * @graphDefault reach 2
-   */
-  doorLink(point: readonly number[], reach?: number): GridDoorLink | null;
-  /**
-   * The edge piece on a side of a cell (a wall, door or fence between it and its neighbour), or null when none stands there.
-   * @graphPure
-   * @graphNode Get edge
-   */
-  edge(layer: string, x: number, y: number, z: number, side: '-x' | '+x' | '-z' | '+z'): GridEdge | null;
-  /**
-   * Whether an edge piece blocks moving from a cell across one of its sides (a wall or a closed door does; an open door, a non-blocking piece or no piece does not). Where no piece stands, a room's wall drawn on the layer blocks (its doorways and windows do not).
-   * @graphPure
-   * @graphNode Edge blocked
-   */
-  blocked(layer: string, x: number, y: number, z: number, side: '-x' | '+x' | '-z' | '+z'): boolean;
-  /**
-   * Put an edge piece on a side of a cell. False when refused (not an edge block type, outside the bounds, a rotation other than 0 or 180).
-   * @graphNode Set edge
-   */
-  setEdge(layer: string, x: number, y: number, z: number, side: '-x' | '+x' | '-z' | '+z', edge: GridEdgeInput): boolean;
-  /**
-   * Remove the edge piece on a side of a cell. False when refused or none stands there.
-   * @graphNode Clear edge
-   */
-  clearEdge(layer: string, x: number, y: number, z: number, side: '-x' | '+x' | '-z' | '+z'): boolean;
-  /**
-   * Open or close the edge piece on a side of a cell (a door): open, it blocks no passage and has no collider. False when none stands there or it already is.
-   * @graphNode Open edge
-   */
-  setEdgeOpen(layer: string, x: number, y: number, z: number, side: '-x' | '+x' | '-z' | '+z', open: boolean): boolean;
-  /**
-   * The id of the object a live edge piece spawns (its prefab's root), or null when the edge shows no live piece.
-   * @graphPure
-   * @graphNode Edge object
-   */
-  edgeEntity(layer: string, x: number, y: number, z: number, side: '-x' | '+x' | '-z' | '+z'): string | null;
-  /**
-   * The id of the object a live block's cell spawns (its prefab's root; a cell a larger block covers names the block's), or null when the cell shows no live block. The id is the cell's from the write on; the object is in the game from the end of the step that wrote the cell.
-   * @graphPure
-   * @graphNode Cell object
-   */
-  entity(layer: string, x: number, y: number, z: number): string | null;
-  /**
-   * The cell a live block's object belongs to (its root or any of its children; the block's anchor cell; for a live edge piece the cell whose side it stands on, with that side), or null for any other object.
-   * @graphPure
-   * @graphNode Object cell
-   */
-  cellOf(entityId: string): (GridVec3 & { readonly layer: string; readonly side?: '-x' | '-z' }) | null;
-  /**
-   * The cells scripts wrote in the previous step, in write order.
-   * @graphNode skip scripts read the list with a loop
-   */
-  changes(): readonly GridChange[];
-  /**
-   * The cells changed since the run started, as plain data for a save.
-   * @graphNode skip saves store it as data
-   */
-  diff(): GridDiff;
-  /**
-   * Re-apply a saved diff (after loading a save). False when it does not fit the loaded layers.
-   * @graphNode skip saves store it as data
-   */
-  applyDiff(diff: GridDiff): boolean;
-}
-```
-
-<a id="script-type-behavior-scatter"></a>
-## `BehaviorScatter`
-
-```ts
-/**
- * Rule scatter's stored copies — trees, rocks, anything the terrains' and
- * block layers' scatter rules placed — found by place and named by address
- * (a copy's object, rule and cell: `"<object>#scatter:<rule>:<ix>,<iz>"`,
- * the same through every bake that keeps it). A hidden copy is not drawn and
- * does not collide until shown again; a removed one is gone for the run. A
- * new run brings every copy back; a save keeps what `changed()` lists and
- * puts it back with `hide` and `remove`.
- */
-export interface BehaviorScatter {
-  /**
-   * The copies standing within `radius` metres of a world position (measured across the ground, x and z), nearest first: of one rule or object only, hidden ones too (`hidden: true`), at most `limit` (default 64, at most 1,024).
-   * @graphPure
-   * @graphNode Scatter copies near
-   * @graphDefault radius 10
-   */
-  near(position: readonly [number, number, number], radius: number, options?: { rule?: string; source?: string; hidden?: boolean; limit?: number }): readonly ScatterCopyInfo[];
-  /**
-   * The copy at an address (hidden ones too), or null when there is none or it was removed.
-   * @graphPure
-   * @graphNode Scatter copy
-   */
-  get(address: string): ScatterCopyInfo | null;
-  /**
-   * Hide a copy: it is not drawn and does not collide until shown again. False when there is no such copy or it is hidden already.
-   * @graphNode Hide scatter copy
-   */
-  hide(address: string): boolean;
-  /**
-   * Show a hidden copy again. False when it is not hidden.
-   * @graphNode Show scatter copy
-   */
-  show(address: string): boolean;
-  /**
-   * Remove a copy for the rest of the run (not drawn, no collider). False when there is no such copy (or it is gone already).
-   * @graphNode Remove scatter copy
-   */
-  remove(address: string): boolean;
-  /**
-   * The copies scripts hid or removed this run (for a save: put them back with `hide` and `remove`).
-   * @graphNode skip saves store it as data
-   */
-  changed(): readonly { readonly address: string; readonly state: 'hidden' | 'removed' }[];
-}
-```
-
 <a id="script-type-behavior-splines"></a>
 ## `BehaviorSplines`
 
@@ -845,27 +537,34 @@ export interface BehaviorSplines {
 }
 ```
 
-<a id="script-type-behavior-surface"></a>
-## `BehaviorSurface`
+<a id="script-type-behavior-voxels"></a>
+## `BehaviorVoxels`
 
 ```ts
 /**
- * The ground of the loaded scenes' block layers and terrains, whichever is
- * there (the highest ground at or below the point; a block layer on a tie).
+ * The voxel worlds of the loaded scenes (`ctx.voxels`). Its own reads and
+ * changes act on the first world loaded; `world(name)` reaches the others.
  */
-export interface BehaviorSurface {
+export interface BehaviorVoxels extends Omit<BehaviorVoxelWorld, 'name'> {
+  /** The loaded worlds' names, in load order. */
+  worlds(): readonly string[];
   /**
-   * The ground at or below a world position (a point inside blocks gives their top), or null where no block layer or loaded terrain tile has ground (a hole, off the level).
-   * @graphPure
-   * @graphNode Surface at
+   * A loaded world by name (null: no loaded scene names it).
+   * @graphNode skip a world handle; the voxel nodes act on the first world loaded
    */
-  at(position: readonly [number, number, number]): SurfaceInfo | null;
-  /**
-   * The highest ground at world x, z, or null where there is none.
-   * @graphPure
-   * @graphNode Top surface
-   */
-  top(x: number, z: number): SurfaceInfo | null;
+  world(name: string): BehaviorVoxelWorld | null;
+  /** The changes swapped in since the previous step, every world's, in swap order. */
+  readonly changes: readonly VoxelChange[];
+  /** The `whenResident` waits answered at this step's start. */
+  readonly waits: readonly VoxelWaitAnswer[];
+  /** The saves (`save()`) answered at this step's start. */
+  readonly saves: readonly VoxelSaveAnswer[];
+  /** The paths (`findPath`) answered at this step's start, in the order asked. */
+  readonly paths: readonly VoxelPathAnswer[];
+  /** The reaches (`reach`) answered at this step's start, in the order asked. */
+  readonly reaches: readonly VoxelReachAnswer[];
+  /** The restored chunks found made on other world files than now, since the previous step, and whether the save was kept there. */
+  readonly mismatches: readonly VoxelMismatch[];
 }
 ```
 
@@ -1043,5 +742,401 @@ export interface BehaviorSockets {
    * @graphLabel node node
    */
   nodePose(targetId: string, node: string): { readonly position: readonly [number, number, number]; readonly rotation: readonly [number, number, number, number] } | null;
+}
+```
+
+<a id="script-type-behavior-materials"></a>
+## `BehaviorMaterials`
+
+```ts
+/**
+ * `ctx.materials` — graph-material parameters per object while the game runs.
+ * `param` is a parameter key of the object's graph materials (public ones
+ * only); `materialId` limits a call to one of its materials. Writes are
+ * refused (`false`) for an object that wears no graph material with that
+ * parameter, a value that does not fit the parameter (type, range, a texture
+ * outside the game), or at the engine limit of 4,096 writes per step.
+ */
+export interface BehaviorMaterials {
+  /**
+   * Set a parameter on one object: a number (float), 2–4 numbers (vec2–4), "#rrggbb" (colour) or a texture asset id of the game ("" for none). Other objects wearing the material keep their values. False when refused.
+   * @graphNode Set material parameter
+   * @graphLabel param parameter
+   * @graphLabel materialId material
+   */
+  set(entityId: string, param: string, value: unknown, materialId?: string): boolean;
+  /**
+   * A parameter's value on an object now: what a script set, else the object's authored override, else the material's default (null: no such parameter, or a data parameter).
+   * @graphPure
+   * @graphNode Material parameter
+   * @graphLabel param parameter
+   * @graphLabel materialId material
+   */
+  get(entityId: string, param: string, materialId?: string): unknown;
+  /**
+   * Put a parameter (or, without one, every parameter scripts set) of an object back to its authored value; a data parameter back to its starting cells.
+   * @graphNode Reset material parameter
+   * @graphLabel param parameter
+   * @graphLabel materialId material
+   */
+  reset(entityId: string, param?: string, materialId?: string): boolean;
+  /**
+   * Write a rectangle of cells of a data parameter: x, y, width, height in cells (cell [0, 0] sits at UV (0, 0)); bytes = RGBA 0–255 per cell, row by row from y (width × height × 4 numbers). False when refused (outside the grid, wrong length).
+   * @graphNode Write material data
+   * @graphLabel param parameter
+   * @graphLabel materialId material
+   * @graphDefault w 1
+   * @graphDefault h 1
+   * @graphType bytes list
+   */
+  setData(entityId: string, param: string, x: number, y: number, w: number, h: number, bytes: readonly number[], materialId?: string): boolean;
+  /**
+   * One cell of a data parameter on an object as [r, g, b, a] (0–255), or null (no such parameter or cell).
+   * @graphPure
+   * @graphNode Material data cell
+   * @graphLabel param parameter
+   * @graphLabel materialId material
+   */
+  getData(entityId: string, param: string, x: number, y: number, materialId?: string): number[] | null;
+}
+```
+
+<a id="script-type-behavior-saves"></a>
+## `BehaviorSaves`
+
+```ts
+/**
+ * `ctx.saves` — the project's save document and its slots, and the project
+ * settings document. Requires a save schema in the project (Project → Saves);
+ * without one every call answers false / empty.
+ */
+export interface BehaviorSaves {
+  /**
+   * The save document's schema version (0: the project declares no save schema).
+   * @graphPure
+   * @graphNode Save version
+   */
+  readonly version: number;
+  /**
+   * How many slots the game offers.
+   * @graphPure
+   * @graphNode Save slot count
+   */
+  readonly slotCount: number;
+  /**
+   * Replace the project's save document (any JSON value); false when it is not JSON or larger than 1 MiB.
+   * @graphNode Write save document
+   */
+  write(doc: unknown): boolean;
+  /**
+   * The project's save document (a copy; null before one is written or loaded).
+   * @graphPure
+   * @graphNode Save document
+   */
+  read(): unknown;
+  /**
+   * Save to a slot at the end of this step (the document and the engine sections of the schema);
+   * the outcome arrives in `results()`. `meta.meta`: the game's own fields for the slot card (names → texts; the record at most 4 KiB as JSON).
+   * False for a slot the game does not have or a meta that does not fit.
+   * @graphNode Save to slot
+   */
+  save(slot: number, meta?: SaveMeta): boolean;
+  /**
+   * Load a slot: when storage answers, the document is migrated and restored at the end of that step
+   * (the outcome in `results()`).
+   * @graphNode Load slot
+   */
+  load(slot: number): boolean;
+  /**
+   * Delete a slot (the outcome in `results()`).
+   * @graphNode Delete slot
+   */
+  delete(slot: number): boolean;
+  /**
+   * The used slots with what they show (title, chapter, location, play time, when, picture, the game's own `meta` fields).
+   * @graphPure
+   * @graphNode Save slots
+   */
+  slots(): readonly SaveSlotInfo[];
+  /**
+   * Whether the slot list has arrived from storage (it is empty before).
+   * @graphPure
+   * @graphNode Save slots ready
+   */
+  ready(): boolean;
+  /**
+   * The outcomes that arrived this step (saves, loads and deletes).
+   * @graphPure
+   * @graphNode Save results
+   */
+  results(): readonly SaveResult[];
+  /**
+   * The player's storage: whether the browser keeps the game's saves under disk pressure (`persisted`, asked for
+   * at the first save) and the site's `usage` and `quota` in bytes; null where the browser does not say.
+   * @graphPure
+   * @graphNode Save storage
+   */
+  storage(): SaveStorageInfo;
+  /**
+   * Play time in seconds (restored with a loaded save).
+   * @graphPure
+   * @graphNode Play time
+   */
+  playSeconds(): number;
+  /**
+   * Register the migration a save schema names: `migrate(doc, fromVersion)` returns the document one
+   * version later. Call it every step (or once at the start); the last registration counts.
+   * @graphNode skip a migration is a function (code)
+   */
+  migration(name: string, migrate: (doc: unknown, fromVersion: number) => unknown): boolean;
+  /**
+   * A value of the project settings document (its default until the player changes it).
+   * @graphPure
+   * @graphNode Setting
+   */
+  setting(key: string): boolean | number | string | null;
+  /**
+   * The whole project settings document (a copy).
+   * @graphPure
+   * @graphNode Settings document
+   */
+  settings(): Record<string, boolean | number | string>;
+  /**
+   * Change a value of the project settings document (kept in the player's browser; an engine setting
+   * it drives — volume, quality — applies at once). False when the key is unknown or the value does not fit.
+   * @graphNode Set setting
+   */
+  setSetting(key: string, value: boolean | number | string): boolean;
+}
+```
+
+<a id="script-type-behavior-assets"></a>
+## `BehaviorAssets`
+
+```ts
+/**
+ * `ctx.assets` — load assets by id, address or label and let them go.
+ * A load answers at once with a handle; the assets arrive while the game
+ * plays (the simulation never waits) and the handle's state says when they
+ * are ready. Release every handle you load: what it holds stays in memory
+ * until then.
+ */
+export interface BehaviorAssets {
+  /**
+   * Start loading the asset or resource with this id or address, or every one with this label.
+   * Returns the handle (0 when the key is not an id, an address or a label). The state is 'loading'
+   * until the assets are ready, a later step.
+   * @graphNode Load assets
+   * @graphLabel key id, address or label
+   */
+  load(key: string): number;
+  /**
+   * Let go of what a handle loaded (a handle still loading is let go once it arrives). False for an unknown or released handle.
+   * @graphNode Release assets
+   */
+  release(handle: number): boolean;
+  /**
+   * A handle's state: 'loading', 'ready', 'failed', or null for an unknown or released handle.
+   * @graphPure
+   * @graphNode Assets state
+   */
+  state(handle: number): AssetHandleState | null;
+  /**
+   * True once a handle's assets are loaded.
+   * @graphPure
+   * @graphNode Assets ready
+   */
+  ready(handle: number): boolean;
+  /**
+   * The ids a ready handle loaded (the assets and resources its key named, in id order); empty otherwise.
+   * @graphNode skip a list of ids; read a known id with Assets ready
+   */
+  ids(handle: number): readonly string[];
+  /**
+   * Why a failed handle failed ('' otherwise).
+   * @graphPure
+   * @graphNode Assets error
+   */
+  error(handle: number): string;
+}
+```
+
+<a id="script-type-behavior-ui"></a>
+## `BehaviorUi`
+
+```ts
+export interface BehaviorUi {
+  /**
+   * Publish a value at a view-model path ("hud.hp", "party.0.name"): a number, text (≤ 1024), true/false, null, a list (≤ 256) or an object (≤ 64 keys). `false` for a bad path or value, or past the view model's 64 KiB.
+   * @graphNode Set UI value
+   */
+  set(path: string, value: unknown): boolean;
+  /**
+   * The published value at a path (null when there is none).
+   * @graphPure
+   * @graphNode UI value
+   */
+  get(path: string): unknown;
+  /**
+   * Remove a path from the view model (`false` when it was not there).
+   * @graphNode Clear UI value
+   */
+  clear(path: string): boolean;
+  /**
+   * Show a UI document (on top of its layer; `layer` and `modal` override the document's). `false` when there is no such document.
+   * @graphNode Show UI
+   * @graphLabel docId document
+   */
+  show(docId: string, options?: { layer?: number; modal?: boolean }): boolean;
+  /**
+   * Hide a shown UI document (`false` when it was not shown).
+   * @graphNode Hide UI
+   * @graphLabel docId document
+   */
+  hide(docId: string): boolean;
+  /**
+   * The document is shown.
+   * @graphPure
+   * @graphNode UI shown
+   * @graphLabel docId document
+   */
+  isShown(docId: string): boolean;
+  /**
+   * Play a tween of a document (on a widget, or the whole document). Presentation only.
+   * @graphNode Play UI tween
+   * @graphLabel docId document
+   */
+  play(docId: string, tween: string, widgetId?: string): boolean;
+  /**
+   * Move the keyboard/gamepad focus to a widget of a shown document; `index` names the list item the widget is in (absent: the first such widget). `false` for an unknown document, a bad widget id or index.
+   * @graphNode Focus UI widget
+   * @graphLabel docId document
+   * @graphLabel widgetId widget
+   * @graphLabel index list item
+   */
+  focus(docId: string, widgetId: string, index?: number): boolean;
+  /**
+   * The view the UI is drawn over: its size in CSS px, its aspect (width / height) and the device pixels per CSS px. Read from the page each frame (not simulation state: a replay in another window reads that window's); 1280 × 720 at 1 until the page reported it.
+   * @graphPure
+   * @graphNode UI view
+   */
+  view(): BehaviorUiView;
+  /**
+   * The UI events of this step (clicks, submits, focus changes, shows and hides), in order.
+   * @graphPure
+   * @graphNode UI events
+   */
+  events(): readonly BehaviorUiEvent[];
+  /**
+   * The first UI event of this step with this name (a button's or an input's event), or null.
+   * @graphPure
+   * @graphNode UI event
+   */
+  event(name: string): BehaviorUiEvent | null;
+}
+```
+
+<a id="script-type-behavior-stats"></a>
+## `BehaviorStats`
+
+```ts
+/**
+ * `ctx.stats` (and `$flow.stats` in UI documents): how the game runs on this
+ * device, measured by the page over its last stats window. Presentation, not
+ * simulation state: not in the digest or a save; a replay on another device
+ * reads that device's. All zero until the first window ends.
+ */
+export interface BehaviorStats {
+  /** Frames drawn per second over the window. */
+  readonly fps: number;
+  /** The time from one frame to the next (ms). */
+  readonly frameMs: BehaviorStatsTime;
+  /** The page thread's work per frame (ms): the simulation's steps when it runs on the page, the frame's host work and the draw calls' submission. */
+  readonly cpuMs: BehaviorStatsTime;
+  /** The GPU's time per frame (ms) from timestamp queries; null where the browser or GPU has none (not measured). */
+  readonly gpuMs: BehaviorStatsTime | null;
+  /** Draw calls of the last frame. */
+  readonly drawCalls: number;
+  /** Triangles of the last frame. */
+  readonly triangles: number;
+  /** Texture bytes resident on the GPU (streamed and fixed, images inside models included). */
+  readonly textureBytes: number;
+  /** The texture budget (bytes; the setting texture_budget_mb). */
+  readonly textureBudgetBytes: number;
+  /** Geometry bytes of the loaded models. */
+  readonly geometryBytes: number;
+  /** Objects in the simulation. */
+  readonly entities: number;
+  /** The quality level drawn: its id ("low", "medium", "high", or one of the project's own levels). */
+  readonly quality: string;
+  /** The frame-rate cap the page draws under (30, 60 or 120 fps), or null for none (the display's rate). */
+  readonly frameRateCap: number | null;
+  /** Occlusion culling in the last frame (the project's occlusion_culling setting, its quality level's). */
+  readonly occlusion: BehaviorStatsOcclusion;
+  /** The lighting drawn: its tier, live or saved, settled (reported again as soon as it changes). */
+  readonly lighting: BehaviorStatsLighting;
+  /** The window the times are measured over (ms). */
+  readonly windowMs: number;
+}
+```
+
+<a id="script-type-behavior-display"></a>
+## `BehaviorDisplay`
+
+```ts
+/**
+ * `ctx.display`: the frame-rate cap — the most frames per second the page
+ * draws, so a game that needs no more than 30 or 60 does not drain a phone's
+ * battery at the display's 120 Hz. Game time is unaffected (the simulation
+ * keeps its fixed step). Presentation, not simulation state: not in the
+ * digest or a save; a game keeps a player's choice in its settings document
+ * (a settings field bound to `frameRateCap`). Starts at the project's
+ * `frame_rate_cap` setting.
+ */
+export interface BehaviorDisplay {
+  /**
+   * The cap in frames per second (30, 60 or 120), or null for none (the display's rate).
+   * @graphNode Frame-rate cap
+   */
+  readonly frameRateCap: number | null;
+  /**
+   * Cap the frame rate at 30, 60 or 120 fps, or null (or 0) for none (the display's rate); false for any other value (nothing changes).
+   * @graphNode Set frame-rate cap
+   */
+  setFrameRateCap(fps: number | null): boolean;
+}
+```
+
+<a id="script-type-behavior-lighting"></a>
+## `BehaviorLighting`
+
+```ts
+/**
+ * `ctx.lighting`: the lighting the page draws on this device — the quality
+ * level's lighting tier and whether the light has settled after a load or a
+ * change (a lamp switched, a block dug, time of day). Presentation, as
+ * `ctx.stats`: measured by the page, not in the digest or a save.
+ */
+export interface BehaviorLighting {
+  /**
+   * The lighting tier: 'low' (saved light only, always on WebGL 2), 'medium' or 'high' (live).
+   * @graphNode Lighting tier
+   */
+  readonly tier: 'low' | 'medium' | 'high';
+  /**
+   * The static surfaces' light is computed live on this device.
+   * @graphNode Lighting live
+   */
+  readonly live: boolean;
+  /**
+   * The lighting has caught up (live: nothing left to light again; saved: the saved light read).
+   * @graphNode Lighting settled
+   */
+  readonly settled: boolean;
+  /**
+   * True in the first step after the lighting settled (the event: a loading screen may lift then); false in every other step.
+   * @graphNode Lighting just settled
+   */
+  readonly justSettled: boolean;
 }
 ```

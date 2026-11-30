@@ -6,8 +6,8 @@
  */
 
 import { createCommandState, describePrefabCopy, filterEntitiesByComponent, queryAssets, queryBehaviors, queryGameConfig, queryPrefabs } from '@thirdlight/commands';
-import type { HistoryState } from '@thirdlight/commands';
-import { BlockGrid, blockChunkStorageOf, boxContains, effectiveCellMeta, regionCells, regionContains, type BlockCell, type BlockLayerComponent, type BlockLayerData, type BlockType, type CellField } from '@thirdlight/project-model';
+import type { HistoryState, QueryOp as QueryOpName } from '@thirdlight/commands';
+import { blockChunkStorageOf } from '@thirdlight/project-model';
 import { composeV4, defaultInputFor, DESCRIPTORS, SCENE_OBJECT_BUDGET_BYTES, sceneObjectBytes, effectiveEntityFlags, GRAPH_KINDS, glbClipDurations, liveLoadable, migrateModelAnimations, readModelGeometry, validateContentV4, validateSceneV4, type ContentCatalogV3, type Manifest, type ModelErrorV3, type ProjectManifestV2, type SceneV3, type SceneV4 } from '@thirdlight/project-model';
 
 import { join } from 'node:path';
@@ -532,11 +532,12 @@ export function changedFiles(projectId: string, before: V4State, after: { conten
     return list;
   };
   // Scenes: written when their entities, cells, look or plane changed; created / removed with the index.
-  // The project's chunk form: a scene with cells is written again when it changed (its chunk files move to it).
-  const chunkFormat = blockChunkStorageOf(after.content.settings);
-  const formatChanged = chunkFormat !== blockChunkStorageOf(before.content.settings);
+  // Block-layer cells are a retired format kept as it was read: a scene's chunk files stay in the form they are in
+  // on record (nothing a project holds is rewritten). The setting names the form only for a scene with none yet.
+  const settingFormat = blockChunkStorageOf(after.content.settings);
   for (const [id, scene] of after.scenes) {
     const prev = before.scenes.get(id);
+    const chunkFormat = prev !== undefined && (prev.blocks ?? []).some((b) => (b.chunks?.length ?? 0) > 0) ? chunkFormatOnRecord(before.files, prev) : settingFormat;
     // A scene the command did not touch is the same object (or
     // holds the same entity array) — skip it without serializing it; only the
     // edited scene is compared by value.
@@ -545,8 +546,7 @@ export function changedFiles(projectId: string, before: V4State, after: { conten
     const sameLook = prev !== undefined && (prev.environment === scene.environment || JSON.stringify(prev.environment ?? null) === JSON.stringify(scene.environment ?? null));
     // Its default plane and the upgrade's open notes are the scene file's too.
     const samePlane = prev !== undefined && (prev.defaultPlane === scene.defaultPlane || JSON.stringify(prev.defaultPlane ?? null) === JSON.stringify(scene.defaultPlane ?? null)) && (prev.migratedFrom2D === scene.migratedFrom2D || JSON.stringify(prev.migratedFrom2D ?? null) === JSON.stringify(scene.migratedFrom2D ?? null));
-    const convert = formatChanged && (scene.blocks ?? []).some((b) => (b.chunks?.length ?? 0) > 0);
-    if (!convert && prev !== undefined && (prev === scene || (sameBlocks && sameLook && samePlane && (prev.entities === scene.entities || JSON.stringify(prev.entities) === JSON.stringify(scene.entities))))) continue;
+    if (prev !== undefined && (prev === scene || (sameBlocks && sameLook && samePlane && (prev.entities === scene.entities || JSON.stringify(prev.entities) === JSON.stringify(scene.entities))))) continue;
     let rel = scenePaths.get(id);
     if (rel === undefined) {
       rel = newSceneRel(id);
@@ -1058,7 +1058,8 @@ export function sceneOfEntity(state: { scenes: ReadonlyMap<string, SceneV4> }, e
 /** The lists `queryGameConfig` may leave out (read by id from the index: `queryIndex {kind, ids, records: true}`). */
 export const GAME_CONFIG_OMITTABLE: readonly string[] = ['dialogues', 'graphs', 'timelines', 'uiDocuments', 'effects'];
 
-type QueryOp = 'queryProject' | 'queryEntity' | 'queryEntities' | 'queryAssets' | 'queryPrefabs' | 'queryBehaviors' | 'queryGameConfig' | 'queryBlocks' | 'queryIndex';
+/** The queries a v4 session serves here; voxel worlds are served by the backend. */
+type QueryOp = Exclude<QueryOpName, 'queryVoxels'>;
 
 function failure(op: string, projectId: string, error: import('@thirdlight/commands').CommandError): QueryResult {
   return { ok: false, op, projectId, error } as unknown as QueryResult;
@@ -1106,6 +1107,8 @@ export function serveQueryV4(s: ProjectSession, op: QueryOp, projectId: string, 
         scenes: state.content.scenes.map((e) => ({ ...e })),
         startScenes: [...state.content.startScenes],
         materials: JSON.parse(JSON.stringify(state.content.materials ?? [])) as unknown,
+        // The project's physical profiles (the engine's are constants every client has).
+        materialProfiles: JSON.parse(JSON.stringify((state.content as { materialProfiles?: unknown[] }).materialProfiles ?? [])) as unknown,
         environment: state.content.environment !== undefined ? (JSON.parse(JSON.stringify(state.content.environment)) as unknown) : null,
         lighting: state.content.lighting !== undefined ? (JSON.parse(JSON.stringify(state.content.lighting)) as unknown) : null,
         animators: JSON.parse(JSON.stringify(state.content.animators ?? [])) as unknown,
@@ -1123,6 +1126,10 @@ export function serveQueryV4(s: ProjectSession, op: QueryOp, projectId: string, 
         blockStamps: JSON.parse(JSON.stringify((state.content as { blockStamps?: unknown[] }).blockStamps ?? [])) as unknown,
         // Kits (editor-side: what a level style is built from).
         kits: JSON.parse(JSON.stringify((state.content as { kits?: unknown[] }).kits ?? [])) as unknown,
+        // Voxel kits (a material type's detail pieces per case and section).
+        voxelKits: JSON.parse(JSON.stringify((state.content as { voxelKits?: unknown[] }).voxelKits ?? [])) as unknown,
+        // Dressings (what grows on the voxel materials that name them).
+        dressings: JSON.parse(JSON.stringify((state.content as { dressings?: unknown[] }).dressings ?? [])) as unknown,
         // Shared script libraries (their files).
         scriptLibraries: JSON.parse(JSON.stringify((state.content as { scriptLibraries?: unknown[] }).scriptLibraries ?? [])) as unknown,
         // Project UI documents and themes.
@@ -1158,7 +1165,6 @@ export function serveQueryV4(s: ProjectSession, op: QueryOp, projectId: string, 
     return result as unknown as QueryResult;
   }
   const a = args ?? {};
-  if (op === 'queryBlocks') return serveQueryBlocks(state, projectId, a);
   if (op === 'queryIndex') return serveQueryIndex(s, state, projectId, a);
   if (op === 'queryProject') {
     // `{environments: true}`: each scene row carries its look (sky, fog, post, wind) when it has one; `{memory: true}`
@@ -1270,126 +1276,3 @@ export function serveQueryV4(s: ProjectSession, op: QueryOp, projectId: string, 
   } as unknown as QueryResult;
 }
 
-/**
- * `queryBlocks` — block-layer cells and regions for editors, MCP
- * and tools. `{sceneId?}` lists the layers (entity, component, cell count,
- * memory, chunk keys, regions); `{entityId}` one layer: with `chunks: [[cx, cz], …]`
- * those chunks in their stored form (palette + runs; the editor reads what a
- * change named), with `box: [x0, y0, z0, x1, y1, z1]` the cells inside it as
- * `[x, y, z, paletteIndex]` rows plus the palette and each distinct value's
- * effective metadata (at most 65,536 cells) and the edge pieces on and inside it, with `region: id` that region's
- * boxes and cells (at most 65,536).
- */
-/**
- * What a layer's cells take in memory (`BlockGrid.memory`, as Play's diagnostics count them), by its stored data: an
- * edit makes the layer's data anew, so an unchanged layer is measured once.
- */
-const layerMemory = new WeakMap<BlockLayerData, number>();
-function layerMemoryBytes(component: BlockLayerComponent, data: BlockLayerData | null): number {
-  if (data === null) return 0;
-  let bytes = layerMemory.get(data);
-  if (bytes === undefined) layerMemory.set(data, (bytes = BlockGrid.from(component, data).memory().bytes));
-  return bytes;
-}
-
-function serveQueryBlocks(state: V4State, projectId: string, a: Record<string, unknown>): QueryResult {
-  const op = 'queryBlocks';
-  for (const k of Object.keys(a)) if (!['sceneId', 'entityId', 'chunks', 'box', 'region'].includes(k)) return failure(op, projectId, queryFieldUnexpected(`/args/${pointerSegment(k)}`, k, 'sceneId, entityId, chunks, box, region'));
-  const layersOf = (sc: SceneV4): { entityId: string; sceneId: string; component: BlockLayerComponent; data: BlockLayerData | null }[] =>
-    sc.entities
-      .filter((e) => (e.components as { blockLayer?: unknown }).blockLayer !== undefined)
-      .map((e) => ({ entityId: e.id, sceneId: sc.sceneId, component: (e.components as { blockLayer: BlockLayerComponent }).blockLayer, data: sc.blocks?.find((b) => b.entityId === e.id) ?? null }));
-  const cellCount = (d: BlockLayerData | null): number => (d?.chunks ?? []).reduce((n, c) => n + c.columns.reduce((m, col) => { let t = 0; for (let i = 3; i < col.length; i += 3) t += col[i]!; return m + t; }, 0), 0);
-  const edgeCount = (d: BlockLayerData | null): number => (d?.chunks ?? []).reduce((n, c) => n + (c.edges?.length ?? 0), 0);
-  if (a['entityId'] === undefined) {
-    const sceneId = a['sceneId'];
-    if (sceneId !== undefined && (typeof sceneId !== 'string' || !state.scenes.has(sceneId))) return failure(op, projectId, fieldValueType('/args/sceneId', sceneId, 'a scene id of the project', 'no such scene'));
-    const scenes = sceneId !== undefined ? [state.scenes.get(sceneId as string)!] : [...state.scenes.values()];
-    const layers = scenes.flatMap(layersOf).map((l) => ({
-      entityId: l.entityId,
-      sceneId: l.sceneId,
-      component: l.component,
-      cells: cellCount(l.data),
-      edges: edgeCount(l.data),
-      memoryBytes: layerMemoryBytes(l.component, l.data),
-      chunks: (l.data?.chunks ?? []).map((c) => [c.cx, c.cz]),
-      regions: (l.data?.regions ?? []).map((r) => r.regionId),
-    }));
-    return { ok: true, projectId, revision: state.revision, layers } as unknown as QueryResult;
-  }
-  const entityId = a['entityId'];
-  if (typeof entityId !== 'string') return failure(op, projectId, fieldTypeError('/args/entityId', entityId, 'string'));
-  const scene = sceneOfEntity(state, entityId);
-  const layer = scene === null ? undefined : layersOf(scene).find((l) => l.entityId === entityId);
-  if (scene === null || layer === undefined) return failure(op, projectId, queryEntityNotFound(entityId));
-  const out: Record<string, unknown> = { ok: true, projectId, revision: state.revision, sceneId: scene.sceneId, entityId, component: layer.component, cells: cellCount(layer.data), edges: edgeCount(layer.data), memoryBytes: layerMemoryBytes(layer.component, layer.data), regions: layer.data?.regions ?? [] };
-  const chunks = a['chunks'];
-  if (chunks !== undefined) {
-    if (!Array.isArray(chunks) || chunks.length > 4096 || !chunks.every((c) => Array.isArray(c) && c.length === 2 && Number.isSafeInteger(c[0]) && Number.isSafeInteger(c[1]))) return failure(op, projectId, fieldValueType('/args/chunks', chunks, 'up to 4096 [cx, cz] pairs', 'chunks is a list of [cx, cz]'));
-    const byKey = new Map((layer.data?.chunks ?? []).map((c) => [`${c.cx},${c.cz}`, c]));
-    // A chunk that holds no cells any more is reported as null (the reader drops it).
-    out['chunks'] = (chunks as number[][]).map((c) => ({ cx: c[0], cz: c[1], chunk: byKey.get(`${c[0]},${c[1]}`) ?? null }));
-  } else if (a['box'] === undefined && a['region'] === undefined) {
-    out['chunks'] = (layer.data?.chunks ?? []).map((c) => ({ cx: c.cx, cz: c.cz, chunk: c }));
-  }
-  const listCells = (inside: (x: number, y: number, z: number) => boolean): { rows: number[][]; palette: BlockCell[]; meta: Record<string, unknown>[] } | null => {
-    const grid = BlockGrid.from(layer.component, layer.data);
-    const types = new Map(((state.content as { blockTypes?: BlockType[] }).blockTypes ?? []).map((t) => [t.blockId, t]));
-    const fields = (state.content as { cellFields?: CellField[] }).cellFields ?? [];
-    const rows: number[][] = [];
-    const palette: BlockCell[] = [];
-    const meta: Record<string, unknown>[] = [];
-    const remap = new Map<number, number>();
-    let over = false;
-    grid.forEach((x, y, z, idx) => {
-      if (over || !inside(x, y, z)) return;
-      if (rows.length >= 65_536) {
-        over = true;
-        return;
-      }
-      let p = remap.get(idx);
-      if (p === undefined) {
-        p = palette.length;
-        remap.set(idx, p);
-        const v = grid.valueOf(idx);
-        palette.push(v);
-        meta.push(effectiveCellMeta(v, types, fields));
-      }
-      rows.push([x, y, z, p]);
-    });
-    return over ? null : { rows, palette, meta };
-  };
-  const box = a['box'];
-  if (box !== undefined) {
-    if (!Array.isArray(box) || box.length !== 6 || !box.every((v) => Number.isSafeInteger(v))) return failure(op, projectId, fieldValueType('/args/box', box, '[x0, y0, z0, x1, y1, z1] integers', 'box is [x0, y0, z0, x1, y1, z1] (max exclusive)'));
-    const b = box as number[];
-    const listed = listCells((x, y, z) => boxContains(b, x, y, z));
-    if (listed === null) return failure(op, projectId, fieldValueType('/args/box', box, 'a box holding at most 65536 cells', 'the box holds more than 65,536 cells; ask for a smaller box or for chunks'));
-    // The edge pieces on the box's outline or inside it, as [x, y, z, axis, edgePaletteIndex] rows.
-    const grid = BlockGrid.from(layer.component, layer.data);
-    const edges: number[][] = [];
-    const edgePalette: unknown[] = [];
-    const edgeRemap = new Map<number, number>();
-    grid.forEachEdge((x, y, z, axis, idx) => {
-      if (y < b[1]! || y >= b[4]! || x < b[0]! || z < b[2]! || x > b[3]! - (axis === 0 ? 0 : 1) || z > b[5]! - (axis === 1 ? 0 : 1) || edges.length >= 65_536) return;
-      let q = edgeRemap.get(idx);
-      if (q === undefined) {
-        q = edgePalette.length;
-        edgeRemap.set(idx, q);
-        edgePalette.push(grid.edgeValueOf(idx));
-      }
-      edges.push([x, y, z, axis, q]);
-    });
-    out['box'] = { box: b, cells: listed.rows, palette: listed.palette, meta: listed.meta, edges, edgePalette };
-  }
-  const region = a['region'];
-  if (region !== undefined) {
-    const r = (layer.data?.regions ?? []).find((x) => x.regionId === region);
-    if (r === undefined) return failure(op, projectId, fieldValueType('/args/region', region, 'a region id of this layer', 'no such region in this layer'));
-    const cells = regionCells(r.boxes, 65_536);
-    if (cells === null) return failure(op, projectId, fieldValueType('/args/region', region, 'a region of at most 65536 cells', 'the region covers more than 65,536 cells'));
-    const listed = listCells((x, y, z) => regionContains(r.boxes, x, y, z));
-    out['region'] = { regionId: r.regionId, boxes: r.boxes, cells, occupied: listed?.rows ?? [], palette: listed?.palette ?? [], meta: listed?.meta ?? [] };
-  }
-  return out as unknown as QueryResult;
-}

@@ -35,26 +35,24 @@ import {
   digestBytes,
   digestEmittedClosure,
   fixedStepHzOf,
-  isArchitectureBlob,
   isDistanceBricksBlob,
-  isScatterBlob,
   isSplineMadeBlob,
-  isTerrainOverviewBlob,
-  isTerrainTileBlob,
   manifestBuildIdInputV5,
+  RETIRED_SYSTEMS_PROBLEM,
+  retiredSystemsProblemLines,
   type RuntimeContentManifestV5,
 } from '@thirdlight/project-model';
 
 import { canonicalDocument } from './canonical';
 import type { ContentClosureCompilerPort } from './content-closure';
 import { buildContentClosureM3, type ContentClosureM3 } from './content-closure';
-import { blockDataText } from './block-chunk-data';
 import { buildM3Bundle, buildSimWorkerBundle, EXPORT_BUILD_OPTIONS, THREE_WEBGPU_ONLY_PLUGIN, type M2BundleResult } from './export-bundle';
 import { assertRelativeClosure, scanAssetContainer, scanWasmContainer, textPatternCounts, type ScanPatterns } from './export-content-scan';
 import { openStaging, resolveExportTarget, type ExportStaging } from './export-io';
 import type { ExportContext } from './export-types';
 import { clip, type ExportError, type ExportResult } from './errors';
-import { checkBundleGraphM3 } from './graph';
+import { checkBundleGraphM3, VOXEL_WORKER_ENTRY_FILE } from './graph';
+import { referencedVoxelWorlds, shipVoxelWorlds, withoutStructureDefinitions, type ShippedVoxelFileCopy } from './closure-voxel-worlds';
 
 const M3_SCHEMA_VERSION = 2;
 const BUNDLE_NAME = 'js/main.js';
@@ -64,6 +62,8 @@ const WORKER_BUNDLE_NAME = 'js/sim-worker.js';
 const MESH_WORKER_BUNDLE_NAME = 'js/mesh-worker.js';
 /** The physics backend (rapier3d), emitted only for a game that needs physics. */
 const PHYSICS_BUNDLE_NAME = 'js/physics-3d.js';
+/** The voxel worlds' workers (decoding and deriving chunks), shipped with a game whose scenes name a voxel world. */
+const VOXEL_WORKER_BUNDLE_NAME = 'js/voxel-worker.js';
 const SCENE_NAME = 'scene.json';
 const MANIFEST_NAME = 'manifest.json';
 const META_NAME = 'meta.json';
@@ -198,6 +198,11 @@ export async function exportProjectM3(
   const now = ctx.now ?? (() => Date.now());
   const capturedAt = utcSeconds(now());
 
+  // ---- the voxel worlds the scenes name (their region files ship whole) ------
+
+  const voxels = await shipVoxelWorlds(ctx.voxelWorlds, ctx.projectId, referencedVoxelWorlds([captured.scene, ...(captured.scenes ?? [])]));
+  if (!voxels.ok) return fail('export_scene_invalid', 'validation', voxels.message, { reason: 'voxel_world' });
+
   // ---- the shared closure (manifest + declared artifact bytes) --------------
 
   const closureResult = await buildContentClosureM3({
@@ -206,9 +211,10 @@ export async function exportProjectM3(
     projectId: ctx.projectId,
     revision: captured.revision,
     capturedAt,
-    scene: captured.scene,
+    // A structure's definition stays home: its grid's voxels ship in the world's row.
+    scene: withoutStructureDefinitions(captured.scene),
     content: captured.content,
-    ...(captured.scenes !== undefined ? { scenes: captured.scenes, startScenes: captured.startScenes ?? [] } : {}),
+    ...(captured.scenes !== undefined ? { scenes: captured.scenes.map(withoutStructureDefinitions), startScenes: captured.startScenes ?? [] } : {}),
     // The assets and instance buffers are found on disk and copied into the output one at a
     // time, each checked against its digest while it is copied: the export never holds them.
     locate: true,
@@ -216,6 +222,7 @@ export async function exportProjectM3(
     ...(ctx.gzip !== undefined ? { gzip: ctx.gzip } : {}),
     // Per-layer texture slots ship as arrays assembled now: the game runs without the backend.
     ...(ctx.textureSlots !== undefined ? { textureSlots: ctx.textureSlots } : {}),
+    ...(voxels.worlds.length > 0 ? { voxelWorlds: voxels.worlds } : {}),
   });
   if (!closureResult.ok) {
     const e = closureResult.error;
@@ -244,19 +251,20 @@ export async function exportProjectM3(
   const here = ctx.fs.join(m3BootstrapEntry, '..');
   const engineDir = ctx.fs.join(here, '..', '..', '..');
   const read = (path: string): Uint8Array => ctx.fs.read(path);
-  // The view's worker (block chunks meshed, terrain tiles packed, architecture generated), for a game with block layers, terrain or
-  // generated architecture (a scene or a prefab names one); without it chunks mesh, tiles pack and architecture generates on the page.
+  // The view's worker (ground cover, scatter sets, clipped decals), shipped as before for a game whose scenes or prefabs
+  // name a block layer or terrain; without it that work is done on the page.
   const decoder = new TextDecoder();
   const hasBlockLayers = [closure.sceneBytes, ...closure.sceneArtifacts.map((a) => a.bytes), ...closure.contentFileArtifacts.map((a) => a.bytes)].some((b) => {
     const text = decoder.decode(b);
-    return text.includes('"blockLayer"') || text.includes('"tileSamples"') || text.includes('"architecture"');
+    return text.includes('"blockLayer"') || text.includes('"tileSamples"');
   });
   // The physics engine ships only with a game that needs it.
   const withPhysics = closure.moduleIds.includes(PHYSICS_3D_MODULE_ID);
   const planned: { name: string; entry: string; what: string; moduleIds?: readonly string[]; wasm?: true }[] = [
     { name: WORKER_BUNDLE_NAME, entry: ctx.fs.join(here, 'export-sim-worker.ts'), what: 'simulation worker', moduleIds: closure.moduleIds },
-    ...(hasBlockLayers ? [{ name: MESH_WORKER_BUNDLE_NAME, entry: ctx.fs.join(here, 'export-mesh-worker.ts'), what: 'block mesh, terrain and architecture worker' }] : []),
+    ...(hasBlockLayers ? [{ name: MESH_WORKER_BUNDLE_NAME, entry: ctx.fs.join(here, 'export-mesh-worker.ts'), what: 'view worker' }] : []),
     ...(withPhysics ? [{ name: PHYSICS_BUNDLE_NAME, entry: ctx.fs.join(here, 'export-physics-3d.ts'), what: 'physics', wasm: true as const }] : []),
+    ...(voxels.worlds.length > 0 ? [{ name: VOXEL_WORKER_BUNDLE_NAME, entry: ctx.fs.join(here, VOXEL_WORKER_ENTRY_FILE), what: 'voxel worker' }] : []),
   ];
   const scripts: ExportScript[] = [{ name: BUNDLE_NAME, entry: m3BootstrapEntry, what: 'M3 export', moduleIds: closure.moduleIds, built }];
   for (const s of planned) {
@@ -317,7 +325,8 @@ export async function exportProjectM3(
     return fail('export_manifest_invalid', 'internal', 'the manifest buildId does not match its own canonical bytes');
   }
   const declaredManifestPaths = new Set<string>([...closure.assetFiles, ...closure.behaviorArtifacts, ...closure.libraryArtifacts, ...closure.sceneArtifacts, ...closure.bufferFiles, ...closure.bufferArtifacts, ...closure.streamedTextures.flatMap((t) => t.parts), ...closure.contentFileArtifacts].map((a) => a.path));
-  if (declaredManifestPaths.size !== closure.declaredPaths.length) {
+  // A region file is never also another artifact (it would be written twice with two meanings).
+  if (declaredManifestPaths.size !== closure.declaredPaths.length || voxels.files.some((f) => declaredManifestPaths.has(f.path))) {
     return fail('export_manifest_invalid', 'internal', 'the manifest declares a duplicate artifact path');
   }
 
@@ -349,23 +358,17 @@ export async function exportProjectM3(
   // Terrain tiles are numbers only (heights, layer weights, holes), checked by digest like instance buffers; so are
   // their scatter blobs (copies and cells; the rule ids they carry are the scene file's, scanned with it), a streamed
   // terrain's overview (its tiles at their coarsest level), what a spline makes (its meshes and piece copies:
-  // numbers; the piece assets are named in the scene file), generated architecture's shipped meshes (numbers, and
-  // the material slots, model ids and element ids the scene file names) and models' distance-field bricks (numbers,
+  // numbers; the piece assets are named in the scene file) and models' distance-field bricks (numbers,
   // and the names of the model's own pieces).
   for (const b of closure.bufferArtifacts) {
-    if (closure.rawBuffers.has(b.digest) || isTerrainTileBlob(b.bytes) || isTerrainOverviewBlob(b.bytes) || isScatterBlob(b.bytes) || isSplineMadeBlob(b.bytes) || isArchitectureBlob(b.bytes) || isDistanceBricksBlob(b.bytes)) {
+    if (closure.rawBuffers.has(b.digest) || isSplineMadeBlob(b.bytes) || isDistanceBricksBlob(b.bytes)) {
       if (digestBytes(b.bytes) !== b.digest) return fail('export_bundle_forbidden_content', 'internal', `terrain tile ${b.path} does not match its digest`);
       continue;
     }
-    let text: string;
-    try {
-      text = blockDataText(b.bytes, ctx.gzip);
-    } catch (e) {
-      return fail('export_scene_invalid', 'internal', `block chunk data ${b.path} does not read back: ${e instanceof Error ? e.message : String(e)}`);
-    }
-    const c = textPatternCounts(text, patterns);
+    // Any other buffer is scanned as the text it holds.
+    const c = textPatternCounts(new TextDecoder().decode(b.bytes), patterns);
     if (c.a + c.b + c.c + c.e + c.g + c.i !== 0 || digestBytes(b.bytes) !== b.digest) {
-      return fail('export_bundle_forbidden_content', 'internal', `forbidden content in block chunk data ${b.path}`);
+      return fail('export_bundle_forbidden_content', 'internal', `forbidden content in buffer ${b.path}`);
     }
   }
   // Every script and its source map: the forbidden patterns must be zero. This
@@ -408,6 +411,7 @@ export async function exportProjectM3(
       parsedManifest,
       captured,
       now,
+      voxelFiles: voxels.files,
     });
     if (!written.ok) {
       staging.abort();
@@ -415,6 +419,8 @@ export async function exportProjectM3(
     }
     const published = staging.publish(dirName);
     if (!published.ok) return { ok: false, error: published.error };
+    // What the export left out of the project (retired formats it keeps as stored) is listed with its warnings.
+    const retired = retiredSystemsProblemLines(captured.scenes ?? [], captured.content).map((message) => ({ code: RETIRED_SYSTEMS_PROBLEM, message }));
     return {
       ok: true,
       outputDir: dirName,
@@ -426,7 +432,7 @@ export async function exportProjectM3(
       buildId: closure.buildId,
       contentDigest: parsedManifest.contentDigest,
       outputDigest: written.outputDigest,
-      ...(closure.checks.length > 0 ? { warnings: closure.checks.map((c) => ({ code: c.code, message: c.message })) } : {}),
+      ...(closure.checks.length + voxels.notes.length + retired.length > 0 ? { warnings: [...closure.checks.map((c) => ({ code: c.code, message: c.message })), ...voxels.notes, ...retired] } : {}),
     };
   } catch (e) {
     staging.abort();
@@ -460,6 +466,8 @@ async function writeOutput(
     parsedManifest: RuntimeContentManifestV5;
     captured: { scene: unknown; revision: number };
     now: () => number;
+    /** The voxel worlds' region files, copied whole from where the backend has them. */
+    voxelFiles: readonly ShippedVoxelFileCopy[];
   },
 ): Promise<ExportResult | { ok: true; outputDigest: string }> {
   const entries: { path: string; digest: string; byteLength: number }[] = [];
@@ -520,7 +528,7 @@ async function writeOutput(
       }
       for (const d of decodersNeeded([{ bytes, contentType: a.contentType }])) decoders.add(d);
       assetBytes += n;
-    } else if (n % 40 !== 0 && !closure.rawBuffers.has(a.digest) && (head === null || !(isTerrainTileBlob(head) || isTerrainOverviewBlob(head) || isScatterBlob(head) || isSplineMadeBlob(head) || isArchitectureBlob(head) || isDistanceBricksBlob(head)))) {
+    } else if (n % 40 !== 0 && !closure.rawBuffers.has(a.digest) && (head === null || !(isSplineMadeBlob(head) || isDistanceBricksBlob(head)))) {
       return fail('scan_forbidden_content', 'internal', `an instance buffer does not match its size (${a.path})`);
     }
     entries.push({ path: a.path, digest: a.digest, byteLength: n });
@@ -556,6 +564,18 @@ async function writeOutput(
     }
     decoders.add('basis');
     assetBytes += total;
+  }
+
+  // The voxel worlds' region files, one at a time, each the bytes the build listed (a world edited meanwhile fails the export).
+  for (const f of parts.voxelFiles) {
+    let bytes: Uint8Array;
+    try {
+      bytes = ctx.fs.read(f.source);
+    } catch (e) {
+      return copyFailure(f.path, e instanceof Error ? e.message : String(e));
+    }
+    if (bytes.length !== f.byteLength || digestBytes(bytes) !== f.digest) return copyFailure(f.path, `a voxel world's region file is not the one the build listed (${bytes.length} bytes, ${f.byteLength} listed)`);
+    put(f.path, bytes, f.digest);
   }
 
   // three's Draco/Basis decoders ship only when a shipped file needs them.

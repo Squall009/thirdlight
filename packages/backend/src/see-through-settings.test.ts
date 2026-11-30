@@ -81,17 +81,14 @@ describe('see-through settings and the object flag (real backend)', () => {
     const boxValue = async (): Promise<Any> => (await open()).scene.entities.find((e: Any) => e.id === box).components.box;
     await ok('setComponent', { entityId: box, component: 'box', value: { ...(await boxValue()), seeThrough: false } });
     expect(await refused('setComponent', { entityId: box, component: 'box', value: { ...(await boxValue()), seeThrough: 'no' } })).toBeTruthy();
-    // Generated architecture and a block layer opt out the same way (made with the flag).
-    const arch = (await ok('createEntity', { sceneId: 'scene-main', kind: 'group', name: 'Rooms', components: { architecture: { elements: [{ id: 'wall', kind: 'sweep', path: { points: [[0, 0, 0], [6, 0, 0]] }, profile: 'wall' }], profiles: { wall: { points: [[0, 0], [0, 3]], slots: ['lower_wall'] } }, seeThrough: false } } })).createdId as string;
-    const layer = (await ok('createEntity', { sceneId: 'scene-main', kind: 'group', name: 'Blocks', components: { blockLayer: { cellSize: [1, 1, 1], bounds: { min: [0, 0, 0], max: [8, 8, 8] }, seeThrough: false } } })).createdId as string;
-    expect(await refused('createEntity', { sceneId: 'scene-main', kind: 'group', name: 'Bad', components: { blockLayer: { cellSize: [1, 1, 1], bounds: { min: [0, 0, 0], max: [8, 8, 8] }, seeThrough: 0 } } })).toBeTruthy();
+    // Generated architecture and block layers are retired formats: no command makes one, flag or not.
+    expect(await refused('createEntity', { sceneId: 'scene-main', kind: 'group', name: 'Rooms', components: { architecture: { elements: [{ id: 'wall', kind: 'sweep', path: { points: [[0, 0, 0], [6, 0, 0]] }, profile: 'wall' }], profiles: { wall: { points: [[0, 0], [0, 3]], slots: ['lower_wall'] } }, seeThrough: false } } })).toBe('retired_format');
+    expect(await refused('createEntity', { sceneId: 'scene-main', kind: 'group', name: 'Blocks', components: { blockLayer: { cellSize: [1, 1, 1], bounds: { min: [0, 0, 0], max: [8, 8, 8] }, seeThrough: false } } })).toBe('retired_format');
 
     // A new session opens what was written.
     const opened = await open();
     const comps = (id: string): Any => opened.scene.entities.find((e: Any) => e.id === id).components;
     expect(comps(box).box.seeThrough).toBe(false);
-    expect(comps(arch).architecture.seeThrough).toBe(false);
-    expect(comps(layer).blockLayer.seeThrough).toBe(false);
 
     // Back to the default: the flag leaves the document (absent: takes part).
     await ok('setComponent', { entityId: box, component: 'box', value: { ...(await boxValue()), seeThrough: null } });
@@ -113,8 +110,6 @@ describe('see-through settings and the object flag (real backend)', () => {
       expect(seeThroughSettingsOfProject(content.settings)).toEqual({ enabled: true, radius: 0.35, softness: 0.25, maxFade: 0.6, depthMargin: 0.5, fadeTime: 0.4, padding: 0.6 });
       const played = (id: string): Any => ((started.snapshot as Any).scene.entities as Any[]).find((e) => e.id === id).components;
       expect(played(box).box.seeThrough).toBe(false);
-      expect(played(arch).architecture.seeThrough).toBe(false);
-      expect(played(layer).blockLayer.seeThrough).toBe(false);
     } finally {
       editor.close();
     }

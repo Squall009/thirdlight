@@ -1,11 +1,13 @@
-# Trim sheet spec: how to author a sheet that works with every kit
+# Trim sheet spec: how to author a sheet that works with every model
 
-**Goal:** paint one trim sheet that dresses everything the engine builds —
-generated rooms and buildings, block walls and floors, and the kit pieces
-(doors, windows, wall pieces) you model yourself — and swaps in for any
-other sheet made to the same spec. This page is the art spec: the sizes, the
-rows, the maps, and how to UV a model against the rows. The editor side
-(the row table, importing, checking padding) is in [Trim sheets](trim-sheets.md).
+**Goal:** paint one trim sheet that dresses the models you UV against its
+rows (doors, frames, railings, props, a spline's pieces) and swaps in for
+any other sheet made to the same spec. This page is the art spec: the sizes,
+the rows, the maps, and how to UV a model against the rows. The editor side
+(the row table, importing, checking padding) is in [Material graphs: Trim
+sheets](../features/material-graphs.md#trim-sheets). A voxel world's kit
+pieces follow their kit's own trim layout instead ([Kits](../features/voxel/kits.md),
+[Make a kit](../features/voxel/make-a-kit.md)).
 
 The art-factory Texture Designer lays sheets out by the same rules (its
 defaults are already 2048², 512 px/m, 8 px gutters, 16 px alignment), and
@@ -111,55 +113,10 @@ free pixels or by giving up a standard slot's space; a style or a
 profile then names that slot. Keep the standard slots at the bounds above
 so the sheet still swaps in for any other made to this spec.
 
-## What reads which slot
-
-| Slot | Generated rooms and buildings | Block layers |
-|---|---|---|
-| `floor` | Floors (a fill's default slot), stair treads | Tops and undersides of blocks |
-| `upper_wall` | Wall faces above the dado, ceilings, vaults, roofs (the roof's default slot) | Wall faces above the layer's first storey of cells |
-| `lower_wall` | Wall faces below the dado, stair risers | Wall faces of the first storey of cells |
-| `baseboard` | Band profiles: baseboards, dado rails, string courses | — |
-| `crown` | Cove profiles under a ceiling | — |
-| `frame` | Frame profiles round doors and windows, the reveals (jambs, head, sill) of an opening, the starter rail | — |
-| `column` | Shaft profiles (pilasters, columns), round profiles (pipes) | — |
-| `bevel` | Wall tops and chamfers | — |
-| `emissive` | Nothing by default: a profile's slot may name it for a lit-looking strip (lamps, sign bands) | — |
-| `decals` | Decal materials that name a cell | — |
-
-A block layer's wall face missing its row falls back along `lower_wall` →
-`upper_wall` (or the other way round), tops along `floor` → `upper_wall` →
-`lower_wall`, then the sheet's first row. A generated part whose slot the
-sheet lacks is not drawn (unless its profile names a fallback slot the sheet
-has), and Play's architecture problems name the row.
+## The emissive row
 
 The trim material has no emission of its own: the `emissive` row draws only
 as the colours you paint (it lights nothing and does not bloom).
-
-How the heights meet the geometry (a sheet with **rows at their real
-height** on, as new sheets and imported layouts are; see
-[Trim sheets](trim-sheets.md#rows-at-their-real-height)):
-
-- **Fields repeat at their own height.** A `tile_uv` row repeats up a
-  surface from the part's lower end, and the last repeat is cut where the
-  part ends — never stretched (a 3 m wall wears `upper_wall` three times; a
-  0.9 m dado wears `lower_wall` once and 0.4 m of it again, under the dado
-  rail). On 1 m and 0.5 m block cells and 3 m storeys the standard field
-  heights divide evenly, so nothing is cut.
-- **Trims are drawn once, at their own height.** A `tile_u` row on a part
-  within 5 % of its height is fitted to it (a 0.15 m baseboard on the
-  0.156 m row); on a shorter part the row's top shows at its painted scale,
-  on a taller part the row sits at the top and its bottom edge carries on
-  below. Size the parts to the rows: a style slider tied to a row (a band's
-  height, a frame's width) shows the row's height and offers **Snap to row**,
-  and a part that doesn't fit is listed in the sheet's problems.
-- **Block walls repeat the wall rows up each face.** The mesher cuts a wall
-  face where its row repeats (`lower_wall` on a 1 m first-storey cell: two
-  repeats of 0.5 m), counted from the layer's row 0, so the pattern runs on
-  unbroken from cell to cell.
-
-A sheet with the option off is drawn as sheets made before it were: every
-part fitted to a whole number of rows and stretched, block wall faces one
-row each.
 
 ## Maps
 
@@ -199,13 +156,13 @@ Three textures, all 2048² with identical layouts:
   differ top and bottom; the gutters repeat the edge rows, so nothing of the
   neighbouring row is ever read.
 - **No feature crosses a row boundary.** Every row must read correctly on
-  its own: a model or a generator may put any row next to any other.
+  its own: a model may put any row next to any other.
 
 ## UV a model against the rows
 
-Kit pieces (a door, a window, a wall piece, a corner) and models that
-replace a generated segment can wear the sheet too: UV them in **strip
-space**, so the same model restyles when the sheet is swapped.
+Models (a door, a window frame, a railing, a pillar) wear the sheet when
+UVed in **strip space**, so the same model restyles when the sheet is
+swapped.
 
 - **u is metres along the part × density ÷ width:** u = metres × 512 ÷ 2048
   = **metres ÷ 4**. One metre of a frame is 0.25 of u; u may run past 1 (the
@@ -222,42 +179,23 @@ space**, so the same model restyles when the sheet is swapped.
   `frame` row). A part taller than a field row repeats the row in separate
   UV islands (a face cannot wrap inside one row).
 - **Upright:** a row's top pixels go at the top of a vertical part.
-- **A wall piece** (a kit model put in place of one segment of a room's
-  wall) is an edge piece like any other: **one cell long along +X**, origin
-  at its bottom centre. It is drawn as a block layer draws a run of edge
-  pieces, one copy per cell along the segment (a 4-cell wall on 1 m cells
-  takes four copies; on 2 m cells a 6 m wall takes three). A diagonal
-  segment, no whole number of cells long, takes the nearest count, each
-  copy scaled a little to fill it. Set **stretch** off to place one copy at
-  its own size at the segment's middle, and model it at the length it will
-  be used. (A raw element's override, made outside a kit, keeps the older
-  rule: made 1 m long from its start and stretched to the segment.)
 
-### Placing and naming kit pieces
+### Placing and naming pieces
 
-- **Origin at the bottom centre.** An edge piece (a wall, door, window or
-  railing on a block layer's cell edge) stands at the bottom centre of the
-  edge, **+X along the edge, +Z facing across it**, +Y up. An opening's model
-  (a door or window in a generated wall) stands at the opening's middle at
-  its sill height, on the wall's centre line, +X along the wall and +Z to
-  the right of the path's direction (inside a room drawn clockwise). In
-  Blender's terms (the glTF exporter turns Blender Z up into +Y and
-  Blender −Y into +Z): length along +X, up along +Z, front facing −Y.
+- **Origin at the bottom centre**, **+X along the piece, +Z facing out**,
+  +Y up. In Blender's terms (the glTF exporter turns Blender Z up into +Y
+  and Blender −Y into +Z): length along +X, up along +Z, front facing −Y.
 - **Apply the transforms.** Each piece's top-level node sits at the file's
   origin with no rotation or scale: the engine keeps a node's own transform,
   so a piece modelled away from the origin draws offset.
-- **Metres, sized to the grid.** One block cell is 1 m wide by default; an
-  edge piece is one storey of cells tall, or a multiple; a wall or railing
-  piece is one cell long (a longer wall is several copies, one per cell), a
-  door or window piece a whole number of cells wide (its hole is that many
-  cells).
+- **Metres.** Model at the size it is used (a voxel cell is 0.5 m).
 - **Names:** `<piece>_LOD0`, `<piece>_LOD1`, `<piece>_LOD2` for the render
   levels (the engine switches below 8 % and 3 % of screen height by default)
   and `<piece>_COL` for its collision mesh (never drawn; a few boxes or
   convex parts), and optionally `<piece>_OCC` for an occluder stand-in
   (below). Several pieces may share one GLB as top-level nodes. See
   [Assets: levels of detail](../features/assets.md#levels-of-detail).
-- **A triangle budget per piece**, set for the kit and kept: as a guide, a
+- **A triangle budget per piece**, set and kept: as a guide, a
   door or window 500–2,000 triangles at LOD0, about half at LOD1 and a
   quarter at LOD2. Fine detail goes into the sheet's normal map, not
   geometry; no hidden faces inside walls.
@@ -299,9 +237,7 @@ surface.
 **Trim data** — R occlusion (0 open, 1 fully occluded), A wetness — lives in
 an attribute of its own, never in `COLOR_0`:
 
-- **Generated architecture** writes it: its baked corner occlusion in R and
-  the block layer's wall-paint wetness in A. You never author it.
-- **A kit piece authored with trim data in `COLOR_0`** (R occlusion,
+- **A model authored with trim data in `COLOR_0`** (R occlusion,
   B wetness, the old convention) has the import setting **Vertex colours:
   trim data** (`setAssetOptions {vertexColors: "trim"}`): the model's
   `COLOR_0` moves into the trim data as it loads, and the model keeps its
@@ -309,18 +245,15 @@ an attribute of its own, never in `COLOR_0`:
   material whose file carries `COLOR_0` there; set it yourself on one you
   import into an open project. A file may also carry the trim data directly
   in a `_TL_TRIM_DATA` attribute (VEC4, R occlusion, A wetness).
-- **Block layers** write their own paint (`COLOR_0` the four layer weights,
-  `COLOR_1` red the wetness). You never author those.
-
-So **leave `COLOR_0` out of kit pieces** unless you mean it: a model with
+So **leave `COLOR_0` out of pieces** unless you mean it: a model with
 no vertex colours reads clean, dry and unoccluded. Paint wetness and layers
 in the editor's [vertex paint editor](vertex-paint.md) instead.
 
 ## Checklist
 
-The [kit editor](kit-editor.md) runs this list on a kit's sheet and pieces
-(items 7, 8 and 10 of the sheet's are for you to check: the engine cannot
-tell a normal map's convention or a channel's meaning from its pixels).
+The row table's warnings and **Check padding** test items 1–5 and 9 of the
+sheet's; the rest are for you to check (the engine cannot tell a normal
+map's convention or a channel's meaning from its pixels).
 
 A sheet:
 
@@ -341,13 +274,13 @@ A sheet:
 9. The row table shows no warnings and a safe mip level of 4.
 10. `layout.json` imports with no layer skipped.
 
-A kit piece:
+A piece:
 
 1. Origin at the bottom centre; +X along, +Z facing out, +Y up (glTF).
 2. Top-level nodes at the file origin, transforms applied.
-3. Sized in whole cells (1 m by default) and storeys.
+3. Modelled in metres at the size it is used.
 4. `<piece>_LOD0..2` and a `<piece>_COL` present (a `<piece>_OCC` only
-   where its own surfaces are not solid); triangles within the kit's budget.
+   where its own surfaces are not solid); triangles within its budget.
 5. UV0 inside the rows: u = metres ÷ 4, v within one row's inset bounds,
    no face spanning two rows.
 6. No `COLOR_0` unless it carries the reserved meaning above.

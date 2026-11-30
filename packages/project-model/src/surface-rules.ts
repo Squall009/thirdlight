@@ -26,18 +26,13 @@
  * Pure and deterministic: the noise is a lattice hash with products and
  * `Math.floor` only, every other condition plain arithmetic.
  */
-import { isPlainObject, latticeHash4 } from '@thirdlight/shared';
+import { fadeRangeAt, isPlainObject, latticeHash4, type FadeRange } from '@thirdlight/shared';
 import type { ModelErrorV2 } from './errors';
-import type { CellMetaValue } from './block-layers';
-import { TERRAIN_LAYER_MAX } from './terrain-sizes';
+import { MATERIAL_LAYER_MAX } from './material-layers';
+import type { CellMetaValue } from './block-chunk-binary';
 
-/** A condition's range: 1 within [min, max] (an absent end is open), fading to 0 over `fade` beyond each end. */
-export interface RuleRange {
-  min?: number;
-  max?: number;
-  /** How far past an end the condition fades out (the range's unit; absent or 0: a hard edge). */
-  fade?: number;
-}
+/** A condition's range (the shared definition: 1 within [min, max], fading to 0 over `fade` beyond each end). */
+export type RuleRange = FadeRange;
 
 export interface SurfaceRule {
   /** What the rule is called in the editor ("Rock on steep slopes"; absent: a summary of its conditions). Paints nothing. */
@@ -143,7 +138,7 @@ export function validateSurfaceRules(value: unknown, path: string, errors: Model
     err(errors, 'field_type', path, 'rules are a list of {name?, layer, strength?, face?, height?, slope?, cavity?, noise?, weight?, blocks?, meta?}', value);
     return;
   }
-  const layerMax = blocks ? SURFACE_RULE_BLOCK_LAYERS - 1 : TERRAIN_LAYER_MAX;
+  const layerMax = blocks ? SURFACE_RULE_BLOCK_LAYERS - 1 : MATERIAL_LAYER_MAX;
   value.forEach((r, i) => {
     const p = `${path}/${i}`;
     if (!isPlainObject(r)) return err(errors, 'field_type', p, 'a rule is an object {layer, …conditions}', r);
@@ -219,21 +214,8 @@ function sortLayers(layers: number[], weights: number[], n: number): void {
   }
 }
 
-/** `t` eased (smoothstep), clamped to [0, 1]. */
-function ease(t: number): number {
-  if (t <= 0) return 0;
-  if (t >= 1) return 1;
-  return t * t * (3 - 2 * t);
-}
-
 /** A range condition's value at `v` (see {@link RuleRange}). */
-export function ruleRangeAt(r: RuleRange, v: number): number {
-  const fade = r.fade ?? 0;
-  let k = 1;
-  if (r.min !== undefined && v < r.min) k = fade > 0 ? ease(1 - (r.min - v) / fade) : 0;
-  if (r.max !== undefined && v > r.max) k *= fade > 0 ? ease(1 - (v - r.max) / fade) : 0;
-  return k;
-}
+export const ruleRangeAt = fadeRangeAt;
 
 /** {@link latticeHash4} in [0, 1). */
 const hash01 = (ix: number, iy: number, iz: number, seed: number): number => latticeHash4(ix, iy, iz, seed) / 4294967296;
@@ -287,9 +269,9 @@ export class SurfaceRuleSet {
   /** The farthest a rule's cavity reaches (metres; 0: none). */
   readonly reach: number;
   private readonly blockSets: (Set<string> | null)[];
-  private readonly w = new Float64Array(TERRAIN_LAYER_MAX + 1);
+  private readonly w = new Float64Array(MATERIAL_LAYER_MAX + 1);
   /** The layers holding weight at the current point (the first `activeCount`). */
-  private readonly active = new Int32Array(TERRAIN_LAYER_MAX + 1);
+  private readonly active = new Int32Array(MATERIAL_LAYER_MAX + 1);
   private activeCount = 0;
   /** The cavities measured at the current point, by radius (the first `cavityCount`; rules name a few radii). */
   private readonly cavityRadii = new Float64Array(8);

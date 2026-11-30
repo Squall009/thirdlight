@@ -112,6 +112,11 @@ export interface SceneAdapterModelAsset {
   readonly occluder?: ModelOccluderMode;
   /** The row names a distance-field file (bricks and surfels: placed static, the lighting knows its shape). */
   readonly bricks?: boolean;
+  /**
+   * The model's row names stamp materials (`voxelStamp`): its static objects in a voxel world are that world's prop
+   * cells too, and their model is drawn only to the world's detail reach (stamped-draw-cut.ts).
+   */
+  readonly stamped?: boolean;
 }
 
 /** One committed `modelAnimation` entity mapping. */

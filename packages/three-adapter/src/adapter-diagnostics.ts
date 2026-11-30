@@ -68,16 +68,19 @@ export function adapterDiagnostics(p: AdapterParts, frame: AdapterFrame): SceneA
   if (probeState !== null) d.probes = probeState;
   // The surface cache once the loaded scene has a static surface for it.
   const cache = p.surfaceCache !== null && !disposed ? p.surfaceCache.diagnostics() : null;
-  if (cache !== null && (cache.tiles.offered > 0 || cache.ringBytes > 0 || cache.preparing > 0 || cache.reading > 0)) d.surfaceCache = { ...cache, ...(p.surfaceLight !== null ? { light: p.surfaceLight.diagnostics() } : {}) };
+  if (cache !== null && (cache.tiles.offered > 0 || cache.preparing > 0 || cache.reading > 0)) d.surfaceCache = { ...cache, ...(p.surfaceLight !== null ? { light: p.surfaceLight.diagnostics() } : {}) };
   if (p.opts.textureStreamer !== undefined && !disposed) d.textures = p.opts.textureStreamer.observe();
   decalDiagnostics(p, d);
   const painted = disposed ? null : vertexPaintDiagnostics(p.scene);
   if (painted !== null) d.vertexPaint = painted;
   if (p.level.seeThrough.diagnostics().armed) d.seeThrough = p.level.seeThrough.diagnostics();
-  const bent = p.level.foliageBend.subjects();
-  if (bent.length > 0) d.foliageBend = { subjects: bent };
+  const pressing = p.level.interactors.objects();
+  const field = p.materials.library?.interaction.state();
+  if (pressing.length > 0 || field?.live === true) d.interaction = { objects: pressing, ...(field !== undefined ? { field } : {}) };
   if (liveRenderer !== null && frame.drawn) d.frame = { drawCalls: frame.counts.drawCalls, triangles: frame.counts.triangles };
   if (!disposed) d.sceneGraph = p.graph.counts();
+  const stamped = p.entities.stampCut.counts;
+  if (!disposed && stamped.drawn + stamped.cut > 0) d.stampedModels = { ...stamped };
   return d;
 }
 

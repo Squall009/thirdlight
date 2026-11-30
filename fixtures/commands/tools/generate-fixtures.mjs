@@ -149,7 +149,7 @@ function defaultContent() {
 
 function manifestObj(id, name, createdAt) {
   // A current project: the recorded upgrades of 8 behind it (a new project has them).
-  return { schemaVersion: 8, engineVersion: "0.1.0", id, name, createdAt, upgrades: ["bloom-exposure", "light-counts", "planes"] };
+  return { schemaVersion: 8, engineVersion: "0.1.0", id, name, createdAt, upgrades: ["bloom-exposure", "dressing", "interactor", "light-counts", "planes"] };
 }
 
 const RETENTION = 128;
@@ -801,7 +801,7 @@ const putProject = (prefix, projectFileMap) => {
 // (project-model NEW_PROJECT_SETTINGS), so the new-project fixture, which the
 // workspace's createProject bytes are compared against, carries them. The
 // scenarios and the defect fixtures derived from it start from plain content.
-const NEW_PROJECT_SETTINGS = { ambient_occlusion: 1, block_chunk_storage: 1 };
+const NEW_PROJECT_SETTINGS = { ambient_occlusion: 1 };
 const newProjectFiles = (snap) => ({
   ...projectFiles(P, MAIN, snap),
   "content.json": fileJson(contentFileObj(P, snap.contentRevision, { ...snap.content, settings: { ...NEW_PROJECT_SETTINGS } }, snap.contentRecords)),

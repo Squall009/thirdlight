@@ -27,6 +27,7 @@ import {
   type GraphEdge,
   type GraphNode,
   type GraphNodeDef,
+  isRetiredNodeType,
 } from '@thirdlight/project-model';
 
 import { compileBehaviorGraph, createBehaviorCompiler } from '../../packages/behavior-build/src/index';
@@ -185,6 +186,16 @@ export function recordingContext(calls: string[], phase: 'intent' | 'transform',
       changes: rec('grid.changes', () => []),
       diff: rec('grid.diff', { version: 1, layers: [] }),
       applyDiff: rec('grid.applyDiff', true),
+    },
+    voxels: {
+      worlds: rec('voxels.worlds', () => ['slice']),
+      changes: [],
+      waits: [],
+      saves: [],
+      mismatches: [],
+      get: rec('voxels.get', { material: 1, role: 0, shape: 15, wetness: 0 }),
+      coverageAt: rec('voxels.coverageAt', 0.5),
+      save: rec('voxels.save', 1),
     },
     scatter: {
       near: rec('scatter.near', () => [{ address: 'ground#scatter:trees:1,2', source: 'ground', rule: 'trees', cell: [1, 2], position: [1, 0, 2], rotation: [0, 0, 0, 1], scale: 1, hidden: false }]),
@@ -510,15 +521,6 @@ describe('the visual-script catalogue (every node type compiles and runs)', () =
       'emit(transform).quaternion',
       'emit(transform).up',
       'events',
-      // The grid's change list and save diff are read as data by scripts.
-      'grid.applyDiff',
-      'grid.changes',
-      'grid.diff',
-      // The door links are a list scripts walk (graphs take the nearest).
-      'grid.doorLinks',
-      // A block type's slot map is written and read in code.
-      'grid.setTypeMaterials',
-      'grid.typeMaterials',
       'input.bindings',
       'input.device',
       'input.glyph',
@@ -529,10 +531,35 @@ describe('the visual-script catalogue (every node type compiles and runs)', () =
       'random.pick',
       'random.stream().pick',
       'saves.migration',
-      // The scatter copies scripts hid or removed are read as data (a save keeps them).
-      'scatter.changed',
       // The timeline events as a list (Timeline ended / marker check one).
       'timeline.events',
+      // A region (point, box or ball) and a world handle are not graph types yet (brushes bring region inputs).
+      'voxels.dig',
+      // A path's points and its ends are points (no graph input or list output yet); its answer comes at a later step.
+      'voxels.findPath',
+      'voxels.isResident',
+      // A material record is an object of fields: not a graph output yet.
+      'voxels.materialAt',
+      'voxels.materialOf',
+      'voxels.paint',
+      // A portal list is a list of objects: not a graph output yet.
+      'voxels.portalsOf',
+      // A ray's origin and direction are points (no graph input yet), a region an object (no graph output yet).
+      'voxels.raycast',
+      // A reach's start is a point and its answer an object, at a later step.
+      'voxels.reach',
+      'voxels.regionAt',
+      // A save is bytes and a field list a list of names: not graph inputs.
+      'voxels.restore',
+      // A world's distances are an object of groups: not a graph input or output yet.
+      'voxels.rings',
+      'voxels.set',
+      'voxels.setRings',
+      'voxels.setSavedFields',
+      // A surface is an object of fields: not a graph output yet.
+      'voxels.surfaceAt',
+      'voxels.whenResident',
+      'voxels.world',
     ]);
     // Intents: one node per kind, with its phase.
     const emit = BEHAVIOR_API_NODES.filter((s) => s.type.startsWith('api.emit.'));
@@ -550,6 +577,16 @@ describe('the visual-script catalogue (every node type compiles and runs)', () =
   });
 
   for (const def of CATALOGUE) {
+    // A node of a family the voxel world removed is kept in a script, which then fails to compile naming it.
+    if (isRetiredNodeType(def.type)) {
+      it(`${def.type} (${def.label}) fails to compile, naming the node`, async () => {
+        const r = await compileBehaviorGraph(compiler, { behaviorId: 'script', graph: scriptFor(def), env: ENV, limits: { timeoutMs: 30_000 } });
+        expect(r.ok).toBe(false);
+        const named = r.ok ? [] : r.failure.diagnostics.filter((d) => d.nodeId === 'subject');
+        expect(named.map((d) => d.message).join('\n')).toContain(`"${def.type}" reads`);
+      });
+      continue;
+    }
     it(`${def.type} (${def.label})`, async () => {
       const graph = scriptFor(def);
       const { calls, error } = await run(graph);

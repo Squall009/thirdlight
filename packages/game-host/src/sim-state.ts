@@ -20,14 +20,16 @@
  * (the MCP observation, bots and the determinism tests compare them).
  */
 import { AUDIO_MAX_QUEUED_COMMANDS, clampAlpha, DEFAULT_FIXED_STEP_HZ, EFFECT_MAX_QUEUED_REQUESTS, interpolateTransformInto, materialChangeKey, type TransformState } from '@thirdlight/runtime';
-import { applyUiOutputToModel, mergeUiOutput, type DebugCommandState, type AnimatorPose, type AudioCommand, type CameraViewInfo, type Runtime, type RuntimeDiagnostics, type SceneSetView, type PointerSample, type UiOutput, type UiShownDocument, type ModeView } from '@thirdlight/runtime';
+import { applyUiOutputToModel, mergeUiOutput, type DebugCommandState, type AnimatorPose, type AudioCommand, type CameraViewInfo, type Runtime, type RuntimeDiagnostics, type RuntimeDiagnosticsHead, type SceneSetView, type PointerSample, type UiOutput, type UiShownDocument, type ModeView } from '@thirdlight/runtime';
 import { CAMERA_POSE_FLOATS, STEP_PAIR_STRIDE, TRANSFORM_STRIDE, type FrameState, type SceneEntities, type SceneSetWire } from './sim-protocol';
-import { deepFreeze } from '@thirdlight/shared';
+import { deepFreeze, threadProfiler } from '@thirdlight/shared';
 
 /** Send every transform when more than this share of the entities moved (the index list would cost more). */
 const FULL_SHARE = 0.25;
 /** Diagnostics ride along at least this often (frames) even when nothing notable changed. */
 const DIAG_EVERY = 60;
+/** The runtime's diagnostics read for a frame (whether or not they ride along). */
+const DIAGNOSTICS_SPAN = threadProfiler.span('runtime diagnostics read', 'other');
 
 type MutableFrame = { -readonly [K in keyof FrameState]: FrameState[K] };
 
@@ -51,7 +53,6 @@ export class FrameEncoder {
   /** The material swaps last sent ('': none). */
   private swapsKey = '';
   /** The cut-away state last sent (the runtime hands out a new object only when it changes). */
-  private cutawaySent: unknown = null;
   /** The look overrides last sent ('': none). */
   private looksKey = '';
   private posesKey = '';
@@ -139,16 +140,24 @@ export class FrameEncoder {
 
   encode(rt: Runtime, seq: number, extra: { digests?: string[]; tickError?: { code: string; message: string }; memoryBytes?: number | null }): { state: FrameState; transfer: ArrayBuffer[] } {
     const transfer: ArrayBuffer[] = [];
-    const d = rt.getDiagnostics();
-    const diag = d.ok ? d.diagnostics : null;
+    // Every frame reads only the head; the full diagnostics (every voxel world's stats among them) are built on
+    // the frames that send them.
+    const full = (): RuntimeDiagnostics | null => {
+      threadProfiler.begin(DIAGNOSTICS_SPAN);
+      const d = rt.getDiagnostics();
+      threadProfiler.end(DIAGNOSTICS_SPAN);
+      return d.ok ? d.diagnostics : null;
+    };
+    let diag: RuntimeDiagnostics | null = null;
+    const head: RuntimeDiagnosticsHead | null = rt.diagnosticsHead !== undefined ? rt.diagnosticsHead() : (diag = full());
     const out: MutableFrame = {
       seq,
-      stepIndex: diag?.stepIndex ?? 0,
-      simTime: diag?.simTime ?? 0,
+      stepIndex: head?.stepIndex ?? 0,
+      simTime: head?.simTime ?? 0,
       alpha: 0,
       rate: 0,
-      frameCount: diag?.frameCount ?? 0,
-      state: diag?.state ?? 'disposed',
+      frameCount: head?.frameCount ?? 0,
+      state: head?.state ?? 'disposed',
       paused: rt.isPaused === true,
       debugHeld: rt.debugHeld === true,
     };
@@ -254,20 +263,13 @@ export class FrameEncoder {
     }
     // The material swaps (only when they changed; never for a game that made none).
     const swapEntities = rt.materialSwaps?.();
-    const swapBlocks = rt.blockMaterialSwaps?.();
-    if ((swapEntities !== undefined && swapEntities.size > 0) || (swapBlocks !== undefined && swapBlocks.size > 0) || this.swapsKey !== '') {
-      const swaps = { entities: [...(swapEntities ?? [])].map(([id, m]) => [id, { ...m }] as const), blocks: [...(swapBlocks ?? [])].map(([id, m]) => [id, { ...m }] as const) };
-      const key = swaps.entities.length === 0 && swaps.blocks.length === 0 ? '' : JSON.stringify(swaps);
+    if ((swapEntities !== undefined && swapEntities.size > 0) || this.swapsKey !== '') {
+      const swaps = { entities: [...(swapEntities ?? [])].map(([id, m]) => [id, { ...m }] as const) };
+      const key = swaps.entities.length === 0 ? '' : JSON.stringify(swaps);
       if (key !== this.swapsKey) {
         this.swapsKey = key;
         out.swaps = swaps;
       }
-    }
-    // What scripts set for the cut-aways (only when it changed).
-    const cutaway = rt.blockCutaways?.();
-    if (cutaway !== undefined && cutaway !== this.cutawaySent) {
-      if (this.cutawaySent !== null || cutaway.subject !== null || cutaway.forced.length > 0) out.cutaway = cutaway;
-      this.cutawaySent = cutaway;
     }
     // The look overrides (only when they changed; never for a game that set none).
     const looks = rt.entityLooks?.();
@@ -370,9 +372,6 @@ export class FrameEncoder {
     // Scripts' asset loads and releases (the page holds the assets).
     const assetReq = rt.takeAssetRequests?.() ?? [];
     if (assetReq.length > 0) out.assetReq = assetReq;
-    // Block-layer chunks the simulation changed.
-    const grid = rt.takeGridChanges?.() ?? [];
-    if (grid.length > 0) out.grid = grid;
     // Material parameters scripts changed (a data grid's bytes travel as a transfer).
     const mat = rt.takeMaterialChanges?.() ?? [];
     if (mat.length > 0) {
@@ -414,12 +413,15 @@ export class FrameEncoder {
     }
     // Diagnostics: on a change of state or error count, on request, and now and then.
     this.framesSinceDiag += 1;
-    if (diag !== null && (this.diagWanted || diag.state !== this.diagState || diag.errorCount !== this.diagErrors || this.framesSinceDiag >= DIAG_EVERY)) {
-      this.diagWanted = false;
-      this.diagState = diag.state;
-      this.diagErrors = diag.errorCount;
-      this.framesSinceDiag = 0;
-      out.diag = diag;
+    if (head !== null && (this.diagWanted || head.state !== this.diagState || head.errorCount !== this.diagErrors || this.framesSinceDiag >= DIAG_EVERY)) {
+      diag ??= full();
+      if (diag !== null) {
+        this.diagWanted = false;
+        this.diagState = diag.state;
+        this.diagErrors = diag.errorCount;
+        this.framesSinceDiag = 0;
+        out.diag = diag;
+      }
     }
     if (extra.digests !== undefined && extra.digests.length > 0) out.digests = extra.digests;
     if (extra.tickError !== undefined) out.tickError = extra.tickError;
@@ -524,11 +526,8 @@ export class FrameMirror {
   /** The switched-off objects and the light values scripts wrote. */
   inactive: ReadonlySet<string> = new Set();
   lights: ReadonlyMap<string, import('@thirdlight/runtime').LightOverride> = new Map();
-  /** The material swaps of objects and of block types. */
+  /** The material swaps of objects. */
   swapEntities: ReadonlyMap<string, Readonly<Record<string, string>>> = new Map();
-  swapBlocks: ReadonlyMap<string, Readonly<Record<string, string>>> = new Map();
-  /** What scripts set for the block layers' cut-aways. */
-  cutaway: import('@thirdlight/runtime').GridCutawayState = { subject: null, forced: [] };
   /** The look overrides. */
   looks: ReadonlyMap<string, { readonly emissive?: string; readonly emissiveIntensity?: number; readonly tint?: string }> = new Map();
   poses: ReadonlyMap<string, AnimatorPose> = new Map();
@@ -546,8 +545,6 @@ export class FrameMirror {
   decals: unknown[] = [];
   /** The resolved camera of the last frame (null: no virtual camera). */
   cam: { readonly pose: readonly number[]; readonly view: CameraViewInfo } | null = null;
-  /** Block-layer chunk and kit changes and scatter copy states not taken yet, the latest per chunk, per layer's kits and per copy (bounded by the chunks and copies). */
-  grid = new Map<string, import('@thirdlight/runtime').GridRenderChange>();
   /** The latest material change per object, material and parameter, until the adapter takes them. */
   mat = new Map<string, import('@thirdlight/runtime').MaterialRenderChange>();
   /** The environment blend of the last frame that carried one (null: none yet). */
@@ -768,11 +765,7 @@ export class FrameMirror {
     if (s.hidden !== undefined) this.hidden = new Set(s.hidden);
     if (s.inactive !== undefined) this.inactive = new Set(s.inactive);
     if (s.lights !== undefined) this.lights = new Map(s.lights);
-    if (s.swaps !== undefined) {
-      this.swapEntities = new Map(s.swaps.entities);
-      this.swapBlocks = new Map(s.swaps.blocks);
-    }
-    if (s.cutaway !== undefined) this.cutaway = s.cutaway;
+    if (s.swaps !== undefined) this.swapEntities = new Map(s.swaps.entities);
     if (s.looks !== undefined) this.looks = new Map(s.looks);
     if (s.poses !== undefined) this.poses = new Map(s.poses);
     if (s.counters !== undefined) this.counters = s.counters;
@@ -818,8 +811,7 @@ export class FrameMirror {
     if (s.saveReq !== undefined) for (const r of s.saveReq) this.saveReq.push(r);
     if (s.assetReq !== undefined) for (const r of s.assetReq) this.assetReq.push(r);
     if (s.problems !== undefined) for (const p of s.problems) this.problems.push(p);
-    // A layer's kits, each chunk, the architecture preset swaps and a terrain's collision ring: the latest of each (kits keyed apart from any chunk).
-    if (s.grid !== undefined) for (const g of s.grid) this.grid.set('architecturePresets' in g ? '|architecture' : 'collisionRing' in g ? `${g.collisionRing}|ring` : 'kits' in g ? `${g.entityId}|kits` : 'rule' in g ? `${g.entityId}|scatter|${g.rule}|${g.cell[0]},${g.cell[1]}` : `${g.entityId}|${g.cx},${g.cz}`, g);
+    // A terrain's collision ring and each scatter copy cell: the latest of each.
     if (s.mat !== undefined) {
       for (const c of s.mat) {
         const k = materialChangeKey(c);

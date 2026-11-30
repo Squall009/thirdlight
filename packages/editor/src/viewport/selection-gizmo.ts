@@ -16,7 +16,7 @@ import type { ProjectedEntity } from '../session/projection';
 import { clampScale, getSnapSettings } from '../session/snapping';
 import type { CopyTransform } from '../session/instance-copies';
 import type { CopySelection } from './copy-selection';
-import { frameObject, type CellTopSnap, type SceneQueries } from './scene-queries';
+import { frameObject, type SceneQueries } from './scene-queries';
 import type { SceneSource } from './scene-source';
 
 export type GizmoMode = 'translate' | 'rotate' | 'scale';
@@ -40,7 +40,6 @@ export interface SelectionGizmoHost {
   readonly copies: CopySelection;
   readonly mode: () => GizmoMode;
   readonly snapping: () => boolean;
-  readonly cellTopSnap: () => CellTopSnap | null;
   readonly gestureBegin: (entityId: string) => void;
   readonly gestureFrame: (entityId: string, t: GizmoTransform) => void;
   readonly gestureEnd: (entityId: string, t: GizmoTransform) => void;
@@ -88,16 +87,6 @@ export class SelectionGizmo {
       if (gizmo.object === host.copies.proxy && host.copies.selection !== null) {
         host.copies.previewDrag();
         return;
-      }
-      // A moved object lands on the cell tops under it (translate gestures).
-      const cellTopSnap = host.cellTopSnap();
-      if (cellTopSnap !== null && host.mode() === 'translate') {
-        const o = this.proxy;
-        const at = cellTopSnap(id, [o.position.x, o.position.y, o.position.z], [o.quaternion.x, o.quaternion.y, o.quaternion.z, o.quaternion.w]);
-        if (at !== null) {
-          o.position.set(at[0], at[1], at[2]);
-          o.updateMatrixWorld(true);
-        }
       }
       // The entity is drawn where the drag has it (the adapter places it from this local transform).
       const t = this.read();

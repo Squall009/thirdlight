@@ -74,7 +74,7 @@ export function InstanceBrushPanel(props: { mode: InstanceBrushModeState; setMod
   return (
     <div className="tl-instance-brush" data-mode={mode}>
       <div className="tl-inspector__modes" role="group" aria-label="instance brush">
-        <button className="tl-btn" aria-pressed={mode === 'paint'} title="Drag in the Scene view to paint copies onto block layers and objects with a collider; each stroke is one undo step" onClick={() => setMode(mode === 'paint' ? 'off' : 'paint')}>
+        <button className="tl-btn" aria-pressed={mode === 'paint'} title="Drag in the Scene view to paint copies onto objects with a collider; each stroke is one undo step" onClick={() => setMode(mode === 'paint' ? 'off' : 'paint')}>
           Paint
         </button>
         <button className="tl-btn" aria-pressed={mode === 'erase'} title="Drag in the Scene view to erase the copies under the brush (X switches; Ctrl held erases one stroke); each stroke is one undo step" onClick={() => setMode(mode === 'erase' ? 'off' : 'erase')}>

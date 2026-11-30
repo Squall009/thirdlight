@@ -13,6 +13,11 @@
  * - The CPU still decides what is in a draw: levels of detail, density
  *   thinning and the frustum (`view-cull.ts` puts the copies in view first,
  *   nearest first). The compute only leaves copies out of the first `n`.
+ * - Except for stored copies' sets (`copy-rows.ts`): their rows are listed on
+ *   every occlusion path (the table outlives the pyramid's path), and a
+ *   compute pass picks their copies' levels, thinning and frustum each frame
+ *   and fills their lists and counts on the GPU; the pyramid's tests then
+ *   compact those lists like any other.
  * - Every culled draw has a range in shared pools: its copies' matrices (as
  *   drawn, paint slot and all) and world spheres by slot, written only when a
  *   copy changes, and its drawn order (the slot at each place), the only part
@@ -34,17 +39,20 @@
  * Kept out of `occlusion.ts` and `occlusion-passes.ts`, which run it.
  */
 import * as THREE from 'three';
+import { grownArray } from '@thirdlight/shared';
 import * as TSLTyped from 'three/tsl';
 import { IndirectStorageBufferAttribute, ReadbackBuffer, StorageBufferAttribute, type WebGPURenderer } from 'three/webgpu';
 
-import { CULLABLE_COPIES_KEY, CULLED_COPIES_KEY, culledCopiesSupported, INSTANCE_CULLER_KEY, type CullableCopies, type CulledCopies, type InstanceCullerHost, type InstanceViewDraw } from './attribute-instancing';
+import { CULLABLE_COPIES_KEY, CULLED_COPIES_KEY, culledCopiesSupported, INSTANCE_CULLER_KEY, type CullableCopies, type CulledCopies, type CulledDepth, type InstanceCullerHost, type InstanceViewDraw } from './attribute-instancing';
 import { releaseStorage } from './dispose';
 import type { N } from './effects-tsl';
 import { drawTrianglesOf, OCCLUDEE_KIND_KEY } from './occludees';
 import { COPY_BOX_FLOAT, COPY_FLOATS, copiesInViewWorthCulling, copiesWorthCulling, HIDDEN_DEPTH_MARGIN, HIDDEN_NEAR_MARGIN_M, HIDDEN_NEAR_MARGIN_SHARE, RangeAllocator } from './occlusion-instances-rule';
+import { farNdcDepthOf } from './far-depth';
 import { depthOfViewZNode, type DepthPyramid } from './occlusion-pyramid';
 import { vertexReachOf } from './vertex-reach';
-import { VIEW_CULL_KEY } from './view-cull';
+import { VIEW_CULL_KEY, type CullView } from './view-cull';
+import { CopyRowsTable, type CopyRow, type CopyRowsDiagnostics, type CopyRowsSource } from './copy-rows';
 import { occlusionMayTest } from './view-hidden';
 
 /** TSL untyped (see effects-tsl.ts). */
@@ -54,11 +62,22 @@ const TSL: N = TSLTyped;
 const WORKGROUP = 64;
 /** Workgroups a dispatch row holds (WebGPU's guaranteed largest dispatch side): draws past it go to the next row. */
 const DISPATCH_ROW = 65535;
-/** u32 a draw's row of the table holds: range start, copies tested, capacity, flags, vertex or index count, first vertex or index. */
-const TABLE_STRIDE = 8;
-/** u32 a draw's indirect arguments take: two passes of five (indexed: count, instances, first, base vertex, first instance). */
-const ARGS_STRIDE = 10;
+/**
+ * u32 a draw's row of the table holds: range start, copies tested, capacity, flags, vertex or index count, first
+ * vertex or index, where its copies' spheres are (a copy set's own place; else its range start), the list a
+ * copy set's selection fills (its counts' index), and the rows after it that share its list.
+ */
+const TABLE_STRIDE = 12;
+const ROW_COPIES = 6;
+const ROW_OUTPUT = 7;
+const ROW_SHARERS = 8;
+/**
+ * u32 a draw's indirect arguments take: two passes of five (indexed: count, instances, first, base vertex, first
+ * instance), then the other cameras' five (a copy set's rows: every copy its list holds).
+ */
+const ARGS_STRIDE = 15;
 const ARGS_PASS = 5;
+const ARGS_OTHER = 10;
 /**
  * Table flags: the first pass draws the draw; its range is new (no visibility kept); a draw tested whole
  * (occlusion-whole.ts); its copies tested as their boxes (in their pool floats from `COPY_BOX_FLOAT`).
@@ -67,6 +86,16 @@ const FLAG_FIRST_PASS = 1;
 const FLAG_FRESH = 2;
 const FLAG_WHOLE = 4;
 const FLAG_BOX = 8;
+/** Its copies' boxes are tested in the far draws' depth mapping (far-depth.ts). */
+const FLAG_FAR_DEPTH = 16;
+/**
+ * A copy set's row (copy-rows.ts): its copies tested are its list's count in view, written by the copies' selection
+ * pass; a row sharing the list of the row before it (its arguments written by that one); a row only shadow
+ * cameras draw (no list to compact).
+ */
+const FLAG_SELECTED = 32;
+const FLAG_SHARER = 64;
+const FLAG_OTHER_ONLY = 128;
 /** Copies the pools hold at first (they grow as draws come). */
 const POOL_COPIES = 4096;
 /** Frames between read-backs of the drawn counts (diagnostics only). */
@@ -80,6 +109,7 @@ const READBACK_FRAMES = 60;
  */
 export interface WholeRow {
   readonly whole: true;
+  readonly copy?: undefined;
   readonly base: number;
   /** Encoded in the first pass (drawn whole there); else in the second, as the test says. */
   readonly firstPass: boolean;
@@ -95,6 +125,7 @@ export interface WholeRow {
 /** One instanced draw in the pools. */
 interface Draw extends CulledCopies {
   readonly whole?: undefined;
+  readonly copy?: undefined;
   readonly handle: CullableCopies;
   readonly cap: number;
   /** Triangles one copy draws. */
@@ -114,6 +145,8 @@ interface Draw extends CulledCopies {
   firstPass: boolean;
   n: number;
   seen: number;
+  /** This frame's pyramid while the draw reads it (a draw whose cost is its fragments, in the second pass). */
+  depth: CulledDepth | null;
 }
 
 /** What the culling of instanced copies reports (the counts read back from the GPU, a few frames late). */
@@ -135,10 +168,28 @@ export interface InstanceOcclusionDiagnostics {
   readonly whole: { readonly tested: number; readonly second: number; readonly culled: number };
   /** From the last read-back: terrain nodes tested and culled (counted among the copies too). */
   readonly terrain: { readonly tested: number; readonly culled: number };
+  /**
+   * Stored copies' sets as rows (copy-rows.ts); `drawn`: copies the view's rows drew after the pyramid (last
+   * read-back; the lists' count off the pyramid's path); `otherDraws`: their indirect draws by other cameras (shadow
+   * maps) in the last frame (three's draw counts leave indirect draws out).
+   */
+  readonly copies: Omit<CopyRowsDiagnostics, 'cover'> & { readonly drawn: number; readonly otherDraws: number; readonly cover: CopyRowsDiagnostics['cover'] & { readonly drawn: number } };
 }
 
-/** The rows of a frame: instanced draws first, then the draws tested whole. */
-type Row = Draw | WholeRow;
+/** The rows of a frame: instanced draws first, then copy sets' draws, then the draws tested whole. */
+type Row = Draw | CopyRow | WholeRow;
+
+/** How a pass's camera draws a copy set's row: the view's, another camera's (a shadow map's), a cached static shadow map's. */
+export type CopyCamera = 'view' | 'other' | 'static';
+
+/** What a copy set's draw reads for the pass about to draw it (copy-rows-draw.ts binds it per object). */
+export interface CopyRowBinding {
+  /** 0: the list (the copies in view); 1: every copy, in place order (a static shadow map); 2: every copy listed. */
+  mode: number;
+  /** Where its pass list starts in the pools' lists (0: none: its order is read as drawn). */
+  list: number;
+  row: CopyRow | null;
+}
 
 interface Pools {
   readonly copies: number;
@@ -184,7 +235,13 @@ export class InstanceOcclusion implements InstanceCullerHost {
   private args: IndirectStorageBufferAttribute;
   private rows = 0;
   private readonly frameRows: Row[] = [];
-  private readonly dirty = { matrices: new DirtyRanges(), spheres: new DirtyRanges(), slots: new DirtyRanges() };
+  private readonly dirty = { matrices: new DirtyRanges(), spheres: new DirtyRanges(), slots: new DirtyRanges(), visible: new DirtyRanges() };
+  /** Stored copies' sets (their rows join every frame they are shown, on every occlusion path). */
+  private readonly copyRows: CopyRowsTable;
+  /** Every instanced draw may be adopted (the pyramid's path); else only copy sets are. */
+  private allDraws = true;
+  /** Copy rows' draws by cameras other than the view (shadow maps) in this frame, and in the last one. */
+  private readonly otherDraws = { now: 0, last: 0 };
   private readonly drawCount = TSL.uniform(0, 'uint');
   private readonly viewMatrix = TSL.uniform(new THREE.Matrix4());
   private readonly projection = TSL.uniform(new THREE.Matrix4());
@@ -203,17 +260,21 @@ export class InstanceOcclusion implements InstanceCullerHost {
   private stamp = 0;
   private frames = 0;
   private reading = false;
-  private read = { tested: 0, drawn1: 0, drawn2: 0, pass1Left: 0, whole: { tested: 0, second: 0, culled: 0 }, terrain: { tested: 0, culled: 0 } };
+  private read = { tested: 0, drawn1: 0, drawn2: 0, pass1Left: 0, whole: { tested: 0, second: 0, culled: 0 }, terrain: { tested: 0, culled: 0 }, copies: { drawn: 0, coverDrawn: 0 } };
   /** Where the read-back lands (made again when the arguments grow). */
   private readback: ReadbackBuffer | null = null;
   private disposed = false;
   /** Why the culling of copies stopped (null: it runs). */
   private failed: string | null = null;
+  /** This frame's pyramid's finest level as culled draws drawn after it read it (null: none built yet). */
+  private frameDepth: CulledDepth | null = null;
 
   constructor(
     private readonly renderer: WebGPURenderer,
     /** The pass drawing now (1, 2; 0: neither) and whether the first pass draws `object`. */
     private readonly passes: { readonly drawing: 0 | 1 | 2; firstPass(object: THREE.Object3D): boolean },
+    /** Something it draws changed and wants a frame drawn (a host drawing on demand draws again). */
+    changed?: () => void,
   ) {
     // A three without the observer hook the culled draws' refresh wraps: nothing is culled on the GPU (every draw
     // drawn as without culling), reported in the diagnostics' error.
@@ -222,6 +283,118 @@ export class InstanceOcclusion implements InstanceCullerHost {
     this.rows = 64;
     this.table = this.makeTable();
     this.args = this.makeArgs();
+    const self = this;
+    this.copyRows = new CopyRowsTable(
+      renderer,
+      {
+        alloc: (n) => this.allocRange(n),
+        release: (base, n) => this.alloc.release(base, n),
+        get matrices() {
+          return self.pools.matrices;
+        },
+        get spheres() {
+          return self.pools.spheres;
+        },
+        get visible() {
+          return self.pools.visible;
+        },
+        get slots() {
+          return self.pools.slots;
+        },
+        get lists() {
+          return self.pools.lists;
+        },
+        dirtyMatrices: (a, b) => this.dirty.matrices.add(a, b),
+        zeroVisible: (a, b) => {
+          (this.pools.visible.array as Uint32Array).fill(0, a, b);
+          this.dirty.visible.add(a, b);
+        },
+      },
+      { stride: TABLE_STRIDE, argsStride: ARGS_STRIDE, argsOther: ARGS_OTHER, flagSelected: FLAG_SELECTED, outputField: ROW_OUTPUT },
+      changed,
+    );
+  }
+
+  /** A range of `n` places in the pools (they grow when it does not fit). */
+  private allocRange(n: number): number {
+    const before = this.alloc.size;
+    const base = this.alloc.alloc(n);
+    if (this.alloc.size !== before) this.grow();
+    return base;
+  }
+
+  /** Whether every instanced draw is adopted (the pyramid's path) or only copy sets' rows are (off it: their draws were let go). */
+  setAllDraws(on: boolean): void {
+    if (on === this.allDraws) return;
+    this.allDraws = on;
+    if (!on) this.clearDraws();
+  }
+
+  /**
+   * A copy set's draws become rows (WebGPU): its copies are picked in compute every frame it is shown. False:
+   * not here (the culling of copies is off, or the set has nothing to draw); the set draws as without a table.
+   */
+  adoptCopies(src: CopyRowsSource): boolean {
+    if (this.disposed || this.failed !== null) return false;
+    return this.copyRows.adopt(src);
+  }
+
+  /** A copy set is gone (its places given back). */
+  forgetCopies(src: CopyRowsSource): void {
+    this.copyRows.forget(src);
+  }
+
+  /** The copy sets' rows (a set's row for a mesh, its copies in view as last read back). */
+  get copySets(): Pick<CopyRowsTable, 'rowOf' | 'inViewOf'> {
+    return this.copyRows;
+  }
+
+  /**
+   * How the pass about to draw a copy set's row draws it (`camera`: the view's, another's, a static shadow map's):
+   * its indirect arguments (or none), and what its vertex stage reads ({@link CopyRowBinding}).
+   */
+  drawCopies(r: CopyRow, geometry: THREE.InstancedBufferGeometry, camera: CopyCamera, out: CopyRowBinding): void {
+    out.row = r;
+    out.list = 0;
+    r.list = 0;
+    const listed = this.copyRows.ran && r.row >= 0;
+    if (camera === 'static') {
+      geometry.indirect = null;
+      geometry.instanceCount = r.staticAll ? r.cap : 0;
+      out.mode = 1;
+      return;
+    }
+    geometry.instanceCount = Math.max(1, r.cap);
+    if (!listed) {
+      // Not listed this frame (shown since the frame's table was written): nothing until the next frame lists it.
+      geometry.indirect = null;
+      geometry.instanceCount = 0;
+      out.mode = 2;
+      return;
+    }
+    geometry.indirect = this.args as never;
+    const pass = this.passes.drawing;
+    if (camera === 'view' && !r.otherOnly) {
+      out.mode = 0;
+      const compacted = pass === 1 ? this.ranEarly : pass === 2 && this.ranLate;
+      if (compacted) {
+        geometry.indirectOffset = (r.row * ARGS_STRIDE + (pass - 1) * ARGS_PASS) * 4;
+        r.list = 1 + r.base * 2;
+        out.list = r.list;
+      } else geometry.indirectOffset = r.row * ARGS_STRIDE * 4;
+      return;
+    }
+    out.mode = 2;
+    geometry.indirectOffset = (r.row * ARGS_STRIDE + ARGS_OTHER) * 4;
+    this.otherDraws.now += 1;
+  }
+
+  /**
+   * What a copy set's draw reads besides its pools: the pools' GPU-only u32 per place (where a set keeps its
+   * per-copy state) and each list's counts (in view, then all), this frame's.
+   */
+  copyBuffers(): { readonly state: StorageBufferAttribute; readonly counts: StorageBufferAttribute } {
+    return { state: this.pools.visible, counts: this.copyRows.countsBuffer };
   }
 
   /** Watch `scene`'s draws: each is adopted before it is first drawn (its build then reads copies by list). */
@@ -251,9 +424,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
 
   /** One place in the pools for a draw tested whole (the pools may grow). */
   placeWhole(): number {
-    const before = this.alloc.size;
-    const base = this.alloc.alloc(1);
-    if (this.alloc.size !== before) this.grow();
+    const base = this.allocRange(1);
     (this.pools.slots.array as Uint32Array)[base] = 0;
     this.dirty.slots.add(base, base + 1);
     return base;
@@ -284,7 +455,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
   }
 
   adopt(handle: CullableCopies): void {
-    if (this.disposed || this.failed !== null || this.draws.has(handle)) return;
+    if (this.disposed || this.failed !== null || !this.allDraws || this.draws.has(handle)) return;
     const mesh = handle.mesh;
     if (this.passed.get(handle) === mesh.material) return;
     const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -292,7 +463,8 @@ export class InstanceOcclusion implements InstanceCullerHost {
     const triangles = drawTrianglesOf(mesh.geometry);
     // Vertices moved with no known bound (a graph's vertex offset, a billboard): never culled (terrain pages bound their own).
     const bounded = mesh.userData[OCCLUDEE_KIND_KEY] === 'terrain' || vertexReachOf(mesh) !== null;
-    const worth = bounded && copiesWorthCulling(triangles, items, materials.some((m) => m.transparent));
+    const transparent = materials.some((m) => m.transparent);
+    const worth = bounded && (handle.fragmentBound === true ? !transparent : copiesWorthCulling(triangles, items, transparent));
     if (!worth) {
       this.passed.set(handle, mesh.material);
       return;
@@ -313,6 +485,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
       firstPass: false,
       n: 0,
       seen: this.stamp,
+      depth: null,
       get matrices() {
         return self.pools.matrices;
       },
@@ -337,8 +510,10 @@ export class InstanceOcclusion implements InstanceCullerHost {
    * draws in the scene (`meshes`: the scene's drawables) are adopted, given ranges, copied where their
    * drawn buffers changed, and listed in the table the dispatches read.
    */
-  update(meshes: Iterable<THREE.Object3D>, camera: THREE.Camera | null, wholes?: (host: InstanceOcclusion) => void): void {
+  update(meshes: Iterable<THREE.Object3D>, camera: THREE.Camera | null, wholes?: (host: InstanceOcclusion) => void, view: CullView | null = null): void {
     if (this.failed !== null) return;
+    this.otherDraws.last = this.otherDraws.now;
+    this.otherDraws.now = 0;
     this.stamp += 1;
     this.ranEarly = false;
     this.ranLate = false;
@@ -355,28 +530,11 @@ export class InstanceOcclusion implements InstanceCullerHost {
         d = this.draws.get(handle as CullableCopies);
         if (d === undefined) continue;
       }
-      d.seen = this.stamp;
-      d.row = -1;
-      const m = o as THREE.Mesh;
-      if (camera === null || !occlusionMayTest(m, camera)) continue;
-      const vd = d.handle.viewDraw();
-      // Too few triangles in view to win back the draw's second encode and upkeep: drawn whole this frame.
-      if (vd === null || !copiesInViewWorthCulling(vd.count, d.triangles)) continue;
-      // How far wind moves its copies now (asked each frame: the wind changes); no known bound: drawn whole.
-      const reach = d.box ? 0 : vertexReachOf(m);
-      if (reach === null) continue;
-      if (reach !== d.reach) {
-        d.reach = reach;
-        d.copied = Number.NaN;
-        d.copiedSlots = Number.NaN;
-      }
-      if (d.base < 0) this.place(d);
-      this.copy(d, vd);
-      d.n = vd.count;
-      d.firstPass = this.passes.firstPass(m);
-      d.row = this.frameRows.length;
-      this.frameRows.push(d);
+      this.list(d, camera);
     }
+    // Draws below the scene's drawables (a voxel world's kit pieces, inside its chunk view) are no occludees of the
+    // scene's own: they were adopted at their first draw and are listed while they are in the scene and shown.
+    for (const d of this.draws.values()) if (d.handle.nested === true && d.seen !== this.stamp && shownInScene(d.handle.mesh)) this.list(d, camera);
     // Draws gone from the scene give their ranges back (their marks stay: they may come back).
     for (const d of this.draws.values()) {
       if (d.seen === this.stamp || d.base < 0) continue;
@@ -384,11 +542,44 @@ export class InstanceOcclusion implements InstanceCullerHost {
       d.base = -1;
       d.row = -1;
     }
+    // Copy sets' rows (every frame they are shown, on every path), before the draws tested whole.
+    this.copyRows.list(this.frameRows, (o) => this.passes.firstPass(o));
+    this.copyRows.writeCopies();
     if (camera !== null) wholes?.(this);
-    this.writeTable();
+    // A table uploaded again holds 0 where the copies' rows keep their counts: their pick runs again to write them.
+    const uploaded = this.writeTable();
     this.dirty.matrices.flush(this.pools.matrices);
     this.dirty.spheres.flush(this.pools.spheres);
     this.dirty.slots.flush(this.pools.slots);
+    this.dirty.visible.flush(this.pools.visible);
+    // The copies' selection: their levels, thinning and frustum, and their rows' lists and arguments.
+    if (view !== null) this.guard(() => this.copyRows.run(view, this.frameRows.length, { table: this.table, args: this.args }, this.generation, uploaded));
+  }
+
+  /** One draw in this frame's table, if the view's copies of it are worth testing (else drawn whole this frame). */
+  private list(d: Draw, camera: THREE.Camera | null): void {
+    d.seen = this.stamp;
+    d.row = -1;
+    const m = d.handle.mesh;
+    if (camera === null || !occlusionMayTest(m, camera)) return;
+    const vd = d.handle.viewDraw();
+    // Too few triangles in view to win back the draw's second encode and upkeep: drawn whole this frame.
+    // A draw whose cost is its fragments is listed even with none in view (it draws none then, not all).
+    if (vd === null || (d.handle.fragmentBound !== true && !copiesInViewWorthCulling(vd.count, d.triangles))) return;
+    // How far wind moves its copies now (asked each frame: the wind changes); no known bound: drawn whole.
+    const reach = d.box ? 0 : vertexReachOf(m);
+    if (reach === null) return;
+    if (reach !== d.reach) {
+      d.reach = reach;
+      d.copied = Number.NaN;
+      d.copiedSlots = Number.NaN;
+    }
+    if (d.base < 0) this.place(d);
+    this.copy(d, vd);
+    d.n = vd.count;
+    d.firstPass = this.passes.firstPass(m);
+    d.row = this.frameRows.length;
+    this.frameRows.push(d);
   }
 
   /**
@@ -444,11 +635,12 @@ export class InstanceOcclusion implements InstanceCullerHost {
 
   private early_(): void {
     // Only draws the first pass draws have a first list (cut-out scatter and cover are drawn in the second only).
-    if (this.disposed || !this.frameRows.some((d) => d.firstPass && d.whole !== true)) return;
-    if (this.earlyKey !== String(this.generation)) {
+    if (this.disposed || !this.frameRows.some((d) => d.firstPass && d.whole !== true && !(d.copy === true && d.otherOnly))) return;
+    const earlyKey = String(this.generation);
+    if (this.earlyKey !== earlyKey) {
       this.early?.dispose?.();
       this.early = this.kernel('early', null, false, false, true);
-      this.earlyKey = String(this.generation);
+      this.earlyKey = earlyKey;
     }
     this.early.dispatchSize = this.dispatchSize();
     void this.renderer.compute(this.early);
@@ -463,12 +655,16 @@ export class InstanceOcclusion implements InstanceCullerHost {
     const logarithmic = r.logarithmicDepthBuffer === true;
     const perspective = (camera as THREE.PerspectiveCamera).isPerspectiveCamera === true;
     // The box test only where a row needs it (draws culled whole, terrain nodes): the sphere-only kernel is lighter.
-    const boxes = this.frameRows.some((d) => d.whole === true || d.box);
-    const key = `${this.generation}|${pyramid.generation}|${reversed}|${logarithmic}|${perspective}|${boxes}`;
+    const boxes = this.frameRows.some((d) => d.whole === true || (d.copy !== true && d.box));
+    // The far draws' depth mapping only where a row needs it (far field boxes).
+    const farDepth = boxes && this.frameRows.some((d) => d.whole !== true && d.copy !== true && d.box && d.handle.farDepth === true);
+    // The pyramid's buffer by identity too: the table outlives a two-pass frame, and a new frame's pyramid counts its
+    // generations from the start again.
+    const key = `${this.generation}|${pyramid.storage()!.id}|${pyramid.generation}|${reversed}|${logarithmic}|${perspective}|${boxes}|${farDepth}`;
     const fresh = key !== this.lateKey;
     if (fresh) {
       this.late?.dispose?.();
-      this.late = this.kernel('late', pyramid, reversed, logarithmic, perspective, boxes);
+      this.late = this.kernel('late', pyramid, reversed, logarithmic, perspective, boxes, farDepth);
       this.lateKey = key;
     }
     const c = camera as THREE.PerspectiveCamera;
@@ -479,6 +675,11 @@ export class InstanceOcclusion implements InstanceCullerHost {
     this.source.width.value = layout.sourceWidth;
     this.source.height.value = layout.sourceHeight;
     this.source.levels.value = layout.levels.length;
+    const level = layout.levels[0]!;
+    const storage = pyramid.storage()!;
+    const fd = this.frameDepth;
+    // One object while it holds (a culled draw's refresh compares it), a new one when the pyramid changes.
+    if (fd === null || fd.storage !== storage || fd.width !== level.width || fd.height !== level.height || fd.reversed !== reversed) this.frameDepth = { storage, width: level.width, height: level.height, reversed };
     this.late.dispatchSize = this.dispatchSize();
     this.freshLate = fresh;
     this.ranLate = true;
@@ -495,12 +696,24 @@ export class InstanceOcclusion implements InstanceCullerHost {
     const p = this.pools;
     const bytes = p.copies * (COPY_FLOATS * 4 + 16 + 4 + 4 + 8) + this.rows * (TABLE_STRIDE + ARGS_STRIDE) * 4 + (this.readback?.maxByteLength ?? 0);
     let draws = 0;
-    for (const d of this.frameRows) if (d.whole !== true) draws += 1;
-    return { draws, poolCopies: p.copies, bytes, ...this.read, error: this.failed };
+    for (const d of this.frameRows) if (d.whole !== true && d.copy !== true) draws += 1;
+    const c = this.copyRows.diagnostics();
+    // Off the pyramid's path the view draws every copy its lists hold (a read-back from while it was on is stale).
+    const read = this.allDraws && (this.ranLate || this.read.copies.drawn + this.read.copies.coverDrawn > 0);
+    const drawn = read ? this.read.copies.drawn : c.inView;
+    const cover = { ...c.cover, drawn: read ? this.read.copies.coverDrawn : c.cover.inView };
+    return { draws, poolCopies: p.copies, bytes: bytes + c.bytes, ...this.read, copies: { ...c, drawn, otherDraws: this.otherDraws.last, cover }, error: this.failed };
   }
 
-  /** Every draw unmarked and drawn as before (the path turned off). */
+  /** Every draw unmarked and drawn as before (the culling of copies stopped): copy sets too. */
   clear(): void {
+    this.clearDraws();
+    this.copyRows.clear();
+    this.frameRows.length = 0;
+  }
+
+  /** Every instanced draw unmarked and drawn as before (off the pyramid's path); copy sets keep their rows. */
+  private clearDraws(): void {
     for (const d of [...this.draws.values()]) {
       this.forget(d);
       d.handle.indirect = null;
@@ -517,6 +730,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
     this.late?.dispose?.();
     this.early = null;
     this.late = null;
+    this.copyRows.dispose();
     const p = this.pools;
     releaseStorage(this.renderer, [p.matrices, p.spheres, p.slots, p.visible, p.lists, this.table, this.args]);
     this.dropReadback();
@@ -529,6 +743,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
     d.base = -1;
     d.row = -1;
     d.list = 0;
+    d.depth = null;
     if (d.handle.mesh.userData[CULLED_COPIES_KEY] === d) delete d.handle.mesh.userData[CULLED_COPIES_KEY];
     d.handle.mesh.geometry.indirect = null;
   }
@@ -545,15 +760,15 @@ export class InstanceOcclusion implements InstanceCullerHost {
       geometry.indirect = null;
       d.list = 0;
     }
+    // Only a draw whose cost is its fragments reads the pyramid (its program rejects hidden pixels before its work).
+    d.depth = d.list > 0 && pass === 2 && d.handle.fragmentBound === true ? this.frameDepth : null;
   }
 
   private place(d: Draw): void {
-    const before = this.alloc.size;
-    d.base = this.alloc.alloc(d.cap);
+    d.base = this.allocRange(d.cap);
     d.fresh = true;
     d.copied = Number.NaN;
     d.copiedSlots = Number.NaN;
-    if (this.alloc.size !== before) this.grow();
   }
 
   /** The pools at their new size: what the CPU wrote is kept, what only the GPU holds starts again (every draw fresh). */
@@ -562,18 +777,15 @@ export class InstanceOcclusion implements InstanceCullerHost {
     this.pools = this.makePools(this.alloc.size, old);
     releaseStorage(this.renderer, [old.matrices, old.spheres, old.slots, old.visible, old.lists]);
     for (const d of this.draws.values()) d.fresh = true;
+    this.copyRows.regrown();
     this.generation += 1;
   }
 
   private makePools(copies: number, from: Pools | null): Pools {
-    const matrices = new Float32Array(copies * COPY_FLOATS);
-    const spheres = new Float32Array(copies * 4);
-    const slots = new Uint32Array(copies);
-    if (from !== null) {
-      matrices.set(from.matrices.array as Float32Array);
-      spheres.set(from.spheres.array as Float32Array);
-      slots.set(from.slots.array as Uint32Array);
-    }
+    // What the CPU wrote is kept by copy; the GPU-only pools start again.
+    const matrices = from === null ? new Float32Array(copies * COPY_FLOATS) : grownArray(from.matrices.array as Float32Array<ArrayBuffer>, copies * COPY_FLOATS);
+    const spheres = from === null ? new Float32Array(copies * 4) : grownArray(from.spheres.array as Float32Array<ArrayBuffer>, copies * 4);
+    const slots = from === null ? new Uint32Array(copies) : grownArray(from.slots.array as Uint32Array<ArrayBuffer>, copies);
     const named = <T extends { name: string }>(a: T, name: string): T => {
       a.name = `tl-occlusion-${name}`;
       return a;
@@ -634,7 +846,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
     d.copied = vd.version;
   }
 
-  private writeTable(): void {
+  private writeTable(): boolean {
     const rows = this.frameRows.length;
     if (rows > this.rows) {
       releaseStorage(this.renderer, [this.table, this.args]);
@@ -661,25 +873,44 @@ export class InstanceOcclusion implements InstanceCullerHost {
         put(o + 3, FLAG_WHOLE | FLAG_BOX | (d.firstPass ? FLAG_FIRST_PASS : 0));
         put(o + 4, d.count);
         put(o + 5, d.first);
+        put(o + ROW_COPIES, d.base);
+        put(o + ROW_OUTPUT, 0);
+        put(o + ROW_SHARERS, 0);
         continue;
       }
-      const g = d.handle.mesh.geometry;
+      const g = (d.copy === true ? d.mesh : d.handle.mesh).geometry;
       const index = g.index;
       const total = index !== null ? index.count : (g.getAttribute('position')?.count ?? 0);
       const first = Math.max(0, g.drawRange.start);
       const count = Math.max(0, Math.min(total - first, g.drawRange.count));
+      if (d.copy === true) {
+        put(o, d.base);
+        put(o + 1, 0);
+        put(o + 2, d.cap);
+        put(o + 3, FLAG_SELECTED | (d.firstPass ? FLAG_FIRST_PASS : 0) | (d.fresh ? FLAG_FRESH : 0) | (d.owner ? 0 : FLAG_SHARER) | (d.otherOnly ? FLAG_OTHER_ONLY : 0));
+        put(o + 4, count);
+        put(o + 5, first);
+        put(o + ROW_COPIES, d.copies);
+        put(o + ROW_OUTPUT, d.output.index);
+        put(o + ROW_SHARERS, d.sharers);
+        continue;
+      }
       put(o, d.base);
       put(o + 1, d.n);
       put(o + 2, d.cap);
-      put(o + 3, (d.firstPass ? FLAG_FIRST_PASS : 0) | (d.fresh ? FLAG_FRESH : 0) | (d.box ? FLAG_BOX : 0));
+      put(o + 3, (d.firstPass ? FLAG_FIRST_PASS : 0) | (d.fresh ? FLAG_FRESH : 0) | (d.box ? FLAG_BOX : 0) | (d.box && d.handle.farDepth === true ? FLAG_FAR_DEPTH : 0));
       put(o + 4, count);
       put(o + 5, first);
+      put(o + ROW_COPIES, d.base);
+      put(o + ROW_OUTPUT, 0);
+      put(o + ROW_SHARERS, 0);
     }
     this.drawCount.value = rows;
     if (changed) {
       this.table.addUpdateRange(0, rows * TABLE_STRIDE);
       this.table.needsUpdate = true;
     }
+    return changed;
   }
 
   private makeTable(): StorageBufferAttribute {
@@ -699,7 +930,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
     return [Math.min(rows, DISPATCH_ROW), Math.ceil(rows / DISPATCH_ROW), 1];
   }
 
-  private kernel(phase: 'early' | 'late', pyramid: DepthPyramid | null, reversed: boolean, logarithmic: boolean, perspective: boolean, boxes = false): N {
+  private kernel(phase: 'early' | 'late', pyramid: DepthPyramid | null, reversed: boolean, logarithmic: boolean, perspective: boolean, boxes = false, farDepth = false): N {
     const p = this.pools;
     const table: N = TSL.storage(this.table, 'uint', this.table.count).toReadOnly();
     const args: N = TSL.storage(this.args, 'uint', this.args.count);
@@ -718,16 +949,22 @@ export class InstanceOcclusion implements InstanceCullerHost {
       const d = TSL.workgroupId.x.add(TSL.workgroupId.y.mul(DISPATCH_ROW));
       const lid = TSL.localId.x;
       // Uniform for the whole workgroup (a uniform and a read-only table): the barriers below stay in uniform control flow.
-      TSL.If(d.lessThan(drawCount), () => {
+      // A row sharing the list of the row before it, or one only shadow cameras draw, has no list to compact.
+      const rowFlags = table.element(TSL.min(d, drawCount.max(1).sub(1)).mul(TABLE_STRIDE).add(3));
+      TSL.If(d.lessThan(drawCount).and(rowFlags.bitAnd(FLAG_SHARER | FLAG_OTHER_ONLY).equal(0)), () => {
         const row = d.mul(TABLE_STRIDE);
         const base = table.element(row).toVar();
-        const n = table.element(row.add(1)).toVar();
         const cap = table.element(row.add(2)).toVar();
         const flags = table.element(row.add(3)).toVar();
+        // A copy set's row: its count in view was written into the row by the copies' selection (rows pass).
+        const n = table.element(row.add(1)).toVar();
+        const spheresAt = table.element(row.add(ROW_COPIES)).toVar();
+        const sharers = table.element(row.add(ROW_SHARERS)).toVar();
         const firstPass = flags.bitAnd(FLAG_FIRST_PASS).notEqual(0);
         const fresh = flags.bitAnd(FLAG_FRESH).notEqual(0);
         const whole = flags.bitAnd(FLAG_WHOLE).notEqual(0);
         const boxed = flags.bitAnd(FLAG_BOX).notEqual(0);
+        const farRow = farDepth ? flags.bitAnd(FLAG_FAR_DEPTH).notEqual(0) : null;
         const out = phase === 'early' ? base.mul(2).add(1).toVar() : base.mul(2).add(1).add(cap).toVar();
         // The pass the vertex stages read their list for (one write a dispatch; nothing in it reads the flag).
         TSL.If(d.equal(0).and(lid.equal(0)), () => {
@@ -746,11 +983,11 @@ export class InstanceOcclusion implements InstanceCullerHost {
               if (boxes) {
                 TSL.If(boxed, () => {
                   const v = base.add(slot).mul(COPY_FLOATS / 4).add(COPY_BOX_FLOAT / 4);
-                  now.assign(bounds!.box(copies.element(v).xyz, copies.element(v.add(1)).xyz));
+                  now.assign(bounds!.box(copies.element(v).xyz, copies.element(v.add(1)).xyz, farRow));
                 }).Else(() => {
-                  now.assign(bounds!.sphere(spheres.element(base.add(slot))));
+                  now.assign(bounds!.sphere(spheres.element(spheresAt.add(slot))));
                 });
-              } else now.assign(bounds!.sphere(spheres.element(base.add(slot))));
+              } else now.assign(bounds!.sphere(spheres.element(spheresAt.add(slot))));
               visible.element(base.add(slot)).assign(TSL.select(now, TSL.uint(1), TSL.uint(0)));
               flag.assign(TSL.select(now.and(was.not()), TSL.uint(1), TSL.uint(0)));
               // A draw tested whole is never drawn indirect by the first pass: its answer is kept there for the read-back.
@@ -776,19 +1013,23 @@ export class InstanceOcclusion implements InstanceCullerHost {
           TSL.workgroupBarrier();
         });
         TSL.If(lid.equal(0), () => {
-          const a = d.mul(ARGS_STRIDE).add(phase === 'early' ? 0 : ARGS_PASS).toVar();
-          args.element(a).assign(table.element(row.add(4)));
-          args.element(a.add(1)).assign(running);
-          args.element(a.add(2)).assign(table.element(row.add(5)));
-          args.element(a.add(3)).assign(TSL.uint(0));
-          args.element(a.add(4)).assign(TSL.uint(0));
+          // Its own arguments, then those of the rows that share its list (each with its own mesh's count).
+          TSL.Loop({ start: TSL.uint(0), end: sharers.add(1), type: 'uint', condition: '<', name: 'j' }, ({ j }: { j: N }) => {
+            const own = d.add(j).toVar();
+            const a = own.mul(ARGS_STRIDE).add(phase === 'early' ? 0 : ARGS_PASS).toVar();
+            args.element(a).assign(table.element(own.mul(TABLE_STRIDE).add(4)));
+            args.element(a.add(1)).assign(running);
+            args.element(a.add(2)).assign(table.element(own.mul(TABLE_STRIDE).add(5)));
+            args.element(a.add(3)).assign(TSL.uint(0));
+            args.element(a.add(4)).assign(TSL.uint(0));
+          });
         });
       });
     })().compute([1, 1, 1], [WORKGROUP]);
   }
 
   /** Whether a world sphere (vec4: centre, radius) or box (min, max) may show a pixel against the pyramid (the rule's `sphereMayShow` and `boxMayShow`, in TSL). */
-  private boundsTests(levels: N, reversed: boolean, logarithmic: boolean, perspective: boolean): { sphere(s: N): N; box(lo: N, hi: N): N } {
+  private boundsTests(levels: N, reversed: boolean, logarithmic: boolean, perspective: boolean): { sphere(s: N): N; box(lo: N, hi: N, farRow: N | null): N } {
     const { viewMatrix } = this;
     const rect = this.rectTest(levels, reversed, logarithmic, perspective);
     return {
@@ -799,22 +1040,22 @@ export class InstanceOcclusion implements InstanceCullerHost {
         for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) corners.push(vc.add(TSL.vec3(sx, sy, sz).mul(r)));
         return rect(corners, vc.z.add(r));
       },
-      box: (lo: N, hi: N): N => {
+      box: (lo: N, hi: N, farRow: N | null): N => {
         const corners: N[] = [];
         for (const x of [lo.x, hi.x]) for (const y of [lo.y, hi.y]) for (const z of [lo.z, hi.z]) corners.push(viewMatrix.mul(TSL.vec4(x, y, z, 1)).xyz.toVar());
         let nearest: N = corners[0]!.z;
         for (const c of corners.slice(1)) nearest = TSL.max(nearest, c.z);
-        return rect(corners, nearest);
+        return rect(corners, nearest, farRow);
       },
     };
   }
 
   /** The rule's `rectMayShow` in TSL: `corners` (view space) bound what may be drawn, `nearest` is the view-space z of its nearest point. */
-  private rectTest(levels: N, reversed: boolean, logarithmic: boolean, perspective: boolean): (corners: N[], nearest: N) => N {
+  private rectTest(levels: N, reversed: boolean, logarithmic: boolean, perspective: boolean): (corners: N[], nearest: N, farRow?: N | null) => N {
     const { projection, near, far } = this;
     const { width: W, height: H, levels: levelCount } = this.source;
     const farther = reversed ? (a: N, b: N) => TSL.min(a, b) : (a: N, b: N) => TSL.max(a, b);
-    return (corners: N[], nearest: N): N => {
+    return (corners: N[], nearest: N, farRow: N | null = null): N => {
       const show = TSL.bool(true).toVar();
       const nearZ = TSL.float(nearest).add(HIDDEN_NEAR_MARGIN_M).sub(TSL.float(nearest).mul(HIDDEN_NEAR_MARGIN_SHARE)).toVar();
       // Bounds reaching the near plane are kept; else every corner is ahead of the camera.
@@ -831,6 +1072,8 @@ export class InstanceOcclusion implements InstanceCullerHost {
           y0.assign(TSL.min(y0, ndc.y));
           y1.assign(TSL.max(y1, ndc.y));
         }
+        // Every corner is ahead of the near plane here, so a projection wholly off the screen is outside the frustum.
+        const inside = x1.greaterThanEqual(-1).and(x0.lessThanEqual(1)).and(y1.greaterThanEqual(-1)).and(y0.lessThanEqual(1));
         const fw = TSL.float(W);
         const fh = TSL.float(H);
         const px = (v: N, size: N, f: N): N => TSL.min(TSL.uint(TSL.floor(TSL.clamp(v, 0, 1).mul(f))), size.sub(1));
@@ -860,9 +1103,10 @@ export class InstanceOcclusion implements InstanceCullerHost {
         const ty1 = TSL.min(py1.shiftRight(l.add(1)), lh.sub(1));
         const at = (x: N, y: N): N => levels.element(offset.add(y.mul(lw)).add(x));
         const farthest = farther(farther(at(tx0, ty0), at(tx1, ty0)), farther(at(tx0, ty1), at(tx1, ty1)));
-        const depth = depthOfViewZNode(nearZ, near, far, { perspective, reversed, logarithmic });
+        const own = depthOfViewZNode(nearZ, near, far, { perspective, reversed, logarithmic });
+        const depth = farRow === null ? own : TSL.select(farRow, farNdcDepthOf(nearZ, projection.element(2).z, projection.element(3).z, far), own);
         const hidden = reversed ? depth.lessThan(farthest.sub(HIDDEN_DEPTH_MARGIN)) : depth.greaterThan(farthest.add(HIDDEN_DEPTH_MARGIN));
-        show.assign(hidden.not());
+        show.assign(hidden.not().and(inside));
       });
       return show;
     };
@@ -873,7 +1117,9 @@ export class InstanceOcclusion implements InstanceCullerHost {
    * diagnostics' counts, and each draw tested whole told whether it was seen.
    */
   private readBack(): void {
-    const rows: { whole: WholeRow | null; n: number; first: boolean; terrain: boolean }[] = this.frameRows.map((d) => (d.whole === true ? { whole: d, n: 1, first: d.firstPass, terrain: false } : { whole: null, n: d.n, first: d.firstPass, terrain: d.handle.mesh.userData[OCCLUDEE_KIND_KEY] === 'terrain' }));
+    const rows: { whole: WholeRow | null; n: number; first: boolean; terrain: boolean; copy: boolean; owner: boolean; cover: boolean }[] = this.frameRows.map((d) =>
+      d.whole === true ? { whole: d, n: 1, first: d.firstPass, terrain: false, copy: false, owner: false, cover: false } : d.copy === true ? { whole: null, n: 0, first: d.firstPass, terrain: false, copy: true, owner: d.owner && !d.otherOnly, cover: d.output.cover } : { whole: null, n: d.n, first: d.firstPass, terrain: d.handle.mesh.userData[OCCLUDEE_KIND_KEY] === 'terrain', copy: false, owner: false, cover: false },
+    );
     if (rows.length === 0) return;
     const args = this.args;
     const bytes = rows.length * ARGS_STRIDE * 4;
@@ -891,6 +1137,8 @@ export class InstanceOcclusion implements InstanceCullerHost {
         let pass1Left = 0;
         const whole = { tested: 0, second: 0, culled: 0 };
         const terrain = { tested: 0, culled: 0 };
+        let copiesDrawn = 0;
+        let coverDrawn = 0;
         rows.forEach((r, i) => {
           if (r.whole !== null) {
             const seen = a[i * ARGS_STRIDE + 1]! !== 0;
@@ -904,6 +1152,10 @@ export class InstanceOcclusion implements InstanceCullerHost {
           }
           const n1 = r.first ? a[i * ARGS_STRIDE + 1]! : 0;
           const n2 = a[i * ARGS_STRIDE + ARGS_PASS + 1]!;
+          // A copy set's list: what the view drew of it after the pyramid (its tests count in the copies' own report).
+          if (r.owner && r.cover) coverDrawn += n1 + n2;
+          else if (r.owner) copiesDrawn += n1 + n2;
+          if (r.copy) return;
           tested += r.n;
           drawn1 += n1;
           drawn2 += n2;
@@ -913,7 +1165,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
             terrain.culled += Math.max(0, r.n - n1 - n2);
           }
         });
-        this.read = { tested, drawn1, drawn2, pass1Left, whole, terrain };
+        this.read = { tested, drawn1, drawn2, pass1Left, whole, terrain, copies: { drawn: copiesDrawn, coverDrawn } };
       })
       .catch(() => undefined)
       .finally(() => {
@@ -935,4 +1187,13 @@ export class InstanceOcclusion implements InstanceCullerHost {
     this.readback = null;
     if (r !== null && !this.reading) r.dispose();
   }
+}
+
+/** Whether `o` is drawn at all: it and every parent shown, up to a scene. */
+function shownInScene(o: THREE.Object3D): boolean {
+  for (let x: THREE.Object3D | null = o; x !== null; x = x.parent) {
+    if (!x.visible) return false;
+    if ((x as THREE.Scene).isScene === true) return true;
+  }
+  return false;
 }

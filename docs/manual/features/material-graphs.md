@@ -15,7 +15,7 @@ what it reads.
 
 | Default | For | Reads |
 |---|---|---|
-| Layered surface | terrain, block ground and walls, painted props | layer weights (and vertex paint where the object is painted); albedo alpha = height |
+| Layered surface | painted props, spline meshes, models | layer weights (and vertex paint where the object is painted); albedo alpha = height |
 | Standard | props and models | vertex paint only with *paintTint* on |
 | Decal | stains, signs and markings over a surface | draws as a decal; albedo alpha = opacity |
 | Foliage | grass, leaves, cloth in the wind | (COLOR_0 is wind data) |
@@ -45,11 +45,11 @@ occlusion, an output with **Decal** set draws as a decal (through material
 function calls too). The Inspector lists them under **reads**, and the
 material editor shows them under the graph's surface output.
 
-Editors that paint check this before they draw: the terrain editor's
-**Layers** section says when the terrain's material doesn't read paint
-(painting would draw nothing) and offers **Make it paintable** — a layered
-material whose first layer keeps the old material's colour, normal and ORM
-maps, given to the terrain in one undo step.
+Editors that paint check this before they draw: the vertex paint editor
+says when an object's material doesn't read paint (painting would draw
+nothing) and offers **Make it paintable** — a layered material whose first
+layer keeps the old material's colour, normal and ORM maps, given to the
+object in one undo step.
 
 ## Graph materials
 
@@ -83,7 +83,7 @@ instance** — an instance draws as its parent with the values you change in its
 inspector (a shader material's parameters and texture slots, a graph
 material's parameters; unset rows show the parent's value, ↺ goes back to it).
 It is a material like any other: pick it for an object, as a model asset's
-default materials (every placement), or in a block type's `materials`; an
+default materials (every placement), or in a voxel material's chain; an
 instance may have instances. The game ships each used instance already
 resolved. MCP: `setMaterial {material: {…, instanceOf, values?}}`.
 
@@ -258,9 +258,10 @@ reference ([Material graph](../reference/graph-material.md),
 
 A **trim sheet** is one 2D texture set — albedo, normal and ORM, three reads
 a pixel — whose rows are strips that tile along u (floors, wall bands,
-baseboards, crowns, frames, columns, bevels). Generated architecture draws
-every row as its own strip of geometry, so one sheet restyles a whole level
-for a fraction of a texture array's memory, and rows may differ in height.
+baseboards, crowns, frames, columns, bevels). A model unwrapped against it
+(a kit piece, a prop: see the [trim sheet spec](../guides/trim-sheet-spec.md))
+lays each part on a row's strip, so one sheet dresses many models for a
+fraction of a texture array's memory, and rows may differ in height.
 Create → **Trim sheet material** makes one (shader type `trim`) in the
 [trim sheet spec](../guides/trim-sheet-spec.md)'s layout (2048², 512 px/m,
 the standard rows at their real heights); its Inspector has the usual values
@@ -269,9 +270,8 @@ and textures and the **Trim sheet** table:
 - the sheet's size (pixels), texel density (pixels per metre along a strip)
   and **padding** (pixels above and below every row that repeat its edge —
   the Texture Designer's gutter, 8 px by default), and **rows at their real
-  height** (new sheets and imported layouts: on): fields repeat up a surface
-  at their own height and trims keep their painted scale, where off fits
-  each part to whole rows ([Trim sheets](../guides/trim-sheets.md#rows-at-their-real-height));
+  height** (new sheets and imported layouts: on): each row's height in
+  metres is its pixel height over the texel density;
 - one line per row: its **slot** (`floor`, `lower_wall`, `upper_wall`,
   `baseboard`, `crown`, `frame`, `column`, `bevel`, `emissive` in the starter
   layout; any id), its pixel bounds **top**/**bottom** from the image's top
@@ -293,9 +293,8 @@ and textures and the **Trim sheet** table:
   padding, a shallow safe mip level, a size that is not a power of two,
   missing starter slots) are listed under it.
 
-Any sheet with the slots a generator asks for swaps in for another.
-Bleeding is handled three ways: the padding, a half-texel inset of v at the
-row's edges (the generator's coordinates), and the material, which caps
+Any sheet with the same row layout swaps in for another. Bleeding is
+handled two ways: the padding and the material, which caps
 each read's footprint at the sheet's safe mip level (distant trims alias a
 little rather than read their neighbours; more padding raises the cap) and
 interpolates the coordinates at the centroid (a far strip covering part of a
@@ -306,9 +305,7 @@ A trim material draws as a [layered surface](#layered-surface) with one
 layer — the sheet at the mesh's UVs, inside its rows: the same three reads.
 
 Its trim data is an attribute of its own: **R occlusion** (0 open), **A
-wetness** — generated architecture's (its baked corners, the block layer's
-wall-paint wetness), or a model's whose COLOR_0 was authored as trim data
-and is read so (import setting **Vertex colours: trim data**; see the
+wetness** — a model's whose COLOR_0 was authored as trim data and is read so (import setting **Vertex colours: trim data**; see the
 [trim sheet spec](../guides/trim-sheet-spec.md#vertex-colours-the-engine-reserves)).
 A mesh without it is dry and unoccluded. The vertex paint means what it
 means on any layered surface: a trim material is one layer, so only its
@@ -319,10 +316,8 @@ vertex's or the material's **wetness**, the larger, plus the scene's —
 darkens the albedo ×0.55, smooths toward roughness 0.1 and flattens the
 normal map (**wetFlatten**), occlusion darkens the indirect light
 (**occlusion** strength). **roughness**/**metalness** scale the ORM's (1:
-the sheet's own). No lightmaps: the surface cache (on generated
-architecture), probes and the generator's vertex occlusion light it. Generated meshes on a block layer take the layer's painted
-wetness ([Blocks](blocks.md)) at their vertices each time they are made, so
-paint survives regeneration.
+the sheet's own). No lightmaps: the surface cache (on static models), the
+probes and the trim data's occlusion light it.
 
 Cost (`node tools/perf/run.mjs trim`, one mesh of strips filling ~85 % of a
 1920 × 1080 view on the Iris Xe): WebGPU scene pass 2.76 ms against 2.51 ms
@@ -336,41 +331,36 @@ trim}` is the padding check.
 
 ## Layered surface
 
-One material layout for terrain, block ground and walls, generated
-architecture, splines and painted props: the **Layered surface** default
-(Create → Material) and the *height-blended layers* template are the same
-graph. It blends up to four layers (a terrain draws more) by their heights;
+One material layout for spline meshes, painted props and models: the
+**Layered surface** default (Create → Material) and the *height-blended
+layers* template are the same graph. It blends up to four layers by their
+heights;
 each layer is a texture set — colour with the **height in alpha** (see
 [Height in alpha](../guides/height-in-alpha.md): a colour texture without
 one is a problem, wears a "no height" badge in the palette, and blends by
 its brightness meanwhile), normal map, ORM — with its own settings in the material's layer table (and each
 edit mode's **Layer settings…**):
 
-- **UV source**: **top** (the mesh's metre UVs: terrain and block ground,
-  seen from above), **world** (the world plane the surface faces most: from
+- **UV source**: **top** (the mesh's metre UVs: ground seen from above), **world** (the world plane the surface faces most: from
   above on the ground, from the side on walls and cliffs — tiling layers
   such as moss and rust on buildings; it stays put on what stands still, a
   moving prop's world layers slide), **biplanar** (top and side blended by
   the slope, two reads near the camera), or **mesh UVs** (the mesh's own
-  UVs as made: a trim sheet's strips on generated walls, a model's unwrap;
-  no tiling; a block face's UVs cover the face once, so a trim layer on
-  block walls shows the whole sheet per cell face);
+  UVs as made: a model's unwrap against a trim sheet's strips; no tiling);
 - **trim sheet**: the trim material a layer follows — picking one puts the
   sheet's textures in the layer and sets mesh UVs; the layer then reads
-  inside the sheet's rows (no bleeding at a distance), and generated walls
-  wearing the material lay their strips on those rows. Any layer can be a
+  inside the sheet's rows (no bleeding at a distance). Any layer can be a
   trim sheet or a tiling texture. **Trim sheets blended on one mesh share
   that mesh's trim UVs**, so every sheet a material names must have the same
   row layout (a clean and a worn version of one sheet, say): sheets whose
   rows differ are an error in Problems that lists the rows;
 - tiling (metres per repeat), normal strength, height contrast and offset.
 
-**What blends them**: a terrain's and a painted block layer's stored
-weights; on anything else the **vertex paint** — layer 1 is the base (what
+**What blends them**: the **vertex paint** — layer 1 is the base (what
 the others leave, 1 − (R + G + B)), **R**, **G** and **B** are layers 2–4,
 and **A** is the wetness (an unpainted model's own vertex colours are its
-weights). Generated architecture's own vertex data adds its wetness and
-its baked corner shading darkens the indirect light (**occlusion**). There
+weights). A model's trim data adds its wetness and its occlusion darkens
+the indirect light (**occlusion**). There
 is no built-in grime: dirt, moss or soot is one of the layers, painted.
 Projects stored with grime (a trim material's **grime** and **grimeColor**,
 a layered graph's grime mix) lose it at the open, and one Problems line
@@ -383,8 +373,8 @@ smooths the surface and flattens the normal maps.
 **Cost**: three texture reads per layer used. A material with a mesh-UV
 layer draws only up to its last filled colour slot (two trim sheets: six
 reads), and its trim layers and its tiling layers each get arrays of their
-own, so a 512² moss is never stored at a 1024² sheet's size. A terrain or a
-material of tiling layers only reads all four. The layer table states the
+own, so a 512² moss is never stored at a 1024² sheet's size. A material of
+tiling layers only reads all four. The layer table states the
 reads.
 
 MCP: the material is a graph material (`layerSheets: [<trim material id>,

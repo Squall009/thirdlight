@@ -56,7 +56,7 @@ export type { FlowUiEdges, HostDom, HostDomNode, UiEdges } from './dom';
 // The game shell (menus and HUD as UI documents) and the prompts generated from the input actions.
 export { createShellController, type ShellConfigLike, type ShellController, type ShellObservation, type ShellScreenKey, type ShellState } from './shell';
 // The scenes a page reads ahead (transitions' targets, the listed scene's next, the interiors behind doors near the camera).
-export { BUILDING_READ_AHEAD_METRES, scenesToReadAhead } from './scene-read-ahead';
+export { scenesToReadAhead } from './scene-read-ahead';
 export {
   GAME_HOST_API_VERSION,
   GAME_CONTROL_ACTIONS,
@@ -138,11 +138,12 @@ export {
 // A build's runtime content: the manifest and the catalog, read as the game needs it (v5; a v4 build opens the same way).
 export { openRuntimeContent, type CatalogRow, type RuntimeCatalog, type RuntimeContent } from './runtime-content';
 // A terrain's tiles read from their blobs (renderer, colliders and queries ask the field).
-export { loadTerrainField, terrainTileOf } from './terrain-tiles';
 // Scene loads prepared before they are handed to the simulation, and scenes read ahead.
 export { createScenePreloader, pageScenePreparation, SCENES_READ_AHEAD, SCENE_PREPARE_WAIT_MS, type ScenePreloader, type ScenePreparation, type ScenePreparingAdapter, type ScenePreloadHooks } from './scene-preload';
 // The simulation worker (runs the deterministic simulation off the page) and its page-side mirror.
 export { runSimWorker, type SimWorkerDeps } from './sim-worker';
+export { gridPlacementsFromUrl, gridPlacementsOf, gridStampFromUrl, presentVoxelWorlds, type FollowedVoxelPorts, type PlayVoxelChange, type VoxelPresentation, type VoxelStreamsReport } from './voxel-play';
+export { shippedVoxelPorts, type ShippedVoxelPortsOptions } from './voxel-shipped';
 export { startRemoteSimulation, remoteStartError, type RemoteSimulation, type RemoteSimulationOptions, type SimPipelineStats } from './sim-remote';
 export { createLocalSimAccess, type RelayPage, type SimAccess, type SimRay } from './sim-access';
 export { browserWorkerAvailable, createBrowserSimWorker, loadPhysics3D, workerGlobalEndpoint } from './sim-browser';
@@ -174,3 +175,7 @@ export { bindingGlyph, gamepadFamily, glyphDataUrl, glyphSvg, keyName, padAxisGl
 // The dialogue previewer (the editor's dialogue tab plays a conversation with the host's UI layer and audio, outside Play).
 export { createDialoguePreview, type DialoguePreview, type DialoguePreviewDeps, type DialoguePreviewObservation } from './dialogue-preview';
 export type { DialogueObservation } from './host';
+// The page's frame profile: every thread's recent frames, counters, the tier's budget against use, spikes (one read).
+export { memoryReport, type ProfileMemory, type ProfileMemoryRow, type ProfileMemorySide } from './page-memory';
+export { pageProfile, PROFILE_HOOK, PROFILE_SPIKE_FACTOR, PROFILE_SPIKES, profileSummary, type ProfileCursor, type ProfileSummary, type ProfileBudgetRow, type ProfileFrameCounters, type ProfileReport, type ProfileSources, type ProfileSpike, type ProfileVoxels } from './page-profile';
+export { categoryReading, measureGpu, readingStats, resolutionOf, windowMean, type GpuCategoryReading, type GpuBudgetReading, type GpuMeasureOptions, type GpuMeasureState, type GpuMeasureTarget, type GpuMeasurement } from './gpu-measure';

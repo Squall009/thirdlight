@@ -37,14 +37,16 @@
  */
 
 import { UI_DESCRIPTORS } from './ui-descriptors';
-import { blockFootprint, blockLayer } from './block-descriptors';
-import { terrain } from './terrain-descriptor';
 import { spline } from './spline-descriptor';
-import { architecture } from './architecture-descriptor';
 import { decal } from './decal-descriptor';
 import { vertexPaint } from './vertex-paint-descriptor';
 import { windZone } from './wind-descriptor';
-import { foliageBend } from './foliage-bend-descriptor';
+import { interactor } from './interactor-descriptor';
+import { voxelPortal } from './voxel-portal-descriptor';
+import { voxelWorld } from './voxel-world-descriptor';
+import { voxelStructure } from './voxel-structure-descriptor';
+import { waterBody } from './water-body-descriptor';
+import { fogBody } from './fog-body-descriptor';
 import { COMPONENT_ICONS, type ComponentDescriptor, type DescriptorRegistry, type FieldDescriptor, HANDLE_KINDS, HANDLE_ROLES, type ObjectFieldDescriptor } from './descriptor-types';
 import { animator, audioSource, behavior, behaviorGroupC, box, cameraPath, cameraRegion, climbVolume, collectible, collider, controller, effectComponent, ENTITY, faceMovement, fogVolume, folder, gravityC, health, hitbox, instances, light, materialParams, materials, model, modelAnimation, mover, patrol, playerSpawn, prefab, probeVolume, socketAttach, surface, switchC, transform, trigger, virtualCamera } from './descriptor-components';
 import { CONTENT, SCENE_ENVIRONMENT } from './descriptor-content';
@@ -68,7 +70,7 @@ const COMPONENTS: readonly ComponentDescriptor[] = [
   decal,
   vertexPaint,
   windZone,
-  foliageBend,
+  interactor,
   collider,
   controller,
   virtualCamera,
@@ -93,12 +95,13 @@ const COMPONENTS: readonly ComponentDescriptor[] = [
   behavior,
   prefab,
   folder,
-  blockLayer,
-  blockFootprint,
   behaviorGroupC,
-  terrain,
   spline,
-  architecture,
+  voxelWorld,
+  voxelStructure,
+  waterBody,
+  fogBody,
+  voxelPortal,
 ];
 
 // ---- What scripts read and write (ctx.entity) --------------------------
@@ -106,9 +109,11 @@ const COMPONENTS: readonly ComponentDescriptor[] = [
 /**
  * Components scripts never read: a folder is not in the game, an instance
  * set's copies, a block layer's cells, a terrain's tiles and vertex paint are
- * bulk data (the block layers are read through `ctx.grid`).
+ * bulk data (the block layers are read through `ctx.grid`), and a voxel
+ * structure's, a water body's or a fog body's definition is authoring data an export
+ * leaves out (a game reads its voxels, `ctx.voxels`).
  */
-const SCRIPT_UNREADABLE: ReadonlySet<string> = new Set(['folder', 'instances', 'blockLayer', 'terrain', 'vertexPaint']);
+const SCRIPT_UNREADABLE: ReadonlySet<string> = new Set(['folder', 'instances', 'terrain', 'vertexPaint', 'voxelStructure', 'waterBody', 'fogBody']);
 /** The object's own fields scripts read (`locked` is editor-only; `components` is the rest of the table). */
 const SCRIPT_OBJECT_READ: ReadonlySet<string> = new Set(['id', 'name', 'parentId', 'active', 'visible', 'static', 'keepLoaded', 'tags']);
 /**
@@ -126,6 +131,8 @@ const SCRIPT_WRITABLE: Readonly<Record<string, readonly string[]>> = {
   // Which project material a slot wears: swapped once the material has loaded (the renderer waits for it).
   materials: ['*'],
   materialParams: ['*'],
+  // Open or shut: the runtime closes the opening it stands in for what it stops, the same step.
+  voxelPortal: ['open'],
 };
 
 function markField(f: FieldDescriptor, read: boolean, write: boolean): FieldDescriptor {
@@ -134,12 +141,16 @@ function markField(f: FieldDescriptor, read: boolean, write: boolean): FieldDesc
 }
 
 /** A component with its script marks (every top-level field readable, the listed ones writable). */
+/** Fields of readable components that are authoring data all the same (exports leave them out), by component. */
+const SCRIPT_UNREADABLE_FIELDS: Readonly<Record<string, readonly string[]>> = { spline: ['voxels'] };
+
 function withScriptAccess(c: ComponentDescriptor): ComponentDescriptor {
   if (SCRIPT_UNREADABLE.has(c.name)) return c;
   const writable = SCRIPT_WRITABLE[c.name] ?? [];
+  const hidden = SCRIPT_UNREADABLE_FIELDS[c.name] ?? [];
   const root = c.value;
   if (root.type !== 'object') return { ...c, value: markField(root, true, writable.includes('*')) };
-  return { ...c, value: { ...root, fields: root.fields.map((f) => markField(f, true, writable.includes(f.key))) } };
+  return { ...c, value: { ...root, fields: root.fields.map((f) => markField(f, !hidden.includes(f.key), writable.includes(f.key))) } };
 }
 
 function withObjectScriptAccess(e: ObjectFieldDescriptor): ObjectFieldDescriptor {

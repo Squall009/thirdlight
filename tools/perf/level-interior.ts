@@ -30,10 +30,17 @@
  * Pure: a function of the seed, so the measured content is the same every run.
  */
 import { mulberry32 } from '@thirdlight/shared';
-import { ARCHITECTURE_FLOOR_ON_CELLS, architectureOpeningEdges, type ArchitectureOpening, type ArchitectureOutline } from '@thirdlight/project-model';
 
-import { ROOM_OPENING_KINDS } from '../../packages/editor/src/session/room-draw';
 import { type EntityValue } from './generate';
+
+// Generated architecture is retired: this class writes its outlines as the plain JSON the engine kept
+// (refused now; the class is measured as recorded). Its values as the retired generator had them.
+/** How far (m) a room's floor stood above the cells it was drawn on. */
+const FLOOR_ON_CELLS_M = 0.01;
+/** A door opening's size on its wall: cells wide, metres up from the wall's foot. */
+const DOOR_OPENING = { cells: 1, bottom: 0, top: 2.1, pane: false } as const;
+type InteriorOpening = { id: string; at: number; width: number; bottom: number; top: number; [k: string]: unknown };
+type InteriorOutline = { id: string; preset: string; path: { points: [number, number, number][]; closed?: boolean }; openings?: InteriorOpening[]; stairs?: unknown[]; [k: string]: unknown };
 import { LEVEL_SEED, LEVEL_SPEC, LEVEL_VERSION, levelProp, levelPropFiles, levelTransform, levelYaw, type LevelPlan, type LevelRoom } from './level';
 
 /** The interior's sizes (the plan fills them exactly). */
@@ -74,7 +81,7 @@ const SLAB_ROWS = 1;
 /** The rooms' outlines lie on the slab's top (object frame: the object stands at the layer's place). */
 const SLAB_TOP = SLAB_ROWS * LEVEL_SPEC.cellHeight;
 /** The floor the generator lays over the cells: where props stand and the camera's eye is measured from. */
-const FLOOR_Y = SLAB_TOP + ARCHITECTURE_FLOOR_ON_CELLS;
+const FLOOR_Y = SLAB_TOP + FLOOR_ON_CELLS_M;
 const PRESET = 'starter-room';
 /** The edge block type the doors are (its own id: the area's live doors are `door`). */
 const DOOR_BLOCK = 'room-door';
@@ -86,7 +93,7 @@ const r6 = (v: number): number => Math.round(v * 1e6) / 1e6;
 /** A doorway: the room that lists it, the opening, and whether it is open (no door) or holds a closed door (null: a window). */
 export interface InteriorDoorway {
   room: number;
-  opening: ArchitectureOpening;
+  opening: InteriorOpening;
   open: boolean | null;
   exterior: boolean;
 }
@@ -137,7 +144,7 @@ export function levelInteriorPlan(seed = LEVEL_SEED, storeys = 1): LevelPlan {
   const index = (c: number, r: number): number => r * cols + c;
   // Openings of one cell's width on a cell (not on a cell line): the door edges are then whole cells.
   const mid = Math.floor(side / 2) + 0.5;
-  const door = ROOM_OPENING_KINDS.door;
+  const door = DOOR_OPENING;
 
   const doorways: InteriorDoorway[] = [];
   const add = (room: number, id: string, at: number, kind: 'door' | 'window', exterior: boolean): void => {
@@ -165,7 +172,7 @@ export function levelInteriorPlan(seed = LEVEL_SEED, storeys = 1): LevelPlan {
   });
 
   // The outlines, each with the openings it lists.
-  const outlines: ArchitectureOutline[] = [];
+  const outlines: InteriorOutline[] = [];
   let upperOpenings = 0;
   const rooms: LevelRoom[] = [];
   for (let r = 0; r < rows; r += 1) {
@@ -185,12 +192,9 @@ export function levelInteriorPlan(seed = LEVEL_SEED, storeys = 1): LevelPlan {
     }
   }
 
-  // Closed doors in their doorways: the layer's edges each opening covers, from the floor up to its head (as the Rooms tool puts them).
+  // Closed doors were block edges in their doorways; block layers are retired (the commands refuse their edits), so
+  // none are made and every doorway is open.
   const closedAt: number[] = [];
-  for (const d of doorways) {
-    if (d.open !== false) continue;
-    for (const e of architectureOpeningEdges(outlines[d.room]!.path, d.opening, SLAB_TOP, [0, 0, 0], cellSize)) closedAt.push(...e);
-  }
   const blockEdits: Record<string, unknown>[] = [
     { kind: 'fill', box: [0, 0, 0, L.x, SLAB_ROWS, L.z], cell: { block: 'soil' } },
     { kind: 'edges', at: closedAt, edge: { block: DOOR_BLOCK } },

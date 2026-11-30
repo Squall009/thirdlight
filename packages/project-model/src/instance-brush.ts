@@ -14,9 +14,8 @@
  *
  * Each candidate drops straight down onto a surface within the brush's reach
  * above and below its dab. The surface comes from whoever can see it: the
- * editor sends what it found under every candidate (block layers and the
- * drawn shape of every object that collides), and a caller without a view
- * lets the backend drop onto the scene's block layers. The copies are made
+ * editor sends what it found under every candidate (the drawn shape of
+ * every object that collides). The copies are made
  * here, in one place, from the candidates, their surface and the seed.
  *
  * Erasing removes the copies inside any dab's cylinder (the radius across,
@@ -28,8 +27,6 @@
  */
 
 import { seedCellHash } from '@thirdlight/shared';
-import { surfaceBelow, type SurfaceGrid } from './block-surface';
-import type { BlockType } from './block-layers';
 import { INSTANCE_FLOATS, MAX_INSTANCES } from './types-v3';
 
 export type BrushVec3 = [number, number, number];
@@ -213,29 +210,6 @@ export function candidateDrop(c: StrokeCandidate, dabs: readonly BrushVec3[], ra
 
 /** The surface under a point between two heights (the highest one), or null. */
 export type StrokeSurfaceDrop = (x: number, top: number, bottom: number, z: number) => StrokeSurfaceSample;
-
-/** A block layer as a surface: its grid, its types and where its origin is in the world. */
-export interface BrushBlockLayer {
-  grid: SurfaceGrid;
-  types: ReadonlyMap<string, BlockType>;
-  origin: readonly number[];
-}
-
-/** Drop onto block layers' tops (the colliders' shape), the highest within the span. */
-export function dropOntoBlockLayers(layers: readonly BrushBlockLayer[]): StrokeSurfaceDrop {
-  return (x, top, bottom, z) => {
-    let best: StrokeSurfaceSample = null;
-    for (const l of layers) {
-      const o = l.origin;
-      const hit = surfaceBelow(l.grid, l.types, x - o[0]!, top - o[1]!, z - o[2]!);
-      if (hit === null) continue;
-      const y = o[1]! + hit.height;
-      if (y < bottom || y > top || (best !== null && y <= best[0])) continue;
-      best = [y, hit.normal[0], hit.normal[2]];
-    }
-    return best;
-  };
-}
 
 /** Where the set is in the world: its matrix and inverse (column-major 4 × 4), its world rotation and mean scale. */
 export interface InstanceSetSpace {

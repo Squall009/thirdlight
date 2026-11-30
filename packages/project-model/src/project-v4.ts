@@ -2,18 +2,24 @@
  * The v4 project — several scenes, one file each — and the
  * pure v3 → v4 migration.
  *
- * Layout (storage v4, workspace): `project.json` (manifest schemaVersion 3;
- * a 2 is upgraded on load), `content.json` (the project-wide content block:
- * assets, prefabs, behaviors, settings, trust, tags, startScenes…) and
- * `scenes/<sceneId>.json` (one v4 scene each). This module holds the rules
- * that span documents:
+ * Layout (storage v4, workspace `store-v4.ts`): `project.json` (manifest
+ * schemaVersion `PROJECT_SCHEMA_VERSION`; the loader upgrades a 6 or a 7
+ * before validating and refuses older ones), `content.json` (the project-wide
+ * content block: settings, trust, tags, startScenes…; resources such as
+ * prefabs, materials and behaviors are files of their own and an asset with a
+ * file has a sidecar; the workspace folds them back into the block before it
+ * reaches this module) and one v4 scene file each. This module holds the rules that
+ * span documents:
  *
  * - scene ids are unique; entity ids are unique across the whole project;
- * - `startScenes` name existing scenes. The start set holds the one-per-game
- *   things — exactly one (active) camera, at most one controller and one
- *   light of each type; other scenes (loaded later) hold none of these;
- * - a scene transition names existing scenes, and its spawn sits in the
- *   scene it loads (or its own);
+ * - the scene index and the scene files match one to one;
+ * - `startScenes` name existing scenes; lights, cameras and the player belong
+ *   to any scene (each scene's own limits apply), and where the player and
+ *   the cameras are is checked when the game starts (`play-checks.ts`), not
+ *   per edit;
+ * - the shell's listed scenes, scene transitions and building interiors name
+ *   existing scenes, and a spawn sits in the scene it starts or loads (or its
+ *   own);
  * - every scene's asset, cue, tag and behavior references resolve against
  *   the content block (the v3 per-scene cross-block rules, reused).
  *
@@ -22,8 +28,6 @@
  */
 
 import type { ScatterRule } from './scatter';
-import { architectureModelAssets } from './architecture';
-import { composeBlockLayers, type BlockContentView } from './block-layers';
 import { composeContentChecks, composeV3 } from './project-v3';
 import { derivedOf } from './content-helpers';
 import { validateContentV4, arrayTextureIds, TEXTURE_ARRAY_KIND } from './content';
@@ -210,20 +214,6 @@ export function composeV4(
         }
       }
     }
-  }
-
-  // Buildings whose interiors are scenes of their own: another scene of the project.
-  for (const s of scenes) {
-    s.entities.forEach((e, index) => {
-      const list = (e.components as { architecture?: { buildings?: { interior?: { scene?: unknown } }[] } }).architecture?.buildings;
-      list?.forEach((b, j) => {
-        const scene = b.interior?.scene;
-        if (scene === undefined) return;
-        const at = `/entities/${index}/components/architecture/buildings/${j}/interior/scene`;
-        if (typeof scene !== 'string' || !sceneIds.has(scene)) errors.push(sceneError(s.sceneId, withFound({ code: 'reference_missing', path: at, reason: 'scene', message: 'a building\'s interior names no scene of the project', expected: 'an existing scene id' }, scene)));
-        else if (scene === s.sceneId) errors.push(sceneError(s.sceneId, withFound({ code: 'field_value', path: at, reason: 'scene', message: 'a building\'s interior scene is another scene than the building\'s own (in place: no interior scene)', expected: 'another scene id' }, scene)));
-      });
-    });
   }
 
   // Per-scene references against the content block, and the block's own rules once.
@@ -543,11 +533,11 @@ export function composeSceneV4(s: SceneV4, content: ContentCatalogV4, errors: Mo
 
 /**
  * The content sections the per-scene rules read (asset kinds and records,
- * prefab definitions, behavior declarations, tags, the settings, collision layers, behavior groups, block types, cell fields
- * and stamps; with block layers the materials): a scene is composed again
+ * prefab definitions, behavior declarations, tags, the settings, collision layers and behavior groups): a scene is
+ * composed again
  * only when one of them changed.
  */
-const SCENE_RULE_SECTIONS = ['assets', 'prefabs', 'behaviors', 'tags', 'settings', 'collisionLayers', 'behaviorGroups', 'blockTypes', 'cellFields', 'blockStamps'] as const;
+const SCENE_RULE_SECTIONS = ['assets', 'prefabs', 'behaviors', 'tags', 'settings', 'collisionLayers', 'behaviorGroups'] as const;
 const composedScenes = new WeakMap<SceneV4, { key: readonly unknown[]; errors: readonly ModelErrorV3[] }>();
 
 function composeSceneRules(s: SceneV4, content: ContentCatalogV4, errors: ModelErrorV3[], projectRevision: number): void {
@@ -567,12 +557,6 @@ function composeSceneRules(s: SceneV4, content: ContentCatalogV4, errors: ModelE
     for (const x of local3) errors.push(sceneError(s.sceneId, x));
   });
   prefabCopyCountErrors(s, content, errors);
-  // The cells against the block types and the metadata schema.
-  if (s.blocks !== undefined) {
-    const local5: ModelErrorV3[] = [];
-    composeBlockLayers(s.blocks, s.entities as unknown as { id: string; components: Record<string, unknown> }[], content as unknown as BlockContentView, local5);
-    for (const x of local5) errors.push(sceneError(s.sceneId, x));
-  }
   // The scene's sky images and grading LUT are plain texture assets of the project.
   if (s.environment !== undefined) {
     const sky = s.environment.sky;
@@ -590,7 +574,8 @@ function composeSceneRules(s: SceneV4, content: ContentCatalogV4, errors: ModelE
   }
   s.entities.forEach((e, i) => {
     // The models scatter rules place.
-    for (const comp of ['terrain', 'blockLayer', 'model', 'architecture'] as const) {
+    // A model's (a retired system's scatter is kept as stored, not read).
+    for (const comp of ['model'] as const) {
       ((e.components as Record<string, { scatter?: ScatterRule[] } | undefined>)[comp]?.scatter ?? []).forEach((r, k) => {
         const record = assetById.get(r.asset.assetId);
         const path = `/entities/${i}/components/${comp}/scatter/${k}/asset/assetId`;
@@ -605,13 +590,6 @@ function composeSceneRules(s: SceneV4, content: ContentCatalogV4, errors: ModelE
       if (record === undefined) errors.push(sceneError(s.sceneId, withFound({ code: 'asset_reference_missing', path, message: 'a spline\'s pieces name no asset of the catalog', expected: 'an existing model assetId' }, p.asset.assetId)));
       else if (record.kind !== 'model') errors.push(sceneError(s.sceneId, withFound({ code: 'asset_kind_mismatch', path, reason: 'model', message: 'a spline repeats a model', expected: '"model"' }, record.kind)));
     });
-    // The kit models generated architecture places.
-    for (const id of architectureModelAssets(e.components.architecture)) {
-      const record = assetById.get(id);
-      const path = `/entities/${i}/components/architecture`;
-      if (record === undefined) errors.push(sceneError(s.sceneId, withFound({ code: 'asset_reference_missing', path, message: 'generated architecture names a kit model that is not in the catalog', expected: 'an existing model assetId' }, id)));
-      else if (record.kind !== 'model') errors.push(sceneError(s.sceneId, withFound({ code: 'asset_kind_mismatch', path, reason: 'model', message: 'generated architecture places a model', expected: '"model"' }, record.kind)));
-    }
     const inst = e.components.instances;
     if (inst === undefined) return;
     const record = assetById.get(inst.asset.assetId);

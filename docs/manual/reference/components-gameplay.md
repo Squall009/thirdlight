@@ -293,19 +293,3 @@ Scene-view handles:
 | Handle | Kind | Edits | Space | Shown when |
 |---|---|---|---|---|
 | Body | box2 | size → `size` | local |  |
-
-<a id="component-blockFootprint"></a>
-## blockFootprint — Block footprint
-
-The cell metadata this object writes into the block-layer cells beneath it when it is placed or moved (a house marks its cells blocked).
-
-- Category: Gameplay
-- Added: from "+ Add component", starting as `{"set":{}}`
-- On prefab objects: yes
-- Rule: The cells are written when the object is placed or moved in the editor (one metadata edit of the layer); moving it clears the fields it wrote where it stood.
-
-| Field | Type | Default | Range | Description |
-|---|---|---|---|---|
-| `layer` | object id (with `blockLayer`) |  |  | **Layer.** The block layer written (none: every layer under the object). (scripts read) |
-| `size` | vec2 [x, z] | `[1,1]` | 1 – 64, step 1 | **Size.** Cells along x and z, centred on the object and turned with its quarter turns. (scripts read) |
-| `set` | map identifier → JSON (typed by cellField) |  |  | **Metadata.** The metadata the cells take: field → value (fields of the project's cell schema). (required; scripts read) |

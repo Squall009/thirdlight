@@ -106,6 +106,8 @@ export const UNITS = [
   'game-host',
   // The leaf of generic helpers (one definition each; imports nothing).
   'shared',
+  // The voxel world's storage: coordinates, chunk stores and their codecs.
+  'voxel',
 ];
 
 /**
@@ -125,10 +127,21 @@ export const NODE_SIDE_ALLOWED = {
   // The leaf: generic helpers that run anywhere (exported games, workers, the
   // backend), so it may import nothing at all.
   shared: { packages: [], external: [], node: [] },
-  'project-model': { packages: [], external: [], node: [] },
+  // + voxel — a scene's voxel world component and its defaults (ring, section
+  // edge, saved-fields mask, world names) are the voxel format's own
+  // constants; voxel is pure and imports only the leaf, so no cycle.
+  'project-model': { packages: ['voxel'], external: [], node: [] },
+  // Voxel storage is read by module workers and exported games as well as the
+  // backend, so it is pure code like the runtime: no three.js, no Node
+  // built-ins. Node-only tooling over it (benchmarks, file writers) lives
+  // outside this package and imports it.
+  voxel: { packages: [], external: [], node: [] },
   commands: { packages: ['project-model'], external: [], node: [] },
   workspace: {
-    packages: ['project-model', 'commands', 'asset-pipeline', 'behavior-build'],
+    // + voxel — a project's voxel worlds are region files in its folder: the
+    // workspace keeps them under edit commands (the voxel apply, codec and
+    // region writer, pure code) and replaces them through its durable write.
+    packages: ['project-model', 'commands', 'asset-pipeline', 'behavior-build', 'voxel'],
     external: [],
     // zlib: binary block chunk files are zstd-compressed project files.
     node: ['fs', 'path', 'crypto', 'os', 'zlib'],
@@ -136,7 +149,11 @@ export const NODE_SIDE_ALLOWED = {
     // injected by the backend — workspace holds only their types.
     typesOnly: { 'asset-pipeline': true, 'behavior-build': true },
   },
-  runtime: { packages: ['project-model'], external: [], node: [] },
+  // + voxel — a scene's voxel world streams with the simulation: the runtime
+  // hosts the streamer, its overlay and the collision ring and answers
+  // `ctx.voxels` from them; voxel is pure (no three.js, no Node built-ins)
+  // and imports only the leaf, so no cycle and exports stay backend-free.
+  runtime: { packages: ['project-model', 'voxel'], external: [], node: [] },
   // The visual-effect evaluator (CPU reference semantics of the
   // `effect` graph kind). Runtime-safe and pure like the runtime: the kind
   // data and graph helpers of project-model only; no three.js, no Node
@@ -150,7 +167,11 @@ export const NODE_SIDE_ALLOWED = {
     // + project-model — the renderer draws the model's own constants, limits
     // and pure data helpers (pure code, no I/O), imported from their one
     // definition rather than relayed through the runtime or copied.
-    packages: ['runtime', 'effects', 'project-model'],
+    // + voxel — the voxel chunk view draws the streamer's joined chunks
+    // (Play, exports and the editor share it) with the voxel format's own
+    // vertex, instance and shader-grid layouts; voxel is pure and imports
+    // only the leaf, so no cycle.
+    packages: ['runtime', 'effects', 'project-model', 'voxel'],
     external: ['three', '@types/three'],
     // Only the pinned three package's own GLTFLoader subpath is approved;
     // the empty subpath '' is the bare `three` specifier. For compressed
@@ -212,15 +233,20 @@ export const NODE_SIDE_ALLOWED = {
   // injected (no value edge to them). The
   // simulation module specs are injected by the composition entries (the
   // preview's module-specs.ts, the export's generated thirdlight:export-modules).
+  // + voxel — a game's voxel worlds live with the simulation: the host wraps
+  // the injected world ports so each world's chunk draws leave the simulation
+  // as one batch a swap (posted from the worker to the page); voxel is pure
+  // (no three.js, no Node built-ins), and runtime already links it.
   'game-host': {
-    packages: ['runtime', 'input'],
+    packages: ['runtime', 'input', 'voxel'],
     external: [],
     node: [],
     typesOnly: { input: true },
   },
-  // "project-model, commands (types; pure code, no I/O)".
+  // "project-model, commands (types; pure code, no I/O)". + voxel — the bridge
+  // checks voxel world names with the bound the voxel format owns (pure code).
   protocol: {
-    packages: ['project-model', 'commands'],
+    packages: ['project-model', 'commands', 'voxel'],
     external: [],
     node: [],
     typesOnly: { 'project-model': true, commands: true },
@@ -266,6 +292,7 @@ export const NODE_SIDE_ALLOWED = {
         'arch-style-rows', // a trim sheet's problems name the presets that do not fit its rows
         'kits', // what a kit names that the project lacks
         'kit-checks', // a kit piece's file and its sheet's table and pixels
+        'voxel-kit-check', // a voxel kit against the world rules' case catalogue and its meshes' files
         'model-occluders', // a model's occluder stand-ins checked against its pieces
         'content-helpers', // a content digest's format is defined once, where the model checks it
       ],
@@ -362,11 +389,16 @@ export const NODE_SIDE_ALLOWED = {
     // document preview draws with the very layer Play and exports use.
     // + behavior-build, its `./api-typings` subpath only (a generated string
     // constant): the script editor shows the typings the compiler checks against.
-    packages: ['protocol', 'runtime', 'three-adapter', 'project-model', 'commands', 'game-host', 'behavior-build'],
+    // + voxel — the voxel world page streams region files, decodes and
+    // derives them in its workers with the very code the backend and an
+    // export use, and sends its edits as commands.
+    packages: ['protocol', 'runtime', 'three-adapter', 'project-model', 'commands', 'game-host', 'behavior-build', 'voxel'],
     // + its `./dialogue-preview` subpath — the dialogue tab's
     // previewer plays a conversation with the runtime's runner, the host's UI
     // layer and audio owner (the same code as Play), outside Play.
-    subpaths: { 'game-host': ['ui-layer', 'dialogue-preview'], 'behavior-build': ['api-typings'] },
+    // + its `./profile-view` subpath — the profiler panel lays out, saves and
+    // opens a frame profile with the code the Play/export overlay uses (pure).
+    subpaths: { 'game-host': ['ui-layer', 'dialogue-preview', 'profile-view'], 'behavior-build': ['api-typings'] },
     external: [
       'three',
       'react',
@@ -388,6 +420,8 @@ export const NODE_SIDE_ALLOWED = {
       '@lezer/highlight',
       '@lezer/lr',
       '@lezer/javascript',
+      // The voxel page's workers decode zstd chunk frames (the region files' compressor).
+      'fzstd',
     ],
     node: [],
     typesOnly: { 'project-model': true, commands: true },
@@ -404,10 +438,15 @@ export const NODE_SIDE_ALLOWED = {
         'material-schema', // the inspector is built from the table the model validates against
         'graph', // the graph editor's projection is the backend's own op code
         'animator-graph', // the Animator tab shows the graph the backend applies its edits to
+        'voxel-cover', // the voxel workers serve the ground cover job Play and an export serve (the Scene view grows what a game grows)
         'effects', // a new effect is built from the defaults the backend accepts
         'effect-graph-kinds', // effect graph ports resolve as the backend resolves them
         'plane-lock', // the gizmo holds a body to the plane the game locks it to
         'shape-2d-3d', // a flat collider is drawn as the solid the game makes of it
+        'voxel-world', // the Scene view streams a world with the settings the game resolves for it
+        'voxel-materials', // the views bind kit pieces to voxel materials as the build ships them
+        'dressing', // the Dressing card edits a dressing inside the bounds, classes and format the model checks
+        'model-stamp', // the Scene view reads a model row as stamped by the one rule Play's build and worlds read
         'content-helpers', // a content digest's format is defined once, where the model checks it
         'authoring-rules', // property values and prefab captures are checked by the commands' own rules before sending
       ],
@@ -483,20 +522,32 @@ const BUNDLE_ENTRY_EDGES = {
     node: [],
     computedDynamicImport: 'locator',
   },
-  // The block mesh worker entries (`js/mesh-worker.js` of an export with
-  // block layers; `dist/editor/mesh-worker.js` and `dist/preview/mesh-worker.js`):
-  // three-adapter's `./block-mesh-worker` subpath only (no three.js).
+  // The voxel worker entry (`js/voxel-worker.js` of an export whose scenes
+  // name a voxel world): the voxel streaming core's job handlers, and fzstd
+  // (the pinned decoder of the region files' zstd chunk frames).
+  // + project-model's `./voxel-cover` subpath only — the ground cover job a
+  // world's pool runs beside the stream jobs (the rule scatter core's voxel
+  // source: pure code, no three.js).
+  'packages/exporter/src/export-voxel-worker.ts': {
+    packages: ['voxel', 'project-model'],
+    external: ['fzstd'],
+    node: [],
+    subpaths: { 'project-model': ['voxel-cover'] },
+  },
+  // The view's worker script entries (`js/mesh-worker.js` of an export;
+  // `dist/editor/mesh-worker.js` and `dist/preview/mesh-worker.js`):
+  // three-adapter's `./mesh-worker-script` subpath only (no three.js).
   'packages/exporter/src/export-mesh-worker.ts': {
     packages: ['three-adapter'],
     external: [],
     node: [],
-    subpaths: { 'three-adapter': ['block-mesh-worker'] },
+    subpaths: { 'three-adapter': ['mesh-worker-script'] },
   },
   'packages/editor/src/workers/mesh-worker.ts': {
     packages: ['three-adapter'],
     external: [],
     node: [],
-    subpaths: { 'three-adapter': ['block-mesh-worker'] },
+    subpaths: { 'three-adapter': ['mesh-worker-script'] },
   },
   // The host's unit test composes like an entry (it injects the
   // platformer specs its game snapshot's modules name).
@@ -526,6 +577,14 @@ const BUNDLE_ENTRY_EDGES = {
     external: [],
     node: [],
   },
+  // The voxel world page's collision: every derived chunk a static body in
+  // the engine's one physics backend (physics-rapier's port), so the slice
+  // collides through the same physics a game steps, not a second path.
+  'packages/editor/src/voxel-world/collision.ts': {
+    packages: ['physics-rapier', 'voxel'],
+    external: [],
+    node: [],
+  },
   // The play-preview bundle (`preview-m3.ts`): its graph may include protocol,
   // runtime, three-adapter (+ the GLTFLoader subpath), project-model, input,
   // physics-rapier and game-host. It composes the SINGLE shared production
@@ -546,6 +605,14 @@ const BUNDLE_ENTRY_EDGES = {
     external: ['three'],
     node: [],
     computedDynamicImport: 'locator',
+  },
+  // How Play opens its voxel worlds (the play page's and the preview simulation worker's ports): they
+  // follow the edits the editor forwards, so they implement game-host's followed-ports shape — part of
+  // the same play-preview graph as preview-m3.ts and sim-worker.ts.
+  'packages/editor/src/preview/voxel-ports.ts': {
+    packages: ['runtime', 'game-host', 'voxel'],
+    external: [],
+    node: [],
   },
   // The input exercise's frames resolved on the play page (a virtual gamepad read through the
   // project's bindings) — part of the same play-preview graph as preview-m3.ts.

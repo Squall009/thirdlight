@@ -1,9 +1,9 @@
 /**
  * Clipped decals made off the page's main thread: one decal per job, the
  * project-model clipper (`clipDecal`) over the receivers the page found
- * under the decal's box. It runs on the generator workers of generated
- * architecture (the same script, the same workers: `runArchitectureWorker`
- * starts it), so decals and the chunks they lie on share one pool; the page
+ * under the decal's box. It runs in the view's worker script
+ * (`mesh-worker-script.ts`), on the workers generated architecture's chunks
+ * are made on, so decals and the chunks they lie on share one pool; the page
  * runs the same function itself when no worker can.
  *
  * A receiver's arrays cross to a worker once: the worker keeps them by their
@@ -16,7 +16,7 @@
  */
 import { clipDecal, type DecalClipMesh, type DecalClipProjector } from '@thirdlight/project-model';
 
-import type { ArchitectureEndpoint } from './architecture-worker';
+import type { MeshEndpoint } from './worker-port';
 
 /** A receiver's geometry as the clipper reads it (copied to a worker, never handed over: the page's mesh keeps drawing it). */
 export interface DecalClipReceiverData {
@@ -68,7 +68,7 @@ export function decalClipMeshBuffers(m: DecalClipMesh): ArrayBuffer[] {
 }
 
 /** Run the clipper on an endpoint (beside the other parts of the view's worker script: each ignores the others' messages). */
-export function runDecalClipWorker(endpoint: ArchitectureEndpoint): void {
+export function runDecalClipWorker(endpoint: MeshEndpoint): void {
   const held = new Map<string, DecalClipReceiverData>();
   endpoint.listen((raw) => {
     const m = raw as Partial<DecalClipJobRequest> | null;

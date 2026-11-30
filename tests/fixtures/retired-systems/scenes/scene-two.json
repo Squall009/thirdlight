@@ -1,0 +1,30 @@
+{
+  "storageVersion": 4,
+  "type": "scene",
+  "projectId": "retired-0001",
+  "scene": {
+    "schemaVersion": 4,
+    "sceneId": "scene-two",
+    "revision": 26,
+    "entities": [
+      {"id":"group-000005","name":"Upper blocks","components":{"transform":{"position":[0,0,0],"rotation":[0,0,0,1],"scale":[1,1,1]},"blockLayer":{"cellSize":[1,1,1],"bounds":{"min":[0,0,0],"max":[20,2,4]}}}}
+    ],
+    "blocks": [
+      {"entityId":"group-000005"}
+    ]
+  },
+  "blockChunks": [
+    {"entityId":"group-000005","cx":0,"cz":0},
+    {"entityId":"group-000005","cx":1,"cz":0}
+  ],
+  "blockChunkFormat": "binary",
+  "retry": {
+    "recordVersion": 2,
+    "retention": 128,
+    "records": [
+      {"requestId":"req-70a92d45864c402597ffeb9f6b59bfa1","digest":"b5765e98806ebf7b7380a342c7ce0a2ff7e266534a9ccc7dd4403b487c15f7ca","appliedRevision":24,"result":{"ok":true,"op":"createScene","projectId":"retired-0001","requestId":"req-70a92d45864c402597ffeb9f6b59bfa1","revision":24,"duplicated":false,"change":{"type":"setSceneIndex","previous":{"scenes":[{"sceneId":"scene-main","name":"Main"}],"startScenes":["scene-main"]},"next":{"scenes":[{"sceneId":"scene-main","name":"Main"},{"sceneId":"scene-two","name":"Second"}],"startScenes":["scene-main"]}},"history":{"undoDepth":24,"redoDepth":0}}},
+      {"requestId":"req-e3661d37913af0bb70e6df79f283b141","digest":"3fe3c350a30ec03d28961786b8b614d33ceafb37e23610e01098326d945d8dbb","appliedRevision":25,"result":{"ok":true,"op":"createEntity","projectId":"retired-0001","requestId":"req-e3661d37913af0bb70e6df79f283b141","revision":25,"duplicated":false,"createdId":"group-000005","change":{"type":"createEntity","id":"group-000005","entity":{"id":"group-000005","name":"Upper blocks","components":{"transform":{"position":[0,0,0],"rotation":[0,0,0,1],"scale":[1,1,1]},"blockLayer":{"cellSize":[1,1,1],"bounds":{"min":[0,0,0],"max":[20,2,4]}}}}},"history":{"undoDepth":25,"redoDepth":0},"sceneId":"scene-two"}},
+      {"requestId":"req-272785d202eb839de0fdddd55326b319","digest":"ac8e8858cd4a14afec56df211a728dca6acfc53b33c12f684bcfebe1dc731448","appliedRevision":26,"result":{"ok":true,"op":"editBlocks","projectId":"retired-0001","requestId":"req-272785d202eb839de0fdddd55326b319","revision":26,"duplicated":false,"change":{"type":"editBlocks","entityId":"group-000005","chunks":[[0,0],[1,0]],"regions":[],"cells":80},"history":{"undoDepth":26,"redoDepth":0},"sceneId":"scene-two"}}
+    ]
+  }
+}

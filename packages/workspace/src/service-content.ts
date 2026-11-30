@@ -87,7 +87,6 @@ import { FileStamps, FILE_STAMPS_NAME } from './file-stamps';
 import { assetRecordOf } from './catalog-lookup';
 import { isWithin } from './registry';
 import { WatchedAssets, type WatchedAssetsStats } from './watched-assets';
-import { erodeWorkInput } from './terrain-layer-reads';
 import { prefabViewOf } from './prefab-view';
 
 /** The session as the content-store operations need it. */
@@ -499,10 +498,9 @@ export function contentOps(core: Core) {
     );
   }
 
-  /** The project's import cache folder (thumbnails are kept there too); null when the project cannot be opened. */
-  function importCacheDir(projectId: string): string | null {
-    return withOpenSession(projectId, (s) => join(s.dir, 'cache', 'imported'), () => null);
-  }
+  /** The project's folder (its voxel worlds live there) and import cache folder (thumbnails too); null when the project cannot be opened. */
+  const projectDir = (projectId: string): string | null => withOpenSession(projectId, (s) => s.dir, () => null);
+  const importCacheDir = (projectId: string): string | null => withOpenSession(projectId, (s) => join(s.dir, 'cache', 'imported'), () => null);
 
   return {
     stageContent: (projectId: string, request: StageRequest): StageResult => run(projectId, (s) => stageContent(core, contentCtx(s), request)),
@@ -579,34 +577,10 @@ export function contentOps(core: Core) {
     readImportHeader,
     writeImportHeader,
     importCacheDir,
+    projectDir,
     writeAssetFolder,
     scanAssetFolder: scanFolder,
     prepareAssetImport,
-    erosionWork: (projectId: string, args: Record<string, unknown>) =>
-      withOpenSession(
-        projectId,
-        (s) => {
-          const state = s.v4;
-          const id = args['entityId'];
-          if (state === null || state === undefined || typeof id !== 'string') return null;
-          for (const sc of state.scenes.values()) {
-            if (!sc.entities.some((e) => e.id === id)) continue;
-            const work = erodeWorkInput(core, s, { ...sc, revision: state.revision } as unknown as SceneDocument, args);
-            return work === null ? null : { key: work.key, grid: work.input.grid, settings: work.input.settings };
-          }
-          return null;
-        },
-        () => null,
-      ),
-    prepareErosion: (projectId: string, key: string, heights: Float64Array): void =>
-      void withOpenSession(
-        projectId,
-        (s) => {
-          s.preparedErosion = { key, heights };
-          return null;
-        },
-        () => null,
-      ),
     takeUpgradeNotes,
     takeOpenProblems,
     writeUploadedFile: (projectId: string, path: string, bytes: Uint8Array) => run(projectId, (s) => writeUploadedFile(core, contentCtx(s), path, bytes)),

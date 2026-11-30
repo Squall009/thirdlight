@@ -46,6 +46,7 @@ import { BrushControl } from './brush-control';
 import { BrushCursor, tokenColour } from './brush-cursor';
 import { DecalMarks } from './decal-marks';
 import { ringGeometry, ringLine } from './helper-shapes';
+import { aimAtPointer } from './scene-queries';
 
 /** The preview's object id: never a stored id (a NUL lead, as the generators' own objects have). */
 export const DECAL_PREVIEW_ID = '\u0000decal-tool-preview';
@@ -154,7 +155,7 @@ interface SelectPress {
 /**
  * The first surface among a ray's hits (nearest first) a decal is placed on, and its normal turned to face
  * the ray: decals' own marks and the preview are passed over (a decal is placed on the surface under them).
- * A hit with no triangle (terrain answers from its heights) asks `heightNormal` for the ground's normal.
+ * A hit with no triangle asks `heightNormal` for the ground's normal (null: straight up).
  */
 export function decalSurfaceOf(hits: readonly THREE.Intersection[], ray: THREE.Ray, owner: (o: THREE.Object3D) => string | null, heightNormal: (entityId: string, x: number, z: number) => readonly number[] | null): { point: V3; normal: V3 } | null {
   for (const h of hits) {
@@ -756,8 +757,7 @@ export class DecalTool {
   }
 
   private aim(clientX: number, clientY: number): void {
-    const r = this.host.canvas().getBoundingClientRect();
-    this.ray.setFromCamera(new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1), this.host.camera);
+    aimAtPointer(this.ray, this.host.camera, clientX, clientY, this.host.canvas().getBoundingClientRect());
   }
 
   private gripAt(clientX: number, clientY: number): 'turn' | 'size' | null {

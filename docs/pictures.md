@@ -1,0 +1,206 @@
+# The picture set
+
+How a phase's looks are judged: a fixed list of pictures taken by one command, opened by an agent who writes
+what it sees and what is wrong, then looked at by the owner. No pixel percentages, no timing bounds: a picture is
+read, never measured against a threshold.
+
+## The list
+
+`tools/voxel-bench/picture-list.ts` is the one list: each picture's id (the same from phase to phase), title and
+one line of what to look for.
+
+- **L1–L28, world pictures**: the lighting bench's reference cameras and rooms (`lighting-cameras.ts`) on the
+  8 km town of staging's `voxel-slice` project (world `far`, staged once by `run.mjs far-world`; nothing is
+  generated per run), low tier, WebGPU, 1280 × 720, at the tier's cap. Three `light-shots` runs: the day run
+  (two lit props, the L-shaped room) and the lamps run (128 lamps). **L23 and L24** are the fog bank
+  (`bench-fog.ts`): a hollow dug into the town's empty lot beside the room camera's house and filled with a gas
+  material by one `flood` stroke with a fade, written through the commands before Play and taken out after by
+  the project's undo (the world's files end as they were); L23 from 17 m off and 6 m up, L24 from inside the
+  bank, 1.7 m over the hollow's floor, looking up at its rim. Their facts hold the gas as drawn (the hull's
+  triangles, whether the eye stood in gas) and what the bench wrote. **L25 and L26** are the bench cover
+  (`bench-cover.ts`), in a third run of their own (`cover`: the other runs' pictures keep the bare ground they
+  have had from phase to phase): the engine's Basic Kit added to the project (its four starter plants and its
+  dressings), the kit's Meadow set on the town's grass and its Gravel on the town's gravel, a gravel road painted
+  across the town's three empty lots and a shelf of ground set under a pond's rim, all through the commands before
+  Play and taken out after by the project's undo, newest first (the strokes, the two materials, the kit; the files
+  the kit's add wrote are removed, and the far cache is read once so it is current when the backend stops); L25
+  the meadow from 2.4 m up with the road across it, L26 the pond's reeds from 8.5 m off. Their run's own JSON
+  (`<pack>.raw/cover/light-shots.json`) holds the cover as the page's cover path holds it (species, sets, points)
+  and the count of clumps and triangles the view drew. **L27 and L28** are the bench stand (`bench-stand.ts`), in
+  the same cover run after the cover is placed: three models made by code with `_COL` parts (the test tree with a
+  dense crown, the same with leaf cards cut to 40 %, a rock) written into `assets/bench-stand/` and imported, then
+  six trees and four rocks made Static on the empty lot (5, 6) by `createEntity` (each model's first stamp makes
+  its two stamp materials in the same undo step), so their cells are the world's prop overlay; taken out by the
+  project's undo before the cover is (and the folder removed). **The rule-grown woods beside it** are placed by
+  the cover run itself, first (`placeStandWoods`: a tree model made by code imported into `assets/bench-woods/`
+  with its stamp materials, a dressing whose one large species is that tree, an instance of the town's grass naming
+  it, one paint of the patch x −28 … −16 m, z −8 … 2 m; the large-plant set grows four trees there, stamped and drawn
+  as stored copies, never scene objects; naming the dressing takes about 12 s since D857's fix), and taken out by
+  commands of their own after every undo-taken part (the patch painted back to grass, the rest deleted, the far
+  cache read so its rebuild lands before the backend stops). `node tools/voxel-bench/run.mjs stand-woods
+  place|remove` does the same by hand (and takes out what a stopped run left). L27 a tree and a rock
+  from 6 m off with the rule-grown trees behind them (models, cover round their feet), L28 the whole stand from 150 m
+  west, 45° down (past the detail reach: its cells in the stamp materials' colours). The run's JSON holds what each
+  `createEntity` answered of its props (`benchCover.stand`) and the page's drawn and cut stamped models and plants
+  (`stampedModels`, `plants`).
+- **E1–E15, editor screens**, 1600 × 900: the editor with a scene, structure mode, a water body, a spline road (a
+  fresh backend's made yard), the voxel world page and Play with the Profiler (staging's town), and the world mode
+  (E7, on the yard: a hill raised, smoothed and painted there by the strokes the mode's brush sends, then one
+  Add stroke dragged with the real pointer; the view before that drag is kept beside it in the raw folder as
+  `screen-world-mode-before-drag.png`, and the picture's facts say what the drag did), its Fill rail (E8, after
+  E7: two hollows dug by commands, a gas material made; then with the real pointer one stroke of the fog brush (one
+  `gas` brush command at the panel's density and soft rim, its dabs the points), a
+  fog fill of the far hollow with its level dragged down, and a fill of the near hollow, which a trench breaches, so
+  it is refused and its leak marked. The facts hold each command's answer and the Scene view's gas as drawn; the
+  same view with the panel's fog view switched to Density is kept beside it in the raw folder as
+  `screen-world-fill-density.png`), and the Dressing card (E9, last on the yard: the Basic Kit added, the yard's
+  grass naming its Meadow and the lane's road its Gravel, the lane framed, the grass material chosen in the
+  Project window so its Inspector's Dressing card stands beside the Scene view. After the picture, with the real
+  pointer: the grass's density typed lower on the card, the material's dressing cleared in the card's picker and
+  picked again, and the world mode's Rules rail reading a point of the meadow, kept in the raw folder as
+  `screen-dressing-card-rules.png`; the facts say what the Scene view's cover did at each step and what the
+  rail listed), and a fog body (E10, after E9: a third hollow dug by a command, the mist made if the project has
+  none; then with the real pointer on the Fill rail, the Fog body tool, its height, density and fade typed into the
+  panel, one drag from the hollow's floor to the grass beyond it, which is one `createEntity` of the body; the mode
+  closed and the body selected, its Inspector section beside the view. The facts hold the drag's cells, the
+  answer, the record as stored and the Scene view's gas as drawn), and a grown stand (E11, after E10: the Basic Kit's
+  Woodland named by a ground material and a patch north of the house painted with it, the large set growing trees and
+  bushes there; the view framed on the patch and the material's Dressing card beside it with its tree species open.
+  After the picture, with the real pointer on the world mode's Plants rail: one plant picked and deleted with the
+  Delete key, one pressed and dragged over the ground, kept in the raw folder as `screen-large-plants-edited.png`; the
+  facts hold the plants grown, what each gesture picked and its result, and the plants after), and the world map
+  (E12, on staging's town after E5 and E6, `world-map-screen.ts`: three marker objects laid by commands, a house, a
+  fog body in the bench mist and a water body whose level stands under the ground so it writes nothing; the editor
+  opened at `?quality=low`, Map switched on with M and settled by the far field's counts standing still, the whole
+  town in view. Then with the real pointer a drag across the map, its frames timed, and one click on the town's far
+  side, the view settled where it landed, kept in the raw folder as `screen-world-map-jumped.png`; after it three
+  small dig strokes 4 km apart read the backend's residency. Everything laid is taken out by the project's undo,
+  newest first, and the far cache is read once after. The facts hold the far nodes drawn and their GPU bytes, the
+  markers by kind, the pose before and after the jump, the pan's frame intervals and each residency read), and a cut-away house (E13, last on the yard after E11, `cutawayScreen` in `editor-screens.ts`: a box of a
+  person's size laid in the house's ground-floor room by a command; the house's structure mode opened and, with the
+  real pointer on the Stairs column's Draw tool, one flight dragged across the room's middle on the ground floor;
+  the mode closed, the box selected, and the View menu's Cut-away preview switched on with the real pointer: the
+  room seen with what stands over the box's head round it left out, as Play cuts it. The same view with View →
+  Voxels → Regions is kept in the raw folder as `screen-voxel-regions.png`, and the drag's ghost before the release
+  as `screen-stairs-drag.png`; the facts hold the drag's cells, the tool's command and answer, the stairs as stored
+  and the cut boxes the view holds (`data-see-through`)), and a new project from the 3D starter (E14, `starterScreen`
+  in `editor-screens.ts`, on a fresh backend of its own: the project made from `templates/starter-3d` as the
+  Projects page makes it, the editor opened on it, the player selected and framed, backed off six wheel steps, and
+  the picture taken once the Meadow's cover has grown on the starter's grass and its world is settled; the facts
+  hold the Hierarchy's rows, the cover as drawn and the project's Problems), and a project holding the removed level
+  systems (E15, `retiredScreen`, on a fresh backend of its own: a copy of `tests/fixtures/retired-systems` put in
+  place of a new project of the same id while the backend is stopped, the editor opened on it and the Problems tab
+  shown once a `retired-systems` line is in it; the facts hold the Hierarchy's rows and the project's
+  `retired-systems` lines). E7, E8, E9, E10 and E11 each open the editor anew (a browser context of their own), so each frames its view
+  from the editor's opening view whichever screens were taken before it; E1–E4 share one page, each framed from
+  the one before.
+
+Every picture waits for the engine's own settle signals: streaming still, nothing pending in the simulation, no
+texture level loading and the light volume settled (world pictures); the Scene view's worlds and grids settled
+with no frame wanted, the page's `settle`, or Play's counts still and the light volume settled (screens). A
+picture that does not settle in time is kept as `<id>-…-UNSETTLED.png` and listed "did not settle: <what>".
+
+Changing the list: add an entry (a new id, never a reused one), keep it about 30 pictures (the owner's default; 36 with 47b.7's two, 47b.9's two, 47b.10's one and 47b.13's one; 38 with 47p.5's two, 39 with 47p.8's E11, 40 with 47c.5's E12, 41 with 47c.7's E13, 42 with 48.5's E14, 43 with 48.6's E15),
+and say in the phase's results what was added or dropped.
+
+## Running it
+
+```
+tools/gate.sh start pictures; tools/gate.sh wait     # alone, detached (about 15 minutes)
+tools/gate.sh start phase; tools/gate.sh wait        # the phase run: it takes the pictures after the perf report
+```
+
+`TL_PICTURES_DIR=DIR` puts the pack in `DIR/<run>/` (default `~/.cache/thirdlight-pictures/<run>/`). The command
+itself is `node tools/voxel-bench/run.mjs pictures --out DIR [--only L1,E2]` inside a capped scope. It needs the
+GPU: on a host without one it takes nothing (software rendering is not the product's look). It starts staging
+when staging is not running and stops it after; nothing is left running.
+
+The pack: one PNG a picture (`L01-street-noon.png` …), `pictures.json` (id, title, what to look for, file, settle
+state, the bench's speck count for world pictures, capture facts), `README.md`, `perf-report.md` (the newest phase
+performance report beside the one before it) and `read.md`, the skeleton of the read. The benches' own output
+(every picture they took, their JSON and logs) is in `<pack>.raw/`.
+
+A picture that could not be taken or did not settle within its timeout (120 s a screen, `SETTLE_MS` in
+`editor-screens.ts`; a world picture's camera light-shots' `--timeout`, 180 s by default) turns `pictures` and
+the phase run RED: the run could not do its job. Besides the timeouts that only catch a hang (a unit test's 30 s,
+the boot check's start timeouts), that settle timeout is the only time-dependent red in the suite: no unit test
+and no boot test asserts a wall time. What a picture shows never turns anything red.
+
+## The read
+
+The agent opens every picture (the Read tool shows images) and fills `read.md`, one block a picture:
+
+```
+## L4 — Street at night
+Sees: one or two plain sentences of what is actually in the picture.
+Wrong: what looks wrong (light leaks, specks, banding, black or empty areas, half-loaded or missing textures,
+       wrong scale, UI overlapping), or "nothing seen".
+Sure: high / medium / low, and why when not high.
+```
+
+Then five lines at the top: how many pictures, how many with something wrong, the three things most worth the
+owner's eye.
+
+**The set is a baseline for deviation** (owner, 2026-11-27). The reader opens each picture beside the previous
+phase's of the same id and reports what CHANGED: a picture that looks as it did is "as before" in one line, whatever
+it shows, and nothing in it is listed as wrong or filed again. Only a change for the worse, a new picture's own
+faults, or something the owner has named gets a Wrong line and a D-row. The reader does not know how a scene was
+set up (what is a bench's hollow, a stand-in model, an unfinished look): "cannot tell if intended" is not a
+finding. Lighting above all is left alone until the owner says otherwise: nobody has used it in a game or seen it
+in motion, and its revisit is on the roadmap's after-the-merge list.
+
+The honesty rule: write what the picture shows, not what the code should produce. Never "looks correct" without
+saying what was looked at. "Cannot tell" with the reason is an answer. A read is a first pass for the owner, not
+a verdict. The speck count beside a world picture is a recorded number for comparing one camera across phases,
+never a pass or fail.
+
+A defect seen gets a D-row in `docs/audit-2026-09-22.md` naming the picture's id; it is not fixed in the read.
+
+## The review page
+
+The owner's page shows two phases, the one being worked on and the one before it, nothing else; each in one
+fixed form he can answer with yes or no. One tool builds it, `tools/review/add-phase.mjs` (unit test beside it):
+
+```
+node tools/review/add-phase.mjs <phase> --pictures <pack dir>                 # a phase's picture set
+node tools/review/add-phase.mjs <phase> --acceptance docs/briefs/acceptance-<phase>.md   # its acceptance text
+node tools/review/add-phase.mjs <phase> --title "<title>"                      # rename a section
+```
+
+`<phase>` is the phase id in lower case (`47t`); every part of a phase goes under it, in one section. The parts
+are copied into `~/.cache/thirdlight-owner-review/<phase>/` (`--root DIR` for another root), so the page needs
+nothing outside its folder. Adding a third phase drops the oldest: its section leaves the page and its folder
+under the root is deleted (only there; it prints the megabytes freed). The acceptance text stays in the repo; when
+it is two phases old it moves to `archive/briefs/` with `git mv`.
+
+A section reads, in this order: **What changed** (the acceptance text's list), **Pictures** (the pack's pictures,
+those whose read says something is wrong or that did not settle first and marked, each with its Sees, Wrong and
+Sure; a click opens the full picture), **What is wrong** (the read's summary and the acceptance text's list),
+**Numbers** (the perf report's table, the picture run's time, the acceptance text's list), **Questions**. A part
+not given shows "not provided"; nothing is filled in.
+
+The acceptance text's form (other sections may follow; the page links the whole text as "full text"):
+
+```
+# 47T — the test suite reset
+
+## What changed
+- at most five lines
+
+## What is wrong
+- the new D-rows and what the owner should know is broken
+
+## Numbers
+- the check's and the phase run's times, anything measured
+
+## Questions
+1. The question in one or two sentences. Default: what stands if he does not answer.
+2. … at most five, each with "Default:"; an answered one adds "Answer: …"
+```
+
+The tool refuses a text with more than five "What changed" lines, more than five questions or a question without
+its default.
+
+The page is served by `python3 -m http.server 8766` in `~/.cache/thirdlight-owner-review` (started with
+`setsid nohup`; it does not survive a restart), at `review.html` (and `index.html`): check `curl -s -o /dev/null
+-w '%{http_code}' http://localhost:8766/review.html` answers 200, then that one picture's URL opens.

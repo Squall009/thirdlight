@@ -86,21 +86,15 @@ export interface BehaviorContext {
   readonly save?: BehaviorSave;
   /** Project debug commands (run by tools and the in-game console, recorded with the input). */
   readonly debug?: BehaviorDebug;
-  /**
-   * The block layers of the loaded scenes — read and write cells and their
-   * metadata, pick a cell with a ray, neighbours, named regions, change events, a diff for saves.
-   */
-  readonly grid?: BehaviorGrid;
-  /**
-   * The trees, rocks and other copies the terrains' and block layers' scatter
-   * rules placed — find them by place, read them by address, hide, show or
-   * remove one (a ray that hits one names it: `PhysicsHit.scatter`).
-   */
-  readonly scatter?: BehaviorScatter;
   /** The splines of the loaded scenes — a place and cross-section along one, its length, the nearest place on it. */
   readonly splines?: BehaviorSplines;
-  /** The ground at a point from whichever block layer or terrain is there — height, normal, slope, material layer weights (footsteps, effects, placing things). */
-  readonly surface?: BehaviorSurface;
+  /**
+   * The voxel worlds of the loaded scenes — read a voxel at a world position (null where the world is not loaded), set, dig and paint
+   * regions (read at once; meshes and colliders follow in one swap), wait for a region to load, and the changes swapped in.
+   * Always there in Play and in an exported game, also without voxel worlds (reads then give null and edits are
+   * refused); optional, like `grid` and `surface`, because contexts made outside the runtime (tools, tests) may leave it out.
+   */
+  readonly voxels?: BehaviorVoxels;
   /**
    * Copy a project prefab into the running game; returns the new root id (or null at an engine limit).
    * @graphNode Spawn prefab
@@ -452,10 +446,12 @@ export interface GameplaySettings {
   dynamic_resolution?: number;
   /** Whether what solid objects hide is left out of the view (0 off, 1 auto: none for now, 2 on; absent: auto). */
   occlusion_culling?: number;
-  /** The memory streamed terrain tiles and block chunks may take in Play and the export, MiB (absent: `STREAMING_BUDGET_DEFAULT_MB`). */
+  /** Retired with world streaming: the value a project kept, read by nothing in the engine. */
   streaming_budget_mb?: number;
-  /** Exports ship generated architecture's meshes too (0 no, 1 yes; absent: no, generated at load). */
+  /** Retired with generated architecture: the value a project kept, read by nothing in the engine. */
   architecture_ship_meshes?: number;
+  /** The voxel world's piece seed: which of a kit slot's meshes each piece draws (`VOXEL_PIECE_SEED_KEY`; absent: 0). */
+  voxel_piece_seed?: number;
   /** See-through round the camera's target or the subjects a script names (0 off, 1 on; absent: off). The keys are `SEE_THROUGH_SETTING_KEYS` (see-through.ts, with their defaults and limits). */
   see_through?: number;
   /** The see-through circle's radius, a share of the view's height (absent: `SEE_THROUGH_DEFAULTS.radius`). */

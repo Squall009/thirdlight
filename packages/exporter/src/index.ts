@@ -19,12 +19,13 @@
 
 export { exportProject, type ExportContext, type ExportFs } from './export';
 export { exportProjectM3 } from './export-m3';
+// Play and the export build without the formats the voxel world retired.
+export { contentWithoutRetired, sceneWithoutRetired } from './closure-retired';
 // The shared closure builder + the export/play runtime composition
 // (dependencies.md `exporter` row: "the shared manifest/closure builder").
 export {
   buildContentClosureM3,
   closureCacheStats,
-  withProjectSceneDerivations,
   type ClosureArtifact,
   type ClosureLibraryModule,
   type ClosureSourceMap,
@@ -39,7 +40,8 @@ export { MODEL_BRICKS_IMPORTER, ensureModelBricks, modelBricksBlob, modelBricksK
 // What a build ships and how it plans its decal pages, without making the build (the editor's decal atlas).
 export { shippedMaterialsOfCapture } from './closure-materials';
 export { closureDecalPages, decalPageInput, decalPageReportOf, DECAL_PAGE_ID_PREFIX, type AssetRecordLike, type ClosureDecalPageArray, type ClosureDecalPageArrays, type ClosureDecalPages } from './closure-decal-pages';
-export { type GzipPort } from './block-chunk-data';
+export { type GzipPort } from './export-types';
+export { referencedVoxelWorlds, shipVoxelWorlds, type ExportVoxelFile, type ExportVoxelWorldAnswer, type ExportVoxelWorlds } from './closure-voxel-worlds';
 // A build read whole from its catalog (a tool or a test reads what the closure wrote; a game page reads it lazily, game-host).
 export { readRuntimeContentSync, type ExpandedRuntimeContent } from '@thirdlight/project-model';
 export { checkBundleGraphM3 } from './graph';

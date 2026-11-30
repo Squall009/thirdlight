@@ -3,18 +3,13 @@
  * `scenes/<sceneId>.blocks/<entityId>.<cx>.<cz>.json` (JSON text) or
  * `….bin` (binary, zstd-compressed; project-model `block-chunk-binary.ts`).
  *
- * The project setting `block_chunk_storage` picks the form the editor
- * writes; a scene file names the form its chunk files are in
- * (`blockChunkFormat: "binary"`, absent: JSON), so a project whose scenes
- * were written at different times is read as it is. Both forms are read
- * forever: a project never has to be converted to open, and an older
- * project's JSON files stay JSON until it opts in. Every chunk of a scene is
- * written in the same form; a scene written after the setting changed moves
- * its chunks to the new form in the same transaction.
- *
- * Text files diff column by column in version control; binary ones are
- * several times smaller and faster to read but a diff only shows that they
- * changed (the editor's `queryBlocks` reads either).
+ * Block layers are a retired format, kept as stored: the store splits a
+ * scene's `blocks` into these files and joins them back as opaque values. A
+ * scene file names the form its chunk files are in
+ * (`blockChunkFormat: "binary"`, absent: JSON) and they stay in that form;
+ * the retired setting `block_chunk_storage` names the form only for a scene
+ * that has none on record. Both forms are read forever, so a project never
+ * has to be converted to open.
  */
 import { constants as zlibConstants, gunzipSync, zstdCompressSync, zstdDecompressSync } from 'node:zlib';
 

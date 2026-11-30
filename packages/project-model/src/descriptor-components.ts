@@ -24,7 +24,6 @@ import {
   MAX_POLYGON_VERTICES,
 } from './components';
 import { EFFECT_LIMITS } from './effects';
-import { blockLayer } from './block-descriptors';
 import { decalLayersField } from './decal-descriptor';
 import { instancePaintField } from './vertex-paint-descriptor';
 import { MAX_MATERIAL_PARAMETERS, MAX_MATERIAL_SLOTS } from './materials';
@@ -85,13 +84,13 @@ export const model: ComponentDescriptor = {
     bool('occluder', 'Occluder', 'Hides what is behind it from the view for occlusion culling. Off for what should never hide anything (it is drawn after the occluders are tested).', { default: true, omitDefault: true }),
     seeThroughField(),
     json('scatter', 'Ground cover', 'Cover rules ({cover: true, …}, the scatter rule format) on its faces that look up, made near the camera (the Ground cover panel).', { readOnly: true, shape: 'ScatterRule[]' }),
+    bool('affectsLighting', 'Affects lighting', "Blocks light in a voxel world: its shape is stamped into the world's lighting occupancy (never its voxels). On for large static props (boulders, trees); off for small ones, which only receive light.", { default: false, omitDefault: true }),
+    bool('stamp', 'Stamped', "Off: a Static object never stamps its model's cells into a voxel world's prop overlay (on, the default: a Static object whose model has a stamp does).", { default: true, omitDefault: true }),
   ]),
   add: { kind: 'pick', value: { asset: {} }, pick: ['asset/assetId'] },
   handles: [],
   icon: 'model',
   excludes: [
-    { component: 'terrain', reason: 'a terrain is its own level geometry' },
-    { component: 'blockLayer', reason: 'a block layer is its own level geometry' },
     { component: 'box', reason: 'an object shows one model or box' },
     { component: 'instances', reason: 'an instance set places its own model many times' },
   ],
@@ -119,8 +118,6 @@ export const box: ComponentDescriptor = {
   handles: [{ kind: 'box3', label: 'Size', bind: { size: 'size' }, space: 'local', follows: 'transform' }],
   icon: 'box',
   excludes: [
-    { component: 'terrain', reason: 'a terrain is its own level geometry' },
-    { component: 'blockLayer', reason: 'a block layer is its own level geometry' },
     { component: 'model', reason: 'an object shows one model or box' },
     { component: 'instances', reason: 'an instance set places its own model many times' },
   ],
@@ -257,9 +254,7 @@ export const collider: ComponentDescriptor = {
     { kind: 'capsule', label: 'Capsule', bind: { radius: 'shape/radius', height: 'shape/height' }, space: 'local', when: when('shape/type', 'capsule'), follows: 'transform' },
   ],
   excludes: [
-    { component: 'terrain', reason: 'a terrain is its own level geometry' },
     { component: 'socketAttach', reason: 'a socket poses the object every step; a physics body is posed by physics' },
-    { component: 'blockLayer', reason: 'a block layer is its own level geometry' },
     { component: 'controller', reason: 'the player controller has its own capsule' },
     { component: 'playerSpawn', reason: 'a player spawn is a marker' },
     { component: 'instances', reason: 'an instance set is scenery without its own body' },
@@ -340,9 +335,7 @@ export const controller: ComponentDescriptor = {
     { kind: 'height', label: 'Ledge height', bind: { height: 'ledgeHeight' }, space: 'local', from: 'capsule', when: when('ledgeClimb', true) },
   ],
   excludes: [
-    { component: 'terrain', reason: 'a terrain is its own level geometry' },
     { component: 'socketAttach', reason: 'a socket poses the object every step; the player is moved by its controller' },
-    { component: 'blockLayer', reason: 'a block layer is its own level geometry' },
     { component: 'collider', reason: 'the player controller has its own capsule' },
     { component: 'mover', reason: 'the player moves by input, not along waypoints' },
     { component: 'playerSpawn', reason: 'the spawn marks where the player starts' },
@@ -414,7 +407,7 @@ export const virtualCamera: ComponentDescriptor = {
     num('turnTime', 'Turn time', 'How long a snapped turn takes (0: at once).', { when: when('rig', 'orbitPoint'), min: VCL.turnTime.min, max: VCL.turnTime.max, step: 0.05, unit: 's', default: VCD.turnTime }),
     vec3('point', 'Point', 'The world point it circles (absent: the target, else where the camera is placed).', { when: when('rig', 'orbitPoint'), min: VCL.point.min, max: VCL.point.max, step: 0.5, unit: 'm', handle: 'point' }),
     // What stands between the camera and its target.
-    enm('occlusion', 'Occlusion', 'What it does about what stands between it and its target: pull in front of colliders (follow rig), see through it (the project\'s see-through look), or nothing. Absent: see through when Rendering → See-through is on, else pull in.', CAMERA_OCCLUSION_MODES, { default: VCD.occlusion, labels: { pullIn: 'Pull in', seeThrough: 'See through', none: 'None' }, group: 'Occlusion' }),
+    enm('occlusion', 'Occlusion', 'Between it and its target: pull in front of colliders (follow rig), see through it (and cut the room over the target), or none. Absent: see through if Rendering → See-through is on, else pull in.', CAMERA_OCCLUSION_MODES, { default: VCD.occlusion, labels: { pullIn: 'Pull in', seeThrough: 'See through', cutAway: 'Cut away', none: 'None' }, group: 'Occlusion' }),
     num('collisionRadius', 'Collision radius', 'The radius of the sphere pulled in: its clearance from walls.', { when: [when('rig', 'follow'), when('occlusion', 'pullIn')], min: VCL.collisionRadius.min, max: VCL.collisionRadius.max, step: 0.05, unit: 'm', default: VCD.collisionRadius, group: 'Occlusion' }),
     num('pullInTime', 'Pull-in time', 'The time to move in across its whole distance (0: at once); never behind or inside a collider.', { when: [when('rig', 'follow'), when('occlusion', 'pullIn')], min: VCL.pullTime.min, max: VCL.pullTime.max, step: 0.05, unit: 's', default: VCD.pullInTime, group: 'Occlusion' }),
     num('pullHoldTime', 'Hold time', 'How long it holds once clear, before it eases out.', { when: [when('rig', 'follow'), when('occlusion', 'pullIn')], min: VCL.pullTime.min, max: VCL.pullTime.max, step: 0.05, unit: 's', default: VCD.pullHoldTime, group: 'Occlusion' }),
@@ -724,9 +717,7 @@ export const instances: ComponentDescriptor = {
   icon: 'instances',
   iconCount: { path: 'count', one: 'copy', many: 'copies' },
   excludes: [
-    { component: 'terrain', reason: 'a terrain is its own level geometry' },
     ...['box', 'model', 'collider', 'controller', 'modelAnimation', 'playerSpawn', 'light'].map((c) => ({ component: c, reason: 'an instance set is one model placed many times, with nothing of its own' })),
-    { component: 'blockLayer', reason: 'a block layer is its own level geometry' },
   ],
   prefab: false,
 };
@@ -739,7 +730,7 @@ export const materials: ComponentDescriptor = {
   value: map('materials', 'Materials', 'Material slot → project material.', 'Slot', ref('*', 'Material', 'A project material.', 'material'), { keyFormat: 'materialSlot', minEntries: 1, maxEntries: MAX_MATERIAL_SLOTS }),
   add: { kind: 'pick', value: {}, pick: ['*'] },
   handles: [],
-  requiresAnyOf: { components: ['model', 'box', 'instances', 'terrain', 'spline', 'architecture'], reason: 'materials dress a model, a box, an instance set, a terrain (its layered material: "*"), a spline\'s mesh ("spline") or generated architecture (its trim material: "architecture")' },
+  requiresAnyOf: { components: ['model', 'box', 'instances', 'spline'], reason: 'materials dress a model, a box, an instance set or a spline\'s mesh ("spline")' },
   excludes: [],
   prefab: true,
 };
@@ -760,7 +751,7 @@ export const materialParams: ComponentDescriptor = {
   ),
   add: { kind: 'tool', tool: 'Materials section of the Inspector (override a public parameter)' },
   handles: [],
-  requiresAnyOf: { components: ['model', 'box', 'instances', 'terrain', 'spline', 'architecture'], reason: 'material parameters belong to the materials of a model, a box, an instance set, a terrain, a spline or generated architecture' },
+  requiresAnyOf: { components: ['model', 'box', 'instances', 'spline'], reason: 'material parameters belong to the materials of a model, a box, an instance set or a spline' },
   excludes: [],
   prefab: true,
 };

@@ -29,6 +29,9 @@
  * it has any, else its opaque surfaces), `occ` (only its `_OCC` nodes) or
  * `none` (nothing; its `_OCC` nodes are not drawn); `model-occluders.ts`.
  *
+ * `voxelStamp` (model only): the voxel materials its stamped cells carry
+ * (`solid`, `cover`); null clears it, and its next stamp makes them again.
+ *
  * `sourcePath` (any kind): where the asset's file now is in the game folder.
  * The file is the asset and the id stays, so every reference keeps working;
  * the workspace moves the file and its `.tlasset` sidecar when they are still
@@ -36,7 +39,7 @@
  * version records the path of its original (FBX, PNG/JPEG).
  */
 
-import { canonicalModelLod, type ModelLodSettings } from '@thirdlight/project-model';
+import { canonicalModelLod, type ModelLodSettings, type ModelVoxelStamp } from '@thirdlight/project-model';
 
 import { assetKindMismatch, assetNotFound } from './errors';
 import { contentOf, type OpInput } from './content-ops';
@@ -48,7 +51,7 @@ export function applySetAssetOptions(input: OpInput, args: SetAssetOptionsArgs):
   const catalog = contentOf(input.content);
   const existing = (catalog.assets as unknown as CommandAssetRecord[]).find((a) => a.assetId === args.assetId);
   if (existing === undefined) return { ok: false, error: assetNotFound(args.assetId) };
-  const modelOnly = args.vertexColors !== undefined || args.materials !== undefined || args.clipsFor !== undefined || args.lod !== undefined || args.occluder !== undefined;
+  const modelOnly = args.vertexColors !== undefined || args.materials !== undefined || args.clipsFor !== undefined || args.lod !== undefined || args.occluder !== undefined || args.voxelStamp !== undefined;
   if (modelOnly && assetKindOf(existing) !== 'model') return { ok: false, error: assetKindMismatch(args.assetId, 'model', assetKindOf(existing)) };
   const audioOnly = args.loadType !== undefined || args.preload !== undefined;
   if (audioOnly && assetKindOf(existing) !== 'audio') return { ok: false, error: assetKindMismatch(args.assetId, 'audio', assetKindOf(existing)) };
@@ -87,6 +90,10 @@ export function applySetAssetOptions(input: OpInput, args: SetAssetOptionsArgs):
   if (args.occluder !== undefined) {
     const { occluder: _o, ...rest } = next as CommandAssetRecord & { occluder?: string };
     next = (args.occluder === 'auto' ? rest : { ...rest, occluder: args.occluder }) as CommandAssetRecord;
+  }
+  if (args.voxelStamp !== undefined) {
+    const { voxelStamp: _v, ...rest } = next as CommandAssetRecord & { voxelStamp?: ModelVoxelStamp };
+    next = (args.voxelStamp === null ? rest : { ...rest, voxelStamp: { ...args.voxelStamp } }) as CommandAssetRecord;
   }
   if (args.sourcePath !== undefined) {
     const current = next.versions.find((v) => v.version === next.currentVersion);

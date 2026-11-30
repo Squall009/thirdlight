@@ -1,11 +1,10 @@
 import type { FolderImport, FolderImportReport } from './folder-import';
 import type { TextureExtraction, TextureExtractionReport } from './model-textures';
 import type { HeadlessEditors } from './headless';
-import type { ErosionRunner } from './erosion-runner';
 import { randomBytes } from 'node:crypto';
 import { type IncomingMessage, type ServerResponse } from 'node:http';
-import { parseCommandEnvelope, parseEstablishRequest, parseStrictJsonBytes, sessionError, statusFor, isMutationOp, withBoundedAssembled, type SessionError } from '@thirdlight/protocol';
-import { type CommandError, type QueryResult, type WorkspaceService } from '@thirdlight/workspace';
+import { parseCommandEnvelope, parseEstablishRequest, parseStrictJsonBytes, sessionError, statusFor, isMutationOp, isStructureOp, isVoxelWorldOp, withBoundedAssembled, type SessionError } from '@thirdlight/protocol';
+import { VOXEL_QUERY_OP, type CommandError, type MutationResult, type QueryResult, type StructureCommandOutcome, type StructureCommands, type UndoTimeline, type VoxelCommandApplied, type WorkspaceService } from '@thirdlight/workspace';
 import { SessionRegistry, type SessionRecord } from './sessions';
 
 import { SESSION_LIST_MAX, newConnId, newWsToken, type OriginDoc } from './util';
@@ -31,9 +30,15 @@ export interface SessionRoutesContext {
   readonly folderImport?: FolderImport;
   /** Extracts a model's images before its `publishAsset` (absent: models keep their images). */
   readonly textures?: TextureExtraction;
-  /** Erodes an `editTerrain` erode's grid on a worker before the command (absent: the command erodes in process). */
-  readonly erosion?: ErosionRunner;
   readonly notifyMutationApplied: (projectId: string, requestId: string, revision: number, origin: OriginDoc | null, change: unknown, sceneId?: string) => void;
+  /** Applies a voxel world command (they ride the command route; the workspace applies them to the world's region files). */
+  readonly voxelCommand?: (res: ServerResponse, projectId: string, envelope: Record<string, unknown>) => Promise<void>;
+  /** The project's one undo line: `undo` and `redo` step its newest step, a project entry or a voxel stroke. */
+  readonly undoTimeline: UndoTimeline;
+  /** Structure objects through the commands: their voxels written with the scene edit, one undo step (absent: none). */
+  readonly structures?: StructureCommands;
+  /** A voxel stroke undone or redone: the editor's feed tells open views what changed. */
+  readonly voxelApplied?: (projectId: string, r: VoxelCommandApplied, origin: unknown) => void;
   /** The backend's headless editors (the owner's browser evicts them). */
   readonly headless: HeadlessEditors;
   /** The owner of a play went away (its play is stopped after the grace period). */
@@ -41,7 +46,12 @@ export interface SessionRoutesContext {
 }
 
 export function makeSessionRoutes(ctx: SessionRoutesContext) {
-  const { timeouts, nowMs, service, sessions, sendJson, sendError, bearerToken, tokenScope, requireAuth, readBody, fullState, workspaceError, sessionView, recordProblem, notifyMutationApplied, headless, onOwnerLost, folderImport, textures, erosion } = ctx;
+  const { timeouts, nowMs, service, sessions, sendJson, sendError, bearerToken, tokenScope, requireAuth, readBody, workspaceError, sessionView, recordProblem, notifyMutationApplied, headless, onOwnerLost, folderImport, textures, voxelCommand, undoTimeline, voxelApplied, structures } = ctx;
+  // The undo depths a client starts from are the one line's (project entries and voxel strokes).
+  const fullState: SessionRoutesContext['fullState'] = (projectId) => {
+    const st = ctx.fullState(projectId);
+    return st.ok ? { ...st, history: undoTimeline.depths(projectId) } : st;
+  };
 
   const establishSession = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const scope = tokenScope(bearerToken(req), req);
@@ -170,22 +180,43 @@ export function makeSessionRoutes(ctx: SessionRoutesContext) {
       sendError(res, strict.error);
       return;
     }
+    const originOf = (env: Record<string, unknown>): OriginDoc | null => (typeof env.origin === 'object' && env.origin !== null && !Array.isArray(env.origin) ? (env.origin as OriginDoc) : null);
+    // Caller binding: a browser-origin command must come from the
+    // project's registered authoring session.
+    const unbound = (origin: OriginDoc | null): boolean => {
+      if (origin?.kind !== 'browser' || sessions.sessionForProject(projectId) !== undefined) return false;
+      sendError(res, sessionError('session_required', 'validation', 'a browser-origin command requires a registered authoring session for the project'), 403);
+      return true;
+    };
+    // A voxel world command (and the voxel query, read where the worlds are held open): the same route, envelope and caller binding.
+    const raw = strict.value;
+    if (voxelCommand !== undefined && typeof raw === 'object' && raw !== null && !Array.isArray(raw) && (isVoxelWorldOp((raw as Record<string, unknown>).op) || (raw as Record<string, unknown>).op === VOXEL_QUERY_OP)) {
+      const venv = raw as Record<string, unknown>;
+      if (unbound(originOf(venv))) return;
+      const vsession = sessions.sessionForProject(projectId);
+      if (vsession) sessions.touch(vsession, nowMs());
+      await voxelCommand(res, projectId, venv);
+      return;
+    }
+    // A structure op: the backend composes the project command it runs (its voxels written with it, one step).
+    if (structures !== undefined && typeof raw === 'object' && raw !== null && !Array.isArray(raw) && isStructureOp((raw as Record<string, unknown>).op)) {
+      const senv = raw as Record<string, unknown>;
+      const sorigin = originOf(senv);
+      if (unbound(sorigin)) return;
+      const ssession = sessions.sessionForProject(projectId);
+      if (ssession) sessions.touch(ssession, nowMs());
+      const out = await structures.regenerateAll(projectId, senv);
+      sendStructureOutcome(res, projectId, String(senv.op), out, sorigin, ssession);
+      return;
+    }
     const envelope = parseCommandEnvelope(strict.value);
     if (!envelope.ok) {
       sendError(res, envelope.error);
       return;
     }
     const env = strict.value as Record<string, unknown>;
-    const envOrigin =
-      typeof env.origin === 'object' && env.origin !== null && !Array.isArray(env.origin)
-        ? (env.origin as OriginDoc)
-        : null;
-    // Caller binding: a browser-origin command must come from the
-    // project's registered authoring session.
-    if (envOrigin?.kind === 'browser' && sessions.sessionForProject(projectId) === undefined) {
-      sendError(res, sessionError('session_required', 'validation', 'a browser-origin command requires a registered authoring session for the project'), 403);
-      return;
-    }
+    const envOrigin = originOf(env);
+    if (unbound(envOrigin)) return;
     const session = sessions.sessionForProject(projectId);
     if (session) sessions.touch(session, nowMs());
     // Mutation envelopes go through the commands.md pipeline; query
@@ -245,10 +276,6 @@ export function makeSessionRoutes(ctx: SessionRoutesContext) {
         }
         folderReport = prep.report;
       }
-      // A terrain erode: its grid eroded on the worker first (the command takes the result when its input still matches).
-      if (envelope.op === 'editTerrain' && erosion !== undefined && typeof env.args === 'object' && env.args !== null && (env.args as Record<string, unknown>)['kind'] === 'erode') {
-        await erosion.prepare(service, projectId, env.args as Record<string, unknown>);
-      }
       // A model publish with "extract textures" on: its images become texture assets first (their own command).
       let extraction: TextureExtractionReport | null = null;
       if (envelope.op === 'publishAsset' && textures !== undefined) {
@@ -271,6 +298,16 @@ export function makeSessionRoutes(ctx: SessionRoutesContext) {
           return;
         }
         if (prep !== null) extraction = prep.report;
+      }
+      if (envelope.op === 'undo' || envelope.op === 'redo') {
+        await stepRoute(res, projectId, envelope.op, env, envOrigin, session);
+        return;
+      }
+      // A command that can change structure objects writes their voxels with it (one step on the project's line).
+      if (structures !== undefined && extraction === null && folderReport === null && stagePrep === null && structures.touches(projectId, env)) {
+        const out = await structures.command(projectId, env);
+        sendStructureOutcome(res, projectId, envelope.op, out, envOrigin, session);
+        return;
       }
       const result = service.runCommand(env);
       // What was prepared for it is used once (a refused or replayed publish leaves nothing behind).
@@ -299,57 +336,146 @@ export function makeSessionRoutes(ctx: SessionRoutesContext) {
         return;
       }
       if (result.ok) {
-        let last = result;
-        /** Why a group's undo/redo stopped part way (null: it took the whole step). */
-        let stopped: { code: string; message: string } | null = null;
         if (result.duplicated === false) {
           notifyMutationApplied(projectId, result.requestId, result.revision, envOrigin, result.change, (result as { sceneId?: string }).sceneId);
           if (session) sessions.record(session, 'command', result.requestId, result.revision, nowMs());
-          // One user action that ran several commands (a content pack added) is one undo/redo step:
-          // the rest of its group follows, each on the change feed; the answer is the last.
-          if (envelope.op === 'undo' || envelope.op === 'redo') {
-            const op = envelope.op;
-            const g0 = service.historyGroups(projectId);
-            const group = op === 'undo' ? g0.redo : g0.undo;
-            while (group !== null) {
-              const g = service.historyGroups(projectId);
-              if ((op === 'undo' ? g.undo : g.redo) !== group) break;
-              const r = service.runCommand({ op, projectId, expectedRevision: last.revision, requestId: `req-${randomBytes(16).toString('hex')}`, ...(envOrigin !== null ? { origin: envOrigin } : {}), args: {} });
-              if (!r.ok) {
-                stopped = { code: r.error.code, message: `${op} stopped part way through the step: ${r.error.message ?? r.error.code}` };
-                recordProblem(projectId, 'command', r.error.code, stopped.message);
-                break;
-              }
-              notifyMutationApplied(projectId, r.requestId, r.revision, envOrigin, r.change, (r as { sceneId?: string }).sceneId);
-              if (session) sessions.record(session, 'command', r.requestId, r.revision, nowMs());
-              last = r;
-            }
-          }
         }
-        // What ran is applied (the revision moved), so the answer stays a success; `groupIncomplete` says the step
-        // was not taken whole, and the editor shows it.
         // The result names the assembled objects a big prefab edit changed only up to a bound; the WS feed carries them all.
-        sendJson(res, 200, withBoundedAssembled(stopped !== null ? { ...last, groupIncomplete: stopped } : last));
+        sendJson(res, 200, withBoundedAssembled(result));
         return;
       }
-      // The response is exactly the commands.md result — pass the
-      // raw commands.md error through (it carries `currentRevision` etc.;
-      // a SessionError re-wrap would drop those fields).
-      if (result.error.code !== 'no_change') {
-        recordProblem(projectId, 'command', result.error.code, `${envelope.op}: ${result.error.message ?? result.error.code}`);
-      }
-      sendJson(res, statusFor(result.error.cls), { ok: false, error: result.error });
+      sendRefusal(res, projectId, envelope.op, result);
       return;
     }
     // Query envelope: served by the workspace query path (read-only).
     const qres = service.query(env);
     if (qres.ok) {
-      sendJson(res, 200, qres);
+      // The project's undo depths are the one line's (project entries and voxel strokes).
+      const history = env.op === 'queryProject' && 'history' in qres ? { history: undoTimeline.depths(projectId) } : {};
+      sendJson(res, 200, { ...qres, ...history });
       return;
     }
     sendJson(res, statusFor(qres.error.cls), { ok: false, error: qres.error });
   };
 
 
+  const sendStructureOutcome = structureReplies({ sendJson, notifyMutationApplied, voxelApplied, record: (session, requestId, revision) => sessions.record(session, 'command', requestId, revision, nowMs()), refuse: (res, projectId, op, result) => sendRefusal(res, projectId, op, result) });
+
+  /**
+   * The raw commands.md refusal passed through as it is (it carries `currentRevision` etc.; a SessionError re-wrap
+   * would drop those fields).
+   */
+  const sendRefusal = (res: ServerResponse, projectId: string, op: string, result: Extract<MutationResult, { ok: false }>, extra?: Record<string, unknown>): void => {
+    if (result.error.code !== 'no_change') recordProblem(projectId, 'command', result.error.code, `${op}: ${result.error.message ?? result.error.code}`);
+    sendJson(res, statusFor(result.error.cls), { ok: false, error: result.error, ...extra });
+  };
+
+  /**
+   * `undo` / `redo`: the project's one line steps its newest step (or next undone one), a project entry through the
+   * project pipeline or a voxel stroke through its world. A step whose store no longer holds it is skipped and named
+   * (`skipped`, and on the problems list). A stroke's answer is `{ ok, op, requestId, revision (the project's,
+   * unchanged), duplicated, voxels: the world's answer }`; a project step's is the pipeline's result as before.
+   */
+  const stepRoute = async (res: ServerResponse, projectId: string, op: 'undo' | 'redo', env: Record<string, unknown>, envOrigin: OriginDoc | null, session: SessionRecord | undefined): Promise<void> => {
+    const step = structures !== undefined ? await structures.step(projectId, op, env) : await undoTimeline.step(projectId, op, env);
+    const extra = { ...(step.skipped.length > 0 ? { skipped: step.skipped } : {}), ...(step.kind === 'project' && step.voxels !== undefined && step.voxels.length > 0 ? { voxels: step.voxels } : {}) };
+    if (step.skipped.length > 0) recordProblem(projectId, 'command', 'undo_skipped', `${op} skipped ${step.skipped.length} step${step.skipped.length === 1 ? '' : 's'} no longer held: ${step.skipped.map((k) => k.reason).join('; ')}`.slice(0, 1024));
+    if (step.kind === 'refused') {
+      recordProblem(projectId, 'command', step.error.code, `${op}: ${step.error.message}`);
+      sendJson(res, statusFor(step.error.cls), { ok: false, error: step.error, ...extra });
+      return;
+    }
+    if (step.kind === 'voxel') {
+      const r = step.result;
+      if (!r.ok) {
+        recordProblem(projectId, 'command', r.error.code, `${op}: ${r.error.message}`);
+        sendJson(res, statusFor(r.error.cls), { ok: false, error: r.error, ...extra });
+        return;
+      }
+      sendJson(res, 200, { ok: true, op, requestId: r.requestId, revision: step.revision, duplicated: r.duplicated, voxels: r, ...extra });
+      if (!r.duplicated) for (const a of [r, ...(r.followed ?? [])]) voxelApplied?.(projectId, a, envOrigin);
+      return;
+    }
+    const result = step.result;
+    if (!result.ok) {
+      sendRefusal(res, projectId, op, result, extra);
+      return;
+    }
+    let last = result;
+    /** Why a group's undo/redo stopped part way (null: it took the whole step). */
+    let stopped: { code: string; message: string } | null = null;
+    if (result.duplicated === false) {
+      notifyMutationApplied(projectId, result.requestId, result.revision, envOrigin, result.change, (result as { sceneId?: string }).sceneId);
+      if (session) sessions.record(session, 'command', result.requestId, result.revision, nowMs());
+      if (step.kind === 'project') for (const v of step.voxels ?? []) voxelApplied?.(projectId, v, envOrigin);
+      // One user action that ran several commands (a content pack added) is one undo/redo step:
+      // the rest of its group follows, each on the change feed; the answer is the last.
+      const g0 = service.historyGroups(projectId);
+      const group = op === 'undo' ? g0.redo : g0.undo;
+      while (group !== null) {
+        const g = service.historyGroups(projectId);
+        if ((op === 'undo' ? g.undo : g.redo) !== group || undoTimeline.next(projectId, op) !== 'project') break;
+        // Through the structures' step when there are any, so the voxels written from the records follow each entry.
+        const genv = { op, projectId, expectedRevision: last.revision, requestId: `req-${randomBytes(16).toString('hex')}`, ...(envOrigin !== null ? { origin: envOrigin } : {}), args: {} };
+        const s = structures !== undefined ? await structures.step(projectId, op, genv) : await undoTimeline.step(projectId, op, genv);
+        const r = s.kind === 'project' ? s.result : null;
+        if (r === null || !r.ok) {
+          const why = r === null ? 'a step of another kind came first' : (r.error.message ?? r.error.code);
+          stopped = { code: r === null ? 'history_moved' : r.error.code, message: `${op} stopped part way through the step: ${why}` };
+          recordProblem(projectId, 'command', stopped.code, stopped.message);
+          break;
+        }
+        notifyMutationApplied(projectId, r.requestId, r.revision, envOrigin, r.change, (r as { sceneId?: string }).sceneId);
+        if (session) sessions.record(session, 'command', r.requestId, r.revision, nowMs());
+        if (s.kind === 'project') for (const v of s.voxels ?? []) voxelApplied?.(projectId, v, envOrigin);
+        last = r;
+      }
+    }
+    // What ran is applied (the revision moved), so the answer stays a success; `groupIncomplete` says the step
+    // was not taken whole, and the editor shows it.
+    sendJson(res, 200, withBoundedAssembled({ ...(stopped !== null ? { ...last, groupIncomplete: stopped } : last), ...extra }));
+  };
+
   return { establishSession, listSessions, sessionLog, commandRoute };
+}
+
+/**
+ * A structure command's answer: the project result with the voxels it wrote (`voxels`, a world each: cells, kept and
+ * absorbed overrides, misfits) and the far field built again under moved structures (`far`); each change on the
+ * editor's feeds.
+ */
+function structureReplies(d: {
+  readonly sendJson: (res: ServerResponse, status: number, body: unknown) => void;
+  readonly notifyMutationApplied: SessionRoutesContext['notifyMutationApplied'];
+  readonly voxelApplied: SessionRoutesContext['voxelApplied'];
+  readonly record: (session: SessionRecord, requestId: string, revision: number) => void;
+  readonly refuse: (res: ServerResponse, projectId: string, op: string, result: Extract<MutationResult, { ok: false }>) => void;
+}) {
+  return (res: ServerResponse, projectId: string, op: string, out: StructureCommandOutcome, origin: OriginDoc | null, session: SessionRecord | undefined): void => {
+    const result = out.result;
+    if (!result.ok) {
+      // The command applied and was taken back: each moved the revision, so the feeds hear of both before the refusal.
+      for (const r of out.rolledBack ?? []) {
+        if (!r.ok || r.duplicated !== false) continue;
+        d.notifyMutationApplied(projectId, r.requestId, r.revision, origin, r.change, (r as { sceneId?: string }).sceneId);
+        if (session) d.record(session, r.requestId, r.revision);
+      }
+      return d.refuse(res, projectId, op, result);
+    }
+    if (result.duplicated === false) {
+      d.notifyMutationApplied(projectId, result.requestId, result.revision, origin, result.change, (result as { sceneId?: string }).sceneId);
+      if (session) d.record(session, result.requestId, result.revision);
+      // The commands run after it in its undo step (a model's first stamp materials), each on the feeds.
+      for (const r of out.followed ?? []) {
+        if (!r.ok || r.duplicated !== false) continue;
+        d.notifyMutationApplied(projectId, r.requestId, r.revision, origin, r.change, (r as { sceneId?: string }).sceneId);
+        if (session) d.record(session, r.requestId, r.revision);
+      }
+      for (const v of out.voxels) d.voxelApplied?.(projectId, v, origin);
+    }
+    // The project's revision after the step: the last follow-up that moved it (a refused overlay write moves none).
+    const last = out.followed?.filter((r) => r.ok).at(-1);
+    const extra = { ...(out.voxels.length > 0 ? { voxels: out.voxels } : {}), ...(out.far.length > 0 ? { far: out.far } : {}), ...(out.followed !== undefined && out.followed.length > 0 ? { followed: out.followed.map((r) => ({ op: r.op, ok: r.ok, ...(r.ok ? { requestId: r.requestId, revision: r.revision } : { error: r.error }) })), ...(last?.ok === true ? { stepRevision: last.revision } : {}) } : {}), ...(out.props !== undefined ? { props: out.props } : {}), ...(out.plants !== undefined ? { plants: out.plants } : {}) };
+    d.sendJson(res, 200, withBoundedAssembled({ ...result, ...extra }));
+  };
 }

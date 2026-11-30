@@ -1,0 +1,21 @@
+{
+  "tlresource": 1,
+  "kind": "behavior",
+  "id": "grid-reader",
+  "data": {
+    "behaviorId": "grid-reader",
+    "displayName": "Grid reader",
+    "declaration": {
+      "properties": []
+    },
+    "source": null,
+    "publishedRevision": 22,
+    "graph": {
+      "nodes": [
+        {"id":"start","type":"event.start","position":[0,0]},
+        {"id":"top","type":"api.grid.columnTop","position":[240,0],"data":{"layer":"group-000001"}}
+      ],
+      "edges": []
+    }
+  }
+}

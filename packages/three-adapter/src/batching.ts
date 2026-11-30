@@ -58,9 +58,10 @@
 import * as THREE from 'three';
 
 import { LIGHT_LAYERS_ALL, type LocalLightMode } from '@thirdlight/project-model';
+import { grownCapacity } from '@thirdlight/shared';
 
 import { createAttributeInstancedMesh, type AttributeInstancedMesh } from './attribute-instancing';
-import { CUTAWAY_MESH_KEY } from './block-cutaway-view';
+import { CUTAWAY_MESH_KEY } from './cutaway-layer';
 import { LIGHT_LAYERS_KEY, objectLightLayers, ROOM_KEY, ROOM_VERTEX_KEYS, roomKeyOf } from './light-layers';
 import { objectSeeThrough, SEE_THROUGH_KEY, SUBJECT_DRAW_KEY } from './see-through';
 import { LOCAL_LIGHTS_KEY, objectLocalLights } from './local-lights';
@@ -71,7 +72,7 @@ import { OCCLUDER_EARLY_RENDER_ORDER, occluderMarksOf, setOccluderMarks } from '
 import { DECAL_LAYERS_KEY } from './projected-decals';
 import { OVERRIDES_KEY, RUNTIME_VALUES_KEY } from './material-graph';
 import { isStaticCaster, STATIC_CASTER_KEY } from './shadow-casters';
-import { createStaticMerger, MERGE_BACKGROUND_BUDGET_MS, MERGE_QUIET_MS, staticScopeOf, type StaticMergeDiagnostics, type StaticMerger } from './static-merge';
+import { createStaticMerger, MERGE_QUIET_MS, staticScopeOf, type StaticMergeDiagnostics, type StaticMerger } from './static-merge';
 import { meshPaintOf, paintBaseOf, paintStream, PAINT_PREVIEW_KEY, PAINT_STREAM_KEY, type PaintStream } from './vertex-paint-draw';
 import { VIEW_CULL_KEY, type ViewCuller } from './view-cull';
 
@@ -259,9 +260,7 @@ export const MIN_INSTANCE_CAPACITY = 1025;
 
 /** The instance slots a chunk of `n` gets: at least {@link MIN_INSTANCE_CAPACITY}, doubling beyond it. */
 export function instanceCapacity(n: number): number {
-  let c = MIN_INSTANCE_CAPACITY;
-  while (c < n) c *= 2;
-  return c;
+  return grownCapacity(MIN_INSTANCE_CAPACITY, n);
 }
 
 /** Fewest slots of an automatic batch (its columns share the program at any size). */
@@ -269,9 +268,7 @@ export const MIN_BATCH_CAPACITY = 16;
 
 /** The slots a batch of `n` gets: at least {@link MIN_BATCH_CAPACITY}, doubling beyond it. */
 export function batchCapacity(n: number): number {
-  let c = MIN_BATCH_CAPACITY;
-  while (c < n) c *= 2;
-  return c;
+  return grownCapacity(MIN_BATCH_CAPACITY, n);
 }
 
 /**
@@ -305,7 +302,7 @@ export interface AutoBatcherOptions {
    * editor); `off` merges nothing.
    */
   readonly merging?: 'load' | 'background' | 'off';
-  /** Build time per frame in the background, and in `load` once loaded (ms; default `MERGE_BACKGROUND_BUDGET_MS`). */
+  /** Build time per frame in the background, and in `load` once loaded (ms; default the frame arbiter's `staticMerge` slice). */
   readonly mergeBudgetMs?: number;
   /** The clock a moved member's quiet time is measured on (tests). */
   readonly now?: () => number;
@@ -487,7 +484,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
       : createStaticMerger({
           scene,
           cellSize,
-          budgetMs: mergeMode === 'load' ? Infinity : (options.mergeBudgetMs ?? MERGE_BACKGROUND_BUDGET_MS), settledBudgetMs: options.mergeBudgetMs ?? MERGE_BACKGROUND_BUDGET_MS,
+          ...(mergeMode === 'load' ? { budgetMs: Infinity } : options.mergeBudgetMs !== undefined ? { budgetMs: options.mergeBudgetMs } : {}), ...(options.mergeBudgetMs !== undefined ? { settledBudgetMs: options.mergeBudgetMs } : {}),
           now,
           partsOf: batchKeyParts,
           ...(options.viewCull !== undefined ? { viewCull: options.viewCull } : {}), ...(options.drawOwner !== undefined ? { ownerOf: options.drawOwner } : {}),

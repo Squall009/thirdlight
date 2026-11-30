@@ -1,0 +1,5 @@
+{
+  "about": "The files the voxel world retires, by the removal that deletes them (tools/retiring-importers.mjs). `files` are deleted, `tests` archived with git mv into archive/tests-retired-48/. `cuts`: the staying files whose import of a group the removal cuts; it only shrinks. The blocks group was removed by 48.2, the terrain group by 48.3 and the architecture group by 48.4 (their lists are in docs/plan-phase-48.md \u00a79): the set is empty.",
+  "groups": {},
+  "cuts": {}
+}

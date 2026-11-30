@@ -10,6 +10,7 @@
  * scenes' objects come and go through the runtime's entity set (`SceneHost`).
  */
 import { MAX_TRANSITION_FADE, type EntityV3 } from '@thirdlight/project-model';
+import { frameSliceMs } from '@thirdlight/shared';
 
 import { arrivalProblem } from './arriving-players';
 import type { SceneTransitionRequest } from './blocks';
@@ -17,7 +18,6 @@ import type { ControllerPlacements } from './character-placement';
 import type { ColliderSystem } from './collider-system';
 import type { EnvironmentDirector } from './environment-director';
 import { clipMessage } from './errors';
-import type { RuntimeGrid } from './grid';
 import type { KeptObjects } from './kept';
 import type { PlayerControllers } from './player-controllers';
 import type { WorldSave } from './project-saves';
@@ -26,14 +26,9 @@ import { messageOf, type RuntimeSim } from './runtime-sim';
 import { createSceneControl, FADE_COLOR_RE, sceneRequestProblem, type SceneOp, type SceneRequestHost, type TransitionSpec } from './scene-control';
 import { offsetEntities } from './scene-set';
 import { deepFreeze } from './snapshot';
+import type { RuntimeSplines } from './splines';
 import type { BehaviorSceneControl, ListedScene, RuntimeSceneRow, SceneLoadOptions, SceneLoadRequest, SceneLoadingView, SceneSetView, SceneStatus, SceneTransitionView } from './types';
 
-/**
- * The time a step boundary spends preparing loaded scenes'
- * entities (copying and freezing them) before it attaches them; a large
- * scene is prepared over several steps and attached in one.
- */
-const SCENE_PREP_BUDGET_MS = 4;
 const nowMs = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
 /** One loaded scene inside the runtime. */
@@ -55,7 +50,7 @@ function colliderIdsOf(entities: readonly EntityV3[]): string[] {
 export interface SceneHost {
   readonly kept: KeptObjects;
   readonly colliders: ColliderSystem;
-  readonly grid: RuntimeGrid;
+  readonly splines: RuntimeSplines;
   readonly controllers: PlayerControllers;
   readonly placement: ControllerPlacements;
   readonly environment: EnvironmentDirector;
@@ -361,7 +356,9 @@ export class RuntimeScenes {
       this.loadingViewCache = null;
     }
     if (this.readyLoads.size === 0) return true;
-    const deadline = nowMs() + SCENE_PREP_BUDGET_MS;
+    // The time a step boundary spends preparing loaded scenes' entities (copying and freezing them) before it
+    // attaches them, the frame arbiter's slice: a large scene is prepared over several steps and attached in one.
+    const deadline = nowMs() + frameSliceMs('scenePrep');
     for (const [sceneId, entities] of [...this.readyLoads]) {
       // Copy and freeze its entities within the step's budget (a large scene over several steps).
       let prep = this.preparedLoads.get(sceneId);
@@ -578,15 +575,8 @@ export class RuntimeScenes {
     const ids = new Set(frozen.map((e) => e.id));
     host.kept.add(frozen);
     host.attach(frozen);
-    // The scene's block layers and their colliders (at this step boundary).
-    if (host.grid.addLayers(frozen).length > 0) {
-      try {
-        host.grid.flushCollision(this.sim.physics3d);
-      } catch (e) {
-        this.faults.failStop('physics_port_error', 'scene_colliders', `adding the block colliders of scene "${sceneId}" failed: ${messageOf(e)}`, this.sim.stepIndex);
-        return false;
-      }
-    }
+    // The scene's level parts (their colliders are built at the next flush).
+    host.splines.add(frozen);
     // Its kept objects that waited scene-less belong to it again (a restart keeping the scene keeps them).
     const adopted = skipped.length > 0 ? host.kept.adopt(skipped) : [];
     for (const e of adopted) ids.add(e.id);

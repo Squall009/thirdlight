@@ -12,10 +12,11 @@
  * Browser-only (React).
  */
 import { useCallback, useMemo, useState, type Dispatch } from 'react';
-import type { AnimatorController, KitDef, MaterialDef } from '@thirdlight/project-model';
+import type { MaterialDef } from '@thirdlight/project-model';
 import { DIALOGUE_LIMITS, NAME_MAX, RESOURCE_KIND_TABLE, SCRIPT_LIBRARY_LIMITS, TIMELINE_LIMITS, UI_LIMITS } from '@thirdlight/project-model/limits';
 import { defaultTrimSheet } from '@thirdlight/project-model/trim-sheet';
-import { architectureGraphTemplate } from '@thirdlight/runtime';
+import { materialBadges } from '@thirdlight/project-model/voxel-materials';
+import { resolveMaterialInstancesLike, type MaterialDefLike } from '@thirdlight/three-adapter';
 
 import { docKey, type WorkspaceAction } from '../../session/editor-window';
 import { newEffect } from '../../session/effect-edit';
@@ -24,7 +25,7 @@ import { newMaterialGraph, templateMaterial } from '../../session/material-graph
 import { documentOfItem, freeItemId, isAssetKind, type ProjectItem } from '../../session/project-items';
 import { newLibraryFiles } from '../../session/script-sources';
 import { newUiDocument, newUiTheme } from '../../session/ui-edit';
-import { locomotionController, type ClipInfo } from '../animator/parts';
+import { newAnimatorController, type ClipInfo } from '../animator/parts';
 import { newTimeline } from '../timeline/TimelineDocument';
 import { MODEL_KINDS } from '../catalog/RefPicker';
 import { refusal, type ClientRef } from '../shell/commands';
@@ -85,12 +86,12 @@ const DELETE_OP: Readonly<Record<string, string>> = {
   uitheme: 'deleteUiTheme',
   dialogue: 'deleteDialogue',
   timeline: 'deleteTimeline',
-  kit: 'deleteKit',
+  dressing: 'deleteDressing',
 };
 
 export interface ItemActionsDeps {
   clientRef: ClientRef;
-  content: Pick<ProjectContent, 'materials' | 'graphs' | 'graphKinds' | 'animators' | 'timelines' | 'uiDocuments' | 'uiThemes' | 'kits'>;
+  content: Pick<ProjectContent, 'materials' | 'graphs' | 'graphKinds' | 'animators' | 'timelines' | 'uiDocuments' | 'uiThemes'>;
   workspaceDispatch: Dispatch<WorkspaceAction>;
   /** Show an item in the Inspector. */
   inspect: (item: ProjectItem) => void;
@@ -115,11 +116,13 @@ export interface ItemActions {
   readonly deleteError: { item: ProjectItem; message: string } | null;
   /** A prefab's variant: a new prefab made of one copy of it, shown in the Inspector after. */
   createVariant(basePrefabId: string): Promise<string | null>;
+  /** An item's badges (a material's: what it can be used for, `materialBadges`; none for other kinds). */
+  badges(kind: string, id: string): readonly string[];
 }
 
 export function useItemActions(deps: ItemActionsDeps): ItemActions {
   const { clientRef, content, workspaceDispatch, inspect, openDocument, onDeleted, chosenModel, clipsOf } = deps;
-  const { materials, graphs, graphKinds, animators, timelines, uiDocuments, uiThemes, kits } = content;
+  const { materials, graphs, graphKinds, animators, timelines, uiDocuments, uiThemes } = content;
   const [deleteError, setDeleteError] = useState<ItemActions['deleteError']>(null);
 
   // Standalone graph kinds (a kind owned by another document, the animator's, is made there).
@@ -138,8 +141,7 @@ export function useItemActions(deps: ItemActionsDeps): ItemActions {
       { key: 'library', label: 'Script library', defaultName: 'New library' },
       { key: 'ui', label: 'UI document', defaultName: 'New UI document' },
       { key: 'uitheme', label: 'UI theme', defaultName: 'New UI theme' },
-      { key: 'kit', label: 'Kit', defaultName: 'New kit' },
-      // The engine's ready-made kit: its sheet, presets, block types and pieces become the project's own items.
+      // The engine's ready-made kit: its materials, models and dressings become the project's own items.
       { key: 'pack:basic-kit', label: 'Basic Kit (ready-made)', defaultName: 'Basic Kit', immediate: true },
     ];
   }, [graphKinds]);
@@ -152,9 +154,6 @@ export function useItemActions(deps: ItemActionsDeps): ItemActions {
       if (head === 'pack') {
         const added = await c.addPack(arg);
         if (!added.ok) return added.error.message;
-        // A pack's kit has the pack's id: it opens in the kit editor.
-        inspect({ kind: 'kit', id: arg });
-        openDocument('kit', arg);
         return null;
       }
       const kind = head === 'graph-material' || head === 'trim-material' ? 'material' : head === 'animator-locomotion' ? 'animator' : head;
@@ -183,28 +182,14 @@ export function useItemActions(deps: ItemActionsDeps): ItemActions {
           // The model chosen in the project window, else the project's first.
           const model = chosenModel() ?? (await c.catalog.page({ kinds: MODEL_KINDS }, 0, 1)).entries[0]?.id ?? null;
           if (model === null) return 'import a model with animation clips first';
-          const clips = await clipsOf(model);
-          if (clips.length === 0) return 'the chosen model has no animation clips (choose one that has in the project window)';
-          const made: AnimatorController | string =
-            head === 'animator-locomotion'
-              ? locomotionController(id, model, clips)
-              : {
-                  controllerId: id,
-                  name,
-                  parameters: [{ name: 'speed', type: 'float', default: 0 }],
-                  states: [{ id: 'state-01', name: clips[0]!.name, motion: { kind: 'clip', clip: { assetId: model, clip: clips[0]!.name, duration: Math.max(0.001, clips[0]!.duration) } }, speed: 1, loop: true, position: [180, 40] }],
-                  transitions: [],
-                  entry: 'state-01',
-                  events: [],
-                };
+          const made = newAnimatorController(head === 'animator-locomotion', id, name, model, await clipsOf(model));
           if (typeof made === 'string') return made;
-          err = await run('setAnimator', { controller: { ...made, name } });
+          err = await run('setAnimator', { controller: made });
           break;
         }
         case 'graph':
           if (graphKinds[arg] === undefined) return `no graph kind ${arg}`;
-          // An architecture style starts with its Outline and Output, a preset deriving from the starter room.
-          err = await run('setGraph', { graph: { graphId: id, kind: arg, name, graph: architectureGraphTemplate(arg) } });
+          err = await run('setGraph', { graph: { graphId: id, kind: arg, name, graph: { nodes: [], edges: [] } } });
           break;
         case 'effect':
           err = await run('setEffect', { effect: newEffect(id, name) });
@@ -223,10 +208,6 @@ export function useItemActions(deps: ItemActionsDeps): ItemActions {
           break;
         case 'uitheme':
           err = await run('setUiTheme', { theme: newUiTheme(id, name) });
-          break;
-        case 'kit':
-          // An empty kit: its trim sheet, presets, block types and pieces are added to it afterwards.
-          err = await run('setKit', { kit: { kitId: id, name } satisfies KitDef });
           break;
         default:
           return `nothing to create for ${key}`;
@@ -273,10 +254,6 @@ export function useItemActions(deps: ItemActionsDeps): ItemActions {
         }
         case 'effect':
           return ['renameEffect', { effectId: id, name }];
-        case 'kit': {
-          const k = one(kits, 'kitId');
-          return k === undefined ? null : ['setKit', { kit: { ...k, name } }];
-        }
         case 'dialogue':
           return ['setDialogue', { dialogue: { dialogueId: id, name } }];
         case 'library':
@@ -287,9 +264,9 @@ export function useItemActions(deps: ItemActionsDeps): ItemActions {
           return null;
       }
     },
-    [materials, graphs, animators, timelines, uiDocuments, uiThemes, kits],
+    [materials, graphs, animators, timelines, uiDocuments, uiThemes],
   );
-  const canRename = useCallback((kind: string) => ['material', 'graph', 'animator', 'timeline', 'ui', 'uitheme', 'effect', 'dialogue', 'library', 'kit', 'prefab'].includes(kind), []);
+  const canRename = useCallback((kind: string) => ['material', 'graph', 'animator', 'timeline', 'ui', 'uitheme', 'effect', 'dialogue', 'library', 'prefab'].includes(kind), []);
   const rename = useCallback(
     async (item: ProjectItem, rawName: string): Promise<string | null> => {
       const c = clientRef.current;
@@ -340,5 +317,9 @@ export function useItemActions(deps: ItemActionsDeps): ItemActions {
     [clientRef, inspect],
   );
 
-  return useMemo(() => ({ createKinds, create, canRename, rename, canDelete, remove, deleteError, createVariant }), [createKinds, create, canRename, rename, canDelete, remove, deleteError, createVariant]);
+  // A material's badges from its record as it draws (an instance has its chain's graph and voxel use).
+  const badgeMap = useMemo(() => new Map(resolveMaterialInstancesLike(materials as unknown as MaterialDefLike[]).map((m) => [m.materialId, materialBadges(m as unknown as MaterialDef)] as const)), [materials]);
+  const badges = useCallback((kind: string, id: string): readonly string[] => (kind === 'material' ? (badgeMap.get(id) ?? []) : []), [badgeMap]);
+
+  return useMemo(() => ({ createKinds, create, canRename, rename, canDelete, remove, deleteError, createVariant, badges }), [createKinds, create, canRename, rename, canDelete, remove, deleteError, createVariant, badges]);
 }

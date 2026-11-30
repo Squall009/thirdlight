@@ -1,0 +1,100 @@
+# Props and plants
+
+Props are scene objects; a world takes them in without becoming a scene of
+them. A static prop is **stamped** into the world's cells, so walkers go
+round it, bodies rest on it and light stops at it; a large prop may also
+just **block light**. Trees, bushes and rocks that grow by rule are the
+**large plants** of a dressing: stamped the same way, but never scene
+objects. Part of the [voxel chapter](index.md).
+
+## Stamped props
+
+An object marked **Static** whose model has a stamp (made once after the model's
+import from its drawn parts and its `_COL` parts) is **stamped** into its scene's
+voxel world: its cells are written as the world's *prop* cells (or, for an object
+standing in a structure, into that structure's own grid), and the running world
+reads them as follows, in Play, in an export and in the Scene view alike:
+
+- **Drawn.** Near the camera the model is drawn and its cells are not (the near
+  surface draws no face in a prop cell). Past the world's detail reach (its
+  level-0 distance, about 45 m on the low tier) the model is cut and its cells are
+  drawn by the mesh rings or the far bricks in its two stamp materials' colours:
+  a pop, with no fade between the two (a fade is not built yet).
+- **Collided** as rough boxes: each cell its collision parts touch is a whole
+  cell, so a body rests on a rock's cells, up to a cell larger than its model.
+  An object with a `collider` keeps its own body as well.
+- **Walked round.** The walk graph (`ctx.voxels.findPath`, `reach`) treats whole
+  prop cells as blocks: a path goes round a trunk, and in a house the house's own
+  walk graph goes round a table standing in it.
+- **Light.** A whole cell stops the light volume's rays and `ctx.voxels.raycast`
+  with `stop: 'light'`; a partly covered cell (a sparse crown) lets light through
+  by the share it leaves. A table in a house covers the house's light stamp into
+  the world in the same way, and closes no room.
+- **Ground cover** keeps off the ground under a whole prop cell (a trunk's foot,
+  a rock) and grows under the partly covered cells of a crown, which close no sky.
+
+A stamped object is not also a lit prop or a box ground cover keeps clear of:
+its cells do both, so it is never counted twice, and **Affects lighting** does
+nothing more for it. The model component's **Stamped** switch (`stamp: false`)
+leaves an object out. Its model's two stamp materials are its asset's
+`voxelStamp` (made on its first stamp when not set), set in the model's
+**Stamp** section of the asset Inspector (the Project window → the model):
+the material of its **whole cells** and of its **partial cells**, each a
+ground or construction voxel material (one `setAssetOptions` each), or
+**clear**, so the next stamp makes two plain ones from the model's colours.
+A dressing's large species are stamped the same way ([Large
+species](dressing.md#large-species)).
+
+## Props that block light
+
+A model's **Affects lighting** (`affectsLighting`, on the
+[model component](../../reference/components-rendering-1.md#component-model))
+marks it as blocking light in a voxel world: its collider's shape (else the
+box of its model) is stamped into the world's light coverage, never into
+its cells and never into a save. Turn it on for large props (boulders,
+trees, carts, tables), leave it off for small ones. A cell at least half
+covered stops the light volume's rays (below), so a table shades the floor
+under it and a cart holds back a lamp's bounce behind it; a prop that moves
+(a door, a cart) is stamped again where it goes, and the light follows as it
+does after an edit. A scene's props are stamped a few at a time over the
+first steps after they arrive, so a large scene's light settles over a
+second or two. Scripts read the result with `ctx.voxels.coverageAt`, and
+`ctx.voxels.raycast` with `stop: 'light'` stops at it. The sun's and
+lamps' shadows still come from the drawn props themselves.
+
+## Large plants: `plantsMove`, `plantsErase`, `plantsRestore`, `plantsAdd`
+
+A material's [dressing](dressing.md) may hold `large` species (a tree, a
+bush, a boulder). The backend places their plants on the world's ground by
+the dressing's rules and stamps each one into the world's cells, as a static
+prop is stamped; it places them again where the ground, the dressings or the
+props round them change, in the step of the command that changed them. They
+are kept by 256 m tile in the world's folder (`voxels/<world>/plants/`), never
+as scene objects, so the Hierarchy does not list them: where they grow and
+why is in [Large species](dressing.md#large-species).
+
+A hand edit on a plant is kept through every later placement (one whose
+plant the rules no longer grow is kept and reported, and stands again if the
+ground is put back). In the editor the world editor's **Plants** rail picks,
+moves, deletes, restores and adds them
+([Plants](world-editor.md#plants)). Over MCP each is one voxel world op and
+one undo step:
+
+| Op | Arguments | What it does |
+|---|---|---|
+| [`plantsMove`](../../reference/ops-detail.md#op-plantsMove) | `{world, plant, at, yaw, scale}` | Moves a plant, turns it or sizes it; it stays on its ground. |
+| [`plantsErase`](../../reference/ops-detail.md#op-plantsErase) | `{world, plant}` | Takes the plant out: it draws nothing; picked again where it stood, it can be restored. |
+| [`plantsRestore`](../../reference/ops-detail.md#op-plantsRestore) | `{world, plant}` | A moved or erased plant back where its rules put it. |
+| [`plantsAdd`](../../reference/ops-detail.md#op-plantsAdd) | `{world, dressing, species, at, yaw, scale}` | Adds a plant of a large species there. |
+
+`plant` names a placed plant by its key, `<dressing>:<species>:<ix>,<iz>`,
+or an added one by `+<n>`. `tl_content_query target="voxels"` with
+`plants {tiles}` reads the plants of some tiles as the editor reads them
+([Build a voxel world through MCP](agents.md)).
+
+**Drawn** within the world's detail reach (about 45 m on the low tier) as
+models, by their levels of detail; beyond it their cells are drawn. The
+Scene view and Play read the plants a tile at a time, round where they look,
+not the whole world at once.
+
+Next: [Dressing](dressing.md).

@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import type { PhysicsInitConfig3D, PhysicsPort3D, StaticColliderSpec3D } from '@thirdlight/runtime';
+import type { PhysicsInitConfig3D, PhysicsPort3D, PhysicsVec3, StaticColliderSpec3D } from '@thirdlight/runtime';
 
 import { colliderGroups, createPhysicsPort3D, layerBitsOf, queryGroups } from './port3d';
 
@@ -101,5 +101,207 @@ describe('3D script queries on the Rapier port', () => {
   it('refuses a bad layer list', async () => {
     const made = await createPhysicsPort3D(config({ layers: ['default'] }));
     expect(made.ok).toBe(false);
+  });
+});
+
+describe('sphere casts on sloped heightfields', () => {
+  // Bumpy ground of 30 × 30 cells of 0.5 m (a mesh of it within the port's vertex limit): every cell bends across
+  // its diagonal, slopes up to ~1:1.
+  const N = 30;
+  const CELL = 0.5;
+  const heights = new Float32Array((N + 1) * (N + 1));
+  for (let i = 0; i <= N; i++) for (let k = 0; k <= N; k++) heights[i * (N + 1) + k] = (2 + 1.5 * Math.sin(i * 0.9) + 1.2 * Math.cos(k * 1.3) + ((i * 7 + k * 3) % 5) * 0.2) * CELL;
+  /**
+   * The same ground as a mesh, each cell split as the heightfield splits it, (+x, min z) to (min x, +z), or the
+   * other way (`main`: (min x, min z) to (+x, +z), as a field turned a quarter about +y splits it).
+   */
+  const mesh = (main: boolean, ys: Float32Array = heights): StaticColliderSpec3D['shape'] => {
+    const vertices: number[] = [];
+    const indices: number[] = [];
+    const n = N + 1;
+    for (let i = 0; i <= N; i++) for (let k = 0; k <= N; k++) vertices.push(i * CELL, ys[i * n + k]!, k * CELL);
+    for (let i = 0; i < N; i++) for (let k = 0; k < N; k++) {
+      const a = i * n + k;
+      if (main) indices.push(a, a + 1, a + n + 1, a, a + n + 1, a + n);
+      else indices.push(a, a + 1, a + n, a + n, a + 1, a + n + 1);
+    }
+    return { type: 'mesh', vertices, indices, oriented: true };
+  };
+  const ground = (shape: StaticColliderSpec3D['shape'], rotation = IDENTITY, position = { x: -8, y: 0, z: -8 }): StaticColliderSpec3D => ({ entityId: 'ground', shape, position, rotation });
+
+  it('land where they land on the same triangles as a mesh, turned or not; a graze under 5 mm aside', async () => {
+    const field = { type: 'heightfield' as const, cellsX: N, cellsZ: N, cellX: CELL, cellZ: CELL, heights };
+    // A quarter turn about +y: the field's own x runs along the world's −z, placed so it covers the same square.
+    const QUARTER = { x: 0, y: Math.SQRT1_2, z: 0, w: Math.SQRT1_2 };
+    const turned = new Float32Array(heights.length);
+    for (let u = 0; u <= N; u++) for (let v = 0; v <= N; v++) turned[u * (N + 1) + v] = heights[v * (N + 1) + (N - u)]!;
+    const worlds = await Promise.all([
+      ground(field),
+      ground(mesh(false)),
+      ground({ ...field, heights: turned }, QUARTER, { x: -8, y: 0, z: -8 + N * CELL }),
+      ground(mesh(true)),
+    ].map((g) => portOf(config({ noCharacter: true, statics: [g], layers: [] }))));
+    const [hf, tmA, hfTurned, tmMain] = worlds as [PhysicsPort3D, PhysicsPort3D, PhysicsPort3D, PhysicsPort3D];
+    let seed = 7;
+    const rnd = (): number => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    let casts = 0;
+    let grazes = 0;
+    let worst = 0;
+    for (let t = 0; t < 600; t++) {
+      const r = [0.05, 0.15, 0.3, 0.5][t % 4]!;
+      const from = { x: (rnd() - 0.5) * 11, y: 5, z: (rnd() - 0.5) * 11 };
+      const d = { x: (rnd() - 0.5) * 2, y: -(0.1 + rnd()), z: (rnd() - 0.5) * 2 };
+      for (const [p, tm] of [[hf, tmA], [hfTurned, tmMain]] as const) {
+        const want = tm.castSphere!(from, d, r, 30);
+        if (want === null) continue;
+        casts++;
+        const got = p.castSphere!(from, d, r, 30);
+        const off = got === null ? Infinity : Math.abs(got.distance - want.distance);
+        if (off > 0.01) {
+          // The mesh's touch is a graze when a ball 5 mm thinner passes it and lands where the field's cast does.
+          const thinner = tm.castSphere!(from, d, r - 0.005, 30);
+          expect(got, `${JSON.stringify(from)} ${JSON.stringify(d)} r ${r}`).not.toBeNull();
+          expect(Math.abs(thinner!.distance - got!.distance), `${JSON.stringify(from)} ${JSON.stringify(d)} r ${r}`).toBeLessThan(0.01);
+          grazes++;
+          continue;
+        }
+        worst = Math.max(worst, off);
+      }
+    }
+    expect(casts).toBeGreaterThan(800);
+    expect(grazes).toBeLessThan(casts * 0.05);
+    expect(worst).toBeLessThan(0.01);
+    for (const p of worlds) p.dispose();
+  });
+
+  it('long casts (10 m, 100 m, 1 km) over a row of patches land as on the meshes, at a cost that follows the ground passed, not the length', async () => {
+    // 16 patches of 16 × 16 cells of 0.5 m in a row along +x (a chunk's patches), bumpy as above.
+    const P = 16;
+    const ys = new Float32Array((P + 1) * (P + 1));
+    for (let i = 0; i <= P; i++) for (let k = 0; k <= P; k++) ys[i * (P + 1) + k] = heights[i * (N + 1) + k]!;
+    const patchMesh = (): StaticColliderSpec3D['shape'] => {
+      const vertices: number[] = [];
+      const indices: number[] = [];
+      const n = P + 1;
+      for (let i = 0; i <= P; i++) for (let k = 0; k <= P; k++) vertices.push(i * CELL, ys[i * n + k]!, k * CELL);
+      for (let i = 0; i < P; i++) for (let k = 0; k < P; k++) {
+        const a = i * n + k;
+        indices.push(a, a + 1, a + n, a + n, a + 1, a + n + 1);
+      }
+      return { type: 'mesh', vertices, indices, oriented: true };
+    };
+    const row = (shape: () => StaticColliderSpec3D['shape']): StaticColliderSpec3D[] => Array.from({ length: 16 }, (_, j) => ({ entityId: `patch-${j}`, shape: shape(), position: { x: j * P * CELL, y: 0, z: 0 }, rotation: IDENTITY }));
+    const [hf, tm] = await Promise.all([
+      row(() => ({ type: 'heightfield', cellsX: P, cellsZ: P, cellX: CELL, cellZ: CELL, heights: ys })),
+      row(patchMesh),
+    ].map((statics) => portOf(config({ noCharacter: true, statics, layers: [] })))) as [PhysicsPort3D, PhysicsPort3D];
+    let seed = 5;
+    const rnd = (): number => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    const cost: Record<string, number> = {};
+    let casts = 0;
+    let grazes = 0;
+    let worst = 0;
+    // The first pass warms the casts up (the 10 m one again last, measured).
+    for (const [pass, length] of [[0, 10], [1, 10], [1, 100], [1, 1000]] as const) {
+      let us = 0;
+      let n = 0;
+      for (let t = 0; t < 40; t++) {
+        const r = [0.05, 0.15, 0.3, 0.5][t % 4]!;
+        // Aimed at a point of the row from `length` away, coming down at 3–17° from any side, so most of a long cast
+        // runs over no field and its last metres over the row.
+        const to = { x: 4 + rnd() * 120, y: 1.5, z: 1 + rnd() * 6 };
+        const yaw = rnd() * 2 * Math.PI;
+        const pitch = (3 + rnd() * 14) * (Math.PI / 180);
+        const d = { x: Math.cos(yaw) * Math.cos(pitch), y: -Math.sin(pitch), z: Math.sin(yaw) * Math.cos(pitch) };
+        const from = { x: to.x - d.x * length, y: to.y - d.y * length, z: to.z - d.z * length };
+        const want = tm.castSphere!(from, d, r, length * 1.2);
+        const t0 = performance.now();
+        const got = hf.castSphere!(from, d, r, length * 1.2);
+        us += (performance.now() - t0) * 1000;
+        n++;
+        if (want === null) {
+          expect(got, `${JSON.stringify(from)} ${JSON.stringify(d)} r ${r}`).toBeNull();
+          continue;
+        }
+        casts++;
+        const off = got === null ? Infinity : Math.abs(got.distance - want.distance);
+        if (off > 0.01) {
+          const thinner = tm.castSphere!(from, d, r - 0.005, length * 1.2);
+          expect(got, `${JSON.stringify(from)} ${JSON.stringify(d)} r ${r}`).not.toBeNull();
+          expect(Math.abs(thinner!.distance - got!.distance), `${JSON.stringify(from)} ${JSON.stringify(d)} r ${r}`).toBeLessThan(0.01);
+          grazes++;
+          continue;
+        }
+        worst = Math.max(worst, off);
+      }
+      if (pass === 1) cost[`${length} m`] = Math.round(us / n);
+    }
+    console.log('long casts µs a cast (mean)', JSON.stringify(cost));
+    expect(casts).toBeGreaterThan(110);
+    expect(grazes).toBeLessThan(casts * 0.05);
+    expect(worst).toBeLessThan(0.01);
+    hf.dispose();
+    tm.dispose();
+  });
+
+  it('a character walking and falling over them goes where it goes on the same triangles as a mesh', async () => {
+    // The bumps at 0.3 of their height (slopes it walks up). At full height a walk square into a slope too steep to
+    // climb slid off to opposite sides on the two shapes (a millimetre decides the side), which is not a late sweep.
+    const gentle = Float32Array.from(heights, (h) => h * 0.3);
+    const field = { type: 'heightfield' as const, cellsX: N, cellsZ: N, cellX: CELL, cellZ: CELL, heights: gentle };
+    let worst = 0;
+    let steps = 0;
+    for (const [dx, dz] of [[1, 0], [0, 1], [-0.6, 0.8], [0.7, -0.7], [-1, -0.2]] as const) {
+      const start = { x: -dx * 4, y: 3, z: -dz * 4 };
+      const ports = await Promise.all([ground(field), ground(mesh(false, gentle))].map((g) => portOf(config({ statics: [g], layers: [], character: { position: start, radius: 0.3, halfHeight: 0.6, offset: { x: 0, y: 0.9, z: 0 } } }))));
+      const vy = [0, 0];
+      const last = ports.map((p) => p.step());
+      // 6 m/s across the bumps for 1.5 s at 120 Hz, falling under gravity whenever not grounded (it starts in the air).
+      for (let i = 0; i < 180; i++) {
+        ports.forEach((p, j) => {
+          vy[j] = last[j]!.grounded ? -0.5 : Math.max(-30, vy[j]! - 19.62 / 120);
+          p.stageCharacterMove({ x: (dx * 6) / 120, y: vy[j]! / 120, z: (dz * 6) / 120 });
+          last[j] = p.step();
+        });
+        const [a, b] = last as unknown as [{ position: PhysicsVec3 }, { position: PhysicsVec3 }];
+        // A late sweep would put the two centimetres to metres apart at once; the shapes' own contacts at triangle
+        // edges differ by a few millimetres a step up a slope (measured ≤ 1.1 cm in one step, 1.04 cm over the walk).
+        const e = Math.hypot(a.position.x - b.position.x, a.position.y - b.position.y, a.position.z - b.position.z);
+        worst = Math.max(worst, e);
+        steps++;
+      }
+      for (const p of ports) p.dispose();
+    }
+    expect(steps).toBe(900);
+    expect(worst).toBeLessThan(0.02);
+  });
+
+  it('a fast mover (3–8 cells a step) dropped slanted onto them lands where it lands on the same triangles as a mesh', async () => {
+    const gentle = Float32Array.from(heights, (h) => h * 0.3);
+    const field = { type: 'heightfield' as const, cellsX: N, cellsZ: N, cellX: CELL, cellZ: CELL, heights: gentle };
+    const landed: number[][] = [];
+    for (const [dx, dz, speed] of [[1, 0, 180], [0, 1, 240], [-0.6, 0.8, 300], [0.7, -0.7, 480]] as const) {
+      const start = { x: -dx * 3, y: 6, z: -dz * 3 };
+      const ports = await Promise.all([ground(field), ground(mesh(false, gentle))].map((g) => portOf(config({ statics: [g], layers: [], character: { position: start, radius: 0.3, halfHeight: 0.6, offset: { x: 0, y: 0.9, z: 0 } } }))));
+      // speed m/s along (dx, -1.5, dz) normalised: 1.5–4 m a step at 120 Hz, until it stands.
+      const len = Math.hypot(dx, 1.5, dz);
+      const at = ports.map((p, j) => {
+        let last = p.step();
+        for (let i = 0; i < 30 && !last.grounded; i++) {
+          p.stageCharacterMove({ x: (dx / len) * (speed / 120), y: (-1.5 / len) * (speed / 120), z: (dz / len) * (speed / 120) });
+          try {
+            last = p.step();
+          } catch (e) {
+            throw new Error(`${j === 0 ? 'field' : 'mesh'} ${speed} step ${i}: ${(e as Error).message}`);
+          }
+        }
+        expect(last.grounded).toBe(true);
+        return [last.position.x, last.position.y, last.position.z];
+      });
+      landed.push([Math.hypot(at[0]![0]! - at[1]![0]!, at[0]![1]! - at[1]![1]!, at[0]![2]! - at[1]![2]!)]);
+      for (const p of ports) p.dispose();
+    }
+    console.log('fast movers: field vs mesh landing (m)', JSON.stringify(landed.flat().map((x) => +x.toFixed(4))));
+    for (const d of landed.flat()) expect(d).toBeLessThan(0.02);
   });
 });

@@ -1,21 +1,19 @@
 /**
  * The adapter's realized entities: what each loaded entity's components make
- * (a box, a light, a block layer, a terrain, a spline, generated
- * architecture, a fog volume, decals, an effect) and what a host hangs on it,
+ * (a box, a light, a spline, a fog volume, decals, an effect) and what a host hangs on it,
  * realized from its document and released when its scene unloads.
  *
  * Kept apart from the adapter so the component table grows in one place.
  */
 import * as THREE from 'three';
-import type { ArchitectureComponent, BlockLayerComponent, BlockLayerData, SplineComponent, TerrainComponent } from '@thirdlight/project-model';
+import type { SplineComponent } from '@thirdlight/project-model';
 
 import type { AdapterEffects } from './adapter-effects';
 import type { AdapterMaterials } from './adapter-materials';
 import type { SceneAdapterOptions } from './adapter-types';
-import type { ArchitectureView } from './architecture-view';
 import { BATCH_KEY } from './batching';
-import type { BlockLayerView } from './block-layers';
 import type { ClippedDecals } from './clipped-decals';
+import type { VoxelWorldDecals } from './voxel-world-decals';
 import type { CoverModelLike } from './cover-models';
 import type { CoverView } from './cover-view';
 import type { ProjectedDecalLike } from './decal-projectors';
@@ -23,6 +21,7 @@ import { disposeObjectTree } from './dispose';
 import type { EffectComponentLike } from './effects-player';
 import { materialParamsOf, modelRefsOf, pathPaintOf } from './entity-refs';
 import { applyEntityRenderFlags } from './entity-render-flags';
+import { StampedDrawCut } from './stamped-draw-cut';
 import type { FogVolumeLike } from './environment';
 import type { WindZoneLike } from './wind-field';
 import type { WindZoneComponent } from '@thirdlight/project-model';
@@ -35,7 +34,6 @@ import { releaseEmissiveLooks, SHARED_MATERIAL_KEY } from './node-materials';
 import type { RenderGraph } from './render-graph';
 import type { SplineView } from './spline-view';
 import { STATIC_KEY } from './static-merge';
-import type { TerrainView } from './terrain-view';
 
 /** A realized entity's document (the snapshot's or a scene batch's, deep-frozen and runtime-validated). */
 export type EntityDoc = SceneAdapterOptions['snapshot']['scene']['entities'][number];
@@ -46,13 +44,12 @@ type FogVolumeComponent = { size: [number, number, number]; density: number; col
 export interface AdapterEntitiesDeps {
   readonly graph: RenderGraph;
   readonly lights: SceneLights;
-  readonly blockView: BlockLayerView;
-  readonly terrains: TerrainView;
   readonly splines: SplineView;
-  readonly architecture: ArchitectureView;
   /** Ground cover (null: scatter is not drawn): a model's cover rules go to it. */
   readonly cover: CoverView | null;
   readonly clipped: ClippedDecals | null;
+  /** A `voxelWorld` object's decal layers go to its world's draws. */
+  readonly voxelDecals: VoxelWorldDecals;
   readonly effects: AdapterEffects;
   readonly materials: AdapterMaterials;
   lightmaps(): LightmapSet | null;
@@ -60,7 +57,6 @@ export interface AdapterEntitiesDeps {
   /** The unit box every box is drawn through when batched. */
   readonly unitBox: THREE.BufferGeometry;
   readonly vertexPaint: boolean;
-  readonly terrain: boolean;
 }
 
 export class AdapterEntities {
@@ -69,8 +65,6 @@ export class AdapterEntities {
   /** Box materials by value (shared by every box with the same values; counted). */
   private readonly boxMaterials = new Map<string, { material: THREE.Material; refs: number }>();
   private readonly boxMaterialKeys = new Map<THREE.Material, string>();
-  /** The block layers realized from their documents (a host may drive layers of its own through `blockLayers()`). */
-  readonly docLayers = new Set<string>();
   /** What a host hangs on entities (the editor's icons and outlines): it rides on the entity's node. */
   readonly overlays = new Map<string, Set<THREE.Object3D>>();
   /**
@@ -80,7 +74,11 @@ export class AdapterEntities {
   readonly staticScopes = new Map<string, string>();
   private readonly fogVolumeIds = new Set<string>();
   private readonly windZoneIds = new Set<string>();
+  /** Objects with an `interactor` component (they press into the interaction field). */
+  private readonly interactorIds = new Set<string>();
   private readonly tmpWorld: number[] = [0, 0, 0];
+  /** The stamped objects among the realized ones, cut past their world's detail reach (each frame, by the camera). */
+  readonly stampCut = new StampedDrawCut();
 
   /** `docs`: the documents of every realized entity (the loaded scenes), read by the other parts. */
   constructor(
@@ -154,6 +152,7 @@ export class AdapterEntities {
     if (scope !== null) this.staticScopes.set(e.id, scope);
     graph.world.setLocal(e.id, t.position, t.rotation, t.scale);
     this.docs.set(e.id, e);
+    this.stampCut.realized(e as unknown as Parameters<StampedDrawCut['realized']>[0], sceneId);
     // Only an entity that shows something (or anchors an effect) gets a node, when it does; the rest is the table row.
     const own: { geometries: THREE.BufferGeometry[]; materials: THREE.Material[]; shared?: THREE.Material } = { geometries: [], materials: [] };
     const boxMesh = this.realizeBox(e, scope, own);
@@ -162,9 +161,11 @@ export class AdapterEntities {
     const c = e.components as { fogVolume?: unknown; windZone?: unknown; decal?: ProjectedDecalLike & { material?: string }; materials?: Record<string, string>; effect?: EffectComponentLike };
     if (c.fogVolume !== undefined) this.fogVolumeIds.add(e.id);
     if (c.windZone !== undefined) this.windZoneIds.add(e.id);
+    if ((e.components as { interactor?: unknown }).interactor !== undefined) this.interactorIds.add(e.id);
     materials.decalPages?.set(e.id, c.decal?.material ?? null);
     materials.projectors?.set(e.id, graph.nodeFor(e.id)!, c.decal ?? null);
     this.deps.clipped?.set(e.id, c.decal ?? null, scope);
+    this.deps.voxelDecals.set(e.id, e.components);
     const node = graph.node(e.id);
     const mapping = materials.effective(e.id, c.materials);
     // With the object's values for its graph materials' public parameters.
@@ -183,43 +184,32 @@ export class AdapterEntities {
     }
   }
 
-  /** The level views an entity's components feed: a block layer, a spline, architecture, a terrain. */
+  /** The level views an entity's components feed: a spline. */
   private realizeViews(e: EntityDoc): void {
-    const { blockView, splines, architecture, terrains, materials } = this.deps;
+    const { splines } = this.deps;
     const t = e.components.transform;
-    const c = e.components as { blockLayer?: BlockLayerComponent & { data?: BlockLayerData }; terrain?: TerrainComponent; spline?: SplineComponent; architecture?: ArchitectureComponent; materials?: Record<string, string>; model?: CoverModelLike };
-    // A block layer (its cells ride on the resolved component).
-    if (c.blockLayer !== undefined) {
-      this.docLayers.add(e.id);
-      blockView.setLayer(e.id, c.blockLayer, t.position, c.blockLayer.data ?? null);
-      architecture.layerChanged(e.id);
-    }
+    const c = e.components as { spline?: SplineComponent; materials?: Record<string, string>; model?: CoverModelLike };
     if (c.spline !== undefined) splines.set(e.id, c.spline, t.position, this.deps.vertexPaint ? pathPaintOf(e.components) : undefined);
-    if (c.architecture !== undefined) architecture.set(e.id, c.architecture, t.position, this.deps.vertexPaint ? pathPaintOf(e.components) : undefined);
     // A model's ground cover (its faces read once it has loaded and stands still).
     if (c.model?.scatter !== undefined) this.deps.cover?.setModel(e.id, c.model);
-    if (c.terrain !== undefined && this.deps.terrain) terrains.setTerrain(e.id, c.terrain, t.position, { components: e.components, materials: materials.effective(e.id, c.materials) ?? null, overrides: materialParamsOf(e.components) });
   }
 
   /** An entity whose vertex paint alone changed: what it draws stays, its paint is swapped once read (vertex-paint-update.ts). */
   repaintInPlace(e: EntityDoc): void {
-    const before = this.docs.get(e.id)?.components as { spline?: SplineComponent; architecture?: ArchitectureComponent } | undefined;
+    const before = this.docs.get(e.id)?.components as { spline?: SplineComponent } | undefined;
     this.docs.set(e.id, e);
-    const c = e.components as { spline?: SplineComponent; architecture?: ArchitectureComponent };
+    const c = e.components as { spline?: SplineComponent };
     const at = e.components.transform.position;
     // The generator's input is the one drawn (equal by value): only the paint is new.
     if (c.spline !== undefined) this.deps.splines.set(e.id, before?.spline ?? c.spline, at, pathPaintOf(e.components));
-    if (c.architecture !== undefined) this.deps.architecture.set(e.id, before?.architecture ?? c.architecture, at, pathPaintOf(e.components));
     const refs = modelRefsOf([e]);
     this.deps.realization()?.updatePaint(e.id, { meshes: refs.paints.get(e.id), instances: refs.instances.get(e.id) });
   }
 
   release(id: string): void {
     const { graph, materials } = this.deps;
-    if (this.docLayers.delete(id)) this.deps.blockView.removeLayer(id);
-    this.deps.terrains.removeTerrain(id);
+    this.stampCut.released(id);
     this.deps.splines.remove(id);
-    this.deps.architecture.remove(id);
     this.deps.cover?.setModel(id, null);
     materials.runtime?.release(id);
     this.deps.effects.detach(id);
@@ -229,9 +219,11 @@ export class AdapterEntities {
     this.deps.lightmaps()?.release(id);
     this.fogVolumeIds.delete(id);
     this.windZoneIds.delete(id);
+    this.interactorIds.delete(id);
     materials.decalPages?.remove(id);
     materials.projectors?.remove(id);
     this.deps.clipped?.remove(id);
+    this.deps.voxelDecals.set(id, null);
     // Its light (a directional or ambient light hangs off the scene; one on the node goes with it).
     this.deps.lights.release(id);
     // What a host hangs on it leaves the node first (the host keeps it; it comes back when the entity does).
@@ -270,6 +262,13 @@ export class AdapterEntities {
   }
 
   /** The wind zones of the loaded scenes that are shown, at their world matrices now (entities may move). */
+  /** The objects with an `interactor` component shown now. */
+  interactorsNow(): string[] {
+    const out: string[] = [];
+    for (const id of this.interactorIds) if (!this.deps.graph.isHidden(id)) out.push(id);
+    return out;
+  }
+
   windZonesNow(): WindZoneLike[] {
     const out: WindZoneLike[] = [];
     if (this.windZoneIds.size === 0) return out;

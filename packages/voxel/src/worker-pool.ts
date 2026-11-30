@@ -1,0 +1,481 @@
+/**
+ * The worker pool streaming jobs run on.
+ *
+ * - **Workers** are module workers behind {@link PoolWorker} (a browser
+ *   `Worker`, or a Node `worker_threads` Worker in tests), each serving
+ *   {@link serveJobs}. The pool's size is a setting; it holds no world state.
+ * - **Priority.** Jobs wait in one {@link JobQueue} (edit, near, far, mip, then
+ *   distance) and go to a worker as one frees up; a queued job can be moved
+ *   (the focus moved) or cancelled.
+ * - **Background.** A job marked `background` (the far field's) waits in a
+ *   queue of its own, bounded the same way, and goes to a worker when no
+ *   other job waits or while fewer than `backgroundWorkers` workers run one:
+ *   the near field's work goes first, yet a steady stream of it (a fast
+ *   flight) never stops the background's.
+ * - **Back-pressure.** At most `maxQueued` jobs wait; past that a submit is
+ *   answered `queue_full` at once, and `room()` tells a producer how many
+ *   more it may queue, so a fast flight never queues the whole ring.
+ * - **Timeouts.** A job not answered within `timeoutMs` of being sent is
+ *   answered `timeout`; its late reply is ignored by id. The worker stays
+ *   busy until it does reply, and one silent for `hangMs` is replaced.
+ * - **Cancellation.** A queued job is dropped unsent; a sent one is answered
+ *   `cancelled` at once and its reply ignored.
+ *
+ * Buffers in a job's transfer list move to the worker when it is sent (not
+ * when it is queued), and the reply's buffers move back.
+ */
+import { threadProfiler, wallClock, type SpanId } from '@thirdlight/shared';
+
+import { JobQueue } from './job-queue';
+import { STREAM_JOB_VERSION, type JobErrorCode, type JobLane, type JobReply, type JobRequest } from './stream-job';
+
+/** One module worker as the pool drives it. */
+export interface PoolWorker {
+  post(message: JobRequest, transfer: ArrayBuffer[]): void;
+  /** Registers the pool's listeners (called once per worker). */
+  listen(onMessage: (data: unknown) => void, onError: (error: unknown) => void): void;
+  terminate(): void;
+}
+
+/** A browser `Worker` (or anything with its event API) as a {@link PoolWorker}. */
+export function eventTargetWorker(w: {
+  postMessage(message: unknown, transfer: Transferable[]): void;
+  addEventListener(type: 'message' | 'error', listener: (ev: Event) => void): void;
+  terminate(): void;
+}): PoolWorker {
+  return {
+    post: (m, t) => w.postMessage(m, t),
+    listen: (onMessage, onError) => {
+      w.addEventListener('message', (ev) => onMessage((ev as MessageEvent).data));
+      w.addEventListener('error', (ev) => onError(ev));
+    },
+    terminate: () => w.terminate(),
+  };
+}
+
+/**
+ * The pool settings the streaming pages and runs use: a job unanswered in
+ * 5 s is answered `timeout` (a derive takes milliseconds; 5 s means a stuck
+ * worker), and up to 256 jobs wait (a full ring's refill at the low tier).
+ */
+export const STREAM_POOL_SETTINGS = Object.freeze({ timeoutMs: 5000, maxQueued: 256 });
+
+/** The share of a pool's workers kept for background jobs while they wait (at least one worker). */
+export const BACKGROUND_WORKER_SHARE = 0.25;
+
+/** Derive workers a world uses by default: leave two cores to the page and the simulation, at most four. */
+export function defaultVoxelWorkers(): number {
+  const cores = (globalThis as { navigator?: { hardwareConcurrency?: number } }).navigator?.hardwareConcurrency;
+  return Math.max(1, Math.min(4, (cores || 4) - 2));
+}
+
+export interface WorkerPoolOptions {
+  /** Workers (at least 1). */
+  readonly size: number;
+  /** Starts worker `index` (again, when one is replaced). */
+  create(index: number): PoolWorker;
+  /** A sent job not answered within this is answered `timeout`. */
+  readonly timeoutMs: number;
+  /** A worker silent this long on a sent job is replaced (default 4 × timeoutMs). */
+  readonly hangMs?: number;
+  /** Jobs that may wait (back-pressure). */
+  readonly maxQueued: number;
+  /** Jobs sent to one worker before its first answer (default 1). */
+  readonly perWorker?: number;
+  /** Workers background jobs may hold while other jobs wait (default {@link BACKGROUND_WORKER_SHARE} of `size`, at least 1). */
+  readonly backgroundWorkers?: number;
+}
+
+export interface PoolJob {
+  readonly id: number;
+  readonly kind: string;
+  readonly lane: JobLane;
+  readonly distance: number;
+  readonly input: unknown;
+  readonly transfer: ArrayBuffer[];
+  /** A background job: its own queue and share of the workers (see the module's comment). */
+  readonly background?: boolean;
+}
+
+export type JobOutcome<O = unknown> =
+  | { readonly status: 'done'; readonly output: O; readonly workerUs: number; readonly queueMs: number; readonly runMs: number }
+  | { readonly status: 'cancelled' | 'timeout' | 'queue_full' | 'worker_lost' }
+  | { readonly status: JobErrorCode; readonly message: string };
+
+/** What the open pools of this thread have waiting and running (the profiler's queue counters). */
+export interface PoolQueues {
+  readonly pools: number;
+  readonly workers: number;
+  readonly queued: number;
+  readonly backgroundQueued: number;
+  readonly inFlight: number;
+}
+
+/** The pools of this thread not yet closed. */
+const openPools = new Set<WorkerPool>();
+
+/**
+ * How long a thread that closed a pool waits before it may itself be terminated. Chrome lets a worker that is
+ * terminated while the workers it started are still ending outlive its page (and keep that page in memory: Play
+ * stopped while a voxel world streamed in); the web gives no signal that a worker has ended, and this gap
+ * measured clean where none or the jobs' answers alone were not.
+ */
+export const POOL_END_GRACE_MS = 250;
+/** When this thread last closed a pool. */
+let lastPoolClose = Number.NEGATIVE_INFINITY;
+
+/** Resolves once the workers of this thread's closed pools have had {@link POOL_END_GRACE_MS} to end. */
+export function poolWorkersEnded(): Promise<void> {
+  const wait = lastPoolClose + POOL_END_GRACE_MS - performance.now();
+  return wait > 0 ? new Promise((resolve) => setTimeout(resolve, wait)) : Promise.resolve();
+}
+
+/** The open pools' queues summed (null: no pool open). */
+export function livePoolQueues(): PoolQueues | null {
+  if (openPools.size === 0) return null;
+  let workers = 0;
+  let queued = 0;
+  let backgroundQueued = 0;
+  let inFlight = 0;
+  for (const p of openPools) {
+    workers += p.size;
+    queued += p.queued;
+    backgroundQueued += p.backgroundQueued;
+    inFlight += p.inFlight;
+  }
+  return { pools: openPools.size, workers, queued, backgroundQueued, inFlight };
+}
+
+/** A job kind's span in the thread's profiler (loading reads and decodes, the rest derive and mesh). */
+const jobSpans = new Map<string, SpanId>();
+const jobSpan = (kind: string): SpanId => {
+  let id = jobSpans.get(kind);
+  if (id === undefined) jobSpans.set(kind, (id = threadProfiler.span(`job ${kind}`, kind === 'load' ? 'voxelStream' : 'voxelMesh')));
+  return id;
+};
+
+/** Samples kept per series (the newest; older ones are overwritten). */
+const SAMPLES = 8192;
+
+/** A bounded series of samples. */
+export class SampleRing {
+  private readonly a = new Float64Array(SAMPLES);
+  private n = 0;
+  add(v: number): void {
+    this.a[this.n % SAMPLES] = v;
+    this.n++;
+  }
+  get count(): number {
+    return this.n;
+  }
+  /** The kept samples, sorted. */
+  sorted(): Float64Array {
+    return this.a.slice(0, Math.min(this.n, SAMPLES)).sort();
+  }
+  /** Quantile q (0 … 1) of the kept samples, NaN when empty. */
+  quantile(q: number): number {
+    const s = this.sorted();
+    return s.length === 0 ? NaN : s[Math.min(s.length - 1, Math.floor(q * s.length))]!;
+  }
+  clear(): void {
+    this.n = 0;
+  }
+}
+
+export interface PoolStats {
+  submitted: number;
+  done: number;
+  failed: number;
+  queueFull: number;
+  cancelledQueued: number;
+  cancelledSent: number;
+  timeouts: number;
+  /** Replies that came for a job no longer live (cancelled, timed out). */
+  lateReplies: number;
+  replaced: number;
+  /** Milliseconds from submit to send, send to answer; worker microseconds per job. */
+  readonly queueMs: SampleRing;
+  readonly runMs: SampleRing;
+  readonly workerUs: SampleRing;
+}
+
+interface Pending {
+  readonly job: PoolJob;
+  readonly resolve: (o: JobOutcome) => void;
+  readonly queuedAt: number;
+  sentAt: number;
+  worker: number;
+  /** Answered already (timed out or cancelled): a reply now is ignored. */
+  settled: boolean;
+  timer: ReturnType<typeof setTimeout> | null;
+  hang: ReturnType<typeof setTimeout> | null;
+}
+
+interface Slot {
+  worker: PoolWorker;
+  /** Jobs sent and not yet replied to (including settled ones still running). */
+  readonly sent: Set<number>;
+  generation: number;
+}
+
+export class WorkerPool {
+  private readonly opts: Required<WorkerPoolOptions>;
+  private readonly queue = new JobQueue<Pending>();
+  private readonly back = new JobQueue<Pending>();
+  /** Background jobs sent and not yet answered. */
+  private backRunning = 0;
+  private readonly live = new Map<number, Pending>();
+  private readonly slots: Slot[] = [];
+  private closed = false;
+  readonly stats: PoolStats = {
+    submitted: 0,
+    done: 0,
+    failed: 0,
+    queueFull: 0,
+    cancelledQueued: 0,
+    cancelledSent: 0,
+    timeouts: 0,
+    lateReplies: 0,
+    replaced: 0,
+    queueMs: new SampleRing(),
+    runMs: new SampleRing(),
+    workerUs: new SampleRing(),
+  };
+
+  constructor(opts: WorkerPoolOptions) {
+    if (!Number.isInteger(opts.size) || opts.size < 1) throw new RangeError(`pool size ${opts.size}`);
+    if (!(opts.timeoutMs > 0) || !Number.isInteger(opts.maxQueued) || opts.maxQueued < 1) throw new RangeError('pool timeout and queue bound must be positive');
+    this.opts = { hangMs: opts.timeoutMs * 4, perWorker: 1, backgroundWorkers: Math.max(1, Math.round(opts.size * BACKGROUND_WORKER_SHARE)), ...opts };
+    for (let i = 0; i < opts.size; i++) this.slots.push(this.start(i, 0));
+    openPools.add(this);
+  }
+
+  private start(index: number, generation: number): Slot {
+    const worker = this.opts.create(index);
+    const slot: Slot = { worker, sent: new Set(), generation };
+    worker.listen(
+      (data) => {
+        if (this.slots[index] === slot) this.reply(index, data);
+      },
+      () => {
+        if (this.slots[index] === slot) this.replace(index);
+      },
+    );
+    return slot;
+  }
+
+  /** Workers in the pool. */
+  get size(): number {
+    return this.slots.length;
+  }
+
+  /** Jobs waiting (background ones apart). */
+  get queued(): number {
+    return this.queue.size;
+  }
+
+  /** Background jobs waiting. */
+  get backgroundQueued(): number {
+    return this.back.size;
+  }
+
+  /** How many more background jobs may be queued now. */
+  backgroundRoom(): number {
+    return Math.max(0, this.opts.maxQueued - this.back.size);
+  }
+
+  /** Jobs waiting by kind and lane (`derive/near`, …; diagnostics: what fills the queue). */
+  queuedKinds(): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const p of this.live.values()) if (!p.settled && p.worker < 0) out[`${p.job.kind}/${p.job.lane}`] = (out[`${p.job.kind}/${p.job.lane}`] ?? 0) + 1;
+    return out;
+  }
+
+  /** Jobs sent and not yet answered (timed-out jobs still running not counted). */
+  get inFlight(): number {
+    let n = 0;
+    for (const s of this.slots) for (const id of s.sent) if (this.live.get(id)?.settled === false) n++;
+    return n;
+  }
+
+  /** How many jobs may wait at most (the back-pressure bound). */
+  get capacity(): number {
+    return this.opts.maxQueued;
+  }
+
+  /** How many more jobs may be queued now. */
+  room(): number {
+    return Math.max(0, this.opts.maxQueued - this.queue.size);
+  }
+
+  /** Whether a job is queued or sent and not yet answered. */
+  isLive(id: number): boolean {
+    const p = this.live.get(id);
+    return p !== undefined && !p.settled;
+  }
+
+  /** Queues a job; the promise is its outcome (never rejected). */
+  submit<O = unknown>(job: PoolJob): Promise<JobOutcome<O>> {
+    if (this.closed) return Promise.resolve({ status: 'worker_lost' });
+    if (this.live.has(job.id)) throw new RangeError(`job ${job.id} is already live`);
+    const queue = job.background === true ? this.back : this.queue;
+    if (queue.size >= this.opts.maxQueued) {
+      this.stats.queueFull++;
+      return Promise.resolve({ status: 'queue_full' });
+    }
+    this.stats.submitted++;
+    return new Promise<JobOutcome<O>>((resolve) => {
+      const p: Pending = { job, resolve: resolve as (o: JobOutcome) => void, queuedAt: performance.now(), sentAt: 0, worker: -1, settled: false, timer: null, hang: null };
+      this.live.set(job.id, p);
+      queue.push(job.id, job.lane, job.distance, p);
+      this.pump();
+    });
+  }
+
+  /** Moves a queued job to a new lane and distance; false when it is not queued. */
+  reprioritize(id: number, lane: JobLane, distance: number): boolean {
+    return this.queue.update(id, lane, distance) || this.back.update(id, lane, distance);
+  }
+
+  /** Cancels a job only while it waits unsent (true: it was dropped); a sent one runs on. */
+  cancelQueued(id: number): boolean {
+    const p = this.live.get(id);
+    if (p === undefined || p.settled || p.sentAt !== 0) return false;
+    return this.cancel(id);
+  }
+
+  /** Cancels a job: a queued one is dropped unsent, a sent one answered now (its reply is ignored). */
+  cancel(id: number): boolean {
+    const p = this.live.get(id);
+    if (p === undefined || p.settled) return false;
+    if (this.queue.remove(id) !== undefined || this.back.remove(id) !== undefined) {
+      this.live.delete(id);
+      this.stats.cancelledQueued++;
+    } else {
+      this.stats.cancelledSent++;
+    }
+    this.settle(p, { status: 'cancelled' });
+    return true;
+  }
+
+  private settle(p: Pending, o: JobOutcome): void {
+    if (p.settled) return;
+    p.settled = true;
+    if (p.timer !== null) clearTimeout(p.timer);
+    p.timer = null;
+    p.resolve(o);
+  }
+
+  /** Sends queued jobs to workers with room. */
+  private pump(): void {
+    while (this.queue.size > 0 || this.back.size > 0) {
+      let best = -1;
+      for (let i = 0; i < this.slots.length; i++) {
+        const n = this.slots[i]!.sent.size;
+        if (n < this.opts.perWorker && (best < 0 || n < this.slots[best]!.sent.size)) best = i;
+      }
+      if (best < 0) return;
+      const background = this.back.size > 0 && (this.queue.size === 0 || this.backRunning < this.opts.backgroundWorkers);
+      const next = (background ? this.back : this.queue).pop()!;
+      this.send(best, next.value);
+    }
+  }
+
+  private send(index: number, p: Pending): void {
+    const slot = this.slots[index]!;
+    p.worker = index;
+    p.sentAt = performance.now();
+    if (p.job.background === true) this.backRunning++;
+    this.stats.queueMs.add(p.sentAt - p.queuedAt);
+    slot.sent.add(p.job.id);
+    const req: JobRequest = { v: STREAM_JOB_VERSION, id: p.job.id, kind: p.job.kind, input: p.job.input };
+    p.timer = setTimeout(() => {
+      p.timer = null;
+      if (p.settled) return;
+      this.stats.timeouts++;
+      this.settle(p, { status: 'timeout' });
+    }, this.opts.timeoutMs);
+    p.hang = setTimeout(() => {
+      p.hang = null;
+      if (this.slots[index] === slot && slot.sent.has(p.job.id)) this.replace(index);
+    }, this.opts.hangMs);
+    try {
+      slot.worker.post(req, p.job.transfer);
+    } catch (e) {
+      this.finish(slot, p);
+      this.stats.failed++;
+      this.settle(p, { status: 'failed', message: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
+  /** Forgets a sent job on its worker. */
+  private finish(slot: Slot, p: Pending): void {
+    if (slot.sent.delete(p.job.id) && p.job.background === true) this.backRunning--;
+    this.live.delete(p.job.id);
+    if (p.hang !== null) clearTimeout(p.hang);
+    p.hang = null;
+  }
+
+  private reply(index: number, data: unknown): void {
+    const r = data as Partial<JobReply>;
+    if (typeof r !== 'object' || r === null || typeof r.id !== 'number') return;
+    const slot = this.slots[index]!;
+    const p = this.live.get(r.id);
+    if (p === undefined || !slot.sent.has(r.id)) {
+      this.stats.lateReplies++;
+      return;
+    }
+    this.finish(slot, p);
+    if (p.settled) this.stats.lateReplies++;
+    else if (r.ok === true) {
+      const now = performance.now();
+      this.stats.done++;
+      this.stats.runMs.add(now - p.sentAt);
+      this.stats.workerUs.add(r.workerUs ?? 0);
+      // The job's time on its worker, as a span of the job workers' lane ending at its answer (the worker reports no start).
+      const workMs = (r.workerUs ?? 0) / 1000;
+      threadProfiler.job(jobSpan(p.job.kind), index, wallClock() - workMs, workMs);
+      this.settle(p, { status: 'done', output: r.output, workerUs: r.workerUs ?? 0, queueMs: p.sentAt - p.queuedAt, runMs: now - p.sentAt });
+    } else {
+      this.stats.failed++;
+      const e = r as { code?: JobErrorCode; message?: string };
+      this.settle(p, { status: e.code ?? 'failed', message: e.message ?? '' });
+    }
+    this.pump();
+  }
+
+  /** Replaces a worker that crashed or hung; its unanswered jobs are answered `worker_lost`. */
+  private replace(index: number): void {
+    const slot = this.slots[index]!;
+    this.stats.replaced++;
+    try {
+      slot.worker.terminate();
+    } catch {
+      // A worker that is already gone cannot be terminated again; it is replaced either way.
+    }
+    for (const id of [...slot.sent]) {
+      const p = this.live.get(id);
+      if (p === undefined) continue;
+      this.finish(slot, p);
+      this.settle(p, { status: 'worker_lost' });
+    }
+    if (this.closed) return;
+    this.slots[index] = this.start(index, slot.generation + 1);
+    this.pump();
+  }
+
+  /** Answers every job `cancelled` and ends the workers. */
+  close(): void {
+    this.closed = true;
+    openPools.delete(this);
+    for (const p of [...this.live.values()]) {
+      this.queue.remove(p.job.id);
+      this.back.remove(p.job.id);
+      if (p.hang !== null) clearTimeout(p.hang);
+      this.settle(p, { status: 'cancelled' });
+    }
+    this.live.clear();
+    for (const s of this.slots) s.worker.terminate();
+    lastPoolClose = performance.now();
+  }
+}

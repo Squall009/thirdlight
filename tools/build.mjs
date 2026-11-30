@@ -62,6 +62,13 @@ function emitEditorPage() {
   };
   if (existsSync(pub)) copyTree(pub, dirname(out));
   console.log(`build: editor page: -> ${join('dist/editor/index.html')}`);
+  // The voxel world page: no stylesheet of the editor's, it draws its own canvas and status line.
+  writeFileSync(
+    join(dirname(out), 'voxel-world.html'),
+    '<!doctype html>\n<html>\n  <head>\n    <meta charset="utf-8" />\n    <meta name="viewport" content="width=device-width, initial-scale=1" />\n' +
+      '    <title>Thirdlight voxel world</title>\n    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />\n  </head>\n  <body>\n    <script src="./voxel-world.js"></script>\n  </body>\n</html>\n',
+  );
+  console.log('build: voxel world page: -> dist/editor/voxel-world.html');
 }
 
 /** The pinned option set (normative — the same set for all three bundles). */
@@ -122,6 +129,30 @@ const BUNDLES = [
     name: 'mesh-worker',
     entry: 'packages/editor/src/workers/mesh-worker.ts',
     out: 'dist/editor/mesh-worker.js',
+  },
+  // The voxel world page (a project's voxel world streamed by range, edited by commands) and its worker.
+  {
+    name: 'voxel-world',
+    entry: 'packages/editor/src/voxel-world/page.ts',
+    out: 'dist/editor/voxel-world.js',
+  },
+  {
+    name: 'voxel-worker',
+    entry: 'packages/editor/src/voxel-world/voxel-worker.ts',
+    out: 'dist/editor/voxel-worker.js',
+  },
+  // The Scene view's voxel worlds streamed off the editor page's thread (it starts the voxel workers above).
+  {
+    name: 'voxel-view-worker',
+    entry: 'packages/editor/src/voxel-world/scene-voxels-worker.ts',
+    out: 'dist/editor/voxel-view-worker.js',
+  },
+  // Play's voxel worker (a world's chunks decoded and derived), started by
+  // the simulation worker (or the page in single-thread mode) next to its script.
+  {
+    name: 'voxel-worker (preview)',
+    entry: 'packages/editor/src/voxel-world/voxel-worker.ts',
+    out: 'dist/preview/voxel-worker.js',
   },
   {
     name: 'mesh-worker (preview)',
@@ -304,10 +335,10 @@ if (existsSync(join(root, BACKEND_ENTRY))) {
     external: ['ktx2-encoder', 'jpeg-js', '@jsquash/webp'],
   });
   console.log('build: backend (KTX2 encoder worker): packages/backend/src/ktx2-worker.ts -> dist/backend/ktx2-worker.mjs');
-  // The terrain erosion worker thread, beside the bundle too.
+  // The voxel far cache worker thread, beside the bundle too.
   await esbuild.build({
-    entryPoints: [join(root, 'packages/backend/src/erosion-worker.ts')],
-    outfile: join(root, 'dist/backend/erosion-worker.mjs'),
+    entryPoints: [join(root, 'packages/backend/src/far-cache-worker.ts')],
+    outfile: join(root, 'dist/backend/far-cache-worker.mjs'),
     bundle: true,
     platform: 'node',
     format: 'esm',
@@ -315,8 +346,11 @@ if (existsSync(join(root, BACKEND_ENTRY))) {
     treeShaking: true,
     sourcemap: false,
     minify: false,
+    banner: {
+      js: 'import { createRequire as __tl_createRequire } from "node:module"; const require = __tl_createRequire(import.meta.url);',
+    },
   });
-  console.log('build: backend (terrain erosion worker): packages/backend/src/erosion-worker.ts -> dist/backend/erosion-worker.mjs');
+  console.log('build: backend (voxel far cache worker): packages/backend/src/far-cache-worker.ts -> dist/backend/far-cache-worker.mjs');
   // The script type check's worker thread, beside the bundle.
   await esbuild.build({
     entryPoints: [join(root, 'packages/backend/src/type-check-worker.ts')],

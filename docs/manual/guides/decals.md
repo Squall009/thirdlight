@@ -25,7 +25,7 @@ All use a **decal material**.
 2. Pick its **source**: its own textures — `map` (colour with opacity in
    alpha), and if you have them `normalMap`, `ormMap` (occlusion, roughness,
    metalness) and `emissiveMap` — or **a trim sheet's decal cell** (a trim
-   material and a cell by name; see [Trim sheets](trim-sheets.md)). A cell
+   material and a cell by name; see [Trim sheets](../features/material-graphs.md#trim-sheets)). A cell
    takes its opacity from the sheet's alpha: a sheet exported with the
    height in alpha (as a layered surface wants) draws its cells nearly
    invisible.
@@ -263,5 +263,5 @@ and copies of one mark mesh are drawn together however many there are.
   when a decal component names a material; a mesh decal's material holds
   its pages itself (they count in `renderer.textures`).
 
-Related: [Decals](../features/decals.md), [Trim sheets](trim-sheets.md),
+Related: [Decals](../features/decals.md), [Trim sheets](../features/material-graphs.md#trim-sheets),
 [Material graphs](material-graphs.md).

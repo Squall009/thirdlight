@@ -3,9 +3,8 @@
  * command and one undo.
  *
  * The stroke's copies are made from the set's current copies, the stroke
- * and the scene (`planInstanceStroke`, pure): where the set is in the world,
- * and — when the stroke brings no surface of its own — the scene's block
- * layers to drop onto. The host reads the set's buffer, plans, publishes the
+ * and the scene (`planInstanceStroke`, pure): where the set is in the world
+ * (a stroke without a surface of its own places nothing). The host reads the set's buffer, plans, publishes the
  * new buffer (content-addressed: the old one stays, so undo just points back
  * to it) and hands its digest to the command (`PreparedInstanceStroke`),
  * which stores it as a `setComponent instances` change. So the editor's
@@ -14,18 +13,13 @@
  */
 
 import {
-  BlockGrid,
   INSTANCE_FLOATS,
   applyInstanceStroke,
-  dropOntoBlockLayers,
   instanceStrokeError,
-  type BlockLayerComponent,
-  type BrushBlockLayer,
   type InstanceStroke,
   type InstanceStrokeResult,
 } from '@thirdlight/project-model';
 
-import { layerDataOf, blockTypesOf } from './block-ops';
 import { applySetComponent, type OpInput } from './content-ops';
 import { componentMissing, entityNotFound, fieldMissing, fieldValue, noChangeContent, type CommandError } from './errors';
 import type { OpOutcome } from './ops';
@@ -63,7 +57,7 @@ type SceneEntity = { id: string; parentId?: string; components: Record<string, u
  */
 export function planInstanceStroke(
   scene: SceneDocument,
-  content: ContentDocument | undefined,
+  _content: ContentDocument | undefined,
   args: PaintInstancesArgs,
   read: (digest: string) => { ok: true; bytes: Uint8Array } | { ok: false; error: CommandError },
 ): { ok: true; floats: Float32Array; added: number; removed: number } | { ok: false; error: CommandError } {
@@ -82,24 +76,10 @@ export function planInstanceStroke(
   const t = decompose(toWorld);
   const scale = (Math.abs(t.scale[0]) + Math.abs(t.scale[1]) + Math.abs(t.scale[2])) / 3;
   const space = { toWorld, toLocal, rotation: t.rotation as [number, number, number, number], scale };
-  // Without a surface of its own the stroke drops onto the scene's block layers (their colliders' shape).
-  const drop = args.mode === 'paint' && args.surface === undefined ? dropOntoBlockLayers(blockLayersOf(scene, content)) : undefined;
-  const r: InstanceStrokeResult = applyInstanceStroke(floats, args, space, drop);
+  const r: InstanceStrokeResult = applyInstanceStroke(floats, args, space);
   if (r.ok) return r;
   if (r.code === 'no_change') return { ok: false, error: { ...noChangeContent(), message: r.message } };
   return { ok: false, error: fieldValue(r.code === 'surface_mismatch' ? '/args/surface' : r.code === 'stroke_too_large' ? '/args/dabs' : '/args/entityId', undefined, 'a stroke the set can take', r.message) };
-}
-
-function blockLayersOf(scene: SceneDocument, content: ContentDocument | undefined): BrushBlockLayer[] {
-  const types = new Map(content !== undefined ? blockTypesOf(content).map((b) => [b.blockId, b]) : []);
-  const out: BrushBlockLayer[] = [];
-  for (const e of scene.entities as unknown as SceneEntity[]) {
-    const comp = e.components['blockLayer'] as BlockLayerComponent | undefined;
-    if (comp === undefined || comp.metadataOnly === true) continue;
-    const p = (e.components['transform'] as { position?: number[] } | undefined)?.position ?? [0, 0, 0];
-    out.push({ grid: BlockGrid.from(comp, layerDataOf(scene, e.id)), types, origin: p });
-  }
-  return out;
 }
 
 /** Store the host's planned buffer on the set (a `setComponent instances` change: one undo restores the old buffer). */

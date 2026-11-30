@@ -143,8 +143,8 @@ always a script's job.
   camera targeting it, made into a prefab, placed twice, is two players,
   each with its own camera; override the second copy's `moveAction` and
   `jumpAction` so it reads its own input. A prefab never holds what the
-  scene keeps (block layers, instance sets, terrains, vertex paint,
-  folders). The exact list: [content.prefabs](../reference/content-blocks-settings.md#content-prefabs).
+  scene keeps (instance sets, vertex paint, folders, voxel worlds,
+  structures, water and fog bodies). The exact list: [content.prefabs](../reference/content-blocks-save-schema.md#content-prefabs).
 - **Spawned copies are the game's, not the project's.** They are gone when
   the run restarts, and a save keeps them only when its schema has the
   `spawned` section. `ctx.destroy` removes spawned copies only.

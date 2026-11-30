@@ -54,9 +54,10 @@ import { taauFlag, type TaauFlag } from './post-taau';
 import type { ScenePasses } from './occlusion-passes';
 import { applySkyRotation, skyRotationRadians } from './sky-rotation';
 import { createHeightFog, type HeightFogLike } from './height-fog';
-import { buildPostPipeline, cloudDriftUniform, compileIntoTarget, createSkyMesh, SETTLED_PRECOMPILE as settledPrecompile, type Precompile, gradientSkyMaterial, gradientSkyUniforms, imageSkyMaterial, MAX_FOG_VOLUMES, type FogVolumeBox, type PostPipeline, type PostPlan, type SkyParams } from './environment-nodes';
+import { buildPostPipeline, cloudDriftUniform, compileIntoTarget, createSkyMesh, followCamera, SETTLED_PRECOMPILE as settledPrecompile, type Precompile, gradientSkyMaterial, gradientSkyUniforms, imageSkyMaterial, MAX_FOG_VOLUMES, type FogVolumeBox, type PostPipeline, type PostPlan, type SkyParams } from './environment-nodes';
 import type { PhysicalSky } from './physical-sky';
 import { EnvironmentExposure, type ExposureDiagnostics } from './environment-exposure';
+import { countEnvironmentBake } from './surface-probe-sky';
 import type { ExposureLook } from '@thirdlight/runtime';
 
 /** Structural copies of the project-model environment types. */
@@ -297,6 +298,13 @@ function fogVolumeBoxes(volumes: readonly FogVolumeLike[]): FogVolumeBox[] {
   }));
 }
 
+/** The gradient (or a cross-fading colour) sky's dome: never culled, round the camera. */
+function gradientDome(material: THREE.Material): THREE.Mesh {
+  const dome = followCamera(new THREE.Mesh(new THREE.SphereGeometry(4000, 32, 16), material));
+  dome.frustumCulled = false;
+  return dome;
+}
+
 /** A sky's structure (its mode and images): skies with the same one blend field by field. */
 function skyStruct(sky: SkyLike): string {
   return sky.mode === 'texture' ? `texture|${sky.texture ?? ''}|${(sky.cube ?? []).join(',')}` : sky.mode;
@@ -433,13 +441,33 @@ function taauFromUrl(): TaauFlag {
  * own kind (`own`: what the look names before its level laid TAAU over it),
  * so WebGL 2 and the Scene view keep the look's FXAA or SMAA; SMAA for a look
  * that names TAAU itself.
+ *
+ * A level that draws below the full resolution and names TAAU upscales by it
+ * even where the look has no anti-aliasing (`aa` none): the spatial upscale
+ * in its place sharpens the far field's fine contour bands and rims every
+ * edge, where the temporal one resolves them. Where TAAU cannot draw such a
+ * frame keeps the spatial upscale over MSAA it had (no FXAA or SMAA added).
  */
-function drawnAntialias(aa: NonNullable<PostLike['antialias']>, own: PostLike['antialias'], renderer: WebGPURenderer, temporal: boolean): 'none' | 'fxaa' | 'smaa' | 'taau' {
-  if (aa !== 'taau') return aa;
+function drawnAntialias(aa: NonNullable<PostLike['antialias']>, own: PostLike['antialias'], renderer: WebGPURenderer, render: RenderOptions, level: QualityLevelConfig): 'none' | 'fxaa' | 'smaa' | 'taau' {
+  const upscaleTaau = aa === 'none' && level.post?.antialias === 'taau' && upscaled(render);
+  if (aa !== 'taau' && !upscaleTaau) return aa;
   const webgpu = (renderer as unknown as { backend?: { isWebGPUBackend?: boolean } }).backend?.isWebGPUBackend === true;
-  if (webgpu && temporal && taauFromUrl() !== 'off') return 'taau';
+  if (webgpu && render.temporal && taauFromUrl() !== 'off') return 'taau';
+  if (upscaleTaau) return 'none';
   return own === 'fxaa' ? 'fxaa' : 'smaa';
 }
+
+/** The passes and effects a look at a level wants drawn (the post stack's key). */
+interface PostWanted { bloom: boolean; ssao: boolean; dof: boolean; fogVolumes: boolean; grading: boolean; aa: 'none' | 'fxaa' | 'smaa' | 'taau'; contact: boolean; reflections: 'medium' | 'high' | null; traced: boolean; meter: boolean }
+
+const anyPost = (w: PostWanted): boolean => w.bloom || w.ssao || w.dof || w.fogVolumes || w.grading || w.aa !== 'none';
+
+/**
+ * Whether the look itself post-processes: the temporal upscale a level lays on
+ * a look without anti-aliasing draws through the stack but is no look effect,
+ * so it brings no contact shadows or reflections the look would not draw.
+ */
+const lookPost = (w: PostWanted, post: PostLike | undefined): boolean => w.bloom || w.ssao || w.dof || w.fogVolumes || w.grading || (w.aa !== 'none' && (post?.antialias ?? 'none') !== 'none');
 
 let contactOff: boolean | null = null;
 /** `?contactShadows=0`: none at any level (a comparison of what they cost and change). */
@@ -708,8 +736,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       // On the far plane: a camera whose far plane is nearer than the dome still sees the sky.
       const mat = gradientSkyMaterial(top, horizon, bottom);
       gradientMat = mat;
-      skyDome = new THREE.Mesh(new THREE.SphereGeometry(4000, 32, 16), mat);
-      skyDome.frustumCulled = false;
+      skyDome = gradientDome(mat);
       scene.background = null;
       scene.add(skyDome);
       const tmp = new THREE.Scene();
@@ -738,7 +765,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
         // The sky image goes through a canvas: WebGL ignores flipY for an
         // ImageBitmap but applies it to a canvas, and the equirect lookup
         // wants the image flipped (v = 1 at the top row) like any three
-        // texture (tests/e2e/sky-texture.e2e.ts pins it in Play).
+        // texture.
         let image: unknown = t.image;
         const src = image as { width?: number; height?: number };
         if (typeof document !== 'undefined' && src.width !== undefined && src.height !== undefined && typeof HTMLCanvasElement !== 'undefined' && !(image instanceof HTMLCanvasElement)) {
@@ -776,7 +803,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
     const params = bake.mode === 'procedural' ? procParams(sky) : undefined;
     if (params !== undefined) setSkyUniforms(bake.mesh, params);
     envMap = pmrem.fromScene(bake.scene, 0, 0.1, bake.mode === 'procedural' ? 10000 : 100, envMap !== null ? { renderTarget: envMap } : {});
-    scene.environment = envMap.texture;
+    scene.environment = countEnvironmentBake(envMap.texture);
     skyInputs(sky, bakedInputs, params);
   };
   /** Re-bake the image-based lighting from the sky as it is now (a blend moved it past the threshold). */
@@ -834,8 +861,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       material.transparent = true;
       material.opacity = 0;
       rec.material = material;
-      rec.mesh = new THREE.Mesh(new THREE.SphereGeometry(4000, 32, 16), material);
-      rec.mesh.frustumCulled = false;
+      rec.mesh = gradientDome(material);
       scene.add(rec.mesh);
     };
     if (sky.mode === 'gradient') {
@@ -973,7 +999,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
   };
 
   // ---- post ----------------------------------------------------------------------
-  const wanted = (): { bloom: boolean; ssao: boolean; dof: boolean; fogVolumes: boolean; grading: boolean; aa: 'none' | 'fxaa' | 'smaa' | 'taau'; contact: boolean; reflections: 'medium' | 'high' | null; traced: boolean; meter: boolean } => {
+  const wanted = (): PostWanted => {
     const p = postNow();
     const g = p?.grading;
     return {
@@ -982,7 +1008,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       dof: p?.dof?.enabled === true,
       fogVolumes: volumes.length > 0,
       grading: (g !== undefined && (g.brightness !== undefined || g.contrast !== undefined || g.saturation !== undefined || g.tint !== undefined || g.lut !== undefined || g.lift !== undefined || g.gamma !== undefined || g.gain !== undefined)) || p?.vignette?.enabled === true,
-      aa: drawnAntialias(p?.antialias ?? 'none', env?.post?.antialias, renderer, render.temporal),
+      aa: drawnAntialias(p?.antialias ?? 'none', env?.post?.antialias, renderer, render, level()),
       // Not a post effect of its own: drawn with the look's post effects (it needs the scene pass's depth).
       contact: !contactShadowsOff() && levelLighting(level()).contactShadows,
       // As contact shadows: drawn with the look's post effects. WebGL 2 keeps the environment and probes.
@@ -993,7 +1019,6 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
     };
   };
 
-  const anyPost = (w: ReturnType<typeof wanted>): boolean => w.bloom || w.ssao || w.dof || w.fogVolumes || w.grading || w.aa !== 'none';
 
   // ---- The post stack (a RenderPipeline) ----------------------------------
   const disposePipeline = (): void => {
@@ -1015,11 +1040,11 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
     // as the archived WebGL renderer drew it at exposure 1; WebGPURenderer tone maps the whole frame, so the
     // background is laid under the picture (and metered so, `meterSource`): a colour as a uniform (at any render
     // scale, so Play under a render scale or dynamic resolution shows the sky the Scene view does), an image in
-    // its own pass. Not yet an image under a render scale (no pixel test of it there): an upscaled frame draws
-    // an image background as a post stack does (tone mapped).
+    // its own pass (before a level's TAAU, no look effect). Not yet an image under a render scale (no pixel test
+    // of it there): an upscaled frame draws an image background as a post stack does (tone mapped).
     const bg = scene.background as (THREE.Color | THREE.Texture | null) & { isColor?: boolean; isTexture?: boolean };
     const bgKind = bg === null ? null : bg.isColor === true ? 'color' : bg.isTexture === true && (bg as THREE.Texture).colorSpace === THREE.SRGBColorSpace ? 'image' : null;
-    const displayBackground = !isPost && hasCurve(renderer.toneMapping) && bgKind !== null && !(bgKind === 'image' && upscaling) ? bgKind : null;
+    const displayBackground = !lookPost(w, postNow()) && hasCurve(renderer.toneMapping) && bgKind !== null && !(bgKind === 'image' && upscaling) ? bgKind : null;
     const post = postNow();
     // The numbers the passes take as uniforms (grading, vignette, bloom) are not part of
     // the key (nor the exposure, a renderer setting): a blend or an edit of them updates the built stack
@@ -1035,8 +1060,8 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
     samplesNow = renderer.samples;
     const perspective = camera instanceof THREE.PerspectiveCamera;
     // With a post effect only: a frame through the stack for another reason (render scale, culling, no MSAA) looks as without.
-    const contact = w.contact && perspective && isPost;
-    const reflections = w.reflections !== null && perspective && isPost ? w.reflections : null;
+    const contact = w.contact && perspective && lookPost(w, post);
+    const reflections = w.reflections !== null && perspective && lookPost(w, post) ? w.reflections : null;
     screenLights.keep(w.ssao && perspective, contact, reflections !== null, contact && w.ssao && render.ao !== 'off');
     if (!isPost && !noMsaa && displayBackground === null && !upscaling && scenePasses === null && !w.meter) return;
     const g = post?.grading;

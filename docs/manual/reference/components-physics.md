@@ -12,9 +12,7 @@ A solid shape the player stands on and bumps into (a box, a sphere, a capsule, a
 - Category: Physics
 - Added: from "+ Add component", starting as `{"shape":{"type":"box","hx":0.5,"hy":0.5}}`
 - On prefab objects: yes
-- Cannot share an object with [`terrain`](components-rendering-1.md#component-terrain): a terrain is its own level geometry
 - Cannot share an object with [`socketAttach`](components-object.md#component-socketAttach): a socket poses the object every step; a physics body is posed by physics
-- Cannot share an object with [`blockLayer`](components-rendering-1.md#component-blockLayer): a block layer is its own level geometry
 - Cannot share an object with [`controller`](#component-controller): the player controller has its own capsule
 - Cannot share an object with [`playerSpawn`](components-gameplay.md#component-playerSpawn): a player spawn is a marker
 - Cannot share an object with [`instances`](components-rendering-1.md#component-instances): an instance set is scenery without its own body
@@ -91,9 +89,7 @@ Makes this object the player: it runs, jumps and collides with a capsule.
 - Category: Physics
 - Added: from "+ Add component", starting as `{}`
 - On prefab objects: yes
-- Cannot share an object with [`terrain`](components-rendering-1.md#component-terrain): a terrain is its own level geometry
 - Cannot share an object with [`socketAttach`](components-object.md#component-socketAttach): a socket poses the object every step; the player is moved by its controller
-- Cannot share an object with [`blockLayer`](components-rendering-1.md#component-blockLayer): a block layer is its own level geometry
 - Cannot share an object with [`collider`](#component-collider): the player controller has its own capsule
 - Cannot share an object with [`mover`](components-gameplay.md#component-mover): the player moves by input, not along waypoints
 - Cannot share an object with [`playerSpawn`](components-gameplay.md#component-playerSpawn): the spawn marks where the player starts

@@ -43,7 +43,7 @@ import { PROBE_VALIDITY_THRESHOLD, ROOM_PROBE_INSET, placeProbeGrids, type Probe
 
 import { EMPTY_BRICK_MAP, PROBE_BRICK_SIDE, PROBE_PLACED_DROPPED, PROBE_PLACED_MOVED, PLACE_STEP_ITEMS, brickMapAt, buildBrickMap, isSteps, levelSpacing, placeProbeBricksSteps, runSteps, type BrickMap, type PlacedBricks, type ProbeMarks, type ProbeSolid, type Steps } from './probe-bricks';
 import { PROBE_WEIGHT_FILLED, PROBE_WEIGHT_MOVED, PROBE_WEIGHT_VALID } from './probe-weights';
-import { NO_ROOM, roomHoldsCpu, type SurfaceRooms } from './surface-rooms';
+import { NO_ROOM, roomHoldsCpu } from './surface-room-words';
 
 /** The golden angle (radians): the turn between neighbours of a Fibonacci sphere, the probes' ray and sky directions (its WGSL takes it as a generated constant). */
 export const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
@@ -430,8 +430,8 @@ export class LiveProbes implements ProbeLookup {
    * A probe at a place it held before keeps its light and its stale state.
    * True when they were placed again.
    */
-  place(placement: ProbePlacement | null, rooms: SurfaceRooms | null): boolean {
-    return runSteps(this.placeSteps(placement, rooms));
+  place(placement: ProbePlacement | null): boolean {
+    return runSteps(this.placeSteps(placement));
   }
 
   /**
@@ -439,8 +439,9 @@ export class LiveProbes implements ProbeLookup {
    * until the last step puts the new ones in at once, carrying the light the
    * kept ones hold by then.
    */
-  *placeSteps(placement: ProbePlacement | null, rooms: SurfaceRooms | null): Steps<boolean> {
-    const roomBoxes = rooms === null ? [] : rooms.rooms.graph.rooms.map((r) => ({ min: [r.box[0] + ROOM_PROBE_INSET, r.floor + ROOM_PROBE_INSET, r.box[1] + ROOM_PROBE_INSET], max: [r.box[2] - ROOM_PROBE_INSET, r.top - ROOM_PROBE_INSET, r.box[3] - ROOM_PROBE_INSET] }));
+  *placeSteps(placement: ProbePlacement | null): Steps<boolean> {
+    // The passes are fed no rooms (surface-room-words.ts): no room has a grid of its own.
+    const roomBoxes: { min: number[]; max: number[] }[] = [];
     const key = JSON.stringify([placement?.key ?? null, roomBoxes]);
     if (key === this.placedFor) return false;
     let busy = 0;
@@ -518,10 +519,8 @@ export class LiveProbes implements ProbeLookup {
       next.keys[i] = key;
       for (let a = 0; a < 3; a += 1) next.positions[i * 3 + a] = origin[a]! + PROBE_ORIGIN_NUDGE[a]!;
       next.reach[i] = PROBE_RAY_SPACINGS * levelSpacing(this.spacing, level);
-      next.rooms[i] = room !== NO_ROOM ? room : (rooms?.roomAt([point[0]!, point[1]!, point[2]!]) ?? NO_ROOM);
-      // A brick's probe moved out of geometry into a room counts as standing in it.
-      const movedIn = room === NO_ROOM && moved && rooms !== null && rooms.roomAt([origin[0]!, origin[1]!, origin[2]!]) !== NO_ROOM;
-      if (excluded || movedIn || (room === NO_ROOM && next.rooms[i] !== NO_ROOM)) {
+      next.rooms[i] = room;
+      if (excluded) {
         next.excluded[i] = 1;
         return;
       }

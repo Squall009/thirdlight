@@ -77,7 +77,7 @@ The Shared script function node catalogue: port types, then each category's node
 - [Health of](graph-behavior-3.md#node-behavior--api-health-get) (`api.health.get`, as in `behavior`): The object's health now, or null when it has no Health component. An empty entity means this object.
 - [Damage](graph-behavior-3.md#node-behavior--api-health-damage) (`api.health.damage`, as in `behavior`): Take `amount` (> 0) from the object's health, not below 0 (a `damaged` event, and `died` when it reaches 0). `source` names what did it (an object id or any text). False without health, when it is already at 0, or for a bad amount. An empty entity means this object.
 - [Heal](graph-behavior-3.md#node-behavior--api-health-heal) (`api.health.heal`, as in `behavior`): Give `amount` (> 0) back, not above its maximum (a `healed` event). False without health, at its maximum, or for a bad amount. An empty entity means this object.
-- [Health events](graph-behavior-4.md#node-behavior--api-health-events) (`api.health.events`, as in `behavior`): Every object's health events of the previous step (damaged, healed, died), in the order they happened.
+- [Health events](graph-behavior-3.md#node-behavior--api-health-events) (`api.health.events`, as in `behavior`): Every object's health events of the previous step (damaged, healed, died), in the order they happened.
 
 <a id="graph-behavior-library--patrol"></a>
 ## Patrol
@@ -159,75 +159,34 @@ The Shared script function node catalogue: port types, then each category's node
 - [Remove saved value](graph-behavior-4.md#node-behavior--api-save-remove) (`api.save.remove`, as in `behavior`): Forget the value under `key`.
 - [Saved keys](graph-behavior-4.md#node-behavior--api-save-keys) (`api.save.keys`, as in `behavior`): The keys of the kept values.
 
-<a id="graph-behavior-library--grid"></a>
-## Grid
-
-- [Block layers](graph-behavior-4.md#node-behavior--api-grid-layers) (`api.grid.layers`, as in `behavior`): The block layers of the loaded scenes (their entity ids, in load order).
-- [Get cell](graph-behavior-4.md#node-behavior--api-grid-get) (`api.grid.get`, as in `behavior`): The cell at [x, y, z] of a layer, or null when it is empty (or no such layer).
-- [Set cell](graph-behavior-4.md#node-behavior--api-grid-set) (`api.grid.set`, as in `behavior`): Write a cell: a block and/or metadata overrides. False when refused.
-- [Clear cell](graph-behavior-4.md#node-behavior--api-grid-clear) (`api.grid.clear`, as in `behavior`): Empty a cell (its block and metadata). False when refused or already empty.
-- [Column top](graph-behavior-4.md#node-behavior--api-grid-column-top) (`api.grid.columnTop`, as in `behavior`): The highest cell of a column holding a block (its y), or null.
-- [Surface below](graph-behavior-4.md#node-behavior--api-grid-surface) (`api.grid.surface`, as in `behavior`): The ground straight down from a world position: the top of the layer's blocks at or below it (sloped tops, ramps and half blocks included; inside the blocks: the top of the blocks there), with its height, normal, slope and whether it is walkable; null when the column holds no block.
-- [Column surface](graph-behavior-4.md#node-behavior--api-grid-column-surface) (`api.grid.columnSurface`, as in `behavior`): The top surface of a column at its centre (cell x, z): the highest block's top, its height, normal, slope and whether it is walkable; null when the column holds no block.
-- [World to cell](graph-behavior-5.md#node-behavior--api-grid-world-to-cell) (`api.grid.worldToCell`, as in `behavior`): The cell holding a world position (it may lie outside the layer's bounds), or null for no such layer.
-- [Cell to world](graph-behavior-5.md#node-behavior--api-grid-cell-to-world) (`api.grid.cellToWorld`, as in `behavior`): The world position of a cell's centre, or null for no such layer.
-- [Cell metadata](graph-behavior-5.md#node-behavior--api-grid-meta) (`api.grid.meta`, as in `behavior`): One effective metadata value of a cell (defaults included), or null for an unknown field or layer.
-- [Set cell metadata](graph-behavior-5.md#node-behavior--api-grid-set-meta) (`api.grid.setMeta`, as in `behavior`): Set one metadata value of a cell (null removes the override; an empty cell becomes a metadata-only cell). False when refused.
-- [Pick cell](graph-behavior-5.md#node-behavior--api-grid-pick) (`api.grid.pick`, as in `behavior`): The first block cell a ray enters (every layer, or one), with the face it entered through; null when none within maxDistance (default 100 m).
-- [Neighbour cells](graph-behavior-5.md#node-behavior--api-grid-neighbours) (`api.grid.neighbours`, as in `behavior`): The cells next to [x, y, z] inside the layer's bounds: the 6 face neighbours, or all 26 with diagonal.
-- [Walk neighbours](graph-behavior-5.md#node-behavior--api-grid-walk-neighbours) (`api.grid.walkNeighbours`, as in `behavior`): The places one step away from the place a cell names (the top it is, or the top a walker in that cell stands on): to the four neighbouring columns (eight with diagonal), within the step, drop and headroom limits, not across a wall or closed door; each with its cost (metres, times any cost field).
-- [Walk path](graph-behavior-5.md#node-behavior--api-grid-path) (`api.grid.path`, as in `behavior`): The cheapest walk between the places two cells name ([x, y, z] each), start and end included, each with the cost so far; null when there is none (or the search passes 65,536 places: `pathOutcome` tells which).
-- [Walk path outcome](graph-behavior-5.md#node-behavior--api-grid-path-outcome) (`api.grid.pathOutcome`, as in `behavior`): Why the last `path` call answered as it did: "found"; "none" (no walk joins the two places); "limit" (the search passed 65,536 places first: a path may still exist, e.g. ask for a nearer cell); "invalid" (a layer, cell or option that does not fit, or no place at a cell). Null before the first call.
-- [Walk reach](graph-behavior-5.md#node-behavior--api-grid-reachable) (`api.grid.reachable`, as in `behavior`): The places reachable from the place a cell names within a cost (metres, times any cost field), cheapest first, the start included (at most 65,536).
-- [Regions](graph-behavior-5.md#node-behavior--api-grid-regions) (`api.grid.regions`, as in `behavior`): The region ids of a layer (each room drawn on it is one too: its outline's id, and "-s1", "-s2"… for its upper storeys).
-- [Region cells](graph-behavior-5.md#node-behavior--api-grid-region) (`api.grid.region`, as in `behavior`): The cells of a named region (at most 65,536), or null when the layer has no such region.
-- [In region](graph-behavior-5.md#node-behavior--api-grid-in-region) (`api.grid.inRegion`, as in `behavior`): Whether a cell lies in a named region.
-- [Set cut-away](graph-behavior-5.md#node-behavior--api-grid-set-cutaway) (`api.grid.setCutaway`, as in `behavior`): Force a cut-away zone of a layer hidden (true) or shown (false) whatever the subject does, or give it back to the subject (null). A zone is a region the layer's cutaway lists, or "#<row>" for one of its height planes. Drawing only (it fades like any cut-away). False when refused (an unknown layer or zone).
-- [Set cut-away subject](graph-behavior-5.md#node-behavior--api-grid-set-cutaway-subject) (`api.grid.setCutawaySubject`, as in `behavior`): The object whose position decides the layers' cut-aways (what is cut while it stands under or inside it), or null for the camera's target (the default). False when the id is not a string.
-- [Set cut-away point](graph-behavior-5.md#node-behavior--api-grid-set-cutaway-point) (`api.grid.setCutawayPoint`, as in `behavior`): A world point [x, y, z] that decides the layers' cut-aways in place of an object. False when it is not three finite numbers.
-- [Set kit](graph-behavior-5.md#node-behavior--api-grid-set-kit) (`api.grid.setKit`, as in `behavior`): Show a kit over a layer (no region) or one of its regions: its block types are drawn, collide and spawn as each type's swap under the kit, without changing the cells (a dungeon burnt in place). Null shows no kit there (the authored one included); the layer re-meshes in the background, the old look drawn until the new is ready. False when refused (an unknown layer, kit or region). Saved with the gr
-- [Kit](graph-behavior-5.md#node-behavior--api-grid-kit) (`api.grid.kit`, as in `behavior`): The kit a layer (no region) or one of its regions shows now (null: none).
-- [Set architecture preset](graph-behavior-5.md#node-behavior--api-grid-set-architecture-preset) (`api.grid.setArchitecturePreset`, as in `behavior`): Restyle generated architecture: every outline styled by preset `from` is made by preset `to` instead (its style, values and trim sheet), in every loaded and later loaded scene, without touching the outlines; null puts `from` back. The page makes the changed chunks in the background, the old ones drawn until the new are in, and the colliders follow. False when refused (not preset ids, `to` not a pr
-- [Architecture preset](graph-behavior-5.md#node-behavior--api-grid-architecture-preset) (`api.grid.architecturePreset`, as in `behavior`): The preset shown in place of `from` now (null: `from` itself).
-- [Door link near](graph-behavior-5.md#node-behavior--api-grid-door-link) (`api.grid.doorLink`, as in `behavior`): The linked door nearest a world point within `reach` metres (absent: 2) on the ground, or null.
-- [Get edge](graph-behavior-5.md#node-behavior--api-grid-edge) (`api.grid.edge`, as in `behavior`): The edge piece on a side of a cell (a wall, door or fence between it and its neighbour), or null when none stands there.
-- [Edge blocked](graph-behavior-5.md#node-behavior--api-grid-blocked) (`api.grid.blocked`, as in `behavior`): Whether an edge piece blocks moving from a cell across one of its sides (a wall or a closed door does; an open door, a non-blocking piece or no piece does not). Where no piece stands, a room's wall drawn on the layer blocks (its doorways and windows do not).
-- [Set edge](graph-behavior-5.md#node-behavior--api-grid-set-edge) (`api.grid.setEdge`, as in `behavior`): Put an edge piece on a side of a cell. False when refused (not an edge block type, outside the bounds, a rotation other than 0 or 180).
-- [Clear edge](graph-behavior-5.md#node-behavior--api-grid-clear-edge) (`api.grid.clearEdge`, as in `behavior`): Remove the edge piece on a side of a cell. False when refused or none stands there.
-- [Open edge](graph-behavior-5.md#node-behavior--api-grid-set-edge-open) (`api.grid.setEdgeOpen`, as in `behavior`): Open or close the edge piece on a side of a cell (a door): open, it blocks no passage and has no collider. False when none stands there or it already is.
-- [Edge object](graph-behavior-5.md#node-behavior--api-grid-edge-entity) (`api.grid.edgeEntity`, as in `behavior`): The id of the object a live edge piece spawns (its prefab's root), or null when the edge shows no live piece.
-- [Cell object](graph-behavior-5.md#node-behavior--api-grid-entity) (`api.grid.entity`, as in `behavior`): The id of the object a live block's cell spawns (its prefab's root; a cell a larger block covers names the block's), or null when the cell shows no live block. The id is the cell's from the write on; the object is in the game from the end of the step that wrote the cell.
-- [Object cell](graph-behavior-5.md#node-behavior--api-grid-cell-of) (`api.grid.cellOf`, as in `behavior`): The cell a live block's object belongs to (its root or any of its children; the block's anchor cell; for a live edge piece the cell whose side it stands on, with that side), or null for any other object. An empty entity means this object.
-
-<a id="graph-behavior-library--scatter"></a>
-## Scatter
-
-- [Scatter copies near](graph-behavior-5.md#node-behavior--api-scatter-near) (`api.scatter.near`, as in `behavior`): The copies standing within `radius` metres of a world position (measured across the ground, x and z), nearest first: of one rule or object only, hidden ones too (`hidden: true`), at most `limit` (default 64, at most 1,024).
-- [Scatter copy](graph-behavior-5.md#node-behavior--api-scatter-get) (`api.scatter.get`, as in `behavior`): The copy at an address (hidden ones too), or null when there is none or it was removed.
-- [Hide scatter copy](graph-behavior-5.md#node-behavior--api-scatter-hide) (`api.scatter.hide`, as in `behavior`): Hide a copy: it is not drawn and does not collide until shown again. False when there is no such copy or it is hidden already.
-- [Show scatter copy](graph-behavior-5.md#node-behavior--api-scatter-show) (`api.scatter.show`, as in `behavior`): Show a hidden copy again. False when it is not hidden.
-- [Remove scatter copy](graph-behavior-5.md#node-behavior--api-scatter-remove) (`api.scatter.remove`, as in `behavior`): Remove a copy for the rest of the run (not drawn, no collider). False when there is no such copy (or it is gone already).
-
 <a id="graph-behavior-library--splines"></a>
 ## Splines
 
-- [Spline length](graph-behavior-5.md#node-behavior--api-splines-length) (`api.splines.length`, as in `behavior`): Metres along an object's spline (null when the object carries none or is not loaded). An empty entity means this object.
-- [Spline point at](graph-behavior-5.md#node-behavior--api-splines-at) (`api.splines.at`, as in `behavior`): The place and cross-section `distance` metres along an object's spline (clamped to its ends; a closed one wraps), or null without one. An empty entity means this object.
-- [Nearest on spline](graph-behavior-5.md#node-behavior--api-splines-nearest) (`api.splines.nearest`, as in `behavior`): The nearest place on an object's spline to a world position (`level`: measured across the ground, x and z only), or null without one. An empty entity means this object.
+- [Spline length](graph-behavior-4.md#node-behavior--api-splines-length) (`api.splines.length`, as in `behavior`): Metres along an object's spline (null when the object carries none or is not loaded). An empty entity means this object.
+- [Spline point at](graph-behavior-4.md#node-behavior--api-splines-at) (`api.splines.at`, as in `behavior`): The place and cross-section `distance` metres along an object's spline (clamped to its ends; a closed one wraps), or null without one. An empty entity means this object.
+- [Nearest on spline](graph-behavior-4.md#node-behavior--api-splines-nearest) (`api.splines.nearest`, as in `behavior`): The nearest place on an object's spline to a world position (`level`: measured across the ground, x and z only), or null without one. An empty entity means this object.
 
-<a id="graph-behavior-library--surface"></a>
-## Surface
+<a id="graph-behavior-library--voxels"></a>
+## Voxels
 
-- [Surface at](graph-behavior-5.md#node-behavior--api-surface-at) (`api.surface.at`, as in `behavior`): The ground at or below a world position (a point inside blocks gives their top), or null where no block layer or loaded terrain tile has ground (a hole, off the level).
-- [Top surface](graph-behavior-5.md#node-behavior--api-surface-top) (`api.surface.top`, as in `behavior`): The highest ground at world x, z, or null where there is none.
+- [Worlds](graph-behavior-4.md#node-behavior--api-voxels-worlds) (`api.voxels.worlds`, as in `behavior`): The loaded worlds' names, in load order.
+- [Voxels changes](graph-behavior-4.md#node-behavior--api-voxels-changes) (`api.voxels.changes`, as in `behavior`): The changes swapped in since the previous step, every world's, in swap order.
+- [Voxels waits](graph-behavior-4.md#node-behavior--api-voxels-waits) (`api.voxels.waits`, as in `behavior`): The `whenResident` waits answered at this step's start.
+- [Voxels saves](graph-behavior-4.md#node-behavior--api-voxels-saves) (`api.voxels.saves`, as in `behavior`): The saves (`save()`) answered at this step's start.
+- [Voxels paths](graph-behavior-4.md#node-behavior--api-voxels-paths) (`api.voxels.paths`, as in `behavior`): The paths (`findPath`) answered at this step's start, in the order asked.
+- [Voxels reaches](graph-behavior-4.md#node-behavior--api-voxels-reaches) (`api.voxels.reaches`, as in `behavior`): The reaches (`reach`) answered at this step's start, in the order asked.
+- [Voxels mismatches](graph-behavior-4.md#node-behavior--api-voxels-mismatches) (`api.voxels.mismatches`, as in `behavior`): The restored chunks found made on other world files than now, since the previous step, and whether the save was kept there.
+- [Voxel at](graph-behavior-4.md#node-behavior--api-voxels-get) (`api.voxels.get`, as in `behavior`): The voxel at a world position, or null where the world is not loaded there (never air for that). Inside a structure: its voxel where its cell is not air, else the world's own.
+- [Light coverage at](graph-behavior-4.md#node-behavior--api-voxels-coverage-at) (`api.voxels.coverageAt`, as in `behavior`): How much of the light a cell at a world position blocks, 0 (open) to 1 (solid): the world's own voxels joined with the props marked `affectsLighting` standing in it (never part of the voxels, never saved). In a structure's cell that is not air, the structure's own coverage. Null where the world is not loaded there, or the cell's piece is not built yet.
+- [Save voxel changes](graph-behavior-4.md#node-behavior--api-voxels-save) (`api.voxels.save`, as in `behavior`): Make a save of the game's changes to the world (its structures' too): returns the save's id, answered in `ctx.voxels.saves` at a later step with the save's bytes (and the same as text for a save document).
 
 <a id="graph-behavior-library--camera"></a>
 ## Camera
 
-- [Activate camera](graph-behavior-5.md#node-behavior--api-camera-activate) (`api.camera.activate`, as in `behavior`): Enable a virtual camera and bring it in front of the cameras of its priority (it goes live unless a higher priority is enabled). `false` when there is no such camera.
-- [Deactivate camera](graph-behavior-5.md#node-behavior--api-camera-deactivate) (`api.camera.deactivate`, as in `behavior`): Disable a virtual camera (the view blends to the next one, or to the default pose when none is left).
-- [Set camera priority](graph-behavior-5.md#node-behavior--api-camera-set-priority) (`api.camera.setPriority`, as in `behavior`): Set a camera's priority (−1000–1000; the enabled camera with the highest is live).
-- [Set camera target](graph-behavior-5.md#node-behavior--api-camera-set-target) (`api.camera.setTarget`, as in `behavior`): Point a camera at another target entity ('' for none). An empty entity means this object.
+- [Activate camera](graph-behavior-4.md#node-behavior--api-camera-activate) (`api.camera.activate`, as in `behavior`): Enable a virtual camera and bring it in front of the cameras of its priority (it goes live unless a higher priority is enabled). `false` when there is no such camera.
+- [Deactivate camera](graph-behavior-4.md#node-behavior--api-camera-deactivate) (`api.camera.deactivate`, as in `behavior`): Disable a virtual camera (the view blends to the next one, or to the default pose when none is left).
+- [Set camera priority](graph-behavior-4.md#node-behavior--api-camera-set-priority) (`api.camera.setPriority`, as in `behavior`): Set a camera's priority (−1000–1000; the enabled camera with the highest is live).
+- [Set camera target](graph-behavior-4.md#node-behavior--api-camera-set-target) (`api.camera.setTarget`, as in `behavior`): Point a camera at another target entity ('' for none). An empty entity means this object.
 - [Set camera rig](graph-behavior-5.md#node-behavior--api-camera-set) (`api.camera.set`, as in `behavior`): Set a camera's rig values (each optional): distance, yaw, pitch (kept within its pitch limits), progress and railSpeed of a rail camera, field of view, letterbox, the orbit point, the target offset.
 - [Turn camera](graph-behavior-5.md#node-behavior--api-camera-turn) (`api.camera.turn`, as in `behavior`): Turn a camera by whole steps (an orbit-a-point camera: its turn step; positive turns left).
 - [Shake camera](graph-behavior-5.md#node-behavior--api-camera-shake) (`api.camera.shake`, as in `behavior`): Shake the view: up to `amplitude` metres (and `rotation` degrees), `frequency` times a second (default 8), fading out over `seconds`. Seeded: the same run shakes the same way (`seed` picks another pattern).
@@ -253,4 +212,47 @@ The Shared script function node catalogue: port types, then each category's node
 - [Material parameter](graph-behavior-5.md#node-behavior--api-materials-get) (`api.materials.get`, as in `behavior`): A parameter's value on an object now: what a script set, else the object's authored override, else the material's default (null: no such parameter, or a data parameter). An empty entity means this object.
 - [Reset material parameter](graph-behavior-5.md#node-behavior--api-materials-reset) (`api.materials.reset`, as in `behavior`): Put a parameter (or, without one, every parameter scripts set) of an object back to its authored value; a data parameter back to its starting cells. An empty entity means this object.
 - [Write material data](graph-behavior-5.md#node-behavior--api-materials-set-data) (`api.materials.setData`, as in `behavior`): Write a rectangle of cells of a data parameter: x, y, width, height in cells (cell [0, 0] sits at UV (0, 0)); bytes = RGBA 0–255 per cell, row by row from y (width × height × 4 numbers). False when refused (outside the grid, wrong length). An empty entity means this object.
-- [Material data cell](graph-behavior-6.md#node-behavior--api-materials-get-data) (`api.materials.getData`, as in `behavior`): One cell of a data parameter on an object as [r, g, b, a] (0–255), or null (no such parameter or cell). An empty entity means this object.
+- [Material data cell](graph-behavior-5.md#node-behavior--api-materials-get-data) (`api.materials.getData`, as in `behavior`): One cell of a data parameter on an object as [r, g, b, a] (0–255), or null (no such parameter or cell). An empty entity means this object.
+
+<a id="graph-behavior-library--saves"></a>
+## Saves
+
+- [Save version](graph-behavior-5.md#node-behavior--api-saves-version) (`api.saves.version`, as in `behavior`): The save document's schema version (0: the project declares no save schema).
+- [Save slot count](graph-behavior-5.md#node-behavior--api-saves-slot-count) (`api.saves.slotCount`, as in `behavior`): How many slots the game offers.
+- [Write save document](graph-behavior-5.md#node-behavior--api-saves-write) (`api.saves.write`, as in `behavior`): Replace the project's save document (any JSON value); false when it is not JSON or larger than 1 MiB.
+- [Save document](graph-behavior-5.md#node-behavior--api-saves-read) (`api.saves.read`, as in `behavior`): The project's save document (a copy; null before one is written or loaded).
+- [Save to slot](graph-behavior-5.md#node-behavior--api-saves-save) (`api.saves.save`, as in `behavior`): Save to a slot at the end of this step (the document and the engine sections of the schema); the outcome arrives in `results()`. `meta.meta`: the game's own fields for the slot card (names → texts; the record at most 4 KiB as JSON). False for a slot the game does not have or a meta that does not fit.
+- [Load slot](graph-behavior-5.md#node-behavior--api-saves-load) (`api.saves.load`, as in `behavior`): Load a slot: when storage answers, the document is migrated and restored at the end of that step (the outcome in `results()`).
+- [Delete slot](graph-behavior-5.md#node-behavior--api-saves-delete) (`api.saves.delete`, as in `behavior`): Delete a slot (the outcome in `results()`).
+- [Save slots](graph-behavior-5.md#node-behavior--api-saves-slots) (`api.saves.slots`, as in `behavior`): The used slots with what they show (title, chapter, location, play time, when, picture, the game's own `meta` fields).
+- [Save slots ready](graph-behavior-5.md#node-behavior--api-saves-ready) (`api.saves.ready`, as in `behavior`): Whether the slot list has arrived from storage (it is empty before).
+- [Save results](graph-behavior-5.md#node-behavior--api-saves-results) (`api.saves.results`, as in `behavior`): The outcomes that arrived this step (saves, loads and deletes).
+- [Save storage](graph-behavior-5.md#node-behavior--api-saves-storage) (`api.saves.storage`, as in `behavior`): The player's storage: whether the browser keeps the game's saves under disk pressure (`persisted`, asked for at the first save) and the site's `usage` and `quota` in bytes; null where the browser does not say.
+- [Play time](graph-behavior-5.md#node-behavior--api-saves-play-seconds) (`api.saves.playSeconds`, as in `behavior`): Play time in seconds (restored with a loaded save).
+- [Setting](graph-behavior-5.md#node-behavior--api-saves-setting) (`api.saves.setting`, as in `behavior`): A value of the project settings document (its default until the player changes it).
+- [Settings document](graph-behavior-5.md#node-behavior--api-saves-settings) (`api.saves.settings`, as in `behavior`): The whole project settings document (a copy).
+- [Set setting](graph-behavior-5.md#node-behavior--api-saves-set-setting) (`api.saves.setSetting`, as in `behavior`): Change a value of the project settings document (kept in the player's browser; an engine setting it drives — volume, quality — applies at once). False when the key is unknown or the value does not fit.
+
+<a id="graph-behavior-library--assets"></a>
+## Assets
+
+- [Load assets](graph-behavior-5.md#node-behavior--api-assets-load) (`api.assets.load`, as in `behavior`): Start loading the asset or resource with this id or address, or every one with this label. Returns the handle (0 when the key is not an id, an address or a label). The state is 'loading' until the assets are ready, a later step.
+- [Release assets](graph-behavior-5.md#node-behavior--api-assets-release) (`api.assets.release`, as in `behavior`): Let go of what a handle loaded (a handle still loading is let go once it arrives). False for an unknown or released handle.
+- [Assets state](graph-behavior-5.md#node-behavior--api-assets-state) (`api.assets.state`, as in `behavior`): A handle's state: 'loading', 'ready', 'failed', or null for an unknown or released handle.
+- [Assets ready](graph-behavior-5.md#node-behavior--api-assets-ready) (`api.assets.ready`, as in `behavior`): True once a handle's assets are loaded.
+- [Assets error](graph-behavior-5.md#node-behavior--api-assets-error) (`api.assets.error`, as in `behavior`): Why a failed handle failed ('' otherwise).
+
+<a id="graph-behavior-library--ui"></a>
+## UI
+
+- [Set UI value](graph-behavior-5.md#node-behavior--api-ui-set) (`api.ui.set`, as in `behavior`): Publish a value at a view-model path ("hud.hp", "party.0.name"): a number, text (≤ 1024), true/false, null, a list (≤ 256) or an object (≤ 64 keys). `false` for a bad path or value, or past the view model's 64 KiB.
+- [UI value](graph-behavior-5.md#node-behavior--api-ui-get) (`api.ui.get`, as in `behavior`): The published value at a path (null when there is none).
+- [Clear UI value](graph-behavior-5.md#node-behavior--api-ui-clear) (`api.ui.clear`, as in `behavior`): Remove a path from the view model (`false` when it was not there).
+- [Show UI](graph-behavior-5.md#node-behavior--api-ui-show) (`api.ui.show`, as in `behavior`): Show a UI document (on top of its layer; `layer` and `modal` override the document's). `false` when there is no such document.
+- [Hide UI](graph-behavior-5.md#node-behavior--api-ui-hide) (`api.ui.hide`, as in `behavior`): Hide a shown UI document (`false` when it was not shown).
+- [UI shown](graph-behavior-5.md#node-behavior--api-ui-is-shown) (`api.ui.isShown`, as in `behavior`): The document is shown.
+- [Play UI tween](graph-behavior-5.md#node-behavior--api-ui-play) (`api.ui.play`, as in `behavior`): Play a tween of a document (on a widget, or the whole document). Presentation only.
+- [Focus UI widget](graph-behavior-5.md#node-behavior--api-ui-focus) (`api.ui.focus`, as in `behavior`): Move the keyboard/gamepad focus to a widget of a shown document; `index` names the list item the widget is in (absent: the first such widget). `false` for an unknown document, a bad widget id or index.
+- [UI view](graph-behavior-5.md#node-behavior--api-ui-view) (`api.ui.view`, as in `behavior`): The view the UI is drawn over: its size in CSS px, its aspect (width / height) and the device pixels per CSS px. Read from the page each frame (not simulation state: a replay in another window reads that window's); 1280 × 720 at 1 until the page reported it.
+- [UI events](graph-behavior-5.md#node-behavior--api-ui-events) (`api.ui.events`, as in `behavior`): The UI events of this step (clicks, submits, focus changes, shows and hides), in order.
+- [UI event](graph-behavior-5.md#node-behavior--api-ui-event) (`api.ui.event`, as in `behavior`): The first UI event of this step with this name (a button's or an input's event), or null.

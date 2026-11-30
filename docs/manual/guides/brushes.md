@@ -2,8 +2,7 @@
 
 **Goal:** know what every brush setting does and the keys that change it.
 Every brush uses the same settings, the same cursor and the same keys —
-the [terrain editor](terrain.md), the [block editor](block-editor.md)'s
-Shape, Paint and Scatter, the [vertex paint editor](vertex-paint.md) and the
+the [world editor](../features/voxel/world-editor.md), the [vertex paint editor](vertex-paint.md) and the
 [instance brush](instance-sets.md) in the Inspector — so what you learn in
 one works in the next. The editors themselves are compared in
 [Level editors](level-editors.md).
@@ -79,5 +78,4 @@ The settings are arguments of the edit commands, so a build script or an
 agent paints the same strokes: `radius` (half the size), `strength`,
 `opacity`, `falloff` and `hardness`, `erase`, and `mask`
 (`{scale, contrast, threshold, octaves, seed}`). See
-[`editTerrain`](../reference/ops-detail.md#op-editTerrain); vertex paint and
-block paint take the same `opacity` and `mask`.
+[`paintVertices`](../reference/ops-detail.md#op-paintVertices).

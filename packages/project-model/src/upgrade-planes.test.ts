@@ -73,7 +73,6 @@ describe('upgradeToPlanes', () => {
         'shelf-1': ['collider:box', 'collider:one-way'],
         'player-1': ['controller:arcade'],
         'check-1': ['trigger:area-depth', 'trigger:capsule-test', 'trigger:turned-area'],
-        'blocks-1': ['blockLayer:plane-cut'],
       },
     });
     // The scene validates as it is written back (the canonical form keeps the plane and the notes).
@@ -151,7 +150,6 @@ describe('upgradeToPlanes', () => {
       'hills-1': ['terrain:collides'],
       'road-1': ['spline:collides'],
       'house-1': ['architecture:collides'],
-      'rocks-1': ['blockLayer:scatter-collides'],
       'statue-1': ['collider:model-parts'],
     });
     const lines = migrated2DProblemLines(r.scenes);
@@ -180,7 +178,8 @@ describe('the Problems lines of the notes', () => {
     expect(lines[0]).toBe("2 scenes of a former 2D project (physics_dimension retired) got a default plane, the Z axis at 0 — check the scene's `defaultPlane`: scene-main, scene-2");
     expect(lines[1]).toBe('2D box colliders became 3D boxes 1 m deep: 4 objects — check `collider.shape.hz` (half the depth): floor-1 (scene-main), floor-2 (scene-main), shelf-1 (scene-main), floor-9 (scene-2)');
     expect(lines.filter((l) => l.includes('arcade'))).toEqual(['controllers took the arcade movement profile (the 2D controller\'s behaviour on the 3D controller): 1 object — check `controller.profile`: player-1 (scene-main)']);
-    expect(lines.some((l) => l.includes('`blockLayer.planeZ`'))).toBe(true);
+    // A block layer gets no note of its own: it is reported as retired, as a 3D project's is.
+    expect(lines.some((l) => l.includes('blockLayer'))).toBe(false);
     // A large project gets a short line: five names and how many more.
     const many = Array.from({ length: 40 }, (_, i) => ent(`floor-${100 + i}`, { collider: { shape: { type: 'box', hx: 1, hy: 1 } } }));
     const big = migrated2DProblemLines(upgradeToPlanes(CONTENT, [scene('scene-big', many)]).scenes);

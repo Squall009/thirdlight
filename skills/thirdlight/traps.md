@@ -6,22 +6,26 @@ the exact fields and ops are in `tl_docs`.
 ## Commands
 
 - **Whole documents and lists are replaced, not merged.** The environment
-  document you name, a terrain's rules or scatter rules on a bake, the
-  input actions, an architecture's outlines: read them first, change your
-  part, send them back whole (`guides/environment`, `guides/terrain`,
-  `guides/input`, `guides/generated-architecture`).
+  document you name, the input actions, a dressing's species: read them
+  first, change your part, send them back whole (`guides/environment`,
+  `guides/input`, `features/voxel/dressing`).
 - **A new object needs a scene** (or a parent); without one it is refused.
-- **Storing terrain rules is not baking them.** Rules take effect when
-  baked (`guides/terrain`).
 - **An input takes one wire** in material graphs and visual scripts: over
   the API, disconnect the old wire before connecting a new one.
-- **An API brush stroke lands only on block layers** unless it names a
+- **An API instance brush stroke places nothing** unless it names its
   surface (`guides/instance-sets`).
-- **An `edges` box fills its inside**: a box of walls is a room full of
-  walls. List the outline's edges for walls round a room
-  (`guides/block-layers`).
 - **Something in use cannot be deleted** (an asset, prefab, script or
   effect): the refusal lists the uses; remove them first.
+- **An edit that changes nothing is refused with `no_change`.** A script
+  that re-sends the values it read treats that answer as done.
+- **Voxel worlds are edited by stroke commands, not by files**: the world's
+  region files are the backend's; set and dig through the commands (or
+  `ctx.voxels` in a running game) (`features/voxel/index`, `features/voxel/edits`, `features/voxel/scripting`).
+- **Block layers, heightfield terrain and generated architecture are
+  retired**: a project holding them opens, Problems lists them
+  (`retired-systems`), edits of them are refused `retired_format` and
+  removing them passes. Build levels as voxel worlds; there is no
+  converter (`features/migration#retired-level-systems`).
 
 ## Scripts
 
@@ -90,7 +94,7 @@ the exact fields and ops are in `tl_docs`.
 - **A rebind listens to the real device**; test input cannot answer it.
 - **Pointer picks in 3D need 3D physics**; the 2D starter's physics is the
   2D plane. For a 3D project create from the `starter-3d` template (3D
-  physics, follow camera, Basic Kit block ground, terrain, sky) instead of
+  physics, follow camera, a small voxel ground, sky) instead of
   switching a 2D one.
 
 ## Cutscenes and characters
@@ -103,12 +107,6 @@ the exact fields and ops are in `tl_docs`.
 - **A walk can be blocked**: `walkState` says `blocked` after a second
   without getting closer; place the character or walk it round.
 - **On the 2D plane** a walk goes along x and `run` changes nothing.
-
-## 2D block levels
-
-- **Block layers collide on the 2D plane** where they cross the play plane
-  (z = 0 or the layer's `planeZ`); a block type's `oneWay` makes ledges.
-  Terrain, scatter and splines do not collide there (`guides/block-layers`).
 - **A player arriving with a later scene keeps its own controller
   settings**: give it Autostep to walk up low steps.
 
@@ -127,8 +125,6 @@ the exact fields and ops are in `tl_docs`.
   never change the game (`guides/effects`).
 - **Instance sets cast no shadow and have no colliders** unless told
   (`guides/instance-sets`).
-- **Generated architecture needs a trim sheet with every row its styles
-  name** (`guides/trim-sheets`).
 
 ## Export
 

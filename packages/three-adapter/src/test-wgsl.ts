@@ -33,6 +33,15 @@ export function wgslRenderer(): WebGPURenderer {
   return buildOnly(renderer);
 }
 
+/** The same for three's WebGL 2 backend: its builds are GLSL (read with {@link fragmentWgslOf}, which takes either). */
+export function glslRenderer(): WebGPURenderer {
+  const canvas = { style: {}, width: 1, height: 1, addEventListener() {}, removeEventListener() {}, getContext: () => null };
+  const renderer = new WebGPURenderer({ canvas: canvas as unknown as HTMLCanvasElement, forceWebGL: true });
+  // WebGL 2 compares depth in hardware (its backend's answer; it is not initialised here).
+  (renderer as unknown as { hasCompatibility: () => boolean }).hasCompatibility = () => true;
+  return buildOnly(renderer);
+}
+
 /**
  * A renderer never initialised builds programs only: it has no bindings component (null), and a build
  * shares its bind groups only through one, so it is marked absent.
@@ -46,6 +55,15 @@ export function buildOnly<T>(renderer: T): T {
 export function wgslOf(renderer: WebGPURenderer, scene: THREE.Scene, mesh: THREE.Mesh): string {
   const b = builtFor(renderer, scene, mesh);
   return `${b.vertexShader}\n${b.fragmentShader}`;
+}
+
+/** The WGSL three builds for a compute node (no GPU). */
+export function computeWgsl(node: unknown): string {
+  const renderer = wgslRenderer();
+  const b = (renderer as unknown as { backend: { createNodeBuilder(o: unknown, r: unknown): { compute: unknown; build(): void; computeShader: string } } }).backend.createNodeBuilder(null, renderer);
+  b.compute = node;
+  b.build();
+  return b.computeShader;
 }
 
 /** The fragment WGSL three builds for a mesh in a scene. */
@@ -114,8 +132,8 @@ export const SHADER_TYPE_WGSL: Readonly<Record<string, string>> = {
   standard: 'd93abf7d66659998',
   textured: 'ff58670e3f52d2da',
   blended: '578668ab956f02bf',
-  // The foliage's vertex stage reads the wind field (its map round the view and the gust pattern).
-  foliage: '9d0e23f4dc94b3bb',
+  // The foliage's vertex stage reads the wind field (its map round the view and the gust pattern) and the interaction field.
+  foliage: 'dfeaae61c0e8e621',
   kit: '839966bc7fe880c6',
   water: '4a06ad782c037ae0',
   unlit: '33bf9b28e65d15f5',

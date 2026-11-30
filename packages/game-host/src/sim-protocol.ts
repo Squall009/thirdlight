@@ -28,6 +28,8 @@ import type {
   UiOutput,
   ModeView,
 } from '@thirdlight/runtime';
+import type { PackedProfile, ResidentReading } from '@thirdlight/shared';
+import type { FarSeenWire, PoolQueues } from '@thirdlight/voxel';
 import type { ManifestBehaviorRow } from './host';
 import type { RelayEffect, RelayTestFrame } from './relay-input';
 import type { UiHitTarget } from './ui-hit';
@@ -59,13 +61,8 @@ export const STEP_PAIR_STRIDE = 2 * TRANSFORM_STRIDE;
 /** Floats per camera pose: position 3, rotation 4, fovY, near, far, letterbox. */
 export const CAMERA_POSE_FLOATS = 11;
 
-/**
- * Engine limit: the physics engine's WebAssembly memory may grow to
- * this many bytes; past it the simulation stops with `physics_memory_limit`
- * instead of growing without bound (a runaway spawn loop, a leak). 512 MiB is
- * far above any benchmark scene (the 16 000-entity one uses a few MiB).
- */
-export const PHYSICS_MEMORY_CAP_BYTES = 512 * 1024 * 1024;
+/** The physics memory cap (an entry of the memory budget table). */
+export { PHYSICS_MEMORY_CAP_BYTES } from '@thirdlight/runtime';
 
 /** Main → worker: compose the simulation. */
 export interface SimInitMessage {
@@ -90,6 +87,15 @@ export interface SimInitMessage {
   readonly startMode?: string;
   /** The stored project settings document. */
   readonly projectSettings?: Readonly<Record<string, unknown>>;
+  /**
+   * Where the play's voxel worlds are read from (the worker entry's voxel
+   * ports open them there) and, in an export, the worlds its build ships;
+   * `kits`, the build's voxel kits their derives choose pieces from (the
+   * page draws them from the same kits); absent: they stream nothing.
+   * `walkFeed`: the page's walk feed when it starts (a reader of its GPU
+   * walk from the start: the light volume in the page's query).
+   */
+  readonly voxels?: { readonly root: string; readonly worlds?: readonly import('@thirdlight/voxel').ShippedVoxelWorld[]; readonly kits?: readonly import('@thirdlight/voxel').PieceKitSource[]; readonly pieceSeed?: number; readonly qualityLevels?: readonly import('@thirdlight/runtime').QualityLevelConfig[]; readonly materials?: import('@thirdlight/runtime').VoxelMaterialSources; readonly cover?: import('@thirdlight/runtime').VoxelCoverTable; readonly fineBricks?: boolean; readonly walkFeed?: number; readonly grids?: readonly { readonly world: string; readonly places: readonly import('@thirdlight/voxel').GridPlacement[] }[]; readonly gridStamp?: import('@thirdlight/voxel').StructureStampRule | null; readonly stampedModels?: readonly string[] };
 }
 
 /** Main → worker: one frame (the page's clock and its one input sample). */
@@ -126,8 +132,8 @@ export type SimCommand =
   | { readonly op: 'assetAnswer'; readonly answer: import('@thirdlight/runtime').AssetHandleAnswer }
   // The player's save from the game shell (made in the worker now, between steps).
   | { readonly op: 'requestSave'; readonly slot: number; readonly meta?: import('@thirdlight/runtime').SaveMeta }
-  /** Terrain tiles (heights and holes) and scatter blobs decoded on the page, by digest: the worker's runtime builds their colliders between steps. */
-  | { readonly op: 'terrainTiles'; readonly tiles: readonly import('@thirdlight/runtime').TerrainSimData[] }
+  /** Splines' made data decoded on the page, by digest: the worker's runtime builds their colliders between steps. */
+  | { readonly op: 'splineData'; readonly items: readonly import('@thirdlight/runtime').SplineSimData[] }
   /** A UI event, queued in the worker's runtime for its next sampled frame. */
   | { readonly op: 'uiEvent'; readonly event: UiEventRecord }
   /** A dialogue input, queued in the worker's runtime for its next sampled frame. */
@@ -156,6 +162,18 @@ export type MainToWorker =
   /** A page frame in which the game is paused while an exercise runs. */
   | { readonly t: 'relay.idle' }
   | { readonly t: 'query'; readonly id: number; readonly query: SimQuery }
+  /** The page's GPU bytes of a voxel world's drawn chunks (`[cx, cy, cz, bytes]` repeated) and of its nodes and seams summed, for the world's budget. */
+  | { readonly t: 'voxels.drawn'; readonly world: string; readonly bytes: readonly number[]; readonly coarse: number; readonly kits: number }
+  /** A round of a voxel world's far field visibility feedback (what the far draws were seen at), for its selection. */
+  | { readonly t: 'voxels.farSeen'; readonly world: string; readonly seen: FarSeenWire }
+  /** Fine far bricks on or off for every voxel world (off: the page cannot build them, WebGL 2). */
+  | { readonly t: 'voxels.fine'; readonly on: boolean }
+  /** The page's walk feed for every voxel world (0: nothing reads the page's GPU walk; VoxelPresentation.setWalkFeed). */
+  | { readonly t: 'voxels.walk'; readonly feed: number }
+  /** Where the page's see-through subjects stand (world cells, x y z each; its number), for the rooms they are in (VoxelPresentation.setFocus). */
+  | { readonly t: 'voxels.focus'; readonly n: number; readonly cells: readonly number[] }
+  /** A voxel world changed while the play runs (the editor's feed): the world's connections read what it names (VoxelPresentation.changed). */
+  | { readonly t: 'voxels.changed'; readonly change: import('./voxel-play').PlayVoxelChange }
   | { readonly t: 'dispose' };
 
 /** The loaded scenes as the page mirrors them (entities only for a batch the page does not have yet). */
@@ -205,10 +223,8 @@ export interface FrameState {
   readonly inactive?: readonly string[];
   /** The light values scripts wrote when they changed (the whole list; [] when cleared). */
   readonly lights?: readonly (readonly [string, import('@thirdlight/runtime').LightOverride])[];
-  /** The material swaps (objects, then block types) when they changed (the whole lists). */
-  readonly swaps?: { readonly entities: readonly (readonly [string, Readonly<Record<string, string>>])[]; readonly blocks: readonly (readonly [string, Readonly<Record<string, string>>])[] };
-  /** What scripts set for the block layers' cut-aways, when it changed. */
-  readonly cutaway?: import('@thirdlight/runtime').GridCutawayState;
+  /** The objects' material swaps when they changed (the whole list). */
+  readonly swaps?: { readonly entities: readonly (readonly [string, Readonly<Record<string, string>>])[] };
   /** The look overrides when they changed (the whole list; [] when the last one was cleared). */
   readonly looks?: readonly (readonly [string, { readonly emissive?: string; readonly emissiveIntensity?: number; readonly tint?: string }])[];
   readonly poses?: readonly (readonly [string, AnimatorPose])[];
@@ -232,8 +248,6 @@ export interface FrameState {
    * last step) and the committed view (null: no virtual camera).
    */
   readonly cam?: { readonly pose: readonly number[]; readonly view: CameraViewInfo } | null;
-  /** Block-layer chunks to re-mesh (their cells now). */
-  readonly grid?: readonly import('@thirdlight/runtime').GridRenderChange[];
   /** Material parameters scripts changed (one change per object, material and parameter). */
   readonly mat?: readonly import('@thirdlight/runtime').MaterialRenderChange[];
   /** The environment preset blend, interpolated with the frame's alpha (when it changed; absent until a script used it). */
@@ -271,7 +285,11 @@ export interface FrameState {
 export type WorkerToMain =
   | { readonly t: 'ready'; readonly state: FrameState; readonly camera: { id: string; fovY: number; near: number; far: number } | null; readonly hasScenes: boolean }
   | { readonly t: 'failed'; readonly error: { readonly code: string; readonly message: string } }
-  | { readonly t: 'frame'; readonly state: FrameState }
+  /**
+   * A tick's frame, with the profiler's frames the worker closed since the last (the tick's own, its steps' and the
+   * job workers' spans; the buffer is transferred) and its voxel pools' queues.
+   */
+  | { readonly t: 'frame'; readonly state: FrameState; readonly profile?: PackedProfile; readonly queues?: PoolQueues; readonly resident?: ResidentReading }
   | { readonly t: 'scene.request'; readonly sceneId: string }
   | { readonly t: 'relay.done'; readonly from: number; readonly to: number }
   /** A relay step's UI edges or click for the page. */
@@ -280,4 +298,8 @@ export type WorkerToMain =
   | { readonly t: 'query.result'; readonly id: number; readonly result: unknown }
   | { readonly t: 'cmd.error'; readonly op: string; readonly error: { code: string; message: string } }
   | { readonly t: 'log'; readonly level: 'info' | 'warn' | 'error'; readonly message: string }
+  /** A voxel world's chunk draws of one streamer task (its buffers transferred): the page replaces them at once. */
+  | { readonly t: 'voxels'; readonly batch: import('@thirdlight/voxel').ChunkDrawBatch }
+  /** The voxel worlds the simulation's ports stream now (opened or opening): the only ones whose changes are sent. */
+  | { readonly t: 'voxels.streams'; readonly worlds: readonly string[] }
   | { readonly t: 'disposed' };

@@ -62,7 +62,7 @@ export function useEntityIndexes(deps: EntityIndexesDeps) {
   const selectedEffectKey = selectedEffect !== undefined && selectedEntity !== null ? `${selectedEntity.id}|${JSON.stringify(selectedEffect)}` : '';
   useEffect(() => {
     const target = selectedEffect !== undefined && selectedEntity !== null ? { id: selectedEntity.id, component: selectedEffect } : null;
-    viewportRef.current?.setEffectPreview(effectPreview, effects as never, target, loadTextureRef.current);
+    viewportRef.current?.views.setEffect(effectPreview, effects as never, target, loadTextureRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the selected effect is keyed by selectedEffectKey so unrelated entity edits don't rebuild the preview
   }, [effectPreview, effects, selectedEffectKey]);
   const structureKey = `${clientRef.current?.projection.structureVersion ?? 0}|${clientRef.current?.getSceneView().open.join(',') ?? ''}`;
@@ -122,8 +122,6 @@ export function useEntityIndexes(deps: EntityIndexesDeps) {
       animatorParameters: Object.fromEntries(animators.map((a) => [a.controllerId, a.parameters])),
       // The light layer masks' checkboxes carry the project's layer names.
       lightLayerNames: lightLayers,
-      // A cell metadata map is edited by the project's cell fields.
-      cellFields: clientRef.current?.getCellFields() ?? [],
       // A socket's node list comes from its target's model.
       modelNodes: (entityId: string) => {
         const e = allEntities.find((x) => x.id === entityId);

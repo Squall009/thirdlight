@@ -5,10 +5,12 @@ import { describe, expect, it } from 'vitest';
 import {
   BRIDGE_EDITOR_TO_PREVIEW_TYPES,
   BRIDGE_PREVIEW_TO_EDITOR_TYPES,
+  BRIDGE_PROFILE_RESULT_MAX_BYTES,
   BRIDGE_VERSION,
   validateBridgeEditorToPreview,
   validateBridgePreviewToEditor,
 } from './bridge';
+import { bridgeVoxelChangeOf } from './bridge-voxels';
 import { BRIDGE_MESSAGE_MAX_BYTES, parseInputRelayRequest } from './delivery';
 import { SCREENSHOT_DATA_URL_MAX } from './http';
 import { makeInputRelayRequest } from './ws-events';
@@ -35,8 +37,10 @@ describe('allowlist constants (v2)', () => {
         'tl.play.stop',
         'tl.playContent.expect',
         'tl.ping',
+        'tl.profile.request',
         'tl.screenshot.request',
         'tl.snapshot',
+        'tl.voxels.changed',
       ].sort(),
     );
   });
@@ -55,6 +59,20 @@ describe('allowlist constants (v2)', () => {
       expect(validateBridgeEditorToPreview({ v: 2, type: 'tl.game.control', playSessionId: base.playSessionId, relayId: base.relayId, command }).ok).toBe(true);
     }
   });
+  it('the profiler panel\'s messages: a cursor of three counts, an answer past the general bound up to its own', () => {
+    const base = { v: 2, type: 'tl.profile.request', playSessionId: play, relayId: relay };
+    expect(validateBridgeEditorToPreview(base).ok).toBe(true);
+    expect(validateBridgeEditorToPreview({ ...base, after: { page: 120, sim: 64, spikes: 0 } }).ok).toBe(true);
+    expect(validateBridgeEditorToPreview({ ...base, after: { page: 120, sim: 64 } }).ok).toBe(false);
+    expect(validateBridgeEditorToPreview({ ...base, after: { page: -1, sim: 0, spikes: 0 } }).ok).toBe(false);
+    expect(validateBridgeEditorToPreview({ ...base, after: { page: 1, sim: 0, spikes: 0, more: 1 } }).ok).toBe(false);
+    expect(validateBridgeEditorToPreview({ ...base, extra: 1 }).ok).toBe(false);
+    const result = { v: 2, type: 'tl.profile.result', playSessionId: play, relayId: relay, ok: true, result: { report: { frames: 'x'.repeat(BRIDGE_MESSAGE_MAX_BYTES * 2) } } };
+    expect(validateBridgePreviewToEditor(result).ok).toBe(true);
+    expect(validateBridgePreviewToEditor({ ...result, result: { report: 'x'.repeat(BRIDGE_PROFILE_RESULT_MAX_BYTES + 1) } }).ok).toBe(false);
+    expect(validateBridgePreviewToEditor({ v: 2, type: 'tl.profile.result', playSessionId: play, relayId: relay, ok: false, error: { code: 'not_ready' } }).ok).toBe(true);
+    expect(validateBridgePreviewToEditor({ ...result, ok: true, result: undefined }).ok).toBe(false);
+  });
   it('preview → editor: exactly the v2 set', () => {
     expect([...BRIDGE_PREVIEW_TO_EDITOR_TYPES].sort()).toEqual(
       [
@@ -68,9 +86,11 @@ describe('allowlist constants (v2)', () => {
         'tl.load.progress',
         'tl.play.problem',
         'tl.pong',
+        'tl.profile.result',
         'tl.ready',
         'tl.screenshot.result',
         'tl.stopped',
+        'tl.voxels.streams',
       ].sort(),
     );
   });
@@ -330,5 +350,39 @@ describe('preview → editor validators', () => {
 
   it('unknown type ⇒ rejected', () => {
     expect(validateBridgePreviewToEditor({ v: 2, type: 'tl.evil' }).ok).toBe(false);
+  });
+});
+
+describe('voxel changes forwarded to a play', () => {
+  const change = { op: 'editVoxels', world: 'vale', revision: 3, chunks: [[0, -1, 0]] as Array<readonly [number, number, number]>, box: { minX: 0, minY: -4, minZ: 0, maxX: 8, maxY: 0, maxZ: 8 }, parts: 7, materialSwaps: [], files: [{ name: 'r_0_0_0.vxr', etag: 'abc' }, { name: 'grid-2/r_0_0_0.vxr', etag: null }], grids: [{ grid: 2, chunks: [[1, 0, 1]] as Array<readonly [number, number, number]> }], plantTiles: [[0, 0]] as Array<readonly [number, number]>, requestId: 'req-1', origin: null };
+  it('carries the fields a play reads (not the op, request or origin), or the world and revision alone past the bound', () => {
+    const body = bridgeVoxelChangeOf(change);
+    expect(body).toEqual({ world: 'vale', revision: 3, chunks: change.chunks, box: change.box, parts: 7, materialSwaps: [], files: change.files, grids: change.grids, plantTiles: change.plantTiles });
+    expect(validateBridgeEditorToPreview({ v: 2, type: 'tl.voxels.changed', playSessionId: play, change: body }).ok).toBe(true);
+    const huge = bridgeVoxelChangeOf({ ...change, chunks: Array.from({ length: 8000 }, (_, i) => [i, 0, 0] as const) });
+    expect(huge).toEqual({ world: 'vale', revision: 3, whole: true });
+    expect(validateBridgeEditorToPreview({ v: 2, type: 'tl.voxels.changed', playSessionId: play, change: huge }).ok).toBe(true);
+  });
+  it('refuses a change of the wrong shape and a streams list that is not world names', () => {
+    const ok = bridgeVoxelChangeOf(change) as Record<string, unknown>;
+    const send = (c: unknown): boolean => validateBridgeEditorToPreview({ v: 2, type: 'tl.voxels.changed', playSessionId: play, change: c }).ok;
+    expect(send({ ...ok, requestId: 'x' })).toBe(false);
+    expect(send({ ...ok, chunks: [[0, 0]] })).toBe(false);
+    expect(send({ ...ok, revision: -1 })).toBe(false);
+    expect(send({ ...ok, files: [{ name: '', etag: null }] })).toBe(false);
+    expect(send({ ...ok, grids: [{ grid: 0, chunks: [] }] })).toBe(false);
+    expect(send({ world: 'vale', revision: 3, whole: true, chunks: [] })).toBe(false);
+    expect(send({ ...ok, chunks: Array.from({ length: 8000 }, (_, i) => [i, 0, 0]) })).toBe(false);
+    expect(validateBridgeEditorToPreview({ v: 2, type: 'tl.voxels.changed', playSessionId: 'nope', change: ok }).ok).toBe(false);
+    expect(validateBridgePreviewToEditor({ v: 2, type: 'tl.voxels.streams', playSessionId: play, worlds: ['vale', 'town'] }).ok).toBe(true);
+    expect(validateBridgePreviewToEditor({ v: 2, type: 'tl.voxels.streams', playSessionId: play, worlds: [''] }).ok).toBe(false);
+    expect(validateBridgePreviewToEditor({ v: 2, type: 'tl.voxels.streams', playSessionId: play, worlds: 'vale' }).ok).toBe(false);
+    // No count of its own: a play streaming many worlds is heard, the message bound holds the list.
+    const many = Array.from({ length: 1000 }, (_, i) => `w${i}`);
+    expect(validateBridgePreviewToEditor({ v: 2, type: 'tl.voxels.streams', playSessionId: play, worlds: many }).ok).toBe(true);
+    // A world name is the voxel format's: a name it would never give a world is refused.
+    for (const bad of ['Vale', '-vale', 'v'.repeat(65)]) expect(validateBridgePreviewToEditor({ v: 2, type: 'tl.voxels.streams', playSessionId: play, worlds: [bad] }).ok).toBe(false);
+    expect(validateBridgePreviewToEditor({ v: 2, type: 'tl.voxels.streams', playSessionId: play, worlds: ['v'.repeat(64)] }).ok).toBe(true);
+    expect(send({ ...ok, world: 'Vale' })).toBe(false);
   });
 });

@@ -402,6 +402,9 @@ export { REMOVED_FROM_ENGINE, REMOVED_COMPONENTS, removedComponentMessage, isRem
 export { upgradeSceneModel, sceneCameraAsShot, sceneCamerasAsShots, type UpgradeSceneModelResult } from './upgrade-scene-model';
 export { upgradeToSchema8, pendingSchema8Steps, RECORDED_SCHEMA_8_STEPS, SCHEMA_8_STEPS, withRecordedSteps, type Schema8Step, type UpgradeToSchema8Result } from './upgrade-schema-8';
 export { MIGRATED_2D_TEXT, RETIRED_DIMENSION_SETTING, UPGRADED_2D_PLANE, migrated2DProblemLines, upgradeToPlanes } from './upgrade-planes';
+// The formats the voxel world retired: kept as stored, not read, and reported.
+export { REMOVED_CTX_MEMBERS, REMOVED_QUERY_OPS, REMOVED_QUERY_TARGETS, RETIRED_COMPONENTS, RETIRED_CONTENT_ENTRY_ID, RETIRED_CONTENT_KEYS, RETIRED_EDIT_OPS, RETIRED_FORMAT_CODE, RETIRED_GRAPH_KINDS, RETIRED_NODE_PREFIXES, RETIRED_REMOVE_OPS, RETIRED_SCENE_KEY, RETIRED_SETTINGS, RETIRED_SPLINE_SECTIONS, RETIRED_SYSTEM_NAMES, VOXEL_CHAPTER_TOPIC, isRetiredComponent, isRetiredGraphKind, isRetiredNodeType, jsonValueProblem, retiredCopy, validateRetiredValue, type RetiredComponent, type RetiredContentKey, type RetiredObject } from './retired-formats';
+export { RETIRED_SYSTEMS_PROBLEM, retiredSystemsProblemLines } from './retired-problems';
 export { MIGRATED_2D_KINDS, MIGRATED_2D_PROBLEM, canonicalMigrated2DMarks, migratedComponentOf, validateMigrated2DMarks, withMigrationMarksCleared, type Migrated2DKind, type Migrated2DMarks } from './migrated-2d';
 export { linkPrefabCopies, namedList, type LinkPrefabCopiesResult } from './upgrade-linked-copies';
 // The materials a game uses (the manifest leaves the others out).
@@ -669,8 +672,20 @@ export {
   type EffectSystem,
 } from './effects';
 // Kits (content.kits): a trim sheet, presets, block types and piece slots as one editor-side item.
-export { canonicalKit, canonicalKits, kitCheckTally, kitProblems, kitSlotLabel, kitSlotPlacement, validateKit, validateKits, KIT_LIMITS, KIT_SLOT_RE, KIT_STANDARD_SLOTS, type KitDef, type KitPiece, type KitProblemContent, type KitProblemRow, type KitSlotPlacement, type KitStandardSlot } from './kits';
-export { kitPieceChecks, pieceFacts, trimSpecChecks, TRIM_SPEC, type KitCheck, type KitCheckFix, type KitCheckReport, type KitCheckState, type KitPieceReport, type KitSheetReport, type PieceCheckContext, type PieceFacts, type SheetCheckReport, type SheetImage, type SheetRowView } from './kit-checks';
+// Dressings (content.dressings): what grows on the voxel materials that name them (voxel.dressing), as ordered species entries.
+export { canonicalDressing, canonicalDressings, DRESSING_CLASSES, DRESSING_FORMAT, DRESSING_LIMITS, dressingModels, dressingSpeciesRule, namedDressings, validateDressing, validateDressings, type DressingClass, type DressingConditions, type DressingDef, type DressingNoise, type DressingSpecies } from './dressing';
+// The voxel source of the rule scatter core: a chunk's cover points from its cells and its materials' dressings.
+export { bakedSpeciesRule, VOXEL_COVER_JOB, VOXEL_COVER_REACH_M, voxelCoverJobHandlers, voxelCoverOfCells, voxelCoverPoints, voxelCoverTable, voxelCoverTransfer, voxelPointScatterSurface, voxelScatterSurface, voxelSurfaceReader, type PointSurfaceSource, type VoxelCoverDressing, type VoxelCoverInput, type VoxelCoverOutput, type VoxelCoverSet, type VoxelCoverTable, type VoxelSpeciesSurface, type VoxelSurfaceReader } from './voxel-dressing-source';
+// The large-plant set: the dressings' large species placed by their rules on a voxel world's ground, tile by tile, with overrides.
+export { canonicalPlantOverrides, changedLargeMaterials, changedPlantTiles, decodePlantOverrides, decodePlantTile, effectivePlants, encodePlantOverrides, encodePlantTile, largePlantsOfTile, largePlantTable, NO_PLANT_OVERRIDES, parsePlantKey, PLANT_TILE_M, plantKey, plantPoseError, plantReachM, plantsByTile, plantTileKey, plantTileOf, plantTilesOfRect, PLANTS_FORMAT, shippedPlantOf, tableHasPlants, type AddedPlant, type LargePlant, type PlacedPlant, type PlantOverrides, type PlantPose, type PlantTileList } from './large-plants';
+// Voxel kits (content.voxelKits): a material type's detail pieces as slots (one a case), shipped whole.
+export { canonicalVoxelKit, canonicalVoxelKits, validateVoxelKit, validateVoxelKits, voxelKitImages, voxelKitMeshes, KIT_LIMITS, VOXEL_KIT_FORMAT, VOXEL_KIT_LIMITS, type VoxelKit, type VoxelKitDamage, type VoxelKitImage, type VoxelKitJson, type VoxelKitMesh, type VoxelKitSlot, type VoxelKitSlotMesh } from './voxel-kit';
+export { GAME_DATA_DEPTH_MAX, isGameData, validateGameData, type GameDataJson } from './game-data';
+export { canonicalMaterialPhysical, canonicalMaterialProfile, canonicalMaterialProfiles, ENGINE_MATERIAL_PROFILES, materialProfilesOf, mergeGameData, PHYSICAL_DEFAULTS, PHYSICAL_LIMITS, resolveMaterialPhysical, validateMaterialPhysical, validateMaterialProfile, validateMaterialProfiles, withProfileGameData, withResolvedPhysics, type MaterialGameData, type MaterialPhysical, type MaterialProfile, type PhysicalValues, type ResolvedPhysical } from './material-profiles';
+export { boundVoxelKits, canonicalMaterialVoxel, freeVoxelId, newMaterialId, resolvedVoxelParts, isVoxelBlendMetres, isVoxelMaterial, MATERIAL_BADGES, materialBadges, MATERIAL_FAMILIES, materialFamilyOf, voxelMaterialInfos, type MaterialBadge, type VoxelMaterialInfo, mergeMaterialVoxel, namedVoxelIds, validateMaterialVoxel, validateVoxelMaterialRules, VOXEL_MATERIAL_LIMITS, VOXEL_MATERIAL_USES, VOXEL_SURFACES, VOXEL_TEXTURE_MAPS, voxelGasLook, voxelSurfaceSet, voxelTextureRefs, voxelTileMetresDefault, voxelUseTakesKit, voxelDressingIds, type VoxelGasLook, type BindableKit, type BindableMaterial, type MaterialFamily, type MaterialVoxel, type VoxelMaterialUse, type VoxelSurface, type VoxelTextureMap, type VoxelTextureSet } from './voxel-materials';
+export { hasVoxelSurfaceTextures, VOXEL_AUTHORED_TEXEL_DENSITY, VOXEL_NO_LAYER, VOXEL_ORM_ABSENT, voxelArrayTopLevel, voxelSurfaceTextures, type VoxelSurfaceTextures, type VoxelTexturedMaterial } from './voxel-surface-textures';
+export { VOXEL_KIT_ENVELOPE, voxelKitCheck, voxelKitCheckState, worldVoxelKitCheck, voxelKitMeshFacts, voxelKitMeshKey, type VoxelKitAssets, type KitCheckState, type VoxelKitCheckReport, type VoxelKitCheckRow, type VoxelKitMeshFacts, type VoxelKitPieceReport } from './voxel-kit-check';
+export { DRAFT_TRIM_LAYOUT, kitTrimLayout, TRIM_LAYOUTS, trimRegionAt, type TrimLayout, type TrimRegion, type VoxelKitSheetLayout } from './voxel-trim-layout';
 // The camera framework's data (virtual cameras and camera paths).
 export {
   CAMERA_BLENDS,
@@ -854,7 +869,17 @@ export {
 export * from './probe-grids';
 // Wind: the scene's global wind, wind zones and the field they make.
 export * from './wind';
-export * from './foliage-bend';
+export * from './interactor';
+// A scene's voxel world: which world streams and its settings over the voxel format's defaults.
+export * from './voxel-world';
+// A building's definition on a scene object: the voxel package's structure record and the grid it owns.
+export * from './voxel-structure';
+export * from './voxel-portal';
+export * from './water-body';
+export * from './fog-body';
+export * from './scene-objects';
+// The voxel worlds a build ships (the catalog's `voxelWorlds` block; the format is the voxel package's).
+export type { ShippedPlant, ShippedVoxelFile, ShippedVoxelWorld } from '@thirdlight/voxel';
 // Decals: the component, decal layers and decal materials' trim sheet cells.
 export * from './decals';
 // Vertex paint: the component, instance sets' paint, strokes and paint in path space.
@@ -958,7 +983,7 @@ export { graphDeclaration, heightAlphaParams, materialDeclaration, materialReads
 // Per-layer texture slots of graph materials (Play and the export assemble arrays from them).
 export { fillLayerId, parseFillLayer, textureSlotFill } from './texture-slots';
 export { hasTextureSlots, heightAlphaTextures, heightSlotKeys, isTextureSlots, layeredForDraw, materialSlotTextureRefs, materialTextureSlotSets, parseTextureSlotSetKey, textureSlotLayers, textureSlotMode, textureSlotSetKey, textureSlotsError, TRIM_GROUP_KEY, withAssembledSlots, type TextureSlotSet } from './texture-slots';
-export { BIPLANAR_DISTANCE, LAYER_NOT_READ, LAYER_READS, LAYER_SETTINGS, LAYERED_TEXTURES, layeredMaterial, layerSheetMismatches, layerSheetRows, TEMPLATE_LAYERS, trimSurfaceMaterial, UV_SOURCES, withLayerSheetRows } from './layered-surface';
+export { BIPLANAR_DISTANCE, LAYER_NOT_READ, LAYER_READS, LAYER_SETTINGS, LAYERED_TEXTURES, layeredMaterial, layerSheetMismatches, layerSheetRows, TEMPLATE_LAYERS, trimSurfaceMaterial, UV_SOURCES, withLayerSheetRows, WORLD_UV_PERIOD_METRES } from './layered-surface';
 
 // Environment presets (named looks scripts switch or blend to).
 export {
@@ -1041,581 +1066,8 @@ export {
   type ScriptWriteProblem,
 } from './script-fields';
 
-// Block layers — data model, grid, edits, meshing, PNG heightmaps.
-export {
-  BLOCK_LAYER_DEFAULT,
-  BLOCK_LIMITS,
-  BLOCK_SHAPES,
-  BLOCK_UV_MODES,
-  CELL_FIELD_KEY_RE,
-  CELL_FIELD_TYPES,
-  CHUNK_SIZE,
-  REGION_ID_RE,
-  blockCellKey,
-  blockTypeSolid,
-  blockVariantUv,
-  canonicalBlockCell,
-  canonicalBlockChunk,
-  canonicalBlockLayerComponent,
-  canonicalBlockFootprint,
-  validateBlockFootprintComponent,
-  BLOCK_FOOTPRINT_MAX,
-  type BlockFootprintComponent,
-  canonicalBlockStamp,
-  canonicalBlockStamps,
-  canonicalBlockType,
-  canonicalBlockTypes,
-  canonicalCellFields,
-  canonicalRuns,
-  canonicalSceneBlocks,
-  cellFieldDefault,
-  cellFieldValueError,
-  composeBlockContent,
-  composeBlockLayers,
-  rotatedFootprint,
-  blockTypeSlopes,
-  BLOCK_CORNER_STEPS,
-  BLOCK_CORNER_MAX,
-  BLOCK_LAYER_FIELDS,
-  BLOCK_MAX_SLOPE_RANGE,
-  BLOCK_PLANE_Z_MAX,
-  BLOCK_SMOOTH_ANGLE_RANGE,
-  BLOCK_TOP_SUBDIVISIONS,
-  validateBlockCell,
-  validateBlockLayerComponent,
-  validateBlockRegion,
-  validateBlockStamp,
-  validateBlockStamps,
-  validateBlockType,
-  validateBlockTypes,
-  validateCellFields,
-  validateSceneBlocks,
-  type BlockCell,
-  type BlockChunk,
-  type BlockContentView,
-  type BlockLayerComponent,
-  type BlockLayerData,
-  type BlockRegion,
-  type BlockShape,
-  type BlockUvMode,
-  type BlockStamp,
-  type BlockType,
-  type BlockVariant,
-  type CellField,
-  type CellFieldType,
-  type CellMetaValue,
-} from './block-layers';
-export {
-  BLOCK_EDIT_KINDS,
-  BLOCK_EDIT_MAX_CELLS,
-  BLOCK_COLUMN_BYTES,
-  BLOCK_EDGE_BYTES,
-  BLOCK_EDIT_MAX_EDITS,
-  PAINT_TARGETS,
-  SURFACE_EDIT_MAX_COLUMNS,
-  blockEditsShapeError,
-  BlockGrid,
-  applyBlockEdits,
-  autoVariant,
-  boxContains,
-  cellCenter,
-  cellKeyOf,
-  cellOfKey,
-  chunkKeyOf,
-  compareChunkKeys,
-  edgeAutoVariant,
-  effectiveCellMeta,
-  pickCell,
-  regionCells,
-  regionContains,
-  subtractBox,
-  worldToCell,
-  type BlockEdit,
-  type BlockEditContext,
-  type BlockEditResult,
-  type BlockGridReader,
-  type BlockLayerMemory,
-  type BlockPick,
-  type BlockRotation,
-  type PaintTarget,
-  type Vec3Like,
-} from './block-grid';
-export {
-  COLLISION_PIECE_LIMITS,
-  WORLD_UV_PERIOD_METRES,
-  blockTopOptions,
-  chunkOfCell,
-  collisionLooks,
-  collisionMeshChunk,
-  meshBlockChunk,
-  shapeSource,
-  type BlockLookResolver,
-  type BlockMeshSource,
-  type BlockTopOptions,
-  type ChunkMeshPart,
-  type CollisionMeshPiece,
-} from './block-mesh';
-export { SCULPT_LIMITS, SCULPT_OPS, columnHeights, sculptHeights, setColumnSurface, type ColumnHeights, type SculptDab, type SculptOp } from './block-sculpt';
-// The paint brush (any paint target) and a block layer's surface paint.
-export { BRUSH_FALLOFFS, BRUSH_HARDNESS_DEFAULT, BRUSH_MASK_LIMITS, BRUSH_STROKE_KEYS, PAINT_BRUSH_LIMITS, StrokeCoverage, brushFalloff, brushHalfRadius, brushMask, brushStrokeError, brushStrokeOptions, paintBrushError, paintPoint, strokeAmount, strokeCoverage, type BrushFalloff, type BrushMask, type BrushStrokeOptions, type DabStroke, type PaintBrush, type PaintLayout } from './paint-brush';
-export {
-  BLOCK_EDGE_SHAPES,
-  BLOCK_EDGE_SIDES,
-  BLOCK_EDGE_THICKNESS,
-  BLOCK_PLACEMENTS,
-  blockTypeIsEdge,
-  canonicalBlockEdge,
-  edgeBlocks,
-  edgeCollides,
-  edgeFrame,
-  edgeInBounds,
-  edgeInBox,
-  edgeLookMetres,
-  edgeOfSide,
-  liveEdgePlacement,
-  sideOfAxis,
-  validateBlockEdge,
-  type BlockEdge,
-  type BlockEdgeAxis,
-  type BlockEdgeSide,
-  type BlockPlacement,
-  transformEdge,
-  type EdgesEdit,
-} from './block-edges';
-export {
-  BLOCK_CONNECT_PIECES,
-  BLOCK_CONNECT_WITH_MAX,
-  BLOCK_EDGE_CONNECT_PIECES,
-  blockTypeConnects,
-  cellConnectNeighbours,
-  edgeConnectNeighbours,
-  edgeEnds,
-  resolveCellLook,
-  resolveEdgeLook,
-  type BlockConnect,
-  type BlockConnectLook,
-  type BlockConnectPiece,
-  type ConnectedLook,
-  type ConnectGrid,
-} from './block-connect';
-export { LIVE_BLOCK_PREFAB_REFUSED, LIVE_BLOCK_ROOT_MERGED, LIVE_BLOCK_ROOT_REFUSED, blockLookEntities, blockTypeLive, liveBlockIds, liveBlockPlacement, liveBlockPrefabProblem, liveBlockPrefix, liveBlockRootId, liveEdgeRootId } from './block-live';
-export { chunkMeshPaint, type ChunkPaintOptions, type PaintedGeometry } from './block-paint-mesh';
-export { chunkMeshAO, type AoGeometry } from './block-ao';
-export { UNPAINTED_WALL, WALL_PAINT_MAX_STEPS, WALL_PAINT_STEP_METRES, WALL_POINT_BYTES, WALL_SIDE_AXES, canonicalWallPaint, decodeWallPaint, encodeWallPaint, wallPaintAt, wallPaintDab, wallPaintError, wallPaintSteps, wallPointKey, wallPointOfKey, type WallPaint, type WallPaintSurface, type WallSteps } from './block-wall-paint';
-// Trim sheets: the trim material's row table, strip coordinates, mip bounds, padding checks; generated meshes' paint.
-export {
-  TRIM_DATA_GLTF_ATTRIBUTE,
-  TRIM_DATA_OCCLUSION,
-  TRIM_DATA_WETNESS,
-  TRIM_DENSITY_MAX,
-  TRIM_DENSITY_MIN,
-  TRIM_PADDING_MAX,
-  TRIM_SHEET_DEFAULTS,
-  TRIM_SHEET_SIZE_MAX,
-  TRIM_HEIGHT_TOLERANCE,
-  TRIM_STARTER_LAYOUT,
-  TRIM_STARTER_ROWS,
-  canonicalTrimSheet,
-  defaultTrimSheet,
-  equalTrimRows,
-  trimLayoutMissing,
-  trimMaxFootprint,
-  trimPaddingProblems,
-  trimRowDensity,
-  trimRowMetres,
-  trimRowOf,
-  trimRowV,
-  trimRunMapping,
-  trimSafeMipLevel,
-  trimSheetErrors,
-  trimSheetFromLayout,
-  trimSheetMipLevels,
-  trimSheetProblems,
-  trimSheetSafeMipLevel,
-  trimCellMetres,
-  trimCellOf,
-  trimU,
-  trimV,
-  writeTrimStripUvs,
-  writeTrimVertexColour,
-  type TrimCell,
-  type TrimLayoutImport,
-  type TrimPaddingProblem,
-  type TrimRow,
-  type TrimRunMapping,
-  type TrimSheet,
-  type TrimSheetError,
-  type TrimSheetProblem,
-} from './trim-sheet';
-export { paintArchitectureColours } from './trim-paint';
-export { cutWallPolygon, type CutVertex } from './block-wall-cut';
-export { SEE_THROUGH_DEFAULTS, SEE_THROUGH_FIELDS, SEE_THROUGH_LIMITS, SEE_THROUGH_NUMBER_FIELDS, SEE_THROUGH_OCCLUDERS, SEE_THROUGH_SUBJECTS, SEE_THROUGH_SETTING_KEYS, seeThroughSettingsOf, seeThroughSettingsOfProject, type SeeThroughSettings } from './see-through';
-export { CUTAWAY_FADE_RANGE, CUTAWAY_FADE_SECONDS, canonicalBlockCutaway, cutawayCuts, cutawayPlaneKey, cutawaySeams, cutawayZoneKeys, cutawayZones, validateBlockCutaway, type BlockCutaway, type BlockCutawayRegion, type CutawayBox, type CutawayZone } from './block-cutaway';
-export { blockKitNames, canonicalBlockTypeKits, canonicalLayerKits, composeBlockTypeKits, kitKey, kitRegionsMissing, kitSwapCollides, kitZones, validateBlockTypeKits, validateLayerKits, type BlockKitSwap, type BlockLayerKit, type KitZone } from './block-kit';
-export { BlockKitView, blockKitView, swapBlockCell, swapBlockEdge } from './block-kit-view';
-export { BlockWalkGraph, WALK_QUERY_MAX_NODES, findWalkPath, footprintAnchors, walkReach, type WalkGraphOptions, type WalkPathResult, type WalkPlace, type WalkSearchOptions, type WalkSettings, type WalkStep } from './block-walk';
-export { WALK_METRES_RANGE, canonicalBlockLayerWalk, defaultWalkSettings, validateBlockLayerWalk, walkSettingsOf, type BlockLayerWalk } from './block-walk-settings';
-export { BLOCK_CHECK_EXAMPLES, blockLayerChecks, type BlockCheckCode, type BlockLayerCheck } from './block-checks';
-export { BLOCK_PAINT_LAYOUT, PAINT_BYTES, PAINT_CHANNELS, PAINT_CHUNK_SIZE, PAINT_VERTICES, PAINT_WETNESS_CHANNEL, chunkPaintColors, chunkPaintError, chunksOfVertex, decodeChunkPaint, encodeChunkPaint, isUnpainted, paintDab, paintOffset, unpaintedChunk, type PaintSurface } from './block-paint';
-export { BLOCK_CHUNK_COMPRESSION, BLOCK_CHUNK_DATA_KEY, BLOCK_CHUNK_HEADER_BYTES, decodeBlockChunks, encodeBlockChunks, readBlockChunkData, wrapBlockChunkData, type BlockChunkCompression } from './block-chunk-binary';
-export { BINARY_COMPRESSION, BINARY_HEADER_BYTES, hasBinaryMagic, readBinaryBlob, wrapBinaryBlob, type BinaryCompression } from './binary-container';
-export {
-  TERRAIN_FIELDS,
-  TERRAIN_HEIGHT_LIMIT,
-  TERRAIN_HEIGHT_STEPS,
-  TERRAIN_LOD_DISTANCE_LIMITS,
-  TERRAIN_MACRO_DISTANCE_LIMITS,
-  TERRAIN_SPACING_LIMITS,
-  TERRAIN_TILE_COORD_MAX,
-  TERRAIN_TILE_SAMPLES,
-  TERRAIN_TILE_SAMPLES_DEFAULT,
-  canonicalTerrain,
-  terrainFlatStep,
-  terrainHeightOf,
-  terrainStepOf,
-  terrainTileKey,
-  terrainTileSize,
-  validateTerrainComponent,
-  type TerrainComponent,
-  type TerrainTileRef,
-} from './terrain';
-// Splines: one curve component (roads, rivers, rails) and its curve in the world.
-export {
-  SPLINE_FALLOFF_DEFAULT,
-  SPLINE_FIELDS,
-  SPLINE_LIMITS,
-  SPLINE_MATERIAL_SLOT,
-  SPLINE_MESH_KINDS,
-  SPLINE_MESH_STEP_DEFAULT,
-  SPLINE_SCATTER_MARGIN_DEFAULT,
-  SPLINE_SURFACE_OFFSET_DEFAULT,
-  SPLINE_TERRAIN_SHAPES,
-  SPLINE_WATER_FLOW_DEFAULT,
-  SPLINE_WATER_FOAM_DEFAULT,
-  SPLINE_WIDTH_DEFAULT,
-  canonicalSpline,
-  splineMakesData,
-  splinePieceAssets,
-  validateSplineComponent,
-  type SplineComponent,
-  type SplineMeshKind,
-  type SplineMeshSettings,
-  type SplinePieceSettings,
-  type SplinePoint,
-  type SplineScatterSettings,
-  type SplineTerrainSettings,
-  type SplineTerrainShape,
-} from './spline';
-export { SPLINE_TABLE_STEP, SplineCurve, newSplineFrame, type SplineFrame, type SplineNearest } from './spline-curve';
-export { SPLINE_MADE_LAYOUT, SPLINE_MADE_MAGIC, SPLINE_MESH_PIECE_METRES, decodeSplineMade, encodeSplineMade, isSplineMadeBlob, makeSpline, splinePieceCopies, sweepSplineMesh, type SplineMade, type SplineMeshLevel, type SplineMeshPiece } from './spline-mesh';
-export { SplineScatterBands, TERRAIN_SPLINE_STEP, TerrainSplineLayer, rasterizeSpline, splineScatterReach, splineScatterRect, terrainSplineInputs, terrainSplineReach, terrainSplineRect, type SplineRaster, type TerrainSplineInput, type TerrainSplinePaint } from './terrain-splines';
-export {
-  TERRAIN_LAYER_MAX,
-  TERRAIN_PAINT_BYTES,
-  TERRAIN_SAMPLE_LAYERS,
-  TERRAIN_TILE_HEADER_BYTES,
-  TERRAIN_TILE_MAGIC,
-  TERRAIN_WEIGHT_BYTES,
-  cloneTerrainTile,
-  decodeTerrainTile,
-  encodeTerrainTile,
-  flatTerrainTile,
-  isTerrainTileBlob,
-  readTerrainTileBlob,
-  setTerrainHole,
-  terrainBakedLayers,
-  terrainHoleAt,
-  terrainLayersAt,
-  terrainTileBlobBytes,
-  terrainTileBytes,
-  wrapTerrainTile,
-  type TerrainTile,
-} from './terrain-tile';
-// A streamed terrain's overview: every tile at its coarsest level, one blob a build ships.
-export {
-  TERRAIN_OVERVIEW_SAMPLES,
-  decodeTerrainOverview,
-  encodeTerrainOverview,
-  isTerrainOverviewBlob,
-  readTerrainOverviewBlob,
-  terrainOverviewTile,
-  wrapTerrainOverview,
-  type TerrainOverviewTile,
-} from './terrain-overview';
-// World streaming: rings around the camera within which terrain tiles and block chunks are loaded, a memory budget.
-export {
-  STREAMING_BUDGET_DEFAULT_MB,
-  STREAMING_BUDGET_MAX_MB,
-  STREAMING_BUDGET_MIN_MB,
-  STREAMING_HYSTERESIS_SHARE,
-  STREAMING_RADIUS_LIMITS,
-  inStreamRing,
-  nearestSquareDistance,
-  resolveStreamingRings,
-  squareDistance,
-  streamingBudgetBytesOf,
-  validateStreamingRings,
-  type ResolvedStreamingRings,
-  type StreamingRings,
-  type StreamRing,
-} from './world-streaming';
-export {
-  TERRAIN_BRUSH_LIMITS,
-  TERRAIN_NOISE_HASH,
-  TERRAIN_SCULPT_KINDS,
-  TerrainSamples,
-  holeTerrain,
-  paintTerrain,
-  paintTerrainSample,
-  rampTerrain,
-  sculptTerrain,
-  terrainDabSamples,
-  terrainNoise,
-  type TerrainHoleDab,
-  type TerrainPaintDab,
-  type TerrainRamp,
-  type TerrainSculptDab,
-  type TerrainSculptKind,
-} from './terrain-edit';
-export { HEIGHTMAP_FORMATS, HEIGHTMAP_MAX_SAMPLES, TERRAIN_ADD_TILES_MAX, blockLayerToTerrain, decodeHeightmap, extendTerrainTiles, importHeightmap, type BlockLayerSource, type Heightmap, type HeightmapFormat, type HeightmapOptions } from './terrain-import';
-export { TerrainField, terrainCellStep, type TerrainSample } from './terrain-field';
-// Edit layers: stamps, erosion and the splines combined over the hand-made ground into the drawn heights.
-export {
-  TERRAIN_LAYER_KINDS,
-  TERRAIN_SPLINES_LAYER_ID,
-  TERRAIN_STAMP_FALLOFF_DEFAULT,
-  TERRAIN_STAMP_MODES,
-  TERRAIN_STAMP_SIZE_LIMITS,
-  TerrainLayerStack,
-  canonicalTerrainLayers,
-  decodeTerrainDelta,
-  encodeTerrainDelta,
-  terrainLayerChangeRects,
-  terrainLayerOrder,
-  terrainLayerTileDigests,
-  terrainStampRect,
-  validateTerrainLayers,
-  type TerrainBlocksLayer,
-  type TerrainErosionLayer,
-  type TerrainLayer,
-  type TerrainLayerKind,
-  type TerrainLayerSources,
-  type TerrainLayerTileRef,
-  type TerrainSplinesLayer,
-  type TerrainStamp,
-  type TerrainStampMode,
-  type TerrainStampsLayer,
-} from './terrain-layers';
-// Block layers on a terrain: the ground meets their border, is cut or flattened under them, their paint carries across.
-export { TERRAIN_BLOCKS_BLEND_DEFAULT, TERRAIN_BLOCKS_BLEND_LIMITS, TERRAIN_BLOCKS_MODES, TERRAIN_BLOCKS_SINK, TerrainBlockSeam, type BlockSeamSample, type TerrainBlocksMode, type TerrainBlocksSettings, type TerrainBlocksSource } from './terrain-blocks';
-export {
-  EROSION_FADE_SAMPLES,
-  EROSION_LIMITS,
-  EROSION_MARGIN_SAMPLES,
-  EROSION_MAX_SAMPLES,
-  HYDRAULIC_DEFAULTS,
-  THERMAL_DEFAULTS,
-  erodeGrid,
-  validateErosionSettings,
-  type ErosionGrid,
-  type ErosionSettings,
-  type HydraulicErosion,
-  type ThermalErosion,
-} from './terrain-erosion';
-// Material rules: one rule list paints terrain (baked into tiles by its edits) and block layers (at meshing).
-export {
-  SURFACE_RULE_BLOCK_LAYERS,
-  SURFACE_RULE_CAVITY_RADIUS,
-  SURFACE_RULE_FIELDS,
-  SURFACE_RULE_LIMITS,
-  SurfaceRuleSet,
-  canonicalSurfaceRules,
-  ruleConditionsAt,
-  ruleNoise,
-  ruleRangeAt,
-  validateSurfaceRules,
-  type RuleRange,
-  type SurfacePoint,
-  type SurfaceRule,
-} from './surface-rules';
-export { bakeTerrainRules, terrainBakeMargin, terrainBakeRect, type TerrainBakeOver, type TerrainSampleRect } from './terrain-rules';
-// Rule scatter: models placed by rules on terrain (copies baked per tile) and block layers (per chunk).
-export {
-  FOLIAGE_NEAR_METRES,
-  SCATTER_BAKE_MAX_CANDIDATES,
-  SCATTER_BLOB_DISTANCE,
-  SCATTER_MIN_NORMAL_Y,
-  SCATTER_BLOB_MAGIC,
-  SCATTER_CHUNK_METERS_DEFAULT,
-  SCATTER_COVER_DISTANCE_DEFAULT,
-  SCATTER_LIMITS,
-  SCATTER_RULE_FIELDS,
-  bakeScatterCell,
-  canonicalScatterRules,
-  chunkScatterError,
-  coverScatterRules,
-  decodeChunkScatter,
-  decodeScatterCell,
-  encodeChunkScatter,
-  encodeScatterCell,
-  sameScatterCell,
-  scatterCellBytes,
-  scatterCellCopies,
-  scatterReach,
-  scatterRuleAssets,
-  scatterRuleSeed,
-  scatterStrokeRect,
-  storedScatterRules,
-  strokeScatterEdits,
-  validateScatterRules,
-  withScatterEdits,
-  type ScatterBakeResult,
-  type ScatterCell,
-  type ScatterCopies,
-  type ScatterGround,
-  type ScatterLayerCondition,
-  type ScatterRect,
-  type ScatterRule,
-  type ScatterStroke,
-  type ScatterSurface,
-} from './scatter';
-export { COVER_POINT_FLOATS, COVER_POINT_STEPS, bakeCoverPoints, coverPointAt, coverPointCopy, coverPointNormal, coverPointsBelow, type CoverPoint, type CoverPointSet } from './cover-points';
-export { blockScatterSurface, regionExcluder, terrainScatterSurface, type BlockScatterSource, type ScatterRegionLayer } from './scatter-surfaces';
-export { MESH_COVER_CHUNK_METRES, meshCoverChunkRect, meshCoverChunks, meshScatterSurface, validateMeshCoverRules } from './mesh-scatter';
-export { SURFACE_TIE_METRES, surfaceAt, type SurfaceAt, type SurfaceBlockSource, type SurfaceSource, type SurfaceTerrainSource } from './surface-query';
-export { bakeTerrainScatter, isScatterBlob, scatterBlobOf, scatterCellOfBlob, terrainChangedSamples, terrainTileRect } from './terrain-scatter';
-export { bakeBlockScatter, blockChunkRect, type BlockScatterContext, type BlockScatterStroke } from './block-scatter';
-export { architectureShipsMeshesOf, blockChunkStorageOf, maxSlopeClimbOf } from './content-settings';
-// Generated architecture: parameters in the scene, geometry made at load (sweeps, repeats and fills on a trim sheet).
-export {
-  ARCHITECTURE_AO_DEFAULTS,
-  ARCHITECTURE_CHUNK_DEFAULT,
-  ARCHITECTURE_ELEMENT_KINDS,
-  ARCHITECTURE_FIELDS,
-  ARCHITECTURE_FILL_SHAPES,
-  ARCHITECTURE_LIMITS,
-  ARCHITECTURE_LOD_DISTANCE_DEFAULT,
-  ARCHITECTURE_MATERIAL_SLOT,
-  ARCHITECTURE_PANE_MATERIAL_SLOT,
-  ARCHITECTURE_STAIR_RISER,
-  ARCHITECTURE_STEP_DEFAULT,
-  ARCHITECTURE_DOOR_SILL_MAX,
-  ARCHITECTURE_DOOR_SPAWN_DISTANCE,
-  ARCHITECTURE_ROOF_OVERHANG_DEFAULT,
-  ARCHITECTURE_ROOF_SHAPES,
-  ARCHITECTURE_ROOF_SLOT_DEFAULT,
-  architectureMaterialSlots,
-  architectureModelAssets,
-  canonicalArchitecture,
-  validateArchitectureComponent,
-  type ArchitectureComponent,
-  type ArchitectureElement,
-  type ArchitectureFill,
-  type ArchitectureFillShape,
-  type ArchitectureFloorHole,
-  type ArchitectureModelRef,
-  type ArchitecturePaint,
-  type ArchitectureStair,
-  type ArchitectureOpening,
-  type ArchitectureMask,
-  type ArchitectureOutline,
-  type ArchitectureOverride,
-  type ArchitecturePath,
-  type ArchitectureProfile,
-  type ArchitectureRepeat,
-  type ArchitectureSweep,
-  type ArchitectureBuilding,
-  type ArchitectureBuildingInterior,
-  type ArchitectureInteriorOf,
-  type ArchitectureRoof,
-  type ArchitectureRoofShape,
-  type ArchitecturePin,
-} from './architecture';
-// Buildings whose interiors are scenes of their own: the interior made there, the doors' links.
-export { architectureDoorLinks, buildingInteriorEntity, buildingInteriorId, isBuildingDoor, withBuildingInteriors, type ArchitectureDoorLink, type ArchitectureDoorSide, type BuildingSourceEntity } from './arch-buildings';
-export { largestRectangles } from './arch-roof';
-export {
-  ARCHITECTURE_GENERATOR_VERSION,
-  ARCHITECTURE_SWEEP_CELL,
-  architectureChunkInput,
-  architectureSheets,
-  architectureChunkKeys,
-  architectureChunks,
-  architectureColliders,
-  architectureLightBlockers,
-  architectureCopies,
-  architectureFloorTriangles,
-  generateArchitecture,
-  generateArchitectureChunk,
-  joinArchitectureChunkParts,
-  sheetFor,
-  trimSheetOfMaterial,
-  type ArchitectureChunk,
-  type ArchitectureChunkKey,
-  type ArchitectureChunkPart,
-  type ArchitectureChunkMesh,
-  type ArchitectureCollider,
-  type ArchitectureCopySet,
-  type ArchitectureMeshBounds,
-  type ArchitectureSheets,
-} from './arch-generate';
-export { ARCHITECTURE_BLOB_LAYOUT, ARCHITECTURE_BLOB_MAGIC, decodeArchitectureChunks, encodeArchitectureChunks, isArchitectureBlob } from './arch-blob';
-export type { ArchMeshArrays } from './arch-mesh';
-// Architecture styles (graphs of the generator's operators) and presets (a style plus values, deriving from presets).
-export { ARCHITECTURE_GRAPH_NODES, ARCHITECTURE_MASK_SOURCES, ARCHITECTURE_PRESET_GRAPH_KIND, ARCHITECTURE_PRESET_KIND, ARCHITECTURE_STYLE_GRAPH_KIND, ARCHITECTURE_STYLE_KIND } from './arch-style-kinds';
-export { ARCHITECTURE_STARTER_GRAPHS, architectureGraphTemplate, type ArchitectureStarterGraph } from './arch-style-starters';
-export {
-  ARCHITECTURE_GRAPH_KINDS,
-  architectureGraphsOf,
-  architectureStylesOf,
-  maskWeight,
-  paintedMaskAt,
-  resolveArchitecturePreset,
-  validateArchitectureGraphs,
-  type ArchitectureExpansion,
-  type ArchitectureGraphLike,
-  type ArchitectureMaskBinding,
-  type ArchitecturePresetDef,
-  type ArchitecturePreview,
-  type ArchitectureRoomOpening,
-  type ArchitectureRoomPlan,
-  type ArchitectureStyleDef,
-  type ArchitectureStyleParam,
-  type ArchitectureStyles,
-  type ResolvedArchitecturePreset,
-} from './arch-style';
-export { architectureRowMismatches, architectureRowTies, architectureTiedRow, fitsTrimRow, formatRowMetres, type ArchitectureRowMismatch, type ArchitectureRowTie } from './arch-style-rows';
-// Rooms and runs (closed and open outlines): shared walls, storeys, stairs; what a block layer reads of them.
-export { ARCHITECTURE_FLOOR_ON_CELLS, ARCHITECTURE_STAIR_SLOTS, ARCHITECTURE_STOREY_HEIGHT_FALLBACK, architectureLayerFurnishing, expandArchitecture, reversedPath, type ArchitectureExpandOptions } from './arch-rooms';
-// Distances along an outline as the generator measures them (arcs, chamfers and offsets in): where an opening's `at` falls.
-export { samplePath as sampleArchitecturePath, type PathSamples as ArchitecturePathSamples } from './arch-path';
-// Floor plans and furnishing: room programs and furnishing sets (games' graphs), the splitter and the placer.
-export {
-  FLOOR_PLAN_GRAPH_NODES,
-  FURNISHING_SET_GRAPH_KIND,
-  FURNISHING_SET_KIND,
-  PROP_PLACES,
-  ROOM_PROGRAM_GRAPH_KIND,
-  ROOM_PROGRAM_KIND,
-  ROOM_STOREYS,
-  floorPlanGraphTemplate,
-  furnishingSetDef,
-  roomProgramDef,
-  type FurnishingLightDef,
-  type FurnishingPropDef,
-  type FurnishingSetDef,
-  type PropPlace,
-  type RoomProgramDef,
-  type RoomStoreys,
-  type RoomTypeDef,
-} from './arch-plan-kinds';
-export { FLOOR_PLAN_TRIES, footprintZones, splitFloorPlan, type FloorPlan, type FloorPlanDoor, type FloorPlanInput, type FloorPlanRoom, type FloorPlanStair, type PlanRect } from './arch-floor-plan';
-export { FURNISH_CELL, furnishLights, furnishRoom, facingDir, facingOf, type FurnishedLight, type FurnishedProp, type FurnishOpening, type FurnishPin, type FurnishRoom } from './arch-furnish';
-export { buildingFloorPlan, buildingFrontDoors, floorPlanOutlines, propElement, standInElement, ARCHITECTURE_STAND_IN_SLOT } from './arch-building-plan';
-export { furnishingLightEntity, furnishingLightId, furnishingLightsOf, withFurnishingLights, type LightSourceEntity } from './arch-lights';
-export { architectureOpeningEdges, architecturePaintOf, architectureRoomRegions, architectureWallEdges } from './arch-room-grid';
-export { buildRoomGraph, portalDistance, portalRect, RoomGraph, roomVisibility, ROOM_OUTSIDE, walkRooms, type GraphPortal, type GraphPortalKind, type GraphRoom, type RoomGraphObject, type RoomVisibility, type ViewProjection } from './arch-portals';
-export { chunkLightmapLayout, textDigest, type ChunkLightmapLayout } from './block-lightmap';
+// Block layers, terrain, splines, scatter and generated architecture.
+export * from './index-level-building';
 // The instance brush (paint and erase copies of an instance set on a surface).
 export {
   INSTANCE_BRUSH_DEFAULTS,
@@ -1625,10 +1077,8 @@ export {
   applyInstanceStroke,
   candidateDrop,
   copyRotation,
-  dropOntoBlockLayers,
   instanceStrokeError,
   strokeCandidates,
-  type BrushBlockLayer,
   type BrushVec3,
   type InstanceBrush,
   type InstanceSetSpace,
@@ -1639,24 +1089,6 @@ export {
   type StrokeSurfaceDrop,
   type StrokeSurfaceSample,
 } from './instance-brush';
-export {
-  FLAT_CORNERS,
-  anchoredTopAt,
-  blockTopAt,
-  cellCorners,
-  cornerGradientAt,
-  cornerHeightAt,
-  rotateXZ,
-  subdividedGradientAt,
-  subdividedHeightAt,
-  surfaceBelow,
-  type BlockTopSample,
-  type CellCorners,
-  type SurfaceGrid,
-  type SurfaceHit,
-} from './block-surface';
-// A prop's block footprint: the cells beneath it and the meta edits that move it.
-export { footprintCells, footprintEdits, footprintMinCell, footprintPlaces, overLayer, turnedSize, yawQuarterTurns, type FootprintLayer, type FootprintNode, type FootprintProp } from './block-footprint';
 // World matrices over a scene's hierarchy (the command layer and the editor read world places alike).
 export { compose, decompose, IDENTITY, invert, multiply, placeInWorld, pointInParent, worldMatrix, type HierarchyNode, type Mat4 } from './world-matrix';
 export { PNG_DECODE_MAX_PIXELS, decodeBase64, decodePngRgba, encodeBase64, inflateZlib, type DecodedPng, type PngDecodeOptions } from './png-decode';
@@ -1713,6 +1145,11 @@ export {
 export {
   DEFAULT_QUALITY_LEVELS,
   levelScalingIsEngineDefault,
+  levelVoxels,
+  VOXEL_TEXEL_DENSITIES,
+  VOXEL_TEXEL_DENSITY_BY_TIER,
+  VOXEL_RING_SCALE_MAX,
+  VOXEL_RING_SCALE_MIN,
   DEFAULT_SURFACE_CACHE_MIB,
   levelPost,
   MSAA_SAMPLE_COUNTS,
@@ -1742,11 +1179,38 @@ export {
   LIGHTING_TIERS,
   LIGHTING_TIER_SETTINGS,
   levelLighting,
+  voxelLightVolumeSettingsProblems,
   lightingTierRank,
   lightingTierValues,
-  MEDIUM_RENDER_SCALE,
+  LOW_FRAME_RATE_CAP,
+  LOW_MEMORY_BUDGET_MIB,
+  UPSCALED_RENDER_SCALE,
+  FRAME_BUDGET_BY_TIER,
+  MEMORY_BUDGET_BY_TIER,
+  LIGHT_VOLUME_BUDGET_BYTES_BY_TIER,
+  SUN_FIELD_BUDGET_BYTES,
+  memoryBudgetBytes,
+  VOXEL_COVER_BUDGET_BYTES_BY_TIER,
+  VOXEL_COVER_POINT_BYTES,
+  VOXEL_WALK_GPU_BUDGET_BYTES,
+  REGION_STITCH_BUDGET_BYTES,
+  WALK_GRAPH_BUDGET_BYTES,
+  PHYSICS_MEMORY_CAP_BYTES,
+  PROBE_RESIDENT_BYTES,
+  type MemoryBudget,
+  type MemoryBudgetEntry,
+  frameBudgetMs,
+  GPU_PASS_BUDGET,
+  GPU_PASS_CATEGORIES,
+  gpuPassBudgetMs,
+  gpuPassIdleBudgetMs,
+  type GpuPassCategory,
+  levelFrameBudget,
+  type FrameBudget,
+  type FrameBudgetShares,
   type LightingTier,
   type LightingTierSettings,
+  type VoxelLightVolumeSettings,
 } from './quality-levels';
 // The quality level a device starts at (its lighting tier from its renderer and GPU).
 export { deviceGpuClassOf, deviceLightingTier, deviceQualityLevel, type DeviceGpuClass, type DeviceGpuInfo, type DeviceLightingTier } from './quality-device';
@@ -1818,7 +1282,7 @@ export { playChecks, type PlayCheck } from './play-checks';
 export { COLLIDER_PRIMITIVE_TYPES, COLLIDER_SHAPE_TYPES, canonicalShape, colliderShapeParts, colliderShapePoints, spansVolume } from './collider-shapes';
 // Collider shapes made from geometry, and a model's collision parts read from its file.
 export { boxFromBounds, colliderFromTriangles, convexFromPoints, convexHull2, hullPoints, polygonFromPoints, roundMm, type GeometryCollider } from './collider-geometry';
-export { isModelHelperNode, MODEL_COLLIDER_KINDS, MODEL_COL_RE, MODEL_LOD_RE, MODEL_OCC_RE, MODEL_READ_LIMITS, modelNodeMatrix, modelPieceName, modelRenderPrimitives, modelNodeSegments, modelNodePaths, sceneColliderPoints, validateModelColliderTable, modelColliderShape, modelCollisionParts, readModelGeometry, type ModelColliderKind, type ModelColliderTable, type ModelCollisionPart, type ModelGeometry, type ModelGeometryPrimitive } from './model-collision';
+export { isModelHelperNode, modelCollisionPrimitives, MODEL_COLLIDER_KINDS, MODEL_COL_RE, MODEL_LOD_RE, MODEL_OCC_RE, MODEL_READ_LIMITS, modelNodeMatrix, modelPieceName, modelRenderPrimitives, modelNodeSegments, modelNodePaths, sceneColliderPoints, validateModelColliderTable, modelColliderShape, modelCollisionParts, readModelGeometry, type ModelColliderKind, type ModelColliderTable, type ModelCollisionPart, type ModelGeometry, type ModelGeometryPrimitive } from './model-collision';
 // Occluder stand-ins (`_OCC` nodes) and a model's occluder import setting.
 export { MODEL_OCCLUDER_MODES, modelOccluderChecks, modelOccluderModeOf, modelOccluderProblem, modelOccluderReport, modelOccluderUse, OCCLUDER_COVERAGE_TEXELS, OCCLUDER_INSIDE_TOLERANCE_M, occluderCoverageBreaks, occluderPointsOutside, validateModelOccluderField, type ModelOccluderCheck, type ModelOccluderMode, type OccluderBounds, type OccluderCoverageBreaks } from './model-occluders';
 // Diagnostics rows folded with a count (the runtime's error ring and the Play answers' bound).
@@ -1828,4 +1292,6 @@ export { PLANE_AXES, canonicalPlaneField, effectivePlaneOf, isPlaneLock, planeCo
 export { DEFAULT_COLLIDER_DEPTH, MAX_COLLIDER_DEPTH, colliderDepthOf, convexPieces, hasTwoDShape, shape2DTo3D, type ColliderCircleShape2D, type Shape3DChange, type Shape3DOptions } from './shape-2d-3d';
 export { DISTANCE_BRICK_BAND_VOXELS, DISTANCE_BRICK_CELLS, DISTANCE_BRICK_INSIDE, DISTANCE_BRICK_OUTSIDE, DISTANCE_BRICK_SAMPLES, DISTANCE_BRICK_SIDE, DISTANCE_BRICKS_VERSION, decodeDistanceBricks, distanceBrickVoxel, distanceOfSample, encodeDistanceBricks, isDistanceBricksBlob, type DistanceBrickSet, type DistanceBricks } from './distance-bricks';
 export { buildDistanceBrickSet, buildDistanceBricks } from './distance-bricks-build';
+export { buildPropStamp, materialMeanAlbedo, materialMeanAlpha, modelAlphaSources, modelColourSources, modelStampAlbedo, pngAlphaTexels, type ModelAlphaSource, type ModelColourSource, type PropStampBuild } from './prop-stamp-build';
+export * from './model-stamp';
 export { buildSurfelSet, surfelCellKey, surfelCoverage, surfelFacing, type SurfelSet, type SurfelSource } from './surfels';

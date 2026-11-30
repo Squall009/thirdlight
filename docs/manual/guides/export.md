@@ -47,7 +47,7 @@ server.
 ## What ships
 
 - Every scene of the project, loaded on demand; the start scenes first.
-- The assets, prefabs and materials objects, block types, timelines and
+- The assets, prefabs and materials objects, timelines and
   script properties use, and everything with an address or a label (what
   `ctx.assets.load` may name). An asset a script names only by a string
   ships only when it has an address or a label.

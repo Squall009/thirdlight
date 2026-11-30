@@ -14,14 +14,12 @@
  * external change (when writes are paused).
  */
 
-import { serveQueryTerrain } from './terrain-query';
-import { serveQuerySurface } from './surface-query';
 import type { PreparedImportFile } from './folder-import';
 import { resolveEntry, type RegisteredProject } from './registry';
 import { mkdirSync, chmodSync, realpathSync } from 'node:fs';
 import { join, sep } from 'node:path';
 
-import type { CommandError, HistoryState } from '@thirdlight/commands';
+import type { CommandError, HistoryState, QueryOp } from '@thirdlight/commands';
 import type {
   ContentCatalogV3,
   Manifest,
@@ -159,18 +157,10 @@ export interface ProjectSession {
   preparedPublishes?: Map<string, { args: Record<string, unknown>; expectedRevision: number }>;
   /** Resource and scene files the file check read for the next `importResources` (read once by the command). */
   preparedResources?: import('./resource-check').PreparedResourceFiles;
-  /** The last command's terrain re-bake after a spline change (diagnostics and the perf tools read it). */
-  lastSplineRebake?: import('./spline-follows').SplineRebakeReport;
   /** The last command's spline meshes and pieces made (diagnostics and the perf tools read it). */
   lastSplineMade?: { splines: number; ms: number };
   /** The project with its linked prefab copies assembled (Play, export and the editor read it; `prefab-view.ts`). */
   prefabViews?: import('./prefab-view').PrefabViews;
-  /** Stamps' shapes read for terrain edit layers, by the texture blob's digest (a few kept: decoding a large PNG is slow). */
-  stampShapes?: Map<string, import('@thirdlight/project-model').Heightmap>;
-  /** An erosion the backend ran on its worker, for the next `editTerrain` erode whose input matches `key`. */
-  preparedErosion?: { key: string; heights: Float64Array };
-  /** The last terrain erode's figures (diagnostics and the perf tools read them). */
-  lastErosion?: import('./terrain-layer-reads').ErosionReport;
   /** What the project's files hashed to, by their stamps (kept in the import cache between runs; file-stamps.ts). */
   fileStamps?: import('./file-stamps').FileStamps;
   /** The watch of the project's folders and what it saw change (made by the first file check; watched-assets.ts). */
@@ -1302,28 +1292,6 @@ function echoOp(v: unknown): string | undefined {
   return v.length > 32 ? v.slice(0, 32) : v;
 }
 
-const QUERY_OPS = [
-  'queryProject',
-  'queryEntity',
-  'queryEntities',
-  // The bounded content queries are served
-  // through the same query path (last acknowledged state, never a mutation).
-  'queryAssets',
-  'queryPrefabs',
-  'queryBehaviors',
-  // The v3 game-config query is the same read path (the pure function is
-  // `commands`' single implementation).
-  'queryGameConfig',
-  // Block-layer cells and regions.
-  'queryBlocks',
-  // The project index: what the project holds and what references what.
-  'queryIndex',
-  // Terrains: tiles, their bytes, the surface at points.
-  'queryTerrain',
-  // The ground at points from whichever block layer or terrain is there.
-  'querySurface',
-] as const;
-type QueryOp = (typeof QUERY_OPS)[number];
 
 function queryFailure(
   op: unknown,
@@ -1373,7 +1341,7 @@ export function serveQuery(
   if (s.v4 === null || s.v4 === undefined) {
     return queryFailure(op, projectId, projectUnavailable('envelope_invalid', null, []));
   }
-  if (op === 'queryTerrain') return serveQueryTerrain(core, s, projectId, args ?? {});
-  if (op === 'querySurface') return serveQuerySurface(core, s, projectId, args ?? {});
+  // A voxel world's files are the backend's (it holds the worlds open): it answers this op on the command route.
+  if (op === 'queryVoxels') return queryFailure(op, projectId, envelopeInvalidRequest('/op', op, 'a query this workspace serves', 'queryVoxels is answered by the backend that holds the voxel worlds'));
   return serveQueryV4(s, op, projectId, args, workspaceBlock(s));
 }

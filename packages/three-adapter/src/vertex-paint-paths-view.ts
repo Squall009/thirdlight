@@ -1,16 +1,14 @@
 /**
- * Path paint read for the generated meshes that draw it (architecture-view.ts,
- * spline-view.ts): an object's `vertexPaint.paths` grids read by digest and
+ * Path paint read for the generated meshes that draw it (spline-view.ts): an object's `vertexPaint.paths` grids read by digest and
  * turned into the sources `samplePathPaint` reads (project-model
  * `vertex-paint-paths.ts`), and the `tlPaint` attribute of a generated mesh.
  *
  * The paint is sampled onto the vertices on the page whenever a mesh is
- * drawn (a chunk made on a worker, read from the store or shipped), so the
- * made meshes and their cache keys stay the generator's: painting a wall
- * never makes it again. Only painted objects pay for it.
+ * drawn, so the made meshes and their cache keys stay the generator's:
+ * painting a road never makes it again. Only painted objects pay for it.
  */
 import * as THREE from 'three';
-import { pathPaintFrame, samplePathPaint, VERTEX_PAINT_BYTES, type ArchitectureComponent, type PathGrid, type PathPaintGrid, type PathPaintSide, type PathPaintSource, type SplineComponent } from '@thirdlight/project-model';
+import { pathPaintFrame, samplePathPaint, VERTEX_PAINT_BYTES, type PathGrid, type PathPaintGrid, type PathPaintSide, type PathPaintSource, type SplineComponent } from '@thirdlight/project-model';
 
 import { PAINT_ATTRIBUTE } from './vertex-paint-draw';
 import { PreviewLife, type PathPaintPreview } from './vertex-paint-preview';
@@ -25,9 +23,8 @@ export interface PathGridOverride {
   readonly grid: PathGrid | null;
 }
 
-/** What paths an object's paint names: its architecture's and its spline. */
+/** What paths an object's paint names: its spline. */
 export interface PathPaintOwner {
-  readonly architecture?: Pick<ArchitectureComponent, 'outlines' | 'buildings' | 'elements'>;
   readonly spline?: SplineComponent;
 }
 
