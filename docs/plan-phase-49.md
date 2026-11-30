@@ -584,6 +584,11 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
   directory", as in 49a.1's first check; after the fix `check --failed` GREEN, 143 s (`gate-check-20261130-221903`:
   the three files pass). The export refusal is not found (49a.1's note stands).
 - `voxel-copy.test.ts` changed too (the bay's bank in its count).
+- **Check flake** (the export refusal, found): both refusals fell at hh:17:00–05, when the host's hourly
+  `~/.cache/clean-disk-tmp.sh` deleted every empty folder two deep under `~/.cache/thirdlight-tmp` at any age, so a
+  test's export root, empty until its export, went (D780's cause, in unit tests). Reproduced with that rule looping
+  beside `frozen-engine`, `voxel-fluid-formats`, `loadable` (3 of 3 red); the script now deletes only empty folders
+  untouched 6 h (`-mmin +360`, as its files), and the same run is green. No repo code changed.
 - **Not built (by the contract's split)**: the settle's wet writes are 49a.4's (`bankWetness` is the rule, `bankWrites`
   the drying form); `ctx.water` is 49a.6's (`VoxelWorldHost.flowAt` answers it); nothing draws flow before 49b.0.
 
