@@ -163,7 +163,7 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 | Item | Builds | Proven by |
 |---|---|---|
 | 49a.0 | **Opening.** The three.js release check and its assessment. D855 fixed (`freeVoxelId` never hands out an id world cells hold), and the bench worlds' water given a material record (the town, the hilly lake, the caves' pools), so later pictures draw a real fluid. The pictures' baseline taken for the new water cameras (§7) before anything changes. | unit on `freeVoxelId` over a world holding unrecorded ids; the new cameras' baseline pack opened and read |
-| 49a.1 | **Formats W1–W7 in the schema**: validation, canonical form, the descriptors, commands (`setMaterial` with a fluid block, a spline `flow` section, `voxelWorld.sea`, `voxelWorld.waterTable`, a body's `source`), the export contract (W5), the far cache format step (W7: the reader and writer, nothing built into it yet), the spec text in `voxel-format-spec.md`, `voxel-render-spec.md`, `format-versions.md`; the `water` shader's params read as the fluid block's defaults. | unit, over HTTP in Node: each field set, read back, refused out of range; a project without them unchanged byte for byte; an export holds the records W5 names and none of the authoring-only ones |
+| 49a.1 | done 2026-11-30: W1 fluid block, W2 fluid node (zeros), W3/W3b sea and water table, W4 flow guides, W5 records shipped, W7 far format 4 and the sea mask's bytes, stroke command v5 (water-table preview); specs. Over HTTP: set, read back, refused, old records byte for byte, export. Results §9 |
 | 49a.2 | **The fluid derive** (replaces the liquid part): surfaces where a liquid meets open space above it, per vertex the depth to the bed, the distance to the shore (capped) and the flow; sides only where a fluid stands against air it can be seen from (a fall's face, a cut bank), bottoms only where seen from below; the sea composed from W3's mask; the backend's sea mask built and rebuilt with the ground (W3); the eye-in-liquid test's data (as the gas part's runs). Its bytes and merge shared with the gas part where they are now (`derived-medium.ts`). The old quad layout removed. | unit on real worlds (the town's ponds, the hilly lake, the caves' pools, a fall cut into a slope, the sea at a shore): faces, depths and shore distances against a reference read of the cells; a removed bank shows no wall; same bytes in any chunk order and in a worker |
 | 49a.3 | **Flow**: one function (`@thirdlight/voxel`) from the cells and the records: flow guides and river splines give direction and speed along them, falls (a fluid cell over an open one at an edge) give a fall point and a downward speed, a surface that is not level (a settling body) flows downhill by its slope, a still body rests; written per vertex by 49a.2 and answerable at a point. Bank wetness: bodies, rivers and the settle write the cells over a shore wet, fading with height (one undo step with the body's write). | unit: a river's flow follows its curve; a still lake reads zero; a fall gives its point; a guide over a lake turns it; the same answer on the page, a worker and the simulation thread |
 | 49a.4 | **The settle tick**: a deterministic cellular settle on the simulation thread in a new frame slice (`fluidSettle`, a row of every tier's table): an active set of cells (any edit touching a fluid or the cells beside one, a breached body, a source below its level, the sea at an opened cave), each tick moving fill down first, then sideways toward lower neighbours by the fluid's `flowRate` (lava slow, water fast), bounded by cells a tick, sleeping when nothing moves; sources refill to their level, the sea is a source at its level, and a cell dug open below the water table (W3b) seeps full from the table; written through the same edit path as `ctx.voxels` (the overlay, the liquid part's narrow feed), so a settled lake is saved as cells. In the editor's Play it runs the same; the editor's bodies still regenerate exactly when their ground is edited. D782 (mips refreshed by a liquid-only edit) and D783 (no whole-chunk far rebuild for one) closed here or in 49b.4 with W7. | unit with real worlds and the real streamer: a dug channel off a lake fills to the lake's level and the lake drops by the volume moved; a source refills; lava at its rate moves less than water in the same ticks; two runs give the same cells (determinism); a save mid-settle restored settles to the same cells; the tick's cell bound holds on a breached lake of the town (counts, never times) |
@@ -188,7 +188,7 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 | Item | Status |
 |---|---|
 | 49a.0 | done 2026-11-30: three.js 0.187.0 is the newest. D855 fixed (free ids skip ids world cells hold; 98f1d304). Water id 5 recorded (`voxel-water`) on the bench and staging. Water cameras L29–L36 and E16 (bench-water.ts) and their baseline taken and read; D900 opened (black sky at the west edge). Check green. Results §9 |
-| 49a.1 | not started |
+| 49a.1 | done 2026-11-30: W1 fluid block, W2 fluid node (zeros), W3/W3b sea and water table, W4 flow guides, W5 records shipped (water body, river kind and flow), W7 far format 4 (liquid channel) and the sea mask's bytes, stroke command v5 (water-table preview); specs and reference. Over HTTP: set, read back, refused, old records byte for byte, export. Results §9 |
 | 49a.2 | not started |
 | 49a.3 | not started |
 | 49a.4 | not started |
@@ -273,6 +273,32 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
      noted for 49a.1 (`BENCH_SEA`; nothing dug); the walker a box with the 3D character controller in the lake's west
      shallows (about 0.6 m deep) under a follow camera, ids L29–L36 and E16.
 
+- **2026-11-30 — 49a.1, defaults chosen, owner to confirm**:
+  1. **W1's fields**: §4's groups with these fields beyond its words, each to hold a `water` shader param it names as
+     read: `look.fresnel` (its `fresnel`), `look.normalTiling` (its `waveScale`, repeats a metre) and `flow.drift`
+     (its constant `flow` scroll); its `opacity` reads as `look.absorption` = −ln(1 − opacity). `look.glow` is a
+     boolean (default on: a material's emissive is its glow). Ranges generous and physical (render spec §1).
+  2. **W1's graph** is the material's own `graph` field (a material may already hold one beside its voxel part); the
+     fluid block names none.
+  3. **The defaults** shared with the `water` shader kind are its params' defaults (deep `#1d5f8a`, shallow
+     `#4fb3c9`, roughness 0.1, normal 0.6 and 2 repeats, Fresnel 3); the rest in `FLUID_DEFAULTS` with their reasons
+     (absorption 0.15/m, waves 5 cm × 4 m × 4, caustics on, foam width the spline water's 1.5 m, underwater 0.1/m).
+  4. **The sea and water table's material** must be a liquid material of the project: a scene reference rule
+     (`reference_missing` / `field_value` at `…/voxelWorld/sea/material`), checked as a decal's material is; level within
+     ±16,384 m (the cell bounds).
+  5. **The sea mask's place**: `sea.bin` in the world's far cache folder (`cache/voxel-far/<world>/`, where every
+     derived per-world file lives; the plan's "under `voxels/<world>/`" read as the world's far route), listed with
+     the cache's files and shipped in the catalog row's `far.files` (no new catalog key). Its header carries the world
+     revision it was built at.
+  6. **W3b's preview** is the stroke command's version 5, an optional `waterTable: true` on brush, fill, stamp, dig and
+     copy (refused on set and flood); the build writes version 5.
+  7. **W5's spline**: the shipped `voxels` section keeps `kind` and `material` (the section's schema requires the
+     material, and the runtime validates the scene; a river's material is its liquid), the rest stripped.
+  8. **W7's channel**: a per-node palette of liquids and two bytes a column (height in eighths of the node's cell, the
+     palette index), in `Q<level>/` region files beside `L` and `B`; a format-3 cache stays current (no rebuild forced).
+  9. **The river start's flow guide** is `flow: {}` (every field the engine's default), so the editor imports no
+     project-model value it may not.
+
 ## 9. Results
 
 ### 49a.0
@@ -316,6 +342,44 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
     third, the shore and grass round. Wrong: nothing beyond the plain look. Sure: high.
 - **Check**: `tools/gate.sh check` green at c8da4f44 with this item's docs, 275 s (`gate-check-20261130-173826`:
   948 unit files, boot 5 of 5).
+
+### 49a.1
+
+- **Built** (7acab8d6, 1adfd5a8, ada9fafa): project-model `voxel-fluid.ts` (the block's field table, `FLUID_DEFAULTS`,
+  validate, canonical, merge along an instance chain, `resolveVoxelFluid`, `waterParamsAsFluid`, its asset refs; the
+  textures and sounds ship with the material), wired into the voxel part (`voxel-materials.ts`: only a liquid has
+  one); the graph's `fluid` node (`material-graph-kinds.ts`, the compiler's ports and a zeros case); `voxelWorld.sea`
+  and `.waterTable` with their descriptors and the liquid rule (`project-v4.ts`); `waterBody.source`; `spline.flow`
+  with its descriptor, the world mode's river start laying `flow: {}`; the stroke command's v5 `waterTable`; the
+  exporter keeping the body, the river's kind, material and flow, the sea and table; `far.json` format 4 with its
+  `liquid` record, `writeFarLiquidChannels`, `FarCacheReader.liquidChannel`, the sea mask's codec and
+  `writeSeaMask`/`readSeaMask` (`@thirdlight/voxel` `far-liquid.ts`), shipped in `far.files` and read past by the
+  run-time node source. Specs: format spec §3.10 and *Stroke command v5*, render spec §1 and §4, the versions
+  register, `voxel-engine.md` (§2, §6 row 3).
+- **Tests and what each does with the feature broken** (the three breaks named below made once, then put back; the
+  rest by their assertions, not run broken):
+  `tests/integration/voxel-world/voxel-fluid-formats.test.ts` (real backend over HTTP, a world on disk): every new
+  field set, read back from the files in canonical order and refused out of range (12 fluid fields, sea and table, a
+  body's source, a guide's four, a v4 or set stroke with the preview), the project's old records byte for byte through
+  other edits, and an export: the body, the river's kind and flow, the sea in the shipped scene, no structure, fog body
+  or river bed, the liquid channel and the sea mask in the catalog. With the exporter stripping `waterBody` again the
+  export test fails; with `fluid` dropped by the canonical form the material test fails (`no_change`); with `source`
+  written as false by default the byte-for-byte test fails. `packages/workspace/src/voxel-far-liquid.test.ts` (a real
+  built cache): channels read back column for column, nothing stored for a dry node, every level listed, Q files
+  shipped, a format-3 cache current, the sea mask bit for bit and removed, the codecs' refusals.
+  `packages/project-model/src/voxel-fluid.test.ts` (defaults, the flow rate from the profile, chain folding, the water
+  params' mapping), `edit-strokes.test.ts` (v5 on each kind, refused on v4, set and flood), `material-graph.test.ts`
+  (the node compiles with no problem; with the default case's guard taken out it reports an unknown node).
+- **Tests changed** (no test archived): `voxel-water.test.ts`'s export test now proves the record ships in
+  `scene.json` (it read the manifest and `content/` only, where scenes never ship: the roadmap's note);
+  version 4 → 5 in the strokes the editor's tools and the bench tests expect; format 3 → 4 in two far cache tests;
+  the script access digest re-pinned (new optional fields, same schema); the descriptor bases carry the new fields;
+  the generic Inspector test skips the sea and table (the fixture has no liquid material; covered over HTTP above).
+  The reference regenerated (its type pages re-split; seven manual links and one lookup test follow them).
+- **Pictures**: none retaken: nothing draws differently (the fluid block, node and channel are read by nothing that
+  draws before 49b).
+- **Stored beyond W1–W7 and W3b**: none. Defaults in §8 (49a.1). No D-row opened or closed.
+- **Check**: CHECK_RESULT
 
 ## 10. Questions (at most five; each default stands if not answered)
 
