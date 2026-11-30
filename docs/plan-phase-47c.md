@@ -909,6 +909,36 @@ Each names its foundation (`voxel-engine.md` §6).
   test's text and code were unchanged (the fix is in the skill's markdown, which the tool does not count). Not run
   again.
 
+### 47c.9
+
+- **Close fixes** (the review's list, one agent; each with a unit test seen failing without its fix):
+  - D867 fixed (791ca63a, b543bfdc): a change made while a far rebuild runs is gathered for a second rebuild after it
+    lands, checked against the revision the first wrote. `voxel-far-jobs.test.ts` (real files): a dig queued ahead of
+    the rebuild answered `stale` before the fix; a structure's follow then a dig left the cache a revision behind for
+    good ("built at revision 3, the world is at 2"), the shape of D865. `voxel-far-follow.test.ts` (fake timers).
+  - D865 still open: E12 on staging with the fix ended as before (far cache 565, world 573 after 121 s); what was ruled
+    out is in its row. Staging's town cache was current before the run (563/563) and was built whole after it to
+    573/573 in about 24 minutes (staging started 00:51, current 01:15), then staging stopped.
+  - D868 fixed (7f46a736 the boundary rule: protocol may import voxel; 6f66a9de): no count on the worlds a play
+    streams; world names checked with `VOXEL_WORLD_NAME_RE` (`bridge.test.ts`: 1,000 worlds refused before).
+  - D870: the tool error keeps the cause (e87c9ab8; `mcp.e2e.test.ts`, a stopped backend's port: "fetch failed" alone
+    before). The guide test passed in three shared runs and stays isolated (31a3da83). The close's own unit run then
+    had `voxel-query.test.ts` fail the same way in a shared worker: `fetch failed`, cause `ECONNRESET` on read, the
+    request after a 32 × 32 heights read over a 4 km world (that test passed earlier the same day on the same code; not
+    run again). Still open.
+  - D869 fixed: one surface composition, `composeSurface` + `surfaceAnswerFields` over a lattice list, read by
+    `ctx.voxels.surfaceAt` and `queryVoxels` (3c2536c3); one stream wiring, `followStream` + `followStamps`, for Play's
+    world host and the Scene view's rooms (b53e001d; the host still joins the stamps only with a grid). Existing tests
+    unchanged and green.
+  - D871 left open for the owner: the budget's doc and voxel-engine.md §4 say it bounds the selection's estimate and
+    is exceeded by design after a jump (3c8e29bf).
+- **E12 again** (`--only E5,E6,E12`, one capped run, 373 s; `~/.cache/thirdlight-phase47c/work/close-fix/pictures/`,
+  the jump `pictures.raw/screen-world-map-jumped.png`): the map and the jumped view read the same as 47c.5's by eye
+  (the same world square, markers and panel; the same grass from a few metres up). Facts: the map's far field 622
+  nodes, 11,269 bricks as before, its GPU bytes 382.3 MiB against 309.6; after the jump 6,512 nodes, 108,447 bricks,
+  473.7 MiB (6,509, 108,396, 473.7 before), settled in 51.6 s (49.9); the pan's frames the same (p50 16.7 ms). The far
+  follow did not land before staging stopped (D865 above).
+
 ## 10. Questions (at most five; each default stands if not answered)
 
 1. **Does Play hear edits made while it runs (D459)?** With it, a stroke or a structure changed in the editor or by an
