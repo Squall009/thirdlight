@@ -565,6 +565,19 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
   count with its bank); `voxel-splines.test.ts` (a river into a lake: the lake's step now writes its bank round the
   mouth, `writeWater` after `writeSplines`). None archived.
 - **Stored beyond W1–W7 and W3b**: none (wetness is stored already; the flow is derived). No D-row opened or closed.
+- **Pictures** (`~/.cache/thirdlight-phase49/work/49a.3/pictures/`, 5 of 5 in 174 s, each opened beside 49a.2's take;
+  staging's far cache brought current first (736 → 738, a whole rebuild, 23 min at the 10 GB cap) and 2 revisions
+  behind again after the run (753 / 755, the bench's undos: D865); staging stopped). Flow does not show in the plain
+  look (nothing draws it before 49b.0): unverified in any picture. Sees / Wrong / Sure:
+  - L29 lake: the same lake; its dug rim just over the waterline is darker and greyer (the wet bank; 5,977 pixels
+    changed, 97 % darker, all along the rim). Wrong: the plain look. Sure: high.
+  - E16 wading: the same; the lake's rim at the waterline darker, as L29 (with a few far-field pixels at the horizon).
+    Sure: high.
+  - L30 river: no change seen (284 pixels, a few at the far houses' edges): the river's wet bank is the thin cut edge
+    at its waterline, too small at this distance to show. Sure: medium.
+  - L31 fall: no change seen (342 scattered pixels). Wrong: reads as stairs (the plain look). Sure: high.
+  - L35 sea's shore: no bank (the sea is composed, not a body: none is written); the changes are a pixel's line
+    along the sea's and the hills' edges. Wrong: the sky black (D900). Sure: high.
 - **Not built (by the contract's split)**: the settle's wet writes are 49a.4's (`bankWetness` is the rule, `bankWrites`
   the drying form); `ctx.water` is 49a.6's (`VoxelWorldHost.flowAt` answers it); nothing draws flow before 49b.0.
 
