@@ -240,6 +240,9 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   the editor showing a pack add's skipped commands;
   a store for exported clipped decals; E14 framed so the player and flowers show; staging's far cache current before a
   picture run without a 24-minute rebuild (D865).
+- From 49a.0: staging's backend at its 6 GB picture cap was killed by memory during a whole far-cache rebuild of the
+  town (it finished at 10 GB in 25 min); D865 again after the water bench's undos (the far route rebuilt it); the world
+  map screen E12 makes its own water material where the bench's recorded water (id 5) would do.
 - From 48.6: the editor's instance brush onto a voxel world's ground (it lands only on objects with a collider);
   the decal-clip mesh encode and decode in project-model, used only by their test (or used again if a decal store
   comes back);
