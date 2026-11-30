@@ -145,6 +145,9 @@ describe('a voxel world under a body', () => {
     // Chunk 1 lands: every section derives, and the column settles on the ground's body.
     for (const go of queue.splice(0)) go();
     await until('the column to settle', () => host.collisionReadyAt(at[0], at[2]));
+    // The column may settle on the chunk's collision-only result first (its body stands for the ground until the full
+    // result lands): under load that result can come a step before the full one, so the full one is waited for.
+    await until('the ground chunk\u2019s full result', () => streamer!.chunkReady(0, cy, 0));
     expect(streamer!.chunkReady(0, cy, 0)).toBe(true);
     // The ground under the point collides now, at the ground's top (within a cell: the terrain mesher's slopes).
     const top = at[1] + 4;

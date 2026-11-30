@@ -655,6 +655,11 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
   host: 68 of 70 ticks on the pond (a tick's derive requests), a reading only.
 - **Stored beyond W1–W7 and W3b**: none (the settle's state is its cells; no save section, field or file). No D-row
   opened or closed (D782, D783 to 49b.3/49b.4, §8 49a.4 #8).
+- **Check**: `tools/gate.sh check` 312 s RED at 4765617c (`gate-check-20261130-232324`: 957 of 958 unit files, boot 5
+  of 5): `collision-ready.test.ts` asserted the chunk's full result the moment the column read as settled, but a
+  column settles on a chunk's collision-only result first (its body stands for the ground), which under load lands a
+  step before the full one; the test now waits for the full result after the column settles (what it proves, that
+  nothing settles before chunk 1 lands, is unchanged). `check --failed` GREEN, 38 s (`gate-check-20261130-232915`).
 - **Unverified**: motion (stills only); a woken sea at the world's edge pours off it, a river's open end spills
   (roadmap's notes).
 
