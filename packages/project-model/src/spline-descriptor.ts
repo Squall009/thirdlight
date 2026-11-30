@@ -10,14 +10,11 @@ import type { ComponentDescriptor } from './descriptor-types';
 import { decalLayersField } from './decal-descriptor';
 import { MATERIAL_ID_MAX, SPLINE_VOXEL_KINDS } from '@thirdlight/voxel';
 import {
-  SPLINE_FALLOFF_DEFAULT,
   SPLINE_LIMITS,
   SPLINE_MESH_KINDS,
   SPLINE_MESH_STEP_DEFAULT,
   SPLINE_RIVER_DEPTH_DEFAULT,
-  SPLINE_SCATTER_MARGIN_DEFAULT,
   SPLINE_SURFACE_OFFSET_DEFAULT,
-  SPLINE_TERRAIN_SHAPES,
   SPLINE_WATER_FLOW_DEFAULT,
   SPLINE_WATER_FOAM_DEFAULT,
   SPLINE_WIDTH_DEFAULT,
@@ -26,7 +23,7 @@ import {
 const L = SPLINE_LIMITS;
 const D = L.distanceMax;
 
-// A new spline is a 40 m run along x: long enough to see a road's carve and paint, short enough to place by hand.
+// A new spline is a 40 m run along x: long enough to see what it makes, short enough to place by hand.
 const POINTS_NEW = [{ at: [0, 0, 0] }, { at: [20, 0, 0] }, { at: [40, 0, 0] }];
 
 export const spline: ComponentDescriptor = {
@@ -43,23 +40,6 @@ export const spline: ComponentDescriptor = {
     ]), { required: true, minItems: L.minPoints, maxItems: L.maxPoints, handle: 'spline', default: POINTS_NEW }),
     bool('closed', 'Closed', 'The curve runs back from the last point to the first (3 points or more).', { default: false, omitDefault: true }),
     num('width', 'Width', 'Metres across where a point names none.', { min: 0, max: L.widthMax, step: 0.1, unit: 'm', default: SPLINE_WIDTH_DEFAULT }),
-    obj('terrain', 'Terrain', 'Shape and paint the terrains it crosses (never a block layer: it stops at its cells).', [
-      enm('shape', 'Shape', 'Flatten the ground to it, only lower, only raise, or only paint.', SPLINE_TERRAIN_SHAPES, { default: 'flatten', labels: { none: 'Paint only' } }),
-      num('falloff', 'Falloff', 'Metres past the half width the change fades over.', { min: 0, max: D, step: 0.5, unit: 'm', default: SPLINE_FALLOFF_DEFAULT }),
-      num('depth', 'Depth', 'Metres the centre is cut below the points, shallowing to the edges (a channel).', { min: 0, max: D, step: 0.1, unit: 'm', default: 0 }),
-      num('offset', 'Offset', 'Metres the whole width lies below the points (a road\'s bed).', { min: 0, max: D, step: 0.05, unit: 'm', default: 0 }),
-      obj('paint', 'Paint', 'A layer painted along it, over the rules, under hand paint.', [
-        int('layer', 'Layer', 'The material layer painted.', { required: true, min: 0, max: 255, default: 1 }),
-        num('strength', 'Strength', 'How much of the layer at the centre (0-1].', { min: 0.01, max: 1, step: 0.05, default: 1 }),
-        num('width', 'Width', 'Metres painted fully (empty: the width).', { min: 0, max: L.widthMax, step: 0.1, unit: 'm' }),
-        num('falloff', 'Falloff', 'Metres it fades over (empty: the terrain falloff).', { min: 0, max: D, step: 0.5, unit: 'm' }),
-      ]),
-      int('order', 'Order', 'Where splines cross, the higher order wins.', { min: -1_000_000, max: 1_000_000, default: 0 }),
-    ]),
-    obj('scatter', 'Keep clear of scatter', 'No scatter rule places a copy within the band.', [
-      num('margin', 'Margin', 'Metres past the half width kept clear.', { min: 0, max: D, step: 0.5, unit: 'm', default: SPLINE_SCATTER_MARGIN_DEFAULT }),
-      list('rules', 'Rules', 'Only these scatter rules (empty: all).', str('*', 'Rule', 'A scatter rule id.', { minLength: 1, maxLength: 32 })),
-    ]),
     obj('mesh', 'Mesh', 'A mesh along it with levels of detail: a profile swept along, or a river\'s water. It wears Materials slot "spline" (or "*").', [
       enm('kind', 'Kind', 'A swept profile, or water with flow and foam.', SPLINE_MESH_KINDS, { default: 'surface', labels: { surface: 'Surface', water: 'Water' } }),
       list('profile', 'Profile', `The cross-section, left to right: ${L.profilePoints} points at most (empty: flat).`, vec2('*', 'Point', 'Across in half widths (-1 to 1), up in metres.', { min: -D, max: D, step: 0.05, labels: ['across', 'up'] }), { minItems: 2, maxItems: L.profilePoints }),
@@ -104,20 +84,19 @@ export const spline: ComponentDescriptor = {
   add: { kind: 'menu', value: { points: POINTS_NEW } },
   create: [
     { label: 'Spline', menu: 'Level', value: { points: POINTS_NEW } },
-    // A two-lane road: flattened 0.1 m under its surface mesh, its verges painted layer 1, scatter kept 1 m clear.
-    { label: 'Road', menu: 'Level', value: { points: POINTS_NEW, width: 8, terrain: { offset: 0.1, falloff: 6, paint: { layer: 1, falloff: 2 } }, scatter: {}, mesh: { tiling: 8 } } },
-    // A river: a channel carved 2 m deep at its centre, water 0.3 m below its banks (they meet near the edges).
-    { label: 'River', menu: 'Level', value: { points: POINTS_NEW, width: 10, terrain: { shape: 'carve', depth: 2, falloff: 6 }, scatter: { margin: 2 }, mesh: { kind: 'water', offset: -0.3 } } },
+    // A two-lane road: its surface mesh.
+    { label: 'Road', menu: 'Level', value: { points: POINTS_NEW, width: 8, mesh: { tiling: 8 } } },
+    // A river: water 0.3 m below its points.
+    { label: 'River', menu: 'Level', value: { points: POINTS_NEW, width: 10, mesh: { kind: 'water', offset: -0.3 } } },
   ],
   handles: [{ kind: 'spline', label: 'Spline', bind: { points: 'points' }, space: 'local', loop: when('closed', true) }],
   icon: 'spline',
-  // A water mesh or a carved channel is a river; any other mesh is a road (the menu's two presets).
+  // A water mesh is a river; any other mesh is a road (the menu's two presets).
   iconVariants: [
     { icon: 'river', label: 'River', when: [{ path: 'mesh.kind', in: ['water'] }] },
-    { icon: 'river', label: 'River', when: [{ path: 'terrain.shape', in: ['carve'] }] },
     { icon: 'road', label: 'Road', when: [{ path: 'mesh' }] },
   ],
   iconCount: { path: 'points', one: 'point', many: 'points' },
-  excludes: ['terrain', 'architecture'].map((c) => ({ component: c, reason: 'a spline is its own object beside the level geometry it shapes' })),
+  excludes: ['architecture'].map((c) => ({ component: c, reason: 'a spline is its own object beside the level geometry it shapes' })),
   prefab: true,
 };

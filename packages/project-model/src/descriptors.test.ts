@@ -39,8 +39,8 @@ import { REMOVED_COMPONENTS } from './removed-game-data';
 import { COMPONENT_ENTITY_REFS } from './prefab-entity-refs';
 import { RETIRED_CONTENT_KEYS } from './retired-formats';
 
-/** Block layers' components went with their descriptors (a project's are kept as JSON values, H1). */
-const UNDESCRIBED = ['blockLayer', 'blockFootprint'];
+/** Block layers' and heightfield terrain's components went with their descriptors (a project's are kept as JSON values, H1). */
+const UNDESCRIBED = ['blockLayer', 'blockFootprint', 'terrain'];
 const described = (name: string): boolean => !UNDESCRIBED.includes(name.split('/')[0]!);
 import type { ModelErrorV2 } from './errors';
 import { validateInput } from './input';

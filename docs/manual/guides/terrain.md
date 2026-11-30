@@ -48,7 +48,7 @@ and comes back to it.
 How panels collapse, move and reset, Esc and Home: [Level editors](level-editors.md).
 
 **API:** [`createEntity`](../reference/ops-detail.md#op-createEntity) with a
-[`terrain`](../reference/components-rendering-1.md#component-terrain)
+`terrain`
 component naming its tiles (a tile without data is flat at 0 m):
 
 ```json
@@ -96,7 +96,7 @@ in this browser; every setting and key is on one page:
 as one command when you release.
 
 **API:** [`editTerrain`](../reference/ops-detail.md#op-editTerrain)
-([`EditTerrainArgs`](../reference/types-e-m.md#type-edit-terrain-args)),
+(`EditTerrainArgs`),
 points in world metres:
 
 ```json
@@ -133,7 +133,7 @@ command; **Revert to last bake** throws the edits away. Hand paint stays
 over the rules.
 
 **API:** `editTerrain` kind `bake` sets and bakes the rules in one command
-([`SurfaceRule`](../reference/types-m-t.md#type-surface-rule)):
+(`SurfaceRule`):
 
 ```json
 {"entityId": "<terrain>", "kind": "bake", "rules": [
@@ -159,7 +159,7 @@ camera while the game runs (a whole field of grass in wind:
 [Grow a meadow](meadow.md)).
 
 **API:** `editTerrain` kind `bake` with `scatter`
-([`ScatterRule`](../reference/types-m-t.md#type-scatter-rule)):
+([`ScatterRule`](../reference/types-p-t.md#type-scatter-rule)):
 
 ```json
 {"entityId": "<terrain>", "kind": "bake", "scatter": [
@@ -169,7 +169,7 @@ camera while the game runs (a whole field of grass in wind:
 A bake that names only `scatter` leaves the baked materials as they are.
 `queryTerrain {entityId, scatter: {}}` (MCP `tl_content_query target="terrain"`) counts
 each rule's copies. Scripts find, hide and remove copies with
-[`ctx.scatter`](../reference/script-api.md#ctx-scatter).
+`ctx.scatter`.
 
 ## Stamps and erosion (Stack)
 
@@ -185,7 +185,7 @@ the **Erode** panel; the Stamp tool's heightmap and height are the **New
 stamp** panel).
 
 **API:** `setComponent` of the terrain's `layers`
-([`TerrainLayer`](../reference/types-m-t.md#type-terrain-layer)) and
+(`TerrainLayer`) and
 `editTerrain` kind `erode`.
 
 ## Tiles and heightmaps

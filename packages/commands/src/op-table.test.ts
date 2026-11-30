@@ -9,7 +9,7 @@ import { assertRecorded, OP_ENTRIES, REDO, UNDO } from './op-table';
 import type { ForwardOp } from './types';
 
 const forwardOps = MUTATION_OPS.filter((op): op is ForwardOp => op !== 'undo' && op !== 'redo');
-const ALWAYS_REFUSED: readonly string[] = ['editBlocks'];
+const ALWAYS_REFUSED: readonly string[] = ['editBlocks', 'editTerrain'];
 
 describe('op table', () => {
   it.each(forwardOps)('%s has a forward step, and an undo and a redo for each entry kind it records', (op) => {

@@ -44,7 +44,7 @@ Put a **Voxel world** component (**+ Add component → Voxel world**) on an
 object of a scene; the world streams while that scene is loaded and goes
 when it unloads ([`ctx.scenes`](../../reference/script-api.md#ctx-scenes) is
 how a game changes levels). All its fields:
-[`voxelWorld`](../../reference/components-rendering-2.md#component-voxelWorld).
+[`voxelWorld`](../../reference/components-rendering-1.md#component-voxelWorld).
 
 | Setting | Default | What it does |
 |---|---|---|

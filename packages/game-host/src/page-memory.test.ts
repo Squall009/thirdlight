@@ -10,7 +10,6 @@ describe('the resident-bytes report', () => {
   it("gives every budget of the tier's table a row: the threads' readings added up, the adapter's own counts and budgets, null where nothing counts", () => {
     const diagnostics = {
       textures: { residentBytes: 100 * MIB, budgetBytes: 256 * MIB },
-      streaming: { residentBytes: 10 * MIB, budgetBytes: 768 * MIB },
       probes: { textureBytes: 4 * MIB, budgetBytes: 128 * MIB },
       surfaceCache: { usedBytes: 40 * MIB, budgetBytes: 32 * MIB },
     };
@@ -23,13 +22,12 @@ describe('the resident-bytes report', () => {
     expect(row.farGpu!.resident).toBe(96 * MIB);
     // The project's own texture budget (256), not the table's default (512).
     expect([row.textures!.resident, row.textures!.budget]).toEqual([100 * MIB, 256 * MIB]);
-    expect(row.worldStream!.resident).toBe(10 * MIB);
     expect(row.probes!.resident).toBe(4 * MIB);
     expect(row.surfaceCache!.use).toBe(1.25);
     expect([row.lightVolume!.resident, row.regionStitch!.resident]).toEqual([30 * MIB, 4 * MIB]);
     for (const id of ['walkGraph', 'farSelection', 'sceneObjects', 'sunField', 'voxelWalk', 'voxelCover', 'undo'] as const) expect([row[id]!.resident, row[id]!.use]).toEqual([null, null]);
     expect(m.page).toEqual({ resident: (392 + 4) * MIB, budget: (768 + 8 + 16 + 512 + 48 + 32 + 32) * MIB, target: MEMORY_BUDGET_BY_TIER.low.target!.page });
-    expect(m.gpu).toEqual({ resident: (96 + 100 + 10 + 40 + 4 + 30) * MIB, budget: (384 + 256 + 768 + 32 + 128 + 36 + 64 + 16) * MIB, target: MEMORY_BUDGET_BY_TIER.low.target!.gpu });
+    expect(m.gpu).toEqual({ resident: (96 + 100 + 40 + 4 + 30) * MIB, budget: (384 + 256 + 32 + 128 + 36 + 64 + 16) * MIB, target: MEMORY_BUDGET_BY_TIER.low.target!.gpu });
     // JSON-safe (the capture file holds it).
     expect(JSON.parse(JSON.stringify(m))).toEqual(m);
   });

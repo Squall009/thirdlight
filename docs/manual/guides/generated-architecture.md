@@ -96,7 +96,7 @@ take it).
 
 1. Rooms and a building on a block layer, one
    [`createEntity`](../reference/ops-detail.md#op-createEntity) with an
-   [`architecture`](../reference/components-rendering-2.md#component-architecture)
+   [`architecture`](../reference/components-rendering-1.md#component-architecture)
    component (outlines are [`ArchitectureOutline`](../reference/types-a-e.md#type-architecture-outline)s,
    buildings [`ArchitectureBuilding`](../reference/types-a-e.md#type-architecture-building)s;
    points in metres from the object, which stands at the layer's place):

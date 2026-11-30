@@ -71,9 +71,9 @@ describe('no block layer is offered', () => {
     expect(go).toBeDefined();
     expect(comp).toBeDefined();
     const goLabels = labels(go!.items);
-    // The table is the real one: its level entries that stay are there.
-    expect(goLabels).toContain('Terrain');
+    // The table is the real one: its level entries that stay are there; heightfield terrain is retired too.
     expect(goLabels).toContain('Structure');
+    expect(goLabels).not.toContain('Terrain');
     expect(goLabels.filter((l) => BLOCK.test(l))).toEqual([]);
     const compLabels = labels(comp!.items);
     expect(compLabels.length).toBeGreaterThan(10);

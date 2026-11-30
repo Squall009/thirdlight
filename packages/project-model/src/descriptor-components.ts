@@ -91,7 +91,6 @@ export const model: ComponentDescriptor = {
   handles: [],
   icon: 'model',
   excludes: [
-    { component: 'terrain', reason: 'a terrain is its own level geometry' },
     { component: 'box', reason: 'an object shows one model or box' },
     { component: 'instances', reason: 'an instance set places its own model many times' },
   ],
@@ -119,7 +118,6 @@ export const box: ComponentDescriptor = {
   handles: [{ kind: 'box3', label: 'Size', bind: { size: 'size' }, space: 'local', follows: 'transform' }],
   icon: 'box',
   excludes: [
-    { component: 'terrain', reason: 'a terrain is its own level geometry' },
     { component: 'model', reason: 'an object shows one model or box' },
     { component: 'instances', reason: 'an instance set places its own model many times' },
   ],
@@ -256,7 +254,6 @@ export const collider: ComponentDescriptor = {
     { kind: 'capsule', label: 'Capsule', bind: { radius: 'shape/radius', height: 'shape/height' }, space: 'local', when: when('shape/type', 'capsule'), follows: 'transform' },
   ],
   excludes: [
-    { component: 'terrain', reason: 'a terrain is its own level geometry' },
     { component: 'socketAttach', reason: 'a socket poses the object every step; a physics body is posed by physics' },
     { component: 'controller', reason: 'the player controller has its own capsule' },
     { component: 'playerSpawn', reason: 'a player spawn is a marker' },
@@ -338,7 +335,6 @@ export const controller: ComponentDescriptor = {
     { kind: 'height', label: 'Ledge height', bind: { height: 'ledgeHeight' }, space: 'local', from: 'capsule', when: when('ledgeClimb', true) },
   ],
   excludes: [
-    { component: 'terrain', reason: 'a terrain is its own level geometry' },
     { component: 'socketAttach', reason: 'a socket poses the object every step; the player is moved by its controller' },
     { component: 'collider', reason: 'the player controller has its own capsule' },
     { component: 'mover', reason: 'the player moves by input, not along waypoints' },
@@ -721,7 +717,6 @@ export const instances: ComponentDescriptor = {
   icon: 'instances',
   iconCount: { path: 'count', one: 'copy', many: 'copies' },
   excludes: [
-    { component: 'terrain', reason: 'a terrain is its own level geometry' },
     ...['box', 'model', 'collider', 'controller', 'modelAnimation', 'playerSpawn', 'light'].map((c) => ({ component: c, reason: 'an instance set is one model placed many times, with nothing of its own' })),
   ],
   prefab: false,
@@ -735,7 +730,7 @@ export const materials: ComponentDescriptor = {
   value: map('materials', 'Materials', 'Material slot → project material.', 'Slot', ref('*', 'Material', 'A project material.', 'material'), { keyFormat: 'materialSlot', minEntries: 1, maxEntries: MAX_MATERIAL_SLOTS }),
   add: { kind: 'pick', value: {}, pick: ['*'] },
   handles: [],
-  requiresAnyOf: { components: ['model', 'box', 'instances', 'terrain', 'spline', 'architecture'], reason: 'materials dress a model, a box, an instance set, a terrain (its layered material: "*"), a spline\'s mesh ("spline") or generated architecture (its trim material: "architecture")' },
+  requiresAnyOf: { components: ['model', 'box', 'instances', 'spline', 'architecture'], reason: 'materials dress a model, a box, an instance set, a spline\'s mesh ("spline") or generated architecture (its trim material: "architecture")' },
   excludes: [],
   prefab: true,
 };
@@ -756,7 +751,7 @@ export const materialParams: ComponentDescriptor = {
   ),
   add: { kind: 'tool', tool: 'Materials section of the Inspector (override a public parameter)' },
   handles: [],
-  requiresAnyOf: { components: ['model', 'box', 'instances', 'terrain', 'spline', 'architecture'], reason: 'material parameters belong to the materials of a model, a box, an instance set, a terrain, a spline or generated architecture' },
+  requiresAnyOf: { components: ['model', 'box', 'instances', 'spline', 'architecture'], reason: 'material parameters belong to the materials of a model, a box, an instance set, a spline or generated architecture' },
   excludes: [],
   prefab: true,
 };

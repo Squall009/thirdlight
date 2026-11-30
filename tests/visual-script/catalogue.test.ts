@@ -531,8 +531,6 @@ describe('the visual-script catalogue (every node type compiles and runs)', () =
       'random.pick',
       'random.stream().pick',
       'saves.migration',
-      // The scatter copies scripts hid or removed are read as data (a save keeps them).
-      'scatter.changed',
       // The timeline events as a list (Timeline ended / marker check one).
       'timeline.events',
       // A region (point, box or ball) and a world handle are not graph types yet (brushes bring region inputs).

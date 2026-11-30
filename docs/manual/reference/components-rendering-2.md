@@ -4,52 +4,6 @@ _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit
 
 The Rendering components. Fields list the stored keys; paths with `[]` are list items and `{}` map values.
 
-<a id="component-voxelWorld"></a>
-## voxelWorld — Voxel world
-
-Streams one of the project's voxel worlds (voxels/<world>/) round the camera while this scene is loaded.
-
-- Category: Rendering
-- Added: from "+ Add component", starting as `{"world":"world"}`
-- On prefab objects: no
-- Rule: The world is the project's folder voxels/<world>/; it streams while the scene holding this object is loaded.
-
-| Field | Type | Default | Range | Description |
-|---|---|---|---|---|
-| `world` | string, id, 1–64 chars | `"world"` |  | **World.** The world's name: its folder voxels/<world>/ in the project (lower-case letters, digits, - and _). (required; scripts read; format id) |
-| `ring` | object |  |  | **Load ring.** Where chunks load round the focus and how far past it they stay (the hysteresis). (scripts read) |
-| `ring.loadRadius` | number | `192` | 1 – 100000, step 1, m | **Load radius.** Metres across the ground within which chunks load. |
-| `ring.unloadRadius` | number |  | 1 – 100000, step 1, m | **Unload radius.** Metres across the ground past which loaded chunks go (below the load radius: taken as it; empty: the load radius + 32 m). |
-| `ring.loadHeight` | number | `96` | 1 – 100000, step 1, m | **Load height.** Metres above and below within which chunks load. |
-| `ring.unloadHeight` | number |  | 1 – 100000, step 1, m | **Unload height.** Metres above and below past which loaded chunks go (below the load height: taken as it; empty: the load height + 32 m). |
-| `collision` | object |  |  | **Collision ring.** Where loaded chunks have colliders round a focus (never past the load ring). (scripts read) |
-| `collision.radius` | number | `48` | 1 – 100000, step 1, m | **Radius.** Metres across the ground. |
-| `collision.height` | number | `24` | 1 – 100000, step 1, m | **Height.** Metres above and below. |
-| `levels` | object |  |  | **Detail levels.** Where the world is drawn coarser, from full detail near the camera and characters to 2 m voxels far out (level 0 always covers the collision ring). (scripts read) |
-| `levels.level0` | number | `64` | 1 – 100000, step 1, m | **Full detail.** Metres across the ground within which the world is drawn at full detail (0.5 m voxels) with its kit pieces; at least the collision radius + 8 m. |
-| `levels.level1` | number | `128` | 1 – 100000, step 1, m | **Level 1.** Metres across the ground within which 1 m voxels are drawn; past it, 2 m voxels to the load ring (below full detail: taken as it). |
-| `levels.relief` | number | `16` | 0 – 100000, step 1, m | **Relief.** Metres from the focus within which surfaces are drawn with relief: meshed finer and moved by their materials' heights, fading out toward it (0: none; past full detail: taken as it). How fine is the quality level's voxel relief; no tier draws any unless its level sets one. |
-| `quality` | map key → object |  |  | **Per quality level.** The distances at a quality level, by the level's id: a scale of the distances above (absent: the level's voxel ring scale), or distances of its own (each one replaces the scaled one). (scripts read) |
-| `quality{}.scale` | number |  | 0.25 – 4, step 0.05, × | **Scale.** Every distance above times this at the level. |
-| `quality{}.ring` | object |  |  | **Load ring.** Where chunks load round the focus and how far past it they stay (the hysteresis). |
-| `quality{}.ring.loadRadius` | number |  | 1 – 100000, step 1, m | **Load radius.** Metres across the ground within which chunks load. |
-| `quality{}.ring.unloadRadius` | number |  | 1 – 100000, step 1, m | **Unload radius.** Metres across the ground past which loaded chunks go (below the load radius: taken as it; empty: the load radius + 32 m). |
-| `quality{}.ring.loadHeight` | number |  | 1 – 100000, step 1, m | **Load height.** Metres above and below within which chunks load. |
-| `quality{}.ring.unloadHeight` | number |  | 1 – 100000, step 1, m | **Unload height.** Metres above and below past which loaded chunks go (below the load height: taken as it; empty: the load height + 32 m). |
-| `quality{}.collision` | object |  |  | **Collision ring.** Where loaded chunks have colliders round a focus (never past the load ring). |
-| `quality{}.collision.radius` | number |  | 1 – 100000, step 1, m | **Radius.** Metres across the ground. |
-| `quality{}.collision.height` | number |  | 1 – 100000, step 1, m | **Height.** Metres above and below. |
-| `quality{}.levels` | object |  |  | **Detail levels.** Where the world is drawn coarser, from full detail near the camera and characters to 2 m voxels far out (level 0 always covers the collision ring). |
-| `quality{}.levels.level0` | number |  | 1 – 100000, step 1, m | **Full detail.** Metres across the ground within which the world is drawn at full detail (0.5 m voxels) with its kit pieces; at least the collision radius + 8 m. |
-| `quality{}.levels.level1` | number |  | 1 – 100000, step 1, m | **Level 1.** Metres across the ground within which 1 m voxels are drawn; past it, 2 m voxels to the load ring (below full detail: taken as it). |
-| `quality{}.levels.relief` | number |  | 0 – 100000, step 1, m | **Relief.** Metres from the focus within which surfaces are drawn with relief: meshed finer and moved by their materials' heights, fading out toward it (0: none; past full detail: taken as it). How fine is the quality level's voxel relief; no tier draws any unless its level sets one. |
-| `sectionEdge` | int (one of 8, 16, 32) | `16` | step 1 | **Section edge.** Voxels along the edge of the sections a chunk is rebuilt in after an edit: smaller rebuilds less per edit, larger draws fewer pieces. (scripts read) |
-| `savedFields` | list of enum: `material`, `role`, `shape`, `wetness`, distinct | `["material","role","shape"]` |  | **Saved fields.** The fields of the game's changes to the world that a game save keeps; the rest are dropped on quit (wetness, by default, which weather sets again). (scripts read) |
-| `decalLayers` | int | `255` | 0 – 255, step 1 | **Decal layers.** The decal layers projected decals mark it in: a decal marks it when their layers share one (none: no projected decal marks it). Absent: every layer. (stored only when not the default; scripts read) |
-| `blendMetres` | number | `0.25` | 0 – 0.5, step 0.05, m | **Material blend.** Metres over which neighbouring voxel materials blend where neither sets its own blend (0: hard cell lines; the smaller wins where two meet). Changes live, no remesh. (scripts read) |
-| `bakeLevel` | number (one of 2, 1, 0.5) | `2` | m | **Brick bake.** How fine the world's far bricks are baked into its cache: 2 m (the cache's own levels), 1 m or 0.5 m (baked too: more disk and a longer bake). Baked to 0.5 m round the camera, the world draws baked bricks past the detail ring; otherwise it keeps its level-1/2 mesh rings there unless Fine build is compute. A world two scenes name is baked to the finer. (scripts read) |
-| `fineBuild` | enum: `off`, `compute` | `"off"` |  | **Fine build.** Whether the 0.5 m and 1 m bricks past the detail ring that the bake does not hold are built while playing: off (the mesh rings draw there) or compute (built on the GPU, WebGPU only; WebGL 2 keeps the mesh rings). With a 1 m bake, compute builds only the 0.5 m band. (scripts read) |
-
 <a id="component-voxelStructure"></a>
 ## voxelStructure — Voxel structure
 

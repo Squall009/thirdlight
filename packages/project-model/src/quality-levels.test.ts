@@ -274,12 +274,12 @@ describe('the memory budget per tier', () => {
   it("sums the page's and the GPU's entries against the low tier's hardware target (the undo is the backend's); medium and high have none of their own", () => {
     const low = MEMORY_BUDGET_BY_TIER.low;
     // The page: the stream, the regions' stitch, the walk graph, physics, far nodes, a scene, voxel ground cover; the GPU: the far field, textures, the
-    // world's cells, the surface cache and probes (the old scene kinds), the light volume, the sun field, the walk.
-    expect(low.sums).toEqual({ page: (768 + 8 + 16 + 512 + 48 + 32 + 32) * MIB, gpu: (384 + 512 + 768 + 32 + 128 + 36 + 64 + 16) * MIB });
+    // surface cache and probes (the old scene kinds), the light volume, the sun field, the walk.
+    expect(low.sums).toEqual({ page: (768 + 8 + 16 + 512 + 48 + 32 + 32) * MIB, gpu: (384 + 512 + 32 + 128 + 36 + 64 + 16) * MIB });
     expect(low.target).toEqual({ page: LOW_MEMORY_BUDGET_MIB.pageHeap * MIB, gpu: LOW_MEMORY_BUDGET_MIB.gpu * MIB });
     expect(low.sums.page).toBeLessThanOrEqual(low.target!.page);
     expect(low.sums.gpu).toBeLessThanOrEqual(low.target!.gpu);
-    expect(MEMORY_BUDGET_BY_TIER.high.sums).toEqual({ page: (1024 + 8 + 16 + 512 + 48 + 32 + 96) * MIB, gpu: (384 + 512 + 768 + 128 + 128 + 48 + 64 + 16) * MIB });
+    expect(MEMORY_BUDGET_BY_TIER.high.sums).toEqual({ page: (1024 + 8 + 16 + 512 + 48 + 32 + 96) * MIB, gpu: (384 + 512 + 128 + 128 + 48 + 64 + 16) * MIB });
     expect([MEMORY_BUDGET_BY_TIER.medium.target, MEMORY_BUDGET_BY_TIER.high.target]).toEqual([null, null]);
   });
 });

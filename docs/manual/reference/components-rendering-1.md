@@ -12,7 +12,6 @@ Shows an imported 3D model (a whole file or one named piece of it).
 - Category: Rendering
 - Added: from "+ Add component" after picking `asset/assetId` (the rest starts as `{"asset":{}}`)
 - On prefab objects: yes
-- Cannot share an object with `terrain`: a terrain is its own level geometry
 - Cannot share an object with [`box`](#component-box): an object shows one model or box
 - Cannot share an object with [`instances`](#component-instances): an instance set places its own model many times
 - Icon: model
@@ -41,7 +40,6 @@ A simple coloured box (blocking out a level, placeholders).
 - Category: Rendering
 - Added: from "+ Add component", starting as `{"size":[1,1,1],"material":{"color":"#b0b0b0"}}`
 - On prefab objects: yes
-- Cannot share an object with `terrain`: a terrain is its own level geometry
 - Cannot share an object with [`model`](#component-model): an object shows one model or box
 - Cannot share an object with [`instances`](#component-instances): an instance set places its own model many times
 - Icon: box
@@ -73,7 +71,7 @@ Which project material each of the object's materials uses ("*": all of them).
 - Category: Rendering
 - Added: from "+ Add component" after picking `*` (the rest starts as `{}`)
 - On prefab objects: yes
-- Needs one of [`model`](#component-model), [`box`](#component-box), [`instances`](#component-instances), `terrain`, [`spline`](#component-spline), [`architecture`](#component-architecture) on the same object: materials dress a model, a box, an instance set, a terrain (its layered material: "*"), a spline's mesh ("spline") or generated architecture (its trim material: "architecture")
+- Needs one of [`model`](#component-model), [`box`](#component-box), [`instances`](#component-instances), [`spline`](#component-spline), [`architecture`](#component-architecture) on the same object: materials dress a model, a box, an instance set, a spline's mesh ("spline") or generated architecture (its trim material: "architecture")
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -87,7 +85,7 @@ This object's values for the public parameters of its graph materials (the mater
 - Category: Rendering
 - Added: by a tool: Materials section of the Inspector (override a public parameter)
 - On prefab objects: yes
-- Needs one of [`model`](#component-model), [`box`](#component-box), [`instances`](#component-instances), `terrain`, [`spline`](#component-spline), [`architecture`](#component-architecture) on the same object: material parameters belong to the materials of a model, a box, an instance set, a terrain, a spline or generated architecture
+- Needs one of [`model`](#component-model), [`box`](#component-box), [`instances`](#component-instances), [`spline`](#component-spline), [`architecture`](#component-architecture) on the same object: material parameters belong to the materials of a model, a box, an instance set, a spline or generated architecture
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -139,7 +137,6 @@ One model placed many times (grass, rocks, trees), stored as a binary transform 
 - Category: Rendering
 - Added: by a tool: instance brush or instance import
 - On prefab objects: no
-- Cannot share an object with `terrain`: a terrain is its own level geometry
 - Cannot share an object with [`box`](#component-box): an instance set is one model placed many times, with nothing of its own
 - Cannot share an object with [`model`](#component-model): an instance set is one model placed many times, with nothing of its own
 - Cannot share an object with [`collider`](components-physics.md#component-collider): an instance set is one model placed many times, with nothing of its own
@@ -329,7 +326,6 @@ A curve through points, each with its own width and roll: roads, paths and river
 - Category: Rendering
 - Added: from "+ Add component", starting as `{"points":[{"at":[0,0,0]},{"at":[20,0,0]},{"at":[40,0,0]}]}`
 - On prefab objects: yes
-- Cannot share an object with `terrain`: a spline is its own object beside the level geometry it shapes
 - Cannot share an object with [`architecture`](#component-architecture): a spline is its own object beside the level geometry it shapes
 - Icon: river as River, road as Road, else spline (its tooltip counts points)
 
@@ -342,20 +338,6 @@ A curve through points, each with its own width and roll: roads, paths and river
 | `points[].roll` | number |  | -89 – 89, step 1, deg | **Roll.** Degrees the cross-section turns here, right side up. |
 | `closed` | bool | `false` |  | **Closed.** The curve runs back from the last point to the first (3 points or more). (stored only when not the default; scripts read) |
 | `width` | number | `4` | 0 – 1000, step 0.1, m | **Width.** Metres across where a point names none. (scripts read) |
-| `terrain` | object |  |  | **Terrain.** Shape and paint the terrains it crosses (never a block layer: it stops at its cells). (scripts read) |
-| `terrain.shape` | enum: `flatten`, `carve`, `raise`, `none` | `"flatten"` |  | **Shape.** Flatten the ground to it, only lower, only raise, or only paint. (choices: `flatten` = Flatten, `carve` = Carve, `raise` = Raise, `none` = Paint only) |
-| `terrain.falloff` | number | `4` | 0 – 1000, step 0.5, m | **Falloff.** Metres past the half width the change fades over. |
-| `terrain.depth` | number | `0` | 0 – 1000, step 0.1, m | **Depth.** Metres the centre is cut below the points, shallowing to the edges (a channel). |
-| `terrain.offset` | number | `0` | 0 – 1000, step 0.05, m | **Offset.** Metres the whole width lies below the points (a road's bed). |
-| `terrain.paint` | object |  |  | **Paint.** A layer painted along it, over the rules, under hand paint. |
-| `terrain.paint.layer` | int | `1` | 0 – 255, step 1 | **Layer.** The material layer painted. (required) |
-| `terrain.paint.strength` | number | `1` | 0.01 – 1, step 0.05 | **Strength.** How much of the layer at the centre (0-1]. |
-| `terrain.paint.width` | number |  | 0 – 1000, step 0.1, m | **Width.** Metres painted fully (empty: the width). |
-| `terrain.paint.falloff` | number |  | 0 – 1000, step 0.5, m | **Falloff.** Metres it fades over (empty: the terrain falloff). |
-| `terrain.order` | int | `0` | -1000000 – 1000000, step 1 | **Order.** Where splines cross, the higher order wins. |
-| `scatter` | object |  |  | **Keep clear of scatter.** No scatter rule places a copy within the band. (scripts read) |
-| `scatter.margin` | number | `1` | 0 – 1000, step 0.5, m | **Margin.** Metres past the half width kept clear. |
-| `scatter.rules` | list of string, 1–32 chars |  |  | **Rules.** Only these scatter rules (empty: all). |
 | `mesh` | object |  |  | **Mesh.** A mesh along it with levels of detail: a profile swept along, or a river's water. It wears Materials slot "spline" (or "*"). (scripts read) |
 | `mesh.kind` | enum: `surface`, `water` | `"surface"` |  | **Kind.** A swept profile, or water with flow and foam. |
 | `mesh.profile` | list of vec2 [across, up], 2–64 items |  |  | **Profile.** The cross-section, left to right: 64 points at most (empty: flat). |
@@ -407,7 +389,6 @@ Walls, mouldings, floors, vaults, roofs and repeated pieces generated at load fr
 - Category: Rendering
 - Added: from "+ Add component", starting as `{"profiles":{"wall":{"points":[[0.1,0],[0.1,3],[-0.1,3],[-0.1,0]],"slots":["lower_wall","bevel","upper_wall"]}},"elements":[{"id":"wall","kind":"sweep","path":{"points":[[0,0,0],[6,0,0]]},"profile":"wall"}]}`
 - On prefab objects: yes
-- Cannot share an object with `terrain`: generated architecture is its own object beside the level geometry
 - Cannot share an object with [`spline`](#component-spline): generated architecture is its own object beside the level geometry
 - Icon: building
 
@@ -434,3 +415,49 @@ Walls, mouldings, floors, vaults, roofs and repeated pieces generated at load fr
 | `kitId` | kit id |  |  | **Kit.** The kit its rooms and buildings are styled from: the editor offers its presets and pieces. Editor-side: outlines name their presets and openings their models themselves. (scripts read) |
 | `scatter` | JSON: `ScatterRule[]` ([ScatterRule](types-p-t.md#type-scatter-rule)) |  |  | **Ground cover.** Cover rules ({cover: true, …}, the scatter rule format) on its floors (flat fills facing up), made near the camera (the Ground cover panel). (written by a tool; scripts read) |
 | `baked` | string, sha256, 64 chars |  |  | **Shipped meshes.** SHA-256 of the generated meshes an export shipped (written by the export). (written by a tool; scripts read; format sha256) |
+
+<a id="component-voxelWorld"></a>
+## voxelWorld — Voxel world
+
+Streams one of the project's voxel worlds (voxels/<world>/) round the camera while this scene is loaded.
+
+- Category: Rendering
+- Added: from "+ Add component", starting as `{"world":"world"}`
+- On prefab objects: no
+- Rule: The world is the project's folder voxels/<world>/; it streams while the scene holding this object is loaded.
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `world` | string, id, 1–64 chars | `"world"` |  | **World.** The world's name: its folder voxels/<world>/ in the project (lower-case letters, digits, - and _). (required; scripts read; format id) |
+| `ring` | object |  |  | **Load ring.** Where chunks load round the focus and how far past it they stay (the hysteresis). (scripts read) |
+| `ring.loadRadius` | number | `192` | 1 – 100000, step 1, m | **Load radius.** Metres across the ground within which chunks load. |
+| `ring.unloadRadius` | number |  | 1 – 100000, step 1, m | **Unload radius.** Metres across the ground past which loaded chunks go (below the load radius: taken as it; empty: the load radius + 32 m). |
+| `ring.loadHeight` | number | `96` | 1 – 100000, step 1, m | **Load height.** Metres above and below within which chunks load. |
+| `ring.unloadHeight` | number |  | 1 – 100000, step 1, m | **Unload height.** Metres above and below past which loaded chunks go (below the load height: taken as it; empty: the load height + 32 m). |
+| `collision` | object |  |  | **Collision ring.** Where loaded chunks have colliders round a focus (never past the load ring). (scripts read) |
+| `collision.radius` | number | `48` | 1 – 100000, step 1, m | **Radius.** Metres across the ground. |
+| `collision.height` | number | `24` | 1 – 100000, step 1, m | **Height.** Metres above and below. |
+| `levels` | object |  |  | **Detail levels.** Where the world is drawn coarser, from full detail near the camera and characters to 2 m voxels far out (level 0 always covers the collision ring). (scripts read) |
+| `levels.level0` | number | `64` | 1 – 100000, step 1, m | **Full detail.** Metres across the ground within which the world is drawn at full detail (0.5 m voxels) with its kit pieces; at least the collision radius + 8 m. |
+| `levels.level1` | number | `128` | 1 – 100000, step 1, m | **Level 1.** Metres across the ground within which 1 m voxels are drawn; past it, 2 m voxels to the load ring (below full detail: taken as it). |
+| `levels.relief` | number | `16` | 0 – 100000, step 1, m | **Relief.** Metres from the focus within which surfaces are drawn with relief: meshed finer and moved by their materials' heights, fading out toward it (0: none; past full detail: taken as it). How fine is the quality level's voxel relief; no tier draws any unless its level sets one. |
+| `quality` | map key → object |  |  | **Per quality level.** The distances at a quality level, by the level's id: a scale of the distances above (absent: the level's voxel ring scale), or distances of its own (each one replaces the scaled one). (scripts read) |
+| `quality{}.scale` | number |  | 0.25 – 4, step 0.05, × | **Scale.** Every distance above times this at the level. |
+| `quality{}.ring` | object |  |  | **Load ring.** Where chunks load round the focus and how far past it they stay (the hysteresis). |
+| `quality{}.ring.loadRadius` | number |  | 1 – 100000, step 1, m | **Load radius.** Metres across the ground within which chunks load. |
+| `quality{}.ring.unloadRadius` | number |  | 1 – 100000, step 1, m | **Unload radius.** Metres across the ground past which loaded chunks go (below the load radius: taken as it; empty: the load radius + 32 m). |
+| `quality{}.ring.loadHeight` | number |  | 1 – 100000, step 1, m | **Load height.** Metres above and below within which chunks load. |
+| `quality{}.ring.unloadHeight` | number |  | 1 – 100000, step 1, m | **Unload height.** Metres above and below past which loaded chunks go (below the load height: taken as it; empty: the load height + 32 m). |
+| `quality{}.collision` | object |  |  | **Collision ring.** Where loaded chunks have colliders round a focus (never past the load ring). |
+| `quality{}.collision.radius` | number |  | 1 – 100000, step 1, m | **Radius.** Metres across the ground. |
+| `quality{}.collision.height` | number |  | 1 – 100000, step 1, m | **Height.** Metres above and below. |
+| `quality{}.levels` | object |  |  | **Detail levels.** Where the world is drawn coarser, from full detail near the camera and characters to 2 m voxels far out (level 0 always covers the collision ring). |
+| `quality{}.levels.level0` | number |  | 1 – 100000, step 1, m | **Full detail.** Metres across the ground within which the world is drawn at full detail (0.5 m voxels) with its kit pieces; at least the collision radius + 8 m. |
+| `quality{}.levels.level1` | number |  | 1 – 100000, step 1, m | **Level 1.** Metres across the ground within which 1 m voxels are drawn; past it, 2 m voxels to the load ring (below full detail: taken as it). |
+| `quality{}.levels.relief` | number |  | 0 – 100000, step 1, m | **Relief.** Metres from the focus within which surfaces are drawn with relief: meshed finer and moved by their materials' heights, fading out toward it (0: none; past full detail: taken as it). How fine is the quality level's voxel relief; no tier draws any unless its level sets one. |
+| `sectionEdge` | int (one of 8, 16, 32) | `16` | step 1 | **Section edge.** Voxels along the edge of the sections a chunk is rebuilt in after an edit: smaller rebuilds less per edit, larger draws fewer pieces. (scripts read) |
+| `savedFields` | list of enum: `material`, `role`, `shape`, `wetness`, distinct | `["material","role","shape"]` |  | **Saved fields.** The fields of the game's changes to the world that a game save keeps; the rest are dropped on quit (wetness, by default, which weather sets again). (scripts read) |
+| `decalLayers` | int | `255` | 0 – 255, step 1 | **Decal layers.** The decal layers projected decals mark it in: a decal marks it when their layers share one (none: no projected decal marks it). Absent: every layer. (stored only when not the default; scripts read) |
+| `blendMetres` | number | `0.25` | 0 – 0.5, step 0.05, m | **Material blend.** Metres over which neighbouring voxel materials blend where neither sets its own blend (0: hard cell lines; the smaller wins where two meet). Changes live, no remesh. (scripts read) |
+| `bakeLevel` | number (one of 2, 1, 0.5) | `2` | m | **Brick bake.** How fine the world's far bricks are baked into its cache: 2 m (the cache's own levels), 1 m or 0.5 m (baked too: more disk and a longer bake). Baked to 0.5 m round the camera, the world draws baked bricks past the detail ring; otherwise it keeps its level-1/2 mesh rings there unless Fine build is compute. A world two scenes name is baked to the finer. (scripts read) |
+| `fineBuild` | enum: `off`, `compute` | `"off"` |  | **Fine build.** Whether the 0.5 m and 1 m bricks past the detail ring that the bake does not hold are built while playing: off (the mesh rings draw there) or compute (built on the GPU, WebGPU only; WebGL 2 keeps the mesh rings). With a 1 m bake, compute builds only the 0.5 m band. (scripts read) |

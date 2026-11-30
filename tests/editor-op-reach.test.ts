@@ -35,6 +35,7 @@ const API_ONLY: Readonly<Record<string, string>> = {
   deleteMaterialProfile: 'as setMaterialProfile: no editor panel for physical profiles yet',
   // Block layers are retired: their content is kept as stored, the setters refuse a change (retired_format), and a
   // project cleans it up over MCP or by deleting the layer object; the editor has no block panels left to send them.
+  editTerrain: 'heightfield terrain is retired: always refused (retired_format); no editor tool',
   setBlockType: 'block layers are retired: refused unless unchanged (retired_format); no editor panel',
   deleteBlockType: 'block layers are retired: removing a kept block type is over MCP; no editor panel',
   setCellFields: 'block layers are retired: only removing fields is accepted; no editor panel',
