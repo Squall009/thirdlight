@@ -168,7 +168,7 @@ on a voxel or plain fixture where it proves something that stays, else archived 
 | 48.0 | done 2026-11-30: three.js still 0.187.0; shared pieces moved out of retiring files, cover, stored scatter and spline follows split; RETIRED_AREAS corrected; tools/retiring-importers.mjs over tools/retiring-files.json (blocks 74+39 tests, terrain 70+27, architecture 59+23): none outside the set and its cut lists. Check green (320 s). Results §9 |
 | 48.1 | done 2026-11-30: fixture tests/fixtures/retired-systems/ (made by today's commands); H1 in validators, canonicalizers, store, Play/export; `retired_format` on any op that creates or changes retired data; `retired-systems` Problems source. Fixture test 7/7; 7 retiring test files archived, 2 cases extracted, 14 rewritten. Check red (3 files), fixed, --failed green (288 s + 46 s) |
 | 48.2 | done 2026-11-30: block layers removed (76 source files, 23,165 lines; RuntimeLevel holds the non-block level half); 41 test files archived, block cases of 35 files extracted beside them, the rest rewritten; menus and Inspector offer no block layer (unit). Fixture test 7/7. Check red (28 files), fixed, --failed green (289 s + 45 s). Results §9 |
-| 48.3 | not started |
+| 48.3 | done 2026-11-30: heightfield terrain removed (70 files and level-views.ts; RuntimeLevel: splines and architecture; editTerrain refused, terrain kept as stored; phase-42 stack fed no terrain); 26 test files archived, cases of 8 extracted, the rest rewritten. Fixture test 7/7. Check red (8 files), fixed, --failed red (3), fixed, files green run directly (278 s + 39 s). Results §9 |
 | 48.4 | not started |
 | 48.5 | not started |
 | 48.6 | not started |
@@ -308,6 +308,27 @@ on a voxel or plain fixture where it proves something that stays, else archived 
   9. **The perf benches built on blocks**: the cache spike (a block room) archived; the tracer and relight benches on
      the test cell grid; the level bench's interior has no closed doors (they were block edges) and its classes still
      send block commands, now refused (noted for after the merge).
+- **2026-11-30 — 48.3: defaults chosen, owner to confirm** (item agent):
+  1. **The `scatterBuild` slice stays**: it is `StoredScatter`'s own time (the voxel large plants' sets), not terrain's;
+     its copy states (`setCopyStates`, hide/show/remove in place) stay with it, unfed now that `ctx.scatter` is gone
+     (its test unchanged). `STREAM_ARRIVAL_MS` went: architecture's view draws arrived chunks within its own 4 ms (48.4).
+  2. **Phase 42's terrain ring section keeps its layout, fed nothing**: `TERRAIN_RING_TEXELS`, `TERRAIN_RINGS_MAX`,
+     `TERRAIN_RING_BYTES` and `TERRAIN_RING_SHARE` moved to `surface-cache-atlas.ts`; the lookup and resolve write 0
+     terrains, the tracer's terrain list is empty, the ring texture is one terrain's layers, a saved bake's rings are
+     read with its file but not drawn; the bake's budget keeps its ring share (the pages it fits are unchanged).
+  3. **Splines' made data reach the simulation through `game-host/spline-blobs.ts`** (the spline half of the deleted
+     `scatter-blobs.ts`; protocol op `splineData`, `Runtime.addSplineData`): spline meshes and pieces still collide.
+  4. **`family-blocks-terrain.ts` became `family-retired-blocks.ts`**: the retired block content ops stay (removing
+     still passes); `editTerrain` is refused `retired_format` in validation and in the table, recording nothing.
+  5. **`streaming_budget_mb` stays a known setting** (bounds written out, "read by nothing") so a project that set it
+     opens and saves it; the `worldStream` memory row and its budget id went.
+  6. **Terrain leaves the descriptors** (as block layers did in 48.2): no other component excludes or needs it, the
+     spline's Inspector loses its terrain and scatter sections and the Road/River presets their terrain and scatter;
+     the scene validator still accepts materials on a stored terrain object. The reference unlinks a retired
+     component it names.
+  7. **The export ships no terrain tiles, scatter blobs or overviews**; a scene's terrain component is kept as stored.
+  8. **Texel-cover arithmetic left in `cover-placement.ts`** (planning, patch lists) is still exported and tested by
+     nothing (its test archived): noted for after the merge.
 
 ## 9. Results
 
@@ -438,6 +459,47 @@ on a voxel or plain fixture where it proves something that stays, else archived 
 - Nothing stored beyond H1; no D-row opened or closed (none open was only about block layers); no picture.
 - **Noted for after the merge**: the perf level bench's classes build block layers and send block commands (refused
   now): they need a voxel rewrite; the manual's block-layer pages and mentions wait for 48.6.
+
+### 48.3
+
+- **Removed**: the terrain list of §9 48.0 (70 source files, 16,123 lines) and `three-adapter/level-views.ts` (terrains
+  only); with them `ctx.surface`, `ctx.scatter`, `PhysicsHit.scatter`, the `terrain` and `surface` query ops and MCP
+  targets, the terrain mode, tools and GameObject → Terrain, erosion and its worker (and its build entry), world
+  streaming (`streaming` readers, the page and simulation streams, the `worldStream` memory row), terrain collision,
+  texel cover (the `CoverGpu` texel branch, masks, `CoverView`/`CoverGenerator` level parts), stored scatter's terrain
+  sources, blob reading and streaming, the export's terrain tiles, scatter blobs and overviews, `STREAM_ARRIVAL_MS`,
+  `TerrainView` and two `contentOps`-size entries from the ratchets, 10 redefinition entries. New staying files:
+  `game-host/spline-blobs.ts`, `commands/family-retired-blocks.ts` (renamed). `tools/retiring-files.json`: the terrain
+  group and its cuts go; `retiring-importers.mjs` OK.
+- **Archived whole** (`git mv`, paths kept under `archive/tests-retired-48/`, 26): the terrain list's 23 tests
+  (commands terrain-layers-ops, terrain-spline-ops; editor terrain-rules-preview; project-model surface-query,
+  terrain, world-streaming; runtime scatter-copies, surface, terrain-collision, world-stream; three-adapter
+  terrain-material, -node-culling, -quadtree, terrain-stream, terrain-texels, tracer-terrain-rings, world-stream;
+  workspace terrain-edits; tests/integration m30-terrain terrain-collision, terrain-preview; perf surface-query,
+  terrain-layers, terrain), three-adapter `cover-placement` (texel cover on a terrain tile) and `root-colour`
+  (the ground's albedo in a terrain cover draw), perf `scatter` (terrain scatter bakes).
+- **Cases extracted** into `<name>-terrain.test.ts` beside the archived path (8): project-model surface-rules (the
+  rules bake on tiles); three-adapter stored-scatter (a terrain's tile blobs), surface-cache (terrain rings),
+  probe-bricks (terrain bricks round the eye), root-colour (the base blend), tracer (`tracer: terrain`); editor
+  frame-view (a terrain stamp's box); perf splines (the road's terrain re-bake).
+- **Rewritten** (each proves what stays): surface-cache (every kind but terrain: addressing, the GPU resolve, the
+  drawn pixel, texel points), lit-texture-units (no terrain mesh), stored-scatter, voxel-plants-draw, voxel-cover,
+  cover-view, architecture-view (no `read`, `tile`, `arrival` deps), frame-view (`unionBoxes` without ground),
+  descriptors (terrain undescribed), quality-levels and page-memory (no `worldStream`), op-table (`editTerrain`
+  always refused), editor-op-reach (`editTerrain` API-only), catalogue (no `scatter.changed` skip), perf run-start
+  (16 heightfields built directly), perf splines (the spline mesh case only).
+- **New check**: `no-block-layer.test.ts` now also asserts the GameObject menu offers no Terrain (red with the entry
+  put back).
+- **Fixture test** 7/7, the same answers; spline, spline-mesh, spline-voxels, runtime splines, stored-scatter and
+  voxel-plants-draw tests pass (stored-scatter's cases unchanged but for its terrain case and the `read` dep).
+- **Check**: by hand the generators, build, lint, check-docs; `tools/gate.sh check` RED in 278 s (build, lint, boot 5
+  green; unit 8 files from the removal: the menu test, op reach, op table, catalogue, descriptors, memory tables,
+  manual links after the reference re-split); fixed, then `check --failed` RED in 39 s (3: the spline presets still
+  carried terrain, two memory sums); fixed, and the 8 files pass run directly (560 tests). The check call slipped to
+  the background once (tool timeout not raised); it was waited for, not run twice.
+- Nothing stored beyond H1; no D-row closed (D233, D244, D262 name terrain beside other subjects); no picture.
+- **Noted for after the merge**: `cover-placement.ts`'s texel-cover planning is unused; the manual's terrain guide
+  (`guides/terrain.md`) and streaming pages wait for 48.6; perf `relight-run`'s door case lost its terrain.
 
 ## 10. Questions (at most five; each default stands if not answered)
 
