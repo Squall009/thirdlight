@@ -1,7 +1,7 @@
 /**
  * Material instances through the commands — an instance is a
  * `setMaterial` with `instanceOf` (one undo), checked against its parent by
- * the resulting-state rules; object, model-asset and block-type mappings name
+ * the resulting-state rules; object and model-asset mappings name
  * it like a material, and per-object overrides of an instance use its root's
  * parameters.
  */
@@ -109,7 +109,7 @@ describe('material instances', () => {
     expect(refused(sh, 'setMaterial', { material: { ...SHADER, shader: 'unlit', params: {} } }).message).toMatch(/parent's shader/);
   });
 
-  it('object, model-asset and block-type mappings name an instance; object overrides use its root parameters', () => {
+  it('object and model-asset mappings name an instance (a block type, a retired format, takes none); object overrides use its root parameters', () => {
     let s = ok(base(), 'setMaterial', { material: { materialId: 'mi-red', name: 'Red', shader: 'standard', params: {}, textures: {}, instanceOf: 'mat-g', values: { tint: '#ff0000' } } });
     s = ok(s, 'setComponent', { entityId: 'box-0001', component: 'materials', value: { '*': 'mi-red' } });
     s = ok(s, 'setComponent', { entityId: 'box-0001', component: 'materialParams', value: { 'mi-red': { gloss: 0.9 } } });
@@ -117,8 +117,7 @@ describe('material instances', () => {
     const wrong = ok(s, 'setComponent', { entityId: 'box-0001', component: 'materialParams', value: { 'mi-red': { nope: 1 } } });
     expect(projectErrors(wrong)[0]!.message).toMatch(/has no parameter "nope"/);
     s = ok(s, 'setAssetOptions', { assetId: 'asset-2b11d4a76c9f0e35', materials: { '*': 'mi-red' } });
-    s = ok(s, 'setBlockType', { block: { blockId: 'stone', name: 'Stone', variants: [{ color: '#888888' }], shape: 'full', materials: { '*': 'mi-red' } } });
-    expect((s.content as { blockTypes?: { materials?: Record<string, string> }[] }).blockTypes?.[0]?.materials).toEqual({ '*': 'mi-red' });
+    expect(refused(s, 'setBlockType', { block: { blockId: 'stone', name: 'Stone', variants: [{ color: '#888888' }], shape: 'full', materials: { '*': 'mi-red' } } }).code).toBe('retired_format');
     // Now the instance is in use: deleting it is refused like any used material.
     expect(refused(s, 'deleteMaterial', { materialId: 'mi-red' }).code).toBeDefined();
   });

@@ -309,8 +309,13 @@ describe('the 3D starter', () => {
     // A 3D project: the retired setting is gone and its scene has no default plane.
     expect(content['settings']).not.toHaveProperty('physics_dimension');
     expect((read.read.scenes as { defaultPlane?: unknown }[]).every((sc) => sc.defaultPlane === undefined)).toBe(true);
-    expect(content['kits'].map((k: { kitId: string }) => k.kitId)).toEqual(['basic-kit']);
-    expect(content['materials'].map((m: { materialId: string }) => m.materialId)).toEqual(expect.arrayContaining(['basic-trim', 'starter-ground']));
+    // Block layers, terrain, level kits and block types are retired formats: the setup's and the kit's commands
+    // that would make them are left out (the rest of both is made).
+    expect(content['kits']).toBeUndefined();
+    expect(content['blockTypes']).toBeUndefined();
+    // The terrain's material went with the terrain (its command names the terrain the setup no longer makes).
+    expect(content['materials'].map((m: { materialId: string }) => m.materialId)).toContain('basic-trim');
+    expect(content['materials'].map((m: { materialId: string }) => m.materialId)).not.toContain('starter-ground');
     // The grass clumps for ground cover: a model of three pieces with three levels each, wearing the foliage material and its KTX2 colour.
     const grass = content['assets'].find((a: { assetId: string }) => a.assetId === 'meadow-grass');
     expect(grass?.kind).toBe('model');
@@ -318,8 +323,7 @@ describe('the 3D starter', () => {
     expect(content['assets'].find((a: { assetId: string }) => a.assetId === 'meadow-grass-albedo')?.kind).toBe('texture');
     const entities = (read.read.scene as { entities: unknown }).entities as { id: string; name: string; components: Record<string, any> }[];
     const named = (n: string): { id: string; components: Record<string, any> } => entities.find((e) => e.name === n)!;
-    expect(named('Ground blocks').components['blockLayer'].kitId).toBe('basic-kit');
-    expect(named('Terrain').components['materials']).toEqual({ '*': 'starter-ground' });
+    expect(entities.some((e) => e.components['blockLayer'] !== undefined || e.components['terrain'] !== undefined)).toBe(false);
     expect(named('Follow camera').components['virtualCamera']).toMatchObject({ rig: 'follow', target: named('Player').id });
     expect(named('Player').components['animator']).toBeDefined();
     expect(named('Spawn').components['playerSpawn']).toBeDefined();
@@ -328,9 +332,7 @@ describe('the 3D starter', () => {
     expect(look?.sky?.mode).toBe('procedural');
     // Edges smoothed by SMAA, not 4x MSAA (which dense ground cover makes too dear for a 60 Hz frame on WebGL 2).
     expect(look?.post?.antialias).toBe('smaa');
-    // The ground blocks hold cells.
-    const blocks = (read.read.scene as unknown as { blocks?: { entityId: string; chunks?: unknown[] }[] }).blocks ?? [];
-    expect(blocks.find((b) => b.entityId === named('Ground blocks').id)?.chunks?.length ?? 0).toBeGreaterThan(0);
+    expect((read.read.scene as unknown as { blocks?: unknown }).blocks).toBeUndefined();
     const problems = await fetch(`${base}/api/v1/projects/w3/problems`, { headers: { authorization: `Bearer ${ADMIN}`, origin: AUTHORING_ORIGIN } });
     expect(((await problems.json()) as { problems: unknown[] }).problems).toEqual([]);
     expectCurrent('starter-3d', join(dataRoot, 'projects', 'w3'), ['trim-data']);

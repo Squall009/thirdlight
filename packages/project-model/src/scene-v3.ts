@@ -28,9 +28,9 @@ import { canonicalVoxelWorld, validateVoxelWorldComponent, type VoxelWorldCompon
 import { canonicalVoxelStructure, checkSceneStructures, structureTransformProblem, validateVoxelStructureComponent, type VoxelStructureComponent } from './voxel-structure';
 import { canonicalWindZone, validateWindZoneComponent, type WindZoneComponent } from './wind';
 import { canonicalInstancePaint, canonicalVertexPaint, validateInstancePaint, validateVertexPaintComponent, type InstancePaint, type VertexPaintComponent } from './vertex-paint';
-import { canonicalTerrain, validateTerrainComponent, type TerrainComponent } from './terrain';
+import type { TerrainComponent } from './terrain';
 import { canonicalSpline, validateSplineComponent, type SplineComponent } from './spline';
-import { canonicalArchitecture, validateArchitectureComponent, type ArchitectureComponent } from './architecture';
+import type { ArchitectureComponent } from './architecture';
 import { ID_RE } from './validate';
 import { validateLightLayerMask } from './light-layers';
 import { canonicalPlaneField, planeLockOf, validatePlaneLock, type PlaneLock } from './plane-lock';
@@ -121,8 +121,8 @@ import { effectiveEntityFlags, nearestObjectAncestor } from './hierarchy-v3';
 
 /** A collider's canonical `plane` (absent when it takes its scene's, so such a collider keeps its old canonical bytes). */
 const planeField = canonicalPlaneField;
-import { canonicalBlockFootprint, validateBlockFootprintComponent, type BlockFootprintComponent } from './block-layers';
-import { canonicalBlockLayerComponent, canonicalSceneBlocks, validateBlockLayerComponent, validateSceneBlocks, type BlockLayerComponent, type BlockLayerData } from './block-layers';
+import type { BlockFootprintComponent, BlockLayerComponent, BlockLayerData } from './block-layers';
+import { RETIRED_COMPONENTS, RETIRED_SPLINE_SECTIONS, retiredCopy, validateRetiredSceneBlocks, validateRetiredValue } from './retired-formats';
 import { utf8LengthPairingAnyHigh } from '@thirdlight/shared';
 import { isDigest } from './content-helpers';
 
@@ -618,24 +618,6 @@ export const EMPTY_COUNTS: EntityV3Counts = {
 };
 
 /**
- * A block layer is axis-aligned level geometry — a root object
- * (its position is the layer origin) at identity rotation and unit scale
- * (the cell size carries the scale).
- */
-function validateBlockLayerTransform(comps: Record<string, unknown>, parentId: unknown, path: string, errors: ModelErrorV3[]): void {
-  const t = canonicalTransform(comps['transform']);
-  if (parentId !== undefined && parentId !== null) {
-    errors.push(withFound({ code: 'component_conflict', path: `${path}/parentId`, message: 'a block layer is a root object (in a folder at most): its position is the layer origin', reason: 'block_layer_parented', expected: 'parentId absent, or a folder' }, parentId));
-  }
-  if (!(t.scale[0] === 1 && t.scale[1] === 1 && t.scale[2] === 1)) {
-    errors.push(withFound({ code: 'component_conflict', path: `${path}/components/transform/scale`, message: 'a block layer is at unit scale (its cellSize sets the size of the cells)', reason: 'block_layer_scale', expected: '[1, 1, 1]' }, t.scale));
-  }
-  if (!(t.rotation[0] === 0 && t.rotation[1] === 0 && t.rotation[2] === 0 && t.rotation[3] === 1)) {
-    errors.push(withFound({ code: 'component_conflict', path: `${path}/components/transform/rotation`, message: 'a block layer is axis-aligned (identity rotation); turn blocks per cell instead', reason: 'block_layer_rotation', expected: '[0, 0, 0, 1]' }, t.rotation));
-  }
-}
-
-/**
  * A structure's object is its grid's place: in the scene's frame (a root, or
  * in a folder), at unit scale, turned about the vertical axis only (floors
  * stay level). A tilt is refused, never dropped: the command that sent it
@@ -871,20 +853,16 @@ export function validateEntityComponentsV3(
     if (isPlainObject(vp) && vp['meshes'] !== undefined && comps['model'] === undefined) errors.push(componentMissing(`${path}/vertexPaint/meshes`, 'model', 'painted meshes are a model\'s: the object needs its model component'));
     if (isPlainObject(vp) && vp['paths'] !== undefined && comps['architecture'] === undefined && comps['spline'] === undefined) errors.push(componentMissing(`${path}/vertexPaint/paths`, 'architecture or spline', 'painted paths are generated architecture\'s or a spline\'s: the object needs one'));
   }
-  if (comps['terrain'] !== undefined) {
-    validateTerrainComponent(comps['terrain'], `${path}/terrain`, errors);
-    // A terrain is level geometry of its own: no model, body or other level geometry on the same object.
-    for (const other of ['model', 'box', 'collider', 'controller', 'instances', 'blockLayer'] as const) {
-      if (comps[other] !== undefined) errors.push(collisionConflict(path, `terrain and ${other} are mutually exclusive on one entity`, ['terrain', other]));
-    }
-  }
-  if (comps['architecture'] !== undefined) {
-    validateArchitectureComponent(comps['architecture'], `${path}/architecture`, errors);
-    for (const other of ['blockLayer', 'terrain', 'spline'] as const) if (comps[other] !== undefined) errors.push(collisionConflict(path, `architecture and ${other} are mutually exclusive on one entity`, ['architecture', other]));
+  // The retired level systems' components are kept as stored, not read (retired-formats.ts): JSON values only.
+  for (const name of RETIRED_COMPONENTS) {
+    if (name === 'blockLayer' || comps[name] === undefined) continue;
+    validateRetiredValue(comps[name], `${path}/${name}`, errors, `a ${name} component`);
   }
   if (comps['spline'] !== undefined) {
-    validateSplineComponent(comps['spline'], `${path}/spline`, errors);
-    for (const other of ['blockLayer', 'terrain'] as const) if (comps[other] !== undefined) errors.push(collisionConflict(path, `spline and ${other} are mutually exclusive on one entity`, ['spline', other]));
+    // Its terrain and scatter sections are kept as stored; the rest is read.
+    const sp = comps['spline'];
+    validateSplineComponent(isPlainObject(sp) ? withoutKeys(sp, RETIRED_SPLINE_SECTIONS) : sp, `${path}/spline`, errors);
+    if (isPlainObject(sp)) for (const k of RETIRED_SPLINE_SECTIONS) if (sp[k] !== undefined) validateRetiredValue(sp[k], `${path}/spline/${k}`, errors, `a spline's ${k} section`);
     // What it writes lies where its points are in the scene, never composed with a parent's place.
     if (isPlainObject(comps['spline']) && comps['spline']['voxels'] !== undefined && parentId !== undefined && parentId !== null) errors.push(withFound({ code: 'component_conflict', path: `${ePath}/parentId`, message: "a spline that writes voxels stands in its scene's frame (a root object): its points are where it writes", reason: 'spline_voxels_parented', expected: 'parentId absent' }, parentId));
   }
@@ -895,19 +873,12 @@ export function validateEntityComponentsV3(
   if (comps['light'] !== undefined) validateLightComponent(comps['light'], `${path}/light`, errors, version);
   if (comps['fogVolume'] !== undefined) validateFogVolumeComponent(comps['fogVolume'], `${path}/fogVolume`, errors);
   if (comps['blockLayer'] !== undefined) {
-    // A block layer. A merged runtime scene carries the layer's
-    // cells on the component (`data`, attached by resolveSceneHierarchy).
+    // A block layer, kept as stored. A merged runtime scene carries the layer's
+    // cells on the component (`data`, attached by resolveSceneHierarchy), kept the same way.
     const bl = comps['blockLayer'];
-    const data = merged && isPlainObject(bl) ? bl['data'] : undefined;
-    validateBlockLayerComponent(isPlainObject(bl) && data !== undefined ? Object.fromEntries(Object.entries(bl).filter(([k]) => k !== 'data')) : bl, `${path}/blockLayer`, errors);
-    if (data !== undefined) validateSceneBlocks([data], [{ id: isPlainObject(data) ? data['entityId'] : undefined, components: { blockLayer: bl } }], errors);
-    for (const other of ['model', 'box', 'camera', 'collider', 'controller', 'instances'] as const) {
-      if (comps[other] !== undefined) errors.push(collisionConflict(path, `blockLayer and ${other} are mutually exclusive on one entity (a layer is its own level geometry)`, ['blockLayer', other]));
-    }
-    validateBlockLayerTransform(comps, parentId, ePath, errors);
+    validateRetiredValue(bl, `${path}/blockLayer`, errors, 'a blockLayer component');
+    if (merged && isPlainObject(bl) && bl['data'] !== undefined) validateRetiredSceneBlocks([bl['data']], `${path}/blockLayer/data`, errors);
   }
-  // A prop's block footprint (any entity may carry one).
-  if (comps['blockFootprint'] !== undefined) validateBlockFootprintComponent(comps['blockFootprint'], `${path}/blockFootprint`, errors);
   // Gameplay building blocks.
   for (const name of BLOCK_COMPONENT_NAMES) {
     if (comps[name] !== undefined) BLOCK_COMPONENTS[name].validate(comps[name], `${path}/${name}`, errors as unknown as Parameters<(typeof BLOCK_COMPONENTS)[typeof name]["validate"]>[2]);
@@ -1300,7 +1271,7 @@ export function validateSceneV3Value(doc: Record<string, unknown>, version: 3 | 
     if (!knownScene.has(k)) errors.push(unexpectedField(`/${pointerSegment(k)}`, k, [...knownScene].join(', ')));
   }
   // The scene's block-layer cells and regions.
-  if (version === 4 && doc['blocks'] !== undefined && entities !== null) validateSceneBlocks(doc['blocks'], entities, errors);
+  if (version === 4 && doc['blocks'] !== undefined && entities !== null) validateRetiredSceneBlocks(doc['blocks'], '/blocks', errors);
   // The scene's look (sky, fog, post, wind).
   if (version === 4 && doc['environment'] !== undefined) validateSceneEnvironment(doc['environment'], '/environment', errors);
   // The plane its bodies are locked to unless they name their own, and the upgrade's open notes.
@@ -1356,10 +1327,23 @@ function checkFolderHierarchy(scene: SceneV3, errors: ModelErrorV3[]): void {
   });
 }
 
+/** A copy of an object without some keys. */
+function withoutKeys(o: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
+}
+
+/** A spline in canonical form, its retired terrain and scatter sections kept as read. */
+function canonicalSplineKeeping(sp: SplineComponent): SplineComponent {
+  const kept = sp as unknown as Record<string, unknown>;
+  const out = canonicalSpline(withoutKeys(kept, RETIRED_SPLINE_SECTIONS) as unknown as SplineComponent) as unknown as Record<string, unknown>;
+  for (const k of RETIRED_SPLINE_SECTIONS) if (kept[k] !== undefined) out[k] = retiredCopy(kept[k]);
+  return out as unknown as SplineComponent;
+}
+
 function canonicalSceneV3(doc: Record<string, unknown>, ents: unknown[], version: 3 | 4 = 3): SceneV3 {
   if (version === 4) {
     // `blocks` present only when a layer holds cells or regions.
-    const blocks = Array.isArray(doc['blocks']) ? canonicalSceneBlocks(doc['blocks'] as BlockLayerData[]) : null;
+    const blocks = Array.isArray(doc['blocks']) && doc['blocks'].length > 0 ? retiredCopy(doc['blocks'] as BlockLayerData[]) : null;
     // `environment` present only when the scene sets part of its look (none: the engine defaults).
     const env = doc['environment'] as SceneEnvironment | undefined;
     const plane = planeLockOf({ plane: doc['defaultPlane'] });
@@ -1492,12 +1476,9 @@ export function canonicalComponentsV3(comps: Record<string, unknown>): EntityCom
   // Last, so every existing entity keeps its exact canonical bytes.
   if (comps['virtualCamera'] !== undefined) (components as { virtualCamera?: VirtualCameraComponent }).virtualCamera = canonicalVirtualCamera(comps['virtualCamera'] as VirtualCameraComponent);
   if (comps['cameraPath'] !== undefined) (components as { cameraPath?: CameraPathComponent }).cameraPath = canonicalCameraPath(comps['cameraPath'] as CameraPathComponent);
-  if (comps['blockLayer'] !== undefined) {
-    // A merged runtime scene keeps the attached `data`.
-    const bl = comps['blockLayer'] as BlockLayerComponent & { data?: BlockLayerData };
-    (components as { blockLayer?: BlockLayerComponent }).blockLayer = { ...canonicalBlockLayerComponent(bl), ...(bl.data !== undefined ? { data: bl.data } : {}) } as BlockLayerComponent;
-  }
-  if (comps['blockFootprint'] !== undefined) (components as { blockFootprint?: BlockFootprintComponent }).blockFootprint = canonicalBlockFootprint(comps['blockFootprint'] as BlockFootprintComponent);
+  // A retired system's component is the value read (a merged runtime scene's block layer keeps its attached `data`).
+  if (comps['blockLayer'] !== undefined) (components as { blockLayer?: BlockLayerComponent }).blockLayer = retiredCopy(comps['blockLayer'] as BlockLayerComponent);
+  if (comps['blockFootprint'] !== undefined) (components as { blockFootprint?: BlockFootprintComponent }).blockFootprint = retiredCopy(comps['blockFootprint'] as BlockFootprintComponent);
   // Last, so every existing entity keeps its exact canonical bytes.
   if (comps['socketAttach'] !== undefined) (components as { socketAttach?: SocketAttachComponent }).socketAttach = canonicalSocketAttach(comps['socketAttach'] as SocketAttachComponent);
   // After that (existing entities keep their bytes).
@@ -1505,9 +1486,9 @@ export function canonicalComponentsV3(comps: Record<string, unknown>): EntityCom
   // After that (existing entities keep their bytes).
   if (comps['cameraRegion'] !== undefined) (components as { cameraRegion?: CameraRegionComponent }).cameraRegion = canonicalCameraRegion(comps['cameraRegion'] as CameraRegionComponent);
   if (comps['probeVolume'] !== undefined) components.probeVolume = canonicalProbeVolume(comps['probeVolume'] as ProbeVolumeComponent);
-  if (comps['terrain'] !== undefined) components.terrain = canonicalTerrain(comps['terrain'] as TerrainComponent);
-  if (comps['spline'] !== undefined) components.spline = canonicalSpline(comps['spline'] as SplineComponent);
-  if (comps['architecture'] !== undefined) components.architecture = canonicalArchitecture(comps['architecture'] as ArchitectureComponent);
+  if (comps['terrain'] !== undefined) components.terrain = retiredCopy(comps['terrain'] as TerrainComponent);
+  if (comps['spline'] !== undefined) components.spline = canonicalSplineKeeping(comps['spline'] as SplineComponent);
+  if (comps['architecture'] !== undefined) components.architecture = retiredCopy(comps['architecture'] as ArchitectureComponent);
   if (comps['decal'] !== undefined) components.decal = canonicalDecal(comps['decal'] as DecalComponent);
   if (comps['vertexPaint'] !== undefined) components.vertexPaint = canonicalVertexPaint(comps['vertexPaint'] as VertexPaintComponent);
   if (comps['windZone'] !== undefined) components.windZone = canonicalWindZone(comps['windZone'] as WindZoneComponent);

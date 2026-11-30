@@ -37,7 +37,6 @@
     {"file":"tests/integration/m3-content/content-v3.test.ts","name":"command"},
     {"file":"tests/integration/m3-export/block-chunk-data.test.ts","name":"deepFreeze","retired":true},
     {"file":"tests/integration/m3-play/play-v3.test.ts","name":"command"},
-    {"file":"tests/integration/m30-terrain/terrain-http.test.ts","name":"command","retired":true},
     {"file":"tests/integration/m35-height-alpha/height-alpha.test.ts","name":"command"},
     {"file":"tests/integration/m38-prefab-update/update-prefab.test.ts","name":"command"},
     {"file":"tests/integration/m39c-linked-prefabs/anything-in-a-prefab.test.ts","name":"post"},

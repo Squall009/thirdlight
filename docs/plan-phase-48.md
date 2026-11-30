@@ -166,7 +166,7 @@ on a voxel or plain fixture where it proves something that stays, else archived 
 | Item | Status |
 |---|---|
 | 48.0 | done 2026-11-30: three.js still 0.187.0; shared pieces moved out of retiring files, cover, stored scatter and spline follows split; RETIRED_AREAS corrected; tools/retiring-importers.mjs over tools/retiring-files.json (blocks 74+39 tests, terrain 70+27, architecture 59+23): none outside the set and its cut lists. Check green (320 s). Results §9 |
-| 48.1 | not started |
+| 48.1 | done 2026-11-30: fixture tests/fixtures/retired-systems/ (made by today's commands); H1 in validators, canonicalizers, store, Play/export; `retired_format` on any op that creates or changes retired data; `retired-systems` Problems source. Fixture test 7/7; 7 retiring test files archived, 2 cases extracted, 14 rewritten. Check red (3 files), fixed, --failed green (288 s + 46 s) |
 | 48.2 | not started |
 | 48.3 | not started |
 | 48.4 | not started |
@@ -257,6 +257,30 @@ on a voxel or plain fixture where it proves something that stays, else archived 
      the split, so 48.1 decides whether that file leaves the blocks list (it is listed) or the chunk files stay opaque
      bytes.
 
+- **2026-11-30 — 48.1: defaults chosen, owner to confirm** (item agent):
+  1. **The refusal is checked on what an op did**, not on its arguments (`commands/retired-format-check.ts`): every
+     retired item an op leaves must be one the project held, unchanged and in its scene; removal passes; undo and redo
+     are not checked. So a paste, a prefab, a pack command or a follow-up cannot slip one in. Props' block footprints
+     no longer write cells, and splines no longer re-shape terrains (both edited retired data).
+  2. **Packs and template setups leave out a command refused `retired_format`** (and any command naming what it would
+     have made) and list them as `skipped`: the Basic Kit adds its dressings, plants, door and materials; the 3D starter
+     makes everything but its block ground and terrain (and the terrain's material). 48.5 then takes those commands out
+     of the packs. Without it the kit and the starter fail whole until 48.5.
+  3. **"A deep copy in key order"** read as `canonicalJsonValue` (keys sorted): the retired values in a scene or
+     content file are re-ordered at the first save (same value); the chunk files and blobs keep their bytes.
+  4. **The store keeps each scene's chunk files in the form they are in**; the setting `block_chunk_storage` no longer
+     converts them (it names the form only for a scene with none, which no command can make now). New projects and the
+     two templates are made without it, so a new project lists no retired setting.
+  5. **`block-chunk-binary.ts` stays** (48.0 default 8): the store reads and writes binary chunk files through it. It is
+     off the blocks list and on the blocks cut list with its test: 48.2 moves the chunk types it reads (`BlockCell`,
+     `BlockChunk`, `BlockEdge`, `CellMetaValue`) into it and rewrites its test on chunk values.
+  6. **`retired-systems` is a Problems source** (beside `workspace`, `play` …; the editor's type and colour), code
+     `retired_systems`. An export lists the same lines in its warnings (§10 q3); Play's build does not log them again.
+  7. **A visual-script node of a retired family is accepted as stored** by graph validation already now (its data plain
+     JSON, its edges unchecked), so 48.2–48.3 can drop the definitions; `checkBehaviorGraph` fails its compile naming it.
+  8. **Not changed** (noted): the open-time `light-counts` upgrade still rewrites a schema-7 project's furnishing-set
+     graphs (a retired kind) once; the fixture's maker no longer runs (the commands it sends are refused).
+
 ## 9. Results
 
 ### 48.0
@@ -300,6 +324,48 @@ on a voxel or plain fixture where it proves something that stays, else archived 
   - **architecture (48.4) tests (23)**: `backend/` kit-check.test.ts; `commands/` kit-ops.test.ts; `editor/session/` building-interiors.test.ts, kit-edits.test.ts, room-draw.test.ts; `editor/ui/architecture/` preset-choices.test.ts; `project-model/` arch-rooms.test.ts, architecture-pieces.test.ts, kit-checks.test.ts, kits.test.ts, trim-paint.test.ts; `runtime/` architecture.test.ts; `three-adapter/` architecture-view.test.ts, room-culling.test.ts, surface-rooms.test.ts; `tests/` architecture-buildings.test.ts, architecture-floor-plans.test.ts, architecture-incremental.test.ts, architecture-portals.test.ts, architecture-rooms.test.ts, architecture-styles.test.ts, architecture.test.ts; `tests/perf/` architecture.test.ts.
 - **Check**: `tools/gate.sh check` at 29aa9fa6 GREEN in 320 s (build 27 s, lint 18 s, unit 1,026 files 244 s, boot 5
   passed 30 s). `npm run build`, `npm run lint`, `node tools/check-docs.mjs` and the generators by hand before it.
+- Nothing stored beyond H1; no D-row opened or closed; no picture.
+
+### 48.1
+
+- **The fixture** `tests/fixtures/retired-systems/` (project `retired-0001`, 17 files, 124 KB), made over HTTP by the
+  commands of the engine at 576f4e00 (`tests/fixtures/retired-systems-make.ts`, run by its own vitest config; kept
+  to be read): scene-main holds a block layer of 3 chunks in JSON files, a box with a block footprint, a 17-sample
+  terrain with 2 tile blobs, a sweep of generated architecture and a spline with `terrain` and `scatter`; scene-two
+  (written after `block_chunk_storage` 1) a block layer of 2 binary chunks; content holds 2 block types, a cell
+  field, a stamp, a level kit, one graph of each architecture kind, a visual script with `api.grid.columnTop`, and
+  both retired settings.
+- **The fixture test** `tests/integration/retired-systems/retired-systems.test.ts` (7 tests, about 4 s): it opens
+  (both chunk forms read); Problems lists 16 `retired-systems` lines (each scene and kind naming its objects, each
+  content kind naming its entries, all ≤ 256 characters, each naming the voxel chapter and that the data is kept); an
+  edit in each scene, a content edit and a spline edit leave all 11 retired files' hashes and every retired value as
+  they were; 11 creating or changing ops are refused `retired_format`, and three removals pass and withdraw their
+  lines; deleting scene-two's block layer withdraws its line and its chunk files; the export and Play's build
+  (snapshot, content, every artifact) hold none of it, and the export's warnings list it; the visual script's compile
+  fails with a diagnostic on node `top`. **48.2–48.4 run it before each removal commit; it must stay green.**
+- **H1 where it lives**: project-model `retired-formats.ts` (the names, the JSON check, the copy) and
+  `retired-problems.ts` (the lines); `scene-v3.ts`, `content.ts`, `content-prefabs.ts`, `graph.ts` validate and
+  canonicalize them as stored; `project-v4.ts` composes nothing of them; `behavior-graph.ts` fails a retired node's
+  compile; the store splits `blocks` keeping every entry key; exporter `closure-retired.ts` gives Play and the export
+  views without them (the manifest no longer writes `blockTypes`, `cellFields`, `architectureStyles`); backend
+  `retired-systems-problems.ts`. What it would do with the feature off: the fixture test's hash, refusal, build and
+  problems checks each fail (the refusal list was red before the check existed: the ops were accepted).
+- **Tests archived** with `git mv` into `archive/tests-retired-48/` (paths kept; taken off `tools/retiring-files.json`'s
+  test lists): blocks — `commands/` block-ops, footprint-ops, `project-model/` block-layers; terrain — `commands/`
+  scatter-ops, terrain-ops, `tests/integration/m30-terrain/` terrain-http; architecture — `commands/` kit-ops. Two
+  cases of staying files moved into archive files beside them: v4-limits' block-layer cases
+  (`packages/workspace/tests/v4-limits-block-layers.test.ts`) and prefab-commands' footprint case
+  (`tests/integration/m39c-linked-prefabs/prefab-commands-footprints.test.ts`).
+- **Tests rewritten** (each proves what stays): workspace `chunk-files` (on the fixture: both forms kept, codec round
+  trip, a damaged file refused), `vertex-paint` and backend `export` (path paint on a spline, not a wall),
+  `catalogue` (a retired node's compile fails naming it), `descriptors` (retired descriptors against their own
+  validators while they exist), `inspector-fields`, `see-through-settings`, `material-instance-ops`, `prefab-runtime`
+  (no live block), `packs` and `templates` (the skipped commands), `format-upgrade` (furnishing sets written as
+  files), `api-surface` (the new code), `count-caps-http` (makes no block type or stamp).
+- **Check**: `tools/gate.sh check` RED in 288 s (build, lint, boot 5 green; unit 3 files: the new-project corpus and
+  create-scan still held `block_chunk_storage`, count-caps made a block type and a stamp); fixed (the corpus
+  `fixtures/commands/envelope/valid/demo-0001-rev0/content.json` without the setting, count-caps makes neither), then
+  `check --failed` GREEN in 46 s. The generators, build, lint and check-docs by hand before it.
 - Nothing stored beyond H1; no D-row opened or closed; no picture.
 
 ## 10. Questions (at most five; each default stands if not answered)

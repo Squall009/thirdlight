@@ -1,0 +1,17 @@
+{
+  "tlresource": 1,
+  "kind": "graph",
+  "id": "fixture-program",
+  "data": {
+    "graphId": "fixture-program",
+    "kind": "room-program",
+    "name": "Fixture program",
+    "graph": {
+      "nodes": [
+        {"id":"a","type":"room","position":[0,0],"data":{"type":"a"}},
+        {"id":"program","type":"program","position":[0,0]}
+      ],
+      "edges": []
+    }
+  }
+}

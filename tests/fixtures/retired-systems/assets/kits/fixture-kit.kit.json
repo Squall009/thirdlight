@@ -1,0 +1,10 @@
+{
+  "tlresource": 1,
+  "kind": "kit",
+  "id": "fixture-kit",
+  "data": {
+    "kitId": "fixture-kit",
+    "name": "Fixture kit",
+    "blockTypes": ["wall"]
+  }
+}

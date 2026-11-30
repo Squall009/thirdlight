@@ -1,0 +1,16 @@
+{
+  "tlresource": 1,
+  "kind": "graph",
+  "id": "fixture-preset",
+  "data": {
+    "graphId": "fixture-preset",
+    "kind": "architecture-preset",
+    "name": "Fixture preset",
+    "graph": {
+      "nodes": [
+        {"id":"preset","type":"preset","position":[0,0],"data":{"base":"","sheet":"","style":"fixture-style"}}
+      ],
+      "edges": []
+    }
+  }
+}

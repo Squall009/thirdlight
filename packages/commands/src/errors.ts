@@ -91,6 +91,8 @@ export const ERROR_CODES = [
   'animation_root_motion',
   // A vertex paint stroke over paint made for a model's earlier vertices (`found`: the mesh).
   'vertex_paint_stale',
+  // An op that would create or change a format the voxel world retired (it can only be removed).
+  'retired_format',
 ] as const;
 
 export type CommandErrorCode = (typeof ERROR_CODES)[number];

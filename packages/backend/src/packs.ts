@@ -19,7 +19,8 @@
  * A pack is added once: a project that has any of its ids is refused (named),
  * so a second add never replaces what the project changed in its copies.
  * An add is whole or nothing: checked first, and taken back when a command
- * is refused partway.
+ * is refused partway. The one exception: a command making a format the voxel
+ * world retired is left out (with what names it) and listed as skipped.
  *
  * A template's own setup is a pack too (`templates/<id>/setup/`): what a v3
  * captured project cannot hold (materials, terrain, block layers, the scene's
@@ -30,7 +31,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { ID_RE } from '@thirdlight/project-model/limits';
-import type { MutationSuccess, StageInspector, WorkspaceService } from '@thirdlight/workspace';
+import { RETIRED_FORMAT_CODE, type MutationSuccess, type StageInspector, type WorkspaceService } from '@thirdlight/workspace';
 
 import { importJobPort, inspectAssetBytes, runCommandNow } from './asset-files';
 import type { TextureExtraction } from './model-textures';
@@ -168,7 +169,7 @@ function packIds(pack: Pack): { list: string; key: string; id: string }[] {
 }
 
 export type PackAddResult =
-  | { ok: true; packId: string; revision: number; added: { op: string; id: string }[] }
+  | { ok: true; packId: string; revision: number; added: { op: string; id: string }[]; skipped?: { op: string; id: string }[] }
   | { ok: false; status: number; code: string; message: string; added?: { op: string; id: string }[] };
 
 type Origin = { kind: 'admin' | 'browser' | 'mcp'; clientId: string };
@@ -287,9 +288,23 @@ export function createPackInstaller(deps: PackInstallerDeps) {
       const stopped = run('publishAsset', prepared?.args ?? args, a.assetId);
       if (stopped !== null) return stopped;
     }
+    // A command that makes a format the voxel world retired is refused (retired_format): the pack goes on without
+    // it, and without the commands that name what it would have made.
+    const skipped: { op: string; id: string }[] = [];
+    const skippedRefs = new Set<string>();
     for (const c of pack.commands) {
       const id = packIds({ ...pack, assets: [], commands: [c] })[0]?.id ?? c.ref ?? c.op;
+      if (refsIn(c.args).some((name) => skippedRefs.has(name))) {
+        skipped.push({ op: c.op, id });
+        if (c.ref !== undefined) skippedRefs.add(c.ref);
+        continue;
+      }
       const stopped = run(c.op, c.args, id, c.ref);
+      if (stopped !== null && !stopped.ok && stopped.code === RETIRED_FORMAT_CODE) {
+        skipped.push({ op: c.op, id });
+        if (c.ref !== undefined) skippedRefs.add(c.ref);
+        continue;
+      }
       if (stopped !== null) return stopped;
     }
     // Material mappings last: they name the pack's materials, made just above.
@@ -298,7 +313,7 @@ export function createPackInstaller(deps: PackInstallerDeps) {
       const stopped = run('setAssetOptions', { assetId: a.assetId, materials: a.materials }, a.assetId);
       if (stopped !== null) return stopped;
     }
-    return { ok: true, packId, revision, added };
+    return { ok: true, packId, revision, added, ...(skipped.length > 0 ? { skipped } : {}) };
   };
   return { add, install };
 }

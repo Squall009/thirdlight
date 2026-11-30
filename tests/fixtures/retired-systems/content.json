@@ -1,0 +1,51 @@
+{
+  "storageVersion": 5,
+  "type": "project-content",
+  "projectId": "retired-0001",
+  "revision": 24,
+  "content": {
+    "assets": [],
+    "settings": {
+      "ambient_occlusion": 1,
+      "block_chunk_storage": 1,
+      "streaming_budget_mb": 256
+    },
+    "behaviorTrust": {
+      "entries": []
+    },
+    "scenes": [
+      {"sceneId":"scene-main","name":"Main"},
+      {"sceneId":"scene-two","name":"Second"}
+    ],
+    "startScenes": ["scene-main"],
+    "blockTypes": [
+      {"blockId":"stone","name":"Stone","variants":[{"color":"#888888"}],"shape":"full"},
+      {"blockId":"wall","name":"Wall","variants":[{"color":"#b0a080"}],"shape":"full"}
+    ],
+    "cellFields": [
+      {"key":"marked","type":"bool"}
+    ],
+    "blockStamps": [
+      {"stampId":"pillar","name":"Pillar","size":[1,1,1],"palette":[{"block":"stone"}],"columns":[[0,0,0,1,0]]}
+    ]
+  },
+  "retry": {
+    "recordVersion": 2,
+    "retention": 128,
+    "records": [
+      {"requestId":"req-758d7e6a06d0fc0bf1d829f7b7a0faf9","digest":"d51cd26e3d1b1ababa4a8892c4b23bf77570138468aa7a31621f9927b81d5c9e","appliedRevision":1,"result":{"ok":true,"op":"setSettings","projectId":"retired-0001","requestId":"req-758d7e6a06d0fc0bf1d829f7b7a0faf9","revision":1,"duplicated":false,"change":{"type":"setSettings","previous":{"ambient_occlusion":1,"block_chunk_storage":1},"next":{"ambient_occlusion":1,"block_chunk_storage":0,"streaming_budget_mb":256},"changedKeys":["block_chunk_storage","streaming_budget_mb"]},"history":{"undoDepth":1,"redoDepth":0},"sceneId":"scene-main"}},
+      {"requestId":"req-556944cb9936ff1e15318c0b6cd82123","digest":"648eac077cb074952ccb5f7aa677a011a1502dcbb96e2cfca76eb87b5cc04858","appliedRevision":2,"result":{"ok":true,"op":"setCellFields","projectId":"retired-0001","requestId":"req-556944cb9936ff1e15318c0b6cd82123","revision":2,"duplicated":false,"change":{"type":"setCellFields","previous":[],"next":[{"key":"marked","type":"bool"}]},"history":{"undoDepth":2,"redoDepth":0},"sceneId":"scene-main"}},
+      {"requestId":"req-ad0e62e1d2905b58cfb5b79f5626a744","digest":"e80c29a486fa184e3ea822246faffdb0b4d123dcc04f7aeee912db192703f2bd","appliedRevision":3,"result":{"ok":true,"op":"setBlockType","projectId":"retired-0001","requestId":"req-ad0e62e1d2905b58cfb5b79f5626a744","revision":3,"duplicated":false,"change":{"type":"setBlockType","blockId":"stone","previous":null,"next":{"blockId":"stone","name":"Stone","variants":[{"color":"#888888"}],"shape":"full"}},"history":{"undoDepth":3,"redoDepth":0},"sceneId":"scene-main"}},
+      {"requestId":"req-d69121348201d60dbb4171c741ce3d12","digest":"7d3b6d764c4a2f395e39451f5ea63be0b046bffe5e5f6099393d64e354eb6588","appliedRevision":4,"result":{"ok":true,"op":"setBlockType","projectId":"retired-0001","requestId":"req-d69121348201d60dbb4171c741ce3d12","revision":4,"duplicated":false,"change":{"type":"setBlockType","blockId":"wall","previous":null,"next":{"blockId":"wall","name":"Wall","variants":[{"color":"#b0a080"}],"shape":"full"}},"history":{"undoDepth":4,"redoDepth":0},"sceneId":"scene-main"}},
+      {"requestId":"req-8e1d7d63301bf415ebf6a0447a48de8b","digest":"e019446bdc5daab5f4a61ac38e8d92e998a7d769e43f7cf85a15aa04066b059c","appliedRevision":5,"result":{"ok":true,"op":"setBlockStamp","projectId":"retired-0001","requestId":"req-8e1d7d63301bf415ebf6a0447a48de8b","revision":5,"duplicated":false,"change":{"type":"setBlockStamp","stampId":"pillar","previous":null,"next":{"stampId":"pillar","name":"Pillar","size":[1,1,1],"palette":[{"block":"stone"}],"columns":[[0,0,0,1,0]]}},"history":{"undoDepth":5,"redoDepth":0},"sceneId":"scene-main"}},
+      {"requestId":"req-87c74c04f421e02d8963a34e6e19cfd1","digest":"30cb9cfe136f135e16402897dde5643bb34da75dca169a9682e372f287c3a5bf","appliedRevision":6,"result":{"ok":true,"op":"setKit","projectId":"retired-0001","requestId":"req-87c74c04f421e02d8963a34e6e19cfd1","revision":6,"duplicated":false,"change":{"type":"setKit","kitId":"fixture-kit","previous":null,"next":{"kitId":"fixture-kit","name":"Fixture kit","blockTypes":["wall"]}},"history":{"undoDepth":6,"redoDepth":0},"sceneId":"scene-main"}},
+      {"requestId":"req-ce22af05650675d6abe52690c795ee85","digest":"f9aa284a5b8275c8a0c01aef1f890ddd58b2b5ff05c97aac9c9b23781f751645","appliedRevision":7,"result":{"ok":true,"op":"setGraph","projectId":"retired-0001","requestId":"req-ce22af05650675d6abe52690c795ee85","revision":7,"duplicated":false,"change":{"type":"setGraph","graphId":"fixture-style","previous":null,"next":{"graphId":"fixture-style","kind":"architecture-style","name":"Fixture style","graph":{"nodes":[{"id":"outline","type":"outline","position":[0,0]},{"id":"output","type":"output","position":[780,0]}],"edges":[]}}},"history":{"undoDepth":7,"redoDepth":0},"sceneId":"scene-main"}},
+      {"requestId":"req-3dfaf8b675370b406adb8a6756ca260c","digest":"40a43b685775cdcf01d8cd41ccf4adcc8866880348f174d5bb189cf1c7b08d5f","appliedRevision":8,"result":{"ok":true,"op":"setGraph","projectId":"retired-0001","requestId":"req-3dfaf8b675370b406adb8a6756ca260c","revision":8,"duplicated":false,"change":{"type":"setGraph","graphId":"fixture-preset","previous":null,"next":{"graphId":"fixture-preset","kind":"architecture-preset","name":"Fixture preset","graph":{"nodes":[{"id":"preset","type":"preset","position":[0,0],"data":{"base":"","sheet":"","style":"fixture-style"}}],"edges":[]}}},"history":{"undoDepth":8,"redoDepth":0},"sceneId":"scene-main"}},
+      {"requestId":"req-ebef99b7834e84d47ac6c5cf3fcb2837","digest":"a20b00e7d4a8482d8f80b79142edbfe6cf172134cf325a73bf0de482934361af","appliedRevision":9,"result":{"ok":true,"op":"setGraph","projectId":"retired-0001","requestId":"req-ebef99b7834e84d47ac6c5cf3fcb2837","revision":9,"duplicated":false,"change":{"type":"setGraph","graphId":"fixture-program","previous":null,"next":{"graphId":"fixture-program","kind":"room-program","name":"Fixture program","graph":{"nodes":[{"id":"a","type":"room","position":[0,0],"data":{"type":"a"}},{"id":"program","type":"program","position":[0,0]}],"edges":[]}}},"history":{"undoDepth":9,"redoDepth":0},"sceneId":"scene-main"}},
+      {"requestId":"req-72e93ea6ad3ca51ab89267dbd85d8bd1","digest":"76f47f038a240d19b61a078dab216d95804ef213b8e3d15d1a165970bb0307be","appliedRevision":10,"result":{"ok":true,"op":"setGraph","projectId":"retired-0001","requestId":"req-72e93ea6ad3ca51ab89267dbd85d8bd1","revision":10,"duplicated":false,"change":{"type":"setGraph","graphId":"fixture-furnishing","previous":null,"next":{"graphId":"fixture-furnishing","kind":"furnishing-set","name":"Fixture furnishing","graph":{"nodes":[{"id":"furnishing","type":"furnishing","position":[0,0],"data":{"doorClearance":1}},{"id":"lamp","type":"light","position":[0,0],"data":{"height":2}}],"edges":[]}}},"history":{"undoDepth":10,"redoDepth":0},"sceneId":"scene-main"}},
+      {"requestId":"req-050e7195a8aade256ada5056e72098ca","digest":"f85d7e91a32c13029112974d693e4b0dd5fc802501df1302d2e14286b6356bd1","appliedRevision":22,"result":{"ok":true,"op":"publishBehavior","projectId":"retired-0001","requestId":"req-050e7195a8aade256ada5056e72098ca","revision":22,"duplicated":false,"change":{"type":"publishBehavior","behaviorId":"grid-reader","previous":null,"next":{"behaviorId":"grid-reader","displayName":"Grid reader","declaration":{"properties":[]},"source":null,"publishedRevision":22,"graph":{"nodes":[{"id":"start","type":"event.start","position":[0,0]},{"id":"top","type":"api.grid.columnTop","position":[240,0],"data":{"layer":"group-000001"}}],"edges":[]}}},"history":{"undoDepth":22,"redoDepth":0},"sceneId":"scene-main"}},
+      {"requestId":"req-7af1be8b8cdf463e71be5a0db0e81e9f","digest":"9ca99554e2c427befd8949c7371d3b634e554e8515e3ad444723f70d2d845c9f","appliedRevision":23,"result":{"ok":true,"op":"setSettings","projectId":"retired-0001","requestId":"req-7af1be8b8cdf463e71be5a0db0e81e9f","revision":23,"duplicated":false,"change":{"type":"setSettings","previous":{"ambient_occlusion":1,"block_chunk_storage":0,"streaming_budget_mb":256},"next":{"ambient_occlusion":1,"block_chunk_storage":1,"streaming_budget_mb":256},"changedKeys":["block_chunk_storage"]},"history":{"undoDepth":23,"redoDepth":0},"sceneId":"scene-main"}},
+      {"requestId":"req-70a92d45864c402597ffeb9f6b59bfa1","digest":"b5765e98806ebf7b7380a342c7ce0a2ff7e266534a9ccc7dd4403b487c15f7ca","appliedRevision":24,"result":{"ok":true,"op":"createScene","projectId":"retired-0001","requestId":"req-70a92d45864c402597ffeb9f6b59bfa1","revision":24,"duplicated":false,"change":{"type":"setSceneIndex","previous":{"scenes":[{"sceneId":"scene-main","name":"Main"}],"startScenes":["scene-main"]},"next":{"scenes":[{"sceneId":"scene-main","name":"Main"},{"sceneId":"scene-two","name":"Second"}],"startScenes":["scene-main"]}},"history":{"undoDepth":24,"redoDepth":0}}}
+    ]
+  }
+}

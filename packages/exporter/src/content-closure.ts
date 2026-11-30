@@ -22,7 +22,7 @@
  * bytes are linked into the bundle by the caller.
  */
 import { deepFreeze, sha256Hex } from '@thirdlight/shared';
-import type { BlockType, CellField, SaveSchema } from '@thirdlight/project-model';
+import type { SaveSchema } from '@thirdlight/project-model';
 import { dialogueForRuntime, instancePaintBlobs, vertexPaintBlobs, type DialogueDocument, type DialogueSettings, type DialogueSpeaker, type InstancePaint, type VertexPaintComponent } from '@thirdlight/project-model';
 import { boundVoxelKits, type DressingDef, type GameMode, type ShippedVoxelWorld, type VoxelKit } from '@thirdlight/project-model';
 import type { EventCue, GameShell, TimelineAsset } from '@thirdlight/project-model';
@@ -43,6 +43,7 @@ import { blockDataPacker } from './block-chunk-data';
 import type { GzipPort } from './export-types';
 import { overviewsIn, terrainOverviewPacker } from './terrain-overview-data';
 import { architectureMeshPacker } from './architecture-meshes';
+import { closureInputWithoutRetired } from './closure-retired';
 
 /** The injected compiler port (structural; no behavior-build edge). */
 export interface ContentClosureCompilerPort {
@@ -711,7 +712,8 @@ function hasPropStamp(service: WorkspaceService, projectId: string, a: { readonl
   return stamped;
 }
 
-export async function buildContentClosureM3(given: ContentClosureM3Input): Promise<{ ok: true; closure: ContentClosureM3 } | { ok: false; error: ContentClosureError }> {
+export async function buildContentClosureM3(stored: ContentClosureM3Input): Promise<{ ok: true; closure: ContentClosureM3 } | { ok: false; error: ContentClosureError }> {
+  const given = closureInputWithoutRetired(stored);
   // Buildings whose interiors are scenes of their own: each interior is made into its scene here, for Play and the
   // export alike (the stored scenes never hold it). A derivation remembered from an earlier build is keyed by the scenes given.
   // Buildings' furnishing lights are made into their scenes the same way, and the
@@ -1199,8 +1201,6 @@ export async function buildContentClosureM3(given: ContentClosureM3Input): Promi
       // material functions they call — without editor-only graph text (comments, groups). The used ones only (6b).
       ...(runtimeMaterials !== undefined ? { materials: runtimeMaterials } : {}),
       ...(runtimeFunctions !== undefined ? { materialFunctions: runtimeFunctions } : {}),
-      // Generated architecture's style and preset graphs (outlines are made by them at load).
-      ...(archGraphs.length > 0 ? { architectureStyles: archGraphs } : {}),
       // The visual effects (particle system graphs without editor-only text); the runtime's executors compile them.
       ...(runtimeEffects !== undefined ? { effects: runtimeEffects } : {}),
       ...(content['environment'] !== undefined ? { environment: content['environment'] as EnvironmentConfig } : {}),
@@ -1233,9 +1233,6 @@ export async function buildContentClosureM3(given: ContentClosureM3Input): Promi
       ...(modelColliders !== undefined ? { modelColliders } : {}),
       // A v4 game's prefabs (scripts spawn them at run time).
       ...(prefabDefs.length > 0 ? { prefabs: prefabDefs } : {}),
-      // The block types and the cell metadata schema (the runtime and the renderer read them).
-      ...(content['blockTypes'] !== undefined ? { blockTypes: content['blockTypes'] as BlockType[] } : {}),
-      ...(content['cellFields'] !== undefined ? { cellFields: content['cellFields'] as CellField[] } : {}),
       // Every scene with what it needs; the scenes the game starts with; what the project-wide blocks need.
       ...(input.scenes !== undefined ? { scenes: sceneRows.map((r) => ({ ...r, dependencies: sceneDependencies.get(r.sceneId) ?? [] })), buffers: [...buffers.entries(), ...blockData.filter((a) => !buffers.has(a.digest)).map((a) => [a.digest, a.bytes.length] as const), ...brickBuffers].sort(([a], [b]) => (a < b ? -1 : 1)).map(([digest, byteLength]) => ({ digest, byteLength })) } : {}),
       start: input.startScenes ?? [],

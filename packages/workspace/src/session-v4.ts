@@ -532,11 +532,12 @@ export function changedFiles(projectId: string, before: V4State, after: { conten
     return list;
   };
   // Scenes: written when their entities, cells, look or plane changed; created / removed with the index.
-  // The project's chunk form: a scene with cells is written again when it changed (its chunk files move to it).
-  const chunkFormat = blockChunkStorageOf(after.content.settings);
-  const formatChanged = chunkFormat !== blockChunkStorageOf(before.content.settings);
+  // Block-layer cells are a retired format kept as it was read: a scene's chunk files stay in the form they are in
+  // on record (nothing a project holds is rewritten). The setting names the form only for a scene with none yet.
+  const settingFormat = blockChunkStorageOf(after.content.settings);
   for (const [id, scene] of after.scenes) {
     const prev = before.scenes.get(id);
+    const chunkFormat = prev !== undefined && (prev.blocks ?? []).some((b) => (b.chunks?.length ?? 0) > 0) ? chunkFormatOnRecord(before.files, prev) : settingFormat;
     // A scene the command did not touch is the same object (or
     // holds the same entity array) — skip it without serializing it; only the
     // edited scene is compared by value.
@@ -545,8 +546,7 @@ export function changedFiles(projectId: string, before: V4State, after: { conten
     const sameLook = prev !== undefined && (prev.environment === scene.environment || JSON.stringify(prev.environment ?? null) === JSON.stringify(scene.environment ?? null));
     // Its default plane and the upgrade's open notes are the scene file's too.
     const samePlane = prev !== undefined && (prev.defaultPlane === scene.defaultPlane || JSON.stringify(prev.defaultPlane ?? null) === JSON.stringify(scene.defaultPlane ?? null)) && (prev.migratedFrom2D === scene.migratedFrom2D || JSON.stringify(prev.migratedFrom2D ?? null) === JSON.stringify(scene.migratedFrom2D ?? null));
-    const convert = formatChanged && (scene.blocks ?? []).some((b) => (b.chunks?.length ?? 0) > 0);
-    if (!convert && prev !== undefined && (prev === scene || (sameBlocks && sameLook && samePlane && (prev.entities === scene.entities || JSON.stringify(prev.entities) === JSON.stringify(scene.entities))))) continue;
+    if (prev !== undefined && (prev === scene || (sameBlocks && sameLook && samePlane && (prev.entities === scene.entities || JSON.stringify(prev.entities) === JSON.stringify(scene.entities))))) continue;
     let rel = scenePaths.get(id);
     if (rel === undefined) {
       rel = newSceneRel(id);

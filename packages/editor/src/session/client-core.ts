@@ -109,7 +109,7 @@ export interface FileCheckView {
 export interface ProblemView {
   seq: number;
   at: string;
-  source: 'command' | 'import' | 'compile' | 'play' | 'export' | 'workspace';
+  source: 'command' | 'import' | 'compile' | 'play' | 'export' | 'workspace' | 'retired-systems';
   code: string;
   message: string;
 }

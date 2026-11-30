@@ -8,7 +8,7 @@ import { type BackendConfig } from './config';
 import { createBehaviorCompilerPort } from './content';
 import { PlayContentStore, sha256HexBytes, type PlayServed } from './play-content';
 import { buildPlayContentM3 } from './play-m3';
-import { referencedVoxelWorlds, withProjectSceneDerivations, type ClosureTextureSlots } from '@thirdlight/exporter';
+import { contentWithoutRetired, referencedVoxelWorlds, sceneWithoutRetired, withProjectSceneDerivations, type ClosureTextureSlots } from '@thirdlight/exporter';
 import { SessionRegistry, type SessionRecord } from './sessions';
 import { PlayManager, type PlayRecord, type RelayOutcome, type InputRelayOutcome, type GameRelayOutcome, type GameRelayCode } from './play';
 import type { HeadlessEditors } from './headless';
@@ -366,13 +366,13 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
         );
         return;
       }
-      // A v4 project plays its start scenes (merged) and ships
-      // every scene for on-demand loading.
+      // A v4 project plays its start scenes (merged) and ships every scene for on-demand loading; without the formats
+      // the voxel world retired (kept in the project, never built), as the build has it.
       const v4 = captured.read.scenes !== undefined;
-      if (v4) snapshot.scene = captured.read.scene as RuntimeSnapshotDoc['scene'];
+      snapshot.scene = sceneWithoutRetired(v4 ? (captured.read.scene as RuntimeSnapshotDoc['scene']) : snapshot.scene);
       // Buildings' interiors and furnishing lights, made into the start scene as the build makes them into the scene files.
       type LitEntity = RuntimeSnapshotDoc['scene']['entities'][number] & { id: string; components: object };
-      const made = withProjectSceneDerivations({ entities: snapshot.scene.entities as readonly LitEntity[] }, v4 ? (captured.read.scenes as readonly { sceneId: string; entities: readonly LitEntity[] }[]) : undefined, captured.read.startScenes ?? [], captured.read.content);
+      const made = withProjectSceneDerivations({ entities: snapshot.scene.entities as readonly LitEntity[] }, v4 ? ((captured.read.scenes ?? []).map(sceneWithoutRetired) as readonly { sceneId: string; entities: readonly LitEntity[] }[]) : undefined, captured.read.startScenes ?? [], contentWithoutRetired(captured.read.content));
       snapshot.scene = { ...snapshot.scene, entities: made.merged.entities as RuntimeSnapshotDoc['scene']['entities'] };
       const closureTimings: Record<string, number> = {};
       const builtM3 = await buildPlayContentM3({

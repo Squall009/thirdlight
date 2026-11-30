@@ -14,6 +14,7 @@ export { ensurePropStamp, propStampBlob, type StampImageDecode } from './prop-st
 export { erodeGrid, type ErosionGrid, type ErosionSettings } from '@thirdlight/project-model';
 // One way a Problems line names its objects ("a, b and 3 more"), shared with the upgrade's lines.
 export { MIGRATED_2D_PROBLEM, migrated2DProblemLines, namedList } from '@thirdlight/project-model';
+export { RETIRED_FORMAT_CODE, RETIRED_SYSTEMS_PROBLEM, retiredSystemsProblemLines } from '@thirdlight/project-model';
 export { ERROR_CODES } from './errors';
 // Re-exported command/model surface so a consumer never reaches into
 // another package's internals (strict-boundary rule):

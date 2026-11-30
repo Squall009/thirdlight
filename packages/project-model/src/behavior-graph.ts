@@ -23,6 +23,7 @@
  * diagnostics (`checkBehaviorGraph`), never edit refusals: a graph is edited
  * through incomplete states.
  */
+import { isRetiredNodeType, retiredNodeMessage } from './retired-formats';
 import { ID_RE } from './validate';
 import type { GraphContext, GraphData, GraphEdge, GraphNode, GraphValue } from './graph';
 import { graphInterface, nodeDef, repeatedPorts, repeatItems, resolveGraphPorts } from './graph';
@@ -405,6 +406,9 @@ export function behaviorOwnedTransforms(graphs: readonly BehaviorScriptGraph[]):
 export function checkBehaviorGraph(graph: GraphData, env: BehaviorScriptEnv = {}): BehaviorGraphProblem[] {
   const out: BehaviorGraphProblem[] = [];
   const graphs = behaviorScriptGraphs(graph, env);
+  // A node whose family the voxel world removed is kept in the graph, and the script does not compile until it goes.
+  for (const sg of graphs) for (const n of sg.graph.nodes) if (isRetiredNodeType(n.type)) out.push({ severity: 'error', nodeId: scopedNodeId(sg.scope, n.id), message: retiredNodeMessage(n.type) });
+  if (out.length > 0) return out;
   const scriptDecls = declarations(graph);
   const functionList = Array.isArray(env.functions) ? env.functions : [];
   if (functionList.length > BEHAVIOR_GRAPH_LIMITS.functions) out.push({ severity: 'error', message: `a script has at most ${BEHAVIOR_GRAPH_LIMITS.functions} functions` });

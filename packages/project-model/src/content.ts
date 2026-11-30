@@ -9,7 +9,6 @@
  * file, so its bytes are governed by the envelope's strict parse.
  */
 
-import { validateArchitectureGraphs } from './arch-style';
 import { canonicalEventCues, validateEventCueReferences, validateEventCues } from './event-cues';
 import { canonicalShell, validateShell, validateShellReferences, type GameShell } from './shell';
 import { canonicalLoadable, ENV_PRESETS_LIST, RESOURCE_KIND_TABLE, validateLoadable } from './loadable';
@@ -30,8 +29,8 @@ import {
 } from './graph';
 import { GRAPH_KINDS } from './graph-kinds';
 import { canonicalEffects, validateEffects } from './effects';
-import { canonicalBlockStamps, canonicalBlockTypes, canonicalCellFields, composeBlockContent, validateBlockStamps, validateBlockTypes, validateCellFields, type BlockContentView } from './block-layers';
-import { canonicalKits, validateKits, type KitDef } from './kits';
+import type { KitDef } from './kits';
+import { RETIRED_CONTENT_KEYS, retiredCopy, validateRetiredValue } from './retired-formats';
 import { canonicalDressings, validateDressings, type DressingDef } from './dressing';
 import { canonicalVoxelKits, validateVoxelKits, type VoxelKit } from './voxel-kit';
 import { canonicalModes, validateBehaviorGroups, validateModeReferences, validateModes } from './modes';
@@ -56,6 +55,7 @@ import {
   fieldMissing,
   fieldType,
   fieldValue,
+  ID_RE,
   isPlainObject,
   isValidName,
   pointerSegment,
@@ -268,23 +268,13 @@ function validateContentV3Value(doc: Record<string, unknown>, version: 3 | 4 = 3
   // Standalone graph documents.
   if (doc['graphs'] !== undefined && !same('graphs')) {
     validateGraphDocuments(GRAPH_KINDS, doc['graphs'], '/graphs', errors);
-    // Architecture presets never derive from each other in a cycle.
-    validateArchitectureGraphs(doc['graphs'], '/graphs', errors);
   }
   // Visual effects.
   if (doc['effects'] !== undefined && !same('effects')) validateEffects(doc['effects'], '/effects', errors, trusted('effects'));
   // Shared script libraries (v4) and the behavior pins that name them.
   if (version === 4 && doc['scriptLibraries'] !== undefined && !same('scriptLibraries')) validateScriptLibraries(doc['scriptLibraries'], '/scriptLibraries', errors, trusted('scriptLibraries'));
-  // Block types, the cell metadata schema and stamps (v4), and their references.
-  if (version === 4 && !same('blockTypes', 'cellFields', 'blockStamps')) {
-    const before = errors.length;
-    if (doc['blockTypes'] !== undefined) validateBlockTypes(doc['blockTypes'], '/blockTypes', errors);
-    if (doc['cellFields'] !== undefined) validateCellFields(doc['cellFields'], '/cellFields', errors);
-    if (doc['blockStamps'] !== undefined) validateBlockStamps(doc['blockStamps'], '/blockStamps', errors);
-    if (errors.length === before && (doc['blockTypes'] !== undefined || doc['blockStamps'] !== undefined)) composeBlockContent(doc as unknown as BlockContentView, errors);
-  }
-  // Kits (v4): their shapes; what they name is checked as problems (kits.ts), never refused.
-  if (version === 4 && doc['kits'] !== undefined && !same('kits')) validateKits(doc['kits'], '/kits', errors, trusted('kits'));
+  // Block types, the cell metadata schema, stamps and level kits (v4): retired formats, kept as stored (retired-formats.ts).
+  if (version === 4) for (const key of RETIRED_CONTENT_KEYS) if (doc[key] !== undefined && !same(key)) validateRetiredContentList(key, doc[key], errors);
   // Voxel kits (v4): their shapes and format; what their cases and meshes name is the kit check's, never refused.
   if (version === 4 && doc['voxelKits'] !== undefined && !same('voxelKits')) validateVoxelKits(doc['voxelKits'], '/voxelKits', errors, trusted('voxelKits'));
   // Dressings (v4): their shapes and format; the models their species name are not checked (a missing one grows nothing).
@@ -537,6 +527,23 @@ interface CanonicalKey {
 }
 
 const nonEmpty = (v: unknown): boolean => Array.isArray(v) && v.length > 0;
+
+/** A retired content list: a list of JSON objects; a level kit names its file (kitId). */
+function validateRetiredContentList(key: string, value: unknown, errors: ModelErrorV2[]): void {
+  if (!Array.isArray(value)) {
+    errors.push({ code: 'field_type', path: `/${key}`, message: `${key} is kept as stored (a retired format): a list`, found: value } as ModelErrorV2);
+    return;
+  }
+  const ids = new Set<string>();
+  value.forEach((v, i) => {
+    validateRetiredValue(v, `/${key}/${i}`, errors, `an entry of ${key}`);
+    if (key !== 'kits' || !isPlainObject(v)) return;
+    const id = v['kitId'];
+    if (typeof id !== 'string' || !ID_RE.test(id)) errors.push({ code: 'field_value', path: `/${key}/${i}/kitId`, message: 'a level kit names its file (kitId: a-z, 0-9, _ and -)', found: id } as ModelErrorV2);
+    else if (ids.has(id)) errors.push({ code: 'id_duplicate', path: `/${key}/${i}/kitId`, message: 'kit ids are unique', found: id } as ModelErrorV2);
+    else ids.add(id);
+  });
+}
 const CANONICAL_KEYS: readonly CanonicalKey[] = [
   { key: 'assets', canon: (l: AssetRecordV3[]) => sortedRecord(l, (a) => a.assetId).map(canonicalAssetV3), idOf: (a: AssetRecordV3) => a.assetId, always: true },
   { key: 'prefabs', canon: (l: PrefabDefinition[]) => sortedRecord(l, (d) => d.prefabId).map(canonicalPrefab), idOf: (d: PrefabDefinition) => d.prefabId, always: true },
@@ -555,10 +562,11 @@ const CANONICAL_KEYS: readonly CanonicalKey[] = [
   { key: 'graphs', canon: canonicalGraphDocuments, idOf: (g: { graphId: string }) => g.graphId, present: nonEmpty },
   { key: 'effects', canon: canonicalEffects, idOf: (e: { effectId: string }) => e.effectId, present: nonEmpty },
   { key: 'scriptLibraries', canon: canonicalScriptLibraries, idOf: (l: ScriptLibrary) => l.libraryId, present: nonEmpty },
-  { key: 'blockTypes', canon: canonicalBlockTypes, present: nonEmpty },
-  { key: 'cellFields', canon: canonicalCellFields, present: nonEmpty },
-  { key: 'blockStamps', canon: canonicalBlockStamps, present: nonEmpty },
-  { key: 'kits', canon: canonicalKits, idOf: (k: KitDef) => k.kitId, present: nonEmpty },
+  // Retired formats: the lists as read (a level kit is a resource file of its own, so kits keep their id order).
+  { key: 'blockTypes', canon: retiredCopy, present: nonEmpty },
+  { key: 'cellFields', canon: retiredCopy, present: nonEmpty },
+  { key: 'blockStamps', canon: retiredCopy, present: nonEmpty },
+  { key: 'kits', canon: (l: KitDef[]) => sortedRecord(l, (k) => k.kitId).map(retiredCopy), idOf: (k: KitDef) => k.kitId, present: nonEmpty },
   { key: 'voxelKits', canon: canonicalVoxelKits, idOf: (k: VoxelKit) => k.voxelKitId, present: nonEmpty },
   { key: 'dressings', canon: canonicalDressings, idOf: (d: DressingDef) => d.dressingId, present: nonEmpty },
   { key: 'materialProfiles', canon: canonicalMaterialProfiles, present: nonEmpty },

@@ -13,6 +13,7 @@ import type { AssetFileCheck } from './asset-files';
 import { createBlockProblemChecker } from './block-problems';
 import { createPrefabProblemChecker } from './prefab-problems';
 import { createMigrated2DProblemChecker } from './migrated-2d-problems';
+import { createRetiredSystemsProblemChecker } from './retired-systems-problems';
 import { createHeightAlphaProblems, type HeightAlphaChecks } from './height-alpha';
 import { createHeldImagesChecker } from './held-images';
 import { createKitChecker } from './kit-check';
@@ -29,7 +30,7 @@ import type { TextureEncoder } from './texture-encode';
 export interface Problem {
   seq: number;
   at: string;
-  source: 'command' | 'import' | 'compile' | 'play' | 'export' | 'workspace';
+  source: 'command' | 'import' | 'compile' | 'play' | 'export' | 'workspace' | 'retired-systems';
   code: string;
   message: string;
 }
@@ -132,6 +133,8 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
   const prefabProblems = createPrefabProblemChecker({ service, recordProblem: as('workspace'), logStartup, closed });
   // What the upgrade of a former 2D project converted, until each item is saved again (checked on load and after changes while any is open).
   const migrated2D = createMigrated2DProblemChecker({ service, recordProblem: as('workspace'), withdrawProblem: deps.withdrawProblem, logStartup, closed });
+  // The formats the voxel world retired that the project still holds (checked on load and after changes while it holds any).
+  const retiredSystems = createRetiredSystemsProblemChecker({ service, recordProblem: as('retired-systems'), withdrawProblem: deps.withdrawProblem, logStartup, closed });
   // Vertex paint a reimport left without its mesh (checked on load and after changes that can matter).
   const paintProblems = createPaintProblemChecker({ service, recordProblem: as('workspace'), logStartup, closed });
   // Textures in a layered surface's height slots without height in A (checked on load and after material and texture changes).
@@ -194,6 +197,7 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
       blockProblems.loaded(projectId);
       prefabProblems.loaded(projectId);
       migrated2D.loaded(projectId);
+      retiredSystems.loaded(projectId);
       paintProblems.loaded(projectId);
       heightProblems.loaded(projectId);
       occluderProblems.loaded(projectId);
@@ -223,6 +227,7 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
       blockProblems.changed(projectId, change);
       prefabProblems.changed(projectId, change);
       migrated2D.changed(projectId);
+      retiredSystems.changed(projectId);
       paintProblems.changed(projectId, change);
       heightProblems.changed(projectId, change);
       occluderProblems.changed(projectId, change);

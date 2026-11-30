@@ -152,8 +152,7 @@ describe('a project above every old count cap', () => {
       await p.command('setEnvironment', { environment: { presets: [...presets, { presetId: `preset-${one}`, name: 'One more', post: { exposure: 1 } }] } });
       await p.command('setEventCues', { cues: Array.from({ length: over(OLD.cues) + 1 }, (_, i) => ({ on: 'signal', name: `cue-${i}`, assetId: 'sound-00000' })) });
       await p.command('acknowledgeBehaviorTrust', { sourceDigest: 'f'.repeat(64) });
-      await p.command('setBlockType', { block: { blockId: `block-${one}`, name: 'One more', variants: [{ color: '#888888' }], shape: 'full' } });
-      await p.command('setBlockStamp', { stamp: { stampId: `stamp-${one}`, name: 'One more', size: [1, 1, 1], palette: [{ block: `block-${one}` }], columns: [[0, 0, 0, 1, 0]] } });
+      // (Block types and stamps are retired formats: the project keeps the ones it holds, opened above; none is made.)
       await p.command('setShell', { shell: { scenes: generated.sceneIds.slice(0, over(OLD.shellScenes) + 1).map((scene) => ({ scene })) } });
       const more = modesAndInput({ groups: LISTS_OVER.groups + 1, maps: LISTS_OVER.maps + 1, actions: LISTS_OVER.actions + 1, modes: LISTS_OVER.modes + 1 });
       for (const [op, args] of [['setBehaviorGroups', { groups: more.behaviorGroups }], ['setInput', { input: more.input }], ['setModes', { modes: more.modes }]] as const) {

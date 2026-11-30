@@ -16,7 +16,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { DESCRIPTORS, validateContentV4, validateSceneV4, type FieldDescriptor, type ObjectFieldDescriptor } from '@thirdlight/project-model';
+import { DESCRIPTORS, RETIRED_SETTINGS, RETIRED_SPLINE_SECTIONS, isRetiredComponent, validateContentV4, validateSceneV4, type FieldDescriptor, type ObjectFieldDescriptor } from '@thirdlight/project-model';
 import { applyMutation, createCommandState, type CommandState, type ContentDocument } from '@thirdlight/commands';
 import { addEntries, componentPatch, firstReference, seedsOf, visibleFields, widgetFor, type FieldPath } from '@thirdlight/editor/descriptor-fields';
 
@@ -127,7 +127,13 @@ describe('the generic Inspector over the real registry', () => {
       const target = String(created.result.createdId);
       const pre = needs(entry.component);
       if (pre !== undefined) s = must(s, 'setComponent', { entityId: target, component: pre, value: addValueOf(pre) }, `${entry.label}: add ${pre}`);
-      s = must(s, 'setComponent', { entityId: target, component: entry.component, value: entry.value as Record<string, unknown> }, `add ${entry.label}`);
+      // A retired format (a block layer, a terrain, generated architecture, a spline's terrain or scatter section) is refused.
+      const value = entry.value as Record<string, unknown>;
+      if (isRetiredComponent(entry.component) || (entry.component === 'spline' && RETIRED_SPLINE_SECTIONS.some((k) => value[k] !== undefined))) {
+        expect(run(s, 'setComponent', { entityId: target, component: entry.component, value }).result.error?.code, `add ${entry.label}`).toBe('retired_format');
+        continue;
+      }
+      s = must(s, 'setComponent', { entityId: target, component: entry.component, value }, `add ${entry.label}`);
 
       // Every editable field: one command, accepted; one undo restores the component.
       const desc = DESCRIPTORS.components.find((c) => c.name === entry.component)!.value as ObjectFieldDescriptor;
@@ -156,6 +162,10 @@ describe('the generic Inspector over the real registry', () => {
         const patch = componentPatch(desc, before, path, next, { seeds: seedsOf(DESCRIPTORS.components.find((c) => c.name === entry.component)!), pick: (g) => firstReference(g, pickers) });
         if (patch === null) continue;
         const r = run(s, 'setComponent', { entityId: target, component: entry.component, value: patch });
+        if (entry.component === 'spline' && (RETIRED_SPLINE_SECTIONS as readonly string[]).includes(String(path[0]))) {
+          expect(r.result.error?.code, `${entry.label} ${path.join('/')}`).toBe('retired_format');
+          continue;
+        }
         expect(r.ok, `${entry.label} ${path.join('/')} = ${JSON.stringify(next)} → ${JSON.stringify(patch)}: ${JSON.stringify(r.result.error ?? r.result)}`).toBe(true);
         edited.push(`${entry.component}.${path.join('.')}`);
         const undone = must(r.state, 'undo', {}, `undo ${entry.label} ${path.join('/')}`);
@@ -184,6 +194,11 @@ describe('content blocks edited from their descriptors (every settings field inc
       const next = nudge(f, (s.content as Any).settings?.[f.key]);
       expect(next, f.key).not.toBeUndefined();
       const r = run(s, 'setSettings', { settings: { [f.key]: next } });
+      // A retired setting is kept as stored, never set.
+      if ((RETIRED_SETTINGS as readonly string[]).includes(f.key)) {
+        expect(r.result.error?.code, f.key).toBe('retired_format');
+        continue;
+      }
       expect(r.ok, `${f.key} = ${JSON.stringify(next)}: ${JSON.stringify(r.result.error ?? r.result)}`).toBe(true);
       expect((r.state.content as Any).settings[f.key], f.key).toBe(next);
       const undone = must(r.state, 'undo', {}, `undo ${f.key}`);

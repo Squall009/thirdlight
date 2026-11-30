@@ -27,6 +27,7 @@ import {
   type GraphEdge,
   type GraphNode,
   type GraphNodeDef,
+  isRetiredNodeType,
 } from '@thirdlight/project-model';
 
 import { compileBehaviorGraph, createBehaviorCompiler } from '../../packages/behavior-build/src/index';
@@ -587,6 +588,16 @@ describe('the visual-script catalogue (every node type compiles and runs)', () =
   });
 
   for (const def of CATALOGUE) {
+    // A node of a family the voxel world removed is kept in a script, which then fails to compile naming it.
+    if (isRetiredNodeType(def.type)) {
+      it(`${def.type} (${def.label}) fails to compile, naming the node`, async () => {
+        const r = await compileBehaviorGraph(compiler, { behaviorId: 'script', graph: scriptFor(def), env: ENV, limits: { timeoutMs: 30_000 } });
+        expect(r.ok).toBe(false);
+        const named = r.ok ? [] : r.failure.diagnostics.filter((d) => d.nodeId === 'subject');
+        expect(named.map((d) => d.message).join('\n')).toContain(`"${def.type}" reads`);
+      });
+      continue;
+    }
     it(`${def.type} (${def.label})`, async () => {
       const graph = scriptFor(def);
       const { calls, error } = await run(graph);

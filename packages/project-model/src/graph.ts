@@ -22,6 +22,7 @@
  */
 import { ID_RE } from './validate';
 import type { ModelErrorV2 } from './errors';
+import { isRetiredGraphKind, isRetiredNodeType, retiredCopy, validateRetiredValue } from './retired-formats';
 import { isPlainObject } from '@thirdlight/shared';
 
 // ---- data --------------------------------------------------------------------
@@ -620,6 +621,7 @@ export function validateGraphData(kind: GraphKindDef, value: unknown, path: stri
   const nodes = value['nodes'];
   const maxNodes = Math.min(kind.maxNodes, GRAPH_LIMITS.nodes);
   const nodeTypes = new Map<string, GraphNodeDef>();
+  const retired = new Set<string>();
   const goodNodes: GraphNode[] = [];
   if (!Array.isArray(nodes)) err(errors, 'field_type', `${path}/nodes`, 'nodes is a list', nodes);
   else {
@@ -630,6 +632,13 @@ export function validateGraphData(kind: GraphKindDef, value: unknown, path: stri
       if (!isPlainObject(n)) return err(errors, 'field_type', p, 'a node is { id, type, position, collapsed?, data? }', n);
       onlyKeys(n, ['id', 'type', 'position', 'collapsed', 'data'], p, errors);
       const idOk = claim(n['id'], `${p}/id`);
+      // A node of a retired family is kept as stored (its script fails to compile, naming it): its data is plain JSON.
+      if (isRetiredNodeType(n['type'])) {
+        if (idOk) retired.add(n['id'] as string);
+        if (!point(n['position'])) err(errors, 'field_value', `${p}/position`, 'a position is [x, y] (finite, within ±1e6)', n['position']);
+        if (n['data'] !== undefined) validateRetiredValue(n['data'], `${p}/data`, errors, 'a retired node\'s data');
+        return;
+      }
       const def = typeof n['type'] === 'string' ? nodeDef(kind, n['type']) : undefined;
       if (def === undefined) err(errors, 'reference_missing', `${p}/type`, `not a node type of the ${kind.label} catalogue`, n['type']);
       else {
@@ -704,6 +713,8 @@ export function validateGraphData(kind: GraphKindDef, value: unknown, path: stri
         if (!isPlainObject(r) || typeof r['node'] !== 'string' || typeof r['port'] !== 'string' || Object.keys(r).length !== 2) {
           return err(errors, 'field_type', `${p}/${end}`, `${end} is { node, port }`, r);
         }
+        // An edge of a retired node is kept as it is: its ports are no longer known.
+        if (retired.has(r['node'])) return;
         const def = nodeTypes.get(r['node']);
         if (def === undefined) return err(errors, 'reference_missing', `${p}/${end}/node`, 'the edge names no node of this graph', r['node']);
         const ports = resolved.get(r['node']) ?? NO_PORTS;
@@ -860,6 +871,7 @@ function portRef(r: GraphPortRef): GraphPortRef {
 /** Canonical graph: items sorted by id, fields in a fixed order, empty optionals dropped. */
 export function canonicalGraphData(g: GraphData): GraphData {
   const nodes = [...g.nodes].sort(byId).map((n) => {
+    if (isRetiredNodeType(n.type)) return { id: n.id, type: n.type, position: [n.position[0], n.position[1]] as GraphPoint, ...(n.collapsed === true ? { collapsed: true as const } : {}), ...(n.data !== undefined && Object.keys(n.data).length > 0 ? { data: retiredCopy(n.data) } : {}) };
     const keys = n.data !== undefined ? Object.keys(n.data).sort() : [];
     return {
       id: n.id,
@@ -1171,6 +1183,8 @@ export function validateGraphDocument(kinds: Readonly<Record<string, GraphKindDe
   onlyKeys(value, ['graphId', 'kind', 'name', 'graph'], path, errors);
   if (typeof value['graphId'] !== 'string' || !DOC_ID_RE.test(value['graphId'])) err(errors, 'field_value', `${path}/graphId`, 'graphId is an id (a-z, 0-9, _ and -)', value['graphId']);
   if (typeof value['name'] !== 'string' || value['name'].length < 1 || value['name'].length > GRAPH_LIMITS.titleLength) err(errors, 'field_value', `${path}/name`, `a name is 1-${GRAPH_LIMITS.titleLength} characters`, value['name']);
+  // A retired kind's graph (generated architecture's) is kept as stored, not read.
+  if (isRetiredGraphKind(value['kind'])) return validateRetiredValue(value['graph'], `${path}/graph`, errors, `a ${String(value['kind'])} graph`);
   const kind = typeof value['kind'] === 'string' && Object.prototype.hasOwnProperty.call(kinds, value['kind']) ? kinds[value['kind']] : undefined;
   if (kind === undefined) return err(errors, 'reference_missing', `${path}/kind`, 'not a registered graph kind', value['kind'], Object.keys(kinds).join(', '));
   if (kind.owner !== undefined) return err(errors, 'field_value', `${path}/kind`, `a ${kind.label} belongs to its ${kind.owner} (edit it there with graphEdit {owner: {kind: "${kind.owner}", …}})`, value['kind'], Object.keys(kinds).filter((k) => kinds[k]!.owner === undefined).join(', '));
@@ -1231,5 +1245,5 @@ export function validateGraphDocuments(kinds: Readonly<Record<string, GraphKindD
 export function canonicalGraphDocuments(list: readonly GraphDocument[]): GraphDocument[] {
   return [...list]
     .sort((a, b) => (a.graphId < b.graphId ? -1 : a.graphId > b.graphId ? 1 : 0))
-    .map((d) => ({ graphId: d.graphId, kind: d.kind, name: d.name, graph: canonicalGraphData(d.graph) }));
+    .map((d) => ({ graphId: d.graphId, kind: d.kind, name: d.name, graph: isRetiredGraphKind(d.kind) ? retiredCopy(d.graph) : canonicalGraphData(d.graph) }));
 }

@@ -5,7 +5,7 @@
 
 import { canonicalEffectComponent } from './effects';
 import { canonicalDecal } from './decals';
-import { canonicalBlockFootprint } from './block-layers';
+import { retiredCopy } from './retired-formats';
 import { canonicalBehaviorGroup } from './modes';
 import { canonicalMaterialMapping, canonicalMaterialParams } from './materials';
 import { canonicalAnimatorComponent } from './animator';
@@ -334,7 +334,7 @@ function canonicalPrefabEntity(e: PrefabEntity): PrefabEntity {
   if (x.materialParams !== undefined) components.materialParams = canonicalMaterialParams(x.materialParams);
   if (x.effect !== undefined) components.effect = canonicalEffectComponent(x.effect);
   if (x.decal !== undefined) components.decal = canonicalDecal(x.decal);
-  if (x.blockFootprint !== undefined) components.blockFootprint = canonicalBlockFootprint(x.blockFootprint);
+  if (x.blockFootprint !== undefined) components.blockFootprint = retiredCopy(x.blockFootprint);
   if (x.behaviorGroup !== undefined) components.behaviorGroup = canonicalBehaviorGroup(x.behaviorGroup);
   // Every other component canonical as on a scene object, after these (a prefab keeps its exact bytes).
   const rest = Object.keys(x).filter((k) => !(k in components) && k !== 'prefab');

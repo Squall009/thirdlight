@@ -3,8 +3,8 @@
  * planned after the command's own change and written in its transaction
  * (`applyFollows`: one revision, one undo step).
  *
- * - Terrains: shaped again where a spline reaching them changed
- *   (`terrain-spline-follows.ts`).
+ * - Terrains are not shaped again: heightfield terrain is a retired format,
+ *   kept as stored (a spline's terrain and scatter sections with it).
  * - What a spline makes: when its curve, mesh or pieces changed (or it has
  *   none made yet), its mesh is swept and its pieces' copies placed again
  *   (`makeSpline`), each mesh piece given its coarser levels by the injected
@@ -23,7 +23,6 @@ import { sha256HexNative } from './digest';
 import type { HeldBlob } from './held-blobs';
 import { contentCtx } from './service-content';
 import type { Core, ProjectSession } from './session';
-import { planSplineFollows } from './terrain-spline-follows';
 
 type Entity = { id: string; components: Record<string, unknown> };
 
@@ -87,15 +86,12 @@ export function planSplineMade(core: Core, before: SceneDocument, after: SceneDo
 
 /** Plan and apply a command's follow-ups to its outcome (nothing to do: the same outcome). */
 export function withSplineFollows(core: Core, s: ProjectSession, before: SceneDocument, state: CommandState<SceneDocument>, result: MutationSuccess): { ok: true; state: CommandState<SceneDocument>; result: MutationSuccess; blobs: HeldBlob[] } | { ok: false; error: CommandError } {
-  const planned = planSplineFollows(core, s, before, state.scene, state.content);
-  if (!planned.ok) return planned;
   const made = planSplineMade(core, before, state.scene);
   if (made.follows.length > 0) s.lastSplineMade = { splines: made.follows.length, ms: made.ms };
-  const follows = [...planned.follows, ...made.follows];
-  if (follows.length === 0) return { ok: true, state, result, blobs: [] };
-  const applied = applyFollows(state, result, follows);
+  if (made.follows.length === 0) return { ok: true, state, result, blobs: [] };
+  const applied = applyFollows(state, result, made.follows);
   if (!applied.ok) return applied;
-  return { ok: true, state: applied.state, result: applied.result, blobs: [...planned.blobs, ...made.blobs] };
+  return { ok: true, state: applied.state, result: applied.result, blobs: made.blobs };
 }
 
 /**

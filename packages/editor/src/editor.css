@@ -496,7 +496,7 @@ input.tl-inspector__name:hover, input.tl-inspector__name:focus { border-color: v
 .tl-problem { display: flex; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--border); align-items: baseline; }
 .tl-problem__source { font-size: 10px; padding: 1px 5px; border-radius: 3px; background: var(--panel-2); color: var(--muted); flex: none; }
 .tl-problem__source--play, .tl-problem__source--export { color: var(--err); }
-.tl-problem__source--workspace { color: var(--warn); }
+.tl-problem__source--workspace, .tl-problem__source--retired-systems { color: var(--warn); }
 .tl-problem__message { overflow-wrap: anywhere; }
 .tl-problem--heading { color: var(--muted); }
 .tl-problem__path { font-family: monospace; }

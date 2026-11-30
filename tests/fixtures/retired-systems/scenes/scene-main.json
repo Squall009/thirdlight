@@ -1,0 +1,51 @@
+{
+  "storageVersion": 4,
+  "type": "scene",
+  "projectId": "retired-0001",
+  "scene": {
+    "schemaVersion": 4,
+    "sceneId": "scene-main",
+    "revision": 21,
+    "environment": {
+      "sky": {
+        "environmentIntensity": 0.1,
+        "mode": "procedural"
+      }
+    },
+    "entities": [
+      {"id":"cam-main","name":"Main Camera","keepLoaded":true,"components":{"transform":{"position":[0,0.5,4],"rotation":[0,0,0,1],"scale":[1,1,1]},"virtualCamera":{"rig":"fixed","priority":-1000}}},
+      {"id":"light-0001","name":"Sun","components":{"transform":{"position":[0,10,0],"rotation":[0,0,0,1],"scale":[1,1,1]},"light":{"type":"directional","color":"#ffffff","intensity":1.2,"direction":[0.4,-1,-0.3],"castShadow":true}}},
+      {"id":"light-0002","name":"Ambient","components":{"transform":{"position":[0,0,0],"rotation":[0,0,0,1],"scale":[1,1,1]},"light":{"type":"ambient","color":"#8090a8","intensity":0.6}}},
+      {"id":"group-000001","name":"Ground blocks","components":{"transform":{"position":[0,0,0],"rotation":[0,0,0,1],"scale":[1,1,1]},"blockLayer":{"cellSize":[1,1,1],"bounds":{"min":[0,0,0],"max":[40,4,8]}}}},
+      {"id":"box-000001","name":"Hut","components":{"transform":{"position":[12.5,1.5,4.5],"rotation":[0,0,0,1],"scale":[1,1,1]},"box":{"size":[1,1,1],"material":{"color":"#b0b0b0"}},"blockFootprint":{"set":{"marked":true}}}},
+      {"id":"group-000002","name":"Hills","components":{"transform":{"position":[0,0,20],"rotation":[0,0,0,1],"scale":[1,1,1]},"terrain":{"tileSamples":17,"spacing":1,"heightRange":[-8,8],"tiles":[{"x":0,"z":0,"data":"aeb234f76ac4b02ecc70eb1dd784a4327c0e588c35373865e841d971de45c623","base":"fe0062142d60d98ad101b49d50fcaa01932f275d48176706512a776ea7b90f18"}]}}},
+      {"id":"group-000003","name":"Walls","components":{"transform":{"position":[0,0,-10],"rotation":[0,0,0,1],"scale":[1,1,1]},"architecture":{"elements":[{"id":"wall","kind":"sweep","path":{"points":[[0,0,0],[6,0,0]]},"profile":"wall"}],"profiles":{"wall":{"points":[[0,0],[0,3]],"slots":["lower_wall"]}}}}},
+      {"id":"group-000004","name":"Road","components":{"transform":{"position":[0,0,0],"rotation":[0,0,0,1],"scale":[1,1,1]},"spline":{"points":[{"at":[0,0,24]},{"at":[16,0,24]}],"width":4,"terrain":{"falloff":2},"scatter":{"margin":1}}}}
+    ],
+    "blocks": [
+      {"entityId":"group-000001"}
+    ]
+  },
+  "blockChunks": [
+    {"entityId":"group-000001","cx":0,"cz":0},
+    {"entityId":"group-000001","cx":1,"cz":0},
+    {"entityId":"group-000001","cx":2,"cz":0}
+  ],
+  "retry": {
+    "recordVersion": 2,
+    "retention": 128,
+    "records": [
+      {"requestId":"req-088eb69128b68945a60af6f62f61a480","digest":"c8ae49260db7d84ac3ddfa282c9998a23f38c2efbbac4d1725f7a6df2597e6a8","appliedRevision":11,"result":{"ok":true,"op":"createEntity","projectId":"retired-0001","requestId":"req-088eb69128b68945a60af6f62f61a480","revision":11,"duplicated":false,"createdId":"group-000001","change":{"type":"createEntity","id":"group-000001","entity":{"id":"group-000001","name":"Ground blocks","components":{"transform":{"position":[0,0,0],"rotation":[0,0,0,1],"scale":[1,1,1]},"blockLayer":{"cellSize":[1,1,1],"bounds":{"min":[0,0,0],"max":[40,4,8]}}}}},"history":{"undoDepth":11,"redoDepth":0},"sceneId":"scene-main"}},
+      {"requestId":"req-d5c4b7a136e5cd00d0e519215911cf5e","digest":"aaabec9dda50908890925b5fee17e273ca4f940221f0590fb434f37ad32cbed9","appliedRevision":12,"result":{"ok":true,"op":"editBlocks","projectId":"retired-0001","requestId":"req-d5c4b7a136e5cd00d0e519215911cf5e","revision":12,"duplicated":false,"change":{"type":"editBlocks","entityId":"group-000001","chunks":[[0,0],[1,0],[2,0]],"regions":[],"cells":328},"history":{"undoDepth":12,"redoDepth":0},"sceneId":"scene-main"}},
+      {"requestId":"req-821812872b37d3fd35daa84037d45b58","digest":"510d08b252d76c0d38e120c3986eed6bd78852ed45fc054c5f8307d08f240f8e","appliedRevision":13,"result":{"ok":true,"op":"createEntity","projectId":"retired-0001","requestId":"req-821812872b37d3fd35daa84037d45b58","revision":13,"duplicated":false,"createdId":"box-000001","change":{"type":"createEntity","id":"box-000001","entity":{"id":"box-000001","name":"Hut","components":{"transform":{"position":[12.5,1.5,4.5],"rotation":[0,0,0,1],"scale":[1,1,1]},"box":{"size":[1,1,1],"material":{"color":"#b0b0b0"}}}}},"history":{"undoDepth":13,"redoDepth":0},"sceneId":"scene-main"}},
+      {"requestId":"req-aab0199371ba6e5c848b70b891bc751b","digest":"f17455370ca3a2418349af8527e23394e930b66c2dee61944d40566d287e1fef","appliedRevision":14,"result":{"ok":true,"op":"setComponent","projectId":"retired-0001","requestId":"req-aab0199371ba6e5c848b70b891bc751b","revision":14,"duplicated":false,"change":{"type":"setComponent","id":"box-000001","component":"blockFootprint","previous":null,"next":{"set":{"marked":true}},"changedFields":["size","set"],"footprints":[{"entityId":"group-000001","chunks":[[0,0]],"regions":[]}]},"history":{"undoDepth":14,"redoDepth":0},"sceneId":"scene-main"}},
+      {"requestId":"req-dcc1a65b9ebd273f023175f34a958d15","digest":"ae7b24da666ebca8eb3aed1faee43e144aea3c950bfae7cc137f47508ae7eeb9","appliedRevision":15,"result":{"ok":true,"op":"createEntity","projectId":"retired-0001","requestId":"req-dcc1a65b9ebd273f023175f34a958d15","revision":15,"duplicated":false,"createdId":"group-000002","change":{"type":"createEntity","id":"group-000002","entity":{"id":"group-000002","name":"Hills","components":{"transform":{"position":[0,0,20],"rotation":[0,0,0,1],"scale":[1,1,1]}}}},"history":{"undoDepth":15,"redoDepth":0},"sceneId":"scene-main"}},
+      {"requestId":"req-7e873dba898fea08fb8f8e8a1a1db2cd","digest":"a361ad96f79f8e97790cd05ea0be55ae2e11598a35b8ed548c93a34fe6cfefbe","appliedRevision":16,"result":{"ok":true,"op":"setComponent","projectId":"retired-0001","requestId":"req-7e873dba898fea08fb8f8e8a1a1db2cd","revision":16,"duplicated":false,"change":{"type":"setComponent","id":"group-000002","component":"terrain","previous":null,"next":{"tileSamples":17,"spacing":1,"heightRange":[-8,8],"tiles":[{"x":0,"z":0}]},"changedFields":["tileSamples","spacing","heightRange","tiles"]},"history":{"undoDepth":16,"redoDepth":0},"sceneId":"scene-main"}},
+      {"requestId":"req-f50687acc9a24d392a3d766fd11b4496","digest":"e18398d7212b5b614c3bc62fa32b05043d66e238accaceca6c8baa04f13a7887","appliedRevision":17,"result":{"ok":true,"op":"editTerrain","projectId":"retired-0001","requestId":"req-f50687acc9a24d392a3d766fd11b4496","revision":17,"duplicated":false,"change":{"type":"setComponent","id":"group-000002","component":"terrain","previous":{"tileSamples":17,"spacing":1,"heightRange":[-8,8],"tiles":[{"x":0,"z":0}]},"next":{"tileSamples":17,"spacing":1,"heightRange":[-8,8],"tiles":[{"x":0,"z":0,"data":"fe0062142d60d98ad101b49d50fcaa01932f275d48176706512a776ea7b90f18"}]},"changedFields":["tiles"]},"history":{"undoDepth":17,"redoDepth":0},"sceneId":"scene-main","terrain":{"tiles":[[0,0]],"added":[],"changed":45}}},
+      {"requestId":"req-993cd1f5a01a59813a6a7d38db498f13","digest":"de176c370100f1926989f7c47fdb3e5c202df8eb6fa932fb663bacdf98caab76","appliedRevision":18,"result":{"ok":true,"op":"createEntity","projectId":"retired-0001","requestId":"req-993cd1f5a01a59813a6a7d38db498f13","revision":18,"duplicated":false,"createdId":"group-000003","change":{"type":"createEntity","id":"group-000003","entity":{"id":"group-000003","name":"Walls","components":{"transform":{"position":[0,0,-10],"rotation":[0,0,0,1],"scale":[1,1,1]}}}},"history":{"undoDepth":18,"redoDepth":0},"sceneId":"scene-main"}},
+      {"requestId":"req-c77ffd3467986a4dd05703aa78d7990c","digest":"05cf261f91ac37506e7e2282d0c2009d33f6b5a2b025f19b3a6672612a4521b9","appliedRevision":19,"result":{"ok":true,"op":"setComponent","projectId":"retired-0001","requestId":"req-c77ffd3467986a4dd05703aa78d7990c","revision":19,"duplicated":false,"change":{"type":"setComponent","id":"group-000003","component":"architecture","previous":null,"next":{"elements":[{"id":"wall","kind":"sweep","path":{"points":[[0,0,0],[6,0,0]]},"profile":"wall"}],"profiles":{"wall":{"points":[[0,0],[0,3]],"slots":["lower_wall"]}}},"changedFields":["elements","profiles"]},"history":{"undoDepth":19,"redoDepth":0},"sceneId":"scene-main"}},
+      {"requestId":"req-218f20593d050a49b21033e38f692b4a","digest":"9bec4fbc46631a132839a6d346902317f07f211c4ed5965bb6d06c0c739b7801","appliedRevision":20,"result":{"ok":true,"op":"createEntity","projectId":"retired-0001","requestId":"req-218f20593d050a49b21033e38f692b4a","revision":20,"duplicated":false,"createdId":"group-000004","change":{"type":"createEntity","id":"group-000004","entity":{"id":"group-000004","name":"Road","components":{"transform":{"position":[0,0,0],"rotation":[0,0,0,1],"scale":[1,1,1]}}}},"history":{"undoDepth":20,"redoDepth":0},"sceneId":"scene-main"}},
+      {"requestId":"req-b110408aa1c2034b10a4ccf06a5c1659","digest":"6e5765855e476ecd3681e3fd2ed128dfb617909751cd0cd1b7a3933198b70dac","appliedRevision":21,"result":{"ok":true,"op":"setComponent","projectId":"retired-0001","requestId":"req-b110408aa1c2034b10a4ccf06a5c1659","revision":21,"duplicated":false,"change":{"type":"setComponent","id":"group-000004","component":"spline","previous":null,"next":{"points":[{"at":[0,0,24]},{"at":[16,0,24]}],"width":4,"terrain":{"falloff":2},"scatter":{"margin":1}},"changedFields":["points","width","terrain","scatter"],"follows":[{"entityId":"group-000002","component":"terrain","next":{"tileSamples":17,"spacing":1,"heightRange":[-8,8],"tiles":[{"x":0,"z":0,"data":"aeb234f76ac4b02ecc70eb1dd784a4327c0e588c35373865e841d971de45c623","base":"fe0062142d60d98ad101b49d50fcaa01932f275d48176706512a776ea7b90f18"}]}}]},"history":{"undoDepth":21,"redoDepth":0},"sceneId":"scene-main"}}
+    ]
+  }
+}

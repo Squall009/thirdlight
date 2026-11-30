@@ -402,6 +402,9 @@ export { REMOVED_FROM_ENGINE, REMOVED_COMPONENTS, removedComponentMessage, isRem
 export { upgradeSceneModel, sceneCameraAsShot, sceneCamerasAsShots, type UpgradeSceneModelResult } from './upgrade-scene-model';
 export { upgradeToSchema8, pendingSchema8Steps, RECORDED_SCHEMA_8_STEPS, SCHEMA_8_STEPS, withRecordedSteps, type Schema8Step, type UpgradeToSchema8Result } from './upgrade-schema-8';
 export { MIGRATED_2D_TEXT, RETIRED_DIMENSION_SETTING, UPGRADED_2D_PLANE, migrated2DProblemLines, upgradeToPlanes } from './upgrade-planes';
+// The formats the voxel world retired: kept as stored, not read, and reported.
+export { RETIRED_COMPONENTS, RETIRED_CONTENT_KEYS, RETIRED_FORMAT_CODE, RETIRED_GRAPH_KINDS, RETIRED_SCENE_KEY, RETIRED_SETTINGS, RETIRED_SPLINE_SECTIONS, RETIRED_SYSTEM_NAMES, VOXEL_CHAPTER_TOPIC, isRetiredComponent, isRetiredGraphKind, isRetiredNodeType, jsonValueProblem, retiredCopy, type RetiredComponent, type RetiredContentKey } from './retired-formats';
+export { RETIRED_SYSTEMS_PROBLEM, retiredSystemsProblemLines } from './retired-problems';
 export { MIGRATED_2D_KINDS, MIGRATED_2D_PROBLEM, canonicalMigrated2DMarks, migratedComponentOf, validateMigrated2DMarks, withMigrationMarksCleared, type Migrated2DKind, type Migrated2DMarks } from './migrated-2d';
 export { linkPrefabCopies, namedList, type LinkPrefabCopiesResult } from './upgrade-linked-copies';
 // The materials a game uses (the manifest leaves the others out).

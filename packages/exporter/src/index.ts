@@ -19,6 +19,8 @@
 
 export { exportProject, type ExportContext, type ExportFs } from './export';
 export { exportProjectM3 } from './export-m3';
+// Play and the export build without the formats the voxel world retired.
+export { contentWithoutRetired, sceneWithoutRetired } from './closure-retired';
 // The shared closure builder + the export/play runtime composition
 // (dependencies.md `exporter` row: "the shared manifest/closure builder").
 export {

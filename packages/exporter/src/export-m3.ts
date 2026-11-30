@@ -42,6 +42,8 @@ import {
   isTerrainOverviewBlob,
   isTerrainTileBlob,
   manifestBuildIdInputV5,
+  RETIRED_SYSTEMS_PROBLEM,
+  retiredSystemsProblemLines,
   type RuntimeContentManifestV5,
 } from '@thirdlight/project-model';
 
@@ -428,6 +430,8 @@ export async function exportProjectM3(
     }
     const published = staging.publish(dirName);
     if (!published.ok) return { ok: false, error: published.error };
+    // What the export left out of the project (retired formats it keeps as stored) is listed with its warnings.
+    const retired = retiredSystemsProblemLines(captured.scenes ?? [], captured.content).map((message) => ({ code: RETIRED_SYSTEMS_PROBLEM, message }));
     return {
       ok: true,
       outputDir: dirName,
@@ -439,7 +443,7 @@ export async function exportProjectM3(
       buildId: closure.buildId,
       contentDigest: parsedManifest.contentDigest,
       outputDigest: written.outputDigest,
-      ...(closure.checks.length + voxels.notes.length > 0 ? { warnings: [...closure.checks.map((c) => ({ code: c.code, message: c.message })), ...voxels.notes] } : {}),
+      ...(closure.checks.length + voxels.notes.length + retired.length > 0 ? { warnings: [...closure.checks.map((c) => ({ code: c.code, message: c.message })), ...voxels.notes, ...retired] } : {}),
     };
   } catch (e) {
     staging.abort();

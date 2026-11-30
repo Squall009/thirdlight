@@ -29,7 +29,7 @@ import { join, resolve } from 'node:path';
 
 import type { DressingDef, MaterialDef } from '@thirdlight/project-model';
 import { kitProblems } from '@thirdlight/project-model/kits';
-import { kitPieceChecks, pieceFacts, trimSpecChecks, type KitCheckReport } from '@thirdlight/project-model/kit-checks';
+import { kitPieceChecks, pieceFacts, trimSpecChecks } from '@thirdlight/project-model/kit-checks';
 import { TRIM_STARTER_ROWS, type TrimSheet } from '@thirdlight/project-model/trim-sheet';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -46,6 +46,8 @@ const loaded = loadPack(REPO, 'basic-kit');
 if (!loaded.ok) throw new Error(loaded.message);
 const PACK: Pack = loaded.pack;
 const FILES = loaded.files;
+/** The pack's commands that make a retired format (block types, the level kit, architecture presets): left out when it is added. */
+const RETIRED_PACK_COMMANDS = PACK.commands.filter((c) => c.op === 'setBlockType' || c.op === 'setKit' || (c.op === 'setGraph' && (c.args['graph'] as { kind?: string }).kind === 'architecture-preset'));
 const fileOf = (assetId: string): Uint8Array => FILES.get(PACK.assets.find((a) => a.assetId === assetId)!.file)!;
 const MATERIAL = (PACK.commands.find((c) => c.op === 'setMaterial')!.args['material'] as MaterialDef);
 const SHEET = MATERIAL.trim as TrimSheet;
@@ -217,8 +219,9 @@ describe('adding the Basic Kit to a project over HTTP', () => {
     expect((listed.json as { packs: { packId: string }[] }).packs.map((p) => p.packId)).toContain('basic-kit');
     const r = await post(`/api/v1/projects/${P}/packs/basic-kit`, { origin: { kind: 'mcp', clientId: 'packs-test' } });
     expect(r.status, JSON.stringify(r.json).slice(0, 600)).toBe(200);
-    // Every asset published, every command run, and a material mapping a model.
-    expect(r.json['added'].length).toBe(PACK.assets.length + PACK.assets.filter((a) => a.materials !== undefined).length + PACK.commands.length);
+    // Every asset published, every command run but those making a retired format (left out, listed), and a material mapping a model.
+    expect(r.json['skipped'].map((x: { op: string }) => x.op).sort()).toEqual(RETIRED_PACK_COMMANDS.map((c) => c.op).sort());
+    expect(r.json['added'].length).toBe(PACK.assets.length + PACK.assets.filter((a) => a.materials !== undefined).length + PACK.commands.length - RETIRED_PACK_COMMANDS.length);
     const q = await post(`/api/v1/projects/${P}/commands`, { op: 'queryProject', projectId: P, args: {} });
     const content = await api(`${tb.authUrl}/api/v1/projects/${P}/content/assets`, { method: 'GET', token: tb.authToken, origin: null });
     const assets = (content.json as { assets?: { assetId: string; materials?: Record<string, string> }[]; entries?: { assetId: string }[] });
@@ -228,8 +231,10 @@ describe('adding the Basic Kit to a project over HTTP', () => {
     const captured = tb.backend._test.service.readCapturedV3(P);
     if (!captured.ok) throw new Error('no project');
     const c = captured.read.content as unknown as Record<string, any>;
-    expect(c['kits'].map((k: { kitId: string }) => k.kitId)).toEqual(['basic-kit']);
-    expect(c['blockTypes'].length).toBe(7);
+    // Level kits, block types and architecture presets are retired formats: none is made.
+    expect(c['kits']).toBeUndefined();
+    expect(c['blockTypes']).toBeUndefined();
+    expect((c['graphs'] ?? []).filter((g: { kind: string }) => g.kind === 'architecture-preset')).toEqual([]);
     expect(c['assets'].find((a: { assetId: string }) => a.assetId === 'basic-door').materials).toEqual({ trim: 'basic-trim' });
     expect(kitProblems(c as never)).toEqual([]);
     // The starter cover: the dressings as the pack holds them, their models the project's own assets wearing the cover's materials.
@@ -241,10 +246,6 @@ describe('adding the Basic Kit to a project over HTTP', () => {
     // The kit brings no voxel material: a project's voxel ids are its own.
     expect(c['materials'].filter((m: MaterialDef) => m.voxel !== undefined)).toEqual([]);
     // The whole pack is one undo step, and one redo.
-    const kitsNow = (): string[] => {
-      const read = tb.backend._test.service.readCapturedV3(P);
-      return read.ok ? ((read.read.content as unknown as { kits?: { kitId: string }[] }).kits ?? []).map((k) => k.kitId) : [];
-    };
     const dressingsNow = (): string[] => {
       const read = tb.backend._test.service.readCapturedV3(P);
       return read.ok ? ((read.read.content as unknown as { dressings?: { dressingId: string }[] }).dressings ?? []).map((d) => d.dressingId) : [];
@@ -260,30 +261,20 @@ describe('adding the Basic Kit to a project over HTTP', () => {
     };
     const undone = await step('undo', r.json['revision'], 'a');
     expect(undone).toBe(r.json['revision'] + r.json['added'].length);
-    expect(kitsNow()).toEqual([]);
     expect(assetsNow().filter((id) => id.startsWith('basic-'))).toEqual([]);
     expect(dressingsNow()).toEqual([]);
     await step('redo', undone, 'b');
-    expect(kitsNow()).toEqual(['basic-kit']);
     expect(assetsNow()).toContain('basic-door');
     expect(dressingsNow()).toEqual(['basic-gravel', 'basic-meadow', 'basic-shore', 'basic-woodland']);
     const again = await post(`/api/v1/projects/${P}/packs/basic-kit`);
     expect(again.status).toBe(409);
     expect(again.json['error'].code).toBe('pack_present');
-    // The kit editor's check of it: both pieces and the sheet (its pixels read) meet the spec.
-    const check = await api(`${tb.authUrl}/api/v1/projects/${P}/kits/basic-kit/check?image=1`, { method: 'GET', token: tb.authToken, origin: null });
-    expect(check.status, JSON.stringify(check.json).slice(0, 300)).toBe(200);
-    const report = check.json as KitCheckReport;
-    expect(report.pieces.map((p) => [p.slot, p.piece, p.checks.filter((c) => c.state !== 'ok').map((c) => c.id)])).toEqual([['door', 'door', []], ['window', 'window', []]]);
-    expect(report.sheet?.imageRead).toBe(true);
-    expect(report.sheet?.report.checks.filter((c) => c.state !== 'ok')).toEqual([]);
-    expect((await api(`${tb.authUrl}/api/v1/projects/${P}/kits/nope/check`, { method: 'GET', token: tb.authToken, origin: null })).status).toBe(404);
-    // Each piece's size, which an opening sized to the piece takes: the door 1 × 2 m, the window 1 × 1 m.
-    expect(report.pieces.map((p) => p.size?.slice(0, 2))).toEqual([[1, 2], [1, 1]]);
+    // No level kit is made, so the kit editor's check has none to read.
+    expect((await api(`${tb.authUrl}/api/v1/projects/${P}/kits/basic-kit/check?image=1`, { method: 'GET', token: tb.authToken, origin: null })).status).toBe(404);
   });
 
   it("makes the commands of one editor action one undo step: only when nothing ran between them, only the caller's own, and an undo that stops part way says so", async () => {
-    const graph = (graphId: string): Record<string, unknown> => ({ graph: { graphId, kind: 'architecture-preset', name: graphId, graph: { nodes: [{ id: 'preset', type: 'preset', position: [0, 0], data: { style: '', base: 'starter-room', sheet: '' } }], edges: [] } } });
+    const graph = (graphId: string): Record<string, unknown> => ({ graph: { graphId, kind: 'material-function', name: graphId, graph: { nodes: [], edges: [] } } });
     const graphsNow = (): string[] => {
       const read = tb.backend._test.service.readCapturedV3(P);
       return read.ok ? ((read.read.content as unknown as { graphs?: { graphId: string }[] }).graphs ?? []).map((g) => g.graphId).filter((id) => id.startsWith('grp-')) : [];
@@ -364,7 +355,7 @@ describe('adding the Basic Kit to a project over HTTP', () => {
       return read.ok ? read.read.revision : -1;
     };
     const before = revision();
-    // The last of its commands is refused: the files, material, presets, block types and kit that ran are taken back.
+    // The last of its commands is refused: the files, materials and dressings that ran are taken back.
     const broken: Pack = { ...PACK, commands: [...PACK.commands, { op: 'setGraph', args: { graph: { graphId: 'Not An Id' } } }] };
     const r = await installer.install(Q, broken, FILES, origin);
     expect(r.ok).toBe(false);
@@ -377,7 +368,7 @@ describe('adding the Basic Kit to a project over HTTP', () => {
     expect(ids(Q, 'kits', 'kitId')).toEqual([]);
     expect(ids(Q, 'blockTypes', 'blockId')).toEqual([]);
     // Each command and each undo went out on the change feed.
-    expect(applied.length).toBe(2 * (PACK.assets.length + PACK.commands.length));
+    expect(applied.length).toBe(2 * (PACK.assets.length + PACK.commands.length - RETIRED_PACK_COMMANDS.length));
     expect(revision()).toBe(before + applied.length);
     // A ref no earlier command makes: refused before anything runs.
     const dangling: Pack = { ...PACK, commands: [...PACK.commands.slice(0, 1), { op: 'setKit', args: { kit: { kitId: 'x', name: 'x', trimMaterial: '$ref:nowhere' } } }] };
@@ -387,8 +378,7 @@ describe('adding the Basic Kit to a project over HTTP', () => {
     // The same pack added again afterwards: all of it.
     const again = await installer.install(Q, PACK, FILES, origin);
     expect(again.ok, again.ok ? '' : again.message).toBe(true);
-    expect(ids(Q, 'kits', 'kitId')).toEqual(['basic-kit']);
-    expect(kitProblems(contentOf(Q) as never)).toEqual([]);
+    expect(ids(Q, 'dressings', 'dressingId')).toEqual(['basic-gravel', 'basic-meadow', 'basic-shore', 'basic-woodland']);
     // A project whose own item has one of the pack's ids: refused, naming it and what to do.
     const R = 'pack-0003';
     service.createProject(R, 'Three');

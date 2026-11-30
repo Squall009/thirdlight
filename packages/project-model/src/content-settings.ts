@@ -165,9 +165,8 @@ export const M2_SETTINGS_KEYS: readonly SettingsKeySpec[] = [
   // How the editor stores a project's block-layer cells (block-chunk-binary.ts): 0, one JSON text file per
   // chunk — what every project had before, so an existing project keeps its files until it opts in; 1, one
   // compressed binary file per chunk (smaller and faster to read, but a git diff shows only that it changed).
-  // New projects are made with 1 (NEW_PROJECT_SETTINGS). Changing it rewrites every chunk file in the new form
-  // in the same save; either form is read whatever the setting says. The game never sees it (an export always
-  // ships its own binary chunk data).
+  // Block layers are a retired format: a project that has the setting keeps it as stored, the store keeps each
+  // scene's chunk files in the form they are in, and no command sets it (new projects are made without it).
   { key: 'block_chunk_storage', type: 'number', default: 0, values: [0, 1], valueLabels: ['JSON text', 'Binary'], integer: true, unit: '', optional: true, group: 'Project files', label: 'Block chunk files', tooltip: 'Block-layer cells as JSON text (a diff shows each column) or compressed binary (smaller, faster). A change rewrites every chunk file; both open.' },
   // The built-in stats overlay (game-host stats-overlay.ts): engine UI a game
   // opts into, so 0 (none, and no key) is the default; 1 shows it from the
@@ -221,7 +220,6 @@ export const M2_SETTINGS_KEYS: readonly SettingsKeySpec[] = [
  */
 export const NEW_PROJECT_SETTINGS: Readonly<Record<string, number>> = Object.freeze({
   ambient_occlusion: ambientOcclusionSettingValue(AMBIENT_OCCLUSION_NEW_PROJECT),
-  block_chunk_storage: 1,
 });
 
 /**

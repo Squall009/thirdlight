@@ -44,7 +44,12 @@ import { validateEventCues } from './event-cues';
 import { validateShell } from './shell';
 import { MATERIAL_PARAMS, MATERIAL_SHADERS, MATERIAL_TEXTURE_SLOTS, validateEnvironment, validateMaterials, validateSceneEnvironment } from './materials';
 import { validateEffects } from './effects';
-import { validateBlockStamps, validateBlockTypes, validateCellFields } from './block-layers';
+import { validateBlockFootprintComponent, validateBlockLayerComponent, validateBlockStamps, validateBlockTypes, validateCellFields } from './block-layers';
+import { validateArchitectureComponent } from './architecture';
+import { validateKits } from './kits';
+import { isRetiredComponent } from './retired-formats';
+import { validateSplineComponent } from './spline';
+import { validateTerrainComponent } from './terrain';
 import { validateUiDocument } from './ui-documents';
 import { V4_REGISTRY, validateSceneV4 } from './scene-v3';
 
@@ -111,6 +116,14 @@ function discriminators(fields: readonly FieldDescriptor[]): Set<string> {
 // ---- the prober ------------------------------------------------------------------
 
 const visited = new Set<FieldDescriptor>();
+/** The validators of the components the scene keeps as stored (and of the spline, whose retired sections it keeps). */
+const RETIRED_OWN_VALIDATORS: Readonly<Record<string, (v: unknown, path: string, errors: ModelErrorV2[]) => void>> = {
+  blockLayer: validateBlockLayerComponent as never,
+  blockFootprint: validateBlockFootprintComponent as never,
+  terrain: validateTerrainComponent as never,
+  architecture: validateArchitectureComponent as never,
+  spline: validateSplineComponent as never,
+};
 const failures: string[] = [];
 const fail = (msg: string): void => {
   failures.push(msg);
@@ -907,7 +920,11 @@ function runAllProbes(): void {
       fail(`component ${c.name} has no test base`);
       continue;
     }
-    bases.forEach((b, i) => probe(`${c.name}[${i}]`, sceneErrors, entityScene(c.name, b), `/entities/1/components/${c.name}`, c.value, `${c.name}:`));
+    // A retired format is kept as stored by the scene (and a spline's retired sections with it): its descriptor is
+    // matched against its own validator for as long as the retired code is there.
+    const own = RETIRED_OWN_VALIDATORS[c.name];
+    if (own !== undefined) bases.forEach((b, i) => probe(`${c.name}[${i}]`, (v) => errorsOf((e) => own(v, '', e)), b, '', c.value, `${c.name}:`));
+    else bases.forEach((b, i) => probe(`${c.name}[${i}]`, sceneErrors, entityScene(c.name, b), `/entities/1/components/${c.name}`, c.value, `${c.name}:`));
   }
   // the entity's own fields
   probe('entity', sceneErrors, { schemaVersion: 4, sceneId: 'main', revision: 1, entities: [{ id: 'parent-0001', components: { transform: T, prefab: { prefabId: 'pre-a' } } }, { id: 'subject-0001', name: 'Thing', parentId: 'parent-0001', parentPart: 'root', active: false, visible: false, locked: true, static: true, keepLoaded: true, tags: 5, components: { transform: T } }] }, '/entities/1', DESCRIPTORS.entity, 'entity:');
@@ -949,7 +966,7 @@ function runAllProbes(): void {
   probe('voxelKits', contentErrors, contentDoc({ voxelKits: [{ kitFormat: 1, voxelKitId: 'log', name: 'Log', version: 1, materialType: 'wood', materials: [3], slots: { 'edge-out-top': { meshes: [{ mesh: { assetId: 'logs', digest: 'a'.repeat(64) }, rotation: 5 }] } }, jitter: 1.5, trimLayout: 'detail-draft', wallTopFill: true, gameData: { hits: 2 } }] }), '/voxelKits', block('voxelKits'), 'voxelKits:');
   // A dressing: a large species, whose spacing runs to the scatter rules' bound (a cover species' ends at the fields' reach).
   probe('dressings', contentErrors, contentDoc({ dressings: [{ dressingFormat: 1, dressingId: 'meadow', name: 'Meadow', species: [{ model: 'grass-tuft', class: 'large', density: 2, spacing: 0.5, scale: [0.8, 1.2], yaw: 180, align: 0.5, seed: 3, conditions: { slope: { max: 30 } } }] }] }), '/dressings', block('dressings'), 'dressings:');
-  probe('kits', contentErrors, contentDoc({ kits: [{ kitId: 'town', name: 'Town', description: 'Plaster and timber', thumbnail: 'town-pic', trimMaterial: 'town-trim', presets: ['house'], blockTypes: ['wall'], pieces: { door: [{ assetId: 'doors', piece: 'Door_A', weight: 2 }] } }] }), '/kits', block('kits'), 'kits:');
+  probe('kits', (v) => errorsOf((e) => validateKits((v as Obj)['kits'], '/kits', e)), contentDoc({ kits: [{ kitId: 'town', name: 'Town', description: 'Plaster and timber', thumbnail: 'town-pic', trimMaterial: 'town-trim', presets: ['house'], blockTypes: ['wall'], pieces: { door: [{ assetId: 'doors', piece: 'Door_A', weight: 2 }] } }] }), '/kits', block('kits'), 'kits:');
   // UI documents and themes (json items).
   probe('uiDocuments', contentErrors, contentDoc({ uiDocuments: [{ uiDocumentId: 'hud', name: 'HUD', root: { type: 'panel' } }] }), '/uiDocuments', block('uiDocuments'), 'uiDocuments:');
   probe('uiThemes', contentErrors, contentDoc({ uiThemes: [{ uiThemeId: 'base', name: 'Base', styles: {} }] }), '/uiThemes', block('uiThemes'), 'uiThemes:');
@@ -1226,7 +1243,8 @@ describe('descriptor registry', () => {
   });
 
   it('exclusions and requirements match the scene validator', () => {
-    const names = DESCRIPTORS.components.map((c) => c.name).filter((n) => n !== 'folder' && n !== 'transform');
+    // The scene keeps a retired format as stored: it excludes nothing and needs nothing.
+    const names = DESCRIPTORS.components.map((c) => c.name).filter((n) => n !== 'folder' && n !== 'transform' && !isRetiredComponent(n));
     const excluded = (a: string, b: string): boolean => comp(a).excludes.some((x) => x.component === b) || comp(b).excludes.some((x) => x.component === a);
     // symmetric
     for (const c of DESCRIPTORS.components) for (const x of c.excludes) expect(comp(x.component).excludes.some((y) => y.component === c.name), `${x.component} excludes ${c.name}`).toBe(true);
@@ -1260,7 +1278,7 @@ describe('descriptor registry', () => {
       }
     }
     for (const c of DESCRIPTORS.components) {
-      if (c.requiresAnyOf === undefined) continue;
+      if (c.requiresAnyOf === undefined || isRetiredComponent(c.name)) continue;
       const bare = { schemaVersion: 4, sceneId: 'main', revision: 1, entities: [SPAWN, { id: 'subject-0001', components: { transform: T, [c.name]: COMPONENT_BASES[c.name]![0] } }] };
       expect(sceneErrors(bare).some((e) => /missing|conflict/.test(e.code)), `${c.name} without ${c.requiresAnyOf.components.join('/')}`).toBe(true);
       for (const p of c.requiresAnyOf.components) {
