@@ -1,12 +1,11 @@
 /**
  * The Scene view's vertex paint brush, armed by the vertex paint editor on
- * one object (a placed model, an instance set, generated architecture or a
- * spline): a left drag on it paints its vertices with the shared brush;
- * Alt+drag (or the right button) still orbits, a press anywhere else is
- * the view's.
+ * one object (a placed model, an instance set or a spline): a left drag on
+ * it paints its vertices with the shared brush; Alt+drag (or the right
+ * button) still orbits, a press anywhere else is the view's.
  *
  * - A press fixes what the stroke paints: the copy under the pointer of a
- *   set; a generated object's nearest path and the side its face looks to.
+ *   set; a spline's nearest path and the side its face looks to.
  *   Each move adds a dab where the pointer meets that object, the brush's
  *   spacing from the last.
  * - Each dab is painted at once on the page (the adapter's preview: the
@@ -319,7 +318,7 @@ export class VertexPaintTool {
         return copy === null ? null : { entityId: id, target: { kind: 'copy', copy }, point: h.point.clone() };
       }
       if (c['model'] !== undefined) return { entityId: id, target: { kind: 'model' }, point: h.point.clone() };
-      if (c['architecture'] !== undefined || c['spline'] !== undefined) {
+      if (c['spline'] !== undefined) {
         const n = this.normalOf(h);
         const local = pathPaintPoint(e.position, [h.point.x, h.point.y, h.point.z]);
         const path = pathTargetAt(c as Parameters<typeof pathTargetAt>[0], local, n === null ? [0, 1, 0] : [n.x, n.y, n.z]);
