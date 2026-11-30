@@ -13,6 +13,8 @@ import { inProcessFarJobs, type FarCacheJobs, type FarFineResult, type FarFineTa
 
 /** Where a world's structure grids stand, as the far jobs take them. */
 type GridPlacement = NonNullable<Parameters<FarCacheJobs['build']>[2]>[number];
+/** The world's sea and its mask, as the far jobs take them. */
+type FarSea = Parameters<FarCacheJobs['build']>[3];
 
 import { threadPoolRun } from './far-cache-threads';
 
@@ -24,6 +26,8 @@ type FarCacheJob =
       readonly fresh: string;
       /** Where the world's structure grids stand (their objects' places): resampled into the far levels. */
       readonly grids: readonly GridPlacement[];
+      /** The world's sea and its mask (null: none): composed into the cells read. */
+      readonly sea: FarSea;
     }
   | {
       readonly kind: 'rebuild';
@@ -35,6 +39,7 @@ type FarCacheJob =
         readonly cz: number;
       }>;
       readonly grids: readonly GridPlacement[];
+      readonly sea: FarSea;
     };
 
 /** A job as posted, with the id its answer carries. */
@@ -94,17 +99,17 @@ export function createFarCacheJobs(workerUrl: URL | null): FarCacheJobs {
   let edits: FarWorker | null = null;
   let idle: ReturnType<typeof setTimeout> | null = null;
   return {
-    async build(worldDir, fresh, grids = []) {
+    async build(worldDir, fresh, grids = [], sea = null) {
       const w: FarWorker = new FarWorker(workerUrl, () => builds.delete(w));
       builds.add(w);
       try {
-        await w.run({ kind: 'build', worldDir, fresh, grids });
+        await w.run({ kind: 'build', worldDir, fresh, grids, sea });
       } finally {
         builds.delete(w);
         w.stop();
       }
     },
-    async rebuild(worldDir, cacheDir, chunks, grids = []) {
+    async rebuild(worldDir, cacheDir, chunks, grids = [], sea = null) {
       if (idle !== null) clearTimeout(idle);
       const w = (edits ??= new FarWorker(workerUrl, () => {
         if (edits === w) edits = null;
@@ -117,6 +122,7 @@ export function createFarCacheJobs(workerUrl: URL | null): FarCacheJobs {
             cacheDir,
             chunks: chunks.map(({ cx, cy, cz }) => ({ cx, cy, cz })),
             grids,
+            sea,
           })
         ).report!;
       } finally {

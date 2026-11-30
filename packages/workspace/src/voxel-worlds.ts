@@ -39,7 +39,7 @@
  * open world) and spill to the project's cache folder; they last as long as
  * the world is open in this process.
  */
-import { forgetSeaColumns, writeWorldSeaMask } from './voxel-sea';
+import { forgetSeaColumns, worldSeaMask } from './voxel-sea';
 import { mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { REQUEST_ID_RE } from '@thirdlight/project-model/request-id';
@@ -81,7 +81,7 @@ import { sha256HexNative } from './digest';
 import { commitWorldsStaged, REGION_FILE_NAME_RE, RegionWorld, replaceFile, type StagedFile, type StagedOutcome } from './voxel-world-files';
 import { applyStructureChanges, capturedOverrides, readOverrides, StructureWriteRefused, STRUCTURE_OVERRIDES_FILE, type StructureChange, type StructureChangeReport, type StructureGridHost } from './voxel-structure-writes';
 import { farBricksFolder } from './voxel-far-bake';
-import { FAR_EXPORT_WAIT_MS, farCacheBuildDir, farCacheFiles, farCacheStale, FarWorldSource, placedGridChunks, readFarCacheManifest, swapFarCache, type FarCacheManifest } from './voxel-far-cache';
+import { FAR_EXPORT_WAIT_MS, farCacheBuildDir, farCacheFiles, farCacheStale, FarWorldSource, placedGridChunks, readFarCacheManifest, readSeaMask, swapFarCache, writeSeaMask, type FarCacheManifest, type FarSea } from './voxel-far-cache';
 import { farFineComplete, farFinePending, farFineProgress, rebakeFarFine, startFarFine, writeFarFineColumn, type FarFineResult } from './voxel-far-fine';
 import { FarFollow, type FarFollowLanded } from './voxel-far-follow';
 import { inProcessFarJobs, type FarCacheJobs } from './voxel-far-jobs';
@@ -137,6 +137,8 @@ export class VoxelWorlds {
   private readonly finePaused = new Set<string>();
   /** Per project, the bake level each world its scenes name asks, as last seen ({@link scenesChanged}). */
   private readonly bakeAsked = new Map<string, Map<string, number>>();
+  /** By project: each world's sea as its scenes last set it (a key: level and material; '' none). */
+  private readonly seaAsked = new Map<string, Map<string, string>>();
   private readonly farJobs: FarCacheJobs;
   /** The next stroke id: unique in this process, so a stroke named after its world was read again is never another's. */
   private nextStroke = 1;
@@ -306,16 +308,16 @@ export class VoxelWorlds {
     };
     job.done = (async () => {
       if (farCacheStale(w.farDir, w.manifest) === null) return;
-      await this.farJobs.build(w.dir, fresh, this.placements(w));
+      // The sea's mask first, from the ground: the build composes the sea's cells from it.
+      const sea = this.seaWhole(w);
+      await this.farJobs.build(w.dir, fresh, this.placements(w), sea);
       await queued(w, async () => {
         // From here commands see no build under way: theirs rebuild the landed cache themselves.
         drop();
         swapFarCache(fresh, w.farDir);
         w.farTags.clear();
-        // A whole build replaces the folder that holds the sea mask: it is built again whole.
-        forgetSeaColumns(w.dir);
+        this.writeSea(w, sea);
         if (!job.lost && job.changed.size > 0) await this.farRebuild(w, [...job.changed.values()]);
-        else this.seaAfter(w);
       });
       if (this.wantedBake(w) < FAR_MIN_LEVEL) void this.bakeFine(w);
     })()
@@ -328,8 +330,9 @@ export class VoxelWorlds {
   /** The kept ancestors of `chunks` built again by the far jobs; a cache that cannot be is dropped (the next read builds it whole). */
   private async farRebuild(w: OpenWorld, chunks: readonly ChunkCoord[]): Promise<FarRebuilt | { readonly stale: string }> {
     try {
-      const r = await this.farJobs.rebuild(w.dir, w.farDir, chunks, this.placements(w));
-      this.seaAfter(w, chunks);
+      const { sea, all } = this.seaRebuilt(w, chunks);
+      const r = await this.farJobs.rebuild(w.dir, w.farDir, all, this.placements(w), sea);
+      this.writeSea(w, sea);
       return { nodes: r.rebuilt.length, ms: r.ms, ...(r.bricks !== undefined ? { bricks: r.bricks } : {}), ...(r.fine !== undefined ? { fine: r.fine } : {}) };
     } catch (e) {
       rmSync(w.farDir, { recursive: true, force: true });
@@ -361,6 +364,14 @@ export class VoxelWorlds {
     const asked = new Map([...voxelWorldBakeLevels(this.opts.scenes(projectId))].map(([world, m]) => [world, farBakeLevelOf(m)]));
     const before = this.bakeAsked.get(projectId);
     this.bakeAsked.set(projectId, asked);
+    const scenes = this.opts.scenes(projectId);
+    const seas = new Map([...asked.keys(), ...(this.seaAsked.get(projectId)?.keys() ?? [])].map((world) => {
+      const sea = voxelWorldSea(scenes, world);
+      return [world, sea === null ? '' : `${sea.level}:${sea.material}`] as const;
+    }));
+    const seasBefore = this.seaAsked.get(projectId);
+    this.seaAsked.set(projectId, seas);
+    if (seasBefore !== undefined) for (const [world, sea] of seas) if ((seasBefore.get(world) ?? '') !== sea) this.seaEdited(projectId, world).catch(() => undefined);
     for (const [world, level] of asked) {
       // First seen: only a world asking a fine level (a bake left part way goes on).
       if (before === undefined ? level >= FAR_MIN_LEVEL : before.get(world) === level) continue;
@@ -1262,13 +1273,61 @@ export class VoxelWorlds {
     return s === undefined ? null : this.generator.canonical(structureDefinitionOf(s.component as unknown as Record<string, unknown>));
   }
 
+  /** The world's sea as its scenes set it (null: none). */
+  private seaSpec(w: OpenWorld): ReturnType<typeof voxelWorldSea> {
+    return this.opts.scenes === undefined ? null : voxelWorldSea(this.opts.scenes(w.projectId), w.name);
+  }
+
+  /** The world's sea with its mask flooded whole from the ground (voxel-sea.ts), for a whole far build (null: no sea). */
+  private seaWhole(w: OpenWorld): FarSea | null {
+    const spec = this.seaSpec(w);
+    forgetSeaColumns(w.dir);
+    const built = worldSeaMask(new FarWorldSource(w.dir, this.placements(w)), spec);
+    return spec === null || built === null ? null : { spec, mask: built.mask };
+  }
+
   /**
-   * The world's sea mask written beside its far cache at the cache's revision (voxel-sea.ts): read again over the
-   * changed chunks' columns, or whole; removed when the world has no sea.
+   * The world's sea after an edit of `chunks`: its mask read again over their columns, and the chunks to build
+   * again with them (the rows the sea can hold cells in of every chunk column whose sea flipped against the mask
+   * the cache was built with: a breach joining a dry basin, a fill cutting one off).
    */
-  private seaAfter(w: OpenWorld, chunks?: readonly ChunkCoord[]): void {
-    const sea = this.opts.scenes === undefined ? null : voxelWorldSea(this.opts.scenes(w.projectId), w.name);
-    writeWorldSeaMask(new FarWorldSource(w.dir, this.placements(w)), w.farDir, sea, readFarCacheManifest(w.farDir).revision, chunks);
+  private seaRebuilt(w: OpenWorld, chunks: readonly ChunkCoord[]): { sea: FarSea | null; all: readonly ChunkCoord[] } {
+    const spec = this.seaSpec(w);
+    let before = null;
+    try {
+      before = readSeaMask(w.farDir);
+    } catch {
+      before = null;
+    }
+    const built = worldSeaMask(new FarWorldSource(w.dir, this.placements(w)), spec, chunks, before);
+    if (spec === null || built === null) return { sea: null, all: chunks };
+    const sea = { spec, mask: built.mask };
+    if (built.flipped.length === 0) return { sea, all: chunks };
+    const all = new Map(chunks.map((c) => [`${c.cx},${c.cy},${c.cz}`, c]));
+    const src = new FarWorldSource(w.dir, this.placements(w), true, sea);
+    for (const { cx, cz } of built.flipped) for (const cy of src.seaChunkRows(cx, cz)) all.set(`${cx},${cy},${cz}`, { cx, cy, cz });
+    return { sea, all: [...all.values()] };
+  }
+
+  /** The sea mask written beside the far cache at the cache's revision (removed: no sea). */
+  private writeSea(w: OpenWorld, sea: FarSea | null): void {
+    writeSeaMask(w.farDir, sea === null ? null : { ...sea.mask, revision: readFarCacheManifest(w.farDir).revision });
+  }
+
+  /**
+   * The world's sea set again in its scene (its level or material, or set or removed): the far cache and its mask
+   * are dropped once a build under way lands, so the next far read builds both whole with the new sea.
+   */
+  private async seaEdited(projectId: string, name: string): Promise<void> {
+    const w = await this.worlds.load(projectId, name);
+    if ('ok' in w) return;
+    await this.farBuilds.get(worldKey(w))?.done;
+    await queued(w, () => {
+      rmSync(w.farDir, { recursive: true, force: true });
+      w.farTags.clear();
+      forgetSeaColumns(w.dir);
+      return Promise.resolve();
+    });
   }
 
   /** Where the world's structure grids stand: their objects' places (what the far field and an export read). */

@@ -178,6 +178,8 @@ export {
   farLevelFolder,
   farLiquidFolder,
   FarWorldSource,
+  farSeaKey,
+  type FarSea,
   readFarCacheManifest,
   readSeaMask,
   writeFarLiquidChannels,

@@ -11,7 +11,7 @@
  * and a fill can cut one off, so the flood is always whole. A process that
  * starts without it reads the row once.
  */
-import { chunksPerRegionSide, floodSeaMask, markSeaOpen, markSeaOpenAir, parseRegionFileName, seaSurfaceRow, SEA_COLUMN_CELLS, valueMaterial, type DenseChunk, type SeaMask, type SeaSpec } from '@thirdlight/voxel';
+import { chunksPerRegionSide, floodSeaMask, markSeaOpen, markSeaOpenAir, parseRegionFileName, seaMaskAt, seaSurfaceRow, SEA_COLUMN_CELLS, valueMaterial, type DenseChunk, type SeaMask, type SeaSpec } from '@thirdlight/voxel';
 import { writeSeaMask, type FarWorldSource } from './voxel-far-cache';
 
 /** A box of 2 m columns. */
@@ -48,6 +48,8 @@ interface Openness {
   readonly level: number;
   readonly box: SeaBox;
   readonly open: Uint8Array;
+  /** The mask last flooded from it. */
+  readonly mask?: SeaMask;
 }
 
 /** By world folder: the columns' openness at a level over a box. */
@@ -69,17 +71,18 @@ function readColumn(o: Openness, source: FarWorldSource, cx: number, cz: number)
 }
 
 /**
- * The sea mask of a world at `revision`, written into `cacheDir` (null: the
- * world has no sea or no region file; any mask there is removed).
- * `changed`: the chunks an edit changed, read again over what this process
- * knows of the world (all of the row when it knows nothing yet, or the
- * level or box moved).
+ * The sea mask of a world (null: the world has no sea or no region file) and
+ * the chunk columns whose sea flipped against `before` (the mask the far
+ * cache was built with; absent: what this process last flooded; none known:
+ * none listed, a whole build follows). `source` reads the world without the
+ * sea (its openness is the ground's). `changed`: the chunks an edit changed,
+ * read again over what this process knows of the world (all of the row when
+ * it knows nothing yet, or the level or box moved).
  */
-export function writeWorldSeaMask(source: FarWorldSource, cacheDir: string, sea: SeaSpec | null, revision: number, changed?: ReadonlyArray<{ readonly cx: number; readonly cz: number }>): SeaMask | null {
+export function worldSeaMask(source: FarWorldSource, sea: SeaSpec | null, changed?: ReadonlyArray<{ readonly cx: number; readonly cz: number }>, before?: SeaMask | null): { readonly mask: SeaMask; readonly flipped: Array<{ readonly cx: number; readonly cz: number }> } | null {
   const box = sea === null ? null : seaBoxOf(source);
   if (sea === null || box === null) {
     openness.delete(source.worldDir);
-    writeSeaMask(cacheDir, null);
     return null;
   }
   const had = openness.get(source.worldDir);
@@ -99,9 +102,28 @@ export function writeWorldSeaMask(source: FarWorldSource, cacheDir: string, sea:
   } else {
     o = { level: sea.level, box, open: new Uint8Array(box.width * box.depth) };
     for (let i = 0; i < box.width; i += perChunk) for (let k = 0; k < box.depth; k += perChunk) readColumn(o, source, (box.x0 + i) / perChunk, (box.z0 + k) / perChunk);
-    openness.set(source.worldDir, o);
   }
-  const mask = floodSeaMask(box, o.open, revision);
+  const mask = floodSeaMask(box, o.open, 0);
+  const old = before === undefined ? (same ? had!.mask : undefined) : before;
+  const flipped = new Map<string, { cx: number; cz: number }>();
+  if (old != null) {
+    for (let k = 0; k < box.depth; k++) for (let i = 0; i < box.width; i++) {
+      const x = box.x0 + i;
+      const z = box.z0 + k;
+      if (seaMaskAt(mask, x, z) === seaMaskAt(old, x, z)) continue;
+      const cx = Math.floor(x / perChunk);
+      const cz = Math.floor(z / perChunk);
+      flipped.set(`${cx},${cz}`, { cx, cz });
+    }
+  }
+  openness.set(source.worldDir, { ...o, mask });
+  return { mask, flipped: [...flipped.values()] };
+}
+
+/** {@link worldSeaMask} at `revision`, written into `cacheDir` (removed when the world has no sea). */
+export function writeWorldSeaMask(source: FarWorldSource, cacheDir: string, sea: SeaSpec | null, revision: number, changed?: ReadonlyArray<{ readonly cx: number; readonly cz: number }>): SeaMask | null {
+  const built = worldSeaMask(source, sea, changed);
+  const mask = built === null ? null : { ...built.mask, revision };
   writeSeaMask(cacheDir, mask);
   return mask;
 }

@@ -54,6 +54,14 @@ import {
   encodeSeaMask,
   type FarLiquidChannel,
   type SeaMask,
+  type SeaSpec,
+  seaComposedCodec,
+  seaOpenStart,
+  seaOpenThrough,
+  seaReaches,
+  seaTopChunk,
+  WORLD_CELL_MIN_Y,
+  regionChunkCodecBytes,
   farBrickDirty,
   farAncestors,
   FarNodeIndex,
@@ -61,7 +69,6 @@ import {
   mipNodeKey,
   packRegionChunk,
   parseRegionFileName,
-  regionChunkCodecBytes,
   regionFileName,
   RegionIndex,
   REGION_ENTRY_BYTES,
@@ -370,8 +377,23 @@ function placedGridContent(g: PlacedFarGrid, grid: ChunkGrid): Uint8Array[] {
  * A world folder's level-0 chunks as a far tree's source. With `grids` (where the world's structure grids stand: not
  * stored with the voxels), each chunk a placed grid's turned box touches is the world's cells with the grid's resampled
  * over them (grid-resample.ts), so the far levels and their bricks see the structures; a grid not in the manifest, or
- * holding nothing, is left out. With none, the world grid's cells as stored.
+ * holding nothing, is left out. With none, the world grid's cells as stored. With `sea` (the world's sea and its mask),
+ * the sea's cells are composed into every read (`@thirdlight/voxel` `sea.ts`, the column rule), so the far levels,
+ * their bricks and the content keys see it as every chunk reader does; the openness of a chunk's cell columns is
+ * read from the chunks over it and kept by chunk while this source lives (null once every column is closed).
  */
+export interface FarSea {
+  readonly spec: SeaSpec;
+  readonly mask: SeaMask;
+}
+
+/** A sea as part of a key (a source's cache, a worker's): its level, material and mask's revision and box. */
+export function farSeaKey(sea: FarSea | null | undefined): string {
+  if (sea == null) return '';
+  const m = sea.mask;
+  return `${sea.spec.level}:${sea.spec.material}:${m.revision}:${m.x0},${m.z0},${m.width},${m.depth}`;
+}
+
 export class FarWorldSource implements FarSource {
   readonly manifest: VoxelWorldManifest;
   readonly grid: ChunkGrid;
@@ -389,6 +411,7 @@ export class FarWorldSource implements FarSource {
     readonly worldDir: string,
     grids: readonly GridPlacement[] = [],
     withProps = true,
+    readonly sea: FarSea | null = null,
   ) {
     this.manifest = readVoxelWorldManifest(worldDir);
     this.grid = chunkGrid(this.manifest.edge);
@@ -458,7 +481,53 @@ export class FarWorldSource implements FarSource {
 
   /** A level-0 chunk's region read as stored (a content key reads its bytes). Throws on a damaged file. */
   read(cx: number, cy: number, cz: number): RegionChunkRead {
-    return readComposed(this.grid, this.folder, this.props, cx, cy, cz);
+    const r = readComposed(this.grid, this.folder, this.props, cx, cy, cz);
+    const sea = this.sea;
+    if (sea === null || r.kind === 'damaged' || !seaReaches(this.grid, cx, cy, cz, sea.spec, sea.mask)) return r;
+    const over = cy === seaTopChunk(this.grid, sea.spec.level) ? seaOpenStart(this.grid) : this.seaOpenBelow(cx, cy + 1, cz);
+    if (over === null) return r;
+    const bytes = seaComposedCodec(this.grid, r, sea.spec, sea.mask, over.slice(), zstdDecompress);
+    return bytes === null ? { cx, cy, cz, kind: 'air' } : { cx, cy, cz, kind: 'stored', bytes, raw: true };
+  }
+
+  /** The chunk rows of chunk column (cx, cz) the sea can hold cells in (from its top chunk down while a cell column is open; none without a sea). */
+  seaChunkRows(cx: number, cz: number): number[] {
+    if (this.sea === null) return [];
+    const rows: number[] = [];
+    const bottom = Math.floor(WORLD_CELL_MIN_Y / this.grid.edge);
+    for (let cy = seaTopChunk(this.grid, this.sea.spec.level); cy >= bottom && this.seaOpenBelow(cx, cy + 1, cz) !== null; cy--) rows.push(cy);
+    return rows;
+  }
+
+  /** By chunk: its cell columns' openness to the sea's level at its bottom (null: all closed). */
+  private readonly seaOpen = new Map<string, Uint8Array | null>();
+
+  /** Chunk (cx, cy, cz)'s cell columns open from its bottom up to the sea's level (null: none; never changed by a caller). */
+  private seaOpenBelow(cx: number, cy: number, cz: number): Uint8Array | null {
+    const sea = this.sea!;
+    const top = seaTopChunk(this.grid, sea.spec.level);
+    if (cy > top) return seaOpenStart(this.grid);
+    const key = `${cx},${cy},${cz}`;
+    const had = this.seaOpen.get(key);
+    if (had !== undefined) return had;
+    const over = cy === top ? seaOpenStart(this.grid) : this.seaOpenBelow(cx, cy + 1, cz);
+    let open: Uint8Array | null = null;
+    if (over !== null) {
+      open = over.slice();
+      const r = readComposed(this.grid, this.folder, this.props, cx, cy, cz);
+      if (r.kind === 'damaged') throw new Error(`chunk (${cx}, ${cy}, ${cz}): ${r.reason}`);
+      const codec = regionChunkCodecBytes(this.grid, r, zstdDecompress);
+      if (codec !== null) {
+        this.store.decodeChunk(0, 0, 0, codec);
+        const cells = createDenseChunk(this.grid);
+        this.store.exportChunk(0, 0, 0, cells);
+        this.store.dropChunk(0, 0, 0);
+        seaOpenThrough(cells, this.grid, cy, sea.spec.level, open);
+      }
+      if (!open.includes(1)) open = null;
+    }
+    this.seaOpen.set(key, open);
+    return open;
   }
 
   chunk(cx: number, cy: number, cz: number): FarCells {
@@ -543,6 +612,11 @@ export class FarWorldSource implements FarSource {
     for (const g of this.placed) {
       if (rx < g.chunks.lo[0]! >> shift || rx > g.chunks.hi[0]! >> shift || rz < g.chunks.lo[2]! >> shift || rz > g.chunks.hi[2]! >> shift) continue;
       for (let ry = g.chunks.lo[1]! >> shift; ry <= g.chunks.hi[1]! >> shift; ry++) rows.add(ry);
+    }
+    // The sea's rows over the column's ground (a chunk row the world leaves empty under the level holds sea).
+    if (this.sea !== null && rows.size > 0) {
+      const top = seaTopChunk(this.grid, this.sea.spec.level) >> shift;
+      for (let ry = Math.min(...rows); ry <= top; ry++) rows.add(ry);
     }
     return [...rows].sort((a, b) => a - b);
   }
@@ -670,6 +744,8 @@ export interface FarBuildOptions {
   readonly minLevel?: number;
   /** Where the world's structure grids stand (not stored with the voxels): resampled into the far levels (the {@link FarWorldSource} note). */
   readonly grids?: readonly GridPlacement[];
+  /** The world's sea and its mask, composed into every chunk read (the {@link FarWorldSource} note). */
+  readonly sea?: FarSea | null;
   readonly run?: FarColumnRunner;
   /** Runs the bake jobs (default: here, one after another, from the fresh cache's level files). */
   readonly bake?: FarBakeRunner;
@@ -717,7 +793,7 @@ export function swapFarCache(fresh: string, cacheDir: string): void {
  */
 export async function buildFarCacheInto(worldDir: string, fresh: string, opts: FarBuildOptions = {}): Promise<FarBuildReport> {
   const t0 = performance.now();
-  const world = new FarWorldSource(worldDir, opts.grids);
+  const world = new FarWorldSource(worldDir, opts.grids, true, opts.sea ?? null);
   const minLevel = opts.minLevel ?? FAR_MIN_LEVEL;
   const columns = world.columns();
   const columnLevel = world.columnLevel;
@@ -894,10 +970,10 @@ export function placedGridChunks(worldDir: string, places: readonly GridPlacemen
  * `grids`: where the world's structure grids stand, resampled into the
  * chunks they touch (the {@link FarWorldSource} note).
  */
-export function rebuildFarCache(worldDir: string, cacheDir: string, changed: Iterable<{ readonly cx: number; readonly cy: number; readonly cz: number }>, grids: readonly GridPlacement[] = []): FarRebuildReport {
+export function rebuildFarCache(worldDir: string, cacheDir: string, changed: Iterable<{ readonly cx: number; readonly cy: number; readonly cz: number }>, grids: readonly GridPlacement[] = [], sea: FarSea | null = null): FarRebuildReport {
   const t0 = performance.now();
   const chunks = [...changed];
-  const world = new FarWorldSource(worldDir, grids);
+  const world = new FarWorldSource(worldDir, grids, true, sea);
   const cache = new FarCacheReader(cacheDir);
   const m = cache.manifest;
   if (m.worldId !== world.manifest.worldId || m.edge !== world.manifest.edge || m.footprint !== world.manifest.footprint) throw new Error('the far cache is of another world: build it again');
@@ -1091,9 +1167,9 @@ export function farCacheStale(cacheDir: string, world: Pick<VoxelWorldManifest, 
  * requests meanwhile runs (a column of a mountain world takes about a
  * second).
  */
-export function yieldingFarRunner(worldDir: string, grids: readonly GridPlacement[] = []): FarColumnRunner {
+export function yieldingFarRunner(worldDir: string, grids: readonly GridPlacement[] = [], sea: FarSea | null = null): FarColumnRunner {
   return async function* run(columns, minLevel) {
-    const world = new FarWorldSource(worldDir, grids);
+    const world = new FarWorldSource(worldDir, grids, true, sea);
     for (const [rx, rz] of columns) {
       yield farColumnNodes(world, rx, rz, minLevel);
       await new Promise<void>((ok) => setImmediate(ok));
