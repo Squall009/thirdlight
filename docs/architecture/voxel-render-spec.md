@@ -114,6 +114,29 @@ problem).
   wood); a project profile with one of their ids overrides it field by field (game data whole), one with a new id
   adds one. A material naming a profile neither has is refused (`reference_missing`).
 
+**The liquid part (49a.2; derived v38, never stored; default chosen, owner to confirm)** (`@thirdlight/voxel`
+`derived-liquid.ts`): what the fluid's draws and the eye test read near the eye, per derive section. A cell is liquid
+(fill 1–15), open (air, an opening, a gas), ground under the surface (a fill role under the iso) or closed (ground to
+the surface, any built role). A liquid cell shows its **top** at its fill, or at the top of a full cell whose cell
+above is open or ground under the surface; its **bottom** only where the cell under it is open (never over ground
+under the surface: a lake's bed shows no underside); a **side** toward a liquid neighbour of a lower fill (the step,
+from that fill to its own), and toward an open neighbour **only where it pours**: the first cell of ground (closed or
+under the surface) under the neighbour lies lower than the first under the liquid, each looked for 3 cells down.
+So a fall cut into a slope shows its face, and a pool beside air standing on ground as high as its own bed (a bank
+dug away to the bed, liquid against a shore) shows no wall: water never stands as a wall against air at its own
+level. Each quad carries four vertices (corners (u0, v0), (u1, v0), (u1, v1), (u0, v1) of its plane's axes: x, z for
+tops and bottoms, z, y for x sides, x, y for z sides), 6 bytes each: **depth** (u16, fill steps: the height over the
+first closed cell under it, capped at 45 = 1.5 m; a top's or bottom's corner the rounded mean of the columns meeting
+there that show that face, a side's its own column's), **shore** (u8, sixteenths of a cell: the distance from the
+corner to the nearest cell of its row that is not liquid, 0 on the waterline, capped at 48 = 1.5 m) and **flow**
+(x, y, z i8, eighths of a metre a second: 0 until the flow function fills it; still water is the true answer for a
+world without flow guides or a moving surface). The caps are the derive's own pad (3 cells, the world rules' job
+radius), so a value never depends on which chunks are resident and a ground edit's reach derives it again; 8 m
+(the surface fields' cap) would need a 16-cell apron on every derive. Tops and bottoms merge into rectangles only
+where every cell's four corners carry one value (a lake's middle); otherwise a quad is a cell. The liquid's **runs**
+(the media's run: x, z, rows, material, its value the top cell's fill) say where a point is under a liquid's
+surface: `liquidEyeAt`, the eye-in-liquid test underwater drawing reads.
+
 **The dressing asset, format 1 (47b.8, G5)** (`content.dressings`, project-model `dressing.ts`; a project resource
 of kind `dressing`, each its own file `<name>.dressing.json`, `assets/dressings/` by default; set and deleted by
 `setDressing {dressing}` and `deleteDressing {dressingId}`). A dressing is `{dressingFormat, dressingId, name,

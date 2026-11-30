@@ -6,6 +6,13 @@
  */
 import {
   closesMedium,
+  composeSeaCells,
+  createDenseChunk,
+  floodSeaMask,
+  markSeaOpen,
+  markSeaOpenAir,
+  seaColumnOf,
+  seaMaskAt,
   chunkGrid,
   chunkOfKey,
   createWorldStore,
@@ -29,6 +36,7 @@ import {
   WORLD_RULES,
   type LiquidPart,
   type PaletteStore,
+  type SeaMask,
   type SplineVoxelDefinition,
 } from '@thirdlight/voxel';
 import { describe, expect, it } from 'vitest';
@@ -199,9 +207,9 @@ function drawn(l: LiquidPart | null | undefined, cx: number, cy: number, cz: num
 }
 
 /** Compares every chunk of `store` holding liquid with the reference; returns counts by face kind. */
-function compareWorld(store: PaletteStore, name: string): { chunks: number; tops: number; bottoms: number; sides: number; depths: Set<number>; shores: Set<number> } {
+function compareWorld(store: PaletteStore, name: string): { chunks: number; tops: number; bottoms: number; sides: number; sideKeys: string[]; depths: Set<number>; shores: Set<number> } {
   const cells = new Cells(store);
-  const tally = { chunks: 0, tops: 0, bottoms: 0, sides: 0, depths: new Set<number>(), shores: new Set<number>() };
+  const tally = { chunks: 0, tops: 0, bottoms: 0, sides: 0, sideKeys: [] as string[], depths: new Set<number>(), shores: new Set<number>() };
   for (const key of store.chunkKeys()) {
     const { cx, cy, cz } = chunkOfKey(grid, key);
     const part = deriveFromStore(store, cx, cy, cz, WORLD_RULES).liquid;
@@ -218,7 +226,10 @@ function compareWorld(store: PaletteStore, name: string): { chunks: number; tops
       const face = Number(k.split(':')[0]);
       if (face === LIQUID_FACE.py) tally.tops++;
       else if (face === LIQUID_FACE.ny) tally.bottoms++;
-      else tally.sides++;
+      else {
+        tally.sides++;
+        tally.sideKeys.push(k);
+      }
       for (const [d, s] of w.verts) {
         tally.depths.add(d);
         tally.shores.add(s);
@@ -351,5 +362,77 @@ describe('the eye in a liquid, on real chunks', () => {
       }
     }
     expect(checked).toBeGreaterThan(200);
+  });
+});
+
+describe('the sea at a shore: the mask flooded from the world\'s edge, its cells composed, the liquid part over them', () => {
+  const LEVEL = 6; // metres: row 12 is the surface row, filled whole
+  /**
+   * A world 128 cells square (x, z 0 … 127): a beach rising along x from 2 m under the sea at the west edge to 4 m over
+   * it at x 96, and behind a ridge (x 100 … 103, 9 m high) a basin whose floor is 3 m: below the sea, closed in.
+   * `breach` cuts the ridge down to 1 m over the basin's floor across z 60 … 67.
+   */
+  function shore(breach: boolean): PaletteStore {
+    const s = createWorldStore(grid);
+    for (let x = 0; x < 128; x++) for (let z = 0; z < 128; z++) {
+      let h = x < 96 ? 4 + Math.floor((x * 6) / 96) : 10;
+      if (x >= 100 && x <= 103) h = breach && z >= 60 && z <= 67 ? 8 : 18;
+      if (x > 103 && x < 124 && z > 8 && z < 120) h = 6;
+      if (x >= 124 || z <= 8 || z >= 120) h = x >= 100 ? 18 : h;
+      for (let y = 0; y < h; y++) putVoxel(s, x, y, z, MAT.rock, C.terrain);
+    }
+    return s;
+  }
+  /** The mask of a store over its box, as the backend builds it: the surface row's openness by chunk, then the flood. */
+  function maskOf(s: PaletteStore): SeaMask {
+    const box = { x0: 0, z0: 0, width: 128 / 4, depth: 128 / 4 };
+    const open = new Uint8Array(box.width * box.depth);
+    const d = createDenseChunk(grid);
+    for (let cx = 0; cx < 4; cx++) for (let cz = 0; cz < 4; cz++) for (let cy = 0; cy < 2; cy++) {
+      if (s.exportChunk(cx, cy, cz, d)) markSeaOpen(open, box, grid, cx, cy, cz, d, LEVEL);
+      else if (cy === 0) markSeaOpenAir(open, box, grid, cx, cz);
+    }
+    return floodSeaMask(box, open, 7);
+  }
+  function compose(s: PaletteStore, mask: SeaMask): number {
+    const d = createDenseChunk(grid);
+    let n = 0;
+    for (let cx = 0; cx < 4; cx++) for (let cz = 0; cz < 4; cz++) for (let cy = 0; cy < 2; cy++) {
+      if (!s.exportChunk(cx, cy, cz, d)) d.material.fill(0), d.role.fill(0), d.shape.fill(0), d.wetness.fill(0);
+      const k = composeSeaCells(d, grid, cx, cy, cz, { level: LEVEL, material: MAT.water }, mask);
+      if (k > 0) s.importChunk(cx, cy, cz, d);
+      n += k;
+    }
+    return n;
+  }
+
+  it('floods the beach from the edge, leaves the basin behind the ridge dry, draws the sea\'s top with its shore and no wall', () => {
+    const s = shore(false);
+    const mask = maskOf(s);
+    expect(seaMaskAt(mask, seaColumnOf(8), seaColumnOf(64))).toBe(true);
+    expect(seaMaskAt(mask, seaColumnOf(110), seaColumnOf(64)), 'the basin below the level behind the ridge').toBe(false);
+    expect(compose(s, mask)).toBeGreaterThan(1000);
+    const r = { material: 0, role: 0, shape: 0, wetness: 0 };
+    expect(s.voxelAt(10, 11, 64, r).role).toBe(C.liquid);
+    expect(s.voxelAt(10, 12, 64, r).material, 'nothing over the level').toBe(0);
+    expect(s.voxelAt(110, 11, 64, r).material).toBe(0);
+    const t = compareWorld(s, 'sea');
+    expect(t.tops).toBeGreaterThan(1000);
+    // The only faces against air are at the world's edge, where nothing is held past it (the sea pours off the box).
+    const atEdge = (k: string): boolean => {
+      const [face, x, , z] = k.split(':').map(Number);
+      return (face === LIQUID_FACE.nx && x === 0) || (face === LIQUID_FACE.nz && z === 0) || (face === LIQUID_FACE.pz && z === 127);
+    };
+    expect(t.sideKeys.filter((k) => !atEdge(k))).toEqual([]);
+    expect(t.shores.has(0)).toBe(true);
+  });
+
+  it('a breach in the ridge joins the basin to the sea', () => {
+    const s = shore(true);
+    const mask = maskOf(s);
+    expect(seaMaskAt(mask, seaColumnOf(110), seaColumnOf(64))).toBe(true);
+    compose(s, mask);
+    const r = { material: 0, role: 0, shape: 0, wetness: 0 };
+    expect(s.voxelAt(110, 11, 64, r).role).toBe(C.liquid);
   });
 });
