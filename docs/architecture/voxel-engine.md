@@ -327,12 +327,18 @@ page in the same commit.
   49; owner's default of 2026-11-20). Structure grids draw their liquid the same way (the same derive and chunk view; not looked at in a picture).
   **A world's sea** (W3, 49a.2; `@thirdlight/voxel` `sea.ts`): its cells are composed where chunks are read, never
   stored. The backend floods its mask (`sea.bin` beside the far cache, a bit a 2 m column) from the region files'
-  edge before each whole far build, and after each edit over the changed chunks' columns, building again the rows of
-  every column whose sea flipped; setting the sea in the scene drops the far cache for a whole build. A cell below
-  the level is sea only where its cell column is air up to the level (a cave sealed under the sea bed stays dry). The
-  far build (`FarWorldSource`, so its content keys see it) and the editor's page (Scene view and Play:
-  `SeaChunkSource` over the world grid's lattice, the mask from the far route's `sea/sea.bin`) compose it; an
-  export's runtime does not yet, and the page re-derives no resident chunk when the mask flips.
+  edge before each whole far build, and after each edit over the changed chunks' columns (no flood when no column's
+  openness moved), building again the rows of every column whose sea flipped; the edit's answer and the editor's
+  feed name those chunks with its media side. Setting the sea again in the scene (its level or material, set or taken
+  away) floods the mask whole and builds again only the chunks of the columns sea under either sea, on the path a
+  ground edit's chunks take: the world's revision moves on with no cell written (`seaChanged`) and the feed names
+  them. A cell below the level is sea only where its cell column is air up to the level (a cave sealed under the sea
+  bed stays dry). The far build (`FarWorldSource`, so its content keys see it), the editor's page (Scene view and
+  Play: `SeaChunkSource` over the world grid's lattice, the mask from the far route's `sea/sea.bin`, a change's media
+  chunks read again when the far route next shows another mask or sea) and an export (its world grid's chunks
+  composed in its voxel workers by the sea job, `SEA_COMPOSE_JOB`, from the shipped mask: its simulation thread
+  decodes no zstd frame; the sea is the one its `voxelWorld` component sets, passed to the ports' `open`) compose it,
+  one composition (`composeSeaColumn`).
 - **Gas** (47b.7, the plain look of fog; 51 replaces it): inside the detail ring each chunk's gas part (its derive
   sections' gas faces against open space, whole cell faces merged into quads with their material and two densities,
   the face's own cell's and the cell's behind it; and the sections' gas as runs up their columns; `derived-gas.ts`,

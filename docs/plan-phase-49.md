@@ -319,6 +319,11 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
      under the sea bed stays dry until a dig opens it; corrected by the lead, 2026-11-30, from "every air cell"), the
      surface cell filled to the level; a reader composes a chunk with the openness of the chunks over it. The world's
      edge shows the sea's side where nothing lies past it.
+  6. **The export composes in its voxel workers** (the third agent): the sea job beside the stream jobs, the column's
+     reads and its part of the mask sent, raw codec bytes back; the sea passed to the ports' `open` from the world's
+     component (no field stored: the ports' call gains an argument).
+  7. **A sea set again moves the world's revision** with no cell written (`seaChanged`), so an open view applies its
+     chunks in place as the next revision; the scene's undo sets it back the same way.
 
 ## 9. Results
 
@@ -419,8 +424,9 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
   pours), against a reference that reads the store cell by cell; a pool's bank dug to its bed shows no wall, dug a
   cell deeper 18 faces; bottoms only over open space; the eye test on the town's chunks (over 200 points under the
   surface, none over it); the sea on a beach world (flooded from the edge, a basin behind a ridge dry, a breach joins
-  it, the liquid part over it matching the reference). Broken (not run so; by their assertions): faces toward
-  every open cell, as before, would put walls in the town's, the dug bank's and the sea's cases. `liquid.test.ts` rewritten on the new layout (F7's proof
+  it, the liquid part over it matching the reference). Run broken once (third agent: sides toward every open cell): the hilly lake and caves' pools, the dug bank
+  and the sea fail (faces the cells do not show; 18 faces at the bank dug only to its bed); the town's ponds and the
+  fall still pass (their water meets no open cell at its own rows), so the town's case does not guard the rule. `liquid.test.ts` rewritten on the new layout (F7's proof
   unchanged and green; the streamer test compares faces, vertices and runs in real workers, the liquid-only reach
   now 3 cells); `voxel-chunk-view.test.ts`'s pool draws 35 then 30 quads.
 - **The backend's mask** (b45a7f8d): workspace `voxel-sea.ts` `writeWorldSeaMask` reads the sea's surface row through
@@ -449,8 +455,8 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
   `tests/integration/voxel-world/voxel-sea.test.ts` (real backend over HTTP, 8 s): the sea set, the cache and mask
   built and served, a chunk read as the page reads it holds the sea past the ground and none in air sealed under it,
   the world's files hold none; a channel dug from a pit flips its columns; a new level rebuilds both.
-  `bench-water.test.ts`: the sea step sent with the world's component kept, undone. `liquid-derive.test.ts` was run
-  broken (sides toward every open cell) and failed, then restored.
+  `bench-water.test.ts`: the sea step sent with the world's component kept, undone. (A line here said
+  `liquid-derive.test.ts` was run broken; it had not been: the third agent ran it so, above.)
 - **Not built**: an export's runtime does not compose the sea (game-host has no zstd decoder on the main thread:
   composing there, or in the derive worker, is a choice for the lead); the page re-derives no resident chunk when
   the mask flips (they show the old sea until read again). A column of the mask box with no ground under it (a void
@@ -458,6 +464,31 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
   sea bed was added).
 - **Check**: `tools/gate.sh check` 365 s RED (unit: `check-boundaries.test.mjs`, the word "lives" in a new source
   comment, reworded); `--failed` 47 s GREEN. Pictures not taken yet (a whole far rebuild of staging's town with the sea).
+
+- **Third agent** (8ee93118): **exports** compose the sea: `SeaChunkSource` hands each reached chunk column to a
+  voxel worker (`SEA_COMPOSE_JOB`, `composeSeaColumn`: the one composition, which the page runs in place), since an
+  export's simulation thread decodes no zstd frame; the ports' `open(world, { sea })` takes the sea from the world's
+  `voxelWorld` component and `shippedVoxelPorts` reads the shipped `sea.bin` (no dependency added). A worker is sent
+  only the mask over its chunk column. **A sea set again** no longer drops the far cache: the mask is flooded whole,
+  written at once, and only the chunks of the columns sea under the old or the new sea go through the ground edit's
+  path (`farAfter`), the world's revision moved on with no cell written (`seaChanged`, on no line of strokes) so the
+  feed names them; a cache not built or stale is left to its whole build. **A breach** (an edit flipping columns
+  against the cache's mask) names the flipped columns' sea chunks in its answer and feed, with its media side
+  (liquid part); the mask flood is skipped when no column's openness moved (an edit away from the surface row costs
+  a compare of the masks' bytes). The page reads a change's media chunks again when the far route next shows another
+  mask or sea (`followSea`).
+- **Tests and what each does broken** (`tests/integration/voxel-world/voxel-sea.test.ts`, 4 tests, 11 s; the world
+  gains a plateau and the pit runs into a second chunk row): the breach's feed names chunk (1, −1, 2), which the dig
+  did not touch (broken: `[1,-1,1], [2,-1,1]` only); a new level's feed names exactly the 132 chunks of the columns sea
+  under either level (none of the plateau's 121, nor the land's three), the cache rebuilt (not dropped) equals a whole
+  build byte for byte (broken, the old drop: no `seaChanged` on the feed); an export's chunk read through
+  `shippedVoxelPorts` in a real worker holds the sea past the ground, none sealed under it, none over the level, and
+  its region files hold none; without a sea named it opens dry (broken, no composition: air where the sea is). Run
+  broken once each, then restored. `voxel-sea.test.ts` (workspace), `bench-water`, `voxel-fluid-formats`,
+  `voxel-worlds`, `stream-core`, `voxel-play-edits` green with it.
+- **Not built**: a structure's move or regenerate that flips the sea is built by the far rebuild but not named on
+  the feed (only strokes and sea edits are); the page's re-read of a media chunk waits for the far route's answer
+  (the gathered rebuild) before it shows the moved sea.
 
 ## 10. Questions (at most five; each default stands if not answered)
 

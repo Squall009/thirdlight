@@ -78,7 +78,6 @@ describe('the bench water', () => {
     const api = {
       command: async (op: string) => void sent.push(op),
       raw: async (op: string, args: Record<string, unknown>) => {
-        if (op === 'queryEntities') return { entities: [{ entity: { id: 'w', components: { voxelWorld: { world: 'far', bakeLevel: 1 } } } }] };
         if (op === 'setComponent') seaArgs = args;
         if (op === 'undo') {
           undone++;
@@ -88,6 +87,8 @@ describe('the bench water', () => {
         // The river answers no_change: a run before this one left it.
         return sent.length === 4 ? { ok: false, error: { code: 'no_change' } } : { ok: true };
       },
+      // As the backend answers a query: no voxel component to filter by, the objects a page at a time.
+      query: async (op: string, args: Record<string, unknown>) => (op === 'queryEntities' && args['component'] === undefined ? { ok: true, total: 2, entities: [{ id: 'cam', components: {} }, { id: 'w', components: { voxelWorld: { world: 'far', bakeLevel: 1 } } }] } : { ok: false, error: { code: 'field_value' } }),
     };
     const placed = await placeBenchWater(api, 'far', undefined, () => undefined);
     expect(sent).toEqual(['setMaterial', 'editVoxels:brush', 'createEntity:waterBody', 'createEntity:spline', 'createEntity:spline', 'editVoxels:brush', 'editVoxels:flood', 'setComponent:']);

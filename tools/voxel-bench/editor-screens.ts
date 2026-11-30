@@ -1159,7 +1159,7 @@ async function wadingScreen(page: Page, s: Staging, file: string, id: string, fa
   let w: Wait = { ok: false, what: 'not started' };
   let water: Awaited<ReturnType<typeof placeBenchWater>> | null = null;
   try {
-    water = await placeBenchWater({ command: (op, args) => b.command(op, args), raw, settleFar }, s.world, ['lake']);
+    water = await placeBenchWater({ command: (op, args) => b.command(op, args), raw, settleFar, query: async (op, args) => (await b.api('commands', { op, projectId: b.project, args })).json }, s.world, ['lake']);
     laid['lake'] = water.facts;
     const walker = await raw('createEntity', { sceneId: 'scene-main', parentId: null, kind: 'box', name: 'Bench wader', transform: { position: [...WADER_AT] }, box: { size: [...WADER.size], material: { color: WADER.color } }, components: { controller: {} } });
     if (walker['ok'] !== true) throw new Error(`the walker: ${JSON.stringify(walker).slice(0, 300)}`);

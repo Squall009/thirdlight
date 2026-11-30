@@ -101,6 +101,8 @@ export interface BenchWaterApi {
   raw(op: string, args: Record<string, unknown>): Promise<Record<string, unknown>>;
   /** Reads the world's far cache (its route), so the backend builds what the undo left before it is stopped. */
   settleFar?(): Promise<unknown>;
+  /** A query (`op`, `projectId` and `args` alone: a query takes no revision or request id): the JSON answered. */
+  query(op: string, args: Record<string, unknown>): Promise<Record<string, unknown>>;
 }
 
 /** The bench water's parts: the wading screen needs the lake alone. */
@@ -108,13 +110,19 @@ export type BenchWaterPart = 'lake' | 'river' | 'fall' | 'lava' | 'sea';
 export const BENCH_WATER_PARTS: readonly BenchWaterPart[] = Object.freeze(['lake', 'river', 'fall', 'lava', 'sea']);
 
 /** `setComponent`'s args for the world's object with the bench's sea set on its `voxelWorld` (the rest as it is). */
+/** Objects a page of the bench sea's query reads. */
+const SEA_QUERY_PAGE = 500;
+
 async function seaComponent(b: BenchWaterApi, world: string): Promise<Record<string, unknown>> {
-  const q = await b.raw('queryEntities', { component: 'voxelWorld', limit: 16384 });
-  const rows = (q['entities'] ?? []) as Array<{ id?: string; entity?: { id: string; components?: Record<string, unknown> }; components?: Record<string, unknown> }>;
-  for (const r of rows) {
-    const e = r.entity ?? (r as { id: string; components?: Record<string, unknown> });
-    const v = e.components?.['voxelWorld'] as Record<string, unknown> | undefined;
-    if (v?.['world'] === world) return { entityId: e.id, component: 'voxelWorld', value: { ...v, sea: { level: BENCH_SEA.level, material: BENCH_WATER_ID } } };
+  // The query filters by no voxel component: every object is read a page at a time.
+  for (let offset = 0; ; offset += SEA_QUERY_PAGE) {
+    const q = await b.query('queryEntities', { limit: SEA_QUERY_PAGE, offset });
+    const rows = (q['entities'] ?? []) as Array<{ id: string; components?: Record<string, unknown> }>;
+    for (const e of rows) {
+      const v = e.components?.['voxelWorld'] as Record<string, unknown> | undefined;
+      if (v?.['world'] === world) return { entityId: e.id, component: 'voxelWorld', value: { ...v, sea: { level: BENCH_SEA.level, material: BENCH_WATER_ID } } };
+    }
+    if (rows.length < SEA_QUERY_PAGE || offset + rows.length >= Number(q['total'] ?? 0)) break;
   }
   throw new Error(`the bench sea: no object brings voxel world ${world}`);
 }

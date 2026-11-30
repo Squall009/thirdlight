@@ -68,6 +68,10 @@ export function shippedVoxelPorts(o: ShippedVoxelPortsOptions): VoxelWorldPorts 
   };
 }
 
+/** How often, and how far apart (ms), a sea job finding the world's pool full is sent again (about 10 s in all). */
+const SEA_JOB_TRIES = 200;
+const SEA_JOB_RETRY_MS = 50;
+
 /** Sea jobs' ids: below zero, so they never meet the streamer's (which count up from 1) in the world's pool. */
 let seaJobId = 0;
 
@@ -82,7 +86,12 @@ async function seaComposed(w: ShippedVoxelWorld, regions: ChunkSource, pool: Wor
     inner: regions,
     sea: () => sea,
     compose: async (input: SeaColumnInput): Promise<RegionChunkRead[]> => {
-      const o = await pool.submit<{ reads: RegionChunkRead[] }>({ id: --seaJobId, kind: SEA_COMPOSE_JOB, lane: 'near', distance: 0, input, transfer: [] });
+      let o = await pool.submit<{ reads: RegionChunkRead[] }>({ id: --seaJobId, kind: SEA_COMPOSE_JOB, lane: 'near', distance: 0, input, transfer: [] });
+      // A full queue is the streamer's own back-pressure: the column waits its turn rather than reading damaged.
+      for (let tries = 0; o.status === 'queue_full' && tries < SEA_JOB_TRIES; tries++) {
+        await new Promise((ok) => setTimeout(ok, SEA_JOB_RETRY_MS));
+        o = await pool.submit<{ reads: RegionChunkRead[] }>({ id: --seaJobId, kind: SEA_COMPOSE_JOB, lane: 'near', distance: 0, input, transfer: [] });
+      }
       if (o.status === 'done') return o.output.reads;
       const reason = `sea: ${'message' in o ? o.message : o.status}`;
       return input.want.map((i) => ({ cx: input.reads[i]!.cx, cy: input.reads[i]!.cy, cz: input.reads[i]!.cz, kind: 'damaged' as const, reason }));
