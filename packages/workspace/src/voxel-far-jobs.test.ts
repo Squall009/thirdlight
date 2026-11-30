@@ -142,6 +142,50 @@ describe('a far cache built in the background', () => {
     expect(filesOf(farCacheDir(projectDir, 'w'))).toEqual(filesOf(fresh2));
   });
 
+  it('builds an edit made while its far follow waits in the queue after it, not dropped as stale', async () => {
+    const { projectDir, worldDir } = project('gap');
+    // The settle timer never fires in the test: the reads below start each rebuild.
+    const worlds = new VoxelWorlds({ projectDir: (id) => (id === 'p' ? projectDir : null), farJobs: inProcessFarJobs(), farFollowSettleMs: 600_000 });
+    let info = await worlds.farInfo('p', 'w');
+    for (let i = 0; i < 200 && !info.ok; i++) {
+      await new Promise((ok) => setTimeout(ok, 20));
+      info = await worlds.farInfo('p', 'w');
+    }
+    expect(info.ok).toBe(true);
+    const a = await worlds.command('p', { op: 'editVoxels', projectId: 'p', args: { world: 'w', command: DIG } });
+    expect(a.ok && a.far).toMatchObject({ queued: expect.any(Number) });
+    // A second dig, of other chunks, enters the world's queue just before the first's rebuild starts: it runs (and
+    // asks for its far follow) while that rebuild has taken the gathered chunks and not landed.
+    const far = { ...DIG, min: [40, 3, 40], max: [70, 5, 70] };
+    const pb = worlds.command('p', { op: 'editVoxels', projectId: 'p', args: { world: 'w', command: far } });
+    const first = worlds.farSettled('p', 'w');
+    const b = await pb;
+    expect(b.ok && b.far).toMatchObject({ queued: expect.any(Number) });
+    expect(await first).toMatchObject({ nodes: expect.any(Number) });
+    expect(await worlds.farSettled('p', 'w')).toMatchObject({ nodes: expect.any(Number) });
+    const now = await worlds.farInfo('p', 'w');
+    expect(now.ok && now.manifest.revision).toBe(b.ok ? b.revision : -1);
+    const fresh = join(root, 'gap-fresh');
+    await buildFarCache(worldDir, fresh);
+    expect(filesOf(farCacheDir(projectDir, 'w'))).toEqual(filesOf(fresh));
+    // A structure's follow (no revision of its own) gathered first, then a dig in the same gap, then one after the
+    // first rebuild landed: both built, the cache current with the world, not left a revision behind for good.
+    expect(await worlds.farFollow('p', 'w', [[0, 0, 0]])).toMatchObject({ queued: 1 });
+    const pc = worlds.command('p', { op: 'editVoxels', projectId: 'p', args: { world: 'w', command: { ...DIG, min: [-70, 3, 40], max: [-40, 5, 70] } } });
+    const moved = worlds.farSettled('p', 'w');
+    const c = await pc;
+    expect(c.ok && c.far).toMatchObject({ queued: expect.any(Number) });
+    await moved;
+    const d = await worlds.command('p', { op: 'editVoxels', projectId: 'p', args: { world: 'w', command: { ...DIG, min: [40, 3, -70], max: [70, 5, -40] } } });
+    expect(d.ok && d.far).toMatchObject({ queued: expect.any(Number) });
+    await worlds.farSettled('p', 'w');
+    const last = await worlds.farInfo('p', 'w');
+    expect(last.ok && last.manifest.revision).toBe(d.ok ? d.revision : -1);
+    const fresh2 = join(root, 'gap-fresh-2');
+    await buildFarCache(worldDir, fresh2);
+    expect(filesOf(farCacheDir(projectDir, 'w'))).toEqual(filesOf(fresh2));
+  });
+
   it('swaps a cache in whole and leaves no old or half-built folder beside it', () => {
     const dir = join(root, 'swap');
     mkdirSync(join(dir, 'cache'), { recursive: true });

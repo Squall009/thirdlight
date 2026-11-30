@@ -81,7 +81,7 @@ import { applyStructureChanges, capturedOverrides, readOverrides, StructureWrite
 import { farBricksFolder } from './voxel-far-bake';
 import { FAR_EXPORT_WAIT_MS, farCacheBuildDir, farCacheFiles, farCacheStale, FarWorldSource, placedGridChunks, readFarCacheManifest, swapFarCache, type FarCacheManifest } from './voxel-far-cache';
 import { farFineComplete, farFinePending, farFineProgress, rebakeFarFine, startFarFine, writeFarFineColumn, type FarFineResult } from './voxel-far-fine';
-import { FarFollow } from './voxel-far-follow';
+import { FarFollow, type FarFollowLanded } from './voxel-far-follow';
 import { inProcessFarJobs, type FarCacheJobs } from './voxel-far-jobs';
 import { gridBoxInWorld, WaterBodies, type WaterBodyReport, type WaterChange, type WaterWorld } from './voxel-water';
 import { followFog, rewriteFog, type FogChange, type FogWrites } from './voxel-fog';
@@ -490,28 +490,33 @@ export class VoxelWorlds {
     // Changes gathered and not built yet: the cache is still at the revision the first of them found.
     const key = worldKey(w);
     const base = this.farGather.before(key) ?? before;
-    const stale = farCacheStale(w.farDir, { ...w.manifest, revision: base });
-    if (stale === 'not built') return null;
-    if (stale !== null) return { stale };
+    // A rebuild under way found the cache current when it began, and the revision it writes is not this change's
+    // base: what is gathered now is built on what it wrote, once it lands.
+    if (!this.farGather.building(key)) {
+      const stale = farCacheStale(w.farDir, { ...w.manifest, revision: base });
+      if (stale === 'not built') return null;
+      if (stale !== null) return { stale };
+    }
     this.farFollowing.set(key, w);
     return { queued: this.farGather.add(key, base, chunks.map(([cx, cy, cz]) => ({ cx, cy, cz }))) };
   }
 
   /** A world's gathered far changes built (voxel-far-follow.ts), in its queue: on the cache as it is when their turn comes. */
-  private farFollowRun(key: string, before: number, chunks: ChunkCoord[]): Promise<FarRebuilt | { readonly stale: string } | null> {
+  private farFollowRun(key: string, before: number, chunks: ChunkCoord[]): Promise<FarFollowLanded<FarRebuilt | { readonly stale: string }>> {
     const w = this.farFollowing.get(key);
-    if (w === undefined) return Promise.resolve(null);
+    if (w === undefined) return Promise.resolve({ result: null, revision: null });
     return queued(w, async () => {
       const build = this.farBuilds.get(key);
       if (build !== undefined) {
         for (const c of chunks) build.changed.set(`${c.cx},${c.cy},${c.cz}`, c);
-        return { stale: 'the far cache is being built; these changes are built into it when it lands' };
+        return { result: { stale: 'the far cache is being built; these changes are built into it when it lands' }, revision: null };
       }
       const stale = farCacheStale(w.farDir, { ...w.manifest, revision: before });
-      if (stale === 'not built') return null;
-      if (stale !== null) return { stale };
+      if (stale === 'not built') return { result: null, revision: null };
+      if (stale !== null) return { result: { stale }, revision: null };
       const r = await this.farRebuild(w, chunks);
-      return r;
+      // The rebuild wrote the cache at the world's revision as the queue holds it now.
+      return { result: r, revision: 'stale' in r ? null : w.manifest.revision };
     });
   }
 

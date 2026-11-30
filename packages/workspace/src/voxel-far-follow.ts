@@ -9,7 +9,9 @@
  * The rebuild runs in the world's queue like any write of it. Whatever asks
  * for the far cache (its route, an export) runs what is gathered first
  * ({@link FarFollow.settle}), so nothing reads a cache a command has made
- * stale. What the far cache records stays its world's revision: an edit
+ * stale. A change made while a rebuild is under way is not in it, and that
+ * rebuild writes the world's revision: it is gathered for a rebuild that
+ * runs once the first lands, on the revision it wrote. What the far cache records stays its world's revision: an edit
  * gathered here and lost with the process (a restart before the rebuild)
  * leaves the cache at an older revision than the world's, and the next read
  * builds it again whole; a structure moved, made or deleted changes no
@@ -22,33 +24,58 @@ import { FAR_FOLLOW_SETTLE_MS, type ChunkCoord } from '@thirdlight/voxel';
 /** What a rebuild of gathered chunks answered (the far answer of an applied command, or null: no far cache). */
 export type FarFollowResult<R> = R | null;
 
+/** A rebuild landed: its answer, and the world revision it wrote the far cache at (null: it wrote none). */
+export interface FarFollowLanded<R> {
+  readonly result: FarFollowResult<R>;
+  readonly revision: number | null;
+}
+
 interface Gathered<R> {
-  /** The world revision the far cache had when the first change was gathered. */
-  readonly before: number;
+  /**
+   * The world revision the far cache had when the first change was gathered; for changes gathered while a rebuild
+   * was under way, the revision that rebuild wrote once it lands (until then the one it started from).
+   */
+  before: number;
   readonly chunks: Map<string, ChunkCoord>;
   /** Commands gathered into it. */
   commands: number;
   timer: ReturnType<typeof setTimeout> | null;
+  /**
+   * The rebuild under way when the first change was gathered: this one runs after it lands. A change made while a
+   * rebuild runs is not in it, and the cache that rebuild writes claims the world's revision, so its chunks must be
+   * built on what it wrote.
+   */
+  readonly after: Running<R> | null;
   readonly done: Promise<FarFollowResult<R>>;
   resolve(r: FarFollowResult<R>): void;
+}
+
+interface Running<R> {
+  readonly g: Gathered<R>;
+  readonly landed: Promise<FarFollowLanded<R>>;
 }
 
 export class FarFollow<R> {
   private readonly gathered = new Map<string, Gathered<R>>();
   /** Rebuilds under way, by world. */
-  private readonly running = new Map<string, Promise<FarFollowResult<R>>>();
+  private readonly running = new Map<string, Running<R>>();
   /** The last rebuild's answer and how many commands it held, by world (diagnostics, the far route). */
   readonly last = new Map<string, { readonly result: FarFollowResult<R>; readonly commands: number; readonly chunks: number; readonly at: number }>();
 
   constructor(
     /** Runs a rebuild of `chunks` for world `key` whose far cache had revision `before` when they were gathered. */
-    private readonly rebuild: (key: string, before: number, chunks: ChunkCoord[]) => Promise<FarFollowResult<R>>,
+    private readonly rebuild: (key: string, before: number, chunks: ChunkCoord[]) => Promise<FarFollowLanded<R>>,
     private readonly settleMs = FAR_FOLLOW_SETTLE_MS,
   ) {}
 
-  /** The revision the far cache had when the world's gathered changes began (undefined: none gathered). */
+  /** The revision the far cache had when the world's gathered (or building) changes began (undefined: none). */
   before(key: string): number | undefined {
-    return this.gathered.get(key)?.before;
+    return this.gathered.get(key)?.before ?? this.running.get(key)?.g.before;
+  }
+
+  /** Whether a rebuild of the world's gathered changes is under way (changes gathered now are built after it). */
+  building(key: string): boolean {
+    return this.running.has(key);
   }
 
   /** Gathers a command's chunks (`before`: the far cache's revision if none are gathered yet); answers how many wait. */
@@ -57,7 +84,7 @@ export class FarFollow<R> {
     if (g === undefined) {
       let resolve!: (r: FarFollowResult<R>) => void;
       const done = new Promise<FarFollowResult<R>>((ok) => (resolve = ok));
-      this.gathered.set(key, (g = { before, chunks: new Map(), commands: 0, timer: null, done, resolve }));
+      this.gathered.set(key, (g = { before, chunks: new Map(), commands: 0, timer: null, after: this.running.get(key) ?? null, done, resolve }));
     }
     for (const c of chunks) g.chunks.set(`${c.cx},${c.cy},${c.cz}`, c);
     g.commands++;
@@ -70,8 +97,9 @@ export class FarFollow<R> {
   /** Builds what the world has gathered now and resolves once it and any rebuild under way landed (null: nothing waited). */
   async settle(key: string): Promise<FarFollowResult<R>> {
     const g = this.gathered.get(key);
-    const r = g !== undefined ? await this.start(key, g) : ((await this.running.get(key)) ?? null);
-    return r;
+    if (g !== undefined) return this.start(key, g);
+    const run = this.running.get(key);
+    return run === undefined ? null : (await run.landed).result;
   }
 
   /** Whether changes of the world are gathered or being built. */
@@ -93,17 +121,30 @@ export class FarFollow<R> {
     if (g.timer !== null) clearTimeout(g.timer);
     g.timer = null;
     this.gathered.delete(key);
-    const run = this.rebuild(key, g.before, [...g.chunks.values()]).then(
-      (r) => {
-        this.last.set(key, { result: r, commands: g.commands, chunks: g.chunks.size, at: Date.now() });
-        return r;
-      },
-      () => null,
-    );
+    const prev = g.after;
+    const ready =
+      prev === null
+        ? Promise.resolve()
+        : prev.landed.then((l) => {
+            if (l.revision !== null) g.before = l.revision;
+          });
+    const landed = ready
+      .then(() => this.rebuild(key, g.before, [...g.chunks.values()]))
+      .then(
+        (l) => {
+          this.last.set(key, { result: l.result, commands: g.commands, chunks: g.chunks.size, at: Date.now() });
+          return l;
+        },
+        (): FarFollowLanded<R> => ({ result: null, revision: null }),
+      );
+    const run: Running<R> = { g, landed };
     this.running.set(key, run);
-    void run.then((r) => {
+    void landed.then((l) => {
       if (this.running.get(key) === run) this.running.delete(key);
-      g.resolve(r);
+      // Changes gathered meanwhile and not started yet are checked from now on against what this one wrote.
+      const next = this.gathered.get(key);
+      if (next?.after === run && l.revision !== null) next.before = l.revision;
+      g.resolve(l.result);
     });
     return g.done;
   }
