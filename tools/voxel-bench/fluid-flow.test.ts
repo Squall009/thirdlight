@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { flowFieldOf, splineVoxelDefinition, SplineCurve, type SceneVoxelSpline, type SplineComponent } from '@thirdlight/project-model';
 import { VoxelWorldHost, type VoxelHostEvents } from '@thirdlight/runtime';
 import {
+  bankWetness,
   chunkGrid,
   chunkOfKey,
   createWorldStore,
@@ -32,6 +33,7 @@ import {
   VOXEL_ROLE,
   VOXEL_SIZE_M,
   WorkerPool,
+  wetsAsBank,
   WORLD_RULES,
   type FlowField,
   type LiquidPart,
@@ -182,6 +184,25 @@ describe('flow on real worlds', () => {
     }
     console.log(JSON.stringify({ river: { inside, band } }));
     expect(inside).toBeGreaterThan(400);
+  });
+
+  it('a river\'s writer wets its banks: the ground within a cell past its half width, most at its surface and fading up a metre', { timeout: 120_000 }, () => {
+    const { store, spline } = townWithRiver({ speed: 2 });
+    const curve = SplineCurve.of(spline, [0, 0, 0]);
+    const v = { material: 0, role: 0, shape: 0, wetness: 0 };
+    let checked = 0;
+    for (let x = 0; x < 256; x++) for (let z = 0; z < 140; z++) {
+      const near = curve.nearest((x + 0.5) * m, 0, (z + 0.5) * m, true);
+      if (near.offset <= 2.05 || near.offset >= 2.45 || near.distance <= 0.5 || near.distance >= curve.length - 0.5) continue;
+      for (let r = Math.floor(near.y / m); r < Math.floor(near.y / m) + 4; r++) {
+        store.voxelAt(x, r, z, v);
+        if (!wetsAsBank(valueOf(v))) continue;
+        expect(v.wetness, `bank at ${x},${r},${z}`).toBe(bankWetness(r * m - near.y));
+        checked++;
+      }
+    }
+    console.log(JSON.stringify({ riverBank: checked }));
+    expect(checked).toBeGreaterThan(200);
   });
 
   it('the town\'s ponds, still and unguided, read exactly zero at every vertex; a guide laid over one turns it along the guide inside its band and blends out past it', { timeout: 120_000 }, () => {

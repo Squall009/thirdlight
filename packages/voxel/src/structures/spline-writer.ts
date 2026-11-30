@@ -15,7 +15,9 @@
  *   above. Where a river runs inside the reach of a water body it meets
  *   (`bodies`), its cells under the body's level are written as the body's
  *   liquid at that level, so the two join and the body takes them as its
- *   own.
+ *   own. Its bank is written wet (water/bank.ts): in each column within a
+ *   cell past its half width, the solid cells from the course's height up,
+ *   most at the waterline and fading over `BANK_WET_HEIGHT_M`.
  * Past the half width, within the shoulder's width, the ground is brought to
  * the course by the shoulder's slope: ground above the line rising from the
  * edge is cut away and open cells under the line falling from it are filled
@@ -33,6 +35,7 @@ import { cellInWorld, WORLD_CELL_MAX_XZ, WORLD_CELL_MAX_Y, WORLD_CELL_MIN_XZ, WO
 import { recordValue, SHAPE_FULL, valueMaterial, valueRole, valueShape, valueWetness, VOXEL_ROLE } from '../record';
 import { isMediumRole } from '../role-traits';
 import type { CellBox } from '../stroke';
+import { BANK_WET_HEIGHT_M, bankWetness, wetsAsBank, withWetness } from '../water/bank';
 import { fillShapeAt, liquidValue } from '../water/level-fill';
 import { COURSE_BUCKET_M, COURSE_SEGMENT_FLOATS, courseIndex, courseNearest, courseSegments, segmentBox, type CourseIndex, type CourseNear } from './course';
 import type { GeneratedDefinition } from './generator';
@@ -70,7 +73,7 @@ export interface SplineVoxelDefinition extends GeneratedDefinition {
 }
 
 /** The spline writer's version: moves whenever what it writes changes. */
-export const SPLINE_WRITER_VERSION = 1;
+export const SPLINE_WRITER_VERSION = 2;
 
 interface Course extends CourseIndex {
   /** The cells it can write or read (null: none). */
@@ -87,7 +90,7 @@ function courseOf(def: SplineVoxelDefinition): Course {
   const segments = courseSegments(def.samples, def.closed);
   const s = segments.seg;
   const heights = new Map<number, [number, number]>();
-  const index = courseIndex(segments, def.shoulder?.width ?? 0, (key, k) => {
+  const index = courseIndex(segments, sideReach(def), (key, k) => {
     const o = k * COURSE_SEGMENT_FLOATS;
     const lo = Math.min(s[o + 4]!, s[o + 5]!);
     const hi = Math.max(s[o + 4]!, s[o + 5]!);
@@ -134,9 +137,12 @@ function courseOf(def: SplineVoxelDefinition): Course {
   return out;
 }
 
+/** How far past its half width the course writes or reads (metres): its shoulder, or a river's wet bank. */
+const sideReach = (def: SplineVoxelDefinition): number => Math.max(def.shoulder?.width ?? 0, def.kind === 'river' ? VOXEL_SIZE_M : 0);
+
 /** How far above and below the course it writes or reads (metres). */
 function vertical(def: SplineVoxelDefinition): { up: number; down: number } {
-  return { up: Math.max(def.clear, shoulderRise(def)), down: (def.kind === 'river' ? def.depth : 0) + (def.bed?.depth ?? 0) + VOXEL_SIZE_M * 2 + shoulderRise(def) };
+  return { up: Math.max(def.clear, shoulderRise(def), def.kind === 'river' ? BANK_WET_HEIGHT_M : 0), down: (def.kind === 'river' ? def.depth : 0) + (def.bed?.depth ?? 0) + VOXEL_SIZE_M * 2 + shoulderRise(def) };
 }
 
 /** The chunks of the world grid the course can write or read: each bucket it crosses, over the heights there. */
@@ -183,6 +189,11 @@ class Column {
   clear(): void {
     this.rows.length = 0;
     this.values.length = 0;
+  }
+  /** The value written at a row (undefined: none). */
+  at(row: number): number | undefined {
+    const i = this.rows.indexOf(row);
+    return i < 0 ? undefined : this.values[i];
   }
 }
 
@@ -246,7 +257,11 @@ function writeColumn(def: SplineVoxelDefinition, near: CourseNear, x: number, z:
     if (sh !== null && rise > 0) fillFrom(bottom - 1, Math.floor(top - rise), bottom);
     return;
   }
-  if (sh === null) return;
+  if (sh === null) {
+    // A river's bank beside it, wet.
+    if (def.kind === 'river' && near.d - near.half <= VOXEL_SIZE_M) wetBank(near, x, z, ground, col);
+    return;
+  }
   const e = (near.d - near.half) / c;
   const cut = top + e * sh.slope;
   const bank = top - e * sh.slope;
@@ -261,6 +276,19 @@ function writeColumn(def: SplineVoxelDefinition, near: CourseNear, x: number, z:
   }
   // Fill: open cells under the line falling from the edge, down to the ground or as low as the shoulder reaches.
   if (bank > top - rise) fillFrom(Math.ceil(bank) - 1, Math.floor(top - rise), bank);
+  // The bank as the shoulder left it, wet.
+  if (def.kind === 'river' && near.d - near.half <= VOXEL_SIZE_M) wetBank(near, x, z, ground, col);
+}
+
+/** A river's bank in a column beside it: its solid cells (as written, else the ground's) from the course's height up, wet by their height over it. */
+function wetBank(near: CourseNear, x: number, z: number, ground: GroundReader, col: Column): void {
+  const c = VOXEL_SIZE_M;
+  for (let r = Math.floor(near.y / c); ; r++) {
+    const w = bankWetness(r * c - near.y);
+    if (w === 0) break;
+    const v = col.at(r) ?? ground.value(x, r, z);
+    if (wetsAsBank(v)) col.put(r, withWetness(v, w));
+  }
 }
 
 function chunkWrites(def: SplineVoxelDefinition, grid: ChunkGrid, cx: number, cy: number, cz: number, ground: GroundReader, out: CellDelta): void {
@@ -280,7 +308,7 @@ function chunkWrites(def: SplineVoxelDefinition, grid: ChunkGrid, cx: number, cy
     for (let lz = 0; lz < e; lz++) {
       const x = x0 + lx;
       const z = z0 + lz;
-      if (!courseNearest(course, (x + 0.5) * c, (z + 0.5) * c, near) || near.d > near.half + (def.shoulder?.width ?? 0)) continue;
+      if (!courseNearest(course, (x + 0.5) * c, (z + 0.5) * c, near) || near.d > near.half + sideReach(def)) continue;
       col.clear();
       writeColumn(def, near, x, z, ground, col);
       if (col.rows.length === 0) continue;

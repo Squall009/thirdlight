@@ -19,7 +19,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { createTestBackend, testTempBase } from '@thirdlight/backend/testing';
 import type { Backend } from '@thirdlight/backend/services';
-import { chunkGrid, createWorldStore, DERIVED_PART, SHAPE_FULL, valueMaterial, valueOf, valueRole, valueShape, VOXEL_ROLE, type VoxelRecord, type VoxelStoreCandidate } from '@thirdlight/voxel';
+import { chunkGrid, createWorldStore, DERIVED_PART, SHAPE_FULL, valueMaterial, valueOf, valueRole, valueShape, valueWetness, VOXEL_ROLE, type VoxelRecord, type VoxelStoreCandidate } from '@thirdlight/voxel';
 import { hexToBytes } from '@thirdlight/shared';
 import { RegionWorld, readVoxelWorldManifest, writeVoxelWorld } from '@thirdlight/workspace';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -101,6 +101,18 @@ async function onDisk(): Promise<VoxelStoreCandidate> {
 }
 
 /** The liquid cells of the world on disk round the pit: "x,y,z" → its value. */
+/** The wet cells that are not liquid (a bank's) in the pit's area, by `x,y,z`: their wetness. */
+async function banks(): Promise<Map<string, number>> {
+  const s = await onDisk();
+  const r: VoxelRecord = { material: 0, role: 0, shape: 0, wetness: 0 };
+  const out = new Map<string, number>();
+  for (let x = -48; x < 48; x++) for (let z = -48; z < 48; z++) for (let y = -12; y < 2; y++) {
+    const v = valueOf(s.voxelAt(x, y, z, r));
+    if (valueRole(v) !== VOXEL_ROLE.liquid && valueWetness(v) > 0) out.set(`${x},${y},${z}`, valueWetness(v));
+  }
+  return out;
+}
+
 async function liquid(): Promise<Map<string, number>> {
   const s = await onDisk();
   const r: VoxelRecord = { material: 0, role: 0, shape: 0, wetness: 0 };
@@ -148,13 +160,19 @@ describe('water bodies through the commands', () => {
     lake = made.json['createdId'] as string;
     const voxels = made.json['voxels'] as Array<{ op: string; parts: number; water: WaterAnswer }>;
     expect(voxels.map((v) => v.op)).toEqual(['writeWater']);
-    expect(voxels[0]!.parts).toBe(DERIVED_PART.liquid);
+    // Its liquid, and its bank's wetness (shader data) in the same step.
+    expect(voxels[0]!.parts).toBe(DERIVED_PART.liquid | DERIVED_PART.shader);
     expect(voxels[0]!.water.bodies).toEqual([expect.objectContaining({ entityId: lake, status: 'filled', cells: 40 * 40 * 4, via: 'whole' })]);
     console.info(`[water] create a body over a 20 m pit: command ${ms.toFixed(1)} ms, water ${voxels[0]!.water.ms.toFixed(1)} ms`);
     const cells = await liquid();
     expect(cells.size).toBe(6400);
     expect(rows(cells)).toEqual([-6, -5, -4, -3]);
     expect([...cells.values()].every((v) => valueMaterial(v) === WATER && valueShape(v) === SHAPE_FULL)).toBe(true);
+    // The bank: the pit's four walls beside its surface row (-3), from that row up: 7 where the waterline (-1 m, row
+    // -2's floor) crosses or meets a cell, 4 half a metre over it, dry from a metre up (the ground's top is row -1).
+    const bank = await banks();
+    expect(bank.size).toBe(4 * 40 * 3);
+    for (const [x, z] of [[-21, 0], [PIT, 0], [0, -21], [0, PIT], [-21, -20], [PIT, 19]] as const) expect([-3, -2, -1].map((y) => bank.get(`${x},${y},${z}`)), `bank at ${x},${z}`).toEqual([7, 7, 4]);
     const after = folderState();
     expect((await lineStep('undo')).status).toBe(200);
     expect(folderState()).toEqual(before);
@@ -196,7 +214,7 @@ describe('water bodies through the commands', () => {
     expect(folderState()).toEqual(before);
   });
 
-  it('follows a bank dug back in the same stroke, locally: the shore moves, the water feeds the liquid part alone, one undo takes both back', async () => {
+  it('follows a bank dug back in the same stroke, locally: the shore moves, the water feeds the liquid part and its bank the shader data, one undo takes both back', async () => {
     const before = folderState();
     const t0 = performance.now();
     // The east bank, 2 m back and 4 m wide, from the pit's floor to the ground's top.
@@ -204,21 +222,27 @@ describe('water bodies through the commands', () => {
     const ms = performance.now() - t0;
     expect(r.status, JSON.stringify(r.json)).toBe(200);
     const water = r.json['water'] as WaterAnswer;
-    expect(water.bodies).toEqual([expect.objectContaining({ entityId: lake, status: 'filled', via: 'local', cells: 6400 + 4 * 8 * 4, written: 4 * 8 * 4 })]);
-    expect(water.parts).toBe(DERIVED_PART.liquid);
+    // The bay's liquid, and its new bank: the new wall (x PIT + 4, 8 cells along z) and the bay's two sides past the old
+    // wall's line (3 cells each; the old wall's cells there were bank already), 3 rows.
+    expect(water.bodies).toEqual([expect.objectContaining({ entityId: lake, status: 'filled', via: 'local', cells: 6400 + 4 * 8 * 4, written: 4 * 8 * 4 + (8 + 2 * 3) * 3 })]);
+    expect(water.parts).toBe(DERIVED_PART.liquid | DERIVED_PART.shader);
     expect(r.json['parts'] as number & DERIVED_PART.mesh).toBeTruthy();
-    expect(water.box).toEqual({ minX: PIT, minY: -6, minZ: -4, maxX: PIT + 3, maxY: -3, maxZ: 3 });
+    // The bay's cells and its new bank (a cell past it on three sides, to the ground's top).
+    expect(water.box).toEqual({ minX: PIT, minY: -6, minZ: -5, maxX: PIT + 4, maxY: -1, maxZ: 4 });
     console.info(`[water] dig a bank back inside the reach: stroke ${ms.toFixed(1)} ms (apply ${(r.json['ms'] as { apply: number }).apply.toFixed(1)}, water ${water.ms.toFixed(1)}), ${water.bodies[0]!.written} cells written`);
     const cells = await liquid();
     expect(cells.has(`${PIT + 3},-3,0`)).toBe(true);
     expect(cells.has(`${PIT + 3},-2,0`)).toBe(false);
+    const bank = await banks();
+    expect([-3, -2, -1].map((y) => bank.get(`${PIT + 4},${y},0`))).toEqual([7, 7, 4]);
+    expect([-3, -2, -1].map((y) => bank.get(`${PIT + 2},${y},4`))).toEqual([7, 7, 4]);
     const dug = folderState();
     // One undo: the bank and the water back as they were; one redo: both again.
     expect((await lineStep('undo')).status).toBe(200);
     expect(folderState()).toEqual(before);
     const redo = await lineStep('redo');
     expect(redo.status).toBe(200);
-    expect((redo.json['voxels'] as { water?: WaterAnswer }).water?.parts).toBe(DERIVED_PART.liquid);
+    expect((redo.json['voxels'] as { water?: WaterAnswer }).water?.parts).toBe(DERIVED_PART.liquid | DERIVED_PART.shader);
     expect(folderState()).toEqual(dug);
   });
 
@@ -241,14 +265,21 @@ describe('water bodies through the commands', () => {
     expect((await lineStep('redo')).status).toBe(200);
   });
 
-  it('fills again to a changed level', async () => {
+  it('fills again to a changed level, its bank moved with it', async () => {
     const r = await cmd('setComponent', { entityId: lake, component: 'waterBody', value: { ...BODY, level: -0.75 } });
     expect(r.status, JSON.stringify(r.json)).toBe(200);
     const cells = await liquid();
     expect(rows(cells)).toEqual([-6, -5, -4, -3, -2]);
     const top = [...cells].filter(([k]) => k.split(',')[1] === '-2').map(([, v]) => valueShape(v));
     expect(new Set(top)).toEqual(new Set([Math.round(0.5 * SHAPE_FULL)]));
+    // Its bank moved up with it: the waterline at -0.75 m crosses row -2 (7), row -1 stands 0.25 m over it (5); row -3
+    // is under the surface row now, no bank.
+    const up = await banks();
+    expect([-3, -2, -1].map((y) => up.get(`${PIT + 4},${y},0`))).toEqual([undefined, 7, 5]);
     expect((await cmd('setComponent', { entityId: lake, component: 'waterBody', value: BODY })).status).toBe(200);
+    // Down again: row -3's bank wet again, row -1's back to 4.
+    const down = await banks();
+    expect([-3, -2, -1].map((y) => down.get(`${PIT + 4},${y},0`))).toEqual([7, 7, 4]);
   });
 
   it('flags a breach at the reach and spills nothing; closing it fills the body again and clears the flag', async () => {
@@ -272,11 +303,19 @@ describe('water bodies through the commands', () => {
     expect((await info()).bodies.find((b) => b.entityId === lake)!.status).toBe('filled');
   });
 
-  it('takes its water with it when deleted; undo brings it back', async () => {
+  it('takes its water and its bank with it when deleted; undo and redo exact', async () => {
     const before = folderState();
+    expect((await banks()).size).toBeGreaterThan(4 * 40 * 2);
     const r = await cmd('deleteEntity', { entityId: lake });
     expect(r.status, JSON.stringify(r.json)).toBe(200);
     expect((await liquid()).size).toBe(0);
+    // Its bank went with it: every cell it wet is dry again.
+    expect((await banks()).size).toBe(0);
+    const gone = folderState();
+    expect((await lineStep('undo')).status).toBe(200);
+    expect(folderState()).toEqual(before);
+    expect((await lineStep('redo')).status).toBe(200);
+    expect(folderState()).toEqual(gone);
     expect((await lineStep('undo')).status).toBe(200);
     expect(folderState()).toEqual(before);
   });

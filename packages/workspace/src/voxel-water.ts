@@ -29,6 +29,8 @@
  */
 import { type SceneWaterBody } from '@thirdlight/project-model';
 import {
+  bankWrites,
+  bodyBank,
   bodyCells,
   cellInWorld,
   fillShapeAt,
@@ -298,9 +300,12 @@ export class WaterBodies {
   }
 
   /** A body written whole from its seed (`before`: what it owned, else read from the voxels). */
-  private whole(w: WaterWorld, fw: FillWorld, out: StepWrites, b: SceneWaterBody, spec: LevelFillSpec, before: CellSet | undefined, why?: FollowWholeWhy): void {
-    const g = regenerateBody(spec, fw, before);
-    const written = out.write(w, g.writes);
+  private whole(w: WaterWorld, fw: FillWorld, out: StepWrites, b: SceneWaterBody, spec: LevelFillSpec, before: CellSet | undefined, why?: FollowWholeWhy, wasLevel = spec.level, banked?: CellSet): void {
+    const held = before ?? bodyCells(spec, fw);
+    const g = regenerateBody(spec, fw, held);
+    let written = out.write(w, g.writes);
+    // Its bank follows its liquid in the same step: the old bank (of what it owned when its bank was last written) dried where the new one does not reach.
+    written += out.write(w, bankWrites(bodyBank(wasLevel, banked ?? held, fw), bodyBank(spec.level, g.owned, fw), fw));
     const report: WaterBodyReport = { entityId: b.entityId, status: g.fill.status, cells: g.owned.size, leaks: g.fill.status === 'breached' ? leaksOf(g.fill) : [], via: 'whole', ...(why !== undefined ? { why } : {}), written };
     out.bodies.push(report);
     this.keep(w, b.entityId, spec, g.owned, report);
@@ -323,6 +328,7 @@ export class WaterBodies {
       fw ??= waterFillWorld(w);
       const bw = bodyFillWorld(fw, w, spec);
       let owned = this.ownedOf(w, b.entityId, spec, bw);
+      const first = owned;
       let written = 0;
       let whole: FollowWholeWhy | null = null;
       for (const box of hit) {
@@ -335,9 +341,10 @@ export class WaterBodies {
         owned = f.owned;
       }
       if (whole !== null) {
-        this.whole(w, bw, out, b, spec, owned, whole);
+        this.whole(w, bw, out, b, spec, owned, whole, spec.level, first);
         continue;
       }
+      if (owned !== first) written += out.write(w, bankWrites(bodyBank(spec.level, first, bw), bodyBank(spec.level, owned, bw), bw));
       const report: WaterBodyReport = { entityId: b.entityId, status: 'filled', cells: owned.size, leaks: [], via: 'local', written };
       out.bodies.push(report);
       this.keep(w, b.entityId, spec, owned, report);
@@ -366,14 +373,15 @@ export class WaterBodies {
       if (spec === null) {
         // Deleted, moved to another world, or without a place: the liquid it owned goes with it.
         // A river's cells stay: its own rewrite, earlier in the command, has written them without the body.
-        const written = before === undefined ? 0 : out.write(w, clearBody(before, bodyFillWorld(fw, w, null)));
+        const gone = bodyFillWorld(fw, w, null);
+        const written = before === undefined ? 0 : out.write(w, clearBody(before, gone)) + out.write(w, bankWrites(bodyBank(oldSpec!.level, before, gone), new Map(), gone));
         const id = (now ?? was)!.entityId;
         this.owned.delete(`${w.key}\u0000${id}`);
         this.held.delete(`${w.key}\u0000${id}`);
         out.bodies.push({ entityId: id, status: 'seed_blocked', cells: 0, leaks: [], via: 'whole', written });
         continue;
       }
-      this.whole(w, bodyFillWorld(fw, w, spec), out, now!, spec, before);
+      this.whole(w, bodyFillWorld(fw, w, spec), out, now!, spec, before, undefined, oldSpec?.level ?? spec.level);
     }
     const rest = bodies.filter((b) => b.body.world === world && !touched.has(b.entityId));
     const followed = boxes.length === 0 ? null : this.follow(w, rest, boxes);

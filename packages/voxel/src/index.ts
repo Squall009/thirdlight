@@ -540,6 +540,7 @@ export { residentFlowCells, StreamFlow, type ResidentCells } from './stream-flow
 export { FILL_BREACH, FILL_OUTSIDE, fillOpen, fillPasses, fillRole, fillShape, fillShapeAt, fillStartRow, fillTopRow, fillValue, isLiquidOf, levelFill, liquidValue, walkFill, withinReach, type FillWalk, type FillWorld, type LevelFillResult, type LevelFillSpec, type LevelFillStatus } from './water/level-fill';
 export { bodyCells, bodyStart, clearBody, fillLeaks, followBody, FOLLOW_CUT_MARGIN_CELLS, LEAK_GROUP_CELLS, regenerateBody, type BodyFollow, type BodyRegenerate, type CellWrites, type FillLeak, type FollowWholeWhy } from './water/body';
 export { writeCells, type CellsWritten } from './water/write-cells';
+export { BANK_WET_HEIGHT_M, bankWetness, bankWrites, bodyBank, wetsAsBank, withWetness, type Bank } from './water/bank';
 export { boxMeet, fogBodySpec, fogCellBox, fogCellValue, fogChunks, fogChunkWrites, fogDensityAt, fogRegions, type FogBodySpec } from './fog/body';
 export { floodBox, floodFill, floodSpec, gasSmoothWrites, SMOOTH_READ_MARGIN_CELLS, surfaceWrites, type EachCovered, type ReadCell } from './edit-surface';
 export { PLANT_TILE_M, PLANT_TILE_MARGIN_M, PlantTileReader, plantTileDistance, plantTileKey, plantTileOf, plantTilesWithin, type PlantTileDraw, type PlantTileSink, type PlantTilesRead } from './plant-tiles';

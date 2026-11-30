@@ -93,7 +93,7 @@ function absorb(spec: LevelFillSpec, world: FillWorld, from: readonly (readonly 
 }
 
 /** Collects writes, each cell once, only where the value changes. */
-class Writes {
+export class Writes {
   private readonly t = new Triples();
   private v = new Uint32Array(256);
   add(world: FillWorld, x: number, y: number, z: number, value: number): void {
