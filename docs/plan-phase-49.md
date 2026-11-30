@@ -189,7 +189,7 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 |---|---|
 | 49a.0 | done 2026-11-30: three.js 0.187.0 is the newest. D855 fixed (free ids skip ids world cells hold; 98f1d304). Water id 5 recorded (`voxel-water`) on the bench and staging. Water cameras L29–L36 and E16 (bench-water.ts) and their baseline taken and read; D900 opened (black sky at the west edge). Check green. Results §9 |
 | 49a.1 | done 2026-11-30: W1 fluid block, W2 fluid node (zeros), W3/W3b sea and water table, W4 flow guides, W5 records shipped (water body, river kind and flow), W7 far format 4 (liquid channel) and the sea mask's bytes, stroke command v5 (water-table preview); specs and reference. Over HTTP: set, read back, refused, old records byte for byte, export. Results §9 |
-| 49a.2 | in progress: the liquid part's new layout (tops, sides only where it pours or steps, bottoms seen from below, per-vertex depth, shore and flow 0, runs, eye test; derived v38) and the sea's flood and column rule (`sea.ts`) built and tested (916f659d, f4ac1414); left: the backend's `sea.bin`, the readers' composition, `BENCH_SEA`, pictures, check. Results §9 |
+| 49a.2 | in progress: the liquid part's new layout (tops, sides only where it pours or steps, bottoms seen from below, per-vertex depth, shore, flow 0, runs, eye test; derived v38), the sea's flood and column rule and the backend's `sea.bin` built (916f659d, f4ac1414, b45a7f8d); left: readers composing the sea, a sea edit's rebuild, `BENCH_SEA`, pictures, check. §9 |
 | 49a.3 | not started |
 | 49a.4 | not started |
 | 49a.5 | not started |
@@ -421,6 +421,13 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
   every open cell, as before, would put walls in the town's, the dug bank's and the sea's cases. `liquid.test.ts` rewritten on the new layout (F7's proof
   unchanged and green; the streamer test compares faces, vertices and runs in real workers, the liquid-only reach
   now 3 cells); `voxel-chunk-view.test.ts`'s pool draws 35 then 30 quads.
+- **The backend's mask** (b45a7f8d): workspace `voxel-sea.ts` `writeWorldSeaMask` reads the sea's surface row through
+  the far build's reader (`FarWorldSource`: the world, its prop overlay, its placed structure grids), the box the world
+  grid's region files cover, the flood whole; the columns' openness kept in memory by world (never stored), so a
+  rebuild reads only the changed chunks' columns. `VoxelWorlds` writes it after a whole far build lands (the folder
+  is replaced) and after each far rebuild, at the cache's revision; removed when the world has no sea
+  (project-model `voxelWorldSea`). Test `voxel-sea.test.ts` (a world on disk): flooded from the region's edge, a basin
+  behind a ridge dry, a breach read over its two chunks alone equals a whole build byte for byte, no sea removes it.
 
 ## 10. Questions (at most five; each default stands if not answered)
 
