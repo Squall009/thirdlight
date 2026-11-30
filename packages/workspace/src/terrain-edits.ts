@@ -40,17 +40,15 @@ import {
   type TerrainTile,
 } from '@thirdlight/project-model';
 
-import { publishBlob, readSourceBlob, resolveStage, type ContentContext } from './content-store';
+import { readSourceBlob, resolveStage, type ContentContext } from './content-store';
 import { deltaOfBlob, terrainLayerReads } from './terrain-layer-reads';
 import { sha256HexNative } from './digest';
 import { contentCtx } from './service-content';
+import type { HeldBlob } from './held-blobs';
 import type { Core, ProjectSession } from './session';
 
 /** An edit's new tile blobs, held until the command is accepted. */
-export interface TerrainBlob {
-  readonly digest: string;
-  readonly bytes: Uint8Array;
-}
+export type TerrainBlob = HeldBlob;
 
 /** What a tile blob holds, read back (throws a short message when it is not a tile). */
 export function terrainTileOfBlob(bytes: Uint8Array): TerrainTile {
@@ -168,15 +166,6 @@ export function prepareTerrainEdit(core: Core, s: ProjectSession, scene: SceneDo
     prepared: { entityId: v.args.entityId, value, touched, added: plan.plan.added, changed: plan.plan.changed, ...(plan.plan.clamped !== undefined ? { clamped: plan.plan.clamped } : {}), ...(scattered.length > 0 ? { scatter: scattered } : {}) },
     blobs,
   };
-}
-
-/** Publish an accepted edit's tiles (just before its change is written). */
-export function publishTerrainBlobs(core: Core, s: ProjectSession, blobs: readonly TerrainBlob[]): CommandError | null {
-  for (const b of blobs) {
-    const put = publishBlob(core, contentCtx(s), { digest: b.digest, byteLength: b.bytes.byteLength, source: { kind: 'bytes', bytes: b.bytes } });
-    if (!put.ok) return put.error;
-  }
-  return null;
 }
 
 type Entity = { id: string; components: { terrain?: TerrainComponent } };

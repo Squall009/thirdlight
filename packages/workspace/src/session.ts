@@ -160,7 +160,7 @@ export interface ProjectSession {
   /** Resource and scene files the file check read for the next `importResources` (read once by the command). */
   preparedResources?: import('./resource-check').PreparedResourceFiles;
   /** The last command's terrain re-bake after a spline change (diagnostics and the perf tools read it). */
-  lastSplineRebake?: import('./spline-follows').SplineRebakeReport;
+  lastSplineRebake?: import('./terrain-spline-follows').SplineRebakeReport;
   /** The last command's spline meshes and pieces made (diagnostics and the perf tools read it). */
   lastSplineMade?: { splines: number; ms: number };
   /** The project with its linked prefab copies assembled (Play, export and the editor read it; `prefab-view.ts`). */

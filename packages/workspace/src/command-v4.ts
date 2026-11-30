@@ -28,7 +28,8 @@ import { envelopeRequestId, failRequest } from './request-envelope';
 import { scriptsNaming } from './script-names';
 import { prepareInstanceStroke, prepareModelCollider, publishStrokeBuffer, type StrokeBuffer } from './instance-strokes';
 import { followCopyPaint, prepareVertexPaint, publishPaintBlobs, verifyPaintBlobs } from './vertex-paint-host';
-import { prepareTerrainEdit, publishTerrainBlobs, verifyTerrainTiles, type TerrainBlob } from './terrain-edits';
+import { publishHeldBlobs, type HeldBlob } from './held-blobs';
+import { prepareTerrainEdit, verifyTerrainTiles } from './terrain-edits';
 import { verifySplineData, withSplineFollows } from './spline-follows';
 import { planStructurePropFollows } from './structure-prop-follows';
 import { assembledChange, prefabViewOf } from './prefab-view';
@@ -243,7 +244,7 @@ export function runCommandV4(core: Core, s: ProjectSession, sent: unknown, D: st
     paintBlobs.push(...prepared.blobs);
   }
   // A terrain edit: the tiles it reaches read and planned here; its new tiles are published once the command passed.
-  let terrainBlobs: TerrainBlob[] = [];
+  let terrainBlobs: HeldBlob[] = [];
   let terrainReport: { tiles: [number, number][]; added: [number, number][]; changed: number; clamped?: number; scatter?: [number, number][] } | null = null;
   if (op === 'editTerrain') {
     const prepared = args['kind'] === 'erode' ? prepareErodeEdit(core, s, carrier, commandState.content, args) : prepareTerrainEdit(core, s, carrier, commandState.content, args);
@@ -368,7 +369,7 @@ export function runCommandV4(core: Core, s: ProjectSession, sent: unknown, D: st
   }
   const unpublishedPaint = publishPaintBlobs(core, s, paintBlobs);
   if (unpublishedPaint !== null) return refuse(unpublishedPaint);
-  const unpublishedTiles = publishTerrainBlobs(core, s, terrainBlobs);
+  const unpublishedTiles = publishHeldBlobs(core, s, terrainBlobs);
   if (unpublishedTiles !== null) return refuse(unpublishedTiles);
   // The acknowledgement names the edited scene (the editor
   // files new entities under it); a scene-index change names none.

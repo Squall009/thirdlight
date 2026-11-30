@@ -27,7 +27,7 @@ import * as THREE from 'three';
 
 import { type ScatterCopyChange } from '@thirdlight/runtime';
 import { frameSliceMs } from '@thirdlight/shared';
-import { SCATTER_BLOB_DISTANCE, SCATTER_CHUNK_METERS_DEFAULT, INSTANCE_FLOATS, decodeChunkScatter, instanceDensityOf, resolveStreamingRings, scatterCellBytes, scatterCellOfBlob, squareDistance, storedScatterRules, type BlockChunk, type BlockLayerComponent, type BlockType, type ScatterCell, type ScatterRule, type StreamingRings, type StreamRing, type TerrainComponent } from '@thirdlight/project-model';
+import { SCATTER_BLOB_DISTANCE, SCATTER_CHUNK_METERS_DEFAULT, INSTANCE_FLOATS, decodeChunkScatter, instanceDensityOf, resolveStreamingRings, scatterCellBytes, scatterCellOfBlob, squareDistance, type BlockChunk, type BlockLayerComponent, type BlockType, type ScatterCell, type ScatterRule, type StreamingRings, type StreamRing, type TerrainComponent } from '@thirdlight/project-model';
 
 import type { MeshWorkerPort } from './worker-port';
 import { COVER_FADE_START } from './cover-placement';
@@ -40,6 +40,7 @@ import type { ImpostorStore } from './impostor';
 import type { CullView } from './view-cull';
 import type { LodTuning } from './lod-switch';
 import { STATIC_CASTER_KEY } from './shadow-casters';
+import { blockLayerScatter, replacedChunkScatter, terrainScatter, type ScatterSourceCells } from './stored-scatter-sources';
 import type { ModelInstance } from './visual';
 import type { WarmDraw } from './program-warmer';
 import { askingRing, eyeMoved, recheckMetres, type PageWorldStream, type StreamCell } from './world-stream';
@@ -226,37 +227,32 @@ export class StoredScatter {
 
   /** A block layer's scatter: its rules and every chunk's stored copies. */
   setBlockLayer(id: string, component: BlockLayerComponent, origin: readonly number[], chunks: Iterable<BlockChunk>): void {
-    const src = this.source(id, storedScatterRules(component.scatter), origin, 16 * component.cellSize[0]);
-    if (src === null) return;
-    this.ringOf(src, component.streaming);
-    const seen = new Set<string>();
-    for (const c of chunks) {
-      const key = `${c.cx},${c.cz}`;
-      seen.add(key);
-      this.setText(src, key, c.scatter ?? null);
-    }
-    for (const key of [...src.cells.keys()]) if (!seen.has(key)) this.setText(src, key, null);
+    this.setSourceCells(id, origin, blockLayerScatter(component, chunks), (src, key, text) => this.setText(src, key, text));
   }
 
   /** Some chunks of a block layer changed (an edit, the simulation): their stored copies. */
   replaceBlockChunks(id: string, chunks: readonly { cx: number; cz: number; chunk: BlockChunk | null }[]): void {
     const src = this.sources.get(id);
     if (src === undefined) return;
-    for (const c of chunks) this.setText(src, `${c.cx},${c.cz}`, c.chunk?.scatter ?? null);
+    for (const [key, text] of replacedChunkScatter(chunks)) this.setText(src, key, text);
   }
 
   /** A terrain's scatter: its rules and every tile's scatter blob. */
   setTerrain(id: string, component: TerrainComponent, origin: readonly number[]): void {
-    const src = this.source(id, storedScatterRules(component.scatter), origin, (component.tileSamples - 1) * component.spacing);
+    this.setSourceCells(id, origin, terrainScatter(component), (src, key, digest) => this.setDigest(src, key, digest));
+  }
+
+  /** A source's rules, ring and every cell (`set` takes a cell's text or digest; a cell no longer named is emptied). */
+  private setSourceCells(id: string, origin: readonly number[], given: ScatterSourceCells, set: (src: Source, key: string, ref: string | null) => void): void {
+    const src = this.source(id, given.rules, origin, given.cellSize);
     if (src === null) return;
-    this.ringOf(src, component.streaming);
+    this.ringOf(src, given.streaming);
     const seen = new Set<string>();
-    for (const t of component.tiles) {
-      const key = `${t.x},${t.z}`;
+    for (const [key, ref] of given.cells) {
       seen.add(key);
-      this.setDigest(src, key, t.scatter ?? null);
+      set(src, key, ref);
     }
-    for (const key of [...src.cells.keys()]) if (!seen.has(key)) this.setDigest(src, key, null);
+    for (const key of [...src.cells.keys()]) if (!seen.has(key)) set(src, key, null);
   }
 
   /**
