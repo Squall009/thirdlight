@@ -26,7 +26,9 @@
  *   or one that falls, and one step goes there: a surface comes level within a
  *   step, never to a slope of a step a cell. A liquid's flow rate sets how
  *   often it moves sideways: a rate of 1 every tick, 0.05 every twentieth
- *   (read off the tick count, never off time).
+ *   (read off the tick count, never off time). A cell that sleeps a step
+ *   under a neighbour wakes that neighbour (its low place may now lie past
+ *   it), so a surface a drain left as a staircase comes level.
  *
  * A liquid enters air, a gas (it takes the cell) and liquid of its own
  * material; ground, built cells, another liquid and a structure's cell stop
@@ -65,7 +67,7 @@ export const SETTLE_LOOKS_PER_TICK = 4 * SETTLE_CELLS_PER_TICK;
  * Cells a level search walks at most: how far (in cells of one surface) a step of fill finds the low place a surface
  * one step higher than its neighbours drains toward, so a surface comes level, not to a slope of a step a cell.
  */
-export const SETTLE_LEVEL_SEARCH_CELLS = 64;
+export const SETTLE_LEVEL_SEARCH_CELLS = 1024;
 
 /** Ticks a second of game time: the settle steps on the fixed simulation step at this rate. */
 export const SETTLE_TICK_HZ = 20;
@@ -380,14 +382,22 @@ export class FluidSettle {
     if (this.accepts(b, m, x, y - 1, z) && fillOf(b) < SHAPE_FULL) return Look.Move;
     let side = false;
     let step = false;
+    let higher = 0;
     for (const [dx, dz] of SIDES) {
       const nv = this.get(x + dx, y, z + dz);
       if (nv === FILL_OUTSIDE) return this.park(x + dx, y, z + dz);
       if (!this.accepts(nv, m, x + dx, y, z + dz)) continue;
-      if (fillOf(nv) <= f - 2) side = true;
-      else if (fillOf(nv) === f - 1) step = true;
+      const nf = fillOf(nv);
+      if (nf <= f - 2) side = true;
+      else if (nf === f - 1) step = true;
+      else if (nf === f + 1) higher++;
     }
-    if (!side && !(step && f > 1 && this.lowPlace(x, y, z, m, f) !== null)) return Look.Sleep;
+    if (!side && !(step && f > 1 && this.lowPlace(x, y, z, m, f) !== null) && !(higher > 0 && this.highPlace(x, y, z, m, f) !== null)) {
+      // At rest a step under its neighbours: they may now reach a low place through it (each wake goes a step up, so
+      // a staircase left by a drain comes level, and the waking ends).
+      if (higher > 0) for (const [dx, dz] of SIDES) if (fillOf(this.get(x + dx, y, z + dz)) === f + 1 && isLiquid(this.get(x + dx, y, z + dz))) this.wake(x + dx, y, z + dz);
+      return Look.Sleep;
+    }
     return this.sidewaysNow(m) ? Look.Move : Look.Wait;
   }
 
@@ -451,6 +461,18 @@ export class FluidSettle {
           f -= 1;
           this.stats.steps += 1;
           changed = true;
+        } else if (f < SHAPE_FULL - 1) {
+          // Or a step under its surface: one step from the high place the surface leads to.
+          const high = this.highPlace(x, y, z, m, f);
+          if (high !== null) {
+            const [hx, hy, hz] = high;
+            const hf = fillOf(this.get(hx, hy, hz));
+            this.put(hx, hy, hz, hf > 1 ? liquidValue(m, hf - 1) : 0);
+            this.wakeAround(hx, hy, hz);
+            f += 1;
+            this.stats.steps += 1;
+            changed = true;
+          }
         }
       }
     }
@@ -463,8 +485,8 @@ export class FluidSettle {
   /**
    * The low place a surface standing at `f` in cell (x, y, z) leads to (null: none within the search): from the
    * cell, side by side through cells of its row holding its liquid at `f` − 1 or more over a cell that takes no more,
-   * the first cell (in the walk's fixed order) that takes the liquid and holds `f` − 2 or less, or under which a cell
-   * takes more.
+   * the first cell (in the walk's fixed order) that takes the liquid and holds `f` − 2 or less, or `f` − 1 or less with
+   * a cell under it that takes more.
    */
   private lowPlace(x: number, y: number, z: number, m: number, f: number): [number, number, number] | null {
     const seen = new Set<number>([keyOf(x, y, z)]);
@@ -483,8 +505,36 @@ export class FluidSettle {
         const nf = fillOf(nv);
         const under = this.get(nx, y - 1, nz);
         const falls = this.accepts(under, m, nx, y - 1, nz) && fillOf(under) < SHAPE_FULL;
-        if (nf <= f - 2 || falls) return [nx, y, nz];
+        if (nf <= f - 2 || (falls && nf <= f - 1)) return [nx, y, nz];
         if (nf >= f - 1) queue.push(nx, nz);
+      }
+    }
+    return null;
+  }
+
+  /**
+   * The high place a surface standing at `f` in cell (x, y, z) is a step under (null: none within the search): from
+   * the cell, side by side through cells of its row holding its liquid at `f` or `f` + 1, the first cell (in the
+   * walk's fixed order) holding it at `f` + 2 or more. Both searches are needed: a drain leaves a staircase whose low
+   * end wakes last.
+   */
+  private highPlace(x: number, y: number, z: number, m: number, f: number): [number, number, number] | null {
+    const seen = new Set<number>([keyOf(x, y, z)]);
+    const queue: number[] = [x, z];
+    for (let q = 0; q < queue.length && seen.size <= SETTLE_LEVEL_SEARCH_CELLS; q += 2) {
+      const cx = queue[q]!;
+      const cz = queue[q + 1]!;
+      for (const [dx, dz] of SIDES) {
+        const nx = cx + dx;
+        const nz = cz + dz;
+        const k = keyOf(nx, y, nz);
+        if (seen.has(k)) continue;
+        seen.add(k);
+        const nv = this.get(nx, y, nz);
+        if (!isLiquid(nv) || (nv & MATERIAL_ID_MAX) !== m || this.world.stops?.(nx, y, nz) === true) continue;
+        const nf = valueShape(nv);
+        if (nf >= f + 2) return [nx, y, nz];
+        if (nf >= f) queue.push(nx, nz);
       }
     }
     return null;
