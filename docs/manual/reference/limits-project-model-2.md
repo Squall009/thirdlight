@@ -20,13 +20,6 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-interactor-defaults"></a>`INTERACTOR_DEFAULTS` | `{"margin":0.3,"strength":1,"recovery":1,"ruleBend":1}` |  |
 | <a id="limit-interactor-limits"></a>`INTERACTOR_LIMITS` | `{"radius":{"min":0.05,"max":50},"strength":{"min":0,"max":4},"recovery":{"min":0,"max":30},"ruleBend":{"min":0,"max":4}}` |  |
 
-<a id="limits-project-model--kits"></a>
-## `kits.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-kit-limits"></a>`KIT_LIMITS` | `{"descriptionChars":1024,"piecesPerSlot":8,"weightMax":1000}` |  |
-
 <a id="limits-project-model--light-layers"></a>
 ## `light-layers.ts`
 
@@ -58,6 +51,13 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | Constant | Value | What it is |
 |---|---|---|
 | <a id="limit-material-data-max"></a>`MATERIAL_DATA_MAX` | `64` | The largest data parameter, cells per side (engine limit): 64 × 64 RGBA8 is 16 KiB per object — enough for a per-cell overlay of a large board or map region, small enough to send whole on every change. |
+
+<a id="limits-project-model--material-layers"></a>
+## `material-layers.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-material-layer-max"></a>`MATERIAL_LAYER_MAX` | `255` | The most material layers a surface can index (one byte per index). |
 
 <a id="limits-project-model--material-profiles"></a>
 ## `material-profiles.ts`
@@ -290,6 +290,13 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-spline-water-foam-default"></a>`SPLINE_WATER_FOAM_DEFAULT` | `1.5` |  |
 | <a id="limit-spline-width-default"></a>`SPLINE_WIDTH_DEFAULT` | `4` | A point without a width of its own, and a spline without `width`, is this wide (m): a lane and its verges. |
 
+<a id="limits-project-model--streaming-limits"></a>
+## `streaming-limits.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-streaming-radius-limits"></a>`STREAMING_RADIUS_LIMITS` | `{"min":1,"max":100000}` | A ring's radius (metres). |
+
 <a id="limits-project-model--surface-rules"></a>
 ## `surface-rules.ts`
 
@@ -337,13 +344,6 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 |---|---|---|
 | <a id="limit-terrain-stamp-falloff-default"></a>`TERRAIN_STAMP_FALLOFF_DEFAULT` | `0.15` | The stamp's edge fade when absent. |
 | <a id="limit-terrain-stamp-size-limits"></a>`TERRAIN_STAMP_SIZE_LIMITS` | `{"min":0.5,"max":100000}` | Metres a stamp's side may span. |
-
-<a id="limits-project-model--terrain-sizes"></a>
-## `terrain-sizes.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-terrain-layer-max"></a>`TERRAIN_LAYER_MAX` | `255` | The most material layers a terrain can index (one byte per index). |
 
 <a id="limits-project-model--terrain"></a>
 ## `terrain.ts`

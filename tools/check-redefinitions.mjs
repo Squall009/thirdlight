@@ -227,6 +227,8 @@ export const OWNED_FAMILIES = Object.freeze([
   { family: 'resident-bytes', owner: 'packages/shared/src/resident-bytes.ts', names: ['ResidentBytes', 'MEMORY_BUDGET_IDS'] },
   // A region of a texture three owns written from the CPU, a texture grown by copy, and a new texture's version: the private three hooks they take live in this module alone.
   { family: 'region-texture', owner: 'packages/three-adapter/src/region-texture.ts', names: ['uploadTextureRegion', 'copyTextureInto', 'freshTexture'] },
+  // Fast 64-bit text hashes for cache keys and layout digests (not SHA-256's job).
+  { family: 'text-hash', owner: 'packages/shared/src/text-hash.ts', names: ['textDigest', 'hashText64'] },
   // Level of detail by screen size with hysteresis, for the CPU and shaders (voxel rings keep their own rings).
   { family: 'lod-level', owner: 'packages/shared/src/lod-level.ts', names: ['lodLevelOf', 'lodLevelStep', 'lodSwitchMargin', 'copyLevel'] },
   // The module ids; the runtime's and the exporter's named ids alias these (a string literal id is not caught by name).
@@ -241,17 +243,16 @@ export const OWNED_FAMILIES = Object.freeze([
  * The areas the voxel world retires (block layers, terrain, the architecture
  * generator's meshes and colliders with the room drawing that lays them out on
  * a block layer, and their specs): their files keep their copies until they
- * are deleted, so their entries are marked rather than moved. Scatter, paint,
- * trim sheets, kits and room culling are kept by the voxel world, so they are
- * not marked.
+ * are deleted, so their entries are marked rather than moved. The files
+ * themselves are listed in tools/retiring-files.json. Scatter, paint, trim
+ * sheets, voxel kits, spline meshes and the gameplay building blocks
+ * (`blocks.ts`: movers, triggers, switches) are kept, so they are not marked.
  */
 export const RETIRED_AREAS = Object.freeze([
-  /(^|\/)blocks?[-.]/,
   /(^|\/)block-/,
   /(^|\/)terrain[-.]/,
   /(^|\/)architecture[-.]/,
   /(^|\/)arch-/,
-  /(^|\/)spline-mesh\./,
   /(^|\/)room-(?:draw|tool|walls)\./,
   /(^|\/)rooms-drawing\./,
 ]);

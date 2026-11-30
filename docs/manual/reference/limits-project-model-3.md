@@ -78,6 +78,7 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 
 | Constant | Value | What it is |
 |---|---|---|
+| <a id="limit-kit-limits"></a>`KIT_LIMITS` | `{"descriptionChars":1024,"piecesPerSlot":8,"weightMax":1000}` | A kit's limits: its description's length, the weighted pieces a slot holds (as many as a block type has looks) and a piece's weight range (a block look's), which a voxel kit's slot meshes share. |
 | <a id="limit-voxel-kit-limits"></a>`VOXEL_KIT_LIMITS` | `{"gameDataDepth":32,"materialIdMax":4095,"weightMax":1000,"jitterMax":4,"sheetSizeMin":16,"sheetSizeMax":16384}` |  |
 
 <a id="limits-project-model--voxel-materials"></a>
@@ -125,4 +126,3 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-streaming-budget-default-mb"></a>`STREAMING_BUDGET_DEFAULT_MB` | `768` | The memory streamed world cells may take on the page (MiB): decoded terrain tiles and their texture layers, block chunks' meshes. The default holds the render rings of an 8 km landscape of 512 m tiles and a 1 km block area many times over beside the texture budget on a laptop sharing 8–16 GiB with its integrated GPU; a ring that holds more is reported. |
 | <a id="limit-streaming-budget-max-mb"></a>`STREAMING_BUDGET_MAX_MB` | `65536` |  |
 | <a id="limit-streaming-budget-min-mb"></a>`STREAMING_BUDGET_MIN_MB` | `1` |  |
-| <a id="limit-streaming-radius-limits"></a>`STREAMING_RADIUS_LIMITS` | `{"min":1,"max":100000}` | A ring's radius and a hysteresis (metres). |
