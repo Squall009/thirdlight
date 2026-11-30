@@ -37,7 +37,8 @@ import {
 } from './descriptors';
 import { REMOVED_COMPONENTS } from './removed-game-data';
 import { COMPONENT_ENTITY_REFS } from './prefab-entity-refs';
-import { RETIRED_CONTENT_KEYS } from './retired-formats';
+import { RETIRED_CONTENT_KEYS, RETIRED_SETTINGS } from './retired-formats';
+import { M2_SETTINGS_KEYS } from './content-settings';
 
 /** Block layers', heightfield terrain's and generated architecture's components went with their descriptors (a project's are kept as JSON values, H1). */
 const UNDESCRIBED = ['blockLayer', 'blockFootprint', 'terrain', 'architecture'];
@@ -386,6 +387,8 @@ function probeList(ctx: Ctx, root: J, ptr: string, d: ListFieldDescriptor, dpath
 }
 
 const allKeys = (d: ObjectFieldDescriptor): Set<string> => new Set(d.fields.map((f) => f.key));
+/** Settings a project may keep that nothing reads: validated as before, never offered, so not described. */
+const RETIRED_SETTING_KEYS: ReadonlySet<string> = new Set(M2_SETTINGS_KEYS.filter((s) => s.retired === true).map((s) => s.key));
 
 function probeObject(ctx: Ctx, root: J, ptr: string, d: ObjectFieldDescriptor, dpath: string, parent: { obj: Obj; fields: readonly FieldDescriptor[] } | undefined): void {
   visited.add(d);
@@ -397,7 +400,7 @@ function probeObject(ctx: Ctx, root: J, ptr: string, d: ObjectFieldDescriptor, d
   const tokens = new Set(probeErrs.flatMap((e) => `${e.expected ?? ''} ${e.message}`.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? []));
   const described = allKeys(d);
   for (const t of tokens) {
-    if (described.has(t) || t === 'zz_probe') continue;
+    if (described.has(t) || t === 'zz_probe' || (ptr === '/settings' && RETIRED_SETTING_KEYS.has(t))) continue;
     const errs = ctx.validate(setAt(root, `${ptr}/${t}`, { zz: 1 })).filter((e) => e.path === `${ptr}/${t}` || e.path.startsWith(`${ptr}/${t}/`));
     // refused as unknown, or its key itself judged (key syntax), not its value
     if (!errs.some((e) => isUnknownKey(e) || e.found === t)) fail(`${ctx.label} ${ptr}: the validator knows "${t}" but it has no descriptor`);
@@ -928,7 +931,7 @@ function runAllProbes(): void {
   EFFECT_BASES.forEach((b, i) => probe(`effects[${i}]`, (v) => errorsOf((e) => validateEffects(v, '', e)), b, '', block('effects'), 'effects:'));
   ANIMATOR_BASES.forEach((b, i) => probe(`animators[${i}]`, (v) => errorsOf((e) => validateAnimators(v, '', e)), b, '', block('animators'), 'animators:'));
   probe('tags', (v) => errorsOf((e) => validateTagRegistry(v, '', e)), [{ bit: 3, name: 'walker' }], '', block('tags'), 'tags:');
-  probe('settings', contentErrors, contentDoc({ settings: { gravity_y: -19.62, run_speed: 4, jump_velocity: 7, max_fall_speed: -30, max_slope_climb_deg: 45, min_slope_slide_deg: 30, fixed_step_hz: 240, audio_voices: 12, music_fade_s: 2, animation_crossfade_s: 0.3, render_backend: 1, sim_thread: 2, debug_console: 1, random_seed: 7, depth_buffer: 2, audio_spatial: 2, instance_chunk_m: 16, texture_budget_mb: 256, camera_fov_deg: 50, camera_near_m: 0.3, camera_far_m: 400, import_extract_textures: 1, block_chunk_storage: 1, stats_overlay: 2, frame_rate_cap: 30, lod_bias: 1.5, lod_hysteresis: 0.2, ambient_occlusion: 2, render_scale: 0.75, dynamic_resolution: 1, occlusion_culling: 0, streaming_budget_mb: 512, architecture_ship_meshes: 1, voxel_piece_seed: 1234567, see_through: 1, see_through_radius: 0.3, see_through_softness: 0.5, see_through_max_fade: 0.6, see_through_depth_margin_m: 0.5, see_through_fade_s: 0.4, see_through_padding_m: 0.6 } }), '/settings', block('settings'), 'settings:');
+  probe('settings', contentErrors, contentDoc({ settings: { gravity_y: -19.62, run_speed: 4, jump_velocity: 7, max_fall_speed: -30, max_slope_climb_deg: 45, min_slope_slide_deg: 30, fixed_step_hz: 240, audio_voices: 12, music_fade_s: 2, animation_crossfade_s: 0.3, render_backend: 1, sim_thread: 2, debug_console: 1, random_seed: 7, depth_buffer: 2, audio_spatial: 2, instance_chunk_m: 16, texture_budget_mb: 256, camera_fov_deg: 50, camera_near_m: 0.3, camera_far_m: 400, import_extract_textures: 1, stats_overlay: 2, frame_rate_cap: 30, lod_bias: 1.5, lod_hysteresis: 0.2, ambient_occlusion: 2, render_scale: 0.75, dynamic_resolution: 1, occlusion_culling: 0, voxel_piece_seed: 1234567, see_through: 1, see_through_radius: 0.3, see_through_softness: 0.5, see_through_max_fade: 0.6, see_through_depth_margin_m: 0.5, see_through_fade_s: 0.4, see_through_padding_m: 0.6 } }), '/settings', block('settings'), 'settings:');
   probe('scenes', contentErrors, contentDoc(), '/scenes', block('scenes'), 'scenes:');
   probe('startScenes', contentErrors, contentDoc(), '/startScenes', block('startScenes'), 'startScenes:');
   const anims = { ...MODEL_ASSET, assetId: 'anims-0001', displayName: 'Anims', vertexColors: 'tint', materials: { '*': 'mat-a' }, extractTextures: true, textures: { '0': 'tex-albedo' }, clipsFor: MODEL_ASSET['assetId'], labels: ['level-3', 'voice'], address: 'anims/walk', occluder: 'occ' };
@@ -1158,6 +1161,18 @@ describe('descriptor registry', () => {
       const errs = errorsOf((e) => validatePrefabDefinitions([def], '', e, 4)).filter((e) => e.path.startsWith(`/0/entities/0/components/${c.name}`) && /forbidden|unknown/.test(e.code));
       expect(errs.length === 0, `${c.name} on a prefab entity`).toBe(c.prefab);
     }
+  });
+
+  it('a retired setting is kept and validates but is not offered: no settings descriptor field (Project Settings, the reference) names it', () => {
+    const retired = M2_SETTINGS_KEYS.filter((s) => s.retired === true).map((s) => s.key);
+    // The two of format entry H1, and generated architecture's, which nothing reads either.
+    expect(retired).toEqual(expect.arrayContaining([...RETIRED_SETTINGS, 'architecture_ship_meshes']));
+    const fields = (block('settings') as ObjectFieldDescriptor).fields.map((f) => f.key);
+    for (const k of retired) expect(fields, k).not.toContain(k);
+    expect(fields.length).toBe(M2_SETTINGS_KEYS.length - retired.length);
+    // A project holding them still validates.
+    const held = contentErrors(contentDoc({ settings: { block_chunk_storage: 1, streaming_budget_mb: 512, architecture_ship_meshes: 1 } }));
+    expect(held).toEqual([]);
   });
 
   it('defaults, add values and presets fit their descriptors and validate', () => {

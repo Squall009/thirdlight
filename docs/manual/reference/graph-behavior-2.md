@@ -936,8 +936,8 @@ Fields:
 - Settings render scale (`api.settings.render_scale`): The share of the screen's resolution Play and the export draw at (0.5–1; absent: 1).
 - Settings dynamic resolution (`api.settings.dynamic_resolution`): Whether the render scale drops while the GPU runs over budget (0 off, 1 on; absent: off).
 - Settings occlusion culling (`api.settings.occlusion_culling`): Whether what solid objects hide is left out of the view (0 off, 1 auto: none for now, 2 on; absent: auto).
-- Settings streaming budget mb (`api.settings.streaming_budget_mb`): The memory streamed terrain tiles and block chunks may take in Play and the export, MiB (absent: `STREAMING_BUDGET_DEFAULT_MB`).
-- Settings architecture ship meshes (`api.settings.architecture_ship_meshes`): Exports ship generated architecture's meshes too (0 no, 1 yes; absent: no, generated at load).
+- Settings streaming budget mb (`api.settings.streaming_budget_mb`): Retired with world streaming: the value a project kept, read by nothing in the engine.
+- Settings architecture ship meshes (`api.settings.architecture_ship_meshes`): Retired with generated architecture: the value a project kept, read by nothing in the engine.
 - Settings voxel piece seed (`api.settings.voxel_piece_seed`): The voxel world's piece seed: which of a kit slot's meshes each piece draws (`VOXEL_PIECE_SEED_KEY`; absent: 0).
 - Settings see through (`api.settings.see_through`): See-through round the camera's target or the subjects a script names (0 off, 1 on; absent: off). The keys are `SEE_THROUGH_SETTING_KEYS` (see-through.ts, with their defaults and limits).
 - Settings see through radius (`api.settings.see_through_radius`): The see-through circle's radius, a share of the view's height (absent: `SEE_THROUGH_DEFAULTS.radius`).
@@ -1124,7 +1124,7 @@ Outputs:
 <a id="node-behavior--api-settings-streaming-budget-mb"></a>
 ### Settings streaming budget mb (`api.settings.streaming_budget_mb`)
 
-The memory streamed terrain tiles and block chunks may take in Play and the export, MiB (absent: `STREAMING_BUDGET_DEFAULT_MB`).
+Retired with world streaming: the value a project kept, read by nothing in the engine.
 
 Outputs:
 
@@ -1134,7 +1134,7 @@ Outputs:
 <a id="node-behavior--api-settings-architecture-ship-meshes"></a>
 ### Settings architecture ship meshes (`api.settings.architecture_ship_meshes`)
 
-Exports ship generated architecture's meshes too (0 no, 1 yes; absent: no, generated at load).
+Retired with generated architecture: the value a project kept, read by nothing in the engine.
 
 Outputs:
 

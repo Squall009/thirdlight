@@ -446,9 +446,9 @@ export interface GameplaySettings {
   dynamic_resolution?: number;
   /** Whether what solid objects hide is left out of the view (0 off, 1 auto: none for now, 2 on; absent: auto). */
   occlusion_culling?: number;
-  /** The memory streamed terrain tiles and block chunks may take in Play and the export, MiB (absent: `STREAMING_BUDGET_DEFAULT_MB`). */
+  /** Retired with world streaming: the value a project kept, read by nothing in the engine. */
   streaming_budget_mb?: number;
-  /** Exports ship generated architecture's meshes too (0 no, 1 yes; absent: no, generated at load). */
+  /** Retired with generated architecture: the value a project kept, read by nothing in the engine. */
   architecture_ship_meshes?: number;
   /** The voxel world's piece seed: which of a kit slot's meshes each piece draws (`VOXEL_PIECE_SEED_KEY`; absent: 0). */
   voxel_piece_seed?: number;

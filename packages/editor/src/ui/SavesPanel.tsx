@@ -33,8 +33,9 @@ function PlaySave({ onClear, note }: { onClear: (() => void) | null | undefined;
   );
 }
 
+// Not offered: block cells (`grid`) went with block layers; a saves setup that names it keeps it, and the box
+// only adds or removes the section it shows.
 const SECTIONS: readonly { id: SaveSection; label: string; hint: string }[] = [
-  { id: 'grid', label: 'Block cells', hint: 'the block-layer cells scripts changed (ctx.grid)' },
   { id: 'materials', label: 'Material values', hint: 'material parameters scripts set (ctx.materials)' },
   { id: 'spawned', label: 'Spawned objects', hint: 'prefab copies scripts spawned (placement; their scripts start fresh)' },
   { id: 'storage', label: 'Script storage', hint: 'the values scripts keep with ctx.save' },

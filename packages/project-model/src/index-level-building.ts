@@ -150,7 +150,7 @@ export {
 } from './scatter';
 export { COVER_POINT_FLOATS, COVER_POINT_STEPS, bakeCoverPoints, coverPointAt, coverPointCopy, coverPointNormal, coverPointsBelow, type CoverPoint, type CoverPointSet } from './cover-points';
 export { MESH_COVER_CHUNK_METRES, meshCoverChunkRect, meshCoverChunks, meshScatterSurface, validateMeshCoverRules } from './mesh-scatter';
-export { architectureShipsMeshesOf, blockChunkStorageOf, maxSlopeClimbOf } from './content-settings';
+export { blockChunkStorageOf, maxSlopeClimbOf } from './content-settings';
 // Generated architecture: parameters in the scene, geometry made at load (sweeps, repeats and fills on a trim sheet).
 // Buildings whose interiors are scenes of their own: the interior made there, the doors' links.
 // Architecture styles (graphs of the generator's operators) and presets (a style plus values, deriving from presets).

@@ -70,6 +70,12 @@ export interface SettingsKeySpec {
   optional?: boolean;
   /** The editor's increment (absent: 0.1, or 1 for whole numbers). */
   step?: number;
+  /**
+   * Read by nothing (a retired system's setting): a project that set it keeps
+   * it and it validates as before, but neither Project Settings nor the
+   * reference offers it.
+   */
+  retired?: true;
   /** Display text and Inspector group. */
   label?: string;
   tooltip?: string;
@@ -161,12 +167,10 @@ export const M2_SETTINGS_KEYS: readonly SettingsKeySpec[] = [
   // lists what is left (Godot extracts on import; Unity reimports when an
   // importer default changes).
   { key: 'import_extract_textures', type: 'number', default: 0, values: [0, 1], valueLabels: ['New models', 'Every model (older imports too)'], integer: true, unit: '', optional: true, group: 'Import', label: 'Extract model textures', tooltip: 'Which models have the images inside their files taken out into compressed (KTX2) texture assets they share: new imports only, or every model — older imports are then extracted where their GLB file is, and Problems lists any model still holding images.' },
-  // How the editor stores a project's block-layer cells (block-chunk-binary.ts): 0, one JSON text file per
-  // chunk — what every project had before, so an existing project keeps its files until it opts in; 1, one
-  // compressed binary file per chunk (smaller and faster to read, but a git diff shows only that it changed).
-  // Block layers are a retired format: a project that has the setting keeps it as stored, the store keeps each
-  // scene's chunk files in the form they are in, and no command sets it (new projects are made without it).
-  { key: 'block_chunk_storage', type: 'number', default: 0, values: [0, 1], valueLabels: ['JSON text', 'Binary'], integer: true, unit: '', optional: true, group: 'Project files', label: 'Block chunk files', tooltip: 'Block-layer cells as JSON text (a diff shows each column) or compressed binary (smaller, faster). A change rewrites every chunk file; both open.' },
+  // How block-layer cells were stored (0 JSON text, 1 compressed binary chunk files). Block layers are a retired
+  // format (retired-formats.ts RETIRED_SETTINGS): a project that has the setting keeps it as stored, the store
+  // keeps each scene's chunk files in the form they are in, and no command sets it.
+  { key: 'block_chunk_storage', type: 'number', default: 0, values: [0, 1], valueLabels: ['JSON text', 'Binary'], integer: true, unit: '', optional: true, retired: true, group: 'Project files', label: 'Block chunk files', tooltip: 'Retired with block layers: kept in the project, read by nothing.' },
   // The built-in stats overlay (game-host stats-overlay.ts): engine UI a game
   // opts into, so 0 (none, and no key) is the default; 1 shows it from the
   // start, 2 keeps it hidden until F3, in Play and the export alike.
@@ -190,11 +194,10 @@ export const M2_SETTINGS_KEYS: readonly SettingsKeySpec[] = [
   { key: 'occlusion_culling', type: 'number', default: occlusionCullingSettingValue(OCCLUSION_CULLING_DEFAULT), values: [...OCCLUSION_CULLING_SETTING_VALUES], valueLabels: ['Off', 'Auto', 'On'], integer: true, unit: '', optional: true, group: RENDERING_SETTINGS_GROUP, label: 'Occlusion culling', tooltip: 'Leaves out of the view what walls, hills and other solid objects hide (the picture stays the same). On: a depth pyramid on WebGPU; WebGL 2 culls nothing. Auto (unset): on only where a voxel far field draws; elsewhere turn it on where you measure a gain. Shadows always draw everything. A quality level may set its own; ?occlusion=off|hiz pins a path.' },
   // Retired with world streaming (retired-formats.ts RETIRED_SETTINGS): still a known key so a project that set it
   // opens and saves it back, but nothing reads it.
-  { key: 'streaming_budget_mb', type: 'number', default: 768, min: 1, max: 65_536, integer: true, unit: 'MiB', optional: true, group: RENDERING_SETTINGS_GROUP, label: 'Streaming budget', tooltip: 'Retired with world streaming (heightfield terrain and block layers): kept in the project, read by nothing.' },
-  // Generated architecture in an export (architecture.ts): 0, the parameters ship and the game generates the
-  // meshes at load (small downloads; what any project gets unless it asks); 1, the export also ships the meshes
-  // the same generator made, for a game that would rather download than generate.
-  { key: 'architecture_ship_meshes', type: 'number', default: 0, values: [0, 1], valueLabels: ['Generate at load', 'Ship generated meshes'], integer: true, unit: '', optional: true, group: 'Engine', label: 'Generated architecture', tooltip: 'Exports ship generated architecture as its parameters and the game generates the meshes when a scene loads (small, fast on a worker), or also ship the meshes the same generator made (larger download, nothing to generate).' },
+  { key: 'streaming_budget_mb', type: 'number', default: 768, min: 1, max: 65_536, integer: true, unit: 'MiB', optional: true, retired: true, group: RENDERING_SETTINGS_GROUP, label: 'Streaming budget', tooltip: 'Retired with world streaming (heightfield terrain and block layers): kept in the project, read by nothing.' },
+  // Retired with generated architecture, which it shipped as meshes or parameters: still a known key so a project
+  // that set it opens and saves it back, and setSettings still takes it, but nothing reads it.
+  { key: 'architecture_ship_meshes', type: 'number', default: 0, values: [0, 1], valueLabels: ['Generate at load', 'Ship generated meshes'], integer: true, unit: '', optional: true, retired: true, group: 'Engine', label: 'Generated architecture', tooltip: 'Retired with generated architecture: kept in the project, read by nothing.' },
   // The voxel world's piece seed (voxel piece-table.ts): which of a kit slot's meshes each detail piece draws, and its
   // jitter, hash it with the piece's world position, so every scene of a project draws the same on every load; 0
   // (unset) is a seed like any other, so no project changes look when it is added.
@@ -260,11 +263,6 @@ export function extractTexturesEverywhere(settings: unknown): boolean {
 /** How the editor writes block chunk files (`block_chunk_storage`; absent or 0: JSON text, 1: binary). */
 export function blockChunkStorageOf(settings: unknown): 'json' | 'binary' {
   return typeof settings === 'object' && settings !== null && (settings as Record<string, unknown>)['block_chunk_storage'] === 1 ? 'binary' : 'json';
-}
-
-/** Whether an export ships generated architecture's meshes beside its parameters (`architecture_ship_meshes` 1). */
-export function architectureShipsMeshesOf(settings: unknown): boolean {
-  return typeof settings === 'object' && settings !== null && (settings as Record<string, unknown>)['architecture_ship_meshes'] === 1;
 }
 
 /** The project's instance-set chunk size (m) when it sets `instance_chunk_m`, else undefined (the engine default, 32 m). */

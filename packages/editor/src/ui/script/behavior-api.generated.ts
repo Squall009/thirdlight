@@ -3986,14 +3986,14 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "property",
       "detail": "number | undefined",
       "optional": true,
-      "doc": "The memory streamed terrain tiles and block chunks may take in Play and the export, MiB (absent: `STREAMING_BUDGET_DEFAULT_MB`)."
+      "doc": "Retired with world streaming: the value a project kept, read by nothing in the engine."
     },
     {
       "name": "architecture_ship_meshes",
       "kind": "property",
       "detail": "number | undefined",
       "optional": true,
-      "doc": "Exports ship generated architecture's meshes too (0 no, 1 yes; absent: no, generated at load)."
+      "doc": "Retired with generated architecture: the value a project kept, read by nothing in the engine."
     },
     {
       "name": "voxel_piece_seed",
