@@ -1,30 +1,8 @@
-# Script API types (from `BehaviorSignals`)
+# Script API types (from `BehaviorMessages`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
-
-<a id="script-type-behavior-signals"></a>
-## `BehaviorSignals`
-
-```ts
-/** `ctx.signals`. */
-export interface BehaviorSignals {
-  /**
-   * Send a named signal; switches, doors and scripts see it in the next step.
-   * @graphNode Emit signal
-   * @graphLabel name signal
-   */
-  emit(name: string): void;
-  /**
-   * Emitted in the previous step (by a switch, a trigger or a script).
-   * @graphPure
-   * @graphNode Signal received
-   * @graphLabel name signal
-   */
-  on(name: string): boolean;
-}
-```
 
 <a id="script-type-behavior-messages"></a>
 ## `BehaviorMessages`
@@ -529,56 +507,6 @@ export interface BehaviorDebug {
 }
 ```
 
-<a id="script-type-behavior-scatter"></a>
-## `BehaviorScatter`
-
-```ts
-/**
- * Rule scatter's stored copies — trees, rocks, anything the terrains' and
- * block layers' scatter rules placed — found by place and named by address
- * (a copy's object, rule and cell: `"<object>#scatter:<rule>:<ix>,<iz>"`,
- * the same through every bake that keeps it). A hidden copy is not drawn and
- * does not collide until shown again; a removed one is gone for the run. A
- * new run brings every copy back; a save keeps what `changed()` lists and
- * puts it back with `hide` and `remove`.
- */
-export interface BehaviorScatter {
-  /**
-   * The copies standing within `radius` metres of a world position (measured across the ground, x and z), nearest first: of one rule or object only, hidden ones too (`hidden: true`), at most `limit` (default 64, at most 1,024).
-   * @graphPure
-   * @graphNode Scatter copies near
-   * @graphDefault radius 10
-   */
-  near(position: readonly [number, number, number], radius: number, options?: { rule?: string; source?: string; hidden?: boolean; limit?: number }): readonly ScatterCopyInfo[];
-  /**
-   * The copy at an address (hidden ones too), or null when there is none or it was removed.
-   * @graphPure
-   * @graphNode Scatter copy
-   */
-  get(address: string): ScatterCopyInfo | null;
-  /**
-   * Hide a copy: it is not drawn and does not collide until shown again. False when there is no such copy or it is hidden already.
-   * @graphNode Hide scatter copy
-   */
-  hide(address: string): boolean;
-  /**
-   * Show a hidden copy again. False when it is not hidden.
-   * @graphNode Show scatter copy
-   */
-  show(address: string): boolean;
-  /**
-   * Remove a copy for the rest of the run (not drawn, no collider). False when there is no such copy (or it is gone already).
-   * @graphNode Remove scatter copy
-   */
-  remove(address: string): boolean;
-  /**
-   * The copies scripts hid or removed this run (for a save: put them back with `hide` and `remove`).
-   * @graphNode skip saves store it as data
-   */
-  changed(): readonly { readonly address: string; readonly state: 'hidden' | 'removed' }[];
-}
-```
-
 <a id="script-type-behavior-splines"></a>
 ## `BehaviorSplines`
 
@@ -606,30 +534,6 @@ export interface BehaviorSplines {
    * @graphNode Nearest on spline
    */
   nearest(entityId: string, position: readonly [number, number, number], options?: { level?: boolean }): SplineNearestInfo | null;
-}
-```
-
-<a id="script-type-behavior-surface"></a>
-## `BehaviorSurface`
-
-```ts
-/**
- * The ground of the loaded scenes' terrains (the highest ground at or below
- * the point).
- */
-export interface BehaviorSurface {
-  /**
-   * The ground at or below a world position, or null where no loaded terrain tile has ground (a hole, off the level).
-   * @graphPure
-   * @graphNode Surface at
-   */
-  at(position: readonly [number, number, number]): SurfaceInfo | null;
-  /**
-   * The highest ground at world x, z, or null where there is none.
-   * @graphPure
-   * @graphNode Top surface
-   */
-  top(x: number, z: number): SurfaceInfo | null;
 }
 ```
 
@@ -1129,5 +1033,110 @@ export interface BehaviorUi {
    * @graphNode UI event
    */
   event(name: string): BehaviorUiEvent | null;
+}
+```
+
+<a id="script-type-behavior-stats"></a>
+## `BehaviorStats`
+
+```ts
+/**
+ * `ctx.stats` (and `$flow.stats` in UI documents): how the game runs on this
+ * device, measured by the page over its last stats window. Presentation, not
+ * simulation state: not in the digest or a save; a replay on another device
+ * reads that device's. All zero until the first window ends.
+ */
+export interface BehaviorStats {
+  /** Frames drawn per second over the window. */
+  readonly fps: number;
+  /** The time from one frame to the next (ms). */
+  readonly frameMs: BehaviorStatsTime;
+  /** The page thread's work per frame (ms): the simulation's steps when it runs on the page, the frame's host work and the draw calls' submission. */
+  readonly cpuMs: BehaviorStatsTime;
+  /** The GPU's time per frame (ms) from timestamp queries; null where the browser or GPU has none (not measured). */
+  readonly gpuMs: BehaviorStatsTime | null;
+  /** Draw calls of the last frame. */
+  readonly drawCalls: number;
+  /** Triangles of the last frame. */
+  readonly triangles: number;
+  /** Texture bytes resident on the GPU (streamed and fixed, images inside models included). */
+  readonly textureBytes: number;
+  /** The texture budget (bytes; the setting texture_budget_mb). */
+  readonly textureBudgetBytes: number;
+  /** Geometry bytes of the loaded models. */
+  readonly geometryBytes: number;
+  /** Objects in the simulation. */
+  readonly entities: number;
+  /** The quality level drawn: its id ("low", "medium", "high", or one of the project's own levels). */
+  readonly quality: string;
+  /** The frame-rate cap the page draws under (30, 60 or 120 fps), or null for none (the display's rate). */
+  readonly frameRateCap: number | null;
+  /** Occlusion culling in the last frame (the project's occlusion_culling setting, its quality level's). */
+  readonly occlusion: BehaviorStatsOcclusion;
+  /** The lighting drawn: its tier, live or saved, settled (reported again as soon as it changes). */
+  readonly lighting: BehaviorStatsLighting;
+  /** The window the times are measured over (ms). */
+  readonly windowMs: number;
+}
+```
+
+<a id="script-type-behavior-display"></a>
+## `BehaviorDisplay`
+
+```ts
+/**
+ * `ctx.display`: the frame-rate cap — the most frames per second the page
+ * draws, so a game that needs no more than 30 or 60 does not drain a phone's
+ * battery at the display's 120 Hz. Game time is unaffected (the simulation
+ * keeps its fixed step). Presentation, not simulation state: not in the
+ * digest or a save; a game keeps a player's choice in its settings document
+ * (a settings field bound to `frameRateCap`). Starts at the project's
+ * `frame_rate_cap` setting.
+ */
+export interface BehaviorDisplay {
+  /**
+   * The cap in frames per second (30, 60 or 120), or null for none (the display's rate).
+   * @graphNode Frame-rate cap
+   */
+  readonly frameRateCap: number | null;
+  /**
+   * Cap the frame rate at 30, 60 or 120 fps, or null (or 0) for none (the display's rate); false for any other value (nothing changes).
+   * @graphNode Set frame-rate cap
+   */
+  setFrameRateCap(fps: number | null): boolean;
+}
+```
+
+<a id="script-type-behavior-lighting"></a>
+## `BehaviorLighting`
+
+```ts
+/**
+ * `ctx.lighting`: the lighting the page draws on this device — the quality
+ * level's lighting tier and whether the light has settled after a load or a
+ * change (a lamp switched, a block dug, time of day). Presentation, as
+ * `ctx.stats`: measured by the page, not in the digest or a save.
+ */
+export interface BehaviorLighting {
+  /**
+   * The lighting tier: 'low' (saved light only, always on WebGL 2), 'medium' or 'high' (live).
+   * @graphNode Lighting tier
+   */
+  readonly tier: 'low' | 'medium' | 'high';
+  /**
+   * The static surfaces' light is computed live on this device.
+   * @graphNode Lighting live
+   */
+  readonly live: boolean;
+  /**
+   * The lighting has caught up (live: nothing left to light again; saved: the saved light read).
+   * @graphNode Lighting settled
+   */
+  readonly settled: boolean;
+  /**
+   * True in the first step after the lighting settled (the event: a loading screen may lift then); false in every other step.
+   * @graphNode Lighting just settled
+   */
+  readonly justSettled: boolean;
 }
 ```

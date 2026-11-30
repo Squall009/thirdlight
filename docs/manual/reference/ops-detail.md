@@ -463,56 +463,7 @@ Arguments (`args`):
 Arguments (`args`):
 
 ```ts
-/** `editTerrain` args (which keys a kind takes: `EDIT_TERRAIN_KEYS`). */
-interface EditTerrainArgs {
-  entityId: string;
-  kind: EditTerrainKind;
-  /** Brush kinds: the stroke's points (world x, z). */
-  dabs?: [number, number][];
-  /** Metres (a ramp: half its width). */
-  radius?: number;
-  /** raise, lower, noise: metres at the centre; the others: the blend at the centre (0–1]. */
-  strength?: number;
-  falloff?: BrushFalloff;
-  /** A curve falloff's share of the radius at full strength (0–0.95; absent: 0.5). */
-  hardness?: number;
-  /** paint: the most of the way to the layer one stroke takes a sample, (0, 1] (strength is one dab's); absent: no ceiling. */
-  opacity?: number;
-  /** Sculpt kinds and paint: noise a dab's weight is multiplied by, anchored to the terrain (seamless across its tiles and strokes); absent: none. */
-  mask?: BrushMask;
-  /** flatten: the world height levelled to. */
-  height?: number;
-  /** noise: the size of its bumps (metres) and its seed. */
-  scale?: number;
-  seed?: number;
-  /** ramp: its two ends (world x, y, z). */
-  from?: [number, number, number];
-  to?: [number, number, number];
-  /** paint: the material layer painted (0–255). */
-  layer?: number;
-  /** paint: take hand paint back toward the baked layers; holes: fill holes back; scatter: take the rule's copies off. */
-  erase?: boolean;
-  /** scatter: the scatter rule whose copies the stroke puts on (or, with erase, takes off). */
-  rule?: string;
-  /** import: the staged file, its form, (raw16) its size and byte order, the tile it starts at, and the heights its 0 and 65535 stand for (metres above the terrain object; absent: the terrain's range). */
-  stageId?: string;
-  format?: HeightmapFormat;
-  size?: [number, number];
-  byteOrder?: 'little' | 'big';
-  at?: [number, number];
-  range?: [number, number];
-  /** bake: the material rules set and baked (absent: the terrain's own baked again — unless only `scatter` is given; empty: none, every sample layer 0 again). */
-  rules?: SurfaceRule[];
-  /** bake: the scatter rules set and baked (absent: the terrain's own baked again; empty: none, their copies and hand edits gone). */
-  scatter?: ScatterRule[];
-  /** erode: the erosion layer written (absent: "erosion"), the world box [x0, z0, x1, z1], the runs (and `seed`). */
-  layerId?: string;
-  rect?: [number, number, number, number];
-  hydraulic?: ErosionSettings['hydraulic'];
-  thermal?: ErosionSettings['thermal'];
-  /** addTiles: the tile coordinates made ([x, z]), each carrying on from its neighbours' edges. */
-  tiles?: [number, number][];
-}
+{ entityId: string }
 ```
 
 <a id="op-editVoxels"></a>
@@ -526,7 +477,7 @@ Arguments (`args`):
 { world: string; command: VoxelEditCommand }
 ```
 
-Types: [`VoxelEditCommand`](types-t-w.md#type-voxel-edit-command).
+Types: [`VoxelEditCommand`](types-u-w.md#type-voxel-edit-command).
 
 <a id="op-graphEdit"></a>
 ## graphEdit
@@ -539,7 +490,7 @@ Arguments (`args`):
 { owner: { kind: string; id: string }; ops: GraphOp[] }
 ```
 
-Types: [`GraphOp`](types-e-m.md#type-graph-op).
+Types: [`GraphOp`](types-e-p.md#type-graph-op).
 
 <a id="op-importAssets"></a>
 ## importAssets
@@ -986,7 +937,7 @@ Arguments (`args`):
 { stamp: RetiredObject }
 ```
 
-Types: [`RetiredObject`](types-m-t.md#type-retired-object).
+Types: [`RetiredObject`](types-p-t.md#type-retired-object).
 
 <a id="op-setBlockType"></a>
 ## setBlockType
@@ -997,7 +948,7 @@ Arguments (`args`):
 { block: RetiredObject }
 ```
 
-Types: [`RetiredObject`](types-m-t.md#type-retired-object).
+Types: [`RetiredObject`](types-p-t.md#type-retired-object).
 
 <a id="op-setCellFields"></a>
 ## setCellFields
@@ -1008,7 +959,7 @@ Arguments (`args`):
 { fields: RetiredObject[] }
 ```
 
-Types: [`RetiredObject`](types-m-t.md#type-retired-object).
+Types: [`RetiredObject`](types-p-t.md#type-retired-object).
 
 <a id="op-setCollisionLayers"></a>
 ## setCollisionLayers
@@ -1061,7 +1012,7 @@ Arguments (`args`):
 { dialogue: { dialogueId: string; name: string; graph?: GraphData } }
 ```
 
-Types: [`GraphData`](types-e-m.md#type-graph-data).
+Types: [`GraphData`](types-e-p.md#type-graph-data).
 
 <a id="op-setDialogueSettings"></a>
 ## setDialogueSettings
@@ -1100,7 +1051,7 @@ Arguments (`args`):
 { effect: EffectDef }
 ```
 
-Types: [`EffectDef`](types-e-m.md#type-effect-def).
+Types: [`EffectDef`](types-a-e.md#type-effect-def).
 
 <a id="op-setEnvironment"></a>
 ## setEnvironment
@@ -1113,7 +1064,7 @@ Arguments (`args`):
 { environment: EnvironmentConfig | SceneEnvironment; sceneId?: string }
 ```
 
-Types: [`EnvironmentConfig`](types-e-m.md#type-environment-config), [`SceneEnvironment`](types-m-t.md#type-scene-environment).
+Types: [`EnvironmentConfig`](types-e-p.md#type-environment-config), [`SceneEnvironment`](types-p-t.md#type-scene-environment).
 
 <a id="op-setEventCues"></a>
 ## setEventCues
@@ -1126,7 +1077,7 @@ Arguments (`args`):
 { cues: EventCue[] }
 ```
 
-Types: [`EventCue`](types-e-m.md#type-event-cue).
+Types: [`EventCue`](types-e-p.md#type-event-cue).
 
 <a id="op-setGraph"></a>
 ## setGraph
@@ -1139,7 +1090,7 @@ Arguments (`args`):
 { graph: GraphDocument }
 ```
 
-Types: [`GraphDocument`](types-e-m.md#type-graph-document).
+Types: [`GraphDocument`](types-e-p.md#type-graph-document).
 
 <a id="op-setInput"></a>
 ## setInput
@@ -1152,7 +1103,7 @@ Arguments (`args`):
 { input: InputConfig | null }
 ```
 
-Types: [`InputConfig`](types-e-m.md#type-input-config).
+Types: [`InputConfig`](types-e-p.md#type-input-config).
 
 <a id="op-setKit"></a>
 ## setKit
@@ -1165,7 +1116,7 @@ Arguments (`args`):
 { kit: KitDef }
 ```
 
-Types: [`KitDef`](types-e-m.md#type-kit-def).
+Types: [`KitDef`](types-e-p.md#type-kit-def).
 
 <a id="op-setLabels"></a>
 ## setLabels
@@ -1194,7 +1145,7 @@ Arguments (`args`):
 { sceneId: string; lighting: LightingBake | null }
 ```
 
-Types: [`LightingBake`](types-e-m.md#type-lighting-bake).
+Types: [`LightingBake`](types-e-p.md#type-lighting-bake).
 
 <a id="op-setLightLayers"></a>
 ## setLightLayers
@@ -1218,7 +1169,7 @@ Arguments (`args`):
 { material: MaterialDef }
 ```
 
-Types: [`MaterialDef`](types-e-m.md#type-material-def).
+Types: [`MaterialDef`](types-e-p.md#type-material-def).
 
 <a id="op-setMaterialProfile"></a>
 ## setMaterialProfile
@@ -1231,7 +1182,7 @@ Arguments (`args`):
 { profile: MaterialProfile }
 ```
 
-Types: [`MaterialProfile`](types-e-m.md#type-material-profile).
+Types: [`MaterialProfile`](types-e-p.md#type-material-profile).
 
 <a id="op-setModes"></a>
 ## setModes
@@ -1244,7 +1195,7 @@ Arguments (`args`):
 { modes: GameMode[] }
 ```
 
-Types: [`GameMode`](types-e-m.md#type-game-mode).
+Types: [`GameMode`](types-e-p.md#type-game-mode).
 
 <a id="op-setSaveSchema"></a>
 ## setSaveSchema
@@ -1257,7 +1208,7 @@ Arguments (`args`):
 { schema: SaveSchema | null }
 ```
 
-Types: [`SaveSchema`](types-m-t.md#type-save-schema).
+Types: [`SaveSchema`](types-p-t.md#type-save-schema).
 
 <a id="op-setScenePlane"></a>
 ## setScenePlane
@@ -1268,7 +1219,7 @@ Arguments (`args`):
 { sceneId: string; plane: PlaneLock | null }
 ```
 
-Types: [`PlaneLock`](types-m-t.md#type-plane-lock).
+Types: [`PlaneLock`](types-p-t.md#type-plane-lock).
 
 <a id="op-setScriptLibrary"></a>
 ## setScriptLibrary
@@ -1281,7 +1232,7 @@ Arguments (`args`):
 ScriptLibraryPatch
 ```
 
-Types: [`ScriptLibraryPatch`](types-m-t.md#type-script-library-patch).
+Types: [`ScriptLibraryPatch`](types-p-t.md#type-script-library-patch).
 
 <a id="op-setSettings"></a>
 ## setSettings
@@ -1309,7 +1260,7 @@ Arguments (`args`):
 { shell: GameShell | null }
 ```
 
-Types: [`GameShell`](types-e-m.md#type-game-shell).
+Types: [`GameShell`](types-e-p.md#type-game-shell).
 
 <a id="op-setSpeaker"></a>
 ## setSpeaker
@@ -1370,7 +1321,7 @@ Arguments (`args`):
 { timeline: TimelineAsset }
 ```
 
-Types: [`TimelineAsset`](types-t-w.md#type-timeline-asset).
+Types: [`TimelineAsset`](types-p-t.md#type-timeline-asset).
 
 <a id="op-setTransform"></a>
 ## setTransform
@@ -1395,7 +1346,7 @@ Arguments (`args`):
 { document: UiDocument }
 ```
 
-Types: [`UiDocument`](types-t-w.md#type-ui-document).
+Types: [`UiDocument`](types-u-w.md#type-ui-document).
 
 <a id="op-setUiTheme"></a>
 ## setUiTheme
@@ -1408,7 +1359,7 @@ Arguments (`args`):
 { theme: UiTheme }
 ```
 
-Types: [`UiTheme`](types-t-w.md#type-ui-theme).
+Types: [`UiTheme`](types-u-w.md#type-ui-theme).
 
 <a id="op-setVoxelKit"></a>
 ## setVoxelKit
@@ -1421,7 +1372,7 @@ Arguments (`args`):
 { kit: VoxelKit }
 ```
 
-Types: [`VoxelKit`](types-t-w.md#type-voxel-kit).
+Types: [`VoxelKit`](types-u-w.md#type-voxel-kit).
 
 <a id="op-undo"></a>
 ## undo

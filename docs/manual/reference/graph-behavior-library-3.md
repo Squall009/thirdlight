@@ -41,19 +41,19 @@ The Shared script function node catalogue: port types, then each category's node
 ## Dialogue
 
 - [Start dialogue](graph-behavior-5.md#node-behavior--api-dialogue-start) (`api.dialogue.start`, as in `behavior`): Start a conversation (at its Start, a named entry, or any node); bindings are values its lines and conditions read as $name. Returns the conversation number, or 0 (unknown dialogue, entry or node, or one is running).
-- [Stop dialogue](graph-behavior-6.md#node-behavior--api-dialogue-stop) (`api.dialogue.stop`, as in `behavior`): End the running conversation.
-- [Dialogue running](graph-behavior-6.md#node-behavior--api-dialogue-is-running) (`api.dialogue.isRunning`, as in `behavior`): A conversation is running (this one, when given).
-- [Dialogue state](graph-behavior-6.md#node-behavior--api-dialogue-current) (`api.dialogue.current`, as in `behavior`): The conversation now (null when none).
-- [Advance dialogue](graph-behavior-6.md#node-behavior--api-dialogue-advance) (`api.dialogue.advance`, as in `behavior`): Advance: reveal the rest of the line, or go on after it.
-- [Choose option](graph-behavior-6.md#node-behavior--api-dialogue-choose) (`api.dialogue.choose`, as in `behavior`): Pick an option of the choice shown (0 = the first shown).
-- [Resume dialogue](graph-behavior-6.md#node-behavior--api-dialogue-resume) (`api.dialogue.resume`, as in `behavior`): Continue after a Signal node that waits.
-- [Set dialogue skip](graph-behavior-6.md#node-behavior--api-dialogue-set-skip) (`api.dialogue.setSkip`, as in `behavior`): Skip lines already seen (until an unseen line or a choice).
-- [Set dialogue auto](graph-behavior-6.md#node-behavior--api-dialogue-set-auto) (`api.dialogue.setAuto`, as in `behavior`): The player's auto-advance (null: the project's setting).
-- [Set text speed](graph-behavior-6.md#node-behavior--api-dialogue-set-text-speed) (`api.dialogue.setTextSpeed`, as in `behavior`): The player's text speed in characters per second (0: whole lines at once; null: the project's setting).
-- [Dialogue events](graph-behavior-6.md#node-behavior--api-dialogue-events) (`api.dialogue.events`, as in `behavior`): The dialogue events of the previous step (line starts and ends, choices, picks, signals, starts and ends), in order.
-- [Dialogue event](graph-behavior-6.md#node-behavior--api-dialogue-event) (`api.dialogue.event`, as in `behavior`): The first dialogue event of the previous step of this kind (and signal name), or null.
-- [Dialogue variable](graph-behavior-6.md#node-behavior--api-dialogue-get) (`api.dialogue.get`, as in `behavior`): A dialogue variable (null when unset).
-- [Set dialogue variable](graph-behavior-6.md#node-behavior--api-dialogue-set) (`api.dialogue.set`, as in `behavior`): Set a dialogue variable (conditions and effects read and write them); false for a bad name or value.
+- [Stop dialogue](graph-behavior-5.md#node-behavior--api-dialogue-stop) (`api.dialogue.stop`, as in `behavior`): End the running conversation.
+- [Dialogue running](graph-behavior-5.md#node-behavior--api-dialogue-is-running) (`api.dialogue.isRunning`, as in `behavior`): A conversation is running (this one, when given).
+- [Dialogue state](graph-behavior-5.md#node-behavior--api-dialogue-current) (`api.dialogue.current`, as in `behavior`): The conversation now (null when none).
+- [Advance dialogue](graph-behavior-5.md#node-behavior--api-dialogue-advance) (`api.dialogue.advance`, as in `behavior`): Advance: reveal the rest of the line, or go on after it.
+- [Choose option](graph-behavior-5.md#node-behavior--api-dialogue-choose) (`api.dialogue.choose`, as in `behavior`): Pick an option of the choice shown (0 = the first shown).
+- [Resume dialogue](graph-behavior-5.md#node-behavior--api-dialogue-resume) (`api.dialogue.resume`, as in `behavior`): Continue after a Signal node that waits.
+- [Set dialogue skip](graph-behavior-5.md#node-behavior--api-dialogue-set-skip) (`api.dialogue.setSkip`, as in `behavior`): Skip lines already seen (until an unseen line or a choice).
+- [Set dialogue auto](graph-behavior-5.md#node-behavior--api-dialogue-set-auto) (`api.dialogue.setAuto`, as in `behavior`): The player's auto-advance (null: the project's setting).
+- [Set text speed](graph-behavior-5.md#node-behavior--api-dialogue-set-text-speed) (`api.dialogue.setTextSpeed`, as in `behavior`): The player's text speed in characters per second (0: whole lines at once; null: the project's setting).
+- [Dialogue events](graph-behavior-5.md#node-behavior--api-dialogue-events) (`api.dialogue.events`, as in `behavior`): The dialogue events of the previous step (line starts and ends, choices, picks, signals, starts and ends), in order.
+- [Dialogue event](graph-behavior-5.md#node-behavior--api-dialogue-event) (`api.dialogue.event`, as in `behavior`): The first dialogue event of the previous step of this kind (and signal name), or null.
+- [Dialogue variable](graph-behavior-5.md#node-behavior--api-dialogue-get) (`api.dialogue.get`, as in `behavior`): A dialogue variable (null when unset).
+- [Set dialogue variable](graph-behavior-5.md#node-behavior--api-dialogue-set) (`api.dialogue.set`, as in `behavior`): Set a dialogue variable (conditions and effects read and write them); false for a bad name or value.
 - [Line seen](graph-behavior-6.md#node-behavior--api-dialogue-seen) (`api.dialogue.seen`, as in `behavior`): The line (or option) was seen: "dialogueId/nodeId".
 
 <a id="graph-behavior-library--modes"></a>

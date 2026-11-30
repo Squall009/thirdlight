@@ -86,16 +86,8 @@ export interface BehaviorContext {
   readonly save?: BehaviorSave;
   /** Project debug commands (run by tools and the in-game console, recorded with the input). */
   readonly debug?: BehaviorDebug;
-  /**
-   * The trees, rocks and other copies the terrains' scatter
-   * rules placed — find them by place, read them by address, hide, show or
-   * remove one (a ray that hits one names it: `PhysicsHit.scatter`).
-   */
-  readonly scatter?: BehaviorScatter;
   /** The splines of the loaded scenes — a place and cross-section along one, its length, the nearest place on it. */
   readonly splines?: BehaviorSplines;
-  /** The ground at a point from the terrain there — height, normal, slope, material layer weights (footsteps, effects, placing things). */
-  readonly surface?: BehaviorSurface;
   /**
    * The voxel worlds of the loaded scenes — read a voxel at a world position (null where the world is not loaded), set, dig and paint
    * regions (read at once; meshes and colliders follow in one swap), wait for a region to load, and the changes swapped in.
@@ -1068,5 +1060,27 @@ export interface BehaviorRandom extends BehaviorRandomStream {
    * @graphLabel name stream
    */
   stream(name: string): BehaviorRandomStream;
+}
+```
+
+<a id="script-type-behavior-signals"></a>
+## `BehaviorSignals`
+
+```ts
+/** `ctx.signals`. */
+export interface BehaviorSignals {
+  /**
+   * Send a named signal; switches, doors and scripts see it in the next step.
+   * @graphNode Emit signal
+   * @graphLabel name signal
+   */
+  emit(name: string): void;
+  /**
+   * Emitted in the previous step (by a switch, a trigger or a script).
+   * @graphPure
+   * @graphNode Signal received
+   * @graphLabel name signal
+   */
+  on(name: string): boolean;
 }
 ```

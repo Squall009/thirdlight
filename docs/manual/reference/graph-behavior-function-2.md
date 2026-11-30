@@ -77,7 +77,7 @@ The Script function node catalogue: port types, then each category's nodes with 
 - [Health of](graph-behavior-3.md#node-behavior--api-health-get) (`api.health.get`, as in `behavior`): The object's health now, or null when it has no Health component. An empty entity means this object.
 - [Damage](graph-behavior-3.md#node-behavior--api-health-damage) (`api.health.damage`, as in `behavior`): Take `amount` (> 0) from the object's health, not below 0 (a `damaged` event, and `died` when it reaches 0). `source` names what did it (an object id or any text). False without health, when it is already at 0, or for a bad amount. An empty entity means this object.
 - [Heal](graph-behavior-3.md#node-behavior--api-health-heal) (`api.health.heal`, as in `behavior`): Give `amount` (> 0) back, not above its maximum (a `healed` event). False without health, at its maximum, or for a bad amount. An empty entity means this object.
-- [Health events](graph-behavior-4.md#node-behavior--api-health-events) (`api.health.events`, as in `behavior`): Every object's health events of the previous step (damaged, healed, died), in the order they happened.
+- [Health events](graph-behavior-3.md#node-behavior--api-health-events) (`api.health.events`, as in `behavior`): Every object's health events of the previous step (damaged, healed, died), in the order they happened.
 
 <a id="graph-behavior-function--patrol"></a>
 ## Patrol
@@ -159,27 +159,12 @@ The Script function node catalogue: port types, then each category's nodes with 
 - [Remove saved value](graph-behavior-4.md#node-behavior--api-save-remove) (`api.save.remove`, as in `behavior`): Forget the value under `key`.
 - [Saved keys](graph-behavior-4.md#node-behavior--api-save-keys) (`api.save.keys`, as in `behavior`): The keys of the kept values.
 
-<a id="graph-behavior-function--scatter"></a>
-## Scatter
-
-- [Scatter copies near](graph-behavior-4.md#node-behavior--api-scatter-near) (`api.scatter.near`, as in `behavior`): The copies standing within `radius` metres of a world position (measured across the ground, x and z), nearest first: of one rule or object only, hidden ones too (`hidden: true`), at most `limit` (default 64, at most 1,024).
-- [Scatter copy](graph-behavior-4.md#node-behavior--api-scatter-get) (`api.scatter.get`, as in `behavior`): The copy at an address (hidden ones too), or null when there is none or it was removed.
-- [Hide scatter copy](graph-behavior-4.md#node-behavior--api-scatter-hide) (`api.scatter.hide`, as in `behavior`): Hide a copy: it is not drawn and does not collide until shown again. False when there is no such copy or it is hidden already.
-- [Show scatter copy](graph-behavior-4.md#node-behavior--api-scatter-show) (`api.scatter.show`, as in `behavior`): Show a hidden copy again. False when it is not hidden.
-- [Remove scatter copy](graph-behavior-4.md#node-behavior--api-scatter-remove) (`api.scatter.remove`, as in `behavior`): Remove a copy for the rest of the run (not drawn, no collider). False when there is no such copy (or it is gone already).
-
 <a id="graph-behavior-function--splines"></a>
 ## Splines
 
 - [Spline length](graph-behavior-4.md#node-behavior--api-splines-length) (`api.splines.length`, as in `behavior`): Metres along an object's spline (null when the object carries none or is not loaded). An empty entity means this object.
 - [Spline point at](graph-behavior-4.md#node-behavior--api-splines-at) (`api.splines.at`, as in `behavior`): The place and cross-section `distance` metres along an object's spline (clamped to its ends; a closed one wraps), or null without one. An empty entity means this object.
 - [Nearest on spline](graph-behavior-4.md#node-behavior--api-splines-nearest) (`api.splines.nearest`, as in `behavior`): The nearest place on an object's spline to a world position (`level`: measured across the ground, x and z only), or null without one. An empty entity means this object.
-
-<a id="graph-behavior-function--surface"></a>
-## Surface
-
-- [Surface at](graph-behavior-4.md#node-behavior--api-surface-at) (`api.surface.at`, as in `behavior`): The ground at or below a world position, or null where no loaded terrain tile has ground (a hole, off the level).
-- [Top surface](graph-behavior-4.md#node-behavior--api-surface-top) (`api.surface.top`, as in `behavior`): The highest ground at world x, z, or null where there is none.
 
 <a id="graph-behavior-function--voxels"></a>
 ## Voxels
@@ -193,15 +178,15 @@ The Script function node catalogue: port types, then each category's nodes with 
 - [Voxels mismatches](graph-behavior-4.md#node-behavior--api-voxels-mismatches) (`api.voxels.mismatches`, as in `behavior`): The restored chunks found made on other world files than now, since the previous step, and whether the save was kept there.
 - [Voxel at](graph-behavior-4.md#node-behavior--api-voxels-get) (`api.voxels.get`, as in `behavior`): The voxel at a world position, or null where the world is not loaded there (never air for that). Inside a structure: its voxel where its cell is not air, else the world's own.
 - [Light coverage at](graph-behavior-4.md#node-behavior--api-voxels-coverage-at) (`api.voxels.coverageAt`, as in `behavior`): How much of the light a cell at a world position blocks, 0 (open) to 1 (solid): the world's own voxels joined with the props marked `affectsLighting` standing in it (never part of the voxels, never saved). In a structure's cell that is not air, the structure's own coverage. Null where the world is not loaded there, or the cell's piece is not built yet.
-- [Save voxel changes](graph-behavior-5.md#node-behavior--api-voxels-save) (`api.voxels.save`, as in `behavior`): Make a save of the game's changes to the world (its structures' too): returns the save's id, answered in `ctx.voxels.saves` at a later step with the save's bytes (and the same as text for a save document).
+- [Save voxel changes](graph-behavior-4.md#node-behavior--api-voxels-save) (`api.voxels.save`, as in `behavior`): Make a save of the game's changes to the world (its structures' too): returns the save's id, answered in `ctx.voxels.saves` at a later step with the save's bytes (and the same as text for a save document).
 
 <a id="graph-behavior-function--camera"></a>
 ## Camera
 
-- [Activate camera](graph-behavior-5.md#node-behavior--api-camera-activate) (`api.camera.activate`, as in `behavior`): Enable a virtual camera and bring it in front of the cameras of its priority (it goes live unless a higher priority is enabled). `false` when there is no such camera.
-- [Deactivate camera](graph-behavior-5.md#node-behavior--api-camera-deactivate) (`api.camera.deactivate`, as in `behavior`): Disable a virtual camera (the view blends to the next one, or to the default pose when none is left).
-- [Set camera priority](graph-behavior-5.md#node-behavior--api-camera-set-priority) (`api.camera.setPriority`, as in `behavior`): Set a camera's priority (−1000–1000; the enabled camera with the highest is live).
-- [Set camera target](graph-behavior-5.md#node-behavior--api-camera-set-target) (`api.camera.setTarget`, as in `behavior`): Point a camera at another target entity ('' for none). An empty entity means this object.
+- [Activate camera](graph-behavior-4.md#node-behavior--api-camera-activate) (`api.camera.activate`, as in `behavior`): Enable a virtual camera and bring it in front of the cameras of its priority (it goes live unless a higher priority is enabled). `false` when there is no such camera.
+- [Deactivate camera](graph-behavior-4.md#node-behavior--api-camera-deactivate) (`api.camera.deactivate`, as in `behavior`): Disable a virtual camera (the view blends to the next one, or to the default pose when none is left).
+- [Set camera priority](graph-behavior-4.md#node-behavior--api-camera-set-priority) (`api.camera.setPriority`, as in `behavior`): Set a camera's priority (−1000–1000; the enabled camera with the highest is live).
+- [Set camera target](graph-behavior-4.md#node-behavior--api-camera-set-target) (`api.camera.setTarget`, as in `behavior`): Point a camera at another target entity ('' for none). An empty entity means this object.
 - [Set camera rig](graph-behavior-5.md#node-behavior--api-camera-set) (`api.camera.set`, as in `behavior`): Set a camera's rig values (each optional): distance, yaw, pitch (kept within its pitch limits), progress and railSpeed of a rail camera, field of view, letterbox, the orbit point, the target offset.
 - [Turn camera](graph-behavior-5.md#node-behavior--api-camera-turn) (`api.camera.turn`, as in `behavior`): Turn a camera by whole steps (an orbit-a-point camera: its turn step; positive turns left).
 - [Shake camera](graph-behavior-5.md#node-behavior--api-camera-shake) (`api.camera.shake`, as in `behavior`): Shake the view: up to `amplitude` metres (and `rotation` degrees), `frequency` times a second (default 8), fading out over `seconds`. Seeded: the same run shakes the same way (`seed` picks another pattern).

@@ -1,268 +1,8 @@
-# Types (ModeTransition to TerrainLayer)
+# Types (PathPaintGrid to TrimSheet)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
-
-<a id="type-mode-transition"></a>
-### ModeTransition
-
-Declared in `packages/project-model/src/modes.ts`.
-
-```ts
-/**
- * How a switch looks: the camera blend into the mode's camera and an
- * optional overlay document (a fade panel: its own show/hide tweens are the
- * fade) shown for `fadeTime` seconds from the switch.
- */
-interface ModeTransition {
-  /** The camera blend (absent: the incoming camera's own blend). */
-  blend?: ModeBlend;
-  /** Seconds of the camera blend (0–30; absent: the camera's own). */
-  blendTime?: number;
-  /** A UI document shown for `fadeTime` seconds from the switch (its show/hide tweens make the fade). */
-  fade?: string;
-  /** Seconds the fade document stays (0.05–10; default 0.5). */
-  fadeTime?: number;
-}
-```
-
-<a id="type-mode-ungrouped"></a>
-### ModeUngrouped
-
-Declared in `packages/project-model/src/modes.ts`.
-
-```ts
-type ModeUngrouped = 'tick' | 'pause';
-```
-
-<a id="type-move-entities-args"></a>
-### MoveEntitiesArgs
-
-Declared in `packages/commands/src/types.ts`.
-
-```ts
-/**
- * `moveEntities`: any number of entities (one request's bytes), moved with their subtrees
- * under `parentId` (null = root), just before the sibling `beforeId` or
- * (absent/null) after the parent's last child. World transforms are kept.
- */
-interface MoveEntitiesArgs {
-  entityIds: string[];
-  parentId: string | null;
-  beforeId?: string | null;
-  /** Another scene to move them into (the host gives the command that scene as `otherScene`). */
-  sceneId?: string;
-}
-```
-
-<a id="type-move-item-ref"></a>
-### MoveItemRef
-
-Declared in `packages/commands/src/move-ops.ts`.
-
-```ts
-/** An item a move names: an asset (`asset` or its own kind), a resource kind, or `scene`. */
-interface MoveItemRef {
-  kind: string;
-  id: string;
-}
-```
-
-<a id="type-move-resources-args"></a>
-### MoveResourcesArgs
-
-Declared in `packages/commands/src/move-ops.ts`.
-
-```ts
-/** `moveResources` args: the items and folders moved into `to` (a folder of the game folder; `""`: its top). */
-interface MoveResourcesArgs {
-  items?: MoveItemRef[];
-  folders?: string[];
-  to: string;
-}
-```
-
-<a id="type-msaa-sample-counts"></a>
-### MSAA_SAMPLE_COUNTS
-
-Declared in `packages/project-model/src/quality-levels.ts`.
-
-```ts
-/**
- * MSAA sample counts a level may ask for. WebGPU multisamples only at 1 or 4
- * samples (its render targets take no other count), so 4 is the one count
- * both renderers draw; 0 draws without MSAA.
- */
-const MSAA_SAMPLE_COUNTS: readonly [0, 4];
-```
-
-<a id="type-msaa-samples"></a>
-### MsaaSamples
-
-Declared in `packages/project-model/src/quality-levels.ts`.
-
-```ts
-type MsaaSamples = (typeof MSAA_SAMPLE_COUNTS)[number];
-```
-
-<a id="type-occlusion-culling-modes"></a>
-### OCCLUSION_CULLING_MODES
-
-Declared in `packages/project-model/src/render-settings.ts`.
-
-```ts
-/**
- * Occlusion culling: what solid things in front hide is not drawn. `on`
- * culls with a depth pyramid on WebGPU (WebGL 2 has no culling path and
- * draws everything); `auto` (and a project that does not set it) culls
- * nothing for now: the depth pyramid's two-pass frame costs an open view more
- * than it saves at the sizes measured; `off` draws everything in view.
- * Culling draws the same picture as without it, so `on` changes cost, never
- * the look.
- */
-const OCCLUSION_CULLING_MODES: readonly ["off", "auto", "on"];
-```
-
-<a id="type-occlusion-culling"></a>
-### OcclusionCulling
-
-Declared in `packages/project-model/src/render-settings.ts`.
-
-```ts
-type OcclusionCulling = (typeof OCCLUSION_CULLING_MODES)[number];
-```
-
-<a id="type-owned-component"></a>
-### OwnedComponent
-
-Declared in `packages/commands/src/change-types.ts`.
-
-```ts
-/** Every `setComponent`-owned component (the base five plus the six v3 ones). */
-type OwnedComponent =
-  | 'box'
-  | 'camera'
-  | 'model'
-  | 'collider'
-  | 'controller'
-  | V3OwnedComponent;
-```
-
-<a id="type-packed-channel"></a>
-### PackedChannel
-
-Declared in `packages/project-model/src/types-v2.ts`.
-
-```ts
-/** One channel of a packed texture: a channel of a texture asset's version, or a constant. */
-type PackedChannel = { assetId: string; digest: string; channel: 'r' | 'g' | 'b' | 'a' } | { value: number };
-```
-
-<a id="type-packed-from"></a>
-### PackedFrom
-
-Declared in `packages/project-model/src/types-v2.ts`.
-
-```ts
-/**
- * A KTX2 texture (an array when it has several layers) packed at
- * import from texture assets, channel by channel: per layer its R, G, B and A
- * sources.
- */
-interface PackedFrom {
-  layers: PackedChannel[][];
-  converter: { name: 'ktx2-encoder'; version: string };
-  encoding: 'color' | 'normal' | 'data';
-  /**
-   * Per layer: made from texels transcoded out of a lossy KTX2 and encoded
-   * again (false: joined as stored, or encoded from a lossless image).
-   * Absent on textures packed before KTX2 sources were taken.
-   */
-  reencoded?: boolean[];
-}
-```
-
-<a id="type-paint-instances-args"></a>
-### PaintInstancesArgs
-
-Declared in `packages/commands/src/instance-stroke-ops.ts`.
-
-```ts
-/** `paintInstances` args: the instance set and one stroke. */
-interface PaintInstancesArgs extends InstanceStroke {
-  entityId: string;
-}
-```
-
-<a id="type-paint-vec3"></a>
-### PaintVec3
-
-Declared in `packages/project-model/src/vertex-paint-stroke.ts`.
-
-```ts
-type PaintVec3 = [number, number, number];
-```
-
-<a id="type-paint-vertices-args"></a>
-### PaintVerticesArgs
-
-Declared in `packages/commands/src/vertex-paint-ops.ts`.
-
-```ts
-/** `paintVertices` args: the object and one stroke. */
-interface PaintVerticesArgs extends VertexPaintStroke {
-  entityId: string;
-}
-```
-
-<a id="type-partial-transform-args"></a>
-### PartialTransformArgs
-
-Declared in `packages/commands/src/entity-types.ts`.
-
-```ts
-/**
- * Partial transform args: any non-empty subset; a present field replaces the
- * whole field (arrays are never merged component-wise). Element values
- * (length, finiteness, ranges, quaternion norm) are re-checked by the
- * project-model validation of the resulting scene.
- */
-interface PartialTransformArgs {
-  position?: readonly number[];
-  rotation?: readonly number[];
-  scale?: readonly number[];
-}
-```
-
-<a id="type-paste-entities-args"></a>
-### PasteEntitiesArgs
-
-Declared in `packages/commands/src/types.ts`.
-
-```ts
-/**
- * `pasteEntities`: create copies of full entity values in one transaction
- * (Duplicate, Copy/Paste — also across scenes). See `paste-ops.ts`.
- */
-interface PasteEntitiesArgs {
-  entities: { id: string; parentId?: string; components: Record<string, unknown> }[];
-  /** The parent of the pasted roots (null = scene root); absent = each root's own parentId. */
-  parentId?: string | null;
-  /** Added to the positions of the copies placed in world space. */
-  offset?: [number, number, number];
-}
-```
-
-<a id="type-path-paint-sides"></a>
-### PATH_PAINT_SIDES
-
-Declared in `packages/project-model/src/vertex-paint.ts`.
-
-```ts
-/** The sides of a path its paint is kept for: the faces to the left and right of travel, and the faces looking up or down. */
-const PATH_PAINT_SIDES: readonly ["left", "right", "top"];
-```
 
 <a id="type-path-paint-grid"></a>
 ### PathPaintGrid
@@ -1547,58 +1287,284 @@ Declared in `packages/commands/src/change-types.ts`.
 type SurfacePresetName = 'matte-ground' | 'signal-red' | 'emissive-accent';
 ```
 
-<a id="type-surface-rule"></a>
-### SurfaceRule
+<a id="type-timeline-easings"></a>
+### TIMELINE_EASINGS
 
-Declared in `packages/project-model/src/surface-rules.ts`.
+Declared in `packages/project-model/src/timelines.ts`.
 
 ```ts
-interface SurfaceRule {
-  /** What the rule is called in the editor ("Rock on steep slopes"; absent: a summary of its conditions). Paints nothing. */
+/** How a value moves from the previous key to this one (`step`: holds the previous value, then jumps). */
+const TIMELINE_EASINGS: readonly ["linear", "step", "easeIn", "easeOut", "easeInOut"];
+```
+
+<a id="type-timeline-track-types"></a>
+### TIMELINE_TRACK_TYPES
+
+Declared in `packages/project-model/src/timelines.ts`.
+
+```ts
+const TIMELINE_TRACK_TYPES: readonly ["camera", "transform", "animator", "audio", "dialogue", "effect", "activation", "signal", "fade", "letterbox", "wait", "material", "materialSwap", "environment", "mode", "character"];
+```
+
+<a id="type-timeline-asset"></a>
+### TimelineAsset
+
+Declared in `packages/project-model/src/timelines.ts`.
+
+```ts
+interface TimelineAsset {
+  timelineId: string;
+  name: string;
+  duration: number;
+  slots?: TimelineSlot[];
+  markers?: TimelineMarker[];
+  tracks: TimelineTrack[];
+  /** An input action that skips the timeline while it plays. */
+  skipAction?: string;
+  /** Plays when a run starts (default bindings). */
+  playOnStart?: boolean;
+  /** Plays when this signal fires (default bindings). */
+  playOnSignal?: string;
+}
+```
+
+<a id="type-timeline-easing"></a>
+### TimelineEasing
+
+Declared in `packages/project-model/src/timelines.ts`.
+
+```ts
+type TimelineEasing = (typeof TIMELINE_EASINGS)[number];
+```
+
+<a id="type-timeline-key"></a>
+### TimelineKey
+
+Declared in `packages/project-model/src/timelines.ts`.
+
+```ts
+interface TimelineKey {
+  /** Seconds from the timeline's start (0 – duration). */
+  time: number;
+  /** A clip's length (seconds): effect, sfx. */
+  duration?: number;
+  easing?: TimelineEasing;
+  // camera
+  camera?: string;
+  release?: boolean;
+  blend?: 'cut' | 'linear' | 'eased';
+  blendTime?: number;
+  progress?: [number, number];
+  // transform
+  position?: [number, number, number];
+  rotation?: [number, number, number, number];
+  scale?: [number, number, number];
+  // animator / audio
+  kind?: 'set' | 'trigger' | 'play' | 'music' | 'release' | 'stinger' | 'sfx';
   name?: string;
-  /** The material layer it paints (block layers: 0-3, the four their paint carries). */
-  layer: number;
-  /** How much of its layer it gives where every condition holds (0-1; absent: 1). */
-  strength?: number;
-  /** Only tops or only walls (a face whose box-mapping projection is sideways; terrain is all tops); absent: both. */
-  face?: 'top' | 'wall';
-  /** World height (metres). */
-  height?: RuleRange;
-  /** Slope from level (degrees: 0 flat, 90 a wall). */
-  slope?: RuleRange;
-  /** Cavity (metres): how far the ground `radius` metres around lies above the point — positive in hollows, negative on ridges. */
-  cavity?: RuleRange & { radius?: number };
-  /** A noise mask (0-1) over world space, its bumps `scale` metres apart. */
-  noise?: RuleRange & { scale: number; seed?: number };
-  /** The share (0-1) the rules before this one left to `layer` ("where rock is below 0.3"). */
-  weight?: RuleRange & { layer: number };
-  /** Block layers only: the block types it paints (terrain never matches a rule that names them). */
-  blocks?: string[];
-  /** Block layers only: cell metadata the cell must hold (its own value or its block type's). */
-  meta?: Record<string, CellMetaValue>;
+  value?: TimelineValue | boolean;
+  fade?: number;
+  layer?: number;
+  asset?: string;
+  volume?: number;
+  loop?: boolean;
+  at?: string;
+  /** Stinger / sfx: how late (ms) it may still start when its file is not ready yet (absent: the engine's default). */
+  maxLateMs?: number;
+  // dialogue
+  dialogue?: string;
+  node?: string;
+  wait?: boolean;
+  // effect
+  effect?: string;
+  params?: Record<string, number | number[] | string>;
+  // activation
+  active?: boolean;
+  // materialSwap: slot (a model's material name, or "*") → materialId; null: the authored material again
+  materials?: Record<string, string | null>;
+  // signal
+  onSkip?: 'fire' | 'drop';
+  // fade
+  color?: string;
+  // wait
+  action?: string;
+  timeout?: number;
+  // environment
+  preset?: string;
+  // mode: the game mode; character: place | walk
+  mode?: string;
+  // character
+  /** Degrees about +Y (0 faces +Z, 90 faces +X): where a character faces once placed or arrived, or now. */
+  facing?: number;
+  /** A walk key: at the run speed. */
+  run?: boolean;
+  /** Switch the character's controller off (it stays where it is: no input, no gravity) or on. */
+  enabled?: boolean;
 }
 ```
 
-<a id="type-terrain-erosion-layer"></a>
-### TerrainErosionLayer
+<a id="type-timeline-marker"></a>
+### TimelineMarker
 
-Declared in `packages/project-model/src/terrain-layers.ts`.
+Declared in `packages/project-model/src/timelines.ts`.
 
 ```ts
-interface TerrainErosionLayer extends LayerCommon {
-  kind: 'erosion';
-  /** What its runs changed, per tile (absent tiles: nothing). */
-  tiles?: TerrainLayerTileRef[];
-  /** The settings it last ran with (the tools offer them again). */
-  settings?: ErosionSettings;
+interface TimelineMarker {
+  name: string;
+  time: number;
 }
 ```
 
-<a id="type-terrain-layer"></a>
-### TerrainLayer
+<a id="type-timeline-slot"></a>
+### TimelineSlot
 
-Declared in `packages/project-model/src/terrain-layers.ts`.
+Declared in `packages/project-model/src/timelines.ts`.
 
 ```ts
-type TerrainLayer = TerrainStampsLayer | TerrainErosionLayer | TerrainSplinesLayer;
+interface TimelineSlot {
+  /** The name tracks use (`[A-Za-z_][A-Za-z0-9_]{0,31}`). */
+  name: string;
+  /** The default binding (an entity id); a play call may bind another. */
+  entity?: string;
+}
+```
+
+<a id="type-timeline-track"></a>
+### TimelineTrack
+
+Declared in `packages/project-model/src/timelines.ts`.
+
+```ts
+interface TimelineTrack {
+  /** Unique in the timeline. */
+  trackId: string;
+  type: TimelineTrackType;
+  name?: string;
+  /** A muted track does nothing (editing aid). */
+  muted?: boolean;
+  /** The bound object (a slot name): transform, animator, activation, material. */
+  target?: string;
+  keys: TimelineKey[];
+  /** camera: what happens at the end (absent: release). */
+  end?: 'release' | 'keep';
+  endBlend?: 'cut' | 'linear' | 'eased';
+  endBlendTime?: number;
+  /** fade / letterbox: keep the last value after the timeline ends (absent: cleared). */
+  hold?: boolean;
+  /** audio: give the music back to the game flow when the timeline ends. */
+  releaseMusic?: boolean;
+  /** material: the parameter key and, optionally, the one material. */
+  param?: string;
+  material?: string;
+  /** character: the player's input still moves the character while the track plays (absent: the track holds it). */
+  playerInput?: boolean;
+}
+```
+
+<a id="type-timeline-track-type"></a>
+### TimelineTrackType
+
+Declared in `packages/project-model/src/timelines.ts`.
+
+```ts
+type TimelineTrackType = (typeof TIMELINE_TRACK_TYPES)[number];
+```
+
+<a id="type-timeline-value"></a>
+### TimelineValue
+
+Declared in `packages/project-model/src/timelines.ts`.
+
+```ts
+type TimelineValue = number | number[] | string;
+```
+
+<a id="type-trim-cell"></a>
+### TrimCell
+
+Declared in `packages/project-model/src/trim-sheet.ts`.
+
+```ts
+/** A decal cell's place on the sheet: a named rectangle in pixels, [x, y] its top-left corner counted from the image's top-left. */
+interface TrimCell {
+  /** The cell's name (an id), unique among the sheet's cells; decal materials name it. */
+  name: string;
+  /** [x, y, width, height] in pixels, inside the sheet. */
+  rect: [number, number, number, number];
+}
+```
+
+<a id="type-trim-region"></a>
+### TrimRegion
+
+Declared in `packages/project-model/src/voxel-trim-layout.ts`.
+
+```ts
+/**
+ * The trim layouts for voxel kit detail pieces, as the kit check reads
+ * them (docs/architecture/voxel-trim-layout.md, v1): a kit's layout is
+ * its own choice, a recommendation, never a standard. The one named
+ * layout, `detail-trim`, is the engine's example, so its rows stay
+ * labelled draft; a kit declaring its own sheet layout is checked against
+ * that, labelled as the kit's.
+ *
+ * Pixels are on the authored sheet (glTF convention: v from the top). A
+ * field or strip tiles in u (any u is inside it); a cap is one square
+ * cell. A UV must stay half a texel inside its region.
+ */
+interface TrimRegion {
+  readonly id: string;
+  readonly kind: 'field' | 'strip' | 'profiled' | 'cap';
+  /** The region's real height (field, strips) or side (caps), metres. */
+  readonly metres: number;
+  /** Usable pixel rows, top to bottom (exclusive end). */
+  readonly y: readonly [number, number];
+  /** Usable pixel columns of a cap cell (absent: tiles in u). */
+  readonly x?: readonly [number, number];
+}
+```
+
+<a id="type-trim-row"></a>
+### TrimRow
+
+Declared in `packages/project-model/src/trim-sheet.ts`.
+
+```ts
+/** A row's place on the sheet: pixel rows `top` (inclusive) to `bottom` (exclusive), counted from the image's top. */
+interface TrimRow {
+  /** The semantic slot the row fills (an id: `floor`, `lower_wall`, …); unique on the sheet. */
+  slot: string;
+  top: number;
+  bottom: number;
+  /** Pixels per metre along u for this row (absent: the sheet's). */
+  texelDensity?: number;
+  /** The row tiles in v too (its padding continues its wrap, and strips may stack it up a wall). */
+  tileV?: boolean;
+}
+```
+
+<a id="type-trim-sheet"></a>
+### TrimSheet
+
+Declared in `packages/project-model/src/trim-sheet.ts`.
+
+```ts
+/** A trim sheet's row table (a trim material's `trim`). */
+interface TrimSheet {
+  /** The sheet's size in pixels [width, height] (level 0 of its textures). */
+  size: [number, number];
+  /** Pixels per metre along u (each row may set its own). */
+  texelDensity: number;
+  /** Pixels above and below every row that repeat its edge (or continue its wrap). */
+  padding: number;
+  rows: TrimRow[];
+  /** Decal cells (absent: none). */
+  cells?: TrimCell[];
+  /**
+   * Rows are drawn at their real metre height (absent: the way sheets were
+   * drawn before, each part fitted to a whole number of rows — stored sheets
+   * keep their look until this is turned on). See `trimRunMapping`.
+   */
+  realHeight?: boolean;
+}
 ```

@@ -1,88 +1,8 @@
-# Script API types (from `ScatterCopyInfo`)
+# Script API types (from `BehaviorVoxelWorld`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
-
-<a id="script-type-scatter-copy-info"></a>
-## `ScatterCopyInfo`
-
-```ts
-/** A copy as scripts see it. */
-export interface ScatterCopyInfo {
-  /** Its address (what `get`, `hide`, `show` and `remove` take, and what a ray hit names). */
-  readonly address: string;
-  /** The terrain or block layer it stands on. */
-  readonly source: string;
-  readonly rule: string;
-  /** Its candidate cell [ix, iz] (the rule's grid). */
-  readonly cell: readonly [number, number];
-  /** Where it stands (world), its turn (quaternion [x, y, z, w]) and its size (the model's times this). */
-  readonly position: readonly [number, number, number];
-  readonly rotation: readonly [number, number, number, number];
-  readonly scale: number;
-  /** A script hid it (it is not drawn and does not collide). */
-  readonly hidden: boolean;
-}
-```
-
-<a id="script-type-spline-pose"></a>
-## `SplinePose`
-
-```ts
-/** A place on a spline and its cross-section (world metres, unit vectors). */
-export interface SplinePose {
-  /** Metres along the curve from its start (wrapped on a closed curve, clamped on an open one). */
-  readonly distance: number;
-  readonly position: readonly [number, number, number];
-  /** Along the curve. */
-  readonly tangent: readonly [number, number, number];
-  /** Across to the right, turned by the roll. */
-  readonly right: readonly [number, number, number];
-  readonly up: readonly [number, number, number];
-  /** Metres across, and degrees of roll. */
-  readonly width: number;
-  readonly roll: number;
-}
-```
-
-<a id="script-type-spline-nearest-info"></a>
-## `SplineNearestInfo`
-
-```ts
-/** The nearest place on a spline to a point. */
-export interface SplineNearestInfo {
-  /** Metres along the curve. */
-  readonly distance: number;
-  readonly position: readonly [number, number, number];
-  /** Metres from the point to the curve. */
-  readonly offset: number;
-}
-```
-
-<a id="script-type-surface-info"></a>
-## `SurfaceInfo`
-
-```ts
-/** The ground at a point as scripts see it. */
-export interface SurfaceInfo {
-  /** What answered (`'terrain'`) and that object's id. */
-  readonly source: 'terrain';
-  readonly object: string;
-  /** World height of the ground (metres), and the point on it. */
-  readonly height: number;
-  readonly point: readonly [number, number, number];
-  /** Unit normal. */
-  readonly normal: readonly [number, number, number];
-  /** Degrees from level. */
-  readonly slope: number;
-  /** The material layers showing there, strongest first, and their weights (0–1, summing to 1). */
-  readonly layers: readonly number[];
-  readonly weights: readonly number[];
-  /** Painted wetness 0–1 (0 on terrain). */
-  readonly wetness: number;
-}
-```
 
 <a id="script-type-behavior-voxel-world"></a>
 ## `BehaviorVoxelWorld`
@@ -1276,5 +1196,49 @@ export interface VoxelPortalInfo {
   readonly prop?: string;
   readonly open?: boolean;
   readonly stops?: { readonly light: boolean; readonly sight: boolean; readonly walk: boolean };
+}
+```
+
+<a id="script-type-voxel-walk-options"></a>
+## `VoxelWalkOptions`
+
+```ts
+/** How a path or reach query walks (`findPath`, `reach`), in metres. */
+export interface VoxelWalkOptions {
+  /**
+   * The walker's height (default 2 m, at most 8): it goes only where that much is free over the floor (whole 0.5 m
+   * cells, rounded up).
+   */
+  readonly height?: number;
+  /**
+   * The walker's radius (default 0.3 m, the default character's capsule; more than 0 and at most 1): it stands on
+   * the square of 0.5 m cells its disc fits in (0.25 m: one cell, 0.5 m: two, 0.75 m: three, 1 m: four), every one
+   * free from a step over its floor to its head, so a 1 m door passes a radius up to 0.5 m and a 1.5 m door one up to
+   * 0.75 m. Waypoints are where its middle stands (a cell's corner for an even number of cells across).
+   */
+  readonly radius?: number;
+  /** The deepest drop it walks off a ledge (default 0: it never drops; whole cells, rounded down; with its height at most 8 m). */
+  readonly maxDrop?: number;
+  /** At most this many places searched (default: no bound): past it the answer is `partial`, the way to where it got closest. */
+  readonly maxNodes?: number;
+  /**
+   * Doors whose portal prop is shut and stops walkers (`voxelPortal`): `open-only` (default) a path goes round them or
+   * finds none; `shut-too` it goes through them, for a game whose characters open doors.
+   */
+  readonly doors?: 'open-only' | 'shut-too';
+}
+```
+
+<a id="script-type-voxel-surface-options"></a>
+## `VoxelSurfaceOptions`
+
+```ts
+/** What `surfaceAt` reads besides the fields that cost nothing more. */
+export interface VoxelSurfaceOptions {
+  /**
+   * Also the two distances (`materialEdge`, `construction`): they search every column within 8 m of the point, about a
+   * hundred times the cells the other fields read, so ask for them where a decision needs them, not every step.
+   */
+  readonly distances?: boolean;
 }
 ```

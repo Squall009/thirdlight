@@ -1,4 +1,4 @@
-# Types (AcknowledgeBehaviorTrustArgs to EditMode)
+# Types (AcknowledgeBehaviorTrustArgs to EffectParameter)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -1492,4 +1492,85 @@ Declared in `packages/voxel/src/edit-command.ts`.
  *   their shape; when its voxel names no role, each cell keeps its own.
  */
 type EditMode = 'place' | 'add' | 'dig' | 'paint';
+```
+
+<a id="type-edit-version"></a>
+### EditVersion
+
+Declared in `packages/voxel/src/edit-command.ts`.
+
+```ts
+/** A version this build reads. */
+type EditVersion = 2 | 3 | 4;
+```
+
+<a id="type-edit-voxel"></a>
+### EditVoxel
+
+Declared in `packages/voxel/src/edit-command.ts`.
+
+```ts
+/** The voxel a stroke writes: its shape comes from the stroke (full, or its coverage when smooth). */
+interface EditVoxel {
+  readonly material: number;
+  /** Left out only by a `paint`: each cell keeps its role. */
+  readonly role?: number;
+  readonly wetness: number;
+}
+```
+
+<a id="type-effect-parameter-types"></a>
+### EFFECT_PARAMETER_TYPES
+
+Declared in `packages/project-model/src/effects.ts`.
+
+```ts
+const EFFECT_PARAMETER_TYPES: readonly ["float", "vec3", "color"];
+```
+
+<a id="type-effect-def"></a>
+### EffectDef
+
+Declared in `packages/project-model/src/effects.ts`.
+
+```ts
+interface EffectDef {
+  effectId: string;
+  name: string;
+  /** Seconds of one cycle (bursts and the effect time refer to it). */
+  duration: number;
+  /** true: the cycle restarts at the end; false: spawning stops and the effect ends when its particles are gone. */
+  loop: boolean;
+  /** The random seed (0 – 2^32−1). */
+  seed: number;
+  /** Culling bounds around the origin (metres, effect space). */
+  bounds: { center: [number, number, number]; size: [number, number, number] };
+  /** Exposed parameters (absent = none; list order is the Inspector's). */
+  parameters?: EffectParameter[];
+  /** The particle systems, in evaluation order (events reach later systems in the same step). */
+  systems: EffectSystem[];
+}
+```
+
+<a id="type-effect-parameter"></a>
+### EffectParameter
+
+Declared in `packages/project-model/src/effects.ts`.
+
+```ts
+/** An exposed parameter of an effect (read by Parameter nodes of its systems). */
+interface EffectParameter {
+  /** An identifier (Parameter nodes and overrides name it). */
+  key: string;
+  type: EffectParameterType;
+  /** float: a number; vec3: 3 numbers; color: "#rrggbb". */
+  default: number | number[] | string;
+  min?: number;
+  max?: number;
+  /** Public (absent) = objects may override it; private = the effect's own value only. */
+  visibility?: 'public' | 'private';
+  label?: string;
+  group?: string;
+  tooltip?: string;
+}
 ```

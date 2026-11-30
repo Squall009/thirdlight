@@ -1,17 +1,8 @@
-# Graph: Visual script (part 4, from Health events (`api.health.events`))
+# Graph: Visual script (part 4, from Patrol)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
-
-<a id="node-behavior--api-health-events"></a>
-### Health events (`api.health.events`)
-
-Every object's health events of the previous step (damaged, healed, died), in the order they happened.
-
-Outputs:
-
-- `value` (list)
 
 <a id="graph-behavior--patrol"></a>
 ## Patrol
@@ -1052,133 +1043,6 @@ Outputs:
 
 - `value` (list)
 
-<a id="graph-behavior--scatter"></a>
-## Scatter
-
-- Scatter copies near (`api.scatter.near`): The copies standing within `radius` metres of a world position (measured across the ground, x and z), nearest first: of one rule or object only, hidden ones too (`hidden: true`), at most `limit` (default 64, at most 1,024).
-- Scatter copy (`api.scatter.get`): The copy at an address (hidden ones too), or null when there is none or it was removed.
-- Hide scatter copy (`api.scatter.hide`): Hide a copy: it is not drawn and does not collide until shown again. False when there is no such copy or it is hidden already.
-- Show scatter copy (`api.scatter.show`): Show a hidden copy again. False when it is not hidden.
-- Remove scatter copy (`api.scatter.remove`): Remove a copy for the rest of the run (not drawn, no collider). False when there is no such copy (or it is gone already).
-
-<a id="node-behavior--api-scatter-near"></a>
-### Scatter copies near (`api.scatter.near`)
-
-The copies standing within `radius` metres of a world position (measured across the ground, x and z), nearest first: of one rule or object only, hidden ones too (`hidden: true`), at most `limit` (default 64, at most 1,024).
-
-Inputs:
-
-- `position` (vector)
-- `radius` (number)
-- `rule` (string)
-- `source` (string)
-- `hidden` (boolean)
-- `limit` (number)
-
-Outputs:
-
-- `value` (list)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `position` | position | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
-| `radius` | radius | number | `10` | -1000000000 – 1000000000 |
-| `rule` | rule | string | `""` | ≤ 256 chars |
-| `source` | source | string | `""` | ≤ 256 chars |
-| `hidden` | hidden | boolean | `false` |  |
-
-<a id="node-behavior--api-scatter-get"></a>
-### Scatter copy (`api.scatter.get`)
-
-The copy at an address (hidden ones too), or null when there is none or it was removed.
-
-Inputs:
-
-- `address` (string)
-
-Outputs:
-
-- `address` (string)
-- `source` (string)
-- `rule` (string)
-- `cell` (vector)
-- `position` (vector)
-- `rotation` (list)
-- `scale` (number)
-- `hidden` (boolean)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `address` | address | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-scatter-hide"></a>
-### Hide scatter copy (`api.scatter.hide`)
-
-Hide a copy: it is not drawn and does not collide until shown again. False when there is no such copy or it is hidden already.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `address` (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `address` | address | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-scatter-show"></a>
-### Show scatter copy (`api.scatter.show`)
-
-Show a hidden copy again. False when it is not hidden.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `address` (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `address` | address | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-scatter-remove"></a>
-### Remove scatter copy (`api.scatter.remove`)
-
-Remove a copy for the rest of the run (not drawn, no collider). False when there is no such copy (or it is gone already).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `address` (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `address` | address | string | `""` | ≤ 256 chars |
-
 <a id="graph-behavior--splines"></a>
 ## Splines
 
@@ -1259,70 +1123,6 @@ Fields:
 | `entityId` | entity | string | `""` | ≤ 256 chars |
 | `position` | position | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
 | `level` | level | boolean | `false` |  |
-
-<a id="graph-behavior--surface"></a>
-## Surface
-
-- Surface at (`api.surface.at`): The ground at or below a world position, or null where no loaded terrain tile has ground (a hole, off the level).
-- Top surface (`api.surface.top`): The highest ground at world x, z, or null where there is none.
-
-<a id="node-behavior--api-surface-at"></a>
-### Surface at (`api.surface.at`)
-
-The ground at or below a world position, or null where no loaded terrain tile has ground (a hole, off the level).
-
-Inputs:
-
-- `position` (vector)
-
-Outputs:
-
-- `source` (string)
-- `object` (string)
-- `height` (number)
-- `point` (vector)
-- `normal` (vector)
-- `slope` (number)
-- `layers` (vector)
-- `weights` (vector)
-- `wetness` (number)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `position` | position | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
-
-<a id="node-behavior--api-surface-top"></a>
-### Top surface (`api.surface.top`)
-
-The highest ground at world x, z, or null where there is none.
-
-Inputs:
-
-- `x` (number)
-- `z` (number)
-
-Outputs:
-
-- `source` (string)
-- `object` (string)
-- `height` (number)
-- `point` (vector)
-- `normal` (vector)
-- `slope` (number)
-- `layers` (vector)
-- `weights` (vector)
-- `wetness` (number)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `x` | x | number | `0` | -1000000000 – 1000000000 |
-| `z` | z | number | `0` | -1000000000 – 1000000000 |
 
 <a id="graph-behavior--voxels"></a>
 ## Voxels
@@ -1456,3 +1256,126 @@ Fields:
 | `x` | x | number | `0` | -1000000000 – 1000000000 |
 | `y` | y | number | `0` | -1000000000 – 1000000000 |
 | `z` | z | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-voxels-save"></a>
+### Save voxel changes (`api.voxels.save`)
+
+Make a save of the game's changes to the world (its structures' too): returns the save's id, answered in `ctx.voxels.saves` at a later step with the save's bytes (and the same as text for a save document).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (number)
+
+<a id="graph-behavior--camera"></a>
+## Camera
+
+- Activate camera (`api.camera.activate`): Enable a virtual camera and bring it in front of the cameras of its priority (it goes live unless a higher priority is enabled). `false` when there is no such camera.
+- Deactivate camera (`api.camera.deactivate`): Disable a virtual camera (the view blends to the next one, or to the default pose when none is left).
+- Set camera priority (`api.camera.setPriority`): Set a camera's priority (−1000–1000; the enabled camera with the highest is live).
+- Set camera target (`api.camera.setTarget`): Point a camera at another target entity ('' for none). An empty entity means this object.
+- Set camera rig (`api.camera.set`): Set a camera's rig values (each optional): distance, yaw, pitch (kept within its pitch limits), progress and railSpeed of a rail camera, field of view, letterbox, the orbit point, the target offset.
+- Turn camera (`api.camera.turn`): Turn a camera by whole steps (an orbit-a-point camera: its turn step; positive turns left).
+- Shake camera (`api.camera.shake`): Shake the view: up to `amplitude` metres (and `rotation` degrees), `frequency` times a second (default 8), fading out over `seconds`. Seeded: the same run shakes the same way (`seed` picks another pattern).
+- Set see-through (`api.camera.setSeeThrough`): Change see-through (each field optional; the rest stay as the project or an earlier call set them): what stands between the camera and a subject thins to a dither in a soft circle round it. Whether it is on is the live camera's choice (its occlusion mode) until a call names `enabled`, which then holds over every camera; `enabled: null` gives it back to the cameras. `subjects` are entity ids (as ma
+- Live camera (`api.camera.live`): The live virtual camera, or null while none is (the view holds the default pose).
+- Camera blending (`api.camera.blending`): A blend between two cameras is in progress.
+- Camera state (`api.camera.get`): A virtual camera's live rig values, or null when there is no such camera.
+- World to screen (`api.camera.worldToScreen`): Where a world point appears on screen (x, y 0–1 from the top left), how far in front of the camera it is, and whether it is in view.
+- Screen to ray (`api.camera.screenToRay`): The ray from the camera through a screen point (x, y 0–1 from the top left): its origin and unit direction.
+
+<a id="node-behavior--api-camera-activate"></a>
+### Activate camera (`api.camera.activate`)
+
+Enable a virtual camera and bring it in front of the cameras of its priority (it goes live unless a higher priority is enabled). `false` when there is no such camera.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `cameraId` "camera" (string)
+- `time` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `cameraId` | camera | string | `""` | ≤ 256 chars |
+| `blend` | blend | enum | `"cut"` | `cut`, `linear`, `eased`, `none` |
+
+<a id="node-behavior--api-camera-deactivate"></a>
+### Deactivate camera (`api.camera.deactivate`)
+
+Disable a virtual camera (the view blends to the next one, or to the default pose when none is left).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `cameraId` "camera" (string)
+- `time` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `cameraId` | camera | string | `""` | ≤ 256 chars |
+| `blend` | blend | enum | `"cut"` | `cut`, `linear`, `eased`, `none` |
+
+<a id="node-behavior--api-camera-set-priority"></a>
+### Set camera priority (`api.camera.setPriority`)
+
+Set a camera's priority (−1000–1000; the enabled camera with the highest is live).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `cameraId` "camera" (string)
+- `priority` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `cameraId` | camera | string | `""` | ≤ 256 chars |
+| `priority` | priority | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-camera-set-target"></a>
+### Set camera target (`api.camera.setTarget`)
+
+Point a camera at another target entity ('' for none). An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `cameraId` "camera" (string)
+- `entityId` "target" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `cameraId` | camera | string | `""` | ≤ 256 chars |
+| `entityId` | target | string | `""` | ≤ 256 chars |

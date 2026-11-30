@@ -1,113 +1,8 @@
-# Script API types (from `BehaviorStats`)
+# Script API types (from `BehaviorDialogue`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
-
-<a id="script-type-behavior-stats"></a>
-## `BehaviorStats`
-
-```ts
-/**
- * `ctx.stats` (and `$flow.stats` in UI documents): how the game runs on this
- * device, measured by the page over its last stats window. Presentation, not
- * simulation state: not in the digest or a save; a replay on another device
- * reads that device's. All zero until the first window ends.
- */
-export interface BehaviorStats {
-  /** Frames drawn per second over the window. */
-  readonly fps: number;
-  /** The time from one frame to the next (ms). */
-  readonly frameMs: BehaviorStatsTime;
-  /** The page thread's work per frame (ms): the simulation's steps when it runs on the page, the frame's host work and the draw calls' submission. */
-  readonly cpuMs: BehaviorStatsTime;
-  /** The GPU's time per frame (ms) from timestamp queries; null where the browser or GPU has none (not measured). */
-  readonly gpuMs: BehaviorStatsTime | null;
-  /** Draw calls of the last frame. */
-  readonly drawCalls: number;
-  /** Triangles of the last frame. */
-  readonly triangles: number;
-  /** Texture bytes resident on the GPU (streamed and fixed, images inside models included). */
-  readonly textureBytes: number;
-  /** The texture budget (bytes; the setting texture_budget_mb). */
-  readonly textureBudgetBytes: number;
-  /** Geometry bytes of the loaded models. */
-  readonly geometryBytes: number;
-  /** Objects in the simulation. */
-  readonly entities: number;
-  /** The quality level drawn: its id ("low", "medium", "high", or one of the project's own levels). */
-  readonly quality: string;
-  /** The frame-rate cap the page draws under (30, 60 or 120 fps), or null for none (the display's rate). */
-  readonly frameRateCap: number | null;
-  /** Occlusion culling in the last frame (the project's occlusion_culling setting, its quality level's). */
-  readonly occlusion: BehaviorStatsOcclusion;
-  /** The lighting drawn: its tier, live or saved, settled (reported again as soon as it changes). */
-  readonly lighting: BehaviorStatsLighting;
-  /** The window the times are measured over (ms). */
-  readonly windowMs: number;
-}
-```
-
-<a id="script-type-behavior-display"></a>
-## `BehaviorDisplay`
-
-```ts
-/**
- * `ctx.display`: the frame-rate cap — the most frames per second the page
- * draws, so a game that needs no more than 30 or 60 does not drain a phone's
- * battery at the display's 120 Hz. Game time is unaffected (the simulation
- * keeps its fixed step). Presentation, not simulation state: not in the
- * digest or a save; a game keeps a player's choice in its settings document
- * (a settings field bound to `frameRateCap`). Starts at the project's
- * `frame_rate_cap` setting.
- */
-export interface BehaviorDisplay {
-  /**
-   * The cap in frames per second (30, 60 or 120), or null for none (the display's rate).
-   * @graphNode Frame-rate cap
-   */
-  readonly frameRateCap: number | null;
-  /**
-   * Cap the frame rate at 30, 60 or 120 fps, or null (or 0) for none (the display's rate); false for any other value (nothing changes).
-   * @graphNode Set frame-rate cap
-   */
-  setFrameRateCap(fps: number | null): boolean;
-}
-```
-
-<a id="script-type-behavior-lighting"></a>
-## `BehaviorLighting`
-
-```ts
-/**
- * `ctx.lighting`: the lighting the page draws on this device — the quality
- * level's lighting tier and whether the light has settled after a load or a
- * change (a lamp switched, a block dug, time of day). Presentation, as
- * `ctx.stats`: measured by the page, not in the digest or a save.
- */
-export interface BehaviorLighting {
-  /**
-   * The lighting tier: 'low' (saved light only, always on WebGL 2), 'medium' or 'high' (live).
-   * @graphNode Lighting tier
-   */
-  readonly tier: 'low' | 'medium' | 'high';
-  /**
-   * The static surfaces' light is computed live on this device.
-   * @graphNode Lighting live
-   */
-  readonly live: boolean;
-  /**
-   * The lighting has caught up (live: nothing left to light again; saved: the saved light read).
-   * @graphNode Lighting settled
-   */
-  readonly settled: boolean;
-  /**
-   * True in the first step after the lighting settled (the event: a loading screen may lift then); false in every other step.
-   * @graphNode Lighting just settled
-   */
-  readonly justSettled: boolean;
-}
-```
 
 <a id="script-type-behavior-dialogue"></a>
 ## `BehaviorDialogue`
@@ -880,8 +775,6 @@ export interface PhysicsHit {
   normal: [number, number, number];
   /** Metres from the ray's origin. */
   distance: number;
-  /** A scatter copy's address when the ray hit one (then `entityId` is the terrain it stands on; `ctx.scatter` takes it). */
-  scatter?: string;
 }
 ```
 
@@ -1388,4 +1281,38 @@ export interface DebugCommandOptions {
 ```ts
 /** The arguments of one debug command call. */
 export type DebugCommandArgs = Readonly<Record<string, DebugCommandArg>>;
+```
+
+<a id="script-type-spline-pose"></a>
+## `SplinePose`
+
+```ts
+/** A place on a spline and its cross-section (world metres, unit vectors). */
+export interface SplinePose {
+  /** Metres along the curve from its start (wrapped on a closed curve, clamped on an open one). */
+  readonly distance: number;
+  readonly position: readonly [number, number, number];
+  /** Along the curve. */
+  readonly tangent: readonly [number, number, number];
+  /** Across to the right, turned by the roll. */
+  readonly right: readonly [number, number, number];
+  readonly up: readonly [number, number, number];
+  /** Metres across, and degrees of roll. */
+  readonly width: number;
+  readonly roll: number;
+}
+```
+
+<a id="script-type-spline-nearest-info"></a>
+## `SplineNearestInfo`
+
+```ts
+/** The nearest place on a spline to a point. */
+export interface SplineNearestInfo {
+  /** Metres along the curve. */
+  readonly distance: number;
+  readonly position: readonly [number, number, number];
+  /** Metres from the point to the curve. */
+  readonly offset: number;
+}
 ```

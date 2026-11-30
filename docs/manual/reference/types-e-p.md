@@ -1,156 +1,8 @@
-# Types (EditTerrainArgs to ModePhysics)
+# Types (EffectParameterType to PATH_PAINT_SIDES)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
-
-<a id="type-edit-terrain-args"></a>
-### EditTerrainArgs
-
-Declared in `packages/commands/src/terrain-ops.ts`.
-
-```ts
-/** `editTerrain` args (which keys a kind takes: `EDIT_TERRAIN_KEYS`). */
-interface EditTerrainArgs {
-  entityId: string;
-  kind: EditTerrainKind;
-  /** Brush kinds: the stroke's points (world x, z). */
-  dabs?: [number, number][];
-  /** Metres (a ramp: half its width). */
-  radius?: number;
-  /** raise, lower, noise: metres at the centre; the others: the blend at the centre (0–1]. */
-  strength?: number;
-  falloff?: BrushFalloff;
-  /** A curve falloff's share of the radius at full strength (0–0.95; absent: 0.5). */
-  hardness?: number;
-  /** paint: the most of the way to the layer one stroke takes a sample, (0, 1] (strength is one dab's); absent: no ceiling. */
-  opacity?: number;
-  /** Sculpt kinds and paint: noise a dab's weight is multiplied by, anchored to the terrain (seamless across its tiles and strokes); absent: none. */
-  mask?: BrushMask;
-  /** flatten: the world height levelled to. */
-  height?: number;
-  /** noise: the size of its bumps (metres) and its seed. */
-  scale?: number;
-  seed?: number;
-  /** ramp: its two ends (world x, y, z). */
-  from?: [number, number, number];
-  to?: [number, number, number];
-  /** paint: the material layer painted (0–255). */
-  layer?: number;
-  /** paint: take hand paint back toward the baked layers; holes: fill holes back; scatter: take the rule's copies off. */
-  erase?: boolean;
-  /** scatter: the scatter rule whose copies the stroke puts on (or, with erase, takes off). */
-  rule?: string;
-  /** import: the staged file, its form, (raw16) its size and byte order, the tile it starts at, and the heights its 0 and 65535 stand for (metres above the terrain object; absent: the terrain's range). */
-  stageId?: string;
-  format?: HeightmapFormat;
-  size?: [number, number];
-  byteOrder?: 'little' | 'big';
-  at?: [number, number];
-  range?: [number, number];
-  /** bake: the material rules set and baked (absent: the terrain's own baked again — unless only `scatter` is given; empty: none, every sample layer 0 again). */
-  rules?: SurfaceRule[];
-  /** bake: the scatter rules set and baked (absent: the terrain's own baked again; empty: none, their copies and hand edits gone). */
-  scatter?: ScatterRule[];
-  /** erode: the erosion layer written (absent: "erosion"), the world box [x0, z0, x1, z1], the runs (and `seed`). */
-  layerId?: string;
-  rect?: [number, number, number, number];
-  hydraulic?: ErosionSettings['hydraulic'];
-  thermal?: ErosionSettings['thermal'];
-  /** addTiles: the tile coordinates made ([x, z]), each carrying on from its neighbours' edges. */
-  tiles?: [number, number][];
-}
-```
-
-<a id="type-edit-terrain-kind"></a>
-### EditTerrainKind
-
-Declared in `packages/commands/src/terrain-ops.ts`.
-
-```ts
-type EditTerrainKind = TerrainSculptKind | 'ramp' | 'paint' | 'holes' | 'import' | 'bake' | 'scatter' | 'erode' | 'addTiles';
-```
-
-<a id="type-edit-version"></a>
-### EditVersion
-
-Declared in `packages/voxel/src/edit-command.ts`.
-
-```ts
-/** A version this build reads. */
-type EditVersion = 2 | 3 | 4;
-```
-
-<a id="type-edit-voxel"></a>
-### EditVoxel
-
-Declared in `packages/voxel/src/edit-command.ts`.
-
-```ts
-/** The voxel a stroke writes: its shape comes from the stroke (full, or its coverage when smooth). */
-interface EditVoxel {
-  readonly material: number;
-  /** Left out only by a `paint`: each cell keeps its role. */
-  readonly role?: number;
-  readonly wetness: number;
-}
-```
-
-<a id="type-effect-parameter-types"></a>
-### EFFECT_PARAMETER_TYPES
-
-Declared in `packages/project-model/src/effects.ts`.
-
-```ts
-const EFFECT_PARAMETER_TYPES: readonly ["float", "vec3", "color"];
-```
-
-<a id="type-effect-def"></a>
-### EffectDef
-
-Declared in `packages/project-model/src/effects.ts`.
-
-```ts
-interface EffectDef {
-  effectId: string;
-  name: string;
-  /** Seconds of one cycle (bursts and the effect time refer to it). */
-  duration: number;
-  /** true: the cycle restarts at the end; false: spawning stops and the effect ends when its particles are gone. */
-  loop: boolean;
-  /** The random seed (0 – 2^32−1). */
-  seed: number;
-  /** Culling bounds around the origin (metres, effect space). */
-  bounds: { center: [number, number, number]; size: [number, number, number] };
-  /** Exposed parameters (absent = none; list order is the Inspector's). */
-  parameters?: EffectParameter[];
-  /** The particle systems, in evaluation order (events reach later systems in the same step). */
-  systems: EffectSystem[];
-}
-```
-
-<a id="type-effect-parameter"></a>
-### EffectParameter
-
-Declared in `packages/project-model/src/effects.ts`.
-
-```ts
-/** An exposed parameter of an effect (read by Parameter nodes of its systems). */
-interface EffectParameter {
-  /** An identifier (Parameter nodes and overrides name it). */
-  key: string;
-  type: EffectParameterType;
-  /** float: a number; vec3: 3 numbers; color: "#rrggbb". */
-  default: number | number[] | string;
-  min?: number;
-  max?: number;
-  /** Public (absent) = objects may override it; private = the effect's own value only. */
-  visibility?: 'public' | 'private';
-  label?: string;
-  group?: string;
-  tooltip?: string;
-}
-```
 
 <a id="type-effect-parameter-type"></a>
 ### EffectParameterType
@@ -311,20 +163,6 @@ interface EnvironmentPresetLightmap {
   intensity?: number;
   /** Tints the baked light (absent: white). */
   tint?: string;
-}
-```
-
-<a id="type-erosion-settings"></a>
-### ErosionSettings
-
-Declared in `packages/project-model/src/terrain-erosion.ts`.
-
-```ts
-/** One erosion run: hydraulic first, then thermal (either may be absent, not both). */
-interface ErosionSettings {
-  hydraulic?: HydraulicErosion;
-  thermal?: ThermalErosion;
-  seed?: number;
 }
 ```
 
@@ -792,42 +630,6 @@ interface HeightFogConfig {
 }
 ```
 
-<a id="type-heightmap-format"></a>
-### HeightmapFormat
-
-Declared in `packages/project-model/src/terrain-import.ts`.
-
-```ts
-type HeightmapFormat = 'png16' | 'raw16';
-```
-
-<a id="type-hydraulic-erosion"></a>
-### HydraulicErosion
-
-Declared in `packages/project-model/src/terrain-erosion.ts`.
-
-```ts
-/** Hydraulic erosion's settings (absent fields take {@link HYDRAULIC_DEFAULTS}). */
-interface HydraulicErosion {
-  /** Droplets per sample of the rectangle. */
-  droplets?: number;
-  /** How fast a droplet takes up ground it can carry (0–1]. */
-  erosion?: number;
-  /** How fast it drops what it carries past its capacity (0–1]. */
-  deposition?: number;
-  /** Sediment a droplet carries per unit of speed, water and slope. */
-  capacity?: number;
-  /** Water lost a step (0–0.5). */
-  evaporation?: number;
-  /** How much of its direction a droplet keeps against the slope [0–0.95]. */
-  inertia?: number;
-  /** Steps a droplet runs before it stops. */
-  lifetime?: number;
-  /** Samples round a droplet it erodes from (a wider radius cuts smoother channels). */
-  radius?: number;
-}
-```
-
 <a id="type-import-assets-args"></a>
 ### ImportAssetsArgs
 
@@ -1101,23 +903,6 @@ interface KitPiece {
   piece?: string;
   /** Relative weight when the slot holds several pieces (absent: 1), as a block look's. */
   weight?: number;
-}
-```
-
-<a id="type-layer-common"></a>
-### LayerCommon
-
-Declared in `packages/project-model/src/terrain-layers.ts`.
-
-```ts
-interface LayerCommon {
-  /** Unique within the terrain. */
-  id: string;
-  name?: string;
-  /** Stored only when false: the layer changes nothing until switched on again. */
-  enabled?: boolean;
-  /** 0–1, the share of the layer's change kept (absent: 1). */
-  strength?: number;
 }
 ```
 
@@ -1595,4 +1380,264 @@ Declared in `packages/project-model/src/modes.ts`.
 
 ```ts
 type ModePhysics = 'run' | 'hold';
+```
+
+<a id="type-mode-transition"></a>
+### ModeTransition
+
+Declared in `packages/project-model/src/modes.ts`.
+
+```ts
+/**
+ * How a switch looks: the camera blend into the mode's camera and an
+ * optional overlay document (a fade panel: its own show/hide tweens are the
+ * fade) shown for `fadeTime` seconds from the switch.
+ */
+interface ModeTransition {
+  /** The camera blend (absent: the incoming camera's own blend). */
+  blend?: ModeBlend;
+  /** Seconds of the camera blend (0–30; absent: the camera's own). */
+  blendTime?: number;
+  /** A UI document shown for `fadeTime` seconds from the switch (its show/hide tweens make the fade). */
+  fade?: string;
+  /** Seconds the fade document stays (0.05–10; default 0.5). */
+  fadeTime?: number;
+}
+```
+
+<a id="type-mode-ungrouped"></a>
+### ModeUngrouped
+
+Declared in `packages/project-model/src/modes.ts`.
+
+```ts
+type ModeUngrouped = 'tick' | 'pause';
+```
+
+<a id="type-move-entities-args"></a>
+### MoveEntitiesArgs
+
+Declared in `packages/commands/src/types.ts`.
+
+```ts
+/**
+ * `moveEntities`: any number of entities (one request's bytes), moved with their subtrees
+ * under `parentId` (null = root), just before the sibling `beforeId` or
+ * (absent/null) after the parent's last child. World transforms are kept.
+ */
+interface MoveEntitiesArgs {
+  entityIds: string[];
+  parentId: string | null;
+  beforeId?: string | null;
+  /** Another scene to move them into (the host gives the command that scene as `otherScene`). */
+  sceneId?: string;
+}
+```
+
+<a id="type-move-item-ref"></a>
+### MoveItemRef
+
+Declared in `packages/commands/src/move-ops.ts`.
+
+```ts
+/** An item a move names: an asset (`asset` or its own kind), a resource kind, or `scene`. */
+interface MoveItemRef {
+  kind: string;
+  id: string;
+}
+```
+
+<a id="type-move-resources-args"></a>
+### MoveResourcesArgs
+
+Declared in `packages/commands/src/move-ops.ts`.
+
+```ts
+/** `moveResources` args: the items and folders moved into `to` (a folder of the game folder; `""`: its top). */
+interface MoveResourcesArgs {
+  items?: MoveItemRef[];
+  folders?: string[];
+  to: string;
+}
+```
+
+<a id="type-msaa-sample-counts"></a>
+### MSAA_SAMPLE_COUNTS
+
+Declared in `packages/project-model/src/quality-levels.ts`.
+
+```ts
+/**
+ * MSAA sample counts a level may ask for. WebGPU multisamples only at 1 or 4
+ * samples (its render targets take no other count), so 4 is the one count
+ * both renderers draw; 0 draws without MSAA.
+ */
+const MSAA_SAMPLE_COUNTS: readonly [0, 4];
+```
+
+<a id="type-msaa-samples"></a>
+### MsaaSamples
+
+Declared in `packages/project-model/src/quality-levels.ts`.
+
+```ts
+type MsaaSamples = (typeof MSAA_SAMPLE_COUNTS)[number];
+```
+
+<a id="type-occlusion-culling-modes"></a>
+### OCCLUSION_CULLING_MODES
+
+Declared in `packages/project-model/src/render-settings.ts`.
+
+```ts
+/**
+ * Occlusion culling: what solid things in front hide is not drawn. `on`
+ * culls with a depth pyramid on WebGPU (WebGL 2 has no culling path and
+ * draws everything); `auto` (and a project that does not set it) culls
+ * nothing for now: the depth pyramid's two-pass frame costs an open view more
+ * than it saves at the sizes measured; `off` draws everything in view.
+ * Culling draws the same picture as without it, so `on` changes cost, never
+ * the look.
+ */
+const OCCLUSION_CULLING_MODES: readonly ["off", "auto", "on"];
+```
+
+<a id="type-occlusion-culling"></a>
+### OcclusionCulling
+
+Declared in `packages/project-model/src/render-settings.ts`.
+
+```ts
+type OcclusionCulling = (typeof OCCLUSION_CULLING_MODES)[number];
+```
+
+<a id="type-owned-component"></a>
+### OwnedComponent
+
+Declared in `packages/commands/src/change-types.ts`.
+
+```ts
+/** Every `setComponent`-owned component (the base five plus the six v3 ones). */
+type OwnedComponent =
+  | 'box'
+  | 'camera'
+  | 'model'
+  | 'collider'
+  | 'controller'
+  | V3OwnedComponent;
+```
+
+<a id="type-packed-channel"></a>
+### PackedChannel
+
+Declared in `packages/project-model/src/types-v2.ts`.
+
+```ts
+/** One channel of a packed texture: a channel of a texture asset's version, or a constant. */
+type PackedChannel = { assetId: string; digest: string; channel: 'r' | 'g' | 'b' | 'a' } | { value: number };
+```
+
+<a id="type-packed-from"></a>
+### PackedFrom
+
+Declared in `packages/project-model/src/types-v2.ts`.
+
+```ts
+/**
+ * A KTX2 texture (an array when it has several layers) packed at
+ * import from texture assets, channel by channel: per layer its R, G, B and A
+ * sources.
+ */
+interface PackedFrom {
+  layers: PackedChannel[][];
+  converter: { name: 'ktx2-encoder'; version: string };
+  encoding: 'color' | 'normal' | 'data';
+  /**
+   * Per layer: made from texels transcoded out of a lossy KTX2 and encoded
+   * again (false: joined as stored, or encoded from a lossless image).
+   * Absent on textures packed before KTX2 sources were taken.
+   */
+  reencoded?: boolean[];
+}
+```
+
+<a id="type-paint-instances-args"></a>
+### PaintInstancesArgs
+
+Declared in `packages/commands/src/instance-stroke-ops.ts`.
+
+```ts
+/** `paintInstances` args: the instance set and one stroke. */
+interface PaintInstancesArgs extends InstanceStroke {
+  entityId: string;
+}
+```
+
+<a id="type-paint-vec3"></a>
+### PaintVec3
+
+Declared in `packages/project-model/src/vertex-paint-stroke.ts`.
+
+```ts
+type PaintVec3 = [number, number, number];
+```
+
+<a id="type-paint-vertices-args"></a>
+### PaintVerticesArgs
+
+Declared in `packages/commands/src/vertex-paint-ops.ts`.
+
+```ts
+/** `paintVertices` args: the object and one stroke. */
+interface PaintVerticesArgs extends VertexPaintStroke {
+  entityId: string;
+}
+```
+
+<a id="type-partial-transform-args"></a>
+### PartialTransformArgs
+
+Declared in `packages/commands/src/entity-types.ts`.
+
+```ts
+/**
+ * Partial transform args: any non-empty subset; a present field replaces the
+ * whole field (arrays are never merged component-wise). Element values
+ * (length, finiteness, ranges, quaternion norm) are re-checked by the
+ * project-model validation of the resulting scene.
+ */
+interface PartialTransformArgs {
+  position?: readonly number[];
+  rotation?: readonly number[];
+  scale?: readonly number[];
+}
+```
+
+<a id="type-paste-entities-args"></a>
+### PasteEntitiesArgs
+
+Declared in `packages/commands/src/types.ts`.
+
+```ts
+/**
+ * `pasteEntities`: create copies of full entity values in one transaction
+ * (Duplicate, Copy/Paste — also across scenes). See `paste-ops.ts`.
+ */
+interface PasteEntitiesArgs {
+  entities: { id: string; parentId?: string; components: Record<string, unknown> }[];
+  /** The parent of the pasted roots (null = scene root); absent = each root's own parentId. */
+  parentId?: string | null;
+  /** Added to the positions of the copies placed in world space. */
+  offset?: [number, number, number];
+}
+```
+
+<a id="type-path-paint-sides"></a>
+### PATH_PAINT_SIDES
+
+Declared in `packages/project-model/src/vertex-paint.ts`.
+
+```ts
+/** The sides of a path its paint is kept for: the faces to the left and right of travel, and the faces looking up or down. */
+const PATH_PAINT_SIDES: readonly ["left", "right", "top"];
 ```

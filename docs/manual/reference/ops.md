@@ -46,8 +46,6 @@ interface MutationSuccess {
   appliedOf?: string;
   /** undo/redo only: the origin of that original command (or null). */
   originOfApplied?: Origin | null;
-  /** editTerrain only: the tiles it wrote and added ([x, z]), the samples (hole cells) it changed, the heights it clamped to the range. */
-  terrain?: { tiles: [number, number][]; added: [number, number][]; changed: number; clamped?: number };
   history: HistoryDepths;
 }
 
@@ -103,7 +101,7 @@ interface MutationFailure {
 | [`deleteUiTheme`](ops-detail.md#op-deleteUiTheme) | { uiThemeId: string } | `uiThemes` |
 | [`deleteVoxelKit`](ops-detail.md#op-deleteVoxelKit) | { voxelKitId: string } | `voxelKits` |
 | [`editBlocks`](ops-detail.md#op-editBlocks) | { entityId: string; edits: unknown[] } |  |
-| [`editTerrain`](ops-detail.md#op-editTerrain) | EditTerrainArgs |  |
+| [`editTerrain`](ops-detail.md#op-editTerrain) | { entityId: string } |  |
 | [`editVoxels`](ops-detail.md#op-editVoxels) | { world: string; command: VoxelEditCommand } |  |
 | [`graphEdit`](ops-detail.md#op-graphEdit) | { owner: { kind: string; id: string }; ops: GraphOp[] } | `effects`, `dialogues`, `graphs` |
 | [`importAssets`](ops-detail.md#op-importAssets) | ImportAssetsArgs | `assets` |

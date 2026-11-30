@@ -830,28 +830,12 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "Project debug commands (run by tools and the in-game console, recorded with the input)."
     },
     {
-      "name": "scatter",
-      "kind": "property",
-      "detail": "BehaviorScatter | undefined",
-      "type": "BehaviorScatter",
-      "optional": true,
-      "doc": "The trees, rocks and other copies the terrains' scatter rules placed — find them by place, read them by address, hide, show or remove one (a ray that hits one names it: `PhysicsHit.scatter`)."
-    },
-    {
       "name": "splines",
       "kind": "property",
       "detail": "BehaviorSplines | undefined",
       "type": "BehaviorSplines",
       "optional": true,
       "doc": "The splines of the loaded scenes — a place and cross-section along one, its length, the nearest place on it."
-    },
-    {
-      "name": "surface",
-      "kind": "property",
-      "detail": "BehaviorSurface | undefined",
-      "type": "BehaviorSurface",
-      "optional": true,
-      "doc": "The ground at a point from the terrain there — height, normal, slope, material layer weights (footsteps, effects, placing things)."
     },
     {
       "name": "voxels",
@@ -2139,45 +2123,6 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "Change a value of the project settings document (kept in the player's browser; an engine setting it drives — volume, quality — applies at once). False when the key is unknown or the value does not fit."
     }
   ],
-  "BehaviorScatter": [
-    {
-      "name": "near",
-      "kind": "method",
-      "detail": "(position: readonly [number, number, number], radius: number, options?: { rule?: string | undefined; source?: string | undefined; hidden?: boolean | undefined; limit?: number | undefined; } | undefined): readonly ScatterCopyInfo[]",
-      "doc": "The copies standing within `radius` metres of a world position (measured across the ground, x and z), nearest first: of one rule or object only, hidden ones too (`hidden: true`), at most `limit` (default 64, at most 1,024)."
-    },
-    {
-      "name": "get",
-      "kind": "method",
-      "detail": "(address: string): ScatterCopyInfo | null",
-      "returns": "ScatterCopyInfo",
-      "doc": "The copy at an address (hidden ones too), or null when there is none or it was removed."
-    },
-    {
-      "name": "hide",
-      "kind": "method",
-      "detail": "(address: string): boolean",
-      "doc": "Hide a copy: it is not drawn and does not collide until shown again. False when there is no such copy or it is hidden already."
-    },
-    {
-      "name": "show",
-      "kind": "method",
-      "detail": "(address: string): boolean",
-      "doc": "Show a hidden copy again. False when it is not hidden."
-    },
-    {
-      "name": "remove",
-      "kind": "method",
-      "detail": "(address: string): boolean",
-      "doc": "Remove a copy for the rest of the run (not drawn, no collider). False when there is no such copy (or it is gone already)."
-    },
-    {
-      "name": "changed",
-      "kind": "method",
-      "detail": "(): readonly { readonly address: string; readonly state: 'hidden' | 'removed'; }[]",
-      "doc": "The copies scripts hid or removed this run (for a save: put them back with `hide` and `remove`)."
-    }
-  ],
   "BehaviorSceneControl": [
     {
       "name": "load",
@@ -2587,22 +2532,6 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "worst",
       "kind": "property",
       "detail": "number"
-    }
-  ],
-  "BehaviorSurface": [
-    {
-      "name": "at",
-      "kind": "method",
-      "detail": "(position: readonly [number, number, number]): SurfaceInfo | null",
-      "returns": "SurfaceInfo",
-      "doc": "The ground at or below a world position, or null where no loaded terrain tile has ground (a hole, off the level)."
-    },
-    {
-      "name": "top",
-      "kind": "method",
-      "detail": "(x: number, z: number): SurfaceInfo | null",
-      "returns": "SurfaceInfo",
-      "doc": "The highest ground at world x, z, or null where there is none."
     }
   ],
   "BehaviorTagQuery": [
@@ -3699,13 +3628,6 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "property",
       "detail": "number",
       "doc": "Metres from the ray's origin."
-    },
-    {
-      "name": "scatter",
-      "kind": "property",
-      "detail": "string | undefined",
-      "optional": true,
-      "doc": "A scatter copy's address when the ray hit one (then `entityId` is the terrain it stands on; `ctx.scatter` takes it)."
     }
   ],
   "PhysicsStepClient": [
@@ -4195,53 +4117,6 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "number | null"
     }
   ],
-  "ScatterCopyInfo": [
-    {
-      "name": "address",
-      "kind": "property",
-      "detail": "string",
-      "doc": "Its address (what `get`, `hide`, `show` and `remove` take, and what a ray hit names)."
-    },
-    {
-      "name": "source",
-      "kind": "property",
-      "detail": "string",
-      "doc": "The terrain or block layer it stands on."
-    },
-    {
-      "name": "rule",
-      "kind": "property",
-      "detail": "string"
-    },
-    {
-      "name": "cell",
-      "kind": "property",
-      "detail": "readonly [number, number]",
-      "doc": "Its candidate cell [ix, iz] (the rule's grid)."
-    },
-    {
-      "name": "position",
-      "kind": "property",
-      "detail": "readonly [number, number, number]",
-      "doc": "Where it stands (world), its turn (quaternion [x, y, z, w]) and its size (the model's times this)."
-    },
-    {
-      "name": "rotation",
-      "kind": "property",
-      "detail": "readonly [number, number, number, number]"
-    },
-    {
-      "name": "scale",
-      "kind": "property",
-      "detail": "number"
-    },
-    {
-      "name": "hidden",
-      "kind": "property",
-      "detail": "boolean",
-      "doc": "A script hid it (it is not drawn and does not collide)."
-    }
-  ],
   "SceneTransitionView": [
     {
       "name": "scene",
@@ -4335,59 +4210,6 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "roll",
       "kind": "property",
       "detail": "number"
-    }
-  ],
-  "SurfaceInfo": [
-    {
-      "name": "source",
-      "kind": "property",
-      "detail": "'terrain'",
-      "doc": "What answered (`'terrain'`) and that object's id."
-    },
-    {
-      "name": "object",
-      "kind": "property",
-      "detail": "string"
-    },
-    {
-      "name": "height",
-      "kind": "property",
-      "detail": "number",
-      "doc": "World height of the ground (metres), and the point on it."
-    },
-    {
-      "name": "point",
-      "kind": "property",
-      "detail": "readonly [number, number, number]"
-    },
-    {
-      "name": "normal",
-      "kind": "property",
-      "detail": "readonly [number, number, number]",
-      "doc": "Unit normal."
-    },
-    {
-      "name": "slope",
-      "kind": "property",
-      "detail": "number",
-      "doc": "Degrees from level."
-    },
-    {
-      "name": "layers",
-      "kind": "property",
-      "detail": "readonly number[]",
-      "doc": "The material layers showing there, strongest first, and their weights (0–1, summing to 1)."
-    },
-    {
-      "name": "weights",
-      "kind": "property",
-      "detail": "readonly number[]"
-    },
-    {
-      "name": "wetness",
-      "kind": "property",
-      "detail": "number",
-      "doc": "Painted wetness 0–1 (0 on terrain)."
     }
   ],
   "TriggerEventRecord": [

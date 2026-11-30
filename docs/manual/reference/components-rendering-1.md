@@ -12,7 +12,7 @@ Shows an imported 3D model (a whole file or one named piece of it).
 - Category: Rendering
 - Added: from "+ Add component" after picking `asset/assetId` (the rest starts as `{"asset":{}}`)
 - On prefab objects: yes
-- Cannot share an object with [`terrain`](#component-terrain): a terrain is its own level geometry
+- Cannot share an object with `terrain`: a terrain is its own level geometry
 - Cannot share an object with [`box`](#component-box): an object shows one model or box
 - Cannot share an object with [`instances`](#component-instances): an instance set places its own model many times
 - Icon: model
@@ -29,7 +29,7 @@ Shows an imported 3D model (a whole file or one named piece of it).
 | `decalLayers` | int | `255` | 0 – 255, step 1 | **Decal layers.** The decal layers projected decals mark it in: a decal marks it when their layers share one (none: no projected decal marks it). Absent: every layer, none for a skinned model: a projector fixed in the world slides over a moving skin. (scripts read) |
 | `occluder` | bool | `true` |  | **Occluder.** Hides what is behind it from the view for occlusion culling. Off for what should never hide anything (it is drawn after the occluders are tested). (stored only when not the default; scripts read) |
 | `seeThrough` | bool | `true` |  | **See-through.** Thins to a dither between the camera and a subject (Rendering → See-through). Off: always solid. (stored only when not the default; scripts read) |
-| `scatter` | JSON: `ScatterRule[]` ([ScatterRule](types-m-t.md#type-scatter-rule)) |  |  | **Ground cover.** Cover rules ({cover: true, …}, the scatter rule format) on its faces that look up, made near the camera (the Ground cover panel). (written by a tool; scripts read) |
+| `scatter` | JSON: `ScatterRule[]` ([ScatterRule](types-p-t.md#type-scatter-rule)) |  |  | **Ground cover.** Cover rules ({cover: true, …}, the scatter rule format) on its faces that look up, made near the camera (the Ground cover panel). (written by a tool; scripts read) |
 | `affectsLighting` | bool | `false` |  | **Affects lighting.** Blocks light in a voxel world: its shape is stamped into the world's lighting occupancy (never its voxels). On for large static props (boulders, trees); off for small ones, which only receive light. (stored only when not the default; scripts read) |
 | `stamp` | bool | `true` |  | **Stamped.** Off: a Static object never stamps its model's cells into a voxel world's prop overlay (on, the default: a Static object whose model has a stamp does). (stored only when not the default; scripts read) |
 
@@ -41,7 +41,7 @@ A simple coloured box (blocking out a level, placeholders).
 - Category: Rendering
 - Added: from "+ Add component", starting as `{"size":[1,1,1],"material":{"color":"#b0b0b0"}}`
 - On prefab objects: yes
-- Cannot share an object with [`terrain`](#component-terrain): a terrain is its own level geometry
+- Cannot share an object with `terrain`: a terrain is its own level geometry
 - Cannot share an object with [`model`](#component-model): an object shows one model or box
 - Cannot share an object with [`instances`](#component-instances): an instance set places its own model many times
 - Icon: box
@@ -73,7 +73,7 @@ Which project material each of the object's materials uses ("*": all of them).
 - Category: Rendering
 - Added: from "+ Add component" after picking `*` (the rest starts as `{}`)
 - On prefab objects: yes
-- Needs one of [`model`](#component-model), [`box`](#component-box), [`instances`](#component-instances), [`terrain`](#component-terrain), [`spline`](#component-spline), [`architecture`](components-rendering-2.md#component-architecture) on the same object: materials dress a model, a box, an instance set, a terrain (its layered material: "*"), a spline's mesh ("spline") or generated architecture (its trim material: "architecture")
+- Needs one of [`model`](#component-model), [`box`](#component-box), [`instances`](#component-instances), `terrain`, [`spline`](#component-spline), [`architecture`](#component-architecture) on the same object: materials dress a model, a box, an instance set, a terrain (its layered material: "*"), a spline's mesh ("spline") or generated architecture (its trim material: "architecture")
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -87,7 +87,7 @@ This object's values for the public parameters of its graph materials (the mater
 - Category: Rendering
 - Added: by a tool: Materials section of the Inspector (override a public parameter)
 - On prefab objects: yes
-- Needs one of [`model`](#component-model), [`box`](#component-box), [`instances`](#component-instances), [`terrain`](#component-terrain), [`spline`](#component-spline), [`architecture`](components-rendering-2.md#component-architecture) on the same object: material parameters belong to the materials of a model, a box, an instance set, a terrain, a spline or generated architecture
+- Needs one of [`model`](#component-model), [`box`](#component-box), [`instances`](#component-instances), `terrain`, [`spline`](#component-spline), [`architecture`](#component-architecture) on the same object: material parameters belong to the materials of a model, a box, an instance set, a terrain, a spline or generated architecture
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -139,7 +139,7 @@ One model placed many times (grass, rocks, trees), stored as a binary transform 
 - Category: Rendering
 - Added: by a tool: instance brush or instance import
 - On prefab objects: no
-- Cannot share an object with [`terrain`](#component-terrain): a terrain is its own level geometry
+- Cannot share an object with `terrain`: a terrain is its own level geometry
 - Cannot share an object with [`box`](#component-box): an instance set is one model placed many times, with nothing of its own
 - Cannot share an object with [`model`](#component-model): an instance set is one model placed many times, with nothing of its own
 - Cannot share an object with [`collider`](components-physics.md#component-collider): an instance set is one model placed many times, with nothing of its own
@@ -167,7 +167,7 @@ One model placed many times (grass, rocks, trees), stored as a binary transform 
 | `densityStart` | number |  | 0.0001 – 1, step 0.001 | **Thinning starts at.** Copies start thinning out where they cover less than this share of the screen height (absent: 0.02). |
 | `densityEnd` | number |  | 0.0001 – 1, step 0.001 | **Thinnest at.** Below this share of the screen height only the "Thinnest density" share of copies is drawn (absent: 0.005). |
 | `densityMin` | number |  | 0 – 1, step 0.05 | **Thinnest density.** The share of copies drawn where they are smallest (1 or absent: no thinning; new sets from the scatter dialog start at 0.25). |
-| `paint` | JSON: `InstancePaint` ([InstancePaint](types-e-m.md#type-instance-paint)) |  |  | **Vertex paint.** The painted copies: {copies, painted, slots, meshes}: copies the SHA-256 of a table of (copy address, slot) entries, a copy's address its place in the buffer; per mesh a pool of slots, each 4 bytes (R, G, B, A) a vertex. Absent: no copy is painted (written by paintVertices; the table follows the copies when the brush or an edit takes some out). (written by a tool) |
+| `paint` | JSON: `InstancePaint` ([InstancePaint](types-e-p.md#type-instance-paint)) |  |  | **Vertex paint.** The painted copies: {copies, painted, slots, meshes}: copies the SHA-256 of a table of (copy address, slot) entries, a copy's address its place in the buffer; per mesh a pool of slots, each 4 bytes (R, G, B, A) a vertex. Absent: no copy is painted (written by paintVertices; the table follows the copies when the brush or an edit takes some out). (written by a tool) |
 
 <a id="component-fogVolume"></a>
 ## fogVolume — Fog volume
@@ -266,8 +266,8 @@ Paint on the object's vertices, 4 bytes (R, G, B, A) each, beside the mesh: its 
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `meshes` | JSON: `VertexPaintMesh[]` ([VertexPaintMesh](types-t-w.md#type-vertex-paint-mesh)) |  |  | **Meshes.** A model's painted meshes: [{mesh, vertices, positions, paint}]: mesh the node path and primitive ("Body/Hull#0"), vertices and positions (a hash) what it was painted on, paint the SHA-256 of 4 bytes a vertex. A reimport that changes a mesh keeps its paint but does not draw it (Problems: paint_mismatch). (written by a tool) |
-| `paths` | JSON: `PathPaintGrid[]` ([PathPaintGrid](types-m-t.md#type-path-paint-grid)) |  |  | **Paths.** Generated architecture's or a spline's paint in path space, which survives regeneration: [{path, side, origin, size, paint}]: path outline:<id>, building:<id>, element:<id> or spline; side left, right (wall faces) or top (faces looking up or down); a grid of points 0.25 m apart along the path and up or across it, origin and size in points; paint the SHA-256 of 4 bytes a point. (written by a tool) |
+| `meshes` | JSON: `VertexPaintMesh[]` ([VertexPaintMesh](types-u-w.md#type-vertex-paint-mesh)) |  |  | **Meshes.** A model's painted meshes: [{mesh, vertices, positions, paint}]: mesh the node path and primitive ("Body/Hull#0"), vertices and positions (a hash) what it was painted on, paint the SHA-256 of 4 bytes a vertex. A reimport that changes a mesh keeps its paint but does not draw it (Problems: paint_mismatch). (written by a tool) |
+| `paths` | JSON: `PathPaintGrid[]` ([PathPaintGrid](types-p-t.md#type-path-paint-grid)) |  |  | **Paths.** Generated architecture's or a spline's paint in path space, which survives regeneration: [{path, side, origin, size, paint}]: path outline:<id>, building:<id>, element:<id> or spline; side left, right (wall faces) or top (faces looking up or down); a grid of points 0.25 m apart along the path and up or across it, origin and size in points; paint the SHA-256 of 4 bytes a point. (written by a tool) |
 
 <a id="component-windZone"></a>
 ## windZone — Wind zone
@@ -321,45 +321,6 @@ Presses into what this object moves through: foliage bends away round it and sta
 | `strength` | number | `1` | 0 – 4, step 0.05 | **Strength.** How far foliage lies down at the body: 1 bends a plant's tip by its own height; 0 presses nothing. (scripts read) |
 | `recovery` | number | `1` | 0 – 30, step 0.1, s | **Recovery.** Seconds what it pressed takes to stand up again behind the object. (scripts read) |
 
-<a id="component-terrain"></a>
-## terrain — Terrain
-
-A heightfield of square tiles for landscape reaching the horizon, sculpted, painted and cut in the terrain editor (the editTerrain commands).
-
-- Category: Rendering
-- Added: by a tool: terrain commands (editTerrain)
-- On prefab objects: no
-- Cannot share an object with [`model`](#component-model): a terrain is its own level geometry
-- Cannot share an object with [`box`](#component-box): a terrain is its own level geometry
-- Cannot share an object with [`collider`](components-physics.md#component-collider): a terrain is its own level geometry
-- Cannot share an object with [`controller`](components-physics.md#component-controller): a terrain is its own level geometry
-- Cannot share an object with [`instances`](#component-instances): a terrain is its own level geometry
-- Cannot share an object with [`spline`](#component-spline): a terrain is its own level geometry
-- Cannot share an object with [`architecture`](components-rendering-2.md#component-architecture): a terrain is its own level geometry
-- Icon: terrain (its tooltip counts tiles)
-
-| Field | Type | Default | Range | Description |
-|---|---|---|---|---|
-| `tileSamples` | int (one of 17, 33, 65, 129, 257, 513, 1025) | `257` | 17 – 1025, step 1 | **Tile samples.** Samples along a tile side: 17, 33, 65, 129, 257, 513, 1025 (2^n + 1; neighbouring tiles share their edge samples). Fixed once tiles hold data. (required) |
-| `spacing` | number | `1` | 0.05 – 64, step 0.05, m | **Spacing.** Metres between samples. (required) |
-| `heightRange` | vec2 [low, high] | `[-128,384]` | -100000 – 100000, step 1, ascending, m | **Height range.** The lowest and highest height a sample can hold, metres above the object (16-bit steps between them: a narrower range is finer). (required) |
-| `tiles` | JSON: `TerrainTileRef[]` ([TerrainTileRef](types-t-w.md#type-terrain-tile-ref)) |  |  | **Tiles.** The tiles: [{x, z, data?, scatter?, base?}], data the SHA-256 of the tile's heights, layers, holes and paint (absent: flat at 0 m), scatter of its scatter rules' copies, base of the tile as made by hand before splines shaped it (written by the terrain commands). (required; written by a tool) |
-| `lodDistance` | number |  | 1 – 100000, step 1, m | **Detail distance.** Metres the finest level of detail reaches from the camera; each coarser level reaches twice as far (a quality level's LOD bias divides it). Empty: the nearest the tile size allows, also the least it takes. |
-| `collision` | bool | `true` |  | **Collision.** The tiles are heightfield colliders; off for scenery the player never reaches (a background behind a side view). |
-| `macroDistance` | number |  | 1 – 100000, step 10, m | **Macro distance.** Metres past which each tile is drawn from its macro texture — its look baked from above (albedo and normal, a few metres a texel) — instead of its material's layers: two texture reads instead of a dozen for the far ground. Empty: the layers everywhere. |
-| `rules` | JSON: `SurfaceRule[]` ([SurfaceRule](types-m-t.md#type-surface-rule)) |  |  | **Material rules.** Layers by slope, height, cavity and noise, baked into the tiles: [{name?, layer, strength?, face?, height?, slope?, cavity?, noise?, weight?}] (set and baked in the terrain editor's Material rules mode, or editTerrain bake; hand paint stays over them). (written by a tool) |
-| `scatter` | JSON: `ScatterRule[]` ([ScatterRule](types-m-t.md#type-scatter-rule)) |  |  | **Scatter rules.** Models placed by rules, their copies baked per tile: [{id, asset, density, spacing?, scale?, yaw?, align?, sink?, seed?, height?, slope?, cavity?, noise?, layers?, exclude?, castShadow?, seeThrough?, chunkSize?, density falloff, lodPerCopy?, impostorSize?, collide?}] (set and baked in the terrain editor's Scatter mode, or editTerrain bake; the scatter brush's hand edits stay over them). (written by a tool) |
-| `layers` | JSON: `TerrainLayer[]` ([TerrainLayer](types-m-t.md#type-terrain-layer)) |  |  | **Edit layers.** Layers over the hand-made ground, applied in order and combined into the tiles: [{id, kind: stamps\|erosion\|splines\|blocks, name?, enabled?, strength?, stamps?: [{asset, at, size, rotation?, height, mode?, y?, falloff?}], tiles?, settings?, blockLayers?, mode?: cut\|flatten, blend?, paint?}] (the terrain editor's Stack mode; erosion is run by editTerrain erode; a blocks layer makes the ground meet block layers: their border followed over blend metres, cut away or flattened under them, their paint carried across; absent: one base layer with the splines on top). (written by a tool) |
-| `streaming` | object |  |  | **Streaming.** Rings around the camera (in Play and the export) within which its tiles are loaded, measured across the ground; past them they are let go, within the project's streaming budget (streaming_budget_mb). Empty: everything loaded. |
-| `streaming.render` | number | `1500` | 1 – 100000, step 1, m | **Render ring.** Metres within which tiles are drawn at full detail (never less than where they reach their coarsest level); past it they are drawn from the overview a build ships. (required) |
-| `streaming.collision` | number |  | 1 – 100000, step 1, m | **Collision ring.** Metres around the camera, its target and every character within which tiles have colliders (empty: the render ring). |
-| `streaming.scatter` | number |  | 1 – 100000, step 1, m | **Scatter ring.** Metres within which stored scatter is drawn (empty: the render ring). |
-| `streaming.hysteresis` | number |  | 0 – 10000, step 1, m | **Hysteresis.** Metres something loaded may be past its ring before it is let go (empty: a tenth of each ring). |
-| `decalLayers` | int | `255` | 0 – 255, step 1 | **Decal layers.** The decal layers projected decals mark it in: a decal marks it when their layers share one (none: no projected decal marks it). Absent: every layer. (stored only when not the default) |
-| `seeThrough` | bool | `true` |  | **See-through.** Thins to a dither between the camera and a subject (Rendering → See-through). Off: always solid. (stored only when not the default) |
-| `uvOrigin` | vec2 [x, z] |  | -10000000 – 10000000, step 1, m | **Texture origin.** The world x, z its material's texture coordinates count from (empty: the object's position). A terrain with a blocks layer takes the block layer's origin, so textures line up across the border. |
-| `overview` | JSON |  |  | **Overview.** The SHA-256 of every tile at its coarsest level, which a streamed terrain draws past its render ring (written by a build, never in the editor). (written by a tool) |
-
 <a id="component-spline"></a>
 ## spline — Spline
 
@@ -368,8 +329,8 @@ A curve through points, each with its own width and roll: roads, paths and river
 - Category: Rendering
 - Added: from "+ Add component", starting as `{"points":[{"at":[0,0,0]},{"at":[20,0,0]},{"at":[40,0,0]}]}`
 - On prefab objects: yes
-- Cannot share an object with [`terrain`](#component-terrain): a spline is its own object beside the level geometry it shapes
-- Cannot share an object with [`architecture`](components-rendering-2.md#component-architecture): a spline is its own object beside the level geometry it shapes
+- Cannot share an object with `terrain`: a spline is its own object beside the level geometry it shapes
+- Cannot share an object with [`architecture`](#component-architecture): a spline is its own object beside the level geometry it shapes
 - Icon: river as River, road as Road, else spline (its tooltip counts points)
 
 | Field | Type | Default | Range | Description |
@@ -437,3 +398,39 @@ Scene-view handles:
 | Spline | spline | points → `points` | local |  |
 
 GameObject menu: Level → Spline, Level → Road, Level → River
+
+<a id="component-architecture"></a>
+## architecture — Architecture
+
+Walls, mouldings, floors, vaults, roofs and repeated pieces generated at load from parameters: profiles swept along paths, things repeated along paths, and fills, on one trim sheet (Materials slot "architecture").
+
+- Category: Rendering
+- Added: from "+ Add component", starting as `{"profiles":{"wall":{"points":[[0.1,0],[0.1,3],[-0.1,3],[-0.1,0]],"slots":["lower_wall","bevel","upper_wall"]}},"elements":[{"id":"wall","kind":"sweep","path":{"points":[[0,0,0],[6,0,0]]},"profile":"wall"}]}`
+- On prefab objects: yes
+- Cannot share an object with `terrain`: generated architecture is its own object beside the level geometry
+- Cannot share an object with [`spline`](#component-spline): generated architecture is its own object beside the level geometry
+- Icon: building
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `elements` | JSON: `ArchitectureElement[]` ([ArchitectureElement](types-a-e.md#type-architecture-element)) |  |  | **Elements.** Sweeps {id, kind: "sweep", path, profile, openings?}, repeats {id, kind: "repeat", path, spacing, piece} and fills {id, kind: "fill", path, shape, slot}. (required; scripts read) |
+| `profiles` | JSON: `Record<string, ArchitectureProfile>` ([ArchitectureProfile](types-a-e.md#type-architecture-profile)) |  |  | **Profiles.** Named cross-sections {points: [[across, up], …], slots: [row per segment], closed?, smooth?, chamfer?}. (scripts read) |
+| `overrides` | JSON: `ArchitectureOverride[]` ([ArchitectureOverride](types-a-e.md#type-architecture-override)) |  |  | **Overrides.** Kit models in place of a segment or a corner: [{element, segment \| corner, model: {assetId}}]. (scripts read) |
+| `outlines` | JSON: `ArchitectureOutline[]` ([ArchitectureOutline](types-a-e.md#type-architecture-outline)) |  |  | **Outlines.** Rooms (closed) and runs (open) styled by presets: [{id, path, preset, openings?, outside?, storeys?, storeyHeight?, holes?, stairs?, repeatModel?, roomType?, furnishing?, layoutSeed?, pins?}] (the preset's style graph makes their elements; a room with a roomType is furnished by its furnishing set, else the object's, else its block layer's; the block editor's Rooms & buildings draws them). (scripts read) |
+| `buildings` | JSON: `ArchitectureBuilding[]` ([ArchitectureBuilding](types-a-e.md#type-architecture-building)) |  |  | **Buildings.** Rooms with a roof: [{id, path, preset, outside?, storeys?, openings?, roof?: {shape, rise?, overhang?, slot?}, interior?: {scene, offset?}}] (the block editor's Rooms & buildings draws them). (scripts read) |
+| `masks` | JSON: `Record<string, ArchitectureMask>` ([ArchitectureMask](types-a-e.md#type-architecture-mask)) |  |  | **Masks.** Painted masks presets read: {name: {points: [[x, z, radius, weight], …]}}. (scripts read) |
+| `chunkSize` | number | `16` | 4 – 1024, step 1, m | **Chunk size.** Metres a generated chunk covers (one draw per material each). (scripts read) |
+| `seed` | int | `0` | 0 – 4294967295, step 1 | **Seed.** Seeds the variation of repeated copies. (scripts read) |
+| `ao` | object |  |  | **Baked AO.** Vertex ambient occlusion in inside corners and where walls meet the ground. (scripts read) |
+| `ao.strength` | number | `0.6` | 0 – 1, step 0.05 | **Strength.** How dark a right-angled inside corner gets (0: none). |
+| `ao.radius` | number | `0.5` | 0.01 – 10, step 0.05, m | **Radius.** Metres the darkening reaches. |
+| `lodDistance` | number | `40` | 0 – 100000, step 1, m | **Far level from.** Metres from the camera where detail (mouldings, frames, chamfers) is left out. (scripts read) |
+| `castShadow` | bool | `true` |  | **Casts shadows.** Blocks the directional light. (scripts read) |
+| `receiveShadow` | bool | `true` |  | **Receives shadows.** Shows the shadows falling on it. (scripts read) |
+| `seeThrough` | bool | `true` |  | **See-through.** Thins to a dither between the camera and a subject (Rendering → See-through). Off: always solid. (stored only when not the default; scripts read) |
+| `layer` | string, ≤ 128 chars |  |  | **Block layer.** The block layer object the rooms are drawn on: their walls block its grid walks, rooms are its regions, its wall paint shows on them. (scripts read) |
+| `decalLayers` | int | `255` | 0 – 255, step 1 | **Decal layers.** The decal layers projected decals mark it in: a decal marks it when their layers share one (none: no projected decal marks it). Absent: every layer. (stored only when not the default; scripts read) |
+| `furnishing` | string, id, 1–64 chars |  |  | **Furnishing set.** The furnishing set (a furnishing-set graph, or an engine starter such as starter-furnishing) that furnishes its rooms drawn on their own that name none; absent: the block layer's. A room is furnished by its room type. (scripts read; format id) |
+| `kitId` | kit id |  |  | **Kit.** The kit its rooms and buildings are styled from: the editor offers its presets and pieces. Editor-side: outlines name their presets and openings their models themselves. (scripts read) |
+| `scatter` | JSON: `ScatterRule[]` ([ScatterRule](types-p-t.md#type-scatter-rule)) |  |  | **Ground cover.** Cover rules ({cover: true, …}, the scatter rule format) on its floors (flat fills facing up), made near the camera (the Ground cover panel). (written by a tool; scripts read) |
+| `baked` | string, sha256, 64 chars |  |  | **Shipped meshes.** SHA-256 of the generated meshes an export shipped (written by the export). (written by a tool; scripts read; format sha256) |
