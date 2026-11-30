@@ -214,7 +214,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
           required: ['layers', 'encoding'],
           additionalProperties: false,
         },
-        addPack: { type: 'string', description: 'add an engine content pack to the project as its own items (one undo step), e.g. "basic-kit" (the Basic Kit: a spec trim sheet, presets, block types, door and window pieces and the kit naming them); goes alone' },
+        addPack: { type: 'string', description: 'add an engine content pack to the project as its own items (one undo step), e.g. "basic-kit" (the Basic Kit: a placeholder door, starter ground cover and large plants with the dressings that grow them); goes alone' },
         jobExport: {
           type: 'object',
           description: 'an asset tool\'s job export: {path} a folder or .zip relative to the game folder, or {} with dataBase64 of a zip',

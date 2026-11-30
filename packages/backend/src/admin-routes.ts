@@ -3,7 +3,7 @@ import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, 
 import { join } from 'node:path';
 import { EXPORT_BOOTSTRAP, EXPORT_ENGINE_DIR, exportProject, type ClosureTextureSlots, type ExportFs, type ExportVoxelWorlds } from '@thirdlight/exporter';
 import { loadTemplate, resolveTemplateModules, type TemplateSource } from './templates';
-import { loadPackDir, type PackInstaller } from './packs';
+import { loadPackDir, type PackInstaller, type PackVoxelRunner } from './packs';
 import { engineIdentity } from './engine';
 import { installSkill } from './skill-install.mjs';
 import { parseAdminNoArgsBody, parseAdminCreateProjectRequest, parseStrictJsonBytes, sessionError, statusFor, type SessionError } from '@thirdlight/protocol';
@@ -31,6 +31,8 @@ export interface AdminRoutesContext {
   readonly textureSlots?: ClosureTextureSlots;
   /** Adds engine packs and a template's setup to a new project. */
   readonly packs?: PackInstaller;
+  /** A template setup's voxel world ops, run on the project's undo line; `forget` starts that line afresh after the setup. */
+  readonly setupVoxels?: { readonly run: PackVoxelRunner; readonly forget: (projectId: string) => void };
   /** Accept or discard a pending external edit (the one path, shared with the project route). */
   readonly resolveExternal: ReturnType<typeof createExternalEdits>['resolve'];
   /** A project was released, taken over or unregistered: what this process holds open of it must be read again on next use. */
@@ -43,7 +45,7 @@ export interface AdminRoutesContext {
 type FolderBefore = ReadonlySet<string> | 'absent' | 'unknown';
 
 export function makeAdminRoutes(ctx: AdminRoutesContext) {
-  const { config, behaviorCompiler, service, sendJson, sendError, requireAuth, readBody, workspaceError, recordProblem, ensureImported, textureSlots, packs, resolveExternal, onProjectClosed, voxelWorlds } = ctx;
+  const { config, behaviorCompiler, service, sendJson, sendError, requireAuth, readBody, workspaceError, recordProblem, ensureImported, textureSlots, packs, setupVoxels, resolveExternal, onProjectClosed, voxelWorlds } = ctx;
 
   /**
    * A project just made from a template gets the template's packs, then its
@@ -62,10 +64,11 @@ export function makeAdminRoutes(ctx: AdminRoutesContext) {
     if (source.setupDir !== undefined) {
       const loaded = loadPackDir(source.setupDir, templateId);
       if (!loaded.ok) return loaded.message;
-      const r = await packs.install(projectId, loaded.pack, loaded.files, origin);
+      const r = await packs.install(projectId, loaded.pack, loaded.files, origin, setupVoxels?.run);
       if (!r.ok) return r.message;
     }
     service.forgetHistory(projectId);
+    setupVoxels?.forget(projectId);
     return null;
   };
 

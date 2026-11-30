@@ -1,26 +1,21 @@
 /**
- * The Basic Kit: the engine's neutral prototype kit, so a new level never
- * draws grey. It holds a trim sheet made to the trim sheet spec
- * (`docs/manual/guides/trim-sheet-spec.md`), presets of the engine's starter
- * styles pointed at it, block types wearing it, and a placeholder door and
- * window. A project gets it as ordinary items (`POST …/packs/basic-kit`,
- * the editor's Create → Basic Kit): `pack.json` lists its asset files and the
+ * The Basic Kit: the engine's neutral starter content. It holds a
+ * placeholder door, starter ground cover for voxel worlds and starter large
+ * plants. A project gets it as ordinary items (`POST …/packs/basic-kit`, the
+ * editor's Create → Basic Kit): `pack.json` lists its asset files and the
  * commands that make the rest.
  *
- * The script (1) encodes the sheet's three maps to KTX2 from the Texture
- * Designer's PNGs, when a folder of them is given (`--sheet <dir>`, holding
- * `basic_kit_trim_{albedo_height,normal,orm}.png` and `layout.json`; the
- * KTX2 files and `source/layout.json` are kept in the repository, the PNGs
- * are not), (2) builds the door and window GLBs (render levels LOD0–2 and a
- * `_COL` collision mesh each, UV'd in strip space against the spec's rows),
- * (3) takes the starter cover plants from the Blender output of
- * `cover-plants.py` when its folder is given (`--cover <dir>`: the four
- * models are copied, their one colour atlas encoded to KTX2, the script's
- * manifest kept as `source/cover-plants.json`), (4) takes the starter large
- * plants from `large-plants.py`'s output when its folder is given
- * (`--large <dir>`: a tree, a bush and a rock with `_COL` collision, the
- * plants' atlas and the rock's baked maps encoded to KTX2, the manifest kept
- * as `source/large-plants.json`), and (5) writes `pack.json`, with the
+ * The script (1) builds the door's GLB (render levels LOD0–2 and a `_COL`
+ * collision mesh, UV'd in strip space against the rows of
+ * `source/layout.json`, the trim sheet the door was drawn for; the door wears
+ * its own grey material), (2) takes the starter cover plants from the Blender
+ * output of `cover-plants.py` when its folder is given (`--cover <dir>`: the
+ * four models are copied, their one colour atlas encoded to KTX2, the
+ * script's manifest kept as `source/cover-plants.json`), (3) takes the
+ * starter large plants from `large-plants.py`'s output when its folder is
+ * given (`--large <dir>`: a tree, a bush and a rock with `_COL` collision,
+ * the plants' atlas and the rock's baked maps encoded to KTX2, the manifest
+ * kept as `source/large-plants.json`), and (4) writes `pack.json`, with the
  * cover's two materials, the large plants' three, the three starter
  * dressings (Meadow, Shore, Gravel) that name the cover plants and the
  * Woodland that grows the large ones. Re-running it gives the same bytes.
@@ -28,7 +23,7 @@
  * Run (from the repository root):
  *   npx esbuild packs/basic-kit/tools/build-basic-kit.mts --bundle --platform=node \
  *     --format=esm --external:ktx2-encoder --outfile=node_modules/.cache/tl-basic-kit.mjs \
- *     && node node_modules/.cache/tl-basic-kit.mjs [--sheet <dir>] [--cover <dir>]
+ *     && node node_modules/.cache/tl-basic-kit.mjs [--cover <dir>] [--large <dir>]
  * The plants first: `bpipe packs/basic-kit/tools/cover-plants.py --out <dir>` and
  * `bpipe packs/basic-kit/tools/large-plants.py --out <dir>`.
  */
@@ -38,7 +33,7 @@ import { join, resolve } from 'node:path';
 import { inflateSync } from 'node:zlib';
 
 import * as ktx2 from 'ktx2-encoder';
-import { ARCHITECTURE_PRESET_KIND, FOLIAGE_NEAR_METRES, type BlockType, type DressingDef, type GraphData, type KitDef, type MaterialDef } from '@thirdlight/project-model';
+import { FOLIAGE_NEAR_METRES, type DressingDef, type MaterialDef } from '@thirdlight/project-model';
 import { decodePngRgba } from '@thirdlight/project-model/png';
 import { trimRowOf, trimRowV, trimSheetFromLayout, type TrimSheet } from '@thirdlight/project-model/trim-sheet';
 
@@ -53,12 +48,7 @@ const sha256Hex = (bytes: Uint8Array): string => createHash('sha256').update(byt
 /** Every item the kit adds; `basic-` keeps them clear of a project's own names. */
 export const IDS = {
   kit: 'basic-kit',
-  trim: 'basic-trim',
-  albedo: 'basic-trim-albedo',
-  normal: 'basic-trim-normal',
-  orm: 'basic-trim-orm',
   door: 'basic-door',
-  window: 'basic-window',
   cover: 'basic-cover',
   coverStone: 'basic-cover-stone',
   coverAlbedo: 'basic-cover-albedo',
@@ -82,55 +72,10 @@ export const IDS = {
   woodland: 'basic-woodland',
 } as const;
 
-/* ---------------------------------------------------------- textures --- */
-
-/** Where the sheet's maps come from: the art-factory Texture Designer's trim sheet document and its packing. */
-const SHEET_SOURCE = {
-  designer: 'art-factory Texture Designer',
-  sheet: 'thirdlight/basic_kit_trim@4',
-  packing: 'albedo + height in A, normal, ORM (a shared packing of the designer)',
-  note: 'Original content rendered from the shared library graphs (no downloaded or third-party textures).',
+/** Where the kit's own files come from (no downloaded or third-party content). */
+const SOURCE = {
+  note: 'Original content: the door built by this script, the plants modelled by cover-plants.py and large-plants.py in Blender (the art-factory pipeline, bpipe).',
 };
-
-const MAPS = [
-  // Albedo in sRGB with the height in A: ETC1S keeps it small (the engine's colour encoding).
-  { assetId: IDS.albedo, png: 'basic_kit_trim_albedo_height.png', file: 'textures/basic-trim-albedo.ktx2', name: 'Basic trim: albedo + height', mode: 'color' },
-  // The normal map needs UASTC's precision.
-  { assetId: IDS.normal, png: 'basic_kit_trim_normal.png', file: 'textures/basic-trim-normal.ktx2', name: 'Basic trim: normal', mode: 'normal' },
-  // Occlusion and roughness are smooth and metalness is 0 everywhere, so ETC1S's shared endpoints cost nothing
-  // visible here; it keeps the kit inside its download target (UASTC would be 1.4 MiB more).
-  { assetId: IDS.orm, png: 'basic_kit_trim_orm.png', file: 'textures/basic-trim-orm.ktx2', name: 'Basic trim: occlusion, roughness, metalness', mode: 'data-etc1s' },
-] as const;
-
-async function encodeMaps(dir: string): Promise<void> {
-  mkdirSync(join(ASSETS, 'textures'), { recursive: true });
-  for (const m of MAPS) {
-    const r = decodePngRgba(new Uint8Array(readFileSync(join(dir, m.png))), { maxPixels: 4096 * 4096, inflate: (d, max) => new Uint8Array(inflateSync(d, { maxOutputLength: max })) });
-    if (!r.ok) throw new Error(`${m.png}: ${r.message}`);
-    const { width, height, rgba } = r.png;
-    const colour = m.mode === 'color';
-    const uastc = m.mode === 'normal';
-    const out = await ktx2.encodeToKTX2(new Uint8Array(0), {
-      imageDecoder: async () => ({ width, height, data: rgba }),
-      isUASTC: uastc,
-      generateMipmap: true,
-      isKTX2File: true,
-      isNormalMap: m.mode === 'normal',
-      isPerceptual: colour,
-      isSetKTX2SRGBTransferFunc: colour,
-      ...(uastc ? { needSupercompression: true, enableRDO: true, rdoQualityLevel: 4 } : { qualityLevel: colour ? 128 : 255 }),
-      enableDebug: false,
-    });
-    writeFileSync(join(ASSETS, m.file), out);
-    console.log(`  ${m.file}: ${width}×${height}, ${out.byteLength} B`);
-  }
-  mkdirSync(join(ROOT, 'source'), { recursive: true });
-  // The layout as the engine imports it; the packing's library name is the designer's own bookkeeping
-  // (it names the library entry it was saved under), which engine content does not carry.
-  const layout = JSON.parse(readFileSync(join(dir, 'layout.json'), 'utf8')) as { source?: { packing?: { name?: unknown } } };
-  delete layout.source?.packing?.name;
-  writeFileSync(join(ROOT, 'source', 'layout.json'), `${JSON.stringify(layout, null, 1)}\n`);
-}
 
 /* --------------------------------------------------------------- GLB --- */
 
@@ -408,67 +353,7 @@ function door(): PieceModel {
   };
 }
 
-function windowPiece(): PieceModel {
-  const H = 1;
-  const M = 0.025; // half a glazing bar
-  const lod0: Level = { trim: new Prim(), glass: new Prim() };
-  const lod1: Level = { trim: new Prim(), glass: new Prim() };
-  const lod2: Level = { trim: new Prim(), glass: new Prim() };
-  for (const s of [-1, 1] as const) {
-    const x0 = s < 0 ? -W : W - F;
-    const x1 = s < 0 ? -W + F : W;
-    const inner = s < 0 ? 'px' : 'nx';
-    // The jambs' outer sides, tops and bottoms are inside the wall round the opening: left out.
-    box(lod0.trim, [x0, 0, -D], [x1, H, D], { pz: 'frame', nz: 'frame' });
-    box(lod0.trim, [x0, F, -D], [x1, H - F, D], { [inner]: 'column' });
-    box(lod1.trim, [x0, 0, -D], [x1, H, D], { pz: 'frame', nz: 'frame' });
-    box(lod1.trim, [x0, F, -D], [x1, H - F, D], { [inner]: 'column' });
-    box(lod2.trim, [x0, 0, -D], [x1, H, D], { pz: 'frame', nz: 'frame' });
-  }
-  // Head and sill between the jambs.
-  for (const l of [lod0, lod1, lod2]) {
-    box(l.trim, [-W + F, H - F, -D], [W - F, H, D], l === lod2 ? { pz: 'frame', nz: 'frame' } : { pz: 'frame', nz: 'frame', ny: 'column' });
-    box(l.trim, [-W + F, 0, -D], [W - F, F, D], l === lod2 ? { pz: 'frame', nz: 'frame' } : { pz: 'frame', nz: 'frame', py: 'column' });
-  }
-  // The pane, one quad each way (its own material).
-  const pw = 2 * (W - F);
-  for (const l of [lod0, lod1, lod2]) for (const z of [0.004, -0.004]) l.glass!.quad([-W + F, H - F, z], [pw, 0, 0], [0, -pw, 0], [0, 0, Math.sign(z)], null);
-  // Glazing bars (LOD0): a cross, 5 cm wide, 6 cm deep.
-  const mid = H / 2;
-  box(lod0.trim, [-M, F, -0.03], [M, H - F, 0.03], { pz: 'frame', nz: 'frame', px: 'frame', nx: 'frame' });
-  for (const [x0, x1] of [[-W + F, -M], [M, W - F]] as const) box(lod0.trim, [x0, mid - M, -0.03], [x1, mid + M, 0.03], { pz: 'frame', nz: 'frame', py: 'frame', ny: 'frame' });
-  return { name: 'window', levels: [lod0, lod1, lod2], collision: [[[-W, 0, -D], [W, H, D]]] };
-}
-
 /* -------------------------------------------------------------- pack --- */
-
-/** The starter presets the kit derives, each pointed at its sheet; band sliders tied to a row are set to the row's height. */
-const PRESETS: { graphId: string; name: string; base: string; values?: Record<string, number> }[] = [
-  { graphId: 'basic-room', name: 'Room (Basic Kit)', base: 'starter-room', values: { baseboard_height: 0.15625 } },
-  { graphId: 'basic-room-tall', name: 'Tall room (Basic Kit)', base: 'starter-room-tall', values: { baseboard_height: 0.15625 } },
-  { graphId: 'basic-hall', name: 'Vaulted hall (Basic Kit)', base: 'starter-hall', values: { baseboard_height: 0.15625 } },
-  { graphId: 'basic-rail', name: 'Rail (Basic Kit)', base: 'starter-rail' },
-  { graphId: 'basic-fence', name: 'Fence (Basic Kit)', base: 'starter-fence' },
-  { graphId: 'basic-pipe', name: 'Pipe (Basic Kit)', base: 'starter-pipe' },
-];
-
-function presetGraph(base: string, values: Record<string, number> = {}): GraphData {
-  const nodes: GraphData['nodes'] = [{ id: 'preset', type: 'preset', position: [0, 0], data: { style: '', base, sheet: IDS.trim } }];
-  Object.entries(values).forEach(([parameter, value], i) => nodes.push({ id: `v-${parameter}`, type: 'value', position: [0, 150 * (i + 1)], data: { parameter, value } }));
-  return { nodes, edges: [] };
-}
-
-/** Stand-ins wearing the sheet: tops the floor row, the first storey of cells the lower wall, higher storeys the upper wall. */
-const BLOCKS: BlockType[] = [
-  { blockId: 'basic-ground', name: 'Ground', variants: [{ color: '#ffffff' }], shape: 'full' },
-  { blockId: 'basic-wall', name: 'Wall', variants: [{ color: '#ffffff' }], shape: 'full' },
-  { blockId: 'basic-half', name: 'Half block', variants: [{ color: '#ffffff' }], shape: 'half' },
-  { blockId: 'basic-ramp', name: 'Ramp', variants: [{ color: '#ffffff' }], shape: 'ramp' },
-  { blockId: 'basic-stairs', name: 'Stairs', variants: [{ color: '#ffffff' }], shape: 'stairs' },
-  { blockId: 'basic-slab', name: 'Floor slab', variants: [{ color: '#ffffff' }], shape: 'custom', boxes: [[0, 0, 0, 1, 0.25, 1]] },
-  { blockId: 'basic-edge-wall', name: 'Edge wall', variants: [{ color: '#ffffff' }], shape: 'full', placement: 'edge' },
-].map((b) => ({ ...b, materials: { '*': IDS.trim } }) as BlockType);
-
 
 /* ------------------------------------------------------------- cover --- */
 
@@ -644,33 +529,17 @@ function coverDressings(): DressingDef[] {
 }
 
 async function main(): Promise<void> {
-  const sheetAt = process.argv.indexOf('--sheet');
-  if (sheetAt >= 0) await encodeMaps(resolve(process.argv[sheetAt + 1] ?? '.'));
   const coverAt = process.argv.indexOf('--cover');
   if (coverAt >= 0) await takeCover(resolve(process.argv[coverAt + 1] ?? '.'));
   const largeAt = process.argv.indexOf('--large');
   if (largeAt >= 0) await takeLarge(resolve(process.argv[largeAt + 1] ?? '.'));
   SPEC = readSheet();
-  for (const m of MAPS) if (!existsSync(join(ASSETS, m.file))) throw new Error(`${m.file} is missing: run with --sheet <dir of the Texture Designer's PNGs>`);
   for (const f of [COVER_ATLAS.file, ...COVER_MODELS.map((m) => m.file)]) if (!existsSync(join(ASSETS, f))) throw new Error(`${f} is missing: run with --cover <dir of cover-plants.py's output>`);
   for (const f of [...LARGE_MAPS.map((m) => m.file), ...LARGE_MODELS.map((m) => m.file)]) if (!existsSync(join(ASSETS, f))) throw new Error(`${f} is missing: run with --large <dir of large-plants.py's output>`);
   mkdirSync(join(ASSETS, 'models'), { recursive: true });
-  const pieces = [
-    { assetId: IDS.door, model: door(), file: 'models/basic-door.glb', name: 'Door (Basic Kit)' },
-    { assetId: IDS.window, model: windowPiece(), file: 'models/basic-window.glb', name: 'Window (Basic Kit)' },
-  ];
+  const pieces = [{ assetId: IDS.door, model: door(), file: 'models/basic-door.glb', name: 'Door (Basic Kit)' }];
   for (const p of pieces) writeFileSync(join(ASSETS, p.file), pieceGlb(p.model));
 
-  const material: MaterialDef = { materialId: IDS.trim, name: 'Basic trim sheet', shader: 'trim', params: { color: '#ffffff' }, textures: { map: IDS.albedo, normalMap: IDS.normal, ormMap: IDS.orm }, trim: SPEC };
-  const kit: KitDef = {
-    kitId: IDS.kit,
-    name: 'Basic Kit',
-    description: 'The engine’s neutral prototype kit: a trim sheet made to the trim sheet spec, room and rail presets on it, block types wearing it, a placeholder door and window, and starter ground cover for voxel worlds (a grass clump, flowers, reeds and pebbles, with the dressings Meadow, Shore and Gravel that grow them), and starter large plants (a tree, a bush and a rock, with the dressing Woodland that grows them). Change the copies freely; swap the trim material for a sheet of your own made to the same spec.',
-    trimMaterial: IDS.trim,
-    presets: PRESETS.map((p) => p.graphId),
-    blockTypes: BLOCKS.map((b) => b.blockId),
-    pieces: { door: [{ assetId: IDS.door, piece: 'door' }], window: [{ assetId: IDS.window, piece: 'window' }] },
-  };
   const file = (f: string): { file: string; sha256: string; bytes: number } => {
     const b = new Uint8Array(readFileSync(join(ASSETS, f)));
     return { file: f, sha256: sha256Hex(b), bytes: b.byteLength };
@@ -679,22 +548,18 @@ async function main(): Promise<void> {
     format: 1,
     packId: IDS.kit,
     name: 'Basic Kit',
-    description: kit.description,
-    source: SHEET_SOURCE,
+    description: 'The engine’s neutral starter content: a placeholder door, starter ground cover for voxel worlds (a grass clump, flowers, reeds and pebbles, with the dressings Meadow, Shore and Gravel that grow them), and starter large plants (a tree, a bush and a rock, with the dressing Woodland that grows them). Change the copies freely.',
+    source: SOURCE,
     folder: 'assets/basic-kit',
     assets: [
-      ...MAPS.map((m) => ({ assetId: m.assetId, kind: 'texture', displayName: m.name, ...file(m.file) })),
-      ...pieces.map((p) => ({ assetId: p.assetId, kind: 'model', displayName: p.name, ...file(p.file), materials: { trim: IDS.trim } })),
+      // The door wears the grey material its file carries (it was drawn for a trim sheet the kit no longer has).
+      ...pieces.map((p) => ({ assetId: p.assetId, kind: 'model', displayName: p.name, ...file(p.file) })),
       { assetId: IDS.coverAlbedo, kind: 'texture', displayName: COVER_ATLAS.name, ...file(COVER_ATLAS.file) },
       ...COVER_MODELS.map((m) => ({ assetId: m.assetId, kind: 'model', displayName: m.name, ...file(m.file), materials: m.materials })),
       ...LARGE_MAPS.map((m) => ({ assetId: m.assetId, kind: 'texture', displayName: m.name, ...file(m.file) })),
       ...LARGE_MODELS.map((m) => ({ assetId: m.assetId, kind: 'model', displayName: m.name, ...file(m.file), materials: m.materials })),
     ],
     commands: [
-      { op: 'setMaterial', args: { material } },
-      ...PRESETS.map((p) => ({ op: 'setGraph', args: { graph: { graphId: p.graphId, kind: ARCHITECTURE_PRESET_KIND, name: p.name, graph: presetGraph(p.base, p.values) } } })),
-      ...BLOCKS.map((b) => ({ op: 'setBlockType', args: { block: b } })),
-      { op: 'setKit', args: { kit } },
       ...coverMaterials().map((m) => ({ op: 'setMaterial', args: { material: m } })),
       ...coverDressings().map((dressing) => ({ op: 'setDressing', args: { dressing } })),
       ...largeMaterials().map((m) => ({ op: 'setMaterial', args: { material: m } })),

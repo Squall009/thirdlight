@@ -134,6 +134,18 @@ export class UndoTimeline {
   }
 
   /**
+   * The project's line started afresh (nothing to undo or redo), with the project history's own `forgetHistory`: a
+   * project made from a template begins where the setup left it, so the world its setup made is no step to undo.
+   * False while a step is running on the line (it is then left as it is).
+   */
+  forget(projectId: string): boolean {
+    const l = this.lines.get(projectId);
+    if (l !== undefined && l.busy > 0) return false;
+    this.lines.delete(projectId);
+    return true;
+  }
+
+  /**
    * A voxel world command (a stroke) applied through the line: the stroke it made becomes the line's newest step,
    * after the redo tail of both kinds is dropped.
    */

@@ -1,16 +1,16 @@
 /**
  * Engine content packs: directories under `<engineRoot>/packs/<id>` holding a
- * `pack.json` and the asset files it lists (the Basic Kit: a trim sheet,
- * presets, block types, door and window pieces, the kit naming them, and
- * starter ground cover: four plant models and the dressings that grow them).
+ * `pack.json` and the asset files it lists (the Basic Kit: a placeholder
+ * door, starter ground cover (four plant models and the dressings that grow
+ * them) and starter large plants (a tree, a bush, a rock and their dressing)).
  *
  * Adding a pack to a project makes its items ordinary project items through
  * the one mutation path: each asset file is held and inspected as an upload
  * is, then published through the same step as an upload (a model's images
  * become texture assets; `publishAsset`, into the pack's folder of the game
- * folder); the pack's own commands follow (`setMaterial`, `setGraph`,
- * `setBlockType`, `setKit`, `setDressing`), then the models' material mappings
- * (`setAssetOptions`), which name the pack's materials.
+ * folder); the pack's own commands follow (`setMaterial`, `setDressing`, …),
+ * then the models' material mappings (`setAssetOptions`), which name the
+ * pack's materials.
  * Every command is an ordinary one on the change feed; together they are one
  * history step (`groupHistory`), so one undo takes the whole pack out again.
  * The copies are the project's: an exported game carries their bytes like
@@ -23,15 +23,21 @@
  * world retired is left out (with what names it) and listed as skipped.
  *
  * A template's own setup is a pack too (`templates/<id>/setup/`): what a v3
- * captured project cannot hold (materials, terrain, block layers, the scene's
- * look) is made by ordinary commands when a project is created from it.
+ * captured project cannot hold (materials, a voxel world, the scene's look)
+ * is made by ordinary commands when a project is created from it. A voxel
+ * world op (`createVoxelWorld`, a stroke) runs on the project's undo line,
+ * not in the project history a pack's add is grouped into, so only a caller
+ * that hands the add a runner for them (a new project's setup, whose history
+ * starts afresh after it) may send one; a pack added to an existing project
+ * is refused one before anything runs.
  */
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { ID_RE } from '@thirdlight/project-model/limits';
-import { RETIRED_FORMAT_CODE, type MutationSuccess, type StageInspector, type WorkspaceService } from '@thirdlight/workspace';
+import { isVoxelWorldOp } from '@thirdlight/protocol';
+import { RETIRED_FORMAT_CODE, type MutationSuccess, type StageInspector, type VoxelCommandResult, type WorkspaceService } from '@thirdlight/workspace';
 
 import { importJobPort, inspectAssetBytes, runCommandNow } from './asset-files';
 import type { TextureExtraction } from './model-textures';
@@ -174,6 +180,9 @@ export type PackAddResult =
 
 type Origin = { kind: 'admin' | 'browser' | 'mcp'; clientId: string };
 
+/** Runs a voxel world command envelope on the project's undo line (the backend's voxel route does the same). */
+export type PackVoxelRunner = (projectId: string, envelope: Record<string, unknown>) => Promise<VoxelCommandResult>;
+
 export interface PackInstallerDeps {
   service: WorkspaceService;
   inspector: StageInspector;
@@ -202,13 +211,17 @@ export function createPackInstaller(deps: PackInstallerDeps) {
    * importer); a command refused partway takes back what ran before it, so
    * no half-added pack outlives the in-memory undo history (a restart).
    */
-  const install = async (projectId: string, pack: Pack, files: ReadonlyMap<string, Uint8Array>, origin: Origin): Promise<PackAddResult> => {
-    const r = await addCommands(projectId, pack, files, origin);
+  const install = async (projectId: string, pack: Pack, files: ReadonlyMap<string, Uint8Array>, origin: Origin, voxels?: PackVoxelRunner): Promise<PackAddResult> => {
+    const r = await addCommands(projectId, pack, files, origin, voxels);
+    // A voxel world op is a step of the undo line, not of the project history: neither grouped nor undone here (a
+    // new project's setup that stops is taken back whole, its folder with it).
+    const historyOf = (added: readonly { op: string }[]): { op: string; id: string }[] => (added as { op: string; id: string }[]).filter((a) => !isVoxelWorldOp(a.op));
     if (r.ok) {
-      if (r.added.length > 1) service.groupHistory(projectId, r.added.length);
+      const steps = historyOf(r.added).length;
+      if (steps > 1) service.groupHistory(projectId, steps);
       return r;
     }
-    const ran = r.added ?? [];
+    const ran = historyOf(r.added ?? []);
     if (ran.length === 0) return r;
     // Newest first: each undo takes back the command applied last.
     let left = ran.length;
@@ -243,12 +256,14 @@ export function createPackInstaller(deps: PackInstallerDeps) {
     }
     return null;
   };
-  const addCommands = async (projectId: string, pack: Pack, files: ReadonlyMap<string, Uint8Array>, origin: Origin): Promise<PackAddResult> => {
+  const addCommands = async (projectId: string, pack: Pack, files: ReadonlyMap<string, Uint8Array>, origin: Origin, voxels: PackVoxelRunner | undefined): Promise<PackAddResult> => {
     const packId = pack.packId;
     const captured = service.readCapturedV3(projectId);
     if (!captured.ok) return { ok: false, status: 404, code: captured.error.code, message: captured.error.message ?? captured.error.code };
     const refused = refusal(captured.read.content as unknown as Record<string, unknown>, pack, files);
     if (refused !== null) return refused;
+    const voxelOp = pack.commands.find((c) => isVoxelWorldOp(c.op));
+    if (voxelOp !== undefined && voxels === undefined) return { ok: false, status: 400, code: 'pack_invalid', message: `pack "${packId}": ${voxelOp.op} is a voxel world op, which only a new project's template setup runs` };
     // Every file held and inspected before the first command: a file the importer refuses stops the add with nothing run.
     const inspected: { asset: PackAsset; sourceDigest: string; sourceByteLength: number; importRecipe?: unknown; metrics?: unknown }[] = [];
     for (const a of pack.assets) {
@@ -293,7 +308,13 @@ export function createPackInstaller(deps: PackInstallerDeps) {
     const skipped: { op: string; id: string }[] = [];
     const skippedRefs = new Set<string>();
     for (const c of pack.commands) {
-      const id = packIds({ ...pack, assets: [], commands: [c] })[0]?.id ?? c.ref ?? c.op;
+      const id = packIds({ ...pack, assets: [], commands: [c] })[0]?.id ?? c.ref ?? (typeof c.args['world'] === 'string' ? c.args['world'] : c.op);
+      if (isVoxelWorldOp(c.op) && voxels !== undefined && !refsIn(c.args).some((name) => skippedRefs.has(name))) {
+        const v = await voxels(projectId, { op: c.op, projectId, requestId: `req-${randomBytes(16).toString('hex')}`, origin, args: withRefs(c.args, refs) });
+        if (!v.ok) return { ok: false, status: 400, code: v.error.code, message: `${c.op} ${id}: ${v.error.message}`, added };
+        added.push({ op: c.op, id });
+        continue;
+      }
       if (refsIn(c.args).some((name) => skippedRefs.has(name))) {
         skipped.push({ op: c.op, id });
         if (c.ref !== undefined) skippedRefs.add(c.ref);

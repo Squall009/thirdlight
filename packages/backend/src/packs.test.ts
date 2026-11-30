@@ -1,10 +1,12 @@
 /**
  * The engine's Basic Kit pack over HTTP: `POST …/packs/basic-kit` adds it to
  * a project as ordinary items (the assets published and inspected, the
- * material, the cover's materials and the dressings; the commands that make
- * a retired format left out) as one undo (and redo) step, the dressings'
- * models are the project's assets wearing the cover's materials, and a
- * second add is refused.
+ * cover's and the large plants' materials and the dressings; nothing of a
+ * retired format, so no command is skipped) as one undo (and redo) step, the
+ * dressings' models are the project's assets wearing the cover's materials,
+ * and a second add is refused. An old pack's commands that make a retired
+ * format are still left out and listed; a voxel world op is refused outside
+ * a template's setup.
  */
 import { resolve } from 'node:path';
 
@@ -21,8 +23,12 @@ const loaded = loadPack(REPO, 'basic-kit');
 if (!loaded.ok) throw new Error(loaded.message);
 const PACK: Pack = loaded.pack;
 const FILES = loaded.files;
-/** The pack's commands that make a retired format (block types, the level kit, architecture presets): left out when it is added. */
-const RETIRED_PACK_COMMANDS = PACK.commands.filter((c) => c.op === 'setBlockType' || c.op === 'setKit' || (c.op === 'setGraph' && (c.args['graph'] as { kind?: string }).kind === 'architecture-preset'));
+/** Commands of an older pack that make a retired format (a block type, a level kit, an architecture preset): left out when it is added. */
+const RETIRED_PACK_COMMANDS: Pack['commands'] = [
+  { op: 'setBlockType', args: { block: { blockId: 'old-ground', name: 'Ground', variants: [{ color: '#ffffff' }], shape: 'full' } } },
+  { op: 'setKit', args: { kit: { kitId: 'old-kit', name: 'Old kit', blockTypes: ['old-ground'] } } },
+  { op: 'setGraph', args: { graph: { graphId: 'old-room', kind: 'architecture-preset', name: 'Room', graph: { nodes: [], edges: [] } } } },
+];
 
 describe('adding the Basic Kit to a project over HTTP', () => {
   let tb: TestBackend;
@@ -43,9 +49,10 @@ describe('adding the Basic Kit to a project over HTTP', () => {
     expect((listed.json as { packs: { packId: string }[] }).packs.map((p) => p.packId)).toContain('basic-kit');
     const r = await post(`/api/v1/projects/${P}/packs/basic-kit`, { origin: { kind: 'mcp', clientId: 'packs-test' } });
     expect(r.status, JSON.stringify(r.json).slice(0, 600)).toBe(200);
-    // Every asset published, every command run but those making a retired format (left out, listed), and a material mapping a model.
-    expect(r.json['skipped'].map((x: { op: string }) => x.op).sort()).toEqual(RETIRED_PACK_COMMANDS.map((c) => c.op).sort());
-    expect(r.json['added'].length).toBe(PACK.assets.length + PACK.assets.filter((a) => a.materials !== undefined).length + PACK.commands.length - RETIRED_PACK_COMMANDS.length);
+    // Every asset published, every command run (the kit holds nothing of a retired format: none skipped), and a material mapping a model.
+    expect(r.json['skipped']).toBeUndefined();
+    expect(PACK.commands.map((c) => c.op).filter((op) => op !== 'setMaterial' && op !== 'setDressing')).toEqual([]);
+    expect(r.json['added'].length).toBe(PACK.assets.length + PACK.assets.filter((a) => a.materials !== undefined).length + PACK.commands.length);
     const q = await post(`/api/v1/projects/${P}/commands`, { op: 'queryProject', projectId: P, args: {} });
     const content = await api(`${tb.authUrl}/api/v1/projects/${P}/content/assets`, { method: 'GET', token: tb.authToken, origin: null });
     const assets = (content.json as { assets?: { assetId: string; materials?: Record<string, string> }[]; entries?: { assetId: string }[] });
@@ -55,11 +62,14 @@ describe('adding the Basic Kit to a project over HTTP', () => {
     const captured = tb.backend._test.service.readCapturedV3(P);
     if (!captured.ok) throw new Error('no project');
     const c = captured.read.content as unknown as Record<string, any>;
-    // Level kits, block types and architecture presets are retired formats: none is made.
+    // Nothing of a retired format: no level kit, block type, architecture preset or trim sheet.
     expect(c['kits']).toBeUndefined();
     expect(c['blockTypes']).toBeUndefined();
-    expect((c['graphs'] ?? []).filter((g: { kind: string }) => g.kind === 'architecture-preset')).toEqual([]);
-    expect(c['assets'].find((a: { assetId: string }) => a.assetId === 'basic-door').materials).toEqual({ trim: 'basic-trim' });
+    expect(c['graphs'] ?? []).toEqual([]);
+    expect(c['materials'].filter((m: MaterialDef) => m.shader === 'trim')).toEqual([]);
+    // The door wears the grey material its own file carries.
+    expect(c['assets'].find((a: { assetId: string }) => a.assetId === 'basic-door').materials).toBeUndefined();
+    expect(c['assets'].map((a: { assetId: string }) => a.assetId)).not.toContain('basic-window');
     // The starter cover: the dressings as the pack holds them, their models the project's own assets wearing the cover's materials.
     expect(c['dressings'].map((d: { dressingId: string }) => d.dressingId)).toEqual(['basic-gravel', 'basic-meadow', 'basic-shore', 'basic-woodland']);
     for (const d of c['dressings'] as DressingDef[]) for (const model of d.species.map((x) => x.model)) expect(c['assets'].find((a: { assetId: string }) => a.assetId === model)?.kind, model).toBe('model');
@@ -191,7 +201,7 @@ describe('adding the Basic Kit to a project over HTTP', () => {
     expect(ids(Q, 'kits', 'kitId')).toEqual([]);
     expect(ids(Q, 'blockTypes', 'blockId')).toEqual([]);
     // Each command and each undo went out on the change feed.
-    expect(applied.length).toBe(2 * (PACK.assets.length + PACK.commands.length - RETIRED_PACK_COMMANDS.length));
+    expect(applied.length).toBe(2 * (PACK.assets.length + PACK.commands.length));
     expect(revision()).toBe(before + applied.length);
     // A ref no earlier command makes: refused before anything runs.
     const dangling: Pack = { ...PACK, commands: [...PACK.commands.slice(0, 1), { op: 'setKit', args: { kit: { kitId: 'x', name: 'x', trimMaterial: '$ref:nowhere' } } }] };
@@ -205,10 +215,27 @@ describe('adding the Basic Kit to a project over HTTP', () => {
     // A project whose own item has one of the pack's ids: refused, naming it and what to do.
     const R = 'pack-0003';
     service.createProject(R, 'Three');
-    const own = runCommandNow(service, R, 'setMaterial', { material: { materialId: 'basic-trim', name: 'My trim', shader: 'standard', params: {}, textures: {} } }, origin);
+    const own = runCommandNow(service, R, 'setMaterial', { material: { materialId: 'basic-bark', name: 'My bark', shader: 'standard', params: {}, textures: {} } }, origin);
     expect(own.ok, own.ok ? '' : own.message).toBe(true);
     const clash = await installer.install(R, PACK, FILES, origin);
     expect(clash.ok ? null : clash.code).toBe('pack_present');
-    expect(clash.ok ? '' : clash.message).toMatch(/basic-trim \(materials\).*Rename those items/);
+    expect(clash.ok ? '' : clash.message).toMatch(/basic-bark \(materials\).*Rename those items/);
+    // An older pack whose commands make a retired format: added without them, each listed as skipped.
+    const S = 'pack-0004';
+    service.createProject(S, 'Four');
+    const old: Pack = { ...PACK, commands: [...RETIRED_PACK_COMMANDS, ...PACK.commands] };
+    const withOld = await installer.install(S, old, FILES, origin);
+    expect(withOld.ok, withOld.ok ? '' : withOld.message).toBe(true);
+    if (!withOld.ok) return;
+    expect(withOld.skipped).toEqual([{ op: 'setBlockType', id: 'old-ground' }, { op: 'setKit', id: 'old-kit' }, { op: 'setGraph', id: 'old-room' }]);
+    expect(contentOf(S)['kits']).toBeUndefined();
+    expect(ids(S, 'dressings', 'dressingId')).toEqual(['basic-gravel', 'basic-meadow', 'basic-shore', 'basic-woodland']);
+    // A voxel world op runs only in a new project's template setup: a pack added to a project is refused it before anything runs.
+    const T = 'pack-0005';
+    service.createProject(T, 'Five');
+    const world: Pack = { ...PACK, commands: [...PACK.commands, { op: 'createVoxelWorld', args: { world: 'w' } }] };
+    const refused = await installer.install(T, world, FILES, origin);
+    expect(refused.ok ? null : [refused.code, refused.message]).toEqual(['pack_invalid', expect.stringContaining('createVoxelWorld')]);
+    expect(ids(T, 'assets', 'assetId')).toEqual([]);
   });
 });
