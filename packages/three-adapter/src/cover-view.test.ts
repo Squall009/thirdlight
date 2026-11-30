@@ -50,8 +50,6 @@ describe('ground cover on meshes', () => {
     const cover = new CoverView({
       template: (id) => (id === 'slab' ? ({ glbRoot: slab } as unknown as ModelInstance) : template),
       place: (r, on) => void (on ? placed.add(r) : placed.delete(r)),
-      tile: () => undefined,
-      surface: () => null,
       worldMatrix: (id, out) => (id === 'rock' ? (out.copy(world), true) : false),
     });
     const moss: ScatterRule = { id: 'moss', asset: { assetId: 'tuft' }, density: 2, cover: true, coverDistance: 40 };

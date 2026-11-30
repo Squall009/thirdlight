@@ -37,7 +37,7 @@ const plant = (x: number, z: number, yaw = 0, scale = 1, species = 1): ShippedPl
 function host() {
   const listed = new Set<THREE.Object3D>();
   const t = template();
-  const stored = new StoredScatter({ template: () => t, read: null, place: (root, shown) => void (shown ? listed.add(root) : listed.delete(root)), shapeChanged: () => undefined });
+  const stored = new StoredScatter({ template: () => t, place: (root, shown) => void (shown ? listed.add(root) : listed.delete(root)), shapeChanged: () => undefined });
   const plants = new VoxelPlants(stored);
   plants.setTable(TABLE);
   return { stored, plants, listed };

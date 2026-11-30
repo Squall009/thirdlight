@@ -25,7 +25,6 @@
  * coefficients, the rooms (`surface-rooms.ts`).
  */
 import { RESOLVE_PAGE, RESOLVE_RING } from './surface-resolve';
-import { TERRAIN_RINGS_MAX, TERRAIN_RING_TEXELS } from './surface-cache-terrain';
 import { SURFACE_PAGE_TEXELS } from './surface-cache-atlas';
 import { ALBEDO_CELLS, ALBEDO_PAGE_STEP, ALBEDO_RING_STEP } from './surface-cache-lookup';
 import { NO_ROOM, ROOM_EXIT_MARGIN, roomsWgsl } from './surface-rooms';
@@ -33,6 +32,7 @@ import { GOLDEN_ANGLE, GRID_WORDS, NO_BRICK_WORD, PROBE_AXIS_RAYS, PROBE_RAYS, P
 import { PROBE_WEIGHT_FILLED, PROBE_WEIGHT_MOVED } from './probe-weights';
 import { PROBE_VALIDITY_THRESHOLD } from '@thirdlight/project-model';
 import { TRACE_MISS, TRACE_UNFINISHED } from './tracer-scene';
+import { TERRAIN_RINGS_MAX, TERRAIN_RING_TEXELS } from './surface-cache-atlas';
 
 export const PROBE_WORKGROUP = 64;
 /** Words per probe of an update: its index, room, position and its rays' length. */

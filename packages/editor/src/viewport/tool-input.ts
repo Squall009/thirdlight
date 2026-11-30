@@ -21,7 +21,6 @@ import { commitValue, type HandleShape } from '../session/handles';
 import type { BrushStore } from '../session/brush';
 import type { HelperOverlay } from './helper-overlay';
 import { InstanceBrushTool, type InstanceBrushDeps } from './instance-brush';
-import { TerrainEditor, type TerrainEditorCallbacks, type TerrainEditorHost } from './terrain-editor';
 import { DecalTool, type DecalArm, type DecalToolCallbacks, type DecalToolHost } from './decal-tool';
 import { VertexPaintTool, type VertexPaintArm, type VertexPaintToolCallbacks, type VertexPaintToolHost } from './vertex-paint-tool';
 import { StructureTool, type StructureArm, type StructureToolCallbacks, type StructureToolHost } from './structure-tool';
@@ -175,7 +174,6 @@ export interface ViewportToolsHost {
   gizmoAxis(): string | null;
   snapping(): boolean;
   requestRender(): void;
-  terrains: TerrainEditorHost['terrains'];
   /** A handle drag or corner delete to store (one setComponent). */
   handleEdit(entityId: string, component: string, value: Record<string, unknown>): void;
   /** Why an edit cannot be stored (shown to the user). */
@@ -197,8 +195,7 @@ export interface ViewportToolsHost {
 
 /**
  * The Scene view's tools: made, armed and routed here. The vertex paint,
- * Decal and instance-brush tools are made with the view; the terrain tools
- * on first use, with the App's callbacks.
+ * Decal and instance-brush tools are made with the view.
  */
 export class ViewportTools {
   readonly decal: DecalTool;
@@ -207,7 +204,6 @@ export class ViewportTools {
   readonly structure: StructureTool;
   readonly voxelBrush: VoxelBrushTool;
   readonly router: ToolRouter;
-  private terrainEd: TerrainEditor | null = null;
   /** Where the Decal tool's placements and grip edits go (set with the tool's settings). */
   private decalCb: DecalToolCallbacks | null = null;
   private paintCb: VertexPaintToolCallbacks | null = null;
@@ -258,16 +254,7 @@ export class ViewportTools {
       },
     );
     // The voxel brush before the structure tool: a structure's hand edits arm both, the structure tool in Navigate.
-    this.router = new ToolRouter({ canvas: () => host.canvas(), setOrbit: (on) => (host.orbit.enabled = on) }, [...(host.map !== undefined ? [host.map] : []), this.paintTool(), this.terrainTool(), this.decalTool(), this.voxelBrushTool(), this.structureTool(), this.handleTool(), this.brushTool()], ['voxel-brush', 'structure', 'terrain', 'handles', 'brush', 'decal', 'paint']);
-  }
-
-  /** The terrain tools (made on first use with the App's callbacks). */
-  terrainEditor(cb?: TerrainEditorCallbacks): TerrainEditor | null {
-    if (this.terrainEd === null && cb !== undefined) {
-      const h = this.host;
-      this.terrainEd = new TerrainEditor({ scene: h.overlay, camera: h.camera, canvas: h.canvas(), slopPx: CLICK_SLOP_PX, requestRender: () => h.requestRender(), terrains: () => h.terrains(), armed: () => h.reselect() }, cb);
-    }
-    return this.terrainEd;
+    this.router = new ToolRouter({ canvas: () => host.canvas(), setOrbit: (on) => (host.orbit.enabled = on) }, [...(host.map !== undefined ? [host.map] : []), this.paintTool(), this.decalTool(), this.voxelBrushTool(), this.structureTool(), this.handleTool(), this.brushTool()], ['voxel-brush', 'structure', 'terrain', 'handles', 'brush', 'decal', 'paint']);
   }
 
   /** The instance brush paints or erases copies of this set (null: off): the shared settings in `store`, the copies' own in `brush`. */
@@ -314,14 +301,7 @@ export class ViewportTools {
     this.voxelBrush.frame();
   }
 
-  /** After a drawn frame. */
-  afterFrame(): void {
-    this.terrainEd?.afterFrame();
-  }
-
   dispose(): void {
-    this.terrainEd?.dispose();
-    this.terrainEd = null;
     this.brush.dispose();
     this.decal.dispose();
     this.paint.dispose();
@@ -344,40 +324,6 @@ export class ViewportTools {
       cancel: () => p.cancel(),
       key: (e) => p.key(e),
     };
-  }
-
-  /** The terrain tools: armed, they take the left button (in Navigate, only a click); the Decal tool, opened over them, wins. */
-  private editorTool(name: string, ed: () => TerrainEditor | null): SceneTool {
-    const live = (): TerrainEditor | null => (this.decal.armed() ? null : ed());
-    return {
-      name,
-      armed: () => ed()?.isActive() === true,
-      pointerDown: (e) => {
-        const x = live();
-        return x?.isActive() === true && x.pointerDown(e) ? 'capture' : null;
-      },
-      pointerMove: (e) => {
-        const x = live();
-        return x?.isActive() === true && x.pointerMove(e);
-      },
-      // A stroke ends on release even when the tools were disarmed meanwhile.
-      pointerUp: (e) => (live()?.pointerUp(e) === true ? 'stop' : null),
-      // Navigate: a click selects; its press also went to the orbit controls.
-      click: (e) => (live()?.click(e) === true ? 'pass' : null),
-      cancel: () => ed()?.cancel() === true,
-      leave: () => {
-        const x = ed();
-        if (x !== null && 'leave' in x) x.leave();
-      },
-      key: (e) => {
-        const x = live();
-        return x !== null && 'key' in x && x.key(e);
-      },
-    };
-  }
-
-  private terrainTool(): SceneTool {
-    return this.editorTool('terrain', () => this.terrainEd);
   }
 
   /** The structure tool: armed, it owns the left button (a press that is not its own still orbits). */

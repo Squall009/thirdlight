@@ -28,7 +28,6 @@ import { canonicalVoxelWorld, validateVoxelWorldComponent, type VoxelWorldCompon
 import { canonicalVoxelStructure, checkSceneStructures, structureTransformProblem, validateVoxelStructureComponent, type VoxelStructureComponent } from './voxel-structure';
 import { canonicalWindZone, validateWindZoneComponent, type WindZoneComponent } from './wind';
 import { canonicalInstancePaint, canonicalVertexPaint, validateInstancePaint, validateVertexPaintComponent, type InstancePaint, type VertexPaintComponent } from './vertex-paint';
-import type { TerrainComponent } from './terrain';
 import { canonicalSpline, validateSplineComponent, type SplineComponent } from './spline';
 import type { ArchitectureComponent } from './architecture';
 import { ID_RE } from './validate';
@@ -1486,7 +1485,7 @@ export function canonicalComponentsV3(comps: Record<string, unknown>): EntityCom
   // After that (existing entities keep their bytes).
   if (comps['cameraRegion'] !== undefined) (components as { cameraRegion?: CameraRegionComponent }).cameraRegion = canonicalCameraRegion(comps['cameraRegion'] as CameraRegionComponent);
   if (comps['probeVolume'] !== undefined) components.probeVolume = canonicalProbeVolume(comps['probeVolume'] as ProbeVolumeComponent);
-  if (comps['terrain'] !== undefined) components.terrain = retiredCopy(comps['terrain'] as TerrainComponent);
+  if (comps['terrain'] !== undefined) components.terrain = retiredCopy(comps['terrain'] as RetiredObject);
   if (comps['spline'] !== undefined) components.spline = canonicalSplineKeeping(comps['spline'] as SplineComponent);
   if (comps['architecture'] !== undefined) components.architecture = retiredCopy(comps['architecture'] as ArchitectureComponent);
   if (comps['decal'] !== undefined) components.decal = canonicalDecal(comps['decal'] as DecalComponent);

@@ -19,7 +19,6 @@ import { gpuPassHides } from './gpu-pass-hides';
 import type { LightingBakeLike, LightmapSet } from './lightmaps';
 import { EntityNode } from './render-graph';
 import type { ScenePreparations } from './scene-preparation';
-import { TERRAIN_ENTITY_KEY } from './terrain-view';
 import { PaintChannelView } from './vertex-paint-channel-view';
 import { PATH_PAINT_ENTITY_KEY } from './vertex-paint-paths-view';
 
@@ -96,11 +95,9 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     p.batcher?.dispose();
     p.viewCull.dispose();
     p.occlusion.dispose();
-    level.terrains.dispose();
     level.splines.dispose();
     level.archHost.dispose();
     level.scatter.dispose();
-    level.ownTiles?.dispose();
     p.entities.disposeBoxMaterials();
     x.unitBox.dispose();
     p.entities.docs.clear();
@@ -215,7 +212,6 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     entityObject: (entityId, create) => (state.disposed ? null : ((create === true ? graph.nodeFor(entityId) : graph.node(entityId)) ?? null)),
     entityOf(object): string | null {
       for (let o: THREE.Object3D | null = object; o !== null; o = o.parent) if (o instanceof EntityNode) return o.entityId;
-      else if (typeof o.userData[TERRAIN_ENTITY_KEY] === 'string') return o.userData[TERRAIN_ENTITY_KEY] as string;
       return null;
     },
     occlusion: () => p.occlusion,
@@ -244,8 +240,6 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     instanceBuffer: (digest) => models.realization?.instanceBuffer(digest),
     modelFailures: () => models.realization?.failures() ?? new Map(),
     seeThrough: () => level.seeThrough,
-    terrainDiagnostics: () => (level.terrains.ids().length > 0 ? level.terrains.diagnostics() : null),
-    terrains: () => level.terrains,
     scatter: () => level.scatter.stored,
     cover: () => level.scatter.cover,
     plants: () => level.scatter.plants,

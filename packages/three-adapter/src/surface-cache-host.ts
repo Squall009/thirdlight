@@ -3,42 +3,36 @@
  * round the drawn eye, within the quality level's budget (`surface-cache.ts`
  * decides; this host feeds it the loaded scene).
  *
- * - Terrains offer their loaded tiles, generated
- *   architecture its objects, and static model objects their pieces once
+ * - Generated architecture offers its objects, and static model objects their pieces once
  *   their distance-field file (bricks and surfels) is read.
  * - A tile is offered only once its charts are made; charts are made a few
- *   at a time, nearest first, within the frame arbiter's `surfacePrepare` slice a frame (and as much again on the
- *   terrains' trace rings), so a
+ *   at a time, nearest first, within the frame arbiter's `surfacePrepare` slice a frame, so a
  *   scene coming in never stalls a frame.
  *
  * - It keeps the cache's light up to date (`surface-relight.ts`): resident
- *   tiles and terrain ring patches are the units of work, and every change
- *   it sees while listing (a tile's new version, a terrain tile's new data,
- *   a surface come or gone) marks what that geometry's light reaches
+ *   tiles are the units of work, and every change it sees while listing (a
+ *   tile's new version, a surface come or gone) marks what that geometry's light reaches
  *   (`surface-changes.ts`); the page hands in its lights every frame.
  *
  * Measurements read it from `scene.userData[SURFACE_CACHE_KEY]`.
  */
 import { frameSliceMs } from '@thirdlight/shared';
-import { DEFAULT_PROBE_SPACING, LIGHT_LAYERS_ALL, decodeDistanceBricks, type ArchitectureComponent, type DistanceBricks, type TerrainField, type TerrainTile } from '@thirdlight/project-model';
+import { DEFAULT_PROBE_SPACING, LIGHT_LAYERS_ALL, decodeDistanceBricks, type ArchitectureComponent, type DistanceBricks } from '@thirdlight/project-model';
 
 import { SurfaceCache, type SurfaceCacheDiagnostics, type SurfaceTile } from './surface-cache';
 import { SurfaceChanges, SurfaceColourChanges, type CacheLight } from './surface-changes';
 import { SurfaceRelight, type RelightDiagnostics, type RelightSlice, type RelightUnit } from './surface-relight';
-import type { RingPatch } from './surface-cache-terrain';
 import type { AtlasBlock } from './surface-cache-atlas';
-import { chartUnits, type ChartRect, type PatchTexels, type TileTexels } from './surface-texels';
+import { chartUnits, type ChartRect, type TileTexels } from './surface-texels';
 import { architecturePiecesOf } from './surface-cache-arch';
 import { SurfaceScene, architectureTile, modelPieceTiles, type ArchTile, type ModelTile } from './surface-cache-scene';
-import type { TerrainRingSource } from './surface-cache-terrain';
 import { invertAffine, type Affine } from './tracer-words';
 import type { TraceSceneSource, TraceTerrain } from './tracer-scene';
-import { TerrainTraceRings } from './tracer-terrain-rings';
 import { SurfaceRooms, type LightingRooms } from './surface-rooms';
 import { LiveProbes, PROBE_BUDGET_SHARE, type LiveProbeDiagnostics } from './surface-probes';
 import { SurfaceSeeding } from './surface-seed';
 import { ProbeMarks, brickSide, type ProbeSolid, type Steps } from './probe-bricks';
-import { architectureMarks, probeSolid, terrainMarksSteps, type ProbeSolidModel } from './probe-geometry';
+import { architectureMarks, probeSolid, type ProbeSolidModel } from './probe-geometry';
 import type { TraceArchitecture } from './tracer-objects';
 
 /** `scene.userData[SURFACE_CACHE_KEY]`: the page's surface cache (a measurement reads its diagnostics). */
@@ -47,8 +41,6 @@ export const SURFACE_CACHE_KEY = 'tlSurfaceCache';
 const LIST_MS = 250;
 /** The probes are placed again at most this often (ms) while what they stand on changes. */
 export const PROBE_PLACE_MS = 1000;
-/** The terrain probes' window moves in steps of a brick of this level. */
-const PROBE_TERRAIN_SNAP_LEVEL = 1;
 
 /** A static model object: its entity, model row and world matrix (column-major 4 × 4, as three's). */
 export interface SurfaceHostModel {
@@ -62,7 +54,6 @@ export interface SurfaceHostModel {
 }
 
 export interface SurfaceCacheHostDeps {
-  readonly terrains: () => readonly { readonly id: string; readonly field: TerrainField; readonly layers?: number }[];
   /** Generated architecture objects (a new component object is a new version). */
   readonly architecture: () => readonly { readonly id: string; readonly component: ArchitectureComponent; readonly origin: readonly number[]; readonly layers?: number }[];
   readonly models: () => readonly SurfaceHostModel[];
@@ -133,26 +124,9 @@ export interface SurfaceCacheHostDiagnostics extends SurfaceCacheDiagnostics {
   readonly seeded: { readonly tiles: number; readonly probes: number };
 }
 
-/** A terrain ring patch as a unit of work. */
-export interface RingPatchUnit extends RelightUnit {
-  readonly terrain: string;
-  readonly patch: RingPatch;
-}
-
 /** A matrix (column-major 4 × 4) as the world → local affine map. */
 function worldToLocalOfMatrix(m: ArrayLike<number>): Affine {
   return invertAffine([m[0]!, m[4]!, m[8]!, m[12]!, m[1]!, m[5]!, m[9]!, m[13]!, m[2]!, m[6]!, m[10]!, m[14]!]);
-}
-
-/** A terrain's loaded tiles' world box: what its rings cover. */
-/** The boxes of a terrain's tiles `keys` ("x,z"), over its whole height span. */
-function terrainTileBoxes(field: TerrainField, keys: Iterable<string>): { min: number[]; max: number[] }[] {
-  const [y0, y1] = field.heightSpan();
-  return [...keys].map((key) => {
-    const [x, z] = key.split(',').map(Number) as [number, number];
-    const b = field.tileBounds(x, z);
-    return { min: [b[0], y0, b[1]], max: [b[2], y1, b[3]] };
-  });
 }
 
 /** Each listed tile's (and terrain's) entity's light layers, and the keys whose layers changed since last taken. */
@@ -180,22 +154,6 @@ class LightLayersOf {
   }
 }
 
-function ringSourceOf(id: string, field: TerrainField): TerrainRingSource | null {
-  let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
-  for (const key of field.loadedTiles().keys()) {
-    const [x, z] = key.split(',').map(Number) as [number, number];
-    x0 = Math.min(x0, x);
-    z0 = Math.min(z0, z);
-    x1 = Math.max(x1, x + 1);
-    z1 = Math.max(z1, z + 1);
-  }
-  if (x0 === Infinity) return null;
-  const side = field.n * field.spacing;
-  const o = field.origin;
-  const [y0, y1] = field.heightSpan();
-  return { key: id, min: [o[0] + x0 * side, y0, o[2] + z0 * side], max: [o[0] + x1 * side, y1, o[2] + z1 * side] };
-}
-
 interface Pending {
   /** Where it is (for nearest first) and its version. */
   readonly min: readonly number[];
@@ -214,30 +172,12 @@ function placementHash(m: ArrayLike<number>, version: number): number {
   return h >>> 0;
 }
 
-function sameData(x: ArrayLike<number> | null, y: ArrayLike<number> | null): boolean {
-  if (x === y) return true;
-  if (x === null || y === null || x.length !== y.length) return false;
-  for (let i = 0; i < x.length; i += 1) if (x[i] !== y[i]) return false;
-  return true;
-}
-
-/** Whether two tiles' data stop light alike: their heights and holes (paint changes colour, not where light falls). */
-function sameShape(a: TerrainTile, b: TerrainTile): boolean {
-  return sameData(a.heights, b.heights) && sameData(a.holes, b.holes);
-}
-
-/** Whether two tiles' ground has the same colour: their layer weights and paint. */
-function sameColour(a: TerrainTile, b: TerrainTile): boolean {
-  return sameData(a.weights, b.weights) && sameData(a.paint, b.paint);
-}
-
 export class SurfaceCacheHost {
   readonly cache: SurfaceCache;
   private listedAt = -Infinity;
   /** Made tiles by key (kept while their source is loaded and unchanged). */
   private readonly ready = new Map<string, SurfaceTile>();
   private readonly pending = new Map<string, Pending>();
-  private terrains: TerrainRingSource[] = [];
   /** Model files by asset and version: read (decoded), being read, or none. */
   private readonly files = new Map<string, DistanceBricks | 'reading' | null>();
   private readonly componentVersions = { of: new WeakMap<object, number>(), last: 0 };
@@ -257,12 +197,6 @@ export class SurfaceCacheHost {
    * (`whole`: the last one saw every surface built, none still meshing).
    */
   private listing: 'none' | 'part' | 'whole' = 'none';
-  /** Each terrain's tile data as last listed (an edit hands in new data). */
-  private readonly terrainTiles = new Map<string, Map<string, TerrainTile>>();
-  /** Each terrain's field as last listed. */
-  private readonly fields = new Map<string, TerrainField>();
-  /** Each terrain's ring patch units by key. */
-  private readonly patchUnits = new Map<string, Map<string, RingPatchUnit>>();
   private slices: RelightSlice[] = [];
   /** A block or architecture tile's chart units, and each one's tile and first texel there. */
   private readonly tileUnits = new Map<string, string[]>();
@@ -282,19 +216,12 @@ export class SurfaceCacheHost {
   readonly modelSlots = new SurfaceModelSlots();
   private roomsNow: SurfaceRooms | null = null;
   /** Traced layers and terrains, kept while their data is unchanged. */
-  /** Each terrain's trace rings round the eye. */
-  private readonly terrainRings = new Map<string, TerrainTraceRings>();
-  /** A ring with its terrain's light layers (kept while both stay, so the packer sees the same item). */
-  private readonly ringLayers = new WeakMap<TraceTerrain, { layers: number | undefined; trace: TraceTerrain }>();
   /** The architecture and models the last trace source packed, and the ready tiles they came from. */
   private tracedObjects: { tiles: readonly SurfaceTile[]; layers: readonly (number | undefined)[]; arch: TraceSceneSource['arch']; bricks: TraceSceneSource['bricks'] } | null = null;
-  /** Bumped per terrain when its tiles' data changed, came or went. */
-  private readonly terrainVersions = new Map<string, number>();
   private roomsVersion = -1;
   /** Bumped whenever a ready tile came, went or changed (the probes are placed again). */
   private readyVersion = 0;
-  /** The terrain probes' window centre (x, z), and the last placement's key and time. */
-  private probeCentre: [number, number] | null = null;
+  /** The last placement's key and time. */
   private probesPlacedKey = '';
   private probesPlacedAt = -Infinity;
   /** Since when (ms) a placement waits for the throttle or for changed tiles to be made again (null: none waits). */
@@ -358,8 +285,8 @@ export class SurfaceCacheHost {
     this.placeProbes(true, now);
   }
 
-  /** Where a unit's texels are: a resident tile's packing, or a ring patch and its terrain (null: gone). */
-  texelsOf(key: string): TileTexels | PatchTexels | null {
+  /** Where a unit's texels are: a resident tile's packing (null: gone). */
+  texelsOf(key: string): TileTexels | null {
     const chart = this.chartUnits.get(key);
     if (chart !== undefined) {
       const r = this.cache.residentOf(chart.tile);
@@ -371,14 +298,7 @@ export class SurfaceCacheHost {
       const tile = this.ready.get(key) as ArchTile | ModelTile | undefined;
       return tile === undefined ? null : { tile, level: r.level, packing: r.packing, charts: r.charts, blocks: r.blocks };
     }
-    const hash = key.indexOf('#');
-    if (hash < 0) return null;
-    const terrain = key.slice(0, hash);
-    const u = this.patchUnits.get(terrain)?.get(key);
-    const field = this.fields.get(terrain);
-    const rings = this.cache.ringsOf(terrain);
-    if (u === undefined || field === undefined || rings === null) return null;
-    return { patch: u.patch, texel: rings.texelMetres(u.patch.ring), field, terrain: this.cache.ringTerrains().indexOf(terrain) };
+    return null;
   }
 
   /** The texels to light this frame (what `update` planned). */
@@ -386,9 +306,8 @@ export class SurfaceCacheHost {
     return this.slices;
   }
 
-  /** Geometry in a box changed (after the first listing; the scene coming in is not a change); `terrain`: one of its tiles (its version moves: rings and probes follow). */
-  private geometry(min: readonly number[], max: readonly number[], terrain?: string): void {
-    if (terrain !== undefined) this.terrainVersions.set(terrain, (this.terrainVersions.get(terrain) ?? 0) + 1);
+  /** Geometry in a box changed (after the first listing; the scene coming in is not a change). */
+  private geometry(min: readonly number[], max: readonly number[]): void {
     this.geometryVersion += 1;
     if (this.listing === 'none') return;
     this.changes.geometryChanged(min, max);
@@ -403,14 +322,6 @@ export class SurfaceCacheHost {
    */
   private applyLayerMoves(): void {
     for (const key of this.layersOf.takeMoved()) {
-      const field = this.fields.get(key);
-      if (field !== undefined) {
-        // Its ring patches are made again with the new mask on the frame's unit sync.
-        for (const k of this.patchUnits.get(key)?.keys() ?? []) this.relight.remove(k);
-        this.patchUnits.delete(key);
-        for (const b of terrainTileBoxes(field, field.loadedTiles().keys())) this.geometry(b.min, b.max, key);
-        continue;
-      }
       // One still being made takes its mask when it is.
       const tile = this.ready.get(key);
       if (tile === undefined) continue;
@@ -436,39 +347,12 @@ export class SurfaceCacheHost {
     return this.geometryVersion + this.ready.size * 0x100000;
   }
 
-  /** The terrains' trace rings follow the eye and their tiles; a ring made again is a new trace (not a geometry change: the ground is the same). */
-  private followRings(eye: ArrayLike<number>): void {
-    for (const id of [...this.terrainRings.keys()]) if (!this.fields.has(id)) {
-      this.terrainRings.delete(id);
-      this.geometryVersion += 1;
-    }
-    for (const [id, field] of this.fields) {
-      let r = this.terrainRings.get(id);
-      if (r === undefined) this.terrainRings.set(id, (r = new TerrainTraceRings()));
-      if (r.update(field, this.terrainVersions.get(id) ?? 0, eye, frameSliceMs('surfacePrepare'))) this.geometryVersion += 1;
-    }
-  }
-
-  /** A terrain's rings as traced, with its light layers. */
-  private terrainTraces(id: string): TraceTerrain[] {
-    const layers = this.layersOf.get(id);
-    return (this.terrainRings.get(id)?.traces() ?? []).map((t) => {
-      if (layers === undefined) return t;
-      const had = this.ringLayers.get(t);
-      if (had !== undefined && had.layers === layers) return had.trace;
-      const trace = { ...t, layers };
-      this.ringLayers.set(t, { layers, trace });
-      return trace;
-    });
-  }
-
   traceSource(): { source: TraceSceneSource; version: number } {
     const version = this.traceVersion;
     if (this.traced !== null && this.traced.version === version) return this.traced;
-    const terrain: TraceTerrain[] = [];
-    for (const id of this.fields.keys()) terrain.push(...this.terrainTraces(id));
     const { arch, bricks } = this.objectsTraced();
-    this.traced = { source: { terrain, arch, bricks }, version };
+    // The tracer's terrain list stays in its source (fed nothing: heightfield terrain retired).
+    this.traced = { source: { terrain: [], arch, bricks }, version };
     return this.traced;
   }
 
@@ -502,12 +386,10 @@ export class SurfaceCacheHost {
   resolveScene(): { scene: SurfaceScene; version: number } {
     const traced = this.traceSource();
     if (this.resolved !== null && this.resolved.version === traced.version) return this.resolved;
-    // One entry per traced ring, in the tracer's order (a hit names its ring; all of a terrain's rings light its cache rings).
-    const terrain = [...this.fields.keys()].flatMap((id) => this.terrainTraces(id).map((trace) => ({ key: id, trace })));
     const tiles = [...this.ready.values()];
     const architecture = tiles.filter((t): t is ArchTile => (t as { kind?: string }).kind === 'arch').map((t) => ({ key: t.key, origin: [0, 0, 0], version: t.version, pieces: t.pieces }));
     const modelTiles = tiles.filter((t): t is ModelTile => (t as { kind?: string }).kind === 'model');
-    this.resolved = { scene: new SurfaceScene({ terrain, architecture, modelTiles, made: this.ready }), version: traced.version };
+    this.resolved = { scene: new SurfaceScene({ architecture, modelTiles, made: this.ready }), version: traced.version };
     return this.resolved;
   }
 
@@ -552,7 +434,6 @@ export class SurfaceCacheHost {
       this.list(now);
     }
     this.syncRooms(now);
-    this.followRings(eye);
     this.prepare(eye, now);
     this.stepProbeJob(now);
     // A tile with nothing to light (a chunk of hidden faces only) is made once and never offered.
@@ -561,7 +442,7 @@ export class SurfaceCacheHost {
     this.eye[0] = at[0]!;
     this.eye[1] = at[1]!;
     this.eye[2] = at[2]!;
-    this.cache.update(at, this.offered, this.terrains, this.changed);
+    this.cache.update(at, this.offered, this.changed);
     this.changed = false;
     this.syncUnits();
     this.seeding.frame(this.live);
@@ -596,10 +477,10 @@ export class SurfaceCacheHost {
     this.tileUnits.set(key, keys);
   }
 
-  /** The cache's resident tiles and ring patches as units of work: what came in or moved is stale. */
+  /** The cache's resident tiles as units of work: what came in or moved is stale. */
   private syncUnits(): void {
     const ch = this.cache.takeChanges();
-    if (ch.freed.length > 0 || ch.allocated.length > 0 || ch.rings.length > 0) this.residencyVersion += 1;
+    if (ch.freed.length > 0 || ch.allocated.length > 0) this.residencyVersion += 1;
     for (const key of ch.freed) {
       for (const u of this.tileUnits.get(key) ?? []) {
         this.relight.remove(u);
@@ -613,46 +494,6 @@ export class SurfaceCacheHost {
       const r = this.cache.residentOf(key);
       // Its blocks hold another tile's light until cleared, or given the saved light.
       if (r !== null && this.live) this.seeding.handOut(key, r.blocks);
-    }
-    const stepped = new Map<string, Set<number>>();
-    for (const r of ch.rings) for (const k of r.rings) {
-      let set = stepped.get(r.terrain);
-      if (set === undefined) stepped.set(r.terrain, (set = new Set()));
-      set.add(k);
-    }
-    const terrains = new Set(this.cache.ringTerrains());
-    for (const [terrain, units] of [...this.patchUnits]) if (!terrains.has(terrain)) {
-      for (const key of units.keys()) this.relight.remove(key);
-      this.patchUnits.delete(terrain);
-    }
-    for (const terrain of terrains) {
-      const rings = this.cache.ringsOf(terrain)!;
-      let units = this.patchUnits.get(terrain);
-      const fresh = units === undefined;
-      if (units === undefined) this.patchUnits.set(terrain, (units = new Map()));
-      const steps = stepped.get(terrain);
-      if (!fresh && steps === undefined && [...units.values()].every((u) => u.patch.ring < rings.rings)) continue;
-      const src = rings.source;
-      const seen = new Set<string>();
-      for (let k = 0; k < rings.rings; k += 1) {
-        const t = rings.texelMetres(k);
-        for (const p of rings.patches(k)) {
-          // Keyed by the ring's level: rings starting at another level (a bake's) light every patch again.
-          const key = `${terrain}#${rings.first + k}/${p.px},${p.pz}`;
-          seen.add(key);
-          const had = units.get(key);
-          // A patch whose window grew or moved is lit again whole; one the step left as it was keeps its light.
-          if (had !== undefined && had.patch.ix === p.ix && had.patch.iz === p.iz && had.patch.w === p.w && had.patch.h === p.h) continue;
-          const layers = this.layersOf.get(terrain);
-          const u: RingPatchUnit = { key, terrain, patch: p, texels: p.w * p.h, min: [p.ix * t, src.min[1]!, p.iz * t], max: [(p.ix + p.w) * t, src.max[1]!, (p.iz + p.h) * t], ...(layers !== undefined ? { layers } : {}) };
-          units.set(key, u);
-          this.relight.add(u);
-        }
-      }
-      for (const key of [...units.keys()]) if (!seen.has(key)) {
-        units.delete(key);
-        this.relight.remove(key);
-      }
     }
   }
 
@@ -679,26 +520,6 @@ export class SurfaceCacheHost {
     const seen = new Set<string>();
     const whole = this.deps.building?.() !== true;
     if (this.deps.modelAlive !== undefined) this.modelSlots.prune(this.deps.modelAlive);
-    this.terrains = [];
-    const terrainIds = new Set<string>();
-    for (const { id, field, layers } of this.deps.terrains()) {
-      terrainIds.add(id);
-      this.layersOf.set(id, layers);
-      this.fields.set(id, field);
-      const r = ringSourceOf(id, field);
-      if (r !== null) this.terrains.push(r);
-      this.terrainEdits(id, field);
-    }
-    for (const id of [...this.terrainTiles.keys()]) if (!terrainIds.has(id)) {
-      // A terrain gone: the shadows and bounce it gave go with it.
-      const field = this.fields.get(id);
-      if (field !== undefined) for (const b of terrainTileBoxes(field, this.terrainTiles.get(id)!.keys())) this.geometry(b.min, b.max, id);
-      this.terrainTiles.delete(id);
-      this.fields.delete(id);
-      this.layersOf.delete(id);
-      // The cache lets its rings go when it places again.
-      this.changed = true;
-    }
     for (const a of this.deps.architecture()) {
       this.layersOf.set(a.id, a.layers);
       let version = this.componentVersions.of.get(a.component);
@@ -743,19 +564,13 @@ export class SurfaceCacheHost {
 
   /**
    * The probes: a grid per room, and bricks where the static scene's
-   * surfaces are (`probe-geometry.ts`: block layers' faces, architecture,
-   * models, terrain near the eye). Placed again when a surface came, went
-   * or changed, the terrain's window moved or the rooms changed, at most
-   * every `PROBE_PLACE_MS` (a scene streaming in, a block dug live).
+   * surfaces are (`probe-geometry.ts`: architecture, models). Placed again
+   * when a surface came, went or changed or the rooms changed, at most
+   * every `PROBE_PLACE_MS` (a scene streaming in).
    */
   private placeProbes(force = false, now = performance.now()): void {
-    const snap = brickSide(DEFAULT_PROBE_SPACING, PROBE_TERRAIN_SNAP_LEVEL);
-    const c = this.probeCentre;
-    if (c === null || Math.abs(this.eye[0]! - c[0]) > snap || Math.abs(this.eye[2]! - c[1]) > snap) this.probeCentre = [Math.round(this.eye[0]! / snap) * snap, Math.round(this.eye[2]! / snap) * snap];
-    const centre = this.probeCentre!;
-    const terrains = [...this.fields.keys()].map((id) => `${id}@${this.terrainVersions.get(id) ?? 0}`).join(',');
-    const key = `${this.readyVersion}|${terrains}|${terrains.length > 0 ? centre.join(',') : ''}`;
-    const placement = { key, geometry: () => this.probeGeometry(centre, snap) };
+    const key = `${this.readyVersion}`;
+    const placement = { key, geometry: () => this.probeGeometry() };
     if (force) {
       // The probes name rooms by index: placed over the new rooms at once (a placement being made is for the old ones).
       this.probeJob?.steps.return(false);
@@ -801,14 +616,13 @@ export class SurfaceCacheHost {
     }
   }
 
-  /** What the probes are placed from: the ready tiles' surfaces, the terrains' near the eye, and what is solid (a tile a step). */
-  private *probeGeometry(centre: readonly number[], snap: number): Steps<{ marks: ProbeMarks; solid: ProbeSolid }> {
+  /** What the probes are placed from: the ready tiles' surfaces, and what is solid (a tile a step). */
+  private *probeGeometry(): Steps<{ marks: ProbeMarks; solid: ProbeSolid }> {
     const marks = new ProbeMarks(DEFAULT_PROBE_SPACING);
     const arch: TraceArchitecture[] = [];
     const models: ProbeSolidModel[] = [];
     // The surfaces as they are now (tiles keep their charts; a later change places the probes again).
     const ready = [...this.ready.values()];
-    const fields = [...this.fields.values()];
     for (const t of ready) {
       yield;
       const kind = (t as { kind?: string }).kind;
@@ -821,42 +635,8 @@ export class SurfaceCacheHost {
         models.push({ worldToLocal: m.worldToLocal, set: m.set, min: m.min, max: m.max });
       }
     }
-    for (const field of fields) yield* terrainMarksSteps(field, centre, snap, marks);
     yield;
-    return { marks, solid: probeSolid({ terrains: fields, arch, models }, brickSide(DEFAULT_PROBE_SPACING, 0)) };
-  }
-
-  /** A terrain's tiles whose data changed (an edit, live or scripted), came or went since the last listing, or the whole terrain once it came after the scene: their boxes changed. */
-  private terrainEdits(id: string, field: TerrainField): void {
-    const now = field.loadedTiles();
-    const was = this.terrainTiles.get(id);
-    this.terrainTiles.set(id, new Map(now));
-    if (was === undefined) {
-      if (this.listing !== 'none') {
-        for (const b of terrainTileBoxes(field, now.keys())) this.geometry(b.min, b.max, id);
-        this.changed = true;
-      }
-      return;
-    }
-    const [y0, y1] = field.heightSpan();
-    const box = (key: string): void => {
-      for (const b of terrainTileBoxes(field, [key])) this.geometry(b.min, b.max, id);
-    };
-    for (const [key, t] of now) {
-      const old = was.get(key);
-      if (old === t) continue;
-      // A field made again hands in new flat tiles, and paint changes colour only: same shape, no change of light, but
-      // painted ground bounces its new colour.
-      if (old !== undefined && sameShape(old, t)) {
-        if (sameColour(old, t)) continue;
-        const [x, z] = key.split(',').map(Number) as [number, number];
-        const b = field.tileBounds(x, z);
-        this.colours.changed([b[0], y0, b[1]], [b[2], y1, b[3]]);
-        continue;
-      }
-      box(key);
-    }
-    for (const key of was.keys()) if (!now.has(key)) box(key);
+    return { marks, solid: probeSolid({ arch, models }, brickSide(DEFAULT_PROBE_SPACING, 0)) };
   }
 
   /** A model's decoded file (null: none, or still being read). */
@@ -917,15 +697,8 @@ export class SurfaceCacheHost {
   }
 }
 
-/**
- * The texture behind the atlas or the rings was made again, empty (the
- * cache grew, a second terrain took rings): every unit drawn into it is lit
- * again.
- */
-export function markTexturesLost(host: SurfaceCacheHost, which: 'atlas' | 'rings'): void {
+/** The atlas's texture was made again, empty (the cache grew): every unit drawn into it is lit again. */
+export function markTexturesLost(host: SurfaceCacheHost): void {
   const all = host.relight.unitsIn([-Infinity, -Infinity, -Infinity], [Infinity, Infinity, Infinity]);
-  host.relight.markUnits(all.filter((key) => {
-    const t = host.texelsOf(key);
-    return t !== null && 'patch' in t === (which === 'rings');
-  }));
+  host.relight.markUnits(all.filter((key) => host.texelsOf(key) !== null));
 }

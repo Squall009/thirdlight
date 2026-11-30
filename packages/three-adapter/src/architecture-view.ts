@@ -42,7 +42,6 @@ import { DECAL_LAYERS_KEY, DECAL_SURFACE_KEY, decalLayersField } from './project
 import { SEE_THROUGH_KEY } from './see-through';
 import { STATIC_CASTER_KEY } from './shadow-casters';
 import type { ModelInstance } from './visual';
-import { STREAM_ARRIVAL_MS } from './world-stream';
 import { perfMark } from './perf-marks';
 import { PAINT_ATTRIBUTE } from './vertex-paint-draw';
 import { pathPaintAttribute, pathPaintSignature, PathPaintOverrides, PathPaintReader, PATH_PAINT_ENTITY_KEY, resamplePathPaint } from './vertex-paint-paths-view';
@@ -50,6 +49,9 @@ import type { PathPaintPreview } from './vertex-paint-preview';
 import { pathPaintFrame, type PathPaintGrid, type PathPaintSide, type PathPaintSource } from '@thirdlight/project-model';
 import { SURFACE_READ } from './surface-cache-lookup';
 import { SURFACE_READ_KEY } from './surface-cache-read';
+
+/** A frame's main-thread time (ms) for drawing arrived chunks (at least one a frame). */
+const ARRIVAL_MS = 4;
 
 /** At most this many generator workers (the block mesher, the simulation, the page and the GPU process want cores too). */
 export const ARCHITECTURE_WORKERS_MAX = 2;
@@ -106,8 +108,6 @@ export interface ArchitectureViewDeps {
   /** How many workers to start (absent: {@link ARCHITECTURE_WORKERS_MAX}). */
   workers?: number;
   store?: ArchitectureChunkStore | null;
-  /** The frame's time for arrivals shared with world streaming (absent: {@link STREAM_ARRIVAL_MS} of its own). */
-  arrival?: { left(): number; spent(ms: number): void } | null;
   tuning?: LodTuning;
   /** False: nothing is drawn (a diagnostic comparison). */
   drawn?: boolean;
@@ -562,7 +562,7 @@ export class ArchitectureView {
       this.queueSorted = false;
     }
     this.dispatch();
-    let left = this.deps.arrival?.left() ?? STREAM_ARRIVAL_MS;
+    let left = ARRIVAL_MS;
     // While a worker is still starting (its script loading), the page makes the nearest chunks it was sent itself, a
     // frame's arrival time at a time: the spawn's chunks are not kept waiting on a worker's start.
     // Only while a worker is still starting (a frame's list of jobs is not made once all are warm).
@@ -579,7 +579,6 @@ export class ArchitectureView {
         if (req !== null) this.receive(j, answerArchitectureJob(req), 'page');
         const spent = performance.now() - t0;
         left -= spent;
-        this.deps.arrival?.spent(spent);
       }
     }
     // Without workers the page makes chunks itself, within what is left of the frame's time (at least one).
@@ -596,7 +595,6 @@ export class ArchitectureView {
         made += 1;
         const spent = performance.now() - t0;
         left -= spent;
-        this.deps.arrival?.spent(spent);
       }
     }
     // Arrived chunks drawn within what is left of the frame's arrival time (at least one a frame).
@@ -611,7 +609,6 @@ export class ArchitectureView {
       this.apply(r.id, r.ck, r.key, r.chunk);
       const spent = performance.now() - t0;
       left -= spent;
-      this.deps.arrival?.spent(spent);
     }
     for (const [id, rec] of this.recs) this.settle(id, rec);
   }

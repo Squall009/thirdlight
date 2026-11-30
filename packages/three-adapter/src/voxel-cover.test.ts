@@ -76,7 +76,7 @@ function stage(): { cover: CoverView; scene: THREE.Scene; table: ReturnType<type
   scene.userData[INSTANCE_CULLER_KEY] = table.host;
   const templates: string[] = [];
   const model = tuft();
-  const cover = new CoverView({ template: (assetId) => (templates.push(assetId), model), place: (r, on) => void (on ? scene.add(r) : r.removeFromParent()), tile: () => undefined, surface: () => null });
+  const cover = new CoverView({ template: (assetId) => (templates.push(assetId), model), place: (r, on) => void (on ? scene.add(r) : r.removeFromParent()) });
   const frames = (x: number, z: number, n: number): void => {
     for (let i = 0; i < n; i++) {
       cover.update(view(x, z));

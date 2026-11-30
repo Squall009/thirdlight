@@ -227,8 +227,8 @@ export interface EntityComponentsV3 extends EntityComponentsV2 {
   fogBody?: import('./fog-body').FogBodyComponent;
   /** v4 only: vertex paint on the object's model meshes or its generated mesh's paths. */
   vertexPaint?: import('./vertex-paint').VertexPaintComponent;
-  /** v4 only: a heightfield of tiles (their data are blobs named by digest). */
-  terrain?: import('./terrain').TerrainComponent;
+  /** v4 only: a heightfield terrain (retired: kept as stored, read by nothing; retired-formats.ts). */
+  terrain?: import('./retired-formats').RetiredObject;
   /** v4 only: a curve through points (roads, rivers, rails) and what is made along it. */
   spline?: import('./spline').SplineComponent;
   /** v4 only: generated architecture: walls, mouldings, fills and repeats made at load from these parameters. */

@@ -1,11 +1,10 @@
 /**
- * Ground cover drawn — the cover rules (`scatter.ts`, `cover: true`) of the
- * terrains and meshes, placed while the game runs and never stored.
+ * Ground cover drawn — the cover rules (`scatter.ts`, `cover: true`) of
+ * meshes and voxel worlds, placed while the game runs and never stored.
  *
  * Every copy is placed and thinned on the GPU (`cover-gpu.ts`); this view
  * hands the sources over to it and feeds it what only the stored scatter's
- * surface code can work out, made on a worker (`cover-worker.ts`). The
- * terrains' sources are `cover-level.ts`'s.
+ * surface code can work out, made on a worker (`cover-worker.ts`).
  *
  * Meshes carry cover rules too: a model object's faces that look up
  * (`cover-models.ts`, read once the object settles) and generated
@@ -15,17 +14,14 @@
  */
 import type * as THREE from 'three';
 
-import { MESH_COVER_CHUNK_METRES, coverScatterRules, meshCoverChunks, type CoverPointSet, type ScatterRule, type TerrainComponent, type TerrainTile } from '@thirdlight/project-model';
+import { MESH_COVER_CHUNK_METRES, coverScatterRules, meshCoverChunks, type CoverPointSet, type ScatterRule } from '@thirdlight/project-model';
 
 import type { MeshWorkerPort } from './worker-port';
 import { CoverGpu, type CoverGpuDiagnostics } from './cover-gpu';
 import { CoverModels, type CoverModelLike } from './cover-models';
-import { LevelCover } from './cover-level';
 import { CoverGenerator, type CoverReply, type CoverRequest } from './cover-worker';
-import type { CoverSpline } from './cover-worker-level';
 import type { LodTuning } from './lod-switch';
 import type { WarmDraw } from './program-warmer';
-import type { TerrainCoverSurface } from './terrain-view';
 import type { CullView } from './view-cull';
 import type { ModelInstance } from './visual';
 import { VoxelCover, type VoxelCoverStats } from './voxel-cover';
@@ -37,15 +33,11 @@ export interface CoverViewDeps {
   dress?(root: THREE.Object3D, assetId: string): (() => void) | null;
   /** A draw enters or leaves the scene. */
   place(root: THREE.Object3D, shown: boolean): void;
-  /** A terrain tile's decoded data by digest (the page's tile store), when decoded. */
-  tile(digest: string): TerrainTile | undefined;
   /** Makes the worker (null, or absent: masks and point sets are made on the page). */
   worker?: () => MeshWorkerPort | null;
   tuning?: LodTuning;
   /** Something changed (a frame should be drawn). */
   changed?(): void;
-  /** A terrain as its view draws it (null: not drawn yet). */
-  surface(id: string): TerrainCoverSurface | null;
   /** An object's world matrix (false: not placed; absent: models carry no cover). */
   worldMatrix?(id: string, out: THREE.Matrix4): boolean;
   /** Build a ring's draws' programs ahead of their first draw (absent: built when first drawn). */
@@ -53,9 +45,8 @@ export interface CoverViewDeps {
 }
 
 export interface CoverViewDiagnostics {
-  /** Terrains and meshes with cover rules, and the terrain tiles handed to the worker. */
+  /** Meshes and voxel worlds with cover rules. */
   sources: number;
-  tilesSent: number;
   /** What the GPU draws. */
   gpu?: CoverGpuDiagnostics;
   /** Voxel worlds' cover as it arrived with their draws (absent: none). */
@@ -80,8 +71,6 @@ export class CoverView {
   private serial = 0;
   private disposed = false;
   private readonly gpu: CoverGpu;
-  /** The terrains' cover. */
-  private readonly level: LevelCover;
   /** Answers asked of the worker, by job: where each goes. */
   private readonly jobs = new Map<number, (r: CoverReply) => void>();
   /** The meshes with cover, by source id (object id and suffix). */
@@ -97,17 +86,13 @@ export class CoverView {
       template: deps.template,
       ...(deps.dress !== undefined ? { dress: deps.dress } : {}),
       place: deps.place,
-      surface: deps.surface,
       ...(deps.tuning !== undefined ? { tuning: deps.tuning } : {}),
       ...(deps.changed !== undefined ? { changed: deps.changed } : {}),
       ...(deps.warm !== undefined ? { warm: deps.warm } : {}),
-      maskWanted: (id, rule, tx, tz) => this.level.maskWanted(id, rule, tx, tz),
-      mask: (id, rule, tx, tz, reply) => this.level.askMask(id, rule, tx, tz, reply),
       // A voxel world's sets came with its draws; the others' are baked when asked for.
       points: (id, rule, cx, cz, reply) => (this.voxels.owns(id) ? this.voxels.ask(id, cx, cz, reply) : this.ask({ t: 'coverPoints', job: 0, id, rule: rule.id, cx, cz }, (r) => reply(r.t === 'coverPointed' ? r.points : null))),
     });
     this.voxels = new VoxelCover(this.gpu);
-    this.level = new LevelCover({ gpu: this.gpu, send: (m) => this.send(m), ask: (m, reply) => this.ask(m, reply), tile: (digest) => deps.tile(digest) });
     const worldMatrix = deps.worldMatrix;
     this.models = worldMatrix === undefined ? null : new CoverModels({ template: deps.template, worldMatrix, setMesh: (id, rules, origin, tris) => this.setMesh(`${id}${MODEL_MESH}`, id, rules, origin, tris), ...(deps.changed !== undefined ? { changed: deps.changed } : {}) });
   }
@@ -155,27 +140,13 @@ export class CoverView {
     for (const [id, m] of this.meshSources) this.gpu.setHidden(id, hidden.has(m.entity));
   }
 
-  // ---- the sources (ScatterSink) -----------------------------------------------------
-
-  /** The splines whose scatter bands terrain cover keeps clear of (all of them, each time any changes). */
-  setSplines(splines: readonly CoverSpline[]): void {
-    this.level.setSplines(splines);
-  }
-
-  setTerrain(id: string, component: TerrainComponent, origin: readonly number[]): void {
-    this.level.setTerrain(id, component, origin);
-  }
-
-  setOrigin(id: string, origin: readonly number[]): void {
-    this.level.setOrigin(id, origin);
-  }
+  // ---- the sources ------------------------------------------------------------------------
 
   setHidden(id: string, hidden: boolean): void {
     this.gpu.setHidden(id, hidden);
   }
 
   remove(id: string): void {
-    this.level.remove(id);
     if (this.meshSources.delete(id)) this.send({ t: 'coverDrop', id });
     this.gpu.remove(id);
   }
@@ -196,7 +167,7 @@ export class CoverView {
 
   diagnostics(): CoverViewDiagnostics {
     const voxels = this.voxels.stats();
-    return { sources: this.gpu.ids().length, tilesSent: this.level.tilesSent, ...(this.gpu.ids().length > 0 ? { gpu: this.gpu.diagnostics() } : {}), ...(voxels.species > 0 || voxels.received > 0 ? { voxels } : {}) };
+    return { sources: this.gpu.ids().length, ...(this.gpu.ids().length > 0 ? { gpu: this.gpu.diagnostics() } : {}), ...(voxels.species > 0 || voxels.received > 0 ? { voxels } : {}) };
   }
 
   meshes(): THREE.Mesh[] {
@@ -215,8 +186,8 @@ export class CoverView {
 
   // ---- internals ------------------------------------------------------------------------
 
-  /** Ask the worker (or the page's own generator) for a mask or a point set; `reply` gets the answer. */
-  private ask(m: Extract<CoverRequest, { t: 'coverMask' | 'coverPoints' }>, reply: (r: CoverReply) => void): void {
+  /** Ask the worker (or the page's own generator) for a point set; `reply` gets the answer. */
+  private ask(m: Extract<CoverRequest, { t: 'coverPoints' }>, reply: (r: CoverReply) => void): void {
     const job = ++this.serial;
     this.jobs.set(job, reply);
     this.send({ ...m, job });
@@ -236,7 +207,7 @@ export class CoverView {
       if (this.port !== null) {
         this.port.listen((raw) => {
           const r = raw as Partial<CoverReply> | null;
-          if (r?.t === 'coverMasked' || r?.t === 'coverPointed') this.received(r as CoverReply);
+          if (r?.t === 'coverPointed') this.received(r as CoverReply);
         });
         this.port.onError((message) => {
           console.warn(`ground cover worker: ${message}; made on the page instead`);
@@ -247,29 +218,24 @@ export class CoverView {
       }
     }
     if (this.port !== null) {
-      this.port.post(m, m.t === 'coverTile' ? [m.tile.heights.buffer as ArrayBuffer, ...[m.tile.weights, m.tile.holes, m.tile.paint].flatMap((a) => (a !== null ? [a.buffer as ArrayBuffer] : []))] : undefined);
+      this.port.post(m);
       return;
     }
     this.local ??= new CoverGenerator();
     const local = this.local;
-    if (m.t === 'coverMask') {
-      const mask = local.mask(m.id, m.rule, m.tx, m.tz);
-      queueMicrotask(() => this.received({ t: 'coverMasked', job: m.job, mask }));
-    } else if (m.t === 'coverPoints') {
+    if (m.t === 'coverPoints') {
       const points: CoverPointSet | null = local.points(m.id, m.rule, m.cx, m.cz);
       queueMicrotask(() => this.received({ t: 'coverPointed', job: m.job, points }));
     } else local.apply(m);
   }
 
-  /** The worker failed: everything it held handed to the page's own generator, and every mask and point set asked again. */
+  /** The worker failed: everything it held handed to the page's own generator, and every point set asked again. */
   private restart(): void {
     this.jobs.clear();
-    this.level.restartSources();
     for (const [id, held] of this.meshSources) {
       this.sendMesh(id, held);
       this.gpu.invalidatePoints(id, null);
     }
-    this.level.restartAsks();
   }
 }
 

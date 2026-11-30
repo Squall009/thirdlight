@@ -37,7 +37,6 @@
  */
 
 import { UI_DESCRIPTORS } from './ui-descriptors';
-import { terrain } from './terrain-descriptor';
 import { spline } from './spline-descriptor';
 import { architecture } from './architecture-descriptor';
 import { decal } from './decal-descriptor';
@@ -98,7 +97,6 @@ const COMPONENTS: readonly ComponentDescriptor[] = [
   prefab,
   folder,
   behaviorGroupC,
-  terrain,
   spline,
   architecture,
   voxelWorld,

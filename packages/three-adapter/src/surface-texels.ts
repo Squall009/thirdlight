@@ -12,12 +12,10 @@
  *
  * Pure (no three.js).
  */
-import type { TerrainField } from '@thirdlight/project-model';
 
 import { SURFACE_CHART_BORDER, SURFACE_CHART_METRES, areaTexels, surfelLevelFor, type AtlasBlock, type SurfaceChart, type TilePacking } from './surface-cache-atlas';
-import { RESOLVE_PAGE, RESOLVE_RING } from './surface-resolve';
+import { RESOLVE_PAGE } from './surface-resolve';
 import type { ArchTile, ModelTile } from './surface-cache-scene';
-import { TERRAIN_RING_TEXELS, type RingPatch } from './surface-cache-terrain';
 import { invertAffine } from './tracer-words';
 
 /** Floats per texel point: position xyz, normal xyz. */
@@ -43,14 +41,6 @@ export interface TileTexels {
   readonly charts: readonly SurfaceChart[];
   readonly blocks: readonly AtlasBlock[];
   readonly rect?: ChartRect;
-}
-
-/** A terrain ring patch with its terrain, and the terrain's index among the cache's ring terrains. */
-export interface PatchTexels {
-  readonly patch: RingPatch;
-  readonly texel: number;
-  readonly field: TerrainField;
-  readonly terrain: number;
 }
 
 /**
@@ -80,18 +70,6 @@ export function tileTexelAddresses(src: TileTexels, from: number, to: number, ou
     const b = Math.min(to, first + n) - first;
     for (let i = a; i < b; i += 1, o += 2) put(c, i % place.w, Math.floor(i / place.w), o);
     first += n;
-  }
-}
-
-/** Where texels [from, to) of a ring patch are in its terrain's rings (`RESOLVE_RING << 30 | terrain << 3 | ring`, then `x | y << 16`, wrapped as the rings wrap). */
-export function patchTexelAddresses(src: PatchTexels, from: number, to: number, out: Uint32Array, at: number): void {
-  const { patch } = src;
-  const R = TERRAIN_RING_TEXELS;
-  for (let i = from, o = at; i < to; i += 1, o += 2) {
-    out[o] = ((RESOLVE_RING << 30) | (src.terrain << 3) | patch.ring) >>> 0;
-    const x = (((patch.ix + (i % patch.w)) % R) + R) % R;
-    const y = (((patch.iz + Math.floor(i / patch.w)) % R) + R) % R;
-    out[o + 1] = x | (y << 16);
   }
 }
 
@@ -295,30 +273,4 @@ function modelPoint(tile: ModelTile, i: number, out: Float32Array, o: number): v
   }
   len = Math.sqrt(len) || 1;
   for (let r = 0; r < 3; r += 1) out[o + 3 + r] = out[o + 3 + r]! / len;
-}
-
-/** Points of texels [from, to) of a ring patch: on the ground, with its normal (holes and ground off the terrain get none). */
-export function patchTexelPoints(src: PatchTexels, from: number, to: number, out: Float32Array, at: number): void {
-  const { patch, texel, field } = src;
-  const e = Math.max(field.spacing * 0.5, texel * 0.5);
-  let o = at;
-  for (let i = from; i < to; i += 1, o += TEXEL_POINT_FLOATS) {
-    const x = (patch.ix + (i % patch.w) + 0.5) * texel;
-    const z = (patch.iz + Math.floor(i / patch.w) + 0.5) * texel;
-    out.fill(0, o, o + TEXEL_POINT_FLOATS);
-    const y = field.heightAt(x, z);
-    if (y === null) continue;
-    const hx0 = field.heightAt(x - e, z) ?? y;
-    const hx1 = field.heightAt(x + e, z) ?? y;
-    const hz0 = field.heightAt(x, z - e) ?? y;
-    const hz1 = field.heightAt(x, z + e) ?? y;
-    const n = [(hx0 - hx1) / (2 * e), 1, (hz0 - hz1) / (2 * e)];
-    const l = Math.hypot(n[0]!, n[1]!, n[2]!);
-    out[o] = x;
-    out[o + 1] = y;
-    out[o + 2] = z;
-    out[o + 3] = n[0]! / l;
-    out[o + 4] = n[1]! / l;
-    out[o + 5] = n[2]! / l;
-  }
 }

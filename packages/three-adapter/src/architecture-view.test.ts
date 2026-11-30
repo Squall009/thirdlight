@@ -125,7 +125,7 @@ describe('generated architecture on the page', () => {
     page.view.set('arch', STYLE, [0, 0, 0]);
     await settle(page.view);
     // No arrival time to spare: while the workers start the page makes one chunk a frame, the workers the rest.
-    const withWorkers = makeView({ worker: () => portWorker(), arrival: { left: () => 0, spent: () => undefined } });
+    const withWorkers = makeView({ worker: () => portWorker() });
     withWorkers.view.set('arch', STYLE, [0, 0, 0]);
     await settle(withWorkers.view);
     expect(drawn(withWorkers.root)).toEqual(drawn(page.root));

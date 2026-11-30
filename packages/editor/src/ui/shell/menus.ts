@@ -66,7 +66,6 @@ export interface EditorMenuInput {
   openDecals: () => void;
   /** GameObject → Create prefab from selection. */
   createPrefabFromSelection: () => void;
-  createTerrain: () => void;
   /** GameObject → Structure: the pointer draws the building's rectangle on the voxel world's ground. */
   createStructure: () => void;
   resync: () => void;
@@ -77,7 +76,7 @@ export interface EditorMenuInput {
 
 export function editorMenus(input: EditorMenuInput): Menu[] {
   const { registry, sceneHeaders, closedScenes, entities, selected, selectedId, selectedComponents, ui, snapping, setSnapping, snapSettings } = input;
-  const { gizmos, setGizmos, effectPreview, setEffectPreview, occlusionView, setOcclusionView, sceneLighting, setSceneLighting, workspace, workspaceDispatch, setCenterTab, setBottomTab, showProject, openProjectSettings, showToolWindow, openDecals, createPrefabFromSelection, createTerrain, createStructure, resync } = input;
+  const { gizmos, setGizmos, effectPreview, setEffectPreview, occlusionView, setOcclusionView, sceneLighting, setSceneLighting, workspace, workspaceDispatch, setCenterTab, setBottomTab, showProject, openProjectSettings, showToolWindow, openDecals, createPrefabFromSelection, createStructure, resync } = input;
   const { clipboardRef, copySelection, createEmpty, createEntityAt, createFolder, createLight, del, duplicate, newBox, paste, redo, undo } = input.scene;
   const { addComponentTo, colliderFromModel3D, editComponent } = input.entity;
   const { setDialog, setExportState, setSnapDraft } = input.dialogs;
@@ -176,7 +175,6 @@ export function editorMenus(input: EditorMenuInput): Menu[] {
         // The project window lists them: a model is dragged in or placed from its Inspector, a prefab copy placed from its.
         { label: 'Model from asset…', onSelect: () => showProject('t:model') },
         { label: 'Instance set…', onSelect: () => setDialog('instances') },
-        { label: 'Terrain', onSelect: () => createTerrain() },
         { label: 'Structure', onSelect: () => createStructure() },
         { label: 'Prefab copy…', onSelect: () => showProject('t:prefab') },
         'separator',

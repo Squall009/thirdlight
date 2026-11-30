@@ -132,8 +132,8 @@ export type SimCommand =
   | { readonly op: 'assetAnswer'; readonly answer: import('@thirdlight/runtime').AssetHandleAnswer }
   // The player's save from the game shell (made in the worker now, between steps).
   | { readonly op: 'requestSave'; readonly slot: number; readonly meta?: import('@thirdlight/runtime').SaveMeta }
-  /** Terrain tiles (heights and holes) and scatter blobs decoded on the page, by digest: the worker's runtime builds their colliders between steps. */
-  | { readonly op: 'terrainTiles'; readonly tiles: readonly import('@thirdlight/runtime').TerrainSimData[] }
+  /** Splines' made data decoded on the page, by digest: the worker's runtime builds their colliders between steps. */
+  | { readonly op: 'splineData'; readonly items: readonly import('@thirdlight/runtime').SplineSimData[] }
   /** A UI event, queued in the worker's runtime for its next sampled frame. */
   | { readonly op: 'uiEvent'; readonly event: UiEventRecord }
   /** A dialogue input, queued in the worker's runtime for its next sampled frame. */
@@ -248,8 +248,6 @@ export interface FrameState {
    * last step) and the committed view (null: no virtual camera).
    */
   readonly cam?: { readonly pose: readonly number[]; readonly view: CameraViewInfo } | null;
-  /** Scatter copy states and terrains' collision rings the simulation changed. */
-  readonly grid?: readonly import('@thirdlight/runtime').LevelRenderChange[];
   /** Material parameters scripts changed (one change per object, material and parameter). */
   readonly mat?: readonly import('@thirdlight/runtime').MaterialRenderChange[];
   /** The environment preset blend, interpolated with the frame's alpha (when it changed; absent until a script used it). */

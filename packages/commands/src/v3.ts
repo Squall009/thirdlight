@@ -17,7 +17,7 @@ import { CONTROLLER_FIELDS, DECAL_FIELDS, VERTEX_PAINT_FIELDS, WIND_ZONE_FIELDS,
 import { CAMERA_PATH_FIELDS, CAMERA_REGION_FIELDS, VIRTUAL_CAMERA_FIELDS, validateCameraPathComponent, validateCameraRegionComponent, validateVirtualCameraComponent, validateProbeVolumeComponent } from '@thirdlight/project-model';
 import { validateRetiredValue } from '@thirdlight/project-model';
 import { ANIMATION_ROLE_KEYS, validateBehaviorGroupComponent } from '@thirdlight/project-model';
-import { SPLINE_FIELDS, TERRAIN_FIELDS, validateSplineComponent, validateTerrainComponent } from '@thirdlight/project-model';
+import { SPLINE_FIELDS, validateSplineComponent } from '@thirdlight/project-model';
 import { ARCHITECTURE_FIELDS, validateArchitectureComponent } from '@thirdlight/project-model';
 import { SOCKET_ATTACH_FIELDS, validateSocketAttachComponent } from '@thirdlight/project-model';
 import { BLOCK_COMPONENTS, validateAnimatorComponent, validateFogVolumeComponent, validateMaterialMapping, validateMaterialParamsComponent, validateEffectComponent } from '@thirdlight/project-model';
@@ -82,7 +82,8 @@ export const COMPONENT_FIELD_ORDER_V3: Record<V3OwnedComponent, readonly string[
   // A camera region (project-model cameras.ts field order).
   cameraRegion: CAMERA_REGION_FIELDS,
   probeVolume: ['size', 'spacing'],
-  terrain: TERRAIN_FIELDS,
+  // A retired heightfield terrain: kept as stored, like the block layer.
+  terrain: [],
   spline: SPLINE_FIELDS,
   architecture: ARCHITECTURE_FIELDS,
   decal: DECAL_FIELDS,
@@ -260,9 +261,6 @@ export function validateV3ComponentValue(
     case 'probeVolume':
       validateProbeVolumeComponent(value, path, errors as unknown as Parameters<typeof validateProbeVolumeComponent>[2]);
       break;
-    case 'terrain':
-      validateTerrainComponent(value, path, errors as unknown as Parameters<typeof validateTerrainComponent>[2]);
-      break;
     case 'spline':
       validateSplineComponent(value, path, errors as unknown as Parameters<typeof validateSplineComponent>[2]);
       break;
@@ -304,6 +302,7 @@ export function validateV3ComponentValue(
       break;
     case 'blockLayer':
     case 'blockFootprint':
+    case 'terrain':
       validateRetiredValue(value, path, errors as unknown as Parameters<typeof validateRetiredValue>[2], component);
       break;
     case 'behaviorGroup':

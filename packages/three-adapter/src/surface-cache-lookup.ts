@@ -80,9 +80,9 @@ import { FACE_PLANE_AXES, SURFACE_CHART_BORDER, SURFACE_CHART_METRES, areaTexels
 import type { SurfaceCache } from './surface-cache';
 import { surfelLevelFor } from './surface-cache-atlas';
 import type { ArchTile, ModelTile, SurfaceScene } from './surface-cache-scene';
-import { TERRAIN_RINGS_MAX } from './surface-cache-terrain';
 import { TRACE_CHUNK } from './tracer-scene';
 import { Words, invertAffine } from './tracer-words';
+import { TERRAIN_RINGS_MAX } from './surface-cache-atlas';
 
 /** Texels a row of the lookup texture. */
 export const LOOKUP_WIDTH = 2048;
@@ -376,24 +376,10 @@ export function packSurfaceLookup(scene: SurfaceScene, cache: SurfaceCache, slot
   // Block layers: no scene kind feeds them any more; the record count stays in the header so the format and its readers are unchanged.
   t.setU(0, 0, 0);
   t.setU(0, 1, t.alloc(0));
-  // Terrains with rings.
-  const ringKeys = cache.ringTerrains();
-  const trec = t.alloc(ringKeys.length * TERRAIN_TEXELS);
-  t.setU(0, 2, ringKeys.length);
-  t.setU(0, 3, trec);
-  ringKeys.forEach((key, ti) => {
-    const at = trec + ti * TERRAIN_TEXELS;
-    const rings = cache.ringsOf(key)!;
-    const windows = rings.windows();
-    t.setU(at, 0, windows.length);
-    t.setU(at, 1, cache.ringLayerBase(key));
-    windows.forEach((win, k) => {
-      t.setF(at + 1 + k, 0, (win[0] + win[2]) / 2);
-      t.setF(at + 1 + k, 1, (win[1] + win[3]) / 2);
-      t.setF(at + 1 + k, 2, (win[2] - win[0]) / 2);
-      t.setF(at + 1 + k, 3, rings.texelMetres(k));
-    });
-  });
+  // Terrains: no scene kind feeds them any more (heightfield terrain retired); the ring count stays in the header so the
+  // format and its readers are unchanged.
+  t.setU(0, 2, 0);
+  t.setU(0, 3, t.alloc(0));
   // Architecture: every resident rectangle's record with its charts' places, and the world cells' lists of them.
   const lists = new Map<string, number[]>();
   for (const o of view.arch) {

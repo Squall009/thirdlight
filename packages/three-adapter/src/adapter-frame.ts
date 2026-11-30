@@ -8,7 +8,7 @@
  * Kept apart from the adapter so the frame's order is written in one place.
  */
 import * as THREE from 'three';
-import type { ExposureLook, LevelRenderChange } from '@thirdlight/runtime';
+import type { ExposureLook } from '@thirdlight/runtime';
 import { threadProfiler as P } from '@thirdlight/shared';
 import { applyStampedCut } from './stamped-draw-cut';
 
@@ -64,7 +64,6 @@ type FrameRuntime = {
   readCameraView?: (p: number[], r: number[]) => { fovY: number; near: number; far: number } | null;
   setCameraViewport?: (w: number, h: number) => boolean;
   takeDecalRequests?: () => DecalRequestLike[];
-  takeLevelChanges?: () => LevelRenderChange[];
   takeMaterialChanges?: () => MaterialRenderChangeLike[];
   materialSwaps?: () => ReadonlyMap<string, MaterialMappingLike>;
   isPaused?: boolean;
@@ -152,7 +151,6 @@ export class AdapterFrame {
     this.hiddenSeen = { set: hiddenOwn, size: hiddenOwn.size, revision: graph.revision };
     const before = this.p.state.hiddenIds;
     const hidden = (this.p.state.hiddenIds = graph.setHidden(hiddenOwn));
-    for (const id of level.terrains.ids()) level.terrains.setHidden(id, hidden.has(id));
     for (const id of level.splines.ids()) level.splines.setHidden(id, hidden.has(id));
     for (const id of level.architecture.ids()) level.architecture.setHidden(id, hidden.has(id));
     level.scatter.cover.setMeshesHidden(hidden);
@@ -369,11 +367,7 @@ export class AdapterFrame {
       this.reportedViewport[1] = h;
       this.rt.setCameraViewport?.(w, h);
     }
-    // What the simulation changed of the level (scatter copies, the tiles its collision rings want), before the draw.
     P.begin(FS.level);
-    const levelChanges = this.rt.takeLevelChanges?.() ?? [];
-    if (levelChanges.length > 0) level.terrains.applyRuntimeChanges(levelChanges);
-    if (level.stream !== null) level.stream.beginFrame(viewCull.view.eye);
     // Splines released and not realized again go now (one realized again kept drawing until its new data is in).
     level.splines.update();
     level.architecture.update(viewCull.view.eye);
@@ -446,7 +440,7 @@ export class AdapterFrame {
     p.level.scatter.plants.update(eye[12]!, eye[14]!, (world) => p.entities.stampCut.reachOf(world, level));
   }
 
-  /** LODs, batches, the view cull, rooms, isolation, shadow budgets, terrain nodes, cover, occlusion, see-through. */
+  /** LODs, batches, the view cull, rooms, isolation, shadow budgets, cover, occlusion, see-through. */
   private cullView(renderer: AnyRenderer, camera: THREE.PerspectiveCamera): void {
     const p = this.p;
     const { graph, level, viewCull, batcher } = p;
@@ -469,8 +463,6 @@ export class AdapterFrame {
     viewCull.update(camera);
     level.archHost.rooms.update(camera);
     p.isolation.sweep();
-    // The terrains' nodes for this view (only when it or their tiles changed), and tiles that arrived uploaded.
-    level.terrains.update(viewCull.view, renderer as never);
     // Ground cover around the view's eye, and the eye every pass reads distance from (foliage's wind distance).
     P.begin(FS.copies);
     level.scatter.cover.update(viewCull.view);
@@ -478,8 +470,8 @@ export class AdapterFrame {
     // The wind zones where their objects stand now (the wind map round the eye is filled again only when they or the eye's square change).
     p.materials.library?.setWindZones(p.entities.windZonesNow());
     p.materials.library?.setViewEye(viewCull.view.eye[0]!, viewCull.view.eye[1]!, viewCull.view.eye[2]!);
-    // Then what is hidden behind what is in front of it (what the frustum, the rooms and isolation left drawn, the
-    // terrains' nodes and the cover chosen for this view).
+    // Then what is hidden behind what is in front of it (what the frustum, the rooms and isolation left drawn, and
+    // the cover chosen for this view).
     p.occlusion.update();
     level.seeThrough.update(renderer, camera);
     // What presses into the interaction field, and its pass (after see-through has followed the scripts' subject list).

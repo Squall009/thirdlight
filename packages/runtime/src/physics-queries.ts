@@ -12,7 +12,7 @@ import type { LiveTagIndex } from './scene-set';
 import type { PlayerControllers } from './player-controllers';
 import { PhysicsPortFailure } from './player-controllers';
 import { messageOf } from './behavior-errors';
-import { colliderEntityOf, PHYSICS_QUERY_LIMIT, PLANE_QUERY_HALF_DEPTH, queryDistance, queryPositive, queryQuat, queryVec2, queryVec3 } from './physics-query-args';
+import { PHYSICS_QUERY_LIMIT, PLANE_QUERY_HALF_DEPTH, queryDistance, queryPositive, queryQuat, queryVec2, queryVec3 } from './physics-query-args';
 import { planeCoords, planePoint, planeVector } from '@thirdlight/project-model';
 import type { CharacterMoveResult3D, CharacterState3D, OverlapShape3D, PhysicsHit, PhysicsPlane, PhysicsPort3D, PhysicsQuat, PhysicsQueryFilter3D, PhysicsStepClient, RaycastHit, Vec2 } from './ports';
 import type { PointerSample } from './actions';
@@ -221,8 +221,7 @@ export class PhysicsQueries {
       mask === undefined && skip === null
         ? undefined
         : (colliderId: string): boolean => {
-            const id = colliderEntityOf(colliderId);
-            return (skip === null || !skip.has(id)) && (mask === undefined || (mask !== 0 && tagIndex !== null && tagIndex.has(id, mask)));
+            return (skip === null || !skip.has(colliderId)) && (mask === undefined || (mask !== 0 && tagIndex !== null && tagIndex.has(colliderId, mask)));
           };
     return { ...(layers !== undefined ? { layers } : {}), ...(accept !== undefined ? { accept } : {}) };
   }
@@ -238,10 +237,7 @@ export class PhysicsQueries {
     const hit = portCall('raycast', () => port.raycast!({ x: origin[0]!, y: origin[1]!, z: origin[2]! }, { x: u[0]!, y: u[1]!, z: u[2]! }, maxDistance, f));
     if (hit === null) return null;
     const p = hit.point ?? { x: origin[0]! + u[0]! * hit.distance, y: origin[1]! + u[1]! * hit.distance, z: origin[2]! + u[2]! * hit.distance };
-    const entityId = colliderEntityOf(hit.entityId);
-    // A scatter copy: its address.
-    const detail = entityId !== hit.entityId ? this.h.level.hitDetail(hit.entityId) : {};
-    return Object.freeze({ entityId, point: [p.x, p.y, p.z], normal: [hit.normal.x, hit.normal.y, hit.normal.z], distance: hit.distance, ...detail }) as PhysicsHit;
+    return Object.freeze({ entityId: hit.entityId, point: [p.x, p.y, p.z], normal: [hit.normal.x, hit.normal.y, hit.normal.z], distance: hit.distance }) as PhysicsHit;
   }
 
   /** A filtered 3D overlap (sorted ids, at most 64). */
@@ -250,6 +246,6 @@ export class PhysicsQueries {
     const port = this.takeQuery3D();
     if (port === null || typeof port.overlap !== 'function') return [];
     // A block layer's chunk colliders are reported as their layer (once).
-    return [...new Set(portCall('overlap', () => port.overlap!(shape, { x: center[0]!, y: center[1]!, z: center[2]! }, rotation, f)).map(colliderEntityOf))].sort();
+    return [...new Set(portCall('overlap', () => port.overlap!(shape, { x: center[0]!, y: center[1]!, z: center[2]! }, rotation, f)))].sort();
   }
 }

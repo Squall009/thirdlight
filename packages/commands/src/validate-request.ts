@@ -84,7 +84,6 @@ import { validateImportResourcesArgs, type ImportResourcesArgs } from './import-
 import { validatePaintInstancesArgs, type PaintInstancesArgs } from './instance-stroke-ops';
 import { validatePaintVerticesArgs, type PaintVerticesArgs } from './vertex-paint-ops';
 import { validateColliderFromModelArgs, type ColliderFromModelArgs } from './collider-model-ops';
-import { validateEditTerrainArgs, type EditTerrainArgs } from './terrain-ops';
 import { validateCreateFolderArgs, validateMoveResourcesArgs, validateRenameFolderArgs, type CreateFolderArgs, type MoveResourcesArgs, type RenameFolderArgs } from './move-ops';
 import {
   validateCreatePrefabArgs,
@@ -514,7 +513,7 @@ export type ValidatedOpArgs =
   | { op: 'paintInstances'; args: PaintInstancesArgs }
   | { op: 'paintVertices'; args: PaintVerticesArgs }
   | { op: 'colliderFromModel'; args: ColliderFromModelArgs }
-  | { op: 'editTerrain'; args: EditTerrainArgs };
+  | { op: 'editTerrain'; args: { entityId: string } };
 
 /** The argument shapes of the retired block-layer ops (null: valid): editBlocks is refused, the rest take plain JSON values. */
 function blockArgsError(op: string, args: Record<string, unknown>): CommandError | null {
@@ -659,11 +658,9 @@ export function validateOpArgs(
       if (!r.ok) return r;
       return { ok: true, validated: { op: 'colliderFromModel', args: r.args } };
     }
-    case 'editTerrain': {
-      const r = validateEditTerrainArgs(args);
-      if (!r.ok) return r;
-      return { ok: true, validated: { op: 'editTerrain', args: r.args } };
-    }
+    case 'editTerrain':
+      // Retired heightfield terrain (kept as stored; nothing edits it).
+      return { ok: false, error: retiredOpRefusal('a terrain edit (editTerrain)') };
     case 'importAssets': {
       const r = validateImportAssetsArgs(args);
       if (!r.ok) return r;

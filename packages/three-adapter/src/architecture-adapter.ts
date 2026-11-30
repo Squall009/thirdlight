@@ -2,7 +2,7 @@
  * The adapter's generated architecture wired to the rest of the adapter: the
  * object's materials (over the trim sheets its presets name) and their row
  * tables, kit models' templates, the static drawables and the cached
- * shadow, the generator workers, world streaming's arrival time, the style
+ * shadow, the generator workers, the style
  * and preset graphs and the rooms its objects make (room-culling.ts).
  */
 import type * as THREE from 'three';
@@ -28,7 +28,6 @@ export interface AdapterArchitectureDeps {
   read: ((digest: string) => Promise<ArrayBuffer>) | null;
   graph: Pick<RenderGraph, 'listStatic' | 'unlistStatic' | 'lodTuning'>;
   staticShadows: StaticShadowRevision | null;
-  arrival: { left(): number; spent(ms: number): void } | null;
   meshWorkerUrl: string | undefined;
   store: ArchitectureChunkStore | null;
   styles: readonly ArchitectureGraphLike[] | undefined;
@@ -72,7 +71,6 @@ export function createAdapterArchitecture(d: AdapterArchitectureDeps): AdapterAr
     changed: d.changed,
     ...(d.meshWorkerUrl !== undefined ? { worker: () => createBrowserMeshWorker(d.meshWorkerUrl!, 'thirdlight-architecture') } : {}),
     store: d.store,
-    arrival: d.arrival,
     tuning: d.graph.lodTuning,
     drawn: d.drawn,
     styles: d.styles ?? null,

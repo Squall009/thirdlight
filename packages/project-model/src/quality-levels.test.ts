@@ -8,7 +8,6 @@ import { validateQualityBindings } from './save-schema';
 import { FRAME_SLICE_DEFAULTS, MEMORY_BUDGET_IDS, SPAN_CATEGORIES } from '@thirdlight/shared';
 import { FAR_BUDGET_BYTES, FAR_GPU_BUDGET_BYTES_BY_TIER, UNDO_MEMORY_BUDGET_BYTES, VOXEL_STREAM_BUDGET_BYTES } from '@thirdlight/voxel';
 import { SCENE_OBJECT_BUDGET_BYTES } from './scene-memory';
-import { STREAMING_BUDGET_DEFAULT_MB } from './world-streaming';
 
 const errorsOf = (v: unknown): ModelErrorV2[] => {
   const errors: ModelErrorV2[] = [];
@@ -244,7 +243,6 @@ describe('the memory budget per tier', () => {
     expect(at('sceneObjects')).toEqual([32, 32, 32]);
     expect(at('farGpu')).toEqual([384, 384, 384]);
     expect(at('textures')).toEqual([512, 512, 512]);
-    expect(at('worldStream')).toEqual([768, 768, 768]);
     expect(at('surfaceCache')).toEqual([32, 64, 128]);
     expect(at('probes')).toEqual([128, 128, 128]);
     expect(at('undo')).toEqual([64, 64, 64]);
@@ -260,7 +258,6 @@ describe('the memory budget per tier', () => {
         sceneObjects: SCENE_OBJECT_BUDGET_BYTES,
         farGpu: FAR_GPU_BUDGET_BYTES_BY_TIER[t],
         textures: TEXTURE_BUDGET_DEFAULT_MB * MIB,
-        worldStream: STREAMING_BUDGET_DEFAULT_MB * MIB,
         surfaceCache: LIGHTING_TIER_SETTINGS[t].surfaceCacheMiB * MIB,
         probes: PROBE_RESIDENT_BYTES,
         lightVolume: LIGHT_VOLUME_BUDGET_BYTES_BY_TIER[t],

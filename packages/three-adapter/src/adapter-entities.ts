@@ -1,13 +1,13 @@
 /**
  * The adapter's realized entities: what each loaded entity's components make
- * (a box, a light, a block layer, a terrain, a spline, generated
+ * (a box, a light, a spline, generated
  * architecture, a fog volume, decals, an effect) and what a host hangs on it,
  * realized from its document and released when its scene unloads.
  *
  * Kept apart from the adapter so the component table grows in one place.
  */
 import * as THREE from 'three';
-import type { ArchitectureComponent, SplineComponent, TerrainComponent } from '@thirdlight/project-model';
+import type { ArchitectureComponent, SplineComponent } from '@thirdlight/project-model';
 
 import type { AdapterEffects } from './adapter-effects';
 import type { AdapterMaterials } from './adapter-materials';
@@ -36,7 +36,6 @@ import { releaseEmissiveLooks, SHARED_MATERIAL_KEY } from './node-materials';
 import type { RenderGraph } from './render-graph';
 import type { SplineView } from './spline-view';
 import { STATIC_KEY } from './static-merge';
-import type { TerrainView } from './terrain-view';
 
 /** A realized entity's document (the snapshot's or a scene batch's, deep-frozen and runtime-validated). */
 export type EntityDoc = SceneAdapterOptions['snapshot']['scene']['entities'][number];
@@ -47,7 +46,6 @@ type FogVolumeComponent = { size: [number, number, number]; density: number; col
 export interface AdapterEntitiesDeps {
   readonly graph: RenderGraph;
   readonly lights: SceneLights;
-  readonly terrains: TerrainView;
   readonly splines: SplineView;
   readonly architecture: ArchitectureView;
   /** Ground cover (null: scatter is not drawn): a model's cover rules go to it. */
@@ -62,7 +60,6 @@ export interface AdapterEntitiesDeps {
   /** The unit box every box is drawn through when batched. */
   readonly unitBox: THREE.BufferGeometry;
   readonly vertexPaint: boolean;
-  readonly terrain: boolean;
 }
 
 export class AdapterEntities {
@@ -190,16 +187,15 @@ export class AdapterEntities {
     }
   }
 
-  /** The level views an entity's components feed: a spline, architecture, a terrain. */
+  /** The level views an entity's components feed: a spline, architecture. */
   private realizeViews(e: EntityDoc): void {
-    const { splines, architecture, terrains, materials } = this.deps;
+    const { splines, architecture } = this.deps;
     const t = e.components.transform;
-    const c = e.components as { terrain?: TerrainComponent; spline?: SplineComponent; architecture?: ArchitectureComponent; materials?: Record<string, string>; model?: CoverModelLike };
+    const c = e.components as { spline?: SplineComponent; architecture?: ArchitectureComponent; materials?: Record<string, string>; model?: CoverModelLike };
     if (c.spline !== undefined) splines.set(e.id, c.spline, t.position, this.deps.vertexPaint ? pathPaintOf(e.components) : undefined);
     if (c.architecture !== undefined) architecture.set(e.id, c.architecture, t.position, this.deps.vertexPaint ? pathPaintOf(e.components) : undefined);
     // A model's ground cover (its faces read once it has loaded and stands still).
     if (c.model?.scatter !== undefined) this.deps.cover?.setModel(e.id, c.model);
-    if (c.terrain !== undefined && this.deps.terrain) terrains.setTerrain(e.id, c.terrain, t.position, { components: e.components, materials: materials.effective(e.id, c.materials) ?? null, overrides: materialParamsOf(e.components) });
   }
 
   /** An entity whose vertex paint alone changed: what it draws stays, its paint is swapped once read (vertex-paint-update.ts). */
@@ -218,7 +214,6 @@ export class AdapterEntities {
   release(id: string): void {
     const { graph, materials } = this.deps;
     this.stampCut.released(id);
-    this.deps.terrains.removeTerrain(id);
     this.deps.splines.remove(id);
     this.deps.architecture.remove(id);
     this.deps.cover?.setModel(id, null);

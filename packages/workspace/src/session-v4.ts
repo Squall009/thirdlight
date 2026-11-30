@@ -1058,8 +1058,8 @@ export function sceneOfEntity(state: { scenes: ReadonlyMap<string, SceneV4> }, e
 /** The lists `queryGameConfig` may leave out (read by id from the index: `queryIndex {kind, ids, records: true}`). */
 export const GAME_CONFIG_OMITTABLE: readonly string[] = ['dialogues', 'graphs', 'timelines', 'uiDocuments', 'effects'];
 
-/** The queries a v4 session serves here; terrains and the surface are served by `session.ts`, voxel worlds by the backend. */
-type QueryOp = Exclude<QueryOpName, 'queryTerrain' | 'querySurface' | 'queryVoxels'>;
+/** The queries a v4 session serves here; voxel worlds are served by the backend. */
+type QueryOp = Exclude<QueryOpName, 'queryVoxels'>;
 
 function failure(op: string, projectId: string, error: import('@thirdlight/commands').CommandError): QueryResult {
   return { ok: false, op, projectId, error } as unknown as QueryResult;

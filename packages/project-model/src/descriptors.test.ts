@@ -53,7 +53,6 @@ import { validateArchitectureComponent } from './architecture';
 import { validateKits } from './kits';
 import { isRetiredComponent } from './retired-formats';
 import { validateSplineComponent } from './spline';
-import { validateTerrainComponent } from './terrain';
 import { validateUiDocument } from './ui-documents';
 import { V4_REGISTRY, validateSceneV4 } from './scene-v3';
 
@@ -122,7 +121,6 @@ function discriminators(fields: readonly FieldDescriptor[]): Set<string> {
 const visited = new Set<FieldDescriptor>();
 /** The validators of the components the scene keeps as stored (and of the spline, whose retired sections it keeps). */
 const RETIRED_OWN_VALIDATORS: Readonly<Record<string, (v: unknown, path: string, errors: ModelErrorV2[]) => void>> = {
-  terrain: validateTerrainComponent as never,
   architecture: validateArchitectureComponent as never,
   spline: validateSplineComponent as never,
 };

@@ -82,10 +82,8 @@ export interface Runtime {
   takeEffectRequests?(): EffectRequest[];
   /** The decal requests since the last call (`ctx.decals`); presentation only. */
   takeDecalRequests?(): DecalRequest[];
-  /** The scatter copies scripts changed and the tiles the collision rings want, since the last call; the adapter applies them. */
-  takeLevelChanges?(): import('./level-sim').LevelRenderChange[];
-  /** Terrain tiles decoded on the page (by digest): their terrains' colliders are built (between steps). */
-  addTerrainTiles?(tiles: readonly import('./scatter-copies').TerrainSimData[]): void;
+  /** Splines' made data decoded on the page (by digest): their colliders are built (between steps). */
+  addSplineData?(items: readonly import('./splines').SplineSimData[]): void;
   /** The material parameters scripts changed since the last call (one change per parameter); the adapter applies them. */
   takeMaterialChanges?(): import('./material-params').MaterialRenderChange[];
   /** The material parameters scripts set, as digest text (null while none is set). */
@@ -390,16 +388,10 @@ export interface RuntimeDiagnostics {
    * once a send was refused.
    */
   messageQueue?: { refused: number; firstRefusedStep: number; lastRefusedStep: number; perStepLimit: number; warning: string };
-  /** What terrain collision holds (tiles' heights and holes, colliders, the last build's time). Present while a terrain with collision is loaded. */
-  terrainMemory?: import('./terrain-collision').TerrainCollisionDiagnostics;
-  /** The terrains' scatter copies: held, hidden, removed, their colliders and the last build's time. Present while one with stored scatter rules is loaded. */
-  scatterCopies?: import('./scatter-copies').ScatterCopiesDiagnostics;
   /** The splines' colliders (what they make): built, waiting for their data, the last build. Present while a spline is loaded. */
   splines?: import('./splines').SplineCollisionDiagnostics;
   /** Generated architecture's colliders: objects, colliders, the last build. Present while an object with architecture is loaded. */
   architecture?: import('./architecture').ArchitectureCollisionDiagnostics;
-  /** World streaming in the simulation: its sources, the tiles and chunks in the collision and live rings and those waiting. Present while a streamed terrain or block layer is loaded. */
-  worldStream?: import('./world-stream').SimStreamDiagnostics;
   /** The voxel worlds loaded (with any): their streams, pools and far fields. */
   voxelWorlds?: import('./voxel-world-host').VoxelHostStats[];
 

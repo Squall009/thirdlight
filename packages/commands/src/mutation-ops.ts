@@ -197,10 +197,6 @@ export const QUERY_OPS = [
   'queryGameConfig',
   // The project index: what the project holds and what references what.
   'queryIndex',
-  // Terrains: tiles, their bytes, the surface at points.
-  'queryTerrain',
-  // The ground at points from the terrain there.
-  'querySurface',
   // Voxel worlds: the project's worlds, cells and surfaces at points, top heights, large plants by tile (served by the backend beside its worlds).
   'queryVoxels',
 ] as const;

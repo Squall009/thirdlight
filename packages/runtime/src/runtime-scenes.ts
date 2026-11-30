@@ -575,15 +575,8 @@ export class RuntimeScenes {
     const ids = new Set(frozen.map((e) => e.id));
     host.kept.add(frozen);
     host.attach(frozen);
-    // The scene's level parts and their colliders (at this step boundary).
-    if (host.level.add(frozen).length > 0) {
-      try {
-        host.level.flushCollision(this.sim.physics3d);
-      } catch (e) {
-        this.faults.failStop('physics_port_error', 'scene_colliders', `adding the level colliders of scene "${sceneId}" failed: ${messageOf(e)}`, this.sim.stepIndex);
-        return false;
-      }
-    }
+    // The scene's level parts (their colliders are built at the next flush).
+    host.level.add(frozen);
     // Its kept objects that waited scene-less belong to it again (a restart keeping the scene keeps them).
     const adopted = skipped.length > 0 ? host.kept.adopt(skipped) : [];
     for (const e of adopted) ids.add(e.id);

@@ -86,10 +86,8 @@ export class RuntimeCharacters {
     a: { controllerEntityIds: readonly string[]; initialEntities: readonly EntityV3[]; modelColliders?: import('@thirdlight/project-model').ModelColliderTable },
   ) {
     const sim_ = sim;
-    // A terrain tile in its ring collides once its data has arrived.
-    const tileReady = (entityId: string, key: string): boolean => host.level.terrain.tileReady(entityId, key);
     // Voxel worlds' collision streams too: a body waits over a column whose chunk bodies are not in yet.
-    this.suspension = new BodySuspension((x, z, y) => host.level.stream.loadedAt(x, z, tileReady) && host.voxels.loadedAt(x, z, y), () => host.level.stream.active || host.voxels.active);
+    this.suspension = new BodySuspension((x, z, y) => host.voxels.loadedAt(x, z, y), () => host.voxels.active);
     this.colliders = new ColliderSystem({
       get physics3d() {
         return sim_.physics3d;

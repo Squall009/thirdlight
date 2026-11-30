@@ -17,7 +17,6 @@ import { PROPERTY_KEY_RE } from './components';
 import { AUDIO_VOICE_CAP, AUDIO_VOICES_DEFAULT } from './content-limits';
 import { limitsError, sortedKeys } from './content-helpers';
 import { TEXTURE_BUDGET_DEFAULT_MB, TEXTURE_BUDGET_MAX_MB, TEXTURE_BUDGET_MIN_MB } from './texture-streaming';
-import { STREAMING_BUDGET_DEFAULT_MB, STREAMING_BUDGET_MAX_MB, STREAMING_BUDGET_MIN_MB } from './world-streaming';
 import { VOXEL_PIECE_SEED_KEY, VOXEL_PIECE_SEED_MAX } from './voxel-world';
 import { INSTANCE_CHUNK_METERS, LOD_BIAS_DEFAULT, LOD_BIAS_MAX, LOD_BIAS_MIN, LOD_HYSTERESIS_DEFAULT, LOD_HYSTERESIS_MAX, MAX_INSTANCE_CHUNK_SIZE } from './model-lod';
 import { VIEW_LENS_DEFAULTS, VIRTUAL_CAMERA_LIMITS } from './cameras';
@@ -189,9 +188,9 @@ export const M2_SETTINGS_KEYS: readonly SettingsKeySpec[] = [
   // Occlusion culling (render-settings.ts, where the reasons are): unset is auto, which culls nothing for now; on
   // is a project's choice (or a quality level's) once it measured a gain; off draws everything in view.
   { key: 'occlusion_culling', type: 'number', default: occlusionCullingSettingValue(OCCLUSION_CULLING_DEFAULT), values: [...OCCLUSION_CULLING_SETTING_VALUES], valueLabels: ['Off', 'Auto', 'On'], integer: true, unit: '', optional: true, group: RENDERING_SETTINGS_GROUP, label: 'Occlusion culling', tooltip: 'Leaves out of the view what walls, hills and other solid objects hide (the picture stays the same). On: a depth pyramid on WebGPU; WebGL 2 culls nothing. Auto (unset): on only where a voxel far field draws; elsewhere turn it on where you measure a gain. Shadows always draw everything. A quality level may set its own; ?occlusion=off|hiz pins a path.' },
-  // The memory streamed terrain tiles and block chunks may take in Play and the export (MiB; project-model
-  // STREAMING_BUDGET_DEFAULT_MB, where the default's reason is).
-  { key: 'streaming_budget_mb', type: 'number', default: STREAMING_BUDGET_DEFAULT_MB, min: STREAMING_BUDGET_MIN_MB, max: STREAMING_BUDGET_MAX_MB, integer: true, unit: 'MiB', optional: true, group: RENDERING_SETTINGS_GROUP, label: 'Streaming budget', tooltip: 'Memory (MiB) the streamed terrain tiles and block chunks (those with Streaming rings) may take in Play and the export: tiles and chunks kept past their rings are let go first when it is full. Rings that alone need more are reported as a problem, never cut.' },
+  // Retired with world streaming (retired-formats.ts RETIRED_SETTINGS): still a known key so a project that set it
+  // opens and saves it back, but nothing reads it.
+  { key: 'streaming_budget_mb', type: 'number', default: 768, min: 1, max: 65_536, integer: true, unit: 'MiB', optional: true, group: RENDERING_SETTINGS_GROUP, label: 'Streaming budget', tooltip: 'Retired with world streaming (heightfield terrain and block layers): kept in the project, read by nothing.' },
   // Generated architecture in an export (architecture.ts): 0, the parameters ship and the game generates the
   // meshes at load (small downloads; what any project gets unless it asks); 1, the export also ships the meshes
   // the same generator made, for a game that would rather download than generate.

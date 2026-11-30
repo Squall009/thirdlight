@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { ENTRY_LEVEL_DEG, FRAME_PITCH_MAX_DEG, FRAME_PITCH_MIN_DEG, framePose, insideBox, stampFrameBox, unionBoxes, viewShowsBox, type FrameInsets } from './frame-view';
+import { ENTRY_LEVEL_DEG, FRAME_PITCH_MAX_DEG, FRAME_PITCH_MIN_DEG, framePose, insideBox, unionBoxes, viewShowsBox, type FrameInsets } from './frame-view';
 
 type V3 = [number, number, number];
 const pitchOf = (position: readonly number[], target: readonly number[]): number => (Math.atan2(position[1]! - target[1]!, Math.hypot(position[0]! - target[0]!, position[2]! - target[2]!)) * 180) / Math.PI;
@@ -144,19 +144,9 @@ describe('the view an editor opens with', () => {
 });
 
 describe('what Home frames', () => {
-  it('a stamp: its turned square, as high as it raises, down from the ground at its raised centre (or from its own height)', () => {
-    const turned = stampFrameBox({ asset: 'hill', at: [10, 20], size: 8, rotation: 45, height: 6 }, 'terrain-1');
-    expect(turned.min[0]).toBeCloseTo(10 - 4 * Math.SQRT2, 6);
-    expect(turned.max[2]).toBeCloseTo(20 + 4 * Math.SQRT2, 6);
-    expect([turned.min[1], turned.max[1], turned.ground]).toEqual([-6, 0, 'terrain-1']);
-    expect([stampFrameBox({ asset: 'pit', at: [0, 0], size: 4, height: -3 }, 't').min[1], stampFrameBox({ asset: 'pit', at: [0, 0], size: 4, height: -3 }, 't').max[1]]).toEqual([0, 3]);
-    const cut = stampFrameBox({ asset: 'pit', at: [0, 0], size: 4, height: -3, mode: 'min', y: 12 }, 'terrain-1');
-    expect([cut.min[1], cut.max[1], cut.ground]).toEqual([9, 12, undefined]);
-  });
 
-  it('several selections: the box around them all, the ground kept only when they share it', () => {
-    expect(unionBoxes([null, { min: [0, 0, 0], max: [1, 1, 1], ground: 't' }, { min: [-2, 0, 3], max: [0, 4, 5], ground: 't' }])).toEqual({ min: [-2, 0, 0], max: [1, 4, 5], ground: 't' });
-    expect(unionBoxes([{ min: [0, 0, 0], max: [1, 1, 1], ground: 't' }, { min: [0, 0, 0], max: [1, 1, 1] }])?.ground).toBeUndefined();
+  it('several selections: the box around them all', () => {
+    expect(unionBoxes([null, { min: [0, 0, 0], max: [1, 1, 1] }, { min: [-2, 0, 3], max: [0, 4, 5] }])).toEqual({ min: [-2, 0, 0], max: [1, 4, 5] });
     expect(unionBoxes([null])).toBeNull();
   });
 });

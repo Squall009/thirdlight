@@ -155,7 +155,7 @@ interface SelectPress {
 /**
  * The first surface among a ray's hits (nearest first) a decal is placed on, and its normal turned to face
  * the ray: decals' own marks and the preview are passed over (a decal is placed on the surface under them).
- * A hit with no triangle (terrain answers from its heights) asks `heightNormal` for the ground's normal.
+ * A hit with no triangle asks `heightNormal` for the ground's normal (null: straight up).
  */
 export function decalSurfaceOf(hits: readonly THREE.Intersection[], ray: THREE.Ray, owner: (o: THREE.Object3D) => string | null, heightNormal: (entityId: string, x: number, z: number) => readonly number[] | null): { point: V3; normal: V3 } | null {
   for (const h of hits) {

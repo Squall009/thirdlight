@@ -57,7 +57,7 @@ function makeKitHost(m: EditorModel): KitDocumentHost {
 
 /** What the edit modes read from the app. */
 function makeEditModeHost(m: EditorModel): Omit<EditModeHost, 'prefab'> {
-  const { terrainTools, vertexPaint, decalTools, decalAtlas, entities, activeScene, hierarchyFlags, tileThumbnails, materials, newMaterialId, openDocument, clientRef, structureTools, voxelBrush, viewportRef, editMode, setSelection } = m;
+  const { paletteRun, vertexPaint, decalTools, decalAtlas, entities, activeScene, hierarchyFlags, tileThumbnails, materials, newMaterialId, openDocument, clientRef, structureTools, voxelBrush, viewportRef, editMode, setSelection } = m;
   return {
     structure: structureTools,
     voxelBrush,
@@ -67,7 +67,6 @@ function makeEditModeHost(m: EditorModel): Omit<EditModeHost, 'prefab'> {
       editMode.leave();
       setSelection({ ids: [entityId], primary: entityId });
     },
-    terrain: terrainTools,
     paint: vertexPaint,
     decals: decalTools,
     decalAtlas,
@@ -77,7 +76,7 @@ function makeEditModeHost(m: EditorModel): Omit<EditModeHost, 'prefab'> {
     palette: {
       thumbnails: tileThumbnails,
       materials,
-      run: terrainTools.terrainRun,
+      run: paletteRun,
       newMaterialId,
       openMaterial: (id) => openDocument('material', id),
       heightInAlpha: (ids) => clientRef.current?.heightInAlpha(ids) ?? Promise.resolve(null),
@@ -201,7 +200,7 @@ function renderSceneStage(m: EditorModel): JSX.Element {
 
 /** The editor's shell for a project (`projectId`: the page's project). */
 export function renderEditorShell(m: EditorModel, projectId: string): JSX.Element {
-  const { animatorTools, assetActions, assetSummary, assets, bake, bottomTab, centerTab, cfg, clientRef, closeSettings, closedScenes, content, cue, dialogs, docCmds, docState, dropAsset, editMode, effectPreview, entities, entityEditing, fieldContext, fileCheck, filePicker, gizmoMode, gizmos, groupUsage, hierarchyFlags, iconTable, inspect, inspectedItem, instanceBrush, instanceChunks, items, kitEditor, layerUsage, lightingMode, loadTextureRef, modelFilesRef, modes, move, notice, noticeTone, occlusionView, openDocument, play, playMode, playSession, playing, prefab, previewTextureRef, problems, projectSearch, projectSettings, registry, rename, reportFailure, resync, saveSchema, sceneAction, sceneEditing, sceneHeaders, sceneRenderer, sceneView, scripting, seeThroughPreview, selectedCopy, selectedEntity, selectedId, selection, sessionClient, setBottomTab, setCenterTab, setEffectPreview, setFilePicker, setGizmoMode, setGizmos, setLightingMode, setNotice, setOcclusionView, setProjectSearch, setSeeThroughPreview, setSelectedCopy, setSelectedId, setSelection, setSnapSettingsState, setSnapping, setWindPreview, settings, settingsWindow, showToolWindow, sizes, snapSettings, snapping, splitter, stop, structureKey, tagUsage, terrainTools, tileThumbnails, toolWindows, ui, uiPreviewAssets, viewFailures, viewportRef, windPreview, windowOpen, workareaRef, workspace, workspaceDispatch } = m;
+  const { animatorTools, assetActions, assetSummary, assets, bake, bottomTab, centerTab, cfg, clientRef, closeSettings, closedScenes, content, cue, dialogs, docCmds, docState, dropAsset, editMode, effectPreview, entities, entityEditing, fieldContext, fileCheck, filePicker, gizmoMode, gizmos, groupUsage, hierarchyFlags, iconTable, inspect, inspectedItem, instanceBrush, instanceChunks, items, kitEditor, layerUsage, lightingMode, loadTextureRef, modelFilesRef, modes, move, notice, noticeTone, occlusionView, openDocument, play, playMode, playSession, playing, prefab, previewTextureRef, problems, projectSearch, projectSettings, registry, rename, reportFailure, resync, saveSchema, sceneAction, sceneEditing, sceneHeaders, sceneRenderer, sceneView, scripting, seeThroughPreview, selectedCopy, selectedEntity, selectedId, selection, sessionClient, setBottomTab, setCenterTab, setEffectPreview, setFilePicker, setGizmoMode, setGizmos, setLightingMode, setNotice, setOcclusionView, setProjectSearch, setSeeThroughPreview, setSelectedCopy, setSelectedId, setSelection, setSnapSettingsState, setSnapping, setWindPreview, settings, settingsWindow, showToolWindow, sizes, snapSettings, snapping, splitter, stop, structureKey, tagUsage, tileThumbnails, toolWindows, ui, uiPreviewAssets, viewFailures, viewportRef, windPreview, windowOpen, workareaRef, workspace, workspaceDispatch } = m;
   const selected = selectedEntity;
   /** The components the selection carries (the Component menu's add/remove state). */
   const selectedComponents = new Set<string>(selected === null ? [] : Object.keys(selected.components));
@@ -276,7 +275,6 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
     showToolWindow,
     openDecals: () => void editMode.open('decals'),
     createPrefabFromSelection: () => void prefab.createPrefabFromSelection(),
-    createTerrain: () => void terrainTools.createTerrain(),
     createStructure: () => m.structureTools.startCreate(),
     resync,
     scene: sceneEditing,

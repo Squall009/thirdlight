@@ -6,7 +6,7 @@
  */
 import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { bakeScatterCell, scatterBlobOf, type ScatterCell, type ScatterGround, type ScatterRule, type ScatterSurface, type TerrainComponent } from '@thirdlight/project-model';
+import { bakeScatterCell, type ScatterCell, type ScatterGround, type ScatterRule, type ScatterSurface } from '@thirdlight/project-model';
 
 import { CUTAWAY_LAYER } from './cutaway-layer';
 import type { MeshWorkerPort } from './worker-port';
@@ -41,13 +41,12 @@ function template(): ModelInstance {
   return { glbRoot: root } as unknown as ModelInstance;
 }
 
-function host(read?: (digest: string) => Promise<ArrayBuffer>) {
+function host() {
   const listed = new Set<THREE.Object3D>();
   let shapes = 0;
   const t = template();
   const view = new StoredScatter({
     template: () => t,
-    read: read ?? null,
     place: (root, shown) => void (shown ? listed.add(root) : listed.delete(root)),
     shapeChanged: () => void (shapes += 1),
   });
@@ -103,29 +102,6 @@ describe('stored scatter', () => {
     expect(listed.size).toBe(0);
     view.remove('layer');
     expect(view.ids()).toEqual([]);
-  });
-
-  it('reads a terrain\'s tile blobs and draws them once read', async () => {
-    const blobs = new Map<string, Uint8Array>();
-    const tiles = [0, 1].map((x) => {
-      const cell = bakeScatterCell([RULE], FLAT, null, [x * 64, 0, x * 64 + 64, 64], null, [0, 0, 0]).cell;
-      const digest = String(x).repeat(64);
-      blobs.set(digest, scatterBlobOf(cell)!);
-      return { x, z: 0, scatter: digest };
-    });
-    const { view } = host(async (d) => blobs.get(d)!.slice().buffer);
-    const comp = { tileSamples: 33, spacing: 2, heightRange: [0, 10], tiles, scatter: [RULE] } as TerrainComponent;
-    view.setTerrain('ground', comp, [0, 0, 0]);
-    // Not read yet: nothing to build.
-    expect(view.update()).toBe(false);
-    await new Promise((r) => setTimeout(r, 0));
-    expect(view.update()).toBe(true);
-    // Both tiles (64 m each) fall in one group: one set.
-    expect(view.diagnostics()).toMatchObject({ sources: 1, cells: 2, groups: 1, sets: 1 });
-    // A terrain without rules draws nothing.
-    view.setTerrain('ground', { ...comp, scatter: [] }, [0, 0, 0]);
-    expect(view.update()).toBe(true);
-    expect(view.diagnostics().sets).toBe(0);
   });
 
   it('the foliage policy: near copies cast from shadow-only draws round the eye, blobs under every copy', () => {
@@ -221,7 +197,7 @@ describe('stored scatter: sets prepared on a worker, copies a game hides', () =>
     const listed = new Set<THREE.Object3D>();
     const t = template();
     const w = pagedWorker();
-    const view = new StoredScatter({ template: () => t, read: null, place: (root, shown) => void (shown ? listed.add(root) : listed.delete(root)), worker: w.factory });
+    const view = new StoredScatter({ template: () => t, place: (root, shown) => void (shown ? listed.add(root) : listed.delete(root)), worker: w.factory });
     view.setCells('layer', rules, 16, [chunk(0, 0, 16), chunk(1, 0, 16)]);
     // Sent, not built: nothing drawn yet.
     expect(view.update()).toBe(false);

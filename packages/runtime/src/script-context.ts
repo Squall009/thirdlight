@@ -175,10 +175,8 @@ function contextFields(p: ScriptContextParts, phase: SimulationPhase, modes: Beh
   // Debug commands (this phase's calls; the behavior host adds the handler).
   const debugCommands = p.debugCommands;
   fields['debug'] = { value: Object.freeze({ command: (name: string, options?: DebugCommandOptions) => debugCommands.declare(name, options, phase === 'intent') }), enumerable: true };
-  // The terrains' scatter copies, the splines, and the terrains' ground.
-  fields['scatter'] = { value: p.level.scatter.api, enumerable: true };
+  // The splines.
   fields['splines'] = { value: p.level.splines.api, enumerable: true };
-  fields['surface'] = { value: p.level.surface.api, enumerable: true };
   // The scenes' voxel worlds.
   fields['voxels'] = { value: p.voxels.api, enumerable: true };
   // Graph-material parameters per object.

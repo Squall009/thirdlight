@@ -35,7 +35,6 @@ import { makeLibraryRoutes } from './library-routes';
 import { makeProjectRoutes } from './project-routes';
 import { createExternalEdits } from './external-edits';
 import { makeDecalAtlasRoutes } from './decal-atlas';
-import { createErosionRunner } from './erosion-runner';
 import { createFarCacheJobs } from './far-cache-runner';
 
 /** The script type check's worker beside the bundle (null from source: checks run in process). */
@@ -46,11 +45,6 @@ const TYPE_CHECK_WORKER: URL | null = (() => {
 /** The voxel far cache worker beside the bundle (null from source: far caches build in process). */
 const FAR_CACHE_WORKER: URL | null = (() => {
   const url = new URL('./far-cache-worker.mjs', import.meta.url);
-  return url.protocol === 'file:' && existsSync(decodeURIComponent(url.pathname)) ? url : null;
-})();
-/** The terrain erosion worker script beside the bundle (null from source: erosion runs in process). */
-const EROSION_WORKER: URL | null = (() => {
-  const url = new URL('./erosion-worker.mjs', import.meta.url);
   return url.protocol === 'file:' && existsSync(decodeURIComponent(url.pathname)) ? url : null;
 })();
 import { createAuth } from './auth';
@@ -378,7 +372,7 @@ export function createBackend(
   const voxelQueries = new VoxelQueries({ worlds: voxelWorlds, projectDir: (projectId) => service.projectDir(projectId), scenes: storedScenes });
   const voxels = makeVoxelRoutes({ worlds: voxelWorlds, worldDir: (projectId, world) => plantWorldDir(service.projectDir(projectId), world), requireAuth, sendJson, sendError, recordProblem, onApplied: (projectId, change) => channel.sendVoxelsChanged(projectId, change), run: (projectId, envelope) => structureCommands!.voxelCommand(projectId, envelope), query: (projectId, args) => voxelQueries.query(projectId, args) });
   const { serveEditorPage, dispatchPreview } = makePreviewRoutes({ config, logStartup, playContent, sendJson, parseQuery, serveStatic, previewCsp, locatorBaseHeaders, previewTemplate, previewShellHtml, isolationHeaders, playBuild, openFile: (projectId, file) => service.openBlobFile(projectId, file), onFileChanged, voxels: voxels.reads });
-  const { establishSession, listSessions, sessionLog, commandRoute } = makeSessionRoutes({ timeouts, nowMs, service, sessions, sendJson, sendError, bearerToken, tokenScope, requireAuth, readBody, fullState, workspaceError, sessionView, recordProblem, notifyMutationApplied, headless, folderImport, textures, erosion: createErosionRunner(EROSION_WORKER), voxelCommand: voxels.command, undoTimeline, structures: structureCommands, voxelApplied: voxels.applied, onOwnerLost: (sessionId: string, detail?: string) => plays.onOwnerDisconnected(sessionId, detail) });
+  const { establishSession, listSessions, sessionLog, commandRoute } = makeSessionRoutes({ timeouts, nowMs, service, sessions, sendJson, sendError, bearerToken, tokenScope, requireAuth, readBody, fullState, workspaceError, sessionView, recordProblem, notifyMutationApplied, headless, folderImport, textures, voxelCommand: voxels.command, undoTimeline, structures: structureCommands, voxelApplied: voxels.applied, onOwnerLost: (sessionId: string, detail?: string) => plays.onOwnerDisconnected(sessionId, detail) });
   const library = makeLibraryRoutes({ service, requireAuth });
   const project = makeProjectRoutes({ config, service, sessions, problems: problemLog, checks, packs, requireAuth, authorized: auth.authorized, engine: async () => ({ ...engineInfo(), manual: await manualSummary(manual) }) });
 

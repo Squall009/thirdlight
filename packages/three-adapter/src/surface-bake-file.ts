@@ -30,10 +30,10 @@
 import { MAX_TEXTURE_EDGE } from '@thirdlight/project-model';
 
 import { SURFACE_PAGE_TEXELS, type AtlasBlock } from './surface-cache-atlas';
-import { TERRAIN_RING_TEXELS } from './surface-cache-terrain';
 import { decodePng16, encodePng16 } from './probe-artifact';
 import { emptyPackedProbeTile } from './probe-pack';
 import type { CacheLight } from './surface-changes';
+import { TERRAIN_RING_TEXELS } from './surface-cache-atlas';
 
 export const SURFACE_BAKE_VERSION = 1;
 /** Texels a row of a saved lighting PNG. */

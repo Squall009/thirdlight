@@ -34,8 +34,6 @@ import type { ProbeLightingHost } from './probe-grids';
 import { PROBE_HIT_LIFT, probesIrradianceAt } from './surface-probes';
 import type { GpuBuffer, GpuTexture, TracerDevice } from './tracer-gpu';
 import { SURFACE_PAGE_BYTES } from './surface-cache-atlas';
-import { TERRAIN_RING_SHARE } from './surface-cache';
-import { TERRAIN_RINGS_MAX, TERRAIN_RING_BYTES } from './surface-cache-terrain';
 import { packSurfaceLookup, SURFACE_READ } from './surface-cache-lookup';
 import { SURFACE_READ_ALL, SURFACE_READ_LIVE_KEY, SurfaceCacheTextures } from './surface-cache-read';
 import { savedLights, type CacheLight, type ColourChanges } from './surface-changes';
@@ -44,6 +42,7 @@ import { AdapterSavedLight, LOOKUP_MS, type SavedLightDiagnostics, type SurfaceB
 import { REFLECTION_TRACER_KEY, type ReflectionTracer } from './post-reflections';
 import { AdapterLightingViews, type LightingViewCounts, type LightingViewState } from './adapter-lighting-views';
 import { gpuPassHides } from './gpu-pass-hides';
+import { TERRAIN_RINGS_MAX, TERRAIN_RING_BYTES, TERRAIN_RING_SHARE } from './surface-cache-atlas';
 
 /** How often (ms) the debug look is drawn again while texels change. */
 const VIEW_MS = 200;

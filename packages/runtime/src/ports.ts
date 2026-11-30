@@ -179,8 +179,6 @@ export interface PhysicsHit {
   normal: [number, number, number];
   /** Metres from the ray's origin. */
   distance: number;
-  /** A scatter copy's address when the ray hit one (then `entityId` is the terrain it stands on; `ctx.scatter` takes it). */
-  scatter?: string;
 }
 
 export type CharacterMoveResultFailure = {

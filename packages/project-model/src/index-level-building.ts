@@ -55,26 +55,6 @@ export { CUTAWAY_FADE_RANGE, CUTAWAY_FADE_SECONDS } from './cutaway-layer';
 // A retired block layer's stored chunks, as the store reads and writes its chunk files (kept, not read).
 export { BLOCK_CHUNK_COMPRESSION, BLOCK_CHUNK_DATA_KEY, BLOCK_CHUNK_HEADER_BYTES, decodeBlockChunks, encodeBlockChunks, readBlockChunkData, wrapBlockChunkData, type BlockChunkCompression, type BlockCell, type BlockChunk, type BlockEdge, type BlockLayerData, type BlockRegion, type CellMetaValue } from './block-chunk-binary';
 export { BINARY_COMPRESSION, BINARY_HEADER_BYTES, hasBinaryMagic, readBinaryBlob, wrapBinaryBlob, type BinaryCompression } from './binary-container';
-export {
-  TERRAIN_FIELDS,
-  TERRAIN_HEIGHT_LIMIT,
-  TERRAIN_HEIGHT_STEPS,
-  TERRAIN_LOD_DISTANCE_LIMITS,
-  TERRAIN_MACRO_DISTANCE_LIMITS,
-  TERRAIN_SPACING_LIMITS,
-  TERRAIN_TILE_COORD_MAX,
-  TERRAIN_TILE_SAMPLES,
-  TERRAIN_TILE_SAMPLES_DEFAULT,
-  canonicalTerrain,
-  terrainFlatStep,
-  terrainHeightOf,
-  terrainStepOf,
-  terrainTileKey,
-  terrainTileSize,
-  validateTerrainComponent,
-  type TerrainComponent,
-  type TerrainTileRef,
-} from './terrain';
 // Splines: one curve component (roads, rivers, rails) and its curve in the world.
 export {
   SPLINE_FALLOFF_DEFAULT,
@@ -107,117 +87,11 @@ export {
 export { SPLINE_VOXEL_STEP, sceneVoxelSplines, splineVoxelDefinition, splineVoxelWorld, type SceneVoxelSpline } from './spline-voxels';
 export { SPLINE_TABLE_STEP, SplineCurve, newSplineFrame, type SplineFrame, type SplineNearest } from './spline-curve';
 export { SPLINE_MADE_LAYOUT, SPLINE_MADE_MAGIC, SPLINE_MESH_PIECE_METRES, decodeSplineMade, encodeSplineMade, isSplineMadeBlob, makeSpline, splinePieceCopies, sweepSplineMesh, type SplineMade, type SplineMeshLevel, type SplineMeshPiece } from './spline-mesh';
-export { SplineScatterBands, TERRAIN_SPLINE_STEP, TerrainSplineLayer, rasterizeSpline, splineScatterReach, splineScatterRect, terrainSplineInputs, terrainSplineReach, terrainSplineRect, type SplineRaster, type TerrainSplineInput, type TerrainSplinePaint } from './terrain-splines';
 export { MATERIAL_LAYER_MAX } from './material-layers';
-export {
-  TERRAIN_PAINT_BYTES,
-  TERRAIN_SAMPLE_LAYERS,
-  TERRAIN_TILE_HEADER_BYTES,
-  TERRAIN_TILE_MAGIC,
-  TERRAIN_WEIGHT_BYTES,
-  cloneTerrainTile,
-  decodeTerrainTile,
-  encodeTerrainTile,
-  flatTerrainTile,
-  isTerrainTileBlob,
-  readTerrainTileBlob,
-  setTerrainHole,
-  terrainBakedLayers,
-  terrainHoleAt,
-  terrainLayersAt,
-  terrainTileBlobBytes,
-  terrainTileBytes,
-  wrapTerrainTile,
-  type TerrainTile,
-} from './terrain-tile';
 // A streamed terrain's overview: every tile at its coarsest level, one blob a build ships.
-export {
-  TERRAIN_OVERVIEW_SAMPLES,
-  decodeTerrainOverview,
-  encodeTerrainOverview,
-  isTerrainOverviewBlob,
-  readTerrainOverviewBlob,
-  terrainOverviewTile,
-  wrapTerrainOverview,
-  type TerrainOverviewTile,
-} from './terrain-overview';
 export { STREAMING_RADIUS_LIMITS } from './streaming-limits';
 // World streaming: rings around the camera within which terrain tiles and block chunks are loaded, a memory budget.
-export {
-  STREAMING_BUDGET_DEFAULT_MB,
-  STREAMING_BUDGET_MAX_MB,
-  STREAMING_BUDGET_MIN_MB,
-  STREAMING_HYSTERESIS_SHARE,
-  inStreamRing,
-  nearestSquareDistance,
-  resolveStreamingRings,
-  squareDistance,
-  streamingBudgetBytesOf,
-  validateStreamingRings,
-  type ResolvedStreamingRings,
-  type StreamingRings,
-  type StreamRing,
-} from './world-streaming';
-export {
-  TERRAIN_BRUSH_LIMITS,
-  TERRAIN_NOISE_HASH,
-  TERRAIN_SCULPT_KINDS,
-  TerrainSamples,
-  holeTerrain,
-  paintTerrain,
-  paintTerrainSample,
-  rampTerrain,
-  sculptTerrain,
-  terrainDabSamples,
-  terrainNoise,
-  type TerrainHoleDab,
-  type TerrainPaintDab,
-  type TerrainRamp,
-  type TerrainSculptDab,
-  type TerrainSculptKind,
-} from './terrain-edit';
-export { HEIGHTMAP_FORMATS, HEIGHTMAP_MAX_SAMPLES, TERRAIN_ADD_TILES_MAX, decodeHeightmap, extendTerrainTiles, importHeightmap, type Heightmap, type HeightmapFormat, type HeightmapOptions } from './terrain-import';
-export { TerrainField, terrainCellStep, type TerrainSample } from './terrain-field';
 // Edit layers: stamps, erosion and the splines combined over the hand-made ground into the drawn heights.
-export {
-  TERRAIN_LAYER_KINDS,
-  TERRAIN_SPLINES_LAYER_ID,
-  TERRAIN_STAMP_FALLOFF_DEFAULT,
-  TERRAIN_STAMP_MODES,
-  TERRAIN_STAMP_SIZE_LIMITS,
-  TerrainLayerStack,
-  canonicalTerrainLayers,
-  decodeTerrainDelta,
-  encodeTerrainDelta,
-  terrainLayerChangeRects,
-  terrainLayerOrder,
-  terrainLayerTileDigests,
-  terrainStampRect,
-  validateTerrainLayers,
-  type TerrainErosionLayer,
-  type TerrainLayer,
-  type TerrainLayerKind,
-  type TerrainLayerSources,
-  type TerrainLayerTileRef,
-  type TerrainSplinesLayer,
-  type TerrainStamp,
-  type TerrainStampMode,
-  type TerrainStampsLayer,
-} from './terrain-layers';
-export {
-  EROSION_FADE_SAMPLES,
-  EROSION_LIMITS,
-  EROSION_MARGIN_SAMPLES,
-  EROSION_MAX_SAMPLES,
-  HYDRAULIC_DEFAULTS,
-  THERMAL_DEFAULTS,
-  erodeGrid,
-  validateErosionSettings,
-  type ErosionGrid,
-  type ErosionSettings,
-  type HydraulicErosion,
-  type ThermalErosion,
-} from './terrain-erosion';
 // Material rules: one rule list paints terrain (baked into tiles by its edits) and block layers (at meshing).
 export {
   SURFACE_RULE_BLOCK_LAYERS,
@@ -234,7 +108,6 @@ export {
   type SurfacePoint,
   type SurfaceRule,
 } from './surface-rules';
-export { bakeTerrainRules, terrainBakeMargin, terrainBakeRect, type TerrainBakeOver, type TerrainSampleRect } from './terrain-rules';
 // Rule scatter: models placed by rules on terrain (copies baked per tile) and block layers (per chunk).
 export {
   FOLIAGE_NEAR_METRES,
@@ -276,10 +149,7 @@ export {
   type ScatterSurface,
 } from './scatter';
 export { COVER_POINT_FLOATS, COVER_POINT_STEPS, bakeCoverPoints, coverPointAt, coverPointCopy, coverPointNormal, coverPointsBelow, type CoverPoint, type CoverPointSet } from './cover-points';
-export { terrainScatterSurface } from './scatter-surfaces';
 export { MESH_COVER_CHUNK_METRES, meshCoverChunkRect, meshCoverChunks, meshScatterSurface, validateMeshCoverRules } from './mesh-scatter';
-export { surfaceAt, type SurfaceAt, type SurfaceSource, type SurfaceTerrainSource } from './surface-query';
-export { bakeTerrainScatter, isScatterBlob, scatterBlobOf, scatterCellOfBlob, terrainChangedSamples, terrainTileRect } from './terrain-scatter';
 export { architectureShipsMeshesOf, blockChunkStorageOf, maxSlopeClimbOf } from './content-settings';
 // Generated architecture: parameters in the scene, geometry made at load (sweeps, repeats and fills on a trim sheet).
 export {

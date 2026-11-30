@@ -1,20 +1,7 @@
 /**
  * Ground cover, placed and thinned on the GPU (the arithmetic is
  * `cover-placement.ts`'s and `cover-points.ts`'s; this is its draws and
- * their vertex stages). Terrains' cover is placed from the terrain's own
- * texels, point sources' from point sets baked per chunk.
- *
- * Per terrain and cover rule: the rule's rings (`planCover`), and per ring
- * one draw per mesh of the model level it shows and per texture page of the
- * terrain its patches lie on. A draw is a plain mesh of the model's own
- * geometry drawn `patches × candidates` times: its vertex stage takes the
- * instance index apart into a patch (a texel of the ring's patch list: its
- * first candidate cell and its tile's texture layer) and a candidate cell,
- * and computes the copy's place, turn and size, and whether it is kept,
- * from the cell's hashes, the terrain's height, normal, hole and layer
- * texels (the same page textures the terrain draws with) and the view's eye.
- * A candidate not kept collapses to a point far below the ground (nothing is
- * drawn). The same on WebGL 2 and WebGPU: no compute, no storage buffers.
+ * their vertex stages), from point sets baked per chunk.
  *
  * The placement is applied where three applies an instanced mesh's
  * matrices: before the material's own `positionNode`, so a foliage
@@ -22,19 +9,7 @@
  * more than one instance, so three keys its program by the mesh: each draw
  * compiles its own (a few per rule).
  *
- * Each frame the patches of each ring in view are listed again (frustum
- * culled on the CPU; a few hundred at most) and written into the ring's
- * patch texture only when the list changed.
- *
- * A rule's masks (`coverMask`: spline bands, block cuts, excluded regions,
- * cavity) are asked for per tile as its patches are first listed, made off
- * the main thread, and kept in one array texture per terrain, a layer per
- * rule and tile; a patch names its tile's layer. A tile whose mask is on its
- * way is not drawn yet; one made again keeps its old mask until the new one
- * arrives, so an edit never blinks the cover away. Masks of tiles the view
- * left are let go.
- *
- * A point source's rule (a block layer, a model's upward faces,
+ * A point source's rule (a voxel world's ground, a model's upward faces,
  * architecture's floors) draws its chunks' point sets (`cover-points-gpu.ts`):
  * each point is placed where it was baked (every floor of the layer, so cover
  * grows indoors too), turned and sized from its own bytes, and kept while
@@ -64,8 +39,6 @@ import { ROOT_COLOUR_KEY, setCopyBend, setCopyRoot, setCopySurface } from './nod
 import { TAN_HALF_REFERENCE } from './instance-lod';
 import { LodTuning } from './lod-switch';
 import type { WarmDraw } from './program-warmer';
-import { CELL_OFFSET, coverDrawPlacement } from './cover-gpu-texels';
-import type { TerrainCoverSurface } from './terrain-view';
 import { SphereSide, type CullView } from './view-cull';
 import type { ModelInstance } from './visual';
 
@@ -88,10 +61,6 @@ export const COVER_DRAW_KEY = '__tlCoverDraw';
 export const PATCH_ROW = 1024;
 /** Where a candidate not kept goes: far below any ground and past any far plane. */
 export const DROPPED_Y = -1e6;
-/** Mask layers a terrain's mask texture starts with (doubled when full). */
-const MASK_LAYERS_START = 8;
-/** Frames a tile's mask is kept after its patches were last listed. */
-const MASK_KEEP_FRAMES = 300;
 
 export interface CoverPlacement {
   /** Apply the placement to `positionLocal` and `normalLocal` (inside a node build). */
@@ -143,7 +112,7 @@ export interface CoverPointDrawInputs {
   readonly local: THREE.Matrix4;
 }
 
-/** The placement of one draw's copies from baked points (`cover-points.ts`): the same thinning, turn and size as on a terrain. */
+/** The placement of one draw's copies from baked points (`cover-points.ts`): thinning, turn and size. */
 export function coverPointsPlacement(d: CoverPointDrawInputs): CoverPlacement {
   const local = uniform(d.local);
   return {
@@ -211,22 +180,6 @@ function listTexture(data: Float32Array, rows: number): THREE.DataTexture {
   return tex;
 }
 
-/** What a terrain's draws read before its first mask arrives (no patch names a layer of it). */
-const NO_MASKS = maskTexture(new Uint8Array([255]), 1, 1);
-
-/** A mask array texture: a byte a texel, read texel by texel. */
-function maskTexture(bytes: Uint8Array, side: number, layers: number): THREE.DataArrayTexture {
-  const tex = new THREE.DataArrayTexture(bytes, side, side, layers);
-  tex.format = THREE.RedFormat;
-  tex.type = THREE.UnsignedByteType;
-  tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestFilter;
-  tex.generateMipmaps = false;
-  tex.unpackAlignment = 1;
-  tex.needsUpdate = true;
-  return tex;
-}
-
 /** A list a ring's draws on one page (a terrain's) or of one rule's points (a block layer's) share. */
 interface PagePatches {
   /** The list (an entry a texel) and the node the draws read it through (a longer list is swapped in). */
@@ -258,32 +211,6 @@ interface RuleDraws {
   rows: CoverRows | null;
 }
 
-/** A rule's mask over one tile. */
-interface MaskEntry {
-  /** Its layer in the mask texture (-1: none: the rule needs none there). */
-  slot: number;
-  /** Arrived (the tile may be drawn); asked again (an answer on the way is the one wanted). */
-  ready: boolean;
-  stale: boolean;
-  asked: boolean;
-  token: number;
-  /** The frame its tile was last listed. */
-  used: number;
-  readonly tx: number;
-  readonly tz: number;
-}
-
-/** A terrain's masks: one array texture, a layer per rule and tile. */
-interface MaskAtlas {
-  readonly side: number;
-  texture: THREE.DataArrayTexture | null;
-  /** What the draws read the masks through (a placeholder until the first mask: a grown texture is swapped in). */
-  readonly node: N;
-  layers: number;
-  readonly free: number[];
-  readonly entries: Map<string, MaskEntry>;
-}
-
 interface SourceBase {
   readonly id: string;
   rules: readonly ScatterRule[];
@@ -295,12 +222,6 @@ interface SourceBase {
   readonly eye: N;
   /** The tile size, LOD bias and place the plans and draws were made for. */
   planned: string;
-}
-
-/** A terrain: its cover placed from its own texels and masks. */
-interface TerrainSource extends SourceBase {
-  readonly kind: 'terrain';
-  masks: MaskAtlas | null;
 }
 
 /** A block layer: its cover drawn from point sets baked per chunk. */
@@ -315,20 +236,14 @@ interface PointSource extends SourceBase {
   readonly pointNodes: Map<string, N>;
 }
 
-type Source = TerrainSource | PointSource;
+type Source = PointSource;
 
 export interface CoverGpuDeps {
   template(assetId: string, piece: string | undefined, onReady: () => void): ModelInstance | null;
   dress?(root: THREE.Object3D, assetId: string): (() => void) | null;
   place(root: THREE.Object3D, shown: boolean): void;
-  /** The terrain's surface as its view draws it (null: not drawn). */
-  surface(id: string): TerrainCoverSurface | null;
   tuning?: LodTuning;
   changed?(): void;
-  /** Whether `rule` of terrain `id` needs a mask over tile (tx, tz): it reads one, or a band or block cut lies near (absent: never). */
-  maskWanted?(id: string, rule: ScatterRule, tx: number, tz: number): boolean;
-  /** Ask for that mask; `reply` gets it (null: 255 everywhere). False: not asked (a tile under it not decoded yet; asked again next frame). */
-  mask?(id: string, rule: ScatterRule, tx: number, tz: number, reply: (data: Uint8Array | null) => void): boolean;
   /** Ask for rule `rule`'s points over chunk (cx, cz) of block layer `id`; `reply` gets them (null: none). */
   points?(id: string, rule: ScatterRule, cx: number, cz: number, reply: (set: CoverPointSet | null) => void): void;
   /** Build a ring's draws' programs ahead of their first draw (absent: built when first drawn). */
@@ -344,9 +259,6 @@ export interface CoverGpuDiagnostics {
   candidates: number;
   /** Main-thread ms of the last frame's lists. */
   listMs: number;
-  /** Masks held (a layer each), and asked for and not arrived. */
-  masks: number;
-  masksPending: number;
   /** Block layers' chunk point sets held, their points, and sets asked for and not arrived. */
   pointSets: number;
   points: number;
@@ -356,7 +268,7 @@ export interface CoverGpuDiagnostics {
   rowPlaces: number;
 }
 
-/** Ground cover drawn on the GPU: terrains' placed from their texels, block layers' from baked point sets. */
+/** Ground cover drawn on the GPU from baked point sets. */
 export class CoverGpu {
   private readonly sources = new Map<string, Source>();
   private listMs = 0;
@@ -371,11 +283,6 @@ export class CoverGpu {
   constructor(private readonly deps: CoverGpuDeps) {
     installCoverPlacement();
     this.tuning = deps.tuning ?? new LodTuning();
-  }
-
-  /** Terrain `id`'s cover rules drawn here (an empty list: none). */
-  setRules(id: string, rules: readonly ScatterRule[]): void {
-    this.setSource(id, 'terrain', rules);
   }
 
   /**
@@ -412,7 +319,7 @@ export class CoverGpu {
     if (src !== undefined) this.remove(id);
     if (rules.length === 0) return null;
     const base = { id, rules, rulesKey: key, hidden: false, draws: null, eye: uniform(new THREE.Vector2()), planned: '' };
-    src = kind === 'terrain' ? { ...base, kind, masks: null } : { ...base, kind, origin: [0, 0, 0], chunk: [1, 1], chunks: new Set(), atlases: new Map(), pointNodes: new Map() };
+    src = { ...base, kind, origin: [0, 0, 0], chunk: [1, 1], chunks: new Set(), atlases: new Map(), pointNodes: new Map() };
     this.sources.set(id, src);
     this.deps.changed?.();
     return src;
@@ -429,32 +336,8 @@ export class CoverGpu {
     const src = this.sources.get(id);
     if (src === undefined) return;
     this.clear(src);
-    if (src.kind === 'terrain') this.dropMasks(src);
-    else for (const a of src.atlases.values()) a.dispose();
+    for (const a of src.atlases.values()) a.dispose();
     this.sources.delete(id);
-  }
-
-  /**
-   * Terrain `id`'s masks over a box (world XZ; null: all) are made again
-   * (its ground, a band, a block cut or a region changed); each keeps
-   * drawing until its new one arrives.
-   */
-  invalidateMasks(id: string, rect: readonly [number, number, number, number] | null): void {
-    const src = this.sources.get(id);
-    if (src?.kind !== 'terrain' || src.masks === null) return;
-    const surface = rect === null ? null : this.deps.surface(id);
-    for (const e of src.masks.entries.values()) {
-      if (rect !== null && surface !== null) {
-        const T = surface.tileSize;
-        const x0 = (surface.origin[0] ?? 0) + e.tx * T;
-        const z0 = (surface.origin[2] ?? 0) + e.tz * T;
-        if (rect[0] >= x0 + T || rect[2] <= x0 || rect[1] >= z0 + T || rect[3] <= z0) continue;
-      }
-      e.stale = true;
-      e.asked = false;
-      e.token += 1;
-    }
-    this.deps.changed?.();
   }
 
   /** Block layer `id`'s point sets over a box (world XZ; null: all) are made again; each keeps drawing until its new one arrives. */
@@ -494,81 +377,8 @@ export class CoverGpu {
     if (this.disposed || this.sources.size === 0) return;
     const t0 = performance.now();
     this.frame += 1;
-    for (const src of this.sources.values()) {
-      if (src.kind === 'terrain') this.updateTerrain(src, view);
-      else this.updatePoints(src, view);
-    }
+    for (const src of this.sources.values()) this.updatePoints(src, view);
     this.listMs = performance.now() - t0;
-  }
-
-  private updateTerrain(src: TerrainSource, view: CullView): void {
-    const surface = this.deps.surface(src.id);
-    if (surface === null) return;
-    if (src.masks !== null && src.masks.side !== coverMaskSide(surface.samples)) {
-      this.clear(src);
-      this.dropMasks(src);
-    }
-    src.masks ??= { side: coverMaskSide(surface.samples), texture: null, node: texture(NO_MASKS), layers: 0, free: [], entries: new Map() };
-    const planned = `${surface.tileSize}|${this.deps.tuning?.bias ?? 1}|${surface.origin.join(',')}`;
-    if (src.draws !== null && src.planned !== planned) this.clear(src);
-    if (src.draws === null && !this.plan(src, surface.tileSize)) return;
-    src.planned = planned;
-    const o = surface.origin;
-    const eye: [number, number] = [view.eye[0]! - (o[0] ?? 0), view.eye[2]! - (o[2] ?? 0)];
-    (src.eye.value as THREE.Vector2).set(eye[0], eye[1]);
-    const visible = (x: number, y: number, z: number, r: number): boolean => view.side(x + (o[0] ?? 0), y + (o[1] ?? 0), z + (o[2] ?? 0), r) !== SphereSide.Outside;
-    for (const rd of src.draws!) {
-      const rise = rd.model.radius * 2 * Math.max(...(rd.rule.scale ?? [1, 1]));
-      // A tile is listed with the rule's mask layer there; one whose mask is on its way is not drawn yet.
-      const ref = { page: 0, layer: 0, low: 0, high: 0, mask: -1 };
-      const tileAt = (tx: number, tz: number, x0: number, z0: number, x1: number, z1: number): CoverTileRef | undefined => {
-        const t = surface.tileAt(tx, tz, x0, z0, x1, z1);
-        if (t === undefined || t.layer < 0) return t;
-        const mask = this.maskOf(src, rd.rule, tx, tz);
-        if (mask === undefined) return undefined;
-        ref.page = t.page;
-        ref.layer = t.layer;
-        ref.low = t.low;
-        ref.high = t.high;
-        ref.mask = mask;
-        return ref;
-      };
-      rd.plan.rings.forEach((ring, k) => {
-        this.lists.clear();
-        listCoverPatches(ring, eye, surface.tileSize, rise, tileAt, visible, this.lists);
-        const byPage = rd.rings[k]!;
-        for (const [page, pp] of byPage) if (!this.lists.has(page)) this.write(src, pp, 0);
-        for (const [page, list] of this.lists) {
-          const tex = surface.pages[page];
-          if (tex === undefined) continue;
-          let pp = byPage.get(page);
-          if (pp !== undefined && pp.bound !== tex.heights) {
-            this.dropPage(pp);
-            byPage.delete(page);
-            pp = undefined;
-          }
-          if (pp === undefined) {
-            const masks = src.masks!.node;
-            const maskSide = src.masks!.side;
-            pp = this.makePage(src, rd, k, Math.max(1, Math.ceil(ring.maxPatches / PATCH_ROW)), surface.origin, tex.heights, (part, patches) =>
-              coverDrawPlacement({ ring, plan: rd.plan, rule: rd.rule, seed: scatterRuleSeed(rd.rule), surface, page: tex, patches, masks, maskSide, eye: src.eye, local: part.local.clone() }),
-            );
-            byPage.set(page, pp);
-          }
-          const n = Math.min(list.length, pp.data.length / 4);
-          const out = this.scratch(n);
-          for (let i = 0; i < n; i++) {
-            const p = list[i]!;
-            out[i * 4] = p.gx;
-            out[i * 4 + 1] = p.gz;
-            out[i * 4 + 2] = p.layer;
-            out[i * 4 + 3] = p.mask;
-          }
-          this.write(src, pp, n);
-        }
-      });
-    }
-    this.forgetMasks(src);
   }
 
   private updatePoints(src: PointSource, view: CullView): void {
@@ -674,8 +484,6 @@ export class CoverGpu {
     let draws = 0;
     let patches = 0;
     let candidates = 0;
-    let masks = 0;
-    let masksPending = 0;
     let pointSets = 0;
     let points = 0;
     let pointsPending = 0;
@@ -699,24 +507,17 @@ export class CoverGpu {
           }
         });
       }
-      if (src.kind === 'terrain') {
-        for (const e of src.masks?.entries.values() ?? []) {
-          if (e.slot >= 0) masks += 1;
-          if (e.asked) masksPending += 1;
-        }
-      } else {
-        for (const a of src.atlases.values()) {
-          for (const e of a.entries.values()) {
-            if (e.set !== null) {
-              pointSets += 1;
-              points += e.set.count;
-            }
-            if (e.asked) pointsPending += 1;
+      for (const a of src.atlases.values()) {
+        for (const e of a.entries.values()) {
+          if (e.set !== null) {
+            pointSets += 1;
+            points += e.set.count;
           }
+          if (e.asked) pointsPending += 1;
         }
       }
     }
-    return { sources: this.sources.size, rules, draws, patches, candidates, listMs: Math.round(this.listMs * 100) / 100, masks, masksPending, pointSets, points, pointsPending, rowRules, rowPlaces };
+    return { sources: this.sources.size, rules, draws, patches, candidates, listMs: Math.round(this.listMs * 100) / 100, pointSets, points, pointsPending, rowRules, rowPlaces };
   }
 
   meshes(): THREE.Mesh[] {
@@ -785,14 +586,14 @@ export class CoverGpu {
       mesh.userData[COVER_DRAW_KEY] = placement(part, list);
       // A point source's ring offers the scene it draws in: where it has a culled-instance table (WebGPU), the table
       // draws the rule from the next frame on.
-      if (src.kind === 'points') mesh.onBeforeRender = (_r, scene) => void (rd.rows?.offer(scene) === true && this.deps.changed?.());
+      mesh.onBeforeRender = (_r, scene) => void (rd.rows?.offer(scene) === true && this.deps.changed?.());
       root.add(mesh);
       return mesh;
     });
     const undress = this.deps.dress?.(root, rd.rule.asset.assetId) ?? null;
     root.matrix.makeTranslation(origin[0] ?? 0, origin[1] ?? 0, origin[2] ?? 0);
     root.updateMatrixWorld(true);
-    const pp: PagePatches = { texture: tex, data, list, bound, meshes, undress, root, perPatch: src.kind === 'terrain' ? ring.perPatch : COVER_POINT_BLOCK, count: 0, held: false, dropped: false };
+    const pp: PagePatches = { texture: tex, data, list, bound, meshes, undress, root, perPatch: COVER_POINT_BLOCK, count: 0, held: false, dropped: false };
     // A ring the view does not reach yet draws nothing: its programs are built now, with the scene's, not when the view first reaches it.
     if (this.deps.warm !== undefined && meshes.length > 0) this.deps.warm(this.warmDraw(src, pp));
     return pp;
@@ -806,8 +607,8 @@ export class CoverGpu {
       hold: () => {
         pp.held = true;
         if (pp.count === 0) {
-          // A terrain's patch far past every ring; a block layer's block of no points.
-          pp.data.set(src.kind === 'terrain' ? [CELL_OFFSET / 2, CELL_OFFSET / 2, 0, -1] : [0, 0, 0, 0]);
+          // A block of no points.
+          pp.data.set([0, 0, 0, 0]);
           pp.texture.needsUpdate = true;
         }
         for (const m of pp.meshes) {
@@ -888,83 +689,5 @@ export class CoverGpu {
       for (const ring of rd.rings) for (const pp of ring.values()) this.dropPage(pp);
     }
     src.draws = null;
-  }
-
-  /** Rule `rule`'s mask layer over tile (tx, tz) (-1: none needed), asking for it when it is wanted; undefined: not arrived yet. */
-  private maskOf(src: TerrainSource, rule: ScatterRule, tx: number, tz: number): number | undefined {
-    const atlas = src.masks!;
-    const key = `${rule.id}|${tx},${tz}`;
-    let e = atlas.entries.get(key);
-    if (e === undefined) {
-      e = { slot: -1, ready: false, stale: true, asked: false, token: 0, used: this.frame, tx, tz };
-      atlas.entries.set(key, e);
-    }
-    e.used = this.frame;
-    if (e.stale && !e.asked) {
-      if (this.deps.mask === undefined || this.deps.maskWanted?.(src.id, rule, tx, tz) !== true) {
-        this.release(atlas, e);
-        e.ready = true;
-        e.stale = false;
-      } else {
-        const entry = e;
-        const token = e.token;
-        e.asked = this.deps.mask(src.id, rule, tx, tz, (data) => {
-          if (entry.token !== token || atlas.entries.get(key) !== entry || src.masks !== atlas) return;
-          entry.asked = false;
-          entry.stale = false;
-          entry.ready = true;
-          if (data === null) this.release(atlas, entry);
-          else this.store(src, atlas, entry, data);
-          this.deps.changed?.();
-        });
-      }
-    }
-    return e.ready ? e.slot : undefined;
-  }
-
-  /** Put a mask in its entry's layer (one taken, the texture grown when full: the draws are made again with it). */
-  private store(src: TerrainSource, atlas: MaskAtlas, e: MaskEntry, data: Uint8Array): void {
-    const side = atlas.side;
-    if (e.slot < 0) {
-      if (atlas.free.length === 0) {
-        const layers = Math.max(MASK_LAYERS_START, atlas.layers * 2);
-        const bytes = new Uint8Array(side * side * layers);
-        if (atlas.texture !== null) bytes.set(atlas.texture.image.data as Uint8Array);
-        const tex = maskTexture(bytes, side, layers);
-        atlas.texture?.dispose();
-        atlas.texture = tex;
-        atlas.node.value = tex;
-        // three uploads only the listed layers once any is listed, even on a texture's first upload: the kept ones are listed too.
-        for (let l = 0; l < atlas.layers; l++) tex.addLayerUpdate(l);
-        for (let l = layers - 1; l >= atlas.layers; l--) atlas.free.push(l);
-        atlas.layers = layers;
-      }
-      e.slot = atlas.free.pop()!;
-    }
-    const tex = atlas.texture!;
-    (tex.image.data as Uint8Array).set(data, e.slot * side * side);
-    tex.addLayerUpdate(e.slot);
-    tex.needsUpdate = true;
-  }
-
-  private release(atlas: MaskAtlas, e: MaskEntry): void {
-    if (e.slot >= 0) atlas.free.push(e.slot);
-    e.slot = -1;
-  }
-
-  /** Let go of the masks of tiles not listed for a while. */
-  private forgetMasks(src: TerrainSource): void {
-    const atlas = src.masks;
-    if (atlas === null || this.frame % 60 !== 0) return;
-    for (const [key, e] of atlas.entries) {
-      if (this.frame - e.used <= MASK_KEEP_FRAMES) continue;
-      this.release(atlas, e);
-      atlas.entries.delete(key);
-    }
-  }
-
-  private dropMasks(src: TerrainSource): void {
-    src.masks?.texture?.dispose();
-    src.masks = null;
   }
 }

@@ -72,7 +72,6 @@ export function memoryReport(tier: LightingTier, readings: readonly ResidentRead
     physics: { resident: fromThreads('physics'), budget: null },
     farGpu: { resident: farGpuBytes, budget: null },
     textures: { resident: num(d.textures?.residentBytes), budget: num(d.textures?.budgetBytes) },
-    worldStream: { resident: num(d.streaming?.residentBytes), budget: num(d.streaming?.budgetBytes) },
     probes: { resident: num(d.probes?.textureBytes), budget: num(d.probes?.budgetBytes) },
     surfaceCache: { resident: num(d.surfaceCache?.usedBytes), budget: num(d.surfaceCache?.budgetBytes) },
   };

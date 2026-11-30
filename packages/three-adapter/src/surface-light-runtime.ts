@@ -31,20 +31,20 @@
  * back a frame late, for a debug drawing.
  */
 import { SURFACE_PAGE_TEXELS, SURFACE_TEXEL_BYTES, SURFACE_TEXEL_METRES } from './surface-cache-atlas';
-import { TERRAIN_RINGS_MAX, TERRAIN_RING_TEXELS } from './surface-cache-terrain';
 import { markTexturesLost, type SurfaceCacheHost } from './surface-cache-host';
 import type { CacheLight } from './surface-changes';
 import { lightFrameOf, sliceRays, splitLightFrame } from './surface-light-frame';
 import type { RelightSlice } from './surface-relight';
 import { SurfaceLightPass } from './surface-light-pass';
 import { RESOLVE_PAGE, RESOLVE_RING } from './surface-resolve';
-import { TEXEL_POINT_FLOATS, patchTexelAddresses, tileTexelAddresses } from './surface-texels';
+import { TEXEL_POINT_FLOATS, tileTexelAddresses } from './surface-texels';
 import { GPU_BUFFER_USAGE as USAGE, GPU_TEXTURE_USAGE as TEXTURE, RAY_COST_WEIGHT, type GpuBuffer, type GpuTexture, type TracerDevice } from './tracer-gpu';
 import { DEFAULT_STORAGE_BINDING_BYTES, TraceScenePacker } from './tracer-scene-packer';
 import { SurfaceProbePass } from './surface-probe-pass';
 import { SurfaceReflectionPass } from './surface-reflection-pass';
 import { packResolveTable } from './surface-resolve';
 import { ALBEDO_CELLS, ALBEDO_PAGE_STEP, albedoWords } from './surface-cache-lookup';
+import { TERRAIN_RINGS_MAX, TERRAIN_RING_TEXELS } from './surface-cache-atlas';
 
 /**
  * Rays one run of the pass takes at most: its ray and hit buffers (32 B a
@@ -189,14 +189,12 @@ export class SurfaceLightRuntime implements SurfaceCacheView {
       const had = this.atlas !== null;
       this.atlasLayers = pages;
       this.atlas = this.make('atlas', this.atlas, SURFACE_PAGE_TEXELS, pages);
-      if (had) markTexturesLost(this.host, 'atlas');
+      if (had) markTexturesLost(this.host);
     }
-    const ringLayers = Math.max(1, this.host.cache.ringTerrains().length) * TERRAIN_RINGS_MAX;
-    if (this.rings === null || this.ringLayers < ringLayers) {
-      const had = this.rings !== null;
-      this.ringLayers = ringLayers;
-      this.rings = this.make('rings', this.rings, TERRAIN_RING_TEXELS, ringLayers);
-      if (had) markTexturesLost(this.host, 'rings');
+    // The terrain ring texture keeps its layout (the shaders bind it), fed nothing: heightfield terrain retired.
+    if (this.rings === null) {
+      this.ringLayers = TERRAIN_RINGS_MAX;
+      this.rings = this.make('rings', this.rings, TERRAIN_RING_TEXELS, TERRAIN_RINGS_MAX);
     }
     if (this.source !== null) this.albedo = this.source.albedo();
     else if (this.albedo === null) this.albedo = this.ownAlbedo(pages);
@@ -352,9 +350,8 @@ export class SurfaceLightRuntime implements SurfaceCacheView {
       starts.push(at);
       const src = this.host.texelsOf(s.unit.key);
       const n = s.to - s.from;
-      sizes.push(src === null ? 0 : 'patch' in src ? src.texel : SURFACE_TEXEL_METRES * 2 ** src.level);
+      sizes.push(src === null ? 0 : SURFACE_TEXEL_METRES * 2 ** src.level);
       if (src === null) this.addresses.fill(0, at * 2, (at + n) * 2);
-      else if ('patch' in src) patchTexelAddresses(src, s.from, s.to, this.addresses, at * 2);
       else tileTexelAddresses(src, s.from, s.to, this.addresses, at * 2);
       at += n;
     }

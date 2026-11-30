@@ -12,7 +12,6 @@ import type { MaterialFunctionLike } from './material-graph';
 import type { MaterialDefLike, MaterialLibrary, WindLike } from './material-library';
 import type { LightingBakeLike } from './lightmaps';
 import type { EnvironmentLayerLike, EnvironmentLike, QualityLevel } from './environment';
-import type { TerrainViewDiagnostics } from './terrain-view';
 import type { BuiltInstanceSet, InstanceSetStats } from './instancing';
 import type { ViewCullDiagnostics } from './view-cull';
 import type { RuntimeMaterialsDiagnostics } from './runtime-materials';
@@ -52,29 +51,12 @@ export interface SceneAdapterOptions {
    */
   meshWorkerUrl?: string;
   /**
-   * A build's or the project's binary buffer by digest (terrain tiles; the
-   * game page's verified `manifest.buffers`, the editor's content route).
+   * A build's or the project's binary buffer by digest (splines' made data,
+   * instance buffers; the game page's verified `manifest.buffers`, the
+   * editor's content route).
    * Absent: the models' `resolveBuffer`, if any.
    */
   resolveBuffer?: (digest: string) => Promise<ArrayBuffer>;
-  /**
-   * The page's decoded terrain tiles, shared with collision (a game page
-   * reads its start scene's tiles before the simulation starts). Absent: the
-   * adapter keeps its own, read through `resolveBuffer` and packed in a
-   * worker of `meshWorkerUrl`.
-   */
-  terrainTiles?: import('./terrain-tile-store').TerrainTileStore;
-  /** Draw terrains (default true; false: none, a diagnostic comparison). */
-  terrain?: boolean;
-  /** The far ground's baked horizon light (default true; false: left out, a diagnostic comparison). */
-  terrainHorizon?: boolean;
-  /**
-   * World streaming (a game page): terrains and block layers with
-   * `streaming` keep only what is round the camera, within `budgetBytes`
-   * (the project's `streaming_budget_mb`); `onProblem` hears when the rings
-   * alone outgrow it. Absent (the editor's Scene view): everything loaded.
-   */
-  streaming?: { budgetBytes: number; onProblem?: (code: string, message: string) => void };
   /** Draw the scatter rules' copies (default true; false: none, a diagnostic comparison). */
   scatter?: boolean;
   /** Keep the surface cache resident round the view (default true; false: none, a diagnostic comparison). */
@@ -398,10 +380,6 @@ export interface SceneAdapterDiagnostics {
   render?: Omit<RenderControlDiagnostics, 'upscale'> & { upscale: RenderControlDiagnostics['upscale'] | 'taau'; internal: [number, number] | null; taauHolding: boolean | null };
   /** The quality level drawn and its renderer settings; `keyShadowMapSize`: the key light's shadow map as drawn (absent: none). ABSENT after dispose. */
   quality?: QualityDiagnostics & { keyShadowMapSize?: number };
-  /** The terrains drawn (tiles, texture bytes, nodes selected and in view per level, draws, main-thread ms). */
-  terrain?: TerrainViewDiagnostics;
-  /** World streaming (a game page): the budget, what is resident per kind, in the rings, kept past them and let go for the budget. */
-  streaming?: import('./world-stream').PageStreamDiagnostics;
   /** The splines' made meshes and pieces (present while an object carries a spline). */
   splines?: import('./spline-view').SplineViewDiagnostics;
   /** Generated architecture: chunks drawn and being made, where they were made, generation times. */
@@ -412,7 +390,7 @@ export interface SceneAdapterDiagnostics {
   /** The local lights' cluster lists (present once a frame was drawn). */
   clusters?: import('./cluster-frame').ClusterDiagnostics;
   occlusion?: import('./occlusion').OcclusionDiagnostics;
-  /** Rule scatter's stored copies drawn (block layers' and terrains'). */
+  /** Rule scatter's stored copies drawn (a voxel world's large plants). */
   scatter?: import('./stored-scatter').StoredScatterDiagnostics;
   /** Ground cover made near the camera. */
   cover?: import('./cover-view').CoverViewDiagnostics;
@@ -624,10 +602,6 @@ export interface SceneAdapter {
   modelFailures?(): ReadonlyMap<string, { readonly code: string; readonly message: string }>;
   /** The view's see-through: its settings and subjects (a game's script, the editor's preview). */
   seeThrough?(): import('./see-through').SeeThroughControl;
-  /** The terrains drawn (null: none): tiles, texture bytes, the nodes selected per level, draws. */
-  terrainDiagnostics?(): TerrainViewDiagnostics | null;
-  /** The terrains drawn: their fields (picking) and stroke previews (the editor's terrain tools). */
-  terrains?(): import('./terrain-view').TerrainView;
   /** The scatter rules' drawn copies (tests read their meshes). */
   scatter?(): import('./stored-scatter').StoredScatter;
   /** The ground cover near the camera (tests read it). */

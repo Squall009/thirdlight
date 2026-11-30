@@ -33,8 +33,8 @@ import { PROBES_URL_PARAM } from './probe-lighting';
 import { pageSearch } from './renderer-factory';
 import type { ProbeTileForGpu } from './probe-atlas';
 import type { SurfaceCacheHost } from './surface-cache-host';
-import type { SavedSurfaceTile, SavedTerrainRings } from './surface-cache';
-import { RING_HALVES, savedSurfaceFromFiles, type SavedProbeTile, type SavedSurfaceLight } from './surface-bake-file';
+import type { SavedSurfaceTile } from './surface-cache';
+import { savedSurfaceFromFiles, type SavedProbeTile, type SavedSurfaceLight } from './surface-bake-file';
 import { readPackedProbe } from './probe-pack';
 import { PROBE_FILLED, PROBE_SH_TEXELS } from '@thirdlight/project-model';
 import { PROBE_NEVER_LIT } from './probe-weights';
@@ -86,19 +86,14 @@ function savedProbeGrid(t: SavedProbeTile): SavedProbeGrid {
 }
 
 /** The followed scenes' saved light together: each scene's pages after the ones before it, and its ring layers. */
-function merged(ready: readonly [string, SavedSurfaceLight][]): { texels: Uint16Array<ArrayBuffer>; pages: number; tiles: Map<string, SavedSurfaceTile>; probeTiles: ProbeTileForGpu[]; seed: SurfaceSeed; rings: Map<string, SavedTerrainRings>; ringTexels: Uint16Array<ArrayBuffer>; ringLayers: number } {
+function merged(ready: readonly [string, SavedSurfaceLight][]): { texels: Uint16Array<ArrayBuffer>; pages: number; tiles: Map<string, SavedSurfaceTile>; probeTiles: ProbeTileForGpu[]; seed: SurfaceSeed; ringTexels: Uint16Array<ArrayBuffer>; ringLayers: number } {
   const pageHalves = SURFACE_PAGE_TEXELS * SURFACE_PAGE_TEXELS * 4;
   const pages = ready.reduce((n, [, s]) => n + s.pages, 0);
   const texels = new Uint16Array(Math.max(1, pages) * pageHalves);
-  const ringLayers = ready.reduce((n, [, s]) => n + (s.rings ?? []).reduce((m, r) => m + r.centres.length, 0), 0);
-  const ringTexels = new Uint16Array(ringLayers * RING_HALVES);
-  const rings = new Map<string, SavedTerrainRings>();
-  let layer = 0;
-  for (const [, s] of ready) for (const r of s.rings ?? []) {
-    ringTexels.set(r.texels.subarray(0, r.centres.length * RING_HALVES), layer * RING_HALVES);
-    rings.set(r.terrain, { first: r.first, centres: r.centres, layer });
-    layer += r.centres.length;
-  }
+  // A saved bake's terrain rings are read with its file but not drawn: heightfield terrain retired (the ring texture
+  // keeps its layout, empty).
+  const ringLayers = 0;
+  const ringTexels = new Uint16Array(0);
   const tiles = new Map<string, SavedSurfaceTile>();
   const probeTiles: ProbeTileForGpu[] = [];
   const grids = new Map<string, SavedProbeTile>();
@@ -123,7 +118,7 @@ function merged(ready: readonly [string, SavedSurfaceLight][]): { texels: Uint16
     if (g === undefined) decoded.set(key, (g = savedProbeGrid(t)));
     return g;
   };
-  return { texels, pages, tiles, probeTiles, seed: { tiles, texels, probes, lights }, rings, ringTexels, ringLayers };
+  return { texels, pages, tiles, probeTiles, seed: { tiles, texels, probes, lights }, ringTexels, ringLayers };
 }
 
 export interface SavedLightDiagnostics {
@@ -261,11 +256,11 @@ export class AdapterSavedLight {
       this.diag = { scenes: 0, pages: 0, probeTiles: 0, ringLayers: 0, ...(error !== undefined ? { error } : {}) };
       return;
     }
-    const { texels, pages, tiles, probeTiles, seed, rings, ringTexels, ringLayers } = merged(ready);
+    const { texels, pages, tiles, probeTiles, seed, ringTexels, ringLayers } = merged(ready);
     // The same saved light starts the live light once it runs.
     this.seedKey = key;
     this.host.seeding.set(seed);
-    this.host.cache.setSaved(tiles, pages, rings);
+    this.host.cache.setSaved(tiles, pages);
     this.texels = texels;
     this.pages = Math.max(1, pages);
     this.rings = { texels: ringTexels, layers: ringLayers };
@@ -287,8 +282,8 @@ export class AdapterSavedLight {
   private syncLookup(): void {
     const tex = this.textures;
     if (tex === null) return;
-    // Read once a tile or a terrain's rings are resident (a header packed before them would stay in the programs).
-    if (!this.exposed && this.host.cache.diagnostics().tiles.resident === 0 && this.host.cache.ringTerrains().length === 0) return;
+    // Read once a tile is resident (a header packed before them would stay in the programs).
+    if (!this.exposed && this.host.cache.diagnostics().tiles.resident === 0) return;
     const key = `${this.host.traceVersion}/${this.host.residencyVersion}`;
     const now = performance.now();
     if (key !== this.lookupFor && now - this.lookupAt >= LOOKUP_MS) {

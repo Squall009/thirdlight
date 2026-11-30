@@ -69,10 +69,9 @@ export const RESOLVE_RING = 2;
 export const TEXEL_WORDS = 2;
 const SURFELS_FLAG = 0x80000000;
 
-/** The packed table and the terrains its ring texels name by index. */
+/** The packed table. */
 export interface ResolveTable {
   readonly words: Uint32Array;
-  readonly terrains: readonly string[];
 }
 
 /** A surfel cell's slot in a hash of `cap` slots (the WGSL pass hashes alike, in u32). */
@@ -157,30 +156,9 @@ export function packResolveTable(scene: SurfaceScene, cache: SurfaceCache): Reso
   // Block layers: no scene kind feeds them any more; the header keeps their count (none) so the table's format is unchanged.
   w.setU(0, 0);
   w.setU(1, w.alloc(0));
-  // Terrains: the local → world map and the rings resident now.
-  const terrains = input.terrain ?? [];
-  const trec = w.alloc(terrains.length * TERRAIN_R_WORDS);
-  w.setU(2, terrains.length);
-  w.setU(3, trec);
-  const ringKeys = cache.ringTerrains();
-  terrains.forEach((t, ti) => {
-    const at = trec + ti * TERRAIN_R_WORDS;
-    w.setU(at + 11, Math.max(0, ringKeys.indexOf(t.key)));
-    const m = invertAffine(t.trace.worldToLocal);
-    w.setU(at, t.trace.cellsX);
-    w.setU(at + 1, t.trace.cellX0 | 0);
-    w.setU(at + 2, t.trace.cellZ0 | 0);
-    w.setF(at + 3, t.trace.spacing);
-    [m[0]!, m[2]!, m[3]!, m[8]!, m[10]!, m[11]!].forEach((v, k) => w.setF(at + 4 + k, v));
-    const windows = cache.ringsOf(t.key)?.windows() ?? [];
-    w.setU(at + 10, windows.length);
-    windows.forEach((win, k) => {
-      w.setF(at + 12 + k * 4, (win[0] + win[2]) / 2);
-      w.setF(at + 12 + k * 4 + 1, (win[1] + win[3]) / 2);
-      w.setF(at + 12 + k * 4 + 2, (win[2] - win[0]) / 2);
-      w.setF(at + 12 + k * 4 + 3, cache.ringsOf(t.key)!.texelMetres(k));
-    });
-  });
+  // Terrains: no scene kind feeds them any more (heightfield terrain retired); the count stays so the format is unchanged.
+  w.setU(2, 0);
+  w.setU(3, w.alloc(0));
   // Architecture: per box and triangle its object, the boxes' frames and the triangles' corners; per object its pieces' components and charts.
   const arch = view.arch;
   const boxes = arch.reduce((n, o) => n + o.boxes, 0);
@@ -266,14 +244,13 @@ export function packResolveTable(scene: SurfaceScene, cache: SurfaceCache): Reso
     w.setU(at + 19, sl.pos);
     w.setU(at + 20, sl.uv);
   });
-  return { words: w.done(), terrains: ringKeys };
+  return { words: w.done() };
 }
 
 /** A texel as the resolve pass writes it (two words; [0, 0]: none). */
-export function texelWords(t: SurfaceTexel | null, terrains: readonly string[]): [number, number] {
+export function texelWords(t: SurfaceTexel | null): [number, number] {
   if (t === null) return [0, 0];
-  if ('page' in t) return [((RESOLVE_PAGE << 30) | t.page) >>> 0, (t.x | (t.y << 16)) >>> 0];
-  return [((RESOLVE_RING << 30) | (terrains.indexOf(t.terrain) << 3) | t.ring) >>> 0, (t.x | (t.y << 16)) >>> 0];
+  return [((RESOLVE_PAGE << 30) | t.page) >>> 0, (t.x | (t.y << 16)) >>> 0];
 }
 
 /** An area chart's texel at (u, v) metres, or a surfel chart's texel `index` (two words; [0, 0]: none). */

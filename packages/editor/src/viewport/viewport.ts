@@ -65,7 +65,6 @@ import type { WaterLeakMark } from './water-leaks';
 import type { CopyTransform } from '../session/instance-copies';
 import { iconTableOf } from './icons';
 import { planSync, removedIds, helperRelevant } from './sync-plan';
-import type { TerrainEditor, TerrainEditorCallbacks } from './terrain-editor';
 import { decalSurfaceOf, DECAL_PREVIEW_ID, type DecalArm, type DecalToolCallbacks } from './decal-tool';
 import type { VertexPaintArm, VertexPaintToolCallbacks } from './vertex-paint-tool';
 import type { StructureArm, StructureToolCallbacks } from './structure-tool';
@@ -356,7 +355,6 @@ export class Viewport {
       gizmoAxis: () => this.gizmo.axis,
       snapping: () => this.snapping(),
       requestRender: () => this.requestRender(),
-      terrains: () => this.adapter.terrains?.() ?? null,
       handleEdit: (id, component, value) => this.cb.onHandleEdit?.(id, component, value),
       refused: (m) => this.cb.onHandleRefused?.(m),
       map: this.views.map.tool,
@@ -386,8 +384,8 @@ export class Viewport {
         overlay: this.overlay,
         camera: this.camera,
         canvas: () => this.root,
-        surfaceAt: (x, y) => decalSurfaceOf(q.castScene(x, y, true), q.raycaster.ray, (o) => this.adapter.entityOf?.(o) ?? null, (id, wx, wz) => this.adapter.terrains?.()?.field(id)?.sample(wx, wz)?.normal ?? null),
-        surfaceOnRay: (o, d, far) => decalSurfaceOf(q.castRay(o, d, far), q.raycaster.ray, (x) => this.adapter.entityOf?.(x) ?? null, (id, wx, wz) => this.adapter.terrains?.()?.field(id)?.sample(wx, wz)?.normal ?? null),
+        surfaceAt: (x, y) => decalSurfaceOf(q.castScene(x, y, true), q.raycaster.ray, (o) => this.adapter.entityOf?.(o) ?? null, () => null),
+        surfaceOnRay: (o, d, far) => decalSurfaceOf(q.castRay(o, d, far), q.raycaster.ray, (x) => this.adapter.entityOf?.(x) ?? null, () => null),
         decals: () => this.projected.filter((e) => e.components['decal'] !== undefined && flags(e.id)?.active !== false && flags(e.id)?.locked !== true).map((e) => ({ id: e.id, trs: { position: e.position, rotation: e.rotation, scale: e.scale }, decal: e.components['decal'] as DecalComponent })),
         parentWorld: (id) => {
           const p = this.synced.get(id)?.parentId ?? null;
@@ -519,11 +517,6 @@ export class Viewport {
   }
 
   // ---- Scene-view tools ------------------------------------------------
-  /** The terrain tools (created on first use with the App's callbacks). */
-  terrainEditor(cb?: TerrainEditorCallbacks): TerrainEditor | null {
-    return this.tools.terrainEditor(cb);
-  }
-
   // ---- Lighting, lightmaps, environment ----------------------------------
   /**
    * Draw an object with one component as given, without storing it (a room's
@@ -730,7 +723,6 @@ export class Viewport {
     // Animated materials (wind, water) tick with the frame (the adapter ticks them) and keep the view drawing;
     // nothing else draws unless something asked for a frame (render on demand).
     const animated = this.assets.materialLibrary.animated();
-    const terrain = adapter.terrainDiagnostics?.() ?? null;
     this.marks.viewProjection(root, this.camera);
     this.views.occlusion.keepWorkedOn({ selected: this.selectedId, projected: this.projected, edited: this.isolation.ids }, (id) => this.queries.subtreeIds(id));
     // The world map keeps its camera over the world and its planes round it before the worlds hear where it looks.
@@ -745,10 +737,6 @@ export class Viewport {
       if (drawn.ok || drawn.error.code === 'render_context_lost') this.requestRender();
       return;
     }
-    // The terrains drawn (tests read the tiles drawn and the nodes selected).
-    if (terrain !== null) root.setAttribute('data-terrain', JSON.stringify(adapter.terrainDiagnostics?.() ?? terrain));
-    else root.removeAttribute('data-terrain');
-    this.tools.afterFrame();
     this.views.occlusion.afterFrame();
     this.sceneLighting.afterFrame();
     this.views.seeThrough.stamp(root, adapter);
@@ -1027,9 +1015,9 @@ export class Viewport {
     return this.framing.viewShows(box);
   }
 
-  /** Frame a box in world metres (`ground`: a terrain the box's heights are measured from). */
-  frameBox(box: { min: readonly number[]; max: readonly number[] }, ground?: string): void {
-    this.framing.frameBox(box, ground);
+  /** Frame a box in world metres. */
+  frameBox(box: { min: readonly number[]; max: readonly number[] }): void {
+    this.framing.frameBox(box);
   }
 
   /** An object's box in world metres: `localBox` (its own frame) through its transform, else the meshes it draws (null: none). */

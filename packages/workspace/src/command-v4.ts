@@ -29,12 +29,10 @@ import { scriptsNaming } from './script-names';
 import { prepareInstanceStroke, prepareModelCollider, publishStrokeBuffer, type StrokeBuffer } from './instance-strokes';
 import { followCopyPaint, prepareVertexPaint, publishPaintBlobs, verifyPaintBlobs } from './vertex-paint-host';
 import { publishHeldBlobs, type HeldBlob } from './held-blobs';
-import { prepareTerrainEdit, verifyTerrainTiles } from './terrain-edits';
 import { verifySplineData, withSplineFollows } from './spline-follows';
 import { planStructurePropFollows } from './structure-prop-follows';
 import { assembledChange, prefabViewOf } from './prefab-view';
 import { SCENE_ROUTED_ARG, SCENE_ROUTED_CREATES } from './scene-routing';
-import { prepareErodeEdit } from './terrain-layer-reads';
 import { catalogV4Of, commandContentOf, crossSceneEntities, projectRuleError, sceneMissing, sceneNotEmpty, sceneRequired, sceneV4Of } from './content-shapes';
 
 /**
@@ -242,17 +240,8 @@ export function runCommandV4(core: Core, s: ProjectSession, sent: unknown, D: st
     commandState.preparedVertexPaint = prepared.prepared;
     paintBlobs.push(...prepared.blobs);
   }
-  // A terrain edit: the tiles it reaches read and planned here; its new tiles are published once the command passed.
-  let terrainBlobs: HeldBlob[] = [];
-  let terrainReport: { tiles: [number, number][]; added: [number, number][]; changed: number; clamped?: number; scatter?: [number, number][] } | null = null;
-  if (op === 'editTerrain') {
-    const prepared = args['kind'] === 'erode' ? prepareErodeEdit(core, s, carrier, commandState.content, args) : prepareTerrainEdit(core, s, carrier, commandState.content, args);
-    if (!prepared.ok) return failRequest(request, prepared.error);
-    commandState.preparedTerrainEdit = prepared.prepared;
-    terrainBlobs = prepared.blobs;
-    const p = prepared.prepared;
-    terrainReport = { tiles: p.touched, added: p.added, changed: p.changed, ...(p.clamped !== undefined ? { clamped: p.clamped } : {}), ...(p.scatter !== undefined ? { scatter: p.scatter } : {}) };
-  }
+  // The blobs a command made (a spline's made data), published once the command passed.
+  let madeBlobs: HeldBlob[] = [];
   // A collider from the object's model: the host reads the model file and makes the shape.
   if (op === 'colliderFromModel') {
     const prepared = prepareModelCollider(core, s, carrier, commandState.content, args);
@@ -261,12 +250,12 @@ export function runCommandV4(core: Core, s: ProjectSession, sent: unknown, D: st
   }
   let outcome = applyMutation(commandState, pureRequest);
   if (!outcome.ok) return outcome.result;
-  // What splines changed elsewhere (terrains shaped by them), in the same transaction; undo and redo replay what was written.
-  if (op !== 'undo' && op !== 'redo' && op !== 'editTerrain') {
+  // What splines made (their meshes' and pieces' data), in the same transaction; undo and redo replay what was written.
+  if (op !== 'undo' && op !== 'redo') {
     const followed = withSplineFollows(core, s, carrier, outcome.state, outcome.result);
     if (!followed.ok) return failRequest(request, followed.error);
     outcome = { ...outcome, state: followed.state, result: followed.result };
-    terrainBlobs = [...terrainBlobs, ...followed.blobs];
+    madeBlobs = [...madeBlobs, ...followed.blobs];
     // The props standing in structures' openings: moved with their openings, named by them, in the same transaction.
     const props = planStructurePropFollows(carrier, outcome.state.scene, typeof rid === 'string' ? rid : '');
     if (props.length > 0) {
@@ -325,9 +314,9 @@ export function runCommandV4(core: Core, s: ProjectSession, sent: unknown, D: st
   // Vertex paint a change names (a setComponent, an undo, a stroke's own): stored blobs of the size the paint says.
   const paintError = verifyPaintBlobs(s, carrier.entities as never, resultScene.entities as never, new Set(paintBlobs.map((b) => b.digest)));
   if (paintError !== null) return refuse(paintError);
-  // Terrain tiles a change names (a setComponent, an undo, an edit's own): stored tile blobs of the terrain's size.
-  const tileError = verifyTerrainTiles(core, s, carrier.entities, resultScene.entities, terrainBlobs) ?? verifySplineData(core, s, carrier.entities as never, resultScene.entities as never, terrainBlobs);
-  if (tileError !== null) return refuse(tileError);
+  // A spline's made data a change names (a setComponent, an undo, a follow-up's own): stored blobs.
+  const madeError = verifySplineData(core, s, carrier.entities as never, resultScene.entities as never, madeBlobs);
+  if (madeError !== null) return refuse(madeError);
 
   // The whole resulting project: scenes (the index may have changed) and content.
   const newRevision = outcome.result.revision;
@@ -361,14 +350,12 @@ export function runCommandV4(core: Core, s: ProjectSession, sent: unknown, D: st
   }
   const unpublishedPaint = publishPaintBlobs(core, s, paintBlobs);
   if (unpublishedPaint !== null) return refuse(unpublishedPaint);
-  const unpublishedTiles = publishHeldBlobs(core, s, terrainBlobs);
-  if (unpublishedTiles !== null) return refuse(unpublishedTiles);
+  const unpublished = publishHeldBlobs(core, s, madeBlobs);
+  if (unpublished !== null) return refuse(unpublished);
   // The acknowledgement names the edited scene (the editor
   // files new entities under it); a scene-index change names none.
   // The record stores that acknowledgement, so a replay carries it.
   let ack: MutationSuccess = outcome.result.change.type !== 'setSceneIndex' ? { ...outcome.result, sceneId: carrierId } : outcome.result;
-  // A terrain edit reports the tiles it wrote and added.
-  if (terrainReport !== null) ack = { ...ack, terrain: terrainReport };
   // Adopted scenes are in their own files: the acknowledgement (and so every retry record) names them without their documents.
   if (change.type === 'importResources') ack = { ...ack, change: { ...ack.change, scenesAdded: (change.scenesAdded ?? []).map((a) => ({ sceneId: a.sceneId, name: a.name })) } as MutationSuccess['change'] };
   const record: RetryRecord = { requestId: envelopeRequestId(request)!, digest: D, appliedRevision: newRevision, result: ack };

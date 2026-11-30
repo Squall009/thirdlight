@@ -1,29 +1,16 @@
 /**
  * What the probes' placement (`probe-bricks.ts`) reads of the static scene:
  * where its surfaces are (marks) and what is inside it (solid), from what
- * the tracer and the surface cache already hold — terrains' heights, generated
- * architecture's pieces and static models' distance-field bricks.
- *
- * Terrain is marked only near the eye, following the surface cache's
- * rings (`PROBE_TERRAIN_LEVELS`): a world of any size costs the same few
- * bricks of terrain probes.
+ * the tracer and the surface cache already hold — generated architecture's
+ * pieces and static models' distance-field bricks.
  *
  * Pure (no three.js, no device).
  */
-import { DISTANCE_BRICK_CELLS, DISTANCE_BRICK_INSIDE, DISTANCE_BRICK_OUTSIDE, DISTANCE_BRICK_SIDE, distanceOfSample, type DistanceBrickSet, type TerrainField } from '@thirdlight/project-model';
+import { DISTANCE_BRICK_CELLS, DISTANCE_BRICK_INSIDE, DISTANCE_BRICK_OUTSIDE, DISTANCE_BRICK_SIDE, distanceOfSample, type DistanceBrickSet } from '@thirdlight/project-model';
 
 import { brickSide, latticeKey, runSteps, type ProbeMarks, type ProbeSolid, type Steps } from './probe-bricks';
-import { terrainRingHalf } from './surface-cache-terrain';
 import type { TraceArchitecture, TraceBox } from './tracer-objects';
 import type { Affine } from './tracer-words';
-
-/** Terrain near the eye: within surface cache ring `[0]`'s window its probes are of brick level `[1]`. */
-export const PROBE_TERRAIN_LEVELS: readonly (readonly [number, number])[] = [
-  [0, 1],
-  [2, 2],
-];
-/** Heights read per brick side when a terrain column is marked (at most; never finer than the terrain's own samples). */
-const TERRAIN_SAMPLES_PER_BRICK = 32;
 
 type V3 = readonly number[];
 
@@ -54,48 +41,6 @@ export function architectureMarks(pieces: TraceArchitecture, marks: ProbeMarks):
   }
 }
 
-/** The square (x0, z0, x1, z1) terrain probes of PROBE_TERRAIN_LEVELS entry `k` cover round `centre` (x, z), `snap` the step the centre moves by. */
-export function terrainProbeWindow(k: number, centre: readonly number[], snap: number): [number, number, number, number] {
-  const half = terrainRingHalf(PROBE_TERRAIN_LEVELS[k]![0]) + snap / 2;
-  return [centre[0]! - half, centre[1]! - half, centre[0]! + half, centre[1]! + half];
-}
-
-/**
- * A terrain's probes near the eye (`centre`: x, z, moving in steps of
- * `snap`): per level of `PROBE_TERRAIN_LEVELS`, each brick column of the
- * window over loaded ground is marked from the lowest to the highest height
- * under it.
- */
-export function terrainMarks(field: Pick<TerrainField, 'heightAt' | 'spacing'>, centre: readonly number[], snap: number, marks: ProbeMarks): void {
-  runSteps(terrainMarksSteps(field, centre, snap, marks));
-}
-
-/** `terrainMarks` in steps (a column of heights a step). */
-export function* terrainMarksSteps(field: Pick<TerrainField, 'heightAt' | 'spacing'>, centre: readonly number[], snap: number, marks: ProbeMarks): Steps<void> {
-  for (let k = 0; k < PROBE_TERRAIN_LEVELS.length; k += 1) {
-    const level = PROBE_TERRAIN_LEVELS[k]![1];
-    const [wx0, wz0, wx1, wz1] = terrainProbeWindow(k, centre, snap);
-    const side = brickSide(marks.spacing, level);
-    const step = Math.max(field.spacing, side / TERRAIN_SAMPLES_PER_BRICK);
-    for (let bz = Math.floor(wz0 / side); bz * side < wz1; bz += 1) {
-      for (let bx = Math.floor(wx0 / side); bx * side < wx1; bx += 1) {
-        yield;
-        let lo = Infinity;
-        let hi = -Infinity;
-        for (let z = bz * side; z <= (bz + 1) * side + 1e-6; z += step) {
-          for (let x = bx * side; x <= (bx + 1) * side + 1e-6; x += step) {
-            const h = field.heightAt(x, z);
-            if (h === null) continue;
-            lo = Math.min(lo, h);
-            hi = Math.max(hi, h);
-          }
-        }
-        if (lo <= hi) marks.column(level, bx, bz, lo, hi);
-      }
-    }
-  }
-}
-
 /** A placed model piece: its world → local map, its field and its world box. */
 export interface ProbeSolidModel {
   readonly worldToLocal: Affine;
@@ -105,7 +50,6 @@ export interface ProbeSolidModel {
 }
 
 export interface ProbeSolidInput {
-  readonly terrains?: readonly Pick<TerrainField, 'heightAt'>[];
   readonly arch?: readonly TraceArchitecture[];
   readonly models?: readonly ProbeSolidModel[];
 }
@@ -182,17 +126,9 @@ export function probeSolid(input: ProbeSolidInput, hashCell: number): ProbeSolid
     }
     return false;
   };
-  /** The highest terrain ground over the point (null: none is). */
-  const under = (p: V3): number | null => {
-    let top: number | null = null;
-    for (const t of input.terrains ?? []) {
-      const h = t.heightAt(p[0]!, p[2]!);
-      if (h !== null && p[1]! < h && (top === null || h > top)) top = h;
-    }
-    return top;
-  };
   return {
-    solid: (p) => built(p) || under(p) !== null,
-    ground: (p) => (built(p) ? null : under(p)),
+    solid: (p) => built(p),
+    // No ground under a point (heightfield terrain retired): the voxel world's probes are its own.
+    ground: () => null,
   };
 }

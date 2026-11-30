@@ -6,11 +6,11 @@
  * the undo and redo it needs.
  */
 
-import { blockTerrainFamily } from './family-blocks-terrain';
 import { contentFamily } from './family-content';
 import { documentFamily } from './family-documents';
 import { entityFamily } from './family-entities';
 import { fileFamily } from './family-files';
+import { retiredBlocksFamily } from './family-retired-blocks';
 import { prefabFamily } from './family-prefabs';
 import { projectFamily } from './family-project';
 import type { ForwardOp } from './mutation-ops';
@@ -24,7 +24,7 @@ export const OP_ENTRIES = {
   ...projectFamily.ops,
   ...documentFamily.ops,
   ...fileFamily.ops,
-  ...blockTerrainFamily.ops,
+  ...retiredBlocksFamily.ops,
 } satisfies OpEntries as OpEntries;
 
 export const UNDO = {
@@ -34,7 +34,7 @@ export const UNDO = {
   ...projectFamily.undo,
   ...documentFamily.undo,
   ...fileFamily.undo,
-  ...blockTerrainFamily.undo,
+  ...retiredBlocksFamily.undo,
 } satisfies UndoTable as UndoTable;
 
 export const REDO = {
@@ -44,7 +44,7 @@ export const REDO = {
   ...projectFamily.redo,
   ...documentFamily.redo,
   ...fileFamily.redo,
-  ...blockTerrainFamily.redo,
+  ...retiredBlocksFamily.redo,
 } satisfies RedoTable as RedoTable;
 
 /**

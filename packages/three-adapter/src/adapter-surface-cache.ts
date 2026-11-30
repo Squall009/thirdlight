@@ -51,10 +51,6 @@ export function createAdapterSurfaceCache(d: { opts: SceneAdapterOptions; scene:
   };
   const host = new SurfaceCacheHost(
     {
-      terrains: () => level.terrains.ids().flatMap((id) => {
-        const field = level.terrains.field(id);
-        return field !== null ? [{ id, field, ...layersOf(id) }] : [];
-      }),
       architecture: () => level.architecture.surfaceObjects().map((a) => ({ ...a, ...layersOf(a.id) })),
       models,
       bricks: (assetId, version) => opts.models?.resolveBricks?.(assetId, version) ?? null,

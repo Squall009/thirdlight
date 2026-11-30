@@ -20,6 +20,18 @@ export const FACE_PLANE_AXES: readonly (readonly [number, number])[] = [[2, 1], 
 export const SURFACE_TEXEL_METRES = 0.1;
 /** Bytes per texel: rgba16float, the format the cache's passes read and write (read-write storage on WebGPU). */
 export const SURFACE_TEXEL_BYTES = 8;
+
+/**
+ * The cache's terrain ring section: kept in its layout (the buffers, the
+ * lookup's ring table and the shaders that read them are unchanged), but fed
+ * nothing since heightfield terrain retired (its ring count is always 0).
+ * Texels per ring side, the most rings, and the bytes of one ring.
+ */
+export const TERRAIN_RING_TEXELS = 512;
+export const TERRAIN_RINGS_MAX = 7;
+export const TERRAIN_RING_BYTES = TERRAIN_RING_TEXELS * TERRAIN_RING_TEXELS * SURFACE_TEXEL_BYTES;
+/** The share of the budget the ring section is sized by (its texture's layers; a bake's budget keeps the same room). */
+export const TERRAIN_RING_SHARE = 0.25;
 /** Texels per page side (a page is 512 KiB). */
 export const SURFACE_PAGE_TEXELS = 256;
 /** Texels per side of the smallest block. */

@@ -372,9 +372,6 @@ export class FrameEncoder {
     // Scripts' asset loads and releases (the page holds the assets).
     const assetReq = rt.takeAssetRequests?.() ?? [];
     if (assetReq.length > 0) out.assetReq = assetReq;
-    // Scatter copy states and terrains' collision rings the simulation changed.
-    const grid = rt.takeLevelChanges?.() ?? [];
-    if (grid.length > 0) out.grid = grid;
     // Material parameters scripts changed (a data grid's bytes travel as a transfer).
     const mat = rt.takeMaterialChanges?.() ?? [];
     if (mat.length > 0) {
@@ -548,8 +545,6 @@ export class FrameMirror {
   decals: unknown[] = [];
   /** The resolved camera of the last frame (null: no virtual camera). */
   cam: { readonly pose: readonly number[]; readonly view: CameraViewInfo } | null = null;
-  /** Scatter copy states and collision rings not taken yet, the latest per copy cell and per ring (bounded by the copies and terrains). */
-  grid = new Map<string, import('@thirdlight/runtime').LevelRenderChange>();
   /** The latest material change per object, material and parameter, until the adapter takes them. */
   mat = new Map<string, import('@thirdlight/runtime').MaterialRenderChange>();
   /** The environment blend of the last frame that carried one (null: none yet). */
@@ -817,7 +812,6 @@ export class FrameMirror {
     if (s.assetReq !== undefined) for (const r of s.assetReq) this.assetReq.push(r);
     if (s.problems !== undefined) for (const p of s.problems) this.problems.push(p);
     // A terrain's collision ring and each scatter copy cell: the latest of each.
-    if (s.grid !== undefined) for (const g of s.grid) this.grid.set('collisionRing' in g ? `${g.collisionRing}|ring` : `${g.entityId}|scatter|${g.rule}|${g.cell[0]},${g.cell[1]}`, g);
     if (s.mat !== undefined) {
       for (const c of s.mat) {
         const k = materialChangeKey(c);

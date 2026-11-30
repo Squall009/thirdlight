@@ -187,8 +187,8 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   });
   effects.registerGpuHide(level.interactors);
   const entities = new AdapterEntities(entityDocs, {
-    graph, lights, terrains: level.terrains, splines: level.splines, architecture: level.architecture, cover: level.scatter.sink !== undefined ? level.scatter.cover : null, clipped: level.clipped, voxelDecals: level.voxelDecals, effects, materials,
-    lightmaps: () => state.lightmaps, realization: () => models.realization, unitBox, vertexPaint: opts.vertexPaint !== false, terrain: opts.terrain !== false,
+    graph, lights, splines: level.splines, architecture: level.architecture, cover: level.scatter.drawn ? level.scatter.cover : null, clipped: level.clipped, voxelDecals: level.voxelDecals, effects, materials,
+    lightmaps: () => state.lightmaps, realization: () => models.realization, unitBox, vertexPaint: opts.vertexPaint !== false,
   });
   {
     // The start scenes' entities, each with its scene (the snapshot's own scene when the runtime has no scene set).
@@ -236,10 +236,9 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     disposed: () => state.disposed,
     assetMaterials: (assetId) => (assetId === undefined ? undefined : opts.models?.assets.find((a) => a.assetId === assetId)?.materials),
     restyleView: (entityId, c) => {
-      // A spline's, an architecture's or a terrain's object: its view's meshes wear it (no entity node of their own).
+      // A spline's or an architecture's object: its view's meshes wear it (no entity node of their own).
       if ((c as { spline?: unknown }).spline !== undefined) level.splines.restyle(entityId);
       else if ((c as { architecture?: unknown }).architecture !== undefined) level.architecture.restyle(entityId);
-      else if ((c as { terrain?: unknown }).terrain !== undefined) level.terrains.restyle(entityId, materials.effective(entityId, (c as { materials?: Record<string, string> }).materials) ?? null, materialParamsOf(c));
       else return false;
       return true;
     },

@@ -4,18 +4,15 @@
  * marks, the per-frame budget) and its direct-light pass on a fresh WebGPU
  * device with the default limits, one update a frame at the display's cap.
  * The scene is made here from engine data (opaque cells the tracer reads but no
- * cache texels cover, a `TerrainField`,
- * placed models' distance-field files); a light change or a sun step is
+ * cache texels cover, placed models' distance-field files); a light change or a sun step is
  * timed until the cache is settled again. The GPU resolve is held to its
  * CPU twin on the same hits.
  */
-import { TerrainField, type TerrainComponent, type TerrainTile } from '@thirdlight/runtime';
 import { PROBE_VALIDITY_THRESHOLD, buildRoomGraph, decodeDistanceBricks, type ArchitectureRoomPlan } from '@thirdlight/project-model';
 
 import { probeUpdateCpu } from '../../packages/three-adapter/src/surface-probe-cpu';
 import { PROBE_FLOATS } from '../../packages/three-adapter/src/surface-probes';
 import { SURFACE_PAGE_TEXELS } from '../../packages/three-adapter/src/surface-cache-atlas';
-import { TERRAIN_RINGS_MAX, TERRAIN_RING_TEXELS } from '../../packages/three-adapter/src/surface-cache-terrain';
 
 import { GpuResolve } from '../../packages/three-adapter/src/surface-resolve-gpu';
 import { SurfaceCacheHost, type SurfaceHostModel } from '../../packages/three-adapter/src/surface-cache-host';
@@ -28,7 +25,7 @@ import { SurfaceScene } from '../../packages/three-adapter/src/surface-cache-sce
 import { packResolveTable, resolveHitCpu } from '../../packages/three-adapter/src/surface-resolve';
 import type { TracerDevice } from '../../packages/three-adapter/src/tracer-gpu';
 import { RAY_FLOATS, packTraceScene } from '../../packages/three-adapter/src/tracer-scene';
-import { traceModelInstancesOf, traceTerrainOf } from '../../packages/three-adapter/src/tracer-sources';
+import { traceModelInstancesOf } from '../../packages/three-adapter/src/tracer-sources';
 import { CellGrid, traceCells } from '../../packages/three-adapter/src/trace-cells-fixture';
 import { invertAffine } from '../../packages/three-adapter/src/tracer-words';
 
@@ -48,8 +45,6 @@ export interface RelightInput {
   /** Block fills [x0, y0, z0, x1, y1, z1] (max exclusive) and the block. */
   fills: { box: number[]; block: string }[];
   grid: { min: V3; max: V3; cellSize: V3; origin: V3 };
-  /** Terrain (null: none): its origin, samples a tile side, spacing, height range and bumps (x, z local, height m). */
-  terrain: { origin: V3; samples: number; spacing: number; range: [number, number]; tiles: [number, number][]; bumps: [number, number, number][]; flat: [number, number, number] } | null;
   /** Placed static models: the file by asset and the world matrix (column-major). */
   models: { assetId: string; world: number[] }[];
   files: Record<string, string>;
@@ -128,29 +123,6 @@ async function frameLoad(device: any, ms: number): Promise<{ run(): void; ms: nu
 const bytesOf = (b64: string): Uint8Array => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 const frame = (): Promise<number> => new Promise((ok) => requestAnimationFrame(ok));
 
-function terrainOf(t: NonNullable<RelightInput['terrain']>): TerrainField {
-  const n = t.samples;
-  const comp = { tileSamples: n, spacing: t.spacing, heightRange: t.range, tiles: t.tiles.map(([x, z]) => ({ x, z })) } as unknown as TerrainComponent;
-  const tiles = new Map<string, TerrainTile>();
-  const side = (n - 1) * t.spacing;
-  for (const [tx, tz] of t.tiles) {
-    const heights = new Uint16Array(n * n);
-    for (let z = 0; z < n; z += 1) {
-      for (let x = 0; x < n; x += 1) {
-        const lx = tx * side + x * t.spacing;
-        const lz = tz * side + z * t.spacing;
-        let h = 0;
-        for (const [bx, bz, bh] of t.bumps) h += bh * Math.exp(-((lx - bx) ** 2 + (lz - bz) ** 2) / (2 * 14 * 14));
-        const d = Math.hypot(lx - t.flat[0], lz - t.flat[1]);
-        const k = Math.min(1, Math.max(0, (d - t.flat[2]) / 10));
-        h *= k * k * (3 - 2 * k);
-        heights[z * n + x] = Math.round(((h - t.range[0]) / (t.range[1] - t.range[0])) * 65535);
-      }
-    }
-    tiles.set(`${tx},${tz}`, { samples: n, heights, weights: null, holes: null, paint: null });
-  }
-  return new TerrainField(comp, t.origin, tiles);
-}
 
 async function run(input: RelightInput): Promise<Record<string, unknown>> {
   const gpu = (navigator as unknown as { gpu?: { requestAdapter(o: unknown): Promise<any> } }).gpu;
@@ -165,13 +137,11 @@ async function run(input: RelightInput): Promise<Record<string, unknown>> {
       grid.set(x, y, z, f.block === '' ? null : { block: f.block });
     }
   }
-  const field = input.terrain === null ? null : terrainOf(input.terrain);
   const files = new Map(Object.entries(input.files).map(([k, v]) => [k, bytesOf(v)]));
   const models: SurfaceHostModel[] = input.models.map((m, i) => ({ id: `m${i}`, assetId: m.assetId, version: 1, piece: null, world: m.world }));
   const budget = input.cacheMiB * 1024 * 1024;
   const host = new SurfaceCacheHost(
     {
-      terrains: () => (field === null ? [] : [{ id: 'land', field }]),
       architecture: () => [],
       models: () => models,
       bricks: (assetId) => Promise.resolve(files.get(assetId)!),
@@ -185,7 +155,6 @@ async function run(input: RelightInput): Promise<Record<string, unknown>> {
   const decoded = new Map([...files].map(([k, v]) => [k, decodeDistanceBricks(v)]));
   const trace = packTraceScene({
     blocks: [traceCells(grid, g.origin)],
-    terrain: field === null ? [] : [traceTerrainOf(field, input.terrain!.range)!],
     bricks: input.models.flatMap((m) => traceModelInstancesOf(decoded.get(m.assetId)!, toLocal(m.world))),
   });
   const load = await frameLoad(device, input.loadMs);
@@ -273,7 +242,7 @@ async function run(input: RelightInput): Promise<Record<string, unknown>> {
       cpuMsMedian: [...cpuMs].sort((a, b) => a - b)[Math.floor(cpuMs.length / 2)],
       missed: intervals.filter((v) => v > 1.5 * (1000 / 60)).length,
       relight: d.relight,
-      cache: { usedBytes: d.usedBytes, resident: d.tiles.resident, offered: d.tiles.offered, rings: d.rings },
+      cache: { usedBytes: d.usedBytes, resident: d.tiles.resident, offered: d.tiles.offered },
       probesMs,
       directMs,
       probeMsMedian: probeMs.length > 0 ? [...probeMs].sort((a, b) => a - b)[Math.floor(probeMs.length / 2)] : null,
@@ -319,7 +288,6 @@ async function run(input: RelightInput): Promise<Record<string, unknown>> {
   }
   // The GPU resolve against its CPU twin, on GPU hits of rays from round the eye.
   const scene = new SurfaceScene({
-    terrain: field === null ? [] : [{ key: 'land', trace: traceTerrainOf(field, input.terrain!.range)! }],
     models: input.models.map((m, i) => ({ key: `m${i}`, worldToLocal: toLocal(m.world), bricks: decoded.get(m.assetId)!, version: 1 })),
   });
   const table = packResolveTable(scene, host.cache);
@@ -380,7 +348,7 @@ async function run(input: RelightInput): Promise<Record<string, unknown>> {
 
 /**
  * One probe update on the GPU against its CPU twin on the same probes and
- * seed, the twin reading the cache's light from the atlas and rings read
+ * seed, the twin reading the cache's light from the atlas read
  * back (the GPU's own texels at its hits).
  */
 async function probesAgainstTwin(device: any, host: SurfaceCacheHost, rt: SurfaceLightRuntime, trace: ReturnType<typeof packTraceScene>): Promise<Record<string, number>> {
@@ -413,8 +381,6 @@ async function probesAgainstTwin(device: any, host: SurfaceCacheHost, rt: Surfac
     return out;
   };
   const pages = await readLayers(atlas, SURFACE_PAGE_TEXELS, Math.ceil(host.cache.budgetBytes / (SURFACE_PAGE_TEXELS * SURFACE_PAGE_TEXELS * 8)));
-  const ringSide = TERRAIN_RING_TEXELS;
-  const ringLayers = await readLayers(rings, ringSide, Math.max(1, host.cache.ringTerrains().length) * TERRAIN_RINGS_MAX);
   const scene = host.resolveScene().scene;
   // The hit's texel as the GPU's resolve finds it (its CPU twin over the same tables), its light from the textures read back.
   rt.syncProbeInputs();
@@ -434,11 +400,6 @@ async function probesAgainstTwin(device: any, host: SurfaceCacheHost, rt: Surfac
     if (a >>> 30 === 1) {
       const d = pages[a & 0x3fffffff]!;
       const at = (y * SURFACE_PAGE_TEXELS + x) * 4;
-      return [d[at]!, d[at + 1]!, d[at + 2]!];
-    }
-    if (a >>> 30 === 2) {
-      const d = ringLayers[((a >>> 3) & 0x7ffffff) * TERRAIN_RINGS_MAX + (a & 7)]!;
-      const at = (y * ringSide + x) * 4;
       return [d[at]!, d[at + 1]!, d[at + 2]!];
     }
     return [0, 0, 0];
@@ -464,7 +425,7 @@ async function probesAgainstTwin(device: any, host: SurfaceCacheHost, rt: Surfac
     for (let s = 0; s < slots.length; s += 1) {
       const a = g[s * PROBE_FLOATS]! + g[s * PROBE_FLOATS + 1]! + g[s * PROBE_FLOATS + 2]!;
       const b = c[s * PROBE_FLOATS]! + c[s * PROBE_FLOATS + 1]! + c[s * PROBE_FLOATS + 2]!;
-      // Probes inside geometry (under the terrain, in a wall) start their rays where the two tracers may part: only valid ones are held to the twin.
+      // Probes inside geometry (in a wall) start their rays where the two tracers may part: only valid ones are held to the twin.
       if (Math.max(a, b) <= 1e-6 || g[s * PROBE_FLOATS + 12]! > PROBE_VALIDITY_THRESHOLD || c[s * PROBE_FLOATS + 12]! > PROBE_VALIDITY_THRESHOLD) continue;
       lit += 1;
       const sh = Math.abs(a - b) / Math.max(b, 1e-6);

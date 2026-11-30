@@ -40,7 +40,6 @@ import { closureDecalPages, hasDecalMaterials, withDecalPages, type ClosureDecal
 import { shippedDressingsBlock, shippedMaterials } from './closure-materials';
 import { closureSlotArrays, readWhole, voxelTexturesBlock, withVoxelArrays, type ClosureSlotArrays, type ClosureTextureSlots } from './closure-texture-slots';
 import type { GzipPort } from './export-types';
-import { overviewsIn, terrainOverviewPacker } from './terrain-overview-data';
 import { architectureMeshPacker } from './architecture-meshes';
 import { closureInputWithoutRetired } from './closure-retired';
 
@@ -163,31 +162,8 @@ const MISSING_CODES: ReadonlySet<string> = new Set(['asset_source_missing', 'blo
 /** The bytes a placeholder stands in with for a missing asset (null: none for this kind). */
 export type ClosurePlaceholderMaker = (asset: { readonly assetId: string; readonly kind: string; readonly bounds?: unknown }) => Uint8Array | null;
 
-/**
- * A scene as a game reads it: a terrain's tiles name only what is drawn and
- * collides (`data`, `scatter`); the hand-made form beside a tile splines or
- * edit layers shaped (`base`) and the edit layers themselves (stamps,
- * erosion blobs) are the editor's and do not ship. A blocks layer ships
- * (its settings only): the ground cover made at run time keeps off the
- * block layers it names.
- */
-function withoutHandMadeTiles<T>(doc: T): T {
-  const d = doc as unknown as { entities?: { components?: { terrain?: { tiles?: { base?: string }[]; layers?: unknown } } }[] };
-  if (!(d.entities ?? []).some((e) => e.components?.terrain?.layers !== undefined || e.components?.terrain?.tiles?.some((t) => t.base !== undefined) === true)) return doc;
-  return {
-    ...d,
-    entities: d.entities!.map((e) => {
-      const t = e.components?.terrain;
-      if (t?.tiles === undefined) return e;
-      const { layers, ...rest } = t;
-      const blocks = Array.isArray(layers) ? (layers as { kind?: string }[]).filter((l) => l.kind === 'blocks') : [];
-      return { ...e, components: { ...e.components, terrain: { ...rest, ...(blocks.length > 0 ? { layers: blocks } : {}), tiles: t.tiles.map(({ base: _base, ...tile }) => tile) } } };
-    }),
-  } as unknown as T;
-}
-
-/** A buffer whose size is its blob's own (a terrain tile): no count says what it should be. */
-const TERRAIN_TILE_SIZE_OF_BLOB = -1;
+/** A buffer whose size is its blob's own (a spline's made data): no count says what it should be. */
+const SIZE_OF_BLOB = -1;
 /** One page of the behavior query (its largest). */
 const BEHAVIOR_PAGE = ASSET_QUERY_PAGE_MAX;
 
@@ -304,12 +280,6 @@ export interface ContentClosureM3 {
   sceneDigest: string;
   /** The emitted `scene.json` bytes (the `manifest.sceneDigest` input). */
   sceneBytes: Uint8Array;
-  /**
-   * The streamed terrains of the merged start scene and their overviews'
-   * digests (absent: none streams): Play's snapshot is the captured scene,
-   * which carries none, so Play puts them on it.
-   */
-  terrainOverviews?: Readonly<Record<string, string>>;
   moduleIds: readonly string[];
   /** The missing files placeholders stand in for (Play only). */
   placeholders: readonly MissingPlayFile[];
@@ -562,7 +532,6 @@ interface DerivedCapture {
   readonly gzip: boolean;
   readonly sceneBytes: Uint8Array;
   readonly sceneDigest: string;
-  readonly terrainOverviews: Readonly<Record<string, string>> | undefined;
   /** Each scene's dependencies (the asset ids it needs), once derived. */
   sceneDependencies?: ReadonlyMap<string, readonly string[]>;
   /**
@@ -985,24 +954,18 @@ export async function buildContentClosureM3(stored: ContentClosureM3Input): Prom
   const bufferFiles: ClosureFileArtifact[] = [];
   const buffers = new Map<string, number>(derived !== null ? derived.buffers.map((b) => [b.digest, b.byteLength] as const) : []);
   const rawBuffers = new Set<string>(derived !== null ? derived.rawBuffers : []);
-  // Streamed terrains ship an overview (every tile at its coarsest level), made from their tiles' stored blobs.
-  const overviews = terrainOverviewPacker(hash, input.gzip, (digest) => {
-    const r = service.readSourceBlob(projectId, { digest });
-    if (!r.ok) throw new Error(`terrain tile ${digest.slice(0, 12)}…: ${r.error.message}`);
-    return r.bytes;
-  });
   // Generated architecture's meshes, made here when the project ships them (else its parameters ship alone).
   const archMeshes = architectureMeshPacker(architectureShipsMeshesOf((input.content as { settings?: unknown } | null)?.settings), () => usedMaterialsOf(), hash, archStyles);
-  const packScene = (doc: unknown): unknown => overviews.pack(archMeshes.pack(doc));
+  const packScene = (doc: unknown): unknown => archMeshes.pack(doc);
   if (input.scenes !== undefined && derived === null) {
     const start = new Set(input.startScenes ?? []);
     for (const doc of input.scenes) {
-      const sc = doc as { sceneId: string; entities: { components: { instances?: { buffer: string; count: number; paint?: InstancePaint }; terrain?: { tiles: { data?: string; scatter?: string }[] }; spline?: { data?: string }; vertexPaint?: VertexPaintComponent } }[] };
+      const sc = doc as { sceneId: string; entities: { components: { instances?: { buffer: string; count: number; paint?: InstancePaint }; spline?: { data?: string }; vertexPaint?: VertexPaintComponent } }[] };
       let packed: unknown;
       try {
-        packed = packScene(withoutHandMadeTiles(doc));
+        packed = packScene(doc);
       } catch (e) {
-        return { ok: false, error: { code: 'export_scene_invalid', cls: 'validation', reason: 'terrain_overview', message: `scene "${sc.sceneId}": a streamed terrain's overview could not be made: ${e instanceof Error ? e.message : String(e)}`.slice(0, 256) } };
+        return { ok: false, error: { code: 'export_scene_invalid', cls: 'validation', reason: 'scene_pack', message: `scene "${sc.sceneId}" could not be packed: ${e instanceof Error ? e.message : String(e)}`.slice(0, 256) } };
       }
       const bytes = new TextEncoder().encode(`${JSON.stringify(packed, null, 2)}\n`);
       const digest = hash(bytes);
@@ -1012,15 +975,9 @@ export async function buildContentClosureM3(stored: ContentClosureM3Input): Prom
       for (const e of sc.entities) {
         const inst = e.components.instances;
         if (inst !== undefined) buffers.set(inst.buffer, inst.count * 40);
-        // A terrain's tile blobs ship as they are stored (gzip, which the page inflates natively).
-        for (const t of e.components.terrain?.tiles ?? []) {
-          if (t.data !== undefined && !buffers.has(t.data)) buffers.set(t.data, TERRAIN_TILE_SIZE_OF_BLOB);
-          // Its scatter's copies too (their own blob, read by the page's scatter view and the simulation).
-          if (t.scatter !== undefined && !buffers.has(t.scatter)) buffers.set(t.scatter, TERRAIN_TILE_SIZE_OF_BLOB);
-        }
         // What a spline made (its meshes and pieces' copies), drawn by the page and collided by the simulation.
         const made = e.components.spline?.data;
-        if (made !== undefined && !buffers.has(made)) buffers.set(made, TERRAIN_TILE_SIZE_OF_BLOB);
+        if (made !== undefined && !buffers.has(made)) buffers.set(made, SIZE_OF_BLOB);
         // Vertex paint (a model's meshes, a generated mesh's paths, a set's copy table and pools), each of the size its record says.
         for (const b of [...vertexPaintBlobs(e.components.vertexPaint), ...instancePaintBlobs(inst?.paint)]) {
           if (!buffers.has(b.digest)) buffers.set(b.digest, b.byteLength);
@@ -1031,7 +988,7 @@ export async function buildContentClosureM3(stored: ContentClosureM3Input): Prom
   }
   for (const [digest, byteLength] of [...buffers.entries()].sort(([a], [b]) => (a < b ? -1 : 1))) {
     const badSize = (found: number): { ok: false; error: ContentClosureError } => ({ ok: false, error: { code: 'export_scene_invalid', cls: 'validation', reason: 'instances_buffer', message: `buffer ${digest.slice(0, 12)}… holds ${found} bytes, not ${byteLength} (an instance set: count × 40; vertex paint: the size its record says)` } });
-    const sized = byteLength !== TERRAIN_TILE_SIZE_OF_BLOB;
+    const sized = byteLength !== SIZE_OF_BLOB;
     if (locate) {
       const at = service.locateSourceBlob(projectId, digest);
       if (!at.ok) return { ok: false, error: fromCommandError(at.error) };
@@ -1098,25 +1055,23 @@ export async function buildContentClosureM3(stored: ContentClosureM3Input): Prom
   stage('rigs');
   // 6. The emitted scene bytes + sceneDigest (the manifest's sceneDigest input).
   let sceneBytes: Uint8Array;
-  let terrainOverviews: Readonly<Record<string, string>> | undefined = derived?.terrainOverviews;
   try {
     if (derived !== null) sceneBytes = derived.sceneBytes;
     else {
       const packed = packScene(input.scene);
-      terrainOverviews = overviewsIn(packed);
       sceneBytes = new TextEncoder().encode(`${JSON.stringify(packed, null, 2)}\n`);
     }
   } catch (e) {
-    return { ok: false, error: { code: 'export_scene_invalid', cls: 'validation', reason: 'terrain_overview', message: `a streamed terrain's overview could not be made: ${e instanceof Error ? e.message : String(e)}`.slice(0, 256) } };
+    return { ok: false, error: { code: 'export_scene_invalid', cls: 'validation', reason: 'scene_pack', message: `the scene could not be packed: ${e instanceof Error ? e.message : String(e)}`.slice(0, 256) } };
   }
   const sceneDigest = derived !== null ? derived.sceneDigest : hash(sceneBytes);
-  // The streamed terrains' overviews and shipped architecture meshes: blobs this build made (read like the instance buffers).
-  const blockData: readonly ClosureArtifact[] = derived !== null ? derived.blockData : [...overviews.blobs(), ...archMeshes.blobs()].map((b) => ({ path: `content/sha256/${b.digest}`, bytes: b.bytes, digest: b.digest, contentType: 'application/octet-stream' }));
+  // Shipped architecture meshes: blobs this build made (read like the instance buffers).
+  const blockData: readonly ClosureArtifact[] = derived !== null ? derived.blockData : [...archMeshes.blobs()].map((b) => ({ path: `content/sha256/${b.digest}`, bytes: b.bytes, digest: b.digest, contentType: 'application/octet-stream' }));
   // Read with the instance buffers (manifest.buffers), served from the build.
   for (const a of blockData) if (!buffers.has(a.digest)) bufferArtifacts.push(a);
   let remember: DerivedCapture | null = null;
   if (derived === null && contentKey !== null && identities !== null) {
-    remember = { projectId, revision: input.revision, startScenes: startKey, identities, view, media, sceneArtifacts: [...sceneArtifacts], sceneRows: [...sceneRows], buffers: [...buffers.entries()].map(([digest, byteLength]) => ({ digest, byteLength })), rawBuffers: [...rawBuffers], blockData, gzip: input.gzip !== undefined, sceneBytes, sceneDigest, terrainOverviews };
+    remember = { projectId, revision: input.revision, startScenes: startKey, identities, view, media, sceneArtifacts: [...sceneArtifacts], sceneRows: [...sceneRows], buffers: [...buffers.entries()].map(([digest, byteLength]) => ({ digest, byteLength })), rawBuffers: [...rawBuffers], blockData, gzip: input.gzip !== undefined, sceneBytes, sceneDigest };
     derivedCaptures.set(contentKey, remember);
   }
 
@@ -1265,7 +1220,6 @@ export async function buildContentClosureM3(stored: ContentClosureM3Input): Prom
       snapshotId: `${projectId}@r${input.revision}`,
       sceneDigest,
       sceneBytes,
-      ...(terrainOverviews !== undefined ? { terrainOverviews } : {}),
       moduleIds,
       placeholders,
       checks,
@@ -1350,10 +1304,6 @@ function modelColliderUses(scenes: readonly unknown[] | undefined, prefabs: read
         pieces.add(typeof piece === 'string' ? piece : '');
         out.set(assetId, pieces);
       };
-      // The scatter rules whose copies collide (a terrain's): each copy carries its model's parts.
-      for (const holder of [c?.['terrain']] as ({ scatter?: { asset?: { assetId?: unknown; piece?: unknown }; collide?: unknown; cover?: unknown }[] } | undefined)[]) {
-        for (const r of holder?.scatter ?? []) if (r.collide === true && r.cover !== true) use(r.asset?.assetId, r.asset?.piece);
-      }
       // Generated architecture's kit copies that collide (a repeat's models, overridden segments, openings' models).
       const arch = c?.['architecture'] as ArchitectureComponent | undefined;
       if (arch !== undefined && Array.isArray(arch.elements)) for (const set of architectureCopies(expandArchitecture(arch, [0, 0, 0], archStyles()).component)) if (set.collide) use(set.model.assetId, set.model.piece);

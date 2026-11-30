@@ -4,7 +4,6 @@
  * kind, the object by packing order and the kind's address words) resolves
  * to the texel that holds the light there, or to "not resident".
  *
- * - Terrain: its rings (`surface-cache-terrain.ts`).
  * - Generated architecture: a tile per object (`architectureCharts`).
  * - Imported static models: a tile per placed piece (`modelChart`).
  *
@@ -16,16 +15,10 @@ import { architectureCharts, architecturePiecesOf, boxFacePoint, locateArchitect
 import { brickHitPoint, localNormal, locateModelPoint, modelChart } from './surface-cache-models';
 import type { SurfaceCache, SurfaceTexel, SurfaceTile } from './surface-cache';
 import type { SurfaceChart } from './surface-cache-atlas';
-import type { TerrainRingSource } from './surface-cache-terrain';
 import { unpackUnorm2, type TraceHit } from './tracer-cpu-math';
 import type { TraceArchitecture, TraceModelInstance } from './tracer-objects';
-import { TRACE_ARCH, TRACE_BRICKS, TRACE_TERRAIN, type TraceSceneSource, type TraceTerrain } from './tracer-scene';
+import { TRACE_ARCH, TRACE_BRICKS, type TraceSceneSource } from './tracer-scene';
 import { invertAffine, type Affine } from './tracer-words';
-
-export interface SurfaceTerrain {
-  readonly key: string;
-  readonly trace: TraceTerrain;
-}
 
 export interface SurfaceArchitectureObject {
   readonly key: string;
@@ -47,7 +40,6 @@ export interface SurfaceModel {
 }
 
 export interface SurfaceSceneInput {
-  readonly terrain?: readonly SurfaceTerrain[];
   readonly architecture?: readonly SurfaceArchitectureObject[];
   readonly models?: readonly SurfaceModel[];
   /** Placed models' tiles already made (after `models`'s, in this order). */
@@ -108,7 +100,6 @@ export function modelPieceTiles(m: SurfaceModel): ModelTile[] {
 
 export class SurfaceScene {
   readonly tiles: SurfaceTile[] = [];
-  readonly terrains: TerrainRingSource[] = [];
   private readonly archObjects: { tile: ArchTile; boxes: number; triangles: number }[] = [];
   private readonly archBoxStarts: number[] = [];
   private readonly archTriStarts: number[] = [];
@@ -116,20 +107,6 @@ export class SurfaceScene {
   private readonly modelTiles: ModelTile[] = [];
 
   constructor(readonly input: SurfaceSceneInput) {
-    // A terrain traced in rings has an entry per ring: its cache rings cover them all.
-    const boxes = new Map<string, { min: number[]; max: number[] }>();
-    for (const t of input.terrain ?? []) {
-      const toWorld = invertAffine(t.trace.worldToLocal);
-      const s = t.trace.spacing;
-      const box = worldBox(toWorld, [t.trace.cellX0 * s, 0, t.trace.cellZ0 * s], [(t.trace.cellX0 + t.trace.cellsX) * s, 0, (t.trace.cellZ0 + t.trace.cellsZ) * s]);
-      const had = boxes.get(t.key);
-      if (had === undefined) boxes.set(t.key, box);
-      else for (let k = 0; k < 3; k += 1) {
-        had.min[k] = Math.min(had.min[k]!, box.min[k]!);
-        had.max[k] = Math.max(had.max[k]!, box.max[k]!);
-      }
-    }
-    for (const [key, b] of boxes) this.terrains.push({ key, min: b.min, max: b.max });
     let tris = 0;
     for (const a of input.architecture ?? []) {
       const had = input.made?.get(a.key) as ArchTile | undefined;
@@ -160,7 +137,8 @@ export class SurfaceScene {
     }
     const bricks: TraceModelInstance[] = this.modelTiles.map((t) => ({ worldToLocal: t.worldToLocal, set: t.set }));
     return {
-      terrain: (this.input.terrain ?? []).map((t) => t.trace),
+      // The tracer's terrain list stays in its source, fed nothing (heightfield terrain retired).
+      terrain: [],
       arch: { boxes, triangles: tris },
       bricks,
     };
@@ -168,16 +146,6 @@ export class SurfaceScene {
 
   /** The texel a traced hit's light is in (null: a miss, an unfinished ray, or not resident). */
   resolve(cache: SurfaceCache, hit: TraceHit): SurfaceTexel | null {
-    if (hit.kind === TRACE_TERRAIN) {
-      const t = this.input.terrain?.[hit.object];
-      if (t === undefined) return null;
-      const [fx, fz] = unpackUnorm2(hit.a1);
-      const s = t.trace.spacing;
-      const lx = (t.trace.cellX0 + (hit.a0 % t.trace.cellsX) + fx) * s;
-      const lz = (t.trace.cellZ0 + Math.floor(hit.a0 / t.trace.cellsX) + fz) * s;
-      const m = invertAffine(t.trace.worldToLocal);
-      return cache.ringTexelOf(t.key, m[0]! * lx + m[2]! * lz + m[3]!, m[8]! * lx + m[10]! * lz + m[11]!);
-    }
     if (hit.kind === TRACE_ARCH) {
       const [b1, b2] = unpackUnorm2(hit.a1);
       if (hit.object < this.archBoxes) {

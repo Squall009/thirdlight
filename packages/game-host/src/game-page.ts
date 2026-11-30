@@ -31,10 +31,10 @@
  * Browser-only (DOM, WebGL/WebGPU, Web Audio, Web Crypto).
  */
 import { pageFlagOn, sha256HexAsync } from '@thirdlight/shared';
-import { audioSpatialOf, dependencyTables, isStampedModelRow, isStoredVertexColors, depthBufferOf, instanceChunkSizeOf, lodTuningOf, type ModelLodSettings, materialTextureRefs, PHYSICS_3D_MODULE_ID, scanDependencies, streamingBudgetBytesOf, textureBudgetBytesOf, voxelPieceSeedOf, type MaterialDef, type ModelColliderTable, type SaveSchema, type GraphDocument, type QualityLevelConfig, type VoxelTextureMap } from '@thirdlight/project-model';
+import { audioSpatialOf, dependencyTables, isStampedModelRow, isStoredVertexColors, depthBufferOf, instanceChunkSizeOf, lodTuningOf, type ModelLodSettings, materialTextureRefs, PHYSICS_3D_MODULE_ID, scanDependencies, textureBudgetBytesOf, voxelPieceSeedOf, type MaterialDef, type ModelColliderTable, type SaveSchema, type GraphDocument, type QualityLevelConfig, type VoxelTextureMap } from '@thirdlight/project-model';
 import { assetVersionKey, createResourceManager, fixedStepHzOf, voxelCoverTable, type VoxelCoverTable, ownRenderSettingsOf, EMBEDDED_TEXTURES_LISTED, embeddedTextureBytes, qualityLevelOf, qualityLevelsOf, renderSettingsOf, seeThroughSettingsOfProject, type ResourceManager, type ResourceObservation } from '@thirdlight/runtime';
 import { attachBrowserInput, DEFAULT_INPUT_CONFIG, DEFAULT_INPUT_CONFIG_3D, focusGameSurface, type InputConfigLike } from '@thirdlight/input';
-import { architectureFromUrl, BATCHING_URL_PARAM, DECALS_URL_PARAM, seeThroughCutFromUrl, seeThroughFromUrl, occlusionFromUrl, occlusionPyramidFromUrl, PAINT_URL_PARAM, PORTALS_URL_PARAM, createBrowserMeshWorker, SCATTER_URL_PARAM, SPLINES_URL_PARAM, terrainFromUrl, terrainHorizonFromUrl, TerrainTileStore, createSceneAdapter, createTextureStreamer, decodeTexture, effectsOptionFrom, environmentHasLook, MERGING_URL_PARAM, pageSearch, qualityFromUrl, resolveRendererPreference, setKtx2DecoderBase, renderSettingsFromUrl, SHADOW_CACHE_URL_PARAM, slowFramesFromUrl, upscaleFilterFromUrl } from '@thirdlight/three-adapter';
+import { architectureFromUrl, BATCHING_URL_PARAM, DECALS_URL_PARAM, seeThroughCutFromUrl, seeThroughFromUrl, occlusionFromUrl, occlusionPyramidFromUrl, PAINT_URL_PARAM, PORTALS_URL_PARAM, createBrowserMeshWorker, SCATTER_URL_PARAM, SPLINES_URL_PARAM, createSceneAdapter, createTextureStreamer, decodeTexture, effectsOptionFrom, environmentHasLook, MERGING_URL_PARAM, pageSearch, qualityFromUrl, resolveRendererPreference, setKtx2DecoderBase, renderSettingsFromUrl, SHADOW_CACHE_URL_PARAM, slowFramesFromUrl, upscaleFilterFromUrl } from '@thirdlight/three-adapter';
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
 import { fineBricksFromUrl, textureUnitGuardOf, VOXEL_LIGHT_STORES, VoxelFocusRooms, VoxelKitMeshes, voxelKitImageRefs, voxelKitMeshRefs, VoxelWorldDraws, walkBenchRays, type GlbLoaderPort, type WalkBenchKind, type WalkGpuRay, type VoxelKitTextures, type VoxelGridRenderer, type VoxelKitRecordLike, type VoxelLightStore, type VoxelLookRecord } from '@thirdlight/three-adapter';
 import type { ShippedVoxelWorld } from './voxel-shipped';
@@ -121,12 +121,11 @@ import {
 } from './index';
 import { pageAudio } from './page-audio';
 import { mipPartsOf, modelBricksOf } from './asset-reader';
-import { feedTerrainCollision, preloadTerrainTiles } from './terrain-tiles';
-import { PageScatterBlobs } from './scatter-blobs';
 import { composeOverlay } from './overlay-capture';
 import { statsOverlayModeOf } from './stats-overlay';
 import { browserArchitectureStore } from './architecture-store';
 import { pageProfile } from './page-profile';
+import { PageSplineBlobs } from './spline-blobs';
 
 /** The runtime-content manifest as a game page reads it (the catalog's blocks already folded in by `openRuntimeContent`). */
 export interface GamePageManifest {
@@ -1101,16 +1100,9 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
       remoteStart = null;
       throw e instanceof AssetReadError ? new GamePageError('asset_source_invalid', 'assets', e.message) : e;
     }
-    // The terrains' tiles: one decoded copy each, drawn by the adapter and handed to the simulation's colliders; the start
-    // scenes' are read (and packed on a worker) before the game starts, so their ground is there on its first step.
-    const terrainTiles = new TerrainTileStore({ read: readBuffer ?? null, worker: o.meshWorkerUrl !== undefined ? () => createBrowserMeshWorker(o.meshWorkerUrl!, 'thirdlight-terrain') : null });
-    releases.push(() => terrainTiles.dispose());
-    const terrainDrawn = terrainFromUrl(pageSearch());
-    // A tile that cannot be read is reported by the renderer (and has no collider); the game still starts.
-    await preloadTerrainTiles(snapshot.scene.entities, terrainTiles, terrainDrawn).catch((e: unknown) => console.warn(`terrain tiles: ${e instanceof Error ? e.message : String(e)}`));
-    // The terrains' stored scatter for the simulation (the copies scripts name, their colliders), read before it starts.
-    const scatterBlobs = new PageScatterBlobs(readBuffer ?? null);
-    await scatterBlobs.preload(snapshot.scene.entities);
+    // The splines' made data for the simulation (their meshes' and pieces' colliders), read before it starts.
+    const splineBlobs = new PageSplineBlobs(readBuffer ?? null);
+    await splineBlobs.preload(snapshot.scene.entities);
     const models = buildModelsBlock(manifest, snapshot, assetReader, o.read, content);
 
     let remote: RemoteSimulation | null = null;
@@ -1199,13 +1191,6 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
           qualityPinned: pinnedQuality,
           // Repeated objects drawn instanced unless the page says ?batching=off (a diagnostic comparison).
           batching: pageFlagOn(pageSearch(), BATCHING_URL_PARAM),
-          // Terrains drawn unless the page says ?terrain=off (a diagnostic comparison); their tiles are the build's buffers.
-          terrain: terrainDrawn,
-          // The far ground's horizon light unless the page says ?terrainHorizon=off (a diagnostic comparison).
-          terrainHorizon: terrainHorizonFromUrl(pageSearch()),
-          terrainTiles,
-          // Terrains and block layers with streaming rings keep what is round the camera, within the project's budget.
-          streaming: { budgetBytes: streamingBudgetBytesOf(settings as unknown as Readonly<Record<string, unknown>>), ...(o.onProblem !== undefined ? { onProblem: o.onProblem } : {}) },
           // The scatter rules' copies drawn unless the page says ?scatter=off (a diagnostic comparison).
           scatter: pageFlagOn(pageSearch(), SCATTER_URL_PARAM),
           splines: pageFlagOn(pageSearch(), SPLINES_URL_PARAM),
@@ -1314,9 +1299,9 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
     timings?.end('mount');
     onProgress('runtime', 0, 0);
     if (!mount.ok) throw new GamePageError('play_content_not_ready', 'manifest', `host mount failed: ${JSON.stringify(mount.error)}`);
-    // The simulation's terrain colliders: the tiles decoded so far, then each one as it arrives (a scene loaded later).
+    // The simulation's spline colliders: the made data decoded so far, then each as it arrives (a scene loaded later).
     const simulation = host.runtime;
-    if (simulation?.addTerrainTiles !== undefined) releases.push(feedTerrainCollision(terrainTiles, (t) => simulation.addTerrainTiles!(t)), scatterBlobs.feed((b) => simulation.addTerrainTiles!(b)));
+    if (simulation?.addSplineData !== undefined) releases.push(splineBlobs.feed((b) => simulation.addSplineData!(b)));
     // The page's ?frameRateCap= flag pins the pacing whatever the game sets (measurements run uncapped).
     const pinnedCap = frameRateCapFromUrl(pageSearch());
     if (pinnedCap !== undefined) host.runtime?.pinFrameRateCap?.(pinnedCap);
@@ -1324,8 +1309,8 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
     scenes?.setPrepare(
       pageScenePreparation({
         adapter: () => adapterRef.current,
-        // Its terrains' tiles before the simulation gets it (their colliders on its first step there).
-        terrain: (entities) => Promise.all([preloadTerrainTiles(entities, terrainTiles, terrainDrawn).catch((e: unknown) => console.warn(`terrain tiles: ${e instanceof Error ? e.message : String(e)}`)), scatterBlobs.preload(entities)]).then(() => undefined),
+        // Its splines' made data before the simulation gets it (their colliders on its first step there).
+        splines: (entities) => splineBlobs.preload(entities),
         reader: assetReader,
         catalog: content.catalog,
         resources,

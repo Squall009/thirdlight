@@ -139,7 +139,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        target: { type: 'string', enum: ['assets', 'asset', 'prefabs', 'behaviors', 'integrity', 'game', 'projectFiles', 'materials', 'index', 'terrain', 'surface', 'voxels'] },
+        target: { type: 'string', enum: ['assets', 'asset', 'prefabs', 'behaviors', 'integrity', 'game', 'projectFiles', 'materials', 'index', 'voxels'] },
         kind: { type: 'string', description: 'target="index": one kind (an asset kind, a resource kind such as prefab or material, or scene)' },
         id: { type: 'string', description: 'target="index": one id' },
         label: { type: 'string', description: 'target="index": only entries with this label' },
@@ -158,14 +158,11 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
         check: { type: 'boolean', description: 'target="integrity": check the game folder first (moved files, changed files imported again)' },
         problems: { type: 'boolean', description: 'target="integrity": only the entries that are not ok (limit and offset page them; total counts them)' },
         withProblems: { type: 'boolean', description: 'target="materials": only materials whose graph has problems' },
-        sceneId: { type: 'string', description: 'target="terrain": the scene whose terrains are listed; target="surface": the scene asked (absent: every scene)' },
-        entityId: { type: 'string', description: 'target="terrain": one terrain' },
-        points: { type: 'array', items: { type: 'array', items: { type: 'number' } }, description: 'target="terrain": [[x, z], …] world points to read the surface at; target="surface" and "voxels": [[x, z] | [x, y, z], …]' },
+        points: { type: 'array', items: { type: 'array', items: { type: 'number' } }, description: 'target="voxels": [[x, z] | [x, y, z], …]' },
         world: { type: 'string', description: 'target="voxels": the voxel world read (absent: the project\'s worlds listed)' },
         distances: { type: 'boolean', description: 'target="voxels" with points: the surfaces\' two distances too' },
         heights: { type: 'object', description: 'target="voxels": {min: [x, z], max: [x, z], step} a grid of top heights' },
         plants: { type: 'object', description: 'target="voxels": {tiles: [[tx, tz], …]} the large plants of those 256 m tiles' },
-        scatter: { type: 'object', description: 'target="terrain" with entityId: {box?: [x0, z0, x1, z1]} — its stored scatter per rule (copies, added, erased), and with a box the copies in it {rule, x, y, z, cell} (cell: the copy\'s address, kept through every bake)' },
         dir: { type: 'string', description: 'target="projectFiles": a folder relative to the game folder ("" = the game folder)' },
         assetId: { type: 'string' },
         prefabId: { type: 'string' },
@@ -940,20 +937,6 @@ async function contentQuery(ctx: McpContext, a: Record<string, unknown>): Promis
     const paged = pageArgs(a);
     if (!paged.ok) return paged.error;
     const res = await ctx.client.command(ctx.projectId, { op: 'queryBehaviors', args: { ...args, ...paged.args } });
-    return isPlainObject(res.body) && res.body.ok === true ? toolOk(res.body) : surfaceBackendError(res);
-  }
-  // Terrains: tiles and their bytes, the surface at points.
-  if (target === 'terrain') {
-    const args: Record<string, unknown> = {};
-    for (const k of ['sceneId', 'entityId', 'points', 'scatter'] as const) if (a[k] !== undefined) args[k] = a[k];
-    const res = await ctx.client.command(ctx.projectId, { op: 'queryTerrain', args });
-    return isPlainObject(res.body) && res.body.ok === true ? toolOk(res.body) : surfaceBackendError(res);
-  }
-  // The ground at points from whichever block layer or terrain is there.
-  if (target === 'surface') {
-    const args: Record<string, unknown> = {};
-    for (const k of ['sceneId', 'points'] as const) if (a[k] !== undefined) args[k] = a[k];
-    const res = await ctx.client.command(ctx.projectId, { op: 'querySurface', args });
     return isPlainObject(res.body) && res.body.ok === true ? toolOk(res.body) : surfaceBackendError(res);
   }
   // Voxel worlds: the project's worlds, or one world's cells and surfaces at points, top heights, large plants by tile.

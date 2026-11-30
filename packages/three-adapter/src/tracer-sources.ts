@@ -1,55 +1,12 @@
 /**
- * The tracer's inputs made from what the engine already holds: a terrain's
- * loaded tiles, generated architecture's own
- * parameters and a model's distance-field bricks. Nothing is voxelized or
+ * The tracer's inputs made from what the engine already holds: generated
+ * architecture's own parameters and a model's distance-field bricks. Nothing is voxelized or
  * resampled here; the tracer reads the cells, samples and pieces as they are.
  */
-import { COLLIDER_3D_LIMITS, architectureLightBlockers, terrainHeightOf, terrainHoleAt, terrainTileKey, type ArchitectureComponent, type DistanceBricks, type TerrainField } from '@thirdlight/project-model';
+import { COLLIDER_3D_LIMITS, architectureLightBlockers, type ArchitectureComponent, type DistanceBricks } from '@thirdlight/project-model';
 
 import type { TraceArchitecture, TraceBox, TraceModelInstance } from './tracer-objects';
-import type { Affine, TraceTerrain } from './tracer-scene';
-
-/**
- * A terrain's loaded tiles as one rectangle of the height grid (cells of a
- * tile that is not loaded, and holes, are open).
- */
-export function traceTerrainOf(field: TerrainField, heightRange: readonly number[]): TraceTerrain | null {
-  const tiles = field.loadedTiles();
-  if (tiles.size === 0) return null;
-  const n = field.n;
-  let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
-  for (const key of tiles.keys()) {
-    const [x, z] = key.split(',').map(Number) as [number, number];
-    x0 = Math.min(x0, x);
-    z0 = Math.min(z0, z);
-    x1 = Math.max(x1, x + 1);
-    z1 = Math.max(z1, z + 1);
-  }
-  const cellsX = (x1 - x0) * n;
-  const cellsZ = (z1 - z0) * n;
-  const sx = cellsX + 1;
-  const heights = new Float32Array(sx * (cellsZ + 1));
-  for (const [key, t] of tiles) {
-    const [tx, tz] = key.split(',').map(Number) as [number, number];
-    const bx = (tx - x0) * n;
-    const bz = (tz - z0) * n;
-    for (let z = 0; z <= n; z += 1) for (let x = 0; x <= n; x += 1) heights[(bz + z) * sx + bx + x] = terrainHeightOf(heightRange, t.heights[z * (n + 1) + x]!);
-  }
-  const o = field.origin;
-  return {
-    worldToLocal: [1, 0, 0, -o[0], 0, 1, 0, -o[1], 0, 0, 1, -o[2]],
-    spacing: field.spacing,
-    cellsX,
-    cellsZ,
-    cellX0: x0 * n,
-    cellZ0: z0 * n,
-    heights,
-    hole(x, z) {
-      const t = tiles.get(terrainTileKey(x0 + Math.floor(x / n), z0 + Math.floor(z / n)));
-      return t === undefined || terrainHoleAt(t, x % n, z % n);
-    },
-  };
-}
+import type { Affine } from './tracer-scene';
 
 /**
  * Generated architecture objects (expanded components and their world

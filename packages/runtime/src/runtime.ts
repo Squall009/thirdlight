@@ -21,9 +21,7 @@
 import { threadProfiler as P } from '@thirdlight/shared';
 import { runtimeVoxels } from './runtime-voxels';
 import type { RuntimeArgs } from './runtime-args';
-import type { TerrainSimData } from './scatter-copies';
-import { RuntimeLevel, type LevelRenderChange } from './level-sim';
-import { worldStreamSources } from './world-stream';
+import { RuntimeLevel } from './level-sim';
 import { fail } from './runtime-config';
 import { RuntimeMaterials, type MaterialRenderChange } from './material-params';
 import { RuntimeAssetHandles, type AssetHandleAnswer, type AssetHandleRequest } from './asset-handles';
@@ -190,7 +188,7 @@ export class RuntimeInstance implements Runtime {
   private readonly timelines: TimelineSystem;
   // ---- Gameplay building blocks ----
   private blocks: GameplayBlocks | null = null;
-  /** The level besides the voxel worlds: splines, and terrains, scatter and architecture kept as read (their colliders, `ctx.splines`, `ctx.scatter`, `ctx.surface`). */
+  /** The level besides the voxel worlds: splines, and generated architecture kept as read (their colliders, `ctx.splines`). */
   private readonly level: RuntimeLevel;
   /** Graph-material parameters scripts set per object (`ctx.materials`). */
   private readonly materials: RuntimeMaterials;
@@ -336,7 +334,6 @@ export class RuntimeInstance implements Runtime {
     this.level = new RuntimeLevel(
       args.physics3d !== undefined,
       args.modelColliders,
-      () => worldStreamSources(this.views.main.hasView() ? this.views.main.view() : null, this.controllers.ids, (id) => this.sim.curr.get(id)?.position),
       args.architectureStyles,
     );
     this.level.add(args.initialEntities);
@@ -553,18 +550,9 @@ export class RuntimeInstance implements Runtime {
     return this.presentation.takeDecals();
   }
 
-  /**
-   * The scatter copies scripts hid, showed or removed and the tiles the
-   * terrains' collision rings want, since the last call. The renderer
-   * follows them. Taking them changes nothing the simulation computes.
-   */
-  takeLevelChanges(): LevelRenderChange[] {
-    return this.level.takeRenderChanges();
-  }
-
-  /** Terrain tiles and scatter blobs decoded on the page (by digest): their colliders are built now (between steps). */
-  addTerrainTiles(tiles: readonly TerrainSimData[]): void {
-    this.level.addTerrainData(tiles);
+  /** Splines' made data decoded on the page (by digest): their colliders are built now (between steps). */
+  addSplineData(items: readonly import('./splines').SplineSimData[]): void {
+    this.level.addSplineData(items);
     this.level.flushCollision(this.sim.physics3d);
   }
 
@@ -926,16 +914,10 @@ export class RuntimeInstance implements Runtime {
     // Script messages refused at the per-step limit (only once one was: the warning).
     const queue = this.blocks?.messageQueueView() ?? null;
     if (queue !== null) m2.messageQueue = queue;
-    const terrainMemory = this.level.terrain.memory();
-    if (terrainMemory !== null) m2.terrainMemory = terrainMemory;
-    const scatterCopies = this.level.scatter.diagnostics();
-    if (scatterCopies !== null) m2.scatterCopies = scatterCopies;
     const splines = this.level.splines.diagnostics();
     if (splines !== null) m2.splines = splines;
     const architecture = this.level.architecture.diagnostics();
     if (architecture !== null) m2.architecture = architecture;
-    const worldStream = this.level.stream.diagnostics();
-    if (worldStream !== null) m2.worldStream = { ...worldStream, suspended: this.chars.suspension.diagnostics() };
     const voxelWorlds = this.entities.voxels.stats();
     if (voxelWorlds.length > 0) m2.voxelWorlds = voxelWorlds;
     return { ok: true, diagnostics: Object.assign(m2, this.faults.failure()) };
@@ -1169,7 +1151,6 @@ export class RuntimeInstance implements Runtime {
     if (this.run.startDue && !this.startRun()) return false;
     this.scenes.goToListed();
     this.modes.beginStep(this.sim.stepIndex + 1);
-    this.level.beginStep(this.sim.stepIndex + 1);
     P.begin(S.voxels);
     this.entities.voxels.beginStep();
     P.end(S.voxels);
@@ -1319,7 +1300,6 @@ export class RuntimeInstance implements Runtime {
     if (!this.chars.applyPlanes()) return false;
     this.modes.beginStep(ordinal);
     this.scenes.beginStep();
-    this.level.beginStep(ordinal);
     P.begin(S.voxels);
     this.entities.voxels.beginStep();
     P.end(S.voxels);
@@ -1564,7 +1544,6 @@ export class RuntimeInstance implements Runtime {
     this.blocks?.resetRun();
     // Every field scripts wrote back as authored (switched-off objects come back, colliders included).
     this.entityAccess.reset();
-    this.level.reset();
     this.level.flushCollision(this.sim.physics3d);
     this.entities.voxels.reset();
     this.materials.reset();

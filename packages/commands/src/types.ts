@@ -319,8 +319,6 @@ export interface CommandState<S extends SceneDocument = SceneDocument> {
   preparedVertexPaint?: import('./vertex-paint-ops').PreparedVertexPaint;
   /** The host's collider shape made from the object's model (`colliderFromModel` reads only this). */
   preparedModelCollider?: import('./collider-model-ops').PreparedModelCollider;
-  /** The host's planned and published terrain edit (`editTerrain` reads only this). */
-  preparedTerrainEdit?: import('./terrain-ops').PreparedTerrainEdit;
   /** The looks of the scenes a scene-index op names besides the edited one (a deleted scene, the scene a new one copies). */
   sceneEnvironments?: ReadonlyMap<string, SceneEnvironment>;
   /**
@@ -871,8 +869,6 @@ export interface MutationSuccess {
   appliedOf?: string;
   /** undo/redo only: the origin of that original command (or null). */
   originOfApplied?: Origin | null;
-  /** editTerrain only: the tiles it wrote and added ([x, z]), the samples (hole cells) it changed, the heights it clamped to the range. */
-  terrain?: { tiles: [number, number][]; added: [number, number][]; changed: number; clamped?: number };
   history: HistoryDepths;
 }
 

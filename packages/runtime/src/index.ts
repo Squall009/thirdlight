@@ -272,25 +272,13 @@ export {
 } from '@thirdlight/project-model';
 // A build's block chunk data, decoded on the game page before a scene reaches the runtime (pure byte decoding).
 export { BLOCK_CHUNK_DATA_KEY, decodeBlockChunks, readBlockChunkData } from '@thirdlight/project-model';
-export { TerrainField, terrainTileKey, type TerrainComponent, type TerrainTile } from '@thirdlight/project-model';
-export { flatTerrainTile, terrainFlatStep, terrainTileSize } from '@thirdlight/project-model';
-// The terrain editing bounds and forms the editor's tools offer (the command checks them), and the noise hash its preview repeats.
-export { HEIGHTMAP_FORMATS, TERRAIN_BRUSH_LIMITS, TERRAIN_HEIGHT_LIMIT, MATERIAL_LAYER_MAX, TERRAIN_LOD_DISTANCE_LIMITS, TERRAIN_MACRO_DISTANCE_LIMITS, TERRAIN_SPACING_LIMITS, TERRAIN_STAMP_SIZE_LIMITS, TERRAIN_TILE_COORD_MAX, TERRAIN_TILE_SAMPLES, TERRAIN_TILE_SAMPLES_DEFAULT, terrainDabSamples, type HeightmapFormat } from '@thirdlight/project-model';
-// The rules bake the editor previews a draft with (the command's own function, run over the tiles the Scene view holds).
-export { TerrainSamples, bakeTerrainRules } from '@thirdlight/project-model';
-// The edit layers and erosion settings the editor's terrain tools offer (the command checks them).
-export { EROSION_LIMITS, HYDRAULIC_DEFAULTS, TERRAIN_STAMP_FALLOFF_DEFAULT, TERRAIN_STAMP_MODES, THERMAL_DEFAULTS, terrainLayerOrder, type ErosionSettings, type TerrainLayer, type TerrainStamp } from '@thirdlight/project-model';
-export { terrainOverviewOf, terrainTileOf } from './terrain-blob';
-// World streaming: rings around the camera (the page) and the simulation's sources within which tiles and chunks are loaded.
-export { resolveStreamingRings, squareDistance } from '@thirdlight/project-model';
-export { STREAM_COLLIDER_SAMPLES_PER_STEP, STREAM_RECHECK_METRES, SimWorldStream, worldStreamSources, type SimStreamDiagnostics, type StreamRingChange } from './world-stream';
+// The most material layers a surface may blend (the editor's layer pickers offer that many).
+export { MATERIAL_LAYER_MAX } from '@thirdlight/project-model';
 export { BodySuspension, type SuspensionDiagnostics } from './body-suspension';
 // The wind field: the global wind and the zones the renderer bakes into its map round the view.
 export { WIND_DEFAULTS, WIND_LIMITS } from '@thirdlight/project-model';
 export { INTERACTOR_DEFAULTS, INTERACTOR_LIMITS } from '@thirdlight/project-model';
-export { FOLIAGE_NEAR_METRES, SCATTER_CHUNK_METERS_DEFAULT, INSTANCE_FLOATS, SCATTER_COVER_DISTANCE_DEFAULT, SCATTER_LIMITS, scatterCellOfBlob, storedScatterRules, type ScatterCell, type ScatterRule } from '@thirdlight/project-model';
-export { TERRAIN_COLLIDER_PATCH_CELLS, TerrainColliders, terrainColliderId, terrainColliderPieces, type TerrainCollisionDiagnostics, type TerrainCollisionTile, type TerrainColliderPiece, type TerrainLayerData, type TerrainSimTile, type TerrainTileData } from './terrain-collision';
-export { RuntimeSurface, type BehaviorSurface, type SurfaceInfo } from './surface';
+export { FOLIAGE_NEAR_METRES, SCATTER_CHUNK_METERS_DEFAULT, INSTANCE_FLOATS, SCATTER_COVER_DISTANCE_DEFAULT, SCATTER_LIMITS, storedScatterRules, type ScatterCell, type ScatterRule } from '@thirdlight/project-model';
 export type { BehaviorVoxels, BehaviorVoxelWorld, VoxelBox, VoxelChange, VoxelEditResult, VoxelField, VoxelMaterialInfo, VoxelMismatch, VoxelMismatchChoice, VoxelPaint, VoxelRayHit, VoxelRayOptions, VoxelRefusal, VoxelRefused, VoxelRegion, VoxelPortalInfo, VoxelRegionInfo, VoxelRegionKind, VoxelRestoreResult, VoxelRingChange, VoxelRings, VoxelRingsResult, VoxelSaveAnswer, VoxelValue, VoxelSurface, VoxelSurfaceGas, VoxelSurfaceOptions, VoxelSurfaceWater, VoxelWaitAnswer, VoxelWrite } from './voxel-api';
 export { VoxelWorldHost, type VoxelFoci, type VoxelHostEvents, type VoxelWorldConnection, type VoxelMaterialSources, type VoxelWorldPorts } from './voxel-world-host';
 export { gridStats, streamerCollisionFeed, VoxelGridHost, type VoxelGridBodyStats, type VoxelGridConnection } from './voxel-grid-host';
@@ -336,7 +324,6 @@ export {
 export { RuntimeSplines, type BehaviorSplines, type SplineCollisionDiagnostics, type SplineNearestInfo, type SplinePose, type SplineSimData } from './splines';
 // Splines' curves and their bands (the renderer's ground cover keeps clear of them; spline meshes are drawn along them).
 export { SPLINE_WIDTH_DEFAULT, SplineCurve, decodeSplineMade, type SplineComponent, type SplineMade, type SplinePoint } from '@thirdlight/project-model';
-export { RuntimeScatter, SCATTER_ADDRESS_TAG, SCATTER_NEAR_MAX, parseScatterAddress, scatterAddress, type BehaviorScatter, type ScatterCopiesDiagnostics, type ScatterCopyChange, type ScatterCopyInfo, type ScatterCopyState, type TerrainDataDropped, type TerrainScatterData, type TerrainSimData } from './scatter-copies';
 // Gunzip with the platform's DecompressionStream (a build's binary data ships gzip: block chunks, terrain tiles).
 export { gunzip } from './gunzip';
 // The project's lens (its camera settings) for the editor's camera previews.
@@ -439,7 +426,7 @@ export {
 } from '@thirdlight/project-model';
 export type { BehaviorDebug, DebugCommandArgs, DebugCommandArgSpec, DebugCommandArgType, DebugCommandOptions, DebugCommandSpec, DebugCommandState } from './types';
 // The level besides its voxel worlds: splines, and the terrains, scatter, architecture and streaming kept as read.
-export { RuntimeLevel, type LevelCollisionRingChange, type LevelRenderChange } from './level-sim';
+export { RuntimeLevel } from './level-sim';
 // The instance brush's places and surface drop (the editor finds the surface under the same places the backend plans).
 export { INSTANCE_BRUSH_DEFAULTS, INSTANCE_BRUSH_LIMITS, StrokeCandidates, candidateDrop, instanceStrokeError } from '@thirdlight/project-model';
 // The paint brush (the editor's Paint mode).

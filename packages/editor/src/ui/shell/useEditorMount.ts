@@ -20,7 +20,6 @@ import { editorRendererChoice, setEditorRendererChoice } from '../../viewport/re
 import type { WorkspaceAction, WorkspaceState } from '../../session/editor-window';
 import type { ClientRef, ReportFailure, SetNotice, ViewportRef } from './commands';
 import type { usePlaySession } from './usePlaySession';
-import type { useTerrainTools } from './useTerrainTools';
 import type { useProjectContent } from './useProjectContent';
 import type { useSceneEditing } from './useSceneEditing';
 import { sceneViewEntities } from './useSceneViewSync';
@@ -47,7 +46,6 @@ export interface EditorMountDeps {
   play: Pick<PlaySession, 'setPlaying' | 'setPlayInfo' | 'bridgeRef' | 'forwardRelayRef'>;
   /** Answers the backend's "Bake lighting" requests (the Lighting window's run, made after the mount). */
   lightingBakeRef: MutableRefObject<(relayId: string, sceneId: string) => void>;
-  terrainTools: ReturnType<typeof useTerrainTools>;
   content: ReturnType<typeof useProjectContent>;
   /** The copies' edits (the scene editing hook is made after the mount). */
   editCopies: () => ReturnType<typeof useSceneEditing>['editCopiesRef']['current'];
@@ -74,7 +72,7 @@ export interface EditorMountDeps {
 export function useEditorMount(deps: EditorMountDeps): void {
   // The viewport and session client are made once per mount: the effect reads the first render's deps.
   useEffect(() => {
-    const { cfg, clientRef, viewportRef, viewportHostRef, gestureRef, modelFilesRef, materialLibraryRef, loadTextureRef, previewTextureRef, workspaceRef, snappingRef, shiftRef, enterEditModeRef, gizmoMode, play, terrainTools, content, editCopies, forgetAssetPreview, refreshEntities, setLiveTransform, setUi, setCenterTab, workspaceDispatch, setSessionClient, setSceneRenderer, setViewFailures, setInstanceChunks, setSelectedId, setSelectedCopy, setSnapSettingsState, setTileThumbnails, setCatalogTick, reportFailure, setNotice } = deps;
+    const { cfg, clientRef, viewportRef, viewportHostRef, gestureRef, modelFilesRef, materialLibraryRef, loadTextureRef, previewTextureRef, workspaceRef, snappingRef, shiftRef, enterEditModeRef, gizmoMode, play, content, editCopies, forgetAssetPreview, refreshEntities, setLiveTransform, setUi, setCenterTab, workspaceDispatch, setSessionClient, setSceneRenderer, setViewFailures, setInstanceChunks, setSelectedId, setSelectedCopy, setSnapSettingsState, setTileThumbnails, setCatalogTick, reportFailure, setNotice } = deps;
     const { setPlaying, setPlayInfo, bridgeRef, forwardRelayRef } = play;
     if (!cfg.current.ok) return;
     const config = cfg.current.config;
@@ -221,8 +219,6 @@ export function useEditorMount(deps: EditorMountDeps): void {
     setSceneRenderer(viewport.rendererInfo());
     viewportRef.current = viewport;
     viewport.setHidden(workspaceRef.current.view === 'game');
-    // The terrain tools (a stroke is one editTerrain, previewed on the GPU, sent on release).
-    terrainTools.makeTerrainEditor(client);
     setSnapSettingsState(loadSnapSettings(typeof window !== 'undefined' ? window.localStorage : null, config.projectId));
     const { loadTexture: loadTextureAsset, materialLibrary, files } = sceneAssets;
     loadTextureRef.current = loadTextureAsset;

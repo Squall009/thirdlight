@@ -28,9 +28,7 @@
  * three.js, no authoring/backend edge.
  */
 import { ID_RE } from '@thirdlight/project-model';
-import type { BehaviorScatter } from './scatter-copies';
 import type { BehaviorSplines } from './splines';
-import type { BehaviorSurface } from './surface';
 import type { BehaviorVoxels } from './voxel-api';
 import type { BehaviorEntityHandle } from './entity-access';
 import type { BehaviorMaterials } from './material-params';
@@ -232,16 +230,8 @@ export interface BehaviorContext {
   readonly save?: BehaviorSave;
   /** Project debug commands (run by tools and the in-game console, recorded with the input). */
   readonly debug?: BehaviorDebug;
-  /**
-   * The trees, rocks and other copies the terrains' scatter
-   * rules placed — find them by place, read them by address, hide, show or
-   * remove one (a ray that hits one names it: `PhysicsHit.scatter`).
-   */
-  readonly scatter?: BehaviorScatter;
   /** The splines of the loaded scenes — a place and cross-section along one, its length, the nearest place on it. */
   readonly splines?: BehaviorSplines;
-  /** The ground at a point from the terrain there — height, normal, slope, material layer weights (footsteps, effects, placing things). */
-  readonly surface?: BehaviorSurface;
   /**
    * The voxel worlds of the loaded scenes — read a voxel at a world position (null where the world is not loaded), set, dig and paint
    * regions (read at once; meshes and colliders follow in one swap), wait for a region to load, and the changes swapped in.
@@ -1041,8 +1031,8 @@ export function createBehaviorModuleSpec(input: BehaviorHostInput): SimulationMo
         if (src.sockets !== undefined) fields['sockets'] = { value: src.sockets, enumerable: true };
         // Debug commands (the handler, when given, runs once per call of this step).
         if (src.debug !== undefined) fields['debug'] = { value: debugOf(src.debug), enumerable: true };
-        // The terrains' scatter copies, splines and ground, and the voxel worlds.
-        for (const k of ['scatter', 'splines', 'surface', 'voxels'] as const) if (src[k] !== undefined) fields[k] = { value: src[k], enumerable: true };
+        // The splines and the voxel worlds.
+        for (const k of ['splines', 'voxels'] as const) if (src[k] !== undefined) fields[k] = { value: src[k], enumerable: true };
         // Graph-material parameters per object.
         if (src.materials !== undefined) fields['materials'] = { value: src.materials, enumerable: true };
         // Project saves.

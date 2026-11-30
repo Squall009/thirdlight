@@ -62,8 +62,6 @@ export { COLLIDER_3D_LIMITS, CONVEX_TOL, MAX_COLLIDER_EXTENT, MAX_POLYGON_VERTIC
 // The audio load-type defaults and the browser-support rules (pure data rules the editor applies too).
 export { AUDIO_DECODE_ON_LOAD_BELOW_MS, AUDIO_FORMATS, AUDIO_LOAD_TYPES, AUDIO_PIPELINE_NAME, AUDIO_PIPELINE_VERSION, AUDIO_STREAM_ABOVE_MS, audioLoadOf, audioPlaybackGaps, audioSummaryOf, defaultAudioLoadType } from './audio-assets';
 export { TEXTURE_BUDGET_DEFAULT_MB, TEXTURE_BUDGET_MAX_MB, TEXTURE_BUDGET_MIN_MB, TEXTURE_STREAM_TAIL_PX, TEXTURE_STREAMING_DEFAULT_ABOVE_PX, textureBudgetBytesOf, textureHasStreamableChain, textureStreamingOf } from './texture-streaming';
-export { EROSION_MAX_SAMPLES } from './terrain-erosion';
-export { STREAMING_BUDGET_DEFAULT_MB, STREAMING_BUDGET_MAX_MB, STREAMING_BUDGET_MIN_MB } from './world-streaming';
 export { INSTANCE_DENSITY_END_DEFAULT, INSTANCE_DENSITY_MIN_DEFAULT, INSTANCE_DENSITY_MIN_NEW, INSTANCE_DENSITY_START_DEFAULT, LOD_BIAS_DEFAULT, LOD_BIAS_MAX, LOD_BIAS_MIN, LOD_HYSTERESIS_DEFAULT, LOD_HYSTERESIS_MAX, LOD_SCREEN_SIZES_DEFAULT, MESH_LOD_RATIOS_DEFAULT, lodTuningOf } from './model-lod';
 // The settings group the editor shows with the quality (Project Settings → Quality).
 export { RENDERING_SETTINGS_GROUP, extractTexturesEverywhere } from './content-settings';
@@ -76,8 +74,6 @@ export { EFFECT_LIMITS } from './effects';
 export { GRAPH_LIMITS } from './graph';
 export { PAINT_BRUSH_LIMITS } from './paint-brush';
 export { SCRIPT_LIBRARY_LIMITS } from './script-libraries';
-export { TERRAIN_BRUSH_LIMITS } from './terrain-edit';
-export { TERRAIN_ADD_TILES_MAX } from './terrain-import';
 export { TIMELINE_LIMITS } from './timelines';
 export { UI_LIMITS } from './ui-documents';
 export { MAX_LIGHTMAP_ATLASES, MAX_LIGHTMAP_ENTRIES } from './lighting';

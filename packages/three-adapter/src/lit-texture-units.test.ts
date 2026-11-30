@@ -27,7 +27,6 @@ import { ProbeLighting, registerProbeLighting } from './probe-lighting';
 import { decalVariant, installProjectedDecalSteps, ProjectedDecals } from './projected-decals';
 import { SURFACE_READ } from './surface-cache-lookup';
 import { SurfaceCacheTextures } from './surface-cache-read';
-import { terrainSurface, terrainUniforms } from './terrain-material';
 import { fragmentWgslOf, graphDef, PLAIN_GRAPHS, settle, SHADER_TYPE_MATERIALS, testTexture, wgslRenderer } from './test-wgsl';
 import { LIGHT_PATH_TEXTURE_UNITS, LIT_TEXTURE_UNITS } from './texture-units';
 
@@ -79,8 +78,7 @@ const edge = (id: string, from: string, fp: string, to: string, tp: string) => (
 /**
  * A layered surface's reads as its texture units see them: three texture
  * arrays (albedo, normals, ORM; the template reads each at four layers, one
- * binding each) and the paint or terrain weights. Read on a terrain's
- * surface, each array layer is the one its pixel's layer indices name.
+ * binding each) and the paint weights.
  */
 const LAYERED_LIKE = {
   nodes: [node('out', 'pbr'), node('a', 'sampleTexture', { texture: 'arr:albedo' }), node('n', 'normalMap', { texture: 'arr:normal' }), node('o', 'sampleTexture', { texture: 'arr:orm' }), node('w', 'vertexColor'), node('sp', 'split')],
@@ -120,11 +118,6 @@ async function countUnits(): Promise<Record<string, Record<string, number>>> {
     library.apply(m, { '*': d.materialId });
     meshes[d.materialId] = m;
   }
-  // The terrain: the layered material on a terrain page's surface.
-  const terrain = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial());
-  terrain.userData[GRAPH_SURFACE_KEY] = terrainSurface('terrain:test', arrayTexture(), arrayTexture(), terrainUniforms());
-  library.apply(terrain, { '*': 'layered' });
-  meshes['terrain'] = terrain;
   const tex = testTexture;
   const skinned = new SkinnedMesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ map: tex(), normalMap: tex(), roughnessMap: tex(), emissiveMap: tex() }));
   skinned.bind(new THREE.Skeleton([new THREE.Bone()]));

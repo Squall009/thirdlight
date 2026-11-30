@@ -1,6 +1,6 @@
 /**
  * The surface cache's addressing per geometry kind and its residency, at the
- * tracer's own boundary: real engine data (a `TerrainField`,
+ * tracer's own boundary: real engine data (generated
  * architecture's colliders, bricks and surfels built from a mesh as an
  * import builds them) packed for the CPU tracer, traced rays' hits resolved
  * to texels, and the atlas checked texel by texel.
@@ -8,7 +8,7 @@
 import { mulberry32 } from '@thirdlight/shared';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { TerrainField, buildDistanceBrickSet, encodeDistanceBricks, type ArchitectureComponent, type TerrainComponent, type TerrainTile } from '@thirdlight/project-model';
+import { buildDistanceBrickSet, encodeDistanceBricks, type ArchitectureComponent } from '@thirdlight/project-model';
 
 import { SURFACE_PAGE_BYTES, SURFACE_PAGE_TEXELS, PageAtlas, areaTexels, packTile, type SurfaceChart } from './surface-cache-atlas';
 import { SurfaceCache, surfaceLevelFor, type SurfaceTexel, type SurfaceTile } from './surface-cache';
@@ -21,30 +21,16 @@ import type { SceneAdapterOptions } from './adapter-types';
 import { MODEL_PIECE_KEY, tagModelPieces } from './pieces';
 import { surfaceSlotOf } from './surface-cache-read';
 import { SurfaceScene, type ArchTile, type ModelTile, type SurfaceSceneInput } from './surface-cache-scene';
-import { TERRAIN_RING_BYTES } from './surface-cache-terrain';
 import { traceRayCpu, sceneView, type V3 } from './tracer-cpu';
-import { traceTerrainOf } from './tracer-sources';
-import { HIT_WORDS, TRACE_ARCH, TRACE_BRICKS, TRACE_MISS, TRACE_TERRAIN, TRACE_UNFINISHED, packTraceScene, worldToLocalOf } from './tracer-scene';
+import { HIT_WORDS, TRACE_ARCH, TRACE_BRICKS, TRACE_MISS, TRACE_UNFINISHED, packTraceScene, worldToLocalOf } from './tracer-scene';
 import { packResolveTable, resolveHitCpu, texelWords } from './surface-resolve';
 import { SURFACE_READ, lookupSurfaceCpu, packSurfaceLookup } from './surface-cache-lookup';
-import { TERRAIN_RINGS_MAX } from './surface-cache-terrain';
-import { TEXEL_POINT_FLOATS, patchTexelAddresses, patchTexelPoints, tileTexelAddresses, tileTexelPoints } from './surface-texels';
+import { TEXEL_POINT_FLOATS, tileTexelAddresses, tileTexelPoints } from './surface-texels';
 
 const unit = (v: V3): V3 => {
   const l = Math.hypot(v[0], v[1], v[2]);
   return [v[0] / l, v[1] / l, v[2] / l];
 };
-
-function terrainField(): TerrainField {
-  const comp = { tileSamples: 17, spacing: 2, heightRange: [-8, 24], tiles: [{ x: 0, z: 0 }, { x: 1, z: 0 }] } as TerrainComponent;
-  const tiles = new Map<string, TerrainTile>();
-  for (const t of comp.tiles) {
-    const heights = new Uint16Array(17 * 17);
-    for (let z = 0; z < 17; z += 1) for (let x = 0; x < 17; x += 1) heights[z * 17 + x] = Math.round(((3 * Math.sin((t.x * 16 + x) * 0.3) + 8) / 32) * 65535);
-    tiles.set(`${t.x},${t.z}`, { samples: 17, heights, weights: null, holes: null, paint: null });
-  }
-  return new TerrainField(comp, [40, -6, -20], tiles);
-}
 
 const path = { points: [[0, 0, 0], [8, 0, 0], [8, 0, 6], [0, 0, 6]] as [number, number, number][], closed: true as const };
 const ROOM: ArchitectureComponent = {
@@ -78,11 +64,9 @@ function crate(uv1: boolean): { positions: V3[]; triangles: V3[]; uv1: number[] 
 }
 
 function sceneInput(): SurfaceSceneInput {
-  const field = terrainField();
   const surfels = buildDistanceBrickSet('', [crate(false)])!;
   const uvSet = buildDistanceBrickSet('', [crate(true)])!;
   return {
-    terrain: [{ key: 'land', trace: traceTerrainOf(field, [-8, 24])! }],
     architecture: [{ key: 'house-a', component: ROOM, origin: [0, 0.5, -16], version: 1 }, { key: 'house-b', component: ROOM, origin: [14, 0.5, -16], version: 1 }],
     models: [
       { key: 'crate-surfels', worldToLocal: worldToLocalOf([30, 1, 6], [0, Math.sin(0.4), 0, Math.cos(0.4)], [1.5, 1.5, 1.5]), bricks: { sets: [surfels] }, version: 1 },
@@ -116,7 +100,7 @@ function expectAtlasDisjoint(cache: SurfaceCache): number {
   return charts;
 }
 
-const texelKey = (t: SurfaceTexel): string => ('page' in t ? `p${t.page}:${t.x},${t.y}` : `${t.terrain}:${t.ring}:${t.x},${t.y}`);
+const texelKey = (t: SurfaceTexel): string => `p${t.page}:${t.x},${t.y}`;
 
 describe('surface cache: addressing per kind', () => {
 
@@ -124,7 +108,7 @@ describe('surface cache: addressing per kind', () => {
     const scene = new SurfaceScene(sceneInput());
     const cache = new SurfaceCache(256 * 1024 * 1024);
     const eye: V3 = [10, 3, 0];
-    cache.update(eye, scene.tiles, scene.terrains, true);
+    cache.update(eye, scene.tiles, true);
     expect(cache.diagnostics().tiles.beyond).toBe(0);
     const s = sceneView(packTraceScene(scene.traceSource()));
     const r = mulberry32(5);
@@ -153,9 +137,9 @@ describe('surface cache: addressing per kind', () => {
       const k = texelKey(t);
       const was = owner.get(k);
       if (was === undefined) owner.set(k, surface);
-      else if (hit.kind !== TRACE_BRICKS && hit.kind !== TRACE_TERRAIN) expect(was).toBe(surface);
+      else if (hit.kind !== TRACE_BRICKS) expect(was).toBe(surface);
     }
-    for (const kind of [TRACE_TERRAIN, TRACE_ARCH, TRACE_BRICKS]) expect(byKind.get(kind) ?? 0, `kind ${kind}`).toBeGreaterThan(30);
+    for (const kind of [TRACE_ARCH, TRACE_BRICKS]) expect(byKind.get(kind) ?? 0, `kind ${kind}`).toBeGreaterThan(30);
     expect(unresolved).toBe(0);
     expectAtlasDisjoint(cache);
     // The crate without UV1 keeps its light on its surfels, the one with UV1 in its UV1 square.
@@ -168,7 +152,7 @@ describe('surface cache: addressing per kind', () => {
   it('the GPU resolve\'s table and walk find the texel the CPU addressing does, for every kind', () => {
     const scene = new SurfaceScene(sceneInput());
     const cache = new SurfaceCache(256 * 1024 * 1024);
-    cache.update([10, 3, 0], scene.tiles, scene.terrains, true);
+    cache.update([10, 3, 0], scene.tiles, true);
     const table = packResolveTable(scene, cache);
     const s = sceneView(packTraceScene(scene.traceSource()));
     const r = mulberry32(5);
@@ -190,7 +174,7 @@ describe('surface cache: addressing per kind', () => {
       hf[0] = hit.t;
       hf.set(hit.normal, 1);
       hits.set([hit.kind | (hit.face << 8), hit.object, hit.a0, hit.a1], 4);
-      const want = texelWords(scene.resolve(cache, hit), table.terrains);
+      const want = texelWords(scene.resolve(cache, hit));
       const got = resolveHitCpu(table.words, hits, 0);
       n += 1;
       byKind.set(hit.kind, (byKind.get(hit.kind) ?? 0) + 1);
@@ -200,25 +184,24 @@ describe('surface cache: addressing per kind', () => {
       expect(Math.abs((got[1] & 0xffff) - (want[1] & 0xffff)) + Math.abs((got[1] >>> 16) - (want[1] >>> 16))).toBeLessThanOrEqual(1);
       near += 1;
     }
-    for (const kind of [TRACE_TERRAIN, TRACE_ARCH, TRACE_BRICKS]) expect(byKind.get(kind) ?? 0, `kind ${kind}`).toBeGreaterThan(30);
+    for (const kind of [TRACE_ARCH, TRACE_BRICKS]) expect(byKind.get(kind) ?? 0, `kind ${kind}`).toBeGreaterThan(30);
     expect(near / n).toBeLessThan(0.002);
     // A tile let go resolves to nothing.
-    cache.update([10, 3, 0], [], scene.terrains, true);
+    cache.update([10, 3, 0], [], true);
     const gone = packResolveTable(scene, cache);
-    expect(resolveHitCpu(gone.words, hits, 0)[0] === 0 || hits[4]! % 256 === TRACE_TERRAIN).toBe(true);
+    expect(resolveHitCpu(gone.words, hits, 0)[0]).toBe(0);
   });
 
-  it('a drawn pixel finds the texel the CPU addressing gives its point, from its position and normal alone (terrain, architecture: its rectangle found at a vertex of its triangle)', () => {
+  it('a drawn pixel finds the texel the CPU addressing gives its point, from its position and normal alone (architecture: its rectangle found at a vertex of its triangle)', () => {
     const scene = new SurfaceScene(sceneInput());
     const cache = new SurfaceCache(256 * 1024 * 1024);
-    cache.update([10, 3, 0], scene.tiles, scene.terrains, true);
+    cache.update([10, 3, 0], scene.tiles, true);
     const words = packSurfaceLookup(scene, cache);
     const s = sceneView(packTraceScene(scene.traceSource()));
     const r = mulberry32(9);
-    const kindOf = new Map([[TRACE_TERRAIN, SURFACE_READ.terrain], [TRACE_ARCH, SURFACE_READ.arch]]);
+    const kindOf = new Map([[TRACE_ARCH, SURFACE_READ.arch]]);
     const tried = new Map<number, number>();
     const same = new Map<number, number>();
-    let coarser = 0;
     let otherChart = 0;
     let fromVertex = 0;
     for (let i = 0; i < 6000; i += 1) {
@@ -264,31 +247,19 @@ describe('surface cache: addressing per kind', () => {
         // f32 positions: a point within a hair of a texel's edge may land in the neighbour, never further.
         expect(off, `kind ${kind} at ${p.map((v) => v.toFixed(3))}`).toBeLessThanOrEqual(1);
         if (off === 0) same.set(kind, (same.get(kind) ?? 0) + 1);
-      } else {
-        expect(got!.texture).toBe('rings');
-        const base = cache.ringTerrains().indexOf(want.terrain) * TERRAIN_RINGS_MAX;
-        // Within a texel of a ring's edge the next ring out is read (the filter stays inside a window).
-        if (got!.layer === base + want.ring + 1) {
-          coarser += 1;
-          continue;
-        }
-        expect(got!.layer).toBe(base + want.ring);
-        const wrap = (v: number): number => ((Math.floor(v) % 512) + 512) % 512;
-        if (wrap(got!.x) === want.x && wrap(got!.y) === want.y) same.set(kind, (same.get(kind) ?? 0) + 1);
-      }
+      } else expect(got!.texture, 'no surface reads the terrain rings').toBe('atlas');
     }
-    for (const kind of [SURFACE_READ.terrain, SURFACE_READ.arch]) {
+    for (const kind of [SURFACE_READ.arch]) {
       expect(tried.get(kind) ?? 0, `kind ${kind}`).toBeGreaterThan(30);
       expect((same.get(kind) ?? 0) / tried.get(kind)!, `kind ${kind}`).toBeGreaterThan(kind === SURFACE_READ.arch ? 0.95 : 0.99);
     }
-    expect(coarser / tried.get(SURFACE_READ.terrain)!).toBeLessThan(0.02);
     expect(otherChart / tried.get(SURFACE_READ.arch)!).toBeLessThan(0.05);
     expect(fromVertex / tried.get(SURFACE_READ.arch)!).toBeGreaterThan(0.3);
     // Off every surface (in the air, a normal no chart faces) nothing is found.
     expect(lookupSurfaceCpu(words, SURFACE_READ.blocks, [100, 50, 100], [0, 1, 0])).toBeNull();
     expect(lookupSurfaceCpu(words, SURFACE_READ.arch, [4, 2, -12], [0, 1, 0])).toBeNull();
     // A tile let go is read by nobody.
-    cache.update([10, 3, 0], [], scene.terrains, true);
+    cache.update([10, 3, 0], [], true);
     const gone = packSurfaceLookup(scene, cache);
     expect(lookupSurfaceCpu(gone, SURFACE_READ.blocks, [0.5, 1.5, 3], [0, 1, 0])).toBeNull();
   });
@@ -296,7 +267,7 @@ describe('surface cache: addressing per kind', () => {
   it('a static model\'s pixel finds its surfel\'s texel by its copy\'s slot, or its UV1 in the square', () => {
     const scene = new SurfaceScene(sceneInput());
     const cache = new SurfaceCache(256 * 1024 * 1024);
-    cache.update([10, 3, 0], scene.tiles, scene.terrains, true);
+    cache.update([10, 3, 0], scene.tiles, true);
     const slots = new Map([['crate-surfels/', 1], ['crate-uv1/', 2]]);
     const words = packSurfaceLookup(scene, cache, (owner) => slots.get(owner));
     const r = mulberry32(3);
@@ -378,7 +349,7 @@ describe('surface cache: addressing per kind', () => {
     const bricks = { sets: [buildDistanceBrickSet('a', [shifted(0)])!, buildDistanceBrickSet('b', [shifted(4)])!] };
     const scene = new SurfaceScene({ ...input, models: [...input.models!, { key: 'shelf', worldToLocal: worldToLocalOf([30, 1, 14], [0, 0, 0, 1], [1, 1, 1]), bricks, version: 1 }] });
     const cache = new SurfaceCache(256 * 1024 * 1024);
-    cache.update([10, 3, 0], scene.tiles, scene.terrains, true);
+    cache.update([10, 3, 0], scene.tiles, true);
     // The realized file: its top-level nodes are its pieces; each mesh is named with its piece while the file is whole.
     const root = new THREE.Group();
     for (const [name, dx] of [['a', 0], ['b', 4]] as const) {
@@ -425,7 +396,7 @@ describe('surface cache: addressing per kind', () => {
   it('every texel\'s point lies on its own texel: a ray onto it resolves back to it, for every kind', () => {
     const scene = new SurfaceScene(sceneInput());
     const cache = new SurfaceCache(256 * 1024 * 1024);
-    cache.update([10, 3, 0], scene.tiles, scene.terrains, true);
+    cache.update([10, 3, 0], scene.tiles, true);
     const s = sceneView(packTraceScene(scene.traceSource()));
     const pts = new Float32Array(TEXEL_POINT_FLOATS);
     const addr = new Uint32Array(2);
@@ -477,48 +448,8 @@ describe('surface cache: addressing per kind', () => {
     // An architecture chart is its touching coplanar pieces' bounding rectangle: texels off the pieces (a room's
     // inside on its wall tops' plane) have no surface to land on, and some lie under another rectangle's piece.
     expect((wrong.get('arch') ?? 0) / tried.get('arch')!).toBeLessThan(0.25);
-    // Terrain: each ring patch's texel is where the rings hold that point, unless a finer ring holds it.
-    const rings = cache.ringsOf('land')!;
-    let checked = 0;
-    for (let k = 0; k < rings.rings; k += 1) {
-      for (const patch of rings.patches(k)) {
-        const field = terrainField();
-        for (let i = 0; i < patch.w * patch.h; i += 97) {
-          patchTexelPoints({ patch, texel: rings.texelMetres(k), field, terrain: 0 }, i, i + 1, pts, 0);
-          patchTexelAddresses({ patch, texel: rings.texelMetres(k), field, terrain: 0 }, i, i + 1, addr, 0);
-          if (pts[4] === 0) continue;
-          const got = back(pts);
-          expect(got).not.toBeNull();
-          const want = cache.ringTexelOf('land', pts[0]!, pts[2]!);
-          expect(got).toEqual(want);
-          if (want!.ring === k) {
-            expect(want!.x).toBe((((patch.ix + (i % patch.w)) % 512) + 512) % 512);
-            expect([addr[0]! & 7, addr[1]! & 0xffff, addr[1]! >>> 16]).toEqual([want!.ring, want!.x, want!.y]);
-            checked += 1;
-          }
-        }
-      }
-    }
-    expect(checked).toBeGreaterThan(20);
   });
 
-  it('terrain rings: a point is in the finest ring that holds it, and beyond the last it is not resident', () => {
-    const scene = new SurfaceScene(sceneInput());
-    const cache = new SurfaceCache(64 * 1024 * 1024);
-    cache.update([50, 0, -10], scene.tiles, scene.terrains, true);
-    const d = cache.diagnostics();
-    // 64 × 32 m of terrain: three rings reach across it from anywhere on it (ring 2 holds 95.6 m either side of the eye).
-    expect(d.rings['land']).toBe(3);
-    expect(d.ringBytes).toBe(3 * TERRAIN_RING_BYTES);
-    const near = cache.ringTexelOf('land', 51, -10)!;
-    expect(near.ring).toBe(0);
-    const far = cache.ringTexelOf('land', 50 + 40, -10)!;
-    expect(far.ring).toBe(1);
-    expect(cache.ringTexelOf('land', 50 + 200, -10)).toBeNull();
-    // Ten centimetres apart near the eye: neighbouring texels.
-    const next = cache.ringTexelOf('land', 51.1, -10)!;
-    expect((next.x - near.x + 512) % 512).toBe(1);
-  });
 });
 
 describe('surface cache: residency within the budget', () => {
@@ -534,22 +465,22 @@ describe('surface cache: residency within the budget', () => {
     expect(surfaceLevelFor(1e6)).toBe(5);
     const tiles = row(2000);
     const roomy = new SurfaceCache(256 * 1024 * 1024);
-    roomy.update([0, 0, 0], tiles, [], true);
+    roomy.update([0, 0, 0], tiles, true);
     expect(roomy.diagnostics().tiles.resident).toBe(2000);
     expect(roomy.levelOf('t0')).toBe(0);
     expect(roomy.levelOf('t1999')).toBe(surfaceLevelFor(1999 * 14));
     // The high tier's reach: each level reaches twice as far, so a tile 20 m out stays at 10 cm.
     expect(surfaceLevelFor(20, 24)).toBe(0);
     roomy.setDetail(1, 2);
-    roomy.update([0, 0, 0], tiles, [], true);
+    roomy.update([0, 0, 0], tiles, true);
     expect([roomy.levelOf('t1'), roomy.levelOf('t2')]).toEqual([0, 1]);
     expect(roomy.levelOf('t1999')).toBe(surfaceLevelFor(1999 * 14, 24));
     roomy.setDetail(1, 1);
-    roomy.update([0, 0, 0], tiles, [], true);
+    roomy.update([0, 0, 0], tiles, true);
     expect(roomy.levelOf('t1')).toBe(surfaceLevelFor(14));
     // Four pages: a 24 m chart at level 0 takes one, at level 5 a 16² block.
     const tight = new SurfaceCache(4 * SURFACE_PAGE_BYTES);
-    tight.update([0, 0, 0], tiles, [], true);
+    tight.update([0, 0, 0], tiles, true);
     const d = tight.diagnostics();
     expect(d.usedBytes).toBeLessThanOrEqual(d.budgetBytes);
     expect(d.tiles.beyond).toBeGreaterThan(0);
@@ -574,7 +505,7 @@ describe('surface cache: residency within the budget', () => {
     const cache = new SurfaceCache(budget);
     let ms = 0;
     for (let x = 0, n = 0; x <= 14000; x += 23, n += 1) {
-      cache.update([x, 0, 0], tiles, [], false);
+      cache.update([x, 0, 0], tiles, false);
       const d = cache.diagnostics();
       expect(d.usedBytes).toBeLessThanOrEqual(budget);
       expect(cache.levelOf(`t${Math.round(x / 14)}`)).toBe(0);
@@ -586,15 +517,15 @@ describe('surface cache: residency within the budget', () => {
     expect(d.peakUsedBytes).toBeLessThanOrEqual(budget);
     // A decision over 2,000 tiles takes a few milliseconds: printed, not asserted (a wall-clock bound reads the host's load).
     console.log(`surface cache: the longest decision over 2,000 tiles ${ms.toFixed(1)} ms`);
-    cache.update([14000.3, 0, 0], tiles, [], false);
+    cache.update([14000.3, 0, 0], tiles, false);
     cache.takeChanges();
-    cache.update([14000.3, 0, 0], tiles, [], false);
-    cache.update([14000.3, 0, 0], tiles, [], true);
+    cache.update([14000.3, 0, 0], tiles, false);
+    cache.update([14000.3, 0, 0], tiles, true);
     const ch = cache.takeChanges();
     expect(ch.allocated).toEqual([]);
     expect(ch.freed).toEqual([]);
     // Tiles that leave the scene (unloaded) are let go at once.
-    cache.update([14000.3, 0, 0], tiles.slice(0, 1000), [], true);
+    cache.update([14000.3, 0, 0], tiles.slice(0, 1000), true);
     expect(cache.levelOf('t1000')).toBeNull();
     expect(cache.levelOf('t999')).not.toBeNull();
     expect(cache.takeChanges().freed.length).toBeGreaterThan(0);
@@ -627,7 +558,6 @@ describe('surface cache on the page', () => {
     const world = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 5, 1, 5, 1];
     const host = new SurfaceCacheHost(
       {
-        terrains: () => [{ id: 'land', field: terrainField() }],
         architecture: () => [{ id: 'house', component: ROOM, origin: [0, 0.5, -16] }],
         models: () => [{ id: 'crate', assetId: 'crate', version: 3, piece: null, world }, { id: 'crate-2', assetId: 'crate', version: 3, piece: null, world: world.map((v, i) => (i === 12 ? 9 : v)) }],
         bricks: () => {
@@ -655,7 +585,6 @@ describe('surface cache on the page', () => {
     expect(d.tiles.offered).toBe(1 + 2);
     expect(d.tiles.resident).toBe(d.tiles.offered);
     expect(d.usedBytes).toBeLessThanOrEqual(d.budgetBytes);
-    expect(d.rings['land']).toBe(3);
     // One read per model file, however many objects place it.
     expect(reads).toBe(1);
     // A smaller budget holds less, never more than it.
@@ -668,7 +597,7 @@ describe('surface cache on the page', () => {
 
   it('static models\' slots are kept per piece of an object and used again once it leaves', () => {
     const alive = new Set(['a', 'b']);
-    const host = new SurfaceCacheHost({ terrains: () => [], architecture: () => [], models: () => [], bricks: () => null, modelAlive: (id) => alive.has(id) }, 64 * 1024 * 1024);
+    const host = new SurfaceCacheHost({ architecture: () => [], models: () => [], bricks: () => null, modelAlive: (id) => alive.has(id) }, 64 * 1024 * 1024);
     // Slots: one per piece for as long as its object is in the scene, then used again.
     const slots = host.modelSlots;
     const [a, a2, b] = [slots.slotOf('a', ''), slots.slotOf('a', 'lid'), slots.slotOf('b', '')];

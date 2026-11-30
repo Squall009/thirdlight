@@ -9,7 +9,7 @@
  *
  * The world: 512 × 512 m of stepped hills as plain triangle meshes (1,024
  * pieces of 16 × 16 m, four 8 m boxes of 1–5 m each, every face kept) and a
- * 4 × 4 terrain of 257² tiles at 1 m (16 heightfields), all at once (a streamed
+ * 4 × 4 ground of 257² heights at 1 m (16 heightfields), all at once (a streamed
  * world holds only its collision ring's share), made as the runtime makes it
  * (`physics3DConfigOf`). Measured: the port's creation, the first run's start
  * (the first build), a restart (median of 5), and the JS heap the port keeps
@@ -22,7 +22,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 import { createPhysicsPort3D } from '@thirdlight/physics-rapier';
-import { physics3DConfigOf, terrainColliderPieces } from '@thirdlight/runtime';
+import { physics3DConfigOf } from '@thirdlight/runtime';
 
 const ON = process.env['TL_PERF'] === '1';
 function record(line: string): void {
@@ -60,15 +60,16 @@ function hillColliders(): Any[] {
   return out;
 }
 
-/** The terrain's tiles as the runtime's terrain colliders add them. */
-function terrainColliders(): Any[] {
+/** Rolling ground as heightfields (the shape voxel ground collides as), 4 × 4 squares of 256 cells a metre apart. */
+function groundColliders(): Any[] {
   const out: Any[] = [];
   const s = 257;
   for (let tx = 0; tx < 4; tx++)
     for (let tz = 0; tz < 4; tz++) {
-      const heights = new Uint16Array(s * s);
-      for (let z = 0; z < s; z++) for (let x = 0; x < s; x++) heights[z * s + x] = Math.round(20000 + 8000 * Math.sin((tx * 256 + x) / 37) * Math.cos((tz * 256 + z) / 53));
-      terrainColliderPieces({ samples: s, heights, holes: null }, 1, [-64, 192]).forEach((p, i) => out.push({ entityId: `terrain-0001#${tx},${tz}#${i}`, shape: p.shape, position: { x: tx * 256 + p.x, y: 0, z: tz * 256 + p.z }, rotation: { x: 0, y: 0, z: 0, w: 1 } }));
+      // Heights column by column (the port's order), from -64 m over a 256 m range as the old 16-bit tiles were.
+      const heights = new Float32Array(s * s);
+      for (let x = 0, o = 0; x < s; x++) for (let z = 0; z < s; z++, o++) heights[o] = -64 + ((20000 + 8000 * Math.sin((tx * 256 + x) / 37) * Math.cos((tz * 256 + z) / 53)) / 65535) * 256;
+      out.push({ entityId: `ground-0001#${tx},${tz}`, shape: { type: 'heightfield', cellsX: s - 1, cellsZ: s - 1, cellX: 1, cellZ: 1, heights }, position: { x: tx * 256, y: 0, z: tz * 256 }, rotation: { x: 0, y: 0, z: 0, w: 1 } });
     }
   return out;
 }
@@ -76,7 +77,7 @@ function terrainColliders(): Any[] {
 describe.skipIf(!ON)('run start on a large 3D world', () => {
   it('measures the rebuild and what the port keeps for it', async () => {
     const base = heapMiB();
-    let statics: Any[] | null = [...hillColliders(), ...terrainColliders()];
+    let statics: Any[] | null = [...hillColliders(), ...groundColliders()];
     const triangles = statics.filter((s) => s.shape.type === 'mesh').reduce((n, s) => n + s.shape.indices.length / 3, 0);
     const withSpecs = heapMiB();
     let t0 = performance.now();
