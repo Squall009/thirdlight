@@ -34,8 +34,8 @@
  * twice.
  */
 import { deepFreeze, threadProfiler } from '@thirdlight/shared';
-import { frameBudgetMs, isStampedObject, levelFrameBudget, qualityLevelsOf, resolveVoxelWorld, voxelMaterialInfos, voxelPortalOf, type VoxelPortalComponent, type EntityV3, type QualityLevelConfig, type VoxelMaterialInfo, type VoxelWorldComponent } from '@thirdlight/project-model';
-import { PROP_SAMPLES_PER_AXIS, propClearances, VOXEL_SIZE_M, type PropShape } from '@thirdlight/voxel';
+import { flowFieldOf, frameBudgetMs, isStampedObject, levelFrameBudget, qualityLevelsOf, resolveVoxelWorld, voxelMaterialInfos, voxelPortalOf, type VoxelPortalComponent, type EntityV3, type QualityLevelConfig, type VoxelMaterialInfo, type VoxelWorldComponent } from '@thirdlight/project-model';
+import { PROP_SAMPLES_PER_AXIS, propClearances, VOXEL_SIZE_M, type FlowField, type PropShape } from '@thirdlight/voxel';
 import type { PhysicsPort3D } from './ports';
 import type { BehaviorVoxels, BehaviorVoxelWorld, VoxelChange, VoxelMismatch, VoxelPathAnswer, VoxelRayOptions, VoxelReachAnswer, VoxelRefused, VoxelRestoreResult, VoxelRings, VoxelSaveAnswer, VoxelSurfaceOptions, VoxelWaitAnswer, VoxelWalkOptions } from './voxel-api';
 import { noPathAnswer, noReachAnswer } from './voxel-paths';
@@ -146,6 +146,10 @@ export class RuntimeVoxels {
    */
   private readonly clears = new Map<string, { readonly components: Readonly<Record<string, unknown>>; box: readonly number[] | null }>();
   private clearsDirty = false;
+  /** The loaded splines that guide flow (a `flow` section, or a river), by object, and the worlds' field made of them. */
+  private readonly guides = new Map<string, unknown>();
+  private flowField: FlowField | null = null;
+  private flowDirty = false;
   private readonly growsCover: boolean;
   /** The model assets whose static objects are stamped into the worlds' prop overlay (VoxelWorldPorts.stampedModels). */
   private readonly stampedModels: ReadonlySet<string>;
@@ -251,6 +255,11 @@ export class RuntimeVoxels {
         this.clears.set(e.id, { components: e.components as unknown as Readonly<Record<string, unknown>>, box: null });
         this.clearsDirty = true;
       }
+      const sp = (e.components as { spline?: { flow?: unknown; voxels?: { kind?: string } } }).spline;
+      if (sp !== undefined && (sp.flow !== undefined || sp.voxels?.kind === 'river') && !this.guides.has(e.id)) {
+        this.guides.set(e.id, e);
+        this.flowDirty = true;
+      }
       const c = (e.components as { voxelWorld?: VoxelWorldComponent }).voxelWorld;
       if (c === undefined || this.worldOf.has(e.id)) continue;
       this.worldOf.set(e.id, c.world);
@@ -274,6 +283,9 @@ export class RuntimeVoxels {
       }, () => ++this.editSeq, this.materials);
       this.worlds.set(c.world, { host, objects: [e.id] });
       this.clearsDirty ||= this.clears.size > 0;
+      // Every world reads the loaded scenes' guides (made again at the step's start when one came or went).
+      if (this.flowField !== null) host.setFlow(this.flowField);
+      else this.flowDirty = true;
       host.stampProps([...this.props].filter(([, p]) => p.shape !== null).map(([id, p]) => [id, p.shape] as const), [...this.portals].filter(([, p]) => p.sent !== null).map(([id, p]) => [id, p.sent] as const));
     }
   }
@@ -290,6 +302,7 @@ export class RuntimeVoxels {
     const gone: (readonly [string, null])[] = [];
     for (const id of ids) if (this.props.delete(id)) gone.push([id, null]);
     for (const id of ids) if (this.clears.delete(id)) this.clearsDirty = true;
+    for (const id of ids) if (this.guides.delete(id)) this.flowDirty = true;
     for (const held of this.worlds.values()) held.host.stampProps(gone);
     const portalsGone: (readonly [string, null])[] = [];
     for (const id of ids) if (this.portals.delete(id)) portalsGone.push([id, null]);
@@ -367,6 +380,7 @@ export class RuntimeVoxels {
     this.stampProps();
     this.feedPortals();
     this.feedClears();
+    this.feedFlow();
     const camera = v.camera();
     for (const held of this.worlds.values()) {
       const at = camera ?? v.positionOf(held.objects[0]!) ?? [0, 0, 0];
@@ -427,6 +441,17 @@ export class RuntimeVoxels {
       if (held.host.lightChannel === null) this.clearsDirty = true;
       else held.host.stampProps([], [], list);
     }
+  }
+
+  /**
+   * The flow records every world reads: the loaded scenes' flow guides (their splines where they stand, as shipped)
+   * and the build's liquids' speed scales, given every world when a guide came or went or a world opened.
+   */
+  private feedFlow(): void {
+    if (!this.flowDirty) return;
+    this.flowDirty = false;
+    this.flowField = flowFieldOf([...this.guides.values()], this.ports?.materials ?? []);
+    for (const held of this.worlds.values()) held.host.setFlow(this.flowField);
   }
 
   /**

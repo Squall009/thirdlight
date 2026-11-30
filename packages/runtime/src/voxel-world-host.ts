@@ -108,6 +108,12 @@ import {
   type GridPlacement,
   type ChunkBox,
   type CoverClearBoxes,
+  fallPointsIn,
+  liquidFlowAt,
+  residentFlowCells,
+  type FallPoint,
+  type FlowField,
+  type LiquidFlowAnswer,
 } from '@thirdlight/voxel';
 import { frameSliceMs, residentBytes, threadProfiler } from '@thirdlight/shared';
 
@@ -391,6 +397,8 @@ export class VoxelWorldHost {
   private level: QualityLevelConfig | null;
   private conn: VoxelWorldConnection | null = null;
   private streamer: VoxelStreamer | null = null;
+  /** The flow records last given ({@link setFlow}), handed to the streamer once it is made. */
+  private flowField: FlowField | null = null;
   /** What the world registered with the memory report, released when it goes. */
   private readonly unregister: (() => void)[] = [];
   private ring: CollisionRing | null = null;
@@ -493,6 +501,7 @@ export class VoxelWorldHost {
     const s = this.settings;
     const streamer = worldStreamer(conn, s);
     this.streamer = streamer;
+    if (this.flowField !== null) streamer.flow.set(this.flowField);
     // The memory report reads the streamer's own count against its budget.
     this.unregister.push(residentBytes.register('voxelStream', () => streamer.held.total));
     const port = this.physics;
@@ -822,6 +831,28 @@ export class VoxelWorldHost {
     // The props ground cover keeps clear of (the whole list, when it changed): what makes the world's cover hears of it.
     if (clear !== undefined) this.conn?.coverClear?.(clear);
     this.props.stamp(changes, portals);
+  }
+
+  /**
+   * The world's flow records (its scenes' flow guides and its liquids' speed scales, `flowFieldOf`): what its
+   * liquid's vertices and its flow answers read. A change derives again the liquid it reaches.
+   */
+  setFlow(field: FlowField | null): void {
+    if (this.disposed) return;
+    this.flowField = field;
+    this.streamer?.flow.set(field);
+  }
+
+  /** The flow at a point (metres) of the world grid's liquid, as its liquid part carries it (null: no liquid there, or not resident). */
+  flowAt(x: number, y: number, z: number): LiquidFlowAnswer | null {
+    const s = this.streamer;
+    return s === null || ![x, y, z].every(Number.isFinite) ? null : liquidFlowAt(residentFlowCells(s), s.flow.field, x, y, z);
+  }
+
+  /** The fall points of the world grid's liquid in a box of cells (its resident cells; what mist and sound place from). */
+  fallsIn(box: CellBox): FallPoint[] {
+    const s = this.streamer;
+    return s === null ? [] : fallPointsIn(residentFlowCells(s), s.flow.field, box);
   }
 
   /** The world's prop lighting channel (null until the world is open): what the light tracer reads, with `coverageAt`. */

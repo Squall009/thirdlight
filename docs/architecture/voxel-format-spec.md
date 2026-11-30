@@ -2074,7 +2074,7 @@ culling, rays and the far field skip whole empty or solid subtrees without readi
 | Structure overrides | `TLVO` | 2 | a newer one refused | `OVERRIDE_UPGRADES`, append-only (v2 has none) |
 | Record value form | byte in `TLVR`, `TLVU`, `TLVS`, `TLVO` | 2 | any other refused | new fields take reserved bits (§2.2) |
 | Job message | `v` | 1 | refused | not needed (same build both ends) |
-| Derived data | `DERIVED_FORMAT_VERSION` + rules ref | 38 | refused | rebuilt, never upgraded |
+| Derived data | `DERIVED_FORMAT_VERSION` + rules ref | 39 | refused | rebuilt, never upgraded |
 | Prop stamp (P2; import cache only) | `TLPS`, u16 version | 1 | refused, made again from the model file | none needed: an import product keyed by its version, made again when another is asked |
 | Large-plant files (P6; `plants/`) | `plantsFormat` | 1 | refused: a tile's list made again by its next generation; the overrides refused by the plant commands (`plants_unreadable`) and read as none by the writer | none yet |
 | Far cache ([render spec §4](voxel-render-spec.md#4-far-field-data)) | `far.json` `format` | 4 (reads 1, 2, 3 and 4) | refused, built again | add-only steps: 2 adds the nodes' baked bricks (`bricks`, `B<level>/`; a format-1 cache reads as one without them, the backend builds it again); 3 adds the fine levels a world bakes (`fine`, `B0/`, `B1/`; a format-2 cache is current for a world baked to 2 m); 4 adds the nodes' liquid channel (`liquid`, `Q<level>/`, W7; a format-3 cache is current, its channel not built); rebuilt when its world's revision or its bricks' build differs |

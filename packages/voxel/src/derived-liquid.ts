@@ -55,10 +55,13 @@
  * - **shore** (u8, {@link LIQUID_SHORE_STEPS_PER_CELL} a cell): the distance
  *   in the vertex's layer from its corner to the nearest cell that is not
  *   liquid (0 on the waterline), capped at {@link LIQUID_SHORE_CAP}.
- * - **flow** (3 × i8, x, y and z, {@link LIQUID_FLOW_STEPS_PER_MS} a metre a
- *   second): every vertex 0 here. Still water is the true answer for every
- *   world without flow guides or a moving surface; the one flow function
- *   that fills it is apart from this layout, so these bytes are its place.
+ * - **flow** (3 × i8, x, y and z, eighths of a metre a second,
+ *   liquid-kind.ts): the flow function's (water/flow.ts) answer at the
+ *   vertex: a top's or a bottom's corner its surface flow (guides, then the
+ *   slope; a still surface 0), a side's the fall's (out over the lip, down
+ *   by its drop under the side's top). The world's flow guides reach the
+ *   unit with its place in the world ({@link UnitFlow}); without them a
+ *   surface's flow is its slope's alone.
  * Both caps are the reach: the part reads nothing past the derive's pad, so
  * every value is the same whichever chunks are resident.
  *
@@ -81,9 +84,12 @@
  * no face keeps its runs.
  */
 import type { Neighbourhood } from './assembly';
-import { closesMedium, joinMediumQuads, joinMediumRuns, MEDIUM_FACE, MEDIUM_FACE_NORMALS, MEDIUM_QUAD_BYTES, mediumQuad, MediumQuadWriter, mediumRunAt, MediumRunWriter, mergeLayerRects, type MediumQuads } from './derived-medium';
+import { joinMediumQuads, joinMediumRuns, MEDIUM_FACE, MEDIUM_FACE_NORMALS, MEDIUM_QUAD_BYTES, mediumQuad, MediumQuadWriter, mediumRunAt, MediumRunWriter, mergeLayerRects, type MediumQuads } from './derived-medium';
+import { LIQUID_CLOSED, LIQUID_GROUND, LIQUID_OPEN, liquidCellKind } from './liquid-kind';
 import { MATERIAL_ID_MAX, ROLE_MASK, ROLE_SHIFT, SHAPE_FULL, SHAPE_SHIFT } from './record';
-import { isFillRole, isLiquidRole } from './role-traits';
+import { isLiquidRole } from './role-traits';
+import { cornerFlow, fallFlow, type FlowCells, type FlowField } from './water/flow';
+
 
 /** Steps a cell along each axis in the liquid part's positions: a fill level is a whole step. */
 export const LIQUID_STEPS_PER_CELL = SHAPE_FULL;
@@ -106,9 +112,6 @@ export const LIQUID_SHORE_STEPS_PER_CELL = 16;
 /** The greatest shore distance a vertex says: no shore within the reach. */
 export const LIQUID_SHORE_CAP = LIQUID_REACH_CELLS * LIQUID_SHORE_STEPS_PER_CELL;
 
-/** Steps a metre a second of a vertex's flow. */
-export const LIQUID_FLOW_STEPS_PER_MS = 8;
-
 /** Bytes of one vertex's data: depth u16, shore u8, flow x, y, z i8. */
 export const LIQUID_VERTEX_BYTES = 6;
 
@@ -130,6 +133,12 @@ export interface LiquidPart extends MediumQuads {
   readonly runs: Uint8Array;
 }
 
+/** The flow records a unit's vertices read and the unit's corner in world cells (where its guides are measured from). */
+export interface UnitFlow {
+  readonly field: FlowField | null;
+  readonly origin: readonly [number, number, number];
+}
+
 /** One vertex's data: depth (steps), shore distance (sixteenths of a cell) and flow (eighths of a metre a second). */
 export interface LiquidVertex {
   depth: number;
@@ -138,21 +147,10 @@ export interface LiquidVertex {
 }
 
 /** A cell as the liquid part sees it: open, closed, ground under the surface, or liquid of its fill (1 … 15). */
-const OPEN = -1;
-const CLOSED = -2;
-const GROUND = -3;
-
-/** Fill (1 … 15) of a liquid value, {@link OPEN}, {@link CLOSED} or {@link GROUND} for anything else. */
-function kindOf(v: number, density: number): number {
-  if ((v & MATERIAL_ID_MAX) === 0) return OPEN;
-  const role = (v >>> ROLE_SHIFT) & ROLE_MASK;
-  if (isLiquidRole(role)) {
-    const h = (v >>> SHAPE_SHIFT) & SHAPE_FULL;
-    return h === 0 ? OPEN : h;
-  }
-  if (closesMedium(role, density)) return CLOSED;
-  return isFillRole(role) ? GROUND : OPEN;
-}
+const OPEN = LIQUID_OPEN;
+const CLOSED = LIQUID_CLOSED;
+const GROUND = LIQUID_GROUND;
+const kindOf = liquidCellKind;
 
 /** Whether any of a neighbourhood's own cells (not its pad) is liquid. */
 function holdsLiquid(n: Neighbourhood): boolean {
@@ -173,7 +171,7 @@ class VertexWriter {
   private view = new DataView(this.bytes.buffer);
   private count = 0;
 
-  add(depth: number, shore: number): void {
+  add(depth: number, shore: number, flow: readonly number[]): void {
     const at = this.count * LIQUID_VERTEX_BYTES;
     if (at + LIQUID_VERTEX_BYTES > this.bytes.length) {
       const grown = new Uint8Array(this.bytes.length * 2);
@@ -183,7 +181,9 @@ class VertexWriter {
     }
     this.view.setUint16(at, depth, true);
     this.bytes[at + 2] = shore;
-    // Flow stays 0 (still): see the header.
+    this.bytes[at + 3] = flow[0]! & 0xff;
+    this.bytes[at + 4] = flow[1]! & 0xff;
+    this.bytes[at + 5] = flow[2]! & 0xff;
     this.count++;
   }
 
@@ -218,6 +218,12 @@ class LiquidCells {
         if (k > 0) this.mats[dst + y] = v & MATERIAL_ID_MAX;
       }
     }
+  }
+
+  /** The cells as the flow reads them, in world cells (the unit's corner at `origin`). */
+  flowCells(origin: readonly [number, number, number]): FlowCells {
+    const [ox, oy, oz] = origin;
+    return { kind: (x, y, z) => this.kind(x - ox, y - oy, z - oz), material: (x, y, z) => this.mats[this.at(x - ox, y - oy, z - oz)]! };
   }
 
   /** Index of cell (x, y, z), unit cells from 0, the reach round them from −r. */
@@ -296,10 +302,19 @@ interface Flat {
   material: number;
   depth: [number, number, number, number];
   shore: [number, number, number, number];
+  flow: number[][];
+}
+
+/** What the flow of a unit's vertices reads: its cells in world cells and the field (null: no guides). */
+interface FlowOf {
+  readonly cells: FlowCells;
+  readonly field: FlowField | null;
+  readonly origin: readonly [number, number, number];
 }
 
 /** Tops (`up`) or bottoms of a unit's cells, layer by layer, merged where a cell's four corners agree. */
-function flats(c: LiquidCells, e: number, up: boolean, out: MediumQuadWriter, verts: VertexWriter): void {
+function flats(c: LiquidCells, e: number, up: boolean, out: MediumQuadWriter, verts: VertexWriter, fl: FlowOf): void {
+  const [ox, oy, oz] = fl.origin;
   const S = LIQUID_STEPS_PER_CELL;
   const face = up ? LIQUID_FACE.py : LIQUID_FACE.ny;
   const key = new Int32Array(e * e);
@@ -335,13 +350,17 @@ function flats(c: LiquidCells, e: number, up: boolean, out: MediumQuadWriter, ve
         continue;
       }
       const corners: ReadonlyArray<readonly [number, number]> = [[x, z], [x + 1, z], [x + 1, z + 1], [x, z + 1]];
-      const f: Flat = { height: h, material: c.mats[c.at(x, y, z)]!, depth: [0, 0, 0, 0], shore: [0, 0, 0, 0] };
+      const f: Flat = { height: h, material: c.mats[c.at(x, y, z)]!, depth: [0, 0, 0, 0], shore: [0, 0, 0, 0], flow: [] };
       corners.forEach(([cx, cz], q) => {
         f.depth[q] = cornerDepth(cx, cz);
         f.shore[q] = c.shore(cx, y, cz);
+        const o = [0, 0, 0];
+        cornerFlow(fl.cells, fl.field, cx + ox, y + oy, cz + oz, h + oy * S, f.material, o);
+        f.flow.push(o);
       });
-      const uniform = f.depth.every((d) => d === f.depth[0]) && f.shore.every((s) => s === f.shore[0]);
-      const name = uniform ? `${h},${f.material},${f.depth[0]},${f.shore[0]}` : null;
+      const fq = f.flow[0]!;
+      const uniform = f.depth.every((d) => d === f.depth[0]) && f.shore.every((s) => s === f.shore[0]) && f.flow.every((o) => o[0] === fq[0] && o[1] === fq[1] && o[2] === fq[2]);
+      const name = uniform ? `${h},${f.material},${f.depth[0]},${f.shore[0]},${fq.join(',')}` : null;
       let id = name === null ? undefined : ids.get(name);
       if (id === undefined) {
         id = cells.length;
@@ -353,7 +372,7 @@ function flats(c: LiquidCells, e: number, up: boolean, out: MediumQuadWriter, ve
     mergeLayerRects(e, e, key, used, (x0, z0, x1, z1, id) => {
       const f = cells[id]!;
       out.add(face, f.material, x0 * S, f.height, z0 * S, x1 * S, f.height, z1 * S);
-      for (let q = 0; q < 4; q++) verts.add(f.depth[q]!, f.shore[q]!);
+      for (let q = 0; q < 4; q++) verts.add(f.depth[q]!, f.shore[q]!, f.flow[q]!);
     });
   }
 }
@@ -367,8 +386,10 @@ const SIDES: ReadonlyArray<readonly [number, number, number]> = [
 ];
 
 /** Sides of a unit's cells: the steps toward a lower liquid and the faces where the liquid pours, a quad a cell face. */
-function sides(c: LiquidCells, e: number, out: MediumQuadWriter, verts: VertexWriter): void {
+function sides(c: LiquidCells, e: number, out: MediumQuadWriter, verts: VertexWriter, fl: FlowOf): void {
   const S = LIQUID_STEPS_PER_CELL;
+  const low = [0, 0, 0];
+  const high = [0, 0, 0];
   for (const [face, dx, dz] of SIDES) {
     for (let x = 0; x < e; x++) for (let z = 0; z < e; z++) for (let y = 0; y < e; y++) {
       const h = c.kind(x, y, z);
@@ -392,10 +413,12 @@ function sides(c: LiquidCells, e: number, out: MediumQuadWriter, verts: VertexWr
       const sb = c.shore(b[0], y, b[1]);
       const d0 = c.depth(x, y, z, y0);
       const d1 = c.depth(x, y, z, y1);
-      verts.add(d0, sa);
-      verts.add(d0, sb);
-      verts.add(d1, sb);
-      verts.add(d1, sa);
+      fallFlow(fl.field, dx, dz, y1 - y0, material, low);
+      fallFlow(fl.field, dx, dz, 0, material, high);
+      verts.add(d0, sa, low);
+      verts.add(d0, sb, low);
+      verts.add(d1, sb, high);
+      verts.add(d1, sa, high);
     }
   }
 }
@@ -431,16 +454,18 @@ function runsOf(c: LiquidCells, e: number): MediumRunWriter {
  * {@link LIQUID_REACH_CELLS} deep where they hold liquid), or null when
  * they hold none.
  */
-export function liquidOfNeighbourhood(n: Neighbourhood): LiquidPart | null {
+export function liquidOfNeighbourhood(n: Neighbourhood, flow: UnitFlow | null = null): LiquidPart | null {
   if (!holdsLiquid(n)) return null;
   if (n.pad < LIQUID_REACH_CELLS) throw new RangeError(`liquid part: a pad of ${n.pad} does not reach the ${LIQUID_REACH_CELLS} cells round it`);
   const e = n.edge;
   const c = new LiquidCells(n);
   const out = new MediumQuadWriter();
   const verts = new VertexWriter();
-  flats(c, e, true, out, verts);
-  flats(c, e, false, out, verts);
-  sides(c, e, out, verts);
+  const origin = flow?.origin ?? ([0, 0, 0] as const);
+  const fl: FlowOf = { cells: c.flowCells(origin), field: flow?.field ?? null, origin };
+  flats(c, e, true, out, verts, fl);
+  flats(c, e, false, out, verts, fl);
+  sides(c, e, out, verts, fl);
   const runs = runsOf(c, e);
   return { count: out.count, quads: out.quads(), vertices: verts.vertices(), runCount: runs.count, runs: runs.runs() };
 }

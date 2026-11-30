@@ -381,10 +381,10 @@ export {
   type PieceTable,
   type PieceTableKit,
 } from './piece-table';
-export { cropNeighbourhood, type ChunkPieces, deriveFromStore, deriveSectionCollisionsWithApron, deriveSectionFromStore, deriveSectionPartsWithApron, deriveSectionsWithApron, deriveWithApron, sectionIdOf, sectionLocalOrigin, type SectionResult } from './derive-assembly';
+export { cropNeighbourhood, type ChunkFlow, type ChunkPieces, deriveFromStore, deriveSectionCollisionsWithApron, deriveSectionFromStore, deriveSectionPartsWithApron, deriveSectionsWithApron, deriveWithApron, sectionIdOf, sectionLocalOrigin, type SectionResult } from './derive-assembly';
 export { GAS_DENSITY_FULL, GAS_REACH_CELLS, GAS_RUN_BYTES, GAS_STEPS_PER_CELL, gasBytes, gasOfNeighbourhood, gasQuad, gasRun, gasRunAt, joinGas, type GasPart, type GasRun } from './derived-gas';
 export { closesMedium, joinMediumQuads, MEDIUM_FACE, MEDIUM_FACE_NORMALS, MEDIUM_QUAD_BYTES, mediumQuad, MediumQuadWriter, mergeLayerRects, type MediumQuads } from './derived-medium';
-export { joinLiquid, LIQUID_DEPTH_CAP, LIQUID_FACE, LIQUID_FACE_NORMALS, LIQUID_FLOW_STEPS_PER_MS, LIQUID_QUAD_BYTES, LIQUID_REACH_CELLS, LIQUID_SHORE_CAP, LIQUID_SHORE_STEPS_PER_CELL, LIQUID_STEPS_PER_CELL, LIQUID_VERTEX_BYTES, liquidBuffers, liquidBytes, liquidEyeAt, liquidOfNeighbourhood, liquidQuad, liquidVertex, ownLiquid, type LiquidEye, type LiquidPart, type LiquidVertex } from './derived-liquid';
+export { joinLiquid, LIQUID_DEPTH_CAP, LIQUID_FACE, LIQUID_FACE_NORMALS, LIQUID_QUAD_BYTES, LIQUID_REACH_CELLS, LIQUID_SHORE_CAP, LIQUID_SHORE_STEPS_PER_CELL, LIQUID_STEPS_PER_CELL, LIQUID_VERTEX_BYTES, liquidBuffers, liquidBytes, liquidEyeAt, liquidOfNeighbourhood, liquidQuad, liquidVertex, ownLiquid, type LiquidEye, type LiquidPart, type LiquidVertex, type UnitFlow } from './derived-liquid';
 export { CONSTRUCTION_TILE_METRES, encodeShader, SHADER_BORDER_CELLS, SHADER_CONSTRUCTION_BIT, SHADER_READ_DEPTH_CELLS, TERRAIN_TILE_METRES, shaderBytes, shaderEntry, shaderEntryAt, shaderEntryWetness, shaderGridEntries, shaderGridSide, shaderOfNeighbourhood, shaderSolidEntry, type ShaderOut } from './derived-shader';
 export {
   applyFold,
@@ -533,6 +533,10 @@ export { captureOverrides, chunkRecordOf, regenerateAll, regenerateStructure, ty
 export { emptyWorldRecord, groundOf, rewriteInWorld, stillWritten, worldRecordCells, worldRecordChunks, writeRecordOf, type GroundReader, type LeftAlone, type WorldRecord, type WorldRewriteReport, type WorldWriter } from './structures/world-writer';
 export { SPLINE_VOXEL_KINDS, SPLINE_WRITER, SPLINE_WRITER_VERSION, type SplineBodyMeet, type SplineVoxelDefinition, type SplineVoxelKind } from './structures/spline-writer';
 export { CellQueue, CellSet } from './water/cell-set';
+export { cornerFlow, FALL_GRAVITY_MS2, FALL_LIP_MS, FALL_SEARCH_CELLS, fallFlow, fallPointsIn, fallSpeed, FLOW_GUIDE_DEPTH_M, FLOW_SLOPE_MS, FLOW_SURFACE_SEARCH_CELLS, flowCellsOf, flowFieldKey, flowFieldNear, flowGuide, flowGuideBox, flowScaleOf, flowSteps, liquidFlowAt, NO_FLOW_GUIDES, type FallPoint, type FlowCells, type FlowField, type FlowGuide, type LiquidFlowAnswer } from './water/flow';
+export { COURSE_BUCKET_M, COURSE_SEGMENT_FLOATS, courseIndex, courseNearest, courseSegments, type CourseIndex, type CourseNear, type CourseSegments } from './structures/course';
+export { LIQUID_CLOSED, LIQUID_FLOW_STEPS_PER_MS, LIQUID_GROUND, LIQUID_OPEN, liquidCellKind, liquidKindOfValue } from './liquid-kind';
+export { residentFlowCells, StreamFlow, type ResidentCells } from './stream-flow';
 export { FILL_BREACH, FILL_OUTSIDE, fillOpen, fillPasses, fillRole, fillShape, fillShapeAt, fillStartRow, fillTopRow, fillValue, isLiquidOf, levelFill, liquidValue, walkFill, withinReach, type FillWalk, type FillWorld, type LevelFillResult, type LevelFillSpec, type LevelFillStatus } from './water/level-fill';
 export { bodyCells, bodyStart, clearBody, fillLeaks, followBody, FOLLOW_CUT_MARGIN_CELLS, LEAK_GROUP_CELLS, regenerateBody, type BodyFollow, type BodyRegenerate, type CellWrites, type FillLeak, type FollowWholeWhy } from './water/body';
 export { writeCells, type CellsWritten } from './water/write-cells';

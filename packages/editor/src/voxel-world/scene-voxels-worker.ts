@@ -43,7 +43,7 @@
  * view runs no structure stamps, so a rule's distance to construction reads
  * the world grid's own cells only.
  */
-import { ChunkCoverStream, ChunkDrawBatcher, chunksPerRegionSide, type CoverClearBoxes, chunkDrawBatchTransfer, chunkKey, FarWalkNodes, streamerSurfaceSource, streamerWalkSource, VOXEL_SIZE_M, walkRay, walkWithGrids, worldPieceTable, worldStreamer, type ChunkCoord, type GridPlacement, type PieceKitSource, type VoxelStreamer, type WalkSource } from '@thirdlight/voxel';
+import { ChunkCoverStream, ChunkDrawBatcher, chunksPerRegionSide, type CoverClearBoxes, type FlowField, chunkDrawBatchTransfer, chunkKey, FarWalkNodes, streamerSurfaceSource, streamerWalkSource, VOXEL_SIZE_M, walkRay, walkWithGrids, worldPieceTable, worldStreamer, type ChunkCoord, type GridPlacement, type PieceKitSource, type VoxelStreamer, type WalkSource } from '@thirdlight/voxel';
 import { RangeWorld, type WorldChange } from './range-world';
 import { SceneOverlays, type OverlayWorld } from './scene-voxels-overlays';
 import { SceneRooms } from './scene-voxels-rooms';
@@ -86,6 +86,8 @@ const post = (m: SceneVoxelsOut, transfer: Transferable[] = []): void => scope.p
 const worlds = new Map<string, Streamed>();
 /** What grows on the project's voxel ground and the props it keeps clear of, as the page last told (every world's). */
 const growing: { table: unknown; clear: CoverClearBoxes | null } = { table: null, clear: null };
+/** The flow records every world's liquid reads (the open scenes' flow guides, the liquids' speed scales; null: none yet). */
+let flowNow: FlowField | null = null;
 /** The view's focus in cells (where it looks). */
 let focus: { x: number; y: number; z: number; m: readonly [number, number, number] } | null = null;
 /** The world map's camera in cells (null: no map). */
@@ -232,6 +234,7 @@ async function open(m: Extract<SceneVoxelsIn, { t: 'open' }>): Promise<void> {
   const streamer = worldStreamer({ grid: world.grid, source: world.source, pool: world.pool, pieces: worldPieceTable(kits.kits, kits.pieceSeed), far: world.far }, m);
   w.world = world;
   w.streamer = streamer;
+  if (flowNow !== null) streamer.flow.set(flowNow);
   // The far nodes drawn, kept for the walk before the batches hand their buffers to the page.
   const far = streamer.far === null ? null : new FarWalkNodes(world.grid.edge, true);
   if (far !== null) streamer.far!.on((e) => far.apply(e));
@@ -347,6 +350,13 @@ scope.onmessage = (e) => {
       for (const w of worlds.values()) {
         if (m.table !== undefined) w.cover?.setTable(growing.table);
         if (m.clear !== undefined) w.cover?.setClear(growing.clear);
+      }
+      break;
+    case 'flow':
+      flowNow = m.field;
+      for (const w of worlds.values()) {
+        if (w.streamer === null) continue;
+        if (w.streamer.flow.set(flowNow).group !== 0) kick(w);
       }
       break;
     case 'grids': {

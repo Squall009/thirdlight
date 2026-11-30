@@ -6,6 +6,9 @@
  */
 import {
   closesMedium,
+  cornerFlow,
+  fallFlow,
+  flowCellsOf,
   composeSeaCells,
   createDenseChunk,
   floodSeaMask,
@@ -138,7 +141,22 @@ interface Want {
   material: number;
   lo: number;
   hi: number;
-  verts: Array<[number, number]>;
+  /** Each vertex's depth, shore and flow (x, y, z). */
+  verts: number[][];
+}
+
+/** A corner's flow as the flow function reads the whole store (no guides): what a top's or a bottom's vertex carries. */
+function flowAt(cells: Cells, cx: number, y: number, cz: number, height: number, material: number): number[] {
+  const o = [0, 0, 0];
+  cornerFlow(flowCellsOf((x, yy, z) => valueOf(cells.store.voxelAt(x, yy, z, { material: 0, role: 0, shape: 0, wetness: 0 }))), null, cx, y, cz, height, material, o);
+  return o;
+}
+
+/** A side's flow: the fall's, `drop` steps under its top. */
+function fallAt(dx: number, dz: number, drop: number, material: number): number[] {
+  const o = [0, 0, 0];
+  fallFlow(null, dx, dz, drop, material, o);
+  return o;
 }
 
 /** Every face the cells of chunk (cx, cy, cz) show, by `face:x:y:z` (world cells). */
@@ -151,9 +169,9 @@ function reference(cells: Cells, cx: number, cy: number, cz: number): Map<string
     const material = cells.material(x, y, z);
     const corners = [[x, z], [x + 1, z], [x + 1, z + 1], [x, z + 1]] as const;
     const t = cells.top(x, y, z);
-    if (t !== null) out.set(`${LIQUID_FACE.py}:${x}:${y}:${z}`, { material, lo: t, hi: t, verts: corners.map(([a, b]) => [cells.cornerDepth(a, y, b, true), cells.shore(a, y, b)]) });
+    if (t !== null) out.set(`${LIQUID_FACE.py}:${x}:${y}:${z}`, { material, lo: t, hi: t, verts: corners.map(([a, b]) => [cells.cornerDepth(a, y, b, true), cells.shore(a, y, b), ...flowAt(cells, a, y, b, t, material)]) });
     const b = cells.bottom(x, y, z);
-    if (b !== null) out.set(`${LIQUID_FACE.ny}:${x}:${y}:${z}`, { material, lo: b, hi: b, verts: corners.map(([a, c]) => [cells.cornerDepth(a, y, c, false), cells.shore(a, y, c)]) });
+    if (b !== null) out.set(`${LIQUID_FACE.ny}:${x}:${y}:${z}`, { material, lo: b, hi: b, verts: corners.map(([a, c]) => [cells.cornerDepth(a, y, c, false), cells.shore(a, y, c), ...flowAt(cells, a, y, c, b, material)]) });
     for (const [face, dx, dz] of SIDES) {
       const nb = cells.kind(x + dx, y, z + dz);
       let lo = -1;
@@ -170,7 +188,9 @@ function reference(cells: Cells, cx: number, cy: number, cz: number): Map<string
       const sc = cells.shore(c[0]!, y, c[1]!);
       const d0 = cells.depth(x, y, z, y0);
       const d1 = cells.depth(x, y, z, y1);
-      out.set(`${face}:${x}:${y}:${z}`, { material, lo: y0, hi: y1, verts: [[d0, sa], [d0, sc], [d1, sc], [d1, sa]] });
+      const low = fallAt(dx, dz, y1 - y0, material);
+      const high = fallAt(dx, dz, 0, material);
+      out.set(`${face}:${x}:${y}:${z}`, { material, lo: y0, hi: y1, verts: [[d0, sa, ...low], [d0, sc, ...low], [d1, sc, ...high], [d1, sa, ...high]] });
     }
   }
   return out;
@@ -182,8 +202,7 @@ function drawn(l: LiquidPart | null | undefined, cx: number, cy: number, cz: num
   const [ox, oy, oz] = [cx * E, cy * E, cz * E];
   for (let k = 0; k < (l?.count ?? 0); k++) {
     const q = liquidQuad(l!, k);
-    const verts = q.vertices.map((v) => [v.depth, v.shore] as [number, number]);
-    for (const v of q.vertices) expect(v.flow).toEqual([0, 0, 0]);
+    const verts = q.vertices.map((v) => [v.depth, v.shore, ...v.flow]);
     const flat = q.face === LIQUID_FACE.py || q.face === LIQUID_FACE.ny;
     if (flat) {
       const cellsX = (q.max[0] - q.min[0]) / S;
@@ -232,8 +251,8 @@ function compareWorld(store: PaletteStore, name: string): { chunks: number; tops
         tally.sideKeys.push(k);
       }
       for (const [d, s] of w.verts) {
-        tally.depths.add(d);
-        tally.shores.add(s);
+        tally.depths.add(d!);
+        tally.shores.add(s!);
       }
     }
     tally.chunks++;

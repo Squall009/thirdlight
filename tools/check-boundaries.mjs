@@ -444,6 +444,7 @@ export const NODE_SIDE_ALLOWED = {
         'plane-lock', // the gizmo holds a body to the plane the game locks it to
         'shape-2d-3d', // a flat collider is drawn as the solid the game makes of it
         'voxel-world', // the Scene view streams a world with the settings the game resolves for it
+        'fluid-flow', // the Scene view's liquid flows by the guides and scales Play and an export read
         'voxel-materials', // the views bind kit pieces to voxel materials as the build ships them
         'dressing', // the Dressing card edits a dressing inside the bounds, classes and format the model checks
         'model-stamp', // the Scene view reads a model row as stamped by the one rule Play's build and worlds read

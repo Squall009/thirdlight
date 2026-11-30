@@ -74,6 +74,8 @@ import { ALL_DERIVED_PARTS, DEFAULT_SAVED_FIELDS, DERIVED_PART, MATERIAL_AIR, ty
 import { payloadTransfer } from './chunk-wire';
 import type { PieceTable } from './piece-table';
 import { StreamPieces } from './stream-pieces';
+import { StreamFlow } from './stream-flow';
+import type { FlowField } from './water/flow';
 import type { ReliefRing, ReliefRingSettings } from './relief-ring';
 import { StreamRelief, type ReliefEvent } from './stream-relief';
 import { quietReach as quietReachOf } from './stream-quiet';
@@ -185,6 +187,11 @@ export interface VoxelStreamerOptions {
    * (`pieces.set` changes it).
    */
   readonly pieces?: PieceTable | null;
+  /**
+   * The world's flow records (water/flow.ts: its flow guides, its liquids' speed scales) its liquid's vertices read.
+   * Absent: none, a surface flows by its slope alone (`flow.set` changes it).
+   */
+  readonly flow?: FlowField | null;
   /**
    * The relief ring, with `rules` (relief-ring.ts; absent or n 0: none):
    * level-0 sections round the focus also derive a relief mesh `n` lattice
@@ -431,6 +438,8 @@ export class VoxelStreamer {
   readonly relief: StreamRelief | null;
   /** The kit piece table the derives choose pieces from ({@link StreamPieces.set} changes it). */
   readonly pieces: StreamPieces;
+  /** The flow records the liquid's derives read ({@link StreamFlow.set} changes them). */
+  readonly flow: StreamFlow;
   /** The far field (null: none): its events go to the draws beside the stream's. */
   readonly far: FarField | null;
   /** Level 0 held back at speed (stream-detail.ts): `detail.held` now. */
@@ -533,6 +542,7 @@ export class VoxelStreamer {
               radius: this.radius,
               rules: opts.rules,
               pieceTable: () => this.pieces.table,
+              flowNear: (cx, cy, cz) => this.flow.near(cx, cy, cz),
               relief: (sx, sy, sz) => this.relief?.ring.optionsFor(sx, sy, sz) ?? null,
               counters: this.counters,
               rings: { apronMs: this.apronMs, apronBytes: this.apronBytes, deriveUs: this.deriveUs, joinUs: this.joinUs },
@@ -656,6 +666,17 @@ export class VoxelStreamer {
         },
       },
       opts.pieces ?? null,
+    );
+    this.flow = new StreamFlow(
+      {
+        grid: this.grid,
+        derives: this.derives,
+        deriveMs: () => deriveMsOf(this.opts),
+        *resident() {
+          for (const c of chunks.values()) if (c.phase === 'resident') yield { cx: c.cx, cy: c.cy, cz: c.cz, payload: () => merged.payload(c.cx, c.cy, c.cz) };
+        },
+      },
+      opts.flow ?? null,
     );
   }
 

@@ -69,7 +69,7 @@ export type { DerivePieces } from './derive-pieces';
 import { createEdgeMasks, type EdgeMasks } from './edge-cases';
 import { shaderBytes, shaderOfNeighbourhood, type ShaderOut } from './derived-shader';
 import { gasBytes, gasOfNeighbourhood, type GasPart } from './derived-gas';
-import { liquidBuffers, liquidBytes, liquidOfNeighbourhood, type LiquidPart } from './derived-liquid';
+import { liquidBuffers, liquidBytes, liquidOfNeighbourhood, type LiquidPart, type UnitFlow } from './derived-liquid';
 import { evaluateCases, evaluateEdges } from './kit-rules';
 import { appendSurface, roofSurface } from './roof-mesher';
 import { classifyRoofs } from './roof-words';
@@ -287,8 +287,12 @@ const REGIONS_SPAN = threadProfiler.span('open regions', 'voxelMesh');
  * the shore, flow); the liquid as runs up its columns (the eye's test); read
  * within the derive's own pad. Outside the canonical bytes, as before; every
  * other output is v37's.
+ *
+ * v39: the liquid part's vertices carry the flow (water/flow.ts: the
+ * world's flow guides, a surface's slope, a fall's lip and drop) where v38's
+ * said 0; the layout is v38's.
  */
-export const DERIVED_FORMAT_VERSION = 38;
+export const DERIVED_FORMAT_VERSION = 39;
 
 /** Chunk and brick occupancy flags. */
 export const OCCUPANCY = Object.freeze({ empty: 0, solid: 1, mixed: 2 });
@@ -866,7 +870,7 @@ export function collisionPartBytes(c: CollisionPart): number {
  * the same way from its own cells (`level` > 0): the rule set's thresholds
  * and the mesher read cells, whatever their size.
  */
-export function deriveChunk(n: Neighbourhood, rules: AssemblyRuleSet, scratch?: Uint8Array, times?: DeriveTimes, level = 0, pieces: DerivePieces = NO_PIECES, relief: ReliefOptions | null = null): DerivedData {
+export function deriveChunk(n: Neighbourhood, rules: AssemblyRuleSet, scratch?: Uint8Array, times?: DeriveTimes, level = 0, pieces: DerivePieces = NO_PIECES, relief: ReliefOptions | null = null, flow: UnitFlow | null = null): DerivedData {
   if (!Number.isInteger(level) || level < 0) throw new RangeError(`derive: level ${level}`);
   // The cells are read at this level: which roles are bodies (the rule sets, the forms, the light, the shader data).
   n.level = level;
@@ -877,7 +881,7 @@ export function deriveChunk(n: Neighbourhood, rules: AssemblyRuleSet, scratch?: 
   const t0 = performance.now();
   // Built from the voxels alone (no class or case), at level 0, where the near ring draws it.
   const tl = performance.now();
-  const liquid = level === 0 ? liquidOfNeighbourhood(n) : null;
+  const liquid = level === 0 ? liquidOfNeighbourhood(n, flow) : null;
   const tg = performance.now();
   if (liquid !== null && times !== undefined) times.liquidUs = (times.liquidUs ?? 0) + (tg - tl) * 1000;
   const gas = level === 0 ? gasOfNeighbourhood(n) : null;
