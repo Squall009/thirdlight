@@ -9,9 +9,9 @@ branch code. Nothing is merged or deployed in phase 46 (the merge is 48c). tools
 folder with main, so one gate at a time still holds.
 Main at the freeze: d4053cab. Phase 46 base on the branch: aeb8114a (phase 45 done, format spec v1 APPROVED by the owner 2026-11-02).
 46a DONE at ac283f22 (2026-11-03); 46b DONE at 6ffc2031 (2026-11-04). Last D-row used: D499; NEW BLOCK D500–D599 (continue at D500).
-CURRENT PHASE: 47c, the editor at world scale, MCP and the manual (docs/plan-phase-47c.md; the lead's prompt names
-your item; the "47c" section at the very end is your rules). The sections between are history: read only the ones the
-47c section names. NEVER start 48 or any later phase.
+CURRENT PHASE: 48, the old level systems retired, then the merge (docs/plan-phase-48.md; the lead's prompt names
+your item; the "48" section at the very end is your rules). The sections between are history: read only the ones the
+48 section names. NEVER start 48.8 (the merge) or any later phase.
 TESTS AND GATES (from 47T on; AGENTS.md "Tests and the gate" is the rule, and it replaces every older gate, e2e and rerun
 line of this brief): unit tests prove behaviour (commands over HTTP in Node count); the boot check
 (tests/e2e/boot.e2e.ts, five tests) is the only browser test, and no other is written; looks are judged from pictures
@@ -557,3 +557,58 @@ the feature broken; pictures by path with your read; D-rows opened or closed; an
 none); "default chosen" decisions; unverified; left out and why; lines for "noted for after the merge".
 DONE = unit tests at the boundary changed, the item's check green (or the pair's, at its second item), §6's row and §9's
 results written (§5 untouched), pushed, nothing left running.
+
+48 (owner, approved 2026-11-30 as written; start commit d4413ed4). CURRENT PHASE = 48: docs/plan-phase-48.md §5 is the
+item table (the CONTRACT: never edit it; status in §6's row, at most 400 characters; results in §9 under "### 48.<n>";
+decisions in §8 as "default chosen, owner to confirm"). D-rows continue at D872 (block to D899; grep both audit files
+first). The survey behind §1 is ~/.cache/thirdlight-phase48/survey.md (file lists, line numbers: read it).
+READ: AGENTS.md in full; docs/plan-phase-48.md in full; the survey; docs/architecture/voxel-engine.md;
+docs/decisions/owner-decisions.md; in this brief the "Host rules" list, the "47a" section's SCOPE FENCE and HOW YOU WORK,
+and the "47c" section (its rules hold where this section does not replace them); then only what the lead's prompt names.
+OWNER'S RULES FOR 48 (do not cross, do not re-litigate):
+- SCOPE IS FIXED: your item's row and nothing more. NO converters, no migration helper, no bake of block layers to
+  models. Anything that comes up is one line for docs/roadmap.md's "noted for after the merge" (report it; do not build
+  it); nothing from that list is pulled in. LIGHTING IS NOT CHANGED (the light volume, its walk, the lit look; phase
+  42's stack loses only the scene kinds of blocks, terrain and architecture, 48.4). Voxel splines keep today's writer.
+- FORMATS: only H1 exactly as §4 words it. The project schema stays 8; nothing a project holds is rewritten on disk.
+  Anything stored or changed beyond H1 (a field, a file, a manifest key, a schema step, a command field) is an OWNER
+  STOP: do not build it, report what you need and why, finish the rest.
+- NEVER DELETE A TEST: a removed system's tests are archived with `git mv` into archive/tests-retired-48/ (keep their
+  paths below it), only in the groups the plan names for your item; list each in §9 under your item. A test that only
+  builds a retired system as JSON is rewritten on a voxel or plain fixture where it proves something that stays, else
+  archived with it (named). Any other red is fixed, or archived with its reason. Never `git rm` a test or a doc.
+- NEVER touch the owner's data or a game repo: not ~/thirdlight, not the main checkout ~/projects/thirdlight, not
+  thirdlight.service, not ~/projects/{sprout,skyforge-tactics,temporal,thirdlight-demo,…}. Fixtures are made by the
+  engine's own commands in this worktree.
+- 48.1's fixture test (tests/fixtures/retired-systems/ and its unit file) is the proof a project survives: from 48.1 on,
+  run it before every commit of a removal and before you report; a removal that breaks it is not done.
+- From 48.0 on every retiring file is imported only by retiring files: 48.0 leaves the importer-check script and the
+  list in §9; 48.2–48.4 run it and delete only files on their list (deleting source is fine; tests are archived).
+- TESTS AND GATE: unit tests at the boundary changed (real files, commands over HTTP in Node); no new browser test (the
+  boot check stays five), no pixel or timing bound. The checks (§7): ONE each for 48.0, 48.1, 48.2, 48.3, 48.4; ONE at
+  the end of 48.6 for 48.5+48.6 (48.5 runs none). Before the check, by hand: the generators (`node
+  tools/gen-reference.mjs`, `node tools/gen-behavior-api.mjs`, `node tools/gen-behavior-graph-api.mjs`; commit what they
+  change), `npm run build`, `npm run lint`, `node tools/check-docs.mjs`; THEN `timeout 560 tools/gate.sh check` once. Red:
+  fix the cause or archive the test (`git mv`) with its reason, then `tools/gate.sh check --failed` once. Never rerun to
+  see. Never `tools/gate.sh phase` or a full picture set (the lead's).
+- TIMEOUTS: EVERY command, build and lint included, is `timeout 540 …` with the tool's timeout set to 600000. Never
+  `run_in_background`.
+- PICTURES: 48.5 adds E14 (a new project from the 3D starter, in the editor), 48.6 adds E15 (48.1's fixture open, the
+  Problems panel with the retired-systems lines), each with the yard screens, to tools/voxel-bench/picture-list.ts and
+  docs/pictures.md; taken with only the pictures of its run (`node tools/voxel-bench/run.mjs pictures --only <ids> --out
+  <work folder>`, capped scope); OPENED with the Read tool and described honestly in §9 (Sees / Wrong / Sure).
+- SIZES: no file over 2,000 lines, function 400, class 80 members; ratchet entries only shrink and go with their code.
+  Constants defined once (check-redefinitions): a moved name is moved, never copied.
+- You run in the FOREGROUND of the lead's turn: no detached helper, no timer, no sub-agent of your own; every command one
+  blocking call under 10 minutes. export TMPDIR=~/.cache/tmp/<item>; never /tmp. Keep the shared host's load low. Leave
+  nothing running.
+- Work folder ~/.cache/thirdlight-phase48/work/<item>/progress.txt (a dated line a step). Commit and push each green
+  slice at once (your files, by path). Trailer: Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>.
+- Docs with the code: voxel-engine.md where it changes, the manual and reference pages your row names, §6's row and
+  §9's results, STATUS's 48 row (at most 400 characters). `node tools/check-docs.mjs` alone, never piped or chained.
+REPORT to the lead (at most 25 lines): commits; each gate call with its seconds and result; the fixture test's result;
+tests archived (count, list in §9) and rewritten; what each new test does with the feature broken; pictures by path with
+your read; D-rows opened or closed; anything stored beyond H1 (should be none); "default chosen" decisions;
+unverified; left out and why; lines for "noted for after the merge".
+DONE = unit tests at the boundary changed, the item's check green (or the pair's, at 48.6), the fixture test green
+(from 48.1), §6's row and §9's results written (§5 untouched), pushed, nothing left running.
