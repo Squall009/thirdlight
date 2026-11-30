@@ -19,7 +19,11 @@
  * region files the same way, with where it stands (the row's `grids`);
  * never resampled into the world grid. A structure's definition and its
  * overrides are authoring data: the scenes ship without the `voxelStructure`
- * component and the overrides files are never read.
+ * component and the overrides files are never read; a fog body's definition
+ * likewise. What a game's fluids read ships: a water body's record whole
+ * (level, seed, reach, material, source) and a spline's flow guide and the
+ * kind and liquid of its `voxels` section (its bed, shoulders and clearance
+ * are authoring data).
  *
  * The files are found here, not read: the output copies them one at a
  * time and checks each against the digest the backend gave, so a world
@@ -83,10 +87,13 @@ export function referencedVoxelWorlds(scenes: readonly unknown[]): string[] {
   return [...names].sort();
 }
 
-/** Components that are authoring definitions of voxels (a building, a water body, a fog body): an export ships their voxels, never them. */
-const VOXEL_DEFINITIONS: readonly string[] = ['voxelStructure', 'waterBody', 'fogBody'];
+/** Components that are only authoring definitions of voxels (a building, a fog body): an export ships their voxels, never them. */
+const VOXEL_DEFINITIONS: readonly string[] = ['voxelStructure', 'fogBody'];
 
-/** A scene as an export ships it: its structure, water body and fog body objects without their definitions, its splines without their `voxels` sections (authoring data; the voxels ship). */
+/** What a shipped spline keeps of its `voxels` section: the kind (a river is one) and its material (a river's liquid; the section requires one). */
+const SHIPPED_SPLINE_VOXELS: readonly string[] = ['kind', 'material'];
+
+/** A scene as an export ships it: its structure and fog body objects without their definitions, its splines' `voxels` sections down to their kind and material (the voxels ship). */
 export function withoutStructureDefinitions<T>(scene: T): T {
   const entities = (scene as { entities?: unknown } | null)?.entities;
   const comps = (e: unknown): Record<string, unknown> | undefined => (e as { components?: Record<string, unknown> } | null)?.components;
@@ -98,7 +105,11 @@ export function withoutStructureDefinitions<T>(scene: T): T {
     entities: entities.map((e) => {
       if (!holds(e)) return e;
       const c = Object.fromEntries(Object.entries(comps(e)!).filter(([k]) => !VOXEL_DEFINITIONS.includes(k)));
-      if (splineVoxels(e)) c['spline'] = Object.fromEntries(Object.entries(c['spline'] as Record<string, unknown>).filter(([k]) => k !== 'voxels'));
+      if (splineVoxels(e)) {
+        const spline = c['spline'] as Record<string, unknown>;
+        const voxels = Object.fromEntries(Object.entries(spline['voxels'] as Record<string, unknown>).filter(([k]) => SHIPPED_SPLINE_VOXELS.includes(k)));
+        c['spline'] = { ...spline, voxels };
+      }
       return { ...(e as object), components: c };
     }),
   } as T;

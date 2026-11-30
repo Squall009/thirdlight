@@ -107,16 +107,39 @@ function count(store: PaletteStore, box: Box, pick: (v: number) => boolean): num
 }
 
 describe('command version 3: what it reads', () => {
-  it('reads version 2 as it was, and version 3 (the build writes 4: the copy kind, edit-copy.test.ts)', () => {
-    expect(VOXEL_EDIT_VERSION).toBe(4);
+  it('reads version 2 as it was, and versions 3 and 4 (the build writes 5: the water table preview, below)', () => {
+    expect(VOXEL_EDIT_VERSION).toBe(5);
     const v2 = { v: 2, grid: 0, kind: 'brush', shape: 'sphere', size: [2, 9, 9], points: [1, 2, 3], mode: 'add', voxel: { material: 3, role: 1, wetness: 0 }, smooth: true };
     expect(canonicalEditCommand(v2)).toEqual({ ...v2, size: [2, 2, 2] });
     expect(canonicalEditCommand({ v: 2, grid: 0, kind: 'dig', cells: [3, 0, 0, 1, 0, 0] })).toEqual({ v: 2, grid: 0, kind: 'dig', cells: [1, 0, 0, 3, 0, 0] });
     // The same stroke sent as version 3 is the same stroke, and stays version 3.
     expect(canonicalEditCommand({ ...v2, v: 3 })).toEqual({ ...v2, v: 3, size: [2, 2, 2] });
     expect(canonicalEditCommand({ ...v2, v: 4 })).toEqual({ ...v2, v: 4, size: [2, 2, 2] });
-    expect(() => canonicalEditCommand({ ...v2, v: 5 })).toThrow(EditCommandError);
+    expect(canonicalEditCommand({ ...v2, v: 5 })).toEqual({ ...v2, v: 5, size: [2, 2, 2] });
+    expect(() => canonicalEditCommand({ ...v2, v: 6 })).toThrow(EditCommandError);
     expect(() => canonicalEditCommand({ ...v2, v: 1 })).toThrow(EditCommandError);
+  });
+
+  it("is version 5: a stroke that opens ground carries the water table's preview (true kept, false left out), refused before 5 and on a set or a flood", () => {
+    const dig = { grid: 0, kind: 'fill', min: [0, 0, 0], max: [1, 1, 1], mode: 'dig' };
+    expect(canonicalEditCommand({ ...dig, v: 5, waterTable: true })).toEqual({ ...dig, v: 5, waterTable: true });
+    expect(canonicalEditCommand({ ...dig, v: 5, waterTable: false })).toEqual({ ...dig, v: 5 });
+    for (const c of [
+      { v: 5, grid: 0, kind: 'brush', shape: 'sphere', size: [2, 2, 2], points: [0, 0, 0], mode: 'dig', smooth: true },
+      { v: 5, grid: 0, kind: 'dig', cells: [1, 2, 3] },
+      { v: 5, grid: 0, kind: 'copy', min: [0, 0, 0], max: [1, 1, 1], to: [5, 0, 0], move: true },
+      { v: 5, grid: 0, kind: 'stamp', stamp: { id: 's', hash: 'a'.repeat(64) }, origin: [0, 0, 0], yaw: [1, 0], scale: 1, mode: 'dig', smooth: false },
+    ]) {
+      const got = canonicalEditCommand({ ...c, waterTable: true });
+      expect(got.waterTable, JSON.stringify(c)).toBe(true);
+      // The same stroke without the preview is the stroke it was, field for field.
+      const { waterTable: _w, ...rest } = got;
+      expect(rest).toEqual(canonicalEditCommand(c));
+    }
+    expect(() => canonicalEditCommand({ ...dig, v: 4, waterTable: true })).toThrow(/waterTable/);
+    expect(() => canonicalEditCommand({ ...dig, v: 5, waterTable: 1 })).toThrow(/waterTable/);
+    expect(() => canonicalEditCommand({ v: 5, grid: 0, kind: 'set', cells: [0, 0, 0], voxel: { material: 1, role: 1, shape: 15, wetness: 0 }, waterTable: true })).toThrow(/waterTable/);
+    expect(() => canonicalEditCommand({ v: 5, grid: 0, kind: 'flood', seed: [0, 0, 0], level: 2, value: { material: 5, role: 2 }, reach: 4, waterTable: true })).toThrow(/waterTable/);
   });
 
   it('refuses in version 2 everything version 3 added', () => {

@@ -25,6 +25,7 @@ import { animatorAssetIds, type AnimatorController } from './animator';
 import { graphAssetRefs, type GraphDocument } from './graph';
 import { MATERIAL_FUNCTION_GRAPH_KIND } from './material-graph-kinds';
 import { environmentTextureRefs, materialFunctionsForRuntime, materialTextureRefs, resolveMaterialInstances, type MaterialDef, type SceneEnvironment } from './materials';
+import { voxelSoundRefs } from './voxel-materials';
 import { effectAssetRefs, type EffectDef } from './effects';
 import type { ModelErrorV2, ModelResultV2 } from './errors';
 import type { CapturedAsset, CapturedContent, ContentCatalog, ImportRecipe, PropertyValue } from './types-v2';
@@ -144,6 +145,8 @@ export function collectAssetRefsV3(
   // Every texture a project material uses travels with the game.
   // A graph material's texture fields and parameters too, and those of the functions it calls.
   for (const m of materialDefs) for (const id of materialTextureRefs(m)) setRef(id);
+  // A fluid's ambient sounds travel with it.
+  for (const m of materialDefs) for (const id of voxelSoundRefs(m.voxel)) setRef(id);
   for (const g of materialFunctionsForRuntime(materialDefs, (content as { graphs?: GraphDocument[] }).graphs ?? [])) {
     for (const r of graphAssetRefs(MATERIAL_FUNCTION_GRAPH_KIND, g.graph)) if (r.asset === 'texture') setRef(r.id);
   }

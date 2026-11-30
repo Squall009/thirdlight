@@ -63,6 +63,7 @@ export const COMPILER_NODES: Readonly<Record<string, NodeSpec>> = {
   wind: { inputs: [], outputs: [P('direction', 'vec3'), P('strength', 'float'), P('turbulence', 'float')] },
   sceneWetness: { inputs: [], outputs: [P('wetness', 'float')] },
   sceneDepth: { inputs: [], outputs: [P('depth', 'float'), P('behind', 'float')] },
+  fluid: { inputs: [], outputs: [P('flowDirection', 'vec2'), P('flowSpeed', 'float'), P('depth', 'float'), P('shoreDistance', 'float'), P('foam', 'float'), P('rippleHeight', 'float'), P('rippleNormal', 'vec3'), P('waveHeight', 'float'), P('waveNormal', 'vec3'), P('below', 'float')] },
   mainLight: { inputs: [], outputs: [P('direction', 'vec3'), P('color', 'vec3'), P('ndotl', 'float')] },
   lightShadow: { inputs: [], outputs: [P('shadow', 'float')] },
   diffuseLight: { inputs: [], outputs: [P('total', 'vec3'), P('luminance', 'float'), P('direct', 'vec3')] },

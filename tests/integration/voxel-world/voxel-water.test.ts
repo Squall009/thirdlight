@@ -10,7 +10,7 @@
  * body and flags the leak (nothing written past the bound, the world's
  * route reporting where), and closing it fills it again and clears the
  * flag; a deleted body takes its water with it (undo brings it back); and
- * an export ships the liquid voxels without the record; and the objects the
+ * an export ships the liquid voxels and the record; and the objects the
  * editor's world mode makes (a water body at a click, a road started by a
  * drag) are taken as the tool sends them.
  */
@@ -281,16 +281,16 @@ describe('water bodies through the commands', () => {
     expect(folderState()).toEqual(before);
   });
 
-  it('exports the liquid voxels, never the record', async () => {
+  it('exports the liquid voxels and the record, in the scene file the scene ships in', async () => {
     const r = await fetch(`${base()}/api/v1/admin/projects/${PROJECT}/export`, { method: 'POST', headers: { authorization: `Bearer ${ADMIN}`, 'content-type': 'application/json' }, body: '{}' });
     const json = (await r.json()) as { outputDir?: string };
     expect(r.status, JSON.stringify(json)).toBe(200);
     const out = join(exportRoot, String(json.outputDir));
     const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : [join(dir, e.name)]));
     const all = files(out);
-    // The catalog and the content files (the engine's own code names the component, as it names every one).
-    const data = [join(out, 'manifest.json'), ...files(join(out, 'content'))];
-    expect(data.filter((f) => readFileSync(f).includes('"waterBody"')).map((f) => relative(out, f)), 'no water body record in the export').toEqual([]);
+    // The scene ships in scene.json with its body's record whole, so a game's settle and sounds know the lake.
+    const scene = JSON.parse(readFileSync(join(out, 'scene.json'), 'utf8')) as { entities: Array<{ components: Record<string, unknown> }> };
+    expect(scene.entities.flatMap((e) => (e.components['waterBody'] !== undefined ? [e.components['waterBody']] : [])).map((b) => (b as { world: string }).world)).toContain(WORLD);
     // Every region file of the world (holding the lake) ships byte for byte.
     const m = readVoxelWorldManifest(worldDir);
     const shipped = new Set(all.map((f) => f.split('/').pop()));

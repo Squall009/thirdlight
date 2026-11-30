@@ -71,6 +71,7 @@ import {
   type CellBox,
   type ChunkCoord,
   type ChunkUndo,
+  SEA_MASK_FILE,
 } from '@thirdlight/voxel';
 import { isVoxelWorldOp, type VoxelWorldOp } from '@thirdlight/commands/mutation-ops';
 import type { StructureOverrides } from '@thirdlight/voxel';
@@ -600,7 +601,8 @@ export class VoxelWorlds {
       const farFiles = farCacheFiles(w.farDir)
         .slice(1)
         .filter((f) => {
-          const level = Number(/^[LB](\d+)\//.exec(f)?.[1] ?? NaN);
+          if (f === SEA_MASK_FILE) return true;
+          const level = Number(/^[LBQ](\d+)\//.exec(f)?.[1] ?? NaN);
           return level >= far.minLevel || fineFolders.has(f.slice(0, f.indexOf('/') + 1));
         })
         .map((f) => {

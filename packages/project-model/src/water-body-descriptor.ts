@@ -8,7 +8,7 @@
  * Pure data.
  */
 import { MATERIAL_ID_MAX } from '@thirdlight/voxel';
-import { ID, int, num, obj, str } from './descriptor-builders';
+import { bool, ID, int, num, obj, str } from './descriptor-builders';
 import type { ComponentDescriptor } from './descriptor-types';
 import { WATER_BODY_REACH_DEFAULT_M } from './water-body';
 
@@ -22,6 +22,7 @@ export const waterBody: ComponentDescriptor = {
     num('level', 'Level', 'The water surface’s height in the scene (metres); the cells under it fill, the top ones partly.', { unit: 'm', step: 0.5, required: true, handle: 'height' }),
     int('material', 'Liquid', `The liquid's voxel material (its id, 1-${MATERIAL_ID_MAX}).`, { min: 1, max: MATERIAL_ID_MAX, required: true }),
     num('reach', 'Reach', 'How far from the seed the water may spread (metres, across the ground). Water that would pass it is a leak: flagged, nothing written.', { unit: 'm', min: 0, minExclusive: true, step: 1, default: WATER_BODY_REACH_DEFAULT_M }),
+    bool('source', 'Source', 'Whether it refills to its level when the game drains it (a spring, a lake fed from outside); off, it is finite: breached while playing, it drains into what it reaches and stays lower.', { default: false }),
   ]),
   add: { kind: 'tool', tool: 'Add component → Water body in the Inspector (the scene’s voxel world, the object’s height as the level, the project’s first liquid material), or createEntity / setComponent with the whole value' },
   handles: [{ kind: 'height', label: 'Level', bind: { height: 'level' }, space: 'local', scene: true }],
@@ -29,6 +30,6 @@ export const waterBody: ComponentDescriptor = {
   prefab: false,
   rules: [
     'A root object in the scene holding its world’s voxelWorld object; its position is the seed, a point inside the basin.',
-    'The backend writes its liquid voxels when it is made, changed, moved or deleted, and again after a ground edit or a structure written inside its reach (ground, then buildings, then water); exports ship the voxels, never the definition.',
+    'The backend writes its liquid voxels when it is made, changed, moved or deleted, and again after a ground edit or a structure written inside its reach (ground, then buildings, then water); exports ship the voxels and the definition (a game\'s settle reads it), never regenerating it.',
   ],
 };

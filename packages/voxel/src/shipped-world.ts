@@ -21,6 +21,7 @@ import { parseRegionFileName, VOXEL_GRID_ID_MAX, VOXEL_WORLD_NAME_RE, WORLD_GRID
 import { RegionChunkSource } from './region-source';
 import { FAR_BAKED_LEVELS, regionFarSource, type FarNodeSource } from './far-field';
 import { FAR_MAX_LEVEL } from './far-tree';
+import { SEA_MASK_FILE } from './far-liquid';
 import { hexToBytes } from '@thirdlight/shared';
 
 /** One shipped region file: its name in the world grid's folder, and the digest and length of its bytes. */
@@ -141,14 +142,25 @@ function sortedFiles(files: readonly ShippedVoxelFile[]): ShippedVoxelFile[] {
   return [...files].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)).map((f) => ({ name: f.name, digest: f.digest, byteLength: f.byteLength }));
 }
 
-/** A shipped far cache file's name: a kept level's folder (`L`: its nodes, `B`: their baked bricks) and a stacked region file name. */
-const FAR_FILE_RE = /^([LB])(\d{1,2})\/([^/]+)$/;
+/**
+ * A shipped far cache file's name: a kept level's folder (`L`: its nodes, `B`: their baked bricks, `Q`: their liquid
+ * channel, far-liquid.ts) and a stacked region file name.
+ */
+const FAR_FILE_RE = /^([LBQ])(\d{1,2})\/([^/]+)$/;
 
-/** A shipped far cache file's level, region file name and whether it holds the level's baked bricks (null: not one). */
-export function shippedFarFile(name: string): { level: number; region: string; bricks: boolean } | null {
+/**
+ * A shipped far cache file's level, region file name and whether it holds the level's baked bricks or its liquid
+ * channel (null: not one).
+ */
+export function shippedFarFile(name: string): { level: number; region: string; bricks: boolean; liquid: boolean } | null {
   const m = FAR_FILE_RE.exec(name);
   if (m === null || Number(m[2]) > FAR_MAX_LEVEL || parseRegionFileName('stacked', m[3]!) === null) return null;
-  return { level: Number(m[2]), region: m[3]!, bricks: m[1] === 'B' };
+  return { level: Number(m[2]), region: m[3]!, bricks: m[1] === 'B', liquid: m[1] === 'Q' };
+}
+
+/** The shipped file of a world's sea mask (far-liquid.ts; null: none ships, the world has no sea or its mask is not built). */
+export function shippedSeaMask(w: ShippedVoxelWorld): ShippedVoxelFile | null {
+  return w.far?.files.find((f) => f.name === SEA_MASK_FILE) ?? null;
 }
 
 /**
@@ -183,10 +195,11 @@ export function shippedVoxelWorldsProblem(v: unknown): string | null {
       if (typeof lo !== 'number' || typeof hi !== 'number' || !Number.isInteger(lo) || !Number.isInteger(hi) || lo < 1 || hi < lo || hi > FAR_MAX_LEVEL) return `voxelWorlds[${i}].far levels are whole numbers 1 ≤ minLevel ≤ maxLevel ≤ ${FAR_MAX_LEVEL}`;
       if (bake !== undefined && (typeof bake !== 'number' || !Number.isInteger(bake) || bake < 0 || bake >= lo)) return `voxelWorlds[${i}].far.bakeLevel is a whole number 0 ≤ bakeLevel < minLevel`;
       const levelOk = (name: string): boolean => {
+        if (name === SEA_MASK_FILE) return true;
         const at = shippedFarFile(name);
         return at !== null && at.level <= hi && (at.level >= lo || (at.bricks && typeof bake === 'number' && at.level >= bake));
       };
-      const p = filesProblem(`voxelWorlds[${i}].far.files`, f.files, levelOk, 'L<level>/ or B<level>/<stacked region file name> of a kept level, or B<level>/ of a baked fine level');
+      const p = filesProblem(`voxelWorlds[${i}].far.files`, f.files, levelOk, `L<level>/, B<level>/ or Q<level>/<stacked region file name> of a kept level, B<level>/ of a baked fine level, or ${SEA_MASK_FILE}`);
       if (p !== null) return p;
     }
     if (w.grids !== undefined) {
@@ -268,7 +281,9 @@ export function shippedFarSource(w: ShippedVoxelWorld, readFile: (file: ShippedV
   // Baked bricks files open at their level past FAR_BAKED_LEVELS (the far source's reads of them).
   const byLevel = new Map<number, Map<string, ShippedVoxelFile>>();
   for (const f of far.files) {
-    const at = shippedFarFile(f.name)!;
+    // The fluid side files (the liquid channel, the sea mask) are read by their own readers, not the node source.
+    const at = shippedFarFile(f.name);
+    if (at === null || at.liquid) continue;
     const key = at.bricks ? FAR_BAKED_LEVELS + at.level : at.level;
     let m = byLevel.get(key);
     if (m === undefined) byLevel.set(key, (m = new Map()));

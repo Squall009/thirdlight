@@ -53,6 +53,7 @@ import {
   type MipNode,
   type RegionEntry,
   type RegionFootprint,
+  FAR_CACHE_FORMAT,
 } from '@thirdlight/voxel';
 import { bakedEntry, farBricksFolder, FarRebuiltStore, type FarBricksRebuild } from './voxel-far-bake';
 import { FAR_LAYOUT, FarWorldSource, readFarCacheManifest, writeFarCacheFile, writeFarCacheManifest, type FarCacheFine, type FarCacheFineLevel, type FarCacheManifest } from './voxel-far-cache';
@@ -202,7 +203,7 @@ function freshFine(bakeLevel: number): FarCacheFine {
 }
 
 /**
- * Makes a cache's fine record bake toward `bakeLevel` (0 or 1), as format 3: a record of another build or encoding is
+ * Makes a cache's fine record bake toward `bakeLevel` (0 or 1), in the current format (3 added the record): a record of another build or encoding is
  * dropped with its files; one baked coarser gains the finer levels, its baked columns kept; one baked finer already is
  * left as it is (a coarser level asks for less of what it holds). Returns the manifest written.
  */
@@ -216,7 +217,7 @@ export function startFarFine(cacheDir: string, bakeLevel: number): FarCacheManif
   if (fine !== undefined && fine.bakeLevel <= bakeLevel) return m;
   const want = freshFine(fine === undefined ? bakeLevel : Math.min(bakeLevel, fine.bakeLevel));
   const had = new Map((fine?.levels ?? []).map((l) => [l.level, l]));
-  const next: FarCacheManifest = { ...m, format: 3, fine: { ...want, levels: want.levels.map((l) => had.get(l.level) ?? l) } };
+  const next: FarCacheManifest = { ...m, format: FAR_CACHE_FORMAT, fine: { ...want, levels: want.levels.map((l) => had.get(l.level) ?? l) } };
   writeFarCacheManifest(cacheDir, next);
   return next;
 }

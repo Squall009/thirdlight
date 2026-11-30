@@ -175,10 +175,31 @@ export interface SplineComponent {
   decalLayers?: number;
   /** Voxels it writes into its scene's voxel world (absent: none). */
   voxels?: SplineVoxelSettings;
+  /** A flow guide: the fluid along it flows its way (absent: none; a river the editor starts gets one). */
+  flow?: SplineFlowSettings;
 }
 
+/**
+ * A flow guide: the fluid along the curve flows the curve's way (first point to last) at `speed`, across `width`
+ * (absent: the spline's width at each point), blending out over `falloff` metres past the half width. Shipped in
+ * exports, so a game's flow and settle read it.
+ */
+export interface SplineFlowSettings {
+  /** m/s along the curve (absent: {@link SPLINE_WATER_FLOW_DEFAULT}). */
+  speed?: number;
+  /** Metres across (absent: the spline's width). */
+  width?: number;
+  /** Metres past the half width over which the flow blends out (absent: {@link SPLINE_FALLOFF_DEFAULT}). */
+  falloff?: number;
+}
+
+/** The fastest guided flow (m/s): a mountain torrent runs under 10; this leaves room for a game's own. */
+export const SPLINE_FLOW_SPEED_MAX = 100;
+/** The flow guide's fields in canonical order. */
+export const SPLINE_FLOW_FIELDS: readonly string[] = Object.freeze(['speed', 'width', 'falloff']);
+
 /** The component's fields in canonical order. */
-export const SPLINE_FIELDS: readonly string[] = Object.freeze(['points', 'closed', 'width', 'terrain', 'scatter', 'mesh', 'pieces', 'data', 'decalLayers', 'voxels']);
+export const SPLINE_FIELDS: readonly string[] = Object.freeze(['points', 'closed', 'width', 'terrain', 'scatter', 'mesh', 'pieces', 'data', 'decalLayers', 'voxels', 'flow']);
 const VOXELS_FIELDS = ['kind', 'material', 'bed', 'shoulder', 'clear'];
 const POINT_FIELDS = ['at', 'tangent', 'width', 'roll'];
 const TERRAIN_FIELDS_ = ['shape', 'falloff', 'depth', 'offset', 'paint', 'order'];
@@ -306,6 +327,16 @@ export function validateSplineComponent(value: unknown, path: string, errors: Mo
     }
   }
   validateSplineVoxels(value['voxels'], `${path}/voxels`, errors);
+  const flow = value['flow'];
+  if (flow !== undefined) {
+    if (!isPlainObject(flow)) err(errors, 'field_type', `${path}/flow`, 'flow is {speed?, width?, falloff?}', flow);
+    else {
+      only(flow, SPLINE_FLOW_FIELDS, `${path}/flow`, errors, 'flow');
+      metres(flow, 'speed', `${path}/flow`, errors, 0, SPLINE_FLOW_SPEED_MAX, `0-${SPLINE_FLOW_SPEED_MAX} m/s along the curve`);
+      if (flow['width'] !== undefined && !(finite(flow['width']) && flow['width'] > 0 && flow['width'] <= L.widthMax)) err(errors, 'field_value', `${path}/flow/width`, `width is metres above 0, at most ${L.widthMax}`, flow['width']);
+      metres(flow, 'falloff', `${path}/flow`, errors, 0, L.distanceMax, `0-${L.distanceMax} metres`);
+    }
+  }
   if (value['data'] !== undefined && !isDigest(value['data'])) err(errors, 'field_value', `${path}/data`, 'data is the SHA-256 of what the host made along the spline (64 lowercase hex)', value['data']);
   validateDecalLayerMask(value['decalLayers'], `${path}/decalLayers`, errors, 0);
 }
@@ -370,6 +401,7 @@ export function canonicalSpline(c: SplineComponent): SplineComponent {
     const v = c.voxels;
     out.voxels = { kind: v.kind, material: v.material, ...(v.bed !== undefined ? { bed: { material: v.bed.material, depth: v.bed.depth } } : {}), ...(v.shoulder !== undefined ? { shoulder: { width: v.shoulder.width, slope: v.shoulder.slope } } : {}), ...(v.clear !== undefined ? { clear: v.clear } : {}) };
   }
+  if (c.flow !== undefined) out.flow = pick(c.flow, SPLINE_FLOW_FIELDS);
   return out;
 }
 

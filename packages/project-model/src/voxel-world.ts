@@ -57,6 +57,17 @@
  *   they are baked round the camera or built, else its level-1/2 mesh rings:
  *   a world baked to 1 m or 2 m keeps the rings unless this is `compute`
  *   and the renderer can, and WebGL 2 builds nothing.
+ * - `sea`: the world's sea, `{ level, material }` (metres; a liquid's voxel
+ *   material id): the open water connected to the world's edge below the
+ *   level. Its cells are composed where chunks are read, from the world's
+ *   sea mask (a bit a 2 m column, rebuilt from the voxels), never written
+ *   as region files; a basin below the level the sea does not reach stays
+ *   dry. The sea is a source: the settle fills a breach from it.
+ * - `waterTable`: the world's water table, `{ level, material }`: a cell
+ *   the world as shipped holds as ground that a dig at run time opens below
+ *   the level fills with that liquid (a source); the world's own open cells
+ *   stay dry, and in the editor only a stroke made with its preview on
+ *   fills. Independent of the sea: either, both or neither.
  *
  * Pure data.
  */
@@ -137,7 +148,22 @@ export interface VoxelWorldComponent extends VoxelWorldRings {
   bakeLevel?: FarBakeLevelM;
   /** Whether fine bricks the bake does not hold are built while playing (absent: off). */
   fineBuild?: VoxelFineBuild;
+  /** The world's sea (absent: none). */
+  sea?: VoxelWorldWaterLevel;
+  /** The world's water table (absent: none). */
+  waterTable?: VoxelWorldWaterLevel;
 }
+
+/** A sea's or a water table's level and liquid. */
+export interface VoxelWorldWaterLevel {
+  /** The surface's height in the scene (metres). */
+  level: number;
+  /** The liquid's voxel material id (a material whose voxel use is liquid). */
+  material: number;
+}
+
+/** A sea's or water table's level bound (metres either way): the voxel world's own height (cells of the region grid's 16-bit coordinates). */
+export const VOXEL_WORLD_WATER_LEVEL_MAX = 0x8000 * VOXEL_SIZE_M;
 
 /** How a world's fine far bricks the bake does not hold are made while playing: not at all, or by GPU compute (WebGPU). */
 export const VOXEL_FINE_BUILDS = Object.freeze(['off', 'compute'] as const);
@@ -148,7 +174,7 @@ export function isVoxelFineBuild(v: unknown): v is VoxelFineBuild {
   return (VOXEL_FINE_BUILDS as readonly unknown[]).includes(v);
 }
 
-export const VOXEL_WORLD_FIELDS: readonly string[] = Object.freeze(['world', 'ring', 'collision', 'levels', 'quality', 'sectionEdge', 'savedFields', 'decalLayers', 'blendMetres', 'bakeLevel', 'fineBuild']);
+export const VOXEL_WORLD_FIELDS: readonly string[] = Object.freeze(['world', 'ring', 'collision', 'levels', 'quality', 'sectionEdge', 'savedFields', 'decalLayers', 'blendMetres', 'bakeLevel', 'fineBuild', 'sea', 'waterTable']);
 export const VOXEL_WORLD_QUALITY_FIELDS = ['scale', 'ring', 'collision', 'levels'] as const;
 export const VOXEL_WORLD_RING_FIELDS = ['loadRadius', 'unloadRadius', 'loadHeight', 'unloadHeight'] as const;
 export const VOXEL_WORLD_COLLISION_FIELDS = ['radius', 'height'] as const;
@@ -347,7 +373,7 @@ function validateQuality(value: unknown, path: string, errors: ModelErrorV2[]): 
 }
 
 export function validateVoxelWorldComponent(value: unknown, path: string, errors: ModelErrorV2[]): void {
-  if (!isPlainObject(value)) return err(errors, 'field_type', path, 'voxelWorld is an object { world, ring?, collision?, levels?, quality?, sectionEdge?, savedFields?, decalLayers?, blendMetres?, bakeLevel?, fineBuild? }', value);
+  if (!isPlainObject(value)) return err(errors, 'field_type', path, 'voxelWorld is an object { world, ring?, collision?, levels?, quality?, sectionEdge?, savedFields?, decalLayers?, blendMetres?, bakeLevel?, fineBuild?, sea?, waterTable? }', value);
   for (const k of Object.keys(value)) if (!VOXEL_WORLD_FIELDS.includes(k)) err(errors, 'field_unexpected', `${path}/${k}`, `unknown voxelWorld field "${k}" (${VOXEL_WORLD_FIELDS.join(', ')})`, k);
   const world = value['world'];
   if (world === undefined) err(errors, 'field_missing', `${path}/world`, "voxelWorld needs its world's name");
@@ -373,6 +399,18 @@ export function validateVoxelWorldComponent(value: unknown, path: string, errors
   if (bake !== undefined && !isFarBakeLevelM(bake)) err(errors, 'field_value', `${path}/bakeLevel`, `bakeLevel is one of ${FAR_BAKE_LEVELS_M.join(', ')} m`, bake);
   const build = value['fineBuild'];
   if (build !== undefined && !isVoxelFineBuild(build)) err(errors, 'field_value', `${path}/fineBuild`, `fineBuild is one of ${VOXEL_FINE_BUILDS.join(', ')}`, build);
+  for (const k of ['sea', 'waterTable'] as const) if (value[k] !== undefined) validateWaterLevel(value[k], `${path}/${k}`, k, errors);
+}
+
+function validateWaterLevel(v: unknown, path: string, what: string, errors: ModelErrorV2[]): void {
+  if (!isPlainObject(v)) return err(errors, 'field_type', path, `${what} is { level, material }`, v);
+  for (const k of Object.keys(v)) if (k !== 'level' && k !== 'material') err(errors, 'field_unexpected', `${path}/${k}`, `unknown ${what} field "${k}" (level, material)`, k);
+  const level = v['level'];
+  if (level === undefined) err(errors, 'field_missing', `${path}/level`, `${what} needs its level (the surface height in metres)`);
+  else if (typeof level !== 'number' || !Number.isFinite(level) || Math.abs(level) > VOXEL_WORLD_WATER_LEVEL_MAX) err(errors, 'field_value', `${path}/level`, `level is a height in metres within ±${VOXEL_WORLD_WATER_LEVEL_MAX}`, level);
+  const material = v['material'];
+  if (material === undefined) err(errors, 'field_missing', `${path}/material`, `${what} needs its liquid's voxel material`);
+  else if (typeof material !== 'number' || !Number.isInteger(material) || material < VOXEL_MATERIAL_LIMITS.idMin || material > VOXEL_MATERIAL_LIMITS.idMax) err(errors, 'field_value', `${path}/material`, `material is a voxel material id (${VOXEL_MATERIAL_LIMITS.idMin}-${VOXEL_MATERIAL_LIMITS.idMax})`, material);
 }
 
 /** Ring distance groups in canonical form, field by field (into `out`). */
@@ -415,5 +453,7 @@ export function canonicalVoxelWorld(c: VoxelWorldComponent): VoxelWorldComponent
   if (c.blendMetres !== undefined) out.blendMetres = c.blendMetres;
   if (c.bakeLevel !== undefined) out.bakeLevel = c.bakeLevel;
   if (c.fineBuild !== undefined) out.fineBuild = c.fineBuild;
+  if (c.sea !== undefined) out.sea = { level: c.sea.level, material: c.sea.material };
+  if (c.waterTable !== undefined) out.waterTable = { level: c.waterTable.level, material: c.waterTable.material };
   return out;
 }

@@ -12,9 +12,14 @@ import { decalLayersField } from './decal-descriptor';
 import { STREAMING_RADIUS_LIMITS } from './streaming-limits';
 import { VOXEL_RING_SCALE_MAX, VOXEL_RING_SCALE_MIN } from './quality-levels';
 import { VOXEL_MATERIAL_LIMITS } from './voxel-materials';
-import { VOXEL_FINE_BUILDS, VOXEL_WORLD_DEFAULTS } from './voxel-world';
+import { VOXEL_FINE_BUILDS, VOXEL_WORLD_DEFAULTS, VOXEL_WORLD_WATER_LEVEL_MAX } from './voxel-world';
 
 const D = VOXEL_WORLD_DEFAULTS;
+const waterLevel = (key: 'sea' | 'waterTable', label: string, tooltip: string): ReturnType<typeof obj> =>
+  obj(key, label, tooltip, [
+    num('level', 'Level', 'The surface’s height in the scene (metres).', { min: -VOXEL_WORLD_WATER_LEVEL_MAX, max: VOXEL_WORLD_WATER_LEVEL_MAX, step: 0.5, unit: 'm', required: true }),
+    int('material', 'Liquid', `The liquid's voxel material (its id, ${VOXEL_MATERIAL_LIMITS.idMin}-${VOXEL_MATERIAL_LIMITS.idMax}; a material whose voxel use is liquid).`, { min: VOXEL_MATERIAL_LIMITS.idMin, max: VOXEL_MATERIAL_LIMITS.idMax, required: true }),
+  ]);
 const metres = (key: string, label: string, tooltip: string, value?: number): ReturnType<typeof num> =>
   num(key, label, tooltip, { min: STREAMING_RADIUS_LIMITS.min, max: STREAMING_RADIUS_LIMITS.max, step: 1, unit: 'm', ...(value !== undefined ? { default: value } : {}) });
 /** An unload distance left empty keeps the default ring's gap past its load distance. */
@@ -63,6 +68,8 @@ export const voxelWorld: ComponentDescriptor = {
     num('blendMetres', 'Material blend', 'Metres over which neighbouring voxel materials blend where neither sets its own blend (0: hard cell lines; the smaller wins where two meet). Changes live, no remesh.', { min: 0, max: VOXEL_MATERIAL_LIMITS.blendMetresMax, step: 0.05, unit: 'm', default: D.blendMetres }),
     num('bakeLevel', 'Brick bake', "How fine the world's far bricks are baked into its cache: 2 m (the cache's own levels), 1 m or 0.5 m (baked too: more disk and a longer bake). Baked to 0.5 m round the camera, the world draws baked bricks past the detail ring; otherwise it keeps its level-1/2 mesh rings there unless Fine build is compute. A world two scenes name is baked to the finer.", { values: FAR_BAKE_LEVELS_M, unit: 'm', default: D.bakeLevel }),
     enm('fineBuild', 'Fine build', "Whether the 0.5 m and 1 m bricks past the detail ring that the bake does not hold are built while playing: off (the mesh rings draw there) or compute (built on the GPU, WebGPU only; WebGL 2 keeps the mesh rings). With a 1 m bake, compute builds only the 0.5 m band.", VOXEL_FINE_BUILDS, { default: D.fineBuild }),
+    waterLevel('sea', 'Sea', "The world's sea: the open water connected to the world's edge below its level, composed where the world is read (never stored as cells). Ground below the level that the sea does not reach stays dry; a breach the game digs fills from the sea."),
+    waterLevel('waterTable', 'Water table', "The world's water table: ground dug open below its level while playing fills with its liquid (in the editor only strokes made with its preview on). Open cells the world already has, a dry lake bed or a cave, stay dry."),
   ]),
   add: { kind: 'menu', value: { world: 'world' } },
   handles: [],

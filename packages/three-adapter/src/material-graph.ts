@@ -1207,8 +1207,8 @@ export function compileMaterialGraph(input: { graph: MaterialGraphLike; paramete
         const d = field(node, 'default');
         return { value: { t, n: constant(Array.isArray(d) ? (d as number[]) : [0, 0, 0, 0], t) } };
       }
-      default:
-        problem(scope, node.id, 'error', `unknown node type "${node.type}"`);
+      default: // A fluid node's outputs read zero too: no draw hands a graph its fluid yet, and a non-fluid draw has none.
+        if (node.type !== 'fluid') problem(scope, node.id, 'error', `unknown node type "${node.type}"`);
         return Object.fromEntries(ports.outputs.map((p) => [p.id, emptyOf(p.t)]));
     }
   }

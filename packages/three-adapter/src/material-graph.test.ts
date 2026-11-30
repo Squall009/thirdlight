@@ -99,6 +99,16 @@ describe('material graph compiler: every node kind', () => {
     }
   });
 
+  it("the fluid node compiles on any draw with every output zero and no problem (no draw hands a graph its fluid yet)", () => {
+    const outs = COMPILER_NODES['fluid']!.outputs;
+    expect(outs.map((o) => `${o.id}:${o.t}`)).toEqual(['flowDirection:vec2', 'flowSpeed:float', 'depth:float', 'shoreDistance:float', 'foam:float', 'rippleHeight:float', 'rippleNormal:vec3', 'waveHeight:float', 'waveNormal:vec3', 'below:float']);
+    for (const port of ['flowSpeed', 'depth', 'below']) {
+      const c = compileMaterialGraph({ graph: { nodes: [{ id: 'out', type: 'pbr', position: [0, 0] }, { id: 'f', type: 'fluid', position: [0, 0] }], edges: [{ id: 'e', from: { node: 'f', port }, to: { node: 'out', port: 'roughness' } }] } }, env());
+      expect(c.problems, port).toEqual([]);
+      expect(isNode(c.slots.roughness), port).toBe(true);
+    }
+  });
+
   it('reports missing textures, parameters and functions on their nodes', () => {
     const graph: MaterialGraphLike = {
       nodes: [

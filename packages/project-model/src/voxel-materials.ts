@@ -27,7 +27,9 @@
  *   (what a cell of density 15 holds; only with the gas use);
  * - `dressing`: the dressing asset whose species grow on its surfaces
  *   (dressing.ts; absent: nothing grows; never with liquid or gas, which
- *   have no surface).
+ *   have no surface);
+ * - `fluid`: a liquid's fluid block (voxel-fluid.ts: its look, waves, flow,
+ *   foam, caustics, underwater view and sound; only with the liquid use).
  *
  * **Variants are material instances.** An instance inherits its chain's
  * physical block, game data and voxel fields and overrides any; a voxel
@@ -49,6 +51,7 @@ import { CONSTRUCTION_TILE_METRES, MATERIAL_AIR, MATERIAL_ID_MAX, TERRAIN_TILE_M
 import type { ModelErrorV2 } from './errors';
 import { PHYSICAL_DEFAULTS, type MaterialGameData, type ResolvedPhysical } from './material-profiles';
 import { ID_RE } from './validate';
+import { canonicalVoxelFluid, mergeVoxelFluid, validateVoxelFluid, voxelFluidRefs, type VoxelFluid } from './voxel-fluid';
 
 /** What a voxel material is used for. */
 export const VOXEL_MATERIAL_USES = ['construction', 'terrain', 'liquid', 'gas'] as const;
@@ -101,6 +104,8 @@ export interface MaterialVoxel {
   gas?: VoxelGasLook;
   /** The dressing asset whose species grow on its surfaces (absent: none; never with liquid or gas). */
   dressing?: string;
+  /** A liquid's fluid block (only with the liquid use; absent: the engine's defaults). */
+  fluid?: VoxelFluid;
 }
 
 export const VOXEL_MATERIAL_LIMITS = Object.freeze({
@@ -131,7 +136,7 @@ export const VOXEL_MATERIAL_LIMITS = Object.freeze({
   gasDensityMax: 8,
 });
 
-const VOXEL_FIELDS = ['id', 'use', 'kit', 'tileMetres', 'heightDepth', 'blendMetres', 'surfaces', 'gas', 'dressing'];
+const VOXEL_FIELDS = ['id', 'use', 'kit', 'tileMetres', 'heightDepth', 'blendMetres', 'surfaces', 'gas', 'dressing', 'fluid'];
 const GAS_FIELDS = ['color', 'density'];
 const GAS_COLOR_RE = /^#[0-9a-f]{6}$/;
 
@@ -167,7 +172,7 @@ function textureSet(v: unknown, path: string, errors: ModelErrorV2[]): void {
  * whole list: {@link validateVoxelMaterialRules}). `instance`: an instance may leave `use` to its chain.
  */
 export function validateMaterialVoxel(v: unknown, path: string, errors: ModelErrorV2[], instance: boolean): void {
-  if (!isPlainObjectStrict(v)) return err(errors, 'field_type', path, 'voxel is {id, use, kit?, tileMetres?, heightDepth?, blendMetres?, surfaces?, gas?, dressing?}', v, 'object');
+  if (!isPlainObjectStrict(v)) return err(errors, 'field_type', path, 'voxel is {id, use, kit?, tileMetres?, heightDepth?, blendMetres?, surfaces?, gas?, dressing?, fluid?}', v, 'object');
   for (const k of Object.keys(v)) if (!VOXEL_FIELDS.includes(k)) err(errors, 'field_unexpected', `${path}/${k}`, `unknown voxel field "${k}"`, k, VOXEL_FIELDS.join(', '));
   const L = VOXEL_MATERIAL_LIMITS;
   const id = v['id'];
@@ -206,6 +211,7 @@ export function validateMaterialVoxel(v: unknown, path: string, errors: ModelErr
     }
   }
   if (v['dressing'] !== undefined && (typeof v['dressing'] !== 'string' || !ID_RE.test(v['dressing']))) err(errors, 'id_invalid', `${path}/dressing`, 'dressing names a dressing asset id', v['dressing']);
+  if (v['fluid'] !== undefined) validateVoxelFluid(v['fluid'], `${path}/fluid`, errors);
 }
 
 function canonicalSet(s: VoxelTextureSet): VoxelTextureSet {
@@ -214,7 +220,7 @@ function canonicalSet(s: VoxelTextureSet): VoxelTextureSet {
   return out;
 }
 
-/** The voxel part in canonical form: fields in a fixed order, surfaces and maps in theirs, empty sets and an empty gas look left out. */
+/** The voxel part in canonical form: fields in a fixed order, surfaces and maps in theirs, empty sets, an empty gas look and an empty fluid block left out. */
 export function canonicalMaterialVoxel(v: MaterialVoxel): MaterialVoxel {
   const surfaces: Partial<Record<VoxelSurface, VoxelTextureSet>> = {};
   for (const s of VOXEL_SURFACES) {
@@ -224,6 +230,7 @@ export function canonicalMaterialVoxel(v: MaterialVoxel): MaterialVoxel {
     if (Object.keys(c).length > 0) surfaces[s] = c;
   }
   const gas: VoxelGasLook = { ...(v.gas?.color !== undefined ? { color: v.gas.color } : {}), ...(v.gas?.density !== undefined ? { density: v.gas.density } : {}) };
+  const fluid = v.fluid !== undefined ? canonicalVoxelFluid(v.fluid) : null;
   return {
     id: v.id,
     ...(v.use !== undefined ? { use: v.use } : {}),
@@ -234,10 +241,11 @@ export function canonicalMaterialVoxel(v: MaterialVoxel): MaterialVoxel {
     ...(Object.keys(surfaces).length > 0 ? { surfaces } : {}),
     ...(Object.keys(gas).length > 0 ? { gas } : {}),
     ...(v.dressing !== undefined ? { dressing: v.dressing } : {}),
+    ...(fluid !== null ? { fluid } : {}),
   };
 }
 
-/** Voxel parts along an instance chain (the root first, the instance last): each level's fields over the farther ones' (the kit and the dressing among them), sets map by map, the gas look field by field, the id the instance's own. */
+/** Voxel parts along an instance chain (the root first, the instance last): each level's fields over the farther ones' (the kit and the dressing among them), sets map by map, the gas look and the fluid block field by field, the id the instance's own. */
 export function mergeMaterialVoxel(chain: readonly (MaterialVoxel | undefined)[]): MaterialVoxel | undefined {
   const own = chain[chain.length - 1];
   if (own === undefined) return undefined;
@@ -245,6 +253,7 @@ export function mergeMaterialVoxel(chain: readonly (MaterialVoxel | undefined)[]
   const surfaces: Partial<Record<VoxelSurface, VoxelTextureSet>> = {};
   let gas: VoxelGasLook = {};
   let dressing: string | undefined;
+  const fluids: (VoxelFluid | undefined)[] = [];
   for (const v of chain) {
     if (v === undefined) continue;
     if (v.use !== undefined) out.use = v.use;
@@ -255,10 +264,13 @@ export function mergeMaterialVoxel(chain: readonly (MaterialVoxel | undefined)[]
     for (const s of VOXEL_SURFACES) if (v.surfaces?.[s] !== undefined) surfaces[s] = { ...surfaces[s], ...v.surfaces[s] };
     if (v.gas !== undefined) gas = { ...gas, ...v.gas };
     if (v.dressing !== undefined) dressing = v.dressing;
+    fluids.push(v.fluid);
   }
   if (Object.keys(surfaces).length > 0) out.surfaces = surfaces;
   if (Object.keys(gas).length > 0) out.gas = gas;
   if (dressing !== undefined) out.dressing = dressing;
+  const fluid = mergeVoxelFluid(fluids);
+  if (fluid !== undefined) out.fluid = fluid;
   return out;
 }
 
@@ -267,14 +279,19 @@ export function voxelSurfaceSet(v: MaterialVoxel, surface: VoxelSurface): VoxelT
   return v.surfaces?.[surface] ?? v.surfaces?.wall ?? null;
 }
 
-/** The texture assets a voxel part names, ascending. */
+/** The texture assets a voxel part names (its surfaces' and its fluid block's), ascending. */
 export function voxelTextureRefs(v: MaterialVoxel | undefined): string[] {
-  const out = new Set<string>();
+  const out = new Set<string>(voxelFluidRefs(v?.fluid).textures);
   for (const s of VOXEL_SURFACES) for (const m of VOXEL_TEXTURE_MAPS) {
     const id = v?.surfaces?.[s]?.[m];
     if (id !== undefined) out.add(id);
   }
   return [...out].sort();
+}
+
+/** The audio assets a voxel part names (its fluid block's sound set), ascending. */
+export function voxelSoundRefs(v: MaterialVoxel | undefined): string[] {
+  return voxelFluidRefs(v?.fluid).sounds;
 }
 
 /**
@@ -378,7 +395,7 @@ export interface VoxelRulesMaterial {
 /**
  * The rules between resolved materials, the voxel kits and the profiles (each reported at the material's index in
  * the stored list): a voxel id is used once (`voxel_id_taken`), a kit named exists (`kit_missing`), a liquid or a
- * gas names no kit and no dressing, only a gas has a gas look, a dressing named exists (`dressing_missing`), an
+ * gas names no kit and no dressing, only a gas has a gas look, only a liquid has a fluid block, a dressing named exists (`dressing_missing`), an
  * instance's chain gives it a use, a profile named exists.
  */
 export function validateVoxelMaterialRules(
@@ -403,6 +420,7 @@ export function validateVoxelMaterialRules(
     if (v.kit !== undefined && !kitIds.has(v.kit)) err(errors, 'kit_missing', `${at}/voxel/kit`, `no voxel kit "${v.kit}" in this project`, v.kit);
     if (v.kit !== undefined && v.use !== undefined && !voxelUseTakesKit(v.use)) err(errors, 'field_value', `${at}/voxel/kit`, `a ${v.use} draws no kit pieces: leave kit out`, v.kit);
     if (v.gas !== undefined && v.use !== undefined && v.use !== 'gas') err(errors, 'field_value', `${at}/voxel/gas`, `a gas look belongs to a material whose use is gas (this one is ${v.use}): leave gas out`, v.gas);
+    if (v.fluid !== undefined && v.use !== undefined && v.use !== 'liquid') err(errors, 'field_value', `${at}/voxel/fluid`, `a fluid block belongs to a material whose use is liquid (this one is ${v.use}): leave fluid out`, v.fluid);
     if (v.dressing !== undefined && !dressingIds.has(v.dressing)) err(errors, 'dressing_missing', `${at}/voxel/dressing`, `no dressing "${v.dressing}" in this project`, v.dressing);
     if (v.dressing !== undefined && v.use !== undefined && !voxelUseTakesKit(v.use)) err(errors, 'field_value', `${at}/voxel/dressing`, `a ${v.use} has no surface for plants to stand on: leave dressing out`, v.dressing);
   }

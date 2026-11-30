@@ -10,6 +10,8 @@ import type { ComponentDescriptor } from './descriptor-types';
 import { decalLayersField } from './decal-descriptor';
 import { MATERIAL_ID_MAX, SPLINE_VOXEL_KINDS } from '@thirdlight/voxel';
 import {
+  SPLINE_FALLOFF_DEFAULT,
+  SPLINE_FLOW_SPEED_MAX,
   SPLINE_LIMITS,
   SPLINE_MESH_KINDS,
   SPLINE_MESH_STEP_DEFAULT,
@@ -65,7 +67,7 @@ export const spline: ComponentDescriptor = {
       bool('collide', 'Collides', 'Pieces carry their model\'s _COL colliders.', { default: true }),
       bool('castShadow', 'Casts shadows', 'Blocks the directional light.', { default: true }),
     ]), { maxItems: L.pieces }),
-    obj('voxels', 'Voxels', "Voxels it writes into its scene's voxel world: a road or path (surface, bed, shoulders, air above) or a river (liquid down its depth over its bed). The ground it replaced comes back when it moves or goes; one undo step with the edit. Exports ship the voxels, never this section.", [
+    obj('voxels', 'Voxels', "Voxels it writes into its scene's voxel world: a road or path (surface, bed, shoulders, air above) or a river (liquid down its depth over its bed). The ground it replaced comes back when it moves or goes; one undo step with the edit. Exports ship the voxels and this section's kind and material, never the rest.", [
       enm('kind', 'Kind', 'A road or a path at the curve\'s height, or a river whose surface is the curve.', SPLINE_VOXEL_KINDS, { required: true, default: 'road', labels: { road: 'Road', path: 'Path', river: 'River' } }),
       int('material', 'Material', `The surface's voxel material, or a river's liquid (its id, 1-${MATERIAL_ID_MAX}).`, { required: true, min: 1, max: MATERIAL_ID_MAX, default: 1 }),
       obj('bed', 'Bed', 'What lies under a road (its depth), or a river\'s bed material and its depth.', [
@@ -77,6 +79,11 @@ export const spline: ComponentDescriptor = {
         num('slope', 'Slope', 'Metres up or down a metre across (1: 45°).', { required: true, min: 0, minExclusive: true, max: 100, step: 0.1, default: 1 }),
       ]),
       num('clear', 'Clear', 'Metres of air cleared above it (a road through a hill).', { min: 0, max: D, step: 0.5, unit: 'm' }),
+    ]),
+    obj('flow', 'Flow guide', "The fluid along it flows its way (first point to last) at its speed, blending out past its width over the falloff: a river's current, or a guide drawn over a lake. Shipped in exports.", [
+      num('speed', 'Speed', 'Metres a second along the curve.', { min: 0, max: SPLINE_FLOW_SPEED_MAX, step: 0.1, unit: 'm/s', default: SPLINE_WATER_FLOW_DEFAULT }),
+      num('width', 'Width', 'Metres across (empty: the spline\'s width).', { min: 0, minExclusive: true, max: L.widthMax, step: 0.5, unit: 'm' }),
+      num('falloff', 'Falloff', 'Metres past the half width over which the flow blends out.', { min: 0, max: D, step: 0.5, unit: 'm', default: SPLINE_FALLOFF_DEFAULT }),
     ]),
     decalLayersField(false),
     str('data', 'Made', 'SHA-256 of the mesh and pieces made from it (written by the host).', { format: 'sha256', minLength: 64, maxLength: 64, readOnly: true }),
