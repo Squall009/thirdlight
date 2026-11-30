@@ -380,7 +380,7 @@ function placedGridContent(g: PlacedFarGrid, grid: ChunkGrid): Uint8Array[] {
  * holding nothing, is left out. With none, the world grid's cells as stored. With `sea` (the world's sea and its mask),
  * the sea's cells are composed into every read (`@thirdlight/voxel` `sea.ts`, the column rule), so the far levels,
  * their bricks and the content keys see it as every chunk reader does; the openness of a chunk's cell columns is
- * read from the chunks over it and kept by chunk while this source lives (null once every column is closed).
+ * read from the chunks over it and kept by chunk for this source (null once every column is closed).
  */
 export interface FarSea {
   readonly spec: SeaSpec;

@@ -456,6 +456,8 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
   the mask flips (they show the old sea until read again). A column of the mask box with no ground under it (a void
   region) composes sea down every node row of the far build (a 2-region test world took 112 s a build, before a
   sea bed was added).
+- **Check**: `tools/gate.sh check` 365 s RED (unit: `check-boundaries.test.mjs`, the word "lives" in a new source
+  comment, reworded); `--failed` 47 s GREEN. Pictures not taken yet (a whole far rebuild of staging's town with the sea).
 
 ## 10. Questions (at most five; each default stands if not answered)
 
