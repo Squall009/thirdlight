@@ -2126,7 +2126,10 @@ work as described with a separate water level for when dug into the ground beyon
   voxels, built by 49a.2): magic `TLSM`; u16 version 1; the world revision it was built at (u32 low, u32 high); the
   box of 2 m columns it covers (x0, z0 as i32, width and depth as u32); then one bit a column, rows of z then x, the
   lowest bit of each byte first (`ceil(width × depth / 8)` bytes). All little-endian. A column outside the box is not
-  sea; a mask of another revision is stale. The column rule for a mixed column is the fluid derive's (49a.2).
+  sea; a mask of another revision is stale. A 2 m column is open where any of its cell columns holds air in the
+  sea's surface row (the row holding the level); the sea is the open columns reached from the box's edge four ways; in
+  a sea column every air cell below the level is the sea's, the surface cell filled to the level (`@thirdlight/voxel`
+  `sea.ts`; the box is the world grid's region files' x and z).
   `@thirdlight/voxel` `far-liquid.ts` (`encodeSeaMask`, `decodeSeaMask`, `seaMaskAt`); workspace `writeSeaMask`,
   `readSeaMask`.
 - **W3b — the water table** (`voxelWorld.waterTable`, `{ level, material }`, the same fields and rules as the sea):
