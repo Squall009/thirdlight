@@ -32,7 +32,7 @@ import { deepFreeze } from './snapshot';
 import type { BehaviorSpawnControl, SimEntityData, SimulationPhaseModule } from './types';
 import type { RuntimeViews } from './views';
 import type { RuntimeVoxels } from './voxel-worlds';
-import type { RuntimeLevel } from './level-sim';
+import type { RuntimeSplines } from './splines';
 
 /** The parts an object reaches, and the scene set's two answers about spawned copies. */
 export interface EntityHost {
@@ -40,7 +40,7 @@ export interface EntityHost {
   readonly colliders: ColliderSystem;
   /** The plane locks scripts set (an object that leaves the game drops its own). */
   readonly planes: PlaneLocks;
-  readonly level: RuntimeLevel;
+  readonly splines: RuntimeSplines;
   readonly controllers: PlayerControllers;
   readonly placement: ControllerPlacements;
   readonly materials: RuntimeMaterials;
@@ -258,7 +258,7 @@ export class RuntimeEntities {
       if (Array.isArray(owners)) entry.owners = owners.filter((id) => !ids.has(id));
     }
     // The unloaded level parts take their colliders along.
-    const levelColliders = host.level.remove(ids);
+    const levelColliders = host.splines.remove(ids);
     this.voxels.remove(ids);
     if (levelColliders.length > 0 && typeof sim.physics3d?.removeStaticColliders === 'function') {
       try {

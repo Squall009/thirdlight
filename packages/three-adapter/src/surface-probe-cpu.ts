@@ -6,7 +6,7 @@
  *
  * Pure (no three.js, no device).
  */
-import { NO_ROOM, ROOM_EXIT_MARGIN, closedPortalCpu, roomExitCpu } from './surface-rooms';
+import { NO_ROOM, ROOM_EXIT_MARGIN, closedPortalCpu, roomExitCpu } from './surface-room-words';
 import { BOUNCE_ALBEDO, GOLDEN_ANGLE, PROBE_AXIS_RAYS, PROBE_BLEND_MIN, PROBE_FLOATS, PROBE_HIT_LIFT, PROBE_MOVED_AT, PROBE_RAYS, PROBE_SH_RAYS, SH_Y0, SH_Y1, probesIrradianceAt, shIrradiance, type LiveProbes } from './surface-probes';
 import { EXACT_TRACE, type TraceHit } from './tracer-cpu-math';
 import { sceneView, traceRayCpu } from './tracer-cpu';
@@ -57,7 +57,7 @@ export interface ProbeUpdateInput {
   readonly slots: Uint32Array;
   /** The sky's four RGB coefficients (band 0, then y, z, x). */
   readonly sky: Float32Array;
-  /** Packed rooms (`SurfaceRooms.words`; null: none). */
+  /** Packed rooms (`surface-room-words.ts`; null: none). */
   readonly rooms: Uint32Array | null;
   readonly seed: number;
   readonly scene: PackedTraceScene;

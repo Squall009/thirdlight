@@ -1,9 +1,11 @@
 /**
- * Block layers are retired: the editor's menu table (the GameObject menu, its
- * descriptor create entries, the Component menu) and the Inspector's
- * "+ Add component" list, built from the real descriptor registry, offer no
- * block layer, block footprint or other block item. A retired object a project
- * still holds is reported by the Problems panel, not offered here.
+ * Block layers, generated architecture and level kits are retired: the
+ * editor's menu table (the GameObject menu, its descriptor create entries,
+ * the Component menu, every other menu) and the Inspector's "+ Add component"
+ * list, built from the real descriptor registry, offer no block layer, block
+ * footprint or other block item, and no room, building, architecture or kit
+ * entry. A retired object a project still holds is reported by the Problems
+ * panel, not offered here.
  */
 import { describe, expect, it } from 'vitest';
 
@@ -14,6 +16,8 @@ import { editorMenus, type EditorMenuInput } from '../../../packages/editor/src/
 import type { MenuEntry } from '../../../packages/editor/src/ui/MenuBar';
 
 const BLOCK = /block|cell field|stamp|footprint/i;
+/** Generated architecture's and level kits' entries (rooms and buildings were its tools). */
+const ARCHITECTURE = /\brooms?\b|\bbuildings?\b|architecture|\bkits?\b/i;
 
 /** Every label of a menu's entries, submenus included. */
 function labels(entries: readonly MenuEntry[]): string[] {
@@ -78,5 +82,15 @@ describe('no block layer is offered', () => {
     const compLabels = labels(comp!.items);
     expect(compLabels.length).toBeGreaterThan(10);
     expect(compLabels.filter((l) => BLOCK.test(l))).toEqual([]);
+  });
+
+  it('no menu and no add-component entry offers a room, a building, architecture or a kit', () => {
+    const all = editorMenus(input()).flatMap((m) => [m.label, ...labels(m.items)]);
+    expect(all.length).toBeGreaterThan(30);
+    expect(all.filter((l) => ARCHITECTURE.test(l))).toEqual([]);
+    const add = addEntries(DESCRIPTORS, new Set(['transform']));
+    expect(add.filter((e) => e.component === 'architecture' || ARCHITECTURE.test(e.label))).toEqual([]);
+    expect(createEntries(DESCRIPTORS).filter((e) => ARCHITECTURE.test(e.label))).toEqual([]);
+    expect(DESCRIPTORS.components.map((c) => c.name)).not.toContain('architecture');
   });
 });

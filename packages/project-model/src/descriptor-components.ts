@@ -730,7 +730,7 @@ export const materials: ComponentDescriptor = {
   value: map('materials', 'Materials', 'Material slot → project material.', 'Slot', ref('*', 'Material', 'A project material.', 'material'), { keyFormat: 'materialSlot', minEntries: 1, maxEntries: MAX_MATERIAL_SLOTS }),
   add: { kind: 'pick', value: {}, pick: ['*'] },
   handles: [],
-  requiresAnyOf: { components: ['model', 'box', 'instances', 'spline', 'architecture'], reason: 'materials dress a model, a box, an instance set, a spline\'s mesh ("spline") or generated architecture (its trim material: "architecture")' },
+  requiresAnyOf: { components: ['model', 'box', 'instances', 'spline'], reason: 'materials dress a model, a box, an instance set or a spline\'s mesh ("spline")' },
   excludes: [],
   prefab: true,
 };
@@ -751,7 +751,7 @@ export const materialParams: ComponentDescriptor = {
   ),
   add: { kind: 'tool', tool: 'Materials section of the Inspector (override a public parameter)' },
   handles: [],
-  requiresAnyOf: { components: ['model', 'box', 'instances', 'spline', 'architecture'], reason: 'material parameters belong to the materials of a model, a box, an instance set, a spline or generated architecture' },
+  requiresAnyOf: { components: ['model', 'box', 'instances', 'spline'], reason: 'material parameters belong to the materials of a model, a box, an instance set or a spline' },
   excludes: [],
   prefab: true,
 };

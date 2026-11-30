@@ -8,14 +8,13 @@
  */
 import type * as THREE from 'three';
 import { type ResourceManager } from '@thirdlight/runtime';
-import { architectureFloorTriangles, coverScatterRules, type ArchitectureComponent } from '@thirdlight/project-model';
 
 import type { SceneAdapterOptions } from './adapter-types';
-import { createAdapterArchitecture, type AdapterArchitecture } from './architecture-adapter';
-import type { ArchitectureView } from './architecture-view';
 import type { AutoBatcher } from './batching';
 import { createBrowserMeshWorker } from './worker-port';
 import { CLIPPED_DECALS_KEY, ClippedDecals } from './clipped-decals';
+import { DecalClipWorkers } from './decal-clip-workers';
+import { SceneMovers } from './scene-movers';
 import { attachVoxelWorldDecals, VoxelWorldDecals } from './voxel-world-decals';
 import { materialParamsOf } from './entity-refs';
 import type { LightmapSet } from './lightmaps';
@@ -66,9 +65,11 @@ export interface AdapterLevelDeps {
 export interface AdapterLevel {
   readonly scatter: ScatterHost;
   readonly splines: SplineView;
-  readonly archHost: AdapterArchitecture;
-  readonly architecture: ArchitectureView;
+  /** What moved since the last drawn frame (the shadowed lamps near it draw their maps again). */
+  readonly movers: SceneMovers;
   readonly clipped: ClippedDecals | null;
+  /** The clipped decals' workers (stopped with the adapter). */
+  readonly clipWorkers: DecalClipWorkers;
   /** The scene's voxel worlds' decal layers and their surfaces' way to the clipped decals (voxel-world-decals.ts). */
   readonly voxelDecals: VoxelWorldDecals;
   readonly seeThrough: SeeThroughView;
@@ -118,22 +119,12 @@ export function createAdapterLevel(d: AdapterLevelDeps): AdapterLevel {
     changed,
     drawn: opts.splines !== false,
   });
-  // Generated architecture: made at load from its parameters on generator workers, a chunk at a time nearest the eye.
-  const archHost = createAdapterArchitecture({
-    components: (id) => d.components(id), effectiveMaterials: d.effectiveMaterials, materialParams: materialParamsOf, materialLibrary, assetMaterials,
-    template, read,
-    graph, staticShadows, meshWorkerUrl: opts.meshWorkerUrl,
-    store: opts.architectureStore ?? null, styles: opts.architectureStyles, drawn: opts.architecture !== false, changed,
-    // Ground cover on its floors (read only while it has cover rules).
-    ...(scatter.drawn ? { cover: (id: string, origin: readonly number[], raw: ArchitectureComponent, expanded: ArchitectureComponent | null) => scatter.cover.setArchitecture(id, raw.scatter, origin, expanded !== null && coverScatterRules(raw.scatter).length > 0 ? architectureFloorTriangles(expanded) : null) } : {}),
-    rooms: { scene, regroup: (o) => batcher?.touch(o), roomLights: (on) => lights.setRoomLights(on), culling: opts.portals !== false, canvas: d.canvas as { setAttribute?(k: string, v: string): void } | null },
-  });
-  const architecture = archHost.view;
-  // They hear what enters and leaves the scene and what moved from the render graph (none walks the scene); rooms first
-  // (the room is part of a batch's key).
-  graph.setMembership(bothMemberships(archHost.rooms, bothMemberships(batcher, d.viewCull)));
-  // Clipped decals: cut from the surfaces the graph holds, on the generator's workers, kept with its chunks' store.
-  const clipped = opts.clippedDecals !== false ? new ClippedDecals({ node: (id) => graph.nodeFor(id) ?? null, dress: (mesh, id) => materialLibrary?.apply(mesh, { '*': id }, null) ?? null, workers: architecture, store: opts.architectureStore ?? null, changed, surfacesIn: () => d.startModelsIn() && !architecture.making() && !splines.making() }) : null;
+  // They hear what enters and leaves the scene and what moved from the render graph (none walks the scene).
+  const movers = new SceneMovers();
+  graph.setMembership(bothMemberships(movers, bothMemberships(batcher, d.viewCull)));
+  // Clipped decals: cut from the surfaces the graph holds, on workers of their own (the page clips without them).
+  const clipWorkers = new DecalClipWorkers(opts.meshWorkerUrl !== undefined ? () => createBrowserMeshWorker(opts.meshWorkerUrl!, 'thirdlight-decals') : undefined);
+  const clipped = opts.clippedDecals !== false ? new ClippedDecals({ node: (id) => graph.nodeFor(id) ?? null, dress: (mesh, id) => materialLibrary?.apply(mesh, { '*': id }, null) ?? null, workers: clipWorkers, store: null, changed, surfacesIn: () => d.startModelsIn() && !splines.making() }) : null;
   graph.onSurfaces(clipped);
   // A measurement reads their diagnostics from the scene (as the projected decals').
   if (clipped !== null) scene.userData[CLIPPED_DECALS_KEY] = { diagnostics: () => clipped.diagnostics() };
@@ -148,10 +139,9 @@ export function createAdapterLevel(d: AdapterLevelDeps): AdapterLevel {
   // Every object with an interactor presses into the interaction field, and so do the same subjects, see-through on or off.
   const interactors = new InteractorView({ ...seeThroughEntitiesOf(graph), components: (id) => d.components(id), cameraTarget: () => viewOf()?.target ?? null, named: () => seeThrough.subjects(), interactors: () => d.interactors(), onChange: changed }, materialLibrary?.interaction ?? null);
   return {
-    scatter, splines, archHost, architecture, clipped, voxelDecals, seeThrough, interactors, warmer, assetMaterials,
+    scatter, splines, movers, clipped, clipWorkers, voxelDecals, seeThrough, interactors, warmer, assetMaterials,
     diagnostics(out) {
       if (splines.ids().length > 0) out.splines = splines.diagnostics();
-      if (architecture.ids().length > 0) [out.architecture, out.rooms] = [architecture.diagnostics(), archHost.rooms.diagnostics()];
     },
   };
 }

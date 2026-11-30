@@ -63,10 +63,6 @@ export interface SceneAdapterOptions {
   surfaceCache?: boolean;
   /** Draw what splines make, their meshes and pieces (default true; false: none, a diagnostic comparison). */
   splines?: boolean;
-  /** Draw generated architecture (default true; false: none, a diagnostic comparison). */
-  architecture?: boolean;
-  /** Leave out what the rooms' portals do not show (default true; false: drawn anyway, a diagnostic comparison). */
-  portals?: boolean;
   /** The occlusion culling path the page pins (`?occlusion=`, a diagnostic comparison; absent or null: the setting's). */
   occlusion?: import('@thirdlight/runtime').OcclusionPath | null;
   /** The depth pyramid level drawn over the frame (`?occlusion=pyramid`; absent or null: the picture). */
@@ -75,10 +71,6 @@ export interface SceneAdapterOptions {
   occlusionProblem?: (code: string, message: string) => void;
   /** A problem for the game's author from a material whose shader samples more textures than the GPU allows (it draws a plain fallback), once a material. */
   textureUnitProblem?: (code: string, message: string) => void;
-  /** Where made architecture chunks are kept across visits (an exported game's IndexedDB; absent: memory only). */
-  architectureStore?: import('./architecture-view').ArchitectureChunkStore;
-  /** The style and preset graphs generated architecture's outlines are made by (absent: the engine's starters only). */
-  architectureStyles?: readonly import('@thirdlight/runtime').ArchitectureGraphLike[];
   /**
    * Something the next frame would draw differently arrived on its own (a
    * model, an instance set, a cookie): a host that draws on demand draws again.
@@ -382,10 +374,6 @@ export interface SceneAdapterDiagnostics {
   quality?: QualityDiagnostics & { keyShadowMapSize?: number };
   /** The splines' made meshes and pieces (present while an object carries a spline). */
   splines?: import('./spline-view').SplineViewDiagnostics;
-  /** Generated architecture: chunks drawn and being made, where they were made, generation times. */
-  architecture?: import('./architecture-view').ArchitectureViewDiagnostics;
-  /** The rooms generated architecture makes: rooms and portals, what the view sees, draws hidden, lights per room. */
-  rooms?: import('./room-culling').RoomCullingDiagnostics;
   /** Occlusion culling: the setting, the path frames cull on, the draws that could be left out and what the last frame left out. ABSENT after dispose. */
   /** The local lights' cluster lists (present once a frame was drawn). */
   clusters?: import('./cluster-frame').ClusterDiagnostics;
@@ -549,10 +537,6 @@ export interface SceneAdapter {
   setLiveLighting?(on: boolean): void;
   /** What the lighting does now, per pass, and what the debug views draw (null: no surface cache). */
   lightingReport?(): import('./adapter-lighting-views').LightingReport | null;
-  /** Replace the architecture style and preset graphs (an edit): outlines are made again where their elements changed. */
-  setArchitectureStyles?(graphs: readonly import('@thirdlight/runtime').ArchitectureGraphLike[] | null): void;
-  /** A slider being dragged: values over one preset and those derived from it (null: the stored values). How many objects are made again. */
-  previewArchitecture?(preview: import('@thirdlight/runtime').ArchitecturePreview | null): number;
   /** A clipped decal's mesh as drawn now, in its entity's space (null: none, not made yet, or not a clipped decal): what "Bake to model" writes. */
   clippedDecalMesh?(entityId: string): THREE.Mesh | null;
   /** A clipped decal whose empty result is final at once (false: the editor's placement preview) or after the level's surfaces arrive (true, the default). */
@@ -564,7 +548,7 @@ export interface SceneAdapter {
    * stroke is drawn (vertex-paint-preview.ts). Null: nothing drawn to paint.
    */
   paintPreview?(entityId: string, target: import('./vertex-paint-preview').PaintPreviewTarget): import('./vertex-paint-preview').VertexPaintPreview | null;
-  /** The object a drawn mesh's vertex paint belongs to (a model or set: its entity; generated architecture or a spline: theirs), or null. */
+  /** The object a drawn mesh's vertex paint belongs to (a model or set: its entity; a spline: its), or null. */
   paintOwnerOf?(object: THREE.Object3D): string | null;
   /** Show one vertex paint channel (0–3: R, G, B, A) as grey over the view; null: the materials again. */
   paintChannelView?(channel: number | null): void;

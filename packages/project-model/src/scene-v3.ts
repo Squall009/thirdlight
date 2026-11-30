@@ -29,7 +29,6 @@ import { canonicalVoxelStructure, checkSceneStructures, structureTransformProble
 import { canonicalWindZone, validateWindZoneComponent, type WindZoneComponent } from './wind';
 import { canonicalInstancePaint, canonicalVertexPaint, validateInstancePaint, validateVertexPaintComponent, type InstancePaint, type VertexPaintComponent } from './vertex-paint';
 import { canonicalSpline, validateSplineComponent, type SplineComponent } from './spline';
-import type { ArchitectureComponent } from './architecture';
 import { ID_RE } from './validate';
 import { validateLightLayerMask } from './light-layers';
 import { canonicalPlaneField, planeLockOf, validatePlaneLock, type PlaneLock } from './plane-lock';
@@ -1487,7 +1486,7 @@ export function canonicalComponentsV3(comps: Record<string, unknown>): EntityCom
   if (comps['probeVolume'] !== undefined) components.probeVolume = canonicalProbeVolume(comps['probeVolume'] as ProbeVolumeComponent);
   if (comps['terrain'] !== undefined) components.terrain = retiredCopy(comps['terrain'] as RetiredObject);
   if (comps['spline'] !== undefined) components.spline = canonicalSplineKeeping(comps['spline'] as SplineComponent);
-  if (comps['architecture'] !== undefined) components.architecture = retiredCopy(comps['architecture'] as ArchitectureComponent);
+  if (comps['architecture'] !== undefined) components.architecture = retiredCopy(comps['architecture'] as RetiredObject);
   if (comps['decal'] !== undefined) components.decal = canonicalDecal(comps['decal'] as DecalComponent);
   if (comps['vertexPaint'] !== undefined) components.vertexPaint = canonicalVertexPaint(comps['vertexPaint'] as VertexPaintComponent);
   if (comps['windZone'] !== undefined) components.windZone = canonicalWindZone(comps['windZone'] as WindZoneComponent);

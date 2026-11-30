@@ -187,7 +187,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   });
   effects.registerGpuHide(level.interactors);
   const entities = new AdapterEntities(entityDocs, {
-    graph, lights, splines: level.splines, architecture: level.architecture, cover: level.scatter.drawn ? level.scatter.cover : null, clipped: level.clipped, voxelDecals: level.voxelDecals, effects, materials,
+    graph, lights, splines: level.splines, cover: level.scatter.drawn ? level.scatter.cover : null, clipped: level.clipped, voxelDecals: level.voxelDecals, effects, materials,
     lightmaps: () => state.lightmaps, realization: () => models.realization, unitBox, vertexPaint: opts.vertexPaint !== false,
   });
   {
@@ -207,7 +207,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     entityMaterials: (entityId) => materials.effective(entityId, (entityDocs.get(entityId)?.components as { materials?: Record<string, string> } | undefined)?.materials) ?? null,
     entityMaterialParams: (entityId) => materialParamsOf(entityDocs.get(entityId)?.components),
     // A copy dragged in place: the shadowed lamps near it draw their maps again.
-    copiesMoved: (spheres) => level.archHost.rooms.noteMoved(spheres),
+    copiesMoved: (spheres) => level.movers.noteMoved(spheres),
     // Painted again in place (stored paint, a brush's preview): batches and merged cells take the new paint.
     repainted: (entityId) => {
       regroupEntity(entityId);
@@ -236,9 +236,8 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     disposed: () => state.disposed,
     assetMaterials: (assetId) => (assetId === undefined ? undefined : opts.models?.assets.find((a) => a.assetId === assetId)?.materials),
     restyleView: (entityId, c) => {
-      // A spline's or an architecture's object: its view's meshes wear it (no entity node of their own).
+      // A spline's object: its view's meshes wear it (no entity node of their own).
       if ((c as { spline?: unknown }).spline !== undefined) level.splines.restyle(entityId);
-      else if ((c as { architecture?: unknown }).architecture !== undefined) level.architecture.restyle(entityId);
       else return false;
       return true;
     },
@@ -264,7 +263,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   // Occlusion culling (occlusion.ts): the project's or quality level's setting, the renderer's path, the page's pin.
   const occlusion = new OcclusionCuller({ scene, setting: () => renderControl.occlusionCulling(), renderer: () => renderer.backend, pinned: opts.occlusion ?? null, showPyramid: opts.occlusionPyramid ?? null, view: viewCull.view, gpu: () => (renderer.backend === 'webgpu' ? renderer.current() : null), computeMs: () => gpuTiming.computeMs(), canvas: renderer.canvas, changed: () => opts.onChange?.(), keep: { scene, entityOf: (o) => surface.entityOf?.(o) ?? null, node: (id) => graph.node(id), drawOf: (m) => batcher?.drawOf(m) ?? null }, fades: (o, c) => level.seeThrough.bitsFor(o, c) !== 0, ...(opts.occlusionProblem !== undefined ? { onProblem: opts.occlusionProblem } : {}) });
   /** Scenes prepared ahead of their load (released once realized). */
-  const preparations = createScenePreparations({ disposed: () => state.disposed, realization: () => models.realization, materialLibrary, architecture: level.architecture });
+  const preparations = createScenePreparations({ disposed: () => state.disposed, realization: () => models.realization, materialLibrary });
   /** The realized scenes as last followed, and the live light that draws their saved lighting (made after the scenes). */
   let followed: string[] = [];
   let surfaceLightNow: AdapterSurfaceLight | null = null;
@@ -310,7 +309,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   const clusters = new AdapterClusters({
     scene, lights, docs: entityDocs, graph,
     hidden: () => state.hiddenIds,
-    roomSeen: (k) => level.archHost.rooms.roomSeen(k),
+    roomSeen: () => true,
     bakedLight: (id) => state.lightmaps?.isBakedLight(id) === true,
     sceneNames: () => (followed.length > 0 ? followed : [(opts.snapshot.scene as { sceneId?: string }).sceneId ?? '']),
     canvas: renderer.canvas as { setAttribute?(name: string, value: string): void } | null,
@@ -318,7 +317,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
       precompile.want();
       opts.onChange?.();
     },
-    movers: () => level.archHost.rooms.movers(),
+    movers: () => level.movers.movers(),
     staticRevision: () => staticShadows?.value ?? 0,
     staticChanges: () => staticShadows?.takeLocal() ?? null,
     drawAgain: () => opts.onChange?.(),

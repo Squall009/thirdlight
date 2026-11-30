@@ -10,15 +10,14 @@
  *   means is the material's). The backend paints the stroke's dabs with
  *   project-model's `paint-brush.ts`; the page previews them with the same
  *   functions.
- * - Generated architecture keeps paint per path (an outline, a building,
- *   an element's sweep) and side (left or right of travel, or the faces
- *   looking up or down); a press paints the path nearest the point it landed
- *   on, on the side its face looks to.
+ * - A spline keeps paint per path and side (left or right of travel, or
+ *   the faces looking up or down); a press paints the side its face looks
+ *   to.
  *
  * Pure: no DOM, no three.js.
  */
 import type { CommandErrorCode } from '@thirdlight/commands';
-import type { ArchitectureComponent, PathPaintSide, SplineComponent } from '@thirdlight/project-model';
+import type { PathPaintSide, SplineComponent } from '@thirdlight/project-model';
 import { VERTEX_PAINT_BRUSH_LIMITS, newPathPlace, pathPaintFrame, pathSideOf, type PaintVec3, type VertexPaintBrush } from '@thirdlight/runtime';
 
 import { DEFAULT_BRUSH, brushRadius, brushStrokeExtras, type BrushBounds, type BrushSettings, type BrushUse } from './brush';
@@ -69,16 +68,9 @@ export function paintVerticesArgs(entityId: string, target: PaintTarget, dabs: r
 /** Dabs are sent in millimetres (a stroke stays small; the brush is far coarser). */
 export const roundDab = (p: readonly number[]): PaintVec3 => [Math.round(p[0]! * 1000) / 1000, Math.round(p[1]! * 1000) / 1000, Math.round(p[2]! * 1000) / 1000];
 
-/** The paths a generated object keeps paint for: its outlines', buildings' and swept elements'; a spline's own. */
-export function pathKeysOf(c: { architecture?: Pick<ArchitectureComponent, 'outlines' | 'buildings' | 'elements'>; spline?: SplineComponent }): string[] {
-  if (c.spline !== undefined) return ['spline'];
-  const a = c.architecture;
-  if (a === undefined) return [];
-  return [
-    ...(a.outlines ?? []).map((o) => `outline:${o.id}`),
-    ...(a.buildings ?? []).map((b) => `building:${b.id}`),
-    ...a.elements.filter((e) => (e as { path?: unknown }).path !== undefined).map((e) => `element:${e.id}`),
-  ];
+/** The paths a generated object keeps paint for: a spline's own. */
+export function pathKeysOf(c: { spline?: SplineComponent }): string[] {
+  return c.spline !== undefined ? ['spline'] : [];
 }
 
 /**
@@ -87,7 +79,7 @@ export function pathKeysOf(c: { architecture?: Pick<ArchitectureComponent, 'outl
  * nearest by distance across; on a face looking up or down, by distance
  * along the ground), the side by the face's normal. Null: it keeps no paths.
  */
-export function pathTargetAt(c: { architecture?: Pick<ArchitectureComponent, 'outlines' | 'buildings' | 'elements'>; spline?: SplineComponent }, local: readonly number[], normal: readonly number[]): { path: string; side: PathPaintSide } | null {
+export function pathTargetAt(c: { spline?: SplineComponent }, local: readonly number[], normal: readonly number[]): { path: string; side: PathPaintSide } | null {
   let best: { path: string; side: PathPaintSide; d: number } | null = null;
   const place = newPathPlace();
   for (const key of pathKeysOf(c)) {

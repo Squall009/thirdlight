@@ -9,5 +9,4 @@
 export { meshWorkerGlobalEndpoint } from './worker-port';
 export { runCoverWorker } from './cover-worker';
 export { runScatterWorker } from './scatter-worker';
-export { runArchitectureWorker } from './architecture-worker';
 export { runDecalClipWorker } from './decal-clip-worker';

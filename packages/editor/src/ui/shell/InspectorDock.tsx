@@ -20,14 +20,8 @@ import { MaterialMappingEditor } from '../material/MaterialInspector';
 import { AnimatorInspector } from '../animator/AnimatorInspector';
 import { PlayDebugView } from '../PlayDebugView';
 import { GraphInspector } from '../../graph/GraphInspector';
-import { presetChoices } from '../architecture/preset-choices';
-import { PresetSliders, presetSlidersHost } from '../architecture/PresetSliders';
-import { RoomsObjectSection } from '../architecture/RoomsObjectSection';
-import { derivePreset } from '../architecture/useRoomsBinding';
-import type { ArchitectureComponent } from '@thirdlight/project-model';
 import type { ScatterRule } from '@thirdlight/runtime';
 import { ScatterRulesEditor } from '../rules/ScatterRuleCards';
-import { ARCHITECTURE_MATERIAL_SLOT, ARCHITECTURE_PRESET_KIND, type ArchitecturePreview } from '@thirdlight/runtime';
 import { effectPortContext, shownSystem } from '../effect/EffectDocument';
 import { functionName as scriptFunctionName } from '../../session/visual-debug';
 import { behaviorPortContext } from '../../session/behavior-graph';
@@ -61,7 +55,6 @@ import type { AnimatorTools } from './useAnimatorTools';
 import type { PlaySession } from './usePlaySession';
 import type { SceneEditing } from './useSceneEditing';
 import type { EntityEditing } from './useEntityEditing';
-import { KitInspectorLink } from '../kit/KitPanels';
 import { StructureFields } from '../structure/StructureFields';
 import { WaterBodyFields } from '../water/WaterBodyFields';
 import { FogBodyFields } from '../fog/FogBodyFields';
@@ -70,7 +63,6 @@ import type { WaterBodyValue } from './useWaterTools';
 import type { FogBodyValue } from './useFogBodyTools';
 import type { StructureTools } from './useStructureTools';
 import type { StructureValue } from '../../session/structure-shape';
-import type { KitEditor } from '../kit/useKitEditor';
 
 export interface InspectorDockProps {
   width: number;
@@ -113,8 +105,6 @@ export interface InspectorDockProps {
   /** Open a prefab in the prefab editor. */
   openPrefab: (prefabId: string) => void;
   tileThumbnails: TileThumbnails | null;
-  /** The kit editor: while a kit's tab is in front, the Inspector shows what is picked in it. */
-  kit: KitEditor;
   /** Select one object (a block layer chosen in its tools). */
   select: (id: string) => void;
   /** The Scene view is in front (a block layer's tools are armed only then). */
@@ -124,8 +114,6 @@ export interface InspectorDockProps {
   /** The structure editor's commands and reports (a structure's section is drawn from them). */
   structure: StructureTools;
 }
-
-const NO_KIT_NAMES = { materials: new Map<string, string>(), graphs: new Map<string, string>() };
 
 export function InspectorDock(props: InspectorDockProps): JSX.Element {
   const { width, selected, placement } = props;
@@ -137,8 +125,6 @@ export function InspectorDock(props: InspectorDockProps): JSX.Element {
   const { observeEntity, playInfo, playing } = props.play;
   const activeVisual = activeVisualId !== null ? (behaviorViews.find((b) => b.behaviorId === activeVisualId) ?? null) : null;
   const cueOwner = props.cue.previewOwnerRef.current;
-  // A preset open in the editor window shows its sliders (dragging previews in the Scene view).
-  const archProps = presetSlidersHost(graphs, materials, (graphId, ops) => sendGraphEdit({ kind: 'graph', id: graphId }, ops), (p: ArchitecturePreview | null) => void props.viewportRef.current?.previewArchitecture(p));
   const item = props.inspectedItem;
   // What a material's Dressing card reads and sends.
   const { dressings } = props.content;
@@ -148,16 +134,9 @@ export function InspectorDock(props: InspectorDockProps): JSX.Element {
     () => ({ dressings, command: dressingCommand, newId: (name) => freeItemId(name, 'dressing', (ids) => clientRef.current?.catalog.taken(ids, ['dressing']) ?? Promise.resolve(new Set<string>())) }),
     [dressings, dressingCommand, clientRef],
   );
-  // A kit's Inspector names its parts (built only while a kit is shown).
-  const kitNames =
-    item?.kind === 'kit'
-      ? { materials: new Map(materials.map((m) => [m.materialId, m.name])), graphs: new Map(graphs.map((g) => [g.graphId, g.name])) }
-      : NO_KIT_NAMES;
   return (
     <div className={placement === 'dock' ? 'tl-dock tl-dock--right' : placement === 'edit' ? 'tl-editmode__inspector' : 'tl-dock tl-editor-window__inspector'} data-tl-inspector={placement} style={placement === 'edit' ? undefined : { width: width }}>
-    {placement === 'window' && props.kit.kit !== null ? (
-      <KitInspectorLink editor={props.kit} kit={props.kit.kit} />
-    ) : activeAnimatorId !== null && animators.some((a) => a.controllerId === activeAnimatorId) ? (
+    {activeAnimatorId !== null && animators.some((a) => a.controllerId === activeAnimatorId) ? (
       <div className="tl-inspector" aria-label="animator inspector">
         <div className="tl-panel__title">Inspector</div>
         <AnimatorInspector
@@ -206,7 +185,6 @@ export function InspectorDock(props: InspectorDockProps): JSX.Element {
     ) : openGraph !== null && graphKinds[openGraph.kind] !== undefined ? (
       <div className="tl-inspector">
         <div className="tl-panel__title">Inspector</div>
-        {openGraph.kind === ARCHITECTURE_PRESET_KIND && <PresetSliders presetId={openGraph.graphId} {...archProps} />}
         <GraphInspector
           kind={graphKinds[openGraph.kind]!}
           graph={openGraph.graph}
@@ -279,7 +257,6 @@ export function InspectorDock(props: InspectorDockProps): JSX.Element {
         open={props.assets.projectWindow.open}
         inspect={props.inspect}
         openDocument={props.openDocument}
-        kits={{ list: props.content.kits, names: kitNames }}
         loading={props.assets.loadingNames}
         asset={{
           assetOptions: props.assets.assetOptions,
@@ -326,7 +303,7 @@ export function InspectorDock(props: InspectorDockProps): JSX.Element {
   );
 }
 
-/** The height sliders' track (m) of a model's or architecture's cover rules. */
+/** The height sliders' track (m) of a model's cover rules. */
 const COVER_HEIGHT_TRACK: readonly [number, number] = [-20, 100];
 
 /** The Inspector of the selected object (several selected: the primary one). */
@@ -350,21 +327,8 @@ function EntityInspector(props: InspectorDockProps): JSX.Element {
   const copy = usePrefabCopy({ clientRef, selected, entities, runTypedCommand: props.entity.runTypedCommand, setNotice, openPrefab: props.openPrefab });
   const { addComponentTo, applyPreset, colliderFromModel3D, componentError, editComponent, editProperty, fitCapsuleToModel, propertyError, selectedSourceMaterials, setEntityMaterialParams, setEntityMaterials } = props.entity;
   const { editCopiesRef, editTransform, rename, setEntityTags, setFlag } = props.scene;
-  // A rooms object edits its rooms' presets here.
-  const arch = selected?.components['architecture'] as ArchitectureComponent | undefined;
-  const roomsSection = (() => {
-    if (selected === null || arch === undefined) return null;
-    const graphs = props.content.graphs;
-    const host = presetSlidersHost(graphs, materials, (graphId, ops) => props.docCmds.sendGraphEdit({ kind: 'graph', id: graphId }, ops), (p: ArchitecturePreview | null) => void viewportRef.current?.previewArchitecture(p));
-    const mats = selected.components['materials'] as Readonly<Record<string, string>> | undefined;
-    const derive = (base: string): void => {
-      const c = clientRef.current;
-      if (c !== null) void c.grouped((g) => derivePreset({ current: g }, graphs, presetChoices(graphs), base, selected.id, reportFailure));
-    };
-    return <RoomsObjectSection component={arch} host={host} objectSheet={mats?.[ARCHITECTURE_MATERIAL_SLOT] ?? mats?.['*'] ?? null} onChange={(next) => void editComponent(selected.id, 'architecture', Object.fromEntries((['outlines', 'buildings'] as const).filter((k) => arch[k] !== undefined || next[k] !== undefined).map((k) => [k, next[k] ?? null])))} onDerive={derive} />;
-  })();
-  // Ground cover on a model's upward faces or architecture's floors: their cover rules, one setComponent.
-  const coverSection = (component: 'model' | 'architecture'): JSX.Element | null => {
+  // Ground cover on a model's upward faces: its cover rules, one setComponent.
+  const coverSection = (component: 'model'): JSX.Element | null => {
     const c = selected?.components[component] as { scatter?: ScatterRule[] } | undefined;
     if (selected === null || c === undefined) return null;
     return (
@@ -383,7 +347,6 @@ function EntityInspector(props: InspectorDockProps): JSX.Element {
     );
   };
   const modelCover = coverSection('model');
-  const archCover = coverSection('architecture');
   return (
     <>
     {copy.menu}
@@ -475,7 +438,6 @@ function EntityInspector(props: InspectorDockProps): JSX.Element {
         selected === null
           ? {}
           : {
-              ...(roomsSection !== null || archCover !== null ? { architecture: <>{roomsSection}{archCover}</> } : {}),
               ...(modelCover !== null ? { model: modelCover } : {}),
               // What the spline writes into its scene's voxel world: named materials, and the backend's report of its last write.
               ...(selected.components['spline'] !== undefined ? { spline: <SplineVoxelFields entity={selected} tools={props.structure.splines} /> } : {}),

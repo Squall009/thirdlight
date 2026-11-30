@@ -96,7 +96,7 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     p.viewCull.dispose();
     p.occlusion.dispose();
     level.splines.dispose();
-    level.archHost.dispose();
+    level.clipWorkers.dispose();
     level.scatter.dispose();
     p.entities.disposeBoxMaterials();
     x.unitBox.dispose();
@@ -191,10 +191,6 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     setLiveLighting: (on) => p.liveLighting.set(on),
     lightingReport: () => lightingReportOf(p, state.disposed),
     bakeLighting: (o) => (state.disposed || p.surfaceLight === null ? Promise.resolve({ ok: false as const, message: 'this view has no surface cache' }) : p.surfaceLight.bake(o)),
-    setArchitectureStyles(graphs): void {
-      if (!state.disposed) level.architecture.setStyles(graphs);
-    },
-    previewArchitecture: (preview): number => (state.disposed ? 0 : level.architecture.preview(preview)),
     materialsChanged(): void {
       state.lightmaps?.refresh();
       // What the probes bounce is the surfaces' colours.
@@ -226,7 +222,7 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     clippedDecalWaits: (entityId, wait) => level.clipped?.waitForSurfaces(entityId, wait),
     paintPreview(entityId, target) {
       if (state.disposed || opts.vertexPaint === false) return null;
-      if ('path' in target) return target.path === 'spline' ? level.splines.paintPreview(entityId, target.side) : level.architecture.paintPreview(entityId, target.path, target.side);
+      if ('path' in target) return target.path === 'spline' ? level.splines.paintPreview(entityId, target.side) : null;
       return models.realization?.paintPreview(entityId, target.copy) ?? null;
     },
     paintOwnerOf(object): string | null {

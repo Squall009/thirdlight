@@ -1,11 +1,7 @@
 {
   "entries": [
-    {"file":"packages/project-model/src/arch-math.ts","name":"seededRandom","retired":true},
-    {"file":"packages/project-model/src/architecture.ts","name":"DIGEST_RE","retired":true},
-    {"file":"packages/project-model/src/architecture.ts","name":"isObj","retired":true},
     {"file":"packages/project-model/src/blocks.ts","name":"isPlainObject"},
     {"file":"packages/project-model/src/spline-mesh.ts","name":"mulQuat"},
-    {"file":"packages/three-adapter/src/architecture-view.ts","name":"architectureFromUrl","retired":true},
     {"file":"packages/three-adapter/src/effects-tsl.ts","name":"seeded-random fingerprint"},
     {"file":"packages/three-adapter/src/material-graph.ts","name":"valueNoise"},
     {"file":"tests/crash/child.ts","name":"mutation"},

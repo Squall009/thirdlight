@@ -8,7 +8,7 @@
  * once a frame has written the new colours (their bounce reads them).
  */
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_PROBE_SPACING, buildDistanceBrickSet, encodeDistanceBricks, type ArchitectureComponent } from '@thirdlight/project-model';
+import { DEFAULT_PROBE_SPACING, buildDistanceBrickSet, encodeDistanceBricks } from '@thirdlight/project-model';
 
 import { SurfaceCacheHost, markTexturesLost } from './surface-cache-host';
 import { PROBE_FLOATS, PROBE_MAX_UPDATES, PROBE_UPDATES_AT } from './surface-probes';

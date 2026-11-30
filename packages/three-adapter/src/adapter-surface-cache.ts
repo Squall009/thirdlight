@@ -51,10 +51,8 @@ export function createAdapterSurfaceCache(d: { opts: SceneAdapterOptions; scene:
   };
   const host = new SurfaceCacheHost(
     {
-      architecture: () => level.architecture.surfaceObjects().map((a) => ({ ...a, ...layersOf(a.id) })),
       models,
       bricks: (assetId, version) => opts.models?.resolveBricks?.(assetId, version) ?? null,
-      rooms: () => level.archHost.rooms.lighting(),
       modelAlive: (id) => docs.has(id) && entities.staticScopes.has(id),
     },
     DEFAULT_SURFACE_CACHE_MIB * MIB,

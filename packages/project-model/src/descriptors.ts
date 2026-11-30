@@ -38,7 +38,6 @@
 
 import { UI_DESCRIPTORS } from './ui-descriptors';
 import { spline } from './spline-descriptor';
-import { architecture } from './architecture-descriptor';
 import { decal } from './decal-descriptor';
 import { vertexPaint } from './vertex-paint-descriptor';
 import { windZone } from './wind-descriptor';
@@ -98,7 +97,6 @@ const COMPONENTS: readonly ComponentDescriptor[] = [
   folder,
   behaviorGroupC,
   spline,
-  architecture,
   voxelWorld,
   voxelStructure,
   waterBody,

@@ -19,14 +19,14 @@ import type { PointerSample } from './actions';
 import type { RuntimeViews } from './views';
 import type { PlaneLocks } from './plane-locks';
 import type { BodySuspension } from './body-suspension';
-import type { RuntimeLevel } from './level-sim';
+import type { RuntimeSplines } from './splines';
 
 /** What the queries read of the runtime (read at each call: the runtime makes its parts after this). */
 export interface PhysicsQueryHost {
   readonly physics3d: PhysicsPort3D | undefined;
   readonly controllers: PlayerControllers;
   readonly views: RuntimeViews;
-  readonly level: RuntimeLevel;
+  readonly splines: RuntimeSplines;
   readonly tags: LiveTagIndex | null;
   readonly planes: PlaneLocks;
   /** The default plane of the scene an object is in (null: none). */

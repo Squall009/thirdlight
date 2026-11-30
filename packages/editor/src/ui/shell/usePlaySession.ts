@@ -7,7 +7,7 @@
  * renderer and game mode, clearing the Play save).
  */
 import { useCallback, useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
-import { BATCHING_URL_PARAM, OCCLUSION_URL_PARAM, occlusionFromUrl, PORTALS_URL_PARAM, BUILD_KEEP_URL_PARAM, buildKeepFromUrl, MERGING_URL_PARAM, RELEASED_BUILD_KEEP_MS, pageSearch, rendererPreferenceFromUrl, RENDERER_URL_PARAM, RENDER_URL_PARAMS, renderSettingsFromUrl, SHADOW_CACHE_URL_PARAM, SLOW_FRAMES_URL_PARAM, slowFramesFromUrl, UPSCALE_URL_PARAM, upscaleFilterFromUrl, TAAU_URL_PARAM, taauFlag, SURFACE_READ_URL_PARAM, VOLUME_SETTINGS_URL_PARAM, VOXEL_LIGHT_URL_PARAM, VOXEL_PATHS_URL_PARAM, VOXEL_GAS_URL_PARAM, VOXEL_LIQUID_URL_PARAM, VOXEL_SHADOWS_URL_PARAM, VOXEL_SUN_URL_PARAM, FAR_PASS_URL_PARAM, FAR_FEEDBACK_URL_PARAM, FINE_BRICKS_URL_PARAM, FINE_TEXTURE_URL_PARAM } from '@thirdlight/three-adapter';
+import { BATCHING_URL_PARAM, OCCLUSION_URL_PARAM, occlusionFromUrl, BUILD_KEEP_URL_PARAM, buildKeepFromUrl, MERGING_URL_PARAM, RELEASED_BUILD_KEEP_MS, pageSearch, rendererPreferenceFromUrl, RENDERER_URL_PARAM, RENDER_URL_PARAMS, renderSettingsFromUrl, SHADOW_CACHE_URL_PARAM, SLOW_FRAMES_URL_PARAM, slowFramesFromUrl, UPSCALE_URL_PARAM, upscaleFilterFromUrl, TAAU_URL_PARAM, taauFlag, SURFACE_READ_URL_PARAM, VOLUME_SETTINGS_URL_PARAM, VOXEL_LIGHT_URL_PARAM, VOXEL_PATHS_URL_PARAM, VOXEL_GAS_URL_PARAM, VOXEL_LIQUID_URL_PARAM, VOXEL_SHADOWS_URL_PARAM, VOXEL_SUN_URL_PARAM, FAR_PASS_URL_PARAM, FAR_FEEDBACK_URL_PARAM, FINE_BRICKS_URL_PARAM, FINE_TEXTURE_URL_PARAM } from '@thirdlight/three-adapter';
 import { GRID_STAMP_URL_PARAM, VOXEL_GRIDS_URL_PARAM } from '@thirdlight/voxel';
 import { pageFlagOn } from '@thirdlight/shared';
 import { FRAME_RATE_CAP_URL_PARAM, frameRateCapFromUrl, SIM_DELAY_URL_PARAM, simDelayFromUrl } from '@thirdlight/runtime';
@@ -423,7 +423,7 @@ export type PlaySession = ReturnType<typeof usePlaySession>;
 /** The page's culling comparisons (`?occlusion=`, its pyramid view included, and `?portals=off`) as Play's query part. */
 function cullingFlags(search: string): string {
   const occlusion = occlusionFromUrl(search) !== null ? new URLSearchParams(search).get(OCCLUSION_URL_PARAM) : null;
-  return `${occlusion !== null ? `&${OCCLUSION_URL_PARAM}=${encodeURIComponent(occlusion)}` : ''}${pageFlagOn(search, PORTALS_URL_PARAM) ? '' : `&${PORTALS_URL_PARAM}=off`}`;
+  return `${occlusion !== null ? `&${OCCLUSION_URL_PARAM}=${encodeURIComponent(occlusion)}` : ''}`;
 }
 
 /** The page's render-setting flags (`?ao=`, `?renderScale=`, `?dynamicResolution=`) as Play's query part. */

@@ -34,7 +34,7 @@ import { pageFlagOn, sha256HexAsync } from '@thirdlight/shared';
 import { audioSpatialOf, dependencyTables, isStampedModelRow, isStoredVertexColors, depthBufferOf, instanceChunkSizeOf, lodTuningOf, type ModelLodSettings, materialTextureRefs, PHYSICS_3D_MODULE_ID, scanDependencies, textureBudgetBytesOf, voxelPieceSeedOf, type MaterialDef, type ModelColliderTable, type SaveSchema, type GraphDocument, type QualityLevelConfig, type VoxelTextureMap } from '@thirdlight/project-model';
 import { assetVersionKey, createResourceManager, fixedStepHzOf, voxelCoverTable, type VoxelCoverTable, ownRenderSettingsOf, EMBEDDED_TEXTURES_LISTED, embeddedTextureBytes, qualityLevelOf, qualityLevelsOf, renderSettingsOf, seeThroughSettingsOfProject, type ResourceManager, type ResourceObservation } from '@thirdlight/runtime';
 import { attachBrowserInput, DEFAULT_INPUT_CONFIG, DEFAULT_INPUT_CONFIG_3D, focusGameSurface, type InputConfigLike } from '@thirdlight/input';
-import { architectureFromUrl, BATCHING_URL_PARAM, DECALS_URL_PARAM, seeThroughCutFromUrl, seeThroughFromUrl, occlusionFromUrl, occlusionPyramidFromUrl, PAINT_URL_PARAM, PORTALS_URL_PARAM, createBrowserMeshWorker, SCATTER_URL_PARAM, SPLINES_URL_PARAM, createSceneAdapter, createTextureStreamer, decodeTexture, effectsOptionFrom, environmentHasLook, MERGING_URL_PARAM, pageSearch, qualityFromUrl, resolveRendererPreference, setKtx2DecoderBase, renderSettingsFromUrl, SHADOW_CACHE_URL_PARAM, slowFramesFromUrl, upscaleFilterFromUrl } from '@thirdlight/three-adapter';
+import { BATCHING_URL_PARAM, DECALS_URL_PARAM, seeThroughCutFromUrl, seeThroughFromUrl, occlusionFromUrl, occlusionPyramidFromUrl, PAINT_URL_PARAM, createBrowserMeshWorker, SCATTER_URL_PARAM, SPLINES_URL_PARAM, createSceneAdapter, createTextureStreamer, decodeTexture, effectsOptionFrom, environmentHasLook, MERGING_URL_PARAM, pageSearch, qualityFromUrl, resolveRendererPreference, setKtx2DecoderBase, renderSettingsFromUrl, SHADOW_CACHE_URL_PARAM, slowFramesFromUrl, upscaleFilterFromUrl } from '@thirdlight/three-adapter';
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
 import { fineBricksFromUrl, textureUnitGuardOf, VOXEL_LIGHT_STORES, VoxelFocusRooms, VoxelKitMeshes, voxelKitImageRefs, voxelKitMeshRefs, VoxelWorldDraws, walkBenchRays, type GlbLoaderPort, type WalkBenchKind, type WalkGpuRay, type VoxelKitTextures, type VoxelGridRenderer, type VoxelKitRecordLike, type VoxelLightStore, type VoxelLookRecord } from '@thirdlight/three-adapter';
 import type { ShippedVoxelWorld } from './voxel-shipped';
@@ -123,7 +123,6 @@ import { pageAudio } from './page-audio';
 import { mipPartsOf, modelBricksOf } from './asset-reader';
 import { composeOverlay } from './overlay-capture';
 import { statsOverlayModeOf } from './stats-overlay';
-import { browserArchitectureStore } from './architecture-store';
 import { pageProfile } from './page-profile';
 import { PageSplineBlobs } from './spline-blobs';
 
@@ -163,8 +162,6 @@ export interface GamePageManifest {
   rigs?: Record<string, unknown>;
   /** The models' `_COL` parts (colliders `{type: 'model'}` are made of them). */
   modelColliders?: ModelColliderTable;
-  /** Generated architecture's style and preset graphs. */
-  architectureStyles?: GraphDocument[];
   /** The prefab definitions scripts spawn. */
   prefabs?: unknown[];
   /** The block types and cell fields block layers use. */
@@ -220,8 +217,6 @@ export interface GamePageOptions {
   readonly physics3dUrl: string;
   /** The block mesh worker's script (absent: block chunks mesh on the page). */
   readonly meshWorkerUrl?: string;
-  /** Keep generated architecture's chunks in the player's browser between visits (an exported game). */
-  readonly keepGeneratedArchitecture?: boolean;
   /** Where three's Draco and Basis decoders are served (ends in `/`). */
   readonly decoderBase: string;
   /** The simulation module specs this page links. */
@@ -630,8 +625,6 @@ function runtimeSnapshotOf(authored: RuntimeSnapshot, content: RuntimeContent<Ga
     ...(manifest.rigs !== undefined ? { rigs: manifest.rigs } : {}),
     // The models' collision parts colliders `{type: 'model'}` are made of.
     ...(manifest.modelColliders !== undefined ? { modelColliders: manifest.modelColliders } : {}),
-    // The style and preset graphs generated architecture's outlines are made by (its colliders too).
-    ...(manifest.architectureStyles !== undefined ? { architectureStyles: manifest.architectureStyles } : {}),
     // The graph materials' parameters scripts set per object (ctx.materials).
     ...(materialCatalog !== undefined ? { materialCatalog } : {}),
     // The materials a swap may name (every material the game ships).
@@ -1194,17 +1187,10 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
           // The scatter rules' copies drawn unless the page says ?scatter=off (a diagnostic comparison).
           scatter: pageFlagOn(pageSearch(), SCATTER_URL_PARAM),
           splines: pageFlagOn(pageSearch(), SPLINES_URL_PARAM),
-          // Generated architecture drawn unless the page says ?architecture=off; an export keeps its chunks between visits.
-          architecture: architectureFromUrl(pageSearch()),
-          // What the rooms' portals do not show is left out unless the page says ?portals=off (a diagnostic comparison).
-          portals: pageFlagOn(pageSearch(), PORTALS_URL_PARAM),
           // Occlusion culling on the setting's path unless the page pins one (?occlusion=off|hiz|pyramid, a diagnostic comparison).
           occlusion: occlusionFromUrl(pageSearch()),
           occlusionPyramid: occlusionPyramidFromUrl(pageSearch()),
           ...(o.onProblem !== undefined ? { occlusionProblem: o.onProblem, textureUnitProblem: o.onProblem } : {}),
-          ...(o.keepGeneratedArchitecture === true ? ((store) => (store !== null ? { architectureStore: store } : {}))(browserArchitectureStore()) : {}),
-          // The style and preset graphs outlines are made by.
-          ...(manifest.architectureStyles !== undefined ? { architectureStyles: manifest.architectureStyles } : {}),
           ...(readBuffer !== undefined ? { resolveBuffer: readBuffer } : {}),
           // The project's LOD bias and hysteresis.
           lod: lodTuningOf(settings),
@@ -1214,7 +1200,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
           shadowCache: pageFlagOn(pageSearch(), SHADOW_CACHE_URL_PARAM),
           // Projected decals drawn unless the page says ?decals=off (a diagnostic comparison).
           projectedDecals: pageFlagOn(pageSearch(), DECALS_URL_PARAM) && (o.onProblem !== undefined ? { onProblem: o.onProblem } : true),
-          // Clipped decals too (an export keeps their meshes with the architecture's chunks between visits).
+          // Clipped decals too.
           clippedDecals: pageFlagOn(pageSearch(), DECALS_URL_PARAM),
           // Vertex paint drawn unless the page says ?paint=off (a diagnostic comparison).
           vertexPaint: pageFlagOn(pageSearch(), PAINT_URL_PARAM) && (o.onProblem !== undefined ? { onProblem: o.onProblem } : true),

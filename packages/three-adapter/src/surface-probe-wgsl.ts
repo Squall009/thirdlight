@@ -27,7 +27,7 @@
 import { RESOLVE_PAGE, RESOLVE_RING } from './surface-resolve';
 import { SURFACE_PAGE_TEXELS } from './surface-cache-atlas';
 import { ALBEDO_CELLS, ALBEDO_PAGE_STEP, ALBEDO_RING_STEP } from './surface-cache-lookup';
-import { NO_ROOM, ROOM_EXIT_MARGIN, roomsWgsl } from './surface-rooms';
+import { NO_ROOM, ROOM_EXIT_MARGIN, roomsWgsl } from './surface-room-words';
 import { GOLDEN_ANGLE, GRID_WORDS, NO_BRICK_WORD, PROBE_AXIS_RAYS, PROBE_RAYS, PROBE_SH_RAYS, SH_E0, SH_E1, SH_Y0, SH_Y1 } from './surface-probes';
 import { PROBE_WEIGHT_FILLED, PROBE_WEIGHT_MOVED } from './probe-weights';
 import { PROBE_VALIDITY_THRESHOLD } from '@thirdlight/project-model';

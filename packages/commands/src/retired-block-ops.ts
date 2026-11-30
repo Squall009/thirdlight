@@ -13,6 +13,8 @@
  * `setCellFields` that adds or changes a field write the value given, and
  * the retired-format check refuses them (`retired_format`), as it refuses
  * `editBlocks` before it runs: nothing creates or edits a retired format.
+ * Level kits (`content.kits`) are the same: `deleteKit {kitId}` removes one,
+ * `setKit` writes the value given and is refused.
  * The values are plain JSON here; their stored form is the value read.
  */
 import { retiredCopy, type BlockLayerData, type RetiredObject, type SceneV4 } from '@thirdlight/project-model';
@@ -20,13 +22,14 @@ import { retiredCopy, type BlockLayerData, type RetiredObject, type SceneV4 } fr
 import { fieldValue } from './errors';
 import { contentOf, type OpInput } from './content-ops';
 import { deepClone, gateResultState, type OpOutcome } from './ops';
-import type { ContentDocument, SceneDocument, SetBlockStampChange, SetBlockTypeChange, SetCellFieldsChange } from './types';
+import type { ContentDocument, SceneDocument, SetBlockStampChange, SetBlockTypeChange, SetCellFieldsChange, SetKitChange } from './types';
 
-type RetiredContent = ContentDocument & { blockTypes?: RetiredObject[]; cellFields?: RetiredObject[]; blockStamps?: RetiredObject[] };
+type RetiredContent = ContentDocument & { blockTypes?: RetiredObject[]; cellFields?: RetiredObject[]; blockStamps?: RetiredObject[]; kits?: RetiredObject[] };
 
 export const blockTypesOf = (c: ContentDocument): RetiredObject[] => (c as RetiredContent).blockTypes ?? [];
 export const cellFieldsOf = (c: ContentDocument): RetiredObject[] => (c as RetiredContent).cellFields ?? [];
 export const blockStampsOf = (c: ContentDocument): RetiredObject[] => (c as RetiredContent).blockStamps ?? [];
+export const kitsOf = (c: ContentDocument): RetiredObject[] => (c as RetiredContent).kits ?? [];
 
 /** A scene's layer entry (null: none). */
 export function layerDataOf(scene: SceneDocument, entityId: string): BlockLayerData | null {
@@ -53,7 +56,7 @@ export function withoutLayersOf(scene: SceneDocument, ids: ReadonlySet<string>):
 }
 
 /** A retired content list with one entry set (null: removed) by its id field, kept in the order read. */
-function withEntry(content: ContentDocument, key: 'blockTypes' | 'blockStamps', idKey: string, id: string, value: RetiredObject | null): ContentDocument {
+function withEntry(content: ContentDocument, key: 'blockTypes' | 'blockStamps' | 'kits', idKey: string, id: string, value: RetiredObject | null): ContentDocument {
   const c = { ...(content as RetiredContent) };
   const list = (c[key] ?? []).filter((x) => x[idKey] !== id);
   if (value !== null) list.push(retiredCopy(value));
@@ -64,6 +67,7 @@ function withEntry(content: ContentDocument, key: 'blockTypes' | 'blockStamps', 
 
 export const withBlockType = (content: ContentDocument, blockId: string, t: RetiredObject | null): ContentDocument => withEntry(content, 'blockTypes', 'blockId', blockId, t);
 export const withBlockStamp = (content: ContentDocument, stampId: string, s: RetiredObject | null): ContentDocument => withEntry(content, 'blockStamps', 'stampId', stampId, s);
+export const withKit = (content: ContentDocument, kitId: string, k: RetiredObject | null): ContentDocument => withEntry(content, 'kits', 'kitId', kitId, k);
 
 export function withCellFields(content: ContentDocument, fields: readonly RetiredObject[]): ContentDocument {
   const c = { ...(content as RetiredContent) };
@@ -72,7 +76,7 @@ export function withCellFields(content: ContentDocument, fields: readonly Retire
   return c;
 }
 
-function commitContent(input: OpInput, next: ContentDocument, change: SetBlockTypeChange | SetCellFieldsChange | SetBlockStampChange, inverse: import('./types').InverseSpec): OpOutcome {
+function commitContent(input: OpInput, next: ContentDocument, change: SetBlockTypeChange | SetCellFieldsChange | SetBlockStampChange | SetKitChange, inverse: import('./types').InverseSpec): OpOutcome {
   const resultScene = { ...input.scene, revision: input.scene.revision + 1 };
   const gate = gateResultState({ scene: input.scene, content: contentOf(input.content), manifest: input.manifest }, resultScene, next);
   if (!gate.ok) return gate;
@@ -114,4 +118,18 @@ export function applyDeleteBlockStamp(input: OpInput, args: { stampId: string })
   const previous = blockStampsOf(content).find((s) => s['stampId'] === args.stampId) ?? null;
   if (previous === null) return { ok: false, error: { ...fieldValue('/args/stampId', args.stampId, 'an existing stampId', 'no stamp with this id'), code: 'reference_missing' } };
   return commitContent(input, withBlockStamp(content, args.stampId, null), { type: 'setBlockStamp', stampId: args.stampId, previous: deepClone(previous), next: null } as SetBlockStampChange, { kind: 'setBlockStamp', stampId: args.stampId, restore: deepClone(previous) } as import('./types').InverseSpec);
+}
+
+export function applySetKit(input: OpInput, args: { kit: RetiredObject }): OpOutcome {
+  const content = contentOf(input.content);
+  const kitId = idOf(args.kit, 'kitId');
+  const previous = kitsOf(content).find((k) => k['kitId'] === kitId) ?? null;
+  return commitContent(input, withKit(content, kitId, args.kit), { type: 'setKit', kitId, previous: previous === null ? null : deepClone(previous), next: deepClone(args.kit) }, { kind: 'setKit', kitId, restore: previous === null ? null : deepClone(previous) } as import('./types').InverseSpec);
+}
+
+export function applyDeleteKit(input: OpInput, args: { kitId: string }): OpOutcome {
+  const content = contentOf(input.content);
+  const previous = kitsOf(content).find((k) => k['kitId'] === args.kitId) ?? null;
+  if (previous === null) return { ok: false, error: { ...fieldValue('/args/kitId', args.kitId, 'an existing kitId', 'no kit with this id'), code: 'reference_missing' } };
+  return commitContent(input, withKit(content, args.kitId, null), { type: 'setKit', kitId: args.kitId, previous: deepClone(previous), next: null }, { kind: 'setKit', kitId: args.kitId, restore: deepClone(previous) } as import('./types').InverseSpec);
 }

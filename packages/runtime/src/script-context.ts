@@ -29,7 +29,7 @@ import type { RuntimeViews } from './views';
 import type { UiState } from './ui';
 import type { RuntimeVoxels } from './voxel-worlds';
 import { uiControlOf } from './ui-control';
-import type { RuntimeLevel } from './level-sim';
+import type { RuntimeSplines } from './splines';
 import type {
   BehaviorLifecycle,
   BehaviorModes,
@@ -62,7 +62,7 @@ export interface ScriptContextParts {
   readonly cursor: unknown;
   readonly inputStatus: RuntimeInputStatus;
   readonly debugCommands: DebugCommands;
-  readonly level: RuntimeLevel;
+  readonly splines: RuntimeSplines;
   readonly materials: RuntimeMaterials;
   readonly entityAccess: EntityAccess;
   readonly shell: BehaviorShell;
@@ -176,7 +176,7 @@ function contextFields(p: ScriptContextParts, phase: SimulationPhase, modes: Beh
   const debugCommands = p.debugCommands;
   fields['debug'] = { value: Object.freeze({ command: (name: string, options?: DebugCommandOptions) => debugCommands.declare(name, options, phase === 'intent') }), enumerable: true };
   // The splines.
-  fields['splines'] = { value: p.level.splines.api, enumerable: true };
+  fields['splines'] = { value: p.splines.api, enumerable: true };
   // The scenes' voxel worlds.
   fields['voxels'] = { value: p.voxels.api, enumerable: true };
   // Graph-material parameters per object.

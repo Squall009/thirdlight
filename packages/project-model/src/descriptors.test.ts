@@ -39,8 +39,8 @@ import { REMOVED_COMPONENTS } from './removed-game-data';
 import { COMPONENT_ENTITY_REFS } from './prefab-entity-refs';
 import { RETIRED_CONTENT_KEYS } from './retired-formats';
 
-/** Block layers' and heightfield terrain's components went with their descriptors (a project's are kept as JSON values, H1). */
-const UNDESCRIBED = ['blockLayer', 'blockFootprint', 'terrain'];
+/** Block layers', heightfield terrain's and generated architecture's components went with their descriptors (a project's are kept as JSON values, H1). */
+const UNDESCRIBED = ['blockLayer', 'blockFootprint', 'terrain', 'architecture'];
 const described = (name: string): boolean => !UNDESCRIBED.includes(name.split('/')[0]!);
 import type { ModelErrorV2 } from './errors';
 import { validateInput } from './input';
@@ -49,8 +49,6 @@ import { validateEventCues } from './event-cues';
 import { validateShell } from './shell';
 import { MATERIAL_PARAMS, MATERIAL_SHADERS, MATERIAL_TEXTURE_SLOTS, validateEnvironment, validateMaterials, validateSceneEnvironment } from './materials';
 import { validateEffects } from './effects';
-import { validateArchitectureComponent } from './architecture';
-import { validateKits } from './kits';
 import { isRetiredComponent } from './retired-formats';
 import { validateSplineComponent } from './spline';
 import { validateUiDocument } from './ui-documents';
@@ -121,7 +119,6 @@ function discriminators(fields: readonly FieldDescriptor[]): Set<string> {
 const visited = new Set<FieldDescriptor>();
 /** The validators of the components the scene keeps as stored (and of the spline, whose retired sections it keeps). */
 const RETIRED_OWN_VALIDATORS: Readonly<Record<string, (v: unknown, path: string, errors: ModelErrorV2[]) => void>> = {
-  architecture: validateArchitectureComponent as never,
   spline: validateSplineComponent as never,
 };
 const failures: string[] = [];
@@ -465,7 +462,7 @@ const PARTNERS: Record<string, Obj> = {
   materialParams: { box: { size: [1, 1, 1] } },
   animator: { model: { asset: { assetId: 'model-a' } } },
   modelAnimation: { model: { asset: { assetId: 'model-a' } } },
-  // Painted meshes are a model's, painted paths a spline's (or generated architecture's).
+  // Painted meshes are a model's, painted paths a spline's.
   vertexPaint: { model: { asset: { assetId: 'model-a' } }, spline: { points: [{ at: [0, 0, 0] }, { at: [10, 0, 0] }] } },
 };
 function entityScene(name: string, value: J, extra: Obj = {}): J {
@@ -517,7 +514,6 @@ const COMPONENT_BASES: Record<string, J[]> = {
   fogBody: [{ world: 'town_1', size: [40, 6, 30], material: 41, density: 8, fade: 2 }, { world: 'town_1', size: [0.5, 0.5, 0.5], material: 41, density: 15, fade: 0 }],
   vertexPaint: [{ meshes: [{ mesh: 'Body/Hull#0', vertices: 120, positions: 'a'.repeat(16), paint: 'b'.repeat(64) }], paths: [{ path: 'spline', side: 'top', origin: [-4, -8], size: [40, 16], paint: 'c'.repeat(64) }] }],
   decal: [{ size: [2, 1, 0.5], mode: 'clipped', material: 'mat-a', opacity: { albedo: 0.5, normal: 1, roughness: 0, metalness: 0.2, occlusion: 0.7, emission: 0.1 }, normalFade: 60, edgeFade: [0.1, 0.4], fadeDistance: 40, sortOrder: -3, layers: 6 }],
-  architecture: [{ elements: [{ id: 'wall', kind: 'sweep', path: { points: [[0, 0, 0], [6, 0, 0]] }, profile: 'wall' }], profiles: { wall: { points: [[0, 0], [0, 3]], slots: ['lower_wall'] } }, overrides: [{ element: 'wall', segment: 0, model: { assetId: 'model-a' } }], chunkSize: 16, seed: 7, ao: { strength: 0.5, radius: 0.4 }, lodDistance: 30, castShadow: false, receiveShadow: false, baked: 'd'.repeat(64), layer: 'floor' , decalLayers: 1, kitId: 'town', seeThrough: false, furnishing: 'starter-furnishing' }],
   spline: [{ points: [{ at: [0, 0, 0], tangent: [1, 0, 0], width: 6, roll: 5 }, { at: [10, 1, 0] }, { at: [20, 0, 5] }], closed: true, width: 8, terrain: { shape: 'carve', falloff: 3, depth: 1, offset: 0.2, paint: { layer: 2, strength: 0.5, width: 6, falloff: 1 }, order: 1 }, scatter: { margin: 2, rules: ['trees'] }, mesh: { kind: 'water', profile: [[-1, 0], [1, 0]], offset: -0.3, tiling: 8, step: 2, collision: false, castShadow: false, receiveShadow: false, flow: 2, foam: 1 }, pieces: [{ asset: { assetId: 'model-a', piece: 'Post' }, spacing: 3, start: 1, offset: [2, 0], yaw: 90, upright: false, collide: false, castShadow: false }], data: 'c'.repeat(64) , decalLayers: 1 }, { points: [{ at: [0, 0, 0] }, { at: [10, 0, 0] }], voxels: { kind: 'road', material: 3, bed: { material: 4, depth: 1 }, shoulder: { width: 2, slope: 1 }, clear: 2 } }],
   terrain: [{ tileSamples: 129, spacing: 2, heightRange: [-10, 90], tiles: [{ x: 0, z: 0 }, { x: 1, z: -1, data: 'b'.repeat(64) }], lodDistance: 300, collision: false, macroDistance: 400, streaming: { render: 1200, collision: 96, scatter: 800, hysteresis: 32 }, overview: 'c'.repeat(64), uvOrigin: [16, -8] , decalLayers: 1, seeThrough: false }],
   collider: [
@@ -951,7 +947,6 @@ function runAllProbes(): void {
   probe('voxelKits', contentErrors, contentDoc({ voxelKits: [{ kitFormat: 1, voxelKitId: 'log', name: 'Log', version: 1, materialType: 'wood', materials: [3], slots: { 'edge-out-top': { meshes: [{ mesh: { assetId: 'logs', digest: 'a'.repeat(64) }, rotation: 5 }] } }, jitter: 1.5, trimLayout: 'detail-draft', wallTopFill: true, gameData: { hits: 2 } }] }), '/voxelKits', block('voxelKits'), 'voxelKits:');
   // A dressing: a large species, whose spacing runs to the scatter rules' bound (a cover species' ends at the fields' reach).
   probe('dressings', contentErrors, contentDoc({ dressings: [{ dressingFormat: 1, dressingId: 'meadow', name: 'Meadow', species: [{ model: 'grass-tuft', class: 'large', density: 2, spacing: 0.5, scale: [0.8, 1.2], yaw: 180, align: 0.5, seed: 3, conditions: { slope: { max: 30 } } }] }] }), '/dressings', block('dressings'), 'dressings:');
-  probe('kits', (v) => errorsOf((e) => validateKits((v as Obj)['kits'], '/kits', e)), contentDoc({ kits: [{ kitId: 'town', name: 'Town', description: 'Plaster and timber', thumbnail: 'town-pic', trimMaterial: 'town-trim', presets: ['house'], blockTypes: ['wall'], pieces: { door: [{ assetId: 'doors', piece: 'Door_A', weight: 2 }] } }] }), '/kits', block('kits'), 'kits:');
   // UI documents and themes (json items).
   probe('uiDocuments', contentErrors, contentDoc({ uiDocuments: [{ uiDocumentId: 'hud', name: 'HUD', root: { type: 'panel' } }] }), '/uiDocuments', block('uiDocuments'), 'uiDocuments:');
   probe('uiThemes', contentErrors, contentDoc({ uiThemes: [{ uiThemeId: 'base', name: 'Base', styles: {} }] }), '/uiThemes', block('uiThemes'), 'uiThemes:');
@@ -992,7 +987,7 @@ function runAllProbes(): void {
     // `game` stays a stored key that is always null (a block is refused), so it has nothing to describe.
     if (t === 'game') continue;
     // A retired content block is kept as its JSON value; block layers' went with their descriptors.
-    if ((RETIRED_CONTENT_KEYS as readonly string[]).includes(t) && t !== 'kits') continue;
+    if ((RETIRED_CONTENT_KEYS as readonly string[]).includes(t)) continue;
     if (!contentErrors({ ...root, [t]: { zz: 1 } }).some((e) => e.path === `/${t}` && isUnknownKey(e))) fail(`content: the validator knows block "${t}" but it has no descriptor`);
   }
   for (const b of DESCRIPTORS.content) if (b.required) expectErr(ctx, setAt(root, `/${b.key}`, undefined), `/${b.key}`, 'removing a required block');

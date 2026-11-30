@@ -26,7 +26,6 @@ const MATERIALS: MaterialDef[] = [
   { materialId: 'plain-blue', name: 'Blue', shader: 'standard', params: { color: '#0000ff' }, textures: {} },
   { materialId: 'unused', name: 'Unused', shader: 'standard', params: {}, textures: {} },
 ];
-const noStyles = () => ({ presets: new Map() }) as never;
 
 describe('shippedMaterials', () => {
   it('ships the used instances resolved, neither their parent nor anything unused', () => {
@@ -35,7 +34,6 @@ describe('shippedMaterials', () => {
       entities: [{ components: { box: {}, materials: { '*': 'glow-red' } } }, { components: { box: {}, materials: { '*': 'plain-blue' } } }],
       // A model asset's default mapping names the yellow instance.
       assets: [{ materials: { '*': 'glow-yellow' } }],
-      styles: noStyles,
     })!;
     expect(shipped.map((m) => m.materialId).sort()).toEqual(['glow-red', 'glow-yellow', 'plain-blue']);
     expect(shipped.some((m) => m.instanceOf !== undefined)).toBe(false);
@@ -43,12 +41,12 @@ describe('shippedMaterials', () => {
     expect(yellow.parameters).toEqual([{ key: 'tint', type: 'color', default: '#ffff00' }]);
     expect(yellow.graph).toEqual(GLOW.graph);
     // Named directly, the parent ships too.
-    const withParent = shippedMaterials({ content: { materials: MATERIALS }, entities: [{ components: { box: {}, materials: { '*': 'glow' } } }], assets: [], styles: noStyles })!;
+    const withParent = shippedMaterials({ content: { materials: MATERIALS }, entities: [{ components: { box: {}, materials: { '*': 'glow' } } }], assets: [] })!;
     expect(withParent.map((m) => m.materialId)).toEqual(['glow']);
     // A material only a script names ships once it is loadable (a label).
-    const loadable = shippedMaterials({ content: { materials: MATERIALS, loadable: [{ kind: 'material', id: 'unused', labels: ['swaps'] }] }, entities: [], assets: [], styles: noStyles })!;
+    const loadable = shippedMaterials({ content: { materials: MATERIALS, loadable: [{ kind: 'material', id: 'unused', labels: ['swaps'] }] }, entities: [], assets: [] })!;
     expect(loadable.map((m) => m.materialId)).toEqual(['unused']);
-    expect(shippedMaterials({ content: {}, entities: [], assets: [], styles: noStyles })).toBeUndefined();
+    expect(shippedMaterials({ content: {}, entities: [], assets: [] })).toBeUndefined();
   });
 
   it('ships a voxel world\'s gas materials with their plain look: the colour and full density a game\'s fog is drawn with, an instance\'s folded onto its base\'s', () => {
@@ -58,7 +56,7 @@ describe('shippedMaterials', () => {
       { materialId: 'smoke', name: 'Smoke', shader: 'standard', params: {}, textures: {}, voxel: { id: 33, use: 'gas' } },
       { materialId: 'rock', name: 'Rock', shader: 'standard', params: { color: '#404040' }, textures: {}, voxel: { id: 2, use: 'terrain' } },
     ];
-    const shipped = shippedMaterials({ content: { materials }, entities: [{ components: { voxelWorld: { world: 'w' } } }], assets: [], styles: noStyles })!;
+    const shipped = shippedMaterials({ content: { materials }, entities: [{ components: { voxelWorld: { world: 'w' } } }], assets: [] })!;
     const voxel = Object.fromEntries(shipped.map((m) => [m.materialId, m.voxel]));
     expect(voxel['mist']).toEqual({ id: 31, use: 'gas', gas: { color: '#dfe6ea', density: 0.4 } });
     expect(voxel['mist-thick']).toEqual({ id: 32, use: 'gas', gas: { color: '#dfe6ea', density: 2 } });
@@ -66,7 +64,7 @@ describe('shippedMaterials', () => {
     expect(voxel['smoke']).toEqual({ id: 33, use: 'gas' });
     expect(voxel['rock']).toEqual({ id: 2, use: 'terrain' });
     // Without a voxel world nothing names them.
-    expect(shippedMaterials({ content: { materials }, entities: [], assets: [], styles: noStyles })).toEqual([]);
+    expect(shippedMaterials({ content: { materials }, entities: [], assets: [] })).toEqual([]);
   });
 
   it('ships the dressings a voxel world\'s materials name, a variant\'s own with its chain folded in, and not one nothing shipped names', () => {
@@ -78,7 +76,7 @@ describe('shippedMaterials', () => {
       { materialId: 'grass-lush', name: 'Lush grass', shader: 'standard', params: {}, textures: {}, instanceOf: 'grass', voxel: { id: 5 } } as MaterialDef,
       { materialId: 'road', name: 'Road', shader: 'standard', params: {}, textures: {}, voxel: { id: 6, use: 'terrain' } },
     ];
-    const shipped = shippedMaterials({ content: { materials }, entities: [{ components: { voxelWorld: { world: 'w' } } }], assets: [], styles: noStyles })!;
+    const shipped = shippedMaterials({ content: { materials }, entities: [{ components: { voxelWorld: { world: 'w' } } }], assets: [] })!;
     const voxel = Object.fromEntries(shipped.map((m) => [m.materialId, m.voxel]));
     // The runtime reads no instance: each variant ships with the dressing it grows, its own or its parent's.
     expect(voxel['grass-dry']).toEqual({ id: 4, use: 'terrain', dressing: 'meadow-sparse' });
@@ -86,7 +84,7 @@ describe('shippedMaterials', () => {
     expect(voxel['road']).toEqual({ id: 6, use: 'terrain' });
     expect(shippedDressingsBlock(dressings, shipped).dressings?.map((d) => d.dressingId)).toEqual(['meadow', 'meadow-sparse']);
     // No voxel world: no voxel material ships, so no dressing does, and the catalog has no block.
-    expect(shippedDressingsBlock(dressings, shippedMaterials({ content: { materials }, entities: [], assets: [], styles: noStyles })!)).toEqual({});
+    expect(shippedDressingsBlock(dressings, shippedMaterials({ content: { materials }, entities: [], assets: [] })!)).toEqual({});
     expect(shippedDressingsBlock(undefined, shipped)).toEqual({});
   });
 });

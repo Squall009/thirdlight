@@ -293,7 +293,7 @@ export class SurfaceLightRuntime implements SurfaceCacheView {
     if (slots.length === 0) return;
     if (!this.syncProbeInputs(now)) return;
     const layout = probes.layout;
-    this.probePass.run({ probes, slots, sky: this.sky, rooms: this.host.rooms()?.words ?? null, atlas: this.atlas!, rings: this.rings!, albedo: this.albedoForProbes().buffer, albedoRingsAt: this.albedoForProbes().ringsAt }, (values, ms, passes) => {
+    this.probePass.run({ probes, slots, sky: this.sky, rooms: null, atlas: this.atlas!, rings: this.rings!, albedo: this.albedoForProbes().buffer, albedoRingsAt: this.albedoForProbes().ringsAt }, (values, ms, passes) => {
       if (probes.layout !== layout) return;
       probes.accept(slots, values, this.host.relight.isSettled, performance.now());
       if (ms === null) return;
@@ -330,7 +330,7 @@ export class SurfaceLightRuntime implements SurfaceCacheView {
     if (!this.syncProbeInputs() || this.atlas === null || this.rings === null || !this.pass.tracer.ready) return false;
     const albedo = this.albedoForProbes();
     const probes = this.host.probes;
-    this.reflectionPass.run({ rays, out, count, probes, records: this.probePass.recordsFor(probes), sky: this.sky, rooms: this.host.rooms()?.words ?? null, atlas: this.atlas, rings: this.rings, albedo: albedo.buffer, albedoRingsAt: albedo.ringsAt, resolve: this.probePass.resolve });
+    this.reflectionPass.run({ rays, out, count, probes, records: this.probePass.recordsFor(probes), sky: this.sky, rooms: null, atlas: this.atlas, rings: this.rings, albedo: albedo.buffer, albedoRingsAt: albedo.ringsAt, resolve: this.probePass.resolve });
     return true;
   }
 
@@ -339,7 +339,7 @@ export class SurfaceLightRuntime implements SurfaceCacheView {
     if (slices.length === 0) return;
     this.syncScene(now);
     this.ensureTextures();
-    const f = lightFrameOf(this.host, lights, this.points, this.host.rooms(), this.host.cache.rayScale, this.drawnSuns);
+    const f = lightFrameOf(this.host, lights, this.points, this.host.cache.rayScale, this.drawnSuns);
     this.points = f.points;
     const texels = f.slices.reduce((n, s) => n + s.texels, 0);
     if (this.addresses.length < texels * 2) this.addresses = new Uint32Array(texels * 2 * 2);

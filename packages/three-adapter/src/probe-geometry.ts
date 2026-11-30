@@ -1,8 +1,9 @@
 /**
  * What the probes' placement (`probe-bricks.ts`) reads of the static scene:
  * where its surfaces are (marks) and what is inside it (solid), from what
- * the tracer and the surface cache already hold — generated architecture's
- * pieces and static models' distance-field bricks.
+ * the tracer and the surface cache already hold — static models'
+ * distance-field bricks (the architecture pieces it also reads are fed none
+ * now: generated architecture is retired).
  *
  * Pure (no three.js, no device).
  */
@@ -25,20 +26,6 @@ function boxBounds(b: TraceBox): { min: number[]; max: number[] } {
   ];
   const h = [0, 1, 2].map((a) => Math.abs(r[a]![0]!) * b.half[0]! + Math.abs(r[a]![1]!) * b.half[1]! + Math.abs(r[a]![2]!) * b.half[2]!);
   return { min: [0, 1, 2].map((a) => b.center[a]! - h[a]!), max: [0, 1, 2].map((a) => b.center[a]! + h[a]!) };
-}
-
-/** Generated architecture's pieces: every box and flat piece wants the finest probes (walls meet floors, openings, trims). */
-export function architectureMarks(pieces: TraceArchitecture, marks: ProbeMarks): void {
-  for (const b of pieces.boxes) {
-    const { min, max } = boxBounds(b);
-    marks.mark(min, max, 0);
-  }
-  const t = pieces.triangles;
-  for (let i = 0; i + 8 < t.length; i += 9) {
-    const min = [0, 1, 2].map((a) => Math.min(t[i + a]!, t[i + 3 + a]!, t[i + 6 + a]!));
-    const max = [0, 1, 2].map((a) => Math.max(t[i + a]!, t[i + 3 + a]!, t[i + 6 + a]!));
-    marks.mark(min, max, 0);
-  }
 }
 
 /** A placed model piece: its world → local map, its field and its world box. */

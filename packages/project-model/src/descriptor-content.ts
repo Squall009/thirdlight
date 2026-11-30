@@ -32,8 +32,7 @@ import { UI_LIMITS } from './ui-documents';
 import { DIALOGUE_LIMITS } from './dialogue';
 import { TIMELINE_LIMITS } from './timelines';
 import { SCRIPT_LIBRARY_LIMITS } from './script-libraries';
-import { KIT_STANDARD_SLOTS } from './kits';
-import { KIT_LIMITS, VOXEL_KIT_FORMAT, VOXEL_KIT_LIMITS } from './voxel-kit';
+import { VOXEL_KIT_FORMAT, VOXEL_KIT_LIMITS } from './voxel-kit';
 import { DRESSING_CLASSES, DRESSING_FORMAT, DRESSING_LIMITS } from './dressing';
 import { ENGINE_MATERIAL_PROFILES, PHYSICAL_DEFAULTS, PHYSICAL_LIMITS } from './material-profiles';
 import { VOXEL_MATERIAL_LIMITS, VOXEL_MATERIAL_USES, VOXEL_SURFACES, VOXEL_TEXTURE_MAPS } from './voxel-materials';
@@ -329,7 +328,7 @@ const MATERIAL_ITEM = obj('*', 'Material', 'A project material: a shader and ove
   str('instanceOf', 'Instance of', 'A material instance: the parent material (or instance) whose look it takes.', { ...ID }),
   json('values', 'Parameter values', "An instance of a graph material: its values for the parent's parameters (parameter key → value)."),
   // A trim material's row table (trim-sheet.ts).
-  obj('trim', 'Trim sheet', 'A trim material\'s row table: where each row (a strip that tiles along u) lies on the sheet, in pixels from the image\'s top. Generated architecture asks for rows by slot.', [
+  obj('trim', 'Trim sheet', 'A trim material\'s row table: where each row (a strip that tiles along u) lies on the sheet, in pixels from the image\'s top.', [
     vec2('size', 'Size', 'The sheet\'s width and height in pixels (its textures\' level 0).', { required: true, labels: ['width', 'height'], min: 1, max: TRIM_SHEET_SIZE_MAX, step: 1, unit: 'px', default: [...TRIM_SHEET_DEFAULTS.size] }),
     num('texelDensity', 'Texel density', 'Pixels per metre along a strip (each row may set its own).', { required: true, min: TRIM_DENSITY_MIN, max: TRIM_DENSITY_MAX, step: 1, unit: 'px', default: TRIM_SHEET_DEFAULTS.texelDensity }),
     int('padding', 'Padding', 'Pixels above and below every row that repeat its edge (or continue its wrap), so filtering and mips read only the row.', { required: true, min: 0, max: TRIM_PADDING_MAX, unit: 'px', default: TRIM_SHEET_DEFAULTS.padding }),
@@ -529,23 +528,6 @@ export const CONTENT: readonly ContentBlockDescriptor[] = [
   { key: 'effects', label: 'Effects', tooltip: 'Visual effects: particle systems authored as node graphs.', required: false, value: list('effects', 'Effects', 'The project\'s effects (each its own file).', EFFECT_ITEM, { default: [] }), ops: ['setEffect', 'deleteEffect', 'renameEffect', 'graphEdit'] },
   // Shared script libraries; their files are edited in the script editor (Library tab).
   { key: 'scriptLibraries', label: 'Script libraries', tooltip: 'Shared TypeScript and JSON modules every script can import as @lib/<id>.', required: false, value: list('scriptLibraries', 'Script libraries', 'The project\'s libraries (each its own file).', json('*', 'Library', 'A script library: { libraryId, name, files: [{ path, text }] }.', { readOnly: true, shape: 'ScriptLibrary' }), { default: [] }), ops: ['setScriptLibrary', 'deleteScriptLibrary'] },
-  {
-    key: 'kits',
-    label: 'Kits',
-    tooltip: 'What a level style is built from, as one item: a trim sheet material, the architecture presets using it, block types and named piece slots (door, window, wall override, corner, stairs, railing, roof edge, or names of your own). A kit names its parts; they stay ordinary items. Editor-side: a build does not ship kits.',
-    required: false,
-    value: list('kits', 'Kits', 'The project\'s kits (each its own file).', obj('*', 'Kit', 'A kit.', [
-      str('kitId', 'Id', 'The stable kit id.', { ...ID, required: true }),
-      str('name', 'Name', 'Shown in the project window.', { ...NAME, required: true }),
-      str('description', 'Description', 'What the kit is for.', { format: 'multiline', maxLength: KIT_LIMITS.descriptionChars }),
-      str('thumbnail', 'Picture', 'A texture asset shown as the kit\'s picture.', ID),
-      ref('trimMaterial', 'Trim sheet', 'The trim sheet material its presets and block faces read.', 'material'),
-      list('presets', 'Presets', 'Architecture preset graphs (styles for rooms, buildings and runs).', str('*', 'Preset', 'An architecture preset graph id.', ID), { unique: true }),
-      list('blockTypes', 'Block types', 'Block types the block editor\'s palette offers.', str('*', 'Block type', 'A block type id.', ID), { unique: true }),
-      json('pieces', 'Pieces', `Piece slots: {slot: [{assetId, piece?, weight?}, …]} (1-${KIT_LIMITS.piecesPerSlot} weighted pieces a slot). Standard slots: ${KIT_STANDARD_SLOTS.map((s) => s.slot).join(', ')}.`, { shape: 'Record<string, KitPiece[]>' }),
-    ]), { default: [] }),
-    ops: ['setKit', 'deleteKit'],
-  },
   {
     key: 'voxelKits',
     label: 'Voxel kits',

@@ -96,8 +96,6 @@ export interface RuntimeArgs {
   rigs?: Readonly<Record<string, import('@thirdlight/project-model').ModelRig>>;
   /** The models' `_COL` parts (colliders `{type: 'model'}` are made of them). */
   modelColliders?: import('@thirdlight/project-model').ModelColliderTable;
-  /** Generated architecture's style and preset graphs. */
-  architectureStyles?: readonly import('@thirdlight/project-model').ArchitectureGraphLike[];
   /** Injected script variables (validated; ctx.save from step 0). */
   variables?: Readonly<Record<string, unknown>>;
   /** The graph materials' parameters (ctx.materials). */

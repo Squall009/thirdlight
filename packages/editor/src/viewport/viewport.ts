@@ -39,7 +39,6 @@ import {
   markHostDrawing,
   occlusionFromUrl,
   occlusionPyramidFromUrl,
-  PORTALS_URL_PARAM,
   pageSearch,
   type EnvironmentLike,
   type LightingBakeLike,
@@ -54,7 +53,7 @@ import {
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
 import type { DecalComponent, InstanceBrush, InstanceStroke } from '@thirdlight/project-model';
 import * as THREE from 'three';
-import type { ArchitectureGraphLike, OcclusionCulling, ArchitecturePreview, EnvironmentBlendView } from '@thirdlight/runtime';
+import type { OcclusionCulling, EnvironmentBlendView } from '@thirdlight/runtime';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { ProjectedEntity } from '../session/projection';
 import { effectiveFlagsOf, type EffectiveEntityFlags } from '../session/hierarchy';
@@ -420,20 +419,19 @@ export class Viewport {
     const assets = this.assets;
     const adapter = createSceneAdapter(canvas, {
       runtime: this.source,
-      // Terrain tiles, ground cover, scatter and architecture mesh off the frame in workers next to the editor page (`mesh-worker.js`).
+      // Ground cover, scatter and clipped decals are made off the frame in workers next to the editor page (`mesh-worker.js`).
       meshWorkerUrl: new URL('mesh-worker.js', document.baseURI).href,
       // The authored scene comes in through the source's scene set; a v4 snapshot with scenes lets rows arrive as they are read.
       snapshot: { scene: { schemaVersion: 4, entities: [] }, scenes: [] } as never,
       resources: assets.resources,
       background: SCENE_BACKGROUND,
-      // The project's LOD tuning, AO kind, occlusion culling and architecture styles as last set.
+      // The project's LOD tuning, AO kind and occlusion culling as last set.
       ...this.look.adapterOptions(),
       // The voxel worlds answer the rooms the previews' subject stands in, as a game page's do (see-through-preview.ts).
       seeThrough: { rooms: this.voxels.views.rooms },
       // Occlusion culling as Play culls; `?occlusion=` and `?portals=off` on the editor page compare, as in Play.
       occlusion: occlusionFromUrl(pageSearch()),
       occlusionPyramid: occlusionPyramidFromUrl(pageSearch()),
-      portals: pageFlagOn(pageSearch(), PORTALS_URL_PARAM),
       onChange: () => this.contentArrived(),
       // The voxel arrays stream through the voxel worlds' streamer, updated with each frame drawn.
       textureStreamer: this.voxels.textureStreamer,
@@ -519,10 +517,9 @@ export class Viewport {
   // ---- Scene-view tools ------------------------------------------------
   // ---- Lighting, lightmaps, environment ----------------------------------
   /**
-   * Draw an object with one component as given, without storing it (a room's
-   * wall being dragged): the adapter takes the patched document as an edit
-   * (generated architecture makes only the chunks that changed); null draws
-   * it as the projection has it.
+   * Draw an object with one component as given, without storing it (a handle
+   * being dragged): the adapter takes the patched document as an edit; null
+   * draws it as the projection has it.
    */
   previewComponent(entityId: string, component: string, value: unknown): boolean {
     const i = this.projected.findIndex((e) => e.id === entityId);
@@ -536,16 +533,6 @@ export class Viewport {
     this.adapter.sync?.();
     this.requestRender();
     return true;
-  }
-
-  /** The project's architecture style and preset graphs changed: outlines are made again where their elements changed. */
-  setArchitectureStyles(graphs: readonly ArchitectureGraphLike[]): void {
-    this.look.setArchitectureStyles(graphs);
-  }
-
-  /** A preset's slider being dragged (null: the stored values again); how many objects are made again. */
-  previewArchitecture(preview: ArchitecturePreview | null): number {
-    return this.look.previewArchitecture(preview);
   }
 
   /** The project's bakes (sceneId → bake); null clears them. They show with game lighting. */

@@ -27,12 +27,11 @@ import { dialogueForRuntime, instancePaintBlobs, vertexPaintBlobs, type Dialogue
 import { boundVoxelKits, type DressingDef, type GameMode, type ShippedVoxelWorld, type VoxelKit } from '@thirdlight/project-model';
 import type { EventCue, GameShell, TimelineAsset } from '@thirdlight/project-model';
 import type { AnimatorController, EnvironmentConfig, PrefabDefinition, InputConfig, LightingMap, MaterialDef, UiDocument, UiTheme } from '@thirdlight/project-model';
-import { architectureCopies, architectureGraphsOf, architectureShipsMeshesOf, architectureStylesOf, expandArchitecture, graphForRuntime, type ArchitectureComponent, type ArchitectureStyles } from '@thirdlight/project-model';
 import { animatorsForRuntime, effectsForRuntime, type EffectDef, materialFunctionsForRuntime, materialsForRuntime, type GraphDocument, captureContentViewV3, captureManifestV5, restampManifestV5, type CatalogFile, dependencyTables, scanDependencies, M3_ENGINE_PINS, resolveMediaIdentityV3, type GameplaySettings, type ManifestAssetInputV2, type ManifestAssetInputV5, type ManifestBehaviorInput, type MediaBlock, type RuntimeContentManifestV5, type ManifestSceneRow, planeLockOf, type PlaneLock, resolveRequiredModules, materialsInUse, decalSheetsOf, resolveMaterialInstances, hasTextureSlots, hasVoxelSurfaceTextures, withAssembledSlots, withLayerSheetRows, textureSlotSetKey, loadableAssetIds, loadableResourceIds, loadableRows, scriptLibraryContainerText, scriptLibraryDigest, type ScriptLibrary } from '@thirdlight/project-model';
 import { collidersOfModel } from './closure-model-colliders';
 import { shipModelBricks, staticModelUses } from './model-bricks';
 import { propStampKey } from '@thirdlight/project-model';
-import { isStoredVertexColors, playChecks, projectWideRoots, startDrawSet, withBuildingInteriors, withFurnishingLights, type LightSourceEntity, type MissingPlayFile, type PlayCheck, type SceneV4 } from '@thirdlight/project-model';
+import { isStoredVertexColors, playChecks, projectWideRoots, startDrawSet, type MissingPlayFile, type PlayCheck, type SceneV4 } from '@thirdlight/project-model';
 import { ASSET_QUERY_PAGE_MAX, audioLoadOf, COLLIDER_3D_LIMITS, MODEL_RIG_LIMITS, modelCollisionParts, sceneColliderPoints, readModelGeometry, readModelRig, textureStreamingOf, type AudioLoadType, type ManifestMipPart, type ModelRig } from '@thirdlight/project-model';
 import type { BlobFile, WorkspaceService } from '@thirdlight/workspace';
 
@@ -40,7 +39,6 @@ import { closureDecalPages, hasDecalMaterials, withDecalPages, type ClosureDecal
 import { shippedDressingsBlock, shippedMaterials } from './closure-materials';
 import { closureSlotArrays, readWhole, voxelTexturesBlock, withVoxelArrays, type ClosureSlotArrays, type ClosureTextureSlots } from './closure-texture-slots';
 import type { GzipPort } from './export-types';
-import { architectureMeshPacker } from './architecture-meshes';
 import { closureInputWithoutRetired } from './closure-retired';
 
 /** The injected compiler port (structural; no behavior-build edge). */
@@ -616,43 +614,6 @@ function sameIdentities(a: readonly unknown[], b: readonly unknown[]): boolean {
  * Pure derivation + verified injected reads; no authoritative write, no
  * project source evaluation, no clock read (the caller supplies `capturedAt`).
  */
-/**
- * Scene documents with their buildings' furnishing lights made into them,
- * the project's room programs and furnishing sets read from `content`.
- */
-function withProjectFurnishingLights<D extends { entities: readonly LightSourceEntity[] }>(docs: readonly D[], content: unknown): D[] {
-  return withFurnishingLights(docs, architectureStylesOf(architectureGraphsOf((content as { graphs?: GraphDocument[] } | null)?.graphs)));
-}
-
-type DerivedEntity = LightSourceEntity & { components: object };
-
-/**
- * What the build makes into the scenes from their buildings, for Play's start
- * snapshot and the export alike: each interior that is a scene of its own
- * made into that scene, then the furnishing lights into every scene; the
- * start scenes merged into one (what the game loads first) get what each of
- * their scenes got. Without `scenes` (one scene) only the merged scene's
- * furnishing lights.
- */
-export function withProjectSceneDerivations<M extends { entities: readonly DerivedEntity[] }>(
-  merged: M,
-  scenes: readonly { sceneId: string; entities: readonly DerivedEntity[] }[] | undefined,
-  startScenes: readonly string[],
-  content: unknown,
-): { merged: M; scenes: readonly { sceneId: string; entities: readonly DerivedEntity[] }[] | undefined } {
-  if (scenes === undefined) return { merged: withProjectFurnishingLights([merged], content)[0]!, scenes };
-  const derived = withProjectFurnishingLights(withBuildingInteriors(scenes), content);
-  const stored = new Map(scenes.map((d) => [d.sceneId, d]));
-  const added: DerivedEntity[] = [];
-  for (const d of derived) {
-    const was = stored.get(d.sceneId);
-    if (!startScenes.includes(d.sceneId) || was === undefined || was === d) continue;
-    const had = new Set(was.entities.map((e) => e.id));
-    for (const e of d.entities) if (!had.has(e.id)) added.push(e);
-  }
-  return { merged: added.length === 0 ? merged : { ...merged, entities: [...merged.entities, ...added] }, scenes: derived };
-}
-
 /** A scene row's default plane (the scene document's; absent: none). */
 function scenePlaneRow(sc: unknown): { plane?: PlaneLock } {
   const plane = planeLockOf({ plane: (sc as { defaultPlane?: unknown }).defaultPlane });
@@ -681,14 +642,7 @@ function hasPropStamp(service: WorkspaceService, projectId: string, a: { readonl
 }
 
 export async function buildContentClosureM3(stored: ContentClosureM3Input): Promise<{ ok: true; closure: ContentClosureM3 } | { ok: false; error: ContentClosureError }> {
-  const given = closureInputWithoutRetired(stored);
-  // Buildings whose interiors are scenes of their own: each interior is made into its scene here, for Play and the
-  // export alike (the stored scenes never hold it). A derivation remembered from an earlier build is keyed by the scenes given.
-  // Buildings' furnishing lights are made into their scenes the same way, and the
-  // start scenes merged into one (what the game loads first) get what their scenes got.
-  const merged = given.scene as { entities?: readonly DerivedEntity[] } | null;
-  const made = withProjectSceneDerivations(Array.isArray(merged?.entities) ? (merged as { entities: readonly DerivedEntity[] }) : { entities: [] }, given.scenes as readonly SceneV4[] | undefined, given.startScenes ?? [], given.content);
-  const input: ContentClosureM3Input = { ...given, ...(made.scenes !== undefined ? { scenes: made.scenes } : {}), ...(Array.isArray(merged?.entities) ? { scene: made.merged } : {}) };
+  const input = closureInputWithoutRetired(stored);
   const { service, projectId } = input;
   // Stage times on the caller's clock (none when it gives none).
   let stageAt = input.timings?.now() ?? 0;
@@ -708,7 +662,7 @@ export async function buildContentClosureM3(stored: ContentClosureM3Input): Prom
   }
   // The derivation of this very capture, when a build before this one made it.
   const contentKey = typeof input.content === 'object' && input.content !== null && Object.isFrozen(input.content) ? (input.content as object) : null;
-  const identities = contentKey !== null ? captureIdentities(given.scene, given.scenes) : null;
+  const identities = contentKey !== null ? captureIdentities(input.scene, input.scenes) : null;
   const startKey = (input.startScenes ?? []).join('\u0000');
   const remembered = contentKey !== null && identities !== null ? derivedCaptures.get(contentKey) : undefined;
   const derived = remembered !== undefined && remembered.projectId === projectId && remembered.revision === input.revision && remembered.startScenes === startKey && remembered.gzip === (input.gzip !== undefined) && sameIdentities(remembered.identities, identities!) ? remembered : null;
@@ -900,9 +854,6 @@ export async function buildContentClosureM3(stored: ContentClosureM3Input): Prom
   }
   // Only the materials the game uses (an object, a prefab, a shipped model's default mapping,
   // a block type, an effect or a timeline names them), resolved; found once, when first needed.
-  // Generated architecture's style and preset graphs (the starters are the engine's).
-  const archGraphs = architectureGraphsOf((input.content as { graphs?: GraphDocument[] } | null)?.graphs).map((g) => ({ graphId: g.graphId, kind: g.kind, name: g.name, graph: graphForRuntime(g.graph) }));
-  const archStyles = (): ReturnType<typeof architectureStylesOf> => architectureStylesOf(archGraphs);
   const allMaterials = (input.content as { materials?: MaterialDef[] } | null)?.materials;
   let usedMemo: MaterialDef[] | undefined | null = null;
   const usedMaterialsOf = (): MaterialDef[] | undefined => {
@@ -910,7 +861,7 @@ export async function buildContentClosureM3(stored: ContentClosureM3Input): Prom
     const entities = input.scenes !== undefined
       ? input.scenes.flatMap((sc) => ((sc as { entities?: { components?: unknown }[] }).entities ?? []))
       : ((input.scene as { entities?: { components?: unknown }[] } | null)?.entities ?? []);
-    usedMemo = allMaterials === undefined ? undefined : shippedMaterials({ content: input.content, entities, assets: view.assets, styles: archStyles });
+    usedMemo = allMaterials === undefined ? undefined : shippedMaterials({ content: input.content, entities, assets: view.assets });
     return usedMemo;
   };
   // 5a. Per-layer texture slots: each distinct list a used material draws with ships as one
@@ -939,7 +890,7 @@ export async function buildContentClosureM3(stored: ContentClosureM3Input): Prom
     for (const r of decalPages.rows) shippedKey.push(`decals:${r.sourceDigest}`);
   }
   // The models it places static ship their distance-field bricks (what the lighting tracer knows of their shape).
-  const bricks = await shipModelBricks({ service, projectId, uses: staticModelUses(input.scenes, prefabDefs, archStyles), assets, view: view.assets, shippedKey, streamed: mipPartsOf, checks, modelBytes, locate, readWhole: (f) => readWhole(service, projectId, f) });
+  const bricks = await shipModelBricks({ service, projectId, uses: staticModelUses(input.scenes, prefabDefs), assets, view: view.assets, shippedKey, streamed: mipPartsOf, checks, modelBytes, locate, readWhole: (f) => readWhole(service, projectId, f) });
   // Built arrays shipped beside the project's assets (slot arrays, decal pages).
   const builtRows = [...(slotArrays?.rows ?? []), ...(decalPages?.rows ?? [])];
   const decoders = decodersOfRecords(view.assets, recordsById, builtRows.length > 0);
@@ -954,9 +905,8 @@ export async function buildContentClosureM3(stored: ContentClosureM3Input): Prom
   const bufferFiles: ClosureFileArtifact[] = [];
   const buffers = new Map<string, number>(derived !== null ? derived.buffers.map((b) => [b.digest, b.byteLength] as const) : []);
   const rawBuffers = new Set<string>(derived !== null ? derived.rawBuffers : []);
-  // Generated architecture's meshes, made here when the project ships them (else its parameters ship alone).
-  const archMeshes = architectureMeshPacker(architectureShipsMeshesOf((input.content as { settings?: unknown } | null)?.settings), () => usedMaterialsOf(), hash, archStyles);
-  const packScene = (doc: unknown): unknown => archMeshes.pack(doc);
+  // A scene ships as stored (nothing is made into it).
+  const packScene = (doc: unknown): unknown => doc;
   if (input.scenes !== undefined && derived === null) {
     const start = new Set(input.startScenes ?? []);
     for (const doc of input.scenes) {
@@ -1028,7 +978,7 @@ export async function buildContentClosureM3(stored: ContentClosureM3Input): Prom
   // 5d. The models' `_COL` parts, only when a collider in a scene or prefab is `{type: 'model'}`
   //     (resolved here, so the runtime never reads a model; a model without readable parts is a warning).
   let modelColliders: Record<string, Record<string, number[][][]>> | undefined;
-  const uses = modelColliderUses(input.scenes, prefabDefs, archStyles);
+  const uses = modelColliderUses(input.scenes, prefabDefs);
   for (const [assetId, pieces] of [...uses.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
     const a = view.assets.find((x) => x.assetId === assetId && x.kind === 'model');
     if (a === undefined || placeholders.some((p) => p.assetId === assetId)) continue;
@@ -1065,8 +1015,8 @@ export async function buildContentClosureM3(stored: ContentClosureM3Input): Prom
     return { ok: false, error: { code: 'export_scene_invalid', cls: 'validation', reason: 'scene_pack', message: `the scene could not be packed: ${e instanceof Error ? e.message : String(e)}`.slice(0, 256) } };
   }
   const sceneDigest = derived !== null ? derived.sceneDigest : hash(sceneBytes);
-  // Shipped architecture meshes: blobs this build made (read like the instance buffers).
-  const blockData: readonly ClosureArtifact[] = derived !== null ? derived.blockData : [...archMeshes.blobs()].map((b) => ({ path: `content/sha256/${b.digest}`, bytes: b.bytes, digest: b.digest, contentType: 'application/octet-stream' }));
+  // Blobs a build made beside the scenes (none are made now; a remembered build's list is kept as it was).
+  const blockData: readonly ClosureArtifact[] = derived !== null ? derived.blockData : [];
   // Read with the instance buffers (manifest.buffers), served from the build.
   for (const a of blockData) if (!buffers.has(a.digest)) bufferArtifacts.push(a);
   let remember: DerivedCapture | null = null;
@@ -1292,7 +1242,7 @@ function usesSockets(scenes: readonly unknown[] | undefined, prefabs: readonly P
  * collider `{type: 'model'}` of a scene or a prefab is made of, and those of the scatter rules
  * whose copies collide.
  */
-function modelColliderUses(scenes: readonly unknown[] | undefined, prefabs: readonly PrefabDefinition[], archStyles: () => ArchitectureStyles): Map<string, Set<string>> {
+function modelColliderUses(scenes: readonly unknown[] | undefined, prefabs: readonly PrefabDefinition[]): Map<string, Set<string>> {
   const out = new Map<string, Set<string>>();
   const visit = (entities: unknown): void => {
     if (!Array.isArray(entities)) return;
@@ -1304,9 +1254,6 @@ function modelColliderUses(scenes: readonly unknown[] | undefined, prefabs: read
         pieces.add(typeof piece === 'string' ? piece : '');
         out.set(assetId, pieces);
       };
-      // Generated architecture's kit copies that collide (a repeat's models, overridden segments, openings' models).
-      const arch = c?.['architecture'] as ArchitectureComponent | undefined;
-      if (arch !== undefined && Array.isArray(arch.elements)) for (const set of architectureCopies(expandArchitecture(arch, [0, 0, 0], archStyles()).component)) if (set.collide) use(set.model.assetId, set.model.piece);
       // A spline's pieces that collide (the default): each copy carries its model's parts.
       for (const p of (c?.['spline'] as { pieces?: { asset?: { assetId?: unknown; piece?: unknown }; collide?: unknown }[] } | undefined)?.pieces ?? []) if (p.collide !== false) use(p.asset?.assetId, p.asset?.piece);
       const shape = (c?.['collider'] as { shape?: { type?: unknown } } | undefined)?.shape;

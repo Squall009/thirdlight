@@ -10,7 +10,7 @@
  * Browser-only (React).
  */
 import { useEffect, useState, type JSX } from 'react';
-import type { KitDef, MaterialDef } from '@thirdlight/project-model';
+import type { MaterialDef } from '@thirdlight/project-model';
 import { RESOURCE_KIND_TABLE } from '@thirdlight/project-model/limits';
 
 import type { IndexEntryView } from '../../session/catalog';
@@ -23,7 +23,6 @@ import { MaterialItemInspector } from '../material/MaterialInspector';
 import type { TrimCheck } from '../material/TrimSheetTable';
 import { PrefabInspector, type PrefabInspectorProps } from '../PrefabInspector';
 import type { LoadingNameActions } from '../useLoadingNames';
-import { KitSummary, type KitSummaryProps } from './KitSummary';
 import type { ItemActions } from './useItemActions';
 
 export interface ItemInspectorProps {
@@ -39,8 +38,6 @@ export interface ItemInspectorProps {
   asset: Omit<AssetInspectorProps, 'assetId' | 'loading' | 'onDelete' | 'deleteError'>;
   materials: { list: readonly MaterialDef[]; save: (material: MaterialDef, base: MaterialDef | null) => void; error: string | null; checkTrim?: TrimCheck };
   prefab: Omit<PrefabInspectorProps, 'prefabId' | 'definition' | 'onDelete' | 'deleteError'> & { definitions: readonly PrefabSummaryView[] };
-  /** The kits, and the names of what they can name (a kit's contents are listed under it). */
-  kits?: { list: readonly KitDef[]; names: KitSummaryProps['names'] };
 }
 
 /** Kinds a script never loads by name (editor-side organisation, or shipped whole for what draws with it), so they have no address or labels. */
@@ -152,11 +149,6 @@ function ResourceInspector(p: ItemInspectorProps & { deleteError: string | null 
           {...(p.materials.checkTrim !== undefined ? { onCheckTrim: p.materials.checkTrim } : {})}
         />
       )}
-      {e.kind === 'kit' &&
-        (() => {
-          const kit = p.kits?.list.find((k) => k.kitId === e.id);
-          return kit !== undefined && p.kits !== undefined ? <KitSummary kit={kit} names={p.kits.names} /> : null;
-        })()}
       {e.kind === 'material' && p.materials.error !== null && (
         <div className="tl-assets__error" role="alert">
           {p.materials.error}

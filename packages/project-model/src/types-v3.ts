@@ -231,8 +231,8 @@ export interface EntityComponentsV3 extends EntityComponentsV2 {
   terrain?: import('./retired-formats').RetiredObject;
   /** v4 only: a curve through points (roads, rivers, rails) and what is made along it. */
   spline?: import('./spline').SplineComponent;
-  /** v4 only: generated architecture: walls, mouldings, fills and repeats made at load from these parameters. */
-  architecture?: import('./architecture').ArchitectureComponent;
+  /** v4 only: generated architecture (retired: kept as stored, read by nothing; retired-formats.ts). */
+  architecture?: import('./retired-formats').RetiredObject;
   /** v4 only: rides on a named node of another entity's model (with an offset). */
   socketAttach?: import('./sockets').SocketAttachComponent;
   /** v4 only: the animator controller that plays the model's clips. */
@@ -520,8 +520,8 @@ export interface ContentCatalogV4 extends Omit<ContentCatalogV3, 'game'> {
   cellFields?: import('./retired-formats').RetiredObject[];
   /** Retired block stamps, kept as read (absent = none). */
   blockStamps?: import('./retired-formats').RetiredObject[];
-  /** Kits: a trim sheet, presets, block types and piece slots gathered as one item (editor-side; absent = none). */
-  kits?: import('./kits').KitDef[];
+  /** Retired level kits, kept as read (absent = none). */
+  kits?: import('./retired-formats').RetiredObject[];
   /** Voxel kits: a material type's detail pieces per case and section (shipped whole; absent = none). */
   voxelKits?: import('./voxel-kit').VoxelKit[];
   /** Dressings: what grows on the voxel materials that name them, as ordered species entries (shipped with the materials that name them; absent = none). */

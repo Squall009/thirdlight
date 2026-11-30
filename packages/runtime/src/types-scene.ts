@@ -75,8 +75,6 @@ export interface RuntimeSnapshot {
   rigs?: Readonly<Record<string, import('@thirdlight/project-model').ModelRig>>;
   /** The models' `_COL` parts by asset and piece (a build's; colliders `{type: 'model'}` are made of them). */
   modelColliders?: import('@thirdlight/project-model').ModelColliderTable;
-  /** Optional: generated architecture's style and preset graphs (outlines are made by them; the engine's starters are its own). */
-  architectureStyles?: readonly import('@thirdlight/project-model').GraphDocument[];
   /**
    * Optional: the graph materials' parameters, the model assets'
    * default mappings and the closure's textures (`ctx.materials` checks script

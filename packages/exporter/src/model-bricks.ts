@@ -6,7 +6,7 @@
  * static (the lighting tracer's shape of them). A build whose cache lacks
  * them (an import before bricks existed, a cleared cache) makes them then.
  */
-import { buildDistanceBricks, encodeDistanceBricks, readModelGeometry, DISTANCE_BRICKS_VERSION, expandArchitecture, architectureCopies, type ArchitectureComponent, type ArchitectureStyles, type PrefabDefinition } from '@thirdlight/project-model';
+import { buildDistanceBricks, encodeDistanceBricks, readModelGeometry, DISTANCE_BRICKS_VERSION, type PrefabDefinition } from '@thirdlight/project-model';
 import type { BlobFile, ImportKey, WorkspaceService } from '@thirdlight/workspace';
 
 /** The import cache's importer name of a model's bricks. */
@@ -46,10 +46,9 @@ export function ensureModelBricks(service: WorkspaceService, projectId: string, 
 
 /**
  * The model assets a build places static: entities marked static with a
- * model (in the scenes and the prefabs), and generated architecture's kit
- * copies (architecture never moves).
+ * model (in the scenes and the prefabs).
  */
-export function staticModelUses(scenes: readonly unknown[] | undefined, prefabs: readonly PrefabDefinition[], archStyles: () => ArchitectureStyles): Set<string> {
+export function staticModelUses(scenes: readonly unknown[] | undefined, prefabs: readonly PrefabDefinition[]): Set<string> {
   const out = new Set<string>();
   const visit = (entities: unknown): void => {
     if (!Array.isArray(entities)) return;
@@ -58,8 +57,6 @@ export function staticModelUses(scenes: readonly unknown[] | undefined, prefabs:
       const c = ent?.components;
       const model = c?.['model'] as { asset?: { assetId?: unknown } } | undefined;
       if (ent?.static === true && typeof model?.asset?.assetId === 'string') out.add(model.asset.assetId);
-      const arch = c?.['architecture'] as ArchitectureComponent | undefined;
-      if (arch !== undefined && Array.isArray(arch.elements)) for (const set of architectureCopies(expandArchitecture(arch, [0, 0, 0], archStyles()).component)) out.add(set.model.assetId);
     }
   };
   for (const sc of scenes ?? []) visit((sc as { entities?: unknown }).entities);

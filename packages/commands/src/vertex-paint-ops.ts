@@ -2,8 +2,7 @@
  * `paintVertices`: one vertex paint stroke, one command and one undo.
  *
  * The stroke paints a model object's meshes, one copy of an instance set
- * (`copy`), or one side of a path of generated architecture or a spline
- * (`path`, `side`). The host reads what the stroke paints over (the model's
+ * (`copy`), or one side of a spline's path (`path`, `side`). The host reads what the stroke paints over (the model's
  * file, the set's buffer and paint, the stored blobs), the pure planner here
  * turns the dabs into bytes with the shared brush, and the host publishes
  * the new blobs (content-addressed: the old ones stay, so undo points back
@@ -142,7 +141,7 @@ export function planVertexPaint(scene: SceneDocument, content: ContentDocument |
     if (args.copy !== undefined) return refuse('/args/copy', args.copy, 'copy paints an instance set; this object is a model');
     return planModelPaint(entity, content, toWorld, args, reads);
   }
-  if (c['architecture'] !== undefined || c['spline'] !== undefined) return refuse('/args/path', undefined, 'generated architecture and splines are painted along a path: name path and side');
+  if (c['spline'] !== undefined) return refuse('/args/path', undefined, 'splines are painted along a path: name path and side');
   return { ok: false, error: componentMissing(args.entityId, 'model') };
 }
 
@@ -288,7 +287,7 @@ function planCopyPaint(entity: SceneEntity, content: ContentDocument | undefined
 
 function planPathPaint(entity: SceneEntity, args: PaintVerticesArgs, reads: VertexPaintReads): Planned {
   const c = entity.components;
-  if (c['architecture'] === undefined && c['spline'] === undefined) return refuse('/args/path', args.path, 'path paints generated architecture or a spline; this object has neither');
+  if (c['spline'] === undefined) return refuse('/args/path', args.path, 'path paints a spline; this object has none');
   const frame = pathPaintFrame(c, args.path!);
   if (frame === null) return refuse('/args/path', args.path, `the object has no path "${args.path}"`);
   // Drawn at its own position alone (the page's frame), so a dab is offset by that, whatever its parent, rotation or scale.

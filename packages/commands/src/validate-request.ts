@@ -469,7 +469,7 @@ export type ValidatedOpArgs =
   | { op: 'setCellFields'; args: { fields: import('@thirdlight/project-model').RetiredObject[] } }
   | { op: 'setBlockStamp'; args: { stamp: import('@thirdlight/project-model').RetiredObject } }
   | { op: 'deleteBlockStamp'; args: { stampId: string } }
-  | { op: 'setKit'; args: { kit: import('@thirdlight/project-model').KitDef } }
+  | { op: 'setKit'; args: { kit: import('@thirdlight/project-model').RetiredObject } }
   | { op: 'deleteKit'; args: { kitId: string } }
   | { op: 'setVoxelKit'; args: { kit: import('@thirdlight/project-model').VoxelKit } }
   | { op: 'setMaterialProfile'; args: { profile: import('@thirdlight/project-model').MaterialProfile } }

@@ -45,7 +45,6 @@ export interface ApiRoutes {
   readonly project: {
     readonly historyGroup: Route<[projectId: string]>;
     readonly addPack: Route<[projectId: string, packId: string]>;
-    readonly kitCheck: Route<[projectId: string, kitId: string, query: Query]>;
     readonly exports: Route<[projectId: string, parts: string[]]>;
     readonly problems: Route<[projectId: string]>;
     readonly missingFiles: Route<[projectId: string, query: Query]>;
@@ -180,11 +179,6 @@ export function makeApiRouter(r: ApiRoutes) {
     // POST /api/v1/projects/:projectId/packs/:packId {origin?} — add an engine pack's items to the project
     if (parts.length === 6 && parts[2] === 'projects' && parts[4] === 'packs') {
       await project.addPack(req, res, parts[3]!, parts[5]!);
-      return true;
-    }
-    // GET /api/v1/projects/:projectId/kits/:kitId/check[?image=1] — a kit against the trim sheet spec
-    if (parts.length === 7 && parts[2] === 'projects' && parts[4] === 'kits' && parts[6] === 'check') {
-      await project.kitCheck(req, res, parts[3]!, parts[5]!, query);
       return true;
     }
     // GET /api/v1/projects/:projectId/exports[/:dir/zip] — this project's export directories, one as a stored zip

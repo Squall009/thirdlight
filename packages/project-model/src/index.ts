@@ -672,7 +672,6 @@ export {
   type EffectSystem,
 } from './effects';
 // Kits (content.kits): a trim sheet, presets, block types and piece slots as one editor-side item.
-export { canonicalKit, canonicalKits, kitCheckTally, kitProblems, kitSlotLabel, kitSlotPlacement, validateKit, validateKits, KIT_SLOT_RE, KIT_STANDARD_SLOTS, type KitDef, type KitPiece, type KitProblemContent, type KitProblemRow, type KitSlotPlacement, type KitStandardSlot } from './kits';
 // Dressings (content.dressings): what grows on the voxel materials that name them (voxel.dressing), as ordered species entries.
 export { canonicalDressing, canonicalDressings, DRESSING_CLASSES, DRESSING_FORMAT, DRESSING_LIMITS, dressingModels, dressingSpeciesRule, namedDressings, validateDressing, validateDressings, type DressingClass, type DressingConditions, type DressingDef, type DressingNoise, type DressingSpecies } from './dressing';
 // The voxel source of the rule scatter core: a chunk's cover points from its cells and its materials' dressings.
@@ -687,7 +686,6 @@ export { boundVoxelKits, canonicalMaterialVoxel, freeVoxelId, newMaterialId, res
 export { hasVoxelSurfaceTextures, VOXEL_AUTHORED_TEXEL_DENSITY, VOXEL_NO_LAYER, VOXEL_ORM_ABSENT, voxelArrayTopLevel, voxelSurfaceTextures, type VoxelSurfaceTextures, type VoxelTexturedMaterial } from './voxel-surface-textures';
 export { VOXEL_KIT_ENVELOPE, voxelKitCheck, voxelKitCheckState, worldVoxelKitCheck, voxelKitMeshFacts, voxelKitMeshKey, type VoxelKitAssets, type KitCheckState, type VoxelKitCheckReport, type VoxelKitCheckRow, type VoxelKitMeshFacts, type VoxelKitPieceReport } from './voxel-kit-check';
 export { DRAFT_TRIM_LAYOUT, kitTrimLayout, TRIM_LAYOUTS, trimRegionAt, type TrimLayout, type TrimRegion, type VoxelKitSheetLayout } from './voxel-trim-layout';
-export { kitPieceChecks, pieceFacts, trimSpecChecks, TRIM_SPEC, type KitCheck, type KitCheckFix, type KitCheckReport, type KitPieceReport, type KitSheetReport, type PieceCheckContext, type PieceFacts, type SheetCheckReport, type SheetImage, type SheetRowView } from './kit-checks';
 // The camera framework's data (virtual cameras and camera paths).
 export {
   CAMERA_BLENDS,

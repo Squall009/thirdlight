@@ -9,22 +9,18 @@
  * - the sun (time of day, a preset): everything, but only once it has moved
  *   `SUN_STEP_RADIANS` or its colour changed `LIGHT_CHANGE_SHARE`, so a
  *   running day steps the sun instead of re-lighting every frame;
- * - static geometry changed (a block or terrain edit, live or scripted, an
- *   architecture object, a static object moved): the box itself and as far
- *   round it as bounced light reaches, the reach of every light that touches
+ * - static geometry changed (a static object moved, live or scripted): the
+ *   box itself and as far round it as bounced light reaches, the reach of every light that touches
  *   it (its shadows there changed), and its shadow's sweep away from the sun;
- * - a door opened or shut (the rooms changed): every light whose rooms
- *   changed, before and after.
  *
- * A light standing in rooms its open portals keep from the outside
- * (`surface-rooms.ts`) marks only the units those rooms touch.
+ * Lights are not held to rooms: the passes are fed none
+ * (`surface-room-words.ts`).
  *
  * Pure (no three.js).
  */
 import { DEFAULT_PROBE_SPACING, LIGHT_LAYERS_ALL } from '@thirdlight/project-model';
 
 import type { SurfaceRelight } from './surface-relight';
-import type { SurfaceRooms } from './surface-rooms';
 import { bounceRayMetres } from './tracer-scene';
 
 /** How far (radians) the sun turns before its light is computed again. */
@@ -148,26 +144,8 @@ function lightChanged(was: CacheLight, now: CacheLight): boolean {
 export class SurfaceChanges {
   /** The lights as last lit (a directional keeps the state its light was last computed for). */
   private lit = new Map<string, CacheLight>();
-  private rooms: SurfaceRooms | null = null;
 
   constructor(private readonly relight: SurfaceRelight, private readonly probeSpacing = DEFAULT_PROBE_SPACING) {}
-
-  /** The rooms now (null: none): the lights whose rooms changed are marked under the old rooms and the new. */
-  setRooms(rooms: SurfaceRooms | null): void {
-    const was = this.rooms;
-    if (was === rooms) return;
-    for (const l of this.lit.values()) {
-      if (!l.on || l.kind === 'directional') continue;
-      const before = JSON.stringify(was?.lightMarks(l.position, lightRadius(l)) ?? null);
-      const after = JSON.stringify(rooms?.lightMarks(l.position, lightRadius(l)) ?? null);
-      if (before === after) continue;
-      this.markLight(l);
-      this.rooms = rooms;
-      this.markLight(l);
-      this.rooms = was;
-    }
-    this.rooms = rooms;
-  }
 
   /** The lights now (every frame; cheap when nothing changed). */
   setLights(lights: readonly CacheLight[]): void {
@@ -229,9 +207,7 @@ export class SurfaceChanges {
         this.relight.markUnits(only);
         return;
       }
-      const rooms = this.rooms;
-      const held = rooms?.lightMarks(l.position, lightRadius(l)) ?? null;
-      this.relight.markSphere(l.position, lightReach(l), (u) => only.has(u.key) && (held === null || rooms!.marks(u.min, u.max, held)), true);
+      this.relight.markSphere(l.position, lightReach(l), (u) => only.has(u.key), true);
     }
   }
 
@@ -259,9 +235,7 @@ export class SurfaceChanges {
   }
 
   private markLight(l: CacheLight): void {
-    const rooms = this.rooms;
-    const marks = rooms?.lightMarks(l.position, lightRadius(l)) ?? null;
-    this.relight.markSphere(l.position, lightReach(l), marks === null ? undefined : (u) => rooms!.marks(u.min, u.max, marks));
+    this.relight.markSphere(l.position, lightReach(l), undefined);
   }
 
   /**

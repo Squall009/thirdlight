@@ -29,8 +29,7 @@ import {
 } from './graph';
 import { GRAPH_KINDS } from './graph-kinds';
 import { canonicalEffects, validateEffects } from './effects';
-import type { KitDef } from './kits';
-import { RETIRED_CONTENT_KEYS, retiredCopy, validateRetiredValue } from './retired-formats';
+import { RETIRED_CONTENT_KEYS, retiredCopy, validateRetiredValue, type RetiredObject } from './retired-formats';
 import { canonicalDressings, validateDressings, type DressingDef } from './dressing';
 import { canonicalVoxelKits, validateVoxelKits, type VoxelKit } from './voxel-kit';
 import { canonicalModes, validateBehaviorGroups, validateModeReferences, validateModes } from './modes';
@@ -566,7 +565,7 @@ const CANONICAL_KEYS: readonly CanonicalKey[] = [
   { key: 'blockTypes', canon: retiredCopy, present: nonEmpty },
   { key: 'cellFields', canon: retiredCopy, present: nonEmpty },
   { key: 'blockStamps', canon: retiredCopy, present: nonEmpty },
-  { key: 'kits', canon: (l: KitDef[]) => sortedRecord(l, (k) => k.kitId).map(retiredCopy), idOf: (k: KitDef) => k.kitId, present: nonEmpty },
+  { key: 'kits', canon: (l: RetiredObject[]) => sortedRecord(l, (k) => String(k['kitId'])).map(retiredCopy), idOf: (k: RetiredObject) => String(k['kitId']), present: nonEmpty },
   { key: 'voxelKits', canon: canonicalVoxelKits, idOf: (k: VoxelKit) => k.voxelKitId, present: nonEmpty },
   { key: 'dressings', canon: canonicalDressings, idOf: (d: DressingDef) => d.dressingId, present: nonEmpty },
   { key: 'materialProfiles', canon: canonicalMaterialProfiles, present: nonEmpty },

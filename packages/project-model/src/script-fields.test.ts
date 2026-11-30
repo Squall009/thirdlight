@@ -86,7 +86,7 @@ describe('script access marks', () => {
 // (re-pinned for an added optional field, as the voxel world's blend distance and its brick bake level and the model's
 // `stamp`, and for `foliageBend` renamed `interactor` by the recorded schema 8 step that upgrades every project on open;
 // re-pinned when block layers were retired: their components' fields left the table, as ctx.grid left the scripts).
-const PINNED_V8 = '45097e0c9541685b';
+const PINNED_V8 = 'bb19519c62a68d2e';
 
 /** 64-bit FNV-1a (two 32-bit lanes) of a text (project-model tests use no Node builtins). */
 function fnv(text: string): string {

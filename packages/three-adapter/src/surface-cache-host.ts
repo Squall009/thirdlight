@@ -3,8 +3,8 @@
  * round the drawn eye, within the quality level's budget (`surface-cache.ts`
  * decides; this host feeds it the loaded scene).
  *
- * - Generated architecture offers its objects, and static model objects their pieces once
- *   their distance-field file (bricks and surfels) is read.
+ * - Static model objects offer their pieces once their distance-field file
+ *   (bricks and surfels) is read.
  * - A tile is offered only once its charts are made; charts are made a few
  *   at a time, nearest first, within the frame arbiter's `surfacePrepare` slice a frame, so a
  *   scene coming in never stalls a frame.
@@ -17,23 +17,20 @@
  * Measurements read it from `scene.userData[SURFACE_CACHE_KEY]`.
  */
 import { frameSliceMs } from '@thirdlight/shared';
-import { DEFAULT_PROBE_SPACING, LIGHT_LAYERS_ALL, decodeDistanceBricks, type ArchitectureComponent, type DistanceBricks } from '@thirdlight/project-model';
+import { DEFAULT_PROBE_SPACING, LIGHT_LAYERS_ALL, decodeDistanceBricks, type DistanceBricks } from '@thirdlight/project-model';
 
 import { SurfaceCache, type SurfaceCacheDiagnostics, type SurfaceTile } from './surface-cache';
 import { SurfaceChanges, SurfaceColourChanges, type CacheLight } from './surface-changes';
 import { SurfaceRelight, type RelightDiagnostics, type RelightSlice, type RelightUnit } from './surface-relight';
 import type { AtlasBlock } from './surface-cache-atlas';
-import { chartUnits, type ChartRect, type TileTexels } from './surface-texels';
-import { architecturePiecesOf } from './surface-cache-arch';
-import { SurfaceScene, architectureTile, modelPieceTiles, type ArchTile, type ModelTile } from './surface-cache-scene';
+import type { TileTexels } from './surface-texels';
+import { SurfaceScene, modelPieceTiles, type ModelTile } from './surface-cache-scene';
 import { invertAffine, type Affine } from './tracer-words';
 import type { TraceSceneSource, TraceTerrain } from './tracer-scene';
-import { SurfaceRooms, type LightingRooms } from './surface-rooms';
 import { LiveProbes, PROBE_BUDGET_SHARE, type LiveProbeDiagnostics } from './surface-probes';
 import { SurfaceSeeding } from './surface-seed';
 import { ProbeMarks, brickSide, type ProbeSolid, type Steps } from './probe-bricks';
-import { architectureMarks, probeSolid, type ProbeSolidModel } from './probe-geometry';
-import type { TraceArchitecture } from './tracer-objects';
+import { probeSolid, type ProbeSolidModel } from './probe-geometry';
 
 /** `scene.userData[SURFACE_CACHE_KEY]`: the page's surface cache (a measurement reads its diagnostics). */
 export const SURFACE_CACHE_KEY = 'tlSurfaceCache';
@@ -54,13 +51,9 @@ export interface SurfaceHostModel {
 }
 
 export interface SurfaceCacheHostDeps {
-  /** Generated architecture objects (a new component object is a new version). */
-  readonly architecture: () => readonly { readonly id: string; readonly component: ArchitectureComponent; readonly origin: readonly number[]; readonly layers?: number }[];
   readonly models: () => readonly SurfaceHostModel[];
   /** A model row's distance-field file (null: it has none). */
   readonly bricks: (assetId: string, version: number) => Promise<Uint8Array> | null;
-  /** The rooms of generated architecture and their open portals (absent or null: none). */
-  readonly rooms?: () => LightingRooms | null;
   /** Whether a static model object is still in the scene (absent: its slot is kept): a slot whose object left is used again. */
   readonly modelAlive?: (id: string) => boolean;
   /** Whether surfaces are still being built (absent: never): what is listed meanwhile is not the whole scene. */
@@ -180,7 +173,6 @@ export class SurfaceCacheHost {
   private readonly pending = new Map<string, Pending>();
   /** Model files by asset and version: read (decoded), being read, or none. */
   private readonly files = new Map<string, DistanceBricks | 'reading' | null>();
-  private readonly componentVersions = { of: new WeakMap<object, number>(), last: 0 };
   private changed = true;
   private prepareMs = 0;
   private offered: SurfaceTile[] = [];
@@ -198,9 +190,6 @@ export class SurfaceCacheHost {
    */
   private listing: 'none' | 'part' | 'whole' = 'none';
   private slices: RelightSlice[] = [];
-  /** A block or architecture tile's chart units, and each one's tile and first texel there. */
-  private readonly tileUnits = new Map<string, string[]>();
-  private readonly chartUnits = new Map<string, RelightUnit & { readonly tile: string; readonly rect: ChartRect }>();
   private live = false;
   /** The light layers of each listed tile's (and terrain's) entity. */
   private readonly layersOf = new LightLayersOf();
@@ -214,11 +203,9 @@ export class SurfaceCacheHost {
   residencyVersion = 0;
   /** The static model objects' slots their drawn copies read the cache by. */
   readonly modelSlots = new SurfaceModelSlots();
-  private roomsNow: SurfaceRooms | null = null;
   /** Traced layers and terrains, kept while their data is unchanged. */
   /** The architecture and models the last trace source packed, and the ready tiles they came from. */
   private tracedObjects: { tiles: readonly SurfaceTile[]; layers: readonly (number | undefined)[]; arch: TraceSceneSource['arch']; bricks: TraceSceneSource['bricks'] } | null = null;
-  private roomsVersion = -1;
   /** Bumped whenever a ready tile came, went or changed (the probes are placed again). */
   private readyVersion = 0;
   /** The last placement's key and time. */
@@ -241,7 +228,7 @@ export class SurfaceCacheHost {
     this.relight.onStale((min, max) => this.probes.markBox(min, max));
     // A surface's colour is written where it is made and the lookup holds it.
     this.colours = new SurfaceColourChanges(this.probes, () => this.listing !== 'none' && this.pending.size === 0);
-    this.seeding = new SurfaceSeeding({ cache: this.cache, relight: this.relight, changes: this.changes, probes: this.probes, tile: (key) => this.ready.get(key), listed: () => this.preparedTiles(), unitsOf: (key) => this.tileUnits.get(key) ?? [key] });
+    this.seeding = new SurfaceSeeding({ cache: this.cache, relight: this.relight, changes: this.changes, probes: this.probes, tile: (key) => this.ready.get(key), listed: () => this.preparedTiles(), unitsOf: (key) => [key] });
   }
 
   /** The GPU time a frame may spend on live light (0: none, the saved light is drawn). */
@@ -268,34 +255,11 @@ export class SurfaceCacheHost {
     this.changes.setLights(lights);
   }
 
-  /** The rooms light keeps to (null: none). */
-  rooms(): SurfaceRooms | null {
-    return this.roomsNow;
-  }
-
-  /** The rooms again when they or a door changed: lights whose rooms changed are marked. */
-  private syncRooms(now: number): void {
-    const r = this.deps.rooms?.() ?? null;
-    const version = r === null ? -1 : r.version;
-    if (version === this.roomsVersion && (r === null) === (this.roomsNow === null)) return;
-    this.roomsVersion = version;
-    this.roomsNow = r === null ? null : new SurfaceRooms(r);
-    this.changes.setRooms(this.roomsNow);
-    // The probes name rooms by index: placed again over the new rooms at once.
-    this.placeProbes(true, now);
-  }
-
   /** Where a unit's texels are: a resident tile's packing (null: gone). */
   texelsOf(key: string): TileTexels | null {
-    const chart = this.chartUnits.get(key);
-    if (chart !== undefined) {
-      const r = this.cache.residentOf(chart.tile);
-      const tile = this.ready.get(chart.tile) as ArchTile | undefined;
-      return r === null || tile === undefined ? null : { tile, level: r.level, packing: r.packing, charts: r.charts, blocks: r.blocks, rect: chart.rect };
-    }
     const r = this.cache.residentOf(key);
     if (r !== null) {
-      const tile = this.ready.get(key) as ArchTile | ModelTile | undefined;
+      const tile = this.ready.get(key) as ModelTile | undefined;
       return tile === undefined ? null : { tile, level: r.level, packing: r.packing, charts: r.charts, blocks: r.blocks };
     }
     return null;
@@ -326,10 +290,6 @@ export class SurfaceCacheHost {
       const tile = this.ready.get(key);
       if (tile === undefined) continue;
       if (this.cache.residentOf(key) !== null) {
-        for (const u of this.tileUnits.get(key) ?? []) {
-          this.relight.remove(u);
-          this.chartUnits.delete(u);
-        }
         this.relight.remove(key);
         this.addTileUnits(key);
       }
@@ -356,25 +316,16 @@ export class SurfaceCacheHost {
     return this.traced;
   }
 
-  /** The architecture and models to trace, made again only when the ready tiles holding them (or their light layers) changed. */
+  /** The models to trace, made again only when the ready tiles holding them (or their light layers) changed. */
   private objectsTraced(): { arch: TraceSceneSource['arch']; bricks: TraceSceneSource['bricks'] } {
     const all = LIGHT_LAYERS_ALL;
-    const tiles = [...this.ready.values()].filter((t) => { const k = (t as { kind?: string }).kind; return k === 'arch' || k === 'model'; });
+    const tiles = [...this.ready.values()].filter((t) => (t as { kind?: string }).kind === 'model');
     const layers = tiles.map((t) => this.layersOf.get(t.key));
     const was = this.tracedObjects;
     if (was !== null && was.tiles.length === tiles.length && was.tiles.every((t, i) => t === tiles[i] && was.layers[i] === layers[i])) return was;
-    const arch = tiles.filter((t): t is ArchTile => (t as { kind?: string }).kind === 'arch');
-    const boxes = arch.flatMap((t) => t.pieces.boxes);
-    const tris = new Float32Array(arch.reduce((n, t) => n + t.pieces.triangles.length, 0));
-    // Each item's layers: its object's, boxes first, then triangles (the tracer's item order).
-    const archLayers = [...arch.flatMap((t) => t.pieces.boxes.map(() => this.layersOf.get(t.key) ?? all)), ...arch.flatMap((t) => Array.from({ length: t.pieces.triangles.length / 9 }, () => this.layersOf.get(t.key) ?? all))];
-    let at = 0;
-    for (const t of arch) {
-      tris.set(t.pieces.triangles, at);
-      at += t.pieces.triangles.length;
-    }
-    const bricks = tiles.filter((t): t is ModelTile => (t as { kind?: string }).kind === 'model').map((t) => ({ worldToLocal: t.worldToLocal, set: t.set, layers: this.layersOf.get(t.key) ?? all }));
-    this.tracedObjects = { tiles, layers, arch: { boxes, triangles: tris, layers: archLayers }, bricks };
+    const bricks = (tiles as ModelTile[]).map((t) => ({ worldToLocal: t.worldToLocal, set: t.set, layers: this.layersOf.get(t.key) ?? all }));
+    // The tracer's architecture input stays, fed nothing (generated architecture retired).
+    this.tracedObjects = { tiles, layers, arch: { boxes: [], triangles: new Float32Array(0), layers: [] }, bricks };
     return this.tracedObjects;
   }
 
@@ -387,9 +338,8 @@ export class SurfaceCacheHost {
     const traced = this.traceSource();
     if (this.resolved !== null && this.resolved.version === traced.version) return this.resolved;
     const tiles = [...this.ready.values()];
-    const architecture = tiles.filter((t): t is ArchTile => (t as { kind?: string }).kind === 'arch').map((t) => ({ key: t.key, origin: [0, 0, 0], version: t.version, pieces: t.pieces }));
     const modelTiles = tiles.filter((t): t is ModelTile => (t as { kind?: string }).kind === 'model');
-    this.resolved = { scene: new SurfaceScene({ architecture, modelTiles, made: this.ready }), version: traced.version };
+    this.resolved = { scene: new SurfaceScene({ modelTiles }), version: traced.version };
     return this.resolved;
   }
 
@@ -433,7 +383,6 @@ export class SurfaceCacheHost {
       this.listedAt = now;
       this.list(now);
     }
-    this.syncRooms(now);
     this.prepare(eye, now);
     this.stepProbeJob(now);
     // A tile with nothing to light (a chunk of hidden faces only) is made once and never offered.
@@ -456,39 +405,18 @@ export class SurfaceCacheHost {
    */
   private addTileUnits(key: string): void {
     const r = this.cache.residentOf(key);
-    const tile = this.ready.get(key) as ArchTile | ModelTile | undefined;
+    const tile = this.ready.get(key) as ModelTile | undefined;
     if (r === null || tile === undefined) return;
     const layers = this.layersOf.get(key);
-    if (tile.kind === 'model') {
-      const u = this.cache.residentUnit(key)!;
-      this.relight.add({ key, ...u, ...(layers !== undefined ? { layers } : {}) });
-      return;
-    }
-    const keys: string[] = [];
-    r.charts.forEach((chart, c) => {
-      for (const shape of chartUnits(tile, c, chart, r.packing.places[c]!, r.level)) {
-        const { rect } = shape;
-        const u = { key: `${key}|${c}:${rect.x},${rect.y}`, tile: key, rect, texels: rect.w * rect.h, min: shape.min, max: shape.max, plane: shape.plane, ...(layers !== undefined ? { layers } : {}) };
-        keys.push(u.key);
-        this.chartUnits.set(u.key, u);
-        this.relight.add(u);
-      }
-    });
-    this.tileUnits.set(key, keys);
+    const u = this.cache.residentUnit(key)!;
+    this.relight.add({ key, ...u, ...(layers !== undefined ? { layers } : {}) });
   }
 
   /** The cache's resident tiles as units of work: what came in or moved is stale. */
   private syncUnits(): void {
     const ch = this.cache.takeChanges();
     if (ch.freed.length > 0 || ch.allocated.length > 0) this.residencyVersion += 1;
-    for (const key of ch.freed) {
-      for (const u of this.tileUnits.get(key) ?? []) {
-        this.relight.remove(u);
-        this.chartUnits.delete(u);
-      }
-      this.tileUnits.delete(key);
-      this.relight.remove(key);
-    }
+    for (const key of ch.freed) this.relight.remove(key);
     for (const key of ch.allocated) {
       this.addTileUnits(key);
       const r = this.cache.residentOf(key);
@@ -520,12 +448,6 @@ export class SurfaceCacheHost {
     const seen = new Set<string>();
     const whole = this.deps.building?.() !== true;
     if (this.deps.modelAlive !== undefined) this.modelSlots.prune(this.deps.modelAlive);
-    for (const a of this.deps.architecture()) {
-      this.layersOf.set(a.id, a.layers);
-      let version = this.componentVersions.of.get(a.component);
-      if (version === undefined) this.componentVersions.of.set(a.component, (version = ++this.componentVersions.last));
-      this.want(seen, a.id, version, a.origin, a.origin, () => architectureTile(a.id, version, architecturePiecesOf(a.component, a.origin)));
-    }
     for (const m of this.deps.models()) {
       const file = this.file(m.assetId, m.version);
       if (file === null) continue;
@@ -559,27 +481,18 @@ export class SurfaceCacheHost {
     for (const key of [...this.pending.keys()]) if (!seen.has(key)) this.pending.delete(key);
     this.applyLayerMoves();
     this.listing = whole ? 'whole' : 'part';
-    this.placeProbes(false, now);
+    this.placeProbes(now);
   }
 
   /**
-   * The probes: a grid per room, and bricks where the static scene's
-   * surfaces are (`probe-geometry.ts`: architecture, models). Placed again
-   * when a surface came, went or changed or the rooms changed, at most
+   * The probes: bricks where the static scene's surfaces are
+   * (`probe-geometry.ts`: models). Placed again when a surface came, went
+   * or changed, at most
    * every `PROBE_PLACE_MS` (a scene streaming in).
    */
-  private placeProbes(force = false, now = performance.now()): void {
+  private placeProbes(now = performance.now()): void {
     const key = `${this.readyVersion}`;
     const placement = { key, geometry: () => this.probeGeometry() };
-    if (force) {
-      // The probes name rooms by index: placed over the new rooms at once (a placement being made is for the old ones).
-      this.probeJob?.steps.return(false);
-      this.probeJob = null;
-      if (this.probes.place(placement, this.roomsNow)) this.probesPlacedAt = now;
-      this.probesPlacedKey = key;
-      this.probesWaiting = null;
-      return;
-    }
     if (this.probeJob !== null) return;
     if (key === this.probesPlacedKey) {
       // Back to what is placed (a tile made again as it was): nothing waits.
@@ -591,7 +504,7 @@ export class SurfaceCacheHost {
     // be dropped and placed again fresh a moment later. A scene that keeps streaming is placed at least every throttle.
     const making = this.pending.size > 0 && now - this.probesWaiting < PROBE_PLACE_MS;
     if (making || now - this.probesPlacedAt < PROBE_PLACE_MS) return;
-    this.probeJob = { key, steps: this.probes.placeSteps(placement, this.roomsNow) };
+    this.probeJob = { key, steps: this.probes.placeSteps(placement) };
     this.placeFrameMs = 0;
   }
 
@@ -619,24 +532,20 @@ export class SurfaceCacheHost {
   /** What the probes are placed from: the ready tiles' surfaces, and what is solid (a tile a step). */
   private *probeGeometry(): Steps<{ marks: ProbeMarks; solid: ProbeSolid }> {
     const marks = new ProbeMarks(DEFAULT_PROBE_SPACING);
-    const arch: TraceArchitecture[] = [];
     const models: ProbeSolidModel[] = [];
     // The surfaces as they are now (tiles keep their charts; a later change places the probes again).
     const ready = [...this.ready.values()];
     for (const t of ready) {
       yield;
       const kind = (t as { kind?: string }).kind;
-      if (kind === 'arch') {
-        architectureMarks((t as ArchTile).pieces, marks);
-        arch.push((t as ArchTile).pieces);
-      } else if (kind === 'model') {
+      if (kind === 'model') {
         marks.mark(t.min, t.max, 0);
         const m = t as ModelTile;
         models.push({ worldToLocal: m.worldToLocal, set: m.set, min: m.min, max: m.max });
       }
     }
     yield;
-    return { marks, solid: probeSolid({ arch, models }, brickSide(DEFAULT_PROBE_SPACING, 0)) };
+    return { marks, solid: probeSolid({ arch: [], models }, brickSide(DEFAULT_PROBE_SPACING, 0)) };
   }
 
   /** A model's decoded file (null: none, or still being read). */

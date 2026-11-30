@@ -253,7 +253,6 @@ export type {
   DeleteBlockStampArgs,
 } from './types';
 // Block-layer commands and the helpers queries and projections share.
-export { kitsOf } from './kit-ops';
 export { voxelKitsOf } from './voxel-kit-ops';
 export { dressingsOf } from './dressing-ops';
 export { instanceFloatsOf, planInstanceStroke, validatePaintInstancesArgs, type PaintInstancesArgs, type PreparedInstanceStroke } from './instance-stroke-ops';

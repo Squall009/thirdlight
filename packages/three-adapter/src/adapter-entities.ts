@@ -1,18 +1,16 @@
 /**
  * The adapter's realized entities: what each loaded entity's components make
- * (a box, a light, a spline, generated
- * architecture, a fog volume, decals, an effect) and what a host hangs on it,
+ * (a box, a light, a spline, a fog volume, decals, an effect) and what a host hangs on it,
  * realized from its document and released when its scene unloads.
  *
  * Kept apart from the adapter so the component table grows in one place.
  */
 import * as THREE from 'three';
-import type { ArchitectureComponent, SplineComponent } from '@thirdlight/project-model';
+import type { SplineComponent } from '@thirdlight/project-model';
 
 import type { AdapterEffects } from './adapter-effects';
 import type { AdapterMaterials } from './adapter-materials';
 import type { SceneAdapterOptions } from './adapter-types';
-import type { ArchitectureView } from './architecture-view';
 import { BATCH_KEY } from './batching';
 import type { ClippedDecals } from './clipped-decals';
 import type { VoxelWorldDecals } from './voxel-world-decals';
@@ -47,7 +45,6 @@ export interface AdapterEntitiesDeps {
   readonly graph: RenderGraph;
   readonly lights: SceneLights;
   readonly splines: SplineView;
-  readonly architecture: ArchitectureView;
   /** Ground cover (null: scatter is not drawn): a model's cover rules go to it. */
   readonly cover: CoverView | null;
   readonly clipped: ClippedDecals | null;
@@ -187,26 +184,24 @@ export class AdapterEntities {
     }
   }
 
-  /** The level views an entity's components feed: a spline, architecture. */
+  /** The level views an entity's components feed: a spline. */
   private realizeViews(e: EntityDoc): void {
-    const { splines, architecture } = this.deps;
+    const { splines } = this.deps;
     const t = e.components.transform;
-    const c = e.components as { spline?: SplineComponent; architecture?: ArchitectureComponent; materials?: Record<string, string>; model?: CoverModelLike };
+    const c = e.components as { spline?: SplineComponent; materials?: Record<string, string>; model?: CoverModelLike };
     if (c.spline !== undefined) splines.set(e.id, c.spline, t.position, this.deps.vertexPaint ? pathPaintOf(e.components) : undefined);
-    if (c.architecture !== undefined) architecture.set(e.id, c.architecture, t.position, this.deps.vertexPaint ? pathPaintOf(e.components) : undefined);
     // A model's ground cover (its faces read once it has loaded and stands still).
     if (c.model?.scatter !== undefined) this.deps.cover?.setModel(e.id, c.model);
   }
 
   /** An entity whose vertex paint alone changed: what it draws stays, its paint is swapped once read (vertex-paint-update.ts). */
   repaintInPlace(e: EntityDoc): void {
-    const before = this.docs.get(e.id)?.components as { spline?: SplineComponent; architecture?: ArchitectureComponent } | undefined;
+    const before = this.docs.get(e.id)?.components as { spline?: SplineComponent } | undefined;
     this.docs.set(e.id, e);
-    const c = e.components as { spline?: SplineComponent; architecture?: ArchitectureComponent };
+    const c = e.components as { spline?: SplineComponent };
     const at = e.components.transform.position;
     // The generator's input is the one drawn (equal by value): only the paint is new.
     if (c.spline !== undefined) this.deps.splines.set(e.id, before?.spline ?? c.spline, at, pathPaintOf(e.components));
-    if (c.architecture !== undefined) this.deps.architecture.set(e.id, before?.architecture ?? c.architecture, at, pathPaintOf(e.components));
     const refs = modelRefsOf([e]);
     this.deps.realization()?.updatePaint(e.id, { meshes: refs.paints.get(e.id), instances: refs.instances.get(e.id) });
   }
@@ -215,7 +210,6 @@ export class AdapterEntities {
     const { graph, materials } = this.deps;
     this.stampCut.released(id);
     this.deps.splines.remove(id);
-    this.deps.architecture.remove(id);
     this.deps.cover?.setModel(id, null);
     materials.runtime?.release(id);
     this.deps.effects.detach(id);

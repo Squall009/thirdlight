@@ -160,7 +160,7 @@ describe('probes: adaptive placement', () => {
     const { marks, solid } = town();
     const placed = placeProbeBricks(marks(), solid);
     const live = new LiveProbes(SPACING, 0.5);
-    live.place({ key: 'town', geometry: () => ({ marks: marks(), solid }) }, null);
+    live.place({ key: 'town', geometry: () => ({ marks: marks(), solid }) });
     const map = live.map;
     // The map's ids are the live grids' (after the rooms' grids, none here): brick i is grid i.
     const index = withBrickMap(EMPTY_PROBE_INDEX, map);
@@ -194,7 +194,7 @@ describe('probes: adaptive placement', () => {
   it("the live probes' irradiance at a point is the trilinear blend of the finest brick's probes there, by their weights", () => {
     const { marks, solid } = town();
     const live = new LiveProbes(SPACING, 0.5);
-    live.place({ key: 'town', geometry: () => ({ marks: marks(), solid }) }, null);
+    live.place({ key: 'town', geometry: () => ({ marks: marks(), solid }) });
     const placed = placeProbeBricks(marks(), solid);
     // Random light on every lit probe, some never updated (no weight).
     for (let i = 0; i < live.count; i += 1) {
@@ -230,14 +230,14 @@ describe('probes: adaptive placement', () => {
   it('a placement in steps keeps the probes as they were until its last step, then is the one made at once; the probes go on updating meanwhile', () => {
     const { marks, solid } = town(true);
     const at = new LiveProbes(SPACING, 0.5);
-    at.place({ key: 'town', geometry: () => ({ marks: marks(), solid }) }, null);
+    at.place({ key: 'town', geometry: () => ({ marks: marks(), solid }) });
     const live = new LiveProbes(SPACING, 0.5);
-    live.place({ key: 'yard', geometry: () => ({ marks: town().marks(), solid: town().solid }) }, null);
+    live.place({ key: 'yard', geometry: () => ({ marks: town().marks(), solid: town().solid }) });
     const before = { layout: live.layout, grids: live.grids.map((g) => g.key) };
     // A kept probe's light changes while the placement is being made: the placement carries the newer light.
     const kept = live.grids.findIndex((g) => at.grids.some((h) => h.key === g.key));
     const probe = live.lattice[live.grids[kept]!.at]!;
-    const steps = live.placeSteps({ key: 'town', geometry: () => ({ marks: marks(), solid }) }, null);
+    const steps = live.placeSteps({ key: 'town', geometry: () => ({ marks: marks(), solid }) });
     let n = 0;
     let r = steps.next();
     for (; r.done !== true; r = steps.next()) {

@@ -20,7 +20,7 @@
  * colour × that share back out of the texel's light (`SURFACE_TEXEL_LIT`).
  */
 import { AREA_CONE, AREA_LINE, LIGHT_SHADOWS, LIGHT_WORDS, POINT_LIGHT_RADIUS, RAY_BIAS, SLICE_WORDS, SUN_DISC_RADIANS, SUN_WORDS } from './surface-light-frame';
-import { NO_ROOM, roomsWgsl } from './surface-rooms';
+import { NO_ROOM, roomsWgsl } from './surface-room-words';
 import { TRACE_MISS } from './tracer-scene';
 
 export const LIGHT_WORKGROUP = 64;

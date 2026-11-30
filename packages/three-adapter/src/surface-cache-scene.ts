@@ -4,31 +4,22 @@
  * kind, the object by packing order and the kind's address words) resolves
  * to the texel that holds the light there, or to "not resident".
  *
- * - Generated architecture: a tile per object (`architectureCharts`).
  * - Imported static models: a tile per placed piece (`modelChart`).
+ *
+ * The tracer's terrain and architecture inputs stay in its source, fed
+ * nothing (both retired), so its format is unchanged.
  *
  * Pure (no three.js, no device).
  */
-import { DISTANCE_BRICK_CELLS, type ArchitectureComponent, type DistanceBricks, type DistanceBrickSet } from '@thirdlight/project-model';
+import { DISTANCE_BRICK_CELLS, type DistanceBricks, type DistanceBrickSet } from '@thirdlight/project-model';
 
-import { architectureCharts, architecturePiecesOf, boxFacePoint, locateArchitecturePoint, trianglePoint, type ArchitectureCharts } from './surface-cache-arch';
 import { brickHitPoint, localNormal, locateModelPoint, modelChart } from './surface-cache-models';
 import type { SurfaceCache, SurfaceTexel, SurfaceTile } from './surface-cache';
 import type { SurfaceChart } from './surface-cache-atlas';
-import { unpackUnorm2, type TraceHit } from './tracer-cpu-math';
-import type { TraceArchitecture, TraceModelInstance } from './tracer-objects';
-import { TRACE_ARCH, TRACE_BRICKS, type TraceSceneSource } from './tracer-scene';
+import type { TraceHit } from './tracer-cpu-math';
+import type { TraceModelInstance } from './tracer-objects';
+import { TRACE_BRICKS, type TraceSceneSource } from './tracer-scene';
 import { invertAffine, type Affine } from './tracer-words';
-
-export interface SurfaceArchitectureObject {
-  readonly key: string;
-  /** Its component (absent when its pieces are given). */
-  readonly component?: ArchitectureComponent;
-  readonly origin: readonly number[];
-  readonly version: number;
-  /** Its pieces, when already made (else made from the component). */
-  readonly pieces?: TraceArchitecture;
-}
 
 export interface SurfaceModel {
   readonly key: string;
@@ -40,18 +31,9 @@ export interface SurfaceModel {
 }
 
 export interface SurfaceSceneInput {
-  readonly architecture?: readonly SurfaceArchitectureObject[];
   readonly models?: readonly SurfaceModel[];
   /** Placed models' tiles already made (after `models`'s, in this order). */
   readonly modelTiles?: readonly ModelTile[];
-  /** Architecture tiles already made, by key (a host's: their charts are not made again). */
-  readonly made?: ReadonlyMap<string, SurfaceTile>;
-}
-
-export interface ArchTile extends SurfaceTile {
-  readonly kind: 'arch';
-  readonly pieces: TraceArchitecture;
-  readonly made: ArchitectureCharts;
 }
 
 export interface ModelTile extends SurfaceTile {
@@ -78,12 +60,6 @@ function worldBox(toWorld: readonly number[], lo: readonly number[], hi: readonl
   return { min, max };
 }
 
-/** The tile of an architecture object from its pieces (its charts give its box, so they are made here). */
-export function architectureTile(key: string, version: number, pieces: TraceArchitecture): ArchTile {
-  const made = architectureCharts(pieces);
-  return { kind: 'arch', key, min: made.min, max: made.max, version, pieces, made, charts: () => made.charts };
-}
-
 /** The tiles of a placed model: one per piece placed (a piece without surfels has no chart). */
 export function modelPieceTiles(m: SurfaceModel): ModelTile[] {
   const toWorld = invertAffine(m.worldToLocal);
@@ -100,26 +76,9 @@ export function modelPieceTiles(m: SurfaceModel): ModelTile[] {
 
 export class SurfaceScene {
   readonly tiles: SurfaceTile[] = [];
-  private readonly archObjects: { tile: ArchTile; boxes: number; triangles: number }[] = [];
-  private readonly archBoxStarts: number[] = [];
-  private readonly archTriStarts: number[] = [];
-  private archBoxes = 0;
   private readonly modelTiles: ModelTile[] = [];
 
   constructor(readonly input: SurfaceSceneInput) {
-    let tris = 0;
-    for (const a of input.architecture ?? []) {
-      const had = input.made?.get(a.key) as ArchTile | undefined;
-      const tile = had?.kind === 'arch' ? had : architectureTile(a.key, a.version, a.pieces ?? architecturePiecesOf(a.component!, a.origin));
-      const { pieces, made } = tile;
-      const nt = Math.floor(pieces.triangles.length / 9);
-      this.archBoxStarts.push(this.archBoxes);
-      this.archTriStarts.push(tris);
-      this.archBoxes += pieces.boxes.length;
-      tris += nt;
-      this.archObjects.push({ tile, boxes: pieces.boxes.length, triangles: nt });
-      if (made.charts.length > 0) this.tiles.push(tile);
-    }
     for (const tile of [...(input.models ?? []).flatMap((m) => modelPieceTiles(m)), ...(input.modelTiles ?? [])]) {
       this.modelTiles.push(tile);
       if (tile.chart !== null) this.tiles.push(tile);
@@ -128,38 +87,17 @@ export class SurfaceScene {
 
   /** What the tracer packs, in the order the hits name objects by. */
   traceSource(): TraceSceneSource {
-    const boxes = this.archObjects.flatMap((o) => o.tile.pieces.boxes);
-    const tris = new Float32Array(this.archObjects.reduce((s, o) => s + o.tile.pieces.triangles.length, 0));
-    let at = 0;
-    for (const o of this.archObjects) {
-      tris.set(o.tile.pieces.triangles, at);
-      at += o.tile.pieces.triangles.length;
-    }
     const bricks: TraceModelInstance[] = this.modelTiles.map((t) => ({ worldToLocal: t.worldToLocal, set: t.set }));
     return {
-      // The tracer's terrain list stays in its source, fed nothing (heightfield terrain retired).
+      // The tracer's terrain list and architecture stay in its source, fed nothing (both retired).
       terrain: [],
-      arch: { boxes, triangles: tris },
+      arch: { boxes: [], triangles: new Float32Array(0) },
       bricks,
     };
   }
 
   /** The texel a traced hit's light is in (null: a miss, an unfinished ray, or not resident). */
   resolve(cache: SurfaceCache, hit: TraceHit): SurfaceTexel | null {
-    if (hit.kind === TRACE_ARCH) {
-      const [b1, b2] = unpackUnorm2(hit.a1);
-      if (hit.object < this.archBoxes) {
-        const o = upperIndex(this.archBoxStarts, hit.object);
-        const obj = this.archObjects[o]!;
-        const box = hit.object - this.archBoxStarts[o]!;
-        return this.archTexel(cache, obj.tile, box * 6 + hit.face, boxFacePoint(obj.tile.pieces, box, hit.face, b1, b2));
-      }
-      const tri = hit.object - this.archBoxes;
-      const o = upperIndex(this.archTriStarts, tri);
-      const obj = this.archObjects[o]!;
-      const local = tri - this.archTriStarts[o]!;
-      return this.archTexel(cache, obj.tile, obj.boxes * 6 + local, trianglePoint(obj.tile.pieces, local, b1, b2));
-    }
     if (hit.kind === TRACE_BRICKS) {
       const tile = this.modelTiles[hit.object];
       if (tile === undefined || tile.chart === null) return null;
@@ -171,27 +109,9 @@ export class SurfaceScene {
     return null;
   }
 
-  private archTexel(cache: SurfaceCache, tile: ArchTile, piece: number, p: readonly number[]): SurfaceTexel | null {
-    if (cache.levelOf(tile.key) === null) return null;
-    const at = locateArchitecturePoint(tile.made, piece, p);
-    return at === null ? null : cache.texelOf(tile.key, at.chart, at);
-  }
-
   /** What the GPU resolve's tables are packed from (`surface-resolve.ts`), in the tracer's packing order. */
-  resolveView(): { arch: readonly { tile: ArchTile; boxes: number; triangles: number }[]; models: readonly ModelTile[] } {
-    return { arch: this.archObjects, models: this.modelTiles };
+  resolveView(): { models: readonly ModelTile[] } {
+    return { models: this.modelTiles };
   }
 
-}
-
-/** The last index whose start is at most `v` (starts ascending). */
-function upperIndex(starts: readonly number[], v: number): number {
-  let lo = 0;
-  let hi = starts.length - 1;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if (starts[mid]! <= v) lo = mid;
-    else hi = mid - 1;
-  }
-  return lo;
 }

@@ -285,42 +285,6 @@ export { gridStats, streamerCollisionFeed, VoxelGridHost, type VoxelGridBodyStat
 export { coverKeepsClearOf, RuntimeVoxels, type VoxelWorldsView } from './voxel-worlds';
 // What grows on a build's voxel ground, as the hosts hand it to the worlds' ports (they link the runtime, not the model).
 export { voxelCoverTable, type VoxelCoverTable } from '@thirdlight/project-model';
-export { RuntimeArchitecture, type ArchitectureCollisionDiagnostics } from './architecture';
-// Generated architecture: the generator the page's workers run, its blob and keys (made at load from parameters).
-export {
-  ARCHITECTURE_MATERIAL_SLOT,
-  sampleArchitecturePath,
-  trimSheetOfMaterial,
-  type ArchitectureComponent,
-  type ArchitecturePathSamples } from '@thirdlight/project-model';
-// Architecture styles and presets: outlines made into elements by their presets' style graphs (page, workers, simulation alike).
-export {
-  ARCHITECTURE_PRESET_KIND,
-  ARCHITECTURE_STARTER_GRAPHS,
-  ARCHITECTURE_STOREY_HEIGHT_FALLBACK,
-  ARCHITECTURE_STYLE_KIND,
-  architectureGraphTemplate,
-  architectureGraphsOf,
-  architectureRowTies,
-  architectureStylesOf,
-  architectureTiedRow,
-  expandArchitecture,
-  fitsTrimRow,
-  formatRowMetres,
-  resolveArchitecturePreset,
-  type ArchitectureGraphLike,
-  type ArchitecturePreview,
-  type ArchitectureStyleParam,
-  type ArchitectureStyles } from '@thirdlight/project-model';
-// Buildings whose interiors are scenes of their own: their interiors made into those scenes, their doors' links.
-export { ARCHITECTURE_ROOF_SHAPES, architectureDoorLinks, buildingInteriorEntity, buildingInteriorId } from '@thirdlight/project-model';
-// Floor plans and furnishing: buildings split into rooms by room programs, furnished by furnishing sets (games' graphs).
-export {
-  FURNISHING_SET_KIND,
-  ROOM_PROGRAM_KIND,
-  furnishingLightEntity,
-  furnishingLightsOf,
-} from '@thirdlight/project-model';
 export { RuntimeSplines, type BehaviorSplines, type SplineCollisionDiagnostics, type SplineNearestInfo, type SplinePose, type SplineSimData } from './splines';
 // Splines' curves and their bands (the renderer's ground cover keeps clear of them; spline meshes are drawn along them).
 export { SPLINE_WIDTH_DEFAULT, SplineCurve, decodeSplineMade, type SplineComponent, type SplineMade, type SplinePoint } from '@thirdlight/project-model';
@@ -426,7 +390,6 @@ export {
 } from '@thirdlight/project-model';
 export type { BehaviorDebug, DebugCommandArgs, DebugCommandArgSpec, DebugCommandArgType, DebugCommandOptions, DebugCommandSpec, DebugCommandState } from './types';
 // The level besides its voxel worlds: splines, and the terrains, scatter, architecture and streaming kept as read.
-export { RuntimeLevel } from './level-sim';
 // The instance brush's places and surface drop (the editor finds the surface under the same places the backend plans).
 export { INSTANCE_BRUSH_DEFAULTS, INSTANCE_BRUSH_LIMITS, StrokeCandidates, candidateDrop, instanceStrokeError } from '@thirdlight/project-model';
 // The paint brush (the editor's Paint mode).

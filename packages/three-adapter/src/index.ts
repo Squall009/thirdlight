@@ -280,8 +280,6 @@ export { isStaticCaster, SHADOW_CACHE_URL_PARAM, STATIC_CASTER_KEY } from './sha
 export { SCATTER_GROUP_METRES, SCATTER_URL_PARAM, type StoredScatter, type StoredScatterDiagnostics } from './stored-scatter';
 export { plantSpeciesRules, plantTileCopies, VOXEL_PLANTS_SOURCE, VoxelPlants, type PlantCellSink, type VoxelPlantsCounts } from './voxel-plants-draw';
 export { SPLINES_URL_PARAM, type SplineViewDiagnostics } from './spline-view';
-export { ARCHITECTURE_STAND_IN_COLOUR, ARCHITECTURE_URL_PARAM, architectureFromUrl, type ArchitectureChunkStore, type ArchitectureViewDiagnostics } from './architecture-view';
-export { PORTALS_URL_PARAM, ROOMS_SWITCH_KEY, type RoomCullingDiagnostics, type RoomsSwitch } from './room-culling';
 export { snapToLightGrid, staticShadowSize, STATIC_SHADOW_STEP, STATIC_SHADOW_TURN_DEGREES, type CachedShadowCounts } from './cached-shadow';
 // Static batching: static objects' meshes merged per material and world cell.
 export { markStatic, MERGE_QUIET_MS, mergeRefusal, OBJECT_FRAME_KEY, STATIC_KEY, type StaticMergeDiagnostics } from './static-merge';

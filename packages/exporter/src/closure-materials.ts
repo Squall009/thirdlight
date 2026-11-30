@@ -1,15 +1,15 @@
 /**
  * The materials a build ships: those the game uses (an object, a prefab, a
  * shipped model's default mapping, a block type, an effect or a timeline
- * names them), the loadable ones, the trim sheets architecture presets name
- * and the sheets decal materials draw cells of — resolved (an instance ships
+ * names them), the loadable ones and the sheets decal materials draw cells
+ * of — resolved (an instance ships
  * with its chain folded in).
  *
  * One function for the content closure and for whoever needs to know what a
  * build will hold without making one (the editor's decal atlas reads the
  * decal pages the build will plan from these).
  */
-import { architectureGraphsOf, architectureStylesOf, captureContentViewV3, decalSheetsOf, graphForRuntime, loadableAssetIds, loadableResourceIds, materialsInUse, resolveMaterialInstances, withResolvedPhysics, type ArchitectureStyles, type DressingDef, type MaterialProfile, type GraphDocument, type EffectDef, type MaterialDef, type PrefabDefinition, type TimelineAsset } from '@thirdlight/project-model';
+import { captureContentViewV3, decalSheetsOf, loadableAssetIds, loadableResourceIds, materialsInUse, resolveMaterialInstances, withResolvedPhysics, type DressingDef, type MaterialProfile, type EffectDef, type MaterialDef, type PrefabDefinition, type TimelineAsset } from '@thirdlight/project-model';
 
 export interface ShippedMaterialsInput {
   /** The content block. */
@@ -18,8 +18,6 @@ export interface ShippedMaterialsInput {
   readonly entities: readonly { readonly components?: unknown }[];
   /** The shipped assets' rows (their default material mappings). */
   readonly assets: readonly { readonly materials?: unknown }[];
-  /** Generated architecture's styles and presets (the starters are the engine's). */
-  readonly styles: () => ArchitectureStyles;
 }
 
 /** The shipped materials, resolved (undefined: the content has no material list). */
@@ -36,8 +34,6 @@ export function shippedMaterials(o: ShippedMaterialsInput): MaterialDef[] | unde
   });
   // A loadable material ships too (a script may load it by name).
   for (const id of loadableResourceIds(o.content, 'material')) used.add(id);
-  // The trim sheets architecture presets name (any preset may be swapped in at run time).
-  for (const p of o.styles().presets.values()) if (p.sheet !== '') used.add(p.sheet);
   // A decal material drawing a trim sheet's cell ships with its sheet.
   const resolved = resolveMaterialInstances(all);
   for (const id of decalSheetsOf(resolved, used)) used.add(id);
@@ -49,7 +45,7 @@ export function shippedMaterials(o: ShippedMaterialsInput): MaterialDef[] | unde
 
 /**
  * The shipped materials of a captured project, as its build would find them
- * (the same view of the content and the same architecture styles), without
+ * (the same view of the content), without
  * making the build. Null: the capture's content view is invalid (the build
  * would refuse it too).
  */
@@ -57,8 +53,7 @@ export function shippedMaterialsOfCapture(read: { readonly projectId: string; re
   const view = captureContentViewV3(read.scene, read.content, { projectId: read.projectId, revision: read.revision }, read.scenes, loadableAssetIds(read.content), sha256);
   if (!view.ok) return null;
   const entities = read.scenes !== undefined ? read.scenes.flatMap((sc) => ((sc as { entities?: { components?: unknown }[] }).entities ?? [])) : ((read.scene as { entities?: { components?: unknown }[] } | null)?.entities ?? []);
-  const graphs = architectureGraphsOf((read.content as { graphs?: GraphDocument[] } | null)?.graphs).map((g) => ({ graphId: g.graphId, kind: g.kind, name: g.name, graph: graphForRuntime(g.graph) }));
-  return shippedMaterials({ content: read.content, entities, assets: view.normalized.assets, styles: () => architectureStylesOf(graphs) });
+  return shippedMaterials({ content: read.content, entities, assets: view.normalized.assets });
 }
 
 /**

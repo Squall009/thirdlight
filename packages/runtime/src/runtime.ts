@@ -21,7 +21,7 @@
 import { threadProfiler as P } from '@thirdlight/shared';
 import { runtimeVoxels } from './runtime-voxels';
 import type { RuntimeArgs } from './runtime-args';
-import { RuntimeLevel } from './level-sim';
+import { RuntimeSplines } from './splines';
 import { fail } from './runtime-config';
 import { RuntimeMaterials, type MaterialRenderChange } from './material-params';
 import { RuntimeAssetHandles, type AssetHandleAnswer, type AssetHandleRequest } from './asset-handles';
@@ -188,8 +188,8 @@ export class RuntimeInstance implements Runtime {
   private readonly timelines: TimelineSystem;
   // ---- Gameplay building blocks ----
   private blocks: GameplayBlocks | null = null;
-  /** The level besides the voxel worlds: splines, and generated architecture kept as read (their colliders, `ctx.splines`). */
-  private readonly level: RuntimeLevel;
+  /** The splines (what they make collides; `ctx.splines`). */
+  private readonly splines: RuntimeSplines;
   /** Graph-material parameters scripts set per object (`ctx.materials`). */
   private readonly materials: RuntimeMaterials;
   /** Every project material the game ships (null: not given — a material swap is refused). */
@@ -253,7 +253,7 @@ export class RuntimeInstance implements Runtime {
     this.loop = new FrameLoop(projectFrameRateCap(args.settings), loopHost);
     this.chars = new RuntimeCharacters(this.sim, this.faults, {
       get blocks() { return rt.blocks; },
-      get level() { return rt.level; },
+      get splines() { return rt.splines; },
       get views() { return rt.views; },
       kept: this.kept,
       get scenes() { return rt.scenes; },
@@ -281,7 +281,7 @@ export class RuntimeInstance implements Runtime {
     this.scenes = new RuntimeScenes(this.sim, this.faults, {
       kept: this.kept,
       get colliders() { return rt.chars.colliders; },
-      get level() { return rt.level; },
+      get splines() { return rt.splines; },
       get controllers() { return rt.controllers; },
       get placement() { return rt.chars.placement; },
       get environment() { return rt.environment; },
@@ -308,7 +308,7 @@ export class RuntimeInstance implements Runtime {
       kept: this.kept,
       get colliders() { return rt.chars.colliders; },
       get planes() { return rt.chars.planes; },
-      get level() { return rt.level; },
+      get splines() { return rt.splines; },
       get controllers() { return rt.controllers; },
       get placement() { return rt.chars.placement; },
       get materials() { return rt.materials; },
@@ -330,14 +330,10 @@ export class RuntimeInstance implements Runtime {
       get entityAccess() { return rt.entityAccess; },
       get faults() { return rt.faults; },
     }));
-    // The start scenes' level; what it makes collides.
-    this.level = new RuntimeLevel(
-      args.physics3d !== undefined,
-      args.modelColliders,
-      args.architectureStyles,
-    );
-    this.level.add(args.initialEntities);
-    this.level.flushCollision(args.physics3d);
+    // The start scenes' splines; what they make collides.
+    this.splines = new RuntimeSplines(args.physics3d !== undefined, args.modelColliders);
+    this.splines.add(args.initialEntities);
+    this.splines.flush(args.physics3d);
     // The start scenes' voxel worlds.
     this.entities.voxels.add(args.initialEntities);
     // The start set's graph materials (the values scripts set per object).
@@ -489,7 +485,7 @@ export class RuntimeInstance implements Runtime {
       cursor: this.input.cursorControl,
       inputStatus: this.input.status,
       debugCommands: this.input.debugCommands,
-      level: this.level,
+      splines: this.splines,
       materials: this.materials,
       entityAccess: this.entityAccess,
       shell: createShellControl({ listedIndex: () => rt.scenes.listedIndex(), count: () => rt.scenes.list.length, goTo: (i) => rt.scenes.requestListed(i), problem: (code, message) => rt.faults.problem(code, message) }),
@@ -552,8 +548,8 @@ export class RuntimeInstance implements Runtime {
 
   /** Splines' made data decoded on the page (by digest): their colliders are built now (between steps). */
   addSplineData(items: readonly import('./splines').SplineSimData[]): void {
-    this.level.addSplineData(items);
-    this.level.flushCollision(this.sim.physics3d);
+    if (items.length > 0) this.splines.addMade(items);
+    this.splines.flush(this.sim.physics3d);
   }
 
   /**
@@ -914,10 +910,8 @@ export class RuntimeInstance implements Runtime {
     // Script messages refused at the per-step limit (only once one was: the warning).
     const queue = this.blocks?.messageQueueView() ?? null;
     if (queue !== null) m2.messageQueue = queue;
-    const splines = this.level.splines.diagnostics();
+    const splines = this.splines.diagnostics();
     if (splines !== null) m2.splines = splines;
-    const architecture = this.level.architecture.diagnostics();
-    if (architecture !== null) m2.architecture = architecture;
     const voxelWorlds = this.entities.voxels.stats();
     if (voxelWorlds.length > 0) m2.voxelWorlds = voxelWorlds;
     return { ok: true, diagnostics: Object.assign(m2, this.faults.failure()) };
@@ -1269,7 +1263,7 @@ export class RuntimeInstance implements Runtime {
     if (this.sockets.active) this.sockets.resolve(null);
     P.end(S.animation);
     // What changed after the physics phase collides from the next step.
-    this.level.flushCollision(this.sim.physics3d);
+    this.splines.flush(this.sim.physics3d);
     return true;
   }
 
@@ -1419,7 +1413,7 @@ export class RuntimeInstance implements Runtime {
     this.sim.stepIndex += 1;
     this.sim.simTime = this.sim.stepIndex / this.sim.hz;
     // What changed after the physics phase collides from the next step.
-    this.level.flushCollision(this.sim.physics3d);
+    this.splines.flush(this.sim.physics3d);
     this.sim.committedMirror.copyFrom(this.sim.curr, this.sim.currShape);
     this.sim.committed = this.sim.committedMirror.map;
     P.begin(S.animation);
@@ -1544,7 +1538,7 @@ export class RuntimeInstance implements Runtime {
     this.blocks?.resetRun();
     // Every field scripts wrote back as authored (switched-off objects come back, colliders included).
     this.entityAccess.reset();
-    this.level.flushCollision(this.sim.physics3d);
+    this.splines.flush(this.sim.physics3d);
     this.entities.voxels.reset();
     this.materials.reset();
     // No conversation, no save document and no play time yet, as at the first start.

@@ -15,7 +15,7 @@
 
 import { SURFACE_CHART_BORDER, SURFACE_CHART_METRES, areaTexels, surfelLevelFor, type AtlasBlock, type SurfaceChart, type TilePacking } from './surface-cache-atlas';
 import { RESOLVE_PAGE } from './surface-resolve';
-import type { ArchTile, ModelTile } from './surface-cache-scene';
+import type { ModelTile } from './surface-cache-scene';
 import { invertAffine } from './tracer-words';
 
 /** Floats per texel point: position xyz, normal xyz. */
@@ -35,7 +35,7 @@ export interface ChartRect {
 
 /** A resident tile with its packing at its level and its atlas blocks; `rect`: only that part of one chart (a chart's unit), its texels row by row. */
 export interface TileTexels {
-  readonly tile: ArchTile | ModelTile;
+  readonly tile: ModelTile;
   readonly level: number;
   readonly packing: TilePacking;
   readonly charts: readonly SurfaceChart[];
@@ -75,22 +75,6 @@ export function tileTexelAddresses(src: TileTexels, from: number, to: number, ou
 
 /** A point of chart `c` of a tile at (u, v) metres: position and normal. */
 type ChartPoint = (c: number, u: number, v: number, out: Float32Array, at: number) => void;
-
-function archPoint(t: ArchTile): ChartPoint {
-  const comps = t.made.components;
-  return (c, u, v, out, at) => {
-    const comp = comps.find((k) => c >= k.first && c < k.first + k.nu * k.nv)!;
-    const l = c - comp.first;
-    const pu = comp.u0 + (l % comp.nu) * SURFACE_CHART_METRES + u;
-    const pv = comp.v0 + Math.floor(l / comp.nu) * SURFACE_CHART_METRES + v;
-    const a = comp.uAxis;
-    const b = comp.vAxis;
-    for (let k = 0; k < 3; k += 1) out[at + k] = comp.origin[k]! + a[k]! * pu + b[k]! * pv;
-    out[at + 3] = a[1]! * b[2]! - a[2]! * b[1]!;
-    out[at + 4] = a[2]! * b[0]! - a[0]! * b[2]!;
-    out[at + 5] = a[0]! * b[1]! - a[1]! * b[0]!;
-  };
-}
 
 /** A set's surfels on a grid over UV1 (each cell's surfels), kept with the set. */
 const uvGrids = new WeakMap<object, { side: number; cells: number[][] }>();
@@ -146,8 +130,7 @@ function modelUv1Point(t: ModelTile, iw: number): ChartPoint {
 /** Points of texels [from, to) of a resident tile into `out` from float `at`. */
 export function tileTexelPoints(src: TileTexels, from: number, to: number, out: Float32Array, at: number): void {
   const { tile, level, packing, charts } = src;
-  const uv1 = tile.kind === 'model' && tile.chart?.kind === 'area' && tile.set.surfels?.uv1 != null ? modelUv1Point(tile, areaTexels(tile.chart.w, level)) : null;
-  const area = tile.kind === 'arch' ? archPoint(tile) : uv1;
+  const area = tile.chart?.kind === 'area' && tile.set.surfels?.uv1 != null ? modelUv1Point(tile, areaTexels(tile.chart.w, level)) : null;
   const rect = src.rect;
   if (rect !== undefined) {
     const chart = charts[rect.chart]!;
@@ -206,43 +189,6 @@ export interface ChartUnitShape {
   readonly plane: [number, number, number, number];
 }
 
-/**
- * An area chart of an architecture tile cut into units of at most
- * `CHART_UNIT_TEXELS` a side (empty: a model's chart, whose surfels are lit
- * as one unit with their tile).
- */
-export function chartUnits(tile: ArchTile | ModelTile, c: number, chart: SurfaceChart, place: { readonly w: number; readonly h: number }, level: number): ChartUnitShape[] {
-  if (chart.kind !== 'area' || tile.kind === 'model') return [];
-  const at = archPoint(tile);
-  const p = new Float32Array(TEXEL_POINT_FLOATS);
-  const iw = areaTexels(chart.w, level);
-  const ih = areaTexels(chart.h, level);
-  const out: ChartUnitShape[] = [];
-  const S = CHART_UNIT_TEXELS;
-  for (let y = 0; y < place.h; y += S) {
-    for (let x = 0; x < place.w; x += S) {
-      const w = Math.min(S, place.w - x);
-      const h = Math.min(S, place.h - y);
-      // Its interior span in metres (border texels sit on the edge).
-      const u0 = (Math.max(0, x - SURFACE_CHART_BORDER) / iw) * chart.w;
-      const u1 = (Math.min(iw, x + w - SURFACE_CHART_BORDER) / iw) * chart.w;
-      const v0 = (Math.max(0, y - SURFACE_CHART_BORDER) / ih) * chart.h;
-      const v1 = (Math.min(ih, y + h - SURFACE_CHART_BORDER) / ih) * chart.h;
-      const min = [Infinity, Infinity, Infinity];
-      const max = [-Infinity, -Infinity, -Infinity];
-      for (const [u, v] of [[u0, v0], [u1, v0], [u0, v1], [u1, v1]] as const) {
-        at(c, u, v, p, 0);
-        for (let k = 0; k < 3; k += 1) {
-          min[k] = Math.min(min[k]!, p[k]!);
-          max[k] = Math.max(max[k]!, p[k]!);
-        }
-      }
-      const n = [p[3]!, p[4]!, p[5]!];
-      out.push({ rect: { chart: c, x, y, w, h }, min, max, plane: [n[0]!, n[1]!, n[2]!, n[0]! * p[0]! + n[1]! * p[1]! + n[2]! * p[2]!] });
-    }
-  }
-  return out;
-}
 
 /**
  * How far (voxels of the model's distance field) a surfel's point is lifted

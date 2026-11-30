@@ -7,7 +7,7 @@
  * Pure (no three.js, no device).
  */
 import { AREA_CONE, AREA_LINE, LIGHT_SHADOWS, LIGHT_WORDS, POINT_LIGHT_RADIUS, RAY_BIAS, SLICE_WORDS, SUN_DISC_RADIANS, SUN_WORDS, packLightFrame, type LightPassFrame } from './surface-light-frame';
-import { NO_ROOM, texelRoomCpu } from './surface-rooms';
+import { NO_ROOM, texelRoomCpu } from './surface-room-words';
 import { sceneView, traceRayCpu, type TraceOptions } from './tracer-cpu';
 import { TRACE_MISS, type PackedTraceScene } from './tracer-scene';
 

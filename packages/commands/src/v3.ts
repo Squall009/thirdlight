@@ -18,7 +18,6 @@ import { CAMERA_PATH_FIELDS, CAMERA_REGION_FIELDS, VIRTUAL_CAMERA_FIELDS, valida
 import { validateRetiredValue } from '@thirdlight/project-model';
 import { ANIMATION_ROLE_KEYS, validateBehaviorGroupComponent } from '@thirdlight/project-model';
 import { SPLINE_FIELDS, validateSplineComponent } from '@thirdlight/project-model';
-import { ARCHITECTURE_FIELDS, validateArchitectureComponent } from '@thirdlight/project-model';
 import { SOCKET_ATTACH_FIELDS, validateSocketAttachComponent } from '@thirdlight/project-model';
 import { BLOCK_COMPONENTS, validateAnimatorComponent, validateFogVolumeComponent, validateMaterialMapping, validateMaterialParamsComponent, validateEffectComponent } from '@thirdlight/project-model';
 import {
@@ -82,10 +81,10 @@ export const COMPONENT_FIELD_ORDER_V3: Record<V3OwnedComponent, readonly string[
   // A camera region (project-model cameras.ts field order).
   cameraRegion: CAMERA_REGION_FIELDS,
   probeVolume: ['size', 'spacing'],
-  // A retired heightfield terrain: kept as stored, like the block layer.
+  // A retired heightfield terrain and generated architecture: kept as stored, like the block layer.
   terrain: [],
   spline: SPLINE_FIELDS,
-  architecture: ARCHITECTURE_FIELDS,
+  architecture: [],
   decal: DECAL_FIELDS,
   vertexPaint: VERTEX_PAINT_FIELDS,
   windZone: WIND_ZONE_FIELDS,
@@ -263,9 +262,6 @@ export function validateV3ComponentValue(
       break;
     case 'spline':
       validateSplineComponent(value, path, errors as unknown as Parameters<typeof validateSplineComponent>[2]);
-      break;
-    case 'architecture':
-      validateArchitectureComponent(value, path, errors as unknown as Parameters<typeof validateArchitectureComponent>[2]);
       break;
     case 'decal':
       validateDecalComponent(value, path, errors as unknown as Parameters<typeof validateDecalComponent>[2]);

@@ -97,6 +97,6 @@ export const spline: ComponentDescriptor = {
     { icon: 'road', label: 'Road', when: [{ path: 'mesh' }] },
   ],
   iconCount: { path: 'points', one: 'point', many: 'points' },
-  excludes: ['architecture'].map((c) => ({ component: c, reason: 'a spline is its own object beside the level geometry it shapes' })),
+  excludes: [],
   prefab: true,
 };

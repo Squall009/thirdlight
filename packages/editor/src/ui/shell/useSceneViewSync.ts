@@ -3,33 +3,25 @@
  * scene headers, the content and settings slices (each keeps its previous
  * object while its content is the same, so panels keyed on them do not
  * redraw), and what the Scene view draws besides the entities — the
- * materials (with the decal pages they draw from), generated architecture's
- * graphs, the shown environment and the scenes' bakes, each handed over only
+ * materials (with the decal pages they draw from), the shown environment and the scenes' bakes, each handed over only
  * when it changed.
  */
 import type * as THREE from 'three';
 import { useCallback, useRef, type Dispatch, type SetStateAction } from 'react';
 import type { DecalPageRef, MaterialDef } from '@thirdlight/project-model';
 import type { EnvironmentLike, LightingBakeLike, MaterialDefLike, MaterialFunctionLike, MaterialLibrary, WindLike } from '@thirdlight/three-adapter';
-import { architectureGraphsOf, architectureStylesOf, type ArchitectureStyles } from '@thirdlight/runtime';
 import type { SessionClient, ClientUiState } from '../../session/client';
 import type { ProjectedEntity } from '../../session/projection';
 import { withDecalPageRefs } from '../../session/decal-atlas';
 import { withSlotTextureKeys } from '../../session/texture-slots';
-import { withSceneViewInteriors, withSceneViewLights } from '../../session/building-interiors';
 import type { SceneHeaderView } from '../Hierarchy';
 import type { ClientRef, ViewportRef } from './commands';
 import type { useProjectContent } from './useProjectContent';
 import type { useProjectSettings } from './useProjectSettings';
 
-/** The architecture graphs' table of the Scene view, made again only when the project's graphs change. */
-let sceneTable: { graphs: readonly unknown[]; table: ArchitectureStyles } | null = null;
-
-/** What the Scene view draws: the open scenes' objects, the interiors buildings make into them and their furnishing lights. */
+/** What the Scene view draws: the open scenes' objects. */
 export function sceneViewEntities(c: SessionClient, visible: readonly ProjectedEntity[] = c.visibleEntities()): ProjectedEntity[] {
-  const graphs = c.getGraphs();
-  if (sceneTable?.graphs !== graphs) sceneTable = { graphs, table: architectureStylesOf(architectureGraphsOf(graphs)) };
-  return withSceneViewLights(withSceneViewInteriors(visible, c.projection.listEntities(), new Set(c.getSceneView().open)), sceneTable.table) as ProjectedEntity[];
+  return [...visible];
 }
 
 export interface SceneViewSyncDeps {
@@ -70,7 +62,6 @@ export function useSceneViewSync(deps: SceneViewSyncDeps) {
   }, [viewportRef]);
   const environmentKeyRef = useRef('');
   const lightingKeyRef = useRef('');
-  const architectureKeyRef = useRef('');
   const planesKeyRef = useRef('');
   const loadTextureRef = useRef<((assetId: string) => Promise<THREE.Texture | null>) | null>(null);
   const previewTextureRef = useRef<((key: string, show: (t: THREE.Texture) => void) => THREE.Texture | null) | null>(null);
@@ -126,13 +117,6 @@ export function useSceneViewSync(deps: SceneViewSyncDeps) {
     const libFunctions = c.getGraphs().filter((g) => g.kind === 'material-function');
     lastMaterialsRef.current = { mats: mats as unknown as MaterialDef[], libFunctions };
     sendMaterials();
-    // Generated architecture's styles, presets, room programs and furnishing sets: outlines are made again where their elements changed.
-    const archGraphs = architectureGraphsOf(c.getGraphs());
-    const archKey = JSON.stringify(archGraphs);
-    if (archKey !== architectureKeyRef.current) {
-      architectureKeyRef.current = archKey;
-      viewportRef.current?.setArchitectureStyles(archGraphs);
-    }
     // The scenes' default planes: the colliders' outlines and the gizmo's plane lock.
     const planes = c.getScenePlanes();
     const planesKey = JSON.stringify([...planes]);

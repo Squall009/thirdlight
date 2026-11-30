@@ -15,8 +15,6 @@ import { createMigrated2DProblemChecker } from './migrated-2d-problems';
 import { createRetiredSystemsProblemChecker } from './retired-systems-problems';
 import { createHeightAlphaProblems, type HeightAlphaChecks } from './height-alpha';
 import { createHeldImagesChecker } from './held-images';
-import { createKitChecker } from './kit-check';
-import { createKitProblemChecker } from './kit-problems';
 import { createMaterialProblemChecker, materialProblemLine, type MaterialRow } from './material-problems';
 import { createMissingFiles } from './missing-files';
 import { createOccluderProblemChecker } from './occluder-problems';
@@ -121,9 +119,6 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
   const missingFiles = createMissingFiles({ service, recordProblem: as('workspace'), logStartup, closed });
   // Scripts that name an asset that is not loadable (checked on load and after a change that can matter).
   const scriptNames = createScriptNameChecker({ service, recordProblem: as('compile'), logStartup, closed });
-  // Kits against the trim sheet spec (the kit editor's checks); their pieces' errors join the kit Problems.
-  const kitChecker = createKitChecker({ service, encoder: deps.textureEncoder });
-  const kitProblems = createKitProblemChecker({ service, recordProblem: as('workspace'), logStartup, closed, pieceErrors: kitChecker.pieceErrors });
   // Voxel kits against the case catalogue, their meshes' files and (opted in) the draft trim layout.
   const voxelKitProblems = createVoxelKitProblemChecker({ service, recordProblem: as('workspace'), logStartup, closed });
   // Linked prefab copies assembly could not make as stored (checked on load and after changes to copies or prefabs).
@@ -178,7 +173,6 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
 
   return {
     missingFiles,
-    kitChecker,
     heightProblems,
     /** The project's material rows: the last check, else a check now (the load). */
     materialRows: (projectId: string): MaterialRow[] | null => (materialCheckTimers.has(projectId) ? null : materialChecker.last(projectId)) ?? checkMaterials(projectId),
@@ -188,7 +182,6 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
       for (const note of service.takeUpgradeNotes(projectId)) recordProblem(projectId, 'workspace', 'project_upgraded', note);
       for (const p of service.takeOpenProblems(projectId)) recordProblem(projectId, 'workspace', p.code, p.message);
       scriptNames.loaded(projectId);
-      kitProblems.loaded(projectId);
       voxelKitProblems.loaded(projectId);
       heldImages.loaded(projectId);
       prefabProblems.loaded(projectId);
@@ -217,7 +210,6 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
         else missingFiles.scheduleUses(projectId);
       }
       scriptNames.changed(projectId, change);
-      kitProblems.changed(projectId, change);
       voxelKitProblems.changed(projectId, change);
       heldImages.changed(projectId, change);
       prefabProblems.changed(projectId, change);

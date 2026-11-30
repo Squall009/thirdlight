@@ -8,7 +8,7 @@
  * timed until the cache is settled again. The GPU resolve is held to its
  * CPU twin on the same hits.
  */
-import { PROBE_VALIDITY_THRESHOLD, buildRoomGraph, decodeDistanceBricks, type ArchitectureRoomPlan } from '@thirdlight/project-model';
+import { PROBE_VALIDITY_THRESHOLD, decodeDistanceBricks } from '@thirdlight/project-model';
 
 import { probeUpdateCpu } from '../../packages/three-adapter/src/surface-probe-cpu';
 import { PROBE_FLOATS } from '../../packages/three-adapter/src/surface-probes';
@@ -31,15 +31,6 @@ import { invertAffine } from '../../packages/three-adapter/src/tracer-words';
 
 type V3 = [number, number, number];
 
-const roomGraphs = new WeakMap<object, ReturnType<typeof buildRoomGraph>>();
-/** The input's room as the room culling hands it to light: its doorway open or shut. */
-function roomsOf(r: NonNullable<RelightInput['rooms']>): { graph: ReturnType<typeof buildRoomGraph>; open: (p: number) => boolean; version: number } {
-  let graph = roomGraphs.get(r);
-  if (graph === undefined) roomGraphs.set(r, (graph = buildRoomGraph([{ id: 'house', origin: [0, 0, 0], rooms: [r.plan] }])));
-  const g = graph;
-  return { graph: g, open: (p) => g.portals[p]!.kind !== 'opening' || r.doorOpen, version: 0 };
-}
-
 export interface RelightInput {
   scene: 'door' | 'village';
   /** Block fills [x0, y0, z0, x1, y1, z1] (max exclusive) and the block. */
@@ -59,8 +50,6 @@ export interface RelightInput {
   room: { min: V3; max: V3 } | null;
   /** GPU time (ms) a stand-in frame takes before each update (0: none): a game's frame holds the GPU's clock up. */
   loadMs: number;
-  /** A room on the block layer (generated architecture's) and whether its doorway is open (null: no rooms). */
-  rooms: { plan: ArchitectureRoomPlan; doorOpen: boolean } | null;
 }
 
 /** A stand-in for a game's frame on the GPU: an ALU loop sized to take about `ms` (calibrated by timestamps as the clock settles). */
@@ -142,10 +131,8 @@ async function run(input: RelightInput): Promise<Record<string, unknown>> {
   const budget = input.cacheMiB * 1024 * 1024;
   const host = new SurfaceCacheHost(
     {
-      architecture: () => [],
       models: () => models,
       bricks: (assetId) => Promise.resolve(files.get(assetId)!),
-      ...(input.rooms !== null ? { rooms: () => roomsOf(input.rooms!) } : {}),
     },
     budget,
     input.budgetMs,
@@ -412,9 +399,9 @@ async function probesAgainstTwin(device: any, host: SurfaceCacheHost, rt: Surfac
     rt.syncProbeInputs();
     rt.probePass.reload();
     const start = probes.state.slice();
-    const gpu = await new Promise<Float32Array>((resolve) => rt.probePass.run({ probes, slots, sky: rt.sky, rooms: host.rooms()?.words ?? null, atlas, rings, albedo: rt.textures.albedo!.buffer, albedoRingsAt: rt.textures.albedo!.ringsAt }, (v) => resolve(v)));
+    const gpu = await new Promise<Float32Array>((resolve) => rt.probePass.run({ probes, slots, sky: rt.sky, rooms: null, atlas, rings, albedo: rt.textures.albedo!.buffer, albedoRingsAt: rt.textures.albedo!.ringsAt }, (v) => resolve(v)));
     probes.state.set(start);
-    const cpu = probeUpdateCpu({ probes, slots, sky: rt.sky, rooms: host.rooms()?.words ?? null, seed: rt.probePass.lastSeed, scene: trace, direct });
+    const cpu = probeUpdateCpu({ probes, slots, sky: rt.sky, rooms: null, seed: rt.probePass.lastSeed, scene: trace, direct });
     return { gpu, cpu };
   };
   const darkRun = await twin(true);

@@ -368,7 +368,6 @@ export function instantiateRuntime(
     audioDurations: snap.audioDurations,
     ...(snap.rigs !== undefined ? { rigs: snap.rigs } : {}),
     ...(snap.modelColliders !== undefined ? { modelColliders: snap.modelColliders } : {}),
-    ...(snap.architectureStyles !== undefined ? { architectureStyles: snap.architectureStyles } : {}),
     ...(variables !== undefined ? { variables } : {}),
     ...(snap.materialCatalog !== undefined ? { materialCatalog: snap.materialCatalog } : {}),
     ...(snap.materialIds !== undefined ? { materialIds: snap.materialIds } : {}),

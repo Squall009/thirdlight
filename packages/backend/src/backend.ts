@@ -394,7 +394,6 @@ export function createBackend(
     project: {
       historyGroup: project.historyGroupRoute,
       addPack: project.addPackRoute,
-      kitCheck: project.kitCheckRoute,
       exports: project.exportsRoute,
       problems: project.problemsRoute,
       missingFiles: missingFilesRoute,

@@ -159,57 +159,10 @@ export function packResolveTable(scene: SurfaceScene, cache: SurfaceCache): Reso
   // Terrains: no scene kind feeds them any more (heightfield terrain retired); the count stays so the format is unchanged.
   w.setU(2, 0);
   w.setU(3, w.alloc(0));
-  // Architecture: per box and triangle its object, the boxes' frames and the triangles' corners; per object its pieces' components and charts.
-  const arch = view.arch;
-  const boxes = arch.reduce((n, o) => n + o.boxes, 0);
-  const tris = arch.reduce((n, o) => n + o.triangles, 0);
-  const arec = w.alloc(arch.length * ARCH_R_WORDS);
-  const boxObj = w.alloc(boxes);
-  const frames = w.alloc(boxes * 12);
-  const triObj = w.alloc(tris);
-  const corners = w.alloc(tris * 9);
-  w.setU(4, arch.length);
-  w.setU(5, arec);
-  w.setU(6, boxes);
-  w.setU(7, boxObj);
-  w.setU(8, frames);
-  w.setU(9, tris);
-  w.setU(10, triObj);
-  w.setU(11, corners);
-  let b0 = 0;
-  let t0 = 0;
-  arch.forEach((o, oi) => {
-    const at = arec + oi * ARCH_R_WORDS;
-    const { pieces, made } = o.tile;
-    w.setU(at, b0);
-    w.setU(at + 1, o.boxes);
-    w.setU(at + 2, t0);
-    w.setU(at + 3, o.triangles);
-    for (let i = 0; i < o.boxes; i += 1) {
-      const b = pieces.boxes[i]!;
-      w.setU(boxObj + b0 + i, oi);
-      invertAffine(worldToLocalOf(b.center, b.rotation, b.half)).forEach((v, k) => w.setF(frames + (b0 + i) * 12 + k, v));
-    }
-    for (let i = 0; i < o.triangles; i += 1) {
-      w.setU(triObj + t0 + i, oi);
-      for (let k = 0; k < 9; k += 1) w.setF(corners + (t0 + i) * 9 + k, pieces.triangles[i * 9 + k]!);
-    }
-    const pof = w.alloc(made.pieceOf.length);
-    made.pieceOf.forEach((c, i) => w.setU(pof + i, c));
-    const comps = w.alloc(made.components.length * COMP_WORDS);
-    made.components.forEach((c, i) => {
-      const ca = comps + i * COMP_WORDS;
-      [...c.origin, ...c.uAxis, ...c.vAxis, c.u0, c.v0].forEach((v, k) => w.setF(ca + k, v));
-      w.setU(ca + 11, c.nu);
-      w.setU(ca + 12, c.nv);
-      w.setU(ca + 13, c.first);
-    });
-    w.setU(at + 4, pof);
-    w.setU(at + 5, comps);
-    w.setU(at + 6, putCharts(w, resident.get(o.tile.key)));
-    b0 += o.boxes;
-    t0 += o.triangles;
-  });
+  // Architecture: no scene kind feeds it any more (generated architecture retired); its counts and offsets stay so
+  // the table's format is unchanged.
+  for (const k of [4, 6, 9]) w.setU(k, 0);
+  for (const k of [5, 7, 8, 10, 11]) w.setU(k, w.alloc(0));
   // Model pieces: the field's box, the normal map, and the surfels of the level the cache holds them at, hashed by cell and facing.
   const models = view.models;
   const shared = new Map<DistanceBrickSet, Map<number, PackedSurfels>>();

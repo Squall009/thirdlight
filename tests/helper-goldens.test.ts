@@ -19,7 +19,6 @@ import { fileURLToPath } from 'node:url';
 import * as shared from '@thirdlight/shared';
 import * as workspace from '../packages/workspace/src/digest';
 import { Rng } from '../packages/effects/src/rng';
-import { seededRandom } from '../packages/project-model/src/arch-math';
 import { ruleNoise } from '../packages/project-model/src/surface-rules';
 import { brushHash } from '../packages/project-model/src/instance-brush';
 import { shakeNoise } from '../packages/runtime/src/camera-rig';

@@ -19,19 +19,14 @@
  * compile: each names a trim material (or an instance of one: it draws with
  * its root's rows), and all share one row table (its trim layers read one),
  * else the rows that differ are listed.
- *
- * A trim material that draws its rows at their real height also lists the
- * presets naming it whose row-tied sliders do not fit their rows (both
- * heights named), so a squashed or overgrown baseboard shows without Play.
  */
 import { createHash } from 'node:crypto';
 
-import { formatRowMetres, presetRowMismatches } from '@thirdlight/project-model/arch-style-rows';
 import { layerSheetMismatches } from '@thirdlight/project-model/layered-surface';
 import { resolveMaterial } from '@thirdlight/project-model/material-reads';
 import { parseFillLayer, textureSlotSetKey, withAssembledSlots, type TextureSlotSet } from '@thirdlight/project-model/texture-slots';
 import type { TrimSheet } from '@thirdlight/project-model/trim-sheet';
-import { ARCHITECTURE_STAND_IN_COLOUR, materialGraphCanonical, materialGraphProblems, type MaterialFunctionLike } from '@thirdlight/three-adapter';
+import { materialGraphCanonical, materialGraphProblems, type MaterialFunctionLike } from '@thirdlight/three-adapter';
 
 /**
  * A slot list compiles as its array (one texture id standing for the
@@ -92,10 +87,9 @@ export function createMaterialProblemChecker(): MaterialProblemChecker {
     const textureSet = new Set(textures);
     const texturesKey = textures.join('\u0000');
     const rows: MaterialRow[] = [];
-    const heights = rowHeightProblems(content);
     for (const m of content.materials ?? []) {
       if (m.graph === undefined || m.graph === null) {
-        rows.push({ materialId: m.materialId, name: m.name ?? m.materialId, graph: false, problems: [...tintProblems(m), ...(heights.get(m.materialId) ?? [])].slice(0, PROBLEMS_PER_MATERIAL) });
+        rows.push({ materialId: m.materialId, name: m.name ?? m.materialId, graph: false, problems: tintProblems(m).slice(0, PROBLEMS_PER_MATERIAL) });
         continue;
       }
       // Per-layer slots: the array's id, there when every slot names a texture of the project (or is a constant layer).
@@ -151,14 +145,17 @@ export function createMaterialProblemChecker(): MaterialProblemChecker {
   };
 }
 
+/** The grey a trim material with no colour of its own was tinted with before (generated architecture's stand-in, retired). */
+const OLD_TRIM_TINT = '#9a968c';
+
 /**
  * A trim material with no colour of its own draws its sheet as it is (white). Projects made before took the colour
- * of the surface under it instead (generated architecture's grey stand-in), so such a building is brighter now: the
+ * of the surface under it instead (generated architecture's grey stand-in), so such a material is brighter now: the
  * line says so until a colour is stored (the old grey keeps the old look, white the new).
  */
 function tintProblems(m: NonNullable<ContentLike['materials']>[number]): MaterialProblem[] {
   if (m.shader !== 'trim' || m.instanceOf !== undefined || m.params?.['color'] !== undefined) return [];
-  return [{ severity: 'warning', message: `no colour stored: draws its sheet as it is (white tint), no longer tinted by the surface it is on (architecture's grey ${ARCHITECTURE_STAND_IN_COLOUR}), so it looks brighter; set color: ${ARCHITECTURE_STAND_IN_COLOUR} keeps the old look, #ffffff the new` }];
+  return [{ severity: 'warning', message: `no colour stored: draws its sheet as it is (white tint), no longer tinted by the surface it is on (architecture's grey ${OLD_TRIM_TINT}), so it looks brighter; set color: ${OLD_TRIM_TINT} keeps the old look, #ffffff the new` }];
 }
 
 /** A layered material's trim sheets that name no trim material, or whose rows differ from its first sheet's. */
@@ -177,29 +174,6 @@ function sheetProblems(m: { readonly layerSheets?: readonly string[] }, material
   const first = m.layerSheets.findIndex((id) => id !== '' && sheetOf(id) !== null);
   for (const x of layerSheetMismatches(m, sheetOf)) {
     out.push({ severity: 'error', message: `layer ${x.layer + 1}'s trim sheet "${x.sheet}" has other rows than layer ${first + 1}'s "${m.layerSheets[first]}": trim sheets blended on one mesh share its trim UVs, so they need one row layout (e.g. a clean and a worn version of one sheet) — ${x.differ.join(', ')} differ` });
-  }
-  return out;
-}
-
-/**
- * Presets whose sliders tied to trim rows do not fit the rows of the sheet
- * they name (`architectureRowMismatches`), by the trim material named: a
- * baseboard set to 0.3 m on a 0.156 m row draws the row at its own height and
- * carries its edge on below, which is rarely what was meant.
- */
-function rowHeightProblems(content: ContentLike): Map<string, MaterialProblem[]> {
-  const out = new Map<string, MaterialProblem[]>();
-  const materials = content.materials ?? [];
-  if (!materials.some((m) => m.shader === 'trim' && m.trim?.realHeight === true)) return out;
-  const sheetOf = (id: string): TrimSheet | null => {
-    const s = resolveMaterial(materials as unknown as Parameters<typeof resolveMaterial>[0], id);
-    return s?.shader === 'trim' && s.trim !== undefined ? s.trim : null;
-  };
-  const names = new Map((content.graphs ?? []).map((g) => [g.graphId, g.name ?? g.graphId]));
-  for (const x of presetRowMismatches(content.graphs as Parameters<typeof presetRowMismatches>[0], sheetOf)) {
-    const list = out.get(x.sheet) ?? [];
-    list.push({ severity: 'warning', message: `preset "${names.get(x.preset) ?? x.preset}" (${x.preset}): ${x.param} is ${formatRowMetres(x.value)}, its row "${x.slot}" is ${formatRowMetres(x.rowMetres)} — the row is drawn at its own height, not fitted (Snap to row beside the preset's slider)` });
-    out.set(x.sheet, list);
   }
   return out;
 }

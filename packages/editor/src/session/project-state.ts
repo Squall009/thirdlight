@@ -11,7 +11,7 @@
  */
 
 import { applyGraphOpsLocal } from '../graph/model';
-import type { DressingDef, KitDef, PlaneLock, SaveSchema } from '@thirdlight/project-model';
+import type { DressingDef, PlaneLock, SaveSchema } from '@thirdlight/project-model';
 import type { DialogueDocument, DialogueSettings, DialogueSpeaker } from '@thirdlight/project-model';
 import type { AnimatorController, DescriptorRegistry, GraphDocument, GraphKindDef, EnvironmentConfig, SceneEnvironment, InputConfig, LightingBake, MaterialDef, EffectDef, ScriptLibrary, UiDocument, UiTheme, TimelineAsset, GameMode, EventCue, GameShell, LoadableEntry } from '@thirdlight/project-model';
 import type { ChangeData } from '@thirdlight/commands';
@@ -53,8 +53,6 @@ export class SessionProjectState {
   private effects: EffectDef[] = [];
   /** The shared script libraries (from queryGameConfig, then setScriptLibrary changes). */
   private scriptLibraries: ScriptLibrary[] = [];
-  /** The kits (from queryGameConfig, then setKit changes). */
-  private kits: KitDef[] = [];
   /** The dressings: what grows on voxel materials (from queryGameConfig, then setDressing changes). */
   private dressings: DressingDef[] = [];
   /** The project UI documents and themes (from queryGameConfig, then setUi changes). */
@@ -143,8 +141,6 @@ export class SessionProjectState {
     this.effects = Array.isArray(effects) ? structuredClone(effects) : [];
     const libraries = (g as { scriptLibraries?: ScriptLibrary[] }).scriptLibraries;
     this.scriptLibraries = Array.isArray(libraries) ? structuredClone(libraries) : [];
-    const kits = (g as { kits?: KitDef[] }).kits;
-    this.kits = Array.isArray(kits) ? structuredClone(kits) : [];
     const dressings = (g as { dressings?: DressingDef[] }).dressings;
     this.dressings = Array.isArray(dressings) ? structuredClone(dressings) : [];
     const uiDocs = (g as { uiDocuments?: UiDocument[] }).uiDocuments;
@@ -246,9 +242,6 @@ export class SessionProjectState {
       if (change.dialogueKind === 'dialogue') this.dialogues = replaced(this.dialogues, (d) => d.dialogueId, change.id, change.next as DialogueDocument | null);
       else if (change.dialogueKind === 'speaker') this.speakers = replaced(this.speakers, (x) => x.speakerId, change.id, change.next as DialogueSpeaker | null);
       else this.dialogueSettings = change.next === null ? null : structuredClone(change.next as DialogueSettings);
-    } else if (change.type === 'setKit') {
-      // One kit before/after (null = none).
-      this.kits = replaced(this.kits, (k) => k.kitId, change.kitId, change.next);
     } else if (change.type === 'setDressing') {
       // One dressing before/after (null = none).
       this.dressings = replaced(this.dressings, (d) => d.dressingId, change.dressingId, change.next);
@@ -402,10 +395,6 @@ export class SessionProjectState {
     return this.graphs;
   }
 
-  /** The kits (the editor treats them as read-only values). */
-  getKits(): readonly KitDef[] {
-    return this.kits;
-  }
 
   /** The dressings (the editor treats them as read-only values). */
   getDressings(): readonly DressingDef[] {

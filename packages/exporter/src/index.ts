@@ -26,7 +26,6 @@ export { contentWithoutRetired, sceneWithoutRetired } from './closure-retired';
 export {
   buildContentClosureM3,
   closureCacheStats,
-  withProjectSceneDerivations,
   type ClosureArtifact,
   type ClosureLibraryModule,
   type ClosureSourceMap,

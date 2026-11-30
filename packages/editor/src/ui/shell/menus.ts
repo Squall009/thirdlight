@@ -261,7 +261,6 @@ export function editorMenus(input: EditorMenuInput): Menu[] {
           [
             ['cache', 'Cache texels'],
             ['probes', 'Light probes'],
-            ['rooms', 'Rooms and portals'],
             ['stale', 'Stale pages'],
             ['clusters', 'Light clusters'],
             ['passes', 'Lighting pass times'],

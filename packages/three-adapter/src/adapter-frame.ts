@@ -152,7 +152,6 @@ export class AdapterFrame {
     const before = this.p.state.hiddenIds;
     const hidden = (this.p.state.hiddenIds = graph.setHidden(hiddenOwn));
     for (const id of level.splines.ids()) level.splines.setHidden(id, hidden.has(id));
-    for (const id of level.architecture.ids()) level.architecture.setHidden(id, hidden.has(id));
     level.scatter.cover.setMeshesHidden(hidden);
     let lightsTouched = false;
     for (const id of before) if (!hidden.has(id) && lights.has(id)) lightsTouched = true;
@@ -370,7 +369,6 @@ export class AdapterFrame {
     P.begin(FS.level);
     // Splines released and not realized again go now (one realized again kept drawing until its new data is in).
     level.splines.update();
-    level.architecture.update(viewCull.view.eye);
     P.end(FS.level);
     // The static surfaces' light resident round the eye (what the views above hold now), and what of it the
     // lights' changes since the last frame made stale.
@@ -459,9 +457,9 @@ export class AdapterFrame {
       p.scene.updateMatrixWorld();
       if (camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
     }
-    // Then what each batch, chunk and merged cell has in view leads its draw, and what the rooms' portals show.
+    // Then what each batch, chunk and merged cell has in view leads its draw, and what moved is handed on.
     viewCull.update(camera);
-    level.archHost.rooms.update(camera);
+    level.movers.update();
     p.isolation.sweep();
     // Ground cover around the view's eye, and the eye every pass reads distance from (foliage's wind distance).
     P.begin(FS.copies);

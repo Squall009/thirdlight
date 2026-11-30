@@ -13,7 +13,6 @@
 import { canonicalJsonText, sha256HexOfText } from '@thirdlight/shared';
 import { scatterRuleAssets, type ScatterRule } from './scatter';
 import { splinePieceAssets, type SplineComponent } from './spline';
-import { architectureModelAssets, type ArchitectureComponent } from './architecture';
 import { timelineRefs, type TimelineAsset } from './timelines';
 import { uiAssetRefs, type UiDocument, type UiTheme } from './ui-documents';
 import { dialogueAssetRefs, type DialogueDocument, type DialogueSpeaker } from './dialogue';
@@ -25,7 +24,6 @@ import { environmentPresetTextureRefs, type EnvironmentPreset } from './environm
 import { animatorAssetIds, type AnimatorController } from './animator';
 import { graphAssetRefs, type GraphDocument } from './graph';
 import { MATERIAL_FUNCTION_GRAPH_KIND } from './material-graph-kinds';
-import { FURNISHING_SET_GRAPH_KIND, FURNISHING_SET_KIND } from './arch-plan-kinds';
 import { environmentTextureRefs, materialFunctionsForRuntime, materialTextureRefs, resolveMaterialInstances, type MaterialDef, type SceneEnvironment } from './materials';
 import { effectAssetRefs, type EffectDef } from './effects';
 import type { ModelErrorV2, ModelResultV2 } from './errors';
@@ -123,13 +121,11 @@ export function collectAssetRefsV3(
     // An instance set places one model.
     const instances = (e.components as { instances?: { asset: { assetId: string } } }).instances;
     if (instances) setRef(instances.asset.assetId);
-    // The models scatter rules place on a terrain, a block layer, a model or architecture.
+    // The models scatter rules place on a model (a retired component's rules are not read).
     const scatter = e.components as Record<string, { scatter?: ScatterRule[] } | undefined>;
-    for (const id of scatterRuleAssets(['terrain', 'blockLayer', 'model', 'architecture'].flatMap((k) => scatter[k]?.scatter ?? []))) setRef(id);
+    for (const id of scatterRuleAssets(scatter['model']?.scatter ?? [])) setRef(id);
     // The models a spline repeats along it.
     for (const id of splinePieceAssets((e.components as { spline?: SplineComponent }).spline)) setRef(id);
-    // The kit models generated architecture places.
-    for (const id of architectureModelAssets((e.components as { architecture?: ArchitectureComponent }).architecture)) setRef(id);
     // An audio source's sound.
     const source = (e.components as { audioSource?: { assetId: string } }).audioSource;
     if (source) setRef(source.assetId);
@@ -150,10 +146,6 @@ export function collectAssetRefsV3(
   for (const m of materialDefs) for (const id of materialTextureRefs(m)) setRef(id);
   for (const g of materialFunctionsForRuntime(materialDefs, (content as { graphs?: GraphDocument[] }).graphs ?? [])) {
     for (const r of graphAssetRefs(MATERIAL_FUNCTION_GRAPH_KIND, g.graph)) if (r.asset === 'texture') setRef(r.id);
-  }
-  // The kit models furnishing sets place in buildings.
-  for (const g of (content as { graphs?: GraphDocument[] }).graphs ?? []) {
-    if (g.kind === FURNISHING_SET_KIND) for (const r of graphAssetRefs(FURNISHING_SET_GRAPH_KIND, g.graph)) if (r.asset === 'model') setRef(r.id);
   }
   // The models block types show (prefab looks are captured with the prefabs above).
   for (const t of (content as { blockTypes?: { variants: { model?: { assetId: string } }[] }[] }).blockTypes ?? []) for (const v of t.variants) if (v.model !== undefined) setRef(v.model.assetId);

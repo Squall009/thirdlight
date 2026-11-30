@@ -60,7 +60,6 @@ import { DECAL_ORDER_OFFSET_KEY, decalDrawOf } from './mesh-decals';
 import { DECAL_SURFACE_KEY, objectDecalLayers } from './projected-decals';
 import { perfMark } from './perf-marks';
 import type { SurfaceListener } from './render-graph';
-import { ROOM_AT_KEY } from './room-culling';
 import { STATIC_KEY } from './static-merge';
 
 /** Made meshes kept in memory by key (an edit undone, a decal realized again after an edit find them made): a cache's bound, not a project's. */
@@ -957,13 +956,7 @@ export class ClippedDecals implements SurfaceListener {
       mesh.receiveShadow = true;
       mesh.userData[CLIPPED_DECAL_KEY] = rec.id;
       mesh.userData[BATCH_KEY] = true;
-      if (rec.scope !== null) {
-        mesh.userData[STATIC_KEY] = rec.scope;
-        // Its room is the one its marks face: where the projector looks from (the box's +Z face), not the middle of
-        // its bounds, which across a room's outside corner lies inside the room (and would be culled with it).
-        const front = v3.set(0, 0, (rec.decal.size[2] ?? 1) / 2).applyMatrix4(node.matrixWorld);
-        mesh.userData[ROOM_AT_KEY] = [front.x, front.y, front.z];
-      }
+      if (rec.scope !== null) mesh.userData[STATIC_KEY] = rec.scope;
       const order = rec.decal.sortOrder;
       if (typeof order === 'number' && order !== 0) mesh.userData[DECAL_ORDER_OFFSET_KEY] = order;
       rec.undo = this.deps.dress(mesh, rec.decal.material);

@@ -390,8 +390,6 @@ export interface RuntimeDiagnostics {
   messageQueue?: { refused: number; firstRefusedStep: number; lastRefusedStep: number; perStepLimit: number; warning: string };
   /** The splines' colliders (what they make): built, waiting for their data, the last build. Present while a spline is loaded. */
   splines?: import('./splines').SplineCollisionDiagnostics;
-  /** Generated architecture's colliders: objects, colliders, the last build. Present while an object with architecture is loaded. */
-  architecture?: import('./architecture').ArchitectureCollisionDiagnostics;
   /** The voxel worlds loaded (with any): their streams, pools and far fields. */
   voxelWorlds?: import('./voxel-world-host').VoxelHostStats[];
 

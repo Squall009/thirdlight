@@ -25,9 +25,7 @@ import { DecalGeometry } from 'three/examples/jsm/geometries/DecalGeometry.js';
 import { describe, expect, it } from 'vitest';
 
 import { clipDecal, type DecalClipMesh, type DecalClipReceiver } from '../packages/project-model/src/decal-clip';
-import { generateArchitecture } from '../packages/project-model/src/arch-generate';
 import { defaultTrimSheet } from '../packages/project-model/src/trim-sheet';
-import { testArchitecture } from './arch-test-style';
 
 interface Box {
   readonly position: readonly [number, number, number];

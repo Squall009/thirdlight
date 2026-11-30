@@ -3,7 +3,7 @@
  * centre (Scene and Game views, the stage that takes asset and material
  * drops), the bottom dock, the one Inspector (on the right dock or beside the
  * editor window), edit modes, tool windows, Project Settings, the status bar
- * and the dialogs; and the hosts the kit editor and the edit modes read.
+ * and the dialogs; and the hosts the edit modes read.
  * Plain render functions over the editor's model (no hooks of their own), so
  * the page's element tree is the editor app's own.
  *
@@ -25,10 +25,8 @@ import { CentreTabs, EditorWindow } from '../workspace/EditorWindow';
 import { ProjectSettingsWindow } from '../settings/ProjectSettingsWindow';
 import { ProjectFilePicker } from '../ProjectFilePicker';
 import { workspaceHostOf } from '../workspace/workspace-host';
-import { presetSlidersHost } from '../architecture/PresetSliders';
 import { EditModeShell } from '../editmode/EditModeShell';
 import { editModeFor, editModeVia, isSceneMode, type EditModeHost } from '../editmode/modes';
-import type { KitDocumentHost } from '../kit/KitDocument';
 import { SceneToolWindows } from '../tools/SceneToolWindows';
 import { EditorDialogs } from './EditorDialogs';
 import { editorMenus, hierarchyContextMenu } from './menus';
@@ -40,20 +38,6 @@ import type { BottomTab } from './dock-tabs';
 import type { EditorModel } from './useEditorModel';
 import { waitFor } from '../wait-for';
 import { WorldMapPanel } from '../map/WorldMapPanel';
-
-/** The kit editor's host (its tab and the Inspector beside it share its state). */
-function makeKitHost(m: EditorModel): KitDocumentHost {
-  const { kitEditor, content, materials, tileThumbnails, openDocument, clientRef } = m;
-  return {
-    editor: kitEditor,
-    kits: content.kits,
-    materials,
-    graphs: content.graphs,
-    thumbnails: tileThumbnails,
-    onOpen: (kind, id) => openDocument(kind, id),
-    docs: async (topic) => clientRef.current?.docsText(topic) ?? { ok: false, error: { message: 'not connected' } },
-  };
-}
 
 /** What the edit modes read from the app. */
 function makeEditModeHost(m: EditorModel): Omit<EditModeHost, 'prefab'> {
@@ -200,7 +184,7 @@ function renderSceneStage(m: EditorModel): JSX.Element {
 
 /** The editor's shell for a project (`projectId`: the page's project). */
 export function renderEditorShell(m: EditorModel, projectId: string): JSX.Element {
-  const { animatorTools, assetActions, assetSummary, assets, bake, bottomTab, centerTab, cfg, clientRef, closeSettings, closedScenes, content, cue, dialogs, docCmds, docState, dropAsset, editMode, effectPreview, entities, entityEditing, fieldContext, fileCheck, filePicker, gizmoMode, gizmos, groupUsage, hierarchyFlags, iconTable, inspect, inspectedItem, instanceBrush, instanceChunks, items, kitEditor, layerUsage, lightingMode, loadTextureRef, modelFilesRef, modes, move, notice, noticeTone, occlusionView, openDocument, play, playMode, playSession, playing, prefab, previewTextureRef, problems, projectSearch, projectSettings, registry, rename, reportFailure, resync, saveSchema, sceneAction, sceneEditing, sceneHeaders, sceneRenderer, sceneView, scripting, seeThroughPreview, selectedCopy, selectedEntity, selectedId, selection, sessionClient, setBottomTab, setCenterTab, setEffectPreview, setFilePicker, setGizmoMode, setGizmos, setLightingMode, setNotice, setOcclusionView, setProjectSearch, setSeeThroughPreview, setSelectedCopy, setSelectedId, setSelection, setSnapSettingsState, setSnapping, setWindPreview, settings, settingsWindow, showToolWindow, sizes, snapSettings, snapping, splitter, stop, structureKey, tagUsage, tileThumbnails, toolWindows, ui, uiPreviewAssets, viewFailures, viewportRef, windPreview, windowOpen, workareaRef, workspace, workspaceDispatch } = m;
+  const { animatorTools, assetActions, assetSummary, assets, bake, bottomTab, centerTab, cfg, clientRef, closeSettings, closedScenes, content, cue, dialogs, docCmds, docState, dropAsset, editMode, effectPreview, entities, entityEditing, fieldContext, fileCheck, filePicker, gizmoMode, gizmos, groupUsage, hierarchyFlags, iconTable, inspect, inspectedItem, instanceBrush, instanceChunks, items, layerUsage, lightingMode, loadTextureRef, modelFilesRef, modes, move, notice, noticeTone, occlusionView, openDocument, play, playMode, playSession, playing, prefab, previewTextureRef, problems, projectSearch, projectSettings, registry, rename, reportFailure, resync, saveSchema, sceneAction, sceneEditing, sceneHeaders, sceneRenderer, sceneView, scripting, seeThroughPreview, selectedCopy, selectedEntity, selectedId, selection, sessionClient, setBottomTab, setCenterTab, setEffectPreview, setFilePicker, setGizmoMode, setGizmos, setLightingMode, setNotice, setOcclusionView, setProjectSearch, setSeeThroughPreview, setSelectedCopy, setSelectedId, setSelection, setSnapSettingsState, setSnapping, setWindPreview, settings, settingsWindow, showToolWindow, sizes, snapSettings, snapping, splitter, stop, structureKey, tagUsage, tileThumbnails, toolWindows, ui, uiPreviewAssets, viewFailures, viewportRef, windPreview, windowOpen, workareaRef, workspace, workspaceDispatch } = m;
   const selected = selectedEntity;
   /** The components the selection carries (the Component menu's add/remove state). */
   const selectedComponents = new Set<string>(selected === null ? [] : Object.keys(selected.components));
@@ -209,7 +193,6 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
   const selectedVia = editModeVia(selected, entities);
   // The game block's pickers name objects in any scene.
   const { sceneId: _selectedScene, ...gameFieldContext } = fieldContext;
-  const kitHost = makeKitHost(m);
   const workspaceHost = workspaceHostOf({
     clientRef,
     modelFilesRef,
@@ -231,7 +214,6 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
     workspaceDispatch,
     sceneView,
     items,
-    kit: kitHost,
   });
 
   const menus = editorMenus({
@@ -320,7 +302,6 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
       prefab={prefab}
       openPrefab={(prefabId) => void m.openPrefab(prefabId)}
       tileThumbnails={tileThumbnails}
-      kit={kitEditor}
       select={setSelectedId}
       sceneInFront={centerTab === 'scene'}
       structure={m.structureTools}

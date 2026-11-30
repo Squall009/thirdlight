@@ -26,7 +26,7 @@ import { PhysicsQueries } from './physics-queries';
 import { PlaneLocks } from './plane-locks';
 import { PlayerControllers } from './player-controllers';
 import type { Vec2 } from './ports';
-import type { RuntimeLevel } from './level-sim';
+import type { RuntimeSplines } from './splines';
 import type { RuntimeFaults } from './runtime-faults';
 import type { RuntimeInput } from './runtime-input';
 import type { RuntimePhases } from './runtime-phases';
@@ -41,7 +41,7 @@ import type { RuntimeVoxels } from './voxel-worlds';
 /** The parts the physics bridge reaches (read when used: some are made after it). */
 export interface CharacterHost {
   readonly blocks: GameplayBlocks | null;
-  readonly level: RuntimeLevel;
+  readonly splines: RuntimeSplines;
   readonly views: RuntimeViews;
   readonly kept: KeptObjects;
   readonly scenes: RuntimeScenes;
@@ -108,7 +108,7 @@ export class RuntimeCharacters {
       curr: () => sim.curr,
       currentPhase: () => sim.currentPhase,
       carry3D: (id) => host.blocks?.carryDelta3(id) ?? [0, 0, 0],
-      flushCollision: () => host.level.flushCollision(sim.physics3d),
+      flushCollision: () => host.splines.flush(sim.physics3d),
       countStep: () => void (this.physicsSteps += 1),
       status3D: (id) => {
         for (const entry of sim.entries) {
@@ -144,7 +144,7 @@ export class RuntimeCharacters {
       get physics3d() { return sim_.physics3d; },
       controllers,
       get views() { return host.views; },
-      get level() { return host.level; },
+      get splines() { return host.splines; },
       get tags() { return host.queryTags; },
       planes: this.planes,
       scenePlaneOf: (id) => host.scenes.planeOf(id),

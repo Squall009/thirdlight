@@ -35,7 +35,6 @@ import {
   digestBytes,
   digestEmittedClosure,
   fixedStepHzOf,
-  isArchitectureBlob,
   isDistanceBricksBlob,
   isSplineMadeBlob,
   manifestBuildIdInputV5,
@@ -252,18 +251,18 @@ export async function exportProjectM3(
   const here = ctx.fs.join(m3BootstrapEntry, '..');
   const engineDir = ctx.fs.join(here, '..', '..', '..');
   const read = (path: string): Uint8Array => ctx.fs.read(path);
-  // The view's worker (block chunks meshed, terrain tiles packed, architecture generated), for a game with block layers, terrain or
-  // generated architecture (a scene or a prefab names one); without it chunks mesh, tiles pack and architecture generates on the page.
+  // The view's worker (ground cover, scatter sets, clipped decals), shipped as before for a game whose scenes or prefabs
+  // name a block layer or terrain; without it that work is done on the page.
   const decoder = new TextDecoder();
   const hasBlockLayers = [closure.sceneBytes, ...closure.sceneArtifacts.map((a) => a.bytes), ...closure.contentFileArtifacts.map((a) => a.bytes)].some((b) => {
     const text = decoder.decode(b);
-    return text.includes('"blockLayer"') || text.includes('"tileSamples"') || text.includes('"architecture"');
+    return text.includes('"blockLayer"') || text.includes('"tileSamples"');
   });
   // The physics engine ships only with a game that needs it.
   const withPhysics = closure.moduleIds.includes(PHYSICS_3D_MODULE_ID);
   const planned: { name: string; entry: string; what: string; moduleIds?: readonly string[]; wasm?: true }[] = [
     { name: WORKER_BUNDLE_NAME, entry: ctx.fs.join(here, 'export-sim-worker.ts'), what: 'simulation worker', moduleIds: closure.moduleIds },
-    ...(hasBlockLayers ? [{ name: MESH_WORKER_BUNDLE_NAME, entry: ctx.fs.join(here, 'export-mesh-worker.ts'), what: 'block mesh, terrain and architecture worker' }] : []),
+    ...(hasBlockLayers ? [{ name: MESH_WORKER_BUNDLE_NAME, entry: ctx.fs.join(here, 'export-mesh-worker.ts'), what: 'view worker' }] : []),
     ...(withPhysics ? [{ name: PHYSICS_BUNDLE_NAME, entry: ctx.fs.join(here, 'export-physics-3d.ts'), what: 'physics', wasm: true as const }] : []),
     ...(voxels.worlds.length > 0 ? [{ name: VOXEL_WORKER_BUNDLE_NAME, entry: ctx.fs.join(here, VOXEL_WORKER_ENTRY_FILE), what: 'voxel worker' }] : []),
   ];
@@ -359,11 +358,10 @@ export async function exportProjectM3(
   // Terrain tiles are numbers only (heights, layer weights, holes), checked by digest like instance buffers; so are
   // their scatter blobs (copies and cells; the rule ids they carry are the scene file's, scanned with it), a streamed
   // terrain's overview (its tiles at their coarsest level), what a spline makes (its meshes and piece copies:
-  // numbers; the piece assets are named in the scene file), generated architecture's shipped meshes (numbers, and
-  // the material slots, model ids and element ids the scene file names) and models' distance-field bricks (numbers,
+  // numbers; the piece assets are named in the scene file) and models' distance-field bricks (numbers,
   // and the names of the model's own pieces).
   for (const b of closure.bufferArtifacts) {
-    if (closure.rawBuffers.has(b.digest) || isSplineMadeBlob(b.bytes) || isArchitectureBlob(b.bytes) || isDistanceBricksBlob(b.bytes)) {
+    if (closure.rawBuffers.has(b.digest) || isSplineMadeBlob(b.bytes) || isDistanceBricksBlob(b.bytes)) {
       if (digestBytes(b.bytes) !== b.digest) return fail('export_bundle_forbidden_content', 'internal', `terrain tile ${b.path} does not match its digest`);
       continue;
     }
@@ -530,7 +528,7 @@ async function writeOutput(
       }
       for (const d of decodersNeeded([{ bytes, contentType: a.contentType }])) decoders.add(d);
       assetBytes += n;
-    } else if (n % 40 !== 0 && !closure.rawBuffers.has(a.digest) && (head === null || !(isSplineMadeBlob(head) || isArchitectureBlob(head) || isDistanceBricksBlob(head)))) {
+    } else if (n % 40 !== 0 && !closure.rawBuffers.has(a.digest) && (head === null || !(isSplineMadeBlob(head) || isDistanceBricksBlob(head)))) {
       return fail('scan_forbidden_content', 'internal', `an instance buffer does not match its size (${a.path})`);
     }
     entries.push({ path: a.path, digest: a.digest, byteLength: n });

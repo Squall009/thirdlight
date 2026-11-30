@@ -26,7 +26,7 @@ import { messageOf, type RuntimeSim } from './runtime-sim';
 import { createSceneControl, FADE_COLOR_RE, sceneRequestProblem, type SceneOp, type SceneRequestHost, type TransitionSpec } from './scene-control';
 import { offsetEntities } from './scene-set';
 import { deepFreeze } from './snapshot';
-import type { RuntimeLevel } from './level-sim';
+import type { RuntimeSplines } from './splines';
 import type { BehaviorSceneControl, ListedScene, RuntimeSceneRow, SceneLoadOptions, SceneLoadRequest, SceneLoadingView, SceneSetView, SceneStatus, SceneTransitionView } from './types';
 
 const nowMs = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -50,7 +50,7 @@ function colliderIdsOf(entities: readonly EntityV3[]): string[] {
 export interface SceneHost {
   readonly kept: KeptObjects;
   readonly colliders: ColliderSystem;
-  readonly level: RuntimeLevel;
+  readonly splines: RuntimeSplines;
   readonly controllers: PlayerControllers;
   readonly placement: ControllerPlacements;
   readonly environment: EnvironmentDirector;
@@ -576,7 +576,7 @@ export class RuntimeScenes {
     host.kept.add(frozen);
     host.attach(frozen);
     // The scene's level parts (their colliders are built at the next flush).
-    host.level.add(frozen);
+    host.splines.add(frozen);
     // Its kept objects that waited scene-less belong to it again (a restart keeping the scene keeps them).
     const adopted = skipped.length > 0 ? host.kept.adopt(skipped) : [];
     for (const e of adopted) ids.add(e.id);

@@ -82,8 +82,6 @@ async function main(): Promise<void> {
       assetUrl: (path) => new URL(path, document.baseURI).href,
       workerUrl: new URL(EXPORT_SIM_WORKER_PATH, document.baseURI).href,
       meshWorkerUrl: new URL(EXPORT_MESH_WORKER_PATH, document.baseURI).href,
-      // Generated architecture's chunks kept in the player's browser: a second visit draws without generating.
-      keepGeneratedArchitecture: true,
       physics3dUrl: new URL(EXPORT_PHYSICS_3D_PATH, location.href).href,
       // The simulation worker reads the worlds' files under the page's folder; the page's own simulation through this page's reader.
       ...(voxelWorlds.length > 0 ? { voxels: { root: new URL('./', document.baseURI).href, worlds: voxelWorlds, ports: () => shippedVoxelPorts({ worlds: voxelWorlds, io, workerUrl: voxelWorkerUrl }), plants: { whole: async (world: string) => voxelWorlds.find((w) => w.world === world)?.plants ?? [] } } } : {}),

@@ -5,12 +5,12 @@
  */
 
 import type { OpFamily } from './op-table-types';
-import type { DressingDef, EffectDef, GraphDocument, GraphOp, KitDef, VoxelKit } from '@thirdlight/project-model';
+import type { DressingDef, EffectDef, GraphDocument, GraphOp, RetiredObject, VoxelKit } from '@thirdlight/project-model';
 import { contentOf } from './content-ops';
 import { historyInvalid } from './errors';
 import { applyDeleteGraph, applyGraphEdit, applySetGraph, editOwnerGraph, withGraphDocument } from './graph-ops';
 import { applyDeleteEffect, applyRenameEffect, applySetEffect, effectsOf, withEffect } from './effect-ops';
-import { applyDeleteKit, applySetKit, kitsOf, withKit } from './kit-ops';
+import { applyDeleteKit, applySetKit, kitsOf, withKit } from './retired-block-ops';
 import { applyDeleteVoxelKit, applySetVoxelKit, voxelKitsOf, withVoxelKit } from './voxel-kit-ops';
 import { applyDeleteDressing, applySetDressing, dressingsOf, withDressing } from './dressing-ops';
 import { applyDeleteUi, applySetUiDocument, applySetUiTheme, uiOf, withUi } from './ui-ops';
@@ -29,7 +29,7 @@ export const documentFamily = {
     setEffect: { apply: (input, args) => applySetEffect(input, args as { effect: EffectDef }), records: [['setEffect', 'setEffect']] },
     deleteEffect: { apply: (input, args) => applyDeleteEffect(input, args), records: [['setEffect', 'setEffect']] },
     renameEffect: { apply: (input, args) => applyRenameEffect(input, args), records: [['setEffect', 'setEffect']] },
-    setKit: { apply: (input, args) => applySetKit(input, args as { kit: KitDef }), records: [['setKit', 'setKit']] },
+    setKit: { apply: (input, args) => applySetKit(input, args as { kit: RetiredObject }), records: [['setKit', 'setKit']] },
     deleteKit: { apply: (input, args) => applyDeleteKit(input, args), records: [['setKit', 'setKit']] },
     setVoxelKit: { apply: (input, args) => applySetVoxelKit(input, args as { kit: VoxelKit }), records: [['setVoxelKit', 'setVoxelKit']] },
     deleteVoxelKit: { apply: (input, args) => applyDeleteVoxelKit(input, args), records: [['setVoxelKit', 'setVoxelKit']] },

@@ -310,13 +310,13 @@ export interface SetCellFieldsInverse {
 export interface SetKitChange {
   type: 'setKit';
   kitId: string;
-  previous: import('@thirdlight/project-model').KitDef | null;
-  next: import('@thirdlight/project-model').KitDef | null;
+  previous: import('@thirdlight/project-model').RetiredObject | null;
+  next: import('@thirdlight/project-model').RetiredObject | null;
 }
 export interface SetKitInverse {
   kind: 'setKit';
   kitId: string;
-  restore: import('@thirdlight/project-model').KitDef | null;
+  restore: import('@thirdlight/project-model').RetiredObject | null;
 }
 
 /** `setVoxelKit`/`deleteVoxelKit` change data: one voxel kit before and after (null = none). */
