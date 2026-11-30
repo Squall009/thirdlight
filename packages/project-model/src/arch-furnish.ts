@@ -20,7 +20,8 @@
  *
  * Pure.
  */
-import { detSinCos, DEG, hashString, seededRandom } from './arch-math';
+import { hashString, seededRandom } from './arch-math';
+import { detSinCos, DEG } from './decal-math';
 import { distanceToEdges, pointInPolygon } from './arch-mesh';
 import type { FurnishingPropDef, FurnishingSetDef } from './arch-plan-kinds';
 

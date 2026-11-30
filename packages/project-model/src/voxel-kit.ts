@@ -59,7 +59,6 @@ import { CUBE_ROTATION_COUNT, MATERIAL_AIR, MATERIAL_ID_MAX, PIECE_JITTER_DEFAUL
 import type { ModelErrorV2 } from './errors';
 import { GAME_DATA_DEPTH_MAX, validateGameData, type GameDataJson } from './game-data';
 import { DIGEST_RE } from './content-helpers';
-import { KIT_LIMITS } from './kits';
 import { ID_RE, isValidName } from './validate';
 import type { VoxelKitSheetLayout } from './voxel-trim-layout';
 
@@ -148,6 +147,17 @@ export interface VoxelKit {
   /** The game's own data for the whole kit, never read by the engine. */
   gameData?: VoxelKitJson;
 }
+
+/**
+ * A kit's limits: its description's length, the weighted pieces a slot holds
+ * (as many as a block type has looks) and a piece's weight range (a block
+ * look's), which a voxel kit's slot meshes share.
+ */
+export const KIT_LIMITS = Object.freeze({
+  descriptionChars: 1024,
+  piecesPerSlot: 8,
+  weightMax: 1000,
+});
 
 export const VOXEL_KIT_LIMITS = Object.freeze({
   /** Nesting depth of game data. */

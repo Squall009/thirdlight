@@ -24,8 +24,9 @@
  *
  * Pure.
  */
-import { canonicalJsonText, sha256HexOfText } from '@thirdlight/shared';
-import { len3, DEG, detSinCos, hashString, hashText64, quatFromBasis, seededRandom, yawQuat } from './arch-math';
+import { canonicalJsonText, hashText64, sha256HexOfText } from '@thirdlight/shared';
+import { len3, hashString, quatFromBasis, seededRandom, yawQuat } from './arch-math';
+import { DEG, detSinCos } from './decal-math';
 import { ArchChunkWriters, type ArchMeshArrays, ArchMeshWriter, triangulatePolygon } from './arch-mesh';
 import { authoredSegments, type PathSamples, pathPointAt, samplePath } from './arch-path';
 import { fillBaseY, fillOutline, fillPolygon, writeFill } from './arch-fill';

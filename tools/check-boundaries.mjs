@@ -534,20 +534,20 @@ const BUNDLE_ENTRY_EDGES = {
     node: [],
     subpaths: { 'project-model': ['voxel-cover'] },
   },
-  // The block mesh worker entries (`js/mesh-worker.js` of an export with
-  // block layers; `dist/editor/mesh-worker.js` and `dist/preview/mesh-worker.js`):
-  // three-adapter's `./block-mesh-worker` subpath only (no three.js).
+  // The view's worker script entries (`js/mesh-worker.js` of an export;
+  // `dist/editor/mesh-worker.js` and `dist/preview/mesh-worker.js`):
+  // three-adapter's `./mesh-worker-script` subpath only (no three.js).
   'packages/exporter/src/export-mesh-worker.ts': {
     packages: ['three-adapter'],
     external: [],
     node: [],
-    subpaths: { 'three-adapter': ['block-mesh-worker'] },
+    subpaths: { 'three-adapter': ['mesh-worker-script'] },
   },
   'packages/editor/src/workers/mesh-worker.ts': {
     packages: ['three-adapter'],
     external: [],
     node: [],
-    subpaths: { 'three-adapter': ['block-mesh-worker'] },
+    subpaths: { 'three-adapter': ['mesh-worker-script'] },
   },
   // The host's unit test composes like an entry (it injects the
   // platformer specs its game snapshot's modules name).

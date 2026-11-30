@@ -15,13 +15,7 @@
  * grown memory for the page's life.
  */
 import { BLOCK_CHUNK_DATA_KEY as CHUNK_DATA_KEY, encodeBlockChunks, readBlockChunkData, wrapBlockChunkData, decodeBlockChunks, type BlockChunk } from '@thirdlight/project-model';
-
-/** The host's gzip (node:zlib on the backend). */
-export interface GzipPort {
-  gzip(raw: Uint8Array): Uint8Array;
-  /** At most `maxLength` bytes out (throws past it). */
-  gunzip(stored: Uint8Array, maxLength: number): Uint8Array;
-}
+import type { GzipPort } from './export-types';
 
 /** One layer's chunk data blob. */
 export interface BlockDataBlob {

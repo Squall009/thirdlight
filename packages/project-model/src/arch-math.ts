@@ -11,52 +11,6 @@
  * Pure.
  */
 
-const TWO_PI_HI = 6.283185307179586;
-const TWO_PI_LO = 2.4492935982947064e-16;
-const HALF_PI = 1.5707963267948966;
-const HALF_PI_LO = 6.123233995736766e-17;
-
-/** sin and cos of a small angle (|x| ≤ π/4) by their Taylor series (error under 1e-16 there). */
-function kernel(x: number, out: [number, number]): void {
-  const x2 = x * x;
-  out[0] = x * (1 + x2 * (-1 / 6 + x2 * (1 / 120 + x2 * (-1 / 5040 + x2 * (1 / 362880 + x2 * (-1 / 39916800 + x2 * (1 / 6227020800 + x2 * (-1 / 1307674368000))))))));
-  out[1] = 1 + x2 * (-1 / 2 + x2 * (1 / 24 + x2 * (-1 / 720 + x2 * (1 / 40320 + x2 * (-1 / 3628800 + x2 * (1 / 479001600 + x2 * (-1 / 87178291200 + x2 * (1 / 20922789888000))))))));
-}
-
-const scratch: [number, number] = [0, 0];
-
-/** [sin, cos] of `radians` (bit-identical everywhere). */
-export function detSinCos(radians: number, out: [number, number] = [0, 0]): [number, number] {
-  const k = Math.round(radians / TWO_PI_HI);
-  let r = radians - k * TWO_PI_HI - k * TWO_PI_LO;
-  const q = Math.round(r / HALF_PI);
-  r = r - q * HALF_PI - q * HALF_PI_LO;
-  kernel(r, scratch);
-  const s = scratch[0];
-  const c = scratch[1];
-  switch (((q % 4) + 4) % 4) {
-    case 0:
-      out[0] = s;
-      out[1] = c;
-      break;
-    case 1:
-      out[0] = c;
-      out[1] = -s;
-      break;
-    case 2:
-      out[0] = -s;
-      out[1] = -c;
-      break;
-    default:
-      out[0] = -c;
-      out[1] = s;
-  }
-  return out;
-}
-
-/** Degrees to radians. */
-export const DEG = Math.PI / 180;
-
 /** Length of a 3-vector without `Math.hypot` (whose rounding differs between engines). */
 export function len3(x: number, y: number, z: number): number {
   return Math.sqrt(x * x + y * y + z * z);
@@ -121,24 +75,6 @@ export function hashString(s: string, seed = 0x811c9dc5): number {
     h = Math.imul(h, 0x01000193) >>> 0;
   }
   return h >>> 0;
-}
-
-/**
- * A fast 64-bit hash of a string as 16 hex digits (two 32-bit multiply-xor
- * lanes, cyrb53's mixing): what keys each element's parameters, a hundred
- * times cheaper than SHA-256 on the page; the chunk key over them is SHA-256.
- */
-export function hashText64(s: string): string {
-  let h1 = 0xdeadbeef;
-  let h2 = 0x41c6ce57;
-  for (let i = 0; i < s.length; i++) {
-    const ch = s.charCodeAt(i);
-    h1 = Math.imul(h1 ^ ch, 2654435761);
-    h2 = Math.imul(h2 ^ ch, 1597334677);
-  }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
 }
 
 /** mulberry32: a small seeded generator in [0, 1) (integer arithmetic only). */

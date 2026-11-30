@@ -17,7 +17,7 @@
  * Pure.
  */
 import type { ModelErrorV2 } from './errors';
-import { TERRAIN_LAYER_MAX } from './terrain-sizes';
+import { MATERIAL_LAYER_MAX } from './material-layers';
 import { ID_RE } from './validate';
 import { validateDecalLayerMask } from './decals';
 import { isPlainObject } from '@thirdlight/shared';
@@ -244,7 +244,7 @@ export function validateSplineComponent(value: unknown, path: string, errors: Mo
         if (!isPlainObject(paint)) err(errors, 'field_type', pp, 'paint is {layer, strength?, width?, falloff?}', paint);
         else {
           only(paint, PAINT_FIELDS, pp, errors, 'paint');
-          if (!(Number.isInteger(paint['layer']) && (paint['layer'] as number) >= 0 && (paint['layer'] as number) <= TERRAIN_LAYER_MAX)) err(errors, 'field_value', `${pp}/layer`, `layer is the material layer painted, 0-${TERRAIN_LAYER_MAX}`, paint['layer']);
+          if (!(Number.isInteger(paint['layer']) && (paint['layer'] as number) >= 0 && (paint['layer'] as number) <= MATERIAL_LAYER_MAX)) err(errors, 'field_value', `${pp}/layer`, `layer is the material layer painted, 0-${MATERIAL_LAYER_MAX}`, paint['layer']);
           metres(paint, 'strength', pp, errors, 0.01, 1, '0.01-1');
           metres(paint, 'width', pp, errors, 0, L.widthMax, `0-${L.widthMax} metres`);
           metres(paint, 'falloff', pp, errors, 0, L.distanceMax, `0-${L.distanceMax} metres`);

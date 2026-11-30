@@ -26,6 +26,7 @@
  */
 import type { ModelErrorV2 } from './errors';
 import { isPlainObject } from '@thirdlight/shared';
+import { STREAMING_RADIUS_LIMITS } from './streaming-limits';
 
 export interface StreamingRings {
   /** Metres within which tiles or chunks are drawn at full detail. */
@@ -40,8 +41,7 @@ export interface StreamingRings {
   hysteresis?: number;
 }
 
-/** A ring's radius and a hysteresis (metres). */
-export const STREAMING_RADIUS_LIMITS = Object.freeze({ min: 1, max: 100_000 });
+/** A ring's hysteresis (metres). */
 export const STREAMING_HYSTERESIS_LIMITS = Object.freeze({ min: 0, max: 10_000 });
 /** A ring's hysteresis when none is set: this share of its radius. */
 export const STREAMING_HYSTERESIS_SHARE = 0.1;

@@ -275,7 +275,7 @@ export { BLOCK_CHUNK_DATA_KEY, decodeBlockChunks, readBlockChunkData } from '@th
 export { TerrainField, terrainTileKey, type TerrainComponent, type TerrainTile } from '@thirdlight/project-model';
 export { flatTerrainTile, terrainFlatStep, terrainTileSize } from '@thirdlight/project-model';
 // The terrain editing bounds and forms the editor's tools offer (the command checks them), and the noise hash its preview repeats.
-export { HEIGHTMAP_FORMATS, TERRAIN_BRUSH_LIMITS, TERRAIN_HEIGHT_LIMIT, TERRAIN_LAYER_MAX, TERRAIN_LOD_DISTANCE_LIMITS, TERRAIN_MACRO_DISTANCE_LIMITS, TERRAIN_SPACING_LIMITS, TERRAIN_STAMP_SIZE_LIMITS, TERRAIN_TILE_COORD_MAX, TERRAIN_TILE_SAMPLES, TERRAIN_TILE_SAMPLES_DEFAULT, terrainDabSamples, type HeightmapFormat } from '@thirdlight/project-model';
+export { HEIGHTMAP_FORMATS, TERRAIN_BRUSH_LIMITS, TERRAIN_HEIGHT_LIMIT, MATERIAL_LAYER_MAX, TERRAIN_LOD_DISTANCE_LIMITS, TERRAIN_MACRO_DISTANCE_LIMITS, TERRAIN_SPACING_LIMITS, TERRAIN_STAMP_SIZE_LIMITS, TERRAIN_TILE_COORD_MAX, TERRAIN_TILE_SAMPLES, TERRAIN_TILE_SAMPLES_DEFAULT, terrainDabSamples, type HeightmapFormat } from '@thirdlight/project-model';
 // The rules bake the editor previews a draft with (the command's own function, run over the tiles the Scene view holds).
 export { TerrainSamples, bakeTerrainRules } from '@thirdlight/project-model';
 // The edit layers and erosion settings the editor's terrain tools offer (the command checks them).

@@ -46,7 +46,7 @@ import { buildDrawsCopyRows, COPY_ROW_KEY, COPY_ROWS_ATTRIBUTE, installCopyRows,
 import type { CopyRowsMesh, CopyRowsSource } from './copy-rows';
 import { type CopyCamera, type CopyRowBinding, type InstanceOcclusion } from './occlusion-instances';
 import { vertexReachOf } from './vertex-reach';
-import { CUTAWAY_LAYER } from './block-cutaway-view';
+import { CUTAWAY_LAYER } from './cutaway-layer';
 import { BLOCK_FLOATS, COPY_ROW, COPY_TEXEL_FLOATS, COPY_TEXELS, copyDensityAt, copyDensitySteps, copyRank, measureBlock, prepareCopies, writeCopyTexels, type PreparedCopies } from './copies-prepare';
 import { COVER_DRAW_KEY, installCoverPlacement, type CoverPlacement } from './cover-gpu';
 import { COPY_ROW_FLOATS, modelSphereOf } from './copy-rows-rule';

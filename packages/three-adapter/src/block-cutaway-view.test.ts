@@ -12,7 +12,8 @@ import { describe, expect, it } from 'vitest';
 import { BlockGrid, applyBlockEdits, cutawayZones, type BlockLayerComponent, type BlockType } from '@thirdlight/project-model';
 
 import { BlockLayerView } from './block-layers';
-import { CUTAWAY_COPY_KEY, CUTAWAY_LAYER, shadowSeesCutaways, splitByCutaway } from './block-cutaway-view';
+import { CUTAWAY_COPY_KEY, splitByCutaway } from './block-cutaway-view';
+import { CUTAWAY_LAYER, shadowSeesCutaways } from './cutaway-layer';
 import { DrawnCasters, STATIC_CASTER_KEY } from './shadow-casters';
 import { batchRefusal } from './batching';
 

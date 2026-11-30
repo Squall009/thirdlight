@@ -20,7 +20,7 @@ import { canonicalEnvironmentPresets, validateEnvironmentPresets, type Environme
 import { MATERIAL_DATA_MAX, MATERIAL_GRAPH_KIND, MATERIAL_PARAMETER_KEY_RE, MATERIAL_PARAMETER_TYPES, type MaterialParameterType } from './material-graph-kinds';
 import { isTextureSlots, textureSlotsError } from './texture-slots';
 import { MAX_TEXTURE_LAYERS } from './content-limits';
-import { TERRAIN_LAYER_MAX } from './terrain-tile';
+import { MATERIAL_LAYER_MAX } from './material-layers';
 import { LOD_BIAS_MAX, LOD_BIAS_MIN } from './model-lod';
 import { LIGHTING_TIERS, MSAA_SAMPLE_COUNTS, PIXEL_RATIO_CAP_MAX, PIXEL_RATIO_CAP_MIN, QUALITY_LEVEL_ID_RE, QUALITY_POST_EFFECTS, qualityLevelsOf, REFLECTION_QUALITIES, SHADOW_ATLAS_SIZES, SHADOW_MAP_SIZES, SURFACE_CACHE_MIB_MAX, SURFACE_CACHE_MIB_MIN, SURFACE_LIGHT_MS_MAX, SURFACE_LIGHT_MS_MIN, VOXEL_RING_SCALE_MAX, VOXEL_RING_SCALE_MIN, VOXEL_TEXEL_DENSITIES, type QualityLevelConfig } from './quality-levels';
 import { FRAME_RATE_CAPS } from './frame-rate-cap';
@@ -217,7 +217,7 @@ export type MaterialParameterValue = number | number[] | string;
 export type MaterialValue = MaterialParameterValue | string[];
 
 /** Layers past a vec4's four a per-layer setting holds values for: every layer a terrain sample can name. */
-export const MATERIAL_EXTRA_LAYERS_MAX = TERRAIN_LAYER_MAX + 1 - 4;
+export const MATERIAL_EXTRA_LAYERS_MAX = MATERIAL_LAYER_MAX + 1 - 4;
 /** Most exposed parameters of one material. */
 export const MAX_MATERIAL_PARAMETERS = 64;
 // The key rule sits beside the parameter types (texture-slots reads it too, without loading this module).

@@ -20,8 +20,9 @@
  * Pure value validation: no I/O.
  */
 import type { ModelErrorV2 } from './errors';
-import type { KitCheck, KitCheckState } from './kit-checks';
-import { BLOCK_LIMITS } from './block-layers';
+import type { KitCheck } from './kit-checks';
+import type { KitCheckState } from './voxel-kit-check';
+import { KIT_LIMITS } from './voxel-kit';
 import { resolveMaterial, type MaterialDef } from './materials';
 import { ID_RE, isValidName } from './validate';
 import { isPlainObject } from '@thirdlight/shared';
@@ -96,14 +97,6 @@ export function kitSlotPlacement(slot: string): KitSlotPlacement {
 export function kitSlotLabel(slot: string): string {
   return KIT_STANDARD_SLOTS.find((s) => s.slot === slot)?.label ?? slot;
 }
-
-export const KIT_LIMITS = Object.freeze({
-  descriptionChars: 1024,
-  /** A slot holds as many weighted pieces as a block type has looks. */
-  piecesPerSlot: BLOCK_LIMITS.variants,
-  /** A piece's weight range, a block look's. */
-  weightMax: BLOCK_LIMITS.variantWeight,
-});
 
 /** A slot's name: the id syntax (lower case, digits, `-`, `_`). */
 export const KIT_SLOT_RE = ID_RE;

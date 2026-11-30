@@ -43,7 +43,7 @@ import { castsShadowFor, isLayeredLight } from './light-layers';
 import { DrawnCasters, isPreCompiling, isStaticCaster, type StaticShadowRevision } from './shadow-casters';
 import { withEmptyInstanceDraws } from './attribute-instancing';
 import { STATIC_SHADOW_CAMERA_KEY } from './view-cull';
-import { shadowSeesCutaways } from './block-cutaway-view';
+import { shadowSeesCutaways } from './cutaway-layer';
 import { perfMark } from './perf-marks';
 import { threadProfiler } from '@thirdlight/shared';
 

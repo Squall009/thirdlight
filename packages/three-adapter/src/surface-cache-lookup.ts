@@ -77,8 +77,8 @@
  */
 import { CHUNK_SIZE } from '@thirdlight/project-model';
 
-import { SURFACE_CHART_BORDER, SURFACE_CHART_METRES, areaTexels, type AtlasBlock, type SurfaceChart, type TilePacking } from './surface-cache-atlas';
-import { FACE_PLANE_AXES, type BlockChunkCharts } from './surface-cache-blocks';
+import { FACE_PLANE_AXES, SURFACE_CHART_BORDER, SURFACE_CHART_METRES, areaTexels, type AtlasBlock, type SurfaceChart, type TilePacking } from './surface-cache-atlas';
+import type { BlockChunkCharts } from './surface-cache-blocks';
 import type { SurfaceCache } from './surface-cache';
 import { surfelLevelFor } from './surface-cache-atlas';
 import type { ArchTile, BlockTile, ModelTile, SurfaceScene } from './surface-cache-scene';

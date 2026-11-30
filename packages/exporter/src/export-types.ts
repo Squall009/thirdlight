@@ -8,8 +8,14 @@ import type { WorkspaceService } from '@thirdlight/workspace';
 
 import type { ClosureTextureSlots } from './closure-texture-slots';
 import type { ContentClosureCompilerPort } from './content-closure';
-import type { GzipPort } from './block-chunk-data';
 import type { ExportVoxelWorlds } from './closure-voxel-worlds';
+
+/** The host's gzip (node:zlib on the backend). */
+export interface GzipPort {
+  gzip(raw: Uint8Array): Uint8Array;
+  /** At most `maxLength` bytes out (throws past it). */
+  gunzip(stored: Uint8Array, maxLength: number): Uint8Array;
+}
 
 /**
  * The injected IO facade (export.md dependency-injection style — the

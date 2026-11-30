@@ -18,6 +18,7 @@
  * deterministic.
  */
 import type { ChunkMeshPart } from './block-mesh';
+import { textDigest } from '@thirdlight/shared';
 
 /** The margin inside each slot, as a fraction of its side (a texel or two at usual densities). */
 const SLOT_MARGIN = 0.08;
@@ -33,19 +34,6 @@ export interface ChunkLightmapLayout {
   area: number;
   /** The slots by `x,y,z,facing` (another level of detail of the chunk maps into the same ones). */
   slots: ReadonlyMap<string, Readonly<Slot>>;
-}
-
-/** 64-bit FNV-1a over a string, as 16 hex digits (two 32-bit lanes): a layout's digest, and a saved lighting tile's. */
-export function textDigest(text: string): string {
-  let a = 0x811c9dc5;
-  let b = 0xcbf29ce4;
-  for (let i = 0; i < text.length; i++) {
-    const c = text.charCodeAt(i);
-    a = Math.imul(a ^ c, 0x01000193) >>> 0;
-    b = Math.imul(b ^ c, 0x01000193) >>> 0;
-    b = (b ^ (a >>> 13)) >>> 0;
-  }
-  return a.toString(16).padStart(8, '0') + b.toString(16).padStart(8, '0');
 }
 
 export interface Slot {

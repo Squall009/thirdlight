@@ -26,7 +26,7 @@
  */
 import { BINARY_HEADER_BYTES, hasBinaryMagic, readBinaryBlob, wrapBinaryBlob, type BinaryCompression } from './binary-container';
 import { TERRAIN_TILE_SAMPLES } from './terrain';
-import { TERRAIN_LAYER_MAX } from './terrain-sizes';
+import { MATERIAL_LAYER_MAX } from './material-layers';
 
 /** The first bytes of a tile blob ("TLTR"). */
 export const TERRAIN_TILE_MAGIC = Object.freeze([0x54, 0x4c, 0x54, 0x52]);
@@ -38,7 +38,6 @@ export const TERRAIN_WEIGHT_BYTES = 8;
 export const TERRAIN_PAINT_BYTES = 9;
 /** The layers one sample blends (the strongest four). */
 export const TERRAIN_SAMPLE_LAYERS = 4;
-export { TERRAIN_LAYER_MAX };
 
 const FLAG_WEIGHTS = 1;
 const FLAG_HOLES = 2;

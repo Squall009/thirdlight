@@ -20,7 +20,7 @@ import {
   strokeCoverage,
   HEIGHTMAP_FORMATS,
   TERRAIN_BRUSH_LIMITS,
-  TERRAIN_LAYER_MAX,
+  MATERIAL_LAYER_MAX,
   TERRAIN_SCULPT_KINDS,
   TERRAIN_TILE_COORD_MAX,
   TerrainSamples,
@@ -209,7 +209,7 @@ export function validateEditTerrainArgs(args: Record<string, unknown>): { ok: tr
   if (kind === 'ramp') {
     for (const k of ['from', 'to'] as const) if (!point(args[k], 3)) return bad(k, '[x, y, z] world metres', `${k} is a ramp end, [x, y, z] in world metres`);
   }
-  if (kind === 'paint' && !(Number.isInteger(args['layer']) && (args['layer'] as number) >= 0 && (args['layer'] as number) <= TERRAIN_LAYER_MAX)) return bad('layer', `0-${TERRAIN_LAYER_MAX}`, 'layer is the material layer painted');
+  if (kind === 'paint' && !(Number.isInteger(args['layer']) && (args['layer'] as number) >= 0 && (args['layer'] as number) <= MATERIAL_LAYER_MAX)) return bad('layer', `0-${MATERIAL_LAYER_MAX}`, 'layer is the material layer painted');
   if (args['erase'] !== undefined && typeof args['erase'] !== 'boolean') return bad('erase', 'true or false', 'erase is true or false');
   if (kind === 'import') {
     if (typeof args['stageId'] !== 'string') return bad('stageId', 'the stage of an uploaded heightmap', 'import reads an uploaded file: stageId names its stage');

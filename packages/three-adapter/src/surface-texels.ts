@@ -14,9 +14,8 @@
  */
 import type { TerrainField } from '@thirdlight/project-model';
 
-import { SURFACE_CHART_BORDER, SURFACE_CHART_METRES, areaTexels, surfelLevelFor, type AtlasBlock, type SurfaceChart, type TilePacking } from './surface-cache-atlas';
+import { FACE_PLANE_AXES, SURFACE_CHART_BORDER, SURFACE_CHART_METRES, areaTexels, surfelLevelFor, type AtlasBlock, type SurfaceChart, type TilePacking } from './surface-cache-atlas';
 import { RESOLVE_PAGE, RESOLVE_RING } from './surface-resolve';
-import { FACE_PLANE_AXES } from './surface-cache-blocks';
 import type { ArchTile, BlockTile, ModelTile } from './surface-cache-scene';
 import { TERRAIN_RING_TEXELS, type RingPatch } from './surface-cache-terrain';
 import { invertAffine } from './tracer-words';

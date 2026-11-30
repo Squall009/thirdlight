@@ -7,7 +7,7 @@
  * Pure data.
  */
 import { lightLayerMask, list, map as mapOf, obj as objOf, ref, seeThroughField, str } from './descriptor-builders';
-import { CUTAWAY_FADE_RANGE, CUTAWAY_FADE_SECONDS } from './block-cutaway';
+import { CUTAWAY_FADE_RANGE, CUTAWAY_FADE_SECONDS } from './cutaway-layer';
 import { WALK_METRES_RANGE } from './block-walk-settings';
 import { streamingField } from './world-streaming-descriptor';
 import { decalLayersField } from './decal-descriptor';

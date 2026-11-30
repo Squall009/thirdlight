@@ -45,8 +45,8 @@ export { MATERIAL_LAYER_NAME_MAX, MATERIAL_SLOT_ALL, MAX_FOG_VOLUMES, MAX_MATERI
 export { AREA_LIGHT_DEFAULTS, AREA_LIGHT_SHAPES, AREA_LIGHT_SIZE_MAX } from './area-lights';
 // Kits: the standard piece slots and where their pieces stand (the kit editor lists them), a kit's bounds and slot
 // names, the worst of a piece's checks; the block layer's default cell (what a piece is sized against).
-export { KIT_LIMITS, KIT_SLOT_RE, KIT_STANDARD_SLOTS, kitCheckTally, kitSlotLabel, kitSlotPlacement } from './kits';
-export { VOXEL_KIT_FORMAT, VOXEL_KIT_LIMITS } from './voxel-kit';
+export { KIT_SLOT_RE, KIT_STANDARD_SLOTS, kitCheckTally, kitSlotLabel, kitSlotPlacement } from './kits';
+export { KIT_LIMITS, VOXEL_KIT_FORMAT, VOXEL_KIT_LIMITS } from './voxel-kit';
 export { DRESSING_CLASSES, DRESSING_FORMAT, DRESSING_LIMITS } from './dressing';
 // The material model's ranges and the engine's physical profiles.
 export { ENGINE_MATERIAL_PROFILES, PHYSICAL_DEFAULTS, PHYSICAL_LIMITS } from './material-profiles';

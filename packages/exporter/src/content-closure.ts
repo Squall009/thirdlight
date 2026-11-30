@@ -39,7 +39,8 @@ import type { BlobFile, WorkspaceService } from '@thirdlight/workspace';
 import { closureDecalPages, hasDecalMaterials, withDecalPages, type ClosureDecalPageArrays } from './closure-decal-pages';
 import { shippedDressingsBlock, shippedMaterials } from './closure-materials';
 import { closureSlotArrays, readWhole, voxelTexturesBlock, withVoxelArrays, type ClosureSlotArrays, type ClosureTextureSlots } from './closure-texture-slots';
-import { blockDataPacker, type GzipPort } from './block-chunk-data';
+import { blockDataPacker } from './block-chunk-data';
+import type { GzipPort } from './export-types';
 import { overviewsIn, terrainOverviewPacker } from './terrain-overview-data';
 import { architectureMeshPacker } from './architecture-meshes';
 

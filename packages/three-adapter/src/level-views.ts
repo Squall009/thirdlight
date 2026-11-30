@@ -15,7 +15,7 @@ import { blockLookEntities } from '@thirdlight/project-model';
 import { trimWallRowSteps } from './block-cell-uv';
 import { createCutawayFollower, type CutawayFollower } from './block-cutaway-follow';
 import { BlockLayerView, blockLookFromObject, type BlockModelLook } from './block-layers';
-import { createBrowserMeshWorker } from './block-mesh-pool';
+import { createBrowserMeshWorker } from './worker-port';
 import type { LightmapSet } from './lightmaps';
 import type { MaterialLibrary } from './material-library';
 import type { ScatterSink } from './stored-scatter';

@@ -144,6 +144,19 @@ export class GraphBuilder {
   }
 }
 
+/**
+ * World texture coordinates repeat every this many metres: a surface read
+ * from world positions takes them less the whole periods below them, so they
+ * stay small far from the origin (float32 UVs tens of kilometres out step by
+ * millimetres, several texels of a fine texture). Places in different
+ * periods meet at a whole period, which is a whole number of repeats of any
+ * texture whose repeat divides it: 720 m = 2⁴ · 3² · 5, so 1, 2, 3, 4, 5, 6,
+ * 8, 9, 10, 12, 16 m … and any of those over a whole number (0.5, 0.25, 1.5,
+ * 2.5 m …). Other repeats (7 m, 0.7 m) show a seam where the period changes,
+ * every 720 m. Heights are not wrapped.
+ */
+export const WORLD_UV_PERIOD_METRES = 720;
+
 /** The UV sources a layer reads by (the values of its `layerProjection` component). */
 export const UV_SOURCES = { top: 0, world: 1, biplanar: 2, geometry: 3 } as const;
 

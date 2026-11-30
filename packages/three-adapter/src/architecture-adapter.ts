@@ -12,7 +12,7 @@ import { architectureLayerFurnishing, architecturePaintOf, architectureRoomRegio
 
 import { ArchitectureView, type ArchitectureChunkStore, type ArchitectureViewDeps } from './architecture-view';
 import type { BlockLayerView } from './block-layers';
-import { createBrowserMeshWorker } from './block-mesh-pool';
+import { createBrowserMeshWorker } from './worker-port';
 import { RoomCulling } from './room-culling';
 import type { MaterialLibrary } from './material-library';
 import type { RenderGraph } from './render-graph';

@@ -52,7 +52,7 @@ import { ClusterShadows } from './cluster-pack';
 import type { N } from './effects-tsl';
 import { LIGHT_LAYERS_ALL } from '@thirdlight/project-model';
 
-import { shadowSeesCutaways } from './block-cutaway-view';
+import { shadowSeesCutaways } from './cutaway-layer';
 import { objectLightLayers } from './light-layers';
 import { FaceRedraws, ShadowAtlasPlan, shadowRank, type AtlasRequest, type AtlasTile, type ShadowAtlasDiagnostics } from './shadow-atlas';
 import { AREA_BACK_FACE, CUBE_FACES, cubeDepthTerms, placeCubeFace } from './shadow-cube';

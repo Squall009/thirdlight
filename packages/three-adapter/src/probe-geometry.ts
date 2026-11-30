@@ -14,7 +14,8 @@
 import { DISTANCE_BRICK_CELLS, DISTANCE_BRICK_INSIDE, DISTANCE_BRICK_OUTSIDE, DISTANCE_BRICK_SIDE, distanceOfSample, type BlockCell, type DistanceBrickSet, type TerrainField } from '@thirdlight/project-model';
 
 import { brickSide, latticeKey, runSteps, type ProbeMarks, type ProbeSolid, type Steps } from './probe-bricks';
-import { FACE_PLANE_AXES, type BlockChunkCharts, type SurfaceBlockGrid } from './surface-cache-blocks';
+import { FACE_PLANE_AXES } from './surface-cache-atlas';
+import type { BlockChunkCharts, SurfaceBlockGrid } from './surface-cache-blocks';
 import { terrainRingHalf } from './surface-cache-terrain';
 import type { TraceArchitecture, TraceBox } from './tracer-objects';
 import type { Affine } from './tracer-words';

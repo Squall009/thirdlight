@@ -17,7 +17,7 @@
  * Pure data: the settings, their defaults and limits, and the fixed number
  * of subjects one view draws.
  */
-import { CUTAWAY_FADE_RANGE, CUTAWAY_FADE_SECONDS } from './block-cutaway';
+import { CUTAWAY_FADE_RANGE, CUTAWAY_FADE_SECONDS } from './cutaway-layer';
 import type { GameplaySettings } from './types-v2';
 
 /**

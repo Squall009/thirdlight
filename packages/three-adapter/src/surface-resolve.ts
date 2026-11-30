@@ -48,8 +48,7 @@
 import { grownCapacity } from '@thirdlight/shared';
 import { DISTANCE_BRICK_CELLS, surfelFacing, type DistanceBrickSet, type SurfelSet } from '@thirdlight/project-model';
 
-import { SURFACE_CHART_BORDER, SURFACE_CHART_METRES, areaTexels, surfelLevelFor, type AtlasBlock, type SurfaceChart, type TilePacking } from './surface-cache-atlas';
-import { FACE_PLANE_AXES } from './surface-cache-blocks';
+import { FACE_PLANE_AXES, SURFACE_CHART_BORDER, SURFACE_CHART_METRES, areaTexels, surfelLevelFor, type AtlasBlock, type SurfaceChart, type TilePacking } from './surface-cache-atlas';
 import type { SurfaceCache, SurfaceTexel } from './surface-cache';
 import type { SurfaceScene } from './surface-cache-scene';
 import { HIT_WORDS, TRACE_ARCH, TRACE_BLOCKS, TRACE_BRICKS, TRACE_TERRAIN } from './tracer-scene';

@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { decodeArchitectureChunks, encodeArchitectureChunks } from '../packages/project-model/src/arch-blob';
-import { detSinCos } from '../packages/project-model/src/arch-math';
+import { detSinCos } from '../packages/project-model/src/decal-math';
 import {
   architectureChunkKeys,
   architectureChunks,

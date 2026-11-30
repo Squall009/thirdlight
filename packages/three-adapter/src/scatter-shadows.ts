@@ -17,7 +17,7 @@ import * as TSLTyped from 'three/tsl';
 
 import { INSTANCE_FLOATS } from '@thirdlight/project-model';
 
-import { CUTAWAY_LAYER } from './block-cutaway-view';
+import { CUTAWAY_LAYER } from './cutaway-layer';
 import type { N } from './effects-tsl';
 import type { ModelInstance } from './visual';
 

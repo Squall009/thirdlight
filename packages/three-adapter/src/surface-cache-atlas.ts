@@ -13,6 +13,9 @@
  */
 import { SURFACE_BAKE_LEVELS } from '@thirdlight/project-model';
 
+/** The plane axes (u, v) of a face on each axis: the tracer's (`fu`, `fv` of a hit). */
+export const FACE_PLANE_AXES: readonly (readonly [number, number])[] = [[2, 1], [0, 2], [0, 1]];
+
 /** Metres per texel at level 0 (each level doubles it). */
 export const SURFACE_TEXEL_METRES = 0.1;
 /** Bytes per texel: rgba16float, the format the cache's passes read and write (read-write storage on WebGPU). */

@@ -29,7 +29,7 @@ import { type ScatterCopyChange } from '@thirdlight/runtime';
 import { frameSliceMs } from '@thirdlight/shared';
 import { SCATTER_BLOB_DISTANCE, SCATTER_CHUNK_METERS_DEFAULT, INSTANCE_FLOATS, decodeChunkScatter, instanceDensityOf, resolveStreamingRings, scatterCellBytes, scatterCellOfBlob, squareDistance, storedScatterRules, type BlockChunk, type BlockLayerComponent, type BlockType, type ScatterCell, type ScatterRule, type StreamingRings, type StreamRing, type TerrainComponent } from '@thirdlight/project-model';
 
-import type { MeshWorkerPort } from './block-mesh-pool';
+import type { MeshWorkerPort } from './worker-port';
 import { COVER_FADE_START } from './cover-placement';
 import { buildGpuCopySet, type GpuCopySetHandle, type GpuCopySetOptions } from './copies-gpu';
 import type { CopyChunking } from './copies-prepare';
@@ -85,7 +85,7 @@ export type ScatterSink = Pick<StoredScatter, 'setBlockLayer' | 'replaceBlockChu
   /** The block types (ground cover reads a block layer's tops by them). */
   setTypes?(types: readonly BlockType[]): void;
   /** The splines whose scatter bands terrain ground cover keeps clear of (the stored copies are baked clear of them). */
-  setSplines?(splines: readonly import('./cover-worker').CoverSpline[]): void;
+  setSplines?(splines: readonly import('./cover-worker-level').CoverSpline[]): void;
 };
 
 /** What the view holds (diagnostics). */

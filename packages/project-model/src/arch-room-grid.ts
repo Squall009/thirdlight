@@ -19,7 +19,7 @@
  *
  * Pure.
  */
-import { hashText64 } from './arch-math';
+import { hashText64 } from '@thirdlight/shared';
 import { openingAlong, openingSpan } from './arch-opening';
 import { type PathSamples, samplePath } from './arch-path';
 import { pointInPolygon } from './arch-mesh';

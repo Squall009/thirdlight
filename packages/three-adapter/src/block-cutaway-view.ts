@@ -12,7 +12,7 @@
  * outline (an eighth of a cell thick) go with it.
  *
  * Drawing only, and the shadow stays: a cut mesh leaves the view's camera
- * layer for {@link CUTAWAY_LAYER}, which the shadow cameras see (they are
+ * layer for the cut-away layer (`cutaway-layer.ts`), which the shadow cameras see (they are
  * given it where they are made). So the roof over the player still shades
  * the room, as the probes baked with it say, and the cached static shadow map
  * is never drawn again for a cut: the mesh, its material and its place stay.
@@ -30,27 +30,18 @@ import * as THREE from 'three/webgpu';
 import { CUTAWAY_FADE_SECONDS, cutawayCuts, cutawayZones, type BlockLayerComponent, type CutawayZone } from '@thirdlight/project-model';
 
 import { ditherKeep, fadeCopy, fadeVariant, FadeVariants, objectFade } from './dither-fade';
-import { HIDDEN_BY_CUTAWAY, hideFromView, OFF_VIEW_LAYER } from './view-hidden';
-
-/** The three.js layer a cut mesh is moved to: the shadow cameras see it, the view's camera does not. */
-export const CUTAWAY_LAYER = OFF_VIEW_LAYER;
+import { CUTAWAY_MESH_KEY } from './cutaway-layer';
+import { HIDDEN_BY_CUTAWAY, hideFromView } from './view-hidden';
 
 /** Cells a zone's columns reach past its sides when sorting triangles (edge pieces on its outline are 1/8 cell thick). */
 export const CUTAWAY_EDGE_MARGIN = 0.2;
 /** Cells a triangle's centre is moved against its normal before it is sorted (into the cell the face bounds). */
 const NUDGE = 0.25;
 
-/** `mesh.userData[CUTAWAY_MESH_KEY]`: a mesh a cut-away hides or fades, which therefore draws alone (a merged cell could not hide it). */
-export const CUTAWAY_MESH_KEY = '__tlCutawayMesh';
 /** `copy.userData[FADE_KEY]`: how far a fading copy has faded (0 drawn whole … 1 gone). */
 const FADE_KEY = '__tlCutawayFade';
 /** Marks a fading copy (picking, counts and bakes pass over it). */
 export const CUTAWAY_COPY_KEY = '__tlCutawayCopy';
-
-/** Let a shadow camera see what is drawn off the view ({@link OFF_VIEW_LAYER}): what is cut from the view, and shadow-only casters (a voxel relief chunk's plain surfaces), still cast. */
-export function shadowSeesCutaways(camera: THREE.Camera): void {
-  camera.layers.enable(CUTAWAY_LAYER);
-}
 
 const NO_OFFSET: readonly number[] = [0, 0, 0];
 

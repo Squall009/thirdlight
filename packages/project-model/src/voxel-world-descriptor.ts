@@ -9,7 +9,7 @@ import { COLLISION_RING_HYSTERESIS_CELLS, FAR_BAKE_LEVELS_M, SECTION_EDGES, VOXE
 import { enm, ID, int, list, map, num, obj, str } from './descriptor-builders';
 import type { ComponentDescriptor } from './descriptor-types';
 import { decalLayersField } from './decal-descriptor';
-import { STREAMING_RADIUS_LIMITS } from './world-streaming';
+import { STREAMING_RADIUS_LIMITS } from './streaming-limits';
 import { VOXEL_RING_SCALE_MAX, VOXEL_RING_SCALE_MIN } from './quality-levels';
 import { VOXEL_MATERIAL_LIMITS } from './voxel-materials';
 import { VOXEL_FINE_BUILDS, VOXEL_WORLD_DEFAULTS } from './voxel-world';

@@ -6,7 +6,8 @@
  */
 import { num, obj } from './descriptor-builders';
 import type { ObjectFieldDescriptor } from './descriptor-types';
-import { STREAMING_HYSTERESIS_LIMITS, STREAMING_RADIUS_LIMITS } from './world-streaming';
+import { STREAMING_RADIUS_LIMITS } from './streaming-limits';
+import { STREAMING_HYSTERESIS_LIMITS } from './world-streaming';
 
 const ring = (key: string, label: string, tooltip: string, required?: number): ReturnType<typeof num> => num(key, label, tooltip, { min: STREAMING_RADIUS_LIMITS.min, max: STREAMING_RADIUS_LIMITS.max, step: 1, unit: 'm', ...(required !== undefined ? { required: true, default: required } : {}) });
 

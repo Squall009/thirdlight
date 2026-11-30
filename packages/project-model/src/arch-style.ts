@@ -33,8 +33,9 @@
  * the page, the generator workers, the simulation and an export make the
  * same elements.
  */
-import { detSinCos } from './arch-math';
-import { hashString, hashText64 } from './arch-math';
+import { hashText64 } from '@thirdlight/shared';
+import { hashString } from './arch-math';
+import { detSinCos } from './decal-math';
 import { pathDistanceNear, pathPointAt, samplePath } from './arch-path';
 import { ARCHITECTURE_LIMITS, type ArchitectureComponent, type ArchitectureElement, type ArchitectureFill, type ArchitectureOpening, type ArchitectureOutline, type ArchitecturePath, type ArchitectureProfile, type ArchitectureSweep } from './architecture';
 import { ARCHITECTURE_PRESET_GRAPH_KIND, ARCHITECTURE_PRESET_KIND, ARCHITECTURE_STYLE_GRAPH_KIND, ARCHITECTURE_STYLE_KIND, graphFieldOf, graphNum, graphStr } from './arch-style-kinds';

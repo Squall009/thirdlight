@@ -4,7 +4,8 @@ import { MeshStandardNodeMaterial } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 import { bakeScatterCell, flatTerrainTile, regionExcluder, scatterRuleSeed, SplineScatterBands, terrainScatterSurface, terrainSplineInputs, TerrainField, ruleRangeAt, type BlockLayerComponent, type ScatterRule, type SplineComponent, type TerrainComponent, type TerrainTile } from '@thirdlight/project-model';
 
-import { COVER_DRAW_KEY, CoverGpu, coverDrawPlacement, installCoverPlacement } from './cover-gpu';
+import { COVER_DRAW_KEY, CoverGpu, installCoverPlacement } from './cover-gpu';
+import { coverDrawPlacement } from './cover-gpu-texels';
 import { coverCandidate, coverMaskSide, coverRandom, coverShare, listCoverPatches, planCover, type CoverPatch, type CoverRuleConsts, type CoverTexels, type CoverTileRef } from './cover-placement';
 import { CoverGenerator } from './cover-worker';
 import { metresPerStep, packHeightNormalAlone, packLayers, TERRAIN_TEXEL_BYTES } from './terrain-texels';

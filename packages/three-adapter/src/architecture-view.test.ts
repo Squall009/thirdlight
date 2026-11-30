@@ -12,7 +12,7 @@ import { architectureChunkInput, architectureChunkKeys, architectureStylesOf, en
 import { answerArchitectureJob, runArchitectureWorker, type ArchitectureJobReply } from './architecture-worker';
 import { ARCHITECTURE_CHUNK_MARK, ArchitectureView, type ArchitectureViewDeps } from './architecture-view';
 import { TRIM_DATA_ATTRIBUTE } from './material-graph';
-import type { MeshWorkerPort } from './block-mesh-pool';
+import type { MeshWorkerPort } from './worker-port';
 import { LayeredPointLight, lightsObject, ROOM_KEY } from './light-layers';
 import { RoomCulling, ROOM_AT_KEY } from './room-culling';
 import type { ModelInstance } from './visual';

@@ -34,7 +34,7 @@ import { queryFieldUnexpected, fieldValueType, pointerSegment } from './errors';
 import { contentCtx } from './service-content';
 import type { Core, ProjectSession } from './session';
 import { terrainTileOfBlob } from './terrain-edits';
-import { TERRAIN_QUERY_POINTS_MAX } from './terrain-query';
+import { QUERY_POINTS_MAX } from './voxel-world-query';
 import type { QueryResult } from './types';
 
 function failure(projectId: string, error: CommandError): QueryResult {
@@ -49,8 +49,8 @@ export function serveQuerySurface(core: Core, s: ProjectSession, projectId: stri
   const sceneId = a['sceneId'];
   if (sceneId !== undefined && (typeof sceneId !== 'string' || !state.scenes.has(sceneId))) return failure(projectId, fieldValueType('/args/sceneId', sceneId, 'a scene id of the project', 'no such scene'));
   const points = a['points'];
-  if (!Array.isArray(points) || points.length === 0 || points.length > TERRAIN_QUERY_POINTS_MAX || !points.every((p) => Array.isArray(p) && (p.length === 2 || p.length === 3) && p.every((v) => typeof v === 'number' && Number.isFinite(v)))) {
-    return failure(projectId, fieldValueType('/args/points', points, `1 to ${TERRAIN_QUERY_POINTS_MAX} world points [x, z] or [x, y, z]`, 'points is a list of [x, z] (the top surface) or [x, y, z] (the ground at or below)'));
+  if (!Array.isArray(points) || points.length === 0 || points.length > QUERY_POINTS_MAX || !points.every((p) => Array.isArray(p) && (p.length === 2 || p.length === 3) && p.every((v) => typeof v === 'number' && Number.isFinite(v)))) {
+    return failure(projectId, fieldValueType('/args/points', points, `1 to ${QUERY_POINTS_MAX} world points [x, z] or [x, y, z]`, 'points is a list of [x, z] (the top surface) or [x, y, z] (the ground at or below)'));
   }
   const pts = (points as number[][]).map((p) => (p.length === 2 ? { x: p[0]!, y: Infinity, z: p[1]! } : { x: p[0]!, y: p[1]!, z: p[2]! }));
   const scenes = sceneId !== undefined ? [state.scenes.get(sceneId as string)!] : [...state.scenes.values()];

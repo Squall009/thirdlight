@@ -17,7 +17,7 @@
 import { terrainOverviewOf, terrainTileOf } from '@thirdlight/runtime';
 import { terrainTileBytes, type TerrainComponent, type TerrainOverviewTile, type TerrainTile } from '@thirdlight/project-model';
 
-import type { MeshWorkerPort } from './block-mesh-pool';
+import type { MeshWorkerPort } from './worker-port';
 import { packTerrainTile, type TerrainPackReply, type TerrainPackRequest, type TerrainPackShape, type TerrainTexels } from './terrain-pack-worker';
 import { metresPerStep } from './terrain-texels';
 

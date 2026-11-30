@@ -669,7 +669,7 @@ export {
   type EffectSystem,
 } from './effects';
 // Kits (content.kits): a trim sheet, presets, block types and piece slots as one editor-side item.
-export { canonicalKit, canonicalKits, kitCheckTally, kitProblems, kitSlotLabel, kitSlotPlacement, validateKit, validateKits, KIT_LIMITS, KIT_SLOT_RE, KIT_STANDARD_SLOTS, type KitDef, type KitPiece, type KitProblemContent, type KitProblemRow, type KitSlotPlacement, type KitStandardSlot } from './kits';
+export { canonicalKit, canonicalKits, kitCheckTally, kitProblems, kitSlotLabel, kitSlotPlacement, validateKit, validateKits, KIT_SLOT_RE, KIT_STANDARD_SLOTS, type KitDef, type KitPiece, type KitProblemContent, type KitProblemRow, type KitSlotPlacement, type KitStandardSlot } from './kits';
 // Dressings (content.dressings): what grows on the voxel materials that name them (voxel.dressing), as ordered species entries.
 export { canonicalDressing, canonicalDressings, DRESSING_CLASSES, DRESSING_FORMAT, DRESSING_LIMITS, dressingModels, dressingSpeciesRule, namedDressings, validateDressing, validateDressings, type DressingClass, type DressingConditions, type DressingDef, type DressingNoise, type DressingSpecies } from './dressing';
 // The voxel source of the rule scatter core: a chunk's cover points from its cells and its materials' dressings.
@@ -677,14 +677,14 @@ export { bakedSpeciesRule, VOXEL_COVER_JOB, VOXEL_COVER_REACH_M, voxelCoverJobHa
 // The large-plant set: the dressings' large species placed by their rules on a voxel world's ground, tile by tile, with overrides.
 export { canonicalPlantOverrides, changedLargeMaterials, changedPlantTiles, decodePlantOverrides, decodePlantTile, effectivePlants, encodePlantOverrides, encodePlantTile, largePlantsOfTile, largePlantTable, NO_PLANT_OVERRIDES, parsePlantKey, PLANT_TILE_M, plantKey, plantPoseError, plantReachM, plantsByTile, plantTileKey, plantTileOf, plantTilesOfRect, PLANTS_FORMAT, shippedPlantOf, tableHasPlants, type AddedPlant, type LargePlant, type PlacedPlant, type PlantOverrides, type PlantPose, type PlantTileList } from './large-plants';
 // Voxel kits (content.voxelKits): a material type's detail pieces as slots (one a case), shipped whole.
-export { canonicalVoxelKit, canonicalVoxelKits, validateVoxelKit, validateVoxelKits, voxelKitImages, voxelKitMeshes, VOXEL_KIT_FORMAT, VOXEL_KIT_LIMITS, type VoxelKit, type VoxelKitDamage, type VoxelKitImage, type VoxelKitJson, type VoxelKitMesh, type VoxelKitSlot, type VoxelKitSlotMesh } from './voxel-kit';
+export { canonicalVoxelKit, canonicalVoxelKits, validateVoxelKit, validateVoxelKits, voxelKitImages, voxelKitMeshes, KIT_LIMITS, VOXEL_KIT_FORMAT, VOXEL_KIT_LIMITS, type VoxelKit, type VoxelKitDamage, type VoxelKitImage, type VoxelKitJson, type VoxelKitMesh, type VoxelKitSlot, type VoxelKitSlotMesh } from './voxel-kit';
 export { GAME_DATA_DEPTH_MAX, isGameData, validateGameData, type GameDataJson } from './game-data';
 export { canonicalMaterialPhysical, canonicalMaterialProfile, canonicalMaterialProfiles, ENGINE_MATERIAL_PROFILES, materialProfilesOf, mergeGameData, PHYSICAL_DEFAULTS, PHYSICAL_LIMITS, resolveMaterialPhysical, validateMaterialPhysical, validateMaterialProfile, validateMaterialProfiles, withProfileGameData, withResolvedPhysics, type MaterialGameData, type MaterialPhysical, type MaterialProfile, type PhysicalValues, type ResolvedPhysical } from './material-profiles';
 export { boundVoxelKits, canonicalMaterialVoxel, freeVoxelId, newMaterialId, resolvedVoxelParts, isVoxelBlendMetres, isVoxelMaterial, MATERIAL_BADGES, materialBadges, MATERIAL_FAMILIES, materialFamilyOf, voxelMaterialInfos, type MaterialBadge, type VoxelMaterialInfo, mergeMaterialVoxel, namedVoxelIds, validateMaterialVoxel, validateVoxelMaterialRules, VOXEL_MATERIAL_LIMITS, VOXEL_MATERIAL_USES, VOXEL_SURFACES, VOXEL_TEXTURE_MAPS, voxelGasLook, voxelSurfaceSet, voxelTextureRefs, voxelTileMetresDefault, voxelUseTakesKit, voxelDressingIds, type VoxelGasLook, type BindableKit, type BindableMaterial, type MaterialFamily, type MaterialVoxel, type VoxelMaterialUse, type VoxelSurface, type VoxelTextureMap, type VoxelTextureSet } from './voxel-materials';
 export { hasVoxelSurfaceTextures, VOXEL_AUTHORED_TEXEL_DENSITY, VOXEL_NO_LAYER, VOXEL_ORM_ABSENT, voxelArrayTopLevel, voxelSurfaceTextures, type VoxelSurfaceTextures, type VoxelTexturedMaterial } from './voxel-surface-textures';
-export { VOXEL_KIT_ENVELOPE, voxelKitCheck, voxelKitCheckState, worldVoxelKitCheck, voxelKitMeshFacts, voxelKitMeshKey, type VoxelKitAssets, type VoxelKitCheckReport, type VoxelKitCheckRow, type VoxelKitMeshFacts, type VoxelKitPieceReport } from './voxel-kit-check';
+export { VOXEL_KIT_ENVELOPE, voxelKitCheck, voxelKitCheckState, worldVoxelKitCheck, voxelKitMeshFacts, voxelKitMeshKey, type VoxelKitAssets, type KitCheckState, type VoxelKitCheckReport, type VoxelKitCheckRow, type VoxelKitMeshFacts, type VoxelKitPieceReport } from './voxel-kit-check';
 export { DRAFT_TRIM_LAYOUT, kitTrimLayout, TRIM_LAYOUTS, trimRegionAt, type TrimLayout, type TrimRegion, type VoxelKitSheetLayout } from './voxel-trim-layout';
-export { kitPieceChecks, pieceFacts, trimSpecChecks, TRIM_SPEC, type KitCheck, type KitCheckFix, type KitCheckReport, type KitCheckState, type KitPieceReport, type KitSheetReport, type PieceCheckContext, type PieceFacts, type SheetCheckReport, type SheetImage, type SheetRowView } from './kit-checks';
+export { kitPieceChecks, pieceFacts, trimSpecChecks, TRIM_SPEC, type KitCheck, type KitCheckFix, type KitCheckReport, type KitPieceReport, type KitSheetReport, type PieceCheckContext, type PieceFacts, type SheetCheckReport, type SheetImage, type SheetRowView } from './kit-checks';
 // The camera framework's data (virtual cameras and camera paths).
 export {
   CAMERA_BLENDS,
@@ -982,7 +982,7 @@ export { graphDeclaration, heightAlphaParams, materialDeclaration, materialReads
 // Per-layer texture slots of graph materials (Play and the export assemble arrays from them).
 export { fillLayerId, parseFillLayer, textureSlotFill } from './texture-slots';
 export { hasTextureSlots, heightAlphaTextures, heightSlotKeys, isTextureSlots, layeredForDraw, materialSlotTextureRefs, materialTextureSlotSets, parseTextureSlotSetKey, textureSlotLayers, textureSlotMode, textureSlotSetKey, textureSlotsError, TRIM_GROUP_KEY, withAssembledSlots, type TextureSlotSet } from './texture-slots';
-export { BIPLANAR_DISTANCE, LAYER_NOT_READ, LAYER_READS, LAYER_SETTINGS, LAYERED_TEXTURES, layeredMaterial, layerSheetMismatches, layerSheetRows, TEMPLATE_LAYERS, trimSurfaceMaterial, UV_SOURCES, withLayerSheetRows } from './layered-surface';
+export { BIPLANAR_DISTANCE, LAYER_NOT_READ, LAYER_READS, LAYER_SETTINGS, LAYERED_TEXTURES, layeredMaterial, layerSheetMismatches, layerSheetRows, TEMPLATE_LAYERS, trimSurfaceMaterial, UV_SOURCES, withLayerSheetRows, WORLD_UV_PERIOD_METRES } from './layered-surface';
 
 // Environment presets (named looks scripts switch or blend to).
 export {

@@ -28,6 +28,7 @@ import { cutWallPolygon, type CutVertex } from './block-wall-cut';
 import { wallPaintSteps, type WallSteps } from './block-wall-paint';
 import { blockTopAt, cellCorners, cornerGradientAt, cornerHeightAt, diagonalSide, rotateXZ, subdividedGradientAt, subdividedHeightAt, topSubSquare, type CellCorners } from './block-surface';
 import { GEOMETRY_EPS } from './geometry-tolerance';
+import { WORLD_UV_PERIOD_METRES } from './layered-surface';
 
 /** Steps per metre of the grid mesh positions are welded on (0.1 mm): points closer than a step are one point. */
 export const MESH_WELD = 1e4;
@@ -283,20 +284,6 @@ function triangleProjection(p: Float32Array, n: Float32Array, a: number, b: numb
   if (nx === 0 && ny === 0 && nz === 0) return projectionOf(sx, sy, sz);
   return nx * sx + ny * sy + nz * sz < 0 ? projectionOf(-nx, -ny, -nz) : projectionOf(nx, ny, nz);
 }
-
-/**
- * World texture coordinates repeat every this many metres: each chunk takes
- * its UVs from the layer origin less the whole periods below its min corner
- * (x and z), so they stay small on a large layer (float32 UVs tens of
- * kilometres out step by millimetres, several texels of a fine texture).
- * Neighbouring chunks in different periods meet at a whole period, which is
- * a whole number of repeats of any texture whose repeat divides it: 720 m =
- * 2⁴ · 3² · 5, so 1, 2, 3, 4, 5, 6, 8, 9, 10, 12, 16 m … and any of those
- * over a whole number (0.5, 0.25, 1.5, 2.5 m …). Other repeats (7 m, 0.7 m)
- * show a seam where the period changes, every 720 m. Heights are not wrapped
- * (a chunk is a whole column).
- */
-export const WORLD_UV_PERIOD_METRES = 720;
 
 /** The whole periods a chunk's world UVs leave out along x or z: its min corner (layer-local metres) rounded down to a period. */
 export function worldUvWrap(chunkMin: number): number {

@@ -14,10 +14,7 @@
  */
 import { CHUNK_SIZE, type BlockCell } from '@thirdlight/project-model';
 
-import { SURFACE_CHART_METRES, type SurfaceChart } from './surface-cache-atlas';
-
-/** The plane axes (u, v) of a face on each axis: the tracer's (`fu`, `fv` of a block hit). */
-export const FACE_PLANE_AXES: readonly (readonly [number, number])[] = [[2, 1], [0, 2], [0, 1]];
+import { FACE_PLANE_AXES, SURFACE_CHART_METRES, type SurfaceChart } from './surface-cache-atlas';
 
 /** What a layer's addressing reads of its grid (a `BlockGridReader`). */
 export interface SurfaceBlockGrid {

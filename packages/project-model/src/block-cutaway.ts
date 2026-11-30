@@ -23,6 +23,7 @@
  */
 import type { ModelErrorV2 } from './errors';
 import { BLOCK_LIMITS, REGION_ID_RE, type BlockLayerComponent } from './block-layers';
+import { CUTAWAY_FADE_RANGE, CUTAWAY_FADE_SECONDS } from './cutaway-layer';
 
 export interface BlockCutawayRegion {
   /** The region whose cells are hidden. */
@@ -39,9 +40,6 @@ export interface BlockCutaway {
   fade?: number;
 }
 
-/** A zone's fade when the layer names none (seconds): quick enough to follow a walk through a door. */
-export const CUTAWAY_FADE_SECONDS = 0.25;
-export const CUTAWAY_FADE_RANGE = Object.freeze({ min: 0, max: 10 });
 
 /** The zone name of a height plane. */
 export const cutawayPlaneKey = (row: number): string => `#${row}`;

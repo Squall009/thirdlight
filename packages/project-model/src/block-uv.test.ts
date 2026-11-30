@@ -11,7 +11,8 @@ import { describe, expect, it } from 'vitest';
 
 import { BlockGrid } from './block-grid';
 import { blockVariantUv, canonicalBlockType, validateBlockType, type BlockType } from './block-layers';
-import { meshBlockChunk, projectionOf, shapeSource, WORLD_UV_PERIOD_METRES, type BlockLookResolver, type BlockMeshSource, type ChunkMeshPart } from './block-mesh';
+import { meshBlockChunk, projectionOf, shapeSource, type BlockLookResolver, type BlockMeshSource, type ChunkMeshPart } from './block-mesh';
+import { WORLD_UV_PERIOD_METRES } from './layered-surface';
 import type { ModelErrorV2 } from './errors';
 
 const TYPES: BlockType[] = [

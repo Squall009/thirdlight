@@ -7,7 +7,7 @@
 import type * as THREE from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
 
-import type { MeshWorkerPort } from './block-mesh-pool';
+import type { MeshWorkerPort } from './worker-port';
 import { ImpostorStore } from './impostor';
 import { CoverView } from './cover-view';
 import type { LodTuning } from './lod-switch';

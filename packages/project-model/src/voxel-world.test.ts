@@ -13,7 +13,7 @@ import { validateSceneV4 } from './scene-v3';
 import { DEFAULT_QUALITY_LEVELS, levelVoxels, type QualityLevelConfig } from './quality-levels';
 import { validateQualityLevels } from './materials';
 import { canonicalVoxelWorld, resolveVoxelWorld, validateVoxelWorldComponent, VOXEL_WORLD_DEFAULTS, voxelWorldBakeLevel, type VoxelWorldComponent } from './voxel-world';
-import { STREAMING_RADIUS_LIMITS } from './world-streaming';
+import { STREAMING_RADIUS_LIMITS } from './streaming-limits';
 import { FAR_FINE_HOLD_M_BY_TIER, FAR_GPU_BUDGET_BYTES_BY_TIER as G, RELIEF_RING_SCALES, VOXEL_REACH_SCALES, VOXEL_RING_SCALES, VOXEL_STREAM_BUDGET_BYTES } from '@thirdlight/voxel';
 
 const T = { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };

@@ -16,13 +16,9 @@
  */
 import { BlockGrid, blockKitView, type BlockChunk, type BlockGridReader, type BlockLayerComponent, type BlockLayerData, type BlockLayerKit, type BlockType } from '@thirdlight/project-model';
 
+import type { MeshEndpoint } from './worker-port';
 import { chunkModelKey, chunkResultBuffers, meshChunkForDrawing, StandInShapes, type ChunkLooks, type ChunkMeshResult, type ChunkModelGeometry, type ChunkModelRef } from './block-chunk-mesh';
 
-// The same worker script packs terrain tiles (a separate worker of it: see terrain-tile-store.ts).
-export { runTerrainPackWorker } from './terrain-pack-worker';
-export { runCoverWorker } from './cover-worker';
-export { runScatterWorker } from './scatter-worker';
-export { runArchitectureWorker } from './architecture-worker';
 
 /** Page → worker. */
 export type MeshWorkerRequest =
@@ -44,21 +40,6 @@ export type MeshWorkerRequest =
 
 /** Worker → page. */
 export type MeshWorkerReply = { t: 'meshed'; entityId: string; serial: number; cx: number; cz: number; gen: number; ms: number; result: ChunkMeshResult };
-
-/** Either end of the channel (a dedicated worker's global, or a worker on the page). */
-export interface MeshEndpoint {
-  post(message: unknown, transfer?: readonly ArrayBuffer[]): void;
-  listen(onMessage: (message: unknown) => void): void;
-}
-
-/** Inside a dedicated worker: its global scope as the endpoint. */
-export function meshWorkerGlobalEndpoint(): MeshEndpoint {
-  const self = globalThis as unknown as { postMessage(m: unknown, t?: unknown[]): void; addEventListener(type: string, l: (e: { data: unknown }) => void): void };
-  return {
-    post: (message, transfer) => self.postMessage(message, transfer === undefined ? undefined : [...transfer]),
-    listen: (onMessage) => self.addEventListener('message', (e) => onMessage(e.data)),
-  };
-}
 
 interface WorkerLayer {
   serial: number;

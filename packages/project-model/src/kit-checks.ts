@@ -23,10 +23,9 @@ export { kitCheckTally } from './kits';
 import { isModelHelperNode, MODEL_LOD_RE, modelNodeMatrix, modelPieceName, readModelGeometry, type ModelGeometryPrimitive } from './model-collision';
 import { readGlb } from '@thirdlight/shared';
 import { sanitizeRigNodeName } from './model-rig';
+import type { KitCheckState } from './voxel-kit-check';
 import { TRIM_PIECE_PLACE_TOLERANCE, TRIM_SHEET_DEFAULTS, TRIM_STARTER_ROWS, trimPaddingProblems, trimRowMetres, trimRowV, trimSheetProblems, trimSheetSafeMipLevel, type TrimRow, type TrimSheet } from './trim-sheet';
 
-/** ok: meets the spec; warn: draws, but not as the spec asks; err: draws wrong; info: not checked, and why. */
-export type KitCheckState = 'ok' | 'warn' | 'err' | 'info';
 
 /** A fix the editor can apply with one command. */
 export type KitCheckFix = { kind: 'map-material'; source: string; material: string };

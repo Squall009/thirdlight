@@ -28,7 +28,7 @@
  * view-space push does the rest when it is drawn.
  *
  * Deterministic: only + − × ÷ and `Math.sqrt` (fixed to the bit by IEEE 754)
- * and the generator's own trig (`arch-math.ts`), receivers and triangles in
+ * and the engine-independent trig of `decal-math.ts`, receivers and triangles in
  * the order given, the first of equal vertices kept. The same inputs give the
  * same bytes on the page, in a worker and on the backend, so the output can
  * be cached by a hash of its inputs and {@link DECAL_CLIP_VERSION}.
@@ -39,7 +39,7 @@
  *
  * Pure: no three.js, no I/O.
  */
-import { DEG, detSinCos } from './arch-math';
+import { DEG, detSinCos } from './decal-math';
 import { DECAL_FADE, decalEdgeFade, decalNormalFade } from './decals';
 
 /**

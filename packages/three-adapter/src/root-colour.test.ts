@@ -9,7 +9,8 @@ import * as TSL from 'three/tsl';
 import { describe, expect, it } from 'vitest';
 import { scatterRuleSeed, type ScatterRule } from '@thirdlight/project-model';
 
-import { COVER_DRAW_KEY, coverDrawPlacement, installCoverPlacement } from './cover-gpu';
+import { COVER_DRAW_KEY, installCoverPlacement } from './cover-gpu';
+import { coverDrawPlacement } from './cover-gpu-texels';
 import { planCover } from './cover-placement';
 import { rootBlendAt } from './foliage-nodes';
 import { createMaterialLibrary } from './material-library';

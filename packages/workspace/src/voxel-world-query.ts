@@ -68,13 +68,15 @@ import {
 } from '@thirdlight/voxel';
 import { farCacheStale } from './voxel-far-cache';
 import { plantTilesAnswer } from './voxel-plants';
-import { TERRAIN_QUERY_POINTS_MAX } from './terrain-query';
 import { refuse, type OpenWorld, type VoxelWorldError } from './voxel-world-answers';
 import { VOXEL_WORLD_MANIFEST, VOXEL_WORLDS_FOLDER } from './voxel-world-manifest';
 import { queued } from './voxel-world-open';
 import { gridBoxInWorld, gridCells, worldCells } from './voxel-water';
 import type { RegionWorld } from './voxel-world-files';
 import type { VoxelWorlds } from './voxel-worlds';
+
+/** The most points (or columns) one query asks about. */
+export const QUERY_POINTS_MAX = 1024;
 
 /** The query op (one of the commands' query ops). */
 export const VOXEL_QUERY_OP = 'queryVoxels';
@@ -367,8 +369,8 @@ export class VoxelQueries {
     if (a['points'] === undefined && a['heights'] === undefined && a['plants'] === undefined) return refuse('invalid_request', 'validation', 'with world, ask points, heights or plants', '/args');
     if (a['distances'] !== undefined && typeof a['distances'] !== 'boolean') return refuse('invalid_request', 'validation', 'distances is true or false', '/args/distances');
     const points = a['points'];
-    if (points !== undefined && (!Array.isArray(points) || points.length === 0 || points.length > TERRAIN_QUERY_POINTS_MAX || !points.every((p) => Array.isArray(p) && (p.length === 2 || p.length === 3) && p.every(finite)))) {
-      return refuse('invalid_request', 'validation', `points is 1 to ${TERRAIN_QUERY_POINTS_MAX} world points [x, y, z] (the cell there and the surface under it) or [x, z] (the top)`, '/args/points');
+    if (points !== undefined && (!Array.isArray(points) || points.length === 0 || points.length > QUERY_POINTS_MAX || !points.every((p) => Array.isArray(p) && (p.length === 2 || p.length === 3) && p.every(finite)))) {
+      return refuse('invalid_request', 'validation', `points is 1 to ${QUERY_POINTS_MAX} world points [x, y, z] (the cell there and the surface under it) or [x, z] (the top)`, '/args/points');
     }
     const heights = a['heights'] === undefined ? undefined : heightGrid(a['heights']);
     if (heights !== undefined && 'error' in heights) return refuse('invalid_request', 'validation', heights.error, '/args/heights');
@@ -477,12 +479,12 @@ export class VoxelQueries {
 /** A heights grid asked: its first column, step and size (at most the points read's cap), or why not. */
 function heightGrid(v: unknown): { min: [number, number]; step: number; nx: number; nz: number } | { error: string } {
   const h = v as { min?: unknown; max?: unknown; step?: unknown } | null;
-  const shape = `heights is {min: [x, z], max: [x, z], step (metres > 0)}, at most ${TERRAIN_QUERY_POINTS_MAX} columns`;
+  const shape = `heights is {min: [x, z], max: [x, z], step (metres > 0)}, at most ${QUERY_POINTS_MAX} columns`;
   if (typeof h !== 'object' || h === null || Object.keys(h).some((k) => !['min', 'max', 'step'].includes(k)) || !pair(h.min) || !pair(h.max) || !finite(h.step) || h.step <= 0) return { error: shape };
   if (h.max[0] < h.min[0] || h.max[1] < h.min[1]) return { error: `${shape}: max is not below min` };
   const nx = Math.floor((h.max[0] - h.min[0]) / h.step + 1e-9) + 1;
   const nz = Math.floor((h.max[1] - h.min[1]) / h.step + 1e-9) + 1;
-  if (nx * nz > TERRAIN_QUERY_POINTS_MAX) return { error: `${shape}: this one is ${nx} × ${nz} = ${nx * nz}` };
+  if (nx * nz > QUERY_POINTS_MAX) return { error: `${shape}: this one is ${nx} × ${nz} = ${nx * nz}` };
   return { min: [h.min[0], h.min[1]], step: h.step, nx, nz };
 }
 

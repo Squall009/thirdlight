@@ -8,17 +8,8 @@
  * A worker that cannot start or fails takes the pool down: the block view
  * then meshes on the page, as it does without a worker script.
  */
-import type { MeshEndpoint, MeshWorkerReply, MeshWorkerRequest } from './block-mesh-worker';
-
-/** A worker as the pool uses it. */
-export interface MeshWorkerPort extends MeshEndpoint {
-  /** Called once if the worker cannot load or run (its script missing, an exception). */
-  onError(handler: (message: string) => void): void;
-  terminate(): void;
-}
-
-/** Makes one mesh worker (null: none can be made here). */
-export type MeshWorkerFactory = () => MeshWorkerPort | null;
+import type { MeshWorkerReply, MeshWorkerRequest } from './block-mesh-worker';
+import type { MeshWorkerFactory, MeshWorkerPort } from './worker-port';
 
 /**
  * At most this many mesh workers: the simulation worker, the page and the GPU
@@ -28,36 +19,6 @@ export const MESH_WORKERS_MAX = 2;
 
 /** How many mesh workers to start on a machine with `cores` logical cores (the page and the simulation keep two). */
 export const meshWorkerCount = (cores: number | undefined): number => Math.max(1, Math.min(MESH_WORKERS_MAX, (cores ?? 2) - 2));
-
-interface WorkerLike {
-  postMessage(message: unknown, transfer?: unknown[]): void;
-  addEventListener(type: string, listener: (event: { data?: unknown; message?: string; preventDefault?: () => void }) => void): void;
-  terminate(): void;
-}
-
-/** A dedicated browser worker running the view's worker script at `url` (null: no workers on this page); `name` shows in the browser's tools. */
-export function createBrowserMeshWorker(url: string, name = 'thirdlight-block-mesher'): MeshWorkerPort | null {
-  const Ctor = (globalThis as { Worker?: new (url: string, options?: { name?: string }) => WorkerLike }).Worker;
-  if (typeof Ctor !== 'function') return null;
-  let w: WorkerLike;
-  try {
-    w = new Ctor(url, { name });
-  } catch {
-    return null;
-  }
-  return {
-    post: (message, transfer) => w.postMessage(message, transfer === undefined ? undefined : [...transfer]),
-    listen: (onMessage) => w.addEventListener('message', (e) => onMessage(e.data)),
-    onError: (handler) => {
-      w.addEventListener('error', (e) => {
-        e.preventDefault?.();
-        handler(typeof e.message === 'string' && e.message.length > 0 ? e.message : 'the mesh worker script could not be loaded');
-      });
-      w.addEventListener('messageerror', () => handler('a mesh worker message could not be read'));
-    },
-    terminate: () => w.terminate(),
-  };
-}
 
 export class MeshWorkerPool {
   private readonly workers: MeshWorkerPort[] = [];

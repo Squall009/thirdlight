@@ -35,7 +35,7 @@ import { blendLight, type EnvironmentBlendView, type EnvironmentLightValues, typ
 
 import { CachedShadowNode, snapToLightGrid, type CachedShadowCounts } from './cached-shadow';
 import { withContactShadows } from './post-contact-shadows';
-import { shadowSeesCutaways } from './block-cutaway-view';
+import { shadowSeesCutaways } from './cutaway-layer';
 import { decideShadows, deriveShadowCamera, directionalShadowSettings, planSceneLights, SHADOW_PROFILE, type AuthoredLight, type ShadowOutcome, type ShadowPlan, type ShadowReason, type ShadowRegion } from './lighting';
 import { selectSceneLights, type SceneLightEntry, type SceneLightKind, type SceneLightSelection } from './scene-lights';
 import { sceneShadowsOf, type StaticShadowRevision } from './shadow-casters';

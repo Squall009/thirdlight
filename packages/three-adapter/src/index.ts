@@ -374,7 +374,8 @@ export { createStageClusters, type StageClusters } from './cluster-stage';
 export { disposeObjectTree, disposeSharingGeometry, liveRenderers, releaseNodeAttributes, trackRenderer, type DisposeTreeOptions } from './dispose';
 // Block layers — merged chunk meshes (the Play/export adapter and the editor's Scene view share it).
 export { BlockLayerView, MESH_APPLY_BUDGET_MS, SYNC_MESH_BUDGET_MS, blockChunkKey, blockLookFromObject, type BlockChunkLightmapTarget, type BlockLayerViewDeps, type BlockLayerViewDiagnostics, type BlockModelLook } from './block-layers';
-export { MESH_WORKERS_MAX, createBrowserMeshWorker, meshWorkerCount, type MeshWorkerFactory, type MeshWorkerPort } from './block-mesh-pool';
+export { MESH_WORKERS_MAX, meshWorkerCount } from './block-mesh-pool';
+export { createBrowserMeshWorker, type MeshWorkerFactory, type MeshWorkerPort } from './worker-port';
 // The strip UVs block faces wear under a trim sheet (the kit preview's sample wall wears the same).
 export { trimStripUvs, trimWallRowSteps } from './block-cell-uv';
 // Probe lighting: the probe light every lit material samples, and the editor's probe debug view.
@@ -420,7 +421,7 @@ export { voxelWalkWgsl, walkStepsWgsl, WALK_GPU_MAX_STEPS, type VoxelWalkBinding
 export { FAR_PASS_URL_PARAM } from './voxel-far-visibility';
 export { FAR_FINE_CELL_M_BELOW, FarFineShade, FINE_TEXTURE_URL_PARAM, fineTextureFromUrl, type FarFineTexture } from './voxel-far-fine-shade';
 export { RELIEF_TEST_LAYERS, RELIEF_TEST_MAX_DEPTH_M, RELIEF_TEST_SIZE, reliefTestHeights, voxelTestRelief, type VoxelReliefLook } from './voxel-relief';
-export { shadowSeesCutaways } from './block-cutaway-view';
+export { shadowSeesCutaways } from './cutaway-layer';
 export { VOXEL_FAR_LOOK_ATTRIBUTE, VoxelFarView, type VoxelFarViewOptions } from './voxel-far-mesh';
 export { applyChunkDrawBatch, VoxelBatchStage, voxelBatchFrameMs } from './voxel-batch-stage';
 export { VOXEL_CASTER_KEY, VoxelChunkView, voxelStandInLook, voxelSurfaceGeometry, type VoxelBatchApplied, type VoxelChunkDraw, type VoxelChunkViewOptions, type VoxelSeamPiece } from './voxel-chunk-view';

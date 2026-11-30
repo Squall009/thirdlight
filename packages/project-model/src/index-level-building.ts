@@ -103,7 +103,6 @@ export {
 } from './block-grid';
 export {
   COLLISION_PIECE_LIMITS,
-  WORLD_UV_PERIOD_METRES,
   blockTopOptions,
   chunkOfCell,
   collisionLooks,
@@ -211,7 +210,8 @@ export {
 export { paintArchitectureColours } from './trim-paint';
 export { cutWallPolygon, type CutVertex } from './block-wall-cut';
 export { SEE_THROUGH_DEFAULTS, SEE_THROUGH_FIELDS, SEE_THROUGH_LIMITS, SEE_THROUGH_NUMBER_FIELDS, SEE_THROUGH_OCCLUDERS, SEE_THROUGH_SUBJECTS, SEE_THROUGH_SETTING_KEYS, seeThroughSettingsOf, seeThroughSettingsOfProject, type SeeThroughSettings } from './see-through';
-export { CUTAWAY_FADE_RANGE, CUTAWAY_FADE_SECONDS, canonicalBlockCutaway, cutawayCuts, cutawayPlaneKey, cutawaySeams, cutawayZoneKeys, cutawayZones, validateBlockCutaway, type BlockCutaway, type BlockCutawayRegion, type CutawayBox, type CutawayZone } from './block-cutaway';
+export { CUTAWAY_FADE_RANGE, CUTAWAY_FADE_SECONDS } from './cutaway-layer';
+export { canonicalBlockCutaway, cutawayCuts, cutawayPlaneKey, cutawaySeams, cutawayZoneKeys, cutawayZones, validateBlockCutaway, type BlockCutaway, type BlockCutawayRegion, type CutawayBox, type CutawayZone } from './block-cutaway';
 export { blockKitNames, canonicalBlockTypeKits, canonicalLayerKits, composeBlockTypeKits, kitKey, kitRegionsMissing, kitSwapCollides, kitZones, validateBlockTypeKits, validateLayerKits, type BlockKitSwap, type BlockLayerKit, type KitZone } from './block-kit';
 export { BlockKitView, blockKitView, swapBlockCell, swapBlockEdge } from './block-kit-view';
 export { BlockWalkGraph, WALK_QUERY_MAX_NODES, findWalkPath, footprintAnchors, walkReach, type WalkGraphOptions, type WalkPathResult, type WalkPlace, type WalkSearchOptions, type WalkSettings, type WalkStep } from './block-walk';
@@ -273,8 +273,8 @@ export { SPLINE_VOXEL_STEP, sceneVoxelSplines, splineVoxelDefinition, splineVoxe
 export { SPLINE_TABLE_STEP, SplineCurve, newSplineFrame, type SplineFrame, type SplineNearest } from './spline-curve';
 export { SPLINE_MADE_LAYOUT, SPLINE_MADE_MAGIC, SPLINE_MESH_PIECE_METRES, decodeSplineMade, encodeSplineMade, isSplineMadeBlob, makeSpline, splinePieceCopies, sweepSplineMesh, type SplineMade, type SplineMeshLevel, type SplineMeshPiece } from './spline-mesh';
 export { SplineScatterBands, TERRAIN_SPLINE_STEP, TerrainSplineLayer, rasterizeSpline, splineScatterReach, splineScatterRect, terrainSplineInputs, terrainSplineReach, terrainSplineRect, type SplineRaster, type TerrainSplineInput, type TerrainSplinePaint } from './terrain-splines';
+export { MATERIAL_LAYER_MAX } from './material-layers';
 export {
-  TERRAIN_LAYER_MAX,
   TERRAIN_PAINT_BYTES,
   TERRAIN_SAMPLE_LAYERS,
   TERRAIN_TILE_HEADER_BYTES,
@@ -306,13 +306,13 @@ export {
   wrapTerrainOverview,
   type TerrainOverviewTile,
 } from './terrain-overview';
+export { STREAMING_RADIUS_LIMITS } from './streaming-limits';
 // World streaming: rings around the camera within which terrain tiles and block chunks are loaded, a memory budget.
 export {
   STREAMING_BUDGET_DEFAULT_MB,
   STREAMING_BUDGET_MAX_MB,
   STREAMING_BUDGET_MIN_MB,
   STREAMING_HYSTERESIS_SHARE,
-  STREAMING_RADIUS_LIMITS,
   inStreamRing,
   nearestSquareDistance,
   resolveStreamingRings,
@@ -579,4 +579,4 @@ export { buildingFloorPlan, buildingFrontDoors, floorPlanOutlines, propElement, 
 export { furnishingLightEntity, furnishingLightId, furnishingLightsOf, withFurnishingLights, type LightSourceEntity } from './arch-lights';
 export { architectureOpeningEdges, architecturePaintOf, architectureRoomRegions, architectureWallEdges } from './arch-room-grid';
 export { buildRoomGraph, portalDistance, portalRect, RoomGraph, roomVisibility, ROOM_OUTSIDE, walkRooms, type GraphPortal, type GraphPortalKind, type GraphRoom, type RoomGraphObject, type RoomVisibility, type ViewProjection } from './arch-portals';
-export { chunkLightmapLayout, textDigest, type ChunkLightmapLayout } from './block-lightmap';
+export { chunkLightmapLayout, type ChunkLightmapLayout } from './block-lightmap';

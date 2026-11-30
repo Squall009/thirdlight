@@ -37,7 +37,7 @@ import { ARCHITECTURE_CHUNK_DEFAULT, INSTANCE_FLOATS, ARCHITECTURE_LOD_DISTANCE_
 
 import { TRIM_DATA_ATTRIBUTE } from './material-graph';
 import { answerArchitectureJob, type ArchitectureJobReply, type ArchitectureJobRequest } from './architecture-worker';
-import type { MeshWorkerPort } from './block-mesh-pool';
+import type { MeshWorkerPort } from './worker-port';
 import { splitByCutaway } from './block-cutaway-view';
 import { buildInstanceSet, INSTANCE_CHUNK_METERS, type BuiltInstanceSet } from './instancing';
 import type { LodTuning } from './lod-switch';

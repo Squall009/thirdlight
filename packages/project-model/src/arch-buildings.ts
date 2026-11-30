@@ -18,7 +18,7 @@
  * Pure.
  */
 import { pathPointAt, samplePath } from './arch-path';
-import { hashText64 } from './arch-math';
+import { hashText64 } from '@thirdlight/shared';
 import { pointInPolygon } from './arch-mesh';
 import { ARCHITECTURE_DOOR_SILL_MAX, ARCHITECTURE_DOOR_SPAWN_DISTANCE, type ArchitectureBuilding, type ArchitectureComponent } from './architecture';
 

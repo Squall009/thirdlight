@@ -61,7 +61,7 @@ import { LIGHT_LAYERS_ALL, type LocalLightMode } from '@thirdlight/project-model
 import { grownCapacity } from '@thirdlight/shared';
 
 import { createAttributeInstancedMesh, type AttributeInstancedMesh } from './attribute-instancing';
-import { CUTAWAY_MESH_KEY } from './block-cutaway-view';
+import { CUTAWAY_MESH_KEY } from './cutaway-layer';
 import { LIGHT_LAYERS_KEY, objectLightLayers, ROOM_KEY, ROOM_VERTEX_KEYS, roomKeyOf } from './light-layers';
 import { objectSeeThrough, SEE_THROUGH_KEY, SUBJECT_DRAW_KEY } from './see-through';
 import { LOCAL_LIGHTS_KEY, objectLocalLights } from './local-lights';

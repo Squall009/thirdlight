@@ -25,7 +25,7 @@
 import * as THREE from 'three';
 import { LOD_REFERENCE_FOV_DEG, SPLINE_MATERIAL_SLOT, decodeSplineMade, type SplineComponent, type SplineMade } from '@thirdlight/project-model';
 
-import type { CoverSpline } from './cover-worker';
+import type { CoverSpline } from './cover-worker-level';
 import { buildInstanceSet, type BuiltInstanceSet } from './instancing';
 import type { LodTuning } from './lod-switch';
 import { STATIC_CASTER_KEY } from './shadow-casters';

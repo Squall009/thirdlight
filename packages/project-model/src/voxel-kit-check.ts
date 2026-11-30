@@ -39,10 +39,13 @@
  */
 import { crc32, readGlb } from '@thirdlight/shared';
 import { applyCubeRotation, meshRunAxis, resolveDamageStages, ROOF_EDGE_CASE_IDS, VOXEL_SIZE_M, WORLD_RULES, type CaseCatalogueDef, type DamageStageSpan } from '@thirdlight/voxel';
-import type { KitCheckState } from './kit-checks';
 import { readModelGeometry } from './model-collision';
 import type { VoxelKit, VoxelKitMesh } from './voxel-kit';
 import { kitTrimLayout, TRIM_LAYOUTS, trimRegionAt, type TrimLayout, type TrimRegion } from './voxel-trim-layout';
+
+/** ok: meets the spec; warn: draws, but not as the spec asks; err: draws wrong; info: not checked, and why. */
+export type KitCheckState = 'ok' | 'warn' | 'err' | 'info';
+
 // The ids material records bind (the backend's kit check reads them through this module).
 export { namedVoxelIds } from './voxel-materials';
 

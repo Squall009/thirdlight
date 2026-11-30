@@ -36,7 +36,7 @@ import {
 } from '@thirdlight/voxel';
 
 import { glslRenderer, settle, wgslOf, wgslRenderer } from './test-wgsl';
-import { shadowSeesCutaways } from './block-cutaway-view';
+import { shadowSeesCutaways } from './cutaway-layer';
 import { VOXEL_CASTER_KEY, VoxelChunkView, voxelStandInLook } from './voxel-chunk-view';
 import { OFF_VIEW_LAYER } from './view-hidden';
 import { RELIEF_TEST_LAYERS, RELIEF_TEST_MAX_DEPTH_M, reliefTestHeights, voxelTestRelief } from './voxel-relief';

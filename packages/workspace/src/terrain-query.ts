@@ -21,9 +21,8 @@ import { contentCtx } from './service-content';
 import type { Core, ProjectSession } from './session';
 import { terrainTileOfBlob } from './terrain-edits';
 import type { QueryResult } from './types';
+import { QUERY_POINTS_MAX } from './voxel-world-query';
 
-/** The most points one query asks about. */
-export const TERRAIN_QUERY_POINTS_MAX = 1024;
 /** The most scatter copies one query lists (a box holding more is refused: ask for a smaller one). */
 export const TERRAIN_QUERY_COPIES_MAX = 16_384;
 
@@ -88,8 +87,8 @@ export function serveQueryTerrain(core: Core, s: ProjectSession, projectId: stri
   const out: Record<string, unknown> = { ok: true, projectId, revision: state.revision, ...row, component: t.component, tileRows: tiles };
   const points = a['points'];
   if (points !== undefined) {
-    if (!Array.isArray(points) || points.length > TERRAIN_QUERY_POINTS_MAX || !points.every((p) => Array.isArray(p) && p.length === 2 && p.every((v) => typeof v === 'number' && Number.isFinite(v)))) {
-      return failure(projectId, fieldValueType('/args/points', points, `up to ${TERRAIN_QUERY_POINTS_MAX} [x, z] world points`, 'points is a list of [x, z]'));
+    if (!Array.isArray(points) || points.length > QUERY_POINTS_MAX || !points.every((p) => Array.isArray(p) && p.length === 2 && p.every((v) => typeof v === 'number' && Number.isFinite(v)))) {
+      return failure(projectId, fieldValueType('/args/points', points, `up to ${QUERY_POINTS_MAX} [x, z] world points`, 'points is a list of [x, z]'));
     }
     // Only the tiles under the points are read.
     const c = t.component;

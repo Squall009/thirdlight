@@ -29,7 +29,7 @@
 import { fadeRangeAt, isPlainObject, latticeHash4, type FadeRange } from '@thirdlight/shared';
 import type { ModelErrorV2 } from './errors';
 import type { CellMetaValue } from './block-layers';
-import { TERRAIN_LAYER_MAX } from './terrain-sizes';
+import { MATERIAL_LAYER_MAX } from './material-layers';
 
 /** A condition's range (the shared definition: 1 within [min, max], fading to 0 over `fade` beyond each end). */
 export type RuleRange = FadeRange;
@@ -138,7 +138,7 @@ export function validateSurfaceRules(value: unknown, path: string, errors: Model
     err(errors, 'field_type', path, 'rules are a list of {name?, layer, strength?, face?, height?, slope?, cavity?, noise?, weight?, blocks?, meta?}', value);
     return;
   }
-  const layerMax = blocks ? SURFACE_RULE_BLOCK_LAYERS - 1 : TERRAIN_LAYER_MAX;
+  const layerMax = blocks ? SURFACE_RULE_BLOCK_LAYERS - 1 : MATERIAL_LAYER_MAX;
   value.forEach((r, i) => {
     const p = `${path}/${i}`;
     if (!isPlainObject(r)) return err(errors, 'field_type', p, 'a rule is an object {layer, …conditions}', r);
@@ -269,9 +269,9 @@ export class SurfaceRuleSet {
   /** The farthest a rule's cavity reaches (metres; 0: none). */
   readonly reach: number;
   private readonly blockSets: (Set<string> | null)[];
-  private readonly w = new Float64Array(TERRAIN_LAYER_MAX + 1);
+  private readonly w = new Float64Array(MATERIAL_LAYER_MAX + 1);
   /** The layers holding weight at the current point (the first `activeCount`). */
-  private readonly active = new Int32Array(TERRAIN_LAYER_MAX + 1);
+  private readonly active = new Int32Array(MATERIAL_LAYER_MAX + 1);
   private activeCount = 0;
   /** The cavities measured at the current point, by radius (the first `cavityCount`; rules name a few radii). */
   private readonly cavityRadii = new Float64Array(8);

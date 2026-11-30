@@ -39,7 +39,7 @@ import { INTERACTOR_DEFAULTS, INTERACTOR_LIMITS } from './interactor';
 import { brushHash, copyRotation } from './instance-brush';
 import { INSTANCE_DENSITY_SIZE_MIN, MAX_INSTANCE_CHUNK_SIZE } from './model-lod';
 import { canonicalRuleRange, ruleConditionsAt, ruleRangeAt, validateRuleConditions, validateRuleRange, SURFACE_RULE_BLOCK_LAYERS, SURFACE_RULE_CAVITY_RADIUS, type RuleConditions, type RuleRange, type SurfacePoint } from './surface-rules';
-import { TERRAIN_LAYER_MAX } from './terrain-sizes';
+import { MATERIAL_LAYER_MAX } from './material-layers';
 import { INSTANCE_FLOATS } from './types-v3';
 import { ID_RE } from './validate';
 import { decodeBase64, encodeBase64 } from './png-decode';
@@ -188,7 +188,7 @@ export function validateScatterRules(value: unknown, path: string, errors: Model
     return;
   }
   const L = SCATTER_LIMITS;
-  const layerMax = blocks ? SURFACE_RULE_BLOCK_LAYERS - 1 : TERRAIN_LAYER_MAX;
+  const layerMax = blocks ? SURFACE_RULE_BLOCK_LAYERS - 1 : MATERIAL_LAYER_MAX;
   const ids = new Set<string>();
   value.forEach((r, i) => {
     const p = `${path}/${i}`;

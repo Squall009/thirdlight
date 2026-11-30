@@ -14,7 +14,8 @@
  */
 import { decodeTerrainTile, encodeTerrainOverview, readTerrainTileBlob, terrainOverviewTile, wrapTerrainOverview, type TerrainComponent, type TerrainOverviewTile, type TerrainTile } from '@thirdlight/project-model';
 
-import type { BlockDataBlob, GzipPort } from './block-chunk-data';
+import type { BlockDataBlob } from './block-chunk-data';
+import type { GzipPort } from './export-types';
 
 /**
  * Tiles' overviews kept between builds, by tile digest (each a few

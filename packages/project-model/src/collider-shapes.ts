@@ -20,7 +20,6 @@ import {
   withFound,
 } from './validate';
 import type { ModelErrorV2 } from './errors';
-import { TERRAIN_TILE_SAMPLES } from './terrain-sizes';
 import type { ColliderPrimitiveShape, ColliderShape } from './types-v2';
 
 /**
@@ -43,10 +42,11 @@ export const CONVEX_TOL = 1e-9;
  * coordinate lies within the 64 m collider extent, like a polygon's. A
  * compound has no shape count of its own: its hulls' and meshes' points
  * count toward that scene budget, and the command request bounds one edit.
- * A heightfield (made by the engine from a terrain tile, never authored)
- * has at most `heightfieldCells` cells a side: the largest tile's.
+ * A heightfield (made by the engine from a ground tile, never authored)
+ * has at most `heightfieldCells` cells a side: the largest tile's (1,025
+ * samples).
  */
-export const COLLIDER_3D_LIMITS = Object.freeze({ convexPoints: 64, meshVertices: 1024, meshTriangles: 2048, pointsTotal: 1_048_576, heightfieldCells: Math.max(...TERRAIN_TILE_SAMPLES) - 1 });
+export const COLLIDER_3D_LIMITS = Object.freeze({ convexPoints: 64, meshVertices: 1024, meshTriangles: 2048, pointsTotal: 1_048_576, heightfieldCells: 1024 });
 /** The solid collider shape types (beyond box and polygon). */
 export const COLLIDER_3D_SHAPES = ['sphere', 'capsule', 'cylinder', 'convex', 'mesh'] as const;
 /** The shape types a compound lists (and a collider may be itself). */

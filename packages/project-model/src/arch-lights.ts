@@ -13,7 +13,7 @@
  *
  * Pure.
  */
-import { hashText64 } from './arch-math';
+import { hashText64 } from '@thirdlight/shared';
 import { architectureLayerFurnishing, expandArchitecture } from './arch-rooms';
 import type { ArchitectureStyles } from './arch-style';
 import type { ArchitectureComponent } from './architecture';

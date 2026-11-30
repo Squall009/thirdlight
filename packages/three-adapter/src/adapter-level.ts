@@ -14,7 +14,7 @@ import type { SceneAdapterOptions } from './adapter-types';
 import { createAdapterArchitecture, type AdapterArchitecture } from './architecture-adapter';
 import type { ArchitectureView } from './architecture-view';
 import type { AutoBatcher } from './batching';
-import { createBrowserMeshWorker } from './block-mesh-pool';
+import { createBrowserMeshWorker } from './worker-port';
 import type { BlockLayerView } from './block-layers';
 import type { CutawayFollower } from './block-cutaway-follow';
 import { CLIPPED_DECALS_KEY, ClippedDecals } from './clipped-decals';

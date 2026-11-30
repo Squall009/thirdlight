@@ -20,7 +20,7 @@
  */
 import { useState, type JSX } from 'react';
 import { INSTANCE_DENSITY_END_DEFAULT, INSTANCE_DENSITY_MIN_DEFAULT, INSTANCE_DENSITY_START_DEFAULT } from '@thirdlight/project-model/limits';
-import { INTERACTOR_DEFAULTS, INTERACTOR_LIMITS, FOLIAGE_NEAR_METRES, SCATTER_CHUNK_METERS_DEFAULT, SCATTER_COVER_DISTANCE_DEFAULT, SCATTER_LIMITS, SURFACE_RULE_BLOCK_LAYERS, TERRAIN_LAYER_MAX, type ScatterRule } from '@thirdlight/runtime';
+import { INTERACTOR_DEFAULTS, INTERACTOR_LIMITS, FOLIAGE_NEAR_METRES, SCATTER_CHUNK_METERS_DEFAULT, SCATTER_COVER_DISTANCE_DEFAULT, SCATTER_LIMITS, SURFACE_RULE_BLOCK_LAYERS, MATERIAL_LAYER_MAX, type ScatterRule } from '@thirdlight/runtime';
 
 import { scatterRuleSummary } from '../../session/rule-text';
 import { SliderField } from '../brush/SliderField';
@@ -60,7 +60,7 @@ export interface ScatterRuleCardsProps {
 const L = SCATTER_LIMITS;
 
 export function ScatterRuleCards(p: ScatterRuleCardsProps): JSX.Element {
-  const layerMax = p.blocks ? SURFACE_RULE_BLOCK_LAYERS - 1 : TERRAIN_LAYER_MAX;
+  const layerMax = p.blocks ? SURFACE_RULE_BLOCK_LAYERS - 1 : MATERIAL_LAYER_MAX;
   const update = (i: number, patch: (r: ScatterRule) => ScatterRule): void => p.onChange(p.rules.map((r, k) => (k === i ? patch(structuredClone(r)) : r)));
   const set = (i: number) => (key: string, v: unknown): void =>
     update(i, (r) => {

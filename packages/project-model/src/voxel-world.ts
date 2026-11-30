@@ -66,7 +66,7 @@ import { DEFAULT_COLLISION_RING, DEFAULT_FAR_BAKE_LEVEL_M, DEFAULT_LEVEL_RINGS, 
 import { validateDecalLayerMask } from './decals';
 import { isVoxelBlendMetres, VOXEL_MATERIAL_LIMITS } from './voxel-materials';
 import type { ModelErrorV2 } from './errors';
-import { STREAMING_RADIUS_LIMITS } from './world-streaming';
+import { STREAMING_RADIUS_LIMITS } from './streaming-limits';
 
 /** The project settings key of the voxel piece seed: which of a kit slot's meshes each piece draws, and its jitter. */
 export const VOXEL_PIECE_SEED_KEY = 'voxel_piece_seed';
