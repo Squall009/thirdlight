@@ -243,9 +243,10 @@ export const NODE_SIDE_ALLOWED = {
     node: [],
     typesOnly: { input: true },
   },
-  // "project-model, commands (types; pure code, no I/O)".
+  // "project-model, commands (types; pure code, no I/O)". + voxel — the bridge
+  // checks voxel world names with the bound the voxel format owns (pure code).
   protocol: {
-    packages: ['project-model', 'commands'],
+    packages: ['project-model', 'commands', 'voxel'],
     external: [],
     node: [],
     typesOnly: { 'project-model': true, commands: true },
