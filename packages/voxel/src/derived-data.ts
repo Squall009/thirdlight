@@ -69,7 +69,7 @@ export type { DerivePieces } from './derive-pieces';
 import { createEdgeMasks, type EdgeMasks } from './edge-cases';
 import { shaderBytes, shaderOfNeighbourhood, type ShaderOut } from './derived-shader';
 import { gasBytes, gasOfNeighbourhood, type GasPart } from './derived-gas';
-import { liquidBytes, liquidOfNeighbourhood, type LiquidPart } from './derived-liquid';
+import { liquidBuffers, liquidBytes, liquidOfNeighbourhood, type LiquidPart } from './derived-liquid';
 import { evaluateCases, evaluateEdges } from './kit-rules';
 import { appendSurface, roofSurface } from './roof-mesher';
 import { classifyRoofs } from './roof-words';
@@ -280,8 +280,15 @@ const REGIONS_SPAN = threadProfiler.span('open regions', 'voxelMesh');
  * wall-top fill is gone, piece table 6); no wall keeps a stepped top under a
  * roof. Surfaces, collision ramps and instances differ from v36's round
  * roofs that were not filled; the layout is v36's.
+ *
+ * v38: the liquid part's new layout (derived-liquid.ts): tops, the sides
+ * only where the liquid pours or steps down to a lower liquid, bottoms where
+ * seen from below; four vertices' data a quad (depth to the bed, distance to
+ * the shore, flow); the liquid as runs up its columns (the eye's test); read
+ * within the derive's own pad. Outside the canonical bytes, as before; every
+ * other output is v37's.
  */
-export const DERIVED_FORMAT_VERSION = 37;
+export const DERIVED_FORMAT_VERSION = 38;
 
 /** Chunk and brick occupancy flags. */
 export const OCCUPANCY = Object.freeze({ empty: 0, solid: 1, mixed: 2 });
@@ -992,7 +999,7 @@ export function derivedPartBytes(d: DerivedData): { occupancy: number; light: nu
 export function derivedTransfer(d: DerivedData, out: ArrayBuffer[] = []): ArrayBuffer[] {
   for (const a of arraysOf(d)) if (a.buffer instanceof ArrayBuffer && !out.includes(a.buffer)) out.push(a.buffer);
   if (d.relief !== undefined) reliefTransfer(d.relief, out);
-  for (const q of [d.liquid?.quads.buffer, d.gas?.quads.buffer, d.gas?.runs.buffer]) if (q instanceof ArrayBuffer && q.byteLength > 0 && !out.includes(q)) out.push(q);
+  for (const q of [...liquidBuffers(d.liquid).map((b) => b.buffer), d.gas?.quads.buffer, d.gas?.runs.buffer]) if (q instanceof ArrayBuffer && q.byteLength > 0 && !out.includes(q)) out.push(q);
   return out;
 }
 

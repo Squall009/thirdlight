@@ -9,6 +9,14 @@
  * x1, y1, z1 (u16, steps from the unit's corner: the quad's box, flat along
  * its face's axis), material (u16), the face ({@link MEDIUM_FACE}, u8) and
  * one byte the part gives its own meaning (the liquid part: 0).
+ *
+ * **Runs** ({@link MEDIUM_RUN_BYTES} a run, little-endian): a column's medium
+ * as runs of touching cells of one material: x, z, the first row and the
+ * row past the last (u8, cells from the unit's corner), material (u16) and
+ * a u16 the part gives its own meaning (the gas: the sum of its cells'
+ * densities; the liquid: its top cell's fill level). A hull does not say
+ * whether a point lies in the medium (a pool has no face against its bed,
+ * mist under a roof none at all): the runs do, for the eye's test.
  */
 import { SURFACE_ISO } from './derived-mesh';
 import { isBodyRole, isFillRole } from './role-traits';
@@ -134,4 +142,77 @@ export function joinMediumQuads(parts: ReadonlyArray<MediumQuads | null | undefi
     } else at += l.count * MEDIUM_QUAD_BYTES;
   });
   return { count, quads };
+}
+
+/** Bytes of one run. */
+export const MEDIUM_RUN_BYTES = 8;
+
+/** One run's fields: rows [y0, y1) of column (x, z), its material and the part's own value. */
+export interface MediumRun {
+  x: number;
+  z: number;
+  y0: number;
+  y1: number;
+  material: number;
+  value: number;
+}
+
+/** Grows a run list as runs are added. */
+export class MediumRunWriter {
+  private bytes = new Uint8Array(MEDIUM_RUN_BYTES * 64);
+  count = 0;
+
+  add(x: number, z: number, y0: number, y1: number, material: number, value: number): void {
+    const at = this.count * MEDIUM_RUN_BYTES;
+    if (at + MEDIUM_RUN_BYTES > this.bytes.length) {
+      const grown = new Uint8Array(this.bytes.length * 2);
+      grown.set(this.bytes);
+      this.bytes = grown;
+    }
+    this.bytes.set([x, z, y0, y1, material & 0xff, material >>> 8, value & 0xff, value >>> 8], at);
+    this.count++;
+  }
+
+  /** The runs added, in bytes of their own. */
+  runs(): Uint8Array {
+    return this.bytes.slice(0, this.count * MEDIUM_RUN_BYTES);
+  }
+}
+
+/** Run `k` of a run list. */
+export function mediumRun(runs: Uint8Array, k: number): MediumRun {
+  const at = k * MEDIUM_RUN_BYTES;
+  return { x: runs[at]!, z: runs[at + 1]!, y0: runs[at + 2]!, y1: runs[at + 3]!, material: runs[at + 4]! | (runs[at + 5]! << 8), value: runs[at + 6]! | (runs[at + 7]! << 8) };
+}
+
+/** The run of `count` runs holding cell (x, y, z) (cells from the list's corner), or null. */
+export function mediumRunAt(runs: Uint8Array, count: number, x: number, y: number, z: number): MediumRun | null {
+  for (let at = 0, end = count * MEDIUM_RUN_BYTES; at < end; at += MEDIUM_RUN_BYTES) {
+    if (runs[at] === x && runs[at + 1] === z && runs[at + 2]! <= y && y < runs[at + 3]!) return mediumRun(runs, at / MEDIUM_RUN_BYTES);
+  }
+  return null;
+}
+
+/**
+ * The runs of a chunk's sections (by section id) as one list of the chunk,
+ * cells moved from each section's corner to the chunk's (`origin(id)`); a
+ * run that crosses a section's top stays two runs.
+ */
+export function joinMediumRuns(parts: ReadonlyArray<{ readonly runCount: number; readonly runs: Uint8Array } | null | undefined>, origin: (id: number) => readonly [number, number, number]): { runCount: number; runs: Uint8Array } {
+  let runCount = 0;
+  for (const g of parts) runCount += g?.runCount ?? 0;
+  const runs = new Uint8Array(runCount * MEDIUM_RUN_BYTES);
+  let at = 0;
+  parts.forEach((g, id) => {
+    if (g == null || g.runCount === 0) return;
+    const [ox, oy, oz] = origin(id);
+    runs.set(g.runs.subarray(0, g.runCount * MEDIUM_RUN_BYTES), at);
+    for (let k = 0; k < g.runCount; k++, at += MEDIUM_RUN_BYTES) {
+      runs[at] = runs[at]! + ox;
+      runs[at + 1] = runs[at + 1]! + oz;
+      runs[at + 2] = runs[at + 2]! + oy;
+      runs[at + 3] = runs[at + 3]! + oy;
+    }
+  });
+  return { runCount, runs };
 }

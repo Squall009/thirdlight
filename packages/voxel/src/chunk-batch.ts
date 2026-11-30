@@ -39,7 +39,7 @@ import { reliefBytes, type ReliefSurface } from './relief-mesh';
 import { RELIEF_DRAW_PART } from './relief-ring';
 import { shaderGridEntries, shaderGridSide, shaderSolidEntry } from './derived-shader';
 import type { GasPart } from './derived-gas';
-import type { LiquidPart } from './derived-liquid';
+import { liquidBuffers, ownLiquid, type LiquidPart } from './derived-liquid';
 import { ALL_DERIVED_PARTS, DERIVED_PART } from './record';
 import type { FaceSeam, NodeFace } from './lod-seam';
 import type { SwapReport } from './stream-sections';
@@ -307,7 +307,7 @@ export function chunkDrawBatchTransfer(b: ChunkDrawBatch): ArrayBuffer[] {
     add(c.caster?.base.indices);
     add(c.instances?.data);
     add(c.cells);
-    add(c.liquid?.quads);
+    for (const b of liquidBuffers(c.liquid)) add(b);
     add(c.gas?.quads);
     add(c.gas?.runs);
   }
@@ -508,7 +508,7 @@ export class ChunkDrawBatcher {
     const cells = d.solid < 0 ? this.scratch.slice() : undefined;
     const grid = { solid: d.solid, ...(cells !== undefined ? { cells } : {}) };
     const own = <T extends Uint8Array | Uint16Array | Uint32Array>(a: T): T => (this.copy ? (a.slice() as T) : a);
-    const liquid = d.liquid === null ? {} : { liquid: { count: d.liquid.count, quads: own(d.liquid.quads) } };
+    const liquid = d.liquid === null ? {} : { liquid: ownLiquid(d.liquid, own) };
     const gas = d.gas === null ? {} : { gas: { count: d.gas.count, quads: own(d.gas.quads), runCount: d.gas.runCount, runs: own(d.gas.runs) } };
     if (shaderOnly && this.sent.has(key)) {
       if ((parts & DERIVED_PART.shader) !== 0) this.push({ cx, cy, cz, kind: 'shader', ...grid });

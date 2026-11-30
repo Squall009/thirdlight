@@ -16,6 +16,7 @@ import { deriveSectionCollisionsWithApron, deriveSectionPartsWithApron, deriveSe
 import type { ReliefOptions } from './relief-mesh';
 import { pieceTableOf } from './piece-table';
 import { collisionPartTransfer, derivedTransfer, encodeDerived } from './derived-data';
+import { liquidBuffers } from './derived-liquid';
 import { crc32 } from '@thirdlight/shared';
 import { CellDelta } from './cell-delta';
 import { createDenseChunk, type DenseChunk } from './dense-chunk';
@@ -275,7 +276,7 @@ function deriveSections(store: PaletteStore, input: DeriveInput, parts: number):
 /** A parts-only result's buffers (its shader data's, its liquid's and its gas's) onto a transfer list. */
 function partsTransfer(r: Pick<SectionResult, 'shader' | 'liquid' | 'gas'>, out: ArrayBuffer[]): ArrayBuffer[] {
   if (r.shader != null) out.push(r.shader.palette.buffer as ArrayBuffer, r.shader.ids.buffer as ArrayBuffer);
-  for (const q of [r.liquid?.quads.buffer, r.gas?.quads.buffer, r.gas?.runs.buffer]) if (q instanceof ArrayBuffer && q.byteLength > 0 && !out.includes(q)) out.push(q);
+  for (const q of [...liquidBuffers(r.liquid).map((b) => b.buffer), r.gas?.quads.buffer, r.gas?.runs.buffer]) if (q instanceof ArrayBuffer && q.byteLength > 0 && !out.includes(q)) out.push(q);
   return out;
 }
 

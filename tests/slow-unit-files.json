@@ -11,6 +11,7 @@
     {"path": "tools/voxel-bench/mesh-cases.test.ts", "s": 63},
     {"path": "tools/voxel-bench/liquid.test.ts", "s": 60},
     {"path": "packages/three-adapter/src/voxel-light-volume-glow.test.ts", "s": 49},
+    {"path": "tools/voxel-bench/liquid-derive.test.ts", "s": 46},
     {"path": "tools/voxel-bench/roof-mesher.test.ts", "s": 40},
     {"path": "packages/voxel/src/far-fine.test.ts", "s": 40},
     {"path": "tools/typecheck.test.mjs", "s": 33},

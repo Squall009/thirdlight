@@ -46,7 +46,7 @@
  * cells; a unit whose gas shows no face (closed in) keeps its runs.
  */
 import type { Neighbourhood } from './assembly';
-import { closesMedium, joinMediumQuads, MEDIUM_FACE, mediumQuad, MediumQuadWriter, mergeLayerRects, type MediumQuads } from './derived-medium';
+import { closesMedium, joinMediumQuads, joinMediumRuns, MEDIUM_FACE, MEDIUM_RUN_BYTES, mediumQuad, MediumQuadWriter, mediumRun, mediumRunAt, MediumRunWriter, mergeLayerRects, type MediumQuads } from './derived-medium';
 import { MATERIAL_ID_MAX, ROLE_MASK, ROLE_SHIFT, SHAPE_FULL, SHAPE_SHIFT } from './record';
 import { isGasRole } from './role-traits';
 
@@ -56,8 +56,8 @@ export const GAS_STEPS_PER_CELL = 1;
 /** Cells round a unit the gas part reads (its faces look at the six neighbours, the density behind a face one cell back): the apron of a gas-only derive. */
 export const GAS_REACH_CELLS = 1;
 
-/** Bytes of one run. */
-export const GAS_RUN_BYTES = 8;
+/** Bytes of one run: the media's shared run (derived-medium.ts), its value the sum of the cells' densities. */
+export const GAS_RUN_BYTES = MEDIUM_RUN_BYTES;
 
 /** A gas cell's full density: its material's full density per metre is drawn at this level. */
 export const GAS_DENSITY_FULL = SHAPE_FULL;
@@ -167,18 +167,8 @@ export function gasOfNeighbourhood(n: Neighbourhood): GasPart | null {
   }
 
   // The runs: each column's touching gas cells of one material.
-  let runs = new Uint8Array(GAS_RUN_BYTES * 64);
-  let runCount = 0;
-  const run = (x: number, z: number, y0: number, y1: number, material: number, sum: number): void => {
-    const at = runCount * GAS_RUN_BYTES;
-    if (at + GAS_RUN_BYTES > runs.length) {
-      const grown = new Uint8Array(runs.length * 2);
-      grown.set(runs);
-      runs = grown;
-    }
-    runs.set([x, z, y0, y1, material & 0xff, material >>> 8, sum & 0xff, sum >>> 8], at);
-    runCount++;
-  };
+  const runs = new MediumRunWriter();
+  const run = (x: number, z: number, y0: number, y1: number, material: number, sum: number): void => runs.add(x, z, y0, y1, material, sum);
   for (let x = 0; x < e; x++) for (let z = 0; z < e; z++) {
     const base = ((x + 1) * ks + (z + 1)) * ks + 1;
     let y0 = -1;
@@ -201,7 +191,7 @@ export function gasOfNeighbourhood(n: Neighbourhood): GasPart | null {
       }
     }
   }
-  return { count: out.count, quads: out.quads(), runCount, runs: runs.slice(0, runCount * GAS_RUN_BYTES) };
+  return { count: out.count, quads: out.quads(), runCount: runs.count, runs: runs.runs() };
 }
 
 /** Bytes a gas part holds. */
@@ -227,19 +217,17 @@ export interface GasRun {
 
 /** Run `k` of a part. */
 export function gasRun(g: GasPart, k: number): GasRun {
-  const r = g.runs;
-  const at = k * GAS_RUN_BYTES;
-  return { x: r[at]!, z: r[at + 1]!, y0: r[at + 2]!, y1: r[at + 3]!, material: r[at + 4]! | (r[at + 5]! << 8), sum: r[at + 6]! | (r[at + 7]! << 8) };
+  const { value, ...r } = mediumRun(g.runs, k);
+  return { ...r, sum: value };
 }
 
 /** The run holding cell (x, y, z) of a part (cells from its corner), or null: no gas there. */
 export function gasRunAt(g: GasPart | null | undefined, x: number, y: number, z: number): GasRun | null {
   if (g == null) return null;
-  const r = g.runs;
-  for (let at = 0, end = g.runCount * GAS_RUN_BYTES; at < end; at += GAS_RUN_BYTES) {
-    if (r[at] === x && r[at + 1] === z && r[at + 2]! <= y && y < r[at + 3]!) return gasRun(g, at / GAS_RUN_BYTES);
-  }
-  return null;
+  const r = mediumRunAt(g.runs, g.runCount, x, y, z);
+  if (r === null) return null;
+  const { value, ...rest } = r;
+  return { ...rest, sum: value };
 }
 
 /**
@@ -249,22 +237,8 @@ export function gasRunAt(g: GasPart | null | undefined, x: number, y: number, z:
  * crosses a section's top is two runs (as one that crosses a chunk's).
  */
 export function joinGas(parts: ReadonlyArray<GasPart | null | undefined>, origin: (id: number) => readonly [number, number, number]): GasPart | null {
-  let runCount = 0;
-  for (const g of parts) runCount += g?.runCount ?? 0;
+  const { runCount, runs } = joinMediumRuns(parts, origin);
   if (runCount === 0) return null;
   const quads = joinMediumQuads(parts, origin, GAS_STEPS_PER_CELL);
-  const runs = new Uint8Array(runCount * GAS_RUN_BYTES);
-  let at = 0;
-  parts.forEach((g, id) => {
-    if (g == null || g.runCount === 0) return;
-    const [ox, oy, oz] = origin(id);
-    runs.set(g.runs.subarray(0, g.runCount * GAS_RUN_BYTES), at);
-    for (let k = 0; k < g.runCount; k++, at += GAS_RUN_BYTES) {
-      runs[at] = runs[at]! + ox;
-      runs[at + 1] = runs[at + 1]! + oz;
-      runs[at + 2] = runs[at + 2]! + oy;
-      runs[at + 3] = runs[at + 3]! + oy;
-    }
-  });
   return { count: quads?.count ?? 0, quads: quads?.quads ?? new Uint8Array(0), runCount, runs };
 }

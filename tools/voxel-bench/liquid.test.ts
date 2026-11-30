@@ -13,7 +13,10 @@ import {
   deriveSectionFromStore,
   joinLiquid,
   LIQUID_FACE,
+  LIQUID_REACH_CELLS,
   LIQUID_STEPS_PER_CELL,
+  LIQUID_VERTEX_BYTES,
+  liquidBuffers,
   liquidQuad,
   sectionGrid,
   sectionLocalOrigin,
@@ -209,15 +212,18 @@ function waterBox(s: PaletteStore, x0: number, x1: number, y0: number, y1: numbe
 
 const liquidAt = (s: PaletteStore, cx = 0, cy = 0, cz = 0): LiquidPart | null | undefined => deriveFromStore(s, cx, cy, cz, WORLD_RULES).liquid;
 
-describe('the liquid part: faces against open space, merged into quads', () => {
-  it('draws a full pool sunk in the ground as its one top quad', () => {
+describe('the liquid part: surfaces, the sides that show and the runs', () => {
+  const heights = (f: ReturnType<typeof facesOf>, face: number): number[] => [...new Set(f.quads.filter((q) => q.face === face).map((q) => q.min[1]))].sort((p, q) => p - q);
+
+  it('draws a full pool sunk in the ground as its top alone', () => {
     const s = createWorldStore(grid);
     groundBox(s, 0, 9, 0, 3, 0, 9);
     for (let x = 2; x <= 7; x++) for (let y = 1; y <= 3; y++) for (let z = 2; z <= 7; z++) s.setVoxel(x, y, z, AIR);
     waterBox(s, 2, 7, 1, 3, 2, 7);
     const f = facesOf(liquidAt(s));
-    expect(f.count).toBe(1);
-    expect(f.quads[0]).toEqual({ face: LIQUID_FACE.py, material: MAT.water, min: [2 * S, 4 * S, 2 * S], max: [8 * S, 4 * S, 8 * S] });
+    expect(Object.keys(f.byFace)).toEqual([String(LIQUID_FACE.py)]);
+    expect(f.byFace[LIQUID_FACE.py]!.area).toBe(36);
+    expect(heights(f, LIQUID_FACE.py)).toEqual([4 * S]);
   });
 
   it('puts a partly filled top at its fill level', () => {
@@ -226,50 +232,44 @@ describe('the liquid part: faces against open space, merged into quads', () => {
     for (let x = 2; x <= 7; x++) for (let y = 1; y <= 3; y++) for (let z = 2; z <= 7; z++) s.setVoxel(x, y, z, AIR);
     waterBox(s, 2, 7, 1, 3, 2, 7, 7);
     const f = facesOf(liquidAt(s));
-    expect(f.count).toBe(1);
-    expect(f.quads[0]).toEqual({ face: LIQUID_FACE.py, material: MAT.water, min: [2 * S, 3 * S + 7, 2 * S], max: [8 * S, 3 * S + 7, 8 * S] });
+    expect(Object.keys(f.byFace)).toEqual([String(LIQUID_FACE.py)]);
+    expect(f.byFace[LIQUID_FACE.py]!.area).toBe(36);
+    expect(heights(f, LIQUID_FACE.py)).toEqual([3 * S + 7]);
   });
 
-  it('draws the step between two fills as one side quad, each fill as its own top', () => {
+  it('draws the step between two fills as a side a cell, each fill as its own top', () => {
     const s = createWorldStore(grid);
     groundBox(s, 0, 9, 0, 3, 0, 9);
     for (let x = 2; x <= 7; x++) for (let y = 1; y <= 3; y++) for (let z = 2; z <= 7; z++) s.setVoxel(x, y, z, AIR);
     waterBox(s, 2, 4, 1, 3, 2, 7, 15);
     waterBox(s, 5, 7, 1, 3, 2, 7, 7);
     const f = facesOf(liquidAt(s));
-    expect(f.count).toBe(3);
-    expect(f.byFace[LIQUID_FACE.py]).toEqual({ quads: 2, area: 36 });
-    expect(f.quads.find((q) => q.face === LIQUID_FACE.px)).toEqual({ face: LIQUID_FACE.px, material: MAT.water, min: [5 * S, 3 * S + 7, 2 * S], max: [5 * S, 4 * S, 8 * S] });
+    expect(f.byFace[LIQUID_FACE.py]!.area).toBe(36);
+    expect(heights(f, LIQUID_FACE.py)).toEqual([3 * S + 7, 4 * S]);
+    const steps = f.quads.filter((q) => q.face === LIQUID_FACE.px);
+    expect(steps.length).toBe(6);
+    for (const q of steps) expect([q.min[0], q.min[1], q.max[1]]).toEqual([5 * S, 3 * S + 7, 4 * S]);
   });
 
-  it('draws a wall of water standing in the air as its top and four whole sides, nothing against the ground under it', () => {
+  it('shows no wall of water standing on the ground in the air: only its top (water never stands as a wall at its own level)', () => {
     const s = createWorldStore(grid);
     groundBox(s, 0, 9, 0, 0, 0, 9);
     waterBox(s, 3, 6, 1, 3, 3, 6);
     const f = facesOf(liquidAt(s));
-    expect(f.count).toBe(5);
-    expect(f.byFace[LIQUID_FACE.py]).toEqual({ quads: 1, area: 16 });
-    for (const face of [LIQUID_FACE.px, LIQUID_FACE.nx, LIQUID_FACE.pz, LIQUID_FACE.nz]) expect(f.byFace[face], `face ${face}`).toEqual({ quads: 1, area: 12 });
-    expect(f.byFace[LIQUID_FACE.ny]).toBeUndefined();
-    // Its partly filled top layer: the sides end at the fill.
-    waterBox(s, 3, 6, 1, 3, 3, 6, 9);
-    const g = facesOf(liquidAt(s));
-    expect(g.count).toBe(5);
-    expect(g.quads.find((q) => q.face === LIQUID_FACE.px)!.max[1]).toBe(3 * S + 9);
+    expect(Object.keys(f.byFace)).toEqual([String(LIQUID_FACE.py)]);
+    expect(f.byFace[LIQUID_FACE.py]!.area).toBe(16);
   });
 
-  it('makes no face where water meets water across a chunk border: each chunk draws its half and its own outer side', () => {
+  it('makes no face where water meets water across a chunk border: each chunk draws its half of the top', () => {
     const s = createWorldStore(grid);
     groundBox(s, 24, 39, 0, 0, 0, 9);
     waterBox(s, 28, 35, 1, 2, 2, 5);
     const a = facesOf(liquidAt(s, 0, 0, 0));
     const b = facesOf(liquidAt(s, 1, 0, 0));
-    expect(a.byFace[LIQUID_FACE.py]).toEqual({ quads: 1, area: 16 });
-    expect(b.byFace[LIQUID_FACE.py]).toEqual({ quads: 1, area: 16 });
-    expect(a.byFace[LIQUID_FACE.px]).toBeUndefined();
-    expect(b.byFace[LIQUID_FACE.nx]).toBeUndefined();
-    expect(a.byFace[LIQUID_FACE.nx]).toEqual({ quads: 1, area: 8 });
-    expect(b.byFace[LIQUID_FACE.px]).toEqual({ quads: 1, area: 8 });
+    expect(a.byFace).toEqual({ [LIQUID_FACE.py]: a.byFace[LIQUID_FACE.py] });
+    expect(b.byFace).toEqual({ [LIQUID_FACE.py]: b.byFace[LIQUID_FACE.py] });
+    expect(a.byFace[LIQUID_FACE.py]!.area).toBe(16);
+    expect(b.byFace[LIQUID_FACE.py]!.area).toBe(16);
     expect(a.quads.every((q) => q.max[0] <= 32 * S) && b.quads.every((q) => q.min[0] >= 0)).toBe(true);
   });
 
@@ -283,36 +283,47 @@ describe('the liquid part: faces against open space, merged into quads', () => {
     waterBox(s, 2, 7, 10, 13, 2, 7);
     waterBox(s, 2, 7, 2, 2, 2, 7, 8);
     const f = facesOf(liquidAt(s));
-    expect(f.count).toBe(2);
-    expect(f.quads.map((q) => q.min[1]).sort((p, q) => p - q)).toEqual([2 * S + 8, 14 * S]);
+    expect(Object.keys(f.byFace)).toEqual([String(LIQUID_FACE.py)]);
+    expect(heights(f, LIQUID_FACE.py)).toEqual([2 * S + 8, 14 * S]);
+    expect(f.byFace[LIQUID_FACE.py]!.area).toBe(72);
   });
 
-  it('builds nothing where there is no liquid (no part, no bytes), and nothing for liquid closed in on every side', () => {
+  it('builds nothing where there is no liquid (no part, no bytes); liquid closed in on every side keeps its runs and no face', () => {
     const s = createWorldStore(grid);
     groundBox(s, 0, 9, 0, 3, 0, 9);
     const d = deriveFromStore(s, 0, 0, 0, WORLD_RULES);
     expect(d.liquid).toBeUndefined();
     s.setVoxel(4, 2, 4, { material: MAT.water, role: C.liquid, shape: 15, wetness: 0 });
-    expect(liquidAt(s)).toBeUndefined();
+    const l = liquidAt(s)!;
+    expect([l.count, l.runCount]).toEqual([0, 1]);
   });
 
-  it('joins a chunk\'s 16³ sections into the faces the whole chunk draws (the same area by face and material)', () => {
+  it('joins a chunk\'s 16³ sections into the faces the whole chunk draws (the same area by face and material, the same cells in runs)', () => {
     const s = createWorldStore(grid);
     loadAreaCached(hillyWorld().grids[0]!, s, 800, 832, 960, 992);
     const sections = sectionGrid(16);
+    const runCells = (l: LiquidPart | null | undefined): number => {
+      let n = 0;
+      for (let k = 0; k < (l?.runCount ?? 0); k++) n += l!.runs[k * 8 + 3]! - l!.runs[k * 8 + 2]!;
+      return n;
+    };
     let compared = 0;
     for (const key of s.chunkKeys()) {
       const c = coordOf(key);
-      const whole = facesOf(liquidAt(s, c.cx, c.cy, c.cz));
+      const part = liquidAt(s, c.cx, c.cy, c.cz);
+      const whole = facesOf(part);
       if (whole.count === 0) continue;
       const parts: Array<LiquidPart | null | undefined> = [];
       for (let id = 0; id < 8; id++) {
         const [ox, oy, oz] = sectionLocalOrigin(E, 16, id);
         parts[id] = deriveSectionFromStore(s, sections, c.cx * 2 + ox / 16, c.cy * 2 + oy / 16, c.cz * 2 + oz / 16, WORLD_RULES).liquid;
       }
-      const joined = facesOf(joinLiquid(parts, (id) => sectionLocalOrigin(E, 16, id)));
+      const joinedPart = joinLiquid(parts, (id) => sectionLocalOrigin(E, 16, id));
+      const joined = facesOf(joinedPart);
       for (const face of Object.keys(whole.byFace)) expect(joined.byFace[Number(face)]!.area, `${c.cx},${c.cy},${c.cz} face ${face}`).toBeCloseTo(whole.byFace[Number(face)]!.area, 6);
       expect(Object.keys(joined.byFace)).toEqual(Object.keys(whole.byFace));
+      expect(joinedPart!.vertices.byteLength).toBe(joined.count * 4 * LIQUID_VERTEX_BYTES);
+      expect(runCells(joinedPart)).toBe(runCells(part));
       compared++;
     }
     expect(compared).toBeGreaterThan(4);
@@ -398,7 +409,7 @@ describe('a liquid edit where the world runs: real workers, region files on disk
     rmSync(workerFile, { force: true });
   });
 
-  it('derives only the gas part for a gas-only stroke, only the liquid part of the sections round a liquid-only stroke over 4 chunks, equal to a fresh full derive; a dig of the shore derives as before, its new side face with it', { timeout: 120_000 }, async () => {
+  it('derives only the gas part for a gas-only stroke, only the liquid part of the sections within its reach round a liquid-only stroke over 4 chunks, equal to a fresh full derive (faces, vertices, runs) in real workers; a dig of the shore derives as before, the liquid part with it', { timeout: 120_000 }, async () => {
     pool = new WorkerPool({ size: 2, create: () => nodePoolWorker(workerFile), timeoutMs: 10_000, maxQueued: 256 });
     disk = new DiskRegions(join(dir, 'world'));
     const s = new VoxelStreamer({ store: createWorldStore(grid), source: disk.source(grid, 'stacked', 512), pool, ring: { loadRadius: 64, unloadRadius: 96, loadHeight: 64, unloadHeight: 96, nearRadius: 48 }, budgetBytes: 256 * 1024 * 1024, dependencyRadius: jobRadius(WORLD_RULES), derive: true, rules: WORLD_RULES, deriveMsPerUpdate: 10_000 });
@@ -428,7 +439,9 @@ describe('a liquid edit where the world runs: real workers, region files on disk
         if (a === null) continue;
         const fresh = deriveSectionFromStore(truth, sections, d.cx, d.cy, d.cz, WORLD_RULES);
         expect(Buffer.compare(Buffer.from(encodeDerived(a)), Buffer.from(encodeDerived(fresh))), `section ${d.cx},${d.cy},${d.cz}`).toBe(0);
-        expect(Buffer.from(a.liquid?.quads ?? []).equals(Buffer.from(fresh.liquid?.quads ?? [])), `liquid of ${d.cx},${d.cy},${d.cz}`).toBe(true);
+        const [aq, av, ar] = liquidBuffers(a.liquid);
+        const [fq, fv, fr] = liquidBuffers(fresh.liquid);
+        for (const [what, p, q] of [['faces', aq, fq], ['vertices', av, fv], ['runs', ar, fr]] as const) expect(Buffer.from(p ?? []).equals(Buffer.from(q ?? [])), `liquid ${what} of ${d.cx},${d.cy},${d.cz}`).toBe(true);
         expect(Buffer.from(a.gas?.quads ?? []).equals(Buffer.from(fresh.gas?.quads ?? [])), `gas faces of ${d.cx},${d.cy},${d.cz}`).toBe(true);
         expect(Buffer.from(a.gas?.runs ?? []).equals(Buffer.from(fresh.gas?.runs ?? [])), `gas runs of ${d.cx},${d.cy},${d.cz}`).toBe(true);
         n++;
@@ -473,7 +486,7 @@ describe('a liquid edit where the world runs: real workers, region files on disk
     expect(out.parts).toBe(DERIVED_PART.liquid);
     expect(new Set(out.chunks.map((u) => `${u.cx},${u.cz}`)).size).toBe(4);
     await s.settle();
-    const want = dependentChunks(sections, editBounds(grid, dig), 1).map((c) => `${c.cx},${c.cy},${c.cz}`).sort();
+    const want = dependentChunks(sections, editBounds(grid, dig), LIQUID_REACH_CELLS).map((c) => `${c.cx},${c.cy},${c.cz}`).sort();
     expect([...derived]).toEqual([]);
     expect([...liquid].sort()).toEqual(want);
     expect(counters()).toEqual([d0, sh0, l0! + want.length, c0]);
