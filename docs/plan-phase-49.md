@@ -1,0 +1,269 @@
+# Plan — phase 49: fluids (water first, lava and the rest by material)
+
+**Status: PROPOSED 2026-11-30: waits for the owner's approval of §4 (format entries W1–W7) and §10. Nothing is
+built.** Branch: `main` (work in the worktree `~/projects/thirdlight-p45` on a short branch per sub-phase, merged and
+deployed at each sub-phase's close, so production's `dist/` is never built under the running service). Start commit:
+the commit that records the approval. Next free D-number: D879.
+
+The roadmap's line (owner, 2026-11-12): "**49 Water**: the liquid derive, surface shader, flow, falls, queries and
+buoyancy; far-node side channels." The owner widened it on 2026-11-30, after the merge:
+
+> The goal is beautiful drop-in fluids into any game, and water is the most prevalent, but we need to have material
+> tie-in for fluid so we can build lava flows and things like that. It means we need a way for custom shaders to know
+> the direction of flow somehow.
+
+and asked for: underwater camera effects; the force interaction field making ripples and splashes; wind zones driving
+wave movement and direction; a realistic shader with optional caustics; **water generated at run time as a tick
+cycle**; the current plain liquid derive replaced rather than kept beside the new one; and **every default
+overridable per fluid** ("many would need overrides for artistic freedom"). He took all of the lead's additions: sea
+level per world, flow as a derived field with overrides that reach the material graph, shorelines (foam, lapping, wet
+banks, colour by depth), one wave function shared by drawing and physics, swimming and buoyancy, splash, wake and
+mist, the underwater set (waterline split, Snell's window, shafts, tinted fog, muffled audio, caustics), ambient water
+sound, fluid presets with a moving Scene-view preview, and tier settings for the Iris Xe.
+
+What the records hand to 49, and this plan does not reopen:
+- Water is liquid-role voxels; fog is the gas role; both are media and read as air by every derived output but their
+  own part (F7, 47a.9; G-entries, 47b). Voxels are the single source of truth: nothing keeps a second authored copy
+  of a fluid's cells (2026-11-12).
+- Bodies of water regenerate in the editor when the ground in their reach is edited ("the foundation a later water
+  simulation draws from", 2026-11-12). The plain liquid look was "drawn near only until 49" (2026-11-20).
+- Lighting is revisited as a whole after the merge; the pictures are a baseline for deviation (2026-11-27). A fluid
+  that glows feeds the light volume through the existing emissive rule (2026-11-17); nothing else of the light volume
+  changes here.
+- The demo project runs beside 49 (owner, 2026-11-30); 49 does not wait for it, and its pictures use the bench worlds.
+- Plan 45 §8's smooth-mesher surface and cellular settle are superseded (2026-11-12); this plan's settle is a new,
+  bounded design on the level fill, not that one.
+
+## 1. Where things stand (read 2026-11-30 at 78dc91a0; the survey in `~/.cache/thirdlight-phase49/survey.md`)
+
+**The data.** Liquid is role 2 (`role-rows.ts:107`): open, a medium, its shape bits the fill level (15 a full cell),
+wetness allowed. A liquid-only change feeds the liquid part alone (`changeFeeds`, `record.ts:383`); a wetness change
+feeds `shader` only, so a wet liquid cell reaches nothing the liquid draw reads. The **liquid part**
+(`derived-liquid.ts`, 244 lines) is merged quads of liquid faces against open space, exact to the fill level, each
+quad only a face, a material and a box: no depth, flow, shore distance or per-vertex data; sides against air are
+drawn (a removed bank shows a wall of water). The one derived depth today is the surface fields' `waterTop`,
+`waterDepth`, `waterMaterial` (`surface-fields.ts:39`).
+
+**The look.** `voxel-liquid-draw.ts` (172 lines) draws every liquid in one opaque standard material from the
+material's far colour, roughness 0.35, no glow. It never reads the material's `shader`, params or graph, and no voxel
+draw holds the material library, so wind, the interaction field and the material clock are out of its reach. The
+`water` shader kind (`material-schema.ts:87`: colours, opacity, a scrolled normal map, Fresnel) and the pre-voxel
+spline water mesh (`spline.ts` `mesh.kind 'water'` with `flow` and `foam`) draw mesh water only. **There is no
+scene-colour copy** (refraction has nothing to read; `viewportDepthTexture` exists and the gas draw uses it). SSR runs
+at medium and high for roughness ≤ 0.5 (`post-reflections.ts`); nothing has looked at it on voxel water.
+
+**Bodies, rivers and exports.** Water bodies are records (`water-body.ts`: world, level, material, reach; the seed is
+the object's position) whose liquid the backend writes with the pure, deterministic level fill (`level-fill.ts`;
+its header already names "a later settle" as a caller). River splines write liquid down a bed
+(`spline-writer.ts:302`) with no speed or flow field. **An export strips the `waterBody` record and spline `voxels`
+sections** (`closure-voxel-worlds.ts:87`): a game knows liquid cells only, with no level, seed, river kind or flow.
+
+**Run time.** A script's `ctx.voxels` edit goes through the same v4 edit commands on the simulation thread
+(`voxel-world-host.ts:1068`), derives only the parts it feeds in the `voxelEditDerive` slice, and is saved as cells
+(save v2, shape in the default mask). No liquid moves at run time; there is no frame slice for it. The material
+profiles already carry `density` and `flowRate` for water (1000, 1) and lava (3100, 0.05), read by nothing
+(`material-profiles.ts:86–89`).
+
+**Fields, physics, effects, audio.** The interaction field (`interaction-field.ts`: 256² × 0.25 m round the camera,
+velocity, pressure, height, recovery; WebGPU) is read only by foliage; it records no splash or impulse. Wind zones are
+data with a deterministic CPU `windAt` (`wind.ts:316`) that nothing on the simulation thread calls; gusts are a GPU
+noise texture made from CPU bytes. No buoyancy, drag or swim state exists; the 3D controller's only special state is
+climbing (`character-moves.ts:13`). `PhysicsHit` has no medium. There is no `ctx.water`. The effects graph spawns from
+script requests; no splash, wake or mist asset ships. Audio has buses with gain and panner only: **no filter node**.
+
+**Far.** The mips keep a medium only where no body shares the parent cell (the town's ponds are gone at 2 m); far
+bricks skip media; the far-node side channel (`voxel-engine.md` §6 row 3) does not exist. D782 (stale mips after a
+liquid-only edit) and D783 (the backend far cache rebuilds liquid-only edits) stay open.
+
+**Material and graph.** A voxel material's `voxel` part is a closed field list (`VOXEL_FIELDS`); a liquid has no
+look fields of its own (gas has `voxel.gas`). The material graph has `wind`, `sceneDepth`, `time`, `layerWeights`
+inputs and no flow, depth, shore, foam or ripple input; graph materials are mesh materials, and voxel looks never
+compile a graph. Glow: a lava material's `emissive` reaches neither its own draw nor the light volume today (the
+liquid draw takes no glow; liquid reads as air to the light derive).
+
+**Pictures and worlds.** L26 (a town pond) and E3 (a water body) are the only water pictures; nothing shows water
+from below, far, at night, a river, a fall or lava. Staging's town water is voxel id 5 with no material record (D855),
+so a look driven by the material would draw it as a stand-in until the bench gives it one.
+
+## 2. What exists at the end
+
+A project makes a fluid by making a material whose voxel use is `liquid` and picking a preset (ocean, lake, river,
+swamp, lava, acid); every field of the preset can be changed on the material's **Fluid card**, and a material may
+name a graph that reads the fluid inputs (flow, depth, shore distance, foam, ripples, waves) to draw something the
+presets do not. Water is placed as today (the Fill rail's water body, river splines, the brush) plus a world's **sea
+level**. In the Scene view a fluid moves as it will in a game. In Play and exports:
+
+- **The surface** is drawn by one fluid shader for voxel liquids and mesh water alike: colour by depth (absorption
+  and scattering), refraction of what lies under it, reflections (SSR where the tier has it, the sky and environment
+  elsewhere), normals and waves moving with the flow and the wind (wind zones set direction and strength), foam at
+  shores, where flow is fast and where things move, waves lapping the banks, optional caustics on what lies under it,
+  and glow for a glowing fluid (lava lights its surroundings through the light volume).
+- **Flow** is a derived field: rivers and flow guides give direction, falls and the slope of a moving surface give
+  speed, still bodies rest. Shaders read it; the simulation moves floating things along it.
+- **Fluids move at run time**: a game that digs a channel watches the water run into it, a breached lake drains, lava
+  creeps by its own viscosity, a spring or the sea refills; the settle runs in bounded ticks, deterministically, and
+  what it changes is saved as cells.
+- **Things float and swim**: bodies float or sink by density against the fluid's and are dragged along the flow; a
+  character controller swims when it is deep enough; `ctx.water` answers depth, surface height (with the same waves
+  that are drawn), flow and the fluid at a point; scripts hear things entering and leaving a fluid.
+- **Motion in the water**: the interaction field drives a ripple field round the camera (ripples from walkers and
+  moving bodies, rings from splashes), splashes and wakes are effects, falls throw mist.
+- **Under the surface**: the camera in a fluid sees through its underwater fog and tint, light shafts and caustics;
+  the waterline splits the view cleanly where the camera crosses the surface; looking up shows Snell's window; sound
+  is muffled by the fluid's filter. Water sounds itself: ambience at falls, rivers and shores, placed from the fluid.
+- **Far**: lakes, rivers and the sea are drawn past the detail ring from a far liquid channel, and the sea reaches the
+  horizon.
+- **Tiers**: caustics, refraction, reflection, the ripple field and the underwater shafts are tier settings; the low
+  tier on the Iris Xe keeps a cheap look.
+
+The plain liquid look, its derive and the `water` shader's separate mesh path are gone; nothing is kept beside the
+new path.
+
+## 3. Scope
+
+**In:** the items of §5, in two sub-phases (§10 q1): **49a** the fluid's data, flow, settle, physics and queries;
+**49b** its look, ripples, underwater, far and editor.
+
+**Out, with where it goes:**
+- Fog's look, the slab march and lit fog: phase 51 (it reuses 49's far channel and underwater pass where they fit).
+- Fluid mixing and reactions (lava meeting water making stone), temperature, damage, burning: a game's behaviour on
+  `ctx.water` and `ctx.voxels`, or a later engine phase if a generic rule is wanted; noted for after 49.
+- Smoothed (marching) fluid surfaces: the surface is the cells' level, smoothed in the shader by waves and normals.
+- Pressure-correct simulation (water rising through a U-bend), foam that persists and drifts as particles: not in 49.
+- Boats and vehicles: buoyancy is a capability; a boat is a game's.
+- The lighting revisit, D692, D808 and the rest of the lighting list (after the merge, as before).
+- The draw rings phase owns fades between near and far water levels.
+
+## 4. Format entries (for the owner's approval with this plan)
+
+Each is add-only; a project without the new fields reads and draws as defaults say. Anything a builder finds it needs
+beyond these is a stop.
+
+| # | Entry | What changes |
+|---|---|---|
+| W1 | **The fluid block of a liquid material** | `voxel.fluid` on a material whose voxel use is `liquid` (beside `voxel.gas`), every field optional with an engine default, grouped: `look` (deep and shallow colour, absorption and scattering per metre, roughness, refraction strength, normal maps and their scale, glow use), `waves` (amplitude, wavelength, steepness, count, how much the wind turns and drives them), `flow` (speed scale, how far normals stretch with it, `flowRate` for the settle: today's material profile value by default), `foam` (shore width, speed threshold, interaction strength, a texture), `caustics` (on, strength, scale), `underwater` (fog colour, density, tint, how much sound is muffled), `sound` (an ambient set for still, flowing and falling), and `preset` (the name it started from, for the editor). A material may name a **graph** in place of the built-in look, which then reads the inputs of W2. The `water` shader kind stays a name: a mesh material with it draws with the fluid shader, its old params read as the fluid block's defaults (`color` → deep colour, `shallowColor`, `opacity`, `normalScale`, `flow`, `waveScale`, `fresnel`). |
+| W2 | **A `fluid` input node in the material graph** | Outputs: flow direction (world xz) and speed, depth under the surface, distance to the shore, foam, ripple height and normal, wave height and normal, whether the pixel is seen from below. Add-only to the graph kinds; a graph that uses it on a non-fluid draw reads zeros. |
+| W3 | **Sea level per world** | `voxelWorld.sea { level, material }` (shipped in `scene.json`): an open cell below the level whose column is open from it up to the level is that liquid, full, composed where chunks are read (as the prop overlay is), never stored. A cave sealed from the sea stays dry until dug into; a dig that opens it lets the settle fill it. |
+| W4 | **Flow guides** | A spline section `flow { speed, width, falloff }`: the fluid along the curve flows its way at that speed, blending out over `falloff`. River splines take one by default. Shipped in exports. The world mode's Flow rail draws one by a drag. |
+| W5 | **Fluid records ship** | Exports keep the `waterBody` record (level, seed, reach, material) and a spline's `voxels.kind` and `flow`, so a game's settle and sounds know them. A water body gains `source` (bool, default false: a body is finite and drains when breached; a source refills to its level, as a spring or a lake fed from outside). |
+| W6 | **Run-time settle state** | Nothing new in saves: the settle's state is its cells, saved as today; its active set is rebuilt from the saved changes and the shipped records at load. |
+| W7 | **A far liquid channel** | `far.json` format 3 → 4: each far node gains a side channel of the liquid surface over its columns (height and material, 2 bytes a 2 m column where liquid is the top), built with the node and shipped as the cache is; a liquid-only change rebuilds only the channel of its nodes (closes D782 and D783's waste). |
+
+Derived, not format (defaults, owner to confirm): the new liquid part's layout and a derived version step; a new
+`DERIVED_PART` bit if the flow needs its own (the mask grows to 8 bits); the bank wetness that bodies, rivers and the
+settle write (wetness is stored already; a body's write changes what it writes, in the same undo step).
+
+## 5. Items (the contract; status goes in §6)
+
+Order inside an item: schema and commands, then runtime, adapter and host, then editor, exporter, tests, docs.
+
+### 49a — the fluid's data, flow, settle, physics and queries
+
+| Item | Builds | Proven by |
+|---|---|---|
+| 49a.0 | **Opening.** The three.js release check and its assessment. D855 fixed (`freeVoxelId` never hands out an id world cells hold), and the bench worlds' water given a material record (the town, the hilly lake, the caves' pools), so later pictures draw a real fluid. The pictures' baseline taken for the new water cameras (§7) before anything changes. | unit on `freeVoxelId` over a world holding unrecorded ids; the new cameras' baseline pack opened and read |
+| 49a.1 | **Formats W1–W7 in the schema**: validation, canonical form, the descriptors, commands (`setMaterial` with a fluid block, a spline `flow` section, `voxelWorld.sea`, a body's `source`), the export contract (W5), the far cache format step (W7: the reader and writer, nothing built into it yet), the spec text in `voxel-format-spec.md`, `voxel-render-spec.md`, `format-versions.md`; the `water` shader's params read as the fluid block's defaults. | unit, over HTTP in Node: each field set, read back, refused out of range; a project without them unchanged byte for byte; an export holds the records W5 names and none of the authoring-only ones |
+| 49a.2 | **The fluid derive** (replaces the liquid part): surfaces where a liquid meets open space above it, per vertex the depth to the bed, the distance to the shore (capped) and the flow; sides only where a fluid stands against air it can be seen from (a fall's face, a cut bank), bottoms only where seen from below; the sea composed by W3's rule; the eye-in-liquid test's data (as the gas part's runs). Its bytes and merge shared with the gas part where they are now (`derived-medium.ts`). The old quad layout removed. | unit on real worlds (the town's ponds, the hilly lake, the caves' pools, a fall cut into a slope, the sea at a shore): faces, depths and shore distances against a reference read of the cells; a removed bank shows no wall; same bytes in any chunk order and in a worker |
+| 49a.3 | **Flow**: one function (`@thirdlight/voxel`) from the cells and the records: flow guides and river splines give direction and speed along them, falls (a fluid cell over an open one at an edge) give a fall point and a downward speed, a surface that is not level (a settling body) flows downhill by its slope, a still body rests; written per vertex by 49a.2 and answerable at a point. Bank wetness: bodies, rivers and the settle write the cells over a shore wet, fading with height (one undo step with the body's write). | unit: a river's flow follows its curve; a still lake reads zero; a fall gives its point; a guide over a lake turns it; the same answer on the page, a worker and the simulation thread |
+| 49a.4 | **The settle tick**: a deterministic cellular settle on the simulation thread in a new frame slice (`fluidSettle`, a row of every tier's table): an active set of cells (any edit touching a fluid or the cells beside one, a breached body, a source below its level, the sea at an opened cave), each tick moving fill down first, then sideways toward lower neighbours by the fluid's `flowRate` (lava slow, water fast), bounded by cells a tick, sleeping when nothing moves; sources refill to their level, the sea is a source at its level; written through the same edit path as `ctx.voxels` (the overlay, the liquid part's narrow feed), so a settled lake is saved as cells. In the editor's Play it runs the same; the editor's bodies still regenerate exactly when their ground is edited. D782 (mips refreshed by a liquid-only edit) and D783 (no whole-chunk far rebuild for one) closed here or in 49b.4 with W7. | unit with real worlds and the real streamer: a dug channel off a lake fills to the lake's level and the lake drops by the volume moved; a source refills; lava at its rate moves less than water in the same ticks; two runs give the same cells (determinism); a save mid-settle restored settles to the same cells; the tick's cell bound holds on a breached lake of the town (counts, never times) |
+| 49a.5 | **Waves**: one wave function (a small sum of directional waves from the fluid's `waves` block, turned and driven by the wind at the point: `windAt` with the gust term made from the same noise bytes as the GPU's) in `@thirdlight/voxel` or project-model, used by the simulation and ported to TSL in 49b.1 with a parity test there. | unit: deterministic, a still fluid with no wind is flat, the wind's direction turns the waves; the CPU answer at sample points recorded for 49b.1's parity test |
+| 49a.6 | **Queries, physics and swimming**: `ctx.water.at(point)` (in a fluid, its material, depth, surface height with waves, flow), `ctx.water.raycast` (or a medium on `PhysicsHit`), events when a body or character enters or leaves a fluid; buoyancy and drag for dynamic bodies (sample points from the collider, density from the material profile against the fluid's, drag along the flow); a swim state of the 3D character controller (deep enough by a share of its height: swim moves, float at the surface, climb out at a bank), its numbers data on the controller with engine defaults; the 2D plane the same. | unit with the real physics port: a box of wood floats and settles at its density's depth, a stone box sinks; a floating body drifts along a river's flow; a character walking into a lake swims and climbs out; the events fire once each way; the 2D plane alike |
+| 49a.7 | **Close of 49a**: review, fixes, the phase run, the read, the acceptance page (at most five questions), merged into `main` and deployed on the owner's word. | as every close |
+
+### 49b — the look, motion, underwater, far and editor
+
+| Item | Builds | Proven by |
+|---|---|---|
+| 49b.0 | **The fluid shader** (TSL, one for voxel fluids and mesh water): the liquid draws get the material library (its clock, wind, interaction field) and draw transparent, sorted with the other transparent draws, depth-tested; colour by depth (absorption and scattering from the scene depth under the surface), refraction (a scene-colour copy made before transparent draws, at the tier's resolution), reflections (SSR where the tier has it, else sky and environment), normal maps moved by the flow (two phases), waves in the vertex stage from 49a.5's function (the parity test against its CPU answers), foam (shore distance, flow speed), lapping at shores, glow (emissive into its own colour, and liquid cells with glow handed to the light volume's emitters by the existing rule); a graph in place of the built-in look reads W2's inputs. The old plain look removed. | unit: the parity test of the waves; the program compiled for the built-in look and for a graph using every W2 output; a pixel-free test that a lava material's glow reaches the volume's emitter list; pictures (§7) opened and read |
+| 49b.1 | **Ripples, splashes, wakes, mist**: a ripple field (a damped wave equation in compute on a `CameraWindow`, the interaction field's movers and pressure as its input) read by the fluid shader's height and normals; a splash stamp (a ring) when anything enters a fluid fast, from 49a.6's events; splash and wake effect assets and fall mist as effects graph assets shipped in the Basic Kit, spawned by the engine from the events, the flow and the fall points (each one a setting a fluid's block can turn off or replace). | unit: the ripple compute against its CPU reference on a step; a splash event spawns its effect once; pictures with a moving walker (Play) opened and read (motion unverified: a still picture) |
+| 49b.2 | **Underwater**: the eye in a fluid (49a.2's data, as the gas eye), an underwater pass in the post chain where the fog volumes sit (the fluid's fog, tint, absorption with distance, light shafts from the sun in screen space, caustics on what is seen), the waterline split where the near plane crosses the surface (the wave function's height across the screen), Snell's window and total internal reflection on the surface seen from below; caustics above the floor of shallow water too, as a term in the voxel surface and model shaders under a fluid column (tier setting); audio's first filter: a low-pass on the sfx and voice buses by the fluid's muffle while the listener is in it; ambient water sound placed from the fluid (falls, flowing surfaces, shores near the listener, pooled, from the fluid's sound set). | unit: the eye test on real chunks; the filter node's settings by state; the ambient placement from a world's flow and falls (counts); pictures under water, at the waterline and looking up opened and read; sound unverified (the owner listens) |
+| 49b.3 | **Far fluids**: W7's channel built with each far node, drawn by the far shade as a fluid surface (its colour, a cheap normal, reflections of the sky) over the far ground; the sea drawn to the horizon at its level where the far ground is under it; a liquid-only change rebuilds only its nodes' channel. | unit: the channel's bytes on the hilly lake and the town's sea test; a liquid-only edit rebuilds the channel and not the bricks; pictures of the lake and the sea from far opened and read |
+| 49b.4 | **The editor**: the Fluid card in the material Inspector (preset picker, every W1 field, the graph pick), "Make a water material" opening on the preset list; the Scene view animating fluids with wind held (as the `water` shader does today) and running the settle only in Play; the world mode's Flow rail (draw a flow guide, flow arrows over the surface), the sea level field with a plane handle; a body's `source`. Presets as data in project-model (ocean, lake, river, swamp, lava, acid), each a full W1 block. | unit on the session state and commands of each control (the real backend over HTTP); pictures of the card and the Flow rail opened and read; real-pointer gestures named as unverified where proven by a fake pick |
+| 49b.5 | **Tiers, budgets, docs and MCP**: per-tier fluid settings in the lighting tier table (refraction resolution, reflections, caustics, ripple field size, wave count, shafts) with the low tier's cheap set; budget rows (the ripple field, the scene-colour copy, the settle's cells a tick); the manual's fluids pages in the voxel chapter (making a fluid, presets, flow, sea, settle, swimming and buoyancy, `ctx.water`, underwater, custom fluid graphs with a lava example), the generated reference, `tool-docs.ts`, `skills/thirdlight`; `voxel-engine.md` (§2, §3, §6 rows 1, 3, 4, 5). | the docs check; the manual chapter test; the perf report beside 49a's |
+| 49b.6 | **Close of 49b**: review, fixes, the phase run, the read, the acceptance page, merged and deployed on the owner's word. | as every close |
+
+## 6. Progress
+
+| Item | Status |
+|---|---|
+| 49a.0 | not started |
+| 49a.1 | not started |
+| 49a.2 | not started |
+| 49a.3 | not started |
+| 49a.4 | not started |
+| 49a.5 | not started |
+| 49a.6 | not started |
+| 49a.7 | not started |
+| 49b.0 | not started |
+| 49b.1 | not started |
+| 49b.2 | not started |
+| 49b.3 | not started |
+| 49b.4 | not started |
+| 49b.5 | not started |
+| 49b.6 | not started |
+
+## 7. How this phase is run
+
+- **Tests** (`AGENTS.md` "Tests and the gate"): unit tests at each item's boundary, on real worlds, real workers and the
+  real physics port; no new browser test; no pixel or timing bound. Determinism is proven by equal cells, never by
+  time.
+- **Test time: about 75 min a sub-phase**: a check per item (seven in 49a, six in 49b) and one phase run at each
+  close; generators, build and lint by hand before each check.
+- **Pictures** (with the existing set, a baseline for deviation): 49a.0 adds the water cameras and takes their
+  baseline: a lake close at noon (surface, shore, depth), a river with its flow, a fall cut into a slope, the camera
+  under a lake looking up, the camera at the waterline, lava at night beside a house, the sea from a shore and from
+  far, and a walker wading (Play). Each item that changes them retakes them; 49b's close reads them against 49a's.
+  Motion is never judged from a still picture: say "unverified" and the owner looks in the editor.
+- **Performance is recorded, never a gate**: the phase run's report beside the previous; the settle's cells a tick and
+  the shader's pass shares named per tier; medium and high unverified on target hardware.
+- **Agents**: one at a time, in the foreground, with a written brief (`voxel-agent-brief.md`'s "49" section), a
+  `progress.txt` in `~/.cache/thirdlight-phase49/work/<item>/`, each green part committed and pushed at once. 48's
+  lesson: a large item commits at a green build and hands off early.
+- **Where**: the worktree `~/projects/thirdlight-p45` on branch `phase-49a` (then `phase-49b`) from `main`; merged into
+  `main` and deployed at each close on the owner's word (`main`'s checkout is production's build).
+- **No scope is added in the phase.** What comes up is a line under the roadmap's "noted for after".
+- **Estimate**: 49a 30–45 hours of agent time (49a.2 and 49a.4 the largest), 49b 35–50 hours (49b.0 and 49b.2).
+  **The uncertain parts**: the settle's cost on a breached town lake within its slice; refraction and transparency
+  with TAAU (D362 smears blended draws for a frame); the wave function's CPU and GPU parity; caustics on the Iris Xe.
+- **If a sub-phase runs long, cut in this order** (each a logged decision): caustics above the floor of shallow
+  water (kept under water); Snell's window; ambient sound placement; the sea's horizon past the far nodes. The settle,
+  flow, the shader, physics, underwater fog and the Fluid card are not cut.
+
+## 8. Decision log
+
+- **2026-11-30 — defaults chosen in this plan, owner to confirm** (lead, drafting):
+  1. **One fluid look for voxel and mesh water**: the `water` shader kind and the spline water mesh draw with the same
+     shader, so nothing old stays beside it.
+  2. **The surface is the cells' level**, shaped by waves and normals in the shader; no smooth mesher (superseded
+     2026-11-12).
+  3. **The settle is cellular and bounded**, on the level fill's rules, deterministic, its state only cells (W6), in
+     its own frame slice; the editor keeps exact body regeneration and runs the settle in Play only.
+  4. **Bodies are finite unless marked `source`**; the sea is a source.
+  5. **Flow overrides are flow guides** (a spline section drawn with a rail), not per-cell painted flow: editable,
+     small, shipped, and a river already is one.
+  6. **The sea is composed, never stored** (W3), so an ocean costs no region files.
+  7. **Wet banks are written** by bodies, rivers and the settle (stored wetness, no format change), so the ground's
+     look and the dressing rules see them.
+  8. **Effects and sounds are engine defaults a fluid can turn off or replace**: splash, wake and mist assets and the
+     ambient sets ship in the Basic Kit.
+  9. **Lava's glow uses the existing emissive rule**; no new lighting path.
+  10. **Two sub-phases with a stop between** (§10 q1), each merged and deployed at its close.
+
+## 9. Results
+
+(empty)
+
+## 10. Questions (at most five; each default stands if not answered)
+
+1. **Two sub-phases.** 49a (data, flow, settle, physics, queries) closes, merges and deploys before 49b (the look,
+   ripples, underwater, far, editor) starts. Until 49b, water still draws in the plain look, with the new flow and
+   settle under it. **Default: two sub-phases**; the other way is one phase of about 70–95 agent hours with one close.
+2. **The sea's rule.** An open cell below the sea level is sea when its column is open from it up to that level; a
+   cave sealed from the sea stays dry until a dig opens it, and then the settle fills it. **Default: as written** (the
+   other way, a flood from the world's edge, is exact for overhangs but costs a walk over the world).
+3. **Finite water.** A breached lake drains into what it reaches and stays lower; a body marked `source`, a river's
+   inflow and the sea refill. **Default: finite unless marked**; the other way makes every body a source.
+4. **Flow overrides as flow guides** (splines drawn on the Flow rail) rather than painted per cell. **Default: guides**;
+   painting flow per cell needs a new stored channel (a format entry beyond W1–W7).
+5. **Mesh water folded in.** A model or spline mesh with the `water` shader draws with the fluid shader, its old
+   params read as the fluid block's defaults; the look of existing mesh water changes. **Default: folded in.**
