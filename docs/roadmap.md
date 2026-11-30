@@ -237,6 +237,10 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 - From 48.5: the 3D starter's card picture taken in Play (a Scene view crop today); an edge to the starter's ground
   (the player can walk off its 64 m square); the perf benches `meadow-run` and `pipe` rebuilt on the voxel starter; a
   voxel world op in a pack added to an existing project, as one undo step with the rest.
+- From 48.7: E6's settle wait under the town's flying camera (it settled after 87 of 120 s in 47c and not in 48 on a
+  slower host: wait with the camera still, or for the flight's end); the editor showing a pack add's skipped commands;
+  a store for exported clipped decals; E14 framed so the player and flowers show; staging's far cache current before a
+  picture run without a 24-minute rebuild (D865).
 - From 48.6: the editor's instance brush onto a voxel world's ground (it lands only on objects with a collider);
   the decal-clip mesh encode and decode in project-model, used only by their test (or used again if a decal store
   comes back);

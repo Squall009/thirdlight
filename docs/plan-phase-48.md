@@ -172,7 +172,7 @@ on a voxel or plain fixture where it proves something that stays, else archived 
 | 48.4 | done 2026-11-30: generated architecture, level kits and room culling removed (56 source files, about 23,000 lines; RuntimeLevel gone, the runtime holds RuntimeSplines; phase-42 stack fed no architecture or rooms); 24 test files archived, cases of 9 extracted; retiring set empty. Fixture test 7/7. Check red (6 files), fixed, --failed green (268 s + 37 s). Results §9 |
 | 48.5 | done 2026-11-30: the 3D starter's setup makes a flat 64 m voxel world by `createVoxelWorld` (a template setup runs voxel world ops on the undo line, forgotten after it), grass and gravel naming Meadow and Gravel; the Basic Kit keeps its door, plants and dressings (block types, kit, presets, trim out; files archived). Fixture 7/7; no check (48.6's). E14 taken and read. Results §9 |
 | 48.6 | done 2026-11-30: 13 manual pages archived (what stays moved first), migration.md to the owner's rule with the real Problems lines, ~50 pages edited; tool-docs one retired area, voxel examples; reference regenerated (retired ops noted); skill, voxel-engine.md, plan 45. tools/retired-names.test.mjs. E15 taken and read. Check for 48.5+48.6 green (266 s). Results §9 |
-| 48.7 | not started |
+| 48.7 | done 2026-11-30: review (D872–D876, fixed in the close), phase run at 03ee890a RED on E6 alone (did not settle in 120 s; units 972, boot 5, 42 of 43 settled, 2,390 s, 10.6 GB), picture read (40 as before; E14, E15 new; D877), acceptance-48 (5 q) on the review page. 48.8 waits for the owner |
 | 48.8 | not started |
 
 ## 7. How this phase is run
@@ -822,6 +822,29 @@ on a voxel or plain fixture where it proves something that stays, else archived 
 - **Check**: `tools/gate.sh check` red in 264 s (light-layers.test.ts asserted the removed block-layer read),
   fixed, `--failed` green in 34 s. Boot check 5/5.
 - **Pictures**: none changed (no Problems line of the fixture changes; E15 stands).
+
+### 48.7 the phase run, the read, the page
+
+- **Before the run**: staging's town far cache was 8 revisions behind (built at 607, world at 615: D865's kind); the far
+  route rebuilt it whole in about 24 minutes (no edit made by the lead), then staging stopped.
+- **The phase run** at 03ee890a (`gate-phase-20261130-113934`): build 23 s, lint 88 s, units 972 files green (458 s),
+  boot 5 of 5, perf report, pictures 42 of 43 settled in 1,589 s: **RED** on E6 (Play with the Profiler on the town):
+  "did not settle: the light volume settling (settled false, 332 stale, 136 waiting)". 2,390 s, memory peak 10.6 GB.
+  Cause read without a rerun: the light volume's settle on the fixed cameras is as 47c's (day 3.2/4.7/12.1 s against
+  3.2/5.4/12.0; lamps 12.8/4.5/5.7 against 13.2/4.5/5.6); E6's camera flies (the Perf far camera's behaviour) and in 47c
+  E6 settled after 87.4 s of its 120; this run's host was slower (load 10.7 against 8.0 at the perf start; E5's page
+  33.9 s against 19.9 s). No change of 48 touches the light volume (the review's Q5). **Default chosen, owner to
+  confirm**: the run stands RED as recorded and is not run again; E6's wait under a moving camera is noted for after
+  the merge (acceptance question 1).
+- **The read** (fresh agent, `read.md` in the pack): 43 opened beside 47c's; 40 as before; E6 not settled (the town drawn
+  whole from further along the flight); E10, E13: the Project list 13 items, not 17 (the trimmed Basic Kit: expected);
+  E1, E2, E7 show no menu open, so no change seen; E14 (new): the grass square, the player hidden under its gizmo, no
+  flower heads made out; E15 (new): 16 retired-systems lines, only the Hut box drawn, the Hierarchy header's selects cut
+  (D877). The town's Problems count 3 → 4: its stored `block_chunk_storage` setting is now reported (read from staging's
+  problems route: expected under H1).
+- **Rows**: D877 opened; D205, D242, D872–D876 moved to `audit-closed.md`. Open from 47c: D864, D865, D866, D870, D871.
+- **The page**: `docs/briefs/acceptance-48.md` (five questions), published with the pack (48 and 47c on the page;
+  47p's section dropped, `acceptance-47p.md` archived).
 
 ## 10. Questions (at most five; each default stands if not answered)
 
