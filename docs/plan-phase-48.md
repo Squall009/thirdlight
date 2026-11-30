@@ -169,7 +169,7 @@ on a voxel or plain fixture where it proves something that stays, else archived 
 | 48.1 | done 2026-11-30: fixture tests/fixtures/retired-systems/ (made by today's commands); H1 in validators, canonicalizers, store, Play/export; `retired_format` on any op that creates or changes retired data; `retired-systems` Problems source. Fixture test 7/7; 7 retiring test files archived, 2 cases extracted, 14 rewritten. Check red (3 files), fixed, --failed green (288 s + 46 s) |
 | 48.2 | done 2026-11-30: block layers removed (76 source files, 23,165 lines; RuntimeLevel holds the non-block level half); 41 test files archived, block cases of 35 files extracted beside them, the rest rewritten; menus and Inspector offer no block layer (unit). Fixture test 7/7. Check red (28 files), fixed, --failed green (289 s + 45 s). Results §9 |
 | 48.3 | done 2026-11-30: heightfield terrain removed (70 files and level-views.ts; RuntimeLevel: splines and architecture; editTerrain refused, terrain kept as stored; phase-42 stack fed no terrain); 26 test files archived, cases of 8 extracted, the rest rewritten. Fixture test 7/7. Check red (8 files), fixed, --failed red (3), fixed, files green run directly (278 s + 39 s). Results §9 |
-| 48.4 | not started |
+| 48.4 | done 2026-11-30: generated architecture, level kits and room culling removed (56 source files, about 23,000 lines; RuntimeLevel gone, the runtime holds RuntimeSplines; phase-42 stack fed no architecture or rooms); 24 test files archived, cases of 9 extracted; retiring set empty. Fixture test 7/7. Check red (6 files), fixed, --failed green (268 s + 37 s). Results §9 |
 | 48.5 | not started |
 | 48.6 | not started |
 | 48.7 | not started |
@@ -329,6 +329,25 @@ on a voxel or plain fixture where it proves something that stays, else archived 
   7. **The export ships no terrain tiles, scatter blobs or overviews**; a scene's terrain component is kept as stored.
   8. **Texel-cover arithmetic left in `cover-placement.ts`** (planning, patch lists) is still exported and tested by
      nothing (its test archived): noted for after the merge.
+- **2026-11-30 — 48.4: defaults chosen, owner to confirm** (item agent):
+  1. **Clipped decals get workers of their own** (`three-adapter/decal-clip-workers.ts`: at most 2, each holding 2
+     jobs, the view's worker script as before; the page clips when there is none). They keep no store now: the export's
+     IndexedDB store went with `keepGeneratedArchitecture`, so an exported game clips its decals again each visit.
+  2. **The moved-drawables list leaves room culling** for `three-adapter/scene-movers.ts` (the render graph's
+     membership; a copy moved in place, a skinned or self-updating mesh): shadowed lamps still redraw their maps near
+     what moved. Lights are not held to rooms (`roomSeen` is always true).
+  3. **Phase 42's rooms section keeps its layout, readers and shaders, fed no rooms** (`surface-room-words.ts`; a light
+     frame's `roomsAt` 0, the probe passes' rooms null); its architecture scene kind keeps its tracer input, resolve and
+     lookup sections, fed nothing. The Scene view's "Rooms and portals" lighting view entry went; the switch stays in
+     the report, drawing nothing.
+  4. **Level kits keep H1 through the retired content ops** (`retired-block-ops.ts`: `setKit` refused, `deleteKit`
+     passes and undoes); the editor no longer lists or opens kits (deleting one is over MCP).
+  5. **Vertex paint on paths is a spline's only**: paint stored under an architecture path's key is kept and read by
+     nothing. The build manifest and Play's snapshot no longer carry `architectureStyles`.
+  6. **The trim tint warning stays** (a trim material with no colour), its old grey written out in
+     `backend/material-problems.ts`; the presets' row-height warning went.
+  7. **The perf benches**: the tracer run's district case and relight's `--rooms` went; the level bench's interior
+     class keeps sending its outlines as plain JSON (refused; noted for after the merge).
 
 ## 9. Results
 
@@ -500,6 +519,46 @@ on a voxel or plain fixture where it proves something that stays, else archived 
 - Nothing stored beyond H1; no D-row closed (D233, D244, D262 name terrain beside other subjects); no picture.
 - **Noted for after the merge**: `cover-placement.ts`'s texel-cover planning is unused; the manual's terrain guide
   (`guides/terrain.md`) and streaming pages wait for 48.6; perf `relight-run`'s door case lost its terrain.
+
+### 48.4
+
+- **Removed**: the architecture list of §9 48.0 (55 files left after 48.2 took `trim-paint.ts`, `arch-room-grid.ts` and
+  `room-tool.ts`) and `runtime/level-sim.ts` (`RuntimeLevel`; the runtime and its hosts hold `RuntimeSplines`): the
+  generator, styles, presets, rooms, buildings, furnishing, portals, the four graph kinds' code (unregistered; their
+  graphs kept as stored by H1), the room and building tools, the Inspector's architecture section and preset sliders,
+  `keepGeneratedArchitecture` and its store, level kits' editor, document kind, summary, kit check route and problems,
+  the architecture part of `model-bricks.ts` and the content closure (scene derivations, shipped meshes, styles),
+  the build manifest's and snapshot's `architectureStyles`, room culling, the door read-ahead, the tracer's
+  `traceArchitectureOf`, the cache host's architecture tiles and chart units, `architectureMarks`, MCP's
+  architecture and kit docs (a retired note), about 24,000 lines. New staying files: `decal-clip-workers.ts`,
+  `scene-movers.ts`, `surface-room-words.ts` (§8 48.4). `tools/retiring-files.json` holds no group;
+  `retiring-importers.mjs` OK with nothing left. Ratchets shrank (4 size entries, 4 redefinition entries).
+- **Archived whole** (`git mv`, paths kept under `archive/tests-retired-48/`, 24): the architecture list's 21 tests
+  (backend kit-check; editor building-interiors, kit-edits, room-draw, preset-choices; project-model arch-rooms,
+  architecture-pieces, kit-checks, kits; runtime architecture; three-adapter architecture-view, room-culling,
+  surface-rooms; tests/ architecture, -buildings, -floor-plans, -incremental, -portals, -rooms, -styles; perf
+  architecture), the helpers `tests/arch-plan-fixtures.ts`, `tests/arch-test-style.ts`, and perf `level-walls`.
+- **Cases extracted** beside the archived path (9 files): project-model vertex-paint (architecture paths),
+  mesh-scatter (generated floors); three-adapter surface-cache (a drawn pixel on architecture), tracer (the
+  architecture describe); backend packs (the pack's trim and kit piece checks, its models read through the kit
+  checks), material-problems (preset rows); editor vertex-paint-brush (an outline's path target); tests/
+  decal-clip (wall corner and crown moulding cases); perf level (the interior class).
+- **Rewritten** (each proves what stays): surface-cache (models only), descriptors (architecture undescribed, no kit
+  block), manifest-v2/-v5 (no `architectureStyles`), script-fields (re-pinned for the same version), mesh-scatter,
+  closure-materials (no styles), packs (the HTTP add), helper-goldens (no architecture copy), decal-clip cost (no wall
+  row), editor-op-reach (`setKit`/`deleteKit` API-only), backend docs (the re-split type page). Probe-bricks: only
+  `place`'s dropped rooms argument. The light, probe, relight, tracer and voxel-kit tests otherwise unchanged.
+- **New check**: `no-block-layer.test.ts` also asserts no menu entry, add-component or create entry names a room, a
+  building, architecture or a kit (red with "Rooms and portals" put back).
+- **Fixture test** 7/7, the same answers, before the removal commit and after the fixes.
+- **Check**: by hand the generators (the four architecture graph pages go), build, lint, check-docs; `tools/gate.sh
+  check` RED in 268 s (build, lint, boot 5 green; unit 6 files: decal-clip, editor-op-reach, helper-goldens, manual
+  links after the reference re-split, backend docs, material-problems); fixed or extracted, `check --failed` GREEN in
+  37 s.
+- D205 and D242 closed as superseded; nothing stored beyond H1; no picture.
+- **Noted for after the merge**: the level bench's interior class (architecture outlines, refused); the export ships
+  its view worker only for block or terrain data (clipped decals clip on the page otherwise); `CoverView.setArchitecture`
+  is fed nothing; the manual's architecture, interiors, kit editor and trim-room pages wait for 48.6.
 
 ## 10. Questions (at most five; each default stands if not answered)
 
