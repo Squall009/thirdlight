@@ -511,6 +511,7 @@ export { derivedWalkView, FarWalkNodes, lightStops, maskStopView, propStopView, 
 export { applyWalkWires, coverPartial, packWalkBlock, pageWalkView, WALK_BLOCK_SHIFT, WALK_BRICK_WORDS, WALK_CELL_WORDS, WALK_COVER_PAGES, WALK_COVER_WORDS, WALK_EMPTY_KEY, WALK_ENTRY_WORDS, WALK_MAX_PROBES, WALK_PAGE_WORDS, WalkBlockFeed, walkHash, walkKey, walkPageOffsets, WalkTable, type WalkBlockWire, type WalkPacked } from './walk-pages';
 export { WALK_BENCH_KINDS, walkBenchRandom, walkBenchRays, type WalkBatchRay, type WalkBenchKind } from './walk-bench';
 export { airRegions, ALL_FACE_PAIRS, ALL_REGION_FACES, facePairBit, openRegionsArrays, openRegionsBytes, openRegionsOf, REGION_FACE, REGION_PORTAL, regionLabelAt, regionSkyAt, solidRegions, stampedRegions, type OpenRegionsOut } from './open-regions';
+export { followStamps, followStream } from './stream-followers';
 export { OpenRegionStitch, type OpenPortalInfo, type OpenRegionBox, type OpenRegionInfo, type OpenRegionStats, type RegionStamps, type RegionStreamerView } from './open-region-stitch';
 export { SKY_NONE, SkyColumns, type SkyColumnWire } from './sky-columns';
 export { farBrickTops, FarSunTops, SUN_FAR_CELL_M, SUN_HEIGHT_NO_TOP, SUN_HEIGHT_NONE, SUN_HEIGHT_UNKNOWN, SUN_MARCH_FIRST_M, SUN_MARCH_REACH_M, SUN_COVER_OFFSET, SUN_MIN_RISE, SUN_NORMAL_OFFSET, SUN_TILE_TEXELS, SUN_WINDOW_TEXELS, SunHeightWindow, sunTileOffset, composeSkyTile, sunCovered, sunLit, sunMarchT, sunShadeAt, sunShadeOf, type FarTopsPlace, type SunColumn } from './sun-heights';

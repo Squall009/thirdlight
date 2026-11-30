@@ -75,6 +75,8 @@ import {
   SaveFileError,
   setFineBricks,
   FarWalkNodes,
+  followStamps,
+  followStream,
   OpenRegionStitch,
   streamerWalkSource,
   WalkGraph,
@@ -518,12 +520,7 @@ export class VoxelWorldHost {
     this.unregister.push(residentBytes.register('regionStitch', () => regions.bytes));
     // The world's walker goes round a structure grid's stamp (it blocks, it carries nothing): the grid is walked in its own graph.
     const walk = new WalkGraph(streamer, VOXEL_SIZE_M, stampRule !== null ? { stamps: channel } : null);
-    if (stampRule !== null)
-      channel.listen((cx, cy, cz, classes) => {
-        if (!classes) return;
-        regions.touch(cx, cy, cz);
-        walk.touchStamp(cx, cy, cz);
-      });
+    if (stampRule !== null) followStamps(channel, regions, () => walk);
     const paths = new WorldPaths(walk);
     this.walk = walk;
     this.paths = paths;
@@ -617,32 +614,23 @@ export class VoxelWorldHost {
 
   private onStream(e: StreamEvent): void {
     if (this.disposed) return;
-    if (e.type === 'loaded') this.props.channel?.loaded(e.cx, e.cy, e.cz);
-    else if (e.type === 'unloaded') {
-      this.regions?.touch(e.cx, e.cy, e.cz);
-      this.walk?.touch(e.cx, e.cy, e.cz);
-      this.props.channel?.unloaded(e.cx, e.cy, e.cz);
+    // The stamp channel, the open regions and the walk graph, as the editor's Scene view follows them too.
+    const touched = followStream(e, this.props.channel, this.regions, this.walk);
+    if (e.type === 'unloaded') {
       this.derived.delete(chunkKey(this.conn!.grid, e.cx, e.cy, e.cz));
       this.ring?.unloaded(e.cx, e.cy, e.cz);
     } else if (e.type === 'chunk') {
       this.derived.add(chunkKey(this.conn!.grid, e.cx, e.cy, e.cz));
       // The body follows the chunk's new join in this task, so it swaps with the draw and the shader data; a change of
       // the relief meshes alone (the relief ring moved) leaves what collides as it was.
-      if (!e.shaderOnly && !e.reliefOnly) {
-        this.ring?.changed(e.cx, e.cy, e.cz);
-        this.regions?.touch(e.cx, e.cy, e.cz);
-        this.walk?.touch(e.cx, e.cy, e.cz);
-      }
+      if (touched) this.ring?.changed(e.cx, e.cy, e.cz);
       this.changes.chunk(0, e.cx, e.cy, e.cz, e.shaderOnly);
     } else if (e.type === 'collision') {
       // A collision-only result: the body stands for the chunk's ground until its full result replaces it (the same surface).
       this.ring?.changed(e.cx, e.cy, e.cz);
     } else if (e.type === 'mismatch') {
       this.events.mismatch(Object.freeze({ world: this.name, grid: 0, chunk: this.chunkBox(e.cx, e.cy, e.cz), kept: e.applied }));
-    } else if (e.type === 'swap') {
-      this.walk?.editSwapped(e.report.groups);
-      this.changes.swap(0, e.report, (cx, cy, cz) => this.chunkBox(cx, cy, cz));
-    }
+    } else if (e.type === 'swap') this.changes.swap(0, e.report, (cx, cy, cz) => this.chunkBox(cx, cy, cz));
   }
 
   private chunkBox(cx: number, cy: number, cz: number): VoxelBox {

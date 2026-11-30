@@ -15,7 +15,7 @@
  * worker's messages. What it cost is kept (`cost`): the Scene view's state reports it beside the world's derive time.
  */
 import { frameSliceMs } from '@thirdlight/shared';
-import { gridStampId, OpenRegionStitch, PropLightChannel, STRUCTURE_STAMP_DEFAULT, structureLitStamp, VOXEL_SIZE_M, WalkGraph, type ChunkBox, type GridFrame, type LitShape, type VoxelStreamer } from '@thirdlight/voxel';
+import { followStamps, followStream, gridStampId, OpenRegionStitch, PropLightChannel, STRUCTURE_STAMP_DEFAULT, structureLitStamp, VOXEL_SIZE_M, WalkGraph, type ChunkBox, type GridFrame, type LitShape, type VoxelStreamer } from '@thirdlight/voxel';
 
 /** A structure grid whose stamp the world's regions read: its streamer, the chunks it holds and where it stands. */
 export interface RoomGrid {
@@ -61,25 +61,10 @@ export class SceneRooms {
     this.channel = new PropLightChannel(streamer, VOXEL_SIZE_M);
     this.stitch = new OpenRegionStitch(streamer, this.channel);
     streamer.on((e) => {
-      if (this.closed) return;
-      if (e.type === 'loaded') this.channel.loaded(e.cx, e.cy, e.cz);
-      else if (e.type === 'unloaded') {
-        this.stitch.touch(e.cx, e.cy, e.cz);
-        this.walk?.touch(e.cx, e.cy, e.cz);
-        this.channel.unloaded(e.cx, e.cy, e.cz);
-      } else if (e.type === 'chunk' && !e.shaderOnly && !e.reliefOnly) {
-        this.stitch.touch(e.cx, e.cy, e.cz);
-        this.walk?.touch(e.cx, e.cy, e.cz);
-      } else if (e.type === 'swap') this.walk?.editSwapped(e.report.groups);
-      else return;
-      this.schedule();
+      if (!this.closed && followStream(e, this.channel, this.stitch, this.walk)) this.schedule();
     });
     // A grid's stamp landed or left: the world's chunks under it are stitched again.
-    this.channel.listen((cx, cy, cz, classes) => {
-      if (!classes) return;
-      this.stitch.touch(cx, cy, cz);
-      this.walk?.touchStamp(cx, cy, cz);
-    });
+    followStamps(this.channel, this.stitch, () => this.walk);
     // What was derived before (none for a world just opened; kept for a world reopened with its streamer).
     this.touchDerived((cx, cy, cz) => this.stitch.touch(cx, cy, cz));
   }
