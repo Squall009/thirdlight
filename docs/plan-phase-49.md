@@ -582,7 +582,7 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
   `voxel-copy.test.ts` (a copy opening the bank counted the bay's liquid only: now with its new bank, 42 cells), and
   two export tests (`frozen-engine`, `voxel-fluid-formats`) refused with "the configured exportRoot is not a
   directory", as in 49a.1's first check; after the fix `check --failed` GREEN, 143 s (`gate-check-20261130-221903`:
-  the three files pass). The export refusal is not found (49a.1's note stands).
+  the three files pass). The export refusal was the host's hourly temp cleanup (the "Check flake" line below).
 - `voxel-copy.test.ts` changed too (the bay's bank in its count).
 - **Check flake** (the export refusal, found): both refusals fell at hh:17:00–05, when the host's hourly
   `~/.cache/clean-disk-tmp.sh` deleted every empty folder two deep under `~/.cache/thirdlight-tmp` at any age, so a
