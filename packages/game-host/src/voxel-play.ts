@@ -41,7 +41,7 @@
  * Scene view does); the ports say which worlds they stream (`streams`), so
  * a change of any other world is never sent. An export's ports have none.
  */
-import type { QualityLevelConfig, VoxelCoverTable, VoxelMaterialSources, VoxelWorldConnection, VoxelWorldPorts } from '@thirdlight/runtime';
+import type { QualityLevelConfig, VoxelCoverTable, VoxelMaterialSources, VoxelWorldConnection, VoxelWorldOpenOptions, VoxelWorldPorts } from '@thirdlight/runtime';
 import { ChunkCoverStream, ChunkDrawBatcher, STAMP_CLASS, GRID_STAMP_URL_PARAM, gridDrawName, gridPlacementProblem, parseGridPlacements, setFineBricks, STRUCTURE_STAMP_RULES, VOXEL_GRIDS_URL_PARAM, type GridPlacement, type StructureStampRule, streamerWalkBlocks, streamerWalkSource, worldPieceTable, type ChunkDrawBatch, type CoverClearBoxes, type FarSeenWire, type PieceKitSource, type PieceTable, type VoxelStreamer } from '@thirdlight/voxel';
 
 /**
@@ -118,8 +118,8 @@ export function presentVoxelWorlds(ports: FollowedVoxelPorts, send: (b: ChunkDra
       ...(levels !== undefined ? { qualityLevels: levels } : {}),
       ...(mats !== undefined ? { materials: mats } : {}),
       ...(grows !== undefined ? { cover: grows } : {}),
-      open: async (world: string): Promise<VoxelWorldConnection> => {
-        const conn = await ports.open(world);
+      open: async (world: string, options?: VoxelWorldOpenOptions): Promise<VoxelWorldConnection> => {
+        const conn = await ports.open(world, options);
         // A world reopened while this connection still opened (a scene reload) has its own batcher under
         // the same name: this connection closes only the one it made.
         let mine: ChunkDrawBatcher | null = null;

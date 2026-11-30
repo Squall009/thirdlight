@@ -17,6 +17,7 @@ import type { ReliefOptions } from './relief-mesh';
 import { pieceTableOf } from './piece-table';
 import { collisionPartTransfer, derivedTransfer, encodeDerived } from './derived-data';
 import { liquidBuffers } from './derived-liquid';
+import { SEA_COMPOSE_JOB, seaComposeJob } from './sea';
 import { crc32 } from '@thirdlight/shared';
 import { CellDelta } from './cell-delta';
 import { createDenseChunk, type DenseChunk } from './dense-chunk';
@@ -437,6 +438,7 @@ export function streamJobHandlers(opts: StreamHandlerOptions): JobHandlers {
     'far-ground': (input) => farGround(opts, input),
     'far-ground-fields': (input) => farGroundFieldsJob(opts, input),
     'surface-fields': (input) => surfaceFieldsJob(opts, input),
+    [SEA_COMPOSE_JOB]: (input) => seaComposeJob(opts.decompress, input),
   };
 }
 

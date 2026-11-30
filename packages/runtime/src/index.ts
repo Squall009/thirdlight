@@ -280,7 +280,7 @@ export { WIND_DEFAULTS, WIND_LIMITS } from '@thirdlight/project-model';
 export { INTERACTOR_DEFAULTS, INTERACTOR_LIMITS } from '@thirdlight/project-model';
 export { FOLIAGE_NEAR_METRES, SCATTER_CHUNK_METERS_DEFAULT, INSTANCE_FLOATS, SCATTER_COVER_DISTANCE_DEFAULT, SCATTER_LIMITS, storedScatterRules, type ScatterCell, type ScatterRule } from '@thirdlight/project-model';
 export type { BehaviorVoxels, BehaviorVoxelWorld, VoxelBox, VoxelChange, VoxelEditResult, VoxelField, VoxelMaterialInfo, VoxelMismatch, VoxelMismatchChoice, VoxelPaint, VoxelRayHit, VoxelRayOptions, VoxelRefusal, VoxelRefused, VoxelRegion, VoxelPortalInfo, VoxelRegionInfo, VoxelRegionKind, VoxelRestoreResult, VoxelRingChange, VoxelRings, VoxelRingsResult, VoxelSaveAnswer, VoxelValue, VoxelSurface, VoxelSurfaceGas, VoxelSurfaceOptions, VoxelSurfaceWater, VoxelWaitAnswer, VoxelWrite } from './voxel-api';
-export { VoxelWorldHost, type VoxelFoci, type VoxelHostEvents, type VoxelWorldConnection, type VoxelMaterialSources, type VoxelWorldPorts } from './voxel-world-host';
+export { VoxelWorldHost, type VoxelFoci, type VoxelHostEvents, type VoxelWorldConnection, type VoxelMaterialSources, type VoxelWorldOpenOptions, type VoxelWorldPorts } from './voxel-world-host';
 export { gridStats, streamerCollisionFeed, VoxelGridHost, type VoxelGridBodyStats, type VoxelGridConnection } from './voxel-grid-host';
 export { coverKeepsClearOf, RuntimeVoxels, type VoxelWorldsView } from './voxel-worlds';
 // What grows on a build's voxel ground, as the hosts hand it to the worlds' ports (they link the runtime, not the model).

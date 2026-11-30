@@ -353,6 +353,8 @@ export function createBackend(
     farJobs,
     // The scenes name each world's bake level: its far cache bakes down to the finest any of them asks.
     scenes: storedScenes,
+    // A sea set again moves its composed cells: the feed names their chunks, as a stroke's are.
+    onSeaChanged: (projectId, change) => voxels.applied(projectId, change, null),
   });
   const { adminCreateProject, adminRegisterProject, adminUnregisterProject, adminProjectOp, adminExportRoute } = makeAdminRoutes({ config, behaviorCompiler, service, sendJson, sendError, requireAuth, readBody, workspaceError, recordProblem, ensureImported: assetFiles.ensureImported, textureSlots, packs, setupVoxels: { run: (projectId, envelope) => structureCommands!.voxelCommand(projectId, envelope), forget: (projectId) => void undoTimeline.forget(projectId) }, resolveExternal: external.resolve, onProjectClosed: (projectId) => voxelWorlds.close(projectId), voxelWorlds: { files: (projectId, world) => voxelWorlds.shippedFiles(projectId, world) } });
 

@@ -90,34 +90,85 @@ export function worldSeaMask(source: FarWorldSource, sea: SeaSpec | null, change
   const e = source.grid.edge;
   const perChunk = e / SEA_COLUMN_CELLS;
   let o: Openness;
+  let moved = true;
   if (same && changed !== undefined) {
     o = had!;
     const seen = new Set<string>();
+    const was = o.open.slice();
     for (const c of changed) {
       const key = `${c.cx},${c.cz}`;
       if (seen.has(key)) continue;
       seen.add(key);
       readColumn(o, source, c.cx, c.cz);
     }
+    // No column's openness moved: the flood would give the mask it gave last.
+    moved = had!.mask === undefined || !sameBytes(was, o.open);
   } else {
     o = { level: sea.level, box, open: new Uint8Array(box.width * box.depth) };
     for (let i = 0; i < box.width; i += perChunk) for (let k = 0; k < box.depth; k += perChunk) readColumn(o, source, (box.x0 + i) / perChunk, (box.z0 + k) / perChunk);
   }
-  const mask = floodSeaMask(box, o.open, 0);
+  const mask = moved ? floodSeaMask(box, o.open, 0) : had!.mask!;
   const old = before === undefined ? (same ? had!.mask : undefined) : before;
   const flipped = new Map<string, { cx: number; cz: number }>();
-  if (old != null) {
-    for (let k = 0; k < box.depth; k++) for (let i = 0; i < box.width; i++) {
-      const x = box.x0 + i;
-      const z = box.z0 + k;
-      if (seaMaskAt(mask, x, z) === seaMaskAt(old, x, z)) continue;
-      const cx = Math.floor(x / perChunk);
-      const cz = Math.floor(z / perChunk);
-      flipped.set(`${cx},${cz}`, { cx, cz });
-    }
+  if (old != null && old !== mask) for (const c of flippedColumns(old, mask)) {
+    const cx = Math.floor(c.x / perChunk);
+    const cz = Math.floor(c.z / perChunk);
+    flipped.set(`${cx},${cz}`, { cx, cz });
   }
   openness.set(source.worldDir, { ...o, mask });
   return { mask, flipped: [...flipped.values()] };
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+/** The 2 m columns sea in one mask and not the other (either box; a byte of bits compared at once where the boxes agree). */
+export function flippedColumns(a: SeaMask, b: SeaMask): Array<{ readonly x: number; readonly z: number }> {
+  const out: Array<{ x: number; z: number }> = [];
+  if (a.x0 === b.x0 && a.z0 === b.z0 && a.width === b.width && a.depth === b.depth) {
+    const n = a.width * a.depth;
+    for (let byte = 0; byte < a.bits.length; byte++) {
+      const diff = a.bits[byte]! ^ b.bits[byte]!;
+      if (diff === 0) continue;
+      for (let bit = 0; bit < 8; bit++) {
+        const c = byte * 8 + bit;
+        if (c < n && (diff >> bit) & 1) out.push({ x: a.x0 + (c % a.width), z: a.z0 + Math.floor(c / a.width) });
+      }
+    }
+    return out;
+  }
+  const x0 = Math.min(a.x0, b.x0);
+  const z0 = Math.min(a.z0, b.z0);
+  const x1 = Math.max(a.x0 + a.width, b.x0 + b.width);
+  const z1 = Math.max(a.z0 + a.depth, b.z0 + b.depth);
+  for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) if (seaMaskAt(a, x, z) !== seaMaskAt(b, x, z)) out.push({ x, z });
+  return out;
+}
+
+/** The 2 m columns sea in either mask (null: none). */
+export function seaColumnsOf(...masks: ReadonlyArray<SeaMask | null>): Array<{ readonly x: number; readonly z: number }> {
+  const seen = new Set<string>();
+  const out: Array<{ x: number; z: number }> = [];
+  for (const m of masks) {
+    if (m === null) continue;
+    for (let byte = 0; byte < m.bits.length; byte++) {
+      if (m.bits[byte] === 0) continue;
+      for (let bit = 0; bit < 8; bit++) {
+        const c = byte * 8 + bit;
+        if (c >= m.width * m.depth || ((m.bits[byte]! >> bit) & 1) === 0) continue;
+        const x = m.x0 + (c % m.width);
+        const z = m.z0 + Math.floor(c / m.width);
+        const k = `${x},${z}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        out.push({ x, z });
+      }
+    }
+  }
+  return out;
 }
 
 /** {@link worldSeaMask} at `revision`, written into `cacheDir` (removed when the world has no sea). */

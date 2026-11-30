@@ -1,30 +1,38 @@
 /**
  * The sea of a voxel world against a real backend over HTTP, with a project and its world on disk (one region: flat
- * ground over x, z 0 … 79 with air under it, a sea bed of rock under the whole region, a pit dug in the ground below
- * the sea's level): the world's sea set by the command, the far route
- * builds the cache with the sea's mask beside it (served on the route, the sea named in the far info); a chunk read as
- * the editor's page reads it (its lattice by range, the sea composed through `SeaChunkSource`) holds the sea past the
- * ground and none in the air sealed under it, and the world's own files never hold the sea; a channel dug from the
- * pit to the sea flips the pit's columns after the edit's far rebuild; a new sea level set in the scene builds the
- * cache and its mask again.
+ * ground over x, z 0 … 79 and a plateau over x, z 160 … 511, with air under them, a sea bed of rock under the whole
+ * region, a pit dug in the ground below the sea's level, running from chunk row cz 1 into cz 2): the world's sea set by
+ * the command, the far route builds the cache with the sea's mask beside it (served on the route, the sea named in the
+ * far info); a chunk read as the editor's page reads it (its lattice by range, the sea composed through
+ * `SeaChunkSource`) holds the sea past the ground and none in the air sealed under it, and the world's own files never
+ * hold the sea; a channel dug from the pit to the sea flips the pit's columns, and the editor's feed names the chunks of
+ * the flipped columns the dig did not touch; a new sea level set in the scene builds again only the chunks of the
+ * columns sea under either level (counted, named on the feed), equal to a whole build byte for byte; an export
+ * composes the sea where its chunks are read (in its voxel workers, from the shipped mask), its region files hold none.
  */
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { decompress } from 'fzstd';
 import { createTestBackend, testTempBase } from '@thirdlight/backend/testing';
 import type { Backend } from '@thirdlight/backend/services';
 import { hexToBytes } from '@thirdlight/shared';
-import { chunkGrid, createWorldStore, decodeSeaMask, regionChunkCodecBytes, seaColumnOf, SeaChunkSource, seaMaskAt, VOXEL_ROLE, type ChunkSource, type RegionChunkRead, type SeaMask, type VoxelRecord } from '@thirdlight/voxel';
-import { farCacheDir, readSeaMask, writeVoxelWorld, type VoxelWorldManifest, type VoxelWorlds } from '@thirdlight/workspace';
+import { chunkGrid, createWorldStore, decodeSeaMask, regionChunkCodecBytes, SEA_COLUMN_CELLS, seaColumnOf, SeaChunkSource, seaMaskAt, shippedChunkSource, VOXEL_ROLE, type ChunkSource, type RegionChunkRead, type SeaMask, type ShippedVoxelWorld, type VoxelRecord } from '@thirdlight/voxel';
+import { buildFarCache, FAR_REBUILT_FOLDER, farCacheDir, readSeaMask, writeVoxelWorld, type VoxelWorldManifest, type VoxelWorlds } from '@thirdlight/workspace';
+import { readRuntimeContentSync } from '@thirdlight/project-model';
+import { shippedVoxelPorts } from '@thirdlight/game-host';
+import { WebSocket } from 'ws';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { latticeChunkSource } from '../../../packages/editor/src/voxel-world/range-world';
 import { flatGround } from '../../../tools/voxel-bench/scenes';
+import { bundleWorker, nodePoolWorker } from '../../../tools/voxel-bench/stream-node';
 import { commandEnvelope } from '../../support/commands';
 
 const REPO = resolve(import.meta.dirname, '..', '..', '..');
 const ORIGIN = 'http://127.0.0.1:8571';
 const TOKEN = 'sea-token';
+const ADMIN = 'sea-admin-token';
 const PROJECT = 'seas';
 const WORLD = 'coast';
 const WORLD_ID = '4a4b5c6d7e8f90a1b2c3d4e5f6a7b8c9';
@@ -41,6 +49,12 @@ let teardown: () => Promise<void>;
 let root = '';
 let projectDir = '';
 let worldEntity = '';
+let exportRoot = '';
+let workerFile = '';
+let ws: WebSocket;
+/** The editor's feed as the project's registered session hears it. */
+const feed: Array<Record<string, unknown>> = [];
+const changes = (): Array<Record<string, unknown>> => feed.filter((e) => e['type'] === 'voxelsChanged');
 
 const base = (): string => `http://127.0.0.1:${backend.portAuthoring}`;
 const headers = { authorization: `Bearer ${TOKEN}` };
@@ -76,6 +90,36 @@ async function lattice(): Promise<ChunkSource> {
   return latticeChunkSource({ base: worldUrl(), worldId: hexToBytes(info.manifest.worldId), gridId: 0, grid, manifest: info.manifest, listed: new Map(info.files.map((f) => [f.name, f.etag])), props: new Map((info.props ?? []).map((f) => [f.name, f.etag])), headers }).source;
 }
 
+/** The feed's change at a revision (waited for: a sea set again is applied after the scene command answers). */
+async function changeAt(revision: number): Promise<Record<string, unknown>> {
+  for (let i = 0; i < 400 && !changes().some((c) => c['revision'] === revision); i++) await new Promise((ok) => setTimeout(ok, 25));
+  const c = changes().find((x) => x['revision'] === revision);
+  expect(c, JSON.stringify(changes().map((x) => [x['op'], x['revision']]))).toBeDefined();
+  return c!;
+}
+
+/** Every file under a far cache folder but its manifest and its rebuilt store, relative path → base64. */
+function filesOf(dir: string, sub = ''): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const e of readdirSync(join(dir, sub), { withFileTypes: true })) {
+    const rel = sub === '' ? e.name : `${sub}/${e.name}`;
+    if (rel === FAR_REBUILT_FOLDER || rel === 'far.json' || rel === 'sea.bin') continue;
+    if (e.isDirectory()) Object.assign(out, filesOf(dir, rel));
+    else out[rel] = readFileSync(join(dir, rel)).toString('base64');
+  }
+  return out;
+}
+
+/** The chunks (cy -1: the ground's and the sea's one row here) of every chunk column holding a column sea in either mask. */
+function seaChunksOf(...masks: SeaMask[]): string[] {
+  const per = grid.edge / SEA_COLUMN_CELLS;
+  const out = new Set<string>();
+  for (const m of masks) for (let k = 0; k < m.depth; k++) for (let i = 0; i < m.width; i++) if (seaMaskAt(m, m.x0 + i, m.z0 + k)) out.add(`${Math.floor((m.x0 + i) / per)},-1,${Math.floor((m.z0 + k) / per)}`);
+  return [...out].sort();
+}
+
+const keyOf = (c: readonly number[]): string => c.join(',');
+
 /** A cell's role in a chunk read (stored raw or packed, uniform or air). */
 function roleIn(r: RegionChunkRead, x: number, y: number, z: number): number {
   const bytes = regionChunkCodecBytes(grid, r, decompress);
@@ -87,24 +131,40 @@ function roleIn(r: RegionChunkRead, x: number, y: number, z: number): number {
 
 beforeAll(async () => {
   root = mkdtempSync(join(testTempBase(), 'tl-voxel-sea-'));
-  const tb = await createTestBackend({ dataRoot: join(root, 'data'), authoringOrigin: ORIGIN, previewOrigin: 'http://127.0.0.1:8572', authoringOrigins: [ORIGIN], tokens: [{ token: TOKEN, scope: `authoring:${PROJECT}` }], engineRoot: REPO });
+  exportRoot = join(root, 'exports');
+  const tb = await createTestBackend({ dataRoot: join(root, 'data'), authoringOrigin: ORIGIN, previewOrigin: 'http://127.0.0.1:8572', authoringOrigins: [ORIGIN], tokens: [{ token: TOKEN, scope: `authoring:${PROJECT}` }, { token: ADMIN, scope: 'admin' }], exportRoot, engineRoot: REPO });
   backend = tb.backend;
   teardown = tb.teardown;
   expect(backend._test.service.createProject(PROJECT, 'Seas').ok).toBe(true);
   projectDir = backend._test.service.projectDir(PROJECT)!;
   const s = createWorldStore(grid);
   flatGround(s, 0, 80, 0, 80, 8, 0);
+  flatGround(s, 160, 512, 160, 512, 8, 0);
   flatGround(s, 0, 512, 0, 512, 1, -12);
   const air: VoxelRecord = { material: 0, role: 0, shape: 0, wetness: 0 };
-  for (let x = 32; x < 48; x++) for (let z = 32; z < 48; z++) for (let y = -5; y < 0; y++) s.setVoxel(x, y, z, air);
+  for (let x = 32; x < 48; x++) for (let z = 32; z < 72; z++) for (let y = -5; y < 0; y++) s.setVoxel(x, y, z, air);
   writeVoxelWorld(join(projectDir, 'voxels', WORLD), { worldId: WORLD_ID, edge: 32, layout: 'stacked', footprint: 512 }, s);
   for (const m of [ROCK_MATERIAL, WATER_MATERIAL]) expect((await cmd('setMaterial', { material: m })).status).toBe(200);
   const made = await cmd('createEntity', { sceneId: 'scene-main', kind: 'group', name: 'Coast', components: { voxelWorld: { world: WORLD } } });
   expect(made.status, JSON.stringify(made.json)).toBe(200);
   worldEntity = made.json['createdId'] as string;
+  // The project's editor: a registered authoring session and its WebSocket feed.
+  const sessionId = `sess-${randomBytes(16).toString('hex')}`;
+  const est = await fetch(`${base()}/api/v1/sessions`, { method: 'POST', headers: { ...headers, origin: ORIGIN, 'content-type': 'application/json' }, body: JSON.stringify({ projectId: PROJECT, sessionId, clientInfo: { kind: 'browser', label: 'sea-feed' } }) });
+  expect(est.status, await est.clone().text()).toBe(200);
+  const { wsToken } = (await est.json()) as { wsToken: string };
+  ws = new WebSocket(`${base().replace('http', 'ws')}/api/v1/ws?sessionId=${sessionId}&wsToken=${wsToken}`, { headers: { Origin: ORIGIN } });
+  ws.on('message', (data: Uint8Array) => feed.push(JSON.parse(new TextDecoder().decode(data)) as Record<string, unknown>));
+  await new Promise<void>((ok, fail) => {
+    ws.on('open', () => ok());
+    ws.on('error', fail);
+  });
+  workerFile = await bundleWorker('stream-worker-node', join(REPO, 'dist', 'voxel-bench', `sea-worker-${process.pid}.mjs`));
 }, 120_000);
 
 afterAll(async () => {
+  ws?.close();
+  if (workerFile !== '') rmSync(workerFile, { force: true });
   await teardown();
   rmSync(root, { recursive: true, force: true });
 }, 60_000);
@@ -136,26 +196,83 @@ describe('a world\'s sea through the backend', () => {
     expect(roleIn(plain!, 100, -10, 40)).toBe(VOXEL_ROLE.air);
   }, 120_000);
 
-  it('a channel dug from the pit to the sea flips the pit\'s columns when the edit\'s far rebuild lands', async () => {
+  it('a channel dug from the pit to the sea flips the pit\'s columns: the feed names their chunks the dig did not touch; the edit\'s far rebuild lands them', async () => {
     const dug = await post({ op: 'editVoxels', projectId: PROJECT, requestId: `req-${randomBytes(16).toString('hex')}`, args: { world: WORLD, command: { v: 5, grid: 0, kind: 'fill', min: [47, -5, 40], max: [81, -1, 41], mode: 'dig' } } });
     expect(dug.status, JSON.stringify(dug.json)).toBe(200);
+    // The dig's cells lie in chunk row cz 1; the pit runs on into cz 2, whose chunk the feed names with the sea's side.
+    const change = await changeAt(dug.json['revision'] as number);
+    const named = (change['chunks'] as number[][]).map(keyOf);
+    expect(named).toContain('1,-1,2');
+    expect((change['water'] as { chunks: number[][] }).chunks.map(keyOf)).toContain('1,-1,2');
+    expect((change['water'] as { parts: number }).parts & 32, 'the liquid part').toBe(32);
     await worlds().farSettled(PROJECT, WORLD);
     const mask = await servedMask();
     expect(seaMaskAt(mask, seaColumnOf(38), seaColumnOf(36))).toBe(true);
     const src = new SeaChunkSource({ grid, inner: await lattice(), sea: () => ({ spec: SEA, mask }), decompress });
-    const [r] = await src.read([{ cx: 1, cy: -1, cz: 1 }]);
+    const [r, past] = await src.read([{ cx: 1, cy: -1, cz: 1 }, { cx: 1, cy: -1, cz: 2 }]);
     expect(roleIn(r!, 38, -5, 36), 'the pit\'s floor row, open to the level').toBe(VOXEL_ROLE.liquid);
+    expect(roleIn(past!, 38, -5, 68), 'the pit past the dug chunk').toBe(VOXEL_ROLE.liquid);
   }, 120_000);
 
-  it('a new sea level set in the scene builds the cache and its mask again', async () => {
+  it('a new sea level set in the scene builds again only the chunks of the columns sea under either level, named on the feed, equal to a whole build', async () => {
+    const before = await servedMask();
+    const revision = (await farInfo())['manifest'] as { revision: number };
     const set = await cmd('setComponent', { entityId: worldEntity, component: 'voxelWorld', value: { world: WORLD, sea: { level: -3, material: WATER } } });
     expect(set.status, JSON.stringify(set.json)).toBe(200);
-    await worlds().farSettled(PROJECT, WORLD);
+    // The world's revision moves on with no cell written: the feed names the sea's chunks under either level.
+    const change = await changeAt(revision.revision + 1);
+    expect(change['op']).toBe('seaChanged');
+    const settled = await worlds().farSettled(PROJECT, WORLD);
+    expect(settled !== null && 'nodes' in settled, `the cache is rebuilt, not dropped: ${JSON.stringify(settled)}`).toBe(true);
     const info = await farInfo();
     expect(info['sea']).toEqual({ level: -3, material: WATER });
     // At -3 m the surface row (-7) lies under the pit's floor and the channel's: ground closes them, the air past it is sea.
     const mask = await servedMask();
     expect(seaMaskAt(mask, seaColumnOf(38), seaColumnOf(36))).toBe(false);
     expect(seaMaskAt(mask, seaColumnOf(100), seaColumnOf(40))).toBe(true);
-  }, 120_000);
+    // Only the chunk columns sea under either level: none under the plateau (5 … 15 each way) nor the land's (0, 0).
+    const named = (change['chunks'] as number[][]).map(keyOf).sort();
+    expect(named).toEqual(seaChunksOf(before, mask));
+    expect(named.length).toBe(256 - 11 * 11 - 3);
+    expect(named).not.toContain('0,-1,0');
+    expect(named).not.toContain('9,-1,9');
+    // The rebuilt cache equals a whole build with that sea, byte for byte.
+    const whole = join(root, 'whole');
+    await buildFarCache(join(projectDir, 'voxels', WORLD), whole, { sea: { spec: { level: -3, material: WATER }, mask } });
+    expect(filesOf(farCacheDir(projectDir, WORLD))).toEqual(filesOf(whole));
+    rmSync(whole, { recursive: true, force: true });
+  }, 180_000);
+
+  it('an export composes the sea where its chunks are read (its voxel workers, the shipped mask); its region files hold none', async () => {
+    const r = await fetch(`${base()}/api/v1/admin/projects/${PROJECT}/export`, { method: 'POST', headers: { authorization: `Bearer ${ADMIN}`, 'content-type': 'application/json' }, body: '{}' });
+    const json = (await r.json()) as { outputDir?: string };
+    expect(r.status, JSON.stringify(json)).toBe(200);
+    const out = join(exportRoot, String(json.outputDir));
+    const readOut = (path: string): Uint8Array | null => (existsSync(join(out, path)) ? new Uint8Array(readFileSync(join(out, path))) : null);
+    const content = readRuntimeContentSync(JSON.parse(readFileSync(join(out, 'manifest.json'), 'utf8')), readOut) as unknown as { voxelWorlds?: ShippedVoxelWorld[] };
+    const row = (content.voxelWorlds ?? []).find((w) => w.world === WORLD)!;
+    // The sea as the shipped scene sets it: what the runtime opens the world with.
+    const scene = JSON.parse(readFileSync(join(out, 'scene.json'), 'utf8')) as { entities?: Array<{ components: Record<string, { world?: string; sea?: { level: number; material: number } }> }>; scene?: { entities?: Array<{ components: Record<string, { world?: string; sea?: { level: number; material: number } }> }> } };
+    const sea = [...(scene.entities ?? []), ...(scene.scene?.entities ?? [])].map((e) => e.components['voxelWorld']).find((v) => v?.world === WORLD)?.sea;
+    expect(sea).toEqual({ level: -3, material: WATER });
+    const io = { read: async (path: string): Promise<ArrayBuffer> => new Uint8Array(readFileSync(join(out, path))).buffer, sha256Hex: async (b: Uint8Array): Promise<string> => createHash('sha256').update(b).digest('hex') };
+    const conn = await shippedVoxelPorts({ worlds: content.voxelWorlds!, io, workerUrl: '', createWorker: () => nodePoolWorker(workerFile), workers: 1 }).open(WORLD, { sea: sea! });
+    try {
+      const [inSea, under] = await conn.source.read([{ cx: 3, cy: -1, cz: 1 }, { cx: 1, cy: -1, cz: 1 }]);
+      expect(roleIn(inSea!, 100, -10, 40)).toBe(VOXEL_ROLE.liquid);
+      expect(roleIn(inSea!, 100, -3, 40), 'over the level').toBe(VOXEL_ROLE.air);
+      expect(roleIn(under!, 60, -10, 40), 'air sealed under the ground stays dry').toBe(VOXEL_ROLE.air);
+      // The shipped region files: the same chunk, read without the sea, holds none.
+      const [plain] = await shippedChunkSource(row, async (f) => new Uint8Array(readFileSync(join(out, 'content', 'sha256', f.digest)))).read([{ cx: 3, cy: -1, cz: 1 }]);
+      expect(roleIn(plain!, 100, -10, 40)).toBe(VOXEL_ROLE.air);
+      // Without a sea named the world opens as its files hold it.
+      const dry = await shippedVoxelPorts({ worlds: content.voxelWorlds!, io, workerUrl: '', createWorker: () => nodePoolWorker(workerFile), workers: 1 }).open(WORLD);
+      const [d] = await dry.source.read([{ cx: 3, cy: -1, cz: 1 }]);
+      dry.pool.close();
+      expect(roleIn(d!, 100, -10, 40)).toBe(VOXEL_ROLE.air);
+    } finally {
+      conn.pool.close();
+      rmSync(out, { recursive: true, force: true });
+    }
+  }, 180_000);
 });

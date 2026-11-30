@@ -237,10 +237,20 @@ export interface VoxelWorldConnection {
   readonly gridStamp?: StructureStampRule | null;
 }
 
+/** What a world is opened with beside its name. */
+export interface VoxelWorldOpenOptions {
+  /** The world's sea (metres, a liquid's voxel id; absent: none). */
+  readonly sea?: { readonly level: number; readonly material: number };
+}
+
 /** How the runtime reaches a project's voxel worlds (absent: a game's voxel worlds stream nothing and read null). */
 export interface VoxelWorldPorts {
-  /** Opens a world by its name (`voxels/<world>/`); a rejection leaves the world unloaded (logged). */
-  open(world: string): Promise<VoxelWorldConnection>;
+  /**
+   * Opens a world by its name (`voxels/<world>/`); a rejection leaves the world unloaded (logged). `options.sea`: the
+   * world's sea as its component sets it, which the connection's source composes (from the world's sea mask) where
+   * the ports do not compose it already.
+   */
+  open(world: string, options?: VoxelWorldOpenOptions): Promise<VoxelWorldConnection>;
   /** The project's quality levels (absent: the engine's): the level the page reports scales each world's distances and sets its budget. */
   readonly qualityLevels?: readonly QualityLevelConfig[];
   /** The build's materials (resolved, as it ships them): the voxel ones answer `ctx.voxels.materialOf` (absent: none). */
@@ -464,7 +474,7 @@ export class VoxelWorldHost {
     });
     if (ports === null) return;
     this.opening = true;
-    ports.open(this.name).then(
+    ports.open(this.name, component.sea !== undefined ? { sea: component.sea } : {}).then(
       (conn) => this.connect(conn),
       (e: unknown) => {
         this.opening = false;

@@ -26,7 +26,7 @@
  *
  * Pure: no I/O.
  */
-import { VOXEL_SIZE_M, type ChunkCoord, type ChunkGrid } from './coords';
+import { chunkGrid, VOXEL_SIZE_M, type ChunkCoord, type ChunkGrid } from './coords';
 import type { DenseChunk } from './dense-chunk';
 import { SEA_MASK_COLUMN_M, seaMaskAt, type SeaMask } from './far-liquid';
 import { decodeInto, scratchOf } from './prop-source';
@@ -138,6 +138,16 @@ export function seaReaches(grid: ChunkGrid, cx: number, cy: number, cz: number, 
   return false;
 }
 
+/** The part of a mask over chunk column (cx, cz) (what a column's composition reads; a worker is sent no more). */
+export function seaMaskOfChunkColumn(grid: ChunkGrid, mask: SeaMask, cx: number, cz: number): SeaMask {
+  const n = grid.edge / SEA_COLUMN_CELLS;
+  const x0 = seaColumnOf(cx * grid.edge);
+  const z0 = seaColumnOf(cz * grid.edge);
+  const bits = new Uint8Array(Math.ceil((n * n) / 8));
+  for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) if (seaMaskAt(mask, x0 + i, z0 + k)) bits[(k * n + i) >> 3]! |= 1 << ((k * n + i) & 7);
+  return { revision: mask.revision, x0, z0, width: n, depth: n, bits };
+}
+
 /** The highest chunk row (cy) the sea holds a cell in. */
 export function seaTopChunk(grid: ChunkGrid, level: number): number {
   return Math.floor(seaSurfaceRow(level) / grid.edge);
@@ -214,6 +224,67 @@ export function seaComposedCodec(grid: ChunkGrid, read: RegionChunkRead, sea: Se
   return bytes;
 }
 
+/** The sea job's kind: a chunk column's composition run in a voxel worker (where the region frames are decoded). */
+export const SEA_COMPOSE_JOB = 'sea-compose';
+
+/**
+ * One chunk column's composition: its reads from the sea's top chunk down
+ * to its lowest asked chunk (rows descending, none skipped), and which of
+ * them were asked for (`want`, indices into `reads`).
+ */
+export interface SeaColumnInput {
+  readonly edge: ChunkGrid['edge'];
+  readonly sea: SeaSpec;
+  readonly mask: SeaMask;
+  readonly reads: readonly RegionChunkRead[];
+  readonly want: readonly number[];
+}
+
+/**
+ * The asked chunks of a column with the sea composed (in `want`'s order):
+ * raw codec bytes, air, or damaged (a damaged chunk over one leaves it
+ * unread). The one composition: the calling thread runs it where it can
+ * decode a frame, a voxel worker's {@link SEA_COMPOSE_JOB} where it cannot.
+ */
+export function composeSeaColumn(grid: ChunkGrid, input: SeaColumnInput, decompress: (b: Uint8Array) => Uint8Array): RegionChunkRead[] {
+  const { sea, mask, reads } = input;
+  const wanted = new Set(input.want);
+  const byIndex = new Map<number, RegionChunkRead>();
+  const open = seaOpenStart(grid);
+  const s = scratchOf(grid);
+  let failed: string | null = null;
+  reads.forEach((r, i) => {
+    const ask = wanted.has(i);
+    if (r.kind === 'damaged') {
+      if (ask) byIndex.set(i, r);
+      failed ??= `the chunk over it at row ${r.cy}: ${r.reason}`;
+      return;
+    }
+    const at = { cx: r.cx, cy: r.cy, cz: r.cz };
+    try {
+      if (failed !== null) throw new Error(failed);
+      if (!ask) {
+        decodeInto(s, regionChunkCodecBytes(grid, r, decompress), s.prop);
+        seaOpenThrough(s.prop, grid, r.cy, sea.level, open);
+        return;
+      }
+      const bytes = seaComposedCodec(grid, r, sea, mask, open, decompress);
+      byIndex.set(i, bytes === null ? { ...at, kind: 'air' } : { ...at, kind: 'stored', bytes, raw: true });
+    } catch (e) {
+      if (ask) byIndex.set(i, { ...at, kind: 'damaged', reason: `sea: ${e instanceof Error ? e.message : String(e)}` });
+      failed ??= e instanceof Error ? e.message : String(e);
+    }
+  });
+  return input.want.map((i) => byIndex.get(i)!);
+}
+
+/** The sea job's handler body (stream-handlers.ts registers it): a column composed with the worker's decoder. */
+export function seaComposeJob(decompress: (b: Uint8Array) => Uint8Array, raw: unknown): { output: { reads: RegionChunkRead[] }; transfer: ArrayBuffer[] } {
+  const input = raw as SeaColumnInput;
+  const reads = composeSeaColumn(chunkGrid(input.edge), input, decompress);
+  return { output: { reads }, transfer: reads.flatMap((r) => (r.kind === 'stored' ? [r.bytes.buffer as ArrayBuffer] : [])) };
+}
+
 /**
  * A lattice's chunks with the world's sea composed: a chunk the sea does not
  * reach is the inner source's read unchanged; one it reaches is decoded,
@@ -221,13 +292,16 @@ export function seaComposedCodec(grid: ChunkGrid, read: RegionChunkRead, sea: Se
  * from the chunks over it up to the sea's top chunk (read from the inner
  * source with the batch, those not asked for as well). `sea()` is read at
  * each read (null: no sea, or no mask yet), so a rebuilt mask is seen at once.
+ * A thread that decodes frames composes in place (`decompress`); one that
+ * cannot (an exported game's simulation thread) hands each column to a
+ * voxel worker (`compose`, the {@link SEA_COMPOSE_JOB}).
  */
 export class SeaChunkSource implements ChunkSource {
   readonly rowAxis: ChunkSource['rowAxis'];
   /** Chunks the sea was composed into. */
   composed = 0;
 
-  constructor(private readonly o: { readonly grid: ChunkGrid; readonly inner: ChunkSource; sea(): { readonly spec: SeaSpec; readonly mask: SeaMask } | null; decompress(bytes: Uint8Array): Uint8Array }) {
+  constructor(private readonly o: { readonly grid: ChunkGrid; readonly inner: ChunkSource; sea(): { readonly spec: SeaSpec; readonly mask: SeaMask } | null } & ({ decompress(bytes: Uint8Array): Uint8Array } | { compose(input: SeaColumnInput): Promise<RegionChunkRead[]> })) {
     this.rowAxis = o.inner.rowAxis;
   }
 
@@ -243,6 +317,7 @@ export class SeaChunkSource implements ChunkSource {
     // The reached chunks by column, and the chunks over them the batch did not ask for.
     const columns = new Map<string, number[]>();
     const extra: ChunkCoord[] = [];
+    const asked = new Set<string>();
     reads.forEach((r, i) => {
       if (r.kind === 'damaged' || !seaReaches(grid, r.cx, r.cy, r.cz, sea.spec, sea.mask)) return;
       const ck = `${r.cx},${r.cz}`;
@@ -251,39 +326,27 @@ export class SeaChunkSource implements ChunkSource {
       list.push(i);
       for (let y = r.cy + 1; y <= top; y++) {
         const k = key(r.cx, y, r.cz);
-        if (byKey.has(k) || extra.some((c) => c.cx === r.cx && c.cy === y && c.cz === r.cz)) continue;
+        if (byKey.has(k) || asked.has(k)) continue;
+        asked.add(k);
         extra.push({ cx: r.cx, cy: y, cz: r.cz });
       }
     });
     if (columns.size === 0) return reads;
     if (extra.length > 0) for (const r of await this.o.inner.read(extra)) byKey.set(key(r.cx, r.cy, r.cz), r);
     const out = reads.slice();
-    const s = scratchOf(grid);
-    for (const list of columns.values()) {
-      list.sort((a, b) => reads[b]!.cy - reads[a]!.cy);
-      const { cx, cz } = reads[list[0]!]!;
-      const open = seaOpenStart(grid);
-      let y = top;
-      let failed: string | null = null;
-      for (const i of list) {
-        const r = reads[i]!;
-        try {
-          if (failed !== null) throw new Error(failed);
-          for (; y > r.cy; y--) {
-            const over = byKey.get(key(cx, y, cz))!;
-            if (over.kind === 'damaged') throw new Error((failed = `the chunk over it at row ${y}: ${over.reason}`));
-            decodeInto(s, regionChunkCodecBytes(grid, over, this.o.decompress), s.prop);
-            seaOpenThrough(s.prop, grid, y, sea.spec.level, open);
-          }
-          y = r.cy - 1;
-          const bytes = seaComposedCodec(grid, r, sea.spec, sea.mask, open, this.o.decompress);
-          this.composed++;
-          out[i] = bytes === null ? { cx: r.cx, cy: r.cy, cz: r.cz, kind: 'air' } : { cx: r.cx, cy: r.cy, cz: r.cz, kind: 'stored', bytes, raw: true };
-        } catch (e) {
-          out[i] = { cx: r.cx, cy: r.cy, cz: r.cz, kind: 'damaged', reason: `sea: ${e instanceof Error ? e.message : String(e)}` };
-        }
-      }
-    }
+    await Promise.all(
+      [...columns.values()].map(async (list) => {
+        list.sort((a, b) => reads[b]!.cy - reads[a]!.cy);
+        const { cx, cz } = reads[list[0]!]!;
+        const lowest = reads[list[list.length - 1]!]!.cy;
+        const column: RegionChunkRead[] = [];
+        for (let y = top; y >= lowest; y--) column.push(byKey.get(key(cx, y, cz))!);
+        const input: SeaColumnInput = { edge: grid.edge, sea: sea.spec, mask: seaMaskOfChunkColumn(grid, sea.mask, cx, cz), reads: column, want: list.map((i) => top - reads[i]!.cy) };
+        const done = 'decompress' in this.o ? composeSeaColumn(grid, input, this.o.decompress) : await this.o.compose(input);
+        list.forEach((i, k) => (out[i] = done[k]!));
+        this.composed += list.length;
+      }),
+    );
     return out;
   }
 

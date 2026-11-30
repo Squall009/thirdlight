@@ -245,6 +245,13 @@ export class RangeWorld {
   private farStreamer: Pick<VoxelStreamer, 'far'> | null = null;
   /** The far nodes of the changes before it read again ({@link farCurrent}). */
   private farFollow: Promise<void> = Promise.resolve();
+  /**
+   * The chunks of changes with a media side (the sea's among them: a breach, a sea set again), read again once more when
+   * the far route's next answer shows another sea mask or spec than the one they were read with.
+   */
+  private readonly seaWaiting = new Map<string, ChunkCoord>();
+  private seaTimer: ReturnType<typeof setTimeout> | null = null;
+  private seaStreamer: Pick<VoxelStreamer, 'refresh'> | null = null;
 
   private constructor(
     private readonly o: RangeWorldOptions,
@@ -312,6 +319,7 @@ export class RangeWorld {
     this.followFar(streamer, chunks);
     // The water's chunks are among the change's; each rebuilds the water's parts round its cells, apart from the edit's.
     const water = c.water === undefined ? undefined : { chunks: c.water.chunks.map(([cx, cy, cz]) => ({ cx, cy, cz })), box: c.water.box, parts: c.water.parts };
+    if (water !== undefined) this.followSea(streamer, water.chunks);
     return streamer.refresh(chunks, c.box, c.parts, c.materialSwaps, water);
   }
 
@@ -365,12 +373,42 @@ export class RangeWorld {
     if (chunks.length === 0) return;
     try {
       const info = (await (await fetch(`${this.o.url}/far`, { headers: this.o.headers ?? {} })).json()) as FarInfo;
-      if (info.ok) await readSea(this.o.url, this.o.headers ?? {}, info, this.sea);
+      if (info.ok) this.seaMoved(await readSea(this.o.url, this.o.headers ?? {}, info, this.sea));
     } catch {
       // The backend is gone (stopped, restarting): its far cache is read again whole when the world is opened again.
       return;
     }
     this.farStreamer?.far?.refresh(chunks);
+  }
+
+  /**
+   * A change's media chunks wait for the sea the far route answers after it: the far field's follow reads it
+   * ({@link farLanded}); a page drawing no far field asks for it here, once the change's rebuild settled.
+   */
+  private followSea(streamer: Pick<VoxelStreamer, 'refresh' | 'far'>, chunks: readonly ChunkCoord[]): void {
+    this.seaStreamer = streamer;
+    for (const c of chunks) this.seaWaiting.set(`${c.cx},${c.cy},${c.cz}`, c);
+    if (this.far.opened() && streamer.far !== null) return;
+    if (this.seaTimer !== null) clearTimeout(this.seaTimer);
+    this.seaTimer = setTimeout(() => {
+      this.seaTimer = null;
+      void (async () => {
+        try {
+          const info = (await (await fetch(`${this.o.url}/far`, { headers: this.o.headers ?? {} })).json()) as FarInfo;
+          // A cache still being built answers later: its sea is read with the far info then.
+          if (info.ok) this.seaMoved(await readSea(this.o.url, this.o.headers ?? {}, info, this.sea));
+        } catch {
+          // The backend is gone: the world is read again whole when it is opened again.
+        }
+      })();
+    }, FAR_FOLLOW_SETTLE_MS);
+  }
+
+  /** The sea was read after the waiting changes: their chunks read again with it when it moved. */
+  private seaMoved(moved: boolean): void {
+    const chunks = [...this.seaWaiting.values()];
+    this.seaWaiting.clear();
+    if (moved && chunks.length > 0) this.seaStreamer?.refresh(chunks);
   }
 
   /**
