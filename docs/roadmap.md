@@ -130,7 +130,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 7. **48**: retirement of block layers, heightfield terrain and generated architecture, and the merge to main. **No
    converters or migration helper** (owner, 2026-11-30): a project holding the removed systems opens with each removed
    component reported and its data left untouched, and is broken until it is rebuilt in the voxel workflow in its own
-   repo; voxel splines move onto 47p's overlay as the old terrain splines go. The owner's demo project (real
+   repo (plan `docs/plan-phase-48.md`, proposed 2026-11-30); voxel splines move onto 47p's overlay as the old terrain splines go. The owner's demo project (real
    art, the stress scene) comes in here, built on the merged version.
 8. **49 Water**: the liquid derive, surface shader, flow, falls, queries and buoyancy; far-node side channels.
 9. **50 Vegetation rendering**: LODs; impostors only if 47p's bricks do not carry the middle distance (decided
