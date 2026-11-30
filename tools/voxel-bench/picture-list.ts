@@ -24,8 +24,8 @@ export const PICTURE_RUNS = Object.freeze({
   // stamped trees and rocks), placed for their cameras alone: the other runs' pictures keep the bare ground they have
   // had from phase to phase.
   cover: Object.freeze([] as string[]),
-  // The bench water (bench-water.ts: a lake, a river, a fall, a lava trench), placed for its cameras alone; the sea
-  // cameras frame the place a sea will stand, with nothing placed.
+  // The bench water (bench-water.ts: a lake, a river, a fall, a lava trench and the world's sea at its west edge),
+  // placed for its cameras alone.
   water: Object.freeze([] as string[]),
 });
 export type PictureRun = keyof typeof PICTURE_RUNS;
@@ -90,8 +90,8 @@ export const PICTURES: readonly PictureEntry[] = Object.freeze([
   world('L32', 'water-under', 'water', 'Under a lake looking up', 'the eye under the lake\'s surface looking up: what the surface looks like from below (today no underwater look: whatever the plain liquid draws from inside)'),
   world('L33', 'water-line', 'water', 'At the waterline', 'the eye on the lake\'s surface looking along it: the line where water meets air across the picture, clean or torn'),
   world('L34', 'lava-night', 'water', 'Lava at night beside a house', 'a lava trench by the reference house\'s north wall at night: the lava\'s orange colour, whether it lights the wall or ground (today it does not: no glow from a liquid)'),
-  world('L35', 'sea-shore', 'water', 'The sea\'s place from its shore', 'the valley floor running out of the world at its west edge, from a valley side 1.7 m up: where a sea will stand (none yet), the world\'s edge past it'),
-  world('L36', 'sea-far', 'water', 'The sea\'s place from far', 'the same valley mouth at the world\'s west edge from 660 m off and 140 m up: the land round it in the far field, the edge, the sky past it (no sea yet)'),
+  world('L35', 'sea-shore', 'water', 'The sea\'s place from its shore', 'the valley floor running out of the world at its west edge, from a valley side 1.7 m up: the sea over it out to the world\'s edge (its plain look until 49b)'),
+  world('L36', 'sea-far', 'water', 'The sea\'s place from far', 'the same valley mouth at the world\'s west edge from 660 m off and 140 m up: the land round it in the far field, the sea over the valley mouth, the edge, the sky past it'),
   screen('E1', 'editor', 'The editor with a scene', 'the default editor: Scene and Game tabs, Hierarchy, Inspector, Project dock, a house selected with its gizmo, panels not overlapping'),
   screen('E2', 'structure', 'Structure mode', 'a two-storey house with a door and a window, the Shape tool\'s corner and edge handles on it, the mode\'s panel and Done button'),
   screen('E3', 'water', 'A water body', 'a lake filling a dug hollow, selected: its level handle, the Inspector\'s water state, the water surface drawn'),

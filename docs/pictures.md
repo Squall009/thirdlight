@@ -51,9 +51,9 @@ one line of what to look for.
   rebuild lands. The water is the worlds' own (voxel id 5, the record `run.mjs textures --water` gives staging's
   project: the town's ponds, the hilly world's lakes and the caves' pools are id 5 too). L29 the lake from 17 m off at
   noon, L30 the river from over its start, L31 the fall from beside the slope, L32 the eye under the lake looking up,
-  L33 the eye on the lake's surface, L34 the lava trench at night; L35 and L36 the place a sea will stand, a valley
-  whose floor runs out of the world at its west edge 15–22 m up (`BENCH_SEA`), from its side and from 660 m off and
-  140 m up: no sea is placed until a world can hold one (49a.1). The run's JSON holds what the bench wrote
+  L33 the eye on the lake's surface, L34 the lava trench at night; L35 and L36 the world's sea (set at 24 m on the
+  world's object, `BENCH_SEA`, from 49a.2) over a valley whose floor runs out of the world at its west edge 15–22 m
+  up, from its side and from 660 m off and 140 m up; setting it builds the far cache again whole. The run's JSON holds what the bench wrote
   (`benchWater`).
 - **E1–E16, editor screens**, 1600 × 900: the editor with a scene, structure mode, a water body, a spline road (a
   fresh backend's made yard), the voxel world page and Play with the Profiler (staging's town), and the world mode

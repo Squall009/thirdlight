@@ -74,9 +74,12 @@ describe('the bench water', () => {
   it('places its steps through the commands and takes out only what it wrote, newest first', async () => {
     const sent: string[] = [];
     let undone = 0;
+    let seaArgs: Record<string, unknown> = {};
     const api = {
       command: async (op: string) => void sent.push(op),
       raw: async (op: string, args: Record<string, unknown>) => {
+        if (op === 'queryEntities') return { entities: [{ entity: { id: 'w', components: { voxelWorld: { world: 'far', bakeLevel: 1 } } } }] };
+        if (op === 'setComponent') seaArgs = args;
         if (op === 'undo') {
           undone++;
           return { ok: true };
@@ -87,9 +90,12 @@ describe('the bench water', () => {
       },
     };
     const placed = await placeBenchWater(api, 'far', undefined, () => undefined);
-    expect(sent).toEqual(['setMaterial', 'editVoxels:brush', 'createEntity:waterBody', 'createEntity:spline', 'createEntity:spline', 'editVoxels:brush', 'editVoxels:flood']);
+    expect(sent).toEqual(['setMaterial', 'editVoxels:brush', 'createEntity:waterBody', 'createEntity:spline', 'createEntity:spline', 'editVoxels:brush', 'editVoxels:flood', 'setComponent:']);
+    // The sea set on the world's object, the rest of its component kept.
+    expect(placed.facts['sea']).toMatchObject({ level: 24, placed: true });
+    expect(seaArgs).toEqual({ entityId: 'w', component: 'voxelWorld', value: { world: 'far', bakeLevel: 1, sea: { level: 24, material: BENCH_WATER_ID } } });
     await placed.undo();
-    expect(undone).toBe(5);
+    expect(undone).toBe(6);
     expect(sent.at(-1)).toBe('deleteMaterial');
   });
 

@@ -11,9 +11,9 @@
  *   liquid steps down the slope.
  * - **The lava**: a liquid material in a glowing orange (its emissive colour; nothing draws the glow yet), filled by
  *   one flood stroke into a trench dug beside the reference house's north wall.
- * - **The sea** is not placed: a world's sea (`voxelWorld.sea`) is built from 49a.1 on. `BENCH_SEA` names where it
- *   will stand (a valley that meets the world's west edge with its floor under the level) and the sea cameras frame
- *   that place; the step that sets the world's sea there is left for the item that builds it.
+ * - **The sea**: the world's sea (`voxelWorld.sea`) set on its object at `BENCH_SEA`'s level in the bench's water,
+ *   where a valley meets the world's west edge with its floor under the level; the sea cameras frame that place. The
+ *   backend floods its mask from the world's edge and every reader composes its cells (none is written).
  *
  * Engine-owned test data for pictures, not a product feature.
  */
@@ -59,10 +59,7 @@ export const WATER_LAVA = Object.freeze({
   reach: 8,
 });
 
-/**
- * Where a sea will stand: the world's west edge, where a valley floor runs out of the world 15–22 m up (z 2,660 …
- * 2,780 m). Nothing sets it yet: the world's sea is built from 49a.1 on, and the bench's sea step goes in then.
- */
+/** Where the sea stands: the world's west edge, where a valley floor runs out of the world 15–22 m up (z 2,660 … 2,780 m). */
 export const BENCH_SEA = Object.freeze({ level: 24, edge: 'west', bay: Object.freeze({ x: -4096, z0: 2660, z1: 2780 }) });
 
 /** Where the wading screen's walker stands: the lake's west shallows, about 0.6 m deep. */
@@ -107,8 +104,20 @@ export interface BenchWaterApi {
 }
 
 /** The bench water's parts: the wading screen needs the lake alone. */
-export type BenchWaterPart = 'lake' | 'river' | 'fall' | 'lava';
-export const BENCH_WATER_PARTS: readonly BenchWaterPart[] = Object.freeze(['lake', 'river', 'fall', 'lava']);
+export type BenchWaterPart = 'lake' | 'river' | 'fall' | 'lava' | 'sea';
+export const BENCH_WATER_PARTS: readonly BenchWaterPart[] = Object.freeze(['lake', 'river', 'fall', 'lava', 'sea']);
+
+/** `setComponent`'s args for the world's object with the bench's sea set on its `voxelWorld` (the rest as it is). */
+async function seaComponent(b: BenchWaterApi, world: string): Promise<Record<string, unknown>> {
+  const q = await b.raw('queryEntities', { component: 'voxelWorld', limit: 16384 });
+  const rows = (q['entities'] ?? []) as Array<{ id?: string; entity?: { id: string; components?: Record<string, unknown> }; components?: Record<string, unknown> }>;
+  for (const r of rows) {
+    const e = r.entity ?? (r as { id: string; components?: Record<string, unknown> });
+    const v = e.components?.['voxelWorld'] as Record<string, unknown> | undefined;
+    if (v?.['world'] === world) return { entityId: e.id, component: 'voxelWorld', value: { ...v, sea: { level: BENCH_SEA.level, material: BENCH_WATER_ID } } };
+  }
+  throw new Error(`the bench sea: no object brings voxel world ${world}`);
+}
 
 /**
  * Places the bench water's `parts` in `world`; returns what was written and the undo. A step refused `no_change`
@@ -122,8 +131,9 @@ export async function placeBenchWater(b: BenchWaterApi, world: string, parts: re
   if (parts.includes('river')) steps.push(['river', 'createEntity', riverEntity(WATER_RIVER)]);
   if (parts.includes('fall')) steps.push(['fall', 'createEntity', riverEntity(WATER_FALL)]);
   if (lava) steps.push(['lava trench', 'editVoxels', { world, command: lavaTrenchStroke() }], ['lava fill', 'editVoxels', { world, command: lavaFloodStroke() }]);
+  if (parts.includes('sea')) steps.push(['sea', 'setComponent', await seaComponent(b, world)]);
   let written = 0;
-  const facts: Record<string, unknown> = { water: BENCH_WATER_ID, ...(lava ? { lava: BENCH_LAVA_MATERIAL.voxel } : {}), lake: WATER_LAKE, river: WATER_RIVER, fall: WATER_FALL, lavaTrench: WATER_LAVA, sea: { ...BENCH_SEA, placed: false } };
+  const facts: Record<string, unknown> = { water: BENCH_WATER_ID, ...(lava ? { lava: BENCH_LAVA_MATERIAL.voxel } : {}), lake: WATER_LAKE, river: WATER_RIVER, fall: WATER_FALL, lavaTrench: WATER_LAVA, sea: { ...BENCH_SEA, placed: parts.includes('sea') } };
   for (const [name, op, args] of steps) {
     const r = await b.raw(op, args);
     const code = (r['error'] as { code?: string } | undefined)?.code;
