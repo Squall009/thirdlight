@@ -27,7 +27,7 @@ The project save document (its version and migrations), the slot count, the engi
 | `thumbnail.height` | int |  | 16 – 512, step 1 | **Height.** Pixels. (required) |
 | `thumbnail.format` | enum: `jpeg`, `webp` |  |  | **Format.** JPEG or WebP. (required) |
 | `thumbnail.quality` | number |  | 0.1 – 1, step 0.05 | **Quality.** Encoder quality. |
-| `settings` | list of JSON: `SettingsField` ([SettingsField](types-p-t.md#type-settings-field)) |  |  | **Settings document.** The fields the game's settings screen writes (ctx.saves.setSetting): { key, type: bool\|number\|string\|enum, default, label?, min?, max?, values?, engine?: music\|sfx\|ui\|quality\|frameRateCap }. |
+| `settings` | list of JSON: `SettingsField` ([SettingsField](types-s-v.md#type-settings-field)) |  |  | **Settings document.** The fields the game's settings screen writes (ctx.saves.setSetting): { key, type: bool\|number\|string\|enum, default, label?, min?, max?, values?, engine?: music\|sfx\|ui\|quality\|frameRateCap }. |
 
 <a id="content-settings"></a>
 ## settings — Gameplay settings
@@ -214,4 +214,4 @@ Each scene's saved lighting (written by the lighting bake).
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `lighting` | map scene id → JSON: `LightingBake` ([LightingBake](types-e-p.md#type-lighting-bake)) |  |  | **Baked lighting.** Scene → its bake. (written by a tool) |
+| `lighting` | map scene id → JSON: `LightingBake` ([LightingBake](types-i-s.md#type-lighting-bake)) |  |  | **Baked lighting.** Scene → its bake. (written by a tool) |

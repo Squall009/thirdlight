@@ -1,4 +1,4 @@
-# Types (AcknowledgeBehaviorTrustArgs to EffectParameter)
+# Types (AcknowledgeBehaviorTrustArgs to HeightFogConfig)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -359,458 +359,6 @@ Declared in `packages/commands/src/types.ts`.
 interface ApplySurfacePresetArgs {
   entityId: string;
   preset: SurfacePresetName;
-}
-```
-
-<a id="type-architecture-fill-shapes"></a>
-### ARCHITECTURE_FILL_SHAPES
-
-Declared in `packages/project-model/src/architecture.ts`.
-
-```ts
-const ARCHITECTURE_FILL_SHAPES: readonly ["flat", "coffered", "barrel", "groin", "gable", "hip", "mansard"];
-```
-
-<a id="type-architecture-roof-shapes"></a>
-### ARCHITECTURE_ROOF_SHAPES
-
-Declared in `packages/project-model/src/architecture.ts`.
-
-```ts
-const ARCHITECTURE_ROOF_SHAPES: readonly ["flat", "gable", "hip", "mansard"];
-```
-
-<a id="type-architecture-building"></a>
-### ArchitectureBuilding
-
-Declared in `packages/project-model/src/architecture.ts`.
-
-```ts
-/**
- * A building: a room outline (its footprint, drawn with the inside to the
- * right of travel) with storeys, an inside preset (`preset`), a facade
- * (`outside`), doors and windows (`openings`), stairs and floor holes, plus
- * a roof over its top storey. One definition makes the exterior and the
- * interior, so windows, doors and storey heights match on both sides. The
- * interior is made in place (absent `interior`: cut-aways show it) or in a
- * scene of its own, its doors linked to the exterior's both ways.
- */
-interface ArchitectureBuilding extends ArchitectureOutline {
-  /** The roof over the top storey (absent: none). */
-  roof?: ArchitectureRoof;
-  /** The interior is a scene of its own (absent: in place). */
-  interior?: ArchitectureBuildingInterior;
-  /** A room program (a `room-program` graph) splitting the footprint into rooms at load (absent: one room; outlines naming the building as theirs replace it). */
-  program?: string;
-}
-```
-
-<a id="type-architecture-building-interior"></a>
-### ArchitectureBuildingInterior
-
-Declared in `packages/project-model/src/architecture.ts`.
-
-```ts
-/**
- * Where a building's interior is made when it is a scene of its own: that
- * scene (not the building's) gets the interior at the building's place
- * moved by `offset`, made by the build from this definition, so its walls,
- * openings and storeys are the exterior's.
- */
-interface ArchitectureBuildingInterior {
-  scene: string;
-  /** Metres from the building's place to its interior's (absent: none: the interior stands where the building does). */
-  offset?: [number, number, number];
-}
-```
-
-<a id="type-architecture-element"></a>
-### ArchitectureElement
-
-Declared in `packages/project-model/src/architecture.ts`.
-
-```ts
-type ArchitectureElement = ArchitectureSweep | ArchitectureRepeat | ArchitectureFill;
-```
-
-<a id="type-architecture-fill"></a>
-### ArchitectureFill
-
-Declared in `packages/project-model/src/architecture.ts`.
-
-```ts
-interface ArchitectureFill extends ElementBase {
-  kind: 'fill';
-  /** A closed path (its points' heights are averaged into the fill's base). */
-  path: ArchitecturePath;
-  shape: ArchitectureFillShape;
-  /** The slot the surface wears. */
-  slot: string;
-  /** The slot beams, ridges and gable ends wear (absent: `slot`). */
-  trimSlot?: string;
-  /** Metres above the path the surface (a ceiling's, a vault's springing, a roof's eaves) lies (absent: 0). */
-  height?: number;
-  /** Metres a vault or roof rises above `height` (absent: half the span for a vault, a quarter for a roof). */
-  rise?: number;
-  /** Which way a flat or coffered surface faces (absent: up for flat, down for coffered and vaults; roofs face out). */
-  face?: 'up' | 'down';
-  /** The vault's or ridge's axis: along the longer or the shorter side (absent: long). */
-  axis?: 'long' | 'short';
-  /** Metres between coffer beams (absent: 1.5) and their depth (absent: 0.2). */
-  cell?: number;
-  depth?: number;
-  /** Metres a roof's eaves reach past the path (absent: 0). */
-  overhang?: number;
-  /** Mansard: the lower slope's height share of the rise (absent: 0.7) and metres it steps in (absent: a sixth of the span). */
-  breakRise?: number;
-  inset?: number;
-  /** Closed paths cut out of a flat or coffered fill (stairwells; absent: none). */
-  holes?: ArchitecturePath[];
-}
-```
-
-<a id="type-architecture-fill-shape"></a>
-### ArchitectureFillShape
-
-Declared in `packages/project-model/src/architecture.ts`.
-
-```ts
-type ArchitectureFillShape = (typeof ARCHITECTURE_FILL_SHAPES)[number];
-```
-
-<a id="type-architecture-floor-hole"></a>
-### ArchitectureFloorHole
-
-Declared in `packages/project-model/src/architecture.ts`.
-
-```ts
-/** A hole in a room's floor slab (a stairwell, a shaft). */
-interface ArchitectureFloorHole {
-  /** The storey whose floor it is cut in (absent: 0). */
-  storey?: number;
-  /** A closed path (metres from the object; heights ignored). */
-  path: ArchitecturePath;
-}
-```
-
-<a id="type-architecture-mask"></a>
-### ArchitectureMask
-
-Declared in `packages/project-model/src/architecture.ts`.
-
-```ts
-/** A painted world mask: soft dabs [x, z, radius, weight] in metres from the object (its value at a point: the strongest dab there). */
-interface ArchitectureMask {
-  points: [number, number, number, number][];
-}
-```
-
-<a id="type-architecture-model-ref"></a>
-### ArchitectureModelRef
-
-Declared in `packages/project-model/src/architecture.ts`.
-
-```ts
-/** A kit model placed by the generator (copies of it are instances). */
-interface ArchitectureModelRef {
-  assetId: string;
-  piece?: string;
-}
-```
-
-<a id="type-architecture-opening"></a>
-### ArchitectureOpening
-
-Declared in `packages/project-model/src/architecture.ts`.
-
-```ts
-/** An opening cut through a sweep: a door, window or arch. */
-interface ArchitectureOpening {
-  id: string;
-  /** Metres along the path to the opening's middle. */
-  at: number;
-  width: number;
-  /** Heights (m, in the profile's up) of the opening's sill and head. */
-  bottom: number;
-  top: number;
-  /** The slot the reveals wear (absent: `frame`). */
-  reveal?: string;
-  /** A profile swept round the opening on the outer face, mitred at its corners (absent: none). */
-  frame?: string;
-  /** Faces the frame goes on (absent: outer). */
-  frameSides?: 'outer' | 'inner' | 'both';
-  /** A kit model placed at the opening instead of its reveals and frame (the hole is still cut). */
-  model?: ArchitectureModelRef;
-  /** A room's storey the opening is in (outlines only; absent: 0, the ground storey). */
-  storey?: number;
-  /** A pane (glass) fills the hole, on the {@link ARCHITECTURE_PANE_MATERIAL_SLOT} material slot (absent: false). */
-  pane?: boolean;
-}
-```
-
-<a id="type-architecture-outline"></a>
-### ArchitectureOutline
-
-Declared in `packages/project-model/src/architecture.ts`.
-
-```ts
-/**
- * An outline drawn on the object and the preset that styles it: the preset's
- * style graph makes its elements from the outline at load (`arch-style.ts`),
- * so restyling swaps the preset and never touches the outline.
- *
- * A closed outline is a room (drawn with its inside to the right of travel):
- * its walls (the style's sweeps marked `wall`) are shared with the rooms
- * beside it, each side styled by its own room; the room may have storeys,
- * an outside preset, holes in its floors and stairs (`arch-rooms.ts`). An
- * open outline is a run: a rail, a fence, a pipe.
- */
-interface ArchitectureOutline {
-  /** Unique among the component's outlines; the generated elements' ids start with it. */
-  id: string;
-  path: ArchitecturePath;
-  /** An architecture preset (a project's graph or one of the engine's starters): a room's inside. */
-  preset: string;
-  /** Doors, windows and arches the style's sweeps that take openings cut (their frames: the style's, unless named). */
-  openings?: ArchitectureOpening[];
-  /** A room's outside: the preset whose wall faces and trims dress the walls' outer side (absent: the inside preset's own). */
-  outside?: string;
-  /** A room's storeys, stacked (absent: 1). */
-  storeys?: number;
-  /** Metres from one storey's floor to the next (absent: the top of the room's walls). */
-  storeyHeight?: number;
-  /** Holes in the room's floors (absent: none; stairs cut their own). */
-  holes?: ArchitectureFloorHole[];
-  /** Stairs in the room (absent: none). */
-  stairs?: ArchitectureStair[];
-  /** A room of a building (its id): its walls on the footprint are the building's, and the building furnishes it (absent: none). */
-  building?: string;
-  /** The room's type its furnishing set places props by (absent: none: not furnished). */
-  roomType?: string;
-  /**
-   * A furnishing set (a `furnishing-set` graph) placing props and lights in
-   * the room at load. A room drawn on its own reads its own, else the rooms
-   * object's, else its block layer's (absent everywhere: none); a building
-   * names one for all its rooms.
-   */
-  furnishing?: string;
-  /** The seed of the furnishing (and a building's floor plan; absent: 0). */
-  layoutSeed?: number;
-  /** Props pinned by hand: they stay where they are when the furnishing is made again (absent: none). */
-  pins?: ArchitecturePin[];
-  /**
-   * A kit model the style's repeats place instead of their own piece (a
-   * run's railing or fence posts from a kit; absent: the style's piece).
-   */
-  repeatModel?: ArchitectureModelRef;
-}
-```
-
-<a id="type-architecture-override"></a>
-### ArchitectureOverride
-
-Declared in `packages/project-model/src/architecture.ts`.
-
-```ts
-/** A segment or corner of a sweep (or a repeat's copy) made by a kit model instead. */
-interface ArchitectureOverride {
-  /** The element's id: one of `elements`, or one an outline or building makes (its id starts with theirs and a `-`). */
-  element: string;
-  /** The path segment (point i to i+1) replaced; or */
-  segment?: number;
-  /** the corner at point i, replaced `reach` metres either side (absent: 0.5). */
-  corner?: number;
-  reach?: number;
-  model: ArchitectureModelRef;
-  /**
-   * A segment's model fills the segment (absent: true): stretched to its
-   * length (made 1 m long along +X), or with `centre` one copy per cell.
-   * Off: placed once at its own size.
-   */
-  stretch?: boolean;
-  /**
-   * The model is a kit piece: modelled one cell long along +X with its
-   * origin at its bottom centre, as a block layer's edge pieces are, and
-   * drawn one copy per cell along the segment (the layer's cell; 1 m off a
-   * layer), or once at the segment's middle with stretch off (absent: false,
-   * at the segment's start, the model made from 0 to 1 m along +X).
-   */
-  centre?: boolean;
-}
-```
-
-<a id="type-architecture-path"></a>
-### ArchitecturePath
-
-Declared in `packages/project-model/src/architecture.ts`.
-
-```ts
-/** A path: points with straight segments, arcs or a smooth curve; open or closed. */
-interface ArchitecturePath {
-  /** Metres from the object's position. */
-  points: [number, number, number][];
-  /** Back from the last point to the first (absent: false). */
-  closed?: boolean;
-  /** Per segment (point i to i+1; closed: also last to first): an arc bulging to the right of travel when positive, the left when negative, as tan of a quarter of its angle (1 = a half circle; absent or 0: straight). */
-  bulges?: number[];
-  /** A smooth curve through the points (Hermite with Catmull-Rom tangents, as a spline) instead of straight segments (absent: false; bulges are then ignored). */
-  curve?: boolean;
-  /** Metres between samples on arcs and the curve (absent: {@link ARCHITECTURE_STEP_DEFAULT}). */
-  step?: number;
-  /** The offset operator: metres to the right of travel, corners mitred (absent: 0). */
-  offset?: number;
-  /** The chamfer operator: metres cut off each sharp corner (absent: 0). */
-  chamfer?: number;
-}
-```
-
-<a id="type-architecture-pin"></a>
-### ArchitecturePin
-
-Declared in `packages/project-model/src/architecture.ts`.
-
-```ts
-/** A prop pinned in a building or room: a generated prop kept (same id) or one put there by hand. */
-interface ArchitecturePin {
-  id: string;
-  /** Its kit model (absent: a stand-in block `height` metres tall on its footprint). */
-  model?: ArchitectureModelRef;
-  /** A stand-in block's height (metres; only without a model). */
-  height?: number;
-  /** Its foot (metres from the object). */
-  position: [number, number, number];
-  /** Degrees about +Y turning its front (+Z) toward +X. */
-  facing: number;
-  /** Its footprint, width along its X and depth along its Z (metres; absent: half a metre square). */
-  size?: [number, number];
-}
-```
-
-<a id="type-architecture-profile"></a>
-### ArchitectureProfile
-
-Declared in `packages/project-model/src/architecture.ts`.
-
-```ts
-/** A 2D cross-section: [across, up] metres in the path's frame, across to the right of travel. */
-interface ArchitectureProfile {
-  /** Faces look to the right of the direction from one point to the next (a wall drawn bottom to top faces +across). */
-  points: [number, number][];
-  /** The trim row slot each segment wears (one per segment; "" leaves the segment open). */
-  slots: string[];
-  /** Back from the last point to the first (absent: false). */
-  closed?: boolean;
-  /** Normals averaged at inner points, for round mouldings drawn with many points (absent: false, hard edges). */
-  smooth?: boolean;
-  /** The chamfer operator: metres cut off each corner (absent: 0; the far level keeps the sharp corners). */
-  chamfer?: number;
-  /** A closed profile swept along an open path is closed at both ends with faces of this slot (absent: open ends). */
-  cap?: string;
-}
-```
-
-<a id="type-architecture-repeat"></a>
-### ArchitectureRepeat
-
-Declared in `packages/project-model/src/architecture.ts`.
-
-```ts
-interface ArchitectureRepeat extends ElementBase {
-  kind: 'repeat';
-  path: ArchitecturePath;
-  /** Metres between copies along the path. */
-  spacing: number;
-  /** Metres from the path's start to the first copy (absent: 0) and the last place one may stand (absent: the end). */
-  start?: number;
-  end?: number;
-  /** Also a copy at every sharp corner of the path (absent: false). */
-  corners?: boolean;
-  /** Copies turn to face along the path, their +X along it (absent: true). */
-  align?: boolean;
-  /** [across, up] metres from the path (absent: on it). */
-  offset?: [number, number];
-  /** Degrees each copy turns about up past facing along (absent: 0). */
-  yaw?: number;
-  /** Seeded variation per copy: degrees of turn and metres of shift along, either way (absent: none). */
-  jitter?: { yaw?: number; along?: number };
-  /** What is repeated: elements made once in the copy's frame and stamped, or a kit model's copies. */
-  piece: { elements: (ArchitectureSweep | ArchitectureFill)[] } | { model: ArchitectureModelRef };
-}
-```
-
-<a id="type-architecture-roof"></a>
-### ArchitectureRoof
-
-Declared in `packages/project-model/src/architecture.ts`.
-
-```ts
-/** A building's roof over its top storey, on its footprint. */
-interface ArchitectureRoof {
-  shape: ArchitectureRoofShape;
-  /** The slot the roof wears (absent: {@link ARCHITECTURE_ROOF_SLOT_DEFAULT}) and its gable ends (absent: `slot`). */
-  slot?: string;
-  trimSlot?: string;
-  /** Metres the roof rises over its eaves (absent: half the footprint's deepest inset, a quarter of a rectangle's width). */
-  rise?: number;
-  /** Metres the eaves reach past the walls (absent: {@link ARCHITECTURE_ROOF_OVERHANG_DEFAULT}). */
-  overhang?: number;
-  /** The ridge along the longer or shorter side (absent: long). */
-  axis?: 'long' | 'short';
-  /** Mansard: the lower slope's share of the rise and metres it steps in. */
-  breakRise?: number;
-  inset?: number;
-}
-```
-
-<a id="type-architecture-roof-shape"></a>
-### ArchitectureRoofShape
-
-Declared in `packages/project-model/src/architecture.ts`.
-
-```ts
-type ArchitectureRoofShape = (typeof ARCHITECTURE_ROOF_SHAPES)[number];
-```
-
-<a id="type-architecture-stair"></a>
-### ArchitectureStair
-
-Declared in `packages/project-model/src/architecture.ts`.
-
-```ts
-/** A flight of stairs in a room: steps from the foot's middle to the head's (object frame), as wide as given. */
-interface ArchitectureStair {
-  id: string;
-  /** The middle of the bottom step's front edge and of the top step's back edge (metres from the object). */
-  from: [number, number, number];
-  to: [number, number, number];
-  width: number;
-  /** How many steps (absent: the rise in steps of about {@link ARCHITECTURE_STAIR_RISER} m). */
-  steps?: number;
-}
-```
-
-<a id="type-architecture-sweep"></a>
-### ArchitectureSweep
-
-Declared in `packages/project-model/src/architecture.ts`.
-
-```ts
-interface ArchitectureSweep extends ElementBase {
-  kind: 'sweep';
-  path: ArchitecturePath;
-  /** A profile name from the component's `profiles`. */
-  profile: string;
-  openings?: ArchitectureOpening[];
-  /**
-   * A room's wall (absent: false): where rooms on one outline set share a
-   * wall it is made once, and on a block layer (`layer`) it blocks grid
-   * walks across the cell edges it stands on and takes the layer's wall paint.
-   */
-  wall?: boolean;
-  /** Colliders: a box under each level face of the profile (stairs, terraces) instead of the profile's bounds (absent: false). */
-  stepped?: boolean;
-  /** Per path segment (its index as text): the profile's slots worn along it instead (one per profile segment; absent: the profile's). */
-  segmentSlots?: Record<string, string[]>;
 }
 ```
 
@@ -1572,5 +1120,614 @@ interface EffectParameter {
   label?: string;
   group?: string;
   tooltip?: string;
+}
+```
+
+<a id="type-effect-parameter-type"></a>
+### EffectParameterType
+
+Declared in `packages/project-model/src/effects.ts`.
+
+```ts
+type EffectParameterType = (typeof EFFECT_PARAMETER_TYPES)[number];
+```
+
+<a id="type-effect-system"></a>
+### EffectSystem
+
+Declared in `packages/project-model/src/effects.ts`.
+
+```ts
+interface EffectSystem {
+  systemId: string;
+  name: string;
+  /** Capacity: at most this many living particles (the executor may cap lower, e.g. the CPU fallback). */
+  maxParticles: number;
+  /** local: particles move with the origin; world: they stay where they were born. */
+  space: 'local' | 'world';
+  /** The system's graph (kind `effect`). */
+  graph: GraphData;
+}
+```
+
+<a id="type-empty-args"></a>
+### EmptyArgs
+
+Declared in `packages/commands/src/types.ts`.
+
+```ts
+/** undo/redo args: exactly the empty object (strictly enforced at runtime). */
+interface EmptyArgs {
+  // intentionally empty — any field is rejected (field_unexpected)
+}
+```
+
+<a id="type-environment-light-types"></a>
+### ENVIRONMENT_LIGHT_TYPES
+
+Declared in `packages/project-model/src/environment-presets.ts`.
+
+```ts
+/** A preset light entry may name every kind of light by type. */
+const ENVIRONMENT_LIGHT_TYPES: readonly ["directional", "ambient", "point", "spot", "hemisphere", "area"];
+```
+
+<a id="type-environment-config"></a>
+### EnvironmentConfig
+
+Declared in `packages/project-model/src/materials.ts`.
+
+```ts
+/**
+ * The project's part of the environment (`content.environment`): the quality
+ * levels and the one a game starts at (the player's setting, so
+ * project-wide) and the presets (named looks scripts switch or blend to,
+ * laid over the active scene's look).
+ */
+interface EnvironmentConfig {
+  /** The level a game starts at, one of the levels' ids (absent: the highest; players change it in the settings menu). */
+  quality?: string;
+  /** Named looks scripts switch or blend to at run time (environment-presets.ts). */
+  presets?: EnvironmentPreset[];
+  /** The project's quality levels, lowest first (quality-levels.ts; absent: the engine's low, medium and high). */
+  qualityLevels?: QualityLevelConfig[];
+}
+```
+
+<a id="type-environment-light-type"></a>
+### EnvironmentLightType
+
+Declared in `packages/project-model/src/environment-presets.ts`.
+
+```ts
+type EnvironmentLightType = (typeof ENVIRONMENT_LIGHT_TYPES)[number];
+```
+
+<a id="type-environment-look-parts"></a>
+### EnvironmentLookParts
+
+Declared in `packages/project-model/src/environment-presets.ts`.
+
+```ts
+/** The look parts a preset (or a script's patch) sets. */
+interface EnvironmentLookParts {
+  sky?: SkyConfig;
+  fog?: FogConfig;
+  heightFog?: HeightFogConfig;
+  post?: PostConfig;
+  lights?: EnvironmentPresetLight[];
+  lightmap?: EnvironmentPresetLightmap;
+  /** The scene's wetness under this look (0–1; absent: the base look's). */
+  wetness?: number;
+}
+```
+
+<a id="type-environment-preset"></a>
+### EnvironmentPreset
+
+Declared in `packages/project-model/src/environment-presets.ts`.
+
+```ts
+interface EnvironmentPreset extends EnvironmentLookParts {
+  presetId: string;
+  name: string;
+}
+```
+
+<a id="type-environment-preset-light"></a>
+### EnvironmentPresetLight
+
+Declared in `packages/project-model/src/environment-presets.ts`.
+
+```ts
+/** One light entry: which lights (one of entity / tag / type; none: every light) and the values it sets. */
+interface EnvironmentPresetLight {
+  entity?: string;
+  tag?: string;
+  type?: EnvironmentLightType;
+  color?: string;
+  intensity?: number;
+  /** Directional/spot: where the light points ([x, y, z], not all 0). */
+  direction?: [number, number, number];
+  /** Hemisphere: the ground colour. */
+  groundColor?: string;
+}
+```
+
+<a id="type-environment-preset-lightmap"></a>
+### EnvironmentPresetLightmap
+
+Declared in `packages/project-model/src/environment-presets.ts`.
+
+```ts
+interface EnvironmentPresetLightmap {
+  /** Multiplies the baked light (absent: 1). */
+  intensity?: number;
+  /** Tints the baked light (absent: white). */
+  tint?: string;
+}
+```
+
+<a id="type-event-cue-buses"></a>
+### EVENT_CUE_BUSES
+
+Declared in `packages/project-model/src/event-cues.ts`.
+
+```ts
+const EVENT_CUE_BUSES: readonly ["sfx", "music", "voice", "ui"];
+```
+
+<a id="type-event-cue-sources"></a>
+### EVENT_CUE_SOURCES
+
+Declared in `packages/project-model/src/event-cues.ts`.
+
+```ts
+const EVENT_CUE_SOURCES: readonly ["signal", "event"];
+```
+
+<a id="type-event-cue"></a>
+### EventCue
+
+Declared in `packages/project-model/src/event-cues.ts`.
+
+```ts
+interface EventCue {
+  on: (typeof EVENT_CUE_SOURCES)[number];
+  /** The signal's name, or the event's type (or an animator clip event's name). */
+  name: string;
+  /** Only this object's events (`on: "event"`; absent: any object's). */
+  entity?: string;
+  /** The audio asset played. */
+  assetId: string;
+  /** 0–1 (absent: 1). */
+  volume?: number;
+  /** The mixer bus (absent: sfx). */
+  bus?: (typeof EVENT_CUE_BUSES)[number];
+  /** How late (ms) it may still start when its file is not ready yet; later it is dropped (absent: the engine's default). */
+  maxLateMs?: number;
+}
+```
+
+<a id="type-fade-range"></a>
+### FadeRange
+
+Declared in `packages/shared/src/fade-range.ts`.
+
+```ts
+/** A condition's range: 1 within [min, max] (an absent end is open), fading to 0 over `fade` beyond each end. */
+interface FadeRange {
+  min?: number;
+  max?: number;
+  /** How far past an end the condition fades out (the range's unit; absent or 0: a hard edge). */
+  fade?: number;
+}
+```
+
+<a id="type-far-field-modes"></a>
+### FAR_FIELD_MODES
+
+Declared in `packages/voxel/src/far-field.ts`.
+
+```ts
+/**
+ * How a voxel world is drawn past its near rings: `mesh` (the far tree's
+ * nodes meshed from their voxel mips), `bricks` (the same nodes as distance
+ * bricks, ray marched) or `off` (nothing past the load ring). Bricks are
+ * the far field (the owner's chosen direction, held at the cap on the floor
+ * GPU); meshes stay as the fallback a level or a page can switch to.
+ */
+const FAR_FIELD_MODES: readonly ["off", "mesh", "bricks"];
+```
+
+<a id="type-far-field-mode"></a>
+### FarFieldMode
+
+Declared in `packages/voxel/src/far-field.ts`.
+
+```ts
+type FarFieldMode = (typeof FAR_FIELD_MODES)[number];
+```
+
+<a id="type-fill-edit"></a>
+### FillEdit
+
+Declared in `packages/voxel/src/edit-command.ts`.
+
+```ts
+/** A box of whole cells, both corners inclusive. */
+interface FillEdit extends EditBase {
+  readonly kind: 'fill';
+  readonly min: readonly [number, number, number];
+  readonly max: readonly [number, number, number];
+  readonly mode: EditMode;
+  readonly voxel?: EditVoxel;
+}
+```
+
+<a id="type-flood-edit"></a>
+### FloodEdit
+
+Declared in `packages/voxel/src/edit-command.ts`.
+
+```ts
+/**
+ * A medium filled to a level from a seed, through the open cells joined to
+ * it (the level fill, water/level-fill.ts): refused, naming where it leaks,
+ * when it would pass its reach or the world's edge. Air as the value drains
+ * the media it reaches instead.
+ */
+interface FloodEdit extends EditBase {
+  readonly v: 3 | 4;
+  readonly kind: 'flood';
+  /** The cell the fill starts from (above the level: from the level's row in its column). */
+  readonly seed: readonly [number, number, number];
+  /** The surface's height in cells: a cell fills while its bottom lies below it. */
+  readonly level: number;
+  readonly value: FloodValue;
+  /** How far the fill may spread, in cells: between column centres from the seed's column, and in rows under the cell it starts from. */
+  readonly reach: number;
+  /** A gas only: the metres under the level over which its density falls from full to none at the level. */
+  readonly fade?: number;
+}
+```
+
+<a id="type-flood-value"></a>
+### FloodValue
+
+Declared in `packages/voxel/src/edit-command.ts`.
+
+```ts
+/** What a flood writes: a medium's material and role, or air (both 0), which drains. */
+interface FloodValue {
+  readonly material: number;
+  readonly role: number;
+}
+```
+
+<a id="type-fog-config"></a>
+### FogConfig
+
+Declared in `packages/project-model/src/materials.ts`.
+
+```ts
+interface FogConfig {
+  mode: 'none' | 'linear' | 'exp2';
+  color: string;
+  near?: number;
+  far?: number;
+  density?: number;
+}
+```
+
+<a id="type-footprint-polygon"></a>
+### FootprintPolygon
+
+Declared in `packages/voxel/src/structures/definition.ts`.
+
+```ts
+interface FootprintPolygon {
+  readonly id: string;
+  /** Corners in cells, [x, z]; edges run along x or z, closed back to the first. */
+  readonly points: readonly (readonly [number, number])[];
+}
+```
+
+<a id="type-frame-rate-caps"></a>
+### FRAME_RATE_CAPS
+
+Declared in `packages/project-model/src/frame-rate-cap.ts`.
+
+```ts
+/**
+ * The caps a game may set (frames per second). 30 and 60 divide the common
+ * 60, 120 and 240 Hz displays evenly; 120 keeps a 240 Hz display at half its
+ * rate. None (null) is the display's own rate.
+ */
+const FRAME_RATE_CAPS: readonly [30, 60, 120];
+```
+
+<a id="type-frame-rate-cap"></a>
+### FrameRateCap
+
+Declared in `packages/project-model/src/frame-rate-cap.ts`.
+
+```ts
+type FrameRateCap = (typeof FRAME_RATE_CAPS)[number];
+```
+
+<a id="type-game-data-json"></a>
+### GameDataJson
+
+Declared in `packages/project-model/src/game-data.ts`.
+
+```ts
+type GameDataJson = null | boolean | number | string | GameDataJson[] | { [key: string]: GameDataJson };
+```
+
+<a id="type-game-mode"></a>
+### GameMode
+
+Declared in `packages/project-model/src/modes.ts`.
+
+```ts
+interface GameMode {
+  /** Stable id (scripts and UI actions name it). */
+  modeId: string;
+  /** Shown in the editor and the Play toolbar. */
+  name: string;
+  /** The input maps active in the mode (absent: every map). */
+  inputMaps?: string[];
+  /** A virtual camera entity that is live while the mode is (over priorities; absent: the priority rule). */
+  camera?: string;
+  /** UI documents shown while the mode is active (hidden when it ends). */
+  ui?: string[];
+  /** The behavior groups that tick (absent: every group; the others pause). */
+  groups?: string[];
+  /** Behaviors without a group: tick (default) or pause. */
+  ungrouped?: ModeUngrouped;
+  /** The engine pause may be used (default true). */
+  pause?: boolean;
+  /** A UI document drawn while the game is paused in this mode (absent: the engine's pause panel). */
+  pauseScreen?: string;
+  /** Simulation speed (0.1–4; default 1): fewer or more fixed steps per second, each step unchanged. */
+  timeScale?: number;
+  /** Physics, the character controller, movers and triggers step (run, default) or stand still (hold). */
+  physics?: ModePhysics;
+  /** How entering this mode looks (a script's switch may pass its own). */
+  enter?: ModeTransition;
+}
+```
+
+<a id="type-game-shell"></a>
+### GameShell
+
+Declared in `packages/project-model/src/shell.ts`.
+
+```ts
+interface GameShell {
+  screens?: Partial<Record<ShellScreen, string>>;
+  simulate?: Partial<Record<ShellScreen, ShellSimulate>>;
+  hud?: string[];
+  scenes?: ShellScene[];
+  pause?: boolean;
+  status?: boolean;
+}
+```
+
+<a id="type-gas-mode"></a>
+### GasMode
+
+Declared in `packages/voxel/src/edit-command.ts`.
+
+```ts
+/**
+ * The gas brush: it writes or takes out a gas in open cells and leaves
+ * every other cell (ground, built cells, openings, liquids) as it is.
+ * - `gas` writes its voxel's gas into air and into cells of that same gas,
+ *   each at `density` × its coverage, never lowering a denser cell; a cell
+ *   of another gas is left;
+ * - `degas` lowers every gas cell's density, whatever its material, by
+ *   `density` × its coverage, a cell lowered to none becoming air.
+ * The coverage is the soft rim's when `smooth`, else 1 inside the brush.
+ */
+type GasMode = 'gas' | 'degas';
+```
+
+<a id="type-gltf-glb-recipe-v3"></a>
+### GltfGlbRecipeV3
+
+Declared in `packages/project-model/src/types-v3.ts`.
+
+```ts
+/**
+ * The `gltf-glb` recipe member (the v2 shape). `extensions` is present iff `profile === 'gltf-glb'`.
+ */
+interface GltfGlbRecipeV3 {
+  profile: 'gltf-glb';
+  recipeVersion: 1;
+  toolchain: Record<string, string>;
+  extensions: string[];
+}
+```
+
+<a id="type-graph-comment"></a>
+### GraphComment
+
+Declared in `packages/project-model/src/graph.ts`.
+
+```ts
+interface GraphComment {
+  id: string;
+  text: string;
+  position: GraphPoint;
+  /** width, height in graph units (absent = sized to the text). */
+  size?: [number, number];
+}
+```
+
+<a id="type-graph-data"></a>
+### GraphData
+
+Declared in `packages/project-model/src/graph.ts`.
+
+```ts
+interface GraphData {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  groups?: GraphGroup[];
+  comments?: GraphComment[];
+}
+```
+
+<a id="type-graph-document"></a>
+### GraphDocument
+
+Declared in `packages/project-model/src/graph.ts`.
+
+```ts
+/**
+ * A graph stored as its own content record (owner kind `graph`). Graphs that
+ * belong to another document (an animator controller, a material, a
+ * behavior, an effect) are stored inside that document instead; the graph
+ * edit command reaches them through the owner kind.
+ */
+interface GraphDocument {
+  graphId: string;
+  /** The graph kind (a key of GRAPH_KINDS). */
+  kind: string;
+  name: string;
+  graph: GraphData;
+}
+```
+
+<a id="type-graph-edge"></a>
+### GraphEdge
+
+Declared in `packages/project-model/src/graph.ts`.
+
+```ts
+interface GraphEdge {
+  id: string;
+  /** An output port. */
+  from: GraphPortRef;
+  /** An input port. */
+  to: GraphPortRef;
+  /** Reroute points the wire passes through, in order (graph units). */
+  reroutes?: GraphPoint[];
+}
+```
+
+<a id="type-graph-group"></a>
+### GraphGroup
+
+Declared in `packages/project-model/src/graph.ts`.
+
+```ts
+/** A titled, coloured frame; nodes inside its rectangle move with it in the editor. */
+interface GraphGroup {
+  id: string;
+  title: string;
+  /** `#rrggbb`. */
+  color: string;
+  /** x, y, width, height in graph units. */
+  rect: [number, number, number, number];
+}
+```
+
+<a id="type-graph-node"></a>
+### GraphNode
+
+Declared in `packages/project-model/src/graph.ts`.
+
+```ts
+interface GraphNode {
+  id: string;
+  /** The node type (an entry of the graph kind's catalogue). */
+  type: string;
+  /** Top-left corner in graph units. */
+  position: GraphPoint;
+  /** Drawn as its title bar only (edges attach to it). Absent = expanded. */
+  collapsed?: true;
+  /** Values of the node type's fields (absent keys use the field default). */
+  data?: Record<string, GraphValue>;
+}
+```
+
+<a id="type-graph-op"></a>
+### GraphOp
+
+Declared in `packages/project-model/src/graph.ts`.
+
+```ts
+type GraphOp =
+  | { op: 'addNodes'; nodes: GraphNode[] }
+  | { op: 'removeNodes'; ids: string[] }
+  /** Moves nodes, comments and groups (a group's position is its rect's corner). */
+  | { op: 'moveNodes'; moves: { id: string; position: GraphPoint }[] }
+  | { op: 'setNodeData'; id: string; data: Record<string, GraphValue> }
+  | { op: 'setCollapsed'; ids: string[]; collapsed: boolean }
+  | { op: 'connect'; edges: GraphEdge[] }
+  | { op: 'disconnect'; ids: string[] }
+  | { op: 'setReroutes'; id: string; reroutes: GraphPoint[] }
+  | { op: 'setGroups'; groups: GraphGroup[] }
+  | { op: 'removeGroups'; ids: string[] }
+  | { op: 'setComments'; comments: GraphComment[] }
+  | { op: 'removeComments'; ids: string[] };
+```
+
+<a id="type-graph-point"></a>
+### GraphPoint
+
+Declared in `packages/project-model/src/graph.ts`.
+
+```ts
+type GraphPoint = [number, number];
+```
+
+<a id="type-graph-port-ref"></a>
+### GraphPortRef
+
+Declared in `packages/project-model/src/graph.ts`.
+
+```ts
+interface GraphPortRef {
+  node: string;
+  port: string;
+}
+```
+
+<a id="type-graph-value"></a>
+### GraphValue
+
+Declared in `packages/project-model/src/graph.ts`.
+
+```ts
+/** A node data value: a number, a string, a boolean or a short number vector. */
+type GraphValue = number | string | boolean | number[];
+```
+
+<a id="type-height-fog-config"></a>
+### HeightFogConfig
+
+Declared in `packages/project-model/src/materials.ts`.
+
+```ts
+/**
+ * Exponential height fog (`heightFog` of a scene's look or a preset): fog of
+ * `density` per metre at world height `height`, thinning by e^(−falloff) per
+ * metre above it (thickening below), from `start` metres away from the
+ * camera, in `color`; `inscatterColor` adds a glow towards the sun, narrowed
+ * by `inscatterExponent`. It fogs the sky towards the horizon too, so the far
+ * edge of a level fades into it.
+ */
+interface HeightFogConfig {
+  density: number;
+  color: string;
+  height?: number;
+  falloff?: number;
+  start?: number;
+  inscatterColor?: string;
+  inscatterExponent?: number;
 }
 ```

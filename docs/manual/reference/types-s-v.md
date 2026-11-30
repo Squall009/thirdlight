@@ -1,637 +1,8 @@
-# Types (PathPaintGrid to TrimSheet)
+# Types (ScatterRule to VertexPaintStroke)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
-
-<a id="type-path-paint-grid"></a>
-### PathPaintGrid
-
-Declared in `packages/project-model/src/vertex-paint.ts`.
-
-```ts
-/** One side of one path's paint: a grid of points {@link PATH_PAINT_CELL} m apart. */
-interface PathPaintGrid {
-  /** The path: `outline:<id>`, `building:<id>`, `element:<id>` (architecture) or `spline`. */
-  path: string;
-  side: PathPaintSide;
-  /** The grid's first point, in cells: along the path, and up (left/right) or across (top). */
-  origin: [number, number];
-  /** Points along and up/across. */
-  size: [number, number];
-  /** SHA-256 of the grid: 4 bytes a point, rows (up/across) of points along. */
-  paint: string;
-}
-```
-
-<a id="type-path-paint-side"></a>
-### PathPaintSide
-
-Declared in `packages/project-model/src/vertex-paint.ts`.
-
-```ts
-type PathPaintSide = (typeof PATH_PAINT_SIDES)[number];
-```
-
-<a id="type-physical-values"></a>
-### PhysicalValues
-
-Declared in `packages/project-model/src/material-profiles.ts`.
-
-```ts
-/** The physical numbers a profile or a material's `physical` block holds (each optional: absent = the next level's). */
-interface PhysicalValues {
-  /** Mass density, kg/m³. */
-  density?: number;
-  /** Coulomb friction coefficient (0 = ice-smooth). */
-  friction?: number;
-  /** Bounciness, 0 (none) – 1 (perfectly elastic). */
-  restitution?: number;
-  /** How fast a liquid spreads, relative to water (1); solids leave it out. */
-  flowRate?: number;
-}
-```
-
-<a id="type-plane-axes"></a>
-### PLANE_AXES
-
-Declared in `packages/project-model/src/plane-lock.ts`.
-
-```ts
-/** The world axes a plane's normal may lie along (Y is "up", so a plane through it would be a floor). */
-const PLANE_AXES: readonly ["x", "z"];
-```
-
-<a id="type-plane-axis"></a>
-### PlaneAxis
-
-Declared in `packages/project-model/src/plane-lock.ts`.
-
-```ts
-type PlaneAxis = (typeof PLANE_AXES)[number];
-```
-
-<a id="type-plane-lock"></a>
-### PlaneLock
-
-Declared in `packages/project-model/src/plane-lock.ts`.
-
-```ts
-/** A plane: its normal's world axis and where it lies along that axis (m). */
-interface PlaneLock {
-  axis: PlaneAxis;
-  origin: number;
-}
-```
-
-<a id="type-pointer-axis-name"></a>
-### PointerAxisName
-
-Declared in `packages/project-model/src/input.ts`.
-
-```ts
-/** One axis of the pointer's movement (x, y) or the wheel. */
-type PointerAxisName = 'x' | 'y' | 'wheel';
-```
-
-<a id="type-pointer-button-name"></a>
-### PointerButtonName
-
-Declared in `packages/project-model/src/input.ts`.
-
-```ts
-/** The pointer buttons an action binds. */
-type PointerButtonName = 'left' | 'right' | 'middle';
-```
-
-<a id="type-post-config"></a>
-### PostConfig
-
-Declared in `packages/project-model/src/materials.ts`.
-
-```ts
-interface PostConfig {
-  toneMapping?: 'none' | 'aces' | 'agx' | 'neutral';
-  exposure?: number;
-  bloom?: { enabled: boolean; strength?: number; radius?: number; threshold?: number };
-  /**
-   * Colour grading. Lift (raises the blacks, −0.5–0.5, default 0),
-   * gamma (mid-tones, 0.2–5, default 1: >1 brightens) and gain (scales the
-   * whites, 0–4, default 1) — the defaults leave the image unchanged.
-   */
-  grading?: { contrast?: number; saturation?: number; brightness?: number; tint?: string; lut?: string; lift?: number; gamma?: number; gain?: number };
-  vignette?: { enabled: boolean; darkness?: number; offset?: number };
-  ssao?: { enabled: boolean; radius?: number; intensity?: number };
-  dof?: { enabled: boolean; focus?: number; aperture?: number; maxBlur?: number };
-  /** `taau`: temporal upscaling (WebGPU in Play and exports; SMAA in its place elsewhere). */
-  antialias?: AntialiasKind;
-}
-```
-
-<a id="type-prefab-field-override"></a>
-### PrefabFieldOverride
-
-Declared in `packages/project-model/src/prefab-links.ts`.
-
-```ts
-/**
- * A changed or added field: `path` is `/`-separated from the part —
- * `name`, `tags`, `components/<component>` (an added or replaced component),
- * or deeper, `components/<component>/<field>/…` (one changed field; arrays
- * are replaced whole). The copy root's transform is the copy's own and is
- * never an override.
- */
-interface PrefabFieldOverride {
-  part: string;
-  path: string;
-  value: unknown;
-}
-```
-
-<a id="type-prefab-field-removal"></a>
-### PrefabFieldRemoval
-
-Declared in `packages/project-model/src/prefab-links.ts`.
-
-```ts
-/** A removed component or field (`path` as above). */
-interface PrefabFieldRemoval {
-  part: string;
-  path: string;
-  remove: true;
-}
-```
-
-<a id="type-prefab-override"></a>
-### PrefabOverride
-
-Declared in `packages/project-model/src/prefab-links.ts`.
-
-```ts
-/** One difference a copy keeps from its prefab, on the part `part` names. */
-type PrefabOverride = PrefabFieldOverride | PrefabFieldRemoval | PrefabPartRemoval;
-```
-
-<a id="type-prefab-override-target-args"></a>
-### PrefabOverrideTargetArgs
-
-Declared in `packages/commands/src/prefab-link-types.ts`.
-
-```ts
-/**
- * Names the overrides of one copy: `entityId` is the copy (its root) or one
- * of its parts. `part` names a part of the copy by its part path (a removed
- * part has no object to name); `path` one field of that part (`name`,
- * `tags`, `components/<component>[/<field>…]`). `all` names every override
- * of the copy (and, to apply, the objects added to it). To apply, `entityId`
- * may also name an object added to a copy, alone: it becomes a part of that
- * copy's prefab (a linked copy added so nests in it).
- */
-interface PrefabOverrideTargetArgs {
-  entityId: string;
-  part?: string;
-  path?: string;
-  all?: boolean;
-}
-```
-
-<a id="type-prefab-part-removal"></a>
-### PrefabPartRemoval
-
-Declared in `packages/project-model/src/prefab-links.ts`.
-
-```ts
-/** A removed part, with every part under it. Never the root. */
-interface PrefabPartRemoval {
-  part: string;
-  remove: true;
-}
-```
-
-<a id="type-probe-bake"></a>
-### ProbeBake
-
-Declared in `packages/project-model/src/probe-grids.ts`.
-
-```ts
-interface ProbeBake {
-  /** ISO-8601 time of the bake. */
-  createdAt: string;
-  /** The horizontal spacing the bake used where no volume set its own (the scene's probe spacing for the next bake). */
-  spacing: number;
-  bounces: number;
-  grids: ProbeGridRecord[];
-  /** Probes baked in all tiles; of those, moved out of geometry and filled from neighbours. */
-  probes: number;
-  moved: number;
-  filled: number;
-  /** GPU memory of the tiles' 3D textures (bytes). */
-  gpuBytes: number;
-  /** Hashes of the baked/mixed lights and the static objects at bake time (stale check). */
-  lightsHash: string;
-  staticsHash: string;
-  /** The texture sky's turn the probes saw (degrees; absent: 0): another turn makes them stale. */
-  skyRotation?: number;
-}
-```
-
-<a id="type-probe-grid-box"></a>
-### ProbeGridBox
-
-Declared in `packages/project-model/src/probe-grids.ts`.
-
-```ts
-/** A tile: its world box and its probes per axis (probes sit on the box's corners and every spacing between). */
-interface ProbeGridBox {
-  min: Vec3;
-  max: Vec3;
-  resolution: Vec3;
-}
-```
-
-<a id="type-probe-grid-record"></a>
-### ProbeGridRecord
-
-Declared in `packages/project-model/src/probe-grids.ts`.
-
-```ts
-interface ProbeGridRecord extends ProbeGridBox {
-  /** The texture asset holding this tile's probes. */
-  asset: string;
-}
-```
-
-<a id="type-property-bounds"></a>
-### PropertyBounds
-
-Declared in `packages/project-model/src/types-v2.ts`.
-
-```ts
-interface PropertyBounds {
-  min: Vec3;
-  max: Vec3;
-}
-```
-
-<a id="type-property-declaration"></a>
-### PropertyDeclaration
-
-Declared in `packages/project-model/src/types-v2.ts`.
-
-```ts
-interface PropertyDeclaration {
-  properties: DeclaredProperty[];
-}
-```
-
-<a id="type-property-override"></a>
-### PropertyOverride
-
-Declared in `packages/commands/src/types.ts`.
-
-```ts
-/** One declared-property override at instantiation. */
-interface PropertyOverride {
-  localId: string;
-  key: string;
-  value: PropertyValue;
-}
-```
-
-<a id="type-property-type"></a>
-### PropertyType
-
-Declared in `packages/project-model/src/types-v2.ts`.
-
-```ts
-type PropertyType =
-  | 'number'
-  | 'boolean'
-  | 'string'
-  | 'enum'
-  | 'vec3'
-  | 'entityRef'
-  | 'assetRef';
-```
-
-<a id="type-property-value"></a>
-### PropertyValue
-
-Declared in `packages/project-model/src/types-v2.ts`.
-
-```ts
-/** Seven-type property value vocabulary. */
-type PropertyValue =
-  | number
-  | boolean
-  | string
-  | [number, number, number]
-  | null;
-```
-
-<a id="type-property-visibility"></a>
-### PropertyVisibility
-
-Declared in `packages/project-model/src/types-v2.ts`.
-
-```ts
-/** Declared-property visibility (Unity-like public/private). */
-type PropertyVisibility = 'public' | 'private';
-```
-
-<a id="type-publish-asset-animation"></a>
-### PublishAssetAnimation
-
-Declared in `packages/commands/src/types.ts`.
-
-```ts
-/** The version-local mapping moved with a reimport. */
-interface PublishAssetAnimation {
-  entityId: string;
-  roles: ModelAnimationRolesValue;
-}
-```
-
-<a id="type-publish-asset-args"></a>
-### PublishAssetArgs
-
-Declared in `packages/commands/src/types.ts`.
-
-```ts
-/** `publishAsset` args. */
-interface PublishAssetArgs {
-  mode: 'create' | 'reimport';
-  assetId: string;
-  /** The kind discriminator: required on create; must match the record on reimport. */
-  kind?: AssetKind;
-  /** Display name; defaults to the assetId on create, unchanged on reimport. */
-  displayName?: string;
-  /** 64 lowercase hex; stage-free digest-addressed fact. */
-  sourceDigest: string;
-  sourceByteLength: number;
-  /** A file referenced in place: its path relative to the game folder. */
-  sourcePath?: string;
-  /** The original a converted model was made from (FBX). */
-  convertedFrom?: ConvertedFrom;
-  /** A texture packed from texture assets (channel by channel, layer by layer). */
-  packedFrom?: PackedFrom;
-  importRecipe: ImportRecipe | ImportRecipeV3;
-  metrics: AssetMetrics;
-  /** A project-model timestamp; a prepared fact. */
-  importedAt: string;
-  /** Atomic version-local role mapping. */
-  animation?: PublishAssetAnimation;
-  /**
-   * Model only: the "extract textures" import setting (true: on; false: off,
-   * the extracted textures are forgotten; absent: a create leaves it off, a
-   * reimport keeps the record's).
-   */
-  extractTextures?: boolean;
-  /** Model only: the texture asset each image of this version was extracted into (absent: none). */
-  textures?: Record<string, string>;
-  /**
-   * Model create only ("Bake to model"): the object whose clipped decal this
-   * model was cut from. In the same change (one undo) the asset's material
-   * map names the decal's material for the file's `<material>_decal`
-   * material, and the object's `decal` component is replaced by a `model` of
-   * this asset. Refused unless the object carries a clipped decal and no model.
-   */
-  bakeDecal?: { entityId: string };
-}
-```
-
-<a id="type-publish-behavior-args"></a>
-### PublishBehaviorArgs
-
-Declared in `packages/commands/src/types.ts`.
-
-```ts
-/** `publishBehavior` args. */
-interface PublishBehaviorArgs {
-  behaviorId: string;
-  displayName: string;
-  mode: 'declaration-create' | 'declaration-update' | 'source';
-  declaration: PropertyDeclaration;
-  /** Only with `mode: "source"`. */
-  source?: { sourceDigest: string; sourceByteLength: number };
-  /** Only with `mode: "declaration-create"` — the new behavior is a visual script with this graph. */
-  graph?: GraphData;
-}
-```
-
-<a id="type-quality-level-config"></a>
-### QualityLevelConfig
-
-Declared in `packages/project-model/src/quality-levels.ts`.
-
-```ts
-interface QualityLevelConfig {
-  id: string;
-  /** Shown in the editor and a game's settings screen (absent: the id). */
-  name?: string;
-  post?: QualityLevelPost;
-  /** 0.5–1: the share of the screen's resolution the 3D view is drawn at (FSR 1 upscales). */
-  renderScale?: number;
-  /** 1–2: the most drawing-buffer pixels per CSS pixel (absent: 1). */
-  pixelRatio?: number;
-  /** MSAA samples (0 or 4; absent: the renderer's). */
-  msaa?: MsaaSamples;
-  /** The largest shadow map any light draws (a light's own larger size is lowered to it). */
-  shadowMapSize?: number;
-  ambientOcclusion?: AmbientOcclusionKind;
-  /** 0.25–4: divides every LOD switch point and cull size (over the project's `lod_bias`). */
-  lodBias?: number;
-  dynamicResolution?: boolean;
-  /** Occlusion culling at this level (absent: the project's `occlusion_culling`). */
-  occlusionCulling?: OcclusionCulling;
-  /** The lighting tier (absent: `DEFAULT_LIGHTING_TIER`): sets the five settings below where the level leaves them out. */
-  lighting?: LightingTier;
-  /** 16–2048: the surface cache's memory budget in MiB (absent: the tier's). */
-  surfaceCacheMiB?: number;
-  /** 0–8: the GPU time a frame may spend lighting stale surface-cache texels, ms (absent: the tier's; 0: saved light only). */
-  surfaceLightMs?: number;
-  /** Screen-space contact shadows on the sun's light (absent: the tier's). */
-  contactShadows?: boolean;
-  /** Reflections on glossy surfaces (absent: the tier's). */
-  reflections?: ReflectionQuality;
-  /** The shadow atlas's side in texels, one of `SHADOW_ATLAS_SIZES` (absent: the tier's). */
-  shadowAtlas?: number;
-  /** 0.25–4: scales every voxel world's ring distances (absent: the tier's, `VOXEL_RING_SCALES`). */
-  voxelRings?: number;
-  /** Texels a metre the voxel surfaces keep resident at most, one of `VOXEL_TEXEL_DENSITIES` (absent: the tier's, `VOXEL_TEXEL_DENSITY_BY_TIER`). */
-  voxelTexelDensity?: number;
-  /** Relief lattice steps a voxel cell in the relief ring, one of `RELIEF_STEPS` (0: no relief mesh; absent: the tier's, `RELIEF_STEPS_BY_TIER`). */
-  voxelRelief?: number;
-  /** How voxel worlds are drawn past their near rings, one of `FAR_FIELD_MODES` (absent: the tier's, `FAR_FIELD_BY_TIER`). */
-  voxelFarField?: FarFieldMode;
-  /** The on-screen error (pixels) a far node's cell may make before finer nodes are drawn, `FAR_ERROR_PIXELS_RANGE` (absent: the tier's, `FAR_ERROR_PIXELS_BY_TIER`). */
-  voxelFarError?: number;
-  /** The most frames a second drawn at the level, one of `FRAME_RATE_CAPS` (absent: none; the game's cap, where it sets one, still holds). */
-  frameRateCap?: FrameRateCap;
-}
-```
-
-<a id="type-quality-level-post"></a>
-### QualityLevelPost
-
-Declared in `packages/project-model/src/quality-levels.ts`.
-
-```ts
-/** A level's post-processing: per effect, the fields it changes (`enabled: false` turns the effect off). */
-interface QualityLevelPost {
-  bloom?: Partial<NonNullable<PostConfig['bloom']>>;
-  ssao?: Partial<NonNullable<PostConfig['ssao']>>;
-  dof?: Partial<NonNullable<PostConfig['dof']>>;
-  /** The anti-aliasing kind where the scene's look has anti-aliasing ('none': off). */
-  antialias?: NonNullable<PostConfig['antialias']>;
-}
-```
-
-<a id="type-reflection-qualities"></a>
-### REFLECTION_QUALITIES
-
-Declared in `packages/project-model/src/quality-levels.ts`.
-
-```ts
-/** A level's reflections: none, or screen-space rays with traced fallback at a quality. */
-const REFLECTION_QUALITIES: readonly ["off", "medium", "high"];
-```
-
-<a id="type-reflection-quality"></a>
-### ReflectionQuality
-
-Declared in `packages/project-model/src/quality-levels.ts`.
-
-```ts
-type ReflectionQuality = (typeof REFLECTION_QUALITIES)[number];
-```
-
-<a id="type-rename-folder-args"></a>
-### RenameFolderArgs
-
-Declared in `packages/commands/src/move-ops.ts`.
-
-```ts
-/** `renameFolder` args: a folder and its new name (one path segment). */
-interface RenameFolderArgs {
-  folder: string;
-  name: string;
-}
-```
-
-<a id="type-retired-object"></a>
-### RetiredObject
-
-Declared in `packages/project-model/src/retired-formats.ts`.
-
-```ts
-/** A retired value as stored: a JSON object kept as read. */
-type RetiredObject = Record<string, unknown>;
-```
-
-<a id="type-rule-conditions"></a>
-### RuleConditions
-
-Declared in `packages/project-model/src/surface-rules.ts`.
-
-```ts
-/** The conditions material and scatter rules share: height, slope, cavity, noise, and on block layers block types and cell metadata. */
-interface RuleConditions {
-  height?: RuleRange;
-  slope?: RuleRange;
-  cavity?: RuleRange & { radius?: number };
-  noise?: RuleRange & { scale: number; seed?: number };
-  blocks?: string[];
-  meta?: Record<string, CellMetaValue>;
-}
-```
-
-<a id="type-rule-range"></a>
-### RuleRange
-
-Declared in `packages/project-model/src/surface-rules.ts`.
-
-```ts
-/** A condition's range (the shared definition: 1 within [min, max], fading to 0 over `fade` beyond each end). */
-type RuleRange = FadeRange;
-```
-
-<a id="type-save-sections"></a>
-### SAVE_SECTIONS
-
-Declared in `packages/project-model/src/save-schema.ts`.
-
-```ts
-const SAVE_SECTIONS: readonly ["grid", "materials", "spawned", "storage", "environment", "dialogue", "components", "world"];
-```
-
-<a id="type-save-migration"></a>
-### SaveMigration
-
-Declared in `packages/project-model/src/save-schema.ts`.
-
-```ts
-interface SaveMigration {
-  /** The version this migration upgrades from (to `from + 1`). */
-  from: number;
-  /** The script function registered with `ctx.saves.migration(name, fn)`. */
-  name: string;
-}
-```
-
-<a id="type-save-schema"></a>
-### SaveSchema
-
-Declared in `packages/project-model/src/save-schema.ts`.
-
-```ts
-interface SaveSchema {
-  version: number;
-  slots: number;
-  migrations?: SaveMigration[];
-  sections?: SaveSection[];
-  /** `false`: without `world` in `sections` a save keeps no world (absent: the deprecated always-on world). */
-  legacyWorld?: boolean;
-  thumbnail?: SaveThumbnail;
-  settings?: SettingsField[];
-}
-```
-
-<a id="type-save-section"></a>
-### SaveSection
-
-Declared in `packages/project-model/src/save-schema.ts`.
-
-```ts
-type SaveSection = (typeof SAVE_SECTIONS)[number];
-```
-
-<a id="type-save-thumbnail"></a>
-### SaveThumbnail
-
-Declared in `packages/project-model/src/save-schema.ts`.
-
-```ts
-interface SaveThumbnail {
-  width: number;
-  height: number;
-  format: 'jpeg' | 'webp';
-  /** Encoder quality 0.1–1 (absent: 0.8). */
-  quality?: number;
-}
-```
-
-<a id="type-scatter-layer-condition"></a>
-### ScatterLayerCondition
-
-Declared in `packages/project-model/src/scatter.ts`.
-
-```ts
-/** A layer-share condition: the share (0-1) the ground shows of material `layer`. */
-interface ScatterLayerCondition extends RuleRange {
-  layer: number;
-}
-```
 
 <a id="type-scatter-rule"></a>
 ### ScatterRule
@@ -1566,5 +937,623 @@ interface TrimSheet {
    * keep their look until this is turned on). See `trimRunMapping`.
    */
   realHeight?: boolean;
+}
+```
+
+<a id="type-ui-action"></a>
+### UiAction
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+/** What a button click (or an input submit, a cancel, a focus) does. */
+type UiAction =
+  /** Raise a UI event to scripts (on the next input frame). */
+  | { do: 'event'; name: string; value?: UiScalar | UiBinding }
+  /** An engine action of the game shell (resume, quit to title, save, load, set a setting, …). */
+  | { do: 'engine'; action: UiEngineAction; screen?: 'title' | 'pause' | 'settings' | 'controls' | 'save' | 'load'; scene?: string; slot?: string; setting?: SettingsEngineBinding; value?: number | string; step?: number; input?: string; device?: 'keyboardMouse' | 'gamepad'; index?: number; part?: 'negative' | 'positive' | 'up' | 'down' | 'left' | 'right'; policy?: 'swap' | 'refuse' | 'allow' }
+  /** Show / hide / toggle a UI document (through the input frame, so replays hold). */
+  | { do: 'show' | 'hide' | 'toggle'; doc: string }
+  /** Play a tween of this document (presentation only). */
+  | { do: 'play'; tween: string; widget?: string }
+  /** Switch to a game mode (through the input frame, so replays hold). */
+  | { do: 'mode'; mode: string }
+  /**
+   * A dialogue input (on the next input frame, so replays hold):
+   * advance (or reveal the rest of the line), choose (the list item's index,
+   * or `value`), skip (toggle skipping seen lines), auto (toggle
+   * auto-advance), backlog (toggle the backlog view).
+   */
+  | { do: 'dialogue'; input: UiDialogueInput; value?: number };
+```
+
+<a id="type-ui-bindable"></a>
+### UiBindable
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+type UiBindable<T> = T | UiBinding;
+```
+
+<a id="type-ui-binding"></a>
+### UiBinding
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+/** A value from the view model: `{ "bind": "path" }` (`"!path"` negates a boolean). */
+interface UiBinding {
+  bind: string;
+}
+```
+
+<a id="type-ui-color"></a>
+### UiColor
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+/** A colour: `#rgb`, `#rrggbb` or `#rrggbbaa`. */
+type UiColor = string;
+```
+
+<a id="type-ui-dialogue-input"></a>
+### UiDialogueInput
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+type UiDialogueInput = 'advance' | 'choose' | 'skip' | 'auto' | 'backlog';
+```
+
+<a id="type-ui-document"></a>
+### UiDocument
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+interface UiDocument {
+  uiDocumentId: string;
+  name: string;
+  /** Z-order layer (−100–100, higher on top; absent 0). Documents of one layer stack in show order. */
+  layer?: number;
+  /** A modal document blocks the documents under it and takes the focus (absent false). */
+  modal?: boolean;
+  /** Take the keyboard/gamepad focus when shown (absent: `modal`). */
+  focus?: boolean;
+  /** The input action map active while it has the focus (absent: every map stays active). */
+  actionMap?: string;
+  theme?: string;
+  /**
+   * Scale with the view: `reference` [w, h] px drawn to fit the view
+   * (`fit`), its width or its height, to cover it (`cover`: the box larger
+   * than the view, centred) or to fit and grow the box to the view's aspect
+   * (`expand`: anchors 0 and 1 are the view's edges).
+   */
+  scale?: { reference: [number, number]; mode: UiScaleMode };
+  styles?: Record<string, UiStyle>;
+  icons?: Record<string, UiIcon>;
+  tweens?: Record<string, UiTween>;
+  showTween?: string;
+  hideTween?: string;
+  initialFocus?: string;
+  /** What the cancel input (Back, pad B) does while it has the focus. */
+  onCancel?: UiAction | UiAction[];
+  /** The sounds of every widget that takes the pointer or the focus, unless its style or itself names one. */
+  sounds?: UiSounds;
+  root: UiWidget;
+}
+```
+
+<a id="type-ui-easing"></a>
+### UiEasing
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+type UiEasing = 'linear' | 'easeIn' | 'easeOut' | 'easeInOut' | 'back';
+```
+
+<a id="type-ui-engine-action"></a>
+### UiEngineAction
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+type UiEngineAction =
+  | 'resume'
+  | 'pause'
+  | 'restartLevel'
+  | 'newGame'
+  | 'continue'
+  | 'quitToTitle'
+  | 'settings'
+  | 'load'
+  | 'save'
+  | 'back'
+  | 'setSetting'
+  | 'mute'
+  | 'unmute'
+  // Rebinding (the host's bindings API): listen for an action's input, stop listening, reset one action or all.
+  | 'rebind'
+  | 'cancelRebind'
+  | 'resetBindings'
+  // The game shell — open one of its screens (`screen`); move on to the next listed scene (deprecated: the game loads its levels).
+  | 'open'
+  | 'nextScene'
+  // A scene's objects as authored again (`scene`; absent: the active scene) — `ctx.scenes.reload`.
+  | 'reloadScene'
+  // Load or unload the scene named by `scene` — `ctx.scenes.load` / `ctx.scenes.unload` for a button.
+  | 'loadScene'
+  | 'unloadScene';
+```
+
+<a id="type-ui-icon"></a>
+### UiIcon
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+/** An icon glyph for rich text (`[icon=name]`): a texture, or a part of it. */
+interface UiIcon {
+  asset: string;
+  /** [x, y, width, height] in image pixels (absent: the whole image). */
+  rect?: [number, number, number, number];
+}
+```
+
+<a id="type-ui-scalar"></a>
+### UiScalar
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+type UiScalar = number | string | boolean | null;
+```
+
+<a id="type-ui-scale-mode"></a>
+### UiScaleMode
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+type UiScaleMode = 'fit' | 'width' | 'height' | 'cover' | 'expand';
+```
+
+<a id="type-ui-sounds"></a>
+### UiSounds
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+/** Sounds a widget plays on the `ui` bus (audio assets): a click (any activation), the pointer coming over it, the focus moving to it. */
+interface UiSounds {
+  click?: string;
+  hover?: string;
+  focus?: string;
+}
+```
+
+<a id="type-ui-style"></a>
+### UiStyle
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+interface UiStyle extends UiStyleValues {
+  /** The sounds of the widgets in this style (under a widget's own). */
+  sounds?: UiSounds;
+  hover?: UiStyleValues;
+  focus?: UiStyleValues;
+  pressed?: UiStyleValues;
+  disabled?: UiStyleValues;
+}
+```
+
+<a id="type-ui-style-values"></a>
+### UiStyleValues
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+/** The closed set of style properties (never raw CSS). */
+interface UiStyleValues {
+  color?: UiColor;
+  background?: UiColor;
+  /** A texture asset drawn behind the widget (stretched, or 9-sliced with `slice`). */
+  backgroundImage?: string;
+  /** 9-slice insets of `backgroundImage` in image pixels: [top, right, bottom, left]. */
+  slice?: [number, number, number, number];
+  opacity?: number;
+  /** A font asset of the project, or a generic family: sans, serif, mono, rounded. */
+  font?: string;
+  fontSize?: number;
+  bold?: boolean;
+  italic?: boolean;
+  align?: 'left' | 'center' | 'right';
+  lineHeight?: number;
+  letterSpacing?: number;
+  /** One number (all sides) or [top, right, bottom, left], px. */
+  padding?: number | [number, number, number, number];
+  radius?: number;
+  borderWidth?: number;
+  borderColor?: UiColor;
+  /** A text shadow colour (1 px down, 2 px blur). */
+  textShadow?: UiColor;
+  /** A box shadow colour (4 px down, 12 px blur). */
+  shadow?: UiColor;
+}
+```
+
+<a id="type-ui-theme"></a>
+### UiTheme
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+interface UiTheme {
+  uiThemeId: string;
+  name: string;
+  styles: Record<string, UiStyle>;
+  icons?: Record<string, UiIcon>;
+}
+```
+
+<a id="type-ui-tween"></a>
+### UiTween
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+interface UiTween {
+  kind: UiTweenKind;
+  /** Seconds. */
+  duration: number;
+  delay?: number;
+  easing?: UiEasing;
+  /** fade: opacity; scale/stamp: scale; slide: progress (1 = `distance` away, 0 = in place). */
+  from?: number;
+  to?: number;
+  /** slide: where it comes from. */
+  direction?: 'left' | 'right' | 'up' | 'down';
+  /** slide: px. */
+  distance?: number;
+}
+```
+
+<a id="type-ui-tween-kind"></a>
+### UiTweenKind
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+type UiTweenKind = 'fade' | 'slide' | 'scale' | 'stamp';
+```
+
+<a id="type-ui-widget"></a>
+### UiWidget
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+interface UiWidget {
+  id?: string;
+  type: UiWidgetType;
+  // Placement in a panel (a stack/grid/list parent flows its children; only `size` and `grow` apply there).
+  anchor?: [number, number];
+  pivot?: [number, number];
+  /** Px from the anchor; each axis a number or a view-model binding. */
+  offset?: [UiBindable<number>, UiBindable<number>];
+  /** Each axis a number, null (sized to the content) or a view-model binding. */
+  size?: [UiBindable<number> | null, UiBindable<number> | null];
+  stretch?: 'x' | 'y' | 'both';
+  margin?: [number, number, number, number];
+  grow?: number;
+  style?: string | string[];
+  css?: UiStyle;
+  visible?: UiBindable<boolean>;
+  enabled?: UiBindable<boolean>;
+  /** How opaque the widget and its children are (0–1), over its style's opacity; a number or a binding. */
+  opacity?: UiBindable<number>;
+  /** Degrees clockwise about the widget's pivot (its centre in a stack, grid or list); a number or a binding. */
+  rotation?: UiBindable<number>;
+  focusable?: boolean;
+  /** This widget's sounds (over its styles' and the document's). */
+  sounds?: UiSounds;
+  nav?: { up?: string; down?: string; left?: string; right?: string; next?: string; prev?: string };
+  worldAnchor?: UiWorldAnchor;
+  onFocus?: UiAction | UiAction[];
+  // Containers.
+  children?: UiWidget[];
+  direction?: 'row' | 'column' | 'grid' | 'right' | 'left' | 'up' | 'down';
+  gap?: number;
+  align?: 'start' | 'center' | 'end' | 'stretch';
+  justify?: 'start' | 'center' | 'end' | 'between' | 'around';
+  wrap?: boolean;
+  columns?: number;
+  cellSize?: [number, number];
+  // text / button / input
+  text?: string;
+  /**
+   * Text: the widget's text is the rich text at this view-model
+   * path (markup parsed, braces are plain text) instead of `text`.
+   */
+  content?: UiBinding;
+  /** Text: only the first N visible characters show (a typewriter; the rest keeps its place, hidden). */
+  reveal?: UiBindable<number>;
+  // image
+  image?: UiBindable<string>;
+  /** Show a save slot's picture instead of a texture (a slot number or a binding to one; nothing while it has none). */
+  saveSlot?: UiBindable<number>;
+  slice?: [number, number, number, number];
+  fit?: 'stretch' | 'contain' | 'cover';
+  tint?: UiColor;
+  // bar
+  value?: UiBindable<number> | UiBinding;
+  min?: UiBindable<number>;
+  max?: UiBindable<number>;
+  shape?: 'linear' | 'radial';
+  fillColor?: UiColor;
+  fillStyle?: string;
+  /** A number or a view-model binding (degrees, 0 = up). */
+  startAngle?: UiBindable<number>;
+  // button
+  onClick?: UiAction | UiAction[];
+  // list
+  items?: UiBinding;
+  template?: UiWidget;
+  /**
+   * The field of each item naming it (`id`): an item keeps its widgets, and
+   * the focus, while its key stays in the array, wherever it moves. Absent:
+   * items are kept by their index.
+   */
+  itemKey?: string;
+  // input
+  placeholder?: string;
+  maxLength?: number;
+  onSubmit?: UiAction | UiAction[];
+}
+```
+
+<a id="type-ui-widget-type"></a>
+### UiWidgetType
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+type UiWidgetType = 'panel' | 'stack' | 'grid' | 'text' | 'image' | 'bar' | 'button' | 'list' | 'input';
+```
+
+<a id="type-ui-world-anchor"></a>
+### UiWorldAnchor
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+/** Follow a world point or an entity (projected through the rendered camera each frame). */
+interface UiWorldAnchor {
+  entity?: UiBindable<string>;
+  point?: [number, number, number];
+  /** World offset from the entity or point (m). */
+  offset?: [number, number, number];
+  /** Keep it on screen at the edge while the target is off screen (else it hides). */
+  clamp?: boolean;
+  /** px from the screen edge when clamped. */
+  margin?: number;
+  /** A child widget shown only while clamped, turned towards the target (`--tl-angle`). */
+  indicator?: string;
+}
+```
+
+<a id="type-unpack-prefab-args"></a>
+### UnpackPrefabArgs
+
+Declared in `packages/commands/src/prefab-link-types.ts`.
+
+```ts
+/** `unpackPrefab`: the copy becomes plain objects (ids kept). */
+interface UnpackPrefabArgs {
+  entityId: string;
+}
+```
+
+<a id="type-update-entity-args"></a>
+### UpdateEntityArgs
+
+Declared in `packages/commands/src/entity-types.ts`.
+
+```ts
+/** `updateEntity` args: at least one field besides `entityId` (`parentId` null = make root). */
+interface UpdateEntityArgs {
+  entityId: string;
+  name?: string;
+  parentId?: string | null;
+  active?: boolean;
+  visible?: boolean;
+  locked?: boolean;
+  static?: boolean;
+  /** The object (with its children and scripts) survives scene loads, unloads and reloads. */
+  keepLoaded?: boolean;
+  /** The entity's own tags, by name (replaces the whole set; [] clears). */
+  tags?: string[];
+}
+```
+
+<a id="type-update-prefab-args"></a>
+### UpdatePrefabArgs
+
+Declared in `packages/commands/src/types.ts`.
+
+```ts
+/** `updatePrefab` args. */
+interface UpdatePrefabArgs {
+  /** An existing prefab; its id stays. */
+  prefabId: string;
+  /** The object whose subtree becomes the prefab's contents (absent: the contents stay, and `displayName` renames it). */
+  fromEntity?: string;
+  /** A new name (absent: the prefab keeps its own). */
+  displayName?: string;
+}
+```
+
+<a id="type-v3-owned-component"></a>
+### V3OwnedComponent
+
+Declared in `packages/commands/src/change-types.ts`.
+
+```ts
+/**
+ * The six v3 add-capable components.
+ * `playerSpawn` is a field-less marker; the rest are partial-replaceable.
+ */
+type V3OwnedComponent =
+  | 'playerSpawn'
+  | 'light'
+  | 'surface'
+  | 'modelAnimation'
+  /** v4 scenes only: an instance set. */
+  | 'instances'
+  /** v4 scenes only: the object's material mapping. */
+  | 'materials'
+  /** v4 scenes only: a fog volume. */
+  | 'fogVolume'
+  /** v4 scenes only: a grid of blocks. */
+  | 'blockLayer'
+  /** v4 scenes only: the metadata a prop writes into the block cells beneath it. */
+  | 'blockFootprint'
+  /** v4 scenes only: an animator controller on a model. */
+  | 'animator'
+  /** v4 scenes only: gameplay building blocks. */
+  | 'mover'
+  | 'trigger'
+  | 'switch'
+  | 'health'
+  | 'audioSource'
+  | 'faceMovement'
+  /** v4 scenes only: overrides of graph-material parameters. */
+  | 'materialParams'
+  /** v4 scenes only: a visual effect played from the entity. */
+  | 'effect'
+  /** v4 scenes only: a virtual camera shot and a camera path. */
+  | 'virtualCamera'
+  | 'cameraPath'
+  /** v4 scenes only: rides on a node of another entity's model. */
+  | 'socketAttach'
+  /** v4 scenes only: the behavior group the entity's behavior belongs to. */
+  | 'behaviorGroup'
+  /** v4 scenes only: generic primitives. */
+  | 'collectible'
+  | 'patrol'
+  | 'hitbox'
+  /** v4 scenes only: a climb volume and a gravity body. */
+  | 'climbVolume'
+  | 'gravity'
+  /** v4 scenes only: a camera region. */
+  | 'cameraRegion'
+  /** v4 scenes only: a box the probe bake fills with probes. */
+  | 'probeVolume'
+  /** v4 scenes only: a heightfield of tiles. */
+  | 'terrain'
+  /** v4 scenes only: a curve through points (roads, rivers, rails). */
+  | 'spline'
+  /** v4 scenes only: generated architecture (parameters; geometry made at load). */
+  | 'architecture'
+  /** v4 scenes only: a decal (a projector box; a clipped one's mesh is made at load). */
+  | 'decal'
+  /** v4 scenes only: vertex paint on a model's meshes or a generated mesh's paths (written by paintVertices). */
+  | 'vertexPaint'
+  /** v4 scenes only: a box or sphere overriding the scene's wind. */
+  | 'windZone'
+  /** v4 scenes only: how a view subject parts foliage. */
+  | 'interactor'
+  /** v4 scenes only: one of the project's voxel worlds, streamed while the scene is loaded. */
+  | 'voxelWorld'
+  /** v4 scenes only: a building's definition, written into its own grid of a voxel world by the backend. */
+  | 'voxelStructure'
+  /** v4 scenes only: open or shut state of a prop standing in an opening of a voxel structure. */
+  | 'voxelPortal'
+  /** v4 scenes only: a lake's definition, its liquid voxels written by the backend. */
+  | 'waterBody'
+  /** v4 scenes only: a box of fog's definition, its gas voxels written by the backend. */
+  | 'fogBody';
+```
+
+<a id="type-vec3"></a>
+### Vec3
+
+Declared in `packages/project-model/src/types.ts`.
+
+```ts
+/** Three finite numbers (meters), in canonical order. */
+type Vec3 = [number, number, number];
+```
+
+<a id="type-vertex-paint-brush"></a>
+### VertexPaintBrush
+
+Declared in `packages/project-model/src/vertex-paint-stroke.ts`.
+
+```ts
+interface VertexPaintBrush {
+  /** Metres in the world. */
+  radius: number;
+  /** How far toward full (or, erasing, toward 0) one dab moves a vertex at its centre, (0, 1]. */
+  strength: number;
+  /** smooth (absent), linear or constant (`paint-brush.ts`). */
+  falloff?: BrushFalloff;
+  /** 0–3: R, G, B, A. */
+  channel: number;
+  /**
+   * More channels painted alike with `channel` (each moved by the same amount): a layered surface's base is what
+   * R, G and B leave, so painting it erases all three at once. Absent: `channel` alone.
+   */
+  channels?: number[];
+  erase?: boolean;
+  /** A curve falloff's share of the radius at full strength (0–0.95; absent: 0.5). */
+  hardness?: number;
+  /** The most of the way one stroke takes a vertex, (0, 1] (strength is one dab's); absent: no ceiling. */
+  opacity?: number;
+  /** Noise a dab's weight is multiplied by, anchored to the world (seamless across objects and strokes); absent: none. */
+  mask?: BrushMask;
+}
+```
+
+<a id="type-vertex-paint-mesh"></a>
+### VertexPaintMesh
+
+Declared in `packages/project-model/src/vertex-paint.ts`.
+
+```ts
+/** One painted mesh: its name, what it was painted on, and its paint's blob. */
+interface VertexPaintMesh {
+  /** The node's path from the model's scene root and the primitive (`Body/Hull#0`). */
+  mesh: string;
+  /** The mesh's vertex count when painted. */
+  vertices: number;
+  /** The first {@link PAINT_POSITIONS_HASH_LENGTH} hex of the SHA-256 of its positions as float32 (`paintPositionsHash`). */
+  positions: string;
+  /** SHA-256 of the paint: 4 bytes a vertex (an instance set's: the slots' runs one after another). */
+  paint: string;
+}
+```
+
+<a id="type-vertex-paint-stroke"></a>
+### VertexPaintStroke
+
+Declared in `packages/project-model/src/vertex-paint-stroke.ts`.
+
+```ts
+interface VertexPaintStroke {
+  dabs: PaintVec3[];
+  brush: VertexPaintBrush;
+  /** A model: only this mesh (absent: every mesh of the object's model, its piece's when it shows one). */
+  mesh?: string;
+  /** An instance set: the copy painted (its address: its place in the set's buffer). */
+  copy?: number;
+  /** A generated mesh: the path painted (`outline:<id>`, `building:<id>`, `element:<id>`, `spline`). */
+  path?: string;
+  /** With `path`: the faces painted (left or right of travel, or the faces looking up or down). */
+  side?: PathPaintSide;
 }
 ```

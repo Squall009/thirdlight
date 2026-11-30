@@ -19,7 +19,3 @@ Every graph kind the engine registers, with its node catalogue.
 | [Material function](graph-material-function.md) | `material-function` | 70 | standalone |
 | [Particle system](graph-effect.md) | `effect` | 65 | effect |
 | [Dialogue](graph-dialogue.md) | `dialogue` | 11 | dialogue |
-| [Architecture style](graph-architecture-style.md) | `architecture-style` | 20 | standalone |
-| [Architecture preset](graph-architecture-preset.md) | `architecture-preset` | 3 | standalone |
-| [Room program](graph-room-program.md) | `room-program` | 2 | standalone |
-| [Furnishing set](graph-furnishing-set.md) | `furnishing-set` | 3 | standalone |

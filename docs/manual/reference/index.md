@@ -8,8 +8,8 @@ What the engine offers, generated from its source: the objects, components and c
 |---|---|
 | [Objects and components](objects.md) | Object fields, Components, Scene-view handle kinds |
 | [Components: Object](components-object.md) | transform — Transform, socketAttach — Socket |
-| [Components: Rendering (part 1)](components-rendering-1.md) | 16 sections |
-| [Components: Rendering (part 2)](components-rendering-2.md) | voxelStructure — Voxel structure, waterBody — Water body, fogBody — Fog body, voxelPortal — Portal |
+| [Components: Rendering (part 1)](components-rendering-1.md) | 17 sections |
+| [Components: Rendering (part 2)](components-rendering-2.md) | fogBody — Fog body, voxelPortal — Portal |
 | [Components: Physics](components-physics.md) | collider — Collider, controller — Player controller |
 | [Components: Camera](components-camera.md) | virtualCamera — Virtual camera, cameraPath — Camera path, cameraRegion — Camera region |
 | [Components: Lighting](components-lighting.md) | light — Light |
@@ -21,16 +21,16 @@ What the engine offers, generated from its source: the objects, components and c
 | [Content documents](content.md) | Content blocks |
 | [Content documents (environment to input)](content-blocks-environment.md) | environment — Environment, input — Input |
 | [Content documents (materials to materials)](content-blocks-materials.md) | materials — Materials |
-| [Content documents (animators to lightLayers)](content-blocks-animators.md) | 22 sections |
+| [Content documents (animators to lightLayers)](content-blocks-animators.md) | 21 sections |
 | [Content documents (saveSchema to lighting)](content-blocks-save-schema.md) | saveSchema — Project saves, settings — Gameplay settings, scenes — Scenes, startScenes — Start scenes, assets — Assets, prefabs — Prefabs, behaviors — Behaviors, behaviorTrust — Script trust, lighting — Baked lighting |
 | [Scene environment](scene-environment.md) | sky — Sky, fog — Fog, heightFog — Height fog, post — Post-processing, wind — Wind, wetness — Wetness |
 | [UI documents](ui.md) | UI document, Widget, Style, Tween |
 | [Command ops](ops.md) | The request, Every op |
 | [Command op arguments](ops-detail.md) | 101 sections |
-| [Types (AcknowledgeBehaviorTrustArgs to EffectParameter)](types-a-e.md) | 87 sections |
-| [Types (EffectParameterType to PATH_PAINT_SIDES)](types-e-p.md) | 101 sections |
-| [Types (PathPaintGrid to TrimSheet)](types-p-t.md) | 90 sections |
-| [Types (UiAction to WindOctave)](types-u-w.md) | 48 sections |
+| [Types (AcknowledgeBehaviorTrustArgs to HeightFogConfig)](types-a-h.md) | 105 sections |
+| [Types (ImportAssetsArgs to ScatterLayerCondition)](types-i-s.md) | 99 sections |
+| [Types (ScatterRule to VertexPaintStroke)](types-s-v.md) | 78 sections |
+| [Types (VOXEL_KIT_FORMAT to WindOctave)](types-v-w.md) | 20 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 21 sections |
 | [Script API types (from `BehaviorMessages`)](script-types-behavior-messages.md) | 26 sections |
@@ -57,15 +57,11 @@ What the engine offers, generated from its source: the objects, components and c
 | [Graph: Material function](graph-material-function.md) | Material function, Interface, Inputs, Lighting, Maths, Vectors, Textures, Utility, Functions |
 | [Graph: Particle system](graph-effect.md) | Particle system, Contexts, Spawn, Position, Initialize, Forces, Collision, Over life, Kill, Output, Values, Maths |
 | [Graph: Dialogue](graph-dialogue.md) | Dialogue, Flow, Lines, Logic, Events |
-| [Graph: Architecture style](graph-architecture-style.md) | Architecture style, Inputs, Math, Paths, Profiles, Elements, Output |
-| [Graph: Architecture preset](graph-architecture-preset.md) | Architecture preset, Preset, Values |
-| [Graph: Room program](graph-room-program.md) | Room program, Program, Rooms |
-| [Graph: Furnishing set](graph-furnishing-set.md) | Furnishing set, Furnishing, Props |
 | [Limits and defaults](limits.md) | By package |
 | [Limits and defaults: asset-pipeline](limits-asset-pipeline.md) | `inspect-font.ts`, `limits.ts`, `simplify.ts` |
 | [Limits and defaults: behavior-build](limits-behavior-build.md) | `limits.ts` |
 | [Limits and defaults: game-host](limits-game-host.md) | `audio.ts`, `rebind.ts`, `storage.ts` |
-| [Limits and defaults: project-model (part 1, from `animator.ts`)](limits-project-model-1.md) | 35 sections |
+| [Limits and defaults: project-model (part 1, from `animator.ts`)](limits-project-model-1.md) | 34 sections |
 | [Limits and defaults: project-model (part 2, from `materials.ts`)](limits-project-model-2.md) | 35 sections |
 | [Limits and defaults: protocol](limits-protocol.md) | `bridge-voxels.ts`, `bridge.ts`, `content.ts`, `delivery.ts`, `diagnostics-bound.ts`, `http.ts`, `job-export.ts`, `m3.ts`, `play-problems.ts`, `wire-change.ts`, `ws-events.ts` |
 | [Limits and defaults: runtime](limits-runtime.md) | 26 sections |

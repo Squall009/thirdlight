@@ -14,20 +14,6 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-max-blend-ground-speed"></a>`MAX_BLEND_GROUND_SPEED` | `1000` | A blend clip's ground speed bound (m/s): well past any running or driving clip. |
 | <a id="limit-max-layer-mask"></a>`MAX_LAYER_MASK` | `128` | Bone names in one layer mask (the import cap on joints per skin). |
 
-<a id="limits-project-model--architecture"></a>
-## `architecture.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-architecture-ao-defaults"></a>`ARCHITECTURE_AO_DEFAULTS` | `{"strength":0.6,"radius":0.5}` | Vertex AO: how dark a right-angled inside corner gets (0–1) and how far (m) the darkening reaches. |
-| <a id="limit-architecture-chunk-default"></a>`ARCHITECTURE_CHUNK_DEFAULT` | `16` | Metres a chunk side covers: what one worker job makes and one draw per material shows. |
-| <a id="limit-architecture-door-sill-max"></a>`ARCHITECTURE_DOOR_SILL_MAX` | `0.05` | An opening of a building's ground storey whose sill is at most this high over the floor (metres) is a door, linked to the interior when that is a scene of its own. |
-| <a id="limit-architecture-limits"></a>`ARCHITECTURE_LIMITS` | `{"coordinate":100000,"distanceMax":1000,"stepMin":0.05,"cellMin":0.1,"chunkMin":4,"chunkMax":1024,"profilePoints":256,"storeys":1000,"pieceElements":16,"bulgeMax":2.4}` | Bounds of one component's values: coordinates and sizes, so a request cannot ask for unbounded geometry. |
-| <a id="limit-architecture-lod-distance-default"></a>`ARCHITECTURE_LOD_DISTANCE_DEFAULT` | `40` | Metres from the camera past which the far level (no detail elements, no chamfers) is drawn. |
-| <a id="limit-architecture-roof-overhang-default"></a>`ARCHITECTURE_ROOF_OVERHANG_DEFAULT` | `0.3` | Metres a building's eaves reach past its walls when its roof names no overhang. |
-| <a id="limit-architecture-roof-slot-default"></a>`ARCHITECTURE_ROOF_SLOT_DEFAULT` | `"upper_wall"` | The trim slot a roof wears when it names none (the starter row layout has no roof row; a sheet with one names it). |
-| <a id="limit-architecture-step-default"></a>`ARCHITECTURE_STEP_DEFAULT` | `0.5` | Metres between samples on arcs and curves. |
-
 <a id="limits-project-model--area-lights"></a>
 ## `area-lights.ts`
 
