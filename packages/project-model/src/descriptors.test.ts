@@ -37,6 +37,11 @@ import {
 } from './descriptors';
 import { REMOVED_COMPONENTS } from './removed-game-data';
 import { COMPONENT_ENTITY_REFS } from './prefab-entity-refs';
+import { RETIRED_CONTENT_KEYS } from './retired-formats';
+
+/** Block layers' components went with their descriptors (a project's are kept as JSON values, H1). */
+const UNDESCRIBED = ['blockLayer', 'blockFootprint'];
+const described = (name: string): boolean => !UNDESCRIBED.includes(name.split('/')[0]!);
 import type { ModelErrorV2 } from './errors';
 import { validateInput } from './input';
 import { validateModes } from './modes';
@@ -988,6 +993,8 @@ function runAllProbes(): void {
     if (allKeys(contentRoot).has(t) || t === 'zz_probe') continue;
     // `game` stays a stored key that is always null (a block is refused), so it has nothing to describe.
     if (t === 'game') continue;
+    // A retired content block is kept as its JSON value; block layers' went with their descriptors.
+    if ((RETIRED_CONTENT_KEYS as readonly string[]).includes(t) && t !== 'kits') continue;
     if (!contentErrors({ ...root, [t]: { zz: 1 } }).some((e) => e.path === `/${t}` && isUnknownKey(e))) fail(`content: the validator knows block "${t}" but it has no descriptor`);
   }
   for (const b of DESCRIPTORS.content) if (b.required) expectErr(ctx, setAt(root, `/${b.key}`, undefined), `/${b.key}`, 'removing a required block');
@@ -1058,7 +1065,7 @@ function fits(d: FieldDescriptor, v: unknown): string | null {
 
 describe('descriptor registry', () => {
   it('describes exactly the v4 components, in one registry that survives JSON', () => {
-    expect(DESCRIPTORS.components.map((c) => c.name).sort()).toEqual([...V4_REGISTRY].sort());
+    expect(DESCRIPTORS.components.map((c) => c.name).sort()).toEqual([...V4_REGISTRY].filter(described).sort());
     expect(new Set(DESCRIPTORS.components.map((c) => c.name)).size).toBe(DESCRIPTORS.components.length);
     expect(JSON.parse(JSON.stringify(DESCRIPTORS))).toEqual(DESCRIPTORS);
     // it travels in every queryGameConfig: keep it small
@@ -1139,16 +1146,16 @@ describe('descriptor registry', () => {
       if (f.type === 'object') for (const x of f.fields) walk(x, `${at}/${x.key}`);
     };
     for (const c of DESCRIPTORS.components) if (c.value.type === 'object') for (const x of c.value.fields) walk(x, `${c.name}/${x.key}`);
-    expect(found.sort()).toEqual([...COMPONENT_ENTITY_REFS].sort());
+    expect(found.sort()).toEqual([...COMPONENT_ENTITY_REFS].filter(described).sort());
   });
 
   it('the prefab vocabulary is the components marked prefab', () => {
-    const allowed = ['transform', 'model', 'box', 'behavior', ...PREFAB_V4_COMPONENTS].sort();
+    const allowed = ['transform', 'model', 'box', 'behavior', ...PREFAB_V4_COMPONENTS].filter(described).sort();
     expect(DESCRIPTORS.components.filter((c) => c.prefab).map((c) => c.name).sort()).toEqual(allowed);
     const prefabs = block('prefabs') as ListFieldDescriptor;
     const entities = (prefabs.item as ObjectFieldDescriptor).fields.find((f) => f.key === 'entities') as ListFieldDescriptor;
     const components = (entities.item as ObjectFieldDescriptor).fields.find((f) => f.key === 'components') as { allowed: readonly string[] };
-    expect([...components.allowed].sort()).toEqual(allowed);
+    expect([...components.allowed].filter(described).sort()).toEqual(allowed);
     // and the prefab validator agrees, component by component
     for (const c of DESCRIPTORS.components) {
       if (c.name === 'folder') continue;

@@ -9,12 +9,19 @@ import { assertRecorded, OP_ENTRIES, REDO, UNDO } from './op-table';
 import type { ForwardOp } from './types';
 
 const forwardOps = MUTATION_OPS.filter((op): op is ForwardOp => op !== 'undo' && op !== 'redo');
+const ALWAYS_REFUSED: readonly string[] = ['editBlocks'];
 
 describe('op table', () => {
   it.each(forwardOps)('%s has a forward step, and an undo and a redo for each entry kind it records', (op) => {
     const entry = OP_ENTRIES[op];
     expect(entry, `${op}: no op table entry`).toBeDefined();
     expect(typeof entry.apply, `${op}: no forward step`).toBe('function');
+    // A retired system's edit stays on the wire to be refused by name: it changes nothing, so it records nothing.
+    if (ALWAYS_REFUSED.includes(op)) {
+      expect(entry.records).toEqual([]);
+      expect((entry.apply as (...a: unknown[]) => { ok: boolean; error?: { code: string } })(undefined, undefined)).toMatchObject({ ok: false, error: { code: 'retired_format' } });
+      return;
+    }
     expect(entry.records.length, `${op}: records no history entry kind`).toBeGreaterThan(0);
     for (const [change, inverse] of entry.records) {
       expect(typeof REDO[change], `${op}: no redo for a '${change}' change`).toBe('function');

@@ -4,7 +4,7 @@
  * curve before and after) gives the same tiles as shaping everything again;
  * a sculpt beside a road edits the hand-made tile and the road holds; a
  * spline removed gives the hand-made ground back and drops the hand-made
- * forms; a block layer's cells stop the carve; a bake of scatter rules
+ * forms; a bake of scatter rules
  * alone leaves the material the rules and the road painted.
  */
 import { describe, expect, it } from 'vitest';
@@ -202,21 +202,6 @@ describe('terrains shaped by splines', () => {
     expect(layersOf(after)).toEqual(before);
   });
 
-  it('a block layer\'s cells stop the carve at their border', () => {
-    const blobs: Blobs = { tiles: new Map(), cells: new Map() };
-    const scene = world(blobs);
-    const hand = fieldOf(scene, blobs);
-    // A 6 × 8 block area at x 30-35, z 12-19 (one cell high).
-    const layer = { id: 'group-0904', name: 'Blocks', components: { transform: { position: [30, 0, 12], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, blockLayer: { cellSize: [1, 1, 1], bounds: { min: [0, 0, 0], max: [6, 4, 8] } } } };
-    const cells: { x: number; y: number; z: number }[] = [];
-    for (let x = 0; x < 6; x++) for (let z = 0; z < 8; z++) cells.push({ x, y: 0, z });
-    const data = blockData('group-0904', cells);
-    const withBlocks = { ...scene, entities: [...scene.entities, layer], blocks: [data] } as unknown as SceneV4;
-    const s = follow(withBlocks, withSpline(withBlocks, ROAD_SPLINE), blobs).scene;
-    const f = fieldOf(s, blobs);
-    expect(f.heightAt(20, 16)!).toBeCloseTo(5, 2);
-    expect(f.heightAt(33, 16)).toBeCloseTo(hand.heightAt(33, 16)!, 6);
-  });
 });
 
 /** A block layer's data holding plain cells (one block type) at the given places. */

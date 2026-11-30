@@ -17,7 +17,7 @@ describe('three upgrade checklist', () => {
     expect(has('local-lights.ts', 'renderObject')).toBe(true);
     expect(has('post-upscale.ts', 'updateBefore')).toBe(true);
     expect(has('dispose.ts', '_renderContexts')).toBe(true);
-    expect(has('block-ao-lighting.ts', 'builder.geometry')).toBe(true);
+    expect(has('decal-material.ts', 'builder.geometry')).toBe(true);
     expect(has('mesh-decals.ts', 'builder.camera')).toBe(true);
     expect(sites.some((s) => s.member.startsWith('_tl'))).toBe(false);
   });

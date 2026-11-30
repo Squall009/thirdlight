@@ -8,9 +8,8 @@
  * object added under a part. Its files are then marked schemaVersion 7 (the
  * files a 7 engine wrote are exactly these: plain copies) and the project is
  * opened again. The editor's view and the export hold the same objects as
- * before, the shipped prefabs (which spawned enemies and live blocks use) are
- * the same, a run of the exported game (a script spawning an enemy, a live
- * block spawning its door) steps to the same digests, the Problems list says
+ * before, the shipped prefabs (which spawned enemies use) are the same, a run
+ * of the exported game (a script spawning an enemy) steps to the same digests, the Problems list says
  * once, per prefab, which copies came out with overrides and which objects
  * stay plain, and opening it again changes nothing.
  */
@@ -20,7 +19,7 @@ import { testTempBase } from '@thirdlight/backend/testing';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { BlockGrid, applyBlockEdits, isPrefabLink } from '@thirdlight/project-model';
+import { isPrefabLink } from '@thirdlight/project-model';
 import { physics3DConfigOf } from '@thirdlight/runtime';
 
 import { api, exportContentOf, mkRequestId, mkSessionId, startBackend, type TestBackend } from '../../../packages/backend/src/test-helpers';
@@ -34,8 +33,6 @@ const SPAWNER = `export default {
   step(s, ctx) { if (ctx.phase === 'intent' && ctx.stepIndex === 3) ctx.spawn('enemy', { position: [2, 1, 2] }); },
 };
 `;
-const LAYER = { cellSize: [1, 0.5, 1], bounds: { min: [0, 0, 0], max: [4, 2, 4] } };
-const BLOCK_TYPES = [{ blockId: 'door', name: 'Door', variants: [{ prefab: 'door' }], shape: 'none', live: true }];
 
 describe('a schemaVersion 7 project with plain prefab copies opened over HTTP', () => {
   let tb: TestBackend;
@@ -81,24 +78,20 @@ describe('a schemaVersion 7 project with plain prefab copies opened over HTTP', 
     const row = (content.scenes as Any[]).find((s) => s.sceneId === 'scene-main');
     return { entities: readJson(join(out, row.path)).entities, prefabs: content.prefabs as Any[] };
   };
-  /** The exported game's scene with a spawning script and a layer of live door blocks, run for STEPS steps. */
+  /** The exported game's scene with a spawning script, run for STEPS steps. */
   const digests = async (game: { entities: Any[]; prefabs: Any[] }): Promise<string[]> => {
-    const g = new BlockGrid(LAYER as Any);
-    applyBlockEdits(g, [{ kind: 'fill', box: [1, 0, 1, 3, 1, 2], cell: { block: 'door' } }] as Any, { types: new Map(BLOCK_TYPES.map((t) => [t.blockId, t as Any])), stamps: new Map() });
-    const blocks = g.toData('blocks-1', null, g.takeDirty().chunks)!;
     const entities = [
       ...game.entities,
-      { id: 'blocks-1', components: { transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, blockLayer: LAYER } },
       { id: 'spawner-1', components: { transform: { position: [0, -5, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, behavior: { behaviorId: 'spawner', values: {} } } },
     ];
-    const snapshot = { snapshotId: `${PID}@r1`, projectId: PID, revision: 1, scene: { schemaVersion: 4, sceneId: 'scene-main', revision: 1, entities, blocks: [blocks] }, blockTypes: BLOCK_TYPES, prefabs: game.prefabs };
+    const snapshot = { snapshotId: `${PID}@r1`, projectId: PID, revision: 1, scene: { schemaVersion: 4, sceneId: 'scene-main', revision: 1, entities }, prefabs: game.prefabs };
     const h = await startHarness('single', { snapshot, settings: SETTINGS, physics: physics3DConfigOf(entities, SETTINGS), behaviors: [behaviorModule('spawner', SPAWNER), behaviorModule('linker', 'export default { step() {} };\n', { properties: [{ key: 'target', label: 'Target', type: 'entityRef', default: null }] })], digestSteps: true, host: { buildId: 'b' } });
     try {
       for (let i = 1; i <= STEPS; i += 1) await h.tick(i * DT);
       const errors = (h.rt.getDiagnostics() as Any).diagnostics?.errors ?? [];
       expect(errors).toEqual([]);
-      // The enemy and both live doors (each with its two parts) were spawned.
-      expect((h.rt.sceneSet().spawned as Any[]).length).toBe(1 + 2 * 3);
+      // The enemy was spawned from its shipped prefab.
+      expect((h.rt.sceneSet().spawned as Any[]).length).toBe(1);
       return [...h.digests];
     } finally {
       await h.dispose();

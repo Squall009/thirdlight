@@ -158,8 +158,6 @@ export const CATALOG_BLOCK_KEYS = [
   'rigs',
   'modelColliders',
   'prefabs',
-  'blockTypes',
-  'cellFields',
   'input',
   'collisionLayers',
   'saveSchema',
@@ -613,7 +611,7 @@ export function catalogRootProblem(doc: unknown): string | null {
 }
 
 /** The blocks that are lists (their parts concatenate). */
-const LIST_BLOCKS: ReadonlySet<string> = new Set(['architectureStyles', 'tags', 'effects', 'animators', 'prefabs', 'blockTypes', 'cellFields', 'collisionLayers', 'uiThemes', 'modes', 'timelines', 'eventCues', 'materials', 'materialFunctions', 'uiDocuments', 'buffers', 'media', 'behaviors', 'loadable', 'facts', 'dependencies', 'voxelWorlds', 'voxelKits', 'dressings']);
+const LIST_BLOCKS: ReadonlySet<string> = new Set(['architectureStyles', 'tags', 'effects', 'animators', 'prefabs', 'collisionLayers', 'uiThemes', 'modes', 'timelines', 'eventCues', 'materials', 'materialFunctions', 'uiDocuments', 'buffers', 'media', 'behaviors', 'loadable', 'facts', 'dependencies', 'voxelWorlds', 'voxelKits', 'dressings']);
 
 /** Why a list of catalog entries is not one (null: it is): shape, ascending ids. */
 export function catalogEntriesProblem(v: unknown): string | null {

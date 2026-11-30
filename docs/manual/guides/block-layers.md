@@ -75,16 +75,16 @@ Each stroke and button is one command and one undo step (Ctrl+Z).
 The same steps as commands (see [the request](../reference/ops.md#op-request)):
 
 1. Block types: [`setBlockType`](../reference/ops-detail.md#op-setBlockType)
-   with a [`BlockType`](../reference/types-a-c.md#type-block-type):
+   with a `BlockType`:
    `{"block": {"blockId": "stone", "name": "Stone", "shape": "full", "variants": [{"color": "#8a8a8a"}]}}`,
    and `wall` the same with `"placement": "edge"`.
 2. The layer: [`createEntity`](../reference/ops-detail.md#op-createEntity)
    `{"sceneId": "scene-main", "kind": "group", "name": "Level", "components": {"blockLayer": {"cellSize": [1, 1, 1], "bounds": {"min": [0, 0, 0], "max": [32, 8, 32]}}}}`
-   ([`blockLayer`](../reference/components-rendering-1.md#component-blockLayer)).
+   (`blockLayer`).
    The answer's `createdId` is the layer's id.
 3. Cells, walls and a region in one
    [`editBlocks`](../reference/ops-detail.md#op-editBlocks) (one undo step;
-   edits are [`BlockEdit`](../reference/types-a-c.md#type-block-edit)s, boxes
+   edits are `BlockEdit`s, boxes
    `[x0, y0, z0, x1, y1, z1]` with the max exclusive):
    ```json
    {"entityId": "<layer>", "edits": [

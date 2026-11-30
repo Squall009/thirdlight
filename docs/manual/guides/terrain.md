@@ -96,7 +96,7 @@ in this browser; every setting and key is on one page:
 as one command when you release.
 
 **API:** [`editTerrain`](../reference/ops-detail.md#op-editTerrain)
-([`EditTerrainArgs`](../reference/types-c-l.md#type-edit-terrain-args)),
+([`EditTerrainArgs`](../reference/types-e-m.md#type-edit-terrain-args)),
 points in world metres:
 
 ```json
@@ -133,7 +133,7 @@ command; **Revert to last bake** throws the edits away. Hand paint stays
 over the rules.
 
 **API:** `editTerrain` kind `bake` sets and bakes the rules in one command
-([`SurfaceRule`](../reference/types-s-v.md#type-surface-rule)):
+([`SurfaceRule`](../reference/types-m-t.md#type-surface-rule)):
 
 ```json
 {"entityId": "<terrain>", "kind": "bake", "rules": [
@@ -159,7 +159,7 @@ camera while the game runs (a whole field of grass in wind:
 [Grow a meadow](meadow.md)).
 
 **API:** `editTerrain` kind `bake` with `scatter`
-([`ScatterRule`](../reference/types-l-s.md#type-scatter-rule)):
+([`ScatterRule`](../reference/types-m-t.md#type-scatter-rule)):
 
 ```json
 {"entityId": "<terrain>", "kind": "bake", "scatter": [
@@ -185,7 +185,7 @@ the **Erode** panel; the Stamp tool's heightmap and height are the **New
 stamp** panel).
 
 **API:** `setComponent` of the terrain's `layers`
-([`TerrainLayer`](../reference/types-s-v.md#type-terrain-layer)) and
+([`TerrainLayer`](../reference/types-m-t.md#type-terrain-layer)) and
 `editTerrain` kind `erode`.
 
 ## Tiles and heightmaps
@@ -209,7 +209,7 @@ its width grip and its tangent. Each drag is one undo step, and the terrain
 follows in the same step.
 
 **API:** `createEntity` with a
-[`spline`](../reference/components-rendering-2.md#component-spline):
+[`spline`](../reference/components-rendering-1.md#component-spline):
 
 ```json
 {"sceneId": "scene-main", "kind": "group", "name": "Road", "components": {"spline": {
@@ -231,7 +231,7 @@ the ground back. Scripts read it as a path with
    editor's **Stack** mode → **Meet block layers**. **API:** `setComponent` `{"entityId": "<terrain>",
    "component": "terrain", "value": {"layers": [{"id": "courtyard", "kind":
    "blocks", "blend": 8}]}}`
-   ([`TerrainBlocksLayer`](../reference/types-s-v.md#type-terrain-blocks-layer)).
+   (`TerrainBlocksLayer`).
 
 The terrain then cuts a hole under the blocks, meets their top edge exactly
 at the border and fades back to its own height over `blend` metres. Later

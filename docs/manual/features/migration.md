@@ -324,7 +324,7 @@ what a project already has; nothing is converted and no upgrade step runs.
 
 - **Block layers, terrain and generated architecture are unchanged.** They
   draw, collide, stream and save as before, and
-  [`ctx.grid`](../reference/script-api.md#ctx-grid),
+  `ctx.grid`,
   [`ctx.surface`](scripting.md#the-ground-at-a-point-ctxsurface) and the
   terrain calls read them as before. `ctx.grid` does not read voxel worlds;
   scripts reach those through

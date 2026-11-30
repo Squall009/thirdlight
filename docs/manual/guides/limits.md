@@ -28,7 +28,7 @@ holds this build's value.
   a memory budget, not a count: `tl_inspect target="project"` shows each
   scene's `objectBytes`),
   one instance set at most 65,536 copies
-  ([`MAX_INSTANCES`](../reference/limits-project-model-3.md#limit-max-instances)).
+  ([`MAX_INSTANCES`](../reference/limits-project-model-2.md#limit-max-instances)).
   A big world is several scenes loaded
   together.
 - **Per request or per step.** One command is at most 64 KiB
@@ -40,7 +40,7 @@ holds this build's value.
   shine, and shadowed ones share the shadow atlas, a memory budget.
 - **Runtime budgets.** Memory the running game may use: textures
   (`texture_budget_mb`, default
-  [512 MiB](../reference/limits-project-model-3.md#limit-texture-budget-default-mb)),
+  [512 MiB](../reference/limits-project-model-2.md#limit-texture-budget-default-mb)),
   streamed terrain tiles and block chunks (`streaming_budget_mb`, default
   [768 MiB](../reference/limits-project-model-3.md#limit-streaming-budget-default-mb)),
   light probes (128 MiB of GPU memory, fixed; the renderer's, not in the
@@ -80,7 +80,7 @@ and **Texture budget**.
 **API:** [`setSettings`](../reference/ops-detail.md#op-setSettings)
 `{"settings": {"texture_budget_mb": 768, "streaming_budget_mb": 1024}}`
 (each [1](../reference/limits-project-model-3.md#limit-streaming-budget-min-mb)–[65,536](../reference/limits-project-model-3.md#limit-streaming-budget-max-mb) MiB; see
-[the settings](../reference/content-blocks-shell.md#content-settings)).
+[the settings](../reference/content-blocks-save-schema.md#content-settings)).
 
 Raise a budget only for machines that have the memory: the defaults hold a
 large landscape on a laptop with an integrated GPU sharing 8–16 GiB.

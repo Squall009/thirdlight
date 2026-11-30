@@ -2,12 +2,13 @@
  * Project-defined save documents through the production
  * game host, in the page and in the simulation worker.
  *
- * A neutral scene: a block layer and one script. The script changes a cell,
- * keeps a value with ctx.save, writes its document and saves to slot 2; then
- * changes the cell and the value again and loads slot 2. The host carries the
- * requests out against a storage (a Map here, IndexedDB in the browser) and
- * answers through the next step's input. After the load the cell, the value
- * and the document are the saved ones — in both hosts.
+ * A neutral scene: one script. The script keeps a value with ctx.save,
+ * writes its document and saves to slot 2; then changes the value and the
+ * document again and loads slot 2. The host carries the requests out against a
+ * storage (a Map here, IndexedDB in the browser) and answers through the next
+ * step's input. After the load the value and the document are the saved ones
+ * — in both hosts. A save's retired grid section (block layers) is written
+ * empty and ignored on load.
  *
  * Determinism: a recorded input carrying a loaded save document replays to
  * identical step digests in the page and in the worker; and a v1 document is
@@ -15,7 +16,6 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { BlockGrid, applyBlockEdits } from '@thirdlight/project-model';
 import { physics3DConfigOf } from '@thirdlight/runtime';
 import { memoryProjectSaveBackend } from '@thirdlight/game-host';
 
@@ -26,11 +26,6 @@ const HZ = 120;
 const DT = 1 / HZ;
 const SETTINGS = { gravity_y: -19.62, run_speed: 4, jump_velocity: 7, max_fall_speed: -30, max_slope_climb_deg: 45, min_slope_slide_deg: 30 };
 const T = (position: number[]) => ({ position, rotation: [0, 0, 0, 1], scale: [1, 1, 1] });
-const LAYER = { cellSize: [1, 1, 1], bounds: { min: [0, 0, 0], max: [4, 2, 4] } };
-const TYPES = [
-  { blockId: 'stone', name: 'Stone', variants: [{ color: '#888888' }], shape: 'full' },
-  { blockId: 'wood', name: 'Wood', variants: [{ color: '#aa7744' }], shape: 'full' },
-];
 const SCHEMA = { version: 2, slots: 3, migrations: [{ from: 1, name: 'v1to2' }], sections: ['grid', 'storage'] };
 
 /**
@@ -46,14 +41,11 @@ export default {
     ctx.saves.migration('v1to2', (doc, from) => ({ ...doc, upgradedFrom: from, score: (doc.points ?? 0) * 2 }));
     for (const r of ctx.saves.results()) state.log.push(r.op + ':' + r.slot + ':' + r.ok + (r.reason ? ':' + r.reason : ''));
     if (${live} && s === 40) {
-      ctx.grid.set('ground-0001', 1, 1, 1, { block: 'wood' });
       ctx.save.set('points', 7);
       ctx.saves.write({ chapter: 2, flags: ['door'] });
       ctx.saves.save(2, { title: 'Before the bridge', chapter: 'Two', location: 'Mill', thumbnail: true });
     }
     if (${live} && s === 60) {
-      ctx.grid.set('ground-0001', 1, 1, 1, { block: 'stone' });
-      ctx.grid.clear('ground-0001', 0, 0, 0);
       ctx.save.set('points', 99);
       ctx.saves.write({ chapter: 3 });
     }
@@ -64,15 +56,11 @@ export default {
 `;
 
 function snapshot(): Any {
-  const g = new BlockGrid(LAYER as Any);
-  applyBlockEdits(g, [{ kind: 'fill', box: [0, 0, 0, 4, 1, 4], cell: { block: 'stone' } }], { types: new Map(TYPES.map((t) => [t.blockId, t as Any])), stamps: new Map() });
-  const data = g.toData('ground-0001', null, g.takeDirty().chunks)!;
   const entities: Any[] = [
     { id: 'cam-main', components: { transform: T([2, 4, 10]), camera: { type: 'perspective', fovY: 50, near: 0.1, far: 100 } } },
-    { id: 'ground-0001', components: { transform: T([0, 0, 0]), blockLayer: LAYER } },
     { id: 'saver-0001', components: { transform: T([0, 0, 0]), behavior: { behaviorId: 'saver', values: {} } } },
   ];
-  return { snapshotId: 'sav@r1', projectId: 'sav', revision: 1, scene: { schemaVersion: 4, sceneId: 'scene-main', revision: 1, entities, blocks: [data] }, blockTypes: TYPES, saveSchema: SCHEMA };
+  return { snapshotId: 'sav@r1', projectId: 'sav', revision: 1, scene: { schemaVersion: 4, sceneId: 'scene-main', revision: 1, entities }, saveSchema: SCHEMA };
 }
 
 async function run(mode: Mode, opts: { live: boolean; steps: number; store: Map<string, string>; replay?: Any[] }): Promise<{ h: Harness; digests: string[] }> {
@@ -105,7 +93,7 @@ async function run(mode: Mode, opts: { live: boolean; steps: number; store: Map<
 }
 
 describe('project save documents (page and worker)', () => {
-  it('save to slot 2 with metadata, change things, load slot 2 — the cell, the value and the document come back (page and worker alike)', async () => {
+  it('save to slot 2 with metadata, change things, load slot 2 — the value and the document come back (page and worker alike)', async () => {
     const runs: Record<string, { h: Harness; digests: string[]; store: Map<string, string> }> = {};
     try {
       for (const mode of ['single', 'worker'] as const) {
@@ -120,16 +108,16 @@ describe('project save documents (page and worker)', () => {
         const body = JSON.parse(store.get('test:slot:2:body')!);
         expect(body.doc).toEqual({ chapter: 2, flags: ['door'] });
         expect(body.sections.storage).toEqual({ points: 7 });
-        expect(body.sections.grid.layers[0].cells).toEqual([[1, 1, 1, { block: 'wood' }]]);
+        // The grid section is still written (a schema may name it), with no layers: block layers are retired.
+        expect(body.sections.grid).toEqual({ version: 1, layers: [] });
         // The host's observation lists the slot with its metadata.
         const obs = h.host.observe() as Any;
         expect(obs.ok).toBe(true);
         expect(obs.observation.saves.slotCount).toBe(3);
         expect(obs.observation.saves.slots.map((x: Any) => [x.slot, x.title, x.chapter, x.location])).toEqual([[2, 'Before the bridge', 'Two', 'Mill']]);
       }
-      // After the load, the page's runtime holds the saved state again: the cell back to wood, the cleared one back, the document.
+      // After the load, the page's runtime holds the saved state again: the value and the document.
       const rt = runs['single']!.h.rt as Any;
-      expect(rt.gridDiff().layers[0].cells).toEqual([[1, 1, 1, { block: 'wood' }]]);
       expect(rt.savesState()).toContain('{"chapter":2,"flags":["door"]}');
       expect(await runs['single']!.h.storage()).toEqual({ points: 7 });
       // (Live runs differ in savedAt — the player's clock — so step-exact parity is the recorded-input test below.)
@@ -161,7 +149,6 @@ describe('project save documents (page and worker)', () => {
       expect(rt.savesState()).toContain('"points":21');
       expect(rt.savesState()).toContain('"upgradedFrom":1');
       expect(rt.savesState()).toContain('"score":42');
-      expect(rt.gridDiff().layers[0].cells).toEqual([[0, 0, 0, null], [2, 1, 2, { block: 'wood' }]]);
     } finally {
       await page.h.dispose();
       await worker.h.dispose();

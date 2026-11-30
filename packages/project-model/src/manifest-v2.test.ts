@@ -349,7 +349,7 @@ describe('manifest-v2: version-compat rule', () => {
 
 describe('manifest-v2: contract constants', () => {
   it('the v2 key order carries the six added keys and buildId last', () => {
-    expect(MANIFEST_KEYS_V2).toHaveLength(43); // the blocks that grow with a project (materials, materialFunctions, uiDocuments, dialogue, buffers) are under contentFiles
+    expect(MANIFEST_KEYS_V2).toHaveLength(41); // the blocks that grow with a project (materials, materialFunctions, uiDocuments, dialogue, buffers) are under contentFiles
     expect(MANIFEST_KEYS_V2).not.toContain('gameDigest');
     expect(MANIFEST_KEYS_V2).toContain('settingsDigest');
     expect(MANIFEST_KEYS_V2).toContain('mediaDigest');

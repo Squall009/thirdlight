@@ -84,8 +84,9 @@ describe('script access marks', () => {
 
 // The pinned digest of what scripts may read on schemaVersion 8 objects and components: a change to it is a change scripts can see
 // (re-pinned for an added optional field, as the voxel world's blend distance and its brick bake level and the model's
-// `stamp`, and for `foliageBend` renamed `interactor` by the recorded schema 8 step that upgrades every project on open).
-const PINNED_V8 = 'bdf994f7d7be70d2';
+// `stamp`, and for `foliageBend` renamed `interactor` by the recorded schema 8 step that upgrades every project on open;
+// re-pinned when block layers were retired: their components' fields left the table, as ctx.grid left the scripts).
+const PINNED_V8 = '45097e0c9541685b';
 
 /** 64-bit FNV-1a (two 32-bit lanes) of a text (project-model tests use no Node builtins). */
 function fnv(text: string): string {

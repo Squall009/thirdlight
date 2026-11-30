@@ -5,18 +5,16 @@
  * groups it touches and keys only the chunks their elements reach. What it
  * makes is what a whole expansion makes (every outline expanded as one
  * group, nothing remembered: the same elements, rooms and chunk keys). With TL_PERF=1 an edit in a furnished village, a shared
- * wall dragged on a painted layer and the chunks' cost are timed.
+ * wall dragged and the chunks' cost are timed.
  * Browser-free; the page's preview and drag are in the layered-material e2e.
  */
 import { describe, expect, it } from 'vitest';
 
 import { ARCHITECTURE_PART_WEIGHT_MAX, architectureChunkInput, architectureChunkKeys, generateArchitectureChunk, joinArchitectureChunkParts, type ArchitectureChunk } from '../packages/project-model/src/arch-generate';
 import { architectureOutlineGroups } from '../packages/project-model/src/arch-groups';
-import { architecturePaintOf } from '../packages/project-model/src/arch-room-grid';
 import { expandArchitecture, expandArchitectureUngrouped } from '../packages/project-model/src/arch-rooms';
 import { architectureStylesOf, type ArchitectureExpansion, type ArchitectureStyles } from '../packages/project-model/src/arch-style';
-import type { ArchitectureBuilding, ArchitectureComponent, ArchitectureOutline, ArchitecturePaint } from '../packages/project-model/src/architecture';
-import { encodeWallPaint, wallPaintSteps, wallPointKey } from '../packages/project-model/src/block-wall-paint';
+import type { ArchitectureBuilding, ArchitectureComponent, ArchitectureOutline } from '../packages/project-model/src/architecture';
 import { defaultTrimSheet } from '../packages/project-model/src/trim-sheet';
 
 import { building, graphs, L_SHAPE } from './arch-plan-fixtures';
@@ -56,27 +54,13 @@ function roomGrid(wall = 16): ArchitectureOutline[] {
   return out;
 }
 
-/** Wall paint on every wall point of a 32 × 32 cell layer (1 m cells), rows 0-3. */
-function paintEverywhere(): ArchitecturePaint {
-  const st = wallPaintSteps([1, 1, 1]);
-  const chunks: { cx: number; cz: number; wallPaint: string }[] = [];
-  for (let cx = 0; cx < 2; cx++) {
-    for (let cz = 0; cz < 2; cz++) {
-      const points = new Map<number, Uint8Array>();
-      for (let x = 0; x < 16; x++) for (let z = 0; z < 16; z++) for (let side = 0; side < 4; side++) for (let j = 0; j <= st.along; j++) for (let k = 0; k <= 3 * st.up; k++) points.set(wallPointKey(x, z, side, j, k), Uint8Array.from([0, (x * 7 + z * 3 + k) % 200, 120, 0, 80]));
-      chunks.push({ cx, cz, wallPaint: encodeWallPaint(points)! });
-    }
-  }
-  return architecturePaintOf({ cellSize: [1, 1, 1], wallPaint: true }, chunks, ORIGIN, ORIGIN)!;
-}
-
 const median = (xs: number[]): number => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;
 const worst = (xs: number[]): number => Math.max(...xs);
 
 /** Expand and key, as the page does at an edit; the keys that changed against `before`. */
-function pageStep(c: ArchitectureComponent, table: ArchitectureStyles, before: Map<string, { key: string }> | null, paint: ArchitecturePaint | null = null): { component: ArchitectureComponent; keys: ReturnType<typeof architectureChunkKeys>; changed: string[]; expandMs: number } {
+function pageStep(c: ArchitectureComponent, table: ArchitectureStyles, before: Map<string, { key: string }> | null): { component: ArchitectureComponent; keys: ReturnType<typeof architectureChunkKeys>; changed: string[]; expandMs: number } {
   const t0 = performance.now();
-  const component = expandArchitecture(c, ORIGIN, table, { paint }).component;
+  const component = expandArchitecture(c, ORIGIN, table).component;
   const expandMs = performance.now() - t0;
   const keys = architectureChunkKeys(component, SHEETS);
   const changed = before === null ? [...keys.keys()] : [...keys].filter(([k, v]) => before.get(k)?.key !== v.key).map(([k]) => k);
@@ -134,12 +118,11 @@ describe('architecture expansion across edits', () => {
     expect(changed.length).toBeLessThanOrEqual(4);
   });
 
-  it('a shared wall dragged on a painted layer, a preview and a swap: the remembered expansion equals a whole one', () => {
+  it('a shared wall dragged, a preview and a swap: the remembered expansion equals a whole one', () => {
     const table = architectureStylesOf([]);
-    const paint = paintEverywhere();
     for (const wall of [16, 16.5, 17, 16]) {
       const c: ArchitectureComponent = { elements: [], outlines: roomGrid(wall), chunkSize: 16 };
-      expect(asSets(expandArchitecture(c, ORIGIN, table, { paint }))).toEqual(asSets(expandArchitectureUngrouped(c, ORIGIN, architectureStylesOf([]), { paint })));
+      expect(asSets(expandArchitecture(c, ORIGIN, table))).toEqual(asSets(expandArchitectureUngrouped(c, ORIGIN, architectureStylesOf([]))));
     }
     const c: ArchitectureComponent = { elements: [], outlines: [...roomGrid(), { id: 'apart', preset: 'starter-hall', path: { points: box(60, 0, 66, 6), closed: true } }] };
     const preview = { preset: 'starter-hall', values: { wall_thickness: 0.4 } };
@@ -150,8 +133,7 @@ describe('architecture expansion across edits', () => {
 
   it('a heavy chunk is made in parts: joined, the bytes of the chunk made whole; a wall drag re-keys only some parts', () => {
     const table = architectureStylesOf([]);
-    const paint = paintEverywhere();
-    const c = expandArchitecture({ elements: [], outlines: roomGrid(), chunkSize: 16 }, ORIGIN, table, { paint }).component;
+    const c = expandArchitecture({ elements: [], outlines: roomGrid(), chunkSize: 16 }, ORIGIN, table).component;
     const keys = architectureChunkKeys(c, SHEETS);
     const heavy = [...keys.values()].filter((k) => k.parts !== undefined);
     expect(heavy.length).toBeGreaterThan(0);
@@ -164,7 +146,7 @@ describe('architecture expansion across edits', () => {
       expect(bytesOfChunk(joined)).toBe(bytesOfChunk(whole));
     }
     expect(ARCHITECTURE_PART_WEIGHT_MAX).toBeGreaterThan(0);
-    const moved = architectureChunkKeys(expandArchitecture({ elements: [], outlines: roomGrid(16.5), chunkSize: 16 }, ORIGIN, table, { paint }).component, SHEETS);
+    const moved = architectureChunkKeys(expandArchitecture({ elements: [], outlines: roomGrid(16.5), chunkSize: 16 }, ORIGIN, table).component, SHEETS);
     let kept = 0;
     let all = 0;
     for (const [ck, k] of moved) {
@@ -208,10 +190,10 @@ describe('architecture expansion across edits', () => {
     }
     console.log(`[perf] village of 64 furnished houses (16 m chunks): one house edited, page (expand + keys) ${median(page).toFixed(1)} ms median / ${worst(page).toFixed(1)} worst (expand ${median(expandOnly).toFixed(1)}); its jobs ${median(jobs).toFixed(2)} ms median / ${worst(jobs).toFixed(2)} worst, on 2 workers ${median(lanes).toFixed(1)} ms; a new table (nothing remembered) ${median(cold).toFixed(1)} ms`);
 
-    // 64 rooms sharing walls, a shared wall dragged in 0.25 m steps: the page's expand + keys, then its jobs; unpainted and painted.
-    for (const paint of [null, paintEverywhere()]) {
+    // 64 rooms sharing walls, a shared wall dragged in 0.25 m steps: the page's expand + keys, then its jobs.
+    {
       const t = architectureStylesOf([]);
-      let before = pageStep({ elements: [], outlines: roomGrid(), chunkSize: 16 }, t, null, paint);
+      let before = pageStep({ elements: [], outlines: roomGrid(), chunkSize: 16 }, t, null);
       const seen = new Set<string>();
       const all = makeJobs(before, seen).times;
       const pageMs: number[] = [];
@@ -223,7 +205,7 @@ describe('architecture expansion across edits', () => {
       for (let k = 1; k <= 8; k++) {
         const wall = 16 + (k % 2 === 1 ? 0.25 * k : -0.25 * k);
         const t0 = performance.now();
-        const step = pageStep({ elements: [], outlines: roomGrid(wall), chunkSize: 16 }, t, before.keys, paint);
+        const step = pageStep({ elements: [], outlines: roomGrid(wall), chunkSize: 16 }, t, before.keys);
         const t1 = performance.now();
         const j = makeJobs(step, seen);
         pageMs.push(t1 - t0);
@@ -234,7 +216,7 @@ describe('architecture expansion across edits', () => {
         n = j.times.length;
         before = step;
       }
-      console.log(`[perf] 64 rooms sharing walls${paint !== null ? ', painted everywhere' : ''}: a shared wall dragged, page ${median(pageMs).toFixed(1)} ms (expand ${median(expandMs).toFixed(1)}), then ${n} jobs (${median(stepJobs).toFixed(2)} ms median / ${worst(stepJobs).toFixed(2)} worst): serially ${median(serial).toFixed(1)} ms median / ${worst(serial).toFixed(1)} worst, on 2 workers ${median(two).toFixed(1)} / ${worst(two).toFixed(1)}; all jobs at load ${median(all).toFixed(2)} ms median / ${worst(all).toFixed(2)} worst (${all.length})`);
+      console.log(`[perf] 64 rooms sharing walls: a shared wall dragged, page ${median(pageMs).toFixed(1)} ms (expand ${median(expandMs).toFixed(1)}), then ${n} jobs (${median(stepJobs).toFixed(2)} ms median / ${worst(stepJobs).toFixed(2)} worst): serially ${median(serial).toFixed(1)} ms median / ${worst(serial).toFixed(1)} worst, on 2 workers ${median(two).toFixed(1)} / ${worst(two).toFixed(1)}; all jobs at load ${median(all).toFixed(2)} ms median / ${worst(all).toFixed(2)} worst (${all.length})`);
     }
   });
 });

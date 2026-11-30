@@ -521,15 +521,6 @@ describe('the visual-script catalogue (every node type compiles and runs)', () =
       'emit(transform).quaternion',
       'emit(transform).up',
       'events',
-      // The grid's change list and save diff are read as data by scripts.
-      'grid.applyDiff',
-      'grid.changes',
-      'grid.diff',
-      // The door links are a list scripts walk (graphs take the nearest).
-      'grid.doorLinks',
-      // A block type's slot map is written and read in code.
-      'grid.setTypeMaterials',
-      'grid.typeMaterials',
       'input.bindings',
       'input.device',
       'input.glyph',

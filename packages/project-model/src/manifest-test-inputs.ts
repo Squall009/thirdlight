@@ -77,8 +77,6 @@ export function everyOptionalKey(): Record<string, unknown> {
     rigs: { 'asset-1': { nodes: [{ name: 'root', parent: -1, t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] }], clips: [] } },
     modelColliders: { 'asset-1': { '': [[[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]]] } },
     prefabs: [{ prefabId: 'pf-a', displayName: 'Pf', createdRevision: 1, entityCount: 1, depth: 1, entities: [{ localId: 'root', name: 'Root', parentLocalId: null, components: { transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } } }] }],
-    blockTypes: [{ blockId: 'bt-a', name: 'Bt', shape: 'full', variants: [{ color: '#808080' }] }],
-    cellFields: [{ key: 'depth', type: 'int' }],
     input: { actions: [{ name: 'use', type: 'button', map: 'gameplay', bindings: [{ kind: 'key', code: 'KeyE' }] }] },
     collisionLayers: ['world'],
     saveSchema: { version: 1, slots: 1 },

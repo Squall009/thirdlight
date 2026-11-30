@@ -212,21 +212,6 @@ describe('buildings', () => {
     expect(i).toMatchObject({ side: 'inside', entity: 'i', position: o.to.position, spawn: o.to.spawn, facing: o.to.facing, to: { scene: 'outside', position: o.position, spawn: o.spawn, facing: o.facing } });
   });
 
-  it('scripts read the links of the loaded objects (ctx.grid.doorLinks), with each side\'s scene; the nearest to a point', () => {
-    const b = building({ interior: { scene: 'inside', offset: [100, 0, 0] } });
-    const arch = new RuntimeArchitecture(false, undefined, [], (id) => (id === 'o' ? 'outside' : id === 'i' ? 'inside' : undefined));
-    arch.add([{ id: 'o', components: { transform: { position: [10, 0, 20], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, architecture: { elements: [], buildings: [b] } } }] as never);
-    expect(arch.doorLinks().map((l) => [l.id, l.side, l.scene, l.to.scene])).toEqual([['house/door-1', 'outside', 'outside', 'inside']]);
-    arch.add([{ id: 'i', components: { transform: { position: [110, 0, 20], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, architecture: { elements: [], buildings: [b], interiorOf: { scene: 'outside', entity: 'o' } } } }] as never);
-    expect(arch.doorLinks().map((l) => [l.side, l.scene, l.to.scene])).toEqual([['inside', 'inside', 'outside'], ['outside', 'outside', 'inside']]);
-    expect(Object.isFrozen(arch.doorLinks()[0]!.to.spawn)).toBe(true);
-    expect(arch.doorLinkNear([15.5, 0, 19])?.side).toBe('outside');
-    expect(arch.doorLinkNear([114, 0, 21])?.side).toBe('inside');
-    expect(arch.doorLinkNear([30, 0, 30])).toBeNull();
-    arch.remove(new Set(['i']));
-    expect(arch.doorLinks().length).toBe(1);
-  });
-
   it('the build adds each interior to its scene (once, at the building\'s place moved by the offset), not to the building\'s own', () => {
     const house = { id: 'house-object', name: 'House', components: { transform: { position: [5, 1, 5], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, architecture: { elements: [], buildings: [building({ interior: { scene: 'inside', offset: [0, -40, 0] } })] }, materials: { '*': 'trim' } } };
     const docs = [

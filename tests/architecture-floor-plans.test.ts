@@ -298,7 +298,7 @@ describe('a building split into rooms and furnished', () => {
     expect(architectureGraphsOf([{ kind: ROOM_PROGRAM_KIND }, { kind: FURNISHING_SET_KIND }, { kind: 'material-function' }]).length).toBe(2);
   });
 
-  it('furnishes rooms drawn on their own by type: the room\'s set, else the object\'s, else the layer\'s; the starter set\'s stand-in blocks; a pinned, moved prop survives a new seed', () => {
+  it('furnishes rooms drawn on their own by type: the room\'s set, else the object\'s; the starter set\'s stand-in blocks; a pinned, moved prop survives a new seed', () => {
     // Three rooms side by side (an interior-only scene: no building), each a type of the engine's starter set.
     const room = (id: string, x0: number, type: string, extra: Record<string, unknown> = {}): ArchitectureComponent['outlines'] extends (infer O)[] | undefined ? O : never =>
       ({ id, path: { points: at([[x0, 0], [x0 + 6, 0], [x0 + 6, 5], [x0, 5]]), closed: true }, preset: 'starter-room', roomType: type, openings: [{ id: 'door', at: 3, width: 1, bottom: 0, top: 2.1 }], ...extra }) as never;
@@ -319,10 +319,9 @@ describe('a building split into rooms and furnished', () => {
     expect(blocks.every((e) => e.kind === 'sweep' && x.component.profiles?.[e.profile]?.cap === 'frame')).toBe(true);
     expect(generateArchitecture(x.component, SHEETS).flatMap((c) => c.problems)).toEqual([]);
     expect((x.lights ?? []).map((l) => l.room).sort()).toEqual(['bedroom', 'kitchen', 'living']);
-    // The set comes from the room, else the object, else the layer; none anywhere: not furnished.
+    // The set comes from the room, else the object; none anywhere: not furnished.
     const { furnishing: _f, ...bare } = three;
     expect(expandArchitecture(bare, [0, 0, 0], starters).props).toBeUndefined();
-    expect(expandArchitecture({ ...bare, layer: 'ground' }, [0, 0, 0], starters, { layerFurnishing: 'starter-furnishing' }).props?.length).toBe(expandArchitecture({ ...three, layer: 'ground' }, [0, 0, 0], starters).props?.length);
     const own = expandArchitecture({ ...bare, outlines: [room('living', 0, 'living', { furnishing: 'test-furnishing' })] }, [0, 0, 0], architectureStylesOf(graphs()));
     expect(new Set((own.props ?? []).map((p) => p.model?.assetId))).toEqual(new Set(['kit-cabinet', 'kit-crate']));
     expect(expandArchitecture({ ...bare, outlines: [room('r', 0, 'living', { furnishing: 'nope' })] }, [0, 0, 0], starters).problems).toEqual(['room r: furnishing set "nope" is not in the project']);

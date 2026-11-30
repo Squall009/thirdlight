@@ -33,6 +33,13 @@ const API_ONLY: Readonly<Record<string, string>> = {
   setMaterialProfile:
     "physical profiles have no editor panel yet (the material inspector's voxel and physical section comes with the record drawn and read): MCP, scripts and tools set them over the command route",
   deleteMaterialProfile: 'as setMaterialProfile: no editor panel for physical profiles yet',
+  // Block layers are retired: their content is kept as stored, the setters refuse a change (retired_format), and a
+  // project cleans it up over MCP or by deleting the layer object; the editor has no block panels left to send them.
+  setBlockType: 'block layers are retired: refused unless unchanged (retired_format); no editor panel',
+  deleteBlockType: 'block layers are retired: removing a kept block type is over MCP; no editor panel',
+  setCellFields: 'block layers are retired: only removing fields is accepted; no editor panel',
+  setBlockStamp: 'block layers are retired: refused unless unchanged (retired_format); no editor panel',
+  deleteBlockStamp: 'block layers are retired: removing a kept stamp is over MCP; no editor panel',
 };
 
 function sourceFiles(dir: string, out: string[] = []): string[] {

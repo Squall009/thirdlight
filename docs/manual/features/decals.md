@@ -59,7 +59,7 @@ in the generated reference, which holds this build's value.
 - **Decal pages:** composed pages up to 2048²
   ([`DECAL_PAGE_LIMITS`](../reference/limits-project-model-1.md#limit-decal-page-limits)),
   counted against the project's texture budget (default
-  [512 MiB](../reference/limits-project-model-3.md#limit-texture-budget-default-mb)).
+  [512 MiB](../reference/limits-project-model-2.md#limit-texture-budget-default-mb)).
 - **Clipped meshes** are kept in a memory cache of a fixed size and, in an
   exported game, in the player's browser; neither is a limit on decals.
 

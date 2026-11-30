@@ -40,6 +40,6 @@ spline section has named pickers and says how many cells it holds.
 
 The spline's other fields (its points, widths, a mesh, the heightfield
 `terrain` section):
-[`spline`](../../reference/components-rendering-2.md#component-spline).
+[`spline`](../../reference/components-rendering-1.md#component-spline).
 
 Next: [Props and plants](props-and-plants.md).

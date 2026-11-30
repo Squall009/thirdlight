@@ -60,17 +60,6 @@ describe('a kit piece on a wall segment', () => {
     ]);
   });
 
-  it("follows the layer's cell along the segment (non-1 m cells), and stands once at its own size with stretch off", () => {
-    // 2 m cells along x (two copies on 4 m), 3 m along z (two on 6 m).
-    expect(copies(wall([{ segment: 0 }, { segment: 1 }], [2, 1, 3]))).toEqual([
-      ['w:seg0', 1, 0, 1],
-      ['w:seg0.1', 3, 0, 1],
-      ['w:seg1', 4, 1.5, 1],
-      ['w:seg1.1', 4, 4.5, 1],
-    ]);
-    expect(copies(wall([{ segment: 1, stretch: false }], [2, 1, 3]))).toEqual([['w:seg1', 4, 3, 1]]);
-  });
-
   it('on a segment no whole number of cells long takes the nearest count, each copy scaled to fill it', () => {
     const diag: ArchitectureComponent = { ...wall([{ segment: 0 }]), elements: [{ id: 'w', kind: 'sweep', path: { points: [[0, 0, 0], [3, 0, 4]] }, profile: 'p' }] };
     const c = copies(diag);

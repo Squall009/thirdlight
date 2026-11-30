@@ -118,28 +118,6 @@ describe('the kit checker', () => {
     expect(reads.slice(3)).toEqual(['door-b@1']);
   });
 
-  it('sizes a piece in the cell of the block layer that uses its kit (the default cell when none does)', async () => {
-    const world: World = {
-      kits: [kit('k1', 'door-a')],
-      materials: [trimMaterial('trim', 'albedo')],
-      assets: [model('door-a', 'd1')],
-      entities: [],
-      files: new Map([['door-a@1', slab('door')]]),
-    };
-    const { service } = fakeService(world);
-    const checker = createKitChecker({ service, encoder: undefined });
-    const sizeCheck = async () => {
-      const r = await checker.check('p', 'k1', { image: false });
-      if (!('pieces' in r)) throw new Error('no report');
-      return r.pieces[0]!.checks.find((c) => c.id === 'size')!;
-    };
-    expect((await sizeCheck()).state).toBe('ok');
-    world.entities = [{ components: { blockLayer: { kitId: 'k1', cellSize: [2, 2, 2] } } }];
-    const big = await sizeCheck();
-    expect(big.state).toBe('warn');
-    expect(big.detail).toContain('2.00 m cells');
-  });
-
   it('never shares one sheet\'s pixel checks with another whose texture has no digest', async () => {
     const world: World = {
       kits: [kit('k1', 'door-a', 'trim-a'), kit('k2', 'door-a', 'trim-b')],
