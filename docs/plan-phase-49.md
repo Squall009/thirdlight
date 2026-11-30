@@ -189,7 +189,7 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 |---|---|
 | 49a.0 | done 2026-11-30: three.js 0.187.0 is the newest. D855 fixed (free ids skip ids world cells hold; 98f1d304). Water id 5 recorded (`voxel-water`) on the bench and staging. Water cameras L29–L36 and E16 (bench-water.ts) and their baseline taken and read; D900 opened (black sky at the west edge). Check green. Results §9 |
 | 49a.1 | done 2026-11-30: W1 fluid block, W2 fluid node (zeros), W3/W3b sea and water table, W4 flow guides, W5 records shipped (water body, river kind and flow), W7 far format 4 (liquid channel) and the sea mask's bytes, stroke command v5 (water-table preview); specs and reference. Over HTTP: set, read back, refused, old records byte for byte, export. Results §9 |
-| 49a.2 | in progress: the liquid part's new layout (tops, sides only where it pours or steps, bottoms seen from below, per-vertex depth, shore, flow 0, runs, eye test; derived v38), the sea's flood and column rule and the backend's `sea.bin` built (916f659d, f4ac1414, b45a7f8d); left: readers composing the sea, a sea edit's rebuild, `BENCH_SEA`, pictures, check. §9 |
+| 49a.2 | in progress: liquid part (derived v38), sea flood, column rule as W3 (a sealed cave stays dry), `sea.bin` built before a whole far build and after edits (flipped columns rebuilt), the far build and the editor's page compose the sea, a scene sea edit rebuilds, `BENCH_SEA` on; over HTTP proven. Left: an export's runtime, pictures. §9 |
 | 49a.3 | not started |
 | 49a.4 | not started |
 | 49a.5 | not started |
@@ -430,6 +430,32 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
   is replaced) and after each far rebuild, at the cache's revision; removed when the world has no sea
   (project-model `voxelWorldSea`). Test `voxel-sea.test.ts` (a world on disk): flooded from the region's edge, a basin
   behind a ridge dry, a breach read over its two chunks alone equals a whole build byte for byte, no sea removes it.
+
+- **Second agent** (d1bc5ad1, 6a568c66, 83dc4ca1, 963017c1): the column rule corrected to W3 as approved (the lead,
+  2026-11-30; §8 49a.2 #5 and the format spec reworded): a cell is sea only where its 0.5 m cell column is air up to
+  the level; `seaOpenStart`, `seaOpenThrough`, `seaTopChunk`; `SeaChunkSource` reads the chunks over a chunk asked
+  alone. `FarWorldSource` takes the sea and composes it in `read()` (the far levels, bricks, fine bakes and content
+  keys see it; `seaChunkRows`); the sea goes through `FarCacheJobs`, the far-cache worker and its runner.
+  `VoxelWorlds`: the mask flooded from the ground before a whole build, read again over an edit's chunks with the
+  columns that flipped against the cache's mask, whose sea rows are built again; a scene edit of a world's sea drops
+  the far cache (built whole on the next read). The far info names the sea; `…/far/sea/sea.bin` serves the mask (the
+  authoring route and Play's locator). The editor's page wraps its world-grid lattice in `SeaChunkSource` (Scene
+  view and Play), the mask read with the far manifest and again when changes land. `BENCH_SEA` set by the bench.
+- **Tests**: `packages/voxel/src/sea.test.ts` (a pocket sealed under a sea bed stays dry, opened by a shaft it is
+  sea; `SeaChunkSource` asked one chunk reads the one over it and equals a whole pass; all three fail with the old
+  rule); `voxel-sea.test.ts` (workspace) adds the far build: the sea in the far levels, a rebuild over a breach with
+  the flipped columns' rows equal to a whole build byte for byte (at this world's size the changed chunks' ancestors
+  cover the region, so the rows' need is shown by the flipped list, not by a differing cache);
+  `tests/integration/voxel-world/voxel-sea.test.ts` (real backend over HTTP, 8 s): the sea set, the cache and mask
+  built and served, a chunk read as the page reads it holds the sea past the ground and none in air sealed under it,
+  the world's files hold none; a channel dug from a pit flips its columns; a new level rebuilds both.
+  `bench-water.test.ts`: the sea step sent with the world's component kept, undone. `liquid-derive.test.ts` was run
+  broken (sides toward every open cell) and failed, then restored.
+- **Not built**: an export's runtime does not compose the sea (game-host has no zstd decoder on the main thread:
+  composing there, or in the derive worker, is a choice for the lead); the page re-derives no resident chunk when
+  the mask flips (they show the old sea until read again). A column of the mask box with no ground under it (a void
+  region) composes sea down every node row of the far build (a 2-region test world took 112 s a build, before a
+  sea bed was added).
 
 ## 10. Questions (at most five; each default stands if not answered)
 

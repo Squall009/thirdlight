@@ -220,7 +220,7 @@ page in the same commit.
   editors' feeds hear of both steps; once a project holds a structure, body or voxel spline every project command
   reads its scenes before and after on this path, about 8 ms a command with 131 houses, D797; a hand edit is
   `editVoxels` with `command.grid`; misfits are
-  answered and held in memory; exports never ship a definition or overrides). A road, path or river along a spline (its `voxels` section) is written into the world grid itself over the ground, and keeps what it replaced, `structures/<object id>.tlvo` beside the region files, so moving it gives the ground back (47a.11, foundation 5); exports ship its voxels, and of the section only its kind and material (W5, 49a.1). A spline's `flow` section (W4) is a flow guide, shipped; a water body's record ships whole with its new `source` (W5), and a world's `sea` and `waterTable` (W3, W3b) with its `voxelWorld`; a liquid material's `voxel.fluid` block (W1) and the graph's `fluid` input (W2) exist as data, drawn from 49b (format spec §3.10). In Play each is streamed by its own streamer in
+  answered and held in memory; exports never ship a definition or overrides). A road, path or river along a spline (its `voxels` section) is written into the world grid itself over the ground, and keeps what it replaced, `structures/<object id>.tlvo` beside the region files, so moving it gives the ground back (47a.11, foundation 5); exports ship its voxels, and of the section only its kind and material (W5, 49a.1). A spline's `flow` section (W4) is a flow guide, shipped; a water body's record ships whole with its new `source` (W5), and a world's `sea` and `waterTable` (W3, W3b) with its `voxelWorld` (the sea's cells never stored: its mask is derived beside the far cache and composed by readers, §3 *Liquid*); a liquid material's `voxel.fluid` block (W1) and the graph's `fluid` input (W2) exist as data, drawn from 49b (format spec §3.10). In Play each is streamed by its own streamer in
   the world's pool under its job ids (one tracker: keys are (grid, chunk)), reading only round the chunks its files
   hold, the foci moved into its frame, its level choice, collision scan and section readiness cut to those chunks. A
   step runs a grid's streamer only when it has something to do: it could ask for work (`idle(true)`: jobs out end with
@@ -325,6 +325,14 @@ page in the same commit.
   the liquid part changes (a chunk batch's `liquid` entry); its program made with the first liquid face, so a world
   without liquid compiles nothing. Past the ring a lake's bed shows dry (the far cache has no liquid channel until
   49; owner's default of 2026-11-20). Structure grids draw their liquid the same way (the same derive and chunk view; not looked at in a picture).
+  **A world's sea** (W3, 49a.2; `@thirdlight/voxel` `sea.ts`): its cells are composed where chunks are read, never
+  stored. The backend floods its mask (`sea.bin` beside the far cache, a bit a 2 m column) from the region files'
+  edge before each whole far build, and after each edit over the changed chunks' columns, building again the rows of
+  every column whose sea flipped; setting the sea in the scene drops the far cache for a whole build. A cell below
+  the level is sea only where its cell column is air up to the level (a cave sealed under the sea bed stays dry). The
+  far build (`FarWorldSource`, so its content keys see it) and the editor's page (Scene view and Play:
+  `SeaChunkSource` over the world grid's lattice, the mask from the far route's `sea/sea.bin`) compose it; an
+  export's runtime does not yet, and the page re-derives no resident chunk when the mask flips.
 - **Gas** (47b.7, the plain look of fog; 51 replaces it): inside the detail ring each chunk's gas part (its derive
   sections' gas faces against open space, whole cell faces merged into quads with their material and two densities,
   the face's own cell's and the cell's behind it; and the sections' gas as runs up their columns; `derived-gas.ts`,
