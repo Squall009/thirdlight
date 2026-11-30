@@ -63,7 +63,6 @@ Outputs:
 - `point` (vector)
 - `normal` (vector)
 - `distance` (number)
-- `cell` (vector)
 - `scatter` (string)
 - `found` (boolean)
 
@@ -179,7 +178,6 @@ Outputs:
 - `point` (vector)
 - `normal` (vector)
 - `distance` (number)
-- `cell` (vector)
 - `scatter` (string)
 - `found` (boolean)
 
@@ -211,7 +209,6 @@ Outputs:
 - `point` (vector)
 - `normal` (vector)
 - `distance` (number)
-- `cell` (vector)
 - `scatter` (string)
 - `found` (boolean)
 

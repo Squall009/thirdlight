@@ -44,62 +44,6 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-behavior-graph-limits"></a>`BEHAVIOR_GRAPH_LIMITS` | `{"nodes":256,"functions":32,"loopIterationsPerStep":10000,"listItems":1024,"mapEntries":256,"switchCases":32}` |  |
 | <a id="limit-data-type-default"></a>`DATA_TYPE_DEFAULT` | `{"number":0,"boolean":false,"string":"","vector":[0,0,0]}` | The default value of each data type (an unwired collection is empty). |
 
-<a id="limits-project-model--block-connect"></a>
-## `block-connect.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-block-connect-with-max"></a>`BLOCK_CONNECT_WITH_MAX` | `32` | The most other block types one type connects with. |
-
-<a id="limits-project-model--block-grid"></a>
-## `block-grid.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-block-edit-max-cells"></a>`BLOCK_EDIT_MAX_CELLS` | `1048576` | Most cells one command may visit (a box volume, a flood, an array). |
-| <a id="limit-block-edit-max-edits"></a>`BLOCK_EDIT_MAX_EDITS` | `256` | Most edits in one command. |
-| <a id="limit-surface-edit-max-columns"></a>`SURFACE_EDIT_MAX_COLUMNS` | `4096` | Most columns one `surface` edit sets (one command stays well under the 64 KiB request cap). |
-
-<a id="limits-project-model--block-layers"></a>
-## `block-layers.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-block-corner-max"></a>`BLOCK_CORNER_MAX` | `4` | The highest corner of a sloped cell, in cell heights. A column's top cell is the row under its lowest corner, so a column whose corners differ by up to three rows is always one smooth surface (its cell reaches up to three rows into the cells above it, which stay empty); steeper columns keep a wall. Three rows covers 56° on half-height cells and 71° on cubes. |
-| <a id="limit-block-footprint-max"></a>`BLOCK_FOOTPRINT_MAX` | `64` | Largest footprint side in cells (a building lot, not a district). |
-| <a id="limit-block-layer-default"></a>`BLOCK_LAYER_DEFAULT` | `{"cellSize":[1,1,1],"bounds":{"min":[0,0,0],"max":[64,16,64]}}` | Engine default for a new layer: 1 m cubes (a common kit module; the E8 target's cell height is data — a half-metre step is `cellSize [1, 0.5, 1]`) over 64 × 16 × 64 cells (the interactive-editing target of E8). |
-| <a id="limit-block-limits"></a>`BLOCK_LIMITS` | `{"variants":8,"variantWeight":1000,"footprint":8,"customBoxes":8,"cellFields":32,"enumValues":32,"stringLength":64,"stampCells":16384,"stampSize":64,"layerWidth":1024,"layerHeight":256,"coordinateXZ":4096,"coordinateY":1024,"chunkPalette":4096,"regions":256,"regionBoxes":1024,"cellSizeMin":0.05,"cellSizeMax":64}` | Engine limits (they protect the runtime and keep requests under the 64 KiB command cap): block types of 8 variants, 32 metadata fields, stamps of at most 16,384 cells, a layer up to 1,024 × 256 × 1,024 cells, coordinates within ±4,096 horizontally and ±1,024 vertically, 256 regions of 1,024 boxes. A project has as many block types and stamps as it needs (each is edited alone; cells name a type by id through a per-chunk palette), a scene as many layers and a layer as many cells as its bounds hold: what bounds them is memory (`tl_content_query target="blocks"` and Play's diagnostics show each layer's; the streaming budget bounds streamed chunks), never a count. |
-| <a id="limit-block-max-slope-range"></a>`BLOCK_MAX_SLOPE_RANGE` | `{"min":1,"max":89}` | The steepest and flattest `maxSlope` a layer may set (degrees). |
-| <a id="limit-block-plane-z-max"></a>`BLOCK_PLANE_Z_MAX` | `262144` | How far from the world origin a layer's stored play plane z may lie (metres): the layer coordinates' reach at the largest cells. |
-
-<a id="limits-project-model--block-mesh"></a>
-## `block-mesh.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-collision-piece-limits"></a>`COLLISION_PIECE_LIMITS` | `{"vertices":1024,"triangles":2048}` | A collision piece is one mesh collider, so it keeps the mesh collider's limits. |
-
-<a id="limits-project-model--block-sculpt"></a>
-## `block-sculpt.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-sculpt-limits"></a>`SCULPT_LIMITS` | `{"radiusMin":0.5,"radiusMax":32,"strengthMax":16}` | The largest brush radius (cells) and strength (cells per dab for raise and lower). |
-
-<a id="limits-project-model--block-walk"></a>
-## `block-walk.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-walk-query-max-nodes"></a>`WALK_QUERY_MAX_NODES` | `65536` | The most places one path or reach query visits (an engine bound protecting a step's budget). |
-
-<a id="limits-project-model--block-wall-paint"></a>
-## `block-wall-paint.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-wall-paint-max-steps"></a>`WALL_PAINT_MAX_STEPS` | `16` | Most points per cell side across or per row in height (a large cell's points are further apart). |
-
 <a id="limits-project-model--blocks"></a>
 ## `blocks.ts`
 
@@ -335,3 +279,73 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-input-hold-min"></a>`INPUT_HOLD_MIN` | `0.05` | A binding's hold modifier — the binding counts only after it has been held this long (seconds): a hold instead of a tap. 0.05 s is about three frames at 60 Hz (shorter is indistinguishable from a tap); 10 s bounds a deliberate long hold. |
 | <a id="limit-input-settings-max-bytes"></a>`INPUT_SETTINGS_MAX_BYTES` | `65536` | The input settings' size: no count of actions, maps or glyphs, since a game with many abilities, hotbar slots or modes names as many as it needs. The settings are one value that one `setInput` writes whole, so they are bounded by the request's bytes, and a project file is held to the same bytes so every bound derived from them holds for what is on disk too. |
 | <a id="limit-max-input-bindings"></a>`MAX_INPUT_BINDINGS` | `8` |  |
+
+<a id="limits-project-model--instance-brush"></a>
+## `instance-brush.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-instance-brush-defaults"></a>`INSTANCE_BRUSH_DEFAULTS` | `{"radius":2,"density":1,"spacing":0.5,"scale":[0.8,1.2],"yaw":360,"align":0,"seed":1}` | A new brush's settings (the editor's starting point). |
+| <a id="limit-instance-brush-limits"></a>`INSTANCE_BRUSH_LIMITS` | `{"dabs":256,"samples":1536,"radius":{"min":0.05,"max":50},"density":{"min":0.001,"max":100},"spacing":{"min":0,"max":50},"scale":{"min":0.01,"max":100},"yaw":{"min":0,"max":360},"align":{"min":0,"max":1},"extent":100000}` | What one stroke may carry. `dabs` and `samples` keep a stroke (with its surface, three numbers per candidate) inside one command request; the rest are the fields' sane ranges. |
+
+<a id="limits-project-model--interactor"></a>
+## `interactor.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-interactor-defaults"></a>`INTERACTOR_DEFAULTS` | `{"margin":0.3,"strength":1,"recovery":1,"ruleBend":1}` |  |
+| <a id="limit-interactor-limits"></a>`INTERACTOR_LIMITS` | `{"radius":{"min":0.05,"max":50},"strength":{"min":0,"max":4},"recovery":{"min":0,"max":30},"ruleBend":{"min":0,"max":4}}` |  |
+
+<a id="limits-project-model--light-layers"></a>
+## `light-layers.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-max-light-layer-name"></a>`MAX_LIGHT_LAYER_NAME` | `32` | Longest layer name. |
+
+<a id="limits-project-model--lighting"></a>
+## `lighting.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-max-baked-lights"></a>`MAX_BAKED_LIGHTS` | `64` |  |
+| <a id="limit-max-lightmap-atlases"></a>`MAX_LIGHTMAP_ATLASES` | `16` | One scene bake's atlases, entries and baked lights: the bake format's own bounds (scalable lighting reworks the bake). |
+| <a id="limit-max-lightmap-entries"></a>`MAX_LIGHTMAP_ENTRIES` | `4096` |  |
+| <a id="limit-max-surface-bake-files"></a>`MAX_SURFACE_BAKE_FILES` | `64` | Most files of one saved surface bake (each up to `MAX_TEXTURE_EDGE` rows of the container's width). |
+
+<a id="limits-project-model--manifest"></a>
+## `manifest.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-manifest-content-file-max-bytes"></a>`MANIFEST_CONTENT_FILE_MAX_BYTES` | `33554432` | The most bytes one content file of a Play build or an export may hold; the play content store takes it as its single-artifact cap. |
+| <a id="limit-runtime-content-manifest-max-bytes"></a>`RUNTIME_CONTENT_MANIFEST_MAX_BYTES` | `33554432` | The manifest document cap: the manifest is one file like the content files it lists, so it has their per-file cap. Asset rows, rigs and prefabs are still inline and grow with the game; a fixed cap below a file's would bound how many assets a game ships. |
+
+<a id="limits-project-model--material-graph-kinds"></a>
+## `material-graph-kinds.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-material-data-max"></a>`MATERIAL_DATA_MAX` | `64` | The largest data parameter, cells per side (engine limit): 64 × 64 RGBA8 is 16 KiB per object — enough for a per-cell overlay of a large board or map region, small enough to send whole on every change. |
+
+<a id="limits-project-model--material-layers"></a>
+## `material-layers.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-material-layer-max"></a>`MATERIAL_LAYER_MAX` | `255` | The most material layers a surface can index (one byte per index). |
+
+<a id="limits-project-model--material-profiles"></a>
+## `material-profiles.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-physical-defaults"></a>`PHYSICAL_DEFAULTS` | `{"density":1000,"friction":0.5,"restitution":0}` | What a material with no profile and no override has. |
+| <a id="limit-physical-limits"></a>`PHYSICAL_LIMITS` | `{"densityMax":30000,"frictionMax":4,"restitutionMax":1,"flowRateMax":100}` | The ranges of the physical numbers (a validator's and a descriptor's). |
+
+<a id="limits-project-model--material-schema"></a>
+## `material-schema.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-default-wind"></a>`DEFAULT_WIND` | `{"direction":[1,0],"strength":0.5,"gust":0.4,"gustFrequency":0.3,"turbulence":0.3}` | The wind when a project sets none — a light breeze along +X (0.5 with 0.4 gusts every ~3 s, a little turbulence): foliage moves a little in any scene; 0 strength stills it. |

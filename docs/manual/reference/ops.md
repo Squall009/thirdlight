@@ -84,8 +84,8 @@ interface MutationFailure {
 | [`deleteAnimator`](ops-detail.md#op-deleteAnimator) | { controllerId: string } | `animators` |
 | [`deleteAsset`](ops-detail.md#op-deleteAsset) | { assetId: string } | `assets` |
 | [`deleteBehavior`](ops-detail.md#op-deleteBehavior) | { behaviorId: string } | `behaviors` |
-| [`deleteBlockStamp`](ops-detail.md#op-deleteBlockStamp) | { stampId: string } | `blockStamps` |
-| [`deleteBlockType`](ops-detail.md#op-deleteBlockType) | { blockId: string } | `blockTypes` |
+| [`deleteBlockStamp`](ops-detail.md#op-deleteBlockStamp) | { stampId: string } |  |
+| [`deleteBlockType`](ops-detail.md#op-deleteBlockType) | { blockId: string } |  |
 | [`deleteDialogue`](ops-detail.md#op-deleteDialogue) | { dialogueId: string } | `dialogues` |
 | [`deleteDressing`](ops-detail.md#op-deleteDressing) | { dressingId: string } | `dressings` |
 | [`deleteEffect`](ops-detail.md#op-deleteEffect) | { effectId: string } | `effects` |
@@ -102,7 +102,7 @@ interface MutationFailure {
 | [`deleteUiDocument`](ops-detail.md#op-deleteUiDocument) | { uiDocumentId: string } | `uiDocuments` |
 | [`deleteUiTheme`](ops-detail.md#op-deleteUiTheme) | { uiThemeId: string } | `uiThemes` |
 | [`deleteVoxelKit`](ops-detail.md#op-deleteVoxelKit) | { voxelKitId: string } | `voxelKits` |
-| [`editBlocks`](ops-detail.md#op-editBlocks) | { entityId: string; edits: BlockEdit[] } |  |
+| [`editBlocks`](ops-detail.md#op-editBlocks) | { entityId: string; edits: unknown[] } |  |
 | [`editTerrain`](ops-detail.md#op-editTerrain) | EditTerrainArgs |  |
 | [`editVoxels`](ops-detail.md#op-editVoxels) | { world: string; command: VoxelEditCommand } |  |
 | [`graphEdit`](ops-detail.md#op-graphEdit) | { owner: { kind: string; id: string }; ops: GraphOp[] } | `effects`, `dialogues`, `graphs` |
@@ -132,9 +132,9 @@ interface MutationFailure {
 | [`setAssetOptions`](ops-detail.md#op-setAssetOptions) | SetAssetOptionsArgs | `assets` |
 | [`setBehaviorGroups`](ops-detail.md#op-setBehaviorGroups) | { groups: string[] } | `behaviorGroups` |
 | [`setBehaviorProperties`](ops-detail.md#op-setBehaviorProperties) | SetBehaviorPropertiesArgs |  |
-| [`setBlockStamp`](ops-detail.md#op-setBlockStamp) | { stamp?: BlockStamp; stampId?: string; name?: string; entityId?: string; box?: number[] } | `blockStamps` |
-| [`setBlockType`](ops-detail.md#op-setBlockType) | { block: BlockType } | `blockTypes` |
-| [`setCellFields`](ops-detail.md#op-setCellFields) | { fields: CellField[] } | `cellFields` |
+| [`setBlockStamp`](ops-detail.md#op-setBlockStamp) | { stamp: RetiredObject } |  |
+| [`setBlockType`](ops-detail.md#op-setBlockType) | { block: RetiredObject } |  |
+| [`setCellFields`](ops-detail.md#op-setCellFields) | { fields: RetiredObject[] } |  |
 | [`setCollisionLayers`](ops-detail.md#op-setCollisionLayers) | { layers: string[] } | `collisionLayers` |
 | [`setComponent`](ops-detail.md#op-setComponent) | SetComponentArgs |  |
 | [`setDialogue`](ops-detail.md#op-setDialogue) | { dialogue: { dialogueId: string; name: string; graph?: GraphData } } | `dialogues` |

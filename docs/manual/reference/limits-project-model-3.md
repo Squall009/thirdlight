@@ -1,85 +1,8 @@
-# Limits and defaults: project-model (part 3, from `texture-streaming.ts`)
+# Limits and defaults: project-model (part 3, from `voxel-materials.ts`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The limits and defaults `@thirdlight/project-model` defines, by source file. Values are the running build's.
-
-<a id="limits-project-model--texture-streaming"></a>
-## `texture-streaming.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-texture-budget-default-mb"></a>`TEXTURE_BUDGET_DEFAULT_MB` | `512` | The texture budget a project gets unless its settings name one (MiB). Unity's default streaming budget is 512 MB; a mid-range laptop (an integrated GPU sharing 8–16 GiB with the system, as the Iris Xe this engine is measured on) holds that beside the browser, the page and the game's geometry with room to spare. |
-| <a id="limit-texture-budget-max-mb"></a>`TEXTURE_BUDGET_MAX_MB` | `65536` | The largest: more than any browser GPU process holds. |
-| <a id="limit-texture-budget-min-mb"></a>`TEXTURE_BUDGET_MIN_MB` | `1` | The smallest budget a project may set (a test of the budget, a tiny page); the tails always stay. |
-| <a id="limit-texture-streaming-default-above-px"></a>`TEXTURE_STREAMING_DEFAULT_ABOVE_PX` | `1024` | Streaming is on by default above this longer edge: a 1024² texture's whole chain is 1.3 MiB as BC7 (0.7 as BC1), too little to be worth the requests. |
-
-<a id="limits-project-model--timelines"></a>
-## `timelines.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-timeline-limits"></a>`TIMELINE_LIMITS` | `{"tracks":32,"keys":256,"slots":16,"markers":64,"duration":600,"bytes":49152,"nameChars":128,"playing":8,"params":16}` | Engine limits of timelines (documented in docs/manual/features/timelines.md). |
-
-<a id="limits-project-model--trim-sheet"></a>
-## `trim-sheet.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-trim-density-max"></a>`TRIM_DENSITY_MAX` | `65536` |  |
-| <a id="limit-trim-density-min"></a>`TRIM_DENSITY_MIN` | `1` | Texel density bounds (pixels per metre). |
-| <a id="limit-trim-padding-max"></a>`TRIM_PADDING_MAX` | `256` | The most padding a row may declare (pixels). |
-| <a id="limit-trim-sheet-defaults"></a>`TRIM_SHEET_DEFAULTS` | `{"size":[2048,2048],"texelDensity":512,"padding":8}` | A new sheet's values: 2048², 512 px/m (a 4 m wide strip), 8 px of padding — the trim sheet spec's and the Texture Designer's. |
-| <a id="limit-trim-sheet-size-max"></a>`TRIM_SHEET_SIZE_MAX` | `4096` | The largest sheet side (pixels): a sheet's textures are textures, so their import limit is the sheet's (a larger table would validate and then name pixels no texture of it can have). |
-
-<a id="limits-project-model--types-v3"></a>
-## `types-v3.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-max-instances"></a>`MAX_INSTANCES` | `65536` | Most copies in one instance set. |
-| <a id="limit-max-tags"></a>`MAX_TAGS` | `32` | At most this many tags per project: one per bit of the 32-bit tag mask queries filter by. |
-| <a id="limit-scene-limits-v3"></a>`SCENE_LIMITS_V3` | `{"playerSpawns":16,"lightsDirectional":1,"lightsAmbient":1,"audioVersions":8,"animationProfileBytes":4096}` | The v3/v4 scene limit values (contract material: fixtures reference them). |
-
-<a id="limits-project-model--ui-documents"></a>
-## `ui-documents.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-ui-limits"></a>`UI_LIMITS` | `{"documentBytes":49152,"widgets":512,"depth":16,"children":128,"styles":64,"tweens":32,"icons":64,"textChars":1024,"nameChars":64,"bindPathChars":128,"listItems":256,"layer":100,"px":16384,"degrees":3600}` |  |
-
-<a id="limits-project-model--validate"></a>
-## `validate.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-max-entity-depth"></a>`MAX_ENTITY_DEPTH` | `32` | The deepest an entity may sit in a scene's hierarchy (the root is depth 1). |
-| <a id="limit-max-len"></a>`MAX_LEN` | `1000000` |  |
-| <a id="limit-max-revision"></a>`MAX_REVISION` | `9007199254740991` |  |
-| <a id="limit-name-max"></a>`NAME_MAX` | `128` |  |
-| <a id="limit-name-min"></a>`NAME_MIN` | `1` |  |
-
-<a id="limits-project-model--vertex-paint-stroke"></a>
-## `vertex-paint-stroke.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-vertex-paint-brush-limits"></a>`VERTEX_PAINT_BRUSH_LIMITS` | `{"dabs":256,"radius":{"min":0.01,"max":64},"strengthMax":1}` | The vertex brush's bounds: a stroke fits one command. Strength is the shared brush's blend per dab (its bound is that brush's); the radius is metres in the world, not the block brush's cells, so it is bounded here. |
-
-<a id="limits-project-model--vertex-paint"></a>
-## `vertex-paint.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-vertex-paint-limits"></a>`VERTEX_PAINT_LIMITS` | `{"meshKey":512,"vertices":4000000,"along":400000,"across":4000}` | What one painted mesh and one path's paint grid may hold: a mesh's name, its vertices (as many as a model read decodes, so any mesh the engine draws can be painted), and a path grid's points along and across its path. Bounds of one record, not a cap on painted objects. |
-
-<a id="limits-project-model--voxel-kit"></a>
-## `voxel-kit.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-kit-limits"></a>`KIT_LIMITS` | `{"descriptionChars":1024,"piecesPerSlot":8,"weightMax":1000}` | A kit's limits: its description's length, the weighted pieces a slot holds (as many as a block type has looks) and a piece's weight range (a block look's), which a voxel kit's slot meshes share. |
-| <a id="limit-voxel-kit-limits"></a>`VOXEL_KIT_LIMITS` | `{"gameDataDepth":32,"materialIdMax":4095,"weightMax":1000,"jitterMax":4,"sheetSizeMin":16,"sheetSizeMax":16384}` |  |
 
 <a id="limits-project-model--voxel-materials"></a>
 ## `voxel-materials.ts`

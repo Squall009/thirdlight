@@ -1,525 +1,8 @@
-# Types (SetComponentArgs to VoxelEditCommand)
+# Types (TerrainLayerTileRef to WindOctave)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
-
-<a id="type-set-component-args"></a>
-### SetComponentArgs
-
-Declared in `packages/commands/src/types.ts`.
-
-```ts
-/** `setComponent` args. */
-interface SetComponentArgs {
-  entityId: string;
-  component: OwnedComponent;
-  /** Non-empty partial object of that component's fields; `null` removes an
-   *  add-capable component (the collider/controller pair and the six v3 ones) and is
-   *  never a removal for `box`/`camera`/`model`. */
-  value: Record<string, unknown> | null;
-  /**
-   * More objects that take the same `value` (each merged into its own
-   * component, as `entityId`'s is), in the same transaction: one revision,
-   * one undo — an edit of a multi-selection. Distinct, without `entityId`.
-   */
-  entityIds?: string[];
-  /**
-   * With `entityIds`: each further object's own partial value, in the same
-   * order (absent: `value` for each) — a field edited on a multi-selection
-   * whose other parts differ per object (one decal's width among sizes).
-   */
-  values?: Record<string, unknown>[];
-}
-```
-
-<a id="type-set-edit"></a>
-### SetEdit
-
-Declared in `packages/voxel/src/edit-command.ts`.
-
-```ts
-/** Cells set exactly (the runtime's set: one command per gameplay action). */
-interface SetEdit extends EditBase {
-  readonly kind: 'set';
-  /** Cells, x y z flat, integers. */
-  readonly cells: readonly number[];
-  readonly voxel: SetVoxel;
-}
-```
-
-<a id="type-set-labels-args"></a>
-### SetLabelsArgs
-
-Declared in `packages/commands/src/loadable-ops.ts`.
-
-```ts
-/** `setLabels` args: labels added to and removed from every item named. */
-interface SetLabelsArgs {
-  items: LoadableItemRef[];
-  add?: string[];
-  remove?: string[];
-}
-```
-
-<a id="type-set-settings-args"></a>
-### SetSettingsArgs
-
-Declared in `packages/commands/src/types.ts`.
-
-```ts
-/** `setSettings` args. */
-interface SetSettingsArgs {
-  /** Non-empty partial map over the declared keys. */
-  settings: SettingsMap;
-}
-```
-
-<a id="type-set-tags-args"></a>
-### SetTagsArgs
-
-Declared in `packages/commands/src/types.ts`.
-
-```ts
-/**
- * `setTags`: the whole tag registry. An entry with `bit` keeps
- * that bit (a rename keeps the bit); an entry without one gets the lowest
- * free bit. A tag an entity still carries cannot be left out.
- */
-interface SetTagsArgs {
-  tags: { bit?: number; name: string }[];
-}
-```
-
-<a id="type-settings-engine-bindings"></a>
-### SETTINGS_ENGINE_BINDINGS
-
-Declared in `packages/project-model/src/save-schema.ts`.
-
-```ts
-/** Engine settings a settings field may drive (the host applies them). */
-const SETTINGS_ENGINE_BINDINGS: readonly ["music", "sfx", "ui", "quality", "frameRateCap", "ambientOcclusion", "renderScale", "dynamicResolution"];
-```
-
-<a id="type-settings-engine-binding"></a>
-### SettingsEngineBinding
-
-Declared in `packages/project-model/src/save-schema.ts`.
-
-```ts
-type SettingsEngineBinding = (typeof SETTINGS_ENGINE_BINDINGS)[number];
-```
-
-<a id="type-settings-field"></a>
-### SettingsField
-
-Declared in `packages/project-model/src/save-schema.ts`.
-
-```ts
-interface SettingsField {
-  key: string;
-  type: 'bool' | 'number' | 'string' | 'enum';
-  default: SettingsFieldValue;
-  label?: string;
-  min?: number;
-  max?: number;
-  /** enum: the choices. */
-  values?: string[];
-  /**
-   * An engine setting this field drives (music/sfx/ui: a number 0–1; quality: an enum of the project's quality level ids (low/medium/high unless it lists its own); frameRateCap: an enum of 30/60/120/none;
-   * ambientOcclusion: an enum of off/ssao/gtao; renderScale: a number within 0.5–1; dynamicResolution: a bool).
-   */
-  engine?: SettingsEngineBinding;
-}
-```
-
-<a id="type-settings-field-value"></a>
-### SettingsFieldValue
-
-Declared in `packages/project-model/src/save-schema.ts`.
-
-```ts
-type SettingsFieldValue = boolean | number | string;
-```
-
-<a id="type-settings-map"></a>
-### SettingsMap
-
-Declared in `packages/project-model/src/types-v2.ts`.
-
-```ts
-type SettingsMap = Record<string, SettingsValue>;
-```
-
-<a id="type-settings-value"></a>
-### SettingsValue
-
-Declared in `packages/project-model/src/types-v2.ts`.
-
-```ts
-type SettingsValue = number | boolean | string;
-```
-
-<a id="type-set-transform-args"></a>
-### SetTransformArgs
-
-Declared in `packages/commands/src/types.ts`.
-
-```ts
-interface SetTransformArgs {
-  entityId: string;
-  transform: PartialTransformArgs;
-}
-```
-
-<a id="type-set-voxel"></a>
-### SetVoxel
-
-Declared in `packages/voxel/src/edit-command.ts`.
-
-```ts
-/** A voxel written exactly, shape included (runtime set). */
-interface SetVoxel extends EditVoxel {
-  readonly shape: number;
-}
-```
-
-<a id="type-shell-screens"></a>
-### SHELL_SCREENS
-
-Declared in `packages/project-model/src/shell.ts`.
-
-```ts
-/** The shell's screens a project draws with its own UI documents. */
-const SHELL_SCREENS: readonly ["title", "pause", "settings", "controls", "save", "load"];
-```
-
-<a id="type-shell-scene"></a>
-### ShellScene
-
-Declared in `packages/project-model/src/shell.ts`.
-
-```ts
-interface ShellScene {
-  /** A scene of the project. */
-  scene: string;
-  /** The player spawn the character starts at (a playerSpawn object in that scene; absent: it stays where it is). */
-  spawn?: string;
-  /** Seconds the view fades out before a move to this scene and back in after it (0–5; absent: no fade). */
-  fade?: number;
-  /** The fade's colour (#rrggbb; absent: black). */
-  fadeColor?: string;
-}
-```
-
-<a id="type-shell-screen"></a>
-### ShellScreen
-
-Declared in `packages/project-model/src/shell.ts`.
-
-```ts
-type ShellScreen = (typeof SHELL_SCREENS)[number];
-```
-
-<a id="type-shell-simulate"></a>
-### ShellSimulate
-
-Declared in `packages/project-model/src/shell.ts`.
-
-```ts
-/** What runs while a shell screen shows. */
-type ShellSimulate = 'pause' | 'scripts';
-```
-
-<a id="type-sky-config"></a>
-### SkyConfig
-
-Declared in `packages/project-model/src/materials.ts`.
-
-```ts
-/** The sky (background + image-based lighting). */
-interface SkyConfig {
-  /** procedural: physically based (Preetham); gradient: three colours; texture: an equirect or six-face image; color: solid. */
-  mode: 'procedural' | 'gradient' | 'texture' | 'color';
-  turbidity?: number;
-  rayleigh?: number;
-  mieCoefficient?: number;
-  mieDirectionalG?: number;
-  /** true (default): the sun sits opposite the scene's directional light; false: sunElevation/sunAzimuth. */
-  sunFromLight?: boolean;
-  sunElevation?: number;
-  sunAzimuth?: number;
-  /** The physical sky's clouds: the share of the sky they cover (0: clear) and how solid they are (0: none). They drift along the scene's global wind. */
-  cloudCoverage?: number;
-  cloudDensity?: number;
-  /** Seconds of drift behind the clouds when the clock starts: every run (and replay) starts on the same sky. */
-  cloudTime?: number;
-  topColor?: string;
-  horizonColor?: string;
-  bottomColor?: string;
-  color?: string;
-  /** An equirectangular texture asset. */
-  texture?: string;
-  /** Six texture assets px, nx, py, ny, pz, nz (instead of `texture`). */
-  cube?: [string, string, string, string, string, string];
-  /**
-   * A texture sky's turn about +Y in degrees (absent: 0), counter-clockwise
-   * seen from above: the background and the image-based lighting turn
-   * together, so a painted sun can be lined up with the key light.
-   */
-  rotation?: number;
-  /** Background brightness. */
-  intensity?: number;
-  /** Image-based lighting strength from the sky (0 = none). */
-  environmentIntensity?: number;
-}
-```
-
-<a id="type-stair-facing"></a>
-### StairFacing
-
-Declared in `packages/voxel/src/structures/definition.ts`.
-
-```ts
-/** Which way a stair climbs. */
-type StairFacing = '+x' | '-x' | '+z' | '-z';
-```
-
-<a id="type-stamp-edit"></a>
-### StampEdit
-
-Declared in `packages/voxel/src/edit-command.ts`.
-
-```ts
-/**
- * A voxelized mesh placed with a transform: world = origin + scale × yaw(local),
- * yaw about the vertical axis given as [cos, sin] (resolved by the tool).
- * `stamp.hash` names the exact shape (stampShapeHash), so a changed stamp
- * asset is refused rather than silently giving different voxels.
- */
-interface StampEdit extends EditBase {
-  readonly kind: 'stamp';
-  readonly stamp: { readonly id: string; readonly hash: string };
-  readonly origin: readonly [number, number, number];
-  readonly yaw: readonly [number, number];
-  readonly scale: number;
-  readonly mode: EditMode;
-  readonly voxel?: EditVoxel;
-  readonly smooth: boolean;
-}
-```
-
-<a id="type-stored-vertex-colors"></a>
-### StoredVertexColors
-
-Declared in `packages/project-model/src/types-v3.ts`.
-
-```ts
-/** A model's stored COLOR_0 setting (absent: data); see `AssetRecordV3.vertexColors`. */
-type StoredVertexColors = 'tint' | 'trim';
-```
-
-<a id="type-stroke-surface-sample"></a>
-### StrokeSurfaceSample
-
-Declared in `packages/project-model/src/instance-brush.ts`.
-
-```ts
-/** The surface under one candidate: its height and the normal's X and Z (Y follows); null: nothing there. */
-type StrokeSurfaceSample = [number, number, number] | null;
-```
-
-<a id="type-structure-opening"></a>
-### StructureOpening
-
-Declared in `packages/voxel/src/structures/definition.ts`.
-
-```ts
-interface StructureOpening {
-  readonly id: string;
-  /** The polygon whose edge it is on. */
-  readonly polygon: string;
-  /** Edge k of that polygon: point k to point k + 1. */
-  readonly edge: number;
-  readonly storey: number;
-  /** Cells from the edge's start to the opening's first cell. */
-  readonly at: number;
-  readonly width: number;
-  readonly height: number;
-  /** Cells between the storey's floor and the opening's bottom (0: a door). */
-  readonly sill: number;
-  /** The prop that fills it (a door, a window), when one is chosen. */
-  readonly prop?: string;
-}
-```
-
-<a id="type-structure-stair"></a>
-### StructureStair
-
-Declared in `packages/voxel/src/structures/definition.ts`.
-
-```ts
-interface StructureStair {
-  readonly id: string;
-  /** The polygon it stands in. */
-  readonly polygon: string;
-  /** The storey it climbs from (to the next). */
-  readonly from: number;
-  /** The first step's cell, [x, z]. */
-  readonly at: readonly [number, number];
-  readonly facing: StairFacing;
-}
-```
-
-<a id="type-surface-bake"></a>
-### SurfaceBake
-
-Declared in `packages/project-model/src/lighting.ts`.
-
-```ts
-/**
- * The saved result of the live lighting: what WebGL 2, the low tier and
- * exports draw, and what live tiers start from.
- *
- * `files` are texture assets, each a 16-bit RGBA PNG used as a byte
- * container (the three-adapter's `surface-bake-file.ts` writes and reads
- * it): concatenated, their bytes are one saved file holding the tiles'
- * places, the cache's pages (RGBA half floats) and the probes' tiles as the
- * probe lighting draws them. The rest is a summary for the editor and the
- * stale check.
- */
-interface SurfaceBake {
-  /** ISO-8601 time of the bake. */
-  createdAt: string;
-  files: string[];
-  /** The cache level its tiles were saved at (0: 10 cm texels, each level doubles). */
-  level: number;
-  /** Cache tiles, pages and texels saved, probes saved, and the files' bytes. */
-  tiles: number;
-  pages: number;
-  probes: number;
-  bytes: number;
-  /** The run's time to settle (ms). */
-  millis: number;
-  /** Hashes of the baked/mixed lights and the static objects at bake time (stale check). */
-  lightsHash: string;
-  staticsHash: string;
-  /** The texture sky's turn the probes saw (degrees; absent: 0). */
-  skyRotation?: number;
-  /** Terrain rings saved (absent: none, or a bake made before terrain was saved). */
-  rings?: number;
-}
-```
-
-<a id="type-surface-mode"></a>
-### SurfaceMode
-
-Declared in `packages/voxel/src/edit-command.ts`.
-
-```ts
-/**
- * What only a brush does: it moves what is there instead of writing a voxel.
- * - `smooth` relaxes the ground's surface under the brush (no voxel), or the
- *   density of the gas its voxel names;
- * - `flatten` moves the ground's surface toward the plane at `height`.
- */
-type SurfaceMode = 'smooth' | 'flatten';
-```
-
-<a id="type-surface-preset-name"></a>
-### SurfacePresetName
-
-Declared in `packages/commands/src/change-types.ts`.
-
-```ts
-/** The three built-in surface-preset names. */
-type SurfacePresetName = 'matte-ground' | 'signal-red' | 'emissive-accent';
-```
-
-<a id="type-surface-rule"></a>
-### SurfaceRule
-
-Declared in `packages/project-model/src/surface-rules.ts`.
-
-```ts
-interface SurfaceRule {
-  /** What the rule is called in the editor ("Rock on steep slopes"; absent: a summary of its conditions). Paints nothing. */
-  name?: string;
-  /** The material layer it paints (block layers: 0-3, the four their paint carries). */
-  layer: number;
-  /** How much of its layer it gives where every condition holds (0-1; absent: 1). */
-  strength?: number;
-  /** Only tops or only walls (a face whose box-mapping projection is sideways; terrain is all tops); absent: both. */
-  face?: 'top' | 'wall';
-  /** World height (metres). */
-  height?: RuleRange;
-  /** Slope from level (degrees: 0 flat, 90 a wall). */
-  slope?: RuleRange;
-  /** Cavity (metres): how far the ground `radius` metres around lies above the point — positive in hollows, negative on ridges. */
-  cavity?: RuleRange & { radius?: number };
-  /** A noise mask (0-1) over world space, its bumps `scale` metres apart. */
-  noise?: RuleRange & { scale: number; seed?: number };
-  /** The share (0-1) the rules before this one left to `layer` ("where rock is below 0.3"). */
-  weight?: RuleRange & { layer: number };
-  /** Block layers only: the block types it paints (terrain never matches a rule that names them). */
-  blocks?: string[];
-  /** Block layers only: cell metadata the cell must hold (its own value or its block type's). */
-  meta?: Record<string, CellMetaValue>;
-}
-```
-
-<a id="type-terrain-blocks-layer"></a>
-### TerrainBlocksLayer
-
-Declared in `packages/project-model/src/terrain-layers.ts`.
-
-```ts
-/** Block layers standing on the terrain (`terrain-blocks.ts`). */
-interface TerrainBlocksLayer extends LayerCommon {
-  kind: 'blocks';
-  /** The block layer objects the ground meets (absent: every block layer of the scene). */
-  blockLayers?: string[];
-  /** cut (absent): holes under the blocks; flatten: the ground kept, just under them. */
-  mode?: TerrainBlocksMode;
-  /** Metres over which the ground round them fades from their border's height and paint to its own (absent: `TERRAIN_BLOCKS_BLEND_DEFAULT`). */
-  blend?: number;
-  /** Stored only when false: the blocks' paint does not carry across the border. */
-  paint?: boolean;
-}
-```
-
-<a id="type-terrain-blocks-mode"></a>
-### TerrainBlocksMode
-
-Declared in `packages/project-model/src/terrain-blocks.ts`.
-
-```ts
-type TerrainBlocksMode = 'cut' | 'flatten';
-```
-
-<a id="type-terrain-erosion-layer"></a>
-### TerrainErosionLayer
-
-Declared in `packages/project-model/src/terrain-layers.ts`.
-
-```ts
-interface TerrainErosionLayer extends LayerCommon {
-  kind: 'erosion';
-  /** What its runs changed, per tile (absent tiles: nothing). */
-  tiles?: TerrainLayerTileRef[];
-  /** The settings it last ran with (the tools offer them again). */
-  settings?: ErosionSettings;
-}
-```
-
-<a id="type-terrain-layer"></a>
-### TerrainLayer
-
-Declared in `packages/project-model/src/terrain-layers.ts`.
-
-```ts
-type TerrainLayer = TerrainStampsLayer | TerrainErosionLayer | TerrainSplinesLayer | TerrainBlocksLayer;
-```
 
 <a id="type-terrain-layer-tile-ref"></a>
 ### TerrainLayerTileRef
@@ -1597,4 +1080,248 @@ Declared in `packages/voxel/src/edit-command.ts`.
 
 ```ts
 type VoxelEditCommand = BrushEdit | FillEdit | StampEdit | SetEdit | DigEdit | FloodEdit | CopyEdit;
+```
+
+<a id="type-voxel-gas-look"></a>
+### VoxelGasLook
+
+Declared in `packages/project-model/src/voxel-materials.ts`.
+
+```ts
+/** A gas's plain look: its colour, and the density per metre a cell at full density (shape 15) holds. */
+interface VoxelGasLook {
+  /** "#rrggbb", lower case (absent: {@link VOXEL_MATERIAL_LIMITS.gasColorDefault}). */
+  color?: string;
+  /** Per metre, 0–{@link VOXEL_MATERIAL_LIMITS.gasDensityMax} (absent: {@link VOXEL_MATERIAL_LIMITS.gasDensityDefault}). */
+  density?: number;
+}
+```
+
+<a id="type-voxel-kit"></a>
+### VoxelKit
+
+Declared in `packages/project-model/src/voxel-kit.ts`.
+
+```ts
+interface VoxelKit {
+  kitFormat: typeof VOXEL_KIT_FORMAT;
+  voxelKitId: string;
+  name: string;
+  /** The kit's own revision (a positive integer the author moves). */
+  version: number;
+  /** The material type the kit dresses (an id; the material model names the types). */
+  materialType: string;
+  /** Test binding: the voxel material ids this kit applies to (ascending, each once; absent: none). */
+  materials?: number[];
+  /** Slot (case id) → its meshes (an empty kit is valid: every edge stays a plain voxel edge). */
+  slots: Record<string, VoxelKitSlot>;
+  /** How far every piece moves into the solid and twists, a scale of the engine's stagger (0–{@link VOXEL_KIT_LIMITS.jitterMax}; absent: 1). */
+  jitter?: number;
+  /** The named trim layout the pieces' UVs follow (absent: none, or the kit's own `sheetLayout`). */
+  trimLayout?: string;
+  /**
+   * The layout of the kit's own sheet (instead of a named `trimLayout`): its side and density and its regions
+   * (field, strip, profiled strip, cap), so its strips get world-anchored U and the trim checks. Voxel faces keep
+   * the 4 × 4 m tiling textures whatever a kit declares.
+   */
+  sheetLayout?: VoxelKitSheetLayout;
+  /** Its damage stages and crack texture (absent: the engine's). */
+  damage?: VoxelKitDamage;
+  /** Its roofs fill the wall tops under them up to their underside (absent: false, the walls keep their steps). */
+  wallTopFill?: boolean;
+  /** The game's own data for the whole kit, never read by the engine. */
+  gameData?: VoxelKitJson;
+}
+```
+
+<a id="type-voxel-kit-damage"></a>
+### VoxelKitDamage
+
+Declared in `packages/project-model/src/voxel-kit.ts`.
+
+```ts
+/** A kit's damage stages (voxel damage-stages.ts; absent fields: the engine's). */
+interface VoxelKitDamage {
+  /** Cracks: the integrity range (1-14) whose block is drawn with the crack overlay (null: the kit has no crack stage). */
+  stage1?: DamageStageSpan | null;
+  /** A hole whose neighbour faces carry many pieces of the `damage-stage-2` slot (`pieces` a face). */
+  stage2?: DamageStageSpan | null;
+  /** A hole whose neighbour faces carry fewer pieces of the `damage-stage-3` slot. */
+  stage3?: DamageStageSpan | null;
+  /** The crack overlay's map (its red channel) over one 4 × 4 m construction tile, replacing the engine's. */
+  crackTexture?: VoxelKitImage;
+}
+```
+
+<a id="type-voxel-kit-image"></a>
+### VoxelKitImage
+
+Declared in `packages/project-model/src/voxel-kit.ts`.
+
+```ts
+/** An image asset version: the asset and the SHA-256 of the image bytes it was made from. */
+interface VoxelKitImage {
+  assetId: string;
+  digest: string;
+}
+```
+
+<a id="type-voxel-kit-json"></a>
+### VoxelKitJson
+
+Declared in `packages/project-model/src/voxel-kit.ts`.
+
+```ts
+/** A kit's game data (opaque JSON, `game-data.ts`). */
+type VoxelKitJson = GameDataJson;
+```
+
+<a id="type-voxel-kit-mesh"></a>
+### VoxelKitMesh
+
+Declared in `packages/project-model/src/voxel-kit.ts`.
+
+```ts
+/** One authored mesh: a model asset, the digest of the GLB version it was made from, optionally one node of it. */
+interface VoxelKitMesh {
+  assetId: string;
+  /** SHA-256 (64 lowercase hex) of the GLB bytes: the asset version's source digest. */
+  digest: string;
+  /** The node drawn when the file holds several pieces (absent: the whole model). */
+  node?: string;
+}
+```
+
+<a id="type-voxel-kit-sheet-layout"></a>
+### VoxelKitSheetLayout
+
+Declared in `packages/project-model/src/voxel-trim-layout.ts`.
+
+```ts
+/**
+ * A sheet layout a kit declares for its own sheet (kit field `sheetLayout`): the authored sheet's side and density
+ * and its regions, as a named layout holds them.
+ */
+interface VoxelKitSheetLayout {
+  /** Authored sheet side, pixels. */
+  size: number;
+  /** Authored pixels a metre. */
+  pxPerMetre: number;
+  regions: Array<{ id: string; kind: TrimRegion['kind']; metres: number; y: [number, number]; x?: [number, number] }>;
+}
+```
+
+<a id="type-voxel-kit-slot"></a>
+### VoxelKitSlot
+
+Declared in `packages/project-model/src/voxel-kit.ts`.
+
+```ts
+/** One filled slot: its meshes, and the game's data for it. */
+interface VoxelKitSlot {
+  /** One or more meshes (an empty slot is not stored: leave the slot out). */
+  meshes: VoxelKitSlotMesh[];
+  /** The game's own data for this slot (break, sound, physics …), never read by the engine. */
+  gameData?: VoxelKitJson;
+}
+```
+
+<a id="type-voxel-kit-slot-mesh"></a>
+### VoxelKitSlotMesh
+
+Declared in `packages/project-model/src/voxel-kit.ts`.
+
+```ts
+/** One mesh a slot holds: the mesh, the cube rotation that turns it into the slot's case orientation, its weight among the slot's meshes. */
+interface VoxelKitSlotMesh {
+  mesh: VoxelKitMesh;
+  /** One of the 24 cube rotations (voxel `CUBE_ROTATIONS`, a fixed numbering; absent: 0, the identity). */
+  rotation?: number;
+  /** Relative weight among the slot's meshes (absent: 1). */
+  weight?: number;
+  /**
+   * Draw the mesh mirrored across its case's run (the case's x, after the rotation), winding and normal-map
+   * tangents flipped with it: one mesh serves both hands of a handed piece (absent: false).
+   */
+  mirror?: boolean;
+}
+```
+
+<a id="type-voxel-material-use"></a>
+### VoxelMaterialUse
+
+Declared in `packages/project-model/src/voxel-materials.ts`.
+
+```ts
+type VoxelMaterialUse = (typeof VOXEL_MATERIAL_USES)[number];
+```
+
+<a id="type-voxel-surface"></a>
+### VoxelSurface
+
+Declared in `packages/project-model/src/voxel-materials.ts`.
+
+```ts
+type VoxelSurface = (typeof VOXEL_SURFACES)[number];
+```
+
+<a id="type-voxel-texture-map"></a>
+### VoxelTextureMap
+
+Declared in `packages/project-model/src/voxel-materials.ts`.
+
+```ts
+type VoxelTextureMap = (typeof VOXEL_TEXTURE_MAPS)[number];
+```
+
+<a id="type-voxel-texture-set"></a>
+### VoxelTextureSet
+
+Declared in `packages/project-model/src/voxel-materials.ts`.
+
+```ts
+/** One texture set: a texture asset per map (a map left out: the engine's flat stand-in). */
+type VoxelTextureSet = Partial<Record<VoxelTextureMap, string>>;
+```
+
+<a id="type-wind-config"></a>
+### WindConfig
+
+Declared in `packages/project-model/src/materials.ts`.
+
+```ts
+interface WindConfig {
+  /** Horizontal direction [x, z] (normalized by the runtime; not both zero). */
+  direction: [number, number];
+  /** Base strength (0 = still air). */
+  strength: number;
+  /** Extra strength of gusts. */
+  gust: number;
+  /** Gusts per second. */
+  gustFrequency: number;
+  /** Small-scale variation over space (0-1). */
+  turbulence: number;
+  /** The gust pattern: a texture asset read top-down over the world, its red channel 0–1 (absent: the engine's neutral noise). Global only. */
+  noise?: string;
+  /** Metres per second the gust pattern travels along the direction (absent: `gustFrequency` × `scale`, so as many gusts pass a point a second as before). */
+  speed?: number;
+  /** Metres the gust pattern spans before it repeats (absent: {@link WIND_DEFAULTS}). */
+  scale?: number;
+  /** A second, finer layer of the pattern so it does not visibly repeat: its size and speed as shares of the first (absent: {@link WIND_DEFAULTS}). Global only. */
+  octave?: WindOctave;
+}
+```
+
+<a id="type-wind-octave"></a>
+### WindOctave
+
+Declared in `packages/project-model/src/materials.ts`.
+
+```ts
+interface WindOctave {
+  /** Its size as a share of `scale`. */
+  scale: number;
+  /** Its speed as a share of `speed`. */
+  speed: number;
+}
 ```

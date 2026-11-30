@@ -1,4 +1,4 @@
-# Content documents (animators to behaviorGroups)
+# Content documents (animators to lightLayers)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -152,113 +152,7 @@ Shared TypeScript and JSON modules every script can import as @lib/<id>.
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `scriptLibraries` | list of JSON: `ScriptLibrary` ([ScriptLibrary](types-l-s.md#type-script-library)) | `[]` |  | **Script libraries.** The project's libraries (each its own file). |
-
-<a id="content-blockTypes"></a>
-## blockTypes — Block types
-
-The blocks block layers are built from: their looks, collision shape, footprint, rotations and default cell metadata.
-
-- In every project: no
-- Written by: [`setBlockType`](ops-detail.md#op-setBlockType), [`deleteBlockType`](ops-detail.md#op-deleteBlockType)
-
-| Field | Type | Default | Range | Description |
-|---|---|---|---|---|
-| `blockTypes` | list of objects | `[]` |  | **Block types.** The project's block types. |
-| `blockTypes[].blockId` | string, id, 1–64 chars |  |  | **Id.** The stable block id cells name. (required; format id) |
-| `blockTypes[].name` | string, name, 1–128 chars |  |  | **Name.** Shown in the block palette. (required; format name) |
-| `blockTypes[].variants` | list of objects, 1–8 items |  |  | **Looks.** 1–8 weighted looks (a cell without a variant picks one by weight, stably by position). (required) |
-| `blockTypes[].variants[]` | object |  |  | **Look.** One look: a model, a prefab or a colour. (rules: A look is one of a model, a prefab or a colour.) |
-| `blockTypes[].variants[].model` | object |  |  | **Model.** A model asset, or one named part of it. |
-| `blockTypes[].variants[].model.assetId` | asset id (model) |  |  | **Model.** The model asset. (required) |
-| `blockTypes[].variants[].model.piece` | string, 1–128 chars |  |  | **Piece.** One node of the model (its name); absent: the whole model. |
-| `blockTypes[].variants[].prefab` | prefab id |  |  | **Prefab.** A prefab shown in the cell (spawned as real objects when the block is live). |
-| `blockTypes[].variants[].color` | color |  |  | **Colour.** A coloured stand-in of the block's shape. |
-| `blockTypes[].variants[].weight` | number |  | > 0, ≤ 1000 | **Weight.** How often this look is picked against the others (absent: 1). |
-| `blockTypes[].variants[].uv` | enum: `model`, `world` |  |  | **Texture mapping.** This look's own texture mapping (absent: the block type's). (choices: `model` = Model, `world` = World (metres)) |
-| `blockTypes[].uv` | enum: `model`, `world` | `"model"` |  | **Texture mapping.** Where the looks' texture coordinates come from. Model: the model's own (a coloured stand-in, or a model part without any, is mapped to the world). World: from the block's place in the layer, in metres, one flat projection per face (tops from above, walls from the side, slopes past 45° as walls), so a texture runs on across cells without a seam; a material's tiling sets how many metres one repeat covers. A look may set its own. (choices: `model` = Model, `world` = World (metres)) |
-| `blockTypes[].shape` | enum: `full`, `half`, `ramp`, `stairs`, `custom`, `none` |  |  | **Collision shape.** The collision shape (and the coloured stand-in's shape): full, half, ramp, stairs (rising toward +Z), custom boxes or none. (required) |
-| `blockTypes[].boxes` | list of list of number, 6 items, 1–8 items |  |  | **Custom boxes.** 1–8 boxes in footprint units (0–1). (required; applies when `shape` is `custom`) |
-| `blockTypes[].boxes[]` | list of number, 6 items |  |  | **Box.** [x0, y0, z0, x1, y1, z1] in footprint units (0–1), max above min on every axis. |
-| `blockTypes[].solid` | bool |  |  | **Solid.** Fills its cell and hides the faces of neighbours touching it (absent: a full shape is solid). |
-| `blockTypes[].footprint` | vec3 [x, y, z] | `[1,1,1]` | 1 – 8, step 1 | **Footprint.** Cells along x, y and z (a 2 × 1 × 2 well); the cells it covers stay empty. |
-| `blockTypes[].rotations` | list of int (one of 0, 90, 180, 270), 1–4 items, distinct |  |  | **Rotations.** The allowed rotations in degrees (absent: all). |
-| `blockTypes[].metadata` | map identifier → JSON (typed by cellField) |  |  | **Default metadata.** Cell metadata every cell of this block starts with (field → value). |
-| `blockTypes[].materials` | map materialSlot → material id, 1–32 entries |  |  | **Materials.** Material slot → project material: a model look's source material name, or "*" for every slot (a coloured stand-in has one: "*" gives it a material, e.g. a painted terrain material). |
-| `blockTypes[].live` | bool |  |  | **Live.** In the running game each cell showing a prefab look spawns that prefab as real objects (scripts, movers, lights, children), placed, removed and saved with the cell; the root's model stays merged with the blocks. |
-| `blockTypes[].oneWay` | bool | `false` |  | **One-way.** The player jumps up through it and lands on top (a floating ledge); it drops through with down + jump. |
-| `blockTypes[].placement` | enum: `cell`, `edge` | `"cell"` |  | **Placement.** Cell: the block fills cells. Edge: it stands on the edge between two cells (a wall, door, window, fence), drawn along the edge and facing across it; its shape is a thin slab (full, half), boxes or none. |
-| `blockTypes[].blocking` | bool | `true` |  | **Blocks passage.** An edge piece blocks moving across its edge (grid movement and pathfinding read it); an open one (a door) never does. (applies when `placement` is `edge`) |
-| `blockTypes[].connect` | object |  |  | **Connections.** The look follows the neighbours: paint the block and each cell (or edge) shows the straight, corner, T-join, cross, end, base or cap piece its neighbours call for, turned to fit. A piece not set keeps the ordinary look; a cell that names a variant keeps it. |
-| `blockTypes[].connect.with` | list of string, id, 1–64 chars, ≤ 32 items, distinct | `[]` |  | **Connects with.** Other block types (of the same placement) that count as connected; the block itself always does. |
-| `blockTypes[].connect.pieces` | object | `{}` |  | **Pieces.** The look of each piece (unturned neighbours in its own frame). (required) |
-| `blockTypes[].connect.pieces.single` | object |  |  | **Single.** No neighbour. |
-| `blockTypes[].connect.pieces.single.variant` | int | `0` | 0 – 7, step 1 | **Look.** Variant index. (required) |
-| `blockTypes[].connect.pieces.single.rot` | int (one of 0, 90, 180, 270) | `0` | step 1 | **Extra turn.** Degrees (edges: 0, 180). (stored only when not the default) |
-| `blockTypes[].connect.pieces.end` | object |  |  | **End.** One neighbour (+Z unturned); an edge piece: joined at +X only. |
-| `blockTypes[].connect.pieces.end.variant` | int | `0` | 0 – 7, step 1 | **Look.** Variant index. (required) |
-| `blockTypes[].connect.pieces.end.rot` | int (one of 0, 90, 180, 270) | `0` | step 1 | **Extra turn.** Degrees (edges: 0, 180). (stored only when not the default) |
-| `blockTypes[].connect.pieces.straight` | object |  |  | **Straight.** Two opposite (−Z, +Z); an edge piece: both ends joined. |
-| `blockTypes[].connect.pieces.straight.variant` | int | `0` | 0 – 7, step 1 | **Look.** Variant index. (required) |
-| `blockTypes[].connect.pieces.straight.rot` | int (one of 0, 90, 180, 270) | `0` | step 1 | **Extra turn.** Degrees (edges: 0, 180). (stored only when not the default) |
-| `blockTypes[].connect.pieces.corner` | object |  |  | **Corner.** Two at a right angle (+X, +Z); an edge piece: a turn at +X. |
-| `blockTypes[].connect.pieces.corner.variant` | int | `0` | 0 – 7, step 1 | **Look.** Variant index. (required) |
-| `blockTypes[].connect.pieces.corner.rot` | int (one of 0, 90, 180, 270) | `0` | step 1 | **Extra turn.** Degrees (edges: 0, 180). (stored only when not the default) |
-| `blockTypes[].connect.pieces.t` | object |  |  | **T-join.** Three (−X, +X, +Z). Cells only. |
-| `blockTypes[].connect.pieces.t.variant` | int | `0` | 0 – 7, step 1 | **Look.** Variant index. (required) |
-| `blockTypes[].connect.pieces.t.rot` | int (one of 0, 90, 180, 270) | `0` | step 1 | **Extra turn.** Degrees (edges: 0, 180). (stored only when not the default) |
-| `blockTypes[].connect.pieces.cross` | object |  |  | **Cross.** All four. Cells only. |
-| `blockTypes[].connect.pieces.cross.variant` | int | `0` | 0 – 7, step 1 | **Look.** Variant index. (required) |
-| `blockTypes[].connect.pieces.cross.rot` | int (one of 0, 90, 180, 270) | `0` | step 1 | **Extra turn.** Degrees (edges: 0, 180). (stored only when not the default) |
-| `blockTypes[].connect.pieces.base` | object |  |  | **Base.** One above, none below. |
-| `blockTypes[].connect.pieces.base.variant` | int | `0` | 0 – 7, step 1 | **Look.** Variant index. (required) |
-| `blockTypes[].connect.pieces.base.rot` | int (one of 0, 90, 180, 270) | `0` | step 1 | **Extra turn.** Degrees (edges: 0, 180). (stored only when not the default) |
-| `blockTypes[].connect.pieces.cap` | object |  |  | **Cap.** One below, none above. |
-| `blockTypes[].connect.pieces.cap.variant` | int | `0` | 0 – 7, step 1 | **Look.** Variant index. (required) |
-| `blockTypes[].connect.pieces.cap.rot` | int (one of 0, 90, 180, 270) | `0` | step 1 | **Extra turn.** Degrees (edges: 0, 180). (stored only when not the default) |
-| `blockTypes[].kits` | map id → object, ≥ 1 entries |  |  | **Themes.** What the block shows under each theme (a burnt, ruined or winter set): a layer, or a region of it, that shows the theme draws this block type instead, without changing the cells. The target keeps the layout: the same placement and footprint. A theme is every block's entry under one name (stored as kits). |
-| `blockTypes[].kits{}.block` | string, id, 1–64 chars |  |  | **Block.** The block type drawn instead (the same placement and footprint). (required; format id) |
-| `blockTypes[].kits{}.variant` | int |  | 0 – 7, step 1 | **Look.** The target's look (absent: the cell's own when the target has it, else one picked by the target's weights; a connected target keeps resolving its pieces). |
-| `blockTypes[].kits{}.variants` | list of int, ≤ 8 items |  |  | **Look per look.** Per look of this block (in order): the target's look shown. Wins over Look. |
-
-<a id="content-cellFields"></a>
-## cellFields — Cell fields
-
-The project's cell metadata schema (walkable, slippery, move cost, terrain…): what every block-layer cell can carry.
-
-- In every project: no
-- Written by: [`setCellFields`](ops-detail.md#op-setCellFields)
-
-| Field | Type | Default | Range | Description |
-|---|---|---|---|---|
-| `cellFields` | list of objects, ≤ 32 items | `[]` |  | **Cell fields.** Up to 32 fields. |
-| `cellFields[].key` | string, identifier, 1–32 chars |  |  | **Key.** The field name scripts read (an identifier). (required; format identifier) |
-| `cellFields[].type` | enum: `bool`, `enum`, `int`, `float`, `string` |  |  | **Type.** Boolean, choice, whole number, number or text. (required) |
-| `cellFields[].default` | JSON |  |  | **Default.** The value a cell has when neither its block nor the cell sets one (absent: false / the first choice / 0 / ""). |
-| `cellFields[].values` | list of string, 1–64 chars, 1–32 items, distinct |  |  | **Choices.** The choices (1–32). (required; applies when `type` is `enum`) |
-| `cellFields[].min` | number |  |  | **Min.** The smallest value. (applies when `type` is `int` or `float`) |
-| `cellFields[].max` | number |  |  | **Max.** The largest value. (applies when `type` is `int` or `float`) |
-| `cellFields[].color` | color |  |  | **Overlay colour.** The colour the editor paints this field with. |
-| `cellFields[].label` | string, 1–64 chars |  |  | **Label.** Shown in the editor. |
-
-<a id="content-blockStamps"></a>
-## blockStamps — Block stamps
-
-Saved patterns of cells (a cottage footprint, a bridge span) placed on block layers.
-
-- In every project: no
-- Written by: [`setBlockStamp`](ops-detail.md#op-setBlockStamp), [`deleteBlockStamp`](ops-detail.md#op-deleteBlockStamp)
-
-| Field | Type | Default | Range | Description |
-|---|---|---|---|---|
-| `blockStamps` | list of objects | `[]` |  | **Block stamps.** The project's stamps. |
-| `blockStamps[].stampId` | string, id, 1–64 chars |  |  | **Id.** The stable stamp id. (required; format id) |
-| `blockStamps[].name` | string, name, 1–128 chars |  |  | **Name.** Shown in the stamp list. (required; format name) |
-| `blockStamps[].size` | vec3 [x, y, z] |  | 1 – 64, step 1 | **Size.** The pattern's extent in cells. (required) |
-| `blockStamps[].palette` | JSON |  |  | **Palette.** The cell values the runs name. (required; written by a tool) |
-| `blockStamps[].columns` | JSON |  |  | **Cells.** Run-length columns [x, z, y, n, p, …] (at most 16384 cells). (required; written by a tool) |
-| `blockStamps[].edgePalette` | JSON |  |  | **Edge pieces.** The edge values the edge rows name. (written by a tool) |
-| `blockStamps[].edges` | JSON |  |  | **Edges.** Edge rows [x, z, y, axis, p] (the outline included). (written by a tool) |
+| `scriptLibraries` | list of JSON: `ScriptLibrary` ([ScriptLibrary](types-m-t.md#type-script-library)) | `[]` |  | **Script libraries.** The project's libraries (each its own file). |
 
 <a id="content-kits"></a>
 ## kits — Kits
@@ -278,7 +172,7 @@ What a level style is built from, as one item: a trim sheet material, the archit
 | `kits[].trimMaterial` | material id |  |  | **Trim sheet.** The trim sheet material its presets and block faces read. |
 | `kits[].presets` | list of string, id, 1–64 chars, distinct |  |  | **Presets.** Architecture preset graphs (styles for rooms, buildings and runs). |
 | `kits[].blockTypes` | list of string, id, 1–64 chars, distinct |  |  | **Block types.** Block types the block editor's palette offers. |
-| `kits[].pieces` | JSON: `Record<string, KitPiece[]>` ([KitPiece](types-c-l.md#type-kit-piece)) |  |  | **Pieces.** Piece slots: {slot: [{assetId, piece?, weight?}, …]} (1-8 weighted pieces a slot). Standard slots: door, window, wall-override, corner, stairs, railing, roof-edge. |
+| `kits[].pieces` | JSON: `Record<string, KitPiece[]>` ([KitPiece](types-e-m.md#type-kit-piece)) |  |  | **Pieces.** Piece slots: {slot: [{assetId, piece?, weight?}, …]} (1-8 weighted pieces a slot). Standard slots: door, window, wall-override, corner, stairs, railing, roof-edge. |
 
 <a id="content-voxelKits"></a>
 ## voxelKits — Voxel kits
@@ -297,10 +191,10 @@ The detail pieces a material type (wood, stone, …) draws a voxel world's edges
 | `voxelKits[].version` | int | `1` | ≥ 1, step 1 | **Version.** The kit's own revision (a positive integer its author moves). (required) |
 | `voxelKits[].materialType` | string, id, 1–64 chars |  |  | **Material type.** The material type the kit dresses (wood, stone, …): every material of the type shares its pieces. (required; format id) |
 | `voxelKits[].materials` | list of int, distinct |  |  | **Materials.** Test binding: the voxel material ids (1-4095) the kit applies to, until materials name their kit. |
-| `voxelKits[].slots` | JSON: `Record<string, VoxelKitSlot>` ([VoxelKitSlot](types-v-w.md#type-voxel-kit-slot)) |  |  | **Slots.** {caseId: {meshes: [{mesh, rotation?, weight?, mirror?}, …], gameData?}}: a slot a case of the case catalogue, every one optional (left out: nothing drawn); a mesh is {assetId, digest (the GLB's SHA-256), node?}; rotation one of the 24 cube rotations 0-23 (absent 0); weight in (0, 1000], absent 1; mirror true draws it mirrored across its case's run (a handed piece's other hand). Which mesh a piece draws follows the project's voxel detail seed. (required) |
+| `voxelKits[].slots` | JSON: `Record<string, VoxelKitSlot>` ([VoxelKitSlot](types-t-w.md#type-voxel-kit-slot)) |  |  | **Slots.** {caseId: {meshes: [{mesh, rotation?, weight?, mirror?}, …], gameData?}}: a slot a case of the case catalogue, every one optional (left out: nothing drawn); a mesh is {assetId, digest (the GLB's SHA-256), node?}; rotation one of the 24 cube rotations 0-23 (absent 0); weight in (0, 1000], absent 1; mirror true draws it mirrored across its case's run (a handed piece's other hand). Which mesh a piece draws follows the project's voxel detail seed. (required) |
 | `voxelKits[].jitter` | number | `1` | 0 – 4, step 0.05 | **Jitter.** How far every piece moves into the solid and twists, as a share of the engine's stagger (1: 1/64-1/32 cell in, up to 2°; 0: on the lattice; at most 4). |
 | `voxelKits[].trimLayout` | string, id, 1–64 chars |  |  | **Trim layout.** The trim layout the pieces' UVs follow (absent: the kit uses no trim sheet, or its own sheet layout). (format id) |
-| `voxelKits[].sheetLayout` | JSON: `VoxelKitSheetLayout` ([VoxelKitSheetLayout](types-v-w.md#type-voxel-kit-sheet-layout)) |  |  | **Sheet layout.** The kit's own sheet instead of a named trim layout: {size (16-16384 px a side), pxPerMetre, regions: [{id, kind: field\|strip\|profiled\|cap, metres, y: [top, end), x?: [left, end) (caps only)}]}; its strips get world-anchored U and the kit check reads its regions. Voxel faces keep the 4 × 4 m tiling textures. |
+| `voxelKits[].sheetLayout` | JSON: `VoxelKitSheetLayout` ([VoxelKitSheetLayout](types-t-w.md#type-voxel-kit-sheet-layout)) |  |  | **Sheet layout.** The kit's own sheet instead of a named trim layout: {size (16-16384 px a side), pxPerMetre, regions: [{id, kind: field\|strip\|profiled\|cap, metres, y: [top, end), x?: [left, end) (caps only)}]}; its strips get world-anchored U and the kit check reads its regions. Voxel faces keep the 4 × 4 m tiling textures. |
 | `voxelKits[].wallTopFill` | bool | `false` |  | **Wall-top fill.** A roof kit's: its roofs close their slab down onto the walls under them, cutting the wall tops to the roof's underside. Off: the walls keep their stepped tops under the parallel underside. |
 | `voxelKits[].gameData` | JSON |  |  | **Game data.** The game's own data for the kit (break, sound, physics defaults …): JSON nested at most 32 deep, shipped as it is, never read by the engine. |
 
@@ -327,7 +221,7 @@ What grows on voxel materials: a dressing is an ordered list of species entries 
 | `dressings[].species[].yaw` | number |  | 0 – 360, step 1, deg | **Yaw.** A random turn about up, 0 to this many degrees (absent: 360). |
 | `dressings[].species[].align` | number |  | 0 – 1, step 0.05 | **Align.** 0 upright, 1 along the ground's normal (absent: 0). |
 | `dressings[].species[].seed` | int |  | step 1 | **Seed.** Picks the entry's jitter, sizes and turns, with its place in the list (absent: 0). |
-| `dressings[].species[].conditions` | JSON: `DressingConditions` ([DressingConditions](types-c-l.md#type-dressing-conditions)) |  |  | **Conditions.** Where it grows, each left out meaning any: {material?: [voxel ids], role?: [terrain \| wall \| floor \| roof \| foundation \| stair \| pillar], slope?: range in degrees (0-90), height?: range in metres, sky?: true (open sky only) \| false (under cover only), wetness?: range 0-7, waterDepth?: range in metres of liquid standing on the surface (0: dry), materialEdge?: range in metres to the nearest surface of another material, construction?: range in metres to the nearest built cell (both distances 0-8: 8 also means none nearer), noise?: range 0-1 over value noise with {scale (metres, 0.01-100000), seed?}}. A range is {min?, max?, fade?}: 1 inside, fading to 0 over fade past an end; a species grows at the product of its conditions as a share of its density. |
+| `dressings[].species[].conditions` | JSON: `DressingConditions` ([DressingConditions](types-a-e.md#type-dressing-conditions)) |  |  | **Conditions.** Where it grows, each left out meaning any: {material?: [voxel ids], role?: [terrain \| wall \| floor \| roof \| foundation \| stair \| pillar], slope?: range in degrees (0-90), height?: range in metres, sky?: true (open sky only) \| false (under cover only), wetness?: range 0-7, waterDepth?: range in metres of liquid standing on the surface (0: dry), materialEdge?: range in metres to the nearest surface of another material, construction?: range in metres to the nearest built cell (both distances 0-8: 8 also means none nearer), noise?: range 0-1 over value noise with {scale (metres, 0.01-100000), seed?}}. A range is {min?, max?, fade?}: 1 inside, fading to 0 over fade past an end; a species grows at the product of its conditions as a share of its density. |
 
 <a id="content-materialProfiles"></a>
 ## materialProfiles — Physical profiles
@@ -358,7 +252,7 @@ HUDs, menus and screens drawn by the game over the view (widget trees bound to s
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `uiDocuments` | list of JSON: `UiDocument` ([UiDocument](types-s-v.md#type-ui-document)) | `[]` |  | **UI documents.** The project's documents (each its own file). |
+| `uiDocuments` | list of JSON: `UiDocument` ([UiDocument](types-t-w.md#type-ui-document)) | `[]` |  | **UI documents.** The project's documents (each its own file). |
 
 <a id="content-modes"></a>
 ## modes — Game modes
@@ -399,3 +293,181 @@ Names an object's behavior can belong to (its Behavior group component); a game 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
 | `behaviorGroups` | list of string, identifier, 1–32 chars, distinct | `[]` |  | **Behavior groups.** The group names. |
+
+<a id="content-shell"></a>
+## shell — Game shell
+
+The menus around the game and its HUD, drawn with the project's UI documents: a title before play, pause, settings, controls (rebinding) and the save and load screens (project saves), the HUD shown while playing, and the game's scenes in order.
+
+- In every project: no
+- Written by: [`setShell`](ops-detail.md#op-setShell)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `screens` | object |  |  | **Screens.** The UI document drawn for each shell screen. Its buttons use the engine actions: resume, continue, back, open a screen, save or load a slot, set a setting, rebind, next scene (deprecated), load, unload or reload a scene. |
+| `screens.title` | uiDocument id |  |  | **Title.** Shown before play (the game waits behind it); absent: the game starts at once. |
+| `screens.pause` | uiDocument id |  |  | **Pause.** Shown while paused (absent: the engine's pause panel, with Resume only). |
+| `screens.settings` | uiDocument id |  |  | **Settings.** Opened by the settings or open action (volumes, quality). |
+| `screens.controls` | uiDocument id |  |  | **Controls.** The rebinding screen (rebind actions; $flow.input lists the actions and their keys). |
+| `screens.save` | uiDocument id |  |  | **Save.** Save slots (project saves; $flow.saves lists them). |
+| `screens.load` | uiDocument id |  |  | **Load.** Load slots (project saves). |
+| `simulate` | object |  |  | **While shown.** What runs under each screen: the engine pause (no steps), or the scripts outside behavior groups (physics and grouped scripts held) — a title or menu its scripts animate. |
+| `simulate.title` | enum: `pause`, `scripts` | `"pause"` |  | **Title.** What runs while the title screen shows. (choices: `pause` = Pause, `scripts` = Scripts run) |
+| `simulate.pause` | enum: `pause`, `scripts` | `"pause"` |  | **Pause.** What runs while the pause screen shows. (choices: `pause` = Pause, `scripts` = Scripts run) |
+| `simulate.settings` | enum: `pause`, `scripts` | `"pause"` |  | **Settings.** What runs while the settings screen shows. (choices: `pause` = Pause, `scripts` = Scripts run) |
+| `simulate.controls` | enum: `pause`, `scripts` | `"pause"` |  | **Controls.** What runs while the controls screen shows. (choices: `pause` = Pause, `scripts` = Scripts run) |
+| `simulate.save` | enum: `pause`, `scripts` | `"pause"` |  | **Save.** What runs while the save screen shows. (choices: `pause` = Pause, `scripts` = Scripts run) |
+| `simulate.load` | enum: `pause`, `scripts` | `"pause"` |  | **Load.** What runs while the load screen shows. (choices: `pause` = Pause, `scripts` = Scripts run) |
+| `hud` | list of uiDocument id, distinct |  |  | **HUD.** UI documents shown while the game plays (hidden behind the menus); bind to $flow.counters, $flow.health, $flow.prompts or script values. As many as the game needs, drawn in list order (later ones on top). |
+| `scenes` | list of objects |  |  | **Scene list.** The game's scenes in order, each with the spawn a kept player arrives at when it loads. Next scene (deprecated) moves along it. |
+| `scenes[].scene` | scene id |  |  | **Scene.** A scene of the project. (required) |
+| `scenes[].spawn` | object id (with `playerSpawn`), any scene |  |  | **Spawn.** The player spawn the character starts at (in that scene; absent: it stays where it is). |
+| `scenes[].fade` | number |  | 0 – 5, step 0.05 | **Fade.** Seconds the view fades out before a move to this scene and back in after it (absent or 0: no fade; the previous scene stays in view until this one is drawn). |
+| `scenes[].fadeColor` | color |  |  | **Fade colour.** The colour the view fades to (absent: black). |
+| `pause` | bool | `true` |  | **Pause allowed.** The pause input opens the pause screen. |
+| `status` | bool | `false` |  | **Status line.** A small debug line: the shell screen, the listed scene and the input prompts. |
+
+<a id="content-eventCues"></a>
+## eventCues — Event sounds
+
+Sounds the game plays when a signal is sent or an event happens (a trigger entered, something collected, damaged, touched…), by name.
+
+- In every project: no
+- Written by: [`setEventCues`](ops-detail.md#op-setEventCues)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `eventCues` | list of objects | `[]` |  | **Event sounds.** One row per signal or event that plays a sound. |
+| `eventCues[].on` | enum: `signal`, `event` | `"signal"` |  | **On.** A signal (by its name) or an event scripts see in ctx.events (by its type: enter, exit, collected, damaged, died, contact…, or an animator clip event's name). (required) |
+| `eventCues[].name` | string, 1–64 chars | `"trigger"` |  | **Name.** The signal's name, or the event's type or name. (required) |
+| `eventCues[].entity` | object id, any scene |  |  | **Object.** Only this object's events (absent: any object's). (applies when `on` is `event`) |
+| `eventCues[].assetId` | asset id (audio) |  |  | **Sound.** The audio asset played. (required) |
+| `eventCues[].volume` | number | `1` | 0 – 1, step 0.05 | **Volume.** How loud (0–1). |
+| `eventCues[].bus` | enum: `sfx`, `music`, `voice`, `ui` | `"sfx"` |  | **Bus.** The mixer bus it plays on. |
+| `eventCues[].maxLateMs` | int | `500` | 0 – 60000, step 1, ms | **Late by at most.** When its file is not loaded yet, it still starts this long after the event; later it is dropped. |
+
+<a id="content-uiThemes"></a>
+## uiThemes — UI themes
+
+Named styles and icons UI documents share.
+
+- In every project: no
+- Written by: [`setUiTheme`](ops-detail.md#op-setUiTheme), [`deleteUiTheme`](ops-detail.md#op-deleteUiTheme)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `uiThemes` | list of JSON: `UiTheme` ([UiTheme](types-t-w.md#type-ui-theme)) | `[]` |  | **UI themes.** The project's themes (each its own file). |
+
+<a id="content-dialogues"></a>
+## dialogues — Dialogues
+
+Conversations: node graphs of lines (speaker, expression, text, voice clip), choices, conditions and effects, signals and jumps.
+
+- In every project: no
+- Written by: [`setDialogue`](ops-detail.md#op-setDialogue), [`deleteDialogue`](ops-detail.md#op-deleteDialogue), [`graphEdit`](ops-detail.md#op-graphEdit)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `dialogues` | list of JSON: `DialogueDocument` ([DialogueDocument](types-a-e.md#type-dialogue-document)) | `[]` |  | **Dialogues.** The project's conversations (each its own file). |
+
+<a id="content-speakers"></a>
+## speakers — Speakers
+
+Who speaks in conversations: name, name-plate colour, portraits per expression, voice profile, text blip.
+
+- In every project: no
+- Written by: [`setSpeaker`](ops-detail.md#op-setSpeaker), [`deleteSpeaker`](ops-detail.md#op-deleteSpeaker)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `speakers` | list of JSON: `DialogueSpeaker` ([DialogueSpeaker](types-a-e.md#type-dialogue-speaker)) | `[]` |  | **Speakers.** The project's speakers. |
+
+<a id="content-dialogueSettings"></a>
+## dialogueSettings — Dialogue settings
+
+Text speed, auto-advance and its delay, the music/SFX duck under a voice, the backlog length, the dialogue UI document and theme.
+
+- In every project: no
+- Written by: [`setDialogueSettings`](ops-detail.md#op-setDialogueSettings)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `value` | JSON: `DialogueSettings` ([DialogueSettings](types-a-e.md#type-dialogue-settings)) |  |  | **Dialogue settings.** { textSpeed? (chars/s, 0 instant), autoAdvance?, autoDelay? (s), duck? (0–1), backlog? (1–100), document? (uiDocumentId), theme? (uiThemeId), voiceMaxLateMs? (ms a voice whose file is not loaded may still start late; 1000) }. (written by a tool) |
+
+<a id="content-timelines"></a>
+## timelines — Timelines
+
+Sequences of camera cuts, moves, animation, sound, dialogue, effects, signals and fades on a time ruler, played by scripts or signals.
+
+- In every project: no
+- Written by: [`setTimeline`](ops-detail.md#op-setTimeline), [`deleteTimeline`](ops-detail.md#op-deleteTimeline)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `timelines` | list of JSON: `TimelineAsset` ([TimelineAsset](types-t-w.md#type-timeline-asset)) | `[]` |  | **Timelines.** The project's timelines (each its own file). |
+
+<a id="content-graphs"></a>
+## graphs — Graphs
+
+Standalone node graphs, edited in the graph editor.
+
+- In every project: no
+- Written by: [`setGraph`](ops-detail.md#op-setGraph), [`deleteGraph`](ops-detail.md#op-deleteGraph), [`graphEdit`](ops-detail.md#op-graphEdit)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `graphs` | list of JSON: `GraphDocument` ([GraphDocument](types-e-m.md#type-graph-document)) | `[]` |  | **Graphs.** The project's graphs (each its own file). |
+
+<a id="content-tags"></a>
+## tags — Tags
+
+Named tag bits objects carry.
+
+- In every project: no
+- Written by: [`setTags`](ops-detail.md#op-setTags)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `tags` | list of objects, ≤ 32 items | `[]` |  | **Tags.** Up to 32 tags. |
+| `tags[].bit` | int |  | 0 – 31, step 1 | **Bit.** The bit (0–31). (required) |
+| `tags[].name` | string, identifier, 1–32 chars |  |  | **Name.** A letter, then letters, digits, _ or - (unique ignoring case). (required; format identifier) |
+
+<a id="content-loadable"></a>
+## loadable — Loadable resources
+
+The resources (prefabs, materials, dialogue, …) a script may load by address or label; Play and export ship them even when no scene uses them.
+
+- In every project: no
+- Written by: [`setLabels`](ops-detail.md#op-setLabels), [`setAddress`](ops-detail.md#op-setAddress)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `loadable` | list of objects | `[]` |  | **Loadable resources.** One entry per resource with an address or labels. |
+| `loadable[].kind` | enum: `prefab`, `behavior`, `material`, `animator`, `graph`, `effect`, `library`, `ui`, `uitheme`, `dialogue`, `timeline`, `envpreset` | `"prefab"` |  | **Kind.** The resource kind. (required) |
+| `loadable[].id` | string, id, 1–64 chars |  |  | **Id.** The resource id. (required; format id) |
+| `loadable[].address` | string, 1–128 chars |  |  | **Address.** The one name a script loads it by (unique in the project). |
+| `loadable[].labels` | list of string, 1–64 chars, ≥ 1 items, distinct |  |  | **Labels.** Names a script loads it by, with everything else carrying them (ascending). |
+
+<a id="content-collisionLayers"></a>
+## collisionLayers — Collision layers
+
+Named collision layers colliders are in and script queries filter by (3D; "default" is implicit).
+
+- In every project: no
+- Written by: [`setCollisionLayers`](ops-detail.md#op-setCollisionLayers)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `collisionLayers` | list of string, identifier, 1–32 chars, ≤ 15 items, distinct | `[]` |  | **Collision layers.** Up to 15 names ("default" is implicit). |
+
+<a id="content-lightLayers"></a>
+## lightLayers — Light layers
+
+Names of the light layers by number (editor labels: objects, lights and scripts use the layer masks).
+
+- In every project: no
+- Written by: [`setLightLayers`](ops-detail.md#op-setLightLayers)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `lightLayers` | list of string, ≤ 32 chars, ≤ 8 items | `[]` |  | **Light layers.** Up to 8 names, the first naming layer 1 ("" leaves one unnamed). |

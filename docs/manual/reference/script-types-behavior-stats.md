@@ -1,343 +1,8 @@
-# Script API types (from `BehaviorSockets`)
+# Script API types (from `BehaviorStats`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
-
-<a id="script-type-behavior-sockets"></a>
-## `BehaviorSockets`
-
-```ts
-/**
- * `ctx.sockets` — objects riding on named nodes (bones or any
- * node) of other objects' models. The simulation places an attached object
- * at the end of every step, after the animators, so it follows the target's
- * animation in Play, the worker and the export alike.
- */
-export interface BehaviorSockets {
-  /**
-   * Attach an object to a node of the target's model, with an optional offset in the node's space (position [x, y, z], rotation quaternion [x, y, z, w], scale [x, y, z]). Without a target the object's own Socket component is used. False (and a warning in the play log) when refused: an unknown object, target or node, a loop, or a physics body.
-   * @graphNode Attach to socket
-   * @graphLabel entityId object
-   * @graphLabel targetId target
-   * @graphLabel node node
-   */
-  attach(entityId: string, targetId?: string, node?: string, position?: readonly number[], rotation?: readonly number[], scale?: readonly number[]): boolean;
-  /**
-   * Detach an object from its socket: it stays where the node left it (keepWorld, the default) or snaps back to its transform from before the attach. False when it was not attached.
-   * @graphNode Detach from socket
-   * @graphLabel entityId object
-   * @graphDefault keepWorld true
-   */
-  detach(entityId: string, keepWorld?: boolean): boolean;
-  /**
-   * The socket an object rides on (the target object and the node's name), or null.
-   * @graphPure
-   * @graphNode Socket of
-   * @graphLabel entityId object
-   */
-  attachedTo(entityId: string): { readonly target: string; readonly nodeName: string } | null;
-  /**
-   * A node's world position and rotation now (the target's model posed by its animator), or null when the target, its model or the node is missing — e.g. where a muzzle or a hand is.
-   * @graphPure
-   * @graphNode Node pose
-   * @graphLabel targetId target
-   * @graphLabel node node
-   */
-  nodePose(targetId: string, node: string): { readonly position: readonly [number, number, number]; readonly rotation: readonly [number, number, number, number] } | null;
-}
-```
-
-<a id="script-type-behavior-materials"></a>
-## `BehaviorMaterials`
-
-```ts
-/**
- * `ctx.materials` — graph-material parameters per object while the game runs.
- * `param` is a parameter key of the object's graph materials (public ones
- * only); `materialId` limits a call to one of its materials. Writes are
- * refused (`false`) for an object that wears no graph material with that
- * parameter, a value that does not fit the parameter (type, range, a texture
- * outside the game), or at the engine limit of 4,096 writes per step.
- */
-export interface BehaviorMaterials {
-  /**
-   * Set a parameter on one object: a number (float), 2–4 numbers (vec2–4), "#rrggbb" (colour) or a texture asset id of the game ("" for none). Other objects wearing the material keep their values. False when refused.
-   * @graphNode Set material parameter
-   * @graphLabel param parameter
-   * @graphLabel materialId material
-   */
-  set(entityId: string, param: string, value: unknown, materialId?: string): boolean;
-  /**
-   * A parameter's value on an object now: what a script set, else the object's authored override, else the material's default (null: no such parameter, or a data parameter).
-   * @graphPure
-   * @graphNode Material parameter
-   * @graphLabel param parameter
-   * @graphLabel materialId material
-   */
-  get(entityId: string, param: string, materialId?: string): unknown;
-  /**
-   * Put a parameter (or, without one, every parameter scripts set) of an object back to its authored value; a data parameter back to its starting cells.
-   * @graphNode Reset material parameter
-   * @graphLabel param parameter
-   * @graphLabel materialId material
-   */
-  reset(entityId: string, param?: string, materialId?: string): boolean;
-  /**
-   * Write a rectangle of cells of a data parameter: x, y, width, height in cells (cell [0, 0] sits at UV (0, 0)); bytes = RGBA 0–255 per cell, row by row from y (width × height × 4 numbers). False when refused (outside the grid, wrong length).
-   * @graphNode Write material data
-   * @graphLabel param parameter
-   * @graphLabel materialId material
-   * @graphDefault w 1
-   * @graphDefault h 1
-   * @graphType bytes list
-   */
-  setData(entityId: string, param: string, x: number, y: number, w: number, h: number, bytes: readonly number[], materialId?: string): boolean;
-  /**
-   * One cell of a data parameter on an object as [r, g, b, a] (0–255), or null (no such parameter or cell).
-   * @graphPure
-   * @graphNode Material data cell
-   * @graphLabel param parameter
-   * @graphLabel materialId material
-   */
-  getData(entityId: string, param: string, x: number, y: number, materialId?: string): number[] | null;
-}
-```
-
-<a id="script-type-behavior-saves"></a>
-## `BehaviorSaves`
-
-```ts
-/**
- * `ctx.saves` — the project's save document and its slots, and the project
- * settings document. Requires a save schema in the project (Project → Saves);
- * without one every call answers false / empty.
- */
-export interface BehaviorSaves {
-  /**
-   * The save document's schema version (0: the project declares no save schema).
-   * @graphPure
-   * @graphNode Save version
-   */
-  readonly version: number;
-  /**
-   * How many slots the game offers.
-   * @graphPure
-   * @graphNode Save slot count
-   */
-  readonly slotCount: number;
-  /**
-   * Replace the project's save document (any JSON value); false when it is not JSON or larger than 1 MiB.
-   * @graphNode Write save document
-   */
-  write(doc: unknown): boolean;
-  /**
-   * The project's save document (a copy; null before one is written or loaded).
-   * @graphPure
-   * @graphNode Save document
-   */
-  read(): unknown;
-  /**
-   * Save to a slot at the end of this step (the document and the engine sections of the schema);
-   * the outcome arrives in `results()`. `meta.meta`: the game's own fields for the slot card (names → texts; the record at most 4 KiB as JSON).
-   * False for a slot the game does not have or a meta that does not fit.
-   * @graphNode Save to slot
-   */
-  save(slot: number, meta?: SaveMeta): boolean;
-  /**
-   * Load a slot: when storage answers, the document is migrated and restored at the end of that step
-   * (the outcome in `results()`).
-   * @graphNode Load slot
-   */
-  load(slot: number): boolean;
-  /**
-   * Delete a slot (the outcome in `results()`).
-   * @graphNode Delete slot
-   */
-  delete(slot: number): boolean;
-  /**
-   * The used slots with what they show (title, chapter, location, play time, when, picture, the game's own `meta` fields).
-   * @graphPure
-   * @graphNode Save slots
-   */
-  slots(): readonly SaveSlotInfo[];
-  /**
-   * Whether the slot list has arrived from storage (it is empty before).
-   * @graphPure
-   * @graphNode Save slots ready
-   */
-  ready(): boolean;
-  /**
-   * The outcomes that arrived this step (saves, loads and deletes).
-   * @graphPure
-   * @graphNode Save results
-   */
-  results(): readonly SaveResult[];
-  /**
-   * The player's storage: whether the browser keeps the game's saves under disk pressure (`persisted`, asked for
-   * at the first save) and the site's `usage` and `quota` in bytes; null where the browser does not say.
-   * @graphPure
-   * @graphNode Save storage
-   */
-  storage(): SaveStorageInfo;
-  /**
-   * Play time in seconds (restored with a loaded save).
-   * @graphPure
-   * @graphNode Play time
-   */
-  playSeconds(): number;
-  /**
-   * Register the migration a save schema names: `migrate(doc, fromVersion)` returns the document one
-   * version later. Call it every step (or once at the start); the last registration counts.
-   * @graphNode skip a migration is a function (code)
-   */
-  migration(name: string, migrate: (doc: unknown, fromVersion: number) => unknown): boolean;
-  /**
-   * A value of the project settings document (its default until the player changes it).
-   * @graphPure
-   * @graphNode Setting
-   */
-  setting(key: string): boolean | number | string | null;
-  /**
-   * The whole project settings document (a copy).
-   * @graphPure
-   * @graphNode Settings document
-   */
-  settings(): Record<string, boolean | number | string>;
-  /**
-   * Change a value of the project settings document (kept in the player's browser; an engine setting
-   * it drives — volume, quality — applies at once). False when the key is unknown or the value does not fit.
-   * @graphNode Set setting
-   */
-  setSetting(key: string, value: boolean | number | string): boolean;
-}
-```
-
-<a id="script-type-behavior-assets"></a>
-## `BehaviorAssets`
-
-```ts
-/**
- * `ctx.assets` — load assets by id, address or label and let them go.
- * A load answers at once with a handle; the assets arrive while the game
- * plays (the simulation never waits) and the handle's state says when they
- * are ready. Release every handle you load: what it holds stays in memory
- * until then.
- */
-export interface BehaviorAssets {
-  /**
-   * Start loading the asset or resource with this id or address, or every one with this label.
-   * Returns the handle (0 when the key is not an id, an address or a label). The state is 'loading'
-   * until the assets are ready, a later step.
-   * @graphNode Load assets
-   * @graphLabel key id, address or label
-   */
-  load(key: string): number;
-  /**
-   * Let go of what a handle loaded (a handle still loading is let go once it arrives). False for an unknown or released handle.
-   * @graphNode Release assets
-   */
-  release(handle: number): boolean;
-  /**
-   * A handle's state: 'loading', 'ready', 'failed', or null for an unknown or released handle.
-   * @graphPure
-   * @graphNode Assets state
-   */
-  state(handle: number): AssetHandleState | null;
-  /**
-   * True once a handle's assets are loaded.
-   * @graphPure
-   * @graphNode Assets ready
-   */
-  ready(handle: number): boolean;
-  /**
-   * The ids a ready handle loaded (the assets and resources its key named, in id order); empty otherwise.
-   * @graphNode skip a list of ids; read a known id with Assets ready
-   */
-  ids(handle: number): readonly string[];
-  /**
-   * Why a failed handle failed ('' otherwise).
-   * @graphPure
-   * @graphNode Assets error
-   */
-  error(handle: number): string;
-}
-```
-
-<a id="script-type-behavior-ui"></a>
-## `BehaviorUi`
-
-```ts
-export interface BehaviorUi {
-  /**
-   * Publish a value at a view-model path ("hud.hp", "party.0.name"): a number, text (≤ 1024), true/false, null, a list (≤ 256) or an object (≤ 64 keys). `false` for a bad path or value, or past the view model's 64 KiB.
-   * @graphNode Set UI value
-   */
-  set(path: string, value: unknown): boolean;
-  /**
-   * The published value at a path (null when there is none).
-   * @graphPure
-   * @graphNode UI value
-   */
-  get(path: string): unknown;
-  /**
-   * Remove a path from the view model (`false` when it was not there).
-   * @graphNode Clear UI value
-   */
-  clear(path: string): boolean;
-  /**
-   * Show a UI document (on top of its layer; `layer` and `modal` override the document's). `false` when there is no such document.
-   * @graphNode Show UI
-   * @graphLabel docId document
-   */
-  show(docId: string, options?: { layer?: number; modal?: boolean }): boolean;
-  /**
-   * Hide a shown UI document (`false` when it was not shown).
-   * @graphNode Hide UI
-   * @graphLabel docId document
-   */
-  hide(docId: string): boolean;
-  /**
-   * The document is shown.
-   * @graphPure
-   * @graphNode UI shown
-   * @graphLabel docId document
-   */
-  isShown(docId: string): boolean;
-  /**
-   * Play a tween of a document (on a widget, or the whole document). Presentation only.
-   * @graphNode Play UI tween
-   * @graphLabel docId document
-   */
-  play(docId: string, tween: string, widgetId?: string): boolean;
-  /**
-   * Move the keyboard/gamepad focus to a widget of a shown document; `index` names the list item the widget is in (absent: the first such widget). `false` for an unknown document, a bad widget id or index.
-   * @graphNode Focus UI widget
-   * @graphLabel docId document
-   * @graphLabel widgetId widget
-   * @graphLabel index list item
-   */
-  focus(docId: string, widgetId: string, index?: number): boolean;
-  /**
-   * The view the UI is drawn over: its size in CSS px, its aspect (width / height) and the device pixels per CSS px. Read from the page each frame (not simulation state: a replay in another window reads that window's); 1280 × 720 at 1 until the page reported it.
-   * @graphPure
-   * @graphNode UI view
-   */
-  view(): BehaviorUiView;
-  /**
-   * The UI events of this step (clicks, submits, focus changes, shows and hides), in order.
-   * @graphPure
-   * @graphNode UI events
-   */
-  events(): readonly BehaviorUiEvent[];
-  /**
-   * The first UI event of this step with this name (a button's or an input's event), or null.
-   * @graphPure
-   * @graphNode UI event
-   */
-  event(name: string): BehaviorUiEvent | null;
-}
-```
 
 <a id="script-type-behavior-stats"></a>
 ## `BehaviorStats`
@@ -1215,12 +880,7 @@ export interface PhysicsHit {
   normal: [number, number, number];
   /** Metres from the ray's origin. */
   distance: number;
-  /**
-   * A block layer's cell when the ray hit one (then `entityId` is the layer):
-   * [x, y, z] in `ctx.grid` coordinates — the cell just inside the surface.
-   */
-  cell?: [number, number, number];
-  /** A scatter copy's address when the ray hit one (then `entityId` is the terrain or layer it stands on; `ctx.scatter` takes it). */
+  /** A scatter copy's address when the ray hit one (then `entityId` is the terrain it stands on; `ctx.scatter` takes it). */
   scatter?: string;
 }
 ```
@@ -1326,4 +986,406 @@ export interface SceneActivateOptions {
   blend?: number;
   easing?: 'linear' | 'easeIn' | 'easeOut' | 'easeInOut';
 }
+```
+
+<a id="script-type-behavior-pointer"></a>
+## `BehaviorPointer`
+
+```ts
+/** The pointer as a script reads it (`ctx.input.pointer()`). */
+export interface BehaviorPointer {
+  /** 0 (left) – 1 (right) of the view; the centre while the cursor is locked. */
+  readonly x: number;
+  /** 0 (top) – 1 (bottom) of the view. */
+  readonly y: number;
+  /** Movement since the last step as fractions of the view's width / height (y down). */
+  readonly dx: number;
+  readonly dy: number;
+  /** Wheel notches since the last step (positive towards the user). */
+  readonly wheel: number;
+  /** Over the game view. */
+  readonly over: boolean;
+  /** It came over the view / left it this step. */
+  readonly entered: boolean;
+  readonly left: boolean;
+  /** The cursor is locked (hidden, held in the view). */
+  readonly locked: boolean;
+  /**
+   * Over a UI element that takes the pointer (a project UI
+   * button, input or modal backdrop, the engine pause panel) — a click there
+   * went to the UI, so a game ignores world clicks while it is true.
+   */
+  readonly overUi: boolean;
+}
+```
+
+<a id="script-type-input-device-status"></a>
+## `InputDeviceStatus`
+
+```ts
+/** The device the player used last (a key, the mouse, or a gamepad button or stick). */
+export interface InputDeviceStatus {
+  readonly kind: InputDeviceKind;
+  /** The gamepad's id as the browser reports it (clipped to 64 characters); absent for the keyboard and mouse. */
+  readonly id?: string;
+  /** The gamepad family (absent for the keyboard and mouse). */
+  readonly family?: GamepadFamily;
+}
+```
+
+<a id="script-type-input-action-status"></a>
+## `InputActionStatus`
+
+```ts
+/** One project action with the player's current bindings. */
+export interface InputActionStatus {
+  readonly name: string;
+  readonly type: 'button' | 'axis1d' | 'axis2d';
+  /** gameplay, ui or one of the project's own input maps. */
+  readonly map: string;
+  readonly bindings: readonly InputBindingStatus[];
+  /** The player changed this action's bindings (they differ from the project's). */
+  readonly changed?: boolean;
+}
+```
+
+<a id="script-type-input-device-kind"></a>
+## `InputDeviceKind`
+
+```ts
+/** The device the player used last: keyboard and mouse are one device. */
+export type InputDeviceKind = 'keyboardMouse' | 'gamepad';
+```
+
+<a id="script-type-input-glyph"></a>
+## `InputGlyph`
+
+```ts
+/**
+ * What to show for a binding: a label a player reads ("Space", "A", "Cross",
+ * "Left button"), an icon id of the engine's generic glyph set (`key`,
+ * `pad-south`, `mouse-left`, …) and the project's own image when it has one.
+ * A composite binding (two or four keys) also lists its parts.
+ */
+export interface InputGlyph {
+  readonly label: string;
+  readonly icon: string;
+  readonly image?: string;
+  readonly parts?: readonly InputGlyphPart[];
+}
+```
+
+<a id="script-type-input-rebind-event"></a>
+## `InputRebindEvent`
+
+```ts
+/**
+ * What became of a binding request: a rebind `started` (listening),
+ * `rebound`, `cancelled` (the cancel key), `timeout`, `refused` (it does not
+ * fit the action, or it conflicts under the refuse policy — `conflicts` says
+ * with what), `reset`, or the player `profile` changed.
+ */
+export interface InputRebindEvent {
+  readonly type: 'started' | 'rebound' | 'cancelled' | 'timeout' | 'refused' | 'reset' | 'profile';
+  readonly action?: string;
+  readonly index?: number;
+  readonly part?: InputBindingPart;
+  /** The new binding's label (rebound). */
+  readonly label?: string;
+  readonly reason?: string;
+  readonly conflicts?: readonly InputBindingConflict[];
+  /** The bindings of these actions moved to make room (swap policy). */
+  readonly swapped?: readonly string[];
+  readonly profile?: string;
+}
+```
+
+<a id="script-type-input-rebind-target"></a>
+## `InputRebindTarget`
+
+```ts
+/** A rebind's target: an action, which of its bindings and (composites) which part. */
+export interface InputRebindTarget {
+  readonly action: string;
+  readonly index: number;
+  readonly part?: InputBindingPart;
+}
+```
+
+<a id="script-type-input-rebind-options"></a>
+## `InputRebindOptions`
+
+```ts
+/** Options of a listen-for-input rebind (`ctx.input.rebind`). */
+export interface InputRebindOptions {
+  /** Which of the action's bindings (its index in `bindings()`); absent: the first one of the device. */
+  readonly index?: number;
+  /** A composite binding's part (negative/positive, up/down/left/right). */
+  readonly part?: InputBindingPart;
+  /** The device to listen to (absent: the device used last). Keyboard and mouse listen together. */
+  readonly device?: InputDeviceKind;
+  /** When the input is already used in the same map: swap (default), refuse or allow. */
+  readonly policy?: RebindConflictPolicy;
+  /** The key that cancels listening (a KeyboardEvent.code; default Escape). */
+  readonly cancelKey?: string;
+  /** Seconds to listen before giving up (default 10; 1–60). */
+  readonly timeout?: number;
+}
+```
+
+<a id="script-type-health-event-record"></a>
+## `HealthEventRecord`
+
+```ts
+/** A change of an object's health (seen in the step after it happened). */
+export interface HealthEventRecord {
+  readonly type: 'damaged' | 'healed' | 'died';
+  /** The object whose health changed. */
+  readonly entity: string;
+  /** damaged/healed: how much it changed (died: 0). */
+  readonly amount: number;
+  /** Its health after the change. */
+  readonly current: number;
+  /** What caused it (an object id, or any text a script passed; '' when none). */
+  readonly source: string;
+  readonly stepIndex: number;
+}
+```
+
+<a id="script-type-patrol-event-record"></a>
+## `PatrolEventRecord`
+
+```ts
+/** A patroller turned around (at a wall, a ledge, the end of its waypoints, or by a script). */
+export interface PatrolEventRecord {
+  readonly type: 'turned';
+  readonly entity: string;
+  readonly reason: 'wall' | 'ledge' | 'end' | 'script';
+  /** The direction it walks in now (a unit vector). */
+  readonly direction: readonly [number, number, number];
+  readonly stepIndex: number;
+}
+```
+
+<a id="script-type-collect-event-record"></a>
+## `CollectEventRecord`
+
+```ts
+/** A collectible was collected (by the character) or came back. */
+export interface CollectEventRecord {
+  readonly type: 'collected' | 'restored';
+  readonly entity: string;
+  readonly counter: string;
+  /** collected: what it added (restored: 0). */
+  readonly amount: number;
+  /** collected: the object that collected it ('' on restored). */
+  readonly by: string;
+  readonly stepIndex: number;
+}
+```
+
+<a id="script-type-behavior-random-stream"></a>
+## `BehaviorRandomStream`
+
+```ts
+/**
+ * One seeded random number stream (`ctx.random`, `ctx.random.stream(name)`).
+ * Replay-safe: the numbers come from the project's `random_seed` setting mixed with the
+ * script id, the object's id and the stream name, and advance only when drawn — a replay,
+ * the simulation worker and the page all draw the same numbers. Each new run starts over.
+ */
+export interface BehaviorRandomStream {
+  /**
+   * A number in [0, 1) (a multiple of 2^-32).
+   * @graphNode Seeded random
+   */
+  next(): number;
+  /**
+   * A number in [min, max).
+   * @graphNode Seeded random range
+   * @graphDefault max 1
+   */
+  range(min: number, max: number): number;
+  /**
+   * A whole number from `min` to `max`, both included (the bounds are rounded inward).
+   * @graphNode Seeded random integer
+   * @graphDefault max 6
+   */
+  int(min: number, max: number): number;
+  /**
+   * True with probability `p` (0: never, 1: always).
+   * @graphNode Seeded chance
+   * @graphDefault p 0.5
+   */
+  chance(p: number): boolean;
+  /**
+   * One item of `list` chosen evenly, or `undefined` when it is empty.
+   * @graphNode skip a list's random item is Seeded random integer with the list's Get item
+   */
+  pick<T>(list: readonly T[]): T | undefined;
+}
+```
+
+<a id="script-type-character-walk-options"></a>
+## `CharacterWalkOptions`
+
+```ts
+/** `ctx.character.walkTo`'s options. */
+export interface CharacterWalkOptions {
+  /** At the run speed. */
+  run?: boolean;
+  /** How near the mark counts as arrived (m, 0.01–100; absent: 0.1). */
+  arrive?: number;
+  /** Degrees about +Y to face once arrived (absent: as it walked in). */
+  facing?: number;
+  /** The player controller's object (absent: the first). */
+  entityId?: string;
+}
+```
+
+<a id="script-type-behavior-look-value"></a>
+## `BehaviorLookValue`
+
+```ts
+/**
+ * A look override (`ctx.look.set`): an emissive glow and a tint
+ * multiplied into the object's own colour, on every mesh under the object.
+ */
+export interface BehaviorLookValue {
+  /** The glow colour ('#rrggbb'). */
+  emissive?: string;
+  /** How strongly it glows (0–4; absent with a glow colour: 1). */
+  emissiveIntensity?: number;
+  /** A colour ('#rrggbb') multiplied into the object's own colour. */
+  tint?: string;
+}
+```
+
+<a id="script-type-audio-play-options"></a>
+## `AudioPlayOptions`
+
+```ts
+/** Options of `ctx.audio.play`. */
+export interface AudioPlayOptions {
+  /** 0–1 (1). */
+  volume?: number;
+  /** Loop until stopped (false). */
+  loop?: boolean;
+  /** Playback rate, 0.25–4 (1: as recorded; 2: an octave up and twice as fast). */
+  pitch?: number;
+  /** The bus (sfx). */
+  bus?: 'sfx' | 'music' | 'voice' | 'ui';
+  /** Seconds to fade in from silence (0). */
+  fadeIn?: number;
+  /** Positional: follow this entity (`position` is then an offset from it). */
+  entityId?: string;
+  /** Positional: world position in metres (or the offset from `entityId`). */
+  position?: readonly number[];
+  /** Positional: linear, inverse or exponential (linear). */
+  distanceModel?: 'linear' | 'inverse' | 'exponential';
+  /** Positional: full volume within this distance, m (2). */
+  refDistance?: number;
+  /** Positional: silent (linear) or no more fading (others) beyond this distance, m (30). */
+  maxDistance?: number;
+  /** Positional: how fast it fades (1). */
+  rolloff?: number;
+  /**
+   * How late it may still start, in ms (500): a sound whose file is not
+   * ready when it is played starts when it is, unless that is later than
+   * this; then it is dropped (the audio observation says which happened).
+   * 0: now or never. The simulation's timing never waits for it.
+   */
+  maxLateMs?: number;
+  /**
+   * What the sound belongs to (`object`): it stops when the script's object
+   * leaves the game (its scene unloads or reloads, a spawned copy is
+   * destroyed); `scene`: when the object's scene unloads or reloads (a
+   * spawned copy's: with the copy); `none`: it plays until stopped.
+   */
+  owner?: 'object' | 'scene' | 'none';
+  /** Seconds it fades out over when its owner stops it (0). */
+  fadeOut?: number;
+}
+```
+
+<a id="script-type-audio-finished-event"></a>
+## `AudioFinishedEvent`
+
+```ts
+/** A script sound's end (`ctx.audio.events()`), seen in the step after it happened. */
+export interface AudioFinishedEvent {
+  readonly kind: 'finished';
+  readonly handle: number;
+  readonly assetId: string;
+  /** `ended`: it played to its end; `stopped`: a script stopped it (after its fade). */
+  readonly reason: 'ended' | 'stopped';
+}
+```
+
+<a id="script-type-audio-music-options"></a>
+## `AudioMusicOptions`
+
+```ts
+/** Options of `ctx.audio.music`. */
+export interface AudioMusicOptions {
+  /** What the track belongs to (`object`; see `AudioPlayOptions.owner`): when it goes, the music is released over the track's fade. */
+  owner?: 'object' | 'scene' | 'none';
+}
+```
+
+<a id="script-type-audio-stinger-options"></a>
+## `AudioStingerOptions`
+
+```ts
+/** Options of `ctx.audio.stinger`. */
+export interface AudioStingerOptions {
+  /** 0–1 (1). */
+  volume?: number;
+  /** The music's level under it, 0–1 (0.3). */
+  duck?: number;
+  /** Seconds to duck and to come back (0.25). */
+  fade?: number;
+  /** How late it may still start, in ms (500; see `AudioPlayOptions.maxLateMs`). */
+  maxLateMs?: number;
+  /** What it belongs to (`object`; see `AudioPlayOptions.owner`). */
+  owner?: 'object' | 'scene' | 'none';
+  /** Seconds it fades out over when its owner stops it (0). */
+  fadeOut?: number;
+}
+```
+
+<a id="script-type-audio-music-state"></a>
+## `AudioMusicState`
+
+```ts
+/** A script's view of the music (`ctx.audio.musicState()`). */
+export interface AudioMusicState {
+  /** Who picks the track: the scripts (after `music`), or the host (`flow`: the engine has no level flow, so nothing plays then). */
+  readonly owner: 'script' | 'flow';
+  /** The scripts' track (null: silence, or the host owns it). */
+  readonly track: string | null;
+  /** The music duck now (1 = not ducked). */
+  readonly duck: number;
+}
+```
+
+<a id="script-type-debug-command-options"></a>
+## `DebugCommandOptions`
+
+```ts
+/** How a script declares a debug command (`ctx.debug.command(name, options)`). */
+export interface DebugCommandOptions {
+  /** One line the console and tools show (at most 120 characters). */
+  readonly description?: string;
+  /** The arguments in order (at most 8; the console also takes them by position). */
+  readonly args?: readonly DebugCommandArgSpec[];
+}
+```
+
+<a id="script-type-debug-command-args"></a>
+## `DebugCommandArgs`
+
+```ts
+/** The arguments of one debug command call. */
+export type DebugCommandArgs = Readonly<Record<string, DebugCommandArg>>;
 ```

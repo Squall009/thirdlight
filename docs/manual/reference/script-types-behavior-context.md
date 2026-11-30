@@ -87,19 +87,14 @@ export interface BehaviorContext {
   /** Project debug commands (run by tools and the in-game console, recorded with the input). */
   readonly debug?: BehaviorDebug;
   /**
-   * The block layers of the loaded scenes — read and write cells and their
-   * metadata, pick a cell with a ray, neighbours, named regions, change events, a diff for saves.
-   */
-  readonly grid?: BehaviorGrid;
-  /**
-   * The trees, rocks and other copies the terrains' and block layers' scatter
+   * The trees, rocks and other copies the terrains' scatter
    * rules placed — find them by place, read them by address, hide, show or
    * remove one (a ray that hits one names it: `PhysicsHit.scatter`).
    */
   readonly scatter?: BehaviorScatter;
   /** The splines of the loaded scenes — a place and cross-section along one, its length, the nearest place on it. */
   readonly splines?: BehaviorSplines;
-  /** The ground at a point from whichever block layer or terrain is there — height, normal, slope, material layer weights (footsteps, effects, placing things). */
+  /** The ground at a point from the terrain there — height, normal, slope, material layer weights (footsteps, effects, placing things). */
   readonly surface?: BehaviorSurface;
   /**
    * The voxel worlds of the loaded scenes — read a voxel at a world position (null where the world is not loaded), set, dig and paint
@@ -1054,5 +1049,24 @@ export interface BehaviorTimers {
    * @graphLabel name timer
    */
   cancel(name: string): boolean;
+}
+```
+
+<a id="script-type-behavior-random"></a>
+## `BehaviorRandom`
+
+```ts
+/**
+ * `ctx.random` — the instance's main seeded stream, plus named sub-streams.
+ */
+export interface BehaviorRandom extends BehaviorRandomStream {
+  /**
+   * An independent named stream of this object (the same name gives the same stream):
+   * draws from one never shift the numbers of another, so adding a draw for loot does
+   * not change the numbers used for movement. Names: 1–64 characters of letters, digits,
+   * `_ . : -`; at most 64 streams per object.
+   * @graphLabel name stream
+   */
+  stream(name: string): BehaviorRandomStream;
 }
 ```

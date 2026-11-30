@@ -1,4 +1,4 @@
-# Types (AcknowledgeBehaviorTrustArgs to ConvertedFrom)
+# Types (AcknowledgeBehaviorTrustArgs to EditMode)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -867,336 +867,6 @@ interface AudioRecipe {
 }
 ```
 
-<a id="type-block-connect-pieces"></a>
-### BLOCK_CONNECT_PIECES
-
-Declared in `packages/project-model/src/block-connect.ts`.
-
-```ts
-/** The pieces a connected type can name. */
-const BLOCK_CONNECT_PIECES: readonly ["single", "end", "straight", "corner", "t", "cross", "base", "cap"];
-```
-
-<a id="type-block-cell"></a>
-### BlockCell
-
-Declared in `packages/project-model/src/block-layers.ts`.
-
-```ts
-/** One cell's value. At least one of `block` / `meta`. */
-interface BlockCell {
-  /** The block type (`content.blockTypes[].blockId`); absent = a metadata-only cell. */
-  block?: string;
-  /** Degrees about +Y (counter-clockwise seen from above): 90, 180 or 270; absent = 0. */
-  rot?: 90 | 180 | 270;
-  /** The variant index; absent = picked from the weights by the cell coordinates. */
-  variant?: number;
-  /**
-   * The heights of the block's top corners — −x−z, +x−z, +x+z, −x+z in the
-   * layer's axes, whatever the rotation — in cell heights above the cell's
-   * bottom, 0–4 in steps of 1/64 (absent: a flat full top, all 1). A
-   * single-cell `full` block only: sloped terrain. Above 1, so a slope that
-   * crosses row boundaries inside one column stays one smooth surface (the
-   * cell reaches into the cells above it, which then stay empty). The top is
-   * two triangles split along one diagonal (`splitsMainDiagonal`); the sides
-   * follow the corners.
-   */
-  corners?: [number, number, number, number];
-  /** Metadata overrides (field key → value); the block's defaults and the schema's fill the rest. */
-  meta?: Record<string, CellMetaValue>;
-}
-```
-
-<a id="type-block-connect"></a>
-### BlockConnect
-
-Declared in `packages/project-model/src/block-connect.ts`.
-
-```ts
-/** A block type's connection rules. */
-interface BlockConnect {
-  /** Other block types of the same placement that count as connected (the type itself always does). */
-  with?: string[];
-  /** The look per piece; a piece not named keeps the ordinary look. */
-  pieces: Partial<Record<BlockConnectPiece, BlockConnectLook>>;
-}
-```
-
-<a id="type-block-connect-look"></a>
-### BlockConnectLook
-
-Declared in `packages/project-model/src/block-connect.ts`.
-
-```ts
-/** One piece's look: a variant of the type, turned a further `rot` degrees (an edge piece: 0 or 180). */
-interface BlockConnectLook {
-  variant: number;
-  rot?: number;
-}
-```
-
-<a id="type-block-connect-piece"></a>
-### BlockConnectPiece
-
-Declared in `packages/project-model/src/block-connect.ts`.
-
-```ts
-type BlockConnectPiece = (typeof BLOCK_CONNECT_PIECES)[number];
-```
-
-<a id="type-block-edge"></a>
-### BlockEdge
-
-Declared in `packages/project-model/src/block-edges.ts`.
-
-```ts
-/** One edge piece. */
-interface BlockEdge {
-  /** The edge block type (`placement: 'edge'`). */
-  block: string;
-  /** 180: it faces the other way (−x or −z); absent: +x for an x-line edge, +z for a z-line one. */
-  rot?: 180;
-  /** The look (variant index); absent: picked from the weights by the edge's place. */
-  variant?: number;
-  /** Open (a door): it lets passage through and has no collider. Absent: closed; stored only when true. */
-  open?: boolean;
-}
-```
-
-<a id="type-block-edit"></a>
-### BlockEdit
-
-Declared in `packages/project-model/src/block-grid.ts`.
-
-```ts
-/** One bulk edit of `editBlocks` (boxes are `[x0, y0, z0, x1, y1, z1]`, max exclusive). */
-type BlockEdit =
-  /** Set every cell of a box (`cell: null` erases); `keep`: only empty cells; `replace`: only occupied cells. */
-  | { kind: 'fill'; box: number[]; cell: BlockCell | null; mode?: 'set' | 'keep' | 'replace' }
-  /** Set listed cells (`at` = x, y, z, x, y, z, …). */
-  | { kind: 'cells'; at: number[]; cell: BlockCell | null }
-  /**
-   * Set cells from an array: `size` cells from `origin`, x fastest, then z,
-   * then y; `data` = run-length pairs [count, index, …] into `palette`
-   * (null entries erase; index −1 leaves a cell as it is).
-   */
-  | { kind: 'array'; origin: number[]; size: number[]; palette: (BlockCell | null)[]; data: number[]; edgePalette?: BlockEdge[]; edges?: number[][] }
-  /** Replace the block of every cell matching `match` (metadata overrides kept); in `box` or the whole layer. */
-  | { kind: 'replace'; match: { block: string | null; rot?: BlockRotation; variant?: number }; cell: BlockCell | null; box?: number[] }
-  /** Paint metadata: set (or remove with null) fields on cells of `box` / `at`; empty cells become metadata-only cells unless `occupiedOnly`. */
-  | { kind: 'meta'; set: Record<string, CellMetaValue | null>; box?: number[]; at?: number[]; occupiedOnly?: boolean }
-  /** Flood fill from `at`: the connected cells equal to it (4-connected in its xz plane, or 6-connected with `xyz`). */
-  | { kind: 'flood'; at: number[]; cell: BlockCell | null; connectivity?: 'xz' | 'xyz' }
-  /** Raise (delta > 0: add `cell`, default a copy of the top block) or lower (delta < 0: remove top blocks) columns (`at` = x, z, …). */
-  | { kind: 'column'; at: number[]; delta: number; cell?: BlockCell }
-  /** Place a stamp with its min corner at `at` (turned, mirrored); `keep`: only into empty cells. */
-  | { kind: 'stamp'; stampId: string; at: number[]; rot?: BlockRotation; mirror?: 'x' | 'z'; mode?: 'set' | 'keep' }
-  /** Copy (or move) the cells of `box` so its min corner lands at `to`, turned and mirrored about the box. */
-  | { kind: 'copy'; box: number[]; to: number[]; rot?: BlockRotation; mirror?: 'x' | 'z'; move?: boolean; mode?: 'set' | 'keep' }
-  /** Region CRUD: set / add / remove (subtract) boxes, delete, or rename to `to`. */
-  | { kind: 'region'; regionId: string; op: 'set' | 'add' | 'remove' | 'delete' | 'rename'; boxes?: number[][]; to?: string }
-  /**
-   * Import a heightmap: a greyscale PNG (base64) sets column heights from
-   * `origin` (x, z; image x → +x, image rows → +z): `round(value / 255 ×
-   * scale)` cells of `cell` from `y` up (above cleared unless `keepAbove`).
-   * An optional colour PNG of the same size picks each column's cell by the
-   * nearest colour of `colors.map`.
-   */
-  | { kind: 'heightmap'; png: string; origin: number[]; y: number; scale: number; cell: BlockCell; keepAbove?: boolean; colors?: { png: string; map: { color: string; cell: BlockCell }[] } }
-  /**
-   * Set column top surfaces: `columns` = x, z, then the four corner heights
-   * (−x−z, +x−z, +x+z, −x+z) in rows of the layer (3.25: a quarter cell over
-   * row 3's bottom), per column. The column grows (with `cell`, else its top
-   * block) or shrinks to it; its top cell holds the corners.
-   */
-  | { kind: 'surface'; columns: number[]; cell?: BlockCell }
-  /**
-   * A terrain brush dab: raise, lower, smooth or flatten (to `height`, rows)
-   * the column tops under a round brush at `at` (x, z in columns; vertices at
-   * whole numbers) of `radius` cells; `strength` is cells at the centre
-   * (raise/lower) or the blend toward the target (smooth/flatten, 0-1).
-   * Empty columns grow only with `cell`.
-   */
-  | { kind: 'sculpt'; op: SculptOp; at: number[]; radius: number; strength: number; height?: number; cell?: BlockCell }
-  /**
-   * A paint brush dab on the layer's surface paint: `channel`
-   * 0-3 paints that material layer (its weight grows, the others give way),
-   * 4 the wetness; `erase` takes it away. At `at` (x, z in columns;
-   * lattice vertices at whole numbers), `radius` cells, `strength` the blend
-   * toward the target per dab at the centre (0-1], `falloff` smooth (default),
-   * linear or constant. Only chunks holding cells are painted. `target`
-   * walls (or both) paints the wall points (`block-wall-paint.ts`) within the
-   * radius of the point (`at`, `y` rows) by distance in metres. `hardness`:
-   * a curve falloff's share of the radius at full strength. The paint dabs
-   * of one command are one stroke: `opacity` (0, 1] is the most of the way to
-   * the target the stroke takes a point (strength is one dab's); `mask`
-   * multiplies a dab by noise anchored to the layer (seamless across chunks
-   * and strokes).
-   */
-  | { kind: 'paint'; at: number[]; radius: number; strength: number; channel: number; falloff?: BrushFalloff; erase?: boolean; target?: PaintTarget; y?: number; hardness?: number; opacity?: number; mask?: BrushMask }
-  /** Edge pieces (`block-edges.ts`): set (or remove with null) the edges at `at` (x, y, z, axis, …) or on and inside `box`; `keep`: only where none stands. */
-  | EdgesEdit
-  /**
-   * A scatter brush stroke (`scatter.ts`): put scatter rule `rule`'s copies
-   * on the tops under dabs `at` (x, z, x, z, … in columns) of `radius`
-   * cells, or take them off (`erase`). Applied with the layer's scatter
-   * after the other edits (`block-scatter.ts`).
-   */
-  | { kind: 'scatter'; rule: string; at: number[]; radius: number; erase?: boolean }
-  /** Bake the layer's scatter rules into every chunk again (after a change of the rules). */
-  | { kind: 'bakeScatter' };
-```
-
-<a id="type-block-kit-swap"></a>
-### BlockKitSwap
-
-Declared in `packages/project-model/src/block-kit.ts`.
-
-```ts
-/** What a block type shows under one kit. */
-interface BlockKitSwap {
-  /** The block type drawn instead (the same placement and footprint). */
-  block: string;
-  /** The look it shows (absent: the cell's own look when the target has it, else one picked by the target's weights). */
-  variant?: number;
-  /** Per look of this type (index: the cell's variant, or the one its weights pick): the target's look shown. Wins over `variant`. */
-  variants?: number[];
-}
-```
-
-<a id="type-block-placement"></a>
-### BlockPlacement
-
-Declared in `packages/project-model/src/block-edges.ts`.
-
-```ts
-/** Where a block type goes: in a cell (absent) or on a cell edge. */
-type BlockPlacement = 'cell' | 'edge';
-```
-
-<a id="type-block-rotation"></a>
-### BlockRotation
-
-Declared in `packages/project-model/src/block-grid.ts`.
-
-```ts
-type BlockRotation = 0 | 90 | 180 | 270;
-```
-
-<a id="type-block-shape"></a>
-### BlockShape
-
-Declared in `packages/project-model/src/block-layers.ts`.
-
-```ts
-type BlockShape = 'full' | 'half' | 'ramp' | 'stairs' | 'custom' | 'none';
-```
-
-<a id="type-block-stamp"></a>
-### BlockStamp
-
-Declared in `packages/project-model/src/block-layers.ts`.
-
-```ts
-/** A saved pattern of cells (relative to its min corner). */
-interface BlockStamp {
-  stampId: string;
-  name: string;
-  size: [number, number, number];
-  palette: BlockCell[];
-  /** `[x, z, y0, n0, p0, …]` runs, as a chunk's columns (coordinates within `size`). */
-  columns: number[][];
-  /** Its edge pieces' values (`block-edges.ts`); present with `edges`. */
-  edgePalette?: BlockEdge[];
-  /** Its edge pieces: `[x, z, y, axis, p]` rows within `size` (its outline included); absent: none. */
-  edges?: number[][];
-}
-```
-
-<a id="type-block-type"></a>
-### BlockType
-
-Declared in `packages/project-model/src/block-layers.ts`.
-
-```ts
-interface BlockType {
-  blockId: string;
-  name: string;
-  variants: BlockVariant[];
-  /** The collision shape (and the stand-in's shape). */
-  shape: BlockShape;
-  /** `custom`: boxes in footprint units `[x0, y0, z0, x1, y1, z1]` within [0, 1]. */
-  boxes?: number[][];
-  /** Fills its cell and hides the faces of neighbours touching it (absent: shape is `full`). */
-  solid?: boolean;
-  /** Cells along x, y, z (absent: [1, 1, 1]). */
-  footprint?: [number, number, number];
-  /** Allowed rotations in degrees (absent: all four). */
-  rotations?: number[];
-  /** Default cell metadata. */
-  metadata?: Record<string, CellMetaValue>;
-  /** Model material mapping (source material name or "*" → materialId). */
-  materials?: Record<string, string>;
-  /** Its looks' texture coordinates (absent: `model`; stored only when `world`); a variant may set its own. */
-  uv?: BlockUvMode;
-  /**
-   * Its prefab looks spawn the prefab as a live entity per cell while the
-   * game runs (`block-live.ts`); absent: the prefab's model is drawn only.
-   * Stored only when true.
-   */
-  live?: boolean;
-  /** `edge`: it stands on cell edges (walls, doors, fences; `block-edges.ts`); absent: it fills cells. Stored only when `edge`. */
-  placement?: BlockPlacement;
-  /** An edge piece blocks passage across its edge (absent: true; stored only when false). An open edge never does. */
-  blocking?: boolean;
-  /**
-   * The character passes it from below and the sides and lands on it from
-   * above (a floating ledge; absent: solid; stored only when true). Block
-   * layers' chunk colliders do not apply it yet (they collide solid).
-   */
-  oneWay?: boolean;
-  /** Connection rules: the look follows the neighbours (straight, corner, T, cross, end, base, cap; `block-connect.ts`); absent: none. */
-  connect?: BlockConnect;
-  /** What it shows under each kit (kit name → the block type drawn instead, and the look; `block-kit.ts`); absent: none. */
-  kits?: Record<string, BlockKitSwap>;
-}
-```
-
-<a id="type-block-uv-mode"></a>
-### BlockUvMode
-
-Declared in `packages/project-model/src/block-layers.ts`.
-
-```ts
-/**
- * Where a block look's texture coordinates come from: `model`, the look's
- * own (a stand-in, or a model piece without any, takes world ones); `world`,
- * generated from the cell's position in the layer, in metres, so a texture
- * runs on across cells without a seam (box mapping: one planar projection
- * per face).
- */
-type BlockUvMode = 'model' | 'world';
-```
-
-<a id="type-block-variant"></a>
-### BlockVariant
-
-Declared in `packages/project-model/src/block-layers.ts`.
-
-```ts
-/** One look of a block: a model (asset, optional piece), a prefab's model, or a coloured stand-in shaped like the collision shape. */
-interface BlockVariant {
-  model?: { assetId: string; piece?: string };
-  prefab?: string;
-  /** The stand-in's colour (no model/prefab) — "#rrggbb". */
-  color?: string;
-  /** Relative weight when the cell names no variant (absent: 1). */
-  weight?: number;
-  /** This look's texture coordinates (absent: the block type's). */
-  uv?: BlockUvMode;
-}
-```
-
 <a id="type-box-args"></a>
 ### BoxArgs
 
@@ -1307,44 +977,13 @@ Declared in `packages/project-model/src/instance-brush.ts`.
 type BrushVec3 = [number, number, number];
 ```
 
-<a id="type-cell-field"></a>
-### CellField
-
-Declared in `packages/project-model/src/block-layers.ts`.
-
-```ts
-interface CellField {
-  key: string;
-  type: CellFieldType;
-  /** Absent: false / the first enum value / 0 / "". */
-  default?: CellMetaValue;
-  /** enum only: the values. */
-  values?: string[];
-  /** int/float: the range. */
-  min?: number;
-  max?: number;
-  /** The overlay colour the editor paints the field with ("#rrggbb"). */
-  color?: string;
-  label?: string;
-}
-```
-
-<a id="type-cell-field-type"></a>
-### CellFieldType
-
-Declared in `packages/project-model/src/block-layers.ts`.
-
-```ts
-type CellFieldType = 'bool' | 'enum' | 'int' | 'float' | 'string';
-```
-
 <a id="type-cell-meta-value"></a>
 ### CellMetaValue
 
-Declared in `packages/project-model/src/block-layers.ts`.
+Declared in `packages/project-model/src/block-chunk-binary.ts`.
 
 ```ts
-/** A metadata value: bool, number (int/float) or string. */
+/** A metadata value a stored cell holds: bool, number (int/float) or string. */
 type CellMetaValue = boolean | number | string;
 ```
 
@@ -1404,4 +1043,453 @@ type ConvertedFrom =
       /** color: ETC1S, sRGB; normal: UASTC, linear, normal-map mips; data: UASTC, linear. */
       encoding: 'color' | 'normal' | 'data';
     };
+```
+
+<a id="type-copy-edit"></a>
+### CopyEdit
+
+Declared in `packages/voxel/src/edit-command.ts`.
+
+```ts
+/**
+ * A box of cells copied to another place of the same grid (edit-copy.ts):
+ * every source cell is read before the first write, so boxes that overlap
+ * are exact. The box is turned by `turn` quarter turns about the vertical,
+ * then mirrored across its own middle (`mirror`), by index arithmetic; `to`
+ * is the cell the turned box's min corner lands on. `move` leaves the
+ * source cells air (those the copy does not write over); `skipAir` writes
+ * nothing where the source holds air. Defaults (turn 0, no mirror, false)
+ * are left out of the canonical form, so one copy has one payload.
+ */
+interface CopyEdit extends EditBase {
+  readonly v: 4;
+  readonly kind: 'copy';
+  /** The source cells, both corners inclusive. */
+  readonly min: readonly [number, number, number];
+  readonly max: readonly [number, number, number];
+  readonly to: readonly [number, number, number];
+  readonly turn?: 1 | 2 | 3;
+  readonly mirror?: 'x' | 'z';
+  readonly move?: true;
+  readonly skipAir?: true;
+}
+```
+
+<a id="type-create-entity-args"></a>
+### CreateEntityArgs
+
+Declared in `packages/commands/src/entity-types.ts`.
+
+```ts
+interface CreateEntityArgs {
+  /** `folder`: organisation only — no transform, box, model or components. */
+  kind: 'group' | 'box' | 'model' | 'folder';
+  parentId?: string | null;
+  name?: string;
+  /** The entity flags and tags, as `updateEntity` sets them (absent: active, visible, unlocked, not static, not kept loaded, no tags). */
+  active?: boolean;
+  visible?: boolean;
+  locked?: boolean;
+  static?: boolean;
+  keepLoaded?: boolean;
+  /** Tag names of the project's registry. */
+  tags?: string[];
+  transform?: PartialTransformArgs;
+  /** Only when `kind` is `"box"`. */
+  box?: BoxArgs;
+  /** Only when `kind` is `"model"` (required then). */
+  model?: ModelArgs;
+  /**
+   * The add-capable components created in the same transaction:
+   * `collider`, `controller`, `playerSpawn`, `light`, `surface`,
+   * `modelAnimation`; never `null`.
+   */
+  components?: Record<string, unknown>;
+  /** Copies a built-in preset row onto `components.surface`. */
+  surfacePreset?: SurfacePresetName;
+  /**
+   * `folder` only: objects created inside the new folder in the same
+   * transaction (one undo), e.g. every piece of a multi-piece model. Each is
+   * a `box`/`model`/`group` create without `parentId` or `children`.
+   */
+  children?: CreateEntityArgs[];
+}
+```
+
+<a id="type-create-folder-args"></a>
+### CreateFolderArgs
+
+Declared in `packages/commands/src/move-ops.ts`.
+
+```ts
+/** `createFolder` args: the folder to make (its parents are made too). */
+interface CreateFolderArgs {
+  folder: string;
+}
+```
+
+<a id="type-create-prefab-args"></a>
+### CreatePrefabArgs
+
+Declared in `packages/commands/src/types.ts`.
+
+```ts
+/** `createPrefab` args. */
+interface CreatePrefabArgs {
+  /** ID syntax; not already in `content.prefabs`. */
+  prefabId: string;
+  /** 1–128 chars, no control characters. */
+  displayName: string;
+  /** Existing entity ID in the current scene. */
+  sourceEntityId: string;
+}
+```
+
+<a id="type-create-prefab-variant-args"></a>
+### CreatePrefabVariantArgs
+
+Declared in `packages/commands/src/prefab-link-types.ts`.
+
+```ts
+/** `createPrefabVariant`: a new prefab made of one linked copy of `basePrefabId`. */
+interface CreatePrefabVariantArgs {
+  basePrefabId: string;
+  prefabId: string;
+  displayName: string;
+}
+```
+
+<a id="type-cursor-mode"></a>
+### CursorMode
+
+Declared in `packages/project-model/src/input.ts`.
+
+```ts
+/** The cursor while a map is active — free (visible, moves) or locked (hidden, held in the view; the movement still counts). */
+type CursorMode = 'free' | 'locked';
+```
+
+<a id="type-damage-stage-span"></a>
+### DamageStageSpan
+
+Declared in `packages/voxel/src/damage-stages.ts`.
+
+```ts
+/** One stage's integrity range (both ends included, 1 … 14) and, for stages 2 and 3, the pieces each neighbour face carries. */
+interface DamageStageSpan {
+  readonly min: number;
+  readonly max: number;
+  /** Stages 2 and 3: damage pieces a face toward the hole (1 … {@link DAMAGE_PIECES_MAX}; absent: the default). */
+  readonly pieces?: number;
+}
+```
+
+<a id="type-decal-cell-ref"></a>
+### DecalCellRef
+
+Declared in `packages/project-model/src/decals.ts`.
+
+```ts
+/** A decal material's cell of a trim sheet: the sheet (a trim material) and the cell's name in its `cells`. */
+interface DecalCellRef {
+  sheet: string;
+  cell: string;
+}
+```
+
+<a id="type-decal-page-layer-ref"></a>
+### DecalPageLayerRef
+
+Declared in `packages/project-model/src/decal-pages.ts`.
+
+```ts
+interface DecalPageLayerRef {
+  /** The texture array (a texture asset id of the build). */
+  texture: string;
+  layer: number;
+}
+```
+
+<a id="type-decal-page-ref"></a>
+### DecalPageRef
+
+Declared in `packages/project-model/src/decal-pages.ts`.
+
+```ts
+/** The place a build hands the runtime with a decal material (`decalPage`): the rectangle and each set's array and layer. */
+interface DecalPageRef {
+  /** [u0, v0, u1, v1] on the page, 0–1 from its top-left, inset half a texel. */
+  rect: [number, number, number, number];
+  /** The deepest mip level sampling may reach. */
+  mip: number;
+  albedo?: DecalPageLayerRef;
+  normal?: DecalPageLayerRef;
+  orm?: DecalPageLayerRef;
+}
+```
+
+<a id="type-declared-property"></a>
+### DeclaredProperty
+
+Declared in `packages/project-model/src/types-v2.ts`.
+
+```ts
+interface DeclaredProperty {
+  key: string;
+  label: string;
+  type: PropertyType;
+  default: PropertyValue;
+  min?: number;
+  max?: number;
+  step?: number;
+  maxLength?: number;
+  values?: string[];
+  bounds?: PropertyBounds;
+  /**
+   * Who may see and set the property. `public` (the default; the
+   * canonical form omits it) is shown in the Inspector of every object
+   * carrying the behavior and overridable per object; `private` is neither
+   * shown nor overridable — the script always reads `default`.
+   */
+  visibility?: PropertyVisibility;
+  /** The Inspector section the property is listed in (1–64 characters). */
+  group?: string;
+  /** A heading shown above the property in the Inspector (1–64 characters). */
+  header?: string;
+  /** The hover help of the property's field (1–256 characters). */
+  tooltip?: string;
+}
+```
+
+<a id="type-delete-entity-args"></a>
+### DeleteEntityArgs
+
+Declared in `packages/commands/src/types.ts`.
+
+```ts
+interface DeleteEntityArgs {
+  entityId: string;
+  /**
+   * More objects deleted with `entityId` (each with its subtree), in the same
+   * transaction: one revision, one undo — a delete of a multi-selection.
+   * Distinct, without `entityId`; a child named with its parent goes with it.
+   */
+  entityIds?: string[];
+}
+```
+
+<a id="type-dialogue-document"></a>
+### DialogueDocument
+
+Declared in `packages/project-model/src/dialogue.ts`.
+
+```ts
+interface DialogueDocument {
+  dialogueId: string;
+  name: string;
+  graph: GraphData;
+}
+```
+
+<a id="type-dialogue-settings"></a>
+### DialogueSettings
+
+Declared in `packages/project-model/src/dialogue.ts`.
+
+```ts
+interface DialogueSettings {
+  /** Characters per second of the typewriter reveal; 0 = the whole line at once (absent: 40). */
+  textSpeed?: number;
+  /** Lines advance by themselves after the voice clip (or the reveal) ends, unless a line says otherwise (absent: false). */
+  autoAdvance?: boolean;
+  /** Seconds between the end of a line's voice/reveal and an auto-advance (absent: 0.5). */
+  autoDelay?: number;
+  /** Music and SFX level while a voice line plays (0–1; absent: 0.4; 1 = no ducking). */
+  duck?: number;
+  /** Lines kept in the backlog (absent: 50). */
+  backlog?: number;
+  /** The UI document the runner shows (absent: the engine's default dialogue document). */
+  document?: string;
+  /** A UI theme the engine's default document uses (its styles override the default look). */
+  theme?: string;
+  /** How late (ms) a line's voice may still start when its file is not ready yet; later it is dropped and the line plays silent (absent: 1000). */
+  voiceMaxLateMs?: number;
+}
+```
+
+<a id="type-dialogue-speaker"></a>
+### DialogueSpeaker
+
+Declared in `packages/project-model/src/dialogue.ts`.
+
+```ts
+interface DialogueSpeaker {
+  speakerId: string;
+  /** Shown on the name plate. */
+  name: string;
+  /** The name plate colour (`#rrggbb`; absent: the document's style). */
+  color?: string;
+  /** Expression id → texture asset (absent: no portrait). */
+  portraits?: Record<string, string>;
+  /** The expression a line without one shows (absent: `neutral`, else the first portrait by id). */
+  defaultExpression?: string;
+  /** A voice profile id (project data, e.g. what a voice pipeline or a script keys on). */
+  voiceProfile?: string;
+  /** An audio asset played while this speaker's text reveals (not on voiced lines). */
+  blip?: string;
+  /** Characters between two blips (absent: 2). */
+  blipEvery?: number;
+  /** Blip volume 0–1 (absent: 0.6). */
+  blipVolume?: number;
+}
+```
+
+<a id="type-dig-edit"></a>
+### DigEdit
+
+Declared in `packages/voxel/src/edit-command.ts`.
+
+```ts
+/** Cells emptied (the runtime's dig). */
+interface DigEdit extends EditBase {
+  readonly kind: 'dig';
+  readonly cells: readonly number[];
+}
+```
+
+<a id="type-dressing-classes"></a>
+### DRESSING_CLASSES
+
+Declared in `packages/project-model/src/dressing.ts`.
+
+```ts
+/** What a species is placed as. */
+const DRESSING_CLASSES: readonly ["cover", "large"];
+```
+
+<a id="type-dressing-format"></a>
+### DRESSING_FORMAT
+
+Declared in `packages/project-model/src/dressing.ts`.
+
+```ts
+/** The dressing record format this build writes and reads. */
+const DRESSING_FORMAT: 1;
+```
+
+<a id="type-dressing-class"></a>
+### DressingClass
+
+Declared in `packages/project-model/src/dressing.ts`.
+
+```ts
+type DressingClass = (typeof DRESSING_CLASSES)[number];
+```
+
+<a id="type-dressing-conditions"></a>
+### DressingConditions
+
+Declared in `packages/voxel/src/dressing-rules.ts`.
+
+```ts
+/** A species' conditions, as its dressing stores them (each absent: any). */
+interface DressingConditions {
+  material?: readonly number[];
+  role?: readonly string[];
+  slope?: FadeRange;
+  height?: FadeRange;
+  sky?: boolean;
+  wetness?: FadeRange;
+  waterDepth?: FadeRange;
+  materialEdge?: FadeRange;
+  construction?: FadeRange;
+  noise?: DressingNoise;
+}
+```
+
+<a id="type-dressing-def"></a>
+### DressingDef
+
+Declared in `packages/project-model/src/dressing.ts`.
+
+```ts
+/** A dressing asset. */
+interface DressingDef {
+  dressingFormat: typeof DRESSING_FORMAT;
+  dressingId: string;
+  name: string;
+  species: DressingSpecies[];
+}
+```
+
+<a id="type-dressing-noise"></a>
+### DressingNoise
+
+Declared in `packages/voxel/src/dressing-rules.ts`.
+
+```ts
+/** The noise condition: a range over the noise's value, with the noise's own scale (metres) and seed. */
+interface DressingNoise extends FadeRange {
+  scale: number;
+  seed?: number;
+}
+```
+
+<a id="type-dressing-species"></a>
+### DressingSpecies
+
+Declared in `packages/project-model/src/dressing.ts`.
+
+```ts
+/** One species entry of a dressing. */
+interface DressingSpecies {
+  /** The model asset placed. */
+  model: string;
+  class: DressingClass;
+  /** Candidates per m². */
+  density: number;
+  /** Metres kept between the entry's copies (absent: 0). */
+  spacing?: number;
+  /** Random uniform scale between these (absent: [1, 1]). */
+  scale?: [number, number];
+  /** Random turn about up, 0 to this many degrees (absent: 360). */
+  yaw?: number;
+  /** 0 upright, 1 along the ground's normal (absent: 0). */
+  align?: number;
+  /** Picks the entry's jitter, sizes and turns with its place in the list (absent: 0). */
+  seed?: number;
+  /** Where it grows (absent: on every surface of a material that names the dressing). */
+  conditions?: DressingConditions;
+}
+```
+
+<a id="type-edit-base"></a>
+### EditBase
+
+Declared in `packages/voxel/src/edit-command.ts`.
+
+```ts
+interface EditBase {
+  readonly v: EditVersion;
+  /** The grid edited: 0 the world grid, else a structure's own grid. */
+  readonly grid: number;
+}
+```
+
+<a id="type-edit-mode"></a>
+### EditMode
+
+Declared in `packages/voxel/src/edit-command.ts`.
+
+```ts
+/**
+ * What a stroke does to the cells it covers:
+ * - `place` writes its voxel whatever was there;
+ * - `add` writes only into air or liquid (and, when smooth, grows a cell of
+ *   its own material), never replacing other solid voxels;
+ * - `dig` removes (when smooth, lowers the density, emptying a cell to air);
+ * - `paint` changes material, role and wetness of non-air cells and keeps
+ *   their shape; when its voxel names no role, each cell keeps its own.
+ */
+type EditMode = 'place' | 'add' | 'dig' | 'paint';
 ```

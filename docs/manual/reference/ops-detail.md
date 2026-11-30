@@ -7,7 +7,7 @@ Each op's arguments as the validator types them. The full validation rules for a
 <a id="op-acknowledgeBehaviorTrust"></a>
 ## acknowledgeBehaviorTrust
 
-Writes: [`content.behaviorTrust`](content-blocks-shell.md#content-behaviorTrust).
+Writes: [`content.behaviorTrust`](content-blocks-save-schema.md#content-behaviorTrust).
 
 Arguments (`args`):
 
@@ -21,7 +21,7 @@ interface AcknowledgeBehaviorTrustArgs {
 <a id="op-applyPrefabOverrides"></a>
 ## applyPrefabOverrides
 
-Writes: [`content.prefabs`](content-blocks-shell.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-save-schema.md#content-prefabs).
 
 Arguments (`args`):
 
@@ -89,7 +89,7 @@ Arguments (`args`):
 
 Also `sceneId?: string` (read before validation): The scene every new object goes into. Required unless the items' `parentId`s name objects (all of one scene, which must match a named scene). Missing both: refused with `field_missing` at `/args/sceneId`.
 
-Types: [`CreateEntityArgs`](types-c-l.md#type-create-entity-args).
+Types: [`CreateEntityArgs`](types-a-e.md#type-create-entity-args).
 
 <a id="op-createEntity"></a>
 ## createEntity
@@ -149,7 +149,7 @@ interface CreateFolderArgs {
 <a id="op-createPrefab"></a>
 ## createPrefab
 
-Writes: [`content.prefabs`](content-blocks-shell.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-save-schema.md#content-prefabs).
 
 Arguments (`args`):
 
@@ -168,7 +168,7 @@ interface CreatePrefabArgs {
 <a id="op-createPrefabVariant"></a>
 ## createPrefabVariant
 
-Writes: [`content.prefabs`](content-blocks-shell.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-save-schema.md#content-prefabs).
 
 Arguments (`args`):
 
@@ -184,7 +184,7 @@ interface CreatePrefabVariantArgs {
 <a id="op-createScene"></a>
 ## createScene
 
-Writes: [`content.scenes`](content-blocks-shell.md#content-scenes).
+Writes: [`content.scenes`](content-blocks-save-schema.md#content-scenes).
 
 Arguments (`args`):
 
@@ -223,7 +223,7 @@ Arguments (`args`):
 <a id="op-deleteAsset"></a>
 ## deleteAsset
 
-Writes: [`content.assets`](content-blocks-shell.md#content-assets).
+Writes: [`content.assets`](content-blocks-save-schema.md#content-assets).
 
 Arguments (`args`):
 
@@ -234,7 +234,7 @@ Arguments (`args`):
 <a id="op-deleteBehavior"></a>
 ## deleteBehavior
 
-Writes: [`content.behaviors`](content-blocks-shell.md#content-behaviors).
+Writes: [`content.behaviors`](content-blocks-save-schema.md#content-behaviors).
 
 Arguments (`args`):
 
@@ -245,8 +245,6 @@ Arguments (`args`):
 <a id="op-deleteBlockStamp"></a>
 ## deleteBlockStamp
 
-Writes: [`content.blockStamps`](content-blocks-animators.md#content-blockStamps).
-
 Arguments (`args`):
 
 ```ts
@@ -255,8 +253,6 @@ Arguments (`args`):
 
 <a id="op-deleteBlockType"></a>
 ## deleteBlockType
-
-Writes: [`content.blockTypes`](content-blocks-animators.md#content-blockTypes).
 
 Arguments (`args`):
 
@@ -267,7 +263,7 @@ Arguments (`args`):
 <a id="op-deleteDialogue"></a>
 ## deleteDialogue
 
-Writes: [`content.dialogues`](content-blocks-shell.md#content-dialogues).
+Writes: [`content.dialogues`](content-blocks-animators.md#content-dialogues).
 
 Arguments (`args`):
 
@@ -317,7 +313,7 @@ interface DeleteEntityArgs {
 <a id="op-deleteGraph"></a>
 ## deleteGraph
 
-Writes: [`content.graphs`](content-blocks-shell.md#content-graphs).
+Writes: [`content.graphs`](content-blocks-animators.md#content-graphs).
 
 Arguments (`args`):
 
@@ -361,7 +357,7 @@ Arguments (`args`):
 <a id="op-deletePrefab"></a>
 ## deletePrefab
 
-Writes: [`content.prefabs`](content-blocks-shell.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-save-schema.md#content-prefabs).
 
 Arguments (`args`):
 
@@ -372,7 +368,7 @@ Arguments (`args`):
 <a id="op-deleteScene"></a>
 ## deleteScene
 
-Writes: [`content.scenes`](content-blocks-shell.md#content-scenes).
+Writes: [`content.scenes`](content-blocks-save-schema.md#content-scenes).
 
 Arguments (`args`):
 
@@ -400,7 +396,7 @@ Arguments (`args`):
 <a id="op-deleteSpeaker"></a>
 ## deleteSpeaker
 
-Writes: [`content.speakers`](content-blocks-shell.md#content-speakers).
+Writes: [`content.speakers`](content-blocks-animators.md#content-speakers).
 
 Arguments (`args`):
 
@@ -411,7 +407,7 @@ Arguments (`args`):
 <a id="op-deleteTimeline"></a>
 ## deleteTimeline
 
-Writes: [`content.timelines`](content-blocks-shell.md#content-timelines).
+Writes: [`content.timelines`](content-blocks-animators.md#content-timelines).
 
 Arguments (`args`):
 
@@ -433,7 +429,7 @@ Arguments (`args`):
 <a id="op-deleteUiTheme"></a>
 ## deleteUiTheme
 
-Writes: [`content.uiThemes`](content-blocks-shell.md#content-uiThemes).
+Writes: [`content.uiThemes`](content-blocks-animators.md#content-uiThemes).
 
 Arguments (`args`):
 
@@ -458,10 +454,8 @@ Arguments (`args`):
 Arguments (`args`):
 
 ```ts
-{ entityId: string; edits: BlockEdit[] }
+{ entityId: string; edits: unknown[] }
 ```
-
-Types: [`BlockEdit`](types-a-c.md#type-block-edit).
 
 <a id="op-editTerrain"></a>
 ## editTerrain
@@ -507,8 +501,6 @@ interface EditTerrainArgs {
   byteOrder?: 'little' | 'big';
   at?: [number, number];
   range?: [number, number];
-  /** fromBlocks: the block layer object converted. */
-  source?: string;
   /** bake: the material rules set and baked (absent: the terrain's own baked again — unless only `scatter` is given; empty: none, every sample layer 0 again). */
   rules?: SurfaceRule[];
   /** bake: the scatter rules set and baked (absent: the terrain's own baked again; empty: none, their copies and hand edits gone). */
@@ -534,12 +526,12 @@ Arguments (`args`):
 { world: string; command: VoxelEditCommand }
 ```
 
-Types: [`VoxelEditCommand`](types-s-v.md#type-voxel-edit-command).
+Types: [`VoxelEditCommand`](types-t-w.md#type-voxel-edit-command).
 
 <a id="op-graphEdit"></a>
 ## graphEdit
 
-Writes: [`content.effects`](content-blocks-animators.md#content-effects), [`content.dialogues`](content-blocks-shell.md#content-dialogues), [`content.graphs`](content-blocks-shell.md#content-graphs).
+Writes: [`content.effects`](content-blocks-animators.md#content-effects), [`content.dialogues`](content-blocks-animators.md#content-dialogues), [`content.graphs`](content-blocks-animators.md#content-graphs).
 
 Arguments (`args`):
 
@@ -547,12 +539,12 @@ Arguments (`args`):
 { owner: { kind: string; id: string }; ops: GraphOp[] }
 ```
 
-Types: [`GraphOp`](types-c-l.md#type-graph-op).
+Types: [`GraphOp`](types-e-m.md#type-graph-op).
 
 <a id="op-importAssets"></a>
 ## importAssets
 
-Writes: [`content.assets`](content-blocks-shell.md#content-assets).
+Writes: [`content.assets`](content-blocks-save-schema.md#content-assets).
 
 Arguments (`args`):
 
@@ -585,7 +577,7 @@ type ImportResourcesArgs = Record<string, never>;
 <a id="op-instantiatePrefab"></a>
 ## instantiatePrefab
 
-Writes: [`content.prefabs`](content-blocks-shell.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-save-schema.md#content-prefabs).
 
 Arguments (`args`):
 
@@ -731,7 +723,7 @@ Arguments (`args`):
 <a id="op-publishAsset"></a>
 ## publishAsset
 
-Writes: [`content.assets`](content-blocks-shell.md#content-assets).
+Writes: [`content.assets`](content-blocks-save-schema.md#content-assets).
 
 Arguments (`args`):
 
@@ -781,7 +773,7 @@ interface PublishAssetArgs {
 <a id="op-publishBehavior"></a>
 ## publishBehavior
 
-Writes: [`content.behaviors`](content-blocks-shell.md#content-behaviors).
+Writes: [`content.behaviors`](content-blocks-save-schema.md#content-behaviors).
 
 Arguments (`args`):
 
@@ -849,7 +841,7 @@ interface RenameFolderArgs {
 <a id="op-renameScene"></a>
 ## renameScene
 
-Writes: [`content.scenes`](content-blocks-shell.md#content-scenes).
+Writes: [`content.scenes`](content-blocks-save-schema.md#content-scenes).
 
 Arguments (`args`):
 
@@ -889,7 +881,7 @@ interface PrefabOverrideTargetArgs {
 <a id="op-revokeBehaviorTrust"></a>
 ## revokeBehaviorTrust
 
-Writes: [`content.behaviorTrust`](content-blocks-shell.md#content-behaviorTrust).
+Writes: [`content.behaviorTrust`](content-blocks-save-schema.md#content-behaviorTrust).
 
 Arguments (`args`):
 
@@ -900,7 +892,7 @@ Arguments (`args`):
 <a id="op-setAddress"></a>
 ## setAddress
 
-Writes: [`content.loadable`](content-blocks-shell.md#content-loadable), [`content.assets`](content-blocks-shell.md#content-assets).
+Writes: [`content.loadable`](content-blocks-animators.md#content-loadable), [`content.assets`](content-blocks-save-schema.md#content-assets).
 
 Arguments (`args`):
 
@@ -924,12 +916,12 @@ Arguments (`args`):
 { controller: AnimatorController }
 ```
 
-Types: [`AnimatorController`](types-a-c.md#type-animator-controller).
+Types: [`AnimatorController`](types-a-e.md#type-animator-controller).
 
 <a id="op-setAssetOptions"></a>
 ## setAssetOptions
 
-Writes: [`content.assets`](content-blocks-shell.md#content-assets).
+Writes: [`content.assets`](content-blocks-save-schema.md#content-assets).
 
 Arguments (`args`):
 
@@ -988,46 +980,40 @@ interface SetBehaviorPropertiesArgs {
 <a id="op-setBlockStamp"></a>
 ## setBlockStamp
 
-Writes: [`content.blockStamps`](content-blocks-animators.md#content-blockStamps).
-
 Arguments (`args`):
 
 ```ts
-{ stamp?: BlockStamp; stampId?: string; name?: string; entityId?: string; box?: number[] }
+{ stamp: RetiredObject }
 ```
 
-Types: [`BlockStamp`](types-a-c.md#type-block-stamp).
+Types: [`RetiredObject`](types-m-t.md#type-retired-object).
 
 <a id="op-setBlockType"></a>
 ## setBlockType
 
-Writes: [`content.blockTypes`](content-blocks-animators.md#content-blockTypes).
-
 Arguments (`args`):
 
 ```ts
-{ block: BlockType }
+{ block: RetiredObject }
 ```
 
-Types: [`BlockType`](types-a-c.md#type-block-type).
+Types: [`RetiredObject`](types-m-t.md#type-retired-object).
 
 <a id="op-setCellFields"></a>
 ## setCellFields
 
-Writes: [`content.cellFields`](content-blocks-animators.md#content-cellFields).
-
 Arguments (`args`):
 
 ```ts
-{ fields: CellField[] }
+{ fields: RetiredObject[] }
 ```
 
-Types: [`CellField`](types-a-c.md#type-cell-field).
+Types: [`RetiredObject`](types-m-t.md#type-retired-object).
 
 <a id="op-setCollisionLayers"></a>
 ## setCollisionLayers
 
-Writes: [`content.collisionLayers`](content-blocks-shell.md#content-collisionLayers).
+Writes: [`content.collisionLayers`](content-blocks-animators.md#content-collisionLayers).
 
 Arguments (`args`):
 
@@ -1067,7 +1053,7 @@ interface SetComponentArgs {
 <a id="op-setDialogue"></a>
 ## setDialogue
 
-Writes: [`content.dialogues`](content-blocks-shell.md#content-dialogues).
+Writes: [`content.dialogues`](content-blocks-animators.md#content-dialogues).
 
 Arguments (`args`):
 
@@ -1075,12 +1061,12 @@ Arguments (`args`):
 { dialogue: { dialogueId: string; name: string; graph?: GraphData } }
 ```
 
-Types: [`GraphData`](types-c-l.md#type-graph-data).
+Types: [`GraphData`](types-e-m.md#type-graph-data).
 
 <a id="op-setDialogueSettings"></a>
 ## setDialogueSettings
 
-Writes: [`content.dialogueSettings`](content-blocks-shell.md#content-dialogueSettings).
+Writes: [`content.dialogueSettings`](content-blocks-animators.md#content-dialogueSettings).
 
 Arguments (`args`):
 
@@ -1088,7 +1074,7 @@ Arguments (`args`):
 { settings: DialogueSettings | null }
 ```
 
-Types: [`DialogueSettings`](types-c-l.md#type-dialogue-settings).
+Types: [`DialogueSettings`](types-a-e.md#type-dialogue-settings).
 
 <a id="op-setDressing"></a>
 ## setDressing
@@ -1101,7 +1087,7 @@ Arguments (`args`):
 { dressing: DressingDef }
 ```
 
-Types: [`DressingDef`](types-c-l.md#type-dressing-def).
+Types: [`DressingDef`](types-a-e.md#type-dressing-def).
 
 <a id="op-setEffect"></a>
 ## setEffect
@@ -1114,7 +1100,7 @@ Arguments (`args`):
 { effect: EffectDef }
 ```
 
-Types: [`EffectDef`](types-c-l.md#type-effect-def).
+Types: [`EffectDef`](types-e-m.md#type-effect-def).
 
 <a id="op-setEnvironment"></a>
 ## setEnvironment
@@ -1127,12 +1113,12 @@ Arguments (`args`):
 { environment: EnvironmentConfig | SceneEnvironment; sceneId?: string }
 ```
 
-Types: [`EnvironmentConfig`](types-c-l.md#type-environment-config), [`SceneEnvironment`](types-l-s.md#type-scene-environment).
+Types: [`EnvironmentConfig`](types-e-m.md#type-environment-config), [`SceneEnvironment`](types-m-t.md#type-scene-environment).
 
 <a id="op-setEventCues"></a>
 ## setEventCues
 
-Writes: [`content.eventCues`](content-blocks-shell.md#content-eventCues).
+Writes: [`content.eventCues`](content-blocks-animators.md#content-eventCues).
 
 Arguments (`args`):
 
@@ -1140,12 +1126,12 @@ Arguments (`args`):
 { cues: EventCue[] }
 ```
 
-Types: [`EventCue`](types-c-l.md#type-event-cue).
+Types: [`EventCue`](types-e-m.md#type-event-cue).
 
 <a id="op-setGraph"></a>
 ## setGraph
 
-Writes: [`content.graphs`](content-blocks-shell.md#content-graphs).
+Writes: [`content.graphs`](content-blocks-animators.md#content-graphs).
 
 Arguments (`args`):
 
@@ -1153,7 +1139,7 @@ Arguments (`args`):
 { graph: GraphDocument }
 ```
 
-Types: [`GraphDocument`](types-c-l.md#type-graph-document).
+Types: [`GraphDocument`](types-e-m.md#type-graph-document).
 
 <a id="op-setInput"></a>
 ## setInput
@@ -1166,7 +1152,7 @@ Arguments (`args`):
 { input: InputConfig | null }
 ```
 
-Types: [`InputConfig`](types-c-l.md#type-input-config).
+Types: [`InputConfig`](types-e-m.md#type-input-config).
 
 <a id="op-setKit"></a>
 ## setKit
@@ -1179,12 +1165,12 @@ Arguments (`args`):
 { kit: KitDef }
 ```
 
-Types: [`KitDef`](types-c-l.md#type-kit-def).
+Types: [`KitDef`](types-e-m.md#type-kit-def).
 
 <a id="op-setLabels"></a>
 ## setLabels
 
-Writes: [`content.loadable`](content-blocks-shell.md#content-loadable), [`content.assets`](content-blocks-shell.md#content-assets).
+Writes: [`content.loadable`](content-blocks-animators.md#content-loadable), [`content.assets`](content-blocks-save-schema.md#content-assets).
 
 Arguments (`args`):
 
@@ -1200,7 +1186,7 @@ interface SetLabelsArgs {
 <a id="op-setLighting"></a>
 ## setLighting
 
-Writes: [`content.lighting`](content-blocks-shell.md#content-lighting).
+Writes: [`content.lighting`](content-blocks-save-schema.md#content-lighting).
 
 Arguments (`args`):
 
@@ -1208,12 +1194,12 @@ Arguments (`args`):
 { sceneId: string; lighting: LightingBake | null }
 ```
 
-Types: [`LightingBake`](types-c-l.md#type-lighting-bake).
+Types: [`LightingBake`](types-e-m.md#type-lighting-bake).
 
 <a id="op-setLightLayers"></a>
 ## setLightLayers
 
-Writes: [`content.lightLayers`](content-blocks-shell.md#content-lightLayers).
+Writes: [`content.lightLayers`](content-blocks-animators.md#content-lightLayers).
 
 Arguments (`args`):
 
@@ -1232,7 +1218,7 @@ Arguments (`args`):
 { material: MaterialDef }
 ```
 
-Types: [`MaterialDef`](types-l-s.md#type-material-def).
+Types: [`MaterialDef`](types-e-m.md#type-material-def).
 
 <a id="op-setMaterialProfile"></a>
 ## setMaterialProfile
@@ -1245,7 +1231,7 @@ Arguments (`args`):
 { profile: MaterialProfile }
 ```
 
-Types: [`MaterialProfile`](types-l-s.md#type-material-profile).
+Types: [`MaterialProfile`](types-e-m.md#type-material-profile).
 
 <a id="op-setModes"></a>
 ## setModes
@@ -1258,12 +1244,12 @@ Arguments (`args`):
 { modes: GameMode[] }
 ```
 
-Types: [`GameMode`](types-c-l.md#type-game-mode).
+Types: [`GameMode`](types-e-m.md#type-game-mode).
 
 <a id="op-setSaveSchema"></a>
 ## setSaveSchema
 
-Writes: [`content.saveSchema`](content-blocks-shell.md#content-saveSchema).
+Writes: [`content.saveSchema`](content-blocks-save-schema.md#content-saveSchema).
 
 Arguments (`args`):
 
@@ -1271,7 +1257,7 @@ Arguments (`args`):
 { schema: SaveSchema | null }
 ```
 
-Types: [`SaveSchema`](types-l-s.md#type-save-schema).
+Types: [`SaveSchema`](types-m-t.md#type-save-schema).
 
 <a id="op-setScenePlane"></a>
 ## setScenePlane
@@ -1282,7 +1268,7 @@ Arguments (`args`):
 { sceneId: string; plane: PlaneLock | null }
 ```
 
-Types: [`PlaneLock`](types-l-s.md#type-plane-lock).
+Types: [`PlaneLock`](types-m-t.md#type-plane-lock).
 
 <a id="op-setScriptLibrary"></a>
 ## setScriptLibrary
@@ -1295,12 +1281,12 @@ Arguments (`args`):
 ScriptLibraryPatch
 ```
 
-Types: [`ScriptLibraryPatch`](types-l-s.md#type-script-library-patch).
+Types: [`ScriptLibraryPatch`](types-m-t.md#type-script-library-patch).
 
 <a id="op-setSettings"></a>
 ## setSettings
 
-Writes: [`content.settings`](content-blocks-shell.md#content-settings).
+Writes: [`content.settings`](content-blocks-save-schema.md#content-settings).
 
 Arguments (`args`):
 
@@ -1315,7 +1301,7 @@ interface SetSettingsArgs {
 <a id="op-setShell"></a>
 ## setShell
 
-Writes: [`content.shell`](content-blocks-shell.md#content-shell).
+Writes: [`content.shell`](content-blocks-animators.md#content-shell).
 
 Arguments (`args`):
 
@@ -1323,12 +1309,12 @@ Arguments (`args`):
 { shell: GameShell | null }
 ```
 
-Types: [`GameShell`](types-c-l.md#type-game-shell).
+Types: [`GameShell`](types-e-m.md#type-game-shell).
 
 <a id="op-setSpeaker"></a>
 ## setSpeaker
 
-Writes: [`content.speakers`](content-blocks-shell.md#content-speakers).
+Writes: [`content.speakers`](content-blocks-animators.md#content-speakers).
 
 Arguments (`args`):
 
@@ -1336,12 +1322,12 @@ Arguments (`args`):
 { speaker: DialogueSpeaker }
 ```
 
-Types: [`DialogueSpeaker`](types-c-l.md#type-dialogue-speaker).
+Types: [`DialogueSpeaker`](types-a-e.md#type-dialogue-speaker).
 
 <a id="op-setStartScenes"></a>
 ## setStartScenes
 
-Writes: [`content.startScenes`](content-blocks-shell.md#content-startScenes).
+Writes: [`content.startScenes`](content-blocks-save-schema.md#content-startScenes).
 
 Arguments (`args`):
 
@@ -1358,7 +1344,7 @@ type SceneIndexArgs =
 <a id="op-setTags"></a>
 ## setTags
 
-Writes: [`content.tags`](content-blocks-shell.md#content-tags).
+Writes: [`content.tags`](content-blocks-animators.md#content-tags).
 
 Arguments (`args`):
 
@@ -1376,7 +1362,7 @@ interface SetTagsArgs {
 <a id="op-setTimeline"></a>
 ## setTimeline
 
-Writes: [`content.timelines`](content-blocks-shell.md#content-timelines).
+Writes: [`content.timelines`](content-blocks-animators.md#content-timelines).
 
 Arguments (`args`):
 
@@ -1384,7 +1370,7 @@ Arguments (`args`):
 { timeline: TimelineAsset }
 ```
 
-Types: [`TimelineAsset`](types-s-v.md#type-timeline-asset).
+Types: [`TimelineAsset`](types-t-w.md#type-timeline-asset).
 
 <a id="op-setTransform"></a>
 ## setTransform
@@ -1409,12 +1395,12 @@ Arguments (`args`):
 { document: UiDocument }
 ```
 
-Types: [`UiDocument`](types-s-v.md#type-ui-document).
+Types: [`UiDocument`](types-t-w.md#type-ui-document).
 
 <a id="op-setUiTheme"></a>
 ## setUiTheme
 
-Writes: [`content.uiThemes`](content-blocks-shell.md#content-uiThemes).
+Writes: [`content.uiThemes`](content-blocks-animators.md#content-uiThemes).
 
 Arguments (`args`):
 
@@ -1422,7 +1408,7 @@ Arguments (`args`):
 { theme: UiTheme }
 ```
 
-Types: [`UiTheme`](types-s-v.md#type-ui-theme).
+Types: [`UiTheme`](types-t-w.md#type-ui-theme).
 
 <a id="op-setVoxelKit"></a>
 ## setVoxelKit
@@ -1435,7 +1421,7 @@ Arguments (`args`):
 { kit: VoxelKit }
 ```
 
-Types: [`VoxelKit`](types-v-w.md#type-voxel-kit).
+Types: [`VoxelKit`](types-t-w.md#type-voxel-kit).
 
 <a id="op-undo"></a>
 ## undo
@@ -1486,7 +1472,7 @@ interface UpdateEntityArgs {
 <a id="op-updatePrefab"></a>
 ## updatePrefab
 
-Writes: [`content.prefabs`](content-blocks-shell.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-save-schema.md#content-prefabs).
 
 Arguments (`args`):
 

@@ -1,428 +1,8 @@
-# Types (LightingEntry to SetBehaviorPropertiesArgs)
+# Types (ModeTransition to TerrainLayer)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
-
-<a id="type-lighting-entry"></a>
-### LightingEntry
-
-Declared in `packages/project-model/src/lighting.ts`.
-
-```ts
-interface LightingEntry {
-  entityId: string;
-  /**
-   * A block layer's chunk [cx, cz]: the entry is that chunk's lightmap (the
-   * entity is the layer). Its UV1 is the chunk's lightmap layout
-   * (`chunkLightmapLayout`), and `layout` is that layout's digest at bake
-   * time: a chunk whose geometry changed since is drawn without it.
-   */
-  chunk?: [number, number];
-  layout?: string;
-  /** Index into `atlases`. */
-  atlas: number;
-  /**
-   * UV1 → atlas: `uv * [sx, sy] + [ox, oy]` (the object's UV1 bounding box
-   * onto its rectangle, so a piece using part of a shared UV1 atlas scales up).
-   */
-  scaleOffset: [number, number, number, number];
-}
-```
-
-<a id="type-lighting-tier"></a>
-### LightingTier
-
-Declared in `packages/project-model/src/quality-levels.ts`.
-
-```ts
-type LightingTier = (typeof LIGHTING_TIERS)[number];
-```
-
-<a id="type-loadable-item-ref"></a>
-### LoadableItemRef
-
-Declared in `packages/commands/src/loadable-ops.ts`.
-
-```ts
-/** An asset or a resource, by kind and id. */
-interface LoadableItemRef {
-  kind: string;
-  id: string;
-}
-```
-
-<a id="type-material-parameter-types"></a>
-### MATERIAL_PARAMETER_TYPES
-
-Declared in `packages/project-model/src/material-graph-kinds.ts`.
-
-```ts
-/**
- * The types an exposed material parameter may have (`color` is a vec3 edited
- * as a colour). `data` is a small grid of RGBA8 cells (at most
- * {@link MATERIAL_DATA_MAX} × {@link MATERIAL_DATA_MAX}) that scripts write
- * per object at run time and Sample data nodes read — appended last so every
- * existing list keeps its order.
- */
-const MATERIAL_PARAMETER_TYPES: readonly ["float", "vec2", "vec3", "vec4", "color", "texture", "data"];
-```
-
-<a id="type-material-shaders"></a>
-### MATERIAL_SHADERS
-
-Declared in `packages/project-model/src/material-schema.ts`.
-
-```ts
-const MATERIAL_SHADERS: readonly ["standard", "foliage", "kit", "unlit", "water", "trim", "decal"];
-```
-
-<a id="type-material-def"></a>
-### MaterialDef
-
-Declared in `packages/project-model/src/materials.ts`.
-
-```ts
-interface MaterialDef {
-  materialId: string;
-  name: string;
-  shader: MaterialShader;
-  params: Record<string, MaterialParamValue>;
-  textures: Record<string, string>;
-  /**
-   * The exposed parameters of a graph material (read by its
-   * Parameter nodes; objects may override the public ones with the
-   * `materialParams` component). Absent = none.
-   */
-  parameters?: MaterialParameter[];
-  /**
-   * A node graph (graph kind `material`). A material with a graph
-   * is a graph material: at render time the graph replaces `shader`, `params`
-   * and `textures` (it compiles to TSL; the shader part stays for "Remove
-   * graph").
-   */
-  graph?: GraphData;
-  /**
-   * A material instance — this material is its parent's (another
-   * material or instance, by materialId) with some values changed: `params`
-   * and `textures` over the parent's (a shader material), `values` over the
-   * parent's parameter defaults (a graph material). An instance has no graph
-   * or parameters of its own and its `shader` is its parent's. Anything that
-   * names a material (an object's, a model asset's or a block type's mapping,
-   * overrides, effects, timelines) may name an instance; the runtime gets it
-   * resolved (`resolveMaterialInstances`).
-   */
-  instanceOf?: string;
-  /** Instances of graph materials: parameter key → value (see `MaterialParameter.default`). */
-  values?: Record<string, MaterialValue>;
-  /**
-   * A trim material's row table (`shader: 'trim'`, required there and only there; `trim-sheet.ts`). An
-   * instance uses its root's table: a sheet laid out differently is a material of its own.
-   */
-  trim?: TrimSheet;
-  /**
-   * A decal material's cell of a trim sheet (`shader: 'decal'` only, on a root material; `decals.ts`): its
-   * textures are the sheet's, inside the cell. Absent: its own texture slots.
-   */
-  decal?: DecalCellRef;
-  /**
-   * Where a decal material's images are on the build's decal pages (`decal-pages.ts`). Only a build writes it,
-   * on the materials it hands the runtime; a project never stores one.
-   */
-  decalPage?: DecalPageRef;
-  /**
-   * A layered material's names for its texture-array layers, shown in the
-   * layer palette (index i = array layer i). "" or past the list's end: the
-   * name of the texture in that layer's slot. Absent: every layer named by
-   * its texture. A material instance uses its root's names.
-   */
-  layerNames?: string[];
-  /**
-   * A layered material's trim sheets: per texture-array layer, the trim
-   * material whose row table that layer's textures follow ("" or past the
-   * end: none). A layer whose UV source is the mesh's own UVs reads its
-   * sheet inside the rows (the row-safe mip limit), and generated
-   * architecture wearing the material lays its strips out on those rows.
-   * Every sheet named must share one row table (a problem lists the rows
-   * that differ). A build writes the table itself (`trim`) onto the material
-   * it hands the runtime, so the sheets need not ship. A material instance
-   * uses its root's.
-   */
-  layerSheets?: string[];
-  /**
-   * Its physics (`material-profiles.ts`): a profile and the numbers it changes. Absent: the engine's defaults. An
-   * instance's numbers override its chain's one by one.
-   */
-  physical?: MaterialPhysical;
-  /**
-   * The game's own data (sounds, break tags, …): any JSON, kept and shipped, never read by the engine. An
-   * instance's top-level keys override its chain's.
-   */
-  gameData?: MaterialGameData;
-  /**
-   * Its voxel use (`voxel-materials.ts`): a voxel material id, construction / terrain / liquid, its kit, tile and
-   * height depth in metres, wall / floor / ceiling texture sets. Absent: not a voxel material. An instance with its
-   * own (and its own id) is a voxel variant of its chain's; without, a mesh variant only.
-   */
-  voxel?: MaterialVoxel;
-}
-```
-
-<a id="type-material-game-data"></a>
-### MaterialGameData
-
-Declared in `packages/project-model/src/material-profiles.ts`.
-
-```ts
-/** Opaque game data (any JSON within the kit format's depth bound). */
-type MaterialGameData = GameDataJson;
-```
-
-<a id="type-material-parameter"></a>
-### MaterialParameter
-
-Declared in `packages/project-model/src/materials.ts`.
-
-```ts
-/** An exposed parameter of a graph material. */
-interface MaterialParameter {
-  /** The name Parameter nodes and overrides use (an identifier). */
-  key: string;
-  type: MaterialParameterType;
-  /**
-   * float: a number; vec2–4: 2–4 numbers; color: "#rrggbb"; texture: a texture asset id or "" (none),
-   * or per-layer slots — one single-layer texture asset id per array layer (`texture-slots.ts`);
-   * data: the RGBA bytes (4 integers 0–255) every cell starts with.
-   */
-  default: MaterialValue;
-  /** Data only (required there): the grid's cells [width, height], 1–64 each. */
-  size?: [number, number];
-  /** float / vec2–4: the range the value (every component) stays in. */
-  min?: number;
-  max?: number;
-  /** Like script properties: public (absent) = objects may override it; private = the material's own value only. */
-  visibility?: 'public' | 'private';
-  /**
-   * vec4 only, a per-layer setting (one component per layer of a layered
-   * material): the values of texture-array layers 4, 5, … — a terrain draws
-   * any number of layers through four slots and reads each layer's own value
-   * (absent, or past its end: layer L takes component L % 4).
-   */
-  extraLayers?: number[];
-  label?: string;
-  group?: string;
-  tooltip?: string;
-}
-```
-
-<a id="type-material-parameter-type"></a>
-### MaterialParameterType
-
-Declared in `packages/project-model/src/material-graph-kinds.ts`.
-
-```ts
-type MaterialParameterType = (typeof MATERIAL_PARAMETER_TYPES)[number];
-```
-
-<a id="type-material-parameter-value"></a>
-### MaterialParameterValue
-
-Declared in `packages/project-model/src/materials.ts`.
-
-```ts
-/** The value an object stores to override a public parameter (see `MaterialParameter.default`; never per-layer slots). */
-type MaterialParameterValue = number | number[] | string;
-```
-
-<a id="type-material-param-value"></a>
-### MaterialParamValue
-
-Declared in `packages/project-model/src/material-schema.ts`.
-
-```ts
-type MaterialParamValue = number | boolean | string | [number, number];
-```
-
-<a id="type-material-physical"></a>
-### MaterialPhysical
-
-Declared in `packages/project-model/src/material-profiles.ts`.
-
-```ts
-/** A material's physical block: a profile and the numbers it changes. */
-interface MaterialPhysical extends PhysicalValues {
-  /** A profile id (an engine one or the project's). Absent: the engine's defaults. */
-  profile?: string;
-}
-```
-
-<a id="type-material-profile"></a>
-### MaterialProfile
-
-Declared in `packages/project-model/src/material-profiles.ts`.
-
-```ts
-interface MaterialProfile extends PhysicalValues {
-  profileId: string;
-  name: string;
-  /** The game's defaults for every material of the profile (sounds, break tags …), never read by the engine. */
-  gameData?: MaterialGameData;
-}
-```
-
-<a id="type-material-shader"></a>
-### MaterialShader
-
-Declared in `packages/project-model/src/material-schema.ts`.
-
-```ts
-type MaterialShader = (typeof MATERIAL_SHADERS)[number];
-```
-
-<a id="type-material-value"></a>
-### MaterialValue
-
-Declared in `packages/project-model/src/materials.ts`.
-
-```ts
-/** A material's or an instance's value of a parameter: an override's, or per-layer texture slots (`texture-slots.ts`). */
-type MaterialValue = MaterialParameterValue | string[];
-```
-
-<a id="type-material-voxel"></a>
-### MaterialVoxel
-
-Declared in `packages/project-model/src/voxel-materials.ts`.
-
-```ts
-interface MaterialVoxel {
-  /** The voxel material id, 1–{@link VOXEL_MATERIAL_LIMITS.idMax}, unique in the project. */
-  id: number;
-  /** Required on a material; an instance may leave it to its chain. */
-  use?: VoxelMaterialUse;
-  /** The voxel kit whose pieces its edges draw (absent: none; never with liquid or gas). */
-  kit?: string;
-  /** Metres one texture repeat covers (absent: {@link voxelTileMetresDefault}). */
-  tileMetres?: number;
-  /** Metres between the height map's 1 (the surface) and 0 (absent: {@link VOXEL_MATERIAL_LIMITS.heightDepthDefault}). */
-  heightDepth?: number;
-  /** Metres over which it blends into a neighbouring material, 0–{@link VOXEL_MATERIAL_LIMITS.blendMetresMax} (absent: its world's; the smaller of two wins where they meet). */
-  blendMetres?: number;
-  /** Texture sets per surface (absent: the material's own look on every surface). */
-  surfaces?: Partial<Record<VoxelSurface, VoxelTextureSet>>;
-  /** A gas's plain look (only with the gas use; absent: the defaults). */
-  gas?: VoxelGasLook;
-  /** The dressing asset whose species grow on its surfaces (absent: none; never with liquid or gas). */
-  dressing?: string;
-}
-```
-
-<a id="type-mode-blend"></a>
-### ModeBlend
-
-Declared in `packages/project-model/src/modes.ts`.
-
-```ts
-type ModeBlend = 'cut' | 'linear' | 'eased';
-```
-
-<a id="type-model-occluder-modes"></a>
-### MODEL_OCCLUDER_MODES
-
-Declared in `packages/project-model/src/model-occluders.ts`.
-
-```ts
-/** What of a model counts as an occluder (absent: `auto`). */
-const MODEL_OCCLUDER_MODES: readonly ["auto", "occ", "none"];
-```
-
-<a id="type-model-animation-roles-value"></a>
-### ModelAnimationRolesValue
-
-Declared in `packages/commands/src/types.ts`.
-
-```ts
-/** The three role keys, all required, in canonical order. */
-interface ModelAnimationRolesValue {
-  idle: AnimationRoleBindingValue;
-  run: AnimationRoleBindingValue;
-  airborne: AnimationRoleBindingValue;
-}
-```
-
-<a id="type-model-args"></a>
-### ModelArgs
-
-Declared in `packages/commands/src/entity-types.ts`.
-
-```ts
-/** Model args for createEntity: only when `kind` is `"model"`. */
-interface ModelArgs {
-  asset: { assetId: string };
-  /** One named piece of a multi-piece GLB (absent = the whole file). */
-  piece?: string;
-}
-```
-
-<a id="type-model-collider-kind"></a>
-### ModelColliderKind
-
-Declared in `packages/project-model/src/model-collision.ts`.
-
-```ts
-/**
- * What a conversion makes: a box around the render geometry; a hull or
- * mesh of the collision node (else the geometry); its XY outline as a
- * polygon prism; or a compound of the collision node's convex parts.
- */
-type ModelColliderKind = 'box' | 'convex' | 'mesh' | 'polygon' | 'compound';
-```
-
-<a id="type-model-lod-settings"></a>
-### ModelLodSettings
-
-Declared in `packages/project-model/src/model-lod.ts`.
-
-```ts
-/** A model's LOD group settings (its import settings). */
-interface ModelLodSettings {
-  /** Below `screenSizes[i]` level i+1 takes over (decreasing, each in (0, 1]). */
-  screenSizes?: number[];
-  /** Below this screen size the model is not drawn (0: always drawn). */
-  cullSize?: number;
-}
-```
-
-<a id="type-model-occluder-mode"></a>
-### ModelOccluderMode
-
-Declared in `packages/project-model/src/model-occluders.ts`.
-
-```ts
-type ModelOccluderMode = (typeof MODEL_OCCLUDER_MODES)[number];
-```
-
-<a id="type-model-voxel-stamp"></a>
-### ModelVoxelStamp
-
-Declared in `packages/project-model/src/model-stamp.ts`.
-
-```ts
-/** A model asset's stamp materials: the voxel material its solid cells carry and its cover cells' (each absent: not chosen yet). */
-interface ModelVoxelStamp {
-  solid?: number;
-  cover?: number;
-}
-```
-
-<a id="type-mode-physics"></a>
-### ModePhysics
-
-Declared in `packages/project-model/src/modes.ts`.
-
-```ts
-type ModePhysics = 'run' | 'hold';
-```
 
 <a id="type-mode-transition"></a>
 ### ModeTransition
@@ -613,16 +193,6 @@ Declared in `packages/commands/src/instance-stroke-ops.ts`.
 interface PaintInstancesArgs extends InstanceStroke {
   entityId: string;
 }
-```
-
-<a id="type-paint-target"></a>
-### PaintTarget
-
-Declared in `packages/project-model/src/block-grid.ts`.
-
-```ts
-/** What a paint dab paints: the tops' lattice, the walls' points (a layer with wall paint), or both. */
-type PaintTarget = 'tops' | 'walls' | 'both';
 ```
 
 <a id="type-paint-vec3"></a>
@@ -1209,6 +779,16 @@ interface RenameFolderArgs {
 }
 ```
 
+<a id="type-retired-object"></a>
+### RetiredObject
+
+Declared in `packages/project-model/src/retired-formats.ts`.
+
+```ts
+/** A retired value as stored: a JSON object kept as read. */
+type RetiredObject = Record<string, unknown>;
+```
+
 <a id="type-rule-conditions"></a>
 ### RuleConditions
 
@@ -1475,15 +1055,6 @@ interface ScriptLibraryPatch {
 }
 ```
 
-<a id="type-sculpt-op"></a>
-### SculptOp
-
-Declared in `packages/project-model/src/block-sculpt.ts`.
-
-```ts
-type SculptOp = 'raise' | 'lower' | 'smooth' | 'flatten';
-```
-
 <a id="type-set-address-args"></a>
 ### SetAddressArgs
 
@@ -1542,4 +1113,492 @@ interface SetBehaviorPropertiesArgs {
   /** Partial map of declared keys; omitted keys take their declaration default. */
   values?: Record<string, PropertyValue>;
 }
+```
+
+<a id="type-set-component-args"></a>
+### SetComponentArgs
+
+Declared in `packages/commands/src/types.ts`.
+
+```ts
+/** `setComponent` args. */
+interface SetComponentArgs {
+  entityId: string;
+  component: OwnedComponent;
+  /** Non-empty partial object of that component's fields; `null` removes an
+   *  add-capable component (the collider/controller pair and the six v3 ones) and is
+   *  never a removal for `box`/`camera`/`model`. */
+  value: Record<string, unknown> | null;
+  /**
+   * More objects that take the same `value` (each merged into its own
+   * component, as `entityId`'s is), in the same transaction: one revision,
+   * one undo — an edit of a multi-selection. Distinct, without `entityId`.
+   */
+  entityIds?: string[];
+  /**
+   * With `entityIds`: each further object's own partial value, in the same
+   * order (absent: `value` for each) — a field edited on a multi-selection
+   * whose other parts differ per object (one decal's width among sizes).
+   */
+  values?: Record<string, unknown>[];
+}
+```
+
+<a id="type-set-edit"></a>
+### SetEdit
+
+Declared in `packages/voxel/src/edit-command.ts`.
+
+```ts
+/** Cells set exactly (the runtime's set: one command per gameplay action). */
+interface SetEdit extends EditBase {
+  readonly kind: 'set';
+  /** Cells, x y z flat, integers. */
+  readonly cells: readonly number[];
+  readonly voxel: SetVoxel;
+}
+```
+
+<a id="type-set-labels-args"></a>
+### SetLabelsArgs
+
+Declared in `packages/commands/src/loadable-ops.ts`.
+
+```ts
+/** `setLabels` args: labels added to and removed from every item named. */
+interface SetLabelsArgs {
+  items: LoadableItemRef[];
+  add?: string[];
+  remove?: string[];
+}
+```
+
+<a id="type-set-settings-args"></a>
+### SetSettingsArgs
+
+Declared in `packages/commands/src/types.ts`.
+
+```ts
+/** `setSettings` args. */
+interface SetSettingsArgs {
+  /** Non-empty partial map over the declared keys. */
+  settings: SettingsMap;
+}
+```
+
+<a id="type-set-tags-args"></a>
+### SetTagsArgs
+
+Declared in `packages/commands/src/types.ts`.
+
+```ts
+/**
+ * `setTags`: the whole tag registry. An entry with `bit` keeps
+ * that bit (a rename keeps the bit); an entry without one gets the lowest
+ * free bit. A tag an entity still carries cannot be left out.
+ */
+interface SetTagsArgs {
+  tags: { bit?: number; name: string }[];
+}
+```
+
+<a id="type-settings-engine-bindings"></a>
+### SETTINGS_ENGINE_BINDINGS
+
+Declared in `packages/project-model/src/save-schema.ts`.
+
+```ts
+/** Engine settings a settings field may drive (the host applies them). */
+const SETTINGS_ENGINE_BINDINGS: readonly ["music", "sfx", "ui", "quality", "frameRateCap", "ambientOcclusion", "renderScale", "dynamicResolution"];
+```
+
+<a id="type-settings-engine-binding"></a>
+### SettingsEngineBinding
+
+Declared in `packages/project-model/src/save-schema.ts`.
+
+```ts
+type SettingsEngineBinding = (typeof SETTINGS_ENGINE_BINDINGS)[number];
+```
+
+<a id="type-settings-field"></a>
+### SettingsField
+
+Declared in `packages/project-model/src/save-schema.ts`.
+
+```ts
+interface SettingsField {
+  key: string;
+  type: 'bool' | 'number' | 'string' | 'enum';
+  default: SettingsFieldValue;
+  label?: string;
+  min?: number;
+  max?: number;
+  /** enum: the choices. */
+  values?: string[];
+  /**
+   * An engine setting this field drives (music/sfx/ui: a number 0–1; quality: an enum of the project's quality level ids (low/medium/high unless it lists its own); frameRateCap: an enum of 30/60/120/none;
+   * ambientOcclusion: an enum of off/ssao/gtao; renderScale: a number within 0.5–1; dynamicResolution: a bool).
+   */
+  engine?: SettingsEngineBinding;
+}
+```
+
+<a id="type-settings-field-value"></a>
+### SettingsFieldValue
+
+Declared in `packages/project-model/src/save-schema.ts`.
+
+```ts
+type SettingsFieldValue = boolean | number | string;
+```
+
+<a id="type-settings-map"></a>
+### SettingsMap
+
+Declared in `packages/project-model/src/types-v2.ts`.
+
+```ts
+type SettingsMap = Record<string, SettingsValue>;
+```
+
+<a id="type-settings-value"></a>
+### SettingsValue
+
+Declared in `packages/project-model/src/types-v2.ts`.
+
+```ts
+type SettingsValue = number | boolean | string;
+```
+
+<a id="type-set-transform-args"></a>
+### SetTransformArgs
+
+Declared in `packages/commands/src/types.ts`.
+
+```ts
+interface SetTransformArgs {
+  entityId: string;
+  transform: PartialTransformArgs;
+}
+```
+
+<a id="type-set-voxel"></a>
+### SetVoxel
+
+Declared in `packages/voxel/src/edit-command.ts`.
+
+```ts
+/** A voxel written exactly, shape included (runtime set). */
+interface SetVoxel extends EditVoxel {
+  readonly shape: number;
+}
+```
+
+<a id="type-shell-screens"></a>
+### SHELL_SCREENS
+
+Declared in `packages/project-model/src/shell.ts`.
+
+```ts
+/** The shell's screens a project draws with its own UI documents. */
+const SHELL_SCREENS: readonly ["title", "pause", "settings", "controls", "save", "load"];
+```
+
+<a id="type-shell-scene"></a>
+### ShellScene
+
+Declared in `packages/project-model/src/shell.ts`.
+
+```ts
+interface ShellScene {
+  /** A scene of the project. */
+  scene: string;
+  /** The player spawn the character starts at (a playerSpawn object in that scene; absent: it stays where it is). */
+  spawn?: string;
+  /** Seconds the view fades out before a move to this scene and back in after it (0–5; absent: no fade). */
+  fade?: number;
+  /** The fade's colour (#rrggbb; absent: black). */
+  fadeColor?: string;
+}
+```
+
+<a id="type-shell-screen"></a>
+### ShellScreen
+
+Declared in `packages/project-model/src/shell.ts`.
+
+```ts
+type ShellScreen = (typeof SHELL_SCREENS)[number];
+```
+
+<a id="type-shell-simulate"></a>
+### ShellSimulate
+
+Declared in `packages/project-model/src/shell.ts`.
+
+```ts
+/** What runs while a shell screen shows. */
+type ShellSimulate = 'pause' | 'scripts';
+```
+
+<a id="type-sky-config"></a>
+### SkyConfig
+
+Declared in `packages/project-model/src/materials.ts`.
+
+```ts
+/** The sky (background + image-based lighting). */
+interface SkyConfig {
+  /** procedural: physically based (Preetham); gradient: three colours; texture: an equirect or six-face image; color: solid. */
+  mode: 'procedural' | 'gradient' | 'texture' | 'color';
+  turbidity?: number;
+  rayleigh?: number;
+  mieCoefficient?: number;
+  mieDirectionalG?: number;
+  /** true (default): the sun sits opposite the scene's directional light; false: sunElevation/sunAzimuth. */
+  sunFromLight?: boolean;
+  sunElevation?: number;
+  sunAzimuth?: number;
+  /** The physical sky's clouds: the share of the sky they cover (0: clear) and how solid they are (0: none). They drift along the scene's global wind. */
+  cloudCoverage?: number;
+  cloudDensity?: number;
+  /** Seconds of drift behind the clouds when the clock starts: every run (and replay) starts on the same sky. */
+  cloudTime?: number;
+  topColor?: string;
+  horizonColor?: string;
+  bottomColor?: string;
+  color?: string;
+  /** An equirectangular texture asset. */
+  texture?: string;
+  /** Six texture assets px, nx, py, ny, pz, nz (instead of `texture`). */
+  cube?: [string, string, string, string, string, string];
+  /**
+   * A texture sky's turn about +Y in degrees (absent: 0), counter-clockwise
+   * seen from above: the background and the image-based lighting turn
+   * together, so a painted sun can be lined up with the key light.
+   */
+  rotation?: number;
+  /** Background brightness. */
+  intensity?: number;
+  /** Image-based lighting strength from the sky (0 = none). */
+  environmentIntensity?: number;
+}
+```
+
+<a id="type-stair-facing"></a>
+### StairFacing
+
+Declared in `packages/voxel/src/structures/definition.ts`.
+
+```ts
+/** Which way a stair climbs. */
+type StairFacing = '+x' | '-x' | '+z' | '-z';
+```
+
+<a id="type-stamp-edit"></a>
+### StampEdit
+
+Declared in `packages/voxel/src/edit-command.ts`.
+
+```ts
+/**
+ * A voxelized mesh placed with a transform: world = origin + scale × yaw(local),
+ * yaw about the vertical axis given as [cos, sin] (resolved by the tool).
+ * `stamp.hash` names the exact shape (stampShapeHash), so a changed stamp
+ * asset is refused rather than silently giving different voxels.
+ */
+interface StampEdit extends EditBase {
+  readonly kind: 'stamp';
+  readonly stamp: { readonly id: string; readonly hash: string };
+  readonly origin: readonly [number, number, number];
+  readonly yaw: readonly [number, number];
+  readonly scale: number;
+  readonly mode: EditMode;
+  readonly voxel?: EditVoxel;
+  readonly smooth: boolean;
+}
+```
+
+<a id="type-stored-vertex-colors"></a>
+### StoredVertexColors
+
+Declared in `packages/project-model/src/types-v3.ts`.
+
+```ts
+/** A model's stored COLOR_0 setting (absent: data); see `AssetRecordV3.vertexColors`. */
+type StoredVertexColors = 'tint' | 'trim';
+```
+
+<a id="type-stroke-surface-sample"></a>
+### StrokeSurfaceSample
+
+Declared in `packages/project-model/src/instance-brush.ts`.
+
+```ts
+/** The surface under one candidate: its height and the normal's X and Z (Y follows); null: nothing there. */
+type StrokeSurfaceSample = [number, number, number] | null;
+```
+
+<a id="type-structure-opening"></a>
+### StructureOpening
+
+Declared in `packages/voxel/src/structures/definition.ts`.
+
+```ts
+interface StructureOpening {
+  readonly id: string;
+  /** The polygon whose edge it is on. */
+  readonly polygon: string;
+  /** Edge k of that polygon: point k to point k + 1. */
+  readonly edge: number;
+  readonly storey: number;
+  /** Cells from the edge's start to the opening's first cell. */
+  readonly at: number;
+  readonly width: number;
+  readonly height: number;
+  /** Cells between the storey's floor and the opening's bottom (0: a door). */
+  readonly sill: number;
+  /** The prop that fills it (a door, a window), when one is chosen. */
+  readonly prop?: string;
+}
+```
+
+<a id="type-structure-stair"></a>
+### StructureStair
+
+Declared in `packages/voxel/src/structures/definition.ts`.
+
+```ts
+interface StructureStair {
+  readonly id: string;
+  /** The polygon it stands in. */
+  readonly polygon: string;
+  /** The storey it climbs from (to the next). */
+  readonly from: number;
+  /** The first step's cell, [x, z]. */
+  readonly at: readonly [number, number];
+  readonly facing: StairFacing;
+}
+```
+
+<a id="type-surface-bake"></a>
+### SurfaceBake
+
+Declared in `packages/project-model/src/lighting.ts`.
+
+```ts
+/**
+ * The saved result of the live lighting: what WebGL 2, the low tier and
+ * exports draw, and what live tiers start from.
+ *
+ * `files` are texture assets, each a 16-bit RGBA PNG used as a byte
+ * container (the three-adapter's `surface-bake-file.ts` writes and reads
+ * it): concatenated, their bytes are one saved file holding the tiles'
+ * places, the cache's pages (RGBA half floats) and the probes' tiles as the
+ * probe lighting draws them. The rest is a summary for the editor and the
+ * stale check.
+ */
+interface SurfaceBake {
+  /** ISO-8601 time of the bake. */
+  createdAt: string;
+  files: string[];
+  /** The cache level its tiles were saved at (0: 10 cm texels, each level doubles). */
+  level: number;
+  /** Cache tiles, pages and texels saved, probes saved, and the files' bytes. */
+  tiles: number;
+  pages: number;
+  probes: number;
+  bytes: number;
+  /** The run's time to settle (ms). */
+  millis: number;
+  /** Hashes of the baked/mixed lights and the static objects at bake time (stale check). */
+  lightsHash: string;
+  staticsHash: string;
+  /** The texture sky's turn the probes saw (degrees; absent: 0). */
+  skyRotation?: number;
+  /** Terrain rings saved (absent: none, or a bake made before terrain was saved). */
+  rings?: number;
+}
+```
+
+<a id="type-surface-mode"></a>
+### SurfaceMode
+
+Declared in `packages/voxel/src/edit-command.ts`.
+
+```ts
+/**
+ * What only a brush does: it moves what is there instead of writing a voxel.
+ * - `smooth` relaxes the ground's surface under the brush (no voxel), or the
+ *   density of the gas its voxel names;
+ * - `flatten` moves the ground's surface toward the plane at `height`.
+ */
+type SurfaceMode = 'smooth' | 'flatten';
+```
+
+<a id="type-surface-preset-name"></a>
+### SurfacePresetName
+
+Declared in `packages/commands/src/change-types.ts`.
+
+```ts
+/** The three built-in surface-preset names. */
+type SurfacePresetName = 'matte-ground' | 'signal-red' | 'emissive-accent';
+```
+
+<a id="type-surface-rule"></a>
+### SurfaceRule
+
+Declared in `packages/project-model/src/surface-rules.ts`.
+
+```ts
+interface SurfaceRule {
+  /** What the rule is called in the editor ("Rock on steep slopes"; absent: a summary of its conditions). Paints nothing. */
+  name?: string;
+  /** The material layer it paints (block layers: 0-3, the four their paint carries). */
+  layer: number;
+  /** How much of its layer it gives where every condition holds (0-1; absent: 1). */
+  strength?: number;
+  /** Only tops or only walls (a face whose box-mapping projection is sideways; terrain is all tops); absent: both. */
+  face?: 'top' | 'wall';
+  /** World height (metres). */
+  height?: RuleRange;
+  /** Slope from level (degrees: 0 flat, 90 a wall). */
+  slope?: RuleRange;
+  /** Cavity (metres): how far the ground `radius` metres around lies above the point — positive in hollows, negative on ridges. */
+  cavity?: RuleRange & { radius?: number };
+  /** A noise mask (0-1) over world space, its bumps `scale` metres apart. */
+  noise?: RuleRange & { scale: number; seed?: number };
+  /** The share (0-1) the rules before this one left to `layer` ("where rock is below 0.3"). */
+  weight?: RuleRange & { layer: number };
+  /** Block layers only: the block types it paints (terrain never matches a rule that names them). */
+  blocks?: string[];
+  /** Block layers only: cell metadata the cell must hold (its own value or its block type's). */
+  meta?: Record<string, CellMetaValue>;
+}
+```
+
+<a id="type-terrain-erosion-layer"></a>
+### TerrainErosionLayer
+
+Declared in `packages/project-model/src/terrain-layers.ts`.
+
+```ts
+interface TerrainErosionLayer extends LayerCommon {
+  kind: 'erosion';
+  /** What its runs changed, per tile (absent tiles: nothing). */
+  tiles?: TerrainLayerTileRef[];
+  /** The settings it last ran with (the tools offer them again). */
+  settings?: ErosionSettings;
+}
+```
+
+<a id="type-terrain-layer"></a>
+### TerrainLayer
+
+Declared in `packages/project-model/src/terrain-layers.ts`.
+
+```ts
+type TerrainLayer = TerrainStampsLayer | TerrainErosionLayer | TerrainSplinesLayer;
 ```
