@@ -32,15 +32,12 @@ import { authoredSegments, type PathSamples, pathPointAt, samplePath } from './a
 import { fillBaseY, fillOutline, fillPolygon, writeFill } from './arch-fill';
 import { openingSpan, writeFrame, writeReveals } from './arch-opening';
 import { profileBounds, resolveProfile, type SweepCut, type SweepFrames, sweepFrames, sweepPointAt, sweepProfile } from './arch-sweep';
-import { BLOCK_LAYER_DEFAULT, CHUNK_SIZE as BLOCK_CHUNK_CELLS } from './block-layers';
 import { layerSheetRows } from './layered-surface';
-import { paintArchitectureColours } from './trim-paint';
 import {
   ARCHITECTURE_AO_DEFAULTS,
   ARCHITECTURE_CHUNK_DEFAULT,
   ARCHITECTURE_MATERIAL_SLOT,
   ARCHITECTURE_PANE_MATERIAL_SLOT,
-  type ArchitecturePaint,
   ARCHITECTURE_STEP_DEFAULT,
   type ArchitectureComponent,
   type ArchitectureElement,
@@ -272,9 +269,7 @@ export function architectureChunkKeys(c: ArchitectureComponent, sheets: Architec
   const out = new Map<string, ArchitectureChunkKey>();
   for (const [k, { hashes, elements, weights }] of per) {
     const [cx, cz] = k.split(',').map(Number) as [number, number];
-    // The layer's wall paint the chunk's faces may read goes into its key: a stroke re-makes only the chunks under it.
-    const paint = c.paint === undefined ? '' : `|${paintKeyFor(c.paint, cx, cz, size)}`;
-    const { key, cuts, partKeys } = chunkKeysOf(`${commonHash}|${k}`, paint, hashes, weights);
+    const { key, cuts, partKeys } = chunkKeysOf(`${commonHash}|${k}`, hashes, weights);
     if (cuts.length === 0) {
       out.set(k, { cx, cz, key, elements });
       continue;
@@ -295,7 +290,7 @@ interface ChunkKeys {
 }
 
 /**
- * The last keys made per chunk place (with the settings and paint): keying
+ * The last keys made per chunk place (with the settings): keying
  * an object again after an edit finds a chunk none of whose elements changed
  * by comparing its hashes, not hashing them again. A few per place (objects
  * sharing a place take turns); a cache's bound, not a project's.
@@ -305,16 +300,16 @@ const CHUNK_KEYS_PER_PLACE = 4;
 /** Chunk places remembered before the oldest go. */
 const CHUNK_PLACES_KEPT = 65536;
 
-function chunkKeysOf(place: string, paint: string, hashes: readonly string[], weights: readonly number[]): ChunkKeys {
-  const at = place + paint;
+function chunkKeysOf(place: string, hashes: readonly string[], weights: readonly number[]): ChunkKeys {
+  const at = place;
   const list = chunkKeysMemo.get(at);
   if (list !== undefined) {
     for (const known of list) if (known.hashes.length === hashes.length && known.hashes.every((h, i) => h === hashes[i])) return known;
   }
   const cuts = partCuts(hashes, weights);
   const partKeys: string[] = [];
-  for (let p = 0; cuts.length > 0 && p <= cuts.length; p++) partKeys.push(sha256HexOfText(`${place}|part|${hashes.slice(p === 0 ? 0 : cuts[p - 1]!, p < cuts.length ? cuts[p]! : hashes.length).join(',')}${paint}`));
-  const made: ChunkKeys = { hashes, key: sha256HexOfText(`${place}|${hashes.join(',')}${paint}`), cuts, partKeys };
+  for (let p = 0; cuts.length > 0 && p <= cuts.length; p++) partKeys.push(sha256HexOfText(`${place}|part|${hashes.slice(p === 0 ? 0 : cuts[p - 1]!, p < cuts.length ? cuts[p]! : hashes.length).join(',')}`));
+  const made: ChunkKeys = { hashes, key: sha256HexOfText(`${place}|${hashes.join(',')}`), cuts, partKeys };
   const next = [made, ...(list ?? [])].slice(0, CHUNK_KEYS_PER_PLACE);
   chunkKeysMemo.delete(at);
   chunkKeysMemo.set(at, next);
@@ -409,41 +404,6 @@ function sameProfile(a: ArchitectureProfile | null, b: ArchitectureProfile | nul
   return a === b || (a !== null && b !== null && JSON.stringify(a) === JSON.stringify(b));
 }
 
-/** Metres past a chunk's sides its faces may reach (a sweep cell's half and a wall's thickness, with room). */
-const PAINT_MARGIN = 2;
-
-/** The layer chunks ("cx,cz") the faces of chunk (cx, cz) may read paint from (overlapping it, with a margin) that hold some. */
-function paintChunkKeys(paint: ArchitecturePaint, cx: number, cz: number, size: number): string[] {
-  const out: string[] = [];
-  const span = (lo: number, axis: 0 | 2): [number, number] => {
-    const cell = (paint.cellSize[axis] ?? 1) * BLOCK_CHUNK_CELLS;
-    const o = paint.offset[axis] ?? 0;
-    return [Math.floor((lo - PAINT_MARGIN + o) / cell), Math.floor((lo + size + PAINT_MARGIN + o) / cell)];
-  };
-  const [x0, x1] = span(cx * size, 0);
-  const [z0, z1] = span(cz * size, 2);
-  for (let x = x0; x <= x1; x++) {
-    for (let z = z0; z <= z1; z++) {
-      const k = `${x},${z}`;
-      if (paint.chunks[k] !== undefined) out.push(k);
-    }
-  }
-  return out;
-}
-
-/** The wall paint chunks the faces of chunk (cx, cz) may read. */
-function paintChunksFor(paint: ArchitecturePaint, cx: number, cz: number, size: number): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const k of paintChunkKeys(paint, cx, cz, size)) out[k] = paint.chunks[k]!;
-  return out;
-}
-
-/** What a chunk's key takes of the paint it may read: each layer chunk's hash (made once with the paint) and place. */
-function paintKeyFor(paint: ArchitecturePaint, cx: number, cz: number, size: number): string {
-  const parts = paintChunkKeys(paint, cx, cz, size).map((k) => `${k}:${paint.hashes?.[k] ?? hashText64(paint.chunks[k]!)}`);
-  return `${paint.cellSize.join(',')}|${paint.offset.join(',')}|${parts.join(';')}`;
-}
-
 /** The profiles an element sweeps (its own, its openings' frames, its piece's), sorted. */
 function elementProfiles(e: ArchitectureElement): string[] {
   const out = new Set<string>();
@@ -476,17 +436,15 @@ export interface ArchitectureChunkPart {
 /** The component with only the elements that reach a chunk: what a chunk's job needs (it makes the same chunk). */
 export function architectureChunkInput(c: ArchitectureComponent, k: Pick<ArchitectureChunkKey, 'elements' | 'cx' | 'cz'>): ArchitectureComponent {
   const elements = k.elements.map((i) => c.elements[i]!);
-  if (c.paint !== undefined) {
-    // The job takes the paint its faces may read (no hashes: its key is made already).
-    const { hashes: _h, ...paint } = c.paint;
-    c = { ...c, paint: { ...paint, chunks: paintChunksFor(c.paint, k.cx, k.cz, chunkSizeOf(c)) } };
-  }
   if (c.profiles === undefined) return { ...c, elements };
   // Only the profiles these elements sweep travel with the job.
   const profiles: Record<string, ArchitectureProfile> = {};
   for (const e of elements) for (const name of elementProfiles(e)) if (c.profiles[name] !== undefined) profiles[name] = c.profiles[name]!;
   return { ...c, elements, profiles };
 }
+
+/** Metres a centred stretched copy spans: one cell of a 1 m grid. */
+const STRETCH_CELL_METRES = 1;
 
 /** Copies being gathered for one chunk (or the whole component). */
 class Copies {
@@ -577,15 +535,13 @@ function centredSegmentCopies(o: ArchitectureOverride, c: ArchitectureComponent,
     return;
   }
   pathPointAt(s, (d0 + d1) / 2, p, t);
-  const cs = c.paint?.cellSize ?? BLOCK_LAYER_DEFAULT.cellSize;
-  const cell = Math.abs(t[0]!) >= Math.abs(t[2]!) ? cs[0]! : cs[2]!;
-  const count = Math.max(1, Math.round((d1 - d0) / cell - 1e-6));
+  const count = Math.max(1, Math.round((d1 - d0) / STRETCH_CELL_METRES - 1e-6));
   const step = (d1 - d0) / count;
   for (let k = 0; k < count; k++) {
     pathPointAt(s, d0 + (k + 0.5) * step, p, t);
     if (!keep(p[0]!, p[2]!)) continue;
     // The first copy keeps the segment's own id, so a one-cell segment's copy is named as before.
-    out.add(o.model, collide, k === 0 ? id : `${id}.${k}`, p, frameQuat(t), step / cell);
+    out.add(o.model, collide, k === 0 ? id : `${id}.${k}`, p, frameQuat(t), step / STRETCH_CELL_METRES);
   }
 }
 
@@ -844,8 +800,6 @@ export function generateArchitectureChunk(c: ArchitectureComponent, sheets: Arch
   for (const [material, writer] of [...w.map].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) {
     if (writer.indexCount === 0) continue;
     const mesh = writer.finish();
-    // The block layer's wall paint at the faces' vertices: made again with the mesh, so it stays where it was painted.
-    if (c.paint !== undefined && Object.keys(c.paint.chunks).length > 0) paintArchitectureColours(mesh.positions, mesh.normals, mesh.colors, c.paint);
     meshes.push({ material, mesh });
   }
   return { cx, cz, meshes, copies: copies.finish(), problems: [...st.problems].sort() };

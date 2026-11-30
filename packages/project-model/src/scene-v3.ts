@@ -121,8 +121,8 @@ import { effectiveEntityFlags, nearestObjectAncestor } from './hierarchy-v3';
 
 /** A collider's canonical `plane` (absent when it takes its scene's, so such a collider keeps its old canonical bytes). */
 const planeField = canonicalPlaneField;
-import type { BlockFootprintComponent, BlockLayerComponent, BlockLayerData } from './block-layers';
-import { RETIRED_COMPONENTS, RETIRED_SPLINE_SECTIONS, retiredCopy, validateRetiredSceneBlocks, validateRetiredValue } from './retired-formats';
+import { RETIRED_COMPONENTS, RETIRED_SPLINE_SECTIONS, retiredCopy, validateRetiredSceneBlocks, validateRetiredValue, type RetiredObject } from './retired-formats';
+import type { BlockLayerData } from './block-chunk-binary';
 import { utf8LengthPairingAnyHigh } from '@thirdlight/shared';
 import { isDigest } from './content-helpers';
 
@@ -1477,8 +1477,8 @@ export function canonicalComponentsV3(comps: Record<string, unknown>): EntityCom
   if (comps['virtualCamera'] !== undefined) (components as { virtualCamera?: VirtualCameraComponent }).virtualCamera = canonicalVirtualCamera(comps['virtualCamera'] as VirtualCameraComponent);
   if (comps['cameraPath'] !== undefined) (components as { cameraPath?: CameraPathComponent }).cameraPath = canonicalCameraPath(comps['cameraPath'] as CameraPathComponent);
   // A retired system's component is the value read (a merged runtime scene's block layer keeps its attached `data`).
-  if (comps['blockLayer'] !== undefined) (components as { blockLayer?: BlockLayerComponent }).blockLayer = retiredCopy(comps['blockLayer'] as BlockLayerComponent);
-  if (comps['blockFootprint'] !== undefined) (components as { blockFootprint?: BlockFootprintComponent }).blockFootprint = retiredCopy(comps['blockFootprint'] as BlockFootprintComponent);
+  if (comps['blockLayer'] !== undefined) (components as { blockLayer?: RetiredObject }).blockLayer = retiredCopy(comps['blockLayer'] as RetiredObject);
+  if (comps['blockFootprint'] !== undefined) (components as { blockFootprint?: RetiredObject }).blockFootprint = retiredCopy(comps['blockFootprint'] as RetiredObject);
   // Last, so every existing entity keeps its exact canonical bytes.
   if (comps['socketAttach'] !== undefined) (components as { socketAttach?: SocketAttachComponent }).socketAttach = canonicalSocketAttach(comps['socketAttach'] as SocketAttachComponent);
   // After that (existing entities keep their bytes).

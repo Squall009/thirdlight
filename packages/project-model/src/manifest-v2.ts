@@ -45,7 +45,6 @@ import { sha256Hex, sha256HexOfText } from '@thirdlight/shared';
 import type { PlaneLock } from './plane-lock';
 import { MODULE_IDS } from './modules';
 import { canonicalSaveSchema, validateSaveSchema, type SaveSchema } from './save-schema';
-import { canonicalBlockTypes, canonicalCellFields, validateBlockTypes, validateCellFields, type BlockType, type CellField } from './block-layers';
 import { canonicalEnvironment, canonicalMaterialMapping, canonicalMaterials, validateEnvironment, validateMaterials, type EnvironmentConfig, type MaterialDef, type SceneEnvironment } from './materials';
 import { canonicalAnimators, validateAnimators, type AnimatorController } from './animator';
 import { validateModelRig, type ModelRig } from './model-rig';
@@ -149,7 +148,7 @@ export interface ManifestSceneRow {
 }
 
 /** Keys present only when they apply: tags, scenes, buffers. */
-const OPTIONAL_MANIFEST_KEYS = new Set(['tags', 'effects', 'environment', 'lighting', 'animators', 'rigs', 'modelColliders', 'prefabs', 'blockTypes', 'cellFields', 'input', 'collisionLayers', 'saveSchema', 'uiThemes', 'timelines', 'eventCues', 'shell', 'modes', 'architectureStyles', 'scenes', 'contentFiles', 'libraries', 'loadable']);
+const OPTIONAL_MANIFEST_KEYS = new Set(['tags', 'effects', 'environment', 'lighting', 'animators', 'rigs', 'modelColliders', 'prefabs', 'input', 'collisionLayers', 'saveSchema', 'uiThemes', 'timelines', 'eventCues', 'shell', 'modes', 'architectureStyles', 'scenes', 'contentFiles', 'libraries', 'loadable']);
 
 /** The v2 manifest keys in their exact canonical order (`buildId` last). */
 export const MANIFEST_KEYS_V2 = [
@@ -176,9 +175,6 @@ export const MANIFEST_KEYS_V2 = [
   // The models' `_COL` parts colliders `{type: 'model'}` are made of — only when a collider names its model.
   'modelColliders',
   'prefabs',
-  // The block types and the cell metadata schema block layers use.
-  'blockTypes',
-  'cellFields',
   'input',
   // The named collision layers (3D physics; only when the project names some).
   'collisionLayers',
@@ -785,9 +781,6 @@ export interface CaptureManifestV2Input {
   prefabs?: readonly PrefabDefinition[];
   /** Generated architecture's style and preset graphs (only when the project has some). */
   architectureStyles?: readonly GraphDocument[];
-  /** The block types and cell fields (only when there are some). */
-  blockTypes?: readonly BlockType[];
-  cellFields?: readonly CellField[];
   /** The project's input actions (only when it has its own). */
   input?: InputConfig;
   /** The project's named collision layers (only when it names some). */
@@ -914,8 +907,6 @@ export function canonicalManifestBlocks(input: Omit<CaptureManifestV2Input, 'ass
     ...(input.rigs !== undefined && Object.keys(input.rigs).length > 0 ? { rigs: Object.fromEntries(Object.keys(input.rigs).sort().map((k) => [k, input.rigs![k]!])) } : {}),
     ...(input.modelColliders !== undefined && Object.keys(input.modelColliders).length > 0 ? { modelColliders: Object.fromEntries(Object.keys(input.modelColliders).sort().map((k) => [k, Object.fromEntries(Object.keys(input.modelColliders![k]!).sort().map((piece) => [piece, input.modelColliders![k]![piece]!]))])) } : {}),
     ...(input.prefabs !== undefined && input.prefabs.length > 0 ? { prefabs: canonicalPrefabs(input.prefabs) } : {}),
-    ...(input.blockTypes !== undefined && input.blockTypes.length > 0 ? { blockTypes: canonicalBlockTypes(input.blockTypes) } : {}),
-    ...(input.cellFields !== undefined && input.cellFields.length > 0 ? { cellFields: canonicalCellFields(input.cellFields) } : {}),
     ...(input.input !== undefined ? { input: canonicalInput(input.input) } : {}),
     ...(input.collisionLayers !== undefined && input.collisionLayers.length > 0 ? { collisionLayers: [...input.collisionLayers] } : {}),
     ...(input.saveSchema !== undefined ? { saveSchema: canonicalSaveSchema(input.saveSchema) } : {}),
@@ -1288,12 +1279,6 @@ export function manifestBlocksProblem(d: Readonly<Record<string, unknown>>): Man
     if (matErrors.length > 0) return manifestError('manifest_invalid', 'effects/environment/lighting are not valid', 'field_value');
   }
 
-  if (d['blockTypes'] !== undefined || d['cellFields'] !== undefined) {
-    const blockErrors: ModelErrorV2[] = [];
-    if (d['blockTypes'] !== undefined) validateBlockTypes(d['blockTypes'], '/blockTypes', blockErrors);
-    if (d['cellFields'] !== undefined) validateCellFields(d['cellFields'], '/cellFields', blockErrors);
-    if (blockErrors.length > 0) return manifestError('manifest_invalid', 'blockTypes/cellFields are not valid', 'field_value');
-  }
   if (d['loadable'] !== undefined) {
     const why = loadableRowsProblem(d['loadable']);
     if (why !== null) return manifestError('manifest_invalid', why.slice(0, 256), 'field_value');

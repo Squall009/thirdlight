@@ -113,19 +113,15 @@ export function EditorDialogs(props: EditorDialogsProps): JSX.Element {
               {snapSettingError(k, Number(snapDraft[k])) !== null && <span className="tl-prop__error">{snapSettingError(k, Number(snapDraft[k]))}</span>}
             </label>
           ))}
-          <label className="tl-snapform__row">
-            <input type="checkbox" aria-label="snap to cell tops" checked={snapDraft.cellTops} onChange={(e) => setSnapDraft({ ...snapDraft, cellTops: e.target.checked })} />
-            <span>Snap objects to block cell tops (moved and dropped objects land on the block layer under them)</span>
-          </label>
           <div className="tl-dialog__actions">
-            <button className="tl-btn" onClick={() => setSnapDraft({ translateM: String(DEFAULT_SNAP_SETTINGS.translateM), rotateDeg: String(DEFAULT_SNAP_SETTINGS.rotateDeg), scale: String(DEFAULT_SNAP_SETTINGS.scale), cellTops: false })}>
+            <button className="tl-btn" onClick={() => setSnapDraft({ translateM: String(DEFAULT_SNAP_SETTINGS.translateM), rotateDeg: String(DEFAULT_SNAP_SETTINGS.rotateDeg), scale: String(DEFAULT_SNAP_SETTINGS.scale) })}>
               Defaults
             </button>
             <button
               className="tl-btn"
               disabled={(['translateM', 'rotateDeg', 'scale'] as const).some((k) => snapSettingError(k, Number(snapDraft[k])) !== null)}
               onClick={() => {
-                setSnapSettingsState(saveSnapSettings(window.localStorage, cfg.current.ok ? cfg.current.config.projectId : 'default', { translateM: Number(snapDraft.translateM), rotateDeg: Number(snapDraft.rotateDeg), scale: Number(snapDraft.scale), cellTops: snapDraft.cellTops }));
+                setSnapSettingsState(saveSnapSettings(window.localStorage, cfg.current.ok ? cfg.current.config.projectId : 'default', { translateM: Number(snapDraft.translateM), rotateDeg: Number(snapDraft.rotateDeg), scale: Number(snapDraft.scale) }));
                 setDialog(null);
               }}
             >

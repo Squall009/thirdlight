@@ -8,7 +8,7 @@
  * Kept apart from the adapter so the frame's order is written in one place.
  */
 import * as THREE from 'three';
-import type { ExposureLook, GridRenderChange } from '@thirdlight/runtime';
+import type { ExposureLook, LevelRenderChange } from '@thirdlight/runtime';
 import { threadProfiler as P } from '@thirdlight/shared';
 import { applyStampedCut } from './stamped-draw-cut';
 
@@ -64,10 +64,9 @@ type FrameRuntime = {
   readCameraView?: (p: number[], r: number[]) => { fovY: number; near: number; far: number } | null;
   setCameraViewport?: (w: number, h: number) => boolean;
   takeDecalRequests?: () => DecalRequestLike[];
-  takeGridChanges?: () => GridRenderChange[];
+  takeLevelChanges?: () => LevelRenderChange[];
   takeMaterialChanges?: () => MaterialRenderChangeLike[];
   materialSwaps?: () => ReadonlyMap<string, MaterialMappingLike>;
-  blockMaterialSwaps?: () => ReadonlyMap<string, MaterialMappingLike>;
   isPaused?: boolean;
   /** The view's auto-exposure on screen and whether a loaded camera has one (camera brain `CameraViewInfo`). */
   cameraView?: () => { exposure?: ExposureLook; autoExposureLoaded?: true } | null;
@@ -153,8 +152,6 @@ export class AdapterFrame {
     this.hiddenSeen = { set: hiddenOwn, size: hiddenOwn.size, revision: graph.revision };
     const before = this.p.state.hiddenIds;
     const hidden = (this.p.state.hiddenIds = graph.setHidden(hiddenOwn));
-    // A hidden block layer's chunks leave the scene (they hang on no entity node).
-    for (const id of entities.docLayers) level.blockView.setHidden(id, hidden.has(id));
     for (const id of level.terrains.ids()) level.terrains.setHidden(id, hidden.has(id));
     for (const id of level.splines.ids()) level.splines.setHidden(id, hidden.has(id));
     for (const id of level.architecture.ids()) level.architecture.setHidden(id, hidden.has(id));
@@ -372,15 +369,11 @@ export class AdapterFrame {
       this.reportedViewport[1] = h;
       this.rt.setCameraViewport?.(w, h);
     }
-    // The block chunks the simulation changed, re-meshed before the draw.
+    // What the simulation changed of the level (scatter copies, the tiles its collision rings want), before the draw.
     P.begin(FS.level);
-    const gridChanges = level.archHost.takeSwaps(this.rt.takeGridChanges?.() ?? []);
-    if (gridChanges.length > 0) {
-      level.blockView.applyRuntimeChanges(gridChanges);
-      level.terrains.applyRuntimeChanges(gridChanges);
-    }
+    const levelChanges = this.rt.takeLevelChanges?.() ?? [];
+    if (levelChanges.length > 0) level.terrains.applyRuntimeChanges(levelChanges);
     if (level.stream !== null) level.stream.beginFrame(viewCull.view.eye);
-    level.blockView.update(viewCull.view.eye);
     // Splines released and not realized again go now (one realized again kept drawing until its new data is in).
     level.splines.update();
     level.architecture.update(viewCull.view.eye);
@@ -398,7 +391,6 @@ export class AdapterFrame {
     P.begin(FS.copies);
     level.scatter.stored.update(viewCull.view);
     P.end(FS.copies);
-    if (level.cutaways.wanted()) level.cutaways.follow();
     // The light values scripts wrote, then the environment preset blend
     // (the running game's, or the editor's preview) before the draw.
     P.begin(FS.lights);
@@ -434,7 +426,7 @@ export class AdapterFrame {
   /** Material swaps whose materials have loaded, then the parameters scripts changed (before regrouping). */
   private materialsBeforeFrame(): void {
     const { materials } = this.p;
-    if (materials.swaps !== null) materials.swaps.update(this.rt.materialSwaps?.(), this.rt.blockMaterialSwaps?.());
+    if (materials.swaps !== null) materials.swaps.update(this.rt.materialSwaps?.());
     const materialChanges = this.rt.takeMaterialChanges?.() ?? [];
     if (materialChanges.length > 0) {
       materials.runtime?.apply(materialChanges);
@@ -563,7 +555,7 @@ export class AdapterFrame {
       const realized = scenes.frameRealized.splice(0);
       try {
         const pre = p.precompile.takeSettled();
-        p.opts.onFrameDrawn({ realizedScenes: realized, renderMs: performance.now() - renderStart, firstCallAt: this.firstRenderCallAt ?? renderStart, ...(pre !== null ? { precompile: { startedAt: pre.startedAt, ms: pre.ms } } : {}), draws: this.counts.drawCalls, sceneRevision: scenes.realizedRevision, blocksMeshing: p.level.blockView.meshing() });
+        p.opts.onFrameDrawn({ realizedScenes: realized, renderMs: performance.now() - renderStart, firstCallAt: this.firstRenderCallAt ?? renderStart, ...(pre !== null ? { precompile: { startedAt: pre.startedAt, ms: pre.ms } } : {}), draws: this.counts.drawCalls, sceneRevision: scenes.realizedRevision });
       } catch {
         /* a timing hook never breaks a frame */
       }

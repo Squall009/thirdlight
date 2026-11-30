@@ -122,8 +122,6 @@ export function useEntityIndexes(deps: EntityIndexesDeps) {
       animatorParameters: Object.fromEntries(animators.map((a) => [a.controllerId, a.parameters])),
       // The light layer masks' checkboxes carry the project's layer names.
       lightLayerNames: lightLayers,
-      // A cell metadata map is edited by the project's cell fields.
-      cellFields: clientRef.current?.getCellFields() ?? [],
       // A socket's node list comes from its target's model.
       modelNodes: (entityId: string) => {
         const e = allEntities.find((x) => x.id === entityId);

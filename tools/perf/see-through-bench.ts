@@ -56,7 +56,6 @@ function round(frames: number): { searchMs: number[]; mergeMs: number[]; occlude
       drawn: (id) => (id === 'hero' ? [hero] : []),
       components: () => ({ controller: { capsule: { radius: 0.3, height: 1.8, offset: [0, 0.9] } } }),
       cameraTarget: () => 'hero',
-      occluderLayers: () => [],
     },
     { ...SEE_THROUGH_DEFAULTS, enabled: true, fadeTime: 0 },
   );

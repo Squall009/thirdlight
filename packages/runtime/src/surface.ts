@@ -1,12 +1,10 @@
 /**
  * The ground as scripts read it (`ctx.surface`): height, normal, slope and
- * material layer weights at a world point from whichever block layer or
- * terrain is there (`surface-query.ts` picks and samples; the backend's
- * `querySurface` reads the same way), for footsteps, effects and placing
- * things. `ctx.grid` keeps its cell queries.
+ * material layer weights at a world point from the terrain there
+ * (`surface-query.ts` picks and samples; the backend's `querySurface` reads
+ * the same way), for footsteps, effects and placing things.
  *
- * Block layers are read as the simulation holds them (every cell, kits as
- * shown, paint carried with the cells). Terrains are read from the tiles the
+ * Terrains are read from the tiles the
  * page decoded and handed over (heights and holes for collision, their
  * layer weights and paint for this): a tile not handed over yet — or let go
  * by world streaming — has no ground here, as it has no collider. What a
@@ -16,14 +14,14 @@
  *
  * Pure simulation state: the same answers on the page and in the worker.
  */
-import { SurfaceRuleSet, TerrainField, flatTerrainTile, surfaceAt, terrainFlatStep, terrainTileKey, type BlockGridReader, type BlockLayerComponent, type BlockType, type EntityV3, type SurfaceAt, type SurfaceSource, type TerrainComponent, type TerrainTile } from '@thirdlight/project-model';
+import { TerrainField, flatTerrainTile, surfaceAt, terrainFlatStep, terrainTileKey, type EntityV3, type SurfaceAt, type SurfaceSource, type TerrainComponent, type TerrainTile } from '@thirdlight/project-model';
 
 import type { TerrainColliders } from './terrain-collision';
 
 /** The ground at a point as scripts see it. */
 export interface SurfaceInfo {
-  /** What answered: `'blocks'` (a block layer) or `'terrain'`, and that object's id. */
-  readonly source: 'blocks' | 'terrain';
+  /** What answered (`'terrain'`) and that object's id. */
+  readonly source: 'terrain';
   readonly object: string;
   /** World height of the ground (metres), and the point on it. */
   readonly height: number;
@@ -35,20 +33,17 @@ export interface SurfaceInfo {
   /** The material layers showing there, strongest first, and their weights (0–1, summing to 1). */
   readonly layers: readonly number[];
   readonly weights: readonly number[];
-  /** Painted wetness 0–1 (block paint; 0 on terrain). */
+  /** Painted wetness 0–1 (0 on terrain). */
   readonly wetness: number;
-  /** On a block layer: the cell whose top it is (`ctx.grid.get`/`meta` read it) and its block type. */
-  readonly cell?: readonly [number, number, number];
-  readonly block?: string;
 }
 
 /**
- * The ground of the loaded scenes' block layers and terrains, whichever is
- * there (the highest ground at or below the point; a block layer on a tie).
+ * The ground of the loaded scenes' terrains (the highest ground at or below
+ * the point).
  */
 export interface BehaviorSurface {
   /**
-   * The ground at or below a world position (a point inside blocks gives their top), or null where no block layer or loaded terrain tile has ground (a hole, off the level).
+   * The ground at or below a world position, or null where no loaded terrain tile has ground (a hole, off the level).
    * @graphPure
    * @graphNode Surface at
    */
@@ -59,15 +54,6 @@ export interface BehaviorSurface {
    * @graphNode Top surface
    */
   top(x: number, z: number): SurfaceInfo | null;
-}
-
-/** A block layer as the grid holds it (what the query reads of it). */
-export interface SurfaceLayerView {
-  readonly entityId: string;
-  readonly component: BlockLayerComponent;
-  readonly origin: { readonly x: number; readonly y: number; readonly z: number };
-  readonly shown: BlockGridReader;
-  anchorOf(x: number, y: number, z: number): readonly [number, number, number] | null;
 }
 
 interface HeldTerrain {
@@ -81,15 +67,9 @@ const vec = (v: readonly number[]): readonly [number, number, number] => Object.
 
 export class RuntimeSurface {
   private readonly terrains = new Map<string, HeldTerrain>();
-  /** Each layer's material rules, by the rules list they were made from. */
-  private readonly ruleSets = new WeakMap<object, SurfaceRuleSet>();
   readonly api: BehaviorSurface;
 
-  constructor(
-    private readonly layers: () => Iterable<SurfaceLayerView>,
-    private readonly types: ReadonlyMap<string, BlockType>,
-    private readonly tiles: TerrainColliders,
-  ) {
+  constructor(private readonly tiles: TerrainColliders) {
     const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
     this.api = Object.freeze({
       at: (position: readonly [number, number, number]): SurfaceInfo | null => {
@@ -137,23 +117,8 @@ export class RuntimeSurface {
     return t.field;
   }
 
-  private rulesOf(comp: BlockLayerComponent): SurfaceRuleSet | undefined {
-    const rules = comp.rules;
-    if (rules === undefined || rules.length === 0) return undefined;
-    let set = this.ruleSets.get(rules);
-    if (set === undefined) {
-      set = new SurfaceRuleSet(rules);
-      this.ruleSets.set(rules, set);
-    }
-    return set;
-  }
-
   private query(x: number, y: number, z: number): SurfaceInfo | null {
     const sources: SurfaceSource[] = [];
-    for (const l of this.layers()) {
-      const o = l.origin;
-      sources.push({ kind: 'blocks', id: l.entityId, grid: l.shown, types: this.types, origin: [o.x, o.y, o.z], topSubdivision: l.component.topSubdivision ?? 1, wallPaint: l.component.wallPaint === true, ...(this.rulesOf(l.component) !== undefined ? { rules: this.rulesOf(l.component)! } : {}), anchorOf: (cx, cy, cz) => l.anchorOf(cx, cy, cz) });
-    }
     for (const [id, t] of this.terrains) sources.push({ kind: 'terrain', id, field: this.fieldOf(t) });
     const s = surfaceAt(sources, x, y, z);
     return s === null ? null : freezeSurface(s);
@@ -171,7 +136,5 @@ function freezeSurface(s: SurfaceAt): SurfaceInfo {
     layers: Object.freeze([...s.layers]),
     weights: Object.freeze([...s.weights]),
     wetness: s.wetness,
-    ...(s.cell !== undefined ? { cell: vec(s.cell) } : {}),
-    ...(s.block !== undefined ? { block: s.block } : {}),
   });
 }

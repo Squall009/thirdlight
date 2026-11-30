@@ -50,7 +50,6 @@ import {
 import { canonicalDocument } from './canonical';
 import type { ContentClosureCompilerPort } from './content-closure';
 import { buildContentClosureM3, type ContentClosureM3 } from './content-closure';
-import { blockDataText } from './block-chunk-data';
 import { buildM3Bundle, buildSimWorkerBundle, EXPORT_BUILD_OPTIONS, THREE_WEBGPU_ONLY_PLUGIN, type M2BundleResult } from './export-bundle';
 import { assertRelativeClosure, scanAssetContainer, scanWasmContainer, textPatternCounts, type ScanPatterns } from './export-content-scan';
 import { openStaging, resolveExportTarget, type ExportStaging } from './export-io';
@@ -371,15 +370,10 @@ export async function exportProjectM3(
       if (digestBytes(b.bytes) !== b.digest) return fail('export_bundle_forbidden_content', 'internal', `terrain tile ${b.path} does not match its digest`);
       continue;
     }
-    let text: string;
-    try {
-      text = blockDataText(b.bytes, ctx.gzip);
-    } catch (e) {
-      return fail('export_scene_invalid', 'internal', `block chunk data ${b.path} does not read back: ${e instanceof Error ? e.message : String(e)}`);
-    }
-    const c = textPatternCounts(text, patterns);
+    // Any other buffer is scanned as the text it holds.
+    const c = textPatternCounts(new TextDecoder().decode(b.bytes), patterns);
     if (c.a + c.b + c.c + c.e + c.g + c.i !== 0 || digestBytes(b.bytes) !== b.digest) {
-      return fail('export_bundle_forbidden_content', 'internal', `forbidden content in block chunk data ${b.path}`);
+      return fail('export_bundle_forbidden_content', 'internal', `forbidden content in buffer ${b.path}`);
     }
   }
   // Every script and its source map: the forbidden patterns must be zero. This

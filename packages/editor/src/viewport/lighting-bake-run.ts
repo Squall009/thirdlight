@@ -11,9 +11,9 @@
  *
  * Browser-only.
  */
-import { bakeHashes, hash16, type BakeHashEntity } from '@thirdlight/protocol';
+import { bakeHashes, type BakeHashEntity } from '@thirdlight/protocol';
 import { encodeSavedSurface, savedSurfaceFiles, skyTurnDegrees, SURFACE_TEXEL_METRES } from '@thirdlight/three-adapter';
-import type { BlockChunk, LightingBake, SurfaceBake } from '@thirdlight/project-model';
+import type { LightingBake, SurfaceBake } from '@thirdlight/project-model';
 
 import type { SessionClient } from '../session/client';
 import type { ProjectedEntity } from '../session/projection';
@@ -21,25 +21,11 @@ import { publishFileAsset } from '../session/publish-file';
 import { saveLightingBakeFiles } from './lighting-bake-save';
 import type { Viewport } from './viewport';
 
-/** A block layer's stored cells, per layer entity (what a bake of the layer was made from). */
-export type BlockCellsOf = (entityId: string) => ReadonlyMap<string, BlockChunk> | undefined;
-
-const cellDigests = new WeakMap<ReadonlyMap<string, BlockChunk>, string>();
-
-/** A digest of a layer's chunks (cached per stored chunk map: the client replaces the map when cells change). */
-function cellsDigest(chunks: ReadonlyMap<string, BlockChunk>): string {
-  let d = cellDigests.get(chunks);
-  if (d === undefined) {
-    d = hash16(JSON.stringify([...chunks.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))));
-    cellDigests.set(chunks, d);
-  }
-  return d;
-}
-
-/** The hash view of a projected entity (the same for the bake and the stale check); a block layer carries its cells' digest. */
-export function bakeHashEntity(e: ProjectedEntity, cellsOf?: BlockCellsOf): BakeHashEntity {
-  const layer = e.components['blockLayer'];
-  const chunks = layer !== undefined ? cellsOf?.(e.id) : undefined;
+/**
+ * The hash view of a projected entity (the same for the bake and the stale check). A retired block layer is not
+ * drawn, so a bake made with one reads stale.
+ */
+export function bakeHashEntity(e: ProjectedEntity): BakeHashEntity {
   return {
     id: e.id,
     parentId: e.parentId,
@@ -51,7 +37,6 @@ export function bakeHashEntity(e: ProjectedEntity, cellsOf?: BlockCellsOf): Bake
       ...(e.kind === 'model' && e.assetId !== undefined ? { model: { assetId: e.assetId, ...(e.piece !== undefined ? { piece: e.piece } : {}) } } : {}),
       ...(e.materials !== undefined ? { materials: e.materials } : {}),
       ...(e.light !== undefined ? { light: e.light } : {}),
-      ...(layer !== undefined ? { blockLayer: { ...(layer as Record<string, unknown>), ...(chunks !== undefined ? { cells: cellsDigest(chunks) } : {}) } } : {}),
       ...(e.components['architecture'] !== undefined ? { architecture: e.components['architecture'] } : {}),
     },
   };
@@ -89,11 +74,11 @@ export async function runLightingBake(deps: LightingBakeDeps): Promise<LightingB
   // A user-timing mark (DevTools, the e2e): the light is settled and read back; what follows is saving it.
   performance.mark('tl:lighting:baked');
   const saved = ran.saved;
-  if (saved.tiles.length === 0 && saved.probes.length === 0 && (saved.rings?.length ?? 0) === 0) return { ok: false, message: 'nothing to bake: the scene has no static surfaces the lighting keeps (block layers, terrain, generated architecture, static models)' };
+  if (saved.tiles.length === 0 && saved.probes.length === 0 && (saved.rings?.length ?? 0) === 0) return { ok: false, message: 'nothing to bake: the scene has no static surfaces the lighting keeps (terrain, generated architecture, static models)' };
   deps.onProgress('saving…', 0.9);
   const files = await savedSurfaceFiles(encodeSavedSurface(saved));
   const previous = client.getLighting()[sceneId] ?? null;
-  const hashes = bakeHashes(sceneEntities.map((e): BakeHashEntity => bakeHashEntity(e, (id) => client.getBlockLayers().get(id)?.chunks)));
+  const hashes = bakeHashes(sceneEntities.map((e): BakeHashEntity => bakeHashEntity(e)));
   const skyTurn = skyTurnDegrees(client.getSceneEnvironment(sceneId)?.sky);
   const createdAt = new Date().toISOString();
   const rings = (saved.rings ?? []).reduce((n, r) => n + r.centres.length, 0);
@@ -150,7 +135,7 @@ export async function runLightingBake(deps: LightingBakeDeps): Promise<LightingB
 }
 
 /** Whether a scene's saved lighting no longer matches its static objects, baked or mixed lights or the sky's turn (it is still drawn). */
-export function surfaceBakeIsStale(surface: SurfaceBake, sceneEntities: readonly ProjectedEntity[], cellsOf: BlockCellsOf, skyTurn = 0): boolean {
-  const h = bakeHashes(sceneEntities.map((e) => bakeHashEntity(e, cellsOf)));
+export function surfaceBakeIsStale(surface: SurfaceBake, sceneEntities: readonly ProjectedEntity[], skyTurn = 0): boolean {
+  const h = bakeHashes(sceneEntities.map((e) => bakeHashEntity(e)));
   return h.staticsHash !== surface.staticsHash || h.lightsHash !== surface.lightsHash || !sameTurn(surface.skyRotation ?? 0, skyTurn);
 }

@@ -9,8 +9,6 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { applyBlockEdits, BlockGrid, type BlockEdit } from './block-grid';
-import type { BlockLayerComponent, BlockType } from './block-layers';
 import { BRUSH_HARDNESS_DEFAULT, StrokeCoverage, brushFalloff, brushHalfRadius, brushMask, brushStrokeError, paintPoint, strokeCoverage, type BrushMask, type PaintLayout } from './paint-brush';
 import { fractalNoise01, valueNoise01 } from '@thirdlight/shared';
 import { paintVertexDabs, type PaintVec3 } from './vertex-paint-stroke';
@@ -88,47 +86,7 @@ describe('stroke options', () => {
   });
 });
 
-const TYPES: BlockType[] = [{ blockId: 'soil', name: 'Soil', variants: [{ color: '#886644' }], shape: 'full' }];
-const ctx = { types: new Map(TYPES.map((t) => [t.blockId, t])), stamps: new Map() };
-const LAYER: BlockLayerComponent = { cellSize: [2, 1, 2], bounds: { min: [0, 0, 0], max: [32, 8, 16] }, wallPaint: true };
-
-/** Two chunks of soil, two rows high, a step up in the middle (walls to paint). */
-function ground(): BlockGrid {
-  const g = new BlockGrid(LAYER);
-  const r = applyBlockEdits(g, [{ kind: 'fill', box: [0, 0, 0, 32, 1, 16], cell: { block: 'soil' } }, { kind: 'fill', box: [10, 1, 0, 22, 2, 16], cell: { block: 'soil' } }], ctx);
-  if (!r.ok) throw new Error(r.message);
-  g.takeDirty();
-  return g;
-}
-
-/** Every chunk's stored form (paint and wall paint included). */
-const bytes = (g: BlockGrid): string => JSON.stringify(g.chunkKeys().sort().map((k) => g.encodeChunk(k)));
-
 describe('preview and command paint the same bytes', () => {
-  const dabs: BlockEdit[] = [];
-  for (let i = 0; i < 14; i++) dabs.push({ kind: 'paint', at: [8 + i * 1.1, 7 + (i % 3) * 0.4], radius: 3.5, strength: 0.6, channel: 2, opacity: 0.55, mask: MASK, falloff: 'curve', hardness: 0.3 });
-  const walls: BlockEdit[] = dabs.map((d) => ({ ...d, target: 'both', y: 1.4 }) as BlockEdit);
-
-  for (const [name, stroke] of [['tops', dabs], ['tops and walls', walls]] as const) {
-    it(`block layer ${name}: dab by dab with one stroke's coverage, as one command`, () => {
-      const command = ground();
-      const r = applyBlockEdits(command, stroke, ctx);
-      expect(r.ok).toBe(true);
-      const preview = ground();
-      const coverages = new Map();
-      for (const d of stroke) expect(applyBlockEdits(preview, [d], { ...ctx, coverages }).ok).toBe(true);
-      expect(bytes(preview)).toBe(bytes(command));
-      // Without the stroke's coverage the dabs pass the opacity: the coverage is what holds it.
-      const loose = ground();
-      for (const d of stroke) applyBlockEdits(loose, [d], ctx);
-      expect(bytes(loose)).not.toBe(bytes(command));
-      // The mask held paint back somewhere the unmasked stroke paints.
-      const plain = ground();
-      applyBlockEdits(plain, stroke.map((d) => Object.fromEntries(Object.entries(d).filter(([k]) => k !== 'mask')) as BlockEdit), ctx);
-      expect(bytes(plain)).not.toBe(bytes(command));
-    });
-  }
-
   it('vertex paint: dab by dab with one stroke, as the whole stroke', () => {
     const points = new Float32Array(30 * 30 * 3);
     for (let z = 0; z < 30; z++) for (let x = 0; x < 30; x++) points.set([x * 0.25, Math.sin(x * 0.3) * 0.5, z * 0.25], (z * 30 + x) * 3);

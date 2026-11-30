@@ -66,8 +66,6 @@ export interface EditorMenuInput {
   openDecals: () => void;
   /** GameObject → Create prefab from selection. */
   createPrefabFromSelection: () => void;
-  /** GameObject → Block layer (a new layer, selected so its tools show). */
-  createBlockLayer: () => void;
   createTerrain: () => void;
   /** GameObject → Structure: the pointer draws the building's rectangle on the voxel world's ground. */
   createStructure: () => void;
@@ -79,7 +77,7 @@ export interface EditorMenuInput {
 
 export function editorMenus(input: EditorMenuInput): Menu[] {
   const { registry, sceneHeaders, closedScenes, entities, selected, selectedId, selectedComponents, ui, snapping, setSnapping, snapSettings } = input;
-  const { gizmos, setGizmos, effectPreview, setEffectPreview, occlusionView, setOcclusionView, sceneLighting, setSceneLighting, workspace, workspaceDispatch, setCenterTab, setBottomTab, showProject, openProjectSettings, showToolWindow, openDecals, createPrefabFromSelection, createBlockLayer, createTerrain, createStructure, resync } = input;
+  const { gizmos, setGizmos, effectPreview, setEffectPreview, occlusionView, setOcclusionView, sceneLighting, setSceneLighting, workspace, workspaceDispatch, setCenterTab, setBottomTab, showProject, openProjectSettings, showToolWindow, openDecals, createPrefabFromSelection, createTerrain, createStructure, resync } = input;
   const { clipboardRef, copySelection, createEmpty, createEntityAt, createFolder, createLight, del, duplicate, newBox, paste, redo, undo } = input.scene;
   const { addComponentTo, colliderFromModel3D, editComponent } = input.entity;
   const { setDialog, setExportState, setSnapDraft } = input.dialogs;
@@ -154,7 +152,7 @@ export function editorMenus(input: EditorMenuInput): Menu[] {
         { label: 'Delete', shortcut: 'Del', disabled: noSelection, reason: need, onSelect: () => void del() },
         'separator',
         { label: `Snapping: ${snapping ? 'on' : 'off'}`, onSelect: () => setSnapping((v) => !v) },
-        { label: 'Snapping settings…', onSelect: () => { setSnapDraft({ translateM: String(snapSettings.translateM), rotateDeg: String(snapSettings.rotateDeg), scale: String(snapSettings.scale), cellTops: snapSettings.cellTops }); setDialog('snapping'); } },
+        { label: 'Snapping settings…', onSelect: () => { setSnapDraft({ translateM: String(snapSettings.translateM), rotateDeg: String(snapSettings.rotateDeg), scale: String(snapSettings.scale) }); setDialog('snapping'); } },
       ],
     },
     {
@@ -178,7 +176,6 @@ export function editorMenus(input: EditorMenuInput): Menu[] {
         // The project window lists them: a model is dragged in or placed from its Inspector, a prefab copy placed from its.
         { label: 'Model from asset…', onSelect: () => showProject('t:model') },
         { label: 'Instance set…', onSelect: () => setDialog('instances') },
-        { label: 'Block layer', onSelect: () => createBlockLayer() },
         { label: 'Terrain', onSelect: () => createTerrain() },
         { label: 'Structure', onSelect: () => createStructure() },
         { label: 'Prefab copy…', onSelect: () => showProject('t:prefab') },

@@ -18,6 +18,9 @@ import { canonicalJsonValue, isPlainObject } from '@thirdlight/shared';
 
 import type { ModelErrorV2 } from './errors';
 
+/** A retired value as stored: a JSON object kept as read. */
+export type RetiredObject = Record<string, unknown>;
+
 /** The scene components that are kept, not read. */
 export const RETIRED_COMPONENTS = Object.freeze(['blockLayer', 'blockFootprint', 'terrain', 'architecture'] as const);
 export type RetiredComponent = (typeof RETIRED_COMPONENTS)[number];

@@ -4,16 +4,14 @@
  * kind, the object by packing order and the kind's address words) resolves
  * to the texel that holds the light there, or to "not resident".
  *
- * - Block layers: a tile per loaded chunk column (`blockChunkCharts`).
  * - Terrain: its rings (`surface-cache-terrain.ts`).
  * - Generated architecture: a tile per object (`architectureCharts`).
  * - Imported static models: a tile per placed piece (`modelChart`).
  *
  * Pure (no three.js, no device).
  */
-import { CHUNK_SIZE, DISTANCE_BRICK_CELLS, type ArchitectureComponent, type BlockCell, type DistanceBricks, type DistanceBrickSet } from '@thirdlight/project-model';
+import { DISTANCE_BRICK_CELLS, type ArchitectureComponent, type DistanceBricks, type DistanceBrickSet } from '@thirdlight/project-model';
 
-import { blockChunkCharts, chunkOfCell, locateBlockFace, type BlockChunkCharts, type SurfaceBlockGrid } from './surface-cache-blocks';
 import { architectureCharts, architecturePiecesOf, boxFacePoint, locateArchitecturePoint, trianglePoint, type ArchitectureCharts } from './surface-cache-arch';
 import { brickHitPoint, localNormal, locateModelPoint, modelChart } from './surface-cache-models';
 import type { SurfaceCache, SurfaceTexel, SurfaceTile } from './surface-cache';
@@ -21,23 +19,8 @@ import type { SurfaceChart } from './surface-cache-atlas';
 import type { TerrainRingSource } from './surface-cache-terrain';
 import { unpackUnorm2, type TraceHit } from './tracer-cpu-math';
 import type { TraceArchitecture, TraceModelInstance } from './tracer-objects';
-import { TRACE_ARCH, TRACE_BLOCKS, TRACE_BRICKS, TRACE_TERRAIN, type TraceBlockLayer, type TraceSceneSource, type TraceTerrain } from './tracer-scene';
+import { TRACE_ARCH, TRACE_BRICKS, TRACE_TERRAIN, type TraceSceneSource, type TraceTerrain } from './tracer-scene';
 import { invertAffine, type Affine } from './tracer-words';
-
-/** A block layer: its grid, where it sits, which cells stop light, and which chunk columns are loaded. */
-export interface SurfaceBlockLayer {
-  readonly key: string;
-  readonly grid: SurfaceBlockGrid;
-  /** The world position of cell 0, 0, 0's min corner. */
-  readonly origin: readonly number[];
-  readonly opaque: (cell: BlockCell) => boolean;
-  /** Changes with the layer's cells. */
-  readonly version: number;
-  /** The loaded chunk columns ("cx,cz"). */
-  readonly chunks: readonly string[];
-  /** The tracer's record of the layer (made from the same grid). */
-  readonly trace: TraceBlockLayer;
-}
 
 export interface SurfaceTerrain {
   readonly key: string;
@@ -64,25 +47,13 @@ export interface SurfaceModel {
 }
 
 export interface SurfaceSceneInput {
-  readonly blocks?: readonly SurfaceBlockLayer[];
   readonly terrain?: readonly SurfaceTerrain[];
   readonly architecture?: readonly SurfaceArchitectureObject[];
   readonly models?: readonly SurfaceModel[];
   /** Placed models' tiles already made (after `models`'s, in this order). */
   readonly modelTiles?: readonly ModelTile[];
-  /** Block and architecture tiles already made, by key (a host's: their charts are not made again). */
+  /** Architecture tiles already made, by key (a host's: their charts are not made again). */
   readonly made?: ReadonlyMap<string, SurfaceTile>;
-}
-
-export interface BlockTile extends SurfaceTile {
-  readonly kind: 'blocks';
-  readonly grid: SurfaceBlockGrid;
-  /** The world position of cell 0, 0, 0's min corner. */
-  readonly origin: readonly number[];
-  readonly layer: number;
-  readonly cx: number;
-  readonly cz: number;
-  made: BlockChunkCharts | null;
 }
 
 export interface ArchTile extends SurfaceTile {
@@ -115,34 +86,6 @@ function worldBox(toWorld: readonly number[], lo: readonly number[], hi: readonl
   return { min, max };
 }
 
-/** The tile of a block layer's chunk column ("cx,cz"): its box, and its charts made when first asked (`memo`: the layer's opaque-by-palette memo). */
-export function blockChunkTile(layer: Pick<SurfaceBlockLayer, 'key' | 'grid' | 'origin' | 'opaque' | 'version'>, index: number, ck: string, memo: Map<number, boolean>): BlockTile {
-  const { grid } = layer;
-  const [cx, cz] = ck.split(',').map(Number) as [number, number];
-  const x0 = Math.max(grid.min[0]!, cx * CHUNK_SIZE);
-  const z0 = Math.max(grid.min[2]!, cz * CHUNK_SIZE);
-  const x1 = Math.min(grid.max[0]!, cx * CHUNK_SIZE + CHUNK_SIZE);
-  const z1 = Math.min(grid.max[2]!, cz * CHUNK_SIZE + CHUNK_SIZE);
-  const s = grid.cellSize;
-  const o = layer.origin;
-  return {
-    key: `${layer.key}/${ck}`,
-    min: [o[0]! + x0 * s[0]!, o[1]! + grid.min[1]! * s[1]!, o[2]! + z0 * s[2]!],
-    max: [o[0]! + x1 * s[0]!, o[1]! + grid.max[1]! * s[1]!, o[2]! + z1 * s[2]!],
-    version: layer.version,
-    kind: 'blocks',
-    grid,
-    origin: o,
-    layer: index,
-    cx,
-    cz,
-    made: null,
-    charts() {
-      return (this.made ??= blockChunkCharts(grid, layer.opaque, cx, cz, memo)).charts;
-    },
-  };
-}
-
 /** The tile of an architecture object from its pieces (its charts give its box, so they are made here). */
 export function architectureTile(key: string, version: number, pieces: TraceArchitecture): ArchTile {
   const made = architectureCharts(pieces);
@@ -166,7 +109,6 @@ export function modelPieceTiles(m: SurfaceModel): ModelTile[] {
 export class SurfaceScene {
   readonly tiles: SurfaceTile[] = [];
   readonly terrains: TerrainRingSource[] = [];
-  private readonly blockTiles = new Map<string, BlockTile>();
   private readonly archObjects: { tile: ArchTile; boxes: number; triangles: number }[] = [];
   private readonly archBoxStarts: number[] = [];
   private readonly archTriStarts: number[] = [];
@@ -174,15 +116,6 @@ export class SurfaceScene {
   private readonly modelTiles: ModelTile[] = [];
 
   constructor(readonly input: SurfaceSceneInput) {
-    (input.blocks ?? []).forEach((layer, li) => {
-      const memo = new Map<number, boolean>();
-      for (const ck of layer.chunks) {
-        const had = input.made?.get(`${layer.key}/${ck}`) as BlockTile | undefined;
-        const tile = had?.kind === 'blocks' ? had : blockChunkTile(layer, li, ck, memo);
-        this.blockTiles.set(`${li}/${tile.cx},${tile.cz}`, tile);
-        this.tiles.push(tile);
-      }
-    });
     // A terrain traced in rings has an entry per ring: its cache rings cover them all.
     const boxes = new Map<string, { min: number[]; max: number[] }>();
     for (const t of input.terrain ?? []) {
@@ -227,7 +160,6 @@ export class SurfaceScene {
     }
     const bricks: TraceModelInstance[] = this.modelTiles.map((t) => ({ worldToLocal: t.worldToLocal, set: t.set }));
     return {
-      blocks: (this.input.blocks ?? []).map((l) => l.trace),
       terrain: (this.input.terrain ?? []).map((t) => t.trace),
       arch: { boxes, triangles: tris },
       bricks,
@@ -236,22 +168,6 @@ export class SurfaceScene {
 
   /** The texel a traced hit's light is in (null: a miss, an unfinished ray, or not resident). */
   resolve(cache: SurfaceCache, hit: TraceHit): SurfaceTexel | null {
-    if (hit.kind === TRACE_BLOCKS) {
-      const layer = this.input.blocks?.[hit.object];
-      if (layer === undefined) return null;
-      const g = layer.grid;
-      const dx = g.max[0]! - g.min[0]!;
-      const dz = g.max[2]! - g.min[2]!;
-      const local = [hit.a0 % dx, Math.floor(hit.a0 / (dx * dz)), Math.floor(hit.a0 / dx) % dz];
-      const cell = [local[0]! + g.min[0]!, local[1]! + g.min[1]!, local[2]! + g.min[2]!];
-      const [cx, cz] = chunkOfCell(cell[0]!, cell[2]!);
-      const tile = this.blockTiles.get(`${hit.object}/${cx},${cz}`);
-      if (tile === undefined || cache.levelOf(tile.key) === null) return null;
-      tile.charts();
-      const [fu, fv] = unpackUnorm2(hit.a1);
-      const at = locateBlockFace(g, tile.made!, cx, cz, cell, hit.face, fu, fv);
-      return at === null ? null : cache.texelOf(tile.key, at.chart, at);
-    }
     if (hit.kind === TRACE_TERRAIN) {
       const t = this.input.terrain?.[hit.object];
       if (t === undefined) return null;
@@ -294,14 +210,10 @@ export class SurfaceScene {
   }
 
   /** What the GPU resolve's tables are packed from (`surface-resolve.ts`), in the tracer's packing order. */
-  resolveView(): { blockTiles: ReadonlyMap<string, BlockTile>; arch: readonly { tile: ArchTile; boxes: number; triangles: number }[]; models: readonly ModelTile[] } {
-    return { blockTiles: this.blockTiles, arch: this.archObjects, models: this.modelTiles };
+  resolveView(): { arch: readonly { tile: ArchTile; boxes: number; triangles: number }[]; models: readonly ModelTile[] } {
+    return { arch: this.archObjects, models: this.modelTiles };
   }
 
-  /** The block tile of layer `layer`'s chunk column (for the checks). */
-  blockTile(layer: number, cx: number, cz: number): (SurfaceTile & { readonly made: BlockChunkCharts | null }) | undefined {
-    return this.blockTiles.get(`${layer}/${cx},${cz}`);
-  }
 }
 
 /** The last index whose start is at most `v` (starts ascending). */

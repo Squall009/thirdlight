@@ -139,7 +139,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        target: { type: 'string', enum: ['assets', 'asset', 'prefabs', 'behaviors', 'integrity', 'game', 'projectFiles', 'blocks', 'materials', 'index', 'terrain', 'surface', 'voxels'] },
+        target: { type: 'string', enum: ['assets', 'asset', 'prefabs', 'behaviors', 'integrity', 'game', 'projectFiles', 'materials', 'index', 'terrain', 'surface', 'voxels'] },
         kind: { type: 'string', description: 'target="index": one kind (an asset kind, a resource kind such as prefab or material, or scene)' },
         id: { type: 'string', description: 'target="index": one id' },
         label: { type: 'string', description: 'target="index": only entries with this label' },
@@ -158,17 +158,14 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
         check: { type: 'boolean', description: 'target="integrity": check the game folder first (moved files, changed files imported again)' },
         problems: { type: 'boolean', description: 'target="integrity": only the entries that are not ok (limit and offset page them; total counts them)' },
         withProblems: { type: 'boolean', description: 'target="materials": only materials whose graph has problems' },
-        sceneId: { type: 'string', description: 'target="blocks" / "terrain": the scene whose layers or terrains are listed; target="surface": the scene asked (absent: every scene)' },
-        entityId: { type: 'string', description: 'target="blocks": one block layer (the entity carrying blockLayer); target="terrain": one terrain' },
+        sceneId: { type: 'string', description: 'target="terrain": the scene whose terrains are listed; target="surface": the scene asked (absent: every scene)' },
+        entityId: { type: 'string', description: 'target="terrain": one terrain' },
         points: { type: 'array', items: { type: 'array', items: { type: 'number' } }, description: 'target="terrain": [[x, z], …] world points to read the surface at; target="surface" and "voxels": [[x, z] | [x, y, z], …]' },
         world: { type: 'string', description: 'target="voxels": the voxel world read (absent: the project\'s worlds listed)' },
         distances: { type: 'boolean', description: 'target="voxels" with points: the surfaces\' two distances too' },
         heights: { type: 'object', description: 'target="voxels": {min: [x, z], max: [x, z], step} a grid of top heights' },
         plants: { type: 'object', description: 'target="voxels": {tiles: [[tx, tz], …]} the large plants of those 256 m tiles' },
         scatter: { type: 'object', description: 'target="terrain" with entityId: {box?: [x0, z0, x1, z1]} — its stored scatter per rule (copies, added, erased), and with a box the copies in it {rule, x, y, z, cell} (cell: the copy\'s address, kept through every bake)' },
-        chunks: { type: 'array', items: { type: 'array', items: { type: 'integer' } }, description: 'target="blocks": [[cx, cz], …] chunks to read' },
-        box: { type: 'array', items: { type: 'integer' }, description: 'target="blocks": [x0, y0, z0, x1, y1, z1] cells to read' },
-        region: { type: 'string', description: 'target="blocks": a region id of the layer' },
         dir: { type: 'string', description: 'target="projectFiles": a folder relative to the game folder ("" = the game folder)' },
         assetId: { type: 'string' },
         prefabId: { type: 'string' },
@@ -945,13 +942,6 @@ async function contentQuery(ctx: McpContext, a: Record<string, unknown>): Promis
     const res = await ctx.client.command(ctx.projectId, { op: 'queryBehaviors', args: { ...args, ...paged.args } });
     return isPlainObject(res.body) && res.body.ok === true ? toolOk(res.body) : surfaceBackendError(res);
   }
-  // Block-layer cells and regions.
-  if (target === 'blocks') {
-    const args: Record<string, unknown> = {};
-    for (const k of ['sceneId', 'entityId', 'chunks', 'box', 'region'] as const) if (a[k] !== undefined) args[k] = a[k];
-    const res = await ctx.client.command(ctx.projectId, { op: 'queryBlocks', args });
-    return isPlainObject(res.body) && res.body.ok === true ? toolOk(res.body) : surfaceBackendError(res);
-  }
   // Terrains: tiles and their bytes, the surface at points.
   if (target === 'terrain') {
     const args: Record<string, unknown> = {};
@@ -999,7 +989,7 @@ async function contentQuery(ctx: McpContext, a: Record<string, unknown>): Promis
     const res = await ctx.client.command(ctx.projectId, { op: 'queryIndex', args: { ...args, ...paged.args } });
     return isPlainObject(res.body) && res.body.ok === true ? toolOk(res.body) : surfaceBackendError(res);
   }
-  return toolError('target must be "assets", "asset", "prefabs", "behaviors", "integrity", "game", "projectFiles", "blocks", "materials" or "index"');
+  return toolError('target must be "assets", "asset", "prefabs", "behaviors", "integrity", "game", "projectFiles", "materials" or "index"');
 }
 
 function pageArgs(a: Record<string, unknown>): { ok: true; args: Record<string, unknown> } | { ok: false; error: CallToolResult } {

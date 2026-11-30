@@ -2,7 +2,7 @@
  * The edit-mode registry.
  *
  * An edit mode is a full-screen editor on the live Scene view: of one object
- * (a terrain, a model's vertex paint, a block layer) or of the scene (its
+ * (a terrain, a model's vertex paint) or of the scene (its
  * decals, a voxel world's ground). A mode registers here, as a document kind registers in
  * `workspace/kinds.tsx`: which objects it edits (an object's mode) or opens
  * on (a scene's), its rail of modes with their hints, the settings column of
@@ -19,7 +19,6 @@ import type { ReactNode } from 'react';
 import type { KeyHint } from '../../session/edit-keys';
 import type { EffectiveEntityFlags } from '../../session/hierarchy';
 import type { ProjectedEntity } from '../../session/projection';
-import type { BlockModeHost } from '../blocks/block-host';
 import type { PaletteHost } from '../palette/MaterialLayers';
 import type { DecalAtlas } from '../shell/useDecalAtlas';
 import type { DecalTools } from '../shell/useDecalTools';
@@ -27,7 +26,6 @@ import type { TerrainTools } from '../shell/useTerrainTools';
 import type { VertexPaintTools } from '../shell/useVertexPaintTools';
 import type { StructureTools } from '../shell/useStructureTools';
 import type { VoxelBrushTools } from '../shell/useVoxelBrush';
-import { blockMode } from './block-mode';
 import { decalMode } from './decal-mode';
 import { prefabMode, type PrefabModeHost } from './prefab-mode';
 import { structureMode } from './structure-mode';
@@ -46,16 +44,12 @@ export interface EditModeHost {
   decals: DecalTools;
   /** The decal atlas: the pages Play and the export will use, Rebuild pages, what the Scene view draws from. */
   decalAtlas: DecalAtlas;
-  /** The block editor's wiring: the Scene view's block tools, the block content and its commands. */
-  blocks: BlockModeHost;
   /** The scene's objects (a scene's mode reads the ones it edits). */
   entities: readonly ProjectedEntity[];
   /** The scene new objects go into (the active one; null: none). */
   scene: { readonly sceneId: string; readonly name: string } | null;
   /** An object's effective flags (locked, inactive). */
   flags: (entityId: string) => EffectiveEntityFlags | undefined;
-  /** The project's block layers (a conversion's sources). */
-  blockLayers: readonly { entityId: string; name: string }[];
   /** What the layer palette reads and sends (materials, thumbnails, commands). */
   palette: PaletteHost;
   /** The prefab editor's wiring: the prefab opened on its own, the object picked, the Inspector. */
@@ -174,7 +168,7 @@ export interface ObjectEditModeKind extends EditModeBase {
   column(view: EditModeView): ReactNode;
   /**
    * Other objects drawn and picked with the edited one (absent: none): what
-   * belongs to it, as the rooms drawn on a block layer do.
+   * belongs to it, as a prefab's objects on its stage do.
    */
   companions?(e: ProjectedEntity, entities: readonly ProjectedEntity[]): readonly string[];
   /** What the editor lays over the Scene view in every mode (chips beside the isolation chip, a toast). */
@@ -183,8 +177,7 @@ export interface ObjectEditModeKind extends EditModeBase {
   readonly inspectorSkips?: Readonly<Record<string, readonly string[]>>;
   /**
    * Other objects that open this editor on the object they belong to, in
-   * one of its rail's modes (the rooms drawn on a block layer open the
-   * layer's block editor in Rooms & buildings); null: not one of them.
+   * one of its rail's modes; null: not one of them.
    */
   via?(e: ProjectedEntity, entities: readonly ProjectedEntity[]): EditModeVia | null;
 }
@@ -195,7 +188,7 @@ export interface EditModeVia {
   readonly entityId: string;
   /** The rail's mode it opens in. */
   readonly mode: string;
-  /** The Inspector's button ("Edit in block editor"). */
+  /** The Inspector's button. */
   readonly label: string;
   /** Fields of the object's components the Inspector leaves to that mode. */
   readonly skips?: Readonly<Record<string, readonly string[]>>;
@@ -208,7 +201,7 @@ export const isSceneMode = (k: EditModeKind): k is SceneEditModeKind => k.scope 
 
 /** Every edit mode, in the order one is chosen for an object that several would edit. */
 // The prefab editor first: a prefab's root on its stage is edited as the prefab, whatever else it is.
-export const EDIT_MODES: readonly EditModeKind[] = [prefabMode, terrainMode, blockMode, structureMode, worldMode, vertexPaintMode, decalMode];
+export const EDIT_MODES: readonly EditModeKind[] = [prefabMode, terrainMode, structureMode, worldMode, vertexPaintMode, decalMode];
 
 const BY_KIND = new Map(EDIT_MODES.map((k) => [k.kind, k]));
 

@@ -239,8 +239,6 @@ export type {
   DeleteEffectArgs,
   RenameEffectArgs,
   SetGraphInverse,
-  EditBlocksChange,
-  EditBlocksInverse,
   EditBlocksArgs,
   SetBlockTypeChange,
   SetBlockTypeInverse,
@@ -255,18 +253,15 @@ export type {
   DeleteBlockStampArgs,
 } from './types';
 // Block-layer commands and the helpers queries and projections share.
-export { blockStampsOf, blockTypesOf, cellFieldsOf, layerDataOf, withLayerData } from './block-ops';
 export { kitsOf } from './kit-ops';
 export { voxelKitsOf } from './voxel-kit-ops';
 export { dressingsOf } from './dressing-ops';
-export { writeSceneFootprints, type FootprintChunks } from './footprint-ops';
-export type { BlockChunkSwap, BlockLayerPatch, BlockRegionSwap } from './block-patch';
 export { instanceFloatsOf, planInstanceStroke, validatePaintInstancesArgs, type PaintInstancesArgs, type PreparedInstanceStroke } from './instance-stroke-ops';
 export { planVertexPaint, validatePaintVerticesArgs, type PaintVerticesArgs, type PreparedVertexPaint, type VertexPaintBlob, type VertexPaintReads } from './vertex-paint-ops';
 export { planModelCollider, validateColliderFromModelArgs, type ColliderFromModelArgs, type PreparedModelCollider } from './collider-model-ops';
 export { EDIT_TERRAIN_KEYS, EDIT_TERRAIN_KINDS, planTerrainEdit, terrainTilesAfter, validateEditTerrainArgs, type EditTerrainArgs, type EditTerrainKind, type PreparedTerrainEdit, type TerrainEditPlan, type TerrainScatterRead, type TerrainTileRead } from './terrain-ops';
-export { SPLINE_REBAKE_PIECE, blockedArea, planTerrainSplineRebake, splineBandRects, splineRebakeRects, type TerrainLayerReads, type TerrainSplinePlan } from './terrain-spline-ops';
-export { blockSeamRebakeRects, blocksLayerEntities, blocksLayerRects, blocksUvOrigin, terrainBlockSeams, terrainBlocksSources } from './terrain-blocks-ops';
+export { blockStampsOf, blockTypesOf, cellFieldsOf, layerDataOf, withLayerData } from './retired-block-ops';
+export { SPLINE_REBAKE_PIECE, planTerrainSplineRebake, splineBandRects, splineRebakeRects, type TerrainLayerReads, type TerrainSplinePlan } from './terrain-spline-ops';
 export { EROSION_LAYER_ID_DEFAULT, erodeArgsError, erosionInput, planErosion, type ErodeArgs, type ErosionInput, type ErosionPlan } from './terrain-erosion-ops';
 export { applyFollows, withFollows, type ComponentFollow, type FollowChange } from './follow-ops';
 // Graph commands (owner kinds and the shared apply used by undo/redo).

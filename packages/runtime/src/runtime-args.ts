@@ -2,7 +2,6 @@
 import type { VoxelWorldPorts } from './voxel-world-host';
 import { type RuntimeMaterialCatalog } from './material-params';
 import { type SaveSchema } from '@thirdlight/project-model';
-import type { BlockType, CellField } from '@thirdlight/project-model';
 import {
   ENGINE_TIMING_DEFAULTS,
   type EntityV3,
@@ -101,9 +100,6 @@ export interface RuntimeArgs {
   architectureStyles?: readonly import('@thirdlight/project-model').ArchitectureGraphLike[];
   /** Injected script variables (validated; ctx.save from step 0). */
   variables?: Readonly<Record<string, unknown>>;
-  /** The block types and cell fields of the project's block layers. */
-  blockTypes: readonly BlockType[];
-  cellFields: readonly CellField[];
   /** The graph materials' parameters (ctx.materials). */
   materialCatalog?: RuntimeMaterialCatalog;
   /** Every project material the game ships (what a material swap may name). */

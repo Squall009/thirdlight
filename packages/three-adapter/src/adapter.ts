@@ -187,7 +187,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   });
   effects.registerGpuHide(level.interactors);
   const entities = new AdapterEntities(entityDocs, {
-    graph, lights, blockView: level.blockView, terrains: level.terrains, splines: level.splines, architecture: level.architecture, cover: level.scatter.sink !== undefined ? level.scatter.cover : null, clipped: level.clipped, voxelDecals: level.voxelDecals, effects, materials,
+    graph, lights, terrains: level.terrains, splines: level.splines, architecture: level.architecture, cover: level.scatter.sink !== undefined ? level.scatter.cover : null, clipped: level.clipped, voxelDecals: level.voxelDecals, effects, materials,
     lightmaps: () => state.lightmaps, realization: () => models.realization, unitBox, vertexPaint: opts.vertexPaint !== false, terrain: opts.terrain !== false,
   });
   {
@@ -235,7 +235,6 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     components: (id) => entityDocs.get(id)?.components,
     disposed: () => state.disposed,
     assetMaterials: (assetId) => (assetId === undefined ? undefined : opts.models?.assets.find((a) => a.assetId === assetId)?.materials),
-    blockTypes: () => level.blockTypes,
     restyleView: (entityId, c) => {
       // A spline's, an architecture's or a terrain's object: its view's meshes wear it (no entity node of their own).
       if ((c as { spline?: unknown }).spline !== undefined) level.splines.restyle(entityId);
@@ -248,7 +247,6 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     lightmaps: () => state.lightmaps,
     reapplyModel: (id) => models.realization?.reapplyMaterials(id) ?? null,
     regroup: regroupEntity,
-    setBlockTypes: (types) => level.blockView.setTypes(types),
   }, opts.materials?.textureRefs);
   // The renderer, made on the first frame (WebGPURenderer initialises asynchronously; set up once ready).
   const renderer: AdapterRenderer = new AdapterRenderer(canvas as CanvasLike | null, opts, {
@@ -267,7 +265,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   // Occlusion culling (occlusion.ts): the project's or quality level's setting, the renderer's path, the page's pin.
   const occlusion = new OcclusionCuller({ scene, setting: () => renderControl.occlusionCulling(), renderer: () => renderer.backend, pinned: opts.occlusion ?? null, showPyramid: opts.occlusionPyramid ?? null, view: viewCull.view, gpu: () => (renderer.backend === 'webgpu' ? renderer.current() : null), computeMs: () => gpuTiming.computeMs(), canvas: renderer.canvas, changed: () => opts.onChange?.(), keep: { scene, entityOf: (o) => surface.entityOf?.(o) ?? null, node: (id) => graph.node(id), drawOf: (m) => batcher?.drawOf(m) ?? null }, fades: (o, c) => level.seeThrough.bitsFor(o, c) !== 0, ...(opts.occlusionProblem !== undefined ? { onProblem: opts.occlusionProblem } : {}) });
   /** Scenes prepared ahead of their load (released once realized). */
-  const preparations = createScenePreparations({ disposed: () => state.disposed, realization: () => models.realization, materialLibrary, architecture: level.architecture, blocks: level.blockView.prepared });
+  const preparations = createScenePreparations({ disposed: () => state.disposed, realization: () => models.realization, materialLibrary, architecture: level.architecture });
   /** The realized scenes as last followed, and the live light that draws their saved lighting (made after the scenes). */
   let followed: string[] = [];
   let surfaceLightNow: AdapterSurfaceLight | null = null;

@@ -2,19 +2,20 @@
  * The tracer against brute force, per geometry kind: every ray's nearest hit
  * is also found by testing it against every cell box, terrain triangle,
  * architecture box or model triangle on its own, and the tracer's distance,
- * normal and address must agree. Real engine data feeds it (a `BlockGrid`, a
+ * normal and address must agree. Real engine data feeds it (a grid of cells, a
  * `TerrainField` over its tiles, architecture's own colliders, bricks built
  * from a mesh as an import builds them).
  */
 import { mulberry32 } from '@thirdlight/shared';
 import { describe, expect, it } from 'vitest';
-import { BlockGrid, TerrainField, architectureStylesOf, buildDistanceBrickSet, expandArchitecture, buildDistanceBricks, decodeDistanceBricks, encodeDistanceBricks, type ArchitectureComponent, type BlockType, type ModelGeometryPrimitive, type TerrainComponent, type TerrainTile } from '@thirdlight/project-model';
+import { TerrainField, architectureStylesOf, buildDistanceBrickSet, expandArchitecture, buildDistanceBricks, decodeDistanceBricks, encodeDistanceBricks, type ArchitectureComponent, type ModelGeometryPrimitive, type TerrainComponent, type TerrainTile } from '@thirdlight/project-model';
 
 import type { CacheLight } from './surface-changes';
 import { lightFrameCpu } from './surface-light-cpu';
 import { SHADOW_TRACE } from './surface-light-pass';
 import { EXACT_TRACE, rayTriangle, traceRayCpu, sceneView, unpackUnorm2, type TraceHit, type V3 } from './tracer-cpu';
-import { opaqueByBlockTypes, traceArchitectureOf, traceBlockLayerOf, traceModelInstancesOf, traceTerrainOf } from './tracer-sources';
+import { traceArchitectureOf, traceModelInstancesOf, traceTerrainOf } from './tracer-sources';
+import { CellGrid, traceCells } from './trace-cells-fixture';
 import { TRACE_ARCH, TRACE_BLOCKS, TRACE_BRICKS, TRACE_MISS, TRACE_RESUMES, TRACE_TERRAIN, TRACE_UNFINISHED, invertAffine, packTraceScene, worldToLocalOf, type TraceSceneSource } from './tracer-scene';
 
 function unit(v: V3): V3 {
@@ -56,16 +57,11 @@ function rayBox(o: V3, d: V3, lo: V3, hi: V3, tmax: number): { t: number; n: V3 
   return t0 < t1 ? { t: t0, n } : null;
 }
 
-const TYPES: BlockType[] = [
-  { blockId: 'rock', shape: 'full' } as BlockType,
-  { blockId: 'slab', shape: 'half' } as BlockType,
-];
-
-describe('tracer: block layers', () => {
+describe('tracer: cell grids', () => {
   const cellSize: V3 = [1, 0.5, 1];
   const origin: V3 = [-10.5, 2, 4.25];
-  function layer(seed: number, min: V3, max: V3, fill: number): { grid: BlockGrid; cells: V3[] } {
-    const grid = new BlockGrid({ cellSize, bounds: { min, max } });
+  function layer(seed: number, min: V3, max: V3, fill: number): { grid: CellGrid; cells: V3[] } {
+    const grid = new CellGrid({ cellSize, bounds: { min, max } });
     const r = mulberry32(seed);
     const cells: V3[] = [];
     for (let y = min[1]; y < max[1]; y += 1) {
@@ -75,7 +71,7 @@ describe('tracer: block layers', () => {
           if (v < fill) {
             grid.set(x, y, z, { block: 'rock' });
             cells.push([x, y, z]);
-          } else if (v < fill * 1.5) grid.set(x, y, z, { block: 'slab' });
+          }
         }
       }
     }
@@ -92,11 +88,11 @@ describe('tracer: block layers', () => {
     return best;
   }
 
-  it('meets the nearest opaque cell (half blocks let light through), with its face and cell', () => {
+  it('meets the nearest opaque cell, with its face and cell', () => {
     const min: V3 = [-6, -2, -5];
     const max: V3 = [30, 20, 26];
     const { grid, cells } = layer(7, min, max, 0.03);
-    const src: TraceSceneSource = { blocks: [traceBlockLayerOf(grid, origin, opaqueByBlockTypes(TYPES))] };
+    const src: TraceSceneSource = { blocks: [traceCells(grid, origin)] };
     const r = mulberry32(11);
     let hits = 0;
     for (let i = 0; i < 400; i += 1) {
@@ -126,7 +122,7 @@ describe('tracer: block layers', () => {
     // 512 cells wide, nearly empty: a ray across it crosses ~30 chunks but few cells.
     const min: V3 = [0, 0, 0];
     const max: V3 = [512, 32, 512];
-    const grid = new BlockGrid({ cellSize, bounds: { min, max } });
+    const grid = new CellGrid({ cellSize, bounds: { min, max } });
     const cells: V3[] = [];
     for (const c of [[500, 3, 497], [260, 10, 255], [3, 2, 7]] as V3[]) {
       grid.set(c[0], c[1], c[2], { block: 'rock' });
@@ -142,7 +138,7 @@ describe('tracer: block layers', () => {
       grid.set(x, 28, 3, { block: 'rock' });
       cells.push([x, 28, 3]);
     }
-    const src: TraceSceneSource = { blocks: [traceBlockLayerOf(grid, origin, opaqueByBlockTypes(TYPES))] };
+    const src: TraceSceneSource = { blocks: [traceCells(grid, origin)] };
     const target: V3 = [origin[0] + 500.5, origin[1] + 3.5 * 0.5, origin[2] + 497.5];
     const o: V3 = [origin[0] + 3.5, origin[1] + 8, origin[2] + 3.5];
     const d = unit([target[0] - o[0], target[1] - o[1], target[2] - o[2]]);
@@ -460,10 +456,10 @@ describe('tracer: imported static models (distance-field bricks)', () => {
     const set = buildDistanceBrickSet('', [boxAndSphere()])!;
     const bricks = { sets: [set] };
     // A row of the model, and a ground slab of blocks under it.
-    const grid = new BlockGrid({ cellSize: [1, 1, 1], bounds: { min: [-8, -1, -8], max: [8, 0, 8] } });
+    const grid = new CellGrid({ cellSize: [1, 1, 1], bounds: { min: [-8, -1, -8], max: [8, 0, 8] } });
     for (let z = -8; z < 8; z += 1) for (let x = -8; x < 8; x += 1) grid.set(x, -1, z, { block: 'rock' });
     const src: TraceSceneSource = {
-      blocks: [traceBlockLayerOf(grid, [0, 0, 0], opaqueByBlockTypes([{ blockId: 'rock', shape: 'full' } as BlockType]))],
+      blocks: [traceCells(grid, [0, 0, 0])],
       bricks: [-4, 0, 4].flatMap((x) => traceModelInstancesOf(bricks, worldToLocalOf([x, 0, 0], [0, 0, 0, 1], [1, 1, 1]))),
     };
     const s = sceneView(packTraceScene(src));

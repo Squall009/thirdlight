@@ -1,7 +1,7 @@
 /**
  * The terrain editor's Stack mode: the edit layers its heights are combined
  * from, top first, over the ground sculpted by hand — stamps, erosion, the
- * splines, the ground meeting block layers — each switched on or off,
+ * splines — each switched on or off,
  * weighed, moved up or down and deleted; and the tools:
  *
  * - No tool (Navigate): a stamp's square in the view is picked with a
@@ -25,7 +25,7 @@
  * Browser-only (React).
  */
 import { useCallback, useState, type JSX } from 'react';
-import { EROSION_LIMITS, TERRAIN_HEIGHT_LIMIT, TERRAIN_STAMP_SIZE_LIMITS, TERRAIN_BLOCKS_BLEND_DEFAULT, TERRAIN_BLOCKS_BLEND_LIMITS, TERRAIN_STAMP_FALLOFF_DEFAULT, TERRAIN_STAMP_MODES, terrainLayerOrder, type TerrainBlocksLayer, type TerrainLayer, type TerrainStamp } from '@thirdlight/runtime';
+import { EROSION_LIMITS, TERRAIN_HEIGHT_LIMIT, TERRAIN_STAMP_SIZE_LIMITS, TERRAIN_STAMP_FALLOFF_DEFAULT, TERRAIN_STAMP_MODES, terrainLayerOrder, type TerrainLayer, type TerrainStamp } from '@thirdlight/runtime';
 
 import { brushKeyHints } from '../../session/edit-keys';
 import { brushRadius } from '../../session/brush';
@@ -51,7 +51,7 @@ import { terrainBrushStore, useTerrainTool, useTerrainToolState, type TerrainCol
 
 const MODE = TERRAIN_MODES.find((m) => m.id === 'stack')!;
 
-const KIND_LABEL: Record<TerrainLayer['kind'], string> = { stamps: 'Stamps', erosion: 'Erosion', splines: 'Roads and rivers', blocks: 'Meets block layers' };
+const KIND_LABEL: Record<TerrainLayer['kind'], string> = { stamps: 'Stamps', erosion: 'Erosion', splines: 'Roads and rivers' };
 const MODE_LABEL: Record<string, string> = { add: 'Raise', max: 'Up to', min: 'Down to' };
 
 /** No layers stored (one array, so the settled edits see the same stored value each render). */
@@ -282,15 +282,13 @@ function LayerList(p: { p: TerrainColumnProps; picked: StampRef | null; onPick: 
       [next[i], next[j]] = [next[j]!, next[i]!];
       return next;
     });
-  const add = (kind: 'stamps' | 'erosion' | 'blocks'): void =>
-    change(`add ${kind}`, kind === 'blocks' ? 'Add blocks layer' : 'Add layer', (o) => {
-      // The ground meets the block layers over everything else (a road's end included); other new layers go under the splines.
-      if (kind === 'blocks') return [...o, { id: freeLayerId(o, 'blocks'), kind }];
+  const add = (kind: 'stamps' | 'erosion'): void =>
+    change(`add ${kind}`, 'Add layer', (o) => {
+      // New layers go under the splines.
       const made: TerrainLayer = kind === 'stamps' ? { id: freeLayerId(o, 'stamps'), kind, stamps: [] } : { id: freeLayerId(o, 'erosion'), kind };
       const at = o.findIndex((l) => l.kind === 'splines');
       return at < 0 ? [...o, made] : [...o.slice(0, at), made, ...o.slice(at)];
     });
-  const setBlocks = (id: string, patch: Partial<TerrainBlocksLayer>, what: string, now = true): void => update(id, (x) => (x.kind === 'blocks' ? ({ ...x, ...patch } as TerrainLayer) : x), what, `${id} ${Object.keys(patch).join()}`, now);
   const off = p.p.locked;
   return (
     <Section title="Layers" aside={`${order.length + 1}`}>
@@ -329,17 +327,6 @@ function LayerList(p: { p: TerrainColumnProps; picked: StampRef | null; onPick: 
                     {l.stamps.length === 0 && <li className="tl-hint">No stamps yet: the Stamp tool places them.</li>}
                   </ul>
                 )}
-                {l.kind === 'blocks' && (
-                  <>
-                    <div className="tl-frow">
-                      <span className="tl-frow__label">Under blocks</span>
-                      <Segmented small aria={`layer ${l.id} mode`} value={l.mode ?? 'cut'} options={[{ id: 'cut', label: 'Cut away', hint: 'No ground, no collider under the blocks' }, { id: 'flatten', label: 'Flatten', hint: 'Whole ground just below them' }]} onChange={(m) => setBlocks(l.id, { mode: m === 'cut' ? undefined : 'flatten' }, 'Blocks layer mode')} />
-                    </div>
-                    <SliderField label="Blend" aria={`layer ${l.id} blend`} value={l.blend ?? TERRAIN_BLOCKS_BLEND_DEFAULT} min={TERRAIN_BLOCKS_BLEND_LIMITS.min} max={TERRAIN_BLOCKS_BLEND_LIMITS.max} step={0.5} unit="m" hint="Metres over which the ground round the blocks fades from their border's height and paint to its own." disabled={off} onChange={(v) => setBlocks(l.id, { blend: v === TERRAIN_BLOCKS_BLEND_DEFAULT ? undefined : v }, 'Blocks layer blend', false)} />
-                    <Toggle label="Carry the blocks' paint across" aria={`layer ${l.id} paint`} disabled={off} on={l.paint !== false} onChange={(on) => setBlocks(l.id, { paint: on ? undefined : false }, 'Blocks layer paint')} />
-                    <span className="tl-hint">{l.blockLayers === undefined ? 'Meets every block layer.' : `Meets ${l.blockLayers.join(', ')}.`}</span>
-                  </>
-                )}
                 {l.kind === 'erosion' && <span className="tl-hint">{(l.tiles?.length ?? 0) === 0 ? 'Nothing eroded yet: the Erode tool runs it.' : `${l.tiles!.length} tile${l.tiles!.length === 1 ? '' : 's'} eroded`}</span>}
               </li>
             );
@@ -354,9 +341,6 @@ function LayerList(p: { p: TerrainColumnProps; picked: StampRef | null; onPick: 
           </button>
           <button type="button" className="tl-btn tl-btn--small" aria-label="add erosion layer" disabled={off} onClick={() => add('erosion')}>
             <Glyph name="plus" size={13} /> Erosion
-          </button>
-          <button type="button" className="tl-btn tl-btn--small" aria-label="add blocks layer" title="The ground meets the scene's block layers: their border followed, cut away or flattened under them, their paint carried across" disabled={off || order.some((l) => l.kind === 'blocks')} onClick={() => add('blocks')}>
-            <Glyph name="plus" size={13} /> Meet block layers
           </button>
         </div>
       </div>

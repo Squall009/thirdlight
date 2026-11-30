@@ -26,7 +26,6 @@ import {
   TerrainSamples,
   SurfaceRuleSet,
   bakeTerrainRules,
-  blockLayerToTerrain,
   canonicalSurfaceRules,
   terrainBakeMargin,
   terrainBakeRect,
@@ -43,7 +42,6 @@ import {
   terrainFlatStep,
   terrainTileKey,
   terrainTileSize,
-  type BlockLayerComponent,
   type BrushFalloff,
   type BrushMask,
   type Heightmap,
@@ -57,7 +55,6 @@ import {
   TerrainField,
   bakeTerrainScatter,
   canonicalScatterRules,
-  regionExcluder,
   scatterReach,
   scatterStrokeRect,
   storedScatterRules,
@@ -73,17 +70,16 @@ import {
   type ErosionSettings,
 } from '@thirdlight/project-model';
 
-import { blockTypesOf, layerDataOf } from './block-ops';
 import { combinedTile, putCombined, scatterCleared, terrainSplineContext, TerrainLayerUnread, type TerrainLayerReads, type TerrainSplineContext } from './terrain-spline-ops';
 import { erodeArgsError } from './terrain-erosion-ops';
-import { sceneRegionLayers, scatterBakeTooLarge, scatterRuleOf } from './scatter-ops';
+import { scatterBakeTooLarge, scatterRuleOf } from './scatter-ops';
 import { applySetComponent, type OpInput } from './content-ops';
 import { componentMissing, entityNotFound, fieldMissing, fieldUnexpected, fieldValue, noChangeContent, type CommandError } from './errors';
 import type { OpOutcome } from './ops';
 import type { ContentDocument, SceneDocument } from './types';
 
-export type EditTerrainKind = TerrainSculptKind | 'ramp' | 'paint' | 'holes' | 'import' | 'fromBlocks' | 'bake' | 'scatter' | 'erode' | 'addTiles';
-export const EDIT_TERRAIN_KINDS: readonly EditTerrainKind[] = [...TERRAIN_SCULPT_KINDS, 'ramp', 'paint', 'holes', 'import', 'fromBlocks', 'bake', 'scatter', 'erode', 'addTiles'];
+export type EditTerrainKind = TerrainSculptKind | 'ramp' | 'paint' | 'holes' | 'import' | 'bake' | 'scatter' | 'erode' | 'addTiles';
+export const EDIT_TERRAIN_KINDS: readonly EditTerrainKind[] = [...TERRAIN_SCULPT_KINDS, 'ramp', 'paint', 'holes', 'import', 'bake', 'scatter', 'erode', 'addTiles'];
 
 /** `editTerrain` args (which keys a kind takes: `EDIT_TERRAIN_KEYS`). */
 export interface EditTerrainArgs {
@@ -123,8 +119,6 @@ export interface EditTerrainArgs {
   byteOrder?: 'little' | 'big';
   at?: [number, number];
   range?: [number, number];
-  /** fromBlocks: the block layer object converted. */
-  source?: string;
   /** bake: the material rules set and baked (absent: the terrain's own baked again — unless only `scatter` is given; empty: none, every sample layer 0 again). */
   rules?: SurfaceRule[];
   /** bake: the scatter rules set and baked (absent: the terrain's own baked again; empty: none, their copies and hand edits gone). */
@@ -150,7 +144,6 @@ export const EDIT_TERRAIN_KEYS: Readonly<Record<EditTerrainKind, readonly string
   paint: [...BRUSH_KEYS, 'opacity', 'layer', 'erase'],
   holes: ['dabs', 'radius', 'erase'],
   import: ['stageId', 'format', 'size', 'byteOrder', 'at', 'range'],
-  fromBlocks: ['source'],
   bake: ['rules', 'scatter'],
   scatter: ['dabs', 'radius', 'rule', 'erase'],
   erode: ['layerId', 'rect', 'hydraulic', 'thermal', 'seed'],
@@ -220,7 +213,6 @@ export function validateEditTerrainArgs(args: Record<string, unknown>): { ok: tr
     if (args['at'] !== undefined && !(Array.isArray(args['at']) && args['at'].length === 2 && args['at'].every((v) => Number.isInteger(v) && Math.abs(v as number) <= TERRAIN_TILE_COORD_MAX))) return bad('at', '[x, z] tile coordinates', 'at is the tile the heightmap\'s first sample lies on');
     if (args['range'] !== undefined && !(point(args['range'], 2) && (args['range'] as number[])[0]! < (args['range'] as number[])[1]!)) return bad('range', '[low, high] metres', 'range is the heights 0 and 65535 stand for (metres above the terrain object)');
   }
-  if (kind === 'fromBlocks' && typeof args['source'] !== 'string') return bad('source', 'a block layer object id', 'source names the block layer converted');
   if (args['rules'] !== undefined) {
     const errors: ModelErrorV2[] = [];
     validateSurfaceRules(args['rules'], '/args/rules', errors, false);
@@ -312,17 +304,6 @@ function planEdit(scene: SceneDocument, content: ContentDocument | undefined, ar
     const [ax, , az] = args.from!;
     const [bx, , bz] = args.to!;
     grow(...local(Math.min(ax, bx) - r - sp, Math.min(az, bz) - r - sp), ...local(Math.max(ax, bx) + r + sp, Math.max(az, bz) + r + sp));
-  }
-  let sourceLayer: { component: BlockLayerComponent; origin: [number, number, number] } | null = null;
-  if (args.kind === 'fromBlocks') {
-    const src = entities.find((e) => e.id === args.source);
-    if (src === undefined) return { ok: false, error: entityNotFound(args.source!) };
-    const bl = src.components['blockLayer'] as BlockLayerComponent | undefined;
-    if (bl === undefined) return { ok: false, error: componentMissing(args.source!, 'blockLayer') };
-    sourceLayer = { component: bl, origin: positionOf(src) };
-    const [cw] = bl.cellSize;
-    const lo = sourceLayer.origin;
-    grow(...local(lo[0] + bl.bounds.min[0]! * cw!, lo[2] + bl.bounds.min[2]! * cw!), ...local(lo[0] + bl.bounds.max[0]! * cw!, lo[2] + bl.bounds.max[2]! * cw!));
   }
   if (args.kind === 'import') {
     if (heightmap === undefined) return { ok: false, error: fieldValue('/args/stageId', args.stageId, 'a heightmap the host read', 'editTerrain import runs through the project host, which reads the uploaded file') };
@@ -428,12 +409,6 @@ function planEdit(scene: SceneDocument, content: ContentDocument | undefined, ar
     case 'import':
       changed = importHeightmap(s, heightmap!, args.at ?? [0, 0], args.range ?? [comp.heightRange[0], comp.heightRange[1]]).samples;
       break;
-    case 'fromBlocks': {
-      const r2 = blockLayerToTerrain(s, { component: sourceLayer!.component, data: layerDataOf(scene, args.source!), types: new Map((content !== undefined ? blockTypesOf(content) : []).map((t) => [t.blockId, t])), origin: sourceLayer!.origin }, origin);
-      changed = r2.samples + r2.holes;
-      clamped = r2.clamped;
-      break;
-    }
     case 'addTiles':
       extendTerrainTiles(s, args.tiles!);
       break;
@@ -567,7 +542,7 @@ function bakeScatterOf(
   }
   // The ground: every tile the edit read, as it is after the edit.
   const field = new TerrainField({ ...comp, tiles: coords.map(([x, z]) => ({ x, z, data: '' })) }, origin, s.all());
-  const surface = terrainScatterSurface(field, regionExcluder(sceneRegionLayers(scene)), scatterCleared(splines));
+  const surface = terrainScatterSurface(field, undefined, scatterCleared(splines));
   const baked = bakeTerrainScatter(rules, surface, origin, size, coords, prev, rect, stored);
   return { ok: true, cells: baked.cells };
 }

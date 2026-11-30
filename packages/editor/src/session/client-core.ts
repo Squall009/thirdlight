@@ -23,8 +23,8 @@
  * link (`play-link.ts`) and the open scenes (`open-scenes.ts`).
  */
 
-import type { BlockChunk, BlockLayerComponent, BlockRegion, DescriptorRegistry, EnvironmentConfig, PlaneLock, SceneEnvironment } from '@thirdlight/project-model';
-import type { ChangeData, FootprintChunks } from '@thirdlight/commands';
+import type { DescriptorRegistry, EnvironmentConfig, PlaneLock, SceneEnvironment } from '@thirdlight/project-model';
+import type { ChangeData } from '@thirdlight/commands';
 import { makeEstablishBody, type Origin } from './envelope';
 import { Projection, type FullState, type ProjectedEntity } from './projection';
 import { ContentProjection, type AssetView } from './content-projection';
@@ -36,13 +36,12 @@ import { type CompileDiagnosticView } from './behavior-publication';
 import { fromWireChange, type VoxelsChangedPayload } from '@thirdlight/protocol';
 import type { BehaviorRecord, DialogueDocument, EntityV3, PrefabDefinition, TrustEntry } from '@thirdlight/project-model';
 import { ASSET_QUERY_PAGE_MAX } from '@thirdlight/project-model/limits';
-import { SessionProjectState, type BlockLayerView } from './project-state';
+import { SessionProjectState } from './project-state';
 import { SessionSocket } from './session-socket';
 import { CommandSender, type CommandConflict, type CommandResult, type CommandStatus } from './command-sender';
 import { PlayLink, type ActivePlay, type PlayStartResult, type PlayStartedFrame } from './play-link';
 import { OpenScenes } from './open-scenes';
 
-export type { BlockLayerView } from './project-state';
 export type { CommandConflict, CommandResult, CommandResultOk } from './command-sender';
 export type { PlayStartResult } from './play-link';
 
@@ -208,7 +207,6 @@ export interface BehaviorQueryResult {
   /** With `includeTrust`: every acknowledged script source. */
   trust?: TrustEntry[];
 }
-
 
 export class SessionClientCore extends SessionProjectState {
   readonly projection = new Projection();
@@ -498,12 +496,6 @@ export class SessionClientCore extends SessionProjectState {
       // A missing game page is resolved by the next full state; it never
       // corrupts the scene projection.
     }
-    // The block layers' cells (a full state re-reads them all).
-    try {
-      await this.refreshBlockLayers();
-    } catch {
-      // resolved by the next full state
-    }
     // The records read by id are read again (a full state may follow changes this editor missed),
     // with what the open scenes use; lists read their index pages again.
     const heldAssets = this.content.cachedAssets().map((a) => a.assetId);
@@ -735,13 +727,6 @@ export class SessionClientCore extends SessionProjectState {
         void this.fullResync().then(() => this.cb.onSceneChanged());
         return;
       }
-      if (change.type === 'editBlocks') {
-        // Read the chunks (and regions) the change names, then redraw.
-        void this.refreshBlockChunks(change.entityId, change.chunks).then(() => this.cb.onSceneChanged());
-      }
-      // Props' block footprints written with the change: read those chunks too.
-      for (const f of (change as { footprints?: readonly FootprintChunks[] }).footprints ?? []) void this.refreshBlockChunks(f.entityId, f.chunks).then(() => this.cb.onSceneChanged());
-      if (blockLayerListTouched(change, this.blockLayers)) void this.refreshBlockLayers().then(() => this.cb.onSceneChanged());
       // A material's voxel id, use or kit binds it to a kit's pieces: the piece table changes with them.
       // And a dressing, or which one a material names, changes what grows on the worlds' ground (read with the kits).
       if (change.type === 'setVoxelKit' || change.type === 'setSettings' || change.type === 'setDressing' || (change.type === 'setMaterial' && voxelBindingKey(change.previous) !== voxelBindingKey(change.next))) this.cb.onVoxelKitsChanged?.();
@@ -863,7 +848,6 @@ export class SessionClientCore extends SessionProjectState {
     return { position: e.position, rotation: e.rotation, scale: e.scale };
   }
 
-
   /** The entities of the open scenes (all of them for a single-scene project). */
   visibleEntities(): ProjectedEntity[] {
     return this.scenes.visibleEntities();
@@ -892,7 +876,6 @@ export class SessionClientCore extends SessionProjectState {
   getShownEnvironment(): (EnvironmentConfig & SceneEnvironment) | null {
     return this.shownEnvironment(this.scenes.activeScene);
   }
-
 
   /**
    * Compile a script library draft without saving it (`POST
@@ -957,49 +940,6 @@ export class SessionClientCore extends SessionProjectState {
       return { ok: false, message: `${d.code}: ${d.message}` };
     }
   }
-
-
-  /** `queryBlocks` (the layers, one layer's chunks, a box of cells or a region). */
-  async queryBlocks(args: Record<string, unknown>): Promise<Record<string, unknown> & { ok: boolean }> {
-    try {
-      return await this.api<Record<string, unknown> & { ok: boolean }>(`/projects/${this.cfg.projectId}/commands`, { op: 'queryBlocks', projectId: this.cfg.projectId, args });
-    } catch (e) {
-      return { ok: false, error: this.describeError(e) };
-    }
-  }
-
-  /** Re-read every layer (the layer list and all cells). */
-  async refreshBlockLayers(): Promise<void> {
-    const list = await this.queryBlocks({});
-    if (list.ok !== true) return;
-    const next = new Map<string, BlockLayerView>();
-    for (const row of (list['layers'] as { entityId: string; component: BlockLayerComponent; chunks: number[][] }[] | undefined) ?? []) {
-      const one = await this.queryBlocks({ entityId: row.entityId });
-      if (one.ok !== true) continue;
-      const chunks = new Map<string, BlockChunk>();
-      for (const c of (one['chunks'] as { cx: number; cz: number; chunk: BlockChunk | null }[] | undefined) ?? []) if (c.chunk !== null) chunks.set(`${c.cx},${c.cz}`, c.chunk);
-      next.set(row.entityId, { component: one['component'] as BlockLayerComponent, chunks, regions: (one['regions'] as BlockRegion[] | undefined) ?? [] });
-    }
-    this.blockLayers = next;
-    this.blockRevision += 1;
-  }
-
-  /** Re-read some chunks of one layer (the chunks an editBlocks change named). */
-  private async refreshBlockChunks(entityId: string, chunks: readonly (readonly [number, number])[]): Promise<void> {
-    const one = await this.queryBlocks({ entityId, chunks: chunks.map((c) => [c[0], c[1]]) });
-    if (one.ok !== true) return;
-    const prev = this.blockLayers.get(entityId);
-    const layer: BlockLayerView = { component: one['component'] as BlockLayerComponent, chunks: new Map(prev?.chunks ?? []), regions: (one['regions'] as BlockRegion[] | undefined) ?? [] };
-    for (const c of (one['chunks'] as { cx: number; cz: number; chunk: BlockChunk | null }[] | undefined) ?? []) {
-      if (c.chunk === null) layer.chunks.delete(`${c.cx},${c.cz}`);
-      else layer.chunks.set(`${c.cx},${c.cz}`, c.chunk);
-    }
-    const map = new Map(this.blockLayers);
-    map.set(entityId, layer);
-    this.blockLayers = map;
-    this.blockRevision += 1;
-  }
-
 
   /**
    * A bounded `queryGameConfig`: the
@@ -1103,25 +1043,6 @@ function headlessEditor(): boolean {
     return new URLSearchParams(window.location.search).get('headless') === '1';
   } catch {
     return false;
-  }
-}
-
-/** Whether a change adds, removes or re-shapes a block layer (the layer list is read again). */
-function blockLayerListTouched(change: ChangeData, layers: ReadonlyMap<string, BlockLayerView>): boolean {
-  const has = (e: unknown): boolean => typeof e === 'object' && e !== null && (e as { components?: { blockLayer?: unknown } }).components?.blockLayer !== undefined;
-  switch (change.type) {
-    case 'setComponent':
-      return change.component === 'blockLayer';
-    case 'deleteEntity':
-      return change.deletedIds.some((id) => layers.has(id));
-    case 'restoreSubtree':
-      return change.entities.some(has);
-    case 'createEntity':
-      return has(change.entity) || (change.children ?? []).some(has);
-    case 'pasteEntities':
-      return (change.entities as readonly unknown[]).some(has);
-    default:
-      return false;
   }
 }
 

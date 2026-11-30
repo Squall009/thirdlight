@@ -47,8 +47,6 @@ export function aimAtPointer(raycaster: THREE.Raycaster, camera: THREE.Camera, c
   raycaster.setFromCamera(new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1), camera);
 }
 
-export type CellTopSnap = (entityId: string | null, position: readonly number[], rotation: readonly number[]) => [number, number, number] | null;
-
 export interface SceneQueriesHost {
   readonly adapter: () => SceneAdapter;
   readonly root: () => HTMLElement;
@@ -63,7 +61,6 @@ export interface SceneQueriesHost {
   /** Where the camera looks (a drop that hits nothing lands there). */
   readonly focus: () => THREE.Vector3;
   readonly snapping: () => boolean;
-  readonly cellTopSnap: () => CellTopSnap | null;
 }
 
 export class SceneQueries {
@@ -251,9 +248,7 @@ export class SceneQueries {
       const r = Math.round(v / step) * step;
       return Math.abs(r) < 1e-9 ? 0 : Number(r.toFixed(3));
     };
-    const snapped: [number, number, number] = [snap(p.x), snap(p.y), snap(p.z)];
-    // Onto the cell top under the drop point.
-    return this.host.cellTopSnap()?.(null, snapped, [0, 0, 0, 1]) ?? snapped;
+    return [snap(p.x), snap(p.y), snap(p.z)];
   }
 
   /** Pick the entity under a pointer position (client coords in the canvas). */

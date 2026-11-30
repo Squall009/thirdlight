@@ -19,7 +19,6 @@
  * plans.
  */
 import {
-  BlockGrid,
   SplineScatterBands,
   SurfaceRuleSet,
   TerrainField,
@@ -29,7 +28,6 @@ import {
   bakeTerrainRules,
   bakeTerrainScatter,
   flatTerrainTile,
-  regionExcluder,
   scatterReach,
   splineScatterReach,
   storedScatterRules,
@@ -42,8 +40,6 @@ import {
   terrainTileKey,
   terrainTileRect,
   terrainTileSize,
-  type BlockLayerComponent,
-  type BlockType,
   type Heightmap,
   type ScatterCell,
   type ScatterRect,
@@ -53,9 +49,7 @@ import {
   type TerrainTile,
 } from '@thirdlight/project-model';
 
-import { layerDataOf } from './block-ops';
-import { blockSeamRebakeRects, blocksLayerRects, terrainBlockSeams } from './terrain-blocks-ops';
-import { sceneRegionLayers, scatterBakeTooLarge } from './scatter-ops';
+import { scatterBakeTooLarge } from './scatter-ops';
 import { fieldValue, type CommandError } from './errors';
 import type { SceneDocument } from './types';
 import type { TerrainScatterRead, TerrainTileRead } from './terrain-ops';
@@ -68,32 +62,6 @@ type SceneEntity = { id: string; components: Record<string, unknown> };
 function positionOf(e: SceneEntity): [number, number, number] {
   const p = (e.components['transform'] as { position?: number[] } | undefined)?.position ?? [0, 0, 0];
   return [p[0] ?? 0, p[1] ?? 0, p[2] ?? 0];
-}
-
-/**
- * World (x, z) on any block layer's cells (a column holding a cell): where
- * splines never change a terrain. Each layer's grid is built on first ask.
- */
-export function blockedArea(scene: SceneDocument): ((x: number, z: number) => boolean) | null {
-  const layers = (scene.entities as unknown as SceneEntity[]).filter((e) => e.components['blockLayer'] !== undefined);
-  if (layers.length === 0) return null;
-  const grids: ({ grid: BlockGrid; origin: [number, number, number]; cw: number; cd: number } | null)[] = [];
-  return (x, z) => {
-    for (let i = 0; i < layers.length; i++) {
-      if (grids[i] === undefined) {
-        const e = layers[i]!;
-        const comp = e.components['blockLayer'] as BlockLayerComponent;
-        const data = layerDataOf(scene, e.id);
-        grids[i] = data === null ? null : { grid: BlockGrid.from(comp, data), origin: positionOf(e), cw: comp.cellSize[0], cd: comp.cellSize[2] };
-      }
-      const g = grids[i];
-      if (g === null || g === undefined) continue;
-      const cx = Math.floor((x - g.origin[0]) / g.cw);
-      const cz = Math.floor((z - g.origin[2]) / g.cd);
-      if (g.grid.columnTop(cx, cz, true) !== null) return true;
-    }
-    return false;
-  };
 }
 
 /**
@@ -208,7 +176,6 @@ export function splineRebakeRects(before: SceneDocument, after: SceneDocument): 
   }
   for (const [id, y] of b) if (!a.has(id)) rects.push(...reachRects(y.entity));
   const out = new Map<string, ScatterRect[]>();
-  const seams = blockSeamRebakeRects(before, after);
   const beforeById = new Map((before.entities as unknown as SceneEntity[]).map((e) => [e.id, e]));
   for (const e of after.entities as unknown as SceneEntity[]) {
     if (e.components['terrain'] === undefined) continue;
@@ -221,12 +188,9 @@ export function splineRebakeRects(before: SceneDocument, after: SceneDocument): 
     const size = terrainTileSize(now);
     const o = positionOf(e);
     const splineReach = (): ScatterRect[] => [...b.values()].flatMap((x) => reachRects(x.entity));
-    const blocksReach = (l: Parameters<typeof blocksLayerRects>[1]): ScatterRect[] => blocksLayerRects(after, l);
-    if (JSON.stringify(was?.layers ?? []) !== JSON.stringify(now.layers ?? [])) list.push(...terrainLayerChangeRects(was?.layers, now.layers, (x, z) => terrainTileRect(o, size, x, z), splineReach, blocksReach));
+    if (JSON.stringify(was?.layers ?? []) !== JSON.stringify(now.layers ?? [])) list.push(...terrainLayerChangeRects(was?.layers, now.layers, (x, z) => terrainTileRect(o, size, x, z), splineReach));
     // A terrain moved or re-gridded under world-placed stamps: everything its layers reach now.
-    else if ((now.layers?.length ?? 0) > 0 && terrainMoved(beforeById.get(e.id), e)) list.push(...terrainLayerChangeRects(undefined, now.layers, (x, z) => terrainTileRect(o, size, x, z), splineReach, blocksReach));
-    // The block layers its blocks layers meet: round the columns a block edit changed.
-    list.push(...(seams.get(e.id) ?? []));
+    else if ((now.layers?.length ?? 0) > 0 && terrainMoved(beforeById.get(e.id), e)) list.push(...terrainLayerChangeRects(undefined, now.layers, (x, z) => terrainTileRect(o, size, x, z), splineReach));
     if (moved && (e.components['terrain'] as TerrainComponent).tiles.some((t) => t.base !== undefined)) {
       // Tiles shaped where the terrain was: their hand-made form comes back where no spline reaches now.
       const comp = e.components['terrain'] as TerrainComponent;
@@ -246,8 +210,6 @@ export function splineRebakeRects(before: SceneDocument, after: SceneDocument): 
 export interface TerrainLayerReads {
   heightmap(asset: string): Heightmap | null;
   delta(digest: string): { ok: true; delta: Int16Array } | { ok: false; error: CommandError };
-  /** The project's block types (a blocks layer reads the ground the block layers' tops make; absent: none known, every block a full one). */
-  blockTypes?(): ReadonlyMap<string, BlockType>;
 }
 
 /** Thrown inside a combine when a layer's blob cannot be read; the planners turn it into their refusal. */
@@ -265,15 +227,13 @@ export interface TerrainSplineContext {
   readonly bands: SplineScatterBands;
   /** Whether layers take part at all (any reaches it, or any tile still has its hand-made form beside). */
   readonly layered: boolean;
-  /** Whether any spline or blocks layer paints. */
+  /** Whether any spline paints. */
   readonly paints: boolean;
-  /** Whether a world point lies under a blocks layer's footprint (scatter keeps off it); null: no blocks layer applies. */
-  readonly covered: ((x: number, z: number) => boolean) | null;
 }
 
 export function terrainSplineContext(scene: SceneDocument, comp: TerrainComponent, origin: readonly number[], reads?: TerrainLayerReads, deltas?: ReadonlyMap<string, Int16Array>): TerrainSplineContext {
   const inputs = terrainSplineInputs(scene.entities as unknown as SceneEntity[]);
-  const layer = new TerrainSplineLayer(inputs, comp, origin, blockedArea(scene));
+  const layer = new TerrainSplineLayer(inputs, comp, origin, null);
   const bands = new SplineScatterBands(inputs);
   const shapes = new Map<string, Heightmap | null>();
   const read = new Map<string, Int16Array>(deltas ?? []);
@@ -293,18 +253,17 @@ export function terrainSplineContext(scene: SceneDocument, comp: TerrainComponen
           return d;
         },
       };
-  const types = reads?.blockTypes?.() ?? new Map<string, BlockType>();
-  const stack = new TerrainLayerStack(comp, origin, layer, sources, terrainBlockSeams(scene, comp, origin, types));
-  return { layer, stack, bands, layered: !stack.empty || comp.tiles.some((t) => t.base !== undefined), paints: layer.inputs.some((i) => i.terrain?.paint !== undefined) || stack.paints, covered: stack.coveredTest() };
+  const stack = new TerrainLayerStack(comp, origin, layer, sources);
+  return { layer, stack, bands, layered: !stack.empty || comp.tiles.some((t) => t.base !== undefined), paints: layer.inputs.some((i) => i.terrain?.paint !== undefined) };
 }
 
 /**
  * The combined tile of a hand-made one (heights and holes through the layer
- * stack — a blocks layer cuts — over the hand's; paint the hand's; baked
+ * stack over the hand's; paint the hand's; baked
  * weights as `data` has them until the bake).
  */
 export function combinedTile(ctx: TerrainSplineContext, tx: number, tz: number, authored: TerrainTile, data: TerrainTile | undefined): TerrainTile {
-  return { samples: authored.samples, heights: ctx.stack.heights(tx, tz, authored.heights), weights: data?.weights ?? authored.weights, holes: ctx.stack.holes(tx, tz, authored.holes), paint: authored.paint };
+  return { samples: authored.samples, heights: ctx.stack.heights(tx, tz, authored.heights), weights: data?.weights ?? authored.weights, holes: authored.holes, paint: authored.paint };
 }
 
 /** Write a combined tile into `c` where it differs from what `c` holds (or add it). */
@@ -443,7 +402,7 @@ function rebake(scene: SceneDocument, entityId: string, rects: readonly ScatterR
       original.set(terrainTileKey(x, z), got.cell);
     }
     const field = new TerrainField({ ...comp, tiles: coords.map(([x, z]) => ({ x, z, data: '' })) }, origin, c.all());
-    const surface = terrainScatterSurface(field, regionExcluder(sceneRegionLayers(scene)), scatterCleared(ctx));
+    const surface = terrainScatterSurface(field, undefined, scatterCleared(ctx));
     const touched = new Set<string>();
     for (const r of rects) {
       const baked = bakeTerrainScatter(stored, surface, origin, size, coords, current, grow(r, sReach), current);
@@ -465,13 +424,10 @@ function rebake(scene: SceneDocument, entityId: string, rects: readonly ScatterR
   return { ok: true, plan: { entityId, component: comp, tiles, bases, scatter, changed } };
 }
 
-/** Where a terrain's scatter keeps clear: the splines' bands and the blocks layers' footprints (undefined: nowhere). */
+/** Where a terrain's scatter keeps clear: the splines' bands (undefined: nowhere). */
 export function scatterCleared(ctx: TerrainSplineContext): ((x: number, z: number, rule: string) => boolean) | undefined {
-  const covered = ctx.covered;
-  if (ctx.bands.empty && covered === null) return undefined;
-  if (covered === null) return (x, z, rule) => ctx.bands.cleared(x, z, rule);
-  if (ctx.bands.empty) return (x, z) => covered(x, z);
-  return (x, z, rule) => covered(x, z) || ctx.bands.cleared(x, z, rule);
+  if (ctx.bands.empty) return undefined;
+  return (x, z, rule) => ctx.bands.cleared(x, z, rule);
 }
 
 /** The refusal when a spline's terrain would need a tile the host cannot read. */

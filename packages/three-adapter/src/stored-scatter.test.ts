@@ -1,12 +1,12 @@
 /**
- * The stored scatter: a block layer's chunks and a terrain's tile blobs come
- * in as the block and terrain views get them; each rule's copies are drawn
+ * The stored scatter: a terrain's tile blobs and a source's made cells (a
+ * voxel world's large plants) come in as their views get them; each rule's copies are drawn
  * per group as one copies set on the GPU renderer, built again only where a
  * cell changed, the copies where the stored data put them.
  */
 import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { bakeScatterCell, decodeChunkScatter, encodeChunkScatter, scatterBlobOf, type BlockChunk, type BlockLayerComponent, type ScatterGround, type ScatterRule, type ScatterSurface, type TerrainComponent } from '@thirdlight/project-model';
+import { bakeScatterCell, scatterBlobOf, type ScatterCell, type ScatterGround, type ScatterRule, type ScatterSurface, type TerrainComponent } from '@thirdlight/project-model';
 
 import { CUTAWAY_LAYER } from './cutaway-layer';
 import type { MeshWorkerPort } from './worker-port';
@@ -54,10 +54,8 @@ function host(read?: (digest: string) => Promise<ArrayBuffer>) {
   return { view, listed, shapes: () => shapes };
 }
 
-const chunk = (cx: number, cz: number, size: number): BlockChunk => {
-  const cell = bakeScatterCell([RULE], FLAT, null, [cx * size, cz * size, (cx + 1) * size, (cz + 1) * size], null, [0, 0, 0]).cell;
-  return { cx, cz, palette: [], columns: [], scatter: encodeChunkScatter(cell)! };
-};
+/** Square cell (cx, cz) of `size` metres baked over the flat ground, keyed as a made source's cells are. */
+const chunk = (cx: number, cz: number, size: number): readonly [string, ScatterCell | null] => [`${cx},${cz}`, bakeScatterCell([RULE], FLAT, null, [cx * size, cz * size, (cx + 1) * size, (cz + 1) * size], null, [0, 0, 0]).cell];
 
 /** The copies set a draw belongs to. */
 const setOf = (m: THREE.Object3D): GpuCopySet => (m.userData[GPU_COPIES_KEY] as { set: GpuCopySet }).set;
@@ -78,26 +76,27 @@ function cullAll(roots: Iterable<THREE.Object3D>, view: CullView): void {
 }
 
 describe('stored scatter', () => {
-  it('draws a block layer\'s copies, one set per rule and group, rebuilt only where a chunk changed', () => {
+  it('draws a made source\'s copies, one set per rule and group, rebuilt only where a cell changed', () => {
     const { view, listed, shapes } = host();
-    const comp = { cellSize: [1, 1, 1], bounds: { min: [0, 0, 0], max: [64, 8, 64] }, scatter: [RULE] } as unknown as BlockLayerComponent;
-    view.setBlockLayer('layer', comp, [10, 0, 0], [chunk(0, 0, 16), chunk(1, 0, 16)]);
+    view.setCells('layer', [RULE], 16, [chunk(0, 0, 16), chunk(1, 0, 16)]);
+    view.setOrigin('layer', [10, 0, 0]);
     expect(view.update()).toBe(true);
     const d = view.diagnostics();
     expect(d.sets).toBe(1);
     expect(d.copies).toBeGreaterThan(100);
     expect(listed.size).toBe(1);
-    expect(shapes()).toBe(1);
-    // The set draws at the layer's origin, its copies where the stored data put them.
+    // The cached shadow is told twice: the source moved, then its set was built.
+    expect(shapes()).toBe(2);
+    // The set draws at the source's origin, its copies where the stored data put them.
     const mesh = view.meshes()[0]!;
     mesh.updateWorldMatrix(true, false);
     expect(new THREE.Vector3().setFromMatrixPosition(mesh.matrixWorld).x).toBe(10);
-    const stored = decodeChunkScatter(chunk(0, 0, 16).scatter)!.get('trees')!.copies;
+    const stored = chunk(0, 0, 16)[1]!.get('trees')!.copies;
     expect(setOf(mesh).copyTransform(0)!.slice(0, 3)).toEqual(Array.from(stored.subarray(0, 3)));
     // Nothing changed: nothing built.
     expect(view.update()).toBe(false);
     // A chunk's scatter gone: the group is built again with fewer copies.
-    view.replaceBlockChunks('layer', [{ cx: 1, cz: 0, chunk: { cx: 1, cz: 0, palette: [], columns: [] } }]);
+    view.setCells('layer', [RULE], 16, [['1,0', null]]);
     expect(view.update()).toBe(true);
     expect(view.diagnostics().copies).toBeLessThan(d.copies);
     view.setHidden('layer', true);
@@ -132,10 +131,9 @@ describe('stored scatter', () => {
   it('the foliage policy: near copies cast from shadow-only draws round the eye, blobs under every copy', () => {
     const near: ScatterRule = { ...RULE, castShadow: true, shadowDistance: 40, blobShadow: 0.5 };
     const { view, listed } = host();
-    const comp = { cellSize: [1, 1, 1], bounds: { min: [0, 0, 0], max: [512, 8, 512] }, scatter: [near] } as unknown as BlockLayerComponent;
-    const chunks: BlockChunk[] = [];
+    const chunks: (readonly [string, ScatterCell | null])[] = [];
     for (let cz = 0; cz < 16; cz++) for (let cx = 0; cx < 16; cx++) chunks.push(chunk(cx, cz, 16));
-    view.setBlockLayer('layer', comp, [0, 0, 0], chunks);
+    view.setCells('layer', [near], 16, chunks);
     const eyeAt = (x: number, z: number): CullView => {
       const cam = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
       cam.position.set(x, 2, z);
@@ -177,7 +175,7 @@ describe('stored scatter', () => {
     const within = (eyeX: number, eyeZ: number): number => {
       let n = 0;
       for (const c of chunks) {
-        const copies = decodeChunkScatter(c.scatter)!.get('trees')!.copies;
+        const copies = c[1]!.get('trees')!.copies;
         for (let i = 0; i < copies.length; i += 10) if (Math.hypot(copies[i]! - eyeX, copies[i + 2]! - eyeZ) <= 40) n += 1;
       }
       return n;
@@ -195,7 +193,7 @@ describe('stored scatter', () => {
 });
 
 describe('stored scatter: sets prepared on a worker, copies a game hides', () => {
-  const comp = { cellSize: [1, 1, 1], bounds: { min: [0, 0, 0], max: [64, 8, 64] }, scatter: [{ ...RULE, blobShadow: 0.5 }] } as unknown as BlockLayerComponent;
+  const rules: ScatterRule[] = [{ ...RULE, blobShadow: 0.5 }];
 
   /** A worker on the page: the scatter worker's own code behind a message port pair, answering later as a worker does. */
   function pagedWorker(): { factory: () => MeshWorkerPort; jobs: () => number } {
@@ -224,7 +222,7 @@ describe('stored scatter: sets prepared on a worker, copies a game hides', () =>
     const t = template();
     const w = pagedWorker();
     const view = new StoredScatter({ template: () => t, read: null, place: (root, shown) => void (shown ? listed.add(root) : listed.delete(root)), worker: w.factory });
-    view.setBlockLayer('layer', comp, [0, 0, 0], [chunk(0, 0, 16), chunk(1, 0, 16)]);
+    view.setCells('layer', rules, 16, [chunk(0, 0, 16), chunk(1, 0, 16)]);
     // Sent, not built: nothing drawn yet.
     expect(view.update()).toBe(false);
     expect(w.jobs()).toBe(2);
@@ -235,7 +233,7 @@ describe('stored scatter: sets prepared on a worker, copies a game hides', () =>
     expect(d).toMatchObject({ sets: 2, preparing: 0, prepared: 0, preparedSets: 2, onWorker: true });
     const before = view.meshes();
     // A chunk changed: prepared again; until the answer the old set is still drawn.
-    view.replaceBlockChunks('layer', [{ cx: 1, cz: 0, chunk: { cx: 1, cz: 0, palette: [], columns: [] } }]);
+    view.setCells('layer', rules, 16, [['1,0', null]]);
     view.update();
     // The same draws (compared by identity: a deep comparison walks three's objects, whose node materials differ run to run).
     const same = (a: readonly THREE.Mesh[], b: readonly THREE.Mesh[]): boolean => a.length === b.length && a.every((m, i) => m === b[i]);
@@ -253,7 +251,7 @@ describe('stored scatter: sets prepared on a worker, copies a game hides', () =>
     vi.mocked(performance.now).mockImplementation(() => (t += 3));
     const { view, listed } = host();
     // Two groups (2048 m apart): two sets, made over two frames.
-    view.setBlockLayer('layer', comp, [0, 0, 0], [chunk(0, 0, 16), chunk(130, 0, 16)]);
+    view.setCells('layer', rules, 16, [chunk(0, 0, 16), chunk(130, 0, 16)]);
     view.update();
     expect(view.diagnostics()).toMatchObject({ groups: 2, prepared: 1, sets: 2 });
     expect(listed.size).toBe(1);
@@ -265,10 +263,10 @@ describe('stored scatter: sets prepared on a worker, copies a game hides', () =>
 
   it('a hidden or removed copy shrinks to nothing in place (its blob too), a hidden one shows again, a removed one is left out when the set is next made', () => {
     const { view } = host();
-    view.setBlockLayer('layer', { ...comp } as BlockLayerComponent, [0, 0, 0], [chunk(0, 0, 16)]);
+    view.setCells('layer', rules, 16, [chunk(0, 0, 16)]);
     view.update();
     const copies = view.diagnostics().copies;
-    const cell = decodeChunkScatter(chunk(0, 0, 16).scatter)!.get('trees')!;
+    const cell = chunk(0, 0, 16)[1]!.get('trees')!;
     const at: [number, number] = [cell.cells[0]!, cell.cells[1]!];
     // The copy is the set's first (its cell's first copy), in the trees' set and in the blobs'.
     const drawnScale = (): number[] => view.meshes().map((m) => Math.hypot(...setOf(m).copyTransform(0)!.slice(7)));
@@ -286,7 +284,7 @@ describe('stored scatter: sets prepared on a worker, copies a game hides', () =>
     expect(view.meshes().every((m, i) => m === drawn[i])).toBe(true);
     expect(drawnScale()).toEqual([0, 0]);
     // The group made again for another reason (its rule's settings changed): the copy and its blob disc are left out.
-    view.setBlockLayer('layer', { ...comp, scatter: [{ ...RULE, blobShadow: 0.5, chunkSize: 32 }] } as BlockLayerComponent, [0, 0, 0], [chunk(0, 0, 16)]);
+    view.setCells('layer', [{ ...RULE, blobShadow: 0.5, chunkSize: 32 }], 16, [chunk(0, 0, 16)]);
     view.update();
     expect(view.diagnostics()).toMatchObject({ pending: 0, removed: 1, copies: copies - 2 });
     // A new run: shown again (the set made again with it).

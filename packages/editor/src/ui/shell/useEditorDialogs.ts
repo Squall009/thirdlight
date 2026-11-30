@@ -129,7 +129,7 @@ export function useEditorDialogs(deps: EditorDialogsDeps) {
     }
   }, [playFromForm, play]);
   // The snapping settings' form while the dialog is open.
-  const [snapDraft, setSnapDraft] = useState<{ translateM: string; rotateDeg: string; scale: string; cellTops: boolean } | null>(null);
+  const [snapDraft, setSnapDraft] = useState<{ translateM: string; rotateDeg: string; scale: string } | null>(null);
 
   return { dialog, setDialog, playFromForm, setPlayFromForm, scatter, setScatter, exportState, setExportState, snapDraft, setSnapDraft, exportGame, downloadExport, createInstanceSet, playFrom };
 }

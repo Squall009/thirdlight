@@ -405,21 +405,6 @@ export interface ArchitectureMask {
   points: [number, number, number, number][];
 }
 
-/**
- * A block layer's wall paint as the generator reads it (made by the
- * expansion from the layer the rooms are drawn on, never stored): the
- * layer's cell size, where the object's frame lies in the layer's
- * (layer-local = object-local + `offset`), and the wall paint of the
- * layer's chunks ("cx,cz" → `BlockChunk.wallPaint`).
- */
-export interface ArchitecturePaint {
-  cellSize: readonly number[];
-  offset: readonly number[];
-  chunks: Readonly<Record<string, string>>;
-  /** A short hash of each chunk's wall paint (what the chunks' cache keys take instead of the bytes). */
-  hashes?: Readonly<Record<string, string>>;
-}
-
 export interface ArchitectureComponent {
   elements: ArchitectureElement[];
   /** Named profiles the sweeps use. */
@@ -429,7 +414,7 @@ export interface ArchitectureComponent {
   outlines?: ArchitectureOutline[];
   /** Buildings: room outlines with a roof whose interior may be a scene of its own (absent: none). */
   buildings?: ArchitectureBuilding[];
-  /** The furnishing set of its rooms drawn on their own that name none (absent: the block layer's, else none). */
+  /** The furnishing set of its rooms that name none (absent: none). */
   furnishing?: string;
   /** Painted masks presets read by name to vary a parameter across the level (absent: none). */
   masks?: Record<string, ArchitectureMask>;
@@ -452,8 +437,6 @@ export interface ArchitectureComponent {
    * grid queries, and its wall paint shows on the generated faces.
    */
   layer?: string;
-  /** The layer's wall paint, put here by the expansion (never stored). */
-  paint?: ArchitecturePaint;
   /** This object is a building's interior made into its own scene (written by the build, never stored by the editor). */
   interiorOf?: ArchitectureInteriorOf;
   /** The decal layers projected decals mark its meshes in, a bit mask (decals.ts; absent: every layer). */

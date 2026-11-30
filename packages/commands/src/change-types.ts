@@ -282,51 +282,28 @@ export interface SetScriptLibrariesChange {
   behaviors: { behaviorId: string; previous: BehaviorRecord; next: BehaviorRecord }[];
 }
 
-/**
- * `editBlocks` change data — the layer, the chunks [cx, cz] and
- * regions whose contents changed, and how many cells changed. Compact on
- * purpose (a large fill stays small in events and retry records); clients
- * read the chunks back with `queryBlocks`.
- */
-export interface EditBlocksChange {
-  type: 'editBlocks';
-  entityId: string;
-  chunks: [number, number][];
-  regions: string[];
-  cells: number;
-  /** Columns whose top row moved under the command's `surface` / `sculpt` edits (absent: it had none). */
-  rebased?: number;
-}
-
-/** undo/redo of `editBlocks` — the chunks and regions the edit changed, before and after. */
-export interface EditBlocksInverse {
-  kind: 'editBlocks';
-  entityId: string;
-  patch: import('./block-patch').BlockLayerPatch;
-}
-
 /** `setBlockType`/`deleteBlockType` change data. */
 export interface SetBlockTypeChange {
   type: 'setBlockType';
   blockId: string;
-  previous: import('@thirdlight/project-model').BlockType | null;
-  next: import('@thirdlight/project-model').BlockType | null;
+  previous: import('@thirdlight/project-model').RetiredObject | null;
+  next: import('@thirdlight/project-model').RetiredObject | null;
 }
 export interface SetBlockTypeInverse {
   kind: 'setBlockType';
   blockId: string;
-  restore: import('@thirdlight/project-model').BlockType | null;
+  restore: import('@thirdlight/project-model').RetiredObject | null;
 }
 
 /** `setCellFields` change data (the whole schema before and after). */
 export interface SetCellFieldsChange {
   type: 'setCellFields';
-  previous: import('@thirdlight/project-model').CellField[];
-  next: import('@thirdlight/project-model').CellField[];
+  previous: import('@thirdlight/project-model').RetiredObject[];
+  next: import('@thirdlight/project-model').RetiredObject[];
 }
 export interface SetCellFieldsInverse {
   kind: 'setCellFields';
-  restore: import('@thirdlight/project-model').CellField[];
+  restore: import('@thirdlight/project-model').RetiredObject[];
 }
 
 /** `setKit`/`deleteKit` change data: one kit before and after (null = none). */
@@ -385,13 +362,13 @@ export interface SetMaterialProfileInverse {
 export interface SetBlockStampChange {
   type: 'setBlockStamp';
   stampId: string;
-  previous: import('@thirdlight/project-model').BlockStamp | null;
-  next: import('@thirdlight/project-model').BlockStamp | null;
+  previous: import('@thirdlight/project-model').RetiredObject | null;
+  next: import('@thirdlight/project-model').RetiredObject | null;
 }
 export interface SetBlockStampInverse {
   kind: 'setBlockStamp';
   stampId: string;
-  restore: import('@thirdlight/project-model').BlockStamp | null;
+  restore: import('@thirdlight/project-model').RetiredObject | null;
 }
 
 /** Undo of a library op: restore the library and its dependents' records. */
@@ -834,7 +811,6 @@ export type ChangeData =
   | SetEffectChange
   | SetScriptLibraryChange
   | SetScriptLibrariesChange
-  | EditBlocksChange
   | SetBlockTypeChange
   | SetCellFieldsChange
   | SetBlockStampChange
@@ -894,7 +870,6 @@ export type ForwardChange =
   | SetEffectChange
   | SetScriptLibraryChange
   | SetScriptLibrariesChange
-  | EditBlocksChange
   | SetBlockTypeChange
   | SetCellFieldsChange
   | SetBlockStampChange
@@ -1110,7 +1085,6 @@ export interface SetSceneIndexInverse {
 
 export type InverseSpec =
   | import('./prefab-link-types').PrefabLinkEditInverse
-  | EditBlocksInverse
   | SetBlockTypeInverse
   | SetCellFieldsInverse
   | SetBlockStampInverse

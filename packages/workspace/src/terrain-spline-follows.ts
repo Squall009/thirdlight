@@ -10,7 +10,7 @@
  * are kept on the session (`lastSplineRebake`) for diagnostics and the perf
  * tools.
  */
-import { blocksUvOrigin, planTerrainSplineRebake, splineRebakeRects, terrainTilesAfter, type CommandError, type ComponentFollow, type ContentDocument, type SceneDocument } from '@thirdlight/commands';
+import { planTerrainSplineRebake, splineRebakeRects, terrainTilesAfter, type CommandError, type ComponentFollow, type ContentDocument, type SceneDocument } from '@thirdlight/commands';
 import { scatterBlobOf, scatterCellOfBlob, terrainFlatStep, terrainTileKey, type ScatterCell, type TerrainComponent, type TerrainTile } from '@thirdlight/project-model';
 
 import { readSourceBlob } from './content-store';
@@ -99,7 +99,7 @@ export function planSplineFollows(core: Core, s: ProjectSession, before: SceneDo
       scatterDigests.set(key, digest);
     }
     // A tile whose drawn form is flat and bare again and has no hand-made form beside it is stored without data.
-    const value: TerrainComponent = withUvOrigin(after, { ...comp, tiles: terrainTilesAfter(comp, digests, scatterDigests, bases) });
+    const value: TerrainComponent = { ...comp, tiles: terrainTilesAfter(comp, digests, scatterDigests, bases) };
     const old = new Map(comp.tiles.map((t) => [terrainTileKey(t.x, t.z), t]));
     const changed = value.tiles.some((t) => JSON.stringify(t) !== JSON.stringify(old.get(terrainTileKey(t.x, t.z))));
     if (!changed) continue;
@@ -107,22 +107,7 @@ export function planSplineFollows(core: Core, s: ProjectSession, before: SceneDo
     scattered += plan.scatter.size;
     follows.push({ entityId: terrainId, component: 'terrain', restore: comp, next: value });
   }
-  // A terrain meeting block layers counts its texture coordinates from the first one's origin (also with nothing to re-bake).
-  for (const e of after.entities as unknown as Entity[]) {
-    const comp = e.components['terrain'] as TerrainComponent | undefined;
-    if (comp === undefined || follows.some((f) => f.entityId === e.id)) continue;
-    const value = withUvOrigin(after, comp);
-    if (value !== comp) follows.push({ entityId: e.id, component: 'terrain', restore: comp, next: value });
-  }
   if (follows.length > 0) s.lastSplineRebake = { terrains: follows.length, tiles, scatter: scattered, ms: performance.now() - started };
   return { ok: true, follows, blobs };
 }
 
-/** The terrain with the texture origin its blocks layers ask for (the same object when it has it, or asks for none). */
-function withUvOrigin(scene: SceneDocument, comp: TerrainComponent): TerrainComponent {
-  const want = blocksUvOrigin(scene, comp);
-  if (want === null || (comp.uvOrigin !== undefined && comp.uvOrigin[0] === want[0] && comp.uvOrigin[1] === want[1])) return comp;
-  return { ...comp, uvOrigin: want };
-}
-
-type Entity = { id: string; components: Record<string, unknown> };

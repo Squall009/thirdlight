@@ -3,7 +3,7 @@
  *
  * The Scene view draws through the same scene adapter as Play and exports
  * (`createSceneAdapter`): the same drawables, lights and shadows, materials,
- * lightmaps, LOD switch, batching, block layers, instance sets and
+ * lightmaps, LOD switch, batching, instance sets and
  * environment. What it hands the adapter is the authored scene
  * (`SceneSource`, standing in for the runtime): the projection's entities
  * as documents, their authored transforms, and this view's camera.
@@ -20,8 +20,7 @@
  * drag has it) and the commit is ONE undoable command.
  *
  * The class is the view's surface and its frame; the areas are parts behind
- * small host interfaces: the look (`viewport-look.ts`), the block layers
- * (`viewport-blocks.ts`), the camera overlays (`camera-overlay.ts`), where
+ * small host interfaces: the look (`viewport-look.ts`), the camera overlays (`camera-overlay.ts`), where
  * things are and picking (`scene-queries.ts`), framing (`view-framing.ts`),
  * the gizmo (`selection-gizmo.ts`) and instance copies
  * (`copy-selection.ts`), pointer input (`view-pointer.ts`) and the frame's
@@ -53,7 +52,7 @@ import {
   type VoxelLookRecord,
 } from '@thirdlight/three-adapter';
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
-import type { BlockType, DecalComponent, InstanceBrush, InstanceStroke } from '@thirdlight/project-model';
+import type { DecalComponent, InstanceBrush, InstanceStroke } from '@thirdlight/project-model';
 import * as THREE from 'three';
 import type { ArchitectureGraphLike, OcclusionCulling, ArchitecturePreview, EnvironmentBlendView } from '@thirdlight/runtime';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -66,7 +65,6 @@ import type { WaterLeakMark } from './water-leaks';
 import type { CopyTransform } from '../session/instance-copies';
 import { iconTableOf } from './icons';
 import { planSync, removedIds, helperRelevant } from './sync-plan';
-import type { BlockEditor, BlockEditorCallbacks } from './block-editor';
 import type { TerrainEditor, TerrainEditorCallbacks } from './terrain-editor';
 import { decalSurfaceOf, DECAL_PREVIEW_ID, type DecalArm, type DecalToolCallbacks } from './decal-tool';
 import type { VertexPaintArm, VertexPaintToolCallbacks } from './vertex-paint-tool';
@@ -83,9 +81,8 @@ import type { SceneViewAssets } from './scene-assets';
 import { ViewPreviews } from './view-previews';
 import type { FrameInsets } from './frame-view';
 import { ViewportLook } from './viewport-look';
-import { ViewportBlocks, type BlockLayersInput } from './viewport-blocks';
 import { CameraOverlay, type TimelinePreview } from './camera-overlay';
-import { SceneQueries, type CellTopSnap } from './scene-queries';
+import { SceneQueries } from './scene-queries';
 import { ViewFraming } from './view-framing';
 import { CopySelection } from './copy-selection';
 import { SelectionGizmo, type GizmoMode } from './selection-gizmo';
@@ -222,13 +219,10 @@ export class Viewport {
   private readonly outline = new SelectionOutline(this.overlay);
   /** The project's instance-set chunk size (sets without their own use it). */
   private instanceChunk: number | undefined = undefined;
-  /** Snaps moved and dropped objects to block-layer cell tops (null: off). */
-  private cellTopSnap: CellTopSnap | null = null;
   /** The last synced entities. */
   private projected: readonly ProjectedEntity[] = [];
   private readonly marks = new ViewMarks();
   private readonly look: ViewportLook;
-  private readonly blocks = new ViewportBlocks({ adapter: () => this.adapter, requestRender: () => this.requestRender() });
   private readonly queries: SceneQueries;
   /** Framing, focus and the view's pose. */
   readonly framing: ViewFraming;
@@ -287,7 +281,6 @@ export class Viewport {
       helpers: this.helpers,
       focus: () => this.orbit.target,
       snapping: () => this.snapping(),
-      cellTopSnap: () => this.cellTopSnap,
     });
     this.framing = new ViewFraming({ adapter: () => this.adapter, camera: this.camera, orbit: this.orbit, queries: this.queries, requestRender: () => this.requestRender() });
     this.cameras = new CameraOverlay({
@@ -314,7 +307,6 @@ export class Viewport {
       copies: this.copies,
       mode: () => this.gizmoMode,
       snapping: () => this.snapping(),
-      cellTopSnap: () => this.cellTopSnap,
       gestureBegin: (id) => this.cb.onGestureBegin(id),
       gestureFrame: (id, t) => this.cb.onGestureFrame(id, t),
       gestureEnd: (id, t) => void this.cb.onGestureEnd(id, t),
@@ -364,7 +356,6 @@ export class Viewport {
       gizmoAxis: () => this.gizmo.axis,
       snapping: () => this.snapping(),
       requestRender: () => this.requestRender(),
-      blockView: () => this.adapter.blockLayers!(),
       terrains: () => this.adapter.terrains?.() ?? null,
       handleEdit: (id, component, value) => this.cb.onHandleEdit?.(id, component, value),
       refused: (m) => this.cb.onHandleRefused?.(m),
@@ -375,8 +366,6 @@ export class Viewport {
         canvas: canvas,
         requestRender: () => this.requestRender(),
         colliders: (exceptId) => q.colliderObjects(exceptId),
-        blockRoot: () => this.adapter.blockLayers?.().root ?? null,
-        blockLayers: () => this.blocks.surfaces.layers(),
       },
       brushStroke: (entityId, stroke) => this.cb.onBrushStroke?.(entityId, stroke) ?? Promise.resolve(false),
       voxelSurface: (world, cell) => this.voxels.surface(world, cell),
@@ -433,7 +422,7 @@ export class Viewport {
     const assets = this.assets;
     const adapter = createSceneAdapter(canvas, {
       runtime: this.source,
-      // Block chunks mesh off the frame in workers next to the editor page (`mesh-worker.js`).
+      // Terrain tiles, ground cover, scatter and architecture mesh off the frame in workers next to the editor page (`mesh-worker.js`).
       meshWorkerUrl: new URL('mesh-worker.js', document.baseURI).href,
       // The authored scene comes in through the source's scene set; a v4 snapshot with scenes lets rows arrive as they are read.
       snapshot: { scene: { schemaVersion: 4, entities: [] }, scenes: [] } as never,
@@ -529,33 +518,10 @@ export class Viewport {
     return this.adapter.instanceBuffer?.(digest);
   }
 
-  /**
-   * The project's block layers (their component, stored chunks and origin)
-   * and block types; `revision` changes whenever cells, layers or types do.
-   * They are drawn by the adapter's block view (the same merged chunk meshes Play and exports draw).
-   */
-  setBlockLayers(types: readonly BlockType[], layers: BlockLayersInput, revision: number): void {
-    this.blocks.set(types, layers, revision);
-  }
-
   // ---- Scene-view tools ------------------------------------------------
-  /** The block-layer editing tools (created on first use with the App's callbacks). */
-  blockEditor(cb?: BlockEditorCallbacks): BlockEditor | null {
-    return this.tools.blockEditor(cb);
-  }
-
   /** The terrain tools (created on first use with the App's callbacks). */
   terrainEditor(cb?: TerrainEditorCallbacks): TerrainEditor | null {
     return this.tools.terrainEditor(cb);
-  }
-
-  /**
-   * Snap moved and dropped objects to block-layer cell tops (null:
-   * off). The function maps an object's world position to the snapped one
-   * (null: not over a layer).
-   */
-  setCellTopSnap(fn: CellTopSnap | null): void {
-    this.cellTopSnap = fn;
   }
 
   // ---- Lighting, lightmaps, environment ----------------------------------
@@ -779,9 +745,6 @@ export class Viewport {
       if (drawn.ok || drawn.error.code === 'render_context_lost') this.requestRender();
       return;
     }
-    // The block layers drawn (once the project's layers were handed over; tests read them).
-    const blocks = adapter.blockLayers?.();
-    if (blocks !== undefined && this.blocks.handedOver) root.setAttribute('data-block-layers', JSON.stringify(blocks.diagnostics()));
     // The terrains drawn (tests read the tiles drawn and the nodes selected).
     if (terrain !== null) root.setAttribute('data-terrain', JSON.stringify(adapter.terrainDiagnostics?.() ?? terrain));
     else root.removeAttribute('data-terrain');
@@ -843,7 +806,6 @@ export class Viewport {
     this.isolation.apply();
     this.views.seeThrough.apply(this.adapter, this.selectedId, this.projected, true);
     this.look.adapterReplaced();
-    this.blocks.adapterReplaced();
     this.voxels.adapterReplaced();
     this.voxels.sync(this.projected);
     this.resize();

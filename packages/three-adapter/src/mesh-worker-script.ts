@@ -7,7 +7,6 @@
  * This module imports no three.js: the worker bundle stays small.
  */
 export { meshWorkerGlobalEndpoint } from './worker-port';
-export { runBlockMeshWorker } from './block-mesh-worker';
 export { runTerrainPackWorker } from './terrain-pack-worker';
 export { runCoverWorker } from './cover-worker';
 export { runScatterWorker } from './scatter-worker';

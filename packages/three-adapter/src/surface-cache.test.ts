@@ -1,6 +1,6 @@
 /**
  * The surface cache's addressing per geometry kind and its residency, at the
- * tracer's own boundary: real engine data (a `BlockGrid`, a `TerrainField`,
+ * tracer's own boundary: real engine data (a `TerrainField`,
  * architecture's colliders, bricks and surfels built from a mesh as an
  * import builds them) packed for the CPU tracer, traced rays' hits resolved
  * to texels, and the atlas checked texel by texel.
@@ -8,10 +8,9 @@
 import { mulberry32 } from '@thirdlight/shared';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { BlockGrid, TerrainField, buildDistanceBrickSet, encodeDistanceBricks, type ArchitectureComponent, type BlockType, type TerrainComponent, type TerrainTile } from '@thirdlight/project-model';
+import { TerrainField, buildDistanceBrickSet, encodeDistanceBricks, type ArchitectureComponent, type TerrainComponent, type TerrainTile } from '@thirdlight/project-model';
 
 import { SURFACE_PAGE_BYTES, SURFACE_PAGE_TEXELS, PageAtlas, areaTexels, packTile, type SurfaceChart } from './surface-cache-atlas';
-import { blockChunkCharts } from './surface-cache-blocks';
 import { SurfaceCache, surfaceLevelFor, type SurfaceTexel, type SurfaceTile } from './surface-cache';
 import { surfelLevelFor } from './surface-cache-atlas';
 import { invertAffine } from './tracer-words';
@@ -21,11 +20,11 @@ import type { EntityDoc } from './adapter-entities';
 import type { SceneAdapterOptions } from './adapter-types';
 import { MODEL_PIECE_KEY, tagModelPieces } from './pieces';
 import { surfaceSlotOf } from './surface-cache-read';
-import { SurfaceScene, type ArchTile, type BlockTile, type ModelTile, type SurfaceSceneInput } from './surface-cache-scene';
+import { SurfaceScene, type ArchTile, type ModelTile, type SurfaceSceneInput } from './surface-cache-scene';
 import { TERRAIN_RING_BYTES } from './surface-cache-terrain';
 import { traceRayCpu, sceneView, type V3 } from './tracer-cpu';
-import { opaqueByBlockTypes, traceBlockLayerOf, traceTerrainOf } from './tracer-sources';
-import { HIT_WORDS, TRACE_ARCH, TRACE_BLOCKS, TRACE_BRICKS, TRACE_MISS, TRACE_TERRAIN, TRACE_UNFINISHED, packTraceScene, worldToLocalOf } from './tracer-scene';
+import { traceTerrainOf } from './tracer-sources';
+import { HIT_WORDS, TRACE_ARCH, TRACE_BRICKS, TRACE_MISS, TRACE_TERRAIN, TRACE_UNFINISHED, packTraceScene, worldToLocalOf } from './tracer-scene';
 import { packResolveTable, resolveHitCpu, texelWords } from './surface-resolve';
 import { SURFACE_READ, lookupSurfaceCpu, packSurfaceLookup } from './surface-cache-lookup';
 import { TERRAIN_RINGS_MAX } from './surface-cache-terrain';
@@ -35,22 +34,6 @@ const unit = (v: V3): V3 => {
   const l = Math.hypot(v[0], v[1], v[2]);
   return [v[0] / l, v[1] / l, v[2] / l];
 };
-
-const TYPES: BlockType[] = [{ blockId: 'rock', shape: 'full' } as BlockType, { blockId: 'slab', shape: 'half' } as BlockType];
-const OPAQUE = opaqueByBlockTypes(TYPES);
-
-/** A block room: an 8 × 8 floor, walls with a door, a pillar, a half block. */
-function blockRoom(): { grid: BlockGrid; origin: V3 } {
-  const grid = new BlockGrid({ cellSize: [1, 1, 1], bounds: { min: [-4, 0, -4], max: [28, 6, 12] } });
-  for (let x = 0; x < 20; x += 1) for (let z = 0; z < 8; z += 1) grid.set(x, 0, z, { block: 'rock' });
-  for (let y = 1; y < 4; y += 1) for (let x = 0; x < 8; x += 1) {
-    if (!(x === 3 && y < 3)) grid.set(x, y, 0, { block: 'rock' });
-    grid.set(x, y, 7, { block: 'rock' });
-  }
-  for (let y = 1; y < 4; y += 1) grid.set(4, y, 4, { block: 'rock' });
-  grid.set(6, 1, 2, { block: 'slab' });
-  return { grid, origin: [-3, 0.5, 2] };
-}
 
 function terrainField(): TerrainField {
   const comp = { tileSamples: 17, spacing: 2, heightRange: [-8, 24], tiles: [{ x: 0, z: 0 }, { x: 1, z: 0 }] } as TerrainComponent;
@@ -95,12 +78,10 @@ function crate(uv1: boolean): { positions: V3[]; triangles: V3[]; uv1: number[] 
 }
 
 function sceneInput(): SurfaceSceneInput {
-  const { grid, origin } = blockRoom();
   const field = terrainField();
   const surfels = buildDistanceBrickSet('', [crate(false)])!;
   const uvSet = buildDistanceBrickSet('', [crate(true)])!;
   return {
-    blocks: [{ key: 'room', grid, origin, opaque: OPAQUE, version: 1, chunks: ['0,0', '1,0', '0,-1'], trace: traceBlockLayerOf(grid, origin, OPAQUE) }],
     terrain: [{ key: 'land', trace: traceTerrainOf(field, [-8, 24])! }],
     architecture: [{ key: 'house-a', component: ROOM, origin: [0, 0.5, -16], version: 1 }, { key: 'house-b', component: ROOM, origin: [14, 0.5, -16], version: 1 }],
     models: [
@@ -138,46 +119,6 @@ function expectAtlasDisjoint(cache: SurfaceCache): number {
 const texelKey = (t: SurfaceTexel): string => ('page' in t ? `p${t.page}:${t.x},${t.y}` : `${t.terrain}:${t.ring}:${t.x},${t.y}`);
 
 describe('surface cache: addressing per kind', () => {
-  it('block faces: coplanar faces share charts, every visible face has its own texels, hidden faces none', () => {
-    const { grid } = blockRoom();
-    const c = blockChunkCharts(grid, OPAQUE, 0, 0);
-    // The floor's top inside the walls, the walls' faces: far fewer charts than faces.
-    expect(c.faces).toBeGreaterThan(300);
-    expect(c.charts.length).toBeLessThan(c.faces / 4);
-    // The 16-cell floor row's top (y = 0, +y) is one chart wide where nothing stands on it.
-    const tops = c.charts.filter((ch) => ch.kind === 'area' && ch.w >= 8);
-    expect(tops.length).toBeGreaterThan(0);
-    // The face under the floor is visible (open below); the face between two floor cells is not.
-    expect(c.keys.length).toBe(c.faces);
-    const scene = new SurfaceScene(sceneInput());
-    const cache = new SurfaceCache(256 * 1024 * 1024);
-    cache.update([4, 2, 4], scene.tiles, scene.terrains, true);
-    expect(cache.levelOf('room/0,0')).toBe(0);
-    // Each visible face's centre at level 0 (10 cm texels, 1 m cells) has its own texel inside its chart.
-    const seen = new Map<string, number>();
-    const tile = scene.blockTile(0, 0, 0)!;
-    const made = tile.made!;
-    for (let i = 0; i < made.keys.length; i += 1) {
-      const key = made.keys[i]!;
-      const face = key % 6;
-      const li = Math.floor(key / 6);
-      const cell = [li % 16, Math.floor(li / 256) + grid.min[1]!, Math.floor(li / 16) % 16];
-      const dx = grid.max[0]! - grid.min[0]!;
-      const dz = grid.max[2]! - grid.min[2]!;
-      const local = [cell[0]! - grid.min[0]!, cell[1]! - grid.min[1]!, cell[2]! - grid.min[2]!];
-      const hit = { kind: TRACE_BLOCKS, t: 1, normal: [0, 0, 0] as V3, face, object: 0, a0: (local[1]! * dz + local[2]!) * dx + local[0]!, a1: 32768 | (32768 << 16) };
-      const t = scene.resolve(cache, hit)!;
-      expect(t).not.toBeNull();
-      const k = texelKey(t);
-      expect(seen.has(k), `face ${key} shares texel ${k}`).toBe(false);
-      seen.set(k, key);
-    }
-    expect(seen.size).toBe(made.faces);
-    // A face behind an opaque neighbour has no texel: the top of a floor cell under a wall.
-    const hidden = { kind: TRACE_BLOCKS, t: 1, normal: [0, 1, 0] as V3, face: 2, object: 0, a0: ((0 - 0) * (16) + (0 + 4)) * 32 + 4, a1: 0 };
-    expect(scene.resolve(cache, hidden)).toBeNull();
-    expectAtlasDisjoint(cache);
-  });
 
   it('every traced hit on every kind resolves to a resident texel; distinct surfaces never share one', () => {
     const scene = new SurfaceScene(sceneInput());
@@ -214,7 +155,7 @@ describe('surface cache: addressing per kind', () => {
       if (was === undefined) owner.set(k, surface);
       else if (hit.kind !== TRACE_BRICKS && hit.kind !== TRACE_TERRAIN) expect(was).toBe(surface);
     }
-    for (const kind of [TRACE_BLOCKS, TRACE_TERRAIN, TRACE_ARCH, TRACE_BRICKS]) expect(byKind.get(kind) ?? 0, `kind ${kind}`).toBeGreaterThan(30);
+    for (const kind of [TRACE_TERRAIN, TRACE_ARCH, TRACE_BRICKS]) expect(byKind.get(kind) ?? 0, `kind ${kind}`).toBeGreaterThan(30);
     expect(unresolved).toBe(0);
     expectAtlasDisjoint(cache);
     // The crate without UV1 keeps its light on its surfels, the one with UV1 in its UV1 square.
@@ -259,7 +200,7 @@ describe('surface cache: addressing per kind', () => {
       expect(Math.abs((got[1] & 0xffff) - (want[1] & 0xffff)) + Math.abs((got[1] >>> 16) - (want[1] >>> 16))).toBeLessThanOrEqual(1);
       near += 1;
     }
-    for (const kind of [TRACE_BLOCKS, TRACE_TERRAIN, TRACE_ARCH, TRACE_BRICKS]) expect(byKind.get(kind) ?? 0, `kind ${kind}`).toBeGreaterThan(30);
+    for (const kind of [TRACE_TERRAIN, TRACE_ARCH, TRACE_BRICKS]) expect(byKind.get(kind) ?? 0, `kind ${kind}`).toBeGreaterThan(30);
     expect(near / n).toBeLessThan(0.002);
     // A tile let go resolves to nothing.
     cache.update([10, 3, 0], [], scene.terrains, true);
@@ -267,14 +208,14 @@ describe('surface cache: addressing per kind', () => {
     expect(resolveHitCpu(gone.words, hits, 0)[0] === 0 || hits[4]! % 256 === TRACE_TERRAIN).toBe(true);
   });
 
-  it('a drawn pixel finds the texel the CPU addressing gives its point, from its position and normal alone (blocks, terrain, architecture: its rectangle found at a vertex of its triangle)', () => {
+  it('a drawn pixel finds the texel the CPU addressing gives its point, from its position and normal alone (terrain, architecture: its rectangle found at a vertex of its triangle)', () => {
     const scene = new SurfaceScene(sceneInput());
     const cache = new SurfaceCache(256 * 1024 * 1024);
     cache.update([10, 3, 0], scene.tiles, scene.terrains, true);
     const words = packSurfaceLookup(scene, cache);
     const s = sceneView(packTraceScene(scene.traceSource()));
     const r = mulberry32(9);
-    const kindOf = new Map([[TRACE_BLOCKS, SURFACE_READ.blocks], [TRACE_TERRAIN, SURFACE_READ.terrain], [TRACE_ARCH, SURFACE_READ.arch]]);
+    const kindOf = new Map([[TRACE_TERRAIN, SURFACE_READ.terrain], [TRACE_ARCH, SURFACE_READ.arch]]);
     const tried = new Map<number, number>();
     const same = new Map<number, number>();
     let coarser = 0;
@@ -336,7 +277,7 @@ describe('surface cache: addressing per kind', () => {
         if (wrap(got!.x) === want.x && wrap(got!.y) === want.y) same.set(kind, (same.get(kind) ?? 0) + 1);
       }
     }
-    for (const kind of [SURFACE_READ.blocks, SURFACE_READ.terrain, SURFACE_READ.arch]) {
+    for (const kind of [SURFACE_READ.terrain, SURFACE_READ.arch]) {
       expect(tried.get(kind) ?? 0, `kind ${kind}`).toBeGreaterThan(30);
       expect((same.get(kind) ?? 0) / tried.get(kind)!, `kind ${kind}`).toBeGreaterThan(kind === SURFACE_READ.arch ? 0.95 : 0.99);
     }
@@ -488,7 +429,6 @@ describe('surface cache: addressing per kind', () => {
     const s = sceneView(packTraceScene(scene.traceSource()));
     const pts = new Float32Array(TEXEL_POINT_FLOATS);
     const addr = new Uint32Array(2);
-    const room = blockRoom();
     const tried = new Map<string, number>();
     const wrong = new Map<string, number>();
     const back = (p: Float32Array): SurfaceTexel | 'hidden' | null => {
@@ -503,7 +443,7 @@ describe('surface cache: addressing per kind', () => {
     for (const tile of scene.tiles) {
       const r = cache.residentOf(tile.key);
       if (r === null) continue;
-      const t = tile as BlockTile | ArchTile | ModelTile;
+      const t = tile as ArchTile | ModelTile;
       const texels = r.packing.places.reduce((n, p) => n + p.w * p.h, 0);
       for (let i = 0; i < texels; i += 13) {
         const src = { tile: t, level: r.level, packing: r.packing, charts: r.charts, blocks: r.blocks };
@@ -525,21 +465,14 @@ describe('surface cache: addressing per kind', () => {
           x = Math.min(areaTexels(chart.w, r.level), Math.max(1, x));
           y = Math.min(areaTexels(chart.h, r.level), Math.max(1, y));
         }
-        // A half block's faces have texels but stop no ray (the tracer's rule): nothing to land on.
-        if (t.kind === 'blocks') {
-          const cell = [0, 1, 2].map((k) => Math.floor(pts[k]! - pts[3 + k]! * 0.01 - room.origin[k]!));
-          const at = room.grid.indexAt(cell[0]!, cell[1]!, cell[2]!);
-          if (at < 0 || !OPAQUE(room.grid.valueOf(at))) continue;
-        }
         const got = back(pts);
         if (got === 'hidden') continue;
         tried.set(t.kind, (tried.get(t.kind) ?? 0) + 1);
         if (got === null || !('page' in got) || got.page !== b.page || got.x !== b.x + place.x + x || got.y !== b.y + place.y + y) wrong.set(t.kind, (wrong.get(t.kind) ?? 0) + 1);
       }
     }
-    for (const kind of ['blocks', 'arch', 'model']) expect(tried.get(kind) ?? 0, kind).toBeGreaterThan(20);
-    // Block faces land exactly; a surfel's point may lie nearer a neighbour surfel after the hit's quantization.
-    expect(wrong.get('blocks') ?? 0).toBe(0);
+    for (const kind of ['arch', 'model']) expect(tried.get(kind) ?? 0, kind).toBeGreaterThan(20);
+    // A surfel's point may lie nearer a neighbour surfel after the hit's quantization.
     expect((wrong.get('model') ?? 0) / tried.get('model')!).toBeLessThan(0.15);
     // An architecture chart is its touching coplanar pieces' bounding rectangle: texels off the pieces (a room's
     // inside on its wall tops' plane) have no surface to land on, and some lie under another rectangle's piece.
@@ -689,18 +622,11 @@ describe('surface cache: residency within the budget', () => {
 
 describe('surface cache on the page', () => {
   it('offers the loaded scene as its charts are made, a little each frame, and reads static models\' files', async () => {
-    const { grid, origin } = blockRoom();
-    const big = new BlockGrid({ cellSize: [1, 1, 1], bounds: { min: [0, 0, 0], max: [96, 4, 96] } });
-    for (let x = 0; x < 96; x += 1) for (let z = 0; z < 96; z += 1) for (let y = 0; y < 1 + ((x * 7 + z * 13) % 3); y += 1) big.set(x, y, z, { block: 'rock' });
     const file = encodeDistanceBricks({ sets: [buildDistanceBrickSet('', [crate(false)])!] });
     let reads = 0;
     const world = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 5, 1, 5, 1];
     const host = new SurfaceCacheHost(
       {
-        layers: () => [
-          { id: 'room', origin, grid, version: 1, chunks: [['0,0', 1], ['1,0', 1]], opaque: OPAQUE },
-          { id: 'town', origin: [0, 0, 40], grid: big, version: 1, chunks: Array.from({ length: 36 }, (_, i) => [`${i % 6},${Math.floor(i / 6)}`, 1] as const), opaque: OPAQUE },
-        ],
         terrains: () => [{ id: 'land', field: terrainField() }],
         architecture: () => [{ id: 'house', component: ROOM, origin: [0, 0.5, -16] }],
         models: () => [{ id: 'crate', assetId: 'crate', version: 3, piece: null, world }, { id: 'crate-2', assetId: 'crate', version: 3, piece: null, world: world.map((v, i) => (i === 12 ? 9 : v)) }],
@@ -725,8 +651,8 @@ describe('surface cache on the page', () => {
     const d = host.diagnostics();
     // Made over several frames. How long a frame's share took is a measured time, so it is not asserted here.
     expect(frames).toBeGreaterThan(1);
-    // Two room chunks, the town's chunks with faces, the house and two crates.
-    expect(d.tiles.offered).toBe(2 + 36 + 1 + 2);
+    // The house and two crates.
+    expect(d.tiles.offered).toBe(1 + 2);
     expect(d.tiles.resident).toBe(d.tiles.offered);
     expect(d.usedBytes).toBeLessThanOrEqual(d.budgetBytes);
     expect(d.rings['land']).toBe(3);
@@ -742,7 +668,7 @@ describe('surface cache on the page', () => {
 
   it('static models\' slots are kept per piece of an object and used again once it leaves', () => {
     const alive = new Set(['a', 'b']);
-    const host = new SurfaceCacheHost({ layers: () => [], terrains: () => [], architecture: () => [], models: () => [], bricks: () => null, modelAlive: (id) => alive.has(id) }, 64 * 1024 * 1024);
+    const host = new SurfaceCacheHost({ terrains: () => [], architecture: () => [], models: () => [], bricks: () => null, modelAlive: (id) => alive.has(id) }, 64 * 1024 * 1024);
     // Slots: one per piece for as long as its object is in the scene, then used again.
     const slots = host.modelSlots;
     const [a, a2, b] = [slots.slotOf('a', ''), slots.slotOf('a', 'lid'), slots.slotOf('b', '')];

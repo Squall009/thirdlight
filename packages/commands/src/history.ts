@@ -22,7 +22,6 @@
  * (defensive).
  */
 
-import { withFootprintChunks, withFootprintLayers } from './footprint-ops';
 import { withFollowChange, withFollows, type ComponentFollow } from './follow-ops';
 import { historyEmpty, historyInvalid, type CommandError } from './errors';
 import { REDO, UNDO } from './op-table';
@@ -87,11 +86,10 @@ export function executeUndo(
   const history = state.history;
   if (history.cursor === 0) return { ok: false, error: { ...historyEmpty('undo') } };
   const entry = history.entries[history.cursor - 1] as HistoryEntry;
-  // The host's follow-ups and the footprint writes came after the command, so they go back first (in reverse).
-  const fp = entry.footprints;
+  // The host's follow-ups came after the command, so they go back first.
   const fl = entry.follows;
   const unfollowed = fl !== undefined ? { ...state, scene: withFollows(state.scene, fl, 'restore') } : state;
-  const applied = applyInverse(fp !== undefined ? { ...unfollowed, scene: withFootprintLayers(unfollowed.scene, fp, 'restore') } : unfollowed, entry);
+  const applied = applyInverse(unfollowed, entry);
   if (!applied.ok) return applied;
   return {
     ok: true,
@@ -100,7 +98,7 @@ export function executeUndo(
       content: applied.applied.content,
       ...(applied.applied.otherScene !== undefined ? { otherScene: applied.applied.otherScene } : {}),
       history: { ...history, cursor: history.cursor - 1 },
-      change: followed(fp !== undefined ? withFootprintChunks(applied.applied.change, fp) : applied.applied.change, fl, 'restore'),
+      change: followed(applied.applied.change, fl, 'restore'),
       appliedOf: entry.requestId,
       originOfApplied: entry.origin,
     },
@@ -121,9 +119,8 @@ export function executeRedo(
   const entry = history.entries[history.cursor] as HistoryEntry;
   const applied = applyForward(state, entry);
   if (!applied.ok) return applied;
-  const fp = entry.footprints;
   const fl = entry.follows;
-  const stepped = fp !== undefined ? withFootprintLayers(applied.applied.scene, fp, 'next') : applied.applied.scene;
+  const stepped = applied.applied.scene;
   return {
     ok: true,
     outcome: {
@@ -131,7 +128,7 @@ export function executeRedo(
       content: applied.applied.content,
       ...(applied.applied.otherScene !== undefined ? { otherScene: applied.applied.otherScene } : {}),
       history: { ...history, cursor: history.cursor + 1 },
-      change: followed(fp !== undefined ? withFootprintChunks(applied.applied.change, fp) : applied.applied.change, fl, 'next'),
+      change: followed(applied.applied.change, fl, 'next'),
       appliedOf: entry.requestId,
       originOfApplied: entry.origin,
     },

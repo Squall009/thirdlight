@@ -44,7 +44,6 @@ import { validateEventCues } from './event-cues';
 import { validateShell } from './shell';
 import { MATERIAL_PARAMS, MATERIAL_SHADERS, MATERIAL_TEXTURE_SLOTS, validateEnvironment, validateMaterials, validateSceneEnvironment } from './materials';
 import { validateEffects } from './effects';
-import { validateBlockFootprintComponent, validateBlockLayerComponent, validateBlockStamps, validateBlockTypes, validateCellFields } from './block-layers';
 import { validateArchitectureComponent } from './architecture';
 import { validateKits } from './kits';
 import { isRetiredComponent } from './retired-formats';
@@ -118,8 +117,6 @@ function discriminators(fields: readonly FieldDescriptor[]): Set<string> {
 const visited = new Set<FieldDescriptor>();
 /** The validators of the components the scene keeps as stored (and of the spline, whose retired sections it keeps). */
 const RETIRED_OWN_VALIDATORS: Readonly<Record<string, (v: unknown, path: string, errors: ModelErrorV2[]) => void>> = {
-  blockLayer: validateBlockLayerComponent as never,
-  blockFootprint: validateBlockFootprintComponent as never,
   terrain: validateTerrainComponent as never,
   architecture: validateArchitectureComponent as never,
   spline: validateSplineComponent as never,
@@ -188,10 +185,10 @@ const ADJUST: Record<string, (o: Obj, v: number) => void> = {
 };
 
 /** List count probes that cannot run in a minimal base (their items must resolve against other data). */
-const SKIP_COUNT = new Set(['startScenes:', 'blockTypes:*.rotations', 'blockTypes:*.boxes.*']);
+const SKIP_COUNT = new Set(['startScenes:']);
 /** Optional fields of an exactly-one-of pair (removing the present one leaves none). */
 // Fields that come in pairs or one of a set, or that another field needs (a parent part needs its copy): removing one alone is refused.
-const ONE_OF_REMOVAL = new Set(['entity:parentId', 'uiWidget:worldAnchor.point', 'uiWidget:image', 'uiWidget:saveSlot', 'blockStamps:*.edgePalette', 'blockStamps:*.edges', 'blockTypes:*.variants.*.prefab']);
+const ONE_OF_REMOVAL = new Set(['entity:parentId', 'uiWidget:worldAnchor.point', 'uiWidget:image', 'uiWidget:saveSlot']);
 
 
 interface Ctx {
@@ -610,10 +607,6 @@ const COMPONENT_BASES: Record<string, J[]> = {
   behavior: [{ behaviorId: 'beh-a', values: { speed: 3 } }],
   prefab: [{ prefabId: 'pre-a', localId: 'root' }, { prefabId: 'pre-a', overrides: [{ part: 'root', path: 'name', value: 'Door' }] }],
   folder: [{}],
-  // A block layer (every optional flag set to its non-default value).
-  blockLayer: [{ cellSize: [1, 0.5, 1], bounds: { min: [0, 0, 0], max: [8, 8, 8] }, metadataOnly: true, collision: false, planeZ: 1.5, castShadow: false, receiveShadow: false, maxSlope: 30, smoothAngle: 40, topSubdivision: 2, wallPaint: true, lightLayers: 128, cutaway: { regions: [{ region: 'roof', when: 'room' }], planes: [4], fade: 0.5 }, kits: [{ kit: 'ruined', region: 'hall' }], walk: { from: 'spawn', maxStep: 0.5, maxDrop: 1, headroom: 1.8, field: 'walkable', diagonal: true }, vertexAO: 0.6, streaming: { render: 256, collision: 48, scatter: 128, live: 32, hysteresis: 8 } , decalLayers: 1, kitId: 'town', seeThrough: false, furnishing: 'starter-furnishing' }],
-  // A prop's block footprint.
-  blockFootprint: [{ layer: 'layer-a', size: [2, 3], set: { blocked: true, cost: 4 } }],
 };
 
 const SKY_PROCEDURAL = { mode: 'procedural', turbidity: 6, rayleigh: 1.5, mieCoefficient: 0.005, mieDirectionalG: 0.8, cloudCoverage: 0.4, cloudDensity: 0.4, cloudTime: 0, sunFromLight: false, sunElevation: 35, sunAzimuth: 160, intensity: 1, environmentIntensity: 1 };
@@ -952,17 +945,6 @@ function runAllProbes(): void {
   probe('graphs', contentErrors, contentDoc({ graphs: [{ graphId: 'g-1', kind: 'test', name: 'G', graph: { nodes: [], edges: [] } }] }), '/graphs', block('graphs'), 'graphs:');
   // Shared script libraries (the files are free text, the item is json).
   probe('scriptLibraries', contentErrors, contentDoc({ scriptLibraries: [{ libraryId: 'lib-a', name: 'Lib', files: [{ path: 'src/index.ts', text: 'export const a = 1;\n' }] }] }), '/scriptLibraries', block('scriptLibraries'), 'scriptLibraries:');
-  // Block types, cell fields and stamps.
-  probe('blockTypes', (v) => errorsOf((e) => validateBlockTypes(v, '', e)), [{ blockId: 'grass', name: 'Grass', variants: [{ color: '#55aa55', weight: 2, uv: 'model' }], shape: 'full', solid: true, footprint: [1, 1, 1], rotations: [0], metadata: { walkable: true }, materials: { '*': 'mat-a' }, uv: 'world' }], '', block('blockTypes'), 'blockTypes:');
-  probe('blockTypes[1]', (v) => errorsOf((e) => validateBlockTypes(v, '', e)), [{ blockId: 'odd', name: 'Odd', variants: [{ model: { assetId: 'model-a', piece: 'Rock' } }], shape: 'custom', boxes: [[0, 0, 0, 1, 0.5, 1]] }], '', block('blockTypes'), 'blockTypes:');
-  probe('blockTypes[2]', (v) => errorsOf((e) => validateBlockTypes(v, '', e)), [{ blockId: 'door', name: 'Door', variants: [{ prefab: 'door' }], shape: 'none', live: true, oneWay: true }], '', block('blockTypes'), 'blockTypes:');
-  probe('blockTypes[3]', (v) => errorsOf((e) => validateBlockTypes(v, '', e)), [{ blockId: 'fence', name: 'Fence', variants: [{ color: '#886644' }], shape: 'half', placement: 'edge', blocking: false }], '', block('blockTypes'), 'blockTypes:');
-  probe('blockTypes[4]', (v) => errorsOf((e) => validateBlockTypes(v, '', e)), [{ blockId: 'wall', name: 'Wall', variants: [{ color: '#888888' }, { color: '#999999' }], shape: 'full', connect: { with: ['gate'], pieces: { single: { variant: 0, rot: 90 }, end: { variant: 1, rot: 90 }, straight: { variant: 1, rot: 90 }, corner: { variant: 1, rot: 180 }, t: { variant: 1, rot: 90 }, cross: { variant: 1, rot: 90 }, base: { variant: 0, rot: 180 }, cap: { variant: 1, rot: 270 } } } }], '', block('blockTypes'), 'blockTypes:');
-  probe('blockTypes[5]', (v) => errorsOf((e) => validateBlockTypes(v, '', e)), [{ blockId: 'wall', name: 'Wall', variants: [{ color: '#888888' }, { color: '#999999' }], shape: 'full', kits: { burnt: { block: 'wall-burnt', variant: 1, variants: [0, 1] } } }], '', block('blockTypes'), 'blockTypes:');
-  probe('cellFields', (v) => errorsOf((e) => validateCellFields(v, '', e)), [{ key: 'terrain', type: 'enum', values: ['grass', 'rock'], color: '#aa5500', label: 'Terrain' }], '', block('cellFields'), 'cellFields:');
-  probe('cellFields[1]', (v) => errorsOf((e) => validateCellFields(v, '', e)), [{ key: 'cost', type: 'int', default: 1, min: 0, max: 10 }], '', block('cellFields'), 'cellFields:');
-  probe('blockStamps', (v) => errorsOf((e) => validateBlockStamps(v, '', e)), [{ stampId: 'hut', name: 'Hut', size: [2, 1, 2], palette: [{ block: 'grass' }], columns: [[0, 0, 0, 1, 0]] }], '', block('blockStamps'), 'blockStamps:');
-  probe('blockStamps[1]', (v) => errorsOf((e) => validateBlockStamps(v, '', e)), [{ stampId: 'room', name: 'Room', size: [2, 1, 2], palette: [{ block: 'grass' }], columns: [[0, 0, 0, 1, 0]], edgePalette: [{ block: 'wall' }], edges: [[2, 0, 0, 0, 0]] }], '', block('blockStamps'), 'blockStamps:');
   probe('voxelKits', contentErrors, contentDoc({ voxelKits: [{ kitFormat: 1, voxelKitId: 'log', name: 'Log', version: 1, materialType: 'wood', materials: [3], slots: { 'edge-out-top': { meshes: [{ mesh: { assetId: 'logs', digest: 'a'.repeat(64) }, rotation: 5 }] } }, jitter: 1.5, trimLayout: 'detail-draft', wallTopFill: true, gameData: { hits: 2 } }] }), '/voxelKits', block('voxelKits'), 'voxelKits:');
   // A dressing: a large species, whose spacing runs to the scatter rules' bound (a cover species' ends at the fields' reach).
   probe('dressings', contentErrors, contentDoc({ dressings: [{ dressingFormat: 1, dressingId: 'meadow', name: 'Meadow', species: [{ model: 'grass-tuft', class: 'large', density: 2, spacing: 0.5, scale: [0.8, 1.2], yaw: 180, align: 0.5, seed: 3, conditions: { slope: { max: 30 } } }] }] }), '/dressings', block('dressings'), 'dressings:');

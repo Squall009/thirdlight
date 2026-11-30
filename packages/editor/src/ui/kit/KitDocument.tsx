@@ -23,7 +23,7 @@
  * Browser-only (React).
  */
 import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
-import type { BlockType, GraphDocument, KitDef, MaterialDef } from '@thirdlight/project-model';
+import type { GraphDocument, KitDef, MaterialDef } from '@thirdlight/project-model';
 import { kitSlotPlacement } from '@thirdlight/project-model/limits';
 import { ARCHITECTURE_PRESET_KIND } from '@thirdlight/runtime';
 import type { MaterialFunctionLike } from '@thirdlight/three-adapter';
@@ -52,7 +52,6 @@ export interface KitDocumentHost {
   kits: readonly KitDef[];
   materials: readonly MaterialDef[];
   graphs: readonly GraphDocument[];
-  blockTypes: readonly BlockType[];
   thumbnails: TileThumbnails | null;
   /** Open a preset (or any graph) in its tab, a material in its tab. */
   onOpen: (kind: 'graph' | 'material', id: string) => void;
@@ -143,7 +142,7 @@ export function KitDocument(p: KitDocumentProps): JSX.Element {
     });
   };
   const partName = (part: SharedKitPart): string =>
-    part.kind === 'preset' ? `Style preset ${presets.find((g) => g.graphId === part.id)?.name ?? part.id}` : part.kind === 'blockType' ? `Block type ${p.blockTypes.find((b) => b.blockId === part.id)?.name ?? part.id}` : `Model ${part.id}`;
+    part.kind === 'preset' ? `Style preset ${presets.find((g) => g.graphId === part.id)?.name ?? part.id}` : `Model ${part.id}`;
   return (
     <div className="tl-kit-doc" aria-label="kit editor">
       {swapAsk !== null && (
@@ -247,15 +246,6 @@ export function KitDocument(p: KitDocumentProps): JSX.Element {
               onOpen={(id) => p.onOpen('graph', id)}
               onSet={(id, on) => save({ ...kit, presets: withId(kit.presets, id, on) })}
             />
-            <UsesList
-              title="block types"
-              aria="kit block types"
-              ids={kit.blockTypes ?? []}
-              names={new Map(p.blockTypes.map((b) => [b.blockId, b.name]))}
-              choices={p.blockTypes.map((b) => ({ id: b.blockId, name: b.name }))}
-              onOpen={(id) => editor.setPick({ kind: 'blockType', id })}
-              onSet={(id, on) => save({ ...kit, blockTypes: withId(kit.blockTypes, id, on) })}
-            />
           </Section>
         </aside>
         <section className="tl-kit-doc__centre" ref={centre}>
@@ -265,7 +255,7 @@ export function KitDocument(p: KitDocumentProps): JSX.Element {
               <PanelsChip host={docks} />
             </span>
             <DockLayer host={docks} />
-            <EditPanels panels={kitPanels({ editor, kit, graphs: p.graphs, blockTypes: p.blockTypes, thumbnails: p.thumbnails, onOpenGraph: (id) => p.onOpen('graph', id) })} />
+            <EditPanels panels={kitPanels({ editor, kit, graphs: p.graphs, thumbnails: p.thumbnails, onOpenGraph: (id) => p.onOpen('graph', id) })} />
           </DockProvider>
         </section>
       </div>

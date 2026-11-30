@@ -30,7 +30,7 @@
  * Pure: a function of the seed, so the measured content is the same every run.
  */
 import { mulberry32 } from '@thirdlight/shared';
-import { ARCHITECTURE_FLOOR_ON_CELLS, architectureOpeningEdges, type ArchitectureOpening, type ArchitectureOutline } from '@thirdlight/project-model';
+import { ARCHITECTURE_FLOOR_ON_CELLS, type ArchitectureOpening, type ArchitectureOutline } from '@thirdlight/project-model';
 
 import { ROOM_OPENING_KINDS } from '../../packages/editor/src/session/room-draw';
 import { type EntityValue } from './generate';
@@ -185,12 +185,9 @@ export function levelInteriorPlan(seed = LEVEL_SEED, storeys = 1): LevelPlan {
     }
   }
 
-  // Closed doors in their doorways: the layer's edges each opening covers, from the floor up to its head (as the Rooms tool puts them).
+  // Closed doors were block edges in their doorways; block layers are retired (the commands refuse their edits), so
+  // none are made and every doorway is open.
   const closedAt: number[] = [];
-  for (const d of doorways) {
-    if (d.open !== false) continue;
-    for (const e of architectureOpeningEdges(outlines[d.room]!.path, d.opening, SLAB_TOP, [0, 0, 0], cellSize)) closedAt.push(...e);
-  }
   const blockEdits: Record<string, unknown>[] = [
     { kind: 'fill', box: [0, 0, 0, L.x, SLAB_ROWS, L.z], cell: { block: 'soil' } },
     { kind: 'edges', at: closedAt, edge: { block: DOOR_BLOCK } },

@@ -5,7 +5,6 @@
  *
  * Browser-only (React).
  */
-import { BLOCK_LAYER_DEFAULT } from '@thirdlight/project-model/limits';
 import type { MaterialDefLike, MaterialFunctionLike } from '@thirdlight/three-adapter';
 import { useEffect, useRef, useState, type JSX } from 'react';
 
@@ -23,6 +22,9 @@ const MODES: readonly { id: KitPreviewMode; label: string; hint: string }[] = [
 /** The mode is kept while pieces are switched (one pane, one choice). */
 let lastMode: KitPreviewMode = 'wall';
 
+/** The cell a kit piece is judged against in the sample wall (m): the default block layer's cell the kits were made for. */
+export const KIT_PREVIEW_CELL = 1;
+
 function sceneOf(r: PreviewControlsProps<'kit-piece'>['request']): KitPieceScene {
   return {
     sheet: r.sheet,
@@ -30,7 +32,7 @@ function sceneOf(r: PreviewControlsProps<'kit-piece'>['request']): KitPieceScene
     functions: r.functions as readonly MaterialFunctionLike[],
     mapping: r.mapping,
     placement: r.placement,
-    cell: BLOCK_LAYER_DEFAULT.cellSize[0],
+    cell: KIT_PREVIEW_CELL,
   };
 }
 

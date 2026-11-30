@@ -1,8 +1,7 @@
 /**
  * What the probes' placement (`probe-bricks.ts`) reads of the static scene:
  * where its surfaces are (marks) and what is inside it (solid), from what
- * the tracer and the surface cache already hold — block layers' visible
- * faces (their charts) and cells, terrains' heights, generated
+ * the tracer and the surface cache already hold — terrains' heights, generated
  * architecture's pieces and static models' distance-field bricks.
  *
  * Terrain is marked only near the eye, following the surface cache's
@@ -11,11 +10,9 @@
  *
  * Pure (no three.js, no device).
  */
-import { DISTANCE_BRICK_CELLS, DISTANCE_BRICK_INSIDE, DISTANCE_BRICK_OUTSIDE, DISTANCE_BRICK_SIDE, distanceOfSample, type BlockCell, type DistanceBrickSet, type TerrainField } from '@thirdlight/project-model';
+import { DISTANCE_BRICK_CELLS, DISTANCE_BRICK_INSIDE, DISTANCE_BRICK_OUTSIDE, DISTANCE_BRICK_SIDE, distanceOfSample, type DistanceBrickSet, type TerrainField } from '@thirdlight/project-model';
 
 import { brickSide, latticeKey, runSteps, type ProbeMarks, type ProbeSolid, type Steps } from './probe-bricks';
-import { FACE_PLANE_AXES } from './surface-cache-atlas';
-import type { BlockChunkCharts, SurfaceBlockGrid } from './surface-cache-blocks';
 import { terrainRingHalf } from './surface-cache-terrain';
 import type { TraceArchitecture, TraceBox } from './tracer-objects';
 import type { Affine } from './tracer-words';
@@ -29,38 +26,6 @@ export const PROBE_TERRAIN_LEVELS: readonly (readonly [number, number])[] = [
 const TERRAIN_SAMPLES_PER_BRICK = 32;
 
 type V3 = readonly number[];
-
-/** A block layer's chunk column with its charts made (a surface cache tile). */
-export interface ProbeBlockTile {
-  readonly grid: SurfaceBlockGrid;
-  readonly origin: V3;
-  readonly made: BlockChunkCharts | null;
-}
-
-/** A block column's faces as planes: each chart is one rectangle of coplanar faces. */
-export function blockTileMarks(tile: ProbeBlockTile, marks: ProbeMarks): void {
-  const made = tile.made;
-  if (made === null) return;
-  const { grid, origin } = tile;
-  const cs = grid.cellSize;
-  for (let c = 0; c < made.charts.length; c += 1) {
-    const chart = made.charts[c]!;
-    if (chart.kind !== 'area') continue;
-    const face = made.frames[c * 4]!;
-    const slice = made.frames[c * 4 + 1]!;
-    const axis = face >> 1;
-    const [pu, pv] = FACE_PLANE_AXES[axis]!;
-    const min = [0, 0, 0];
-    const max = [0, 0, 0];
-    // A +axis face lies on its cell's far side.
-    min[axis] = max[axis] = origin[axis]! + (slice + (face & 1 ? 0 : 1)) * cs[axis]!;
-    min[pu] = origin[pu]! + made.frames[c * 4 + 2]! * cs[pu]!;
-    max[pu] = min[pu]! + chart.w;
-    min[pv] = origin[pv]! + made.frames[c * 4 + 3]! * cs[pv]!;
-    max[pv] = min[pv]! + chart.h;
-    marks.plane(min, max, axis, face & 1 ? -1 : 1, min[axis]!);
-  }
-}
 
 /** A box's world bounds. */
 function boxBounds(b: TraceBox): { min: number[]; max: number[] } {
@@ -131,13 +96,6 @@ export function* terrainMarksSteps(field: Pick<TerrainField, 'heightAt' | 'spaci
   }
 }
 
-/** A block layer as the solid test reads it. */
-export interface ProbeSolidLayer {
-  readonly grid: Pick<SurfaceBlockGrid, 'cellSize' | 'indexAt' | 'valueOf'>;
-  readonly origin: V3;
-  readonly opaque: (cell: BlockCell) => boolean;
-}
-
 /** A placed model piece: its world → local map, its field and its world box. */
 export interface ProbeSolidModel {
   readonly worldToLocal: Affine;
@@ -147,7 +105,6 @@ export interface ProbeSolidModel {
 }
 
 export interface ProbeSolidInput {
-  readonly layers?: readonly ProbeSolidLayer[];
   readonly terrains?: readonly Pick<TerrainField, 'heightAt'>[];
   readonly arch?: readonly TraceArchitecture[];
   readonly models?: readonly ProbeSolidModel[];
@@ -203,12 +160,10 @@ export function insideDistanceBricks(set: DistanceBrickSet, local: V3): boolean 
 }
 
 /**
- * Whether a point is inside the static geometry (an opaque block cell, under
- * a terrain, inside an architecture box or a model), and the ground's height
+ * Whether a point is inside the static geometry (under a terrain, inside an architecture box or a model), and the ground's height
  * over it when only a terrain's ground holds it.
  */
 export function probeSolid(input: ProbeSolidInput, hashCell: number): ProbeSolid {
-  const memos = (input.layers ?? []).map(() => new Map<number, boolean>());
   const boxes = new BoxHash<TraceBox>(hashCell);
   for (const a of input.arch ?? []) for (const b of a.boxes) {
     const { min, max } = boxBounds(b);
@@ -216,19 +171,8 @@ export function probeSolid(input: ProbeSolidInput, hashCell: number): ProbeSolid
   }
   const models = new BoxHash<ProbeSolidModel>(hashCell);
   for (const m of input.models ?? []) models.add(m.min, m.max, m);
-  /** Inside a block, a box or a model. */
+  /** Inside a box or a model. */
   const built = (p: V3): boolean => {
-    const layers = input.layers ?? [];
-    for (let i = 0; i < layers.length; i += 1) {
-      const { grid, origin, opaque } = layers[i]!;
-      const cs = grid.cellSize;
-      const idx = grid.indexAt(Math.floor((p[0]! - origin[0]!) / cs[0]!), Math.floor((p[1]! - origin[1]!) / cs[1]!), Math.floor((p[2]! - origin[2]!) / cs[2]!));
-      if (idx < 0) continue;
-      const memo = memos[i]!;
-      let o = memo.get(idx);
-      if (o === undefined) memo.set(idx, (o = opaque(grid.valueOf(idx))));
-      if (o) return true;
-    }
     for (const b of boxes.at(p)) if (insideBox(b, p)) return true;
     for (const m of models.at(p)) {
       if (p[0]! < m.min[0]! || p[1]! < m.min[1]! || p[2]! < m.min[2]! || p[0]! > m.max[0]! || p[1]! > m.max[1]! || p[2]! > m.max[2]!) continue;

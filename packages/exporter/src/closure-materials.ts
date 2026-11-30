@@ -9,7 +9,7 @@
  * build will hold without making one (the editor's decal atlas reads the
  * decal pages the build will plan from these).
  */
-import { architectureGraphsOf, architectureStylesOf, captureContentViewV3, decalSheetsOf, graphForRuntime, loadableAssetIds, loadableResourceIds, materialsInUse, resolveMaterialInstances, withResolvedPhysics, type ArchitectureStyles, type DressingDef, type MaterialProfile, type GraphDocument, type BlockType, type EffectDef, type MaterialDef, type PrefabDefinition, type TimelineAsset } from '@thirdlight/project-model';
+import { architectureGraphsOf, architectureStylesOf, captureContentViewV3, decalSheetsOf, graphForRuntime, loadableAssetIds, loadableResourceIds, materialsInUse, resolveMaterialInstances, withResolvedPhysics, type ArchitectureStyles, type DressingDef, type MaterialProfile, type GraphDocument, type EffectDef, type MaterialDef, type PrefabDefinition, type TimelineAsset } from '@thirdlight/project-model';
 
 export interface ShippedMaterialsInput {
   /** The content block. */
@@ -24,13 +24,12 @@ export interface ShippedMaterialsInput {
 
 /** The shipped materials, resolved (undefined: the content has no material list). */
 export function shippedMaterials(o: ShippedMaterialsInput): MaterialDef[] | undefined {
-  const content = o.content as { materials?: MaterialDef[]; prefabs?: PrefabDefinition[]; blockTypes?: BlockType[]; effects?: EffectDef[]; timelines?: TimelineAsset[] } | null;
+  const content = o.content as { materials?: MaterialDef[]; prefabs?: PrefabDefinition[]; effects?: EffectDef[]; timelines?: TimelineAsset[] } | null;
   const all = content?.materials;
   if (all === undefined) return undefined;
   const used = materialsInUse({
     entities: [...o.entities, ...(content?.prefabs ?? []).flatMap((d) => d.entities as unknown as { components?: unknown }[])],
     assets: o.assets as never,
-    blockTypes: content?.blockTypes ?? [],
     effects: content?.effects ?? [],
     timelines: content?.timelines ?? [],
     materials: all,

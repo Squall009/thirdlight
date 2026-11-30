@@ -27,7 +27,7 @@ import { dialogueForRuntime, instancePaintBlobs, vertexPaintBlobs, type Dialogue
 import { boundVoxelKits, type DressingDef, type GameMode, type ShippedVoxelWorld, type VoxelKit } from '@thirdlight/project-model';
 import type { EventCue, GameShell, TimelineAsset } from '@thirdlight/project-model';
 import type { AnimatorController, EnvironmentConfig, PrefabDefinition, InputConfig, LightingMap, MaterialDef, UiDocument, UiTheme } from '@thirdlight/project-model';
-import { architectureCopies, architectureGraphsOf, architectureLayerFurnishing, architectureShipsMeshesOf, architectureStylesOf, expandArchitecture, graphForRuntime, type ArchitectureComponent, type ArchitectureStyles } from '@thirdlight/project-model';
+import { architectureCopies, architectureGraphsOf, architectureShipsMeshesOf, architectureStylesOf, expandArchitecture, graphForRuntime, type ArchitectureComponent, type ArchitectureStyles } from '@thirdlight/project-model';
 import { animatorsForRuntime, effectsForRuntime, type EffectDef, materialFunctionsForRuntime, materialsForRuntime, type GraphDocument, captureContentViewV3, captureManifestV5, restampManifestV5, type CatalogFile, dependencyTables, scanDependencies, M3_ENGINE_PINS, resolveMediaIdentityV3, type GameplaySettings, type ManifestAssetInputV2, type ManifestAssetInputV5, type ManifestBehaviorInput, type MediaBlock, type RuntimeContentManifestV5, type ManifestSceneRow, planeLockOf, type PlaneLock, resolveRequiredModules, materialsInUse, decalSheetsOf, resolveMaterialInstances, hasTextureSlots, hasVoxelSurfaceTextures, withAssembledSlots, withLayerSheetRows, textureSlotSetKey, loadableAssetIds, loadableResourceIds, loadableRows, scriptLibraryContainerText, scriptLibraryDigest, type ScriptLibrary } from '@thirdlight/project-model';
 import { collidersOfModel } from './closure-model-colliders';
 import { shipModelBricks, staticModelUses } from './model-bricks';
@@ -39,7 +39,6 @@ import type { BlobFile, WorkspaceService } from '@thirdlight/workspace';
 import { closureDecalPages, hasDecalMaterials, withDecalPages, type ClosureDecalPageArrays } from './closure-decal-pages';
 import { shippedDressingsBlock, shippedMaterials } from './closure-materials';
 import { closureSlotArrays, readWhole, voxelTexturesBlock, withVoxelArrays, type ClosureSlotArrays, type ClosureTextureSlots } from './closure-texture-slots';
-import { blockDataPacker } from './block-chunk-data';
 import type { GzipPort } from './export-types';
 import { overviewsIn, terrainOverviewPacker } from './terrain-overview-data';
 import { architectureMeshPacker } from './architecture-meshes';
@@ -986,8 +985,6 @@ export async function buildContentClosureM3(stored: ContentClosureM3Input): Prom
   const bufferFiles: ClosureFileArtifact[] = [];
   const buffers = new Map<string, number>(derived !== null ? derived.buffers.map((b) => [b.digest, b.byteLength] as const) : []);
   const rawBuffers = new Set<string>(derived !== null ? derived.rawBuffers : []);
-  // The block layers' cells leave the scene files as binary chunk data (the same blob for a layer two files name).
-  const packer = blockDataPacker(hash, input.gzip);
   // Streamed terrains ship an overview (every tile at its coarsest level), made from their tiles' stored blobs.
   const overviews = terrainOverviewPacker(hash, input.gzip, (digest) => {
     const r = service.readSourceBlob(projectId, { digest });
@@ -996,7 +993,7 @@ export async function buildContentClosureM3(stored: ContentClosureM3Input): Prom
   });
   // Generated architecture's meshes, made here when the project ships them (else its parameters ship alone).
   const archMeshes = architectureMeshPacker(architectureShipsMeshesOf((input.content as { settings?: unknown } | null)?.settings), () => usedMaterialsOf(), hash, archStyles);
-  const packScene = (doc: unknown): unknown => overviews.pack(packer.pack(archMeshes.pack(doc)));
+  const packScene = (doc: unknown): unknown => overviews.pack(archMeshes.pack(doc));
   if (input.scenes !== undefined && derived === null) {
     const start = new Set(input.startScenes ?? []);
     for (const doc of input.scenes) {
@@ -1113,8 +1110,8 @@ export async function buildContentClosureM3(stored: ContentClosureM3Input): Prom
     return { ok: false, error: { code: 'export_scene_invalid', cls: 'validation', reason: 'terrain_overview', message: `a streamed terrain's overview could not be made: ${e instanceof Error ? e.message : String(e)}`.slice(0, 256) } };
   }
   const sceneDigest = derived !== null ? derived.sceneDigest : hash(sceneBytes);
-  // The block layers' chunk data and the streamed terrains' overviews: blobs this build made (read like the instance buffers).
-  const blockData: readonly ClosureArtifact[] = derived !== null ? derived.blockData : [...packer.blobs(), ...overviews.blobs(), ...archMeshes.blobs()].map((b) => ({ path: `content/sha256/${b.digest}`, bytes: b.bytes, digest: b.digest, contentType: 'application/octet-stream' }));
+  // The streamed terrains' overviews and shipped architecture meshes: blobs this build made (read like the instance buffers).
+  const blockData: readonly ClosureArtifact[] = derived !== null ? derived.blockData : [...overviews.blobs(), ...archMeshes.blobs()].map((b) => ({ path: `content/sha256/${b.digest}`, bytes: b.bytes, digest: b.digest, contentType: 'application/octet-stream' }));
   // Read with the instance buffers (manifest.buffers), served from the build.
   for (const a of blockData) if (!buffers.has(a.digest)) bufferArtifacts.push(a);
   let remember: DerivedCapture | null = null;
@@ -1353,15 +1350,13 @@ function modelColliderUses(scenes: readonly unknown[] | undefined, prefabs: read
         pieces.add(typeof piece === 'string' ? piece : '');
         out.set(assetId, pieces);
       };
-      // The scatter rules whose copies collide (a terrain's or a block layer's): each copy carries its model's parts.
-      for (const holder of [c?.['terrain'], c?.['blockLayer']] as ({ scatter?: { asset?: { assetId?: unknown; piece?: unknown }; collide?: unknown; cover?: unknown }[] } | undefined)[]) {
+      // The scatter rules whose copies collide (a terrain's): each copy carries its model's parts.
+      for (const holder of [c?.['terrain']] as ({ scatter?: { asset?: { assetId?: unknown; piece?: unknown }; collide?: unknown; cover?: unknown }[] } | undefined)[]) {
         for (const r of holder?.scatter ?? []) if (r.collide === true && r.cover !== true) use(r.asset?.assetId, r.asset?.piece);
       }
       // Generated architecture's kit copies that collide (a repeat's models, overridden segments, openings' models).
       const arch = c?.['architecture'] as ArchitectureComponent | undefined;
-      // Rooms drawn on a block layer of this list take its furnishing set when they name none.
-      const layerFurnishing = architectureLayerFurnishing(arch, (id) => (entities as { id?: string; components?: Record<string, unknown> }[]).find((x) => x?.id === id)?.components);
-      if (arch !== undefined && Array.isArray(arch.elements)) for (const set of architectureCopies(expandArchitecture(arch, [0, 0, 0], archStyles(), { layerFurnishing }).component)) if (set.collide) use(set.model.assetId, set.model.piece);
+      if (arch !== undefined && Array.isArray(arch.elements)) for (const set of architectureCopies(expandArchitecture(arch, [0, 0, 0], archStyles()).component)) if (set.collide) use(set.model.assetId, set.model.piece);
       // A spline's pieces that collide (the default): each copy carries its model's parts.
       for (const p of (c?.['spline'] as { pieces?: { asset?: { assetId?: unknown; piece?: unknown }; collide?: unknown }[] } | undefined)?.pieces ?? []) if (p.collide !== false) use(p.asset?.assetId, p.asset?.piece);
       const shape = (c?.['collider'] as { shape?: { type?: unknown } } | undefined)?.shape;

@@ -21,7 +21,6 @@ import { createHash } from 'node:crypto';
 import { kitPieceChecks, pieceFacts, trimSpecChecks, type KitCheckReport, type KitPieceReport, type KitSheetReport, type PieceFacts, type SheetCheckReport } from '@thirdlight/project-model/kit-checks';
 import type { KitDef } from '@thirdlight/project-model/kits';
 import type { MaterialDef } from '@thirdlight/project-model';
-import { BLOCK_LAYER_DEFAULT } from '@thirdlight/project-model/limits';
 import { resolveMaterial } from '@thirdlight/project-model/material-reads';
 import type { TrimSheet } from '@thirdlight/project-model/trim-sheet';
 import type { WorkspaceService } from '@thirdlight/workspace';
@@ -37,14 +36,11 @@ interface CapturedContent {
   assets?: CapturedAsset[];
 }
 
-type CapturedScene = { entities?: { components?: Record<string, unknown> }[] };
 
 /** What one read of the project gives every kit's check. */
 interface ProjectView {
   content: CapturedContent;
   assets: ReadonlyMap<string, CapturedAsset>;
-  /** Per kit: the cell width of the block layer that uses it (absent: no layer does). */
-  cells: ReadonlyMap<string, number>;
 }
 
 /** One project's kept results. */
@@ -75,17 +71,7 @@ export function createKitChecker(deps: { service: WorkspaceService; encoder: Tex
     const captured = deps.service.readCapturedV3(projectId);
     if (!captured.ok) return null;
     const content = captured.read.content as unknown as CapturedContent;
-    const cells = new Map<string, number>();
-    const scenes = ((captured.read as { scenes?: CapturedScene[] }).scenes ?? [captured.read.scene as unknown as CapturedScene]);
-    for (const sc of scenes) {
-      for (const e of sc.entities ?? []) {
-        const layer = e.components?.['blockLayer'] as { kitId?: unknown; cellSize?: unknown } | undefined;
-        if (layer === undefined || typeof layer.kitId !== 'string' || cells.has(layer.kitId)) continue;
-        const size = Array.isArray(layer.cellSize) ? (layer.cellSize as number[]) : BLOCK_LAYER_DEFAULT.cellSize;
-        cells.set(layer.kitId, size[0] ?? BLOCK_LAYER_DEFAULT.cellSize[0]);
-      }
-    }
-    return { content, assets: new Map((content.assets ?? []).map((a) => [a.assetId, a])), cells };
+    return { content, assets: new Map((content.assets ?? []).map((a) => [a.assetId, a])) };
   };
 
   /** A piece's facts from the model's current file (null: no such model, or its bytes cannot be read). */
@@ -114,7 +100,7 @@ export function createKitChecker(deps: { service: WorkspaceService; encoder: Tex
   const kitInputsKey = (view: ProjectView, kit: KitDef, sheet: { trim: TrimSheet } | null): string => {
     const h = createHash('sha256');
     h.update(JSON.stringify(kit));
-    h.update(`\0${sheet === null ? '' : JSON.stringify(sheet.trim)}\0${view.cells.get(kit.kitId) ?? ''}`);
+    h.update(`\0${sheet === null ? '' : JSON.stringify(sheet.trim)}\0`);
     for (const list of Object.values(kit.pieces ?? {})) {
       for (const p of list) {
         const a = view.assets.get(p.assetId);
@@ -126,8 +112,7 @@ export function createKitChecker(deps: { service: WorkspaceService; encoder: Tex
 
   const contextOf = (view: ProjectView, kit: KitDef, slot: string, sheet: { trim: TrimSheet } | null, assetId: string) => {
     const materials = view.assets.get(assetId)?.materials;
-    const cell = view.cells.get(kit.kitId);
-    return { slot, ...(sheet !== null ? { sheet: { materialId: kit.trimMaterial!, trim: sheet.trim } } : {}), ...(materials !== undefined ? { materials } : {}), ...(cell !== undefined ? { cell } : {}) };
+    return { slot, ...(sheet !== null ? { sheet: { materialId: kit.trimMaterial!, trim: sheet.trim } } : {}), ...(materials !== undefined ? { materials } : {}) };
   };
 
   /** One kit's pieces checked (and its sheet's table; its pixels too with `image`). */

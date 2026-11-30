@@ -6,7 +6,7 @@
  *
  * Pure: no DOM.
  */
-import type { BlockType, GraphDocument, GraphOp, KitCheckReport, KitCheckState, KitDef, KitPiece, KitPieceReport, KitSlotPlacement } from '@thirdlight/project-model';
+import type { GraphDocument, GraphOp, KitCheckReport, KitCheckState, KitDef, KitPiece, KitPieceReport, KitSlotPlacement } from '@thirdlight/project-model';
 import { KIT_LIMITS, KIT_SLOT_RE, KIT_STANDARD_SLOTS, kitCheckTally, kitSlotLabel, kitSlotPlacement } from '@thirdlight/project-model/limits';
 
 export interface KitSlotView {
@@ -126,19 +126,17 @@ export function kitPieceChoices(kit: KitDef | null, slots: readonly string[]): K
 
 /** A part of a kit that another kit lists too: a sheet swap that moves it moves it for that kit as well. */
 export interface SharedKitPart {
-  kind: 'preset' | 'blockType' | 'asset';
-  /** The graph, block type or model asset id. */
+  kind: 'preset' | 'asset';
+  /** The graph or model asset id. */
   id: string;
   /** The names of the other kits that list it. */
   kits: string[];
 }
 
-/** What swapping a kit's trim sheet changes besides the kit: its presets' sheet, its block types' and its pieces' materials. */
+/** What swapping a kit's trim sheet changes besides the kit: its presets' sheet and its pieces' materials. */
 export interface KitSheetSwap {
   /** Each preset of the kit that names the old sheet: the graph edit naming the new one. */
   presets: { graphId: string; ops: GraphOp[] }[];
-  /** Each block type of the kit wearing the old sheet: the type wearing the new one in its place. */
-  blockTypes: BlockType[];
   /** Each piece model of the kit with a material mapped to the old sheet: its whole mapping with the new one in its place. */
   assets: { assetId: string; materials: Record<string, string> }[];
   /** The parts above that other kits list too (they would move for those kits as well). */
@@ -150,12 +148,6 @@ export function repointPreset(graph: GraphDocument | undefined, from: string, to
   const head = graph?.graph.nodes.find((n) => n.type === 'preset');
   if (head === undefined || head.data?.['sheet'] !== from) return null;
   return [{ op: 'setNodeData', id: head.id, data: { ...head.data, sheet: to } }];
-}
-
-/** A block type wearing `to` in each material slot that held `from` (null: no slot held it). */
-export function repointBlockType(t: BlockType | undefined, from: string, to: string): BlockType | null {
-  if (t?.materials === undefined || !Object.values(t.materials).includes(from)) return null;
-  return { ...t, materials: Object.fromEntries(Object.entries(t.materials).map(([slot, m]) => [slot, m === from ? to : m])) };
 }
 
 /** A model's material mapping with `to` wherever it held `from` (null: it held it nowhere). */
@@ -170,18 +162,17 @@ export const kitPieceAssets = (kit: KitDef): string[] => [...new Set(Object.valu
 /**
  * The kit's parts re-pointed from trim material `from` to `to`: a preset
  * whose own head names `from` names `to` (a preset naming no sheet, or
- * another, is left: it follows its base or the object), a block type's
- * material slots holding `from` hold `to`, and so does a piece model's
- * material mapping (`assetMaterials`: the model's current mapping), since the
+ * another, is left: it follows its base or the object), and a piece model's
+ * material mapping holding `from` holds `to` (`assetMaterials`: the model's current mapping), since the
  * pieces are UV'd against the sheet's rows and must keep wearing the kit's
- * sheet. Only the kit's own presets, block types and pieces: parts it does
- * not list keep their sheet. A part that another of `kits` lists too is
- * reported in `shared`: presets, block types and asset mappings are the
+ * sheet. Only the kit's own presets and pieces: parts it does not list keep
+ * their sheet. A part that another of `kits` lists too is reported in
+ * `shared`: presets and asset mappings are the
  * project's, not the kit's, so re-pointing it changes it for that kit too
  * (the editor asks before doing that).
  */
-export function kitSheetSwap(kit: KitDef, from: string, to: string, graphs: readonly GraphDocument[], blockTypes: readonly BlockType[], assetMaterials: (assetId: string) => Readonly<Record<string, string>> | undefined = () => undefined, kits: readonly KitDef[] = []): KitSheetSwap {
-  if (from === to) return { presets: [], blockTypes: [], assets: [], shared: [] };
+export function kitSheetSwap(kit: KitDef, from: string, to: string, graphs: readonly GraphDocument[], assetMaterials: (assetId: string) => Readonly<Record<string, string>> | undefined = () => undefined, kits: readonly KitDef[] = []): KitSheetSwap {
+  if (from === to) return { presets: [], assets: [], shared: [] };
   const others = kits.filter((k) => k.kitId !== kit.kitId);
   const shared: SharedKitPart[] = [];
   const share = (kind: SharedKitPart['kind'], id: string, lists: (k: KitDef) => boolean): void => {
@@ -195,13 +186,6 @@ export function kitSheetSwap(kit: KitDef, from: string, to: string, graphs: read
     presets.push({ graphId: id, ops });
     share('preset', id, (k) => (k.presets ?? []).includes(id));
   }
-  const types: BlockType[] = [];
-  for (const id of kit.blockTypes ?? []) {
-    const t = repointBlockType(blockTypes.find((b) => b.blockId === id), from, to);
-    if (t === null) continue;
-    types.push(t);
-    share('blockType', id, (k) => (k.blockTypes ?? []).includes(id));
-  }
   const assets: KitSheetSwap['assets'] = [];
   for (const assetId of kitPieceAssets(kit)) {
     const materials = repointMapping(assetMaterials(assetId), from, to);
@@ -209,18 +193,16 @@ export function kitSheetSwap(kit: KitDef, from: string, to: string, graphs: read
     assets.push({ assetId, materials });
     share('asset', assetId, (k) => kitPieceAssets(k).includes(assetId));
   }
-  return { presets, blockTypes: types, assets, shared };
+  return { presets, assets, shared };
 }
 
 /** The swap without its shared parts (they keep their sheet for every kit that lists them). */
 export function withoutShared(swap: KitSheetSwap): KitSheetSwap {
   const of = (kind: SharedKitPart['kind']): Set<string> => new Set(swap.shared.filter((p) => p.kind === kind).map((p) => p.id));
   const presets = of('preset');
-  const types = of('blockType');
   const assets = of('asset');
   return {
     presets: swap.presets.filter((p) => !presets.has(p.graphId)),
-    blockTypes: swap.blockTypes.filter((t) => !types.has(t.blockId)),
     assets: swap.assets.filter((a) => !assets.has(a.assetId)),
     shared: [],
   };

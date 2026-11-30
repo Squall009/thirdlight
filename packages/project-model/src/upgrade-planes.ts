@@ -13,8 +13,9 @@
  * - its controllers take the `arcade` movement profile, the 2D controller's
  *   behaviour on the 3D controller;
  * - gameplay blocks keep their data (the 3D backend reads their 2D forms);
- *   where the 3D reading differs is noted (`blocks2DTo3D`), as is a block
- *   layer's plane cut, which the 3D backend does not read.
+ *   where the 3D reading differs is noted (`blocks2DTo3D`). A block layer
+ *   gets no note: block layers are retired, and the Problems list reports
+ *   them as it does a 3D project's (`retired-systems`).
  * A 3D project only loses the setting.
  *
  * Telling the game team what to check: each scene notes what was converted
@@ -26,9 +27,9 @@
  *
  * Pure: works on the raw documents before they are validated.
  */
-import { blocks2DTo3D } from './block-2d-3d';
 import type { PlaneLock } from './plane-lock';
 import { colliderDepthOf, DEFAULT_COLLIDER_DEPTH, hasTwoDShape, shape2DTo3D, type Shape3DChange } from './shape-2d-3d';
+import { blocks2DTo3D } from './block-2d-3d';
 import { MIGRATED_2D_KINDS, type Migrated2DKind, type Migrated2DMarks } from './migrated-2d';
 import { namedList } from './upgrade-linked-copies';
 import { createPrefabAssembler } from './prefab-assembly';
@@ -94,8 +95,6 @@ function sceneryKinds(components: Obj): Migrated2DKind[] {
     const elementCollides = rules(arch['elements']).some((e) => (e['collide'] ?? (e['detail'] !== true)) === true);
     if (elementCollides || rules(arch['outlines']).length > 0 || rules(arch['buildings']).length > 0 || scatterCollides(arch)) kinds.push('architecture:collides');
   }
-  const layer = components['blockLayer'];
-  if (isPlainObject(layer) && scatterCollides(layer)) kinds.push('blockLayer:scatter-collides');
   const collider = components['collider'];
   if (isPlainObject(collider) && isPlainObject(collider['shape']) && collider['shape']['type'] === 'model') kinds.push('collider:model-parts');
   return kinds;
@@ -118,8 +117,6 @@ function convertComponents(components: unknown, ownPlane = false): { components:
   const ctl = controllerArcade(ctlIn, kinds);
   const ctlPlaned = isPlainObject(ctlIn) ? onPlane(ctl ?? ctlIn) : null;
   if (ctlPlaned !== null && ctlPlaned !== ctlIn) next = { ...(next ?? components), controller: ctlPlaned };
-  const layer = components['blockLayer'];
-  if (isPlainObject(layer) && layer['planeZ'] !== undefined) kinds.push('blockLayer:plane-cut');
   for (const k of sceneryKinds(components)) kinds.push(k);
   for (const n of blocks2DTo3D(components)) {
     const kind = `${n.component}:${n.kind}`;

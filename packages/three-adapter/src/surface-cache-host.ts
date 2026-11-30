@@ -3,8 +3,7 @@
  * round the drawn eye, within the quality level's budget (`surface-cache.ts`
  * decides; this host feeds it the loaded scene).
  *
- * - Block layers offer their built chunk columns (what the world stream
- *   holds on a game page), terrains their loaded tiles, generated
+ * - Terrains offer their loaded tiles, generated
  *   architecture its objects, and static model objects their pieces once
  *   their distance-field file (bricks and surfels) is read.
  * - A tile is offered only once its charts are made; charts are made a few
@@ -21,7 +20,7 @@
  * Measurements read it from `scene.userData[SURFACE_CACHE_KEY]`.
  */
 import { frameSliceMs } from '@thirdlight/shared';
-import { DEFAULT_PROBE_SPACING, LIGHT_LAYERS_ALL, decodeDistanceBricks, type ArchitectureComponent, type BlockCell, type BlockGridReader, type DistanceBricks, type TerrainField, type TerrainTile } from '@thirdlight/project-model';
+import { DEFAULT_PROBE_SPACING, LIGHT_LAYERS_ALL, decodeDistanceBricks, type ArchitectureComponent, type DistanceBricks, type TerrainField, type TerrainTile } from '@thirdlight/project-model';
 
 import { SurfaceCache, type SurfaceCacheDiagnostics, type SurfaceTile } from './surface-cache';
 import { SurfaceChanges, SurfaceColourChanges, type CacheLight } from './surface-changes';
@@ -30,18 +29,16 @@ import type { RingPatch } from './surface-cache-terrain';
 import type { AtlasBlock } from './surface-cache-atlas';
 import { chartUnits, type ChartRect, type PatchTexels, type TileTexels } from './surface-texels';
 import { architecturePiecesOf } from './surface-cache-arch';
-import type { SurfaceBlockGrid } from './surface-cache-blocks';
-import { SurfaceScene, architectureTile, blockChunkTile, modelPieceTiles, type ArchTile, type BlockTile, type ModelTile } from './surface-cache-scene';
+import { SurfaceScene, architectureTile, modelPieceTiles, type ArchTile, type ModelTile } from './surface-cache-scene';
 import type { TerrainRingSource } from './surface-cache-terrain';
 import { invertAffine, type Affine } from './tracer-words';
-import type { TraceBlockLayer, TraceSceneSource, TraceTerrain } from './tracer-scene';
-import { traceBlockLayerOf } from './tracer-sources';
+import type { TraceSceneSource, TraceTerrain } from './tracer-scene';
 import { TerrainTraceRings } from './tracer-terrain-rings';
 import { SurfaceRooms, type LightingRooms } from './surface-rooms';
 import { LiveProbes, PROBE_BUDGET_SHARE, type LiveProbeDiagnostics } from './surface-probes';
 import { SurfaceSeeding } from './surface-seed';
 import { ProbeMarks, brickSide, type ProbeSolid, type Steps } from './probe-bricks';
-import { architectureMarks, blockTileMarks, probeSolid, terrainMarksSteps, type ProbeSolidModel } from './probe-geometry';
+import { architectureMarks, probeSolid, terrainMarksSteps, type ProbeSolidModel } from './probe-geometry';
 import type { TraceArchitecture } from './tracer-objects';
 
 /** `scene.userData[SURFACE_CACHE_KEY]`: the page's surface cache (a measurement reads its diagnostics). */
@@ -52,20 +49,6 @@ const LIST_MS = 250;
 export const PROBE_PLACE_MS = 1000;
 /** The terrain probes' window moves in steps of a brick of this level. */
 const PROBE_TERRAIN_SNAP_LEVEL = 1;
-
-/** A block layer as the host reads it from the block view. */
-export interface SurfaceHostLayer {
-  readonly id: string;
-  readonly origin: readonly number[];
-  readonly grid: SurfaceBlockGrid;
-  /** Changes with what stops light (its block types). */
-  readonly version: number;
-  /** Its built chunk columns ("cx,cz") and each one's version (bumped when it is meshed again). */
-  readonly chunks: readonly (readonly [string, number])[];
-  readonly opaque: (cell: BlockCell) => boolean;
-  /** Its entity's light layers (absent: every layer). */
-  readonly layers?: number;
-}
 
 /** A static model object: its entity, model row and world matrix (column-major 4 × 4, as three's). */
 export interface SurfaceHostModel {
@@ -79,7 +62,6 @@ export interface SurfaceHostModel {
 }
 
 export interface SurfaceCacheHostDeps {
-  readonly layers: () => readonly SurfaceHostLayer[];
   readonly terrains: () => readonly { readonly id: string; readonly field: TerrainField; readonly layers?: number }[];
   /** Generated architecture objects (a new component object is a new version). */
   readonly architecture: () => readonly { readonly id: string; readonly component: ArchitectureComponent; readonly origin: readonly number[]; readonly layers?: number }[];
@@ -90,7 +72,7 @@ export interface SurfaceCacheHostDeps {
   readonly rooms?: () => LightingRooms | null;
   /** Whether a static model object is still in the scene (absent: its slot is kept): a slot whose object left is used again. */
   readonly modelAlive?: (id: string) => boolean;
-  /** Whether surfaces are still being built (block chunks meshing; absent: never): what is listed meanwhile is not the whole scene. */
+  /** Whether surfaces are still being built (absent: never): what is listed meanwhile is not the whole scene. */
   readonly building?: () => boolean;
 }
 
@@ -256,7 +238,6 @@ export class SurfaceCacheHost {
   private readonly ready = new Map<string, SurfaceTile>();
   private readonly pending = new Map<string, Pending>();
   private terrains: TerrainRingSource[] = [];
-  private readonly memos = new Map<string, { version: number; memo: Map<number, boolean> }>();
   /** Model files by asset and version: read (decoded), being read, or none. */
   private readonly files = new Map<string, DistanceBricks | 'reading' | null>();
   private readonly componentVersions = { of: new WeakMap<object, number>(), last: 0 };
@@ -301,7 +282,6 @@ export class SurfaceCacheHost {
   readonly modelSlots = new SurfaceModelSlots();
   private roomsNow: SurfaceRooms | null = null;
   /** Traced layers and terrains, kept while their data is unchanged. */
-  private readonly layerTraces = new Map<string, { key: string; grid: SurfaceBlockGrid; trace: TraceBlockLayer; layers: number | undefined; withLayers: TraceBlockLayer }>();
   /** Each terrain's trace rings round the eye. */
   private readonly terrainRings = new Map<string, TerrainTraceRings>();
   /** A ring with its terrain's light layers (kept while both stay, so the packer sees the same item). */
@@ -383,12 +363,12 @@ export class SurfaceCacheHost {
     const chart = this.chartUnits.get(key);
     if (chart !== undefined) {
       const r = this.cache.residentOf(chart.tile);
-      const tile = this.ready.get(chart.tile) as BlockTile | ArchTile | undefined;
+      const tile = this.ready.get(chart.tile) as ArchTile | undefined;
       return r === null || tile === undefined ? null : { tile, level: r.level, packing: r.packing, charts: r.charts, blocks: r.blocks, rect: chart.rect };
     }
     const r = this.cache.residentOf(key);
     if (r !== null) {
-      const tile = this.ready.get(key) as BlockTile | ArchTile | ModelTile | undefined;
+      const tile = this.ready.get(key) as ArchTile | ModelTile | undefined;
       return tile === undefined ? null : { tile, level: r.level, packing: r.packing, charts: r.charts, blocks: r.blocks };
     }
     const hash = key.indexOf('#');
@@ -456,16 +436,6 @@ export class SurfaceCacheHost {
     return this.geometryVersion + this.ready.size * 0x100000;
   }
 
-  /** A layer's traced grid with its light layers, made again only when its cells changed (a scene's tiles arriving one by one would make it again each time). */
-  private layerTrace(l: SurfaceHostLayer): TraceBlockLayer {
-    const key = `${l.version}:${l.chunks.map(([, gen]) => gen).join(',')}`;
-    const had = this.layerTraces.get(l.id);
-    if (had !== undefined && had.key === key && had.grid === l.grid && had.layers === l.layers) return had.withLayers;
-    const trace = had !== undefined && had.key === key && had.grid === l.grid ? had.trace : traceBlockLayerOf(l.grid as BlockGridReader, l.origin, l.opaque);
-    this.layerTraces.set(l.id, { key, grid: l.grid, trace, layers: l.layers, withLayers: l.layers !== undefined ? { ...trace, layers: l.layers } : trace });
-    return this.layerTraces.get(l.id)!.withLayers;
-  }
-
   /** The terrains' trace rings follow the eye and their tiles; a ring made again is a new trace (not a geometry change: the ground is the same). */
   private followRings(eye: ArrayLike<number>): void {
     for (const id of [...this.terrainRings.keys()]) if (!this.fields.has(id)) {
@@ -495,12 +465,10 @@ export class SurfaceCacheHost {
   traceSource(): { source: TraceSceneSource; version: number } {
     const version = this.traceVersion;
     if (this.traced !== null && this.traced.version === version) return this.traced;
-    const blocks: TraceBlockLayer[] = [];
-    for (const l of this.deps.layers()) if ('forEach' in l.grid) blocks.push(this.layerTrace(l));
     const terrain: TraceTerrain[] = [];
     for (const id of this.fields.keys()) terrain.push(...this.terrainTraces(id));
     const { arch, bricks } = this.objectsTraced();
-    this.traced = { source: { blocks, terrain, arch, bricks }, version };
+    this.traced = { source: { terrain, arch, bricks }, version };
     return this.traced;
   }
 
@@ -534,13 +502,12 @@ export class SurfaceCacheHost {
   resolveScene(): { scene: SurfaceScene; version: number } {
     const traced = this.traceSource();
     if (this.resolved !== null && this.resolved.version === traced.version) return this.resolved;
-    const blocks = this.deps.layers().filter((l) => 'forEach' in l.grid).map((l, i) => ({ key: l.id, grid: l.grid, origin: l.origin, opaque: l.opaque, version: l.version, chunks: l.chunks.map(([k]) => k), trace: traced.source.blocks![i]! }));
     // One entry per traced ring, in the tracer's order (a hit names its ring; all of a terrain's rings light its cache rings).
     const terrain = [...this.fields.keys()].flatMap((id) => this.terrainTraces(id).map((trace) => ({ key: id, trace })));
     const tiles = [...this.ready.values()];
     const architecture = tiles.filter((t): t is ArchTile => (t as { kind?: string }).kind === 'arch').map((t) => ({ key: t.key, origin: [0, 0, 0], version: t.version, pieces: t.pieces }));
     const modelTiles = tiles.filter((t): t is ModelTile => (t as { kind?: string }).kind === 'model');
-    this.resolved = { scene: new SurfaceScene({ blocks, terrain, architecture, modelTiles, made: this.ready }), version: traced.version };
+    this.resolved = { scene: new SurfaceScene({ terrain, architecture, modelTiles, made: this.ready }), version: traced.version };
     return this.resolved;
   }
 
@@ -608,7 +575,7 @@ export class SurfaceCacheHost {
    */
   private addTileUnits(key: string): void {
     const r = this.cache.residentOf(key);
-    const tile = this.ready.get(key) as BlockTile | ArchTile | ModelTile | undefined;
+    const tile = this.ready.get(key) as ArchTile | ModelTile | undefined;
     if (r === null || tile === undefined) return;
     const layers = this.layersOf.get(key);
     if (tile.kind === 'model') {
@@ -712,22 +679,6 @@ export class SurfaceCacheHost {
     const seen = new Set<string>();
     const whole = this.deps.building?.() !== true;
     if (this.deps.modelAlive !== undefined) this.modelSlots.prune(this.deps.modelAlive);
-    for (const layer of this.deps.layers()) {
-      let m = this.memos.get(layer.id);
-      if (m === undefined || m.version !== layer.version) this.memos.set(layer.id, (m = { version: layer.version, memo: new Map() }));
-      const memo = m.memo;
-      for (const [ck, gen] of layer.chunks) {
-        const key = `${layer.id}/${ck}`;
-        const version = layer.version * 65536 + gen;
-        this.layersOf.set(key, layer.layers);
-        if (this.ready.get(key)?.version === version || this.pending.get(key)?.version === version) {
-          seen.add(key);
-          continue;
-        }
-        const tile = blockChunkTile({ key: layer.id, grid: layer.grid, origin: layer.origin, opaque: layer.opaque, version }, 0, ck, memo);
-        this.want(seen, key, version, tile.min, tile.max, () => (tile.charts(), tile));
-      }
-    }
     this.terrains = [];
     const terrainIds = new Set<string>();
     for (const { id, field, layers } of this.deps.terrains()) {
@@ -858,12 +809,10 @@ export class SurfaceCacheHost {
     // The surfaces as they are now (tiles keep their charts; a later change places the probes again).
     const ready = [...this.ready.values()];
     const fields = [...this.fields.values()];
-    const layers = this.deps.layers().map((l) => ({ grid: l.grid, origin: l.origin, opaque: l.opaque }));
     for (const t of ready) {
       yield;
       const kind = (t as { kind?: string }).kind;
-      if (kind === 'blocks') blockTileMarks(t as BlockTile, marks);
-      else if (kind === 'arch') {
+      if (kind === 'arch') {
         architectureMarks((t as ArchTile).pieces, marks);
         arch.push((t as ArchTile).pieces);
       } else if (kind === 'model') {
@@ -874,7 +823,7 @@ export class SurfaceCacheHost {
     }
     for (const field of fields) yield* terrainMarksSteps(field, centre, snap, marks);
     yield;
-    return { marks, solid: probeSolid({ layers, terrains: fields, arch, models }, brickSide(DEFAULT_PROBE_SPACING, 0)) };
+    return { marks, solid: probeSolid({ terrains: fields, arch, models }, brickSide(DEFAULT_PROBE_SPACING, 0)) };
   }
 
   /** A terrain's tiles whose data changed (an edit, live or scripted), came or went since the last listing, or the whole terrain once it came after the scene: their boxes changed. */

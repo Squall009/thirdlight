@@ -17,7 +17,6 @@ import type { EngineStatsHolder } from './engine-stats';
 import type { EntityAccess } from './entity-access';
 import type { EnvironmentDirector } from './environment-director';
 import type { FrameLoop } from './frame-loop';
-import type { RuntimeGrid } from './grid';
 import type { RuntimeInputStatus } from './input-status';
 import type { RuntimeMaterials } from './material-params';
 import type { ModeState } from './modes';
@@ -30,6 +29,7 @@ import type { RuntimeViews } from './views';
 import type { UiState } from './ui';
 import type { RuntimeVoxels } from './voxel-worlds';
 import { uiControlOf } from './ui-control';
+import type { RuntimeLevel } from './level-sim';
 import type {
   BehaviorLifecycle,
   BehaviorModes,
@@ -62,7 +62,7 @@ export interface ScriptContextParts {
   readonly cursor: unknown;
   readonly inputStatus: RuntimeInputStatus;
   readonly debugCommands: DebugCommands;
-  readonly grid: RuntimeGrid;
+  readonly level: RuntimeLevel;
   readonly materials: RuntimeMaterials;
   readonly entityAccess: EntityAccess;
   readonly shell: BehaviorShell;
@@ -175,11 +175,10 @@ function contextFields(p: ScriptContextParts, phase: SimulationPhase, modes: Beh
   // Debug commands (this phase's calls; the behavior host adds the handler).
   const debugCommands = p.debugCommands;
   fields['debug'] = { value: Object.freeze({ command: (name: string, options?: DebugCommandOptions) => debugCommands.declare(name, options, phase === 'intent') }), enumerable: true };
-  // The block layers, the terrains' and layers' scatter copies, the splines, and the ground of both.
-  fields['grid'] = { value: p.grid.api, enumerable: true };
-  fields['scatter'] = { value: p.grid.scatter.api, enumerable: true };
-  fields['splines'] = { value: p.grid.splines.api, enumerable: true };
-  fields['surface'] = { value: p.grid.surface.api, enumerable: true };
+  // The terrains' scatter copies, the splines, and the terrains' ground.
+  fields['scatter'] = { value: p.level.scatter.api, enumerable: true };
+  fields['splines'] = { value: p.level.splines.api, enumerable: true };
+  fields['surface'] = { value: p.level.surface.api, enumerable: true };
   // The scenes' voxel worlds.
   fields['voxels'] = { value: p.voxels.api, enumerable: true };
   // Graph-material parameters per object.

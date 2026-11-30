@@ -1,22 +1,20 @@
 /**
  * The adapter's level: world streaming on a game page, rule scatter and ground
- * cover, splines, generated architecture and its rooms, clipped decals, block
- * layers and terrains with their cut-aways, and see-through round the view's
+ * cover, splines, generated architecture and its rooms, clipped decals,
+ * terrains, and see-through round the view's
  * subjects — each made with what it needs from the rest of the adapter.
  *
  * Kept apart from the adapter so the level's views are wired in one place.
  */
 import type * as THREE from 'three';
 import { type ResourceManager } from '@thirdlight/runtime';
-import { architectureFloorTriangles, coverScatterRules, type ArchitectureComponent, type BlockType } from '@thirdlight/project-model';
+import { architectureFloorTriangles, coverScatterRules, type ArchitectureComponent } from '@thirdlight/project-model';
 
 import type { SceneAdapterOptions } from './adapter-types';
 import { createAdapterArchitecture, type AdapterArchitecture } from './architecture-adapter';
 import type { ArchitectureView } from './architecture-view';
 import type { AutoBatcher } from './batching';
 import { createBrowserMeshWorker } from './worker-port';
-import type { BlockLayerView } from './block-layers';
-import type { CutawayFollower } from './block-cutaway-follow';
 import { CLIPPED_DECALS_KEY, ClippedDecals } from './clipped-decals';
 import { attachVoxelWorldDecals, VoxelWorldDecals } from './voxel-world-decals';
 import { materialParamsOf } from './entity-refs';
@@ -78,17 +76,13 @@ export interface AdapterLevel {
   readonly clipped: ClippedDecals | null;
   /** The scene's voxel worlds' decal layers and their surfaces' way to the clipped decals (voxel-world-decals.ts). */
   readonly voxelDecals: VoxelWorldDecals;
-  readonly blockView: BlockLayerView;
   readonly terrains: TerrainView;
   readonly ownTiles: TerrainTileStore | null;
-  readonly cutaways: CutawayFollower;
   readonly seeThrough: SeeThroughView;
   /** What presses into the interaction field: every object with an interactor and the view's subjects (see-through's list, on or not). */
   readonly interactors: InteractorView;
   /** Draws made hidden have their programs built by the precompile ahead of their first draw (once a frame, after the views). */
   readonly warmer: ProgramWarmer;
-  /** The authored block types (the swaps a running game makes go over them). */
-  readonly blockTypes: BlockType[];
   /** An asset's material mapping (its import's, else the host's row of it). */
   assetMaterials(assetId: string): Mapping | undefined;
   diagnostics(d: SceneAdapterDiagnostics): void;
@@ -96,7 +90,6 @@ export interface AdapterLevel {
 
 export function createAdapterLevel(d: AdapterLevelDeps): AdapterLevel {
   const { opts, scene, graph, materialLibrary, staticShadows, batcher, lights } = d;
-  const blockPrefabs = (opts.snapshot as { prefabs?: readonly { prefabId: string; entities: readonly { parentLocalId?: string; components: Record<string, unknown> }[] }[] }).prefabs ?? [];
   const assetMaterials = (assetId: string): Mapping | undefined => (opts.models?.assets.find((a) => a.assetId === assetId) ?? opts.models?.rowOf?.(assetId))?.materials;
   const template = (assetId: string, piece: string | undefined, onReady: () => void) => d.realization()?.blockInstance?.(assetId, piece, onReady) ?? null;
   const read = opts.resolveBuffer ?? opts.models?.resolveBuffer ?? null;
@@ -106,11 +99,11 @@ export function createAdapterLevel(d: AdapterLevelDeps): AdapterLevel {
   };
   const place = (root: THREE.Object3D, shown: boolean): void => (shown ? graph.listStatic(root) : graph.unlistStatic(root));
   const changed = (): void => opts.onChange?.();
-  // World streaming (a game page): what streamed terrains, layers and scatter hold round the camera, within the budget.
+  // World streaming (a game page): what streamed terrains and scatter hold round the camera, within the budget.
   const stream = opts.streaming !== undefined ? new PageWorldStream({ budgetBytes: opts.streaming.budgetBytes, resources: d.resources, ...(opts.streaming.onProblem !== undefined ? { onProblem: opts.streaming.onProblem } : {}) }) : null;
   if (stream !== null) scene.userData[STREAMING_KEY] = stream;
   const warmer = new ProgramWarmer({ idle: () => d.precompile().idle(), want: () => d.precompile().want() });
-  // Rule scatter on block layers and terrains: stored copies and ground cover (scatter-host.ts).
+  // Rule scatter on terrains: stored copies and ground cover (scatter-host.ts).
   const scatter = createScatterHost({
     stream, template, dress, read, place,
     shapeChanged: () => staticShadows?.bump(),
@@ -146,25 +139,23 @@ export function createAdapterLevel(d: AdapterLevelDeps): AdapterLevel {
     store: opts.architectureStore ?? null, styles: opts.architectureStyles, drawn: opts.architecture !== false, changed,
     // Ground cover on its floors (read only while it has cover rules).
     ...(scatter.sink !== undefined ? { cover: (id: string, origin: readonly number[], raw: ArchitectureComponent, expanded: ArchitectureComponent | null) => scatter.cover.setArchitecture(id, raw.scatter, origin, expanded !== null && coverScatterRules(raw.scatter).length > 0 ? architectureFloorTriangles(expanded) : null) } : {}),
-    rooms: { scene, blocks: () => blockView, regroup: (o) => batcher?.touch(o), roomLights: (on) => lights.setRoomLights(on), culling: opts.portals !== false, canvas: d.canvas as { setAttribute?(k: string, v: string): void } | null },
+    rooms: { scene, regroup: (o) => batcher?.touch(o), roomLights: (on) => lights.setRoomLights(on), culling: opts.portals !== false, canvas: d.canvas as { setAttribute?(k: string, v: string): void } | null },
   });
   const architecture = archHost.view;
   // They hear what enters and leaves the scene and what moved from the render graph (none walks the scene); rooms first
   // (the room is part of a batch's key).
   graph.setMembership(bothMemberships(archHost.rooms, bothMemberships(batcher, d.viewCull)));
   // Clipped decals: cut from the surfaces the graph holds, on the generator's workers, kept with its chunks' store.
-  const clipped = opts.clippedDecals !== false ? new ClippedDecals({ node: (id) => graph.nodeFor(id) ?? null, dress: (mesh, id) => materialLibrary?.apply(mesh, { '*': id }, null) ?? null, workers: architecture, store: opts.architectureStore ?? null, changed, surfacesIn: () => d.startModelsIn() && !blockView.meshing() && !architecture.making() && !splines.making() }) : null;
+  const clipped = opts.clippedDecals !== false ? new ClippedDecals({ node: (id) => graph.nodeFor(id) ?? null, dress: (mesh, id) => materialLibrary?.apply(mesh, { '*': id }, null) ?? null, workers: architecture, store: opts.architectureStore ?? null, changed, surfacesIn: () => d.startModelsIn() && !architecture.making() && !splines.making() }) : null;
   graph.onSurfaces(clipped);
   // A measurement reads their diagnostics from the scene (as the projected decals').
   if (clipped !== null) scene.userData[CLIPPED_DECALS_KEY] = { diagnostics: () => clipped.diagnostics() };
   // Voxel worlds draw under the scene outside the graph: their chunks reach the clipped decals through this link.
   const voxelDecals = new VoxelWorldDecals(clipped);
   attachVoxelWorldDecals(scene, voxelDecals);
-  // Block layers and terrains (level-views.ts), streamed round the camera on a game page; cut-aways follow their subject.
-  const { blockView, terrains, ownTiles, cutaways } = createLevelViews({
-    blockInstance: template,
-    prefabs: blockPrefabs, assetMaterials, materials: materialLibrary, lightmaps: d.lightmaps,
-    scene, runtime: opts.runtime, position: (id, out) => graph.world.position(id, out), precompileIdle: () => d.precompile().idle(), requestPrecompile: () => d.precompile().want(),
+  // Terrains (level-views.ts), streamed round the camera on a game page.
+  const { terrains, ownTiles } = createLevelViews({
+    materials: materialLibrary,
     staticShadows, listStatic: (o) => graph.listStatic(o), unlistStatic: (o) => graph.unlistStatic(o), lodBias: () => graph.lodTuning.bias,
     scatter: scatter.sink, stream, meshWorkerUrl: opts.meshWorkerUrl, tiles: opts.terrainTiles, read, onChange: changed,
     // The key light shines along its direction: toward it is the other way.
@@ -175,15 +166,12 @@ export function createAdapterLevel(d: AdapterLevelDeps): AdapterLevel {
   type ViewLike = { target?: string; seeThrough?: SeeThroughScripted; occlusion?: string; seeThroughLoaded?: true };
   const viewOf = (): ViewLike | null | undefined => (opts.runtime as { cameraView?: () => ViewLike | null }).cameraView?.();
   const st = opts.seeThrough;
-  const seeThrough = new SeeThroughView({ ...seeThroughEntitiesOf(graph), components: (id) => d.components(id), cameraTarget: () => viewOf()?.target ?? null, scripted: () => viewOf()?.seeThrough ?? null, cameraOcclusion: () => viewOf()?.occlusion ?? null, cameraLoaded: () => viewOf()?.seeThroughLoaded === true, ...(st?.pinned !== undefined ? { pinned: st.pinned } : {}), ...(st?.pinnedCut !== undefined ? { pinnedCut: st.pinnedCut } : {}), ...(st?.rooms !== undefined ? { rooms: () => st.rooms ?? null } : {}), ...(st?.prebuild === true ? { prebuild: true } : {}), requestPrecompile: () => d.precompile().want(), onChange: changed, regroup: (o) => batcher?.touch(o), occluderLayers: () => blockView.drawnLayers().filter((l) => l.seeThrough), ...(st?.onProblem !== undefined ? { onProblem: st.onProblem } : {}) }, st?.settings);
+  const seeThrough = new SeeThroughView({ ...seeThroughEntitiesOf(graph), components: (id) => d.components(id), cameraTarget: () => viewOf()?.target ?? null, scripted: () => viewOf()?.seeThrough ?? null, cameraOcclusion: () => viewOf()?.occlusion ?? null, cameraLoaded: () => viewOf()?.seeThroughLoaded === true, ...(st?.pinned !== undefined ? { pinned: st.pinned } : {}), ...(st?.pinnedCut !== undefined ? { pinnedCut: st.pinnedCut } : {}), ...(st?.rooms !== undefined ? { rooms: () => st.rooms ?? null } : {}), ...(st?.prebuild === true ? { prebuild: true } : {}), requestPrecompile: () => d.precompile().want(), onChange: changed, regroup: (o) => batcher?.touch(o), ...(st?.onProblem !== undefined ? { onProblem: st.onProblem } : {}) }, st?.settings);
   // Every object with an interactor presses into the interaction field, and so do the same subjects, see-through on or off.
   const interactors = new InteractorView({ ...seeThroughEntitiesOf(graph), components: (id) => d.components(id), cameraTarget: () => viewOf()?.target ?? null, named: () => seeThrough.subjects(), interactors: () => d.interactors(), onChange: changed }, materialLibrary?.interaction ?? null);
-  const blockTypes = ((opts.snapshot as { blockTypes?: readonly BlockType[] }).blockTypes ?? []) as BlockType[];
-  blockView.setTypes(blockTypes);
   return {
-    stream, scatter, splines, archHost, architecture, clipped, voxelDecals, blockView, terrains, ownTiles, cutaways, seeThrough, interactors, warmer, blockTypes, assetMaterials,
+    stream, scatter, splines, archHost, architecture, clipped, voxelDecals, terrains, ownTiles, seeThrough, interactors, warmer, assetMaterials,
     diagnostics(out) {
-      if (blockView.layerIds().length > 0) out.blocks = blockView.diagnostics();
       if (terrains.ids().length > 0) out.terrain = terrains.diagnostics();
       if (stream !== null) out.streaming = stream.diagnostics();
       if (splines.ids().length > 0) out.splines = splines.diagnostics();

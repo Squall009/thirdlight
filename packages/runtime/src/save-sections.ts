@@ -1,7 +1,7 @@
 /**
  * The engine state a project save's sections capture and restore (the
- * `SaveSectionsPort` the runtime's saves use): block-layer cells, material
- * values, `ctx.save` storage, spawned copies, dialogue, the environment
+ * `SaveSectionsPort` the runtime's saves use): material values, `ctx.save`
+ * storage, spawned copies, dialogue, the environment
  * blend and the objects' components, plus where the play stands (`world`).
  *
  * The runtime hands over the parts that own each section; this module only
@@ -14,7 +14,6 @@ import type { GameplayBlocks } from './blocks';
 import type { DialogueRunner } from './dialogue';
 import type { EntityAccess, EntityFieldsSave } from './entity-access';
 import type { EnvironmentDirector, EnvironmentSaveState } from './environment-director';
-import type { RuntimeGrid } from './grid';
 import type { MaterialSaveEntry, RuntimeMaterials } from './material-params';
 import type { PrimitivesSaveState } from './primitives';
 import type { SaveSectionsPort, WorldSave } from './project-saves';
@@ -45,9 +44,11 @@ export function saveValueText(value: unknown): string | null {
   return text === undefined || text.length > SAVE_MAX_VALUE_CHARS ? null : text;
 }
 
+/** What the `grid` section saves now that block layers are retired: the diff a game without any wrote. */
+const RETIRED_GRID_DIFF = Object.freeze({ version: 1 as const, layers: Object.freeze([]) });
+
 /** The runtime's parts that own the sections. */
 export interface SaveSectionOwners {
-  readonly grid: RuntimeGrid;
   readonly materials: RuntimeMaterials;
   readonly saveStore: Map<string, unknown>;
   readonly dialogue: DialogueRunner;
@@ -60,8 +61,6 @@ export interface SaveSectionOwners {
   spawnedCopies(): SavedSpawnCopy[];
   spawnedCopiesProblem(value: unknown): string | null;
   restoreSpawnedCopies(copies: readonly SavedSpawnCopy[]): void;
-  /** The live blocks' objects follow the restored cells now (before the other sections name them). */
-  syncLive(): void;
   captureWorld(): WorldSave;
   worldProblem(world: WorldSave): string | null;
   applyWorld(world: WorldSave): void;
@@ -72,7 +71,8 @@ export function saveSectionsPort(o: SaveSectionOwners): SaveSectionsPort {
     capture(section) {
       switch (section) {
         case 'grid':
-          return o.grid.api.diff();
+          // Block layers are retired: a game whose schema still lists the section saves it as a diff of no cells.
+          return RETIRED_GRID_DIFF;
         case 'materials':
           return o.materials.saveState();
         case 'storage':
@@ -118,9 +118,7 @@ export function saveSectionsPort(o: SaveSectionOwners): SaveSectionsPort {
         case 'components': {
           if (typeof value === 'object' && value !== null && !Array.isArray(value) && 'fields' in value) {
             const { fields, ...others } = value as Record<string, unknown>;
-            // A live block's object a restored cell spawns is not in the game yet: its fields are restored once it is.
-            const known = typeof fields === 'object' && fields !== null && !Array.isArray(fields) ? Object.fromEntries(Object.entries(fields).filter(([id]) => o.grid.isLive(id) || !o.grid.mayBeLive(id))) : fields;
-            const problem = o.entityAccess.checkState(known);
+            const problem = o.entityAccess.checkState(fields);
             if (problem !== null) return problem;
             value = others;
           }
@@ -140,11 +138,9 @@ export function saveSectionsPort(o: SaveSectionOwners): SaveSectionsPort {
     applyWorld: (world: WorldSave): void => o.applyWorld(world),
     apply(section, value) {
       switch (section) {
-        case 'grid': {
-          const problem = o.grid.restoreDiff(value);
-          if (problem === null) o.syncLive();
-          return problem;
-        }
+        case 'grid':
+          // A save's grid section is kept, not read: no block layer loads to take its cells.
+          return null;
         case 'world':
           if (value !== undefined) o.applyWorld(value as WorldSave);
           return null;

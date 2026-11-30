@@ -18,9 +18,6 @@
  *   copies wear their models' own.
  * - An export that ships meshes names its blob (`baked`): its chunks are
  *   drawn as they are, nothing is generated.
- * - An object drawn on a block layer (`layer`) is made with the layer's
- *   wall paint read onto its faces; when the layer is set again only the
- *   chunks whose paint changed are made again (their keys hash it).
  * - Vertex paint (`vertexPaint.paths`) is sampled onto a chunk's vertices
  *   as it is drawn (vertex-paint-paths-view.ts): the chunks and their keys
  *   stay the generator's, and a stroke draws the chunks again from what was
@@ -33,12 +30,11 @@
  */
 import * as THREE from 'three';
 import { markOccludee } from './occludees';
-import { ARCHITECTURE_CHUNK_DEFAULT, INSTANCE_FLOATS, ARCHITECTURE_LOD_DISTANCE_DEFAULT, ARCHITECTURE_MATERIAL_SLOT, architectureChunkInput, architectureChunkKeys, architectureStylesOf, decodeArchitectureChunks, expandArchitecture, encodeArchitectureChunks, joinArchitectureChunkParts, type ArchitectureChunk, type ArchitectureChunkPart, type ArchitectureComponent, type ArchitectureGraphLike, type ArchitecturePaint, type ArchitecturePreview, type ArchitectureRoomPlan, type ArchitectureSheets, type ArchitectureStyles, type CutawayZone } from '@thirdlight/project-model';
+import { ARCHITECTURE_CHUNK_DEFAULT, INSTANCE_FLOATS, ARCHITECTURE_LOD_DISTANCE_DEFAULT, ARCHITECTURE_MATERIAL_SLOT, architectureChunkInput, architectureChunkKeys, architectureStylesOf, decodeArchitectureChunks, expandArchitecture, encodeArchitectureChunks, joinArchitectureChunkParts, type ArchitectureChunk, type ArchitectureChunkPart, type ArchitectureComponent, type ArchitectureGraphLike, type ArchitecturePreview, type ArchitectureRoomPlan, type ArchitectureSheets, type ArchitectureStyles } from '@thirdlight/project-model';
 
 import { TRIM_DATA_ATTRIBUTE } from './material-graph';
 import { answerArchitectureJob, type ArchitectureJobReply, type ArchitectureJobRequest } from './architecture-worker';
 import type { MeshWorkerPort } from './worker-port';
-import { splitByCutaway } from './block-cutaway-view';
 import { buildInstanceSet, INSTANCE_CHUNK_METERS, type BuiltInstanceSet } from './instancing';
 import type { LodTuning } from './lod-switch';
 import { ROOM_AT_KEY, ROOM_TAG_KEY } from './room-culling';
@@ -93,10 +89,6 @@ export interface ArchitectureViewDeps {
   materials(root: THREE.Object3D, entityId: string, extra: Readonly<Record<string, string>>): (() => void) | null;
   /** The style and preset graphs outlines are made by (absent: the engine's starters only). */
   styles?: readonly ArchitectureGraphLike[] | null;
-  /** The wall paint of the block layer an object's rooms are drawn on, for an object at `origin` (absent or null: none). */
-  paint?: ((layerId: string, origin: readonly number[]) => ArchitecturePaint | null) | undefined;
-  /** The furnishing set of the block layer an object's rooms are drawn on (absent or null: none). */
-  layerFurnishing?: ((layerId: string) => string | null) | undefined;
   /** A kit model's template for instance sets (null: still loading; `onReady` once it is in). */
   template(assetId: string, piece: string | undefined, onReady: () => void): ModelInstance | null;
   /** Put a model's own materials on an instance set (the undo; null: none). */
@@ -119,16 +111,6 @@ export interface ArchitectureViewDeps {
   tuning?: LodTuning;
   /** False: nothing is drawn (a diagnostic comparison). */
   drawn?: boolean;
-  /**
-   * The cut-away zones of the block layer an object is drawn on (by
-   * reference: a new list is new zones; null: none), and where its cut meshes
-   * go to fade and hide with them (block-cutaway-view.ts).
-   */
-  cutaway?: {
-    of(layerId: string): { readonly zones: readonly CutawayZone[]; readonly cellSize: readonly number[]; readonly origin: readonly number[] } | null;
-    register(layerId: string, key: string, meshes: readonly { mesh: THREE.Mesh; zones: readonly number[] }[]): void;
-    drop(layerId: string, key: string): void;
-  };
   /** An object's expanded component, the one its floors are read from for ground cover (null: it is gone). */
   cover?: ((id: string, origin: readonly number[], raw: ArchitectureComponent, expanded: ArchitectureComponent | null) => void) | undefined;
   /** An object's rooms as expanded (null: it is gone or has none): the page's rooms and portals. */
@@ -175,8 +157,6 @@ interface BuiltChunk {
   flags: DrawFlags;
   /** The generated meshes (under `group`, beside the kit copies): what the object's materials go on. */
   readonly generated: THREE.Group;
-  /** Its meshes of cut-away zones, registered with its layer under this key (null: none). */
-  readonly cut: { readonly layer: string; readonly key: string } | null;
   readonly geometries: THREE.BufferGeometry[];
   readonly sets: BuiltInstanceSet[];
   readonly undo: (() => void)[];
@@ -223,8 +203,6 @@ interface Rec {
   everReady: boolean;
   /** The first frame's time after `since` (null: none yet). */
   firstFrame: number | null;
-  /** The cut-away zones its chunks were split by (the layer's list; null: none). */
-  zones: readonly CutawayZone[] | null;
   /** Its vertex paint: the grids, their signature, and what is sampled from (null: none; 'pending': being read). */
   paintGrids: readonly PathPaintGrid[] | undefined;
   paintSig: string;
@@ -355,15 +333,6 @@ export class ArchitectureView {
     return objects;
   }
 
-  /**
-   * A block layer was set again (its cells or paint changed): objects drawn
-   * on it are expanded again with its wall paint; only the chunks whose
-   * paint changed are made again (their keys hash it).
-   */
-  layerChanged(layerId: string): number {
-    return this.remake((rec) => rec.raw.layer === layerId, true);
-  }
-
   /** Expand again the objects with outlines or buildings that `which` picks, and ask for the chunks that changed. */
   private remake(which: (rec: Rec) => boolean, any = false): number {
     let n = 0;
@@ -382,9 +351,7 @@ export class ArchitectureView {
 
   /** The component the generator makes from the one given (outlines made by their presets' styles). */
   private expand(id: string, rec: Rec): void {
-    const paint = rec.raw.layer !== undefined ? (this.deps.paint?.(rec.raw.layer, rec.origin) ?? null) : null;
-    const layerFurnishing = rec.raw.layer !== undefined ? (this.deps.layerFurnishing?.(rec.raw.layer) ?? null) : null;
-    const x = expandArchitecture(rec.raw, rec.origin, this.styles, { swaps: this.swaps, preview: this.previewing, paint, layerFurnishing });
+    const x = expandArchitecture(rec.raw, rec.origin, this.styles, { swaps: this.swaps, preview: this.previewing });
     // Shipped meshes are of the stored presets: a swapped one (an inside, an outside, a building's or its planned rooms') or a previewed one is generated here.
     const restyled = rec.raw.baked !== undefined && (x.swapped === true || (this.previewing !== null && x.presets.has(this.previewing.preset)));
     if (restyled) {
@@ -403,7 +370,7 @@ export class ArchitectureView {
     const o: [number, number, number] = [origin[0] ?? 0, origin[1] ?? 0, origin[2] ?? 0];
     let rec = this.recs.get(id);
     if (rec === undefined) {
-      rec = { raw: component, component, materials: {}, presets: new Set(), origin: o, hidden: false, chunks: new Map(), stale: [], leaving: false, baked: null, bakedDigest: null, reading: null, since: performance.now(), waiting: true, everReady: false, firstFrame: null, zones: null, paintGrids: undefined, paintSig: '', paint: null };
+      rec = { raw: component, component, materials: {}, presets: new Set(), origin: o, hidden: false, chunks: new Map(), stale: [], leaving: false, baked: null, bakedDigest: null, reading: null, since: performance.now(), waiting: true, everReady: false, firstFrame: null, paintGrids: undefined, paintSig: '', paint: null };
       this.recs.set(id, rec);
     }
     rec.leaving = false;
@@ -443,8 +410,7 @@ export class ArchitectureView {
     if (this.deps.drawn !== false && !this.disposed) {
       for (const o of objects) {
         if (o.component.baked !== undefined) continue;
-        const layerFurnishing = o.component.layer !== undefined ? (this.deps.layerFurnishing?.(o.component.layer) ?? null) : null;
-        const x = expandArchitecture(o.component, o.origin, this.styles, { swaps: this.swaps, layerFurnishing });
+        const x = expandArchitecture(o.component, o.origin, this.styles, { swaps: this.swaps });
         const sheets = this.deps.sheetsOf?.(o.materials, x.component, x.materials) ?? this.deps.sheets('', x.component, x.materials);
         const id = prepId(o.id);
         const prep: Prep = { component: x.component, chunks: new Map(), pending: new Set(), done: () => undefined };
@@ -591,19 +557,6 @@ export class ArchitectureView {
     }
     const now = performance.now();
     for (const rec of this.recs.values()) rec.firstFrame ??= now;
-    // Its layer's cut-away zones changed (a room or region edited, cut-aways set): its chunks are split again.
-    for (const [id, rec] of this.recs) {
-      const zones = rec.raw.layer !== undefined ? (this.deps.cutaway?.of(rec.raw.layer)?.zones ?? null) : null;
-      if (zones === rec.zones) continue;
-      rec.zones = zones;
-      for (const [ck, ch] of rec.chunks) {
-        if (ch.built === null || ch.builtKey === null) continue;
-        ch.builtKey = null;
-        const hit = this.cache.get(ch.key) ?? (rec.baked !== null ? { chunk: rec.baked.get(ck)! } : undefined);
-        if (hit?.chunk !== undefined) this.ready.push({ id, ck, key: ch.key, chunk: hit.chunk });
-        else this.want(id, ck, ch, this.deps.sheets(id, rec.component, rec.materials));
-      }
-    }
     if (eye[0] !== this.eye[0] || eye[1] !== this.eye[1] || eye[2] !== this.eye[2]) {
       this.eye = [eye[0] ?? 0, eye[1] ?? 0, eye[2] ?? 0];
       this.queueSorted = false;
@@ -1130,11 +1083,6 @@ export class ArchitectureView {
     const geometries: THREE.BufferGeometry[] = [];
     let triangles = 0;
     let draws = 0;
-    // Drawn on a layer with cut-away zones: each level's triangles in a zone are meshes of their own (fading and hiding with it).
-    const layerCut = rec.raw.layer !== undefined ? (this.deps.cutaway?.of(rec.raw.layer) ?? null) : null;
-    rec.zones = layerCut?.zones ?? null;
-    const cutOffset = layerCut === null ? null : rec.origin.map((v, i) => v - (layerCut.origin[i] ?? 0));
-    const cutMeshes: { mesh: THREE.Mesh; zones: readonly number[] }[] = [];
     for (const m of chunk.meshes) {
       const material = this.surface(m.material);
       const l = m.mesh;
@@ -1174,19 +1122,7 @@ export class ArchitectureView {
         mesh.userData[DECAL_SURFACE_KEY] = true;
         return mesh;
       };
-      /** A level: one mesh, or (in a layer's cut-away zones) the triangles in none and a mesh per set of zones. */
-      const levelOf = (indices: Uint32Array, level: number): THREE.Object3D => {
-        const split = layerCut === null ? null : splitByCutaway(l.positions, indices, layerCut.zones, layerCut.cellSize, cutOffset!);
-        if (split === null) return meshOf(indices, level);
-        const g = new THREE.Group();
-        if (split.base.length > 0) g.add(meshOf(split.base, level));
-        for (const c of split.cut) {
-          const cm = meshOf(c.indices, level);
-          g.add(cm);
-          cutMeshes.push({ mesh: cm, zones: c.zones });
-        }
-        return g;
-      };
+      const levelOf = meshOf;
       triangles += l.indices.length / 3;
       draws += 1;
       if (l.farIndices.length === l.indices.length) {
@@ -1229,9 +1165,7 @@ export class ArchitectureView {
     undo.unshift(this.deps.materials(generated, id, rec.materials) ?? ((): void => undefined));
     group.updateMatrixWorld(true);
     if (ch.built !== null) this.dropBuilt(ch.built);
-    const cut = cutMeshes.length > 0 ? { layer: rec.raw.layer!, key: `architecture:${id}:${ck}` } : null;
-    if (cut !== null) this.deps.cutaway?.register(cut.layer, cut.key, cutMeshes);
-    ch.built = { group, flags, generated, geometries, sets, undo, triangles, draws, cut };
+    ch.built = { group, flags, generated, geometries, sets, undo, triangles, draws };
     ch.builtKey = key;
     ch.builtChunk = chunk;
     ch.builtPaint = rec.paintSig;
@@ -1305,7 +1239,6 @@ export class ArchitectureView {
   }
 
   private dropBuilt(b: BuiltChunk): void {
-    if (b.cut !== null) this.deps.cutaway?.drop(b.cut.layer, b.cut.key);
     this.deps.place(b.group, false);
     for (const u of b.undo) u();
     for (const s of b.sets) s.dispose();

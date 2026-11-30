@@ -15,7 +15,7 @@ import type { JSX } from 'react';
 import type { ArchitectureComponent, ArchitectureOutline } from '@thirdlight/project-model';
 
 import { allOutlines, isBuilding, presetUses, withOutlineSet } from '../../session/room-draw';
-import { Pick } from '../blocks/RoomFields';
+import { Pick } from './PresetPick';
 import { presetChoices } from './preset-choices';
 import { PresetSliders, type PresetSlidersHost } from './PresetSliders';
 import { PresetSwap } from './PresetSwap';

@@ -24,7 +24,7 @@
  *
  * Pure data (no three.js, no device).
  */
-import { CHUNK_SIZE, LIGHT_LAYERS_ALL } from '@thirdlight/project-model';
+import { LIGHT_LAYERS_ALL } from '@thirdlight/project-model';
 
 import { packArchitecture, packModelInstances, type BrickAtlas, type TraceArchitecture, type TraceModelInstance } from './tracer-objects';
 import { Words, putAffine, type Affine } from './tracer-words';
@@ -80,8 +80,12 @@ export const TRACE_STEPS = {
  */
 export const TRACE_RESUMES = 3;
 
-/** Cells per block-chunk side: the block layer's own chunk size (columns of 16 × 16, cut into 16 cells of height here). */
-export const TRACE_CHUNK = CHUNK_SIZE;
+/**
+ * Cells per chunk side of the packed cell grids (columns of 16 × 16, cut
+ * into 16 cells of height): the packed format and its shaders are sized by
+ * it, so it stays a power of two.
+ */
+export const TRACE_CHUNK = 16;
 const CHUNK_CELLS = TRACE_CHUNK * TRACE_CHUNK * TRACE_CHUNK;
 /** Occupancy words per occupied chunk's cells. */
 export const CHUNK_WORDS = CHUNK_CELLS / 32;

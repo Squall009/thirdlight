@@ -1,6 +1,6 @@
 /**
  * The Scene view's instance brush: paint copies of the selected instance
- * set onto whatever collides (block layers, objects with a collider), or
+ * set onto whatever collides (objects with a collider), or
  * erase them.
  *
  * A press starts a stroke and every move adds a dab (a quarter radius
@@ -8,8 +8,8 @@
  * one `paintInstances` command (one undo). The places come from the stroke
  * and its seed (project-model's `StrokeCandidates`, the backend computes the
  * same list); for paint the brush looks straight down under each place for
- * the highest surface within reach of its dab — block layers by their
- * colliders' shape, other objects by their drawn shape — and sends what it
+ * the highest surface within reach of its dab — objects by their drawn
+ * shape — and sends what it
  * found, so the backend can place copies on surfaces it cannot see. A
  * stroke that would carry more places than one command holds ends there and
  * the drag goes on as the next stroke.
@@ -21,8 +21,8 @@
  * the keys and in-view drags are the shared ones (`brush-control.ts`).
  */
 
-import type { BlockChunk, BlockLayerComponent, BlockType, BrushBlockLayer, BrushVec3, InstanceBrush, InstanceStroke, StrokeSurfaceSample } from '@thirdlight/project-model';
-import { BlockGrid, INSTANCE_BRUSH_LIMITS, StrokeCandidates, candidateDrop, dropOntoBlockLayers } from '@thirdlight/runtime';
+import type { BrushVec3, InstanceBrush, InstanceStroke, StrokeSurfaceSample } from '@thirdlight/project-model';
+import { INSTANCE_BRUSH_LIMITS, StrokeCandidates, candidateDrop } from '@thirdlight/runtime';
 import { BATCHED_LAYER } from '@thirdlight/three-adapter';
 import * as THREE from 'three';
 import { brushRadius, type BrushStore } from '../session/brush';
@@ -45,12 +45,8 @@ export interface InstanceBrushDeps {
   camera: THREE.Camera;
   canvas: HTMLCanvasElement;
   requestRender: () => void;
-  /** The drawn objects that collide (not block layers), visible, not the set itself. */
+  /** The drawn objects that collide, visible, not the set itself. */
   colliders: (exceptId: string) => THREE.Object3D[];
-  /** The block layers' drawn chunks (where the pointer meets them). */
-  blockRoot: () => THREE.Object3D | null;
-  /** The block layers as surfaces (their colliders' shape). */
-  blockLayers: () => BrushBlockLayer[];
   /** Why a stroke cannot be painted (shown to the user). */
   refused: (message: string) => void;
 }
@@ -282,12 +278,10 @@ export class InstanceBrushTool {
     });
   }
 
-  /** Where the pointer meets something that collides (block layers and colliders), or null. */
+  /** Where the pointer meets something that collides (colliders), or null. */
   private surfacePoint(clientX: number, clientY: number): THREE.Vector3 | null {
     aimAtPointer(this.ray, this.deps.camera, clientX, clientY, this.deps.canvas.getBoundingClientRect());
     const targets = this.deps.colliders(this.target?.entityId ?? '');
-    const blocks = this.deps.blockRoot();
-    if (blocks !== null) targets.push(blocks);
     for (const h of this.ray.intersectObjects(targets, true)) {
       if ((h.object as THREE.Mesh).isMesh === true && h.object.visible) return h.point.clone();
     }
@@ -296,7 +290,6 @@ export class InstanceBrushTool {
 
   /** For each place, the highest surface straight down within reach of its dab: [y, nx, nz] or null. */
   private surfaceUnder(list: ReturnType<StrokeCandidates['list']>, dabs: BrushVec3[], radius: number, setId: string): StrokeSurfaceSample[] {
-    const blocks = dropOntoBlockLayers(this.deps.blockLayers());
     // Only the colliders whose bounds reach the stroke are tested.
     let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
     for (const d of dabs) {
@@ -316,7 +309,7 @@ export class InstanceBrushTool {
     const normalMatrix = new THREE.Matrix3();
     return list.map((c) => {
       const span = candidateDrop(c, dabs, radius);
-      let best: StrokeSurfaceSample = blocks(c.x, span.top, span.bottom, c.z);
+      let best: StrokeSurfaceSample = null;
       if (near.length > 0) {
         this.ray.set(from.set(c.x, span.top, c.z), down);
         this.ray.far = span.top - span.bottom;
@@ -334,31 +327,5 @@ export class InstanceBrushTool {
       }
       return best === null ? null : ([round3(best[0]), round3(best[1]), round3(best[2])] as [number, number, number]);
     });
-  }
-}
-
-/** Block layers as the brush's surfaces (grids built once per revision of the layers and set of hidden ones). */
-export class BrushBlockSurfaces {
-  private built: { revision: number; hidden: string; layers: BrushBlockLayer[] } | null = null;
-  private source: { types: readonly BlockType[]; layers: ReadonlyMap<string, { component: BlockLayerComponent; chunks: ReadonlyMap<string, BlockChunk>; origin: readonly number[]; hidden?: boolean }>; revision: number } | null = null;
-
-  update(types: readonly BlockType[], layers: ReadonlyMap<string, { component: BlockLayerComponent; chunks: ReadonlyMap<string, BlockChunk>; origin: readonly number[]; hidden?: boolean }>, revision: number): void {
-    this.source = { types, layers, revision };
-  }
-
-  layers(): BrushBlockLayer[] {
-    const src = this.source;
-    if (src === null) return [];
-    // Hiding a layer (an inactive object, a closed scene) changes no cells, so the revision stays.
-    const hidden = [...src.layers].filter(([, l]) => l.hidden === true).map(([id]) => id).join(',');
-    if (this.built?.revision === src.revision && this.built.hidden === hidden) return this.built.layers;
-    const types = new Map(src.types.map((t) => [t.blockId, t]));
-    const layers: BrushBlockLayer[] = [];
-    for (const [id, l] of src.layers) {
-      if (l.hidden === true || l.component.metadataOnly === true) continue;
-      layers.push({ grid: BlockGrid.from(l.component, { entityId: id, chunks: [...l.chunks.values()] }), types, origin: l.origin });
-    }
-    this.built = { revision: src.revision, hidden, layers };
-    return layers;
   }
 }

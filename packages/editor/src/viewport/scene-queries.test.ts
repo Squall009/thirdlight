@@ -81,7 +81,6 @@ describe('the Scene view\'s click pick', () => {
       helpers: { capsuleAt: () => null },
       focus: () => new THREE.Vector3(),
       snapping: () => false,
-      cellTopSnap: () => null,
     } as unknown as SceneQueriesHost;
     return { queries: new SceneQueries(host), meshes };
   }

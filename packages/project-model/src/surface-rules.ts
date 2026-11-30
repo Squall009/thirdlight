@@ -28,8 +28,8 @@
  */
 import { fadeRangeAt, isPlainObject, latticeHash4, type FadeRange } from '@thirdlight/shared';
 import type { ModelErrorV2 } from './errors';
-import type { CellMetaValue } from './block-layers';
 import { MATERIAL_LAYER_MAX } from './material-layers';
+import type { CellMetaValue } from './block-chunk-binary';
 
 /** A condition's range (the shared definition: 1 within [min, max], fading to 0 over `fade` beyond each end). */
 export type RuleRange = FadeRange;

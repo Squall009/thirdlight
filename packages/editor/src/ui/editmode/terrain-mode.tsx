@@ -108,7 +108,6 @@ export const terrainMode: ObjectEditModeKind = {
       origin: [pos[0] ?? 0, pos[1] ?? 0, pos[2] ?? 0],
       locked: flags?.locked === true,
       hidden: flags?.active === false,
-      blockLayers: host.blockLayers,
       run: host.terrain.terrainRun,
       stage: host.terrain.stageFile,
       mapping: entity.components['materials'] as Readonly<Record<string, string>> | undefined,

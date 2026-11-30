@@ -8,18 +8,16 @@
  */
 import type * as THREE from 'three';
 import type { ResourceManager } from '@thirdlight/runtime';
-import type { BlockType } from '@thirdlight/project-model';
 
 import type { SceneAdapterOptions } from './adapter-types';
 import { createDecalPages, type AdapterDecalPages } from './decal-pages';
 import { createDecalProjectors, type DecalProjectors } from './decal-projectors';
 import type { LightmapSet } from './lightmaps';
 import { createMaterialLibrary, type MaterialLibrary } from './material-library';
-import { MaterialSwapView, type MaterialMappingLike } from './material-swaps';
+import { MaterialSwapView } from './material-swaps';
 import { RuntimeMaterialView } from './runtime-materials';
 import { textureHolds } from './texture-holds';
 import { reportPaintStreamOverflow } from './vertex-paint-draw';
-import { syncCellUv } from './block-cell-uv';
 import { materialParamsOf } from './entity-refs';
 
 type Mapping = Readonly<Record<string, string>>;
@@ -31,8 +29,6 @@ export interface MaterialSwapHost {
   readonly disposed: () => boolean;
   /** An asset's own material mapping (its import's). */
   assetMaterials(assetId: string | undefined): Mapping | undefined;
-  /** The authored block types (their own mappings). */
-  blockTypes(): readonly BlockType[];
   /** A spline's, an architecture's or a terrain's object: its view puts the materials on (true: it did). */
   restyleView(entityId: string, components: object): boolean;
   /** An object's node (undefined: it has none). */
@@ -41,8 +37,6 @@ export interface MaterialSwapHost {
   /** A model's or instance set's materials put on again (its root; null: none realized). */
   reapplyModel(entityId: string): THREE.Object3D | null;
   regroup(entityId: string): void;
-  /** The block types with the swaps over them. */
-  setBlockTypes(types: BlockType[]): void;
 }
 
 export class AdapterMaterials {
@@ -61,7 +55,6 @@ export class AdapterMaterials {
   runtime: RuntimeMaterialView | null = null;
   private readonly paintOverflow: (() => void) | null;
   private readonly stopDefinitions: (() => void) | undefined;
-  private stopCellUv: (() => void) | undefined;
   private stopReassigned: (() => void) | undefined;
 
   constructor(scene: THREE.Scene, resources: ResourceManager, opts: SceneAdapterOptions, lightmaps: () => LightmapSet | null) {
@@ -111,11 +104,10 @@ export class AdapterMaterials {
   }
 
   /**
-   * A redefined material is put on again: a block chunk's UVs follow the unit it reads (cells or metres) first,
-   * then the meshes wearing it are grouped again (`regroup` absent: nothing is grouped).
+   * A redefined material is put on again: the meshes wearing it are grouped again (`regroup` absent: nothing is
+   * grouped).
    */
   listenReassigned(regroup: ((root: THREE.Object3D) => void) | null): void {
-    this.stopCellUv = this.library?.onReassigned?.((root) => void ((root as THREE.Mesh).isMesh === true && syncCellUv(root as THREE.Mesh)));
     this.stopReassigned = regroup === null ? undefined : this.library?.onReassigned?.(regroup);
   }
 
@@ -130,21 +122,9 @@ export class AdapterMaterials {
         const mapping = { ...(host.assetMaterials(c.model?.asset?.assetId ?? c.instances?.asset?.assetId) ?? {}), ...(c.materials ?? {}), ...(swap ?? {}) };
         return Object.keys(mapping).length === 0 ? null : mapping;
       },
-      blockMapping: (blockId, swap) => {
-        const own = host.blockTypes().find((t) => t.blockId === blockId)?.materials;
-        const mapping = { ...(own ?? {}), ...(swap ?? {}) };
-        return Object.keys(mapping).length === 0 ? null : mapping;
-      },
       textureRefs: (materialId) => textureRefs?.(materialId) ?? [],
       ...(library.preloadTextures !== undefined ? { preload: (ids: readonly string[]) => library.preloadTextures!(ids) } : {}),
       applyEntity: (entityId) => this.applySwap(host, library, entityId),
-      applyBlockTypes: () => {
-        const swaps = this.swaps?.appliedBlocks() ?? new Map<string, MaterialMappingLike>();
-        host.setBlockTypes(host.blockTypes().map((t) => {
-          const swap = swaps.get(t.blockId);
-          return swap === undefined ? t : { ...t, materials: { ...(t.materials ?? {}), ...swap } };
-        }));
-      },
     });
   }
 
@@ -177,6 +157,5 @@ export class AdapterMaterials {
     if (this.own) this.library?.dispose();
     this.stopReassigned?.();
     this.stopDefinitions?.();
-    this.stopCellUv?.();
   }
 }

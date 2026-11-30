@@ -46,7 +46,7 @@ import { frameSliceMs } from '@thirdlight/shared';
 import type { BatchKeyParts } from './batching';
 import { LIGHT_LAYERS_KEY, ROOM_KEY } from './light-layers';
 import { SEE_THROUGH_KEY } from './see-through';
-import { SEE_THROUGH_MEMBERS_KEY, SEE_THROUGH_PIECES_KEY, type SeeThroughMembers } from './see-through-occluders';
+import { SEE_THROUGH_MEMBERS_KEY, type SeeThroughMembers } from './see-through-occluders';
 import { LOCAL_LIGHTS_KEY } from './local-lights';
 import { SURFACE_READ } from './surface-cache-lookup';
 import { SURFACE_READ_KEY, SURFACE_SLOT_ATTRIBUTE, surfaceSlotOf } from './surface-cache-read';
@@ -813,8 +813,7 @@ export function createStaticMerger(options: StaticMergerOptions): StaticMerger {
       box: (i, out) => {
         const slot = built.drawnSlots[i];
         const g = slot?.mesh.geometry;
-        // A member that fades by its pieces (a block chunk) is found by its layer's own search, never as a whole.
-        if (g === undefined || slot!.mesh.userData[SEE_THROUGH_PIECES_KEY] === true) return false;
+        if (g === undefined) return false;
         if (g.boundingBox === null) g.computeBoundingBox();
         if (g.boundingBox === null || g.boundingBox.isEmpty()) return false;
         out.copy(g.boundingBox).applyMatrix4(memberMatrix.fromArray(slot!.matrix));

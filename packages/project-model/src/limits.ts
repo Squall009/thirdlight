@@ -51,7 +51,6 @@ export { DRESSING_CLASSES, DRESSING_FORMAT, DRESSING_LIMITS } from './dressing';
 // The material model's ranges and the engine's physical profiles.
 export { ENGINE_MATERIAL_PROFILES, PHYSICAL_DEFAULTS, PHYSICAL_LIMITS } from './material-profiles';
 export { VOXEL_MATERIAL_LIMITS, VOXEL_MATERIAL_USES } from './voxel-materials';
-export { BLOCK_LAYER_DEFAULT, BLOCK_LIMITS } from './block-layers';
 export { LIGHT_LAYER_COUNT, LIGHT_LAYERS_ALL, MAX_LIGHT_LAYER_NAME, lightLayerLabel } from './light-layers';
 export { DECAL_CELL_BUDGET, DECAL_LAYER_COUNT, DECAL_LAYERS_ALL, DECAL_LIMITS, DECAL_TRANSIENT_BUDGET, DECAL_TRANSIENT_FADE_SECONDS } from './decals';
 export { DECAL_PAGE_ENCODINGS, DECAL_PAGE_LIMITS, DECAL_PAGE_SETS, decalPageArrays } from './decal-pages';
@@ -77,7 +76,6 @@ export { EFFECT_LIMITS } from './effects';
 export { GRAPH_LIMITS } from './graph';
 export { PAINT_BRUSH_LIMITS } from './paint-brush';
 export { SCRIPT_LIBRARY_LIMITS } from './script-libraries';
-export { SCULPT_LIMITS } from './block-sculpt';
 export { TERRAIN_BRUSH_LIMITS } from './terrain-edit';
 export { TERRAIN_ADD_TILES_MAX } from './terrain-import';
 export { TIMELINE_LIMITS } from './timelines';

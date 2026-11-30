@@ -77,10 +77,6 @@ export interface RuntimeSnapshot {
   modelColliders?: import('@thirdlight/project-model').ModelColliderTable;
   /** Optional: generated architecture's style and preset graphs (outlines are made by them; the engine's starters are its own). */
   architectureStyles?: readonly import('@thirdlight/project-model').GraphDocument[];
-  /** v4 only, optional: the block types block layers use (`content.blockTypes`). */
-  blockTypes?: readonly import('@thirdlight/project-model').BlockType[];
-  /** v4 only, optional: the cell metadata schema (`content.cellFields`). */
-  cellFields?: readonly import('@thirdlight/project-model').CellField[];
   /**
    * Optional: the graph materials' parameters, the model assets'
    * default mappings and the closure's textures (`ctx.materials` checks script

@@ -17,7 +17,6 @@
  *
  * Pure: bytes and values in, check rows out; no I/O.
  */
-import { BLOCK_LAYER_DEFAULT } from './block-layers';
 import { kitSlotPlacement } from './kits';
 export { kitCheckTally } from './kits';
 import { isModelHelperNode, MODEL_LOD_RE, modelNodeMatrix, modelPieceName, readModelGeometry, type ModelGeometryPrimitive } from './model-collision';
@@ -194,6 +193,9 @@ function offsetWords(dx: number, dy: number, dz: number, tol: number): string {
   return out.join(', ');
 }
 
+/** The cell a piece is checked against when its kit names none: a 1 m cell. */
+const KIT_CELL_METRES_DEFAULT = 1;
+
 /** The checks of one piece in a slot, in the spec checklist's order. */
 export function kitPieceChecks(f: PieceFacts, ctx: PieceCheckContext): KitCheck[] {
   const name = f.piece !== '' ? f.piece : 'the model';
@@ -201,7 +203,7 @@ export function kitPieceChecks(f: PieceFacts, ctx: PieceCheckContext): KitCheck[
   if (!f.found) return [{ id: 'file', state: 'err', title: `The file has no piece “${f.piece}”`, detail: f.pieces.length > 0 ? `Its pieces: ${f.pieces.join(', ')}. Pick one of them.` : 'It has no pieces (top-level nodes).' }];
   const out: KitCheck[] = [];
   const tol = TRIM_SPEC.placeTolerance;
-  const cell = ctx.cell ?? BLOCK_LAYER_DEFAULT.cellSize[0];
+  const cell = ctx.cell ?? KIT_CELL_METRES_DEFAULT;
   const b = f.bounds;
   if (b === null) out.push({ id: 'origin', state: 'info', title: 'Origin not checked', detail: f.unreadable ?? 'No render geometry was read.' });
   else {

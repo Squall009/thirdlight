@@ -185,7 +185,7 @@ import type {
 export type {
   AcknowledgeBehaviorTrustChange, AcknowledgeBehaviorTrustInverse, ApplySurfacePresetChange, ChangeData,
   ChangedField, CommandAssetRecord, CommandAssetVersion, ContentDocument, CreateEntityChange, CreatePrefabChange,
-  DeleteEntityChange, DeleteInverse, DialogueKind, EditBlocksChange, EditBlocksInverse, ForwardChange,
+  DeleteEntityChange, DeleteInverse, DialogueKind, ForwardChange,
   GraphEditArgs, GraphEditChange, GraphEditInverse, GraphOwner, InstantiatePrefabChange, InstantiatePrefabEntry,
   InverseSpec, MoveEntitiesChange, MoveEntitiesInverse, MoveEntitiesSceneChange, MoveEntitiesSceneInverse,
   MovedEntity, OwnedComponent, PasteEntitiesChange, PublishAssetChange, PublishAssetInverse,
@@ -225,8 +225,6 @@ export interface HistoryEntry {
   change: ForwardChange;
   /** Inverse spec. */
   inverse: InverseSpec;
-  /** The chunks and regions props' footprints changed with the command, before and after. */
-  footprints?: import('./block-patch').BlockLayerPatch[];
   /**
    * Entries of one user action that ran several commands share a group (the
    * `seq` of its last entry): undo and redo take them together. Set by the
@@ -757,29 +755,25 @@ export interface RenameEffectArgs {
   name: string;
 }
 
-/** `editBlocks` — bulk edits of one block layer (`entityId`) as one undo step. */
+/** `editBlocks` — a retired block layer's edits: refused (`retired_format`). */
 export interface EditBlocksArgs {
   entityId: string;
-  edits: import('@thirdlight/project-model').BlockEdit[];
+  edits: unknown[];
 }
-/** `setBlockType` creates or replaces one block type. */
+/** `setBlockType` — a retired block type's value: refused unless unchanged (`retired_format`). */
 export interface SetBlockTypeArgs {
-  block: import('@thirdlight/project-model').BlockType;
+  block: import('@thirdlight/project-model').RetiredObject;
 }
 export interface DeleteBlockTypeArgs {
   blockId: string;
 }
-/** `setCellFields` replaces the cell metadata schema. */
+/** `setCellFields` — the retired cell fields: only removing some is not refused (`retired_format`). */
 export interface SetCellFieldsArgs {
-  fields: import('@thirdlight/project-model').CellField[];
+  fields: import('@thirdlight/project-model').RetiredObject[];
 }
-/** `setBlockStamp` stores a stamp, or saves a layer selection (`entityId` + `box`) as one. */
+/** `setBlockStamp` — a retired stamp's value: refused unless unchanged (`retired_format`). */
 export interface SetBlockStampArgs {
-  stamp?: import('@thirdlight/project-model').BlockStamp;
-  stampId?: string;
-  name?: string;
-  entityId?: string;
-  box?: number[];
+  stamp: import('@thirdlight/project-model').RetiredObject;
 }
 export interface DeleteBlockStampArgs {
   stampId: string;

@@ -16,8 +16,8 @@
  * Browser-only (React).
  */
 import { useState, type ChangeEvent, type JSX } from 'react';
-import type { BlockType, GraphDocument, KitDef, KitPieceReport } from '@thirdlight/project-model';
-import { BLOCK_LAYER_DEFAULT, KIT_LIMITS, KIT_STANDARD_SLOTS, kitSlotLabel, kitSlotPlacement } from '@thirdlight/project-model/limits';
+import type { GraphDocument, KitDef, KitPieceReport } from '@thirdlight/project-model';
+import { KIT_LIMITS, KIT_STANDARD_SLOTS, kitSlotLabel, kitSlotPlacement } from '@thirdlight/project-model/limits';
 
 import { assignPiece, removePiece, setPieceNode, setPieceWeight, slotReports, withSlotPieces } from '../../session/kit-edits';
 import type { TileThumbnails } from '../../viewport/thumbnails';
@@ -30,6 +30,7 @@ import type { EditPanel } from '../editmode/docks';
 import { Glyph } from '../editmode/glyphs';
 import { Popover } from '../palette/LayerPalette';
 import { TextureBrowser } from '../palette/TextureBrowser';
+import { KIT_PREVIEW_CELL } from '../preview/KitPiecePreview';
 import { PreviewPlace } from '../preview/PreviewPlace';
 import { dropOnSlot, slotDragOk } from './kit-drop';
 import type { KitEditor } from './useKitEditor';
@@ -38,7 +39,6 @@ export interface KitPanelsProps {
   editor: KitEditor;
   kit: KitDef;
   graphs: readonly GraphDocument[];
-  blockTypes: readonly BlockType[];
   thumbnails: TileThumbnails | null;
   onOpenGraph: (id: string) => void;
 }
@@ -67,9 +67,7 @@ export function kitPanels(p: KitPanelsProps): EditPanel[] {
     { id: 'preview', title: 'Preview', dock: 'tr', badge: 'kit piece in a sample wall', shown: slotPieces.length > 0, render: () => <PreviewPlace /> },
     pick === null
       ? { id: KIT_PICK_PANEL, title: 'Picked', dock: 'r', shown: false, render: () => null }
-      : pick.kind === 'slot'
-        ? { id: KIT_PICK_PANEL, title: `${kitSlotLabel(pick.slot)} slot`, dock: 'r', selection: true, badge: slotBadge(p.editor, p.kit, pick.slot, pick.index), render: () => <SlotPanel {...p} slot={pick.slot} index={pick.index} /> }
-        : { id: KIT_PICK_PANEL, title: p.blockTypes.find((b) => b.blockId === pick.id)?.name ?? pick.id, dock: 'r', selection: true, badge: 'block type', render: () => <BlockTypeSummary type={p.blockTypes.find((b) => b.blockId === pick.id) ?? null} id={pick.id} /> },
+      : { id: KIT_PICK_PANEL, title: `${kitSlotLabel(pick.slot)} slot`, dock: 'r', selection: true, badge: slotBadge(p.editor, p.kit, pick.slot, pick.index), render: () => <SlotPanel {...p} slot={pick.slot} index={pick.index} /> },
   ];
 }
 
@@ -196,7 +194,7 @@ function SlotPanel(p: KitPanelsProps & { slot: string; index: number }): JSX.Ele
         <div className="tl-kit-place">
           <span>{placement.kind === 'opening' ? `In an opening of a wall, ${placement.sill === 0 ? 'on the floor' : `its bottom ${placement.sill} m up`}` : placement.kind === 'edge' ? 'On a wall\'s line, in place of a stretch of it' : 'On the floor, free standing'}</span>
           <span className="tl-hint">
-            Cells are {BLOCK_LAYER_DEFAULT.cellSize[0]} m; origin at the bottom centre, +X along, +Z facing out, +Y up.
+            Cells are {KIT_PREVIEW_CELL} m; origin at the bottom centre, +X along, +Z facing out, +Y up.
           </span>
         </div>
       </Section>
@@ -298,27 +296,5 @@ function Variant(p: {
         </button>
       </span>
     </li>
-  );
-}
-
-function BlockTypeSummary({ type, id }: { type: BlockType | null; id: string }): JSX.Element {
-  if (type === null) return <div className="tl-inspector__empty">The block type “{id}” is not in the project: take it out of the kit, or add it again.</div>;
-  const looks = type.variants.map((v) => (v.model !== undefined ? `${v.model.assetId}${v.model.piece !== undefined ? ` · ${v.model.piece}` : ''}` : v.prefab !== undefined ? `prefab ${v.prefab}` : `stand-in ${v.color ?? ''}`));
-  return (
-    <div className="tl-kit-block" aria-label="block type summary" data-block={type.blockId}>
-      <Section title={type.name}>
-        <dl className="tl-kit-block__facts">
-          <dt>Shape</dt>
-          <dd>{type.shape}</dd>
-          <dt>Placement</dt>
-          <dd>{type.placement === 'edge' ? 'on cell edges' : 'fills cells'}</dd>
-          <dt>Looks</dt>
-          <dd>{looks.join('; ')}</dd>
-          <dt>Materials</dt>
-          <dd>{Object.entries(type.materials ?? {}).map(([k, v]) => `${k === '*' ? 'all' : k} → ${v}`).join('; ') || 'its own'}</dd>
-        </dl>
-        <p className="tl-hint">A block type is edited where blocks are built (a block layer in the Scene view): the kit only names it.</p>
-      </Section>
-    </div>
   );
 }

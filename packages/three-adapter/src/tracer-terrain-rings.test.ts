@@ -6,7 +6,7 @@
  */
 import { mulberry32 } from '@thirdlight/shared';
 import { describe, expect, it } from 'vitest';
-import { BlockGrid, TerrainField, type BlockType, type TerrainComponent, type TerrainTile } from '@thirdlight/project-model';
+import { TerrainField, type TerrainComponent, type TerrainTile } from '@thirdlight/project-model';
 
 import { SurfaceCache } from './surface-cache';
 import { SurfaceScene } from './surface-cache-scene';
@@ -14,7 +14,8 @@ import { packResolveTable, resolveHitCpu, texelWords } from './surface-resolve';
 import { sceneView, traceRayCpu, type TraceHit, type V3 } from './tracer-cpu';
 import { HIT_WORDS, TRACE_MISS, TRACE_TERRAIN, TRACE_UNFINISHED, packTraceScene, type PackedTraceScene, type TraceSceneSource, type TraceTerrain } from './tracer-scene';
 import { DEFAULT_STORAGE_BINDING_BYTES, TraceScenePacker } from './tracer-scene-packer';
-import { opaqueByBlockTypes, traceBlockLayerOf, traceTerrainOf } from './tracer-sources';
+import { traceTerrainOf } from './tracer-sources';
+import { CellGrid, traceCells } from './trace-cells-fixture';
 import { TRACE_RING_CELLS, TerrainTraceRings } from './tracer-terrain-rings';
 
 const unit = (v: V3): V3 => {
@@ -165,11 +166,10 @@ describe('the traced scene packed section by section', () => {
     }
     return new TerrainField({ tileSamples: N + 1, spacing: 1, heightRange: RANGE, tiles: list } as TerrainComponent, [0, 0, 0], map);
   }
-  const types = [{ blockId: 'rock', shape: 'full' } as BlockType];
   function layer(cells: number): TraceSceneSource['blocks'] {
-    const g = new BlockGrid({ cellSize: [1, 1, 1], bounds: { min: [0, 0, 0], max: [64, 8, 64] } });
+    const g = new CellGrid({ cellSize: [1, 1, 1], bounds: { min: [0, 0, 0], max: [64, 8, 64] } });
     for (let i = 0; i < cells; i += 1) g.set(i % 64, 0, Math.floor(i / 64), { block: 'rock' });
-    return [traceBlockLayerOf(g, [8000, 0, 8000], opaqueByBlockTypes(types))];
+    return [traceCells(g, [8000, 0, 8000])];
   }
   const size = (dirty: readonly (readonly [number, number])[]): number => dirty.reduce((n, [a, b]) => n + b - a, 0);
 

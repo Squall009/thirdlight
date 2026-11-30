@@ -53,11 +53,11 @@
  * removal waits until the next update, and a terrain set again before it
  * only reads the tiles whose digests changed.
  */
+import type { LevelRenderChange } from '@thirdlight/runtime';
 import type { ScatterSink } from './stored-scatter';
 import * as THREE from 'three';
 import { markOccludee } from './occludees';
 import type { WebGPURenderer } from 'three/webgpu';
-import { type GridRenderChange } from '@thirdlight/runtime';
 import { flatTerrainTile, resolveStreamingRings, squareDistance, TerrainField, terrainFlatStep, terrainHeightOf, terrainTileBytes, terrainTileKey, terrainTileSize, TERRAIN_OVERVIEW_SAMPLES, type ResolvedStreamingRings, type TerrainComponent, type TerrainTile } from '@thirdlight/project-model';
 
 import { disposeSharingGeometry } from './dispose';
@@ -1127,7 +1127,7 @@ export class TerrainView {
    * character), read and kept like the eye's ring, since the colliders are
    * built from the tiles this page decodes.
    */
-  applyRuntimeChanges(changes: readonly GridRenderChange[]): void {
+  applyRuntimeChanges(changes: readonly LevelRenderChange[]): void {
     for (const c of changes) {
       if (!('collisionRing' in c)) continue;
       this.simRings.set(c.collisionRing, new Set(c.tiles));

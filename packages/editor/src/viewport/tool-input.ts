@@ -1,8 +1,7 @@
 /**
  * The Scene view's tools and the routing of pointer input to them.
  *
- * Every tool that edits in the Scene view (vertex paint, block layers and
- * their room tool, terrain, decal grips, structures, the voxel brush, the
+ * Every tool that edits in the Scene view (vertex paint, terrain, decal grips, structures, the voxel brush, the
  * selection's handle grips, the instance brush) is a `SceneTool`. The viewport hands each pointer event to
  * the `ToolRouter` first; only what no tool takes reaches the viewport's own
  * behaviour (the gizmo, orbiting, click-to-pick). An armed tool owns the
@@ -11,7 +10,7 @@
  * a left drag orbits, and the release, when it was a click, selects.
  *
  * The router's order is the tools' priority: a vertex paint press on
- * something paintable wins over block and terrain tools, those over the
+ * something paintable wins over the terrain tools, those over the
  * Decal tool's grips, those over handle grips, those over the brush.
  */
 
@@ -22,7 +21,6 @@ import { commitValue, type HandleShape } from '../session/handles';
 import type { BrushStore } from '../session/brush';
 import type { HelperOverlay } from './helper-overlay';
 import { InstanceBrushTool, type InstanceBrushDeps } from './instance-brush';
-import { BlockEditor, type BlockEditorCallbacks, type BlockEditorHost } from './block-editor';
 import { TerrainEditor, type TerrainEditorCallbacks, type TerrainEditorHost } from './terrain-editor';
 import { DecalTool, type DecalArm, type DecalToolCallbacks, type DecalToolHost } from './decal-tool';
 import { VertexPaintTool, type VertexPaintArm, type VertexPaintToolCallbacks, type VertexPaintToolHost } from './vertex-paint-tool';
@@ -78,9 +76,9 @@ export interface ToolRouterHost {
 
 /**
  * Hands pointer input and Esc to the Scene view's tools in priority order.
- * `escOrder` names the order Esc asks the tools in (a block layer's room
- * outline, drawn over several presses, is dropped before a stroke a later
- * press began); tools it does not name follow in priority order.
+ * `escOrder` names the order Esc asks the tools in (a drawing made over
+ * several presses is dropped before a stroke a later press began); tools it
+ * does not name follow in priority order.
  */
 export class ToolRouter {
   private readonly escOrder: readonly SceneTool[];
@@ -177,7 +175,6 @@ export interface ViewportToolsHost {
   gizmoAxis(): string | null;
   snapping(): boolean;
   requestRender(): void;
-  blockView: BlockEditorHost['view'];
   terrains: TerrainEditorHost['terrains'];
   /** A handle drag or corner delete to store (one setComponent). */
   handleEdit(entityId: string, component: string, value: Record<string, unknown>): void;
@@ -200,8 +197,8 @@ export interface ViewportToolsHost {
 
 /**
  * The Scene view's tools: made, armed and routed here. The vertex paint,
- * Decal and instance-brush tools are made with the view; the block and
- * terrain tools on first use, with the App's callbacks.
+ * Decal and instance-brush tools are made with the view; the terrain tools
+ * on first use, with the App's callbacks.
  */
 export class ViewportTools {
   readonly decal: DecalTool;
@@ -210,7 +207,6 @@ export class ViewportTools {
   readonly structure: StructureTool;
   readonly voxelBrush: VoxelBrushTool;
   readonly router: ToolRouter;
-  private blockEd: BlockEditor | null = null;
   private terrainEd: TerrainEditor | null = null;
   /** Where the Decal tool's placements and grip edits go (set with the tool's settings). */
   private decalCb: DecalToolCallbacks | null = null;
@@ -262,16 +258,7 @@ export class ViewportTools {
       },
     );
     // The voxel brush before the structure tool: a structure's hand edits arm both, the structure tool in Navigate.
-    this.router = new ToolRouter({ canvas: () => host.canvas(), setOrbit: (on) => (host.orbit.enabled = on) }, [...(host.map !== undefined ? [host.map] : []), this.paintTool(), this.blockTool(), this.terrainTool(), this.decalTool(), this.voxelBrushTool(), this.structureTool(), this.handleTool(), this.brushTool()], ['voxel-brush', 'structure', 'block', 'terrain', 'handles', 'brush', 'decal', 'paint']);
-  }
-
-  /** The block-layer tools (made on first use with the App's callbacks). */
-  blockEditor(cb?: BlockEditorCallbacks): BlockEditor | null {
-    if (this.blockEd === null && cb !== undefined) {
-      const h = this.host;
-      this.blockEd = new BlockEditor({ scene: h.overlay, camera: h.camera, canvas: h.canvas(), slopPx: CLICK_SLOP_PX, requestRender: () => h.requestRender(), view: () => h.blockView(), armed: () => h.reselect() }, cb);
-    }
-    return this.blockEd;
+    this.router = new ToolRouter({ canvas: () => host.canvas(), setOrbit: (on) => (host.orbit.enabled = on) }, [...(host.map !== undefined ? [host.map] : []), this.paintTool(), this.terrainTool(), this.decalTool(), this.voxelBrushTool(), this.structureTool(), this.handleTool(), this.brushTool()], ['voxel-brush', 'structure', 'terrain', 'handles', 'brush', 'decal', 'paint']);
   }
 
   /** The terrain tools (made on first use with the App's callbacks). */
@@ -333,8 +320,6 @@ export class ViewportTools {
   }
 
   dispose(): void {
-    this.blockEd?.dispose();
-    this.blockEd = null;
     this.terrainEd?.dispose();
     this.terrainEd = null;
     this.brush.dispose();
@@ -361,9 +346,9 @@ export class ViewportTools {
     };
   }
 
-  /** The block or terrain tools: armed, they take the left button (in Navigate, only a click); the Decal tool, opened over them, wins. */
-  private editorTool(name: string, ed: () => BlockEditor | TerrainEditor | null): SceneTool {
-    const live = (): BlockEditor | TerrainEditor | null => (this.decal.armed() ? null : ed());
+  /** The terrain tools: armed, they take the left button (in Navigate, only a click); the Decal tool, opened over them, wins. */
+  private editorTool(name: string, ed: () => TerrainEditor | null): SceneTool {
+    const live = (): TerrainEditor | null => (this.decal.armed() ? null : ed());
     return {
       name,
       armed: () => ed()?.isActive() === true,
@@ -379,11 +364,6 @@ export class ViewportTools {
       pointerUp: (e) => (live()?.pointerUp(e) === true ? 'stop' : null),
       // Navigate: a click selects; its press also went to the orbit controls.
       click: (e) => (live()?.click(e) === true ? 'pass' : null),
-      // Navigate in Rooms & buildings: a double-click goes into the building.
-      doubleClick: (e) => {
-        const x = live();
-        return x instanceof BlockEditor && x.click(e, true);
-      },
       cancel: () => ed()?.cancel() === true,
       leave: () => {
         const x = ed();
@@ -394,10 +374,6 @@ export class ViewportTools {
         return x !== null && 'key' in x && x.key(e);
       },
     };
-  }
-
-  private blockTool(): SceneTool {
-    return this.editorTool('block', () => this.blockEd);
   }
 
   private terrainTool(): SceneTool {

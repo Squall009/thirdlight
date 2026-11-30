@@ -1,6 +1,6 @@
 /**
  * The adapter's rule scatter: the stored copies' view (`stored-scatter.ts`)
- * and ground cover's (`cover-view.ts`), and the one sink the block and
+ * and ground cover's (`cover-view.ts`), and the one sink the
  * terrain views hand their sources to, which feeds both; the voxel worlds'
  * large plants are sources of the stored copies' view (voxel-plants-draw.ts).
  */
@@ -52,7 +52,7 @@ export interface ScatterHost {
   readonly cover: CoverView;
   /** The voxel worlds' large plants, drawn as the stored copies' sources. */
   readonly plants: VoxelPlants;
-  /** What the block and terrain views tell (undefined: scatter not drawn). */
+  /** What the terrain views tell (undefined: scatter not drawn). */
   readonly sink: ScatterSink | undefined;
   /** Put both views' figures on the adapter's diagnostics. */
   diagnostics(d: { scatter?: unknown; cover?: unknown }): void;
@@ -68,15 +68,6 @@ export function createScatterHost(deps: ScatterHostDeps): ScatterHost {
   const sink: ScatterSink | undefined = !deps.drawn
     ? undefined
     : {
-        setBlockLayer: (id, c, o, chunks) => {
-          const list = [...chunks];
-          stored.setBlockLayer(id, c, o, list);
-          cover.setBlockLayer(id, c, o, list);
-        },
-        replaceBlockChunks: (id, chunks) => {
-          stored.replaceBlockChunks(id, chunks);
-          cover.replaceBlockChunks(id, chunks);
-        },
         setTerrain: (id, c, o) => {
           stored.setTerrain(id, c, o);
           cover.setTerrain(id, c, o);
@@ -93,7 +84,6 @@ export function createScatterHost(deps: ScatterHostDeps): ScatterHost {
           stored.remove(id);
           cover.remove(id);
         },
-        setTypes: (types) => cover.setTypes(types),
         setSplines: (splines) => cover.setSplines(splines),
         // Ground cover is never stored: only the stored copies have addresses scripts name.
         setCopyStates: (changes) => stored.setCopyStates(changes),

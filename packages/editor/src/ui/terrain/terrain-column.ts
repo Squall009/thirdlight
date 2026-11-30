@@ -34,8 +34,6 @@ export interface TerrainColumnProps {
   origin: readonly [number, number, number];
   locked: boolean;
   hidden: boolean;
-  /** The block layers a conversion may read. */
-  blockLayers: readonly { entityId: string; name: string }[];
   /** A command (true: stored). */
   run: (what: string, op: string, args: Record<string, unknown>) => Promise<boolean>;
   /** Stage a file's bytes (its stage id; null: not uploaded). */

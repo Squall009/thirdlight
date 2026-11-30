@@ -24,19 +24,15 @@
  * ({@link ScatterCopyChange}).
  */
 import {
-  CHUNK_SIZE,
   INSTANCE_FLOATS,
-  decodeChunkScatter,
   storedScatterRules,
   terrainTileSize,
-  type BlockLayerComponent,
   type BlockLayerData,
   type EntityV3,
   type ModelColliderTable,
   type ScatterCell,
   type ScatterRule,
-  type TerrainComponent,
-} from '@thirdlight/project-model';
+  type TerrainComponent } from '@thirdlight/project-model';
 
 import { colliderShape3DOf } from './collider-specs';
 import type { PhysicsPort3D, StaticColliderSpec3D } from './ports';
@@ -205,11 +201,11 @@ export class RuntimeScatter {
     this.api = this.buildApi();
   }
 
-  /** The scatter of entities that carry `terrain` or `blockLayer` with stored rules. */
+  /** The scatter of entities that carry `terrain` with stored rules. */
   add(entities: readonly EntityV3[]): void {
     for (const e of entities) {
       if (this.sources.has(e.id)) continue;
-      const comps = e.components as { terrain?: TerrainComponent; blockLayer?: BlockLayerComponent & { data?: BlockLayerData } };
+      const comps = e.components as { terrain?: TerrainComponent };
       const p = e.components.transform?.position ?? [0, 0, 0];
       const origin = [p[0] ?? 0, p[1] ?? 0, p[2] ?? 0] as const;
       if (comps.terrain !== undefined) {
@@ -222,17 +218,6 @@ export class RuntimeScatter {
           const key = `${ref.x},${ref.z}`;
           src.digests.set(key, ref.scatter);
           src.cells.set(key, this.blobs.get(ref.scatter) ?? null);
-          this.dirty.add(`${e.id}\u0000${key}`);
-        }
-      } else if (comps.blockLayer !== undefined) {
-        const b = comps.blockLayer;
-        const rules = storedScatterRules(b.scatter);
-        if (rules.length === 0) continue;
-        const src = this.sourceOf(e.id, 'blocks', rules, origin, CHUNK_SIZE * b.cellSize[0]!);
-        for (const c of b.data?.chunks ?? []) {
-          if (c.scatter === undefined) continue;
-          const key = `${c.cx},${c.cz}`;
-          src.cells.set(key, decodeChunkScatter(c.scatter));
           this.dirty.add(`${e.id}\u0000${key}`);
         }
       }

@@ -370,8 +370,6 @@ export function instantiateRuntime(
     ...(snap.modelColliders !== undefined ? { modelColliders: snap.modelColliders } : {}),
     ...(snap.architectureStyles !== undefined ? { architectureStyles: snap.architectureStyles } : {}),
     ...(variables !== undefined ? { variables } : {}),
-    blockTypes: snap.blockTypes,
-    cellFields: snap.cellFields,
     ...(snap.materialCatalog !== undefined ? { materialCatalog: snap.materialCatalog } : {}),
     ...(snap.materialIds !== undefined ? { materialIds: snap.materialIds } : {}),
     ...(snap.saveSchema !== undefined ? { saveSchema: snap.saveSchema } : {}),

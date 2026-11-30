@@ -179,12 +179,7 @@ export interface PhysicsHit {
   normal: [number, number, number];
   /** Metres from the ray's origin. */
   distance: number;
-  /**
-   * A block layer's cell when the ray hit one (then `entityId` is the layer):
-   * [x, y, z] in `ctx.grid` coordinates — the cell just inside the surface.
-   */
-  cell?: [number, number, number];
-  /** A scatter copy's address when the ray hit one (then `entityId` is the terrain or layer it stands on; `ctx.scatter` takes it). */
+  /** A scatter copy's address when the ray hit one (then `entityId` is the terrain it stands on; `ctx.scatter` takes it). */
   scatter?: string;
 }
 

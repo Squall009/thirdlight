@@ -121,7 +121,6 @@ import {
 } from './index';
 import { pageAudio } from './page-audio';
 import { mipPartsOf, modelBricksOf } from './asset-reader';
-import { withBlockChunkData } from './block-chunk-data';
 import { feedTerrainCollision, preloadTerrainTiles } from './terrain-tiles';
 import { PageScatterBlobs } from './scatter-blobs';
 import { composeOverlay } from './overlay-capture';
@@ -971,10 +970,10 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
   timings?.begin('startScenes');
   // Each scene's look as its document is read (the active scene's draws: the first start scene's at first).
   const sceneLooks = new Map<string, SceneLookLike | null>();
-  // Block layers' cells arrive as chunk data buffers (an export's start scene and every scene loaded later).
+  // Stored buffers (terrain tiles, scatter blobs, instance buffers) by digest.
   const readBuffer = manifest.buffers !== undefined ? bufferResolver(manifest.buffers, io) : undefined;
-  const catalog0 = manifest.scenes !== undefined ? await prepareSceneCatalog(manifest.scenes, io, content.catalog, (sceneId, look) => sceneLooks.set(sceneId, look), readBuffer) : null;
-  const startScene = (await withBlockChunkData(o.snapshot.scene, readBuffer)) as typeof o.snapshot.scene;
+  const catalog0 = manifest.scenes !== undefined ? await prepareSceneCatalog(manifest.scenes, io, content.catalog, (sceneId, look) => sceneLooks.set(sceneId, look)) : null;
+  const startScene = o.snapshot.scene;
   const firstStart = manifest.scenes?.find((r) => r.start)?.sceneId;
   const startLook = firstStart !== undefined ? (sceneLooks.get(firstStart) ?? null) : null;
   // The environment the page starts with: the project's quality and presets with the start scene's look (its textures are read with the start's).

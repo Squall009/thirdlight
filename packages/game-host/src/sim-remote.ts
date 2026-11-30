@@ -518,8 +518,6 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
     inactiveEntities: () => mirror.inactive,
     lightOverrides: () => mirror.lights,
     materialSwaps: () => mirror.swapEntities,
-    blockMaterialSwaps: () => mirror.swapBlocks,
-    blockCutaways: () => mirror.cutaway,
     // The look overrides (ctx.look).
     entityLooks: () => mirror.looks,
     animatorPoses: (): ReadonlyMap<string, AnimatorPose> => mirror.poses,
@@ -538,8 +536,8 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
       mirror.decals = [];
       return out as ReturnType<NonNullable<Runtime['takeDecalRequests']>>;
     },
-    // The block-layer chunks the worker changed, in arrival order per chunk.
-    takeGridChanges: () => {
+    // The scatter copy states and collision rings the worker changed, the latest of each.
+    takeLevelChanges: () => {
       const out = [...mirror.grid.values()];
       mirror.grid.clear();
       return out;

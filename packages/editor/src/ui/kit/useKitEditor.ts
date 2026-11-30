@@ -15,17 +15,17 @@
  * Browser-only (React).
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { BlockType, KitCheckReport, KitDef } from '@thirdlight/project-model';
+import type { KitCheckReport, KitDef } from '@thirdlight/project-model';
 
 import { activeDoc, type WorkspaceState } from '../../session/editor-window';
 import type { CommandResult, SessionClient } from '../../session/client';
-import { kitPieceAssets, kitSheetSwap, repointBlockType, repointMapping, repointPreset, withoutShared, type SharedKitPart } from '../../session/kit-edits';
+import { kitPieceAssets, kitSheetSwap, repointMapping, repointPreset, withoutShared, type SharedKitPart } from '../../session/kit-edits';
 import { mergeDocumentEdit } from '../../session/own-commands';
 import { publishFileAsset } from '../../session/publish-file';
 import { refusal, type ClientRef } from '../shell/commands';
 
 /** What the kit editor has picked: a slot (and which of its variants), or one of its block types. */
-export type KitPick = { kind: 'slot'; slot: string; index: number } | { kind: 'blockType'; id: string };
+export type KitPick = { kind: 'slot'; slot: string; index: number };
 
 /** How long after a change the check is asked again (ms): a burst of edits asks once. */
 const RECHECK_MS = 150;
@@ -182,7 +182,7 @@ export function useKitEditor(clientRef: ClientRef, workspace: WorkspaceState, ki
       // The pieces' material mappings are read from their summaries, which are loaded on demand.
       await c.catalog.ensureAssets(kitPieceAssets(target));
       const mappingOf = (id: string): Readonly<Record<string, string>> | undefined => (c.content.getAsset(id) as { materials?: Record<string, string> } | undefined)?.materials;
-      const plan = kitSheetSwap(target, from, to, c.getGraphs(), c.getBlockTypes(), mappingOf, c.getKits());
+      const plan = kitSheetSwap(target, from, to, c.getGraphs(), mappingOf, c.getKits());
       if (plan.shared.length > 0 && shared === undefined) return plan.shared;
       const parts = shared === 'skip' ? withoutShared(plan) : plan;
       // Each part as a step that re-points it from one sheet to the other, built from the project as it is when sent
@@ -199,10 +199,6 @@ export function useKitEditor(clientRef: ClientRef, workspace: WorkspaceState, ki
             return { owner: { kind: 'graph', id: graphId }, ops: repointPreset(graph, a, b) ?? (head !== undefined ? [{ op: 'setNodeData', id: head.id, data: head.data ?? {} }] : []) };
           }, g.projection.revision),
         ),
-        ...parts.blockTypes.map(({ blockId }): Step => (g, a, b) => {
-          const now = (): BlockType | undefined => g.getBlockTypes().find((t) => t.blockId === blockId);
-          return g.command('setBlockType', () => ({ block: repointBlockType(now(), a, b) ?? now() }), g.projection.revision);
-        }),
         ...parts.assets.map(({ assetId }): Step => (g, a, b) => g.command('setAssetOptions', () => ({ assetId, materials: repointMapping(mappingOf(assetId), a, b) ?? mappingOf(assetId) ?? {} }), g.projection.revision)),
       ];
       // A part that no longer wore the sheet when its step was sent is left as it is.

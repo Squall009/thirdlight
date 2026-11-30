@@ -58,7 +58,6 @@ import type { ProjectSettings } from './useProjectSettings';
 import type { DocumentState } from '../workspace/useDocumentState';
 import type { DocumentCommands } from '../workspace/useDocumentCommands';
 import type { AnimatorTools } from './useAnimatorTools';
-import type { BlockLayers } from './useBlockLayers';
 import type { PlaySession } from './usePlaySession';
 import type { SceneEditing } from './useSceneEditing';
 import type { EntityEditing } from './useEntityEditing';
@@ -86,7 +85,6 @@ export interface InspectorDockProps {
   animator: AnimatorTools;
   entity: EntityEditing;
   scene: SceneEditing;
-  blocks: BlockLayers;
   play: PlaySession;
   entities: ProjectedEntity[];
   selected: ProjectedEntity | null;
@@ -127,7 +125,7 @@ export interface InspectorDockProps {
   structure: StructureTools;
 }
 
-const NO_KIT_NAMES = { materials: new Map<string, string>(), graphs: new Map<string, string>(), blockTypes: new Map<string, string>() };
+const NO_KIT_NAMES = { materials: new Map<string, string>(), graphs: new Map<string, string>() };
 
 export function InspectorDock(props: InspectorDockProps): JSX.Element {
   const { width, selected, placement } = props;
@@ -153,7 +151,7 @@ export function InspectorDock(props: InspectorDockProps): JSX.Element {
   // A kit's Inspector names its parts (built only while a kit is shown).
   const kitNames =
     item?.kind === 'kit'
-      ? { materials: new Map(materials.map((m) => [m.materialId, m.name])), graphs: new Map(graphs.map((g) => [g.graphId, g.name])), blockTypes: new Map(props.blocks.blockTypes.map((t) => [t.blockId, t.name])) }
+      ? { materials: new Map(materials.map((m) => [m.materialId, m.name])), graphs: new Map(graphs.map((g) => [g.graphId, g.name])) }
       : NO_KIT_NAMES;
   return (
     <div className={placement === 'dock' ? 'tl-dock tl-dock--right' : placement === 'edit' ? 'tl-editmode__inspector' : 'tl-dock tl-editor-window__inspector'} data-tl-inspector={placement} style={placement === 'edit' ? undefined : { width: width }}>
@@ -352,12 +350,10 @@ function EntityInspector(props: InspectorDockProps): JSX.Element {
   const copy = usePrefabCopy({ clientRef, selected, entities, runTypedCommand: props.entity.runTypedCommand, setNotice, openPrefab: props.openPrefab });
   const { addComponentTo, applyPreset, colliderFromModel3D, componentError, editComponent, editProperty, fitCapsuleToModel, propertyError, selectedSourceMaterials, setEntityMaterialParams, setEntityMaterials } = props.entity;
   const { editCopiesRef, editTransform, rename, setEntityTags, setFlag } = props.scene;
-  const { writeFootprint, snapLocal } = props.blocks;
-  // A rooms object drawn on no block layer edits its rooms' presets here (one on a layer: in its block editor).
+  // A rooms object edits its rooms' presets here.
   const arch = selected?.components['architecture'] as ArchitectureComponent | undefined;
-  const layerless = arch !== undefined && (arch.layer === undefined || !entities.some((e) => e.id === arch.layer && e.components['blockLayer'] !== undefined));
   const roomsSection = (() => {
-    if (selected === null || arch === undefined || !layerless) return null;
+    if (selected === null || arch === undefined) return null;
     const graphs = props.content.graphs;
     const host = presetSlidersHost(graphs, materials, (graphId, ops) => props.docCmds.sendGraphEdit({ kind: 'graph', id: graphId }, ops), (p: ArchitecturePreview | null) => void viewportRef.current?.previewArchitecture(p));
     const mats = selected.components['materials'] as Readonly<Record<string, string>> | undefined;
@@ -497,31 +493,6 @@ function EntityInspector(props: InspectorDockProps): JSX.Element {
                     ),
                   }
                 : {}),
-              // Write the footprint's metadata into the cells beneath, or land the object on the cell tops.
-              blockFootprint: (
-                <div className="tl-inspector__modes">
-                  <button className="tl-btn tl-btn--small" title="Write the footprint's metadata into the block cells beneath the object" onClick={() => void writeFootprint(selected.id)}>
-                    Write to cells
-                  </button>
-                  <button
-                    className="tl-btn tl-btn--small"
-                    title="Move the object onto the top of the block cells under it"
-                    onClick={() => {
-                      const c = clientRef.current;
-                      if (!c) return;
-                      // Under its parent: the cells beneath its world place, as a local position.
-                      const at = snapLocal(selected.id, selected.position, selected.rotation);
-                      if (at === null) return setNotice('Not over a block layer.');
-                      // The footprint moves with the object in the same command.
-                      void c.command('setTransform', { entityId: selected.id, transform: { position: at } }, c.projection.revision).then((r) => {
-                        if (!r.ok && (r.response as { code?: string }).code !== 'no_change') reportFailure('Snap to cell top', r);
-                      });
-                    }}
-                  >
-                    Snap to cell top
-                  </button>
-                </div>
-              ),
               // One copy of an instance set, and the copy brush.
               instances: (
                 <div className="tl-inspector__copies" data-copy={selectedCopy ?? ''}>

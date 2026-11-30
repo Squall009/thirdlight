@@ -1,41 +1,13 @@
 /**
- * The tracer's inputs made from what the engine already holds: a block
- * layer's grid, a terrain's loaded tiles, generated architecture's own
+ * The tracer's inputs made from what the engine already holds: a terrain's
+ * loaded tiles, generated architecture's own
  * parameters and a model's distance-field bricks. Nothing is voxelized or
  * resampled here; the tracer reads the cells, samples and pieces as they are.
  */
-import { COLLIDER_3D_LIMITS, architectureLightBlockers, blockTypeSolid, terrainHeightOf, terrainHoleAt, terrainTileKey, type ArchitectureComponent, type BlockCell, type BlockGridReader, type BlockType, type DistanceBricks, type TerrainField } from '@thirdlight/project-model';
+import { COLLIDER_3D_LIMITS, architectureLightBlockers, terrainHeightOf, terrainHoleAt, terrainTileKey, type ArchitectureComponent, type DistanceBricks, type TerrainField } from '@thirdlight/project-model';
 
 import type { TraceArchitecture, TraceBox, TraceModelInstance } from './tracer-objects';
-import type { Affine, TraceBlockLayer, TraceTerrain } from './tracer-scene';
-
-/**
- * Which cells stop light: those whose block type fills its cell
- * (`blockTypeSolid`, the same rule that hides a neighbour's faces). Half
- * blocks, ramps, stairs and multi-cell pieces let rays through.
- */
-export function opaqueByBlockTypes(types: readonly BlockType[]): (cell: BlockCell) => boolean {
-  const solid = new Map(types.map((t) => [t.blockId, blockTypeSolid(t)]));
-  return (cell) => cell.block !== undefined && solid.get(cell.block) === true;
-}
-
-/** A block layer placed at `origin` (the min corner of cell 0, 0, 0; layers neither rotate nor scale). */
-export function traceBlockLayerOf(grid: BlockGridReader, origin: readonly number[], opaque: (cell: BlockCell) => boolean): TraceBlockLayer {
-  return {
-    worldToLocal: [1, 0, 0, -(origin[0] ?? 0), 0, 1, 0, -(origin[1] ?? 0), 0, 0, 1, -(origin[2] ?? 0)],
-    cellSize: grid.cellSize,
-    min: grid.min,
-    max: grid.max,
-    forEachOpaque(cell) {
-      const byIndex = new Map<number, boolean>();
-      grid.forEach((x, y, z, index) => {
-        let o = byIndex.get(index);
-        if (o === undefined) byIndex.set(index, (o = opaque(grid.valueOf(index))));
-        if (o) cell(x, y, z);
-      });
-    },
-  };
-}
+import type { Affine, TraceTerrain } from './tracer-scene';
 
 /**
  * A terrain's loaded tiles as one rectangle of the height grid (cells of a

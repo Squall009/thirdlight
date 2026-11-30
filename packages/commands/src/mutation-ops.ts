@@ -195,13 +195,11 @@ export const QUERY_OPS = [
   'queryBehaviors',
   // The game config (the pure function is `commands`' `queryGameConfig`).
   'queryGameConfig',
-  // Block-layer cells and regions.
-  'queryBlocks',
   // The project index: what the project holds and what references what.
   'queryIndex',
   // Terrains: tiles, their bytes, the surface at points.
   'queryTerrain',
-  // The ground at points from whichever block layer or terrain is there.
+  // The ground at points from the terrain there.
   'querySurface',
   // Voxel worlds: the project's worlds, cells and surfaces at points, top heights, large plants by tile (served by the backend beside its worlds).
   'queryVoxels',

@@ -12,7 +12,6 @@ import type { MaterialFunctionLike } from './material-graph';
 import type { MaterialDefLike, MaterialLibrary, WindLike } from './material-library';
 import type { LightingBakeLike } from './lightmaps';
 import type { EnvironmentLayerLike, EnvironmentLike, QualityLevel } from './environment';
-import type { BlockLayerView, BlockLayerViewDiagnostics } from './block-layers';
 import type { TerrainViewDiagnostics } from './terrain-view';
 import type { BuiltInstanceSet, InstanceSetStats } from './instancing';
 import type { ViewCullDiagnostics } from './view-cull';
@@ -319,8 +318,6 @@ export interface FrameDrawnInfo {
   /** The frame's draw calls, and the scene set revision it drew (the runtime's; -1 without scenes). */
   readonly draws?: number;
   readonly sceneRevision?: number;
-  /** Block layer chunks still waited to be meshed or swapped in when it was drawn (a scene's floor popping in after it). */
-  readonly blocksMeshing?: boolean;
 }
 
 /** Adapter diagnostics block (runtime.md, separate block; the shadow
@@ -401,8 +398,6 @@ export interface SceneAdapterDiagnostics {
   render?: Omit<RenderControlDiagnostics, 'upscale'> & { upscale: RenderControlDiagnostics['upscale'] | 'taau'; internal: [number, number] | null; taauHolding: boolean | null };
   /** The quality level drawn and its renderer settings; `keyShadowMapSize`: the key light's shadow map as drawn (absent: none). ABSENT after dispose. */
   quality?: QualityDiagnostics & { keyShadowMapSize?: number };
-  /** The block layers drawn (layers, chunk meshes, triangles). */
-  blocks?: BlockLayerViewDiagnostics;
   /** The terrains drawn (tiles, texture bytes, nodes selected and in view per level, draws, main-thread ms). */
   terrain?: TerrainViewDiagnostics;
   /** World streaming (a game page): the budget, what is resident per kind, in the rings, kept past them and let go for the budget. */
@@ -627,8 +622,6 @@ export interface SceneAdapter {
   instanceBuffer?(digest: string): Float32Array | undefined;
   /** The model files that failed to load or build, with why (by asset id). */
   modelFailures?(): ReadonlyMap<string, { readonly code: string; readonly message: string }>;
-  /** The block layers drawn (a host drives layers of its own through it: the editor's block tools). */
-  blockLayers?(): BlockLayerView;
   /** The view's see-through: its settings and subjects (a game's script, the editor's preview). */
   seeThrough?(): import('./see-through').SeeThroughControl;
   /** The terrains drawn (null: none): tiles, texture bytes, the nodes selected per level, draws. */

@@ -9,7 +9,7 @@
  * objects; they follow every edit of the building. Buildings' furnishing
  * lights are added the same way.
  */
-import { architectureLayerFurnishing, buildingInteriorEntity, furnishingLightEntity, furnishingLightsOf, type ArchitectureComponent, type ArchitectureStyles } from '@thirdlight/runtime';
+import { buildingInteriorEntity, furnishingLightEntity, furnishingLightsOf, type ArchitectureComponent, type ArchitectureStyles } from '@thirdlight/runtime';
 import type { LightComponent } from '@thirdlight/project-model';
 
 import type { ProjectedEntity } from './projection';
@@ -70,12 +70,12 @@ export function withSceneViewInteriors(visible: readonly ProjectedEntity[], all:
 }
 
 /** Furnishing lights made from one architecture object, kept while the object and the table stay the same. */
-const lit = new WeakMap<ProjectedEntity, { table: ArchitectureStyles; layerSet: string | null; lights: ProjectedEntity[] }>();
+const lit = new WeakMap<ProjectedEntity, { table: ArchitectureStyles; lights: ProjectedEntity[] }>();
 
-function lightsOf(e: ProjectedEntity, table: ArchitectureStyles, layerSet: string | null): ProjectedEntity[] {
+function lightsOf(e: ProjectedEntity, table: ArchitectureStyles): ProjectedEntity[] {
   const known = lit.get(e);
-  if (known !== undefined && known.table === table && known.layerSet === layerSet) return known.lights;
-  const lights = furnishingLightsOf({ id: e.id, name: e.name, active: e.active, components: e.components }, table, layerSet).map((l): ProjectedEntity => {
+  if (known !== undefined && known.table === table) return known.lights;
+  const lights = furnishingLightsOf({ id: e.id, name: e.name, active: e.active, components: e.components }, table).map((l): ProjectedEntity => {
     const x = furnishingLightEntity({ id: e.id, name: e.name, components: e.components }, l);
     const light = x.components['light'] as LightComponent;
     return {
@@ -97,7 +97,7 @@ function lightsOf(e: ProjectedEntity, table: ArchitectureStyles, layerSet: strin
       components: x.components,
     };
   });
-  lit.set(e, { table, layerSet, lights });
+  lit.set(e, { table, lights });
   return lights;
 }
 
@@ -107,12 +107,10 @@ function lightsOf(e: ProjectedEntity, table: ArchitectureStyles, layerSet: strin
  */
 export function withSceneViewLights(entities: readonly ProjectedEntity[], table: ArchitectureStyles): readonly ProjectedEntity[] {
   let extra: ProjectedEntity[] | null = null;
-  let byId: Map<string, ProjectedEntity> | null = null;
   for (const e of entities) {
     const arch = e.components['architecture'] as ArchitectureComponent | undefined;
     if (arch === undefined || (arch.buildings === undefined && arch.outlines === undefined) || e.active === false) continue;
-    const layerSet = architectureLayerFurnishing(arch, (id) => (byId ??= new Map(entities.map((x) => [x.id, x]))).get(id)?.components);
-    const lights = lightsOf(e, table, layerSet);
+    const lights = lightsOf(e, table);
     if (lights.length > 0) (extra ??= []).push(...lights);
   }
   return extra === null ? entities : [...entities, ...extra];

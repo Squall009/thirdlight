@@ -81,13 +81,17 @@ export function retiredFormatEdit(
   for (const [key, value] of now) {
     const old = was.get(key);
     if (old !== undefined && same(old, value)) continue;
-    const what = key.split('|').slice(1).join(' ') || key;
-    return {
-      code: RETIRED_FORMAT_CODE,
-      cls: 'validation',
-      path: '/args',
-      message: `${what} is a retired format (removed with the voxel world): it is kept as stored and can only be removed (deleteEntity, setComponent with value null, or deleting the entry); build with voxel worlds instead (tl_docs "${VOXEL_CHAPTER_TOPIC}")`.slice(0, 512),
-    } as CommandError;
+    return retiredOpRefusal(key.split('|').slice(1).join(' ') || key);
   }
   return null;
+}
+
+/** The refusal naming what the op would have made or changed. */
+export function retiredOpRefusal(what: string): CommandError {
+  return {
+    code: RETIRED_FORMAT_CODE,
+    cls: 'validation',
+    path: '/args',
+    message: `${what} is a retired format (removed with the voxel world): it is kept as stored and can only be removed (deleteEntity, setComponent with value null, or deleting the entry); build with voxel worlds instead (tl_docs "${VOXEL_CHAPTER_TOPIC}")`.slice(0, 512),
+  } as CommandError;
 }

@@ -1,14 +1,12 @@
 /**
- * World streaming in the simulation: which streamed terrain tiles and block
- * chunks have colliders (and their scatter copies theirs) and which block
- * chunks' live blocks have their objects, by distance from the simulation's
+ * World streaming in the simulation: which streamed terrain tiles have
+ * colliders (and their scatter copies theirs), by distance from the simulation's
  * sources — the camera's place, the object it follows and every player
  * character — read from the committed state at each step boundary, so a
  * replay and the worker load and drop the same cells at the same steps.
  *
- * Each streamed object (`streaming` on a terrain or block layer, project-model
- * `world-streaming.ts`) has a collision ring and, for a block layer, a live
- * ring. The rings are looked at again only when a source has moved
+ * Each streamed object (`streaming` on a terrain, project-model
+ * `world-streaming.ts`) has a collision ring. The rings are looked at again only when a source has moved
  * {@link STREAM_RECHECK_METRES} since the last look (or a source came or
  * went, or an object loaded), and reach that much further than asked, so
  * nothing a source can come within the ring of between two looks is
@@ -22,29 +20,24 @@
  *
  * The data collision reads arrives from the page (terrain tiles, decoded
  * where the page draws them); a tile in a ring whose data has not arrived
- * has no collider and is counted waiting. The grid tells the page which
- * tiles the collision rings want (`GridCollisionRingChange`), so the page
+ * has no collider and is counted waiting. The level tells the page which
+ * tiles the collision rings want (`LevelCollisionRingChange`), so the page
  * reads them round a character far from the camera too.
  *
- * Pure bookkeeping: the grid, the terrains' colliders, the scatter copies and
- * the live blocks ask it and are told what entered and left.
+ * Pure bookkeeping: the level, the terrains' colliders and the scatter copies
+ * ask it and are told what entered and left.
  */
 import type { SuspensionDiagnostics } from './body-suspension';
-import { CHUNK_SIZE, inStreamRing, resolveStreamingRings, squareDistance, terrainTileSize, type BlockLayerComponent, type ResolvedStreamingRings, type StreamRing, type TerrainComponent } from '@thirdlight/project-model';
+import { inStreamRing, resolveStreamingRings, squareDistance, terrainTileSize, type ResolvedStreamingRings, type StreamRing, type TerrainComponent } from '@thirdlight/project-model';
 
 /** How far (m) a source moves before the rings are looked at again. */
 export const STREAM_RECHECK_METRES = 4;
 /**
  * The collider work admitted into the rings per step, in height samples (a
- * terrain tile costs its samples; a block chunk {@link STREAM_CHUNK_COST}):
- * one 257² tile (~7–9 ms of a step to build) a step, or two chunks; at
- * least one cell a step whatever it costs.
+ * terrain tile costs its samples): one 257² tile (~7–9 ms of a step to
+ * build) a step; at least one cell a step whatever it costs.
  */
 export const STREAM_COLLIDER_SAMPLES_PER_STEP = 257 * 257;
-/** A block chunk's collider work in the same units (3–7 ms measured against a 257² tile's 7–9 ms). */
-export const STREAM_CHUNK_COST = Math.floor((257 * 257) / 2);
-/** Live blocks' objects spawned per step for cells entering a live ring (~120 µs each). */
-export const STREAM_LIVE_SPAWNS_PER_STEP = 16;
 
 /** The ring a consumer asks about. */
 export type StreamRingKind = 'collision' | 'live';
@@ -85,7 +78,7 @@ interface RingState {
 
 interface StreamedObject {
   readonly entityId: string;
-  readonly kind: 'terrain' | 'blocks';
+  readonly kind: 'terrain';
   readonly origin: readonly [number, number, number];
   /** A tile's or chunk's side (m). */
   readonly unit: number;
@@ -125,7 +118,6 @@ export class SimWorldStream {
   private rechecks = 0;
   private lastRecheckStep = -1;
   private changes: StreamRingChange[] = [];
-  private spawnsLeft = STREAM_LIVE_SPAWNS_PER_STEP;
 
   /** `sources` gives the committed state's sources at a step boundary. */
   constructor(private readonly sourcesNow: (() => number[][]) | null) {}
@@ -141,15 +133,6 @@ export class SimWorldStream {
     if (rings === null || this.objects.has(entityId)) return;
     const keys = c.tiles.map((t) => `${t.x},${t.z}`);
     this.objects.set(entityId, { entityId, kind: 'terrain', origin: [origin[0] ?? 0, origin[1] ?? 0, origin[2] ?? 0], unit: terrainTileSize(c), cost: c.tileSamples * c.tileSamples, rings, keys: collide ? () => keys : () => [], collision: ringState(rings.collision), live: null, known: NO_KEYS });
-    this.lookedFrom = null;
-  }
-
-  /** A streamed block layer; `chunks` gives its chunks with cells now. */
-  addLayer(entityId: string, c: BlockLayerComponent, origin: readonly number[], chunks: () => Iterable<string>): void {
-    const rings = resolveStreamingRings(c.streaming);
-    if (rings === null || this.objects.has(entityId)) return;
-    const oy = origin[1] ?? 0;
-    this.objects.set(entityId, { entityId, kind: 'blocks', origin: [origin[0] ?? 0, oy, origin[2] ?? 0], unit: CHUNK_SIZE * c.cellSize[0], cost: STREAM_CHUNK_COST, rings, keys: chunks, collision: ringState(rings.collision), live: ringState(rings.live), known: NO_KEYS });
     this.lookedFrom = null;
   }
 
@@ -176,7 +159,6 @@ export class SimWorldStream {
     }
     this.lookedFrom = null;
     this.sources = [];
-    this.spawnsLeft = STREAM_LIVE_SPAWNS_PER_STEP;
   }
 
   /** Whether an object streams. */
@@ -226,7 +208,6 @@ export class SimWorldStream {
    * is taken with `takeChanges`.
    */
   advance(stepIndex: number): void {
-    this.spawnsLeft = STREAM_LIVE_SPAWNS_PER_STEP;
     if (this.objects.size === 0) return;
     this.sources = this.sourcesNow?.() ?? [];
     if (this.moved()) {
@@ -267,15 +248,6 @@ export class SimWorldStream {
     const out = this.changes;
     this.changes = [];
     return out;
-  }
-
-  /** Live objects that may still spawn this step for streamed layers (`spent` takes them). */
-  liveSpawnsLeft(): number {
-    return this.spawnsLeft;
-  }
-
-  spent(spawns: number): void {
-    this.spawnsLeft = Math.max(0, this.spawnsLeft - spawns);
   }
 
   diagnostics(): SimStreamDiagnostics | null {

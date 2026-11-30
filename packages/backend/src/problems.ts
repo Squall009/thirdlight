@@ -1,8 +1,8 @@
 /**
  * The project problems log (the editor's Problems tab and MCP read it) and the
  * checks that fill it: what the project's open reported, its materials'
- * graphs, missing files, scripts naming unloadable assets, kits, voxel kits, block
- * layers, vertex paint, height slots, occluders and held model images. Each
+ * graphs, missing files, scripts naming unloadable assets, kits, voxel kits,
+ * retired systems, vertex paint, height slots, occluders and held model images. Each
  * check runs when an editor loads the project and again after a change that
  * can matter to it.
  */
@@ -10,7 +10,6 @@ import type { WorkspaceService } from '@thirdlight/workspace';
 
 import { audioPlaybackProblems } from './audio-gaps';
 import type { AssetFileCheck } from './asset-files';
-import { createBlockProblemChecker } from './block-problems';
 import { createPrefabProblemChecker } from './prefab-problems';
 import { createMigrated2DProblemChecker } from './migrated-2d-problems';
 import { createRetiredSystemsProblemChecker } from './retired-systems-problems';
@@ -127,8 +126,6 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
   const kitProblems = createKitProblemChecker({ service, recordProblem: as('workspace'), logStartup, closed, pieceErrors: kitChecker.pieceErrors });
   // Voxel kits against the case catalogue, their meshes' files and (opted in) the draft trim layout.
   const voxelKitProblems = createVoxelKitProblemChecker({ service, recordProblem: as('workspace'), logStartup, closed });
-  // Block layers' floating blocks, empty regions and unreachable places (checked on load and after block edits settle).
-  const blockProblems = createBlockProblemChecker({ service, recordProblem: as('workspace'), logStartup, closed });
   // Linked prefab copies assembly could not make as stored (checked on load and after changes to copies or prefabs).
   const prefabProblems = createPrefabProblemChecker({ service, recordProblem: as('workspace'), logStartup, closed });
   // What the upgrade of a former 2D project converted, until each item is saved again (checked on load and after changes while any is open).
@@ -194,7 +191,6 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
       kitProblems.loaded(projectId);
       voxelKitProblems.loaded(projectId);
       heldImages.loaded(projectId);
-      blockProblems.loaded(projectId);
       prefabProblems.loaded(projectId);
       migrated2D.loaded(projectId);
       retiredSystems.loaded(projectId);
@@ -224,7 +220,6 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
       kitProblems.changed(projectId, change);
       voxelKitProblems.changed(projectId, change);
       heldImages.changed(projectId, change);
-      blockProblems.changed(projectId, change);
       prefabProblems.changed(projectId, change);
       migrated2D.changed(projectId);
       retiredSystems.changed(projectId);

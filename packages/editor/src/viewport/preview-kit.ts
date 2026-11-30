@@ -2,19 +2,16 @@
  * The preview pane's kit piece subject: one piece of a kit slot standing
  * where the engine would put it — in an opening of a sample wall (a door, a
  * window), on the wall's line (an edge piece), on the floor before it — or
- * alone. The wall and floor are a block wall and floor and wear the kit's
- * trim sheet with the strip UVs block faces wear (`trimStripUvs`: the first
- * storey of cells the lower wall row, the storeys above the upper wall, tops
- * the floor; on a sheet drawing rows at their real height a field repeats at
- * its own height, the faces cut where it repeats), so a piece is judged
- * against the sheet as it * will meet. Two boxes say whether it fits: dashed blue, the cell it should
+ * alone. The wall and floor are cut a cell at a time and wear the kit's
+ * material with plain metre UVs (the block faces' strip UVs went with block
+ * layers). Two boxes say whether it fits: dashed blue, the cell it should
  * fill; solid red, where it draws; small axes mark its file origin.
  *
  * Browser-only.
  */
 import type { KitSlotPlacement } from '@thirdlight/project-model';
 import { TRIM_PIECE_PLACE_TOLERANCE, type TrimSheet } from '@thirdlight/project-model/trim-sheet';
-import { disposeObjectTree, trimStripUvs, trimWallRowSteps, type MaterialDefLike, type MaterialFunctionLike } from '@thirdlight/three-adapter';
+import { disposeObjectTree, type MaterialDefLike, type MaterialFunctionLike } from '@thirdlight/three-adapter';
 import * as THREE from 'three';
 
 import type { PreviewStage, PreviewSubject } from './preview-renderer';
@@ -56,19 +53,17 @@ function cuts(lo: number, hi: number, extra: Iterable<number>, step: number, fro
 
 /**
  * A wall along x (centred), its front facing +z, with a hole `hole` (x0, x1,
- * y0, y1; null: none), cut as the block mesher cuts a wall: at every cell
- * across and up, and on a real-height sheet where a field row repeats
- * (`trimWallRowSteps`); front and back faces, the top and the hole's reveals.
+ * y0, y1; null: none), cut at every cell across and up; front and back
+ * faces, the top and the hole's reveals.
  */
-function wallGeometry(sheet: TrimSheet | null, cell: number, hole: [number, number, number, number] | null): Geo {
+function wallGeometry(cell: number, hole: [number, number, number, number] | null): Geo {
   const g: Geo = { pos: [], nrm: [], uv: [], idx: [] };
   const half = WALL.length / 2;
   const zf = WALL.thickness / 2;
   const inHole = (x: number, y: number): boolean => hole !== null && x > hole[0] + 1e-6 && x < hole[1] - 1e-6 && y > hole[2] + 1e-6 && y < hole[3] - 1e-6;
-  const steps = sheet === null ? null : trimWallRowSteps(sheet);
   const X = cuts(-half, half, hole === null ? [] : [hole[0], hole[1]], cell, -half);
   const first = Math.min(cell, WALL.height);
-  const ys = [...cuts(0, first, [], steps?.[0] ?? 0, 0), ...cuts(first, WALL.height, [], cell, first), ...cuts(first, WALL.height, [], steps?.[1] ?? 0, 0)];
+  const ys = [...cuts(0, first, [], 0, 0), ...cuts(first, WALL.height, [], cell, first)];
   const Y = cuts(0, WALL.height, [...ys, ...(hole === null ? [] : [hole[2], hole[3]])], 0);
   for (let i = 0; i + 1 < X.length; i++) for (let j = 0; j + 1 < Y.length; j++) {
     const x0 = X[i]!, x1 = X[i + 1]!, y0 = Y[j]!, y1 = Y[j + 1]!;
@@ -100,17 +95,16 @@ function floorGeometry(cell: number, size: number, z0: number): Geo {
   return g;
 }
 
-/** The metre UVs as the sheet's strips (no sheet: metres, the sample is plain). */
-function stripped(g: Geo, sheet: TrimSheet | null, cell: number): Float32Array {
-  const metres = new Float32Array(g.uv);
-  return sheet === null ? metres : trimStripUvs(metres, g.pos, g.idx, [cell, cell, cell], sheet);
+/** The metre UVs. */
+function stripped(g: Geo): Float32Array {
+  return new Float32Array(g.uv);
 }
 
-function meshOf(g: Geo, sheet: TrimSheet | null, cell: number): THREE.Mesh {
+function meshOf(g: Geo): THREE.Mesh {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(g.pos, 3));
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(g.nrm, 3));
-  geo.setAttribute('uv', new THREE.BufferAttribute(stripped(g, sheet, cell), 2));
+  geo.setAttribute('uv', new THREE.BufferAttribute(stripped(g), 2));
   geo.setIndex(g.idx);
   return new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xb8b4ac, roughness: 0.9 }));
 }
@@ -231,23 +225,22 @@ export class KitPieceSubject implements PreviewSubject {
     this.clearSample();
     stage.setGrid(this.mode === 'alone');
     if (this.mode === 'alone') return;
-    const sheet = this.scene.sheet?.trim ?? null;
     const size = this.piece === null ? new THREE.Vector3(1, 2, 0.1) : new THREE.Box3().setFromObject(this.piece).getSize(new THREE.Vector3());
     const cell = this.cellBox(size);
     const p = this.scene.placement;
     const hole: [number, number, number, number] | null = p.kind === 'free' ? null : [cell.min.x, cell.max.x, cell.min.y, Math.min(cell.max.y, WALL.height)];
     const c = this.scene.cell;
-    const parts = [meshOf(wallGeometry(sheet, c, hole), sheet, c)];
+    const parts = [meshOf(wallGeometry(c, hole))];
     if (this.mode === 'room') {
       const side = (sign: number): THREE.Mesh => {
-        const m = meshOf(wallGeometry(sheet, c, null), sheet, c);
+        const m = meshOf(wallGeometry(c, null));
         m.rotation.y = sign * (Math.PI / 2);
         m.position.set(-sign * (WALL.length / 2), 0, WALL.length / 2);
         return m;
       };
       parts.push(side(1), side(-1));
-      parts.push(meshOf(floorGeometry(c, WALL.length, 0), sheet, c));
-    } else parts.push(meshOf(floorGeometry(c, WALL.length, -1), sheet, c));
+      parts.push(meshOf(floorGeometry(c, WALL.length, 0)));
+    } else parts.push(meshOf(floorGeometry(c, WALL.length, -1)));
     for (const m of parts) {
       this.sample.add(m);
       if (this.scene.sheet !== null) this.undo.push(stage.library.apply(m, { '*': this.scene.sheet.materialId }));

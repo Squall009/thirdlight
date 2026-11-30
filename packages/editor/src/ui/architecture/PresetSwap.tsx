@@ -11,7 +11,7 @@ import { useState, type JSX } from 'react';
 import type { ArchitectureComponent } from '@thirdlight/project-model';
 
 import { presetUses, withPresetSwapped } from '../../session/room-draw';
-import { Pick } from '../blocks/RoomFields';
+import { Pick } from './PresetPick';
 import type { PickOption } from './preset-choices';
 
 export interface PresetSwapProps {

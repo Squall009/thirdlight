@@ -223,10 +223,8 @@ export interface FrameState {
   readonly inactive?: readonly string[];
   /** The light values scripts wrote when they changed (the whole list; [] when cleared). */
   readonly lights?: readonly (readonly [string, import('@thirdlight/runtime').LightOverride])[];
-  /** The material swaps (objects, then block types) when they changed (the whole lists). */
-  readonly swaps?: { readonly entities: readonly (readonly [string, Readonly<Record<string, string>>])[]; readonly blocks: readonly (readonly [string, Readonly<Record<string, string>>])[] };
-  /** What scripts set for the block layers' cut-aways, when it changed. */
-  readonly cutaway?: import('@thirdlight/runtime').GridCutawayState;
+  /** The objects' material swaps when they changed (the whole list). */
+  readonly swaps?: { readonly entities: readonly (readonly [string, Readonly<Record<string, string>>])[] };
   /** The look overrides when they changed (the whole list; [] when the last one was cleared). */
   readonly looks?: readonly (readonly [string, { readonly emissive?: string; readonly emissiveIntensity?: number; readonly tint?: string }])[];
   readonly poses?: readonly (readonly [string, AnimatorPose])[];
@@ -250,8 +248,8 @@ export interface FrameState {
    * last step) and the committed view (null: no virtual camera).
    */
   readonly cam?: { readonly pose: readonly number[]; readonly view: CameraViewInfo } | null;
-  /** Block-layer chunks to re-mesh (their cells now). */
-  readonly grid?: readonly import('@thirdlight/runtime').GridRenderChange[];
+  /** Scatter copy states and terrains' collision rings the simulation changed. */
+  readonly grid?: readonly import('@thirdlight/runtime').LevelRenderChange[];
   /** Material parameters scripts changed (one change per object, material and parameter). */
   readonly mat?: readonly import('@thirdlight/runtime').MaterialRenderChange[];
   /** The environment preset blend, interpolated with the frame's alpha (when it changed; absent until a script used it). */

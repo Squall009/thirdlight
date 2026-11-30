@@ -4,8 +4,8 @@
  * for a mesh (a placed model's faces, architecture's floors), a cover rule's
  * point set over one square (`bakeCoverPoints`: every floor its conditions
  * keep, at the rule's full density), which the GPU thins; terrains' masks
- * and block layers' point sets are `cover-worker-level.ts`'s, which the
- * generator hands those sources to.
+ * are `cover-worker-level.ts`'s, which the generator hands those sources
+ * to.
  *
  * The page hands each source over as it gets it, then asks for masks and
  * point sets one at a time, as the view reaches them and again when their
@@ -38,7 +38,7 @@ export type CoverReply =
   | { readonly t: 'coverPointed'; readonly job: number; readonly points: CoverPointSet | null; readonly message?: string }
   | { readonly t: 'coverMasked'; readonly job: number; readonly mask: Uint8Array | null; readonly message?: string };
 
-/** The sources a generator hands on (the terrains' and block layers', `cover-worker-level.ts`). */
+/** The sources a generator hands on (the terrains', `cover-worker-level.ts`). */
 export interface CoverSourcesPart {
   setSource(id: string, source: LevelCoverSource): void;
   drop(id: string): void;
@@ -85,7 +85,7 @@ export class CoverGenerator {
     return this.level.hasTile(digest);
   }
 
-  /** Rule `rule`'s points over chunk (cx, cz) of block layer or mesh `id` (null: no such source or rule). */
+  /** Rule `rule`'s points over chunk (cx, cz) of mesh `id` (null: no such source or rule). */
   points(id: string, rule: string, cx: number, cz: number): CoverPointSet | null {
     const h = this.meshes.get(id);
     if (h === undefined) return this.level.points(id, rule, cx, cz) ?? null;
@@ -109,7 +109,7 @@ export interface CoverEndpoint {
   listen(onMessage: (message: unknown) => void): void;
 }
 
-/** Run the cover generator on an endpoint (beside the block mesher and terrain packer on the same one: each ignores the others' messages). */
+/** Run the cover generator on an endpoint (beside the terrain packer on the same one: each ignores the others' messages). */
 export function runCoverWorker(endpoint: CoverEndpoint): void {
   const gen = new CoverGenerator();
   endpoint.listen((raw) => {

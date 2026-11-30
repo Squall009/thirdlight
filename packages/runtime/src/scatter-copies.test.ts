@@ -7,12 +7,12 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { bakeScatterCell, encodeChunkScatter, type EntityV3, type ModelColliderTable, type ScatterGround, type ScatterRule, type ScatterSurface, type TerrainComponent } from '@thirdlight/project-model';
+import { bakeScatterCell, type EntityV3, type ModelColliderTable, type ScatterGround, type ScatterRule, type ScatterSurface, type TerrainComponent } from '@thirdlight/project-model';
 
-import { RuntimeGrid, type GridRenderChange } from './grid';
 import { colliderEntityOf } from './physics-query-args';
 import type { PhysicsPort3D, StaticColliderSpec3D } from './ports';
 import { parseScatterAddress, scatterAddress, type ScatterCopyChange } from './scatter-copies';
+import { RuntimeLevel, type LevelRenderChange } from './level-sim';
 
 const FLAT: ScatterSurface = {
   at(x, z) {
@@ -60,14 +60,14 @@ function terrainScene(): { entity: EntityV3; blobs: { digest: string; scatter: R
 /** The scatter copies' colliders of those the port holds (the terrain's tiles have theirs too). */
 const scatterIds = (added: Map<string, unknown>): string[] => [...added.keys()].filter((k) => k.includes('#scatter:')).sort();
 
-const copyChanges = (changes: GridRenderChange[]): ScatterCopyChange[] => changes.filter((c): c is ScatterCopyChange => 'rule' in c);
+const copyChanges = (changes: LevelRenderChange[]): ScatterCopyChange[] => changes.filter((c): c is ScatterCopyChange => 'rule' in c);
 
 describe('scatter copies in the game', () => {
   it('a terrain\'s copies: found near a point, named by address, colliding once their blob arrives', () => {
     const { entity, blobs } = terrainScene();
-    const grid = new RuntimeGrid([], [], true, 45, undefined, undefined, TABLE);
+    const grid = new RuntimeLevel(true, TABLE);
     const rec = recorder();
-    grid.addLayers([entity]);
+    grid.add([entity]);
     grid.flushCollision(rec.port);
     // No blob yet: no copies, no colliders.
     expect(grid.scatter.api.near([132, 0, 32], 1000)).toEqual([]);
@@ -95,7 +95,7 @@ describe('scatter copies in the game', () => {
     const hull = (spec.shape as { type: string; parts: { shape: { points: number[] } }[] }).parts[0]!.shape.points;
     expect(Math.max(...hull.filter((_, i) => i % 3 === 1))).toBeCloseTo(3 * t0.scale, 4);
     expect(colliderEntityOf(t0.address)).toBe('ground');
-    expect(grid.hitDetail('ground', t0.address, [0, 0, 0])).toEqual({ scatter: t0.address });
+    expect(grid.hitDetail(t0.address)).toEqual({ scatter: t0.address });
     // A smaller circle, one rule, a limit.
     const near = grid.scatter.api.near(t0.position, 10, { rule: 'trees', limit: 3 });
     expect(near[0]!.address).toBe(t0.address);
@@ -107,9 +107,9 @@ describe('scatter copies in the game', () => {
 
   it('hide, show and remove: render changes, colliders off and back in one batch each, a new run brings every copy back', () => {
     const { entity, blobs } = terrainScene();
-    const grid = new RuntimeGrid([], [], true, 45, undefined, undefined, TABLE);
+    const grid = new RuntimeLevel(true, TABLE);
     const rec = recorder();
-    grid.addLayers([entity]);
+    grid.add([entity]);
     grid.addTerrainData(blobs);
     grid.flushCollision(rec.port);
     grid.takeRenderChanges();
@@ -148,23 +148,9 @@ describe('scatter copies in the game', () => {
     expect(copyChanges(grid.takeRenderChanges()).map((c) => [c.rule, c.state]).sort()).toEqual([['rocks', 'shown'], ['trees', 'shown']]);
     expect(grid.scatter.api.changed()).toEqual([]);
     // Unloaded: its colliders are the caller's to remove.
-    const gone = grid.removeLayers(new Set(['ground']));
+    const gone = grid.remove(new Set(['ground']));
     expect(gone.filter((id) => id.includes('#scatter:')).sort()).toEqual(scatterIds(rec.added));
     expect(grid.scatter.diagnostics()).toBeNull();
   });
 
-  it('a block layer\'s copies come with its chunks; without a 3D port nothing collides', () => {
-    const shrubs: ScatterRule = { id: 'shrubs', asset: { assetId: 'kit', piece: 'tree' }, density: 0.5, collide: true };
-    const cell = bakeScatterCell([shrubs], FLAT, null, [0, 0, 16, 16], null, [0, 0, 0]).cell;
-    const layer = { id: 'blocks', components: { transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, blockLayer: { cellSize: [1, 1, 1], bounds: { min: [0, 0, 0], max: [16, 4, 16] }, scatter: [shrubs], data: { entityId: 'blocks', chunks: [{ cx: 0, cz: 0, palette: [], columns: [], scatter: encodeChunkScatter(cell) }] } } } } as unknown as EntityV3;
-    const flat = new RuntimeGrid([], [], false, 45, undefined, undefined, TABLE);
-    const rec = recorder();
-    flat.addLayers([layer]);
-    flat.flushCollision(rec.port);
-    const copies = flat.scatter.api.near([8, 0, 8], 20, { limit: 1024 });
-    expect(copies.length).toBe(cell.get('shrubs')!.cells.length / 2);
-    expect(rec.added.size).toBe(0);
-    expect(flat.scatter.api.hide(copies[0]!.address)).toBe(true);
-    expect(copyChanges(flat.takeRenderChanges())).toEqual([{ entityId: 'blocks', key: '0,0', rule: 'shrubs', cell: copies[0]!.cell, state: 'hidden' }]);
-  });
 });

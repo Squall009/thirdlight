@@ -20,13 +20,13 @@ import { CharacterPlacement, ControllerPlacements } from './character-placement'
 import { ColliderSystem } from './collider-system';
 import type { EntityAccess } from './entity-access';
 import { clipMessage } from './errors';
-import type { RuntimeGrid } from './grid';
 import { phaseScopedState } from './guard';
 import type { KeptObjects } from './kept';
 import { PhysicsQueries } from './physics-queries';
 import { PlaneLocks } from './plane-locks';
 import { PlayerControllers } from './player-controllers';
 import type { Vec2 } from './ports';
+import type { RuntimeLevel } from './level-sim';
 import type { RuntimeFaults } from './runtime-faults';
 import type { RuntimeInput } from './runtime-input';
 import type { RuntimePhases } from './runtime-phases';
@@ -41,7 +41,7 @@ import type { RuntimeVoxels } from './voxel-worlds';
 /** The parts the physics bridge reaches (read when used: some are made after it). */
 export interface CharacterHost {
   readonly blocks: GameplayBlocks | null;
-  readonly grid: RuntimeGrid;
+  readonly level: RuntimeLevel;
   readonly views: RuntimeViews;
   readonly kept: KeptObjects;
   readonly scenes: RuntimeScenes;
@@ -87,9 +87,9 @@ export class RuntimeCharacters {
   ) {
     const sim_ = sim;
     // A terrain tile in its ring collides once its data has arrived.
-    const tileReady = (entityId: string, key: string): boolean => host.grid.terrain.tileReady(entityId, key);
+    const tileReady = (entityId: string, key: string): boolean => host.level.terrain.tileReady(entityId, key);
     // Voxel worlds' collision streams too: a body waits over a column whose chunk bodies are not in yet.
-    this.suspension = new BodySuspension((x, z, y) => host.grid.stream.loadedAt(x, z, tileReady) && host.voxels.loadedAt(x, z, y), () => host.grid.stream.active || host.voxels.active);
+    this.suspension = new BodySuspension((x, z, y) => host.level.stream.loadedAt(x, z, tileReady) && host.voxels.loadedAt(x, z, y), () => host.level.stream.active || host.voxels.active);
     this.colliders = new ColliderSystem({
       get physics3d() {
         return sim_.physics3d;
@@ -110,7 +110,7 @@ export class RuntimeCharacters {
       curr: () => sim.curr,
       currentPhase: () => sim.currentPhase,
       carry3D: (id) => host.blocks?.carryDelta3(id) ?? [0, 0, 0],
-      flushCollision: () => host.grid.flushCollision(sim.physics3d),
+      flushCollision: () => host.level.flushCollision(sim.physics3d),
       countStep: () => void (this.physicsSteps += 1),
       status3D: (id) => {
         for (const entry of sim.entries) {
@@ -146,7 +146,7 @@ export class RuntimeCharacters {
       get physics3d() { return sim_.physics3d; },
       controllers,
       get views() { return host.views; },
-      get grid() { return host.grid; },
+      get level() { return host.level; },
       get tags() { return host.queryTags; },
       planes: this.planes,
       scenePlaneOf: (id) => host.scenes.planeOf(id),

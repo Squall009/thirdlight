@@ -20,7 +20,7 @@
  *
  * Only true occluders fade (`see-through-occluders.ts`): per subject, the
  * CPU finds what stands in the volume from the camera to its body (again only
- * when the camera or the subject moved): block pieces as world boxes, placed
+ * when the camera or the subject moved): placed
  * models by their bounds (a merged or instanced draw by its members'). Each
  * occluder eases in and out over the fade time. A pixel fades for a subject
  * when its draw is an occluder as a whole, or its point (moved a quarter cell
@@ -83,7 +83,7 @@ import { addRefreshRule } from './observer-refresh';
 import type { RenderGraph } from './render-graph';
 import { withPointSubjects } from './see-through-points';
 import { roomCutBoxes, roomCutKey, roomShellBoxes, SEE_THROUGH_ROOM_DRAW_KEY, type SeeThroughRoom, type SeeThroughRooms } from './see-through-room-shell';
-import { layerOccluders, memberOccluders, mergeToFit, readMemberBounds, PieceCache, SEE_THROUGH_MEMBERS_KEY, SEE_THROUGH_PIECES_KEY, sphereMeetsBox, SubjectVolume, type OccluderBox, type OccluderLayer, type PackedBox, type SeeThroughMembers } from './see-through-occluders';
+import { memberOccluders, mergeToFit, readMemberBounds, SEE_THROUGH_MEMBERS_KEY, sphereMeetsBox, SubjectVolume, type OccluderBox, type PackedBox, type SeeThroughMembers } from './see-through-occluders';
 
 /** TSL untyped: three's typings lag the node API used here. */
 const TSL: N = TSLTyped;
@@ -123,7 +123,7 @@ export function applyObjectSeeThrough(root: THREE.Object3D, on: boolean): boolea
 /** Whether an entity's drawables take part: its box, model, instance set, block layer or terrain `seeThrough` (absent: true). */
 export function seeThroughOfComponents(components: unknown): boolean {
   const c = components as Record<string, { seeThrough?: unknown } | undefined> | undefined;
-  const part = c?.['box'] ?? c?.['model'] ?? c?.['instances'] ?? c?.['blockLayer'] ?? c?.['terrain'];
+  const part = c?.['box'] ?? c?.['model'] ?? c?.['instances'] ?? c?.['terrain'];
   return part?.seeThrough !== false;
 }
 
@@ -736,8 +736,6 @@ export interface SeeThroughDeps extends SeeThroughEntities {
   onProblem?(code: string, message: string): void;
   /** The meshes under `root` became or stopped being a subject's: group them again (the batcher's `touch`). */
   regroup?(root: THREE.Object3D): void;
-  /** The block layers drawn (their pieces are occluders). */
-  occluderLayers?(): readonly OccluderLayer[];
   /** The rooms the subjects stand in (a page's voxel worlds; absent: none). */
   rooms?(): SeeThroughRooms | null;
   /** Cut-away on or off whatever the camera says (absent: the camera's `cutAway`; the page's `?seethrough=cutaway`). */
@@ -841,8 +839,6 @@ export class SeeThroughView implements SeeThroughControl {
   private membersChanged = false;
   /** Draws' members' bounds as the search read them. */
   private readonly memberBounds = new WeakMap<THREE.Object3D, MemberBounds>();
-  /** The block layers' pieces found so far (shared by the slots and kept across frames). */
-  private readonly pieces = new PieceCache();
   /** The time the search took last frame (ms, main thread). */
   private searchMs = 0;
   /** The box round the circles (`circleRect`) and whether the view is perspective (1) or not (0). */
@@ -1015,8 +1011,6 @@ export class SeeThroughView implements SeeThroughControl {
     const t0 = performance.now();
     let searched = false;
     _eye.setFromMatrixPosition(camera.matrixWorld);
-    const layers = this.d.occluderLayers?.() ?? [];
-    this.pieces.keep(new Set(layers.map((l) => l.id)));
     this.pruneMemberDraws();
     this.memberStamps();
     this.live = 0;
@@ -1042,7 +1036,7 @@ export class SeeThroughView implements SeeThroughControl {
       for (const o of drawn) this.markSelf(o, i);
       this.focusAt[i] = sl.ext.centre;
       sl.room = rooms?.room(i) ?? null;
-      const found = this.search(sl, layers);
+      const found = this.search(sl);
       if (found) searched = true;
       // Boxes neither found again nor easing pack as they stood.
       if ((found || sl.easing) && this.easeBoxes(sl, i, step)) easing = true;
@@ -1093,10 +1087,9 @@ export class SeeThroughView implements SeeThroughControl {
    * changed since the last search (true: it ran). Boxes found keep their fade by their key; a box new where one of
    * the slot's stood (a piece found from another cell) starts at that one's fade, so nothing flickers.
    */
-  private search(sl: Slot, layers: readonly OccluderLayer[]): boolean {
+  private search(sl: Slot): boolean {
     const e = sl.ext;
     let key = `${this.s.padding}`;
-    for (const l of layers) key += `|${l.id}:${l.version}:${l.origin.join(',')}`;
     key += `|room:${sl.room?.key ?? '-'}:${this.cut ? 'cut' : 'thin'}`;
     // Within the search's grain of where the last search stood (an animated body's bounds, a camera settling, a
     // subject bobbing): the same occluders.
@@ -1107,7 +1100,6 @@ export class SeeThroughView implements SeeThroughControl {
     sl.searched = key;
     const vol = sl.vol.set(_eye, e, this.s.padding);
     const found: OccluderBox[] = [];
-    for (const l of layers) layerOccluders(l, vol, found, this.pieces.of(l));
     // The subject's room: its shell (its parts' boxes grown by a cell and the padding) thins, round the subject only.
     const room = sl.room;
     if (room !== null && !this.cut) roomShellBoxes(room, this.s.padding, found);
@@ -1315,7 +1307,7 @@ export class SeeThroughView implements SeeThroughControl {
     const members = object.userData[SEE_THROUGH_MEMBERS_KEY] as SeeThroughMembers | undefined;
     if (members !== undefined && !this.memberDraws.has(object)) this.membersChanged = true;
     if (members !== undefined) this.memberDraws.set(object, this.frame);
-    const pieces = members !== undefined || object.userData[SEE_THROUGH_PIECES_KEY] === true;
+    const pieces = members !== undefined;
     const roomDraw = object.userData[SEE_THROUGH_ROOM_DRAW_KEY] === true;
     const sphere = drawSphere(object);
     // The sphere's centre in view space, once for every slot.

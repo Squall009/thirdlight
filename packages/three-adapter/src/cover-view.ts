@@ -1,21 +1,21 @@
 /**
  * Ground cover drawn — the cover rules (`scatter.ts`, `cover: true`) of the
- * terrains and block layers, placed while the game runs and never stored.
+ * terrains and meshes, placed while the game runs and never stored.
  *
  * Every copy is placed and thinned on the GPU (`cover-gpu.ts`); this view
  * hands the sources over to it and feeds it what only the stored scatter's
  * surface code can work out, made on a worker (`cover-worker.ts`). The
- * terrains' and block layers' sources are `cover-level.ts`'s.
+ * terrains' sources are `cover-level.ts`'s.
  *
  * Meshes carry cover rules too: a model object's faces that look up
  * (`cover-models.ts`, read once the object settles) and generated
  * architecture's floors (its view hands them over when it expands). Their
  * triangles go to the worker, which bakes their point sets per square
- * ({@link MESH_COVER_CHUNK_METRES}) as it does a block layer's chunks.
+ * ({@link MESH_COVER_CHUNK_METRES}).
  */
 import type * as THREE from 'three';
 
-import { MESH_COVER_CHUNK_METRES, coverScatterRules, meshCoverChunks, type BlockChunk, type BlockLayerComponent, type BlockType, type CoverPointSet, type ScatterRule, type TerrainComponent, type TerrainTile } from '@thirdlight/project-model';
+import { MESH_COVER_CHUNK_METRES, coverScatterRules, meshCoverChunks, type CoverPointSet, type ScatterRule, type TerrainComponent, type TerrainTile } from '@thirdlight/project-model';
 
 import type { MeshWorkerPort } from './worker-port';
 import { CoverGpu, type CoverGpuDiagnostics } from './cover-gpu';
@@ -53,7 +53,7 @@ export interface CoverViewDeps {
 }
 
 export interface CoverViewDiagnostics {
-  /** Terrains, block layers and meshes with cover rules, and the terrain tiles handed to the worker. */
+  /** Terrains and meshes with cover rules, and the terrain tiles handed to the worker. */
   sources: number;
   tilesSent: number;
   /** What the GPU draws. */
@@ -80,7 +80,7 @@ export class CoverView {
   private serial = 0;
   private disposed = false;
   private readonly gpu: CoverGpu;
-  /** The terrains' and block layers' cover. */
+  /** The terrains' cover. */
   private readonly level: LevelCover;
   /** Answers asked of the worker, by job: where each goes. */
   private readonly jobs = new Map<number, (r: CoverReply) => void>();
@@ -157,21 +157,9 @@ export class CoverView {
 
   // ---- the sources (ScatterSink) -----------------------------------------------------
 
-  setTypes(types: readonly BlockType[]): void {
-    this.level.setTypes(types);
-  }
-
   /** The splines whose scatter bands terrain cover keeps clear of (all of them, each time any changes). */
   setSplines(splines: readonly CoverSpline[]): void {
     this.level.setSplines(splines);
-  }
-
-  setBlockLayer(id: string, component: BlockLayerComponent, origin: readonly number[], chunks: Iterable<BlockChunk>): void {
-    this.level.setBlockLayer(id, component, origin, chunks);
-  }
-
-  replaceBlockChunks(id: string, chunks: readonly { cx: number; cz: number; chunk: BlockChunk | null }[]): void {
-    this.level.replaceBlockChunks(id, chunks);
   }
 
   setTerrain(id: string, component: TerrainComponent, origin: readonly number[]): void {

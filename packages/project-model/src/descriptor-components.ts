@@ -24,7 +24,6 @@ import {
   MAX_POLYGON_VERTICES,
 } from './components';
 import { EFFECT_LIMITS } from './effects';
-import { blockLayer } from './block-descriptors';
 import { decalLayersField } from './decal-descriptor';
 import { instancePaintField } from './vertex-paint-descriptor';
 import { MAX_MATERIAL_PARAMETERS, MAX_MATERIAL_SLOTS } from './materials';
@@ -93,7 +92,6 @@ export const model: ComponentDescriptor = {
   icon: 'model',
   excludes: [
     { component: 'terrain', reason: 'a terrain is its own level geometry' },
-    { component: 'blockLayer', reason: 'a block layer is its own level geometry' },
     { component: 'box', reason: 'an object shows one model or box' },
     { component: 'instances', reason: 'an instance set places its own model many times' },
   ],
@@ -122,7 +120,6 @@ export const box: ComponentDescriptor = {
   icon: 'box',
   excludes: [
     { component: 'terrain', reason: 'a terrain is its own level geometry' },
-    { component: 'blockLayer', reason: 'a block layer is its own level geometry' },
     { component: 'model', reason: 'an object shows one model or box' },
     { component: 'instances', reason: 'an instance set places its own model many times' },
   ],
@@ -261,7 +258,6 @@ export const collider: ComponentDescriptor = {
   excludes: [
     { component: 'terrain', reason: 'a terrain is its own level geometry' },
     { component: 'socketAttach', reason: 'a socket poses the object every step; a physics body is posed by physics' },
-    { component: 'blockLayer', reason: 'a block layer is its own level geometry' },
     { component: 'controller', reason: 'the player controller has its own capsule' },
     { component: 'playerSpawn', reason: 'a player spawn is a marker' },
     { component: 'instances', reason: 'an instance set is scenery without its own body' },
@@ -344,7 +340,6 @@ export const controller: ComponentDescriptor = {
   excludes: [
     { component: 'terrain', reason: 'a terrain is its own level geometry' },
     { component: 'socketAttach', reason: 'a socket poses the object every step; the player is moved by its controller' },
-    { component: 'blockLayer', reason: 'a block layer is its own level geometry' },
     { component: 'collider', reason: 'the player controller has its own capsule' },
     { component: 'mover', reason: 'the player moves by input, not along waypoints' },
     { component: 'playerSpawn', reason: 'the spawn marks where the player starts' },
@@ -728,7 +723,6 @@ export const instances: ComponentDescriptor = {
   excludes: [
     { component: 'terrain', reason: 'a terrain is its own level geometry' },
     ...['box', 'model', 'collider', 'controller', 'modelAnimation', 'playerSpawn', 'light'].map((c) => ({ component: c, reason: 'an instance set is one model placed many times, with nothing of its own' })),
-    { component: 'blockLayer', reason: 'a block layer is its own level geometry' },
   ],
   prefab: false,
 };

@@ -18,7 +18,6 @@ import type { ControllerPlacements } from './character-placement';
 import type { ColliderSystem } from './collider-system';
 import type { EnvironmentDirector } from './environment-director';
 import { clipMessage } from './errors';
-import type { RuntimeGrid } from './grid';
 import type { KeptObjects } from './kept';
 import type { PlayerControllers } from './player-controllers';
 import type { WorldSave } from './project-saves';
@@ -27,6 +26,7 @@ import { messageOf, type RuntimeSim } from './runtime-sim';
 import { createSceneControl, FADE_COLOR_RE, sceneRequestProblem, type SceneOp, type SceneRequestHost, type TransitionSpec } from './scene-control';
 import { offsetEntities } from './scene-set';
 import { deepFreeze } from './snapshot';
+import type { RuntimeLevel } from './level-sim';
 import type { BehaviorSceneControl, ListedScene, RuntimeSceneRow, SceneLoadOptions, SceneLoadRequest, SceneLoadingView, SceneSetView, SceneStatus, SceneTransitionView } from './types';
 
 const nowMs = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -50,7 +50,7 @@ function colliderIdsOf(entities: readonly EntityV3[]): string[] {
 export interface SceneHost {
   readonly kept: KeptObjects;
   readonly colliders: ColliderSystem;
-  readonly grid: RuntimeGrid;
+  readonly level: RuntimeLevel;
   readonly controllers: PlayerControllers;
   readonly placement: ControllerPlacements;
   readonly environment: EnvironmentDirector;
@@ -575,12 +575,12 @@ export class RuntimeScenes {
     const ids = new Set(frozen.map((e) => e.id));
     host.kept.add(frozen);
     host.attach(frozen);
-    // The scene's block layers and their colliders (at this step boundary).
-    if (host.grid.addLayers(frozen).length > 0) {
+    // The scene's level parts and their colliders (at this step boundary).
+    if (host.level.add(frozen).length > 0) {
       try {
-        host.grid.flushCollision(this.sim.physics3d);
+        host.level.flushCollision(this.sim.physics3d);
       } catch (e) {
-        this.faults.failStop('physics_port_error', 'scene_colliders', `adding the block colliders of scene "${sceneId}" failed: ${messageOf(e)}`, this.sim.stepIndex);
+        this.faults.failStop('physics_port_error', 'scene_colliders', `adding the level colliders of scene "${sceneId}" failed: ${messageOf(e)}`, this.sim.stepIndex);
         return false;
       }
     }

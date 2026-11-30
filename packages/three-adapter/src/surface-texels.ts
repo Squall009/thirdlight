@@ -14,9 +14,9 @@
  */
 import type { TerrainField } from '@thirdlight/project-model';
 
-import { FACE_PLANE_AXES, SURFACE_CHART_BORDER, SURFACE_CHART_METRES, areaTexels, surfelLevelFor, type AtlasBlock, type SurfaceChart, type TilePacking } from './surface-cache-atlas';
+import { SURFACE_CHART_BORDER, SURFACE_CHART_METRES, areaTexels, surfelLevelFor, type AtlasBlock, type SurfaceChart, type TilePacking } from './surface-cache-atlas';
 import { RESOLVE_PAGE, RESOLVE_RING } from './surface-resolve';
-import type { ArchTile, BlockTile, ModelTile } from './surface-cache-scene';
+import type { ArchTile, ModelTile } from './surface-cache-scene';
 import { TERRAIN_RING_TEXELS, type RingPatch } from './surface-cache-terrain';
 import { invertAffine } from './tracer-words';
 
@@ -37,7 +37,7 @@ export interface ChartRect {
 
 /** A resident tile with its packing at its level and its atlas blocks; `rect`: only that part of one chart (a chart's unit), its texels row by row. */
 export interface TileTexels {
-  readonly tile: BlockTile | ArchTile | ModelTile;
+  readonly tile: ArchTile | ModelTile;
   readonly level: number;
   readonly packing: TilePacking;
   readonly charts: readonly SurfaceChart[];
@@ -97,25 +97,6 @@ export function patchTexelAddresses(src: PatchTexels, from: number, to: number, 
 
 /** A point of chart `c` of a tile at (u, v) metres: position and normal. */
 type ChartPoint = (c: number, u: number, v: number, out: Float32Array, at: number) => void;
-
-function blockPoint(t: BlockTile): ChartPoint {
-  const made = t.made!;
-  const s = t.grid.cellSize;
-  return (c, u, v, out, at) => {
-    const face = made.frames[c * 4]!;
-    const axis = face >> 1;
-    const [pu, pv] = FACE_PLANE_AXES[axis]!;
-    const p = [0, 0, 0];
-    // The face of the slice's cells: their far side when it faces +axis.
-    p[axis] = (made.frames[c * 4 + 1]! + (face & 1 ? 0 : 1)) * s[axis]!;
-    p[pu] = made.frames[c * 4 + 2]! * s[pu]! + u;
-    p[pv] = made.frames[c * 4 + 3]! * s[pv]! + v;
-    for (let k = 0; k < 3; k += 1) {
-      out[at + k] = t.origin[k]! + p[k]!;
-      out[at + 3 + k] = k === axis ? (face & 1 ? -1 : 1) : 0;
-    }
-  };
-}
 
 function archPoint(t: ArchTile): ChartPoint {
   const comps = t.made.components;
@@ -188,7 +169,7 @@ function modelUv1Point(t: ModelTile, iw: number): ChartPoint {
 export function tileTexelPoints(src: TileTexels, from: number, to: number, out: Float32Array, at: number): void {
   const { tile, level, packing, charts } = src;
   const uv1 = tile.kind === 'model' && tile.chart?.kind === 'area' && tile.set.surfels?.uv1 != null ? modelUv1Point(tile, areaTexels(tile.chart.w, level)) : null;
-  const area = tile.kind === 'blocks' ? blockPoint(tile) : tile.kind === 'arch' ? archPoint(tile) : uv1;
+  const area = tile.kind === 'arch' ? archPoint(tile) : uv1;
   const rect = src.rect;
   if (rect !== undefined) {
     const chart = charts[rect.chart]!;
@@ -248,13 +229,13 @@ export interface ChartUnitShape {
 }
 
 /**
- * An area chart of a block or architecture tile cut into units of at most
+ * An area chart of an architecture tile cut into units of at most
  * `CHART_UNIT_TEXELS` a side (empty: a model's chart, whose surfels are lit
  * as one unit with their tile).
  */
-export function chartUnits(tile: BlockTile | ArchTile | ModelTile, c: number, chart: SurfaceChart, place: { readonly w: number; readonly h: number }, level: number): ChartUnitShape[] {
+export function chartUnits(tile: ArchTile | ModelTile, c: number, chart: SurfaceChart, place: { readonly w: number; readonly h: number }, level: number): ChartUnitShape[] {
   if (chart.kind !== 'area' || tile.kind === 'model') return [];
-  const at = tile.kind === 'blocks' ? blockPoint(tile) : archPoint(tile);
+  const at = archPoint(tile);
   const p = new Float32Array(TEXEL_POINT_FLOATS);
   const iw = areaTexels(chart.w, level);
   const ih = areaTexels(chart.h, level);

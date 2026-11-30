@@ -20,7 +20,6 @@ import { editorRendererChoice, setEditorRendererChoice } from '../../viewport/re
 import type { WorkspaceAction, WorkspaceState } from '../../session/editor-window';
 import type { ClientRef, ReportFailure, SetNotice, ViewportRef } from './commands';
 import type { usePlaySession } from './usePlaySession';
-import type { useBlockLayers } from './useBlockLayers';
 import type { useTerrainTools } from './useTerrainTools';
 import type { useProjectContent } from './useProjectContent';
 import type { useSceneEditing } from './useSceneEditing';
@@ -48,7 +47,6 @@ export interface EditorMountDeps {
   play: Pick<PlaySession, 'setPlaying' | 'setPlayInfo' | 'bridgeRef' | 'forwardRelayRef'>;
   /** Answers the backend's "Bake lighting" requests (the Lighting window's run, made after the mount). */
   lightingBakeRef: MutableRefObject<(relayId: string, sceneId: string) => void>;
-  blocks: Pick<ReturnType<typeof useBlockLayers>, 'setBlockEditor' | 'blockHandlersRef'>;
   terrainTools: ReturnType<typeof useTerrainTools>;
   content: ReturnType<typeof useProjectContent>;
   /** The copies' edits (the scene editing hook is made after the mount). */
@@ -76,9 +74,8 @@ export interface EditorMountDeps {
 export function useEditorMount(deps: EditorMountDeps): void {
   // The viewport and session client are made once per mount: the effect reads the first render's deps.
   useEffect(() => {
-    const { cfg, clientRef, viewportRef, viewportHostRef, gestureRef, modelFilesRef, materialLibraryRef, loadTextureRef, previewTextureRef, workspaceRef, snappingRef, shiftRef, enterEditModeRef, gizmoMode, play, blocks, terrainTools, content, editCopies, forgetAssetPreview, refreshEntities, setLiveTransform, setUi, setCenterTab, workspaceDispatch, setSessionClient, setSceneRenderer, setViewFailures, setInstanceChunks, setSelectedId, setSelectedCopy, setSnapSettingsState, setTileThumbnails, setCatalogTick, reportFailure, setNotice } = deps;
+    const { cfg, clientRef, viewportRef, viewportHostRef, gestureRef, modelFilesRef, materialLibraryRef, loadTextureRef, previewTextureRef, workspaceRef, snappingRef, shiftRef, enterEditModeRef, gizmoMode, play, terrainTools, content, editCopies, forgetAssetPreview, refreshEntities, setLiveTransform, setUi, setCenterTab, workspaceDispatch, setSessionClient, setSceneRenderer, setViewFailures, setInstanceChunks, setSelectedId, setSelectedCopy, setSnapSettingsState, setTileThumbnails, setCatalogTick, reportFailure, setNotice } = deps;
     const { setPlaying, setPlayInfo, bridgeRef, forwardRelayRef } = play;
-    const { setBlockEditor, blockHandlersRef } = blocks;
     if (!cfg.current.ok) return;
     const config = cfg.current.config;
     const client = new SessionClient(config, {
@@ -224,22 +221,6 @@ export function useEditorMount(deps: EditorMountDeps): void {
     setSceneRenderer(viewport.rendererInfo());
     viewportRef.current = viewport;
     viewport.setHidden(workspaceRef.current.view === 'game');
-    // The block tools (a stroke is one editBlocks, sent on release).
-    const blockEd = viewport.blockEditor({
-      onCommit: async (entityId, edits) => {
-        const r = await client.command('editBlocks', { entityId, edits }, client.projection.revision);
-        if (!r.ok && (r.response as { code?: string }).code === 'no_change') return false;
-        if (!r.ok) setNotice(`Block edit failed: ${(r.response as { message?: string }).message ?? (r.response as { code?: string }).code ?? 'unknown error'}`);
-        else blockHandlersRef.current?.onCommitted(entityId, edits);
-        return r.ok;
-      },
-      onPick: (cell) => blockHandlersRef.current?.onPick(cell),
-      onSelect: (box) => blockHandlersRef.current?.onSelect(box),
-      onHover: (at, cell) => blockHandlersRef.current?.onHover(at, cell),
-      onPickCell: (at, cell) => blockHandlersRef.current?.onPickCell(at, cell),
-      onRefused: (message) => setNotice(message),
-    });
-    setBlockEditor(blockEd);
     // The terrain tools (a stroke is one editTerrain, previewed on the GPU, sent on release).
     terrainTools.makeTerrainEditor(client);
     setSnapSettingsState(loadSnapSettings(typeof window !== 'undefined' ? window.localStorage : null, config.projectId));

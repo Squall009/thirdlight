@@ -154,48 +154,9 @@ export function packResolveTable(scene: SurfaceScene, cache: SurfaceCache): Reso
   const input = scene.input;
   const resident = new Map<string, Resident>();
   cache.forEachResident((key, level, blocks, packing, charts) => resident.set(key, { level, blocks, packing, charts }));
-  // Block layers: a column table per layer over its chunk columns.
-  const layers = input.blocks ?? [];
-  const lrec = w.alloc(layers.length * LAYER_R_WORDS);
-  w.setU(0, layers.length);
-  w.setU(1, lrec);
-  layers.forEach((layer, li) => {
-    const g = layer.grid;
-    const at = lrec + li * LAYER_R_WORDS;
-    const cx0 = Math.floor(g.min[0]! / 16);
-    const cz0 = Math.floor(g.min[2]! / 16);
-    const ncx = Math.floor((g.max[0]! - 1) / 16) - cx0 + 1;
-    const ncz = Math.floor((g.max[2]! - 1) / 16) - cz0 + 1;
-    for (let k = 0; k < 3; k += 1) {
-      w.setU(at + k, g.min[k]! | 0);
-      w.setU(at + 3 + k, g.max[k]! - g.min[k]!);
-      w.setF(at + 6 + k, g.cellSize[k]!);
-    }
-    w.setU(at + 9, cx0 | 0);
-    w.setU(at + 10, cz0 | 0);
-    w.setU(at + 11, ncx);
-    w.setU(at + 12, ncz);
-    const cols = w.alloc(ncx * ncz);
-    w.setU(at + 13, cols);
-    for (let cz = cz0; cz < cz0 + ncz; cz += 1) {
-      for (let cx = cx0; cx < cx0 + ncx; cx += 1) {
-        const tile = view.blockTiles.get(`${li}/${cx},${cz}`);
-        if (tile === undefined || cache.levelOf(tile.key) === null) continue;
-        tile.charts();
-        const made = tile.made!;
-        const rec = w.alloc(3);
-        const keys = w.alloc(made.keys.length * 2);
-        for (let i = 0; i < made.keys.length; i += 1) {
-          w.setU(keys + i * 2, made.keys[i]!);
-          w.setU(keys + i * 2 + 1, ((made.chartOf[i]! << 16) | made.offsets[i]!) >>> 0);
-        }
-        w.setU(rec, made.keys.length);
-        w.setU(rec + 1, keys);
-        w.setU(rec + 2, putCharts(w, resident.get(tile.key)));
-        w.setU(cols + (cz - cz0) * ncx + (cx - cx0), rec);
-      }
-    }
-  });
+  // Block layers: no scene kind feeds them any more; the header keeps their count (none) so the table's format is unchanged.
+  w.setU(0, 0);
+  w.setU(1, w.alloc(0));
   // Terrains: the local → world map and the rings resident now.
   const terrains = input.terrain ?? [];
   const trec = w.alloc(terrains.length * TERRAIN_R_WORDS);

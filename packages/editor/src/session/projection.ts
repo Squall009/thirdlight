@@ -736,11 +736,6 @@ export class Projection {
       // Script libraries too (their dependents' records by the prefab projection).
       case 'setScriptLibrary':
       case 'setScriptLibraries':
-      // Block content and cells are tracked by the client (it reads the chunks a change names).
-      case 'editBlocks':
-      case 'setBlockType':
-      case 'setCellFields':
-      case 'setBlockStamp':
       // Kits too.
       case 'setKit':
       // Voxel kits (the editor reads them from the next full state).

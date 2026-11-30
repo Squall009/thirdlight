@@ -322,13 +322,11 @@ export interface StepContext {
   readonly inputStatus?: import('./input-status').InputStatusView;
   /** The project's debug commands (declared and received per phase; the behavior host adds the handler). */
   readonly debug?: { command(name: string, options?: DebugCommandOptions): readonly DebugCommandArgs[] };
-  /** The block layers of the loaded scenes (`ctx.grid`). */
-  readonly grid?: import('./grid').BehaviorGrid;
-  /** The terrains' and block layers' scatter copies (`ctx.scatter`). */
+  /** The terrains' scatter copies (`ctx.scatter`). */
   readonly scatter?: import('./scatter-copies').BehaviorScatter;
   /** The loaded splines (`ctx.splines`). */
   readonly splines?: import('./splines').BehaviorSplines;
-  /** The ground of block layers and terrains (`ctx.surface`). */
+  /** The ground of terrains (`ctx.surface`). */
   readonly surface?: import('./surface').BehaviorSurface;
   /** The voxel worlds of the loaded scenes (`ctx.voxels`). */
   readonly voxels?: import('./voxel-api').BehaviorVoxels;

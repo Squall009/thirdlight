@@ -52,7 +52,6 @@ export function TilesColumn(p: TerrainColumnProps): JSX.Element {
       <EditPanels
         panels={[
           { id: 'import-heightmap', title: 'Import heightmap', dock: 'r', collapsed: true, badge: '16-bit PNG or RAW', render: () => <div className="tl-dpanel__pad"><HeightmapImport p={p} at={picked} /></div> },
-          { id: 'from-blocks', title: 'From a block layer', dock: 'r', collapsed: true, badge: `${p.blockLayers.length} block layer${p.blockLayers.length === 1 ? '' : 's'}`, render: () => <div className="tl-dpanel__pad"><ConvertBlocks p={p} /></div> },
         ]}
       />
     </div>
@@ -142,31 +141,6 @@ function HeightmapImport({ p, at: picked }: { p: TerrainColumnProps; at: readonl
       {error !== null && <p className="tl-inspector__error">{error}</p>}
       <button type="button" className="tl-btn tl-btn--primary" aria-label="import" disabled={file === null || busy || p.locked} onClick={() => void submit()}>
         {busy ? 'Importing…' : 'Import'}
-      </button>
-    </div>
-  );
-}
-
-/** A block layer's surface (its corner heights) and paint laid onto the terrain; the block layer is not changed. */
-function ConvertBlocks({ p }: { p: TerrainColumnProps }): JSX.Element {
-  const [source, setSource] = useState('');
-  if (p.blockLayers.length === 0) return <p className="tl-hint">The scene has no block layer to convert.</p>;
-  return (
-    <div className="tl-sec__stack">
-      <p className="tl-hint">Lay a block layer's surface (its corner heights) and paint onto the terrain; cells over empty columns become holes. The block layer is not changed.</p>
-      <div className="tl-frow">
-        <span className="tl-frow__label">Block layer</span>
-        <select className="tl-input" aria-label="convert source" value={source} onChange={(e) => setSource(e.target.value)}>
-          <option value="">(choose)</option>
-          {p.blockLayers.map((l) => (
-            <option key={l.entityId} value={l.entityId}>
-              {l.name}
-            </option>
-          ))}
-        </select>
-      </div>
-      <button type="button" className="tl-btn tl-btn--small" aria-label="convert block layer" disabled={source === '' || p.locked} onClick={() => void p.run('Convert block layer', 'editTerrain', { entityId: p.entityId, kind: 'fromBlocks', source })}>
-        Convert
       </button>
     </div>
   );

@@ -49,7 +49,6 @@ import * as TSLTyped from 'three/tsl';
 import { PROBE_ATLAS_PADDING } from '@thirdlight/project-model';
 
 import type { N } from './effects-tsl';
-import { applyBlockOcclusion } from './block-ao-lighting';
 import { isClusterHeatNode } from './cluster-heat';
 import { drawsClustered, isClusteredLights } from './cluster-lights';
 import { localLightsCacheKey, splitLocalLights } from './local-lights';
@@ -452,8 +451,6 @@ class ProbeOrderedLightsNode extends (THREE.LightsNode as unknown as new () => {
   private setupOrdered(builder: N, all: LightNodeLike[]): void {
     // Local lights left out of a build in mode none.
     const nodes = splitLocalLights(builder, all);
-    // A block chunk's corner shading darkens the indirect light whatever lights it.
-    applyBlockOcclusion(builder);
     const probe = nodes.find((n) => n.isProbeLightingNode === true);
     // The voxel light volume replaces the held light as the probes do, after them (where it holds light, its own).
     const volume = nodes.find((n) => n.isVoxelLightVolumeNode === true);

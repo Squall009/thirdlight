@@ -255,10 +255,10 @@ export interface EntityComponentsV3 extends EntityComponentsV2 {
   modelAnimation?: ModelAnimationComponent;
   /** Scene schemaVersion 4 only: an instance set. */
   instances?: InstancesComponent;
-  /** v4 only: a grid of blocks (its cells are the scene's `blocks`). */
-  blockLayer?: import('./block-layers').BlockLayerComponent;
-  /** v4 only: the metadata a prop writes into the block cells beneath it. */
-  blockFootprint?: import('./block-layers').BlockFootprintComponent;
+  /** v4 only: a retired block layer (its cells are the scene's `blocks`), kept as read. */
+  blockLayer?: import('./retired-formats').RetiredObject;
+  /** v4 only: a retired block footprint, kept as read. */
+  blockFootprint?: import('./retired-formats').RetiredObject;
   /** v4 only: the behavior group the entity's behavior belongs to (game modes tick groups). */
   behaviorGroup?: import('./modes').BehaviorGroupComponent;
 }
@@ -370,8 +370,8 @@ export interface SceneV4 {
   /** What the upgrade of a former 2D project converted here, until each item is saved again (`migrated-2d.ts`). */
   migratedFrom2D?: import('./migrated-2d').Migrated2DMarks;
   entities: SceneEntityV3[];
-  /** The block layers' cells and regions (one entry per layer holding any; absent = none). */
-  blocks?: import('./block-layers').BlockLayerData[];
+  /** Retired block layers' cells and regions, kept as read (absent = none). */
+  blocks?: import('./block-chunk-binary').BlockLayerData[];
 }
 
 /**
@@ -514,12 +514,12 @@ export interface ContentCatalogV4 extends Omit<ContentCatalogV3, 'game'> {
   effects?: import('./effects').EffectDef[];
   /** Shared script libraries behaviors import as `@lib/<id>` (absent = none). */
   scriptLibraries?: import('./script-libraries').ScriptLibrary[];
-  /** Block definitions for block layers (absent = none). */
-  blockTypes?: import('./block-layers').BlockType[];
-  /** The cell metadata schema (absent = none). */
-  cellFields?: import('./block-layers').CellField[];
-  /** Saved cell patterns (absent = none). */
-  blockStamps?: import('./block-layers').BlockStamp[];
+  /** Retired block types, kept as read (absent = none). */
+  blockTypes?: import('./retired-formats').RetiredObject[];
+  /** Retired cell fields, kept as read (absent = none). */
+  cellFields?: import('./retired-formats').RetiredObject[];
+  /** Retired block stamps, kept as read (absent = none). */
+  blockStamps?: import('./retired-formats').RetiredObject[];
   /** Kits: a trim sheet, presets, block types and piece slots gathered as one item (editor-side; absent = none). */
   kits?: import('./kits').KitDef[];
   /** Voxel kits: a material type's detail pieces per case and section (shipped whole; absent = none). */

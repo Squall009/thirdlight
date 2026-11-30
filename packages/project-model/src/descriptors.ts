@@ -37,7 +37,6 @@
  */
 
 import { UI_DESCRIPTORS } from './ui-descriptors';
-import { blockFootprint, blockLayer } from './block-descriptors';
 import { terrain } from './terrain-descriptor';
 import { spline } from './spline-descriptor';
 import { architecture } from './architecture-descriptor';
@@ -98,8 +97,6 @@ const COMPONENTS: readonly ComponentDescriptor[] = [
   behavior,
   prefab,
   folder,
-  blockLayer,
-  blockFootprint,
   behaviorGroupC,
   terrain,
   spline,
@@ -120,7 +117,7 @@ const COMPONENTS: readonly ComponentDescriptor[] = [
  * structure's, a water body's or a fog body's definition is authoring data an export
  * leaves out (a game reads its voxels, `ctx.voxels`).
  */
-const SCRIPT_UNREADABLE: ReadonlySet<string> = new Set(['folder', 'instances', 'blockLayer', 'terrain', 'vertexPaint', 'voxelStructure', 'waterBody', 'fogBody']);
+const SCRIPT_UNREADABLE: ReadonlySet<string> = new Set(['folder', 'instances', 'terrain', 'vertexPaint', 'voxelStructure', 'waterBody', 'fogBody']);
 /** The object's own fields scripts read (`locked` is editor-only; `components` is the rest of the table). */
 const SCRIPT_OBJECT_READ: ReadonlySet<string> = new Set(['id', 'name', 'parentId', 'active', 'visible', 'static', 'keepLoaded', 'tags']);
 /**

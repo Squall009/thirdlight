@@ -17,16 +17,16 @@ import { planeCoords, planePoint, planeVector } from '@thirdlight/project-model'
 import type { CharacterMoveResult3D, CharacterState3D, OverlapShape3D, PhysicsHit, PhysicsPlane, PhysicsPort3D, PhysicsQuat, PhysicsQueryFilter3D, PhysicsStepClient, RaycastHit, Vec2 } from './ports';
 import type { PointerSample } from './actions';
 import type { RuntimeViews } from './views';
-import type { RuntimeGrid } from './grid';
 import type { PlaneLocks } from './plane-locks';
 import type { BodySuspension } from './body-suspension';
+import type { RuntimeLevel } from './level-sim';
 
 /** What the queries read of the runtime (read at each call: the runtime makes its parts after this). */
 export interface PhysicsQueryHost {
   readonly physics3d: PhysicsPort3D | undefined;
   readonly controllers: PlayerControllers;
   readonly views: RuntimeViews;
-  readonly grid: RuntimeGrid;
+  readonly level: RuntimeLevel;
   readonly tags: LiveTagIndex | null;
   readonly planes: PlaneLocks;
   /** The default plane of the scene an object is in (null: none). */
@@ -239,8 +239,8 @@ export class PhysicsQueries {
     if (hit === null) return null;
     const p = hit.point ?? { x: origin[0]! + u[0]! * hit.distance, y: origin[1]! + u[1]! * hit.distance, z: origin[2]! + u[2]! * hit.distance };
     const entityId = colliderEntityOf(hit.entityId);
-    // A block layer's chunk: the layer, and the cell just inside the surface the ray hit (1 mm behind it); a scatter copy: its address.
-    const detail = entityId !== hit.entityId ? this.h.grid.hitDetail(entityId, hit.entityId, [p.x - hit.normal.x * 1e-3, p.y - hit.normal.y * 1e-3, p.z - hit.normal.z * 1e-3]) : {};
+    // A scatter copy: its address.
+    const detail = entityId !== hit.entityId ? this.h.level.hitDetail(hit.entityId) : {};
     return Object.freeze({ entityId, point: [p.x, p.y, p.z], normal: [hit.normal.x, hit.normal.y, hit.normal.z], distance: hit.distance, ...detail }) as PhysicsHit;
   }
 

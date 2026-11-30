@@ -14,7 +14,7 @@ import { KIT_STANDARD_SLOTS } from '@thirdlight/project-model/limits';
 export interface KitSummaryProps {
   kit: KitDef;
   /** Names of the items a kit can name, by id. */
-  names: { materials: ReadonlyMap<string, string>; graphs: ReadonlyMap<string, string>; blockTypes: ReadonlyMap<string, string> };
+  names: { materials: ReadonlyMap<string, string>; graphs: ReadonlyMap<string, string> };
 }
 
 function Part(p: { id: string; names: ReadonlyMap<string, string> }): JSX.Element {
@@ -45,7 +45,6 @@ export function KitSummary({ kit, names }: KitSummaryProps): JSX.Element {
       {kit.description !== undefined && <div className="tl-assets__source">{kit.description}</div>}
       <Row label="Trim sheet">{kit.trimMaterial === undefined ? 'none' : <Part id={kit.trimMaterial} names={names.materials} />}</Row>
       <Row label="Presets">{list(kit.presets, names.graphs)}</Row>
-      <Row label="Block types">{list(kit.blockTypes, names.blockTypes)}</Row>
       <div className="tl-field__label">Pieces</div>
       <ul className="tl-kit-slots" aria-label="kit pieces">
         {slots.map(({ slot, label }) => {

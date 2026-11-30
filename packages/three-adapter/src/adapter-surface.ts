@@ -96,7 +96,6 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     p.batcher?.dispose();
     p.viewCull.dispose();
     p.occlusion.dispose();
-    level.blockView.dispose();
     level.terrains.dispose();
     level.splines.dispose();
     level.archHost.dispose();
@@ -187,8 +186,6 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
       state.lightmaps = x.lightmapSetOf(bakes);
       p.probes.setBakes(bakes);
       p.surfaceLight?.setBakes(bakes);
-      for (const id of level.blockView.layerIds()) level.blockView.setLightmapUv(id, state.lightmaps?.hasChunks(id) === true);
-      level.blockView.remeshAll();
     },
     setLightingView: (view) => {
       p.surfaceLight?.setLightingView(view);
@@ -246,7 +243,6 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     instanceSet: (entityId) => models.realization?.instanceSet(entityId) ?? null,
     instanceBuffer: (digest) => models.realization?.instanceBuffer(digest),
     modelFailures: () => models.realization?.failures() ?? new Map(),
-    blockLayers: () => level.blockView,
     seeThrough: () => level.seeThrough,
     terrainDiagnostics: () => (level.terrains.ids().length > 0 ? level.terrains.diagnostics() : null),
     terrains: () => level.terrains,

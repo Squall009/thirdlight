@@ -14,8 +14,7 @@
  */
 import { decodeTerrainTile, encodeTerrainOverview, readTerrainTileBlob, terrainOverviewTile, wrapTerrainOverview, type TerrainComponent, type TerrainOverviewTile, type TerrainTile } from '@thirdlight/project-model';
 
-import type { BlockDataBlob } from './block-chunk-data';
-import type { GzipPort } from './export-types';
+import type { BuildBlob, GzipPort } from './export-types';
 
 /**
  * Tiles' overviews kept between builds, by tile digest (each a few
@@ -43,7 +42,7 @@ function overviewOfTile(digest: string, read: (digest: string) => Uint8Array, gz
  * packer per build collects the blobs. `read` gives a tile blob's stored
  * bytes by digest (throws when it cannot).
  */
-export function terrainOverviewPacker(hash: (bytes: Uint8Array) => string, gzip: GzipPort | undefined, read: (digest: string) => Uint8Array): { pack(doc: unknown): unknown; blobs(): BlockDataBlob[] } {
+export function terrainOverviewPacker(hash: (bytes: Uint8Array) => string, gzip: GzipPort | undefined, read: (digest: string) => Uint8Array): { pack(doc: unknown): unknown; blobs(): BuildBlob[] } {
   const blobs = new Map<string, Uint8Array>();
   const byTiles = new Map<string, string>();
   const overviewOf = (c: TerrainComponent): string => {

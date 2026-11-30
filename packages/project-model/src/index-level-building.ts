@@ -1,168 +1,11 @@
 /**
- * The public names of block layers, heightfield terrain, their splines and scatter, and generated architecture:
+ * The public names of heightfield terrain, its splines and scatter, and generated architecture (and a retired
+ * block layer's stored chunks):
  * one part of the package's index, kept apart so the index has room.
  */
-// Block layers — data model, grid, edits, meshing, PNG heightmaps.
-export {
-  BLOCK_LAYER_DEFAULT,
-  BLOCK_LIMITS,
-  BLOCK_SHAPES,
-  BLOCK_UV_MODES,
-  CELL_FIELD_KEY_RE,
-  CELL_FIELD_TYPES,
-  CHUNK_SIZE,
-  REGION_ID_RE,
-  blockCellKey,
-  blockTypeSolid,
-  blockVariantUv,
-  canonicalBlockCell,
-  canonicalBlockChunk,
-  canonicalBlockLayerComponent,
-  canonicalBlockFootprint,
-  validateBlockFootprintComponent,
-  BLOCK_FOOTPRINT_MAX,
-  type BlockFootprintComponent,
-  canonicalBlockStamp,
-  canonicalBlockStamps,
-  canonicalBlockType,
-  canonicalBlockTypes,
-  canonicalCellFields,
-  canonicalRuns,
-  canonicalSceneBlocks,
-  cellFieldDefault,
-  cellFieldValueError,
-  composeBlockContent,
-  composeBlockLayers,
-  rotatedFootprint,
-  blockTypeSlopes,
-  BLOCK_CORNER_STEPS,
-  BLOCK_CORNER_MAX,
-  BLOCK_LAYER_FIELDS,
-  BLOCK_MAX_SLOPE_RANGE,
-  BLOCK_PLANE_Z_MAX,
-  BLOCK_SMOOTH_ANGLE_RANGE,
-  BLOCK_TOP_SUBDIVISIONS,
-  validateBlockCell,
-  validateBlockLayerComponent,
-  validateBlockRegion,
-  validateBlockStamp,
-  validateBlockStamps,
-  validateBlockType,
-  validateBlockTypes,
-  validateCellFields,
-  validateSceneBlocks,
-  type BlockCell,
-  type BlockChunk,
-  type BlockContentView,
-  type BlockLayerComponent,
-  type BlockLayerData,
-  type BlockRegion,
-  type BlockShape,
-  type BlockUvMode,
-  type BlockStamp,
-  type BlockType,
-  type BlockVariant,
-  type CellField,
-  type CellFieldType,
-  type CellMetaValue,
-} from './block-layers';
-export {
-  BLOCK_EDIT_KINDS,
-  BLOCK_EDIT_MAX_CELLS,
-  BLOCK_COLUMN_BYTES,
-  BLOCK_EDGE_BYTES,
-  BLOCK_EDIT_MAX_EDITS,
-  PAINT_TARGETS,
-  SURFACE_EDIT_MAX_COLUMNS,
-  blockEditsShapeError,
-  BlockGrid,
-  applyBlockEdits,
-  autoVariant,
-  boxContains,
-  cellCenter,
-  cellKeyOf,
-  cellOfKey,
-  chunkKeyOf,
-  compareChunkKeys,
-  edgeAutoVariant,
-  effectiveCellMeta,
-  pickCell,
-  regionCells,
-  regionContains,
-  subtractBox,
-  worldToCell,
-  type BlockEdit,
-  type BlockEditContext,
-  type BlockEditResult,
-  type BlockGridReader,
-  type BlockLayerMemory,
-  type BlockPick,
-  type BlockRotation,
-  type PaintTarget,
-  type Vec3Like,
-} from './block-grid';
-export {
-  COLLISION_PIECE_LIMITS,
-  blockTopOptions,
-  chunkOfCell,
-  collisionLooks,
-  collisionMeshChunk,
-  meshBlockChunk,
-  shapeSource,
-  type BlockLookResolver,
-  type BlockMeshSource,
-  type BlockTopOptions,
-  type ChunkMeshPart,
-  type CollisionMeshPiece,
-} from './block-mesh';
-export { SCULPT_LIMITS, SCULPT_OPS, columnHeights, sculptHeights, setColumnSurface, type ColumnHeights, type SculptDab, type SculptOp } from './block-sculpt';
-// The paint brush (any paint target) and a block layer's surface paint.
+// The paint brush (any paint target).
 export { BRUSH_FALLOFFS, BRUSH_HARDNESS_DEFAULT, BRUSH_MASK_LIMITS, BRUSH_STROKE_KEYS, PAINT_BRUSH_LIMITS, StrokeCoverage, brushFalloff, brushHalfRadius, brushMask, brushStrokeError, brushStrokeOptions, paintBrushError, paintPoint, strokeAmount, strokeCoverage, type BrushFalloff, type BrushMask, type BrushStrokeOptions, type DabStroke, type PaintBrush, type PaintLayout } from './paint-brush';
-export {
-  BLOCK_EDGE_SHAPES,
-  BLOCK_EDGE_SIDES,
-  BLOCK_EDGE_THICKNESS,
-  BLOCK_PLACEMENTS,
-  blockTypeIsEdge,
-  canonicalBlockEdge,
-  edgeBlocks,
-  edgeCollides,
-  edgeFrame,
-  edgeInBounds,
-  edgeInBox,
-  edgeLookMetres,
-  edgeOfSide,
-  liveEdgePlacement,
-  sideOfAxis,
-  validateBlockEdge,
-  type BlockEdge,
-  type BlockEdgeAxis,
-  type BlockEdgeSide,
-  type BlockPlacement,
-  transformEdge,
-  type EdgesEdit,
-} from './block-edges';
-export {
-  BLOCK_CONNECT_PIECES,
-  BLOCK_CONNECT_WITH_MAX,
-  BLOCK_EDGE_CONNECT_PIECES,
-  blockTypeConnects,
-  cellConnectNeighbours,
-  edgeConnectNeighbours,
-  edgeEnds,
-  resolveCellLook,
-  resolveEdgeLook,
-  type BlockConnect,
-  type BlockConnectLook,
-  type BlockConnectPiece,
-  type ConnectedLook,
-  type ConnectGrid,
-} from './block-connect';
-export { LIVE_BLOCK_PREFAB_REFUSED, LIVE_BLOCK_ROOT_MERGED, LIVE_BLOCK_ROOT_REFUSED, blockLookEntities, blockTypeLive, liveBlockIds, liveBlockPlacement, liveBlockPrefabProblem, liveBlockPrefix, liveBlockRootId, liveEdgeRootId } from './block-live';
-export { chunkMeshPaint, type ChunkPaintOptions, type PaintedGeometry } from './block-paint-mesh';
-export { chunkMeshAO, type AoGeometry } from './block-ao';
-export { UNPAINTED_WALL, WALL_PAINT_MAX_STEPS, WALL_PAINT_STEP_METRES, WALL_POINT_BYTES, WALL_SIDE_AXES, canonicalWallPaint, decodeWallPaint, encodeWallPaint, wallPaintAt, wallPaintDab, wallPaintError, wallPaintSteps, wallPointKey, wallPointOfKey, type WallPaint, type WallPaintSurface, type WallSteps } from './block-wall-paint';
-// Trim sheets: the trim material's row table, strip coordinates, mip bounds, padding checks; generated meshes' paint.
+// Trim sheets: the trim material's row table, strip coordinates, mip bounds, padding checks.
 export {
   TRIM_DATA_GLTF_ATTRIBUTE,
   TRIM_DATA_OCCLUSION,
@@ -207,18 +50,10 @@ export {
   type TrimSheetError,
   type TrimSheetProblem,
 } from './trim-sheet';
-export { paintArchitectureColours } from './trim-paint';
-export { cutWallPolygon, type CutVertex } from './block-wall-cut';
 export { SEE_THROUGH_DEFAULTS, SEE_THROUGH_FIELDS, SEE_THROUGH_LIMITS, SEE_THROUGH_NUMBER_FIELDS, SEE_THROUGH_OCCLUDERS, SEE_THROUGH_SUBJECTS, SEE_THROUGH_SETTING_KEYS, seeThroughSettingsOf, seeThroughSettingsOfProject, type SeeThroughSettings } from './see-through';
 export { CUTAWAY_FADE_RANGE, CUTAWAY_FADE_SECONDS } from './cutaway-layer';
-export { canonicalBlockCutaway, cutawayCuts, cutawayPlaneKey, cutawaySeams, cutawayZoneKeys, cutawayZones, validateBlockCutaway, type BlockCutaway, type BlockCutawayRegion, type CutawayBox, type CutawayZone } from './block-cutaway';
-export { blockKitNames, canonicalBlockTypeKits, canonicalLayerKits, composeBlockTypeKits, kitKey, kitRegionsMissing, kitSwapCollides, kitZones, validateBlockTypeKits, validateLayerKits, type BlockKitSwap, type BlockLayerKit, type KitZone } from './block-kit';
-export { BlockKitView, blockKitView, swapBlockCell, swapBlockEdge } from './block-kit-view';
-export { BlockWalkGraph, WALK_QUERY_MAX_NODES, findWalkPath, footprintAnchors, walkReach, type WalkGraphOptions, type WalkPathResult, type WalkPlace, type WalkSearchOptions, type WalkSettings, type WalkStep } from './block-walk';
-export { WALK_METRES_RANGE, canonicalBlockLayerWalk, defaultWalkSettings, validateBlockLayerWalk, walkSettingsOf, type BlockLayerWalk } from './block-walk-settings';
-export { BLOCK_CHECK_EXAMPLES, blockLayerChecks, type BlockCheckCode, type BlockLayerCheck } from './block-checks';
-export { BLOCK_PAINT_LAYOUT, PAINT_BYTES, PAINT_CHANNELS, PAINT_CHUNK_SIZE, PAINT_VERTICES, PAINT_WETNESS_CHANNEL, chunkPaintColors, chunkPaintError, chunksOfVertex, decodeChunkPaint, encodeChunkPaint, isUnpainted, paintDab, paintOffset, unpaintedChunk, type PaintSurface } from './block-paint';
-export { BLOCK_CHUNK_COMPRESSION, BLOCK_CHUNK_DATA_KEY, BLOCK_CHUNK_HEADER_BYTES, decodeBlockChunks, encodeBlockChunks, readBlockChunkData, wrapBlockChunkData, type BlockChunkCompression } from './block-chunk-binary';
+// A retired block layer's stored chunks, as the store reads and writes its chunk files (kept, not read).
+export { BLOCK_CHUNK_COMPRESSION, BLOCK_CHUNK_DATA_KEY, BLOCK_CHUNK_HEADER_BYTES, decodeBlockChunks, encodeBlockChunks, readBlockChunkData, wrapBlockChunkData, type BlockChunkCompression, type BlockCell, type BlockChunk, type BlockEdge, type BlockLayerData, type BlockRegion, type CellMetaValue } from './block-chunk-binary';
 export { BINARY_COMPRESSION, BINARY_HEADER_BYTES, hasBinaryMagic, readBinaryBlob, wrapBinaryBlob, type BinaryCompression } from './binary-container';
 export {
   TERRAIN_FIELDS,
@@ -341,7 +176,7 @@ export {
   type TerrainSculptDab,
   type TerrainSculptKind,
 } from './terrain-edit';
-export { HEIGHTMAP_FORMATS, HEIGHTMAP_MAX_SAMPLES, TERRAIN_ADD_TILES_MAX, blockLayerToTerrain, decodeHeightmap, extendTerrainTiles, importHeightmap, type BlockLayerSource, type Heightmap, type HeightmapFormat, type HeightmapOptions } from './terrain-import';
+export { HEIGHTMAP_FORMATS, HEIGHTMAP_MAX_SAMPLES, TERRAIN_ADD_TILES_MAX, decodeHeightmap, extendTerrainTiles, importHeightmap, type Heightmap, type HeightmapFormat, type HeightmapOptions } from './terrain-import';
 export { TerrainField, terrainCellStep, type TerrainSample } from './terrain-field';
 // Edit layers: stamps, erosion and the splines combined over the hand-made ground into the drawn heights.
 export {
@@ -359,7 +194,6 @@ export {
   terrainLayerTileDigests,
   terrainStampRect,
   validateTerrainLayers,
-  type TerrainBlocksLayer,
   type TerrainErosionLayer,
   type TerrainLayer,
   type TerrainLayerKind,
@@ -370,8 +204,6 @@ export {
   type TerrainStampMode,
   type TerrainStampsLayer,
 } from './terrain-layers';
-// Block layers on a terrain: the ground meets their border, is cut or flattened under them, their paint carries across.
-export { TERRAIN_BLOCKS_BLEND_DEFAULT, TERRAIN_BLOCKS_BLEND_LIMITS, TERRAIN_BLOCKS_MODES, TERRAIN_BLOCKS_SINK, TerrainBlockSeam, type BlockSeamSample, type TerrainBlocksMode, type TerrainBlocksSettings, type TerrainBlocksSource } from './terrain-blocks';
 export {
   EROSION_FADE_SAMPLES,
   EROSION_LIMITS,
@@ -444,11 +276,10 @@ export {
   type ScatterSurface,
 } from './scatter';
 export { COVER_POINT_FLOATS, COVER_POINT_STEPS, bakeCoverPoints, coverPointAt, coverPointCopy, coverPointNormal, coverPointsBelow, type CoverPoint, type CoverPointSet } from './cover-points';
-export { blockScatterSurface, regionExcluder, terrainScatterSurface, type BlockScatterSource, type ScatterRegionLayer } from './scatter-surfaces';
+export { terrainScatterSurface } from './scatter-surfaces';
 export { MESH_COVER_CHUNK_METRES, meshCoverChunkRect, meshCoverChunks, meshScatterSurface, validateMeshCoverRules } from './mesh-scatter';
-export { SURFACE_TIE_METRES, surfaceAt, type SurfaceAt, type SurfaceBlockSource, type SurfaceSource, type SurfaceTerrainSource } from './surface-query';
+export { surfaceAt, type SurfaceAt, type SurfaceSource, type SurfaceTerrainSource } from './surface-query';
 export { bakeTerrainScatter, isScatterBlob, scatterBlobOf, scatterCellOfBlob, terrainChangedSamples, terrainTileRect } from './terrain-scatter';
-export { bakeBlockScatter, blockChunkRect, type BlockScatterContext, type BlockScatterStroke } from './block-scatter';
 export { architectureShipsMeshesOf, blockChunkStorageOf, maxSlopeClimbOf } from './content-settings';
 // Generated architecture: parameters in the scene, geometry made at load (sweeps, repeats and fills on a trim sheet).
 export {
@@ -478,7 +309,6 @@ export {
   type ArchitectureFillShape,
   type ArchitectureFloorHole,
   type ArchitectureModelRef,
-  type ArchitecturePaint,
   type ArchitectureStair,
   type ArchitectureOpening,
   type ArchitectureMask,
@@ -550,7 +380,7 @@ export {
 } from './arch-style';
 export { architectureRowMismatches, architectureRowTies, architectureTiedRow, fitsTrimRow, formatRowMetres, type ArchitectureRowMismatch, type ArchitectureRowTie } from './arch-style-rows';
 // Rooms and runs (closed and open outlines): shared walls, storeys, stairs; what a block layer reads of them.
-export { ARCHITECTURE_FLOOR_ON_CELLS, ARCHITECTURE_STAIR_SLOTS, ARCHITECTURE_STOREY_HEIGHT_FALLBACK, architectureLayerFurnishing, expandArchitecture, reversedPath, type ArchitectureExpandOptions } from './arch-rooms';
+export { ARCHITECTURE_FLOOR_ON_CELLS, ARCHITECTURE_STAIR_SLOTS, ARCHITECTURE_STOREY_HEIGHT_FALLBACK, expandArchitecture, reversedPath, type ArchitectureExpandOptions } from './arch-rooms';
 // Distances along an outline as the generator measures them (arcs, chamfers and offsets in): where an opening's `at` falls.
 export { samplePath as sampleArchitecturePath, type PathSamples as ArchitecturePathSamples } from './arch-path';
 // Floor plans and furnishing: room programs and furnishing sets (games' graphs), the splitter and the placer.
@@ -577,6 +407,4 @@ export { FLOOR_PLAN_TRIES, footprintZones, splitFloorPlan, type FloorPlan, type 
 export { FURNISH_CELL, furnishLights, furnishRoom, facingDir, facingOf, type FurnishedLight, type FurnishedProp, type FurnishOpening, type FurnishPin, type FurnishRoom } from './arch-furnish';
 export { buildingFloorPlan, buildingFrontDoors, floorPlanOutlines, propElement, standInElement, ARCHITECTURE_STAND_IN_SLOT } from './arch-building-plan';
 export { furnishingLightEntity, furnishingLightId, furnishingLightsOf, withFurnishingLights, type LightSourceEntity } from './arch-lights';
-export { architectureOpeningEdges, architecturePaintOf, architectureRoomRegions, architectureWallEdges } from './arch-room-grid';
 export { buildRoomGraph, portalDistance, portalRect, RoomGraph, roomVisibility, ROOM_OUTSIDE, walkRooms, type GraphPortal, type GraphPortalKind, type GraphRoom, type RoomGraphObject, type RoomVisibility, type ViewProjection } from './arch-portals';
-export { chunkLightmapLayout, type ChunkLightmapLayout } from './block-lightmap';

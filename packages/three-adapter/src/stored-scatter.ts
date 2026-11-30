@@ -1,11 +1,10 @@
 /**
- * Rule scatter's stored copies drawn — the baked copies of terrains' and
- * block layers' scatter rules (`project-model/scatter.ts`: trees, rocks)
+ * Rule scatter's stored copies drawn — the baked copies of terrains'
+ * scatter rules (`project-model/scatter.ts`: trees, rocks)
  * through the GPU renderer ground cover and the instance brush draw with
  * (`copies-gpu.ts`; ground cover, made near the camera, is `cover-view.ts`'s).
  *
- * The block view and the terrain view hand each source over as they get it
- * (a block layer's chunks carry their scatter as text, a terrain's tiles
+ * The terrain view hands each source over as it gets it (a terrain's tiles
  * name a scatter blob, read here), so the editor's Scene view, Play and an
  * export draw the same copies from the same data.
  *
@@ -27,7 +26,7 @@ import * as THREE from 'three';
 
 import { type ScatterCopyChange } from '@thirdlight/runtime';
 import { frameSliceMs } from '@thirdlight/shared';
-import { SCATTER_BLOB_DISTANCE, SCATTER_CHUNK_METERS_DEFAULT, INSTANCE_FLOATS, decodeChunkScatter, instanceDensityOf, resolveStreamingRings, scatterCellBytes, scatterCellOfBlob, squareDistance, type BlockChunk, type BlockLayerComponent, type BlockType, type ScatterCell, type ScatterRule, type StreamingRings, type StreamRing, type TerrainComponent } from '@thirdlight/project-model';
+import { SCATTER_BLOB_DISTANCE, SCATTER_CHUNK_METERS_DEFAULT, INSTANCE_FLOATS, instanceDensityOf, resolveStreamingRings, scatterCellBytes, scatterCellOfBlob, squareDistance, type ScatterCell, type ScatterRule, type StreamingRings, type StreamRing, type TerrainComponent } from '@thirdlight/project-model';
 
 import type { MeshWorkerPort } from './worker-port';
 import { COVER_FADE_START } from './cover-placement';
@@ -40,7 +39,7 @@ import type { ImpostorStore } from './impostor';
 import type { CullView } from './view-cull';
 import type { LodTuning } from './lod-switch';
 import { STATIC_CASTER_KEY } from './shadow-casters';
-import { blockLayerScatter, replacedChunkScatter, terrainScatter, type ScatterSourceCells } from './stored-scatter-sources';
+import { terrainScatter, type ScatterSourceCells } from './stored-scatter-sources';
 import type { ModelInstance } from './visual';
 import type { WarmDraw } from './program-warmer';
 import { askingRing, eyeMoved, recheckMetres, type PageWorldStream, type StreamCell } from './world-stream';
@@ -81,10 +80,8 @@ export interface ScatterViewDeps {
   warm?(d: WarmDraw): void;
 }
 
-/** What the block and terrain views tell the scatter view (their sources as they get them), and the copies a game's scripts hid, showed or removed. */
-export type ScatterSink = Pick<StoredScatter, 'setBlockLayer' | 'replaceBlockChunks' | 'setTerrain' | 'setOrigin' | 'setHidden' | 'remove' | 'setCopyStates'> & {
-  /** The block types (ground cover reads a block layer's tops by them). */
-  setTypes?(types: readonly BlockType[]): void;
+/** What the terrain view tells the scatter view (its sources as it gets them), and the copies a game's scripts hid, showed or removed. */
+export type ScatterSink = Pick<StoredScatter, 'setTerrain' | 'setOrigin' | 'setHidden' | 'remove' | 'setCopyStates'> & {
   /** The splines whose scatter bands terrain ground cover keeps clear of (the stored copies are baked clear of them). */
   setSplines?(splines: readonly import('./cover-worker-level').CoverSpline[]): void;
 };
@@ -118,7 +115,7 @@ export interface StoredScatterDiagnostics {
 }
 
 interface Cell {
-  /** The stored form it was read from (a digest or the chunk's text); null: none. */
+  /** The stored form it was read from (a digest); null: none. */
   ref: string | null;
   /** A streamed source's blob not read because its group is past the scatter ring (read when it comes near). */
   want: string | null;
@@ -197,9 +194,6 @@ const groupKeyOf = (src: Source, key: string): string => {
 /** A streamed group's scatter before its blobs are read (a few hundred copies' worth). */
 const SCATTER_BLOB_BYTES_GUESS = 64 * 1024;
 
-/** Whether a cell's stored form is a block chunk's text rather than a blob digest (64 hex). */
-const isChunkText = (ref: string): boolean => !/^[0-9a-f]{64}$/.test(ref);
-
 /** A copy's state key within a source: its rule and candidate cell. */
 const stateKey = (rule: string, ix: number, iz: number): string => `${rule}\u0000${ix},${iz}`;
 
@@ -224,18 +218,6 @@ export class StoredScatter {
   private readonly programsBuilt = new Set<string>();
 
   constructor(private readonly deps: ScatterViewDeps) {}
-
-  /** A block layer's scatter: its rules and every chunk's stored copies. */
-  setBlockLayer(id: string, component: BlockLayerComponent, origin: readonly number[], chunks: Iterable<BlockChunk>): void {
-    this.setSourceCells(id, origin, blockLayerScatter(component, chunks), (src, key, text) => this.setText(src, key, text));
-  }
-
-  /** Some chunks of a block layer changed (an edit, the simulation): their stored copies. */
-  replaceBlockChunks(id: string, chunks: readonly { cx: number; cz: number; chunk: BlockChunk | null }[]): void {
-    const src = this.sources.get(id);
-    if (src === undefined) return;
-    for (const [key, text] of replacedChunkScatter(chunks)) this.setText(src, key, text);
-  }
 
   /** A terrain's scatter: its rules and every tile's scatter blob. */
   setTerrain(id: string, component: TerrainComponent, origin: readonly number[]): void {
@@ -418,7 +400,7 @@ export class StoredScatter {
       }
     }
     // Make what is prepared, oldest first, within the frame's time (at least one set a frame).
-    // A game page's streamed arrivals share their time with the block chunks' (world-stream.ts).
+    // A game page's streamed arrivals share their time with the terrain tiles' (world-stream.ts).
     const tm = performance.now();
     // Main-thread time a frame may spend making sets (at least one set a frame): the arbiter's slice.
     const until = Math.min(start + frameSliceMs('scatterBuild'), tm + (this.deps.stream?.arrivalLeft() ?? Number.POSITIVE_INFINITY));
@@ -602,8 +584,8 @@ export class StoredScatter {
     }
     for (const c of src.cells.values()) {
       if (c.group !== gk || c.want !== null) continue;
-      // A blob's copies go (a layer's chunk text stays: the layer holds it anyway).
-      if (c.ref !== null && !isChunkText(c.ref)) {
+      // A blob's copies go.
+      if (c.ref !== null) {
         c.want = c.ref;
         c.ref = null;
         c.cell = null;
@@ -645,14 +627,6 @@ export class StoredScatter {
     }
     g.stale = true;
     for (const r of src.rules) this.markDirty(g, r.id);
-  }
-
-  private setText(src: Source, key: string, text: string | null): void {
-    const c = this.cellOf(src, key);
-    if (c.ref === text) return;
-    c.ref = text;
-    c.cell = text === null ? null : decodeChunkScatter(text);
-    this.touch(src, c);
   }
 
   private setDigest(src: Source, key: string, digest: string | null): void {

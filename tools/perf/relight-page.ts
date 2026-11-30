@@ -3,12 +3,13 @@
  * relight-run.ts): the product's host (`SurfaceCacheHost`: residency, stale
  * marks, the per-frame budget) and its direct-light pass on a fresh WebGPU
  * device with the default limits, one update a frame at the display's cap.
- * The scene is made here from engine data (a `BlockGrid`, a `TerrainField`,
+ * The scene is made here from engine data (opaque cells the tracer reads but no
+ * cache texels cover, a `TerrainField`,
  * placed models' distance-field files); a light change or a sun step is
  * timed until the cache is settled again. The GPU resolve is held to its
  * CPU twin on the same hits.
  */
-import { BlockGrid, TerrainField, type BlockType, type TerrainComponent, type TerrainTile } from '@thirdlight/runtime';
+import { TerrainField, type TerrainComponent, type TerrainTile } from '@thirdlight/runtime';
 import { PROBE_VALIDITY_THRESHOLD, buildRoomGraph, decodeDistanceBricks, type ArchitectureRoomPlan } from '@thirdlight/project-model';
 
 import { probeUpdateCpu } from '../../packages/three-adapter/src/surface-probe-cpu';
@@ -27,7 +28,8 @@ import { SurfaceScene } from '../../packages/three-adapter/src/surface-cache-sce
 import { packResolveTable, resolveHitCpu } from '../../packages/three-adapter/src/surface-resolve';
 import type { TracerDevice } from '../../packages/three-adapter/src/tracer-gpu';
 import { RAY_FLOATS, packTraceScene } from '../../packages/three-adapter/src/tracer-scene';
-import { opaqueByBlockTypes, traceBlockLayerOf, traceModelInstancesOf, traceTerrainOf } from '../../packages/three-adapter/src/tracer-sources';
+import { traceModelInstancesOf, traceTerrainOf } from '../../packages/three-adapter/src/tracer-sources';
+import { CellGrid, traceCells } from '../../packages/three-adapter/src/trace-cells-fixture';
 import { invertAffine } from '../../packages/three-adapter/src/tracer-words';
 
 type V3 = [number, number, number];
@@ -123,7 +125,6 @@ async function frameLoad(device: any, ms: number): Promise<{ run(): void; ms: nu
   return { run, ms: took };
 }
 
-const TYPES: BlockType[] = [{ blockId: 'soil', shape: 'full' } as BlockType, { blockId: 'rock', shape: 'full' } as BlockType];
 const bytesOf = (b64: string): Uint8Array => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 const frame = (): Promise<number> => new Promise((ok) => requestAnimationFrame(ok));
 
@@ -157,23 +158,19 @@ async function run(input: RelightInput): Promise<Record<string, unknown>> {
   if (adapter === undefined || adapter === null) return { error: 'no WebGPU adapter' };
   const device = await adapter.requestDevice({ requiredFeatures: adapter.features.has('timestamp-query') ? ['timestamp-query'] : [] });
   const g = input.grid;
-  const grid = new BlockGrid({ cellSize: g.cellSize, bounds: { min: g.min, max: g.max } });
+  const grid = new CellGrid({ cellSize: g.cellSize, bounds: { min: g.min, max: g.max } });
   for (const f of input.fills) {
     const b = f.box;
     for (let y = b[1]!; y < b[4]!; y += 1) for (let z = b[2]!; z < b[5]!; z += 1) for (let x = b[0]!; x < b[3]!; x += 1) {
       grid.set(x, y, z, f.block === '' ? null : { block: f.block });
     }
   }
-  const opaque = opaqueByBlockTypes(TYPES);
-  const chunks: [string, number][] = [];
-  for (let cz = Math.floor(g.min[2] / 16); cz * 16 < g.max[2]; cz += 1) for (let cx = Math.floor(g.min[0] / 16); cx * 16 < g.max[0]; cx += 1) chunks.push([`${cx},${cz}`, 1]);
   const field = input.terrain === null ? null : terrainOf(input.terrain);
   const files = new Map(Object.entries(input.files).map(([k, v]) => [k, bytesOf(v)]));
   const models: SurfaceHostModel[] = input.models.map((m, i) => ({ id: `m${i}`, assetId: m.assetId, version: 1, piece: null, world: m.world }));
   const budget = input.cacheMiB * 1024 * 1024;
   const host = new SurfaceCacheHost(
     {
-      layers: () => [{ id: 'ground', origin: g.origin, grid, version: 1, chunks, opaque }],
       terrains: () => (field === null ? [] : [{ id: 'land', field }]),
       architecture: () => [],
       models: () => models,
@@ -187,7 +184,7 @@ async function run(input: RelightInput): Promise<Record<string, unknown>> {
   const toLocal = (w: number[]): number[] => invertAffine([w[0]!, w[4]!, w[8]!, w[12]!, w[1]!, w[5]!, w[9]!, w[13]!, w[2]!, w[6]!, w[10]!, w[14]!]);
   const decoded = new Map([...files].map(([k, v]) => [k, decodeDistanceBricks(v)]));
   const trace = packTraceScene({
-    blocks: [traceBlockLayerOf(grid, g.origin, opaque)],
+    blocks: [traceCells(grid, g.origin)],
     terrain: field === null ? [] : [traceTerrainOf(field, input.terrain!.range)!],
     bricks: input.models.flatMap((m) => traceModelInstancesOf(decoded.get(m.assetId)!, toLocal(m.world))),
   });
@@ -322,7 +319,6 @@ async function run(input: RelightInput): Promise<Record<string, unknown>> {
   }
   // The GPU resolve against its CPU twin, on GPU hits of rays from round the eye.
   const scene = new SurfaceScene({
-    blocks: [{ key: 'ground', grid, origin: g.origin, opaque, version: 65537, chunks: chunks.map(([k]) => k), trace: traceBlockLayerOf(grid, g.origin, opaque) }],
     terrain: field === null ? [] : [{ key: 'land', trace: traceTerrainOf(field, input.terrain!.range)! }],
     models: input.models.map((m, i) => ({ key: `m${i}`, worldToLocal: toLocal(m.world), bricks: decoded.get(m.assetId)!, version: 1 })),
   });

@@ -10,7 +10,6 @@
  * - a decal's material (`decal.material`; a decal material drawing a trim
  *   sheet's cell ships with that sheet, `decalSheetsOf`);
  * - a shipped model asset's default mapping (`materials` on the asset row);
- * - a block type's mapping;
  * - an effect's Output block that shades with a project material;
  * - a timeline's material track;
  * - every voxel material (one with a voxel use) when something holds a
@@ -36,7 +35,6 @@ export interface MaterialUseInput {
   readonly entities: Iterable<{ readonly components?: unknown }>;
   /** The game's asset rows (a model's default mapping in `materials`). */
   readonly assets?: readonly { readonly materials?: Readonly<Record<string, string>> }[];
-  readonly blockTypes?: readonly { readonly materials?: Readonly<Record<string, string>> }[];
   readonly effects?: readonly EffectDef[];
   readonly timelines?: readonly TimelineAsset[];
   /** The project's materials (stored, instances not folded in): their voxel materials are used when a voxel world is. */
@@ -61,7 +59,6 @@ export function materialsInUse(input: MaterialUseInput): Set<string> {
     if (typeof c.materialParams === 'object' && c.materialParams !== null) for (const id of Object.keys(c.materialParams)) used.add(id);
   }
   for (const a of input.assets ?? []) mapping(a.materials);
-  for (const t of input.blockTypes ?? []) mapping(t.materials);
   for (const fx of input.effects ?? []) for (const id of effectMaterialRefs(fx)) used.add(id);
   for (const id of timelineRefs(input.timelines).materials) used.add(id);
   if (voxelWorld) for (const [id, v] of resolvedVoxelParts(input.materials ?? [])) if (v.use !== undefined) used.add(id);

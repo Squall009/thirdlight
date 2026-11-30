@@ -15,7 +15,7 @@
 
 import { CONTROLLER_FIELDS, DECAL_FIELDS, VERTEX_PAINT_FIELDS, WIND_ZONE_FIELDS, INTERACTOR_FIELDS, validateInteractorComponent, VOXEL_WORLD_FIELDS, validateVoxelWorldComponent, VOXEL_STRUCTURE_FIELDS, validateVoxelStructureComponent, VOXEL_PORTAL_FIELDS, validateVoxelPortalComponent, WATER_BODY_FIELDS, validateWaterBodyComponent, FOG_BODY_FIELDS, validateFogBodyComponent, validateDecalComponent, validateVertexPaintComponent, validateWindZoneComponent } from '@thirdlight/project-model';
 import { CAMERA_PATH_FIELDS, CAMERA_REGION_FIELDS, VIRTUAL_CAMERA_FIELDS, validateCameraPathComponent, validateCameraRegionComponent, validateVirtualCameraComponent, validateProbeVolumeComponent } from '@thirdlight/project-model';
-import { BLOCK_LAYER_FIELDS, validateBlockLayerComponent, validateBlockFootprintComponent } from '@thirdlight/project-model';
+import { validateRetiredValue } from '@thirdlight/project-model';
 import { ANIMATION_ROLE_KEYS, validateBehaviorGroupComponent } from '@thirdlight/project-model';
 import { SPLINE_FIELDS, TERRAIN_FIELDS, validateSplineComponent, validateTerrainComponent } from '@thirdlight/project-model';
 import { ARCHITECTURE_FIELDS, validateArchitectureComponent } from '@thirdlight/project-model';
@@ -68,10 +68,9 @@ export const COMPONENT_FIELD_ORDER_V3: Record<V3OwnedComponent, readonly string[
   cameraPath: CAMERA_PATH_FIELDS,
   // Sockets (project-model sockets.ts field order).
   socketAttach: SOCKET_ATTACH_FIELDS,
-  // A block layer's settings (its cells are editBlocks' data).
-  blockLayer: BLOCK_LAYER_FIELDS,
-  // A prop's block footprint (`set` is replaced whole).
-  blockFootprint: ['layer', 'size', 'set'],
+  // A retired block layer and a prop's block footprint: kept as stored (replaced whole; only removing passes the retired-format check).
+  blockLayer: [],
+  blockFootprint: [],
   // The behavior group an entity's behavior belongs to (game modes tick groups).
   behaviorGroup: ['group'],
   // The generic primitives (project-model blocks.ts field order).
@@ -304,10 +303,8 @@ export function validateV3ComponentValue(
       validateFogVolumeComponent(value, path, errors as unknown as Parameters<typeof validateFogVolumeComponent>[2]);
       break;
     case 'blockLayer':
-      validateBlockLayerComponent(value, path, errors as unknown as Parameters<typeof validateBlockLayerComponent>[2]);
-      break;
     case 'blockFootprint':
-      validateBlockFootprintComponent(value, path, errors as unknown as Parameters<typeof validateBlockFootprintComponent>[2]);
+      validateRetiredValue(value, path, errors as unknown as Parameters<typeof validateRetiredValue>[2], component);
       break;
     case 'behaviorGroup':
       validateBehaviorGroupComponent(value, path, errors as unknown as Parameters<typeof validateBehaviorGroupComponent>[2]);

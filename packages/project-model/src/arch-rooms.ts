@@ -63,7 +63,6 @@ import {
   type ArchitectureFill,
   type ArchitectureOpening,
   type ArchitectureOutline,
-  type ArchitecturePaint,
   type ArchitecturePath,
   type ArchitecturePin,
   type ArchitectureProfile,
@@ -372,25 +371,13 @@ export interface ArchitectureExpandOptions {
   swaps?: Readonly<Record<string, string>> | null;
   /** A preset's values tried live (the editor's sliders). */
   preview?: ArchitecturePreview | null;
-  /** The wall paint of the block layer the rooms are drawn on. */
-  paint?: ArchitecturePaint | null;
-  /** The furnishing set of the block layer the rooms are drawn on (its `furnishing`; {@link architectureLayerFurnishing}). */
-  layerFurnishing?: string | null;
-}
-
-/** The furnishing set of the block layer an object's rooms are drawn on (null: none, or no layer). */
-export function architectureLayerFurnishing(c: Pick<ArchitectureComponent, 'layer'> | undefined, componentsOf: (entityId: string) => Readonly<Record<string, unknown>> | undefined): string | null {
-  if (c?.layer === undefined) return null;
-  const f = (componentsOf(c.layer)?.['blockLayer'] as { furnishing?: unknown } | undefined)?.furnishing;
-  return typeof f === 'string' ? f : null;
 }
 
 /**
  * The component the generator makes: its own elements and profiles plus
  * each outline's, made by its preset's style (a swap replacing the preset,
  * a preview's values over one), rooms' walls shared and dressed per side,
- * storeys, floor holes and stairs; with `paint` (a block layer's wall paint
- * the rooms are drawn on) for the faces to read. `origin` is the object's
+ * storeys, floor holes and stairs. `origin` is the object's
  * world position (masks read world noise and heights). A component without
  * outlines is itself.
  *
@@ -403,18 +390,17 @@ export function architectureLayerFurnishing(c: Pick<ArchitectureComponent, 'laye
 export function expandArchitecture(c: ArchitectureComponent, origin: readonly number[], table: ArchitectureStyles, opts: ArchitectureExpandOptions = {}): ArchitectureExpansion {
   const buildings = c.buildings ?? [];
   const outlines: ArchitectureOutline[] = buildings.length === 0 ? (c.outlines ?? []) : [...(c.outlines ?? []), ...buildings];
-  const paint = opts.paint ?? null;
   if (outlines.length === 0) {
-    if (c.outlines === undefined && c.masks === undefined && c.buildings === undefined && c.interiorOf === undefined && paint === null) return { component: c, materials: NO_MATERIALS, problems: [], presets: NO_SET, rooms: [] };
+    if (c.outlines === undefined && c.masks === undefined && c.buildings === undefined && c.interiorOf === undefined) return { component: c, materials: NO_MATERIALS, problems: [], presets: NO_SET, rooms: [] };
     const { outlines: _o, masks: _m, buildings: _b, interiorOf: _i, ...rest } = c;
-    return { component: paint !== null ? { ...rest, paint } : rest, materials: NO_MATERIALS, problems: [], presets: NO_SET, rooms: [] };
+    return { component: rest, materials: NO_MATERIALS, problems: [], presets: NO_SET, rooms: [] };
   }
   const own = c.outlines?.length ?? 0;
   const flags = outlines.map((_o, i) => buildings.length > 0 && i >= own);
   const groups = architectureOutlineGroups(outlines, flags);
   const memo = rememberedGroups<GroupExpansion>(table);
   // Rooms drawn on their own that name no furnishing set take the object's, else the layer's.
-  const furnishing = c.furnishing ?? opts.layerFurnishing ?? null;
+  const furnishing = c.furnishing ?? null;
   const context = groupContextText(c, origin, opts.swaps) + (furnishing !== null ? `\nfurnishing ${furnishing}` : '');
   const preview = opts.preview ?? null;
   const previewText = preview !== null ? `\npreview ${JSON.stringify(preview)}` : '';
@@ -464,7 +450,7 @@ export function expandArchitecture(c: ArchitectureComponent, origin: readonly nu
     if (x.swapped) swapped = true;
   }
   const { outlines: _o, masks: _m, buildings: _b, interiorOf: _i, ...rest } = c;
-  return { component: { ...rest, elements, profiles, ...(paint !== null ? { paint } : {}) }, materials, problems: [...new Set(problems)], presets, rooms, ...(props.length > 0 ? { props } : {}), ...(lights.length > 0 ? { lights } : {}), ...(planRooms.length > 0 ? { planRooms } : {}), ...(Object.keys(rises).length > 0 ? { rises } : {}), ...(swapped ? { swapped } : {}) };
+  return { component: { ...rest, elements, profiles }, materials, problems: [...new Set(problems)], presets, rooms, ...(props.length > 0 ? { props } : {}), ...(lights.length > 0 ? { lights } : {}), ...(planRooms.length > 0 ? { planRooms } : {}), ...(Object.keys(rises).length > 0 ? { rises } : {}), ...(swapped ? { swapped } : {}) };
 }
 
 /**
@@ -476,11 +462,10 @@ export function expandArchitecture(c: ArchitectureComponent, origin: readonly nu
 export function expandArchitectureUngrouped(c: ArchitectureComponent, origin: readonly number[], table: ArchitectureStyles, opts: ArchitectureExpandOptions = {}): ArchitectureExpansion {
   const buildings = c.buildings ?? [];
   const outlines: ArchitectureOutline[] = [...(c.outlines ?? []), ...buildings];
-  const paint = opts.paint ?? null;
-  const x = expandGroup(c, outlines, outlines.map((_o, i) => i >= (c.outlines?.length ?? 0)), origin, table, { ...opts, furnishing: c.furnishing ?? opts.layerFurnishing ?? null });
+  const x = expandGroup(c, outlines, outlines.map((_o, i) => i >= (c.outlines?.length ?? 0)), origin, table, { ...opts, furnishing: c.furnishing ?? null });
   const { outlines: _o, masks: _m, buildings: _b, interiorOf: _i, ...rest } = c;
   return {
-    component: { ...rest, elements: [...c.elements, ...x.elements], profiles: { ...x.profiles }, ...(paint !== null ? { paint } : {}) },
+    component: { ...rest, elements: [...c.elements, ...x.elements], profiles: { ...x.profiles } },
     materials: { ...x.materials },
     problems: [...new Set(x.problems)],
     presets: new Set(x.presets),

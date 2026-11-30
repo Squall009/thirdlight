@@ -373,11 +373,8 @@ export { createStageClusters, type StageClusters } from './cluster-stage';
 // Releasing objects that leave the scene for good (render objects, node-made buffers, shadow maps).
 export { disposeObjectTree, disposeSharingGeometry, liveRenderers, releaseNodeAttributes, trackRenderer, type DisposeTreeOptions } from './dispose';
 // Block layers — merged chunk meshes (the Play/export adapter and the editor's Scene view share it).
-export { BlockLayerView, MESH_APPLY_BUDGET_MS, SYNC_MESH_BUDGET_MS, blockChunkKey, blockLookFromObject, type BlockChunkLightmapTarget, type BlockLayerViewDeps, type BlockLayerViewDiagnostics, type BlockModelLook } from './block-layers';
-export { MESH_WORKERS_MAX, meshWorkerCount } from './block-mesh-pool';
 export { createBrowserMeshWorker, type MeshWorkerFactory, type MeshWorkerPort } from './worker-port';
 // The strip UVs block faces wear under a trim sheet (the kit preview's sample wall wears the same).
-export { trimStripUvs, trimWallRowSteps } from './block-cell-uv';
 // Probe lighting: the probe light every lit material samples, and the editor's probe debug view.
 export { isProbeLighting, PROBES_URL_PARAM, ProbeLighting } from './probe-lighting';
 export { packProbeTile, PROBE_WEIGHT_FILLED, PROBE_WEIGHT_MOVED, PROBE_WEIGHT_VALID, probeWeight, type PackedProbeTile } from './probe-pack';

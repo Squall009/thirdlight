@@ -7,14 +7,13 @@
  * Kept apart from the adapter so the component table grows in one place.
  */
 import * as THREE from 'three';
-import type { ArchitectureComponent, BlockLayerComponent, BlockLayerData, SplineComponent, TerrainComponent } from '@thirdlight/project-model';
+import type { ArchitectureComponent, SplineComponent, TerrainComponent } from '@thirdlight/project-model';
 
 import type { AdapterEffects } from './adapter-effects';
 import type { AdapterMaterials } from './adapter-materials';
 import type { SceneAdapterOptions } from './adapter-types';
 import type { ArchitectureView } from './architecture-view';
 import { BATCH_KEY } from './batching';
-import type { BlockLayerView } from './block-layers';
 import type { ClippedDecals } from './clipped-decals';
 import type { VoxelWorldDecals } from './voxel-world-decals';
 import type { CoverModelLike } from './cover-models';
@@ -48,7 +47,6 @@ type FogVolumeComponent = { size: [number, number, number]; density: number; col
 export interface AdapterEntitiesDeps {
   readonly graph: RenderGraph;
   readonly lights: SceneLights;
-  readonly blockView: BlockLayerView;
   readonly terrains: TerrainView;
   readonly splines: SplineView;
   readonly architecture: ArchitectureView;
@@ -73,8 +71,6 @@ export class AdapterEntities {
   /** Box materials by value (shared by every box with the same values; counted). */
   private readonly boxMaterials = new Map<string, { material: THREE.Material; refs: number }>();
   private readonly boxMaterialKeys = new Map<THREE.Material, string>();
-  /** The block layers realized from their documents (a host may drive layers of its own through `blockLayers()`). */
-  readonly docLayers = new Set<string>();
   /** What a host hangs on entities (the editor's icons and outlines): it rides on the entity's node. */
   readonly overlays = new Map<string, Set<THREE.Object3D>>();
   /**
@@ -194,17 +190,11 @@ export class AdapterEntities {
     }
   }
 
-  /** The level views an entity's components feed: a block layer, a spline, architecture, a terrain. */
+  /** The level views an entity's components feed: a spline, architecture, a terrain. */
   private realizeViews(e: EntityDoc): void {
-    const { blockView, splines, architecture, terrains, materials } = this.deps;
+    const { splines, architecture, terrains, materials } = this.deps;
     const t = e.components.transform;
-    const c = e.components as { blockLayer?: BlockLayerComponent & { data?: BlockLayerData }; terrain?: TerrainComponent; spline?: SplineComponent; architecture?: ArchitectureComponent; materials?: Record<string, string>; model?: CoverModelLike };
-    // A block layer (its cells ride on the resolved component).
-    if (c.blockLayer !== undefined) {
-      this.docLayers.add(e.id);
-      blockView.setLayer(e.id, c.blockLayer, t.position, c.blockLayer.data ?? null);
-      architecture.layerChanged(e.id);
-    }
+    const c = e.components as { terrain?: TerrainComponent; spline?: SplineComponent; architecture?: ArchitectureComponent; materials?: Record<string, string>; model?: CoverModelLike };
     if (c.spline !== undefined) splines.set(e.id, c.spline, t.position, this.deps.vertexPaint ? pathPaintOf(e.components) : undefined);
     if (c.architecture !== undefined) architecture.set(e.id, c.architecture, t.position, this.deps.vertexPaint ? pathPaintOf(e.components) : undefined);
     // A model's ground cover (its faces read once it has loaded and stands still).
@@ -227,7 +217,6 @@ export class AdapterEntities {
 
   release(id: string): void {
     const { graph, materials } = this.deps;
-    if (this.docLayers.delete(id)) this.deps.blockView.removeLayer(id);
     this.stampCut.released(id);
     this.deps.terrains.removeTerrain(id);
     this.deps.splines.remove(id);

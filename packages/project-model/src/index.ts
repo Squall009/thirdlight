@@ -403,7 +403,7 @@ export { upgradeSceneModel, sceneCameraAsShot, sceneCamerasAsShots, type Upgrade
 export { upgradeToSchema8, pendingSchema8Steps, RECORDED_SCHEMA_8_STEPS, SCHEMA_8_STEPS, withRecordedSteps, type Schema8Step, type UpgradeToSchema8Result } from './upgrade-schema-8';
 export { MIGRATED_2D_TEXT, RETIRED_DIMENSION_SETTING, UPGRADED_2D_PLANE, migrated2DProblemLines, upgradeToPlanes } from './upgrade-planes';
 // The formats the voxel world retired: kept as stored, not read, and reported.
-export { RETIRED_COMPONENTS, RETIRED_CONTENT_KEYS, RETIRED_FORMAT_CODE, RETIRED_GRAPH_KINDS, RETIRED_SCENE_KEY, RETIRED_SETTINGS, RETIRED_SPLINE_SECTIONS, RETIRED_SYSTEM_NAMES, VOXEL_CHAPTER_TOPIC, isRetiredComponent, isRetiredGraphKind, isRetiredNodeType, jsonValueProblem, retiredCopy, type RetiredComponent, type RetiredContentKey } from './retired-formats';
+export { RETIRED_COMPONENTS, RETIRED_CONTENT_KEYS, RETIRED_FORMAT_CODE, RETIRED_GRAPH_KINDS, RETIRED_SCENE_KEY, RETIRED_SETTINGS, RETIRED_SPLINE_SECTIONS, RETIRED_SYSTEM_NAMES, VOXEL_CHAPTER_TOPIC, isRetiredComponent, isRetiredGraphKind, isRetiredNodeType, jsonValueProblem, retiredCopy, validateRetiredValue, type RetiredComponent, type RetiredContentKey, type RetiredObject } from './retired-formats';
 export { RETIRED_SYSTEMS_PROBLEM, retiredSystemsProblemLines } from './retired-problems';
 export { MIGRATED_2D_KINDS, MIGRATED_2D_PROBLEM, canonicalMigrated2DMarks, migratedComponentOf, validateMigrated2DMarks, withMigrationMarksCleared, type Migrated2DKind, type Migrated2DMarks } from './migrated-2d';
 export { linkPrefabCopies, namedList, type LinkPrefabCopiesResult } from './upgrade-linked-copies';
@@ -1079,10 +1079,8 @@ export {
   applyInstanceStroke,
   candidateDrop,
   copyRotation,
-  dropOntoBlockLayers,
   instanceStrokeError,
   strokeCandidates,
-  type BrushBlockLayer,
   type BrushVec3,
   type InstanceBrush,
   type InstanceSetSpace,
@@ -1093,24 +1091,6 @@ export {
   type StrokeSurfaceDrop,
   type StrokeSurfaceSample,
 } from './instance-brush';
-export {
-  FLAT_CORNERS,
-  anchoredTopAt,
-  blockTopAt,
-  cellCorners,
-  cornerGradientAt,
-  cornerHeightAt,
-  rotateXZ,
-  subdividedGradientAt,
-  subdividedHeightAt,
-  surfaceBelow,
-  type BlockTopSample,
-  type CellCorners,
-  type SurfaceGrid,
-  type SurfaceHit,
-} from './block-surface';
-// A prop's block footprint: the cells beneath it and the meta edits that move it.
-export { footprintCells, footprintEdits, footprintMinCell, footprintPlaces, overLayer, turnedSize, yawQuarterTurns, type FootprintLayer, type FootprintNode, type FootprintProp } from './block-footprint';
 // World matrices over a scene's hierarchy (the command layer and the editor read world places alike).
 export { compose, decompose, IDENTITY, invert, multiply, placeInWorld, pointInParent, worldMatrix, type HierarchyNode, type Mat4 } from './world-matrix';
 export { PNG_DECODE_MAX_PIXELS, decodeBase64, decodePngRgba, encodeBase64, inflateZlib, type DecodedPng, type PngDecodeOptions } from './png-decode';

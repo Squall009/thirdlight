@@ -21,7 +21,6 @@ import type { SceneHeaderView } from '../Hierarchy';
 import type { ClientRef, ViewportRef } from './commands';
 import type { useProjectContent } from './useProjectContent';
 import type { useProjectSettings } from './useProjectSettings';
-import type { useBlockLayers } from './useBlockLayers';
 
 /** The architecture graphs' table of the Scene view, made again only when the project's graphs change. */
 let sceneTable: { graphs: readonly unknown[]; table: ArchitectureStyles } | null = null;
@@ -43,11 +42,10 @@ export interface SceneViewSyncDeps {
   setUi: Dispatch<SetStateAction<ClientUiState>>;
   receiveContent: ReturnType<typeof useProjectContent>['receive'];
   receiveSettings: ReturnType<typeof useProjectSettings>['receive'];
-  receiveBlocks: ReturnType<typeof useBlockLayers>['receive'];
 }
 
 export function useSceneViewSync(deps: SceneViewSyncDeps) {
-  const { clientRef, viewportRef, setEntities, setLiveTransform, setSceneHeaders, setClosedScenes, setUi, receiveContent, receiveSettings, receiveBlocks } = deps;
+  const { clientRef, viewportRef, setEntities, setLiveTransform, setSceneHeaders, setClosedScenes, setUi, receiveContent, receiveSettings } = deps;
   const materialLibraryRef = useRef<MaterialLibrary | null>(null);
   const materialsKeyRef = useRef('');
   /** The materials last received, and the composed decal pages the Scene view draws them with (null: their own textures). */
@@ -149,9 +147,8 @@ export function useSceneViewSync(deps: SceneViewSyncDeps) {
       lightingKeyRef.current = lightingKey;
       viewportRef.current?.setLightmaps(lighting as unknown as Record<string, LightingBakeLike>);
     }
-    receiveBlocks(c, stable);
     setUi((s) => (s.revision === c.projection.revision ? s : { ...s, revision: c.projection.revision }));
-  }, [clientRef, viewportRef, setEntities, setLiveTransform, setSceneHeaders, setClosedScenes, setUi, applyEnvironmentView, stable, receiveContent, receiveSettings, receiveBlocks, sendMaterials]);
+  }, [clientRef, viewportRef, setEntities, setLiveTransform, setSceneHeaders, setClosedScenes, setUi, applyEnvironmentView, stable, receiveContent, receiveSettings, sendMaterials]);
 
   return { refreshEntities, sendMaterials, materialLibraryRef, decalPagesRef, loadTextureRef, previewTextureRef };
 }

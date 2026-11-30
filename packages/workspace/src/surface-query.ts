@@ -1,28 +1,22 @@
 /**
  * `querySurface` — the ground at world points for editors, MCP and tools:
  * `{points: [[x, z] | [x, y, z], …], sceneId?}` answers each point with the
- * height, normal, slope and material layer weights of whichever block layer
- * or terrain is there (`surface-query.ts`: the highest ground at or below
- * the point — [x, z] asks for the top — a block layer on a tie), read from
- * the stored cells and tiles the way a game's `ctx.surface` reads them.
- * Without `sceneId` every scene's block layers and terrains are asked (a
- * game loads scenes into one world).
+ * height, normal, slope and material layer weights of the terrain there
+ * (`surface-query.ts`: the highest ground at or below the point — [x, z]
+ * asks for the top), read from the stored tiles the way a game's
+ * `ctx.surface` reads them. Without `sceneId` every scene's terrains are
+ * asked (a game loads scenes into one world).
  *
  * Only the terrain tiles under the points are read.
  */
-import { blockTypesOf, layerDataOf, type CommandError, type ContentDocument, type SceneDocument } from '@thirdlight/commands';
+import type { CommandError } from '@thirdlight/commands';
 import {
-  BlockGrid,
-  SurfaceRuleSet,
   TerrainField,
-  blockKitView,
   flatTerrainTile,
-  footprintAnchors,
   surfaceAt,
   terrainFlatStep,
   terrainTileKey,
   terrainTileSize,
-  type BlockLayerComponent,
   type SceneV4,
   type SurfaceSource,
   type TerrainComponent,
@@ -54,18 +48,9 @@ export function serveQuerySurface(core: Core, s: ProjectSession, projectId: stri
   }
   const pts = (points as number[][]).map((p) => (p.length === 2 ? { x: p[0]!, y: Infinity, z: p[1]! } : { x: p[0]!, y: p[1]!, z: p[2]! }));
   const scenes = sceneId !== undefined ? [state.scenes.get(sceneId as string)!] : [...state.scenes.values()];
-  const content = s.content as unknown as ContentDocument | null;
-  const types = new Map((content !== null ? blockTypesOf(content) : []).map((t) => [t.blockId, t]));
   const ctx = contentCtx(s);
   const sources: SurfaceSource[] = [];
   for (const sc of scenes as SceneV4[]) {
-    for (const e of sc.entities) {
-      const comp = (e.components as { blockLayer?: BlockLayerComponent }).blockLayer;
-      if (comp === undefined || comp.metadataOnly === true) continue;
-      const grid = blockKitView(BlockGrid.from(comp, layerDataOf(sc as unknown as SceneDocument, e.id)), comp.kits, types);
-      const rules = comp.rules !== undefined && comp.rules.length > 0 ? new SurfaceRuleSet(comp.rules) : undefined;
-      sources.push({ kind: 'blocks', id: e.id, grid, types, origin: positionOf(e), topSubdivision: comp.topSubdivision ?? 1, wallPaint: comp.wallPaint === true, ...(rules !== undefined ? { rules } : {}), anchorOf: footprintAnchors(grid, types) });
-    }
     for (const e of sc.entities) {
       const c = (e.components as { terrain?: TerrainComponent }).terrain;
       if (c === undefined) continue;

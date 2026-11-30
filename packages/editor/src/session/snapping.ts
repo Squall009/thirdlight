@@ -200,12 +200,10 @@ export interface SnapSettings {
   rotateDeg: number;
   /** Uniform scale-factor step. */
   scale: number;
-  /** Moved and dropped objects land on the top of the block-layer cells under them. */
-  cellTops: boolean;
 }
 
-/** The defaults: the contract's constants; cell-top snapping off (an object keeps the height it is moved to). */
-export const DEFAULT_SNAP_SETTINGS: Readonly<SnapSettings> = Object.freeze({ translateM: SNAP_TRANSLATE_M, rotateDeg: SNAP_ROTATE_DEG, scale: SNAP_SCALE, cellTops: false });
+/** The defaults: the contract's constants. */
+export const DEFAULT_SNAP_SETTINGS: Readonly<SnapSettings> = Object.freeze({ translateM: SNAP_TRANSLATE_M, rotateDeg: SNAP_ROTATE_DEG, scale: SNAP_SCALE });
 
 /** The accepted ranges (a millimetre to 100 m, a tenth of a degree to 180°, 0.001 to 10). */
 export const SNAP_SETTING_RANGES = Object.freeze({ translateM: [0.001, 100], rotateDeg: [0.1, 180], scale: [0.001, 10] } as const);
@@ -221,7 +219,7 @@ export function snapSettingError(key: 'translateM' | 'rotateDeg' | 'scale', valu
 export function sanitizeSnapSettings(v: unknown): SnapSettings {
   const o = typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {};
   const num = (k: 'translateM' | 'rotateDeg' | 'scale'): number => (typeof o[k] === 'number' && snapSettingError(k, o[k] as number) === null ? (o[k] as number) : DEFAULT_SNAP_SETTINGS[k]);
-  return { translateM: num('translateM'), rotateDeg: num('rotateDeg'), scale: num('scale'), cellTops: o['cellTops'] === true };
+  return { translateM: num('translateM'), rotateDeg: num('rotateDeg'), scale: num('scale') };
 }
 
 let current: SnapSettings = { ...DEFAULT_SNAP_SETTINGS };

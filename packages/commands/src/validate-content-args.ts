@@ -29,7 +29,8 @@ import {
 } from './errors';
 import { COLLIDER_SHAPE_TYPES, MAX_BEHAVIOR_SOURCE_BYTES, MAX_IMPORT_BYTES, isValidSourcePath, type PropertyValue, type SettingsKeySpec, DIGEST_RE } from '@thirdlight/project-model';
 import { COMPONENT_FIELD_ORDER } from './v3';
-import { SURFACE_PRESET_NAMES } from '@thirdlight/project-model';
+import { RETIRED_COMPONENTS, SURFACE_PRESET_NAMES } from '@thirdlight/project-model';
+import { retiredOpRefusal } from './retired-format-check';
 import type {
   AcknowledgeBehaviorTrustArgs,
   ApplySurfacePresetArgs,
@@ -686,6 +687,8 @@ function validateSetComponentOne(
     }
     return { ok: true, args: { entityId: args['entityId'], component: component as OwnedComponent, value: null } };
   }
+  // A retired component whose fields went with its system is refused as retired, before its fields are read.
+  if ((RETIRED_COMPONENTS as readonly string[]).includes(component)) return { ok: false, error: retiredOpRefusal(`object ${args['entityId']} ${component}`) };
   if (!isPlainObjectStrict(value)) {
     return { ok: false, error: fieldType('/args/value', value, 'object (non-empty partial component)') };
   }

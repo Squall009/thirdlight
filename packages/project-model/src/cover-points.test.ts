@@ -1,42 +1,41 @@
 /**
  * Cover point sets: on one floor the points are the stored bake's copies
  * (place, normal, spacing); under a ceiling every floor gets its own; the
- * format reads back what was baked, sorted so a share is a prefix.
+ * format reads back what was baked, sorted so a share is a prefix. On a
+ * plain surface (a floor and a roof over half of it).
  */
 import { describe, expect, it } from 'vitest';
 
-import { BlockGrid } from './block-grid';
-import type { BlockChunk, BlockLayerComponent, BlockType } from './block-layers';
-import { blockChunkRect } from './block-scatter';
 import { COVER_POINT_STEPS, bakeCoverPoints, coverPointAt, coverPointNormal, coverPointsBelow } from './cover-points';
-import { bakeScatterCell, type ScatterRule } from './scatter';
-import { blockScatterSurface } from './scatter-surfaces';
-
-const TYPES = new Map<string, BlockType>([
-  ['stone', { blockId: 'stone', name: 'Stone', variants: [{ color: '#777777' }], shape: 'full' } as BlockType],
-  ['floor', { blockId: 'floor', name: 'Floor', variants: [{ color: '#886644' }], shape: 'full' } as BlockType],
-]);
-
-/** One 16 × 16 m chunk of 1 m cells: a floor at row 0 and, when `roof`, a stone roof over x < 8 at row 4 (no walls). */
-function layer(roof: boolean): { grid: BlockGrid; component: BlockLayerComponent } {
-  const columns: number[][] = [];
-  for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) columns.push(roof && x < 8 ? [x, z, 0, 1, 1, 4, 1, 0] : [x, z, 0, 1, 1]);
-  const chunk: BlockChunk = { cx: 0, cz: 0, palette: [{ block: 'stone' }, { block: 'floor' }], columns };
-  const component = { cellSize: [1, 1, 1], bounds: { min: [0, 0, 0], max: [16, 8, 16] } } as BlockLayerComponent;
-  return { grid: BlockGrid.from(component, { entityId: 'l', chunks: [chunk] }), component };
-}
+import { bakeScatterCell, type ScatterGround, type ScatterRect, type ScatterSurface, type ScatterRule } from './scatter';
 
 const ORIGIN = [10, 2, -5];
+/** The 16 × 16 m square the surface covers, from the origin. */
+const RECT: ScatterRect = [ORIGIN[0]!, ORIGIN[2]!, ORIGIN[0]! + 16, ORIGIN[2]! + 16];
+
+/**
+ * A plain surface over the square: a `floor` ground 1 m over the origin and,
+ * when `roof`, a `stone` roof 5 m over it across x < 8 (local), with the
+ * floor under it (no walls).
+ */
+function surface(roof: boolean): ScatterSurface {
+  const ground = (x: number, z: number, y: number, block: string): ScatterGround => ({ x, y, z, slope: 0, wall: false, nx: 0, ny: 1, nz: 0, block, cavity: () => 0, layer: (l) => (l === 0 ? 1 : 0) });
+  const inside = (x: number, z: number): boolean => x >= RECT[0] && x < RECT[2] && z >= RECT[1] && z < RECT[3];
+  const roofed = (x: number): boolean => roof && x - ORIGIN[0]! < 8;
+  return {
+    at: (x, z) => (!inside(x, z) ? null : roofed(x) ? ground(x, z, ORIGIN[1]! + 5, 'stone') : ground(x, z, ORIGIN[1]! + 1, 'floor')),
+    under: (x, z, y) => (inside(x, z) && roofed(x) && y > ORIGIN[1]! + 1 + 1e-6 ? ground(x, z, ORIGIN[1]! + 1, 'floor') : null),
+  };
+}
+
 const MOSS: ScatterRule = { id: 'moss', asset: { assetId: 'moss' }, density: 6, cover: true, blocks: ['floor'], scale: [0.5, 1.5], align: 1 };
 
 describe('cover point sets', () => {
   it('stand where the stored bake puts copies on one floor, spacing included', () => {
-    const { grid } = layer(false);
-    const surface = blockScatterSurface({ grid, types: TYPES, origin: ORIGIN, topSubdivision: 1 });
-    const rect = blockChunkRect(ORIGIN, [1, 1, 1], 0, 0);
+    const flat = surface(false);
     for (const rule of [MOSS, { ...MOSS, id: 'spaced', spacing: 0.6 }]) {
-      const set = bakeCoverPoints(rule, surface, rect, ORIGIN);
-      const stored = bakeScatterCell([{ ...rule, cover: false }], surface, null, rect, null, ORIGIN).cell.get(rule.id)!;
+      const set = bakeCoverPoints(rule, flat, RECT, ORIGIN);
+      const stored = bakeScatterCell([{ ...rule, cover: false }], flat, null, RECT, null, ORIGIN).cell.get(rule.id)!;
       expect(set.count).toBe(stored.copies.length / 10);
       expect(set.count).toBeGreaterThan(rule.spacing === undefined ? 1200 : 200);
       const step = 16 / (COVER_POINT_STEPS - 1);
@@ -53,11 +52,9 @@ describe('cover point sets', () => {
   });
 
   it('gives every floor under a ceiling its own points, the roof too, and the stored bake only the highest', () => {
-    const { grid } = layer(true);
-    const surface = blockScatterSurface({ grid, types: TYPES, origin: ORIGIN, topSubdivision: 1 });
-    const rect = blockChunkRect(ORIGIN, [1, 1, 1], 0, 0);
+    const cellar = surface(true);
     const any: ScatterRule = { ...MOSS, id: 'any', blocks: undefined };
-    const all = bakeCoverPoints(any, surface, rect, ORIGIN);
+    const all = bakeCoverPoints(any, cellar, RECT, ORIGIN);
     const ys = new Map<number, number>();
     for (let i = 0; i < all.count; i++) {
       const p = coverPointAt(all, i);
@@ -69,12 +66,12 @@ describe('cover point sets', () => {
     expect(ys.get(1)! / all.count).toBeGreaterThan(0.6);
     expect(all.low).toBeCloseTo(1, 5);
     expect(all.high).toBeCloseTo(5, 5);
-    const stored = bakeScatterCell([{ ...any, cover: false }], surface, null, rect, null, ORIGIN).cell.get('any')!;
+    const stored = bakeScatterCell([{ ...any, cover: false }], cellar, null, RECT, null, ORIGIN).cell.get('any')!;
     let roofed = 0;
     for (let i = 0; i < stored.copies.length; i += 10) if (stored.copies[i]! < 8 && Math.round(stored.copies[i + 1]!) === 1) roofed += 1;
     expect(roofed).toBe(0);
-    // Moss names the floor blocks: under the roof as in the open, never on the roof.
-    const moss = bakeCoverPoints(MOSS, surface, rect, ORIGIN);
+    // Moss names the floor: under the roof as in the open, never on the roof.
+    const moss = bakeCoverPoints(MOSS, cellar, RECT, ORIGIN);
     let under = 0;
     for (let i = 0; i < moss.count; i++) {
       const p = coverPointAt(moss, i);
@@ -86,9 +83,7 @@ describe('cover point sets', () => {
   });
 
   it('reads back sorted by threshold, a share being a prefix, the thresholds spread evenly', () => {
-    const { grid } = layer(false);
-    const surface = blockScatterSurface({ grid, types: TYPES, origin: ORIGIN, topSubdivision: 1 });
-    const set = bakeCoverPoints(MOSS, surface, blockChunkRect(ORIGIN, [1, 1, 1], 0, 0), ORIGIN);
+    const set = bakeCoverPoints(MOSS, surface(false), RECT, ORIGIN);
     let last = 0;
     for (let i = 0; i < set.count; i++) {
       const p = coverPointAt(set, i);
@@ -106,7 +101,7 @@ describe('cover point sets', () => {
     for (let i = 0; i < set.count; i++) for (const k of [0, 2, 3]) expect(Number.isInteger(set.data[i * 4 + k]!) && set.data[i * 4 + k]! < 2 ** 24).toBe(true);
   });
 
-  it('ends a column whose surface answers the same ground again (a block taller than its cell)', () => {
+  it('ends a column whose surface answers the same ground again (a top standing above its own floor)', () => {
     const g = { x: 0, y: 3, z: 0, slope: 0, wall: false, nx: 0, ny: 1, nz: 0, cavity: () => 0, layer: () => 0 };
     const same = { at: (x: number, z: number) => Object.assign(g, { x, z }), under: (x: number, z: number) => Object.assign(g, { x, z }) };
     const set = bakeCoverPoints({ ...MOSS, blocks: undefined }, same, [0, 0, 4, 4], [0, 0, 0]);
