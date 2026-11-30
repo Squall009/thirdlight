@@ -33,6 +33,8 @@ export const RETIRED_SCENE_KEY = 'blocks';
 /** The content lists that are kept, not read. */
 export const RETIRED_CONTENT_KEYS = Object.freeze(['blockTypes', 'cellFields', 'blockStamps', 'kits'] as const);
 export type RetiredContentKey = (typeof RETIRED_CONTENT_KEYS)[number];
+/** The field an entry of each retired content list goes by (its id in messages and Problems lines). */
+export const RETIRED_CONTENT_ENTRY_ID: Readonly<Record<RetiredContentKey, string>> = Object.freeze({ blockTypes: 'blockId', cellFields: 'key', blockStamps: 'stampId', kits: 'kitId' });
 
 /** The graph kinds that are kept, not read (generated architecture's). */
 export const RETIRED_GRAPH_KINDS = Object.freeze(['architecture-style', 'architecture-preset', 'room-program', 'furnishing-set'] as const);

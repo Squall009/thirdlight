@@ -1,7 +1,8 @@
 /**
  * The Problems lines of what a project still holds of the formats the voxel
- * world retired (retired-formats.ts): one line a scene and kind naming its
- * objects, one a content kind naming its entries, in a fixed order. They are
+ * world retired (retired-formats.ts): one line a scene (or a prefab) and kind
+ * naming its objects (or parts), one a content kind naming its entries, in a
+ * fixed order. They are
  * computed from the project as it is, so a line goes when the last of its
  * kind does (an object deleted, a component removed, an entry deleted) and
  * changes when what it names does.
@@ -13,7 +14,7 @@
  */
 import { isPlainObject } from '@thirdlight/shared';
 
-import { RETIRED_CONTENT_KEYS, RETIRED_GRAPH_KINDS, RETIRED_SETTINGS, RETIRED_SPLINE_SECTIONS, VOXEL_CHAPTER_TOPIC, isRetiredNodeType, type RetiredContentKey } from './retired-formats';
+import { RETIRED_CONTENT_ENTRY_ID, RETIRED_CONTENT_KEYS, RETIRED_GRAPH_KINDS, RETIRED_SETTINGS, RETIRED_SPLINE_SECTIONS, VOXEL_CHAPTER_TOPIC, isRetiredNodeType, type RetiredContentKey } from './retired-formats';
 import { namedList } from './upgrade-linked-copies';
 
 /** The problem code of the lines (their source is `retired-systems`). */
@@ -35,11 +36,11 @@ const SCENE_KINDS: readonly { readonly kind: string; readonly what: string; read
   },
 ];
 
-const CONTENT_KINDS: Readonly<Record<RetiredContentKey, { readonly what: string; readonly idOf: (e: Record<string, unknown>) => unknown }>> = {
-  blockTypes: { what: 'Block types were removed', idOf: (e) => e['blockId'] },
-  cellFields: { what: 'Block cell fields were removed', idOf: (e) => e['key'] },
-  blockStamps: { what: 'Block stamps were removed', idOf: (e) => e['stampId'] },
-  kits: { what: 'Level kits were removed', idOf: (e) => e['kitId'] },
+const CONTENT_KINDS: Readonly<Record<RetiredContentKey, string>> = {
+  blockTypes: 'Block types were removed',
+  cellFields: 'Block cell fields were removed',
+  blockStamps: 'Block stamps were removed',
+  kits: 'Level kits were removed',
 };
 
 const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
@@ -59,8 +60,15 @@ export function retiredSystemsProblemLines(scenes: readonly unknown[], content: 
   for (const key of RETIRED_CONTENT_KEYS) {
     const list = Array.isArray(c[key]) ? (c[key] as unknown[]).filter(isPlainObject) : [];
     if (list.length === 0) continue;
-    const t = CONTENT_KINDS[key];
-    lines.push(`${t.what} with the voxel world (${count(list.length, 'entry', 'entries')}): nothing draws or collides with them; ${KEPT}. ${namedList(list.map((e) => String(t.idOf(e))))}`);
+    lines.push(`${CONTENT_KINDS[key]} with the voxel world (${count(list.length, 'entry', 'entries')}): nothing draws or collides with them; ${KEPT}. ${namedList(list.map((e) => String(e[RETIRED_CONTENT_ENTRY_ID[key]])))}`);
+  }
+  // A prefab's parts, one line a prefab and kind, as a scene's objects.
+  for (const p of Array.isArray(c['prefabs']) ? (c['prefabs'] as unknown[]).filter(isPlainObject) : []) {
+    const parts = Array.isArray(p['entities']) ? (p['entities'] as unknown[]).filter((e): e is Record<string, unknown> => isPlainObject(e) && isPlainObject(e['components'])) : [];
+    for (const k of SCENE_KINDS) {
+      const ids = parts.filter((e) => k.has(e['components'] as Record<string, unknown>)).map((e) => String(e['localId']));
+      if (ids.length > 0) lines.push(`${k.what} with the voxel world (prefab "${String(p['prefabId'])}", ${count(ids.length, 'part', 'parts')}): ${k.now}; ${KEPT}. ${namedList(ids)}`);
+    }
   }
   const graphs = Array.isArray(c['graphs']) ? (c['graphs'] as unknown[]).filter(isPlainObject) : [];
   for (const kind of RETIRED_GRAPH_KINDS) {

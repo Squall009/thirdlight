@@ -5,7 +5,7 @@
  * build reads the scenes and the content through these views, so no later
  * stage sees a block layer, a terrain, generated architecture, block types,
  * cell fields, stamps, level kits, their graphs, settings or a spline's
- * terrain and scatter sections.
+ * terrain and scatter sections, in a scene object or a prefab's part.
  *
  * A view is made once per document object (the captured documents are
  * frozen and shared between builds), so a build remembered from an earlier
@@ -44,6 +44,14 @@ function entityWithout(e: Obj): Obj {
   return { ...e, components: out };
 }
 
+/** A prefab as the build reads it: its parts without the retired formats (itself when none holds one). */
+function prefabWithout(p: unknown): unknown {
+  if (!isPlainObject(p) || !Array.isArray(p['entities'])) return p;
+  const parts = p['entities'] as unknown[];
+  const out = parts.map((e) => (isPlainObject(e) ? entityWithout(e) : e));
+  return out.some((e, i) => e !== parts[i]) ? { ...p, entities: out } : p;
+}
+
 /** A scene (stored or merged) as the build reads it: without the retired formats. */
 export function sceneWithoutRetired<T>(scene: T): T {
   if (!isPlainObject(scene)) return scene;
@@ -69,13 +77,20 @@ export function contentWithoutRetired<T>(content: T): T {
   if (hit !== undefined) return hit as T;
   const graphs = Array.isArray(content['graphs']) ? (content['graphs'] as unknown[]) : null;
   const settings = isPlainObject(content['settings']) ? content['settings'] : null;
-  const changed = RETIRED_CONTENT_KEYS.some((k) => content[k] !== undefined) || (graphs?.some((g) => isPlainObject(g) && isRetiredGraphKind(g['kind'])) ?? false) || (settings !== null && RETIRED_SETTINGS.some((k) => settings[k] !== undefined));
+  const prefabs = Array.isArray(content['prefabs']) ? (content['prefabs'] as unknown[]) : null;
+  const stripped = prefabs?.map(prefabWithout) ?? null;
+  const changed =
+    RETIRED_CONTENT_KEYS.some((k) => content[k] !== undefined) ||
+    (graphs?.some((g) => isPlainObject(g) && isRetiredGraphKind(g['kind'])) ?? false) ||
+    (settings !== null && RETIRED_SETTINGS.some((k) => settings[k] !== undefined)) ||
+    (stripped !== null && stripped.some((p, i) => p !== prefabs![i]));
   let view: Obj = content;
   if (changed) {
     const out: Obj = {};
     for (const [k, v] of Object.entries(content)) if (!(RETIRED_CONTENT_KEYS as readonly string[]).includes(k)) out[k] = v;
     if (graphs !== null) out['graphs'] = graphs.filter((g) => !(isPlainObject(g) && isRetiredGraphKind(g['kind'])));
     if (settings !== null) out['settings'] = Object.fromEntries(Object.entries(settings).filter(([k]) => !(RETIRED_SETTINGS as readonly string[]).includes(k)));
+    if (stripped !== null) out['prefabs'] = stripped;
     // Frozen like the captured block it stands for (the build remembers its derivations by a frozen content).
     view = Object.isFrozen(content) ? Object.freeze(out) : out;
   }
