@@ -62,6 +62,7 @@ Implicit conversions:
 - Global wind (`wind`): The project's wind (Environment): direction on the ground plane, the current strength with gusts, and turbulence.
 - Scene wetness (`sceneWetness`): How wet the scene is (its Environment wetness, 0 dry – 1 soaked: rain), as environment presets blend it.
 - Scene depth (`sceneDepth`): For a transparent surface (water): metres from the camera to the opaque scene behind the pixel, and how far behind the surface that scene lies — 0 where water meets the shore, for soft shorelines and foam. Pixels only.
+- Fluid (`fluid`): On a fluid's surface (a liquid material's draw): the flow's direction on the ground plane (world x, z) and speed (m/s), metres down to the bed, metres to the shore, foam (0–1), the ripples' and the waves' height (m) and normal, and whether the surface is seen from below (1) or above (0). Anywhere else every output reads 0.
 
 <a id="node-material--parameter"></a>
 ### Parameter (`parameter`)
@@ -319,6 +320,24 @@ Outputs:
 
 - `depth` (float)
 - `behind` (float)
+
+<a id="node-material--fluid"></a>
+### Fluid (`fluid`)
+
+On a fluid's surface (a liquid material's draw): the flow's direction on the ground plane (world x, z) and speed (m/s), metres down to the bed, metres to the shore, foam (0–1), the ripples' and the waves' height (m) and normal, and whether the surface is seen from below (1) or above (0). Anywhere else every output reads 0.
+
+Outputs:
+
+- `flowDirection` "flow direction" (vec2)
+- `flowSpeed` "flow speed" (float)
+- `depth` (float)
+- `shoreDistance` "shore distance" (float)
+- `foam` (float)
+- `rippleHeight` "ripple height" (float)
+- `rippleNormal` "ripple normal" (vec3)
+- `waveHeight` "wave height" (float)
+- `waveNormal` "wave normal" (vec3)
+- `below` (float)
 
 <a id="graph-material--lighting"></a>
 ## Lighting

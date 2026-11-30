@@ -1,4 +1,4 @@
-# Types (AcknowledgeBehaviorTrustArgs to HeightFogConfig)
+# Types (AcknowledgeBehaviorTrustArgs to GraphData)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -610,7 +610,7 @@ Declared in `packages/voxel/src/edit-command.ts`.
  * are left out of the canonical form, so one copy has one payload.
  */
 interface CopyEdit extends EditBase {
-  readonly v: 4;
+  readonly v: 4 | 5;
   readonly kind: 'copy';
   /** The source cells, both corners inclusive. */
   readonly min: readonly [number, number, number];
@@ -1021,6 +1021,8 @@ interface EditBase {
   readonly v: EditVersion;
   /** The grid edited: 0 the world grid, else a structure's own grid. */
   readonly grid: number;
+  /** Version 5, a stroke that opens ground: made with the water table's preview on (absent: off). */
+  readonly waterTable?: true;
 }
 ```
 
@@ -1049,7 +1051,7 @@ Declared in `packages/voxel/src/edit-command.ts`.
 
 ```ts
 /** A version this build reads. */
-type EditVersion = 2 | 3 | 4;
+type EditVersion = 2 | 3 | 4 | 5;
 ```
 
 <a id="type-edit-voxel"></a>
@@ -1349,6 +1351,15 @@ Declared in `packages/voxel/src/far-field.ts`.
 type FarFieldMode = (typeof FAR_FIELD_MODES)[number];
 ```
 
+<a id="type-field-value"></a>
+### FieldValue
+
+Declared in `packages/project-model/src/voxel-fluid.ts`.
+
+```ts
+type FieldValue<F> = F extends { kind: 'color' | 'texture' | 'audio' } ? string : F extends { kind: 'bool' } ? boolean : F extends { kind: 'vec2' } ? [number, number] : number;
+```
+
 <a id="type-fill-edit"></a>
 ### FillEdit
 
@@ -1378,7 +1389,7 @@ Declared in `packages/voxel/src/edit-command.ts`.
  * the media it reaches instead.
  */
 interface FloodEdit extends EditBase {
-  readonly v: 3 | 4;
+  readonly v: 3 | 4 | 5;
   readonly kind: 'flood';
   /** The cell the fill starts from (above the level: from the level's row in its column). */
   readonly seed: readonly [number, number, number];
@@ -1403,6 +1414,44 @@ interface FloodValue {
   readonly material: number;
   readonly role: number;
 }
+```
+
+<a id="type-fluid-fields"></a>
+### FLUID_FIELDS
+
+Declared in `packages/project-model/src/voxel-fluid.ts`.
+
+```ts
+/**
+ * The block's groups and fields with their ranges: generous physical bounds, so any real liquid fits (absorption and
+ * scattering past 100 a metre are opaque within a centimetre; waves past 20 m high or 1 km long are not a surface's).
+ */
+const FLUID_FIELDS: Readonly<{ readonly look: { readonly deepColor: { readonly kind: "color"; }; readonly shallowColor: { readonly kind: "color"; }; readonly absorption: { readonly kind: "number"; readonly min: 0; readonly max: 100; }; readonly scattering: { readonly kind: "number"; readonly min: 0; readonly max: 100; }; readonly roughness: { readonly kind: "number"; readonly min: 0; readonly max: 1; }; readonly refraction: { readonly kind: "number"; readonly min: 0; readonly max: 1; }; readonly normalMap: { readonly kind: "texture"; }; readonly normalScale: { readonly kind: "number"; readonly min: 0; readonly max: 4; }; readonly normalTiling: { readonly kind: "number"; readonly min: 0.01; readonly max: 100; }; readonly fresnel: { readonly kind: "number"; readonly min: 0; readonly max: 10; }; readonly glow: { readonly kind: "bool"; }; }; readonly waves: { readonly amplitude: { readonly kind: "number"; readonly min: 0; readonly max: 20; }; readonly wavelength: { readonly kind: "number"; readonly min: 0.1; readonly max: 1000; }; readonly steepness: { readonly kind: "number"; readonly min: 0; readonly max: 1; }; readonly count: { readonly kind: "number"; readonly min: 0; readonly max: 8; readonly int: true; }; readonly windTurn: { readonly kind: "number"; readonly min: 0; readonly max: 1; }; readonly windDrive: { readonly kind: "number"; readonly min: 0; readonly max: 4; }; }; readonly flow: { readonly speedScale: { readonly kind: "number"; readonly min: 0; readonly max: 10; }; readonly stretch: { readonly kind: "number"; readonly min: 0; readonly max: 4; }; readonly drift: { readonly kind: "vec2"; readonly min: -10; readonly max: 10; }; readonly flowRate: { readonly kind: "number"; readonly min: 0; readonly max: 100; }; }; readonly foam: { readonly shoreWidth: { readonly kind: "number"; readonly min: 0; readonly max: 20; }; readonly speedThreshold: { readonly kind: "number"; readonly min: 0; readonly max: 50; }; readonly interaction: { readonly kind: "number"; readonly min: 0; readonly max: 4; }; readonly texture: { readonly kind: "texture"; }; }; readonly caustics: { readonly on: { readonly kind: "bool"; }; readonly strength: { readonly kind: "number"; readonly min: 0; readonly max: 4; }; readonly scale: { readonly kind: "number"; readonly min: 0.1; readonly max: 100; }; }; readonly underwater: { readonly fogColor: { readonly kind: "color"; }; readonly density: { readonly kind: "number"; readonly min: 0; readonly max: 100; }; readonly tint: { readonly kind: "color"; }; readonly muffle: { readonly kind: "number"; readonly min: 0; readonly max: 1; }; }; readonly sound: { readonly still: { readonly kind: "audio"; }; readonly flowing: { readonly kind: "audio"; }; readonly falling: { readonly kind: "audio"; }; }; }>;
+```
+
+<a id="type-fluid-field"></a>
+### FluidField
+
+Declared in `packages/project-model/src/voxel-fluid.ts`.
+
+```ts
+/** One field of a group: its kind and, for numbers, its range. */
+type FluidField =
+  | { readonly kind: 'color' }
+  | { readonly kind: 'number'; readonly min: number; readonly max: number; readonly int?: true }
+  | { readonly kind: 'bool' }
+  | { readonly kind: 'vec2'; readonly min: number; readonly max: number }
+  | { readonly kind: 'texture' }
+  | { readonly kind: 'audio' };
+```
+
+<a id="type-fluid-group"></a>
+### FluidGroup
+
+Declared in `packages/project-model/src/voxel-fluid.ts`.
+
+```ts
+type FluidGroup = keyof typeof FLUID_FIELDS;
 ```
 
 <a id="type-fog-config"></a>
@@ -1577,157 +1626,5 @@ interface GraphData {
   edges: GraphEdge[];
   groups?: GraphGroup[];
   comments?: GraphComment[];
-}
-```
-
-<a id="type-graph-document"></a>
-### GraphDocument
-
-Declared in `packages/project-model/src/graph.ts`.
-
-```ts
-/**
- * A graph stored as its own content record (owner kind `graph`). Graphs that
- * belong to another document (an animator controller, a material, a
- * behavior, an effect) are stored inside that document instead; the graph
- * edit command reaches them through the owner kind.
- */
-interface GraphDocument {
-  graphId: string;
-  /** The graph kind (a key of GRAPH_KINDS). */
-  kind: string;
-  name: string;
-  graph: GraphData;
-}
-```
-
-<a id="type-graph-edge"></a>
-### GraphEdge
-
-Declared in `packages/project-model/src/graph.ts`.
-
-```ts
-interface GraphEdge {
-  id: string;
-  /** An output port. */
-  from: GraphPortRef;
-  /** An input port. */
-  to: GraphPortRef;
-  /** Reroute points the wire passes through, in order (graph units). */
-  reroutes?: GraphPoint[];
-}
-```
-
-<a id="type-graph-group"></a>
-### GraphGroup
-
-Declared in `packages/project-model/src/graph.ts`.
-
-```ts
-/** A titled, coloured frame; nodes inside its rectangle move with it in the editor. */
-interface GraphGroup {
-  id: string;
-  title: string;
-  /** `#rrggbb`. */
-  color: string;
-  /** x, y, width, height in graph units. */
-  rect: [number, number, number, number];
-}
-```
-
-<a id="type-graph-node"></a>
-### GraphNode
-
-Declared in `packages/project-model/src/graph.ts`.
-
-```ts
-interface GraphNode {
-  id: string;
-  /** The node type (an entry of the graph kind's catalogue). */
-  type: string;
-  /** Top-left corner in graph units. */
-  position: GraphPoint;
-  /** Drawn as its title bar only (edges attach to it). Absent = expanded. */
-  collapsed?: true;
-  /** Values of the node type's fields (absent keys use the field default). */
-  data?: Record<string, GraphValue>;
-}
-```
-
-<a id="type-graph-op"></a>
-### GraphOp
-
-Declared in `packages/project-model/src/graph.ts`.
-
-```ts
-type GraphOp =
-  | { op: 'addNodes'; nodes: GraphNode[] }
-  | { op: 'removeNodes'; ids: string[] }
-  /** Moves nodes, comments and groups (a group's position is its rect's corner). */
-  | { op: 'moveNodes'; moves: { id: string; position: GraphPoint }[] }
-  | { op: 'setNodeData'; id: string; data: Record<string, GraphValue> }
-  | { op: 'setCollapsed'; ids: string[]; collapsed: boolean }
-  | { op: 'connect'; edges: GraphEdge[] }
-  | { op: 'disconnect'; ids: string[] }
-  | { op: 'setReroutes'; id: string; reroutes: GraphPoint[] }
-  | { op: 'setGroups'; groups: GraphGroup[] }
-  | { op: 'removeGroups'; ids: string[] }
-  | { op: 'setComments'; comments: GraphComment[] }
-  | { op: 'removeComments'; ids: string[] };
-```
-
-<a id="type-graph-point"></a>
-### GraphPoint
-
-Declared in `packages/project-model/src/graph.ts`.
-
-```ts
-type GraphPoint = [number, number];
-```
-
-<a id="type-graph-port-ref"></a>
-### GraphPortRef
-
-Declared in `packages/project-model/src/graph.ts`.
-
-```ts
-interface GraphPortRef {
-  node: string;
-  port: string;
-}
-```
-
-<a id="type-graph-value"></a>
-### GraphValue
-
-Declared in `packages/project-model/src/graph.ts`.
-
-```ts
-/** A node data value: a number, a string, a boolean or a short number vector. */
-type GraphValue = number | string | boolean | number[];
-```
-
-<a id="type-height-fog-config"></a>
-### HeightFogConfig
-
-Declared in `packages/project-model/src/materials.ts`.
-
-```ts
-/**
- * Exponential height fog (`heightFog` of a scene's look or a preset): fog of
- * `density` per metre at world height `height`, thinning by e^(−falloff) per
- * metre above it (thickening below), from `start` metres away from the
- * camera, in `color`; `inscatterColor` adds a glow towards the sun, narrowed
- * by `inscatterExponent`. It fogs the sky towards the horizon too, so the far
- * edge of a level fades into it.
- */
-interface HeightFogConfig {
-  density: number;
-  color: string;
-  height?: number;
-  falloff?: number;
-  start?: number;
-  inscatterColor?: string;
-  inscatterExponent?: number;
 }
 ```

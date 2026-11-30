@@ -45,9 +45,9 @@ is refused whole), unknown fields at every level are refused, and later steps on
   An empty block is left out canonically.
 - `gameData?`: any JSON nested at most 32 deep (`game-data.ts`, the kit format's rule), object keys sorted, never
   read by the engine.
-- `voxel?` `{id, use, kit?, tileMetres?, heightDepth?, blendMetres?, surfaces?, gas?, dressing?}`, in that order
-  (`blendMetres?` added by 46d.11, owner note below; `gas?` and the use `gas` by 47b.2, G3, owner note below;
-  `dressing?` by 47b.8, G5, owner note below):
+- `voxel?` `{id, use, kit?, tileMetres?, heightDepth?, blendMetres?, surfaces?, gas?, dressing?, fluid?}`, in that
+  order (`blendMetres?` added by 46d.11, owner note below; `gas?` and the use `gas` by 47b.2, G3, owner note below;
+  `dressing?` by 47b.8, G5, owner note below; `fluid?` by 49a.1, W1, owner note in the format spec §3.10):
   - `id` 1–4,095 (the voxel value's 12 material bits; 0 is air), **unique in the project** (`voxel_id_taken`);
     every world of the project shares the ids.
   - `use` `construction` | `terrain` | `liquid` | `gas` (required on a material; an instance may leave it to its
@@ -80,6 +80,35 @@ is refused whole), unknown fields at every level are refused, and later steps on
     kit is: a voxel variant that names another dressing grows the same ground sparser, denser or with other
     plants where it is painted (the owner's "density by material variations"); one that names none grows its
     parent's. An instance cannot name "none" over a parent that names one: such ground is a material of its own.
+  - `fluid` (W1) `{look?, waves?, flow?, foam?, caustics?, underwater?, sound?, preset?}`, in that order, only on a
+    material whose (resolved) use is `liquid`; every group and field optional, fields in this order, a field left out
+    reading `FLUID_DEFAULTS` (project-model `voxel-fluid.ts`, one table, its reasons beside it):
+    `look` {`deepColor`, `shallowColor` "#rrggbb"; `absorption`, `scattering` 0–100 a metre; `roughness`,
+    `refraction` 0–1; `normalMap` a texture asset; `normalScale` 0–4; `normalTiling` 0.01–100 repeats a metre (mesh
+    water: a UV unit); `fresnel` 0–10, the view-angle mix; `glow` a boolean: whether the material's emissive is its
+    glow}; `waves` {`amplitude` 0–20 m, `wavelength` 0.1–1,000 m, `steepness` 0–1, `count` 0–8 whole, `windTurn` 0–1,
+    `windDrive` 0–4}; `flow` {`speedScale` 0–10, `stretch` 0–4 (how far normals stretch with the flow), `drift` [x, z]
+    each ±10 (a constant drift of the normal maps), `flowRate` 0–100 relative to water (the settle's; absent: the
+    material's physical flow rate, else the water profile's 1)}; `foam` {`shoreWidth` 0–20 m, `speedThreshold` 0–50
+    m/s, `interaction` 0–4, `texture` a texture asset}; `caustics` {`on`, `strength` 0–4, `scale` 0.1–100 m};
+    `underwater` {`fogColor`, `tint` "#rrggbb", `density` 0–100 a metre, `muffle` 0–1}; `sound` {`still`,
+    `flowing`, `falling`: audio assets}; `preset` 1–64 characters (the editor's; never read by the engine). Assets are
+    checked as other material refs are (an id's form); the textures and sounds ship with the material. Inherited
+    along an instance chain group by group, field by field; empty groups and an empty block are left out.
+    `resolveVoxelFluid` gives the block with the defaults filled in. Where the `water` shader kind has the same
+    quantity, the default is its param's default. **A `water` shader material is a fluid**: its params read as the
+    block's fields (`waterParamsAsFluid`: `color` → `look.deepColor`, `shallowColor`, `opacity` → `look.absorption`
+    = −ln(1 − opacity), `roughness`, `normalScale`, `waveScale` → `look.normalTiling`, `fresnel`, `flow` →
+    `flow.drift`, the `normalMap` slot → `look.normalMap`); nothing is rewritten on disk. A material wanting a look
+    the block cannot give names a graph (its own `graph`), which reads the `fluid` input below. Drawn from 49b.0;
+    until then voxel liquids draw in the plain look.
+
+**The `fluid` graph input (W2, 49a.1)** (`material-graph-kinds.ts`, add-only to the graph kinds): outputs
+`flowDirection` (vec2, world x and z), `flowSpeed` (m/s), `depth` (metres to the bed), `shoreDistance` (metres),
+`foam` (0–1), `rippleHeight` (m) and `rippleNormal` (vec3), `waveHeight` (m) and `waveNormal` (vec3), `below` (1
+where the surface is seen from below). On a draw that is not a fluid's every output reads 0; no draw hands a graph its
+fluid's values before 49b.0, so until then every output reads 0 everywhere (the compiler's case gives zeros and no
+problem).
 - `content.materialProfiles?`: `[{profileId, name, density?, friction?, restitution?, flowRate?, gameData?}]` by
   `profileId`. Engine profiles are constants (`ENGINE_MATERIAL_PROFILES`: earth, glass, lava, metal, stone, water,
   wood); a project profile with one of their ids overrides it field by field (game data whole), one with a new id
@@ -813,8 +842,9 @@ Default chosen, owner to confirm (plan 46d §9, the 46d.26a defaults).
   any baked node (`TLFB` v1, occlusion stored, zstd-packed where smaller): level 0's files tile the world as its own
   region files (a node is a chunk), level 1's span 512 m. A node is stored only where its block draws something; a
   node missing from a baked column draws nothing. The look words are the fine block's (the construction bit set).
-  Readers take formats 1, 2 and 3 (`FAR_CACHE_FORMATS_READ`); any other is refused. A format-2 cache is current for a
-  world baked to 2 m (the coarse levels are the same), and a fine bake rewrites its manifest as format 3.
+  Readers take formats 1, 2 and 3 (`FAR_CACHE_FORMATS_READ`, and 4 since W7); any other is refused. A format-2 cache
+  is current for a world baked to 2 m (the coarse levels are the same), and a fine bake rewrites its manifest as
+  format 3 (the current format since W7: 4).
 - *Built.* After the coarse cache is current, a region column of a fine level at a time, level 1 first, on the
   backend's bake threads (`FAR_BAKE_THREADS`, cores − 1, at most 4): a column's nodes from the world's files
   (`bakeFarFineColumn`: every node over a chunk holding anything, by `bakeFarFineNode`), then, in the world's queue,
@@ -855,6 +885,13 @@ Default chosen, owner to confirm (plan 46d §9, the 46d.26a defaults).
   far cache built first when not current); a level no longer asked stops it. The voxel world's Inspector section shows
   per level the columns baked of the world's and the state (baking, stale, paused, baked), with Pause and Resume
   (`POST …/voxels/<world>/far/bake {run}`, a background job's control, not project state).
+**Liquid channel (W7, 49a.1; the far-node side channel of `voxel-engine.md` §6 row 3)**: `far.json` format 4 adds
+`liquid` (the blob's version and per kept level its `Q<level>/` region files): a node's liquid surface over its
+columns, two bytes a column (height in eighths of the node's cell, the liquid's place in the node's palette), so the
+far shade can draw lakes, rivers and the sea past the detail ring as a fluid surface over the far ground (49b.3). Bytes:
+format spec §3.10, W7. In 49a the reader and writer exist and nothing builds it; a format-3 cache is current and reads
+as one with no channel. The world's **sea mask** (`sea.bin`, W3) lies in the same folder and ships with the cache.
+
 ---
 
 ## 5. Requirement traceability (46d)

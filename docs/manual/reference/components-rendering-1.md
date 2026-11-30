@@ -28,7 +28,7 @@ Shows an imported 3D model (a whole file or one named piece of it).
 | `decalLayers` | int | `255` | 0 – 255, step 1 | **Decal layers.** The decal layers projected decals mark it in: a decal marks it when their layers share one (none: no projected decal marks it). Absent: every layer, none for a skinned model: a projector fixed in the world slides over a moving skin. (scripts read) |
 | `occluder` | bool | `true` |  | **Occluder.** Hides what is behind it from the view for occlusion culling. Off for what should never hide anything (it is drawn after the occluders are tested). (stored only when not the default; scripts read) |
 | `seeThrough` | bool | `true` |  | **See-through.** Thins to a dither between the camera and a subject (Rendering → See-through). Off: always solid. (stored only when not the default; scripts read) |
-| `scatter` | JSON: `ScatterRule[]` ([ScatterRule](types-s-v.md#type-scatter-rule)) |  |  | **Ground cover.** Cover rules ({cover: true, …}, the scatter rule format) on its faces that look up, made near the camera (the Ground cover panel). (written by a tool; scripts read) |
+| `scatter` | JSON: `ScatterRule[]` ([ScatterRule](types-q-u.md#type-scatter-rule)) |  |  | **Ground cover.** Cover rules ({cover: true, …}, the scatter rule format) on its faces that look up, made near the camera (the Ground cover panel). (written by a tool; scripts read) |
 | `affectsLighting` | bool | `false` |  | **Affects lighting.** Blocks light in a voxel world: its shape is stamped into the world's lighting occupancy (never its voxels). On for large static props (boulders, trees); off for small ones, which only receive light. (stored only when not the default; scripts read) |
 | `stamp` | bool | `true` |  | **Stamped.** Off: a Static object never stamps its model's cells into a voxel world's prop overlay (on, the default: a Static object whose model has a stamp does). (stored only when not the default; scripts read) |
 
@@ -164,7 +164,7 @@ One model placed many times (grass, rocks, trees), stored as a binary transform 
 | `densityStart` | number |  | 0.0001 – 1, step 0.001 | **Thinning starts at.** Copies start thinning out where they cover less than this share of the screen height (absent: 0.02). |
 | `densityEnd` | number |  | 0.0001 – 1, step 0.001 | **Thinnest at.** Below this share of the screen height only the "Thinnest density" share of copies is drawn (absent: 0.005). |
 | `densityMin` | number |  | 0 – 1, step 0.05 | **Thinnest density.** The share of copies drawn where they are smallest (1 or absent: no thinning; new sets from the scatter dialog start at 0.25). |
-| `paint` | JSON: `InstancePaint` ([InstancePaint](types-i-s.md#type-instance-paint)) |  |  | **Vertex paint.** The painted copies: {copies, painted, slots, meshes}: copies the SHA-256 of a table of (copy address, slot) entries, a copy's address its place in the buffer; per mesh a pool of slots, each 4 bytes (R, G, B, A) a vertex. Absent: no copy is painted (written by paintVertices; the table follows the copies when the brush or an edit takes some out). (written by a tool) |
+| `paint` | JSON: `InstancePaint` ([InstancePaint](types-g-q.md#type-instance-paint)) |  |  | **Vertex paint.** The painted copies: {copies, painted, slots, meshes}: copies the SHA-256 of a table of (copy address, slot) entries, a copy's address its place in the buffer; per mesh a pool of slots, each 4 bytes (R, G, B, A) a vertex. Absent: no copy is painted (written by paintVertices; the table follows the copies when the brush or an edit takes some out). (written by a tool) |
 
 <a id="component-fogVolume"></a>
 ## fogVolume — Fog volume
@@ -263,8 +263,8 @@ Paint on the object's vertices, 4 bytes (R, G, B, A) each, beside the mesh: its 
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `meshes` | JSON: `VertexPaintMesh[]` ([VertexPaintMesh](types-s-v.md#type-vertex-paint-mesh)) |  |  | **Meshes.** A model's painted meshes: [{mesh, vertices, positions, paint}]: mesh the node path and primitive ("Body/Hull#0"), vertices and positions (a hash) what it was painted on, paint the SHA-256 of 4 bytes a vertex. A reimport that changes a mesh keeps its paint but does not draw it (Problems: paint_mismatch). (written by a tool) |
-| `paths` | JSON: `PathPaintGrid[]` ([PathPaintGrid](types-i-s.md#type-path-paint-grid)) |  |  | **Paths.** A spline mesh's paint in path space, which survives regeneration (a retired architecture's path keys are kept as stored, read by nothing): [{path, side, origin, size, paint}]: path outline:<id>, building:<id>, element:<id> or spline; side left, right (wall faces) or top (faces looking up or down); a grid of points 0.25 m apart along the path and up or across it, origin and size in points; paint the SHA-256 of 4 bytes a point. (written by a tool) |
+| `meshes` | JSON: `VertexPaintMesh[]` ([VertexPaintMesh](types-v-w.md#type-vertex-paint-mesh)) |  |  | **Meshes.** A model's painted meshes: [{mesh, vertices, positions, paint}]: mesh the node path and primitive ("Body/Hull#0"), vertices and positions (a hash) what it was painted on, paint the SHA-256 of 4 bytes a vertex. A reimport that changes a mesh keeps its paint but does not draw it (Problems: paint_mismatch). (written by a tool) |
+| `paths` | JSON: `PathPaintGrid[]` ([PathPaintGrid](types-g-q.md#type-path-paint-grid)) |  |  | **Paths.** A spline mesh's paint in path space, which survives regeneration (a retired architecture's path keys are kept as stored, read by nothing): [{path, side, origin, size, paint}]: path outline:<id>, building:<id>, element:<id> or spline; side left, right (wall faces) or top (faces looking up or down); a grid of points 0.25 m apart along the path and up or across it, origin and size in points; paint the SHA-256 of 4 bytes a point. (written by a tool) |
 
 <a id="component-windZone"></a>
 ## windZone — Wind zone
@@ -359,7 +359,7 @@ A curve through points, each with its own width and roll: roads, paths and river
 | `pieces[].upright` | bool | `true` |  | **Upright.** Upright (off: they lean with slope and roll). |
 | `pieces[].collide` | bool | `true` |  | **Collides.** Pieces carry their model's _COL colliders. |
 | `pieces[].castShadow` | bool | `true` |  | **Casts shadows.** Blocks the directional light. |
-| `voxels` | object |  |  | **Voxels.** Voxels it writes into its scene's voxel world: a road or path (surface, bed, shoulders, air above) or a river (liquid down its depth over its bed). The ground it replaced comes back when it moves or goes; one undo step with the edit. Exports ship the voxels, never this section. |
+| `voxels` | object |  |  | **Voxels.** Voxels it writes into its scene's voxel world: a road or path (surface, bed, shoulders, air above) or a river (liquid down its depth over its bed). The ground it replaced comes back when it moves or goes; one undo step with the edit. Exports ship the voxels and this section's kind and material, never the rest. |
 | `voxels.kind` | enum: `road`, `path`, `river` | `"road"` |  | **Kind.** A road or a path at the curve's height, or a river whose surface is the curve. (required) |
 | `voxels.material` | int | `1` | 1 – 4095, step 1 | **Material.** The surface's voxel material, or a river's liquid (its id, 1-4095). (required) |
 | `voxels.bed` | object |  |  | **Bed.** What lies under a road (its depth), or a river's bed material and its depth. |
@@ -369,6 +369,10 @@ A curve through points, each with its own width and roll: roads, paths and river
 | `voxels.shoulder.width` | number | `2` | > 0, ≤ 1000, step 0.5, m | **Width.** Metres past the edge the ground is shaped. (required) |
 | `voxels.shoulder.slope` | number | `1` | > 0, ≤ 100, step 0.1 | **Slope.** Metres up or down a metre across (1: 45°). (required) |
 | `voxels.clear` | number |  | 0 – 1000, step 0.5, m | **Clear.** Metres of air cleared above it (a road through a hill). |
+| `flow` | object |  |  | **Flow guide.** The fluid along it flows its way (first point to last) at its speed, blending out past its width over the falloff: a river's current, or a guide drawn over a lake. Shipped in exports. (scripts read) |
+| `flow.speed` | number | `1` | 0 – 100, step 0.1, m/s | **Speed.** Metres a second along the curve. |
+| `flow.width` | number |  | > 0, ≤ 1000, step 0.5, m | **Width.** Metres across (empty: the spline's width). |
+| `flow.falloff` | number | `4` | 0 – 1000, step 0.5, m | **Falloff.** Metres past the half width over which the flow blends out. |
 | `decalLayers` | int | `255` | 0 – 255, step 1 | **Decal layers.** The decal layers projected decals mark it in: a decal marks it when their layers share one (none: no projected decal marks it). Absent: every layer. (stored only when not the default; scripts read) |
 | `data` | string, sha256, 64 chars |  |  | **Made.** SHA-256 of the mesh and pieces made from it (written by the host). (written by a tool; scripts read; format sha256) |
 
@@ -425,6 +429,12 @@ Streams one of the project's voxel worlds (voxels/<world>/) round the camera whi
 | `blendMetres` | number | `0.25` | 0 – 0.5, step 0.05, m | **Material blend.** Metres over which neighbouring voxel materials blend where neither sets its own blend (0: hard cell lines; the smaller wins where two meet). Changes live, no remesh. (scripts read) |
 | `bakeLevel` | number (one of 2, 1, 0.5) | `2` | m | **Brick bake.** How fine the world's far bricks are baked into its cache: 2 m (the cache's own levels), 1 m or 0.5 m (baked too: more disk and a longer bake). Baked to 0.5 m round the camera, the world draws baked bricks past the detail ring; otherwise it keeps its level-1/2 mesh rings there unless Fine build is compute. A world two scenes name is baked to the finer. (scripts read) |
 | `fineBuild` | enum: `off`, `compute` | `"off"` |  | **Fine build.** Whether the 0.5 m and 1 m bricks past the detail ring that the bake does not hold are built while playing: off (the mesh rings draw there) or compute (built on the GPU, WebGPU only; WebGL 2 keeps the mesh rings). With a 1 m bake, compute builds only the 0.5 m band. (scripts read) |
+| `sea` | object |  |  | **Sea.** The world's sea: the open water connected to the world's edge below its level, composed where the world is read (never stored as cells). Ground below the level that the sea does not reach stays dry; a breach the game digs fills from the sea. (scripts read) |
+| `sea.level` | number |  | -16384 – 16384, step 0.5, m | **Level.** The surface’s height in the scene (metres). (required) |
+| `sea.material` | int |  | 1 – 4095, step 1 | **Liquid.** The liquid's voxel material (its id, 1-4095; a material whose voxel use is liquid). (required) |
+| `waterTable` | object |  |  | **Water table.** The world's water table: ground dug open below its level while playing fills with its liquid (in the editor only strokes made with its preview on). Open cells the world already has, a dry lake bed or a cave, stay dry. (scripts read) |
+| `waterTable.level` | number |  | -16384 – 16384, step 0.5, m | **Level.** The surface’s height in the scene (metres). (required) |
+| `waterTable.material` | int |  | 1 – 4095, step 1 | **Liquid.** The liquid's voxel material (its id, 1-4095; a material whose voxel use is liquid). (required) |
 
 <a id="component-voxelStructure"></a>
 ## voxelStructure — Voxel structure
@@ -441,7 +451,7 @@ A building that writes its own grid of a voxel world: change a field and the bac
 |---|---|---|---|---|
 | `world` | string, id, 1–64 chars |  |  | **World.** The voxel world it is built in (a voxelWorld object of this scene names it). (required; written by a tool; format id) |
 | `grid` | int |  | 1 – 4294967295, step 1 | **Grid.** Its own grid of the world (given by the backend when the structure is made; its files are voxels/<world>/grid-<id>/). (required; written by a tool) |
-| `footprint` | JSON: `FootprintPolygon[]` ([FootprintPolygon](types-a-h.md#type-footprint-polygon)) |  |  | **Footprint.** Polygons [{id, points: [[x, z], …]}] with right-angled corners in cells; a second polygon makes an L, a T or a wing. (required) |
+| `footprint` | JSON: `FootprintPolygon[]` ([FootprintPolygon](types-a-g.md#type-footprint-polygon)) |  |  | **Footprint.** Polygons [{id, points: [[x, z], …]}] with right-angled corners in cells; a second polygon makes an L, a T or a wing. (required) |
 | `storeys` | int | `1` | ≥ 1, step 1 | **Storeys.** Floors stacked on the ground floor. (required) |
 | `storeyHeight` | int | `6` | ≥ 2, step 1 | **Storey height.** Cells a storey, its floor slab included (6 = 3 m: a 2.5 m room under a floor). (required) |
 | `foundationDepth` | int | `2` | ≥ 0, step 1 | **Foundation depth.** Cells of foundation below the ground floor (the building leaves the ground alone: dig or fill the site). (required) |
@@ -455,30 +465,6 @@ A building that writes its own grid of a voxel world: change a field and the bac
 | `materials.roof` | int |  | 1 – 4095, step 1 | **Roof.** The voxel material (its id, 1-4095) of the roof; a material's kit draws it. (required) |
 | `materials.foundation` | int |  | 1 – 4095, step 1 | **Foundation.** The voxel material (its id, 1-4095) of the foundation and ground floor slab; a material's kit draws it. (required) |
 | `materials.stair` | int |  | 1 – 4095, step 1 | **Stairs.** The voxel material (its id, 1-4095) of the stairs; a material's kit draws it. (required) |
-| `openings` | JSON: `StructureOpening[]` ([StructureOpening](types-s-v.md#type-structure-opening)) |  |  | **Openings.** Doors and windows [{id, polygon, edge, storey, at, width, height, sill, prop?}] on an outside wall, in cells. (required) |
-| `stairs` | JSON: `StructureStair[]` ([StructureStair](types-s-v.md#type-structure-stair)) |  |  | **Stairs.** Flights [{id, polygon, from, at: [x, z], facing}] from a storey to the next, two cells wide. (required) |
+| `openings` | JSON: `StructureOpening[]` ([StructureOpening](types-q-u.md#type-structure-opening)) |  |  | **Openings.** Doors and windows [{id, polygon, edge, storey, at, width, height, sill, prop?}] on an outside wall, in cells. (required) |
+| `stairs` | JSON: `StructureStair[]` ([StructureStair](types-q-u.md#type-structure-stair)) |  |  | **Stairs.** Flights [{id, polygon, from, at: [x, z], facing}] from a storey to the next, two cells wide. (required) |
 | `generator` | int |  | ≥ 1, step 1 | **Generator.** The building generator version that last wrote its voxels; a newer engine regenerates every structure in one undoable step (Regenerate structures). (required; written by a tool) |
-
-<a id="component-waterBody"></a>
-## waterBody — Water body
-
-A lake or pond whose water the editor writes as liquid voxels: from the object (the seed, inside the basin) through the open cells under the level, bounded by the ground and the reach. Dig or build inside its reach and the shore follows in the same undo step; a leak is flagged, never spilled.
-
-- Category: Rendering
-- Added: by a tool: Add component → Water body in the Inspector (the scene’s voxel world, the object’s height as the level, the project’s first liquid material), or createEntity / setComponent with the whole value
-- On prefab objects: no
-- Rule: A root object in the scene holding its world’s voxelWorld object; its position is the seed, a point inside the basin.
-- Rule: The backend writes its liquid voxels when it is made, changed, moved or deleted, and again after a ground edit or a structure written inside its reach (ground, then buildings, then water); exports ship the voxels, never the definition.
-
-| Field | Type | Default | Range | Description |
-|---|---|---|---|---|
-| `world` | string, id, 1–64 chars |  |  | **World.** The voxel world it fills (a voxelWorld object of this scene names it). (required; written by a tool; format id) |
-| `level` | number |  | step 0.5, m | **Level.** The water surface’s height in the scene (metres); the cells under it fill, the top ones partly. (required; Scene handle: height) |
-| `material` | int |  | 1 – 4095, step 1 | **Liquid.** The liquid's voxel material (its id, 1-4095). (required) |
-| `reach` | number | `256` | > 0, step 1, m | **Reach.** How far from the seed the water may spread (metres, across the ground). Water that would pass it is a leak: flagged, nothing written. |
-
-Scene-view handles:
-
-| Handle | Kind | Edits | Space | Shown when |
-|---|---|---|---|---|
-| Level | height | height → `level` | local |  |

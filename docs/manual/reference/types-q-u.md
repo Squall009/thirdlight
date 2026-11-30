@@ -1,8 +1,170 @@
-# Types (ScatterRule to VertexPaintStroke)
+# Types (QualityLevelPost to UpdatePrefabArgs)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-quality-level-post"></a>
+### QualityLevelPost
+
+Declared in `packages/project-model/src/quality-levels.ts`.
+
+```ts
+/** A level's post-processing: per effect, the fields it changes (`enabled: false` turns the effect off). */
+interface QualityLevelPost {
+  bloom?: Partial<NonNullable<PostConfig['bloom']>>;
+  ssao?: Partial<NonNullable<PostConfig['ssao']>>;
+  dof?: Partial<NonNullable<PostConfig['dof']>>;
+  /** The anti-aliasing kind where the scene's look has anti-aliasing ('none': off). */
+  antialias?: NonNullable<PostConfig['antialias']>;
+}
+```
+
+<a id="type-reflection-qualities"></a>
+### REFLECTION_QUALITIES
+
+Declared in `packages/project-model/src/quality-levels.ts`.
+
+```ts
+/** A level's reflections: none, or screen-space rays with traced fallback at a quality. */
+const REFLECTION_QUALITIES: readonly ["off", "medium", "high"];
+```
+
+<a id="type-reflection-quality"></a>
+### ReflectionQuality
+
+Declared in `packages/project-model/src/quality-levels.ts`.
+
+```ts
+type ReflectionQuality = (typeof REFLECTION_QUALITIES)[number];
+```
+
+<a id="type-rename-folder-args"></a>
+### RenameFolderArgs
+
+Declared in `packages/commands/src/move-ops.ts`.
+
+```ts
+/** `renameFolder` args: a folder and its new name (one path segment). */
+interface RenameFolderArgs {
+  folder: string;
+  name: string;
+}
+```
+
+<a id="type-retired-object"></a>
+### RetiredObject
+
+Declared in `packages/project-model/src/retired-formats.ts`.
+
+```ts
+/** A retired value as stored: a JSON object kept as read. */
+type RetiredObject = Record<string, unknown>;
+```
+
+<a id="type-rule-conditions"></a>
+### RuleConditions
+
+Declared in `packages/project-model/src/surface-rules.ts`.
+
+```ts
+/** The conditions material and scatter rules share: height, slope, cavity, noise, and on block layers block types and cell metadata. */
+interface RuleConditions {
+  height?: RuleRange;
+  slope?: RuleRange;
+  cavity?: RuleRange & { radius?: number };
+  noise?: RuleRange & { scale: number; seed?: number };
+  blocks?: string[];
+  meta?: Record<string, CellMetaValue>;
+}
+```
+
+<a id="type-rule-range"></a>
+### RuleRange
+
+Declared in `packages/project-model/src/surface-rules.ts`.
+
+```ts
+/** A condition's range (the shared definition: 1 within [min, max], fading to 0 over `fade` beyond each end). */
+type RuleRange = FadeRange;
+```
+
+<a id="type-save-sections"></a>
+### SAVE_SECTIONS
+
+Declared in `packages/project-model/src/save-schema.ts`.
+
+```ts
+const SAVE_SECTIONS: readonly ["grid", "materials", "spawned", "storage", "environment", "dialogue", "components", "world"];
+```
+
+<a id="type-save-migration"></a>
+### SaveMigration
+
+Declared in `packages/project-model/src/save-schema.ts`.
+
+```ts
+interface SaveMigration {
+  /** The version this migration upgrades from (to `from + 1`). */
+  from: number;
+  /** The script function registered with `ctx.saves.migration(name, fn)`. */
+  name: string;
+}
+```
+
+<a id="type-save-schema"></a>
+### SaveSchema
+
+Declared in `packages/project-model/src/save-schema.ts`.
+
+```ts
+interface SaveSchema {
+  version: number;
+  slots: number;
+  migrations?: SaveMigration[];
+  sections?: SaveSection[];
+  /** `false`: without `world` in `sections` a save keeps no world (absent: the deprecated always-on world). */
+  legacyWorld?: boolean;
+  thumbnail?: SaveThumbnail;
+  settings?: SettingsField[];
+}
+```
+
+<a id="type-save-section"></a>
+### SaveSection
+
+Declared in `packages/project-model/src/save-schema.ts`.
+
+```ts
+type SaveSection = (typeof SAVE_SECTIONS)[number];
+```
+
+<a id="type-save-thumbnail"></a>
+### SaveThumbnail
+
+Declared in `packages/project-model/src/save-schema.ts`.
+
+```ts
+interface SaveThumbnail {
+  width: number;
+  height: number;
+  format: 'jpeg' | 'webp';
+  /** Encoder quality 0.1–1 (absent: 0.8). */
+  quality?: number;
+}
+```
+
+<a id="type-scatter-layer-condition"></a>
+### ScatterLayerCondition
+
+Declared in `packages/project-model/src/scatter.ts`.
+
+```ts
+/** A layer-share condition: the share (0-1) the ground shows of material `layer`. */
+interface ScatterLayerCondition extends RuleRange {
+  layer: number;
+}
+```
 
 <a id="type-scatter-rule"></a>
 ### ScatterRule
@@ -1394,166 +1556,5 @@ interface UpdatePrefabArgs {
   fromEntity?: string;
   /** A new name (absent: the prefab keeps its own). */
   displayName?: string;
-}
-```
-
-<a id="type-v3-owned-component"></a>
-### V3OwnedComponent
-
-Declared in `packages/commands/src/change-types.ts`.
-
-```ts
-/**
- * The six v3 add-capable components.
- * `playerSpawn` is a field-less marker; the rest are partial-replaceable.
- */
-type V3OwnedComponent =
-  | 'playerSpawn'
-  | 'light'
-  | 'surface'
-  | 'modelAnimation'
-  /** v4 scenes only: an instance set. */
-  | 'instances'
-  /** v4 scenes only: the object's material mapping. */
-  | 'materials'
-  /** v4 scenes only: a fog volume. */
-  | 'fogVolume'
-  /** v4 scenes only: a grid of blocks. */
-  | 'blockLayer'
-  /** v4 scenes only: the metadata a prop writes into the block cells beneath it. */
-  | 'blockFootprint'
-  /** v4 scenes only: an animator controller on a model. */
-  | 'animator'
-  /** v4 scenes only: gameplay building blocks. */
-  | 'mover'
-  | 'trigger'
-  | 'switch'
-  | 'health'
-  | 'audioSource'
-  | 'faceMovement'
-  /** v4 scenes only: overrides of graph-material parameters. */
-  | 'materialParams'
-  /** v4 scenes only: a visual effect played from the entity. */
-  | 'effect'
-  /** v4 scenes only: a virtual camera shot and a camera path. */
-  | 'virtualCamera'
-  | 'cameraPath'
-  /** v4 scenes only: rides on a node of another entity's model. */
-  | 'socketAttach'
-  /** v4 scenes only: the behavior group the entity's behavior belongs to. */
-  | 'behaviorGroup'
-  /** v4 scenes only: generic primitives. */
-  | 'collectible'
-  | 'patrol'
-  | 'hitbox'
-  /** v4 scenes only: a climb volume and a gravity body. */
-  | 'climbVolume'
-  | 'gravity'
-  /** v4 scenes only: a camera region. */
-  | 'cameraRegion'
-  /** v4 scenes only: a box the probe bake fills with probes. */
-  | 'probeVolume'
-  /** v4 scenes only: a heightfield of tiles. */
-  | 'terrain'
-  /** v4 scenes only: a curve through points (roads, rivers, rails). */
-  | 'spline'
-  /** v4 scenes only: generated architecture (parameters; geometry made at load). */
-  | 'architecture'
-  /** v4 scenes only: a decal (a projector box; a clipped one's mesh is made at load). */
-  | 'decal'
-  /** v4 scenes only: vertex paint on a model's meshes or a generated mesh's paths (written by paintVertices). */
-  | 'vertexPaint'
-  /** v4 scenes only: a box or sphere overriding the scene's wind. */
-  | 'windZone'
-  /** v4 scenes only: how a view subject parts foliage. */
-  | 'interactor'
-  /** v4 scenes only: one of the project's voxel worlds, streamed while the scene is loaded. */
-  | 'voxelWorld'
-  /** v4 scenes only: a building's definition, written into its own grid of a voxel world by the backend. */
-  | 'voxelStructure'
-  /** v4 scenes only: open or shut state of a prop standing in an opening of a voxel structure. */
-  | 'voxelPortal'
-  /** v4 scenes only: a lake's definition, its liquid voxels written by the backend. */
-  | 'waterBody'
-  /** v4 scenes only: a box of fog's definition, its gas voxels written by the backend. */
-  | 'fogBody';
-```
-
-<a id="type-vec3"></a>
-### Vec3
-
-Declared in `packages/project-model/src/types.ts`.
-
-```ts
-/** Three finite numbers (meters), in canonical order. */
-type Vec3 = [number, number, number];
-```
-
-<a id="type-vertex-paint-brush"></a>
-### VertexPaintBrush
-
-Declared in `packages/project-model/src/vertex-paint-stroke.ts`.
-
-```ts
-interface VertexPaintBrush {
-  /** Metres in the world. */
-  radius: number;
-  /** How far toward full (or, erasing, toward 0) one dab moves a vertex at its centre, (0, 1]. */
-  strength: number;
-  /** smooth (absent), linear or constant (`paint-brush.ts`). */
-  falloff?: BrushFalloff;
-  /** 0–3: R, G, B, A. */
-  channel: number;
-  /**
-   * More channels painted alike with `channel` (each moved by the same amount): a layered surface's base is what
-   * R, G and B leave, so painting it erases all three at once. Absent: `channel` alone.
-   */
-  channels?: number[];
-  erase?: boolean;
-  /** A curve falloff's share of the radius at full strength (0–0.95; absent: 0.5). */
-  hardness?: number;
-  /** The most of the way one stroke takes a vertex, (0, 1] (strength is one dab's); absent: no ceiling. */
-  opacity?: number;
-  /** Noise a dab's weight is multiplied by, anchored to the world (seamless across objects and strokes); absent: none. */
-  mask?: BrushMask;
-}
-```
-
-<a id="type-vertex-paint-mesh"></a>
-### VertexPaintMesh
-
-Declared in `packages/project-model/src/vertex-paint.ts`.
-
-```ts
-/** One painted mesh: its name, what it was painted on, and its paint's blob. */
-interface VertexPaintMesh {
-  /** The node's path from the model's scene root and the primitive (`Body/Hull#0`). */
-  mesh: string;
-  /** The mesh's vertex count when painted. */
-  vertices: number;
-  /** The first {@link PAINT_POSITIONS_HASH_LENGTH} hex of the SHA-256 of its positions as float32 (`paintPositionsHash`). */
-  positions: string;
-  /** SHA-256 of the paint: 4 bytes a vertex (an instance set's: the slots' runs one after another). */
-  paint: string;
-}
-```
-
-<a id="type-vertex-paint-stroke"></a>
-### VertexPaintStroke
-
-Declared in `packages/project-model/src/vertex-paint-stroke.ts`.
-
-```ts
-interface VertexPaintStroke {
-  dabs: PaintVec3[];
-  brush: VertexPaintBrush;
-  /** A model: only this mesh (absent: every mesh of the object's model, its piece's when it shows one). */
-  mesh?: string;
-  /** An instance set: the copy painted (its address: its place in the set's buffer). */
-  copy?: number;
-  /** A generated mesh: the path painted (`outline:<id>`, `building:<id>`, `element:<id>`, `spline`). */
-  path?: string;
-  /** With `path`: the faces painted (left or right of travel, or the faces looking up or down). */
-  side?: PathPaintSide;
 }
 ```

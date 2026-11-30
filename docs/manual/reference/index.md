@@ -8,8 +8,8 @@ What the engine offers, generated from its source: the objects, components and c
 |---|---|
 | [Objects and components](objects.md) | Object fields, Components, Scene-view handle kinds |
 | [Components: Object](components-object.md) | transform — Transform, socketAttach — Socket |
-| [Components: Rendering (part 1)](components-rendering-1.md) | 17 sections |
-| [Components: Rendering (part 2)](components-rendering-2.md) | fogBody — Fog body, voxelPortal — Portal |
+| [Components: Rendering (part 1)](components-rendering-1.md) | 16 sections |
+| [Components: Rendering (part 2)](components-rendering-2.md) | waterBody — Water body, fogBody — Fog body, voxelPortal — Portal |
 | [Components: Physics](components-physics.md) | collider — Collider, controller — Player controller |
 | [Components: Camera](components-camera.md) | virtualCamera — Virtual camera, cameraPath — Camera path, cameraRegion — Camera region |
 | [Components: Lighting](components-lighting.md) | light — Light |
@@ -27,10 +27,10 @@ What the engine offers, generated from its source: the objects, components and c
 | [UI documents](ui.md) | UI document, Widget, Style, Tween |
 | [Command ops](ops.md) | The request, Every op |
 | [Command op arguments](ops-detail.md) | 101 sections |
-| [Types (AcknowledgeBehaviorTrustArgs to HeightFogConfig)](types-a-h.md) | 105 sections |
-| [Types (ImportAssetsArgs to ScatterLayerCondition)](types-i-s.md) | 99 sections |
-| [Types (ScatterRule to VertexPaintStroke)](types-s-v.md) | 78 sections |
-| [Types (VOXEL_KIT_FORMAT to WindOctave)](types-v-w.md) | 20 sections |
+| [Types (AcknowledgeBehaviorTrustArgs to GraphData)](types-a-g.md) | 100 sections |
+| [Types (GraphDocument to QualityLevelConfig)](types-g-q.md) | 96 sections |
+| [Types (QualityLevelPost to UpdatePrefabArgs)](types-q-u.md) | 86 sections |
+| [Types (V3OwnedComponent to WindOctave)](types-v-w.md) | 26 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 21 sections |
 | [Script API types (from `BehaviorMessages`)](script-types-behavior-messages.md) | 26 sections |
@@ -62,7 +62,7 @@ What the engine offers, generated from its source: the objects, components and c
 | [Limits and defaults: behavior-build](limits-behavior-build.md) | `limits.ts` |
 | [Limits and defaults: game-host](limits-game-host.md) | `audio.ts`, `rebind.ts`, `storage.ts` |
 | [Limits and defaults: project-model (part 1, from `animator.ts`)](limits-project-model-1.md) | 34 sections |
-| [Limits and defaults: project-model (part 2, from `materials.ts`)](limits-project-model-2.md) | 35 sections |
+| [Limits and defaults: project-model (part 2, from `materials.ts`)](limits-project-model-2.md) | 36 sections |
 | [Limits and defaults: protocol](limits-protocol.md) | `bridge-voxels.ts`, `bridge.ts`, `content.ts`, `delivery.ts`, `diagnostics-bound.ts`, `http.ts`, `job-export.ts`, `m3.ts`, `play-problems.ts`, `wire-change.ts`, `ws-events.ts` |
 | [Limits and defaults: runtime](limits-runtime.md) | 26 sections |
 | [MCP tools (part 1, from tl_bake_lighting)](mcp-tools-1.md) | `tl_bake_lighting`, `tl_command` |

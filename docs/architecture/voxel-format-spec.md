@@ -1083,6 +1083,22 @@ step. The undo record, its budget and the answers are v2's.
   bodies' and the plants' follow-ups read instead of the box round them.
 - **Undo** is per chunk as every stroke (§3.4): each changed chunk's delta or before-image, whichever is smaller.
 
+#### Stroke command v5: the water table's preview (W3b, owner 2026-11-30 with plan 49 §4; `edit-command.ts`)
+
+An add-only step: `v: 5` reads every kind of v4 unchanged and adds one optional field to the strokes that can open
+ground. **A `v: 2`, `3` or `4` command is read exactly as before and stays what it is** (each refuses the field as an
+unknown one). A build writes 5 (`VOXEL_EDIT_VERSION`) and reads 2–5; nothing stored holds a command, so there is no
+upgrade step.
+
+| kind | Field added |
+|---|---|
+| `brush`, `fill`, `stamp`, `dig`, `copy` | `waterTable` (optional; `true`: the stroke was made with the world's water-table preview on, so ground it opens below the table's level fills from it, W3b; `false` and absent mean off and are left out canonically) |
+
+- Refused (`invalid_args`): on a `set` or a `flood` (neither opens ground as a stroke), a value that is not a boolean,
+  and on any version before 5.
+- No behaviour yet: a stroke carrying it is applied exactly as the same stroke without it; the seep that fills what it
+  opens is the settle's (49a.4). Undo, budget and answers are v4's.
+
 ### 3.4 Undo record v2 (`undo-store.ts`; magic `TLVU`) and budget
 
 An undo record holds, for every chunk the command changed, what that chunk was before. It holds whichever of two
@@ -2051,7 +2067,7 @@ culling, rays and the far field skip whole empty or solid subtrees without readi
 | Chunk codec | `VC` | 2 | a newer one refused | `CHUNK_CODEC_UPGRADES`, add-only, keyed by the version lifted from (v2 has none) |
 | Region file | `TLVR` | 2 (+ codec version byte) | a newer one refused | `REGION_UPGRADES` (header and table; chunks by the codec's steps), add-only (v2 has none) |
 | World manifest | `world.json` `format` | 3 | a newer one refused | step 1 → 2 lists the region files found; 2 → 3 adds `grids: []` (§3.2); `props` added within 3, absent where a lattice has no overlay (P3) |
-| Edit command | `v` | 3 (2 read as written) | refused | none needed: v3 is add-only and nothing stores a command (§3.3, *Stroke command v3*) |
+| Edit command | `v` | 5 (2, 3 and 4 read as written) | refused | none needed: v3, v4 and v5 are add-only and nothing stores a command (§3.3, *Stroke command v3*, *v4*, *v5*) |
 | Undo record | `TLVU` | 2 | refused | not needed (session data) |
 | Save | `TLVS` | 2 | a newer one refused | `SAVE_UPGRADES`, append-only (v2 has none) |
 | Structure overrides | `TLVO` | 2 | a newer one refused | `OVERRIDE_UPGRADES`, append-only (v2 has none) |
@@ -2060,7 +2076,9 @@ culling, rays and the far field skip whole empty or solid subtrees without readi
 | Derived data | `DERIVED_FORMAT_VERSION` + rules ref | 37 | refused | rebuilt, never upgraded |
 | Prop stamp (P2; import cache only) | `TLPS`, u16 version | 1 | refused, made again from the model file | none needed: an import product keyed by its version, made again when another is asked |
 | Large-plant files (P6; `plants/`) | `plantsFormat` | 1 | refused: a tile's list made again by its next generation; the overrides refused by the plant commands (`plants_unreadable`) and read as none by the writer | none yet |
-| Far cache ([render spec §4](voxel-render-spec.md#4-far-field-data)) | `far.json` `format` | 3 (reads 1, 2 and 3) | refused, built again | add-only steps: 2 adds the nodes' baked bricks (`bricks`, `B<level>/`; a format-1 cache reads as one without them, the backend builds it again); 3 adds the fine levels a world bakes (`fine`, `B0/`, `B1/`; a format-2 cache is current for a world baked to 2 m); rebuilt when its world's revision or its bricks' build differs |
+| Far cache ([render spec §4](voxel-render-spec.md#4-far-field-data)) | `far.json` `format` | 4 (reads 1, 2, 3 and 4) | refused, built again | add-only steps: 2 adds the nodes' baked bricks (`bricks`, `B<level>/`; a format-1 cache reads as one without them, the backend builds it again); 3 adds the fine levels a world bakes (`fine`, `B0/`, `B1/`; a format-2 cache is current for a world baked to 2 m); 4 adds the nodes' liquid channel (`liquid`, `Q<level>/`, W7; a format-3 cache is current, its channel not built); rebuilt when its world's revision or its bricks' build differs |
+| Sea mask (W3; `sea.bin` beside the far cache) | `TLSM`, u16 version | 1 | refused, built again | none needed: derived from the voxels, carries the world revision it was built at (§3.10) |
+| Far liquid channel blob (W7; a node's entry in `Q<level>/`) | first byte | 1 (`FAR_LIQUID_CHANNEL_VERSION`) | refused | none needed: derived, built again (§3.10) |
 | Kit piece table | `PIECE_TABLE_FORMAT` (u16, first in its bytes) | 6 | refused | rebuilt from the kits, never stored |
 | Voxel kit record ([kit page](voxel-kit-format.md) §3.9, final) | `kitFormat` | 1 | any other refused whole | add-only fields (v1 has none to lift); a withdrawn field (`wallTopFill`, owner 2026-11-27) is read past and never written, so no step |
 
@@ -2081,6 +2099,64 @@ undo record 1 → 2, save 1 → 2, overrides 1 → 2, record value form 1 → 2,
 ### 3.9 Voxel kit record, format 1 — moved
 
 Moved unchanged to [kit page](voxel-kit-format.md) §3.9 (46d.2, D496).
+
+### 3.10 Fluids: W1–W7 and W3b (owner, approved 2026-11-30 with plan 49 §4; built 49a.1)
+
+Each entry is add-only: a project without the new fields reads, draws and exports as before, and its files are not
+rewritten (the canonical forms leave every absent field out). The owner's words: "beautiful drop-in fluids into any
+game ... we need to have material tie-in for fluid so we can build lava flows ... every default overridable per
+fluid"; and, on the sea (2026-11-30): "split between sea, and water level. Not every game will have a sea but it should
+work as described with a separate water level for when dug into the ground beyond a certain level."
+
+- **W1 — the fluid block** (`MaterialDef.voxel.fluid`, project-model `voxel-fluid.ts`): only on a material whose
+  resolved voxel use is `liquid` (else `field_value` at `…/voxel/fluid`). Fields and ranges:
+  [render spec §1](voxel-render-spec.md#1-material-record). Every group and field optional; the engine's defaults are
+  one table (`FLUID_DEFAULTS`), the settle's `flow.flowRate` defaulting to the material's physical flow rate, else the
+  water profile's. Inherited along an instance chain group by group, field by field; an empty block or group is left
+  out. A `water` shader material's params read as the block's fields (`waterParamsAsFluid`); nothing is rewritten.
+- **W2 — the `fluid` graph input**: [render spec §1](voxel-render-spec.md#1-material-record), *The `fluid` graph
+  input*.
+- **W3 — the sea** (`voxelWorld.sea`, `{ level, material }`, in that order; shipped in `scene.json`): `level` metres,
+  finite, within ±16,384 m (the cell bounds, §2.1: `VOXEL_WORLD_WATER_LEVEL_MAX`); `material` a voxel id 1–4,095 that a
+  material of the project holds with the use `liquid` (`reference_missing` when none holds it, `field_value` when its
+  use is another). The sea is the open water connected to the world's edge below its level; its cells are composed
+  where chunks are read, never written as region files. **The sea mask** (`sea.bin` in the world's far cache folder,
+  `cache/voxel-far/<world>/`, the derived files' place, listed and shipped with the cache's files; rebuilt from the
+  voxels, built by 49a.2): magic `TLSM`; u16 version 1; the world revision it was built at (u32 low, u32 high); the
+  box of 2 m columns it covers (x0, z0 as i32, width and depth as u32); then one bit a column, rows of z then x, the
+  lowest bit of each byte first (`ceil(width × depth / 8)` bytes). All little-endian. A column outside the box is not
+  sea; a mask of another revision is stale. The column rule for a mixed column is the fluid derive's (49a.2).
+  `@thirdlight/voxel` `far-liquid.ts` (`encodeSeaMask`, `decodeSeaMask`, `seaMaskAt`); workspace `writeSeaMask`,
+  `readSeaMask`.
+- **W3b — the water table** (`voxelWorld.waterTable`, `{ level, material }`, the same fields and rules as the sea):
+  ground the world as shipped holds that a run-time dig opens below the level fills from it (the settle, 49a.4); the
+  world's own open cells stay dry. In the editor only a stroke made with the table's preview on fills: the stroke
+  command's `waterTable` (§3.3, *Stroke command v5*).
+- **W4 — flow guides** (`spline.flow`, `{ speed?, width?, falloff? }`, in that order, beside `voxels`): `speed`
+  0–100 m/s along the curve, first point to last (absent: `SPLINE_WATER_FLOW_DEFAULT`, 1); `width` metres above 0, at
+  most 1,000 (absent: the spline's width); `falloff` 0–1,000 m past the half width (absent: `SPLINE_FALLOFF_DEFAULT`,
+  4). A river the world mode starts (`splineCreate` with a river's `voxels`) carries `flow: {}`.
+- **W5 — fluid records ship.** An export's scenes (`scene.json`, `scenes/`) keep the `waterBody` component whole
+  (`world`, `level`, `material`, `reach`, `source`; the seed is its object's position), a spline's `flow` and of its
+  `voxels` section the `kind` and `material` (the section's schema requires the material; a river's is its liquid),
+  and a voxel world's `sea` and `waterTable`. Still authoring only and stripped: `voxelStructure`, `fogBody`, a
+  spline's `voxels.bed`, `shoulder` and `clear`, and the structure overrides files. A water body gains **`source`**
+  (boolean; absent: false, a finite body that drains when breached; true: it refills to its level), left out
+  canonically when absent.
+- **W6 — run-time settle state:** nothing new in saves. The settle's state is its cells, saved as any run-time change
+  (save v2, §3.5, shape in the default mask); its active set is rebuilt at load from the saved changes and the shipped
+  records.
+- **W7 — the far liquid channel** (`far.json` format 3 → 4): the cache's `liquid` record (`version`, and per kept level
+  its region files, nodes and bytes) names `Q<level>/` region files of the far layout, a node's entry its channel blob
+  (zstd-packed where smaller, as baked bricks are): u8 version 1; u8 palette length n (≤ 255); n voxel material ids
+  (u16 LE); then the node's edge × edge columns, rows of z then x, each a u16 LE: the low byte the liquid surface's
+  height in eighths of the node's cell above its bottom (0–255 over a 32-cell node), the high byte the liquid's place
+  in the palette (0: no liquid tops the column). A node with no liquid on top stores nothing. Every kept level is
+  listed once written, so a level without liquid reads as built. Built by 49b.3 (nothing builds it in 49a); a
+  format-3 cache reads as a format-4 one whose channel is not built and stays current. Shipped as the cache is (the
+  catalog row's `far.files` lists `Q<level>/` files beside `L` and `B`, and `sea.bin`); the run-time node source reads
+  past them. `@thirdlight/voxel` `encodeFarLiquidChannel`, `decodeFarLiquidChannel`; workspace
+  `writeFarLiquidChannels`, `FarCacheReader.liquidChannel`.
 
 ---
 

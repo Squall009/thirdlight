@@ -1,8 +1,169 @@
-# Types (ImportAssetsArgs to ScatterLayerCondition)
+# Types (GraphDocument to QualityLevelConfig)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-graph-document"></a>
+### GraphDocument
+
+Declared in `packages/project-model/src/graph.ts`.
+
+```ts
+/**
+ * A graph stored as its own content record (owner kind `graph`). Graphs that
+ * belong to another document (an animator controller, a material, a
+ * behavior, an effect) are stored inside that document instead; the graph
+ * edit command reaches them through the owner kind.
+ */
+interface GraphDocument {
+  graphId: string;
+  /** The graph kind (a key of GRAPH_KINDS). */
+  kind: string;
+  name: string;
+  graph: GraphData;
+}
+```
+
+<a id="type-graph-edge"></a>
+### GraphEdge
+
+Declared in `packages/project-model/src/graph.ts`.
+
+```ts
+interface GraphEdge {
+  id: string;
+  /** An output port. */
+  from: GraphPortRef;
+  /** An input port. */
+  to: GraphPortRef;
+  /** Reroute points the wire passes through, in order (graph units). */
+  reroutes?: GraphPoint[];
+}
+```
+
+<a id="type-graph-group"></a>
+### GraphGroup
+
+Declared in `packages/project-model/src/graph.ts`.
+
+```ts
+/** A titled, coloured frame; nodes inside its rectangle move with it in the editor. */
+interface GraphGroup {
+  id: string;
+  title: string;
+  /** `#rrggbb`. */
+  color: string;
+  /** x, y, width, height in graph units. */
+  rect: [number, number, number, number];
+}
+```
+
+<a id="type-graph-node"></a>
+### GraphNode
+
+Declared in `packages/project-model/src/graph.ts`.
+
+```ts
+interface GraphNode {
+  id: string;
+  /** The node type (an entry of the graph kind's catalogue). */
+  type: string;
+  /** Top-left corner in graph units. */
+  position: GraphPoint;
+  /** Drawn as its title bar only (edges attach to it). Absent = expanded. */
+  collapsed?: true;
+  /** Values of the node type's fields (absent keys use the field default). */
+  data?: Record<string, GraphValue>;
+}
+```
+
+<a id="type-graph-op"></a>
+### GraphOp
+
+Declared in `packages/project-model/src/graph.ts`.
+
+```ts
+type GraphOp =
+  | { op: 'addNodes'; nodes: GraphNode[] }
+  | { op: 'removeNodes'; ids: string[] }
+  /** Moves nodes, comments and groups (a group's position is its rect's corner). */
+  | { op: 'moveNodes'; moves: { id: string; position: GraphPoint }[] }
+  | { op: 'setNodeData'; id: string; data: Record<string, GraphValue> }
+  | { op: 'setCollapsed'; ids: string[]; collapsed: boolean }
+  | { op: 'connect'; edges: GraphEdge[] }
+  | { op: 'disconnect'; ids: string[] }
+  | { op: 'setReroutes'; id: string; reroutes: GraphPoint[] }
+  | { op: 'setGroups'; groups: GraphGroup[] }
+  | { op: 'removeGroups'; ids: string[] }
+  | { op: 'setComments'; comments: GraphComment[] }
+  | { op: 'removeComments'; ids: string[] };
+```
+
+<a id="type-graph-point"></a>
+### GraphPoint
+
+Declared in `packages/project-model/src/graph.ts`.
+
+```ts
+type GraphPoint = [number, number];
+```
+
+<a id="type-graph-port-ref"></a>
+### GraphPortRef
+
+Declared in `packages/project-model/src/graph.ts`.
+
+```ts
+interface GraphPortRef {
+  node: string;
+  port: string;
+}
+```
+
+<a id="type-graph-value"></a>
+### GraphValue
+
+Declared in `packages/project-model/src/graph.ts`.
+
+```ts
+/** A node data value: a number, a string, a boolean or a short number vector. */
+type GraphValue = number | string | boolean | number[];
+```
+
+<a id="type-group-value"></a>
+### GroupValue
+
+Declared in `packages/project-model/src/voxel-fluid.ts`.
+
+```ts
+type GroupValue<G extends FluidGroup> = { -readonly [K in keyof (typeof FLUID_FIELDS)[G]]?: FieldValue<(typeof FLUID_FIELDS)[G][K]> };
+```
+
+<a id="type-height-fog-config"></a>
+### HeightFogConfig
+
+Declared in `packages/project-model/src/materials.ts`.
+
+```ts
+/**
+ * Exponential height fog (`heightFog` of a scene's look or a preset): fog of
+ * `density` per metre at world height `height`, thinning by e^(−falloff) per
+ * metre above it (thickening below), from `start` metres away from the
+ * camera, in `color`; `inscatterColor` adds a glow towards the sun, narrowed
+ * by `inscatterExponent`. It fogs the sky towards the horizon too, so the far
+ * edge of a level fades into it.
+ */
+interface HeightFogConfig {
+  density: number;
+  color: string;
+  height?: number;
+  falloff?: number;
+  start?: number;
+  inscatterColor?: string;
+  inscatterExponent?: number;
+}
+```
 
 <a id="type-import-assets-args"></a>
 ### ImportAssetsArgs
@@ -606,6 +767,8 @@ interface MaterialVoxel {
   gas?: VoxelGasLook;
   /** The dressing asset whose species grow on its surfaces (absent: none; never with liquid or gas). */
   dressing?: string;
+  /** A liquid's fluid block (only with the liquid use; absent: the engine's defaults). */
+  fluid?: VoxelFluid;
 }
 ```
 
@@ -1440,167 +1603,5 @@ interface QualityLevelConfig {
   voxelFarError?: number;
   /** The most frames a second drawn at the level, one of `FRAME_RATE_CAPS` (absent: none; the game's cap, where it sets one, still holds). */
   frameRateCap?: FrameRateCap;
-}
-```
-
-<a id="type-quality-level-post"></a>
-### QualityLevelPost
-
-Declared in `packages/project-model/src/quality-levels.ts`.
-
-```ts
-/** A level's post-processing: per effect, the fields it changes (`enabled: false` turns the effect off). */
-interface QualityLevelPost {
-  bloom?: Partial<NonNullable<PostConfig['bloom']>>;
-  ssao?: Partial<NonNullable<PostConfig['ssao']>>;
-  dof?: Partial<NonNullable<PostConfig['dof']>>;
-  /** The anti-aliasing kind where the scene's look has anti-aliasing ('none': off). */
-  antialias?: NonNullable<PostConfig['antialias']>;
-}
-```
-
-<a id="type-reflection-qualities"></a>
-### REFLECTION_QUALITIES
-
-Declared in `packages/project-model/src/quality-levels.ts`.
-
-```ts
-/** A level's reflections: none, or screen-space rays with traced fallback at a quality. */
-const REFLECTION_QUALITIES: readonly ["off", "medium", "high"];
-```
-
-<a id="type-reflection-quality"></a>
-### ReflectionQuality
-
-Declared in `packages/project-model/src/quality-levels.ts`.
-
-```ts
-type ReflectionQuality = (typeof REFLECTION_QUALITIES)[number];
-```
-
-<a id="type-rename-folder-args"></a>
-### RenameFolderArgs
-
-Declared in `packages/commands/src/move-ops.ts`.
-
-```ts
-/** `renameFolder` args: a folder and its new name (one path segment). */
-interface RenameFolderArgs {
-  folder: string;
-  name: string;
-}
-```
-
-<a id="type-retired-object"></a>
-### RetiredObject
-
-Declared in `packages/project-model/src/retired-formats.ts`.
-
-```ts
-/** A retired value as stored: a JSON object kept as read. */
-type RetiredObject = Record<string, unknown>;
-```
-
-<a id="type-rule-conditions"></a>
-### RuleConditions
-
-Declared in `packages/project-model/src/surface-rules.ts`.
-
-```ts
-/** The conditions material and scatter rules share: height, slope, cavity, noise, and on block layers block types and cell metadata. */
-interface RuleConditions {
-  height?: RuleRange;
-  slope?: RuleRange;
-  cavity?: RuleRange & { radius?: number };
-  noise?: RuleRange & { scale: number; seed?: number };
-  blocks?: string[];
-  meta?: Record<string, CellMetaValue>;
-}
-```
-
-<a id="type-rule-range"></a>
-### RuleRange
-
-Declared in `packages/project-model/src/surface-rules.ts`.
-
-```ts
-/** A condition's range (the shared definition: 1 within [min, max], fading to 0 over `fade` beyond each end). */
-type RuleRange = FadeRange;
-```
-
-<a id="type-save-sections"></a>
-### SAVE_SECTIONS
-
-Declared in `packages/project-model/src/save-schema.ts`.
-
-```ts
-const SAVE_SECTIONS: readonly ["grid", "materials", "spawned", "storage", "environment", "dialogue", "components", "world"];
-```
-
-<a id="type-save-migration"></a>
-### SaveMigration
-
-Declared in `packages/project-model/src/save-schema.ts`.
-
-```ts
-interface SaveMigration {
-  /** The version this migration upgrades from (to `from + 1`). */
-  from: number;
-  /** The script function registered with `ctx.saves.migration(name, fn)`. */
-  name: string;
-}
-```
-
-<a id="type-save-schema"></a>
-### SaveSchema
-
-Declared in `packages/project-model/src/save-schema.ts`.
-
-```ts
-interface SaveSchema {
-  version: number;
-  slots: number;
-  migrations?: SaveMigration[];
-  sections?: SaveSection[];
-  /** `false`: without `world` in `sections` a save keeps no world (absent: the deprecated always-on world). */
-  legacyWorld?: boolean;
-  thumbnail?: SaveThumbnail;
-  settings?: SettingsField[];
-}
-```
-
-<a id="type-save-section"></a>
-### SaveSection
-
-Declared in `packages/project-model/src/save-schema.ts`.
-
-```ts
-type SaveSection = (typeof SAVE_SECTIONS)[number];
-```
-
-<a id="type-save-thumbnail"></a>
-### SaveThumbnail
-
-Declared in `packages/project-model/src/save-schema.ts`.
-
-```ts
-interface SaveThumbnail {
-  width: number;
-  height: number;
-  format: 'jpeg' | 'webp';
-  /** Encoder quality 0.1–1 (absent: 0.8). */
-  quality?: number;
-}
-```
-
-<a id="type-scatter-layer-condition"></a>
-### ScatterLayerCondition
-
-Declared in `packages/project-model/src/scatter.ts`.
-
-```ts
-/** A layer-share condition: the share (0-1) the ground shows of material `layer`. */
-interface ScatterLayerCondition extends RuleRange {
-  layer: number;
 }
 ```
