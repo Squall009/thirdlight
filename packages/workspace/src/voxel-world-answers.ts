@@ -153,7 +153,7 @@ export type RegionFileAnswer = { ok: true; path: string; etag: string } | { ok: 
  * with their tags, current with the world's revision. While it is being
  * built (missing, or of an older revision) the answer is `far_cache_building`.
  */
-export type VoxelFarInfo = { ok: true; world: string; manifest: FarCacheManifest; files: Array<{ name: string; etag: string }>; fine?: VoxelFineBake; follow?: VoxelFarFollow } | { ok: false; error: VoxelWorldError };
+export type VoxelFarInfo = { ok: true; world: string; manifest: FarCacheManifest; files: Array<{ name: string; etag: string }>; fine?: VoxelFineBake; follow?: VoxelFarFollow; /** The world's sea as its scenes set it (absent: none): what a reader composes from the cache's `sea.bin`. */ sea?: { readonly level: number; readonly material: number } } | { ok: false; error: VoxelWorldError };
 
 /** The last far rebuild that followed commands after their answers (voxel-far-follow.ts), as the far info reports it. */
 export interface VoxelFarFollow {

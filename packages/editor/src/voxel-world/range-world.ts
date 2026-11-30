@@ -19,7 +19,7 @@
  */
 import { decompress } from 'fzstd';
 import { hexToBytes } from '@thirdlight/shared';
-import { chunkGrid, ComposedChunkSource, defaultVoxelWorkers, FAR_BAKED_LEVELS, FAR_FOLLOW_SETTLE_MS, eventTargetWorker, gridChunkExtent, OPEN_REGION_FILES, regionFarSource, RegionChunkSource, STREAM_POOL_SETTINGS, WORLD_GRID_ID, WorkerPool, type CellBox, type ChunkBox, type ChunkCoord, type ChunkEdge, type ChunkGrid, type ChunkSource, type FarNodeSource, type GridPlacement, type VoxelStreamer } from '@thirdlight/voxel';
+import { chunkGrid, ComposedChunkSource, decodeSeaMask, defaultVoxelWorkers, SEA_MASK_FILE, SeaChunkSource, type SeaMask, type SeaSpec, FAR_BAKED_LEVELS, FAR_FOLLOW_SETTLE_MS, eventTargetWorker, gridChunkExtent, OPEN_REGION_FILES, regionFarSource, RegionChunkSource, STREAM_POOL_SETTINGS, WORLD_GRID_ID, WorkerPool, type CellBox, type ChunkBox, type ChunkCoord, type ChunkEdge, type ChunkGrid, type ChunkSource, type FarNodeSource, type GridPlacement, type VoxelStreamer } from '@thirdlight/voxel';
 import { rangeByteSource, type RangeReadStats } from './range-reads';
 
 export interface VoxelWorldManifest {
@@ -126,7 +126,37 @@ interface FarInfo {
   manifest?: { minLevel: number; maxLevel: number; levels: Array<{ level: number; regions: string[] }>; bricks?: { levels: Array<{ level: number; regions: string[] }> }; fine?: { levels: Array<{ level: number; regions: string[]; columns: string[] }> } };
   /** The fine bake the world's scenes ask (absent: none, 2 m). */
   fine?: { bakeLevel: number; levels: Array<{ level: number; done: number; total: number }> };
+  /** The world's sea as its scenes set it (absent: none); its mask is the cache's `sea.bin`. */
+  sea?: SeaSpec;
+  files?: Array<{ name: string; etag: string }>;
   error?: { code: string; message: string };
+}
+
+/** The world's sea as the far route last answered it: its spec and mask (null: none, or not read yet), the mask's tag. */
+export interface RangeSea {
+  state: { readonly spec: SeaSpec; readonly mask: SeaMask } | null;
+  etag: string | null;
+}
+
+/**
+ * The sea of a far info read into `sea`: its mask fetched (`<url>/far/sea/sea.bin`) when its tag changed. Answers
+ * whether the mask or the spec changed.
+ */
+async function readSea(url: string, headers: Readonly<Record<string, string>>, info: FarInfo, sea: RangeSea): Promise<boolean> {
+  const file = info.files?.find((f) => f.name === SEA_MASK_FILE);
+  if (info.sea === undefined || file === undefined) {
+    const had = sea.state !== null;
+    sea.state = null;
+    sea.etag = null;
+    return had;
+  }
+  const spec = info.sea;
+  if (file.etag === sea.etag && sea.state !== null && sea.state.spec.level === spec.level && sea.state.spec.material === spec.material) return false;
+  const res = await fetch(`${url}/far/sea/${SEA_MASK_FILE}`, { headers });
+  if (!res.ok) return false;
+  sea.state = { spec, mask: decodeSeaMask(new Uint8Array(await res.arrayBuffer())) };
+  sea.etag = file.etag;
+  return true;
 }
 
 /**
@@ -135,7 +165,7 @@ interface FarInfo {
  * field first reads its index, and again every {@link FAR_CACHE_POLL_MS}
  * while the backend is still building it.
  */
-function rangeFarSource(url: string, grid: ChunkGrid, worldId: Uint8Array, footprint: VoxelWorldManifest['footprint'], headers: Readonly<Record<string, string>>, stats?: RangeReadStats): FarNodeSource & { readonly opened: () => boolean } {
+function rangeFarSource(url: string, grid: ChunkGrid, worldId: Uint8Array, footprint: VoxelWorldManifest['footprint'], headers: Readonly<Record<string, string>>, sea: RangeSea, stats?: RangeReadStats): FarNodeSource & { readonly opened: () => boolean } {
   let inner: FarNodeSource | null = null;
   /** The far field asked for the index (a page drawing no far field never does). */
   let asked = false;
@@ -144,6 +174,7 @@ function rangeFarSource(url: string, grid: ChunkGrid, worldId: Uint8Array, footp
       const res = await fetch(`${url}/far`, { headers });
       const info = (await res.json()) as FarInfo;
       if (info.ok && info.manifest !== undefined) {
+        await readSea(url, headers, info, sea);
         const m = info.manifest;
         // Baked bricks files open at their level past FAR_BAKED_LEVELS (the far source's reads of them).
         const folder = (level: number): string => (level >= FAR_BAKED_LEVELS ? `B${level - FAR_BAKED_LEVELS}` : `L${level}`);
@@ -191,8 +222,10 @@ async function readInfo(url: string, headers: Readonly<Record<string, string>>):
 export class RangeWorld {
   readonly grid: ChunkGrid;
   readonly worldId: Uint8Array;
-  /** The world grid's chunks with its prop overlay laid over them. */
+  /** The world grid's chunks with its prop overlay laid over them, and the world's sea composed once its mask is read. */
   readonly source: ChunkSource;
+  /** The world's sea as the far route answers it (read with the far cache's manifest, and again after changes land). */
+  readonly sea: RangeSea = { state: null, etag: null };
   /** The world's far cache (its index read when the far field first asks; `opened`: it asked and the manifest came). */
   readonly far: FarNodeSource & { readonly opened: () => boolean };
   readonly pool: WorkerPool;
@@ -229,8 +262,9 @@ export class RangeWorld {
     this.grid = chunkGrid(manifest.edge as ChunkEdge);
     this.worldId = hexToBytes(manifest.worldId);
     const headers = o.headers ?? {};
-    this.source = latticeChunkSource({ base: o.url, worldId: this.worldId, gridId: WORLD_GRID_ID, grid: this.grid, manifest, listed: this.files, props: this.propFiles.get(WORLD_GRID_ID)!, headers, ...(o.stats !== undefined ? { stats: o.stats } : {}) }).source;
-    this.far = rangeFarSource(o.url, this.grid, this.worldId, manifest.footprint, headers, o.stats);
+    const lattice = latticeChunkSource({ base: o.url, worldId: this.worldId, gridId: WORLD_GRID_ID, grid: this.grid, manifest, listed: this.files, props: this.propFiles.get(WORLD_GRID_ID)!, headers, ...(o.stats !== undefined ? { stats: o.stats } : {}) }).source;
+    this.source = new SeaChunkSource({ grid: this.grid, inner: lattice, sea: () => this.sea.state, decompress });
+    this.far = rangeFarSource(o.url, this.grid, this.worldId, manifest.footprint, headers, this.sea, o.stats);
     const options: WorkerOptions = { type: 'module', ...(o.workerName !== undefined ? { name: o.workerName } : {}) };
     this.pool = new WorkerPool({ size: o.workers ?? defaultVoxelWorkers(), create: () => eventTargetWorker(new Worker(o.workerUrl, options)), ...STREAM_POOL_SETTINGS });
   }
@@ -330,7 +364,8 @@ export class RangeWorld {
     this.farChanged.clear();
     if (chunks.length === 0) return;
     try {
-      await (await fetch(`${this.o.url}/far`, { headers: this.o.headers ?? {} })).arrayBuffer();
+      const info = (await (await fetch(`${this.o.url}/far`, { headers: this.o.headers ?? {} })).json()) as FarInfo;
+      if (info.ok) await readSea(this.o.url, this.o.headers ?? {}, info, this.sea);
     } catch {
       // The backend is gone (stopped, restarting): its far cache is read again whole when the world is opened again.
       return;

@@ -285,7 +285,8 @@ export class VoxelWorlds {
       const fine = this.fineState(w, manifest);
       if (fine !== undefined && !fine.baking && !fine.paused && fine.failed === undefined && fine.levels.some((l) => l.done < l.total)) void this.bakeFine(w);
       const follow = this.farGather.last.get(worldKey(w));
-      return { ok: true, world: name, manifest, files, ...(fine !== undefined ? { fine: { ...fine, baking: this.fineBakes.has(worldKey(w)) } } : {}), ...(follow !== undefined ? { follow } : {}) };
+      const sea = this.seaSpec(w);
+      return { ok: true, world: name, manifest, files, ...(fine !== undefined ? { fine: { ...fine, baking: this.fineBakes.has(worldKey(w)) } } : {}), ...(follow !== undefined ? { follow } : {}), ...(sea !== null ? { sea: { level: sea.level, material: sea.material } } : {}) };
     });
   }
 
@@ -476,16 +477,18 @@ export class VoxelWorlds {
 
   /** Where a far cache file is and its tag (`level`: `L<n>`), when the cache lists it (a stale one is built again meanwhile). */
   async farFile(projectId: string, name: string, level: string, file: string): Promise<RegionFileAnswer> {
-    if (!isFarLevel(level) || !REGION_FILE_NAME_RE.test(file)) return refuse('invalid_request', 'validation', 'not a far cache file name', '/file');
+    // The sea mask lies beside the levels (`sea/sea.bin` on the route).
+    const seaFile = level === 'sea' && file === SEA_MASK_FILE;
+    if (!seaFile && (!isFarLevel(level) || !REGION_FILE_NAME_RE.test(file))) return refuse('invalid_request', 'validation', 'not a far cache file name', '/file');
     const w = await this.worlds.load(projectId, name);
     if ('ok' in w) return w;
     return queued(w, async (): Promise<RegionFileAnswer> => {
       // A stale cache (the world changed on disk) is served as it is while it is built again: a page drawing it
       // keeps the old far field rather than a hole, and the build replaces the folder whole.
       if (farCacheStale(w.farDir, w.manifest) !== null) void this.buildFar(w);
-      const rel = `${level}/${file}`;
+      const rel = seaFile ? SEA_MASK_FILE : `${level}/${file}`;
       if (!farCacheFiles(w.farDir).includes(rel)) return refuse('region_not_found', 'not_found', `voxel world ${name}'s far cache has no ${rel}`);
-      return { ok: true, path: join(w.farDir, level, file), etag: this.farTag(w, rel) };
+      return { ok: true, path: join(w.farDir, rel), etag: this.farTag(w, rel) };
     });
   }
 
