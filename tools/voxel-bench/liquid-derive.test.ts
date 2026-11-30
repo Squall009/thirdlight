@@ -12,6 +12,7 @@ import {
   markSeaOpen,
   markSeaOpenAir,
   seaColumnOf,
+  seaOpenStart,
   seaMaskAt,
   chunkGrid,
   chunkOfKey,
@@ -397,11 +398,15 @@ describe('the sea at a shore: the mask flooded from the world\'s edge, its cells
   function compose(s: PaletteStore, mask: SeaMask): number {
     const d = createDenseChunk(grid);
     let n = 0;
-    for (let cx = 0; cx < 4; cx++) for (let cz = 0; cz < 4; cz++) for (let cy = 0; cy < 2; cy++) {
-      if (!s.exportChunk(cx, cy, cz, d)) d.material.fill(0), d.role.fill(0), d.shape.fill(0), d.wetness.fill(0);
-      const k = composeSeaCells(d, grid, cx, cy, cz, { level: LEVEL, material: MAT.water }, mask);
-      if (k > 0) s.importChunk(cx, cy, cz, d);
-      n += k;
+    // Each column from the top down: a cell is sea only where its cell column is open up to the level.
+    for (let cx = 0; cx < 4; cx++) for (let cz = 0; cz < 4; cz++) {
+      const open = seaOpenStart(grid);
+      for (let cy = 1; cy >= 0; cy--) {
+        if (!s.exportChunk(cx, cy, cz, d)) d.material.fill(0), d.role.fill(0), d.shape.fill(0), d.wetness.fill(0);
+        const k = composeSeaCells(d, grid, cx, cy, cz, { level: LEVEL, material: MAT.water }, mask, open);
+        if (k > 0) s.importChunk(cx, cy, cz, d);
+        n += k;
+      }
     }
     return n;
   }

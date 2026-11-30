@@ -102,7 +102,7 @@ export {
 export * from './role-traits';
 export { checkPropOverlayValue, composePropValue, isPropOverlayValue, strongerProp } from './prop-overlay';
 export { composedChunkCodec, ComposedChunkSource, composePropCells, type ComposedChunkSourceOptions } from './prop-source';
-export { composeSeaCells, floodSeaMask, markSeaOpen, markSeaOpenAir, SEA_COLUMN_CELLS, seaColumnOf, seaComposedCodec, SeaChunkSource, seaReaches, seaRows, seaSurfaceRow, type SeaSpec } from './sea';
+export { composeSeaCells, floodSeaMask, markSeaOpen, markSeaOpenAir, SEA_COLUMN_CELLS, seaColumnOf, seaComposedCodec, SeaChunkSource, seaOpenStart, seaOpenThrough, seaReaches, seaRows, seaSurfaceRow, seaTopChunk, type SeaSpec } from './sea';
 export {
   clearDenseChunk,
   copyDenseChunk,

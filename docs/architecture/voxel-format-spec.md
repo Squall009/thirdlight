@@ -2128,7 +2128,8 @@ work as described with a separate water level for when dug into the ground beyon
   lowest bit of each byte first (`ceil(width × depth / 8)` bytes). All little-endian. A column outside the box is not
   sea; a mask of another revision is stale. A 2 m column is open where any of its cell columns holds air in the
   sea's surface row (the row holding the level); the sea is the open columns reached from the box's edge four ways; in
-  a sea column every air cell below the level is the sea's, the surface cell filled to the level (`@thirdlight/voxel`
+  a sea column an air cell below the level is the sea's only where its 0.5 m cell column is air from it up to the
+  level (a cave sealed under the sea bed stays dry until a dig opens it), the surface cell filled to the level (`@thirdlight/voxel`
   `sea.ts`; the box is the world grid's region files' x and z).
   `@thirdlight/voxel` `far-liquid.ts` (`encodeSeaMask`, `decodeSeaMask`, `seaMaskAt`); workspace `writeSeaMask`,
   `readSeaMask`.

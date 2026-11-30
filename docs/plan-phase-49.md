@@ -314,9 +314,11 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
   4. **The eye-in-liquid data**: the liquid's runs in the media's run format (moved to `derived-medium.ts`, the gas
      part reads the same), the value the top cell's fill; `liquidEyeAt`.
   5. **The sea's column rule**: a 2 m column is open where any of its cell columns holds air in the sea's surface row;
-     the sea is the open columns reached from the mask box's edge four ways; in a sea column every air cell below the
-     level is the sea's (an air pocket under the sea bed too: a chunk composes alone), the surface cell filled to the
-     level. The world's edge shows the sea's side where nothing lies past it.
+     the sea is the open columns reached from the mask box's edge four ways; in a sea column an air cell below the
+     level is the sea's only where its 0.5 m cell column is air from it up to the level (W3 as approved: a cave sealed
+     under the sea bed stays dry until a dig opens it; corrected by the lead, 2026-11-30, from "every air cell"), the
+     surface cell filled to the level; a reader composes a chunk with the openness of the chunks over it. The world's
+     edge shows the sea's side where nothing lies past it.
 
 ## 9. Results
 

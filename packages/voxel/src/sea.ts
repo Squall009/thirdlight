@@ -13,13 +13,16 @@
  * surface stays dry (a polder, a valley behind a ridge), and a breach that
  * opens a way joins it.
  *
- * **The column rule** ({@link composeSeaCells}): in a sea column every air
- * cell below the level is the sea's liquid, full, the surface row's cell
- * filled to the level (in 15ths, rounded; none when that rounds to 0); a
+ * **The column rule** ({@link composeSeaCells}): in a sea column an air
+ * cell below the level is the sea's liquid only where its 0.5 m cell column
+ * is air from it up to the sea's surface row: full, the surface row's cell
+ * filled to the level (in 15ths, rounded; none when that rounds to 0). A
  * cell holding anything (ground, a built cell, a gas, a liquid, a prop) is
- * kept. A cell column of a mixed 2 m column follows the column's bit, and an
- * air pocket under the sea bed in a sea column is the sea's as well: the
- * rule reads one cell, never its column, so every chunk composes alone.
+ * kept and closes its cell column below it, so a cave sealed under the sea
+ * bed stays dry until a dig opens it (the settle then fills it from the
+ * sea). A chunk below the surface row's chunk therefore composes with the
+ * openness of the chunks over it ({@link seaOpenThrough}), read from the top
+ * down; {@link SeaChunkSource} reads them.
  *
  * Pure: no I/O.
  */
@@ -135,19 +138,61 @@ export function seaReaches(grid: ChunkGrid, cx: number, cy: number, cz: number, 
   return false;
 }
 
-/** Lays the sea's cells into chunk (cx, cy, cz)'s cells `out` in place (the column rule above); returns how many cells changed. */
-export function composeSeaCells(out: DenseChunk, grid: ChunkGrid, cx: number, cy: number, cz: number, sea: SeaSpec, mask: SeaMask): number {
+/** The highest chunk row (cy) the sea holds a cell in. */
+export function seaTopChunk(grid: ChunkGrid, level: number): number {
+  return Math.floor(seaSurfaceRow(level) / grid.edge);
+}
+
+/** A cell column openness for the top of {@link seaTopChunk}: a byte a cell column (lx * edge + lz), every one open. */
+export function seaOpenStart(grid: ChunkGrid): Uint8Array {
+  return new Uint8Array(grid.edge * grid.edge).fill(1);
+}
+
+/**
+ * Carries `open` (a byte a cell column, 1: air from the chunk's top up to the
+ * sea's surface row) from chunk row cy's top to its bottom over its cells
+ * (null: air), as {@link composeSeaCells} does without composing.
+ */
+export function seaOpenThrough(cells: DenseChunk | null, grid: ChunkGrid, cy: number, level: number, open: Uint8Array): void {
+  if (cells === null) return;
+  const e = grid.edge;
+  const hi = Math.min(e - 1, seaSurfaceRow(level) - cy * e);
+  if (hi < 0) return;
+  for (let lx = 0; lx < e; lx++) for (let lz = 0; lz < e; lz++) {
+    const c = lx * e + lz;
+    if (open[c] === 0) continue;
+    for (let ly = hi; ly >= 0; ly--) {
+      if (cells.material[(((lx << grid.shift) | lz) << grid.shift) | ly] !== 0) {
+        open[c] = 0;
+        break;
+      }
+    }
+  }
+}
+
+/**
+ * Lays the sea's cells into chunk (cx, cy, cz)'s cells `out` in place (the
+ * column rule above); returns how many cells changed. `open` is the cell
+ * columns' openness at the chunk's top ({@link seaOpenStart} for the top
+ * chunk, else what the chunk over it left), carried to its bottom.
+ */
+export function composeSeaCells(out: DenseChunk, grid: ChunkGrid, cx: number, cy: number, cz: number, sea: SeaSpec, mask: SeaMask, open: Uint8Array): number {
   const e = grid.edge;
   const { full, fill } = seaRows(sea.level);
-  const top = fill > 0 ? full : full - 1;
-  const hi = Math.min(e - 1, top - cy * e);
+  const hi = Math.min(e - 1, seaSurfaceRow(sea.level) - cy * e);
   if (hi < 0) return 0;
   let changed = 0;
   for (let lx = 0; lx < e; lx++) for (let lz = 0; lz < e; lz++) {
-    if (!seaMaskAt(mask, seaColumnOf(cx * e + lx), seaColumnOf(cz * e + lz))) continue;
-    for (let ly = 0; ly <= hi; ly++) {
+    const c = lx * e + lz;
+    if (open[c] === 0) continue;
+    const inSea = seaMaskAt(mask, seaColumnOf(cx * e + lx), seaColumnOf(cz * e + lz));
+    for (let ly = hi; ly >= 0; ly--) {
       const i = (((lx << grid.shift) | lz) << grid.shift) | ly;
-      if (out.material[i] !== 0) continue;
+      if (out.material[i] !== 0) {
+        open[c] = 0;
+        break;
+      }
+      if (!inSea) continue;
       out.material[i] = sea.material;
       out.role[i] = VOXEL_ROLE.liquid;
       out.shape[i] = cy * e + ly === full ? fill : SHAPE_FULL;
@@ -158,11 +203,11 @@ export function composeSeaCells(out: DenseChunk, grid: ChunkGrid, cx: number, cy
   return changed;
 }
 
-/** A chunk's codec bytes (null: air) with the sea composed, from its read (stored or air). */
-export function seaComposedCodec(grid: ChunkGrid, read: RegionChunkRead, sea: SeaSpec, mask: SeaMask, decompress: (b: Uint8Array) => Uint8Array): Uint8Array | null {
+/** A chunk's codec bytes (null: air) with the sea composed, from its read (stored or air) and `open` at its top (carried to its bottom). */
+export function seaComposedCodec(grid: ChunkGrid, read: RegionChunkRead, sea: SeaSpec, mask: SeaMask, open: Uint8Array, decompress: (b: Uint8Array) => Uint8Array): Uint8Array | null {
   const s = scratchOf(grid);
   decodeInto(s, regionChunkCodecBytes(grid, read, decompress), s.base);
-  composeSeaCells(s.base, grid, read.cx, read.cy, read.cz, sea, mask);
+  composeSeaCells(s.base, grid, read.cx, read.cy, read.cz, sea, mask, open);
   s.store.importChunk(0, 0, 0, s.base);
   const bytes = s.store.encodeChunk(0, 0, 0);
   s.store.dropChunk(0, 0, 0);
@@ -172,8 +217,10 @@ export function seaComposedCodec(grid: ChunkGrid, read: RegionChunkRead, sea: Se
 /**
  * A lattice's chunks with the world's sea composed: a chunk the sea does not
  * reach is the inner source's read unchanged; one it reaches is decoded,
- * composed and answered as raw codec bytes. `sea()` is read at each read
- * (null: no sea, or no mask yet), so a rebuilt mask is seen at once.
+ * composed and answered as raw codec bytes, its cell columns' openness read
+ * from the chunks over it up to the sea's top chunk (read from the inner
+ * source with the batch, those not asked for as well). `sea()` is read at
+ * each read (null: no sea, or no mask yet), so a rebuilt mask is seen at once.
  */
 export class SeaChunkSource implements ChunkSource {
   readonly rowAxis: ChunkSource['rowAxis'];
@@ -188,16 +235,56 @@ export class SeaChunkSource implements ChunkSource {
     const reads = await this.o.inner.read(chunks);
     const sea = this.o.sea();
     if (sea === null) return reads;
-    return reads.map((r) => {
-      if (r.kind === 'damaged' || !seaReaches(this.o.grid, r.cx, r.cy, r.cz, sea.spec, sea.mask)) return r;
-      try {
-        const bytes = seaComposedCodec(this.o.grid, r, sea.spec, sea.mask, this.o.decompress);
-        this.composed++;
-        return bytes === null ? { cx: r.cx, cy: r.cy, cz: r.cz, kind: 'air' } : { cx: r.cx, cy: r.cy, cz: r.cz, kind: 'stored', bytes, raw: true };
-      } catch (e) {
-        return { cx: r.cx, cy: r.cy, cz: r.cz, kind: 'damaged', reason: `sea: ${e instanceof Error ? e.message : String(e)}` };
+    const { grid } = this.o;
+    const top = seaTopChunk(grid, sea.spec.level);
+    const key = (cx: number, cy: number, cz: number): string => `${cx},${cy},${cz}`;
+    const byKey = new Map<string, RegionChunkRead>();
+    for (const r of reads) byKey.set(key(r.cx, r.cy, r.cz), r);
+    // The reached chunks by column, and the chunks over them the batch did not ask for.
+    const columns = new Map<string, number[]>();
+    const extra: ChunkCoord[] = [];
+    reads.forEach((r, i) => {
+      if (r.kind === 'damaged' || !seaReaches(grid, r.cx, r.cy, r.cz, sea.spec, sea.mask)) return;
+      const ck = `${r.cx},${r.cz}`;
+      let list = columns.get(ck);
+      if (list === undefined) columns.set(ck, (list = []));
+      list.push(i);
+      for (let y = r.cy + 1; y <= top; y++) {
+        const k = key(r.cx, y, r.cz);
+        if (byKey.has(k) || extra.some((c) => c.cx === r.cx && c.cy === y && c.cz === r.cz)) continue;
+        extra.push({ cx: r.cx, cy: y, cz: r.cz });
       }
     });
+    if (columns.size === 0) return reads;
+    if (extra.length > 0) for (const r of await this.o.inner.read(extra)) byKey.set(key(r.cx, r.cy, r.cz), r);
+    const out = reads.slice();
+    const s = scratchOf(grid);
+    for (const list of columns.values()) {
+      list.sort((a, b) => reads[b]!.cy - reads[a]!.cy);
+      const { cx, cz } = reads[list[0]!]!;
+      const open = seaOpenStart(grid);
+      let y = top;
+      let failed: string | null = null;
+      for (const i of list) {
+        const r = reads[i]!;
+        try {
+          if (failed !== null) throw new Error(failed);
+          for (; y > r.cy; y--) {
+            const over = byKey.get(key(cx, y, cz))!;
+            if (over.kind === 'damaged') throw new Error((failed = `the chunk over it at row ${y}: ${over.reason}`));
+            decodeInto(s, regionChunkCodecBytes(grid, over, this.o.decompress), s.prop);
+            seaOpenThrough(s.prop, grid, y, sea.spec.level, open);
+          }
+          y = r.cy - 1;
+          const bytes = seaComposedCodec(grid, r, sea.spec, sea.mask, open, this.o.decompress);
+          this.composed++;
+          out[i] = bytes === null ? { cx: r.cx, cy: r.cy, cz: r.cz, kind: 'air' } : { cx: r.cx, cy: r.cy, cz: r.cz, kind: 'stored', bytes, raw: true };
+        } catch (e) {
+          out[i] = { cx: r.cx, cy: r.cy, cz: r.cz, kind: 'damaged', reason: `sea: ${e instanceof Error ? e.message : String(e)}` };
+        }
+      }
+    }
+    return out;
   }
 
   memoryBytes(): number {
