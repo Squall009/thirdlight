@@ -165,7 +165,7 @@ on a voxel or plain fixture where it proves something that stays, else archived 
 
 | Item | Status |
 |---|---|
-| 48.0 | not started |
+| 48.0 | done 2026-11-30: three.js still 0.187.0; shared pieces moved out of retiring files, cover, stored scatter and spline follows split; RETIRED_AREAS corrected; tools/retiring-importers.mjs over tools/retiring-files.json (blocks 74+39 tests, terrain 70+27, architecture 59+23): none outside the set and its cut lists. Check green (320 s). Results §9 |
 | 48.1 | not started |
 | 48.2 | not started |
 | 48.3 | not started |
@@ -230,9 +230,77 @@ on a voxel or plain fixture where it proves something that stays, else archived 
   builds its logging step (scope fixed), so D865 stays open through 48, and the lead brings staging's far cache current
   before the phase run (47c's lesson).
 
+- **2026-11-30 — 48.0: defaults chosen, owner to confirm** (item agent):
+  1. **"Imported only by retiring files" read as no shared piece left in one.** A staying file still imports a
+     retiring one where the import serves only the retired system (a barrel line, a block-only branch, a menu entry,
+     a type): 169 staying files for blocks, 82 for terrain, 77 for architecture (tests included), listed per group in
+     `tools/retiring-files.json` `cuts`; the removal that deletes the group cuts those imports. The script fails on
+     any other importer. A literal "none" would need the retired behaviour removed now.
+  2. **Each system's phase-42 scene kind goes with its system** (`surface-cache-blocks.ts` in 48.2;
+     `surface-cache-terrain.ts`, `tracer-terrain-rings.ts` in 48.3; `surface-cache-arch.ts`, `surface-rooms.ts`,
+     `room-culling.ts` in 48.4), not all in 48.4: each imports its system's files.
+  3. **Removal order blocks, terrain, architecture**: a later group's file that imports an earlier group's (rooms
+     drawn on block layers, a terrain's blocks layers, `family-blocks-terrain.ts`: 59 files) is on the earlier cut list.
+  4. **Mixed classes keep their public methods**, delegating to the moved part (`CoverView` → `LevelCover`,
+     `CoverGenerator` → `LevelCoverSources`, `StoredScatter` → `stored-scatter-sources.ts`), so the moved parts'
+     tests run unchanged. Left in place as cuts for 48.3: `CoverGpu`'s texel branch (its terrain source, masks and
+     `updateTerrain`; only the vertex stage moved, to `cover-gpu-texels.ts`) and `StoredScatter`'s streaming.
+  5. **`KIT_LIMITS` in `voxel-kit.ts` with its values written out** (8 pieces a slot, weight 1,000: the block
+     limits they were tied to); the level kits read it there until 48.4.
+  6. **Names**: `TERRAIN_QUERY_POINTS_MAX` → `QUERY_POINTS_MAX` (`voxel-world-query.ts`); the decal worker takes
+     `worker-port.ts`'s `MeshEndpoint` for `ArchitectureEndpoint`; `BLOCK_EDGE_THICKNESS` stays with blocks (its one
+     staying reader is the block-layer occluders of `see-through-occluders.ts`, a block-only branch: cut).
+  7. **The decal clipper is started by the worker script itself** (the architecture worker started it). On the page,
+     clipped decals still run on architecture's generator workers (`ArchitectureView`'s side jobs): 48.4 gives them
+     workers of their own (`worker-port.ts`) or clips on the page. Named here, not built.
+  8. **The store's chunk split**: workspace `chunk-files.ts` and `store-v4.ts` read `block-chunk-binary.ts`. H1 keeps
+     the split, so 48.1 decides whether that file leaves the blocks list (it is listed) or the chunk files stay opaque
+     bytes.
+
 ## 9. Results
 
-(empty)
+### 48.0
+
+- **three.js release check (2026-11-30):** `npm view three` dist-tag `latest` is 0.187.0 (published 2026-10-30) and
+  `gh api repos/mrdoob/three.js/releases` ends at r187, the pinned version. No newer release, so no notes to read
+  against `docs/three-upgrade-checklist.md`: no hook, pixel or fix to assess. Not updated. (The checklist's
+  `builder.material` row now names `cover-gpu-texels.ts`, where that hook site moved.)
+- **Moves** (each name moved, none copied; the moved parts' tests changed their import path only):
+  `textDigest`, `hashText64` → `shared/text-hash.ts` (owned in `check-redefinitions`); `DEG`, `detSinCos` →
+  `project-model/decal-math.ts`; `KIT_LIMITS` → `voxel-kit.ts`, `KitCheckState` → `voxel-kit-check.ts`;
+  `TERRAIN_LAYER_MAX` → `MATERIAL_LAYER_MAX` (`material-layers.ts`, a leaf); `WORLD_UV_PERIOD_METRES` →
+  `layered-surface.ts`; `STREAMING_RADIUS_LIMITS` → `streaming-limits.ts` (read by voxel worlds); the query bound →
+  `voxel-world-query.ts`; `lighting.ts` (`LIGHTMAP_CHUNK_COORD_MAX` 256) and collider limits (`heightfieldCells`
+  1,024) their own bounds; `CUTAWAY_LAYER`, `CUTAWAY_MESH_KEY`, `shadowSeesCutaways` → three-adapter
+  `cutaway-layer.ts`, `CUTAWAY_FADE_*` → project-model `cutaway-layer.ts`; `FACE_PLANE_AXES` →
+  `surface-cache-atlas.ts`; `GzipPort` → `export-types.ts`; worker ports (`MeshEndpoint`, `MeshWorkerPort`,
+  `createBrowserMeshWorker`, `meshWorkerGlobalEndpoint`) → `worker-port.ts`; the worker script's handlers behind
+  the subpath `./mesh-worker-script` (was `./block-mesh-worker`; the boundary rule renamed with it).
+- **Splits**: ground cover — `cover-gpu-texels.ts` (the texel vertex stage), `cover-level.ts` (terrains' and block
+  layers' sources), `cover-worker-level.ts` (their masks and point sets); `cover-view.ts` and `cover-worker.ts` keep
+  model and mesh cover and the voxel point sets. `stored-scatter-sources.ts` (block-layer and terrain cells). Workspace
+  `terrain-spline-follows.ts` (terrains re-shaped under splines) apart from `spline-follows.ts` (the spline mesh), and
+  `held-blobs.ts` (a command's blobs, published) so the spline mesh no longer goes through `terrain-edits.ts`.
+  `mesh-scatter.ts` needed no split: it holds no architecture code.
+- **`RETIRED_AREAS`** no longer matches `blocks.` or `spline-mesh.`; two ratchet markers changed
+  (`project-model/blocks.ts`, `spline-mesh.ts`). Every other marker agrees with the explicit list.
+- **The importer script** `node tools/retiring-importers.mjs` (`--list` every edge with its names, `--files` the
+  lists, `--update` drops cut entries that are gone): "importers outside the retiring set and its cut lists: none.
+  Retiring: blocks 74+39 tests, terrain 70+27 tests, architecture 59+23 tests. Staying files each removal cuts an
+  import from: blocks 169, terrain 82, architecture 77" (124, 66 and 66 of them source). Its unit test builds a
+  small git workspace: a name through a barrel, a stale cut entry, a later group's importer, dynamic and worker
+  imports.
+- **The lists for 48.2–48.4** (`tools/retiring-files.json` is the source; `files` are deleted, `tests` archived with
+  `git mv` into `archive/tests-retired-48/`; 48.1 may move `block-chunk-binary.ts` off, §8):
+  - **blocks (48.2) files (74)**: `backend/` block-problems.ts; `commands/` block-ops.ts, block-patch.ts, footprint-ops.ts, room-walls.ts, terrain-blocks-ops.ts; `editor/session/` block-brush.ts, block-footprint.ts, block-layer-edits.ts, block-mode.ts, block-overlay.ts, block-tool-state.ts, block-type-edits.ts; `editor/ui/blocks/` BlockPalette.tsx, BlockTypeEditor.tsx, BlockView.tsx, BrushColumns.tsx, BuildColumn.tsx, BuildingSections.tsx, RegionsColumn.tsx, RoomFields.tsx, RoomInspector.tsx, RoomsColumn.tsx, RulesColumn.tsx, block-column.ts, block-host.ts, block-panels.tsx; `editor/ui/editmode/` block-mode.tsx; `editor/ui/shell/` useBlockLayers.ts; `editor/viewport/` block-editor.ts, viewport-blocks.ts; `exporter/` block-chunk-data.ts; `game-host/` block-chunk-data.ts; `project-model/` block-2d-3d.ts, block-ao.ts, block-checks.ts, block-chunk-binary.ts, block-connect.ts, block-cutaway.ts, block-descriptors.ts, block-edges.ts, block-footprint.ts, block-grid.ts, block-kit-view.ts, block-kit.ts, block-layers.ts, block-lightmap.ts, block-live.ts, block-mesh.ts, block-paint-mesh.ts, block-paint.ts, block-scatter.ts, block-sculpt.ts, block-surface.ts, block-walk-settings.ts, block-walk.ts, block-wall-cut.ts, block-wall-paint.ts, terrain-blocks.ts; `runtime/` grid-chunk-colliders.ts, grid-walk.ts, grid.ts, live-blocks.ts; `three-adapter/` block-ao-lighting.ts, block-cell-uv.ts, block-chunk-mesh.ts, block-cutaway-follow.ts, block-cutaway-view.ts, block-layer-prepare.ts, block-layers.ts, block-mesh-pool.ts, block-mesh-worker.ts, surface-cache-blocks.ts; `workspace/` block-checks.ts.
+  - **blocks (48.2) tests (39)**: `backend/` block-problems.test.ts; `commands/` block-ops.test.ts, footprint-ops.test.ts, terrain-blocks-ops.test.ts; `editor/session/` block-brush.test.ts, block-mode.test.ts; `project-model/` block-2d-3d.test.ts, block-ao.test.ts, block-chunk-binary.test.ts, block-connect.test.ts, block-cutaway.test.ts, block-edges.test.ts, block-kit.test.ts, block-layers.test.ts, block-lightmap.test.ts, block-live.test.ts, block-paint.test.ts, block-sculpt.test.ts, block-smooth.test.ts, block-surface.test.ts, block-uv.test.ts, block-walk.test.ts, block-wall-paint.test.ts, terrain-blocks.test.ts; `runtime/` grid-edges.test.ts, grid-walk.test.ts, grid.test.ts, live-blocks.test.ts; `three-adapter/` block-cell-uv.test.ts, block-cutaway-view.test.ts, block-layers.test.ts; `tests/integration/3d/` block-layers.test.ts; `tests/integration/m3-export/` block-chunk-data.test.ts; `tests/integration/m30-live-blocks/` live-blocks.test.ts; `tests/integration/m38-block-plane/` block-plane.test.ts; `tests/integration/pointer/` block-pick.test.ts; `tests/perf/` block-layers.test.ts, block-walk.test.ts, live-blocks.test.ts.
+  - **terrain (48.3) files (70)**: `backend/` erosion-runner.ts, erosion-worker.ts; `commands/` family-blocks-terrain.ts, scatter-ops.ts, terrain-erosion-ops.ts, terrain-ops.ts, terrain-spline-ops.ts; `editor/session/` terrain-brush.ts, terrain-rules-preview.ts, terrain-tool-state.ts; `editor/ui/editmode/` terrain-mode.tsx; `editor/ui/shell/` useTerrainTools.ts; `editor/ui/terrain/` BrushModes.tsx, RulesMode.tsx, ScatterMode.tsx, SettingsMode.tsx, StackMode.tsx, TilesMode.tsx, terrain-column.ts; `editor/viewport/` terrain-editor.ts, terrain-stamp-handles.ts, terrain-tile-grid.ts; `exporter/` terrain-overview-data.ts; `game-host/` scatter-blobs.ts, terrain-tiles.ts; `project-model/` scatter-surfaces.ts, surface-query.ts, terrain-descriptor.ts, terrain-edit.ts, terrain-erosion.ts, terrain-field.ts, terrain-import.ts, terrain-layers.ts, terrain-overview.ts, terrain-rules.ts, terrain-scatter.ts, terrain-sizes.ts, terrain-splines.ts, terrain-tile.ts, terrain.ts, world-streaming-descriptor.ts, world-streaming.ts; `runtime/` scatter-copies.ts, surface.ts, terrain-blob.ts, terrain-collision.ts, world-stream.ts; `three-adapter/` cover-gpu-texels.ts, cover-level.ts, cover-worker-level.ts, stored-scatter-sources.ts, surface-cache-terrain.ts, terrain-brush-gpu.ts, terrain-grid.ts, terrain-macro.ts, terrain-material.ts, terrain-node-culling.ts, terrain-pack-worker.ts, terrain-preview.ts, terrain-quadtree.ts, terrain-texels.ts, terrain-tile-store.ts, terrain-view.ts, tracer-terrain-rings.ts, world-stream.ts; `workspace/` surface-query.ts, terrain-edits.ts, terrain-layer-reads.ts, terrain-query.ts, terrain-spline-follows.ts.
+  - **terrain (48.3) tests (27)**: `commands/` scatter-ops.test.ts, terrain-layers-ops.test.ts, terrain-ops.test.ts, terrain-spline-ops.test.ts; `editor/session/` terrain-rules-preview.test.ts; `project-model/` surface-query.test.ts, terrain.test.ts, world-streaming.test.ts; `runtime/` scatter-copies.test.ts, surface.test.ts, terrain-collision.test.ts, world-stream.test.ts; `three-adapter/` terrain-material.test.ts, terrain-node-culling.test.ts, terrain-quadtree.test.ts, terrain-stream.test.ts, terrain-texels.test.ts, tracer-terrain-rings.test.ts, world-stream.test.ts; `workspace/` terrain-edits.test.ts; `tests/integration/m30-terrain/` terrain-collision.test.ts, terrain-http.test.ts, terrain-preview.test.ts; `tests/perf/` surface-query.test.ts, terrain-blocks.test.ts, terrain-layers.test.ts, terrain.test.ts.
+  - **architecture (48.4) files (59)**: `backend/` kit-check.ts, kit-problems.ts; `commands/` kit-ops.ts; `editor/session/` building-interiors.ts, kit-edits.ts, room-draw.ts; `editor/ui/architecture/` PresetSliders.tsx, PresetSwap.tsx, RoomsObjectSection.tsx, preset-choices.ts, useRoomsBinding.ts; `editor/ui/kit/` KitDocument.tsx, KitPanels.tsx, TrimChecker.tsx, kit-drop.ts, useKitEditor.ts; `editor/ui/preview/` KitPiecePreview.tsx; `editor/ui/project/` KitSummary.tsx; `editor/viewport/` preview-kit.ts, room-tool.ts; `exporter/` architecture-meshes.ts; `game-host/` architecture-store.ts; `project-model/` arch-blob.ts, arch-building-plan.ts, arch-buildings.ts, arch-fill.ts, arch-floor-plan.ts, arch-furnish.ts, arch-generate.ts, arch-groups.ts, arch-lights.ts, arch-math.ts, arch-mesh.ts, arch-opening.ts, arch-path.ts, arch-plan-kinds.ts, arch-portals.ts, arch-roof.ts, arch-room-grid.ts, arch-rooms.ts, arch-style-kinds.ts, arch-style-rows.ts, arch-style-starters.ts, arch-style.ts, arch-sweep.ts, architecture-descriptor.ts, architecture.ts, kit-checks.ts, kits.ts, trim-paint.ts; `runtime/` architecture.ts; `three-adapter/` architecture-adapter.ts, architecture-view.ts, architecture-worker.ts, room-culling.ts, surface-cache-arch.ts, surface-rooms.ts; `tests/` arch-plan-fixtures.ts, arch-test-style.ts.
+  - **architecture (48.4) tests (23)**: `backend/` kit-check.test.ts; `commands/` kit-ops.test.ts; `editor/session/` building-interiors.test.ts, kit-edits.test.ts, room-draw.test.ts; `editor/ui/architecture/` preset-choices.test.ts; `project-model/` arch-rooms.test.ts, architecture-pieces.test.ts, kit-checks.test.ts, kits.test.ts, trim-paint.test.ts; `runtime/` architecture.test.ts; `three-adapter/` architecture-view.test.ts, room-culling.test.ts, surface-rooms.test.ts; `tests/` architecture-buildings.test.ts, architecture-floor-plans.test.ts, architecture-incremental.test.ts, architecture-portals.test.ts, architecture-rooms.test.ts, architecture-styles.test.ts, architecture.test.ts; `tests/perf/` architecture.test.ts.
+- **Check**: `tools/gate.sh check` at 29aa9fa6 GREEN in 320 s (build 27 s, lint 18 s, unit 1,026 files 244 s, boot 5
+  passed 30 s). `npm run build`, `npm run lint`, `node tools/check-docs.mjs` and the generators by hand before it.
+- Nothing stored beyond H1; no D-row opened or closed; no picture.
 
 ## 10. Questions (at most five; each default stands if not answered)
 
