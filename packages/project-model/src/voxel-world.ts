@@ -460,13 +460,23 @@ export function canonicalVoxelWorld(c: VoxelWorldComponent): VoxelWorldComponent
 
 /** The sea of a world (`voxelWorld.sea` of the first `voxelWorld` component naming it that holds one), or null: none. */
 export function voxelWorldSea(scenes: readonly unknown[], world: string): { readonly level: number; readonly material: number } | null {
+  return voxelWorldLevel(scenes, world, 'sea');
+}
+
+/** A world's water table as its scenes set it (null: none), read as {@link voxelWorldSea} reads the sea. */
+export function voxelWorldWaterTable(scenes: readonly unknown[], world: string): { readonly level: number; readonly material: number } | null {
+  return voxelWorldLevel(scenes, world, 'waterTable');
+}
+
+function voxelWorldLevel(scenes: readonly unknown[], world: string, key: 'sea' | 'waterTable'): { readonly level: number; readonly material: number } | null {
   for (const sc of scenes) {
     const entities = (sc as { entities?: unknown } | null)?.entities;
     if (!Array.isArray(entities)) continue;
     for (const e of entities) {
-      const v = (e as { components?: { voxelWorld?: { world?: unknown; sea?: { level?: unknown; material?: unknown } } } } | null)?.components?.voxelWorld;
-      if (v?.world !== world || v.sea === undefined) continue;
-      const { level, material } = v.sea;
+      const v = (e as { components?: { voxelWorld?: { world?: unknown; sea?: { level?: unknown; material?: unknown }; waterTable?: { level?: unknown; material?: unknown } } } } | null)?.components?.voxelWorld;
+      const l = v?.[key];
+      if (v?.world !== world || l === undefined) continue;
+      const { level, material } = l;
       if (typeof level === 'number' && typeof material === 'number') return { level, material };
     }
   }

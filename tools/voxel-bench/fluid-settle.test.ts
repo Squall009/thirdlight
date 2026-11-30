@@ -74,7 +74,7 @@ interface Opened {
 /** A world host over a folder, every chunk of `box` (cells) resident; `path`: the foci it streams from first (a load order). */
 async function open(dir: string, box: readonly [number, number, number, number, number, number], extra: Record<string, unknown> = {}, path: readonly (readonly [number, number, number])[] = []): Promise<Opened> {
   const disk = new DiskRegions(dir);
-  let streamer: VoxelStreamer | null = null;
+  let streamer = null as VoxelStreamer | null;
   const saves: Uint8Array[] = [];
   const events: VoxelHostEvents = { changed: () => undefined, answered: () => undefined, nextWait: () => 0, saved: (a) => a.bytes !== null && saves.push(a.bytes), nextSave: () => 0, mismatch: () => undefined, pathAnswered: () => undefined, reachAnswered: () => undefined, nextQuery: () => 0, warn: (msg) => console.warn(msg) };
   const pool = new WorkerPool({ size: 2, create: () => nodePoolWorker(workerFile), timeoutMs: 60_000, maxQueued: 1024 });
@@ -263,7 +263,7 @@ describe('the settle on the town', () => {
       dig(o, pond.trench);
       const ticks = settle(o, 4000);
       const st = o.host.settleState!;
-      process.stderr.write(`${JSON.stringify({ pond: pond.cells.length, top: pond.top, ticks, ...st })}\n`);
+      process.stderr.write(`${JSON.stringify({ pond: pond.cells.length, top: pond.top, ran: ticks, ...st })}\n`);
       expect(st.active).toBe(0);
       expect(volume(read, pond.box), 'fill steps kept').toBe(total);
       expect(st.added).toBe(0);

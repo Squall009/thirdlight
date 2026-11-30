@@ -43,7 +43,7 @@ import { forgetSeaColumns, seaColumnsOf, worldSeaMask } from './voxel-sea';
 import { mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { REQUEST_ID_RE } from '@thirdlight/project-model/request-id';
-import { plantsByTile, sceneFogBodies, sceneStructures, sceneWaterBodies, structureDefinitionOf, structurePlacements, voxelWorldBakeLevel, voxelWorldBakeLevels, voxelWorldSea, type SceneFogBody, type SceneWaterBody } from '@thirdlight/project-model';
+import { plantsByTile, sceneFogBodies, sceneStructures, sceneWaterBodies, structureDefinitionOf, structurePlacements, voxelWorldBakeLevel, voxelWorldBakeLevels, voxelWorldSea, voxelWorldWaterTable, type SceneFogBody, type SceneWaterBody } from '@thirdlight/project-model';
 import {
   canonicalEditCommand,
   editBounds,
@@ -93,6 +93,7 @@ import { FarFollow, type FarFollowLanded } from './voxel-far-follow';
 import { inProcessFarJobs, type FarCacheJobs } from './voxel-far-jobs';
 import { gridBoxInWorld, WaterBodies, type WaterBodyReport, type WaterChange, type WaterWorld } from './voxel-water';
 import { followFog, rewriteFog, type FogChange, type FogWrites } from './voxel-fog';
+import { fillTableDug, tableGround } from './voxel-water-table';
 import { applySplineChanges, listedSplineRecords, readSplineRecord, splineRecordFile, SPLINE_RECORDS_FOLDER, type HeldRecord, type SplineChange, type SplineChangeReport } from './voxel-spline-writes';
 
 import { gridFolder, manifestBytes, propsFolder, worldOptions, VOXEL_WORLD_MANIFEST, type VoxelPropOverlay, type VoxelWorldManifest } from './voxel-world-manifest';
@@ -923,6 +924,9 @@ export class VoxelWorlds {
         const target = cmd.grid === WORLD_GRID_ID ? w.world : w.grids.get(cmd.grid);
         if (target === undefined || (cmd.grid !== WORLD_GRID_ID && !w.manifest.grids.some((g) => g.id === cmd.grid))) return refuse('grid_not_found', 'not_found', `voxel world ${w.name} has no structure grid ${cmd.grid}`, '/args/command/grid');
         await target.ensure(editChunks(w.world.opts.grid, cmd));
+        // Made with the water table's preview on: the ground it opens under the table is read first, filled after.
+        const table = cmd.grid === WORLD_GRID_ID && cmd.waterTable === true && this.opts.scenes !== undefined ? voxelWorldWaterTable(this.opts.scenes(w.projectId), w.name) : null;
+        const tableCells = table === null ? null : tableGround(await this.waterWorld(w), editBoxes(w.world.opts.grid, cmd), table);
         const out = target.edit(cmd);
         if (out.cells === 0) return refuse('no_change', 'validation', 'the stroke changes no voxel');
         record = out.chunks;
@@ -948,9 +952,17 @@ export class VoxelWorlds {
           for (const sw of followed.materialSwaps) if (!materialSwaps.includes(sw)) materialSwaps = [...materialSwaps, sw].sort((x, y) => x - y);
           water = { box: followed.box ?? NO_CELLS, parts: followed.parts, chunks: followed.chunks, bodies: followed.bodies, ms: followed.ms };
         }
+        // Then what it opened under the water table seeps full (after the bodies, which regenerate exactly as before).
+        const seeped = table === null || tableCells === null || tableCells.length === 0 ? null : fillTableDug(await this.waterWorld(w), tableCells, table);
+        if (seeped !== null) {
+          record = [...seeped.record, ...record];
+          cells += seeped.cells;
+          for (const sw of seeped.materialSwaps) if (!materialSwaps.includes(sw)) materialSwaps = [...materialSwaps, sw].sort((x, y) => x - y);
+          water = mediaSide(water, seeped);
+        }
         // Then the fog bodies whose boxes the stroke or its water met: last, over what the ground and water left.
         const fogs = this.fogBodies(w);
-        const fogReached = fogs.length === 0 ? [] : [...(cmd.grid === WORLD_GRID_ID ? (boxes ?? [box]) : this.gridEditBoxes(w, cmd.grid, out.chunks)), ...(followed?.box != null ? [followed.box] : [])];
+        const fogReached = fogs.length === 0 ? [] : [...(cmd.grid === WORLD_GRID_ID ? (boxes ?? [box]) : this.gridEditBoxes(w, cmd.grid, out.chunks)), ...(followed?.box != null ? [followed.box] : []), ...(seeped?.box != null ? [seeped.box] : [])];
         const fogged = fogReached.length === 0 ? null : followFog(await this.waterWorld(w), fogs, fogReached);
         if (fogged !== null) {
           record = [...fogged.record, ...record];
