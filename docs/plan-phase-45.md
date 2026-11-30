@@ -612,6 +612,8 @@ sub-phase on staging; the merge to `main` happens once, at the end of 48.
   - **47c Editor at world scale:** the world-map view, an editor that streams only the region being edited, per-chunk
     undo, cut-aways and see-through from roles, debug views, MCP and the manual.
 - **48 — Migration, retirement and merge.**
+  - (Owner, 2026-11-30: no converters and no migration helper; removed components are reported and projects rebuilt
+    by hand: `owner-decisions.md`. The 48a line below is superseded.)
   - **48a Converters:** block layers, terrain, architecture and existing materials to voxels and the material model;
     `ctx.grid` as a deprecated wrapper; run on a staging copy of Sprout only; the owner looks; its saves and play
     verified. Skyforge and Temporal rebuild on the voxel world from the authoring package. The game repos port in

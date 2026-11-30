@@ -127,8 +127,10 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
    review's note 12): light stop, walkers and collision carried apart from "drawn as a body" in the level-0
    derive, a mip kind for "not drawn near, kept far", and whether a prop's cells close the sky for dressing rules.
 6. **47c**: the world map as the far field seen from above; MCP; manual (plan `docs/plan-phase-47c.md`, approved 2026-11-29).
-7. **48**: converters, retirement of block layers, heightfield terrain and generated architecture, the merge to
-   main; voxel splines move onto 47p's overlay as the old terrain splines go. The owner's demo project (real
+7. **48**: retirement of block layers, heightfield terrain and generated architecture, and the merge to main. **No
+   converters or migration helper** (owner, 2026-11-30): a project holding the removed systems opens with each removed
+   component reported and its data left untouched, and is broken until it is rebuilt in the voxel workflow in its own
+   repo; voxel splines move onto 47p's overlay as the old terrain splines go. The owner's demo project (real
    art, the stress scene) comes in here, built on the merged version.
 8. **49 Water**: the liquid derive, surface shader, flow, falls, queries and buoyancy; far-node side channels.
 9. **50 Vegetation rendering**: LODs; impostors only if 47p's bricks do not carry the middle distance (decided
