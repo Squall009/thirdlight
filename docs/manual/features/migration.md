@@ -353,11 +353,15 @@ them.
 - **The two settings** `block_chunk_storage` and `streaming_budget_mb`
   (world streaming of terrain tiles and block chunks): a voxel world
   streams itself ([Streaming](voxel/streaming.md)); nothing to set.
+  `architecture_ship_meshes` (generated architecture in an export) is
+  kept too and read by nothing; Project Settings offers none of the three.
 
 **How the Problems lines read.** The Problems panel
 lists what a project still holds, source `retired-systems`, code
 `retired_systems`: one line per scene and kind naming its objects, one per
-content kind naming its entries. For example (a project holding one of
+content kind naming its entries, and one per prefab and kind naming its
+parts (`Block footprints were removed with the voxel world (prefab "hut",
+1 part): …`). For example (a project holding one of
 each):
 
 ```
@@ -382,17 +386,20 @@ what it names does.
 
 **What happens to the data.**
 
-- **It is kept and saved back unchanged.** The project still opens (its
-  schema stays 8; no upgrade step runs). The components, chunk files,
-  content entries, graphs, spline sections and settings are kept as they
-  were read and written back as they were at every save; nothing in the
-  project is rewritten. Nothing draws, collides or plays with them.
+- **It is kept.** The project still opens (its schema stays 8; no
+  upgrade step runs). The components, chunk files, content entries,
+  graphs, spline sections and settings are kept as they were read: the
+  same data at every save. The first save of a scene or content file may
+  re-sort the keys of the retired values in it (the same data, other
+  bytes, so a version-control diff shows the move once); chunk files and
+  blobs keep their bytes. Nothing draws, collides or plays with them.
 - **Edits are refused.** Any command that would create or change them is
   refused with `retired_format`: `editBlocks`, `editTerrain`,
   `setComponent` of `blockLayer`, `blockFootprint`, `terrain` or
   `architecture`, `setBlockType`, `setCellFields`, `setBlockStamp`,
   `setKit`, `setGraph` of the four graph kinds, a spline's `terrain` or
-  `scatter` section, and a paste or prefab that would bring one in.
+  `scatter` section, and a paste, a prefab (made, updated or placed) or a
+  pack's command that would bring one in.
 - **Removing is allowed.** Deleting the object, removing its component,
   `deleteBlockType`, `deleteBlockStamp`, `deleteKit` and `deleteGraph`
   pass; deleting a scene's last block layer drops its chunk files. Each
