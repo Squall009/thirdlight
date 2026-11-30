@@ -189,7 +189,7 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 |---|---|
 | 49a.0 | done 2026-11-30: three.js 0.187.0 is the newest. D855 fixed (free ids skip ids world cells hold; 98f1d304). Water id 5 recorded (`voxel-water`) on the bench and staging. Water cameras L29–L36 and E16 (bench-water.ts) and their baseline taken and read; D900 opened (black sky at the west edge). Check green. Results §9 |
 | 49a.1 | done 2026-11-30: W1 fluid block, W2 fluid node (zeros), W3/W3b sea and water table, W4 flow guides, W5 records shipped (water body, river kind and flow), W7 far format 4 (liquid channel) and the sea mask's bytes, stroke command v5 (water-table preview); specs and reference. Over HTTP: set, read back, refused, old records byte for byte, export. Results §9 |
-| 49a.2 | not started |
+| 49a.2 | in progress: the liquid part's new layout (tops, sides only where it pours or steps, bottoms seen from below, per-vertex depth, shore and flow 0, runs, eye test; derived v38) and the sea's flood and column rule (`sea.ts`) built and tested (916f659d, f4ac1414); left: the backend's `sea.bin`, the readers' composition, `BENCH_SEA`, pictures, check. Results §9 |
 | 49a.3 | not started |
 | 49a.4 | not started |
 | 49a.5 | not started |
@@ -299,6 +299,25 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
   9. **The river start's flow guide** is `flow: {}` (every field the engine's default), so the editor imports no
      project-model value it may not.
 
+- **2026-11-30 — 49a.2, defaults chosen, owner to confirm**:
+  1. **The liquid part reads within the derive's own pad** (3 cells, the world rules' job radius): a vertex's depth
+     and shore distance are capped at 1.5 m (45 fill steps; 48 sixteenths of a cell). The surface fields' 8 m cap
+     (`SURFACE_DISTANCE_CAP_M`) would need a 16-cell apron on every derive (about 4× the cells read); 49b.0's colour
+     by depth reads the scene's depth under the surface, so the per-vertex depth serves foam, lapping and shallows.
+  2. **The side rule**: a side toward an open neighbour only where the liquid pours (the first ground under the
+     neighbour lies lower than the first under the liquid, within 3 cells); toward a lower liquid the step; never
+     toward ground under the surface. A bank dug away to the bed shows no wall; dug deeper, the edge is a fall's lip.
+     Bottoms only over open space (never over a lake bed's partial ground).
+  3. **The vertex layout**: 6 bytes (depth u16 in fill steps, shore u8 in sixteenths of a cell, flow x, y, z i8 in
+     eighths of a metre a second, all 0 until 49a.3); tops and bottoms merge only where a cell's four corners agree,
+     sides a quad a cell face. Derived v38; no 8th `DERIVED_PART` bit (flow lives in the liquid part's vertices).
+  4. **The eye-in-liquid data**: the liquid's runs in the media's run format (moved to `derived-medium.ts`, the gas
+     part reads the same), the value the top cell's fill; `liquidEyeAt`.
+  5. **The sea's column rule**: a 2 m column is open where any of its cell columns holds air in the sea's surface row;
+     the sea is the open columns reached from the mask box's edge four ways; in a sea column every air cell below the
+     level is the sea's (an air pocket under the sea bed too: a chunk composes alone), the surface cell filled to the
+     level. The world's edge shows the sea's side where nothing lies past it.
+
 ## 9. Results
 
 ### 49a.0
@@ -385,6 +404,23 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
   of the run, each passing in `check --failed` (57 s, then 28 s for the last link); not found, not seen again. After
   the fixes `tools/gate.sh check` GREEN at 876ea8cb, 259 s (`gate-check-20261130-182411`: 951 unit files, boot 5 of
   5).
+
+### 49a.2
+
+- **Built so far** (916f659d, f4ac1414): `derived-liquid.ts` rewritten (the layout of §8 49a.2), the media's runs in
+  `derived-medium.ts`, derived v38, the transfer lists through `liquidBuffers`; `sea.ts` (`floodSeaMask`,
+  `markSeaOpen`, `composeSeaCells`, `SeaChunkSource`). `voxel-liquid-draw.ts` unchanged: it draws the quads, ignoring
+  the vertex data until 49b.0.
+- **Tests**: `tools/voxel-bench/liquid-derive.test.ts` (slow list, 46 s): every face and every vertex's depth and
+  shore on the town's ponds (832 tops, no side, no bottom, depth 42 steps), the hilly lake and the caves' pools (sides
+  only at the loaded area's edge), a river written down a 0.8 m/m slope by the spline writer (288 faces where it
+  pours), against a reference that reads the store cell by cell; a pool's bank dug to its bed shows no wall, dug a
+  cell deeper 18 faces; bottoms only over open space; the eye test on the town's chunks (over 200 points under the
+  surface, none over it); the sea on a beach world (flooded from the edge, a basin behind a ridge dry, a breach joins
+  it, the liquid part over it matching the reference). Broken (not run so; by their assertions): faces toward
+  every open cell, as before, would put walls in the town's, the dug bank's and the sea's cases. `liquid.test.ts` rewritten on the new layout (F7's proof
+  unchanged and green; the streamer test compares faces, vertices and runs in real workers, the liquid-only reach
+  now 3 cells); `voxel-chunk-view.test.ts`'s pool draws 35 then 30 quads.
 
 ## 10. Questions (at most five; each default stands if not answered)
 
