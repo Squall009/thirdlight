@@ -1,6 +1,7 @@
 # Thirdlight — Status
 
 Updated 2026-11-30. Current work: **47b is done** (`docs/plan-phase-47b.md`): the world edit mode (Sculpt, Paint, Fill, Splines, Rules), fog as a `gas` role with a plain look, fields derived from voxels, dressing rules and ground cover, a role traits table. Its phase run was green on unit and boot and RED on one picture (L3, the cave: D852). Accepted 2026-11-29 (`archive/briefs/acceptance-47b.md`). Its increment (47b.12 the fog brush, 47b.13 the fog body) is built, to be tried by hand after the merge. **47p (props in the world) is done** (`docs/plan-phase-47p.md`): its phase run was green; accepted 2026-11-29 on its defaults (`archive/briefs/acceptance-47p.md`). **47c (the editor at world scale, MCP, the manual) is done** (`docs/plan-phase-47c.md`): its phase run was green and accepted 2026-11-30 on its defaults (`docs/briefs/acceptance-47c.md`). **48 is done, accepted, merged into `main` and deployed** (2026-11-30, `docs/plan-phase-48.md`): the old level systems are retired; work continues on `main`. 47T, 47L and 47a are done and accepted.
+After the merge: **wall-top fill is the one roof path**, done 2026-11-30 (79743089, D829): every roof closes onto the wall under it; `wallTopFill` withdrawn.
 What the engine is now:
 `docs/architecture/voxel-engine.md`; owner decisions: `docs/decisions/owner-decisions.md`; order: `docs/roadmap.md`.
 
