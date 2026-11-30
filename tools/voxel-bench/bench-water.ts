@@ -28,7 +28,8 @@ export const BENCH_LAVA_MATERIAL = Object.freeze({ materialId: 'bench-lava-liqui
 
 /** The lake (metres): the dig's ball centres and radius, the body's seed (its object's place) and level. */
 export const WATER_LAKE = Object.freeze({
-  dabs: Object.freeze([[160, 7, 0], [175, 7, 3], [190, 7, -2]] as const),
+  // 11 m apart, so the three bowls run into one another under the level (6.6 m across each there).
+  dabs: Object.freeze([[164, 7, 0], [175, 7, 2], [186, 7, -1]] as const),
   radius: 10,
   seed: Object.freeze([175, -2, 1] as const),
   level: -0.5,
@@ -65,7 +66,7 @@ export const WATER_LAVA = Object.freeze({
 export const BENCH_SEA = Object.freeze({ level: 24, edge: 'west', bay: Object.freeze({ x: -4096, z0: 2660, z1: 2780 }) });
 
 /** Where the wading screen's walker stands: the lake's west shallows, about 0.6 m deep. */
-export const WADER_AT = Object.freeze([153.5, 0.5, 0] as const);
+export const WADER_AT = Object.freeze([157.5, 0.5, 0] as const);
 
 const cells = (m: number): number => Math.round(m / VOXEL_SIZE_M);
 const cell = (m: number): number => Math.floor(m / VOXEL_SIZE_M);

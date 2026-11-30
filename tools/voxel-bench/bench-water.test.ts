@@ -46,6 +46,8 @@ describe('the bench water', () => {
     expect(WATER_LAKE.level - bedAt(s, 175, 3)).toBeGreaterThanOrEqual(2.5);
     expect(cellAt(s, [175, WATER_LAKE.level + 0.25, 3]).material).toBe(0);
     expect(cellAt(s, [175, 0.25, 20]).material).toBe(0);
+    // One lake: water at the level's top cell over every bowl's middle.
+    for (const [x, , z] of WATER_LAKE.dabs) expect(cellAt(s, [x, WATER_LAKE.level - 0.25, z]).role).toBe(VOXEL_ROLE.liquid);
     // Under the surface and over the bed; on the surface; the walker's feet in shallows 0.4–0.8 m deep.
     const under = camera('water-under').eye;
     expect(cellAt(s, under)).toMatchObject({ material: BENCH_WATER_ID, role: VOXEL_ROLE.liquid });
@@ -53,7 +55,9 @@ describe('the bench water', () => {
     const line = camera('water-line').eye;
     expect(line[1]).toBe(WATER_LAKE.level);
     expect(cellAt(s, [line[0], line[1] - 0.25, line[2]]).role).toBe(VOXEL_ROLE.liquid);
-    const depth = WATER_LAKE.level - bedAt(s, WADER_AT[0], WADER_AT[2]);
+    const bed = bedAt(s, WADER_AT[0], WADER_AT[2]);
+    expect(cellAt(s, [WADER_AT[0], bed + 0.25, WADER_AT[2]]).role).toBe(VOXEL_ROLE.liquid);
+    const depth = WATER_LAKE.level - bed;
     expect(depth).toBeGreaterThanOrEqual(0.4);
     expect(depth).toBeLessThanOrEqual(0.8);
   });
