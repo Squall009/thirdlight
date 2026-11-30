@@ -466,7 +466,9 @@ seen through its windows are not lit as the street is; not a minimum (no light f
 ## 4. Streaming
 
 - A load ring around each focus (192 m by default; it ends at the detail reach on a world baked to its drawn
-  level), a memory budget per tier (768 MiB at low), far GPU budget (384 MiB at low); both are entries of the one
+  level), a memory budget per tier (768 MiB at low), far GPU budget (384 MiB at low: it bounds the selection's
+  estimate, not what is held; after a jump, a map jump or a teleport, the field fills past it by design until nodes
+  close, 474 MiB measured on the town at low, D871); both are entries of the one
   memory budget table (`MEMORY_BUDGET_BY_TIER`, §6 row 7), as are the default path's own: the open regions'
   stitch (`regionStitch`, page), the walk graph (`walkGraph`, page), the sun field's GPU side (`sunField`), the walk's GPU blocks (`voxelWalk`), the
   light volume (`lightVolume`) and ground cover's resident points (`voxelCover`, page: 32 MiB at low, 64 at

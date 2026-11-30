@@ -83,6 +83,11 @@ export const FAR_ERROR_PIXELS_BY_TIER: Readonly<Record<'low' | 'medium' | 'high'
  * a bound, not a target: on the 8 km test world low draws 50–85 MiB at its error and is never cut, medium ~155 MiB
  * at the town and high ~255 MiB. Sized inside the low tier's memory budget (`LOW_MEMORY_BUDGET_MIB` in
  * project-model); no tier holds less than low (medium and high are not measured on their own hardware yet).
+ *
+ * It bounds the selection's estimate, not what the field holds: over it, the field selects again at most
+ * {@link FAR_OVER_BUDGET_RESELECTS} times and then fills past it (a field with nothing to close still fills), so
+ * after a jump (a map jump, a teleport) it is exceeded by design until the nodes the view left close (474 MiB on the
+ * town at low). The memory table sums it as a budget, not a hard limit.
  */
 export const FAR_GPU_BUDGET_BYTES_BY_TIER: Readonly<Record<'low' | 'medium' | 'high', number>> = Object.freeze({ low: 384 * 2 ** 20, medium: 384 * 2 ** 20, high: 384 * 2 ** 20 });
 
