@@ -130,8 +130,9 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 7. **48**: retirement of block layers, heightfield terrain and generated architecture, and the merge to main. **No
    converters or migration helper** (owner, 2026-11-30): a project holding the removed systems opens with each removed
    component reported and its data left untouched, and is broken until it is rebuilt in the voxel workflow in its own
-   repo (plan `docs/plan-phase-48.md`, proposed 2026-11-30); voxel splines move onto 47p's overlay as the old terrain splines go. The owner's demo project (real
-   art, the stress scene) comes in here, built on the merged version.
+   repo (plan `docs/plan-phase-48.md`, approved 2026-11-30 as written); voxel splines stay on today's writer (their move onto 47p's
+   overlay is noted for after the merge: plan-48 §10 q1). The owner's demo project (real art, the stress scene) comes in
+   after the merge, built on the merged version.
 8. **49 Water**: the liquid derive, surface shader, flow, falls, queries and buoyancy; far-node side channels.
 9. **50 Vegetation rendering**: LODs; impostors only if 47p's bricks do not carry the middle distance (decided
    from pictures of the demo scene).
@@ -229,6 +230,10 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   editor change's re-read (D864); the Select rail's mirror across z (MCP has it); a length or landing on a stair
   flight (a record field); old `tl_docs` topic names answering for moved manual pages; `tools/gate-failed.mjs` counting
   the data files a test reads as its change.
+- From 48's plan (2026-11-30): voxel splines onto 47p's generated overlay (a format entry: "air here" apart from
+  "nothing here", overrides for a hand edit on a road); a 2D level tool, if wanted; room culling from voxel regions and
+  portals (the performance pass, with D282, D286); phase 42's lighting stack beyond the retired scene kinds (the
+  lighting revisit).
 - From 47p.0: the Scene view's keep-clear change test still joins every box and id into one string a sync
   (`scene-voxels.ts` `syncClear`; the cover stream diffs by id now).
 - From 47p.7: a change of what the worlds grow remakes every plant tile before the command answers (D857: minutes on

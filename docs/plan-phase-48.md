@@ -1,6 +1,6 @@
 # Plan — phase 48: the old level systems retired, then the merge to main
 
-**Status: PROPOSED 2026-11-30: waits for the owner's approval. Nothing is built.** Branch `phase-45`. Start commit: the
+**Status: APPROVED 2026-11-30 by the owner as written** (its five §10 defaults and format entry H1; no changes; 47c's acceptance: the defaults stand). Building 48.0–48.7; 48.8 only on the owner's word. Branch `phase-45`. Start commit: the
 commit that records the approval. Next free D-number: D872 (block D800–D899).
 
 The roadmap's line (owner, order of 2026-11-12 and 2026-11-26, changed 2026-11-30): "**48**: retirement of block
@@ -224,6 +224,11 @@ on a voxel or plain fixture where it proves something that stays, else archived 
       copied before the deploy.
   11. **Defect numbering**: rows found in the phase take D872 on, inside the branch's D800–D899 block; the open rows about
       the retired systems are closed as superseded when their system goes.
+- **2026-11-30 — owner: plan approved as written**, its five §10 defaults and H1 stand; 47c's five defaults stand
+  (`briefs/acceptance-47c.md`).
+- **2026-11-30 — default chosen, owner to confirm** (lead): 47c's answer 2 carries D865 open into 48; no item of this plan
+  builds its logging step (scope fixed), so D865 stays open through 48, and the lead brings staging's far cache current
+  before the phase run (47c's lesson).
 
 ## 9. Results
 
