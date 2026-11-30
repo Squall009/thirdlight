@@ -108,6 +108,7 @@ import { crackGlowMask, placeholderPng, withAlpha } from './texture-sets';
 import { placeBenchCover } from './bench-cover';
 import { placeBenchStand, placeStandWoods } from './bench-stand';
 import { placeBenchFog } from './bench-fog';
+import { placeBenchWater } from './bench-water';
 import { benchProps, parsePropsOption, placeBenchProps, PROP_READINGS, volumeBoxLight } from './bench-props';
 import { L_ROOM_COMMAND, parseRoomsOption, placeBenchRooms, roomsBehaviour } from './bench-rooms';
 import { BENCH_PANEL_EFFECT, BENCH_RED_LAMP, middleColour, panelPlace, particleEntities, placeBenchParticles } from './bench-particles';
@@ -421,9 +422,12 @@ async function coverFacts(game: PlayGame): Promise<Record<string, unknown>> {
   return { cover, coverRows: drawn, benchCover };
 }
 
-/** What the bench's fog and cover drew at this camera, where either is placed. */
+/** What the bench water wrote (null: not placed). */
+let benchWater: Record<string, unknown> | null = null;
+
+/** What the bench's fog and cover drew at this camera, where either is placed, and what the bench water wrote. */
 async function benchDataFacts(game: PlayGame): Promise<Record<string, unknown>> {
-  return { ...(await gasFacts(game)), ...(await coverFacts(game)) };
+  return { ...(await gasFacts(game)), ...(await coverFacts(game)), ...(benchWater !== null ? { benchWater } : {}) };
 }
 
 async function prepare(b: ReturnType<typeof benchApi>): Promise<() => Promise<void>> {
@@ -472,7 +476,11 @@ async function prepare(b: ReturnType<typeof benchApi>): Promise<() => Promise<vo
   // newest undo steps when it is taken out.
   const fog = !ONLY.some((n) => n.startsWith('fog-')) ? null : await placeBenchFog({ command: (op, args) => b.command(op, args), raw, settleFar }, O.world);
   benchFog = fog?.facts ?? null;
+  // The bench water (the water cameras' bench data) after the fog, so it is taken out first.
+  const water = !ONLY.some((n) => n.startsWith('water-') || n.startsWith('lava-')) ? null : await placeBenchWater({ command: (op, args) => b.command(op, args), raw, settleFar }, O.world);
+  benchWater = water?.facts ?? null;
   return async () => {
+    await water?.undo().catch((err: unknown) => console.error(`bench water not taken out: ${String(err)}`));
     await fog?.undo().catch((err: unknown) => console.error(`bench fog not taken out: ${String(err)}`));
     await stand?.undo().catch((err: unknown) => console.error(`bench stand not taken out: ${String(err)}`));
     await cover?.undo().catch((err: unknown) => console.error(`bench cover not taken out: ${String(err)}`));

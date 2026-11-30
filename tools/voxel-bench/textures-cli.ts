@@ -19,7 +19,10 @@
  *       files imported again by "check files"), and one voxel material a
  *       benchmark id set (`setMaterial`) naming the textures as its
  *       surfaces' sets (staging by default: http://127.0.0.1:4180,
- *       ~/thirdlight-staging-p45, voxel-slice)
+ *       ~/thirdlight-staging-p45, voxel-slice), and the worlds' water
+ *   node tools/voxel-bench/run.mjs textures --water [--origin URL] [--token-file F] [--project ID]
+ *       the worlds' water alone (voxel id 5: the town's ponds, the hilly
+ *       world's lakes, the caves' pools) as a plain liquid material
  *
  * Engine-owned test data only; nothing here is shipped or committed.
  */
@@ -28,7 +31,9 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
+import { starterMedium } from '../../packages/editor/src/session/world-mode';
 import { REPO } from './stream-node';
+import { MAT } from './world-kit';
 import { PLACEHOLDER_MAPS, PLACEHOLDER_SETS, placeholderLook, placeholderPng, placeholderSet, type PlaceholderSet } from './texture-sets';
 
 function arg(name: string, fallback: string): string {
@@ -58,6 +63,12 @@ const BENCH_MATERIALS: ReadonlyArray<{ id: number; name: string; use: 'construct
   { id: 15, name: 'Brick', use: 'construction', wall: 'stone', color: '#d08a70', kit: 'stone' },
 ];
 
+/**
+ * The bench worlds' water as a material record: a plain liquid in the colour the editor's "Make a water material"
+ * gives, so every water picture draws a recorded fluid (cells with no record draw a stand-in).
+ */
+const BENCH_WATER: Readonly<Record<string, unknown>> = Object.freeze(starterMedium('liquid', 'voxel-water', MAT.water));
+
 const fileOf = (set: PlaceholderSet, map: string): string => `voxel-${set}-${map}.png`;
 
 /** Every set at `size`² into `dir`: per file its bytes; the ms the whole took. */
@@ -77,6 +88,7 @@ function writeSets(dir: string, size: number): { files: Array<{ name: string; by
 }
 
 const importSize = arg('import', '');
+const waterOnly = process.argv.includes('--water');
 const encodeSize = arg('encode', '');
 if (encodeSize !== '') {
   const { packKtx2 } = await import('../../packages/backend/src/texture-encode');
@@ -139,7 +151,7 @@ if (encodeSize !== '') {
     }
   }
   console.log(`[encode] ${sets.length * PLACEHOLDER_MAPS.length} maps in ${(total / 1000).toFixed(1)} s (one thread), stripes of ${rows} rows`);
-} else if (importSize === '') {
+} else if (importSize === '' && !waterOnly) {
   const size = Number(arg('size', '4096'));
   const dir = arg('out', join(REPO, 'dist', 'voxel-bench', 'textures'));
   const { files, ms } = writeSets(dir, size);
@@ -164,6 +176,15 @@ if (encodeSize !== '') {
     const r = await fetch(`${ORIGIN}/api/v1/projects/${PROJECT}/commands`, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
     return (await r.json()) as Answer;
   };
+  const setWater = async (): Promise<void> => {
+    const set = await command('setMaterial', { material: BENCH_WATER }, true);
+    if (set.ok !== true && set.error?.code !== 'no_change') throw new Error(`setMaterial water: ${JSON.stringify(set.error)}`);
+    console.log(`[textures] material ${String(BENCH_WATER['materialId'])} (voxel ${MAT.water}, liquid): ${set.ok === true ? 'set' : set.error?.code}`);
+  };
+  if (waterOnly) {
+    await setWater();
+    process.exit(0);
+  }
   const size = Number(importSize);
   const written = writeSets(join(DATA_ROOT, 'projects', PROJECT, ...FOLDER.split('/')), size);
   console.log(`[textures] ${written.files.length} PNGs at ${size}² (${(written.files.reduce((n, f) => n + f.bytes, 0) / 1e6).toFixed(1)} MB) in ${(written.ms / 1000).toFixed(1)} s`);
@@ -194,4 +215,5 @@ if (encodeSize !== '') {
     if (set.ok !== true && set.error?.code !== 'no_change') throw new Error(`setMaterial ${m.name}: ${JSON.stringify(set.error)}`);
     console.log(`[textures] material ${material.materialId} (voxel ${m.id}, ${m.use}): wall ${m.wall}${m.floor !== undefined ? `, floor ${m.floor}` : ''}${m.ceiling !== undefined ? `, ceiling ${m.ceiling}` : ''}: ${set.ok === true ? 'set' : set.error?.code}`);
   }
+  await setWater();
 }
