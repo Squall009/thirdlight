@@ -660,6 +660,17 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
   column settles on a chunk's collision-only result first (its body stands for the ground), which under load lands a
   step before the full one; the test now waits for the full result after the column settles (what it proves, that
   nothing settles before chunk 1 lands, is unchanged). `check --failed` GREEN, 38 s (`gate-check-20261130-232915`).
+- **Pictures** (`~/.cache/thirdlight-phase49/work/49a.4/pictures/`, 6 of 6 settled in 239 s; staging's far cache
+  brought current first, 753 → 755, about 24 min; staging stopped after). Each opened beside 49a.3's take (L26 beside
+  49a.2's); no edit is made in them, so the settle moves nothing and the water must stand as before. Sees / Wrong / Sure:
+  - L29 lake: the same lake, shore, wet rim and reeds of grass at the same level; nothing drained. Sure: high.
+  - L30 river: the same river in its bed to the town. Sure: high.
+  - L31 fall: the same narrow strip stepping down the face. Wrong: reads as stairs (the plain look). Sure: high.
+  - L35 sea's shore: the same pale sea filling the valley to its banks. Wrong: the sky black (D900). Sure: high.
+  - E16 wading: the walker in the lake's shallows in Play (the settle runs there), the lake at its level, its rim as
+    before. Sure: high.
+  - L26 the town's pond with reeds: the pond full inside its kerb as before. Sure: high.
+  Motion is unverified (stills): no picture digs, so none shows water moving.
 - **Unverified**: motion (stills only); a woken sea at the world's edge pours off it, a river's open end spills
   (roadmap's notes).
 
