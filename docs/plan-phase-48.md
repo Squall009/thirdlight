@@ -387,6 +387,67 @@ on a voxel or plain fixture where it proves something that stays, else archived 
   7. **The docs follow the code where they disagreed**: the editor's instance brush lands only on objects with a
      collider (not on a voxel world's ground) and an MCP stroke without `surface` places nothing; written so, noted.
 
+- **2026-11-30 — phase review** (fresh agent; read-only, at 3939fd77 against d4413ed4; no gate run):
+  **Must-fix.**
+  1. **H1 hole: `createPrefab` makes new retired data** (proposed D872). `PREFAB_V4_COMPONENTS` still admits
+     `blockFootprint` and `architecture` (`project-model/content-prefabs.ts:86–88`, kept at `:337`), and
+     `retiredFormatEdit` walks no `content.prefabs` (`commands/retired-format-check.ts:49`). Reproduced on the
+     `prefab-scenario` fixture: `createPrefab` from a box carrying either component returns ok, and the new prefab holds
+     it. Problems lists no prefab, and `contentWithoutRetired` (`exporter/closure-retired.ts:66`) does not strip prefab
+     parts, so a build likely ships them (not run). Fix: check prefab parts in `contentItems` and strip them in the
+     closure. No test covers the paste, prefab or pack paths of the refusal, and this case got through there.
+  **Should-fix.**
+  2. **The editor still offers retired settings** (D873). The settings table (`content-settings.ts:169,193,197`) puts
+     `block_chunk_storage` and `streaming_budget_mb` in Project Settings, where any change is refused `retired_format`,
+     and `architecture_ship_meshes` too, which now changes nothing (MCP `tool-docs.ts:185` still says what it ships).
+     The Saves tab offers the "Block cells" section (`SavesPanel.tsx:37`, `ctx.grid`). Unverified in a browser.
+  3. **Vertex paint mode lists generated architecture as paintable** (D874): `vertex-paint-mode.tsx:33,48`,
+     `vertex-paint-tool.ts:322`, and `lighting-bake-run.ts:40` hands it to the bake. Paint lands on an object nothing draws.
+  4. **Leftovers and a copied map** (D875). Each is harmless today:
+     - `CoverView.setArchitecture` is kept alive only by its own test (`cover-view.ts:108`, `cover-view.test.ts:86`).
+     - Nothing passes `ClippedDecalStore` (`clipped-decals.ts:106,124`).
+     - `tools/retiring-importers.mjs`, its test and `retiring-files.json` run over an empty set (archive them).
+     - `Hierarchy.tsx:191` `data-block-layer`; `light-layers.ts:114` `blockLayer`; `see-through-preview.ts:19`
+       `LEVEL_PARTS` (right in effect: a retired object is never a subject).
+     - `runtime/scene-set.ts:87–88` still makes a physics world for a scene holding only a block layer.
+     - Stale comments: `chunk-files.ts:6–18` (the setting converts, `queryBlocks`), `held-blobs.ts:2`,
+       `clipped-decals.ts:14–24` (architecture's workers), `scene-source.ts:269`.
+     - The content entry-id map is defined twice (`retired-format-check.ts:32`, `retired-problems.ts:38`). It
+       belongs once in `retired-formats.ts`.
+  5. **`migration.md:388–389`**: "written back as they were … nothing in the project is rewritten". 48.1 default 3
+     re-sorts a retired value's keys at the first save. The value is the same but the bytes change, which is diff
+     noise in Sprout's repo (D876, docs only).
+  **Notes (held).**
+  - **H1** otherwise holds:
+    - JSON-only validation; `retiredCopy` canonicalization (graph nodes keep the node envelope, as before).
+    - The store splits chunks opaquely; the fixture's 11 retired files stay byte for byte.
+    - Edits are refused and removal passes; Play and export are stripped; the manifest drops `blockTypes`,
+      `cellFields` and `architectureStyles`; schema 8.
+    - Nothing new is stored.
+  - **The fixture test** is a real proof (the fixture was made by the old engine; real backend over HTTP; hashes). Run:
+    7/7.
+  - **Tests and rules:**
+    - No test file was deleted outside a rename: 98 `git mv` and 54 extracted files are in `archive/tests-retired-48/`.
+    - No weakened assertion found in the 66 changed test files (sampled).
+    - check-size, check-redefinitions, check-docs and check-boundaries are OK, and the ratchets only shrank.
+    - No history comment, no `eslint-disable` and no per-project cap was added (`DECAL_CLIP_WORKERS_MAX` 2 is a device
+      pool).
+  - **Lighting is unchanged on model and voxel paths.** The diffs only feed rooms, rings and block or terrain sections
+    empty, and the shaders and layouts are the same. `applyBlockOcclusion` only acted on meshes with a `blockAO`
+    attribute, and none is made now. A bake's budget is unchanged when a scene has no terrain.
+  - **Merge**: `git merge-tree --write-tree --name-only main phase-45` is clean (tree 28110014).
+  **For the owner's eyes.**
+  - (a) **Game saves**: the `grid` section is written as an empty diff (`runtime/save-sections.ts:48,75`). A pre-48 save
+    loses its block edits the next time its slot is saved, and nothing is logged.
+  - (b) **Exported games re-clip decals on every visit** now that the store is gone. Two extra workers, each loading
+    the full view worker script, start at the first clip (`decal-clip-workers.ts:13`).
+  - (c) **Packs skip refused commands** (`backend/packs.ts:306–327`). The editor never shows `skipped`, and a command
+    that mixes a retired part with a kept one (a prop with its footprint) is dropped whole.
+  - (d) Refused `retired_format` (only deleting works): moving an object holding a retired component to another scene,
+    and moving a retired node in a visual script.
+  - (e) A template setup forgets the new project's voxel undo line (`admin-routes.ts:70–71`), alongside the existing
+    `forgetHistory`. Low risk.
+
 ## 9. Results
 
 ### 48.0
