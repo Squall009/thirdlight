@@ -379,7 +379,12 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 - **Pictures**: none retaken: nothing draws differently (the fluid block, node and channel are read by nothing that
   draws before 49b).
 - **Stored beyond W1–W7 and W3b**: none. Defaults in §8 (49a.1). No D-row opened or closed.
-- **Check**: CHECK_RESULT
+- **Check**: the first, 271 s, RED (`gate-check-20261130-181339`): tests still expecting stroke version 4, manual links
+  to the re-split reference pages, the Inspector test's sea fields; and three export tests (`loadable`,
+  `frozen-engine`, `voxel-water`) refused with "the configured exportRoot is not a directory" together at about 166 s
+  of the run, each passing in `check --failed` (57 s, then 28 s for the last link); not found, not seen again. After
+  the fixes `tools/gate.sh check` GREEN at 876ea8cb, 259 s (`gate-check-20261130-182411`: 951 unit files, boot 5 of
+  5).
 
 ## 10. Questions (at most five; each default stands if not answered)
 
