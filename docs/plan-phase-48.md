@@ -448,6 +448,25 @@ on a voxel or plain fixture where it proves something that stays, else archived 
   - (e) A template setup forgets the new project's voxel undo line (`admin-routes.ts:70–71`), alongside the existing
     `forgetHistory`. Low risk.
 
+- **2026-11-30 — 48.7 close fixes** (D872–D876; defaults chosen, owner to confirm):
+  1. **A copy of a prefab holding a retired part is refused too**: `instantiatePrefab` and `createPrefabVariant` of
+     one, and a nested copy of one inside a new prefab (followed through nesting), count as making the retired
+     part again (H1: no command creates one). Renaming or deleting the stored prefab passes.
+  2. **Prefab Problems lines**: one per prefab and kind, after the content kinds' lines, naming the parts' local ids
+     (`Block footprints were removed with the voxel world (prefab "hut", 1 part): …`). The fixture holds no prefab,
+     so its lines (picture E15) are unchanged.
+  3. **`architecture_ship_meshes` is a stored setting read by nothing**: still a known key (a project holding it
+     opens and saves it back; `setSettings` still takes it, as H1 names only two refused settings), not offered. A
+     `retired` mark on the settings table keeps all three such keys out of the settings descriptor, so Project
+     Settings and the reference drop them. Its `api.settings` node and `ctx.settings` field stay (they return the
+     stored value; removing a node would break a stored script beyond H1's 43), described as retired;
+     `streaming_budget_mb`'s likewise. An export still carries its value, inert.
+  4. **The Saves tab offers no Block cells**; a saves setup that names `grid` keeps it.
+  5. **Left as they are** (not named in the rows): `lighting-bake-run.ts:40` still hands generated architecture to
+     the bake (lighting is not changed); `see-through-preview.ts`'s `LEVEL_PARTS` (right in effect);
+     `encodeDecalClipMesh`/`decodeDecalClipMesh` in project-model, used now only by their test (the decal store's
+     return is the owner's item (b) above).
+
 ## 9. Results
 
 ### 48.0
@@ -778,6 +797,31 @@ on a voxel or plain fixture where it proves something that stays, else archived 
   the perf classes on the retired systems rebuilt on voxels; type doc comments still naming block layers or terrain
   (`ScatterRule`'s conditions, lightmap chunk entries); the editor's "Height-blended layers (painted terrain)" label;
   `body-suspension.ts`'s comment naming `SimWorldStream`.
+
+### 48.7 close fixes
+
+- **Commits**: 9b170bc5 (D872), 7bc398c7 (D873), 0e1ece6d (D874), eb26cad1 and e9c69706 (D875), 06bf9b8d (D876).
+- **D872**: `retired-format-check.ts` reads prefab parts, placed copies and variants; `retired-problems.ts` lists a
+  stored prefab per prefab and kind; `closure-retired.ts` strips prefab parts for Play and exports.
+  `tests/integration/retired-systems/retired-prefabs.test.ts` (real backend over HTTP, a copy of the fixture given a
+  prefab file written by hand as the old engine wrote one: a box part with a footprint and a child with generated
+  architecture; the fixture itself unchanged): the stored prefab is kept and listed; `createPrefab` from the Hut and
+  from the Walls, `instantiatePrefab`, `createPrefabVariant`, `pasteEntities` with a footprint and `updatePrefab`
+  re-captured from the Hut are refused `retired_format`; a pack's `createPrefab` from the Hut is skipped and listed;
+  an export ships the prefab without its retired parts. With the fix taken out all 4 cases fail.
+- **D873**: `SettingsKeySpec.retired`; descriptors.test.ts gains a case (the three keys marked, no settings descriptor
+  field names one, a project holding them validates); the probe skips the retired keys. Generators rerun
+  (reference, typings, graph API).
+- **D874**: `vertex-paint-mode.test.ts` (models, instance sets, splines yes; generated architecture no).
+- **D875**: archived with `git mv`: `tools/retiring-importers.mjs`, `tools/retiring-files.json` →
+  `archive/tools-retired-48/`, `tools/retiring-importers.test.mjs` → `archive/tests-retired-48/tools/`. Cases
+  extracted: `archive/tests-retired-48/packages/three-adapter/src/cover-view-architecture.test.ts` (the floors half
+  of cover-view.test.ts's mesh case) and `clipped-decals-store.test.ts` (the store's second-visit case). Rewritten:
+  light-layers.test.ts (a model's layers read; a block layer's not).
+- **Fixture test** 7/7; the new prefab file 4/4. `npm run build`, `npm run lint`, `node tools/check-docs.mjs` green.
+- **Check**: `tools/gate.sh check` red in 264 s (light-layers.test.ts asserted the removed block-layer read),
+  fixed, `--failed` green in 34 s. Boot check 5/5.
+- **Pictures**: none changed (no Problems line of the fixture changes; E15 stands).
 
 ## 10. Questions (at most five; each default stands if not answered)
 
