@@ -319,7 +319,7 @@ describe('the same flow on the page, in a worker and on the simulation thread', 
   beforeAll(async () => {
     dir = mkdtempSync(join(REPO, 'dist', 'voxel-bench', 'fluid-flow-'));
     workerFile = await bundleWorker('stream-worker-node', join(REPO, 'dist', 'voxel-bench', `stream-worker-flow-${process.pid}.mjs`));
-    const river = townWithRiver({ speed: 1.5, falloff: 2 });
+    const river = townWithRiver({ speed: 1.5, width: 2, falloff: 2 });
     store = river.store;
     field = flowFieldOf([{ components: { spline: river.spline, transform: { position: [0, 0, 0] } } }], [{ voxel: { id: MAT.water, use: 'liquid', fluid: { flow: { speedScale: 1.25 } } } }]);
     const set = new RegionSet(store, 'stacked', 512, TEST_WORLD_ID);
