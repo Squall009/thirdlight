@@ -234,6 +234,9 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   "nothing here", overrides for a hand edit on a road); a 2D level tool, if wanted; room culling from voxel regions and
   portals (the performance pass, with D282, D286); phase 42's lighting stack beyond the retired scene kinds (the
   lighting revisit).
+- From 48.5: the 3D starter's card picture taken in Play (a Scene view crop today); an edge to the starter's ground
+  (the player can walk off its 64 m square); the perf benches `meadow-run` and `pipe` rebuilt on the voxel starter; a
+  voxel world op in a pack added to an existing project, as one undo step with the rest.
 - From 47p.0: the Scene view's keep-clear change test still joins every box and id into one string a sync
   (`scene-voxels.ts` `syncClear`; the cover stream diffs by id now).
 - From 47p.7: a change of what the worlds grow remakes every plant tile before the command answers (D857: minutes on

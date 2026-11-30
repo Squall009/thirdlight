@@ -28,7 +28,7 @@ export const PICTURE_RUNS = Object.freeze({
 export type PictureRun = keyof typeof PICTURE_RUNS;
 
 /** The editor screens (editor-screens.ts takes each). */
-export const SCREEN_NAMES = ['editor', 'structure', 'water', 'spline', 'voxel-world-page', 'play-profiler', 'world-mode', 'world-fill', 'dressing-card', 'fog-body', 'large-plants', 'world-map', 'cutaway'] as const;
+export const SCREEN_NAMES = ['editor', 'structure', 'water', 'spline', 'voxel-world-page', 'play-profiler', 'world-mode', 'world-fill', 'dressing-card', 'fog-body', 'large-plants', 'world-map', 'cutaway', 'starter'] as const;
 export type ScreenName = (typeof SCREEN_NAMES)[number];
 
 interface PictureBase {
@@ -94,6 +94,7 @@ export const PICTURES: readonly PictureEntry[] = Object.freeze([
   screen('E11', 'large-plants', 'The Dressing card beside a grown stand', 'the yard after the Basic Kit\'s Woodland is named by a ground material and a patch of the yard painted with it: trees, bushes and a rock grown there by the large set (never scene objects), the material\'s Dressing card beside the view with a large species open; after it, kept in the raw folder, the same stand with one plant deleted and one moved by the real pointer on the world mode\'s Plants rail'),
   screen('E12', 'world-map', 'The world map', 'the editor on staging\'s 8 km town with Map on: the whole town in view from above at 60°, drawn from its far nodes only (no near ring, nothing clipped, no depth fighting), the markers of a house (outline), a fog body (box) and a water body (seed and ring) laid for the picture, the map\'s panel with its switches; kept in the raw folder, the view after one click with the real pointer on the town\'s far side, at working height there with the near ring drawn'),
   screen('E13', 'cutaway', 'A cut-away house', 'the yard\'s house after a flight of stairs is drawn with the real pointer on the structure mode\'s Stairs tool: the mode closed, a box standing in the ground-floor room selected, the Cut-away preview on: the storey above, the roof and the walls over the box\'s head left out round the room as Play cuts them, the flight\'s lower steps in the room, the room unlit as in Play; kept in the raw folder, the same with View → Voxels → Regions (the room tinted, its doorway and windows as portals) and the ghost under the pointer during the drag'),
+  screen('E14', 'starter', 'A new project from the 3D starter', 'a project just made from the 3D starter template, opened in the editor with its player selected and framed: the character standing on a square of flat voxel grass with the Basic Kit\'s Meadow grown on it (grass clumps, flowers in patches), the square\'s edge, the sky; the Hierarchy listing the starter\'s objects (cameras, player, spawn, lights, the Ground world), no block layer or terrain'),
 ]);
 
 /** What is wrong with a picture list (empty: nothing): ids unique, every entry has its title and its line, every camera and screen known. */

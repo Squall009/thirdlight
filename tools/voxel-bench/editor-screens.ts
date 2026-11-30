@@ -611,9 +611,59 @@ async function frame(page: Page, notches: number): Promise<void> {
   for (let k = 0; k < Math.abs(notches); k++) await page.mouse.wheel(0, notches < 0 ? -300 : 300);
 }
 
-/** The authoring screens on a fresh backend's yard. */
+/** The 3D starter's world (templates/starter-3d/tools/build-template.mts) and its player's id. */
+const STARTER_WORLD = 'ground';
+const STARTER_PLAYER = 'model-000001';
+
+/** A Scene view world settled with no grid of its own: streamed, chunks drawn, no frame wanted. */
+async function worldSettled(page: Page, world: string): Promise<string | null> {
+  const v = await sceneVoxels(page);
+  const st = v?.states[world];
+  if (st === undefined) return `world ${world} not in the Scene view`;
+  if (!st.settled) return `world ${world} streaming`;
+  if ((v?.worlds[world]?.chunks ?? 0) === 0) return `no chunk of ${world} drawn`;
+  if ((await page.locator('canvas.tl-viewport').getAttribute('data-frame-wanted')) !== '0') return 'the Scene view still drawing';
+  return null;
+}
+
+/**
+ * E14: a project just made from the 3D starter (a fresh backend of its own), opened in the editor as a user first
+ * sees it: the player selected and framed, backed off until the whole square of grass with the Meadow grown on it
+ * is in view.
+ */
+async function starterScreen(browser: Browser, id: string, file: string): Promise<PictureResult> {
+  const be = await startBackend('pictures-starter', 'starter-3d');
+  const context = await browser.newContext({ viewport: SCREEN_VIEWPORT, deviceScaleFactor: 1 });
+  try {
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('console', (m) => void (m.type() === 'error' && errors.push(m.text().slice(0, 200))));
+    page.on('pageerror', (e) => void errors.push(e.message.slice(0, 200)));
+    const opened = await editorOpen(page, `${be.origin}/?project=${be.projectId}&renderer=webgpu#token=${be.token}`);
+    if (!opened.ok) throw new Error(`the editor did not open: ${opened.what}`);
+    await select(page, STARTER_PLAYER);
+    await frame(page, 12);
+    const w = await until(page, async () => {
+      const c = await sceneCover(page);
+      if ((c?.points ?? 0) === 0) return 'no cover in the Scene view';
+      if ((c?.pending ?? 0) > 0) return 'cover sets waiting';
+      return worldSettled(page, STARTER_WORLD);
+    });
+    const problems = (await fetch(`${be.origin}/api/v1/projects/${be.projectId}/problems`, { headers: { authorization: `Bearer ${be.token}`, origin: be.origin } }).then((r) => r.json()).catch(() => null)) as { problems?: unknown[] } | null;
+    const hierarchy = await page.locator('.tl-hierarchy__list li').allTextContents().catch(() => [] as string[]);
+    const facts = { screen: 'starter', backend: 'fresh backend, a project made from the 3D starter template', viewport: SCREEN_VIEWPORT, consoleErrors: errors.slice(0, 5), hierarchy, cover: await sceneCover(page), problems: problems?.problems ?? null, selected: 'Player' };
+    return await shoot(page, file, w, facts, id, 'the editor open on the new project, the player framed, the Meadow grown on the grass, the Scene view settled');
+  } finally {
+    await context.close();
+    await be.stop();
+  }
+}
+
+/** The authoring screens on a fresh backend's yard (the 3D starter's screen on a backend of its own). */
 export async function yardScreens(browser: Browser, want: readonly ScreenName[], idOf: (s: ScreenName) => string, files: (s: ScreenName) => string): Promise<Results> {
   const out: Results = new Map();
+  if (want.includes('starter')) out.set('starter', await starterScreen(browser, idOf('starter'), files('starter')));
+  if (want.every((s) => s === 'starter')) return out;
   const be = await startBackend('pictures-yard');
   try {
     const ids = await makeYard(be);

@@ -170,7 +170,7 @@ on a voxel or plain fixture where it proves something that stays, else archived 
 | 48.2 | done 2026-11-30: block layers removed (76 source files, 23,165 lines; RuntimeLevel holds the non-block level half); 41 test files archived, block cases of 35 files extracted beside them, the rest rewritten; menus and Inspector offer no block layer (unit). Fixture test 7/7. Check red (28 files), fixed, --failed green (289 s + 45 s). Results §9 |
 | 48.3 | done 2026-11-30: heightfield terrain removed (70 files and level-views.ts; RuntimeLevel: splines and architecture; editTerrain refused, terrain kept as stored; phase-42 stack fed no terrain); 26 test files archived, cases of 8 extracted, the rest rewritten. Fixture test 7/7. Check red (8 files), fixed, --failed red (3), fixed, files green run directly (278 s + 39 s). Results §9 |
 | 48.4 | done 2026-11-30: generated architecture, level kits and room culling removed (56 source files, about 23,000 lines; RuntimeLevel gone, the runtime holds RuntimeSplines; phase-42 stack fed no architecture or rooms); 24 test files archived, cases of 9 extracted; retiring set empty. Fixture test 7/7. Check red (6 files), fixed, --failed green (268 s + 37 s). Results §9 |
-| 48.5 | not started |
+| 48.5 | done 2026-11-30: the 3D starter's setup makes a flat 64 m voxel world by `createVoxelWorld` (a template setup runs voxel world ops on the undo line, forgotten after it), grass and gravel naming Meadow and Gravel; the Basic Kit keeps its door, plants and dressings (block types, kit, presets, trim out; files archived). Fixture 7/7; no check (48.6's). E14 taken and read. Results §9 |
 | 48.6 | not started |
 | 48.7 | not started |
 | 48.8 | not started |
@@ -348,6 +348,23 @@ on a voxel or plain fixture where it proves something that stays, else archived 
      `backend/material-problems.ts`; the presets' row-height warning went.
   7. **The perf benches**: the tracer run's district case and relight's `--rooms` went; the level bench's interior
      class keeps sending its outlines as plain JSON (refused; noted for after the merge).
+- **2026-11-30 — 48.5: defaults chosen, owner to confirm** (item agent):
+  1. **A template setup may send voxel world ops** (`createVoxelWorld`, a stroke): the pack installer runs them on the
+     project's undo line through a runner only a new project's setup is given (`setupVoxels` in the admin routes), and
+     the line is started afresh with the history after the setup (`UndoTimeline.forget`), so the world is no step to
+     undo. A pack added to an existing project that holds one is refused `pack_invalid` before anything runs.
+  2. **The starter's ground**: world `ground` (object "Ground"), grass up to y = 0 over x, z −32 … 32 m (the spawn as
+     before); its materials are the world mode's own `starterGround` records (plain colours: `starter-grass` id 1
+     naming `basic-meadow`, `starter-gravel` id 2 naming `basic-gravel`); no gravel is laid (the palette's second
+     ground for the user to paint).
+  3. **The door wears the grey material its file carries**: its mapping to `basic-trim` went with the sheet; its UVs
+     stay on the sheet's rows (`source/layout.json` kept for its build). The window (used only by the level kit) and
+     the sheet's three maps moved to `archive/removed-phase-48/`.
+  4. **The starter's terrain material textures and its texel-cover grass** (`meadow-grass` model, colour, material,
+     `grass.py`) moved to `archive/removed-phase-48/` too: the setup pack ships no file.
+  5. **The template card's picture is a crop of E14's Scene view** (editor gizmos in it; the old one showed the block
+     ground and the terrain). Both packs are written by their build tools: the door's GLB came out byte for byte, the
+     kit's kept commands and assets unchanged.
 
 ## 9. Results
 
@@ -559,6 +576,47 @@ on a voxel or plain fixture where it proves something that stays, else archived 
 - **Noted for after the merge**: the level bench's interior class (architecture outlines, refused); the export ships
   its view worker only for block or terrain data (clipped decals clip on the page otherwise); `CoverView.setArchitecture`
   is fed nothing; the manual's architecture, interiors, kit editor and trim-room pages wait for 48.6.
+
+### 48.5
+
+- **The 3D starter** (`templates/starter-3d`): its setup (written by `tools/build-template.mts`, rewritten) is six
+  commands: the scene's look, the grass and gravel materials, `createVoxelWorld` (flat, 64 m square), the "Ground"
+  object streaming it, the follow camera; the light and the player stay in the template's scene. No block layer,
+  terrain, terrain material or file left in it; `template.json`'s line says what it is. Code: `packs.ts` runs a
+  setup's voxel world ops through the runner the admin routes hand it (`backend.ts`: the structure commands' voxel
+  route), `UndoTimeline.forget` after the setup (§8 48.5 1).
+- **The Basic Kit** (`packs/basic-kit`, written by its tool, the retired half cut out of it): 13 files, 9 commands
+  (the cover's and the large plants' materials, Meadow, Shore, Gravel, Woodland), 656 KB; the door kept. Gone: 7 block
+  types, the level kit, 6 presets, `basic-trim`; its maps and the window moved to `archive/removed-phase-48/` with the
+  starter's 9 ground maps, its grass model and colour and `grass.py` (README there). `starterGround` reads only the
+  kit's dressing ids (`basic-meadow`, `basic-shore`, `basic-gravel`), all kept; E9's yard adds the kit and names
+  Meadow and Gravel: unchanged.
+- **Tests** (none archived): `templates.test` rewritten for the starter: the project opens with Problems empty (no
+  `retired-systems` line), no kit, block type, preset, trim, terrain material; its two voxel materials name Meadow and
+  Gravel; `queryVoxels` reads grass at height 0 at the square's middle and corners and nothing past its edge; undo
+  answers `history_empty` and the world stays (red with the line not forgotten: the undo takes the world). `packs.test`:
+  the kit adds with no `skipped` and only materials and dressings; an older pack with a block type, a kit and a preset
+  still adds without them, each listed (48.1's skip); a pack with `createVoxelWorld` added to a project is refused
+  before anything runs. `image-thumbnail.test` reads the kit's rock map (the trim map moved). Picture list bound 42.
+- **Fixture test** 7/7. Build, lint, check-docs green; the touched unit files green; no check (48.6's, §7).
+- **Pictures** (`~/.cache/thirdlight-phase48/work/48.5/pictures/`, E14 on its own; `…/pictures-e9/`, E9 alone):
+  - E14 — A new project from the 3D starter. Sees: the editor on a project made from the starter; the Hierarchy holds
+    Main camera, Player (selected), Spawn, Sun, Sky fill, Ground, Follow camera; the Scene view looks down over the
+    player at a flat green square densely covered with grass clumps and scattered white flowers, its far corner a
+    straight edge against a pale sky; two camera icons left of the player's gizmo; the Project window lists the kit's
+    eight models (bush, door, flowers, grass, pebbles, reeds, rock, tree); no Problems badge (the facts: none, no
+    console error, cover 30,351 points of 2 species). Wrong: the character is hardly seen under its gizmo from this
+    far back; past the square's edge there is only sky (the square is all the ground there is). Sure: medium (the
+    character too small to judge; the pale area read as sky past the edge).
+  - E9 — The Dressing card beside a meadow, beside 47c's: the Scene view the same (grass, flowers, the lane's gravel,
+    the card on Meadow with its first species open at 7 /m²); taken alone, so the Hierarchy lacks E7/E8's Hill view
+    and Hollows view, one material tile instead of two and no Problems badge (47c: 1). The kit's add answered 29
+    items; the card's density, clear and re-pick and the Rules rail read as before. Wrong: nothing seen. Sure: high.
+- Nothing stored beyond H1; no D-row opened or closed. The manual's first-project line and MCP's `addPack` text say
+  what the kit and the starter are now (48.6 does the rest of the manual).
+- **Noted for after the merge**: the starter's card picture from Play rather than the Scene view; an edge to the
+  starter's square (the player can walk off it); the perf benches `meadow-run` (its grass archived) and `pipe` (laid
+  out on the old block ground); a voxel world op in a pack added to an existing project (one undo step with it).
 
 ## 10. Questions (at most five; each default stands if not answered)
 

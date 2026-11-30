@@ -43,7 +43,7 @@ one line of what to look for.
   west, 45° down (past the detail reach: its cells in the stamp materials' colours). The run's JSON holds what each
   `createEntity` answered of its props (`benchCover.stand`) and the page's drawn and cut stamped models and plants
   (`stampedModels`, `plants`).
-- **E1–E13, editor screens**, 1600 × 900: the editor with a scene, structure mode, a water body, a spline road (a
+- **E1–E14, editor screens**, 1600 × 900: the editor with a scene, structure mode, a water body, a spline road (a
   fresh backend's made yard), the voxel world page and Play with the Profiler (staging's town), and the world mode
   (E7, on the yard: a hill raised, smoothed and painted there by the strokes the mode's brush sends, then one
   Add stroke dragged with the real pointer; the view before that drag is kept beside it in the raw folder as
@@ -83,7 +83,11 @@ one line of what to look for.
   room seen with what stands over the box's head round it left out, as Play cuts it. The same view with View →
   Voxels → Regions is kept in the raw folder as `screen-voxel-regions.png`, and the drag's ghost before the release
   as `screen-stairs-drag.png`; the facts hold the drag's cells, the tool's command and answer, the stairs as stored
-  and the cut boxes the view holds (`data-see-through`)). E7, E8, E9, E10 and E11 each open the editor anew (a browser context of their own), so each frames its view
+  and the cut boxes the view holds (`data-see-through`)), and a new project from the 3D starter (E14, `starterScreen`
+  in `editor-screens.ts`, on a fresh backend of its own: the project made from `templates/starter-3d` as the
+  Projects page makes it, the editor opened on it, the player selected and framed, backed off six wheel steps, and
+  the picture taken once the Meadow's cover has grown on the starter's grass and its world is settled; the facts
+  hold the Hierarchy's rows, the cover as drawn and the project's Problems). E7, E8, E9, E10 and E11 each open the editor anew (a browser context of their own), so each frames its view
   from the editor's opening view whichever screens were taken before it; E1–E4 share one page, each framed from
   the one before.
 
@@ -92,7 +96,7 @@ texture level loading and the light volume settled (world pictures); the Scene v
 with no frame wanted, the page's `settle`, or Play's counts still and the light volume settled (screens). A
 picture that does not settle in time is kept as `<id>-…-UNSETTLED.png` and listed "did not settle: <what>".
 
-Changing the list: add an entry (a new id, never a reused one), keep it about 30 pictures (the owner's default; 36 with 47b.7's two, 47b.9's two, 47b.10's one and 47b.13's one; 38 with 47p.5's two, 39 with 47p.8's E11, 40 with 47c.5's E12, 41 with 47c.7's E13),
+Changing the list: add an entry (a new id, never a reused one), keep it about 30 pictures (the owner's default; 36 with 47b.7's two, 47b.9's two, 47b.10's one and 47b.13's one; 38 with 47p.5's two, 39 with 47p.8's E11, 40 with 47c.5's E12, 41 with 47c.7's E13, 42 with 48.5's E14),
 and say in the phase's results what was added or dropped.
 
 ## Running it
