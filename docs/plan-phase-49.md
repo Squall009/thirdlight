@@ -252,6 +252,9 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
      ambient sets ship in the Basic Kit.
   9. **Lava's glow uses the existing emissive rule**; no new lighting path.
   10. **Two sub-phases with a stop between** (§10 q1), each merged and deployed at its close.
+- **2026-11-30 — 49a lead, defaults chosen, owner to confirm**:
+  1. 49a's D-rows use D900–D949, reserved on the branch (main continues from D879, so the two cannot meet before the
+     merge); the brief's section for 49a's agents is "49a" in `voxel-agent-brief.md`.
 
 ## 9. Results
 

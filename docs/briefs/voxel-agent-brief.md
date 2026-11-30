@@ -1,17 +1,16 @@
 # Phase 46 brief (shared by every item agent; sub-phases 46a → 46b → 46c)
 
-WORKING COPY: phase 46 is built on the branch `phase-45` in its OWN git worktree: /home/dadmin/projects/thirdlight-p45
-(own node_modules, already built). Work, build, test and gate ONLY there (`cd /home/dadmin/projects/thirdlight-p45`).
-Commit to `phase-45` and `git push origin phase-45`. NEVER commit to, push, merge into or rebase from `main`, and never
-touch /home/dadmin/projects/thirdlight (that is main; the production service runs from it). MAIN IS FROZEN: the only
-main change allowed is a production hotfix by the lead (then cherry-picked onto phase-45). Nothing on main may rely on
-branch code. Nothing is merged or deployed in phase 46 (the merge is 48c). tools/gate.sh in the worktree shares the one gate lock and log
-folder with main, so one gate at a time still holds.
-Main at the freeze: d4053cab. Phase 46 base on the branch: aeb8114a (phase 45 done, format spec v1 APPROVED by the owner 2026-11-02).
-46a DONE at ac283f22 (2026-11-03); 46b DONE at 6ffc2031 (2026-11-04). Last D-row used: D499; NEW BLOCK D500–D599 (continue at D500).
-CURRENT PHASE: 48, the old level systems retired, then the merge (docs/plan-phase-48.md; the lead's prompt names
-your item; the "48" section at the very end is your rules). The sections between are history: read only the ones the
-48 section names. NEVER start 48.8 (the merge) or any later phase.
+WORKING COPY (from 49a on): the work is built on the branch `phase-49a` (made from origin/main at f9367f3d) in the
+worktree /home/dadmin/projects/thirdlight-p45 (own node_modules and dist/). Work, build, test and gate ONLY there
+(`cd /home/dadmin/projects/thirdlight-p45`). Commit to `phase-49a` and `git push origin phase-49a`. NEVER commit to,
+push, merge into or rebase onto `main`, and NEVER build, test, run a gate or write in /home/dadmin/projects/thirdlight:
+that is main's checkout and production (thirdlight.service runs its dist/). The merge into main and the deploy are the
+lead's, at 49a.7, on the owner's word only. tools/gate.sh in the worktree shares the one gate lock and log folder with
+main, so one gate at a time still holds.
+CURRENT PHASE: 49a, the fluid's data, flow, settle, waves, physics and queries (docs/plan-phase-49.md, items
+49a.0–49a.6; the lead's prompt names your item; the "49a" section at the very end is your rules). The sections between
+are history (46 on the old `phase-45` branch, now merged): read only the ones the 49a section names. NEVER start 49a.7
+(the close), the merge, or anything of 49b.
 TESTS AND GATES (from 47T on; AGENTS.md "Tests and the gate" is the rule, and it replaces every older gate, e2e and rerun
 line of this brief): unit tests prove behaviour (commands over HTTP in Node count); the boot check
 (tests/e2e/boot.e2e.ts, five tests) is the only browser test, and no other is written; looks are judged from pictures
@@ -612,3 +611,79 @@ your read; D-rows opened or closed; anything stored beyond H1 (should be none); 
 unverified; left out and why; lines for "noted for after the merge".
 DONE = unit tests at the boundary changed, the item's check green (or the pair's, at 48.6), the fixture test green
 (from 48.1), §6's row and §9's results written (§5 untouched), pushed, nothing left running.
+
+49a (owner, plan approved 2026-11-30 with the sea and a water table split: W3, W3b; start commit f9367f3d). CURRENT
+PHASE = 49a: docs/plan-phase-49.md §5's 49a rows are the item table (the CONTRACT: never edit §5; status in §6's row, at
+most 400 characters; results in §9 under "### 49a.<n>"; decisions in §8 as "default chosen, owner to confirm"). D-rows:
+this branch uses D900–D949 (reserved in docs/audit-2026-09-22.md; main continues from D879); grep both audit files
+first. The survey behind §1 is ~/.cache/thirdlight-phase49/survey.md (file lists, line numbers: read it).
+READ: AGENTS.md in full; docs/plan-phase-49.md in full (§4 W1–W7 and W3b, §5, §7, §8, §10 with the owner's answers);
+the survey; docs/architecture/voxel-engine.md; docs/decisions/owner-decisions.md; docs/research/water.md (frozen
+input: the plan wins where they differ); in this brief the "Host rules" list, the "47a" section's SCOPE FENCE and HOW
+YOU WORK, and the "48" section (its rules hold where this section does not replace them); then only what the lead's
+prompt names.
+OWNER'S RULES FOR 49a (do not cross, do not re-litigate):
+- SCOPE IS FIXED: your item's row and nothing more; 49b's rows (the fluid shader, ripples, effects, underwater, far
+  drawing, the Fluid card, tiers) are not yours even where your data feeds them. Anything that comes up is one line
+  for docs/roadmap.md's "noted for after the merge" list (report it; do not build it). LIGHTING IS NOT CHANGED (the
+  light volume, its walk, the lit look); a fluid's glow is 49b's and uses the existing emissive rule. Water still
+  draws in the plain look through 49a (from the new liquid part once 49a.2 lands).
+- FORMATS: only W1–W7 and W3b exactly as §4 words them (W3: the sea from the world's edge, its 2 m column mask stored
+  beside the far cache, cells composed, never written as region files; W3b: the water table fills only ground a
+  run-time dig opens below its level, and in the editor only strokes made while its preview switch is on, default
+  off; dry basins and authored open cells stay dry). The derived steps §4 names (the liquid part's layout, a derived
+  version step, an 8th DERIVED_PART bit) are allowed as "default chosen". Anything else stored, shipped or
+  validated (a field, a file, a manifest key, a save section, a command field, a schema step) is an OWNER STOP: do
+  not build it, report what you need and why, finish the rest.
+- DETERMINISM is proven by equal cells (two runs, any chunk order, a worker against the calling thread, a save
+  restored), NEVER by time. No unit test asserts a wall-clock time; the settle's bound is a count of cells a tick.
+- The editor keeps exact body regeneration when ground is edited; the settle runs only where the game runs (Play,
+  exports) on the simulation thread, through the same edit path as `ctx.voxels`. Bodies are finite unless `source`;
+  the sea is a source; flow overrides are flow guides (spline section), never painted per cell.
+- NEVER DELETE A TEST: a test the new liquid part makes obsolete (the old quad layout) is rewritten on the new layout
+  where it proves something that stays, else archived with `git mv` into archive/tests-retired-49a/ with its reason in
+  §9. Never `git rm` a test or a doc.
+- NEVER touch the owner's data or a game repo: not ~/thirdlight, not the main checkout, not thirdlight.service, not
+  ~/projects/{sprout,skyforge-tactics,temporal,thirdlight-demo,…}. Staging's bench projects are bench data: change
+  them only through the bench tools (tools/voxel-bench) and the engine's commands, as 49a.0 does for D855.
+- TESTS AND GATE: unit tests at the boundary changed (real worlds from the bench generators, real workers, the real
+  streamer, the real physics port, commands over HTTP against a real backend in Node); no new browser test (the boot
+  check stays five), no pixel or timing bound. ONE check per item (§7). Before it, by hand: the generators (`node
+  tools/gen-reference.mjs`, `node tools/gen-behavior-api.mjs`, `node tools/gen-behavior-graph-api.mjs`; commit what
+  they change), `npm run build`, `npm run lint`, `node tools/check-docs.mjs` (alone, never piped or chained); THEN
+  `timeout 540 tools/gate.sh check` once. Red: fix the cause or archive the test (`git mv`) with its reason, then
+  `timeout 540 tools/gate.sh check --failed` once. Never rerun to see. Never `tools/gate.sh phase` or a full picture
+  set (the lead's).
+- TIMEOUTS: EVERY command, build and lint included, is `timeout 540 …` with the tool's timeout set to 600000. Never
+  `run_in_background`, no detached helper, no timer, no sub-agent of your own.
+- HAND OFF EARLY (48's lesson): a large item (49a.1, 49a.2, 49a.4, 49a.6) commits and pushes at every green build
+  (`npm run build` green, its new tests green) and keeps progress.txt current enough that a fresh agent can continue
+  from it alone; when your context runs long, stop at a green commit and report what is left. A half-done item is
+  fine; an uncommitted one is lost.
+- PICTURES: 49a.0 adds the water cameras of §7 (a lake close at noon; a river with its flow; a fall cut into a slope;
+  under a lake looking up; at the waterline; lava at night beside a house; the sea from a shore and from far; a
+  walker wading in Play) to tools/voxel-bench/picture-list.ts and docs/pictures.md as new ids (never a reused one),
+  set up by a bench module through the commands before Play and taken out by the project's undo after (as
+  bench-fog/bench-cover do; the world's files end as they were). An item that changes what they show retakes them
+  with `node tools/voxel-bench/run.mjs pictures --only <ids> --out <work folder>` (capped scope), OPENS each with the
+  Read tool and writes Sees / Wrong / Sure in §9 against the previous take (a baseline for deviation: report what
+  changed; motion is never judged from a still: "unverified"). Staging's town far cache can be behind (D865): bring
+  it current (the far route read once and its rebuild let land) before a picture run on the town.
+- SIZES: no file over 2,000 lines, function 400, class 80 members; a change to a file over 2,000 lines first moves
+  the area it touches into its own module; ratchet entries only shrink. Constants defined once (check-redefinitions):
+  `flowRate` and densities come from material-profiles, the new limits from the package that owns them. A voxel role
+  is asked of the role traits table, never compared by id (the water modules are listed owners; a new one is listed
+  with its reason).
+- Work folder ~/.cache/thirdlight-phase49/work/<item>/progress.txt (a dated line a step). export
+  TMPDIR=~/.cache/tmp/<item>; never /tmp. Commit and push each green slice at once (your files, by path). Trailer:
+  Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>.
+- Docs with the code: the format specs your item names (voxel-format-spec.md, voxel-render-spec.md,
+  format-versions.md), voxel-engine.md where what exists changes, the reference generators' output, §6's row and §9's
+  results, STATUS's 49 row (at most 400 characters). The manual's fluid chapter is 49b.5's; a changed command's
+  reference text is yours.
+REPORT to the lead (at most 25 lines): commits; each gate call with its seconds and result; what each new test does with
+the feature broken; tests archived or rewritten; pictures by path with your read; D-rows opened or closed; anything
+stored beyond W1–W7/W3b (should be none); "default chosen" decisions; unverified; left out and why; lines for "noted
+for after the merge"; if you stopped early, exactly what is left and where progress.txt is.
+DONE = unit tests at the boundary changed, the item's check green, §6's row and §9's results written (§5 untouched),
+pushed, nothing left running.
