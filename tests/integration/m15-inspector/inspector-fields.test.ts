@@ -147,6 +147,9 @@ describe('the generic Inspector over the real registry', () => {
         } else paths.push([f.key]);
       }
       for (const path of paths) {
+        // A world's sea and water table name a liquid voxel material of the project, which the fixture has none of
+        // (each set, read back and refused over HTTP in voxel-world/voxel-fluid-formats.test.ts).
+        if (entry.component === 'voxelWorld' && (path[0] === 'sea' || path[0] === 'waterTable')) continue;
         const before = componentsOf(s, target)[entry.component] as Record<string, unknown>;
         let f: FieldDescriptor | undefined = desc;
         let cur: unknown = before;
