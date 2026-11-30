@@ -28,7 +28,7 @@
 import { closeSync, createReadStream, fstatSync, openSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { parseStrictJsonBytes, sessionError, statusFor, type SessionError, type VoxelsChangedPayload } from '@thirdlight/protocol';
-import { parsePlantTilesQuery, plantTilesAnswer, VOXEL_QUERY_OP, type VoxelCommandApplied, type VoxelCommandResult, type VoxelQueryResult, type VoxelWorlds } from '@thirdlight/workspace';
+import { heldMaterialIds, parsePlantTilesQuery, plantTilesAnswer, VOXEL_QUERY_OP, type VoxelCommandApplied, type VoxelCommandResult, type VoxelQueryResult, type VoxelWorlds } from '@thirdlight/workspace';
 
 import type { Problem } from './backend';
 import { readBody } from './http';
@@ -45,6 +45,8 @@ export interface VoxelRoutesContext {
   readonly run?: (projectId: string, envelope: Record<string, unknown>) => Promise<VoxelCommandResult>;
   /** A world's folder (null: no such project, or not a world name): where its plant files are read from. */
   readonly worldDir?: (projectId: string, world: string) => string | null;
+  /** The project's folder (null: no such project): where its worlds' held material ids are read from. */
+  readonly projectDir?: (projectId: string) => string | null;
   /** Answers `queryVoxels` (the reads of the project's worlds; none: the op is refused). */
   readonly query?: (projectId: string, args: unknown) => Promise<VoxelQueryResult>;
 }
@@ -178,6 +180,18 @@ export function makeVoxelRoutes(ctx: VoxelRoutesContext) {
     else sendPlants(res, projectId, world, tiles, true);
   };
 
+  /**
+   * GET …/voxel-ids — every material id the cells of the project's worlds hold, recorded or not (ascending): what a new
+   * voxel material's free id must also avoid.
+   */
+  const heldIds = (req: IncomingMessage, res: ServerResponse, projectId: string): void => {
+    const auth = requireAuth(req, projectId, false);
+    if (auth !== null) return sendError(res, auth);
+    const dir = ctx.projectDir?.(projectId) ?? null;
+    if (dir === null) return sendError(res, sessionError('invalid_request', 'not_found', `no project ${projectId}`), 404);
+    sendJson(res, 200, { ok: true, ids: [...heldMaterialIds(dir)].sort((a, b) => a - b) });
+  };
+
   /** GET …/voxels/:world/far — the far cache's manifest and files with their tags. */
   const farInfo = async (req: IncomingMessage, res: ServerResponse, projectId: string, world: string): Promise<void> => {
     const auth = requireAuth(req, projectId, false);
@@ -231,5 +245,5 @@ export function makeVoxelRoutes(ctx: VoxelRoutesContext) {
     sendJson(res, statusFor(r.error.cls), r);
   };
 
-  return { info, region, plants, farInfo, farRegion, farBake, command, applied, reads: { info: sendInfo, region: sendRegion, plants: sendPlants, farInfo: sendFarInfo, farFile: sendFarFile } };
+  return { info, region, plants, heldIds, farInfo, farRegion, farBake, command, applied, reads: { info: sendInfo, region: sendRegion, plants: sendPlants, farInfo: sendFarInfo, farFile: sendFarFile } };
 }

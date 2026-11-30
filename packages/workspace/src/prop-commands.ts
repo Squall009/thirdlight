@@ -35,6 +35,7 @@ import {
 import { chunkGrid, type ChunkEdge, type PropStamp, type StructureDefinition, type StructureGenerator } from '@thirdlight/voxel';
 import type { MutationResult } from '@thirdlight/commands';
 import { ensurePropStamp, type StampImageDecode } from './prop-stamps';
+import { heldMaterialIds } from './plant-materials';
 import type { WorkspaceService } from './types';
 import { propChunkWrites, propPlacements, readStampFile, stampMaterialsOf, stampedWorlds, type PropGrid, type PropModel, type PropRecords } from './voxel-props';
 import type { VoxelCommandApplied, VoxelWorldError, VoxelWorlds } from './voxel-worlds';
@@ -146,7 +147,8 @@ export class PropRecordSource {
     const models = modelsOf(read.content);
     const materials = ((read.content as { materials?: unknown } | null)?.materials ?? []) as Array<{ materialId: string; voxel?: { id: number } }>;
     const ids = [...materials];
-    const taken = new Set<number>();
+    // Ids the worlds' cells hold with no record are taken too, read only once a model is due its materials.
+    let taken: Set<number> | null = null;
     const out: Array<{ op: string; args: Record<string, unknown> }> = [];
     const records = this.records(projectId, read);
     // The models of the large species a world can grow are stamped as its plants: theirs are made with the objects'.
@@ -159,6 +161,10 @@ export class PropRecordSource {
       const colours = await this.albedo(projectId, assetId, model);
       const made: number[] = [];
       for (const [part, colour] of [['solid', colours.solid], ['cover', colours.cover]] as const) {
+        if (taken === null) {
+          const dir = this.service.projectDir(projectId);
+          taken = dir === null ? new Set<number>() : heldMaterialIds(dir);
+        }
         const voxelId = freeVoxelId(materials, taken);
         if (voxelId === null) return out;
         taken.add(voxelId);

@@ -194,7 +194,7 @@ function MakeMedium({ view, use }: { view: SceneModeView; use: 'gas' | 'liquid' 
   const host = view.host.palette;
   const [problem, setProblem] = useState<string | null>(null);
   const make = async (): Promise<void> => {
-    const id = freeVoxelId(host.materials);
+    const id = freeVoxelId(host.materials, await host.heldVoxelIds?.());
     if (id === null) return setProblem('Every voxel material id of the project is taken.');
     const name = use === 'gas' ? 'Mist' : 'Water';
     const ok = await host.run(`${name} material`, 'setMaterial', { material: starterMedium(use, await host.newMaterialId(name), id) });
@@ -226,7 +226,7 @@ function MakeGround({ view, empty }: { view: SceneModeView; empty?: boolean }): 
   const offered = starterGroundsOffered(host.materials, dressings).filter((o) => (empty === true ? o.ground.id === 'grass' : o.dressing && !o.made));
   const kit = dressings.some((d) => STARTER_DRESSINGS.has(d.dressingId));
   const make = async (g: StarterGround): Promise<void> => {
-    const id = freeVoxelId(host.materials);
+    const id = freeVoxelId(host.materials, await host.heldVoxelIds?.());
     if (id === null) return setProblem('Every voxel material id of the project is taken.');
     const ok = await host.run(`${g.name} material`, 'setMaterial', { material: starterGround(g, await host.newMaterialId(g.name), id, dressings) });
     setProblem(ok ? null : 'The material was refused (the reason is in the notice).');

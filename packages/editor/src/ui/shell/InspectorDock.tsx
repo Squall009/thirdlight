@@ -33,6 +33,7 @@ import type { TileThumbnails } from '../../viewport/thumbnails';
 import { InstanceBrushPanel, type useInstanceBrush } from '../instances/InstanceBrush';
 import { ItemInspector } from '../project/ItemInspector';
 import { DressingHostContext, type DressingHost } from '../material/DressingCard';
+import { HeldVoxelIdsContext } from '../material/MaterialVoxelSection';
 import { freeItemId } from '../../session/project-items';
 import { VoxelBakeStatus, type FineBakeState } from '../VoxelBakeStatus';
 import { NewVoxelWorld } from '../NewVoxelWorld';
@@ -134,6 +135,7 @@ export function InspectorDock(props: InspectorDockProps): JSX.Element {
     () => ({ dressings, command: dressingCommand, newId: (name) => freeItemId(name, 'dressing', (ids) => clientRef.current?.catalog.taken(ids, ['dressing']) ?? Promise.resolve(new Set<string>())) }),
     [dressings, dressingCommand, clientRef],
   );
+  const heldVoxelIds = useCallback(() => clientRef.current?.heldVoxelIds() ?? Promise.resolve(new Set<number>()), [clientRef]);
   return (
     <div className={placement === 'dock' ? 'tl-dock tl-dock--right' : placement === 'edit' ? 'tl-editmode__inspector' : 'tl-dock tl-editor-window__inspector'} data-tl-inspector={placement} style={placement === 'edit' ? undefined : { width: width }}>
     {activeAnimatorId !== null && animators.some((a) => a.controllerId === activeAnimatorId) ? (
@@ -251,6 +253,7 @@ export function InspectorDock(props: InspectorDockProps): JSX.Element {
       </div>
     ) : item !== null ? (
       <DressingHostContext.Provider value={dressingHost}>
+      <HeldVoxelIdsContext.Provider value={heldVoxelIds}>
       <ItemInspector
         item={item}
         actions={props.items}
@@ -292,6 +295,7 @@ export function InspectorDock(props: InspectorDockProps): JSX.Element {
           onOverrideCommit: props.prefab.commitOverride,
         }}
       />
+      </HeldVoxelIdsContext.Provider>
       </DressingHostContext.Provider>
     ) : (
     <EntityInspector {...props} />

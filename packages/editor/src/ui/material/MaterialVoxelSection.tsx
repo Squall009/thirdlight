@@ -17,7 +17,7 @@
  * Browser-only (React).
  */
 import { freeVoxelId } from '@thirdlight/project-model/voxel-materials';
-import type { JSX } from 'react';
+import { createContext, useContext, type JSX } from 'react';
 import type { MaterialDef } from '@thirdlight/project-model';
 import { materialBadges, VOXEL_MATERIAL_LIMITS, VOXEL_MATERIAL_USES, voxelGasLook, voxelTileMetresDefault, voxelUseTakesKit, type MaterialVoxel, type VoxelGasLook, type VoxelMaterialUse } from '@thirdlight/project-model/voxel-materials';
 import { voxelUseTakesDressing } from '../../session/dressing-edits';
@@ -50,6 +50,9 @@ export function MaterialBadges(p: { badges: readonly string[] }): JSX.Element {
 
 export { freeVoxelId };
 
+/** Asks the material ids the project's worlds' cells hold, so a new voxel material skips them (absent: none known). */
+export const HeldVoxelIdsContext = createContext<(() => Promise<ReadonlySet<number>>) | null>(null);
+
 /**
  * The voxel section of a material (or instance) record. `resolved`: the record with its chain folded in (what it
  * draws as: its badges); `parent`: an instance's parent resolved (what a variant inherits, shown as placeholders).
@@ -60,6 +63,7 @@ export function MaterialVoxelSection(p: { material: MaterialDef; resolved: Mater
   const instance = m.instanceOf !== undefined;
   const inherited = p.parent?.voxel;
   const L = VOXEL_MATERIAL_LIMITS;
+  const held = useContext(HeldVoxelIdsContext);
   const save = (voxel: MaterialVoxel | undefined): void => {
     const { voxel: _old, ...rest } = m;
     p.onSave(voxel === undefined ? rest : { ...rest, voxel });
@@ -95,13 +99,15 @@ export function MaterialVoxelSection(p: { material: MaterialDef; resolved: Mater
           onChange={(e) => {
             const v = e.target.value;
             if (v === '') return save(undefined);
-            const id = own?.id ?? freeVoxelId(p.materials);
-            if (id === null) return;
-            if (v === 'inherit') {
-              const { use: _u, ...rest } = own ?? { id };
-              return save({ ...rest, id });
-            }
-            save({ ...(own ?? { id }), use: v as VoxelMaterialUse });
+            void (async () => {
+              const id = own?.id ?? freeVoxelId(p.materials, await held?.());
+              if (id === null) return;
+              if (v === 'inherit') {
+                const { use: _u, ...rest } = own ?? { id };
+                return save({ ...rest, id });
+              }
+              save({ ...(own ?? { id }), use: v as VoxelMaterialUse });
+            })();
           }}
         >
           <option value="">{instance ? '— not a voxel variant (mesh only) —' : '— none (meshes only) —'}</option>
