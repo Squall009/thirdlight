@@ -415,6 +415,58 @@ Each names its foundation (`voxel-engine.md` §6).
      holds `target="voxels"`). Four headings were reworded to carry the name (the fog body, the kit test scene,
      the agent guide's read step, the plants' ops); the fog body's anchor changed with it and its links followed.
 
+- **2026-11-30 — independent review (fresh agent)** (read only, `80e3eef8..78b13d49`; diffs, size and redefinition
+  checks run, the gate's logs read; D867–D871 opened).
+  **Verdict: 47c can close after four small fixes. Nothing is stored beyond C1, C2 and F1. Lighting is unchanged. No
+  unit is past its limit, and the ratchet only shrank. The gaps are two copied paths, one count cap, a pre-existing
+  race in the far follow, and a test that was isolated with its cause unknown.**
+  **Must fix:** (1) D867: `farAfter`'s base (`workspace/src/voxel-worlds.ts:492`) is lost once `FarFollow.start`
+  deletes the gathered changes before their rebuild lands (`voxel-far-follow.ts:95`). A stroke in that gap, or a
+  structure's `farFollow` outside the queue (`:802`), answers `stale` and its chunks are never rebuilt, while the cache
+  is written at today's revision (`voxel-far-cache.ts:890`). Keep the base until the rebuild lands; add a fake-timer
+  unit test. (2) D868: drop `BRIDGE_VOXEL_STREAMS_MAX` (`protocol/src/bridge-voxels.ts:19`, `:67`), a cap on the worlds
+  Play hears (the byte bound already covers it), and import the name bound (`:41` copies `VOXEL_WORLD_NAME_RE`'s 64).
+  (3) D870: keep `err.cause`'s code in the tool error (`mcp-adapter/src/tools.ts:577`). Find the guide test's cause
+  before it stays in `ISOLATED_FILES` (`vitest.config.mts:83–86`). (4) D869(1): `queryVoxels`' surface and cell
+  composition (`workspace/src/voxel-world-query.ts:297–335`, `answer` `:354`) copies runtime
+  `voxel-surface-read.ts:52–103`. Make it one function in `@thirdlight/voxel` over a lattice list.
+  **Should fix:** D869(2): `SceneRooms`' stream wiring (`editor/src/voxel-world/scene-voxels-rooms.ts:61–81`) copies
+  `VoxelWorldHost.onStream` (`runtime/src/voxel-world-host.ts:620–645`, already different: the host joins the channel
+  only with a grid). D871: the far GPU budget is soft (`voxel/src/far-field.ts:840–842`), so say so in its doc or
+  enforce it. The Scene view's worker keeps `FarWalkNodes` (66–72 MB on the town) whether the map opens or not
+  (`scene-voxels-worker.ts:236`): build them on Map, or put them in the memory table.
+  **Notes.** Formats: C1 is as worded (`parseCreateWorldArgs` refuses unknown fields; the line's `world` entry lives
+  in memory, `undo-timeline.ts:58`). C2 is exact (`edit-command.ts:380–397`; v2 and v3 read as before; a flood written
+  now is v4). The copy's `boxes` appear only in the answer and the in-memory history (`voxel-worlds.ts:1058`), not in
+  the undo record or the bridge (`CHANGE_KEYS`, `bridge-voxels.ts:22`): an answer field, not a format. The stairs tool
+  writes only `stairs[]` {id, polygon, from, at, facing} (`session/structure-stairs.ts:63`, `:111`). Lighting:
+  `structureLitStamp` (`voxel/src/structure-stamp.ts:347–368`) does exactly what the removed `VoxelGridHost.stamp` and
+  `WorldProps` sampler did (same cells, bounds taken once, sample, stepped sampler and its timing, null with no cell).
+  `SceneRooms` sends no sky. Sizes grew under their limits: `SeeThroughView` 75 → 78 (§9 47c.0 says "stays 75"),
+  `see-through.ts` 1,659 → 1,681 lines, `SceneVoxels` and `VoxelStreamer` 68 → 71, `createBackend` 367 → 371.
+  No history comments in the diff. Limits: `PLAY_CHANGES_KEPT_MAX` falls back to one whole read, so it is not a cap;
+  the heights cap imports `TERRAIN_QUERY_POINTS_MAX`. Tests on stand-ins: `voxel-select-tool.test.ts` (a fake pick),
+  `world-map.test.ts` (the worlds stood in), `see-through-preview.test.ts` (a stand-in room), `scene-plants.test.ts`
+  (a stand-in route), `voxel-world-create.test.ts` (a fake host). The HTTP, worker and MCP tests are real.
+  **The lead's worries.** (a) No backend fault is shown. The log has no unhandled error, and the test ran 18.9 s,
+  under the client's 30 s abort. "fetch failed" is undici's transport failure, and the tool drops its cause. In tests
+  the far and plant work runs on the test's own thread (`FAR_CACHE_WORKER` is null from source), beside keep-alive
+  sockets (Node's 5 s default). A socket closed while it was being reused is the leading guess; unproven. (b) No 47c
+  change feeds the far follow: the `world` step exists only for created worlds and calls no `farAfter`; `boxes` feed
+  the bodies' and plants' follow, while the far field takes the record's chunks; Play forwarding stays in the editor
+  and bridge. D867 (older, 47a) is the follow's real gap; D865's lag stays untraced. (c) Not seen in a browser: the
+  Select rail as a whole (box lines, ghost, Ctrl+C/X/V, R, M, a paste on a turned grid); the stairs tool's
+  click-select, move, Delete and the Stairs list (only the draw was shot in E13); the map's wheel zoom, typed x, z,
+  marker click and Esc (E12 drove M, hover, a pan and the jump); P, Walk graph, Roles; New world…; Play showing an
+  edit (47c.3). (d) The budget is not enforced: it bounds the selection's estimate, re-selects 3 times, then fills
+  over it (D871). Exceeding it is by design.
+  **Owner's eyes:** E12 (the house is only a dot at full zoom, an unexplained dark square at the origin), E13 (D866
+  verges, the room's floor reads lit), and by hand everything in (c).
+  **Questions (at most five):** 1. Far budget at low: accept 474 MiB after a jump (soft), or enforce 384? 2. D867 in
+  this close (small), or left with D865? 3. The guide test isolated with no cause: accept, or find the cause first?
+  4. The editor's far-walk copies (~70 MB on the town) always kept, or only while the map is open? 5. A structure on
+  the whole-world map is a dot until zoomed in: enough?
+
 ## 9. Results
 
 ### 47c.0
