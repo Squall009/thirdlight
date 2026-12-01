@@ -98,8 +98,11 @@ describe('the fluid shader', () => {
     expect(wgslOf(wgslRenderer(), scene, mesh)).toContain('texture_depth_2d');
     const water = library.fluid.meshWater() as MeshStandardNodeMaterial;
     expect([water.transparent, water.depthWrite, water.positionNode !== null]).toEqual([true, true, true]);
-    // The fluid draws keep the clock running (the Scene view animates them with its wind held).
+    // The fluid draws keep the clock running (the Scene view animates them with its wind held), and with the wind
+    // held they are the only thing moving: the Scene view's settle signal asks for anything besides them.
     expect(library.animated()).toBe(true);
+    library.setWindHeld(true);
+    expect([library.animated(), library.animated(true)]).toEqual([true, false]);
     // The plain liquid look and its roughness are gone from the liquid draw.
     expect(Object.keys(liquidDraw)).not.toContain('VoxelLiquidLook');
     expect(Object.keys(liquidDraw)).not.toContain('LIQUID_ROUGHNESS');

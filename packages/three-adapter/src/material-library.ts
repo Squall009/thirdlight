@@ -223,7 +223,8 @@ export interface MaterialLibrary {
    */
   setWindHeld(held: boolean): void;
   /** Whether any applied material animates (the host keeps rendering). */
-  animated(): boolean;
+  /** Something moves with the clock (`besidesFluids`: something other than a fluid; the editor's settle signal asks that). */
+  animated(besidesFluids?: boolean): boolean;
   /**
    * Use project materials on every mesh under `root`: a mesh material named
    * `n` takes `mapping[n]`, else `mapping["*"]`. Returns a function that
@@ -1306,12 +1307,12 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
     }, (digest) => void (!usedDigests.has(digest) && (graphRefs.get(digest) ?? 0) <= 0 && dropGraph(digest))),
     ...viewMethods(nodeGlobals, windField),
     ...clock.methods,
-    animated() {
+    animated(besidesFluids = false) {
       // A fluid draw moves with the clock (the Scene view's held wind too).
-      if (fluids.holding) return true;
+      if (fluids.holding && !besidesFluids) return true;
       if (applied.size === 0) return false;
       // Held wind: foliage stands still, so only water (and animated graphs) keep the view drawing.
-      if (clock.held() ? [...built.values()].some((b) => b.water) : animatedCount > 0) return true;
+      if (clock.held() ? !besidesFluids && [...built.values()].some((b) => b.water) : animatedCount > 0) return true;
       for (const e of graphEntries.values()) if (e.compiled.animated) return true;
       return false;
     },

@@ -22,7 +22,8 @@
  *   terms change.
  * - **What it draws with**: the material library's clock and the waves'
  *   wind, held running while any program is made where the page animates its
- *   fluids (`FluidLibrary.hold`; Play and exports, not yet the Scene view); a view
+ *   fluids (`FluidLibrary.hold`; Play, exports and the Scene view, whose wind
+ *   is held); a view
  *   without a library (a bench page) draws with a still clock and a breeze.
  * - **Shadows.** It receives them and casts none (a liquid-only edit stays
  *   out of the cached static shadow maps).
