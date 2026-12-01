@@ -1123,6 +1123,10 @@ Causes and fixes (phase-fix agent):
   - D362 (TAAU on blended draws): the liquid writes depth and motion, so a still view resolves; nothing smeared in
     these stills; motion unverified. Reflections from SSR: which tier the pictures draw at was not checked; nothing in
     them shows a reflection of an object.
+- **Check**: generators (no change), build, lint, docs check by hand; `tools/gate.sh check` at 932df72d RED, 305 s
+  (`gate-check-20261201-170325`: 960 of 964 unit files, boot 5 of 5): the four program-digest tests held the `water`
+  kind's digest recorded before the last shader change (the wave fractions, the detail slope); re-recorded, `check
+  --failed` GREEN, 40 s (`gate-check-20261201-170843`).
 
 ## 10. Questions (at most five; each default stands if not answered)
 

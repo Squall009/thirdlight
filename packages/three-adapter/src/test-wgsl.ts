@@ -138,7 +138,7 @@ export const SHADER_TYPE_WGSL: Readonly<Record<string, string>> = {
   foliage: 'dfeaae61c0e8e621',
   kit: '839966bc7fe880c6',
   // Water draws the fluid shader (fluid-shader.ts): its waves, the scene's depth and colour copies, the flow's detail.
-  water: '144d9bb52bc33d9b',
+  water: '0e0145c4d8a82f6e',
   unlit: '33bf9b28e65d15f5',
   // The trim material draws as a layered surface (a graph): its program is the graph's, its pixels the shader's.
   trim: '266c2831bb7baca5',
