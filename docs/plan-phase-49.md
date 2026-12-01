@@ -198,7 +198,7 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 | 49b.0 | done 2026-12-01: fluid-shader.ts, one TSL program for voxel liquid and mesh water (installWaterNodes and the plain look gone): waves from the one generic sum (TSL equals waveAt bit for bit on the CPU), depth colour, refraction (none at low), flow-dragged normals, foam, glow; graphs read W2; lava's cells reach the volume's emitters. D911 narrowed, D913 fixed. §9 |
 | 49b.1 | done 2026-12-01: ripple field (`fluid-ripples.ts`: a damped wave step a frame on a `CameraWindow`, the interaction field's movers and splash rings), read by the fluid shader's normals and the graph's ripple outputs; splash, wake and mist as Basic Kit effects (`FLUID_EFFECTS`) the runtime plays (`fluid-effects.ts`). Per-fluid off/replace: owner stop. D914 fixed. §9 |
 | 49b.2 | done 2026-12-01: eye in a fluid (`liquidEyeIn` over the chunks' runs), underwater pass after the fog volumes (`fluid-underwater.ts`: waterline from the waves' height, tint, fog, caustics, shafts at medium/high), Snell's window and mirror from below, sfx/voice low-pass by muffle, ambient loops from falls, flow, shores (8, pooled). Shallow caustics cut. §9 |
-| 49b.3 | not started |
+| 49b.3 | done 2026-12-01: the far liquid channel (W7) built with the far nodes from the chunks they read, alone after a liquid-only change (no node, no brick: D783 fixed, D782 narrowed to gas); far water drawn from it (`voxel-far-liquid.ts`: flat lit quads in the fluid's colour, sky reflected, fogged), hidden where level 0 draws. Sea horizon cut. D916 opened. §9 |
 | 49b.4 | not started |
 | 49b.5 | not started |
 | 49b.6 | not started |
@@ -586,6 +586,29 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
      surface and model shaders under a fluid column: they need each column's liquid surface on the GPU where those
      shaders read (the shader grid holds no liquid; models read no voxel data), a new per-chunk channel. Noted for
      after the merge.
+
+- **2026-12-01 — 49b.3, defaults chosen, owner to confirm**:
+  1. **What a channel column holds**: a cell column's top is its highest far body or liquid cell (air, gas, openings,
+     cover seen through); a 2 m column is liquid where **any** of its 16 cell columns is topped by liquid, at the
+     highest such surface (a shore column half ground is water at the water's height, the far ground hiding it where
+     it stands higher, so a river a cell or two wide stays drawn); the node holding the top cell holds it (a full top
+     cell on a node's top face reads 255, 0.25 m low at 2 m); a coarser column the highest of its 2 × 2 over both
+     child rows. A cave's pool under ground and water under a roof are not in it.
+  2. **Built with the nodes** (no second read of the world): a full build's region column takes its tops from the
+     chunks the nodes read (`farColumnNodes`); a rebuild reads each changed node column's chunks from the top down until
+     every cell column found its top. **A cache without the channel is built again whole** (49a.1's "format-3 stays
+     current" reversed: such a cache would draw no water); staging's two worlds rebuilt once.
+  3. **Liquid-only** (D783): a change whose parts are only the liquid part's, with no structure grid and no sea flip
+     (a stroke of water, a body regenerated with no bank to wet, their undo), rebuilds only the channel; **a sea set
+     again rebuilds its chunks' nodes as before** (the far levels keep the sea's cells, the index lists node rows of
+     open sea, which a channel-only rebuild would leave behind).
+  4. **The draw**: flat opaque quads a channel rectangle, the far view's own `FarLiquidView` (grouped as the far
+     nodes), the fluid's deep colour, roughness and glow × deep (`VoxelFluidLooks.farLook`), lit by the scene's lights
+     and environment (the sky reflected), fogged, the up normal (no waves: the "cheap normal" is the flat one), the far
+     draws' depth; hidden only where level 0 draws (a `levelZero` byte a chunk added to the near cover, a runtime
+     message), so it draws over the mesh rings' ground. Not drawn in fine nodes (levels 0–1) or the mesh fallback.
+  5. **Cut (plan §7's last)**: the sea's horizon past the far nodes. The sea draws where the far nodes are (to the
+     world's edge, the mask's box); past it, nothing. Needs the page's sea and the box handed to the far view.
 
 ## 9. Results
 
@@ -1336,6 +1359,25 @@ Causes and fixes (phase-fix agent):
 - **Check**: generators (the reference regenerated), build, lint, docs check by hand; `tools/gate.sh check` at c8024f9b
   GREEN, 376 s (`gate-check-20261201-190002`: 972 unit files, 4 skipped, boot 5 of 5; load mean 20.5 on the shared
   host). Test time about 6 min of check, 5 min of pictures, the touched files run by hand while building.
+
+### 49b.3
+
+- **Built** (e8d7c8d5, 028412b4, 4e39320b and the docs commit): `@thirdlight/voxel` `far-liquid-build.ts` (`FarLiquidTops`, `farLiquidParent`, `farLiquidLevels`, `farLiquidRects`); workspace `farColumnNodes` takes each region column's tops from the chunks its nodes read (no second read), `buildFarCacheInto` writes every level's channel, `voxel-far-liquid-build.ts` `rebuildFarLiquid` (a changed node column read from its top down until every cell column found its top; its channels and ancestors' written into `Q`, the rest carried); `farCacheStale` builds a cache without the channel again; the far follow gathers liquid-only chunks apart (`FarFollow.add(…, liquidOnly)`), `rebuildFarWorldCache(…, liquid)` builds no node or brick for them; the backend's worker and runner pass them. Page: `regionFarSource` reads `Q` past `FAR_LIQUID_LEVELS` (the far route, Play's route, exports), the far field reads a brick node's channel with it and the far brick job decodes it into rectangles beside its bricks; a node of water and air draws its surface alone; three-adapter `voxel-far-liquid.ts` (`FarLiquidView`, owned by `VoxelFarView`; looks from `VoxelFluidLooks.farLook`), the near cover's `levelZero`. Stats: `far.water`, the bench's `farWater`. Defaults in §8 (49b.3). Docs: format spec W7, render spec §4 *The far fluid draw*, `voxel-engine.md` §3 and §6 row 3.
+- **Tests and what each does with the feature broken** (log `~/.cache/thirdlight-phase49/work/49b.3/broken.log`):
+  - `tools/voxel-bench/far-liquid-channel.test.ts` (slow list, 32 s): real far builds on disk; the hilly world's small lake (1,432 liquid 2 m columns) and the town under a sea 1 m over its ground (the far build composing it from the world's mask: 3,387 of 4,096 columns, every mask column at the sea's height, houses and fences standing out), every lowest-level channel column against a reference that reads the cells column by column; the coarsest level holds water. Broken: a 2 m column water only where half its cell columns are: 57 hilly columns differ. (Broken: the first liquid cell column's surface, not the highest: both pass, the lake and the sea are flat; the highest rule is held by the made case below.)
+  - `packages/voxel/src/far-liquid-build.test.ts` (4, in the check): the top rule on made cells (the highest surface of a column, mist and an opening seen through, a roof and a cave's ground not), a full top cell on a node's top face, the parent's rule and levels, rectangles cover each column once, the far brick job hands back a node's rectangles.
+  - `tests/integration/voxel-world/voxel-far-liquid-follow.test.ts` (real backend over HTTP, its far worker): a dug pit rebuilds 3 nodes and their bricks; water filled into it rebuilds 3 channel nodes, 0 nodes, no brick, every `L` and `B` file byte for byte, the `Q` files written, the pit's column 248 eighths in the water; its file served by the far route and by Play's; the undo the same, the column gone. Broken: no change taken as liquid-only: 3 nodes built, fails. (The first picture run found Play's route refusing `Q` files, the far field there drawing nothing: fixed, 4e39320b, and this test now reads Play's route.)
+  - `packages/three-adapter/src/voxel-far-liquid.test.ts` (2): a far change's rectangles draw one quad at the surface (3 m, 12 by 8 m) in the record's deep colour and roughness, a node of water alone no node draw, a record's change makes it again, removed takes it away; the program compiles (the look attribute, the cover's 3D texture, a discard). Broken: the far view handing the liquid view no change: fails. (Broken: no hiding where level 0 draws: passes; the hiding is judged from pictures.)
+- **Tests changed**: `voxel-far-liquid.test.ts` (a built cache holds an empty channel; a format-3 cache is built again), `voxel-far-fine.test.ts` (a format-2 cache is built again for its channel), `voxel-sea.test.ts` (the breach rebuilt with `rebuildFarWorldCache`, the channel with it, equal to a whole build), `voxel-far-view.test.ts` (the cover's `levelZero`). None archived.
+- **D783 fixed; D782 narrowed** to gas (the stream mips', far nodes' and fine bricks' liquid cells are read by no draw; the far ground fields' water fields still read the far nodes' liquid as of their last geometry build). **D916 opened** (below). Stored beyond W1–W7 and W3b: none (the channel is W7's; `levelZero` and `far.water` are runtime messages).
+- **Staging**: both worlds' far caches built again for the channel (the 8 km `far` 19:55 → 20:24, 30 min at the 10 GB cap); 13 level-2 nodes hold water at rest (the town's ponds), 113 with the bench sea set (`seaprobe.mjs`). A first picture run hit its 540 s timeout mid-way (L5 refused: Play's route, above) and left the bench water's entities (lake, river, fall, five lamps: deleted by hand through commands) and the lake bowl and lava trench dug (left: later runs say "there already" and take the same pictures).
+- **Pictures** (`~/.cache/thirdlight-phase49/work/49b.3/pictures/`, 4 of 4 in 268 s; L29 again alone, `pictures-L29/`; a probe in red, `probe36c/`, proved the far water draws, code put back). Opened beside 49b.0's (L35, L36), 49b.2's (L29) and 49a's pack (L5). Sees / Wrong / Sure:
+  - L36 sea from far: **the sea now shows from 660 m**: a light blue flat band filling the valley from its bend out to the world's edge, its banks following the valley's sides; the grass round it as before. Wrong: the sky black from the horizon up (D900); the far water reads a light sky blue, not the black (it reflects the environment, not the black backdrop). One flat colour, no detail. Sure: high.
+  - L35 sea's shore: the near sea as before (textured, glinting); past it, where the valley runs on toward the edge, the far sea now drawn as a paler, flat, almost white-blue sheet up to the horizon line, where 49b.0 showed the valley's far banks and floor dry. Wrong: the seam reads as a straight light band where the near sea ends (the detail ring's chunk edge): the far sheet is lighter and flat (the far look, fog) against the near's darker glinting water. Sure: high.
+  - L29 lake close: the lake as 49b.2; behind it, the river past the detail ring is now a thin pale water line where 49b.2 showed a dotted dark row (its bed). Wrong: the main pack's L29 was refused by its counts (D916), the retake alone too, though the picture draws the scene. Sure: high for what it shows.
+  - L5 far view: no change seen (no far water in its frame; the town's ponds lie inside the detail ring). Sure: high.
+  - D900: the far water does not read the black sky. Medium and high: not taken (the bench takes low).
+- **Not built**: the sea's horizon past the far nodes (cut, §8 49b.3 #5); far water in fine nodes (levels 0–1, worlds baked finer than 2 m) and the mesh fallback; the page refreshing only the channel of a liquid-only change (the far field reads the changed ancestors' nodes again as for any change; the backend builds no node).
 
 ## 10. Questions (at most five; each default stands if not answered)
 

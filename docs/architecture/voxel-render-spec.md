@@ -1058,9 +1058,26 @@ Default chosen, owner to confirm (plan 46d §9, the 46d.26a defaults).
 **Liquid channel (W7, 49a.1; the far-node side channel of `voxel-engine.md` §6 row 3)**: `far.json` format 4 adds
 `liquid` (the blob's version and per kept level its `Q<level>/` region files): a node's liquid surface over its
 columns, two bytes a column (height in eighths of the node's cell, the liquid's place in the node's palette), so the
-far shade can draw lakes, rivers and the sea past the detail ring as a fluid surface over the far ground (49b.3). Bytes:
-format spec §3.10, W7. In 49a the reader and writer exist and nothing builds it; a format-3 cache is current and reads
-as one with no channel. The world's **sea mask** (`sea.bin`, W3) lies in the same folder and ships with the cache.
+far field draws lakes, rivers and the sea past the detail ring as a fluid surface over the far ground. Bytes and what
+a column holds: format spec §3.10, W7. Built with the cache's nodes (workspace `farColumnNodes` takes each column's
+tops from the chunks the nodes read, `@thirdlight/voxel` `far-liquid-build.ts`), alone after a liquid-only change
+(`voxel-far-liquid-build.ts`); a cache without it is built again. The world's **sea mask** (`sea.bin`, W3) lies in the
+same folder and ships with the cache.
+
+**The far fluid draw (49b.3)**: the far field reads a brick node's channel entry with its node (a read past
+`FAR_LIQUID_LEVELS`), the far brick job decodes it into rectangles of one height and liquid (`farLiquidRects`: runs
+along x merged down z) beside its bricks, and the node's draw carries them; a node of water and air only (its bricks
+empty: bricks skip media) draws its surface alone. The page draws them (three-adapter `voxel-far-liquid.ts`,
+`FarLiquidView`, owned by the far view) as flat quads at the surface, grouped by 8 × 8 node columns of a level (one
+draw a group), opaque, in the main scene beside the far shade and sorted against it by depth: the far draws' depth
+(`farClipPosition`, never pushed behind the near field), the scene's lights and environment at the liquid's roughness
+(the sky reflected; no light volume read), its deep colour and its glow × the deep colour (the near fluid's block,
+`VoxelFluidLooks.farLook`), the scene's fog, the surface's own up normal (no waves, ripples or refraction). It is
+hidden in the chunks the near field draws at level 0 (the near cover's `levelZero`, where the fluid shader draws the
+liquid itself) and drawn everywhere else a far node is, over the coarser near rings' ground too (they draw no
+liquid). At the detail ring's edge the two meet on a chunk face: the near surface exact, the far one rounded to an
+eighth of its node's cell (0.25 m at 2 m), in the flat look. Fine nodes (levels 0–1) and the mesh fallback draw no
+far water. The sea is drawn where far nodes are (to the world's edge), not past it.
 
 ---
 

@@ -156,7 +156,7 @@ const BEHAVIOR = 'light-shots-camera';
 /** How still the counts must be: near counts within 1 % (or 2), the far field's within 2 % (the coverage bench's rule). */
 const NEAR_STILL = { share: 0.01, abs: 2 };
 const FAR_STILL = { share: 0.02, abs: 2 };
-const COUNTS = ['chunks', 'l0', 'l1', 'l2', 'kits', 'farNodes', 'farBricks'] as const;
+const COUNTS = ['chunks', 'l0', 'l1', 'l2', 'kits', 'farNodes', 'farBricks', 'farWater'] as const;
 /** After the settle: a second for the temporal upscale to converge on the still view. */
 const CONVERGE_MS = 1500;
 /**
@@ -172,7 +172,7 @@ interface WorldStats {
   chunks: number;
   levels: number[];
   kitInstances: number;
-  far: { nodes: number; bricks: number };
+  far: { nodes: number; bricks: number; water: { nodes: number; quads: number } | null };
 }
 interface Hook {
   stats(): { worlds: Record<string, WorldStats> };
@@ -312,7 +312,7 @@ function sceneEntities(): Array<{ id: string; name: string }> {
 async function counts(game: PlayGame): Promise<Record<(typeof COUNTS)[number], number> | null> {
   const w = await game.frame.evaluate((world) => (window as unknown as { __tlVoxelPlay?: Hook }).__tlVoxelPlay?.stats().worlds[world] ?? null, O.world).catch(() => null);
   if (w === null) return null;
-  return { chunks: w.chunks, l0: w.levels[0] ?? 0, l1: w.levels[1] ?? 0, l2: w.levels[2] ?? 0, kits: w.kitInstances, farNodes: w.far.nodes, farBricks: w.far.bricks };
+  return { chunks: w.chunks, l0: w.levels[0] ?? 0, l1: w.levels[1] ?? 0, l2: w.levels[2] ?? 0, kits: w.kitInstances, farNodes: w.far.nodes, farBricks: w.far.bricks, farWater: w.far.water?.quads ?? -1 };
 }
 
 /**
