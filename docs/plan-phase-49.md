@@ -946,9 +946,10 @@ Causes and fixes (phase-fix agent):
   minutes (measured: 04:30 to 04:53, one far worker, 842 → 856). Retaken alone on a current cache, E12 settled in 4.8 s
   with 622 far nodes and 11,269 bricks drawn from the format-4 cache: the page's far reader, the far info and the
   routes are fine. The same retake reproduces D865: E12's own eight steps and their undos left the cache at 871 with
-  the world at 879 after 121 s. The cache was last written at 04:56 (revision 871, during the L34 run's undos), and
-  the world's `follow` (the last far follow's answer, `voxels/far`) read null afterwards: in that backend process no
-  follow rebuild had landed, though about 25 changes were made after the whole build. Not fixed here (its cause is still unfound; D865 open with these
+  the world at 879 after 121 s (the cache last written at 04:56, revision 871, during the L34 run's undos). On the
+  cache current again, a dig and its undo by hand each followed within 4 s, so the trigger is among E12's other steps
+  (two materials, a structure, a fog body, a water body and their undos). The world's `follow` (`voxels/far`) reads
+  null even after a follow landed: it is no signal. Not fixed here (its cause is still unfound; D865 open with these
   facts). A phase run's pictures on the town reach E12 after runs that may leave the cache behind, so E12 can fail the
   same way until D865 is fixed.
 - **L34: no light at night** (29ec13c4). The bench lays a point lamp 2.5 m up in the yard between the trench and the
