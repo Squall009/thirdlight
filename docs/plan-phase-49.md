@@ -729,7 +729,7 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 - **Not built**: the active scene's own wind does not reach the simulation thread yet (the runtime holds no scene
   look): `WaveWind.setSceneWind` is the way in, and until a host calls it the waves read `DEFAULT_WIND` with the
   scripts' winds over it; 49a.6 wires it with `ctx.water` (the game host and Play know the scene's look).
-- **Check**: CHECK_RESULT
+- **Check**: `tools/gate.sh check` GREEN at 3ec41900, 307 s (`gate-check-20261201-001837`: 960 unit files, boot 5 of 5).
 
 ## 10. Questions (at most five; each default stands if not answered)
 
