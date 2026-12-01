@@ -36,6 +36,8 @@ export type SceneVoxelsIn =
   | { readonly t: 'pick'; readonly id: number; readonly origin: readonly [number, number, number]; readonly dir: readonly [number, number, number]; readonly maxM: number; readonly props?: boolean; readonly far?: boolean }
   /** The surface under a cell of `world`'s own lattice and its fields, the two distances with them, as the view holds the cells now. */
   | { readonly t: 'surface'; readonly id: number; readonly world: string; readonly cell: readonly [number, number, number] }
+  /** The flow over `world`'s liquid surfaces within `radiusM` across of `at` (metres), as the view holds the cells and the flow records now. */
+  | { readonly t: 'flowArrows'; readonly id: number; readonly world: string; readonly at: readonly [number, number, number]; readonly radiusM: number }
   /** Where the page's see-through subjects stand (world cells, x y z each; `n` its number for them): every world answers their rooms with its batches (ChunkDrawBatcher.setFocus). */
   | { readonly t: 'roomFocus'; readonly n: number; readonly cells: readonly number[] }
   /** The View menu's voxel debug views from now on (scene-voxels-overlays.ts). */
@@ -54,6 +56,8 @@ export type SceneVoxelsOut =
   | { readonly t: 'picked'; readonly id: number; readonly hit: ScenePickHit | null }
   /** A surface read's answer (null: the world is not open). */
   | { readonly t: 'surface'; readonly id: number; readonly read: SceneSurfaceRead | null }
+  /** A flow read's answer: six numbers an arrow, a surface point and its flow (metres, m/s; null: the world is not open). */
+  | { readonly t: 'flowArrows'; readonly id: number; readonly arrows: readonly number[] | null }
   /** A voxel debug view of `world` as built now (debug-overlay-geometry.ts' arrays, world metres; empty: nothing, or the view off) and what it holds. */
   | { readonly t: 'overlay'; readonly world: string; readonly kind: VoxelViewKind; readonly positions: Float32Array; readonly colours: Float32Array; readonly lines?: Float32Array; readonly counts: Readonly<Record<string, number>> };
 

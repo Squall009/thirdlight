@@ -366,6 +366,7 @@ export class Viewport {
       },
       brushStroke: (entityId, stroke) => this.cb.onBrushStroke?.(entityId, stroke) ?? Promise.resolve(false),
       voxelSurface: (world, cell) => this.voxels.surface(world, cell),
+      voxelFlowArrows: (world, at, radiusM) => this.voxels.flowArrows(world, at, radiusM),
       voxelPlantNear: (world, x, z, r, erased) => this.voxels.plantNear(world, x, z, r, erased),
       structure: {
         pick: (x, y, props) => {

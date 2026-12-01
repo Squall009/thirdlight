@@ -187,6 +187,7 @@ export interface ViewportToolsHost {
   structure: Pick<StructureToolHost, 'pick' | 'place' | 'preview'>;
   /** The surface under a cell of a world's own lattice with its fields, as the view's worker holds its cells. */
   voxelSurface: NonNullable<VoxelBrushHost['surface']>;
+  voxelFlowArrows: NonNullable<VoxelBrushHost['flowArrows']>;
   /** A world's large plant nearest a point, as the Scene view holds them. */
   voxelPlantNear: NonNullable<VoxelBrushHost['plantNear']>;
   brush: Omit<InstanceBrushDeps, 'refused'>;
@@ -240,7 +241,7 @@ export class ViewportTools {
       },
     );
     this.voxelBrush = new VoxelBrushTool(
-      { overlay: host.overlay, camera: host.camera, canvas: () => host.canvas(), requestRender: () => host.requestRender(), pick: (x, y, props) => host.structure.pick(x, y, props), place: (id) => host.structure.place(id), surface: (w, cell) => host.voxelSurface(w, cell), plantNear: (w, x, z, r, erased) => host.voxelPlantNear(w, x, z, r, erased) },
+      { overlay: host.overlay, camera: host.camera, canvas: () => host.canvas(), requestRender: () => host.requestRender(), pick: (x, y, props) => host.structure.pick(x, y, props), place: (id) => host.structure.place(id), surface: (w, cell) => host.voxelSurface(w, cell), flowArrows: (w, at, r) => host.voxelFlowArrows(w, at, r), plantNear: (w, x, z, r, erased) => host.voxelPlantNear(w, x, z, r, erased) },
       {
         stroke: (w, c) => this.voxelBrushCb?.stroke(w, c) ?? off(),
         refused: (m) => this.voxelBrushCb?.refused(m),

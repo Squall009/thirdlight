@@ -60,6 +60,7 @@ import { BrushControl } from './brush-control';
 import { BrushCursor, tokenColour } from './brush-cursor';
 import type { ToolPress } from './tool-input';
 import { VoxelFillGesture, type VoxelFillArm, type VoxelFillCallbacks } from './voxel-fill-gesture';
+import type { FlowArrowsRead } from './voxel-flow-arrows';
 import { VoxelPlantsGesture, type PlantsArm, type PlantsHost, type PlantsState } from './voxel-plants-gesture';
 import { VoxelRulesProbe, type RulesProbeHost, type RulesProbeRead } from './voxel-rules-probe';
 import { VoxelSelectGesture, type SelectAction, type SelectArm, type SelectState } from './voxel-select-gesture';
@@ -108,6 +109,8 @@ export interface VoxelBrushHost {
   place(entityId: string): GridPlacement | null;
   /** The surface under a cell of a world's own lattice with its fields, as the view holds its cells; absent: the view reads none. */
   surface?: RulesProbeHost['surface'];
+  /** The flow over a world's liquid round a point, as the view holds it (the Flow rail's arrows); absent: none drawn. */
+  flowArrows?: FlowArrowsRead;
   /** A world's large plant nearest a point, as the view holds them; absent: the view reads none. */
   plantNear?: PlantsHost['plantNear'];
 }
@@ -464,7 +467,7 @@ export class VoxelBrushTool {
       this.hover = hit;
       this.hoverAtPx = [Math.round(x), Math.round(y)];
       const s = this.stroke;
-      if (a !== null) this.fill.hover(hit !== null && this.mine(a, hit) ? hit : null);
+      if (a !== null) this.fill.hover(hit !== null && this.mine(a, hit) ? hit : null, a.fill?.kind === 'flow' && !a.navigate ? a.world : null);
       if (a?.probe === true && !a.navigate) this.probe.hover(a.world, hit !== null && this.mine(a, hit) ? hit : null);
       if (a?.plants !== undefined && !a.navigate) this.plants.hover(hit !== null && this.mine(a, hit) ? hit : null);
       if (a?.select !== undefined && !a.navigate) this.select.hover(hit !== null && this.select.takes(hit) ? hit : null);

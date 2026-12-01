@@ -20,6 +20,12 @@
  *   the other; the box is drawn as it will stand (on the lower of the two
  *   ends, the panel's height); the release is one `createEntity` of the
  *   `fogBody` object, and the mode stays.
+ * - **A flow guide** (the Flow rail): the press is its first point, the
+ *   drag's end its second (the way the liquid flows); the release is one
+ *   `createEntity` of a spline with only a `flow` section, and the mode
+ *   stays. While the rail is in hand, the flow over the liquid round the
+ *   pointer is drawn as arrows (`voxel-flow-arrows.ts`), read again once a
+ *   guide is laid.
  *
  * Esc drops a gesture in flight; nothing is sent.
  *
@@ -30,9 +36,10 @@ import { VOXEL_SIZE_M } from '@thirdlight/voxel';
 
 import { heightRingLines, SCENE_HEIGHT_RING_M } from '../session/handles';
 import { surfaceHeightCells } from '../session/voxel-brush';
-import { cellMiddleM, draggedLevelM, FILL_LEVEL_STEP_M, floodCommand, fogBodyCreate, fogBodyFootprint, leakMessage, metresPerPixel, seedCell, snapLevelM, splineCreate, waterBodyCreate, type FloodLeak, type SplineStartVoxels, type VoxelFillKind } from '../session/voxel-fill';
+import { cellMiddleM, draggedLevelM, FILL_LEVEL_STEP_M, floodCommand, flowGuideCreate, fogBodyCreate, fogBodyFootprint, leakMessage, metresPerPixel, seedCell, snapLevelM, splineCreate, waterBodyCreate, type FloodLeak, type FlowGuideStart, type SplineStartVoxels, type VoxelFillKind } from '../session/voxel-fill';
 import type { ScenePickHit } from '../voxel-world/scene-voxels-wire';
 import { tokenColour } from './brush-cursor';
+import { FlowArrowsView, type FlowArrowsRead } from './voxel-flow-arrows';
 import { WaterLeakMarkers } from './water-leaks';
 
 /** What a rail arms a fill with. */
@@ -53,6 +60,8 @@ export interface VoxelFillArm {
   /** A fog body's height (metres) and density (1–15); its fade is `fadeM`. */
   readonly heightM?: number;
   readonly density?: number;
+  /** A flow guide's speed, width and falloff (the Flow rail). */
+  readonly guide?: FlowGuideStart;
 }
 
 /** A command's answer as the gesture reads it. */
@@ -68,7 +77,7 @@ export interface VoxelFillCallbacks {
   /** A gesture ended at this depth over its surface: the next click starts there. */
   depth?(m: number): void;
   /** An object was made: a water body or a fog body (the mode stays), a spline (handed to its own handles). */
-  made?(what: 'water' | 'fogBody' | 'spline', entityId: string): void;
+  made?(what: 'water' | 'fogBody' | 'spline' | 'flow', entityId: string): void;
 }
 
 export interface VoxelFillHost {
@@ -76,6 +85,8 @@ export interface VoxelFillHost {
   readonly camera: THREE.PerspectiveCamera;
   canvas(): HTMLCanvasElement;
   requestRender(): void;
+  /** The flow over a world's liquid round a point, as the view holds it (absent: no arrows are drawn). */
+  readonly flowArrows?: FlowArrowsRead;
 }
 
 interface Gesture {
@@ -93,13 +104,17 @@ interface Gesture {
 
 /** Drawn after the scene, with the brush cursor. */
 const ORDER = 22;
+/** How long after a guide is laid the arrows are read again (the scene's change reaches the view's worker first). */
+const FLOW_REREAD_MS = 600;
 /** Who the flood's leak marks belong to (the markers name an object for a water body's). */
 const FLOOD_MARKS = 'flood';
 
-const WHAT: Readonly<Record<VoxelFillKind, string>> = Object.freeze({ fog: 'The fog', drain: 'The drain', water: 'The water', fogBody: 'The fog body', spline: 'The spline' });
+const WHAT: Readonly<Record<VoxelFillKind, string>> = Object.freeze({ fog: 'The fog', drain: 'The drain', water: 'The water', fogBody: 'The fog body', spline: 'The spline', flow: 'The flow guide' });
 
 /** Whether a gesture lays something by a drag (its end follows the pointer's pick) rather than a level. */
-const dragged = (k: VoxelFillKind): boolean => k === 'spline' || k === 'fogBody';
+const dragged = (k: VoxelFillKind): boolean => k === 'spline' || k === 'fogBody' || k === 'flow';
+/** Whether a gesture lays a line (its two ends drawn): a spline or a flow guide. */
+const lined = (k: VoxelFillKind): boolean => k === 'spline' || k === 'flow';
 
 /** The surface a hit shows, metres in the grid: ground met from above at the height its fill gives, else the seed cell's floor. */
 export function hitSurfaceM(h: Pick<ScenePickHit, 'cell' | 'normal' | 'record'>): [number, number, number] {
@@ -128,6 +143,7 @@ export class VoxelFillGesture {
   private gesture: Gesture | null = null;
   private readonly lines: THREE.LineSegments;
   private readonly marks: WaterLeakMarkers;
+  private readonly arrows: FlowArrowsView;
   private leaks: readonly FloodLeak[] = [];
   private last: Record<string, unknown> | null = null;
   /** What the lines hold now (the same again builds nothing). */
@@ -142,6 +158,7 @@ export class VoxelFillGesture {
     this.lines.visible = false;
     host.overlay.add(this.lines);
     this.marks = new WaterLeakMarkers(host.overlay, 'flood-leaks');
+    this.arrows = new FlowArrowsView(host.overlay, () => host.flowArrows ?? null, () => host.requestRender());
   }
 
   active(): boolean {
@@ -153,6 +170,7 @@ export class VoxelFillGesture {
     this.gesture = null;
     this.setLeaks([]);
     this.lines.visible = false;
+    this.arrows.off();
   }
 
   /** A press on a cell of the armed grid: the gesture begins there ('consume': refused in words, nothing begins). */
@@ -185,8 +203,13 @@ export class VoxelFillGesture {
     this.say();
   }
 
-  /** The cell under the pointer was picked (null: none of the grid's): a spline's drag ends there. */
-  hover(h: ScenePickHit | null): void {
+  /**
+   * The cell under the pointer was picked (null: none of the grid's): a spline's drag ends there. `flowWorld`: the
+   * world whose flow arrows the Flow rail draws round it (null: the rail is not in hand, no arrows).
+   */
+  hover(h: ScenePickHit | null, flowWorld: string | null = null): void {
+    if (flowWorld === null) this.arrows.off();
+    else if (h !== null) this.arrows.near(flowWorld, hitSurfaceM(h));
     const g = this.gesture;
     if (g === null || !dragged(g.kind) || h === null) return;
     g.to = hitSurfaceM(h);
@@ -198,6 +221,7 @@ export class VoxelFillGesture {
     const cb = this.cb();
     if (g === null) return cb.readout(null);
     if (g.kind === 'spline') return cb.readout(`${Math.hypot(g.to[0] - g.base[0], g.to[2] - g.base[2]).toFixed(1)} m: release where the first stretch ends, Esc to drop`);
+    if (g.kind === 'flow') return cb.readout(`${Math.hypot(g.to[0] - g.base[0], g.to[2] - g.base[2]).toFixed(1)} m: release where the flow runs to, Esc to drop`);
     if (g.kind === 'fogBody') {
       const f = fogBodyFootprint(g.base, g.to);
       return cb.readout(`${(f.max[0] - f.min[0]).toFixed(1)} × ${(f.max[1] - f.min[1]).toFixed(1)} m: release at the box's far corner, Esc to drop`);
@@ -230,6 +254,14 @@ export class VoxelFillGesture {
         this.last = { fill: g.kind, ok: false, refused: 'short' };
         return;
       }
+    } else if (g.kind === 'flow') {
+      op = 'createEntity';
+      args = a.guide === undefined ? null : flowGuideCreate({ sceneId: a.sceneId, from: g.base, to: g.to, guide: a.guide });
+      if (args === null) {
+        cb.refused('Drag from where the flow starts the way it runs: a click alone lays nothing.');
+        this.last = { fill: g.kind, ok: false, refused: 'short' };
+        return;
+      }
     } else if (g.kind === 'fogBody') {
       op = 'createEntity';
       args = fogBodyCreate({ sceneId: a.sceneId, world, from: g.base, to: g.to, heightM: a.heightM ?? 0, material: a.material!, density: a.density ?? 1, fadeM: a.fadeM });
@@ -255,7 +287,9 @@ export class VoxelFillGesture {
           this.setLeaks([]);
           if (r.createdId !== undefined) {
             entry['created'] = r.createdId;
-            if (g.kind === 'water' || g.kind === 'fogBody' || g.kind === 'spline') cb.made?.(g.kind, r.createdId);
+            if (g.kind === 'water' || g.kind === 'fogBody' || g.kind === 'spline' || g.kind === 'flow') cb.made?.(g.kind, r.createdId);
+            // The new guide's flow reaches the view's worker with the scene: the arrows are read again after it.
+            if (g.kind === 'flow') setTimeout(() => this.arrows.again(), FLOW_REREAD_MS);
           }
           return;
         }
@@ -290,7 +324,7 @@ export class VoxelFillGesture {
     const pts: number[] = [];
     if (a !== null && (g !== null || hover !== null)) {
       const base = g?.base ?? hitSurfaceM(hover!);
-      if (a.kind === 'spline') {
+      if (lined(a.kind)) {
         const to = g?.to ?? base;
         pts.push(base[0], base[1], base[2], to[0], to[1], to[2]);
         for (const p of [base, to]) pts.push(p[0] - 0.5, p[1], p[2], p[0] + 0.5, p[1], p[2], p[0], p[1], p[2] - 0.5, p[0], p[1], p[2] + 0.5, p[0], p[1], p[2], p[0], p[1] + 1, p[2]);
@@ -317,10 +351,11 @@ export class VoxelFillGesture {
   /** The gesture's state for the tool's published mark (tests read it). */
   mark(a: VoxelFillArm): Record<string, unknown> {
     const g = this.gesture;
-    return { kind: a.kind, gesture: g === null ? null : { seed: g.seed, level: g.levelM, ...(dragged(g.kind) ? { to: g.to } : {}) }, ring: this.lines.visible, leaks: this.leaks.map((l) => l.at), last: this.last };
+    return { kind: a.kind, gesture: g === null ? null : { seed: g.seed, level: g.levelM, ...(dragged(g.kind) ? { to: g.to } : {}) }, ring: this.lines.visible, leaks: this.leaks.map((l) => l.at), last: this.last, ...(a.kind === 'flow' ? { arrows: this.arrows.mark() } : {}) };
   }
 
   dispose(): void {
+    this.arrows.dispose();
     this.marks.dispose();
     this.lines.removeFromParent();
     this.lines.geometry.dispose();

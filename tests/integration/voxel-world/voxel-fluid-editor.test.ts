@@ -15,21 +15,25 @@
  *   its commit sent): proven without a real pointer;
  * - the Sculpt rail's water-table preview: a dig armed with it on sends the
  *   edit command's preview field and the ground it opens under the table
- *   fills; off (the default), the same dig stays dry.
+ *   fills; off (the default), the same dig stays dry;
+ * - the Flow rail: a drag lays a flow guide (one `createEntity` of a spline
+ *   with only a `flow` section, writing no voxel), and its arrows, read by
+ *   the flow function's point form over a bench-generated pond, follow the
+ *   guide the backend stored and are none on the still pond without it.
  */
 import { randomBytes } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { createTestBackend, testTempBase } from '@thirdlight/backend/testing';
 import type { Backend } from '@thirdlight/backend/services';
-import { chunkGrid, createWorldStore } from '@thirdlight/voxel';
+import { chunkGrid, createWorldStore, flowArrowsIn, flowCellsOf, liquidFlowAt, valueOf, VOXEL_ROLE, type VoxelRecord } from '@thirdlight/voxel';
 import { writeVoxelWorld } from '@thirdlight/workspace';
-import { DESCRIPTORS, FLUID_PRESETS, fluidPreset, presetIsFull, type MaterialDef } from '@thirdlight/project-model';
+import { DESCRIPTORS, flowFieldOf, FLUID_PRESETS, fluidPreset, presetIsFull, type MaterialDef } from '@thirdlight/project-model';
 import { commitValue, dragGrip, gripsOf, handleShapesOf } from '@thirdlight/editor/handles';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fluidFieldRows, fluidGraphChoices, materialWithFluid, materialWithFluidField, materialWithGraph, materialWithPreset, type FluidFieldRow, type FluidFieldValue } from '../../../packages/editor/src/session/fluid-edits';
 import { convertToGraph } from '../../../packages/editor/src/session/material-graph';
-import { waterBodyCreate } from '../../../packages/editor/src/session/voxel-fill';
+import { flowGuideCreate, waterBodyCreate } from '../../../packages/editor/src/session/voxel-fill';
 import { voxelStrokeCommand } from '../../../packages/editor/src/session/voxel-brush';
 import { starterMedium, WORLD_BRUSH_START, worldBrushArming } from '../../../packages/editor/src/session/world-mode';
 import { waterSourcePatch, worldWaterOf, worldWaterPatch, worldWaterStart } from '../../../packages/editor/src/session/world-water';
@@ -307,5 +311,47 @@ describe("a world's sea and water table, and a body's source", () => {
     expect(water.box.minY).toBeLessThanOrEqual(-7);
     expect(water.box.maxY).toBeLessThan(-6);
     expect((await cmd('undo', {})).status).toBe(200);
+  });
+});
+
+describe('the Flow rail', () => {
+  it('a drag lays a flow guide (a spline with only a flow section, no voxel written); its arrows follow it over a pond, none on the still pond', async () => {
+    const before = await revision();
+    const armed = worldBrushArming('flow', { ...WORLD_BRUSH_START, flowSpeed: 2, flowWidth: 6, flowFalloff: 3 }, { solid: [], paint: [], gas: [], liquid: [] }, 'scene-main');
+    expect(armed.fill).toMatchObject({ kind: 'flow', material: null, sceneId: 'scene-main', guide: { speed: 2, widthM: 6, falloffM: 3 } });
+    // A click is no stretch: nothing is sent.
+    expect(flowGuideCreate({ sceneId: 'scene-main', from: [0, 0, 0], to: [0.5, 0, 0], guide: armed.fill!.guide! })).toBeNull();
+    const made = await ok('createEntity', flowGuideCreate({ sceneId: 'scene-main', from: [-6, 0, 0.25], to: [6, 0, 0.25], guide: armed.fill!.guide! })!);
+    const guide = entityOnDisk(made['createdId'] as string);
+    expect(guide.components['spline']).toEqual({ points: [{ at: [0, 0, 0] }, { at: [12, 0, 0] }], width: 6, flow: { speed: 2, falloff: 3 } });
+    // One scene change, no voxel written.
+    expect(await revision()).toBe(before + 1);
+
+    // A pond the bench's generator makes: flat ground with a pit 1.5 m deep filled to the brim (still: no guide reads 0).
+    const s = createWorldStore(grid);
+    flatGround(s, -40, 40, -40, 40, 8, 0);
+    const water: VoxelRecord = { material: WATER, role: VOXEL_ROLE.liquid, shape: 15, wetness: 0 };
+    for (let x = -16; x < 16; x++) for (let z = -8; z < 8; z++) for (let y = -3; y < 0; y++) s.setVoxel(x, y, z, water);
+    const r: VoxelRecord = { material: 0, role: 0, shape: 0, wetness: 0 };
+    const cells = flowCellsOf((x, y, z) => valueOf(s.voxelAt(x, y, z, r)));
+    const box = { minX: -20, maxX: 20, minY: -8, maxY: 4, minZ: -12, maxZ: 12 };
+    expect(flowArrowsIn(cells, null, box)).toEqual([]);
+    // The guide as the backend stored it, read as Play and the Scene view read it.
+    const field = flowFieldOf([guide], [WATER_MATERIAL]);
+    const arrows = flowArrowsIn(cells, field, box);
+    expect(arrows.length / 6).toBeGreaterThan(8);
+    for (let i = 0; i < arrows.length; i += 6) {
+      const [x, y, z, fx, fy, fz] = arrows.slice(i, i + 6) as [number, number, number, number, number, number];
+      // On the surface, inside the pond, flowing +x as the drag ran, each the point form's answer there.
+      expect(y).toBe(0);
+      expect(Math.abs(x)).toBeLessThan(8);
+      expect(fx).toBeGreaterThan(0);
+      expect(Math.abs(fz)).toBeLessThan(fx);
+      expect([fx, fy, fz]).toEqual([...liquidFlowAt(cells, field, x, y - 0.01, z)!.flow]);
+    }
+    // At the guide's middle, full speed along it.
+    const mid = arrows.findIndex((_, i) => i % 6 === 0 && Math.abs(arrows[i + 2]! - 0.25) < 1e-9 && Math.abs(arrows[i]! - 0.25) < 1e-9);
+    expect(mid).toBeGreaterThanOrEqual(0);
+    expect(arrows[mid + 3]).toBeCloseTo(2, 6);
   });
 });

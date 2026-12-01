@@ -539,6 +539,7 @@ export { SPLINE_VOXEL_KINDS, SPLINE_WRITER, SPLINE_WRITER_VERSION, type SplineBo
 export { CellQueue, CellSet } from './water/cell-set';
 export { cornerFlow, FALL_GRAVITY_MS2, FALL_LIP_MS, FALL_SEARCH_CELLS, fallFlow, fallPointsIn, fallSpeed, FLOW_GUIDE_DEPTH_M, FLOW_SLOPE_MS, FLOW_SURFACE_SEARCH_CELLS, flowCellsOf, flowFieldKey, flowFieldNear, flowGuide, flowGuideBox, flowScaleOf, flowSteps, liquidColumnAt, liquidFlowAt, LIQUID_PROBE_CELLS, liquidTopOf, NO_FLOW_GUIDES, type FallPoint, type FlowCells, type FlowField, type FlowGuide, type LiquidColumnAnswer, type LiquidFlowAnswer } from './water/flow';
 export { AMBIENT_FLOWING_MS, surfaceSoundsIn, type SurfaceSoundPoint } from './water/ambient';
+export { FLOW_ARROW_STILL_MS, flowArrowsIn } from './water/flow-arrows';
 export { COURSE_BUCKET_M, COURSE_SEGMENT_FLOATS, courseIndex, courseNearest, courseSegments, type CourseIndex, type CourseNear, type CourseSegments } from './structures/course';
 export { LIQUID_CLOSED, LIQUID_FLOW_STEPS_PER_MS, LIQUID_GROUND, LIQUID_OPEN, liquidCellKind, liquidKindOfValue } from './liquid-kind';
 export { residentFlowCells, StreamFlow, type ResidentCells } from './stream-flow';

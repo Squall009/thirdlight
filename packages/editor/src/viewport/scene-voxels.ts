@@ -189,7 +189,8 @@ export class SceneVoxels {
   /** Picks waiting for the worker's answer, by id. */
   private readonly picks = new Map<number, (hit: ScenePickHit | null) => void>();
   private pickSeq = 0;
-  private readonly surfaceReads = new Map<number, (read: SceneSurfaceRead | null) => void>();
+  /** The worker's answers awaited by id: surface reads and flow reads. */
+  private readonly reads = new Map<number, (answer: SceneSurfaceRead | readonly number[] | null) => void>();
   /** Structure draws moved to their objects (a move, a turn, a drag's frame) and the ms it took in all (diagnostics). */
   private readonly moved = { count: 0, ms: 0, lastMs: 0 };
 
@@ -436,8 +437,11 @@ export class SceneVoxels {
         this.picks.get(m.id)?.(m.hit);
         this.picks.delete(m.id);
       } else if (m.t === 'surface') {
-        this.surfaceReads.get(m.id)?.(m.read);
-        this.surfaceReads.delete(m.id);
+        this.reads.get(m.id)?.(m.read);
+        this.reads.delete(m.id);
+      } else if (m.t === 'flowArrows') {
+        this.reads.get(m.id)?.(m.arrows);
+        this.reads.delete(m.id);
       } else if (m.t === 'overlay') {
         this.views.received(m);
       } else if (m.t === 'state') {
@@ -632,8 +636,21 @@ export class SceneVoxels {
   surface(world: string, cell: readonly [number, number, number]): Promise<SceneSurfaceRead | null> | null {
     if (this.worker === null) return null;
     const id = ++this.pickSeq;
-    const answer = new Promise<SceneSurfaceRead | null>((ok) => this.surfaceReads.set(id, ok));
+    const answer = new Promise<SceneSurfaceRead | null>((ok) => this.reads.set(id, ok as (a: SceneSurfaceRead | readonly number[] | null) => void));
     this.post({ t: 'surface', id, world, cell });
+    return answer;
+  }
+
+  /**
+   * The flow over a world's liquid surfaces within `radiusM` across of `at` (metres): six numbers an arrow, the
+   * surface point and its flow (m/s), as the view's worker holds the cells and the flow records now (null: the world
+   * is not open; null at once with no worker).
+   */
+  flowArrows(world: string, at: readonly [number, number, number], radiusM: number): Promise<readonly number[] | null> | null {
+    if (this.worker === null) return null;
+    const id = ++this.pickSeq;
+    const answer = new Promise<readonly number[] | null>((ok) => this.reads.set(id, ok as (a: SceneSurfaceRead | readonly number[] | null) => void));
+    this.post({ t: 'flowArrows', id, world, at, radiusM });
     return answer;
   }
 
@@ -746,8 +763,8 @@ export class SceneVoxels {
     this.splineCells?.dispose();
     for (const answer of this.picks.values()) answer(null);
     this.picks.clear();
-    for (const answer of this.surfaceReads.values()) answer(null);
-    this.surfaceReads.clear();
+    for (const answer of this.reads.values()) answer(null);
+    this.reads.clear();
     this.worker?.terminate();
     this.worker = null;
     this.draws.dispose();
