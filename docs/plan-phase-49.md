@@ -791,7 +791,15 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
   fail (the default breeze moves the surface); `at` without waves, the wind test fails.
   `packages/project-model/src/climb-walls.test.ts` (swim fields refused out of range, their defaults, canonical order,
   absent kept out) and `descriptors.test.ts` (the full controller sample carries them).
-- **Tests changed**: `descriptors.test.ts` (its controller sample). None archived.
+- **Tests changed**: `descriptors.test.ts` (its controller sample), `script-fields.test.ts` (the access digest re-pinned
+  for schema 8: new optional fields), `tests/visual-script/catalogue.test.ts` (`water.at`, `water.events`,
+  `water.raycast` skipped: objects and a list, no graph output yet). None archived.
+- **Check**: `tools/gate.sh check` 316 s RED at 41620b57 (`gate-check-20261201-012231`: 955 of 961 unit files, boot 5
+  of 5): the typings named the event type by an inline import the generated module cannot resolve; the reference
+  was generated before the graph API; two manual links to reference pages the regeneration renamed; the catalogue
+  lacked `ctx.water`'s skips; the access digest not re-pinned; and a host with no scene winds reset the waves' scene
+  wind each step (`wave-wind.test.ts`: now only a host that hands them sets it). After the fixes `check --failed`
+  GREEN, 39 s (`gate-check-20261201-013101`: the six files pass).
 - **Pictures** (`~/.cache/thirdlight-phase49/work/49a.6/pictures/`, E16, 1 of 1 settled in 23 s; staging's far cache
   brought current first, 774 → 776 after a read of its far route, about 23 min; staging stopped after). Opened beside
   49a.4's take. Sees / Wrong / Sure:
