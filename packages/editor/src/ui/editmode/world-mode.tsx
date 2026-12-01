@@ -47,6 +47,7 @@
  * Browser-only (React).
  */
 import { useEffect, useMemo, useState, type JSX } from 'react';
+import { FLUID_PRESETS, type FluidPreset } from '@thirdlight/project-model/fluid-presets';
 import { DRESSING_LIMITS } from '@thirdlight/project-model/dressing';
 import { SHAPE_FULL, VOXEL_SIZE_M, WETNESS_MAX, type BrushShape } from '@thirdlight/voxel';
 
@@ -187,25 +188,38 @@ function MaterialPalette({ view, palette, picked, onPick, title, aria = 'voxel m
 
 /**
  * What a fill shows when the project has no gas or liquid material: why,
- * and a button that makes a plain one (the engine ships no voxel material;
- * a voxel id is the project's own, so none can come with a kit).
+ * and a button that makes a plain mist, or for a liquid opens the fluid
+ * presets (ocean, lake, river, swamp, lava, acid), one of which makes the
+ * material (the engine ships no voxel material; a voxel id is the project's
+ * own, so none can come with a kit).
  */
 function MakeMedium({ view, use }: { view: SceneModeView; use: 'gas' | 'liquid' }): JSX.Element {
   const host = view.host.palette;
   const [problem, setProblem] = useState<string | null>(null);
-  const make = async (): Promise<void> => {
+  const [presets, setPresets] = useState(false);
+  const make = async (preset?: FluidPreset): Promise<void> => {
     const id = freeVoxelId(host.materials, await host.heldVoxelIds?.());
     if (id === null) return setProblem('Every voxel material id of the project is taken.');
-    const name = use === 'gas' ? 'Mist' : 'Water';
-    const ok = await host.run(`${name} material`, 'setMaterial', { material: starterMedium(use, await host.newMaterialId(name), id) });
+    const name = use === 'gas' ? 'Mist' : (preset?.label ?? 'Water');
+    const ok = await host.run(`${name} material`, 'setMaterial', { material: starterMedium(use, await host.newMaterialId(name), id, preset) });
     setProblem(ok ? null : 'The material was refused (the reason is in the notice).');
   };
   return (
     <div className="tl-world-mode__make">
       <p className="tl-hint">{use === 'gas' ? NO_GAS : NO_LIQUID}</p>
-      <button type="button" className="tl-btn" aria-label={use === 'gas' ? 'make a mist material' : 'make a water material'} onClick={() => void make()}>
+      <button type="button" className="tl-btn" aria-label={use === 'gas' ? 'make a mist material' : 'make a water material'} aria-expanded={use === 'liquid' ? presets : undefined} onClick={() => void (use === 'gas' ? make() : setPresets(!presets))}>
         {use === 'gas' ? 'Make a mist material' : 'Make a water material'}
       </button>
+      {use === 'liquid' && presets && (
+        <div className="tl-world-mode__presets" role="group" aria-label="fluid presets">
+          {FLUID_PRESETS.map((p) => (
+            <button key={p.name} type="button" className="tl-btn tl-btn--small" aria-label={`make a ${p.name} material`} title={p.what} onClick={() => void make(p)}>
+              {p.label}
+            </button>
+          ))}
+          <p className="tl-hint">Each fills every field of the material's Fluid card (Project → the material → Voxel use → Fluid), where any of them can be changed.</p>
+        </div>
+      )}
       {problem !== null && <p className="tl-prop__error" role="alert">{problem}</p>}
     </div>
   );

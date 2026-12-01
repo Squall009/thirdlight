@@ -9,7 +9,7 @@
  * - **The river**: a river spline over the flat ground south of the lake, curving, its liquid written down its bed.
  * - **The fall**: a river spline laid down the steep face of the slope east of the town (about 0.8 m a metre), so its
  *   liquid steps down the slope.
- * - **The lava**: a liquid material in a glowing orange (its emissive colour; nothing draws the glow yet), filled by
+ * - **The lava**: a liquid material made from the lava preset (glowing orange), filled by
  *   one flood stroke into a trench dug beside the reference house's north wall.
  * - **The sea**: the world's sea (`voxelWorld.sea`) set on its object at `BENCH_SEA`'s level in the bench's water,
  *   where a valley meets the world's west edge with its floor under the level; the sea cameras frame that place. The
@@ -17,6 +17,7 @@
  *
  * Engine-owned test data for pictures, not a product feature.
  */
+import { fluidPreset, liquidPresetMaterial } from '@thirdlight/project-model';
 import { VOXEL_ROLE, VOXEL_SIZE_M } from '@thirdlight/voxel';
 import { MAT } from './world-kit';
 
@@ -24,18 +25,10 @@ import { MAT } from './world-kit';
 export const BENCH_WATER_ID = MAT.water;
 
 /**
- * The bench's lava: a liquid with a voxel id the world does not use, orange with an emissive glow colour, and a fluid
- * block that makes it lava rather than orange water: thick (nothing seen through it past a few centimetres), rough,
- * no bend, barely a ripple, slow.
+ * The bench's lava: the engine's lava preset (its block, its colour and its glow: thick, rough, no bend, barely a
+ * ripple, slow, orange under the default tone curve) on a liquid with a voxel id the world does not use.
  */
-export const BENCH_LAVA_MATERIAL = Object.freeze({
-  materialId: 'bench-lava-liquid',
-  name: 'Bench lava (liquid)',
-  shader: 'standard',
-  params: { color: '#ff6a1a', emissive: '#ff5a14', emissiveIntensity: 4 },
-  textures: {},
-  voxel: { id: 4012, use: 'liquid', fluid: { look: { deepColor: '#ff6a1a', shallowColor: '#ffb040', absorption: 40, scattering: 20, roughness: 0.7, refraction: 0, normalScale: 0.3 }, waves: { amplitude: 0.01 }, flow: { flowRate: 0.05 }, foam: { shoreWidth: 0 } } },
-});
+export const BENCH_LAVA_MATERIAL = Object.freeze(liquidPresetMaterial(fluidPreset('lava')!, 'bench-lava-liquid', 4012, 'Bench lava (liquid)') as { materialId: string; name: string; voxel: { id: number; use: 'liquid' } });
 
 /** The lake (metres): the dig's ball centres and radius, the body's seed (its object's place) and level. */
 export const WATER_LAKE = Object.freeze({

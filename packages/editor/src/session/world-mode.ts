@@ -16,6 +16,7 @@ import { SHAPE_FULL, VOXEL_ROLE, VOXEL_SIZE_M, WETNESS_MAX, type BrushShape } fr
 
 import { brushStore, type BrushStore, type BrushUse } from './brush';
 import type { DressingDef } from '@thirdlight/project-model';
+import { liquidPresetMaterial, type FluidPreset } from '@thirdlight/project-model/fluid-presets';
 import type { PaletteLayer } from './layer-palette';
 import { addRoleOf, fogDensity, VOXEL_BRUSH, VOXEL_BRUSH_BOUNDS, type VoxelBrushKind, type VoxelBrushVoxel, type VoxelPaletteEntry } from './voxel-brush';
 import { splineStartVoxels, type SplineStartKind, type SplineStartVoxels, type VoxelFillKind } from './voxel-fill';
@@ -233,8 +234,12 @@ export function densityPercent(level: number): number {
   return Math.round((fogDensity(level) / SHAPE_FULL) * 100);
 }
 
-/** A voxel material made for a fill that has none to offer: a plain mist, or plain water (the engine ships no voxel material). */
-export function starterMedium(use: 'gas' | 'liquid', materialId: string, voxelId: number): Record<string, unknown> {
+/**
+ * A voxel material made for a fill that has none to offer: a plain mist, or a liquid from a fluid preset (its whole
+ * block and colours; no preset: plain water, the engine's defaults). The engine ships no voxel material.
+ */
+export function starterMedium(use: 'gas' | 'liquid', materialId: string, voxelId: number, preset?: FluidPreset): Record<string, unknown> {
+  if (use === 'liquid' && preset !== undefined) return liquidPresetMaterial(preset, materialId, voxelId);
   const colour = use === 'gas' ? '#dfe6ea' : '#2a5fc0';
   return { materialId, name: use === 'gas' ? 'Mist' : 'Water', shader: 'standard', params: { color: colour }, textures: {}, voxel: { id: voxelId, use, ...(use === 'gas' ? { gas: { color: colour } } : {}) } };
 }
