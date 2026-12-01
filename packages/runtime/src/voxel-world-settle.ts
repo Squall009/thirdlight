@@ -10,9 +10,10 @@
  * write a chunk so each chunk derives only round its own cells, all of a
  * tick one change. A ground edit wakes the liquid in and beside its boxes; a
  * restore wakes every cell its save changed; a chunk arriving wakes the
- * cells parked on it.
+ * cells parked on it. The world's edge (its region files' box) holds the
+ * liquid as a wall: nothing flows out of the world.
  */
-import { editBoxes, FILL_OUTSIDE, FluidSettle, NO_SETTLE_SOURCES, SETTLE_TICK_HZ, valueOf, type CellWrites, type SettleSources, type VoxelEditCommand, type VoxelRecord, type VoxelStreamer } from '@thirdlight/voxel';
+import { editBoxes, FILL_OUTSIDE, FluidSettle, NO_SETTLE_SOURCES, SETTLE_TICK_HZ, valueOf, type CellWrites, type SettleSources, type VoxelEditCommand, type VoxelRecord, type VoxelStreamer, type WorldColumns } from '@thirdlight/voxel';
 
 /** Ticks one step may run at most (a step longer than several ticks of game time catches up over the next steps). */
 const TICKS_PER_STEP_MAX = 4;
@@ -30,6 +31,8 @@ export class WorldSettle {
     /** Whether a structure's cell closes a world cell (null: no structure grid). */
     stops: ((x: number, y: number, z: number) => boolean) | null,
     sources: SettleSources = NO_SETTLE_SOURCES,
+    /** The world's cell columns: past their sides is outside the world (null: no edge known). */
+    columns: WorldColumns | null = null,
   ) {
     const s = streamer;
     const sh = s.grid.shift;
@@ -39,6 +42,7 @@ export class WorldSettle {
         value: (x, y, z) => (resident(x, y, z) ? valueOf(s.voxelAt(x, y, z, SCRATCH)) : FILL_OUTSIDE),
         base: (x, y, z) => (resident(x, y, z) ? valueOf(s.store.voxelAt(x, y, z, SCRATCH)) : FILL_OUTSIDE),
         ...(stops !== null ? { stops } : {}),
+        ...(columns !== null ? { outside: (x: number, _y: number, z: number) => x < columns.minX || x > columns.maxX || z < columns.minZ || z > columns.maxZ } : {}),
       },
       sh,
       rateOf,

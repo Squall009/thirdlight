@@ -31,8 +31,8 @@
  *   it), so a surface a drain left as a staircase comes level.
  *
  * A liquid enters air, a gas (it takes the cell) and liquid of its own
- * material; ground, built cells, another liquid and a structure's cell stop
- * it. Fill moves, it is never made or lost: only sources add, and nothing
+ * material; ground, built cells, another liquid, a structure's cell and the
+ * world's edge stop it. Fill moves, it is never made or lost: only sources add, and nothing
  * takes fill away but an edit. A cell that cannot move sleeps (leaves the
  * set) until a change beside it wakes it again; a cell whose move needs a
  * cell of a chunk that is not resident sleeps parked on that chunk and wakes
@@ -117,6 +117,11 @@ export interface SettleWorld {
   base(x: number, y: number, z: number): number;
   /** Whether something beside the cell's own voxel closes it (a structure's cell over it). */
   stops?(x: number, y: number, z: number): boolean;
+  /**
+   * Whether the cell lies outside the world (past its edge): a wall to the liquid, never waited for (absent: the world
+   * has no edge). Without it, liquid at the edge pours into the air past it, and a source there refills without end.
+   */
+  outside?(x: number, y: number, z: number): boolean;
 }
 
 /** Counts since the settle began (never times). */
@@ -318,7 +323,7 @@ export class FluidSettle {
 
   /** Whether liquid of `material` may enter a cell holding `v`. */
   private accepts(v: number, material: number, x: number, y: number, z: number): boolean {
-    if (v === FILL_OUTSIDE) return false;
+    if (v === FILL_OUTSIDE || this.world.outside?.(x, y, z) === true) return false;
     if (!(isAir(v) || isGasRole(valueRole(v)) || (isLiquid(v) && (v & MATERIAL_ID_MAX) === material))) return false;
     return this.world.stops?.(x, y, z) !== true;
   }
@@ -371,6 +376,7 @@ export class FluidSettle {
 
   /** What a cell would do now (nothing written). */
   private look(x: number, y: number, z: number): Look {
+    if (this.world.outside?.(x, y, z) === true) return Look.Sleep;
     const v = this.get(x, y, z);
     if (v === FILL_OUTSIDE) return this.park(x, y, z);
     if (this.refills(v, this.target(x, y, z), x, y, z)) return Look.Move;
@@ -384,6 +390,7 @@ export class FluidSettle {
     let step = false;
     let higher = 0;
     for (const [dx, dz] of SIDES) {
+      if (this.world.outside?.(x + dx, y, z + dz) === true) continue;
       const nv = this.get(x + dx, y, z + dz);
       if (nv === FILL_OUTSIDE) return this.park(x + dx, y, z + dz);
       if (!this.accepts(nv, m, x + dx, y, z + dz)) continue;
@@ -531,7 +538,7 @@ export class FluidSettle {
         if (seen.has(k)) continue;
         seen.add(k);
         const nv = this.get(nx, y, nz);
-        if (!isLiquid(nv) || (nv & MATERIAL_ID_MAX) !== m || this.world.stops?.(nx, y, nz) === true) continue;
+        if (!isLiquid(nv) || (nv & MATERIAL_ID_MAX) !== m || this.world.stops?.(nx, y, nz) === true || this.world.outside?.(nx, y, nz) === true) continue;
         const nf = valueShape(nv);
         if (nf >= f + 2) return [nx, y, nz];
         if (nf >= f) queue.push(nx, nz);

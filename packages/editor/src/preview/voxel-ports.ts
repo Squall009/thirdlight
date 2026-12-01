@@ -127,6 +127,7 @@ export function playVoxelPorts(root: string, workerUrl: string, streams: VoxelSt
         worldId: w.worldId,
         source: w.source,
         pool: w.pool,
+        columns: w.columns,
         far: w.far,
         openGrid: (id) => w.openGrid(id),
         placements: w.placements,

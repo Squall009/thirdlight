@@ -11,7 +11,7 @@
  * and a fill can cut one off, so the flood is always whole. A process that
  * starts without it reads the row once.
  */
-import { chunksPerRegionSide, floodSeaMask, markSeaOpen, markSeaOpenAir, parseRegionFileName, seaMaskAt, seaSurfaceRow, SEA_COLUMN_CELLS, valueMaterial, type DenseChunk, type SeaMask, type SeaSpec } from '@thirdlight/voxel';
+import { floodSeaMask, markSeaOpen, markSeaOpenAir, regionFilesColumns, seaMaskAt, seaSurfaceRow, SEA_COLUMN_CELLS, valueMaterial, type DenseChunk, type SeaMask, type SeaSpec } from '@thirdlight/voxel';
 import { writeSeaMask, type FarWorldSource } from './voxel-far-cache';
 
 /** A box of 2 m columns. */
@@ -25,23 +25,10 @@ export interface SeaBox {
 /** The box of 2 m columns a world's region files cover (its edge is the sea's edge), or null: no region file. */
 export function seaBoxOf(source: FarWorldSource): SeaBox | null {
   const m = source.manifest;
-  const side = chunksPerRegionSide(source.grid, m.footprint);
-  let lo: [number, number] | null = null;
-  let hi: [number, number] = [0, 0];
-  for (const name of m.regions) {
-    const at = parseRegionFileName(m.layout, name);
-    if (at === null) continue;
-    if (lo === null) {
-      lo = [at.rx, at.rz];
-      hi = [at.rx, at.rz];
-    } else {
-      lo = [Math.min(lo[0], at.rx), Math.min(lo[1], at.rz)];
-      hi = [Math.max(hi[0], at.rx), Math.max(hi[1], at.rz)];
-    }
-  }
-  if (lo === null) return null;
-  const per = (side * source.grid.edge) / SEA_COLUMN_CELLS;
-  return { x0: lo[0] * per, z0: lo[1] * per, width: (hi[0] - lo[0] + 1) * per, depth: (hi[1] - lo[1] + 1) * per };
+  const w = regionFilesColumns(source.grid, m.layout, m.footprint, m.regions);
+  if (w === null) return null;
+  const c = SEA_COLUMN_CELLS;
+  return { x0: w.minX / c, z0: w.minZ / c, width: (w.maxX + 1 - w.minX) / c, depth: (w.maxZ + 1 - w.minZ) / c };
 }
 
 interface Openness {

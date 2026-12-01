@@ -6,12 +6,15 @@
  * tick's cell bound holds; a world at rest stays as it is; a cave opened to the sea fills to its level; a cell dug
  * under the water table fills while a dry basin the world ships stays dry. Counts, never times.
  */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { VoxelWorldHost, type VoxelHostEvents } from '@thirdlight/runtime';
 import {
   chunkGrid,
+  courseIndex,
+  courseSegments,
   createWorldStore,
+  regionFilesColumns,
   isLiquidRole,
   SETTLE_CELLS_PER_TICK,
   SETTLE_TICK_HZ,
@@ -79,7 +82,7 @@ async function open(dir: string, box: readonly [number, number, number, number, 
   const events: VoxelHostEvents = { changed: () => undefined, answered: () => undefined, nextWait: () => 0, saved: (a) => a.bytes !== null && saves.push(a.bytes), nextSave: () => 0, mismatch: () => undefined, pathAnswered: () => undefined, reachAnswered: () => undefined, nextQuery: () => 0, warn: (msg) => console.warn(msg) };
   const pool = new WorkerPool({ size: 2, create: () => nodePoolWorker(workerFile), timeoutMs: 60_000, maxQueued: 1024 });
   let edit = 0;
-  const host = new VoxelWorldHost({ world: 'w', ring: { loadRadius: 48, loadHeight: 24 }, collision: { radius: 8, height: 8 }, ...extra } as never, null, { open: async () => ({ grid, worldId: TEST_WORLD_ID, source: disk.source(grid, 'stacked', 512), pool, present: (st) => (streamer = st) }) }, undefined, events, () => ++edit);
+  const host = new VoxelWorldHost({ world: 'w', ring: { loadRadius: 48, loadHeight: 24 }, collision: { radius: 8, height: 8 }, ...extra } as never, null, { open: async () => ({ grid, worldId: TEST_WORLD_ID, source: disk.source(grid, 'stacked', 512), columns: regionFilesColumns(grid, 'stacked', 512, readdirSync(dir)), pool, present: (st) => (streamer = st) }) }, undefined, events, () => ++edit);
   const mid: [number, number, number] = [((box[0] + box[3]) / 2) * m, ((box[1] + box[4]) / 2) * m, ((box[2] + box[5]) / 2) * m];
   const sh = grid.shift;
   const all = (s: VoxelStreamer): boolean => {
@@ -434,6 +437,68 @@ describe('the sea and the water table', () => {
       // Rows 12–15 full, row 16 (8 m – 8.5 m) to the table's half cell, nothing over it.
       for (let x = 40; x <= 42; x++) for (let z = 40; z <= 42; z++) expect(surface(read, x, z, 12, 19)).toBe(16 * SHAPE_FULL + Math.round(0.5 * SHAPE_FULL));
       for (let x = 20; x <= 24; x++) for (let z = 20; z <= 24; z++) expect(surface(read, x, z, 14, 19), 'the basin stays dry').toBeNull();
+    } finally {
+      await o.close();
+    }
+  });
+  /**
+   * The world's edge holds liquid as a wall: a world 64 cells square from the world's corner (its region box starts at
+   * x 0, z 0; the chunks past it stream in as air), a sea bed at 4 m with the sea to 6 m along x 0–63, z 0–15 against
+   * both edges, ground to 6 m elsewhere; a pit dug in the bed at the edge.
+   */
+  function edgeWorld(): PaletteStore {
+    const s = createWorldStore(grid);
+    for (let x = 0; x < 64; x++) for (let z = 0; z < 64; z++) {
+      const sea = z < 16;
+      for (let y = 0; y < 12; y++) {
+        if (y < 8 || !sea) putVoxel(s, x, y, z, MAT.rock, C.terrain);
+        else putVoxel(s, x, y, z, MAT.water, C.liquid);
+      }
+    }
+    return s;
+  }
+
+  /** Settles to sleep within `max` ticks, then 200 ticks more write nothing; nothing lies past the world's edge. */
+  function holdsAtEdge(o: Opened, max: number): void {
+    const ran = settle(o, max);
+    const st = o.host.settleState!;
+    process.stderr.write(`${JSON.stringify({ ran, ...st, overlay: o.s.overlay.changedCells })}\n`);
+    expect(st.active, 'the settle sleeps').toBe(0);
+    const cells = o.s.overlay.changedCells;
+    for (let i = 0; i < 200; i++) o.host.settleStep(++o.step, SETTLE_TICK_HZ);
+    expect(o.s.overlay.changedCells, 'the overlay stops growing').toBe(cells);
+    const read = (x: number, y: number, z: number): number => valueOf(o.s.voxelAt(x, y, z, R));
+    expect(volume(read, [-8, -4, -8, -1, 14, 63]) + volume(read, [0, -4, -8, 63, 14, -1]), 'no water past the edge').toBe(0);
+  }
+
+  it('holds a sea woken at the world\'s edge: the dug pit fills, nothing pours off, the settle sleeps', { timeout: 120_000 }, async () => {
+    const box = [-4, 0, -4, 24, 14, 24] as const;
+    const o = await open(onDisk(edgeWorld()), box, { sea: { level: LEVEL, material: MAT.water } });
+    try {
+      const read = (x: number, y: number, z: number): number => valueOf(o.s.voxelAt(x, y, z, R));
+      expect(o.host.api.dig({ min: [0, 6 * m, 4 * m], max: [2 * m - 1e-3, 8 * m - 1e-3, 6 * m - 1e-3] }).ok).toBe(true);
+      holdsAtEdge(o, 400);
+      for (let x = 0; x <= 1; x++) for (let z = 4; z <= 5; z++) for (let y = 6; y <= 7; y++) expect(valueShape(read(x, y, z)), `pit ${x},${y},${z}`).toBe(SHAPE_FULL);
+    } finally {
+      await o.close();
+    }
+  });
+
+  it('holds a river\'s open end at the world\'s edge: its channel refills and sleeps', { timeout: 120_000 }, async () => {
+    // A channel 2 cells wide (z 40–41) along x 0–30 in ground to 6 m, its water rows 10–11, open to the edge at x 0.
+    const s = createWorldStore(grid);
+    for (let x = 0; x < 64; x++) for (let z = 0; z < 64; z++) for (let y = 0; y < 12; y++) {
+      const channel = x <= 30 && z >= 40 && z <= 41 && y >= 10;
+      putVoxel(s, x, y, z, channel ? MAT.water : MAT.rock, channel ? C.liquid : C.terrain);
+    }
+    const box = [-4, 0, 30, 36, 14, 48] as const;
+    const o = await open(onDisk(s), box);
+    try {
+      const course = courseIndex(courseSegments([15.5, 6, 20.5, 1, 0, 6, 20.5, 1], false), 2);
+      o.host.setWater([], [{ course, material: MAT.water }], () => 1);
+      // A cell of the channel's bed dug at its end: the river refills it, and its water at the edge is woken.
+      expect(o.host.api.dig({ min: [0, 9 * m, 40 * m], max: [1 * m - 1e-3, 10 * m - 1e-3, 41 * m - 1e-3] }).ok).toBe(true);
+      holdsAtEdge(o, 400);
     } finally {
       await o.close();
     }

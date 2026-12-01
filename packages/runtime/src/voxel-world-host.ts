@@ -117,6 +117,7 @@ import {
   type LiquidColumnAnswer,
   type LiquidFlowAnswer,
   type SettleSources,
+  type WorldColumns,
   type SettleStats,
 } from '@thirdlight/voxel';
 import { frameSliceMs, residentBytes, threadProfiler } from '@thirdlight/shared';
@@ -191,6 +192,11 @@ export interface VoxelWorldConnection {
   /** The world's id (its manifest's): a save belongs to this world and no other. */
   readonly worldId: Uint8Array;
   readonly source: ChunkSource;
+  /**
+   * The world's cell columns (the box its listed region files cover, `regionFilesColumns`): the settle's liquid stops
+   * at their sides as at a wall, so nothing flows out of the world (absent: no edge is known, nothing stops it).
+   */
+  readonly columns?: WorldColumns | null;
   /** The world's own pool: closed with the world. */
   readonly pool: WorkerPool;
   /** The world's memory budget in bytes (default the low tier's, `VOXEL_STREAM_BUDGET_BYTES.low`). */
@@ -522,7 +528,7 @@ export class VoxelWorldHost {
     const streamer = worldStreamer(conn, s);
     this.streamer = streamer;
     if (this.flowField !== null) streamer.flow.set(this.flowField);
-    this.settler = new WorldSettle(streamer, (m) => this.water.rateOf(m), (x, y, z) => this.grids.length > 0 && structureAt(this.grids, (x + 0.5) * VOXEL_SIZE_M, (y + 0.5) * VOXEL_SIZE_M, (z + 0.5) * VOXEL_SIZE_M, SETTLE_PROBE) !== null, this.settleSources());
+    this.settler = new WorldSettle(streamer, (m) => this.water.rateOf(m), (x, y, z) => this.grids.length > 0 && structureAt(this.grids, (x + 0.5) * VOXEL_SIZE_M, (y + 0.5) * VOXEL_SIZE_M, (z + 0.5) * VOXEL_SIZE_M, SETTLE_PROBE) !== null, this.settleSources(), conn.columns ?? null);
     // The memory report reads the streamer's own count against its budget.
     this.unregister.push(residentBytes.register('voxelStream', () => streamer.held.total));
     const port = this.physics;

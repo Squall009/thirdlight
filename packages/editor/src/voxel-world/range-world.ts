@@ -19,7 +19,7 @@
  */
 import { decompress } from 'fzstd';
 import { hexToBytes } from '@thirdlight/shared';
-import { chunkGrid, ComposedChunkSource, decodeSeaMask, defaultVoxelWorkers, SEA_MASK_FILE, SeaChunkSource, type SeaMask, type SeaSpec, FAR_BAKED_LEVELS, FAR_FOLLOW_SETTLE_MS, eventTargetWorker, gridChunkExtent, OPEN_REGION_FILES, regionFarSource, RegionChunkSource, STREAM_POOL_SETTINGS, WORLD_GRID_ID, WorkerPool, type CellBox, type ChunkBox, type ChunkCoord, type ChunkEdge, type ChunkGrid, type ChunkSource, type FarNodeSource, type GridPlacement, type VoxelStreamer } from '@thirdlight/voxel';
+import { chunkGrid, regionFilesColumns, type WorldColumns, ComposedChunkSource, decodeSeaMask, defaultVoxelWorkers, SEA_MASK_FILE, SeaChunkSource, type SeaMask, type SeaSpec, FAR_BAKED_LEVELS, FAR_FOLLOW_SETTLE_MS, eventTargetWorker, gridChunkExtent, OPEN_REGION_FILES, regionFarSource, RegionChunkSource, STREAM_POOL_SETTINGS, WORLD_GRID_ID, WorkerPool, type CellBox, type ChunkBox, type ChunkCoord, type ChunkEdge, type ChunkGrid, type ChunkSource, type FarNodeSource, type GridPlacement, type VoxelStreamer } from '@thirdlight/voxel';
 import { rangeByteSource, type RangeReadStats } from './range-reads';
 
 export interface VoxelWorldManifest {
@@ -237,6 +237,8 @@ export class RangeWorld {
   readonly propFiles = new Map<number, Map<string, string | null>>();
   /** Where the world's structure objects placed its grids when it was opened (what Play streams them at). */
   readonly placements: readonly GridPlacement[];
+  /** The world's cell columns as its listed region files cover them when it was opened (its edge; null: none listed). */
+  readonly columns: WorldColumns | null;
   revision: number;
   /** The world chunks changed since the far cache was last asked for, read again in the far field once it is current. */
   private readonly farChanged = new Map<string, ChunkCoord>();
@@ -267,6 +269,7 @@ export class RangeWorld {
     this.placements = grids.flatMap((g) => (g.place !== undefined ? [g.place] : []));
     this.revision = manifest.revision;
     this.grid = chunkGrid(manifest.edge as ChunkEdge);
+    this.columns = regionFilesColumns(this.grid, manifest.layout, manifest.footprint, this.files.keys());
     this.worldId = hexToBytes(manifest.worldId);
     const headers = o.headers ?? {};
     const lattice = latticeChunkSource({ base: o.url, worldId: this.worldId, gridId: WORLD_GRID_ID, grid: this.grid, manifest, listed: this.files, props: this.propFiles.get(WORLD_GRID_ID)!, headers, ...(o.stats !== undefined ? { stats: o.stats } : {}) }).source;

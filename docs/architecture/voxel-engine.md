@@ -361,7 +361,8 @@ page in the same commit.
   then sideways toward neighbours two steps lower, a liquid's flow rate (W1 `flow.flowRate`, else its profile's:
   water 1, lava 0.05) setting how often; a surface a step off its neighbours searches its row (at most
   `SETTLE_LEVEL_SEARCH_CELLS`) for a low or high place a step goes to, so it comes level within a step. Fill steps
-  are integers and kept exactly (only sources add). Its writes are one change a tick, a write a chunk through the
+  are integers and kept exactly (only sources add); the world's edge (the box its listed region files cover,
+  `regionFilesColumns`, given by the ports as the connection's `columns`) holds liquid as a wall. Its writes are one change a tick, a write a chunk through the
   runtime overlay (`VoxelStreamer.editCells`: liquid-only cells feed the liquid part, the banks it wets the shader
   data), so they read at once and save as cells (W6: nothing else is saved; a restore wakes its cells). In the
   editor a stroke made with the water table's preview fills what it opened under the table in its own step

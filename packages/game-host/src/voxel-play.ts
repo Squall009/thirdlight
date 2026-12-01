@@ -139,6 +139,7 @@ export function presentVoxelWorlds(ports: FollowedVoxelPorts, send: (b: ChunkDra
           worldId: conn.worldId,
           source: conn.source,
           pool: conn.pool,
+          ...(conn.columns !== undefined ? { columns: conn.columns } : {}),
           ...(conn.budgetBytes !== undefined ? { budgetBytes: conn.budgetBytes } : {}),
           ...(conn.far !== undefined ? { far: conn.far } : {}),
           get fineBricks() {

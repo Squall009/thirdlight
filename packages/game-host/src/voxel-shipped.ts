@@ -14,7 +14,7 @@
  * voxel workers (the sea job), where the frames are decoded anyway.
  */
 import type { VoxelWorldConnection, VoxelWorldOpenOptions, VoxelWorldPorts } from '@thirdlight/runtime';
-import { chunkGrid, decodeSeaMask, defaultVoxelWorkers, eventTargetWorker, gridChunkExtent, SEA_COMPOSE_JOB, SeaChunkSource, shippedChunkSource, shippedFarSource, shippedSeaMask, shippedVoxelWorldsProblem, STREAM_POOL_SETTINGS, WorkerPool, type ChunkSource, type PoolWorker, type RegionChunkRead, type SeaColumnInput, type ShippedVoxelWorld } from '@thirdlight/voxel';
+import { chunkGrid, regionFilesColumns, decodeSeaMask, defaultVoxelWorkers, eventTargetWorker, gridChunkExtent, SEA_COMPOSE_JOB, SeaChunkSource, shippedChunkSource, shippedFarSource, shippedSeaMask, shippedVoxelWorldsProblem, STREAM_POOL_SETTINGS, WorkerPool, type ChunkSource, type PoolWorker, type RegionChunkRead, type SeaColumnInput, type ShippedVoxelWorld } from '@thirdlight/voxel';
 import { hexToBytes } from '@thirdlight/shared';
 import { bufferResolver, type SceneCatalogIo } from './scene-catalog';
 
@@ -63,7 +63,8 @@ export function shippedVoxelPorts(o: ShippedVoxelPortsOptions): VoxelWorldPorts 
         const gridSource = shippedChunkSource(w, async (f) => new Uint8Array(await read(f.digest)), gridId);
         return { source: gridSource, extent: await gridChunkExtent(gridSource, w.layout, g.files.map((f) => f.name)) };
       };
-      return { grid: chunkGrid(w.edge), worldId: hexToBytes(w.worldId), source, pool, ...(far !== null ? { far } : {}), ...(placements.length > 0 ? { placements, openGrid } : {}) };
+      const grid = chunkGrid(w.edge);
+      return { grid, worldId: hexToBytes(w.worldId), source, pool, columns: regionFilesColumns(grid, w.layout, w.footprint, w.files.map((f) => f.name)), ...(far !== null ? { far } : {}), ...(placements.length > 0 ? { placements, openGrid } : {}) };
     },
   };
 }

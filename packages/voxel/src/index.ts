@@ -144,6 +144,8 @@ export {
   readRegionHeader,
   regionChunkCodecBytes,
   regionFileName,
+  regionFilesColumns,
+  type WorldColumns,
   RegionChunkError,
   RegionFileError,
   RegionIndex,
