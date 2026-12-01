@@ -25,10 +25,10 @@
  * the page's `settle`, Play's streaming counts and light volume), never a fixed sleep; a screen that does not settle
  * within its timeout is saved but reported "did not settle: <what>".
  */
-import { cpSync, rmSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
-import { FLUID_EFFECTS } from '@thirdlight/project-model';
+import { FLUID_EFFECT_SPRITE, FLUID_EFFECTS } from '@thirdlight/project-model';
 import { chunkGrid, createWorldStore, VOXEL_ROLE, VOXEL_SIZE_M } from '@thirdlight/voxel';
 import { VOXEL_WORLDS_FOLDER, writeVoxelWorld } from '@thirdlight/workspace';
 import { voxelStrokeCommand, type VoxelStroke } from '../../packages/editor/src/session/voxel-brush';
@@ -1211,6 +1211,8 @@ interface Staging {
   readonly token: string;
   readonly project: string;
   readonly world: string;
+  /** Staging's data root (its projects' folders under `projects/`). */
+  readonly root: string;
 }
 
 /** The voxel world page and Play with the Profiler on staging's town (read only). */
@@ -1255,12 +1257,24 @@ async function stopPlay(page: Page): Promise<void> {
 /** The wading screen's walker: a box of a person's size with the 3D character controller. */
 const WADER = Object.freeze({ size: [0.6, 1.8, 0.6] as const, color: '#c03a20' });
 
+/** `folder` under `projectDir`, made (a folder a cut run left is used as it is). */
+function mkdirFolder(projectDir: string, folder: string): string {
+  const dir = join(projectDir, ...folder.split('/'));
+  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+/** The Basic Kit's particle sprite the fluid effects draw, and the folder the wading screen imports it from on staging. */
+const KIT_SPRITE = join(dirname(new URL(import.meta.url).pathname), '..', '..', 'packs', 'basic-kit', 'assets', 'textures', `${FLUID_EFFECT_SPRITE}.ktx2`);
+const WADING_SPRITE_FOLDER = 'assets/bench-wading';
+
 /** How long the wading screen's walker walks (the move key held) before and while its picture is taken (ms). */
 const WADE_WALK_MS = 1500;
 
 /**
  * E16 on staging's town: the bench lake (bench-water.ts) laid by commands, the fluids' engine effects set (the Basic
- * Kit's splash, wake and mist, where the project lacks them), a walker (a box with the 3D character controller)
+ * Kit's splash, wake and mist, where the project lacks them) with the kit's sprite they draw (imported from a folder
+ * of its own when the project lacks it, its folder removed after), a walker (a box with the 3D character controller)
  * standing in its west shallows and a follow camera on it above any other, Play started and settled, then the walker
  * walked forward into the lake (the move key held {@link WADE_WALK_MS}) and the picture taken while it walks, so its
  * ripples and wake are in it; then Play stopped and everything laid taken out by the project's undo, newest first, the
@@ -1270,6 +1284,7 @@ async function wadingScreen(page: Page, s: Staging, file: string, id: string, fa
   const b = benchApi({ origin: s.origin, token: s.token, project: s.project, clientId: 'voxel-bench-wading' });
   const raw = async (op: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => (await b.api('commands', commandEnvelope(op, b.project, op === 'editVoxels' ? undefined : await b.revision(), args, 'voxel-bench-wading'))).json;
   const settleFar = (): Promise<unknown> => b.api(`voxels/${s.world}/far`, {}, 'GET');
+  const projectDir = join(s.root, 'projects', s.project);
   const laid: Record<string, unknown> = {};
   let made = 0;
   let w: Wait = { ok: false, what: 'not started' };
@@ -1277,6 +1292,14 @@ async function wadingScreen(page: Page, s: Staging, file: string, id: string, fa
   try {
     water = await placeBenchWater({ command: (op, args) => b.command(op, args), raw, settleFar, query: async (op, args) => (await b.api('commands', { op, projectId: b.project, args })).json }, s.world, ['lake']);
     laid['lake'] = water.facts;
+    // The sprite the effects' particles draw, under the kit's id (a folder import names it after its file).
+    copyFileSync(KIT_SPRITE, join(mkdirFolder(projectDir, WADING_SPRITE_FOLDER), `${FLUID_EFFECT_SPRITE}.ktx2`));
+    const sprite = await raw('importAssets', { folder: WADING_SPRITE_FOLDER });
+    if (sprite['ok'] === true) made++;
+    else if ((sprite['error'] as { code?: string } | undefined)?.code !== 'no_change') throw new Error(`the effects' sprite: ${JSON.stringify(sprite).slice(0, 300)}`);
+    const spriteId = (JSON.parse(readFileSync(join(projectDir, WADING_SPRITE_FOLDER, `${FLUID_EFFECT_SPRITE}.ktx2.tlasset`), 'utf8')) as { record?: { assetId?: string } }).record?.assetId ?? null;
+    laid['sprite'] = spriteId;
+    if (spriteId !== FLUID_EFFECT_SPRITE) throw new Error(`the effects' sprite came in as ${String(spriteId)}, not ${FLUID_EFFECT_SPRITE}`);
     const effects: string[] = [];
     for (const effect of FLUID_EFFECTS) {
       const r = await raw('setEffect', { effect });
@@ -1312,6 +1335,7 @@ async function wadingScreen(page: Page, s: Staging, file: string, id: string, fa
     const r = await raw('undo', {}).catch((e: unknown) => ({ ok: false, error: String(e) }));
     if (r['ok'] !== true) console.log(`pictures: wading: NOT TAKEN OUT: undo ${k + 1} of ${made} answered ${JSON.stringify(r).slice(0, 300)}`);
   }
+  rmSync(join(projectDir, WADING_SPRITE_FOLDER), { recursive: true, force: true });
   await water?.undo().catch((e: unknown) => console.log(`pictures: wading: the lake not taken out: ${String(e)}`));
   return shot;
 }

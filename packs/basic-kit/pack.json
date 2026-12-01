@@ -134,6 +134,14 @@
       "materials": {
         "rock": "basic-rock-stone"
       }
+    },
+    {
+      "assetId": "basic-soft-dot",
+      "kind": "texture",
+      "displayName": "Basic soft dot",
+      "file": "textures/basic-soft-dot.ktx2",
+      "sha256": "1efe395d55c8a52ae3ba01ee8155b726356e61eb0199114f2fa47bf615b1faca",
+      "bytes": 1556
     }
   ],
   "commands": [
@@ -683,7 +691,8 @@
                       140
                     ],
                     "data": {
-                      "soft": true
+                      "soft": true,
+                      "texture": "basic-soft-dot"
                     }
                   },
                   {
@@ -980,7 +989,8 @@
                         0
                       ],
                       "orient": "axis",
-                      "soft": true
+                      "soft": true,
+                      "texture": "basic-soft-dot"
                     }
                   },
                   {
@@ -1269,7 +1279,8 @@
                         0
                       ],
                       "orient": "axis",
-                      "soft": true
+                      "soft": true,
+                      "texture": "basic-soft-dot"
                     }
                   },
                   {
@@ -1597,7 +1608,8 @@
                     ],
                     "data": {
                       "soft": true,
-                      "softDistance": 0.5
+                      "softDistance": 0.5,
+                      "texture": "basic-soft-dot"
                     }
                   },
                   {

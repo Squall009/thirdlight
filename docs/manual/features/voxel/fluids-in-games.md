@@ -122,8 +122,11 @@ The engine plays three effects of the Basic Kit (add it with `addPack
 - **mist** at the foot of the nearest falls of a metre or more round the
   camera.
 
-Every fluid plays the same three; a fluid cannot turn one off or name
-another effect yet. A project without the kit draws none. Ripples from
+Their particles draw the kit's soft round sprite (`basic-soft-dot`, a
+64 × 64 texture of 1.6 KB); change it, or point the effects' Billboard
+blocks at your own texture, like any copy of the kit. Every fluid plays
+the same three; a fluid cannot turn one off or name another effect yet. A
+project without the kit draws none. Ripples from
 walkers and swimmers moving through the water are drawn by the surface
 itself, round the camera ([Quality tiers](fluids.md#quality-tiers)).
 

@@ -8,14 +8,17 @@
  * movers and fall points. A project without them plays nothing (the effect
  * player lists the id as unknown); a project may change its copies freely.
  *
- * Drawn with the effect player's default round sprite: no texture ships.
- * Visual only, as every effect.
+ * Each particle draws the kit's soft round sprite ({@link FLUID_EFFECT_SPRITE}, a small KTX2 the Basic Kit ships
+ * beside them): a billboard with no texture draws a flat square. Visual only, as every effect.
  */
 import { canonicalEffect, type EffectDef, type EffectSystem } from './effects';
 import type { GraphData } from './graph';
 
 /** The ids the engine plays its fluid effects by (the Basic Kit's assets). */
 export const FLUID_EFFECT_IDS = Object.freeze({ splash: 'basic-splash', wake: 'basic-wake', mist: 'basic-mist' } as const);
+
+/** The texture asset the fluid effects' particles draw: the Basic Kit's soft round sprite (white, alpha falling to 0 at its rim). */
+export const FLUID_EFFECT_SPRITE = 'basic-soft-dot';
 
 /** Which of a fluid's engine effects a request is. */
 export type FluidEffectKind = keyof typeof FLUID_EFFECT_IDS;
@@ -80,7 +83,7 @@ const SPLASH: EffectDef = {
           { type: 'update.kill.plane', data: { point: [0, -0.05, 0], normal: [0, 1, 0] } },
           { type: 'update.color.gradient', data: { gradient: LATE_FADE } },
         ],
-        output: [{ type: 'output.billboard', data: { soft: true } }],
+        output: [{ type: 'output.billboard', data: { texture: FLUID_EFFECT_SPRITE, soft: true } }],
       }),
     ),
     system(
@@ -97,7 +100,7 @@ const SPLASH: EffectDef = {
           { type: 'init.color', data: { color: '#ffffff', alpha: 0.55 } },
         ],
         update: [{ type: 'update.drag', data: { coefficient: 1.5 } }, { type: 'update.color.gradient', data: { gradient: FADE } }],
-        output: [{ type: 'output.billboard', data: { orient: 'axis', axis: [0, 1, 0], soft: true } }],
+        output: [{ type: 'output.billboard', data: { texture: FLUID_EFFECT_SPRITE, orient: 'axis', axis: [0, 1, 0], soft: true } }],
       }),
     ),
   ],
@@ -126,7 +129,7 @@ const WAKE: EffectDef = {
           { type: 'init.color', data: { color: '#ffffff', alpha: 0.5 } },
         ],
         update: [{ type: 'update.drag', data: { coefficient: 1 } }, { type: 'update.size.curve', data: { curve: [0, 0.6, 1, 1.6] } }, { type: 'update.color.gradient', data: { gradient: FADE } }],
-        output: [{ type: 'output.billboard', data: { orient: 'axis', axis: [0, 1, 0], soft: true } }],
+        output: [{ type: 'output.billboard', data: { texture: FLUID_EFFECT_SPRITE, orient: 'axis', axis: [0, 1, 0], soft: true } }],
       }),
     ),
   ],
@@ -155,7 +158,7 @@ const MIST: EffectDef = {
           { type: 'init.color', data: { color: '#e2edf3', alpha: 0.2 } },
         ],
         update: [{ type: 'update.wind', data: { influence: 0.5 } }, { type: 'update.drag', data: { coefficient: 0.5 } }, { type: 'update.size.curve', data: { curve: [0, 0.5, 1, 1.6] } }, { type: 'update.color.gradient', data: { gradient: FADE } }],
-        output: [{ type: 'output.billboard', data: { soft: true, softDistance: 0.5 } }],
+        output: [{ type: 'output.billboard', data: { texture: FLUID_EFFECT_SPRITE, soft: true, softDistance: 0.5 } }],
       }),
     ),
   ],
