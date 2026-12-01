@@ -66,6 +66,5 @@ describe('the settle\'s bound in a large active set', () => {
     expect(s.stats.searched, 'every cell searched').toBeGreaterThan(N * N * SETTLE_LEVEL_SEARCH_CELLS);
     // A search reads its bound and the last cell's neighbours at most; the look that crosses the tick's bound finishes its two.
     expect(s.stats.searchedMax, 'a tick\'s looks read at most the bound and the searches of the look that crosses it').toBeLessThanOrEqual(SETTLE_SEARCH_CELLS_PER_TICK + 2 * (SETTLE_LEVEL_SEARCH_CELLS + 4));
-    process.stderr.write(`${JSON.stringify({ ticks, searched: s.stats.searched, searchedMax: s.stats.searchedMax })}\n`);
   });
 });
