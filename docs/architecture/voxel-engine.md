@@ -443,6 +443,17 @@ page in the same commit.
   magenta, yellow), a uniform, nothing compiled or rebuilt. `?voxelGas=off` leaves gas undrawn (a cost
   comparison; the editor passes it to Play). Structure grids draw their gas the same way (the same derive and
   chunk view; not looked at in a picture). Looked at: pictures L23, L24, E8 (plan-47b §9 "47b.7").
+- **Under a fluid** (49b.2, render spec §1 *Under a fluid*): the chunk draws keep their liquid runs, and the views
+  that draw liquid answer where the camera stands in it (voxel `liquid-eye.ts`, `liquidEyeIn`: in it, or just over a
+  surface) to the material library's fluid side (three-adapter `fluid-underwater.ts`, `Underwater`). The post stack
+  draws an underwater pass where the fog volumes are: the split where the near plane crosses the moving surface (the
+  one wave sum, its height over a world point), the fluid's tint and fog by the metres of water a ray runs through,
+  caustics on the ground and light shafts in screen space while the eye is in it (shafts at medium and high). The
+  surface seen from below shows the world above inside Snell's window and mirrors the water outside it. The page's
+  listener takes the eye's fluid's muffle as a low-pass on the sfx and voice buses (game-host `audio-buses.ts`); the
+  simulation places ambient water sound from the falls, flowing surfaces and shores near the listener, pooled to 8
+  loops of the fluid's `sound` set (runtime `fluid-ambience.ts`). Not built: caustics on the ground under shallow
+  water seen from above (cut).
 - **Ground cover** (47b.9): what a material's dressing grows (§6 row 6) is drawn on the world grid's chunks inside
   the detail ring, as rows of the culled-instance table through the point-set cover path; no draw path, culling,
   wind or bending of its own. **Made where the world runs** (`@thirdlight/voxel` `cover-stream.ts`,

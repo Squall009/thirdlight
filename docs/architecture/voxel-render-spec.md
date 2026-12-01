@@ -246,6 +246,44 @@ low; the lighting tier table takes them with 49b.5). Terms:
   ripple height and normal (49b.1, above), wave height and normal, below), drawn in the same order with the
   waves moving its vertices.
 
+**Under a fluid (49b.2; never stored; default chosen, owner to confirm)** (three-adapter `fluid-underwater.ts`, voxel
+`liquid-eye.ts`, game-host `audio-buses.ts`, runtime `fluid-ambience.ts`, voxel `water/ambient.ts`):
+- **The eye**: each voxel view that draws liquid answers where the camera stands in it from its drawn chunks' liquid
+  runs (the chunk draw keeps them, faces or not): `liquidEyeIn` finds the run of the eye's cell and joins the runs over
+  it (same material, touching, the lower full) up to the surface, its top cell's fill; the eye is in the fluid under
+  it, or reads that surface from up to `LIQUID_EYE_REACH_CELLS` (4, 2 m) over it, so waves can rise over the near
+  plane. A view holding the eye wins, else the highest surface; its material's resolved block gives what follows.
+  Mesh water (the `water` kind, a made spline's) has no runs: the eye is never in it.
+- **The pass**: a node after the fog volumes, before depth of field and bloom, drawn while a view draws liquid (the
+  post stack is then built; a scene with liquid and no other post effect draws without MSAA, as fog volumes do) and
+  switched by a uniform while the eye is in or near a fluid. A pixel is under water where its near-plane point lies
+  below the still surface + the waves' height over that world point (project-model's `waveHeightAt` in TSL,
+  `fluidWaveHeightAt`: three steps back from the moved surface), with a 1.5 px line darkened 70 % along the split.
+  Under it, over the metres m of water its ray runs through (to the scene, or to where it rises through the still
+  surface; at most 256 m): colour × mix(tint, 1, exp(−absorption · m)), then mixed toward the fog colour × daylight by
+  1 − exp(−density · m), alpha 1. While the eye is in it: caustics × (1 + k) on what lies under the surface (not the
+  surface or the sky), k = web × strength × 3 × exp(−absorption · depth) × daylight, the web two drifting Worley
+  patterns' edges (F2 − F1 < 0.22) at the surface point along the sun's slant, cells `caustics.scale` across; shafts
+  add tint × strength 0.6 × (12 depth reads toward the sun's screen point over 0.6 of the way, counting the surface or
+  sky seen, weighted 1 − t) × radial streaks (48 round the sun) × how far the sun lies ahead. Daylight: 0.08 + 0.92 ·
+  smoothstep(−0.05, 0.3, sun height) (1 with no key light). `UNDERWATER_TERMS_BY_TIER`: shafts at medium and high,
+  caustics at every tier (the lighting tier table takes them with 49b.5).
+- **From below** (the fluid shader): facing f = |n·v|; outside Snell's window (f under cos(asin(1/1.33)) ≈ 0.66, ±0.04)
+  the surface mirrors the water under it, drawn as the fog colour unlit and opaque (total internal reflection);
+  inside it the world above shows through, bent by the normal as from above (at least a metre's bend).
+- **The listener's filter**: a low-pass (Butterworth, Q 0.707) on the sfx and voice buses (music and ui unfiltered)
+  whose cutoff is 20 kHz out of every fluid (passes everything) and 20 kHz · (250 / 20 000)^muffle in one (water's 0.7:
+  about 930 Hz), gliding with a 0.05 s time constant; the page tells it the fluid the last frame's eye was in.
+- **Ambient sound**: round the listener (32 m across, 12 m up and down), swept a row of cells a step: falls dropping
+  1 m or more (`fallPointsIn`), flowing surfaces (0.3 m/s or more) and shores (a still surface cell beside ground at
+  its row, or beside an open cell over ground) a column a metre (`surfaceSoundsIn`); pooled by kind, liquid and 8 m
+  cell at the middle of what each pools (falls louder by width × height up to 16, flowing by summed speed up to 8, shores
+  by length up to 16); the nearest 8 with a sound in the liquid's `sound` set (falls `falling`, flowing `flowing`,
+  shores `still`; none named: silent) play as looping sfx at their place (linear 3 → 32 m), 1 s fades, handles of
+  their own (negative) outside the scripts' audio state; chosen again at each sweep's end.
+- **Not built (cut, plan §7's first)**: caustics on the ground under shallow water seen from above (a term in the
+  voxel surface and model shaders under a fluid column).
+
 **The dressing asset, format 1 (47b.8, G5)** (`content.dressings`, project-model `dressing.ts`; a project resource
 of kind `dressing`, each its own file `<name>.dressing.json`, `assets/dressings/` by default; set and deleted by
 `setDressing {dressing}` and `deleteDressing {dressingId}`). A dressing is `{dressingFormat, dressingId, name,

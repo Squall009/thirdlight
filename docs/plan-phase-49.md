@@ -197,7 +197,7 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 | 49a.7 | closed 2026-12-01: review (D901–D911), fixes, phase run at f1be8605 RED (relief: main's D829, D912 fixed; E12: D865, retaken; L34 lit, retaken; L3 lighting), check on 801d8791 green, picture read (none worse), acceptance-49a (5 q) on the review page. Buoyancy an owner stop. Merge and deploy wait for the owner. §9 |
 | 49b.0 | done 2026-12-01: fluid-shader.ts, one TSL program for voxel liquid and mesh water (installWaterNodes and the plain look gone): waves from the one generic sum (TSL equals waveAt bit for bit on the CPU), depth colour, refraction (none at low), flow-dragged normals, foam, glow; graphs read W2; lava's cells reach the volume's emitters. D911 narrowed, D913 fixed. §9 |
 | 49b.1 | done 2026-12-01: ripple field (`fluid-ripples.ts`: a damped wave step a frame on a `CameraWindow`, the interaction field's movers and splash rings), read by the fluid shader's normals and the graph's ripple outputs; splash, wake and mist as Basic Kit effects (`FLUID_EFFECTS`) the runtime plays (`fluid-effects.ts`). Per-fluid off/replace: owner stop. D914 fixed. §9 |
-| 49b.2 | not started |
+| 49b.2 | done 2026-12-01: eye in a fluid (`liquidEyeIn` over the chunks' runs), underwater pass after the fog volumes (`fluid-underwater.ts`: waterline from the waves' height, tint, fog, caustics, shafts at medium/high), Snell's window and mirror from below, sfx/voice low-pass by muffle, ambient loops from falls, flow, shores (8, pooled). Shallow caustics cut. §9 |
 | 49b.3 | not started |
 | 49b.4 | not started |
 | 49b.5 | not started |
@@ -553,6 +553,39 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
      displacement over one step; the water and the effects now read the step's own (`VoxelWorlds.afterPhysics`).
   9. **E16** walks its wader forward into the lake (W held 1.5 s) and is taken while it walks; the bench sets the
      three effects on the project where it lacks them (taken out by the undo after).
+
+- **2026-12-01 — 49b.2, defaults chosen, owner to confirm**:
+  1. **The eye** (voxel `liquid-eye.ts`, render spec §1 *Under a fluid*): a chunk's draw keeps its liquid runs even
+     when the liquid shows no face (a pool closed over); the eye's run is joined upward across section and chunk tops
+     to the surface (at most 512 runs, 256 m); an eye up to 4 cells (2 m) over a surface reads it too, so waves can
+     cross the near plane. A view holding the eye wins, else the highest surface. Mesh water (no runs) holds no eye.
+  2. **Where the pass is**: a node after the fog volumes in the post stack, built while any view draws liquid (the
+     environment renderer is made for it), switched per frame by a uniform. A scene with liquid and no other post
+     effect now draws through the stack without MSAA, as fog volumes already do.
+  3. **The look's numbers**: the split where the near-plane point lies under the still surface plus the waves' height
+     over that point (the CPU's `waveHeightAt`, three steps back), a 1.5 px line 70 % dark; the water a ray runs
+     through ends at the still plane, at most 256 m; colour × mix(tint, 1, e^−absorption·m), then the fog colour by
+     1 − e^−density·m, unlit, × daylight (0.08 at night, 1 with no key light). Caustics: two drifting Worley webs at the
+     ground point along the sun's slant, × strength × 3 (`CAUSTIC_GAIN`, chosen after the first pictures showed none)
+     × e^−absorption·depth; shafts: 12 depth reads toward the sun's screen point, radial streaks, tint × 0.6.
+     `UNDERWATER_TERMS_BY_TIER`: shafts at medium and high, caustics at every tier, until 49b.5's tier table.
+  4. **From below**: Snell's window at water's index 1.33 (cos ≈ 0.66, edge ±0.04); outside it the surface mirrors the
+     water as the fluid's underwater fog colour, unlit and opaque (`FluidUniforms.underFog`).
+  5. **The muffle**: a Butterworth low-pass on the sfx and voice buses only (music and menu sounds are not heard from
+     where the camera is), cutoff 20 kHz out of a fluid (passes everything) and 20 kHz · (250/20 000)^muffle in one,
+     gliding 0.05 s; the listener is the camera, so the page tells it the eye the last frame drew (adapter
+     `underwaterEye`), only on a change. The owner's bus graph moved to `audio-buses.ts` (its function shrank).
+  6. **Ambient sound**: placed on the simulation thread round the listener (32 m across, 12 m up and down, a row of
+     cells a step): falls of 1 m or more, flowing surfaces (0.3 m/s or more) and shores, a column a metre; pooled by
+     kind, liquid and 8 m cell; the nearest 8 with a sound play as looping positional sfx (3 → 32 m linear, 1 s fades)
+     through the audio log with handles of their own (negative), outside the scripts' handles and audio state (so the
+     run's digest and the scripts' handle numbers stay). The engine ships no water sound (the Basic Kit holds none): a
+     fluid naming no `sound` set is silent. `VoxelWorldHost.fallsIn` became `liquidCells` (the class is at its 80
+     members); the worlds read falls and surfaces from it.
+  7. **Cut (plan §7's first)**: caustics on the ground under shallow water seen from above, a term in the voxel
+     surface and model shaders under a fluid column: they need each column's liquid surface on the GPU where those
+     shaders read (the shader grid holds no liquid; models read no voxel data), a new per-chunk channel. Noted for
+     after the merge.
 
 ## 9. Results
 
@@ -1234,6 +1267,72 @@ Causes and fixes (phase-fix agent):
 - **Check**: generators (the reference regenerated), build, lint, docs check by hand; `tools/gate.sh check` at 61f958e3
   GREEN, 415 s (`gate-check-20261201-175547`: 967 unit files, 4 skipped, boot 5 of 5; load mean 15.6 on the shared
   host). Test time about 7 min of check, 124 s of pictures, the touched files run by hand while building.
+
+### 49b.2
+
+- **Built** (f37207f3, 14a64c2c, 18edafcc, 46dc9549): voxel `liquid-eye.ts` (`liquidEyeIn`, `liquidSurfaceOver`),
+  `water/ambient.ts` (`surfaceSoundsIn`), `liquidTopOf` exported; three-adapter `fluid-underwater.ts` (`Underwater`:
+  the eye's sources, the pass's uniforms and node, `causticPattern`, `UNDERWATER_TERMS_BY_TIER`), the library's fluid
+  side holds it, `VoxelChunkView.liquidEye` and the chunk draws' kept runs, `VoxelWorldDraws` a source, the post plan's
+  `underwater` stage after the fog volumes (`PostPipeline.update` takes the key light), `fluidWaveHeightAt`, Snell's
+  window in `applyFluidShader`, `SceneAdapter.underwaterEye`; game-host `audio-buses.ts` (`makeMixerGraph`,
+  `muffleSettings`), `GameAudioOwner.setMuffle`, host-audio's `listenerMuffle`; runtime `fluid-ambience.ts`
+  (`FluidAmbience`, `poolAmbient`), `AudioMixer.ambientPlay`/`ambientStop`, `VoxelWorlds.surfacesIn`; project-model
+  `fluidSoundsById`. Defaults in §8 (49b.2). Docs: render spec §1 *Under a fluid*, `voxel-engine.md` §3 *Under a fluid*.
+- **Tests and what each does with the feature broken** (each break once, then put back; log
+  `~/.cache/thirdlight-phase49/work/49b.2/broken.log`):
+  - `tools/voxel-bench/liquid-eye.test.ts` (2): on chunks the real derive made, a lake 26 rows deep across two
+    section tops and a chunk top: the surface found from deep in the lower chunk, in and over its partly filled top
+    cell, over the water within the reach and not past it, none in the wall or outside; a sweep of every point against
+    a reference read of the cells (over 300 inside); a pool on a block: in it and at its lip, none in the air the fall
+    pours through. Broken: no join across runs, the lake fails; no answer over a surface, both fail.
+  - `voxel-chunk-view.test.ts` (1 new): the view's eye from its drawn chunks' runs, the surface as a world height, with
+    its root moved up and turned; a pool walled in and covered (no face drawn) still holds the eye. Broken: runs kept
+    only for parts with faces, the covered pool fails (first try passed: the pool still poured at a side; walled in).
+  - `fluid-underwater.test.ts` (4): the eye from the views (one holding it before a nearer surface under it; the
+    pass's fog, density, caustics and scale from the fluid; shafts off at low; the sun's share and the dusk light; no
+    eye far over: at rest; present only while a view draws liquid); a fluid with caustics off draws none; the pass
+    compiles into an output program (the depth read, 32 sine/cosine terms of the waves, the shafts' 12-read loop,
+    Worley cells, `fwidth`); the surface from below compiles with Snell's window at every tier. Broken: the first
+    view's answer taken (no inside first), fails; shafts on at low, fails.
+  - `tests/fluid-underwater-waterline.test.ts` (1): the pass's waterline at the near-plane points of nine columns of a
+    camera 4 km out (a swell and a lake's waves, three clocks) evaluated on the CPU node by node equals the surface
+    plus `waveHeightAt` bit for bit in doubles, within 1 % of the swell in 32 bits; each column's nine rows split as
+    the CPU says (rows on both sides). Broken: the height read at the still point (no steps back), fails.
+  - `game-host/src/audio-muffle.test.ts` (4): the cutoff by state (out and at 0: 20 kHz; 1: 250 Hz; 0.7 about
+    930 Hz; monotone; past 1 held); the owner's graph puts a low-pass on sfx and voice only, open until told, gliding to
+    the fluid's cutoff and back; a muffle told before the context is its first setting; a context with no filters plays
+    unfiltered; the host tells the owner only on a change. Broken: the filter on the music bus too, fails; told every
+    frame, fails.
+  - `runtime/src/fluid-ambience.test.ts` (2): pooling (two falls in one cell at their middle, nearest first, a liquid
+    naming no sound or a fall under 1 m: none; 20 pools: the nearest 8); loops started and stopped as the set changes,
+    negative handles, the scripts' state untouched and their first handle still 1. `fluid-physics.test.ts` (1 new, the
+    real runtime, Rapier and streamed region files): near the block, the river and the lake, 8 loops (more pools
+    sound): the block's four falls pooled into one at (−14.5, 4, 10), six along the flowing river, one at the lake's
+    west shore; standing still nothing more starts or stops. Broken: no pooling, both fail (four falls); no bound,
+    both fail (10 loops).
+- **Tests changed**: the `water` kind's program digests re-recorded (`test-wgsl.ts`, `vertex-paint-draw.test.ts`:
+  its program draws Snell's window); `fluid-physics.test.ts`'s water carries a sound set and its harness keeps the
+  audio commands. None archived.
+- **Pictures** (staging, capped scope; 3 of 3 settled in 103 s, `~/.cache/thirdlight-phase49/work/49b.2/pictures/`;
+  L32 and L33 again after the caustics' gain, 2 of 2 in 94 s, `pictures2/`; a probe with caustics × 20,
+  `probe-caustics/`, code put back). Opened beside 49b.0's (`49b.0/pictures2/`). Motion and sound unverified. Sees /
+  Wrong / Sure:
+  - L32 under the lake looking up: the bowl's terraces tinted blue-grey and fading into a deep teal fog; the far
+    bank, a green hill in 49b.0, gone into the fog; overhead the surface shows a bright pale window (the sky through
+    Snell's window) with a soft wave-bent edge and teal outside it (the mirrored water); faint light bands on the near
+    terraces. Wrong: caustics barely show at the default strength under the fog (their web is plain only in the × 20
+    probe); the window reads white and blobby (detail normals at full bend from below). Sure: high for fog, tint and
+    window; low for caustics and shafts.
+  - L33 at the waterline: the split across the picture with a thin dark line, sky and hill clear above it, below it
+    the bed tinted teal and fogged (49b.0: no split, the bed clear); the two takes split at different heights (37 % and
+    near the top, following a crest's arch: the clock moved). Wrong: between the split and the far edge-on surface a
+    wide flat grey-teal band (the underside mirrored, unlit). Sure: high.
+  - L29 lake close: as 49b.0 (the eye far over the water draws no pass). Sure: high (looked at; no pixel diff tool on
+    the host).
+- **Stored beyond W1–W7 and W3b**: none (the sound set is W1's; ambient loops and the muffle are runtime messages).
+  No D-row opened or closed.
+- **Not built**: caustics on the ground under shallow water seen from above (cut, §8 49b.2 #7); the eye in mesh water.
 
 ## 10. Questions (at most five; each default stands if not answered)
 
