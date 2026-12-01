@@ -20,7 +20,7 @@ import { TEXTURE_STREAM_TAIL_PX } from '@thirdlight/project-model';
 import { MATERIAL_BITS } from '@thirdlight/voxel';
 
 import { BOUNCE_ALBEDO } from './surface-probes';
-import { volumeEncode } from './voxel-light-volume-layout';
+import { volumeEncode, VOLUME_CHUNK_EDGE as EDGE, VOLUME_GRID_SIDE as SIDE } from './voxel-light-volume-layout';
 import type { VoxelMaterialLook } from './voxel-surface';
 
 /**
@@ -59,8 +59,6 @@ function packRgba(r: number, g: number, b: number): number {
 }
 
 const NEIGHBOURS: readonly (readonly [number, number, number])[] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
-const EDGE = 32;
-const SIDE = EDGE + 2;
 
 /** A grid of the volume's: a chunk's shader grid (34³ with its border) or its one entry. */
 export type VolumeChunkGrid = Uint16Array | number;

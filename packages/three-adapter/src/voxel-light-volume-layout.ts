@@ -23,13 +23,18 @@
  *   the bricks that enter and leave.
  */
 import type { ScalarOps } from '@thirdlight/shared';
-import { OCCUPANCY, VOXEL_SIZE_M, type WalkBlockView, type WalkSource } from '@thirdlight/voxel';
+import { OCCUPANCY, shaderGridSide, VOXEL_SIZE_M, type WalkBlockView, type WalkSource } from '@thirdlight/voxel';
 
 /**
  * `material.userData[VOLUME_READ_KEY] = false`: the material's draws do not read the light volume. Every other lit draw
  * on a page the volume lights reads it (voxel surfaces, kit pieces, props, moving objects): one light for all.
  */
 export const VOLUME_READ_KEY = 'tlVoxelLightVolume';
+
+/** The worlds' chunk edge (cells) the volume's grids come in: its glows and emitters read a chunk's shader grid. */
+export const VOLUME_CHUNK_EDGE = 32;
+/** That grid's side, its border included (the derive's shader grid). */
+export const VOLUME_GRID_SIDE = shaderGridSide(VOLUME_CHUNK_EDGE);
 
 /** Cells a brick spans along each axis, and its log2. */
 export const VOLUME_BRICK_CELLS = 4;

@@ -18,10 +18,8 @@
  */
 import { CLUSTER_RECT } from './cluster-build';
 import { VolumeColourCache, type VolumeGridSource } from './voxel-light-volume-colours';
-import { VOLUME_BRICK_CELLS, VOLUME_GLOW_EMITTER, VOLUME_LAMP_FLOATS } from './voxel-light-volume-layout';
+import { VOLUME_BRICK_CELLS, VOLUME_CHUNK_EDGE as EDGE, VOLUME_GLOW_EMITTER, VOLUME_GRID_SIDE as SIDE, VOLUME_LAMP_FLOATS } from './voxel-light-volume-layout';
 
-const EDGE = 32;
-const SIDE = EDGE + 2;
 const CELL_M = 0.5;
 /** Each face of an open cell: the way to the solid cell across it, and the face index (+X, −X, +Y, −Y, +Z, −Z) of the emitter's facing (out of the solid, toward the open cell). */
 const ACROSS: readonly (readonly [number, number, number, number])[] = [[1, 0, 0, 1], [-1, 0, 0, 0], [0, 1, 0, 3], [0, -1, 0, 2], [0, 0, 1, 5], [0, 0, -1, 4]];

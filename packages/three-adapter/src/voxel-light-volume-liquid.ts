@@ -12,9 +12,8 @@
 import { MATERIAL_BITS, MEDIUM_RUN_BYTES, mediumRun, type LiquidPart } from '@thirdlight/voxel';
 
 import type { VolumeChunkGrid } from './voxel-light-volume-colours';
+import { VOLUME_CHUNK_EDGE as EDGE, VOLUME_GRID_SIDE as SIDE } from './voxel-light-volume-layout';
 
-const EDGE = 32;
-const SIDE = EDGE + 2;
 const MATERIAL_MASK = (1 << MATERIAL_BITS) - 1;
 
 /** A chunk's liquid as runs (cells from its corner): x, z, rows y0 … y1 − 1, material. */
@@ -35,10 +34,11 @@ export class VolumeLiquidGlow {
     private readonly glows: (material: number) => boolean,
   ) {}
 
-  /** Bytes kept on the page (the runs). */
+  /** Bytes kept on the page: the runs, and each glow grid made as a copy of its shader grid (a chunk beside glowing liquid). */
   get bytes(): number {
     let n = 0;
     for (const r of this.liquid.values()) n += r.runs.byteLength;
+    for (const [k, g] of this.made) if (g instanceof Uint16Array && g !== this.cells.get(k)) n += g.byteLength;
     return n;
   }
 
