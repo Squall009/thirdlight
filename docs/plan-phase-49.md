@@ -167,7 +167,7 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 | 49a.2 | **The fluid derive** (replaces the liquid part): surfaces where a liquid meets open space above it, per vertex the depth to the bed, the distance to the shore (capped) and the flow; sides only where a fluid stands against air it can be seen from (a fall's face, a cut bank), bottoms only where seen from below; the sea composed from W3's mask; the backend's sea mask built and rebuilt with the ground (W3); the eye-in-liquid test's data (as the gas part's runs). Its bytes and merge shared with the gas part where they are now (`derived-medium.ts`). The old quad layout removed. | unit on real worlds (the town's ponds, the hilly lake, the caves' pools, a fall cut into a slope, the sea at a shore): faces, depths and shore distances against a reference read of the cells; a removed bank shows no wall; same bytes in any chunk order and in a worker |
 | 49a.3 | **Flow**: one function (`@thirdlight/voxel`) from the cells and the records: flow guides and river splines give direction and speed along them, falls (a fluid cell over an open one at an edge) give a fall point and a downward speed, a surface that is not level (a settling body) flows downhill by its slope, a still body rests; written per vertex by 49a.2 and answerable at a point. Bank wetness: bodies, rivers and the settle write the cells over a shore wet, fading with height (one undo step with the body's write). | unit: a river's flow follows its curve; a still lake reads zero; a fall gives its point; a guide over a lake turns it; the same answer on the page, a worker and the simulation thread |
 | 49a.4 | **The settle tick**: a deterministic cellular settle on the simulation thread in a new frame slice (`fluidSettle`, a row of every tier's table): an active set of cells (any edit touching a fluid or the cells beside one, a breached body, a source below its level, the sea at an opened cave), each tick moving fill down first, then sideways toward lower neighbours by the fluid's `flowRate` (lava slow, water fast), bounded by cells a tick, sleeping when nothing moves; sources refill to their level, the sea is a source at its level, and a cell dug open below the water table (W3b) seeps full from the table; written through the same edit path as `ctx.voxels` (the overlay, the liquid part's narrow feed), so a settled lake is saved as cells. In the editor's Play it runs the same; the editor's bodies still regenerate exactly when their ground is edited. D782 (mips refreshed by a liquid-only edit) and D783 (no whole-chunk far rebuild for one) closed here or in 49b.4 with W7. | unit with real worlds and the real streamer: a dug channel off a lake fills to the lake's level and the lake drops by the volume moved; a source refills; lava at its rate moves less than water in the same ticks; two runs give the same cells (determinism); a save mid-settle restored settles to the same cells; the tick's cell bound holds on a breached lake of the town (counts, never times) |
-| 49a.5 | **Waves**: one wave function (a small sum of directional waves from the fluid's `waves` block, turned and driven by the wind at the point: `windAt` with the gust term made from the same noise bytes as the GPU's) in `@thirdlight/voxel` or project-model, used by the simulation and ported to TSL in 49b.1 with a parity test there. | unit: deterministic, a still fluid with no wind is flat, the wind's direction turns the waves; the CPU answer at sample points recorded for 49b.1's parity test |
+| 49a.5 | done 2026-12-01: waves (project-model `fluid-waves.ts`: Gerstner sum of W1 `waves`, turned and driven by the wind, flat with none); gust bytes, read and scroll moved to project-model `wind-gust.ts` (the renderer imports them); runtime `WaveWind`, `RuntimeVoxels.wavesAt`; parity fixture `tests/fixtures/fluid-waves/`. Results §9 |
 | 49a.6 | **Queries, physics and swimming**: `ctx.water.at(point)` (in a fluid, its material, depth, surface height with waves, flow), `ctx.water.raycast` (or a medium on `PhysicsHit`), events when a body or character enters or leaves a fluid; buoyancy and drag for dynamic bodies (sample points from the collider, density from the material profile against the fluid's, drag along the flow); a swim state of the 3D character controller (deep enough by a share of its height: swim moves, float at the surface, climb out at a bank), its numbers data on the controller with engine defaults; the 2D plane the same. | unit with the real physics port: a box of wood floats and settles at its density's depth, a stone box sinks; a floating body drifts along a river's flow; a character walking into a lake swims and climbs out; the events fire once each way; the 2D plane alike |
 | 49a.7 | **Close of 49a**: review, fixes, the phase run, the read, the acceptance page (at most five questions), merged into `main` and deployed on the owner's word. | as every close |
 
@@ -192,7 +192,7 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 | 49a.2 | done 2026-11-30: liquid part (derived v38: tops, sides where it pours, bottoms, vertex depth and shore, runs); the sea (W3): mask flooded and rebuilt with the ground, composed by the far build, the page and exports (a worker job); a sea set again builds only its columns' chunks, named on the feed with a breach's; `BENCH_SEA`. Over HTTP and an export. Pictures: the sea in L35. §9 |
 | 49a.3 | done 2026-11-30: flow (voxel `water/flow.ts`): guides along their curve, a moving surface downhill, falls out and down, still 0; per vertex (derived v39), at a point and over a box (host `flowAt`, `fallsIn`), equal in workers, page and host; guides from scenes and materials, cut per chunk. Wet banks by bodies and rivers (7 to 1 over 1 m), undo exact. Results §9 |
 | 49a.4 | done 2026-11-30: the settle (voxel `water/settle.ts`): an active set ticked in key order at 20 Hz of game time, ≤2,048 cells moving a tick; sources (sea, `source` bodies, rivers, the table's seep), down, sideways by flow rate, a level search; written a chunk a write through the overlay; the editor's table preview fills its stroke. D782/D783 to 49b. Results §9 |
-| 49a.5 | not started |
+| 49a.5 | done 2026-12-01: waves (project-model `fluid-waves.ts`: a Gerstner sum of W1 `waves`, turned and driven by the wind, flat with none); the gust pattern moved to project-model `wind-gust.ts` (bytes, the GPU's read, scroll; the renderer imports it); runtime `WaveWind`, `RuntimeVoxels.wavesAt`; parity fixture `tests/fixtures/fluid-waves/`. Results §9 |
 | 49a.6 | not started |
 | 49a.7 | not started |
 | 49b.0 | not started |
@@ -376,6 +376,27 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
      edit and fills what the edit left as air after the bodies follow it, before the fog, in the stroke's own step.
   8. **D782 and D783** stay open for 49b.3 and 49b.4 with W7's channel: the stream mips keep no liquid of their own to
      refresh cheaply (they drop media where a body shares the parent cell), and D783 is the backend far cache's.
+
+- **2026-12-01 — 49a.5, defaults chosen, owner to confirm**:
+  1. **The wave sum** (project-model `fluid-waves.ts`, render spec §1 *Waves*): Gerstner waves, up to 8 rows of a fixed
+     table (`WAVE_SET`: turns ±1.25 rad round the main direction, lengths 1 … 0.23 of the wavelength, the height in
+     the same share, so every wave is as steep; phases fixed), deep water's speed (ω = √(g k)); the horizontal reach
+     s · min(a, 1/(N k)) so the sum never folds.
+  2. **How the wind drives them**: height = amplitude × (strength with gusts)^`windDrive` (0: the wind does not change
+     it; 1: in proportion; 2: its square); the main direction +x turned toward the wind's by `windTurn` (a vector
+     blend, made unit). With the defaults (drive 1, the default breeze's 0.5 strength) a pond's 5 cm waves read about
+     2.5 cm plus gusts; with no wind they are flat.
+  3. **The gust pattern moved, not copied**: `makeWindNoise`, its layer shares and shifts, the flow period and the
+     scroll (`WindScroll`) moved from three-adapter `wind-field.ts` to project-model `wind-gust.ts`; `windGust` is
+     the GPU's `sample` as arithmetic. The waves read the **engine's** noise: a scene's own `wind.noise` texture
+     stays the foliage's (the simulation cannot read a texture asset's pixels), so 49b's port samples the engine's.
+  4. **The simulation's wind** (runtime `WaveWind`): the active scene's wind with the scripts' `setWind` shares
+     (`EnvironmentDirector.windView`, the step's committed shares) blended over it, the loaded `windZone`s at their
+     objects' world transforms, the step clock (step / hz). The scroll is ticked each step (the renderer's each
+     frame): equal under a steady wind, each its own while a script's wind blends. The zones are read at the exact
+     point (the renderer's map holds them at 4 m texel centres).
+  5. **A world point's height** (`waveHeightAt`): three fixed steps back from the moved surface to the still point
+     (within millimetres of a 4.6 m swell); the wind read at the world point.
 
 ## 9. Results
 
@@ -673,6 +694,42 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
   Motion is unverified (stills): no picture digs, so none shows water moving.
 - **Unverified**: motion (stills only); a woken sea at the world's edge pours off it, a river's open end spills
   (roadmap's notes).
+
+### 49a.5
+
+- **Built** (30b0be9d, 6d2dc11d): project-model `wind-gust.ts` (moved from three-adapter `wind-field.ts`:
+  `makeWindNoise`, `WIND_NOISE_TEXELS`, the layer shares and shifts, the flow period and restart; new: the GPU's read
+  as arithmetic `sampleWindNoise`, the scroll `WindScroll` the renderer now ticks, `windGust`), `fluid-waves.ts`
+  (`waveAt`, `waveHeightAt`, `WAVE_SET`); runtime `wave-wind.ts` (`WaveWind`), `RuntimeVoxels.waves` and `wavesAt`
+  (what 49a.6's `ctx.water` and buoyancy call), `EnvironmentDirector.windView`. Specs: render spec §1 *Waves* (the
+  exact formula for the TSL port), `voxel-engine.md` (water, §6 row 4).
+- **Tests and what each does with the feature broken** (each break made once, then put back; log
+  `~/.cache/thirdlight-phase49/work/49a.5/broken.log`): `tests/fluid-waves.test.ts` (8 tests, 3 s): 1,152 answers
+  equal bit for bit on two runs and in a `worker_threads` worker (the game's simulation runs in one); a still fluid
+  with no wind, and a swell of amplitude 0 in a gale, exactly flat (height and move 0, normal (0, 1, 0)) at 24
+  points and times; the height field's gradient energy along the wind over twice that across it for a wind from +x
+  and from +z, and along +x under a +z wind with `windTurn` 0; the normal equals the moved surface's own (finite
+  differences) and points up; the noise read equals the byte at a texel centre (wrapped) and the mean half way; the
+  gust at a scrolled point equals the byte there (first layer on a texel centre) plus the second layer's read; the
+  scroll keeps its place through a change of wind; the parity fixture made again equals the committed
+  `tests/fixtures/fluid-waves/parity.json` (108 wave answers: 3 blocks × 3 winds × 4 points × 3 times; 24 gust
+  answers, 12 inside a moving zone). `packages/runtime/src/wave-wind.test.ts` (3 tests): `RuntimeVoxels.wavesAt`
+  equals the wave function in the wind made by hand (scene wind, a sphere zone whose object moves, then leaves) bit
+  for bit at the anchoring step; a script's `setWind` turns and drives it; a still scene wind is flat; two runs of
+  120 steps with a blend and a moving zone give the same bits. Broken: the height not driven by the wind, the flat
+  test, the fixture and the script-wind test fail; `windTurn` ignored, the turn test and the fixture fail; the noise
+  read without its half-texel offset, the byte test and the fixture fail; zones not laid on, the runtime's first test
+  fails; the script wind ignored, its test fails; one wave's phase changed, the fixture fails; a random term in a
+  wave, the two-run, worker, fixture and all three runtime tests fail.
+- **Tests changed**: `wind-field.test.ts` and `helper-goldens.test.ts` import `makeWindNoise` from its new home (the
+  golden's key renamed `wind-gust makeWindNoise`, its digest unchanged). None archived.
+- **Pictures**: none retaken: nothing draws waves before 49b.0, and the renderer's wind reads the same bytes and
+  scroll as before (moved, not changed: the golden's digest and the wind map tests unchanged).
+- **Stored beyond W1–W7 and W3b**: none (the fixture is a test's). No D-row opened or closed.
+- **Not built**: the active scene's own wind does not reach the simulation thread yet (the runtime holds no scene
+  look): `WaveWind.setSceneWind` is the way in, and until a host calls it the waves read `DEFAULT_WIND` with the
+  scripts' winds over it; 49a.6 wires it with `ctx.water` (the game host and Play know the scene's look).
+- **Check**: CHECK_RESULT
 
 ## 10. Questions (at most five; each default stands if not answered)
 

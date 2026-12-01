@@ -165,6 +165,37 @@ there. A river's (spline writer v2): every column within a cell past its half wi
 height up, as written (after its shoulder), so a river moved or deleted takes its bank back with the cells it
 replaced. A wetness-only change feeds the shader data alone. The run-time settle's banks are 49a.4's (`bankWetness` is the rule to use).
 
+**Waves (49a.5; never stored; default chosen, owner to confirm)** (project-model `fluid-waves.ts`, `wind-gust.ts`):
+one function for the simulation and the fluid shader's vertex stage (49b.0 ports it; its parity test reads the CPU
+answers in `tests/fixtures/fluid-waves/parity.json`). Inputs: the fluid's resolved `waves` group (amplitude A,
+wavelength L, steepness s, count N, windTurn τ, windDrive d), the wind at the still-surface point (unit direction w,
+strength with gusts m), the point (x, z) and the clock t (seconds). In this order, in double precision on the CPU:
+- **Height**: H = A · max(0, m)^d (JS `Math.pow`, so 0^0 = 1: a drive of 0 keeps A in any wind). H ≤ 0 or N = 0:
+  height 0, no move, the normal (0, 1, 0), exactly.
+- **Main direction**: b = (1 + (w.x − 1)·τ, w.z·τ), made unit; under 1e-4 long, b = w (+x turned toward the wind).
+- **Each wave i < min(N, 8)**, row i of `WAVE_SET` (turn θᵢ, length share ℓᵢ, phase φᵢ: (0, 1, 0), (0.42, 0.71,
+  1.7), (−0.55, 0.53, 4.1), (0.9, 0.39, 2.6), (−1.05, 0.29, 5.3), (0.2, 0.83, 0.9), (−0.3, 0.61, 3.4), (1.25, 0.23,
+  6)): uᵢ = (b.x cos θᵢ − b.z sin θᵢ, b.x sin θᵢ + b.z cos θᵢ); kᵢ = 2π / (L ℓᵢ); aᵢ = H ℓᵢ; qᵢ = s · min(aᵢ, 1 / (N kᵢ));
+  cᵢ = t · √(g kᵢ) / 2π (g = 9.81, voxel `FALL_GRAVITY_MS2`), its fraction fᵢ = cᵢ − ⌊cᵢ⌋ (the page works it out per
+  wave in double precision; a shader takes fᵢ, never t); ψᵢ = kᵢ (uᵢ · (x, z)) − 2π fᵢ + φᵢ.
+- **Sums**: height Σ aᵢ sin ψᵢ; move (dx, dz) = Σ qᵢ uᵢ cos ψᵢ; gx, gz = Σ aᵢ kᵢ uᵢ.x|z cos ψᵢ; with rᵢ = qᵢ kᵢ sin ψᵢ,
+  sxx = Σ rᵢ uᵢ.x², sxz = Σ rᵢ uᵢ.x uᵢ.z, szz = Σ rᵢ uᵢ.z².
+- **Normal**: the tangents (1 − sxx, gx, −sxz) and (−sxz, gz, 1 − szz) crossed, z × x: (−gz·sxz − (1 − szz)·gx,
+  (1 − szz)(1 − sxx) − sxz², −sxz·gx − gz·(1 − sxx)), made unit. Σ kᵢ qᵢ ≤ s ≤ 1, so the surface never folds.
+- The surface point lies at (x + dx, height, z + dz). `waveHeightAt` answers a world point: the still point found by
+  three fixed steps p ← (x, z) − move(p) (within millimetres of a 4.6 m swell), the wind read at the world point.
+
+**The wind the waves read**: m = strength + gust · G at the point (`windAt`'s point), G the gust pattern (`windGust`,
+the renderer's `WindField.sample` as arithmetic): the engine's neutral noise (`makeWindNoise`, 128² bytes; a scene's
+own `wind.noise` texture is the foliage's alone), read as a GPU reads it (texel (i, j) = byte j·128 + i, centres at
+(i + ½)/128, repeat, bilinear, level 0, byte/255); G = 0.65 · n(x/S − s₀, z/S − s₁) + 0.35 · n(x/(S·o) − s₂ + 0.37,
+z/(S·o) − s₃ + 0.71), S the global wind's size, o its second layer's size share, s the global scroll (`WindScroll`:
+fract(dir · speed / size · t) per layer, the second at speed·o_speed over S·o, carried on unbroken when the wind
+changes); where a zone moves the pattern (deviation δ > 0) G ← G + (F − G)·δ, F the flowing read of
+`WIND_FLOW_PERIOD_S` (6 s) periods as `windGust` writes it. The runtime's `WaveWind` makes the wind from the active
+scene's wind (null: `DEFAULT_WIND`) with the scripts' `setWind` shares blended over it, the loaded `windZone`s at
+their objects' world transforms this step, and the step clock (step / hz).
+
 **The dressing asset, format 1 (47b.8, G5)** (`content.dressings`, project-model `dressing.ts`; a project resource
 of kind `dressing`, each its own file `<name>.dressing.json`, `assets/dressings/` by default; set and deleted by
 `setDressing {dressing}` and `deleteDressing {dressingId}`). A dressing is `{dressingFormat, dressingId, name,
