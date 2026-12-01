@@ -4,7 +4,8 @@
  * ground rebuilds the far nodes and their bricks as before, with the channel; water filled into the pit (air to
  * liquid, the stroke feeding the liquid part alone) and its undo rebuild the channel of the node holding the pit's
  * surface and no node and no brick: every `L` and `B` file of the cache keeps its bytes, the `Q` file changes, and the
- * channel reads the water at its surface (the pit's water 0.5 m under the ground's top) and none after the undo.
+ * channel reads the water at its surface (the pit's water 0.5 m under the ground's top), its file served by the far
+ * route and by Play's, and none after the undo.
  */
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -124,6 +125,16 @@ describe('a liquid-only change and the far cache', () => {
     expect(changed.some((f) => f.startsWith('Q')), 'the channel written').toBe(true);
     // Row −4's bottom is 124 cells over the node's bottom (−128): 31 of its 2 m cells, 248 eighths.
     expect(pitColumn()).toEqual({ height: 248, material: WATER.voxel.id });
+    // The channel's files are served as the cache's are: the authoring route and Play's.
+    const q = changed.find((f) => f.startsWith('Q2/'))!;
+    const authoring = await fetch(`${base()}/api/v1/projects/${PROJECT}/voxels/${WORLD}/far/${q}`, { headers: auth });
+    expect(authoring.status).toBe(200);
+    const bytes = new Uint8Array(await authoring.arrayBuffer());
+    const set = backend._test.playContent.publish({ playSessionId: 'play-far-liquid', projectId: PROJECT, revision: await revision(), snapshotId: 'snap', buildId: 'build', contentDigest: 'd', manifestBytes: new Uint8Array(0), artifacts: [], voxelWorlds: [WORLD] });
+    expect(set.ok).toBe(true);
+    const play = await fetch(`http://127.0.0.1:${backend.portPreview}/play-content/${set.ok ? set.contentId : ''}/voxels/${WORLD}/far/${q}`);
+    expect(play.status, "Play's route serves the channel's file").toBe(200);
+    expect(new Uint8Array(await play.arrayBuffer())).toEqual(bytes);
 
     const undone = await applied('undo', {});
     expect(undone.nodes).toBe(0);
