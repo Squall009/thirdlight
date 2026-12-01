@@ -1236,7 +1236,7 @@ export class RuntimeInstance implements Runtime {
         P.end(S.physics);
         this.blocks?.afterPhysics(neutralFrame(stepOrdinal - 1));
         // What went into or came out of a fluid this step (scripts see it next step), and the splashes, wakes and mist it makes.
-        this.entities.voxels.afterPhysics(stepOrdinal, backup, this.sim.hz, (r) => this.presentation.pushEffect(r));
+        this.entities.voxels.afterPhysics(stepOrdinal, backup, this.sim.hz, (r) => this.presentation.pushEffect(r), this.audio);
       } catch (e) {
         this.sim.curr = cloneCurr(backup);
         this.faults.failStopFromError(e, stepOrdinal);
@@ -1372,7 +1372,7 @@ export class RuntimeInstance implements Runtime {
       // switches, the primitives; not while a game mode holds physics).
       P.begin(S.blocks);
       if (!held) this.blocks?.afterPhysics(action);
-      if (!held) this.entities.voxels.afterPhysics(ordinal, backup, this.sim.hz, (r) => this.presentation.pushEffect(r));
+      if (!held) this.entities.voxels.afterPhysics(ordinal, backup, this.sim.hz, (r) => this.presentation.pushEffect(r), this.audio);
       P.end(S.blocks);
     } catch (e) {
       this.faults.failStopFromError(e, stepIndex);

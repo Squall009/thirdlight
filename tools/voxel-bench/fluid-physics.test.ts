@@ -16,6 +16,8 @@
  *   onto the surface); a wake at its rate while a swimmer moves through the lake, none once it is still or drifts
  *   with the river; mist at the falls of a pool on a raised block north-west of the river (its rim pours 4 m down to
  *   the ground) when the camera is near, and none beside the still lake (more than the mist's reach from the block).
+ * - Ambient water sound (runtime `fluid-ambience.ts`, the audio commands the page takes): loops from the block's
+ *   falls, the flowing river and the lake's shore near the listener, pooled by grid cell, the nearest to a bound.
  * Counts and positions, never times.
  */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -29,6 +31,7 @@ import {
   physics3DConfigOf,
   registerSimulationModule,
   type ActionFrame,
+  type AudioCommand,
   type BehaviorArtifact,
   type EffectRequest,
   type FluidEventRecord,
@@ -37,6 +40,8 @@ import {
   type VoxelWorldPorts,
   type WaterAt,
   type WaterHit,
+  AMBIENT_MAX_EMITTERS,
+  AMBIENT_SPATIAL,
   MIST_MAX_PLAYS,
   SPLASH_MIN_SPEED_MS,
   WAKE_INTERVAL_S,
@@ -65,7 +70,8 @@ const GALE = { direction: [1, 0], strength: 1, gust: 0, gustFrequency: 0.3, turb
 const MATERIALS = [
   { materialId: 'rock', name: 'Rock', shader: 'standard', voxel: { id: MAT.rock, use: 'terrain' } },
   // Waves 0.3 m high in a full wind: what the scene's wind turns on and off.
-  { materialId: 'water', name: 'Water', shader: 'standard', voxel: { id: MAT.water, use: 'liquid', fluid: { waves: { amplitude: 0.3 } } }, physical: { density: 1000 } },
+  // Its ambient sound set (asset ids only: nothing is decoded in a simulation).
+  { materialId: 'water', name: 'Water', shader: 'standard', voxel: { id: MAT.water, use: 'liquid', fluid: { waves: { amplitude: 0.3 }, sound: { still: 'snd-lap', flowing: 'snd-stream', falling: 'snd-fall' } } }, physical: { density: 1000 } },
 ];
 
 let dir = '';
@@ -122,6 +128,8 @@ interface Game {
   ticks(): number;
   /** The effect requests the renderer would have taken, with the tick they were taken at. */
   readonly fx: (EffectRequest & { taken: number })[];
+  /** The audio commands the page would have taken. */
+  readonly audio: AudioCommand[];
   /** The fluid events in `ctx.water.events()`, and those in the player script's `ctx.events`. */
   readonly water: FluidEventRecord[];
   readonly owned: FluidEventRecord[];
@@ -204,12 +212,14 @@ async function game(start: readonly number[], controller: Record<string, unknown
   const now = { t: 0 };
   expect(rt.start().ok).toBe(true);
   const fx: (EffectRequest & { taken: number })[] = [];
+  const audio: AudioCommand[] = [];
   let ticks = 0;
   const tick = (): void => {
     now.t += DT;
     const t = rt.tick(now.t);
     ticks += 1;
     for (const r of rt.takeEffectRequests!()) fx.push({ ...r, taken: ticks });
+    audio.push(...(rt.takeAudioRequests?.() ?? []));
     if (!t.ok) {
       const d = (rt as Any).getDiagnostics();
       throw new Error(`tick failed: ${JSON.stringify(t.error)} ${JSON.stringify(d.ok ? d.diagnostics.errors.slice(-3) : d).slice(0, 1500)}`);
@@ -219,6 +229,7 @@ async function game(start: readonly number[], controller: Record<string, unknown
     rt,
     ticks: () => ticks,
     fx,
+    audio,
     log,
     water,
     owned,
@@ -481,6 +492,43 @@ describe("the fluids' effects", () => {
       expect(ofKind(lake, 'mist').map((m) => m.position)).toEqual([]);
     } finally {
       lake.dispose();
+    }
+  });
+});
+
+/** The ambient loops sounding: engine plays (negative handles) not stopped since. */
+function ambientLoops(g: Game): Extract<AudioCommand, { op: 'play' }>[] {
+  const stopped = new Set(g.audio.filter((c) => c.op === 'stop' && c.handle < 0).map((c) => (c as { handle: number }).handle));
+  return g.audio.filter((c): c is Extract<AudioCommand, { op: 'play' }> => c.op === 'play' && c.handle < 0 && !stopped.has(c.handle));
+}
+
+describe("the fluids' ambient sound", () => {
+  it('places loops from the falls, the flowing river and the shores near the listener, pooled to a bound, from the fluid\'s sound set', { timeout: 180_000 }, async () => {
+    const g = await game([-10, STAND_Y, 9], {});
+    try {
+      await g.ready();
+      await g.steps(150);
+      const loops = ambientLoops(g);
+      // Bounded: more pools sound round the listener (the lake's shore alone spans four pool cells) than play.
+      expect(loops.length).toBe(AMBIENT_MAX_EMITTERS);
+      for (const l of loops) expect([l.loop, l.bus, l.spatial]).toEqual([true, 'sfx', AMBIENT_SPATIAL]);
+      const of = (asset: string): number[][] => loops.filter((l) => l.assetId === asset).map((l) => [...l.position!]);
+      // The block's four falls pooled into one emitter (one pool cell) at their lips' middle, at the surface.
+      expect(of('snd-fall')).toEqual([[-14.5, 4, 10]]);
+      // The river flows (its guide) along its whole width: an emitter a pool cell it spans (three along x, two across z).
+      const stream = of('snd-stream');
+      expect(stream.length).toBe(6);
+      for (const p of stream) expect(p[0]! > -20 && p[0]! < -4 && p[1] === -0.5 && p[2]! > -2 && p[2]! < 2, JSON.stringify(p)).toBe(true);
+      // The nearest of the lake's shore pools: at its west bank (x 0 … 0.5 m), on the surface.
+      const lap = of('snd-lap');
+      expect(lap.length).toBe(1);
+      expect(lap[0]![0]! >= 0 && lap[0]![0]! <= 0.5 && lap[0]![1] === -0.5, JSON.stringify(lap)).toBe(true);
+      // Standing where it is, the chosen loops stay: no stop, no second play.
+      const commands = g.audio.length;
+      await g.steps(120);
+      expect(g.audio.slice(commands).filter((c) => (c.op === 'play' || c.op === 'stop') && c.handle < 0)).toEqual([]);
+    } finally {
+      g.dispose();
     }
   });
 });

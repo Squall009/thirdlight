@@ -128,7 +128,7 @@ export const flowSteps = (v: number): number => Math.max(-127, Math.min(127, Mat
 const S = SHAPE_FULL;
 
 /** The top (whole steps from row 0) of liquid cell (x, y, z), or null: it is not liquid, or something closes it above. */
-function topOf(c: FlowCells, x: number, y: number, z: number): number | null {
+export function liquidTopOf(c: FlowCells, x: number, y: number, z: number): number | null {
   const k = c.kind(x, y, z);
   if (k <= 0) return null;
   if (k < S) return y * S + k;
@@ -139,7 +139,7 @@ function topOf(c: FlowCells, x: number, y: number, z: number): number | null {
 /** A column's surface by row y: the highest top among rows y + 1, y and y − 1 (null: none, a shore or ground). */
 function surfaceNear(c: FlowCells, x: number, y: number, z: number): number | null {
   for (let r = y + 1; r >= y - 1; r--) {
-    const t = topOf(c, x, r, z);
+    const t = liquidTopOf(c, x, r, z);
     if (t !== null) return t;
   }
   return null;
@@ -239,11 +239,11 @@ export function liquidFlowAt(c: FlowCells, f: FlowField | null, x: number, y: nu
   const iz = Math.floor(z / m);
   let r = Math.floor(y / m);
   if (c.kind(ix, r, iz) <= 0) return null;
-  let top = topOf(c, ix, r, iz);
+  let top = liquidTopOf(c, ix, r, iz);
   for (let i = 0; top === null && i < FLOW_SURFACE_SEARCH_CELLS; i++) {
     if (c.kind(ix, r + 1, iz) <= 0) return null;
     r++;
-    top = topOf(c, ix, r, iz);
+    top = liquidTopOf(c, ix, r, iz);
   }
   if (top === null) return null;
   const material = c.material(ix, r, iz);
@@ -312,7 +312,7 @@ export function fallPointsIn(c: FlowCells, f: FlowField | null, box: CellBox): F
     // Lips by their plane (the side's coordinate and row) and their place along it.
     const lips = new Map<string, Array<{ along: number; top: number; foot: number; material: number }>>();
     for (let x = box.minX; x <= box.maxX; x++) for (let z = box.minZ; z <= box.maxZ; z++) for (let y = box.minY; y <= box.maxY; y++) {
-      const top = topOf(c, x, y, z);
+      const top = liquidTopOf(c, x, y, z);
       if (top === null || c.kind(x + dx, y, z + dz) !== LIQUID_OPEN) continue;
       if (groundUnder(c, x + dx, y, z + dz, FALL_SEARCH_CELLS) >= groundUnder(c, x, y, z, FALL_SEARCH_CELLS)) continue;
       const plane = dx !== 0 ? x : z;

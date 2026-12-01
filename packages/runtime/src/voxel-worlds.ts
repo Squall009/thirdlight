@@ -34,8 +34,8 @@
  * twice.
  */
 import { deepFreeze, threadProfiler } from '@thirdlight/shared';
-import { type FluidWaves, type WaveAnswer, controllerCapsuleOf, fluidWavesById, PHYSICAL_DEFAULTS, PRIMITIVE_DEFAULTS, flowFieldOf, fluidSettleRates, riverCourse, sourceWaterBodies, canonicalSpline, frameBudgetMs, isStampedObject, levelFrameBudget, qualityLevelsOf, resolveVoxelWorld, voxelMaterialInfos, voxelPortalOf, type VoxelPortalComponent, type EntityV3, type QualityLevelConfig, type VoxelMaterialInfo, type VoxelWorldComponent } from '@thirdlight/project-model';
-import { courseIndex, PROP_SAMPLES_PER_AXIS, propClearances, VOXEL_SIZE_M, type CellBox, type FallPoint, type FlowField, type PropShape, type SettleRiver } from '@thirdlight/voxel';
+import { type FluidWaves, type WaveAnswer, controllerCapsuleOf, fluidSoundsById, fluidWavesById, PHYSICAL_DEFAULTS, PRIMITIVE_DEFAULTS, flowFieldOf, fluidSettleRates, riverCourse, sourceWaterBodies, canonicalSpline, frameBudgetMs, isStampedObject, levelFrameBudget, qualityLevelsOf, resolveVoxelWorld, voxelMaterialInfos, voxelPortalOf, type VoxelPortalComponent, type EntityV3, type QualityLevelConfig, type VoxelMaterialInfo, type VoxelWorldComponent } from '@thirdlight/project-model';
+import { courseIndex, fallPointsIn, PROP_SAMPLES_PER_AXIS, propClearances, surfaceSoundsIn, VOXEL_SIZE_M, type CellBox, type FallPoint, type SurfaceSoundPoint, type FlowField, type PropShape, type SettleRiver } from '@thirdlight/voxel';
 import type { PhysicsPort3D } from './ports';
 import type { BehaviorVoxels, BehaviorVoxelWorld, VoxelChange, VoxelMismatch, VoxelPathAnswer, VoxelRayOptions, VoxelReachAnswer, VoxelRefused, VoxelRestoreResult, VoxelRings, VoxelSaveAnswer, VoxelSurfaceOptions, VoxelWaitAnswer, VoxelWalkOptions } from './voxel-api';
 import { noPathAnswer, noReachAnswer } from './voxel-paths';
@@ -44,6 +44,7 @@ import type { PortalProp } from './voxel-portals';
 import type { WorldTransform } from './world-transform';
 import { WaveWind } from './wave-wind';
 import { FluidEffects } from './fluid-effects';
+import { FluidAmbience, type FluidAmbienceSink } from './fluid-ambience';
 import { RuntimeWater } from './runtime-water';
 import type { WindBlendView } from './wind-blend';
 
@@ -187,6 +188,8 @@ export class RuntimeVoxels {
   readonly water: RuntimeWater;
   /** The fluids' splashes, wakes and fall mist (effect requests the runtime pushes after each step's fluid events). */
   readonly fluidEffects: FluidEffects;
+  /** The fluids' ambient sound near the listener (fluid-ambience.ts). */
+  readonly ambience: FluidAmbience;
   /** The transforms at the start of the step whose physics just ran (null outside {@link VoxelWorlds.afterPhysics}). */
   private stepStart: ReadonlyMap<string, { readonly position: readonly number[] }> | null = null;
   private stepHz = 60;
@@ -229,6 +232,13 @@ export class RuntimeVoxels {
       at: (x, y, z) => this.water.at(x, y, z),
       camera: () => view.camera() ?? (view.characters().length > 0 ? (view.positionOf(view.characters()[0]!) ?? null) : null),
       fallsIn: (box) => this.fallsIn(box),
+    });
+    const sounds = fluidSoundsById((ports?.materials ?? []) as Parameters<typeof fluidSoundsById>[0]);
+    this.ambience = new FluidAmbience({
+      listener: () => view.camera() ?? (view.characters().length > 0 ? (view.positionOf(view.characters()[0]!) ?? null) : null),
+      fallsIn: (box) => this.fallsIn(box),
+      surfacesIn: (box, stride) => this.surfacesIn(box, stride),
+      sounds: (id) => sounds.get(id),
     });
     const voxels = this;
     this.api = Object.freeze({
@@ -668,12 +678,13 @@ export class RuntimeVoxels {
    * the fluid effects they and the falls make. `start` holds the transforms as the step began, so a velocity is this
    * step's displacement (the runtime's previous transforms are a step older until the step ends).
    */
-  afterPhysics(stepIndex: number, start: ReadonlyMap<string, { readonly position: readonly number[] }>, hz: number, push: Parameters<FluidEffects['step']>[1]): void {
+  afterPhysics(stepIndex: number, start: ReadonlyMap<string, { readonly position: readonly number[] }>, hz: number, push: Parameters<FluidEffects['step']>[1], sounds?: FluidAmbienceSink): void {
     this.stepStart = start;
     this.stepHz = hz;
     try {
       this.water.step(stepIndex);
       this.fluidEffects.step(hz, push);
+      if (sounds !== undefined) this.ambience.step(sounds);
     } finally {
       this.stepStart = null;
     }
@@ -692,7 +703,20 @@ export class RuntimeVoxels {
   /** The loaded worlds' fall points in a box of cells, world by world in their order. */
   fallsIn(box: CellBox): FallPoint[] {
     const out: FallPoint[] = [];
-    for (const held of this.worlds.values()) out.push(...held.host.fallsIn(box));
+    for (const held of this.worlds.values()) {
+      const l = held.host.liquidCells();
+      if (l !== null) out.push(...fallPointsIn(l.cells, l.field, box));
+    }
+    return out;
+  }
+
+  /** The loaded worlds' sounding surfaces (flowing, shores) in a box of cells, a column every `stride`, world by world. */
+  surfacesIn(box: CellBox, stride: number): SurfaceSoundPoint[] {
+    const out: SurfaceSoundPoint[] = [];
+    for (const held of this.worlds.values()) {
+      const l = held.host.liquidCells();
+      if (l !== null) out.push(...surfaceSoundsIn(l.cells, l.field, box, stride));
+    }
     return out;
   }
 
@@ -702,6 +726,7 @@ export class RuntimeVoxels {
     this.waves.reset();
     this.water.reset();
     this.fluidEffects.reset();
+    this.ambience.reset();
     this.seconds = 0;
     this.pending = [];
     this.stepChanges = Object.freeze([]);

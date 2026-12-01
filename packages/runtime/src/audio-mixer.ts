@@ -228,6 +228,8 @@ export function spatialOf(options: AudioPlayOptions | undefined): AudioSpatial |
 export class AudioMixer {
   private readonly voices = new Map<number, VoiceState>();
   private nextHandle = 0;
+  /** The engine-placed loops' handles (counting down from −1: never a script's). */
+  private ambientHandle = 0;
   private queue: AudioCommand[] = [];
   private visible: readonly AudioFinishedEvent[] = Object.freeze([]);
   private playsStep = -1;
@@ -545,6 +547,22 @@ export class AudioMixer {
     this.sfxDuckLevel = 1;
     this.busMix.clear();
     this.push({ op: 'reset', stepIndex: this.stepOf() });
+  }
+
+  /**
+   * An engine-placed loop (the fluids' ambient sound, fluid-ambience.ts) on the sfx bus at a place: a handle of its
+   * own (negative, never a script's), kept out of the scripts' voices and state, so scripts' handles and the run's
+   * digest stay as without it.
+   */
+  ambientPlay(assetId: string, position: readonly [number, number, number], volume: number, spatial: AudioSpatial, fadeIn: number): number {
+    const handle = --this.ambientHandle;
+    this.push({ op: 'play', stepIndex: this.stepOf(), handle, assetId, bus: 'sfx', volume: clamp(volume, 0, 1), loop: true, pitch: 1, fadeIn, position: Object.freeze([position[0], position[1], position[2]]) as readonly [number, number, number], spatial });
+    return handle;
+  }
+
+  /** An engine-placed loop stops (fading out over `fade` seconds). */
+  ambientStop(handle: number, fade: number): void {
+    this.push({ op: 'stop', stepIndex: this.stepOf(), handle, fade });
   }
 
   take(): AudioCommand[] {

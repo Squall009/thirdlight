@@ -283,6 +283,7 @@ export type { BehaviorVoxels, BehaviorVoxelWorld, VoxelBox, VoxelChange, VoxelEd
 export type { BehaviorWater, FluidEventRecord, WaterAt, WaterHit } from './water-api';
 export { FLUID_EVENT_BAND_M, RuntimeWater, WATER_FOOT_LIFT_M, WATER_RAY_MAX_M } from './runtime-water';
 export { FluidEffects, MIST_HEIGHT_M, MIST_MAX_PLAYS, MIST_MIN_DROP_M, MIST_RADIUS_M, SPLASH_FULL_SPEED_MS, SPLASH_MIN_SPEED_MS, WAKE_INTERVAL_S, WAKE_MIN_SPEED_MS, type FluidEffectRequest, type FluidEffectsSource } from './fluid-effects';
+export { AMBIENT_FADE_S, AMBIENT_HEIGHT_M, AMBIENT_MAX_EMITTERS, AMBIENT_MIN_DROP_M, AMBIENT_POOL_M, AMBIENT_RADIUS_M, AMBIENT_SPATIAL, AMBIENT_STRIDE_CELLS, FluidAmbience, poolAmbient, type AmbientEmitter, type AmbientKind, type AmbientSounds, type FluidAmbienceSink, type FluidAmbienceSource } from './fluid-ambience';
 export { VoxelWorldHost, type VoxelFoci, type VoxelHostEvents, type VoxelWorldConnection, type VoxelMaterialSources, type VoxelWorldOpenOptions, type VoxelWorldPorts } from './voxel-world-host';
 export { gridStats, streamerCollisionFeed, VoxelGridHost, type VoxelGridBodyStats, type VoxelGridConnection } from './voxel-grid-host';
 export { coverKeepsClearOf, RuntimeVoxels, type VoxelWorldsView } from './voxel-worlds';

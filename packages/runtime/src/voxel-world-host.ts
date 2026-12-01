@@ -108,11 +108,10 @@ import {
   type GridPlacement,
   type ChunkBox,
   type CoverClearBoxes,
-  fallPointsIn,
   liquidColumnAt,
   liquidFlowAt,
   residentFlowCells,
-  type FallPoint,
+  type FlowCells,
   type FlowField,
   type LiquidColumnAnswer,
   type LiquidFlowAnswer,
@@ -885,13 +884,15 @@ export class VoxelWorldHost {
     return s === null || ![x, y, z].every(Number.isFinite) ? null : liquidColumnAt(residentFlowCells(s), s.flow.field, x, y, z);
   }
 
-  /** The fall points of the world grid's liquid in a box of cells (its resident cells; what mist and sound place from). */
-  fallsIn(box: CellBox): FallPoint[] {
+  /**
+   * The world grid's resident cells as the flow reads them, with its flow records (null: not open): what the fall
+   * points and the sounding surfaces in a box are read from (mist and ambient sound place from them).
+   */
+  liquidCells(): { readonly cells: FlowCells; readonly field: FlowField | null } | null {
     const s = this.streamer;
-    return s === null ? [] : fallPointsIn(residentFlowCells(s), s.flow.field, box);
+    return s === null ? null : { cells: residentFlowCells(s), field: s.flow.field };
   }
 
-  /** The world's prop lighting channel (null until the world is open): what the light tracer reads, with `coverageAt`. */
   /**
    * The water that refills besides the world's own sea and table (source bodies and rivers of the loaded scenes, in
    * cells) and each liquid's flow rate: given by the worlds' owner when a scene brought or took one.
@@ -950,6 +951,7 @@ export class VoxelWorldHost {
     return t === null ? null : { ...t.settle.stats, active: t.settle.activeCount, parked: t.settle.parkedCount, overSlice: this.settleOverSlice };
   }
 
+  /** The world's prop lighting channel (null until the world is open): what the light tracer reads, with `coverageAt`. */
   get lightChannel(): PropLightChannel | null {
     return this.props.channel;
   }
