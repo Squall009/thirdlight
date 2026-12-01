@@ -194,7 +194,7 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 | 49a.4 | done 2026-11-30: the settle (voxel `water/settle.ts`): an active set ticked in key order at 20 Hz of game time, ≤2,048 cells moving a tick; sources (sea, `source` bodies, rivers, the table's seep), down, sideways by flow rate, a level search; written a chunk a write through the overlay; the editor's table preview fills its stroke. D782/D783 to 49b. Results §9 |
 | 49a.5 | done 2026-12-01: waves (project-model `fluid-waves.ts`: a Gerstner sum of W1 `waves`, turned and driven by the wind, flat with none); the gust pattern moved to project-model `wind-gust.ts` (bytes, the GPU's read, scroll; the renderer imports it); runtime `WaveWind`, `RuntimeVoxels.wavesAt`; parity fixture `tests/fixtures/fluid-waves/`. Results §9 |
 | 49a.6 | done 2026-12-01: `ctx.water` (`at`: in-fluid, surface with waves, level, depth, bed, flow, density; `raycast`; `events()` and owners' `ctx.events`), swimming (optional `swimDepth`, `swimFloat`, `swimSpeed`, `swimClimbOut`; both profiles, free and on a plane; climbs out), the scene's wind to the waves. Buoyancy: owner stop (no dynamic bodies, §8). Results §9 |
-| 49a.7 | close: review (D901–D911), fixes D901–D904, D907, D909, D906 in part; check green. Phase run at f1be8605 RED: relief units (main's roof path, D912 fixed), E12 (cache behind: D865), L34 (no light: lamp laid); retakes settled. Acceptance and merge are the lead's. §9 |
+| 49a.7 | closed 2026-12-01: review (D901–D911), fixes, phase run at f1be8605 RED (relief: main's D829, D912 fixed; E12: D865, retaken; L34 lit, retaken; L3 lighting), check on 801d8791 green, picture read (none worse), acceptance-49a (5 q) on the review page. Buoyancy an owner stop. Merge and deploy wait for the owner. §9 |
 | 49b.0 | not started |
 | 49b.1 | not started |
 | 49b.2 | not started |
@@ -975,6 +975,22 @@ Causes and fixes (phase-fix agent):
   `relief`, `relief-ring` (bench), `relief-mesh`, `relief-ring` (voxel), `voxel-relief`, `roof-mesher`, `mesh-cases`,
   `lighting-cameras`, `picture-list`, `bench-water`: green.
 
+
+### 49a.7 the close
+
+- **Picture read** (a fresh agent, the pack `~/.cache/thirdlight-pictures/gate-phase-20261201-032100/`, read.md there):
+  52 pictures; 36 as before, 14 changed as expected (the town water's record colour, wet banks, the sea in L35, gables
+  smoother since main's D829, L34 lit), 2 unsettled (L3: the light volume, D852's kind; E12: D865, retaken settled).
+  L34 and E12 in the pack are the retakes after the fixes (29ec13c4; E12 on a current far cache). No new D-row.
+- **Last check** on the final code (801d8791): GREEN, 291 s (`gate-check-20261201-052356`).
+- **Closed at the phase end**: D855, D901–D904, D907, D909, D912 moved to `audit-closed.md`; open from 49a: D900,
+  D905, D906, D908, D910, D911.
+- **Test time**: 9 checks, 9 `--failed`, one whole-check rerun (49a.1's), 3,887 s; the phase run 3,126 s: about
+  117 min against the 75 planned (§7). Agent time about 13 hours against 30–45 estimated.
+- **Outside the repo**: the host's hourly `~/.cache/clean-disk-tmp.sh` now deletes an empty folder only after 6 hours
+  (the cause of the export reds; "Check flake" under 49a.3). The owner is told.
+- **Acceptance**: `docs/briefs/acceptance-49a.md` (five questions), published with `tools/review/add-phase.mjs`
+  (the page keeps 49a and 48). The merge into `main` and the deploy wait for the owner's word.
 ## 10. Questions (at most five; each default stands if not answered)
 
 1. **Two sub-phases.** 49a (data, flow, settle, physics, queries) closes, merges and deploys before 49b (the look,
