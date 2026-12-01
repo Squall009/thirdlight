@@ -1634,6 +1634,7 @@ Causes and fixes (phase-fix agent):
   - E16 wading: the pale square flecks behind the walker are gone; no wake fleck can be made out in the still (soft dots at half alpha on bright water); the sprite shows as a round soft dot in the asset browser. The framing differs (the walker nearer the lake's edge). Motion unverified. Sure: medium.
 - **Staging** left stopped; far cache revision 1125 = the world's 1125; no bench folder left.
 - **D-rows**: D915, D916, D919, D920 fixed; D922 opened; D917 (agent B), D918 (owner's call), D921 open.
+- **Check**: generators (no change), build, lint, docs check by hand; `tools/gate.sh check` at 8db0c553 RED, 369 s (`gate-check-20261201-233252`, load mean 20.4): `fluid-physics.test.ts` (the four falls' loop pooled from three: the wait now asks the runtime's own `fallsIn` for the block's four falls, as the sweep reads them) and `voxel-sea.test.ts` (ECONNRESET on a GET after the far build: an idle keep-alive socket the backend had closed; its JSON GETs resend once on that reset); `--failed` at d5fd7dd3 GREEN, 129 s (`gate-check-20261201-234256`). Test time about 9 min of checks, 8 min of pictures and probes.
 
 ## 10. Questions (at most five; each default stands if not answered)
 
