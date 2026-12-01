@@ -15,10 +15,14 @@
  *   where a valley meets the world's west edge with its floor under the level; the sea cameras frame that place. The
  *   backend floods its mask from the world's edge and every reader composes its cells (none is written).
  *
+ * A run cut midway (its undo never ran) leaves these in the world; the next run takes them out first
+ * ({@link takeOutBenchWater}) and builds on the world as generated, never on what the cut run left.
+ *
  * Engine-owned test data for pictures, not a product feature.
  */
 import { fluidPreset, liquidPresetMaterial } from '@thirdlight/project-model';
-import { VOXEL_ROLE, VOXEL_SIZE_M } from '@thirdlight/voxel';
+import { applyEdit, canonicalEditCommand, chunkGrid, createDenseChunk, createWorldStore, valueMaterial, valueRole, valueShape, valueWetness, VOXEL_ROLE, VOXEL_SIZE_M, type DenseChunk, type VoxelEditCommand, type VoxelRecord } from '@thirdlight/voxel';
+import { FAR_WORLD_GRID, farWorldChunks } from './far-world';
 import { MAT } from './world-kit';
 
 /** The worlds' water: its material record is the bench's (textures-cli.ts `--water`), never placed or taken out here. */
@@ -121,29 +125,164 @@ export interface BenchWaterApi {
 export type BenchWaterPart = 'lake' | 'river' | 'fall' | 'lava' | 'sea';
 export const BENCH_WATER_PARTS: readonly BenchWaterPart[] = Object.freeze(['lake', 'river', 'fall', 'lava', 'sea']);
 
-/** `setComponent`'s args for the world's object with the bench's sea set on its `voxelWorld` (the rest as it is). */
-/** Objects a page of the bench sea's query reads. */
+/** Objects a page of the bench water's object query reads. */
 const SEA_QUERY_PAGE = 500;
 
+/** `setComponent`'s args for the world's object with the bench's sea set on its `voxelWorld` (the rest as it is). */
 async function seaComponent(b: BenchWaterApi, world: string): Promise<Record<string, unknown>> {
-  // The query filters by no voxel component: every object is read a page at a time.
-  for (let offset = 0; ; offset += SEA_QUERY_PAGE) {
-    const q = await b.query('queryEntities', { limit: SEA_QUERY_PAGE, offset });
-    const rows = (q['entities'] ?? []) as Array<{ id: string; components?: Record<string, unknown> }>;
-    for (const e of rows) {
-      const v = e.components?.['voxelWorld'] as Record<string, unknown> | undefined;
-      if (v?.['world'] === world) return { entityId: e.id, component: 'voxelWorld', value: { ...v, sea: { level: BENCH_SEA.level, material: BENCH_WATER_ID } } };
-    }
-    if (rows.length < SEA_QUERY_PAGE || offset + rows.length >= Number(q['total'] ?? 0)) break;
+  const { worldObject } = await benchObjects(b, world);
+  if (worldObject === null) throw new Error(`the bench sea: no object brings voxel world ${world}`);
+  return { entityId: worldObject.id, component: 'voxelWorld', value: { ...worldObject.voxelWorld, sea: { level: BENCH_SEA.level, material: BENCH_WATER_ID } } };
+}
+
+/** The bench water's objects by name: what a take-out deletes. */
+const BENCH_WATER_OBJECTS: readonly string[] = Object.freeze(['Bench lake', WATER_RIVER.name, WATER_FALL.name]);
+
+/** Cells set back to one value (x y z flat, cells), as a `set` stroke carries them. */
+export interface GroundPatch {
+  readonly voxel: { readonly material: number; readonly role: number; readonly shape: number; readonly wetness: number };
+  readonly cells: number[];
+}
+
+/** A brush stroke's cell box (inclusive), from its points and half extents. */
+function strokeBox(stroke: Record<string, unknown>): { lo: number[]; hi: number[] } {
+  const p = stroke['points'] as number[];
+  const size = stroke['size'] as number[];
+  const lo = [Infinity, Infinity, Infinity];
+  const hi = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < p.length; i += 3) for (let a = 0; a < 3; a++) {
+    lo[a] = Math.min(lo[a]!, p[i + a]! - size[a]! - 1);
+    hi[a] = Math.max(hi[a]!, p[i + a]! + size[a]! + 1);
   }
-  throw new Error(`the bench sea: no object brings voxel world ${world}`);
+  return { lo, hi };
 }
 
 /**
- * Places the bench water's `parts` in `world`; returns what was written and the undo. A step refused `no_change`
- * (a run that did not finish left it) is said and left; only the steps this call wrote are undone.
+ * The ground the bench's digs take (the lake's bowl, the lava trench) as the 8 km world's generator writes it
+ * (far-world.ts, the one generator behind its region files): every cell a dig empties, grouped by its generated
+ * value. Setting them back puts the world's cells there as generated, whatever a cut run left (the dug air, the lake's
+ * water, the lava).
+ */
+export function benchWaterGround(parts: readonly BenchWaterPart[] = BENCH_WATER_PARTS): GroundPatch[] {
+  const key = parts.join(',');
+  let held = groundHeld.get(key);
+  if (held === undefined) groundHeld.set(key, (held = generatedGround(parts)));
+  return held;
+}
+
+/** The ground patches made once a process (the generator takes seconds over the bowl's chunks). */
+const groundHeld = new Map<string, GroundPatch[]>();
+
+function generatedGround(parts: readonly BenchWaterPart[]): GroundPatch[] {
+  const strokes = [...(parts.includes('lake') ? [lakeBowlStroke()] : []), ...(parts.includes('lava') ? [lavaTrenchStroke()] : [])];
+  if (strokes.length === 0) return [];
+  const grid = FAR_WORLD_GRID;
+  const boxes = strokes.map(strokeBox);
+  const chunks: Array<[number, number, number]> = [];
+  const seen = new Set<string>();
+  for (const { lo, hi } of boxes) {
+    for (let cx = lo[0]! >> grid.shift; cx <= hi[0]! >> grid.shift; cx++) for (let cy = lo[1]! >> grid.shift; cy <= hi[1]! >> grid.shift; cy++) for (let cz = lo[2]! >> grid.shift; cz <= hi[2]! >> grid.shift; cz++) {
+      const k = `${cx},${cy},${cz}`;
+      if (!seen.has(k)) chunks.push([cx, cy, cz]);
+      seen.add(k);
+    }
+  }
+  const generated = createWorldStore(chunkGrid(grid.edge));
+  const dug = createWorldStore(chunkGrid(grid.edge));
+  for (const [k, cells] of farWorldChunks(chunks)) {
+    const [cx, cy, cz] = k.split(',').map(Number) as [number, number, number];
+    const dense: DenseChunk = typeof cells === 'number' ? uniformChunk(cells) : cells;
+    generated.importChunk(cx, cy, cz, dense);
+    dug.importChunk(cx, cy, cz, dense);
+  }
+  for (const stroke of strokes) applyEdit({ store: () => dug }, canonicalEditCommand(stroke as never) as VoxelEditCommand);
+  const byValue = new Map<string, GroundPatch>();
+  const a: VoxelRecord = { material: 0, role: 0, shape: 0, wetness: 0 };
+  const d: VoxelRecord = { material: 0, role: 0, shape: 0, wetness: 0 };
+  const done = new Set<string>();
+  for (const { lo, hi } of boxes) {
+    for (let x = lo[0]!; x <= hi[0]!; x++) for (let y = lo[1]!; y <= hi[1]!; y++) for (let z = lo[2]!; z <= hi[2]!; z++) {
+      generated.voxelAt(x, y, z, a);
+      dug.voxelAt(x, y, z, d);
+      if (a.material === d.material && a.role === d.role && a.shape === d.shape && a.wetness === d.wetness) continue;
+      const at = `${x},${y},${z}`;
+      if (done.has(at)) continue;
+      done.add(at);
+      const key = `${a.material},${a.role},${a.shape},${a.wetness}`;
+      let patch = byValue.get(key);
+      if (patch === undefined) byValue.set(key, (patch = { voxel: { material: a.material, role: a.role, shape: a.shape, wetness: a.wetness }, cells: [] }));
+      patch.cells.push(x, y, z);
+    }
+  }
+  return [...byValue.values()];
+}
+
+/** A chunk of one value. */
+function uniformChunk(v: number): DenseChunk {
+  const c = createDenseChunk(FAR_WORLD_GRID);
+  c.material.fill(valueMaterial(v));
+  c.role.fill(valueRole(v));
+  c.shape.fill(valueShape(v));
+  c.wetness.fill(valueWetness(v));
+  return c;
+}
+
+/** The world's object (the one bringing voxel world `world`) and its `voxelWorld` component, a page of objects at a time. */
+async function benchObjects(b: BenchWaterApi, world: string): Promise<{ worldObject: { id: string; voxelWorld: Record<string, unknown> } | null; benchIds: string[] }> {
+  let worldObject: { id: string; voxelWorld: Record<string, unknown> } | null = null;
+  const benchIds: string[] = [];
+  // The query filters by no voxel component: every object is read a page at a time.
+  for (let offset = 0; ; offset += SEA_QUERY_PAGE) {
+    const q = await b.query('queryEntities', { limit: SEA_QUERY_PAGE, offset });
+    const rows = (q['entities'] ?? []) as Array<{ id: string; name?: string; components?: Record<string, unknown> }>;
+    for (const e of rows) {
+      const v = e.components?.['voxelWorld'] as Record<string, unknown> | undefined;
+      if (v?.['world'] === world && worldObject === null) worldObject = { id: e.id, voxelWorld: v };
+      if (e.name !== undefined && BENCH_WATER_OBJECTS.includes(e.name)) benchIds.push(e.id);
+    }
+    if (rows.length < SEA_QUERY_PAGE || offset + rows.length >= Number(q['total'] ?? 0)) break;
+  }
+  return { worldObject, benchIds };
+}
+
+/**
+ * Takes out whatever of the bench water is in `world` (a cut run's leftovers; nothing when the world is as generated):
+ * its objects (the lake's body, the river, the fall) deleted, the bench's sea taken off the world's object, the ground
+ * of the lake's bowl and the lava trench set back to the generated world's cells (a `set` stroke a value, each
+ * refused `no_change` where nothing is left), then the bench lava's material deleted. Every step is a command; the far
+ * cache is read once after, so the backend builds what changed. Returns what it took out.
+ */
+export async function takeOutBenchWater(b: BenchWaterApi, world: string, log: (s: string) => void = console.log): Promise<{ readonly objects: number; readonly sea: boolean; readonly cells: number; readonly lava: boolean }> {
+  const { worldObject, benchIds } = await benchObjects(b, world);
+  for (const id of benchIds) await b.command('deleteEntity', { entityId: id });
+  const sea = worldObject?.voxelWorld['sea'] as { level?: number; material?: number } | undefined;
+  const benchSea = sea !== undefined && sea.level === BENCH_SEA.level && sea.material === BENCH_WATER_ID;
+  if (benchSea) {
+    const { sea: _bench, ...rest } = worldObject!.voxelWorld;
+    await b.command('setComponent', { entityId: worldObject!.id, component: 'voxelWorld', value: rest });
+  }
+  let cells = 0;
+  for (const patch of benchWaterGround()) {
+    const r = await b.raw('editVoxels', { world, command: { v: 3, grid: 0, kind: 'set', cells: patch.cells, voxel: patch.voxel } });
+    const code = (r['error'] as { code?: string } | undefined)?.code;
+    if (r['ok'] !== true && code !== 'no_change') throw new Error(`the bench water's ground: ${JSON.stringify(r).slice(0, 400)}`);
+    if (r['ok'] === true) cells += Number(r['cells'] ?? patch.cells.length / 3);
+  }
+  const lava = await b.raw('deleteMaterial', { materialId: BENCH_LAVA_MATERIAL.materialId });
+  const took = { objects: benchIds.length, sea: benchSea, cells, lava: lava['ok'] === true };
+  if (took.objects > 0 || took.sea || took.cells > 0 || took.lava) {
+    log(`bench water: a run before this one left ${JSON.stringify(took)}: taken out`);
+    await b.settleFar?.().catch((e: unknown) => log(`bench water: the far cache was not read after the take-out: ${String(e)}`));
+  }
+  return took;
+}
+
+/**
+ * Places the bench water's `parts` in `world`; returns what was written and the undo. What a cut run left is taken
+ * out first ({@link takeOutBenchWater}), so every step is written here and the undo takes all of them out.
  */
 export async function placeBenchWater(b: BenchWaterApi, world: string, parts: readonly BenchWaterPart[] = BENCH_WATER_PARTS, log: (s: string) => void = console.log): Promise<{ readonly facts: Record<string, unknown>; undo(): Promise<void> }> {
+  await takeOutBenchWater(b, world, log);
   const lava = parts.includes('lava');
   if (lava) await b.command('setMaterial', { material: BENCH_LAVA_MATERIAL });
   const steps: Array<[string, string, Record<string, unknown>]> = [];
@@ -157,11 +296,14 @@ export async function placeBenchWater(b: BenchWaterApi, world: string, parts: re
   for (const [name, op, args] of steps) {
     const r = await b.raw(op, args);
     const code = (r['error'] as { code?: string } | undefined)?.code;
-    if (r['ok'] === true) written++;
-    else if (code !== 'no_change') throw new Error(`the bench water's ${name}: ${JSON.stringify(r).slice(0, 400)}`);
-    const voxels = (r['voxels'] ?? null) as unknown;
-    facts[`${name} written`] = r['ok'] === true ? { cells: r['cells'] ?? null, parts: r['parts'] ?? null, createdId: r['createdId'] ?? null, voxels } : 'there already (a run before this one left it)';
-    log(`bench water: ${name} ${r['ok'] === true ? 'written' : 'there already'}`);
+    if (r['ok'] !== true) {
+      // What this call wrote is taken out again before it says why it stopped.
+      for (let k = 0; k < written; k++) await b.raw('undo', {});
+      throw new Error(`the bench water's ${name}${code === 'no_change' ? ' is there after the take-out' : ''}: ${JSON.stringify(r).slice(0, 400)}`);
+    }
+    written++;
+    facts[`${name} written`] = { cells: r['cells'] ?? null, parts: r['parts'] ?? null, createdId: r['createdId'] ?? null, voxels: (r['voxels'] ?? null) as unknown };
+    log(`bench water: ${name} written`);
   }
   return {
     facts,
