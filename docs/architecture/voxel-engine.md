@@ -360,8 +360,9 @@ page in the same commit.
   stopped), at most `SETTLE_CELLS_PER_TICK` moving: a source fills first (the sea's, a `source` body's and a river's
   cells as shipped refill; ground the world ships that a dig opened under the water table seeps full), then down,
   then sideways toward neighbours two steps lower, a liquid's flow rate (W1 `flow.flowRate`, else its profile's:
-  water 1, lava 0.05) setting how often; a surface a step off its neighbours searches its row (at most
-  `SETTLE_LEVEL_SEARCH_CELLS`) for a low or high place a step goes to, so it comes level within a step. Fill steps
+  water 1, lava 0.05) setting how often: each look adds it to the waiting cell's own share, kept while the bound
+  carries the cell, so a slow liquid moves however large its active set; a rate of 0 only falls); a surface a step
+  off its neighbours searches its row (at most `SETTLE_LEVEL_SEARCH_CELLS`) for a low or high place a step goes to, so it comes level within a step. Fill steps
   are integers and kept exactly (only sources add); the world's edge (the box its listed region files cover,
   `regionFilesColumns`, given by the ports as the connection's `columns`) holds liquid as a wall. Its writes are one change a tick, a write a chunk through the
   runtime overlay (`VoxelStreamer.editCells`: liquid-only cells feed the liquid part, the banks it wets the shader

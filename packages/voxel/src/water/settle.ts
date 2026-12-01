@@ -25,8 +25,13 @@
  *   {@link SETTLE_LEVEL_SEARCH_CELLS} at most) for a place two steps under it
  *   or one that falls, and one step goes there: a surface comes level within a
  *   step, never to a slope of a step a cell. A liquid's flow rate sets how
- *   often it moves sideways: a rate of 1 every tick, 0.05 every twentieth
- *   (read off the tick count, never off time). A cell that sleeps a step
+ *   often it moves sideways: each look at a cell waiting to move sideways
+ *   adds its rate to the cell's own share, and it moves when the share
+ *   makes a whole (a rate of 1 every look, 0.05 every twentieth; never off
+ *   time). The share stays with the cell while it waits, so a cell the bound
+ *   carries to later ticks keeps its phase and a slow liquid moves however
+ *   large its active set; a rate of 0 never moves sideways (its cells only
+ *   fall, and sleep). A cell that sleeps a step
  *   under a neighbour wakes that neighbour (its low place may now lie past
  *   it), so a surface a drain left as a staircase comes level.
  *
@@ -39,11 +44,11 @@
  * when the chunk arrives. The ground beside a surface the settle wrote is
  * wetted by the bank's rule (bank.ts), only ever wetter.
  *
- * Deterministic: the same cells, active set, carried position and tick count
- * give the same writes, whatever the chunks' load order, the workers or the
- * frame rate. Its only state besides the cells is the active set, the
- * carried position and the tick count; none of it is saved: a restore wakes
- * the cells its save changed.
+ * Deterministic: the same cells, active set, carried position and waiting
+ * cells' shares give the same writes, whatever the chunks' load order, the
+ * workers or the frame rate. Its only state besides the cells is the active
+ * set, the carried position and the shares; none of it is saved: a restore
+ * wakes the cells its save changed.
  *
  * Pure: the world is read through the caller's reader; each tick's writes are
  * returned, never made.
@@ -72,7 +77,7 @@ export const SETTLE_LEVEL_SEARCH_CELLS = 1024;
 /** Ticks a second of game time: the settle steps on the fixed simulation step at this rate. */
 export const SETTLE_TICK_HZ = 20;
 
-/** A flow rate's steps (thousandths): a liquid of rate r moves sideways on the ticks where ⌊t·r⌋ grows. */
+/** A flow rate's steps (thousandths): a waiting cell's share grows by its rate in these at each look, and a whole is this. */
 const RATE_STEPS = 1000;
 
 /** How far above or below a river's course its shipped cells count as its own (metres). */
@@ -182,7 +187,10 @@ export class FluidSettle {
   private readonly pending = new Map<number, number>();
   /** Where the last tick stopped when it left cells for the next (-1: it took them all). */
   private cursor = -1;
-  private tickNo = 0;
+  /** Each cell waiting on its liquid's rate to move sideways: its share so far (thousandths, under a whole). */
+  private readonly shares = new Map<number, number>();
+  /** The cells whose share made a whole at this tick's look (they may move sideways in its step). */
+  private readonly due = new Set<number>();
   private parkAt = '';
   private readonly near: CourseNear = { d: 0, y: 0, half: 0, tx: 0, tz: 0 };
   readonly stats: SettleStats = { ticks: 0, moved: 0, movedMax: 0, steps: 0, added: 0, banks: 0, carried: 0 };
@@ -259,13 +267,14 @@ export class FluidSettle {
     this.parked.clear();
     this.pending.clear();
     this.cursor = -1;
-    this.tickNo = 0;
+    this.shares.clear();
+    this.due.clear();
   }
 
   /** One tick: the cells that move, moved; their writes returned (sorted by cell, each once, only real changes). */
   tick(): CellWrites {
-    this.tickNo++;
     this.stats.ticks++;
+    this.due.clear();
     const keys = Float64Array.from(this.active).sort();
     const n = keys.length;
     let start = 0;
@@ -285,7 +294,8 @@ export class FluidSettle {
     for (; looked < n && looked < SETTLE_LOOKS_PER_TICK && take.length < SETTLE_CELLS_PER_TICK; looked++) {
       const k = keys[(start + looked) % n]!;
       const [x, y, z] = unkey(k);
-      const l = this.look(x, y, z);
+      const l = this.look(x, y, z, k);
+      if (l !== Look.Wait) this.shares.delete(k);
       if (l === Look.Move) take.push(k);
       else if (l === Look.Sleep) this.active.delete(k);
       else if (l === Look.Park) {
@@ -302,7 +312,7 @@ export class FluidSettle {
     let moved = 0;
     for (const k of take) {
       const [x, y, z] = unkey(k);
-      if (this.step(x, y, z)) moved++;
+      if (this.step(x, y, z, this.due.has(k))) moved++;
       else this.active.delete(k);
     }
     this.stats.moved += moved;
@@ -361,11 +371,25 @@ export class FluidSettle {
     return this.accepts(v, target & MATERIAL_ID_MAX, x, y, z) && fillOf(v) < valueShape(target);
   }
 
-  /** Whether the liquid of `material` may move sideways this tick (its rate). */
-  private sidewaysNow(material: number): boolean {
-    const r = Math.round(Math.max(0, this.rateOf(material)) * RATE_STEPS);
+  /**
+   * Whether cell `k`, waiting to move sideways, may do so at this look (its liquid's rate added to its share; a whole
+   * spent). A rate of 1 or more always may; 0 never.
+   */
+  private sidewaysDue(k: number, material: number): boolean {
+    const r = this.rateSteps(material);
     if (r >= RATE_STEPS) return true;
-    return Math.floor((this.tickNo * r) / RATE_STEPS) > Math.floor(((this.tickNo - 1) * r) / RATE_STEPS);
+    const share = (this.shares.get(k) ?? 0) + r;
+    if (share >= RATE_STEPS) {
+      this.shares.delete(k);
+      return true;
+    }
+    this.shares.set(k, share);
+    return false;
+  }
+
+  /** A liquid's rate in thousandths ({@link RATE_STEPS} or more: it moves sideways at every look). */
+  private rateSteps(material: number): number {
+    return Math.round(Math.max(0, this.rateOf(material)) * RATE_STEPS);
   }
 
   private park(x: number, y: number, z: number): Look {
@@ -374,8 +398,8 @@ export class FluidSettle {
     return Look.Park;
   }
 
-  /** What a cell would do now (nothing written). */
-  private look(x: number, y: number, z: number): Look {
+  /** What a cell (key `k`) would do now (nothing written but its share). */
+  private look(x: number, y: number, z: number, k: number): Look {
     if (this.world.outside?.(x, y, z) === true) return Look.Sleep;
     const v = this.get(x, y, z);
     if (v === FILL_OUTSIDE) return this.park(x, y, z);
@@ -386,6 +410,7 @@ export class FluidSettle {
     const b = this.get(x, y - 1, z);
     if (b === FILL_OUTSIDE) return this.park(x, y - 1, z);
     if (this.accepts(b, m, x, y - 1, z) && fillOf(b) < SHAPE_FULL) return Look.Move;
+    if (this.rateSteps(m) === 0) return Look.Sleep;
     let side = false;
     let step = false;
     let higher = 0;
@@ -405,11 +430,13 @@ export class FluidSettle {
       if (higher > 0) for (const [dx, dz] of SIDES) if (fillOf(this.get(x + dx, y, z + dz)) === f + 1 && isLiquid(this.get(x + dx, y, z + dz))) this.wake(x + dx, y, z + dz);
       return Look.Sleep;
     }
-    return this.sidewaysNow(m) ? Look.Move : Look.Wait;
+    if (!this.sidewaysDue(k, m)) return Look.Wait;
+    this.due.add(k);
+    return Look.Move;
   }
 
-  /** A cell's move: refill, down, then sideways. False: nothing moved. */
-  private step(x: number, y: number, z: number): boolean {
+  /** A cell's move: refill, down, then sideways (`due`: its look found its share whole). False: nothing moved. */
+  private step(x: number, y: number, z: number, due: boolean): boolean {
     let v = this.get(x, y, z);
     if (v === FILL_OUTSIDE) return false;
     let changed = false;
@@ -438,7 +465,7 @@ export class FluidSettle {
       changed = true;
       downOpen = g + amt < SHAPE_FULL;
     }
-    if (f > 0 && !downOpen && this.sidewaysNow(m)) {
+    if (f > 0 && !downOpen && (due || this.rateSteps(m) >= RATE_STEPS)) {
       const f0 = f;
       const sides: { x: number; z: number; fill: number }[] = [];
       for (const [dx, dz] of SIDES) {
