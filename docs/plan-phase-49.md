@@ -200,7 +200,7 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 | 49b.2 | done 2026-12-01: eye in a fluid (`liquidEyeIn` over the chunks' runs), underwater pass after the fog volumes (`fluid-underwater.ts`: waterline from the waves' height, tint, fog, caustics, shafts at medium/high), Snell's window and mirror from below, sfx/voice low-pass by muffle, ambient loops from falls, flow, shores (8, pooled). Shallow caustics cut. §9 |
 | 49b.3 | done 2026-12-01: the far liquid channel (W7) built with the far nodes from the chunks they read, alone after a liquid-only change (no node, no brick: D783 fixed, D782 narrowed to gas); far water drawn from it (`voxel-far-liquid.ts`: flat lit quads in the fluid's colour, sky reflected, fogged), hidden where level 0 draws. Sea horizon cut. D916 opened. §9 |
 | 49b.4 | done 2026-12-01: Fluid card (presets ocean…acid as full blocks in project-model, every W1 field, the look's graph), Make a water material on the presets; Flow rail (a guide by a drag, arrows from `flowArrowsIn`); sea and table fields with rings, Source, the Sculpt table preview (D910 fixed); fluids move in the Scene view, its settle signal ignores them. E17, E18. §9 |
-| 49b.5 | not started |
+| 49b.5 | done 2026-12-01: the tier table's `fluid` row (refraction, caustics, shafts, ripple 128/256/512², wave rows 4/8/8; low: no copy, no shafts), the constants moved in; memory rows `fluidRipples`, `sceneColour`; the settle's one bound named per tier; manual Fluids and Fluids in a game, tool docs, skill, voxel-engine. Perf at low: GPU frame 24.3 ms (48: 12.3), fluid share not separable. §9 |
 | 49b.6 | not started |
 
 ## 7. How this phase is run
@@ -645,6 +645,40 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
      view keeps drawing, so the temporal upscale no longer holds its last frame there.
   8. **The settle never runs in the Scene view**: no editor source names the run-time settle or the world host that
      steps it; the editor's bodies regenerate exactly instead (as 49a.4 #3 of the plan's defaults).
+
+- **2026-12-01 — 49b.5, defaults chosen, owner to confirm**:
+  1. **The fluids' tier row** (project-model `LIGHTING_TIER_SETTINGS[tier].fluid`, `FluidTierSettings`; 49b.0–49b.2's
+     `FLUID_TERMS_BY_TIER`, `UNDERWATER_TERMS_BY_TIER`, `FLUID_REFRACTION_SCALE` and `RIPPLE_TEXELS` moved into it, not
+     copied): `refraction` (the scene-colour copy) low off, medium and high on; `caustics` on at every tier (they run
+     only while the camera is under a surface, and L32's baseline shows them at low); `shafts` low off; `rippleTexels`
+     128 / 256 / 512 at 0.125 m (16, 32, 64 m round the camera; the step's numbers and the texel the same at every tier,
+     so C stays 0.16); `waveRows` 4 / 8 / 8 (the default fluid's count is 4, so a default fluid draws the same at every
+     tier; the ocean preset's six draw four at low). Medium and high unverified on target hardware.
+  2. **The refraction's resolution is the frame's** (three's viewport copy, made at the size drawn: the level's render
+     scale, medium's two thirds of the screen); a smaller copy would need a copy pass of the engine's own, not built. A
+     boolean, not a scale nobody reads. **Reflections** are the tier's existing `reflections` row (the fluid is a lit
+     surface the SSR reads), no field of their own. **Shafts** a switch; their 12 depth reads stay one constant.
+  3. **The drawn waves only**: `waveRows` bounds the rows the surface's vertex stage sums; the simulation
+     (`ctx.water`, swimming, splashes) and the underwater waterline sum the fluid's whole count at every tier, so a
+     game's answers never depend on the player's level (at low a fluid of more than four waves draws a surface its
+     smallest waves leave out, and the waterline split off it by those waves' height).
+  4. **No per-level fluid fields**: a quality level picks its fluids by its tier (`levelLighting(level).fluid`); a field
+     on `QualityLevelConfig` is stored in the project's environment, beyond W1–W7 (an owner stop, not built). The
+     level's own `reflections` lays over the tier's and reaches fluids as every lit surface.
+  5. **The ripple field is made again at a tier's change** (`RippleField.resize`, before the fluid programs are made
+     again; its ripples dropped).
+  6. **Memory rows** (`MEMORY_BUDGET_IDS` gains `fluidRipples` and `sceneColour`, GPU side): the ripple field
+     `rippleTexels² × 16` bytes (two rgba16float targets) + 64 KiB for its rings (low 320 KiB, medium 1.06 MiB, high
+     4.06 MiB), its reader the field's own count; the scene-colour copy a 1080p screen at the engine's level's render
+     scale × 8 bytes (rgba16float): low 0, medium 7.04 MiB (1,281 × 720), high 15.8 MiB, no reader (the copy is three's;
+     the Memory table reads it null).
+  7. **The settle's cells a tick stay one constant** (`SETTLE_CELLS_PER_TICK` 2,048 in voxel `settle.ts`), named in
+     every tier's frame budget as `settleCellsPerTick`, not a tier value: the cells a game settles to must not depend
+     on the player's level or machine (49a.4 #1). The `fluidSettle` slice stays 2 ms at every tier, a reading.
+  8. **The manual's fluids pages** are two in the voxel chapter after Water bodies: *Fluids* (making one, presets,
+     the Fluid card, placing, flow and the Flow rail, the sea and the table with its preview, the settle, far water,
+     tiers) and *Fluids in a game* (swimming, buoyancy not built, `ctx.water`, under the surface, water sound, splash,
+     wake and mist, a graph's look with a lava example).
 
 ## 9. Results
 
@@ -1477,6 +1511,61 @@ Causes and fixes (phase-fix agent):
   in the shared worker, untouched by this work and green alone: isolated in `vitest.config.mts` with that reason (the
   same kind as `voxel-guide.test.ts`); `check --failed` GREEN, 58 s (`gate-check-20261201-221015`). Test time about 7
   min of check, about 9 min of pictures (three runs), the touched files run by hand while building.
+
+### 49b.5
+
+- **Built** (92051f6a, 1d6f3714): project-model `FluidTierSettings` and the tier table's `fluid` row, `levelLighting`'s
+  `fluid`, `FLUID_RIPPLE_BUDGET_BYTES_BY_TIER`, `FLUID_RIPPLE_TEXEL_BYTES`, `SCENE_COLOUR_BUDGET_BYTES_BY_TIER`, the frame
+  budget's `settleCellsPerTick`; shared `MEMORY_BUDGET_IDS` + `fluidRipples`, `sceneColour`; three-adapter: the fluid
+  shader, the voxel liquid draw, the library's fluid side and the underwater pass read the tier's row
+  (`FluidLibrary.terms()`), the shader's vertex stage sums the tier's `waveRows` (`fluidWaveSum(…, rows)`,
+  `fluidGraphInputs(…, terms)`), `RippleField(interaction, texels)` with `size` and `resize`, its bytes registered under
+  `fluidRipples`. Removed (moved): `FLUID_TERMS_BY_TIER`, `FluidTerms`, `FLUID_REFRACTION_SCALE`,
+  `UNDERWATER_TERMS_BY_TIER`, `UnderwaterTerms`, `RIPPLE_TEXELS`. Defaults in §8 (49b.5).
+- **Docs**: the manual's `features/voxel/fluids.md` and `features/voxel/fluids-in-games.md` (the chapter's index, water,
+  materials and limits pages, the lighting tiers' line in `features/debugging.md`); MCP `tool-docs.ts` (a Fluids
+  paragraph in the voxel areas: the block, presets, a graph, `source`, `sea`, `waterTable`, a spline's `flow`, what
+  runs in a game); `skills/thirdlight` (SKILL §5, traps); `voxel-engine.md` §2 (*Fluids*: the data), §3 (*Fluids* as one
+  account: the surface, ripples, tiers, the sea, flow, the settle, waves, queries and swimming, effects, no buoyancy;
+  *Under a fluid*; *Liquid past the detail ring*), §6 rows 1, 3, 4, 5 and 7, §7, with no item ids left in it; the
+  render spec's tier rows; the reference regenerated (`limits-project-model-3.md` new: the limits page split).
+- **Tests and what each does with the feature broken** (log `~/.cache/thirdlight-phase49/work/49b.5/broken.log`):
+  - `project-model/src/quality-levels.test.ts` (2 new, 2 changed): the `fluid` row per tier (low's cheap set, ripple
+    sizes powers of two, wave rows within the set, no tier below low, low at least the default count), a level reads
+    its tier's row and its own `reflections` lays over it; every tier's `settleCellsPerTick` is the voxel constant and
+    its `fluidSettle` slice; the memory rows' bytes and sums. Broken (low refracting and gathering shafts): 3 fail here.
+  - `three-adapter/src/fluid-shader.test.ts` (changed): the built-in look at each tier, low one colour texture fewer
+    and 2 × (8 − 4) fewer sines and cosines than medium (its four wave rows), high's program medium's. Broken (every
+    row summed whatever the tier; low refracting): fails.
+  - `three-adapter/src/fluid-ripples.test.ts` (1 new): a material library's field takes the tier's size before the
+    fluid programs are made again (medium 256 by default; low 128, high 512, a repeat no change), its targets at
+    512² after a pass at high, its bytes within the tier's row and counted under `fluidRipples`, back at low its
+    ripples dropped. Broken (no resize at the tier's change): fails.
+  - `three-adapter/src/fluid-underwater.test.ts` (changed): no shafts at low from the tier's row. Broken (low gathering
+    shafts): fails. `game-host/src/page-memory.test.ts`, `tests/fluid-ripples-parity.test.ts` (its reference at the
+    default tier's size) changed for the new rows and names. None archived.
+- **The manual chapter test** (`tools/manual-voxel-chapter.test.mjs`), `tools/manual-links.test.mjs`,
+  `tools/retired-names.test.mjs`, `tools/gen-reference.test.mjs`, `tools/skill.test.mjs` (after the commit: it reads
+  the committed skill): green. `node tools/check-docs.mjs`: green.
+- **Perf** (the phase run's perf step alone: `run.mjs headroom --quality low --rounds 1 --copies none --scales none`
+  in a capped scope, staging's far cache current at 1078, staging stopped after; the report written beside the
+  earlier ones in a copy of the reports folder, `~/.cache/thirdlight-phase49/work/49b.5/perf/perf-report.md`, so the
+  close's run still reads 49a's as its previous): low tier, 1280 × 720 at its 30 Hz cap, host load 4.0 at the start.
+  | | 49b.5 (92051f6a) | 49a (f1be8605) | 48 (2026-11-30) |
+  |---|---|---|---|
+  | frame rate, missed / drawn | 30 fps, 2 / 89 | — (GPU measurement failed) | 29.8 fps, 1 / 89 |
+  | frame p50 / p95 | 33.1 / 38 ms | — | 33.4 / 36.4 ms |
+  | GPU frame | 24.34 ms | — | 12.28 ms |
+  | near / far / lighting | 5.07 / 3.18 / 5.28 ms | — | 6.26 / 3.06 / 4.89 ms |
+  | shadows / post | not readable / not readable | — | 1.74 ms / not readable |
+  | page heap / GPU memory | 671 / 922 MiB | 670 / 1,080 MiB | 579 / 1,034 MiB |
+  | world fill | 6.3 s | 10.3 s | 7.2 s |
+  The GPU frame is the series' highest (12.3–21.0 ms in the six runs from 2026-11-25 to 49a's start), with near, far
+  and lighting inside their earlier ranges: the rise lies outside the measured categories. The measurement names no
+  fluid category: the liquid draws go with whatever hides them, the ripple compute and the underwater pass with
+  none, so **the fluid passes' share is not separable from this run** (at low: no scene copy, no shafts, the 16 m
+  ripple field resting with nothing moving, the underwater pass off over the town). Medium and high not run:
+  unverified on target hardware. Recorded, never a gate; one run on a shared host.
 
 ## 10. Questions (at most five; each default stands if not answered)
 
