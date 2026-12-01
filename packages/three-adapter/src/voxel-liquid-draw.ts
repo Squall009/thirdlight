@@ -31,13 +31,13 @@
 import * as THREE from 'three';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
-import { isVoxelMaterial, mergeVoxelFluid, resolveMaterialInstances, resolveVoxelFluid, waterParamsAsFluid, type MaterialDef, type ResolvedVoxelFluid, type VoxelFluid } from '@thirdlight/project-model';
+import { isVoxelMaterial, LIGHTING_TIER_SETTINGS, mergeVoxelFluid, resolveMaterialInstances, resolveVoxelFluid, waterParamsAsFluid, type FluidTierSettings, type MaterialDef, type ResolvedVoxelFluid, type VoxelFluid } from '@thirdlight/project-model';
 import { LIQUID_FACE_NORMALS, LIQUID_FLOW_STEPS_PER_MS, LIQUID_SHORE_STEPS_PER_CELL, LIQUID_STEPS_PER_CELL, LIQUID_VERTEX_BYTES, liquidEyeIn, mediumQuad, VOXEL_SIZE_M, type LiquidEyeAnswer, type LiquidPart } from '@thirdlight/voxel';
 import { cameraRelative } from './camera-relative';
 import { disposeObjectTree } from './dispose';
 import { markOccludee } from './occludees';
 import type { N } from './effects-tsl';
-import { applyFluidShader, FLUID_RENDER_ORDER, FLUID_TERMS_BY_TIER, fluidGraphInputs, FluidUniforms, type FluidEnv, type FluidSurface, type FluidTerms } from './fluid-shader';
+import { applyFluidShader, FLUID_RENDER_ORDER, fluidGraphInputs, FluidUniforms, type FluidEnv, type FluidSurface } from './fluid-shader';
 import { recordGlow } from './material-glow';
 import type { FluidLibrary } from './material-library';
 import { VOLUME_READ_KIND_KEY } from './voxel-light-volume-layout';
@@ -190,7 +190,7 @@ export function voxelFluidSurface(): FluidSurface {
 function stillFluidLibrary(): Pick<FluidLibrary, 'env' | 'terms' | 'hold' | 'texture' | 'release' | 'graph' | 'onTier'> {
   const time = uniform(0);
   const env: FluidEnv = { time, wind: () => vec4(1, 0, float(0.5), 0) };
-  return { env, terms: () => FLUID_TERMS_BY_TIER.high, hold: () => () => undefined, texture: async () => null, release: () => undefined, graph: () => null, onTier: () => () => undefined };
+  return { env, terms: () => LIGHTING_TIER_SETTINGS.high.fluid, hold: () => () => undefined, texture: async () => null, release: () => undefined, graph: () => null, onTier: () => () => undefined };
 }
 
 /** One liquid material's look: its block's uniforms, its program (built-in or a graph's), the normal map it waits for. */
@@ -230,7 +230,7 @@ export class VoxelFluidLooks {
   private readonly holder = `voxel-fluid:${Math.random().toString(36).slice(2)}`;
   private readonly changed = new Set<() => void>();
   private readonly recordsChanged = new Set<() => void>();
-  private terms: FluidTerms;
+  private terms: FluidTierSettings;
   /** Programs made (the built-in looks and the graphs drawn in their place). */
   programs = 0;
 
@@ -348,7 +348,7 @@ export class VoxelFluidLooks {
     }
     this.build(look);
     if (r.graph !== null) {
-      const inputs = fluidGraphInputs(look.uniforms, voxelFluidSurface(), this.lib.env);
+      const inputs = fluidGraphInputs(look.uniforms, voxelFluidSurface(), this.lib.env, this.terms);
       look.graph = this.lib.graph(r.graph, inputs.graph, inputs.vertexOffset);
       if (look.graph !== null) {
         cameraRelative(look.graph.material as MeshStandardNodeMaterial);

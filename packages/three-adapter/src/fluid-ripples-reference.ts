@@ -9,6 +9,8 @@
  * moves it; its input an {@link InteractionFieldReference}. NOT part of the
  * public surface: imported only by tests.
  */
+import { DEFAULT_LIGHTING_TIER, LIGHTING_TIER_SETTINGS } from '@thirdlight/project-model';
+
 import { CameraWindow } from './camera-window';
 import {
   RIPPLE_CELL_M,
@@ -21,7 +23,6 @@ import {
   RIPPLE_RING_RADIUS_M,
   RIPPLE_RING_WIDTH_M,
   RIPPLE_SPEED_MS,
-  RIPPLE_TEXELS,
   type RippleRing,
 } from './fluid-ripples';
 import { INTERACTION_TEXELS, PRESSED_EPSILON } from './interaction-field';
@@ -33,7 +34,7 @@ export class RippleFieldReference {
   h: Float64Array;
   prev: Float64Array;
 
-  constructor(readonly texels = RIPPLE_TEXELS) {
+  constructor(readonly texels = LIGHTING_TIER_SETTINGS[DEFAULT_LIGHTING_TIER].fluid.rippleTexels) {
     this.window = new CameraWindow({ texels, cellM: RIPPLE_CELL_M });
     this.h = new Float64Array(texels * texels);
     this.prev = new Float64Array(texels * texels);

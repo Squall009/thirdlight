@@ -5,15 +5,18 @@
  * and the splashes' rings), and the fluid programs reading it: the built-in
  * look's normal and a graph's `fluid` node ripple outputs.
  */
+import { FLUID_RIPPLE_BUDGET_BYTES_BY_TIER, FLUID_RIPPLE_TEXEL_BYTES, LIGHTING_TIER_SETTINGS } from '@thirdlight/project-model';
+import { residentBytes } from '@thirdlight/shared';
 import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 
 import type { N } from './effects-tsl';
-import { RIPPLE_QUIET_S, RIPPLE_TEXELS, RippleField } from './fluid-ripples';
-import { applyFluidShader, FLUID_TERMS_BY_TIER, fluidGraphInputs, FluidUniforms } from './fluid-shader';
+import { RIPPLE_QUIET_S, RippleField } from './fluid-ripples';
+import { applyFluidShader, fluidGraphInputs, FluidUniforms } from './fluid-shader';
 import { InteractionField, STAMP_FLOATS, type InteractionStamps } from './interaction-field';
+import { createMaterialLibrary } from './material-library';
 import { computeWgsl, litScene, wgslOf, wgslRenderer } from './test-wgsl';
 import { voxelFluidSurface } from './voxel-liquid-draw';
 
@@ -62,7 +65,7 @@ describe('the ripple field', () => {
     const passes = field.passes;
     expect(passes).toBe(10);
     expect(field.isLive()).toBe(true);
-    expect(field.bytes()).toBe(2 * RIPPLE_TEXELS * RIPPLE_TEXELS * 8 + 8 * 16);
+    expect(field.bytes()).toBe(field.size * field.size * FLUID_RIPPLE_TEXEL_BYTES + 8 * 16);
     // It stops: the field still steps while the ripples die, then rests (readers skip it).
     t += 2;
     press.update(r as never, NONE, EYE, t, 2);
@@ -115,7 +118,7 @@ describe('the ripple field', () => {
     const env = { time: TSL.uniform(0), wind: () => TSL.vec4(1, 0, 0.5, 0) };
     const program = (withRipples: boolean): string => {
       const m = new MeshStandardNodeMaterial();
-      applyFluidShader(m, new FluidUniforms(), voxelFluidSurface(), withRipples ? { ...env, ripples: field } : env, FLUID_TERMS_BY_TIER.low);
+      applyFluidShader(m, new FluidUniforms(), voxelFluidSurface(), withRipples ? { ...env, ripples: field } : env, LIGHTING_TIER_SETTINGS.low.fluid);
       const geometry = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
       for (const [name, size] of [['tlFluid', 4], ['tlFluidFlow', 3]] as const) geometry.setAttribute(name, new THREE.Float32BufferAttribute(new Float32Array(geometry.attributes['position']!.count * size), size));
       const mesh = new THREE.Mesh(geometry, m);
@@ -130,8 +133,8 @@ describe('the ripple field', () => {
     expect((rippled.match(/textureSampleLevel/g) ?? []).length - (plain.match(/textureSampleLevel/g) ?? []).length).toBeGreaterThanOrEqual(4);
     // A graph's fluid node: its ripple outputs read the field's texture (flat constants without a field).
     const texture = (field as unknown as { targets: { read: THREE.Texture[] } }).targets.read[0]!;
-    const withField = fluidGraphInputs(new FluidUniforms(), voxelFluidSurface(), { ...env, ripples: field }).graph;
-    const without = fluidGraphInputs(new FluidUniforms(), voxelFluidSurface(), env).graph;
+    const withField = fluidGraphInputs(new FluidUniforms(), voxelFluidSurface(), { ...env, ripples: field }, LIGHTING_TIER_SETTINGS.low.fluid).graph;
+    const without = fluidGraphInputs(new FluidUniforms(), voxelFluidSurface(), env, LIGHTING_TIER_SETTINGS.low.fluid).graph;
     for (const stage of ['vertex', 'fragment'] as const) {
       for (const k of ['rippleHeight', 'rippleNormal'] as const) {
         expect(reaches(withField[stage][k], texture), `${stage} ${k}`).toBe(true);
@@ -139,5 +142,39 @@ describe('the ripple field', () => {
       }
     }
     field.dispose();
+  });
+
+  it("takes its size from the tier: the library resizes it before the fluid programs are made again, within the tier's memory row", () => {
+    const library = createMaterialLibrary({ loadTexture: async () => null });
+    const field = library.ripples;
+    // The default tier's until the page sets one.
+    expect(field.size).toBe(LIGHTING_TIER_SETTINGS.medium.fluid.rippleTexels);
+    const seen: [number, number][] = [];
+    const off = library.fluid.onTier(() => seen.push([library.ripples.size, library.fluid.terms().rippleTexels]));
+    library.fluid.setTier('low');
+    library.fluid.setTier('high');
+    library.fluid.setTier('high');
+    // Each change once, the field already at the new tier's size when the programs are made again.
+    expect(seen).toEqual([
+      [128, 128],
+      [512, 512],
+    ]);
+    expect(library.ripples).toBe(field);
+    // A pass at high: its texture at the new size, its bytes within the tier's row, counted under its budget id.
+    const press = library.interaction;
+    const r = fakeRenderer();
+    press.update(r as never, walker(0), EYE, 1 / 60, 1 / 60);
+    expect(field.update(r as never, EYE, 1 / 60)).toBe(true);
+    const texture = (field as unknown as { targets: { read: THREE.Texture[] } }).targets.read[0]!;
+    const image = texture.image as { width: number; height: number };
+    expect([image.width, image.height]).toEqual([512, 512]);
+    expect(field.bytes()).toBeGreaterThan(0);
+    expect(field.bytes()).toBeLessThanOrEqual(FLUID_RIPPLE_BUDGET_BYTES_BY_TIER.high);
+    expect(residentBytes.read().fluidRipples).toBeGreaterThanOrEqual(field.bytes());
+    // Back to low: the ripples dropped, the field smaller.
+    library.fluid.setTier('low');
+    expect([field.size, field.isLive()]).toEqual([128, false]);
+    off();
+    library.dispose();
   });
 });

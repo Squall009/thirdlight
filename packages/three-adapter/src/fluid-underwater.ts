@@ -26,9 +26,10 @@
  *   where the surface or the sky is seen, in radial streaks.
  * - **Cost.** One more node in the post stack's output pass, drawn only
  *   while the eye is in or near a fluid (a uniform switch); shafts and
- *   caustics are switched by tier ({@link UNDERWATER_TERMS_BY_TIER}).
+ *   caustics are switched by tier (the lighting tier table's `fluid` row:
+ *   `shafts`, `caustics`).
  */
-import { DEFAULT_LIGHTING_TIER, FLUID_DEFAULTS, type LightingTier, type ResolvedVoxelFluid } from '@thirdlight/project-model';
+import { DEFAULT_LIGHTING_TIER, FLUID_DEFAULTS, LIGHTING_TIER_SETTINGS, type FluidTierSettings, type ResolvedVoxelFluid } from '@thirdlight/project-model';
 import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
 
@@ -38,26 +39,7 @@ import { fluidWaveHeightAt, FluidUniforms, type FluidEnv } from './fluid-shader'
 const TSL: N = TSLTyped;
 const { abs, atan, clamp, exp, float, Fn, fwidth, getViewPosition, If, length, Loop, max, min, mix, mx_noise_float, mx_worley_noise_vec2, select, smoothstep, uniform, uv, vec2, vec3, vec4 } = TSL;
 
-/** The underwater view's costly terms. */
-export interface UnderwaterTerms {
-  /** Light shafts gathered in screen space toward the sun. */
-  readonly shafts: boolean;
-  /** Caustics on the ground seen under the surface (where the fluid's block has them on). */
-  readonly caustics: boolean;
-}
-
-/**
- * The underwater view's costly terms by lighting tier: the low tier (the Iris Xe) gathers no shafts. Its own table
- * only until the lighting tier table (project-model `LIGHTING_TIER_SETTINGS`) takes the fluid's rows with the
- * refraction, caustics and ripple rows ({@link FLUID_TERMS_BY_TIER}'s home too).
- */
-export const UNDERWATER_TERMS_BY_TIER: Readonly<Record<LightingTier, UnderwaterTerms>> = Object.freeze({
-  low: Object.freeze({ shafts: false, caustics: true }),
-  medium: Object.freeze({ shafts: true, caustics: true }),
-  high: Object.freeze({ shafts: true, caustics: true }),
-});
-
-/** Depth reads a shaft pixel gathers toward the sun (a tier setting with the shafts' row once the lighting tier table holds it). */
+/** Depth reads a shaft pixel gathers toward the sun where the tier draws shafts. */
 export const UNDERWATER_SHAFT_SAMPLES = 12;
 /** How bright the shafts are at their fullest, against the fog colour. */
 export const UNDERWATER_SHAFT_STRENGTH = 0.6;
@@ -159,7 +141,8 @@ export class Underwater {
 
   constructor(
     private readonly env: FluidEnv,
-    private readonly tier: () => LightingTier = () => DEFAULT_LIGHTING_TIER,
+    /** The tier's fluid settings now (the lighting tier table's `fluid` row). */
+    private readonly terms: () => FluidTierSettings = () => LIGHTING_TIER_SETTINGS[DEFAULT_LIGHTING_TIER].fluid,
   ) {}
 
   /** A view answers the eye from now on, `drawing` saying whether it draws any liquid; returns the release. */
@@ -214,7 +197,7 @@ export class Underwater {
       u.density.value = W.density ?? FLUID_DEFAULTS.underwater.density;
       u.causticScale.value = f.caustics.scale ?? FLUID_DEFAULTS.caustics.scale;
     }
-    const terms = UNDERWATER_TERMS_BY_TIER[this.tier()];
+    const terms = this.terms();
     u.active.value = 1;
     u.inside.value = a.inside ? 1 : 0;
     u.level.value = a.surfaceY;

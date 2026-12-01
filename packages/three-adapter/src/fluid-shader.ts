@@ -15,8 +15,8 @@
  *   as the fluid's underwater fog colour, unlit.
  * - **Waves** in the vertex stage: project-model's wave sum ({@link waveSum},
  *   the one definition the simulation's `ctx.water` reads), written in TSL
- *   by {@link TSL_WAVE_MATH} step for step, every row of the set summed and
- *   those past the fluid's count switched off. The wind is the material
+ *   by {@link TSL_WAVE_MATH} step for step, the tier's rows of the set
+ *   summed (`waveRows`) and those past the fluid's count switched off. The wind is the material
  *   library's waves' wind (`WindField.waveSample`: the engine's gust
  *   pattern, as the simulation reads). A vertex is moved by the waves times
  *   its share away from the shore ({@link FLUID_WAVE_SHORE_FADE_M}), so the
@@ -29,7 +29,7 @@
  *   colour takes the share absorbed or scattered (`scattering`: haze). The
  *   deep colour is lit (the sun, lamps, the light volume); what is seen
  *   through is the scene as drawn (already lit), added unlit.
- * - **Refraction** (where the tier has it, {@link FLUID_TERMS_BY_TIER}): the
+ * - **Refraction** (where the tier has it, project-model's `FluidTierSettings`): the
  *   scene behind read from a copy of the scene colour made before the first
  *   liquid draw of a render (three's viewport texture, one copy a render, at
  *   the render's size), offset by the surface's normal and `refraction`; an
@@ -62,7 +62,7 @@
  * A material that names a graph draws the graph in place of this look, with
  * this shader's terms as the graph's `fluid` node ({@link fluidGraphInputs}).
  */
-import { FLUID_DEFAULTS, WAVE_SET, waveFractions, waveHeightScale, waveSum, type LightingTier, type ResolvedVoxelFluid, type WaveInputs, type WaveMath, type WaveSum } from '@thirdlight/project-model';
+import { FLUID_DEFAULTS, WAVE_SET, waveFractions, waveHeightScale, waveSum, type FluidTierSettings, type ResolvedVoxelFluid, type WaveInputs, type WaveMath, type WaveSum } from '@thirdlight/project-model';
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 
@@ -72,30 +72,6 @@ import type { WindSample } from './wind-field';
 
 const TSL: N = TSLTyped;
 const { abs, attribute, cameraFar, cameraNear, cameraPosition, cameraViewMatrix, clamp, dot, exp, float, fract, length, max, min, mix, modelWorldMatrix, modelWorldMatrixInverse, mx_noise_vec3, normalize, perspectiveDepthToViewZ, positionGeometry, positionView, positionWorld, pow, screenUV, select, sin, smoothstep, texture, uniform, varying, vec2, vec3, vec4, viewportDepthTexture, viewportTexture } = TSL;
-
-/** The costly terms a tier draws. */
-export interface FluidTerms {
-  /** The scene-colour copy and the refraction that reads it (else the liquid blends over the scene). */
-  readonly refraction: boolean;
-}
-
-/**
- * The fluid's costly terms by lighting tier: the low tier (the Iris Xe) draws no scene-colour copy (as it draws no
- * screen-space reflections). A table of its own only until the lighting tier table (project-model
- * `LIGHTING_TIER_SETTINGS`) takes the fluid's rows, with its refraction resolution, caustics and ripples.
- */
-export const FLUID_TERMS_BY_TIER: Readonly<Record<LightingTier, FluidTerms>> = Object.freeze({
-  low: Object.freeze({ refraction: false }),
-  medium: Object.freeze({ refraction: true }),
-  high: Object.freeze({ refraction: true }),
-});
-
-/**
- * The scene-colour copy's size against the render's: three's viewport copy is made at the size of what is drawn
- * (the render target, at the tier's render scale), so this is 1 until the lighting tier table holds the refraction
- * resolution and a copy of the engine's own draws it smaller.
- */
-export const FLUID_REFRACTION_SCALE = 1;
 
 /**
  * Where a voxel liquid sorts among the transparent draws: before them all (three sorts by render order, then
@@ -133,7 +109,7 @@ const FLUID_FOAM_ALBEDO = 0.85;
 const FLUID_FOAM_COVER = 0.9;
 /** The ripples' slope over which they foam fully (from a third of it), times the fluid's interaction strength. */
 const FLUID_RIPPLE_FOAM_SLOPE = 0.6;
-/** The rows the shader sums (every row of the set; a fluid's count switches the rest off). */
+/** The rows of the wave set (the most a tier's `waveRows` sums; a fluid's count switches the rest off). */
 const WAVE_ROWS = WAVE_SET.length;
 
 /** What a fluid shader draws with besides its fluid: the material library's clock and the waves' wind. */
@@ -305,21 +281,22 @@ interface FluidTermsBuilt {
 }
 
 /** The wave sum and its shore fade at the vertex being placed (world x, z of the still surface). */
-function vertexWaves(p: FluidUniforms, s: FluidSurface, env: FluidEnv): { still: N; fade: N; sum: WaveSum<N> } {
+function vertexWaves(p: FluidUniforms, s: FluidSurface, env: FluidEnv, rows: number): { still: N; fade: N; sum: WaveSum<N> } {
   const still = modelWorldMatrix.mul(vec4(positionGeometry, 1)).xyz;
   const fade = s.shore === null ? s.waveOn : s.waveOn.mul(smoothstep(0, FLUID_WAVE_SHORE_FADE_M, s.shore));
   const wind = env.wind(still.xz);
-  return { still, fade, sum: fluidWaveSum(p.waves, wind.x, wind.y, wind.z, still.x, still.z, (i) => p.fraction(env.time, i)) };
+  return { still, fade, sum: fluidWaveSum(p.waves, wind.x, wind.y, wind.z, still.x, still.z, (i) => p.fraction(env.time, i), rows) };
 }
 
 /**
  * The waves the vertex stage moves a still-surface point (x, z) by, for a fluid's waves and the wind there (its unit
  * direction and its strength with gusts), each wave's place in its period `fraction(i)` (worked out on the page):
- * project-model's sum in TSL, every row of the set, those past the count off.
+ * project-model's sum in TSL over the set's first `rows` rows (a tier's `waveRows`; every row by default), those past
+ * the count off.
  */
-export function fluidWaveSum(waves: WaveInputs<N>, dirX: N, dirZ: N, amount: N, x: N, z: N, fraction: (i: number) => N): WaveSum<N> {
+export function fluidWaveSum(waves: WaveInputs<N>, dirX: N, dirZ: N, amount: N, x: N, z: N, fraction: (i: number) => N, rows = WAVE_ROWS): WaveSum<N> {
   const o = TSL_WAVE_MATH;
-  return waveSum(o, waves, waveHeightScale(o, waves, amount), dirX, dirZ, x, z, float(0), WAVE_ROWS, (i) => select(waves.count.greaterThan(i), float(1), float(0)), fraction);
+  return waveSum(o, waves, waveHeightScale(o, waves, amount), dirX, dirZ, x, z, float(0), Math.min(Math.max(Math.floor(rows), 1), WAVE_ROWS), (i) => select(waves.count.greaterThan(i), float(1), float(0)), fraction);
 }
 
 /**
@@ -339,9 +316,9 @@ function rippleRead(p: FluidUniforms, env: FluidEnv, at: N): { height: N; normal
   return { height: env.ripples.heightNode(at).mul(p.interaction), normal: env.ripples.normalNode(at) };
 }
 
-/** Builds the terms one program draws (vertex offset, the graph's inputs, the built-in look's pixel terms). */
-function fluidTerms(p: FluidUniforms, s: FluidSurface, env: FluidEnv, normalMap: THREE.Texture | null): FluidTermsBuilt {
-  const w = vertexWaves(p, s, env);
+/** Builds the terms one program draws (vertex offset, the graph's inputs, the built-in look's pixel terms), its waves over `rows` rows. */
+function fluidTerms(p: FluidUniforms, s: FluidSurface, env: FluidEnv, normalMap: THREE.Texture | null, rows: number): FluidTermsBuilt {
+  const w = vertexWaves(p, s, env, rows);
   const fade = w.fade;
   // The move in world space, back to the mesh's own frame (a world placed with a yaw turns it).
   const offsetWorld = vec3(w.sum.dx, w.sum.height, w.sum.dz).mul(fade);
@@ -430,11 +407,12 @@ function fluidTerms(p: FluidUniforms, s: FluidSurface, env: FluidEnv, normalMap:
 
 /**
  * Makes `m` the fluid shader's built-in look for fluid `p` on a surface `s`: transparent, depth tested and written,
- * both faces, its vertices moved by the waves. `terms` the tier's ({@link FLUID_TERMS_BY_TIER}); `normalMap` the
- * fluid's (null: the engine's pattern). Returns the terms' graph inputs (what a graph drawn in its place reads).
+ * both faces, its vertices moved by the waves. `terms` the tier's (`LIGHTING_TIER_SETTINGS[tier].fluid`: the
+ * refraction, the waves' rows); `normalMap` the fluid's (null: the engine's pattern). Returns the terms' graph inputs
+ * (what a graph drawn in its place reads).
  */
-export function applyFluidShader(m: THREE.MeshStandardNodeMaterial, p: FluidUniforms, s: FluidSurface, env: FluidEnv, terms: FluidTerms, normalMap: THREE.Texture | null = null): GraphFluid {
-  const t = fluidTerms(p, s, env, normalMap);
+export function applyFluidShader(m: THREE.MeshStandardNodeMaterial, p: FluidUniforms, s: FluidSurface, env: FluidEnv, terms: FluidTierSettings, normalMap: THREE.Texture | null = null): GraphFluid {
+  const t = fluidTerms(p, s, env, normalMap, terms.waveRows);
   fluidOrder(m);
   m.metalness = 0;
   m.positionNode = positionGeometry.add(t.vertexOffset);
@@ -484,10 +462,10 @@ export function fluidOrder(m: THREE.Material): void {
 
 /**
  * The fluid terms a graph drawn in place of the built-in look reads (its `fluid` node), and the vertex offset its
- * draw takes (the waves move the vertices whatever the graph draws).
+ * draw takes (the waves move the vertices whatever the graph draws), at the tier's `terms`.
  */
-export function fluidGraphInputs(p: FluidUniforms, s: FluidSurface, env: FluidEnv): { graph: GraphFluid; vertexOffset: N } {
-  const t = fluidTerms(p, s, env, null);
+export function fluidGraphInputs(p: FluidUniforms, s: FluidSurface, env: FluidEnv, terms: FluidTierSettings): { graph: GraphFluid; vertexOffset: N } {
+  const t = fluidTerms(p, s, env, null, terms.waveRows);
   return { graph: t.graph, vertexOffset: t.vertexOffset };
 }
 

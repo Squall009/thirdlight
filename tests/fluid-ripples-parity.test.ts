@@ -10,13 +10,14 @@
  * and a standing one does not, the ripples stay where they are on the ground
  * as the window follows the eye.
  */
+import { DEFAULT_LIGHTING_TIER, LIGHTING_TIER_SETTINGS } from '@thirdlight/project-model';
 import * as TSLTyped from 'three/tsl';
 import { describe, expect, it } from 'vitest';
 
 import type { N } from '../packages/three-adapter/src/effects-tsl';
 import { TSL_SCALAR_OPS } from '../packages/three-adapter/src/field-ops';
 import type { CameraWindow } from '../packages/three-adapter/src/camera-window';
-import { moverPushSteps, RIPPLE_CELL_M, RIPPLE_RING_DEPTH_M, RIPPLE_RING_RADIUS_M, RIPPLE_SPEED_MS, RIPPLE_TEXELS, rippleConstants, rippleTexelNode, ringSteps, type RippleRing } from '../packages/three-adapter/src/fluid-ripples';
+import { moverPushSteps, RIPPLE_CELL_M, RIPPLE_RING_DEPTH_M, RIPPLE_RING_RADIUS_M, RIPPLE_SPEED_MS, rippleConstants, rippleTexelNode, ringSteps, type RippleRing } from '../packages/three-adapter/src/fluid-ripples';
 import { RippleFieldReference } from '../packages/three-adapter/src/fluid-ripples-reference';
 import { INTERACTION_TEXELS, STAMP_FLOATS, type InteractionStamps } from '../packages/three-adapter/src/interaction-field';
 import { InteractionFieldReference } from '../packages/three-adapter/src/interaction-field-reference';
@@ -24,6 +25,8 @@ import { evaluate } from './support/tsl-cpu';
 
 const TSL: N = TSLTyped;
 const DT = 1 / 60;
+/** The reference's size: the default tier's field (the step is the same at every size). */
+const TEXELS = LIGHTING_TIER_SETTINGS[DEFAULT_LIGHTING_TIER].fluid.rippleTexels;
 
 /** A walker's stamp swept from (fx, fz) to (x, z) at velocity (vx, vz): radius 0.4 m, full strength, recovery 1 s. */
 function walker(x: number, z: number, fx: number, fz: number, vx: number, vz: number): InteractionStamps {
@@ -47,7 +50,7 @@ function texelNodes(f: RippleFieldReference, win: CameraWindow, i: number, j: nu
   const sample = (ch: number): number => (pressIn ? press.sample('a', ch, pu, pv) : 0);
   let push: N = moverPushSteps(TSL_SCALAR_OPS, u(sample(2)), u(sample(0)), u(sample(1)), u(c.dt));
   for (const r of rings) push = push.add(ringSteps(TSL_SCALAR_OPS, u(px), u(pz), u(r.x), u(r.z), u(RIPPLE_RING_DEPTH_M * r.strength)));
-  const T = RIPPLE_TEXELS;
+  const T = TEXELS;
   const edge = u(Math.min(i + 0.5, j + 0.5, T - i - 0.5, T - j - 0.5));
   return rippleTexelNode(at, push, edge, { courant: u(c.courant), keep: u(c.keep) });
 }
@@ -75,7 +78,7 @@ describe('the ripple field\'s step', () => {
     const moved: [number, number] = [f.window.moved[0], f.window.moved[1]];
     expect(moved).toEqual([2, 0]);
     // Texels under the walker, on both rings, in calm water, beside the edge and at it, and where the scroll brings in nothing.
-    const T = RIPPLE_TEXELS;
+    const T = TEXELS;
     const picks: [number, number][] = [];
     const near = (wx: number, wz: number): void => {
       const t = f.window.texelAt(wx, wz)!;

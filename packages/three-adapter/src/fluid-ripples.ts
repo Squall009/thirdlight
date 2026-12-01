@@ -4,8 +4,9 @@
  * height and normal: the `fluid` graph node's ripple outputs). Visual only:
  * the simulation's waves (`ctx.water`) never see it.
  *
- * - A {@link CameraWindow} of {@link RIPPLE_TEXELS}² cells of
- *   {@link RIPPLE_CELL_M} round the camera; its state in one pair of
+ * - A {@link CameraWindow} of the tier's texels a side (the lighting tier
+ *   table's `fluid.rippleTexels`, squared) of {@link RIPPLE_CELL_M} round the
+ *   camera; its state in one pair of
  *   {@link WindowTargets} (x: the height now, y: the height a step ago).
  * - Each frame one compute pass, one step of a damped wave equation over
  *   every texel ({@link rippleStepSteps}): the leapfrog step
@@ -45,6 +46,7 @@ import * as TSLTyped from 'three/tsl';
 import { CameraWindow, windowEdgeSteps, windowUvSteps, WindowTargets } from './camera-window';
 import { releaseStorage } from './dispose';
 import type { N } from './effects-tsl';
+import { DEFAULT_LIGHTING_TIER, LIGHTING_TIER_SETTINGS } from '@thirdlight/project-model';
 import { grownCapacity, type ScalarOps } from '@thirdlight/shared';
 import { TSL_SCALAR_OPS } from './field-ops';
 import { fallSteps, INTERACTION_TEXELS, PRESSED_EPSILON, type InteractionField } from './interaction-field';
@@ -53,11 +55,9 @@ import { untransformedTexture } from './texel-texture-node';
 const TSL: N = TSLTyped;
 
 /*
- * The field's size and its wave's numbers: one value each until the lighting tier table (project-model
- * `LIGHTING_TIER_SETTINGS`) holds the ripple field's size per tier with the fluid's other costly terms.
+ * The field's texels a side are the tier's (the lighting tier table's `fluid.rippleTexels`: how far round the camera
+ * ripples are drawn); a texel's size and the wave's numbers are the look's, the same at every tier.
  */
-/** Texels a side (256 × 0.125 m: 32 m round the camera). */
-export const RIPPLE_TEXELS = 256;
 /** Metres a texel spans: an eighth of a metre, so a walker's ripples (a few tenths of a metre long) are drawn. */
 export const RIPPLE_CELL_M = 0.125;
 /** How fast a ripple runs out (m/s): small water ripples, a walking pace or so. */
@@ -160,10 +160,12 @@ export function rippleTexelNode(at: (di: number, dj: number) => N, push: N, edge
 }
 
 export class RippleField {
-  readonly window = new CameraWindow({ texels: RIPPLE_TEXELS, cellM: RIPPLE_CELL_M });
-  private readonly targets = new WindowTargets(RIPPLE_TEXELS, 1);
+  /** Texels a side (the tier's). */
+  private texels: number;
+  window: CameraWindow;
+  private targets: WindowTargets;
   /** What the fluid shader samples: x the height. */
-  private readonly heights: N = untransformedTexture(this.targets.read[0]!);
+  private heights: N;
   /** 1 while the field holds ripples (readers read it), as a render-group uniform. */
   readonly live: N = TSL.uniform(0).setGroup(TSL.renderGroup);
   private readonly u = {
@@ -186,7 +188,38 @@ export class RippleField {
   /** Passes run so far (diagnostics, tests). */
   passes = 0;
 
-  constructor(private readonly interaction: InteractionField) {}
+  /** `texels` a side (a power of two; the tier's `fluid.rippleTexels`, the default tier's by default). */
+  constructor(
+    private readonly interaction: InteractionField,
+    texels = LIGHTING_TIER_SETTINGS[DEFAULT_LIGHTING_TIER].fluid.rippleTexels,
+  ) {
+    this.texels = texels;
+    this.window = new CameraWindow({ texels, cellM: RIPPLE_CELL_M });
+    this.targets = new WindowTargets(texels, 1);
+    this.heights = untransformedTexture(this.targets.read[0]!);
+  }
+
+  /** Texels a side now. */
+  get size(): number {
+    return this.texels;
+  }
+
+  /**
+   * The field at `texels` a side from now on (a tier's change): its ripples dropped, its targets and pass made again
+   * at the new size. The fluid programs made after it read the new targets (the library makes them again after it).
+   */
+  resize(texels: number): void {
+    if (texels === this.texels) return;
+    this.pass?.dispose?.();
+    this.pass = null;
+    this.targets.dispose();
+    this.texels = texels;
+    this.window = new CameraWindow({ texels, cellM: RIPPLE_CELL_M });
+    this.targets = new WindowTargets(texels, 1);
+    this.heights = untransformedTexture(this.targets.read[0]!);
+    this.live.value = 0;
+    this.lastNow = null;
+  }
 
   /** Whether the field holds ripples this frame (readers read it). */
   isLive(): boolean {
@@ -220,7 +253,7 @@ export class RippleField {
     }
     this.window.follow(eye[0], eye[2]);
     const moved = this.window.moved;
-    (this.u.moved.value as THREE.Vector2).set(clampMove(moved[0]), clampMove(moved[1]));
+    (this.u.moved.value as THREE.Vector2).set(clampMove(moved[0], this.texels), clampMove(moved[1], this.texels));
     (this.u.origin.value as THREE.Vector2).set(this.window.originX, this.window.originZ);
     const c = rippleConstants(dtRaw);
     this.u.courant.value = c.courant;
@@ -260,7 +293,7 @@ export class RippleField {
   normalNode(p: N): N {
     const uv = this.window.uvNode(p);
     const inside = this.live.greaterThan(0).and(this.window.edgeNode(uv).greaterThan(1));
-    const e = 1 / RIPPLE_TEXELS;
+    const e = 1 / this.texels;
     const h = (du: number, dv: number): N => this.heights.sample(uv.add(TSL.vec2(du, dv))).level(0).x;
     const sx = h(e, 0).sub(h(-e, 0)).div(2 * RIPPLE_CELL_M);
     const sz = h(0, e).sub(h(0, -e)).div(2 * RIPPLE_CELL_M);
@@ -309,7 +342,7 @@ export class RippleField {
   }
 
   private makePass(): N {
-    const T = RIPPLE_TEXELS;
+    const T = this.texels;
     const read = untransformedTexture(this.targets.read[0]!);
     const write = this.targets.write[0]!;
     const motion = untransformedTexture(this.interaction.motionTexture());
@@ -345,4 +378,4 @@ export class RippleField {
   }
 }
 
-const clampMove = (cells: number): number => Math.max(-RIPPLE_TEXELS - 1, Math.min(RIPPLE_TEXELS + 1, cells));
+const clampMove = (cells: number, texels: number): number => Math.max(-texels - 1, Math.min(texels + 1, cells));

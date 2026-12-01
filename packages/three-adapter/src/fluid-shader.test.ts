@@ -4,6 +4,7 @@
  * the voxel liquid's geometry, and a lava material's glow reaching the
  * light volume's emitters.
  */
+import { LIGHTING_TIER_SETTINGS } from '@thirdlight/project-model';
 import { createNeighbourhood, liquidOfNeighbourhood, recordValue, valueDensity, VOXEL_ROLE, type LiquidPart } from '@thirdlight/voxel';
 import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
@@ -11,7 +12,7 @@ import { MeshStandardNodeMaterial } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 
 import type { N } from './effects-tsl';
-import { applyFluidShader, FLUID_RENDER_ORDER, FLUID_TERMS_BY_TIER, FluidUniforms } from './fluid-shader';
+import { applyFluidShader, FLUID_RENDER_ORDER, FluidUniforms } from './fluid-shader';
 import { createMaterialLibrary, type MaterialDefLike } from './material-library';
 import { materialGraphProblems, type MaterialGraphLike } from './material-graph';
 import { litScene, settle, testTexture, wgslOf, wgslRenderer } from './test-wgsl';
@@ -33,7 +34,7 @@ describe('the fluid shader', () => {
     const scene = litScene();
     const programs = (['low', 'medium', 'high'] as const).map((tier) => {
       const m = new MeshStandardNodeMaterial();
-      applyFluidShader(m, new FluidUniforms(), voxelFluidSurface(), stillEnv(), FLUID_TERMS_BY_TIER[tier]);
+      applyFluidShader(m, new FluidUniforms(), voxelFluidSurface(), stillEnv(), LIGHTING_TIER_SETTINGS[tier].fluid);
       const mesh = new THREE.Mesh(liquidGeometry(part)!.geometry, m);
       scene.add(mesh);
       return wgslOf(r, scene, mesh);
@@ -44,8 +45,12 @@ describe('the fluid shader', () => {
     }
     const colourTextures = (p: string): number => (p.match(/texture_2d<f32>/g) ?? []).length;
     // The low tier (no refraction) reads no copy of the scene's colour; medium and high read one.
-    expect(FLUID_TERMS_BY_TIER.low.refraction).toBe(false);
+    expect(LIGHTING_TIER_SETTINGS.low.fluid.refraction).toBe(false);
     expect(colourTextures(programs[1]!)).toBe(colourTextures(programs[0]!) + 1);
+    // Its vertex stage sums the tier's rows of the wave set (a sine and a cosine a row): low four, medium eight.
+    const trig = (p: string): number => (p.match(/\b(sin|cos)\(/g) ?? []).length;
+    expect([LIGHTING_TIER_SETTINGS.low.fluid.waveRows, LIGHTING_TIER_SETTINGS.medium.fluid.waveRows]).toEqual([4, 8]);
+    expect(trig(programs[1]!) - trig(programs[0]!)).toBe(2 * (8 - 4));
     expect(programs[2]).toBe(programs[1]);
   });
 

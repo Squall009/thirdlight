@@ -7,13 +7,14 @@
  * the built-in look (kept past a material change no applied mesh uses them
  * in), and the water a mesh wears without a material of its own.
  */
-import { DEFAULT_LIGHTING_TIER, resolveVoxelFluid, waterParamsAsFluid, type LightingTier } from '@thirdlight/project-model';
+import { DEFAULT_LIGHTING_TIER, LIGHTING_TIER_SETTINGS, resolveVoxelFluid, waterParamsAsFluid, type FluidTierSettings, type LightingTier } from '@thirdlight/project-model';
+import { residentBytes } from '@thirdlight/shared';
 import type * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
 
 import type { N } from './effects-tsl';
-import { applyFluidShader, FLUID_TERMS_BY_TIER, FluidUniforms, type FluidEnv, type FluidSurface, type FluidTerms } from './fluid-shader';
+import { applyFluidShader, FluidUniforms, type FluidEnv, type FluidSurface } from './fluid-shader';
 import type { RippleField } from './fluid-ripples';
 import { Underwater } from './fluid-underwater';
 import { recordGlow } from './material-glow';
@@ -24,8 +25,8 @@ const TSL: N = TSLTyped;
 /** The material library's side of the fluid shader, for the voxel liquid draw and mesh water. */
 export interface FluidLibrary {
   readonly env: FluidEnv;
-  /** The costly terms the fluid programs draw at the tier now. */
-  terms(): FluidTerms;
+  /** The tier's fluid settings the fluid programs draw at now (the lighting tier table's `fluid` row). */
+  terms(): FluidTierSettings;
   /** The view's lighting tier (each frame; a change makes the fluid programs again). */
   setTier(tier: LightingTier): void;
   /** Called after the tier changed (a draw makes its fluid programs again); returns the unsubscribe. */
@@ -71,6 +72,8 @@ export class LibraryFluids {
   private water: { readonly material: MeshStandardNodeMaterial; readonly release: () => void } | null = null;
   /** The eye under a fluid's surface (the views' answers, the underwater pass, the listener's muffle). */
   readonly underwater: Underwater;
+  /** The ripple field's GPU bytes counted against its row of the memory budget. */
+  private readonly offBytes: () => void;
 
   constructor(
     readonly env: FluidEnv & { readonly ripples: RippleField },
@@ -78,7 +81,9 @@ export class LibraryFluids {
     private readonly releaseTextures: (holder: string) => void,
     private readonly changed: () => void,
   ) {
-    this.underwater = new Underwater(env, () => this.tier);
+    this.underwater = new Underwater(env, () => this.terms());
+    env.ripples.resize(this.terms().rippleTexels);
+    this.offBytes = residentBytes.register('fluidRipples', () => env.ripples.bytes());
   }
 
   /** Some fluid draw holds the clock running. */
@@ -107,8 +112,8 @@ export class LibraryFluids {
     return this.digests.has(digest);
   }
 
-  terms(): FluidTerms {
-    return FLUID_TERMS_BY_TIER[this.tier];
+  terms(): FluidTierSettings {
+    return LIGHTING_TIER_SETTINGS[this.tier].fluid;
   }
 
   /**
@@ -172,6 +177,8 @@ export class LibraryFluids {
   private setTier(tier: LightingTier): void {
     if (tier === this.tier) return;
     this.tier = tier;
+    // The field first: the programs made again below read its new targets.
+    this.env.ripples.resize(this.terms().rippleTexels);
     for (const [m, refresh] of this.refresh) {
       refresh();
       m.needsUpdate = true;
@@ -211,6 +218,7 @@ export class LibraryFluids {
   }
 
   dispose(): void {
+    this.offBytes();
     this.env.ripples.dispose();
     this.water?.release();
     this.water = null;

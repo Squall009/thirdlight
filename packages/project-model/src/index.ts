@@ -1218,6 +1218,10 @@ export {
   type FrameBudgetShares,
   type LightingTier,
   type LightingTierSettings,
+  type FluidTierSettings,
+  FLUID_RIPPLE_BUDGET_BYTES_BY_TIER,
+  FLUID_RIPPLE_TEXEL_BYTES,
+  SCENE_COLOUR_BUDGET_BYTES_BY_TIER,
   type VoxelLightVolumeSettings,
 } from './quality-levels';
 // The quality level a device starts at (its lighting tier from its renderer and GPU).

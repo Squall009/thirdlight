@@ -3,15 +3,15 @@
  * the eye taken from the views that draw liquid, the pass's numbers by the eye, its fluid, the tier and the sun, the
  * pass compiled into the post stack's program, and the surface seen from below compiled with Snell's window.
  */
-import { FLUID_DEFAULTS, resolveVoxelFluid } from '@thirdlight/project-model';
+import { FLUID_DEFAULTS, LIGHTING_TIER_SETTINGS, resolveVoxelFluid } from '@thirdlight/project-model';
 import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
 import { MeshBasicNodeMaterial, MeshStandardNodeMaterial } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 
 import type { N } from './effects-tsl';
-import { applyFluidShader, FLUID_SNELL_COS, FLUID_TERMS_BY_TIER, FluidUniforms } from './fluid-shader';
-import { UNDERWATER_SHAFT_SAMPLES, UNDERWATER_SHAFT_STRENGTH, UNDERWATER_TERMS_BY_TIER, Underwater, type FluidEyeAnswer } from './fluid-underwater';
+import { applyFluidShader, FLUID_SNELL_COS, FluidUniforms } from './fluid-shader';
+import { UNDERWATER_SHAFT_SAMPLES, UNDERWATER_SHAFT_STRENGTH, Underwater, type FluidEyeAnswer } from './fluid-underwater';
 import { litScene, testTexture, wgslOf, wgslRenderer } from './test-wgsl';
 import { voxelFluidSurface } from './voxel-liquid-draw';
 import type { LightingTier } from '@thirdlight/project-model';
@@ -31,7 +31,7 @@ function cameraAt(at: readonly [number, number, number]): THREE.PerspectiveCamer
 describe('the view under a fluid', () => {
   it('takes the eye from the views that draw liquid: one holding it first, else the highest surface under it; none: the pass rests', () => {
     let tier: LightingTier = 'medium';
-    const uw = new Underwater(stillEnv(), () => tier);
+    const uw = new Underwater(stillEnv(), () => LIGHTING_TIER_SETTINGS[tier].fluid);
     expect(uw.present).toBe(false);
     const lake = resolveVoxelFluid({ underwater: { fogColor: '#103040', density: 0.2, muffle: 0.5 }, caustics: { strength: 0.8, scale: 3 } });
     let drawing = false;
@@ -57,7 +57,7 @@ describe('the view under a fluid', () => {
     // Under the lake at the low tier, the sun low ahead of the eye at dusk: no shafts at low, the light dimmer.
     tier = 'low';
     uw.update(cameraAt([-5, 8, 0]), [0, -0.1, 1]);
-    expect(UNDERWATER_TERMS_BY_TIER.low.shafts).toBe(false);
+    expect(LIGHTING_TIER_SETTINGS.low.fluid.shafts).toBe(false);
     expect(uw.u.shafts.value).toBe(0);
     expect(uw.u.sunShare.value).toBeGreaterThan(0);
     expect(uw.u.light.value).toBeLessThan(1);
@@ -70,7 +70,7 @@ describe('the view under a fluid', () => {
   });
 
   it("a fluid with its caustics off draws none under it; the caustics' strength is the fluid's", () => {
-    const uw = new Underwater(stillEnv(), () => 'high');
+    const uw = new Underwater(stillEnv(), () => LIGHTING_TIER_SETTINGS.high.fluid);
     uw.watch((p) => ({ inside: true, material: 3, surfaceY: p.y + 1, fluid: resolveVoxelFluid({ caustics: { on: false } }) }), () => true);
     uw.update(cameraAt([0, 0, 0]), null);
     expect(uw.u.caustics.value).toBe(0);
@@ -104,7 +104,7 @@ describe('the view under a fluid', () => {
     for (const tier of ['low', 'high'] as const) {
       const m = new MeshStandardNodeMaterial();
       const u = new FluidUniforms();
-      applyFluidShader(m, u, voxelFluidSurface(), stillEnv(), FLUID_TERMS_BY_TIER[tier]);
+      applyFluidShader(m, u, voxelFluidSurface(), stillEnv(), LIGHTING_TIER_SETTINGS[tier].fluid);
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), m);
       scene.add(mesh);
       const wgsl = wgslOf(wgslRenderer(), scene, mesh);
