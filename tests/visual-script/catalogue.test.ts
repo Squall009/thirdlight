@@ -560,6 +560,10 @@ describe('the visual-script catalogue (every node type compiles and runs)', () =
       'voxels.surfaceAt',
       'voxels.whenResident',
       'voxels.world',
+      // A fluid's answer and a ray's hit are objects, and the events a list: not graph outputs yet.
+      'water.at',
+      'water.events',
+      'water.raycast',
     ]);
     // Intents: one node per kind, with its phase.
     const emit = BEHAVIOR_API_NODES.filter((s) => s.type.startsWith('api.emit.'));

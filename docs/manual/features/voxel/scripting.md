@@ -5,7 +5,7 @@
 ground to load, reacts to changes, and keeps the player's changes in the
 game's save. The calls:
 [`ctx.voxels`](../../reference/script-api.md#ctx-voxels) and its types
-[`BehaviorVoxels`](../../reference/script-types-behavior-messages.md#script-type-behavior-voxels),
+[`BehaviorVoxels`](../../reference/script-types-behavior-signals.md#script-type-behavior-voxels),
 [`BehaviorVoxelWorld`](../../reference/script-types-behavior-voxel-world.md#script-type-behavior-voxel-world).
 
 `ctx.voxels` reaches the worlds of the loaded scenes (a scene names a world
@@ -253,7 +253,7 @@ for (const a of ctx.voxels.paths) if (a.path === state.asked) {
 ## Surfaces: `surfaceAt`
 
 `surfaceAt(x, y, z)` answers what the surface under a point is, from the
-voxels alone: a [`VoxelSurface`](../../reference/script-types-voxel-surface.md#script-type-voxel-surface),
+voxels alone: a [`VoxelSurface`](../../reference/script-types-voxel-walk-options.md#script-type-voxel-surface),
 or `null` where there is no surface there or the world is not loaded there.
 The surface is the one the point is on, in, or up to 2 m over; water and gas
 are passed whatever their depth, so a swimmer's position reads the lake's

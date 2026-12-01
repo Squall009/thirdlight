@@ -413,9 +413,11 @@ export class RuntimeVoxels {
 
   /**
    * The waves read the active scene's own wind (its look's, else the project's, as the page draws it): handed to them
-   * when the active scene changes or the host first knows its wind.
+   * when the active scene changes or the host first knows its wind (a host without `sceneWind` hands none).
    */
   private followSceneWind(): void {
+    // A host that hands no scene winds leaves the waves' scene wind as it was set.
+    if (this.ports?.sceneWind === undefined) return;
     const scene = this.view.activeScene?.() ?? null;
     const known = scene === null ? null : (this.ports?.sceneWind?.(scene) ?? null);
     const key = known === null ? null : `${scene}|${JSON.stringify(known)}`;

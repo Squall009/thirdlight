@@ -1001,7 +1001,7 @@ export interface TriggerEventRecord {
 ## `PrimitiveEventRecord`
 
 ```ts
-export type PrimitiveEventRecord = HealthEventRecord | ContactEventRecord | PatrolEventRecord | CollectEventRecord | import('./water-api').FluidEventRecord;
+export type PrimitiveEventRecord = HealthEventRecord | ContactEventRecord | PatrolEventRecord | CollectEventRecord | FluidEventRecord;
 ```
 
 <a id="script-type-behavior-timers"></a>

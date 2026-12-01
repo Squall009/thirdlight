@@ -1113,6 +1113,30 @@ export interface CollectEventRecord {
 }
 ```
 
+<a id="script-type-fluid-event-record"></a>
+## `FluidEventRecord`
+
+```ts
+/**
+ * A body or character went into a fluid or came out of it (seen in the step after it happened, in `ctx.events` of
+ * the scripts owning the object and in `ctx.water.events()`). Its lowest point is what crosses: a character's feet,
+ * a gravity body's underside; it counts as in a tenth of a metre under the cells' level and out a tenth over it, so a
+ * body bobbing at the surface does not go in and out.
+ */
+export interface FluidEventRecord {
+  readonly type: 'fluidEnter' | 'fluidLeave';
+  /** The object. */
+  readonly entity: string;
+  /** The fluid's voxel material id. */
+  readonly material: number;
+  /** Where it crossed: its lowest point's x and z, the surface's height with the waves (world metres). */
+  readonly point: readonly [number, number, number];
+  /** Its speed along Y as it crossed (m/s; negative: falling in). */
+  readonly speed: number;
+  readonly stepIndex: number;
+}
+```
+
 <a id="script-type-behavior-random-stream"></a>
 ## `BehaviorRandomStream`
 
