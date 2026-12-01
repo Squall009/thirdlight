@@ -85,6 +85,10 @@ const ISOLATED_FILES: string[] = [
   // refused); alone it passes. Not seen again in three shared runs (the files before it in one worker, those beside it
   // on six, the whole shared set); the tool error now carries the transport failure's cause code, so the next red names it.
   'tests/integration/voxel-world/voxel-guide.test.ts',
+  // Compares two of its own node programs' WGSL text (a look record changed: the program stays). In a shared worker the
+  // second compile declared and set `ambientOcclusion` in another place than the first: three's node state, process
+  // wide, left by the files before it moves its order. The state was not traced; in a process of its own both start alike.
+  'packages/three-adapter/src/voxel-material-looks.test.ts',
 ];
 const TEST_NAME = /\.(test|spec)\.[cm]?[jt]sx?$/;
 const EXCLUDE = ['**/node_modules/**', '**/dist/**', 'archive/**', '.claude/**', ...(UNIT_SET === 'fast' ? slow : [])];

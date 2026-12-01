@@ -1010,6 +1010,18 @@ Causes and fixes (phase-fix agent):
   `tests/integration/voxel-world/voxel-far-follow.test.ts` (over HTTP, real far worker): E12's steps and undos with a
   far read after each; the world moves 10 revisions and the far route's first ask answers the cache at the world's
   revision, the follow named with its nodes, no whole build. Broken (the fix stashed): red, the follow has no nodes.
+- **E12 on staging** (`run.mjs pictures --only E12`, a capped unit, 148 s): the town's far cache was current before
+  (world and cache 881, no rebuild needed); E12 laid its five steps, dug three strokes, undid all eight, and its far
+  read at the end found the cache current in 1.9 s (before: 8 revisions behind after 121 s). After the run: world 891,
+  far cache 891, without a manual rebuild. The picture (`~/.cache/thirdlight-phase49/work/49b.open/pictures/E12-world-map.png`,
+  opened) against 49a's pack: **Sees** the whole town from above at 60°, 622 far nodes, the house, mist and lake
+  markers, the Map panel; **Wrong** nothing new (the Problems badge reads 1 where 49a's read 2; not looked into);
+  **Sure** yes, settled in 4.8 s, the jump settled in 53.5 s.
+- **Check**: generators (no change), build, lint, docs check; `tools/gate.sh check` at 867ad5dc RED, 300 s (units
+  961 of 962 green, boot 5 of 5): `voxel-material-looks.test.ts`, its two compiles of one program differed in where
+  `ambientOcclusion` is declared and set; untouched by this work, green in 49a's checks, so it depends on the files
+  before it in the shared worker (three's process-wide node state; not traced). Isolated in `vitest.config.mts` with
+  that reason; `check --failed` GREEN, 35 s. Test time about 6 min of check, the slow list 466 s, E12 148 s.
 
 ## 10. Questions (at most five; each default stands if not answered)
 
