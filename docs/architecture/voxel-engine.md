@@ -327,7 +327,8 @@ page in the same commit.
   without liquid compiles nothing. Past the ring a lake's bed shows dry (the far cache has no liquid channel until
   49; owner's default of 2026-11-20). Structure grids draw their liquid the same way (the same derive and chunk view; not looked at in a picture).
   **A world's sea** (W3, 49a.2; `@thirdlight/voxel` `sea.ts`): its cells are composed where chunks are read, never
-  stored. The backend floods its mask (`sea.bin` beside the far cache, a bit a 2 m column) from the region files'
+  stored. The backend floods its mask (`sea.bin` beside the far cache, a bit a 2 m column, the flood over the 0.5 m
+  cells of the surface row so a dike one cell thick holds) from the region files'
   edge before each whole far build, and after each edit over the changed chunks' columns (no flood when no column's
   openness moved), building again the rows of every column whose sea flipped; the edit's answer and the editor's
   feed name those chunks with its media side. Setting the sea again in the scene (its level or material, set or taken

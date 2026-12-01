@@ -34,7 +34,8 @@ export function seaBoxOf(source: FarWorldSource): SeaBox | null {
 interface Openness {
   readonly level: number;
   readonly box: SeaBox;
-  readonly open: Uint8Array;
+  /** Each column's open cells in the surface row (a bit a cell, `markSeaOpen`). */
+  readonly open: Uint16Array;
   /** The mask last flooded from it. */
   readonly mask?: SeaMask;
 }
@@ -91,7 +92,7 @@ export function worldSeaMask(source: FarWorldSource, sea: SeaSpec | null, change
     // No column's openness moved: the flood would give the mask it gave last.
     moved = had!.mask === undefined || !sameBytes(was, o.open);
   } else {
-    o = { level: sea.level, box, open: new Uint8Array(box.width * box.depth) };
+    o = { level: sea.level, box, open: new Uint16Array(box.width * box.depth) };
     for (let i = 0; i < box.width; i += perChunk) for (let k = 0; k < box.depth; k += perChunk) readColumn(o, source, (box.x0 + i) / perChunk, (box.z0 + k) / perChunk);
   }
   const mask = moved ? floodSeaMask(box, o.open, 0) : had!.mask!;
@@ -106,7 +107,7 @@ export function worldSeaMask(source: FarWorldSource, sea: SeaSpec | null, change
   return { mask, flipped: [...flipped.values()] };
 }
 
-function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+function sameBytes(a: ArrayLike<number>, b: ArrayLike<number>): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
   return true;

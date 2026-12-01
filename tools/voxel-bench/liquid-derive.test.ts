@@ -390,14 +390,16 @@ describe('the sea at a shore: the mask flooded from the world\'s edge, its cells
   /**
    * A world 128 cells square (x, z 0 … 127): a beach rising along x from 2 m under the sea at the west edge to 4 m over
    * it at x 96, and behind a ridge (x 100 … 103, 9 m high) a basin whose floor is 3 m: below the sea, closed in.
-   * `breach` cuts the ridge down to 1 m over the basin's floor across z 60 … 67.
+   * `breach` cuts the ridge down to 1 m over the basin's floor across z 60 … 67; `dike` makes the ridge one cell thick
+   * (x 101, inside the 2 m column x 100 … 103), the cells either side of it as low as the basin's floor.
    */
-  function shore(breach: boolean): PaletteStore {
+  function shore(breach: boolean, dike = false): PaletteStore {
     const s = createWorldStore(grid);
     for (let x = 0; x < 128; x++) for (let z = 0; z < 128; z++) {
       let h = x < 96 ? 4 + Math.floor((x * 6) / 96) : 10;
       if (x >= 100 && x <= 103) h = breach && z >= 60 && z <= 67 ? 8 : 18;
       if (x > 103 && x < 124 && z > 8 && z < 120) h = 6;
+      if (dike && x >= 100 && x <= 103 && z > 8 && z < 120) h = x === 101 ? 18 : 6;
       if (x >= 124 || z <= 8 || z >= 120) h = x >= 100 ? 18 : h;
       for (let y = 0; y < h; y++) putVoxel(s, x, y, z, MAT.rock, C.terrain);
     }
@@ -406,7 +408,7 @@ describe('the sea at a shore: the mask flooded from the world\'s edge, its cells
   /** The mask of a store over its box, as the backend builds it: the surface row's openness by chunk, then the flood. */
   function maskOf(s: PaletteStore): SeaMask {
     const box = { x0: 0, z0: 0, width: 128 / 4, depth: 128 / 4 };
-    const open = new Uint8Array(box.width * box.depth);
+    const open = new Uint16Array(box.width * box.depth);
     const d = createDenseChunk(grid);
     for (let cx = 0; cx < 4; cx++) for (let cz = 0; cz < 4; cz++) for (let cy = 0; cy < 2; cy++) {
       if (s.exportChunk(cx, cy, cz, d)) markSeaOpen(open, box, grid, cx, cy, cz, d, LEVEL);
@@ -458,5 +460,19 @@ describe('the sea at a shore: the mask flooded from the world\'s edge, its cells
     compose(s, mask);
     const r = { material: 0, role: 0, shape: 0, wetness: 0 };
     expect(s.voxelAt(110, 11, 64, r).role).toBe(C.liquid);
+  });
+
+  it('keeps a polder dry behind a dike one cell thick: the flood is exact at 0.5 m, the dike\'s column composed on its sea side only', () => {
+    const s = shore(false, true);
+    const mask = maskOf(s);
+    expect(seaMaskAt(mask, seaColumnOf(100), seaColumnOf(64)), 'the dike\'s column: sea on its sea side').toBe(true);
+    expect(seaMaskAt(mask, seaColumnOf(104), seaColumnOf(64)), 'the polder behind the dike').toBe(false);
+    expect(seaMaskAt(mask, seaColumnOf(110), seaColumnOf(64))).toBe(false);
+    compose(s, mask);
+    const r = { material: 0, role: 0, shape: 0, wetness: 0 };
+    for (let z = 9; z < 120; z++) {
+      expect(s.voxelAt(100, 11, z, r).role, `sea side of the dike, z ${z}`).toBe(C.liquid);
+      for (const x of [102, 103, 104, 110]) expect(s.voxelAt(x, 11, z, r).material, `polder ${x},${z}`).toBe(0);
+    }
   });
 });

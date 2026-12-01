@@ -34,7 +34,7 @@ function world(opened: boolean): PaletteStore {
 }
 
 const box = { x0: 0, z0: 0, width: 16, depth: 16 };
-const mask = floodSeaMask(box, new Uint8Array(16 * 16).fill(1), 1);
+const mask = floodSeaMask(box, new Uint16Array(16 * 16).fill(0xffff), 1);
 
 /** The sea composed into every chunk, each column from the top chunk down. */
 function composeAll(s: PaletteStore): void {

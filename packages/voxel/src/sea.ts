@@ -5,17 +5,21 @@
  * 2 m column) as the prop overlay is composed, so an ocean costs no region
  * files.
  *
- * **The mask** ({@link floodSeaMask}): a 2 m column is **open** where any
- * of its cell columns holds air in the sea's surface row (the row holding
- * the level; the row under it when the level lies on a cell boundary); the
- * sea is the open columns reached from the box's edge through open columns,
- * four ways. So a basin below the level that ground surrounds at the
- * surface stays dry (a polder, a valley behind a ridge), and a breach that
+ * **The mask** ({@link floodSeaMask}): the flood runs over the cells of
+ * the sea's surface row (the row holding the level; the row under it when
+ * the level lies on a cell boundary), a cell open where it holds air: the
+ * sea is the open cells reached from the box's edge through open cells,
+ * four ways, and a 2 m column is sea where any of its cells is. So a basin
+ * below the level that ground surrounds at the surface stays dry (a polder,
+ * a valley behind a ridge, behind a dike one cell thick), and a breach that
  * opens a way joins it.
  *
  * **The column rule** ({@link composeSeaCells}): in a sea column an air
  * cell below the level is the sea's liquid only where its 0.5 m cell column
- * is air from it up to the sea's surface row: full, the surface row's cell
+ * is air from it up to the sea's surface row, and, in a column with ground
+ * in the surface row, its surface cell is joined to the sea inside its
+ * chunk column (closeUnreached), so a dike inside a column keeps its far
+ * side dry: full, the surface row's cell
  * filled to the level (in 15ths, rounded; none when that rounds to 0). A
  * cell holding anything (ground, a built cell, a gas, a liquid, a prop) is
  * kept and closes its cell column below it, so a cave sealed under the sea
@@ -61,73 +65,164 @@ export function seaColumnOf(cell: number): number {
   return Math.floor(cell / SEA_COLUMN_CELLS);
 }
 
+/** Cells along a column's side, as the bits of a column's cells hold them (bit `lz * 4 + lx`). */
+const CELL_BITS_SIDE = 4;
+/** Every cell of a column. */
+const ALL_CELLS = 0xffff;
+/** A column's cells on its sides: −x, +x, −z, +z. */
+const SIDE_MIN_X = 0x1111;
+const SIDE_MAX_X = 0x8888;
+const SIDE_MIN_Z = 0x000f;
+const SIDE_MAX_Z = 0xf000;
+
+if (SEA_COLUMN_CELLS !== CELL_BITS_SIDE) throw new Error('a sea column\'s cells are 4 × 4 bits');
+
+/** Whether the sea passes cell `i` of a chunk's cells: it holds air. */
+const seaPasses = (cells: DenseChunk, i: number): boolean => cells.material[i] === 0;
+
+/** A cell's bit in its column's cells. */
+const cellBit = (x: number, z: number): number => 1 << (((z & 3) << 2) | (x & 3));
+
+/** `reached` grown four ways through `open` (bits of one column's cells) until it stops. */
+function growCells(reached: number, open: number): number {
+  let r = reached & open;
+  for (;;) {
+    const n = (r | ((r << 1) & 0xeeee) | ((r >> 1) & 0x7777) | ((r << 4) & ALL_CELLS) | (r >> 4)) & open;
+    if (n === r) return r;
+    r = n;
+  }
+}
+
 /**
- * Marks in `open` (a bit a column of the box, z-major, 1 open) the columns
- * of chunk (cx, cy, cz) holding air in the surface row, from its cells
- * (null: the chunk is air). A chunk not holding the row leaves `open` alone.
- * Columns start closed: a caller marks the chunks the world does not hold
- * (air) open with {@link markSeaOpenAir}.
+ * Marks in `open` (a column's cells a 16-bit word, z-major over the box, a
+ * bit set where the cell is open) the cells of chunk (cx, cy, cz)'s surface
+ * row holding air, from its cells (null: the chunk is air). A chunk not
+ * holding the row leaves `open` alone. Cells start closed: a caller marks
+ * the chunks the world does not hold (air) open with {@link markSeaOpenAir}.
  */
-export function markSeaOpen(open: Uint8Array, box: { x0: number; z0: number; width: number; depth: number }, grid: ChunkGrid, cx: number, cy: number, cz: number, cells: DenseChunk | null, level: number): void {
+export function markSeaOpen(open: Uint16Array, box: { x0: number; z0: number; width: number; depth: number }, grid: ChunkGrid, cx: number, cy: number, cz: number, cells: DenseChunk | null, level: number): void {
   const row = seaSurfaceRow(level);
   const e = grid.edge;
   const ly = row - cy * e;
   if (ly < 0 || ly >= e) return;
   for (let lx = 0; lx < e; lx++) for (let lz = 0; lz < e; lz++) {
     const i = (((lx << grid.shift) | lz) << grid.shift) | ly;
-    if (cells !== null && cells.material[i] !== 0) continue;
-    const c = (seaColumnOf(cz * e + lz) - box.z0) * box.width + (seaColumnOf(cx * e + lx) - box.x0);
-    if (c >= 0 && c < open.length) open[c] = 1;
+    if (cells !== null && !seaPasses(cells, i)) continue;
+    const x = cx * e + lx;
+    const z = cz * e + lz;
+    const ci = seaColumnOf(x) - box.x0;
+    const ck = seaColumnOf(z) - box.z0;
+    if (ci >= 0 && ck >= 0 && ci < box.width && ck < box.depth) open[ck * box.width + ci]! |= cellBit(x, z);
   }
 }
 
-/** Marks open every column of the box that chunk column (cx, cz) covers (a chunk the world does not hold is air). */
-export function markSeaOpenAir(open: Uint8Array, box: { x0: number; z0: number; width: number; depth: number }, grid: ChunkGrid, cx: number, cz: number): void {
+/** Marks open every cell of the box's columns that chunk column (cx, cz) covers (a chunk the world does not hold is air). */
+export function markSeaOpenAir(open: Uint16Array, box: { x0: number; z0: number; width: number; depth: number }, grid: ChunkGrid, cx: number, cz: number): void {
   const e = grid.edge;
   for (let lx = 0; lx < e; lx += SEA_COLUMN_CELLS) for (let lz = 0; lz < e; lz += SEA_COLUMN_CELLS) {
     const i = seaColumnOf(cx * e + lx) - box.x0;
     const k = seaColumnOf(cz * e + lz) - box.z0;
-    if (i >= 0 && k >= 0 && i < box.width && k < box.depth) open[k * box.width + i] = 1;
+    if (i >= 0 && k >= 0 && i < box.width && k < box.depth) open[k * box.width + i] = ALL_CELLS;
   }
 }
 
 /**
- * The sea mask of a box of columns: the open columns (`open`, a byte a
- * column, z-major, non-zero open) reached from the box's edge through open
- * columns four ways, built at `revision`.
+ * The open cells (`open`: each column's cells a 16-bit word, z-major over a `w` × `d` box) reached from the cells
+ * `seed` hands `give` through open cells four ways: each column's reached cells. A column is looked at again only when
+ * a neighbour hands it a cell it had not reached (at most once a cell).
  */
-export function floodSeaMask(box: { x0: number; z0: number; width: number; depth: number }, open: Uint8Array, revision: number): SeaMask {
-  const { width: w, depth: d } = box;
-  if (open.length !== w * d) throw new RangeError(`a ${w} × ${d} flood reads ${w * d} columns, not ${open.length}`);
-  const sea = new Uint8Array(w * d);
-  const queue = new Int32Array(w * d);
+function floodCells(w: number, d: number, open: Uint16Array, seed: (give: (c: number, cells: number) => void) => void): Uint16Array {
+  const n = w * d;
+  const reached = new Uint16Array(n);
+  const queued = new Uint8Array(n);
+  // A ring: a column is in it at most once at a time.
+  const queue = new Int32Array(Math.max(1, n));
   let head = 0;
-  let tail = 0;
-  const seed = (c: number): void => {
-    if (open[c] !== 0 && sea[c] === 0) {
-      sea[c] = 1;
-      queue[tail++] = c;
-    }
+  let size = 0;
+  const give = (c: number, cells: number): void => {
+    const add = cells & open[c]! & ~reached[c]!;
+    if (add === 0) return;
+    reached[c] = growCells(reached[c]! | add, open[c]!);
+    if (queued[c] === 1) return;
+    queued[c] = 1;
+    queue[(head + size++) % n] = c;
   };
-  for (let i = 0; i < w; i++) {
-    seed(i);
-    seed((d - 1) * w + i);
-  }
-  for (let k = 0; k < d; k++) {
-    seed(k * w);
-    seed(k * w + w - 1);
-  }
-  while (head < tail) {
-    const c = queue[head++]!;
+  seed(give);
+  while (size > 0) {
+    const c = queue[head]!;
+    head = (head + 1) % n;
+    size--;
+    queued[c] = 0;
+    const r = reached[c]!;
     const i = c % w;
-    if (i > 0) seed(c - 1);
-    if (i < w - 1) seed(c + 1);
-    if (c >= w) seed(c - w);
-    if (c + w < w * d) seed(c + w);
+    if (i > 0) give(c - 1, (r & SIDE_MIN_X) << 3);
+    if (i < w - 1) give(c + 1, (r & SIDE_MAX_X) >> 3);
+    if (c >= w) give(c - w, (r & SIDE_MIN_Z) << 12);
+    if (c + w < n) give(c + w, (r & SIDE_MAX_Z) >> 12);
   }
-  const bits = new Uint8Array(Math.ceil((w * d) / 8));
-  for (let c = 0; c < w * d; c++) if (sea[c] === 1) bits[c >> 3]! |= 1 << (c & 7);
+  return reached;
+}
+
+/**
+ * The sea mask of a box of columns: from `open` (each column's open cells in
+ * the surface row, {@link markSeaOpen}), the open cells reached from the
+ * box's edge through open cells four ways, a column sea where any of its
+ * cells is; built at `revision`.
+ */
+export function floodSeaMask(box: { x0: number; z0: number; width: number; depth: number }, open: Uint16Array, revision: number): SeaMask {
+  const { width: w, depth: d } = box;
+  const n = w * d;
+  if (open.length !== n) throw new RangeError(`a ${w} × ${d} flood reads ${n} columns, not ${open.length}`);
+  const reached = floodCells(w, d, open, (give) => {
+    for (let i = 0; i < w; i++) {
+      give(i, SIDE_MIN_Z);
+      give((d - 1) * w + i, SIDE_MAX_Z);
+    }
+    for (let k = 0; k < d; k++) {
+      give(k * w, SIDE_MIN_X);
+      give(k * w + w - 1, SIDE_MAX_X);
+    }
+  });
+  const bits = new Uint8Array(Math.ceil(n / 8));
+  for (let c = 0; c < n; c++) if (reached[c] !== 0) bits[c >> 3]! |= 1 << (c & 7);
   return { revision, x0: box.x0, z0: box.z0, width: w, depth: d, bits };
+}
+
+/**
+ * Closes in `open` (a byte a cell column of chunk (cx, cy, cz)) the cell columns of its sea columns whose surface
+ * cell the sea does not reach, where the chunk holds the surface row (null cells: air). The mask says which 2 m
+ * columns are sea; a column with ground in the surface row (mixed) is read by its cells: the chunk's open surface
+ * cells are flooded from its columns open throughout that are sea (every cell of one is sea), and a mixed sea column
+ * keeps the cells that flood reaches, so a dike one cell thick keeps the far side of its column dry. A mixed sea
+ * column the flood does not reach inside the chunk (the sea reaches it from the next chunk column only) keeps all
+ * its open cells.
+ */
+function closeUnreached(cells: DenseChunk | null, grid: ChunkGrid, cx: number, cy: number, cz: number, level: number, mask: SeaMask, open: Uint8Array): void {
+  if (cells === null) return;
+  const e = grid.edge;
+  const ly = seaSurfaceRow(level) - cy * e;
+  if (ly < 0 || ly >= e) return;
+  const n = e / SEA_COLUMN_CELLS;
+  const x0 = seaColumnOf(cx * e);
+  const z0 = seaColumnOf(cz * e);
+  const cellsOpen = new Uint16Array(n * n);
+  let mixed = false;
+  for (let lx = 0; lx < e; lx++) for (let lz = 0; lz < e; lz++) {
+    const i = (((lx << grid.shift) | lz) << grid.shift) | ly;
+    if (seaPasses(cells, i)) cellsOpen[(lz >> 2) * n + (lx >> 2)]! |= cellBit(lx, lz);
+  }
+  for (let c = 0; c < n * n; c++) if (cellsOpen[c] !== ALL_CELLS && seaMaskAt(mask, x0 + (c % n), z0 + Math.floor(c / n))) mixed = true;
+  if (!mixed) return;
+  const reached = floodCells(n, n, cellsOpen, (give) => {
+    for (let c = 0; c < n * n; c++) if (cellsOpen[c] === ALL_CELLS && seaMaskAt(mask, x0 + (c % n), z0 + Math.floor(c / n))) give(c, ALL_CELLS);
+  });
+  for (let c = 0; c < n * n; c++) {
+    const bits = cellsOpen[c]!;
+    if (bits === ALL_CELLS || reached[c] === 0 || reached[c] === bits || !seaMaskAt(mask, x0 + (c % n), z0 + Math.floor(c / n))) continue;
+    const lx0 = (c % n) * SEA_COLUMN_CELLS;
+    const lz0 = Math.floor(c / n) * SEA_COLUMN_CELLS;
+    for (let a = 0; a < SEA_COLUMN_CELLS; a++) for (let b = 0; b < SEA_COLUMN_CELLS; b++) if ((reached[c]! & (1 << ((b << 2) | a))) === 0) open[(lx0 + a) * e + lz0 + b] = 0;
+  }
 }
 
 /** Whether any column of chunk (cx, cz) is sea, and whether the chunk lies below the sea's top row anywhere. */
@@ -160,11 +255,13 @@ export function seaOpenStart(grid: ChunkGrid): Uint8Array {
 
 /**
  * Carries `open` (a byte a cell column, 1: air from the chunk's top up to the
- * sea's surface row) from chunk row cy's top to its bottom over its cells
- * (null: air), as {@link composeSeaCells} does without composing.
+ * sea's surface row, its surface cell reached) from chunk (cx, cy, cz)'s top
+ * to its bottom over its cells (null: air), as {@link composeSeaCells} does
+ * without composing.
  */
-export function seaOpenThrough(cells: DenseChunk | null, grid: ChunkGrid, cy: number, level: number, open: Uint8Array): void {
+export function seaOpenThrough(cells: DenseChunk | null, grid: ChunkGrid, cx: number, cy: number, cz: number, level: number, mask: SeaMask, open: Uint8Array): void {
   if (cells === null) return;
+  closeUnreached(cells, grid, cx, cy, cz, level, mask, open);
   const e = grid.edge;
   const hi = Math.min(e - 1, seaSurfaceRow(level) - cy * e);
   if (hi < 0) return;
@@ -191,6 +288,7 @@ export function composeSeaCells(out: DenseChunk, grid: ChunkGrid, cx: number, cy
   const { full, fill } = seaRows(sea.level);
   const hi = Math.min(e - 1, seaSurfaceRow(sea.level) - cy * e);
   if (hi < 0) return 0;
+  closeUnreached(out, grid, cx, cy, cz, sea.level, mask, open);
   let changed = 0;
   for (let lx = 0; lx < e; lx++) for (let lz = 0; lz < e; lz++) {
     const c = lx * e + lz;
@@ -265,7 +363,7 @@ export function composeSeaColumn(grid: ChunkGrid, input: SeaColumnInput, decompr
       if (failed !== null) throw new Error(failed);
       if (!ask) {
         decodeInto(s, regionChunkCodecBytes(grid, r, decompress), s.prop);
-        seaOpenThrough(s.prop, grid, r.cy, sea.level, open);
+        seaOpenThrough(s.prop, grid, r.cx, r.cy, r.cz, sea.level, mask, open);
         return;
       }
       const bytes = seaComposedCodec(grid, r, sea, mask, open, decompress);

@@ -522,7 +522,7 @@ export class FarWorldSource implements FarSource {
         const cells = createDenseChunk(this.grid);
         this.store.exportChunk(0, 0, 0, cells);
         this.store.dropChunk(0, 0, 0);
-        seaOpenThrough(cells, this.grid, cy, sea.spec.level, open);
+        seaOpenThrough(cells, this.grid, cx, cy, cz, sea.spec.level, sea.mask, open);
       }
       if (!open.includes(1)) open = null;
     }
