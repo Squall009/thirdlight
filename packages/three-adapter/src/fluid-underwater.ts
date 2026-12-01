@@ -67,6 +67,11 @@ const SHAFT_REACH = 0.6;
 const SHAFT_STREAKS = 48;
 /** The most water a ray is seen through (metres): past it the fog alone. */
 export const UNDERWATER_DISTANCE_CAP_M = 256;
+/**
+ * Caustics are sunlight focused by the waves: on their lines the ground takes this many times the fluid's `strength`
+ * more light (water's default 0.5: the lines about two and a half times as bright as the ground between them).
+ */
+const CAUSTIC_GAIN = 3;
 /** The light the fog and the shafts keep at night (a share of the day's): water is never pitch black where the sky is. */
 const NIGHT_LIGHT = 0.08;
 /** The waterline's line: its width in pixels, and how much it darkens. */
@@ -264,7 +269,7 @@ export class Underwater {
           const below = u.level.sub(world.y);
           const solid = select(below.greaterThan(0.05).and(dist.lessThan(UNDERWATER_DISTANCE_CAP_M)), float(1), float(0));
           const at = world.xz.add(u.sunDir.xz.div(max(u.sunDir.y, 0.2)).mul(below));
-          const k = causticPattern(at, env.time, u.causticScale).mul(u.caustics).mul(exp(this.fluid.absorption.negate().mul(below))).mul(u.light);
+          const k = causticPattern(at, env.time, u.causticScale).mul(u.caustics).mul(CAUSTIC_GAIN).mul(exp(this.fluid.absorption.negate().mul(below))).mul(u.light);
           c.mulAssign(k.mul(solid).add(1));
         });
         // The light through it falls toward the tint; then the fog.
@@ -285,7 +290,8 @@ export class Underwater {
           const angle = atan(coord.y.sub(u.sunUv.y), coord.x.sub(u.sunUv.x));
           const streak = mx_noise_float(vec2(angle.mul(SHAFT_STREAKS / (2 * Math.PI)), env.time.mul(0.15))).mul(0.5).add(0.5);
           const shafts = lit.div(UNDERWATER_SHAFT_SAMPLES).mul(streak).mul(u.shafts).mul(u.sunShare).mul(u.light);
-          c.addAssign(mix(u.fog, u.tint, 0.5).mul(shafts).mul(float(1).sub(fogShare.mul(0.5))));
+          // The sunlight through the water: the tint's colour, over the fog between the eye and what it lights.
+          c.addAssign(u.tint.mul(shafts).mul(float(1).sub(fogShare.mul(0.5))));
         });
         const shown = mix(src.rgb, c, under);
         out.assign(vec4(mix(shown, u.fog.mul(u.light).mul(1 - WATERLINE_DARK), line.mul(WATERLINE_DARK)), mix(src.a, float(1), max(under, line))));
