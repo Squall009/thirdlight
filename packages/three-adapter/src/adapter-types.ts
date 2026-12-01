@@ -472,6 +472,8 @@ export interface SceneAdapter {
   qualityLevelSettings?(): QualityLevelConfig;
   /** The project materials' library the scene draws with (null: none), and its fluid side (the voxel liquid draws with it). */
   materialLibrary?(): import('./material-library').MaterialLibrary | null;
+  /** The eye as the last frame drew it: in a fluid or just over one, and the fluid's muffle (null: none; what the listener's filter reads). */
+  underwaterEye?(): import('./fluid-underwater').UnderwaterEye | null;
   /** The frame-rate cap of the quality level drawn (its `frameRateCap`; null: none). */
   qualityFrameRateCap?(): number | null;
   /**

@@ -118,6 +118,8 @@ export interface HostRenderAdapter {
   captureThumbnail?(width: number, height: number, type: 'image/jpeg' | 'image/webp', quality: number): { dataUrl: string; width: number; height: number } | null;
   /** The renderer is still starting (a capture now would draw nothing). */
   rendererStarting?(): boolean;
+  /** The eye as the last frame drew it in a fluid or just over one (null: none): the listener's muffle. */
+  underwaterEye?(): { readonly inside: boolean; readonly muffle: number } | null;
   /** Project an entity or world point through the rendered camera (world-anchored UI widgets). */
   projectToScreen?: UiProjector;
   /** The scene set revision the last presented frame drew (a transition fades in once it is on screen). */

@@ -404,8 +404,8 @@ export function createGameHost(config: GameHostConfig): GameHost {
     audio: config.audio,
     snapshot: config.snapshot as unknown as HostAudioConfig['snapshot'],
     panner: config.audioSpatial === 'panner',
-    ...(config.sceneAudio !== undefined ? { sceneAudio: config.sceneAudio } : {}),
-    ...(config.projectAudio !== undefined ? { projectAudio: config.projectAudio } : {}),
+    ...(config.sceneAudio !== undefined ? { sceneAudio: config.sceneAudio } : {}), ...(config.projectAudio !== undefined ? { projectAudio: config.projectAudio } : {}),
+    listenerMuffle: () => ((e) => (e?.inside === true ? e.muffle : null))(adapter?.underwaterEye?.()),
     readTransform: (rt, id, out) => readTransform(rt, id, out),
     live: () => !disposed && mounted,
   });

@@ -56,6 +56,7 @@
 import { AUDIO_MAX_LATE_MS_DEFAULT, clipMessage, createResourceManager, type ResourceManager } from '@thirdlight/runtime';
 import { AUDIO_VOICE_CAP, AUDIO_VOICES_DEFAULT, distanceGain, listenerRelative } from '@thirdlight/runtime';
 
+import { makeMixerGraph, type MixerGraph } from './audio-buses';
 import { createAudioLoader, type AudioAssetSource, type AudioLoadType, type LoaderContextLike, type MediaElementLike, type Playable, type StreamValue } from './audio-loading';
 
 export type { AudioAssetSource, AudioLoadType, MediaElementLike } from './audio-loading';
@@ -455,6 +456,8 @@ export interface GameAudioOwner {
    * the voice stays where it was). Also starts voices waiting for bytes.
    */
   spatialFrame?(listener: { readonly position: readonly number[]; readonly rotation: readonly number[] } | null, positionOf: (entityId: string) => readonly number[] | null): void;
+  /** The listener's fluid's muffle (its `underwater.muffle`; null: the listener is in none): the sfx and voice buses' low-pass. */
+  setMuffle?(muffle: number | null): void;
   /** A positional loop (an audio source in the panner model) — `setLoop` with a place. */
   setSpatialLoop?(key: string, assetId: string | null, gain: number, position: readonly number[], spatial: AudioSpatialLike): void;
   /** The audio observation, or null before scripts used audio and while nothing positional plays. */
@@ -604,6 +607,9 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
   const volumes: Record<AudioBus, number> = { master: 1, music: 0.8, sfx: 1, ui: 1, voice: 1 };
   const played: Record<'sfx' | 'ui', number> = { sfx: 0, ui: 0 };
   let buses: Record<AudioBus, GainNodeLike> | null = null;
+  /** The graph the buses are in (with the listener's filter), and the listener's fluid's muffle (null: in none). */
+  let mixer: MixerGraph | null = null;
+  let muffle: number | null = null;
   /** The music duck, between the tracks and the music bus. */
   let duckNode: GainNodeLike | null = null;
   let duckLevel = 1;
@@ -643,25 +649,9 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
 
   function ensureBuses(ctx: AudioContextLike): Record<AudioBus, GainNodeLike> {
     if (buses !== null) return buses;
-    const master = ctx.createGain();
-    const musicBus = ctx.createGain();
-    const sfx = ctx.createGain();
-    const ui = ctx.createGain();
-    const voice = ctx.createGain();
-    master.gain.value = muted ? 0 : volumes.master;
-    musicBus.gain.value = busGain('music');
-    sfx.gain.value = busGain('sfx');
-    ui.gain.value = busGain('ui');
-    voice.gain.value = busGain('voice');
-    musicBus.connect(master);
-    sfx.connect(master);
-    ui.connect(master);
-    voice.connect(master);
-    master.connect(ctx.destination);
-    duckNode = ctx.createGain();
-    duckNode.gain.value = duckLevel;
-    duckNode.connect(musicBus);
-    buses = { master, music: musicBus, sfx, ui, voice };
+    mixer = makeMixerGraph(ctx, { master: muted ? 0 : volumes.master, music: busGain('music'), sfx: busGain('sfx'), ui: busGain('ui'), voice: busGain('voice'), duck: duckLevel }, muffle);
+    duckNode = mixer.duck;
+    buses = mixer.buses;
     return buses;
   }
 
@@ -1548,6 +1538,10 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
       executeCommand(c);
     },
 
+    setMuffle(m) {
+      muffle = m;
+      mixer?.setMuffle(m);
+    },
     spatialFrame(listener, positionOf) {
       if (disposed) return;
       if (listener !== null) {
