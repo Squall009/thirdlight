@@ -274,7 +274,7 @@ export class VoxelWorlds {
     if ('ok' in w) return w;
     // What commands left to build goes first: a cache read now is the one they made.
     await this.farGather.settle(worldKey(w));
-    const stale = farCacheStale(w.farDir, w.manifest);
+    const stale = this.farStale(w);
     if (stale !== null) {
       void this.buildFar(w);
       return refuse('far_cache_building', 'conflict', `voxel world ${name}'s far cache is being built (${stale}); ask again shortly`);
@@ -282,7 +282,7 @@ export class VoxelWorlds {
     return queued(w, async (): Promise<VoxelFarInfo> => {
       const fresh = await this.refresh(w);
       if (!Array.isArray(fresh)) return fresh;
-      const now = farCacheStale(w.farDir, w.manifest);
+      const now = this.farStale(w);
       if (now !== null) {
         void this.buildFar(w);
         return refuse('far_cache_building', 'conflict', `voxel world ${name}'s far cache is being built (${now}); ask again shortly`);
@@ -421,7 +421,8 @@ export class VoxelWorlds {
       this.fineFailed.delete(key);
     }
     if (level >= FAR_MIN_LEVEL || this.finePaused.has(key)) return;
-    if (farCacheStale(w.farDir, w.manifest) !== null) await this.buildFar(w);
+    await this.farGather.settle(key);
+    if (this.farStale(w) !== null) await this.buildFar(w);
     await this.bakeFine(w);
   }
 
@@ -492,11 +493,35 @@ export class VoxelWorlds {
     return queued(w, async (): Promise<RegionFileAnswer> => {
       // A stale cache (the world changed on disk) is served as it is while it is built again: a page drawing it
       // keeps the old far field rather than a hole, and the build replaces the folder whole.
-      if (farCacheStale(w.farDir, w.manifest) !== null) void this.buildFar(w);
+      if (this.farStale(w) !== null) void this.buildFar(w);
       const rel = seaFile ? SEA_MASK_FILE : `${level}/${file}`;
       if (!farCacheFiles(w.farDir).includes(rel)) return refuse('region_not_found', 'not_found', `voxel world ${name}'s far cache has no ${rel}`);
       return { ok: true, path: join(w.farDir, rel), etag: this.farTag(w, rel) };
     });
+  }
+
+  /**
+   * Why a world's far cache must be built whole (null: it need not). A cache
+   * behind its world only by the changes its follow has gathered or is
+   * building is not: those land on it in seconds, where a whole build of a
+   * large world takes many minutes and holds every later change until it
+   * lands. A page streaming the far field reads its files between a command
+   * and its rebuild all the time, so a read that built whole on that gap
+   * left the cache behind for as long as the commands kept coming.
+   */
+  private farStale(w: OpenWorld): string | null {
+    const stale = farCacheStale(w.farDir, w.manifest);
+    const key = worldKey(w);
+    const base = stale === null || !this.farGather.pending(key) ? undefined : this.farGather.before(key);
+    if (base === undefined) return stale;
+    let at: number;
+    try {
+      at = readFarCacheManifest(w.farDir).revision;
+    } catch {
+      return stale;
+    }
+    // At the revision the follow began from (or one it already wrote since), and stale in nothing but its revision.
+    return at >= base && at <= w.manifest.revision && farCacheStale(w.farDir, { ...w.manifest, revision: at }) === null ? null : stale;
   }
 
   /**
@@ -571,7 +596,7 @@ export class VoxelWorlds {
     const wait = this.opts.farExportWaitMs ?? FAR_EXPORT_WAIT_MS;
     const t0 = performance.now();
     await this.farGather.settle(worldKey(w));
-    if (farCacheStale(w.farDir, w.manifest) !== null) await waitAtMost(this.buildFar(w), wait);
+    if (this.farStale(w) !== null) await waitAtMost(this.buildFar(w), wait);
     if (this.wantedBake(w) < FAR_MIN_LEVEL && farCacheStale(w.farDir, w.manifest) === null) await waitAtMost(this.bakeFine(w), Math.max(0, wait - (performance.now() - t0)));
     return queued(w, async (): Promise<ShippedWorldFiles> => {
       const fresh = await this.refresh(w);
@@ -615,7 +640,7 @@ export class VoxelWorlds {
       const withGrids = { ...(grids.length > 0 ? { grids } : {}), ...(plants.length > 0 ? { plants } : {}) };
       const stale = farCacheStale(w.farDir, m);
       if (stale !== null) {
-        void this.buildFar(w);
+        if (this.farStale(w) !== null) void this.buildFar(w);
         const shipped = { world: name, worldId: m.worldId, edge: m.edge, layout: m.layout, footprint: m.footprint, revision: m.revision };
         return { ok: true, world: shipped, files, ...withGrids, farNote: `voxel world ${name} ships without its far field: its far cache is still being built (${stale}); export again once it is built to draw the world past its load ring` };
       }
@@ -1352,11 +1377,13 @@ export class VoxelWorlds {
     const w = await this.worlds.load(projectId, name);
     if ('ok' in w) return null;
     await this.farBuilds.get(worldKey(w))?.done;
+    // The changes a follow holds land first: a cache behind only by them is the follow's, not stale.
+    await this.farGather.settle(worldKey(w));
     return queued(w, async (): Promise<VoxelCommandApplied | null> => {
       const t0 = performance.now();
       forgetSeaColumns(w.dir);
       const fresh = await this.refresh(w);
-      if (!Array.isArray(fresh) || fresh.length > 0 || farCacheStale(w.farDir, w.manifest) !== null) return null;
+      if (!Array.isArray(fresh) || fresh.length > 0 || this.farStale(w) !== null) return null;
       let before: SeaMask | null;
       try {
         before = readSeaMask(w.farDir);
