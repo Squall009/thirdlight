@@ -108,7 +108,7 @@ import { crackGlowMask, placeholderPng, withAlpha } from './texture-sets';
 import { placeBenchCover } from './bench-cover';
 import { placeBenchStand, placeStandWoods } from './bench-stand';
 import { placeBenchFog } from './bench-fog';
-import { placeBenchWater } from './bench-water';
+import { LAVA_LAMP, placeBenchWater } from './bench-water';
 import { benchProps, parsePropsOption, placeBenchProps, PROP_READINGS, volumeBoxLight } from './bench-props';
 import { L_ROOM_COMMAND, parseRoomsOption, placeBenchRooms, roomsBehaviour } from './bench-rooms';
 import { BENCH_PANEL_EFFECT, BENCH_RED_LAMP, middleColour, panelPlace, particleEntities, placeBenchParticles } from './bench-particles';
@@ -440,7 +440,7 @@ async function prepare(b: ReturnType<typeof benchApi>): Promise<() => Promise<vo
   const dug = await b.api('commands', commandEnvelope('editVoxels', O.project, undefined, { world: O.world, command: caveStroke() }, 'voxel-bench-light-shots'));
   if (dug.json['ok'] !== true && (dug.json['error'] as { code?: string } | undefined)?.code !== 'no_change') throw new Error(`the cave: ${JSON.stringify(dug.json).slice(0, 400)}`);
   console.log(`the cave: ${dug.json['ok'] === true ? `dug, ${String(dug.json['cells'] ?? '?')} cells` : 'there already'}`);
-  const lamps = [...BENCH_LAMPS.map((l) => ({ ...l, light: BENCH_LAMP_LIGHT })), ...(PARTICLES ? [BENCH_RED_LAMP] : []), ...(ONLY.some((n) => n.startsWith('far-lamp')) ? [{ ...FAR_CHECK_LAMP, light: FAR_CHECK_LAMP_LIGHT }] : []), ...benchExtraLamps(O.extraLamps).map((l) => ({ ...l, light: BENCH_EXTRA_LAMP_LIGHT })), ...(O.lightTypes ? BENCH_LIGHT_TYPES : [])];
+  const lamps = [...BENCH_LAMPS.map((l) => ({ ...l, light: BENCH_LAMP_LIGHT })), ...(PARTICLES ? [BENCH_RED_LAMP] : []), ...(ONLY.some((n) => n.startsWith('far-lamp')) ? [{ ...FAR_CHECK_LAMP, light: FAR_CHECK_LAMP_LIGHT }] : []), ...(ONLY.includes('lava-night') ? [{ ...LAVA_LAMP, light: BENCH_LAMP_LIGHT }] : []), ...benchExtraLamps(O.extraLamps).map((l) => ({ ...l, light: BENCH_EXTRA_LAMP_LIGHT })), ...(O.lightTypes ? BENCH_LIGHT_TYPES : [])];
   for (const lamp of lamps) {
     const had = sceneEntities().find((e) => e.name === lamp.name);
     if (had !== undefined) await b.command('deleteEntity', { entityId: had.id });

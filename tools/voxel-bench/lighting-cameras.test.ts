@@ -16,6 +16,7 @@ import { manyLampsBehaviour, manyLampsScene } from './many-lamps';
 import { validateEnvironmentPresets, type ModelErrorV2 } from '@thirdlight/project-model';
 import { chunkGrid, createDenseChunk, localIndex, VOXEL_ROLE } from '@thirdlight/voxel';
 import { townWorld } from './town';
+import { LAVA_LAMP, WATER_LAVA } from './bench-water';
 import {
   BENCH_EXTRA_LAMP_LIGHT,
   BENCH_LAMPS,
@@ -177,6 +178,18 @@ describe('the lighting cameras', () => {
     expect(heading(room.yaw)[0]).toBeLessThan(-0.9);
     // The lamps hang in the street's air.
     for (const l of BENCH_LAMPS) expect(roleAt(...l.position), l.name).toBe(-1);
+    // The lava picture's lamp: in the yard's air, seeing the trench's top and the house wall north of it, and seen
+    // from the lava camera (so what it lights is in the frame).
+    expect(roleAt(...LAVA_LAMP.position), LAVA_LAMP.name).toBe(-1);
+    const trenchTop = [WATER_LAVA.centre[0], 0.25, WATER_LAVA.centre[2]];
+    expect(clearLine(LAVA_LAMP.position, trenchTop), 'the lamp sees the trench').toBe(true);
+    let wallZ = WATER_LAVA.centre[2];
+    while (roleAt(WATER_LAVA.centre[0], 1.5, wallZ) === -1 && wallZ < WATER_LAVA.centre[2] + 10) wallZ += 0.25;
+    expect(roleAt(WATER_LAVA.centre[0], 1.5, wallZ), 'a wall north of the trench').toBe(VOXEL_ROLE.wall);
+    expect(clearLine(LAVA_LAMP.position, [WATER_LAVA.centre[0], 1.5, wallZ - 0.3]), 'the lamp sees the wall').toBe(true);
+    const lava = LIGHT_CHECK_CAMERAS.find((c) => c.name === 'lava-night')!;
+    expect(clearLine(lava.eye, LAVA_LAMP.position), 'the lava camera sees the lamp').toBe(true);
+    expect(clearLine(lava.eye, trenchTop), 'the lava camera sees the trench').toBe(true);
   });
 
   it('put the reference cameras where they see one brick house at 30, 60, 100 and 150 m: its gable, its ground contact, its front', () => {

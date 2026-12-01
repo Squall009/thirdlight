@@ -59,6 +59,14 @@ export const WATER_LAVA = Object.freeze({
   reach: 8,
 });
 
+/**
+ * The lava picture's lamp: a point lamp 2.5 m up in the yard between the trench and the camera, about 5 m from the
+ * lava and 6 m from the house wall north of it, so at night (no liquid glows until the fluid shader) the trench, its
+ * lava and the wall are lit and in the frame. Placed with the street lamps (the night preset sets every point lamp's
+ * strength) only when the lava camera is named, and deleted with them after.
+ */
+export const LAVA_LAMP = Object.freeze({ name: 'Bench lava lamp', position: Object.freeze([56, 2.5, -10] as const) });
+
 /** Where the sea stands: the world's west edge, where a valley floor runs out of the world 15–22 m up (z 2,660 … 2,780 m). */
 export const BENCH_SEA = Object.freeze({ level: 24, edge: 'west', bay: Object.freeze({ x: -4096, z0: 2660, z1: 2780 }) });
 

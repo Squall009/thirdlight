@@ -51,7 +51,8 @@ one line of what to look for.
   rebuild lands. The water is the worlds' own (voxel id 5, the record `run.mjs textures --water` gives staging's
   project: the town's ponds, the hilly world's lakes and the caves' pools are id 5 too). L29 the lake from 17 m off at
   noon, L30 the river from over its start, L31 the fall from beside the slope, L32 the eye under the lake looking up,
-  L33 the eye on the lake's surface, L34 the lava trench at night; L35 and L36 the world's sea (set at 24 m on the
+  L33 the eye on the lake's surface, L34 the lava trench at night, lit by a lamp the bench lays in the yard beside it (`LAVA_LAMP`: no liquid glows before
+  the fluid shader); L35 and L36 the world's sea (set at 24 m on the
   world's object, `BENCH_SEA`, from 49a.2) over a valley whose floor runs out of the world at its west edge 15–22 m
   up, from its side and from 660 m off and 140 m up; setting it builds again the far cache's chunks of the sea's columns. The run's JSON holds what the bench wrote
   (`benchWater`).
