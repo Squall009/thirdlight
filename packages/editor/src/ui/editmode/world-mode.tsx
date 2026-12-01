@@ -274,6 +274,32 @@ function FogViewSection({ state, set }: { state: WorldBrushState; set: (p: Parti
   );
 }
 
+/** The water table a world's object sets (null: none). */
+function waterTableOf(view: SceneModeView, world: string | null): { level: number; material: number } | null {
+  for (const e of view.host.entities) {
+    const c = e.components['voxelWorld'] as { world?: unknown; waterTable?: { level?: unknown; material?: unknown } } | undefined;
+    if (c?.world === world && typeof c.waterTable?.level === 'number' && typeof c.waterTable.material === 'number') return { level: c.waterTable.level, material: c.waterTable.material };
+  }
+  return null;
+}
+
+/**
+ * The water table's preview: off (the default), digs leave dry basins under the table's level, as an author lays a
+ * dry lake bed or a cave; on, a dig, smooth or flatten fills what it opens under the level, as a game's dig does.
+ */
+function TablePreviewSection({ view, world, state, set }: { view: SceneModeView; world: string | null; state: WorldBrushState; set: (p: Partial<WorldBrushState>) => void }): JSX.Element {
+  const table = waterTableOf(view, world);
+  return (
+    <Section title="Water table" aside={<span className="tl-sec__note">{table === null ? 'none set' : `level ${table.level} m`}</span>}>
+      <label className="tl-field" title="On, a dig, smooth or flatten fills the ground it opens under the world's water table, as digging does while the game runs. Off, digs stay dry (a dry basin, a cave).">
+        <span className="tl-field__label">Preview</span>
+        <input type="checkbox" aria-label="world water table preview" disabled={table === null} checked={table !== null && state.tablePreview} onChange={(e) => set({ tablePreview: e.target.checked })} />
+      </label>
+      <p className="tl-hint">{table === null ? "The world has no water table: set one on the world object (Inspector → its water)." : state.tablePreview ? 'Digs fill with water under the table, as in a game.' : 'Digs under the table stay dry here; in a game they fill.'}</p>
+    </Section>
+  );
+}
+
 function SculptColumn(view: SceneModeView): JSX.Element {
   const { state, set, store, world } = useWorldBrush(view, 'sculpt');
   const settings = useBrush(store);
@@ -288,6 +314,7 @@ function SculptColumn(view: SceneModeView): JSX.Element {
       <ShapeSection state={state} set={set} rim />
       {state.sculpt === 'add' && <MaterialPalette view={view} palette={view.host.voxelBrush.palettes.solid} picked={pickedEntry(view.host.voxelBrush.palettes.solid, state.material)} onPick={(material) => set({ material })} title="Adds" />}
       {state.sculpt === 'flatten' && <p className="tl-hint">The ground is brought to the height of the surface where the stroke starts.</p>}
+      <TablePreviewSection view={view} world={world} state={state} set={set} />
       <EditPanels panels={brushPanels({ settings, store, uses: swaps ? ['size', 'spacing', 'invert'] : ['size', 'spacing'], ...(swaps ? { invert: state.sculpt === 'add' ? 'Dig' : 'Add' } : {}), title: 'Brush', badge: 'cells of the world' })} />
     </div>
   );

@@ -68,9 +68,11 @@ export interface WorldBrushState {
   readonly selectDepth: number;
   readonly selectHeight: number;
   readonly skipAir: boolean;
+  /** Sculpt's water-table preview: a dig, smooth or flatten made with it on fills what it opens under the world's water table (off by default, so dry basins can be dug under it). */
+  readonly tablePreview: boolean;
 }
 
-export const WORLD_BRUSH_START: WorldBrushState = Object.freeze({ sculpt: 'add', shape: 'sphere', soft: true, material: null, wetness: 0, fog: 'fog', density: 8, fill: 'fog', gas: null, liquid: null, depth: 2, fade: 1, reach: 32, boxHeight: 4, spline: 'road', overlay: false, plants: 'pick', plantSpecies: null, plantYaw: 0, plantScale: 1, selectDepth: SELECT_REACH_START.depthM, selectHeight: SELECT_REACH_START.heightM, skipAir: false });
+export const WORLD_BRUSH_START: WorldBrushState = Object.freeze({ sculpt: 'add', shape: 'sphere', soft: true, material: null, wetness: 0, fog: 'fog', density: 8, fill: 'fog', gas: null, liquid: null, depth: 2, fade: 1, reach: 32, boxHeight: 4, spline: 'road', overlay: false, plants: 'pick', plantSpecies: null, plantYaw: 0, plantScale: 1, selectDepth: SELECT_REACH_START.depthM, selectHeight: SELECT_REACH_START.heightM, skipAir: false, tablePreview: false });
 
 export const SCULPT_TOOLS = [
   { id: 'add', label: 'Add', glyph: 'raise', key: 'A', hint: 'Drag over the ground to add the picked material in front of it (hold Ctrl to dig instead).' },
@@ -155,6 +157,8 @@ export interface WorldBrushArming {
   readonly uses: readonly BrushUse[];
   /** A fog paint's density (the fog brush). */
   readonly density?: number;
+  /** Sculpt with the water table's preview on. */
+  readonly waterTable?: boolean;
   /** A fill has the tool in place of the brush (the Fill rail, the spline entry). */
   /** The rules probe has the tool in place of the brush (the Rules rail): the pointer reads, nothing is written. */
   readonly probe?: boolean;
@@ -181,7 +185,8 @@ export function paintsFog(s: WorldBrushState, palettes: Pick<WorldPalettes, 'pai
 
 /**
  * What a rail arms the tool with. Sculpt: its tool with the picked material
- * as what Add writes (its role from the material's use, dry). Paint: the
+ * as what Add writes (its role from the material's use, dry), and the
+ * water table's preview when it is on. Paint: the
  * picked material and wetness and no role, so each cell keeps its own; with
  * a gas picked, the fog brush (the gas, dry, at the density, with the
  * brush's soft rim). Fill: fog (the picked gas), a drain or a water body (the
@@ -217,7 +222,7 @@ export function worldBrushArming(rail: WorldRail, s: WorldBrushState, palettes: 
     return { kind: 'paint', shape: s.shape, soft: false, voxel: m === null ? null : { material: m.id, wetness: Math.max(0, Math.min(WETNESS_MAX, Math.round(s.wetness))) }, uses: WORLD_BRUSH_USES.paint };
   }
   const m = pickedEntry(palettes.solid, s.material);
-  return { kind: s.sculpt, shape: s.shape, soft: s.soft, voxel: m === null ? null : { material: m.id, role: addRoleOf(m.use), wetness: 0 }, uses: WORLD_BRUSH_USES.sculpt };
+  return { kind: s.sculpt, shape: s.shape, soft: s.soft, voxel: m === null ? null : { material: m.id, role: addRoleOf(m.use), wetness: 0 }, uses: WORLD_BRUSH_USES.sculpt, ...(s.tablePreview ? { waterTable: true } : {}) };
 }
 
 /**

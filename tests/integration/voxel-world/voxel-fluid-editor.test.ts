@@ -8,19 +8,31 @@
  * - the Fluid card: every field of the block set and cleared, each preset
  *   applied (a full block, its colours; a still preset takes a glow away),
  *   the look's graph picked and put back to the built-in look;
- * - "Make a water material": a material made from each preset.
+ * - "Make a water material": a material made from each preset;
+ * - a water body's Source switch; a world's sea and water table switched on
+ *   (level and liquid), changed and off, and their levels dragged by their
+ *   rings in the Scene view (the handle's grip moved as the pointer moves it,
+ *   its commit sent): proven without a real pointer;
+ * - the Sculpt rail's water-table preview: a dig armed with it on sends the
+ *   edit command's preview field and the ground it opens under the table
+ *   fills; off (the default), the same dig stays dry.
  */
+import { randomBytes } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { createTestBackend, testTempBase } from '@thirdlight/backend/testing';
 import type { Backend } from '@thirdlight/backend/services';
 import { chunkGrid, createWorldStore } from '@thirdlight/voxel';
 import { writeVoxelWorld } from '@thirdlight/workspace';
-import { FLUID_PRESETS, fluidPreset, presetIsFull, type MaterialDef } from '@thirdlight/project-model';
+import { DESCRIPTORS, FLUID_PRESETS, fluidPreset, presetIsFull, type MaterialDef } from '@thirdlight/project-model';
+import { commitValue, dragGrip, gripsOf, handleShapesOf } from '@thirdlight/editor/handles';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fluidFieldRows, fluidGraphChoices, materialWithFluid, materialWithFluidField, materialWithGraph, materialWithPreset, type FluidFieldRow, type FluidFieldValue } from '../../../packages/editor/src/session/fluid-edits';
 import { convertToGraph } from '../../../packages/editor/src/session/material-graph';
-import { starterMedium } from '../../../packages/editor/src/session/world-mode';
+import { waterBodyCreate } from '../../../packages/editor/src/session/voxel-fill';
+import { voxelStrokeCommand } from '../../../packages/editor/src/session/voxel-brush';
+import { starterMedium, WORLD_BRUSH_START, worldBrushArming } from '../../../packages/editor/src/session/world-mode';
+import { waterSourcePatch, worldWaterOf, worldWaterPatch, worldWaterStart } from '../../../packages/editor/src/session/world-water';
 import { flatGround } from '../../../tools/voxel-bench/scenes';
 import { commandEnvelope } from '../../support/commands';
 
@@ -50,6 +62,7 @@ const post = async (body: Record<string, unknown>): Promise<{ status: number; js
 const query = async (op: string, args: Record<string, unknown> = {}): Promise<Record<string, unknown>> => (await post({ op, projectId: PROJECT, args })).json;
 const revision = async (): Promise<number> => (await query('queryProject'))['revision'] as number;
 const cmd = async (op: string, args: Record<string, unknown>): Promise<{ status: number; json: Record<string, unknown> }> => post(commandEnvelope(op, PROJECT, await revision(), args, null));
+const stroke = async (command: Record<string, unknown>): Promise<{ status: number; json: Record<string, unknown> }> => post({ op: 'editVoxels', projectId: PROJECT, requestId: `req-${randomBytes(16).toString('hex')}`, args: { world: WORLD, command } });
 const ok = async (op: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
   const r = await cmd(op, args);
   expect(r.status, `${op}: ${JSON.stringify(r.json).slice(0, 400)}`).toBe(200);
@@ -78,6 +91,31 @@ function materialsOnDisk(): Map<string, MaterialDef> {
   return out;
 }
 const onDisk = (id: string): MaterialDef => materialsOnDisk().get(id)!;
+
+/** A scene object as the files hold it (in a file's `entities` list). */
+function entityOnDisk(id: string): { id: string; components: Record<string, unknown> } {
+  let found: { id: string; components: Record<string, unknown> } | undefined;
+  const visit = (v: unknown): void => {
+    if (Array.isArray(v)) return v.forEach(visit);
+    if (typeof v !== 'object' || v === null) return;
+    const o = v as Record<string, unknown>;
+    if (Array.isArray(o['entities'])) for (const e of o['entities'] as Array<Record<string, unknown>>) if (e?.['id'] === id) found = e as typeof found;
+    Object.values(o).forEach(visit);
+  };
+  const walk = (dir: string): void => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) {
+        if (!['voxels', 'cache'].includes(e.name) && !e.name.startsWith('.')) walk(p);
+      } else if (e.name.endsWith('.json') && !e.name.startsWith('.')) visit(JSON.parse(readFileSync(p, 'utf8')));
+    }
+  };
+  walk(projectDir);
+  expect(found, id).toBeDefined();
+  return found!;
+}
+/** The editor's projection of an object, as far as the handles read it. */
+const projected = (id: string): Parameters<typeof handleShapesOf>[0] => ({ id, name: id, parentId: null, kind: 'entity', components: entityOnDisk(id).components }) as unknown as Parameters<typeof handleShapesOf>[0];
 
 /** A value the card's control could send for a row: inside its range, and not the engine's default. */
 function sample(row: FluidFieldRow): FluidFieldValue {
@@ -183,4 +221,91 @@ describe("the material Inspector's Fluid card", () => {
       expect(m.name).toBe(p.label);
     }
   }, 60_000);
+});
+
+describe("a world's sea and water table, and a body's source", () => {
+  let world = '';
+  let lake = '';
+  beforeAll(async () => {
+    world = (await ok('createEntity', { sceneId: 'scene-main', kind: 'group', name: 'Shore', transform: { position: [0, 2.2, 0] }, components: { voxelWorld: { world: WORLD } } }))['createdId'] as string;
+    lake = (await ok('createEntity', waterBodyCreate({ sceneId: 'scene-main', world: WORLD, seed: [0, -2, 0], levelM: -0.5, material: WATER })))['createdId'] as string;
+  }, 60_000);
+
+  it("a water body's Source switch: on stores source, off leaves the field out", async () => {
+    const body = entityOnDisk(lake).components['waterBody'] as Record<string, unknown>;
+    expect(body['source']).toBeUndefined();
+    await ok('setComponent', { entityId: lake, component: 'waterBody', value: waterSourcePatch(true) });
+    expect(entityOnDisk(lake).components['waterBody']).toEqual({ ...body, source: true });
+    await ok('setComponent', { entityId: lake, component: 'waterBody', value: waterSourcePatch(false) });
+    expect(entityOnDisk(lake).components['waterBody']).toEqual(body);
+  });
+
+  it('the sea and the water table: on at the object\'s height in the first liquid, a level and a liquid changed, off', async () => {
+    const liquids = [{ id: WATER }, { id: 41 }];
+    const value = (): Record<string, unknown> => entityOnDisk(world).components['voxelWorld'] as Record<string, unknown>;
+    for (const key of ['sea', 'waterTable'] as const) {
+      const start = worldWaterStart(2.2, liquids)!;
+      expect(start).toEqual({ level: 2, material: WATER });
+      await ok('setComponent', { entityId: world, component: 'voxelWorld', value: worldWaterPatch(key, start) });
+      expect(worldWaterOf(value(), key)).toEqual(start);
+      // The ocean material made above (voxel id 40) is a liquid; the next control moves the level.
+      await ok('setComponent', { entityId: world, component: 'voxelWorld', value: worldWaterPatch(key, { level: -1.5, material: 40 }) });
+      expect(value()[key]).toEqual({ level: -1.5, material: 40 });
+    }
+    // Both at once, the other settings kept; off takes only its own.
+    expect(value()).toEqual({ world: WORLD, sea: { level: -1.5, material: 40 }, waterTable: { level: -1.5, material: 40 } });
+    await ok('setComponent', { entityId: world, component: 'voxelWorld', value: worldWaterPatch('sea', null) });
+    expect(value()).toEqual({ world: WORLD, waterTable: { level: -1.5, material: 40 } });
+    // A terrain material is refused as a sea's liquid (the backend's rule; the picker lists liquids only).
+    const r = await cmd('setComponent', { entityId: world, component: 'voxelWorld', value: worldWaterPatch('sea', { level: 0, material: ROCK }) });
+    expect(r.status).not.toBe(200);
+  });
+
+  it('their levels dragged by a ring over the world object: one setComponent, the level snapped to the quarter metre', async () => {
+    await ok('setComponent', { entityId: world, component: 'voxelWorld', value: { ...worldWaterPatch('sea', { level: 1, material: WATER }), ...worldWaterPatch('waterTable', { level: -1.5, material: 40 }) } });
+    const shapes = handleShapesOf(projected(world), DESCRIPTORS);
+    expect(shapes.map((x) => x.label)).toEqual(['Sea level', 'Water table level']);
+    for (const [label, key, to] of [['Sea level', 'sea', 3.26], ['Water table level', 'waterTable', -4.1]] as const) {
+      const shape = shapes.find((x) => x.label === label)!;
+      const grip = gripsOf(shape).find((g) => g.id === 'height')!;
+      // The ring stands over the object (at 2.2 m): its grip at the level, measured from the object's height.
+      expect(grip.at.y + 2.2).toBeCloseTo((entityOnDisk(world).components['voxelWorld'] as Record<string, { level: number }>)[key]!.level, 6);
+      const edit = commitValue(dragGrip(shape, 'height', { x: grip.at.x, y: to - 2.2, z: grip.at.z }, true));
+      expect(edit?.ok, JSON.stringify(edit)).toBe(true);
+      await ok('setComponent', { entityId: world, component: 'voxelWorld', value: (edit as { value: Record<string, unknown> }).value });
+    }
+    expect(entityOnDisk(world).components['voxelWorld']).toEqual({ world: WORLD, sea: { level: 3.25, material: WATER }, waterTable: { level: -4, material: 40 } });
+    // A world with neither has no ring.
+    await ok('setComponent', { entityId: world, component: 'voxelWorld', value: { ...worldWaterPatch('sea', null), ...worldWaterPatch('waterTable', null) } });
+    expect(entityOnDisk(world).components['voxelWorld']).toEqual({ world: WORLD });
+    expect(handleShapesOf(projected(world), DESCRIPTORS)).toEqual([]);
+  });
+
+  it("the Sculpt rail's water-table preview: a dig armed with it on fills what it opens under the table; off, it stays dry", async () => {
+    // The lake out of the way (a body follows every dig in its reach and reports its water too).
+    await ok('deleteEntity', { entityId: lake });
+    // The table at -3 m: rows -7 and under lie below it.
+    await ok('setComponent', { entityId: world, component: 'voxelWorld', value: worldWaterPatch('waterTable', { level: -3, material: WATER }) });
+    const palettes = { solid: [{ id: ROCK, materialId: 'mat-rock', name: 'Rock', use: 'terrain' as const, base: 'Rock', variant: false, family: false }], paint: [], gas: [], liquid: [] };
+    const dig = (tablePreview: boolean): Record<string, unknown> => {
+      const a = worldBrushArming('sculpt', { ...WORLD_BRUSH_START, sculpt: 'dig', tablePreview }, palettes);
+      return voxelStrokeCommand({ grid: 0, kind: a.kind, shape: 'box', across: 3, soft: false, cells: [[20, -7, 20], [20, -4, 20]], ...(a.waterTable === true ? { waterTable: true } : {}) })!;
+    };
+    expect(WORLD_BRUSH_START.tablePreview).toBe(false);
+    expect(dig(false)['waterTable']).toBeUndefined();
+    expect(dig(true)['waterTable']).toBe(true);
+    // An Add made with the preview on opens no ground: it carries no preview.
+    const add = worldBrushArming('sculpt', { ...WORLD_BRUSH_START, sculpt: 'add', tablePreview: true }, palettes);
+    expect(voxelStrokeCommand({ grid: 0, kind: add.kind, shape: 'box', across: 3, soft: false, cells: [[20, 1, 20]], voxel: add.voxel!, waterTable: add.waterTable === true })!['waterTable']).toBeUndefined();
+    const dry = await stroke(dig(false));
+    expect(dry.status, JSON.stringify(dry.json)).toBe(200);
+    expect(dry.json['water']).toBeUndefined();
+    expect((await cmd('undo', {})).status).toBe(200);
+    const wet = await stroke(dig(true));
+    expect(wet.status, JSON.stringify(wet.json)).toBe(200);
+    const water = wet.json['water'] as { box: Record<string, number> };
+    expect(water.box.minY).toBeLessThanOrEqual(-7);
+    expect(water.box.maxY).toBeLessThan(-6);
+    expect((await cmd('undo', {})).status).toBe(200);
+  });
 });

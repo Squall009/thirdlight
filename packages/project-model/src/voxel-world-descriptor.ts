@@ -17,7 +17,7 @@ import { VOXEL_FINE_BUILDS, VOXEL_WORLD_DEFAULTS, VOXEL_WORLD_WATER_LEVEL_MAX } 
 const D = VOXEL_WORLD_DEFAULTS;
 const waterLevel = (key: 'sea' | 'waterTable', label: string, tooltip: string): ReturnType<typeof obj> =>
   obj(key, label, tooltip, [
-    num('level', 'Level', 'The surface’s height in the scene (metres).', { min: -VOXEL_WORLD_WATER_LEVEL_MAX, max: VOXEL_WORLD_WATER_LEVEL_MAX, step: 0.5, unit: 'm', required: true }),
+    num('level', 'Level', 'The surface’s height in the scene (metres; the ring over the world object drags it).', { min: -VOXEL_WORLD_WATER_LEVEL_MAX, max: VOXEL_WORLD_WATER_LEVEL_MAX, step: 0.5, unit: 'm', required: true, handle: 'height' }),
     int('material', 'Liquid', `The liquid's voxel material (its id, ${VOXEL_MATERIAL_LIMITS.idMin}-${VOXEL_MATERIAL_LIMITS.idMax}; a material whose voxel use is liquid).`, { min: VOXEL_MATERIAL_LIMITS.idMin, max: VOXEL_MATERIAL_LIMITS.idMax, required: true }),
   ]);
 const metres = (key: string, label: string, tooltip: string, value?: number): ReturnType<typeof num> =>
@@ -72,7 +72,11 @@ export const voxelWorld: ComponentDescriptor = {
     waterLevel('waterTable', 'Water table', "The world's water table: ground dug open below its level while playing fills with its liquid (in the editor only strokes made with its preview on). Open cells the world already has, a dry lake bed or a cave, stay dry."),
   ]),
   add: { kind: 'menu', value: { world: 'world' } },
-  handles: [],
+  // The sea's and the water table's levels, dragged as rings over the world object (only while each is set).
+  handles: [
+    { kind: 'height', label: 'Sea level', bind: { height: 'sea/level' }, space: 'local', scene: true },
+    { kind: 'height', label: 'Water table level', bind: { height: 'waterTable/level' }, space: 'local', scene: true },
+  ],
   excludes: [],
   prefab: false,
   rules: ["The world is the project's folder voxels/<world>/; it streams while the scene holding this object is loaded."],

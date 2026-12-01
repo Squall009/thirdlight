@@ -85,6 +85,8 @@ export interface VoxelBrushArm {
   readonly voxel: VoxelBrushVoxel | null;
   /** The fog brush's density, in the levels a cell holds (1 … the shape's full level): what a fog paint writes and a fog erase takes out. */
   readonly density?: number;
+  /** The world's water-table preview is on: a stroke that opens ground under the table's level fills it. */
+  readonly waterTable?: boolean;
   /** A fill has the tool in place of the brush: a press is a seed, the drag its level. */
   readonly fill?: VoxelFillArm;
   /** The rules probe has the tool in place of the brush: the pointer reads the surface under it, a click pins the read. */
@@ -419,6 +421,7 @@ export class VoxelBrushTool {
       ...(s.kind === 'flatten' ? { height: s.height } : {}),
       ...(a.density !== undefined ? { density: a.density } : {}),
       mask: s.kind === 'paint' ? strokeMask(b, a.uses) : null,
+      ...(a.waterTable === true ? { waterTable: true } : {}),
     });
     if (command === null) {
       this.cb.refused('The noise mask lets nothing through here: lower its threshold, or turn it off.');

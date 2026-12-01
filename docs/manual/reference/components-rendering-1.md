@@ -430,11 +430,18 @@ Streams one of the project's voxel worlds (voxels/<world>/) round the camera whi
 | `bakeLevel` | number (one of 2, 1, 0.5) | `2` | m | **Brick bake.** How fine the world's far bricks are baked into its cache: 2 m (the cache's own levels), 1 m or 0.5 m (baked too: more disk and a longer bake). Baked to 0.5 m round the camera, the world draws baked bricks past the detail ring; otherwise it keeps its level-1/2 mesh rings there unless Fine build is compute. A world two scenes name is baked to the finer. (scripts read) |
 | `fineBuild` | enum: `off`, `compute` | `"off"` |  | **Fine build.** Whether the 0.5 m and 1 m bricks past the detail ring that the bake does not hold are built while playing: off (the mesh rings draw there) or compute (built on the GPU, WebGPU only; WebGL 2 keeps the mesh rings). With a 1 m bake, compute builds only the 0.5 m band. (scripts read) |
 | `sea` | object |  |  | **Sea.** The world's sea: the open water connected to the world's edge below its level, composed where the world is read (never stored as cells). Ground below the level that the sea does not reach stays dry; a breach the game digs fills from the sea. (scripts read) |
-| `sea.level` | number |  | -16384 – 16384, step 0.5, m | **Level.** The surface’s height in the scene (metres). (required) |
+| `sea.level` | number |  | -16384 – 16384, step 0.5, m | **Level.** The surface’s height in the scene (metres; the ring over the world object drags it). (required; Scene handle: height) |
 | `sea.material` | int |  | 1 – 4095, step 1 | **Liquid.** The liquid's voxel material (its id, 1-4095; a material whose voxel use is liquid). (required) |
 | `waterTable` | object |  |  | **Water table.** The world's water table: ground dug open below its level while playing fills with its liquid (in the editor only strokes made with its preview on). Open cells the world already has, a dry lake bed or a cave, stay dry. (scripts read) |
-| `waterTable.level` | number |  | -16384 – 16384, step 0.5, m | **Level.** The surface’s height in the scene (metres). (required) |
+| `waterTable.level` | number |  | -16384 – 16384, step 0.5, m | **Level.** The surface’s height in the scene (metres; the ring over the world object drags it). (required; Scene handle: height) |
 | `waterTable.material` | int |  | 1 – 4095, step 1 | **Liquid.** The liquid's voxel material (its id, 1-4095; a material whose voxel use is liquid). (required) |
+
+Scene-view handles:
+
+| Handle | Kind | Edits | Space | Shown when |
+|---|---|---|---|---|
+| Sea level | height | height → `sea/level` | local |  |
+| Water table level | height | height → `waterTable/level` | local |  |
 
 <a id="component-voxelStructure"></a>
 ## voxelStructure — Voxel structure

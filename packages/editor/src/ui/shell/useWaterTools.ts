@@ -24,6 +24,8 @@ export interface WaterBodyValue {
   readonly level: number;
   readonly material: number;
   readonly reach: number;
+  /** It refills to its level while the game runs (absent: finite). */
+  readonly source?: boolean;
 }
 
 /** A body's state as the world's route answers it. */
@@ -41,6 +43,8 @@ export interface WaterTools {
   state(world: string, entityId: string): WaterBodyState | undefined;
   /** One `setComponent` of a body's whole value (without a reach: the component's default). */
   set(entityId: string, value: Omit<WaterBodyValue, 'reach'> & { readonly reach?: number }): Promise<boolean>;
+  /** One `setComponent` of some of a body's fields (a field sent as null is taken out). */
+  patch(entityId: string, value: Readonly<Record<string, unknown>>): Promise<boolean>;
   /** The object becomes a water body where it stands (null: done; else why not). */
   add(entity: ProjectedEntity): Promise<string | null>;
   /** Why the last change was refused (null: none since one was applied). */
@@ -105,7 +109,7 @@ export function useWaterTools(deps: Deps): WaterTools {
 
   const state = useCallback((world: string, entityId: string) => states.get(world)?.find((b) => b.entityId === entityId), [states]);
 
-  const set = useCallback(async (entityId: string, value: Omit<WaterBodyValue, 'reach'> & { readonly reach?: number }): Promise<boolean> => {
+  const set = useCallback(async (entityId: string, value: Readonly<Record<string, unknown>>): Promise<boolean> => {
     const c = clientRef.current;
     if (c === null) return false;
     const r = await c.command('setComponent', { entityId, component: 'waterBody', value }, c.projection.revision);
@@ -132,5 +136,5 @@ export function useWaterTools(deps: Deps): WaterTools {
     return (await set(e.id, { world, level, material: liquid.id })) ? null : 'The water body was refused (the reason is in the Water section).';
   }, [liquids, set]);
 
-  return { liquids, state, set, add, refusal };
+  return { liquids, state, set, patch: set, add, refusal };
 }
