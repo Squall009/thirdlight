@@ -288,6 +288,9 @@ duplication audit). Independent of the order, for an idle session: the liquid sh
 lit fog volumes in the fog node, impostor atlases as asset data.
 
 Also future:
+- **A physics body pass for interaction** (owner, 2026-12-01): dynamic bodies in the engine (today the physics holds
+  static colliders, kinematic movers and characters only), with buoyancy and drag in fluids on them (49a.6's owner stop:
+  a stored field marking a body dynamic with its density, a save section for pose and velocity, the port's dynamic path).
 - **The owner's own dogfood pass**: building a small game from the docs alone (deferred from 31.8).
 - The one walk graph for blocks and terrain (owner, 2026-10-22) is the voxel world's hierarchical walk graph
   (46e); the lighting phase after 41 became phases 42 and 43.
