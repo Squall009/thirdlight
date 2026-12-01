@@ -194,7 +194,7 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 | 49a.4 | done 2026-11-30: the settle (voxel `water/settle.ts`): an active set ticked in key order at 20 Hz of game time, ≤2,048 cells moving a tick; sources (sea, `source` bodies, rivers, the table's seep), down, sideways by flow rate, a level search; written a chunk a write through the overlay; the editor's table preview fills its stroke. D782/D783 to 49b. Results §9 |
 | 49a.5 | done 2026-12-01: waves (project-model `fluid-waves.ts`: a Gerstner sum of W1 `waves`, turned and driven by the wind, flat with none); the gust pattern moved to project-model `wind-gust.ts` (bytes, the GPU's read, scroll; the renderer imports it); runtime `WaveWind`, `RuntimeVoxels.wavesAt`; parity fixture `tests/fixtures/fluid-waves/`. Results §9 |
 | 49a.6 | done 2026-12-01: `ctx.water` (`at`: in-fluid, surface with waves, level, depth, bed, flow, density; `raycast`; `events()` and owners' `ctx.events`), swimming (optional `swimDepth`, `swimFloat`, `swimSpeed`, `swimClimbOut`; both profiles, free and on a plane; climbs out), the scene's wind to the waves. Buoyancy: owner stop (no dynamic bodies, §8). Results §9 |
-| 49a.7 | not started |
+| 49a.7 | close: review done (D901–D911), fixes D901 (edge wall), D902 (0.5 m flood), D903 (gas open), D904 (rate share), D907 (search bound), D909 (river's own world); D906 left open; L35, L36, E16, L29 retaken (unchanged). The phase run, read, acceptance and merge are the lead's. Results §9 |
 | 49b.0 | not started |
 | 49b.1 | not started |
 | 49b.2 | not started |
@@ -463,6 +463,25 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
     bank, being carried along a river, leaving the water with a jump in the arcade profile. The wet rims (L29, E16).
     The sea in L35 on the town and the editor's view of it after a dig. The dry basin under a table. Exports were
     proven over HTTP and in workers, never played.
+- **2026-12-01 — 49a.7 close fixes, defaults chosen, owner to confirm** (the close-fix agent):
+  1. **The world's edge is the box its listed region files cover** (x and z, the sea mask's box; `regionFilesColumns`),
+     handed to the settle by the ports as the connection's `columns`: liquid stops there as at a wall (D901). No
+     bottom is set (a column region is full height; liquid parks on chunks not resident below the ring).
+  2. **The sea's flood is exact at 0.5 m; the composition reads a mixed column's cells inside its chunk column**
+     (D902): the stored mask is unchanged (a 2 m column sea where any of its surface cells is); a sea column with
+     ground in the surface row keeps the cells joined, inside its chunk's surface row, to the chunk's sea columns open
+     throughout. A mixed sea column not reached that way (its sea comes from the next chunk column only) keeps all its
+     open cells, as before: a dike exactly along a chunk column's edge with no open sea column beside it in the same
+     chunk can still leave its far strip of that 2 m column wet.
+  3. **A gas is open space to the sea** (D903): asked of the role traits (`isGasRole`), as the level fill and the
+     settle already took it.
+  4. **A slow liquid's rate is a share kept per waiting cell** (D904), not a phase of the tick count; a rate of 0
+     sleeps (only falls). The shares are not saved (D905 stays the owner's question).
+  5. **A tick's looks' level searches read at most `SETTLE_SEARCH_CELLS_PER_TICK` = 65,536 cells** (64 searches'
+     worth; D907: the cap chosen over only stating the bound). The rest wait in order; a moving cell's step may run
+     its two searches again (counted in `searched`, bounded by the moving cells).
+  6. **A river refills only the world its scene names** (D909): the one world the objects that came in with it name;
+     a river that came with none or more refills every world, as before. D906 left open (not small, see its row).
 
 ## 9. Results
 
@@ -850,6 +869,43 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
     (motion, and no picture puts a walker in deep water): unverified by eye, proven by the unit tests.
 - **Stored beyond W1–W7 and W3b**: the four optional controller fields, which the row asks for ("its numbers data on
   the controller with engine defaults"); nothing else (no save section, no command field). No D-row opened or closed.
+
+### 49a.7 close fixes
+
+The review's should-fix rows, fixed in its order (each test run broken once; defaults in §8 "49a.7 close fixes"):
+- **D901** (efecaa47): the world's edge holds the settle's liquid as a wall. `regionFilesColumns` (voxel
+  `region-file.ts`, also the sea mask's box now) given by the ports (`voxel-shipped.ts`, the editor's `RangeWorld`,
+  Play's wrapper) as the connection's `columns`; `SettleWorld.outside`. Test `tools/voxel-bench/fluid-settle.test.ts`
+  (real streamer and workers): a pit dug in a sea bed at the world's corner, and a river channel open to the edge,
+  sleep within 400 ticks (6 and 3), 200 ticks more write nothing, no water past the edge. Broken: 11,231 and 2,111
+  cells still active at 400 ticks, the overlay at 15,100 and 2,178 cells and growing.
+- **D902** (672eec07): the flood runs over the surface row's 0.5 m cells (a column's cells a 16-bit word); the mask is
+  unchanged; a mixed sea column keeps the cells joined inside its chunk to the chunk's open sea columns. Test
+  `liquid-derive.test.ts`: a one-cell dike inside a 2 m column, the polder and the dike column's far side dry. Broken
+  twice: the old flood marks the polder sea; the new flood without the cell read composes the far side.
+- **D903** (3eff6ddf): a gas is open to the flood and the composition (`isGasRole`), the sea takes its place. Test:
+  fog over the whole bay, the bay sea under and in it, the fog over the level kept. Broken: the bay is not sea.
+- **D904** (4e8887af): a waiting cell's own rate share (`settle-rate.test.ts`: two sheets of a tick's looks each, the
+  lava looked at on odd ticks only; every lava cell moves in 200 ticks; broken: 0 of 8,192). A rate of 0 sleeps.
+- **D907** (c8fd0c65): `SETTLE_SEARCH_CELLS_PER_TICK` = 65,536 bounds the looks' searches (test: a 64 × 64 surface a
+  step off level, 65,641 read at most a tick, asleep after 96 ticks; broken: 4,198,716 in one tick).
+- **D909** (2498259a): a river refills only the world its scene names (`voxel-worlds.test.ts`, the hosts' own
+  `setWater` heard: a 1, b 2; broken: a 3, b 3).
+- **Left open**: D906 (bounding a void column needs the world's lowest stored chunk row on every reader; not small),
+  D905, D908, D910, D911 (owner questions or 49b's).
+- **Pictures** (`~/.cache/thirdlight-phase49/work/49a.7/fix-pictures/`, L35, L36, E16, L29, 4 of 4 settled in 135 s;
+  staging's far cache brought current first, 778 → 780, about 24 min). Opened beside 49a.4's (L35, L29), 49a.6's
+  (E16) and 49a.2's (L36). Sees / Wrong / Sure:
+  - L35 sea's shore: the same pale blue sheet in the valley's channel to its banks at the sea's level, the same grass
+    and dug banks; no change I can see (the town's shore has no thin dike, no fog on the sea). Wrong: the sky black
+    (D900), the plain look. Sure: high.
+  - L36 sea from far: unchanged, the channel dry past the detail ring (49b.3). Wrong: as before. Sure: high.
+  - L29 lake close: unchanged, the same lake, rim and reeds. Wrong: the plain look. Sure: high.
+  - E16 wading: the same walker in the same shallows, the same water and rim; the Problems tab reads 2 (was 1),
+    which the picture does not say (not looked into). Wrong: the plain look. Sure: high for the scene, the count
+    unread.
+  - What the fixes change (the edge, a thin dike, fog on a sea, a large lava spill, a river in a second world, the
+    search bound) is in no picture and no motion is judged from a still: unverified by eye, proven by the tests.
 
 ## 10. Questions (at most five; each default stands if not answered)
 
