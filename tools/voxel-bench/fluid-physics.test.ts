@@ -496,6 +496,17 @@ describe("the fluids' effects", () => {
   });
 });
 
+/** Until the raised block's pool answers and the ground on each of its four sides is loaded (the falls' lips read it). */
+async function blockLoaded(g: Game): Promise<void> {
+  const t0 = performance.now();
+  while (performance.now() - t0 < 60_000) {
+    const ok = await g.inStep((ctx) => ctx.water.at(-14.5, 3.75, 10) !== null && [[-16.25, 10], [-12.75, 10], [-14.5, 7.75], [-14.5, 12.25]].every(([x, z]) => ctx.voxels.get(x, 0, z) !== null));
+    if (ok) return;
+    await sleep(5);
+  }
+  throw new Error("the block's chunks did not load");
+}
+
 /** The ambient loops sounding: engine plays (negative handles) not stopped since. */
 function ambientLoops(g: Game): Extract<AudioCommand, { op: 'play' }>[] {
   const stopped = new Set(g.audio.filter((c) => c.op === 'stop' && c.handle < 0).map((c) => (c as { handle: number }).handle));
@@ -507,6 +518,10 @@ describe("the fluids' ambient sound", () => {
     const g = await game([-10, STAND_Y, 9], {});
     try {
       await g.ready();
+      // The block's pool and the ground beside its four lips loaded before the first sweep: a loop keeps the place it
+      // started at, so a sweep made while one side's chunk was arriving pools the falls it saw (a check on a loaded host
+      // placed the four falls' loop half a metre off for that).
+      await blockLoaded(g);
       await g.steps(150);
       const loops = ambientLoops(g);
       // Bounded: more pools sound round the listener (the lake's shore alone spans four pool cells) than play.
