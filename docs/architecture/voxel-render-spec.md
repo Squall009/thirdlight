@@ -225,14 +225,25 @@ low; the lighting tier table takes them with 49b.5). Terms:
 - **Normals**: the waves' normal plus a detail pattern (the fluid's normal map, else MaterialX noise) read at the
   surface point × `normalTiling` twice, half of `FLUID_FLOW_PERIOD_S` (2 s) apart, each dragged by (flow.xz ·
   stretch + drift) over its period and restarting at weight 0; its xy × `normalScale` bends tops only.
-- **Foam**: max(shore band, fast flow) × the pattern's breakup on tops: the band 1 − smoothstep(0, shoreWidth ·
+- **Ripples (49b.1)**: the ripple field round the camera (three-adapter `fluid-ripples.ts`; never stored) read at the
+  pixel's ground point: its normal n_r gives the slope s = (n_r.x, n_r.z) / n_r.y × `foam.interaction` on tops, added
+  to the normal; its height × `foam.interaction` is the graph's ripple height. Pixels only (the vertices lie 0.5 m
+  apart). The field: 256² texels of 0.125 m on a `CameraWindow` (32 m round the camera), RGBA half floats (x: h now, y:
+  h a step ago), one compute step a frame of the frame's dt (at most 1/30 s): h' = ((2h − h₋ + C·∇²h)·keep − push) ·
+  clamp(edge / 8 texels, 0, 1), C = (1.5 m/s · dt / 0.125 m)², keep = e^(−1.5 · dt), ∇² the four neighbours' sum less 4h
+  (0 outside the window), the state moved with the window by whole texels first; push = the interaction field's
+  pressed amount p under the texel's centre × min(|v| / 1.5 m/s, 1) × 0.15 m/s × dt (none where p < 10⁻³) plus, once
+  for each splash, 0.1 m × strength × (1 − q²)², q = min(|d − 0.5 m| / 0.3 m, 1) (a ring); it runs while the
+  interaction field changes or for 5 s after a splash or the last press, and only while a fluid is drawn. Each
+  constant one value until the lighting tier table holds the ripple field's size (49b.5).
+- **Foam**: max(shore band, fast flow, ripples) × the pattern's breakup on tops: the band 1 − smoothstep(0, shoreWidth ·
   (0.65 + 0.35 sin(1.3 t − 2.5 shore)), shore) (the lapping; a mesh's shore is its vertical depth), the flow
-  smoothstep(threshold, 2 · threshold + 0.1, |flow|); foam covers 90 % in white 0.85.
+  smoothstep(threshold, 2 · threshold + 0.1, |flow|), the ripples smoothstep(0.2, 0.6, |s|) (where things move); foam covers 90 % in white 0.85.
 - **Glow**: glow × deep, added unlit; the light volume's glow grids write a glowing liquid's cells as its entry so
   the voxel surfaces' emissive rule (open cells beside it glow, its faces are emitters) covers it.
 - **A graph in place of the built-in look**: the material's graph compiled with the shader's terms as its `fluid`
   node (flow direction and speed, depth: the larger of the vertex's and the scene's vertical depth, shore, foam,
-  wave height and normal, below; the ripples 0 and up until a ripple field exists), drawn in the same order with the
+  ripple height and normal (49b.1, above), wave height and normal, below), drawn in the same order with the
   waves moving its vertices.
 
 **The dressing asset, format 1 (47b.8, G5)** (`content.dressings`, project-model `dressing.ts`; a project resource

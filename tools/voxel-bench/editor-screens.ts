@@ -28,6 +28,7 @@
 import { cpSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
+import { FLUID_EFFECTS } from '@thirdlight/project-model';
 import { chunkGrid, createWorldStore, VOXEL_ROLE, VOXEL_SIZE_M } from '@thirdlight/voxel';
 import { VOXEL_WORLDS_FOLDER, writeVoxelWorld } from '@thirdlight/workspace';
 import { voxelStrokeCommand, type VoxelStroke } from '../../packages/editor/src/session/voxel-brush';
@@ -1144,11 +1145,16 @@ async function stopPlay(page: Page): Promise<void> {
 /** The wading screen's walker: a box of a person's size with the 3D character controller. */
 const WADER = Object.freeze({ size: [0.6, 1.8, 0.6] as const, color: '#c03a20' });
 
+/** How long the wading screen's walker walks (the move key held) before and while its picture is taken (ms). */
+const WADE_WALK_MS = 1500;
+
 /**
- * E16 on staging's town: the bench lake (bench-water.ts) laid by commands, a walker (a box with the 3D character
- * controller) standing in its west shallows and a follow camera on it above any other, Play started and settled, the
- * picture of the editor with Play; then Play stopped and everything laid taken out by the project's undo, newest
- * first, the far cache read so its rebuild lands.
+ * E16 on staging's town: the bench lake (bench-water.ts) laid by commands, the fluids' engine effects set (the Basic
+ * Kit's splash, wake and mist, where the project lacks them), a walker (a box with the 3D character controller)
+ * standing in its west shallows and a follow camera on it above any other, Play started and settled, then the walker
+ * walked forward into the lake (the move key held {@link WADE_WALK_MS}) and the picture taken while it walks, so its
+ * ripples and wake are in it; then Play stopped and everything laid taken out by the project's undo, newest first, the
+ * far cache read so its rebuild lands.
  */
 async function wadingScreen(page: Page, s: Staging, file: string, id: string, facts: (screen: string, extra?: Record<string, unknown>) => Record<string, unknown>): Promise<PictureResult> {
   const b = benchApi({ origin: s.origin, token: s.token, project: s.project, clientId: 'voxel-bench-wading' });
@@ -1161,6 +1167,15 @@ async function wadingScreen(page: Page, s: Staging, file: string, id: string, fa
   try {
     water = await placeBenchWater({ command: (op, args) => b.command(op, args), raw, settleFar, query: async (op, args) => (await b.api('commands', { op, projectId: b.project, args })).json }, s.world, ['lake']);
     laid['lake'] = water.facts;
+    const effects: string[] = [];
+    for (const effect of FLUID_EFFECTS) {
+      const r = await raw('setEffect', { effect });
+      if (r['ok'] === true) {
+        made++;
+        effects.push(effect.effectId);
+      } else if ((r['error'] as { code?: string } | undefined)?.code !== 'no_change') throw new Error(`the effect ${effect.effectId}: ${JSON.stringify(r).slice(0, 300)}`);
+    }
+    laid['effects'] = effects;
     const walker = await raw('createEntity', { sceneId: 'scene-main', parentId: null, kind: 'box', name: 'Bench wader', transform: { position: [...WADER_AT] }, box: { size: [...WADER.size], material: { color: WADER.color } }, components: { controller: {} } });
     if (walker['ok'] !== true) throw new Error(`the walker: ${JSON.stringify(walker).slice(0, 300)}`);
     made++;
@@ -1168,12 +1183,20 @@ async function wadingScreen(page: Page, s: Staging, file: string, id: string, fa
     const camera = await raw('createEntity', { sceneId: 'scene-main', parentId: null, kind: 'group', name: 'Bench wading camera', transform: { position: [WADER_AT[0] - 5, 2, WADER_AT[2] + 5] }, components: { virtualCamera: { rig: 'follow', target: walkerId, priority: 1000, distance: 5, yaw: 225, pitch: 15 } } });
     if (camera['ok'] !== true) throw new Error(`the camera: ${JSON.stringify(camera).slice(0, 300)}`);
     made++;
-    laid['walker'] = { id: walkerId, at: WADER_AT, size: WADER.size };
+    laid['walker'] = { id: walkerId, at: WADER_AT, size: WADER.size, walkMs: WADE_WALK_MS };
     w = (await playSettled(page, s)).wait;
   } catch (e) {
     w = { ok: false, what: String(e).slice(0, 300) };
   }
-  const shot = await shoot(page, file, w, facts('wading', { laid }), id, 'Play drawing on the bench lake with the walker in its shallows, its streaming counts still for 3 s and the light volume settled');
+  // Forward (away from the follow camera: into the lake) with the move key held, the picture taken while it walks.
+  const game = page.frameLocator('iframe.tl-app__preview-frame').locator('canvas').first();
+  const walking = w.ok ? await game.focus().then(() => true).catch(() => false) : false;
+  if (walking) {
+    await page.keyboard.down('KeyW');
+    await page.waitForTimeout(WADE_WALK_MS);
+  }
+  const shot = await shoot(page, file, w, facts('wading', { laid, walking }), id, `Play drawing on the bench lake with the walker in its shallows, its streaming counts still for 3 s and the light volume settled, then the walker walking forward for ${WADE_WALK_MS / 1000} s`);
+  if (walking) await page.keyboard.up('KeyW');
   await stopPlay(page);
   for (let k = 0; k < made; k++) {
     const r = await raw('undo', {}).catch((e: unknown) => ({ ok: false, error: String(e) }));

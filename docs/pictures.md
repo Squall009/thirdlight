@@ -107,7 +107,10 @@ one line of what to look for.
   `retired-systems` lines), and a walker wading in Play (E16, on staging's town after E6, `wadingScreen` in
   `editor-screens.ts`: the bench water's lake laid by its two commands, a walker (a box of a person's size with the
   3D character controller) made in its west shallows, about 0.6 m deep, and a follow camera on it above every other
-  camera; the editor opened, Play started and settled as E6's, the picture of the editor with Play; then Play stopped
+  camera, and the fluids' engine effects (the Basic Kit's splash, wake and mist) set where the project lacks them; the
+  editor opened, Play started and settled as E6's, then the walker walked forward into the lake (W held 1.5 s) and the
+  picture of the editor with Play taken while it walks (its ripples and wake; motion itself is unverified in a still);
+  then Play stopped
   and everything taken out by the project's undo, newest first, the far cache read once after; the facts hold what
   was laid). E7, E8, E9, E10 and E11 each open the editor anew (a browser context of their own), so each frames its view
   from the editor's opening view whichever screens were taken before it; E1–E4 share one page, each framed from

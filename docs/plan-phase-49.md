@@ -196,7 +196,7 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 | 49a.6 | done 2026-12-01: `ctx.water` (`at`: in-fluid, surface with waves, level, depth, bed, flow, density; `raycast`; `events()` and owners' `ctx.events`), swimming (optional `swimDepth`, `swimFloat`, `swimSpeed`, `swimClimbOut`; both profiles, free and on a plane; climbs out), the scene's wind to the waves. Buoyancy: owner stop (no dynamic bodies, §8). Results §9 |
 | 49a.7 | closed 2026-12-01: review (D901–D911), fixes, phase run at f1be8605 RED (relief: main's D829, D912 fixed; E12: D865, retaken; L34 lit, retaken; L3 lighting), check on 801d8791 green, picture read (none worse), acceptance-49a (5 q) on the review page. Buoyancy an owner stop. Merge and deploy wait for the owner. §9 |
 | 49b.0 | done 2026-12-01: fluid-shader.ts, one TSL program for voxel liquid and mesh water (installWaterNodes and the plain look gone): waves from the one generic sum (TSL equals waveAt bit for bit on the CPU), depth colour, refraction (none at low), flow-dragged normals, foam, glow; graphs read W2; lava's cells reach the volume's emitters. D911 narrowed, D913 fixed. §9 |
-| 49b.1 | not started |
+| 49b.1 | done 2026-12-01: ripple field (`fluid-ripples.ts`: a damped wave step a frame on a `CameraWindow`, the interaction field's movers and splash rings), read by the fluid shader's normals and the graph's ripple outputs; splash, wake and mist as Basic Kit effects (`FLUID_EFFECTS`) the runtime plays (`fluid-effects.ts`). Per-fluid off/replace: owner stop. D914 fixed. §9 |
 | 49b.2 | not started |
 | 49b.3 | not started |
 | 49b.4 | not started |
@@ -517,6 +517,42 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
       ripple field (49b.1). **Mesh water** has no shore of its own (its foam reads its vertical depth) and no flow but
       its `flow` param's drift; a made spline's flow (UV1) and foam (COLOR_0) reach only a graph.
   11. **The bench's lava** carries a fluid block (thick, rough, no bend, barely a ripple, slow), bench data only.
+- **2026-12-01 — 49b.1, defaults chosen, owner to confirm**:
+  1. **Owner stop: a fluid's own splash, wake and mist switches.** W1's block (§4, as 49a.1 built it) has no field to
+     turn an effect off or name another; adding one (e.g. `effects { splash, wake, mist }`, each an effect id or
+     `false`) is a stored field beyond W1. Not built: every fluid plays the engine's three (on). What it needs: that
+     group in the fluid block (validation, canonical form, the Fluid card's three pickers in 49b.4) and the runtime
+     reading it per material.
+  2. **The ripple field** (three-adapter `fluid-ripples.ts`; render spec §1 *Ripples*): its own `CameraWindow` of
+     256² × 0.125 m (32 m round the camera; finer than the interaction field's 0.25 m, so a walker's ripples a few
+     tenths of a metre long are drawn), one pair of `WindowTargets` (h now, h a step ago); one leapfrog step a frame of
+     the frame's dt (at most 1/30 s; C ≤ 0.16), wave speed 1.5 m/s, damping 1.5/s, an 8-texel sponge at the window's
+     edge; it reads the interaction field's state texture at each texel's centre (press × the mover's share of
+     1.5 m/s × 0.15 m/s), so a mover standing still makes none. Each constant one value until 49b.5's tier table.
+     It has no water mask: a walker within a metre or two of the water starts ripples that reach it.
+  3. **Its read**: pixels only (tops' normals: the slope × `foam.interaction`, W1's "interaction strength", 0: none;
+     foam where the slope is steep), not the vertices (0.5 m apart, coarser than a ripple). A graph's `fluid` node's
+     ripple height and normal read it in both stages.
+  4. **Splash**: once for each `fluidEnter` whose downward speed is 3 m/s or more (a step off a half-metre bank, a
+     body dropped in; a body let down onto the surface or a wader walking in throws none), at the event's surface
+     point, its strength min(1, speed / 12 m/s); the renderer rings the ripple field from the request (`fluid.kind`
+     `splash`) whether or not the project has the effect.
+  5. **Wake**: a puff every 0.25 s of a followed object (player characters, gravity bodies) moving through a fluid at
+     0.5 m/s or more against the fluid's flow (one carried by a river leaves none), 0.3 m behind it on the surface,
+     counted in steps.
+  6. **Mist**: the nearest six fall points (by distance to where the camera looks, else the first character) within
+     24 m across and 12 m up or down that drop 1 m or more onto ground found under them (a fall off the world's edge
+     throws none), a looping play at each foot 0.5 m out from the lip, stopped when it leaves the set; the box swept one
+     row of cells a step (a lip lies in one row), so no step reads the whole box.
+  7. **The effects as data**: project-model `FLUID_EFFECTS` (canonical), written into the Basic Kit's `setEffect`
+     commands by its build script; billboards with the effect player's default sprite (no texture shipped); the
+     runtime plays them by id (a project without the kit lists the ids as unknown effects in the player's
+     diagnostics, nothing drawn). Effect requests gain `source: 'fluid'` and `fluid { kind, strength }` (a runtime
+     message, not stored).
+  8. **D914** (49a.6's event speed): read after the step's physics, an object's velocity was its last two steps'
+     displacement over one step; the water and the effects now read the step's own (`VoxelWorlds.afterPhysics`).
+  9. **E16** walks its wader forward into the lake (W held 1.5 s) and is taken while it walks; the bench sets the
+     three effects on the project where it lacks them (taken out by the undo after).
 
 ## 9. Results
 
@@ -1127,6 +1163,74 @@ Causes and fixes (phase-fix agent):
   (`gate-check-20261201-170325`: 960 of 964 unit files, boot 5 of 5): the four program-digest tests held the `water`
   kind's digest recorded before the last shader change (the wave fractions, the detail slope); re-recorded, `check
   --failed` GREEN, 40 s (`gate-check-20261201-170843`).
+
+### 49b.1
+
+- **Built** (2000deb5, and the docs and bench commit after it): three-adapter `fluid-ripples.ts` (`RippleField`: a
+  `CameraWindow` of 256² × 0.125 m, one pair of `WindowTargets`, one compute step a frame of a damped wave equation
+  from `rippleStepSteps`, the interaction field's state texture read at each texel's centre (`moverPushSteps`), each
+  splash a ring (`ringSteps`); runs only while a fluid is drawn and something presses or splashed in the last 5 s;
+  `fluid-ripples-reference.ts`, the CPU reference in plain arithmetic, test-only); `InteractionField.changing`,
+  `motionTexture`; the material library's fluid side holds the field (`LibraryFluids.ripples`, `rippleFrame`, run after
+  the interaction field's pass); the fluid shader reads it (tops' normals × `foam.interaction`, foam where it is
+  steep) and the graph's `fluid` node's ripple outputs read it in both stages (no longer flat). Runtime
+  `fluid-effects.ts` (`FluidEffects`: splash, wake, mist requests with `source: 'fluid'` and `fluid { kind, strength
+  }`, after each step's fluid events), `VoxelWorlds.afterPhysics` and `fallsIn`, `RuntimeWater.insideNow`; the page
+  rings the ripple field from a splash request. Project-model `fluid-effects.ts` (`FLUID_EFFECT_IDS`, `FLUID_EFFECTS`:
+  splash 40 droplets and a ring of 20 foam puffs, wake 6 flecks, mist a looping 24/s soft rise in the wind; billboards
+  with the player's default sprite, no texture or model); the Basic Kit's `pack.json` ships them as three `setEffect`
+  commands (written by its build script; pack bytes 656,457 B unchanged, 12 commands; `packIds` knows `setEffect`).
+  Defaults in §8 (49b.1). Docs: render spec §1 *Ripples*, `voxel-engine.md` §3 *Liquid* and *Effects on fluids*, §6
+  row 4's users, the MCP tool docs' kit contents, the reference regenerated, `docs/pictures.md` E16.
+- **Owner stop** (§8 49b.1 #1): a fluid's own switches for its splash, wake and mist (off, or another asset) are not
+  in W1; every fluid plays the engine's three. What it needs is listed there.
+- **Tests and what each does with the feature broken** (each break once, then put back; log
+  `~/.cache/thirdlight-phase49/work/49b.1/broken.log`):
+  - `tests/fluid-ripples-parity.test.ts` (4): the pass's per-texel TSL (`rippleTexelNode` with its push from
+    `moverPushSteps` and `ringSteps`) evaluated on the CPU node by node (the evaluator 49b.0 wrote, moved to
+    `tests/support/tsl-cpu.ts`; no WebGPU in Node: the WGSL is compiled, not run) equals the plain-arithmetic reference
+    step within 10⁻¹² relative in doubles and 10⁻⁵ m in 32 bits, on 22 texels (under a walker, on two rings, calm, at
+    the edge and where the window's two-cell move brings in nothing); the reference: a ring reaches 2 m in a second and
+    not 4 m, the same both ways, its energy under 1 % after 4 s more; a walker moving at 1.5 m/s ripples behind it, one
+    standing makes exactly none; the ripples stay on the ground as the window follows a moving eye. Broken: the
+    Laplacian's 4h as 3h, or the ring at its distance not its band: the parity fails.
+  - `packages/three-adapter/src/fluid-ripples.test.ts` (3): no pass and no bytes until something presses, a pass a
+    frame while a walker moves, rest after 5 s quiet, a splash alone wakes it, no fluid drawn lets it rest, nothing on
+    WebGL 2; the pass's WGSL (one store, five loads, one sampled read of the interaction field, a loop, rgba16float);
+    the fluid program with the field reads one more texture and four or more more sampled reads, and a graph's ripple
+    outputs reach the field's texture in both stages (flat without one). Broken: the shader ignoring the field, or a
+    pass that never rests: each fails.
+  - `tools/voxel-bench/fluid-physics.test.ts` (3 new, with the real runtime, Rapier and streamed region files): a
+    gravity body dropped in splashes once (at its point, on the surface, strength over 0.5), one let down 5 cm onto the
+    surface throws none, the player's step off the bank splashes once; a swimmer crossing at 2 m/s leaves 16–20 wakes
+    over 9 m, mostly 15 ticks apart, on the surface in the lake; one that stops leaves none in its last 2 s, one carried
+    along the river none; a pool on a raised block throws mist at its four falls' feet (on the ground, 0.5 m out) when
+    the camera is near, stays without stops for 2 s more, and none 24 m+ away by the still lake. Broken: a splash pushed
+    twice, a splash on every entry, a wake while still, a wake against the ground not the flow, mist with 64 m reach,
+    the velocity read over two steps (D914): each fails its test.
+  - `tests/fluid-effect-assets.test.ts` (3): the three are valid effects with the engine's ids, compile with no
+    diagnostic, name no texture; on the CPU evaluator the splash's 40 droplets rise over 0.3 m, die at the surface and
+    the effect ends, the wake's 6 flecks stay on the surface, the mist loops; the kit's `pack.json` ships exactly them.
+    `packages/backend/src/packs.test.ts`: adding the kit over HTTP stores the three as shipped. Broken: the pack without
+    its `setEffect` commands (both fail), the spray without its kill at the surface (fails). The build script's line
+    removed alone changes no shipped byte (passes: the file is what is checked).
+- **Tests changed**: `fluid-shader-waves.test.ts` (its evaluator moved to `tests/support/tsl-cpu.ts`), the `water`
+  kind's program digests re-recorded (`test-wgsl.ts`, `vertex-paint-draw.test.ts`: its program reads the ripples),
+  `packs.test.ts` (the kit's commands may be `setEffect`). None archived.
+- **D914** opened and fixed (49a.6's fluid event speed read over two steps); **D915** opened (the effects' particles
+  draw as squares without a texture). Stored beyond W1–W7 and W3b: none (the effects are the kit's content, made by
+  existing commands; the request's `fluid` field is a runtime message).
+- **Pictures** (`~/.cache/thirdlight-phase49/work/49b.1/pictures/`, E16, L29, L31, 3 of 3 settled in 124 s; staging's
+  far cache followed, staging stopped by the run). Opened beside 49b.0's (`pictures2/`). Motion is unverified (stills).
+  Sees / Wrong / Sure:
+  - E16 wading: the walker has walked from the shallows into deeper water (the box now stands half under, further out
+    in the lake), the follow camera behind it; a trail of pale flecks on the surface behind it toward the shore (the
+    wake's puffs); the surface round it the fluid look as before. Wrong: the flecks read as flat white squares, not
+    foam (D915); the ripples are not to be told apart from the detail pattern in this still. Problems badge 2 (was 3,
+    not looked into). Sure: high for the walk and the wake's puffs, low for the ripples.
+  - L29 lake close: unchanged (no mover, no splash: the field rests). Sure: high.
+  - L31 fall: unchanged. The mist is played by the runtime, in Play only; L31 is the page's camera without Play, so no
+    picture shows mist (proven by the unit test). Sure: high.
 
 ## 10. Questions (at most five; each default stands if not answered)
 
