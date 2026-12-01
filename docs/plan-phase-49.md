@@ -991,6 +991,14 @@ Causes and fixes (phase-fix agent):
   (the cause of the export reds; "Check flake" under 49a.3). The owner is told.
 - **Acceptance**: `docs/briefs/acceptance-49a.md` (five questions), published with `tools/review/add-phase.mjs`
   (the page keeps 49a and 48). The merge into `main` and the deploy wait for the owner's word.
+
+### 49b opening
+
+- **three.js**: installed 0.187.0 is the newest (npm `latest` 0.187.0; GitHub r187, 2026-10-30); nothing to assess.
+- **The slow list once** (49a's lesson: these files run only in the phase run): all 28 files of
+  `tests/slow-unit-files.json` run on this branch at 3f7269a2, four calls on 4 workers in a capped scope (197, 149,
+  74, 46 s): 28 green, 314 tests, none skipped.
+
 ## 10. Questions (at most five; each default stands if not answered)
 
 1. **Two sub-phases.** 49a (data, flow, settle, physics, queries) closes, merges and deploys before 49b (the look,
