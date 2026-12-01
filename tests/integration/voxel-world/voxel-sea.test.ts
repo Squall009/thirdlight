@@ -8,7 +8,9 @@
  * hold the sea; a channel dug from the pit to the sea flips the pit's columns, and the editor's feed names the chunks of
  * the flipped columns the dig did not touch; a new sea level set in the scene builds again only the chunks of the
  * columns sea under either level (counted, named on the feed), equal to a whole build byte for byte; an export
- * composes the sea where its chunks are read (in its voxel workers, from the shipped mask), its region files hold none.
+ * composes the sea where its chunks are read (in its voxel workers, from the shipped mask), its region files hold none,
+ * and its far field (the runtime's, over the export's far cache files) draws the far water from the shipped liquid
+ * channel, node for node the rectangles the backend's cache holds.
  */
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
@@ -18,8 +20,8 @@ import { decompress } from 'fzstd';
 import { createTestBackend, testTempBase } from '@thirdlight/backend/testing';
 import type { Backend } from '@thirdlight/backend/services';
 import { hexToBytes } from '@thirdlight/shared';
-import { chunkGrid, createWorldStore, decodeSeaMask, regionChunkCodecBytes, SEA_COLUMN_CELLS, seaColumnOf, SeaChunkSource, seaMaskAt, shippedChunkSource, VOXEL_ROLE, type ChunkSource, type RegionChunkRead, type SeaMask, type ShippedVoxelWorld, type VoxelRecord } from '@thirdlight/voxel';
-import { buildFarCache, FAR_REBUILT_FOLDER, farCacheDir, readSeaMask, writeVoxelWorld, type VoxelWorldManifest, type VoxelWorlds } from '@thirdlight/workspace';
+import { chunkGrid, createWorldStore, decodeSeaMask, FarField, farLiquidRects, mipNodeKey, regionChunkCodecBytes, WORLD_RULES, type FarNodeDraw, SEA_COLUMN_CELLS, seaColumnOf, SeaChunkSource, seaMaskAt, shippedChunkSource, VOXEL_ROLE, type ChunkSource, type RegionChunkRead, type SeaMask, type ShippedVoxelWorld, type VoxelRecord } from '@thirdlight/voxel';
+import { buildFarCache, FAR_REBUILT_FOLDER, farCacheDir, FarCacheReader, readSeaMask, writeVoxelWorld, type VoxelWorldManifest, type VoxelWorlds } from '@thirdlight/workspace';
 import { readRuntimeContentSync } from '@thirdlight/project-model';
 import { shippedVoxelPorts } from '@thirdlight/game-host';
 import { WebSocket } from 'ws';
@@ -270,6 +272,30 @@ describe('a world\'s sea through the backend', () => {
       const [d] = await dry.source.read([{ cx: 3, cy: -1, cz: 1 }]);
       dry.pool.close();
       expect(roleIn(d!, 100, -10, 40)).toBe(VOXEL_ROLE.air);
+
+      // The far water past the detail ring: the runtime's far field over the export's far source (the shipped cache
+      // files, the liquid channel's among them) hands its draws the sea's rectangles, as the backend's cache holds them.
+      expect(row.far?.files.some((f) => f.name.startsWith('Q')), 'the export ships the liquid channel').toBe(true);
+      expect(conn.far?.liquid?.(2), 'the shipped far source reads the channel').toBe(true);
+      const far = new FarField({ source: conn.far!, draw: 'bricks', errorPixels: 8, pixelsPerRadian: 300 }, { grid, pool: conn.pool, rules: WORLD_RULES });
+      const shown = new Map<string, FarNodeDraw>();
+      far.on((e) => {
+        for (const n of e.removed) shown.delete(mipNodeKey(n));
+        for (const a of e.added) shown.set(mipNodeKey(a), a);
+      });
+      far.setEye(128, 30, 128);
+      far.update();
+      await far.settle();
+      expect(far.metrics().problem).toBeNull();
+      far.close();
+      const water = [...shown.values()].filter((d) => (d.liquid?.length ?? 0) > 0);
+      expect(water.length, 'far nodes drawing water').toBeGreaterThan(0);
+      const cache = new FarCacheReader(farCacheDir(projectDir, WORLD));
+      for (const d of water) {
+        const ch = cache.liquidChannel({ level: d.level, nx: d.nx, ny: d.ny, nz: d.nz });
+        expect(ch, mipNodeKey(d)).not.toBeNull();
+        expect(Array.from(d.liquid!), mipNodeKey(d)).toEqual(Array.from(farLiquidRects(ch!)));
+      }
     } finally {
       conn.pool.close();
       rmSync(out, { recursive: true, force: true });
