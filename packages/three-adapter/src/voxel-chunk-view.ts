@@ -353,6 +353,8 @@ export class VoxelChunkView {
   readonly pieces: VoxelPieceBatches;
   /** The far field's draws (voxel-far-mesh.ts): past the near rings, under them. */
   readonly far: VoxelFarView;
+  /** Stops the far water following the liquid records (null: no fluid looks). */
+  private readonly offFarLooks: (() => void) | null;
   /** Whether the near field (everything under {@link root} but the far field) is drawn; draws added while hidden come hidden. */
   private nearShown = true;
   /** The kit set and each draw's kit pieces in the piece draws (voxel-chunk-kits.ts). */
@@ -409,8 +411,9 @@ export class VoxelChunkView {
     }
     // Its chunk, node and seam surfaces are occlusion culling's draws, though they sit below this root.
     markOccludeeGroup(this.root);
-    this.far = new VoxelFarView({ grid: opts.grid, origin: opts.origin, surface: opts.surface, renderer: opts.renderer, visibility: opts.farVisibility !== false, ...(opts.onFarSeen !== undefined ? { onSeen: opts.onFarSeen } : {}), ...(opts.onFineUnavailable !== undefined ? { onFineUnavailable: opts.onFineUnavailable } : {}), ...(opts.fineTexture !== undefined ? { fineTexture: opts.fineTexture } : {}) });
+    this.far = new VoxelFarView({ grid: opts.grid, origin: opts.origin, surface: opts.surface, renderer: opts.renderer, visibility: opts.farVisibility !== false, ...(opts.onFarSeen !== undefined ? { onSeen: opts.onFarSeen } : {}), ...(opts.onFineUnavailable !== undefined ? { onFineUnavailable: opts.onFineUnavailable } : {}), ...(opts.fineTexture !== undefined ? { fineTexture: opts.fineTexture } : {}), ...(opts.fluids != null ? { liquidLook: (id: number) => opts.fluids!.farLook(id) } : {}) });
     this.root.add(this.far.root);
+    this.offFarLooks = opts.fluids?.onRecords(() => this.far.liquid?.relook()) ?? null;
     const levels = this.levels;
     this.kitPieces = new ChunkKits({
       pieces: this.pieces,
@@ -944,6 +947,7 @@ export class VoxelChunkView {
     for (const s of [...this.seams.values()]) this.removeSeam(s.level, ...s.node);
     if (this.pieces.root.parent === this.root) this.pieces.dispose();
     else this.pieces.flush();
+    this.offFarLooks?.();
     this.far.dispose();
     this.caster?.dispose();
     this.caster = null;

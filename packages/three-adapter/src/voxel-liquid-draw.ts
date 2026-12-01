@@ -228,6 +228,7 @@ export class VoxelFluidLooks {
   private readonly offTier: () => void;
   private readonly holder = `voxel-fluid:${Math.random().toString(36).slice(2)}`;
   private readonly changed = new Set<() => void>();
+  private readonly recordsChanged = new Set<() => void>();
   private terms: FluidTerms;
   /** Programs made (the built-in looks and the graphs drawn in their place). */
   programs = 0;
@@ -257,6 +258,21 @@ export class VoxelFluidLooks {
     return () => void this.changed.delete(listener);
   }
 
+  /** Called when the records the looks are made from changed (the far water takes its looks again). */
+  onRecords(listener: () => void): () => void {
+    this.recordsChanged.add(listener);
+    return () => void this.recordsChanged.delete(listener);
+  }
+
+  /** How liquid `id` looks from far: its deep colour, its roughness and its glow (× the deep colour, as near; black: none). */
+  farLook(id: number): { readonly colour: THREE.Color; readonly roughness: number; readonly glow: THREE.Color } {
+    const r = this.recordOf(id);
+    const colour = new THREE.Color(r.fluid.look.deepColor);
+    const glow = r.glow !== null && r.fluid.look.glow ? colour.clone().multiply(new THREE.Color(r.glow[0], r.glow[1], r.glow[2])) : new THREE.Color(0, 0, 0);
+    // A resolved block holds every field (its defaults filled in).
+    return { colour, roughness: r.fluid.look.roughness!, glow };
+  }
+
   /** The records the looks are made from (instances resolved here). True when a look changed. */
   setRecords(materials: readonly VoxelLookRecord[]): boolean {
     const next = new Map<number, FluidRecordLook>();
@@ -271,6 +287,7 @@ export class VoxelFluidLooks {
     this.records = next;
     this.recordMaterials = ids;
     if (same) return false;
+    for (const l of this.recordsChanged) l();
     let reassign = false;
     for (const [id, look] of this.looks) reassign = this.refresh(id, look) || reassign;
     if (reassign) for (const l of this.changed) l();

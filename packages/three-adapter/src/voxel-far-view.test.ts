@@ -224,7 +224,7 @@ describe('the far view', () => {
     // lip reaches a metre into the chunks either side: x −1 … 4), not under node 1 (x 3 … 8).
     const size = [10, 8, 6] as const;
     const cells = new Uint8Array(size[0] * size[1] * size[2]).map((_, i) => (i % size[0] <= 5 ? 2 : 0));
-    v.apply(undefined, { min: [-1, 0, -1], size, cells });
+    v.apply(undefined, { min: [-1, 0, -1], size, cells, levelZero: new Uint8Array(cells.length) });
     frame.instances.update([], cam);
     expect(copies.n, 'node 0 left out').toBe(1);
     expect(v.coveredNodes).toBe(1);
@@ -234,7 +234,7 @@ describe('the far view', () => {
     const slots = (frame.instances as unknown as { pools: { slots: THREE.BufferAttribute } }).pools.slots.array as Uint32Array;
     expect(pool[(copies.base + slots[copies.base]!) * FAR_NODE_FLOATS]).toBe(64);
     // An edge ring there (the far field drawn behind the near field) is no hiding.
-    v.apply(undefined, { min: [-1, 0, -1], size, cells: cells.map((c) => (c === 2 ? 1 : 0)) });
+    v.apply(undefined, { min: [-1, 0, -1], size, cells: cells.map((c) => (c === 2 ? 1 : 0)), levelZero: new Uint8Array(cells.length) });
     frame.instances.update([], cam);
     expect(copies.n).toBe(2);
     expect(v.coveredNodes).toBe(0);

@@ -150,6 +150,11 @@ export interface NearCoverWire {
   readonly min: readonly [number, number, number];
   readonly size: readonly [number, number, number];
   readonly cells: Uint8Array;
+  /**
+   * The chunks the near field draws at level 0 (1, as `cells` is laid out; not eroded): where its liquid draws, so the
+   * far liquid surface leaves them to it and draws over the coarser rings' ground, which draw no liquid.
+   */
+  readonly levelZero: Uint8Array;
 }
 
 /** The far field's change in a batch (far-field.ts): nodes drawn (or drawn again) and nodes no longer drawn. */
@@ -727,6 +732,7 @@ export class ChunkDrawBatcher {
    */
   private nearCover(): NearCoverWire | null {
     const boxes: Array<readonly [number, number, number, number]> = [];
+    // Level-0 chunks are the boxes of side 1.
     const drawnNodes = this.feed.mips?.lod.drawn.nodes?.();
     if (drawnNodes !== undefined) {
       for (const n of drawnNodes) boxes.push([n.nx << n.level, n.ny << n.level, n.nz << n.level, 1 << n.level]);
@@ -738,7 +744,7 @@ export class ChunkDrawBatcher {
       }
     }
     let wire: NearCoverWire;
-    if (boxes.length === 0) wire = { min: [0, 0, 0], size: [1, 1, 1], cells: new Uint8Array(1) };
+    if (boxes.length === 0) wire = { min: [0, 0, 0], size: [1, 1, 1], cells: new Uint8Array(1), levelZero: new Uint8Array(1) };
     else {
       const lo = [Infinity, Infinity, Infinity];
       const hi = [-Infinity, -Infinity, -Infinity];
@@ -753,6 +759,8 @@ export class ChunkDrawBatcher {
       const size: [number, number, number] = [hi[0]! - lo[0]! + 1, hi[1]! - lo[1]! + 1, hi[2]! - lo[2]! + 1];
       const [sx, sy, sz] = size;
       let cells = new Uint8Array(sx * sy * sz);
+      const levelZero = new Uint8Array(sx * sy * sz);
+      for (const [x, y, z, s] of boxes) if (s === 1) levelZero[x - lo[0]! + sx * (y - lo[1]! + sy * (z - lo[2]!))] = 1;
       for (const [x, y, z, s] of boxes) {
         for (let dz = 0; dz < s; dz++) for (let dy = 0; dy < s; dy++) {
           const row = x - lo[0]! + sx * (y + dy - lo[1]! + sy * (z + dz - lo[2]!));
@@ -774,9 +782,9 @@ export class ChunkDrawBatcher {
         cells = out;
       }
       for (let i = 0; i < cells.length; i++) cells[i] = cells[i] !== 0 ? NEAR_COVER_HIDDEN : drawn[i] !== 0 ? NEAR_COVER_EDGE : 0;
-      wire = { min: [lo[0]!, lo[1]!, lo[2]!], size, cells };
+      wire = { min: [lo[0]!, lo[1]!, lo[2]!], size, cells, levelZero };
     }
-    const sig = `${wire.min.join(',')}/${wire.size.join(',')}/${wire.cells.length}:${crc32(wire.cells)}`;
+    const sig = `${wire.min.join(',')}/${wire.size.join(',')}/${wire.cells.length}:${crc32(wire.cells)}:${crc32(wire.levelZero)}`;
     if (sig === this.coverSent) return null;
     this.coverSent = sig;
     return wire;

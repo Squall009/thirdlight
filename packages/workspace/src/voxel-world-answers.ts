@@ -178,8 +178,8 @@ export interface VoxelFineBake {
   readonly levels: ReadonlyArray<{ readonly level: number; readonly done: number; readonly total: number }>;
 }
 
-/** A far cache's level file folder name (`L<level>`: its nodes; `B<level>`: their baked bricks). */
-export const FAR_LEVEL_RE = /^[LB](\d{1,2})$/;
+/** A far cache's level file folder name (`L<level>`: its nodes; `B<level>`: their baked bricks; `Q<level>`: their liquid channel). */
+export const FAR_LEVEL_RE = /^[LBQ](\d{1,2})$/;
 export const isFarLevel = (level: string): boolean => {
   const m = FAR_LEVEL_RE.exec(level);
   return m !== null && Number(m[1]) <= FAR_MAX_LEVEL;

@@ -54,6 +54,7 @@ import { FarBrickPalette, type FarPaletteRenderer } from './voxel-far-palette';
 import { FarCover, farClipPosition } from './voxel-far-common';
 import { FarFeedback, farFeedbackMismatch, FarRegionOwners, type FarFeedbackRenderer, type FarFeedbackResult } from './voxel-far-feedback';
 import { FarFineShade, type FarFineTexture } from './voxel-far-fine-shade';
+import { FarLiquidView, type FarLiquidLook } from './voxel-far-liquid';
 import { FarVisibility } from './voxel-far-visibility';
 import { FineBrickBuilder, fineDeviceOf, type FineBrickCheck, type FineBrickResult } from './voxel-fine-bricks';
 import type { VoxelGridRenderer, VoxelSurface } from './voxel-surface';
@@ -105,6 +106,8 @@ export interface VoxelFarViewOptions {
   readonly onSeen?: (seen: FarSeenWire) => void;
   /** What fine bricks' hits read of the texture sets (default `full`; voxel-far-fine-shade.ts). */
   readonly fineTexture?: FarFineTexture;
+  /** How a liquid looks from far (its fluid block as the near fluid shader draws it; absent: no far water is drawn). */
+  readonly liquidLook?: (material: number) => FarLiquidLook;
   /**
    * Fine nodes arrived where they cannot be built (no WebGPU device: WebGL 2): told once, so where the world runs
    * turns fine bricks off and its near field draws levels 1–2 again rather than nothing past the detail ring.
@@ -190,15 +193,20 @@ export class VoxelFarView {
    * far tops: voxel-sun-field.ts); fine nodes are left out (the near field's sky heights cover where they draw).
    */
   nodesChanged: ((added: readonly { readonly key: string; readonly node: MipNode; readonly bricks: FarBricks }[], removed: readonly string[]) => void) | null = null;
+  /** The far nodes' water (null: no liquid looks given). */
+  readonly liquid: FarLiquidView | null;
+
   constructor(private readonly opts: VoxelFarViewOptions) {
     this.root.name = 'voxel-far';
     this.root.matrixAutoUpdate = false;
     this.cover = new FarCover(opts.grid, opts.origin);
+    this.liquid = opts.liquidLook === undefined ? null : new FarLiquidView(opts.grid, opts.origin, this.cover, opts.liquidLook);
+    if (this.liquid !== null) this.root.add(this.liquid.root);
   }
 
-  /** GPU bytes the far field holds: its draws' buffers, the brick atlas and the visibility target. */
+  /** GPU bytes the far field holds: its draws' buffers, the brick atlas, the visibility target and its water. */
   get bytes(): number {
-    return this.drawBytes + (this.atlas?.gpuBytes ?? 0) + this.visibilityBytes;
+    return this.drawBytes + (this.atlas?.gpuBytes ?? 0) + this.visibilityBytes + (this.liquid?.bytes ?? 0);
   }
 
   /** GPU bytes of the visibility target alone (its size follows the frame's). */
@@ -355,6 +363,7 @@ export class VoxelFarView {
     this.owners.version++;
     if (far.seq !== undefined) this.farSeq = far.seq;
     this.atlas?.frame();
+    this.liquid?.apply(far.added, far.removed);
     for (const n of far.removed) {
       const key = mipNodeKey(n);
       this.dropRegions(key);
@@ -387,6 +396,9 @@ export class VoxelFarView {
         a = { level: a0.level, nx: a0.nx, ny: a0.ny, nz: a0.nz, bricks: r.bricks };
         this.fineKeys.add(key);
         this.fineDrawn[a0.level]!++;
+      } else if (a0.bricks === undefined && a0.mesh === undefined) {
+        // Water and air only: its surface is the liquid view's, no node draw.
+        return;
       } else if (a0.bricks !== undefined) {
         // A fine node read baked from the far cache: its samples hold look words, as a GPU-built one's do.
         const fineBaked = a0.level <= FAR_FINE_TOP_LEVEL;
@@ -673,6 +685,7 @@ export class VoxelFarView {
     this.vis?.sync();
     for (const g of this.groups.values()) if (g.mesh !== null) this.place(g.mesh, g.cell);
     this.cover.place();
+    this.liquid?.rebase();
   }
 
   /** The far draws' material (one for the view): lit, coloured in the vertex stage, its own depth, hidden under the near cover. */
@@ -721,6 +734,7 @@ export class VoxelFarView {
     this.vis = null;
     if (this.feedback !== null && this.opts.renderer !== undefined) this.feedback.dispose(this.opts.renderer as unknown as FarFeedbackRenderer);
     this.feedback = null;
+    this.liquid?.dispose();
     this.cover.dispose();
     this.triangles = this.bricks = this.drawBytes = this.nodes = 0;
   }
