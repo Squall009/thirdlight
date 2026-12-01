@@ -1057,6 +1057,73 @@ Causes and fixes (phase-fix agent):
   before it in the shared worker (three's process-wide node state; not traced). Isolated in `vitest.config.mts` with
   that reason; `check --failed` GREEN, 35 s. Test time about 6 min of check, the slow list 466 s, E12 148 s.
 
+### 49b.0
+
+- **Built** (4488928e, c3a4d383): three-adapter `fluid-shader.ts` (the program: `applyFluidShader`, `FluidUniforms`,
+  `fluidWaveSum`, `TSL_WAVE_MATH`, `FLUID_TERMS_BY_TIER`, `FLUID_RENDER_ORDER`), `material-library-fluid.ts` (the
+  library's fluid side: clock and waves' wind, the tier, holds, graphs held by fluid draws, `meshWater`),
+  `material-glow.ts` (`recordGlow` moved), `voxel-liquid-draw.ts` rewritten (`VoxelFluidLooks`, a program a liquid
+  material; tops cut into cells; groups by material), `voxel-light-volume-liquid.ts` (the glow grids); project-model
+  `fluid-waves.ts` made generic (`WaveMath`, `waveSum`, `waveFraction(s)`; `waveAt` bit for bit as before);
+  `WindField.waveSample`; the graph's `fluid` node reads `GraphCompileEnv.fluid`; `MaterialLibrary.fluid`,
+  `SceneAdapter.materialLibrary`, the hosts hand it to `VoxelWorldDraws` (the Scene view without holding the clock:
+  `fluidAnimated` false, 49b.4's); the adapter sets the tier each frame; a made spline's water wears
+  `meshWater()`. **Removed**: `installWaterNodes`, `VoxelLiquidLook`, `LIQUID_ROUGHNESS` (the plain look). Defaults
+  in §8 (49b.0). Docs: render spec §1 *The fluid shader* and *Waves*, `voxel-engine.md` §3 *Liquid*.
+- **Tests and what each does with the feature broken** (each break once, then put back; log
+  `~/.cache/thirdlight-phase49/work/49b.0/broken.log`): `tests/fluid-shader-waves.test.ts` (2): the shader's wave sum
+  (`fluidWaveSum`) built as TSL and evaluated on the CPU node by node (constants, uniforms, operators, maths,
+  selects; any other node refused) equals the 108 committed `waveAt` answers bit for bit in doubles, and in 32 bits
+  stays within 0.17 % of the height scale and 0.0017 of the normal (bound 1 %), 4 km out and an hour in; rows past
+  the count are off, 0⁰ reads 1. No WebGPU runs in Node: the WGSL is compiled, not run. Broken: the count switch off
+  (every row summed), both fail; one operation of the shared sum changed, the parity fails.
+  `packages/three-adapter/src/fluid-shader.test.ts` (6): the built-in look compiles on a real liquid part at each
+  tier, the low tier with one colour texture fewer (no scene copy; broken: low refracting, fails); a graph reading
+  all ten outputs of the `fluid` node compiles with no problem through the library onto the liquid's draw, reading
+  its vertex data and the scene's depth, the same graph on a plain mesh reading neither (broken: the node reading
+  zeros on a fluid's draw, fails); a `water` material and `meshWater()` draw the fluid program (transparent, depth
+  written, both faces, moved vertices) and the library animates; no plain look is exported (broken: water built as
+  a plain standard material, fails); the liquid geometry cuts tops on cell corners and groups by material; a lava
+  pool derived from real cells hands the volume one up-facing emitter at its top (3 m, its glow × 16 faces × 0.25 m²),
+  none from the same cells not glowing or from no liquid (broken: liquid not written into the glow grids, fails);
+  `volumeChunkArgs` leaves the grid on liquid- and gas-only entries (broken: the grid sent, fails).
+- **Tests changed**: the WGSL digests of the `water` shader kind re-recorded (`test-wgsl.ts`, `vertex-paint-draw.test.ts`:
+  its program is the fluid shader's; every other kind unchanged); `wgslRenderer` hands the backend its renderer (the
+  depth copy asks it); `voxel-chunk-view.test.ts` reads the liquid's faces and its program's order;
+  `voxel-light-volume-glow.test.ts` builds the look watch with its grids. None archived.
+- **D911** narrowed (its row: the noise and the time term now the CPU's; the zone map and the clock remain); **D913**
+  opened and fixed (a liquid- or gas-only batch reset the volume's grid of its chunk to air). Stored beyond W1–W7 and
+  W3b: none. The bench's lava carries a fluid block (bench data).
+- **Pictures** (`~/.cache/thirdlight-phase49/work/49b.0/pictures2/`, 11 of 11 settled in 282 s; the first take,
+  `pictures/`, had E3 unsettled (the Scene view kept drawing for the held fluid clock: fixed, `fluidAnimated`) and
+  the engine's detail pattern at full slope (blotches of sun glint over every surface: read at a normal map's slope
+  since). Staging's far cache followed the runs (D865 fixed). Opened beside 49a's pack
+  (`gate-phase-20261201-032100`). Motion is unverified (stills). Sees / Wrong / Sure:
+  - L29 lake: the lake now varied blue with soft lighter streaks (the sky in the moving normals), a pale band along
+    every shore where the bed shows through shallow water; the same rim, reeds and level. Wrong: the shallow band
+    reads pale grey-white rather than clear water over its bed (the dug rim's grey under a light tint). Sure: high.
+  - L30 river: the river blue with streaks along its course, a pale stepped band at its near bank (the cut cells'
+    edges through shallow water). Wrong: the stepped bank edge shows more than before. Sure: high.
+  - L31 fall: the strip of steps down the slope now pale grey-blue and see-through. Wrong: still reads as stairs (no
+    fall sheet or mist: 49b.1). Sure: high.
+  - L32 under the lake: sky and the far hills through the surface, the bowl's terraces; a sliver of surface at the
+    upper left. Wrong: seen from below the surface draws no tint (49b.2's). Sure: high.
+  - L33 waterline: the surface edge-on as a pale line at the horizon, the bowl's bed below it clear (the eye just
+    under the moving surface this take; the first take, the eye just over it, showed the bed through a blue tint).
+    Wrong: no waterline split (49b.2). Sure: high.
+  - L34 lava at night: **the lava glows** and lights the trench's walls orange and the far house red (dark before);
+    its sheet reads salmon-white at the middle (its strength-4 glow past the tone curve). Wrong: not orange at its
+    middle. Sure: high.
+  - L35 sea's shore: the sea a lighter blue with a fine glinting texture to the valley's banks. Wrong: the sky black
+    (D900). Sure: high. L36 sea from far: unchanged (no far water, 49b.3). Sure: high.
+  - L26 reeds: the pond inside its kerb a deeper blue with sky streaks, the reeds standing in it. Sure: high.
+  - E3 water body: the selected lake in the yard's hollow drawn in the fluid look (blue, lighter at its rim, still:
+    the Scene view does not animate it yet). Sure: high. E16 wading: Play, the walker in the lake's shallows; the
+    lake in the fluid look with sky streaks; the Problems badge reads 3. Sure: high for the scene, the badge unread.
+  - D362 (TAAU on blended draws): the liquid writes depth and motion, so a still view resolves; nothing smeared in
+    these stills; motion unverified. Reflections from SSR: which tier the pictures draw at was not checked; nothing in
+    them shows a reflection of an object.
+
 ## 10. Questions (at most five; each default stands if not answered)
 
 1. **Two sub-phases.** 49a (data, flow, settle, physics, queries) closes, merges and deploys before 49b (the look,
