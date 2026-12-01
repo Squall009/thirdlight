@@ -159,6 +159,11 @@ export class RuntimeVoxels {
   private flowDirty = false;
   /** The loaded water bodies marked `source` and the river splines, by object: what the worlds' settles refill from. */
   private readonly waters = new Map<string, unknown>();
+  /**
+   * The world each loaded river writes into: the one world its scene names (the objects that came in with it; null:
+   * none or more than one came with it, and it refills every world, as nothing tells which).
+   */
+  private readonly riverWorld = new Map<string, string | null>();
   private watersDirty = false;
   /** Each liquid's settle flow rate by voxel id (the build's materials). */
   private readonly settleRates: ReadonlyMap<number, number>;
@@ -284,6 +289,13 @@ export class RuntimeVoxels {
   add(entities: readonly EntityV3[]): void {
     this.waves.add(entities);
     this.trackFluids(entities);
+    // A river writes into its scene's one world (the backend refuses a river whose scene names none, or more).
+    const named = new Set<string>();
+    for (const e of entities) {
+      const w = (e.components as { voxelWorld?: VoxelWorldComponent }).voxelWorld?.world;
+      if (w !== undefined) named.add(w);
+    }
+    const sceneWorld = named.size === 1 ? [...named][0]! : null;
     for (const e of entities) {
       const model = (e.components as { model?: { affectsLighting?: boolean; asset?: { assetId?: string } } }).model;
       const portal = voxelPortalOf(e.components as unknown as Readonly<Record<string, unknown>>);
@@ -304,6 +316,7 @@ export class RuntimeVoxels {
       const wb = (e.components as { waterBody?: { source?: boolean } }).waterBody;
       if ((wb?.source === true || sp?.voxels?.kind === 'river') && !this.waters.has(e.id)) {
         this.waters.set(e.id, e);
+        if (sp?.voxels?.kind === 'river') this.riverWorld.set(e.id, sceneWorld);
         this.watersDirty = true;
       }
       const c = (e.components as { voxelWorld?: VoxelWorldComponent }).voxelWorld;
@@ -366,7 +379,10 @@ export class RuntimeVoxels {
     for (const id of ids) if (this.props.delete(id)) gone.push([id, null]);
     for (const id of ids) if (this.clears.delete(id)) this.clearsDirty = true;
     for (const id of ids) if (this.guides.delete(id)) this.flowDirty = true;
-    for (const id of ids) if (this.waters.delete(id)) this.watersDirty = true;
+    for (const id of ids) {
+      this.riverWorld.delete(id);
+      if (this.waters.delete(id)) this.watersDirty = true;
+    }
     for (const held of this.worlds.values()) held.host.stampProps(gone);
     const portalsGone: (readonly [string, null])[] = [];
     for (const id of ids) if (this.portals.delete(id)) portalsGone.push([id, null]);
@@ -539,29 +555,29 @@ export class RuntimeVoxels {
   }
 
   /**
-   * What every world's settle refills from: the loaded source bodies naming it and every loaded river (in cells,
-   * their courses indexed), with the build's liquids' flow rates; given when one came or went or a world opened.
+   * What every world's settle refills from: the loaded source bodies naming it and the loaded rivers of its scenes (in
+   * cells, their courses indexed), with the build's liquids' flow rates; given when one came or went or a world opened.
    */
   private feedWater(): void {
     if (!this.watersDirty) return;
     this.watersDirty = false;
     const m = VOXEL_SIZE_M;
     const all = [...this.waters.values()];
-    const rivers: SettleRiver[] = [];
+    const rivers: (SettleRiver & { readonly world: string | null })[] = [];
     for (const e of all) {
       const comps = (e as { components: Record<string, unknown> }).components;
       const sp = comps['spline'] as Parameters<typeof canonicalSpline>[0] | undefined;
       const p = (comps['transform'] as { position?: number[] } | undefined)?.position;
       if (sp === undefined || p === undefined) continue;
       const r = riverCourse(canonicalSpline(sp), p);
-      if (r !== null) rivers.push({ course: courseIndex(r.course, m), material: r.material });
+      if (r !== null) rivers.push({ course: courseIndex(r.course, m), material: r.material, world: this.riverWorld.get((e as { id: string }).id) ?? null });
     }
     const bodies = sourceWaterBodies(all);
     const rates = this.settleRates;
     const rateOf = (id: number): number => rates.get(id) ?? 1;
     for (const [name, held] of this.worlds) {
       const mine = bodies.filter((b) => b.world === name).map((b) => ({ seed: [Math.floor(b.seed[0] / m), Math.floor(b.seed[1] / m), Math.floor(b.seed[2] / m)] as const, level: b.level / m, material: b.material, reach: b.reach / m }));
-      held.host.setWater(mine, rivers, rateOf);
+      held.host.setWater(mine, rivers.filter((r) => r.world === null || r.world === name), rateOf);
     }
   }
 
