@@ -194,7 +194,7 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 | 49a.4 | done 2026-11-30: the settle (voxel `water/settle.ts`): an active set ticked in key order at 20 Hz of game time, ≤2,048 cells moving a tick; sources (sea, `source` bodies, rivers, the table's seep), down, sideways by flow rate, a level search; written a chunk a write through the overlay; the editor's table preview fills its stroke. D782/D783 to 49b. Results §9 |
 | 49a.5 | done 2026-12-01: waves (project-model `fluid-waves.ts`: a Gerstner sum of W1 `waves`, turned and driven by the wind, flat with none); the gust pattern moved to project-model `wind-gust.ts` (bytes, the GPU's read, scroll; the renderer imports it); runtime `WaveWind`, `RuntimeVoxels.wavesAt`; parity fixture `tests/fixtures/fluid-waves/`. Results §9 |
 | 49a.6 | done 2026-12-01: `ctx.water` (`at`: in-fluid, surface with waves, level, depth, bed, flow, density; `raycast`; `events()` and owners' `ctx.events`), swimming (optional `swimDepth`, `swimFloat`, `swimSpeed`, `swimClimbOut`; both profiles, free and on a plane; climbs out), the scene's wind to the waves. Buoyancy: owner stop (no dynamic bodies, §8). Results §9 |
-| 49a.7 | close: review done (D901–D911), fixes D901 (edge wall), D902 (0.5 m flood), D903 (gas open), D904 (rate share), D907 (search bound), D909 (river's own world), D906 in part (a stacked world's floor); L35, L36, E16, L29 retaken (unchanged); check green. The phase run, read, acceptance and merge are the lead's. Results §9 |
+| 49a.7 | close: review (D901–D911), fixes D901–D904, D907, D909, D906 in part; check green. Phase run at f1be8605 RED: relief units (main's roof path, D912 fixed), E12 (cache behind: D865), L34 (no light: lamp laid); retakes settled. Acceptance and merge are the lead's. §9 |
 | 49b.0 | not started |
 | 49b.1 | not started |
 | 49b.2 | not started |
@@ -916,6 +916,63 @@ The review's should-fix rows, fixed in its order (each test run broken once; def
     unread.
   - What the fixes change (the edge, a thin dike, fog on a sea, a large lava spill, a river in a second world, the
     search bound) is in no picture and no motion is judged from a still: unverified by eye, proven by the tests.
+
+### 49a.7 phase run
+
+The lead's phase run at f1be8605 (`~/.cache/thirdlight-logs/gate-phase-20261201-032100`, 3,126 s, memory peak 10.4 GB)
+was RED on unit and pictures:
+- build done (24 s); lint clean (88 s); boot 5 passed (28 s).
+- unit RED (519 s): 987 of 993 files passed, 4 skipped, 2 failed: `tools/voxel-bench/relief.test.ts` and
+  `relief-ring.test.ts` (both on the slow list, so no check ran them since 48's phase run).
+- perf (recorded, never gating): page heap 670 MiB, GPU 1,080 MiB; the GPU measurement failed ("no GPU frame times
+  arrived (0 in a second)").
+- pictures RED: 50 of 52 taken and settled (2,379 s); E12 "did not settle: no far node drawn", L3 "did not settle: the
+  light volume". L34 settled but the bench refused it (no voxel surface in the frame).
+
+Causes and fixes (phase-fix agent):
+- **Relief units: main's one roof path, not 49a** (d3cde167, D912). Both files pass at 977768f1 and fail at 79743089
+  (D829's fix on main, after 48's phase run), run in a scratch worktree at each. With every roof closing down onto its
+  wall, a supported roof's floor lies back to back on the wall's top face. `baseCreaseRule` (`base-surface.ts`) fixed
+  a face's corners and edges where a plane cell touched them, but the points the split adds inside the face stayed free
+  and the air cell a slab closes down through was not read: the wall top would move away from the fixed floor (relief:
+  "0/127/0=255 0/-127/0=0"). It now fixes every point of a face that looks into a roof cell or that air cell (a point
+  rule read at the point). The crack check (`relief-checks.ts` `watertight`) counted triangles along an edge, and two
+  sheets back to back share each other's inner lattice edges (×4 against plain ×0 or ×2: no opening); it now sums
+  each edge's directed traversals, so only an outline edge counts, and it must run as the plain outline along it.
+  Mutations still fail it (dropped triangles; a split that differs by vertex). Both files green alone, with
+  `relief-mesh`, the voxel `relief-ring`, `voxel-relief`, `roof-mesher` and `mesh-cases` (65 tests).
+- **E12: the far cache behind at the map's start (D865), not the format-4 cache.** The run's E12 found the town's
+  cache at revision 842 with the world at 846 and waited its 240 s; a whole build of the 8 km town takes about 23
+  minutes (measured: 04:30 to 04:53, one far worker, 842 → 856). Retaken alone on a current cache, E12 settled in 4.8 s
+  with 622 far nodes and 11,269 bricks drawn from the format-4 cache: the page's far reader, the far info and the
+  routes are fine. The same retake reproduces D865: E12's own eight steps and their undos left the cache at 871 with
+  the world at 879 after 121 s. The cache was last written at 04:56 (revision 871, during the L34 run's undos), and
+  the world's `follow` (the last far follow's answer, `voxels/far`) read null afterwards: in that backend process no
+  follow rebuild had landed, though about 25 changes were made after the whole build. Not fixed here (its cause is still unfound; D865 open with these
+  facts). A phase run's pictures on the town reach E12 after runs that may leave the cache behind, so E12 can fail the
+  same way until D865 is fixed.
+- **L34: no light at night** (29ec13c4). The bench lays a point lamp 2.5 m up in the yard between the trench and the
+  camera (`LAVA_LAMP`, only when the lava camera is named; the night preset lights every point lamp; deleted with the
+  street lamps after). The old eye's line to the trench ran through the corner of the house south of it; the camera
+  now stands at (50, 3.5, −12) in the yard west of the trench. `lighting-cameras.test.ts` proves the lamp in air,
+  seeing the trench and the wall north of it, and the camera seeing both. Lighting is unchanged.
+- **Perf: the host, as far as a short look tells.** The no-load GPU clock read 89 frames with 90 of 90 completions;
+  the measurement then had 0 frame times in its first one-second ballast window, the page drawing (1,037 far nodes).
+  No 49a commit touches the measure, its ballast or the timestamp path; the host's load was 6–8 at its start. Not
+  rerun (one run a phase).
+- **L3** (the cave, "did not settle: the light volume"): lighting's (D852's kind); lighting is not changed in 49a.
+- **Retakes** (`~/.cache/thirdlight-phase49/work/49a.7/phase-fixes/`, E12 and L34, 2 of 2 settled in 342 s, staging's
+  cache current first). Sees / Wrong / Sure:
+  - L34 lava at night: the yard lit warm from the lamp: the trench in the grass with its rim, the lava a flat salmon
+    sheet filling it, the brick house beside it with its windows and door, the white house's wall on the left, dark
+    beyond. Wrong: the lava reads salmon pink, not orange, and lights nothing (the plain look; its glow is 49b's).
+    Sure: high. No earlier take to compare (refused every time since 49a.0).
+  - E12 world map: the whole 8 km town from above in the map's frame, drawn from far nodes alone, the house, fog box
+    and water ring markers, the Map panel with its switches; as 48's take. Wrong: the Problems tab reads 2 (not looked
+    into, as E16's). Sure: high.
+- **Run by hand** (no gate): the generators, `npm run build`, `npm run lint`, `node tools/check-docs.mjs`; vitest on
+  `relief`, `relief-ring` (bench), `relief-mesh`, `relief-ring` (voxel), `voxel-relief`, `roof-mesher`, `mesh-cases`,
+  `lighting-cameras`, `picture-list`, `bench-water`: green.
 
 ## 10. Questions (at most five; each default stands if not answered)
 
