@@ -201,7 +201,7 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 | 49b.3 | done 2026-12-01: the far liquid channel (W7) built with the far nodes from the chunks they read, alone after a liquid-only change (no node, no brick: D783 fixed, D782 narrowed to gas); far water drawn from it (`voxel-far-liquid.ts`: flat lit quads in the fluid's colour, sky reflected, fogged), hidden where level 0 draws. Sea horizon cut. D916 opened. §9 |
 | 49b.4 | done 2026-12-01: Fluid card (presets ocean…acid as full blocks in project-model, every W1 field, the look's graph), Make a water material on the presets; Flow rail (a guide by a drag, arrows from `flowArrowsIn`); sea and table fields with rings, Source, the Sculpt table preview (D910 fixed); fluids move in the Scene view, its settle signal ignores them. E17, E18. §9 |
 | 49b.5 | done 2026-12-01: the tier table's `fluid` row (refraction, caustics, shafts, ripple 128/256/512², wave rows 4/8/8; low: no copy, no shafts), the constants moved in; memory rows `fluidRipples`, `sceneColour`; the settle's one bound named per tier; manual Fluids and Fluids in a game, tool docs, skill, voxel-engine. Perf at low: GPU frame 24.3 ms (48: 12.3), fluid share not separable. §9 |
-| 49b.6 | not started |
+| 49b.6 | close: review done (§8), fixes A: staging's town restored and bench water taken out at a run's start (7f631a07), D916 settle (7ad90a8b), D915 round sprite (428da4db), D919 export far water (5ad01d41), D920 glow bytes (4856c7a2); L29, L31, L34, E16 retaken; D922 opened. §9 |
 
 ## 7. How this phase is run
 
@@ -1618,6 +1618,22 @@ Causes and fixes (phase-fix agent):
   harness waited for the lake and the river only, as the mist test's note already says). Fixed in the test (86b285be:
   it waits for the block's pool and the ground beside its four lips); `check --failed` GREEN, 131 s
   (`gate-check-20261201-224617`). Test time about 8 min of check, the perf run about 4 min.
+
+### 49b.6 close fixes
+
+- **Fixes (agent A)**, each with a unit test run red with its fix taken out (logs `~/.cache/thirdlight-phase49/work/49b.6/broken-*.log`):
+  - **Staging drift** (7f631a07): 49b.3's cut picture run had left the lake bowl and lava trench dug in staging's town (`voxel-slice`, world `far`). `tools/voxel-bench/far-world.ts` now runs the generator a chunk column at a time (`farWorldColumnFiller`, `farWorldChunks`; the region writer on it, five columns written byte for byte as before). bench-water `takeOutBenchWater`: the bench's objects deleted, its sea taken off, the ground the digs take set back from the generator's values (`set` strokes, one a value), the lava material deleted; `placeBenchWater` runs it first and refuses a step still there; `run.mjs bench-water remove` by hand. Staging: 6,344 cells set back through the commands (the generator's dug set, equal to the drift's count); proof: five region columns (61,440 chunks: the town's four and the fall's) read cell for cell against the generator's output, 0 differing (before: 10 chunks, 6,344 cells, all in the bowl and trench); again after the picture run below. Tests: `bench-water-cut.test.ts` (real backend, a world of the generator's chunks: placed and left, placed again with every step written, taken out, every dug cell as generated; red without the take-out), `bench-water.test.ts` (sea and objects taken out, a step found after the take-out stops the run).
+  - **D916** (7ad90a8b): the settle took a world that had not begun to stream (all-zero counts, nothing pending) as still; the refused takes settled in 20.1 s on zeros (good takes 49–51 s), then waited 31.7 s for the light volume, so the picture showed what the counts missed. Not reproduced with the digs left (`probe-L29-old`: 188 chunks): the late start is not the leftovers'. `lighting-cameras.ts` `shotSettledAfter`: still only from the first sample with a chunk or far node drawn (test red with the rule taken out).
+  - **D915** (428da4db): the Basic Kit's `basic-soft-dot` (64 × 64, white, alpha (1 − r²)², ETC1S sRGB KTX2 with mips, 1,556 B, made by `build-basic-kit.mts`, same bytes each run) named by all four billboards of splash, wake and mist through the existing `texture` field; no new field. `tests/fluid-effect-assets.test.ts` transcodes the shipped file (round, clear corners and rim). The wading screen imports it on staging from a folder of its own and takes it out.
+  - **D919** (5ad01d41): `voxel-sea.test.ts`'s export: the runtime's far field over the built export's far source draws the shipped channel, node for node the backend cache's rectangles (red with the channel's files left out of `shippedFarSource`).
+  - **D920** (4856c7a2): `VolumeLiquidGlow.bytes` counts each glow grid copy (78,608 B each) in `pageBytes` (the `voxelStream` row); the volume's chunk edge and grid side defined once in its layout (`VOLUME_CHUNK_EDGE`, `VOLUME_GRID_SIDE` from `shaderGridSide`), imported by colours, emitters and the glow (`voxel-light-volume-liquid.test.ts`).
+- **Pictures** (`~/.cache/thirdlight-phase49/work/49b.6/fix-pictures/`, 4 of 4 settled, 276 s), opened beside 49b.3's L29, 49b.1's L31 and E16, 49b.4's L34. Sees / Wrong / Sure:
+  - L29 lake close: counted (188 chunks, 1,072 far nodes, 99 far water quads; not refused). The lake as before. Wrong: the river past the detail ring is its dotted dark bed again with a short pale piece, where 49b.3's (refused) take had a continuous pale line (D922); a faint darker band runs across the grass at the far ring. Sure: high.
+  - L31 fall: the fall's upper half now draws as a continuous blue water band down its channel where 49b.1 showed the dark cut; the near steps as before. Sure: high.
+  - L34 lava at night: no change seen (D920 changes bytes only). Sure: high.
+  - E16 wading: the pale square flecks behind the walker are gone; no wake fleck can be made out in the still (soft dots at half alpha on bright water); the sprite shows as a round soft dot in the asset browser. The framing differs (the walker nearer the lake's edge). Motion unverified. Sure: medium.
+- **Staging** left stopped; far cache revision 1125 = the world's 1125; no bench folder left.
+- **D-rows**: D915, D916, D919, D920 fixed; D922 opened; D917 (agent B), D918 (owner's call), D921 open.
 
 ## 10. Questions (at most five; each default stands if not answered)
 
