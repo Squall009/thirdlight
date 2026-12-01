@@ -163,11 +163,11 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 | Item | Builds | Proven by |
 |---|---|---|
 | 49a.0 | **Opening.** The three.js release check and its assessment. D855 fixed (`freeVoxelId` never hands out an id world cells hold), and the bench worlds' water given a material record (the town, the hilly lake, the caves' pools), so later pictures draw a real fluid. The pictures' baseline taken for the new water cameras (§7) before anything changes. | unit on `freeVoxelId` over a world holding unrecorded ids; the new cameras' baseline pack opened and read |
-| 49a.1 | done 2026-11-30: W1 fluid block, W2 fluid node (zeros), W3/W3b sea and water table, W4 flow guides, W5 records shipped, W7 far format 4 and the sea mask's bytes, stroke command v5 (water-table preview); specs. Over HTTP: set, read back, refused, old records byte for byte, export. Results §9 |
+| 49a.1 | **Formats W1–W7 in the schema**: validation, canonical form, the descriptors, commands (`setMaterial` with a fluid block, a spline `flow` section, `voxelWorld.sea`, `voxelWorld.waterTable`, a body's `source`), the export contract (W5), the far cache format step (W7: the reader and writer, nothing built into it yet), the spec text in `voxel-format-spec.md`, `voxel-render-spec.md`, `format-versions.md`; the `water` shader's params read as the fluid block's defaults. | unit, over HTTP in Node: each field set, read back, refused out of range; a project without them unchanged byte for byte; an export holds the records W5 names and none of the authoring-only ones |
 | 49a.2 | **The fluid derive** (replaces the liquid part): surfaces where a liquid meets open space above it, per vertex the depth to the bed, the distance to the shore (capped) and the flow; sides only where a fluid stands against air it can be seen from (a fall's face, a cut bank), bottoms only where seen from below; the sea composed from W3's mask; the backend's sea mask built and rebuilt with the ground (W3); the eye-in-liquid test's data (as the gas part's runs). Its bytes and merge shared with the gas part where they are now (`derived-medium.ts`). The old quad layout removed. | unit on real worlds (the town's ponds, the hilly lake, the caves' pools, a fall cut into a slope, the sea at a shore): faces, depths and shore distances against a reference read of the cells; a removed bank shows no wall; same bytes in any chunk order and in a worker |
 | 49a.3 | **Flow**: one function (`@thirdlight/voxel`) from the cells and the records: flow guides and river splines give direction and speed along them, falls (a fluid cell over an open one at an edge) give a fall point and a downward speed, a surface that is not level (a settling body) flows downhill by its slope, a still body rests; written per vertex by 49a.2 and answerable at a point. Bank wetness: bodies, rivers and the settle write the cells over a shore wet, fading with height (one undo step with the body's write). | unit: a river's flow follows its curve; a still lake reads zero; a fall gives its point; a guide over a lake turns it; the same answer on the page, a worker and the simulation thread |
 | 49a.4 | **The settle tick**: a deterministic cellular settle on the simulation thread in a new frame slice (`fluidSettle`, a row of every tier's table): an active set of cells (any edit touching a fluid or the cells beside one, a breached body, a source below its level, the sea at an opened cave), each tick moving fill down first, then sideways toward lower neighbours by the fluid's `flowRate` (lava slow, water fast), bounded by cells a tick, sleeping when nothing moves; sources refill to their level, the sea is a source at its level, and a cell dug open below the water table (W3b) seeps full from the table; written through the same edit path as `ctx.voxels` (the overlay, the liquid part's narrow feed), so a settled lake is saved as cells. In the editor's Play it runs the same; the editor's bodies still regenerate exactly when their ground is edited. D782 (mips refreshed by a liquid-only edit) and D783 (no whole-chunk far rebuild for one) closed here or in 49b.4 with W7. | unit with real worlds and the real streamer: a dug channel off a lake fills to the lake's level and the lake drops by the volume moved; a source refills; lava at its rate moves less than water in the same ticks; two runs give the same cells (determinism); a save mid-settle restored settles to the same cells; the tick's cell bound holds on a breached lake of the town (counts, never times) |
-| 49a.5 | done 2026-12-01: waves (project-model `fluid-waves.ts`: Gerstner sum of W1 `waves`, turned and driven by the wind, flat with none); gust bytes, read and scroll moved to project-model `wind-gust.ts` (the renderer imports them); runtime `WaveWind`, `RuntimeVoxels.wavesAt`; parity fixture `tests/fixtures/fluid-waves/`. Results §9 |
+| 49a.5 | **Waves**: one wave function (a small sum of directional waves from the fluid's `waves` block, turned and driven by the wind at the point: `windAt` with the gust term made from the same noise bytes as the GPU's) in `@thirdlight/voxel` or project-model, used by the simulation and ported to TSL in 49b.1 with a parity test there. | unit: deterministic, a still fluid with no wind is flat, the wind's direction turns the waves; the CPU answer at sample points recorded for 49b.1's parity test |
 | 49a.6 | **Queries, physics and swimming**: `ctx.water.at(point)` (in a fluid, its material, depth, surface height with waves, flow), `ctx.water.raycast` (or a medium on `PhysicsHit`), events when a body or character enters or leaves a fluid; buoyancy and drag for dynamic bodies (sample points from the collider, density from the material profile against the fluid's, drag along the flow); a swim state of the 3D character controller (deep enough by a share of its height: swim moves, float at the surface, climb out at a bank), its numbers data on the controller with engine defaults; the 2D plane the same. | unit with the real physics port: a box of wood floats and settles at its density's depth, a stone box sinks; a floating body drifts along a river's flow; a character walking into a lake swims and climbs out; the events fire once each way; the 2D plane alike |
 | 49a.7 | **Close of 49a**: review, fixes, the phase run, the read, the acceptance page (at most five questions), merged into `main` and deployed on the owner's word. | as every close |
 
@@ -423,6 +423,46 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
   6. **The scene's wind on the simulation thread**: `VoxelWorldPorts.sceneWind(sceneId)` (the page's word: its look's
      wind, else the project's), read for the active scene each step; the game page sends the start scenes' winds with
      the worker's init and a loaded scene's with its entities. No graph node for `ctx.water` (its answers are objects).
+
+- **2026-12-01 — 49a independent review** (a fresh agent that built none of it; read `f9367f3d..95d6e39e`, the code and
+  its tests; no gate run). `check-redefinitions`, `check-size`, `check-role-traits` and `check-boundaries` pass, and no
+  ratchet grew. No history comment in source. Lighting is untouched (no light-volume or lit-look file in the diff). The
+  runtime imports no editor, server or MCP code. An export composes the sea in its own workers from the shipped
+  `sea.bin`. Swimming's stored fields fit in the controller's canonical form, and the new limits are per-object
+  physical ranges, not per-project caps. §5's rows 49a.1 and 49a.5 had been overwritten with status text; the review
+  put the approved contract text back (§6 keeps the status).
+  - **Verdicts.** 49a.0 **built** (D855's HTTP test runs broken and fixed). 49a.1 **built** (every field over HTTP,
+    byte for byte, the export), with fields beyond §4's wording logged as defaults (D908). 49a.2 **built**: the derive
+    on real worlds in any chunk order and in workers; the sea mask is flooded, rebuilt, composed on the page, in the
+    far build and in exports. The sea's flood has two defects (D902, D903) and one edge (D906). 49a.3 **built**: one
+    `cornerFlow` serves the worker derive, the point form and the host, and the page uses the same `flowFieldOf`.
+    The page-to-worker `flow` message has no test. Wet banks pass over HTTP with exact undo. 49a.4 **partly**: the
+    settle conserves fill (only sources add), is deterministic for two load orders, and is proven on the town pond,
+    a source, lava's rate, a sea cave and the table. The contract's "bound on a breached town lake" is not met (the
+    ponds never reach 2,048; the carry is shown on a made-up pool). "A save restored settles to the same cells" holds
+    for the one tested case only (D905). A sea woken at the world's edge pours off without end (D901). A large slow
+    liquid can stall (D904). The search cost is unbounded by the stated bound (D907). Rivers refill every loaded
+    world (D909). 49a.5 **built**: one formula, the gust bytes moved and imported, determinism shown in a worker, the
+    fixture committed. The drawn wind and the simulated wind differ (D911). 49a.6 **partly**: `ctx.water.at`,
+    `raycast`, the events (filtered to the owning scripts), swimming free and on a plane, climbing out and drifting
+    are all proven on the real Rapier port. Buoyancy and drag for bodies are **claimed as an owner stop and not
+    built**; the stop is real (no dynamic body exists in the port or the runtime, and it needs a stored field and a
+    save section), so the row's first two proofs are absent.
+  - **Must fix before 49a's close:** D901 (an endless outflow at the world's edge grows the overlay and the save, and
+    the settle never sleeps).
+  - **Should fix (at the close or as 49b's first slice):** D902 (dikes thinner than a mask column leak), D903 (fog
+    keeps the sea out), D904 (slow liquids stall in a large active set), D907 (state or cap the search cost), D909.
+    Nit: in `voxel-world-host.ts` the `lightChannel` getter's doc comment now sits above `setWater` (`:888`).
+  - **Owner stops and questions:** buoyancy for bodies (dynamic bodies are a new capability: a stored field plus a
+    save section, §8 49a.6 #1); D908 (W1's three extra fields, the river's shipped `material`, and the four swim
+    fields); D905 (an exact restore would need the tick count in the save); D910 (W3b's preview switch has no editor
+    control and no 49b row names one); D902 (whether a 4 m minimum dike is acceptable).
+  - **Needs the owner's eyes** (no picture shows motion): water running into a dug channel and resting level; a
+    breached lake draining; lava creeping at its rate; the sea filling a cave through a shaft; a pit dug under the
+    water table filling. Swimming: wading into a lake, the float height (head and shoulders out), climbing out onto a
+    bank, being carried along a river, leaving the water with a jump in the arcade profile. The wet rims (L29, E16).
+    The sea in L35 on the town and the editor's view of it after a dig. The dry basin under a table. Exports were
+    proven over HTTP and in workers, never played.
 
 ## 9. Results
 
