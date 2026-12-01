@@ -40,6 +40,12 @@ type FarCacheJob =
       }>;
       readonly grids: readonly GridPlacement[];
       readonly sea: FarSea;
+      /** Chunks whose change only moved liquid: only the liquid channel over them is built again. */
+      readonly liquid: ReadonlyArray<{
+        readonly cx: number;
+        readonly cy: number;
+        readonly cz: number;
+      }>;
     };
 
 /** A job as posted, with the id its answer carries. */
@@ -109,7 +115,7 @@ export function createFarCacheJobs(workerUrl: URL | null): FarCacheJobs {
         w.stop();
       }
     },
-    async rebuild(worldDir, cacheDir, chunks, grids = [], sea = null) {
+    async rebuild(worldDir, cacheDir, chunks, grids = [], sea = null, liquid = []) {
       if (idle !== null) clearTimeout(idle);
       const w = (edits ??= new FarWorker(workerUrl, () => {
         if (edits === w) edits = null;
@@ -123,6 +129,7 @@ export function createFarCacheJobs(workerUrl: URL | null): FarCacheJobs {
             chunks: chunks.map(({ cx, cy, cz }) => ({ cx, cy, cz })),
             grids,
             sea,
+            liquid: liquid.map(({ cx, cy, cz }) => ({ cx, cy, cz })),
           })
         ).report!;
       } finally {

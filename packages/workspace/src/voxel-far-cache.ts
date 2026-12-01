@@ -47,6 +47,9 @@ import {
   FAR_CACHE_FORMATS_READ,
   FAR_MIN_LEVEL,
   FAR_LIQUID_CHANNEL_VERSION,
+  farLiquidLevels,
+  FarLiquidTops,
+  type FarLiquidNodeChannel,
   SEA_MASK_FILE,
   decodeFarLiquidChannel,
   decodeSeaMask,
@@ -89,6 +92,7 @@ import { hexToBytes } from '@thirdlight/shared';
 import { gridFolder, propsFolder, readVoxelWorldManifest, type VoxelWorldManifest } from './voxel-worlds';
 import { pickStore, zstdCompress, zstdDecompress } from './voxel-world-files';
 import { writeAtomic } from './write';
+import type { FarLiquidRebuild } from './voxel-far-liquid-build';
 import { bakedEntry, bakeFarBricks, farBakeStore, farBrickContentKey, farBricksFolder, FarRebuiltStore, inThreadFarBake, runFarBakeTask, type FarBakeResult, type FarBakeRunner, type FarBakeTask, type FarBricksRebuild } from './voxel-far-bake';
 
 /** The far cache's manifest file in its folder. */
@@ -191,7 +195,7 @@ function bricksStale(b: FarCacheBricks | undefined): string | null {
   return b.blob !== now.blob || b.scale !== now.scale || b.occlusion !== now.occlusion ? 'bricks baked by another build' : null;
 }
 
-function manifestBytes(m: FarCacheManifest): Uint8Array {
+export function manifestBytes(m: FarCacheManifest): Uint8Array {
   const ordered = {
     format: m.format,
     worldId: m.worldId,
@@ -707,6 +711,8 @@ export interface FarColumnResult {
   readonly rz: number;
   /** [level, entries] for levels minLevel … columnLevel. */
   readonly levels: ReadonlyArray<readonly [number, RegionEntry[]]>;
+  /** The liquid channels of its nodes at `minLevel` (far-liquid-build.ts), from the chunks the nodes were built of. */
+  readonly liquid: FarLiquidNodeChannel[];
 }
 
 /**
@@ -720,14 +726,25 @@ export function farColumnNodes(world: FarWorldSource, rx: number, rz: number, mi
   const store = pickStore(world.grid);
   const out = new Map<number, RegionEntry[]>();
   for (let l = minLevel; l <= top; l++) out.set(l, []);
+  // The liquid's tops are taken from the chunks as the nodes read them: no chunk is read twice.
+  const span = world.grid.edge << top;
+  const tops = new FarLiquidTops(world.grid, rx * span, rz * span, span);
+  const src: FarSource = {
+    grid: world.grid,
+    chunk: (cx, cy, cz) => {
+      const c = world.chunk(cx, cy, cz);
+      tops.add(cx, cy, cz, c);
+      return c;
+    },
+  };
   for (const ny of world.columnRows(rx, rz)) {
-    buildFarNode(world, { level: top, nx: rx, ny, nz: rz }, (n, cells) => {
+    buildFarNode(src, { level: top, nx: rx, ny, nz: rz }, (n, cells) => {
       if (n.level < minLevel) return;
       const e = cellsEntry(world.grid, store, n, cells);
       if (e !== null) out.get(n.level)!.push(e);
     });
   }
-  return { rx, rz, levels: [...out.entries()] };
+  return { rx, rz, levels: [...out.entries()], liquid: tops.channels(minLevel) };
 }
 
 /** What a far cache build did. */
@@ -810,8 +827,10 @@ export async function buildFarCacheInto(worldDir: string, fresh: string, opts: F
   const byLevel = new Map<number, Map<string, RegionEntry>>();
   for (let l = minLevel; l <= maxLevel; l++) byLevel.set(l, new Map());
   const run = opts.run ?? ((cols, min) => cols.map(([rx, rz]) => farColumnNodes(world, rx, rz, min)));
+  const lowest: FarLiquidNodeChannel[] = [];
   for await (const r of run(columns, minLevel)) {
     for (const [level, entries] of r.levels) for (const e of entries) byLevel.get(level)!.set(mipNodeKey({ level, nx: e.cx, ny: e.cy, nz: e.cz }), e);
+    lowest.push(...r.liquid);
   }
   // The levels above a region's size, from the column level's nodes.
   const store = pickStore(world.grid);
@@ -855,8 +874,9 @@ export async function buildFarCacheInto(worldDir: string, fresh: string, opts: F
   const tb = performance.now();
   const bricks = await bakeLevels(fresh, world.grid, id, world.manifest.footprint, minLevel, maxLevel, byLevel, opts.bake);
   const bakeMs = performance.now() - tb;
-  const manifest: FarCacheManifest = { ...nodesOnly, bricks };
-  writeFileSync(join(fresh, FAR_CACHE_MANIFEST), manifestBytes(manifest));
+  writeFileSync(join(fresh, FAR_CACHE_MANIFEST), manifestBytes({ ...nodesOnly, bricks }));
+  const liquid = writeFarLiquidChannels(fresh, farLiquidLevels(lowest, world.grid.edge, minLevel, maxLevel));
+  const manifest: FarCacheManifest = { ...nodesOnly, bricks, liquid };
   const nodes: number[] = [];
   for (let l = 0; l <= maxLevel; l++) nodes.push(levels.find((x) => x.level === l)?.nodes ?? 0);
   return { manifest, nodes, bytes: levels.reduce((s, l) => s + l.bytes, 0), brickBytes: bricks.levels.reduce((s, l) => s + l.bytes, 0), ms: performance.now() - t0, bakeMs };
@@ -960,6 +980,8 @@ export interface FarRebuildReport {
   readonly bricks?: FarBricksRebuild;
   /** The baked fine levels' nodes built again or reused (absent: the cache bakes none; voxel-far-fine.ts). */
   readonly fine?: FarBricksRebuild;
+  /** The liquid channel built again (voxel-far-liquid-build.ts; absent: the cache holds none). */
+  readonly liquid?: FarLiquidRebuild;
 }
 
 /** The world chunks placed structure grids lie over (what the far build reads of them), from their files in the world folder. */
@@ -1158,10 +1180,11 @@ export function farCacheStale(cacheDir: string, world: Pick<VoxelWorldManifest, 
     return existsSync(join(cacheDir, FAR_CACHE_MANIFEST)) ? `unreadable: ${e instanceof Error ? e.message : String(e)}` : 'not built';
   }
   if (m.worldId !== world.worldId || m.edge !== world.edge || m.footprint !== world.footprint) return 'of another world';
-  // Format 2 holds the same coarse levels as formats 3 and 4 (which only add the fine levels a world bakes and the liquid channel).
+  // Format 2 holds the same coarse levels as formats 3 and 4 (which add the fine levels a world bakes and the liquid channel, without which it is built again).
   if (m.format < 2) return `format ${m.format}: built again with its bricks`;
   const b = bricksStale(m.bricks);
   if (b !== null) return b;
+  if (m.liquid === undefined) return 'no liquid channel: built again with it';
   if (m.revision !== world.revision) return `built at revision ${m.revision}, the world is at ${world.revision}`;
   return null;
 }

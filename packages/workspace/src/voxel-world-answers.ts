@@ -1,4 +1,5 @@
 /** What the voxel worlds answer (info, files, far cache, commands and their reports) and the state the backend keeps a world open with. */
+import type { FarLiquidRebuild } from './voxel-far-liquid-build';
 import { statSync } from 'node:fs';
 import {
   UndoStore,
@@ -409,7 +410,7 @@ export interface OpenWorld extends WorldState {
 }
 
 /** A far rebuild's answer: the nodes rebuilt (the changed chunks' ancestors), the ms it took, its bricks and fine nodes. */
-export type FarRebuilt = { readonly nodes: number; readonly ms: number; readonly bricks?: FarBricksRebuild; readonly fine?: FarBricksRebuild };
+export type FarRebuilt = { readonly nodes: number; readonly ms: number; readonly bricks?: FarBricksRebuild; readonly fine?: FarBricksRebuild; readonly liquid?: FarLiquidRebuild };
 
 export const refuse = (code: string, cls: VoxelWorldError['cls'], message: string, path?: string): { ok: false; error: VoxelWorldError } => ({ ok: false, error: { code, cls, message, ...(path !== undefined ? { path } : {}) } });
 
