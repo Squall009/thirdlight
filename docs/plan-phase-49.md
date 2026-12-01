@@ -1566,6 +1566,13 @@ Causes and fixes (phase-fix agent):
   none, so **the fluid passes' share is not separable from this run** (at low: no scene copy, no shafts, the 16 m
   ripple field resting with nothing moving, the underwater pass off over the town). Medium and high not run:
   unverified on target hardware. Recorded, never a gate; one run on a shared host.
+- **Check**: generators (the reference regenerated, committed), build, lint, docs check by hand; `tools/gate.sh check` at
+  fc3942e2 RED, 331 s (`gate-check-20261201-223944`: 976 of 977 unit files, boot 5 of 5; load mean 10.8):
+  `tools/voxel-bench/fluid-physics.test.ts`'s ambient sound test pooled the block's four falls at x −14 for −14.5 (a
+  loop keeps the place its first sweep gave it, and that sweep ran while one side's chunk was still arriving; the
+  harness waited for the lake and the river only, as the mist test's note already says). Fixed in the test (86b285be:
+  it waits for the block's pool and the ground beside its four lips); `check --failed` GREEN, 131 s
+  (`gate-check-20261201-224617`). Test time about 8 min of check, the perf run about 4 min.
 
 ## 10. Questions (at most five; each default stands if not answered)
 
