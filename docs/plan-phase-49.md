@@ -1377,6 +1377,7 @@ Causes and fixes (phase-fix agent):
   - L29 lake close: the lake as 49b.2; behind it, the river past the detail ring is now a thin pale water line where 49b.2 showed a dotted dark row (its bed). Wrong: the main pack's L29 was refused by its counts (D916), the retake alone too, though the picture draws the scene. Sure: high for what it shows.
   - L5 far view: no change seen (no far water in its frame; the town's ponds lie inside the detail ring). Sure: high.
   - D900: the far water does not read the black sky. Medium and high: not taken (the bench takes low).
+- **Check**: generators (no change), build, lint, docs check by hand; `tools/gate.sh check` at e23a3e58 GREEN, 340 s (`gate-check-20261201-210717`: 975 unit files, 4 skipped, boot 5 of 5; load mean 10.9). Test time about 6 min of check, about 25 min of pictures and probes, a 30 min far rebuild of staging.
 - **Not built**: the sea's horizon past the far nodes (cut, §8 49b.3 #5); far water in fine nodes (levels 0–1, worlds baked finer than 2 m) and the mesh fallback; the page refreshing only the channel of a liquid-only change (the far field reads the changed ancestors' nodes again as for any change; the backend builds no node).
 
 ## 10. Questions (at most five; each default stands if not answered)
