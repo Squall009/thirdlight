@@ -998,6 +998,18 @@ Causes and fixes (phase-fix agent):
 - **The slow list once** (49a's lesson: these files run only in the phase run): all 28 files of
   `tests/slow-unit-files.json` run on this branch at 3f7269a2, four calls on 4 workers in a capped scope (197, 149,
   74, 46 s): 28 green, 314 tests, none skipped.
+- **D865 fixed** (e28c61f6). Which commands reach the follow: every command that moves the world's revision goes
+  through `save` and then `farAfter` (strokes, structure, fog, water and spline writes, their undo and redo, prop overlay
+  writes, plant ops); a structure's place follows by `farFollow`; a material set writes no voxel and moves nothing; a sea
+  set skipped its mask while a follow was pending (now it settles the follow first). None of them lost a change. The
+  cause was the reader: a page streaming the far field reads far files between a command and its rebuild, and
+  `farFile` took the cache, behind only by what the follow held, as stale and built it whole (24 minutes on the town),
+  gathering every later change into that build; the follow's own answer was then "being built" (the `follow` with no
+  nodes). A probe on a small world with a far read after each of E12's 16 steps counted 9 whole builds. `farStale` is
+  now the one test for a whole build (the far route, its files, the fine bake's start, the export, a sea set).
+  `tests/integration/voxel-world/voxel-far-follow.test.ts` (over HTTP, real far worker): E12's steps and undos with a
+  far read after each; the world moves 10 revisions and the far route's first ask answers the cache at the world's
+  revision, the follow named with its nodes, no whole build. Broken (the fix stashed): red, the follow has no nodes.
 
 ## 10. Questions (at most five; each default stands if not answered)
 
