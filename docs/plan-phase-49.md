@@ -194,7 +194,7 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 | 49a.4 | done 2026-11-30: the settle (voxel `water/settle.ts`): an active set ticked in key order at 20 Hz of game time, ≤2,048 cells moving a tick; sources (sea, `source` bodies, rivers, the table's seep), down, sideways by flow rate, a level search; written a chunk a write through the overlay; the editor's table preview fills its stroke. D782/D783 to 49b. Results §9 |
 | 49a.5 | done 2026-12-01: waves (project-model `fluid-waves.ts`: a Gerstner sum of W1 `waves`, turned and driven by the wind, flat with none); the gust pattern moved to project-model `wind-gust.ts` (bytes, the GPU's read, scroll; the renderer imports it); runtime `WaveWind`, `RuntimeVoxels.wavesAt`; parity fixture `tests/fixtures/fluid-waves/`. Results §9 |
 | 49a.6 | done 2026-12-01: `ctx.water` (`at`: in-fluid, surface with waves, level, depth, bed, flow, density; `raycast`; `events()` and owners' `ctx.events`), swimming (optional `swimDepth`, `swimFloat`, `swimSpeed`, `swimClimbOut`; both profiles, free and on a plane; climbs out), the scene's wind to the waves. Buoyancy: owner stop (no dynamic bodies, §8). Results §9 |
-| 49a.7 | close: review done (D901–D911), fixes D901 (edge wall), D902 (0.5 m flood), D903 (gas open), D904 (rate share), D907 (search bound), D909 (river's own world); D906 left open; L35, L36, E16, L29 retaken (unchanged). The phase run, read, acceptance and merge are the lead's. Results §9 |
+| 49a.7 | close: review done (D901–D911), fixes D901 (edge wall), D902 (0.5 m flood), D903 (gas open), D904 (rate share), D907 (search bound), D909 (river's own world), D906 in part (a stacked world's floor); L35, L36, E16, L29 retaken (unchanged); check green. The phase run, read, acceptance and merge are the lead's. Results §9 |
 | 49b.0 | not started |
 | 49b.1 | not started |
 | 49b.2 | not started |
@@ -897,6 +897,12 @@ The review's should-fix rows, fixed in its order (each test run broken once; def
   `FarWorldSource`) and the settle (a wall under it). `sea.test.ts`: a void column is sea down to the floor, not past
   it (broken: sea in the chunk under the floor). A column world still composes to the bottom: the row stays open.
 - **Left open**: D906 for column worlds, D905, D908, D910, D911 (owner questions or 49b's).
+- **Check**: `tools/gate.sh check` 341 s RED at 3e95cc17 (`gate-check-20261201-025921`: 961 of 962 unit files, boot 5
+  of 5): `voxel-fluid-formats.test.ts`'s export test timed out at 180 s (186 s; it took 171 and 177 s in the two checks
+  before this item and 107 s alone: a real far build and export over HTTP). It joins the slow list with its time
+  (178 s; the phase run keeps it); D906's floor added with it. `check --failed` GREEN, 209 s
+  (`gate-check-20261201-031659`). The floor's change was run by hand (sea, sea mask, liquid derive, settle, the
+  fluid formats over HTTP: green), not by a whole check.
 - **Pictures** (`~/.cache/thirdlight-phase49/work/49a.7/fix-pictures/`, L35, L36, E16, L29, 4 of 4 settled in 135 s;
   staging's far cache brought current first, 778 → 780, about 24 min). Opened beside 49a.4's (L35, L29), 49a.6's
   (E16) and 49a.2's (L36). Sees / Wrong / Sure:
