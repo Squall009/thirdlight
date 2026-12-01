@@ -680,6 +680,51 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
      tiers) and *Fluids in a game* (swimming, buoyancy not built, `ctx.water`, under the surface, water sound, splash,
      wake and mist, a graph's look with a lava example).
 
+- **2026-12-01 — 49b independent review** (a fresh agent that built none of it; read `26f7ec8e..cf4d9eea`, the code and
+  its tests; no gate run). `check-size`, `check-redefinitions`, `check-role-traits` and `check-boundaries` pass; the size
+  ratchet only shrank. No history comment in the added source. The runtime imports no editor, server or MCP code. The
+  49b.5 tier move is a move: `FLUID_TERMS_BY_TIER`, `UNDERWATER_TERMS_BY_TIER`, `FLUID_REFRACTION_SCALE` and
+  `RIPPLE_TEXELS` are gone and every reader takes `LIGHTING_TIER_SETTINGS[tier].fluid`. One wave formula: project-model's
+  `waveSum` over a `WaveMath`, numbers for `waveAt`, TSL for the shader; only the three-steps-back inversion is written
+  twice (`waveHeightAt`, `fluidWaveHeightAt`: a few lines, held by the waterline parity test). One TSL-on-CPU evaluator
+  (`tests/support/tsl-cpu.ts`). Stored beyond W1–W7, W3b and the owner's fields: none found (presets and `FLUID_EFFECTS`
+  are data and kit content made by existing commands; `fluid` on an effect request, `levelZero`, the far stats are
+  runtime messages; the `Q` route and manifest `liquid` are W7's). Lighting: only the glow grids (a copy of the shader
+  grid with glowing liquid written in, read by the glows and emitters alone; the walk, colours and lit look untouched)
+  and D913, which stops liquid- and gas-only batches resetting a chunk's grid to air (a bug fix that keeps lighting as
+  it was meant). No new private three hook; `backend.isWebGLBackend` is read in one more file (`fluid-ripples.ts`) than
+  the checklist's "backend flags" row names (nit).
+  - **Verdicts.** Opening **built**: D865 proven over HTTP with the fix stashed (red) and E12 retaken current. 49b.0
+    **built**: the wave parity is against 49a's committed CPU answers (independent), though the TSL side is evaluated by
+    a test evaluator, never on a GPU (Iris Xe `sin` at 4 km unverified); programs compile at each tier and for a graph
+    reading all ten outputs; lava reaches the emitter list. 49b.1 **built** but for each fluid's off/replace switch (a
+    real owner stop: W1 has no field); the ripple parity is against an independent plain-arithmetic reference. 49b.2
+    **built**, shallow-water caustics cut (§7's first cut, logged); sound unverified. 49b.3 **built**, the sea's horizon
+    past the far nodes cut (§7's last); the level-0 hiding passes broken (pictures only) and an export's far water has no
+    test (D919). 49b.4 **built**; the "plane handle" is a level ring (logged default); real-pointer gestures named
+    unverified. 49b.5 **built**; refraction resolution is a switch, not a size (logged); the perf report exists but does
+    not separate the fluids (D917).
+  - **Isolated files.** `voxel-material-looks.test.ts` went red at 867ad5dc, before any fluid code (that commit touched
+    only the workspace), so 49b did not cause it; its two compiles differ in where three declares `ambientOcclusion`, a
+    process-wide node state (three's shared property nodes or program cache), not visible from the test or the diff.
+    `voxel-sea.test.ts`'s ECONNRESET: the likely shared state is Node's global fetch dispatcher keeping sockets to an
+    earlier file's closed backend; not proven. Both stay with their reasons.
+  - **Must fix before 49b's close:** D917 (measure the fluids' share at low by an A/B; no bound).
+  - **Should fix:** D918 (the Scene view never idles with water in sight), D919 (a test that an export's far water is
+    read), D920 (glow-grid bytes uncounted; the chunk edge copied), D921 (top cells cut on the main thread, unmeasured
+    over a sea). Open from 49b: D911, D915, D916.
+  - **Perf suspects at low** (D917): the liquid's transparent lit pass with two noise reads a pixel and the depth copy
+    splitting the scene pass; the underwater stage sizing the post output program whenever liquid is drawn; the far
+    liquid quads; the cut tops' vertices. To measure: liquid hidden, stage left out, flat look, three runs each, 48's
+    commit in the same session; medium and high (the colour copy, shafts, 256²/512² ripples) unverified on target hardware.
+  - **Needs the owner's eyes or ears:** everything moving (waves, flow-dragged normals, ripples behind a walker, foam
+    lapping, splash, wake, mist; the Scene view's moving water); the water sounds and the muffle (none ships: a fluid
+    without a sound set is silent); under water (L32's blobby white Snell's window, L33's flat grey-teal band past the
+    split); the far sea's light seam at the detail ring (L35); lava's colour (L34); the wake's square flecks (D915); at
+    low a fluid of more than four waves draws a surface whose waterline split uses all its waves.
+  - **Owner stops:** each fluid's own splash, wake and mist switch (a field beyond W1); per-level fluid fields on
+    `QualityLevelConfig` (not built). D918 is his call (idle editor or moving water).
+
 ## 9. Results
 
 ### 49a.0
