@@ -199,7 +199,7 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 | 49b.1 | done 2026-12-01: ripple field (`fluid-ripples.ts`: a damped wave step a frame on a `CameraWindow`, the interaction field's movers and splash rings), read by the fluid shader's normals and the graph's ripple outputs; splash, wake and mist as Basic Kit effects (`FLUID_EFFECTS`) the runtime plays (`fluid-effects.ts`). Per-fluid off/replace: owner stop. D914 fixed. §9 |
 | 49b.2 | done 2026-12-01: eye in a fluid (`liquidEyeIn` over the chunks' runs), underwater pass after the fog volumes (`fluid-underwater.ts`: waterline from the waves' height, tint, fog, caustics, shafts at medium/high), Snell's window and mirror from below, sfx/voice low-pass by muffle, ambient loops from falls, flow, shores (8, pooled). Shallow caustics cut. §9 |
 | 49b.3 | done 2026-12-01: the far liquid channel (W7) built with the far nodes from the chunks they read, alone after a liquid-only change (no node, no brick: D783 fixed, D782 narrowed to gas); far water drawn from it (`voxel-far-liquid.ts`: flat lit quads in the fluid's colour, sky reflected, fogged), hidden where level 0 draws. Sea horizon cut. D916 opened. §9 |
-| 49b.4 | not started |
+| 49b.4 | done 2026-12-01: Fluid card (presets ocean…acid as full blocks in project-model, every W1 field, the look's graph), Make a water material on the presets; Flow rail (a guide by a drag, arrows from `flowArrowsIn`); sea and table fields with rings, Source, the Sculpt table preview (D910 fixed); fluids move in the Scene view, its settle signal ignores them. E17, E18. §9 |
 | 49b.5 | not started |
 | 49b.6 | not started |
 
@@ -609,6 +609,42 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
      message), so it draws over the mesh rings' ground. Not drawn in fine nodes (levels 0–1) or the mesh fallback.
   5. **Cut (plan §7's last)**: the sea's horizon past the far nodes. The sea draws where the far nodes are (to the
      world's edge, the mask's box); past it, nothing. Needs the page's sea and the box handed to the far view.
+
+- **2026-12-01 — 49b.4, defaults chosen, owner to confirm**:
+  1. **The presets** (project-model `fluid-presets.ts`): ocean, lake, river, swamp, lava, acid, each every field of every
+     W1 group but the asset fields (a ripple map, a foam texture, sounds name the project's own assets: none ships), its
+     `preset` name, and the record's colour params (`color`; a glowing one's `emissive` and `emissiveIntensity`).
+     Applying one replaces the whole block and those three params (a still preset after a glowing one takes the glow
+     away); every other param stays. Water's three spread at the water profile's rate, lava at the lava profile's, swamp
+     at a quarter of water's, acid at 0.8. **Lava's glow**: `#ffd080` × 0.8 over a deep colour of `#ff8a20` (the shader
+     draws glow × deep, so both lean yellow; 4 over `#ff5a14` read salmon-white, 1.5 and 1.2 peach and pink in the
+     probes); the bench's lava is the preset (`BENCH_LAVA_MATERIAL`).
+  2. **Make a water material** opens the six presets; one click makes the material from it. The plain water (no
+     preset) stays only for the bench worlds' water record (`starterMedium` without a preset), so their pictures keep
+     their baseline.
+  3. **The look's graph pick**: W1's graph is the material's own `graph` (49a.1 #2), so picking a graph material copies
+     its graph and exposed parameters into the liquid; "the built-in fluid look" takes them out. An instance has no
+     picker (an instance holds no graph).
+  4. **The sea and the water table** in the Inspector under the world object's settings (`WorldWaterFields`): each on or
+     off, a level and a liquid picker; on, it starts at the world object's height on the half metre in the project's
+     first liquid. Each change is one `setComponent` of the field it changes (the command merges and takes out a null).
+     **The plane handle** is the water body's level ring (a 2 m ring over the world object, snapped to 0.25 m), one each
+     for the sea and the table, shown only while each is set; not a plane across the world.
+  5. **The table preview** (D910) is on the Sculpt rail (Water table: Preview), off by default, disabled while the world
+     sets no table; with it on a dig, smooth or flatten of the world's lattice sends `waterTable` (an Add never does, a
+     structure grid's stroke never does); remembered for the page as the mode's other settings.
+  6. **The Flow rail** is a rail of its own between Splines and Rules. A guide is a spline with only `flow { speed,
+     falloff }` and the spline's width (the rail starts at 1 m/s, 4 m, 4 m: `FLOW_GUIDE_START`); the mode stays after one
+     (Splines hands its spline over). **The arrows**: a column every 2 m (4 cells, aligned) within 16 m across of the
+     pointer and 32 rows over and under it, the highest liquid surface there, kept when it moves 0.02 m/s or more
+     (`FLOW_ARROW_STILL_MS`), drawn 1 m long a m/s between 0.4 and 1.8 m with two barbs, read again after 2 m of pointer
+     move and 0.6 s after a guide is laid (the scene's change reaches the view's worker first).
+  7. **The Scene view's fluids** hold the clock (`fluidAnimated` on; the wind stays held as the view holds it). Its settle
+     signal (`data-frame-wanted`) does not count a frame asked only for a moving fluid (mesh water included while the
+     wind is held): `MaterialLibrary.animated(true)` asks for anything else, `ViewMarks.ask`. While a fluid is in view the
+     view keeps drawing, so the temporal upscale no longer holds its last frame there.
+  8. **The settle never runs in the Scene view**: no editor source names the run-time settle or the world host that
+     steps it; the editor's bodies regenerate exactly instead (as 49a.4 #3 of the plan's defaults).
 
 ## 9. Results
 
@@ -1379,6 +1415,62 @@ Causes and fixes (phase-fix agent):
   - D900: the far water does not read the black sky. Medium and high: not taken (the bench takes low).
 - **Check**: generators (no change), build, lint, docs check by hand; `tools/gate.sh check` at e23a3e58 GREEN, 340 s (`gate-check-20261201-210717`: 975 unit files, 4 skipped, boot 5 of 5; load mean 10.9). Test time about 6 min of check, about 25 min of pictures and probes, a 30 min far rebuild of staging.
 - **Not built**: the sea's horizon past the far nodes (cut, §8 49b.3 #5); far water in fine nodes (levels 0–1, worlds baked finer than 2 m) and the mesh fallback; the page refreshing only the channel of a liquid-only change (the far field reads the changed ancestors' nodes again as for any change; the backend builds no node).
+
+### 49b.4
+
+- **Built** (6fda87ce, f0c6cc83, b036f0d9, 8791fe62, fa57efb3, c31f26d3, ba1ef4ea): project-model `fluid-presets.ts`
+  (`FLUID_PRESETS`, `fluidPreset`, `liquidPresetMaterial`, `presetIsFull`) and value subpaths `voxel-fluid`,
+  `fluid-presets` for the editor (their own boundary commit); editor `session/fluid-edits.ts` and
+  `ui/material/FluidCard.tsx` in the voxel section of a liquid; `MakeMedium` opens the presets; `session/world-water.ts`,
+  `ui/water/WorldWaterFields.tsx`, a body's Source switch; the `voxelWorld` descriptor's two height handles (a scene
+  height with no value draws no ring); the Sculpt rail's Water table preview (`VoxelStroke.waterTable`, the arming's
+  `waterTable`); the Flow rail (`flowGuideCreate`, the fill gesture's `flow` kind, `voxel-flow-arrows.ts`, the worker's
+  `flowArrows` message, voxel `water/flow-arrows.ts` `flowArrowsIn`); the Scene view's moving fluids
+  (`fluidAnimated` on, `ViewMarks.ask/begin/asked`, `MaterialLibrary.animated(besidesFluids)`). Defaults in §8 (49b.4).
+  Docs: `voxel-engine.md` §6 row 8, `docs/pictures.md` (E17, E18, 54 pictures), the component reference regenerated.
+- **Tests and what each does with the feature broken** (log `~/.cache/thirdlight-phase49/work/49b.4/broken.log`):
+  - `tests/integration/voxel-world/voxel-fluid-editor.test.ts` (9, a real backend over HTTP, a world on disk; each
+    control's edit built by the editor's session function): all 35 fields of the block set by their control's value,
+    read back from the files and cleared to nothing (the record ends as made); each preset applied (a full block, its
+    colours; lake after acid takes the glow away; a field changed after keeps the preset's name); a graph material's
+    graph copied in and the built-in look back; a material made from each preset; a body's Source on and off; the sea
+    and the table on at the object's height, changed, off, a terrain liquid refused; both rings dragged (their grips,
+    the commit sent, snapped to 0.25 m) and no ring on a world with neither; a dig armed with the preview on carries
+    `waterTable` and its water box lies under the table, off stays dry, an Add carries none; a flow guide laid (one
+    scene change, no voxel) and the arrows over a bench-generated pond: none still, along the stored guide (+x, the
+    point form's answer at each, full speed at its middle). Broken: a preset keeping the old glow (2 fail); the unset
+    ring guard gone (fails); the stroke never sending the preview (fails); the arrows read without the guides (fails).
+    (A group left empty by a clear passes broken: the backend's canonical form drops it.)
+  - `voxel-fill-tool.test.ts` (1 new, the brush tool with a fake pick in Node): the arrows read round the pointer, not
+    again under 2 m, a drag sends one `createEntity` of the guide, read again 0.6 s after it was made, gone on another
+    rail.
+  - `tests/scene-view-fluids.test.ts` (3): the marks' frames (a fluid alone leaves the signal at 0; a fade beside it
+    holds it until it stops); the Scene view's liquid holds the clock and asks with `animated(true)`; no editor source
+    names the settle (`FluidSettle`, `WorldSettle`, `settleStep`, `VoxelWorldHost`). Broken: fluid frames counted
+    (fails). `fluid-shader.test.ts`: with the wind held the mesh water's library is animated, not besides fluids.
+    Broken: the fluids counted besides (fails). `picture-list.test.ts`: the list's bound 54.
+- **Pictures** (yard and staging, capped units; `pictures/` E3 of four, `pictures2/` E17, `pictures3/` L34 and E18, all in
+  `~/.cache/thirdlight-phase49/work/49b.4/`; the first E18 did not arm (the Guide tile not clicked), the second did not
+  settle (the screen's pointer kept moving): the screen fixed. Staging's far cache current before (1051) and after
+  (1078, the bench's steps and undos). Opened. Motion unverified (stills). Sees / Wrong / Sure:
+  - E3 water body: as 49b.0's (the lake blue with sky streaks, lighter at its rim, its ring); the Inspector's water
+    section now shows Source (off); the picture settled with the fluid moving. Wrong: nothing new. Sure: high.
+  - E17 Fluid card: the lake beside the water material's Inspector: Fluid, the preset Lake with Apply, "Started from
+    Lake", the look on the built-in fluid look, Look open with "10 set" (deep and shallow colour swatches, absorption
+    0.15 … fresnel 3, glow off), each set field's × beside its label. Wrong: the asset pickers' "— the engine's own —"
+    is wide; the Waves group is below the fold. Sure: high.
+  - E18 Flow rail: the world mode's Flow rail (Guide armed; speed 1, width 4, falloff 4), the status "Flow guide made…",
+    14 thin blue arrows over the lake all pointing the drag's way (west to east), the pointer's cross on the water.
+    Wrong: the arrows are faint against the water; the drag's end met the far bank, so the stored guide rises 1.5 m
+    (`{at: [8, 1.5, 2]}`). Sure: high.
+  - L34 lava at night (preset at 0.8): the trench's sheet a pale peach-orange, its rim lit warm; against 49b.0's
+    salmon-white (4) less white, against the 1.5 probe (salmon-pink) more orange. Wrong: still pale at its middle, not a
+    deep orange; the walls lit a little less than at 4. Sure: high for what it shows; whether it reads as lava is the
+    owner's.
+- **Unverified**: a real pointer on the sea's and the table's rings, on the table preview's switch and on the card's
+  fields past the preset (proven by the session functions over HTTP and a fake pick); the Flow drag and the preset
+  were done with the browser's pointer in E17 and E18. Fluids moving in the Scene view (stills). Stored beyond W1–W7
+  and W3b: none. D910 fixed (8791fe62); no D-row opened.
 
 ## 10. Questions (at most five; each default stands if not answered)
 
