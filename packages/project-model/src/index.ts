@@ -871,6 +871,10 @@ export {
 export * from './probe-grids';
 // Wind: the scene's global wind, wind zones and the field they make.
 export * from './wind';
+// The wind's gust pattern: its bytes, its scroll and how they are read (the renderer's and the simulation's one rule).
+export * from './wind-gust';
+// The fluid's waves: one function for the simulation and the fluid shader.
+export { flatWave, WAVE_SET, waveAt, waveHeightAt, type FluidWaves, type WaveAnswer, type WaveRow, type WaveWind } from './fluid-waves';
 export * from './interactor';
 // A scene's voxel world: which world streams and its settings over the voxel format's defaults.
 export * from './voxel-world';

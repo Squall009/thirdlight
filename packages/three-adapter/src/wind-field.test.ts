@@ -8,11 +8,11 @@
 import * as THREE from 'three';
 import * as TSL from 'three/tsl';
 import { describe, expect, it } from 'vitest';
-import { fillWindMap, orderWindZones, placeWindZone, windAt, windValues, windZoneWeight, WIND_MAP_CHANNELS, type WindZoneComponent } from '@thirdlight/project-model';
+import { fillWindMap, makeWindNoise, orderWindZones, placeWindZone, windAt, windValues, windZoneWeight, WIND_MAP_CHANNELS, WIND_NOISE_TEXELS, type WindZoneComponent } from '@thirdlight/project-model';
 
 import { createMaterialLibrary } from './material-library';
 import { litScene, wgslOf, wgslRenderer } from './test-wgsl';
-import { makeWindNoise, WIND_MAP_TEXEL_M, WIND_MAP_TEXELS, WIND_NOISE_TEXELS, WindField, type WindZoneLike } from './wind-field';
+import { WIND_MAP_TEXEL_M, WIND_MAP_TEXELS, WindField, type WindZoneLike } from './wind-field';
 
 const GLOBAL = { direction: [1, 0] as [number, number], strength: 0.5, gust: 0.4, gustFrequency: 0.3, turbulence: 0.3 };
 
