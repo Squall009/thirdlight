@@ -757,6 +757,52 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
   scripts' winds over it; 49a.6 wires it with `ctx.water` (the game host and Play know the scene's look).
 - **Check**: `tools/gate.sh check` GREEN at 3ec41900, 307 s (`gate-check-20261201-001837`: 960 unit files, boot 5 of 5).
 
+### 49a.6
+
+- **Built** (10eba246, 3482aefa): `@thirdlight/voxel` `liquidColumnAt` (`water/flow.ts`: the liquid at a point, in it
+  or under it within 4 m through open cells, its level, bed and flow); runtime `VoxelWorldHost.liquidAt`,
+  `water-api.ts` (`BehaviorWater`, `WaterAt`, `WaterHit`, `FluidEventRecord`), `runtime-water.ts` (`RuntimeWater` on
+  `RuntimeVoxels.water`: `at`, `raycast`, the followed objects' enter and leave after each step's physics, the events
+  in the primitives' channel and `ctx.water.events()`), `character-swim.ts` (`CharacterSwim`, in the character and
+  arcade profiles; `swimming` on the controller's status and `characterState`); project-model `swimDepth`,
+  `swimFloat`, `swimSpeed`, `swimClimbOut` (controller, optional, validated, canonical after the climb and wall
+  fields, in the Inspector's Swimming group), `fluidWavesById`; the scene's wind: `VoxelWorldPorts.sceneWind`, read for
+  the active scene (`EnvironmentDirector.activeScene`) each step, the game page sending its scenes' winds to its
+  simulation worker (init `voxels.winds`, the `scene` message's `wind`). Docs: `voxel-engine.md` (water: queries,
+  events, swimming, no buoyancy), the manual's `surfaceAt` water row points to `ctx.water`, the reference.
+- **Owner stop: buoyancy and drag for bodies** (§8 49a.6 #1). The engine has no dynamic bodies, so "a box of wood
+  floats and settles at its density's depth, a stone box sinks" and "a floating body drifts along a river's flow" are
+  not built or proven; what they need is listed there. What is proven in their place: a gravity body dropped into the
+  lake sinks to the bed and goes in once; a swimmer drifts along the river's flow.
+- **Tests and what each does with the feature broken** (each break once, then put back; log
+  `~/.cache/thirdlight-phase49/work/49a.6/broken.log`): `tools/voxel-bench/fluid-physics.test.ts` (4 tests, about 8 s:
+  a real runtime with the 3D controller on the Rapier port, a world of region files streamed by `worker_threads`
+  workers): `ctx.water.at` over the lake (−1.5 m depth, level −0.5, bed −5, density 1000, still), in it, in the river
+  (the guide's 2 m/s along +x), on dry ground and 4.5 m over the lake (null); a ray down (5.5 m, from above) and up
+  (2.5 m, from below), none over ground; a calm scene wind flat at 20 steps, a gale off the level at more than 10 of
+  20. A character walking east into the lake swims, floats with its origin within 0.1 m of −0.95 m mid-lake, climbs
+  out over the 0.5 m bank and walks on (x > 12.5 m, standing at 0.91 m), `fluidEnter` then `fluidLeave` once each in
+  `ctx.water.events()` and in its own script's `ctx.events`; a gravity body dropped in goes in once and stays. The
+  same walk locked to the plane z = 0 alike, z exactly 0 every step. A character in the river with no input drifts
+  more than 3 m downstream in 2 s, across the flow under 5 cm. Broken: swimming never entered, the two crossings
+  and the drift fail; the flow not carrying a swimmer, the drift fails; no climb-out, both crossings fail; a body
+  read at its exact underside, the walk test fails (the gravity body on the bed reads ground and chatters, 392
+  events); an enter every step in a fluid, both crossings fail; the scene's wind not handed to the waves, all four
+  fail (the default breeze moves the surface); `at` without waves, the wind test fails.
+  `packages/project-model/src/climb-walls.test.ts` (swim fields refused out of range, their defaults, canonical order,
+  absent kept out) and `descriptors.test.ts` (the full controller sample carries them).
+- **Tests changed**: `descriptors.test.ts` (its controller sample). None archived.
+- **Pictures** (`~/.cache/thirdlight-phase49/work/49a.6/pictures/`, E16, 1 of 1 settled in 23 s; staging's far cache
+  brought current first, 774 → 776 after a read of its far route, about 23 min; staging stopped after). Opened beside
+  49a.4's take. Sees / Wrong / Sure:
+  - E16 wading: the same walker (the box with the controller) standing in the lake's west shallows in Play, the water
+    at the same level round it, the same rim; it stands, not swims (the shallows are under 0.6 of its height). The
+    far hills at the horizon differ by a few pixels (the far cache rebuilt). No floating box: no body floats (§8
+    49a.6 #1). Wrong: the plain look. Sure: high. Swimming, floating and climbing out are not in any picture
+    (motion, and no picture puts a walker in deep water): unverified by eye, proven by the unit tests.
+- **Stored beyond W1–W7 and W3b**: the four optional controller fields, which the row asks for ("its numbers data on
+  the controller with engine defaults"); nothing else (no save section, no command field). No D-row opened or closed.
+
 ## 10. Questions (at most five; each default stands if not answered)
 
 1. **Two sub-phases.** 49a (data, flow, settle, physics, queries) closes, merges and deploys before 49b (the look,
