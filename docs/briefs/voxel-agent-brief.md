@@ -1,16 +1,17 @@
 # Phase 46 brief (shared by every item agent; sub-phases 46a → 46b → 46c)
 
-WORKING COPY (from 49a on): the work is built on the branch `phase-49a` (made from origin/main at f9367f3d) in the
+WORKING COPY (from 49a on): the work is built on the branch of the current sub-phase (`phase-49b`, made from origin/main
+at 26f7ec8e, 49a merged) in the
 worktree /home/dadmin/projects/thirdlight-p45 (own node_modules and dist/). Work, build, test and gate ONLY there
-(`cd /home/dadmin/projects/thirdlight-p45`). Commit to `phase-49a` and `git push origin phase-49a`. NEVER commit to,
+(`cd /home/dadmin/projects/thirdlight-p45`). Commit to `phase-49b` and `git push origin phase-49b`. NEVER commit to,
 push, merge into or rebase onto `main`, and NEVER build, test, run a gate or write in /home/dadmin/projects/thirdlight:
 that is main's checkout and production (thirdlight.service runs its dist/). The merge into main and the deploy are the
-lead's, at 49a.7, on the owner's word only. tools/gate.sh in the worktree shares the one gate lock and log folder with
+lead's, at 49b.6, on the owner's word only. tools/gate.sh in the worktree shares the one gate lock and log folder with
 main, so one gate at a time still holds.
-CURRENT PHASE: 49a, the fluid's data, flow, settle, waves, physics and queries (docs/plan-phase-49.md, items
-49a.0–49a.6; the lead's prompt names your item; the "49a" section at the very end is your rules). The sections between
-are history (46 on the old `phase-45` branch, now merged): read only the ones the 49a section names. NEVER start 49a.7
-(the close), the merge, or anything of 49b.
+CURRENT PHASE: 49b, the fluid's look, ripples, underwater, far and editor (docs/plan-phase-49.md, items 49b.0–49b.5;
+the lead's prompt names your item; the "49b" section at the very end is your rules, with the "49a" section before it).
+The sections before are history: read only the ones the 49b section names. NEVER start 49b.6 (the close), the merge,
+or anything after 49.
 TESTS AND GATES (from 47T on; AGENTS.md "Tests and the gate" is the rule, and it replaces every older gate, e2e and rerun
 line of this brief): unit tests prove behaviour (commands over HTTP in Node count); the boot check
 (tests/e2e/boot.e2e.ts, five tests) is the only browser test, and no other is written; looks are judged from pictures
@@ -687,3 +688,27 @@ stored beyond W1–W7/W3b (should be none); "default chosen" decisions; unverifi
 for after the merge"; if you stopped early, exactly what is left and where progress.txt is.
 DONE = unit tests at the boundary changed, the item's check green, §6's row and §9's results written (§5 untouched),
 pushed, nothing left running.
+
+49b (owner: plan approved 2026-11-30; 49a accepted and merged 2026-12-01, 26f7ec8e). CURRENT PHASE = 49b:
+docs/plan-phase-49.md §5's 49b rows are the item table (the CONTRACT: NEVER edit §5; status in §6's row, at most 400
+characters; results in §9 under "### 49b.<n>"; decisions in §8 as "default chosen, owner to confirm"). D-rows continue
+at D913 (block D900–D949; grep both audit files first). The "49a" section above holds for 49b in full (scope fence,
+formats, determinism, tests and gate, timeouts, hand off early, pictures, sizes, work folder, docs, report, done),
+with these changes:
+- READ: AGENTS.md in full; docs/plan-phase-49.md in full (49a's §8 decisions and §9 results are what you build on;
+  its acceptance and the owner's answers: docs/briefs/acceptance-49a.md); docs/architecture/voxel-engine.md;
+  docs/decisions/owner-decisions.md; docs/research/water.md; this brief's "Host rules", the "47a" section's SCOPE
+  FENCE and HOW YOU WORK, the "46e-b" section on how anything that draws or lights is looked at, and the "49a"
+  section; then only what the lead's prompt names.
+- SCOPE: your 49b row and nothing more. FORMATS: W1–W7 and W3b are built (49a.1); anything stored, shipped or
+  validated beyond them (and beyond the fields the owner confirmed on 2026-12-01: `look.fresnel`, `look.normalTiling`,
+  `flow.drift`, a shipped river's `voxels.material`, the four swim fields) is an OWNER STOP. Buoyancy for bodies is NOT
+  49b's (the owner moved it to a later physics body pass).
+- LIGHTING: the light volume, its walk and the lit look of everything but fluids are not changed. A fluid's glow goes to
+  the light volume only through the existing emissive rule (49b.0's row); nothing else of lighting moves.
+- RENDERING: WebGPU only; TSL. Anything visual is proven by a unit test where one can be written (programs compiled,
+  parity with the CPU, counts) and by pictures OPENED and read; motion is "unverified" (stills). No pixel or timing
+  bound. Tier settings exist only from 49b.5; until then a new pass reads a constant defined once with its 49b.5 home
+  named in the comment's why.
+- PICTURES: the baseline is 49a's phase-run pack ~/.cache/thirdlight-pictures/gate-phase-20261201-032100/ (L34 and E12
+  there are the retakes). A bench "REFUSED" or UNSETTLED picture is a red you fix or report, never pass over.
