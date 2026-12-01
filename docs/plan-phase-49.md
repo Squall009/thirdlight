@@ -1231,6 +1231,9 @@ Causes and fixes (phase-fix agent):
   - L29 lake close: unchanged (no mover, no splash: the field rests). Sure: high.
   - L31 fall: unchanged. The mist is played by the runtime, in Play only; L31 is the page's camera without Play, so no
     picture shows mist (proven by the unit test). Sure: high.
+- **Check**: generators (the reference regenerated), build, lint, docs check by hand; `tools/gate.sh check` at 61f958e3
+  GREEN, 415 s (`gate-check-20261201-175547`: 967 unit files, 4 skipped, boot 5 of 5; load mean 15.6 on the shared
+  host). Test time about 7 min of check, 124 s of pictures, the touched files run by hand while building.
 
 ## 10. Questions (at most five; each default stands if not answered)
 
