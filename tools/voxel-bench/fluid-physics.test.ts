@@ -11,6 +11,11 @@
  *   its fluid events fire once each way, in `ctx.water.events()` and in its own script's `ctx.events`; a gravity
  *   body dropped in goes in once. The same walk locked to a plane (2D) alike, never leaving its plane.
  * - A character in the river with no input drifts downstream along the flow.
+ * - The fluids' engine effects (runtime `fluid-effects.ts`, the effect requests the renderer takes): a splash once
+ *   for each fast entry (the gravity body dropped in, a step off the bank) and none for a slow one (a body let down
+ *   onto the surface); a wake at its rate while a swimmer moves through the lake, none once it is still or drifts
+ *   with the river; mist at the falls of a pool on a raised block north-west of the river (its rim pours 4 m down to
+ *   the ground) when the camera is near, and none beside the still lake (more than the mist's reach from the block).
  * Counts and positions, never times.
  */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -25,13 +30,19 @@ import {
   registerSimulationModule,
   type ActionFrame,
   type BehaviorArtifact,
+  type EffectRequest,
   type FluidEventRecord,
   type Runtime,
   type VoxelWorldConnection,
   type VoxelWorldPorts,
   type WaterAt,
   type WaterHit,
+  MIST_MAX_PLAYS,
+  SPLASH_MIN_SPEED_MS,
+  WAKE_INTERVAL_S,
+  WAKE_MIN_SPEED_MS,
 } from '@thirdlight/runtime';
+import { FLUID_EFFECT_IDS } from '@thirdlight/project-model';
 import { chunkGrid, createWorldStore, SHAPE_FULL, VOXEL_ROLE, WorkerPool, type PaletteStore } from '@thirdlight/voxel';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { RegionSet } from './regions';
@@ -60,16 +71,22 @@ const MATERIALS = [
 let dir = '';
 let workerFile = '';
 
-/** Ground (rock) to 0 m over ±32 m; the lake x 0–12 m, z −6–6 m, water to −0.5 m over a bed at −5 m; the river x −20 – −4 m, z −2–2 m, water to −0.5 m over −2 m. */
+/**
+ * Ground (rock) to 0 m over ±32 m; the lake x 0–12 m, z −6–6 m, water to −0.5 m over a bed at −5 m; the river x −20 –
+ * −4 m, z −2–2 m, water to −0.5 m over −2 m; a raised block x −16 – −13 m, z 8–12 m of rock to 3 m with a pool on it
+ * to 4 m and no rim (its four sides are falls 4 m down to the ground).
+ */
 function fluidWorld(): PaletteStore {
   const s = createWorldStore(grid);
   for (let x = -64; x < 64; x++)
     for (let z = -64; z < 64; z++) {
       const lake = x >= 0 && x < 24 && z >= -12 && z < 12;
       const river = x >= -40 && x < -8 && z >= -4 && z < 4;
+      const block = x >= -32 && x < -26 && z >= 16 && z < 24;
       const bed = lake ? -10 : river ? -4 : 0;
-      for (let y = -14; y < bed; y++) putVoxel(s, x, y, z, MAT.rock, C.terrain);
-      for (let y = bed; y < -1; y++) putVoxel(s, x, y, z, MAT.water, C.liquid, SHAPE_FULL);
+      for (let y = -14; y < (block ? 6 : bed); y++) putVoxel(s, x, y, z, MAT.rock, C.terrain);
+      if (block) for (let y = 6; y < 8; y++) putVoxel(s, x, y, z, MAT.water, C.liquid, SHAPE_FULL);
+      else for (let y = bed; y < -1; y++) putVoxel(s, x, y, z, MAT.water, C.liquid, SHAPE_FULL);
     }
   return s;
 }
@@ -101,6 +118,10 @@ interface Game {
   readonly rt: Runtime;
   /** Every step's player position and swim state (from its script). */
   readonly log: StepLog[];
+  /** Ticks of the test's frame clock so far (60 a second). */
+  ticks(): number;
+  /** The effect requests the renderer would have taken, with the tick they were taken at. */
+  readonly fx: (EffectRequest & { taken: number })[];
   /** The fluid events in `ctx.water.events()`, and those in the player script's `ctx.events`. */
   readonly water: FluidEventRecord[];
   readonly owned: FluidEventRecord[];
@@ -182,9 +203,13 @@ async function game(start: readonly number[], controller: Record<string, unknown
   const rt = res.runtime;
   const now = { t: 0 };
   expect(rt.start().ok).toBe(true);
+  const fx: (EffectRequest & { taken: number })[] = [];
+  let ticks = 0;
   const tick = (): void => {
     now.t += DT;
     const t = rt.tick(now.t);
+    ticks += 1;
+    for (const r of rt.takeEffectRequests!()) fx.push({ ...r, taken: ticks });
     if (!t.ok) {
       const d = (rt as Any).getDiagnostics();
       throw new Error(`tick failed: ${JSON.stringify(t.error)} ${JSON.stringify(d.ok ? d.diagnostics.errors.slice(-3) : d).slice(0, 1500)}`);
@@ -192,6 +217,8 @@ async function game(start: readonly number[], controller: Record<string, unknown
   };
   const g: Game = {
     rt,
+    ticks: () => ticks,
+    fx,
     log,
     water,
     owned,
@@ -334,6 +361,126 @@ describe('swimming', () => {
       expect(Math.abs(to.p[2]! - from.p[2]!)).toBeLessThan(0.05);
     } finally {
       g.dispose();
+    }
+  });
+});
+
+const ofKind = (g: Game, kind: 'splash' | 'wake' | 'mist', op: 'play' | 'stop' = 'play'): (EffectRequest & { taken: number })[] => g.fx.filter((r) => r.source === 'fluid' && r.op === op && (op === 'stop' || r.fluid?.kind === kind));
+
+describe("the fluids' effects", () => {
+  it('a fast entry splashes once (with its ring\'s strength), a slow one not; a swimmer leaves a wake at its rate while it moves', { timeout: 180_000 }, async () => {
+    // Dropped from 3 m (fast); let down 5 cm over the surface (about 2.4 m/s when its underside is 10 cm in: slow).
+    const rock = { id: 'rock', components: { transform: T([6, 3, 4]), gravity: { size: [0.5, 0.5, 0.5] } } };
+    const slow = { id: 'slow', components: { transform: T([9, -0.2, -4]), gravity: { size: [0.5, 0.5, 0.5] } } };
+    const g = await game([-2, STAND_Y, 0], {}, (s) => (s > 0 ? { x: 1, y: 0 } : { x: 0, y: 0 }), [rock, slow]);
+    try {
+      await g.ready();
+      for (let i = 0; i < 40 && !(g.log.length > 0 && g.log[g.log.length - 1]!.p[0]! > 14); i++) await g.steps(60);
+      const enters = g.water.filter((e) => e.type === 'fluidEnter');
+      expect(enters.map((e) => e.entity).sort()).toEqual(['player', 'rock', 'slow']);
+      const fast = enters.filter((e) => -e.speed >= SPLASH_MIN_SPEED_MS);
+      expect(fast.map((e) => e.entity)).toContain('rock');
+      expect(fast.map((e) => e.entity), JSON.stringify(enters.map((e) => [e.entity, e.speed]))).not.toContain('slow');
+      // One splash a fast entry, at its point on the surface, the Basic Kit's effect, its strength for the ripples' ring.
+      const splashes = ofKind(g, 'splash');
+      expect(splashes.length).toBe(fast.length);
+      const atRock = splashes.filter((r) => Math.hypot(r.position[0] - 6, r.position[2] - 4) < 0.01);
+      expect(atRock.length).toBe(1);
+      expect(atRock[0]).toMatchObject({ effectId: FLUID_EFFECT_IDS.splash, entityId: null });
+      expect(atRock[0]!.position[1]).toBeCloseTo(-0.5, 6);
+      expect(atRock[0]!.fluid!.strength).toBeGreaterThan(0.5);
+      expect(splashes.filter((r) => Math.hypot(r.position[0] - 9, r.position[2] + 4) < 0.5)).toEqual([]);
+      // Wakes while the player swims across (2 m/s through still water): one each quarter second of moving, on the surface behind it.
+      // Wakes while it swims across at its 2 m/s through still water: one each quarter second of moving, on the surface
+      // behind it; over the 9 m from x 1 m to 10 m (4.5 s) about 18.
+      const wakes = ofKind(g, 'wake');
+      const across = wakes.filter((w) => w.position[0] > 1 && w.position[0] < 10).length;
+      expect(across).toBeGreaterThanOrEqual(16);
+      expect(across).toBeLessThanOrEqual(20);
+      for (const w of wakes) {
+        expect(w.effectId).toBe(FLUID_EFFECT_IDS.wake);
+        expect(w.position[0]).toBeGreaterThanOrEqual(-0.5);
+        expect(w.position[0]).toBeLessThan(12.5);
+        expect(Math.abs(w.position[1] + 0.5)).toBeLessThan(0.01);
+      }
+      // A quarter second apart (15 ticks of the test's 60 a second), counted in the simulation's steps.
+      const gaps = wakes.slice(1).map((w, i) => w.taken - wakes[i]!.taken);
+      expect(gaps.filter((d) => d === WAKE_INTERVAL_S * 60).length).toBeGreaterThan(gaps.length / 2);
+    } finally {
+      g.dispose();
+    }
+  });
+
+  it('a swimmer that stops leaves no more wake, nor one carried along the river', { timeout: 180_000 }, async () => {
+    const go = { on: false };
+    const g = await game([6, -0.95, 0], {}, () => (go.on ? { x: 1, y: 0 } : { x: 0, y: 0 }));
+    try {
+      await g.ready();
+      go.on = true;
+      await g.steps(60);
+      go.on = false;
+      await g.steps(180);
+      const wakes = ofKind(g, 'wake');
+      expect(wakes.length).toBeGreaterThan(0);
+      // Still for the last two seconds: none.
+      expect(wakes.filter((w) => w.taken > g.ticks() - 120)).toEqual([]);
+    } finally {
+      g.dispose();
+    }
+    const r = await game([-18, -0.95, 0], {});
+    try {
+      await r.ready();
+      // Carried along the flow (it turns to it within half a second), it moves through no water: no wake after that.
+      await r.steps(30);
+      const from = r.fx.length;
+      const at = r.log[r.log.length - 1]!;
+      await r.steps(120);
+      const to = r.log[r.log.length - 1]!;
+      expect(to.swimming).toBe(true);
+      expect(to.p[0]! - at.p[0]!).toBeGreaterThan(3);
+      expect(r.fx.slice(from).filter((w) => w.fluid?.kind === 'wake')).toEqual([]);
+    } finally {
+      r.dispose();
+    }
+  });
+
+  it('throws mist at the falls near the camera, the nearest few, at their feet; none beside a still lake', { timeout: 180_000 }, async () => {
+    const g = await game([-10, STAND_Y, 9], {});
+    try {
+      await g.ready();
+      await g.steps(150);
+      // The plays still running (a sweep made while the block's chunks were arriving may have chosen others first).
+      const running = (): (EffectRequest & { taken: number })[] => {
+        const stopped = new Set(ofKind(g, 'mist', 'stop').map((r) => r.handle));
+        return ofKind(g, 'mist').filter((r) => !stopped.has(r.handle));
+      };
+      const mist = running();
+      expect(mist.length).toBeGreaterThan(0);
+      expect(mist.length).toBeLessThanOrEqual(MIST_MAX_PLAYS);
+      for (const m of mist) {
+        expect(m.effectId).toBe(FLUID_EFFECT_IDS.mist);
+        // At a fall's foot: on the ground, half a metre out from one of the block's four lips.
+        expect(m.position[1]).toBeCloseTo(0, 6);
+        const out = Math.abs(m.position[0] + 16.5) < 1e-6 || Math.abs(m.position[0] + 12.5) < 1e-6 || Math.abs(m.position[2] - 7.5) < 1e-6 || Math.abs(m.position[2] - 12.5) < 1e-6;
+        expect(out, JSON.stringify(m.position)).toBe(true);
+      }
+      // The block's four sides, one fall each.
+      expect(mist.length).toBe(4);
+      // Standing where it is, the chosen falls stay: no stop, no second play of one.
+      const requests = g.fx.length;
+      await g.steps(120);
+      expect(g.fx.slice(requests).filter((r) => r.source === 'fluid' && r.fluid?.kind !== 'wake')).toEqual([]);
+    } finally {
+      g.dispose();
+    }
+    // In the lake's east end: the block lies more than the mist's 24 m west.
+    const lake = await game([11, -0.95, -5], {});
+    try {
+      await lake.ready();
+      await lake.steps(150);
+      expect(ofKind(lake, 'mist').map((m) => m.position)).toEqual([]);
+    } finally {
+      lake.dispose();
     }
   });
 });

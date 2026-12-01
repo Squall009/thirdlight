@@ -389,13 +389,10 @@ function projectedModes(scope: Scope, nodeId: string, parameters: readonly Mater
  * inside (a trim material's own; a layered material's trim sheets'). Absent:
  * mesh-UV layers read the full mip chain.
  */
-/**
- * The `fluid` node's outputs on a fluid's draw: its terms for the stage (the ripples flat until a ripple field moves
- * the surface: nothing but the waves does yet). `animated`: the graph reads the clock.
- */
+/** The `fluid` node's outputs on a fluid's draw: its terms for the stage. `animated`: the graph reads the clock. */
 function fluidOutputs(fluid: GraphFluid, stage: Stage, outputs: readonly { readonly id: string; readonly t: PortType }[], animated: () => void): Record<string, Val> {
   animated();
-  const v: Record<string, N> = { ...fluid[stage === 'vertex' ? 'vertex' : 'fragment'], rippleHeight: T.float(0), rippleNormal: T.vec3(0, 1, 0) };
+  const v: Record<string, N> = { ...fluid[stage === 'vertex' ? 'vertex' : 'fragment'] };
   return Object.fromEntries(outputs.map((p) => [p.id, v[p.id] !== undefined ? ({ t: p.t, n: v[p.id] } as Val) : emptyOf(p.t)]));
 }
 

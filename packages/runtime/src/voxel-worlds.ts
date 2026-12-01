@@ -35,7 +35,7 @@
  */
 import { deepFreeze, threadProfiler } from '@thirdlight/shared';
 import { type FluidWaves, type WaveAnswer, controllerCapsuleOf, fluidWavesById, PHYSICAL_DEFAULTS, PRIMITIVE_DEFAULTS, flowFieldOf, fluidSettleRates, riverCourse, sourceWaterBodies, canonicalSpline, frameBudgetMs, isStampedObject, levelFrameBudget, qualityLevelsOf, resolveVoxelWorld, voxelMaterialInfos, voxelPortalOf, type VoxelPortalComponent, type EntityV3, type QualityLevelConfig, type VoxelMaterialInfo, type VoxelWorldComponent } from '@thirdlight/project-model';
-import { courseIndex, PROP_SAMPLES_PER_AXIS, propClearances, VOXEL_SIZE_M, type FlowField, type PropShape, type SettleRiver } from '@thirdlight/voxel';
+import { courseIndex, PROP_SAMPLES_PER_AXIS, propClearances, VOXEL_SIZE_M, type CellBox, type FallPoint, type FlowField, type PropShape, type SettleRiver } from '@thirdlight/voxel';
 import type { PhysicsPort3D } from './ports';
 import type { BehaviorVoxels, BehaviorVoxelWorld, VoxelChange, VoxelMismatch, VoxelPathAnswer, VoxelRayOptions, VoxelReachAnswer, VoxelRefused, VoxelRestoreResult, VoxelRings, VoxelSaveAnswer, VoxelSurfaceOptions, VoxelWaitAnswer, VoxelWalkOptions } from './voxel-api';
 import { noPathAnswer, noReachAnswer } from './voxel-paths';
@@ -43,6 +43,7 @@ import { VoxelWorldHost, type VoxelWorldPorts } from './voxel-world-host';
 import type { PortalProp } from './voxel-portals';
 import type { WorldTransform } from './world-transform';
 import { WaveWind } from './wave-wind';
+import { FluidEffects } from './fluid-effects';
 import { RuntimeWater } from './runtime-water';
 import type { WindBlendView } from './wind-blend';
 
@@ -184,6 +185,11 @@ export class RuntimeVoxels {
   private seconds = 0;
   /** The fluids (`ctx.water`), read through the worlds' liquid and the waves. */
   readonly water: RuntimeWater;
+  /** The fluids' splashes, wakes and fall mist (effect requests the runtime pushes after each step's fluid events). */
+  readonly fluidEffects: FluidEffects;
+  /** The transforms at the start of the step whose physics just ran (null outside {@link VoxelWorlds.afterPhysics}). */
+  private stepStart: ReadonlyMap<string, { readonly position: readonly number[] }> | null = null;
+  private stepHz = 60;
   /** Each liquid's waves by voxel id (the build's materials). */
   private readonly fluidWaves: ReadonlyMap<number, FluidWaves>;
   /** The scene whose wind the waves read (undefined: not looked at yet). */
@@ -213,7 +219,16 @@ export class RuntimeVoxels {
       densityOf: (id) => this.materials.get(id)?.physical.density ?? PHYSICAL_DEFAULTS.density,
       wavesAt: (w, x, z, out) => this.wavesAt(w, x, z, out),
       positionOf: (id) => view.positionOf(id),
-      velocityOf: (id) => view.velocityOf?.(id),
+      velocityOf: (id) => this.stepVelocity(id),
+    });
+    this.fluidEffects = new FluidEffects({
+      events: () => this.water.events(),
+      inside: () => this.water.insideNow(),
+      positionOf: (id) => view.positionOf(id),
+      velocityOf: (id) => this.stepVelocity(id),
+      at: (x, y, z) => this.water.at(x, y, z),
+      camera: () => view.camera() ?? (view.characters().length > 0 ? (view.positionOf(view.characters()[0]!) ?? null) : null),
+      fallsIn: (box) => this.fallsIn(box),
     });
     const voxels = this;
     this.api = Object.freeze({
@@ -648,11 +663,45 @@ export class RuntimeVoxels {
     return top;
   }
 
+  /**
+   * After a step's physics: the objects that went into or came out of a fluid (`ctx.water.events()` next step) and
+   * the fluid effects they and the falls make. `start` holds the transforms as the step began, so a velocity is this
+   * step's displacement (the runtime's previous transforms are a step older until the step ends).
+   */
+  afterPhysics(stepIndex: number, start: ReadonlyMap<string, { readonly position: readonly number[] }>, hz: number, push: Parameters<FluidEffects['step']>[1]): void {
+    this.stepStart = start;
+    this.stepHz = hz;
+    try {
+      this.water.step(stepIndex);
+      this.fluidEffects.step(hz, push);
+    } finally {
+      this.stepStart = null;
+    }
+  }
+
+  /** An object's velocity over the step being run (m/s), read after its physics; before: the view's last step. */
+  private stepVelocity(id: string): readonly number[] | undefined {
+    const a = this.stepStart?.get(id)?.position;
+    if (a === undefined) return this.view.velocityOf?.(id);
+    const b = this.view.positionOf(id);
+    if (b === undefined) return undefined;
+    const hz = this.stepHz;
+    return [(b[0]! - a[0]!) * hz, (b[1]! - a[1]!) * hz, (b[2]! - a[2]!) * hz];
+  }
+
+  /** The loaded worlds' fall points in a box of cells, world by world in their order. */
+  fallsIn(box: CellBox): FallPoint[] {
+    const out: FallPoint[] = [];
+    for (const held of this.worlds.values()) out.push(...held.host.fallsIn(box));
+    return out;
+  }
+
   /** A new run: every world's changes are dropped. */
   reset(): void {
     for (const held of this.worlds.values()) held.host.reset();
     this.waves.reset();
     this.water.reset();
+    this.fluidEffects.reset();
     this.seconds = 0;
     this.pending = [];
     this.stepChanges = Object.freeze([]);

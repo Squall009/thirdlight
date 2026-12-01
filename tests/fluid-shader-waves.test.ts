@@ -16,6 +16,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { N } from '../packages/three-adapter/src/effects-tsl';
 import { fluidWaveSum, TSL_WAVE_MATH } from '../packages/three-adapter/src/fluid-shader';
+import { evaluate } from './support/tsl-cpu';
 
 const TSL: N = TSLTyped;
 const ROOT = join(__dirname, '..');
@@ -24,50 +25,6 @@ const FIXTURE = JSON.parse(readFileSync(join(ROOT, 'tests', 'fixtures', 'fluid-w
   winds: Record<string, { dirX: number; dirZ: number; amount: number }>;
   waves: { block: string; wind: string; x: number; z: number; seconds: number; answer: Record<'height' | 'dx' | 'dz' | 'nx' | 'ny' | 'nz', number> }[];
 };
-
-/**
- * Evaluates a TSL expression on the CPU, node by node, the way the GPU runs its WGSL: the node kinds the wave sum is
- * made of (constants, uniforms, operators, maths, selects). `round` each result (Math.fround: the GPU's 32 bits;
- * identity: doubles). Anything else is refused, so the test cannot pass over a node it does not know.
- */
-function evaluate(node: N, round: (v: number) => number, memo = new Map<unknown, number | boolean>()): number | boolean {
-  if (memo.has(node)) return memo.get(node)!;
-  const r = (v: number): number => round(v);
-  const e = (k: string): number => evaluate(node[k], round, memo) as number;
-  let out: number | boolean;
-  switch (node.constructor.name) {
-    case 'ConstNode':
-    case 'UniformNode':
-      out = r(node.value as number);
-      break;
-    case 'ConvertNode':
-      out = e('node');
-      break;
-    case 'ConditionalNode':
-      out = evaluate(node.condNode, round, memo) ? e('ifNode') : e('elseNode');
-      break;
-    case 'OperatorNode': {
-      const a = e('aNode');
-      const b = e('bNode');
-      const ops: Record<string, () => number | boolean> = { '+': () => r(a + b), '-': () => r(a - b), '*': () => r(a * b), '/': () => r(a / b), '>': () => a > b, '<': () => a < b, '==': () => a === b };
-      if (ops[node.op] === undefined) throw new Error(`operator ${node.op}`);
-      out = ops[node.op]!();
-      break;
-    }
-    case 'MathNode': {
-      const a = e('aNode');
-      const b = node.bNode != null ? e('bNode') : 0;
-      const m: Record<string, () => number> = { negate: () => -a, sin: () => Math.sin(a), cos: () => Math.cos(a), sqrt: () => Math.sqrt(a), floor: () => Math.floor(a), min: () => Math.min(a, b), max: () => Math.max(a, b), pow: () => Math.pow(a, b) };
-      if (m[node.method] === undefined) throw new Error(`math ${node.method}`);
-      out = r(m[node.method]!());
-      break;
-    }
-    default:
-      throw new Error(`node ${node.constructor.name}`);
-  }
-  memo.set(node, out);
-  return out;
-}
 
 /** The shader's wave sum for a fixture row as TSL nodes (its inputs uniforms), every row of the set with the count's switch. */
 function shaderWaves(block: FluidWaves, wind: { dirX: number; dirZ: number; amount: number }, x: number, z: number, seconds: number): Record<string, N> {

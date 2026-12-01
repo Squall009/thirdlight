@@ -180,6 +180,11 @@ export class RuntimeWater {
     return list;
   }
 
+  /** The followed objects in a fluid now (id → its material), in the order they went in. */
+  insideNow(): ReadonlyMap<string, number> {
+    return this.inside;
+  }
+
   /** Every object's fluid events of the previous step. */
   events(): readonly FluidEventRecord[] {
     return this.last;

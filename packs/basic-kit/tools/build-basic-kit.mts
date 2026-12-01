@@ -17,8 +17,10 @@
  * the plants' atlas and the rock's baked maps encoded to KTX2, the manifest
  * kept as `source/large-plants.json`), and (4) writes `pack.json`, with the
  * cover's two materials, the large plants' three, the three starter
- * dressings (Meadow, Shore, Gravel) that name the cover plants and the
- * Woodland that grows the large ones. Re-running it gives the same bytes.
+ * dressings (Meadow, Shore, Gravel) that name the cover plants, the
+ * Woodland that grows the large ones, and the fluids' effects (splash, wake,
+ * mist: project-model `FLUID_EFFECTS`, which the engine plays by id).
+ * Re-running it gives the same bytes.
  *
  * Run (from the repository root):
  *   npx esbuild packs/basic-kit/tools/build-basic-kit.mts --bundle --platform=node \
@@ -33,7 +35,7 @@ import { join, resolve } from 'node:path';
 import { inflateSync } from 'node:zlib';
 
 import * as ktx2 from 'ktx2-encoder';
-import { FOLIAGE_NEAR_METRES, type DressingDef, type MaterialDef } from '@thirdlight/project-model';
+import { FLUID_EFFECTS, FOLIAGE_NEAR_METRES, type DressingDef, type MaterialDef } from '@thirdlight/project-model';
 import { decodePngRgba } from '@thirdlight/project-model/png';
 import { trimRowOf, trimRowV, trimSheetFromLayout, type TrimSheet } from '@thirdlight/project-model/trim-sheet';
 
@@ -548,7 +550,7 @@ async function main(): Promise<void> {
     format: 1,
     packId: IDS.kit,
     name: 'Basic Kit',
-    description: 'The engine’s neutral starter content: a placeholder door, starter ground cover for voxel worlds (a grass clump, flowers, reeds and pebbles, with the dressings Meadow, Shore and Gravel that grow them), and starter large plants (a tree, a bush and a rock, with the dressing Woodland that grows them). Change the copies freely.',
+    description: 'The engine’s neutral starter content: a placeholder door, starter ground cover for voxel worlds (a grass clump, flowers, reeds and pebbles, with the dressings Meadow, Shore and Gravel that grow them), starter large plants (a tree, a bush and a rock, with the dressing Woodland that grows them), and the effects the engine plays on fluids (a splash, a wake and a fall\'s mist). Change the copies freely.',
     source: SOURCE,
     folder: 'assets/basic-kit',
     assets: [
@@ -564,6 +566,8 @@ async function main(): Promise<void> {
       ...coverDressings().map((dressing) => ({ op: 'setDressing', args: { dressing } })),
       ...largeMaterials().map((m) => ({ op: 'setMaterial', args: { material: m } })),
       ...largeDressings().map((dressing) => ({ op: 'setDressing', args: { dressing } })),
+      // The fluids' splash, wake and fall mist: the engine plays them by these ids (project-model fluid-effects.ts).
+      ...FLUID_EFFECTS.map((effect) => ({ op: 'setEffect', args: { effect } })),
     ],
   };
   writeFileSync(join(ROOT, 'pack.json'), JSON.stringify(pack, null, 2) + '\n');

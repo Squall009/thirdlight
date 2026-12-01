@@ -101,7 +101,7 @@ export interface GraphCompileEnv {
   readonly fluid?: GraphFluid;
 }
 
-/** The `fluid` node's outputs (but the ripples') as one stage reads them. */
+/** The `fluid` node's outputs as one stage reads them. */
 export interface GraphFluidValues {
   /** World x, z (unit; 0 where still) and metres a second. */
   readonly flowDirection: N;
@@ -111,6 +111,9 @@ export interface GraphFluidValues {
   /** Metres to the shore. */
   readonly shoreDistance: N;
   readonly foam: N;
+  /** The ripple field's height (metres over the still surface, by the fluid's interaction strength) and its unit normal (world). */
+  readonly rippleHeight: N;
+  readonly rippleNormal: N;
   /** Metres over the still surface, and the waves' unit normal (world). */
   readonly waveHeight: N;
   readonly waveNormal: N;

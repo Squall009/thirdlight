@@ -14,6 +14,7 @@ import { MeshStandardNodeMaterial } from 'three/webgpu';
 
 import type { N } from './effects-tsl';
 import { applyFluidShader, FLUID_TERMS_BY_TIER, FluidUniforms, type FluidEnv, type FluidSurface, type FluidTerms } from './fluid-shader';
+import type { RippleField } from './fluid-ripples';
 import { recordGlow } from './material-glow';
 import type { GraphFluid } from './material-graph-types';
 
@@ -67,7 +68,7 @@ export class LibraryFluids {
   private water: { readonly material: MeshStandardNodeMaterial; readonly release: () => void } | null = null;
 
   constructor(
-    readonly env: FluidEnv,
+    readonly env: FluidEnv & { readonly ripples: RippleField },
     private readonly loadTexture: (assetId: string, holder: string) => Promise<THREE.Texture | null>,
     private readonly releaseTextures: (holder: string) => void,
     private readonly changed: () => void,
@@ -76,6 +77,22 @@ export class LibraryFluids {
   /** Some fluid draw holds the clock running. */
   get holding(): boolean {
     return this.holds > 0;
+  }
+
+  /** Some fluid is drawn: a voxel world's liquid or mesh water holds the clock, or a mesh of the `water` kind is made. */
+  get drawing(): boolean {
+    return this.holds > 0 || this.refresh.size > 0;
+  }
+
+  /** The ripple field the fluids read. */
+  get ripples(): RippleField {
+    return this.env.ripples;
+  }
+
+  /** The ripple field's step while a fluid is drawn (none drawn: nothing reads it, splashes on no water are let go). */
+  rippleFrame(renderer: Parameters<RippleField['update']>[0], eye: readonly [number, number, number], now: number): void {
+    if (!this.drawing) this.env.ripples.idle();
+    else if (this.env.ripples.update(renderer, eye, now)) this.changed();
   }
 
   /** Whether a fluid draw holds compiled graph `digest`. */
@@ -186,6 +203,7 @@ export class LibraryFluids {
   }
 
   dispose(): void {
+    this.env.ripples.dispose();
     this.water?.release();
     this.water = null;
     this.refresh.clear();

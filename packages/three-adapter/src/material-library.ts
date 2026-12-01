@@ -84,6 +84,7 @@ import { KEEP_MATERIAL_KEY, MATERIAL_NO_SHADOW_KEY } from './material-keys';
 import { declareVertexReach } from './vertex-reach';
 import { WindField, type WindFieldWind, type WindSample, type WindZoneLike } from './wind-field';
 import { InteractionField } from './interaction-field';
+import { RippleField } from './fluid-ripples';
 import { SubjectBend } from './subject-bend';
 import { installFoliage } from './foliage-nodes';
 import { fluidOrder } from './fluid-shader';
@@ -199,6 +200,10 @@ export interface MaterialLibrary {
   readonly interaction: InteractionField;
   /** What the fluid shader draws with: its clock and wind, the tier's terms, the clock's holds, textures, and graphs in place of its look. */
   readonly fluid: FluidLibrary;
+  /** The ripples on the fluids round the camera (the interaction field's movers and the splashes); its pass runs from {@link MaterialLibrary.rippleFrame}. */
+  readonly ripples: RippleField;
+  /** The ripple field's step, after the interaction field's pass, while a fluid is drawn (`now` seconds, the interaction field's clock). */
+  rippleFrame(renderer: Parameters<RippleField['update']>[0], eye: readonly [number, number, number], now: number): void;
   /**
    * The wind at a world ground point, as a node any shader or compute pass may read: `windSample(vec2(x, z))` is
    * vec4(direction x, direction z, strength with gusts, turbulence) — the global wind, the zones' map round the
@@ -487,11 +492,9 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
   let disposed = false;
   /** Node materials whose nodes depend on textures that arrive later (rebuilt on arrival). */
   const nodeRefresh = new WeakMap<THREE.Material, () => void>();
-  const refreshNodes = (m: THREE.Material): void => {
-    nodeRefresh.get(m)?.();
-  };
+  const refreshNodes = (m: THREE.Material): void => void nodeRefresh.get(m)?.();
   /** The fluid shader's side: its clock and the waves' wind, the tier, the clock's holds, the graphs fluid draws hold. */
-  const fluids = new LibraryFluids({ time: nodeGlobals.time, wind: windField.waveSample }, (id, holder) => texture(id, holder), (holder) => holds.releaseHolder(holder), () => options.onChange?.());
+  const fluids = new LibraryFluids({ time: nodeGlobals.time, wind: windField.waveSample, ripples: new RippleField(interaction) }, (id, holder) => texture(id, holder), (holder) => holds.releaseHolder(holder), () => options.onChange?.());
 
   /** What a built material depends on: its definition, and a decal's trim sheet (its cell and textures are read from there). */
   const defKeyOf = (d: MaterialDefLike): string => {
@@ -1295,6 +1298,8 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
       return () => void reassigned.delete(listener);
     },
     interaction,
+    ripples: fluids.ripples,
+    rippleFrame: (renderer, eye, now) => fluids.rippleFrame(renderer, eye, now),
     fluid: fluids.library((materialId, inputs, vertexOffset) => {
       const def = defs.get(materialId);
       return disposed || def?.graph === undefined ? null : graphMaterial(def, undefined, { inputs, vertexOffset });
