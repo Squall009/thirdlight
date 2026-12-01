@@ -9,6 +9,7 @@ import type { RuntimeCharacters } from './runtime-characters';
 import type { RuntimeViews } from './views';
 import type { EntityAccess } from './entity-access';
 import type { PlayerControllers } from './player-controllers';
+import type { EnvironmentDirector } from './environment-director';
 
 /** What the voxel worlds read of the runtime they run in. */
 export interface RuntimeVoxelsOwner {
@@ -18,6 +19,8 @@ export interface RuntimeVoxelsOwner {
   readonly chars: RuntimeCharacters;
   readonly entityAccess: EntityAccess;
   readonly faults: RuntimeFaults;
+  /** The environment's blend (the winds scripts set). */
+  readonly environment: EnvironmentDirector;
 }
 
 /** The runtime's voxel worlds, reading the camera, the bodies, the props and the portals of the runtime that owns them. */
@@ -42,6 +45,7 @@ export function runtimeVoxels(args: RuntimeArgs, rt: RuntimeVoxelsOwner): Runtim
     worldTransform: (id) => worldTransformOf(id, rt.sim.curr, (x) => rt.sim.parentOf(x)),
     propShape: (id, components, world) => propLightShape(id, components, world, rt.chars.colliders.ctx, args.modelBounds)?.shape ?? null,
     portalOpen: (id) => rt.entityAccess.portalOpen(id),
+    windBlend: () => rt.environment.windView(),
     warn: (message) => rt.faults.log('thirdlight.runtime:voxels', 'warn', message),
   });
 }

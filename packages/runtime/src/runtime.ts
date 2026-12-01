@@ -329,6 +329,7 @@ export class RuntimeInstance implements Runtime {
       get chars() { return rt.chars; },
       get entityAccess() { return rt.entityAccess; },
       get faults() { return rt.faults; },
+      get environment() { return rt.environment; },
     }));
     // The start scenes' splines; what they make collides.
     this.splines = new RuntimeSplines(args.physics3d !== undefined, args.modelColliders);

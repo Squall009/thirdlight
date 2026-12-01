@@ -23,7 +23,7 @@ import { validateEnvironmentPatch, type EnvironmentLookParts, type ModelErrorV2 
 
 import { ENVIRONMENT_EASINGS, easeEnvironment, type EnvironmentBlendView, type EnvironmentEasing, type EnvironmentOverride } from './environment-blend';
 import type { BehaviorEnvironment, EnvironmentChangeOptions } from './types';
-import { WindBlend, type WindSaveState } from './wind-blend';
+import { WindBlend, type WindBlendView, type WindSaveState } from './wind-blend';
 
 /** The longest blend in seconds (an engine limit: ten minutes covers a slow day cycle's segment). */
 export const MAX_ENVIRONMENT_BLEND_SECONDS = 600;
@@ -100,6 +100,11 @@ export class EnvironmentDirector {
   /** A script changed the environment this run (until then nothing is reported). */
   get active(): boolean {
     return this.used || this.wind.active;
+  }
+
+  /** The winds scripts set, their shares at the step committed (null: none set): what the simulation's wind reads. */
+  windView(): WindBlendView | null {
+    return this.wind.view(1);
   }
 
   /** The active scene (null: no scene catalog, or none loaded yet). */

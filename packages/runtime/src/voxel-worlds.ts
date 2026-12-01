@@ -34,7 +34,7 @@
  * twice.
  */
 import { deepFreeze, threadProfiler } from '@thirdlight/shared';
-import { flowFieldOf, fluidSettleRates, riverCourse, sourceWaterBodies, canonicalSpline, frameBudgetMs, isStampedObject, levelFrameBudget, qualityLevelsOf, resolveVoxelWorld, voxelMaterialInfos, voxelPortalOf, type VoxelPortalComponent, type EntityV3, type QualityLevelConfig, type VoxelMaterialInfo, type VoxelWorldComponent } from '@thirdlight/project-model';
+import { type FluidWaves, type WaveAnswer, flowFieldOf, fluidSettleRates, riverCourse, sourceWaterBodies, canonicalSpline, frameBudgetMs, isStampedObject, levelFrameBudget, qualityLevelsOf, resolveVoxelWorld, voxelMaterialInfos, voxelPortalOf, type VoxelPortalComponent, type EntityV3, type QualityLevelConfig, type VoxelMaterialInfo, type VoxelWorldComponent } from '@thirdlight/project-model';
 import { courseIndex, PROP_SAMPLES_PER_AXIS, propClearances, VOXEL_SIZE_M, type FlowField, type PropShape, type SettleRiver } from '@thirdlight/voxel';
 import type { PhysicsPort3D } from './ports';
 import type { BehaviorVoxels, BehaviorVoxelWorld, VoxelChange, VoxelMismatch, VoxelPathAnswer, VoxelRayOptions, VoxelReachAnswer, VoxelRefused, VoxelRestoreResult, VoxelRings, VoxelSaveAnswer, VoxelSurfaceOptions, VoxelWaitAnswer, VoxelWalkOptions } from './voxel-api';
@@ -42,6 +42,8 @@ import { noPathAnswer, noReachAnswer } from './voxel-paths';
 import { VoxelWorldHost, type VoxelWorldPorts } from './voxel-world-host';
 import type { PortalProp } from './voxel-portals';
 import type { WorldTransform } from './world-transform';
+import { WaveWind } from './wave-wind';
+import type { WindBlendView } from './wind-blend';
 
 /** What the worlds read of the running game each step (world metres). */
 export interface VoxelWorldsView {
@@ -59,6 +61,8 @@ export interface VoxelWorldsView {
   propShape(entityId: string, components: Readonly<Record<string, unknown>>, world: WorldTransform): PropShape | null;
   /** A portal's `open` as a script last wrote it (undefined: as authored). */
   portalOpen?(entityId: string): boolean | undefined;
+  /** The winds scripts set, their shares this step (absent or null: none). */
+  windBlend?(): WindBlendView | null;
   warn(message: string): void;
 }
 
@@ -166,6 +170,10 @@ export class RuntimeVoxels {
   /** The build's voxel materials by id (frozen: scripts read them, never change them). */
   private readonly materials: ReadonlyMap<number, VoxelMaterialInfo>;
   readonly api: BehaviorVoxels;
+  /** The wind the fluids' waves see (the loaded zones, the scene's and scripts' wind) and the simulation's clock. */
+  readonly waves: WaveWind;
+  /** The simulation's clock at the step begun (seconds). */
+  private seconds = 0;
 
   constructor(
     private readonly ports: VoxelWorldPorts | null,
@@ -177,6 +185,7 @@ export class RuntimeVoxels {
     this.growsCover = (ports?.cover?.dressings.length ?? 0) > 0;
     this.stampedModels = new Set(ports?.stampedModels ?? []);
     this.settleRates = fluidSettleRates((ports?.materials ?? []) as Parameters<typeof fluidSettleRates>[0]);
+    this.waves = new WaveWind({ windBlend: () => view.windBlend?.() ?? null, worldTransform: (id) => view.worldTransform(id) });
     const voxels = this;
     this.api = Object.freeze({
       worlds: () => Object.freeze([...this.worlds.keys()]),
@@ -249,6 +258,7 @@ export class RuntimeVoxels {
 
   /** Objects arrived (a scene loaded): those with a `voxelWorld` bring their world, or join it. */
   add(entities: readonly EntityV3[]): void {
+    this.waves.add(entities);
     for (const e of entities) {
       const model = (e.components as { model?: { affectsLighting?: boolean; asset?: { assetId?: string } } }).model;
       const portal = voxelPortalOf(e.components as unknown as Readonly<Record<string, unknown>>);
@@ -311,6 +321,7 @@ export class RuntimeVoxels {
 
   /** Objects left (a scene unloaded): a world no object names any more is disposed. */
   remove(ids: ReadonlySet<string>): void {
+    this.waves.remove(ids);
     const gone: (readonly [string, null])[] = [];
     for (const id of ids) if (this.props.delete(id)) gone.push([id, null]);
     for (const id of ids) if (this.clears.delete(id)) this.clearsDirty = true;
@@ -340,6 +351,7 @@ export class RuntimeVoxels {
    * answered since the last step become `changes` and `waits`.
    */
   beginStep(step?: number, hz?: number): void {
+    if (step !== undefined && hz !== undefined) this.seconds = step / hz;
     this.streamAll();
     // The settle after streaming (the chunks that arrived wake what was parked on them), before the step's scripts.
     if (step !== undefined && hz !== undefined) for (const held of this.worlds.values()) held.host.settleStep(step, hz);
@@ -567,6 +579,8 @@ export class RuntimeVoxels {
   /** A new run: every world's changes are dropped. */
   reset(): void {
     for (const held of this.worlds.values()) held.host.reset();
+    this.waves.reset();
+    this.seconds = 0;
     this.pending = [];
     this.stepChanges = Object.freeze([]);
     this.saved = [];
@@ -577,6 +591,11 @@ export class RuntimeVoxels {
     this.stepPaths = Object.freeze([]);
     this.reachAnswers = [];
     this.stepReaches = Object.freeze([]);
+  }
+
+  /** A fluid's waves over world point (x, z) at the step's clock, in the wind there (what `ctx.water` and buoyancy read). */
+  wavesAt(waves: FluidWaves, x: number, z: number, out?: WaveAnswer): WaveAnswer {
+    return this.waves.at(waves, x, z, this.seconds, out);
   }
 
   /** What the loaded worlds hold (diagnostics). */
