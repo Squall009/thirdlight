@@ -288,6 +288,11 @@ on WebGPU at every tier; the tier's `voxelLightVolume` settings say how
 64 m on high, one cell past it; high lists 24 lamps a brick and refines
 twice as long).
 
+Fluids take the tier's `fluid` row: low draws no refraction and no light
+shafts under water, a 16 m ripple field and four waves a surface; medium
+and high refract, draw shafts, a 32 m and a 64 m ripple field and up to
+eight waves ([Quality tiers](voxel/fluids.md#quality-tiers)).
+
 The device picks the starting level when neither the player, the game
 (game control, `environment.quality`) nor the page names one: once its
 renderer is up it takes the device's tier and starts at the highest level

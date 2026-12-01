@@ -90,6 +90,15 @@ order, what an item is worth - is this project's code.
   script reads the world and commits **intents** (`ctx.emit`); most
   requests take effect at the next step. Read
   `concepts/scripts-and-the-step-model` and `guides/scripts`.
+- Water, lava and other fluids are liquid voxel materials: make one from a
+  preset (`op.setMaterial` with `voxel {use: "liquid", fluid}`; every field
+  and the presets: `features/voxel/fluids`), then place it with a water
+  body, a river spline, a world's sea or water table, and steer it with
+  flow guides. While the game runs the engine settles it, swims a
+  controller in it and answers `ctx.water` (`at`, `raycast`, `events`);
+  what a fluid *does* (lava burns, acid hurts, a boat floats) is this
+  project's script on those answers (`features/voxel/fluids-in-games`).
+  Bodies do not float yet.
 - Shared rules go in a script library (`@lib/<id>`), tables of numbers in
   the library's JSON files, so a balance change is one edit.
 - Small event wiring may be a visual script (`guides/visual-scripts`); it

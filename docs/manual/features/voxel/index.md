@@ -25,20 +25,26 @@ terrain and generated architecture: [the migration note](../migration.md#retired
    their own grid of a world.
 8. [Water bodies](water.md): lakes and ponds whose shore follows the
    ground.
-9. [Fog](fog.md): gas voxels, filled, painted and laid as fog bodies.
-10. [Splines](splines.md): roads, paths and rivers written into the world.
-11. [Props and plants](props-and-plants.md): stamped props, props that block
+9. [Fluids](fluids.md): making a fluid (presets, the Fluid card), flow and
+   flow guides, the sea and the water table, fluids moving while a game
+   runs, far water and the quality tiers.
+10. [Fluids in a game](fluids-in-games.md): swimming, buoyancy (not built),
+    `ctx.water`, under the surface, water sound, splash, wake and mist, and
+    a fluid drawn by your own graph (a lava example).
+11. [Fog](fog.md): gas voxels, filled, painted and laid as fog bodies.
+12. [Splines](splines.md): roads, paths and rivers written into the world.
+13. [Props and plants](props-and-plants.md): stamped props, props that block
     light, and the large plants a dressing places.
-12. [Dressing](dressing.md): what grows on a voxel material.
-13. [The world map, cut-aways and views](map-and-views.md): the Scene view
+14. [Dressing](dressing.md): what grows on a voxel material.
+15. [The world map, cut-aways and views](map-and-views.md): the Scene view
     over a whole world, rooms cut away as Play cuts them, debug views.
-14. [Streaming, levels and the far field](streaming.md): what loads, how it
+16. [Streaming, levels and the far field](streaming.md): what loads, how it
     is drawn at a distance, and its memory.
-15. [Edits, undo, copy and paste](edits.md): `editVoxels`, its kinds and
+17. [Edits, undo, copy and paste](edits.md): `editVoxels`, its kinds and
     refusals, and the project's one undo.
-16. [Exports and saves](exports.md): what a build ships and what a game
+18. [Exports and saves](exports.md): what a build ships and what a game
     keeps.
-17. [Script a voxel world](scripting.md): `ctx.voxels`.
-18. [Build a voxel world through MCP](agents.md): an agent's guide, run as
+19. [Script a voxel world](scripting.md): `ctx.voxels`.
+20. [Build a voxel world through MCP](agents.md): an agent's guide, run as
     written by the engine's tests.
-19. [Limits and what is not built](limits.md).
+21. [Limits and what is not built](limits.md).

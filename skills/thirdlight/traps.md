@@ -21,6 +21,12 @@ the exact fields and ops are in `tl_docs`.
 - **Voxel worlds are edited by stroke commands, not by files**: the world's
   region files are the backend's; set and dig through the commands (or
   `ctx.voxels` in a running game) (`features/voxel/index`, `features/voxel/edits`, `features/voxel/scripting`).
+- **A fluid's look is its material's**: a water body, river, sea or
+  table only names a liquid material; change the look, waves and sounds on
+  that material's `voxel.fluid` (one record serves every body using it).
+  A body is finite unless `source`; the settle runs only in Play and
+  exports (the editor writes bodies exactly), so dig in Play to see water
+  run (`features/voxel/fluids`).
 - **Block layers, heightfield terrain and generated architecture are
   retired**: a project holding them opens, Problems lists them
   (`retired-systems`), edits of them are refused `retired_format` and

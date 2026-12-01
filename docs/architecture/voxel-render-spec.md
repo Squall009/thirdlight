@@ -203,11 +203,12 @@ defaults; uniforms, so a record's change makes no program), the record's glow (`
 `look.glow`), the surface's per-vertex data (voxel: depth to the bed and shore distance in metres, facing up, moved
 by the waves, flow in m/s, from the liquid part; mesh: none, its UVs for the detail), the material library's clock
 and the waves' wind (`WindField.waveSample`: the global wind, the zones' 4 m map round the view, the engine's gust
-pattern with the page's scroll), the tier's terms (`FLUID_TERMS_BY_TIER`: refraction at medium and high, none at
-low; the lighting tier table takes them with 49b.5). Terms:
+pattern with the page's scroll), the tier's terms (the lighting tier table's `fluid` row, `LIGHTING_TIER_SETTINGS[tier]
+.fluid`: refraction at medium and high, none at low; the wave rows summed, 4 at low and 8 at medium and high). Terms:
 - **Order**: transparent, depth tested and written, both faces; a voxel liquid sorts before the other blended draws
   (render order −1), which are then tested against its surface.
-- **Waves**: the sum above, in TSL, every row with those past `count` multiplied by 0; each wave's period fraction fᵢ
+- **Waves**: the sum above, in TSL, over the tier's `waveRows` rows of the set with those past `count` multiplied by
+  0 (a fluid counting more than its tier draws its first rows; the simulation and the waterline sum them all); each wave's period fraction fᵢ
   worked out on the page in double precision before each render (`waveFractions`) and handed in as uniforms; a
   vertex moves by (dx, height, dz) × its shore fade, smoothstep(0, 1 m, shore) on tops and on the sides' edges that
   meet a surface (0 on bottoms and on a fall's foot over open space); its normal is the sum's, mixed by the fade. Tops
@@ -217,7 +218,7 @@ low; the lighting tier table takes them with 49b.5). Terms:
 - **Colour**: deep share D = clamp(max(1 − T, haze) + (1 − |n·v|)^fresnel · T); the lit albedo is deep × D (foam
   over it); what is seen through, (1 − D)(1 − foam), is the scene behind tinted by mix(1, shallow, 1 − T), added
   unlit. Refraction (where the tier has it): the scene colour copy (three's viewport texture, one copy a render at
-  the render's size, `FLUID_REFRACTION_SCALE` 1) read at the screen point + n.xz · refraction · 0.04 · min(L, 1 m),
+  the frame's size, so at the level's render scale) read at the screen point + n.xz · refraction · 0.04 · min(L, 1 m),
   straight behind where that read's depth lies in front of the surface; opaque. Without it: alpha 1 − (1 − D)(1 −
   foam) over what is drawn behind, untinted.
 - **Reflections**: the material's own (roughness `look.roughness`, metalness 0): the sky, the environment and the
@@ -225,17 +226,18 @@ low; the lighting tier table takes them with 49b.5). Terms:
 - **Normals**: the waves' normal plus a detail pattern (the fluid's normal map, else MaterialX noise) read at the
   surface point × `normalTiling` twice, half of `FLUID_FLOW_PERIOD_S` (2 s) apart, each dragged by (flow.xz ·
   stretch + drift) over its period and restarting at weight 0; its xy × `normalScale` bends tops only.
-- **Ripples (49b.1)**: the ripple field round the camera (three-adapter `fluid-ripples.ts`; never stored) read at the
+- **Ripples**: the ripple field round the camera (three-adapter `fluid-ripples.ts`; never stored) read at the
   pixel's ground point: its normal n_r gives the slope s = (n_r.x, n_r.z) / n_r.y × `foam.interaction` on tops, added
   to the normal; its height × `foam.interaction` is the graph's ripple height. Pixels only (the vertices lie 0.5 m
-  apart). The field: 256² texels of 0.125 m on a `CameraWindow` (32 m round the camera), RGBA half floats (x: h now, y:
+  apart). The field: the tier's `rippleTexels`² texels of 0.125 m on a `CameraWindow` (low 128²: 16 m round the camera;
+  medium 256²: 32 m; high 512²: 64 m; made again, its ripples dropped, when the tier changes), RGBA half floats (x: h now, y:
   h a step ago), one compute step a frame of the frame's dt (at most 1/30 s): h' = ((2h − h₋ + C·∇²h)·keep − push) ·
   clamp(edge / 8 texels, 0, 1), C = (1.5 m/s · dt / 0.125 m)², keep = e^(−1.5 · dt), ∇² the four neighbours' sum less 4h
   (0 outside the window), the state moved with the window by whole texels first; push = the interaction field's
   pressed amount p under the texel's centre × min(|v| / 1.5 m/s, 1) × 0.15 m/s × dt (none where p < 10⁻³) plus, once
   for each splash, 0.1 m × strength × (1 − q²)², q = min(|d − 0.5 m| / 0.3 m, 1) (a ring); it runs while the
-  interaction field changes or for 5 s after a splash or the last press, and only while a fluid is drawn. Each
-  constant one value until the lighting tier table holds the ripple field's size (49b.5).
+  interaction field changes or for 5 s after a splash or the last press, and only while a fluid is drawn. The texel's
+  size and the wave's numbers are the same at every tier.
 - **Foam**: max(shore band, fast flow, ripples) × the pattern's breakup on tops: the band 1 − smoothstep(0, shoreWidth ·
   (0.65 + 0.35 sin(1.3 t − 2.5 shore)), shore) (the lapping; a mesh's shore is its vertical depth), the flow
   smoothstep(threshold, 2 · threshold + 0.1, |flow|), the ripples smoothstep(0.2, 0.6, |s|) (where things move); foam covers 90 % in white 0.85.
@@ -243,10 +245,10 @@ low; the lighting tier table takes them with 49b.5). Terms:
   the voxel surfaces' emissive rule (open cells beside it glow, its faces are emitters) covers it.
 - **A graph in place of the built-in look**: the material's graph compiled with the shader's terms as its `fluid`
   node (flow direction and speed, depth: the larger of the vertex's and the scene's vertical depth, shore, foam,
-  ripple height and normal (49b.1, above), wave height and normal, below), drawn in the same order with the
+  ripple height and normal (above), wave height and normal, below), drawn in the same order with the
   waves moving its vertices.
 
-**Under a fluid (49b.2; never stored; default chosen, owner to confirm)** (three-adapter `fluid-underwater.ts`, voxel
+**Under a fluid (never stored; default chosen, owner to confirm)** (three-adapter `fluid-underwater.ts`, voxel
 `liquid-eye.ts`, game-host `audio-buses.ts`, runtime `fluid-ambience.ts`, voxel `water/ambient.ts`):
 - **The eye**: each voxel view that draws liquid answers where the camera stands in it from its drawn chunks' liquid
   runs (the chunk draw keeps them, faces or not): `liquidEyeIn` finds the run of the eye's cell and joins the runs over
@@ -266,8 +268,8 @@ low; the lighting tier table takes them with 49b.5). Terms:
   patterns' edges (F2 − F1 < 0.22) at the surface point along the sun's slant, cells `caustics.scale` across; shafts
   add tint × strength 0.6 × (12 depth reads toward the sun's screen point over 0.6 of the way, counting the surface or
   sky seen, weighted 1 − t) × radial streaks (48 round the sun) × how far the sun lies ahead. Daylight: 0.08 + 0.92 ·
-  smoothstep(−0.05, 0.3, sun height) (1 with no key light). `UNDERWATER_TERMS_BY_TIER`: shafts at medium and high,
-  caustics at every tier (the lighting tier table takes them with 49b.5).
+  smoothstep(−0.05, 0.3, sun height) (1 with no key light). The tier's `fluid` row: shafts at medium and high,
+  caustics at every tier.
 - **From below** (the fluid shader): facing f = |n·v|; outside Snell's window (f under cos(asin(1/1.33)) ≈ 0.66, ±0.04)
   the surface mirrors the water under it, drawn as the fog colour unlit and opaque (total internal reflection);
   inside it the world above shows through, bent by the normal as from above (at least a metre's bend).
