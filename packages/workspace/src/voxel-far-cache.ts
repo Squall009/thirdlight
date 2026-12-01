@@ -69,6 +69,7 @@ import {
   mipNodeKey,
   packRegionChunk,
   parseRegionFileName,
+  regionFilesColumns,
   regionFileName,
   RegionIndex,
   REGION_ENTRY_BYTES,
@@ -415,6 +416,7 @@ export class FarWorldSource implements FarSource {
   ) {
     this.manifest = readVoxelWorldManifest(worldDir);
     this.grid = chunkGrid(this.manifest.edge);
+    this.seaFloor = regionFilesColumns(this.grid, this.manifest.layout, this.manifest.footprint, this.manifest.regions)?.minY ?? null;
     const id = hexToBytes(this.manifest.worldId);
     this.folder = new RegionFolder(join(worldDir, gridFolder(WORLD_GRID_ID)), this.grid, id, this.manifest.footprint, this.manifest.layout, new Set(this.manifest.regions));
     this.props = withProps ? propsFolderOf(worldDir, this.manifest, WORLD_GRID_ID, this.grid, id) : null;
@@ -479,11 +481,14 @@ export class FarWorldSource implements FarSource {
     return [...out.values()];
   }
 
+  /** The world's floor (a stacked world's lowest stack's first cell row; null: columns): no sea is composed under it. */
+  private readonly seaFloor: number | null;
+
   /** A level-0 chunk's region read as stored (a content key reads its bytes). Throws on a damaged file. */
   read(cx: number, cy: number, cz: number): RegionChunkRead {
     const r = readComposed(this.grid, this.folder, this.props, cx, cy, cz);
     const sea = this.sea;
-    if (sea === null || r.kind === 'damaged' || !seaReaches(this.grid, cx, cy, cz, sea.spec, sea.mask)) return r;
+    if (sea === null || r.kind === 'damaged' || (this.seaFloor !== null && cy * this.grid.edge < this.seaFloor) || !seaReaches(this.grid, cx, cy, cz, sea.spec, sea.mask)) return r;
     const over = cy === seaTopChunk(this.grid, sea.spec.level) ? seaOpenStart(this.grid) : this.seaOpenBelow(cx, cy + 1, cz);
     if (over === null) return r;
     const bytes = seaComposedCodec(this.grid, r, sea.spec, sea.mask, over.slice(), zstdDecompress);
@@ -494,7 +499,7 @@ export class FarWorldSource implements FarSource {
   seaChunkRows(cx: number, cz: number): number[] {
     if (this.sea === null) return [];
     const rows: number[] = [];
-    const bottom = Math.floor(WORLD_CELL_MIN_Y / this.grid.edge);
+    const bottom = Math.floor(Math.max(WORLD_CELL_MIN_Y, this.seaFloor ?? WORLD_CELL_MIN_Y) / this.grid.edge);
     for (let cy = seaTopChunk(this.grid, this.sea.spec.level); cy >= bottom && this.seaOpenBelow(cx, cy + 1, cz) !== null; cy--) rows.push(cy);
     return rows;
   }

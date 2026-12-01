@@ -2133,7 +2133,8 @@ work as described with a separate water level for when dug into the ground beyon
   open from it up to the level (a cave sealed
   under the sea bed stays dry until a dig opens it) and, where the column holds ground in the surface row, its surface
   cell is joined to the sea inside its chunk column (flooded from the chunk's sea columns open throughout; a mixed
-  column it does not reach there keeps all its open cells), the surface cell filled to the level (`@thirdlight/voxel`
+  column it does not reach there keeps all its open cells), and not under the world's floor (a stacked world's lowest
+  listed stack; a column world has none), the surface cell filled to the level (`@thirdlight/voxel`
   `sea.ts`; the box is the world grid's region files' x and z).
   `@thirdlight/voxel` `far-liquid.ts` (`encodeSeaMask`, `decodeSeaMask`, `seaMaskAt`); workspace `writeSeaMask`,
   `readSeaMask`.

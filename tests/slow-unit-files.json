@@ -4,6 +4,7 @@
     {"path": "tools/voxel-bench/far-world.test.ts", "s": 211},
     {"path": "tools/voxel-bench/stream-levels.test.ts", "s": 182},
     {"path": "tools/voxel-bench/derived.test.ts", "s": 180},
+    {"path": "tests/integration/voxel-world/voxel-fluid-formats.test.ts", "s": 178},
     {"path": "tools/voxel-bench/stream-speed.test.ts", "s": 124},
     {"path": "tools/voxel-bench/collision.test.ts", "s": 84},
     {"path": "tools/voxel-bench/stream.test.ts", "s": 65},

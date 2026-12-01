@@ -465,8 +465,9 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
     proven over HTTP and in workers, never played.
 - **2026-12-01 — 49a.7 close fixes, defaults chosen, owner to confirm** (the close-fix agent):
   1. **The world's edge is the box its listed region files cover** (x and z, the sea mask's box; `regionFilesColumns`),
-     handed to the settle by the ports as the connection's `columns`: liquid stops there as at a wall (D901). No
-     bottom is set (a column region is full height; liquid parks on chunks not resident below the ring).
+     handed to the settle by the ports as the connection's `columns`: liquid stops there as at a wall (D901). Its
+     floor is a stacked world's lowest listed stack (none in a column world, whose regions are full height): liquid
+     rests on it, and the sea is composed down to it and no further (D906 in part, at the check's red below).
   2. **The sea's flood is exact at 0.5 m; the composition reads a mixed column's cells inside its chunk column**
      (D902): the stored mask is unchanged (a 2 m column sea where any of its surface cells is); a sea column with
      ground in the surface row keeps the cells joined, inside its chunk's surface row, to the chunk's sea columns open
@@ -891,8 +892,11 @@ The review's should-fix rows, fixed in its order (each test run broken once; def
   step off level, 65,641 read at most a tick, asleep after 96 ticks; broken: 4,198,716 in one tick).
 - **D909** (2498259a): a river refills only the world its scene names (`voxel-worlds.test.ts`, the hosts' own
   `setWater` heard: a 1, b 2; broken: a 3, b 3).
-- **Left open**: D906 (bounding a void column needs the world's lowest stored chunk row on every reader; not small),
-  D905, D908, D910, D911 (owner questions or 49b's).
+- **D906 in part** (at the check's red, below): a stacked world's floor (its lowest listed stack, `WorldColumns.minY`)
+  bounds the sea's composition on every reader (`SeaChunkSource.floor`: the page, exports; the far build's
+  `FarWorldSource`) and the settle (a wall under it). `sea.test.ts`: a void column is sea down to the floor, not past
+  it (broken: sea in the chunk under the floor). A column world still composes to the bottom: the row stays open.
+- **Left open**: D906 for column worlds, D905, D908, D910, D911 (owner questions or 49b's).
 - **Pictures** (`~/.cache/thirdlight-phase49/work/49a.7/fix-pictures/`, L35, L36, E16, L29, 4 of 4 settled in 135 s;
   staging's far cache brought current first, 778 → 780, about 24 min). Opened beside 49a.4's (L35, L29), 49a.6's
   (E16) and 49a.2's (L36). Sees / Wrong / Sure:

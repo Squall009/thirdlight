@@ -42,7 +42,7 @@ export class WorldSettle {
         value: (x, y, z) => (resident(x, y, z) ? valueOf(s.voxelAt(x, y, z, SCRATCH)) : FILL_OUTSIDE),
         base: (x, y, z) => (resident(x, y, z) ? valueOf(s.store.voxelAt(x, y, z, SCRATCH)) : FILL_OUTSIDE),
         ...(stops !== null ? { stops } : {}),
-        ...(columns !== null ? { outside: (x: number, _y: number, z: number) => x < columns.minX || x > columns.maxX || z < columns.minZ || z > columns.maxZ } : {}),
+        ...(columns !== null ? { outside: (x: number, y: number, z: number) => x < columns.minX || x > columns.maxX || z < columns.minZ || z > columns.maxZ || (columns.minY !== null && y < columns.minY) } : {}),
       },
       sh,
       rateOf,

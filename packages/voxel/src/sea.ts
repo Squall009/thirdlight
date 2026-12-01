@@ -392,6 +392,8 @@ export function seaComposeJob(decompress: (b: Uint8Array) => Uint8Array, raw: un
  * from the chunks over it up to the sea's top chunk (read from the inner
  * source with the batch, those not asked for as well). `sea()` is read at
  * each read (null: no sea, or no mask yet), so a rebuilt mask is seen at once.
+ * Nothing is composed under the world's floor (a stacked world's lowest
+ * stack), so a column with no ground under it ends there.
  * A thread that decodes frames composes in place (`decompress`); one that
  * cannot (an exported game's simulation thread) hands each column to a
  * voxel worker (`compose`, the {@link SEA_COMPOSE_JOB}).
@@ -401,7 +403,7 @@ export class SeaChunkSource implements ChunkSource {
   /** Chunks the sea was composed into. */
   composed = 0;
 
-  constructor(private readonly o: { readonly grid: ChunkGrid; readonly inner: ChunkSource; sea(): { readonly spec: SeaSpec; readonly mask: SeaMask } | null } & ({ decompress(bytes: Uint8Array): Uint8Array } | { compose(input: SeaColumnInput): Promise<RegionChunkRead[]> })) {
+  constructor(private readonly o: { readonly grid: ChunkGrid; readonly inner: ChunkSource; sea(): { readonly spec: SeaSpec; readonly mask: SeaMask } | null; /** The world's floor (its lowest cell row, `WorldColumns.minY`): no sea under it (absent or null: none). */ readonly floor?: number | null } & ({ decompress(bytes: Uint8Array): Uint8Array } | { compose(input: SeaColumnInput): Promise<RegionChunkRead[]> })) {
     this.rowAxis = o.inner.rowAxis;
   }
 
@@ -409,7 +411,7 @@ export class SeaChunkSource implements ChunkSource {
     const reads = await this.o.inner.read(chunks);
     const sea = this.o.sea();
     if (sea === null) return reads;
-    const { grid } = this.o;
+    const { grid, floor } = this.o;
     const top = seaTopChunk(grid, sea.spec.level);
     const key = (cx: number, cy: number, cz: number): string => `${cx},${cy},${cz}`;
     const byKey = new Map<string, RegionChunkRead>();
@@ -419,7 +421,7 @@ export class SeaChunkSource implements ChunkSource {
     const extra: ChunkCoord[] = [];
     const asked = new Set<string>();
     reads.forEach((r, i) => {
-      if (r.kind === 'damaged' || !seaReaches(grid, r.cx, r.cy, r.cz, sea.spec, sea.mask)) return;
+      if (r.kind === 'damaged' || (floor != null && r.cy * grid.edge < floor) || !seaReaches(grid, r.cx, r.cy, r.cz, sea.spec, sea.mask)) return;
       const ck = `${r.cx},${r.cz}`;
       let list = columns.get(ck);
       if (list === undefined) columns.set(ck, (list = []));

@@ -82,10 +82,12 @@ async function seaComposed(w: ShippedVoxelWorld, regions: ChunkSource, pool: Wor
   const file = shippedSeaMask(w);
   if (spec === undefined || file === null) return regions;
   const sea = { spec, mask: decodeSeaMask(new Uint8Array(await read(file.digest))) };
+  const grid = chunkGrid(w.edge);
   return new SeaChunkSource({
-    grid: chunkGrid(w.edge),
+    grid,
     inner: regions,
     sea: () => sea,
+    floor: regionFilesColumns(grid, w.layout, w.footprint, w.files.map((f) => f.name))?.minY ?? null,
     compose: async (input: SeaColumnInput): Promise<RegionChunkRead[]> => {
       let o = await pool.submit<{ reads: RegionChunkRead[] }>({ id: --seaJobId, kind: SEA_COMPOSE_JOB, lane: 'near', distance: 0, input, transfer: [] });
       // A full queue is the streamer's own back-pressure: the column waits its turn rather than reading damaged.

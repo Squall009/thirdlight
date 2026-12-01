@@ -273,7 +273,7 @@ export class RangeWorld {
     this.worldId = hexToBytes(manifest.worldId);
     const headers = o.headers ?? {};
     const lattice = latticeChunkSource({ base: o.url, worldId: this.worldId, gridId: WORLD_GRID_ID, grid: this.grid, manifest, listed: this.files, props: this.propFiles.get(WORLD_GRID_ID)!, headers, ...(o.stats !== undefined ? { stats: o.stats } : {}) }).source;
-    this.source = new SeaChunkSource({ grid: this.grid, inner: lattice, sea: () => this.sea.state, decompress });
+    this.source = new SeaChunkSource({ grid: this.grid, inner: lattice, sea: () => this.sea.state, floor: this.columns?.minY ?? null, decompress });
     this.far = rangeFarSource(o.url, this.grid, this.worldId, manifest.footprint, headers, this.sea, o.stats);
     const options: WorkerOptions = { type: 'module', ...(o.workerName !== undefined ? { name: o.workerName } : {}) };
     this.pool = new WorkerPool({ size: o.workers ?? defaultVoxelWorkers(), create: () => eventTargetWorker(new Worker(o.workerUrl, options)), ...STREAM_POOL_SETTINGS });

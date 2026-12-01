@@ -105,4 +105,16 @@ describe('the sea\'s column rule: a cell is sea only where its cell column is op
       expect(roleAt(got, 21, -11, 21)).toBe(opened ? VOXEL_ROLE.liquid : VOXEL_ROLE.air);
     }
   });
+
+  it('stops at the world\'s floor: a column with no ground under it is sea down to the floor, not to the world\'s bottom', async () => {
+    // No ground at all (a void inside the mask's box): the sea's top chunk (row 0) and the one under it (row -1) are
+    // sea; with the floor at row -32 (a stacked world's lowest stack starting at chunk row -1), row -2 is left as read.
+    const s = createWorldStore(grid);
+    const inner = sourceOf(s);
+    const floored = new SeaChunkSource({ grid, inner, sea: () => ({ spec: SEA, mask }), floor: -32, decompress: (b) => b });
+    const reads = await floored.read([{ cx: 0, cy: 0, cz: 0 }, { cx: 0, cy: -1, cz: 0 }, { cx: 0, cy: -2, cz: 0 }]);
+    expect(reads.map((r) => r.kind)).toEqual(['stored', 'stored', 'air']);
+    const open = new SeaChunkSource({ grid, inner, sea: () => ({ spec: SEA, mask }), decompress: (b) => b });
+    expect((await open.read([{ cx: 0, cy: -2, cz: 0 }]))[0]!.kind, 'without a floor: sea to the bottom').toBe('stored');
+  });
 });
