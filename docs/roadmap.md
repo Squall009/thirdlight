@@ -258,6 +258,8 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   cells, or a slow liquid's rate phase, can settle a step apart from an unbroken run; the settle's wet banks never
   dry (a drained lake's bank stays wet) and are not saved unless a game saves wetness; a tick's derive requests make
   it pass its 2 ms slice on this host (`overSlice`); a structure grid's liquid does not settle (world grid only).
+- From 49a.5: the waves read the engine's gust noise; a scene's own `wind.noise` texture would need its pixels on the
+  simulation thread (today it bends foliage only).
 - From 48.6: the editor's instance brush onto a voxel world's ground (it lands only on objects with a collider);
   the decal-clip mesh encode and decode in project-model, used only by their test (or used again if a decal store
   comes back);
