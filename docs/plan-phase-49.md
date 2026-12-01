@@ -1333,6 +1333,9 @@ Causes and fixes (phase-fix agent):
 - **Stored beyond W1–W7 and W3b**: none (the sound set is W1's; ambient loops and the muffle are runtime messages).
   No D-row opened or closed.
 - **Not built**: caustics on the ground under shallow water seen from above (cut, §8 49b.2 #7); the eye in mesh water.
+- **Check**: generators (the reference regenerated), build, lint, docs check by hand; `tools/gate.sh check` at c8024f9b
+  GREEN, 376 s (`gate-check-20261201-190002`: 972 unit files, 4 skipped, boot 5 of 5; load mean 20.5 on the shared
+  host). Test time about 6 min of check, 5 min of pictures, the touched files run by hand while building.
 
 ## 10. Questions (at most five; each default stands if not answered)
 
