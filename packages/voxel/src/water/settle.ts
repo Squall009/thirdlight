@@ -62,7 +62,13 @@ import { bankWetness, wetsAsBank, withWetness } from './bank';
 import type { CellWrites } from './body';
 import { fillShapeAt, FILL_OUTSIDE, liquidValue, withinReach } from './level-fill';
 
-/** Cells that may move in one tick: the settle's work bound (a count, the same on every machine and tier). */
+/**
+ * Cells that may move in one tick (a count, the same on every machine and tier). With {@link SETTLE_LOOKS_PER_TICK}
+ * and {@link SETTLE_SEARCH_CELLS_PER_TICK} it bounds a tick's work: at most that many looks, the looks' level searches
+ * reading at most {@link SETTLE_SEARCH_CELLS_PER_TICK} cells and the two searches of the look that crosses it (a
+ * search reads {@link SETTLE_LEVEL_SEARCH_CELLS} and its last cell's neighbours at most), and each moving cell's step
+ * at most its two searches again.
+ */
 export const SETTLE_CELLS_PER_TICK = 2048;
 
 /** Active cells one tick may look at (moving or not): those it does not reach wait, in order, for the next tick. */
@@ -73,6 +79,13 @@ export const SETTLE_LOOKS_PER_TICK = 4 * SETTLE_CELLS_PER_TICK;
  * one step higher than its neighbours drains toward, so a surface comes level, not to a slope of a step a cell.
  */
 export const SETTLE_LEVEL_SEARCH_CELLS = 1024;
+
+/**
+ * Cells the looks' level searches of one tick read at most: once a tick's searches have read this many, it looks at
+ * no more cells (the rest wait, in order, for the next tick), so a wide surface a step off level costs a bounded
+ * read a tick and comes level over more ticks.
+ */
+export const SETTLE_SEARCH_CELLS_PER_TICK = 64 * SETTLE_LEVEL_SEARCH_CELLS;
 
 /** Ticks a second of game time: the settle steps on the fixed simulation step at this rate. */
 export const SETTLE_TICK_HZ = 20;
@@ -143,6 +156,9 @@ export interface SettleStats {
   banks: number;
   /** Ticks that left active cells for the next (the bound held them). */
   carried: number;
+  /** Cells the level searches read, all ticks (looks and steps), and the most the looks' searches read in one tick. */
+  searched: number;
+  searchedMax: number;
 }
 
 const OFF = 32768;
@@ -193,7 +209,9 @@ export class FluidSettle {
   private readonly due = new Set<number>();
   private parkAt = '';
   private readonly near: CourseNear = { d: 0, y: 0, half: 0, tx: 0, tz: 0 };
-  readonly stats: SettleStats = { ticks: 0, moved: 0, movedMax: 0, steps: 0, added: 0, banks: 0, carried: 0 };
+  readonly stats: SettleStats = { ticks: 0, moved: 0, movedMax: 0, steps: 0, added: 0, banks: 0, carried: 0, searched: 0, searchedMax: 0 };
+  /** Cells this tick's searches have read so far. */
+  private searchedNow = 0;
 
   constructor(
     private readonly world: SettleWorld,
@@ -275,6 +293,7 @@ export class FluidSettle {
   tick(): CellWrites {
     this.stats.ticks++;
     this.due.clear();
+    this.searchedNow = 0;
     const keys = Float64Array.from(this.active).sort();
     const n = keys.length;
     let start = 0;
@@ -291,7 +310,7 @@ export class FluidSettle {
     }
     const take: number[] = [];
     let looked = 0;
-    for (; looked < n && looked < SETTLE_LOOKS_PER_TICK && take.length < SETTLE_CELLS_PER_TICK; looked++) {
+    for (; looked < n && looked < SETTLE_LOOKS_PER_TICK && take.length < SETTLE_CELLS_PER_TICK && this.searchedNow < SETTLE_SEARCH_CELLS_PER_TICK; looked++) {
       const k = keys[(start + looked) % n]!;
       const [x, y, z] = unkey(k);
       const l = this.look(x, y, z, k);
@@ -305,6 +324,7 @@ export class FluidSettle {
         set.add(k);
       }
     }
+    this.stats.searchedMax = Math.max(this.stats.searchedMax, this.searchedNow);
     if (looked < n) {
       this.cursor = keys[(start + looked - 1) % n]!;
       this.stats.carried++;
@@ -539,11 +559,18 @@ export class FluidSettle {
         const nf = fillOf(nv);
         const under = this.get(nx, y - 1, nz);
         const falls = this.accepts(under, m, nx, y - 1, nz) && fillOf(under) < SHAPE_FULL;
-        if (nf <= f - 2 || (falls && nf <= f - 1)) return [nx, y, nz];
+        if (nf <= f - 2 || (falls && nf <= f - 1)) return this.searched(seen.size, [nx, y, nz]);
         if (nf >= f - 1) queue.push(nx, nz);
       }
     }
-    return null;
+    return this.searched(seen.size, null);
+  }
+
+  /** A search's cells counted (this tick's and all ticks'); its answer passed on. */
+  private searched<T>(cells: number, answer: T): T {
+    this.searchedNow += cells;
+    this.stats.searched += cells;
+    return answer;
   }
 
   /**
@@ -567,11 +594,11 @@ export class FluidSettle {
         const nv = this.get(nx, y, nz);
         if (!isLiquid(nv) || (nv & MATERIAL_ID_MAX) !== m || this.world.stops?.(nx, y, nz) === true || this.world.outside?.(nx, y, nz) === true) continue;
         const nf = valueShape(nv);
-        if (nf >= f + 2) return [nx, y, nz];
+        if (nf >= f + 2) return this.searched(seen.size, [nx, y, nz]);
         if (nf >= f) queue.push(nx, nz);
       }
     }
-    return null;
+    return this.searched(seen.size, null);
   }
 
   /** The ground beside each surface this tick wrote, wetted by the bank's rule (never drier than it was). */

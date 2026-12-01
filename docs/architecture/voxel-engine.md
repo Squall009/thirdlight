@@ -357,7 +357,8 @@ page in the same commit.
   fixed step (`SETTLE_TICK_HZ`). Only an active set moves (the liquid in and beside a `ctx.voxels` edit's boxes, the
   cells beside every cell it changed, a restored save's cells, cells parked on a chunk that was not resident until it
   arrives); a world at rest never moves on its own. A tick takes the active cells in key order (from where the last
-  stopped), at most `SETTLE_CELLS_PER_TICK` moving: a source fills first (the sea's, a `source` body's and a river's
+  stopped), at most `SETTLE_CELLS_PER_TICK` moving and its looks' level searches reading at most
+  `SETTLE_SEARCH_CELLS_PER_TICK` cells (and the look's that crosses it; the rest wait in order): a source fills first (the sea's, a `source` body's and a river's
   cells as shipped refill; ground the world ships that a dig opened under the water table seeps full), then down,
   then sideways toward neighbours two steps lower, a liquid's flow rate (W1 `flow.flowRate`, else its profile's:
   water 1, lava 0.05) setting how often: each look adds it to the waiting cell's own share, kept while the bound
