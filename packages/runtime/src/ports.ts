@@ -155,6 +155,8 @@ export interface CharacterState3D {
   readonly enabled: boolean;
   /** Climbing onto a ledge (input is ignored until it is up). */
   readonly climbing: boolean;
+  /** It swims (in a fluid deep enough: its controller's swim depth). */
+  readonly swimming: boolean;
   /** The way it faces, in degrees about the up axis (0: +Z). */
   readonly facing: number;
 }

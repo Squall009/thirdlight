@@ -46,6 +46,7 @@ export function runtimeVoxels(args: RuntimeArgs, rt: RuntimeVoxelsOwner): Runtim
     propShape: (id, components, world) => propLightShape(id, components, world, rt.chars.colliders.ctx, args.modelBounds)?.shape ?? null,
     portalOpen: (id) => rt.entityAccess.portalOpen(id),
     windBlend: () => rt.environment.windView(),
+    activeScene: () => rt.environment.activeScene(),
     warn: (message) => rt.faults.log('thirdlight.runtime:voxels', 'warn', message),
   });
 }

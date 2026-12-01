@@ -544,8 +544,55 @@ export function controllerMovementOf(controller: unknown): ControllerMovementSet
   };
 }
 
+/**
+ * Swimming (both dimensions). Needs no switch: a character swims only where a
+ * fluid over its feet is deep enough, so a scene without one plays as before.
+ * Genre-neutral reasons: it swims where the fluid stands at 0.6 of its height
+ * over its feet (a walker wades to the chest, and past it the ground no longer
+ * carries it); it floats with 0.75 of its height under the surface (head and
+ * shoulders out); it swims at 2 m/s, the default climb speed (slower than the
+ * default run, as moving through water is); and it pulls itself out onto a
+ * bank whose top is up to 1 m over the surface (about an arm's reach from a
+ * floating height), over its ledge climb time.
+ */
+export const DEFAULT_CONTROLLER_SWIM: Readonly<{ swimDepth: number; swimFloat: number; swimSpeed: number; swimClimbOut: number }> = Object.freeze({
+  swimDepth: 0.6,
+  swimFloat: 0.75,
+  swimSpeed: 2,
+  swimClimbOut: 1,
+});
+/** The swim fields' ranges (shares of the capsule's height; m/s; m). */
+export const CONTROLLER_SWIM_LIMITS: Readonly<Record<'swimDepth' | 'swimFloat' | 'swimSpeed' | 'swimClimbOut', { readonly min: number; readonly max: number }>> = Object.freeze({
+  swimDepth: { min: 0.2, max: 1 },
+  swimFloat: { min: 0.2, max: 1 },
+  swimSpeed: { min: 0.1, max: 50 },
+  swimClimbOut: { min: 0, max: 5 },
+});
+/** The swim fields, in canonical order (after the climb and wall fields). */
+export const CONTROLLER_SWIM_FIELDS = ['swimDepth', 'swimFloat', 'swimSpeed', 'swimClimbOut'] as const;
+
+/** The resolved swim settings. */
+export interface ControllerSwimSettings {
+  /** Share of its height the fluid stands over its feet where it starts swimming. */
+  swimDepth: number;
+  /** Share of its height under the surface while it floats. */
+  swimFloat: number;
+  /** m/s. */
+  swimSpeed: number;
+  /** m: the highest bank over the surface it climbs out onto. */
+  swimClimbOut: number;
+}
+
+/** The swim settings a controller describes (each absent field at its default). */
+export function controllerSwimOf(controller: unknown): ControllerSwimSettings {
+  const c = isPlainObject(controller) ? controller : {};
+  const d = DEFAULT_CONTROLLER_SWIM;
+  const num = (k: keyof ControllerSwimSettings): number => (typeof c[k] === 'number' && Number.isFinite(c[k]) ? (c[k] as number) : d[k]);
+  return { swimDepth: num('swimDepth'), swimFloat: num('swimFloat'), swimSpeed: num('swimSpeed'), swimClimbOut: num('swimClimbOut') };
+}
+
 /** Every v4 controller field, in canonical order. */
-export const CONTROLLER_FIELDS: readonly string[] = ['capsule', ...CONTROLLER_TUNING_FIELDS, ...CONTROLLER_3D_FIELDS, ...CONTROLLER_ACTION_FIELDS, ...CONTROLLER_MOVEMENT_FIELDS, 'plane'];
+export const CONTROLLER_FIELDS: readonly string[] = ['capsule', ...CONTROLLER_TUNING_FIELDS, ...CONTROLLER_3D_FIELDS, ...CONTROLLER_ACTION_FIELDS, ...CONTROLLER_MOVEMENT_FIELDS, ...CONTROLLER_SWIM_FIELDS, 'plane'];
 
 /** The resolved 3D character settings (the controller's data, else the defaults and the project settings). */
 export interface Character3DSettings {
@@ -672,6 +719,8 @@ export function canonicalController(controller: unknown): ControllerComponent {
   for (const k of CONTROLLER_ACTION_FIELDS) if (src[k] !== undefined) out[k] = src[k];
   // Climbing and walls (absent keeps the old canonical bytes).
   for (const k of CONTROLLER_MOVEMENT_FIELDS) if (src[k] !== undefined) out[k] = src[k];
+  // Swimming (absent keeps the old canonical bytes).
+  for (const k of CONTROLLER_SWIM_FIELDS) if (src[k] !== undefined) out[k] = src[k];
   // The plane lock (absent: the scene's default, and the old canonical bytes; null: free).
   const plane = canonicalPlaneField(src);
   if (plane.plane !== undefined) out['plane'] = plane.plane;
@@ -717,6 +766,14 @@ export function validateControllerComponent(c: unknown, path: string, errors: Mo
     }
   }
   for (const key of CONTROLLER_MOVEMENT_BOOLEANS) if (c[key] !== undefined && typeof c[key] !== 'boolean') errors.push(fieldType(`${path}/${key}`, c[key], 'boolean'));
+  // Swimming.
+  for (const [key, lim] of Object.entries(CONTROLLER_SWIM_LIMITS)) {
+    const v = c[key];
+    if (v === undefined) continue;
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < lim.min || v > lim.max) {
+      errors.push(fieldValue(`${path}/${key}`, v, `a number ${lim.min}-${lim.max}`, `controller ${key} must be ${lim.min}-${lim.max}`));
+    }
+  }
   validatePlaneLock(c['plane'], `${path}/plane`, errors);
   if (c['climbAction'] !== undefined && (typeof c['climbAction'] !== 'string' || !CONTROLLER_ACTION_RE.test(c['climbAction']))) errors.push(fieldValue(`${path}/climbAction`, c['climbAction'], 'an input action name (a letter or _, then up to 31 letters, digits or _)', 'controller climbAction names an input action'));
   // The input actions it reads.

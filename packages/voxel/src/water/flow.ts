@@ -402,3 +402,46 @@ export function flowGuideBox(g: FlowGuide): [number, number, number, number] | n
   }
   return b;
 }
+
+/** Cells a point over a liquid is looked down from for its surface ({@link liquidColumnAt}: 4 m). */
+export const LIQUID_PROBE_CELLS = 8;
+
+/** The liquid of a column at a point ({@link liquidColumnAt}). */
+export interface LiquidColumnAnswer extends LiquidFlowAnswer {
+  /** The point lies in the liquid's cells (else over its surface, within {@link LIQUID_PROBE_CELLS}). */
+  readonly inside: boolean;
+  /** The bottom of the liquid under the surface (metres): the floor of its lowest cell over ground or a closed cell. */
+  readonly bed: number;
+}
+
+/**
+ * The liquid at point (x, y, z) (metres): in it ({@link liquidFlowAt}: its surface and flow), else the first liquid
+ * under the point within {@link LIQUID_PROBE_CELLS} rows through open cells (a point over a lake reads the lake, a
+ * point over ground or under a roof reads nothing); with the bed under that surface. Null where neither.
+ */
+export function liquidColumnAt(c: FlowCells, f: FlowField | null, x: number, y: number, z: number): LiquidColumnAnswer | null {
+  const m = VOXEL_SIZE_M;
+  const ix = Math.floor(x / m);
+  const iz = Math.floor(z / m);
+  const r0 = Math.floor(y / m);
+  let inside = c.kind(ix, r0, iz) > 0;
+  let at = y;
+  if (!inside) {
+    let r = r0 - 1;
+    for (; r >= r0 - LIQUID_PROBE_CELLS; r--) {
+      const k = c.kind(ix, r, iz);
+      if (k > 0) break;
+      if (k !== LIQUID_OPEN) return null;
+    }
+    if (r < r0 - LIQUID_PROBE_CELLS) return null;
+    // Read the surface from inside the liquid cell found.
+    at = (r + 0.5) * m;
+  }
+  const w = liquidFlowAt(c, f, x, at, z);
+  if (w === null) return null;
+  // A point in a partly filled cell over the liquid's top is over it, not in it.
+  if (inside && y >= w.surface) inside = false;
+  let b = Math.floor((w.surface - 1e-9) / m);
+  for (let i = 0; i < FLOW_SURFACE_SEARCH_CELLS && c.kind(ix, b - 1, iz) > 0; i++) b--;
+  return { ...w, inside, bed: b * m };
+}

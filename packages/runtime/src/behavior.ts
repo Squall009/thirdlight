@@ -30,6 +30,7 @@
 import { ID_RE } from '@thirdlight/project-model';
 import type { BehaviorSplines } from './splines';
 import type { BehaviorVoxels } from './voxel-api';
+import type { BehaviorWater } from './water-api';
 import type { BehaviorEntityHandle } from './entity-access';
 import type { BehaviorMaterials } from './material-params';
 import type { BehaviorSaves } from './project-saves';
@@ -239,6 +240,11 @@ export interface BehaviorContext {
    * refused); optional, like `grid` and `surface`, because contexts made outside the runtime (tools, tests) may leave it out.
    */
   readonly voxels?: BehaviorVoxels;
+  /**
+   * The fluids of the loaded voxel worlds — the fluid at a point (depth, surface height with its waves, flow), the first
+   * surface a ray crosses, and the objects that went in or came out. Optional like `voxels`.
+   */
+  readonly water?: BehaviorWater;
   /**
    * Copy a project prefab into the running game; returns the new root id (or null at an engine limit).
    * @graphNode Spawn prefab
@@ -1032,7 +1038,7 @@ export function createBehaviorModuleSpec(input: BehaviorHostInput): SimulationMo
         // Debug commands (the handler, when given, runs once per call of this step).
         if (src.debug !== undefined) fields['debug'] = { value: debugOf(src.debug), enumerable: true };
         // The splines and the voxel worlds.
-        for (const k of ['splines', 'voxels'] as const) if (src[k] !== undefined) fields[k] = { value: src[k], enumerable: true };
+        for (const k of ['splines', 'voxels', 'water'] as const) if (src[k] !== undefined) fields[k] = { value: src[k], enumerable: true };
         // Graph-material parameters per object.
         if (src.materials !== undefined) fields['materials'] = { value: src.materials, enumerable: true };
         // Project saves.

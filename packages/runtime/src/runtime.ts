@@ -1235,6 +1235,8 @@ export class RuntimeInstance implements Runtime {
         this.controllers.runPhysics3D(this.sim.physics3d);
         P.end(S.physics);
         this.blocks?.afterPhysics(neutralFrame(stepOrdinal - 1));
+        // What went into or came out of a fluid this step (scripts see it next step).
+        this.entities.voxels.water.step(stepOrdinal);
       } catch (e) {
         this.sim.curr = cloneCurr(backup);
         this.faults.failStopFromError(e, stepOrdinal);
@@ -1370,6 +1372,7 @@ export class RuntimeInstance implements Runtime {
       // switches, the primitives; not while a game mode holds physics).
       P.begin(S.blocks);
       if (!held) this.blocks?.afterPhysics(action);
+      if (!held) this.entities.voxels.water.step(ordinal);
       P.end(S.blocks);
     } catch (e) {
       this.faults.failStopFromError(e, stepIndex);

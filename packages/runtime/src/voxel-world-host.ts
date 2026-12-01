@@ -49,7 +49,7 @@
  * stamp read again, its links and body following its swap), and saves
  * holding every grid's changes, restored into each grid by its id.
  */
-import { canonicalVoxelWorldRings, COLLIDER_3D_LIMITS, decodeBase64, encodeBase64, resolveVoxelWorld, validateVoxelWorldRings, type ModelErrorV2, type QualityLevelConfig, type ResolvedVoxelWorld, type VoxelWorldComponent, type VoxelWorldRings, type VoxelMaterialInfo, voxelMaterialInfos, type VoxelCoverTable } from '@thirdlight/project-model';
+import { canonicalVoxelWorldRings, COLLIDER_3D_LIMITS, decodeBase64, encodeBase64, resolveVoxelWorld, validateVoxelWorldRings, type ModelErrorV2, type QualityLevelConfig, type ResolvedVoxelWorld, type VoxelWorldComponent, type VoxelWorldRings, type VoxelMaterialInfo, voxelMaterialInfos, type VoxelCoverTable, type WindConfig } from '@thirdlight/project-model';
 import {
   heldWetness,
   applyWorldRings,
@@ -109,10 +109,12 @@ import {
   type ChunkBox,
   type CoverClearBoxes,
   fallPointsIn,
+  liquidColumnAt,
   liquidFlowAt,
   residentFlowCells,
   type FallPoint,
   type FlowField,
+  type LiquidColumnAnswer,
   type LiquidFlowAnswer,
   type SettleSources,
   type SettleStats,
@@ -277,6 +279,11 @@ export interface VoxelWorldPorts {
    * keep-clear boxes (project-model `isStampedObject`).
    */
   readonly stampedModels?: readonly string[];
+  /**
+   * A scene's own wind as the page draws it (its look's, else the project's; null or undefined: the engine's default
+   * breeze): what the fluids' waves read while it is the active scene. The host fills it as it reads the scenes.
+   */
+  sceneWind?(sceneId: string): WindConfig | null | undefined;
 }
 
 /** Materials as the build ships them, the voxel ones read by voxel id. */
@@ -864,6 +871,12 @@ export class VoxelWorldHost {
   flowAt(x: number, y: number, z: number): LiquidFlowAnswer | null {
     const s = this.streamer;
     return s === null || ![x, y, z].every(Number.isFinite) ? null : liquidFlowAt(residentFlowCells(s), s.flow.field, x, y, z);
+  }
+
+  /** The liquid of the world grid's column at a point (metres): in it, or under the point within a few metres (`liquidColumnAt`; null: none, or not resident). */
+  liquidAt(x: number, y: number, z: number): LiquidColumnAnswer | null {
+    const s = this.streamer;
+    return s === null || ![x, y, z].every(Number.isFinite) ? null : liquidColumnAt(residentFlowCells(s), s.flow.field, x, y, z);
   }
 
   /** The fall points of the world grid's liquid in a box of cells (its resident cells; what mist and sound place from). */

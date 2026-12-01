@@ -274,6 +274,14 @@ export interface ControllerComponent {
   wallJumpUp?: number;
   /** Seconds a wall jump keeps the input from steering (absent: until the top of the jump; a landing ends it). */
   wallJumpLock?: number;
+  /** Share of its height a fluid stands over its feet where it swims (absent: 0.6). */
+  swimDepth?: number;
+  /** Share of its height under the surface while it floats (absent: 0.75). */
+  swimFloat?: number;
+  /** m/s it swims (absent: 2). */
+  swimSpeed?: number;
+  /** m: the highest bank over the surface it climbs out onto (absent: 1). */
+  swimClimbOut?: number;
   /** The plane the character is locked to (absent: its scene's default plane, else free; null: free). */
   plane?: PlaneLock | null;
 }

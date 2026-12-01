@@ -22,6 +22,7 @@ import { SPLINE_FALLOFF_DEFAULT, SPLINE_WATER_FLOW_DEFAULT, canonicalSpline, typ
 import { SplineCurve } from './spline-curve';
 import { SPLINE_VOXEL_STEP } from './spline-voxels';
 import { FLUID_DEFAULTS, resolveVoxelFluid, type VoxelFluid } from './voxel-fluid';
+import type { FluidWaves } from './fluid-waves';
 
 /** A spline's flow guide where it stands (null: it is none: no `flow` section and no river). */
 export function splineFlowGuide(c: SplineComponent, position: readonly number[]): FlowGuide | null {
@@ -125,6 +126,17 @@ export function sourceWaterBodies(entities: readonly unknown[]): SourceBodyMetre
     const p = (comps?.['transform'] as { position?: unknown } | undefined)?.position;
     if (!Array.isArray(p) || p.length < 3 || !p.slice(0, 3).every((v) => typeof v === 'number')) continue;
     out.push({ world: b.world, seed: [p[0] as number, p[1] as number, p[2] as number], level: b.level, material: b.material, reach: b.reach });
+  }
+  return out;
+}
+
+/** Each liquid's waves by voxel id (its fluid block's `waves`, defaults filled): what `ctx.water` lays on the cells' level. */
+export function fluidWavesById(materials: readonly FlowMaterial[]): Map<number, FluidWaves> {
+  const out = new Map<number, FluidWaves>();
+  for (const m of materials) {
+    const v = m.voxel;
+    if (v?.use !== 'liquid' || typeof v.id !== 'number' || out.has(v.id)) continue;
+    out.set(v.id, resolveVoxelFluid(v.fluid).waves as FluidWaves);
   }
   return out;
 }

@@ -34,7 +34,7 @@
  * twice.
  */
 import { deepFreeze, threadProfiler } from '@thirdlight/shared';
-import { type FluidWaves, type WaveAnswer, flowFieldOf, fluidSettleRates, riverCourse, sourceWaterBodies, canonicalSpline, frameBudgetMs, isStampedObject, levelFrameBudget, qualityLevelsOf, resolveVoxelWorld, voxelMaterialInfos, voxelPortalOf, type VoxelPortalComponent, type EntityV3, type QualityLevelConfig, type VoxelMaterialInfo, type VoxelWorldComponent } from '@thirdlight/project-model';
+import { type FluidWaves, type WaveAnswer, controllerCapsuleOf, fluidWavesById, PHYSICAL_DEFAULTS, PRIMITIVE_DEFAULTS, flowFieldOf, fluidSettleRates, riverCourse, sourceWaterBodies, canonicalSpline, frameBudgetMs, isStampedObject, levelFrameBudget, qualityLevelsOf, resolveVoxelWorld, voxelMaterialInfos, voxelPortalOf, type VoxelPortalComponent, type EntityV3, type QualityLevelConfig, type VoxelMaterialInfo, type VoxelWorldComponent } from '@thirdlight/project-model';
 import { courseIndex, PROP_SAMPLES_PER_AXIS, propClearances, VOXEL_SIZE_M, type FlowField, type PropShape, type SettleRiver } from '@thirdlight/voxel';
 import type { PhysicsPort3D } from './ports';
 import type { BehaviorVoxels, BehaviorVoxelWorld, VoxelChange, VoxelMismatch, VoxelPathAnswer, VoxelRayOptions, VoxelReachAnswer, VoxelRefused, VoxelRestoreResult, VoxelRings, VoxelSaveAnswer, VoxelSurfaceOptions, VoxelWaitAnswer, VoxelWalkOptions } from './voxel-api';
@@ -43,6 +43,7 @@ import { VoxelWorldHost, type VoxelWorldPorts } from './voxel-world-host';
 import type { PortalProp } from './voxel-portals';
 import type { WorldTransform } from './world-transform';
 import { WaveWind } from './wave-wind';
+import { RuntimeWater } from './runtime-water';
 import type { WindBlendView } from './wind-blend';
 
 /** What the worlds read of the running game each step (world metres). */
@@ -57,6 +58,8 @@ export interface VoxelWorldsView {
   velocityOf?(entityId: string): readonly number[] | undefined;
   /** An object's world transform this step (undefined: not loaded). */
   worldTransform(entityId: string): WorldTransform | undefined;
+  /** The active scene (its look's wind is what the waves read; absent or null: none known). */
+  activeScene?(): string | null;
   /** An object's lighting shape where it is (null: it has neither a collider nor recorded model bounds). */
   propShape(entityId: string, components: Readonly<Record<string, unknown>>, world: WorldTransform): PropShape | null;
   /** A portal's `open` as a script last wrote it (undefined: as authored). */
@@ -174,6 +177,12 @@ export class RuntimeVoxels {
   readonly waves: WaveWind;
   /** The simulation's clock at the step begun (seconds). */
   private seconds = 0;
+  /** The fluids (`ctx.water`), read through the worlds' liquid and the waves. */
+  readonly water: RuntimeWater;
+  /** Each liquid's waves by voxel id (the build's materials). */
+  private readonly fluidWaves: ReadonlyMap<number, FluidWaves>;
+  /** The scene whose wind the waves read (undefined: not looked at yet). */
+  private windScene: string | null | undefined = undefined;
 
   constructor(
     private readonly ports: VoxelWorldPorts | null,
@@ -186,6 +195,21 @@ export class RuntimeVoxels {
     this.stampedModels = new Set(ports?.stampedModels ?? []);
     this.settleRates = fluidSettleRates((ports?.materials ?? []) as Parameters<typeof fluidSettleRates>[0]);
     this.waves = new WaveWind({ windBlend: () => view.windBlend?.() ?? null, worldTransform: (id) => view.worldTransform(id) });
+    this.fluidWaves = fluidWavesById((ports?.materials ?? []) as Parameters<typeof fluidWavesById>[0]);
+    this.water = new RuntimeWater({
+      liquidAt: (x, y, z) => {
+        for (const held of this.worlds.values()) {
+          const a = held.host.liquidAt(x, y, z);
+          if (a !== null) return a;
+        }
+        return null;
+      },
+      wavesOf: (id) => this.fluidWaves.get(id),
+      densityOf: (id) => this.materials.get(id)?.physical.density ?? PHYSICAL_DEFAULTS.density,
+      wavesAt: (w, x, z, out) => this.wavesAt(w, x, z, out),
+      positionOf: (id) => view.positionOf(id),
+      velocityOf: (id) => view.velocityOf?.(id),
+    });
     const voxels = this;
     this.api = Object.freeze({
       worlds: () => Object.freeze([...this.worlds.keys()]),
@@ -259,6 +283,7 @@ export class RuntimeVoxels {
   /** Objects arrived (a scene loaded): those with a `voxelWorld` bring their world, or join it. */
   add(entities: readonly EntityV3[]): void {
     this.waves.add(entities);
+    this.trackFluids(entities);
     for (const e of entities) {
       const model = (e.components as { model?: { affectsLighting?: boolean; asset?: { assetId?: string } } }).model;
       const portal = voxelPortalOf(e.components as unknown as Readonly<Record<string, unknown>>);
@@ -312,6 +337,20 @@ export class RuntimeVoxels {
     }
   }
 
+  /** The objects whose going into and out of a fluid is an event: player characters by their capsule's feet, gravity bodies by their underside. */
+  private trackFluids(entities: readonly EntityV3[]): void {
+    for (const e of entities) {
+      const c = e.components as { controller?: unknown; gravity?: { size?: readonly number[] } };
+      if (c.controller !== undefined) {
+        const cap = controllerCapsuleOf(c.controller);
+        this.water.track(e.id, cap.height / 2 - cap.offset[1]);
+      } else if (c.gravity !== undefined) {
+        const s = c.gravity.size ?? PRIMITIVE_DEFAULTS.patrolSize;
+        this.water.track(e.id, (s[1] ?? s[0] ?? 1) / 2);
+      }
+    }
+  }
+
   /** Whether an object is stamped into the worlds' prop overlay: its model's row naming stamp materials. */
   private isStamped(e: EntityV3): boolean {
     if (this.stampedModels.size === 0 || !isStampedObject(e as unknown as Parameters<typeof isStampedObject>[0])) return false;
@@ -322,6 +361,7 @@ export class RuntimeVoxels {
   /** Objects left (a scene unloaded): a world no object names any more is disposed. */
   remove(ids: ReadonlySet<string>): void {
     this.waves.remove(ids);
+    this.water.untrack(ids);
     const gone: (readonly [string, null])[] = [];
     for (const id of ids) if (this.props.delete(id)) gone.push([id, null]);
     for (const id of ids) if (this.clears.delete(id)) this.clearsDirty = true;
@@ -352,6 +392,7 @@ export class RuntimeVoxels {
    */
   beginStep(step?: number, hz?: number): void {
     if (step !== undefined && hz !== undefined) this.seconds = step / hz;
+    this.followSceneWind();
     this.streamAll();
     // The settle after streaming (the chunks that arrived wake what was parked on them), before the step's scripts.
     if (step !== undefined && hz !== undefined) for (const held of this.worlds.values()) held.host.settleStep(step, hz);
@@ -368,6 +409,19 @@ export class RuntimeVoxels {
     this.pathAnswers = [];
     this.stepReaches = Object.freeze(this.reachAnswers);
     this.reachAnswers = [];
+  }
+
+  /**
+   * The waves read the active scene's own wind (its look's, else the project's, as the page draws it): handed to them
+   * when the active scene changes or the host first knows its wind.
+   */
+  private followSceneWind(): void {
+    const scene = this.view.activeScene?.() ?? null;
+    const known = scene === null ? null : (this.ports?.sceneWind?.(scene) ?? null);
+    const key = known === null ? null : `${scene}|${JSON.stringify(known)}`;
+    if (key === this.windScene) return;
+    this.windScene = key;
+    this.waves.setSceneWind(known);
   }
 
   /** A host's tick begins: its steps share one frame's path-finding budget. */
@@ -580,6 +634,7 @@ export class RuntimeVoxels {
   reset(): void {
     for (const held of this.worlds.values()) held.host.reset();
     this.waves.reset();
+    this.water.reset();
     this.seconds = 0;
     this.pending = [];
     this.stepChanges = Object.freeze([]);

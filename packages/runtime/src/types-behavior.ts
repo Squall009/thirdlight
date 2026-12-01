@@ -116,7 +116,7 @@ export interface CollectEventRecord {
   readonly stepIndex: number;
 }
 
-export type PrimitiveEventRecord = HealthEventRecord | ContactEventRecord | PatrolEventRecord | CollectEventRecord;
+export type PrimitiveEventRecord = HealthEventRecord | ContactEventRecord | PatrolEventRecord | CollectEventRecord | import('./water-api').FluidEventRecord;
 
 /**
  * `ctx.timers` — named timers of one script instance, counted in

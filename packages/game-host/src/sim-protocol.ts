@@ -95,7 +95,19 @@ export interface SimInitMessage {
    * `walkFeed`: the page's walk feed when it starts (a reader of its GPU
    * walk from the start: the light volume in the page's query).
    */
-  readonly voxels?: { readonly root: string; readonly worlds?: readonly import('@thirdlight/voxel').ShippedVoxelWorld[]; readonly kits?: readonly import('@thirdlight/voxel').PieceKitSource[]; readonly pieceSeed?: number; readonly qualityLevels?: readonly import('@thirdlight/runtime').QualityLevelConfig[]; readonly materials?: import('@thirdlight/runtime').VoxelMaterialSources; readonly cover?: import('@thirdlight/runtime').VoxelCoverTable; readonly fineBricks?: boolean; readonly walkFeed?: number; readonly grids?: readonly { readonly world: string; readonly places: readonly import('@thirdlight/voxel').GridPlacement[] }[]; readonly gridStamp?: import('@thirdlight/voxel').StructureStampRule | null; readonly stampedModels?: readonly string[] };
+  readonly voxels?: { readonly root: string; readonly worlds?: readonly import('@thirdlight/voxel').ShippedVoxelWorld[]; readonly kits?: readonly import('@thirdlight/voxel').PieceKitSource[]; readonly pieceSeed?: number; readonly qualityLevels?: readonly import('@thirdlight/runtime').QualityLevelConfig[]; readonly materials?: import('@thirdlight/runtime').VoxelMaterialSources; readonly cover?: import('@thirdlight/runtime').VoxelCoverTable; readonly fineBricks?: boolean; readonly walkFeed?: number; readonly grids?: readonly { readonly world: string; readonly places: readonly import('@thirdlight/voxel').GridPlacement[] }[]; readonly gridStamp?: import('@thirdlight/voxel').StructureStampRule | null; readonly stampedModels?: readonly string[]; readonly winds?: SceneWinds };
+}
+
+/**
+ * The scenes' own winds as the page draws them (each scene's look's, else the project's), what the fluids' waves on
+ * the simulation thread read while a scene is active: those the page has read at the start; a scene read later brings
+ * its own with its entities (`wind` on the `scene` message).
+ */
+export interface SceneWinds {
+  /** The project environment's wind (null: the engine's default breeze). */
+  readonly project: unknown;
+  /** A scene's look's wind by scene id (absent: the project's). */
+  readonly scenes: Readonly<Record<string, unknown>>;
 }
 
 /** Main → worker: one frame (the page's clock and its one input sample). */
@@ -157,7 +169,7 @@ export type MainToWorker =
   | SimInitMessage
   | SimTickMessage
   | { readonly t: 'cmd'; readonly command: SimCommand }
-  | { readonly t: 'scene'; readonly sceneId: string; readonly result: { ok: true; entities: SceneEntities } | { ok: false; message: string } }
+  | { readonly t: 'scene'; readonly sceneId: string; readonly result: { ok: true; entities: SceneEntities } | { ok: false; message: string }; readonly wind?: unknown }
   | { readonly t: 'relay'; readonly frames: readonly RelayTestFrame[]; readonly uiTargets?: readonly UiHitTarget[]; readonly restart?: boolean; readonly hold?: boolean }
   /** A page frame in which the game is paused while an exercise runs. */
   | { readonly t: 'relay.idle' }
