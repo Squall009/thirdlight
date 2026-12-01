@@ -85,6 +85,11 @@ const ISOLATED_FILES: string[] = [
   // refused); alone it passes. Not seen again in three shared runs (the files before it in one worker, those beside it
   // on six, the whole shared set); the tool error now carries the transport failure's cause code, so the next red names it.
   'tests/integration/voxel-world/voxel-guide.test.ts',
+  // The same kind as the file above: a real backend's far route polled while its far cache builds; in a shared worker
+  // (the check at 8c3c880d, after a new backend test file joined the pool) two reads ended "fetch failed" with
+  // ECONNRESET, nothing refused; alone it passes. Not traced further (the undici pool's sockets or the far worker under
+  // the shared run's memory are the suspects).
+  'tests/integration/voxel-world/voxel-sea.test.ts',
   // Compares two of its own node programs' WGSL text (a look record changed: the program stays). In a shared worker the
   // second compile declared and set `ambientOcclusion` in another place than the first: three's node state, process
   // wide, left by the files before it moves its order. The state was not traced; in a process of its own both start alike.

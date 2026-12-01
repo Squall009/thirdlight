@@ -1471,6 +1471,12 @@ Causes and fixes (phase-fix agent):
   fields past the preset (proven by the session functions over HTTP and a fake pick); the Flow drag and the preset
   were done with the browser's pointer in E17 and E18. Fluids moving in the Scene view (stills). Stored beyond W1–W7
   and W3b: none. D910 fixed (8791fe62); no D-row opened.
+- **Check**: generators (the component reference regenerated with the descriptor's handles, committed with them),
+  build, lint, docs check by hand; `tools/gate.sh check` at 8c3c880d RED, 353 s (`gate-check-20261201-220313`: 976 of
+  977 unit files, boot 5 of 5; load mean 14.1): `voxel-sea.test.ts`, two far-route reads "fetch failed" (ECONNRESET)
+  in the shared worker, untouched by this work and green alone: isolated in `vitest.config.mts` with that reason (the
+  same kind as `voxel-guide.test.ts`); `check --failed` GREEN, 58 s (`gate-check-20261201-221015`). Test time about 7
+  min of check, about 9 min of pictures (three runs), the touched files run by hand while building.
 
 ## 10. Questions (at most five; each default stands if not answered)
 
