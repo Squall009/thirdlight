@@ -269,7 +269,7 @@ A structure's surface under the point answers before the world's own
 | `slope` | degrees, 0 level to 90, from the ground in the four columns beside it; a wall standing beside it is left out |
 | `material`, `role`, `wetness` | the surface voxel's own |
 | `sky` | nothing solid over it, as far up as the world is loaded |
-| `water` | the water standing on it: `top`, `depth`, `material`; `null` with none |
+| `water` | the water standing on it: `top`, `depth`, `material`; `null` with none (the cells' level: for the surface with its waves, the flow, a ray onto water and things going in or out, see [`ctx.water`](../../reference/script-api.md#ctx-water)) |
 | `gas` | the lowest bank of fog or smoke over it: `bottom`, `top`, `density` (0 to 1), `material`; `null` with none |
 | `materialEdge` | metres to the nearest ground of another material on the same surface; 8 with none within 8 m |
 | `construction` | metres to the nearest wall, floor or structure standing on the same surface, 0 on one; 8 with none within 8 m |

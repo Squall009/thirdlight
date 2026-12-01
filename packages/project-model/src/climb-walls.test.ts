@@ -1,7 +1,7 @@
 /** Climb volumes, gravity bodies and the controller's climb and wall fields in the model. */
 import { describe, expect, it } from 'vitest';
 
-import { canonicalController, character3DSettingsOf, controllerMovementOf, validateControllerComponent } from './components';
+import { canonicalController, character3DSettingsOf, controllerMovementOf, controllerSwimOf, validateControllerComponent } from './components';
 import type { ModelErrorV2 } from './errors';
 import { validateSceneV4 } from './scene-v3';
 
@@ -43,6 +43,19 @@ describe('climb volumes and wall moves in the model', () => {
     expect(controllerMovementOf({})).toEqual({ climbSpeed: 2, climbAction: null, wallSlide: false, wallSlideSpeed: 2, wallJump: false, wallJumpAway: null, wallJumpUp: null, wallJumpLock: null });
     expect(Object.keys(canonicalController({ wallJump: true, climbSpeed: 3, moveAction: 'walk', skin: 0.02 }))).toEqual(['skin', 'moveAction', 'climbSpeed', 'wallJump']);
     expect(JSON.stringify(canonicalController({ skin: 0.02 }))).toBe('{"skin":0.02}');
+  });
+
+  it('the controller swim fields: validated, defaulted, after the climb and wall fields in canonical order, absent kept out', () => {
+    const errors: ModelErrorV2[] = [];
+    validateControllerComponent({ swimDepth: 0.1, swimFloat: 2, swimSpeed: 0, swimClimbOut: 'high' }, '/c', errors, 4);
+    expect(errors.map((e) => e.path).sort()).toEqual(['/c/swimClimbOut', '/c/swimDepth', '/c/swimFloat', '/c/swimSpeed']);
+    const ok: ModelErrorV2[] = [];
+    validateControllerComponent({ swimDepth: 0.5, swimFloat: 0.8, swimSpeed: 1.5, swimClimbOut: 0 }, '/c', ok, 4);
+    expect(ok).toEqual([]);
+    expect(controllerSwimOf({})).toEqual({ swimDepth: 0.6, swimFloat: 0.75, swimSpeed: 2, swimClimbOut: 1 });
+    expect(controllerSwimOf({ swimSpeed: 3 }).swimSpeed).toBe(3);
+    expect(Object.keys(canonicalController({ swimClimbOut: 0.5, swimDepth: 0.7, wallJump: true, plane: null }))).toEqual(['wallJump', 'swimDepth', 'swimClimbOut', 'plane']);
+    expect(JSON.stringify(canonicalController({ climbSpeed: 3 }))).toBe('{"climbSpeed":3}');
   });
 
   it('the movement profile: character by default; arcade steps up by autostep, keeps its ground snap and does not turn', () => {

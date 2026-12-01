@@ -846,6 +846,14 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "The voxel worlds of the loaded scenes — read a voxel at a world position (null where the world is not loaded), set, dig and paint regions (read at once; meshes and colliders follow in one swap), wait for a region to load, and the changes sw"
     },
     {
+      "name": "water",
+      "kind": "property",
+      "detail": "BehaviorWater | undefined",
+      "type": "BehaviorWater",
+      "optional": true,
+      "doc": "The fluids of the loaded voxel worlds — the fluid at a point (depth, surface height with its waves, flow), the first surface a ray crosses, and the objects that went in or came out. Optional like `voxels`."
+    },
+    {
       "name": "spawn",
       "kind": "method",
       "detail": "(prefabId: string, options: { position: readonly number[]; rotation?: readonly number[] | undefined; scale?: number | readonly number[] | undefined; properties?: Readonly<Record<string, unknown>> | undefined; }): string | null",
@@ -3108,6 +3116,28 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "Restore a save (its bytes, or its text) in place of the game's changes: loaded cells read it at once, the rest as they load. `onMismatch`: what wins where the world's files changed since the save (a structure's too; the pieces of a structur"
     }
   ],
+  "BehaviorWater": [
+    {
+      "name": "at",
+      "kind": "method",
+      "detail": "(x: number, y: number, z: number): WaterAt | null",
+      "returns": "WaterAt",
+      "doc": "The fluid at a world position: in it, or under it within 4 m through open air (a point over a lake reads the lake with a negative depth). Null where neither, or where the world is not loaded."
+    },
+    {
+      "name": "raycast",
+      "kind": "method",
+      "detail": "(origin: readonly [number, number, number], direction: readonly [number, number, number], maxDistance: number): WaterHit | null",
+      "returns": "WaterHit",
+      "doc": "The first fluid surface (with its waves) a ray from `origin` along `direction` crosses within `maxDistance` metres (at most 256), from above or below. Null: none."
+    },
+    {
+      "name": "events",
+      "kind": "method",
+      "detail": "(): readonly FluidEventRecord[]",
+      "doc": "Every object's fluid enter and leave events of the previous step, in order (characters and gravity bodies)."
+    }
+  ],
   "BehaviorWorldView": [
     {
       "name": "transform",
@@ -3271,6 +3301,12 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "property",
       "detail": "boolean",
       "doc": "Climbing onto a ledge (input is ignored until it is up)."
+    },
+    {
+      "name": "swimming",
+      "kind": "property",
+      "detail": "boolean",
+      "doc": "It swims (in a fluid deep enough: its controller's swim depth)."
     },
     {
       "name": "facing",
@@ -4704,6 +4740,99 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "property",
       "detail": "number",
       "doc": "Wetness, 0 (dry) to 7."
+    }
+  ],
+  "WaterAt": [
+    {
+      "name": "inFluid",
+      "kind": "property",
+      "detail": "boolean",
+      "doc": "The point is under the surface (the waves included)."
+    },
+    {
+      "name": "material",
+      "kind": "property",
+      "detail": "number",
+      "doc": "The fluid's voxel material id (`ctx.voxels.materialOf` names it)."
+    },
+    {
+      "name": "surfaceY",
+      "kind": "property",
+      "detail": "number",
+      "doc": "The surface's height over the point with the waves the fluid draws (world metres)."
+    },
+    {
+      "name": "stillY",
+      "kind": "property",
+      "detail": "number",
+      "doc": "The surface's height as the cells hold it, without waves (world metres)."
+    },
+    {
+      "name": "depth",
+      "kind": "property",
+      "detail": "number",
+      "doc": "How far the point is under the surface (metres; negative: over it)."
+    },
+    {
+      "name": "bedY",
+      "kind": "property",
+      "detail": "number",
+      "doc": "The bottom of the fluid in the point's column (world metres): its bed."
+    },
+    {
+      "name": "flow",
+      "kind": "property",
+      "detail": "readonly [number, number, number]",
+      "doc": "The fluid's flow at the surface over the point (m/s, x, y, z; y is 0 but in a fall)."
+    },
+    {
+      "name": "speed",
+      "kind": "property",
+      "detail": "number",
+      "doc": "Its speed (m/s)."
+    },
+    {
+      "name": "normal",
+      "kind": "property",
+      "detail": "readonly [number, number, number]",
+      "doc": "The surface's normal there with the waves (unit)."
+    },
+    {
+      "name": "density",
+      "kind": "property",
+      "detail": "number",
+      "doc": "The fluid's density (kg/m³, its material's physics)."
+    }
+  ],
+  "WaterHit": [
+    {
+      "name": "point",
+      "kind": "property",
+      "detail": "readonly [number, number, number]",
+      "doc": "Where it crosses (world metres)."
+    },
+    {
+      "name": "normal",
+      "kind": "property",
+      "detail": "readonly [number, number, number]",
+      "doc": "The surface's normal there with the waves (unit, up out of the fluid)."
+    },
+    {
+      "name": "distance",
+      "kind": "property",
+      "detail": "number",
+      "doc": "Metres along the ray."
+    },
+    {
+      "name": "material",
+      "kind": "property",
+      "detail": "number"
+    },
+    {
+      "name": "fromBelow",
+      "kind": "property",
+      "detail": "boolean",
+      "doc": "The ray came up out of the fluid (it started under the surface)."
     }
   ]
 };

@@ -370,8 +370,24 @@ page in the same commit.
   of a fluid's W1 `waves` block, the wind at the point and the clock: a Gerstner sum turned toward the wind and
   scaled by its strength with gusts, flat with no wind. The gusts are the renderer's (project-model `wind-gust.ts`:
   the noise bytes, its bilinear read and scroll, `windGust`); the simulation's wind is the runtime's `WaveWind` (the
-  scene's and scripts' wind, the zones, the step clock; `RuntimeVoxels.wavesAt`, what `ctx.water` and buoyancy read).
+  scene's and scripts' wind, the zones, the step clock; `RuntimeVoxels.wavesAt`, what `ctx.water` reads). The scene's
+  own wind reaches it through `VoxelWorldPorts.sceneWind` (the game page hands each scene's look's wind, else the
+  project's, to its simulation worker at the start and with each scene it loads; the active scene's is read).
   Nothing draws them yet (the fluid shader ports them, with a parity test on `tests/fixtures/fluid-waves/`).
+  **Queries, events and swimming** (49a.6): `ctx.water` (runtime `runtime-water.ts`, types `water-api.ts`) reads one
+  path: a world's liquid column at a point (`@thirdlight/voxel` `liquidColumnAt`: in the liquid, or under the point
+  within 4 m through open cells; the cells' level, the bed, the flow function's answer; host `liquidAt`, the world
+  grid's cells) with the fluid's waves laid on the level. `at` answers in-fluid, material, surface with waves, level,
+  depth, bed, flow, normal and the fluid's density; `raycast` marches it by half voxels and halves the crossing;
+  `events()` (and the owners' `ctx.events`, the primitives' channel) say when a player character's feet or a gravity
+  body's underside went 0.1 m under the level or came 0.1 m over it (no waves: no chatter), after the step's physics.
+  The 3D controller (both profiles, free or on a plane) swims while the fluid over its feet stands at its
+  `swimDepth` share of its height (optional controller fields with defaults: `swimDepth`, `swimFloat`, `swimSpeed`,
+  `swimClimbOut`; runtime `character-swim.ts`): no gravity, its swim speed where the input points plus the flow,
+  floating toward its `swimFloat` share under the surface; jump held lifts, the climb action pushed down dives;
+  against a bank the character profile climbs out by its ledge climb, the arcade profile leaves with a jump.
+  **No buoyancy for bodies**: the engine has no dynamic bodies (only kinematic characters, movers and the runtime's
+  gravity bodies, which sink to the bed); floating bodies wait for a dynamic-body capability (an owner stop, 49a.6).
 - **Gas** (47b.7, the plain look of fog; 51 replaces it): inside the detail ring each chunk's gas part (its derive
   sections' gas faces against open space, whole cell faces merged into quads with their material and two densities,
   the face's own cell's and the cell's behind it; and the sections' gas as runs up their columns; `derived-gas.ts`,

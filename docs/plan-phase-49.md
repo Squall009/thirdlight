@@ -193,7 +193,7 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 | 49a.3 | done 2026-11-30: flow (voxel `water/flow.ts`): guides along their curve, a moving surface downhill, falls out and down, still 0; per vertex (derived v39), at a point and over a box (host `flowAt`, `fallsIn`), equal in workers, page and host; guides from scenes and materials, cut per chunk. Wet banks by bodies and rivers (7 to 1 over 1 m), undo exact. Results §9 |
 | 49a.4 | done 2026-11-30: the settle (voxel `water/settle.ts`): an active set ticked in key order at 20 Hz of game time, ≤2,048 cells moving a tick; sources (sea, `source` bodies, rivers, the table's seep), down, sideways by flow rate, a level search; written a chunk a write through the overlay; the editor's table preview fills its stroke. D782/D783 to 49b. Results §9 |
 | 49a.5 | done 2026-12-01: waves (project-model `fluid-waves.ts`: a Gerstner sum of W1 `waves`, turned and driven by the wind, flat with none); the gust pattern moved to project-model `wind-gust.ts` (bytes, the GPU's read, scroll; the renderer imports it); runtime `WaveWind`, `RuntimeVoxels.wavesAt`; parity fixture `tests/fixtures/fluid-waves/`. Results §9 |
-| 49a.6 | not started |
+| 49a.6 | done 2026-12-01: `ctx.water` (`at`: in-fluid, surface with waves, level, depth, bed, flow, density; `raycast`; `events()` and owners' `ctx.events`), swimming (optional `swimDepth`, `swimFloat`, `swimSpeed`, `swimClimbOut`; both profiles, free and on a plane; climbs out), the scene's wind to the waves. Buoyancy: owner stop (no dynamic bodies, §8). Results §9 |
 | 49a.7 | not started |
 | 49b.0 | not started |
 | 49b.1 | not started |
@@ -397,6 +397,32 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
      point (the renderer's map holds them at 4 m texel centres).
   5. **A world point's height** (`waveHeightAt`): three fixed steps back from the moved surface to the still point
      (within millimetres of a 4.6 m swell); the wind read at the world point.
+- **2026-12-01 — 49a.6, defaults chosen, owner to confirm**:
+  1. **Buoyancy for bodies is an owner stop, not built**: the engine has no dynamic bodies (the 3D port holds statics,
+     kinematic movers and the characters' capsules; `gravity` bodies are the runtime's, falling along Y with a save
+     of [y, vy]). Floating bodies need a dynamic body (Rapier's dynamic rigid bodies in the port, forces a step), a
+     stored field naming which body is dynamic and its density or physics material, and a save section for its pose
+     and velocity: beyond W1–W7. Until then a gravity body sinks to the bed (its fluid events fire); a swimmer drifts
+     along the flow (the drag along the flow, for the one moving body the engine has).
+  2. **`ctx.water.raycast`, not a medium on `PhysicsHit`**: fluids have no collider; a ray onto water is its own query
+     (marched by half voxels, the crossing halved twelve times), and `PhysicsHit` keeps its shape.
+  3. **`at` reads a point in the liquid or up to 4 m over it** (`LIQUID_PROBE_CELLS` 8, through open cells only: a point
+     on dry ground or under a roof over water reads null); the world grid's cells only (a structure grid's liquid is
+     not read; none is written today).
+  4. **The fluid events** go to the owners' `ctx.events` in the primitives' channel (`FluidEventRecord`, types
+     `fluidEnter` / `fluidLeave`) and to `ctx.water.events()`; followed: player characters (their capsule's feet) and
+     gravity bodies (their underside), read 1 cm over that point (a body on the bed stands on the ground cell's
+     boundary); in 0.1 m under the cells' level, out 0.1 m over it, without waves (a swell does not make them
+     chatter). Not saved: after a load an object in a fluid is reported going in at the first step.
+  5. **Swimming's numbers** (optional controller fields, both profiles, free and on a plane): `swimDepth` 0.6 (of its
+     height, the fluid over its feet; it walks again under 0.5, and under its float share less 0.1), `swimFloat` 0.75,
+     `swimSpeed` 2 m/s, `swimClimbOut` 1 m; its velocity turns to what it wants at e^−6 a second, it rises or sinks to
+     its float height at 4 m/s a metre off it; jump held rises, the climb action (when named) pushed down dives. The
+     character profile climbs out by its ledge climb onto a top up to `swimClimbOut` over the surface; the arcade
+     profile (no ledge climb) leaves the fluid with a jump.
+  6. **The scene's wind on the simulation thread**: `VoxelWorldPorts.sceneWind(sceneId)` (the page's word: its look's
+     wind, else the project's), read for the active scene each step; the game page sends the start scenes' winds with
+     the worker's init and a loaded scene's with its entities. No graph node for `ctx.water` (its answers are objects).
 
 ## 9. Results
 

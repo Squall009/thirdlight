@@ -260,6 +260,12 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   it pass its 2 ms slice on this host (`overSlice`); a structure grid's liquid does not settle (world grid only).
 - From 49a.5: the waves read the engine's gust noise; a scene's own `wind.noise` texture would need its pixels on the
   simulation thread (today it bends foliage only).
+- From 49a.6: floating bodies (buoyancy and drag for bodies) wait for dynamic bodies in the engine, an owner decision
+  (a stored field and a save section: plan-49 §8 49a.6 #1); `ctx.water` reads the world grid's liquid only (a
+  structure grid's is not read); a swimmer has no animation state of its own (the animator reads `swimming` only
+  through `characterState`); the scene wind's hop from the page to the simulation worker has no Node test (no test
+  runs the worker with voxel ports); the fluid events are not saved (an object in a fluid at a load is reported going
+  in again).
 - From 48.6: the editor's instance brush onto a voxel world's ground (it lands only on objects with a collider);
   the decal-clip mesh encode and decode in project-model, used only by their test (or used again if a decal store
   comes back);

@@ -1,8 +1,42 @@
-# Script API types (from `BehaviorDialogue`)
+# Script API types (from `BehaviorLighting`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-lighting"></a>
+## `BehaviorLighting`
+
+```ts
+/**
+ * `ctx.lighting`: the lighting the page draws on this device — the quality
+ * level's lighting tier and whether the light has settled after a load or a
+ * change (a lamp switched, a block dug, time of day). Presentation, as
+ * `ctx.stats`: measured by the page, not in the digest or a save.
+ */
+export interface BehaviorLighting {
+  /**
+   * The lighting tier: 'low' (saved light only, always on WebGL 2), 'medium' or 'high' (live).
+   * @graphNode Lighting tier
+   */
+  readonly tier: 'low' | 'medium' | 'high';
+  /**
+   * The static surfaces' light is computed live on this device.
+   * @graphNode Lighting live
+   */
+  readonly live: boolean;
+  /**
+   * The lighting has caught up (live: nothing left to light again; saved: the saved light read).
+   * @graphNode Lighting settled
+   */
+  readonly settled: boolean;
+  /**
+   * True in the first step after the lighting settled (the event: a loading screen may lift then); false in every other step.
+   * @graphNode Lighting just settled
+   */
+  readonly justSettled: boolean;
+}
+```
 
 <a id="script-type-behavior-dialogue"></a>
 ## `BehaviorDialogue`
@@ -800,6 +834,8 @@ export interface CharacterState3D {
   readonly enabled: boolean;
   /** Climbing onto a ledge (input is ignored until it is up). */
   readonly climbing: boolean;
+  /** It swims (in a fluid deep enough: its controller's swim depth). */
+  readonly swimming: boolean;
   /** The way it faces, in degrees about the up axis (0: +Z). */
   readonly facing: number;
 }

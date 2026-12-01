@@ -96,6 +96,11 @@ export interface BehaviorContext {
    */
   readonly voxels?: BehaviorVoxels;
   /**
+   * The fluids of the loaded voxel worlds — the fluid at a point (depth, surface height with its waves, flow), the first
+   * surface a ray crosses, and the objects that went in or came out. Optional like `voxels`.
+   */
+  readonly water?: BehaviorWater;
+  /**
    * Copy a project prefab into the running game; returns the new root id (or null at an engine limit).
    * @graphNode Spawn prefab
    * @graphLabel prefabId prefab
@@ -996,7 +1001,7 @@ export interface TriggerEventRecord {
 ## `PrimitiveEventRecord`
 
 ```ts
-export type PrimitiveEventRecord = HealthEventRecord | ContactEventRecord | PatrolEventRecord | CollectEventRecord;
+export type PrimitiveEventRecord = HealthEventRecord | ContactEventRecord | PatrolEventRecord | CollectEventRecord | import('./water-api').FluidEventRecord;
 ```
 
 <a id="script-type-behavior-timers"></a>
@@ -1060,27 +1065,5 @@ export interface BehaviorRandom extends BehaviorRandomStream {
    * @graphLabel name stream
    */
   stream(name: string): BehaviorRandomStream;
-}
-```
-
-<a id="script-type-behavior-signals"></a>
-## `BehaviorSignals`
-
-```ts
-/** `ctx.signals`. */
-export interface BehaviorSignals {
-  /**
-   * Send a named signal; switches, doors and scripts see it in the next step.
-   * @graphNode Emit signal
-   * @graphLabel name signal
-   */
-  emit(name: string): void;
-  /**
-   * Emitted in the previous step (by a switch, a trigger or a script).
-   * @graphPure
-   * @graphNode Signal received
-   * @graphLabel name signal
-   */
-  on(name: string): boolean;
 }
 ```
