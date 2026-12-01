@@ -166,8 +166,8 @@ height up, as written (after its shoulder), so a river moved or deleted takes it
 replaced. A wetness-only change feeds the shader data alone. The run-time settle's banks are 49a.4's (`bankWetness` is the rule to use).
 
 **Waves (49a.5; never stored; default chosen, owner to confirm)** (project-model `fluid-waves.ts`, `wind-gust.ts`):
-one function for the simulation and the fluid shader's vertex stage (49b.0 ports it; its parity test reads the CPU
-answers in `tests/fixtures/fluid-waves/parity.json`). Inputs: the fluid's resolved `waves` group (amplitude A,
+one function for the simulation and the fluid shader's vertex stage (one generic sum, `waveSum`, in numbers and in
+TSL; its parity test, `tests/fluid-shader-waves.test.ts`, reads the CPU answers in `tests/fixtures/fluid-waves/parity.json`). Inputs: the fluid's resolved `waves` group (amplitude A,
 wavelength L, steepness s, count N, windTurn τ, windDrive d), the wind at the still-surface point (unit direction w,
 strength with gusts m), the point (x, z) and the clock t (seconds). In this order, in double precision on the CPU:
 - **Height**: H = A · max(0, m)^d (JS `Math.pow`, so 0^0 = 1: a drive of 0 keeps A in any wind). H ≤ 0 or N = 0:
@@ -195,6 +195,45 @@ changes); where a zone moves the pattern (deviation δ > 0) G ← G + (F − G)�
 `WIND_FLOW_PERIOD_S` (6 s) periods as `windGust` writes it. The runtime's `WaveWind` makes the wind from the active
 scene's wind (null: `DEFAULT_WIND`) with the scripts' `setWind` shares blended over it, the loaded `windZone`s at
 their objects' world transforms this step, and the step clock (step / hz).
+
+**The fluid shader (49b.0; never stored; default chosen, owner to confirm)** (three-adapter `fluid-shader.ts`): one
+TSL program for a voxel world's liquid part and a mesh of the `water` kind (a made spline's water too). Inputs: the
+fluid's resolved block (W1: the record's `voxel.fluid` over its params read as a `water` material's, over the
+defaults; uniforms, so a record's change makes no program), the record's glow (`params.emissive` × strength, when
+`look.glow`), the surface's per-vertex data (voxel: depth to the bed and shore distance in metres, facing up, moved
+by the waves, flow in m/s, from the liquid part; mesh: none, its UVs for the detail), the material library's clock
+and the waves' wind (`WindField.waveSample`: the global wind, the zones' 4 m map round the view, the engine's gust
+pattern with the page's scroll), the tier's terms (`FLUID_TERMS_BY_TIER`: refraction at medium and high, none at
+low; the lighting tier table takes them with 49b.5). Terms:
+- **Order**: transparent, depth tested and written, both faces; a voxel liquid sorts before the other blended draws
+  (render order −1), which are then tested against its surface.
+- **Waves**: the sum above, in TSL, every row with those past `count` multiplied by 0; each wave's period fraction fᵢ
+  worked out on the page in double precision before each render (`waveFractions`) and handed in as uniforms; a
+  vertex moves by (dx, height, dz) × its shore fade, smoothstep(0, 1 m, shore) on tops and on the sides' edges that
+  meet a surface (0 on bottoms and on a fall's foot over open space); its normal is the sum's, mixed by the fade. Tops
+  are cut into 0.5 m cells on the page (the vertex data blended from the quad's corners).
+- **Depth**: L = the view ray's length from the surface to the scene behind it (three's depth copy before the
+  transparent draws), at most 64 m, 0 seen from below; T = exp(−absorption · L); haze = 1 − exp(−scattering · L).
+- **Colour**: deep share D = clamp(max(1 − T, haze) + (1 − |n·v|)^fresnel · T); the lit albedo is deep × D (foam
+  over it); what is seen through, (1 − D)(1 − foam), is the scene behind tinted by mix(1, shallow, 1 − T), added
+  unlit. Refraction (where the tier has it): the scene colour copy (three's viewport texture, one copy a render at
+  the render's size, `FLUID_REFRACTION_SCALE` 1) read at the screen point + n.xz · refraction · 0.04 · min(L, 1 m),
+  straight behind where that read's depth lies in front of the surface; opaque. Without it: alpha 1 − (1 − D)(1 −
+  foam) over what is drawn behind, untinted.
+- **Reflections**: the material's own (roughness `look.roughness`, metalness 0): the sky, the environment and the
+  screen-space reflections where the tier draws them.
+- **Normals**: the waves' normal plus a detail pattern (the fluid's normal map, else MaterialX noise) read at the
+  surface point × `normalTiling` twice, half of `FLUID_FLOW_PERIOD_S` (2 s) apart, each dragged by (flow.xz ·
+  stretch + drift) over its period and restarting at weight 0; its xy × `normalScale` bends tops only.
+- **Foam**: max(shore band, fast flow) × the pattern's breakup on tops: the band 1 − smoothstep(0, shoreWidth ·
+  (0.65 + 0.35 sin(1.3 t − 2.5 shore)), shore) (the lapping; a mesh's shore is its vertical depth), the flow
+  smoothstep(threshold, 2 · threshold + 0.1, |flow|); foam covers 90 % in white 0.85.
+- **Glow**: glow × deep, added unlit; the light volume's glow grids write a glowing liquid's cells as its entry so
+  the voxel surfaces' emissive rule (open cells beside it glow, its faces are emitters) covers it.
+- **A graph in place of the built-in look**: the material's graph compiled with the shader's terms as its `fluid`
+  node (flow direction and speed, depth: the larger of the vertex's and the scene's vertical depth, shore, foam,
+  wave height and normal, below; the ripples 0 and up until a ripple field exists), drawn in the same order with the
+  waves moving its vertices.
 
 **The dressing asset, format 1 (47b.8, G5)** (`content.dressings`, project-model `dressing.ts`; a project resource
 of kind `dressing`, each its own file `<name>.dressing.json`, `assets/dressings/` by default; set and deleted by

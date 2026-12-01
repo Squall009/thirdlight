@@ -154,14 +154,35 @@ export function waveHeightScale<T, C>(o: WaveMath<T, C>, w: WaveInputs<T>, amoun
 }
 
 /**
+ * Wave `i`'s place in its period at `seconds` for a fluid of `wavelength` (0 … 1): what the time term reads. Worked
+ * out in the sum's own arithmetic; a shader is handed it worked out on the page in double precision ({@link
+ * waveFractions}), never the clock, so its phase stays exact over hours.
+ */
+export function waveFraction<T, C>(o: WaveMath<T, C>, wavelength: T, i: number, seconds: T): T {
+  const n = o.num;
+  const k = o.div(n(TWO_PI), o.mul(wavelength, n(WAVE_SET[i]!.length)));
+  // Deep water: ω = √(g k); the time term as a fraction of the period.
+  const cycles = o.mul(seconds, o.div(o.sqrt(o.mul(n(FALL_GRAVITY_MS2), k)), n(TWO_PI)));
+  return o.sub(cycles, o.floor(cycles));
+}
+
+/** Every wave's {@link waveFraction} at `seconds` for a fluid of `wavelength`, in double precision (`out`: 8 numbers). */
+export function waveFractions(wavelength: number, seconds: number, out: number[] = new Array<number>(WAVE_SET.length).fill(0)): number[] {
+  for (let i = 0; i < WAVE_SET.length; i += 1) out[i] = waveFraction(NUMBER_MATH, wavelength, i, seconds);
+  return out;
+}
+
+/**
  * The wave sum at still-surface point (x, z) at `seconds`, its height
  * scale `height` ({@link waveHeightScale}) and the wind's direction there:
  * the first `rows` rows of {@link WAVE_SET}, each multiplied by `active(i)`
  * when given (a shader sums every row and switches off those past the
- * fluid's count; the CPU sums `count` rows). The order of every operation
- * is the CPU's: in numbers it is {@link waveAt} bit for bit.
+ * fluid's count; the CPU sums `count` rows), each wave's place in its period
+ * `fraction(i)` when given (a shader's, worked out on the page), else
+ * {@link waveFraction} of `seconds`. The order of every operation is the
+ * CPU's: in numbers it is {@link waveAt} bit for bit.
  */
-export function waveSum<T, C>(o: WaveMath<T, C>, w: WaveInputs<T>, height: T, dirX: T, dirZ: T, x: T, z: T, seconds: T, rows: number, active?: (i: number) => T): WaveSum<T> {
+export function waveSum<T, C>(o: WaveMath<T, C>, w: WaveInputs<T>, height: T, dirX: T, dirZ: T, x: T, z: T, seconds: T, rows: number, active?: (i: number) => T, fraction?: (i: number) => T): WaveSum<T> {
   const n = o.num;
   // The main direction: +x turned toward the wind's by windTurn (opposite and half turned: the wind's).
   const t = w.windTurn;
@@ -190,9 +211,9 @@ export function waveSum<T, C>(o: WaveMath<T, C>, w: WaveInputs<T>, height: T, di
     const a = active === undefined ? a0 : o.mul(a0, active(i));
     // The horizontal reach: steepness of a circle's orbit for small waves, bounded so the sum never folds.
     const q = o.mul(w.steepness, o.min(a, o.div(n(1), o.mul(w.count, k))));
-    // Deep water: ω = √(g k); the time term as a fraction of the period, exact over hours.
-    const cycles = o.mul(seconds, o.div(o.sqrt(o.mul(n(FALL_GRAVITY_MS2), k)), n(TWO_PI)));
-    const theta = o.add(o.sub(o.mul(k, o.add(o.mul(ux, x), o.mul(uz, z))), o.mul(n(TWO_PI), o.sub(cycles, o.floor(cycles)))), n(row.phase));
+    // The time term as a fraction of the period, exact over hours.
+    const f = fraction !== undefined ? fraction(i) : waveFraction(o, w.wavelength, i, seconds);
+    const theta = o.add(o.sub(o.mul(k, o.add(o.mul(ux, x), o.mul(uz, z))), o.mul(n(TWO_PI), f)), n(row.phase));
     const sn = o.sin(theta);
     const cs = o.cos(theta);
     h = o.add(h, o.mul(a, sn));

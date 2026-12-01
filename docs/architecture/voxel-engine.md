@@ -315,17 +315,27 @@ page in the same commit.
   facing its way (cosine over ½) when that lies at most a coarse cell farther, so a roof slab a fine cell thick that
   the two levels place a cell apart is closed side to side, never by a flap through it (plan-47l §8a 47L.2).
 
-- **Liquid** (47a.9, the plain look; 49 replaces it): inside the detail ring each chunk's liquid part (49a.2: its
+- **Liquid** (49b.0, the fluid shader): inside the detail ring each chunk's liquid part (49a.2: its
   derive sections' liquid tops, the bottoms seen from below and the sides only where the liquid pours or steps down,
   exact to the fill level, each quad with four vertices' depth to the bed, distance to the shore and flow, capped at
   the derive's 3-cell pad, and the liquid's runs for the eye test; `derived-liquid.ts`, render spec §1 *The liquid
-  part*) is one more mesh of the chunk's draw (`voxel-liquid-draw.ts`, which reads the
-  quads alone): the material's
-  colour (table colour times its texture set's mean, as the far field reads it), opaque, lit as any voxel surface
-  (sun and its maps, lamps, the light volume's read), receiving shadows and casting none; replaced alone when only
-  the liquid part changes (a chunk batch's `liquid` entry); its program made with the first liquid face, so a world
-  without liquid compiles nothing. Past the ring a lake's bed shows dry (the far cache has no liquid channel until
-  49; owner's default of 2026-11-20). Structure grids draw their liquid the same way (the same derive and chunk view; not looked at in a picture).
+  part*) is one more mesh of the chunk's draw (`voxel-liquid-draw.ts`): its tops cut into cells (the vertex data
+  blended), its quads grouped by material, each group a liquid material's program of the **fluid shader**
+  (three-adapter `fluid-shader.ts`, render spec §1 *The fluid shader*; one program for voxel liquid and mesh water):
+  transparent and sorted before the other blended draws (`FLUID_RENDER_ORDER`), depth tested and written, both faces;
+  waves in the vertex stage from project-model's one wave sum (the simulation's, faded to nothing on the waterline),
+  colour by depth from the scene's depth copy, refraction from a scene-colour copy where the tier has it
+  (`FLUID_TERMS_BY_TIER`: none at low), the lit material's reflections (the sky, the environment, SSR where the tier
+  draws it), detail normals dragged by the flow in two phases, foam at shores and in fast flow, the material's glow.
+  A material's block is its `voxel.fluid` over its params read as a `water` material's; one naming a graph draws the
+  graph with the shader's terms as its `fluid` node (W2). The programs draw with the material library's clock and the
+  waves' wind (`MaterialLibrary.fluid`), are made with the first liquid face (a world without liquid compiles
+  nothing) and again when the tier's terms change; receiving shadows, casting none; replaced alone when only the
+  liquid part changes (a chunk batch's `liquid` entry). A glowing liquid's cells reach the light volume's emitters
+  through its glow grids (`voxel-light-volume-liquid.ts`: the shader grids with glowing liquid written in, read by
+  the glows and emitters only). Mesh water (a `water` material, a made spline's water) draws the same shader
+  (`material-library-fluid.ts`). Past the ring a lake's bed shows dry (the far channel is 49b.3's). Structure grids
+  draw their liquid the same way (the same derive and chunk view; not looked at in a picture).
   **A world's sea** (W3, 49a.2; `@thirdlight/voxel` `sea.ts`): its cells are composed where chunks are read, never
   stored. The backend floods its mask (`sea.bin` beside the far cache, a bit a 2 m column, the flood over the 0.5 m
   cells of the surface row so a dike one cell thick holds) from the region files'
@@ -349,7 +359,7 @@ page in the same commit.
   records reach a derive job cut to the guides' segments that reach its chunk, `StreamFlow`, beside the piece
   table; a changed guide derives again only the liquid part of the chunks its band reaches); the runtime's world
   host answers it at a point (`flowAt`, what `ctx.water` will call) and its fall points over a box (`fallsIn`, what
-  mist and sound will place from), byte for byte as the vertices. Nothing draws it yet (the fluid shader reads it).
+  mist and sound will place from), byte for byte as the vertices. The fluid shader drags its detail normals and foams by it.
   A river spline's writer (version 2) wets its banks too; the shared course arithmetic (nearest segment, tangent)
   is `structures/course.ts`, the writer's and the guides' one.
   **The settle** (49a.4, `@thirdlight/voxel` `water/settle.ts`, runtime `voxel-world-settle.ts`): liquid moves at run
@@ -377,7 +387,8 @@ page in the same commit.
   scene's and scripts' wind, the zones, the step clock; `RuntimeVoxels.wavesAt`, what `ctx.water` reads). The scene's
   own wind reaches it through `VoxelWorldPorts.sceneWind` (the game page hands each scene's look's wind, else the
   project's, to its simulation worker at the start and with each scene it loads; the active scene's is read).
-  Nothing draws them yet (the fluid shader ports them, with a parity test on `tests/fixtures/fluid-waves/`).
+  The fluid shader draws them from the same sum (written generic over its arithmetic: numbers and TSL), its TSL
+  evaluated on the CPU against `tests/fixtures/fluid-waves/` in `tests/fluid-shader-waves.test.ts`.
   **Queries, events and swimming** (49a.6): `ctx.water` (runtime `runtime-water.ts`, types `water-api.ts`) reads one
   path: a world's liquid column at a point (`@thirdlight/voxel` `liquidColumnAt`: in the liquid, or under the point
   within 4 m through open cells; the cells' level, the bed, the flow function's answer; host `liquidAt`, the world

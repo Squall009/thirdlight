@@ -51,7 +51,7 @@
  * A material that names a graph draws the graph in place of this look, with
  * this shader's terms as the graph's `fluid` node ({@link fluidGraphInputs}).
  */
-import { FLUID_DEFAULTS, WAVE_SET, waveHeightScale, waveSum, type LightingTier, type ResolvedVoxelFluid, type WaveInputs, type WaveMath, type WaveSum } from '@thirdlight/project-model';
+import { FLUID_DEFAULTS, WAVE_SET, waveFractions, waveHeightScale, waveSum, type LightingTier, type ResolvedVoxelFluid, type WaveInputs, type WaveMath, type WaveSum } from '@thirdlight/project-model';
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 
@@ -86,12 +86,24 @@ export const FLUID_TERMS_BY_TIER: Readonly<Record<LightingTier, FluidTerms>> = O
  */
 export const FLUID_REFRACTION_SCALE = 1;
 
+/**
+ * Where a voxel liquid sorts among the transparent draws: before them all (three sorts by render order, then
+ * distance). The liquid writes depth, so fog, glass and particles drawn after it are tested against its surface: fog
+ * over water and water seen through fog both draw right whichever is nearer.
+ */
+export const FLUID_RENDER_ORDER = -1;
+
 /** Metres from the shore over which the waves grow from nothing to their full height (the waterline stays on its bank). */
 export const FLUID_WAVE_SHORE_FADE_M = 1;
 /** The most liquid a view ray is coloured through (metres): past it the deep colour alone. */
 export const FLUID_DEPTH_CAP_M = 64;
 /** How far (screen share) a refracted read may move at a refraction of 1, over a metre of liquid or more. */
 const FLUID_REFRACTION_UV = 0.04;
+/**
+ * The slope the engine's detail pattern (MaterialX noise, about −1 … 1 a component) is read at before `normalScale`:
+ * a water normal map's typical slope, so a fluid without a map of its own glints in small sparkles, not in patches.
+ */
+const FLUID_NOISE_SLOPE = 0.2;
 /** Seconds of one flow-map period (each detail read restarts once a period, unseen). */
 const FLUID_FLOW_PERIOD_S = 2;
 /** How fast the shore's foam band breathes (radians a second) and how many crests a metre of it holds. */
@@ -150,6 +162,9 @@ export class FluidUniforms {
   readonly drift = uniform(new THREE.Vector2());
   readonly foamWidth = uniform(0);
   readonly foamSpeed = uniform(0);
+  /** Each wave's place in its period now (8, two vec4s), worked out on the page in double precision before each render. */
+  private readonly fractionNodes: N[] = [];
+  private wavelength = 1;
   readonly waves: WaveInputs<N> = {
     amplitude: uniform(0),
     wavelength: uniform(1),
@@ -185,10 +200,33 @@ export class FluidUniforms {
     const u = this.waves as unknown as Record<string, { value: number }>;
     u['amplitude']!.value = w.amplitude!;
     u['wavelength']!.value = w.wavelength!;
+    this.wavelength = w.wavelength!;
     u['steepness']!.value = w.steepness!;
     u['count']!.value = w.count!;
     u['windTurn']!.value = w.windTurn!;
     u['windDrive']!.value = w.windDrive!;
+  }
+
+  /**
+   * Wave `i`'s place in its period (a node), worked out from `clock`'s value (seconds: the library's clock uniform) on
+   * the page before each render, in double precision as the CPU's sum works it.
+   */
+  fraction(clock: N, i: number): N {
+    if (this.fractionNodes.length === 0) {
+      const out = new Array<number>(WAVE_SET.length).fill(0);
+      for (let q = 0; q < WAVE_SET.length / 4; q++) {
+        const v = new THREE.Vector4();
+        this.fractionNodes.push(
+          uniform(v)
+            .setGroup(TSL.renderGroup)
+            .onRenderUpdate(() => {
+              waveFractions(this.wavelength, (clock.value as number) ?? 0, out);
+              return v.set(out[q * 4]!, out[q * 4 + 1]!, out[q * 4 + 2]!, out[q * 4 + 3]!);
+            }),
+        );
+      }
+    }
+    return this.fractionNodes[i >> 2]!.element(i & 3);
   }
 }
 
@@ -234,16 +272,17 @@ function vertexWaves(p: FluidUniforms, s: FluidSurface, env: FluidEnv): { still:
   const still = modelWorldMatrix.mul(vec4(positionGeometry, 1)).xyz;
   const fade = s.shore === null ? s.waveOn : s.waveOn.mul(smoothstep(0, FLUID_WAVE_SHORE_FADE_M, s.shore));
   const wind = env.wind(still.xz);
-  return { still, fade, sum: fluidWaveSum(p.waves, wind.x, wind.y, wind.z, still.x, still.z, env.time) };
+  return { still, fade, sum: fluidWaveSum(p.waves, wind.x, wind.y, wind.z, still.x, still.z, (i) => p.fraction(env.time, i)) };
 }
 
 /**
  * The waves the vertex stage moves a still-surface point (x, z) by, for a fluid's waves and the wind there (its unit
- * direction and its strength with gusts): project-model's sum in TSL, every row of the set, those past the count off.
+ * direction and its strength with gusts), each wave's place in its period `fraction(i)` (worked out on the page):
+ * project-model's sum in TSL, every row of the set, those past the count off.
  */
-export function fluidWaveSum(waves: WaveInputs<N>, dirX: N, dirZ: N, amount: N, x: N, z: N, time: N): WaveSum<N> {
+export function fluidWaveSum(waves: WaveInputs<N>, dirX: N, dirZ: N, amount: N, x: N, z: N, fraction: (i: number) => N): WaveSum<N> {
   const o = TSL_WAVE_MATH;
-  return waveSum(o, waves, waveHeightScale(o, waves, amount), dirX, dirZ, x, z, time, WAVE_ROWS, (i) => select(waves.count.greaterThan(i), float(1), float(0)));
+  return waveSum(o, waves, waveHeightScale(o, waves, amount), dirX, dirZ, x, z, float(0), WAVE_ROWS, (i) => select(waves.count.greaterThan(i), float(1), float(0)), fraction);
 }
 
 /** Builds the terms one program draws (vertex offset, the graph's inputs, the built-in look's pixel terms). */
@@ -281,7 +320,7 @@ function fluidTerms(p: FluidUniforms, s: FluidSurface, env: FluidEnv, normalMap:
     const f = fract(phase.add(k));
     const move = uvFlow.mul(p.stretch).add(p.drift).mul(f.mul(FLUID_FLOW_PERIOD_S));
     const at = still.sub(move).mul(tiling).add(vec2(k * 0.37, k * 0.61));
-    const n = normalMap !== null ? texture(normalMap, at).xyz.mul(2).sub(1) : mx_noise_vec3(vec3(at, phase.mul(0.15)));
+    const n = normalMap !== null ? texture(normalMap, at).xyz.mul(2).sub(1) : mx_noise_vec3(vec3(at, phase.mul(0.15))).mul(FLUID_NOISE_SLOPE);
     return { n, w: float(1).sub(abs(f.mul(2).sub(1))) };
   };
   const d0 = detailAt(0);

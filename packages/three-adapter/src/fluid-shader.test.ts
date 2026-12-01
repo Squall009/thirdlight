@@ -11,7 +11,7 @@ import { MeshStandardNodeMaterial } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 
 import type { N } from './effects-tsl';
-import { applyFluidShader, FLUID_TERMS_BY_TIER, FluidUniforms } from './fluid-shader';
+import { applyFluidShader, FLUID_RENDER_ORDER, FLUID_TERMS_BY_TIER, FluidUniforms } from './fluid-shader';
 import { createMaterialLibrary, type MaterialDefLike } from './material-library';
 import { materialGraphProblems, type MaterialGraphLike } from './material-graph';
 import { litScene, settle, testTexture, wgslOf, wgslRenderer } from './test-wgsl';
@@ -20,6 +20,7 @@ import { VOXEL_FLUID_DATA_ATTRIBUTE, VoxelFluidLooks, liquidGeometry, liquidMesh
 import * as liquidDraw from './voxel-liquid-draw';
 import { CLUSTER_RECT } from './cluster-build';
 import { VOLUME_GLOW_EMITTER, VOLUME_LAMP_FLOATS } from './voxel-light-volume-layout';
+import { volumeChunkArgs } from './voxel-world-draws';
 import type { VoxelMaterialLook } from './voxel-surface';
 
 const TSL: N = TSLTyped;
@@ -63,6 +64,8 @@ describe('the fluid shader', () => {
     // The graph's material, ordered as every fluid draw (blended, depth tested and written, both faces).
     expect(m!.name).toBe('lava-graph');
     expect([m!.transparent, m!.depthWrite, m!.side]).toEqual([true, true, THREE.DoubleSide]);
+    // Before the other blended draws (fog, glass, particles), which are then tested against its surface.
+    expect(mesh.renderOrder).toBe(FLUID_RENDER_ORDER);
     // Built as three builds one group's draw: the mesh with that group's material.
     mesh.material = m!;
     const scene = litScene();
@@ -149,6 +152,17 @@ describe('the fluid shader', () => {
     // The same cells of a liquid that does not glow, and no liquid at all: no emitter (the shader grid alone holds none).
     expect(emitters(part, () => ({ colour: 0xffffff, pattern: 0 })).length).toBe(0);
     expect(emitters(null, looks).length).toBe(0);
+  });
+
+  it('leaves the light volume\'s grid of a chunk as it is on a liquid-only or gas-only change, and hands it the liquid', () => {
+    const { part, grid } = lavaPool(7);
+    expect(volumeChunkArgs({ kind: 'liquid', liquid: part })).toEqual([undefined, 0, part]);
+    expect(volumeChunkArgs({ kind: 'liquid' })).toEqual([undefined, 0, null]);
+    expect(volumeChunkArgs({ kind: 'gas' })[0]).toBeUndefined();
+    expect(volumeChunkArgs({ kind: 'gas' })[2]).toBeUndefined();
+    expect(volumeChunkArgs({ kind: 'draw', solid: -1, cells: grid, liquid: part })).toEqual([grid, -1, part]);
+    expect(volumeChunkArgs({ kind: 'shader', solid: 0 })).toEqual([null, 0, undefined]);
+    expect(volumeChunkArgs({ kind: 'remove' })).toEqual([null, -1, null]);
   });
 });
 

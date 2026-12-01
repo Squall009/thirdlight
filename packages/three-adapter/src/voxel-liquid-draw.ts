@@ -21,7 +21,8 @@
  *   (a world without liquid compiles nothing) and made again when the tier's
  *   terms change.
  * - **What it draws with**: the material library's clock and the waves'
- *   wind, held running while any program is made (`FluidLibrary.hold`); a view
+ *   wind, held running while any program is made where the page animates its
+ *   fluids (`FluidLibrary.hold`; Play and exports, not yet the Scene view); a view
  *   without a library (a bench page) draws with a still clock and a breeze.
  * - **Shadows.** It receives them and casts none (a liquid-only edit stays
  *   out of the cached static shadow maps).
@@ -35,7 +36,7 @@ import { cameraRelative } from './camera-relative';
 import { disposeObjectTree } from './dispose';
 import { markOccludee } from './occludees';
 import type { N } from './effects-tsl';
-import { applyFluidShader, FLUID_TERMS_BY_TIER, fluidGraphInputs, FluidUniforms, type FluidEnv, type FluidSurface, type FluidTerms } from './fluid-shader';
+import { applyFluidShader, FLUID_RENDER_ORDER, FLUID_TERMS_BY_TIER, fluidGraphInputs, FluidUniforms, type FluidEnv, type FluidSurface, type FluidTerms } from './fluid-shader';
 import { recordGlow } from './material-glow';
 import type { FluidLibrary } from './material-library';
 import { VOLUME_READ_KIND_KEY } from './voxel-light-volume-layout';
@@ -231,10 +232,14 @@ export class VoxelFluidLooks {
   /** Programs made (the built-in looks and the graphs drawn in their place). */
   programs = 0;
 
-  /** `library`: the page's material library's fluid side (null: none); `standIn`: the colour (hex) an id with no record draws. */
+  /**
+   * `library`: the page's material library's fluid side (null: none); `standIn`: the colour (hex) an id with no record
+   * draws; `animate`: the programs keep the library's clock running (false: they move only when something else does).
+   */
   constructor(
     library: FluidLibrary | null,
     private readonly standIn: (id: number) => number,
+    private readonly animate = true,
   ) {
     this.lib = library ?? stillFluidLibrary();
     this.terms = this.lib.terms();
@@ -290,7 +295,7 @@ export class VoxelFluidLooks {
   private look(id: number): FluidLook {
     let look = this.looks.get(id);
     if (look !== undefined) return look;
-    this.releaseClock ??= this.lib.hold();
+    if (this.animate) this.releaseClock ??= this.lib.hold();
     const r = this.recordOf(id);
     const m = cameraRelative(new MeshStandardNodeMaterial());
     m.name = 'voxel liquid';
@@ -383,6 +388,7 @@ export function liquidMesh(part: LiquidPart | null | undefined, looks: VoxelFlui
   mesh.matrixAutoUpdate = false;
   mesh.castShadow = false;
   mesh.receiveShadow = shadows;
+  mesh.renderOrder = FLUID_RENDER_ORDER;
   mesh.userData[VOXEL_LIQUID_KEY] = true;
   mesh.userData[VOXEL_LIQUID_IDS_KEY] = g.ids;
   mesh.userData['quads'] = g.quads;

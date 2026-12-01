@@ -392,6 +392,8 @@ export class SceneVoxels {
       // The worlds' answers of the rooms the see-through subjects stand in (the view's previews cut and fade them).
       // The liquid draws with the view's material library (its clock, the waves' wind, the tier's terms, graphs).
       fluid: () => adapter().materialLibrary?.()?.fluid ?? null,
+      // The Scene view does not keep drawing for its liquid yet: it moves when the view draws (the editor's fluid animation is its own item).
+      fluidAnimated: false,
       rooms: this.views.rooms,
     });
   }

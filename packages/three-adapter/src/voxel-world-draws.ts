@@ -75,7 +75,7 @@
 import type { ClusterLights } from './cluster-build';
 import * as THREE from 'three';
 import { frameSliceMs, residentBytes, threadProfiler, wallClock } from '@thirdlight/shared';
-import { chunkGrid, FloatingOrigin, MATERIAL_BITS, reliefFade, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGridSide, SKY_NONE, SkyColumns, SUN_TILE_TEXELS, VOXEL_SIZE_M, WETNESS_MAX, type ChunkDrawBatch, type ChunkEdge, type ChunkReliefWire, type FarSeenWire, type GridPlaceWire } from '@thirdlight/voxel';
+import { chunkGrid, FloatingOrigin, MATERIAL_BITS, reliefFade, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGridSide, SKY_NONE, SkyColumns, SUN_TILE_TEXELS, VOXEL_SIZE_M, WETNESS_MAX, type ChunkDrawBatch, type ChunkDrawWire, type ChunkEdge, type ChunkReliefWire, type FarSeenWire, type GridPlaceWire, type LiquidPart } from '@thirdlight/voxel';
 import { VoxelChunkView, voxelStandInLook } from './voxel-chunk-view';
 import { VoxelFluidLooks } from './voxel-liquid-draw';
 import type { FluidLibrary } from './material-library';
@@ -149,6 +149,8 @@ export interface VoxelWorldDrawsOptions {
   readonly materials?: readonly VoxelLookRecord[];
   /** The material library's fluid side the liquid draws with (its clock, the waves' wind, the tier, graphs; absent or null: a still clock). */
   fluid?(): FluidLibrary | null;
+  /** The liquid keeps the clock running, so the page draws frame after frame while it shows (default true; false: it moves only when the page draws for another reason). */
+  readonly fluidAnimated?: boolean;
   /**
    * A map's texture array, assembled from its slot list (absent, or null back: that map's neutral value). Arrays
    * replaced by later records are handed to `release` (absent: the host keeps them, e.g. its loader's cache).
@@ -177,6 +179,18 @@ export interface VoxelWorldDrawsOptions {
    * or null: the batches' cover is not drawn). Asked when a batch shows, so it may come with the adapter.
    */
   cover?(): Pick<VoxelCover, 'receive' | 'close' | 'setBudget'> | null;
+}
+
+/**
+ * What a level-0 chunk of a batch hands the light volume (`VoxelLightVolume.chunkGrid`): its shader grid (null with
+ * −1: it went; undefined: unchanged) and its liquid part (null: none; undefined: not in this change). A liquid-only or
+ * gas-only change brings that part alone, no grid: the grid the volume holds stands.
+ */
+export function volumeChunkArgs(c: Pick<ChunkDrawWire, 'kind' | 'cells' | 'solid' | 'liquid'>): [Uint16Array | null | undefined, number, LiquidPart | null | undefined] {
+  if (c.kind === 'remove') return [null, -1, null];
+  const gridless = c.kind === 'liquid' || c.kind === 'gas';
+  const liquid = c.kind === 'draw' || c.kind === 'liquid' ? (c.liquid ?? null) : undefined;
+  return [gridless ? undefined : (c.cells ?? null), c.solid ?? (c.cells !== undefined ? -1 : 0), liquid];
 }
 
 /** The quality level of `levels` (absent: the engine's) named `id` (else the highest) and the voxel texel density it keeps. */
@@ -849,13 +863,7 @@ export class VoxelWorldDraws {
     if (b.relief !== undefined) this.giveRelief(w, b.relief);
     if (b.shut !== undefined) w.casters?.set(b.shut);
     if (b.world === this.volumeWorld && this.volume !== null) {
-      for (const c of b.chunks) {
-        if ((c.level ?? 0) !== 0) continue;
-        // A liquid-only or gas-only change brings that part alone, no grid: the grid the volume holds stands.
-        const gridless = c.kind === 'liquid' || c.kind === 'gas';
-        const liquid = c.kind === 'remove' ? null : c.kind === 'draw' || c.kind === 'liquid' ? (c.liquid ?? null) : undefined;
-        this.volume.chunkGrid(c.cx, c.cy, c.cz, gridless ? undefined : c.kind === 'remove' ? null : (c.cells ?? null), c.kind === 'remove' ? -1 : (c.solid ?? (c.cells !== undefined ? -1 : 0)), liquid);
-      }
+      for (const c of b.chunks) if ((c.level ?? 0) === 0) this.volume.chunkGrid(c.cx, c.cy, c.cz, ...volumeChunkArgs(c));
     }
     this.applyWalk(b.world, b.walk, b.walkFeed);
     if (b.sky !== undefined) {
@@ -896,7 +904,7 @@ export class VoxelWorldDraws {
   /** The page's liquid programs, made with the first view (the material library is the adapter's, there by then). */
   private fluids(): VoxelFluidLooks {
     if (this.fluidLooks === null) {
-      this.fluidLooks = new VoxelFluidLooks(this.opts.fluid?.() ?? null, (id) => voxelStandInLook(id).colour);
+      this.fluidLooks = new VoxelFluidLooks(this.opts.fluid?.() ?? null, (id) => voxelStandInLook(id).colour, this.opts.fluidAnimated !== false);
       this.fluidLooks.setRecords(this.fluidRecords);
     }
     return this.fluidLooks;

@@ -195,7 +195,7 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 | 49a.5 | done 2026-12-01: waves (project-model `fluid-waves.ts`: a Gerstner sum of W1 `waves`, turned and driven by the wind, flat with none); the gust pattern moved to project-model `wind-gust.ts` (bytes, the GPU's read, scroll; the renderer imports it); runtime `WaveWind`, `RuntimeVoxels.wavesAt`; parity fixture `tests/fixtures/fluid-waves/`. Results §9 |
 | 49a.6 | done 2026-12-01: `ctx.water` (`at`: in-fluid, surface with waves, level, depth, bed, flow, density; `raycast`; `events()` and owners' `ctx.events`), swimming (optional `swimDepth`, `swimFloat`, `swimSpeed`, `swimClimbOut`; both profiles, free and on a plane; climbs out), the scene's wind to the waves. Buoyancy: owner stop (no dynamic bodies, §8). Results §9 |
 | 49a.7 | closed 2026-12-01: review (D901–D911), fixes, phase run at f1be8605 RED (relief: main's D829, D912 fixed; E12: D865, retaken; L34 lit, retaken; L3 lighting), check on 801d8791 green, picture read (none worse), acceptance-49a (5 q) on the review page. Buoyancy an owner stop. Merge and deploy wait for the owner. §9 |
-| 49b.0 | not started |
+| 49b.0 | done 2026-12-01: fluid-shader.ts, one TSL program for voxel liquid and mesh water (installWaterNodes and the plain look gone): waves from the one generic sum (TSL equals waveAt bit for bit on the CPU), depth colour, refraction (none at low), flow-dragged normals, foam, glow; graphs read W2; lava's cells reach the volume's emitters. D911 narrowed, D913 fixed. §9 |
 | 49b.1 | not started |
 | 49b.2 | not started |
 | 49b.3 | not started |
@@ -483,6 +483,40 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
      its two searches again (counted in `searched`, bounded by the moving cells).
   6. **A river refills only the world its scene names** (D909): the one world the objects that came in with it name;
      a river that came with none or more refills every world, as before. D906 left open (not small, see its row).
+- **2026-12-01 — 49b.0, defaults chosen, owner to confirm**:
+  1. **One wave sum for the CPU and the shader**: project-model's sum is written once over an arithmetic (`WaveMath`:
+     numbers for `waveAt`, bit for bit as before; TSL in `fluid-shader.ts`); each wave's period fraction is worked out
+     on the page in double precision before each render and handed in (render spec §1 *Waves*), never the clock.
+  2. **D911, the waves' wind**: the shader reads `WindField.waveSample` (the engine's gust pattern always, as the
+     simulation; a scene's noise texture stays the foliage's); the zones from the 4 m map and the scroll ticked per
+     frame stay as they were (small for 5 cm waves); the clocks differ (the page's material clock, the simulation's
+     step clock) and D911 stays open for that (its row).
+  3. **Order**: transparent, depth tested and written, both faces; a voxel liquid sorts before every other blended
+     draw (`FLUID_RENDER_ORDER` −1). What holds with the gas draw: fog over water and water seen through fog draw
+     right (fog after the water, tested against its surface); fog's thickness over water is read from the depth copy
+     made before the blended draws, so fog over a lake counts the water's depth too (thicker than it is); glass or
+     particles under the surface are hidden by it.
+  4. **Refraction** reads three's public viewport texture (one copy a render, at the render's size:
+     `FLUID_REFRACTION_SCALE` 1); `FLUID_TERMS_BY_TIER` switches it per tier (low none: the liquid blends over the
+     scene untinted, no copy made) until 49b.5 moves the row into `LIGHTING_TIER_SETTINGS`. No private three hook.
+  5. **Reflections** are the lit material's own (sky, environment, the SSR light where the tier draws it: the surface
+     writes depth and its default roughness 0.1 is under the SSR's 0.5).
+  6. **Colour**: deep share max(1 − T, haze) plus the Fresnel share of T, lit; what is seen through tinted toward the
+     shallow colour as it fades, added unlit; foam white over 90 % at most; glow × deep, unlit (render spec §1).
+  7. **Detail normals**: the fluid's normal map, else three's MaterialX noise (no texture shipped), two flow-map
+     phases of 2 s; on tops only. Tops are cut into 0.5 m cells on the page so the waves have vertices; the waves
+     fade to nothing over the first metre from the shore (the waterline keeps to its bank); a side's foot moves only
+     where it stands on a lower liquid.
+  8. **A liquid record's block** is its `voxel.fluid` over its params read as a `water` material's (so a liquid's
+     `color` is its deep colour); an id with no record draws the defaults in its stand-in colour.
+  9. **The glow to the light volume**: the volume keeps each chunk's liquid runs and makes glow grids (the shader grid
+     with a glowing liquid's cells written in) that its glows and emitters read; its colours, walk and light stops
+     read the shader grids as before.
+  10. **A graph in place of the look** compiles with the shader's terms as its `fluid` node; the waves move its
+      vertices (a graph's own vertex offset is not applied on a fluid's draw); the ripple outputs read flat until the
+      ripple field (49b.1). **Mesh water** has no shore of its own (its foam reads its vertical depth) and no flow but
+      its `flow` param's drift; a made spline's flow (UV1) and foam (COLOR_0) reach only a graph.
+  11. **The bench's lava** carries a fluid block (thick, rough, no bend, barely a ripple, slow), bench data only.
 
 ## 9. Results
 

@@ -23,8 +23,19 @@ import { MAT } from './world-kit';
 /** The worlds' water: its material record is the bench's (textures-cli.ts `--water`), never placed or taken out here. */
 export const BENCH_WATER_ID = MAT.water;
 
-/** The bench's lava: a liquid with a voxel id the world does not use, orange with an emissive glow colour. */
-export const BENCH_LAVA_MATERIAL = Object.freeze({ materialId: 'bench-lava-liquid', name: 'Bench lava (liquid)', shader: 'standard', params: { color: '#ff6a1a', emissive: '#ff5a14', emissiveIntensity: 4 }, textures: {}, voxel: { id: 4012, use: 'liquid' } });
+/**
+ * The bench's lava: a liquid with a voxel id the world does not use, orange with an emissive glow colour, and a fluid
+ * block that makes it lava rather than orange water: thick (nothing seen through it past a few centimetres), rough,
+ * no bend, barely a ripple, slow.
+ */
+export const BENCH_LAVA_MATERIAL = Object.freeze({
+  materialId: 'bench-lava-liquid',
+  name: 'Bench lava (liquid)',
+  shader: 'standard',
+  params: { color: '#ff6a1a', emissive: '#ff5a14', emissiveIntensity: 4 },
+  textures: {},
+  voxel: { id: 4012, use: 'liquid', fluid: { look: { deepColor: '#ff6a1a', shallowColor: '#ffb040', absorption: 40, scattering: 20, roughness: 0.7, refraction: 0, normalScale: 0.3 }, waves: { amplitude: 0.01 }, flow: { flowRate: 0.05 }, foam: { shoreWidth: 0 } } },
+});
 
 /** The lake (metres): the dig's ball centres and radius, the body's seed (its object's place) and level. */
 export const WATER_LAKE = Object.freeze({
