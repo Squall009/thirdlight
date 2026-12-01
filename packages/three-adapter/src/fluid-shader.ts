@@ -7,7 +7,12 @@
  *   to front by object), depth tested and writing depth (what is drawn after
  *   it, fog in front of it among them, is tested against the surface, and
  *   the reflections' rays start from it). Both faces: the surface seen from
- *   below draws too (the underwater look is a later pass's).
+ *   below draws too (the fog under it is the post stack's underwater pass,
+ *   fluid-underwater.ts).
+ * - **Seen from below**: inside Snell's window ({@link FLUID_SNELL_COS})
+ *   the world above shows through, bent by the normal; outside it the
+ *   surface mirrors the water under it (total internal reflection), drawn
+ *   as the fluid's underwater fog colour, unlit.
  * - **Waves** in the vertex stage: project-model's wave sum ({@link waveSum},
  *   the one definition the simulation's `ctx.water` reads), written in TSL
  *   by {@link TSL_WAVE_MATH} step for step, every row of the set summed and
@@ -99,6 +104,14 @@ export const FLUID_REFRACTION_SCALE = 1;
  */
 export const FLUID_RENDER_ORDER = -1;
 
+/**
+ * Snell's window seen from below: light from above reaches the eye only within the critical angle of the surface's
+ * normal (water's index 1.33: asin(1 / 1.33), about 48.6°), whose cosine this is; outside it the surface mirrors the
+ * water under it (total internal reflection). The edge is softened over this much of the cosine.
+ */
+export const FLUID_SNELL_COS = Math.sqrt(1 - 1 / (1.33 * 1.33));
+const FLUID_SNELL_EDGE = 0.04;
+
 /** Metres from the shore over which the waves grow from nothing to their full height (the waterline stays on its bank). */
 export const FLUID_WAVE_SHORE_FADE_M = 1;
 /** The most liquid a view ray is coloured through (metres): past it the deep colour alone. */
@@ -182,6 +195,8 @@ export class FluidUniforms {
   readonly foamSpeed = uniform(0);
   /** How strongly what moves through it stirs it (the ripples' and their foam's scale). */
   readonly interaction = uniform(1);
+  /** The fog colour seen under the surface: what the surface mirrors from below outside Snell's window. */
+  readonly underFog = uniform(new THREE.Color());
   /** Each wave's place in its period now (8, two vec4s), worked out on the page in double precision before each render. */
   private readonly fractionNodes: N[] = [];
   private wavelength = 1;
@@ -217,6 +232,7 @@ export class FluidUniforms {
     this.foamWidth.value = f.foam.shoreWidth!;
     this.foamSpeed.value = f.foam.speedThreshold!;
     this.interaction.value = f.foam.interaction!;
+    (this.underFog.value as THREE.Color).copy(linear(f.underwater.fogColor ?? FLUID_DEFAULTS.underwater.fogColor));
     const w = f.waves;
     const u = this.waves as unknown as Record<string, { value: number }>;
     u['amplitude']!.value = w.amplitude!;
@@ -304,6 +320,17 @@ function vertexWaves(p: FluidUniforms, s: FluidSurface, env: FluidEnv): { still:
 export function fluidWaveSum(waves: WaveInputs<N>, dirX: N, dirZ: N, amount: N, x: N, z: N, fraction: (i: number) => N): WaveSum<N> {
   const o = TSL_WAVE_MATH;
   return waveSum(o, waves, waveHeightScale(o, waves, amount), dirX, dirZ, x, z, float(0), WAVE_ROWS, (i) => select(waves.count.greaterThan(i), float(1), float(0)), fraction);
+}
+
+/**
+ * The waves' height over world point (x, z) (not over a still-surface point): project-model's `waveHeightAt` in TSL,
+ * step for step (the still point whose moved place lies over (x, z), three fixed steps back), with the wind read at
+ * the world point. What the underwater view splits the screen at.
+ */
+export function fluidWaveHeightAt(waves: WaveInputs<N>, dirX: N, dirZ: N, amount: N, x: N, z: N, fraction: (i: number) => N, steps = 3): N {
+  let s = fluidWaveSum(waves, dirX, dirZ, amount, x, z, fraction);
+  for (let i = 0; i < steps; i += 1) s = fluidWaveSum(waves, dirX, dirZ, amount, x.sub(s.dx), z.sub(s.dz), fraction);
+  return s.height;
 }
 
 /** The ripples at a world ground point `at` (vec2 x, z): their height by the fluid's interaction strength, and their normal (flat without a field). */
@@ -421,15 +448,18 @@ export function applyFluidShader(m: THREE.MeshStandardNodeMaterial, p: FluidUnif
   const view = normalize(cameraPosition.sub(positionWorld));
   const facing = clamp(abs(dot(view, f.normalWorld)), 0, 1);
   const grazing = pow(float(1).sub(facing), p.fresnel);
-  const deepShare = clamp(max(float(1).sub(T), haze).add(grazing.mul(T)), 0, 1);
+  // From below: the world above shows through inside Snell's window; outside it the surface mirrors the water under it.
+  const tir = f.below.mul(float(1).sub(smoothstep(FLUID_SNELL_COS - FLUID_SNELL_EDGE, FLUID_SNELL_COS + FLUID_SNELL_EDGE, facing)));
+  const deepShare = mix(clamp(max(float(1).sub(T), haze).add(grazing.mul(T)), 0, 1), tir, f.below);
   const tint = mix(vec3(1, 1, 1), p.shallow, float(1).sub(T));
   const foamShare = f.foam.mul(FLUID_FOAM_COVER);
-  const albedo = mix(p.deep.mul(deepShare), vec3(FLUID_FOAM_ALBEDO), foamShare);
-  const glow = p.glow.mul(p.deep);
+  const albedo = mix(p.deep.mul(deepShare).mul(float(1).sub(f.below)), vec3(FLUID_FOAM_ALBEDO), foamShare);
+  // The mirrored water is the underwater fog's colour, unlit (as the underwater view's fog).
+  const glow = p.glow.mul(p.deep).add(p.underFog.mul(tir));
   const seenThrough = float(1).sub(deepShare).mul(float(1).sub(foamShare));
   if (terms.refraction) {
     // The scene behind, read where the normal bends it; straight behind where that read lands in front of the surface.
-    const bendUv = f.normalWorld.xz.mul(p.refraction).mul(FLUID_REFRACTION_UV).mul(min(f.thickness, 1));
+    const bendUv = f.normalWorld.xz.mul(p.refraction).mul(FLUID_REFRACTION_UV).mul(max(min(f.thickness, 1), f.below));
     const bent = screenUV.add(bendUv);
     const bentZ = perspectiveDepthToViewZ(viewportDepthTexture(bent).x, cameraNear, cameraFar);
     const uv = select(bentZ.lessThan(positionView.z), bent, screenUV);

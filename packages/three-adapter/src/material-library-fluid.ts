@@ -15,6 +15,7 @@ import { MeshStandardNodeMaterial } from 'three/webgpu';
 import type { N } from './effects-tsl';
 import { applyFluidShader, FLUID_TERMS_BY_TIER, FluidUniforms, type FluidEnv, type FluidSurface, type FluidTerms } from './fluid-shader';
 import type { RippleField } from './fluid-ripples';
+import { Underwater } from './fluid-underwater';
 import { recordGlow } from './material-glow';
 import type { GraphFluid } from './material-graph-types';
 
@@ -41,6 +42,8 @@ export interface FluidLibrary {
   graph(materialId: string, inputs: GraphFluid, vertexOffset: N): { readonly material: THREE.Material; release(): void } | null;
   /** The water a mesh draws with when no material is put on it (a spline's made water): the fluid's defaults, the library's own. */
   meshWater(): THREE.Material;
+  /** The eye under a fluid's surface: the views that draw liquid answer it, the post stack's underwater pass and the page's sound read it. */
+  readonly underwater: Underwater;
 }
 
 /**
@@ -66,13 +69,17 @@ export class LibraryFluids {
   /** Compiled graphs fluid draws hold (by digest, counted). */
   private readonly digests = new Map<string, number>();
   private water: { readonly material: MeshStandardNodeMaterial; readonly release: () => void } | null = null;
+  /** The eye under a fluid's surface (the views' answers, the underwater pass, the listener's muffle). */
+  readonly underwater: Underwater;
 
   constructor(
     readonly env: FluidEnv & { readonly ripples: RippleField },
     private readonly loadTexture: (assetId: string, holder: string) => Promise<THREE.Texture | null>,
     private readonly releaseTextures: (holder: string) => void,
     private readonly changed: () => void,
-  ) {}
+  ) {
+    this.underwater = new Underwater(env, () => this.tier);
+  }
 
   /** Some fluid draw holds the clock running. */
   get holding(): boolean {
@@ -158,6 +165,7 @@ export class LibraryFluids {
         };
       },
       meshWater: () => this.meshWater(),
+      underwater: this.underwater,
     };
   }
 

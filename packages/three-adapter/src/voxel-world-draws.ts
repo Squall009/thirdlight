@@ -77,6 +77,7 @@ import * as THREE from 'three';
 import { frameSliceMs, residentBytes, threadProfiler, wallClock } from '@thirdlight/shared';
 import { chunkGrid, FloatingOrigin, MATERIAL_BITS, reliefFade, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGridSide, SKY_NONE, SkyColumns, SUN_TILE_TEXELS, VOXEL_SIZE_M, WETNESS_MAX, type ChunkDrawBatch, type ChunkDrawWire, type ChunkEdge, type ChunkReliefWire, type FarSeenWire, type GridPlaceWire, type LiquidPart } from '@thirdlight/voxel';
 import { VoxelChunkView, voxelStandInLook } from './voxel-chunk-view';
+import type { FluidEyeAnswer } from './fluid-underwater';
 import { VoxelFluidLooks } from './voxel-liquid-draw';
 import type { FluidLibrary } from './material-library';
 import { WorldLooks, type VoxelTextureResidency } from './voxel-world-looks';
@@ -904,10 +905,25 @@ export class VoxelWorldDraws {
   /** The page's liquid programs, made with the first view (the material library is the adapter's, there by then). */
   private fluids(): VoxelFluidLooks {
     if (this.fluidLooks === null) {
-      this.fluidLooks = new VoxelFluidLooks(this.opts.fluid?.() ?? null, (id) => voxelStandInLook(id).colour, this.opts.fluidAnimated !== false);
+      const library = this.opts.fluid?.() ?? null;
+      this.fluidLooks = new VoxelFluidLooks(library, (id) => voxelStandInLook(id).colour, this.opts.fluidAnimated !== false);
       this.fluidLooks.setRecords(this.fluidRecords);
+      // The underwater view and the listener ask these worlds where the eye stands in their liquid.
+      if (library !== null) this.unregister.push(library.underwater.watch((at) => this.liquidEye(at), () => this.fluidLooks?.built === true));
     }
     return this.fluidLooks;
+  }
+
+  /** The liquid at a world point (the eye) in these worlds' drawn chunks: one holding it, else the highest surface just under it. */
+  private liquidEye(at: THREE.Vector3): FluidEyeAnswer | null {
+    let best: { inside: boolean; material: number; surfaceY: number } | null = null;
+    for (const w of this.worlds.values()) {
+      const a = w.view.liquidEye(at);
+      if (a === null) continue;
+      if (a.inside || best === null || a.surfaceY > best.surfaceY) best = a;
+      if (a.inside) break;
+    }
+    return best === null || this.fluidLooks === null ? null : { ...best, fluid: this.fluidLooks.fluidOf(best.material) };
   }
 
   dispose(): void {

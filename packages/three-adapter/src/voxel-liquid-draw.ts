@@ -31,7 +31,7 @@ import * as THREE from 'three';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 import { isVoxelMaterial, mergeVoxelFluid, resolveMaterialInstances, resolveVoxelFluid, waterParamsAsFluid, type MaterialDef, type ResolvedVoxelFluid, type VoxelFluid } from '@thirdlight/project-model';
-import { LIQUID_FACE_NORMALS, LIQUID_FLOW_STEPS_PER_MS, LIQUID_SHORE_STEPS_PER_CELL, LIQUID_STEPS_PER_CELL, LIQUID_VERTEX_BYTES, mediumQuad, VOXEL_SIZE_M, type LiquidPart } from '@thirdlight/voxel';
+import { LIQUID_FACE_NORMALS, LIQUID_FLOW_STEPS_PER_MS, LIQUID_SHORE_STEPS_PER_CELL, LIQUID_STEPS_PER_CELL, LIQUID_VERTEX_BYTES, liquidEyeIn, mediumQuad, VOXEL_SIZE_M, type LiquidEyeAnswer, type LiquidPart } from '@thirdlight/voxel';
 import { cameraRelative } from './camera-relative';
 import { disposeObjectTree } from './dispose';
 import { markOccludee } from './occludees';
@@ -285,6 +285,11 @@ export class VoxelFluidLooks {
     });
   }
 
+  /** Liquid `id`'s fluid block as it draws (its record's, else the defaults in its stand-in colour). */
+  fluidOf(id: number): ResolvedVoxelFluid {
+    return this.recordOf(id).fluid;
+  }
+
   private recordOf(id: number): FluidRecordLook {
     const r = this.records.get(id);
     if (r !== undefined) return r;
@@ -395,10 +400,11 @@ export function liquidMesh(part: LiquidPart | null | undefined, looks: VoxelFlui
   return mesh;
 }
 
-/** What a view's chunk draw holds of its liquid: its group, its liquid mesh and its bytes. */
+/** What a view's chunk draw holds of its liquid: its group, its liquid mesh, its liquid part (the runs the eye is looked up in) and its bytes. */
 export interface LiquidHolder {
   readonly group: THREE.Group;
   liquid: THREE.Mesh | null;
+  liquidPart: LiquidPart | null;
   bytes: number;
 }
 
@@ -437,6 +443,17 @@ export class VoxelLiquidDraws {
     return mesh;
   }
 
+  /** What a chunk's draw keeps of a liquid part for the eye (null: liquid not drawn, or none). */
+  kept(part: LiquidPart | null | undefined): LiquidPart | null {
+    return this.drawn && part != null && part.runCount > 0 ? part : null;
+  }
+
+  /** The liquid at the eye (x, y, z: cells of the view's grid) from the drawn chunks' runs (`liquidEyeIn`), or null. */
+  eyeAt(edge: number, x: number, y: number, z: number): LiquidEyeAnswer | null {
+    if (!this.drawn) return null;
+    return liquidEyeIn({ edge, part: (cx, cy, cz) => this.find(cx, cy, cz)?.liquidPart }, x, y, z);
+  }
+
   /** A liquid mesh began to be drawn. */
   shown(mesh: THREE.Mesh | null): void {
     if (mesh === null) return;
@@ -470,6 +487,7 @@ export class VoxelLiquidDraws {
       this.gone(old, true);
     }
     m.liquid = this.mesh(part);
+    m.liquidPart = this.kept(part);
     if (m.liquid !== null) {
       m.group.add(m.liquid);
       m.bytes += geometryBytes(m.liquid.geometry);
