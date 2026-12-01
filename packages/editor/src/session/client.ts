@@ -972,6 +972,16 @@ export class SessionClient extends SessionClientCore {
    * Which textures carry a height in A, as the backend checks a layered surface's albedos: `height`, `flat` (none:
    * its blends are soft, a brightness height stands in), or null (not a readable single texture). Null on a failure.
    */
+  /** The material ids the cells of the project's voxel worlds hold, recorded or not (empty: none, or not known). */
+  async heldVoxelIds(): Promise<ReadonlySet<number>> {
+    try {
+      const r = await this.request<{ ok: true; ids: number[] }>(`/projects/${this.cfg.projectId}/voxel-ids`, { method: 'GET' });
+      return new Set(r.ids);
+    } catch {
+      return new Set();
+    }
+  }
+
   async heightInAlpha(ids: readonly string[]): Promise<Readonly<Record<string, 'height' | 'flat' | null>> | null> {
     try {
       const r = await this.request<{ ok: true; textures: Record<string, 'height' | 'flat' | null> }>(`/projects/${this.cfg.projectId}/content/textures/height-alpha?ids=${ids.map(encodeURIComponent).join(',')}`, { method: 'GET' });

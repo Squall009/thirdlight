@@ -15,7 +15,9 @@
  *   above. Where a river runs inside the reach of a water body it meets
  *   (`bodies`), its cells under the body's level are written as the body's
  *   liquid at that level, so the two join and the body takes them as its
- *   own.
+ *   own. Its bank is written wet (water/bank.ts): in each column within a
+ *   cell past its half width, the solid cells from the course's height up,
+ *   most at the waterline and fading over `BANK_WET_HEIGHT_M`.
  * Past the half width, within the shoulder's width, the ground is brought to
  * the course by the shoulder's slope: ground above the line rising from the
  * edge is cut away and open cells under the line falling from it are filled
@@ -33,7 +35,9 @@ import { cellInWorld, WORLD_CELL_MAX_XZ, WORLD_CELL_MAX_Y, WORLD_CELL_MIN_XZ, WO
 import { recordValue, SHAPE_FULL, valueMaterial, valueRole, valueShape, valueWetness, VOXEL_ROLE } from '../record';
 import { isMediumRole } from '../role-traits';
 import type { CellBox } from '../stroke';
+import { BANK_WET_HEIGHT_M, bankWetness, wetsAsBank, withWetness } from '../water/bank';
 import { fillShapeAt, liquidValue } from '../water/level-fill';
+import { COURSE_BUCKET_M, COURSE_SEGMENT_FLOATS, courseIndex, courseNearest, courseSegments, segmentBox, type CourseIndex, type CourseNear } from './course';
 import type { GeneratedDefinition } from './generator';
 import type { GroundReader, WorldWriter } from './world-writer';
 
@@ -69,19 +73,10 @@ export interface SplineVoxelDefinition extends GeneratedDefinition {
 }
 
 /** The spline writer's version: moves whenever what it writes changes. */
-export const SPLINE_WRITER_VERSION = 1;
+export const SPLINE_WRITER_VERSION = 2;
 
-/** Metres of the buckets segments are indexed by. */
-const BUCKET_M = 16;
-
-interface Course {
-  /** Segments: ax, az, bx, bz, ay, by, and the half widths at a and b. */
-  readonly seg: Float64Array;
-  /** An open course's ends: the first point and the way the course leaves it, the last point and the way it arrives (null: closed). */
-  readonly cap: readonly number[] | null;
-  readonly buckets: Map<number, number[]>;
-  /** Half width plus shoulder: how far from the line a column is touched (metres). */
-  readonly reach: number;
+interface Course extends CourseIndex {
+  /** The cells it can write or read (null: none). */
   readonly box: CellBox | null;
   /** Per bucket, the lowest and highest course height of its segments (metres). */
   readonly heights: Map<number, [number, number]>;
@@ -89,58 +84,39 @@ interface Course {
 
 const courses = new WeakMap<SplineVoxelDefinition, Course>();
 
-const bucketKey = (bx: number, bz: number): number => (bx + 32768) * 65536 + (bz + 32768);
-
 function courseOf(def: SplineVoxelDefinition): Course {
   const hit = courses.get(def);
   if (hit !== undefined) return hit;
-  const p = def.samples;
-  const n = Math.floor(p.length / 4);
-  const segs = def.closed && n >= 3 ? n : n - 1;
-  const seg = new Float64Array(Math.max(0, segs) * 8);
-  const sh = def.shoulder?.width ?? 0;
-  let maxHalf = 0;
-  for (let i = 0; i < n; i++) maxHalf = Math.max(maxHalf, p[i * 4 + 3]! / 2);
-  const reach = maxHalf + sh;
-  const buckets = new Map<number, number[]>();
+  const segments = courseSegments(def.samples, def.closed);
+  const s = segments.seg;
   const heights = new Map<number, [number, number]>();
+  const index = courseIndex(segments, sideReach(def), (key, k) => {
+    const o = k * COURSE_SEGMENT_FLOATS;
+    const lo = Math.min(s[o + 4]!, s[o + 5]!);
+    const hi = Math.max(s[o + 4]!, s[o + 5]!);
+    const h = heights.get(key);
+    if (h === undefined) heights.set(key, [lo, hi]);
+    else {
+      h[0] = Math.min(h[0], lo);
+      h[1] = Math.max(h[1], hi);
+    }
+  });
   let minX = Infinity;
   let minZ = Infinity;
   let maxX = -Infinity;
   let maxZ = -Infinity;
   let minY = Infinity;
   let maxY = -Infinity;
+  const segs = s.length / COURSE_SEGMENT_FLOATS;
   for (let k = 0; k < segs; k++) {
-    const a = k * 4;
-    const b = ((k + 1) % n) * 4;
-    seg.set([p[a]!, p[a + 2]!, p[b]!, p[b + 2]!, p[a + 1]!, p[b + 1]!, p[a + 3]! / 2, p[b + 3]! / 2], k * 8);
-    const r = Math.max(p[a + 3]!, p[b + 3]!) / 2 + sh;
-    const x0 = Math.min(p[a]!, p[b]!) - r;
-    const x1 = Math.max(p[a]!, p[b]!) + r;
-    const z0 = Math.min(p[a + 2]!, p[b + 2]!) - r;
-    const z1 = Math.max(p[a + 2]!, p[b + 2]!) + r;
+    const [x0, x1, z0, z1] = segmentBox(s, k, index.reach);
+    const o = k * COURSE_SEGMENT_FLOATS;
     minX = Math.min(minX, x0);
     maxX = Math.max(maxX, x1);
     minZ = Math.min(minZ, z0);
     maxZ = Math.max(maxZ, z1);
-    minY = Math.min(minY, p[a + 1]!, p[b + 1]!);
-    maxY = Math.max(maxY, p[a + 1]!, p[b + 1]!);
-    for (let bx = Math.floor(x0 / BUCKET_M); bx <= Math.floor(x1 / BUCKET_M); bx++) {
-      for (let bz = Math.floor(z0 / BUCKET_M); bz <= Math.floor(z1 / BUCKET_M); bz++) {
-        const key = bucketKey(bx, bz);
-        const list = buckets.get(key);
-        if (list === undefined) buckets.set(key, [k]);
-        else list.push(k);
-        const lo = Math.min(p[a + 1]!, p[b + 1]!);
-        const hi = Math.max(p[a + 1]!, p[b + 1]!);
-        const h = heights.get(key);
-        if (h === undefined) heights.set(key, [lo, hi]);
-        else {
-          h[0] = Math.min(h[0], lo);
-          h[1] = Math.max(h[1], hi);
-        }
-      }
-    }
+    minY = Math.min(minY, s[o + 4]!, s[o + 5]!);
+    maxY = Math.max(maxY, s[o + 4]!, s[o + 5]!);
   }
   let box: CellBox | null = null;
   const c = VOXEL_SIZE_M;
@@ -156,29 +132,17 @@ function courseOf(def: SplineVoxelDefinition): Course {
     };
     if (box.minX > box.maxX || box.minZ > box.maxZ || box.minY > box.maxY) box = null;
   }
-  let cap: number[] | null = null;
-  if (!(def.closed && n >= 3) && n >= 2) {
-    // The directions at the ends from the first and last samples far enough apart to give one.
-    const dir = (from: number, step: number): [number, number] => {
-      for (let j = from + step; j >= 0 && j < n; j += step) {
-        const dx = (p[j * 4]! - p[from * 4]!) * step;
-        const dz = (p[j * 4 + 2]! - p[from * 4 + 2]!) * step;
-        if (Math.hypot(dx, dz) > 1e-6) return [dx, dz];
-      }
-      return [0, 0];
-    };
-    const [sdx, sdz] = dir(0, 1);
-    const [edx, edz] = dir(n - 1, -1);
-    cap = [p[0]!, p[2]!, sdx, sdz, p[(n - 1) * 4]!, p[(n - 1) * 4 + 2]!, edx, edz];
-  }
-  const out: Course = { seg, cap, buckets, reach, box, heights };
+  const out: Course = { ...index, box, heights };
   courses.set(def, out);
   return out;
 }
 
+/** How far past its half width the course writes or reads (metres): its shoulder, or a river's wet bank. */
+const sideReach = (def: SplineVoxelDefinition): number => Math.max(def.shoulder?.width ?? 0, def.kind === 'river' ? VOXEL_SIZE_M : 0);
+
 /** How far above and below the course it writes or reads (metres). */
 function vertical(def: SplineVoxelDefinition): { up: number; down: number } {
-  return { up: Math.max(def.clear, shoulderRise(def)), down: (def.kind === 'river' ? def.depth : 0) + (def.bed?.depth ?? 0) + VOXEL_SIZE_M * 2 + shoulderRise(def) };
+  return { up: Math.max(def.clear, shoulderRise(def), def.kind === 'river' ? BANK_WET_HEIGHT_M : 0), down: (def.kind === 'river' ? def.depth : 0) + (def.bed?.depth ?? 0) + VOXEL_SIZE_M * 2 + shoulderRise(def) };
 }
 
 /** The chunks of the world grid the course can write or read: each bucket it crosses, over the heights there. */
@@ -192,10 +156,10 @@ function courseChunks(def: SplineVoxelDefinition, grid: ChunkGrid): ChunkCoord[]
   for (const [key, [lo, hi]] of course.heights) {
     const bx = Math.floor(key / 65536) - 32768;
     const bz = (key % 65536) - 32768;
-    const x0 = Math.max(course.box.minX, Math.floor((bx * BUCKET_M) / c));
-    const x1 = Math.min(course.box.maxX, Math.floor(((bx + 1) * BUCKET_M) / c) - 1);
-    const z0 = Math.max(course.box.minZ, Math.floor((bz * BUCKET_M) / c));
-    const z1 = Math.min(course.box.maxZ, Math.floor(((bz + 1) * BUCKET_M) / c) - 1);
+    const x0 = Math.max(course.box.minX, Math.floor((bx * COURSE_BUCKET_M) / c));
+    const x1 = Math.min(course.box.maxX, Math.floor(((bx + 1) * COURSE_BUCKET_M) / c) - 1);
+    const z0 = Math.max(course.box.minZ, Math.floor((bz * COURSE_BUCKET_M) / c));
+    const z1 = Math.min(course.box.maxZ, Math.floor(((bz + 1) * COURSE_BUCKET_M) / c) - 1);
     const y0 = Math.max(course.box.minY, Math.floor((lo - down) / c) - 1);
     const y1 = Math.min(course.box.maxY, Math.ceil((hi + up) / c) + 1);
     if (x0 > x1 || z0 > z1 || y0 > y1) continue;
@@ -206,45 +170,6 @@ function courseChunks(def: SplineVoxelDefinition, grid: ChunkGrid): ChunkCoord[]
 
 /** How far a shoulder reaches up or down from the course (metres). */
 const shoulderRise = (def: SplineVoxelDefinition): number => (def.shoulder === null ? 0 : def.shoulder.width * def.shoulder.slope);
-
-/** A column's place against the course: metres from its line, its height and half width there. */
-interface Near {
-  d: number;
-  y: number;
-  half: number;
-}
-
-/** The nearest place on the course to (x, z) within its reach (false: none). */
-function nearest(c: Course, x: number, z: number, out: Near): boolean {
-  const list = c.buckets.get(bucketKey(Math.floor(x / BUCKET_M), Math.floor(z / BUCKET_M)));
-  if (list === undefined) return false;
-  const e = c.cap;
-  // An open course ends square at its first and last points.
-  if (e !== null && ((x - e[0]!) * e[2]! + (z - e[1]!) * e[3]! < 0 || (x - e[4]!) * e[6]! + (z - e[5]!) * e[7]! > 0)) return false;
-  let best = Infinity;
-  const s = c.seg;
-  for (const k of list) {
-    const o = k * 8;
-    const ax = s[o]!;
-    const az = s[o + 1]!;
-    const dx = s[o + 2]! - ax;
-    const dz = s[o + 3]! - az;
-    const len2 = dx * dx + dz * dz;
-    const u = len2 > 0 ? Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / len2)) : 0;
-    const px = ax + dx * u - x;
-    const pz = az + dz * u - z;
-    const d = Math.hypot(px, pz);
-    const half = s[o + 6]! + (s[o + 7]! - s[o + 6]!) * u;
-    // The nearest by distance past the edge, so a narrow segment beside a wide one does not take a column the wide one covers.
-    const past = d - half;
-    if (past >= best) continue;
-    best = past;
-    out.d = d;
-    out.half = half;
-    out.y = s[o + 4]! + (s[o + 5]! - s[o + 4]!) * u;
-  }
-  return Number.isFinite(best);
-}
 
 /** Ground the shoulders cut and fill against: not air and not liquid. */
 const solid = (v: number): boolean => v !== 0 && !isMediumRole(valueRole(v));
@@ -265,9 +190,14 @@ class Column {
     this.rows.length = 0;
     this.values.length = 0;
   }
+  /** The value written at a row (undefined: none). */
+  at(row: number): number | undefined {
+    const i = this.rows.indexOf(row);
+    return i < 0 ? undefined : this.values[i];
+  }
 }
 
-function writeColumn(def: SplineVoxelDefinition, near: Near, x: number, z: number, ground: GroundReader, col: Column): void {
+function writeColumn(def: SplineVoxelDefinition, near: CourseNear, x: number, z: number, ground: GroundReader, col: Column): void {
   const c = VOXEL_SIZE_M;
   const top = near.y / c;
   const inside = near.d <= near.half;
@@ -327,7 +257,11 @@ function writeColumn(def: SplineVoxelDefinition, near: Near, x: number, z: numbe
     if (sh !== null && rise > 0) fillFrom(bottom - 1, Math.floor(top - rise), bottom);
     return;
   }
-  if (sh === null) return;
+  if (sh === null) {
+    // A river's bank beside it, wet.
+    if (def.kind === 'river' && near.d - near.half <= VOXEL_SIZE_M) wetBank(near, x, z, ground, col);
+    return;
+  }
   const e = (near.d - near.half) / c;
   const cut = top + e * sh.slope;
   const bank = top - e * sh.slope;
@@ -342,6 +276,19 @@ function writeColumn(def: SplineVoxelDefinition, near: Near, x: number, z: numbe
   }
   // Fill: open cells under the line falling from the edge, down to the ground or as low as the shoulder reaches.
   if (bank > top - rise) fillFrom(Math.ceil(bank) - 1, Math.floor(top - rise), bank);
+  // The bank as the shoulder left it, wet.
+  if (def.kind === 'river' && near.d - near.half <= VOXEL_SIZE_M) wetBank(near, x, z, ground, col);
+}
+
+/** A river's bank in a column beside it: its solid cells (as written, else the ground's) from the course's height up, wet by their height over it. */
+function wetBank(near: CourseNear, x: number, z: number, ground: GroundReader, col: Column): void {
+  const c = VOXEL_SIZE_M;
+  for (let r = Math.floor(near.y / c); ; r++) {
+    const w = bankWetness(r * c - near.y);
+    if (w === 0) break;
+    const v = col.at(r) ?? ground.value(x, r, z);
+    if (wetsAsBank(v)) col.put(r, withWetness(v, w));
+  }
 }
 
 function chunkWrites(def: SplineVoxelDefinition, grid: ChunkGrid, cx: number, cy: number, cz: number, ground: GroundReader, out: CellDelta): void {
@@ -354,14 +301,14 @@ function chunkWrites(def: SplineVoxelDefinition, grid: ChunkGrid, cx: number, cy
   const z0 = cz << s;
   const e = grid.edge;
   if (x0 > b.maxX || x0 + e - 1 < b.minX || z0 > b.maxZ || z0 + e - 1 < b.minZ || y0 > b.maxY || y0 + e - 1 < b.minY) return;
-  const near: Near = { d: 0, y: 0, half: 0 };
+  const near: CourseNear = { d: 0, y: 0, half: 0, tx: 0, tz: 0 };
   const col = new Column();
   const c = VOXEL_SIZE_M;
   for (let lx = 0; lx < e; lx++) {
     for (let lz = 0; lz < e; lz++) {
       const x = x0 + lx;
       const z = z0 + lz;
-      if (!nearest(course, (x + 0.5) * c, (z + 0.5) * c, near) || near.d > near.half + (def.shoulder?.width ?? 0)) continue;
+      if (!courseNearest(course, (x + 0.5) * c, (z + 0.5) * c, near) || near.d > near.half + sideReach(def)) continue;
       col.clear();
       writeColumn(def, near, x, z, ground, col);
       if (col.rows.length === 0) continue;

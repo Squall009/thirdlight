@@ -15,6 +15,8 @@ export interface Character3DStatus {
   readonly climbing: boolean;
   /** The climb volume it holds on to (null: none). */
   readonly climbVolume: string | null;
+  /** It swims (in a fluid deep enough). */
+  readonly swimming: boolean;
   /** Radians about +Y, 0 facing +Z. */
   readonly yaw: number;
 }

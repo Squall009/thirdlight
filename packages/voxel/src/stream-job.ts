@@ -28,6 +28,7 @@
  * - **Buffers** travel as transfer lists: chunk payloads (chunk-wire.ts),
  *   aprons, stored bytes and undo records move, they are not copied.
  */
+import type { FlowField } from './water/flow';
 import type { Apron } from './apron';
 import type { AssemblyRulesRef } from './assembly';
 import type { ChunkPayload } from './chunk-wire';
@@ -182,6 +183,11 @@ export interface DeriveInput {
    * its edges toward them whole. A section not named derives no relief.
    */
   readonly relief?: { readonly n: number; readonly ids: readonly number[]; readonly plain: readonly number[] };
+  /**
+   * The world's flow records its liquid's vertices read (water/flow.ts), cut to the guides' segments that reach the
+   * chunk (`flowFieldNear`). Absent: no guide reaches it (a surface flows by its slope alone).
+   */
+  readonly flow?: FlowField;
 }
 
 /** A chunk-tree node's 8 children (octant order: bit 0 x, bit 1 y, bit 2 z; null: air, or not known). */

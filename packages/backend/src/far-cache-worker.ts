@@ -15,7 +15,7 @@
  */
 import { parentPort } from 'node:worker_threads';
 
-import { bakeFarFineColumn, buildFarCacheInto, FarWorldSource, plantTileJob, rebuildFarWorldCache, runFarBakeFromCache, type FarBakeResult, type FarBakeRunner, type FarBakeTask, type FarFineResult, type FarFineTask, type PlantTileResult, type PlantTileTask } from '@thirdlight/workspace';
+import { bakeFarFineColumn, buildFarCacheInto, farSeaKey, FarWorldSource, plantTileJob, rebuildFarWorldCache, runFarBakeFromCache, type FarBakeResult, type FarBakeRunner, type FarBakeTask, type FarFineResult, type FarFineTask, type PlantTileResult, type PlantTileTask } from '@thirdlight/workspace';
 
 import type { FarCacheTask } from './far-cache-runner';
 import { threadPoolRun, type ThreadAnswer, type ThreadJob } from './far-cache-threads';
@@ -26,7 +26,7 @@ function threadedBake(): FarBakeRunner {
 }
 
 /** The world a fine bake thread reads, kept while its jobs name the same folder. */
-let fineWorld: FarWorldSource | null = null;
+let fineWorld: { key: string; world: FarWorldSource } | null = null;
 
 /** Posts a job's answer, its entries' bytes moved rather than copied. */
 function answer(id: number, result: FarBakeResult | FarFineResult): void {
@@ -51,8 +51,9 @@ parentPort?.on('message', (t: FarCacheTask | ThreadJob<FarBakeTask> | ThreadJob<
       if (t.kind === 'bake') answer(t.id, runFarBakeFromCache((t as ThreadJob<FarBakeTask>).task));
       else {
         const task = (t as ThreadJob<FarFineTask>).task;
-        if (fineWorld?.worldDir !== task.worldDir) fineWorld = new FarWorldSource(task.worldDir);
-        answer(t.id, bakeFarFineColumn(fineWorld, task));
+        const key = `${task.worldDir}\u0000${JSON.stringify(task.grids ?? [])}\u0000${farSeaKey(task.sea)}`;
+        if (fineWorld?.key !== key) fineWorld = { key, world: new FarWorldSource(task.worldDir, task.grids, true, task.sea ?? null) };
+        answer(t.id, bakeFarFineColumn(fineWorld.world, task));
       }
     } catch (e) {
       parentPort!.postMessage({ id: t.id, ok: false, error: e instanceof Error ? e.message : String(e) } satisfies ThreadAnswer<never>);
@@ -63,13 +64,13 @@ parentPort?.on('message', (t: FarCacheTask | ThreadJob<FarBakeTask> | ThreadJob<
   void (async () => {
     try {
       if (job.kind === 'build') {
-        await buildFarCacheInto(job.worldDir, job.fresh, { bake: threadedBake(), grids: job.grids });
+        await buildFarCacheInto(job.worldDir, job.fresh, { bake: threadedBake(), grids: job.grids, sea: job.sea });
         parentPort!.postMessage({ id: job.id, ok: true });
       } else {
         parentPort!.postMessage({
           id: job.id,
           ok: true,
-          report: rebuildFarWorldCache(job.worldDir, job.cacheDir, job.chunks, job.grids),
+          report: rebuildFarWorldCache(job.worldDir, job.cacheDir, job.chunks, job.grids, job.sea),
         });
       }
     } catch (e) {

@@ -24,6 +24,12 @@
  * by quarter turns and mirrored). Versions 2 and 3 are read as before and
  * stay what they are.
  *
+ * Version 5 adds to version 4 and changes nothing of it: a stroke's
+ * `waterTable` (true: made with the world's water-table preview on, so
+ * ground it opens below the table's level fills from it; absent: it does
+ * not). Only strokes that can open ground carry it (brush, fill, stamp, dig,
+ * copy). Versions 2–4 are read as before and stay what they are.
+ *
  * Positions are in cells of the command's grid (the world grid, or a
  * structure's own grid), continuous: cell (x, y, z) spans [x, x + 1) on each
  * axis, so its centre is x + 0.5.
@@ -34,13 +40,13 @@ import { VOXEL_GRID_ID_MAX } from './region-file';
 import { isGasRole, isMediumRole } from './role-traits';
 
 /** The edit command format this build writes. */
-export const VOXEL_EDIT_VERSION = 4;
+export const VOXEL_EDIT_VERSION = 5;
 
 /** The edit command versions this build reads: each is read as it was written. */
-export const VOXEL_EDIT_VERSIONS: readonly number[] = Object.freeze([2, 3, 4]);
+export const VOXEL_EDIT_VERSIONS: readonly number[] = Object.freeze([2, 3, 4, 5]);
 
 /** A version this build reads. */
-export type EditVersion = 2 | 3 | 4;
+export type EditVersion = 2 | 3 | 4 | 5;
 
 /**
  * What a stroke does to the cells it covers:
@@ -111,6 +117,8 @@ interface EditBase {
   readonly v: EditVersion;
   /** The grid edited: 0 the world grid, else a structure's own grid. */
   readonly grid: number;
+  /** Version 5, a stroke that opens ground: made with the water table's preview on (absent: off). */
+  readonly waterTable?: true;
 }
 
 /** A brush stroke: one shape dragged through dab centres; a cell's coverage is the most any dab gives it. */
@@ -182,7 +190,7 @@ export interface DigEdit extends EditBase {
  * the media it reaches instead.
  */
 export interface FloodEdit extends EditBase {
-  readonly v: 3 | 4;
+  readonly v: 3 | 4 | 5;
   readonly kind: 'flood';
   /** The cell the fill starts from (above the level: from the level's row in its column). */
   readonly seed: readonly [number, number, number];
@@ -209,7 +217,7 @@ export type CopyTurn = 0 | 1 | 2 | 3;
  * are left out of the canonical form, so one copy has one payload.
  */
 export interface CopyEdit extends EditBase {
-  readonly v: 4;
+  readonly v: 4 | 5;
   readonly kind: 'copy';
   /** The source cells, both corners inclusive. */
   readonly min: readonly [number, number, number];
@@ -378,7 +386,7 @@ function cellList(v: unknown, path: string): number[] {
 }
 
 /** A copy's fields rebuilt (version 4): the source box, where it lands (inside the world), and its options. */
-function copyEdit(o: Json, grid: number): CopyEdit {
+function copyEdit(o: Json, grid: number, v: 4 | 5): CopyEdit {
   only(o, '', ['v', 'grid', 'kind', 'min', 'max', 'to', 'turn', 'mirror', 'move', 'skipAir']);
   const min = triple(o.min, '/min', (x, p) => int(x, p, -0x8000, 0x7fff));
   const max = triple(o.max, '/max', (x, p) => int(x, p, -0x8000, 0x7fff));
@@ -394,7 +402,7 @@ function copyEdit(o: Json, grid: number): CopyEdit {
   const ez = max[2] - min[2];
   const [dx, dz] = turn % 2 === 1 ? [ez, ex] : [ex, ez];
   if (!cellInWorld(...to) || !cellInWorld(to[0] + dx, to[1] + max[1] - min[1], to[2] + dz)) throw new EditCommandError('/to', 'the copy lands outside the world');
-  return { v: 4, grid, kind: 'copy', min, max, to, ...(turn !== 0 ? { turn: turn as 1 | 2 | 3 } : {}), ...(mirror !== undefined ? { mirror } : {}), ...(move ? { move: true as const } : {}), ...(skipAir ? { skipAir: true as const } : {}) };
+  return { v, grid, kind: 'copy', min, max, to, ...(turn !== 0 ? { turn: turn as 1 | 2 | 3 } : {}), ...(mirror !== undefined ? { mirror } : {}), ...(move ? { move: true as const } : {}), ...(skipAir ? { skipAir: true as const } : {}) };
 }
 
 /** Stamp yaw: cos² + sin² must be 1 within this (a resolved rotation, not a scale). */
@@ -406,9 +414,13 @@ const YAW_TOLERANCE = 1e-9;
  * edit-apply.ts).
  */
 export function canonicalEditCommand(input: unknown): VoxelEditCommand {
-  const o = obj(input, '');
-  if (!VOXEL_EDIT_VERSIONS.includes(o.v as number)) throw new EditCommandError('/v', `unknown edit command version ${String(o.v)}`);
-  const v = o.v as EditVersion;
+  const given = obj(input, '');
+  if (!VOXEL_EDIT_VERSIONS.includes(given.v as number)) throw new EditCommandError('/v', `unknown edit command version ${String(given.v)}`);
+  const v = given.v as EditVersion;
+  // The water table's preview is version 5's and lies beside every kind's own fields: read it, then the rest as before.
+  const { waterTable: preview, ...rest } = given;
+  const o = v >= 5 ? rest : given;
+  const waterTable = v >= 5 && preview !== undefined ? bool(preview, '/waterTable') : false;
   const grid = int(o.grid, '/grid', 0, VOXEL_GRID_ID_MAX);
   const kind = oneOf(o.kind, '/kind', v >= 4 ? (['brush', 'fill', 'stamp', 'set', 'dig', 'flood', 'copy'] as const) : v >= 3 ? (['brush', 'fill', 'stamp', 'set', 'dig', 'flood'] as const) : (['brush', 'fill', 'stamp', 'set', 'dig'] as const));
   let cmd: VoxelEditCommand;
@@ -472,12 +484,16 @@ export function canonicalEditCommand(input: unknown): VoxelEditCommand {
         fade = num(o.fade, '/fade');
         if (fade <= 0) throw new EditCommandError('/fade', 'a fade is > 0 (leave it out for full density everywhere)');
       }
-      cmd = { v: v === 4 ? 4 : 3, grid, kind, seed, level: num(o.level, '/level'), value, reach, ...(fade !== undefined ? { fade } : {}) };
+      cmd = { v: (v >= 4 ? v : 3) as 3 | 4 | 5, grid, kind, seed, level: num(o.level, '/level'), value, reach, ...(fade !== undefined ? { fade } : {}) };
       break;
     }
     case 'copy':
-      cmd = copyEdit(o, grid);
+      cmd = copyEdit(o, grid, v === 5 ? 5 : 4);
       break;
+  }
+  if (waterTable) {
+    if (cmd.kind === 'set' || cmd.kind === 'flood') throw new EditCommandError('/waterTable', `a ${cmd.kind} opens no ground: only a brush, fill, stamp, dig or copy is made with the water table's preview`);
+    cmd = { ...cmd, waterTable: true };
   }
   if ((cmd.kind === 'brush' || cmd.kind === 'stamp') && cmd.smooth && cmd.mode !== 'add' && cmd.mode !== 'dig' && cmd.mode !== 'smooth' && cmd.mode !== 'flatten' && cmd.mode !== 'gas' && cmd.mode !== 'degas') throw new EditCommandError('/smooth', 'only add, dig, gas and degas strokes are smooth');
   return cmd;

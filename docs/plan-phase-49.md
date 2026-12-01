@@ -187,14 +187,14 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 
 | Item | Status |
 |---|---|
-| 49a.0 | not started |
-| 49a.1 | not started |
-| 49a.2 | not started |
-| 49a.3 | not started |
-| 49a.4 | not started |
-| 49a.5 | not started |
-| 49a.6 | not started |
-| 49a.7 | not started |
+| 49a.0 | done 2026-11-30: three.js 0.187.0 is the newest. D855 fixed (free ids skip ids world cells hold; 98f1d304). Water id 5 recorded (`voxel-water`) on the bench and staging. Water cameras L29–L36 and E16 (bench-water.ts) and their baseline taken and read; D900 opened (black sky at the west edge). Check green. Results §9 |
+| 49a.1 | done 2026-11-30: W1 fluid block, W2 fluid node (zeros), W3/W3b sea and water table, W4 flow guides, W5 records shipped (water body, river kind and flow), W7 far format 4 (liquid channel) and the sea mask's bytes, stroke command v5 (water-table preview); specs and reference. Over HTTP: set, read back, refused, old records byte for byte, export. Results §9 |
+| 49a.2 | done 2026-11-30: liquid part (derived v38: tops, sides where it pours, bottoms, vertex depth and shore, runs); the sea (W3): mask flooded and rebuilt with the ground, composed by the far build, the page and exports (a worker job); a sea set again builds only its columns' chunks, named on the feed with a breach's; `BENCH_SEA`. Over HTTP and an export. Pictures: the sea in L35. §9 |
+| 49a.3 | done 2026-11-30: flow (voxel `water/flow.ts`): guides along their curve, a moving surface downhill, falls out and down, still 0; per vertex (derived v39), at a point and over a box (host `flowAt`, `fallsIn`), equal in workers, page and host; guides from scenes and materials, cut per chunk. Wet banks by bodies and rivers (7 to 1 over 1 m), undo exact. Results §9 |
+| 49a.4 | done 2026-11-30: the settle (voxel `water/settle.ts`): an active set ticked in key order at 20 Hz of game time, ≤2,048 cells moving a tick; sources (sea, `source` bodies, rivers, the table's seep), down, sideways by flow rate, a level search; written a chunk a write through the overlay; the editor's table preview fills its stroke. D782/D783 to 49b. Results §9 |
+| 49a.5 | done 2026-12-01: waves (project-model `fluid-waves.ts`: a Gerstner sum of W1 `waves`, turned and driven by the wind, flat with none); the gust pattern moved to project-model `wind-gust.ts` (bytes, the GPU's read, scroll; the renderer imports it); runtime `WaveWind`, `RuntimeVoxels.wavesAt`; parity fixture `tests/fixtures/fluid-waves/`. Results §9 |
+| 49a.6 | done 2026-12-01: `ctx.water` (`at`: in-fluid, surface with waves, level, depth, bed, flow, density; `raycast`; `events()` and owners' `ctx.events`), swimming (optional `swimDepth`, `swimFloat`, `swimSpeed`, `swimClimbOut`; both profiles, free and on a plane; climbs out), the scene's wind to the waves. Buoyancy: owner stop (no dynamic bodies, §8). Results §9 |
+| 49a.7 | closed 2026-12-01: review (D901–D911), fixes, phase run at f1be8605 RED (relief: main's D829, D912 fixed; E12: D865, retaken; L34 lit, retaken; L3 lighting), check on 801d8791 green, picture read (none worse), acceptance-49a (5 q) on the review page. Buoyancy an owner stop. Merge and deploy wait for the owner. §9 |
 | 49b.0 | not started |
 | 49b.1 | not started |
 | 49b.2 | not started |
@@ -252,11 +252,745 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
      ambient sets ship in the Basic Kit.
   9. **Lava's glow uses the existing emissive rule**; no new lighting path.
   10. **Two sub-phases with a stop between** (§10 q1), each merged and deployed at its close.
+- **2026-11-30 — 49a lead, defaults chosen, owner to confirm**:
+  1. 49a's D-rows use D900–D949, reserved on the branch (main continues from D879, so the two cannot meet before the
+     merge); the brief's section for 49a's agents is "49a" in `voxel-agent-brief.md`.
+- **2026-11-30 — 49a.0, defaults chosen, owner to confirm**:
+  1. **D855's free id**: a new voxel material skips every id the cells of the project's worlds hold (the world grid's
+     and every structure grid's region palettes, read with the plant tiles' palette reader, held by file); the backend
+     uses it for a model's first stamp materials and answers it at `GET …/projects/<id>/voxel-ids` (a read, nothing
+     stored), which the editor's Make a water/mist/ground material and the voxel use picker read. Prop overlays and
+     the undo store's old cells are not read.
+  2. **The bench worlds' water record**: voxel id 5 (the town's ponds, the hilly world's lakes, the caves' pools: one
+     id) is a plain liquid `voxel-water` in `#2a5fc0`, the colour the editor's "Make a water material" gives; set by
+     `run.mjs textures` (`--water` alone) and on staging's project by that command.
+  3. **The water cameras' places**, all on the 8 km world `far` (the picture set's world): the lake is a bowl dug on
+     the flat ground east of the town (x 150–200 m) with a water body 0.5 m under its rim; the river a river spline on
+     the flat ground south of it; the fall a river spline laid down the slope's steep face at x 780–900 m (about
+     0.8 m a metre: a cascade of steps, the steepest face near the town); the lava a flood of a bench liquid with an
+     emissive colour in a trench beside the reference house; the sea's place the valley whose floor (15–22 m) runs out
+     of the world at its west edge (z 2,660–2,780 m), framed from its side and from 660 m off, a sea level of 24 m
+     noted for 49a.1 (`BENCH_SEA`; nothing dug); the walker a box with the 3D character controller in the lake's west
+     shallows (about 0.6 m deep) under a follow camera, ids L29–L36 and E16.
+
+- **2026-11-30 — 49a.1, defaults chosen, owner to confirm**:
+  1. **W1's fields**: §4's groups with these fields beyond its words, each to hold a `water` shader param it names as
+     read: `look.fresnel` (its `fresnel`), `look.normalTiling` (its `waveScale`, repeats a metre) and `flow.drift`
+     (its constant `flow` scroll); its `opacity` reads as `look.absorption` = −ln(1 − opacity). `look.glow` is a
+     boolean (default on: a material's emissive is its glow). Ranges generous and physical (render spec §1).
+  2. **W1's graph** is the material's own `graph` field (a material may already hold one beside its voxel part); the
+     fluid block names none.
+  3. **The defaults** shared with the `water` shader kind are its params' defaults (deep `#1d5f8a`, shallow
+     `#4fb3c9`, roughness 0.1, normal 0.6 and 2 repeats, Fresnel 3); the rest in `FLUID_DEFAULTS` with their reasons
+     (absorption 0.15/m, waves 5 cm × 4 m × 4, caustics on, foam width the spline water's 1.5 m, underwater 0.1/m).
+  4. **The sea and water table's material** must be a liquid material of the project: a scene reference rule
+     (`reference_missing` / `field_value` at `…/voxelWorld/sea/material`), checked as a decal's material is; level within
+     ±16,384 m (the cell bounds).
+  5. **The sea mask's place**: `sea.bin` in the world's far cache folder (`cache/voxel-far/<world>/`, where every
+     derived per-world file lives; the plan's "under `voxels/<world>/`" read as the world's far route), listed with
+     the cache's files and shipped in the catalog row's `far.files` (no new catalog key). Its header carries the world
+     revision it was built at.
+  6. **W3b's preview** is the stroke command's version 5, an optional `waterTable: true` on brush, fill, stamp, dig and
+     copy (refused on set and flood); the build writes version 5.
+  7. **W5's spline**: the shipped `voxels` section keeps `kind` and `material` (the section's schema requires the
+     material, and the runtime validates the scene; a river's material is its liquid), the rest stripped.
+  8. **W7's channel**: a per-node palette of liquids and two bytes a column (height in eighths of the node's cell, the
+     palette index), in `Q<level>/` region files beside `L` and `B`; a format-3 cache stays current (no rebuild forced).
+  9. **The river start's flow guide** is `flow: {}` (every field the engine's default), so the editor imports no
+     project-model value it may not.
+
+- **2026-11-30 — 49a.2, defaults chosen, owner to confirm**:
+  1. **The liquid part reads within the derive's own pad** (3 cells, the world rules' job radius): a vertex's depth
+     and shore distance are capped at 1.5 m (45 fill steps; 48 sixteenths of a cell). The surface fields' 8 m cap
+     (`SURFACE_DISTANCE_CAP_M`) would need a 16-cell apron on every derive (about 4× the cells read); 49b.0's colour
+     by depth reads the scene's depth under the surface, so the per-vertex depth serves foam, lapping and shallows.
+  2. **The side rule**: a side toward an open neighbour only where the liquid pours (the first ground under the
+     neighbour lies lower than the first under the liquid, within 3 cells); toward a lower liquid the step; never
+     toward ground under the surface. A bank dug away to the bed shows no wall; dug deeper, the edge is a fall's lip.
+     Bottoms only over open space (never over a lake bed's partial ground).
+  3. **The vertex layout**: 6 bytes (depth u16 in fill steps, shore u8 in sixteenths of a cell, flow x, y, z i8 in
+     eighths of a metre a second, all 0 until 49a.3); tops and bottoms merge only where a cell's four corners agree,
+     sides a quad a cell face. Derived v38; no 8th `DERIVED_PART` bit (flow lives in the liquid part's vertices).
+  4. **The eye-in-liquid data**: the liquid's runs in the media's run format (moved to `derived-medium.ts`, the gas
+     part reads the same), the value the top cell's fill; `liquidEyeAt`.
+  5. **The sea's column rule**: a 2 m column is open where any of its cell columns holds air in the sea's surface row;
+     the sea is the open columns reached from the mask box's edge four ways; in a sea column an air cell below the
+     level is the sea's only where its 0.5 m cell column is air from it up to the level (W3 as approved: a cave sealed
+     under the sea bed stays dry until a dig opens it; corrected by the lead, 2026-11-30, from "every air cell"), the
+     surface cell filled to the level; a reader composes a chunk with the openness of the chunks over it. The world's
+     edge shows the sea's side where nothing lies past it.
+  6. **The export composes in its voxel workers** (the third agent): the sea job beside the stream jobs, the column's
+     reads and its part of the mask sent, raw codec bytes back; the sea passed to the ports' `open` from the world's
+     component (no field stored: the ports' call gains an argument).
+  7. **A sea set again moves the world's revision** with no cell written (`seaChanged`), so an open view applies its
+     chunks in place as the next revision; the scene's undo sets it back the same way.
+
+- **2026-11-30 — 49a.3, defaults chosen, owner to confirm**:
+  1. **The flow's numbers** (`water/flow.ts`, each defined once there): a guide moves the fluid within 4 m above or
+     below its curve (`FLOW_GUIDE_DEPTH_M`), its weight 1 inside its half width and fading linearly over its falloff;
+     overlapping guides add; a surface's slope flows 4 m/s for a slope of one (`FLOW_SLOPE_MS`), only for the share no
+     guide covers; a fall leaves its lip at 0.5 m/s out and down (`FALL_LIP_MS`) and gathers speed as a free fall;
+     a fall point's height is looked for 64 cells (32 m) down. The liquid's `flow.speedScale` scales all of it.
+  2. **A river spline is a guide by default** (no `flow` section: speed 1 m/s, the spline's width, falloff 4 m), so
+     rivers written before 49a.1's `flow: {}` flow too.
+  3. **Where flow is said**: a top's or bottom's corner carries the surface's flow (y 0); a side the fall's; a point
+     reads its surface cell's four corners blended (`liquidFlowAt`), so it equals the drawn vertices. Fall points are
+     answered over a box from the cells (`fallPointsIn`, the host's `fallsIn`), not stored in the liquid part: a run
+     of surface cells along one side, in one row and material, whose neighbour's column has no ground as high.
+  4. **The records' way to a derive** is the piece table's: the streamer holds the world's field (`StreamFlow`) and
+     hands each job the guides' segments that reach its chunk (within half width and falloff); a guide's change
+     derives again the liquid part of the resident chunks holding liquid within its band, a liquid's scale those
+     holding it. The runtime gives every loaded world the loaded scenes' guides; the Scene view's page sends the open
+     scenes' guides to its worker. Derived v39 (the layout is v38's).
+  5. **The bank's band**: a cell whose floor stands h metres over the waterline takes wetness 7 − round(6h) under
+     1 m (`bankWetness`: 7, 7, 4 up a wall whose waterline lies on a cell face); a body's bank is the ground beside
+     its surface row's cells four ways, written in the body's step and dried where it no longer reaches; it takes
+     the bank's wetness over any painted there. A river's (spline writer v2) is every column within a cell past its
+     half width, from the course's height up. The shared course arithmetic of the writer and the guides moved to
+     `structures/course.ts`.
+
+- **2026-11-30 — 49a.4, defaults chosen, owner to confirm**:
+  1. **The tick**: 20 ticks a second of game time on the fixed step (`SETTLE_TICK_HZ`, at most 4 a step), at most
+     2,048 cells moving a tick and 8,192 looked at (`SETTLE_CELLS_PER_TICK`, `SETTLE_LOOKS_PER_TICK`), the rest carried
+     in key order (row, z, x) from where the tick stopped. The `fluidSettle` slice (2 ms, every tier) is a reading: a
+     tick over it is counted (`overSlice`), never cut, since a time cut would make the cells depend on the machine.
+  2. **The moves**: down first (as much as the cell under takes); sideways only when nothing more goes down, toward
+     neighbours two steps or more lower, a share of the difference each (at least one), the lowest first; a step off a
+     neighbour searches its row's surface (1,024 cells, `SETTLE_LEVEL_SEARCH_CELLS`) for a place two steps lower (or
+     one that falls) to give a step to, or two higher to take one from, so a surface rests within a step. A flow rate
+     r moves sideways on the ticks where ⌊t·r⌋ grows (water every tick, lava every 20th; above 1 as 1). A cave under
+     water fills to within a step of full in its top row (the air a ceiling traps; no pressure rule).
+  3. **Sources** (a cell refills to a value): the sea's cells as composed (the base the streamer reads) below its
+     level; a `source` body's shipped liquid within its reach and under its level; **a river's shipped liquid within
+     a cell of its half width and 4 m of its course** (`SETTLE_RIVER_DEPTH_M`: the owner's q3 "a river's inflow");
+     the water table: ground the world ships, open now, under the table's level, full (its row to the level).
+  4. **What wakes**: a `ctx.voxels` edit's boxes (the liquid within a cell of them and the cells a source fills), a
+     restore's changed cells with their neighbours, every cell beside one the settle changed, a sleeping cell's
+     neighbour a step higher; a cell needing a cell of a chunk not resident is parked on that chunk and wakes when it
+     arrives. Nothing at load (a world at rest stays as it is).
+  5. **Wet banks**: the ground beside a surface a tick wrote takes `bankWetness` by its height over that surface,
+     only ever wetter (never dried by the settle); wetness is not in the default saved fields, so a restore drops it.
+  6. **The writes**: a tick is one change (`ctx.voxels.changes` reports it); its cells a write a chunk
+     (`VoxelStreamer.editCells`, `writeCells` into the overlay, derived round that chunk's own cells by what changed).
+  7. **The editor's table preview**: a stroke with `waterTable` on reads its boxes' ground under the table before the
+     edit and fills what the edit left as air after the bodies follow it, before the fog, in the stroke's own step.
+  8. **D782 and D783** stay open for 49b.3 and 49b.4 with W7's channel: the stream mips keep no liquid of their own to
+     refresh cheaply (they drop media where a body shares the parent cell), and D783 is the backend far cache's.
+
+- **2026-12-01 — 49a.5, defaults chosen, owner to confirm**:
+  1. **The wave sum** (project-model `fluid-waves.ts`, render spec §1 *Waves*): Gerstner waves, up to 8 rows of a fixed
+     table (`WAVE_SET`: turns ±1.25 rad round the main direction, lengths 1 … 0.23 of the wavelength, the height in
+     the same share, so every wave is as steep; phases fixed), deep water's speed (ω = √(g k)); the horizontal reach
+     s · min(a, 1/(N k)) so the sum never folds.
+  2. **How the wind drives them**: height = amplitude × (strength with gusts)^`windDrive` (0: the wind does not change
+     it; 1: in proportion; 2: its square); the main direction +x turned toward the wind's by `windTurn` (a vector
+     blend, made unit). With the defaults (drive 1, the default breeze's 0.5 strength) a pond's 5 cm waves read about
+     2.5 cm plus gusts; with no wind they are flat.
+  3. **The gust pattern moved, not copied**: `makeWindNoise`, its layer shares and shifts, the flow period and the
+     scroll (`WindScroll`) moved from three-adapter `wind-field.ts` to project-model `wind-gust.ts`; `windGust` is
+     the GPU's `sample` as arithmetic. The waves read the **engine's** noise: a scene's own `wind.noise` texture
+     stays the foliage's (the simulation cannot read a texture asset's pixels), so 49b's port samples the engine's.
+  4. **The simulation's wind** (runtime `WaveWind`): the active scene's wind with the scripts' `setWind` shares
+     (`EnvironmentDirector.windView`, the step's committed shares) blended over it, the loaded `windZone`s at their
+     objects' world transforms, the step clock (step / hz). The scroll is ticked each step (the renderer's each
+     frame): equal under a steady wind, each its own while a script's wind blends. The zones are read at the exact
+     point (the renderer's map holds them at 4 m texel centres).
+  5. **A world point's height** (`waveHeightAt`): three fixed steps back from the moved surface to the still point
+     (within millimetres of a 4.6 m swell); the wind read at the world point.
+- **2026-12-01 — 49a.6, defaults chosen, owner to confirm**:
+  1. **Buoyancy for bodies is an owner stop, not built**: the engine has no dynamic bodies (the 3D port holds statics,
+     kinematic movers and the characters' capsules; `gravity` bodies are the runtime's, falling along Y with a save
+     of [y, vy]). Floating bodies need a dynamic body (Rapier's dynamic rigid bodies in the port, forces a step), a
+     stored field naming which body is dynamic and its density or physics material, and a save section for its pose
+     and velocity: beyond W1–W7. Until then a gravity body sinks to the bed (its fluid events fire); a swimmer drifts
+     along the flow (the drag along the flow, for the one moving body the engine has).
+  2. **`ctx.water.raycast`, not a medium on `PhysicsHit`**: fluids have no collider; a ray onto water is its own query
+     (marched by half voxels, the crossing halved twelve times), and `PhysicsHit` keeps its shape.
+  3. **`at` reads a point in the liquid or up to 4 m over it** (`LIQUID_PROBE_CELLS` 8, through open cells only: a point
+     on dry ground or under a roof over water reads null); the world grid's cells only (a structure grid's liquid is
+     not read; none is written today).
+  4. **The fluid events** go to the owners' `ctx.events` in the primitives' channel (`FluidEventRecord`, types
+     `fluidEnter` / `fluidLeave`) and to `ctx.water.events()`; followed: player characters (their capsule's feet) and
+     gravity bodies (their underside), read 1 cm over that point (a body on the bed stands on the ground cell's
+     boundary); in 0.1 m under the cells' level, out 0.1 m over it, without waves (a swell does not make them
+     chatter). Not saved: after a load an object in a fluid is reported going in at the first step.
+  5. **Swimming's numbers** (optional controller fields, both profiles, free and on a plane): `swimDepth` 0.6 (of its
+     height, the fluid over its feet; it walks again under 0.5, and under its float share less 0.1), `swimFloat` 0.75,
+     `swimSpeed` 2 m/s, `swimClimbOut` 1 m; its velocity turns to what it wants at e^−6 a second, it rises or sinks to
+     its float height at 4 m/s a metre off it; jump held rises, the climb action (when named) pushed down dives. The
+     character profile climbs out by its ledge climb onto a top up to `swimClimbOut` over the surface; the arcade
+     profile (no ledge climb) leaves the fluid with a jump.
+  6. **The scene's wind on the simulation thread**: `VoxelWorldPorts.sceneWind(sceneId)` (the page's word: its look's
+     wind, else the project's), read for the active scene each step; the game page sends the start scenes' winds with
+     the worker's init and a loaded scene's with its entities. No graph node for `ctx.water` (its answers are objects).
+
+- **2026-12-01 — 49a independent review** (a fresh agent that built none of it; read `f9367f3d..95d6e39e`, the code and
+  its tests; no gate run). `check-redefinitions`, `check-size`, `check-role-traits` and `check-boundaries` pass, and no
+  ratchet grew. No history comment in source. Lighting is untouched (no light-volume or lit-look file in the diff). The
+  runtime imports no editor, server or MCP code. An export composes the sea in its own workers from the shipped
+  `sea.bin`. Swimming's stored fields fit in the controller's canonical form, and the new limits are per-object
+  physical ranges, not per-project caps. §5's rows 49a.1 and 49a.5 had been overwritten with status text; the review
+  put the approved contract text back (§6 keeps the status).
+  - **Verdicts.** 49a.0 **built** (D855's HTTP test runs broken and fixed). 49a.1 **built** (every field over HTTP,
+    byte for byte, the export), with fields beyond §4's wording logged as defaults (D908). 49a.2 **built**: the derive
+    on real worlds in any chunk order and in workers; the sea mask is flooded, rebuilt, composed on the page, in the
+    far build and in exports. The sea's flood has two defects (D902, D903) and one edge (D906). 49a.3 **built**: one
+    `cornerFlow` serves the worker derive, the point form and the host, and the page uses the same `flowFieldOf`.
+    The page-to-worker `flow` message has no test. Wet banks pass over HTTP with exact undo. 49a.4 **partly**: the
+    settle conserves fill (only sources add), is deterministic for two load orders, and is proven on the town pond,
+    a source, lava's rate, a sea cave and the table. The contract's "bound on a breached town lake" is not met (the
+    ponds never reach 2,048; the carry is shown on a made-up pool). "A save restored settles to the same cells" holds
+    for the one tested case only (D905). A sea woken at the world's edge pours off without end (D901). A large slow
+    liquid can stall (D904). The search cost is unbounded by the stated bound (D907). Rivers refill every loaded
+    world (D909). 49a.5 **built**: one formula, the gust bytes moved and imported, determinism shown in a worker, the
+    fixture committed. The drawn wind and the simulated wind differ (D911). 49a.6 **partly**: `ctx.water.at`,
+    `raycast`, the events (filtered to the owning scripts), swimming free and on a plane, climbing out and drifting
+    are all proven on the real Rapier port. Buoyancy and drag for bodies are **claimed as an owner stop and not
+    built**; the stop is real (no dynamic body exists in the port or the runtime, and it needs a stored field and a
+    save section), so the row's first two proofs are absent.
+  - **Must fix before 49a's close:** D901 (an endless outflow at the world's edge grows the overlay and the save, and
+    the settle never sleeps).
+  - **Should fix (at the close or as 49b's first slice):** D902 (dikes thinner than a mask column leak), D903 (fog
+    keeps the sea out), D904 (slow liquids stall in a large active set), D907 (state or cap the search cost), D909.
+    Nit: in `voxel-world-host.ts` the `lightChannel` getter's doc comment now sits above `setWater` (`:888`).
+  - **Owner stops and questions:** buoyancy for bodies (dynamic bodies are a new capability: a stored field plus a
+    save section, §8 49a.6 #1); D908 (W1's three extra fields, the river's shipped `material`, and the four swim
+    fields); D905 (an exact restore would need the tick count in the save); D910 (W3b's preview switch has no editor
+    control and no 49b row names one); D902 (whether a 4 m minimum dike is acceptable).
+  - **Needs the owner's eyes** (no picture shows motion): water running into a dug channel and resting level; a
+    breached lake draining; lava creeping at its rate; the sea filling a cave through a shaft; a pit dug under the
+    water table filling. Swimming: wading into a lake, the float height (head and shoulders out), climbing out onto a
+    bank, being carried along a river, leaving the water with a jump in the arcade profile. The wet rims (L29, E16).
+    The sea in L35 on the town and the editor's view of it after a dig. The dry basin under a table. Exports were
+    proven over HTTP and in workers, never played.
+- **2026-12-01 — 49a.7 close fixes, defaults chosen, owner to confirm** (the close-fix agent):
+  1. **The world's edge is the box its listed region files cover** (x and z, the sea mask's box; `regionFilesColumns`),
+     handed to the settle by the ports as the connection's `columns`: liquid stops there as at a wall (D901). Its
+     floor is a stacked world's lowest listed stack (none in a column world, whose regions are full height): liquid
+     rests on it, and the sea is composed down to it and no further (D906 in part, at the check's red below).
+  2. **The sea's flood is exact at 0.5 m; the composition reads a mixed column's cells inside its chunk column**
+     (D902): the stored mask is unchanged (a 2 m column sea where any of its surface cells is); a sea column with
+     ground in the surface row keeps the cells joined, inside its chunk's surface row, to the chunk's sea columns open
+     throughout. A mixed sea column not reached that way (its sea comes from the next chunk column only) keeps all its
+     open cells, as before: a dike exactly along a chunk column's edge with no open sea column beside it in the same
+     chunk can still leave its far strip of that 2 m column wet.
+  3. **A gas is open space to the sea** (D903): asked of the role traits (`isGasRole`), as the level fill and the
+     settle already took it.
+  4. **A slow liquid's rate is a share kept per waiting cell** (D904), not a phase of the tick count; a rate of 0
+     sleeps (only falls). The shares are not saved (D905 stays the owner's question).
+  5. **A tick's looks' level searches read at most `SETTLE_SEARCH_CELLS_PER_TICK` = 65,536 cells** (64 searches'
+     worth; D907: the cap chosen over only stating the bound). The rest wait in order; a moving cell's step may run
+     its two searches again (counted in `searched`, bounded by the moving cells).
+  6. **A river refills only the world its scene names** (D909): the one world the objects that came in with it name;
+     a river that came with none or more refills every world, as before. D906 left open (not small, see its row).
 
 ## 9. Results
 
-(empty)
+### 49a.0
 
+- **three.js release check (2026-11-30):** installed 0.187.0; `npm view three` dist-tag `latest` is 0.187.0
+  (published 2026-10-30) and `gh api repos/mrdoob/three.js/releases` ends at r187. No newer release, so no notes to
+  read against `docs/three-upgrade-checklist.md`: no hook, pixel or fix to assess. Not updated.
+- **D855 fixed** (98f1d304): `heldMaterialIds` (workspace `plant-materials.ts`, the plant tiles' palette reader, held by
+  file) lists the ids every world's and structure grid's region palettes hold; a model's first stamp materials skip
+  them, and `GET …/projects/<id>/voxel-ids` answers them for the editor's three free-id callers. Staging's town:
+  `[1–7, 10–15]` in 14 s. Test `tests/integration/voxel-world/free-voxel-id.test.ts` (real backend over HTTP, a world
+  on disk holding ids 1, 2, 3 and 5 with no record): the route lists them, and the rock's stamp materials take 4 and
+  6. With the fix taken out the stamp takes 1 and 2 and the first free id is the ground's own (1).
+- **The water record**: `run.mjs textures --water` (and every `--import`) sets `voxel-water` (id 5, liquid,
+  `#2a5fc0`); set on staging's `voxel-slice`. The town's pond drew a pale stand-in blue before (L26 of
+  `gate-phase-20261130-113934`); with the record it draws the record's deeper blue (L29, E16).
+- **The water cameras** (`bench-water.ts`, light-shots' run `water`, E16 `wadingScreen`): L29–L36 and E16, 52
+  pictures in the list. The first pack showed the lake as three dry-rimmed bowls (the dig's balls 15 m apart did not
+  meet under the level; the walker stood in a dry one): the balls moved to 11 m apart, the unit test now asserts
+  water over every bowl and at the walker's feet, and L29, L32, L33, E16 were taken again; L32 looked only at sky
+  (pitch −1.1) and was tilted to −0.45 and taken again. Baseline: `~/.cache/thirdlight-phase49/work/49a.0/baseline/`
+  (its README names each picture's pack). Staging's far cache was 8 revisions behind (D865's kind): the far route
+  rebuilt it whole (the first try OOM-killed staging at the picture command's 6 GB cap after 22 min; at 10 GB it
+  took 25 min), and after the picture runs it was behind again and rebuilt whole before staging stopped.
+- **The read** (Sees / Wrong / Sure; all a baseline of the plain liquid look):
+  - L29 lake: one blue lake in a dug bowl on flat grass, a thin brown dug rim, its shore stepped. Wrong: one flat
+    colour, no depth or shore change (the plain look). Sure: high.
+  - L30 river: a blue river curving away over flat ground toward the town, a dark edge of cut bank. Wrong: nothing
+    beyond the plain look; flow unverified (a still). Sure: high.
+  - L31 fall: a narrow blue strip stepping down the steep grass slope, its cell steps seen along its side. Wrong:
+    reads as stairs, not falling water (the plain look; no fall sheet). Sure: high.
+  - L32 under the lake: the bowl's dug terraces and the sky through the surface as if in air. Wrong: no surface
+    seen from below, no tint or fog (no underwater look before 49b.2). Sure: high.
+  - L33 waterline: the lake's grey rock bed and dug terraces seen through the water as if empty, sky above. Wrong:
+    the surface is not seen at all from its own height (no waterline split before 49b.2). Sure: high.
+  - L34 lava at night: almost black; faint outlines only. Wrong: the lava does not glow or show (a liquid takes no
+    glow; 49b.0). Sure: high.
+  - L35 sea's shore, L36 sea from far: grass and the valley's grey channel toward the world's edge, no sea (none
+    placed). Wrong: the sky is black from the horizon up in both (D900). Sure: high.
+  - E16 wading: Play on the town, the red walker box standing in the lake's shallows, the water up to its lower
+    third, the shore and grass round. Wrong: nothing beyond the plain look. Sure: high.
+- **Check**: `tools/gate.sh check` green at c8da4f44 with this item's docs, 275 s (`gate-check-20261130-173826`:
+  948 unit files, boot 5 of 5).
+
+### 49a.1
+
+- **Built** (7acab8d6, 1adfd5a8, ada9fafa): project-model `voxel-fluid.ts` (the block's field table, `FLUID_DEFAULTS`,
+  validate, canonical, merge along an instance chain, `resolveVoxelFluid`, `waterParamsAsFluid`, its asset refs; the
+  textures and sounds ship with the material), wired into the voxel part (`voxel-materials.ts`: only a liquid has
+  one); the graph's `fluid` node (`material-graph-kinds.ts`, the compiler's ports and a zeros case); `voxelWorld.sea`
+  and `.waterTable` with their descriptors and the liquid rule (`project-v4.ts`); `waterBody.source`; `spline.flow`
+  with its descriptor, the world mode's river start laying `flow: {}`; the stroke command's v5 `waterTable`; the
+  exporter keeping the body, the river's kind, material and flow, the sea and table; `far.json` format 4 with its
+  `liquid` record, `writeFarLiquidChannels`, `FarCacheReader.liquidChannel`, the sea mask's codec and
+  `writeSeaMask`/`readSeaMask` (`@thirdlight/voxel` `far-liquid.ts`), shipped in `far.files` and read past by the
+  run-time node source. Specs: format spec §3.10 and *Stroke command v5*, render spec §1 and §4, the versions
+  register, `voxel-engine.md` (§2, §6 row 3).
+- **Tests and what each does with the feature broken** (the three breaks named below made once, then put back; the
+  rest by their assertions, not run broken):
+  `tests/integration/voxel-world/voxel-fluid-formats.test.ts` (real backend over HTTP, a world on disk): every new
+  field set, read back from the files in canonical order and refused out of range (12 fluid fields, sea and table, a
+  body's source, a guide's four, a v4 or set stroke with the preview), the project's old records byte for byte through
+  other edits, and an export: the body, the river's kind and flow, the sea in the shipped scene, no structure, fog body
+  or river bed, the liquid channel and the sea mask in the catalog. With the exporter stripping `waterBody` again the
+  export test fails; with `fluid` dropped by the canonical form the material test fails (`no_change`); with `source`
+  written as false by default the byte-for-byte test fails. `packages/workspace/src/voxel-far-liquid.test.ts` (a real
+  built cache): channels read back column for column, nothing stored for a dry node, every level listed, Q files
+  shipped, a format-3 cache current, the sea mask bit for bit and removed, the codecs' refusals.
+  `packages/project-model/src/voxel-fluid.test.ts` (defaults, the flow rate from the profile, chain folding, the water
+  params' mapping), `edit-strokes.test.ts` (v5 on each kind, refused on v4, set and flood), `material-graph.test.ts`
+  (the node compiles with no problem; with the default case's guard taken out it reports an unknown node).
+- **Tests changed** (no test archived): `voxel-water.test.ts`'s export test now proves the record ships in
+  `scene.json` (it read the manifest and `content/` only, where scenes never ship: the roadmap's note);
+  version 4 → 5 in the strokes the editor's tools and the bench tests expect; format 3 → 4 in two far cache tests;
+  the script access digest re-pinned (new optional fields, same schema); the descriptor bases carry the new fields;
+  the generic Inspector test skips the sea and table (the fixture has no liquid material; covered over HTTP above).
+  The reference regenerated (its type pages re-split; seven manual links and one lookup test follow them).
+- **Pictures**: none retaken: nothing draws differently (the fluid block, node and channel are read by nothing that
+  draws before 49b).
+- **Stored beyond W1–W7 and W3b**: none. Defaults in §8 (49a.1). No D-row opened or closed.
+- **Check**: the first, 271 s, RED (`gate-check-20261130-181339`): tests still expecting stroke version 4, manual links
+  to the re-split reference pages, the Inspector test's sea fields; and three export tests (`loadable`,
+  `frozen-engine`, `voxel-water`) refused with "the configured exportRoot is not a directory" together at about 166 s
+  of the run, each passing in `check --failed` (57 s, then 28 s for the last link); not found, not seen again. After
+  the fixes `tools/gate.sh check` GREEN at 876ea8cb, 259 s (`gate-check-20261130-182411`: 951 unit files, boot 5 of
+  5).
+
+### 49a.2
+
+- **Built so far** (916f659d, f4ac1414): `derived-liquid.ts` rewritten (the layout of §8 49a.2), the media's runs in
+  `derived-medium.ts`, derived v38, the transfer lists through `liquidBuffers`; `sea.ts` (`floodSeaMask`,
+  `markSeaOpen`, `composeSeaCells`, `SeaChunkSource`). `voxel-liquid-draw.ts` unchanged: it draws the quads, ignoring
+  the vertex data until 49b.0.
+- **Tests**: `tools/voxel-bench/liquid-derive.test.ts` (slow list, 46 s): every face and every vertex's depth and
+  shore on the town's ponds (832 tops, no side, no bottom, depth 42 steps), the hilly lake and the caves' pools (sides
+  only at the loaded area's edge), a river written down a 0.8 m/m slope by the spline writer (288 faces where it
+  pours), against a reference that reads the store cell by cell; a pool's bank dug to its bed shows no wall, dug a
+  cell deeper 18 faces; bottoms only over open space; the eye test on the town's chunks (over 200 points under the
+  surface, none over it); the sea on a beach world (flooded from the edge, a basin behind a ridge dry, a breach joins
+  it, the liquid part over it matching the reference). Run broken once (third agent: sides toward every open cell): the hilly lake and caves' pools, the dug bank
+  and the sea fail (faces the cells do not show; 18 faces at the bank dug only to its bed); the town's ponds and the
+  fall still pass (their water meets no open cell at its own rows), so the town's case does not guard the rule. `liquid.test.ts` rewritten on the new layout (F7's proof
+  unchanged and green; the streamer test compares faces, vertices and runs in real workers, the liquid-only reach
+  now 3 cells); `voxel-chunk-view.test.ts`'s pool draws 35 then 30 quads.
+- **The backend's mask** (b45a7f8d): workspace `voxel-sea.ts` `writeWorldSeaMask` reads the sea's surface row through
+  the far build's reader (`FarWorldSource`: the world, its prop overlay, its placed structure grids), the box the world
+  grid's region files cover, the flood whole; the columns' openness kept in memory by world (never stored), so a
+  rebuild reads only the changed chunks' columns. `VoxelWorlds` writes it after a whole far build lands (the folder
+  is replaced) and after each far rebuild, at the cache's revision; removed when the world has no sea
+  (project-model `voxelWorldSea`). Test `voxel-sea.test.ts` (a world on disk): flooded from the region's edge, a basin
+  behind a ridge dry, a breach read over its two chunks alone equals a whole build byte for byte, no sea removes it.
+
+- **Second agent** (d1bc5ad1, 6a568c66, 83dc4ca1, 963017c1): the column rule corrected to W3 as approved (the lead,
+  2026-11-30; §8 49a.2 #5 and the format spec reworded): a cell is sea only where its 0.5 m cell column is air up to
+  the level; `seaOpenStart`, `seaOpenThrough`, `seaTopChunk`; `SeaChunkSource` reads the chunks over a chunk asked
+  alone. `FarWorldSource` takes the sea and composes it in `read()` (the far levels, bricks, fine bakes and content
+  keys see it; `seaChunkRows`); the sea goes through `FarCacheJobs`, the far-cache worker and its runner.
+  `VoxelWorlds`: the mask flooded from the ground before a whole build, read again over an edit's chunks with the
+  columns that flipped against the cache's mask, whose sea rows are built again; a scene edit of a world's sea drops
+  the far cache (built whole on the next read). The far info names the sea; `…/far/sea/sea.bin` serves the mask (the
+  authoring route and Play's locator). The editor's page wraps its world-grid lattice in `SeaChunkSource` (Scene
+  view and Play), the mask read with the far manifest and again when changes land. `BENCH_SEA` set by the bench.
+- **Tests**: `packages/voxel/src/sea.test.ts` (a pocket sealed under a sea bed stays dry, opened by a shaft it is
+  sea; `SeaChunkSource` asked one chunk reads the one over it and equals a whole pass; all three fail with the old
+  rule); `voxel-sea.test.ts` (workspace) adds the far build: the sea in the far levels, a rebuild over a breach with
+  the flipped columns' rows equal to a whole build byte for byte (at this world's size the changed chunks' ancestors
+  cover the region, so the rows' need is shown by the flipped list, not by a differing cache);
+  `tests/integration/voxel-world/voxel-sea.test.ts` (real backend over HTTP, 8 s): the sea set, the cache and mask
+  built and served, a chunk read as the page reads it holds the sea past the ground and none in air sealed under it,
+  the world's files hold none; a channel dug from a pit flips its columns; a new level rebuilds both.
+  `bench-water.test.ts`: the sea step sent with the world's component kept, undone. (A line here said
+  `liquid-derive.test.ts` was run broken; it had not been: the third agent ran it so, above.)
+- **Not built**: an export's runtime does not compose the sea (game-host has no zstd decoder on the main thread:
+  composing there, or in the derive worker, is a choice for the lead); the page re-derives no resident chunk when
+  the mask flips (they show the old sea until read again). A column of the mask box with no ground under it (a void
+  region) composes sea down every node row of the far build (a 2-region test world took 112 s a build, before a
+  sea bed was added).
+- **Check**: `tools/gate.sh check` 365 s RED (unit: `check-boundaries.test.mjs`, the word "lives" in a new source
+  comment, reworded); `--failed` 47 s GREEN. Pictures not taken yet (a whole far rebuild of staging's town with the sea).
+
+- **Third agent** (8ee93118): **exports** compose the sea: `SeaChunkSource` hands each reached chunk column to a
+  voxel worker (`SEA_COMPOSE_JOB`, `composeSeaColumn`: the one composition, which the page runs in place), since an
+  export's simulation thread decodes no zstd frame; the ports' `open(world, { sea })` takes the sea from the world's
+  `voxelWorld` component and `shippedVoxelPorts` reads the shipped `sea.bin` (no dependency added). A worker is sent
+  only the mask over its chunk column. **A sea set again** no longer drops the far cache: the mask is flooded whole,
+  written at once, and only the chunks of the columns sea under the old or the new sea go through the ground edit's
+  path (`farAfter`), the world's revision moved on with no cell written (`seaChanged`, on no line of strokes) so the
+  feed names them; a cache not built or stale is left to its whole build. **A breach** (an edit flipping columns
+  against the cache's mask) names the flipped columns' sea chunks in its answer and feed, with its media side
+  (liquid part); the mask flood is skipped when no column's openness moved (an edit away from the surface row costs
+  a compare of the masks' bytes). The page reads a change's media chunks again when the far route next shows another
+  mask or sea (`followSea`).
+- **Tests and what each does broken** (`tests/integration/voxel-world/voxel-sea.test.ts`, 4 tests, 11 s; the world
+  gains a plateau and the pit runs into a second chunk row): the breach's feed names chunk (1, −1, 2), which the dig
+  did not touch (broken: `[1,-1,1], [2,-1,1]` only); a new level's feed names exactly the 132 chunks of the columns sea
+  under either level (none of the plateau's 121, nor the land's three), the cache rebuilt (not dropped) equals a whole
+  build byte for byte (broken, the old drop: no `seaChanged` on the feed); an export's chunk read through
+  `shippedVoxelPorts` in a real worker holds the sea past the ground, none sealed under it, none over the level, and
+  its region files hold none; without a sea named it opens dry (broken, no composition: air where the sea is). Run
+  broken once each, then restored. `voxel-sea.test.ts` (workspace), `bench-water`, `voxel-fluid-formats`,
+  `voxel-worlds`, `stream-core`, `voxel-play-edits` green with it.
+- **Pictures** (`~/.cache/thirdlight-phase49/work/49a.2/pictures/`, 10 of 10 in 289 s, against the 49a.0
+  baseline; staging's far cache was current at 709, then at 717 after a whole rebuild (D865: 2 revisions behind after
+  the wading screen's undos, each run); the first two runs took no water picture: the bench's sea query was refused,
+  fixed in d8b0954a). Sees / Wrong / Sure, all the plain liquid look:
+  - L35 sea's shore: **the sea now shows**: a pale blue flat sheet filling the valley's channel to its banks at the
+    sea's level, out toward the world's edge; the grass and dug banks round it as before. Wrong: one flat colour,
+    the sky black from the horizon up (D900). Sure: high.
+  - L36 sea from far: unchanged: the valley's grey channel dry from 660 m off. Wrong: no sea past the detail ring (the
+    far field draws no liquid before 49b.3's channel). Sure: high.
+  - L26 (the town's pond with reeds), L29 lake, L30 river, E16 wading: the same water, faces and shores; a lighter
+    blue than the baseline's; L29 now has the far hills behind the lake (the baseline's horizon was flat: its far
+    field was not drawn). No wall of water at any bank. Sure: high.
+  - L31 fall: the same narrow strip stepping down the face, its steps' sides where it pours. Wrong: reads as stairs
+    (the plain look). Sure: high.
+  - L32 under the lake, L33 waterline: unchanged (no surface seen from below or at its height before 49b.2). L34
+    lava at night: black, refused by the bench (no voxel surface in the frame), as the baseline. Sure: high.
+- **Check** (third agent): `tools/gate.sh check` GREEN at 7d3febb8, 293 s (`gate-check-20261130-205823`: 954 unit
+  files, boot 5 of 5).
+- **Not built**: a structure's move or regenerate that flips the sea is built by the far rebuild but not named on
+  the feed (only strokes and sea edits are); the page's re-read of a media chunk waits for the far route's answer
+  (the gathered rebuild) before it shows the moved sea.
+
+### 49a.3
+
+- **Built** (557cab2a, 1dffd442): `@thirdlight/voxel` `water/flow.ts` (the flow function: `cornerFlow`, `fallFlow`,
+  `liquidFlowAt`, `fallPointsIn`, `flowFieldNear`), `liquid-kind.ts` (the cell reading the liquid part and the flow
+  share), `structures/course.ts` (the spline writer's nearest-segment arithmetic, now the guides' too),
+  `stream-flow.ts` (`StreamFlow`, `residentFlowCells`); the liquid part's vertices carry it (derived v39); derive
+  jobs take `flow` (DeriveInput) beside `pieces`; project-model `fluid-flow.ts` (`flowFieldOf`: a scene's guides and
+  the liquids' scales); the runtime's `VoxelWorlds` feeds every world the loaded scenes' guides, `VoxelWorldHost`
+  `setFlow`, `flowAt`, `fallsIn` (what 49a.6's `ctx.water` calls; not built here); the Scene view's page sends the
+  field (`flow` message) to its worker. Wet banks: `water/bank.ts` (`bankWetness`, `bodyBank`, `bankWrites`), the
+  backend's bodies (`voxel-water.ts`: whole, local follow, delete) and the spline writer (v2) write them.
+- **Tests and what each does with the feature broken** (each break made once, then put back; log
+  `~/.cache/thirdlight-phase49/work/49a.3/broken.log`): `tools/voxel-bench/fluid-flow.test.ts` (5 tests, 25 s): a
+  river written by the spline writer on the town flows within 5° of its curve's own tangent (read from project-model's
+  curve, not the guide's segments) at the guide's speed at 6,558 vertices inside its band; the river's bank on the
+  town (221 cells) wet by height; the town's ponds unguided read exactly 0 at every vertex, and a guide laid over one
+  gives [8, 0, 0] inside its band (320), between 0 and 8 in its falloff (120) and 0 past it (392); a fall cut into the
+  cliff world's face gives one point at the lip (4 m wide, 19.5 m high, its foot's speed) and its 16 face quads flow
+  out and down; 1,398 top cells (1,024 moving) answered alike by the liquid part derived in real `worker_threads`
+  workers, the point form over the cells on the test's thread and the runtime host's `flowAt` (the guide narrower
+  than its river, so liquid lies in its falloff). Broken: the guide's tangent reversed, the river and the pond tests
+  fail; a shore read as a surface a row up, the same two fail (the ponds read non-zero); the fall's foot looked for
+  only 3 cells down, the fall test fails; the worker's cut without the falloff, the equality test fails (first with
+  a guide as wide as its river it passed: no liquid in the falloff, so the guide was narrowed); a river writing no
+  bank, the bank test fails. `tests/integration/voxel-world/voxel-water.test.ts` (real backend over HTTP): a body
+  made writes its bank (480 cells, 7, 7, 4 up each wall) in its step, undo and redo byte for byte; a bank dug back
+  moves it (42 cells); a level raised moves it up and lowered back; a body deleted dries every bank cell, undo and
+  redo exact. Broken (no drying), the level and delete tests fail.
+- **Tests changed**: `liquid-derive.test.ts`'s reference reads each vertex's flow as the flow function reads the
+  whole store (it asserted 0); `voxel-water.test.ts` (parts liquid and shader, the bank written, the step's box and
+  count with its bank); `voxel-splines.test.ts` (a river into a lake: the lake's step now writes its bank round the
+  mouth, `writeWater` after `writeSplines`). None archived.
+- **Stored beyond W1–W7 and W3b**: none (wetness is stored already; the flow is derived). No D-row opened or closed.
+- **Pictures** (`~/.cache/thirdlight-phase49/work/49a.3/pictures/`, 5 of 5 in 174 s, each opened beside 49a.2's take;
+  staging's far cache brought current first (736 → 738, a whole rebuild, 23 min at the 10 GB cap) and 2 revisions
+  behind again after the run (753 / 755, the bench's undos: D865); staging stopped). Flow does not show in the plain
+  look (nothing draws it before 49b.0): unverified in any picture. Sees / Wrong / Sure:
+  - L29 lake: the same lake; its dug rim just over the waterline is darker and greyer (the wet bank; 5,977 pixels
+    changed, 97 % darker, all along the rim). Wrong: the plain look. Sure: high.
+  - E16 wading: the same; the lake's rim at the waterline darker, as L29 (with a few far-field pixels at the horizon).
+    Sure: high.
+  - L30 river: no change seen (284 pixels, a few at the far houses' edges): the river's wet bank is the thin cut edge
+    at its waterline, too small at this distance to show. Sure: medium.
+  - L31 fall: no change seen (342 scattered pixels). Wrong: reads as stairs (the plain look). Sure: high.
+  - L35 sea's shore: no bank (the sea is composed, not a body: none is written); the changes are a pixel's line
+    along the sea's and the hills' edges. Wrong: the sky black (D900). Sure: high.
+- **Check**: `tools/gate.sh check` 296 s RED (`gate-check-20261130-221335`: 952 of 955 unit files, boot 5 of 5):
+  `voxel-copy.test.ts` (a copy opening the bank counted the bay's liquid only: now with its new bank, 42 cells), and
+  two export tests (`frozen-engine`, `voxel-fluid-formats`) refused with "the configured exportRoot is not a
+  directory", as in 49a.1's first check; after the fix `check --failed` GREEN, 143 s (`gate-check-20261130-221903`:
+  the three files pass). The export refusal was the host's hourly temp cleanup (the "Check flake" line below).
+- `voxel-copy.test.ts` changed too (the bay's bank in its count).
+- **Check flake** (the export refusal, found): both refusals fell at hh:17:00–05, when the host's hourly
+  `~/.cache/clean-disk-tmp.sh` deleted every empty folder two deep under `~/.cache/thirdlight-tmp` at any age, so a
+  test's export root, empty until its export, went (D780's cause, in unit tests). Reproduced with that rule looping
+  beside `frozen-engine`, `voxel-fluid-formats`, `loadable` (3 of 3 red); the script now deletes only empty folders
+  untouched 6 h (`-mmin +360`, as its files), and the same run is green. No repo code changed.
+- **Not built (by the contract's split)**: the settle's wet writes are 49a.4's (`bankWetness` is the rule, `bankWrites`
+  the drying form); `ctx.water` is 49a.6's (`VoxelWorldHost.flowAt` answers it); nothing draws flow before 49b.0.
+
+### 49a.4
+
+- **Built** (1f00b288, 45d9cebe, 6ffdf39b): `@thirdlight/voxel` `water/settle.ts` (`FluidSettle`, the constants of
+  §8 49a.4), `VoxelStreamer.editCells`; runtime `voxel-world-settle.ts` (`WorldSettle`: wakes, due ticks, a tick's
+  writes by chunk), `VoxelWorldHost.settleStep`, `setWater`, `settleState`, the wakes in `apply` and `restore`, the
+  parked cells on `loaded`; `RuntimeVoxels` feeds every world the loaded `source` bodies and rivers and the liquids'
+  rates (project-model `fluidSettleRates`, `riverCourse`, `sourceWaterBodies`) and steps the settle after streaming
+  each fixed step; shared `fluidSettle` slice; workspace `voxel-water-table.ts` and its call in the stroke; project-model
+  `voxelWorldWaterTable`. Docs: `voxel-engine.md` (the settle, §6 row 7), format spec W3b.
+- **Tests and what each does with the feature broken** (each break once, then put back; log
+  `~/.cache/thirdlight-phase49/work/49a.4/broken.log`): `tools/voxel-bench/fluid-settle.test.ts` (7 tests, 19 s, the
+  real streamer and world host, real `worker_threads` workers): on the town (its largest pond, 208 top cells), 200
+  ticks with no edit change no cell; a 10-cell trench dug off the pond fills, every fill step kept (none added), the
+  pond and the channel one level within a step, the pond lower by exactly what the channel holds (85 ticks, at most 35
+  cells moving a tick); the pond as a `source` body refills to its shipped cells, the channel at its level; a rate of
+  0.05 moves less into the trench than water in 60 ticks; two runs loaded in two orders give the same cells after 15
+  ticks and at rest; a save taken at tick 15 restored into a fresh host holds those cells (but the banks' wetness) and
+  settles to the same cells; a sea over a bed with a pocket sealed under it: a shaft dug fills the pocket (its top row
+  within a step of full), the sea full again, and the sea gave exactly what the pocket and shaft hold; a pit dug under
+  the water table fills to the table's level while a dry basin the world ships stays dry.
+  `packages/voxel/src/water/settle.test.ts` (7, in memory): a wall of water spreads level within a step, every step
+  kept; the same cells for two wake orders; lava's rate against water's; a source refills, a dug cell under the table
+  seeps, a shipped open cell stays dry; parking and waking on a chunk; banks wet; a 120 × 120 pool moves at most 2,048
+  cells a tick and carries the rest. `tests/integration/voxel-world/voxel-water-table.test.ts` (over HTTP): a shaft dug
+  without the preview opens 32 cells and no water; with it 40 (the 8 under the table full), the water side's box
+  rows -8 … -7, one undo step. Broken: down never first: the channel, two-runs, sea cave and the source test (in
+  memory) fail; sources off: both source tests, the sea cave and the table fail; the rate ignored: both rate tests
+  fail; a restore waking nothing: the two-runs/restore test fails; the low-place search off: the sea cave fails (the
+  high-place search alone levels the town's channel); the table fill skipped in the stroke: the HTTP test fails.
+- **The bound on a breached town lake**: the town's ponds hold 208 top cells at most, so a breach there moves 35 cells
+  a tick at most and never reaches 2,048 (the count held, the bound not met); the carry is proven on the 120 × 120 pool.
+- **Tests changed**: `profiler.test.ts` (the slice list gains `fluidSettle: 2`). None archived. `overSlice` on this
+  host: 68 of 70 ticks on the pond (a tick's derive requests), a reading only.
+- **Stored beyond W1–W7 and W3b**: none (the settle's state is its cells; no save section, field or file). No D-row
+  opened or closed (D782, D783 to 49b.3/49b.4, §8 49a.4 #8).
+- **Check**: `tools/gate.sh check` 312 s RED at 4765617c (`gate-check-20261130-232324`: 957 of 958 unit files, boot 5
+  of 5): `collision-ready.test.ts` asserted the chunk's full result the moment the column read as settled, but a
+  column settles on a chunk's collision-only result first (its body stands for the ground), which under load lands a
+  step before the full one; the test now waits for the full result after the column settles (what it proves, that
+  nothing settles before chunk 1 lands, is unchanged). `check --failed` GREEN, 38 s (`gate-check-20261130-232915`).
+- **Pictures** (`~/.cache/thirdlight-phase49/work/49a.4/pictures/`, 6 of 6 settled in 239 s; staging's far cache
+  brought current first, 753 → 755, about 24 min; staging stopped after). Each opened beside 49a.3's take (L26 beside
+  49a.2's); no edit is made in them, so the settle moves nothing and the water must stand as before. Sees / Wrong / Sure:
+  - L29 lake: the same lake, shore, wet rim and reeds of grass at the same level; nothing drained. Sure: high.
+  - L30 river: the same river in its bed to the town. Sure: high.
+  - L31 fall: the same narrow strip stepping down the face. Wrong: reads as stairs (the plain look). Sure: high.
+  - L35 sea's shore: the same pale sea filling the valley to its banks. Wrong: the sky black (D900). Sure: high.
+  - E16 wading: the walker in the lake's shallows in Play (the settle runs there), the lake at its level, its rim as
+    before. Sure: high.
+  - L26 the town's pond with reeds: the pond full inside its kerb as before. Sure: high.
+  Motion is unverified (stills): no picture digs, so none shows water moving.
+- **Unverified**: motion (stills only); a woken sea at the world's edge pours off it, a river's open end spills
+  (roadmap's notes).
+
+### 49a.5
+
+- **Built** (30b0be9d, 6d2dc11d): project-model `wind-gust.ts` (moved from three-adapter `wind-field.ts`:
+  `makeWindNoise`, `WIND_NOISE_TEXELS`, the layer shares and shifts, the flow period and restart; new: the GPU's read
+  as arithmetic `sampleWindNoise`, the scroll `WindScroll` the renderer now ticks, `windGust`), `fluid-waves.ts`
+  (`waveAt`, `waveHeightAt`, `WAVE_SET`); runtime `wave-wind.ts` (`WaveWind`), `RuntimeVoxels.waves` and `wavesAt`
+  (what 49a.6's `ctx.water` and buoyancy call), `EnvironmentDirector.windView`. Specs: render spec §1 *Waves* (the
+  exact formula for the TSL port), `voxel-engine.md` (water, §6 row 4).
+- **Tests and what each does with the feature broken** (each break made once, then put back; log
+  `~/.cache/thirdlight-phase49/work/49a.5/broken.log`): `tests/fluid-waves.test.ts` (8 tests, 3 s): 1,152 answers
+  equal bit for bit on two runs and in a `worker_threads` worker (the game's simulation runs in one); a still fluid
+  with no wind, and a swell of amplitude 0 in a gale, exactly flat (height and move 0, normal (0, 1, 0)) at 24
+  points and times; the height field's gradient energy along the wind over twice that across it for a wind from +x
+  and from +z, and along +x under a +z wind with `windTurn` 0; the normal equals the moved surface's own (finite
+  differences) and points up; the noise read equals the byte at a texel centre (wrapped) and the mean half way; the
+  gust at a scrolled point equals the byte there (first layer on a texel centre) plus the second layer's read; the
+  scroll keeps its place through a change of wind; the parity fixture made again equals the committed
+  `tests/fixtures/fluid-waves/parity.json` (108 wave answers: 3 blocks × 3 winds × 4 points × 3 times; 24 gust
+  answers, 12 inside a moving zone). `packages/runtime/src/wave-wind.test.ts` (3 tests): `RuntimeVoxels.wavesAt`
+  equals the wave function in the wind made by hand (scene wind, a sphere zone whose object moves, then leaves) bit
+  for bit at the anchoring step; a script's `setWind` turns and drives it; a still scene wind is flat; two runs of
+  120 steps with a blend and a moving zone give the same bits. Broken: the height not driven by the wind, the flat
+  test, the fixture and the script-wind test fail; `windTurn` ignored, the turn test and the fixture fail; the noise
+  read without its half-texel offset, the byte test and the fixture fail; zones not laid on, the runtime's first test
+  fails; the script wind ignored, its test fails; one wave's phase changed, the fixture fails; a random term in a
+  wave, the two-run, worker, fixture and all three runtime tests fail.
+- **Tests changed**: `wind-field.test.ts` and `helper-goldens.test.ts` import `makeWindNoise` from its new home (the
+  golden's key renamed `wind-gust makeWindNoise`, its digest unchanged). None archived.
+- **Pictures**: none retaken: nothing draws waves before 49b.0, and the renderer's wind reads the same bytes and
+  scroll as before (moved, not changed: the golden's digest and the wind map tests unchanged).
+- **Stored beyond W1–W7 and W3b**: none (the fixture is a test's). No D-row opened or closed.
+- **Not built**: the active scene's own wind does not reach the simulation thread yet (the runtime holds no scene
+  look): `WaveWind.setSceneWind` is the way in, and until a host calls it the waves read `DEFAULT_WIND` with the
+  scripts' winds over it; 49a.6 wires it with `ctx.water` (the game host and Play know the scene's look).
+- **Check**: `tools/gate.sh check` GREEN at 3ec41900, 307 s (`gate-check-20261201-001837`: 960 unit files, boot 5 of 5).
+
+### 49a.6
+
+- **Built** (10eba246, 3482aefa): `@thirdlight/voxel` `liquidColumnAt` (`water/flow.ts`: the liquid at a point, in it
+  or under it within 4 m through open cells, its level, bed and flow); runtime `VoxelWorldHost.liquidAt`,
+  `water-api.ts` (`BehaviorWater`, `WaterAt`, `WaterHit`, `FluidEventRecord`), `runtime-water.ts` (`RuntimeWater` on
+  `RuntimeVoxels.water`: `at`, `raycast`, the followed objects' enter and leave after each step's physics, the events
+  in the primitives' channel and `ctx.water.events()`), `character-swim.ts` (`CharacterSwim`, in the character and
+  arcade profiles; `swimming` on the controller's status and `characterState`); project-model `swimDepth`,
+  `swimFloat`, `swimSpeed`, `swimClimbOut` (controller, optional, validated, canonical after the climb and wall
+  fields, in the Inspector's Swimming group), `fluidWavesById`; the scene's wind: `VoxelWorldPorts.sceneWind`, read for
+  the active scene (`EnvironmentDirector.activeScene`) each step, the game page sending its scenes' winds to its
+  simulation worker (init `voxels.winds`, the `scene` message's `wind`). Docs: `voxel-engine.md` (water: queries,
+  events, swimming, no buoyancy), the manual's `surfaceAt` water row points to `ctx.water`, the reference.
+- **Owner stop: buoyancy and drag for bodies** (§8 49a.6 #1). The engine has no dynamic bodies, so "a box of wood
+  floats and settles at its density's depth, a stone box sinks" and "a floating body drifts along a river's flow" are
+  not built or proven; what they need is listed there. What is proven in their place: a gravity body dropped into the
+  lake sinks to the bed and goes in once; a swimmer drifts along the river's flow.
+- **Tests and what each does with the feature broken** (each break once, then put back; log
+  `~/.cache/thirdlight-phase49/work/49a.6/broken.log`): `tools/voxel-bench/fluid-physics.test.ts` (4 tests, about 8 s:
+  a real runtime with the 3D controller on the Rapier port, a world of region files streamed by `worker_threads`
+  workers): `ctx.water.at` over the lake (−1.5 m depth, level −0.5, bed −5, density 1000, still), in it, in the river
+  (the guide's 2 m/s along +x), on dry ground and 4.5 m over the lake (null); a ray down (5.5 m, from above) and up
+  (2.5 m, from below), none over ground; a calm scene wind flat at 20 steps, a gale off the level at more than 10 of
+  20. A character walking east into the lake swims, floats with its origin within 0.1 m of −0.95 m mid-lake, climbs
+  out over the 0.5 m bank and walks on (x > 12.5 m, standing at 0.91 m), `fluidEnter` then `fluidLeave` once each in
+  `ctx.water.events()` and in its own script's `ctx.events`; a gravity body dropped in goes in once and stays. The
+  same walk locked to the plane z = 0 alike, z exactly 0 every step. A character in the river with no input drifts
+  more than 3 m downstream in 2 s, across the flow under 5 cm. Broken: swimming never entered, the two crossings
+  and the drift fail; the flow not carrying a swimmer, the drift fails; no climb-out, both crossings fail; a body
+  read at its exact underside, the walk test fails (the gravity body on the bed reads ground and chatters, 392
+  events); an enter every step in a fluid, both crossings fail; the scene's wind not handed to the waves, all four
+  fail (the default breeze moves the surface); `at` without waves, the wind test fails.
+  `packages/project-model/src/climb-walls.test.ts` (swim fields refused out of range, their defaults, canonical order,
+  absent kept out) and `descriptors.test.ts` (the full controller sample carries them).
+- **Tests changed**: `descriptors.test.ts` (its controller sample), `script-fields.test.ts` (the access digest re-pinned
+  for schema 8: new optional fields), `tests/visual-script/catalogue.test.ts` (`water.at`, `water.events`,
+  `water.raycast` skipped: objects and a list, no graph output yet). None archived.
+- **Check**: `tools/gate.sh check` 316 s RED at 41620b57 (`gate-check-20261201-012231`: 955 of 961 unit files, boot 5
+  of 5): the typings named the event type by an inline import the generated module cannot resolve; the reference
+  was generated before the graph API; two manual links to reference pages the regeneration renamed; the catalogue
+  lacked `ctx.water`'s skips; the access digest not re-pinned; and a host with no scene winds reset the waves' scene
+  wind each step (`wave-wind.test.ts`: now only a host that hands them sets it). After the fixes `check --failed`
+  GREEN, 39 s (`gate-check-20261201-013101`: the six files pass).
+- **Pictures** (`~/.cache/thirdlight-phase49/work/49a.6/pictures/`, E16, 1 of 1 settled in 23 s; staging's far cache
+  brought current first, 774 → 776 after a read of its far route, about 23 min; staging stopped after). Opened beside
+  49a.4's take. Sees / Wrong / Sure:
+  - E16 wading: the same walker (the box with the controller) standing in the lake's west shallows in Play, the water
+    at the same level round it, the same rim; it stands, not swims (the shallows are under 0.6 of its height). The
+    far hills at the horizon differ by a few pixels (the far cache rebuilt). No floating box: no body floats (§8
+    49a.6 #1). Wrong: the plain look. Sure: high. Swimming, floating and climbing out are not in any picture
+    (motion, and no picture puts a walker in deep water): unverified by eye, proven by the unit tests.
+- **Stored beyond W1–W7 and W3b**: the four optional controller fields, which the row asks for ("its numbers data on
+  the controller with engine defaults"); nothing else (no save section, no command field). No D-row opened or closed.
+
+### 49a.7 close fixes
+
+The review's should-fix rows, fixed in its order (each test run broken once; defaults in §8 "49a.7 close fixes"):
+- **D901** (efecaa47): the world's edge holds the settle's liquid as a wall. `regionFilesColumns` (voxel
+  `region-file.ts`, also the sea mask's box now) given by the ports (`voxel-shipped.ts`, the editor's `RangeWorld`,
+  Play's wrapper) as the connection's `columns`; `SettleWorld.outside`. Test `tools/voxel-bench/fluid-settle.test.ts`
+  (real streamer and workers): a pit dug in a sea bed at the world's corner, and a river channel open to the edge,
+  sleep within 400 ticks (6 and 3), 200 ticks more write nothing, no water past the edge. Broken: 11,231 and 2,111
+  cells still active at 400 ticks, the overlay at 15,100 and 2,178 cells and growing.
+- **D902** (672eec07): the flood runs over the surface row's 0.5 m cells (a column's cells a 16-bit word); the mask is
+  unchanged; a mixed sea column keeps the cells joined inside its chunk to the chunk's open sea columns. Test
+  `liquid-derive.test.ts`: a one-cell dike inside a 2 m column, the polder and the dike column's far side dry. Broken
+  twice: the old flood marks the polder sea; the new flood without the cell read composes the far side.
+- **D903** (3eff6ddf): a gas is open to the flood and the composition (`isGasRole`), the sea takes its place. Test:
+  fog over the whole bay, the bay sea under and in it, the fog over the level kept. Broken: the bay is not sea.
+- **D904** (4e8887af): a waiting cell's own rate share (`settle-rate.test.ts`: two sheets of a tick's looks each, the
+  lava looked at on odd ticks only; every lava cell moves in 200 ticks; broken: 0 of 8,192). A rate of 0 sleeps.
+- **D907** (c8fd0c65): `SETTLE_SEARCH_CELLS_PER_TICK` = 65,536 bounds the looks' searches (test: a 64 × 64 surface a
+  step off level, 65,641 read at most a tick, asleep after 96 ticks; broken: 4,198,716 in one tick).
+- **D909** (2498259a): a river refills only the world its scene names (`voxel-worlds.test.ts`, the hosts' own
+  `setWater` heard: a 1, b 2; broken: a 3, b 3).
+- **D906 in part** (at the check's red, below): a stacked world's floor (its lowest listed stack, `WorldColumns.minY`)
+  bounds the sea's composition on every reader (`SeaChunkSource.floor`: the page, exports; the far build's
+  `FarWorldSource`) and the settle (a wall under it). `sea.test.ts`: a void column is sea down to the floor, not past
+  it (broken: sea in the chunk under the floor). A column world still composes to the bottom: the row stays open.
+- **Left open**: D906 for column worlds, D905, D908, D910, D911 (owner questions or 49b's).
+- **Check**: `tools/gate.sh check` 341 s RED at 3e95cc17 (`gate-check-20261201-025921`: 961 of 962 unit files, boot 5
+  of 5): `voxel-fluid-formats.test.ts`'s export test timed out at 180 s (186 s; it took 171 and 177 s in the two checks
+  before this item and 107 s alone: a real far build and export over HTTP). It joins the slow list with its time
+  (178 s; the phase run keeps it); D906's floor added with it. `check --failed` GREEN, 209 s
+  (`gate-check-20261201-031659`). The floor's change was run by hand (sea, sea mask, liquid derive, settle, the
+  fluid formats over HTTP: green), not by a whole check.
+- **Pictures** (`~/.cache/thirdlight-phase49/work/49a.7/fix-pictures/`, L35, L36, E16, L29, 4 of 4 settled in 135 s;
+  staging's far cache brought current first, 778 → 780, about 24 min). Opened beside 49a.4's (L35, L29), 49a.6's
+  (E16) and 49a.2's (L36). Sees / Wrong / Sure:
+  - L35 sea's shore: the same pale blue sheet in the valley's channel to its banks at the sea's level, the same grass
+    and dug banks; no change I can see (the town's shore has no thin dike, no fog on the sea). Wrong: the sky black
+    (D900), the plain look. Sure: high.
+  - L36 sea from far: unchanged, the channel dry past the detail ring (49b.3). Wrong: as before. Sure: high.
+  - L29 lake close: unchanged, the same lake, rim and reeds. Wrong: the plain look. Sure: high.
+  - E16 wading: the same walker in the same shallows, the same water and rim; the Problems tab reads 2 (was 1),
+    which the picture does not say (not looked into). Wrong: the plain look. Sure: high for the scene, the count
+    unread.
+  - What the fixes change (the edge, a thin dike, fog on a sea, a large lava spill, a river in a second world, the
+    search bound) is in no picture and no motion is judged from a still: unverified by eye, proven by the tests.
+
+### 49a.7 phase run
+
+The lead's phase run at f1be8605 (`~/.cache/thirdlight-logs/gate-phase-20261201-032100`, 3,126 s, memory peak 10.4 GB)
+was RED on unit and pictures:
+- build done (24 s); lint clean (88 s); boot 5 passed (28 s).
+- unit RED (519 s): 987 of 993 files passed, 4 skipped, 2 failed: `tools/voxel-bench/relief.test.ts` and
+  `relief-ring.test.ts` (both on the slow list, so no check ran them since 48's phase run).
+- perf (recorded, never gating): page heap 670 MiB, GPU 1,080 MiB; the GPU measurement failed ("no GPU frame times
+  arrived (0 in a second)").
+- pictures RED: 50 of 52 taken and settled (2,379 s); E12 "did not settle: no far node drawn", L3 "did not settle: the
+  light volume". L34 settled but the bench refused it (no voxel surface in the frame).
+
+Causes and fixes (phase-fix agent):
+- **Relief units: main's one roof path, not 49a** (d3cde167, D912). Both files pass at 977768f1 and fail at 79743089
+  (D829's fix on main, after 48's phase run), run in a scratch worktree at each. With every roof closing down onto its
+  wall, a supported roof's floor lies back to back on the wall's top face. `baseCreaseRule` (`base-surface.ts`) fixed
+  a face's corners and edges where a plane cell touched them, but the points the split adds inside the face stayed free
+  and the air cell a slab closes down through was not read: the wall top would move away from the fixed floor (relief:
+  "0/127/0=255 0/-127/0=0"). It now fixes every point of a face that looks into a roof cell or that air cell (a point
+  rule read at the point). The crack check (`relief-checks.ts` `watertight`) counted triangles along an edge, and two
+  sheets back to back share each other's inner lattice edges (×4 against plain ×0 or ×2: no opening); it now sums
+  each edge's directed traversals, so only an outline edge counts, and it must run as the plain outline along it.
+  Mutations still fail it (dropped triangles; a split that differs by vertex). Both files green alone, with
+  `relief-mesh`, the voxel `relief-ring`, `voxel-relief`, `roof-mesher` and `mesh-cases` (65 tests).
+- **E12: the far cache behind at the map's start (D865), not the format-4 cache.** The run's E12 found the town's
+  cache at revision 842 with the world at 846 and waited its 240 s; a whole build of the 8 km town takes about 23
+  minutes (measured: 04:30 to 04:53, one far worker, 842 → 856). Retaken alone on a current cache, E12 settled in 4.8 s
+  with 622 far nodes and 11,269 bricks drawn from the format-4 cache: the page's far reader, the far info and the
+  routes are fine. The same retake reproduces D865: E12's own eight steps and their undos left the cache at 871 with
+  the world at 879 after 121 s (the cache last written at 04:56, revision 871, during the L34 run's undos). On the
+  cache current again, a dig and its undo by hand each followed within 4 s, so the trigger is among E12's other steps
+  (two materials, a structure, a fog body, a water body and their undos). The world's `follow` (`voxels/far`) reads
+  null even after a follow landed: it is no signal. Not fixed here (its cause is still unfound; D865 open with these
+  facts). A phase run's pictures on the town reach E12 after runs that may leave the cache behind, so E12 can fail the
+  same way until D865 is fixed.
+- **L34: no light at night** (29ec13c4). The bench lays a point lamp 2.5 m up in the yard between the trench and the
+  camera (`LAVA_LAMP`, only when the lava camera is named; the night preset lights every point lamp; deleted with the
+  street lamps after). The old eye's line to the trench ran through the corner of the house south of it; the camera
+  now stands at (50, 3.5, −12) in the yard west of the trench. `lighting-cameras.test.ts` proves the lamp in air,
+  seeing the trench and the wall north of it, and the camera seeing both. Lighting is unchanged.
+- **Perf: the host, as far as a short look tells.** The no-load GPU clock read 89 frames with 90 of 90 completions;
+  the measurement then had 0 frame times in its first one-second ballast window, the page drawing (1,037 far nodes).
+  No 49a commit touches the measure, its ballast or the timestamp path; the host's load was 6–8 at its start. Not
+  rerun (one run a phase).
+- **L3** (the cave, "did not settle: the light volume"): lighting's (D852's kind); lighting is not changed in 49a.
+- **Retakes** (`~/.cache/thirdlight-phase49/work/49a.7/phase-fixes/`, E12 and L34, 2 of 2 settled in 342 s, staging's
+  cache current first). Sees / Wrong / Sure:
+  - L34 lava at night: the yard lit warm from the lamp: the trench in the grass with its rim, the lava a flat salmon
+    sheet filling it, the brick house beside it with its windows and door, the white house's wall on the left, dark
+    beyond. Wrong: the lava reads salmon pink, not orange, and lights nothing (the plain look; its glow is 49b's).
+    Sure: high. No earlier take to compare (refused every time since 49a.0).
+  - E12 world map: the whole 8 km town from above in the map's frame, drawn from far nodes alone, the house, fog box
+    and water ring markers, the Map panel with its switches; as 48's take. Wrong: the Problems tab reads 2 (not looked
+    into, as E16's). Sure: high.
+- **Run by hand** (no gate): the generators, `npm run build`, `npm run lint`, `node tools/check-docs.mjs`; vitest on
+  `relief`, `relief-ring` (bench), `relief-mesh`, `relief-ring` (voxel), `voxel-relief`, `roof-mesher`, `mesh-cases`,
+  `lighting-cameras`, `picture-list`, `bench-water`: green.
+
+
+### 49a.7 the close
+
+- **Picture read** (a fresh agent, the pack `~/.cache/thirdlight-pictures/gate-phase-20261201-032100/`, read.md there):
+  52 pictures; 36 as before, 14 changed as expected (the town water's record colour, wet banks, the sea in L35, gables
+  smoother since main's D829, L34 lit), 2 unsettled (L3: the light volume, D852's kind; E12: D865, retaken settled).
+  L34 and E12 in the pack are the retakes after the fixes (29ec13c4; E12 on a current far cache). No new D-row.
+- **Last check** on the final code (801d8791): GREEN, 291 s (`gate-check-20261201-052356`).
+- **Closed at the phase end**: D855, D901–D904, D907, D909, D912 moved to `audit-closed.md`; open from 49a: D900,
+  D905, D906, D908, D910, D911.
+- **Test time**: 9 checks, 9 `--failed`, one whole-check rerun (49a.1's), 3,887 s; the phase run 3,126 s: about
+  117 min against the 75 planned (§7). Agent time about 13 hours against 30–45 estimated.
+- **Outside the repo**: the host's hourly `~/.cache/clean-disk-tmp.sh` now deletes an empty folder only after 6 hours
+  (the cause of the export reds; "Check flake" under 49a.3). The owner is told.
+- **Acceptance**: `docs/briefs/acceptance-49a.md` (five questions), published with `tools/review/add-phase.mjs`
+  (the page keeps 49a and 48). The merge into `main` and the deploy wait for the owner's word.
 ## 10. Questions (at most five; each default stands if not answered)
 
 1. **Two sub-phases.** 49a (data, flow, settle, physics, queries) closes, merges and deploys before 49b (the look,

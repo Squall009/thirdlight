@@ -6,6 +6,7 @@
 import type { DecalComponent } from '@thirdlight/project-model';
 
 import type { DebugCommandArg } from './actions';
+import type { FluidEventRecord } from './water-api';
 
 /** One message a script sent (`ctx.messages`). */
 export interface BehaviorMessage {
@@ -116,7 +117,7 @@ export interface CollectEventRecord {
   readonly stepIndex: number;
 }
 
-export type PrimitiveEventRecord = HealthEventRecord | ContactEventRecord | PatrolEventRecord | CollectEventRecord;
+export type PrimitiveEventRecord = HealthEventRecord | ContactEventRecord | PatrolEventRecord | CollectEventRecord | FluidEventRecord;
 
 /**
  * `ctx.timers` — named timers of one script instance, counted in

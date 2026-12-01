@@ -9,9 +9,9 @@ read, never measured against a threshold.
 `tools/voxel-bench/picture-list.ts` is the one list: each picture's id (the same from phase to phase), title and
 one line of what to look for.
 
-- **L1–L28, world pictures**: the lighting bench's reference cameras and rooms (`lighting-cameras.ts`) on the
+- **L1–L36, world pictures**: the lighting bench's reference cameras and rooms (`lighting-cameras.ts`) on the
   8 km town of staging's `voxel-slice` project (world `far`, staged once by `run.mjs far-world`; nothing is
-  generated per run), low tier, WebGPU, 1280 × 720, at the tier's cap. Three `light-shots` runs: the day run
+  generated per run), low tier, WebGPU, 1280 × 720, at the tier's cap. Four `light-shots` runs: the day run
   (two lit props, the L-shaped room) and the lamps run (128 lamps). **L23 and L24** are the fog bank
   (`bench-fog.ts`): a hollow dug into the town's empty lot beside the room camera's house and filled with a gas
   material by one `flood` stroke with a fade, written through the commands before Play and taken out after by
@@ -42,8 +42,21 @@ one line of what to look for.
   from 6 m off with the rule-grown trees behind them (models, cover round their feet), L28 the whole stand from 150 m
   west, 45° down (past the detail reach: its cells in the stamp materials' colours). The run's JSON holds what each
   `createEntity` answered of its props (`benchCover.stand`) and the page's drawn and cut stamped models and plants
-  (`stampedModels`, `plants`).
-- **E1–E15, editor screens**, 1600 × 900: the editor with a scene, structure mode, a water body, a spline road (a
+  (`stampedModels`, `plants`). **L29–L36 are the water cameras** (`bench-water.ts`), in a fourth run of their own
+  (`water`): a lake (a bowl dug into the flat ground east of the town by one dig stroke and a water body seeded in it
+  half a metre under its rim), a river spline over the flat ground south of it, a river spline laid down the steep
+  face of the slope further east (the fall) and a trench dug beside the reference house's north wall filled with a
+  bench lava (a liquid material with an emissive colour) by one `flood` stroke, all through the commands before Play
+  and taken out after by the project's undo, newest first, the lava material deleted and the far cache read so its
+  rebuild lands. The water is the worlds' own (voxel id 5, the record `run.mjs textures --water` gives staging's
+  project: the town's ponds, the hilly world's lakes and the caves' pools are id 5 too). L29 the lake from 17 m off at
+  noon, L30 the river from over its start, L31 the fall from beside the slope, L32 the eye under the lake looking up,
+  L33 the eye on the lake's surface, L34 the lava trench at night, lit by a lamp the bench lays in the yard beside it (`LAVA_LAMP`: no liquid glows before
+  the fluid shader); L35 and L36 the world's sea (set at 24 m on the
+  world's object, `BENCH_SEA`, from 49a.2) over a valley whose floor runs out of the world at its west edge 15–22 m
+  up, from its side and from 660 m off and 140 m up; setting it builds again the far cache's chunks of the sea's columns. The run's JSON holds what the bench wrote
+  (`benchWater`).
+- **E1–E16, editor screens**, 1600 × 900: the editor with a scene, structure mode, a water body, a spline road (a
   fresh backend's made yard), the voxel world page and Play with the Profiler (staging's town), and the world mode
   (E7, on the yard: a hill raised, smoothed and painted there by the strokes the mode's brush sends, then one
   Add stroke dragged with the real pointer; the view before that drag is kept beside it in the raw folder as
@@ -91,7 +104,12 @@ one line of what to look for.
   systems (E15, `retiredScreen`, on a fresh backend of its own: a copy of `tests/fixtures/retired-systems` put in
   place of a new project of the same id while the backend is stopped, the editor opened on it and the Problems tab
   shown once a `retired-systems` line is in it; the facts hold the Hierarchy's rows and the project's
-  `retired-systems` lines). E7, E8, E9, E10 and E11 each open the editor anew (a browser context of their own), so each frames its view
+  `retired-systems` lines), and a walker wading in Play (E16, on staging's town after E6, `wadingScreen` in
+  `editor-screens.ts`: the bench water's lake laid by its two commands, a walker (a box of a person's size with the
+  3D character controller) made in its west shallows, about 0.6 m deep, and a follow camera on it above every other
+  camera; the editor opened, Play started and settled as E6's, the picture of the editor with Play; then Play stopped
+  and everything taken out by the project's undo, newest first, the far cache read once after; the facts hold what
+  was laid). E7, E8, E9, E10 and E11 each open the editor anew (a browser context of their own), so each frames its view
   from the editor's opening view whichever screens were taken before it; E1–E4 share one page, each framed from
   the one before.
 
@@ -100,7 +118,7 @@ texture level loading and the light volume settled (world pictures); the Scene v
 with no frame wanted, the page's `settle`, or Play's counts still and the light volume settled (screens). A
 picture that does not settle in time is kept as `<id>-…-UNSETTLED.png` and listed "did not settle: <what>".
 
-Changing the list: add an entry (a new id, never a reused one), keep it about 30 pictures (the owner's default; 36 with 47b.7's two, 47b.9's two, 47b.10's one and 47b.13's one; 38 with 47p.5's two, 39 with 47p.8's E11, 40 with 47c.5's E12, 41 with 47c.7's E13, 42 with 48.5's E14, 43 with 48.6's E15),
+Changing the list: add an entry (a new id, never a reused one), keep it about 30 pictures (the owner's default; 36 with 47b.7's two, 47b.9's two, 47b.10's one and 47b.13's one; 38 with 47p.5's two, 39 with 47p.8's E11, 40 with 47c.5's E12, 41 with 47c.7's E13, 42 with 48.5's E14, 43 with 48.6's E15, 52 with 49a.0's water cameras L29–L36 and E16),
 and say in the phase's results what was added or dropped.
 
 ## Running it

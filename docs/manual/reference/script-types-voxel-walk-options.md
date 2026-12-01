@@ -1,8 +1,52 @@
-# Script API types (from `VoxelSurface`)
+# Script API types (from `VoxelWalkOptions`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-voxel-walk-options"></a>
+## `VoxelWalkOptions`
+
+```ts
+/** How a path or reach query walks (`findPath`, `reach`), in metres. */
+export interface VoxelWalkOptions {
+  /**
+   * The walker's height (default 2 m, at most 8): it goes only where that much is free over the floor (whole 0.5 m
+   * cells, rounded up).
+   */
+  readonly height?: number;
+  /**
+   * The walker's radius (default 0.3 m, the default character's capsule; more than 0 and at most 1): it stands on
+   * the square of 0.5 m cells its disc fits in (0.25 m: one cell, 0.5 m: two, 0.75 m: three, 1 m: four), every one
+   * free from a step over its floor to its head, so a 1 m door passes a radius up to 0.5 m and a 1.5 m door one up to
+   * 0.75 m. Waypoints are where its middle stands (a cell's corner for an even number of cells across).
+   */
+  readonly radius?: number;
+  /** The deepest drop it walks off a ledge (default 0: it never drops; whole cells, rounded down; with its height at most 8 m). */
+  readonly maxDrop?: number;
+  /** At most this many places searched (default: no bound): past it the answer is `partial`, the way to where it got closest. */
+  readonly maxNodes?: number;
+  /**
+   * Doors whose portal prop is shut and stops walkers (`voxelPortal`): `open-only` (default) a path goes round them or
+   * finds none; `shut-too` it goes through them, for a game whose characters open doors.
+   */
+  readonly doors?: 'open-only' | 'shut-too';
+}
+```
+
+<a id="script-type-voxel-surface-options"></a>
+## `VoxelSurfaceOptions`
+
+```ts
+/** What `surfaceAt` reads besides the fields that cost nothing more. */
+export interface VoxelSurfaceOptions {
+  /**
+   * Also the two distances (`materialEdge`, `construction`): they search every column within 8 m of the point, about a
+   * hundred times the cells the other fields read, so ask for them where a decision needs them, not every step.
+   */
+  readonly distances?: boolean;
+}
+```
 
 <a id="script-type-voxel-surface"></a>
 ## `VoxelSurface`

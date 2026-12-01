@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { EntityV3 } from '@thirdlight/project-model';
 import { PROP_SAMPLES_PER_AXIS, VOXEL_SIZE_M, type PropShape } from '@thirdlight/voxel';
 import { voxelPortalInfo, voxelRegionInfo } from './voxel-api';
+import { VoxelWorldHost } from './voxel-world-host';
 import { RuntimeVoxels } from './voxel-worlds';
 import type { WorldTransform } from './world-transform';
 
@@ -70,5 +71,35 @@ describe('a region as scripts read it', () => {
     expect(voxelRegionInfo({ ...base, portal: true, enclosed: false }, false).kind).toBe('portal');
     expect(voxelRegionInfo({ ...base, faces: 0 }, false).meanFreePath).toBe(0);
     expect(voxelPortalInfo({ id: 3, min: [24, 5, 20], max: [25, 8, 20], cells: 8, regions: [1, 7] })).toEqual({ id: 3, bounds: { min: [12, 2.5, 10], max: [13, 4.5, 10.5] }, volume: 1, regions: [1, 7] });
+  });
+});
+
+describe('the water the worlds\' settles refill from', () => {
+  it('gives a river only to the world its scene names, a scene without one to every world', () => {
+    // The hosts' own setWater runs; the spy only hears what each world was given last.
+    const spy = vi.spyOn(VoxelWorldHost.prototype, 'setWater');
+    const given = new Map<string, number>();
+    const heard = (): Record<string, number> => {
+      spy.mock.calls.forEach((c, i) => given.set((spy.mock.contexts[i] as VoxelWorldHost).name, c[1].length));
+      return Object.fromEntries(given);
+    };
+    try {
+      const rv = new RuntimeVoxels(null, undefined, { camera: () => null, positionOf: () => [0, 0, 0], characters: () => [], worldTransform: (): WorldTransform => ({ position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }), propShape: () => null, warn: () => undefined });
+      const river = (id: string): EntityV3 => ({ id, components: { transform: { position: [0, 0, 0] }, spline: { points: [{ at: [0, 2, 0] }, { at: [20, 2, 0] }], width: 4, voxels: { kind: 'river', material: 5 } } } }) as unknown as EntityV3;
+      // Two scenes, each with its world and a river; a third scene's river comes with no world.
+      rv.add([{ id: 'wa', components: { voxelWorld: { world: 'a' } } } as unknown as EntityV3, river('ra')]);
+      rv.add([{ id: 'wb', components: { voxelWorld: { world: 'b' } } } as unknown as EntityV3, river('rb1'), river('rb2')]);
+      rv.beginStep();
+      expect(heard()).toEqual({ a: 1, b: 2 });
+      rv.add([river('loose')]);
+      rv.beginStep();
+      expect(heard()).toEqual({ a: 2, b: 3 });
+      rv.remove(new Set(['rb1', 'loose']));
+      rv.beginStep();
+      expect(heard()).toEqual({ a: 1, b: 1 });
+      rv.dispose();
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

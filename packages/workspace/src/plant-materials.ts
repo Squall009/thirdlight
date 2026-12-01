@@ -11,14 +11,20 @@
  * structure grid's materials count over the whole box its placed grid
  * covers. Held in memory by file and read again when the file's size or time
  * changes; nothing is stored.
+ *
+ * The same read answers which material ids a project's worlds hold at all
+ * (`heldMaterialIds`): a new voxel material must not take an id cells already
+ * hold with no record naming it (a deleted material's, a bench's), or those
+ * cells are drawn in the new material's look.
  */
-import { readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { plantTilesOfRect } from '@thirdlight/project-model';
-import { chunkGrid, liftChunkBytes, paletteMaterials, parseRegionFileName, RegionIndex, valueMaterial, VOXEL_SIZE_M, WORLD_GRID_ID, type ChunkEdge, type ChunkGrid, type GridPlacement } from '@thirdlight/voxel';
+import { chunkGrid, liftChunkBytes, paletteMaterials, parseRegionFileName, RegionIndex, valueMaterial, VOXEL_SIZE_M, VOXEL_WORLD_NAME_RE, WORLD_GRID_ID, type ChunkEdge, type ChunkGrid, type GridPlacement } from '@thirdlight/voxel';
 import { hexToBytes } from '@thirdlight/shared';
 import { FarWorldSource } from './voxel-far-cache';
 import { zstdDecompress } from './voxel-world-files';
+import { VOXEL_WORLDS_FOLDER } from './voxel-world-manifest';
 import { gridFolder, readVoxelWorldManifest, type VoxelWorldManifest } from './voxel-worlds';
 
 /** A region file's materials: each id and the chunk box (x0, z0, x1, z1, inclusive) of the chunks holding it. */
@@ -103,4 +109,31 @@ export function tilesOfMaterials(worldDir: string, grids: readonly GridPlacement
     }
   }
   return [...out.values()].sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+}
+
+/**
+ * Every material id the cells of a project's voxel worlds hold (`projectDir`'s worlds: the world grid's region files
+ * and every listed structure grid's, by their chunk palettes), air left out. A world whose manifest does not read is
+ * skipped. The prop overlays are left out: their cells hold the stamp materials their records name.
+ */
+export function heldMaterialIds(projectDir: string): Set<number> {
+  const out = new Set<number>();
+  const root = join(projectDir, VOXEL_WORLDS_FOLDER);
+  if (!existsSync(root)) return out;
+  for (const e of readdirSync(root, { withFileTypes: true })) {
+    if (!e.isDirectory() || !VOXEL_WORLD_NAME_RE.test(e.name)) continue;
+    const worldDir = join(root, e.name);
+    let m: VoxelWorldManifest;
+    try {
+      m = readVoxelWorldManifest(worldDir);
+    } catch {
+      continue;
+    }
+    const grid = chunkGrid(m.edge as ChunkEdge);
+    for (const g of [{ id: WORLD_GRID_ID, regions: m.regions }, ...m.grids]) {
+      const dir = join(worldDir, gridFolder(g.id));
+      for (const name of g.regions) for (const id of fileMaterials(join(dir, name), m, grid, g.id, name).keys()) out.add(id);
+    }
+  }
+  return out;
 }

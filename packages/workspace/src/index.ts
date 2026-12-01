@@ -124,7 +124,7 @@ export { PROP_WRITE_PARTS, type PropChunkWrite } from './voxel-props-store';
 export { PropRecordSource, projectRecords, type ProjectRecords } from './prop-commands';
 export { inThreadPlantTiles, parsePlantTilesQuery, plantCellSource, plantTileFile, plantTileJob, PLANT_OVERRIDES_FILE, PLANTS_FOLDER, plantTilesAnswer, plantWorldDir, readPlantLists, readPlantOverrides, worldPlants, worldPlantTiles, type PlantTilesAnswer, type PlantTileResult, type PlantTileTask } from './voxel-plants';
 export { PlantFollow, type PlantBoxes, type PlantReport } from './plant-commands';
-export { plantMaterialReads, tilesOfMaterials } from './plant-materials';
+export { heldMaterialIds, plantMaterialReads, tilesOfMaterials } from './plant-materials';
 export { PLANT_OPS, isPlantOp, type PlantOp } from './voxel-plant-ops';
 export {
   gridFolder,
@@ -176,8 +176,15 @@ export {
   farCacheStale,
   farColumnNodes,
   farLevelFolder,
+  farLiquidFolder,
   FarWorldSource,
+  farSeaKey,
+  type FarSea,
   readFarCacheManifest,
+  readSeaMask,
+  writeFarLiquidChannels,
+  writeSeaMask,
+  type FarCacheLiquid,
   rebuildFarCache,
   runFarBakeFromCache,
   type FarBuildOptions,

@@ -23,7 +23,7 @@ import { ruleNoise } from '../packages/project-model/src/surface-rules';
 import { brushHash } from '../packages/project-model/src/instance-brush';
 import { shakeNoise } from '../packages/runtime/src/camera-rig';
 import { coverRandom } from '../packages/three-adapter/src/cover-placement';
-import { makeWindNoise } from '../packages/three-adapter/src/wind-field';
+import { makeWindNoise } from '../packages/project-model/src/wind-gust';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const reference = (bytes: Uint8Array | string): string => createHash('sha256').update(bytes).digest('hex');
@@ -292,7 +292,7 @@ const NOISE_VARIANTS: Record<string, () => number[]> = {
   'instance-brush brushHash': () => NOISE_SEEDS.flatMap((s) => POINTS.map(([x, y, z], i) => brushHash(s, Math.floor(x), Math.floor(z), Math.floor(y) + i))),
   'cover-placement coverRandom': () => NOISE_SEEDS.flatMap((s) => POINTS.map(([x, y, z], i) => coverRandom(s, Math.floor(x), Math.floor(z), Math.floor(y) + i))),
   'camera-rig shakeNoise': () => NOISE_SEEDS.flatMap((s) => POINTS.map(([x, y], i) => shakeNoise(s, i % 3, x + y))),
-  'wind-field makeWindNoise': () => Array.from(makeWindNoise(64)),
+  'wind-gust makeWindNoise': () => Array.from(makeWindNoise(64)),
 };
 const NOISE_GOLDENS: Record<string, string> = {
   "value-noise terrainNoise": '1df3f80f7648b223344d0bce16b5b0269cd19efbd7b1d7a1903206edecd3122c',
@@ -302,7 +302,7 @@ const NOISE_GOLDENS: Record<string, string> = {
   "instance-brush brushHash": '22f42614e44c43548494564af7a8dc33a4a44852e61fc5aae9a3a77c08bf342f',
   "cover-placement coverRandom": 'f05cc61b2cb374b9b568c69d24cbbc08fb49f90bada689e758a8dbfe2d5ca4e2',
   "camera-rig shakeNoise": 'e0243c70cb2679160441a360d8f204bf0e802c93b375f255146367fa2e7eecbc',
-  "wind-field makeWindNoise": '54d51a19099615923cc8823dd4186d62b0e69caed68593241be3a63d704f6160',
+  "wind-gust makeWindNoise": '54d51a19099615923cc8823dd4186d62b0e69caed68593241be3a63d704f6160',
 };
 
 describe('noise and lattice hashes: each variant gives the same field', () => {

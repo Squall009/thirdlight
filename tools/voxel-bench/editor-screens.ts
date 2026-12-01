@@ -32,8 +32,10 @@ import { chunkGrid, createWorldStore, VOXEL_ROLE, VOXEL_SIZE_M } from '@thirdlig
 import { VOXEL_WORLDS_FOLDER, writeVoxelWorld } from '@thirdlight/workspace';
 import { voxelStrokeCommand, type VoxelStroke } from '../../packages/editor/src/session/voxel-brush';
 import { startBackend, type E2EBackend } from '../../tests/e2e/backend';
-import { mustCommand } from '../../tests/support/commands';
+import { commandEnvelope, mustCommand } from '../../tests/support/commands';
 import { BENCH_COVER_PACK, BENCH_MEADOW_DRESSING, BENCH_ROAD_DRESSING, benchCoverModels } from './bench-cover';
+import { placeBenchWater, WADER_AT } from './bench-water';
+import { benchApi } from './flight-camera';
 import type { ScreenName } from './picture-list';
 import type { PictureResult } from './picture-pack';
 import { flatGround } from './scenes';
@@ -1101,6 +1103,86 @@ interface Staging {
 }
 
 /** The voxel world page and Play with the Profiler on staging's town (read only). */
+/**
+ * The editor opened on staging's project and Play started: settled once Play draws chunks, its streaming counts are
+ * unchanged for 3 s and the light volume is settled.
+ */
+async function playSettled(page: Page, s: Staging): Promise<{ readonly opened: boolean; readonly wait: Wait }> {
+  const w0 = await editorOpen(page, `${s.origin}/?project=${s.project}&renderer=webgpu#token=${s.token}`);
+  if (!w0.ok) return { opened: false, wait: w0 };
+  await page.getByTitle('Start an isolated play preview').click();
+  const game = page.frameLocator('iframe.tl-app__preview-frame').locator('canvas').first();
+  type Play = { stats(): { worlds: Record<string, { chunks: number; far: { bricks: number } }> }; light?: { progress(): { settled?: boolean; waiting: number; staleUnits?: number } | null } };
+  let last = '';
+  let still = 0;
+  const wait = await until(page, async () => {
+    const r = await game.evaluate((_c, world) => {
+      const h = (window as unknown as { __tlVoxelPlay?: Play }).__tlVoxelPlay;
+      if (h === undefined) return null;
+      const st = h.stats().worlds[world];
+      const p = h.light?.progress() ?? null;
+      return { chunks: st?.chunks ?? 0, bricks: st?.far.bricks ?? 0, lit: p === null ? null : p.settled === true && p.waiting === 0, light: p === null ? '' : `settled ${String(p.settled)}, ${p.staleUnits ?? 0} stale, ${p.waiting} waiting` };
+    }, s.world).catch(() => null);
+    if (r === null) return 'Play not drawing yet';
+    if (r.chunks === 0) return 'no chunk drawn in Play';
+    const now = `${r.chunks}/${r.bricks}`;
+    still = now === last ? still + 1 : 0;
+    last = now;
+    // Counts unchanged for 3 s (12 polls) and the light volume settled.
+    if (still < 12) return `streaming (chunks/bricks ${now})`;
+    if (r.lit === false) return `the light volume settling (${r.light})`;
+    return null;
+  });
+  return { opened: true, wait };
+}
+
+async function stopPlay(page: Page): Promise<void> {
+  await page.getByTitle('Stop the play preview').click().catch(() => undefined);
+  await page.locator('iframe.tl-app__preview-frame').waitFor({ state: 'detached', timeout: 30_000 }).catch(() => undefined);
+}
+
+/** The wading screen's walker: a box of a person's size with the 3D character controller. */
+const WADER = Object.freeze({ size: [0.6, 1.8, 0.6] as const, color: '#c03a20' });
+
+/**
+ * E16 on staging's town: the bench lake (bench-water.ts) laid by commands, a walker (a box with the 3D character
+ * controller) standing in its west shallows and a follow camera on it above any other, Play started and settled, the
+ * picture of the editor with Play; then Play stopped and everything laid taken out by the project's undo, newest
+ * first, the far cache read so its rebuild lands.
+ */
+async function wadingScreen(page: Page, s: Staging, file: string, id: string, facts: (screen: string, extra?: Record<string, unknown>) => Record<string, unknown>): Promise<PictureResult> {
+  const b = benchApi({ origin: s.origin, token: s.token, project: s.project, clientId: 'voxel-bench-wading' });
+  const raw = async (op: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => (await b.api('commands', commandEnvelope(op, b.project, op === 'editVoxels' ? undefined : await b.revision(), args, 'voxel-bench-wading'))).json;
+  const settleFar = (): Promise<unknown> => b.api(`voxels/${s.world}/far`, {}, 'GET');
+  const laid: Record<string, unknown> = {};
+  let made = 0;
+  let w: Wait = { ok: false, what: 'not started' };
+  let water: Awaited<ReturnType<typeof placeBenchWater>> | null = null;
+  try {
+    water = await placeBenchWater({ command: (op, args) => b.command(op, args), raw, settleFar, query: async (op, args) => (await b.api('commands', { op, projectId: b.project, args })).json }, s.world, ['lake']);
+    laid['lake'] = water.facts;
+    const walker = await raw('createEntity', { sceneId: 'scene-main', parentId: null, kind: 'box', name: 'Bench wader', transform: { position: [...WADER_AT] }, box: { size: [...WADER.size], material: { color: WADER.color } }, components: { controller: {} } });
+    if (walker['ok'] !== true) throw new Error(`the walker: ${JSON.stringify(walker).slice(0, 300)}`);
+    made++;
+    const walkerId = String(walker['createdId']);
+    const camera = await raw('createEntity', { sceneId: 'scene-main', parentId: null, kind: 'group', name: 'Bench wading camera', transform: { position: [WADER_AT[0] - 5, 2, WADER_AT[2] + 5] }, components: { virtualCamera: { rig: 'follow', target: walkerId, priority: 1000, distance: 5, yaw: 225, pitch: 15 } } });
+    if (camera['ok'] !== true) throw new Error(`the camera: ${JSON.stringify(camera).slice(0, 300)}`);
+    made++;
+    laid['walker'] = { id: walkerId, at: WADER_AT, size: WADER.size };
+    w = (await playSettled(page, s)).wait;
+  } catch (e) {
+    w = { ok: false, what: String(e).slice(0, 300) };
+  }
+  const shot = await shoot(page, file, w, facts('wading', { laid }), id, 'Play drawing on the bench lake with the walker in its shallows, its streaming counts still for 3 s and the light volume settled');
+  await stopPlay(page);
+  for (let k = 0; k < made; k++) {
+    const r = await raw('undo', {}).catch((e: unknown) => ({ ok: false, error: String(e) }));
+    if (r['ok'] !== true) console.log(`pictures: wading: NOT TAKEN OUT: undo ${k + 1} of ${made} answered ${JSON.stringify(r).slice(0, 300)}`);
+  }
+  await water?.undo().catch((e: unknown) => console.log(`pictures: wading: the lake not taken out: ${String(e)}`));
+  return shot;
+}
+
 export async function stagingScreens(browser: Browser, want: readonly ScreenName[], s: Staging, idOf: (s: ScreenName) => string, files: (s: ScreenName) => string): Promise<Results> {
   const out: Results = new Map();
   const context = await browser.newContext({ viewport: SCREEN_VIEWPORT, deviceScaleFactor: 1 });
@@ -1129,32 +1211,9 @@ export async function stagingScreens(browser: Browser, want: readonly ScreenName
       out.set('voxel-world-page', await shoot(page, files('voxel-world-page'), w, facts('voxel-world-page', { look: l }), idOf('voxel-world-page'), 'the page ready and its settle done (kits, streaming, far field, near ring)'));
     }
     if (want.includes('play-profiler')) {
-      const w0 = await editorOpen(page, `${s.origin}/?project=${s.project}&renderer=webgpu#token=${s.token}`);
-      let w: Wait = w0;
-      if (w0.ok) {
-        await page.getByTitle('Start an isolated play preview').click();
-        const game = page.frameLocator('iframe.tl-app__preview-frame').locator('canvas').first();
-        type Play = { stats(): { worlds: Record<string, { chunks: number; far: { bricks: number } }> }; light?: { progress(): { settled?: boolean; waiting: number; staleUnits?: number } | null } };
-        let last = '';
-        let still = 0;
-        w = await until(page, async () => {
-          const r = await game.evaluate((_c, world) => {
-            const h = (window as unknown as { __tlVoxelPlay?: Play }).__tlVoxelPlay;
-            if (h === undefined) return null;
-            const st = h.stats().worlds[world];
-            const p = h.light?.progress() ?? null;
-            return { chunks: st?.chunks ?? 0, bricks: st?.far.bricks ?? 0, lit: p === null ? null : p.settled === true && p.waiting === 0, light: p === null ? '' : `settled ${String(p.settled)}, ${p.staleUnits ?? 0} stale, ${p.waiting} waiting` };
-          }, s.world).catch(() => null);
-          if (r === null) return 'Play not drawing yet';
-          if (r.chunks === 0) return 'no chunk drawn in Play';
-          const now = `${r.chunks}/${r.bricks}`;
-          still = now === last ? still + 1 : 0;
-          last = now;
-          // Counts unchanged for 3 s (12 polls) and the light volume settled.
-          if (still < 12) return `streaming (chunks/bricks ${now})`;
-          if (r.lit === false) return `the light volume settling (${r.light})`;
-          return null;
-        });
+      const play = await playSettled(page, s);
+      let w = play.wait;
+      if (play.opened) {
         // The Profiler opened on a Play that has run for a while: its first read is then the page's full rings, the
         // largest answer the panel ever asks for.
         await page.locator('.tl-dock--bottom > [role=tablist] [role=tab]', { hasText: 'Profiler' }).click();
@@ -1170,9 +1229,9 @@ export async function stagingScreens(browser: Browser, want: readonly ScreenName
         if (w.ok && !bars.ok) w = bars;
       }
       out.set('play-profiler', await shoot(page, files('play-profiler'), w, facts('play-profiler', { camera: 'the project\'s Perf far camera as its behaviour holds it' }), idOf('play-profiler'), 'Play drawing, its streaming counts still for 3 s and the light volume settled, the Profiler timeline shown with frames and page bars'));
-      await page.getByTitle('Stop the play preview').click().catch(() => undefined);
-      await page.locator('iframe.tl-app__preview-frame').waitFor({ state: 'detached', timeout: 30_000 }).catch(() => undefined);
+      await stopPlay(page);
     }
+    if (want.includes('wading')) out.set('wading', await wadingScreen(page, s, files('wading'), idOf('wading'), facts));
     if (want.includes('world-map')) {
       const f = files('world-map');
       const r = await worldMapScreen(page, s, idOf('world-map'), f, f.replace(/screen-world-map\.png$/, 'screen-world-map-jumped.png'), (t) => console.log(`pictures: ${t}`));

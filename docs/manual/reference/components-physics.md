@@ -142,6 +142,10 @@ Makes this object the player: it runs, jumps and collides with a capsule.
 | `wallJumpAway` | number |  | 0 – 50, step 0.1, m/s | **Wall jump away.** Speed away from the wall at a wall jump (absent: its run speed). (applies when `wallJump` is `true`; scripts read) |
 | `wallJumpUp` | number |  | 0 – 50, step 0.1, m/s | **Wall jump up.** Upward speed at a wall jump (absent: its jump speed). (applies when `wallJump` is `true`; scripts read) |
 | `wallJumpLock` | number |  | 0 – 5, step 0.05, s | **Wall jump lock.** How long after a wall jump the input does not steer (absent: until the top of the jump; 0: steers at once; a landing always ends it). (applies when `wallJump` is `true`; scripts read) |
+| `swimDepth` | number | `0.6` | 0.2 – 1, step 0.05, × | **Swim depth.** Swims where a fluid stands this share of its height over its feet (wades below it). (scripts read) |
+| `swimFloat` | number | `0.75` | 0.2 – 1, step 0.05, × | **Float depth.** Share of its height under the surface while it floats. (scripts read) |
+| `swimSpeed` | number | `2` | 0.1 – 50, step 0.1, m/s | **Swim speed.** How fast it swims (up with jump held, down with the climb action pushed down when one is named). (scripts read) |
+| `swimClimbOut` | number | `1` | 0 – 5, step 0.05, m | **Climb-out height.** The highest bank over the surface it pulls itself out onto when it swims against it. (scripts read) |
 
 Scene-view handles:
 

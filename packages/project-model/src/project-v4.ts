@@ -41,6 +41,7 @@ import type { Manifest as M1Manifest } from './types';
 import type { ContentCatalogV3, ContentCatalogV4, SceneEntityV3, SceneV3, SceneV4 } from './types-v3';
 import { isFolderEntity } from './types-v3';
 import { materialOverrideErrors, resolveMaterial } from './materials';
+import { resolvedVoxelParts, type BindableMaterial } from './voxel-materials';
 import { behaviorGroupErrors } from './modes';
 import { effectComponentErrors } from './effects';
 import { PROJECT_SCHEMA_VERSION, isRefusedProjectSchemaVersion, isUpgradedProjectSchemaVersion, refusedProjectSchemaMessage } from './project-schema';
@@ -335,6 +336,14 @@ function sceneReferenceRules(s: SceneV4, content: ContentCatalogV4): readonly Mo
       if (m === undefined) mappings.push(sceneError(s.sceneId, withFound({ code: 'reference_missing', path: `/entities/${i}/components/decal/material`, message: 'the decal names no material of this project', expected: 'a decal materialId in content.materials' }, decal.material)));
       else if (root?.shader !== 'decal') mappings.push(sceneError(s.sceneId, withFound({ code: 'field_value', path: `/entities/${i}/components/decal/material`, message: `a decal draws with a decal material ("${m.name}" is ${root?.shader ?? 'a broken instance'})`, expected: 'a material whose shader is decal' }, decal.material)));
     }
+    // A world's sea and water table are of a liquid: a voxel material of the project whose use is liquid.
+    const vw = e.components.voxelWorld;
+    for (const k of ['sea', 'waterTable'] as const) {
+      const w = vw?.[k];
+      if (w === undefined) continue;
+      const use = voxelUseOf(content.materials ?? [], w.material);
+      if (use !== 'liquid') mappings.push(sceneError(s.sceneId, withFound({ code: use === null ? 'reference_missing' : 'field_value', path: `/entities/${i}/components/voxelWorld/${k}/material`, message: use === null ? `no material of this project has voxel id ${w.material}` : `the ${k === 'sea' ? 'sea' : 'water table'} is a liquid (voxel id ${w.material} is a ${use} material)`, expected: 'the voxel id of a material whose voxel use is liquid' }, w.material)));
+    }
     // Overrides name public parameters of the project's graph materials.
     const o = e.components.materialParams;
     if (o !== undefined) {
@@ -354,13 +363,21 @@ function sceneReferenceRules(s: SceneV4, content: ContentCatalogV4): readonly Mo
   return byRule;
 }
 
+/** The voxel use of the material holding a voxel id, its instance chain folded in (null: no material holds it). */
+function voxelUseOf(materials: readonly BindableMaterial[], id: number): string | null {
+  for (const v of resolvedVoxelParts(materials).values()) if (v.id === id) return v.use ?? null;
+  return null;
+}
+
 /** Whether a scene has material parameter overrides or effect components (kept with the scene). */
 const usesOf = new WeakMap<SceneV4, { params: boolean; effects: boolean }>();
 function sceneUses(s: SceneV4): { params: boolean; effects: boolean } {
   let out = usesOf.get(s);
   if (out === undefined) {
     // A decal reads its material's shader, as an override reads its material's parameters.
-    out = { params: s.entities.some((e) => e.components.materialParams !== undefined || e.components.decal !== undefined), effects: s.entities.some((e) => e.components.effect !== undefined) };
+    // A voxel world's sea and water table read their liquid's voxel use.
+    const water = (e: SceneEntityV3): boolean => e.components.voxelWorld?.sea !== undefined || e.components.voxelWorld?.waterTable !== undefined;
+    out = { params: s.entities.some((e) => e.components.materialParams !== undefined || e.components.decal !== undefined || water(e)), effects: s.entities.some((e) => e.components.effect !== undefined) };
     usesOf.set(s, out);
   }
   return out;

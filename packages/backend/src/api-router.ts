@@ -54,6 +54,7 @@ export interface ApiRoutes {
     readonly info: Route<[projectId: string, world: string]>;
     readonly region: Route<[projectId: string, world: string, file: string, grid?: number, props?: boolean]>;
     readonly plants: Route<[projectId: string, world: string, tiles: string | undefined]>;
+    readonly heldIds: Route<[projectId: string]>;
     readonly farInfo: Route<[projectId: string, world: string]>;
     readonly farRegion: Route<[projectId: string, world: string, level: string, file: string]>;
     readonly farBake: Route<[projectId: string, world: string]>;
@@ -203,6 +204,10 @@ export function makeApiRouter(r: ApiRoutes) {
     // POST /api/v1/projects/:projectId/commands
     if (parts.length === 5 && parts[2] === 'projects' && parts[4] === 'commands') {
       return only('POST', () => sessions.command(req, res, parts[3]!));
+    }
+    // GET /api/v1/projects/:projectId/voxel-ids — the material ids the cells of the project's voxel worlds hold
+    if (parts.length === 5 && parts[2] === 'projects' && parts[4] === 'voxel-ids') {
+      return only('GET', () => voxels.heldIds(req, res, parts[3]!));
     }
     // GET /api/v1/projects/:projectId/voxels/:world — a voxel world's manifest and region files (with their tags)
     if (parts.length === 6 && parts[2] === 'projects' && parts[4] === 'voxels') {

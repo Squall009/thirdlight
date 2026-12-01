@@ -74,6 +74,10 @@ import { ALL_DERIVED_PARTS, DEFAULT_SAVED_FIELDS, DERIVED_PART, MATERIAL_AIR, ty
 import { payloadTransfer } from './chunk-wire';
 import type { PieceTable } from './piece-table';
 import { StreamPieces } from './stream-pieces';
+import { StreamFlow } from './stream-flow';
+import type { CellWrites } from './water/body';
+import type { FlowField } from './water/flow';
+import { writeCells } from './water/write-cells';
 import type { ReliefRing, ReliefRingSettings } from './relief-ring';
 import { StreamRelief, type ReliefEvent } from './stream-relief';
 import { quietReach as quietReachOf } from './stream-quiet';
@@ -185,6 +189,11 @@ export interface VoxelStreamerOptions {
    * (`pieces.set` changes it).
    */
   readonly pieces?: PieceTable | null;
+  /**
+   * The world's flow records (water/flow.ts: its flow guides, its liquids' speed scales) its liquid's vertices read.
+   * Absent: none, a surface flows by its slope alone (`flow.set` changes it).
+   */
+  readonly flow?: FlowField | null;
   /**
    * The relief ring, with `rules` (relief-ring.ts; absent or n 0: none):
    * level-0 sections round the focus also derive a relief mesh `n` lattice
@@ -431,6 +440,8 @@ export class VoxelStreamer {
   readonly relief: StreamRelief | null;
   /** The kit piece table the derives choose pieces from ({@link StreamPieces.set} changes it). */
   readonly pieces: StreamPieces;
+  /** The flow records the liquid's derives read ({@link StreamFlow.set} changes them). */
+  readonly flow: StreamFlow;
   /** The far field (null: none): its events go to the draws beside the stream's. */
   readonly far: FarField | null;
   /** Level 0 held back at speed (stream-detail.ts): `detail.held` now. */
@@ -533,6 +544,7 @@ export class VoxelStreamer {
               radius: this.radius,
               rules: opts.rules,
               pieceTable: () => this.pieces.table,
+              flowNear: (cx, cy, cz) => this.flow.near(cx, cy, cz),
               relief: (sx, sy, sz) => this.relief?.ring.optionsFor(sx, sy, sz) ?? null,
               counters: this.counters,
               rings: { apronMs: this.apronMs, apronBytes: this.apronBytes, deriveUs: this.deriveUs, joinUs: this.joinUs },
@@ -656,6 +668,17 @@ export class VoxelStreamer {
         },
       },
       opts.pieces ?? null,
+    );
+    this.flow = new StreamFlow(
+      {
+        grid: this.grid,
+        derives: this.derives,
+        deriveMs: () => deriveMsOf(this.opts),
+        *resident() {
+          for (const c of chunks.values()) if (c.phase === 'resident') yield { cx: c.cx, cy: c.cy, cz: c.cz, payload: () => merged.payload(c.cx, c.cy, c.cz) };
+        },
+      },
+      opts.flow ?? null,
     );
   }
 
@@ -1151,6 +1174,23 @@ export class VoxelStreamer {
     const outcome = applyEdit({ store: (g) => (g === this.gridId ? this.overlay : undefined) }, cmd, { stamps: resolve, loaded: (g, cx, cy, cz) => g === this.gridId && this.isResident(cx, cy, cz) });
     const group = this.afterEdit(outcome.chunks, editBounds(this.grid, cmd, resolve), this.pieces.feeds(outcome.parts, outcome.materialSwaps));
     return { ...outcome, group };
+  }
+
+  /**
+   * Writes cells into the overlay as an edit writes them (the run-time settle's writes, one chunk's a call): each
+   * cell's derived parts decided by what changed in it, so liquid moved between air and liquid feeds the liquid part
+   * alone and a wetness change the shader data alone, rebuilt round the cells written. Every chunk written must be
+   * resident (the caller read the cells from it).
+   */
+  editCells(writes: CellWrites): { readonly cells: number; readonly group: number } {
+    for (let i = 0; i < writes.cells.length; i += 3) {
+      const s = this.grid.shift;
+      if (!this.isResident(writes.cells[i]! >> s, writes.cells[i + 1]! >> s, writes.cells[i + 2]! >> s)) throw new EditRefused('chunk_not_loaded', `cell (${writes.cells[i]}, ${writes.cells[i + 1]}, ${writes.cells[i + 2]}) is not loaded`);
+    }
+    const done = writeCells(this.overlay, this.gridId, writes);
+    if (done.cells === 0) return { cells: 0, group: 0 };
+    const group = this.afterEdit(done.chunks, done.box!, this.pieces.feeds(done.parts, done.materialSwaps));
+    return { cells: done.cells, group };
   }
 
   /**

@@ -16,7 +16,7 @@ import { dayPresets } from './day-cycle';
 /** The pictures' names, fixed (a later item compares files of the same name). */
 export const LIGHT_SHOT_NAMES = ['street-noon', 'room-window', 'cave', 'night-lamps', 'far-view'] as const;
 /** Checks beside the five, taken only when named (`--only`): a far lamp from two places, two cameras moved 1 m, the lit props' two readings (bench-props.ts). */
-export const LIGHT_CHECK_NAMES = ['far-lamp-a', 'far-lamp-b', 'far-view-1m', 'street-noon-1m', 'street-noon-2m', 'room-window-2m', 'props-cart', 'props-table', 'house-60m', 'house-above', 'lroom-above', 'town-100m', 'town-150m', 'town-250m', 'town-600m', 'town-2km', 'ref-30m', 'ref-60m', 'ref-100m', 'ref-150m', 'fog-bank', 'fog-inside', 'cover-meadow', 'cover-reeds', 'cover-stand-near', 'cover-stand-far'] as const;
+export const LIGHT_CHECK_NAMES = ['far-lamp-a', 'far-lamp-b', 'far-view-1m', 'street-noon-1m', 'street-noon-2m', 'room-window-2m', 'props-cart', 'props-table', 'house-60m', 'house-above', 'lroom-above', 'town-100m', 'town-150m', 'town-250m', 'town-600m', 'town-2km', 'ref-30m', 'ref-60m', 'ref-100m', 'ref-150m', 'fog-bank', 'fog-inside', 'cover-meadow', 'cover-reeds', 'cover-stand-near', 'cover-stand-far', 'water-lake', 'water-river', 'water-fall', 'water-under', 'water-line', 'lava-night', 'sea-shore', 'sea-far'] as const;
 /** The many-lamps scene's cameras (`--lamps N`, many-lamps.ts): a street with many lamps at night, a lamp-lit room, a high view over the lit town. */
 export const MANY_LAMP_SHOT_NAMES = ['lamps-street', 'lamps-room', 'lamps-high'] as const;
 export type LightShotName = (typeof LIGHT_SHOT_NAMES)[number] | (typeof LIGHT_CHECK_NAMES)[number] | (typeof MANY_LAMP_SHOT_NAMES)[number];
@@ -267,6 +267,20 @@ export const LIGHT_CHECK_CAMERAS: readonly LightingCamera[] = Object.freeze([
   // and 1.7 m up, and the whole stand from 150 m west and as high (45° down, over the empty lots west of it).
   { name: 'cover-stand-near', command: 'shot33', eye: [-12.5, 1.7, 4], yaw: yawOf(-5, -3.5), pitch: 0.1, preset: 'bench-noon', near: true, shows: 'at noon, stamped test trees and rocks on an empty lot from 6 m off: the models drawn, ground cover round their feet and none in a trunk\'s cells, grass under the crowns' },
   { name: 'cover-stand-far', command: 'shot34', eye: [-124, 106, 1], yaw: yawOf(1, 0), pitch: Math.atan2(106, 106), preset: 'bench-noon', near: true, shows: 'at noon, the same stand from 150 m west, 45° down: past the detail reach its trees and rocks drawn by their cells in their stamp materials\' colours' },
+  // The bench water (bench-water.ts) east of the town and the sea's place at the world's west edge: the lake's bowl
+  // from 17 m off its south-west shore and 2.5 m up; the river from 4 m over its start, along its course; the fall from
+  // beside the slope's steep face, looking up it; the eye 1.5 m under the lake's surface looking up; the eye on the
+  // lake's surface looking along it; the lava trench by the reference house at night, from the yard west of it (past
+  // the corner of the house south of it) with the bench's lava lamp lighting it; the bay where the valley meets
+  // the world's edge from its shore and from 660 m off and 140 m up.
+  { name: 'water-lake', command: 'shot35', eye: [165, 2.5, 14], yaw: yawOf(10, -14), pitch: Math.atan2(3, Math.hypot(10, 14)), preset: 'bench-noon', near: true, shows: 'at noon, a lake dug into flat ground, from 17 m off its shore and 2.5 m up: its surface, the shelving shore and the deeper middle' },
+  { name: 'water-river', command: 'shot36', eye: [148, 4, -128], yaw: yawOf(14, 43), pitch: Math.atan2(4, Math.hypot(14, 43)), preset: 'bench-noon', near: true, shows: 'at noon, a river spline curving away over flat ground, from 4 m over its start: its water down its bed, the banks' },
+  { name: 'water-fall', command: 'shot37', eye: [828, 172, -72], yaw: yawOf(22, 32), pitch: -Math.atan2(7, Math.hypot(22, 32)), preset: 'bench-noon', near: true, shows: 'at noon, a river laid down a steep slope, from beside it looking up the slope: its water stepping down the face' },
+  { name: 'water-under', command: 'shot38', eye: [175, -2, 1], yaw: yawOf(1, 0), pitch: -0.45, preset: 'bench-noon', near: true, shows: 'at noon, the eye 1.5 m under the lake\'s surface and 0.8 m over its bed, looking up 25° along the lake: the far bowl\'s side under the water, the surface from below, the shore and sky over it' },
+  { name: 'water-line', command: 'shot39', eye: [170, -0.5, 2], yaw: yawOf(1, 0), pitch: 0, preset: 'bench-noon', near: true, shows: 'at noon, the eye at the lake\'s surface looking along it: the waterline across the picture, water below it and the far shore above it' },
+  { name: 'lava-night', command: 'shot40', eye: [50, 3.5, -12], yaw: yawOf(11, 4), pitch: Math.atan2(3.25, Math.hypot(11, 4)), preset: 'bench-night', near: true, shows: 'at night, a trench of lava beside the reference house\'s north wall: the lava\'s orange surface, the wall and ground beside it' },
+  { name: 'sea-shore', command: 'shot41', eye: [-3960, 28.7, 2650], yaw: yawOf(-130, 90), pitch: Math.atan2(10.7, Math.hypot(130, 90)), preset: 'bench-noon', near: true, shows: 'at noon, from a valley side near the world\'s west edge, looking along the valley floor to where it leaves the world: the place a sea will stand (no sea yet)' },
+  { name: 'sea-far', command: 'shot42', eye: [-3500, 160, 2300], yaw: yawOf(-500, 430), pitch: Math.atan2(140, Math.hypot(500, 430)), preset: 'bench-noon', near: false, shows: 'at noon, the world\'s west edge from 660 m off and 140 m up: the valley mouth where a sea will stand (no sea yet), the land round it, the edge' },
   { name: 'props-table', command: 'shot16', eye: [0.5, 1.9, 3.5], yaw: yawOf(-3.9, -2.7), pitch: 0.3, preset: 'bench-noon', near: true, shows: 'at noon, the bench table under the room camera’s window wall and the floor under it' },
 ]);
 

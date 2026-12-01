@@ -153,7 +153,7 @@ export type RegionFileAnswer = { ok: true; path: string; etag: string } | { ok: 
  * with their tags, current with the world's revision. While it is being
  * built (missing, or of an older revision) the answer is `far_cache_building`.
  */
-export type VoxelFarInfo = { ok: true; world: string; manifest: FarCacheManifest; files: Array<{ name: string; etag: string }>; fine?: VoxelFineBake; follow?: VoxelFarFollow } | { ok: false; error: VoxelWorldError };
+export type VoxelFarInfo = { ok: true; world: string; manifest: FarCacheManifest; files: Array<{ name: string; etag: string }>; fine?: VoxelFineBake; follow?: VoxelFarFollow; /** The world's sea as its scenes set it (absent: none): what a reader composes from the cache's `sea.bin`. */ sea?: { readonly level: number; readonly material: number } } | { ok: false; error: VoxelWorldError };
 
 /** The last far rebuild that followed commands after their answers (voxel-far-follow.ts), as the far info reports it. */
 export interface VoxelFarFollow {
@@ -207,6 +207,11 @@ export interface SplineReportAt extends Omit<SplineChangeReport, 'leftAlone' | '
 }
 /** A command's water (voxel-water.ts: bodies made, changed or deleted, and those round the structures it wrote), its own op on the world's line of strokes. */
 export const WATER_WRITE_OP = 'writeWater';
+/**
+ * A world's sea set again in its scenes (its level or material, set or taken away): no cell is written, the
+ * revision moves on so open views read the sea's chunks again; on no line of strokes (the scene's undo sets it back).
+ */
+export const SEA_CHANGE_OP = 'seaChanged';
 /** A command's fog (voxel-fog.ts: bodies made, changed or deleted, and their boxes where the command's other writes met them), its own op on the world's line of strokes. */
 export const FOG_WRITE_OP = 'writeFog';
 /**
@@ -250,7 +255,7 @@ export interface StructureGridReport extends Omit<StructureChangeReport, 'misfit
 export interface VoxelCommandApplied {
   readonly ok: true;
   /** The op applied: a forward op (a structure command's writes: {@link STRUCTURE_WRITE_OP}; its splines: {@link SPLINE_WRITE_OP}; its water: {@link WATER_WRITE_OP}; its fog: {@link FOG_WRITE_OP}), or `undo` / `redo` of one of the world's strokes ({@link VoxelWorlds.step}). */
-  readonly op: VoxelWorldOp | VoxelStepDirection | typeof STRUCTURE_WRITE_OP | typeof SPLINE_WRITE_OP | typeof WATER_WRITE_OP | typeof FOG_WRITE_OP | typeof PROPS_WRITE_OP;
+  readonly op: VoxelWorldOp | VoxelStepDirection | typeof STRUCTURE_WRITE_OP | typeof SPLINE_WRITE_OP | typeof WATER_WRITE_OP | typeof FOG_WRITE_OP | typeof PROPS_WRITE_OP | typeof SEA_CHANGE_OP;
   readonly requestId: string | null;
   readonly world: string;
   /** The world's revision after the change. */
@@ -426,6 +431,8 @@ export interface VoxelWorldsOptions {
    * sets; absent: the default, 2 m, no fine level baked).
    */
   scenes?(projectId: string): readonly unknown[];
+  /** A world's sea set again in its scenes moved its composed cells: the change the editor's feed names (the chunks to read again). */
+  onSeaChanged?(projectId: string, change: VoxelCommandApplied): void;
   /** The structures' generator (default the building generator; tests give one of another version). */
   readonly structureGenerator?: StructureGenerator<StructureDefinition>;
 }

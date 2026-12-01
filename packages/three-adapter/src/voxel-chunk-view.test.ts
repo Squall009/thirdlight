@@ -353,8 +353,9 @@ describe('the voxel chunk view', () => {
     emit({ type: 'chunk', cx: 0, cy: 0, cz: 0, shaderOnly: false, reliefOnly: false, parts: ALL_DERIVED_PARTS });
     flush();
     const water = (): THREE.Mesh | undefined => view.root.getObjectByName('voxel liquid') as THREE.Mesh | undefined;
-    // Its top and four sides (the ground beside it lies lower on two of them): one quad each, two triangles a quad.
-    expect(view.liquids.triangles).toBe(10);
+    // Its top, a quad a cell (the corners' shore distances differ), and its side toward the lower ground at −x where it
+    // pours, a quad a cell face (two rows of five); two triangles a quad.
+    expect(view.liquids.triangles).toBe(2 * (25 + 10));
     expect(water()!.castShadow).toBe(false);
     expect(water()!.receiveShadow).toBe(true);
     expect((water()!.material as THREE.Material).name).toBe('voxel liquid');
@@ -370,7 +371,7 @@ describe('the voxel chunk view', () => {
     expect(batches.at(-1)!.chunks.map((c) => c.kind)).toEqual(['liquid']);
     expect([view.meshBuilds, view.shaderSets, view.liquids.sets]).toEqual([builds, shaders, 1]);
     expect(water()).not.toBe(before);
-    expect(view.liquids.triangles).toBe(10);
+    expect(view.liquids.triangles).toBe(2 * (25 + 5));
     // Drained: the mesh goes, the chunk stays drawn.
     for (let x = 8; x <= 12; x++) for (let z = 8; z <= 12; z++) s.setVoxel(x, 5, z, { material: 0, role: 0, shape: 0, wetness: 0 });
     emit({ type: 'chunk', cx: 0, cy: 0, cz: 0, shaderOnly: true, reliefOnly: false, parts: DERIVED_PART.liquid });

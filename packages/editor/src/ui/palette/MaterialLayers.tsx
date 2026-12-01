@@ -68,6 +68,8 @@ export interface PaletteHost {
   newMaterialId(name: string): Promise<string>;
   /** Open a material in the editor window. */
   openMaterial(materialId: string): void;
+  /** The material ids the project's worlds' cells hold, recorded or not (absent: none known). */
+  heldVoxelIds?(): Promise<ReadonlySet<number>>;
   /** Which textures carry a height in A (the backend's check; null: not known). Absent: no "no height" badges. */
   heightInAlpha?(ids: readonly string[]): Promise<Readonly<Record<string, 'height' | 'flat' | null>> | null>;
 }

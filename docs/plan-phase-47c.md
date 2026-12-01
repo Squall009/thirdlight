@@ -1,7 +1,7 @@
 # Plan — phase 47c: the editor at world scale, MCP and the manual
 
 **Status: APPROVED 2026-11-29 by the owner as written: the five §10 defaults and format entries C1 and C2, no
-changes. DONE 2026-11-30: phase run GREEN at 439cce88; acceptance `docs/briefs/acceptance-47c.md` waits for the owner.** Branch `phase-45`. Start commit: the commit that records the approval. Next free D-number: D867 (block D800–D899).
+changes. DONE 2026-11-30: phase run GREEN at 439cce88; acceptance `archive/briefs/acceptance-47c.md` waits for the owner.** Branch `phase-45`. Start commit: the commit that records the approval. Next free D-number: D867 (block D800–D899).
 
 The roadmap's line (owner, 2026-11-12, order of 2026-11-26): "**47c**: the world map as the far field seen from
 above; MCP; manual." Plan 45 §4 gave it more words before the roadmap took the order over (`plan-phase-45.md:612`,
@@ -950,7 +950,7 @@ Each names its foundation (`voxel-engine.md` §6).
   is no marker, source not found; the jump faces rising grass) and E13 (the room cut round the subject with the stairs
   drawn by the real pointer; the gable verges stand, D866; the floor reads lit, lighting left alone). No D-row opened.
 - **Closed rows moved** to `audit-closed.md`: D459, D775, D867, D868, D869. Open from 47c: D864, D865, D866, D870, D871.
-- **Acceptance**: `docs/briefs/acceptance-47c.md`, five questions, on the review page with 47p.
+- **Acceptance**: `archive/briefs/acceptance-47c.md`, five questions, on the review page with 47p.
 
 ## 10. Questions (at most five; each default stands if not answered)
 

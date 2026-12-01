@@ -1,8 +1,17 @@
-# Graph: Visual script (part 4, from Patrol)
+# Graph: Visual script (part 4, from Health events (`api.health.events`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-health-events"></a>
+### Health events (`api.health.events`)
+
+Every object's health events of the previous step (damaged, healed, died), in the order they happened.
+
+Outputs:
+
+- `value` (list)
 
 <a id="graph-behavior--patrol"></a>
 ## Patrol

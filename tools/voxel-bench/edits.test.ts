@@ -127,7 +127,7 @@ describe('edit commands', () => {
     expect(c.kind === 'brush' && Object.is(c.points[0], 0)).toBe(true);
     const bad: [unknown, string][] = [
       // Version 3 is read since the flood and the two brush modes, 4 since the copy: the next unknown one is 5.
-      [{ v: 5, grid: 0, kind: 'dig', cells: [0, 0, 0] }, '/v'],
+      [{ v: 6, grid: 0, kind: 'dig', cells: [0, 0, 0] }, '/v'],
       [{ v: 1, grid: 0, kind: 'dig', cells: [0, 0, 0] }, '/v'],
       [{ v: 2, grid: 0, kind: 'dig', cells: [0, 0, 0], extra: 1 }, '/extra'],
       [{ v: 2, grid: 0, kind: 'brush', shape: 'sphere', size: [1, 1, 1], points: [0, 0, 0], mode: 'place', voxel: stone, smooth: true }, '/smooth'],

@@ -53,9 +53,10 @@ import {
   type MipNode,
   type RegionEntry,
   type RegionFootprint,
+  FAR_CACHE_FORMAT,
 } from '@thirdlight/voxel';
 import { bakedEntry, farBricksFolder, FarRebuiltStore, type FarBricksRebuild } from './voxel-far-bake';
-import { FAR_LAYOUT, FarWorldSource, readFarCacheManifest, writeFarCacheFile, writeFarCacheManifest, type FarCacheFine, type FarCacheFineLevel, type FarCacheManifest } from './voxel-far-cache';
+import { FAR_LAYOUT, farSeaKey, FarWorldSource, readFarCacheManifest, writeFarCacheFile, writeFarCacheManifest, type FarCacheFine, type FarCacheFineLevel, type FarCacheManifest, type FarSea } from './voxel-far-cache';
 
 /** One fine bake job: a fine level's region column (the level's node coordinates), built from the world's files. */
 export interface FarFineTask {
@@ -65,6 +66,8 @@ export interface FarFineTask {
   readonly rz: number;
   /** The structure grids where their objects stand (resampled into the world's cells, as the kept levels read them). */
   readonly grids?: readonly GridPlacement[];
+  /** The world's sea and its mask (composed into the cells, as the kept levels read them). */
+  readonly sea?: FarSea | null;
 }
 
 /** A fine bake job's nodes, as region entries (zstd-packed where smaller), and what it took. */
@@ -187,9 +190,9 @@ export function inThreadFarFine(): FarFineRunner {
   return async function* run(tasks) {
     const worlds = new Map<string, FarWorldSource>();
     for (const t of tasks) {
-      const key = `${t.worldDir}\u0000${JSON.stringify(t.grids ?? [])}`;
+      const key = `${t.worldDir}\u0000${JSON.stringify(t.grids ?? [])}\u0000${farSeaKey(t.sea)}`;
       let w = worlds.get(key);
-      if (w === undefined) worlds.set(key, (w = new FarWorldSource(t.worldDir, t.grids)));
+      if (w === undefined) worlds.set(key, (w = new FarWorldSource(t.worldDir, t.grids, true, t.sea ?? null)));
       yield bakeFarFineColumn(w, t);
       await new Promise<void>((ok) => setImmediate(ok));
     }
@@ -202,7 +205,7 @@ function freshFine(bakeLevel: number): FarCacheFine {
 }
 
 /**
- * Makes a cache's fine record bake toward `bakeLevel` (0 or 1), as format 3: a record of another build or encoding is
+ * Makes a cache's fine record bake toward `bakeLevel` (0 or 1), in the current format (3 added the record): a record of another build or encoding is
  * dropped with its files; one baked coarser gains the finer levels, its baked columns kept; one baked finer already is
  * left as it is (a coarser level asks for less of what it holds). Returns the manifest written.
  */
@@ -216,7 +219,7 @@ export function startFarFine(cacheDir: string, bakeLevel: number): FarCacheManif
   if (fine !== undefined && fine.bakeLevel <= bakeLevel) return m;
   const want = freshFine(fine === undefined ? bakeLevel : Math.min(bakeLevel, fine.bakeLevel));
   const had = new Map((fine?.levels ?? []).map((l) => [l.level, l]));
-  const next: FarCacheManifest = { ...m, format: 3, fine: { ...want, levels: want.levels.map((l) => had.get(l.level) ?? l) } };
+  const next: FarCacheManifest = { ...m, format: FAR_CACHE_FORMAT, fine: { ...want, levels: want.levels.map((l) => had.get(l.level) ?? l) } };
   writeFarCacheManifest(cacheDir, next);
   return next;
 }
@@ -358,11 +361,11 @@ const DRAWS_NOTHING = Uint8Array.of(0);
  * looked up first by its content key in the rebuilt store, and rewrites only the files holding them, then the
  * manifest. Absent: the cache bakes no fine levels.
  */
-export function rebakeFarFine(worldDir: string, cacheDir: string, chunks: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }>, only?: { readonly level: number; readonly rx: number; readonly rz: number }, grids: readonly GridPlacement[] = []): FarBricksRebuild | undefined {
+export function rebakeFarFine(worldDir: string, cacheDir: string, chunks: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }>, only?: { readonly level: number; readonly rx: number; readonly rz: number }, grids: readonly GridPlacement[] = [], sea: FarSea | null = null): FarBricksRebuild | undefined {
   const t0 = performance.now();
   const m = readFarCacheManifest(cacheDir);
   if (m.fine === undefined) return undefined;
-  const world = new FarWorldSource(worldDir, grids);
+  const world = new FarWorldSource(worldDir, grids, true, sea);
   const g = world.grid;
   const side = chunksPerRegionSide(g, m.footprint as RegionFootprint);
   const baked = new Map(m.fine.levels.map((l) => [l.level, new Set(l.columns)]));

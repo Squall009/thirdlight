@@ -197,6 +197,25 @@ const INPUT_NODES: readonly GraphNodeDef[] = [
     inputs: [],
     outputs: [port('depth', 'depth', 'float'), port('behind', 'behind', 'float')],
   },
+  {
+    type: 'fluid',
+    label: 'Fluid',
+    category: 'Inputs',
+    description: "On a fluid's surface (a liquid material's draw): the flow's direction on the ground plane (world x, z) and speed (m/s), metres down to the bed, metres to the shore, foam (0–1), the ripples' and the waves' height (m) and normal, and whether the surface is seen from below (1) or above (0). Anywhere else every output reads 0.",
+    inputs: [],
+    outputs: [
+      port('flowDirection', 'flow direction', 'vec2'),
+      port('flowSpeed', 'flow speed', 'float'),
+      port('depth', 'depth', 'float'),
+      port('shoreDistance', 'shore distance', 'float'),
+      port('foam', 'foam', 'float'),
+      port('rippleHeight', 'ripple height', 'float'),
+      port('rippleNormal', 'ripple normal', 'vec3'),
+      port('waveHeight', 'wave height', 'float'),
+      port('waveNormal', 'wave normal', 'vec3'),
+      port('below', 'below', 'float'),
+    ],
+  },
 ];
 
 /**

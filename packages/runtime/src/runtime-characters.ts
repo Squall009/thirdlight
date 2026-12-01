@@ -112,7 +112,7 @@ export class RuntimeCharacters {
       countStep: () => void (this.physicsSteps += 1),
       status3D: (id) => {
         for (const entry of sim.entries) {
-          const probe = entry.instance as { character3DStatus?: (id?: string) => { enabled: boolean; climbing: boolean; yaw: number } | null };
+          const probe = entry.instance as { character3DStatus?: (id?: string) => { enabled: boolean; climbing: boolean; swimming: boolean; yaw: number } | null };
           if (typeof probe.character3DStatus === 'function') return probe.character3DStatus(id);
         }
         return null;

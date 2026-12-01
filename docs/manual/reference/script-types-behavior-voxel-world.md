@@ -279,6 +279,53 @@ export interface VoxelMismatch {
 }
 ```
 
+<a id="script-type-water-at"></a>
+## `WaterAt`
+
+```ts
+/** The fluid at a point (`ctx.water.at`). */
+export interface WaterAt {
+  /** The point is under the surface (the waves included). */
+  readonly inFluid: boolean;
+  /** The fluid's voxel material id (`ctx.voxels.materialOf` names it). */
+  readonly material: number;
+  /** The surface's height over the point with the waves the fluid draws (world metres). */
+  readonly surfaceY: number;
+  /** The surface's height as the cells hold it, without waves (world metres). */
+  readonly stillY: number;
+  /** How far the point is under the surface (metres; negative: over it). */
+  readonly depth: number;
+  /** The bottom of the fluid in the point's column (world metres): its bed. */
+  readonly bedY: number;
+  /** The fluid's flow at the surface over the point (m/s, x, y, z; y is 0 but in a fall). */
+  readonly flow: readonly [number, number, number];
+  /** Its speed (m/s). */
+  readonly speed: number;
+  /** The surface's normal there with the waves (unit). */
+  readonly normal: readonly [number, number, number];
+  /** The fluid's density (kg/m³, its material's physics). */
+  readonly density: number;
+}
+```
+
+<a id="script-type-water-hit"></a>
+## `WaterHit`
+
+```ts
+/** The first fluid surface a ray crosses (`ctx.water.raycast`). */
+export interface WaterHit {
+  /** Where it crosses (world metres). */
+  readonly point: readonly [number, number, number];
+  /** The surface's normal there with the waves (unit, up out of the fluid). */
+  readonly normal: readonly [number, number, number];
+  /** Metres along the ray. */
+  readonly distance: number;
+  readonly material: number;
+  /** The ray came up out of the fluid (it started under the surface). */
+  readonly fromBelow: boolean;
+}
+```
+
 <a id="script-type-control-move-intent"></a>
 ## `ControlMoveIntent`
 
@@ -1196,49 +1243,5 @@ export interface VoxelPortalInfo {
   readonly prop?: string;
   readonly open?: boolean;
   readonly stops?: { readonly light: boolean; readonly sight: boolean; readonly walk: boolean };
-}
-```
-
-<a id="script-type-voxel-walk-options"></a>
-## `VoxelWalkOptions`
-
-```ts
-/** How a path or reach query walks (`findPath`, `reach`), in metres. */
-export interface VoxelWalkOptions {
-  /**
-   * The walker's height (default 2 m, at most 8): it goes only where that much is free over the floor (whole 0.5 m
-   * cells, rounded up).
-   */
-  readonly height?: number;
-  /**
-   * The walker's radius (default 0.3 m, the default character's capsule; more than 0 and at most 1): it stands on
-   * the square of 0.5 m cells its disc fits in (0.25 m: one cell, 0.5 m: two, 0.75 m: three, 1 m: four), every one
-   * free from a step over its floor to its head, so a 1 m door passes a radius up to 0.5 m and a 1.5 m door one up to
-   * 0.75 m. Waypoints are where its middle stands (a cell's corner for an even number of cells across).
-   */
-  readonly radius?: number;
-  /** The deepest drop it walks off a ledge (default 0: it never drops; whole cells, rounded down; with its height at most 8 m). */
-  readonly maxDrop?: number;
-  /** At most this many places searched (default: no bound): past it the answer is `partial`, the way to where it got closest. */
-  readonly maxNodes?: number;
-  /**
-   * Doors whose portal prop is shut and stops walkers (`voxelPortal`): `open-only` (default) a path goes round them or
-   * finds none; `shut-too` it goes through them, for a game whose characters open doors.
-   */
-  readonly doors?: 'open-only' | 'shut-too';
-}
-```
-
-<a id="script-type-voxel-surface-options"></a>
-## `VoxelSurfaceOptions`
-
-```ts
-/** What `surfaceAt` reads besides the fields that cost nothing more. */
-export interface VoxelSurfaceOptions {
-  /**
-   * Also the two distances (`materialEdge`, `construction`): they search every column within 8 m of the point, about a
-   * hundred times the cells the other fields read, so ask for them where a decision needs them, not every step.
-   */
-  readonly distances?: boolean;
 }
 ```

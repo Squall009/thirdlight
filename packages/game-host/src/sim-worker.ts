@@ -18,7 +18,7 @@
  * between frames, in order, and apply at the next step boundary — the same
  * boundary they reach in single-thread mode.
  */
-import { createRecordedActionSource, DEFAULT_FIXED_STEP_HZ, fixedStepHzOf, type ActionSource, type PhysicsPort3D, type Runtime, type SimulationModuleSpec } from '@thirdlight/runtime';
+import { createRecordedActionSource, DEFAULT_FIXED_STEP_HZ, fixedStepHzOf, type ActionSource, type PhysicsPort3D, type Runtime, type SimulationModuleSpec, type VoxelWorldPorts } from '@thirdlight/runtime';
 import { residentBytes, threadProfiler } from '@thirdlight/shared';
 import { chunkDrawBatchTransfer, livePoolQueues, poolWorkersEnded, type ShippedVoxelWorld } from '@thirdlight/voxel';
 import { composeGameRuntime, linkBehaviorModules } from './host';
@@ -98,6 +98,8 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
   let phase: 'idle' | 'starting' | 'ready' | 'disposed' = 'idle';
   /** The voxel worlds' draws on their way to the page. */
   let voxels: VoxelPresentation | null = null;
+  /** The scenes' own winds the page sent (its looks' as read; see SceneWinds). */
+  const sceneWinds = new Map<string, unknown>();
   const waiting: MainToWorker[] = [];
 
   const installWatcher = (): void => {
@@ -207,6 +209,7 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
       relay.setUiHit((x, y) => hitUiTargets(uiTargets, x, y)?.key ?? null);
       relay.setEffectSink((effect) => post({ t: 'relay.effect', effect }));
       // Each swap's chunk draws go to the page in one message, their buffers handed over.
+      for (const [id, w] of Object.entries(m.voxels?.winds?.scenes ?? {})) sceneWinds.set(id, w);
       if (m.voxels !== undefined && deps.voxelPorts !== undefined) voxels = presentVoxelWorlds(deps.voxelPorts(m.voxels.root, m.voxels.worlds ?? [], (worlds) => post({ t: 'voxels.streams', worlds: [...worlds] })), (batch) => post({ t: 'voxels', batch }, chunkDrawBatchTransfer(batch)), m.voxels.kits ?? [], m.voxels.pieceSeed ?? 0, m.voxels.qualityLevels, m.voxels.materials, m.voxels.fineBricks === true, m.voxels.walkFeed ?? 0, gridPlacementsOf(m.voxels.grids), m.voxels.gridStamp, m.voxels.cover, m.voxels.stampedModels);
       const composed = composeGameRuntime({
         snapshot: m.snapshot,
@@ -220,7 +223,8 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
         ...(m.variables !== undefined ? { variables: m.variables } : {}),
         ...(m.startMode !== undefined ? { startMode: m.startMode } : {}),
         ...(m.projectSettings !== undefined ? { projectSettings: m.projectSettings } : {}),
-        ...(voxels !== null ? { voxels: voxels.ports } : {}),
+        // The waves read the active scene's wind (its look's as the page read it, else the project's).
+        ...(voxels !== null ? { voxels: { ...voxels.ports, sceneWind: (id: string) => (sceneWinds.get(id) ?? m.voxels?.winds?.project ?? null) as ReturnType<NonNullable<VoxelWorldPorts['sceneWind']>> } } : {}),
       });
       if (!composed.ok) {
         port?.dispose?.();
@@ -391,6 +395,7 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
         command(m.command);
         return;
       case 'scene':
+        if (m.wind !== undefined) sceneWinds.set(m.sceneId, m.wind);
         rt.provideScene?.(m.sceneId, m.result);
         return;
       case 'relay': {

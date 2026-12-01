@@ -239,8 +239,9 @@ describe('splines that write voxels, through the commands', () => {
     expect(made.status, JSON.stringify(made.json)).toBe(200);
     river = made.json['createdId'] as string;
     const voxels = made.json['voxels'] as Voxels;
-    // The river's mouth is written as the lake's liquid at its level: the lake follows it and takes it as its own, with nothing to write.
-    expect(voxels.map((v) => v.op)).toEqual(['writeSplines']);
+    // The river's mouth is written as the lake's liquid at its level: the lake follows it and takes it as its own, with
+    // nothing to write but its bank round the mouth.
+    expect(voxels.map((v) => v.op)).toEqual(['writeSplines', 'writeWater']);
     const body = (await info()).bodies.find((b) => b.entityId === lake)!;
     console.info(`[splines] a 22 m river into the lake: command ${ms.toFixed(1)} ms, river ${voxels[0]!.splines![0]!.cells} cells, lake ${held} → ${body.cells} cells`);
     expect(body).toMatchObject({ status: 'filled' });

@@ -87,7 +87,7 @@ export interface PlayerControllersHost {
   /** One more physics step ran. */
   countStep(): void;
   /** A controller's 3D module status (on, climbing, its yaw), or null. */
-  status3D(id: string): { enabled?: unknown; climbing?: unknown; yaw?: unknown } | null;
+  status3D(id: string): { enabled?: unknown; climbing?: unknown; swimming?: unknown; yaw?: unknown } | null;
   /** A controller was placed (its face-movement models forget their last position). */
   placed(id: string): void;
   /** Whether a controller's character is outside the loaded collision this step (it stands still, its state kept). */
@@ -536,6 +536,7 @@ export class PlayerControllers {
       groundEntityId: r.groundEntityId ?? null,
       enabled: status?.enabled !== false,
       climbing: status?.climbing === true,
+      swimming: status?.swimming === true,
       facing: (yaw * 180) / Math.PI,
     });
   }

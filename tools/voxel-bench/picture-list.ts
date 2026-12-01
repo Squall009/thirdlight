@@ -24,11 +24,14 @@ export const PICTURE_RUNS = Object.freeze({
   // stamped trees and rocks), placed for their cameras alone: the other runs' pictures keep the bare ground they have
   // had from phase to phase.
   cover: Object.freeze([] as string[]),
+  // The bench water (bench-water.ts: a lake, a river, a fall, a lava trench and the world's sea at its west edge),
+  // placed for its cameras alone.
+  water: Object.freeze([] as string[]),
 });
 export type PictureRun = keyof typeof PICTURE_RUNS;
 
 /** The editor screens (editor-screens.ts takes each). */
-export const SCREEN_NAMES = ['editor', 'structure', 'water', 'spline', 'voxel-world-page', 'play-profiler', 'world-mode', 'world-fill', 'dressing-card', 'fog-body', 'large-plants', 'world-map', 'cutaway', 'starter', 'retired'] as const;
+export const SCREEN_NAMES = ['editor', 'structure', 'water', 'spline', 'voxel-world-page', 'play-profiler', 'world-mode', 'world-fill', 'dressing-card', 'fog-body', 'large-plants', 'world-map', 'cutaway', 'starter', 'retired', 'wading'] as const;
 export type ScreenName = (typeof SCREEN_NAMES)[number];
 
 interface PictureBase {
@@ -81,6 +84,14 @@ export const PICTURES: readonly PictureEntry[] = Object.freeze([
   world('L26', 'cover-reeds', 'cover', 'Reeds at a shore', 'a pond from 8.5 m off at noon: reeds standing in its shallow water inside the stone rim, none in the open water of its middle or on dry ground, grass on the lot up to the rim'),
   world('L27', 'cover-stand-near', 'cover', 'A stamped stand near', 'stamped test trees and rocks on an empty lot from 6 m off at noon, and behind them to the left smaller rule-grown trees of the same model on a patch where no grass grows (the large-plant set, placed by the cover run; its ground grows only the trees): the models drawn whole (no voxel faces over them), ground cover round their feet up to the trunks and under the crowns, none inside a trunk or a rock'),
   world('L28', 'cover-stand-far', 'cover', 'A stamped stand from 150 m', 'the same stand from 150 m, 45° down: past the detail reach the models are cut and the trees and rocks are their cells, drawn by the mesh rings or bricks in their stamp materials\' colours (bark brown, leaf green, stone grey), standing where the models stood'),
+  world('L29', 'water-lake', 'water', 'A lake close at noon', 'a lake dug into flat ground east of the town, from 17 m off its shore: the water\'s surface over the bowl, the shore where it meets the dug ground, whether depth shows; a baseline for the fluid look (today the plain liquid look: one flat colour)'),
+  world('L30', 'water-river', 'water', 'A river with its flow', 'a river spline curving away over flat ground: its water down its bed, its banks, no wall of water where a bank was cut; flow is not drawn yet (a still picture never shows motion)'),
+  world('L31', 'water-fall', 'water', 'A fall cut into a slope', 'a river laid down the slope\'s steep face, seen from beside it: water stepping down the face, sides drawn where it stands against air, the slope round it'),
+  world('L32', 'water-under', 'water', 'Under a lake looking up', 'the eye under the lake\'s surface looking up: what the surface looks like from below (today no underwater look: whatever the plain liquid draws from inside)'),
+  world('L33', 'water-line', 'water', 'At the waterline', 'the eye on the lake\'s surface looking along it: the line where water meets air across the picture, clean or torn'),
+  world('L34', 'lava-night', 'water', 'Lava at night beside a house', 'a lava trench by the reference house\'s north wall at night, lit by a bench lamp in the yard beside it: the lava\'s orange colour, the wall and ground; whether the lava lights them (today it does not: no glow from a liquid)'),
+  world('L35', 'sea-shore', 'water', 'The sea\'s place from its shore', 'the valley floor running out of the world at its west edge, from a valley side 1.7 m up: the sea over it out to the world\'s edge (its plain look until 49b)'),
+  world('L36', 'sea-far', 'water', 'The sea\'s place from far', 'the same valley mouth at the world\'s west edge from 660 m off and 140 m up: the land round it in the far field, the sea over the valley mouth, the edge, the sky past it'),
   screen('E1', 'editor', 'The editor with a scene', 'the default editor: Scene and Game tabs, Hierarchy, Inspector, Project dock, a house selected with its gizmo, panels not overlapping'),
   screen('E2', 'structure', 'Structure mode', 'a two-storey house with a door and a window, the Shape tool\'s corner and edge handles on it, the mode\'s panel and Done button'),
   screen('E3', 'water', 'A water body', 'a lake filling a dug hollow, selected: its level handle, the Inspector\'s water state, the water surface drawn'),
@@ -96,6 +107,7 @@ export const PICTURES: readonly PictureEntry[] = Object.freeze([
   screen('E13', 'cutaway', 'A cut-away house', 'the yard\'s house after a flight of stairs is drawn with the real pointer on the structure mode\'s Stairs tool: the mode closed, a box standing in the ground-floor room selected, the Cut-away preview on: the storey above, the roof and the walls over the box\'s head left out round the room as Play cuts them, the flight\'s lower steps in the room, the room unlit as in Play; kept in the raw folder, the same with View → Voxels → Regions (the room tinted, its doorway and windows as portals) and the ghost under the pointer during the drag'),
   screen('E14', 'starter', 'A new project from the 3D starter', 'a project just made from the 3D starter template, opened in the editor with its player selected and framed: the character standing on a square of flat voxel grass with the Basic Kit\'s Meadow grown on it (grass clumps, flowers in patches), the square\'s edge, the sky; the Hierarchy listing the starter\'s objects (cameras, player, spawn, lights, the Ground world), no block layer or terrain'),
   screen('E15', 'retired', 'A project holding the removed level systems', 'a copy of the retired-systems fixture (block layers, a block footprint, a terrain, generated architecture, a spline with terrain and scatter sections, block types, a level kit, the architecture graphs, a visual script with a grid node, both retired settings) opened in the editor with the Problems tab open: its retired-systems lines, one a scene and kind naming its objects and one a content kind naming its entries, each saying nothing draws or collides with it, the data is kept and the voxel chapter is the way; the project opens, its scenes list their objects, nothing of the removed systems is drawn'),
+  screen('E16', 'wading', 'A walker wading in Play', 'Play on the town with the bench lake laid: a walker (a box with the 3D character controller) standing in the lake\'s west shallows seen by a follow camera: where the water meets it, the bed under it, the shore'),
 ]);
 
 /** What is wrong with a picture list (empty: nothing): ids unique, every entry has its title and its line, every camera and screen known. */

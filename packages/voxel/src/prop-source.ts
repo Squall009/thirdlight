@@ -39,7 +39,7 @@ export function composePropCells(out: DenseChunk, prop: DenseChunk): number {
 /** Scratch stores by chunk edge (single-threaded use only: each call empties what it put). */
 const scratch = new Map<number, { store: PaletteStore; base: DenseChunk; prop: DenseChunk }>();
 
-function scratchOf(grid: ChunkGrid): { store: PaletteStore; base: DenseChunk; prop: DenseChunk } {
+export function scratchOf(grid: ChunkGrid): { store: PaletteStore; base: DenseChunk; prop: DenseChunk } {
   let s = scratch.get(grid.edge);
   if (s === undefined) {
     s = { store: createWorldStore(grid, 'worker'), base: createDenseChunk(grid), prop: createDenseChunk(grid) };
@@ -49,7 +49,7 @@ function scratchOf(grid: ChunkGrid): { store: PaletteStore; base: DenseChunk; pr
 }
 
 /** A chunk's codec bytes (null: air) decoded into `out` (air everywhere for null). */
-function decodeInto(s: { store: PaletteStore }, codec: Uint8Array | null, out: DenseChunk): void {
+export function decodeInto(s: { store: PaletteStore }, codec: Uint8Array | null, out: DenseChunk): void {
   if (codec === null) {
     out.material.fill(0);
     out.role.fill(0);

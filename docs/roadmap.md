@@ -240,6 +240,32 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   the editor showing a pack add's skipped commands;
   a store for exported clipped decals; E14 framed so the player and flowers show; staging's far cache current before a
   picture run without a 24-minute rebuild (D865).
+- From 49a.0: staging's backend at its 6 GB picture cap was killed by memory during a whole far-cache rebuild of the
+  town (it finished at 10 GB in 25 min); D865 again after the water bench's undos (the far route rebuilt it); the world
+  map screen E12 makes its own water material where the bench's recorded water (id 5) would do.
+- From 49a.2: a sea mask column with no ground under it (a void region) composes sea through every row of the far
+  build (a 2-region test world took 112 s a build before a sea bed was added); the fine bake had ignored structure
+  grids and now keys on grids and sea; a structure moved or regenerated that flips the sea is built by the far
+  rebuild but not named on the feed; the editor's page shows a moved sea only once the far route answers after the
+  change (the gathered rebuild).
+- From 49a.3: every loaded world reads every loaded scene's flow guides (a guide is not kept to its scene's world);
+  a structure grid's liquid flows by its slope and falls only (its streams get no guides); a river's bank and a
+  water body's bank on one cell: the later write's wetness stands, and the river's next rewrite leaves that cell alone
+  and reports it; a bank fades with height only (a wide beach is wet a cell deep).
+- From 49a.4: a surface wider than the settle's level search (1,024 cells of a row) can rest a step or two off level
+  near a breach; a sea cell the settle wakes at the world's edge pours off it (nothing stands past the edge), as a
+  river's open end spills once woken; a restore resumes from the first key, so a save taken while a tick carried
+  cells, or a slow liquid's rate phase, can settle a step apart from an unbroken run; the settle's wet banks never
+  dry (a drained lake's bank stays wet) and are not saved unless a game saves wetness; a tick's derive requests make
+  it pass its 2 ms slice on this host (`overSlice`); a structure grid's liquid does not settle (world grid only).
+- From 49a.5: the waves read the engine's gust noise; a scene's own `wind.noise` texture would need its pixels on the
+  simulation thread (today it bends foliage only).
+- From 49a.6: floating bodies (buoyancy and drag for bodies) wait for dynamic bodies in the engine, an owner decision
+  (a stored field and a save section: plan-49 §8 49a.6 #1); `ctx.water` reads the world grid's liquid only (a
+  structure grid's is not read); a swimmer has no animation state of its own (the animator reads `swimming` only
+  through `characterState`); the scene wind's hop from the page to the simulation worker has no Node test (no test
+  runs the worker with voxel ports); the fluid events are not saved (an object in a fluid at a load is reported going
+  in again).
 - From 48.6: the editor's instance brush onto a voxel world's ground (it lands only on objects with a collider);
   the decal-clip mesh encode and decode in project-model, used only by their test (or used again if a decal store
   comes back);
@@ -262,6 +288,9 @@ duplication audit). Independent of the order, for an idle session: the liquid sh
 lit fog volumes in the fog node, impostor atlases as asset data.
 
 Also future:
+- **A physics body pass for interaction** (owner, 2026-12-01): dynamic bodies in the engine (today the physics holds
+  static colliders, kinematic movers and characters only), with buoyancy and drag in fluids on them (49a.6's owner stop:
+  a stored field marking a body dynamic with its density, a save section for pose and velocity, the port's dynamic path).
 - **The owner's own dogfood pass**: building a small game from the docs alone (deferred from 31.8).
 - The one walk graph for blocks and terrain (owner, 2026-10-22) is the voxel world's hierarchical walk graph
   (46e); the lighting phase after 41 became phases 42 and 43.

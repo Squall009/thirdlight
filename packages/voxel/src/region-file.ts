@@ -718,3 +718,40 @@ export function parseRegionFileName(layout: RegionLayout, name: string): { rx: n
   const a = layout === 'column' ? { rx: n[0]!, ry: 0, rz: n[1]! } : { rx: n[0]!, ry: n[1]!, rz: n[2]! };
   return regionFileName(layout, a.rx, a.ry, a.rz) === name ? a : null;
 }
+
+/** A world's cell columns (x and z, inclusive): the box its listed region files cover, and the floor under them. */
+export interface WorldColumns {
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minZ: number;
+  readonly maxZ: number;
+  /** The lowest cell row its files can hold (a stacked layout's lowest listed stack; null: columns, full height). */
+  readonly minY: number | null;
+}
+
+/**
+ * The cell columns a world's listed region files cover, whole regions from the lowest to the highest listed in x and
+ * in z (null: none listed), and in a stacked layout the lowest listed stack's first row. Its sides are the world's
+ * edge: the sea floods in from them, and nothing flows out past them; nothing lies under its floor, where the sea
+ * stops.
+ */
+export function regionFilesColumns(grid: ChunkGrid, layout: RegionLayout, footprint: RegionFootprint, names: Iterable<string>): WorldColumns | null {
+  let lo: [number, number] | null = null;
+  let hi: [number, number] = [0, 0];
+  let ry = Infinity;
+  for (const name of names) {
+    const at = parseRegionFileName(layout, name);
+    if (at === null) continue;
+    ry = Math.min(ry, at.ry);
+    if (lo === null) {
+      lo = [at.rx, at.rz];
+      hi = [at.rx, at.rz];
+    } else {
+      lo = [Math.min(lo[0], at.rx), Math.min(lo[1], at.rz)];
+      hi = [Math.max(hi[0], at.rx), Math.max(hi[1], at.rz)];
+    }
+  }
+  if (lo === null) return null;
+  const cells = chunksPerRegionSide(grid, footprint) * grid.edge;
+  return { minX: lo[0] * cells, maxX: (hi[0] + 1) * cells - 1, minZ: lo[1] * cells, maxZ: (hi[1] + 1) * cells - 1, minY: layout === 'stacked' ? ry * cells : null };
+}

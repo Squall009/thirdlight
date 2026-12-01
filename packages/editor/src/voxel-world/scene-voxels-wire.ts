@@ -2,7 +2,7 @@
  * The messages between the editor page and the worker that streams the
  * Scene view's voxel worlds (scene-voxels-worker.ts).
  */
-import { parseRegionFileName, surfacePoint, surfacePointOut, VOXEL_SIZE_M, type RegionLayout, type ChunkDrawBatch, type CoverClearBoxes, type GridPlacement, type PieceKitSource, type ReliefRingSettings, type SectionEdge, type SurfacePoint, type SurfaceSource, type WorldLevelsMetres, type WorldRingMetres } from '@thirdlight/voxel';
+import { parseRegionFileName, surfacePoint, surfacePointOut, VOXEL_SIZE_M, type RegionLayout, type ChunkDrawBatch, type CoverClearBoxes, type FlowField, type GridPlacement, type PieceKitSource, type ReliefRingSettings, type SectionEdge, type SurfacePoint, type SurfaceSource, type WorldLevelsMetres, type WorldRingMetres } from '@thirdlight/voxel';
 import type { WorldChange } from './range-world';
 
 /** Page → worker. */
@@ -20,6 +20,8 @@ export type SceneVoxelsIn =
    * six floats a prop, each named by its object; null: none): every open world, and those opened later, makes its ground cover by them.
    */
   | { readonly t: 'cover'; readonly table?: unknown; readonly clear?: CoverClearBoxes | null }
+  /** The flow records every open world's liquid reads from now on (the open scenes' flow guides, the liquids' speed scales: `flowFieldOf`). */
+  | { readonly t: 'flow'; readonly field: FlowField | null }
   /** Where the view looks (metres): every world streams around it. */
   | { readonly t: 'focus'; readonly x: number; readonly y: number; readonly z: number }
   /** The world map's camera (metres; null: the map closed): while it is set no world reads a chunk, its near field is let go, and its far field is selected from there. */

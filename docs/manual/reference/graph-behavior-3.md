@@ -32,6 +32,7 @@ Outputs:
 - `groundEntityId` "ground entity" (string)
 - `enabled` (boolean)
 - `climbing` (boolean)
+- `swimming` (boolean)
 - `facing` (number)
 - `found` (boolean)
 
@@ -1559,12 +1560,3 @@ Fields:
 |---|---|---|---|---|
 | `entityId` | object | string | `""` | ≤ 256 chars |
 | `amount` | amount | number | `1` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-health-events"></a>
-### Health events (`api.health.events`)
-
-Every object's health events of the previous step (damaged, healed, died), in the order they happened.
-
-Outputs:
-
-- `value` (list)

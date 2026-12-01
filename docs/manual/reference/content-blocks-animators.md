@@ -152,7 +152,7 @@ Shared TypeScript and JSON modules every script can import as @lib/<id>.
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `scriptLibraries` | list of JSON: `ScriptLibrary` ([ScriptLibrary](types-s-v.md#type-script-library)) | `[]` |  | **Script libraries.** The project's libraries (each its own file). |
+| `scriptLibraries` | list of JSON: `ScriptLibrary` ([ScriptLibrary](types-q-u.md#type-script-library)) | `[]` |  | **Script libraries.** The project's libraries (each its own file). |
 
 <a id="content-voxelKits"></a>
 ## voxelKits — Voxel kits
@@ -200,7 +200,7 @@ What grows on voxel materials: a dressing is an ordered list of species entries 
 | `dressings[].species[].yaw` | number |  | 0 – 360, step 1, deg | **Yaw.** A random turn about up, 0 to this many degrees (absent: 360). |
 | `dressings[].species[].align` | number |  | 0 – 1, step 0.05 | **Align.** 0 upright, 1 along the ground's normal (absent: 0). |
 | `dressings[].species[].seed` | int |  | step 1 | **Seed.** Picks the entry's jitter, sizes and turns, with its place in the list (absent: 0). |
-| `dressings[].species[].conditions` | JSON: `DressingConditions` ([DressingConditions](types-a-h.md#type-dressing-conditions)) |  |  | **Conditions.** Where it grows, each left out meaning any: {material?: [voxel ids], role?: [terrain \| wall \| floor \| roof \| foundation \| stair \| pillar], slope?: range in degrees (0-90), height?: range in metres, sky?: true (open sky only) \| false (under cover only), wetness?: range 0-7, waterDepth?: range in metres of liquid standing on the surface (0: dry), materialEdge?: range in metres to the nearest surface of another material, construction?: range in metres to the nearest built cell (both distances 0-8: 8 also means none nearer), noise?: range 0-1 over value noise with {scale (metres, 0.01-100000), seed?}}. A range is {min?, max?, fade?}: 1 inside, fading to 0 over fade past an end; a species grows at the product of its conditions as a share of its density. |
+| `dressings[].species[].conditions` | JSON: `DressingConditions` ([DressingConditions](types-a-g.md#type-dressing-conditions)) |  |  | **Conditions.** Where it grows, each left out meaning any: {material?: [voxel ids], role?: [terrain \| wall \| floor \| roof \| foundation \| stair \| pillar], slope?: range in degrees (0-90), height?: range in metres, sky?: true (open sky only) \| false (under cover only), wetness?: range 0-7, waterDepth?: range in metres of liquid standing on the surface (0: dry), materialEdge?: range in metres to the nearest surface of another material, construction?: range in metres to the nearest built cell (both distances 0-8: 8 also means none nearer), noise?: range 0-1 over value noise with {scale (metres, 0.01-100000), seed?}}. A range is {min?, max?, fade?}: 1 inside, fading to 0 over fade past an end; a species grows at the product of its conditions as a share of its density. |
 
 <a id="content-materialProfiles"></a>
 ## materialProfiles — Physical profiles
@@ -231,7 +231,7 @@ HUDs, menus and screens drawn by the game over the view (widget trees bound to s
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `uiDocuments` | list of JSON: `UiDocument` ([UiDocument](types-s-v.md#type-ui-document)) | `[]` |  | **UI documents.** The project's documents (each its own file). |
+| `uiDocuments` | list of JSON: `UiDocument` ([UiDocument](types-q-u.md#type-ui-document)) | `[]` |  | **UI documents.** The project's documents (each its own file). |
 
 <a id="content-modes"></a>
 ## modes — Game modes
@@ -335,7 +335,7 @@ Named styles and icons UI documents share.
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `uiThemes` | list of JSON: `UiTheme` ([UiTheme](types-s-v.md#type-ui-theme)) | `[]` |  | **UI themes.** The project's themes (each its own file). |
+| `uiThemes` | list of JSON: `UiTheme` ([UiTheme](types-q-u.md#type-ui-theme)) | `[]` |  | **UI themes.** The project's themes (each its own file). |
 
 <a id="content-dialogues"></a>
 ## dialogues — Dialogues
@@ -347,7 +347,7 @@ Conversations: node graphs of lines (speaker, expression, text, voice clip), cho
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `dialogues` | list of JSON: `DialogueDocument` ([DialogueDocument](types-a-h.md#type-dialogue-document)) | `[]` |  | **Dialogues.** The project's conversations (each its own file). |
+| `dialogues` | list of JSON: `DialogueDocument` ([DialogueDocument](types-a-g.md#type-dialogue-document)) | `[]` |  | **Dialogues.** The project's conversations (each its own file). |
 
 <a id="content-speakers"></a>
 ## speakers — Speakers
@@ -359,7 +359,7 @@ Who speaks in conversations: name, name-plate colour, portraits per expression, 
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `speakers` | list of JSON: `DialogueSpeaker` ([DialogueSpeaker](types-a-h.md#type-dialogue-speaker)) | `[]` |  | **Speakers.** The project's speakers. |
+| `speakers` | list of JSON: `DialogueSpeaker` ([DialogueSpeaker](types-a-g.md#type-dialogue-speaker)) | `[]` |  | **Speakers.** The project's speakers. |
 
 <a id="content-dialogueSettings"></a>
 ## dialogueSettings — Dialogue settings
@@ -371,7 +371,7 @@ Text speed, auto-advance and its delay, the music/SFX duck under a voice, the ba
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `value` | JSON: `DialogueSettings` ([DialogueSettings](types-a-h.md#type-dialogue-settings)) |  |  | **Dialogue settings.** { textSpeed? (chars/s, 0 instant), autoAdvance?, autoDelay? (s), duck? (0–1), backlog? (1–100), document? (uiDocumentId), theme? (uiThemeId), voiceMaxLateMs? (ms a voice whose file is not loaded may still start late; 1000) }. (written by a tool) |
+| `value` | JSON: `DialogueSettings` ([DialogueSettings](types-a-g.md#type-dialogue-settings)) |  |  | **Dialogue settings.** { textSpeed? (chars/s, 0 instant), autoAdvance?, autoDelay? (s), duck? (0–1), backlog? (1–100), document? (uiDocumentId), theme? (uiThemeId), voiceMaxLateMs? (ms a voice whose file is not loaded may still start late; 1000) }. (written by a tool) |
 
 <a id="content-timelines"></a>
 ## timelines — Timelines
@@ -383,7 +383,7 @@ Sequences of camera cuts, moves, animation, sound, dialogue, effects, signals an
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `timelines` | list of JSON: `TimelineAsset` ([TimelineAsset](types-s-v.md#type-timeline-asset)) | `[]` |  | **Timelines.** The project's timelines (each its own file). |
+| `timelines` | list of JSON: `TimelineAsset` ([TimelineAsset](types-q-u.md#type-timeline-asset)) | `[]` |  | **Timelines.** The project's timelines (each its own file). |
 
 <a id="content-graphs"></a>
 ## graphs — Graphs
@@ -395,7 +395,7 @@ Standalone node graphs, edited in the graph editor.
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `graphs` | list of JSON: `GraphDocument` ([GraphDocument](types-a-h.md#type-graph-document)) | `[]` |  | **Graphs.** The project's graphs (each its own file). |
+| `graphs` | list of JSON: `GraphDocument` ([GraphDocument](types-g-q.md#type-graph-document)) | `[]` |  | **Graphs.** The project's graphs (each its own file). |
 
 <a id="content-tags"></a>
 ## tags — Tags

@@ -42,6 +42,10 @@ import type {
   DebugCommandOptions,
   SimulationPhase,
 } from './types';
+import type { PrimitiveEventRecord } from './types-behavior';
+
+/** No primitives' events (a game without gameplay blocks). */
+const NO_PRIMITIVE_EVENTS: readonly PrimitiveEventRecord[] = Object.freeze([]);
 
 /** The parts a step context reaches. */
 export interface ScriptContextParts {
@@ -179,6 +183,8 @@ function contextFields(p: ScriptContextParts, phase: SimulationPhase, modes: Beh
   fields['splines'] = { value: p.splines.api, enumerable: true };
   // The scenes' voxel worlds.
   fields['voxels'] = { value: p.voxels.api, enumerable: true };
+  // Their fluids (ctx.water; the character controllers read it too).
+  fields['water'] = { value: p.voxels.water.api, enumerable: true };
   // Graph-material parameters per object.
   fields['materials'] = { value: p.materials.api, enumerable: true };
   // Generic component access (the behavior host names the writing script) and the shell's scene list.
@@ -209,7 +215,9 @@ function contextFields(p: ScriptContextParts, phase: SimulationPhase, modes: Beh
   const blocks = p.blocks;
   if (blocks !== null) fields['triggerEvents'] = { get: () => blocks.triggerEvents(), enumerable: true };
   // The primitives' events of the last step (each script gets those of the objects it owns).
-  if (blocks !== null) fields['primitiveEvents'] = { get: () => blocks.primitiveEvents(), enumerable: true };
+  // With them, the objects that went into or came out of a fluid.
+  const water = p.voxels.water;
+  fields['primitiveEvents'] = { get: () => water.withEvents(blocks?.primitiveEvents() ?? NO_PRIMITIVE_EVENTS), enumerable: true };
   // The climb volume the character is in (the character controllers read it).
   if (blocks !== null) fields['climb'] = { value: b.climb, enumerable: true };
   // 3D: the active camera's yaw for the character's move input (absent: world axes).

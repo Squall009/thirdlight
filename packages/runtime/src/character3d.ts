@@ -23,10 +23,11 @@
  * (frame, intents, the previous result), so a recorded input run replays the
  * same positions in the page, the simulation worker and the export.
  */
-import { CONTROLLER_ACTION_DEFAULTS, MODULE_IDS, character3DSettingsOf, controllerActionsOf, controllerCapsuleOf, controllerCapsuleOffsetZ, controllerMovementOf } from '@thirdlight/project-model';
+import { CONTROLLER_ACTION_DEFAULTS, MODULE_IDS, character3DSettingsOf, controllerActionsOf, controllerCapsuleOf, controllerCapsuleOffsetZ, controllerMovementOf, controllerSwimOf } from '@thirdlight/project-model';
 import { actionPhase } from './actions';
 import { CLIMB_GRAB_INPUT, climbInputOf, moveOf, originOf, turnToward, writeFacing, yawOf, type Character3DStatus, type ControllerOne } from './character-moves';
 import { createArcadeOne } from './character-arcade';
+import { CharacterSwim } from './character-swim';
 
 import type { ControllerIntents } from './intents';
 import type { CharacterMoveResult3D, PhysicsVec3 } from './ports';
@@ -159,6 +160,8 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
   let wallJumped = false;
   let wallLockSteps = 0;
   const wallLockTotal = M.wallJumpLock === null ? null : Math.round(M.wallJumpLock * hz);
+  const SW = controllerSwimOf(controller);
+  const swim = new CharacterSwim(SW, capsule.height, feetBelowOrigin, dt);
 
   let vx = 0;
   let vz = 0;
@@ -172,8 +175,8 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
   let climb: Climb | null = null;
   let prev: CharacterMoveResult3D | undefined;
 
-  /** A ledge in `dir` (unit, horizontal) the character can climb from `o`, or null. */
-  const findLedge = (o: PhysicsVec3, dir: { x: number; z: number }): Climb | null => {
+  /** A ledge in `dir` (unit, horizontal) the character can climb from `o` (its top at most `maxHeight` over its feet), or null. */
+  const findLedge = (o: PhysicsVec3, dir: { x: number; z: number }, maxHeight = S.ledgeHeight): Climb | null => {
     if (queries === undefined) return null;
     const feetY = o.y - feetBelowOrigin;
     // Probe where the capsule would stand on the ledge: one capsule width ahead of its centre.
@@ -181,12 +184,12 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
     const px = o.x + offset.x + dir.x * reach;
     const pz = o.z + offset.z + dir.z * reach;
     const margin = 0.05;
-    const startY = feetY + S.ledgeHeight + margin;
-    const hit = queries.raycast({ x: px, y: startY, z: pz }, { x: 0, y: -1, z: 0 }, S.ledgeHeight + margin);
+    const startY = feetY + maxHeight + margin;
+    const hit = queries.raycast({ x: px, y: startY, z: pz }, { x: 0, y: -1, z: 0 }, maxHeight + margin);
     if (hit === null) return null;
     const h = startY - hit.distance - feetY;
     // Above what a plain step (or the snap) handles, at most the ledge height, and a walkable top.
-    if (!(h > Math.max(S.stepHeight, margin)) || h > S.ledgeHeight || hit.distance <= 1e-6) return null;
+    if (!(h > Math.max(S.stepHeight, margin)) || h > maxHeight || hit.distance <= 1e-6) return null;
     if (!(hit.normal.y >= climbCos - 1e-6)) return null;
     const lift = h + 2 * S.skin + 0.01;
     const top = { x: o.x, y: o.y + lift, z: o.z };
@@ -269,6 +272,35 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
     const climbY = climbInputOf(ctx, intents, names.move, M.climbAction);
     const jumpPhase = intents.jump ?? actionPhase(action, names.jump);
     let leapt = false;
+    // In a fluid deep enough it swims (and from there climbs out onto a bank).
+    const swum = swim.step(ctx, o, plane?.axis === 'x' ? 0 : dx, plane?.axis === 'z' ? 0 : dz, jumpPhase === 'pressed' || jumpPhase === 'held', M.climbAction === null ? 0 : Math.min(0, climbY), { vx, vy, vz });
+    if (swum !== null) {
+      climbing = null;
+      jumping = false;
+      buffer = 0;
+      coyote = 0;
+      wallCoyote = 0;
+      ({ vx, vy, vz } = swum);
+      const mag = Math.hypot(plane?.axis === 'x' ? 0 : dx, plane?.axis === 'z' ? 0 : dz);
+      const ux = mag > 1e-9 ? (plane?.axis === 'x' ? 0 : dx) / mag : 0;
+      const uz = mag > 1e-9 ? (plane?.axis === 'z' ? 0 : dz) / mag : 0;
+      if (S.faceMovement && mag > 1e-3) yaw = turnToward(yaw, ux, uz, turnStep);
+      const out = mag > 0.1 && prev?.contacts.wall === true ? findLedge(o, { x: ux, z: uz }, swum.surfaceY + SW.swimClimbOut - (o.y - feetBelowOrigin)) : null;
+      if (out !== null) {
+        swim.swimming = false;
+        climb = out;
+        vx = 0;
+        vz = 0;
+        vy = 0;
+        climb.step = 1;
+        const target = climbAt(climb, 1);
+        ctx.physics.stageCharacterMove(charId, { x: target.x - o.x, y: target.y - o.y, z: target.z - o.z } as PhysicsVec3);
+        return;
+      }
+      keepToPlane();
+      ctx.physics.stageCharacterMove(charId, { x: vx * dt, y: vy * dt, z: vz * dt } as PhysicsVec3);
+      return;
+    }
     if (climbing !== null && vol === null) climbing = null;
     else if (climbing !== null && jumpPhase === 'pressed') {
       climbing = null;
@@ -453,6 +485,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
     wallCoyote = 0;
     wallJumped = false;
     wallLockSteps = 0;
+    swim.swimming = false;
   };
 
   return {
@@ -460,7 +493,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
     controllerStep,
     transformStep,
     restart,
-    status: (): Character3DStatus => ({ enabled, climbing: climb !== null, climbVolume: climbing, yaw }),
+    status: (): Character3DStatus => ({ enabled, climbing: climb !== null, climbVolume: climbing, swimming: swim.swimming, yaw }),
   };
 }
 

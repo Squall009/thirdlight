@@ -204,7 +204,8 @@ export const SPLINE_START_MIN_M = 1;
 /**
  * A spline started by a drag from `from` to `to` (metres in the scene):
  * `createEntity`'s args for an object at `from` whose two points are the
- * drag's ends and whose `voxels` section is preset. Null: the drag is too
+ * drag's ends and whose `voxels` section is preset (a river's with a flow
+ * guide along it). Null: the drag is too
  * short to be a stretch.
  */
 export function splineCreate(o: { sceneId: string | null; from: readonly [number, number, number]; to: readonly [number, number, number]; voxels: SplineStartVoxels }): Record<string, unknown> | null {
@@ -217,6 +218,7 @@ export function splineCreate(o: { sceneId: string | null; from: readonly [number
     kind: 'group',
     name,
     transform: { position: [round3(o.from[0]), round3(o.from[1]), round3(o.from[2])] },
-    components: { spline: { points: [{ at: [0, 0, 0] }, { at: [round3(d[0]), round3(d[1]), round3(d[2])] }], width: SPLINE_START_WIDTH_M[o.voxels.kind], voxels: o.voxels } },
+    // A river is a flow guide too, every field the engine's default (its speed, the spline's width, the falloff).
+    components: { spline: { points: [{ at: [0, 0, 0] }, { at: [round3(d[0]), round3(d[1]), round3(d[2])] }], width: SPLINE_START_WIDTH_M[o.voxels.kind], voxels: o.voxels, ...(o.voxels.kind === 'river' ? { flow: {} } : {}) } },
   };
 }

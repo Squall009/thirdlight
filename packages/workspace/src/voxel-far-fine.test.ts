@@ -158,7 +158,7 @@ describe('fine far levels baked by a world', () => {
       await baked(worlds);
       const dir = farCacheDir(projectDir, 'w');
       const m = readFarCacheManifest(dir);
-      expect(m.format).toBe(3);
+      expect(m.format).toBe(4);
       expect(m.fine?.bakeLevel).toBe(levels.at(-1));
       expect(m.fine?.levels.map((l) => l.level)).toEqual(levels);
       for (const level of [0, 1]) {
@@ -360,7 +360,7 @@ describe('fine far levels baked by a world', () => {
     expect(info.ok && info.manifest.format).toBe(2);
     expect(info.ok && info.fine).toBeUndefined();
     coarse.close();
-    writeFileSync(join(dir, FAR_CACHE_MANIFEST), JSON.stringify({ ...m, format: 4 }));
-    expect(() => readFarCacheManifest(dir)).toThrow(/far cache format 4/);
+    writeFileSync(join(dir, FAR_CACHE_MANIFEST), JSON.stringify({ ...m, format: 5 }));
+    expect(() => readFarCacheManifest(dir)).toThrow(/far cache format 5/);
   });
 });

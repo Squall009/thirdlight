@@ -1,8 +1,30 @@
-# Script API types (from `BehaviorMessages`)
+# Script API types (from `BehaviorSignals`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-signals"></a>
+## `BehaviorSignals`
+
+```ts
+/** `ctx.signals`. */
+export interface BehaviorSignals {
+  /**
+   * Send a named signal; switches, doors and scripts see it in the next step.
+   * @graphNode Emit signal
+   * @graphLabel name signal
+   */
+  emit(name: string): void;
+  /**
+   * Emitted in the previous step (by a switch, a trigger or a script).
+   * @graphPure
+   * @graphNode Signal received
+   * @graphLabel name signal
+   */
+  on(name: string): boolean;
+}
+```
 
 <a id="script-type-behavior-messages"></a>
 ## `BehaviorMessages`
@@ -568,6 +590,36 @@ export interface BehaviorVoxels extends Omit<BehaviorVoxelWorld, 'name'> {
 }
 ```
 
+<a id="script-type-behavior-water"></a>
+## `BehaviorWater`
+
+```ts
+/**
+ * The fluids of the loaded voxel worlds: depth, surface height (with the waves the fluid draws), flow and the fluid at
+ * a point, the first surface a ray crosses, and the objects that went in or came out. Reads give null where no world
+ * is loaded there or no fluid is near.
+ */
+export interface BehaviorWater {
+  /**
+   * The fluid at a world position: in it, or under it within 4 m through open air (a point over a lake reads the lake
+   * with a negative depth). Null where neither, or where the world is not loaded.
+   * @graphNode skip a fluid's answer is an object, which a graph output cannot take yet
+   */
+  at(x: number, y: number, z: number): WaterAt | null;
+  /**
+   * The first fluid surface (with its waves) a ray from `origin` along `direction` crosses within `maxDistance`
+   * metres (at most 256), from above or below. Null: none.
+   * @graphNode skip a hit is an object, which a graph output cannot take yet
+   */
+  raycast(origin: readonly [number, number, number], direction: readonly [number, number, number], maxDistance: number): WaterHit | null;
+  /**
+   * Every object's fluid enter and leave events of the previous step, in order (characters and gravity bodies).
+   * @graphNode skip events are a list, which a graph output cannot take yet
+   */
+  events(): readonly FluidEventRecord[];
+}
+```
+
 <a id="script-type-behavior-intent"></a>
 ## `BehaviorIntent`
 
@@ -1104,39 +1156,5 @@ export interface BehaviorDisplay {
    * @graphNode Set frame-rate cap
    */
   setFrameRateCap(fps: number | null): boolean;
-}
-```
-
-<a id="script-type-behavior-lighting"></a>
-## `BehaviorLighting`
-
-```ts
-/**
- * `ctx.lighting`: the lighting the page draws on this device — the quality
- * level's lighting tier and whether the light has settled after a load or a
- * change (a lamp switched, a block dug, time of day). Presentation, as
- * `ctx.stats`: measured by the page, not in the digest or a save.
- */
-export interface BehaviorLighting {
-  /**
-   * The lighting tier: 'low' (saved light only, always on WebGL 2), 'medium' or 'high' (live).
-   * @graphNode Lighting tier
-   */
-  readonly tier: 'low' | 'medium' | 'high';
-  /**
-   * The static surfaces' light is computed live on this device.
-   * @graphNode Lighting live
-   */
-  readonly live: boolean;
-  /**
-   * The lighting has caught up (live: nothing left to light again; saved: the saved light read).
-   * @graphNode Lighting settled
-   */
-  readonly settled: boolean;
-  /**
-   * True in the first step after the lighting settled (the event: a loading screen may lift then); false in every other step.
-   * @graphNode Lighting just settled
-   */
-  readonly justSettled: boolean;
 }
 ```

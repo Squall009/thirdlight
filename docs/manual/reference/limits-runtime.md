@@ -169,6 +169,13 @@ The limits and defaults `@thirdlight/runtime` defines, by source file. Values ar
 | <a id="limit-default-random-seed"></a>`DEFAULT_RANDOM_SEED` | `0` | The seed a project uses until it sets `random_seed` (any fixed value works; 0 is the neutral one). |
 | <a id="limit-max-random-streams"></a>`MAX_RANDOM_STREAMS` | `64` | An engine limit protecting the runtime: named streams per script instance. |
 
+<a id="limits-runtime--runtime-water"></a>
+## `runtime-water.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-water-ray-max-m"></a>`WATER_RAY_MAX_M` | `256` | The longest ray `ctx.water.raycast` marches (metres). |
+
 <a id="limits-runtime--sockets"></a>
 ## `sockets.ts`
 

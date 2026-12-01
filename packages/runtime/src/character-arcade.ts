@@ -26,10 +26,11 @@
  * platforms, drop-through and what it stands on carrying it are the
  * runtime's and the port's, as for every controller.
  */
-import { character3DSettingsOf, controllerActionsOf, controllerMovementOf, GROUND_NORMAL_TOLERANCE } from '@thirdlight/project-model';
+import { character3DSettingsOf, controllerActionsOf, controllerCapsuleOf, controllerMovementOf, controllerSwimOf, GROUND_NORMAL_TOLERANCE } from '@thirdlight/project-model';
 
 import { actionPhase } from './actions';
-import { CLIMB_GRAB_INPUT, climbInputOf, moveOf, turnToward, writeFacing, yawOf, type ControllerOne } from './character-moves';
+import { CLIMB_GRAB_INPUT, climbInputOf, moveOf, originOf, turnToward, writeFacing, yawOf, type ControllerOne } from './character-moves';
+import { CharacterSwim } from './character-swim';
 
 import type { ControllerIntents } from './intents';
 import type { CharacterMoveResult3D, PhysicsVec3 } from './ports';
@@ -88,6 +89,8 @@ export function createArcadeOne(found: { id: string; controller: unknown; rotati
   const wallJumpUp = M.wallJumpUp ?? S.jumpSpeed;
   const up = S.acceleration * dt;
   const down = S.deceleration * dt;
+  const capsule = controllerCapsuleOf(controller);
+  const swim = new CharacterSwim(controllerSwimOf(controller), capsule.height, capsule.height / 2 - capsule.offset[1], dt);
 
   let vx = 0;
   let vy = 0;
@@ -123,6 +126,7 @@ export function createArcadeOne(found: { id: string; controller: unknown; rotati
     wallCoyote = 0;
     wallJumped = false;
     wallLockSteps = 0;
+    swim.swimming = false;
   };
 
   /**
@@ -201,6 +205,26 @@ export function createArcadeOne(found: { id: string; controller: unknown; rotati
       coyote = 0;
       jumpStarted = false;
       wallCoyote = 0;
+      stage(ctx, right);
+      return;
+    }
+
+    // In a fluid deep enough it swims; a jump press there leaves the fluid with a jump (onto a bank, out of a pool).
+    const swum = leapt ? null : swim.step(ctx, originOf(ctx, charId), ix, iz, jump === 'held', M.climbAction === null ? 0 : Math.min(0, climbY), { vx, vy, vz });
+    if (swum !== null) {
+      climbing = null;
+      buffer = 0;
+      coyote = 0;
+      wallCoyote = 0;
+      jumpStarted = false;
+      ({ vx, vy, vz } = swum);
+      airborne = false;
+      if (jump === 'pressed' && S.jump && S.jumpSpeed > 0) {
+        swim.swimming = false;
+        vy = S.jumpSpeed;
+        airborne = true;
+      }
+      if (S.faceMovement && Math.hypot(ix, iz) > 1e-3) yaw = turnToward(yaw, ix, iz, turnStep);
       stage(ctx, right);
       return;
     }
@@ -316,6 +340,6 @@ export function createArcadeOne(found: { id: string; controller: unknown; rotati
       enabled = true;
       yaw = yawOf(rotation);
     },
-    status: () => ({ enabled, climbing: climbing !== null, climbVolume: climbing, yaw }),
+    status: () => ({ enabled, climbing: climbing !== null, climbVolume: climbing, swimming: swim.swimming, yaw }),
   };
 }

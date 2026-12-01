@@ -57,8 +57,9 @@
  * held tile read again when the feed names it (scene-plants.ts); drawn as in
  * Play.
  */
+import { flowFieldOf } from '@thirdlight/project-model/fluid-flow';
 import { resolveVoxelWorld, type VoxelWorldComponent } from '@thirdlight/project-model/voxel-world';
-import { BUILDING_GENERATOR, GridFrame, type CoverClearBoxes, gridDrawName, gridPlacementProblem, parseStructureDefinition, VOXEL_SIZE_M, worldReliefRing, type GridPlacement, type ReliefRingSettings } from '@thirdlight/voxel';
+import { BUILDING_GENERATOR, flowFieldKey, GridFrame, type CoverClearBoxes, gridDrawName, gridPlacementProblem, parseStructureDefinition, VOXEL_SIZE_M, worldReliefRing, type GridPlacement, type ReliefRingSettings } from '@thirdlight/voxel';
 import type { VoxelsChangedPayload } from '@thirdlight/protocol';
 import { createTextureStreamer, decodeTexture, VoxelKitMeshes, VoxelWorldDraws, wholeKtx2Source, type SceneAdapter, type TextureStreamer, type VoxelGridRenderer, type VoxelKitSet, type VoxelLookRecord } from '@thirdlight/three-adapter';
 import { textureBudgetBytesOf } from '@thirdlight/project-model/limits';
@@ -176,6 +177,9 @@ export class SceneVoxels {
   private coverTable: unknown = null;
   /** The keep-clear boxes last told to the worker (their key), the objects they were read from, and whether a model was still loading. */
   private clearKey = '';
+  /** The spline objects last synced (the flow guides are read from them) and the flow records last told to the worker (their key). */
+  private flowFrom: readonly ProjectedEntity[] = [];
+  private flowKey = '';
   private clearList: CoverClearBoxes | null = null;
   private clearFrom: readonly ProjectedEntity[] = [];
   private clearPending = false;
@@ -309,6 +313,19 @@ export class SceneVoxels {
     this.post({ t: 'cover', table });
   }
 
+  /**
+   * The flow records the worlds' liquid reads (the scenes' flow guides where their splines stand, the liquids' speed
+   * scales), made as Play and exports make them: told to the worker when they changed.
+   */
+  private syncFlow(entities?: readonly ProjectedEntity[]): void {
+    if (entities !== undefined) this.flowFrom = entities.filter((e) => e.components['spline'] !== undefined);
+    const field = flowFieldOf(this.flowFrom, this.materials);
+    const key = flowFieldKey(field);
+    if (key === this.flowKey) return;
+    this.flowKey = key;
+    this.post({ t: 'flow', field });
+  }
+
   /** The props cover keeps clear of, read from the objects as drawn: told to the worker when a box came, went or moved. */
   private syncClear(entities: readonly ProjectedEntity[]): void {
     const read = this.host.coverClear;
@@ -354,6 +371,8 @@ export class SceneVoxels {
   setMaterials(materials: readonly VoxelLookRecord[]): void {
     this.materials = materials;
     this.draws.setMaterials(materials);
+    // A liquid's speed scale is its fluid block's: the flow follows its materials.
+    if (this.worker !== null) this.syncFlow();
   }
 
   private makeDraws(): VoxelWorldDraws {
@@ -440,6 +459,7 @@ export class SceneVoxels {
     if (source === null) return;
     this.syncStructures(entities);
     this.syncClear(entities);
+    this.syncFlow(entities);
     const wanted = new Map<string, string>();
     const settings = new Map<string, ReturnType<typeof resolveVoxelWorld>>();
     for (const e of entities) {

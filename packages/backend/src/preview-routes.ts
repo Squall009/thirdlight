@@ -43,12 +43,12 @@ export interface PreviewRoutesContext {
  * A play's voxel world routes on the preview origin: `/play-content/<contentId>/voxels/<world>` (the
  * manifest and file list) and `…/voxels/<world>/regions/<file>` (read by range; a structure grid's under
  * `…/voxels/<world>/grids/<id>/regions/<file>`), and its far cache under
- * `…/voxels/<world>/far` (manifest) and `…/far/L<level>/<file>` (its nodes; `B<level>`: their baked bricks), and
+ * `…/voxels/<world>/far` (manifest) and `…/far/L<level>/<file>` (its nodes; `B<level>`: their baked bricks; `sea/sea.bin`: the sea mask), and
  * `…/voxels/<world>/plants[?tiles=tx,tz;…]` (its large plants by tile, overrides applied: the page draws them). Play's simulation streams the worlds its
  * scenes name from there as the backend has them now; another world of the project is not served under the
  * locator.
  */
-const PLAY_VOXELS_RE = /^\/play-content\/([^/]+)\/voxels\/([^/]+)(?:\/(regions|props)\/([^/]+)|\/(far)(?:\/([LB]\d{1,2})\/([^/]+))?|\/grids\/(\d{1,10})\/(regions|props)\/([^/]+)|\/(plants))?$/;
+const PLAY_VOXELS_RE = /^\/play-content\/([^/]+)\/voxels\/([^/]+)(?:\/(regions|props)\/([^/]+)|\/(far)(?:\/([LB]\d{1,2}|sea)\/([^/]+))?|\/grids\/(\d{1,10})\/(regions|props)\/([^/]+)|\/(plants))?$/;
 
 export function makePreviewRoutes(ctx: PreviewRoutesContext) {
   const { config, logStartup, playContent, sendJson, parseQuery, serveStatic, previewCsp, locatorBaseHeaders, previewTemplate, previewShellHtml, isolationHeaders, playBuild, openFile, onFileChanged, voxels } = ctx;

@@ -49,7 +49,7 @@
  * stamp read again, its links and body following its swap), and saves
  * holding every grid's changes, restored into each grid by its id.
  */
-import { canonicalVoxelWorldRings, COLLIDER_3D_LIMITS, decodeBase64, encodeBase64, resolveVoxelWorld, validateVoxelWorldRings, type ModelErrorV2, type QualityLevelConfig, type ResolvedVoxelWorld, type VoxelWorldComponent, type VoxelWorldRings, type VoxelMaterialInfo, voxelMaterialInfos, type VoxelCoverTable } from '@thirdlight/project-model';
+import { canonicalVoxelWorldRings, COLLIDER_3D_LIMITS, decodeBase64, encodeBase64, resolveVoxelWorld, validateVoxelWorldRings, type ModelErrorV2, type QualityLevelConfig, type ResolvedVoxelWorld, type VoxelWorldComponent, type VoxelWorldRings, type VoxelMaterialInfo, voxelMaterialInfos, type VoxelCoverTable, type WindConfig } from '@thirdlight/project-model';
 import {
   heldWetness,
   applyWorldRings,
@@ -108,12 +108,24 @@ import {
   type GridPlacement,
   type ChunkBox,
   type CoverClearBoxes,
+  fallPointsIn,
+  liquidColumnAt,
+  liquidFlowAt,
+  residentFlowCells,
+  type FallPoint,
+  type FlowField,
+  type LiquidColumnAnswer,
+  type LiquidFlowAnswer,
+  type SettleSources,
+  type WorldColumns,
+  type SettleStats,
 } from '@thirdlight/voxel';
 import { frameSliceMs, residentBytes, threadProfiler } from '@thirdlight/shared';
 
 import type { ColliderShape3D, PhysicsPort3D } from './ports';
 import type { PortalProp } from './voxel-portals';
 import { WorldProps } from './voxel-world-props';
+import { WorldSettle } from './voxel-world-settle';
 import { gridStats, streamerCollisionFeed, VoxelGridHost, type VoxelGridConnection } from './voxel-grid-host';
 import { floorColumns, VoxelFloors } from './voxel-floor';
 import { noPathAnswer, noReachAnswer, walkCellAt, walkOptionsOf } from './voxel-paths';
@@ -169,6 +181,8 @@ const FAR_WALK_SPAN = threadProfiler.span('far walk nodes kept', 'voxelStream');
 /** A world's stats for the diagnostics: the streamer's, the open regions' and the far field's counts. */
 /** The structure grids' streaming and bodies a step (each grid's foci moved into its frame), as streaming work of this thread. */
 const GRIDS_SPAN = threadProfiler.span('structure grids streamed', 'voxelStream');
+/** The liquid settle's ticks (a slice of its own: fluidSettle). */
+const SETTLE_SPAN = threadProfiler.span('fluid settled', 'voxelStream');
 const STATS_SPAN = { stream: threadProfiler.span('voxel stats: streamer', 'other'), regions: threadProfiler.span('voxel stats: open regions', 'other'), far: threadProfiler.span('voxel stats: far field', 'other'), rest: threadProfiler.span('voxel stats: the rest', 'other') };
 
 /** A world's chunk source and the workers its jobs run on, as the host (Play, an export, a test) provides them. */
@@ -178,6 +192,11 @@ export interface VoxelWorldConnection {
   /** The world's id (its manifest's): a save belongs to this world and no other. */
   readonly worldId: Uint8Array;
   readonly source: ChunkSource;
+  /**
+   * The world's cell columns (the box its listed region files cover, `regionFilesColumns`): the settle's liquid stops
+   * at their sides as at a wall, so nothing flows out of the world (absent: no edge is known, nothing stops it).
+   */
+  readonly columns?: WorldColumns | null;
   /** The world's own pool: closed with the world. */
   readonly pool: WorkerPool;
   /** The world's memory budget in bytes (default the low tier's, `VOXEL_STREAM_BUDGET_BYTES.low`). */
@@ -237,10 +256,20 @@ export interface VoxelWorldConnection {
   readonly gridStamp?: StructureStampRule | null;
 }
 
+/** What a world is opened with beside its name. */
+export interface VoxelWorldOpenOptions {
+  /** The world's sea (metres, a liquid's voxel id; absent: none). */
+  readonly sea?: { readonly level: number; readonly material: number };
+}
+
 /** How the runtime reaches a project's voxel worlds (absent: a game's voxel worlds stream nothing and read null). */
 export interface VoxelWorldPorts {
-  /** Opens a world by its name (`voxels/<world>/`); a rejection leaves the world unloaded (logged). */
-  open(world: string): Promise<VoxelWorldConnection>;
+  /**
+   * Opens a world by its name (`voxels/<world>/`); a rejection leaves the world unloaded (logged). `options.sea`: the
+   * world's sea as its component sets it, which the connection's source composes (from the world's sea mask) where
+   * the ports do not compose it already.
+   */
+  open(world: string, options?: VoxelWorldOpenOptions): Promise<VoxelWorldConnection>;
   /** The project's quality levels (absent: the engine's): the level the page reports scales each world's distances and sets its budget. */
   readonly qualityLevels?: readonly QualityLevelConfig[];
   /** The build's materials (resolved, as it ships them): the voxel ones answer `ctx.voxels.materialOf` (absent: none). */
@@ -256,6 +285,11 @@ export interface VoxelWorldPorts {
    * keep-clear boxes (project-model `isStampedObject`).
    */
   readonly stampedModels?: readonly string[];
+  /**
+   * A scene's own wind as the page draws it (its look's, else the project's; null or undefined: the engine's default
+   * breeze): what the fluids' waves read while it is the active scene. The host fills it as it reads the scenes.
+   */
+  sceneWind?(sceneId: string): WindConfig | null | undefined;
 }
 
 /** Materials as the build ships them, the voxel ones read by voxel id. */
@@ -371,6 +405,8 @@ export interface VoxelHostStats {
 
 /** A cell's record read by `get` (one use at a time, on this thread). */
 const SCRATCH_CELL: VoxelRecord = { material: 0, role: 0, shape: 0, wetness: 0 };
+/** The settle's structure lookups (apart from SCRATCH_CELL: a lookup may run while a read holds it). */
+const SETTLE_PROBE: VoxelRecord = { material: 0, role: 0, shape: 0, wetness: 0 };
 
 export class VoxelWorldHost {
   readonly name: string;
@@ -381,6 +417,12 @@ export class VoxelWorldHost {
   private level: QualityLevelConfig | null;
   private conn: VoxelWorldConnection | null = null;
   private streamer: VoxelStreamer | null = null;
+  /** The flow records last given ({@link setFlow}), handed to the streamer once it is made. */
+  private flowField: FlowField | null = null;
+  /** The run-time settle (null: no world open yet). */
+  private settler: WorldSettle | null = null;
+  /** What refills besides the world's sea and table, and each liquid's flow rate ({@link setWater}). */
+  private water: { readonly bodies: SettleSources['bodies']; readonly rivers: SettleSources['rivers']; readonly rateOf: (material: number) => number } = { bodies: [], rivers: [], rateOf: () => 1 };
   /** What the world registered with the memory report, released when it goes. */
   private readonly unregister: (() => void)[] = [];
   private ring: CollisionRing | null = null;
@@ -411,6 +453,8 @@ export class VoxelWorldHost {
   private savedFields: number;
   /** Bumped by each new run: a save answered after it belongs to the run before and is dropped. */
   private run = 0;
+  /** Settle ticks that took longer than their slice (a reading). */
+  private settleOverSlice = 0;
   readonly api: BehaviorVoxelWorld;
 
   constructor(
@@ -464,7 +508,7 @@ export class VoxelWorldHost {
     });
     if (ports === null) return;
     this.opening = true;
-    ports.open(this.name).then(
+    ports.open(this.name, component.sea !== undefined ? { sea: component.sea } : {}).then(
       (conn) => this.connect(conn),
       (e: unknown) => {
         this.opening = false;
@@ -483,6 +527,8 @@ export class VoxelWorldHost {
     const s = this.settings;
     const streamer = worldStreamer(conn, s);
     this.streamer = streamer;
+    if (this.flowField !== null) streamer.flow.set(this.flowField);
+    this.settler = new WorldSettle(streamer, (m) => this.water.rateOf(m), (x, y, z) => this.grids.length > 0 && structureAt(this.grids, (x + 0.5) * VOXEL_SIZE_M, (y + 0.5) * VOXEL_SIZE_M, (z + 0.5) * VOXEL_SIZE_M, SETTLE_PROBE) !== null, this.settleSources(), conn.columns ?? null);
     // The memory report reads the streamer's own count against its budget.
     this.unregister.push(residentBytes.register('voxelStream', () => streamer.held.total));
     const port = this.physics;
@@ -616,7 +662,8 @@ export class VoxelWorldHost {
     if (this.disposed) return;
     // The stamp channel, the open regions and the walk graph, as the editor's Scene view follows them too.
     const touched = followStream(e, this.props.channel, this.regions, this.walk);
-    if (e.type === 'unloaded') {
+    if (e.type === 'loaded') this.settler?.settle.resident(e.cx, e.cy, e.cz);
+    else if (e.type === 'unloaded') {
       this.derived.delete(chunkKey(this.conn!.grid, e.cx, e.cy, e.cz));
       this.ring?.unloaded(e.cx, e.cy, e.cz);
     } else if (e.type === 'chunk') {
@@ -766,6 +813,7 @@ export class VoxelWorldHost {
     // Queries of the run before are answered (unknown) and dropped with its answers.
     this.paths?.clear();
     this.streamer?.clearOverlay();
+    this.settler?.clear();
     for (const g of this.grids) g.reset();
     this.changes.clear();
     this.savedFields = this.settings.savedFields;
@@ -786,6 +834,7 @@ export class VoxelWorldHost {
     for (const w of this.waits.splice(0)) this.events.answered(w.id, false);
     this.changes.clear();
     this.streamer = null;
+    this.settler = null;
     for (const u of this.unregister.splice(0)) u();
     this.ring = null;
     this.regions?.clear();
@@ -814,7 +863,93 @@ export class VoxelWorldHost {
     this.props.stamp(changes, portals);
   }
 
+  /**
+   * The world's flow records (its scenes' flow guides and its liquids' speed scales, `flowFieldOf`): what its
+   * liquid's vertices and its flow answers read. A change derives again the liquid it reaches.
+   */
+  setFlow(field: FlowField | null): void {
+    if (this.disposed) return;
+    this.flowField = field;
+    this.streamer?.flow.set(field);
+  }
+
+  /** The flow at a point (metres) of the world grid's liquid, as its liquid part carries it (null: no liquid there, or not resident). */
+  flowAt(x: number, y: number, z: number): LiquidFlowAnswer | null {
+    const s = this.streamer;
+    return s === null || ![x, y, z].every(Number.isFinite) ? null : liquidFlowAt(residentFlowCells(s), s.flow.field, x, y, z);
+  }
+
+  /** The liquid of the world grid's column at a point (metres): in it, or under the point within a few metres (`liquidColumnAt`; null: none, or not resident). */
+  liquidAt(x: number, y: number, z: number): LiquidColumnAnswer | null {
+    const s = this.streamer;
+    return s === null || ![x, y, z].every(Number.isFinite) ? null : liquidColumnAt(residentFlowCells(s), s.flow.field, x, y, z);
+  }
+
+  /** The fall points of the world grid's liquid in a box of cells (its resident cells; what mist and sound place from). */
+  fallsIn(box: CellBox): FallPoint[] {
+    const s = this.streamer;
+    return s === null ? [] : fallPointsIn(residentFlowCells(s), s.flow.field, box);
+  }
+
   /** The world's prop lighting channel (null until the world is open): what the light tracer reads, with `coverageAt`. */
+  /**
+   * The water that refills besides the world's own sea and table (source bodies and rivers of the loaded scenes, in
+   * cells) and each liquid's flow rate: given by the worlds' owner when a scene brought or took one.
+   */
+  setWater(bodies: SettleSources['bodies'], rivers: SettleSources['rivers'], rateOf: (material: number) => number): void {
+    this.water = { bodies, rivers, rateOf };
+    this.settler?.settle.setSources(this.settleSources());
+  }
+
+  private settleSources(): SettleSources {
+    const m = VOXEL_SIZE_M;
+    const level = (l: { level: number; material: number } | undefined): SettleSources['sea'] => (l === undefined ? null : { level: l.level / m, material: l.material });
+    return { sea: level(this.component.sea), table: level(this.component.waterTable), bodies: this.water.bodies, rivers: this.water.rivers };
+  }
+
+  /**
+   * The settle's ticks due at simulation step `step` (`hz` steps a second), each written as one change: its cells a
+   * write a chunk through the runtime overlay, as a `ctx.voxels` edit. A tick longer than the `fluidSettle` slice is
+   * counted, never cut (the settle's bound is its cells a tick).
+   */
+  settleStep(step: number, hz: number): void {
+    const t = this.settler;
+    const s = this.streamer;
+    if (t === null || s === null || this.disposed) return;
+    const n = t.due(step, hz);
+    if (n === 0 || t.settle.asleep) return;
+    threadProfiler.begin(SETTLE_SPAN);
+    try {
+      for (let i = 0; i < n && !t.settle.asleep; i++) {
+        const t0 = performance.now();
+        const chunks = t.tick();
+        if (chunks.length > 0) {
+          const change = this.changes.begin(this.nextEdit(), true);
+          try {
+            for (const w of chunks) {
+              const o = s.editCells(w);
+              if (o.cells === 0) continue;
+              this.changes.joined(change, 0, o.group);
+              const sh = s.grid.shift;
+              this.walk?.editSent(o.group, [[w.cells[0]! >> sh, w.cells[1]! >> sh, w.cells[2]! >> sh]]);
+            }
+          } finally {
+            this.changes.end(change);
+          }
+        }
+        if (performance.now() - t0 > frameSliceMs('fluidSettle')) this.settleOverSlice++;
+      }
+    } finally {
+      threadProfiler.end(SETTLE_SPAN);
+    }
+  }
+
+  /** The settle's counts (null: no world open): its stats, active and parked cells, ticks over its slice. */
+  get settleState(): (SettleStats & { readonly active: number; readonly parked: number; readonly overSlice: number }) | null {
+    const t = this.settler;
+    return t === null ? null : { ...t.settle.stats, active: t.settle.activeCount, parked: t.settle.parkedCount, overSlice: this.settleOverSlice };
+  }
+
   get lightChannel(): PropLightChannel | null {
     return this.props.channel;
   }
@@ -1055,6 +1190,7 @@ export class VoxelWorldHost {
     } finally {
       this.changes.end(change);
     }
+    this.settler?.restored(chunks);
     const held = new Set([0, ...this.grids.map((g) => g.frame.gridId)]);
     const m = s.grid.edge * VOXEL_SIZE_M;
     for (const e of chunks) {
@@ -1096,6 +1232,7 @@ export class VoxelWorldHost {
     } finally {
       this.changes.end(change);
     }
+    if (cells > 0) this.settler?.edited(checked);
     return Object.freeze({ ok: true, edit: change.edit, cells });
   }
 

@@ -10,15 +10,16 @@
  *   Shaders read it with no per-zone uniform, so nothing caps the zones.
  *   Past the map (and where no zone reaches it) the global uniforms hold.
  * - The gust pattern is a tiling noise texture (the scene's, or the
- *   engine's neutral one made here), read twice: at its size and at a
+ *   engine's neutral one, project-model `makeWindNoise`), read twice: at its size and at a
  *   finer second layer. Under the global wind it scrolls by offsets worked
  *   out on the page in double precision (exact over hours). Where a zone
  *   changes its direction, speed or size, the pattern flows the way flow
  *   maps do: two reads half a period apart, each restarting while its weight
  *   is zero, so a pattern that differs from place to place never shears.
+ *   project-model `windGust` is these reads as plain arithmetic (the
+ *   simulation's waves read it); a change here is made there too.
  */
-import { tileHash } from '@thirdlight/shared';
-import { fillWindMap, orderWindZones, placeWindZone, WIND_DEFAULTS, WIND_MAP_CHANNELS, windValues, type PlacedWindZone, type WindValues, type WindZoneComponent } from '@thirdlight/project-model';
+import { fillWindMap, makeWindNoise, orderWindZones, placeWindZone, WIND_DEFAULTS, WIND_FLOW_PERIOD_S, WIND_FLOW_RESTART, WIND_LAYER_SHARE, WIND_MAP_CHANNELS, WIND_NOISE_TEXELS, WIND_SECOND_LAYER_SHIFT, WindScroll, windValues, type PlacedWindZone, type WindValues, type WindZoneComponent } from '@thirdlight/project-model';
 import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
 
@@ -36,15 +37,6 @@ export const WIND_MAP_TEXELS = 64;
 export const WIND_MAP_TEXEL_M = 4;
 /** The map's centre moves in steps of this many texels (32 m: it is filled again only then). */
 const WIND_MAP_STEP_TEXELS = 8;
-/** Texels a side of the engine's neutral gust pattern. */
-export const WIND_NOISE_TEXELS = 128;
-/** Seconds of one flow period where a zone moves the pattern (each read restarts once a period, unseen). */
-const WIND_FLOW_PERIOD_S = 6;
-/** How much of the gust pattern each layer gives (sums to 1). */
-const WIND_LAYER_SHARE = [0.65, 0.35] as const;
-/** Where the second layer is read from (a shift, so the two layers never start in step). */
-const SECOND_LAYER_SHIFT = [0.37, 0.71] as const;
-
 /** The wind as the renderer takes it (project-model `WindConfig`). */
 export interface WindFieldWind {
   readonly direction: readonly [number, number];
@@ -63,46 +55,6 @@ export interface WindZoneLike {
   readonly key: string;
   readonly zone: WindZoneComponent;
   readonly matrix: ArrayLike<number>;
-}
-
-const hash2 = (x: number, y: number, seed: number): number => tileHash(x, y, seed) / 4294967296;
-
-/**
- * The engine's neutral gust pattern: tiling value noise (three octaves on
- * lattices that divide the tile), stretched to the full 0–255 range.
- * Deterministic; no look of its own beyond soft blobs.
- */
-export function makeWindNoise(size = WIND_NOISE_TEXELS): Uint8Array {
-  const out = new Float32Array(size * size);
-  const octaves: readonly [number, number][] = [[4, 0.55], [8, 0.3], [16, 0.15]];
-  for (const [cells, amp] of octaves) {
-    const step = size / cells;
-    for (let y = 0; y < size; y += 1) {
-      const gy = y / step;
-      const y0 = Math.floor(gy);
-      const ty = gy - y0;
-      const sy = ty * ty * (3 - 2 * ty);
-      for (let x = 0; x < size; x += 1) {
-        const gx = x / step;
-        const x0 = Math.floor(gx);
-        const tx = gx - x0;
-        const sx = tx * tx * (3 - 2 * tx);
-        const v = (i: number, j: number): number => hash2((x0 + i) % cells, (y0 + j) % cells, cells);
-        const top = v(0, 0) + (v(1, 0) - v(0, 0)) * sx;
-        const bottom = v(0, 1) + (v(1, 1) - v(0, 1)) * sx;
-        out[y * size + x]! += (top + (bottom - top) * sy) * amp;
-      }
-    }
-  }
-  let lo = Infinity;
-  let hi = -Infinity;
-  for (const v of out) {
-    lo = Math.min(lo, v);
-    hi = Math.max(hi, v);
-  }
-  const bytes = new Uint8Array(size * size);
-  for (let i = 0; i < out.length; i += 1) bytes[i] = Math.round(((out[i]! - lo) / Math.max(1e-6, hi - lo)) * 255);
-  return bytes;
 }
 
 function halfTexture(n: number): THREE.DataTexture {
@@ -161,10 +113,8 @@ export class WindField {
   /** The noise texture asset in use (null: the engine's). */
   private noiseId: string | null = null;
   private noiseAsset: THREE.Texture | null = null;
-  /** The scroll (pattern widths) at clock `scrollFrom`, and its rate since (null: not ticked yet). */
-  private readonly scrollAnchor = [0, 0, 0, 0];
-  private readonly scrollRate = [0, 0, 0, 0];
-  private scrollFrom: number | null = null;
+  /** The global pattern's scroll, kept as the simulation keeps its own (project-model `WindScroll`). */
+  private readonly scrolled = new WindScroll();
 
   /**
    * `time`: the shared clock uniform (seconds). `loadNoise`: a texture
@@ -240,32 +190,8 @@ export class WindField {
    * does, so the pattern never jumps or races.
    */
   tick(seconds: number): void {
-    const v = this.values;
-    const s2 = v.scale * this.octaveShares.scale;
-    const u2 = v.speed * this.octaveShares.speed;
-    const u = this.scrollRate;
-    const ux = (v.dirX * v.speed) / v.scale;
-    const uz = (v.dirZ * v.speed) / v.scale;
-    const wx = (v.dirX * u2) / s2;
-    const wz = (v.dirZ * u2) / s2;
-    const a = this.scrollAnchor;
-    if (this.scrollFrom === null) {
-      this.scrollFrom = seconds;
-      a[0] = fract1(ux * seconds);
-      a[1] = fract1(uz * seconds);
-      a[2] = fract1(wx * seconds);
-      a[3] = fract1(wz * seconds);
-    } else if (ux !== u[0] || uz !== u[1] || wx !== u[2] || wz !== u[3]) {
-      const dt = seconds - this.scrollFrom;
-      for (let i = 0; i < 4; i++) a[i] = fract1(a[i]! + u[i]! * dt);
-      this.scrollFrom = seconds;
-    }
-    u[0] = ux;
-    u[1] = uz;
-    u[2] = wx;
-    u[3] = wz;
-    const dt = seconds - this.scrollFrom;
-    (this.scroll.value as THREE.Vector4).set(fract1(a[0]! + ux * dt), fract1(a[1]! + uz * dt), fract1(a[2]! + wx * dt), fract1(a[3]! + wz * dt));
+    const n = this.scrolled.tick(this.values, this.octaveShares, seconds);
+    (this.scroll.value as THREE.Vector4).set(n[0]!, n[1]!, n[2]!, n[3]!);
   }
 
   /** The global wind now (unit direction, speed in metres per second): what the sky's clouds drift with. */
@@ -320,7 +246,7 @@ export class WindField {
   private pattern(p: N, offset: N, scale: N, shift: N): N {
     const o = this.octave;
     const first = this.noiseNode.sample(p.sub(offset).div(scale).add(shift)).level(0).r;
-    const second = this.noiseNode.sample(p.sub(offset.mul(o.y)).div(scale.mul(o.x)).add(shift).add(vec2(SECOND_LAYER_SHIFT[0], SECOND_LAYER_SHIFT[1]))).level(0).r;
+    const second = this.noiseNode.sample(p.sub(offset.mul(o.y)).div(scale.mul(o.x)).add(shift).add(vec2(WIND_SECOND_LAYER_SHIFT[0], WIND_SECOND_LAYER_SHIFT[1]))).level(0).r;
     return first.mul(WIND_LAYER_SHARE[0]).add(second.mul(WIND_LAYER_SHARE[1]));
   }
 
@@ -347,14 +273,14 @@ export class WindField {
     // The global pattern: its scroll is the page's (exact), so it reads the same everywhere zones leave it.
     const s = this.scroll;
     const first = this.noiseNode.sample(p.div(gb.y).sub(s.xy)).level(0).r;
-    const second = this.noiseNode.sample(p.div(gb.y.mul(this.octave.x)).sub(s.zw).add(vec2(SECOND_LAYER_SHIFT[0], SECOND_LAYER_SHIFT[1]))).level(0).r;
+    const second = this.noiseNode.sample(p.div(gb.y.mul(this.octave.x)).sub(s.zw).add(vec2(WIND_SECOND_LAYER_SHIFT[0], WIND_SECOND_LAYER_SHIFT[1]))).level(0).r;
     const gust = first.mul(WIND_LAYER_SHARE[0]).add(second.mul(WIND_LAYER_SHARE[1])).toVar();
     // Where a zone moved the pattern: two flowing reads half a period apart, blended in by the zone's weight.
     If(b.w.greaterThan(0), () => {
       const phase = this.time.div(WIND_FLOW_PERIOD_S);
       const flow = (k: number): { n: N; w: N } => {
         const f = fract(phase.add(k));
-        const restart = fract(floor(phase.add(k)).mul(vec2(0.37, 0.61)));
+        const restart = fract(floor(phase.add(k)).mul(vec2(WIND_FLOW_RESTART[0], WIND_FLOW_RESTART[1])));
         const n = this.pattern(p, dir.mul(b.x).mul(f).mul(WIND_FLOW_PERIOD_S), b.y, restart);
         return { n, w: float(1).sub(abs(f.mul(2).sub(1))) };
       };
@@ -376,4 +302,3 @@ export class WindField {
   }
 }
 
-const fract1 = (v: number): number => v - Math.floor(v);

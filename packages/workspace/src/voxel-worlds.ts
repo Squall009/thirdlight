@@ -39,10 +39,11 @@
  * open world) and spill to the project's cache folder; they last as long as
  * the world is open in this process.
  */
+import { forgetSeaColumns, seaColumnsOf, worldSeaMask } from './voxel-sea';
 import { mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { REQUEST_ID_RE } from '@thirdlight/project-model/request-id';
-import { plantsByTile, sceneFogBodies, sceneStructures, sceneWaterBodies, structureDefinitionOf, structurePlacements, voxelWorldBakeLevel, voxelWorldBakeLevels, type SceneFogBody, type SceneWaterBody } from '@thirdlight/project-model';
+import { plantsByTile, sceneFogBodies, sceneStructures, sceneWaterBodies, structureDefinitionOf, structurePlacements, voxelWorldBakeLevel, voxelWorldBakeLevels, voxelWorldSea, voxelWorldWaterTable, type SceneFogBody, type SceneWaterBody } from '@thirdlight/project-model';
 import {
   canonicalEditCommand,
   editBounds,
@@ -71,6 +72,13 @@ import {
   type CellBox,
   type ChunkCoord,
   type ChunkUndo,
+  SEA_MASK_FILE,
+  SEA_COLUMN_CELLS,
+  changeFeeds,
+  recordValue,
+  SHAPE_FULL,
+  VOXEL_ROLE,
+  type SeaMask,
 } from '@thirdlight/voxel';
 import { isVoxelWorldOp, type VoxelWorldOp } from '@thirdlight/commands/mutation-ops';
 import type { StructureOverrides } from '@thirdlight/voxel';
@@ -79,17 +87,18 @@ import { sha256HexNative } from './digest';
 import { commitWorldsStaged, REGION_FILE_NAME_RE, RegionWorld, replaceFile, type StagedFile, type StagedOutcome } from './voxel-world-files';
 import { applyStructureChanges, capturedOverrides, readOverrides, StructureWriteRefused, STRUCTURE_OVERRIDES_FILE, type StructureChange, type StructureChangeReport, type StructureGridHost } from './voxel-structure-writes';
 import { farBricksFolder } from './voxel-far-bake';
-import { FAR_EXPORT_WAIT_MS, farCacheBuildDir, farCacheFiles, farCacheStale, FarWorldSource, placedGridChunks, readFarCacheManifest, swapFarCache, type FarCacheManifest } from './voxel-far-cache';
+import { FAR_EXPORT_WAIT_MS, farCacheBuildDir, farCacheFiles, farCacheStale, FarWorldSource, placedGridChunks, readFarCacheManifest, readSeaMask, swapFarCache, writeSeaMask, type FarCacheManifest, type FarSea } from './voxel-far-cache';
 import { farFineComplete, farFinePending, farFineProgress, rebakeFarFine, startFarFine, writeFarFineColumn, type FarFineResult } from './voxel-far-fine';
 import { FarFollow, type FarFollowLanded } from './voxel-far-follow';
 import { inProcessFarJobs, type FarCacheJobs } from './voxel-far-jobs';
 import { gridBoxInWorld, WaterBodies, type WaterBodyReport, type WaterChange, type WaterWorld } from './voxel-water';
 import { followFog, rewriteFog, type FogChange, type FogWrites } from './voxel-fog';
+import { fillTableDug, tableGround } from './voxel-water-table';
 import { applySplineChanges, listedSplineRecords, readSplineRecord, splineRecordFile, SPLINE_RECORDS_FOLDER, type HeldRecord, type SplineChange, type SplineChangeReport } from './voxel-spline-writes';
 
 import { gridFolder, manifestBytes, propsFolder, worldOptions, VOXEL_WORLD_MANIFEST, type VoxelPropOverlay, type VoxelWorldManifest } from './voxel-world-manifest';
 import { applyPropWrites, chunksBox, flattenedFiles, PROP_WRITE_PARTS, type PropChunkWrite } from './voxel-props-store';
-import { fileStamp, isFarLevel, NO_CELLS, refuse, splineReportAt, strokeRecords, waitAtMost, worldKey, type FarBuild, type FarRebuilt, type FineBake, type HistoryEntry, type OpenWorld, type RegionFileAnswer, type ShippedWorldFiles, type StructureGridReport, type VoxelCommandApplied, type VoxelCommandResult, type VoxelFarInfo, type VoxelFineBake, type VoxelStepDirection, type VoxelWaterAnswer, type VoxelWorldError, type VoxelWorldInfo, type VoxelWorldsOptions, FOG_WRITE_OP, NO_STROKE, PROPS_WRITE_OP, SPLINE_WRITE_OP, STRUCTURE_WRITE_OP, WATER_WRITE_OP } from './voxel-world-answers';
+import { fileStamp, isFarLevel, NO_CELLS, refuse, splineReportAt, strokeRecords, waitAtMost, worldKey, type FarBuild, type FarRebuilt, type FineBake, type HistoryEntry, type OpenWorld, type RegionFileAnswer, type ShippedWorldFiles, type StructureGridReport, type VoxelCommandApplied, type VoxelCommandResult, type VoxelFarInfo, type VoxelFineBake, type VoxelStepDirection, type VoxelWaterAnswer, type VoxelWorldError, type VoxelWorldInfo, type VoxelWorldsOptions, FOG_WRITE_OP, NO_STROKE, PROPS_WRITE_OP, SEA_CHANGE_OP, SPLINE_WRITE_OP, STRUCTURE_WRITE_OP, WATER_WRITE_OP } from './voxel-world-answers';
 import { changedRefusal, fileName, fileTag, OpenWorlds, queued, regionNamed } from './voxel-world-open';
 import { writeKitTestScene } from './voxel-kit-scene-write';
 import { PLANT_OVERRIDES_FILE, readPlantOverrideBytes, worldPlants } from './voxel-plants';
@@ -104,7 +113,7 @@ const ANSWERS_KEPT = 256;
 const STROKES_LOST = new Set(['world_changed', 'world_not_found', 'world_unreadable', 'project_not_found']);
 
 /** A stroke's media side (the water it followed, if any) with the fog that followed it: one box, the parts of both, their chunks. */
-function mediaSide(water: VoxelWaterAnswer | undefined, fog: FogWrites): VoxelWaterAnswer {
+function mediaSide(water: VoxelWaterAnswer | undefined, fog: { readonly box: FogWrites['box']; readonly parts: number; readonly chunks: ReadonlyArray<readonly [number, number, number]>; readonly ms: number }): VoxelWaterAnswer {
   const fb = fog.box ?? NO_CELLS;
   if (water === undefined) return { box: fb, parts: fog.parts, chunks: fog.chunks, ms: fog.ms };
   const wb = water.box;
@@ -135,6 +144,8 @@ export class VoxelWorlds {
   private readonly finePaused = new Set<string>();
   /** Per project, the bake level each world its scenes name asks, as last seen ({@link scenesChanged}). */
   private readonly bakeAsked = new Map<string, Map<string, number>>();
+  /** By project: each world's sea as its scenes last set it (a key: level and material; '' none). */
+  private readonly seaAsked = new Map<string, Map<string, string>>();
   private readonly farJobs: FarCacheJobs;
   /** The next stroke id: unique in this process, so a stroke named after its world was read again is never another's. */
   private nextStroke = 1;
@@ -281,7 +292,8 @@ export class VoxelWorlds {
       const fine = this.fineState(w, manifest);
       if (fine !== undefined && !fine.baking && !fine.paused && fine.failed === undefined && fine.levels.some((l) => l.done < l.total)) void this.bakeFine(w);
       const follow = this.farGather.last.get(worldKey(w));
-      return { ok: true, world: name, manifest, files, ...(fine !== undefined ? { fine: { ...fine, baking: this.fineBakes.has(worldKey(w)) } } : {}), ...(follow !== undefined ? { follow } : {}) };
+      const sea = this.seaSpec(w);
+      return { ok: true, world: name, manifest, files, ...(fine !== undefined ? { fine: { ...fine, baking: this.fineBakes.has(worldKey(w)) } } : {}), ...(follow !== undefined ? { follow } : {}), ...(sea !== null ? { sea: { level: sea.level, material: sea.material } } : {}) };
     });
   }
 
@@ -304,12 +316,15 @@ export class VoxelWorlds {
     };
     job.done = (async () => {
       if (farCacheStale(w.farDir, w.manifest) === null) return;
-      await this.farJobs.build(w.dir, fresh, this.placements(w));
+      // The sea's mask first, from the ground: the build composes the sea's cells from it.
+      const sea = this.seaWhole(w);
+      await this.farJobs.build(w.dir, fresh, this.placements(w), sea);
       await queued(w, async () => {
         // From here commands see no build under way: theirs rebuild the landed cache themselves.
         drop();
         swapFarCache(fresh, w.farDir);
         w.farTags.clear();
+        this.writeSea(w, sea);
         if (!job.lost && job.changed.size > 0) await this.farRebuild(w, [...job.changed.values()]);
       });
       if (this.wantedBake(w) < FAR_MIN_LEVEL) void this.bakeFine(w);
@@ -323,7 +338,9 @@ export class VoxelWorlds {
   /** The kept ancestors of `chunks` built again by the far jobs; a cache that cannot be is dropped (the next read builds it whole). */
   private async farRebuild(w: OpenWorld, chunks: readonly ChunkCoord[]): Promise<FarRebuilt | { readonly stale: string }> {
     try {
-      const r = await this.farJobs.rebuild(w.dir, w.farDir, chunks, this.placements(w));
+      const { sea, all } = this.seaRebuilt(w, chunks);
+      const r = await this.farJobs.rebuild(w.dir, w.farDir, all, this.placements(w), sea);
+      this.writeSea(w, sea);
       return { nodes: r.rebuilt.length, ms: r.ms, ...(r.bricks !== undefined ? { bricks: r.bricks } : {}), ...(r.fine !== undefined ? { fine: r.fine } : {}) };
     } catch (e) {
       rmSync(w.farDir, { recursive: true, force: true });
@@ -355,6 +372,14 @@ export class VoxelWorlds {
     const asked = new Map([...voxelWorldBakeLevels(this.opts.scenes(projectId))].map(([world, m]) => [world, farBakeLevelOf(m)]));
     const before = this.bakeAsked.get(projectId);
     this.bakeAsked.set(projectId, asked);
+    const scenes = this.opts.scenes(projectId);
+    const seas = new Map([...asked.keys(), ...(this.seaAsked.get(projectId)?.keys() ?? [])].map((world) => {
+      const sea = voxelWorldSea(scenes, world);
+      return [world, sea === null ? '' : `${sea.level}:${sea.material}`] as const;
+    }));
+    const seasBefore = this.seaAsked.get(projectId);
+    this.seaAsked.set(projectId, seas);
+    if (seasBefore !== undefined) for (const [world, sea] of seas) if ((seasBefore.get(world) ?? '') !== sea) this.seaEdited(projectId, world, seasBefore.get(world) ?? '').then((c) => c !== null && this.opts.onSeaChanged?.(projectId, c), () => undefined);
     for (const [world, level] of asked) {
       // First seen: only a world asking a fine level (a bake left part way goes on).
       if (before === undefined ? level >= FAR_MIN_LEVEL : before.get(world) === level) continue;
@@ -459,16 +484,18 @@ export class VoxelWorlds {
 
   /** Where a far cache file is and its tag (`level`: `L<n>`), when the cache lists it (a stale one is built again meanwhile). */
   async farFile(projectId: string, name: string, level: string, file: string): Promise<RegionFileAnswer> {
-    if (!isFarLevel(level) || !REGION_FILE_NAME_RE.test(file)) return refuse('invalid_request', 'validation', 'not a far cache file name', '/file');
+    // The sea mask lies beside the levels (`sea/sea.bin` on the route).
+    const seaFile = level === 'sea' && file === SEA_MASK_FILE;
+    if (!seaFile && (!isFarLevel(level) || !REGION_FILE_NAME_RE.test(file))) return refuse('invalid_request', 'validation', 'not a far cache file name', '/file');
     const w = await this.worlds.load(projectId, name);
     if ('ok' in w) return w;
     return queued(w, async (): Promise<RegionFileAnswer> => {
       // A stale cache (the world changed on disk) is served as it is while it is built again: a page drawing it
       // keeps the old far field rather than a hole, and the build replaces the folder whole.
       if (farCacheStale(w.farDir, w.manifest) !== null) void this.buildFar(w);
-      const rel = `${level}/${file}`;
+      const rel = seaFile ? SEA_MASK_FILE : `${level}/${file}`;
       if (!farCacheFiles(w.farDir).includes(rel)) return refuse('region_not_found', 'not_found', `voxel world ${name}'s far cache has no ${rel}`);
-      return { ok: true, path: join(w.farDir, level, file), etag: this.farTag(w, rel) };
+      return { ok: true, path: join(w.farDir, rel), etag: this.farTag(w, rel) };
     });
   }
 
@@ -600,7 +627,8 @@ export class VoxelWorlds {
       const farFiles = farCacheFiles(w.farDir)
         .slice(1)
         .filter((f) => {
-          const level = Number(/^[LB](\d+)\//.exec(f)?.[1] ?? NaN);
+          if (f === SEA_MASK_FILE) return true;
+          const level = Number(/^[LBQ](\d+)\//.exec(f)?.[1] ?? NaN);
           return level >= far.minLevel || fineFolders.has(f.slice(0, f.indexOf('/') + 1));
         })
         .map((f) => {
@@ -896,6 +924,9 @@ export class VoxelWorlds {
         const target = cmd.grid === WORLD_GRID_ID ? w.world : w.grids.get(cmd.grid);
         if (target === undefined || (cmd.grid !== WORLD_GRID_ID && !w.manifest.grids.some((g) => g.id === cmd.grid))) return refuse('grid_not_found', 'not_found', `voxel world ${w.name} has no structure grid ${cmd.grid}`, '/args/command/grid');
         await target.ensure(editChunks(w.world.opts.grid, cmd));
+        // Made with the water table's preview on: the ground it opens under the table is read first, filled after.
+        const table = cmd.grid === WORLD_GRID_ID && cmd.waterTable === true && this.opts.scenes !== undefined ? voxelWorldWaterTable(this.opts.scenes(w.projectId), w.name) : null;
+        const tableCells = table === null ? null : tableGround(await this.waterWorld(w), editBoxes(w.world.opts.grid, cmd), table);
         const out = target.edit(cmd);
         if (out.cells === 0) return refuse('no_change', 'validation', 'the stroke changes no voxel');
         record = out.chunks;
@@ -921,9 +952,17 @@ export class VoxelWorlds {
           for (const sw of followed.materialSwaps) if (!materialSwaps.includes(sw)) materialSwaps = [...materialSwaps, sw].sort((x, y) => x - y);
           water = { box: followed.box ?? NO_CELLS, parts: followed.parts, chunks: followed.chunks, bodies: followed.bodies, ms: followed.ms };
         }
+        // Then what it opened under the water table seeps full (after the bodies, which regenerate exactly as before).
+        const seeped = table === null || tableCells === null || tableCells.length === 0 ? null : fillTableDug(await this.waterWorld(w), tableCells, table);
+        if (seeped !== null) {
+          record = [...seeped.record, ...record];
+          cells += seeped.cells;
+          for (const sw of seeped.materialSwaps) if (!materialSwaps.includes(sw)) materialSwaps = [...materialSwaps, sw].sort((x, y) => x - y);
+          water = mediaSide(water, seeped);
+        }
         // Then the fog bodies whose boxes the stroke or its water met: last, over what the ground and water left.
         const fogs = this.fogBodies(w);
-        const fogReached = fogs.length === 0 ? [] : [...(cmd.grid === WORLD_GRID_ID ? (boxes ?? [box]) : this.gridEditBoxes(w, cmd.grid, out.chunks)), ...(followed?.box != null ? [followed.box] : [])];
+        const fogReached = fogs.length === 0 ? [] : [...(cmd.grid === WORLD_GRID_ID ? (boxes ?? [box]) : this.gridEditBoxes(w, cmd.grid, out.chunks)), ...(followed?.box != null ? [followed.box] : []), ...(seeped?.box != null ? [seeped.box] : [])];
         const fogged = fogReached.length === 0 ? null : followFog(await this.waterWorld(w), fogs, fogReached);
         if (fogged !== null) {
           record = [...fogged.record, ...record];
@@ -1080,6 +1119,13 @@ export class VoxelWorlds {
     const gridIds = [...new Set(record.map((u) => u.grid).filter((g) => g !== WORLD_GRID_ID))].sort((x, y) => x - y);
     // The far field reads the grids where they stand: a hand edit on a grid builds the world chunks under it again
     // (a structure command does that itself once its objects are where the command leaves them).
+    // A breach that joins a basin to the sea (or a fill that cuts one off) moves the sea's cells in the columns it
+    // flipped: their chunks are named with the media side, so open views read them composed again.
+    const seaChunks = structural ? [] : this.seaFlipChunks(w, chunks);
+    if (seaChunks.length > 0) {
+      for (const c of seaChunks) if (!chunks.some((k) => k[0] === c[0] && k[1] === c[1] && k[2] === c[2])) chunks.push(c);
+      water = mediaSide(water, this.seaSide(w, seaChunks));
+    }
     const far = await this.farAfter(w, w.manifest.revision - 1, [...chunks, ...(structural ? [] : this.farChunksOf(w, record))]);
     const files = [...new Set(record.map((u) => fileName(w, u)))].sort().map((name) => ({ name, etag: saved.tags.get(name) ?? fileTag(w, name) }));
     const answer: VoxelCommandApplied = {
@@ -1253,6 +1299,124 @@ export class VoxelWorlds {
   private structureDefinition(w: OpenWorld, id: number): StructureDefinition | null {
     const s = this.structuresOf(w).find((x) => x.component.grid === id);
     return s === undefined ? null : this.generator.canonical(structureDefinitionOf(s.component as unknown as Record<string, unknown>));
+  }
+
+  /** The world's sea as its scenes set it (null: none). */
+  private seaSpec(w: OpenWorld): ReturnType<typeof voxelWorldSea> {
+    return this.opts.scenes === undefined ? null : voxelWorldSea(this.opts.scenes(w.projectId), w.name);
+  }
+
+  /** The world's sea with its mask flooded whole from the ground (voxel-sea.ts), for a whole far build (null: no sea). */
+  private seaWhole(w: OpenWorld): FarSea | null {
+    const spec = this.seaSpec(w);
+    forgetSeaColumns(w.dir);
+    const built = worldSeaMask(new FarWorldSource(w.dir, this.placements(w)), spec);
+    return spec === null || built === null ? null : { spec, mask: built.mask };
+  }
+
+  /**
+   * The world's sea after an edit of `chunks`: its mask read again over their columns, and the chunks to build
+   * again with them (the rows the sea can hold cells in of every chunk column whose sea flipped against the mask
+   * the cache was built with: a breach joining a dry basin, a fill cutting one off).
+   */
+  private seaRebuilt(w: OpenWorld, chunks: readonly ChunkCoord[]): { sea: FarSea | null; all: readonly ChunkCoord[] } {
+    const spec = this.seaSpec(w);
+    let before = null;
+    try {
+      before = readSeaMask(w.farDir);
+    } catch {
+      before = null;
+    }
+    const built = worldSeaMask(new FarWorldSource(w.dir, this.placements(w)), spec, chunks, before);
+    if (spec === null || built === null) return { sea: null, all: chunks };
+    const sea = { spec, mask: built.mask };
+    if (built.flipped.length === 0) return { sea, all: chunks };
+    const all = new Map(chunks.map((c) => [`${c.cx},${c.cy},${c.cz}`, c]));
+    const src = new FarWorldSource(w.dir, this.placements(w), true, sea);
+    for (const { cx, cz } of built.flipped) for (const cy of src.seaChunkRows(cx, cz)) all.set(`${cx},${cy},${cz}`, { cx, cy, cz });
+    return { sea, all: [...all.values()] };
+  }
+
+  /** The sea mask written beside the far cache at the cache's revision (removed: no sea). */
+  private writeSea(w: OpenWorld, sea: FarSea | null): void {
+    writeSeaMask(w.farDir, sea === null ? null : { ...sea.mask, revision: readFarCacheManifest(w.farDir).revision });
+  }
+
+  /**
+   * The world's sea set again in its scenes (its level or material, set or taken away; `was`: its key before, '' none).
+   * With a current far cache the sea's mask is flooded again and only the chunk columns sea under either sea are built
+   * again, on the path a ground edit's chunks take; the world's revision moves on (no cell written) so the change
+   * names those chunks to open views. A cache not built or stale is built whole on its next read, with the new sea.
+   */
+  private async seaEdited(projectId: string, name: string, was: string): Promise<VoxelCommandApplied | null> {
+    const w = await this.worlds.load(projectId, name);
+    if ('ok' in w) return null;
+    await this.farBuilds.get(worldKey(w))?.done;
+    return queued(w, async (): Promise<VoxelCommandApplied | null> => {
+      const t0 = performance.now();
+      forgetSeaColumns(w.dir);
+      const fresh = await this.refresh(w);
+      if (!Array.isArray(fresh) || fresh.length > 0 || farCacheStale(w.farDir, w.manifest) !== null) return null;
+      let before: SeaMask | null;
+      try {
+        before = readSeaMask(w.farDir);
+      } catch {
+        before = null;
+      }
+      const [lv, mat] = was.split(':').map(Number);
+      const old = was === '' || before === null ? null : { spec: { level: lv!, material: mat! }, mask: before };
+      const spec = this.seaSpec(w);
+      const built = worldSeaMask(new FarWorldSource(w.dir, this.placements(w)), spec);
+      const now = spec === null || built === null ? null : { spec, mask: built.mask };
+      const chunks = this.seaRows(w, seaColumnsOf(before, now?.mask ?? null), [old, now]);
+      // The new mask beside the cache at once: the rebuild below builds the chunks named, a page reads it with them.
+      this.writeSea(w, now);
+      if (chunks.length === 0) return null;
+      const saved = this.save(w);
+      if (!saved.ok) return null;
+      const far = chunks.length === 0 ? null : await this.farAfter(w, w.manifest.revision - 1, chunks);
+      const side = this.seaSide(w, chunks);
+      return { ok: true, op: SEA_CHANGE_OP, requestId: null, world: w.name, revision: w.manifest.revision, far, cells: 0, chunks, box: side.box ?? NO_CELLS, parts: side.parts, materialSwaps: [], files: [], water: { box: side.box ?? NO_CELLS, parts: side.parts, chunks }, undoable: w.history.length, redoable: w.redo.length, stroke: NO_STROKE, duplicated: false, ms: { apply: performance.now() - t0, save: 0 } };
+    });
+  }
+
+  /**
+   * After an edit of `chunks` (written): the chunks of the sea's rows in each chunk column whose sea the edit flipped
+   * against the mask beside the far cache (none: no sea, no mask yet, or nothing flipped).
+   */
+  private seaFlipChunks(w: OpenWorld, chunks: ReadonlyArray<readonly [number, number, number]>): Array<readonly [number, number, number]> {
+    const spec = this.seaSpec(w);
+    if (spec === null || chunks.length === 0) return [];
+    let before: SeaMask | null;
+    try {
+      before = readSeaMask(w.farDir);
+    } catch {
+      return [];
+    }
+    if (before === null) return [];
+    const built = worldSeaMask(new FarWorldSource(w.dir, this.placements(w)), spec, chunks.map(([cx, , cz]) => ({ cx, cz })), before);
+    if (built === null || built.flipped.length === 0) return [];
+    const per = w.world.opts.grid.edge / SEA_COLUMN_CELLS;
+    return this.seaRows(w, built.flipped.map((c) => ({ x: c.cx * per, z: c.cz * per })), [{ spec, mask: built.mask }]);
+  }
+
+  /** The chunks each sea can hold cells in (its rows read down over the ground) of the chunk columns holding `columns` (2 m). */
+  private seaRows(w: OpenWorld, columns: ReadonlyArray<{ readonly x: number; readonly z: number }>, seas: ReadonlyArray<FarSea | null>): Array<readonly [number, number, number]> {
+    const per = w.world.opts.grid.edge / SEA_COLUMN_CELLS;
+    const cols = new Map(columns.map((c) => [`${Math.floor(c.x / per)},${Math.floor(c.z / per)}`, [Math.floor(c.x / per), Math.floor(c.z / per)] as const]));
+    const all = new Map<string, readonly [number, number, number]>();
+    for (const sea of seas) {
+      if (sea === null) continue;
+      const src = new FarWorldSource(w.dir, this.placements(w), true, sea);
+      for (const [cx, cz] of cols.values()) for (const cy of src.seaChunkRows(cx, cz)) all.set(`${cx},${cy},${cz}`, [cx, cy, cz]);
+    }
+    return [...all.values()];
+  }
+
+  /** The media side of the sea's chunks: their box and the parts air turned to liquid (or back) feeds. */
+  private seaSide(w: OpenWorld, chunks: ReadonlyArray<readonly [number, number, number]>): { box: CellBox | null; parts: number; chunks: ReadonlyArray<readonly [number, number, number]>; ms: number } {
+    const parts = changeFeeds(0, recordValue(1, VOXEL_ROLE.liquid, SHAPE_FULL, 0));
+    return { box: chunks.length === 0 ? null : chunksBox(w.world.opts.grid.shift, chunks.map(([cx, cy, cz]) => ({ cx, cy, cz }))), parts, chunks, ms: 0 };
   }
 
   /** Where the world's structure grids stand: their objects' places (what the far field and an export read). */

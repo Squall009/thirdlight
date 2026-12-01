@@ -6,15 +6,15 @@
  * thread.
  */
 import type { GridPlacement } from '@thirdlight/voxel';
-import { buildFarCacheInto, rebuildFarCache, yieldingFarRunner, type FarRebuildReport } from './voxel-far-cache';
+import { buildFarCacheInto, rebuildFarCache, yieldingFarRunner, type FarRebuildReport, type FarSea } from './voxel-far-cache';
 import { inThreadFarFine, rebakeFarFine, type FarFineResult, type FarFineTask } from './voxel-far-fine';
 import { inThreadPlantTiles, type PlantTileResult, type PlantTileTask } from './voxel-plants';
 
 export interface FarCacheJobs {
   /** A whole cache built into `fresh` ({@link buildFarCacheInto}), structure grids resampled where `grids` place them; the cache in use is left as it is. */
-  build(worldDir: string, fresh: string, grids?: readonly GridPlacement[]): Promise<void>;
+  build(worldDir: string, fresh: string, grids?: readonly GridPlacement[], sea?: FarSea | null): Promise<void>;
   /** The kept ancestors of `chunks` and the baked fine nodes over them built again in place ({@link rebuildFarWorldCache}), the grids where `grids` place them. */
-  rebuild(worldDir: string, cacheDir: string, chunks: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }>, grids?: readonly GridPlacement[]): Promise<FarRebuildReport>;
+  rebuild(worldDir: string, cacheDir: string, chunks: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }>, grids?: readonly GridPlacement[], sea?: FarSea | null): Promise<FarRebuildReport>;
   /** Fine bake jobs (voxel-far-fine.ts), each answered as it is built (nothing is written: the caller writes the columns). */
   bakeFine(tasks: readonly FarFineTask[]): AsyncIterable<FarFineResult>;
   /** Tile jobs of the large-plant set (voxel-plants.ts), each answered as it is made (nothing is written: the caller writes the lists); absent: run in this thread. */
@@ -28,20 +28,20 @@ export interface FarCacheJobs {
  * baked bricks ({@link rebuildFarCache}), then the fine nodes over them in
  * the baked fine columns ({@link rebakeFarFine}).
  */
-export function rebuildFarWorldCache(worldDir: string, cacheDir: string, chunks: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }>, grids: readonly GridPlacement[] = []): FarRebuildReport {
+export function rebuildFarWorldCache(worldDir: string, cacheDir: string, chunks: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }>, grids: readonly GridPlacement[] = [], sea: FarSea | null = null): FarRebuildReport {
   const t0 = performance.now();
-  const coarse = rebuildFarCache(worldDir, cacheDir, chunks, grids);
-  const fine = rebakeFarFine(worldDir, cacheDir, chunks, undefined, grids);
+  const coarse = rebuildFarCache(worldDir, cacheDir, chunks, grids, sea);
+  const fine = rebakeFarFine(worldDir, cacheDir, chunks, undefined, grids, sea);
   return fine === undefined ? coarse : { ...coarse, ms: performance.now() - t0, fine };
 }
 
 /** Far cache work in this thread: a full build and a fine bake give the event loop back between region columns. */
 export function inProcessFarJobs(): FarCacheJobs {
   return {
-    build: async (worldDir, fresh, grids = []) => {
-      await buildFarCacheInto(worldDir, fresh, { run: yieldingFarRunner(worldDir, grids), grids });
+    build: async (worldDir, fresh, grids = [], sea = null) => {
+      await buildFarCacheInto(worldDir, fresh, { run: yieldingFarRunner(worldDir, grids, sea), grids, sea });
     },
-    rebuild: (worldDir, cacheDir, chunks, grids = []) => Promise.resolve(rebuildFarWorldCache(worldDir, cacheDir, chunks, grids)),
+    rebuild: (worldDir, cacheDir, chunks, grids = [], sea = null) => Promise.resolve(rebuildFarWorldCache(worldDir, cacheDir, chunks, grids, sea)),
     bakeFine: (tasks) => inThreadFarFine()(tasks),
     plants: (tasks) => inThreadPlantTiles(tasks),
     close: () => undefined,

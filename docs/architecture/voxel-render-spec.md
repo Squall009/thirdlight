@@ -45,9 +45,9 @@ is refused whole), unknown fields at every level are refused, and later steps on
   An empty block is left out canonically.
 - `gameData?`: any JSON nested at most 32 deep (`game-data.ts`, the kit format's rule), object keys sorted, never
   read by the engine.
-- `voxel?` `{id, use, kit?, tileMetres?, heightDepth?, blendMetres?, surfaces?, gas?, dressing?}`, in that order
-  (`blendMetres?` added by 46d.11, owner note below; `gas?` and the use `gas` by 47b.2, G3, owner note below;
-  `dressing?` by 47b.8, G5, owner note below):
+- `voxel?` `{id, use, kit?, tileMetres?, heightDepth?, blendMetres?, surfaces?, gas?, dressing?, fluid?}`, in that
+  order (`blendMetres?` added by 46d.11, owner note below; `gas?` and the use `gas` by 47b.2, G3, owner note below;
+  `dressing?` by 47b.8, G5, owner note below; `fluid?` by 49a.1, W1, owner note in the format spec §3.10):
   - `id` 1–4,095 (the voxel value's 12 material bits; 0 is air), **unique in the project** (`voxel_id_taken`);
     every world of the project shares the ids.
   - `use` `construction` | `terrain` | `liquid` | `gas` (required on a material; an instance may leave it to its
@@ -80,10 +80,121 @@ is refused whole), unknown fields at every level are refused, and later steps on
     kit is: a voxel variant that names another dressing grows the same ground sparser, denser or with other
     plants where it is painted (the owner's "density by material variations"); one that names none grows its
     parent's. An instance cannot name "none" over a parent that names one: such ground is a material of its own.
+  - `fluid` (W1) `{look?, waves?, flow?, foam?, caustics?, underwater?, sound?, preset?}`, in that order, only on a
+    material whose (resolved) use is `liquid`; every group and field optional, fields in this order, a field left out
+    reading `FLUID_DEFAULTS` (project-model `voxel-fluid.ts`, one table, its reasons beside it):
+    `look` {`deepColor`, `shallowColor` "#rrggbb"; `absorption`, `scattering` 0–100 a metre; `roughness`,
+    `refraction` 0–1; `normalMap` a texture asset; `normalScale` 0–4; `normalTiling` 0.01–100 repeats a metre (mesh
+    water: a UV unit); `fresnel` 0–10, the view-angle mix; `glow` a boolean: whether the material's emissive is its
+    glow}; `waves` {`amplitude` 0–20 m, `wavelength` 0.1–1,000 m, `steepness` 0–1, `count` 0–8 whole, `windTurn` 0–1,
+    `windDrive` 0–4}; `flow` {`speedScale` 0–10, `stretch` 0–4 (how far normals stretch with the flow), `drift` [x, z]
+    each ±10 (a constant drift of the normal maps), `flowRate` 0–100 relative to water (the settle's; absent: the
+    material's physical flow rate, else the water profile's 1)}; `foam` {`shoreWidth` 0–20 m, `speedThreshold` 0–50
+    m/s, `interaction` 0–4, `texture` a texture asset}; `caustics` {`on`, `strength` 0–4, `scale` 0.1–100 m};
+    `underwater` {`fogColor`, `tint` "#rrggbb", `density` 0–100 a metre, `muffle` 0–1}; `sound` {`still`,
+    `flowing`, `falling`: audio assets}; `preset` 1–64 characters (the editor's; never read by the engine). Assets are
+    checked as other material refs are (an id's form); the textures and sounds ship with the material. Inherited
+    along an instance chain group by group, field by field; empty groups and an empty block are left out.
+    `resolveVoxelFluid` gives the block with the defaults filled in. Where the `water` shader kind has the same
+    quantity, the default is its param's default. **A `water` shader material is a fluid**: its params read as the
+    block's fields (`waterParamsAsFluid`: `color` → `look.deepColor`, `shallowColor`, `opacity` → `look.absorption`
+    = −ln(1 − opacity), `roughness`, `normalScale`, `waveScale` → `look.normalTiling`, `fresnel`, `flow` →
+    `flow.drift`, the `normalMap` slot → `look.normalMap`); nothing is rewritten on disk. A material wanting a look
+    the block cannot give names a graph (its own `graph`), which reads the `fluid` input below. Drawn from 49b.0;
+    until then voxel liquids draw in the plain look.
+
+**The `fluid` graph input (W2, 49a.1)** (`material-graph-kinds.ts`, add-only to the graph kinds): outputs
+`flowDirection` (vec2, world x and z), `flowSpeed` (m/s), `depth` (metres to the bed), `shoreDistance` (metres),
+`foam` (0–1), `rippleHeight` (m) and `rippleNormal` (vec3), `waveHeight` (m) and `waveNormal` (vec3), `below` (1
+where the surface is seen from below). On a draw that is not a fluid's every output reads 0; no draw hands a graph its
+fluid's values before 49b.0, so until then every output reads 0 everywhere (the compiler's case gives zeros and no
+problem).
 - `content.materialProfiles?`: `[{profileId, name, density?, friction?, restitution?, flowRate?, gameData?}]` by
   `profileId`. Engine profiles are constants (`ENGINE_MATERIAL_PROFILES`: earth, glass, lava, metal, stone, water,
   wood); a project profile with one of their ids overrides it field by field (game data whole), one with a new id
   adds one. A material naming a profile neither has is refused (`reference_missing`).
+
+**The liquid part (49a.2; derived v38, never stored; default chosen, owner to confirm)** (`@thirdlight/voxel`
+`derived-liquid.ts`): what the fluid's draws and the eye test read near the eye, per derive section. A cell is liquid
+(fill 1–15), open (air, an opening, a gas), ground under the surface (a fill role under the iso) or closed (ground to
+the surface, any built role). A liquid cell shows its **top** at its fill, or at the top of a full cell whose cell
+above is open or ground under the surface; its **bottom** only where the cell under it is open (never over ground
+under the surface: a lake's bed shows no underside); a **side** toward a liquid neighbour of a lower fill (the step,
+from that fill to its own), and toward an open neighbour **only where it pours**: the first cell of ground (closed or
+under the surface) under the neighbour lies lower than the first under the liquid, each looked for 3 cells down.
+So a fall cut into a slope shows its face, and a pool beside air standing on ground as high as its own bed (a bank
+dug away to the bed, liquid against a shore) shows no wall: water never stands as a wall against air at its own
+level. Each quad carries four vertices (corners (u0, v0), (u1, v0), (u1, v1), (u0, v1) of its plane's axes: x, z for
+tops and bottoms, z, y for x sides, x, y for z sides), 6 bytes each: **depth** (u16, fill steps: the height over the
+first closed cell under it, capped at 45 = 1.5 m; a top's or bottom's corner the rounded mean of the columns meeting
+there that show that face, a side's its own column's), **shore** (u8, sixteenths of a cell: the distance from the
+corner to the nearest cell of its row that is not liquid, 0 on the waterline, capped at 48 = 1.5 m) and **flow**
+(x, y, z i8, eighths of a metre a second, the flow function's answer at the vertex, derived v39: below). The caps are the derive's own pad (3 cells, the world rules' job
+radius), so a value never depends on which chunks are resident and a ground edit's reach derives it again; 8 m
+(the surface fields' cap) would need a 16-cell apron on every derive. Tops and bottoms merge into rectangles only
+where every cell's four corners carry one value (a lake's middle); otherwise a quad is a cell. The liquid's **runs**
+(the media's run: x, z, rows, material, its value the top cell's fill) say where a point is under a liquid's
+surface: `liquidEyeAt`, the eye-in-liquid test underwater drawing reads.
+
+**Flow (49a.3; derived v39, never stored; default chosen, owner to confirm)** (`@thirdlight/voxel` `water/flow.ts`):
+one function of the cells and the world's flow records, answered per vertex by the liquid part (in a worker's
+derive), at a point (`liquidFlowAt`: the surface over the point, its cell's four corners blended) and over a box
+(`fallPointsIn`) on the page and the simulation thread, byte for byte alike. A top's or bottom's corner flows by the
+**flow guides** (a spline's `flow` section, a river spline's by default: along the curve, first point to last, at
+its speed within its half width, blending out linearly over its falloff, within 4 m above or below the curve;
+overlapping guides add), then by the **slope** for the share no guide covers (the four cells meeting at the corner,
+each column's surface looked for a row up or down, the mean difference of whole fill steps across x and z: 4 m/s for
+a slope of one, downhill; a level surface reads exactly 0). A side (where the liquid pours, or steps down to a lower
+liquid) is a **fall**: out over the lip at 0.5 m/s and down at √(0.5² + 2·9.81·d), d its drop under the side's top. A
+**fall point** is a run of surface cells along one side, in one row and material, beside an open cell whose column's
+first ground lies lower than its own (looked for 64 cells down): its lip's middle at the surface, its width, its mean
+height to the foot (the first cell under it that is not open) and the speed there. Every speed is scaled by the
+liquid's `flow.speedScale` (W1). The world's records reach a derive job cut to the guides' segments that reach its
+chunk (within half width and falloff), which answer every place there as the whole field does; a guide added, moved
+or taken away derives again the liquid part of the resident chunks holding liquid within its band (any height), a
+liquid's scale changed those holding it. Flow is not drawn in the plain look (the fluid shader reads it).
+
+**Wet banks (49a.3; no format change: wetness is stored already; default chosen, owner to confirm)**
+(`water/bank.ts`): what writes a liquid writes the solid cells over its shore wet, most where the waterline crosses
+or meets a cell and fading up the bank: a cell whose floor stands h metres over the waterline takes 7 − round(6h)
+for h under 1 m (7, then 7, 4 for a waterline on a cell face; dry from a metre up). A water body's bank: the cells of
+ground (not air, a medium, a gas or a prop) beside its surface row's cells four ways, from that row up, written in the
+same step as its liquid, a function of what the body owns: a bank it no longer has (moved, lowered, shrunk, deleted)
+is written dry, so undo and redo restore both byte for byte; a bank's cell takes the bank's wetness over any painted
+there. A river's (spline writer v2): every column within a cell past its half width, its solid cells from the course's
+height up, as written (after its shoulder), so a river moved or deleted takes its bank back with the cells it
+replaced. A wetness-only change feeds the shader data alone. The run-time settle's banks are 49a.4's (`bankWetness` is the rule to use).
+
+**Waves (49a.5; never stored; default chosen, owner to confirm)** (project-model `fluid-waves.ts`, `wind-gust.ts`):
+one function for the simulation and the fluid shader's vertex stage (49b.0 ports it; its parity test reads the CPU
+answers in `tests/fixtures/fluid-waves/parity.json`). Inputs: the fluid's resolved `waves` group (amplitude A,
+wavelength L, steepness s, count N, windTurn τ, windDrive d), the wind at the still-surface point (unit direction w,
+strength with gusts m), the point (x, z) and the clock t (seconds). In this order, in double precision on the CPU:
+- **Height**: H = A · max(0, m)^d (JS `Math.pow`, so 0^0 = 1: a drive of 0 keeps A in any wind). H ≤ 0 or N = 0:
+  height 0, no move, the normal (0, 1, 0), exactly.
+- **Main direction**: b = (1 + (w.x − 1)·τ, w.z·τ), made unit; under 1e-4 long, b = w (+x turned toward the wind).
+- **Each wave i < min(N, 8)**, row i of `WAVE_SET` (turn θᵢ, length share ℓᵢ, phase φᵢ: (0, 1, 0), (0.42, 0.71,
+  1.7), (−0.55, 0.53, 4.1), (0.9, 0.39, 2.6), (−1.05, 0.29, 5.3), (0.2, 0.83, 0.9), (−0.3, 0.61, 3.4), (1.25, 0.23,
+  6)): uᵢ = (b.x cos θᵢ − b.z sin θᵢ, b.x sin θᵢ + b.z cos θᵢ); kᵢ = 2π / (L ℓᵢ); aᵢ = H ℓᵢ; qᵢ = s · min(aᵢ, 1 / (N kᵢ));
+  cᵢ = t · √(g kᵢ) / 2π (g = 9.81, voxel `FALL_GRAVITY_MS2`), its fraction fᵢ = cᵢ − ⌊cᵢ⌋ (the page works it out per
+  wave in double precision; a shader takes fᵢ, never t); ψᵢ = kᵢ (uᵢ · (x, z)) − 2π fᵢ + φᵢ.
+- **Sums**: height Σ aᵢ sin ψᵢ; move (dx, dz) = Σ qᵢ uᵢ cos ψᵢ; gx, gz = Σ aᵢ kᵢ uᵢ.x|z cos ψᵢ; with rᵢ = qᵢ kᵢ sin ψᵢ,
+  sxx = Σ rᵢ uᵢ.x², sxz = Σ rᵢ uᵢ.x uᵢ.z, szz = Σ rᵢ uᵢ.z².
+- **Normal**: the tangents (1 − sxx, gx, −sxz) and (−sxz, gz, 1 − szz) crossed, z × x: (−gz·sxz − (1 − szz)·gx,
+  (1 − szz)(1 − sxx) − sxz², −sxz·gx − gz·(1 − sxx)), made unit. Σ kᵢ qᵢ ≤ s ≤ 1, so the surface never folds.
+- The surface point lies at (x + dx, height, z + dz). `waveHeightAt` answers a world point: the still point found by
+  three fixed steps p ← (x, z) − move(p) (within millimetres of a 4.6 m swell), the wind read at the world point.
+
+**The wind the waves read**: m = strength + gust · G at the point (`windAt`'s point), G the gust pattern (`windGust`,
+the renderer's `WindField.sample` as arithmetic): the engine's neutral noise (`makeWindNoise`, 128² bytes; a scene's
+own `wind.noise` texture is the foliage's alone), read as a GPU reads it (texel (i, j) = byte j·128 + i, centres at
+(i + ½)/128, repeat, bilinear, level 0, byte/255); G = 0.65 · n(x/S − s₀, z/S − s₁) + 0.35 · n(x/(S·o) − s₂ + 0.37,
+z/(S·o) − s₃ + 0.71), S the global wind's size, o its second layer's size share, s the global scroll (`WindScroll`:
+fract(dir · speed / size · t) per layer, the second at speed·o_speed over S·o, carried on unbroken when the wind
+changes); where a zone moves the pattern (deviation δ > 0) G ← G + (F − G)·δ, F the flowing read of
+`WIND_FLOW_PERIOD_S` (6 s) periods as `windGust` writes it. The runtime's `WaveWind` makes the wind from the active
+scene's wind (null: `DEFAULT_WIND`) with the scripts' `setWind` shares blended over it, the loaded `windZone`s at
+their objects' world transforms this step, and the step clock (step / hz).
 
 **The dressing asset, format 1 (47b.8, G5)** (`content.dressings`, project-model `dressing.ts`; a project resource
 of kind `dressing`, each its own file `<name>.dressing.json`, `assets/dressings/` by default; set and deleted by
@@ -813,8 +924,9 @@ Default chosen, owner to confirm (plan 46d §9, the 46d.26a defaults).
   any baked node (`TLFB` v1, occlusion stored, zstd-packed where smaller): level 0's files tile the world as its own
   region files (a node is a chunk), level 1's span 512 m. A node is stored only where its block draws something; a
   node missing from a baked column draws nothing. The look words are the fine block's (the construction bit set).
-  Readers take formats 1, 2 and 3 (`FAR_CACHE_FORMATS_READ`); any other is refused. A format-2 cache is current for a
-  world baked to 2 m (the coarse levels are the same), and a fine bake rewrites its manifest as format 3.
+  Readers take formats 1, 2 and 3 (`FAR_CACHE_FORMATS_READ`, and 4 since W7); any other is refused. A format-2 cache
+  is current for a world baked to 2 m (the coarse levels are the same), and a fine bake rewrites its manifest as
+  format 3 (the current format since W7: 4).
 - *Built.* After the coarse cache is current, a region column of a fine level at a time, level 1 first, on the
   backend's bake threads (`FAR_BAKE_THREADS`, cores − 1, at most 4): a column's nodes from the world's files
   (`bakeFarFineColumn`: every node over a chunk holding anything, by `bakeFarFineNode`), then, in the world's queue,
@@ -855,6 +967,13 @@ Default chosen, owner to confirm (plan 46d §9, the 46d.26a defaults).
   far cache built first when not current); a level no longer asked stops it. The voxel world's Inspector section shows
   per level the columns baked of the world's and the state (baking, stale, paused, baked), with Pause and Resume
   (`POST …/voxels/<world>/far/bake {run}`, a background job's control, not project state).
+**Liquid channel (W7, 49a.1; the far-node side channel of `voxel-engine.md` §6 row 3)**: `far.json` format 4 adds
+`liquid` (the blob's version and per kept level its `Q<level>/` region files): a node's liquid surface over its
+columns, two bytes a column (height in eighths of the node's cell, the liquid's place in the node's palette), so the
+far shade can draw lakes, rivers and the sea past the detail ring as a fluid surface over the far ground (49b.3). Bytes:
+format spec §3.10, W7. In 49a the reader and writer exist and nothing builds it; a format-3 cache is current and reads
+as one with no channel. The world's **sea mask** (`sea.bin`, W3) lies in the same folder and ships with the cache.
+
 ---
 
 ## 5. Requirement traceability (46d)

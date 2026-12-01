@@ -15,7 +15,8 @@ import type { PieceTable } from './piece-table';
 import type { ReliefOptions } from './relief-mesh';
 import { encodeShader, SHADER_BORDER_CELLS, shaderOfNeighbourhood, type ShaderOut } from './derived-shader';
 import { GAS_REACH_CELLS, gasOfNeighbourhood, type GasPart } from './derived-gas';
-import { LIQUID_REACH_CELLS, liquidOfNeighbourhood, type LiquidPart } from './derived-liquid';
+import { LIQUID_REACH_CELLS, liquidOfNeighbourhood, type LiquidPart, type UnitFlow } from './derived-liquid';
+import type { FlowField } from './water/flow';
 import { DERIVED_PART, valueDensity, valueOf, type VoxelRecord } from './record';
 import type { VoxelStoreCandidate } from './store';
 
@@ -50,6 +51,17 @@ export interface ChunkPieces {
 }
 
 /** The pieces of a derive unit whose first cell is (lx, ly, lz) in its chunk. */
+/** The flow records a chunk's liquid reads (water/flow.ts) and the chunk they are read for. */
+export interface ChunkFlow {
+  readonly field: FlowField | null;
+  readonly chunk: readonly [number, number, number];
+}
+
+/** A unit's flow: the chunk's field, the unit's corner in world cells. */
+function unitFlow(edge: number, f: ChunkFlow | null, lx = 0, ly = 0, lz = 0): UnitFlow | null {
+  return f === null ? null : { field: f.field, origin: [f.chunk[0] * edge + lx, f.chunk[1] * edge + ly, f.chunk[2] * edge + lz] };
+}
+
 function unitPieces(edge: number, p: ChunkPieces | undefined, lx = 0, ly = 0, lz = 0): DerivePieces | undefined {
   if (p === undefined) return undefined;
   return { table: p.table, origin: [p.chunk[0] * edge + lx, p.chunk[1] * edge + ly, p.chunk[2] * edge + lz] };
@@ -61,20 +73,20 @@ function unitPieces(edge: number, p: ChunkPieces | undefined, lx = 0, ly = 0, lz
  * A mip node of chunk-tree level `level` derives the same way from its own
  * cells and apron (mip-derive.ts); the result records the level.
  */
-export function deriveWithApron(grid: ChunkGrid, rules: AssemblyRuleSet, apron: Apron, exportChunk: (out: DenseChunk) => boolean, times?: DeriveTimes, level = 0, pieces?: ChunkPieces, relief: ReliefOptions | null = null): DerivedData {
+export function deriveWithApron(grid: ChunkGrid, rules: AssemblyRuleSet, apron: Apron, exportChunk: (out: DenseChunk) => boolean, times?: DeriveTimes, level = 0, pieces?: ChunkPieces, relief: ReliefOptions | null = null, flow: ChunkFlow | null = null): DerivedData {
   const pad = jobRadius(rules);
   if (apron.radius !== pad) throw new RangeError(`assembly derive: apron ${apron.radius} deep, rules need ${pad}`);
   const s = scratchFor(grid, pad);
   const has = exportChunk(s.dense);
   fillNeighbourhood(s.n, grid, has ? s.dense : null, apron, level);
-  return deriveChunk(s.n, rules, s.classes, times, level, unitPieces(grid.edge, pieces), relief);
+  return deriveChunk(s.n, rules, s.classes, times, level, unitPieces(grid.edge, pieces), relief, unitFlow(grid.edge, flow));
 }
 
 /** Derives chunk (cx, cy, cz) of a store in this thread (its neighbours read from the same store). */
-export function deriveFromStore(store: VoxelStoreCandidate, cx: number, cy: number, cz: number, rules: AssemblyRuleSet | { id: string; version: number }, times?: DeriveTimes, table: PieceTable | null = null): DerivedData {
+export function deriveFromStore(store: VoxelStoreCandidate, cx: number, cy: number, cz: number, rules: AssemblyRuleSet | { id: string; version: number }, times?: DeriveTimes, table: PieceTable | null = null, field: FlowField | null = null): DerivedData {
   const r = 'resolve' in rules ? rules : assemblyRules(rules);
   const apron = buildApron(store, cx, cy, cz, jobRadius(r));
-  return deriveWithApron(store.grid, r, apron, (out) => store.exportChunk(cx, cy, cz, out), times, 0, { table, chunk: [cx, cy, cz] });
+  return deriveWithApron(store.grid, r, apron, (out) => store.exportChunk(cx, cy, cz, out), times, 0, { table, chunk: [cx, cy, cz] }, null, { field, chunk: [cx, cy, cz] });
 }
 
 /**
@@ -159,7 +171,7 @@ export function cropNeighbourhood(full: Neighbourhood, lx: number, ly: number, l
  * whole edge is the chunk's derive, byte for byte. A mip node's sections
  * derive the same way (`level` > 0).
  */
-export function deriveSectionsWithApron(grid: ChunkGrid, rules: AssemblyRuleSet, apron: Apron, exportChunk: (out: DenseChunk) => boolean, sectionEdge: number, ids: readonly number[], level = 0, pieces?: ChunkPieces, relief: ((id: number) => ReliefOptions | null) | null = null): SectionResult[] {
+export function deriveSectionsWithApron(grid: ChunkGrid, rules: AssemblyRuleSet, apron: Apron, exportChunk: (out: DenseChunk) => boolean, sectionEdge: number, ids: readonly number[], level = 0, pieces?: ChunkPieces, relief: ((id: number) => ReliefOptions | null) | null = null, flow: ChunkFlow | null = null): SectionResult[] {
   checkSections(grid.edge, sectionEdge, ids);
   const pad = jobRadius(rules);
   if (apron.radius !== pad) throw new RangeError(`assembly derive: apron ${apron.radius} deep, rules need ${pad}`);
@@ -170,7 +182,7 @@ export function deriveSectionsWithApron(grid: ChunkGrid, rules: AssemblyRuleSet,
     const at = sectionLocalOrigin(grid.edge, sectionEdge, id);
     if (sub !== s) cropNeighbourhood(s.n, ...at, sub.n);
     const times: DeriveTimes = { evaluateUs: 0, consumersUs: 0, meshUs: 0 };
-    const assembly = deriveChunk(sub.n, rules, sub.classes, times, level, unitPieces(grid.edge, pieces, ...at), relief?.(id) ?? null);
+    const assembly = deriveChunk(sub.n, rules, sub.classes, times, level, unitPieces(grid.edge, pieces, ...at), relief?.(id) ?? null, unitFlow(grid.edge, flow, ...at));
     return { id, hash: crc32(encodeDerived(assembly)), assembly, shader: null, times };
   });
 }
@@ -215,7 +227,7 @@ export function partsApronRadius(parts: number): number {
  * chunk, from its apron {@link partsApronRadius} deep: no assembly evaluation. Each is the full derive's, byte for
  * byte (`hash` the shader data's, 0 without it).
  */
-export function deriveSectionPartsWithApron(grid: ChunkGrid, apron: Apron, exportChunk: (out: DenseChunk) => boolean, sectionEdge: number, ids: readonly number[], parts: number): SectionResult[] {
+export function deriveSectionPartsWithApron(grid: ChunkGrid, apron: Apron, exportChunk: (out: DenseChunk) => boolean, sectionEdge: number, ids: readonly number[], parts: number, flow: ChunkFlow | null = null): SectionResult[] {
   checkSections(grid.edge, sectionEdge, ids);
   if ((parts & ~SURFACE_KEEPING_PARTS) !== 0 || parts === 0) throw new RangeError(`parts derive: parts ${parts} are not the shader data, the liquid part or the gas part`);
   const pad = partsApronRadius(parts);
@@ -224,10 +236,11 @@ export function deriveSectionPartsWithApron(grid: ChunkGrid, apron: Apron, expor
   fillNeighbourhood(s.n, grid, exportChunk(s.dense) ? s.dense : null, apron);
   const sub = sectionEdge === grid.edge ? s : sectionScratch(grid, sectionEdge, pad);
   return ids.map((id) => {
-    if (sub !== s) cropNeighbourhood(s.n, ...sectionLocalOrigin(grid.edge, sectionEdge, id), sub.n);
+    const at = sectionLocalOrigin(grid.edge, sectionEdge, id);
+    if (sub !== s) cropNeighbourhood(s.n, ...at, sub.n);
     const shader = parts & DERIVED_PART.shader ? shaderOfNeighbourhood(sub.n) : null;
     const t0 = performance.now();
-    const liquid = parts & DERIVED_PART.liquid ? liquidOfNeighbourhood(sub.n) : undefined;
+    const liquid = parts & DERIVED_PART.liquid ? liquidOfNeighbourhood(sub.n, unitFlow(grid.edge, flow, ...at)) : undefined;
     const t1 = performance.now();
     const gas = parts & DERIVED_PART.gas ? gasOfNeighbourhood(sub.n) : undefined;
     const times: DeriveTimes = { evaluateUs: 0, consumersUs: 0, meshUs: 0, ...(liquid === undefined ? {} : { liquidUs: (t1 - t0) * 1000 }), ...(gas === undefined ? {} : { gasUs: (performance.now() - t1) * 1000 }) };

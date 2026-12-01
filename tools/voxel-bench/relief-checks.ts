@@ -138,6 +138,24 @@ function edgeCounts(m: WorldMesh): Map<number, number> {
   return out;
 }
 
+/**
+ * Every triangle edge by its two points (lower first), its triangles'
+ * traversals summed: +1 for one that runs it lower to higher, -1 the other
+ * way. A closed sheet runs each inner edge both ways, so only an outline
+ * edge sums to other than 0, however many sheets meet along it.
+ */
+function edgeTraversals(m: WorldMesh): Map<number, number> {
+  const out = new Map<number, number>();
+  for (let t = 0; t < m.tris.length; t += 3) for (let k = 0; k < 3; k++) {
+    const a = m.vertexPoint[m.tris[t + k]!]!;
+    const b = m.vertexPoint[m.tris[t + ((k + 1) % 3)]!]!;
+    if (a === b) continue;
+    const key = a < b ? a * EDGE_KEY + b : b * EDGE_KEY + a;
+    out.set(key, (out.get(key) ?? 0) + (a < b ? 1 : -1));
+  }
+  return out;
+}
+
 function area(m: WorldMesh): number {
   let sum = 0;
   const P = m.points;
@@ -153,9 +171,9 @@ function area(m: WorldMesh): number {
 }
 
 export interface WatertightResult {
-  /** Relief edges inside the box with other than two triangles. */
+  /** Relief outline edges inside the box (their triangles' traversals do not cancel). */
   readonly openRelief: number;
-  /** Those with another count of plain triangles along them (a crack or T-junction the relief made). */
+  /** Those the plain outline along them does not run alike (a crack or T-junction the relief made). */
   readonly unexplained: number;
   readonly firstUnexplained: string | null;
   /** Relief edges inside the box. */
@@ -166,16 +184,20 @@ export interface WatertightResult {
 
 /**
  * Relief against plain inside the box (steps from the meshes' origin, per
- * axis): every relief edge with other than two triangles must lie along
- * plain edges with as many triangles in all (the plain mesh's own outline,
- * where a body meets the ground, or bodies touching along an edge), within
- * a step of their line (relief points are rounded to steps).
+ * axis): every relief outline edge (its triangles' traversals do not
+ * cancel: an open border, where a body meets the ground) must lie along
+ * plain outline edges run alike in all, within a step of their line
+ * (relief points are rounded to steps). Counting traversals rather than
+ * triangles lets sheets meet along each other's inner edges: a supported
+ * roof's floor lies on its body's top face, back to back (roof-mesher.ts),
+ * and the two relief lattices share inner edges there.
  */
 export function watertight(plain: WorldMesh, relief: WorldMesh, box: { lo: readonly number[]; hi: readonly number[] }): WatertightResult {
   const inside = (P: number[], p: number): boolean => [0, 1, 2].every((a) => P[3 * p + a]! > box.lo[a]! && P[3 * p + a]! < box.hi[a]!);
   const pp = plain.points;
   const buckets = new Map<number, number[]>();
-  for (const [key, n] of edgeCounts(plain)) {
+  for (const [key, n] of edgeTraversals(plain)) {
+    if (n === 0) continue;
     const a = Math.floor(key / EDGE_KEY);
     const b = key % EDGE_KEY;
     for (let x = Math.floor(Math.min(pp[3 * a]!, pp[3 * b]!) / S) - 1; x <= Math.floor(Math.max(pp[3 * a]!, pp[3 * b]!) / S) + 1; x++) {
@@ -194,24 +216,31 @@ export function watertight(plain: WorldMesh, relief: WorldMesh, box: { lo: reado
     if (t < -1 || t > len + 1) return false;
     return Math.hypot(d[1]! * q[2]! - d[2]! * q[1]!, d[2]! * q[0]! - d[0]! * q[2]!, d[0]! * q[1]! - d[1]! * q[0]!) / len <= 1;
   };
+  const counts = edgeCounts(relief);
   let openRelief = 0;
   let unexplained = 0;
   let inner = 0;
   let firstUnexplained: string | null = null;
-  for (const [key, n] of edgeCounts(relief)) {
+  for (const [key, n] of edgeTraversals(relief)) {
     const a = Math.floor(key / EDGE_KEY);
     const b = key % EDGE_KEY;
     if (!inside(rp, a) || !inside(rp, b)) continue;
     inner++;
-    if (n === 2) continue;
+    if (n === 0) continue;
     openRelief++;
     const list = buckets.get(Math.floor((rp[3 * a]! + rp[3 * b]!) / 2 / S)) ?? [];
-    // The plain triangles along it: as many as the relief's (an outline once, a body's edge against another twice each side).
-    let plainCount = 0;
-    for (let k = 0; k < list.length; k += 3) if (along(a, list[k]!, list[k + 1]!) && along(b, list[k]!, list[k + 1]!)) plainCount += list[k + 2]!;
-    if (plainCount !== n) {
+    // The plain outline along it, run the same way (the plain edge's lower point toward the relief edge's lower one or not).
+    let plainRun = 0;
+    for (let k = 0; k < list.length; k += 3) {
+      const pa = list[k]!;
+      const pb = list[k + 1]!;
+      if (!along(a, pa, pb) || !along(b, pa, pb)) continue;
+      const same = [0, 1, 2].reduce((s, c) => s + (pp[3 * pb + c]! - pp[3 * pa + c]!) * (rp[3 * b + c]! - rp[3 * a + c]!), 0) > 0;
+      plainRun += same ? list[k + 2]! : -list[k + 2]!;
+    }
+    if (plainRun !== n) {
       unexplained++;
-      firstUnexplained ??= `${rp.slice(3 * a, 3 * a + 3).join(',')}|${rp.slice(3 * b, 3 * b + 3).join(',')} ×${n} (plain ×${plainCount})`;
+      firstUnexplained ??= `${rp.slice(3 * a, 3 * a + 3).join(',')}|${rp.slice(3 * b, 3 * b + 3).join(',')} ×${counts.get(key) ?? 0} run ${n} (plain run ${plainRun})`;
     }
   }
   return { openRelief, unexplained, firstUnexplained, inner, areaRatio: area(relief) / area(plain) };

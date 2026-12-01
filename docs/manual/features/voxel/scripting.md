@@ -5,7 +5,7 @@
 ground to load, reacts to changes, and keeps the player's changes in the
 game's save. The calls:
 [`ctx.voxels`](../../reference/script-api.md#ctx-voxels) and its types
-[`BehaviorVoxels`](../../reference/script-types-behavior-messages.md#script-type-behavior-voxels),
+[`BehaviorVoxels`](../../reference/script-types-behavior-signals.md#script-type-behavior-voxels),
 [`BehaviorVoxelWorld`](../../reference/script-types-behavior-voxel-world.md#script-type-behavior-voxel-world).
 
 `ctx.voxels` reaches the worlds of the loaded scenes (a scene names a world
@@ -253,7 +253,7 @@ for (const a of ctx.voxels.paths) if (a.path === state.asked) {
 ## Surfaces: `surfaceAt`
 
 `surfaceAt(x, y, z)` answers what the surface under a point is, from the
-voxels alone: a [`VoxelSurface`](../../reference/script-types-voxel-surface.md#script-type-voxel-surface),
+voxels alone: a [`VoxelSurface`](../../reference/script-types-voxel-walk-options.md#script-type-voxel-surface),
 or `null` where there is no surface there or the world is not loaded there.
 The surface is the one the point is on, in, or up to 2 m over; water and gas
 are passed whatever their depth, so a swimmer's position reads the lake's
@@ -269,7 +269,7 @@ A structure's surface under the point answers before the world's own
 | `slope` | degrees, 0 level to 90, from the ground in the four columns beside it; a wall standing beside it is left out |
 | `material`, `role`, `wetness` | the surface voxel's own |
 | `sky` | nothing solid over it, as far up as the world is loaded |
-| `water` | the water standing on it: `top`, `depth`, `material`; `null` with none |
+| `water` | the water standing on it: `top`, `depth`, `material`; `null` with none (the cells' level: for the surface with its waves, the flow, a ray onto water and things going in or out, see [`ctx.water`](../../reference/script-api.md#ctx-water)) |
 | `gas` | the lowest bank of fog or smoke over it: `bottom`, `top`, `density` (0 to 1), `material`; `null` with none |
 | `materialEdge` | metres to the nearest ground of another material on the same surface; 8 with none within 8 m |
 | `construction` | metres to the nearest wall, floor or structure standing on the same surface, 0 on one; 8 with none within 8 m |

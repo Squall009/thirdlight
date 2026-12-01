@@ -63,6 +63,8 @@ export interface RemoteSimulationOptions {
   readonly input: { sample(stepIndex: number): ActionFrame; reset?(reason?: string): void } | null;
   /** Fetch one scene the game asked for (the page's scene catalog). */
   readonly loadScene?: (sceneId: string) => Promise<SceneEntities>;
+  /** A loaded scene's own wind as the page draws it (its look's, else the project's), sent with its entities. */
+  readonly sceneWind?: (sceneId: string) => unknown;
   readonly driver: 'raf' | 'manual';
   readonly log?: (level: 'info' | 'warn' | 'error', message: string) => void;
   /** How long the worker may take to compose the simulation (default 60 s). */
@@ -348,7 +350,7 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
           return;
         }
         opts.loadScene(sceneId).then(
-          (entities) => post({ t: 'scene', sceneId, result: { ok: true, entities } }),
+          (entities) => post({ t: 'scene', sceneId, result: { ok: true, entities }, ...(opts.sceneWind !== undefined ? { wind: opts.sceneWind(sceneId) } : {}) }),
           (error: unknown) => post({ t: 'scene', sceneId, result: { ok: false, message: error instanceof Error ? error.message : String(error) } }),
         );
         return;

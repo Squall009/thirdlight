@@ -64,6 +64,7 @@ function makeEditModeHost(m: EditorModel): Omit<EditModeHost, 'prefab'> {
       newMaterialId,
       openMaterial: (id) => openDocument('material', id),
       heightInAlpha: (ids) => clientRef.current?.heightInAlpha(ids) ?? Promise.resolve(null),
+      heldVoxelIds: () => clientRef.current?.heldVoxelIds() ?? Promise.resolve(new Set<number>()),
     },
   };
 }

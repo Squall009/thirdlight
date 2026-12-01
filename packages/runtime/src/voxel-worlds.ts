@@ -34,14 +34,17 @@
  * twice.
  */
 import { deepFreeze, threadProfiler } from '@thirdlight/shared';
-import { frameBudgetMs, isStampedObject, levelFrameBudget, qualityLevelsOf, resolveVoxelWorld, voxelMaterialInfos, voxelPortalOf, type VoxelPortalComponent, type EntityV3, type QualityLevelConfig, type VoxelMaterialInfo, type VoxelWorldComponent } from '@thirdlight/project-model';
-import { PROP_SAMPLES_PER_AXIS, propClearances, VOXEL_SIZE_M, type PropShape } from '@thirdlight/voxel';
+import { type FluidWaves, type WaveAnswer, controllerCapsuleOf, fluidWavesById, PHYSICAL_DEFAULTS, PRIMITIVE_DEFAULTS, flowFieldOf, fluidSettleRates, riverCourse, sourceWaterBodies, canonicalSpline, frameBudgetMs, isStampedObject, levelFrameBudget, qualityLevelsOf, resolveVoxelWorld, voxelMaterialInfos, voxelPortalOf, type VoxelPortalComponent, type EntityV3, type QualityLevelConfig, type VoxelMaterialInfo, type VoxelWorldComponent } from '@thirdlight/project-model';
+import { courseIndex, PROP_SAMPLES_PER_AXIS, propClearances, VOXEL_SIZE_M, type FlowField, type PropShape, type SettleRiver } from '@thirdlight/voxel';
 import type { PhysicsPort3D } from './ports';
 import type { BehaviorVoxels, BehaviorVoxelWorld, VoxelChange, VoxelMismatch, VoxelPathAnswer, VoxelRayOptions, VoxelReachAnswer, VoxelRefused, VoxelRestoreResult, VoxelRings, VoxelSaveAnswer, VoxelSurfaceOptions, VoxelWaitAnswer, VoxelWalkOptions } from './voxel-api';
 import { noPathAnswer, noReachAnswer } from './voxel-paths';
 import { VoxelWorldHost, type VoxelWorldPorts } from './voxel-world-host';
 import type { PortalProp } from './voxel-portals';
 import type { WorldTransform } from './world-transform';
+import { WaveWind } from './wave-wind';
+import { RuntimeWater } from './runtime-water';
+import type { WindBlendView } from './wind-blend';
 
 /** What the worlds read of the running game each step (world metres). */
 export interface VoxelWorldsView {
@@ -55,10 +58,14 @@ export interface VoxelWorldsView {
   velocityOf?(entityId: string): readonly number[] | undefined;
   /** An object's world transform this step (undefined: not loaded). */
   worldTransform(entityId: string): WorldTransform | undefined;
+  /** The active scene (its look's wind is what the waves read; absent or null: none known). */
+  activeScene?(): string | null;
   /** An object's lighting shape where it is (null: it has neither a collider nor recorded model bounds). */
   propShape(entityId: string, components: Readonly<Record<string, unknown>>, world: WorldTransform): PropShape | null;
   /** A portal's `open` as a script last wrote it (undefined: as authored). */
   portalOpen?(entityId: string): boolean | undefined;
+  /** The winds scripts set, their shares this step (absent or null: none). */
+  windBlend?(): WindBlendView | null;
   warn(message: string): void;
 }
 
@@ -146,6 +153,20 @@ export class RuntimeVoxels {
    */
   private readonly clears = new Map<string, { readonly components: Readonly<Record<string, unknown>>; box: readonly number[] | null }>();
   private clearsDirty = false;
+  /** The loaded splines that guide flow (a `flow` section, or a river), by object, and the worlds' field made of them. */
+  private readonly guides = new Map<string, unknown>();
+  private flowField: FlowField | null = null;
+  private flowDirty = false;
+  /** The loaded water bodies marked `source` and the river splines, by object: what the worlds' settles refill from. */
+  private readonly waters = new Map<string, unknown>();
+  /**
+   * The world each loaded river writes into: the one world its scene names (the objects that came in with it; null:
+   * none or more than one came with it, and it refills every world, as nothing tells which).
+   */
+  private readonly riverWorld = new Map<string, string | null>();
+  private watersDirty = false;
+  /** Each liquid's settle flow rate by voxel id (the build's materials). */
+  private readonly settleRates: ReadonlyMap<number, number>;
   private readonly growsCover: boolean;
   /** The model assets whose static objects are stamped into the worlds' prop overlay (VoxelWorldPorts.stampedModels). */
   private readonly stampedModels: ReadonlySet<string>;
@@ -157,6 +178,16 @@ export class RuntimeVoxels {
   /** The build's voxel materials by id (frozen: scripts read them, never change them). */
   private readonly materials: ReadonlyMap<number, VoxelMaterialInfo>;
   readonly api: BehaviorVoxels;
+  /** The wind the fluids' waves see (the loaded zones, the scene's and scripts' wind) and the simulation's clock. */
+  readonly waves: WaveWind;
+  /** The simulation's clock at the step begun (seconds). */
+  private seconds = 0;
+  /** The fluids (`ctx.water`), read through the worlds' liquid and the waves. */
+  readonly water: RuntimeWater;
+  /** Each liquid's waves by voxel id (the build's materials). */
+  private readonly fluidWaves: ReadonlyMap<number, FluidWaves>;
+  /** The scene whose wind the waves read (undefined: not looked at yet). */
+  private windScene: string | null | undefined = undefined;
 
   constructor(
     private readonly ports: VoxelWorldPorts | null,
@@ -167,6 +198,23 @@ export class RuntimeVoxels {
     this.materials = new Map([...voxelMaterialInfos(ports?.materials ?? [])].map(([id, m]) => [id, deepFreeze(m)]));
     this.growsCover = (ports?.cover?.dressings.length ?? 0) > 0;
     this.stampedModels = new Set(ports?.stampedModels ?? []);
+    this.settleRates = fluidSettleRates((ports?.materials ?? []) as Parameters<typeof fluidSettleRates>[0]);
+    this.waves = new WaveWind({ windBlend: () => view.windBlend?.() ?? null, worldTransform: (id) => view.worldTransform(id) });
+    this.fluidWaves = fluidWavesById((ports?.materials ?? []) as Parameters<typeof fluidWavesById>[0]);
+    this.water = new RuntimeWater({
+      liquidAt: (x, y, z) => {
+        for (const held of this.worlds.values()) {
+          const a = held.host.liquidAt(x, y, z);
+          if (a !== null) return a;
+        }
+        return null;
+      },
+      wavesOf: (id) => this.fluidWaves.get(id),
+      densityOf: (id) => this.materials.get(id)?.physical.density ?? PHYSICAL_DEFAULTS.density,
+      wavesAt: (w, x, z, out) => this.wavesAt(w, x, z, out),
+      positionOf: (id) => view.positionOf(id),
+      velocityOf: (id) => view.velocityOf?.(id),
+    });
     const voxels = this;
     this.api = Object.freeze({
       worlds: () => Object.freeze([...this.worlds.keys()]),
@@ -239,6 +287,15 @@ export class RuntimeVoxels {
 
   /** Objects arrived (a scene loaded): those with a `voxelWorld` bring their world, or join it. */
   add(entities: readonly EntityV3[]): void {
+    this.waves.add(entities);
+    this.trackFluids(entities);
+    // A river writes into its scene's one world (the backend refuses a river whose scene names none, or more).
+    const named = new Set<string>();
+    for (const e of entities) {
+      const w = (e.components as { voxelWorld?: VoxelWorldComponent }).voxelWorld?.world;
+      if (w !== undefined) named.add(w);
+    }
+    const sceneWorld = named.size === 1 ? [...named][0]! : null;
     for (const e of entities) {
       const model = (e.components as { model?: { affectsLighting?: boolean; asset?: { assetId?: string } } }).model;
       const portal = voxelPortalOf(e.components as unknown as Readonly<Record<string, unknown>>);
@@ -250,6 +307,17 @@ export class RuntimeVoxels {
       if (this.growsCover && !stamped && !this.clears.has(e.id) && coverKeepsClearOf(e as unknown as { static?: boolean; components: Readonly<Record<string, unknown>> })) {
         this.clears.set(e.id, { components: e.components as unknown as Readonly<Record<string, unknown>>, box: null });
         this.clearsDirty = true;
+      }
+      const sp = (e.components as { spline?: { flow?: unknown; voxels?: { kind?: string } } }).spline;
+      if (sp !== undefined && (sp.flow !== undefined || sp.voxels?.kind === 'river') && !this.guides.has(e.id)) {
+        this.guides.set(e.id, e);
+        this.flowDirty = true;
+      }
+      const wb = (e.components as { waterBody?: { source?: boolean } }).waterBody;
+      if ((wb?.source === true || sp?.voxels?.kind === 'river') && !this.waters.has(e.id)) {
+        this.waters.set(e.id, e);
+        if (sp?.voxels?.kind === 'river') this.riverWorld.set(e.id, sceneWorld);
+        this.watersDirty = true;
       }
       const c = (e.components as { voxelWorld?: VoxelWorldComponent }).voxelWorld;
       if (c === undefined || this.worldOf.has(e.id)) continue;
@@ -273,8 +341,26 @@ export class RuntimeVoxels {
         warn: (m) => this.view.warn(m),
       }, () => ++this.editSeq, this.materials);
       this.worlds.set(c.world, { host, objects: [e.id] });
+      this.watersDirty = true;
       this.clearsDirty ||= this.clears.size > 0;
+      // Every world reads the loaded scenes' guides (made again at the step's start when one came or went).
+      if (this.flowField !== null) host.setFlow(this.flowField);
+      else this.flowDirty = true;
       host.stampProps([...this.props].filter(([, p]) => p.shape !== null).map(([id, p]) => [id, p.shape] as const), [...this.portals].filter(([, p]) => p.sent !== null).map(([id, p]) => [id, p.sent] as const));
+    }
+  }
+
+  /** The objects whose going into and out of a fluid is an event: player characters by their capsule's feet, gravity bodies by their underside. */
+  private trackFluids(entities: readonly EntityV3[]): void {
+    for (const e of entities) {
+      const c = e.components as { controller?: unknown; gravity?: { size?: readonly number[] } };
+      if (c.controller !== undefined) {
+        const cap = controllerCapsuleOf(c.controller);
+        this.water.track(e.id, cap.height / 2 - cap.offset[1]);
+      } else if (c.gravity !== undefined) {
+        const s = c.gravity.size ?? PRIMITIVE_DEFAULTS.patrolSize;
+        this.water.track(e.id, (s[1] ?? s[0] ?? 1) / 2);
+      }
     }
   }
 
@@ -287,9 +373,16 @@ export class RuntimeVoxels {
 
   /** Objects left (a scene unloaded): a world no object names any more is disposed. */
   remove(ids: ReadonlySet<string>): void {
+    this.waves.remove(ids);
+    this.water.untrack(ids);
     const gone: (readonly [string, null])[] = [];
     for (const id of ids) if (this.props.delete(id)) gone.push([id, null]);
     for (const id of ids) if (this.clears.delete(id)) this.clearsDirty = true;
+    for (const id of ids) if (this.guides.delete(id)) this.flowDirty = true;
+    for (const id of ids) {
+      this.riverWorld.delete(id);
+      if (this.waters.delete(id)) this.watersDirty = true;
+    }
     for (const held of this.worlds.values()) held.host.stampProps(gone);
     const portalsGone: (readonly [string, null])[] = [];
     for (const id of ids) if (this.portals.delete(id)) portalsGone.push([id, null]);
@@ -313,8 +406,12 @@ export class RuntimeVoxels {
    * waits whose regions are loaded; the changes swapped and the waits
    * answered since the last step become `changes` and `waits`.
    */
-  beginStep(): void {
+  beginStep(step?: number, hz?: number): void {
+    if (step !== undefined && hz !== undefined) this.seconds = step / hz;
+    this.followSceneWind();
     this.streamAll();
+    // The settle after streaming (the chunks that arrived wake what was parked on them), before the step's scripts.
+    if (step !== undefined && hz !== undefined) for (const held of this.worlds.values()) held.host.settleStep(step, hz);
     this.servePaths();
     this.stepChanges = Object.freeze(this.pending);
     this.pending = [];
@@ -328,6 +425,21 @@ export class RuntimeVoxels {
     this.pathAnswers = [];
     this.stepReaches = Object.freeze(this.reachAnswers);
     this.reachAnswers = [];
+  }
+
+  /**
+   * The waves read the active scene's own wind (its look's, else the project's, as the page draws it): handed to them
+   * when the active scene changes or the host first knows its wind (a host without `sceneWind` hands none).
+   */
+  private followSceneWind(): void {
+    // A host that hands no scene winds leaves the waves' scene wind as it was set.
+    if (this.ports?.sceneWind === undefined) return;
+    const scene = this.view.activeScene?.() ?? null;
+    const known = scene === null ? null : (this.ports?.sceneWind?.(scene) ?? null);
+    const key = known === null ? null : `${scene}|${JSON.stringify(known)}`;
+    if (key === this.windScene) return;
+    this.windScene = key;
+    this.waves.setSceneWind(known);
   }
 
   /** A host's tick begins: its steps share one frame's path-finding budget. */
@@ -367,6 +479,8 @@ export class RuntimeVoxels {
     this.stampProps();
     this.feedPortals();
     this.feedClears();
+    this.feedFlow();
+    this.feedWater();
     const camera = v.camera();
     for (const held of this.worlds.values()) {
       const at = camera ?? v.positionOf(held.objects[0]!) ?? [0, 0, 0];
@@ -426,6 +540,44 @@ export class RuntimeVoxels {
       // A world still opening hears nothing yet: told again at a later step.
       if (held.host.lightChannel === null) this.clearsDirty = true;
       else held.host.stampProps([], [], list);
+    }
+  }
+
+  /**
+   * The flow records every world reads: the loaded scenes' flow guides (their splines where they stand, as shipped)
+   * and the build's liquids' speed scales, given every world when a guide came or went or a world opened.
+   */
+  private feedFlow(): void {
+    if (!this.flowDirty) return;
+    this.flowDirty = false;
+    this.flowField = flowFieldOf([...this.guides.values()], this.ports?.materials ?? []);
+    for (const held of this.worlds.values()) held.host.setFlow(this.flowField);
+  }
+
+  /**
+   * What every world's settle refills from: the loaded source bodies naming it and the loaded rivers of its scenes (in
+   * cells, their courses indexed), with the build's liquids' flow rates; given when one came or went or a world opened.
+   */
+  private feedWater(): void {
+    if (!this.watersDirty) return;
+    this.watersDirty = false;
+    const m = VOXEL_SIZE_M;
+    const all = [...this.waters.values()];
+    const rivers: (SettleRiver & { readonly world: string | null })[] = [];
+    for (const e of all) {
+      const comps = (e as { components: Record<string, unknown> }).components;
+      const sp = comps['spline'] as Parameters<typeof canonicalSpline>[0] | undefined;
+      const p = (comps['transform'] as { position?: number[] } | undefined)?.position;
+      if (sp === undefined || p === undefined) continue;
+      const r = riverCourse(canonicalSpline(sp), p);
+      if (r !== null) rivers.push({ course: courseIndex(r.course, m), material: r.material, world: this.riverWorld.get((e as { id: string }).id) ?? null });
+    }
+    const bodies = sourceWaterBodies(all);
+    const rates = this.settleRates;
+    const rateOf = (id: number): number => rates.get(id) ?? 1;
+    for (const [name, held] of this.worlds) {
+      const mine = bodies.filter((b) => b.world === name).map((b) => ({ seed: [Math.floor(b.seed[0] / m), Math.floor(b.seed[1] / m), Math.floor(b.seed[2] / m)] as const, level: b.level / m, material: b.material, reach: b.reach / m }));
+      held.host.setWater(mine, rivers.filter((r) => r.world === null || r.world === name), rateOf);
     }
   }
 
@@ -499,6 +651,9 @@ export class RuntimeVoxels {
   /** A new run: every world's changes are dropped. */
   reset(): void {
     for (const held of this.worlds.values()) held.host.reset();
+    this.waves.reset();
+    this.water.reset();
+    this.seconds = 0;
     this.pending = [];
     this.stepChanges = Object.freeze([]);
     this.saved = [];
@@ -509,6 +664,11 @@ export class RuntimeVoxels {
     this.stepPaths = Object.freeze([]);
     this.reachAnswers = [];
     this.stepReaches = Object.freeze([]);
+  }
+
+  /** A fluid's waves over world point (x, z) at the step's clock, in the wind there (what `ctx.water` and buoyancy read). */
+  wavesAt(waves: FluidWaves, x: number, z: number, out?: WaveAnswer): WaveAnswer {
+    return this.waves.at(waves, x, z, this.seconds, out);
   }
 
   /** What the loaded worlds hold (diagnostics). */

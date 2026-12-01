@@ -15,6 +15,8 @@ import {
   COLLIDER_3D_LIMITS,
   CONTROLLER_ACTION_DEFAULTS,
   CONTROLLER_MOVEMENT_LIMITS,
+  CONTROLLER_SWIM_LIMITS,
+  DEFAULT_CONTROLLER_SWIM,
   DEFAULT_CONTROLLER_MOVEMENT,
   CONTROLLER_TUNING_LIMITS,
   DEFAULT_CHARACTER_3D,
@@ -270,6 +272,8 @@ const TL = CONTROLLER_TUNING_LIMITS;
 const C3 = DEFAULT_CHARACTER_3D;
 const C3L = CHARACTER_3D_LIMITS;
 const CML = CONTROLLER_MOVEMENT_LIMITS;
+const CSL = CONTROLLER_SWIM_LIMITS;
+const CSD = DEFAULT_CONTROLLER_SWIM;
 const CMD = DEFAULT_CONTROLLER_MOVEMENT;
 const BD = BLOCK_DEFAULTS;
 const BL = BLOCK_TUNING_LIMITS;
@@ -326,6 +330,11 @@ export const controller: ComponentDescriptor = {
     num('wallJumpAway', 'Wall jump away', 'Speed away from the wall at a wall jump (absent: its run speed).', { group: 'Climbing and walls', when: when('wallJump', true), ...CML.wallJumpAway, step: 0.1, unit: 'm/s' }),
     num('wallJumpUp', 'Wall jump up', 'Upward speed at a wall jump (absent: its jump speed).', { group: 'Climbing and walls', when: when('wallJump', true), ...CML.wallJumpUp, step: 0.1, unit: 'm/s' }),
     num('wallJumpLock', 'Wall jump lock', 'How long after a wall jump the input does not steer (absent: until the top of the jump; 0: steers at once; a landing always ends it).', { group: 'Climbing and walls', when: when('wallJump', true), ...CML.wallJumpLock, step: 0.05, unit: 's' }),
+    // Swimming (in a fluid deep enough), either profile.
+    num('swimDepth', 'Swim depth', 'Swims where a fluid stands this share of its height over its feet (wades below it).', { group: 'Swimming', ...CSL.swimDepth, step: 0.05, unit: '×', default: CSD.swimDepth }),
+    num('swimFloat', 'Float depth', 'Share of its height under the surface while it floats.', { group: 'Swimming', ...CSL.swimFloat, step: 0.05, unit: '×', default: CSD.swimFloat }),
+    num('swimSpeed', 'Swim speed', 'How fast it swims (up with jump held, down with the climb action pushed down when one is named).', { group: 'Swimming', ...CSL.swimSpeed, step: 0.1, unit: 'm/s', default: CSD.swimSpeed }),
+    num('swimClimbOut', 'Climb-out height', 'The highest bank over the surface it pulls itself out onto when it swims against it.', { group: 'Swimming', ...CSL.swimClimbOut, step: 0.05, unit: 'm', default: CSD.swimClimbOut }),
   ], { rules: ['The steepest walkable slope is the project setting max_slope_climb_deg; run speed, jump speed and gravity are project settings too (a 3D character may override them).'] }),
   add: { kind: 'menu', value: {} },
   handles: [

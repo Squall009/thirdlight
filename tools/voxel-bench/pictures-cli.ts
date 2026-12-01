@@ -53,6 +53,9 @@ function run(cmd: string, args: readonly string[], logFile: string, env: Record<
   return r.status ?? 1;
 }
 
+/** The screens taken on staging's town (the rest on a fresh backend's yard). */
+const STAGED_SCREENS: readonly ScreenName[] = ['voxel-world-page', 'play-profiler', 'wading', 'world-map'];
+
 const stagingActive = (): boolean => spawnSync('systemctl', ['is-active', '--quiet', 'thirdlight-staging']).status === 0;
 
 async function main(): Promise<number> {
@@ -103,7 +106,7 @@ async function main(): Promise<number> {
         const taken = new Map<ScreenName, PictureResult>();
         const want = screens.map((p) => p.screen);
         try {
-          const staged: ScreenName[] = want.filter((s) => s === 'voxel-world-page' || s === 'play-profiler' || s === 'world-map');
+          const staged: ScreenName[] = want.filter((s) => STAGED_SCREENS.includes(s));
           if (staged.length > 0 && stagingUp) {
             log(`editor screens on staging: ${staged.join(', ')}`);
             const token = readFileSync(join(STAGING.root, 'owner-token'), 'utf8').trim();
@@ -117,7 +120,7 @@ async function main(): Promise<number> {
         } finally {
           await browser.close().catch(() => undefined);
         }
-        for (const p of screens) results.push(taken.get(p.screen) ?? { id: p.id, source: null, settled: false, settle: `not taken: ${p.screen === 'voxel-world-page' || p.screen === 'play-profiler' || p.screen === 'world-map' ? (stagingUp ? 'the screen failed (see the log)' : 'staging did not start') : 'the screen failed (see the log)'}`, specks: null, facts: { screen: p.screen } });
+        for (const p of screens) results.push(taken.get(p.screen) ?? { id: p.id, source: null, settled: false, settle: `not taken: ${STAGED_SCREENS.includes(p.screen) ? (stagingUp ? 'the screen failed (see the log)' : 'staging did not start') : 'the screen failed (see the log)'}`, specks: null, facts: { screen: p.screen } });
       }
     }
   } finally {

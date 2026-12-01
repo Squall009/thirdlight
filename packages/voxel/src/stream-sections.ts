@@ -29,6 +29,7 @@
  *   group's chunks or those nodes are rebuilt from the held results before
  *   it swaps, and go in with it (stream-seams.ts).
  */
+import type { FlowField } from './water/flow';
 import { apronBytes, apronTransfer, buildApron, dependentChunks, type Apron } from './apron';
 import { rulesRef, type AssemblyRuleSet } from './assembly';
 import { joinSections, joinSectionsForDraw, type JoinedChunk, type JoinedDraw, type JoinTimes } from './chunk-join';
@@ -114,6 +115,8 @@ export interface SectionHost {
   readonly rules: AssemblyRuleSet | undefined;
   /** The world's kit piece table the derives choose pieces from (null: none, the default pieces). */
   pieceTable(): PieceTable | null;
+  /** The world's flow records a derive of chunk (cx, cy, cz) hands its liquid (absent, or null: none reach it; stream-flow.ts). */
+  flowNear?(cx: number, cy: number, cz: number): FlowField | null;
   /** The relief mesh a level-0 section derives beside its surfaces (absent, or null for the section: none; relief-ring.ts). */
   relief?(sx: number, sy: number, sz: number): ReliefOptions | null;
   readonly counters: { derives: number; shaderDerives: number; liquidDerives: number; gasDerives: number; staleRefused: number; deriveChecks: number; swaps: number; airDerives: number; cancelledDerives: number };
@@ -586,11 +589,12 @@ export class SectionDerives {
    * Every resident section of storage chunk (cx, cy, cz), and no other, is
    * derived again in `groupId`'s swap: what a change of a kit's pieces for
    * the chunk's materials needs ({@link rederiveBeside} for the pieces its
-   * neighbours take from it).
+   * neighbours take from it); `parts` only those (the liquid part alone, for
+   * a change of the world's flow).
    */
-  rederiveChunk(cx: number, cy: number, cz: number, groupId: number): void {
+  rederiveChunk(cx: number, cy: number, cz: number, groupId: number, parts = ALL_DERIVED_PARTS): void {
     let g = this.group(groupId);
-    for (const s of this.byChunk.get(chunkKey(this.host.grid, cx, cy, cz)) ?? []) g = this.stale(s, 'edit', ALL_DERIVED_PARTS, g);
+    for (const s of this.byChunk.get(chunkKey(this.host.grid, cx, cy, cz)) ?? []) g = this.stale(s, 'edit', parts, g);
   }
 
   /**
@@ -1039,6 +1043,7 @@ export class SectionDerives {
     const k = Math.min(list.length, split);
     const ref = { grid: host.gridId, key: list[0]!.chunk };
     const pieces = host.pieceTable();
+    const flow = keeping && (partial & DERIVED_PART.liquid) === 0 ? null : (host.flowNear?.(cx, cy, cz) ?? null);
     const relief = keeping || rules === undefined || host.relief === undefined ? null : reliefWire(list, (s) => host.relief!(s.sx, s.sy, s.sz));
     for (let j = 0; j < k; j++) {
       const part = list.filter((_, i) => i % k === j);
@@ -1068,6 +1073,7 @@ export class SectionDerives {
         ...(keeping ? { parts: partial } : rules === undefined ? {} : { rules: rulesRef(rules) }),
         ...(keeping || rules === undefined || pieces === null ? {} : { pieces: pieces.bytes }),
         ...(relief == null ? {} : { relief }),
+        ...(flow === null ? {} : { flow }),
         ...(sections === undefined ? {} : { sections }),
       };
       void host.pool.submit<DeriveOutput>({ id, kind: 'derive', lane, distance, input, transfer: payloadTransfer(payload, apronTransfer(a)) }).then((o) => this.answered(id, part, stamps, o));
