@@ -68,13 +68,15 @@ function FieldRow(p: { row: FluidFieldRow; own: FluidFieldValue | undefined; sho
   const set = own !== undefined;
   return (
     <div className="tl-field" title={row.hint} data-fluid-field={`${row.group}.${row.key}`} data-set={set ? '1' : '0'}>
-      <span className="tl-field__label">{row.label}</span>
+      <span className="tl-field__label">
+        {row.label}
+        {set && row.kind !== 'texture' && row.kind !== 'audio' && row.kind !== 'number' && row.kind !== 'vec2' && (
+          <button type="button" className="tl-fluid__clear" aria-label={`${aria} clear`} title="Back to the fallback (the params', the engine's)" onClick={() => p.onSet(undefined)}>
+            ×
+          </button>
+        )}
+      </span>
       {control}
-      {set && row.kind !== 'texture' && row.kind !== 'audio' && row.kind !== 'number' && row.kind !== 'vec2' && (
-        <button type="button" className="tl-btn tl-btn--small" aria-label={`${aria} clear`} title="Back to the fallback (the preset's, the params', the engine's)" onClick={() => p.onSet(undefined)}>
-          ×
-        </button>
-      )}
     </div>
   );
 }

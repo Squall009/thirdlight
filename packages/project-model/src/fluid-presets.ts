@@ -111,11 +111,12 @@ export const FLUID_PRESETS: readonly FluidPreset[] = Object.freeze([
     name: 'lava',
     label: 'Lava',
     what: 'Molten rock: opaque, rough, glowing orange; creeps slowly and lights what is round it.',
-    // Strength 1.5 over an orange glow colour keeps the surface orange under the default tone curve (stronger reads
-    // salmon-white at its middle); the light volume takes the same glow for what it lights.
-    params: { color: '#ff6a1a', emissive: '#ff8c2a', emissiveIntensity: 1.5 },
+    // The fluid draws its glow as glow × its deep colour, so both lean yellow: a red product reads pink once the
+    // default tone curve flattens it (strength 4 over #ff5a14 read salmon-white, 1.5 over #ff8c2a salmon-pink, 1.2
+    // over #ffd080 peach). Under 1 keeps the middle orange; the light volume takes the same glow for what it lights.
+    params: { color: '#ff7a1a', emissive: '#ffd080', emissiveIntensity: 0.8 },
     fluid: {
-      look: { deepColor: '#ff6a1a', shallowColor: '#ffb040', absorption: 40, scattering: 20, roughness: 0.7, refraction: 0, normalScale: 0.3, normalTiling: 0.5, fresnel: 1, glow: true },
+      look: { deepColor: '#ff8a20', shallowColor: '#ffc050', absorption: 40, scattering: 20, roughness: 0.7, refraction: 0, normalScale: 0.3, normalTiling: 0.5, fresnel: 1, glow: true },
       waves: { amplitude: 0.01, wavelength: 6, steepness: 0.1, count: 2, windTurn: 0, windDrive: 0 },
       flow: { speedScale: 0.2, stretch: 0.5, drift: [0, 0], flowRate: flowRateOf('lava') },
       foam: { shoreWidth: 0, speedThreshold: 50, interaction: 0 },
