@@ -2127,9 +2127,10 @@ work as described with a separate water level for when dug into the ground beyon
   box of 2 m columns it covers (x0, z0 as i32, width and depth as u32); then one bit a column, rows of z then x, the
   lowest bit of each byte first (`ceil(width × depth / 8)` bytes). All little-endian. A column outside the box is not
   sea; a mask of another revision is stale. The flood runs over the 0.5 m cells of the sea's surface row (the row
-  holding the level), a cell open where it holds air: the sea is the open cells reached from the box's edge four ways,
+  holding the level), a cell open where it holds air or a gas (a medium is open space): the sea is the open cells reached from the box's edge four ways,
   and a 2 m column is sea where any of its cells is (so a dike one cell thick keeps a polder dry). In a sea column an
-  air cell below the level is the sea's only where its 0.5 m cell column is air from it up to the level (a cave sealed
+  open cell below the level (air, or a gas, whose place the sea takes) is the sea's only where its 0.5 m cell column is
+  open from it up to the level (a cave sealed
   under the sea bed stays dry until a dig opens it) and, where the column holds ground in the surface row, its surface
   cell is joined to the sea inside its chunk column (flooded from the chunk's sea columns open throughout; a mixed
   column it does not reach there keeps all its open cells), the surface cell filled to the level (`@thirdlight/voxel`

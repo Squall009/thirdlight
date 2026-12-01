@@ -475,4 +475,23 @@ describe('the sea at a shore: the mask flooded from the world\'s edge, its cells
       for (const x of [102, 103, 104, 110]) expect(s.voxelAt(x, 11, z, r).material, `polder ${x},${z}`).toBe(0);
     }
   });
+
+  it('takes fog lying on the bay as open space: the sea under and in it, the fog over the level kept', () => {
+    // A fog blanket (a gas, as a fog body writes) over the whole sea, rows 11 … 13, and over the ridge's foot.
+    const s = shore(false);
+    const FOG = 60;
+    for (let x = 0; x < 100; x++) for (let z = 0; z < 128; z++) for (let y = 11; y <= 13; y++) {
+      if (s.voxelAt(x, y, z, { material: 0, role: 0, shape: 0, wetness: 0 }).material === 0) putVoxel(s, x, y, z, FOG, C.gas, 8);
+    }
+    const mask = maskOf(s);
+    expect(seaMaskAt(mask, seaColumnOf(8), seaColumnOf(64)), 'the bay under the fog').toBe(true);
+    expect(seaMaskAt(mask, seaColumnOf(110), seaColumnOf(64)), 'the basin behind the ridge').toBe(false);
+    compose(s, mask);
+    const r = { material: 0, role: 0, shape: 0, wetness: 0 };
+    for (const x of [0, 10, 50, 98]) {
+      expect(s.voxelAt(x, 11, 64, r).role, `sea in the fog's row at x ${x}`).toBe(C.liquid);
+      expect(s.voxelAt(x, 10, 64, r).role, `sea under the fog at x ${x}`).toBe(C.liquid);
+      expect(s.voxelAt(x, 12, 64, r).role, `fog over the level at x ${x}`).toBe(C.gas);
+    }
+  });
 });

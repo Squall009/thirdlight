@@ -11,7 +11,7 @@
  * and a fill can cut one off, so the flood is always whole. A process that
  * starts without it reads the row once.
  */
-import { floodSeaMask, markSeaOpen, markSeaOpenAir, regionFilesColumns, seaMaskAt, seaSurfaceRow, SEA_COLUMN_CELLS, valueMaterial, type DenseChunk, type SeaMask, type SeaSpec } from '@thirdlight/voxel';
+import { floodSeaMask, markSeaOpen, markSeaOpenAir, regionFilesColumns, seaMaskAt, seaSurfaceRow, SEA_COLUMN_CELLS, isGasRole, valueMaterial, valueRole, type DenseChunk, type SeaMask, type SeaSpec } from '@thirdlight/voxel';
 import { writeSeaMask, type FarWorldSource } from './voxel-far-cache';
 
 /** A box of 2 m columns. */
@@ -54,7 +54,8 @@ function readColumn(o: Openness, source: FarWorldSource, cx: number, cz: number)
     if (i >= 0 && k >= 0 && i < o.box.width && k < o.box.depth) o.open[k * o.box.width + i] = 0;
   }
   const cells = source.chunk(cx, cy, cz);
-  if (cells === null || (typeof cells === 'number' && valueMaterial(cells) === 0)) markSeaOpenAir(o.open, o.box, source.grid, cx, cz);
+  // A chunk of one value is open throughout where that value is air or a gas (the sea takes a gas's place).
+  if (cells === null || (typeof cells === 'number' && (valueMaterial(cells) === 0 || isGasRole(valueRole(cells))))) markSeaOpenAir(o.open, o.box, source.grid, cx, cz);
   else if (typeof cells !== 'number') markSeaOpen(o.open, o.box, source.grid, cx, cy, cz, cells as DenseChunk, o.level);
 }
 

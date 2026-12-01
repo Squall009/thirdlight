@@ -5,27 +5,28 @@
  * 2 m column) as the prop overlay is composed, so an ocean costs no region
  * files.
  *
- * **The mask** ({@link floodSeaMask}): the flood runs over the cells of
- * the sea's surface row (the row holding the level; the row under it when
- * the level lies on a cell boundary), a cell open where it holds air: the
- * sea is the open cells reached from the box's edge through open cells,
+ * **The mask** ({@link floodSeaMask}): the flood runs over the cells of the
+ * sea's surface row (the row holding the level; the row under it when the
+ * level lies on a cell boundary), a cell open where it holds air or a gas:
+ * the sea is the open cells reached from the box's edge through open cells,
  * four ways, and a 2 m column is sea where any of its cells is. So a basin
  * below the level that ground surrounds at the surface stays dry (a polder,
  * a valley behind a ridge, behind a dike one cell thick), and a breach that
  * opens a way joins it.
  *
- * **The column rule** ({@link composeSeaCells}): in a sea column an air
+ * **The column rule** ({@link composeSeaCells}): in a sea column an open
  * cell below the level is the sea's liquid only where its 0.5 m cell column
- * is air from it up to the sea's surface row, and, in a column with ground
+ * is open from it up to the sea's surface row and, in a column with ground
  * in the surface row, its surface cell is joined to the sea inside its
- * chunk column (closeUnreached), so a dike inside a column keeps its far
- * side dry: full, the surface row's cell
- * filled to the level (in 15ths, rounded; none when that rounds to 0). A
- * cell holding anything (ground, a built cell, a gas, a liquid, a prop) is
- * kept and closes its cell column below it, so a cave sealed under the sea
- * bed stays dry until a dig opens it (the settle then fills it from the
- * sea). A chunk below the surface row's chunk therefore composes with the
- * openness of the chunks over it ({@link seaOpenThrough}), read from the top
+ * chunk column (closeUnreached: a dike inside a column keeps its far side
+ * dry): full, the surface row's cell filled to the level (in 15ths,
+ * rounded; none when that rounds to 0). A gas is open space: the sea takes
+ * its place (fog lying on a bay keeps no sea out). A cell holding anything
+ * else (ground, a built cell, a liquid, a prop) is kept and closes its cell
+ * column below it, so a cave sealed under the sea bed stays dry until a dig
+ * opens it (the settle then fills it from the sea). A chunk below the
+ * surface row's chunk therefore composes with the openness of the chunks
+ * over it ({@link seaOpenThrough}), read from the top
  * down; {@link SeaChunkSource} reads them.
  *
  * Pure: no I/O.
@@ -35,6 +36,7 @@ import type { DenseChunk } from './dense-chunk';
 import { SEA_MASK_COLUMN_M, seaMaskAt, type SeaMask } from './far-liquid';
 import { decodeInto, scratchOf } from './prop-source';
 import { SHAPE_FULL, VOXEL_ROLE } from './record';
+import { isGasRole } from './role-traits';
 import { regionChunkCodecBytes, type RegionChunkRead } from './region-file';
 import type { ChunkSource } from './region-source';
 
@@ -77,8 +79,8 @@ const SIDE_MAX_Z = 0xf000;
 
 if (SEA_COLUMN_CELLS !== CELL_BITS_SIDE) throw new Error('a sea column\'s cells are 4 × 4 bits');
 
-/** Whether the sea passes cell `i` of a chunk's cells: it holds air. */
-const seaPasses = (cells: DenseChunk, i: number): boolean => cells.material[i] === 0;
+/** Whether the sea passes cell `i` of a chunk's cells: it holds air or a gas (a medium is open space; the sea takes its place, as the level fill does). */
+const seaPasses = (cells: DenseChunk, i: number): boolean => cells.material[i] === 0 || isGasRole(cells.role[i]!);
 
 /** A cell's bit in its column's cells. */
 const cellBit = (x: number, z: number): number => 1 << (((z & 3) << 2) | (x & 3));
@@ -269,7 +271,7 @@ export function seaOpenThrough(cells: DenseChunk | null, grid: ChunkGrid, cx: nu
     const c = lx * e + lz;
     if (open[c] === 0) continue;
     for (let ly = hi; ly >= 0; ly--) {
-      if (cells.material[(((lx << grid.shift) | lz) << grid.shift) | ly] !== 0) {
+      if (!seaPasses(cells, (((lx << grid.shift) | lz) << grid.shift) | ly)) {
         open[c] = 0;
         break;
       }
@@ -296,7 +298,7 @@ export function composeSeaCells(out: DenseChunk, grid: ChunkGrid, cx: number, cy
     const inSea = seaMaskAt(mask, seaColumnOf(cx * e + lx), seaColumnOf(cz * e + lz));
     for (let ly = hi; ly >= 0; ly--) {
       const i = (((lx << grid.shift) | lz) << grid.shift) | ly;
-      if (out.material[i] !== 0) {
+      if (!seaPasses(out, i)) {
         open[c] = 0;
         break;
       }
