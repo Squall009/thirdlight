@@ -346,7 +346,7 @@ describe('the voxel chunk view', () => {
     emit({ type: 'chunk', cx: 0, cy: 0, cz: 0, shaderOnly: false, reliefOnly: false, parts: ALL_DERIVED_PARTS });
     flush();
     expect(view.liquids.triangles).toBe(0);
-    expect(view.liquids.look.built).toBe(false);
+    expect(view.liquids.looks.built).toBe(false);
     const dry = parts.get('0,0,0:mesh')!;
     // A pool on the ground (x 8 … 12: its top cell is y 5), two cells deep, the upper one half filled.
     for (let x = 8; x <= 12; x++) for (let z = 8; z <= 12; z++) for (const [y, shape] of [[5, 15], [6, 7]] as const) s.setVoxel(x, y, z, { material: 6, role: VOXEL_ROLE.liquid, shape, wetness: 0 });
@@ -356,9 +356,12 @@ describe('the voxel chunk view', () => {
     // Its top, a quad a cell (the corners' shore distances differ), and its side toward the lower ground at −x where it
     // pours, a quad a cell face (two rows of five); two triangles a quad.
     expect(view.liquids.triangles).toBe(2 * (25 + 10));
+    expect(view.liquids.quads).toBe(25 + 10);
     expect(water()!.castShadow).toBe(false);
     expect(water()!.receiveShadow).toBe(true);
-    expect((water()!.material as THREE.Material).name).toBe('voxel liquid');
+    // One group, material 6's fluid program (transparent, depth written, both faces).
+    const programs = water()!.material as THREE.Material[];
+    expect(programs.map((m) => [m.name, m.transparent, m.depthWrite, m.side])).toEqual([['voxel liquid', true, true, THREE.DoubleSide]]);
     expect(water()!.geometry.getAttribute('position').getY(0)).toBeGreaterThan(0);
     expect(parts.get('0,0,0:mesh')).toBeGreaterThan(dry);
     // The top layer taken out: only the liquid part changed. Its mesh alone is replaced, no surface built, no grid.

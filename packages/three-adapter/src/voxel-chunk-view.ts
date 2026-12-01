@@ -90,7 +90,7 @@ import { AXIS_PROJECTION_LEVEL, voxelDrawPath } from './voxel-surface-path';
 import { MOVING_CASTER_KEY, STATIC_CASTER_KEY, type StaticShadowRevision } from './shadow-casters';
 import { disposeObjectTree } from './dispose';
 import { VOXEL_GAS_KEY, VoxelGasDraws } from './voxel-gas-draw';
-import { VOXEL_LIQUID_KEY, VoxelLiquidDraws } from './voxel-liquid-draw';
+import { VOXEL_LIQUID_KEY, VoxelLiquidDraws, type VoxelFluidLooks } from './voxel-liquid-draw';
 import { geometryBytes } from './voxel-medium-geometry';
 import { markOccludee, markOccludeeGroup } from './occludees';
 import { SEE_THROUGH_ROOM_DRAW_KEY } from './see-through';
@@ -329,6 +329,8 @@ export interface VoxelChunkViewOptions {
   readonly sharedPieces?: VoxelPieceBatches;
   /** Draw the chunks' liquid parts (default true; false: a comparison of what drawing them costs). */
   readonly liquid?: boolean;
+  /** The page's liquid programs (shared by its views; absent: the view's own, with a still clock). */
+  readonly fluids?: VoxelFluidLooks | null;
   /** Draw the chunks' gas parts (default true; false: a comparison of what drawing them costs). */
   readonly gas?: boolean;
 }
@@ -393,7 +395,7 @@ export class VoxelChunkView {
     this.shadows = opts.shadows === true || this.statics !== null;
     this.fastPaths = opts.fastPaths !== false;
     this.plainCasters = opts.reliefCasters !== 'relief';
-    this.liquids = new VoxelLiquidDraws(opts.surface, this.shadows, opts.liquid !== false, (cx, cy, cz) => this.levels[0]?.get(chunkKey(this.grid, cx, cy, cz)));
+    this.liquids = new VoxelLiquidDraws(opts.fluids ?? null, this.shadows, opts.liquid !== false, (cx, cy, cz) => this.levels[0]?.get(chunkKey(this.grid, cx, cy, cz)));
     this.gases = new VoxelGasDraws({ surface: opts.surface, grid: opts.grid, origin: opts.origin, root: this.root, drawn: opts.gas !== false, find: (cx, cy, cz) => this.levels[0]?.get(chunkKey(this.grid, cx, cy, cz)) });
     this.cells = new Uint16Array(opts.surface.grids.layout.side ** 3);
     if (opts.sharedPieces !== undefined) this.pieces = opts.sharedPieces;

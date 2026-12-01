@@ -1,0 +1,194 @@
+/**
+ * The material library's side of the fluid shader (fluid-shader.ts): the
+ * clock and the waves' wind every fluid draws with, the lighting tier its
+ * costly terms follow (each fluid program made again when it changes), the
+ * clock kept running while a fluid draw holds it (a voxel world's liquid,
+ * which no applied mesh says), the graphs a fluid draw holds in place of
+ * the built-in look (kept past a material change no applied mesh uses them
+ * in), and the water a mesh wears without a material of its own.
+ */
+import { DEFAULT_LIGHTING_TIER, resolveVoxelFluid, waterParamsAsFluid, type LightingTier } from '@thirdlight/project-model';
+import type * as THREE from 'three';
+import * as TSLTyped from 'three/tsl';
+import { MeshStandardNodeMaterial } from 'three/webgpu';
+
+import type { N } from './effects-tsl';
+import { applyFluidShader, FLUID_TERMS_BY_TIER, FluidUniforms, type FluidEnv, type FluidSurface, type FluidTerms } from './fluid-shader';
+import { recordGlow } from './material-glow';
+import type { GraphFluid } from './material-graph-types';
+
+const TSL: N = TSLTyped;
+
+/** The material library's side of the fluid shader, for the voxel liquid draw and mesh water. */
+export interface FluidLibrary {
+  readonly env: FluidEnv;
+  /** The costly terms the fluid programs draw at the tier now. */
+  terms(): FluidTerms;
+  /** The view's lighting tier (each frame; a change makes the fluid programs again). */
+  setTier(tier: LightingTier): void;
+  /** Called after the tier changed (a draw makes its fluid programs again); returns the unsubscribe. */
+  onTier(listener: () => void): () => void;
+  /** A fluid draw keeps the clock running while it holds (the voxel worlds' liquid); returns the release. */
+  hold(): () => void;
+  /** A texture asset, held by `holder` until {@link release}. */
+  texture(assetId: string, holder: string): Promise<THREE.Texture | null>;
+  release(holder: string): void;
+  /**
+   * Material `materialId`'s graph compiled for a fluid draw (its `fluid` node reads `inputs`; its vertices moved by
+   * `vertexOffset`), held until its release; null: no such graph material.
+   */
+  graph(materialId: string, inputs: GraphFluid, vertexOffset: N): { readonly material: THREE.Material; release(): void } | null;
+  /** The water a mesh draws with when no material is put on it (a spline's made water): the fluid's defaults, the library's own. */
+  meshWater(): THREE.Material;
+}
+
+/**
+ * What a mesh of the `water` kind hands the fluid shader: no bed or shore of its own (the shore's foam reads the
+ * scene's depth under it), no flow but its drift, the waves on every vertex, its texture coordinates for the detail.
+ */
+export function meshFluidSurface(): FluidSurface {
+  return { depth: null, shore: null, flow: TSL.vec3(0, 0, 0), waveOn: TSL.float(1), top: TSL.smoothstep(0.3, 0.7, TSL.normalWorld.y), uv: TSL.uv(), uvFlow: TSL.vec2(0, 0) };
+}
+
+/** A compiled graph of the library's as a fluid draw takes it (its digest, its material). */
+interface FluidGraphEntry {
+  readonly digest: string;
+  readonly material: THREE.Material;
+}
+
+export class LibraryFluids {
+  private tier: LightingTier = DEFAULT_LIGHTING_TIER;
+  /** The mesh fluids' programs, made again when the tier changes. */
+  private readonly refresh = new Map<THREE.Material, () => void>();
+  private readonly tierListeners = new Set<() => void>();
+  private holds = 0;
+  /** Compiled graphs fluid draws hold (by digest, counted). */
+  private readonly digests = new Map<string, number>();
+  private water: { readonly material: MeshStandardNodeMaterial; readonly release: () => void } | null = null;
+
+  constructor(
+    readonly env: FluidEnv,
+    private readonly loadTexture: (assetId: string, holder: string) => Promise<THREE.Texture | null>,
+    private readonly releaseTextures: (holder: string) => void,
+    private readonly changed: () => void,
+  ) {}
+
+  /** Some fluid draw holds the clock running. */
+  get holding(): boolean {
+    return this.holds > 0;
+  }
+
+  /** Whether a fluid draw holds compiled graph `digest`. */
+  holdsGraph(digest: string): boolean {
+    return this.digests.has(digest);
+  }
+
+  terms(): FluidTerms {
+    return FLUID_TERMS_BY_TIER[this.tier];
+  }
+
+  /**
+   * A mesh material of the `water` kind made the fluid shader's: its params (and textures) read as a fluid block's,
+   * its normal map `normalMap()`'s when that has arrived. Returns its refresh (made again when its texture arrives).
+   */
+  meshFluid(m: MeshStandardNodeMaterial, params: Readonly<Record<string, unknown>>, textures: Readonly<Record<string, string>>, normalMap: () => THREE.Texture | null): () => void {
+    const uniforms = new FluidUniforms(resolveVoxelFluid(waterParamsAsFluid(params, textures)), recordGlow(params));
+    const refresh = (): void => void applyFluidShader(m, uniforms, meshFluidSurface(), this.env, this.terms(), normalMap());
+    refresh();
+    this.refresh.set(m, refresh);
+    return refresh;
+  }
+
+  /** A mesh fluid's material was disposed. */
+  forget(m: THREE.Material): void {
+    this.refresh.delete(m);
+  }
+
+  /**
+   * The {@link FluidLibrary} over these: `compile` a material's graph for a fluid draw (null: none), `unused` a
+   * compiled graph no fluid draw holds any more (the library drops it unless a mesh still wears it).
+   */
+  library(compile: (materialId: string, inputs: GraphFluid, vertexOffset: N) => FluidGraphEntry | null, unused: (digest: string) => void): FluidLibrary {
+    return {
+      env: this.env,
+      terms: () => this.terms(),
+      setTier: (tier) => this.setTier(tier),
+      onTier: (listener) => {
+        this.tierListeners.add(listener);
+        return () => void this.tierListeners.delete(listener);
+      },
+      hold: () => this.hold(),
+      texture: (assetId, holder) => this.loadTexture(assetId, holder),
+      release: (holder) => this.releaseTextures(holder),
+      graph: (materialId, inputs, vertexOffset) => {
+        const e = compile(materialId, inputs, vertexOffset);
+        if (e === null) return null;
+        const digest = e.digest;
+        this.digests.set(digest, (this.digests.get(digest) ?? 0) + 1);
+        let held = true;
+        return {
+          material: e.material,
+          release: () => {
+            if (!held) return;
+            held = false;
+            const n = (this.digests.get(digest) ?? 1) - 1;
+            if (n > 0) this.digests.set(digest, n);
+            else {
+              this.digests.delete(digest);
+              unused(digest);
+            }
+          },
+        };
+      },
+      meshWater: () => this.meshWater(),
+    };
+  }
+
+  private setTier(tier: LightingTier): void {
+    if (tier === this.tier) return;
+    this.tier = tier;
+    for (const [m, refresh] of this.refresh) {
+      refresh();
+      m.needsUpdate = true;
+    }
+    for (const l of this.tierListeners) l();
+    this.changed();
+  }
+
+  private hold(): () => void {
+    this.holds += 1;
+    let held = true;
+    return () => {
+      if (!held) return;
+      held = false;
+      this.holds -= 1;
+    };
+  }
+
+  private meshWater(): THREE.Material {
+    if (this.water !== null) return this.water.material;
+    const m = new MeshStandardNodeMaterial();
+    m.name = 'water';
+    const uniforms = new FluidUniforms();
+    const refresh = (): void => void applyFluidShader(m, uniforms, meshFluidSurface(), this.env, this.terms());
+    refresh();
+    this.refresh.set(m, refresh);
+    const release = this.hold();
+    this.water = {
+      material: m,
+      release: () => {
+        release();
+        this.refresh.delete(m);
+        m.dispose();
+      },
+    };
+    return m;
+  }
+
+  dispose(): void {
+    this.water?.release();
+    this.water = null;
+    this.refresh.clear();
+    this.tierListeners.clear();
+  }
+}

@@ -468,6 +468,8 @@ export class AdapterFrame {
     // The wind zones where their objects stand now (the wind map round the eye is filled again only when they or the eye's square change).
     p.materials.library?.setWindZones(p.entities.windZonesNow());
     p.materials.library?.setViewEye(viewCull.view.eye[0]!, viewCull.view.eye[1]!, viewCull.view.eye[2]!);
+    // The fluid programs draw the costly terms the view's lighting tier has (made again only when it changes).
+    p.materials.library?.fluid.setTier(p.qualityControl.tier());
     // Then what is hidden behind what is in front of it (what the frustum, the rooms and isolation left drawn, and
     // the cover chosen for this view).
     p.occlusion.update();

@@ -65,6 +65,11 @@ const SIDE = EDGE + 2;
 /** A grid of the volume's: a chunk's shader grid (34³ with its border) or its one entry. */
 export type VolumeChunkGrid = Uint16Array | number;
 
+/** Where the volume reads a chunk's grid by `cx,cy,cz` (a map of them, or the grids with glowing liquid written in). */
+export interface VolumeGridSource {
+  get(key: string): VolumeChunkGrid | undefined;
+}
+
 /**
  * The radiance a material's surfaces give off into the volume (linear rgb; null: it does not glow): its look's glow
  * times the mean of what it draws, the tint times its wall set's texture mean of colour × glow mask (the side terrain
@@ -174,7 +179,7 @@ export function volumeCellGlow(grid: Uint16Array, c: readonly number[], x: numbe
 }
 
 /** A brick's 64 colours (cell x, then y, then z) from the grid of the chunk holding it; 0 where none. */
-export function volumeBrickColours(bx: number, by: number, bz: number, grids: ReadonlyMap<string, VolumeChunkGrid>, colours: VolumeColourCache, out: Uint32Array): void {
+export function volumeBrickColours(bx: number, by: number, bz: number, grids: VolumeGridSource, colours: VolumeColourCache, out: Uint32Array): void {
   out.fill(0);
   const c = [Math.floor((bx * 4) / EDGE), Math.floor((by * 4) / EDGE), Math.floor((bz * 4) / EDGE)];
   const g = grids.get(`${c[0]},${c[1]},${c[2]}`);
@@ -183,7 +188,7 @@ export function volumeBrickColours(bx: number, by: number, bz: number, grids: Re
 }
 
 /** A brick's 64 glow words (as {@link volumeBrickColours}); whether any is not 0. */
-export function volumeBrickGlows(bx: number, by: number, bz: number, grids: ReadonlyMap<string, VolumeChunkGrid>, colours: VolumeColourCache, out: Uint32Array): boolean {
+export function volumeBrickGlows(bx: number, by: number, bz: number, grids: VolumeGridSource, colours: VolumeColourCache, out: Uint32Array): boolean {
   out.fill(0);
   const c = [Math.floor((bx * 4) / EDGE), Math.floor((by * 4) / EDGE), Math.floor((bz * 4) / EDGE)];
   const g = grids.get(`${c[0]},${c[1]},${c[2]}`);

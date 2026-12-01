@@ -390,6 +390,8 @@ export class SceneVoxels {
       ...(this.host.arrayBytes !== undefined ? { textures: (_map: unknown, set: TextureSlotSet) => this.loadArray(set), release: (t: THREE.Texture) => t.dispose() } : {}),
       residency: { level: () => adapter().qualityLevelSettings?.() ?? null, limit: (t, level) => this.textureStreamer.limit(t, level) },
       // The worlds' answers of the rooms the see-through subjects stand in (the view's previews cut and fade them).
+      // The liquid draws with the view's material library (its clock, the waves' wind, the tier's terms, graphs).
+      fluid: () => adapter().materialLibrary?.()?.fluid ?? null,
       rooms: this.views.rooms,
     });
   }

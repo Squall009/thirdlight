@@ -13,7 +13,8 @@
  * - kit: UV0 is shifted by the object's world X / uvPeriod (per piece or
  *   instance, so the detail atlas flows across joins); a macro normal on UV1 is
  *   blended over the detail normal (whiteout). AO stays on its own UV set.
- * - water: a scrolling normal map and a fresnel mix of two colours.
+ * - water: the fluid shader (fluid-shader.ts), its params read as a fluid
+ *   block's (project-model `waterParamsAsFluid`).
  * - trim: drawn as the layered surface it is, a graph material
  *   (project-model `trimSurfaceMaterial`): the sheet's three maps, each read
  *   once inside its rows; COLOR_0 R as occlusion, B as wetness.
@@ -85,6 +86,11 @@ import { WindField, type WindFieldWind, type WindSample, type WindZoneLike } fro
 import { InteractionField } from './interaction-field';
 import { SubjectBend } from './subject-bend';
 import { installFoliage } from './foliage-nodes';
+import { fluidOrder } from './fluid-shader';
+import { LibraryFluids, type FluidLibrary } from './material-library-fluid';
+import type { GraphFluid } from './material-graph-types';
+
+export type { FluidLibrary };
 import { withPaint } from './vertex-paint-draw';
 import type { N as TslNode } from './effects-tsl';
 import type { ResourceManager } from '@thirdlight/runtime';
@@ -191,6 +197,8 @@ export interface MaterialLibrary {
   globalWind(): ReturnType<WindField['global']>;
   /** What presses into foliage round the camera (the field every foliage material reads; the level's interactor view runs it each frame). */
   readonly interaction: InteractionField;
+  /** What the fluid shader draws with: its clock and wind, the tier's terms, the clock's holds, textures, and graphs in place of its look. */
+  readonly fluid: FluidLibrary;
   /**
    * The wind at a world ground point, as a node any shader or compute pass may read: `windSample(vec2(x, z))` is
    * vec4(direction x, direction z, strength with gusts, turbulence) — the global wind, the zones' map round the
@@ -434,6 +442,7 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
   };
   const disposeBuilt = (m: THREE.Material): void => {
     retired.add(m);
+    fluids.forget(m);
     m.dispose();
     for (const key of ownTextures.get(m) ?? []) releaseShared(key);
     ownTextures.delete(m);
@@ -481,6 +490,8 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
   const refreshNodes = (m: THREE.Material): void => {
     nodeRefresh.get(m)?.();
   };
+  /** The fluid shader's side: its clock and the waves' wind, the tier, the clock's holds, the graphs fluid draws hold. */
+  const fluids = new LibraryFluids({ time: nodeGlobals.time, wind: windField.waveSample }, (id, holder) => texture(id, holder), (holder) => holds.releaseHolder(holder), () => options.onChange?.());
 
   /** What a built material depends on: its definition, and a decal's trim sheet (its cell and textures are read from there). */
   const defKeyOf = (d: MaterialDefLike): string => {
@@ -579,7 +590,7 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
     }
     if (def.shader === 'foliage') installFoliageNodes(m, p);
     else if (def.shader === 'kit') installKitNodes(m, def);
-    else if (def.shader === 'water') installWaterNodes(m, p);
+    else if (def.shader === 'water') installFluidNodes(m, def);
     else if (p['paintTint'] === true) {
       // Vertex paint tints the albedo: RGB the tint, A how much (unpainted: none); unpainted meshes build the plain colour.
       (m as unknown as MeshStandardNodeMaterial).colorNode = withPaint(TSL.materialColor, (c: TslNode, paint: TslNode) => TSL.vec4(c.rgb.mul(TSL.mix(TSL.vec3(1, 1, 1), paint.rgb, paint.a)), c.a)) as MeshStandardNodeMaterial['colorNode'];
@@ -803,36 +814,12 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
     }
   }
 
-  function installWaterNodes(m: THREE.MeshStandardMaterial, p: MaterialDefLike['params']): void {
+  /** A `water` material as the fluid shader: its params (and normal map) read as a fluid block's. */
+  function installFluidNodes(m: THREE.MeshStandardMaterial, def: MaterialDefLike): void {
     animatedCount += 1;
-    m.transparent = true;
-    m.opacity = num(p['opacity'], 0.8);
-    m.roughness = num(p['roughness'], 0.1);
-    m.color.set(typeof p['color'] === 'string' ? p['color'] : '#1d5f8a');
-    const [fx, fy] = vec2(p['flow'], [0.05, 0.02]);
-    const flow = TSL.uniform(new THREE.Vector2(fx, fy));
-    const waveScale = TSL.uniform(num(p['waveScale'], 2));
-    const shallow = TSL.uniform(new THREE.Color(typeof p['shallowColor'] === 'string' ? p['shallowColor'] : '#4fb3c9'));
-    const fresnel = TSL.uniform(num(p['fresnel'], 3));
-    const nm = m as unknown as MeshStandardNodeMaterial;
-    const refresh = (): void => {
-      const t = m.normalMap;
-      if (t === null) {
-        nm.normalNode = null;
-        return;
-      }
-      // The normal map's own transform, then the wave scale and the flow over time.
-      if (t.matrixAutoUpdate) t.updateMatrix();
-      const base = TSL.uniform(t.matrix).mul(TSL.vec3(TSL.uv(t.channel), 1)).xy;
-      const waves = base.mul(waveScale).add(flow.mul(nodeGlobals.time));
-      nm.normalNode = TSL.normalMap(TSL.texture(t, waves), TSL.materialReference('normalScale', 'vec2'));
-    };
-    refresh();
+    // Its normal map arrives as the material's own (loadSlot): the program is made again with it.
+    const refresh = fluids.meshFluid(m as unknown as MeshStandardNodeMaterial, def.params, def.textures, () => m.normalMap);
     nodeRefresh.set(m, refresh);
-    // Fresnel from the unmapped view-space normal: shallow colour face-on, the water colour at grazing angles.
-    const c = TSL.vec4(TSL.materialColor as unknown as ReturnType<typeof TSL.vec4>);
-    const f = TSL.pow(TSL.float(1).sub(TSL.clamp(TSL.abs(TSL.dot(TSL.normalize(TSL.positionView.negate()), TSL.normalViewGeometry)), 0, 1)), fresnel);
-    nm.colorNode = TSL.vec4(TSL.mix(shallow, c.rgb, TSL.clamp(f.mul(1.5), 0, 1)), c.a);
   }
 
   // ---- Graph materials ---------------------------------------------------
@@ -842,6 +829,8 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
     readonly digest: string;
     readonly def: MaterialDefLike;
     readonly surface: GraphSurface | undefined;
+    /** A fluid draw's terms (its `fluid` node) and the waves' vertex offset its draw keeps (absent: not a fluid's). */
+    readonly fluid: { readonly inputs: GraphFluid; readonly vertexOffset: TslNode } | undefined;
     readonly material: THREE.Material;
     compiled: CompiledMaterialGraph;
   }
@@ -975,7 +964,7 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
       const sheet = defs.get(id);
       return sheet?.shader === 'trim' ? (sheet.trim ?? null) : null;
     });
-  const compileEntry = (def: MaterialDefLike, digest: string, surface: GraphSurface | undefined): CompiledMaterialGraph => {
+  const compileEntry = (def: MaterialDefLike, digest: string, surface: GraphSurface | undefined, fluid?: GraphFluid): CompiledMaterialGraph => {
     const sampledNow: THREE.Texture[] = [];
     const paramOf = new Map<string, string>();
     for (const p of def.parameters ?? []) if (p.type === 'texture' && typeof p.default === 'string' && p.default !== '') paramOf.set(p.default, `${def.materialId}\u0000${p.key}`);
@@ -1004,7 +993,7 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
       return { assetId: prev, texture: t };
     };
     const trim = rowsOf(def);
-    const compiled = compileMaterialGraph({ graph: def.graph!, ...(def.parameters !== undefined ? { parameters: def.parameters } : {}), ...(trim !== null ? { trim } : {}) }, { globals: { ...nodeGlobals, windAt: (p: TslNode) => windField.sample(p) }, texture, standIn, fn: fnOf, overrideKey: digest, ...(surface !== undefined ? { surface } : {}) });
+    const compiled = compileMaterialGraph({ graph: def.graph!, ...(def.parameters !== undefined ? { parameters: def.parameters } : {}), ...(trim !== null ? { trim } : {}) }, { globals: { ...nodeGlobals, windAt: (p: TslNode) => windField.sample(p) }, texture, standIn, fn: fnOf, overrideKey: digest, ...(surface !== undefined ? { surface } : {}), ...(fluid !== undefined ? { fluid } : {}) });
     sampledBy.set(compiled, sampledNow);
     return compiled;
   };
@@ -1028,9 +1017,10 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
   };
   function recompile(e: GraphEntry): void {
     const old = e.compiled;
-    e.compiled = compileEntry(e.def, e.digest, e.surface);
+    e.compiled = compileEntry(e.def, e.digest, e.surface, e.fluid?.inputs);
     holdGraphTextures(e);
     applyGraphNodes(e.material as unknown as MeshStandardNodeMaterial, e.compiled);
+    fluidGraphDraw(e);
     markSampled(e);
     // The previous compile's data placeholders go with it, and the textures it alone drew (a stand-in replaced).
     for (const t of old.ownedTextures) t.dispose();
@@ -1059,17 +1049,27 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
     for (const t of e.compiled.ownedTextures) t.dispose();
   };
 
+  /** A fluid's graph draws as the fluid shader orders it, its vertices moved by the waves (whatever its own offset says). */
+  const fluidGraphDraw = (e: GraphEntry): void => {
+    if (e.fluid === undefined) return;
+    const m = e.material as unknown as MeshStandardNodeMaterial;
+    m.positionNode = TSL.positionGeometry.add(e.fluid.vertexOffset);
+    fluidOrder(m);
+  };
+
   /** The shared compiled material of a graph material (a texture override, or a surface, makes a variant). */
-  const graphMaterial = (def: MaterialDefLike, surface?: GraphSurface): GraphEntry => {
+  const graphMaterial = (def: MaterialDefLike, surface?: GraphSurface, fluid?: GraphEntry['fluid']): GraphEntry => {
     const trim = rowsOf(def);
     const canonical = materialGraphCanonical({ graph: def.graph!, ...(def.parameters !== undefined ? { parameters: def.parameters } : {}), ...(trim !== null ? { trim } : {}) }, fnOf);
-    const digest = surface === undefined ? digestOf(canonical) : `${digestOf(canonical)}|${surface.key}`;
+    const base = surface === undefined ? digestOf(canonical) : `${digestOf(canonical)}|${surface.key}`;
+    const digest = fluid === undefined ? base : `${base}|${fluid.inputs.key}`;
     const have = graphEntries.get(digest);
     if (have !== undefined && have.canonical === canonical) return have;
     if (have !== undefined) disposeEntry(have);
-    const compiled = compileEntry(def, digest, surface);
+    const compiled = compileEntry(def, digest, surface, fluid?.inputs);
     const material = buildGraphMaterial(compiled, def.name);
-    const e: GraphEntry = { canonical, digest, def, surface, material, compiled };
+    const e: GraphEntry = { canonical, digest, def, surface, fluid, material, compiled };
+    fluidGraphDraw(e);
     graphEntries.set(digest, e);
     markSampled(e);
     holdGraphTextures(e);
@@ -1258,8 +1258,8 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
         assign(root, a.mapping, a.overrides);
         for (const l of reassigned) l(root);
       }
-      // Compiled graphs no applied mesh uses any more (a later apply recompiles).
-      for (const digest of [...graphEntries.keys()]) if (!usedDigests.has(digest)) dropGraph(digest);
+      // Compiled graphs no applied mesh and no fluid draw uses any more (a later apply recompiles).
+      for (const digest of [...graphEntries.keys()]) if (!usedDigests.has(digest) && !fluids.holdsGraph(digest)) dropGraph(digest);
       for (const l of definitionListeners) l();
       options.onChange?.();
     },
@@ -1295,9 +1295,15 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
       return () => void reassigned.delete(listener);
     },
     interaction,
+    fluid: fluids.library((materialId, inputs, vertexOffset) => {
+      const def = defs.get(materialId);
+      return disposed || def?.graph === undefined ? null : graphMaterial(def, undefined, { inputs, vertexOffset });
+    }, (digest) => void (!usedDigests.has(digest) && (graphRefs.get(digest) ?? 0) <= 0 && dropGraph(digest))),
     ...viewMethods(nodeGlobals, windField),
     ...clock.methods,
     animated() {
+      // A fluid draw moves with the clock (the Scene view's held wind too).
+      if (fluids.holding) return true;
       if (applied.size === 0) return false;
       // Held wind: foliage stands still, so only water (and animated graphs) keep the view drawing.
       if (clock.held() ? [...built.values()].some((b) => b.water) : animatedCount > 0) return true;
@@ -1363,6 +1369,7 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
     },
     dispose() {
       disposed = true;
+      fluids.dispose();
       for (const field of [windField, interaction]) field.dispose();
       for (const b of built.values()) disposeBuilt(b.material);
       built.clear();

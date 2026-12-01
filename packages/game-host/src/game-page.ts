@@ -865,6 +865,8 @@ function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, adapter
     },
     walkFeed: (feed) => walkFeed(feed),
     rooms,
+    // The liquid draws with the scene's material library (its clock, the waves' wind, the tier's terms, graphs).
+    fluid: () => adapter()?.materialLibrary?.()?.fluid ?? null,
     // The light volume's lamps: the clustered lights' record of them.
     lamps: () => adapter()?.localLights?.() ?? null,
   });

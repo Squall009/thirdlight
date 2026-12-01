@@ -7,8 +7,9 @@
  */
 import { MATERIAL_BITS } from '@thirdlight/voxel';
 
-import { VolumeColourCache, volumeBrickColours, volumeBrickGlows, volumeLookKey, volumeMaterialBricks, type VolumeBounceMeans, type VolumeChunkGrid } from './voxel-light-volume-colours';
+import { VolumeColourCache, volumeBrickColours, volumeBrickGlows, volumeLookKey, volumeMaterialBricks, type VolumeBounceMeans, type VolumeChunkGrid, type VolumeGridSource } from './voxel-light-volume-colours';
 import { volumeBrickEmitters } from './voxel-light-volume-emitters';
+import { VolumeLiquidGlow } from './voxel-light-volume-liquid';
 import { VOLUME_BRICK_VOLUME, volumeBrickKey } from './voxel-light-volume-layout';
 import type { VoxelMaterialLook } from './voxel-surface';
 
@@ -27,6 +28,9 @@ export interface VolumeLookWriter {
 }
 
 export class VolumeLookWatch {
+  /** The grids the glows and emitters read: the shader grids with glowing liquid's cells written in. */
+  readonly liquid: VolumeLiquidGlow;
+
   /** What each voxel id's look gave the volume when last looked at (null: not yet). */
   private keys: string[] | null = null;
   /** Chunks to look through for the ids a record edit changed (an edit while one waits adds its ids). */
@@ -41,6 +45,11 @@ export class VolumeLookWatch {
   /** Record edits that changed what the volume reads, and the ids the last one changed. */
   edits = 0;
   lastIds = 0;
+
+  /** `cells`: the level-0 chunks' shader grids (by `cx,cy,cz`) the volume keeps. */
+  constructor(cells: ReadonlyMap<string, VolumeChunkGrid>) {
+    this.liquid = new VolumeLiquidGlow(cells, (m) => this.glowIds.has(m));
+  }
 
   /** Chunks waiting to be looked through. */
   get waiting(): number {
@@ -92,13 +101,13 @@ export class VolumeLookWatch {
    * Chunks looked through while `more()` says so (one at least): for each, the level-0 bricks (world bricks lo … hi)
    * holding the cells beside a changed material are handed to `found`.
    */
-  drain(more: () => boolean, grids: ReadonlyMap<string, VolumeChunkGrid>, found: (lo: readonly number[], hi: readonly number[]) => void): void {
+  drain(more: () => boolean, found: (lo: readonly number[], hi: readonly number[]) => void): void {
     let n = 0;
     for (const [key, ids] of this.pending) {
       if (n > 0 && !more()) return;
       n++;
       this.pending.delete(key);
-      const grid = grids.get(key);
+      const grid = this.liquid.get(key);
       if (grid === undefined) continue;
       const box = volumeMaterialBricks(grid, key.split(',').map(Number), ids);
       if (box !== null) found(box[0], box[1]);
@@ -130,10 +139,11 @@ export class VolumeLookWatch {
   }
 
   /**
-   * The bricks' colours and glows made and written (a brick that glows nowhere writes no glow unless its slot held one),
-   * and their emitters made (`reach`: an emitter's, metres).
+   * The bricks' colours (from `grids`) and glows (from those grids with glowing liquid written in, {@link liquid}) made and
+   * written (a brick that glows nowhere writes no glow unless its slot held one), and their emitters made (`reach`: an
+   * emitter's, metres).
    */
-  write(bricks: Iterable<VolumeLookBrick>, grids: ReadonlyMap<string, VolumeChunkGrid>, look: (material: number) => VoxelMaterialLook, means: VolumeBounceMeans | null, gpu: VolumeLookWriter, reach: number): void {
+  write(bricks: Iterable<VolumeLookBrick>, grids: VolumeGridSource, look: (material: number) => VoxelMaterialLook, means: VolumeBounceMeans | null, gpu: VolumeLookWriter, reach: number): void {
     const colours = new VolumeColourCache(look, means);
     const words = new Uint32Array(VOLUME_BRICK_VOLUME);
     for (const b of bricks) {
@@ -141,10 +151,10 @@ export class VolumeLookWatch {
       volumeBrickColours(b.bx, b.by, b.bz, grids, colours, words);
       gpu.writeAlbedo(b.slot, words);
       const key = volumeBrickKey(b.bx, b.by, b.bz, 0);
-      if (volumeBrickGlows(b.bx, b.by, b.bz, grids, colours, words)) {
+      if (volumeBrickGlows(b.bx, b.by, b.bz, this.liquid, colours, words)) {
         gpu.writeGlow(b.slot, words);
         this.glowSlots.add(b.slot);
-        const e = volumeBrickEmitters(b.bx, b.by, b.bz, grids, colours, reach);
+        const e = volumeBrickEmitters(b.bx, b.by, b.bz, this.liquid, colours, reach);
         const had = this.emitters.get(key);
         if (had === undefined || had.length !== e.length || had.some((v, i) => v !== e[i])) {
           this.emitters.set(key, e);

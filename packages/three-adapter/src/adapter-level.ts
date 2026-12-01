@@ -118,6 +118,7 @@ export function createAdapterLevel(d: AdapterLevelDeps): AdapterLevel {
     tuning: graph.lodTuning,
     changed,
     drawn: opts.splines !== false,
+    ...(materialLibrary !== null ? { water: () => materialLibrary.fluid.meshWater() } : {}),
   });
   // They hear what enters and leaves the scene and what moved from the render graph (none walks the scene).
   const movers = new SceneMovers();

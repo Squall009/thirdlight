@@ -102,6 +102,8 @@ export class WindField {
   private readonly ownNoise = noiseTexture();
   // Read at explicit places only: no texture transform per read and draw.
   private readonly noiseNode = untransformedTexture(this.ownNoise);
+  // The engine's pattern alone, whatever the scene's: what the fluids' waves read, as the simulation does.
+  private readonly engineNoiseNode = untransformedTexture(this.ownNoise);
   private readonly floats = new Float32Array(WIND_MAP_TEXELS * WIND_MAP_TEXELS * WIND_MAP_CHANNELS);
   private values: WindValues = windValues({ direction: [1, 0], strength: 0.5, gust: 0.4, gustFrequency: 0.3, turbulence: 0.3 });
   private octaveShares: { scale: number; speed: number } = { ...WIND_DEFAULTS.octave };
@@ -243,10 +245,10 @@ export class WindField {
   }
 
   /** The gust pattern at a ground point for a pattern moved `offset` metres, with the layers' reads shifted by `shift` (tile units). */
-  private pattern(p: N, offset: N, scale: N, shift: N): N {
+  private pattern(noise: N, p: N, offset: N, scale: N, shift: N): N {
     const o = this.octave;
-    const first = this.noiseNode.sample(p.sub(offset).div(scale).add(shift)).level(0).r;
-    const second = this.noiseNode.sample(p.sub(offset.mul(o.y)).div(scale.mul(o.x)).add(shift).add(vec2(WIND_SECOND_LAYER_SHIFT[0], WIND_SECOND_LAYER_SHIFT[1]))).level(0).r;
+    const first = noise.sample(p.sub(offset).div(scale).add(shift)).level(0).r;
+    const second = noise.sample(p.sub(offset.mul(o.y)).div(scale.mul(o.x)).add(shift).add(vec2(WIND_SECOND_LAYER_SHIFT[0], WIND_SECOND_LAYER_SHIFT[1]))).level(0).r;
     return first.mul(WIND_LAYER_SHARE[0]).add(second.mul(WIND_LAYER_SHARE[1]));
   }
 
@@ -254,7 +256,17 @@ export class WindField {
    * The wind at a world ground point `p` (vec2 x, z), in the vertex stage:
    * vec4(direction x, direction z, strength with gusts, turbulence).
    */
-  readonly sample: WindSample = Fn(([p]: [N]): N => {
+  readonly sample: WindSample = this.sampler(() => this.noiseNode);
+
+  /**
+   * The wind as the fluids' waves read it: as {@link sample}, but the gust pattern always the engine's own (project-model
+   * `makeWindNoise`), never a scene's noise texture, since the simulation's waves (`windGust`) can read only that one.
+   */
+  readonly waveSample: WindSample = this.sampler(() => this.engineNoiseNode);
+
+  private sampler(noiseOf: () => N): WindSample {
+    return Fn(([p]: [N]): N => {
+    const noise = noiseOf();
     const a = vec4(this.globalA).toVar();
     const b = vec4(this.globalB).toVar();
     If(this.window.rect.w.greaterThan(0), () => {
@@ -272,8 +284,8 @@ export class WindField {
     const gb = this.globalB;
     // The global pattern: its scroll is the page's (exact), so it reads the same everywhere zones leave it.
     const s = this.scroll;
-    const first = this.noiseNode.sample(p.div(gb.y).sub(s.xy)).level(0).r;
-    const second = this.noiseNode.sample(p.div(gb.y.mul(this.octave.x)).sub(s.zw).add(vec2(WIND_SECOND_LAYER_SHIFT[0], WIND_SECOND_LAYER_SHIFT[1]))).level(0).r;
+    const first = noise.sample(p.div(gb.y).sub(s.xy)).level(0).r;
+    const second = noise.sample(p.div(gb.y.mul(this.octave.x)).sub(s.zw).add(vec2(WIND_SECOND_LAYER_SHIFT[0], WIND_SECOND_LAYER_SHIFT[1]))).level(0).r;
     const gust = first.mul(WIND_LAYER_SHARE[0]).add(second.mul(WIND_LAYER_SHARE[1])).toVar();
     // Where a zone moved the pattern: two flowing reads half a period apart, blended in by the zone's weight.
     If(b.w.greaterThan(0), () => {
@@ -281,7 +293,7 @@ export class WindField {
       const flow = (k: number): { n: N; w: N } => {
         const f = fract(phase.add(k));
         const restart = fract(floor(phase.add(k)).mul(vec2(WIND_FLOW_RESTART[0], WIND_FLOW_RESTART[1])));
-        const n = this.pattern(p, dir.mul(b.x).mul(f).mul(WIND_FLOW_PERIOD_S), b.y, restart);
+        const n = this.pattern(noise, p, dir.mul(b.x).mul(f).mul(WIND_FLOW_PERIOD_S), b.y, restart);
         return { n, w: float(1).sub(abs(f.mul(2).sub(1))) };
       };
       const r0 = flow(0);
@@ -291,7 +303,8 @@ export class WindField {
       gust.assign(mix(gust, local, b.w));
     });
     return vec4(dir, a.z.add(a.w.mul(gust)), b.z);
-  });
+    });
+  }
 
   dispose(): void {
     this.mapA.dispose();

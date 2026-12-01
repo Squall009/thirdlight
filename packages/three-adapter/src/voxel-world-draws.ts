@@ -76,7 +76,9 @@ import type { ClusterLights } from './cluster-build';
 import * as THREE from 'three';
 import { frameSliceMs, residentBytes, threadProfiler, wallClock } from '@thirdlight/shared';
 import { chunkGrid, FloatingOrigin, MATERIAL_BITS, reliefFade, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGridSide, SKY_NONE, SkyColumns, SUN_TILE_TEXELS, VOXEL_SIZE_M, WETNESS_MAX, type ChunkDrawBatch, type ChunkEdge, type ChunkReliefWire, type FarSeenWire, type GridPlaceWire } from '@thirdlight/voxel';
-import { VoxelChunkView } from './voxel-chunk-view';
+import { VoxelChunkView, voxelStandInLook } from './voxel-chunk-view';
+import { VoxelFluidLooks } from './voxel-liquid-draw';
+import type { FluidLibrary } from './material-library';
 import { WorldLooks, type VoxelTextureResidency } from './voxel-world-looks';
 import { VoxelBatchStage, voxelBatchFrameMs } from './voxel-batch-stage';
 import { DEFAULT_QUALITY_LEVELS, levelLighting, levelVoxels, memoryBudgetBytes, qualityLevelOf, voxelWorldBlendMetres, type QualityLevelConfig, type TextureSlotSet, type VoxelTextureMap } from '@thirdlight/project-model';
@@ -145,6 +147,8 @@ export interface VoxelWorldDrawsOptions {
   readonly kits?: VoxelKitSet | null;
   /** The material records the worlds' tables are built from (absent: every id its stand-in until {@link VoxelWorldDraws.setMaterials}). */
   readonly materials?: readonly VoxelLookRecord[];
+  /** The material library's fluid side the liquid draws with (its clock, the waves' wind, the tier, graphs; absent or null: a still clock). */
+  fluid?(): FluidLibrary | null;
   /**
    * A map's texture array, assembled from its slot list (absent, or null back: that map's neutral value). Arrays
    * replaced by later records are handed to `release` (absent: the host keeps them, e.g. its loader's cache).
@@ -304,6 +308,9 @@ export class VoxelWorldDraws {
   private kitLoaded: (() => void) | null = null;
   /** The material tables and texture arrays every world draws with (voxel-world-looks.ts). */
   private readonly looks: WorldLooks;
+  /** The liquid programs every world draws with (made with the first view; the records kept for it). */
+  private fluidLooks: VoxelFluidLooks | null = null;
+  private fluidRecords: readonly VoxelLookRecord[] = [];
   /** A view's switches: whether relief vertices move (false: the relief meshes draw flat), and whether gas draws as the density overlay. */
   private readonly shown = { displace: true, gasOverlay: false };
   private readonly focus = new THREE.Vector3();
@@ -368,7 +375,12 @@ export class VoxelWorldDraws {
    * (nothing else changes); records whose looks read the same change nothing. False: nothing changed.
    */
   setMaterials(materials: readonly VoxelLookRecord[]): boolean {
-    if (!this.looks.setLooks(materials)) return false;
+    this.fluidRecords = materials;
+    const fluids = this.fluidLooks?.setRecords(materials) === true;
+    if (!this.looks.setLooks(materials)) {
+      if (fluids) this.opts.applied?.();
+      return fluids;
+    }
     // The light volume's cells beside a material whose bounce colour or glow changed are written again.
     this.volume?.looksChanged();
     this.looks.load(materials);
@@ -619,7 +631,7 @@ export class VoxelWorldDraws {
       const link = shadows ? sceneShadowsOf(scene) : null;
       const grid = chunkGrid(edge as ChunkEdge);
       const origin = new FloatingOrigin({ grid });
-      const view = new VoxelChunkView({ grid, origin, surface: base.surface, renderer, kits: this.kitSet, fastPaths: webgpu && voxelPathsFromUrl(pageSearch()), liquid: voxelLiquidFromUrl(pageSearch()), gas: voxelGasFromUrl(pageSearch()), shadows, staticShadows: link?.revision ?? null, farVisibility: farVisibilityFromUrl(pageSearch()), sharedPieces: base.view.pieces });
+      const view = new VoxelChunkView({ grid, origin, surface: base.surface, renderer, kits: this.kitSet, fluids: this.fluids(), fastPaths: webgpu && voxelPathsFromUrl(pageSearch()), liquid: voxelLiquidFromUrl(pageSearch()), gas: voxelGasFromUrl(pageSearch()), shadows, staticShadows: link?.revision ?? null, farVisibility: farVisibilityFromUrl(pageSearch()), sharedPieces: base.view.pieces });
       view.rebuilt = () => this.rebuilt(name);
       view.gases.setOverlay(this.shown.gasOverlay);
       view.root.name = `voxel-world ${name}`;
@@ -654,7 +666,7 @@ export class VoxelWorldDraws {
       this.groundLink = link;
     }
     const origin = new FloatingOrigin({ grid });
-    const view = new VoxelChunkView({ grid, origin, surface, renderer, kits: this.kitSet, fastPaths: webgpu && voxelPathsFromUrl(pageSearch()), gas: voxelGasFromUrl(pageSearch()), shadows, staticShadows: link?.revision ?? null, farVisibility: farVisibilityFromUrl(pageSearch()), ...(this.opts.farSeen !== undefined && farFeedbackFromUrl(pageSearch()) ? { onFarSeen: (seen: FarSeenWire) => this.opts.farSeen!(name, seen) } : {}), ...(this.opts.fineUnavailable !== undefined ? { onFineUnavailable: () => this.opts.fineUnavailable!(name) } : {}), ...((t) => (t !== null ? { fineTexture: t } : {}))(fineTextureFromUrl(pageSearch())) });
+    const view = new VoxelChunkView({ grid, origin, surface, renderer, kits: this.kitSet, fluids: this.fluids(), fastPaths: webgpu && voxelPathsFromUrl(pageSearch()), gas: voxelGasFromUrl(pageSearch()), shadows, staticShadows: link?.revision ?? null, farVisibility: farVisibilityFromUrl(pageSearch()), ...(this.opts.farSeen !== undefined && farFeedbackFromUrl(pageSearch()) ? { onFarSeen: (seen: FarSeenWire) => this.opts.farSeen!(name, seen) } : {}), ...(this.opts.fineUnavailable !== undefined ? { onFineUnavailable: () => this.opts.fineUnavailable!(name) } : {}), ...((t) => (t !== null ? { fineTexture: t } : {}))(fineTextureFromUrl(pageSearch())) });
     view.rebuilt = () => this.rebuilt(name);
     view.gases.setOverlay(this.shown.gasOverlay);
     // `?voxelSun=off` makes none (a comparison draws as before the field).
@@ -836,7 +848,15 @@ export class VoxelWorldDraws {
     const w = this.worlds.get(b.world)!;
     if (b.relief !== undefined) this.giveRelief(w, b.relief);
     if (b.shut !== undefined) w.casters?.set(b.shut);
-    if (b.world === this.volumeWorld && this.volume !== null) for (const c of b.chunks) if ((c.level ?? 0) === 0) this.volume.chunkGrid(c.cx, c.cy, c.cz, c.kind === 'remove' ? null : (c.cells ?? null), c.kind === 'remove' ? -1 : (c.solid ?? (c.cells !== undefined ? -1 : 0)));
+    if (b.world === this.volumeWorld && this.volume !== null) {
+      for (const c of b.chunks) {
+        if ((c.level ?? 0) !== 0) continue;
+        // A liquid-only or gas-only change brings that part alone, no grid: the grid the volume holds stands.
+        const gridless = c.kind === 'liquid' || c.kind === 'gas';
+        const liquid = c.kind === 'remove' ? null : c.kind === 'draw' || c.kind === 'liquid' ? (c.liquid ?? null) : undefined;
+        this.volume.chunkGrid(c.cx, c.cy, c.cz, gridless ? undefined : c.kind === 'remove' ? null : (c.cells ?? null), c.kind === 'remove' ? -1 : (c.solid ?? (c.cells !== undefined ? -1 : 0)), liquid);
+      }
+    }
     this.applyWalk(b.world, b.walk, b.walkFeed);
     if (b.sky !== undefined) {
       let k = this.skies.get(b.world);
@@ -873,6 +893,15 @@ export class VoxelWorldDraws {
     return { worlds, batches: this.batches, applied: this.applied, replaced: this.replaced, waiting: this.waiting.length, staging: { ...this.staging } };
   }
 
+  /** The page's liquid programs, made with the first view (the material library is the adapter's, there by then). */
+  private fluids(): VoxelFluidLooks {
+    if (this.fluidLooks === null) {
+      this.fluidLooks = new VoxelFluidLooks(this.opts.fluid?.() ?? null, (id) => voxelStandInLook(id).colour);
+      this.fluidLooks.setRecords(this.fluidRecords);
+    }
+    return this.fluidLooks;
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
@@ -893,5 +922,7 @@ export class VoxelWorldDraws {
     for (const q of this.waiting) q.stage?.discard();
     this.waiting.length = 0;
     this.looks.dispose();
+    this.fluidLooks?.dispose();
+    this.fluidLooks = null;
   }
 }

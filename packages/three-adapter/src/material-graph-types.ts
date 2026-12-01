@@ -97,6 +97,33 @@ export interface GraphCompileEnv {
   readonly overrideKey?: string;
   /** A surface that makes its own vertices (a terrain): its inputs stand in for the mesh's attributes. */
   readonly surface?: GraphSurface;
+  /** A fluid's draw (the fluid shader's terms): what the graph's `fluid` node reads. Absent: it reads zeros. */
+  readonly fluid?: GraphFluid;
+}
+
+/** The `fluid` node's outputs (but the ripples') as one stage reads them. */
+export interface GraphFluidValues {
+  /** World x, z (unit; 0 where still) and metres a second. */
+  readonly flowDirection: N;
+  readonly flowSpeed: N;
+  /** Metres down to the bed. */
+  readonly depth: N;
+  /** Metres to the shore. */
+  readonly shoreDistance: N;
+  readonly foam: N;
+  /** Metres over the still surface, and the waves' unit normal (world). */
+  readonly waveHeight: N;
+  readonly waveNormal: N;
+  /** 1 where the eye is under the surface, else 0. */
+  readonly below: N;
+}
+
+/** A fluid draw's terms for a graph drawn in place of the built-in look (fluid-shader.ts). */
+export interface GraphFluid {
+  /** Tells compiles for different fluid draws apart (part of the compile's key). */
+  readonly key: string;
+  readonly vertex: GraphFluidValues;
+  readonly fragment: GraphFluidValues;
 }
 
 /**

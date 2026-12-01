@@ -78,7 +78,7 @@ import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 import { frameSliceMs, residentBytes, threadProfiler } from '@thirdlight/shared';
 import { gpuPassBudgetMs, gpuPassIdleBudgetMs, levelFrameBudget, MEMORY_BUDGET_BY_TIER, type QualityLevelConfig } from '@thirdlight/project-model';
-import { VOXEL_SIZE_M, type WalkBlockView, type WalkBlockWire, type WalkTable } from '@thirdlight/voxel';
+import { VOXEL_SIZE_M, type LiquidPart, type WalkBlockView, type WalkBlockWire, type WalkTable } from '@thirdlight/voxel';
 
 import type { N } from './effects-tsl';
 import { CameraWindow } from './camera-window';
@@ -270,7 +270,7 @@ export class VoxelLightVolume {
   private readonly walkChanges = new VolumePendingChanges<WalkBlockView | null>();
   private readonly albedoDirty = new Set<Brick>();
   /** The colours and glows written, and record edits held against what each voxel id gave before. */
-  private readonly looks = new VolumeLookWatch();
+  private readonly looks = new VolumeLookWatch(this.chunkCells);
   private readonly sky = new SkyProbe();
   /** The albedo textures' mean colours by voxel id (none until measured). */
   private readonly bounce = new VolumeBounceSource();
@@ -344,19 +344,39 @@ export class VoxelLightVolume {
   get pageBytes(): number {
     let cells = 0;
     for (const c of this.chunkCells.values()) if (typeof c !== 'number') cells += c.byteLength;
+    cells += this.looks.liquid.bytes;
     return this.bricks.size * 48 + this.index.words.byteLength + this.blocks.size * 2 * 64 + cells;
   }
 
-  /** A level-0 chunk's shader grid arrived (its draw or its shader data; null and −1: it went). */
-  chunkGrid(cx: number, cy: number, cz: number, cells: Uint16Array | null, solid: number): void {
+  /**
+   * A level-0 chunk's shader grid arrived (its draw or its shader data; null and −1: it went; undefined: unchanged, a
+   * liquid-only change) and its liquid part (null: none or it went; undefined: not in this change).
+   */
+  chunkGrid(cx: number, cy: number, cz: number, cells: Uint16Array | null | undefined, solid: number, liquid?: LiquidPart | null): void {
     threadProfiler.begin(VOLUME_GRIDS_SPAN);
     const key = `${cx},${cy},${cz}`;
-    const was = this.chunkCells.get(key);
-    if (cells === null && solid < 0) this.chunkCells.delete(key);
-    else this.chunkCells.set(key, cells !== null ? cells.slice() : solid);
-    this.gridChanges.add(key, was);
+    if (cells !== undefined) {
+      const was = this.chunkCells.get(key);
+      if (cells === null && solid < 0) this.chunkCells.delete(key);
+      else this.chunkCells.set(key, cells !== null ? cells.slice() : solid);
+      this.looks.liquid.forget(cx, cy, cz);
+      this.gridChanges.add(key, was);
+    }
+    if (liquid !== undefined && this.looks.liquid.set(cx, cy, cz, liquid)) {
+      // A glowing liquid lay or lies here: the bricks in and round the chunk are written again (their glows and
+      // emitters) and what their light reaches is marked.
+      const B = VOLUME_BLOCK_BRICKS;
+      const lo = [cx * B - 1, cy * B - 1, cz * B - 1];
+      const hi = [cx * B + B, cy * B + B, cz * B + B];
+      for (let x = lo[0]!; x <= hi[0]!; x++) for (let y = lo[1]!; y <= hi[1]!; y++) for (let z = lo[2]!; z <= hi[2]!; z++) {
+        const b = this.bricks.get(volumeBrickKey(x, y, z, 0));
+        if (b !== undefined && b.slot >= 0) this.albedoDirty.add(b);
+      }
+      this.markBoxes([[lo, hi]]);
+    }
     threadProfiler.end(VOLUME_GRIDS_SPAN);
   }
+
 
   /**
    * A chunk's grid changed since the volume last saw `was`: a material changed where the walk saw nothing change (a
@@ -500,7 +520,7 @@ export class VoxelLightVolume {
     if (this.gridChanges.size > 0) this.gridChanges.drain(more, (key, was) => this.gridChanged(key, was));
     if (this.looks.waiting > 0) {
       // The bricks beside a material a record edit changed: written again, and what their light reaches marked.
-      this.looks.drain(more, this.chunkCells, (lo, hi) => {
+      this.looks.drain(more, (lo, hi) => {
         for (let x = lo[0]!; x <= hi[0]!; x++) for (let y = lo[1]!; y <= hi[1]!; y++) for (let z = lo[2]!; z <= hi[2]!; z++) {
           const b = this.bricks.get(volumeBrickKey(x, y, z, 0));
           if (b !== undefined && b.slot >= 0) this.albedoDirty.add(b);
@@ -805,6 +825,8 @@ export class VoxelLightVolume {
   looksChanged(): number {
     const t0 = performance.now();
     this.looks.changed(this.deps.look, this.bounce.means, this.chunkCells.keys());
+    // A liquid's glow may have changed with them: the glow grids are made again.
+    this.looks.liquid.forgetAll();
     return performance.now() - t0;
   }
 
@@ -1092,6 +1114,7 @@ export class VoxelLightVolume {
     this.bricks.clear();
     this.stale.clear();
     this.chunkCells.clear();
+    this.looks.liquid.forgetAll();
     this.gridChanges.clear();
     this.walkChanges.clear();
   }
