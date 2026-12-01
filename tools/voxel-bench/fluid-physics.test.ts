@@ -48,7 +48,7 @@ import {
   WAKE_MIN_SPEED_MS,
 } from '@thirdlight/runtime';
 import { FLUID_EFFECT_IDS } from '@thirdlight/project-model';
-import { chunkGrid, createWorldStore, SHAPE_FULL, VOXEL_ROLE, WorkerPool, type PaletteStore } from '@thirdlight/voxel';
+import { chunkGrid, createWorldStore, FALL_SEARCH_CELLS, SHAPE_FULL, VOXEL_ROLE, VOXEL_SIZE_M, WorkerPool, type PaletteStore } from '@thirdlight/voxel';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { RegionSet } from './regions';
 import { putVoxel } from './scenes';
@@ -496,15 +496,24 @@ describe("the fluids' effects", () => {
   });
 });
 
-/** Until the raised block's pool answers and the ground on each of its four sides is loaded (the falls' lips read it). */
+/** The raised block's cells (x −17 … −12 m, y 0 … 4.5 m, z 7 … 13 m): its pool, its four lips and their feet. */
+const BLOCK_BOX = Object.freeze({ minX: -34, maxX: -24, minY: 0, maxY: 9, minZ: 14, maxZ: 26 });
+
+/**
+ * Until the runtime's own fall query (what the ambience's and the mist's sweeps read, `fallsIn`) finds the block's four
+ * falls with their feet: a loop keeps the place it started at, and the derived liquid of one side's chunk can land
+ * after its cells answer `ctx.voxels.get` (a check on a loaded host pooled three falls half a metre off for that).
+ */
 async function blockLoaded(g: Game): Promise<void> {
   const t0 = performance.now();
+  // The sides pouring with a foot found (one fall a side, the way it pours its side).
+  const falls = (): number => new Set(((g.rt as Any).entities.voxels.fallsIn(BLOCK_BOX) as Array<{ height: number; normal: readonly number[] }>).filter((f) => f.height < FALL_SEARCH_CELLS * VOXEL_SIZE_M).map((f) => f.normal.join(','))).size;
   while (performance.now() - t0 < 60_000) {
-    const ok = await g.inStep((ctx) => ctx.water.at(-14.5, 3.75, 10) !== null && [[-16.25, 10], [-12.75, 10], [-14.5, 7.75], [-14.5, 12.25]].every(([x, z]) => ctx.voxels.get(x, 0, z) !== null));
-    if (ok) return;
+    const ok = await g.inStep((ctx) => ctx.water.at(-14.5, 3.75, 10) !== null);
+    if (ok && falls() === 4) return;
     await sleep(5);
   }
-  throw new Error("the block's chunks did not load");
+  throw new Error(`the block's falls did not load (${falls()} of 4 found)`);
 }
 
 /** The ambient loops sounding: engine plays (negative handles) not stopped since. */

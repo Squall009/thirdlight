@@ -69,10 +69,26 @@ const revision = async (): Promise<number> => (await post({ op: 'queryProject', 
 const cmd = async (op: string, args: Record<string, unknown>): Promise<{ status: number; json: Record<string, unknown> }> => post(commandEnvelope(op, PROJECT, await revision(), args, null));
 const worldUrl = (): string => `${base()}/api/v1/projects/${PROJECT}/voxels/${WORLD}`;
 
+/**
+ * A GET of the backend's JSON. Node's fetch reuses an idle keep-alive socket; the backend's server closes one after
+ * 5 s idle (Node's default) and the client lets it go after 4 s, but on a loaded host the client's timer can fire
+ * late, after a long wait (a far build), and the reused socket is reset before any answer (ECONNRESET, nothing sent
+ * back). A GET is idempotent: such a reset is sent once more, on a new socket, as a browser does.
+ */
+async function getJson(url: string): Promise<Record<string, unknown>> {
+  for (let k = 0; ; k++) {
+    try {
+      return (await (await fetch(url, { headers })).json()) as Record<string, unknown>;
+    } catch (e) {
+      if (k > 0 || (e as { cause?: { code?: string } }).cause?.code !== 'ECONNRESET') throw e;
+    }
+  }
+}
+
 /** The far info once the cache is built (the route builds it when asked). */
 async function farInfo(): Promise<Record<string, unknown>> {
   for (let i = 0; i < 240; i++) {
-    const info = (await (await fetch(`${worldUrl()}/far`, { headers })).json()) as Record<string, unknown>;
+    const info = await getJson(`${worldUrl()}/far`);
     if (info['ok'] === true) return info;
     await new Promise((ok) => setTimeout(ok, 250));
   }
@@ -88,7 +104,7 @@ async function servedMask(): Promise<SeaMask> {
 
 /** The world grid's chunk source as the editor's page opens it (its lattice by range over the route). */
 async function lattice(): Promise<ChunkSource> {
-  const info = (await (await fetch(worldUrl(), { headers })).json()) as { manifest: VoxelWorldManifest; files: Array<{ name: string; etag: string }>; props?: Array<{ name: string; etag: string }> };
+  const info = (await getJson(worldUrl())) as unknown as { manifest: VoxelWorldManifest; files: Array<{ name: string; etag: string }>; props?: Array<{ name: string; etag: string }> };
   return latticeChunkSource({ base: worldUrl(), worldId: hexToBytes(info.manifest.worldId), gridId: 0, grid, manifest: info.manifest, listed: new Map(info.files.map((f) => [f.name, f.etag])), props: new Map((info.props ?? []).map((f) => [f.name, f.etag])), headers }).source;
 }
 

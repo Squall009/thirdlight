@@ -87,8 +87,9 @@ const ISOLATED_FILES: string[] = [
   'tests/integration/voxel-world/voxel-guide.test.ts',
   // The same kind as the file above: a real backend's far route polled while its far cache builds; in a shared worker
   // (the check at 8c3c880d, after a new backend test file joined the pool) two reads ended "fetch failed" with
-  // ECONNRESET, nothing refused; alone it passes. Not traced further (the undici pool's sockets or the far worker under
-  // the shared run's memory are the suspects).
+  // ECONNRESET, nothing refused; alone it passes. Isolated, it was red once more on a loaded host (load 27): a GET after
+  // a long far build reused an idle keep-alive socket the backend had just closed (server 5 s, client 4 s, the client's
+  // timer late); its JSON GETs now resend once on that reset. Kept apart: a real backend and its far worker.
   'tests/integration/voxel-world/voxel-sea.test.ts',
   // Compares two of its own node programs' WGSL text (a look record changed: the program stays). In a shared worker the
   // second compile declared and set `ambientOcclusion` in another place than the first: three's node state, process
