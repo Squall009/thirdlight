@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { chunkGrid, localIndex } from './coords';
 import { createDenseChunk, type DenseChunk } from './dense-chunk';
 import { buildFarNode, downsampleCells, farAncestors, FarNodeIndex, farNodeBox, FarSelection, farSelectionDiff, farTopLevel, isUniformKeepable, uniformCells, type FarCells } from './far-tree';
-import { recordValue, SHAPE_FULL, VOXEL_ROLE } from './record';
+import { recordValue, SHAPE_FULL, valueMaterial, valueRole, valueShape, valueWetness, VOXEL_ROLE } from './record';
 import { downsampleMip, mipNodeKey, mipNodeOf, type MipNode } from './voxel-mips';
 
 const grid = chunkGrid(32);
@@ -159,6 +159,60 @@ describe('the uniform shortcut', () => {
     expect(kept.size).toBe(1 + 8 + 64);
     const again = buildFarNode({ grid, chunk: () => { throw new Error('read a chunk'); }, cached: (k) => (k.level === 2 ? kept.get(mipNodeKey(k)) ?? null : undefined) }, n);
     expect(again).toEqual(whole);
+  });
+
+  it('works out a parent of 8 equal cells once a value: the same cell wherever the block lies, whatever is round it', () => {
+    // Media, thin and partial bodies, a far role, a damaged construction; no roof or opening (laid again or closed by their neighbours).
+    const values = [
+      recordValue(5, VOXEL_ROLE.liquid, SHAPE_FULL, 0),
+      recordValue(5, VOXEL_ROLE.liquid, 9, 0),
+      recordValue(6, VOXEL_ROLE.liquid, 3, 0),
+      recordValue(20, VOXEL_ROLE.gas, 4, 0),
+      recordValue(20, VOXEL_ROLE.gas, 1, 0),
+      recordValue(2, VOXEL_ROLE.terrain, 6, 3),
+      recordValue(2, VOXEL_ROLE.terrain, 0, 0),
+      recordValue(9, VOXEL_ROLE.prop, SHAPE_FULL, 0),
+      recordValue(10, VOXEL_ROLE.wall, 7, 0),
+      recordValue(11, VOXEL_ROLE.stair, 10, 1),
+    ];
+    const cell = (v: number): [number, number, number, number] => [valueMaterial(v), valueRole(v), valueShape(v), valueWetness(v)];
+    // Each value's parent from 8 children of nothing else: its first cell is worked out whole.
+    const alone = values.map((v) => {
+      const out = createDenseChunk(grid);
+      const any = downsampleMip(grid, Array.from({ length: 8 }, () => uniformCells(grid, v)), out);
+      const p = [out.material[0]!, out.role[0]!, out.shape[0]!, out.wetness[0]!];
+      // A value whose parent is air leaves the node air, however many blocks of it there are.
+      expect(any, `value ${cell(v).join(',')}`).toBe(p[0] !== 0);
+      return p;
+    });
+    expect(alone.some((p) => p[0] === 0), 'one value thins to air').toBe(true);
+    expect(new Set(alone.map((p) => p.join(','))).size, 'the values give different parents').toBeGreaterThan(5);
+    // A patchwork: each 2-cell block one of the values or mixed cells (air among them), by a fixed hash.
+    let seed = 7;
+    const rand = (n: number): number => ((seed = (seed * 1103515245 + 12345) >>> 0) >>> 8) % n;
+    const kids = Array.from({ length: 8 }, () => createDenseChunk(grid));
+    const blockValue = new Map<string, number>();
+    for (let bx = 0; bx < 32; bx++) for (let by = 0; by < 32; by++) for (let bz = 0; bz < 32; bz++) {
+      const pick = rand(values.length + 3);
+      if (pick < values.length) blockValue.set(`${bx},${by},${bz}`, pick);
+      for (let c = 0; c < 8; c++) {
+        const x = 2 * bx + (c & 1), y = 2 * by + ((c >> 1) & 1), z = 2 * bz + ((c >> 2) & 1);
+        const v = pick < values.length ? values[pick]! : rand(3) === 0 ? 0 : values[rand(values.length)]!;
+        const k = kids[(x >= 32 ? 1 : 0) | (y >= 32 ? 2 : 0) | (z >= 32 ? 4 : 0)]!;
+        const i = localIndex(grid, x % 32, y % 32, z % 32);
+        [k.material[i], k.role[i], k.shape[i], k.wetness[i]] = cell(v);
+      }
+    }
+    const out = createDenseChunk(grid);
+    downsampleMip(grid, kids, out);
+    let checked = 0;
+    for (const [key, pick] of blockValue) {
+      const [bx, by, bz] = key.split(',').map(Number) as [number, number, number];
+      const i = localIndex(grid, bx, by, bz);
+      expect([out.material[i], out.role[i], out.shape[i], out.wetness[i]], `block ${key}`).toEqual(alone[pick]);
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(20000);
   });
 });
 

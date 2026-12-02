@@ -63,7 +63,7 @@ import { mipBodyRoles, mipFarRoles, mipMediumRoles, mipOpenRoles, OPEN_ROLE, POR
 import { localIndex, type ChunkGrid } from './coords';
 import { copyDenseChunk, createDenseChunk, type DenseChunk } from './dense-chunk';
 import { OCCUPANCY } from './derived-data';
-import { fillLevel, isConstructionRole, MATERIAL_AIR, SHAPE_EMPTY, SHAPE_FULL, VOXEL_ROLE } from './record';
+import { fillLevel, isConstructionRole, MATERIAL_AIR, recordValue, SHAPE_EMPTY, SHAPE_FULL, valueMaterial, valueRole, valueShape, valueWetness, VOXEL_ROLE } from './record';
 import { isRoofRole, roofReading, ROOF_WORD, type RoofProbe } from './roof-words';
 
 /**
@@ -166,6 +166,18 @@ const roleFill = new Uint16Array(16);
 const roleCells = new Uint8Array(16);
 /** Per cell of a parent: how near the surface it lies ({@link EXPOSURE}). */
 const exposure = new Uint8Array(8);
+/**
+ * Within one downsample: the parent cell of 8 equal cells, by their value (the parent's value times 2, plus 1 when
+ * it makes the node not all air). Eight equal cells read no neighbour (no mixed materials, and their bodies are 0
+ * or 8, never the sheet test's few), so their parent is the same wherever they lie: a block of one medium (a sea,
+ * a lake) is worked out once instead of once a cell.
+ */
+const sameParent = new Map<number, number>();
+
+/** Keeps parent cell `pi` of `out` as the parent of 8 equal cells of value `key` (−1: the cells were not equal). */
+function rememberSame(key: number, out: DenseChunk, pi: number, counts: boolean): void {
+  if (key >= 0) sameParent.set(key, recordValue(out.material[pi]!, out.role[pi]!, out.shape[pi]!, out.wetness[pi]!) * 2 + (counts ? 1 : 0));
+}
 
 /**
  * How near the surface a child cell lies, best first: partly filled or
@@ -662,6 +674,7 @@ export function downsampleMip(grid: ChunkGrid, given: ReadonlyArray<DenseChunk |
     out.shape[pi] = SHAPE_EMPTY;
     out.wetness[pi] = 0;
   };
+  sameParent.clear();
   for (let o = 0; o < 8; o++) {
     const child = children[o] ?? null;
     const ox = (o & 1) * h;
@@ -695,6 +708,19 @@ export function downsampleMip(grid: ChunkGrid, given: ReadonlyArray<DenseChunk |
         out.wetness[pi] = wetness[c0]!;
         any = true;
         continue;
+      }
+      const sameKey = same ? recordValue(m0, roles[c0]!, shapes[c0]!, wetness[c0]!) : -1;
+      if (same) {
+        const had = sameParent.get(sameKey);
+        if (had !== undefined) {
+          const v = Math.floor(had / 2);
+          out.material[pi] = valueMaterial(v);
+          out.role[pi] = valueRole(v);
+          out.shape[pi] = valueShape(v);
+          out.wetness[pi] = valueWetness(v);
+          if (had % 2 === 1) any = true;
+          continue;
+        }
       }
       roleFill.fill(0);
       roleCells.fill(0);
@@ -764,11 +790,13 @@ export function downsampleMip(grid: ChunkGrid, given: ReadonlyArray<DenseChunk |
           out.shape[pi] = SHAPE_FULL;
           out.wetness[pi] = wetness[opening]!;
           any = true;
+          rememberSame(sameKey, out, pi, true);
           continue;
         }
       }
       if (shape === 0) {
         air(pi);
+        rememberSame(sameKey, out, pi, false);
         continue;
       }
       // A construction shape is integrity, not fill: a parent block is intact (damage shows at the finest level only).
@@ -794,6 +822,7 @@ export function downsampleMip(grid: ChunkGrid, given: ReadonlyArray<DenseChunk |
       out.wetness[pi] = child.wetness[first]!;
       out.shape[pi] = shape;
       any = true;
+      rememberSame(sameKey, out, pi, true);
     }
   }
   // Only a node with roof cells below it has a roof to lay again.
