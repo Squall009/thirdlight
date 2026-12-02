@@ -10,7 +10,7 @@ The project's content blocks and their fields. Paths with `[]` are list items an
 The project save document (its version and migrations), the slot count, the engine state every save includes, the slot picture and the settings document the game writes.
 
 - In every project: no
-- Written by: [`setSaveSchema`](ops-detail-a-u.md#op-setSaveSchema)
+- Written by: [`setSaveSchema`](ops-detail-a-s.md#op-setSaveSchema)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -35,7 +35,7 @@ The project save document (its version and migrations), the slot count, the engi
 Gravity, run speed, jump, slopes, and the engine settings (step rate, sound voices, music fade, animation blend).
 
 - In every project: yes
-- Written by: [`setSettings`](ops-detail-a-u.md#op-setSettings)
+- Written by: [`setSettings`](ops-detail-a-s.md#op-setSettings)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -84,7 +84,7 @@ Gravity, run speed, jump, slopes, and the engine settings (step rate, sound voic
 The project's scenes.
 
 - In every project: yes
-- Written by: [`createScene`](ops-detail-a-u.md#op-createScene), [`renameScene`](ops-detail-a-u.md#op-renameScene), [`deleteScene`](ops-detail-a-u.md#op-deleteScene)
+- Written by: [`createScene`](ops-detail-a-s.md#op-createScene), [`renameScene`](ops-detail-a-s.md#op-renameScene), [`deleteScene`](ops-detail-a-s.md#op-deleteScene)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -98,7 +98,7 @@ The project's scenes.
 The scenes loaded when the game starts (without a flow).
 
 - In every project: yes
-- Written by: [`setStartScenes`](ops-detail-a-u.md#op-setStartScenes)
+- Written by: [`setStartScenes`](ops-detail-a-s.md#op-setStartScenes)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -110,7 +110,7 @@ The scenes loaded when the game starts (without a flow).
 Imported models, audio, textures and fonts (their versions are written by the importer).
 
 - In every project: yes
-- Written by: [`publishAsset`](ops-detail-a-u.md#op-publishAsset), [`setAssetOptions`](ops-detail-a-u.md#op-setAssetOptions), [`deleteAsset`](ops-detail-a-u.md#op-deleteAsset), [`importAssets`](ops-detail-a-u.md#op-importAssets), [`setLabels`](ops-detail-a-u.md#op-setLabels), [`setAddress`](ops-detail-a-u.md#op-setAddress)
+- Written by: [`publishAsset`](ops-detail-a-s.md#op-publishAsset), [`setAssetOptions`](ops-detail-a-s.md#op-setAssetOptions), [`deleteAsset`](ops-detail-a-s.md#op-deleteAsset), [`importAssets`](ops-detail-a-s.md#op-importAssets), [`setLabels`](ops-detail-a-s.md#op-setLabels), [`setAddress`](ops-detail-a-s.md#op-setAddress)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -135,7 +135,7 @@ Imported models, audio, textures and fonts (their versions are written by the im
 Captured object groups placed as linked copies: a copy follows its prefab except what it overrides.
 
 - In every project: yes
-- Written by: [`createPrefab`](ops-detail-a-u.md#op-createPrefab), [`updatePrefab`](ops-detail-u-w.md#op-updatePrefab), [`instantiatePrefab`](ops-detail-a-u.md#op-instantiatePrefab), [`deletePrefab`](ops-detail-a-u.md#op-deletePrefab), [`createPrefabVariant`](ops-detail-a-u.md#op-createPrefabVariant), [`applyPrefabOverrides`](ops-detail-a-u.md#op-applyPrefabOverrides)
+- Written by: [`createPrefab`](ops-detail-a-s.md#op-createPrefab), [`updatePrefab`](ops-detail-s-w.md#op-updatePrefab), [`instantiatePrefab`](ops-detail-a-s.md#op-instantiatePrefab), [`deletePrefab`](ops-detail-a-s.md#op-deletePrefab), [`createPrefabVariant`](ops-detail-a-s.md#op-createPrefabVariant), [`applyPrefabOverrides`](ops-detail-a-s.md#op-applyPrefabOverrides)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -160,7 +160,7 @@ Captured object groups placed as linked copies: a copy follows its prefab except
 Published scripts and their declared properties.
 
 - In every project: yes
-- Written by: [`publishBehavior`](ops-detail-a-u.md#op-publishBehavior), [`deleteBehavior`](ops-detail-a-u.md#op-deleteBehavior)
+- Written by: [`publishBehavior`](ops-detail-a-s.md#op-publishBehavior), [`deleteBehavior`](ops-detail-a-s.md#op-deleteBehavior)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -195,7 +195,7 @@ Published scripts and their declared properties.
 Which script sources the owner acknowledged.
 
 - In every project: yes
-- Written by: [`acknowledgeBehaviorTrust`](ops-detail-a-u.md#op-acknowledgeBehaviorTrust), [`revokeBehaviorTrust`](ops-detail-a-u.md#op-revokeBehaviorTrust)
+- Written by: [`acknowledgeBehaviorTrust`](ops-detail-a-s.md#op-acknowledgeBehaviorTrust), [`revokeBehaviorTrust`](ops-detail-a-s.md#op-revokeBehaviorTrust)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -207,7 +207,7 @@ Which script sources the owner acknowledged.
 Each scene's saved lighting (written by the lighting bake).
 
 - In every project: no
-- Written by: [`setLighting`](ops-detail-a-u.md#op-setLighting)
+- Written by: [`setLighting`](ops-detail-a-s.md#op-setLighting)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|

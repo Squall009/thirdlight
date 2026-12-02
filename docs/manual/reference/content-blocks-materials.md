@@ -10,7 +10,7 @@ The project's content blocks and their fields. Paths with `[]` are list items an
 Project materials.
 
 - In every project: no
-- Written by: [`setMaterial`](ops-detail-a-u.md#op-setMaterial), [`deleteMaterial`](ops-detail-a-u.md#op-deleteMaterial)
+- Written by: [`setMaterial`](ops-detail-a-s.md#op-setMaterial), [`deleteMaterial`](ops-detail-a-s.md#op-deleteMaterial)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|

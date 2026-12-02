@@ -1,8 +1,58 @@
-# Command op arguments (updateEntity to writeKitTestScene)
+# Command op arguments (setUiTheme to writeKitTestScene)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Each op's arguments as the validator types them. The full validation rules for a document value are its descriptor's (components and content pages).
+
+<a id="op-setUiTheme"></a>
+## setUiTheme
+
+Writes: [`content.uiThemes`](content-blocks-animators.md#content-uiThemes).
+
+Arguments (`args`):
+
+```ts
+{ theme: UiTheme }
+```
+
+Types: [`UiTheme`](types-q-u.md#type-ui-theme).
+
+<a id="op-setVoxelKit"></a>
+## setVoxelKit
+
+Writes: [`content.voxelKits`](content-blocks-animators.md#content-voxelKits).
+
+Arguments (`args`):
+
+```ts
+{ kit: VoxelKit }
+```
+
+Types: [`VoxelKit`](types-u-w.md#type-voxel-kit).
+
+<a id="op-undo"></a>
+## undo
+
+Arguments (`args`):
+
+```ts
+/** undo/redo args: exactly the empty object (strictly enforced at runtime). */
+interface EmptyArgs {
+  // intentionally empty — any field is rejected (field_unexpected)
+}
+```
+
+<a id="op-unpackPrefab"></a>
+## unpackPrefab
+
+Arguments (`args`):
+
+```ts
+/** `unpackPrefab`: the copy becomes plain objects (ids kept). */
+interface UnpackPrefabArgs {
+  entityId: string;
+}
+```
 
 <a id="op-updateEntity"></a>
 ## updateEntity

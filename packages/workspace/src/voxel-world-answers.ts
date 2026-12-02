@@ -103,6 +103,17 @@ export type VoxelWorldOpArgs =
       args: { world: string; to: string };
     }
   | {
+      op: 'rewriteSplines';
+      /**
+       * Every spline of the project's scenes that writes into the world written again by today's spline writer, as a
+       * changed spline is (what it wrote put back where it still holds it, hand edits kept by the fit rule): a river
+       * an older writer version wrote takes the current writer's banks and waterline. One stroke of the world, one
+       * undo step on the project's line. `no_change` when every spline already holds what the writer writes. The
+       * project's Problems name the splines a rewrite would change when it opens (`splines_need_rewriting`).
+       */
+      args: { world: string };
+    }
+  | {
       op: 'editVoxels';
       /** One stroke; `command` is the voxel edit command format (`v`, `grid`, `kind`, …), rebuilt field by field. */
       args: { world: string; command: VoxelEditCommand };

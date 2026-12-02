@@ -42,6 +42,16 @@ function splinesOf(scenes: readonly unknown[]): Map<string, HeldSpline> {
   return out;
 }
 
+/** Every spline of the scenes that writes into `world`, with its definition now (what a rewrite of them all writes). */
+export function worldSplineChanges(scenes: readonly unknown[], world: string): SplineChange[] {
+  return [...splinesOf(scenes)].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).filter(([, h]) => h.world === world && h.definition !== null).map(([entityId, h]) => ({ entityId, definition: h.definition }));
+}
+
+/** The worlds the scenes' splines write into, sorted. */
+export function splineWorlds(scenes: readonly unknown[]): string[] {
+  return [...new Set([...splinesOf(scenes).values()].flatMap((h) => (h.world === null ? [] : [h.world])))].sort();
+}
+
 /** Whether a project's scenes hold a spline that writes voxels. */
 export function scenesHoldVoxelSplines(scenes: readonly unknown[]): boolean {
   return sceneVoxelSplines(scenes).length > 0;

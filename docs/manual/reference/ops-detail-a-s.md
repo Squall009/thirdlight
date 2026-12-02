@@ -1,4 +1,4 @@
-# Command op arguments (acknowledgeBehaviorTrust to unpackPrefab)
+# Command op arguments (acknowledgeBehaviorTrust to setUiDocument)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -885,6 +885,17 @@ Arguments (`args`):
 { sourceDigest: string }
 ```
 
+<a id="op-rewriteSplines"></a>
+## rewriteSplines
+
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. Every spline of the scenes that writes into the world written again by today's spline writer, as a changed spline is (one stroke, one undo step on the project's line; hand edits kept by the fit rule). Refused with `no_change` when every spline already holds what the writer writes, or none writes into the world. The project's Problems name the splines it would change when the project opens (`splines_need_rewriting`).
+
+Arguments (`args`):
+
+```ts
+{ world: string }
+```
+
 <a id="op-setAddress"></a>
 ## setAddress
 
@@ -1398,53 +1409,3 @@ Arguments (`args`):
 ```
 
 Types: [`UiDocument`](types-q-u.md#type-ui-document).
-
-<a id="op-setUiTheme"></a>
-## setUiTheme
-
-Writes: [`content.uiThemes`](content-blocks-animators.md#content-uiThemes).
-
-Arguments (`args`):
-
-```ts
-{ theme: UiTheme }
-```
-
-Types: [`UiTheme`](types-q-u.md#type-ui-theme).
-
-<a id="op-setVoxelKit"></a>
-## setVoxelKit
-
-Writes: [`content.voxelKits`](content-blocks-animators.md#content-voxelKits).
-
-Arguments (`args`):
-
-```ts
-{ kit: VoxelKit }
-```
-
-Types: [`VoxelKit`](types-u-w.md#type-voxel-kit).
-
-<a id="op-undo"></a>
-## undo
-
-Arguments (`args`):
-
-```ts
-/** undo/redo args: exactly the empty object (strictly enforced at runtime). */
-interface EmptyArgs {
-  // intentionally empty — any field is rejected (field_unexpected)
-}
-```
-
-<a id="op-unpackPrefab"></a>
-## unpackPrefab
-
-Arguments (`args`):
-
-```ts
-/** `unpackPrefab`: the copy becomes plain objects (ids kept). */
-interface UnpackPrefabArgs {
-  entityId: string;
-}
-```

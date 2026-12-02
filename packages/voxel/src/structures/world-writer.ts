@@ -142,6 +142,16 @@ const sameChunk = (a: ChunkOverrides, b: ChunkOverrides): boolean => {
   return true;
 };
 
+/** Whether two records hold the same cells with the same values written and put back (what a rewrite would leave alone). */
+export function sameWorldRecord(a: WorldRecord, b: WorldRecord): boolean {
+  if (a.chunks.size !== b.chunks.size) return false;
+  for (const [key, o] of a.chunks) {
+    const n = b.chunks.get(key);
+    if (n === undefined || !sameChunk(o, n)) return false;
+  }
+  return true;
+}
+
 /** The world without the structure: the record's "before" where it wrote, the store elsewhere. */
 export function groundOf(store: VoxelStoreCandidate, record: WorldRecord): GroundReader {
   const g = store.grid;
