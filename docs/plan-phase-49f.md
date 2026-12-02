@@ -614,3 +614,11 @@ ms at the orbit, the read about +2 ms of near. The lighting phase: `docs/plan-ph
 the volume, B direct only at low, C a screen-space hybrid, D a bake; five questions). No code changed. Bench notes: the
 headroom run with the volume off read no GPU numbers; a backend left by 49f.5's starter bench (pid 1774574, its own
 scope) was running and was not touched.
+
+**Check**: generators (no change), build, lint, docs check by hand; `tools/gate.sh check` RED, 321 s
+(`gate-check-20261202-095202`, load mean 9.5): `tools/voxel-bench/fluid-physics.test.ts`, the ambient sound test, placed
+the block's falls loop at x −14 against −14.5. Not this item's change (docs only): the test's wait for the four falls
+steps the game, so the ambience swept meanwhile, and a sweep that ended while one side's chunk was arriving started the
+loop where three falls pooled; a loop keeps the place it started at (49b's rule, kept). The test now begins the
+ambience again once the block is loaded (`ambience.reset()`), so its loops are placed from the whole block; the
+product is unchanged. `check --failed` GREEN, 113 s (`gate-check-20261202-095807`).
