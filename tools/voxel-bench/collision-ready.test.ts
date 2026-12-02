@@ -17,13 +17,21 @@
  * memory as the far cache's reads are), standing or moving at 60 m/s; once
  * the fine ground arrives it replaces the floor and the body ends on it,
  * neither falling through nor thrown up.
+ *
+ * Bodies and structure grids: a body standing on a room's floor in a
+ * structure grid (a 3 m ceiling, its roof within the hand-over's reach) when
+ * the world's fine ground replaces the coarse floor under it stays on that
+ * floor; a body the fine ground holds inside it is lifted out onto it; and a
+ * body placed in a room whose grid has not streamed in waits for the grid's
+ * floor instead of falling through it onto the world's ground.
  */
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createPhysicsPort3D } from '@thirdlight/physics-rapier';
 import { VoxelWorldHost, type VoxelHostEvents } from '@thirdlight/runtime';
-import { chunkGrid, chunkOfKey, createDenseChunk, createWorldStore, downsampleMip, encodeDenseChunk, FAR_GROUND_LEVEL, FarNodeIndex, mipChildren, mipNodeKey, VOXEL_SIZE_M, WorkerPool, type DenseChunk, type FarNodeSource, type JobRequest, type MipNode, type PaletteStore, type PoolWorker, type RegionChunkRead, type VoxelRecord, type VoxelStreamer } from '@thirdlight/voxel';
+import { anchoredDefinition, boxChunks, BUILDING_GENERATOR, BUILDING_GENERATOR_VERSION, chunkGrid, chunkOfKey, createDenseChunk, createWorldStore, downsampleMip, encodeDenseChunk, FAR_GROUND_LEVEL, FarNodeIndex, gridChunkExtent, mipChildren, mipNodeKey, parseStructureDefinition, VOXEL_ROLE, VOXEL_SIZE_M, WorkerPool, type ChunkSource, type DenseChunk, type FarNodeSource, type JobRequest, type MipNode, type PaletteStore, type PoolWorker, type RegionChunkRead, type VoxelRecord, type VoxelStreamer } from '@thirdlight/voxel';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { RegionSet } from './regions';
 import { bundleWorker, DiskRegions, nodePoolWorker, REPO, TEST_WORLD_ID, writeWorldRegions } from './stream-node';
 import { cliffWorld, hillyWorld } from './worlds';
 
@@ -51,6 +59,12 @@ beforeAll(async () => {
   for (groundY = 200; groundY > -200 && oracle.voxelAt(X, groundY, Z, v).material === 0; groundY--);
   cliffOracle = createWorldStore(grid);
   writeWorldRegions(cliffWorld({ footprint: 2 * HALF }).grids[0]!, grid, join(dir, 'cliff'), 'stacked', 512, -HALF, -HALF, HALF, HALF, cliffOracle);
+  // Flat ground with its top at y 0, its far cache made from it or from the same ground 2 m lower; a room in grid 1.
+  flat = flatStore(0);
+  flatLow = flatStore(-2);
+  writeStore(flat, join(dir, 'flat'), 0);
+  room = roomStore();
+  writeStore(room, join(dir, 'room'), 1);
 }, 120_000);
 
 afterAll(() => {
@@ -419,5 +433,250 @@ describe('the coarse floor', () => {
     console.log(`cliff ${JSON.stringify({ steep, under: { ...under, gap: Number(under.gap.toFixed(2)) }, waited, endAboveGround: Number((end.y - end.ground).toFixed(2)), floors: host.stats().floors })}`);
     host.dispose();
     await disk.close();
+  }, 180_000);
+});
+
+/** The flat world as written (the fine ground, top at y 0) and the same ground with its top at `-2 m` (a far cache lower than it). */
+let flat: PaletteStore;
+let flatLow: PaletteStore;
+/** The room's grid as written. */
+let room: PaletteStore;
+const STONE = 9;
+
+/** Ground over a 128 m square round the origin, its top cell's top at `top` metres. */
+function flatStore(top: number): PaletteStore {
+  const s = createWorldStore(grid);
+  const g = { material: 3, role: VOXEL_ROLE.terrain, shape: 15, wetness: 0 };
+  const y1 = Math.round(top / VOXEL_SIZE_M);
+  for (let x = -HALF; x < HALF; x++) for (let z = -HALF; z < HALF; z++) for (let y = y1 - 8; y < y1; y++) s.setVoxel(x, y, z, g);
+  return s;
+}
+
+/** A closed room by the building generator: 6 × 5 m, its floor row 0, walls 3 m (rows 1 … 6), a flat roof (row 7). */
+function roomStore(): PaletteStore {
+  const def = anchoredDefinition(
+    parseStructureDefinition({
+      footprint: [{ id: 'room', points: [[0, 0], [12, 0], [12, 10], [0, 10]] }],
+      storeys: 1,
+      storeyHeight: 7,
+      foundationDepth: 0,
+      roof: { shape: 'flat', overhang: 0, axis: 'x' },
+      materials: { wall: STONE, floor: STONE, roof: STONE, foundation: STONE, stair: STONE },
+      openings: [],
+      stairs: [],
+      generator: BUILDING_GENERATOR_VERSION,
+    }),
+  );
+  const s = createWorldStore(grid);
+  const out = createDenseChunk(grid);
+  for (const c of boxChunks(grid, BUILDING_GENERATOR.box(def))) if (BUILDING_GENERATOR.chunk(def, grid, c.cx, c.cy, c.cz, out)) s.importChunk(c.cx, c.cy, c.cz, out);
+  return s;
+}
+
+/** Writes a store's region files (grid `gridId`) into a folder; their names. */
+function writeStore(store: PaletteStore, folder: string, gridId: number): string[] {
+  mkdirSync(folder, { recursive: true });
+  const names: string[] = [];
+  for (const [name, b] of new RegionSet(store, 'stacked', 512, TEST_WORLD_ID, gridId).allFiles()) {
+    writeFileSync(join(folder, name), b);
+    names.push(name);
+  }
+  return names;
+}
+
+/** A chunk source whose reads wait while `held()` says so, until `release` lets them go. */
+function heldReads(src: ChunkSource, held: () => boolean, queue: Array<() => void>): ChunkSource {
+  return new Proxy(src, {
+    get(t, k) {
+      if (k === 'read') return (list: Parameters<typeof src.read>[0]) => (held() ? new Promise<Awaited<ReturnType<typeof src.read>>>((ok) => queue.push(() => void src.read(list).then(ok))) : src.read(list));
+      const v = Reflect.get(t, k) as unknown;
+      return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(t) : v;
+    },
+  });
+}
+
+/** The room's grid placed with its inside's middle over the origin, its cell 0 at height `y` (metres). */
+const ROOM_AT = (y: number): [number, number, number] => [-3, y, -2.5];
+
+/**
+ * The runtime's world host over the flat world (its far cache from `far`, none if absent) and the room's grid at
+ * height `gridY`, the world's and the grid's reads held as asked, a character on Rapier driven as the runtime does:
+ * lifted where `riseAt` says, held while `collisionReadyAt` says no.
+ */
+async function roomRig(o: { far?: PaletteStore; holdWorld: boolean; holdGrid: boolean; gridY: number | null; at: { x: number; y: number; z: number } }) {
+  const r = await createPhysicsPort3D({
+    character: { position: { x: 0, y: 0, z: 0 }, radius: 0.3, halfHeight: 0.5, offset: { x: 0, y: 0.8, z: 0 } },
+    statics: [],
+    solver: { hz: 60, gravityY: -9.81 },
+    controller: { offsetSkin: 0.01, groundSnap: 0.1, maxSlopeClimbRad: 0.8, minSlopeSlideRad: 0.9, autostep: false },
+  });
+  if (!r.ok) throw new Error(r.error.message);
+  const port = r.port;
+  const hold = { world: o.holdWorld, grid: o.holdGrid };
+  const worldQueue: Array<() => void> = [];
+  const gridQueue: Array<() => void> = [];
+  const disk = new DiskRegions(join(dir, 'flat'));
+  const roomDisk = new DiskRegions(join(dir, 'room'));
+  const roomSource = roomDisk.source(grid, 'stacked', 512, 64, 1);
+  const names = [...new RegionSet(room, 'stacked', 512, TEST_WORLD_ID, 1).allFiles()].map(([n]) => n);
+  const extent = await gridChunkExtent(roomSource, 'stacked', names);
+  let streamer: VoxelStreamer | null = null;
+  const host = new VoxelWorldHost(
+    { world: 'w', ring: { loadRadius: 48, loadHeight: 32 }, collision: { radius: 16, height: 16 } } as never,
+    { id: 'test', lighting: 'low', voxelFarField: 'off' } as never,
+    {
+      open: async () => ({
+        grid,
+        worldId: TEST_WORLD_ID,
+        source: heldReads(disk.source(grid, 'stacked', 512), () => hold.world, worldQueue),
+        pool: new WorkerPool({ size: 4, create: () => nodePoolWorker(workerFile), timeoutMs: 60_000, maxQueued: 256 }),
+        ...(o.far !== undefined ? { far: farSource(o.far) } : {}),
+        grids: o.gridY === null ? [] : [{ place: { gridId: 1, position: ROOM_AT(o.gridY), yawRad: 0 }, source: heldReads(roomSource, () => hold.grid, gridQueue), extent }],
+        present: (s) => {
+          streamer = s;
+        },
+      }),
+    },
+    port,
+    events,
+    () => 0,
+  );
+  let fall = 0;
+  // The world opens round where the body will be placed: its first reads are those its ground needs.
+  let pos = { ...o.at };
+  port.placeCharacter(pos);
+  const trace: Array<{ y: number; grounded: boolean; held: boolean; rise: number | null }> = [];
+  const tick = (): void => {
+    const at: [number, number, number] = [pos.x, pos.y, pos.z];
+    host.step({ stream: at, collide: [at], collideVelocity: [[0, 0, 0]] });
+    const rise = host.riseAt(pos.x, pos.y, pos.z);
+    if (rise !== null) {
+      port.placeCharacter({ x: pos.x, y: rise, z: pos.z });
+      pos = { ...pos, y: rise };
+      fall = 0;
+    }
+    const held = !host.collisionReadyAt(pos.x, pos.z, pos.y);
+    port.suspendCharacter(held);
+    if (!held) {
+      fall = Math.min(fall + 9.81 / 60, 60);
+      port.stageCharacterMove({ x: 0, y: -fall / 60, z: 0 });
+    }
+    const res = port.step();
+    pos = { x: res.position.x, y: res.position.y, z: res.position.z };
+    if (res.grounded) fall = 0;
+    trace.push({ y: pos.y, grounded: res.grounded, held, rise });
+  };
+  const run = async (what: string, ok: () => boolean, ms = 30_000): Promise<void> => {
+    const t0 = performance.now();
+    while (!ok()) {
+      if (performance.now() - t0 > ms) throw new Error(`timed out waiting for ${what}: ${JSON.stringify({ last: trace.slice(-3), floors: host.stats().floors })}`);
+      tick();
+      await new Promise((d) => setTimeout(d, 2));
+    }
+  };
+  await run('the world to open', () => streamer !== null);
+  const place = (p: { x: number; y: number; z: number }): void => {
+    pos = p;
+    fall = 0;
+    port.placeCharacter(p);
+    trace.length = 0;
+  };
+  const release = (what: 'world' | 'grid'): void => {
+    hold[what] = false;
+    for (const go of (what === 'world' ? worldQueue : gridQueue).splice(0)) go();
+  };
+  const resting = (): boolean => trace.length > 30 && trace.slice(-30).every((t) => t.grounded && !t.held);
+  const close = async (): Promise<void> => {
+    host.dispose();
+    await disk.close();
+    await roomDisk.close();
+  };
+  return { host, trace, tick, run, place, release, resting, close, streamer: () => streamer! };
+}
+
+/** The room's floor top and ceiling (metres over the grid's cell 0) under its middle, read from its cells. */
+function roomHeights(): { floor: number; ceiling: number } {
+  const v: VoxelRecord = { material: 0, role: 0, shape: 0, wetness: 0 };
+  const solid = (y: number): boolean => room.voxelAt(6, y, 5, v).material !== 0;
+  let y = 0;
+  while (!solid(y)) y++;
+  while (solid(y)) y++;
+  const floor = y * VOXEL_SIZE_M;
+  while (!solid(y)) y++;
+  return { floor, ceiling: y * VOXEL_SIZE_M };
+}
+
+describe('bodies and structure grids at the hand-over and at load', () => {
+  it('a body standing on a room\'s floor under a 3 m ceiling stays there when the fine ground replaces the coarse floor under it (real workers, real Rapier)', async () => {
+    const { floor, ceiling } = roomHeights();
+    // The ceiling is within the hand-over's look over the body: the roof is what a ray down from over it meets first.
+    expect(ceiling - floor).toBe(3);
+    // On the room's floor (its slab lies over the world's ground) with no fine world collision yet: the coarse floor under it.
+    const at = { x: 0.1, y: floor + 0.05, z: 0.1 };
+    const rig = await roomRig({ far: flat, holdWorld: true, holdGrid: false, gridY: 0, at });
+    rig.place(at);
+    await rig.run('the body to rest on the room\'s floor', rig.resting);
+    expect(rig.streamer().metrics().resident).toBe(0);
+    expect(rig.host.stats().floors!.count).toBeGreaterThan(0);
+    expect(Math.abs(rig.trace.at(-1)!.y - floor)).toBeLessThan(0.1);
+    // The world's chunks come in: the floor is handed over under the body, which stays on the room's floor.
+    rig.release('world');
+    rig.trace.length = 0;
+    await rig.run('the hand-over and a rest', () => (rig.host.stats().floors?.handedOver ?? 0) > 0 && rig.trace.length > 60 && rig.resting());
+    const floors = rig.host.stats().floors!;
+    expect(rig.trace.filter((t) => t.rise !== null), 'no lift').toEqual([]);
+    expect(floors.lifted).toBe(0);
+    for (const t of rig.trace) expect(Math.abs(t.y - floor), 'on the room\'s floor').toBeLessThan(0.1);
+    console.log(`room ${JSON.stringify({ floor, ceiling, floors, end: Number(rig.trace.at(-1)!.y.toFixed(3)) })}`);
+    await rig.close();
+  }, 180_000);
+
+  it('a body the fine ground holds inside it at the hand-over is lifted out onto it (real workers, real Rapier)', async () => {
+    // The far cache's ground lies 2 m under the fine ground: the body rests on the coarse floor inside the fine ground.
+    const at = { x: 0.1, y: -1.9, z: 0.1 };
+    const rig = await roomRig({ far: flatLow, holdWorld: true, holdGrid: false, gridY: null, at });
+    rig.place(at);
+    await rig.run('the body to rest on the coarse floor', rig.resting);
+    const rest = rig.trace.at(-1)!.y;
+    expect(rest).toBeLessThan(-1.5);
+    rig.release('world');
+    rig.trace.length = 0;
+    await rig.run('the hand-over and a rest', () => (rig.host.stats().floors?.handedOver ?? 0) > 0 && rig.trace.length > 60 && rig.resting());
+    const lifts = rig.trace.filter((t) => t.rise !== null);
+    expect(lifts.length).toBeGreaterThan(0);
+    // Onto the fine ground's top (y 0), not over it.
+    for (const t of lifts) expect(Math.abs(t.rise! - 0)).toBeLessThan(0.05);
+    expect(Math.abs(rig.trace.at(-1)!.y)).toBeLessThan(0.1);
+    console.log(`inside ${JSON.stringify({ rest: Number(rest.toFixed(3)), floors: rig.host.stats().floors, end: Number(rig.trace.at(-1)!.y.toFixed(3)) })}`);
+    await rig.close();
+  }, 180_000);
+
+  it('a body placed in a room whose grid has not streamed in waits for the grid\'s floor, then stands on it, never falling through to the world\'s ground (real workers, real Rapier)', async () => {
+    const { floor } = roomHeights();
+    // The room's floor stands 3 m over the world's ground (on posts), so a body let go before it collides falls 3 m.
+    const GRID_Y = 3;
+    const top = GRID_Y + floor;
+    const start = { x: 0.1, y: top + 0.05, z: 0.1 };
+    const rig = await roomRig({ holdWorld: false, holdGrid: true, gridY: GRID_Y, at: start });
+    rig.place(start);
+    // The world's collision in the body's column is in place (read at a point of that column outside the room's chunks).
+    await rig.run('the world\'s ground under the body', () => rig.host.collisionReadyAt(14, 14, 1));
+    rig.trace.length = 0;
+    for (let i = 0; i < 60; i++) {
+      rig.tick();
+      await new Promise((d) => setTimeout(d, 2));
+    }
+    // The grid's reads are held: the body waits where it was placed.
+    expect(rig.trace.every((t) => t.held), 'held while the room has no collision').toBe(true);
+    expect(rig.host.collisionReadyAt(start.x, start.z, start.y)).toBe(false);
+    for (const t of rig.trace) expect(t.y).toBeCloseTo(start.y, 3);
+    // The room comes in: once its collision ring round the body is in, the body is let go and stands on its floor.
+    rig.release('grid');
+    rig.trace.length = 0;
+    await rig.run('the room\'s floor and a rest', rig.resting);
+    expect(rig.host.collisionReadyAt(start.x, start.z, start.y)).toBe(true);
+    for (const t of rig.trace) expect(t.y, 'never under the room\'s floor').toBeGreaterThan(top - 0.1);
+    expect(Math.abs(rig.trace.at(-1)!.y - top)).toBeLessThan(0.1);
+    await rig.close();
   }, 180_000);
 });

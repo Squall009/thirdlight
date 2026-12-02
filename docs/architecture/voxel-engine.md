@@ -618,7 +618,12 @@ seen through its windows are not lit as the street is; not a minimum (no light f
 - **At speed:** no level 0 is built, stale queued work is dropped, the far field carries the view; level 0
   returns from the camera outward when the focus stops.
 - **Collision** is on its own path round moving bodies; a **coarse floor** from the 2 m data stops anything
-  falling through when fine collision is late.
+  falling through when fine collision is late. When the fine ground replaces it, a body is lifted only out of the
+  solid cells its feet are in (climbed from the feet to the first open place, the surface met from there), never
+  onto a roof or ceiling over open space it stands in (runtime `voxel-floor.ts`). A body in a structure grid's chunk
+  columns waits for that grid's collision there as well as the world's (`collisionReadyAt`, runtime
+  `voxel-grid-host.ts`): a chunk counts once its ground has been whole since it loaded and is built into the grid's
+  body.
 - **Under a map eye** (`VoxelStreamer.setMap`, the editor's world map): no chunk is read, every chunk and every
   level over level 0 is let go, and the far field is selected from the eye (the camera kilometres up) with no near
   ring; cleared, the focus is planned again from nothing. The world map is a mode of the Scene view's camera

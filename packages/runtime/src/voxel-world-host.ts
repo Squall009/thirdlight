@@ -65,6 +65,7 @@ import {
   EditCommandError,
   EditRefused,
   FarGround,
+  isBodyRole,
   MATERIAL_AIR,
   planeMask,
   PropLightChannel,
@@ -783,7 +784,10 @@ export class VoxelWorldHost {
    * Whether the world's collision under a point (world metres) is in place:
    * the world is open and every chunk of the column within the collision
    * ring has its body from its derived ground, or the column has its coarse
-   * floor and the body (at height `y`, when given) is not in a cave under it.
+   * floor and the body (at height `y`, when given) is not in a cave under it;
+   * and every structure grid holding cells in the column near the body has
+   * its own collision there (a house's floor stands over the world's ground,
+   * so the world's ground alone lets a body fall through it).
    * Without a physics port nothing collides here, so nothing waits for it.
    */
   collisionReadyAt(x: number, z: number, y?: number): boolean {
@@ -796,15 +800,24 @@ export class VoxelWorldHost {
     // A chunk counts once every section has its result (or its collision-only result is in): its first `chunk` event
     // may carry only some of them (a section waits while a chunk its apron reaches is still loading), and a body let
     // go then falls through.
-    return ring.columnSettled(Math.floor(x / VOXEL_SIZE_M) >> sh, Math.floor(z / VOXEL_SIZE_M) >> sh, (cx, cy, cz) => this.chunkCollides(cx, cy, cz)) || this.floors?.holds(x, z, y) === true;
+    const world = ring.columnSettled(Math.floor(x / VOXEL_SIZE_M) >> sh, Math.floor(z / VOXEL_SIZE_M) >> sh, (cx, cy, cz) => this.chunkCollides(cx, cy, cz)) || this.floors?.holds(x, z, y) === true;
+    return world && this.grids.every((g) => g.collisionReadyAt(x, z, y));
   }
 
   /**
    * Where a body at (x, y, z) (world metres, its feet) is to be lifted to: the fine ground's height where it replaced
-   * the column's coarse floor this step and holds the body inside it; null otherwise.
+   * the column's coarse floor this step and holds the body inside it (its feet in a body cell of the world or of a
+   * structure); null otherwise.
    */
   riseAt(x: number, y: number, z: number): number | null {
-    return this.floors?.riseAt(x, y, z) ?? null;
+    // A cell is read as `ctx.voxels.get` reads it: a structure's where its cell is not air, else the world's (not
+    // loaded: open).
+    return (
+      this.floors?.riseAt(x, y, z, (px, py, pz) => {
+        const v = this.get(px, py, pz);
+        return v !== null && v.material !== MATERIAL_AIR && isBodyRole(v.role);
+      }) ?? null
+    );
   }
 
   /** A new run: the game's changes are dropped (the world reads as its files again, rebuilt in one swap). */

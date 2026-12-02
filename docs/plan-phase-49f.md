@@ -138,13 +138,20 @@ Questions left, answered by the owner the same day:
   gas smooth takes the strength too. The brush panel's Strength shows for Smooth and Flatten only, default 100 % (the
   voxel brush's settings default to 1; a page that saved the old shared 50 % keeps it for those two).
 
+- **49f.2, G23** (default chosen, owner to confirm): "inside" is read from the cells (`ctx.voxels.get`'s rule: a
+  structure's cell where it is not air, else the world's), a body role of the role traits table; the lift climbs at
+  most `FLOOR_LIFT_M` (4 m) of solid from the feet, as far as the old ray looked, and does not ask that the body fits
+  the open place it reaches. A body only in a grid's chunk column, but more than its collision ring's height over or
+  under the grid's chunks, does not wait for that grid. A grid chunk counts once its ground was whole since it loaded,
+  and stays counted until it unloads.
+
 ## 8. Progress
 
 | Item | Status |
 |---|---|
 | 49f.0 | DONE 2026-12-02: three.js r187 newest; answer pages `docs/requests/temporal-2026-12-02.md`, `thirdlight-demo-2026-12-02.md` (claims checked in today's code), scan boundary in `features/assets`; slow list run once: 29/29 green, 413 s (§9) |
 | 49f.1 | DONE 2026-12-02: G30 play() layer 0; G25 light picked by its icon; G16 stale retry record dropped with a Problems row; X1 setMaterial assigns a free voxel id; X2 decal-page trim table; X4 smooth/flatten strength (edit command v6, brush panel); tests at each boundary, commands over HTTP (§9) |
-| 49f.2 | not started |
+| 49f.2 | DONE 2026-12-02: G23 both halves: the hand-over lifts only out of the solid cells a body's feet are in (no roof lift under a 3 m ceiling); `collisionReadyAt` waits for each structure grid's collision ring round the body (a grid chunk counted once its ground was whole, built into the grid's body); three tests with the real streamer and Rapier (§9) |
 | 49f.3 | not started |
 | 49f.4 | not started |
 | 49f.5 | not started |
@@ -282,3 +289,49 @@ render spec (X1), the format spec's "Stroke command v6", `format-versions.md` (e
 327 s (`gate-check-20261202-054358`): `tools/voxel-bench/edits.test.ts` held version 6 as the next unknown edit
 command version, which X4 makes a read one; the test now names 7. `check --failed` GREEN, 37 s
 (`gate-check-20261202-054940`).
+
+### 49f.2
+
+**Cause.** Two halves of G23 (survey row; Temporal's `residence`). (1) `VoxelFloors.riseAt` (runtime
+`voxel-floor.ts`) took the first hit of a ray down from 4 m over a body's feet and accepted every collider of the
+world, a structure grid's `voxel:<world>:grid-N` among them: a body standing on a room's floor under a ceiling lower
+than 4 m was lifted onto the roof when the world's fine ground replaced the coarse floor under it, though the comments
+said "holds the body inside it". (2) `collisionReadyAt` (runtime `voxel-world-host.ts`) asked only the world grid's
+collision ring, so a body placed in a house whose grid had not streamed in was let go on the world's ground under it
+and fell through the house's floor.
+
+**Change.** (1) `riseAt` takes a cell reader from its host: no lift unless the cell just over the feet (5 cm) is a body
+(material not air, a body role by the role traits table; the structure's cell where it is not air, else the world's,
+as `ctx.voxels.get` reads it); then it climbs half a cell at a time to the first open place (at most `FLOOR_LIFT_M`)
+and meets the fine collision by a ray down from there, so the lift never crosses open space. (2) `VoxelGridHost
+.collisionReadyAt` (runtime `voxel-grid-host.ts`): true where the grid's files hold nothing in the point's chunk
+column (or nothing within the ring's height of the body); else the grid's collision ring's `columnSettled` over its
+own chunks (`counts`, a new optional filter of `CollisionRing.columnSettled` in `voxel/collision-ring.ts`: chunks past
+the box its files hold are never streamed), each chunk counted once its ground was whole (all sections' results, or
+its collision-only result) and built into the grid's one body (`GridBody.built`: its parts go in at the end of the
+task). The world's `collisionReadyAt` is the world's answer and every grid's. The ground is latched (kept until the
+chunk unloads) because a grid chunk's `chunkReady` was seen to go false again: with the body lifted onto the roof (the
+old lift), the chunk's top sections, stranded while the focus was low, read as waiting for the chunk over them once
+the focus rose within the same chunk (the plan wants it, no read was asked: no replan), and the collision-only result
+had already gone; without the latch the body stood held for good.
+
+**Tests** (`tools/voxel-bench/collision-ready.test.ts`, the runtime's world host over region files on disk, real
+workers, the far cache's floor from memory as before, Rapier; a flat 128 m world and a closed 6 × 5 m room by the
+building generator, 3 m from floor to ceiling, in grid 1; neutral fixtures). Each was run with its fix taken out:
+- "a body standing on a room's floor under a 3 m ceiling stays there": world reads held, the body rests on the room's
+  floor (0.5 m) over the coarse floor; the world's chunks let in, the floor is handed over (4 hand-overs), no lift,
+  the body stays within 0.1 m of the floor. With the old ray: lifted to 4.0 m (the roof); the test fails ("no lift").
+- "a body the fine ground holds inside it ... is lifted out onto it": the far cache made from the same ground 2 m lower,
+  the body rests at −1.99 m inside the fine ground; at the hand-over it is lifted once to 0 and rests there (today's
+  case kept). With the lift taken out it stays inside and falls (−3.99 m, not grounded): the test fails.
+- "a body placed in a room whose grid has not streamed in waits for the grid's floor": the room 3 m up on its own, the
+  grid's reads held; with the world's ground in place the body is held 60 steps where it was placed
+  (`collisionReadyAt` false), then the grid's reads let in, it is let go and rests on the room's floor (3.5 m), never
+  lower. With the grid check taken out it is not held and falls: the test fails.
+
+The rig opens the world round the body's place: opened at the origin and moved before its held reads were let go, the
+world grid's chunk under the body's chunk (−16 … −32 m) was never read and the column never settled (the floor kept
+holding the body); seen only with reads held across the move, not chased here (noted for after).
+
+**Check**: generators (no change), build, lint, docs check by hand; `tools/gate.sh check` GREEN, 322 s
+(`gate-check-20261202-061421`).
