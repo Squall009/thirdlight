@@ -1694,6 +1694,9 @@ Causes and fixes (phase-fix agent):
   on target hardware. Remains on the performance pass's list (`docs/perf-recommendations.md` row 50): the GPU frame as
   a phase-to-phase number, and the fluids' share at a fixed clock.
 - **D-rows**: D917 fixed (measured and attributed); D923 opened (the GPU measurement's empty runs).
+- **Check**: generators (the limits reference for `GPU_PASS_BUDGET`), build, lint, docs check by hand; `tools/gate.sh check`
+  at c6506afb GREEN, 341 s (`gate-check-20261202-011304`: 980 unit files, boot 5 of 5; load mean 10.7). Test time about
+  6 min of check, 70 min of bench runs. Staging left stopped, its far cache at 1125.
 
 ## 10. Questions (at most five; each default stands if not answered)
 
