@@ -497,3 +497,50 @@ and after a cache is lost. (2) Once the content is there, the page's own stages 
 near chunks round the eye wait somewhere after the derive (next to measure). (4) The minute was not seen warm on this
 host; shader and pipeline compiles are not on the critical path here (precompile 24–200 ms; the browser's shader
 cache is cold on each run's first play).
+
+**Fix 1: a Play waits for no texture encode** (exporter `closure-texture-slots.ts`, backend `texture-slots.ts`,
+`play-m3.ts`). Every slot list's array is now asked for at once (they were awaited one after another), and a Play (or
+the build made ahead of one) asks the assembler for a **stand-in** of each voxel map's array instead of waiting:
+the array itself when it is made (or joinable from its layers as stored), else the newest preview an editor view had
+made of it (held in memory until the array lands), else nothing; when one voxel map has no stand-in, no voxel map
+ships and the worlds draw their plain looks. The array itself goes on being made in the background for the next Play;
+the start answer counts the maps not at full size (`textureStandIns`). An export still waits for every array. A first
+cut shipped the preview made at the start: measured, it waited 15 s behind the editor's queued encodes on the one
+worker (`town-cold-after-2`, previews 14.9–16.2 s each), so the start now never asks for an encode. Proven by
+`tests/integration/play-start/play-start.test.ts` (a real backend over HTTP, a fake editor on its socket, 512² PNG
+textures imported, a voxel world and material): with nothing previewed the first Play answers `textureStandIns: 2`
+and ships no voxel array; once the arrays are made the next Play ships them 512 wide and no stand-in; after a view
+asked for previews of new surfaces, the next Play ships the two previews, 256 wide. Broken on purpose: with the
+stand-ins off (`slotStandIns: false`) the first Play waits and answers no `textureStandIns` (red); with no preview held
+the third Play ships no array (red).
+
+**Fix 2: a level swap's seams go in the near lane** (voxel `stream-seams.ts`). A swap draws nothing new until every
+seam it adds is built, and the swap that first draws the level-0 ring round the focus waited in the mip lane behind
+the far lane's loads and derives of the whole load ring (the pool's queued kinds in the slow plays: `load/far` 40–89,
+`mip/mip` 140–217, `seam/mip` 22 waiting for 10 s; the near chunks then landed 1–2 s after the far field finished,
+`town-warm-diag-1..3`). Proven by `tools/voxel-bench/stream-first-swap.test.ts` (real workers, region files): the
+levels first drawn without level 0, then one worker kept busy with far-lane jobs and level 0 let in: the swap that
+draws it lands, seams built, while far-lane jobs still wait. With the seams back in the mip lane no swap draws level 0
+in 400 updates (red).
+
+**Measured after** (same host, cap, tier and bench; staging under 8 GiB; the town's texture caches moved aside again
+for each cold run and every original put back after the last; `town-cold-after-4`, `-5`, `town-warm-after-lane-1`,
+`starter-after-1`):
+
+| ms from the press | town cold, play 1 | town cold, plays 2–3 | town warm (5 plays) | starter, plays 1–2 |
+|---|---|---|---|---|
+| start answer | 752–1,581 (was 35,884) | 85–165 | 78–1,486 | 56–155 |
+| of it the texture arrays (`closure.assets.arrays`) | 29 (was 35,274 for the assets stage) | 24–28 | — | none (no voxel arrays) |
+| first frame | 2,779 | 560–908 | 487–2,396 | 770–1,290 |
+| **first near chunk in view** | **2,711–3,930** (was 38,320) | 1,429–2,129 | **1,434–3,662** (was 2,284–13,814) | 2,469–3,354 |
+| first far node in view | 3,950–4,425 | 1,840–2,666 | 1,944–4,077 | 930–1,510 |
+| near and far counts still 3 s | 36,654 | 24,555–33,451 | 25,519–35,931 (was 8,665–15,687) | 3,304–3,354 |
+
+The first voxels draw within 4 s of the press on every start measured. The cold town's first Play draws its plain
+looks (`shots-cold/play-1.png`, opened: the ground and walls near-white, the kit roofs coloured: a voxel material's
+plain look is white where its surfaces have textures); its second Play drew the preview arrays an editor view had
+asked for (`play-2.png`, opened: the town textured, softer). The counts settle later than before (25–36 s against 9–16
+s): the near ring now arrives in more, smaller swaps while the outer ring loads, and each changes the counts the
+settle reads; nothing is missing at the end (the same final counts). Not reproduced here: a minute warm; the owner's
+RTX 5090 Play ran against this host's backend, whose encoder (one worker under 8 GiB) is what the minute was
+(inferred, not measured on the owner's machine).

@@ -21,6 +21,7 @@
  *   --origin URL (http://127.0.0.1:4180)  --token-file FILE (~/thirdlight-staging-p45/owner-token)
  *   --project ID (voxel-slice)  --world NAME (far; the starter's: ground)  --starter
  *   --press-connected  Play pressed once the editor is connected, not after its Scene view settled
+ *   --shot DIR  a picture of the game a play, taken when its counts settled (or at the timeout)
  *   --plays N (2)  --quality low|medium|high (low)  --viewport WxH (1280x720)  --timeout S a play (240)
  *   --out FILE (default ~/.cache/thirdlight-voxel-bench/play-start/<time>.json)
  *
@@ -43,6 +44,7 @@ const opt = (name: string, d: string): string => {
 const STARTER = args.includes('--starter');
 /** `--press-connected`: Play pressed as soon as the editor is connected (a user who does not wait for the Scene view). */
 const PRESS_CONNECTED = args.includes('--press-connected');
+const SHOT = args.includes('--shot') ? opt('shot', '') : null;
 const DATA_ROOT = join(homedir(), 'thirdlight-staging-p45');
 const PLAYS = Number(opt('plays', '2'));
 const QUALITY = opt('quality', 'low');
@@ -147,6 +149,12 @@ async function onePlay(b: BenchApi, page: Page, n: number): Promise<Record<strin
   out['sim'] = row === null ? null : Object.fromEntries(Object.entries(row).filter(([k]) => ['resident', 'collisionReady', 'ready', 'readiness', 'startStages', 'far'].includes(k)));
   out['series'] = series;
   out['timedOut'] = rec?.settled === null || rec?.settled === undefined;
+  // `--shot DIR`: the game as it is when the counts settled (or the timeout), a picture a play.
+  if (SHOT !== null) {
+    mkdirSync(SHOT, { recursive: true });
+    out['shot'] = join(SHOT, `play-${n}.png`);
+    await page.locator('iframe.tl-app__preview-frame').screenshot({ path: out['shot'] as string }).catch((e: unknown) => (out['shot'] = `failed: ${String(e).slice(0, 200)}`));
+  }
   console.log(`play ${n}: ${JSON.stringify(out)}`);
   // The play ended by the backend's stop route (the pinned preview covers the toolbar's Stop).
   const stopped = await b.api(`play/${psid}/stop`, {}).catch((e: unknown) => ({ status: 0, json: { error: String(e) } }));
