@@ -124,14 +124,26 @@ Questions left, answered by the owner the same day:
 
 ## 7. Decision log
 
-(empty)
+- **49f.1, G16** (default chosen, owner to confirm): only a record whose historical entity payload fails today's scene
+  rules is dropped on open (it went stale under a later model); a record that is malformed otherwise (fields, ids,
+  revisions, digest) still blocks, as corruption. Dropped in memory and named in Problems (`retry_record_dropped`);
+  the file keeps it until that file's next save. A v3 envelope's load is unchanged.
+- **49f.1, X1** (default chosen, owner to confirm): a `setMaterial` without `voxel.id` for a material that already
+  has one keeps that id; the answer names the id in `change.next.voxel.id` (no new answer field). World cells are read
+  from the region files on disk (D855's `heldMaterialIds`), as the stamp's first materials are.
+- **49f.1, X2** (default chosen, owner to confirm): no check that a rows-less sheet is used only as a decal source: a
+  trim material without rows put on a mesh draws with no rows (every reader takes none), nothing refused.
+- **49f.1, X4** (default chosen, owner to confirm): the edit command's step is version 6 (as `waterTable` was 5); a
+  strength of 1 is left out canonically; 0 is accepted and refused `no_change` as any stroke that changes nothing; a
+  gas smooth takes the strength too. The brush panel's Strength shows for Smooth and Flatten only, default 100 % (the
+  voxel brush's settings default to 1; a page that saved the old shared 50 % keeps it for those two).
 
 ## 8. Progress
 
 | Item | Status |
 |---|---|
 | 49f.0 | DONE 2026-12-02: three.js r187 newest; answer pages `docs/requests/temporal-2026-12-02.md`, `thirdlight-demo-2026-12-02.md` (claims checked in today's code), scan boundary in `features/assets`; slow list run once: 29/29 green, 413 s (§9) |
-| 49f.1 | not started |
+| 49f.1 | DONE 2026-12-02: G30 play() layer 0; G25 light picked by its icon; G16 stale retry record dropped with a Problems row; X1 setMaterial assigns a free voxel id; X2 decal-page trim table; X4 smooth/flatten strength (edit command v6, brush panel); tests at each boundary, commands over HTTP (§9) |
 | 49f.2 | not started |
 | 49f.3 | not started |
 | 49f.4 | not started |
@@ -214,3 +226,54 @@ a mutation's request id is not applied twice), other POSTs surface it, one resen
 `tests/integration/mcp/backend-client-reset.test.ts` (a real server sending an RST; three of its five tests fail
 without the fix). D870 marked fixed; why the backend reset the socket stays inferred. `check --failed` GREEN, 49 s
 (`gate-check-20261202-051716`).
+
+### 49f.1
+
+Each fix has a unit test at the boundary it changes; each test was run with its fix taken out and failed as noted.
+
+- **G30** (`ctx.animator(id).play(state, fade)`). Cause: the script handle mapped a missing layer to −1
+  (`runtime/src/animator-system.ts`), and the machine has no graph −1, so every two-argument play answered false.
+  Change: a missing layer is 0 (`layerArg`); a layer that is no index (−1, 0.5) still refuses. Test
+  `animator-system.test.ts` "a play with no layer plays the base layer": without the fix `play('Talk', 0.2)` is false.
+- **G25** (a light picked anywhere in its range). Cause: the range circles and direction line are `Line`s hung on the
+  light's node, and three's default 1 m line threshold made any ray near a circle pick the light, nearest first.
+  Change: the pick leaves out hits on `userData.gizmo === 'light'` lines (`viewport/scene-queries.ts`): a light is
+  picked by its icon. Test `scene-queries.test.ts` "picks a light by its icon": a chair inside a 10 m lamp's range,
+  behind the circle that crosses the view's axis, is picked; a click near the circle picks nothing; the icon picks
+  the lamp. Without the fix the lamp is picked in place of the chair.
+- **G16** (a stale retry record blocks the open). Cause: a record's historical entities are checked against today's
+  scene rules and any failure blocked the project (`workspace/src/envelope.ts`). Change: in a v4 load, a record whose
+  historical entity payload fails the rules is dropped (`validateRetryBlock`'s `dropped`; other record faults still
+  block) and the open names it in Problems, `retry_record_dropped`, with its request id, file and the rule's words
+  (`store-v4.ts`, `session-v4.ts`); the file keeps it until that scene's next save, which writes the block without
+  it. Tests: `tests/integration/retry-records/stale-record.test.ts` (a project on disk whose scene record's entity
+  holds an unknown field, opened over HTTP by a real backend: the session opens, Problems names the record, the
+  object it made is there, the next save drops it; without the fix the open answers 503 `retry_records_invalid`);
+  `request-json-validation.test.ts` R13b and R13c rewritten from "blocked at reopen" to "dropped, the project opens"
+  (the behaviour G16 changes).
+- **X1** (`setMaterial` without `voxel.id`). Change: the command fills the id before validation
+  (`commands/src/material-ops.ts` `withVoxelId`): the material's own id if it has one, else `freeVoxelId` over the
+  records and the ids the world cells hold, which the workspace reads from the region files only for such a command
+  (`command-v4.ts`, `heldMaterialIds`); the stored record and the answer's `change.next` hold it. Test
+  `tests/integration/voxel-world/material-voxel-id.test.ts` (over HTTP; cells hold ids 1 and 2 with no record, a
+  record holds 3: the new material gets 4, stored on disk; a resend keeps 4; the next gets 5). Without the id fill
+  the command is refused `field_missing`; without the cell read it takes 1.
+- **X2** (a decal-only trim sheet). Change: `trimSheetErrors` accepts `rows: []` when the table has cells
+  (`project-model/src/trim-sheet.ts`); every reader of `rows` iterates it, so each takes none (the safe mip level is
+  the sheet's deepest, no row warnings, no slot found). Tests: `trim-sheet.test.ts` "a decal page" (valid only with
+  cells, canonical, readers; the Texture Designer's decals-only layout imports) and `decals.test.ts` (a project whose
+  decal material's sheet has no rows validates, ships the sheet, samples its cell). Without the fix all three fail.
+- **X4** (strength on smooth and flatten). Change: edit command version 6 adds `strength` (0 … 1, absent 1, left out
+  when 1) to a `smooth` or `flatten` brush (`voxel/src/edit-command.ts`); the surface stroke's weight is multiplied
+  by it (`edit-surface.ts`). Strength 1 gives exactly today's cells; strength 0 is accepted and changes nothing, so
+  the route refuses it `no_change` as any stroke that changes no voxel. The world mode's Sculpt panel shows Strength
+  for Smooth and Flatten (default 100 %), and the brush tool sends it under 1. Tests: `edit-strokes.test.ts`
+  "version 6" (fields; 1 equals v5 cells byte for byte; 0 writes nothing; a half flatten goes half way, equal cells
+  twin and redo), `tests/integration/voxel-world/brush-strength.test.ts` (over HTTP: the oracle's cells on disk for
+  0.25, equal cells again after an undo, today's cells at 1, `no_change` at 0), `voxel-brush.test.ts` and
+  `voxel-brush-tool.test.ts` (the command and the panel's uses). Without the weight change the quarter stroke writes
+  today's cells and the tests fail. The editor's own expected commands move from `v: 5` to `v: 6`.
+
+Nothing stored, shipped or validated beyond X1, X2 and X4 as worded. Docs: `features/voxel/materials.md`,
+`agents.md`, `edits.md`, `world-editor.md`, `features/decals.md`, `features/projects.md`, the MCP tool text, the
+render spec (X1), the format spec's "Stroke command v6", `format-versions.md` (edit command 6, X2), `voxel-engine.md`.

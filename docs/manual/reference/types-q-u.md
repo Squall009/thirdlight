@@ -1090,6 +1090,7 @@ interface TrimSheet {
   texelDensity: number;
   /** Pixels above and below every row that repeat its edge (or continue its wrap). */
   padding: number;
+  /** At least one row, or none on a decal page (a sheet with cells, used as a decal source): every reader takes none. */
   rows: TrimRow[];
   /** Decal cells (absent: none). */
   cells?: TrimCell[];

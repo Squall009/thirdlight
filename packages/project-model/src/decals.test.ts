@@ -125,10 +125,10 @@ describe('a project with decals', () => {
 
   it('a decal page (a trim sheet of cells with no row) is a decal material\'s source: valid, shipped, its cell sampled', () => {
     const page = { ...SHEET, rows: [] };
-    const withPage = MATERIALS.map((m) => (m.materialId === 'mat-sheet' ? { ...m, trim: page as MaterialDef['trim'] } : m));
+    const withPage = MATERIALS.map((m) => (m.materialId === 'mat-sheet' ? { ...m, trim: page as unknown as MaterialDef['trim'] } : m));
     expect(problems(content(withPage), [decalEntity(), ...RECEIVERS])).toEqual([]);
     // A table with neither rows nor cells is no sheet.
-    expect(problems(content(withPage.map((m) => (m.materialId === 'mat-sheet' ? { ...m, trim: { ...page, cells: [] } as MaterialDef['trim'] } : m))), [])).toContain('field_value /materials/0/trim/rows');
+    expect(problems(content(withPage.map((m) => (m.materialId === 'mat-sheet' ? { ...m, trim: { ...page, cells: [] } as unknown as MaterialDef['trim'] } : m))), [])).toContain('field_value /materials/0/trim/rows');
     const resolved = resolveMaterialInstances(canonicalMaterials(withPage));
     expect(decalSheetsOf(resolved, new Set(['mat-crack-2']))).toEqual(['mat-sheet']);
     expect(resolved.find((m) => m.materialId === 'mat-sheet')!.trim!.rows).toEqual([]);
