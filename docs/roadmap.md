@@ -140,6 +140,9 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 8b. **49f Fix pass from the game projects** (owner, 2026-12-02; plan `docs/plan-phase-49f.md`, PROPOSED): the demo's
    and Temporal's engine gaps checked against the merged engine: small fixes, bodies and walk graphs in structure
    grids, world delete and rename, Play start under texture encoding, and the larger items the owner takes in.
+8c. **49g Lighting** (after 49f-c; plan `docs/plan-phase-49g.md`, PROPOSED 2026-12-02 from 49f.6's diagnosis
+   `docs/research/lighting-diagnosis-49f.md`): the light volume's settle and blotches fixed, direct light and
+   shadows only at low (G26), with a screen-space hybrid and a bake as options for the owner.
 9. **50 Vegetation rendering**: LODs; impostors only if 47p's bricks do not carry the middle distance (decided
    from pictures of the demo scene).
 10. **51 Fog**: lit fog in the fog node, the slab march, the interactive ground fog on the interaction field;

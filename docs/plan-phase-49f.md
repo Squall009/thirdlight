@@ -189,6 +189,12 @@ Questions left, answered by the owner the same day:
   at arrival, as before) and the view fades back in when ready. A trigger's transition does not wait (a trigger field
   would be stored: owner).
 
+- **49f.6** (default chosen, owner to confirm): the diagnosis measured only what the bench reaches on this host (the
+  Iris Xe; medium and high at 60 Hz as shares, unverified on target hardware); the RTX 5090's slowness is inferred from
+  the dispatch's latency floor, not measured. No lighting D-row opened: the pacing's collapse is D852's mechanism (the
+  row stands, widened on the research page), the blotches D692's. Plan 49g's default path is the fixed volume at
+  medium and high and direct light with the indoor share at low (its §6, question 1).
+
 ## 8. Progress
 
 | Item | Status |
@@ -199,7 +205,7 @@ Questions left, answered by the owner the same day:
 | 49f.3 | DONE 2026-12-02: G29 a chunk with a section stranded at the ring's edge is walked; a query waits for a resident chunk whose results are coming (no `unknown (from)` there); G22 `tl_game_observe` section `voxels` (rooms, portals, newest paths); D928 opened; real-worker tests (§9) |
 | 49f.4 | DONE 2026-12-02: X3 `deleteVoxelWorld` (refused `world_in_use` naming the objects; folder and far cache moved aside, undo exact) and `renameVoxelWorld` (folders moved, every naming object re-pointed by `setComponent`, one step); a far build in flight cancelled; Inspector Rename world… / Delete a world… with a confirm; over HTTP and workspace tests (§9) |
 | 49f.5 | DONE 2026-12-02: first voxels within 4 s of Play (town cold was 38.3 s: a start no longer waits for texture encodes; swap seams in the near lane); `GET …/play/progress`, the Play button shows the stage, a timed-out start names it (TL-DEMO-03); `ctx.scenes.ready` and `waitReady` transitions; tests at each boundary (§9) |
-| 49f.6 | not started |
+| 49f.6 | DONE 2026-12-02: diagnosis `docs/research/lighting-diagnosis-49f.md`: the update's dispatch is latency-bound (~2.8 ms for 3 bricks or 133) and the pacing collapses to 3–4 bricks a frame in a room (settle 16–32 s; 2–8 s at 3 × the share); blotches = 4-ray noise a face kept ~19–117 rays; `docs/plan-phase-49g.md` PROPOSED (§9) |
 | 49f.7 | not started |
 | 49f.8 | not started |
 | 49f.9 | not started |
@@ -591,3 +597,20 @@ stand-in `ctx.scenes` had no `ready`: given one, as for the other scene reads) a
 reference generator paged the script types anew as `ctx.scenes` grew, and the voxel scripting page linked two pages by
 their old names: relinked). `check --failed` GREEN, 35 s (`gate-check-20261202-090031`).
 
+### 49f.6
+
+Measured 2026-12-02 on staging's town at low (the Iris Xe, the 30 Hz cap) with the switches that exist
+(`?voxelLight=off`, `?surfaceRead=level0|coarse`, `?voxelVolume=rays:16`, `liveMs:10,idleMs:5`), medium and high, the
+cache edits and the headroom orbit; the far cache current (revision 1337 = the world's). The finding page:
+`docs/research/lighting-diagnosis-49f.md` (runs, settle and dispatch tables, every picture by path with its reading,
+the causes ranked, the cost per tier); raw output `~/.cache/thirdlight-phase49f/work/49f.6/`. In short: the settle is
+the update's dispatch bound by one thread's latency (2.5–3 ms whatever it holds) read by the pacing as a cost a brick,
+so it holds 3–4 bricks a frame in a room (settled 16–32 s at low; 2–8 s with the share at 10 ms); it shows because a
+restart keeps the old light nearest first, an unlit brick reads the bright outdoor ambient, and refining runs for
+minutes. The blotches are four rays a face of a small bright source with a quarter of the history kept and a filter
+that fades first; level 0 holds them, the coarse levels leak; outdoors part is the placeholder textures. With the
+volume off the sun and lamps are lit as before; rooms read the street's ambient. Cost at low: the update 5.29 ± 1.69
+ms at the orbit, the read about +2 ms of near. The lighting phase: `docs/plan-phase-49g.md` (PROPOSED: options A fix
+the volume, B direct only at low, C a screen-space hybrid, D a bake; five questions). No code changed. Bench notes: the
+headroom run with the volume off read no GPU numbers; a backend left by 49f.5's starter bench (pid 1774574, its own
+scope) was running and was not touched.

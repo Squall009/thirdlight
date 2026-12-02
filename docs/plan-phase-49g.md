@@ -1,0 +1,156 @@
+# Plan — phase 49g: lighting, from the diagnosis
+
+**Status: PROPOSED 2026-12-02 (49f.6), for the owner. Not started; nothing here is approved.** One branch
+(`phase-49g`) in the worktree `~/projects/thirdlight-p45` from `main` after 49f-c's merge (the order the owner fixed:
+49f-a → 49f-b → 49f-c → 49g → 50), merged and deployed at its close on the owner's word.
+
+The owner, 2026-12-02: the GI is "completely unusable in its current form": blotchy, a distracting settle, slow even
+on an RTX 5090. Temporal's G26: low should be direct light and shadows only. The measurement behind this plan:
+`docs/research/lighting-diagnosis-49f.md` (49f.6; raw output `~/.cache/thirdlight-phase49f/work/49f.6/`).
+
+## 1. What the diagnosis found
+
+- **The settle is a scheduling fault.** The light volume's update dispatch costs about 2.5–3 ms whether it holds 3
+  bricks or 133 (one thread a cell and face walks its 4 rays one after another, so a small dispatch is bound by one
+  thread's latency, not by the GPU). The pacing divides that floor by the bricks and collapses to 3–4 bricks a frame in
+  a room (0.73 ms "a brick" against a real 0.04–0.06). With the share raised to 10 ms for a comparison the same room
+  settled 3–8 × sooner (2–8 s against 16–32 s; street 8–16 s against 16–32 s). At 60 Hz the share is 3 ms, at that
+  floor: medium and high collapse too; a 5090 does not shorten one thread's latency much (inferred). D852 is this.
+- **The settle shows** because a restart keeps the old light until each brick is rewritten nearest first (a wave across
+  the picture after a look switch, an edit, a lamp change), because a brick not yet lit reads the bright outdoor
+  ambient (a room at Play's start is a lit-and-dark patchwork, D731), and because "settled" (8 updates) is still noisy
+  and refining takes minutes.
+- **The blotches are the estimator.** Four rays a face an update of a small bright source (the sun patch through a
+  window), the mean keeping about a quarter of the history (a face holds about 19 rays' weight when settled, 117 when
+  refined at low): neighbouring cells stay 0.29–0.42 apart in a room. The filter fades as 1/(updates + 1), faster
+  than the noise falls. More rays are unaffordable as built (16 rays: one brick a frame, nothing settled). The level-0
+  read alone keeps them; the coarse levels are smooth but leak through walls. Outdoors part of the "blotchy" look is
+  the bench town's placeholder textures (equal with the volume off).
+- **Direct light does not need the volume.** With `?voxelLight=off` the sun, the lamps and their shadows are lit per
+  pixel as today (the night street is nearly the same picture). What the volume alone gives: the sky's occlusion
+  (rooms dark), one bounce, glow lighting neighbours. Off, a room reads the street's ambient.
+- **Cost at low** (Iris Xe, 30 Hz): the update about 5.3 ms at the orbit (one run, ± 1.7), the read about +2 ms of near.
+  Medium and high: unverified on target hardware.
+
+## 2. Options for the owner
+
+Each can stand alone; A and B together are the default (§6).
+
+### A. Fix the volume (every tier where it stays on)
+
+What changes: (1) the update dispatched wide (the rays of a face spread over the threads of a workgroup and summed,
+or many bricks a dispatch) and paced by a floor plus a cost a brick, read from its own timestamps; (2) the first
+bounce sampled at its source: the sun-lit faces of each kept brick become emitters in its list, as glowing faces are
+today (the glow's emitter path, `voxel-light-volume-emitters.ts`), so a cell aims at the sun patch instead of finding
+it by luck; (3) a filter that holds while the cells are noisy (by the rays a face holds, not its update count),
+stopped at faces that differ in normal or region, and on the coarse levels too (D717); (4) the restart shown as a
+blend, never as the bright flat term indoors: the stand-in read under a roof from the sun field's cover or the open
+regions' enclosed flag whatever the bricks' state (D731), a new brick seeded from its coarse level.
+
+What the owner would see: rooms and the street settled within a few seconds of a start or a change (the share ×3
+comparison settled the room in under 8 s with today's rays; a wide dispatch should reach that inside today's share:
+expected, not measured); the sun patch's bounce indoors smooth instead of metre-wide patches (expected from the
+estimator's change; proven first in the update's Node model against the path-traced reference); no bright flash in
+rooms at a start. Cost: the same shares (3.5 ms at low, 3 ms at 60 Hz) by design; the emitters add list entries (the
+16-entry lists are shared with lamps and glow, D718). Risk: medium; the walk and its WGSL twin change together, the
+lit look changes everywhere (the picture set retaken), D692 and D852 close only if the pictures and numbers show it.
+Format entries: none (run-time, derived).
+
+### B. Direct light and shadows only at low (G26)
+
+What changes: low's `voxelLightVolume.enabled` false (a tier table entry, not stored); in its place an indoor term
+that needs no volume: the flat ambient taken at the tier's `indoorShare` where the sun field's near tops cover a
+point (`sunCovered`, read per vertex today inside the volume's read) or the open region is enclosed. Lamps, spots,
+area lights and the sun stay lit per pixel with their shadows (already so). Lost at low: the sky's occlusion beyond
+"under a roof", every bounce, glowing materials lighting what is beside them (they still draw their own glow).
+
+What the owner would see at low: no settle and no blotches; a clean, immediate picture; rooms evenly dim (one share of
+the sky's ambient everywhere under a roof), corners and window light no different from the room's middle; the street
+at noon nearly as now (the volume changed its mean by under 1 %). Cost: frees the update (about 5 ms at the orbit) and
+the read (about 2 ms) on the Iris Xe. Risk: low. **It reopens the 2026-11-16 decision** (the volume is the lighting
+store of voxel worlds; 46e.14c switched it on at every tier) for the low tier only; shadows and the sun field stay on
+at every tier as decided. The survey's line "lamps on voxels live only in the volume" (G26) is not so: only their
+bounce does (49f.6, A2). Format entries: none for the tier; **L1** (below) if a project or a level may choose.
+
+### C. A hybrid: screen-space light near, the volume far
+
+What changes: a screen-space pass near the eye (ambient occlusion and a short screen-space bounce, temporally
+accumulated) in place of level 0, the volume's coarse levels for what the screen does not hold. What the owner would
+see: fine contact shading near; view-dependent light (what is off screen does not bounce; a turn of the camera changes
+a wall's light), disocclusion trails at speed. Cost: a new post pass (2–4 ms on the Iris Xe expected, not measured);
+the coarse levels' update stays. Risk: high (a new system beside the volume; the post stack's performance pass comes
+later; the existing `ssao` post effect is the only part that exists). Format entries: none.
+
+### D. A baked volume
+
+What changes: the editor bakes the volume's cells per world with many rays (a converged, smooth result), stored beside
+the far cache; Play reads the bake and adds the run-time changes (lamps' direct light as today; edits and portals mark
+bricks for a run-time update). What the owner would see: smooth, settled light at once on the baked world; stale light
+where the game digs, builds or moves the sun (a day cycle) until the run-time update catches up there. Cost: bake time
+(hours for the 8 km town, not measured), disk per world (six colours a surface cell: tens of MB per km² expected, not
+measured), a read path for the bake. Risk: medium-high; a stored, versioned file. The register lists "baking the light
+volume to disk" as a possible later item that needs a format entry (2026-11-16). Format entries: **L2** (below).
+
+## 3. Format entries (only if the owner picks them)
+
+| # | Entry | What changes |
+|---|---|---|
+| L1 | A quality level's `voxelLight` (`volume` \| `off`), optional | A project's level may turn the light volume off (or on) whatever its tier; absent: the tier's. Add-only; a project without it draws as before. |
+| L2 | A baked light file per world (option D) | Versioned, beside the far cache, never exported unbaked; a world without it lights at run time as before. Its layout proposed in its own item before it is built. |
+
+## 4. Items (the contract, for options A and B; C and D are items only if chosen)
+
+Order inside an item: settings and schema, then the adapter's passes and their CPU twins, then the editor, tests,
+docs.
+
+| Item | Builds | Proven by |
+|---|---|---|
+| 49g.0 | **Opening.** three.js check; the diagnosis' runs as the before (settle table, dispatch table, the five lighting cameras and the night sequence), the slow list run once. | the tables in §9 |
+| 49g.1 | **A wide update and a pacing that knows its floor.** The update's threads share a face's rays (summed in the workgroup) or a dispatch holds many bricks; the pacing models a fixed time a dispatch plus a cost a brick from its own timestamps and never shrinks a dispatch below its floor's worth. | unit: the pacing over readings with a floor holds the share (Node); the CPU twin of the new thread layout equal to the WGSL's on a real world's bricks; the settle table before and after (recorded, never a gate) |
+| 49g.2 | **The first bounce sampled at its source.** Each kept brick's sun-lit faces (the sun walk's result) listed as emitters beside its lamps and glow; a cell's update aims a share of its rays at them; counted once (the glow rule). | unit: the update's Node model against the path-traced reference on the bench room: neighbours' spread at 8 and 64 updates and mean error before and after; the WGSL pairs with it |
+| 49g.3 | **A filter that holds until the noise is down.** The same-face filter's share by the rays a face holds; stopped across normals and regions; the coarse levels filtered (D717). | unit: the model's spread and its error against the reference (no light carried across a wall); pictures of the room and the street opened and read |
+| 49g.4 | **The restart shown as a blend, the indoor stand-in always.** A restarted brick blends from its old light; a new brick starts from its coarse level; under a roof the flat term is taken at `indoorShare` from the sun field's cover or the enclosed region whatever the bricks' state (D731). | unit: a jump into a room never reads the outdoor ambient (the read's twin); a picture sequence after a look switch and at Play's start in a room, opened (motion unverified) |
+| 49g.5 | **Direct only at low (option B, if the owner keeps it).** Low's tier entry `enabled: false`; the indoor term without the volume; L1 if approved. | unit: the tier table; the read with no volume takes the indoor share under a roof; L1 over HTTP if built; pictures of the five cameras at low |
+| 49g.6 | **Close.** Review, fixes, the phase run, the read, the acceptance page (before and after pictures, a sequence for the settle), merged on the owner's word. | as every close |
+
+## 5. How this phase is run
+
+As 49f (`voxel-agent-brief.md`, the "49f" section, with a "49g" section added at the start): one foreground agent an
+item with a written brief, one check an item, the generators, build and lint by hand before it, the lead reads each
+diff and opens each picture, §4 never edited by an agent. Lighting is measured as the 46e-b section says (low, WebGPU,
+1280 × 720, the 30 Hz cap, each run alone, same-hour A B A B for a claimed difference); medium and high are shares,
+"unverified on target hardware". The light walk and its WGSL twin change together, in one commit, with the test that
+pairs them. The picture set is retaken at the close (every lit picture changes). **Estimate** (agent time): A 25–40 h
+(49g.1 and 49g.2 the largest), B 4–6 h, the close 6–8 h; C or D would each add 30 h or more.
+
+## 6. Questions for the owner (each with the default that stands if unanswered)
+
+1. **Which path?** Default: **A at medium and high, B at low** (low becomes direct light and shadows with the indoor
+   share; the fixed volume at medium and high). Alternatives: A everywhere (low keeps the volume, fixed); B alone (no
+   volume work now).
+2. **May a project or level choose?** (entry L1). Default: **yes**, `voxelLight: volume | off` on a quality level,
+   absent the tier's, so a game such as Temporal can set its own.
+3. **Indoors without the volume** (B): one share of the ambient under a roof. Default: **the sun field's cover at the
+   tier's `indoorShare` 0.2** (no minimum brightness otherwise, as 2026-11-18); a game raises its lamps or exposure.
+4. **The bake** (D, entry L2). Default: **not in 49g**; asked again after A is seen in motion.
+5. **The screen-space hybrid** (C). Default: **not built**; the existing `ssao` post effect stays as each level sets it.
+
+## 7. Decision log
+
+(empty until the owner answers)
+
+## 8. Progress
+
+| Item | Status |
+|---|---|
+| 49g.0 | not started |
+| 49g.1 | not started |
+| 49g.2 | not started |
+| 49g.3 | not started |
+| 49g.4 | not started |
+| 49g.5 | not started |
+| 49g.6 | not started |
+
+## 9. Results
+
+(none yet)
