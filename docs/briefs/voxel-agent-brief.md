@@ -1,15 +1,15 @@
 # Phase 46 brief (shared by every item agent; sub-phases 46a → 46b → 46c)
 
-WORKING COPY (from 49a on): the work is built on the branch of the current sub-phase (`phase-49f-a`, made from origin/main
-at f9414a5b with plan 49f's commits; 49 merged) in the
+WORKING COPY (from 49a on): the work is built on the branch of the current sub-phase (`phase-49f-b`, made from origin/main
+at c2e0ad71; 49 and 49f-a merged) in the
 worktree /home/dadmin/projects/thirdlight-p45 (own node_modules and dist/). Work, build, test and gate ONLY there
-(`cd /home/dadmin/projects/thirdlight-p45`). Commit to `phase-49f-a` and `git push origin phase-49f-a`. NEVER commit to,
+(`cd /home/dadmin/projects/thirdlight-p45`). Commit to `phase-49f-b` and `git push origin phase-49f-b`. NEVER commit to,
 push, merge into or rebase onto `main`, and NEVER build, test, run a gate or write in /home/dadmin/projects/thirdlight:
 that is main's checkout and production (thirdlight.service runs its dist/). The merge into main and the deploy are the
 lead's, at the sub-phase's close, on the owner's word only. tools/gate.sh in the worktree shares the one gate lock and log folder with
 main, so one gate at a time still holds.
-CURRENT PHASE: 49f-a, the fix pass from the game projects (docs/plan-phase-49f.md, items 49f.0–49f.7; the lead's
-prompt names your item; the "49f" section at the very end is your rules, with the "49a" section). The sections before
+CURRENT PHASE: 49f-b, no voxels seen: ground, water and heightmaps (docs/plan-phase-49f.md, items 49f.9–49f.11; the
+lead's prompt names your item; the "49f" and "49f-b" sections at the very end are your rules, with the "49a" section). The sections before
 are history: read only the ones the 49f section names. NEVER start a close, a merge, or a later sub-phase.
 TESTS AND GATES (from 47T on; AGENTS.md "Tests and the gate" is the rule, and it replaces every older gate, e2e and rerun
 line of this brief): unit tests prove behaviour (commands over HTTP in Node count); the boot check
@@ -729,3 +729,24 @@ with these changes:
 - Work folder ~/.cache/thirdlight-phase49f/work/<item>/progress.txt; TMPDIR ~/.cache/tmp/<item>.
 - PICTURES: the baseline is 49b's pack ~/.cache/thirdlight-pictures/gate-phase-20261202-011917/ (E12, L32, L35, L36
   there are retakes). A REFUSED or UNSETTLED picture is a red you fix or report.
+
+49f-b (owner: 49f-a closed and merged 2026-12-02, c2e0ad71, on the owner's overnight word: "Commit, merge, then start
+the next phase until all of 49f is finished"). CURRENT SUB-PHASE = 49f-b: §4's 49f-b rows (49f.9 the soft terrain mesher,
+49f.10 water to the banks, 49f.11 heightmap import) are the CONTRACT (NEVER edit §4). The "49f" section holds, with
+these changes:
+- FORMATS: X8 (heightmap import) exactly as §3 words it, built only in 49f.11; the mesher's look and the water's reach
+  are derived (a derived version step each, allowed as "default chosen"). Anything else stored, shipped or validated is
+  an OWNER STOP: the owner is asleep and said not to wait: do not build it, log it in §7 as "default chosen, owner to
+  confirm", finish the rest.
+- "I don't want to see voxels... Anywhere" (owner 2026-12-02) is the goal of 49f.9 and 49f.10: judged from pictures
+  OPENED and read before and after (new cameras: the town's hills, the lake banks, a cave, the river and pond shores, an
+  imported heightmap world; new ids in picture-list.ts and docs/pictures.md, never a reused one).
+- SLOW LIST: an item that changes code a slow-list file tests (tests/slow-unit-files.json: mesher, derive, far, relief,
+  liquid, stream files) runs those files once in a capped scope before its check (49f-a's phase run found two reds the
+  checks never ran). A red there is fixed like any other.
+- PICTURES: the baseline is 49f-a's pack ~/.cache/thirdlight-pictures/gate-phase-20261202-110401/ (E6 there is a
+  retake). A REFUSED or UNSETTLED picture is a red you fix or report. E6 can fail to settle by D835's race (the light
+  drain under the orbiting camera): report it, never raise a timeout.
+- Work folder ~/.cache/thirdlight-phase49f/work/<item>/progress.txt; TMPDIR ~/.cache/tmp/<item>. D-rows continue at
+  D934 (block D900–D949; grep both audit files first).
+- LIGHTING IS NOT CHANGED in 49f-b (49g's).
