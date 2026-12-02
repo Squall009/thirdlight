@@ -4,7 +4,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PlayStartProgress } from '@thirdlight/protocol';
-import { PLAY_START_WATCH_MS, playRefusedNotice, playStartingOf, watchPlayStart } from './play-start-watch';
+import { PLAY_START_PRESSED, PLAY_START_WATCH_MS, playRefusedNotice, playStartingOf, startPlayOnce, watchPlayStart, type PlayStarting } from './play-start-watch';
 
 const under = (stage: string, what: string, elapsedMs: number): PlayStartProgress => ({ ok: true, starting: true, stage, what, elapsedMs, stageMs: 0, done: {} });
 
@@ -40,5 +40,25 @@ describe('play start watch', () => {
     stop();
     await vi.advanceTimersByTimeAsync(PLAY_START_WATCH_MS * 4);
     expect(reads).toBe(4);
+  });
+
+  it('shows the press at once and sends one start while it is open: a second press sends nothing, a press after it ends starts again', async () => {
+    const open = { current: false };
+    const shown: Array<PlayStarting | null> = [];
+    const sent: Array<(v: string) => void> = [];
+    const start = (): Promise<string> => new Promise<string>((resolve) => void sent.push(resolve));
+    const first = startPlayOnce(open, (s) => shown.push(s), start);
+    // Before any await: the button already shows the press (disabled), and the start is sent.
+    expect(shown).toEqual([PLAY_START_PRESSED]);
+    expect(sent).toHaveLength(1);
+    expect(await startPlayOnce(open, (s) => shown.push(s), start)).toBeNull();
+    expect(sent).toHaveLength(1);
+    sent[0]!('play-1');
+    expect(await first).toBe('play-1');
+    expect(shown).toEqual([PLAY_START_PRESSED, null]);
+    const again = startPlayOnce(open, (s) => shown.push(s), start);
+    expect(sent).toHaveLength(2);
+    sent[1]!('play-2');
+    expect(await again).toBe('play-2');
   });
 });
