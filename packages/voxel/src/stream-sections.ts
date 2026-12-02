@@ -386,6 +386,16 @@ export class SectionDerives {
     return list !== undefined && list.some((s) => s.derived === null && s.job === 0 && !this.canDerive(s));
   }
 
+  /**
+   * Whether a section has no result and none is coming while the world stays as loaded (a chunk it reaches is past the
+   * load ring, or past a structure grid's read box): drawn and collided as the world's edge, walked as not known.
+   */
+  sectionStranded(sx: number, sy: number, sz: number): boolean {
+    if (!chunkInWorld(this.sections, sx, sy, sz)) return false;
+    const s = this.bySection.get(chunkKey(this.sections, sx, sy, sz));
+    return s !== undefined && this.stranded(s);
+  }
+
   /** A section that has never had a result and cannot have one while the world stays as loaded: a chunk it reaches is neither resident nor coming. */
   private stranded(s: Section): boolean {
     if (s.derived !== null || s.job !== 0) return false;

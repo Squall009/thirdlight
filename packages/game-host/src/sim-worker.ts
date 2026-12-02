@@ -324,6 +324,8 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
         return { ok: true };
       case 'debug.observation':
         return (debug ?? (rt.debugHeld === true ? debuggerOf() : null))?.observation() ?? null;
+      case 'voxels.observe':
+        return rt.voxelObservation?.() ?? null;
       case 'runDigests':
         return probe?.read() ?? null;
       case 'runNow':

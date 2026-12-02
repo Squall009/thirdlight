@@ -131,6 +131,7 @@ import { floorColumns, VoxelFloors } from './voxel-floor';
 import { noPathAnswer, noReachAnswer, walkCellAt, walkOptionsOf } from './voxel-paths';
 import { WorldPaths } from './voxel-world-paths';
 import { surfaceAt } from './voxel-surface-read';
+import type { ObservedWorld } from './voxel-observe';
 import { gridCellsIn, gridChunkBox, gridResident, raycastWithGrids, structureAt, structureBoxAt, VoxelChanges } from './voxel-grid-access';
 import {
   regionCellList,
@@ -498,7 +499,10 @@ export class VoxelWorldHost {
       set: (region: VoxelRegion, voxel: VoxelWrite) => this.set(region, voxel),
       dig: (region: VoxelRegion) => this.dig(region),
       paint: (region: VoxelRegion, paint: VoxelPaint) => this.paint(region, paint),
-      isResident: (region: VoxelRegion) => this.isResident(region),
+      isResident: (region: VoxelRegion) => {
+        const r = regionCells(region);
+        return r !== null && this.resident(r);
+      },
       whenResident: (region: VoxelRegion) => this.whenResident(region),
       setSavedFields: (fields: readonly VoxelField[]) => this.setSavedFields(fields),
       save: () => this.save(),
@@ -1104,6 +1108,12 @@ export class VoxelWorldHost {
     return this.paths?.queued ?? 0;
   }
 
+  /** What a game observation lists of the world: its rooms, their portals, its queries waiting (voxel-observe.ts). */
+  observed(): ObservedWorld {
+    const grids = this.grids;
+    return { name: this.name, regions: this.regions, gridAt: (x, y, z) => (grids.length === 0 ? 0 : structureBoxAt(grids, x, y, z)), portalsOf: (id) => this.portalsOf(id), pathsQueued: this.pathsQueued };
+  }
+
   /** The world's walk graph (null: no world open): what the benches read beside `findPath`. */
   get walkGraph(): WalkGraph | null {
     return this.walk;
@@ -1123,11 +1133,6 @@ export class VoxelWorldHost {
     }
     // The structures' cells a region reaches too (what a change of it reads and writes).
     return this.grids.every((g) => gridResident(g, r));
-  }
-
-  private isResident(region: VoxelRegion): boolean {
-    const r = regionCells(region);
-    return r !== null && this.resident(r);
   }
 
   private whenResident(region: VoxelRegion): number {

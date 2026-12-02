@@ -234,3 +234,12 @@ The limits and defaults `@thirdlight/runtime` defines, by source file. Values ar
 | <a id="limit-ui-max-commands"></a>`UI_MAX_COMMANDS` | `64` | Pending presentation commands (tween plays, focus requests) between two host frames. |
 | <a id="limit-ui-max-shown"></a>`UI_MAX_SHOWN` | `32` | Documents shown at once. |
 | <a id="limit-ui-model-max-bytes"></a>`UI_MODEL_MAX_BYTES` | `65536` |  |
+
+<a id="limits-runtime--voxel-observe"></a>
+## `voxel-observe.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-observe-path-points-max"></a>`OBSERVE_PATH_POINTS_MAX` | `64` | Waypoints an observation lists a path (its first ones; `pointCount` says how many it had). |
+| <a id="limit-observe-paths-max"></a>`OBSERVE_PATHS_MAX` | `8` | Path answers an observation lists a world (the newest). |
+| <a id="limit-observe-rooms-max"></a>`OBSERVE_ROOMS_MAX` | `32` | Rooms an observation lists a world (nearest the player first): its bound is the observation's size, not a world's. |

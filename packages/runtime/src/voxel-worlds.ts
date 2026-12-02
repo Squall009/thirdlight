@@ -47,6 +47,7 @@ import { FluidEffects } from './fluid-effects';
 import { FluidAmbience, type FluidAmbienceSink } from './fluid-ambience';
 import { RuntimeWater } from './runtime-water';
 import type { WindBlendView } from './wind-blend';
+import { observeWorlds, RecentPaths, type VoxelWorldObservation } from './voxel-observe';
 
 /** What the worlds read of the running game each step (world metres). */
 export interface VoxelWorldsView {
@@ -142,6 +143,8 @@ export class RuntimeVoxels {
   private stepPaths: readonly VoxelPathAnswer[] = Object.freeze([]);
   private reachAnswers: VoxelReachAnswer[] = [];
   private stepReaches: readonly VoxelReachAnswer[] = Object.freeze([]);
+  /** The newest path answers a world, for a game observation. */
+  private readonly recentPaths = new RecentPaths();
   private querySeq = 0;
   /** Ms the worlds' queries have taken in this frame (a host's tick): its steps share the frame's budget. */
   private pathFrameMs = 0;
@@ -360,7 +363,10 @@ export class RuntimeVoxels {
         saved: (a) => this.saved.push(a),
         nextSave: () => ++this.saveSeq,
         mismatch: (m) => this.mismatched.push(m),
-        pathAnswered: (a) => this.pathAnswers.push(a),
+        pathAnswered: (a) => {
+          this.pathAnswers.push(a);
+          this.recentPaths.add(a);
+        },
         reachAnswered: (a) => this.reachAnswers.push(a),
         nextQuery: () => ++this.querySeq,
         warn: (m) => this.view.warn(m),
@@ -738,11 +744,17 @@ export class RuntimeVoxels {
     this.stepPaths = Object.freeze([]);
     this.reachAnswers = [];
     this.stepReaches = Object.freeze([]);
+    this.recentPaths.clear();
   }
 
   /** A fluid's waves over world point (x, z) at the step's clock, in the wind there (what `ctx.water` and buoyancy read). */
   wavesAt(waves: FluidWaves, x: number, z: number, out?: WaveAnswer): WaveAnswer {
     return this.waves.at(waves, x, z, this.seconds, out);
+  }
+
+  /** Each loaded world's rooms, their portals and the newest path answers, rooms nearest `near` first (voxel-observe.ts). */
+  observe(near: readonly number[] | null): VoxelWorldObservation[] {
+    return observeWorlds(this.hosts().map((h) => h.observed()), near, this.recentPaths);
   }
 
   /** What the loaded worlds hold (diagnostics). */

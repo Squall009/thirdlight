@@ -280,6 +280,7 @@ export { WIND_DEFAULTS, WIND_LIMITS } from '@thirdlight/project-model';
 export { INTERACTOR_DEFAULTS, INTERACTOR_LIMITS } from '@thirdlight/project-model';
 export { FOLIAGE_NEAR_METRES, SCATTER_CHUNK_METERS_DEFAULT, INSTANCE_FLOATS, SCATTER_COVER_DISTANCE_DEFAULT, SCATTER_LIMITS, storedScatterRules, type ScatterCell, type ScatterRule } from '@thirdlight/project-model';
 export type { BehaviorVoxels, BehaviorVoxelWorld, VoxelBox, VoxelChange, VoxelEditResult, VoxelField, VoxelMaterialInfo, VoxelMismatch, VoxelMismatchChoice, VoxelPaint, VoxelRayHit, VoxelRayOptions, VoxelRefusal, VoxelRefused, VoxelRegion, VoxelPortalInfo, VoxelRegionInfo, VoxelRegionKind, VoxelRestoreResult, VoxelRingChange, VoxelRings, VoxelRingsResult, VoxelSaveAnswer, VoxelValue, VoxelSurface, VoxelSurfaceGas, VoxelSurfaceOptions, VoxelSurfaceWater, VoxelWaitAnswer, VoxelWrite } from './voxel-api';
+export { OBSERVE_PATH_POINTS_MAX, OBSERVE_PATHS_MAX, OBSERVE_ROOMS_MAX, type ObservedPath, type VoxelWorldObservation } from './voxel-observe';
 export type { BehaviorWater, FluidEventRecord, WaterAt, WaterHit } from './water-api';
 export { FLUID_EVENT_BAND_M, RuntimeWater, WATER_FOOT_LIFT_M, WATER_RAY_MAX_M } from './runtime-water';
 export { FluidEffects, MIST_HEIGHT_M, MIST_MAX_PLAYS, MIST_MIN_DROP_M, MIST_RADIUS_M, SPLASH_FULL_SPEED_MS, SPLASH_MIN_SPEED_MS, WAKE_INTERVAL_S, WAKE_MIN_SPEED_MS, type FluidEffectRequest, type FluidEffectsSource } from './fluid-effects';

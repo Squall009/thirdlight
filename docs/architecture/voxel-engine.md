@@ -133,7 +133,9 @@ page in the same commit.
   their own, flagged) and between pieces of neighbouring chunks the **exits** (runs of crossing steps, an exit at a
   run's middle and, past six cells, its ends; with the steps into and out of a chunk's shut-door pieces as exits
   flagged `shut`), made in the derive slice after the open regions as chunks arrive, change and leave; a chunk made
-  again with the same cells stands. A step goes to the eight columns round on the same level or one cell up or down,
+  again with the same cells stands. Every resident chunk is walked: a section stranded at the load ring's edge (a chunk
+  it reaches is not coming, `VoxelStreamer.sectionStranded`) is read as not known and the chunk is made from its other
+  sections, so a house whose top sections reach past the ring's height is walked on its floor. A step goes to the eight columns round on the same level or one cell up or down,
   with room for the walker at both ends (its footprint's; a cell more at a step's lower end), diagonals only past two
   walkable sides and inside a chunk, drops off ledges only when a query allows them. **The walker** is `radius`
   (default `DEFAULT_CONTROLLER_CAPSULE.radius`, at most 1 m) as a square of ceil(2r / 0.5 m) cells (a disc fits it
@@ -144,8 +146,9 @@ page in the same commit.
   simulation frame's `pathfinding` share (span `path finding`): for the default walker (through shut doors or not) one
   A* over the cells first, a long path over the pieces' exits (straight-line costs across a piece, exits into shut
   doors only through shut doors) and then the cells of the route's pieces and their neighbours; any other walker one A*
-  over the cells. **A query reads the world as it is:** a chunk an edit was sent for and not swapped in, or whose results
-  are not made in the graph yet, is stale; a search that reads one waits (served again once it is made, then starts
+  over the cells. **A query reads the world as it is:** a chunk an edit was sent for and not swapped in, whose results
+  are not made in the graph yet, or that is resident with its level-0 results still coming
+  (`VoxelStreamer.resultsComing`: near only, within the detail ring's reach), is stale; a search that reads one waits (served again once it is made, then starts
   over), at most `WALK_QUERY_WAIT_SERVES` serves, after which it answers on what is made with `stale: true`; chunks not
   loaded are never waited for (past them the answer is `unknown`, never `unreachable`). With structure grids, each grid
   keeps a walk graph of its own in its own frame (exact floors, stairs and doors), the world's walker is blocked by the
@@ -156,7 +159,9 @@ page in the same commit.
   query, after waiting for the grids it reads and their links to be made (`walk-graph-linked.ts`, runtime
   `voxel-world-paths.ts`); a reach runs from its start's graph through the links into the grids and back
   (`walk-graph-linked-reach.ts`, at most four passes). Both caps are fixed constants, so a building of separate rooms
-  with more doors can answer `unreachable` wrongly (D795).
+  with more doors can answer `unreachable` wrongly (D795). While a game runs, a game observation's `voxels` section
+  (runtime `voxel-observe.ts`, `tl_game_observe`) lists each world's rooms as `regionAt` answers them (nearest the
+  player first, 32), their portals as `portalsOf` answers them and the newest 8 path answers the scripts were given.
 - **Doors, windows and shutters: portal state** (F4, 47a.7): a prop with a `voxelPortal` (open; what it stops while
   shut: light, sight, walkers; `sight` is stored and reported and read by nothing yet, D792) stands in a structure's opening as the structure's child; the opening's record names it
   in the editor (`openings[].prop`, kept by the backend's follow-ups: `workspace/structure-prop-follows.ts`). Where

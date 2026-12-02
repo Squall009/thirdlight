@@ -538,10 +538,12 @@ export function bootstrapPreviewM3(): void {
   });
 
   /** The game-observation wire payload (+ the player position), or null without a game. */
-  const observation = async (h: M3PreviewHandle, entityId?: string): Promise<Record<string, unknown> | null> => {
+  const observation = async (h: M3PreviewHandle, entityId?: string, sections?: readonly string[]): Promise<Record<string, unknown> | null> => {
     // The parts only the simulation can answer (asked of the worker in worker mode).
     const behaviors = entityId !== undefined ? await behaviorValues(h.access, entityId) : null;
     const debug = await h.access.debugObservation();
+    // The voxel worlds' rooms, portals and newest paths: read only when asked for (all parts, or `voxels` named).
+    const voxels = sections === undefined || sections.includes('voxels') ? await h.access.voxelObservation() : null;
     // The run digest now and after the last input exercise (asked of the worker in worker mode).
     const digests = await h.access.runDigests();
     // Which run this is (its number is the run id's replay epoch).
@@ -604,6 +606,7 @@ export function bootstrapPreviewM3(): void {
       // Its model's bones as drawn (after the clips and the look-at turn).
       ...(entityId !== undefined && h.adapter !== null ? renderedBonesOf(h.adapter, entityId) : {}),
       ...(debug !== null && debug !== undefined ? { debug } : {}),
+      ...(voxels !== null && voxels.length > 0 ? { voxels: structuredClone(voxels) } : {}),
       ...debugCommandsObservation(h),
       ...savesObservationOf(h.host),
       ...uiObservation(h, o.ui),
@@ -620,7 +623,7 @@ export function bootstrapPreviewM3(): void {
   bridge.on('tl.game.observe', (m) => {
     const body = m as { relayId: string; entityId?: string; sections?: readonly string[] };
     const h = handle;
-    void (h === null ? Promise.resolve(null) : observation(h, body.entityId)).then((o) => {
+    void (h === null ? Promise.resolve(null) : observation(h, body.entityId, body.sections)).then((o) => {
       if (o === null) bridge.sendGameResult('observe', playId, body.relayId, { ok: false, error: { code: 'game_unavailable', message: 'this play has nothing to observe yet' } });
       // Only the asked parts; a big scene's observation is trimmed to its bound with a note, rather than refused.
       else bridge.sendGameResult('observe', playId, body.relayId, { ok: true, result: fitGameObservation(pickPlaySections(o, body.sections, GAME_OBSERVATION_HEADER)) });

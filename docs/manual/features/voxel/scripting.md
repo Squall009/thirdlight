@@ -242,6 +242,18 @@ is made from the voxels alone): a game steers its walkers round them. An
 edit is in the walk a few steps after it lands (the chunk it changed is made
 again); a query asked meanwhile sees the world as it was.
 
+Every loaded place is walked. A query that reads ground whose chunk is loaded
+but still being prepared waits for it (a few steps; at most about three
+seconds at 30 Hz, after which it answers from what is made and says `stale`),
+so a path asked right after a scene loads is not answered `unknown` for a
+house the game already stands in; a chunk cut by the top or bottom of the
+loaded height is walked from the part of it that is loaded. While Play runs,
+[`tl_game_observe`](../../reference/mcp-tools-3.md#tool-tl_game_observe) section
+`voxels` lists each world's rooms (as `regionAt` answers them, nearest the
+player first), their doors and windows (as `portalsOf` answers them, with a
+door prop's state) and the newest path answers the scripts were given, so a
+tool can check a level's rooms and a cutscene's routes.
+
 ```ts
 if (state.asked === undefined) state.asked = ctx.voxels.findPath(me, target);
 for (const a of ctx.voxels.paths) if (a.path === state.asked) {

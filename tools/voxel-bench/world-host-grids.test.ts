@@ -14,6 +14,10 @@
  * one made before a structure existed (nothing to report, the house stands), one whose structure is gone (its pieces
  * reported, never applied), one whose structure was rebuilt since (the base-mismatch rule, as for the world's own).
  *
+ * A game observation's `voxels` read while the game runs (the runtime's `voxelObservation`): every house's room as
+ * `regionAt` answers it, naming its grid, each room's door portal with a door prop's state, and the paths the script
+ * was given, as answered.
+ *
  * The Scene view's rooms (its worker's open regions, the grids' stamps with them): a made house's rooms answered by
  * the view's batcher as a game's batches answer them (the same boxes), and the view's Regions, Walk graph and Roles
  * views built and cleared over the same world.
@@ -27,7 +31,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createPhysicsPort3D } from '@thirdlight/physics-rapier';
-import { createBehaviorModuleSpec, createSimulationRegistry, instantiateRuntime, neutralFrame, registerSimulationModule, VoxelWorldHost, type BehaviorArtifact, type BehaviorVoxels, type VoxelWorldConnection, type VoxelWorldPorts } from '@thirdlight/runtime';
+import { createBehaviorModuleSpec, createSimulationRegistry, instantiateRuntime, neutralFrame, registerSimulationModule, VoxelWorldHost, type BehaviorArtifact, type BehaviorVoxels, type VoxelWorldConnection, type VoxelWorldObservation, type VoxelWorldPorts } from '@thirdlight/runtime';
 import { presentVoxelWorlds } from '@thirdlight/game-host';
 import { coverPointAt, voxelCoverTable, type VoxelCoverSet } from '@thirdlight/project-model';
 import {
@@ -201,7 +205,7 @@ const TABLE_MATERIAL = 21;
 type Ctx = { voxels: BehaviorVoxels; entity(id: string): { set(component: string, patch: Record<string, unknown>): { ok: boolean; message: string } } | null };
 
 /** A running game over the test world with the houses `grids` names (each grid's folder, by its id): `inStep` runs a function in the script's next step. */
-async function game(grids: ReadonlyArray<{ readonly id: number; readonly folder: string }>, extra: readonly Record<string, unknown>[] = [], play: { wrap?(ports: VoxelWorldPorts): VoxelWorldPorts; modelBounds?: Record<string, { min: number[]; max: number[] }>; world?: string } = {}): Promise<{ inStep<R>(fn: (v: BehaviorVoxels, ctx: Ctx) => R | undefined, what: string): Promise<R>; changes: BehaviorVoxels['changes'][number][]; mismatches: BehaviorVoxels['mismatches'][number][]; walk(): { pending: boolean; grids?: { pending: number; links: number } } | undefined; stats(): { propChannelBytes?: number } | undefined }> {
+async function game(grids: ReadonlyArray<{ readonly id: number; readonly folder: string }>, extra: readonly Record<string, unknown>[] = [], play: { wrap?(ports: VoxelWorldPorts): VoxelWorldPorts; modelBounds?: Record<string, { min: number[]; max: number[] }>; world?: string; ring?: { loadRadius: number; loadHeight: number } } = {}): Promise<{ inStep<R>(fn: (v: BehaviorVoxels, ctx: Ctx) => R | undefined, what: string): Promise<R>; changes: BehaviorVoxels['changes'][number][]; mismatches: BehaviorVoxels['mismatches'][number][]; walk(): { pending: boolean; grids?: { pending: number; links: number } } | undefined; stats(): { propChannelBytes?: number } | undefined; observe(): readonly VoxelWorldObservation[] }> {
   const r = await createPhysicsPort3D({ character: { position: { x: 0, y: 0, z: 0 }, radius: 0.3, halfHeight: 0.5, offset: { x: 0, y: 0.8, z: 0 } }, noCharacter: true, statics: [], solver: { hz: 60, gravityY: -9.81 }, controller: { offsetSkin: 0.01, groundSnap: 0.1, maxSlopeClimbRad: 0.8, minSlopeSlideRad: 0.9, autostep: false } });
   if (!r.ok) throw new Error(r.error.message);
   const ports = {
@@ -261,7 +265,7 @@ async function game(grids: ReadonlyArray<{ readonly id: number; readonly folder:
       sceneId: 'scene-main',
       revision: 1,
       entities: [
-        { id: 'world', components: { transform: { position: [0, 1, -6], ...T }, voxelWorld: { world: 'a', ring: { loadRadius: 40, loadHeight: 24 }, collision: { radius: 24, height: 16 } } } },
+        { id: 'world', components: { transform: { position: [0, 1, -6], ...T }, voxelWorld: { world: 'a', ring: play.ring ?? { loadRadius: 40, loadHeight: 24 }, collision: { radius: 24, height: 16 } } } },
         { id: 'probe', components: { transform: { position: [0, 0, 0], ...T }, behavior: { behaviorId: 'probe', values: {} } } },
         ...extra,
       ],
@@ -302,7 +306,7 @@ async function game(grids: ReadonlyArray<{ readonly id: number; readonly folder:
     const d = rt.getDiagnostics();
     return d.ok ? (d.diagnostics as { voxelWorlds?: Array<{ propChannelBytes?: number }> }).voxelWorlds?.[0] : undefined;
   };
-  return { inStep, changes, mismatches, walk, stats };
+  return { inStep, changes, mismatches, walk, stats, observe: () => rt.voxelObservation?.() ?? [] };
 }
 
 const ALL = HOUSES.map((h) => ({ id: h.id, folder: `grid-${h.id}` }));
@@ -457,6 +461,49 @@ describe('ctx.voxels in a world with structure grids', () => {
       expect(openWays.get(`${h.id}:0`)!.status, `${h.yawDeg}° open`).toBe('found');
       expect(endsIn(openWays.get(`${h.id}:0`)!, h.id)).toBe(true);
     }
+  }, 180_000);
+
+  it('a game observation lists the houses\' rooms (each naming its grid), their doors\' portals with a door prop\'s state, and the newest paths the scripts were given', async () => {
+    // A shut door prop in the 0° house's door; the others are open holes.
+    const h1 = HOUSES[0];
+    const door = { id: 'door-1', components: { transform: { position: frameOf(h1.id).toWorld(((HOUSE.door[0] + HOUSE.door[1] + 1) / 2) * M, M, 0.5 * M), ...T }, voxelPortal: { open: false, stops: { light: true, sight: true, walk: true } } } };
+    // A ring wide enough that no chunk next to a room has a section stranded at its edge: such a chunk is not stitched
+    // into the regions, and a room touching it is never enclosed (an open defect).
+    const g = await game(ALL, [door], { ring: { loadRadius: 64, loadHeight: 48 } });
+    await g.inStep(ready, 'the houses loaded and derived');
+    await walkMade(g);
+    // Each house's room as `regionAt` answers it from inside, once all three are stitched and the door joined.
+    const rooms = await g.inStep((v) => {
+      const r = HOUSES.map((h) => v.regionAt(...cellAt(h.id, 6, 2, 5)));
+      return r.every((x) => x?.kind === 'room') && v.portalsOf(r[0]!.id).some((p) => p.prop === 'door-1') ? r.map((x) => x!) : undefined;
+    }, 'the rooms stitched and the door joined');
+    const ways = await paths(g, [{}]);
+    const o = g.observe();
+    expect(o.map((w) => w.world)).toEqual(['a']);
+    const w = o[0]!;
+    // Every house's room, listed as `regionAt` answers it, naming its house's grid (the houses' only rooms).
+    expect(w.roomCount).toBe(3);
+    for (const [i, h] of HOUSES.entries()) {
+      expect(w.rooms.find((r) => r.id === rooms[i]!.id), `${h.yawDeg}°`).toEqual(rooms[i]);
+      expect(rooms[i]!.grid).toBe(h.id);
+    }
+    // Each room's door: a portal joining it to the outdoors; the 0° house's names its shut door prop.
+    for (const [i, h] of HOUSES.entries()) {
+      const p = w.portals.filter((x) => x.regions.includes(rooms[i]!.id));
+      expect(p.length, `${h.yawDeg}°`).toBe(1);
+      expect(p[0]!.regions.length).toBe(2);
+      if (h.id === 1) expect(p[0]).toMatchObject({ prop: 'door-1', open: false, stops: { light: true, sight: true, walk: true } });
+      else expect(p[0]!.prop).toBeUndefined();
+    }
+    // The paths the script was given, as answered: none through the shut door, found into the other two.
+    for (const h of HOUSES) {
+      const a = ways.get(`${h.id}:0`)!;
+      const seen = w.paths.find((x) => x.path === a.path);
+      expect(seen, `${h.yawDeg}°`).toMatchObject({ status: a.status, length: a.length, pointCount: a.points.length });
+      expect(seen!.points).toEqual(a.points);
+      expect(a.status).toBe(h.id === 1 ? 'unreachable' : 'found');
+    }
+    expect(w.queued).toBe(0);
   }, 180_000);
 
   it('the walker\'s width at the 1.5 m doors, a reach through them, and a path asked in the step of a dig going through the hole', async () => {

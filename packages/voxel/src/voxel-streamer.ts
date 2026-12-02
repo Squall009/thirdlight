@@ -780,6 +780,20 @@ export class VoxelStreamer {
     return this.derives?.chunkReady(cx, cy, cz) ?? this.isResident(cx, cy, cz);
   }
 
+  /** Whether a derive section has no result and none is coming while the world stays as loaded (stream-sections.ts). */
+  sectionStranded(sx: number, sy: number, sz: number): boolean {
+    return this.derives?.sectionStranded(sx, sy, sz) ?? false;
+  }
+
+  /**
+   * Whether a resident chunk's level-0 results are still to come: a section has none yet and is not stranded, and
+   * level 0 is derived there (near only: within the detail ring's reach; at speed it comes once the focus slows). What
+   * a path query waits for rather than answering past it.
+   */
+  resultsComing(cx: number, cy: number, cz: number): boolean {
+    return this.isResident(cx, cy, cz) && !this.chunkReady(cx, cy, cz) && (!this.detail.nearOnly || this.detail.inReach(cx, cy, cz));
+  }
+
   /** Whether a chunk's content is in the store (loaded, uniform or known air). */
   isResident(cx: number, cy: number, cz: number): boolean {
     if (!chunkInWorld(this.grid, cx, cy, cz)) return false;

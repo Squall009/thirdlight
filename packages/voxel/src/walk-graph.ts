@@ -22,11 +22,18 @@
  * - **Unknown is not unreachable.** A chunk without results (not resident,
  *   or not derived yet) is not known: a piece whose steps may go into one is
  *   on the **frontier**, and a search that runs out of graph there answers
- *   "unknown beyond here", never "unreachable".
+ *   "unknown beyond here", never "unreachable". A resident chunk whose
+ *   results are still coming is stale (a query reading it waits for it).
+ * - **Every resident chunk is walked.** A section stranded at the load ring's
+ *   edge (a chunk it reaches is not coming, as the world's edge is drawn and
+ *   collided) is read as not known, and the chunk is made from the sections
+ *   that have results: a house whose top sections reach past the ring's
+ *   height is walked on its floor. Its stranded cells stand nobody until the
+ *   chunk it waits for lands and the chunk is made again.
  * - **In slices.** Making chunks and their crossings counts against the
  *   caller's slice a chunk at a time; what is left carries over.
  */
-import { chunkInWorld, chunkKeyOrNone, localIndex, type CellGrid, type ChunkGrid } from './coords';
+import { chunkInWorld, chunkKeyOrNone, chunkOfKey, localIndex, type CellGrid, type ChunkGrid } from './coords';
 import { OCCUPANCY } from './derived-data';
 import { DEFAULT_WALK_AGENT_THROUGH_SHUT, NO_WALK_PIECE, buildWalkChunk, sameWalkChunk, walkChunkBytes, WalkStepper, type ChunkNavReader, type WalkChunk, type WalkChunkLookup } from './walk-graph-cells';
 import type { DeriveOutput } from './stream-job';
@@ -37,6 +44,10 @@ export interface WalkGraphView {
   readonly grid: ChunkGrid;
   readonly sections: CellGrid;
   derivedOf(sx: number, sy: number, sz: number, drawn?: boolean): DeriveOutput | null;
+  /** Whether a section has no result and none is coming while the world stays as loaded (absent: never). */
+  sectionStranded?(sx: number, sy: number, sz: number): boolean;
+  /** Whether a resident chunk's results are still to come (absent: never): a query reading it waits. */
+  resultsComing?(cx: number, cy: number, cz: number): boolean;
 }
 
 /** A run of crossing steps from one chunk's piece into another's, as one way across. */
@@ -115,6 +126,8 @@ export class WalkGraph {
   private readonly dirtyPairs = new Set<WalkChunk>();
   /** Per chunk key: the face and lower-half hashes its navigation was last read with (a chunk not known: none, 0). */
   private readonly sigs = new Map<number, readonly [number, number]>();
+  /** Resident chunks a query found with their results still coming (by key), until they are made or leave ({@link stale}). */
+  private readonly coming = new Map<number, readonly [number, number, number]>();
   /** Chunks an edit was sent for, by edit group, until its swap (what a query waits for: {@link stale}). */
   private readonly editing = new Map<number, number[]>();
   private readonly editCount = new Map<number, number>();
@@ -231,22 +244,36 @@ export class WalkGraph {
   }
 
   /**
-   * Whether a chunk's part is not current: an edit was sent for it and has not swapped in, or its results arrived,
-   * changed or left and it is not made again yet. A chunk not loaded is not stale (nothing is coming for it).
+   * Whether a chunk's part is not current: an edit was sent for it and has not swapped in, its results arrived,
+   * changed or left and it is not made again yet, or it is resident with no part and its results are still coming. A
+   * chunk not loaded is not stale (nothing is coming for it).
    */
   stale(cx: number, cy: number, cz: number): boolean {
     const k = chunkKeyOrNone(this.view.grid, cx, cy, cz);
-    return k >= 0 && (this.dirty.has(k) || this.editCount.has(k));
+    return k >= 0 && (this.dirty.has(k) || this.editCount.has(k) || this.stillComing(k, cx, cy, cz));
   }
 
   /** Whether a chunk (by key) is stale ({@link stale}). */
   staleKey(k: number): boolean {
-    return this.dirty.has(k) || this.editCount.has(k);
+    if (this.dirty.has(k) || this.editCount.has(k)) return true;
+    if (this.chunks.has(k) || this.view.resultsComing === undefined) return false;
+    const c = chunkOfKey(this.view.grid, k);
+    return this.stillComing(k, c.cx, c.cy, c.cz);
   }
 
-  /** Whether any chunk is stale ({@link stale}). */
+  /** Whether any chunk is stale ({@link stale}; of the resident chunks whose results are coming, those a query read). */
   get anyStale(): boolean {
-    return this.dirty.size > 0 || this.editCount.size > 0;
+    if (this.dirty.size > 0 || this.editCount.size > 0) return true;
+    for (const [k, [cx, cy, cz]] of this.coming) this.stillComing(k, cx, cy, cz);
+    return this.coming.size > 0;
+  }
+
+  /** A chunk with no part whose results are still coming (noted, so {@link anyStale} keeps waiting for it). */
+  private stillComing(k: number, cx: number, cy: number, cz: number): boolean {
+    const yes = !this.chunks.has(k) && this.view.resultsComing?.(cx, cy, cz) === true;
+    if (yes) this.coming.set(k, [cx, cy, cz]);
+    else this.coming.delete(k);
+    return yes;
   }
 
   /** Chunks to make or crossings to recompute wait. */
@@ -379,13 +406,22 @@ export class WalkGraph {
     return [...outs, ...backs];
   }
 
-  /** A chunk's part from its sections' drawn results (null: some section has none: not known). */
+  /**
+   * A chunk's part from its sections' drawn results (null: not known: a section has none and one is coming, or none
+   * has a result). A stranded section is read as not known (the module comment).
+   */
   private make(key: number, cx: number, cy: number, cz: number): WalkChunk | null {
     const g = this.view.grid;
     if (!chunkInWorld(g, cx, cy, cz)) return null;
     const per = this.per;
     const se = this.view.sections.edge;
-    for (let sx = 0; sx < per; sx++) for (let sz = 0; sz < per; sz++) for (let sy = 0; sy < per; sy++) if (this.view.derivedOf(cx * per + sx, cy * per + sy, cz * per + sz, true) === null) return null;
+    let any = false;
+    for (let sx = 0; sx < per; sx++) for (let sz = 0; sz < per; sz++) for (let sy = 0; sy < per; sy++) {
+      const [x, y, z] = [cx * per + sx, cy * per + sy, cz * per + sz];
+      if (this.view.derivedOf(x, y, z, true) !== null) any = true;
+      else if (this.view.sectionStranded?.(x, y, z) !== true) return null;
+    }
+    if (!any) return null;
     const use = this.stamps;
     const stamps = use?.stamps ?? null;
     const supports = use?.supports === true;
@@ -703,6 +739,7 @@ export class WalkGraph {
     this.sigs.clear();
     this.editing.clear();
     this.editCount.clear();
+    this.coming.clear();
     this.dirty.clear();
     this.dirtyPairs.clear();
     this.exitById.length = 0;

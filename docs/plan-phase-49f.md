@@ -145,6 +145,16 @@ Questions left, answered by the owner the same day:
   under the grid's chunks, does not wait for that grid. A grid chunk counts once its ground was whole since it loaded,
   and stays counted until it unloads.
 
+- **49f.3, G29** (default chosen, owner to confirm): the cause in the rig was not collision-only chunks but sections
+  stranded at the load ring's height (a chunk counted ready, collided, never walked); such a section is read as not
+  known and its cells stand nobody until it derives (a path does not go there, as the world's edge is drawn). A query
+  waits for a resident chunk whose level-0 results are coming at most `WALK_QUERY_WAIT_SERVES` (then `stale`); near
+  only, a chunk past the detail ring's reach (read for the far field alone) is not waited for and stays `unknown`.
+- **49f.3, G22** (default chosen, owner to confirm): an observation section `voxels` (no request field): the 32 rooms
+  nearest the first player (enclosed regions, as `regionAt` answers), their portals, the newest 8 path answers a world
+  (64 points each, `pointCount`); no path is asked by the tool itself. Door objects without a `voxelPortal` stay outside
+  the walk (documented).
+
 ## 8. Progress
 
 | Item | Status |
@@ -152,7 +162,7 @@ Questions left, answered by the owner the same day:
 | 49f.0 | DONE 2026-12-02: three.js r187 newest; answer pages `docs/requests/temporal-2026-12-02.md`, `thirdlight-demo-2026-12-02.md` (claims checked in today's code), scan boundary in `features/assets`; slow list run once: 29/29 green, 413 s (§9) |
 | 49f.1 | DONE 2026-12-02: G30 play() layer 0; G25 light picked by its icon; G16 stale retry record dropped with a Problems row; X1 setMaterial assigns a free voxel id; X2 decal-page trim table; X4 smooth/flatten strength (edit command v6, brush panel); tests at each boundary, commands over HTTP (§9) |
 | 49f.2 | DONE 2026-12-02: G23 both halves: the hand-over lifts only out of the solid cells a body's feet are in (no roof lift under a 3 m ceiling); `collisionReadyAt` waits for each structure grid's collision ring round the body (a grid chunk counted once its ground was whole, built into the grid's body); three tests with the real streamer and Rapier (§9) |
-| 49f.3 | not started |
+| 49f.3 | DONE 2026-12-02: G29 a chunk with a section stranded at the ring's edge is walked; a query waits for a resident chunk whose results are coming (no `unknown (from)` there); G22 `tl_game_observe` section `voxels` (rooms, portals, newest paths); D928 opened; real-worker tests (§9) |
 | 49f.4 | not started |
 | 49f.5 | not started |
 | 49f.6 | not started |
@@ -335,3 +345,51 @@ holding the body); seen only with reads held across the move, not chased here (n
 
 **Check**: generators (no change), build, lint, docs check by hand; `tools/gate.sh check` GREEN, 322 s
 (`gate-check-20261202-061421`).
+
+### 49f.3
+
+**Cause (G29).** Reproduced with the runtime's world host, real workers and a neutral house by the building generator
+in grid 1, the focus on a body on its floor (load ring 32 m high): the house's chunk was resident, collided and counted
+ready, yet its walk graph had no chunk and `findPath` answered `unknown (from)`, as Temporal saw. `WalkGraph.make`
+needs every section's result; the house's top sections reach the chunk over it, which is past the ring's height and
+never coming, so they are stranded (drawn and collided as the world's edge, `chunkReady` true) and the chunk was never
+made. The world's ground chunk had the same at its bottom (its lower sections reach the chunk under it): the world
+grid's graph was empty too. Not collision-only results (the survey's inference): they are a body's stand-in until the
+full results come. A second way to `unknown (from)`: a query asked while a resident chunk's results are still being
+derived read it as not loaded (nothing waited for it).
+
+**Change.** `WalkGraph.make` reads a stranded section as not known (`VoxelStreamer.sectionStranded`, from the section
+derives' own rule) and makes the chunk from the sections that have results (none: not known). `WalkGraph.stale` also
+holds a resident chunk with no part whose level-0 results are coming (`VoxelStreamer.resultsComing`: not ready, not
+stranded, near only within the detail ring's reach), so a query reading it waits, as for an edit's chunk;
+`anyStale` keeps those a query read until they are made, so a path across structure grids waits for the grid too.
+
+**G22.** A game observation section `voxels` (`GAME_OBSERVATION_SECTIONS`; runtime `voxel-observe.ts`,
+`RuntimeInstance.voxelObservation`, the sim access's `voxelObservation` over the worker's `voxels.observe` query, the
+preview's observation): a world's rooms (enclosed regions as `regionAt` answers them, nearest the first player first),
+the portals on their boundaries (as `portalsOf`, a door prop's state with each) and the newest path answers the scripts
+were given. `OpenRegionStitch.regionList` lists the regions. Door objects stay outside the walk (documented in
+`features/voxel/scripting`).
+
+**Tests** (each run with its fix taken out):
+- `tools/voxel-bench/grid-walk.test.ts` "walks a chunk whose sections at the load ring's height are stranded": the
+  house's and the ground's chunks have stranded sections; both are walked; a path across the house's floor and one on
+  the ground in front are `found`, the first inside the walls. With stranded sections read as before: no part for the
+  house's chunk (the test fails at `chunkAt`).
+- same file, "a path asked while the house's chunk is resident and still deriving waits": the house chunk's derives
+  held in the gated worker; the path is not answered for 30 steps, then `found` once they land, not `stale`. Without
+  the wait: answered at once `unknown`, reason `from` (Temporal's answer).
+- `tools/voxel-bench/world-host-grids.test.ts` "a game observation lists the houses' rooms ...": three houses (0°,
+  30°, 45°), a shut door prop in one: `voxelObservation` lists three rooms, each equal to `regionAt`'s answer from
+  inside and naming its grid; each room's one portal joins it to the outdoors, the shut door's naming its prop; the
+  three paths the script was given, as answered. Without the path record: no paths (fails); without the room listing:
+  `roomCount` 0 (fails). The rig's ring is 64 m: at 40 m the 45° house's room is `unknown`, D928.
+
+Nothing stored, shipped or validated beyond an observation section. Docs: the MCP tool text, `features/voxel/scripting`,
+`voxel-engine.md`. D928 opened (regions skip a chunk with a stranded section).
+
+**Check**: generators (the limits page's new observation bounds), build, lint, docs check by hand; `tools/gate.sh
+check` RED, 322 s (`gate-check-20261202-064727`): `tests/integration/m28-coop/co-op.test.ts` reads the runtime's
+private `captureWorld`, which this item had folded into its one caller to keep `RuntimeInstance` within its member
+ratchet; restored, and `onInactiveChanged` (one caller, no reader) folded instead. `check --failed` GREEN, 36 s
+(`gate-check-20261202-065525`).
