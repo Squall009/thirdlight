@@ -68,6 +68,7 @@ import * as TSLTyped from 'three/tsl';
 
 import type { N } from './effects-tsl';
 import type { GraphFluid } from './material-graph-types';
+import { pageSearch } from './renderer-factory';
 import type { WindSample } from './wind-field';
 
 const TSL: N = TSLTyped;
@@ -99,6 +100,17 @@ const FLUID_REFRACTION_UV = 0.04;
  * a water normal map's typical slope, so a fluid without a map of its own glints in small sparkles, not in patches.
  */
 const FLUID_NOISE_SLOPE = 0.2;
+
+/**
+ * The page flag for comparisons: `?fluidLook=flat` draws the built-in look without its detail pattern (no noise or
+ * normal-map reads: flat normals and unbroken foam), so a measurement can tell what the pattern costs.
+ */
+export const FLUID_LOOK_URL_PARAM = 'fluidLook';
+
+/** Whether a page's query string asks for the flat look (`flat`). */
+export function fluidLookFlatFromUrl(search: string): boolean {
+  return new URLSearchParams(search).get(FLUID_LOOK_URL_PARAM) === 'flat';
+}
 /** Seconds of one flow-map period (each detail read restarts once a period, unseen). */
 const FLUID_FLOW_PERIOD_S = 2;
 /** How fast the shore's foam band breathes (radians a second) and how many crests a metre of it holds. */
@@ -347,7 +359,9 @@ function fluidTerms(p: FluidUniforms, s: FluidSurface, env: FluidEnv, normalMap:
   // The detail pattern, read twice half a period apart along the flow (stretched) and the drift.
   const phase = env.time.div(FLUID_FLOW_PERIOD_S);
   const tiling = p.normalTiling;
+  const flat = fluidLookFlatFromUrl(pageSearch());
   const detailAt = (k: number): { n: N; w: N } => {
+    if (flat) return { n: vec3(0, 0, 0), w: float(0) };
     const f = fract(phase.add(k));
     const move = uvFlow.mul(p.stretch).add(p.drift).mul(f.mul(FLUID_FLOW_PERIOD_S));
     const at = still.sub(move).mul(tiling).add(vec2(k * 0.37, k * 0.61));

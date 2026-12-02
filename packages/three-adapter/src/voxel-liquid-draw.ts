@@ -440,6 +440,8 @@ export class VoxelLiquidDraws {
   private readonly own: boolean;
   private readonly live = new Set<THREE.Mesh>();
   private readonly offChanged: () => void;
+  /** Hidden for a GPU measurement (the `fluids` category): the meshes kept, none drawn, new ones made hidden. */
+  private hidden = false;
 
   constructor(
     looks: VoxelFluidLooks | null,
@@ -472,9 +474,16 @@ export class VoxelLiquidDraws {
     return liquidEyeIn({ edge, part: (cx, cy, cz) => this.find(cx, cy, cz)?.liquidPart }, x, y, z);
   }
 
+  /** Hides or shows every liquid mesh (a GPU measurement's hide; nothing is rebuilt, what they hold stays). */
+  setHidden(hidden: boolean): void {
+    this.hidden = hidden;
+    for (const m of this.live) m.visible = !hidden;
+  }
+
   /** A liquid mesh began to be drawn. */
   shown(mesh: THREE.Mesh | null): void {
     if (mesh === null) return;
+    mesh.visible = !this.hidden;
     this.triangles += (mesh.geometry.index?.count ?? 0) / 3;
     this.quads += (mesh.userData['quads'] as number | undefined) ?? 0;
     this.live.add(mesh);

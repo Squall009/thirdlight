@@ -9,6 +9,7 @@
  */
 import { DEFAULT_LIGHTING_TIER, LIGHTING_TIER_SETTINGS, resolveVoxelFluid, waterParamsAsFluid, type FluidTierSettings, type LightingTier } from '@thirdlight/project-model';
 import { residentBytes } from '@thirdlight/shared';
+import { gpuPassHides } from './gpu-pass-hides';
 import type * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
@@ -16,7 +17,8 @@ import { MeshStandardNodeMaterial } from 'three/webgpu';
 import type { N } from './effects-tsl';
 import { applyFluidShader, FluidUniforms, type FluidEnv, type FluidSurface } from './fluid-shader';
 import type { RippleField } from './fluid-ripples';
-import { Underwater } from './fluid-underwater';
+import { fluidUnderwaterFromUrl, Underwater } from './fluid-underwater';
+import { pageSearch } from './renderer-factory';
 import { recordGlow } from './material-glow';
 import type { GraphFluid } from './material-graph-types';
 
@@ -74,6 +76,8 @@ export class LibraryFluids {
   readonly underwater: Underwater;
   /** The ripple field's GPU bytes counted against its row of the memory budget. */
   private readonly offBytes: () => void;
+  /** The ripple pass and the underwater stage in the GPU measurement's `fluids` category. */
+  private readonly offGpu: () => void;
 
   constructor(
     readonly env: FluidEnv & { readonly ripples: RippleField },
@@ -81,9 +85,21 @@ export class LibraryFluids {
     private readonly releaseTextures: (holder: string) => void,
     private readonly changed: () => void,
   ) {
-    this.underwater = new Underwater(env, () => this.terms());
+    this.underwater = new Underwater(env, () => this.terms(), fluidUnderwaterFromUrl(pageSearch()));
     env.ripples.resize(this.terms().rippleTexels);
     this.offBytes = residentBytes.register('fluidRipples', () => env.ripples.bytes());
+    // Hidden with the liquid draws (voxel-world-draws.ts registers those): the ripples held still, the underwater stage at
+    // rest (its body skipped, the post output's program unchanged).
+    this.offGpu = gpuPassHides.register({
+      category: 'fluids',
+      name: 'fluid ripples and underwater stage',
+      present: () => this.env.ripples.isLive() || this.underwater.included,
+      hide: (h) => {
+        this.env.ripples.hidden = h;
+        this.underwater.hidden = h;
+        this.changed();
+      },
+    });
   }
 
   /** Some fluid draw holds the clock running. */
@@ -219,6 +235,7 @@ export class LibraryFluids {
 
   dispose(): void {
     this.offBytes();
+    this.offGpu();
     this.env.ripples.dispose();
     this.water?.release();
     this.water = null;

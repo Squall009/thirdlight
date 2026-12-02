@@ -187,6 +187,8 @@ export class RippleField {
   private renderer: FieldRenderer | null = null;
   /** Passes run so far (diagnostics, tests). */
   passes = 0;
+  /** Held still for a GPU measurement (the `fluids` category's hide): no pass runs, the ripples it holds stay. */
+  hidden = false;
 
   /** `texels` a side (a power of two; the tier's `fluid.rippleTexels`, the default tier's by default). */
   constructor(
@@ -242,6 +244,7 @@ export class RippleField {
       this.pending = [];
       return false;
     }
+    if (this.hidden) return false;
     const pressing = this.interaction.isLive() && this.interaction.changing(now);
     if (pressing || this.pending.length > 0) this.quietUntil = now + RIPPLE_QUIET_S;
     if (now > this.quietUntil) {

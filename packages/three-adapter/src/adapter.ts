@@ -360,7 +360,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
       apply: (env) => renderControl.apply(env),
       keyDirection: () => lights.keyDirection(),
       fogVolumes: () => entities.fogVolumesNow(),
-      underwater: () => (materialLibrary?.fluid.underwater.present === true ? materialLibrary.fluid.underwater.stage() : null),
+      underwater: () => (materialLibrary?.fluid.underwater.included === true ? materialLibrary.fluid.underwater.stage() : null),
     },
     // The scene as the frame would draw it, compiled: the environment renderer's scene pass, or the canvas.
     compileFrame: (r: AnyRenderer): Precompile => (environment.renderer !== null ? environment.renderer.compileAsync(state.camera!) : compileIntoTarget(r, scene, state.camera!, r.getRenderTarget(), r.getMRT())),

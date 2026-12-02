@@ -33,11 +33,23 @@ import { DEFAULT_LIGHTING_TIER, FLUID_DEFAULTS, LIGHTING_TIER_SETTINGS, type Flu
 import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
 
+import { pageFlagOn } from '@thirdlight/shared';
 import type { N } from './effects-tsl';
 import { fluidWaveHeightAt, FluidUniforms, type FluidEnv } from './fluid-shader';
 
 const TSL: N = TSLTyped;
 const { abs, atan, clamp, exp, float, Fn, fwidth, getViewPosition, If, length, Loop, max, min, mix, mx_noise_float, mx_worley_noise_vec2, select, smoothstep, uniform, uv, vec2, vec3, vec4 } = TSL;
+
+/**
+ * The page flag for comparisons: `?fluidUnderwater=off` leaves the underwater stage out of the post output pass
+ * whatever the views draw (what compiling it in costs, by comparison; under a fluid the view then shows no fog).
+ */
+export const FLUID_UNDERWATER_URL_PARAM = 'fluidUnderwater';
+
+/** Whether a page's query string lets the underwater stage into the post output (anything but `off`, `0`, `false`). */
+export function fluidUnderwaterFromUrl(search: string): boolean {
+  return pageFlagOn(search, FLUID_UNDERWATER_URL_PARAM);
+}
 
 /** Depth reads a shaft pixel gathers toward the sun where the tier draws shafts. */
 export const UNDERWATER_SHAFT_SAMPLES = 12;
@@ -138,11 +150,19 @@ export class Underwater {
   private readonly sun = new THREE.Vector3();
   private readonly forward = new THREE.Vector3();
   private readonly eyePos = new THREE.Vector3();
+  /**
+   * Held at rest for a GPU measurement (the `fluids` category's hide): the stage stays in the post output (building the
+   * stack again in every window would time the build, not the stage), its body skipped as with the eye near no fluid;
+   * what compiling it in costs is the `?fluidUnderwater=off` comparison's.
+   */
+  hidden = false;
 
   constructor(
     private readonly env: FluidEnv,
     /** The tier's fluid settings now (the lighting tier table's `fluid` row). */
     private readonly terms: () => FluidTierSettings = () => LIGHTING_TIER_SETTINGS[DEFAULT_LIGHTING_TIER].fluid,
+    /** Whether the page lets the stage in at all (`?fluidUnderwater=off`: never). */
+    private readonly allowed = true,
   ) {}
 
   /** A view answers the eye from now on, `drawing` saying whether it draws any liquid; returns the release. */
@@ -155,6 +175,11 @@ export class Underwater {
   get present(): boolean {
     for (const drawing of this.sources.values()) if (drawing()) return true;
     return false;
+  }
+
+  /** The post output takes the stage: some view draws liquid and the page's flag lets it in. */
+  get included(): boolean {
+    return this.allowed && this.present;
   }
 
   /** The eye at a world point: the first view with it inside its fluid, else the nearest surface under it; null: none. */
@@ -198,6 +223,11 @@ export class Underwater {
       u.causticScale.value = f.caustics.scale ?? FLUID_DEFAULTS.caustics.scale;
     }
     const terms = this.terms();
+    if (this.hidden) {
+      u.active.value = 0;
+      u.inside.value = 0;
+      return;
+    }
     u.active.value = 1;
     u.inside.value = a.inside ? 1 : 0;
     u.level.value = a.surfaceY;

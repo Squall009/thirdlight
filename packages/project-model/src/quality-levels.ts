@@ -639,17 +639,22 @@ export function gpuPassIdleBudgetMs(budget: FrameBudget, pass: GpuPassCategory):
  * hiding every pass registered under it (three-adapter gpu-pass-hides.ts).
  * Near and far are the voxel worlds' draws, shadows the shadow maps, lighting
  * the live light's compute (the surface light, probes, tracer), post the post
- * stack, effects the particles and the interaction field.
+ * stack, effects the particles and the interaction field, fluids the liquid
+ * surfaces (near and far), the ripple compute and the underwater stage of the
+ * post output: hidden together, so a frame's fluid share is read on its own
+ * (near and far hide whole chunks and nodes, their liquid with them, so their
+ * readings hold it too).
  */
-export const GPU_PASS_CATEGORIES = ['near', 'far', 'shadows', 'lighting', 'post', 'effects'] as const;
+export const GPU_PASS_CATEGORIES = ['near', 'far', 'shadows', 'lighting', 'post', 'effects', 'fluids'] as const;
 export type GpuPassCategory = (typeof GPU_PASS_CATEGORIES)[number];
 
 /**
  * The GPU budget row (`FrameBudget.gpu`) each measured category is held
  * against: the draws are render, shadows join the lighting (a shadow is direct
- * light, and the lighting choice is judged by both), the post stack is other.
+ * light, and the lighting choice is judged by both), the post stack is other,
+ * the fluids are drawn surfaces (render).
  */
-export const GPU_PASS_BUDGET: Readonly<Record<GpuPassCategory, SpanCategory>> = Object.freeze({ near: 'render', far: 'render', shadows: 'lighting', lighting: 'lighting', post: 'other', effects: 'effects' });
+export const GPU_PASS_BUDGET: Readonly<Record<GpuPassCategory, SpanCategory>> = Object.freeze({ near: 'render', far: 'render', shadows: 'lighting', lighting: 'lighting', post: 'other', effects: 'effects', fluids: 'render' });
 
 const MIB = 1024 * 1024;
 

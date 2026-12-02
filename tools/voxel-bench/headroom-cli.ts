@@ -18,7 +18,7 @@
  *    then halving the gap; the room, in ballast units);
  * 3. the page's GPU measurement (game-host gpu-measure.ts, the same routine
  *    the Profiler tab's "Measure GPU" runs, through `__tlProfiler.gpu`): GPU
- *    ms per pass category (near, far, shadows, lighting, post, effects) past
+ *    ms per pass category (near, far, shadows, lighting, post, effects, fluids) past
  *    the cap, each category's median and spread over interleaved repeats, a
  *    category under the routine's resolution reported as such, and the
  *    frame's GPU ms at the busy clock;
@@ -433,7 +433,7 @@ async function main(): Promise<void> {
       ballastMs: spread(rounds.map((r) => gpuOf(r)?.ballast.msPerUnit ?? Number.NaN)),
       frameGpu: spread(rounds.map((r) => gpuOf(r)?.frameMs ?? Number.NaN)),
       resolution: spread(rounds.map((r) => gpuOf(r)?.resolutionMs ?? Number.NaN)),
-      ...Object.fromEntries(['near', 'far', 'shadows', 'lighting', 'post', 'effects'].map((c) => [`median ${c}`, spread(rounds.map((r) => gpuOf(r)?.categories.find((x) => x.category === c)?.medianMs ?? Number.NaN))])),
+      ...Object.fromEntries(['near', 'far', 'shadows', 'lighting', 'post', 'effects', 'fluids'].map((c) => [`median ${c}`, spread(rounds.map((r) => gpuOf(r)?.categories.find((x) => x.category === c)?.medianMs ?? Number.NaN))])),
     };
     out['errors'] = errors.slice(0, 5);
     await control({ command: 'stop' }).catch(() => undefined);

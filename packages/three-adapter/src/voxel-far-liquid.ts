@@ -77,6 +77,11 @@ export class FarLiquidView {
     this.root.matrixAutoUpdate = false;
   }
 
+  /** Hides or shows the far water (a GPU measurement's hide; its groups kept). */
+  setHidden(hidden: boolean): void {
+    this.root.visible = !hidden;
+  }
+
   /** A far change: the nodes it takes away, and the nodes it puts in (each with its water, or none). */
   apply(added: readonly FarNodeDraw[], removed: readonly MipNode[]): void {
     for (const n of removed) this.drop(mipNodeKey(n));
