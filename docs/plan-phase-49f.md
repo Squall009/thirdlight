@@ -657,3 +657,5 @@ into bytes, never uploaded), the sky (its equirect copy made from the held textu
 the editor's icons (canvases). Left unconfirmed. The same run logged a different error in the editor's own page:
 D929 (an empty fragment output struct, a node material's pipeline invalid), also in 49f.5's starter run; not traced.
 
+**Check**: generators (no change), build, lint, docs check by hand; `tools/gate.sh check` GREEN, 326 s
+(`gate-check-20261202-101151`).
