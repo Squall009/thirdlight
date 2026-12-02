@@ -332,7 +332,7 @@ const MATERIAL_ITEM = obj('*', 'Material', 'A project material: a shader and ove
     vec2('size', 'Size', 'The sheet\'s width and height in pixels (its textures\' level 0).', { required: true, labels: ['width', 'height'], min: 1, max: TRIM_SHEET_SIZE_MAX, step: 1, unit: 'px', default: [...TRIM_SHEET_DEFAULTS.size] }),
     num('texelDensity', 'Texel density', 'Pixels per metre along a strip (each row may set its own).', { required: true, min: TRIM_DENSITY_MIN, max: TRIM_DENSITY_MAX, step: 1, unit: 'px', default: TRIM_SHEET_DEFAULTS.texelDensity }),
     int('padding', 'Padding', 'Pixels above and below every row that repeat its edge (or continue its wrap), so filtering and mips read only the row.', { required: true, min: 0, max: TRIM_PADDING_MAX, unit: 'px', default: TRIM_SHEET_DEFAULTS.padding }),
-    list('rows', 'Rows', 'The rows, each a slot and its pixel bounds; rows do not overlap.', obj('*', 'Row', 'A row of the sheet.', [
+    list('rows', 'Rows', 'The rows, each a slot and its pixel bounds; rows do not overlap. Empty only on a decal page (a sheet with cells).', obj('*', 'Row', 'A row of the sheet.', [
       str('slot', 'Slot', `The semantic slot it fills (the starter layout: ${TRIM_STARTER_LAYOUT.join(', ')}); unique on the sheet.`, { ...ID, required: true }),
       int('top', 'Top', 'Its first pixel row (inside the sheet).', { required: true, min: 0, unit: 'px' }),
       int('bottom', 'Bottom', 'The pixel row below its last (exclusive; inside the sheet, below top).', { required: true, min: 1, unit: 'px' }),

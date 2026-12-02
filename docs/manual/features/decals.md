@@ -141,7 +141,9 @@ Its images come from one of two sources (the Inspector's **source**):
   parent's cell. The cell's opacity is the sheet's albedo alpha — unless a
   layered surface reads the sheet as a layer (its alpha is then a height):
   such a sheet's cells draw as their whole rectangle, opaque, on the decal
-  pages.
+  pages. A sheet that is only a decal page (the Texture Designer's decal
+  layers, no strips) has its cells and `rows: []`: a table with no row is
+  accepted when it has cells, and every reader of the rows takes none.
 
 A decal material that draws a sheet's cell ships with that sheet in an
 export.

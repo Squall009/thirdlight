@@ -369,3 +369,26 @@ describe('decal cells', () => {
     expect(trimCellMetres(sheet, trimCellOf(sheet, 'crack')!)).toEqual([0.5, 0.25]);
   });
 });
+
+describe('a decal page: a sheet of cells with no row', () => {
+  const page: TrimSheet = { size: [512, 512], texelDensity: 256, padding: 8, rows: [], cells: [{ name: 'crack', rect: [8, 8, 128, 128] }, { name: 'stain', rect: [152, 8, 64, 64] }] };
+  it('is a valid table only with cells; every reader of the rows takes none', () => {
+    expect(trimSheetErrors(page)).toEqual([]);
+    expect(trimSheetErrors({ ...page, cells: [] }).map((e) => e.path)).toEqual(['/rows']);
+    const { cells: _cells, ...bare } = page;
+    expect(trimSheetErrors(bare).map((e) => e.path)).toEqual(['/rows']);
+    // Canonical, and read back the same.
+    expect(canonicalTrimSheet(page)).toEqual(page);
+    expect(canonicalTrimSheet(JSON.parse(JSON.stringify(page)) as TrimSheet)).toEqual(page);
+    // No row: no row's warning, the sampling cap is the sheet's deepest level, a slot finds nothing.
+    expect(trimSheetProblems(page)).toEqual([]);
+    expect(trimSheetSafeMipLevel(page)).toBe(9);
+    expect(trimRowOf(page, 'floor')).toBeNull();
+    expect(trimCellOf(page, 'stain')!.rect).toEqual([152, 8, 64, 64]);
+  });
+  it("the Texture Designer's decal-only page imports as one", () => {
+    const r = trimSheetFromLayout({ format: 'trim/1', size: [512, 512], texel_density_px_per_m: 256, gutter_px: 8, layers: [{ name: 'decals', kind: 'decals', cells: [{ name: 'crack', px_rect: [8, 8, 128, 128] }, { name: 'stain', px_rect: [152, 8, 64, 64] }] }] });
+    expect(r).toEqual({ ok: true, skipped: [], sheet: { ...page, realHeight: true } });
+  });
+});
+

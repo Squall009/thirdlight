@@ -13,6 +13,7 @@ import { canonicalMaterials, resolveMaterialInstances, type MaterialDef } from '
 import { validateProjectV4 } from './project-v4';
 import { validateSceneV4 } from './scene-v3';
 import type { ModelErrorV2 } from './errors';
+import { decalSheetCellSampling } from './decal-pages';
 
 const T = (position: number[] = [0, 0, 0]) => ({ position, rotation: [0, 0, 0, 1], scale: [1, 1, 1] });
 const MANIFEST = { schemaVersion: 8, engineVersion: '0.1.0', id: 'p', name: 'P', createdAt: '2026-10-10T00:00:00Z' };
@@ -120,6 +121,18 @@ describe('a project with decals', () => {
     expect(problems(content(MATERIALS.map((m) => (m.materialId === 'mat-crack-2' ? { ...m, decal: { sheet: 'mat-sheet', cell: 'stain' } } : m))), [])).toEqual(['field_unexpected /materials/2/decal']);
     // A receiver's decal layers: 0 (none) to every layer.
     expect(problems(content(), [{ id: 'box-000002', components: { transform: T(), box: { size: [1, 1, 1], material: { color: '#808080' }, decalLayers: 256 } } }])).toEqual(['field_value /entities/1/components/box/decalLayers']);
+  });
+
+  it('a decal page (a trim sheet of cells with no row) is a decal material\'s source: valid, shipped, its cell sampled', () => {
+    const page = { ...SHEET, rows: [] };
+    const withPage = MATERIALS.map((m) => (m.materialId === 'mat-sheet' ? { ...m, trim: page as MaterialDef['trim'] } : m));
+    expect(problems(content(withPage), [decalEntity(), ...RECEIVERS])).toEqual([]);
+    // A table with neither rows nor cells is no sheet.
+    expect(problems(content(withPage.map((m) => (m.materialId === 'mat-sheet' ? { ...m, trim: { ...page, cells: [] } as MaterialDef['trim'] } : m))), [])).toContain('field_value /materials/0/trim/rows');
+    const resolved = resolveMaterialInstances(canonicalMaterials(withPage));
+    expect(decalSheetsOf(resolved, new Set(['mat-crack-2']))).toEqual(['mat-sheet']);
+    expect(resolved.find((m) => m.materialId === 'mat-sheet')!.trim!.rows).toEqual([]);
+    expect(decalSheetCellSampling(resolved.find((m) => m.materialId === 'mat-sheet')!.trim!, 'crack')).toMatchObject({ rect: [8.5 / 512, 264.5 / 512, 135.5 / 512, 391.5 / 512] });
   });
 
   it('ships the decal material, resolved, and the trim sheet whose cell it draws', () => {
