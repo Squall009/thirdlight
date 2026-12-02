@@ -449,3 +449,51 @@ right by `--failed` after a docs fix; not changed here.
 The lead made `docs/manual/` count as code in `tools/gate-failed.mjs` (its test extended); `check --failed` then GREEN,
 31 s (`gate-check-20261202-073347`).
 
+
+### 49f.5
+
+**Measured before (2026-12-02, this host, Intel Iris Xe, WebGPU, low tier, 1280 × 720 at the 30 Hz cap).** The bench
+is new: `node tools/voxel-bench/run.mjs play-start [--starter] [--press-connected] [--plays N]` (`play-start-cli.ts`):
+the editor opened on the project, Play pressed, stopped and pressed again, each play read on one clock from the
+press: the start answer's `timings` (the backend; `closure.*` the content closure's stages), the page's own start
+timings (play diagnostics `startTimings`), a recorder in the game's page each animation frame of the voxel draws
+(`__tlVoxelPlay.stats()`: first batch, first near chunk, first far node, near and far counts still for 3 s) and the
+simulation's streaming each second (reads, derives, swaps, the job pool). Staging ran under an 8 GiB cap as production
+does (the texture encoder's pool is then **1 worker**: min(4, cores − 2, ⌊8 GiB / 4 / 1.25 GiB⌋)). JSON and logs in
+`~/.cache/thirdlight-phase49f/work/49f.5/`.
+
+- **Town, cold** (`town-cold-before-1`): staging stopped, the town's assembled texture arrays and what they are made
+  from moved out of `cache/imported/` (every `texture-slots-2-*`, `texture-mean-1-*` and `height-alpha-2-*` folder,
+  99 entries, 315 MB), staging started, the editor opened and Play pressed once it was connected. The browser's caches
+  are cold on every run's first play (a fresh profile: the shader cache too). The far cache was current (not cleared:
+  an 8 km whole build is minutes, made when the world is first opened, not per Play; Play draws near chunks while
+  its far field waits).
+- **Town, warm**: every cache in place, staging started fresh, Play pressed after the Scene view settled (two runs of
+  two plays). **Starter**: a fresh backend with a project made from `templates/starter-3d` (cold by construction: no
+  import cache, no far cache; the editor's Play build made ahead after its file check).
+
+| ms from the press | town cold, play 1 | town cold, play 2 | town warm (4 plays) | starter, play 1 |
+|---|---|---|---|---|
+| start answer (backend total) | **35,884** | 79 | 56–289 | 139 |
+| of it the closure's assets stage (texture arrays assembled) | **35,274** | 17 | 15–22 | 5 |
+| game page made (iframe's time origin) | 35,903 | 81 | 55–352 | 142 |
+| simulation worker ready | 36,538 | 341 | 669–1,029 | 754 |
+| first frame (precompile 24–200 ms in it) | 36,851 | 537 | 919–1,365 | 1,313 |
+| first voxel batch arrived | 36,742 | 782 | 817–1,240 | 991 |
+| **first near chunk in view** | **38,320** | 1,397 | **2,284–13,814** | 3,132 |
+| first far node in view | 40,567 | 1,850 | 2,689–3,739 | 1,328 |
+| near and far counts still 3 s | 45,326 | 23,571 | 8,665–15,687 | 4,309 |
+
+Read: (1) **the minute is the texture arrays**. A Play whose voxel (or slot) texture arrays are not in the import cache
+waits in its start route for every array to be assembled and encoded, one after another (`closureSlotArrays` awaits
+each), on the one encoder worker an 8 GiB process gets: 35 s on the town's placeholder sets, more with the demo's
+eight original-resolution PBR sets (TL-DEMO-03). Nothing is drawn meanwhile and the editor shows nothing of it. The
+encode runs on the backend's host, not the player's: on the RTX 5090 the owner played against this host's service,
+so the GPU does not change it (inferred). It returns after any texture change of a voxel material (a new array key)
+and after a cache is lost. (2) Once the content is there, the page's own stages are about 1 s to the first frame
+(the bundle, the worker's start, the renderer, the precompile); the far field is in view 1.3–3.7 s after the press.
+(3) **The first near chunk varies**: 1.4–3.1 s in four plays, 11.1 s and 13.8 s in two, with the first far node at
+2.7–3.7 s in all; the simulation had read and derived the ring by then (derives rising past 1,000 a second): the
+near chunks round the eye wait somewhere after the derive (next to measure). (4) The minute was not seen warm on this
+host; shader and pipeline compiles are not on the critical path here (precompile 24–200 ms; the browser's shader
+cache is cold on each run's first play).

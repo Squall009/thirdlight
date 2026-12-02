@@ -34,6 +34,7 @@
  *   node tools/voxel-bench/run.mjs stand-woods place|remove # the bench stand's rule-grown woods on staging by hand (the cover run places and removes them itself; stand-woods-cli.ts)
  *   node tools/voxel-bench/run.mjs bench-water remove # what a cut picture run left of the bench water taken out on staging (bench-water-cli.ts)
  *   node tools/voxel-bench/run.mjs pictures [--out DIR] # the phase's picture set: the fixed list's world pictures and editor screens, settled, as a pack an agent reads (pictures-cli.ts; docs/pictures.md)
+ *   node tools/voxel-bench/run.mjs play-start [--starter] # Play's start to its first drawn voxels, stage by stage, cold and warm (play-start-cli.ts)
  *   node tools/voxel-bench/run.mjs paths [--play]  # the walk graph: build ms a chunk, bytes, the fixed path queries three ways, 100 queued, an edit to its answer; in Play the path-finding span (paths-cli.ts)
  *
  * Refuses to start outside a memory-capped cgroup (tools/perf/memory-cap.mjs):
@@ -58,7 +59,7 @@ if (why !== null) {
   console.error(`voxel-bench: not started: ${why}. Start it in a capped scope:\n  ${CAPPED_COMMAND.replace('tools/perf/run.mjs', 'tools/voxel-bench/run.mjs')}\nor pass ${NO_MEMORY_CAP_FLAG} on a host where nothing else runs.`);
   process.exit(2);
 }
-const mode = ['decode', 'costs', 'region', 'edits', 'stream', 'stream-page', 'derive', 'join', 'collision', 'mesher', 'cases', 'mips', 'seams', 'relief', 'slice-world', 'far-world', 'slice', 'kits', 'textures', 'headroom', 'coverage', 'export-memory', 'light-shots', 'walk', 'props', 'connectivity', 'cull-page', 'paths', 'town-grids', 'pictures', 'stand-woods', 'bench-water'].includes(args[0]) ? args[0] : null;
+const mode = ['decode', 'play-start', 'costs', 'region', 'edits', 'stream', 'stream-page', 'derive', 'join', 'collision', 'mesher', 'cases', 'mips', 'seams', 'relief', 'slice-world', 'far-world', 'slice', 'kits', 'textures', 'headroom', 'coverage', 'export-memory', 'light-shots', 'walk', 'props', 'connectivity', 'cull-page', 'paths', 'town-grids', 'pictures', 'stand-woods', 'bench-water'].includes(args[0]) ? args[0] : null;
 const entry = mode === null ? 'cli' : `${mode}-cli`;
 const rest = (mode === null ? args : args.slice(1)).filter((a) => a !== NO_MEMORY_CAP_FLAG);
 const out = join(REPO, 'dist', 'voxel-bench', `${entry}.mjs`);

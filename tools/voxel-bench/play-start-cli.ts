@@ -1,0 +1,200 @@
+/**
+ * Play's start to its first drawn voxels (`node tools/voxel-bench/run.mjs play-start …`): the editor opened on a
+ * project on WebGPU, at the viewport's size and the display's cap (never uncapped), its Scene view let settle, then
+ * Play pressed `--plays` times in the same page (stopped between): the first as the caches are, the later ones with
+ * everything the first made in place. Each play is read stage by stage from one clock (ms since the press):
+ *
+ * - the backend's part, from the start answer's `timings` (`closure.*`: the content closure's stages, the texture
+ *   arrays among them);
+ * - the game page's own start timings (`startTimings` in the play's diagnostics: the bundle, handshake, manifest,
+ *   start scenes, the simulation worker, the assets, the renderer's start, the precompile, the first frame; the
+ *   voxel stages the page marks);
+ * - what a recorder in the page sees each animation frame of the voxel draws (`__tlVoxelPlay.stats()`): the first
+ *   chunk batch arrived, the first near chunk in view, the first far node, textured, and the near and far counts
+ *   still for 3 s;
+ * - the simulation's row for the world (`collisionReady`, `ready` when it has them).
+ *
+ * `--starter` runs on a fresh backend of its own (a temporary data root) with a project made from
+ * `templates/starter-3d`: its first play is cold by construction (no import cache, no far cache, no Play build made
+ * ahead). Otherwise on a running backend (staging, `tools/staging.sh start`; project voxel-slice, world `far`).
+ *
+ *   --origin URL (http://127.0.0.1:4180)  --token-file FILE (~/thirdlight-staging-p45/owner-token)
+ *   --project ID (voxel-slice)  --world NAME (far; the starter's: ground)  --starter
+ *   --press-connected  Play pressed once the editor is connected, not after its Scene view settled
+ *   --plays N (2)  --quality low|medium|high (low)  --viewport WxH (1280x720)  --timeout S a play (240)
+ *   --out FILE (default ~/.cache/thirdlight-voxel-bench/play-start/<time>.json)
+ *
+ * In a capped scope, nothing else on the GPU. Not part of `npm test`.
+ */
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir, loadavg, uptime } from 'node:os';
+import { dirname, join } from 'node:path';
+import type { Page } from '@playwright/test';
+import { launchGpuBrowser } from '../perf/frame-run';
+import { startBackend, type E2EBackend } from '../../tests/e2e/backend';
+import { benchDir } from './bench-dirs';
+import { benchApi, type BenchApi } from './flight-camera';
+
+const args = process.argv.slice(2);
+const opt = (name: string, d: string): string => {
+  const i = args.indexOf(`--${name}`);
+  return i >= 0 && i + 1 < args.length ? args[i + 1]! : d;
+};
+const STARTER = args.includes('--starter');
+/** `--press-connected`: Play pressed as soon as the editor is connected (a user who does not wait for the Scene view). */
+const PRESS_CONNECTED = args.includes('--press-connected');
+const DATA_ROOT = join(homedir(), 'thirdlight-staging-p45');
+const PLAYS = Number(opt('plays', '2'));
+const QUALITY = opt('quality', 'low');
+const WORLD = opt('world', STARTER ? 'ground' : 'far');
+const [VW, VH] = opt('viewport', '1280x720').split('x').map(Number) as [number, number];
+const TIMEOUT_MS = Number(opt('timeout', '240')) * 1000;
+const OUT = opt('out', join(benchDir('play-start'), `${STARTER ? 'starter' : 'town'}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '')}.json`));
+const host = () => ({ at: new Date().toISOString(), uptimeDays: Number((uptime() / 86400).toFixed(2)), load: loadavg().map((x) => Number(x.toFixed(2))) });
+/** Near and far counts unchanged this long: the start's streaming has settled. */
+const STILL_MS = 3000;
+
+/**
+ * Runs in every frame of the context from its first script: in the game's page (the one with the voxel hook) it
+ * notes, each animation frame, the first time the draws had a batch, a near chunk, a far node, a texture array, and
+ * when the near and far counts last changed. Times are the frame's `performance.now()`; `epoch` its time origin.
+ */
+const RECORDER = `(() => {
+  const r = { epoch: performance.timeOrigin, hook: null, batch: null, chunk: null, far: null, textured: null, changed: null, settled: null, key: '', frames: 0 };
+  globalThis.__tlPlayStart = r;
+  const tick = () => {
+    const h = globalThis.__tlVoxelPlay;
+    const now = performance.now();
+    if (h !== undefined) {
+      r.frames++;
+      if (r.hook === null) r.hook = now;
+      const s = h.stats();
+      let chunks = 0, far = 0, textured = false;
+      for (const w of Object.values(s.worlds)) { chunks += w.chunks; far += w.far.nodes; textured = textured || w.textured; }
+      if (r.batch === null && s.batches > 0) r.batch = now;
+      if (r.chunk === null && chunks > 0) r.chunk = now;
+      if (r.far === null && far > 0) r.far = now;
+      if (r.textured === null && textured) r.textured = now;
+      const key = chunks + '/' + far + '/' + s.waiting;
+      if (key !== r.key) { r.key = key; r.changed = now; r.settled = null; }
+      else if (r.settled === null && chunks > 0 && now - r.changed >= ${STILL_MS}) r.settled = r.changed;
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+})();`;
+
+interface Recorded {
+  epoch: number;
+  hook: number | null;
+  batch: number | null;
+  chunk: number | null;
+  far: number | null;
+  textured: number | null;
+  settled: number | null;
+  key: string;
+  frames: number;
+}
+
+const r0 = (v: number): number => Math.round(v);
+
+async function onePlay(b: BenchApi, page: Page, n: number): Promise<Record<string, unknown>> {
+  const started = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/play'), { timeout: TIMEOUT_MS });
+  started.catch(() => undefined);
+  const pressedAt = Date.now();
+  await page.getByTitle('Start an isolated play preview').click();
+  const answer = await started;
+  const answeredAt = Date.now();
+  const json = (await answer.json()) as { playSessionId?: string; timings?: Record<string, number>; error?: unknown };
+  const out: Record<string, unknown> = { play: n, status: answer.status(), answerMs: answeredAt - pressedAt, backend: json.timings ?? null };
+  if (json.playSessionId === undefined) return { ...out, error: json.error ?? 'no play session' };
+  const psid = json.playSessionId;
+  const frame = async () => (await (await page.locator('iframe.tl-app__preview-frame').elementHandle({ timeout: 1000 }))?.contentFrame()) ?? null;
+  // Until the first near chunk and far node are drawn and both counts are still, or the timeout.
+  let rec: Recorded | null = null;
+  const deadline = pressedAt + TIMEOUT_MS;
+  // The simulation's streaming each second on the way (reads, derives, swaps, the job pool): where a stage waits.
+  const series: unknown[] = [];
+  let polled = 0;
+  while (Date.now() < deadline) {
+    await page.waitForTimeout(250);
+    if (Date.now() - polled >= 1000) {
+      polled = Date.now();
+      const w = (((await b.api(`play/${psid}/diagnostics`, { sections: ['runtime'] }).catch(() => ({ json: {} }))).json['diagnostics'] as { runtime?: { voxelWorlds?: Array<Record<string, any>> } } | undefined)?.runtime?.voxelWorlds ?? []).find((x) => x['world'] === WORLD);
+      if (w !== undefined) {
+        const c = w['stream']?.counters ?? {};
+        series.push({ t: polled - pressedAt, open: w['open'], resident: w['resident'], loads: c.loads, derives: c.derives, collisionDerives: c.collisionDerives, swaps: c.swaps, reading: w['stream']?.reading, decoding: w['stream']?.decoding, deriving: w['stream']?.deriving, pool: w['pool'] === undefined ? null : { workers: w['pool'].workers, queued: w['pool'].queued, inFlight: w['pool'].inFlight, done: w['pool'].done }, far: w['far'] === undefined ? null : { drawn: w['far'].drawn, pending: w['far'].pending } });
+      }
+    }
+    const f = await frame().catch(() => null);
+    rec = f === null ? null : ((await f.evaluate(() => (globalThis as { __tlPlayStart?: unknown }).__tlPlayStart ?? null).catch(() => null)) as Recorded | null);
+    if (rec !== null && rec.hook !== null && rec.chunk !== null && rec.far !== null && rec.settled !== null) break;
+  }
+  const at = (v: number | null | undefined): number | null => (rec === null || v === null || v === undefined ? null : r0(rec.epoch + v - pressedAt));
+  out['page'] = rec === null ? null : { timeOriginMs: r0(rec.epoch - pressedAt), hook: at(rec.hook), firstBatch: at(rec.batch), firstChunk: at(rec.chunk), firstFar: at(rec.far), textured: at(rec.textured), settled: at(rec.settled), counts: rec.key, frames: rec.frames };
+  const diag = (await b.api(`play/${psid}/diagnostics`, { sections: ['startTimings', 'runtime'] })).json['diagnostics'] as { startTimings?: { epochMs: number; stages: Array<{ name: string; startMs: number; endMs: number | null; note?: string }>; firstFrameMs: number | null; counts: Record<string, number> }; runtime?: { voxelWorlds?: Array<Record<string, unknown>> } } | undefined;
+  const st = diag?.startTimings;
+  if (st !== undefined) {
+    const t = (ms: number | null): number | null => (ms === null ? null : r0(st.epochMs + ms - pressedAt));
+    out['stages'] = st.stages.map((s) => ({ name: s.name, from: t(s.startMs), to: t(s.endMs), ...(s.note !== undefined ? { note: s.note } : {}) }));
+    out['firstFrame'] = t(st.firstFrameMs);
+    out['counts'] = st.counts;
+  }
+  const row = diag?.runtime?.voxelWorlds?.find((w) => w['world'] === WORLD) ?? null;
+  out['sim'] = row === null ? null : Object.fromEntries(Object.entries(row).filter(([k]) => ['resident', 'collisionReady', 'ready', 'readiness', 'startStages', 'far'].includes(k)));
+  out['series'] = series;
+  out['timedOut'] = rec?.settled === null || rec?.settled === undefined;
+  console.log(`play ${n}: ${JSON.stringify(out)}`);
+  // The play ended by the backend's stop route (the pinned preview covers the toolbar's Stop).
+  const stopped = await b.api(`play/${psid}/stop`, {}).catch((e: unknown) => ({ status: 0, json: { error: String(e) } }));
+  if (stopped.status !== 200) console.log(`play ${n}: stop answered ${stopped.status} ${JSON.stringify(stopped.json).slice(0, 300)}`);
+  await page.waitForTimeout(3000);
+  return out;
+}
+
+const result: Record<string, unknown> = { bench: 'play-start', starter: STARTER, world: WORLD, quality: QUALITY, viewport: `${VW}x${VH}`, start: host() };
+let be: E2EBackend | null = null;
+const browser = await launchGpuBrowser({ vsync: true });
+try {
+  let b: BenchApi;
+  if (STARTER) {
+    be = await startBackend('play-start-starter', 'starter-3d');
+    b = benchApi({ origin: be.origin, token: be.token, project: be.projectId, clientId: 'voxel-bench-play-start' });
+  } else {
+    const token = readFileSync(opt('token-file', join(DATA_ROOT, 'owner-token')), 'utf8').trim();
+    b = benchApi({ origin: opt('origin', 'http://127.0.0.1:4180'), token, project: opt('project', 'voxel-slice'), clientId: 'voxel-bench-play-start' });
+  }
+  const context = await browser.newContext({ viewport: { width: VW, height: VH }, deviceScaleFactor: 1 });
+  await context.addInitScript({ content: RECORDER });
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on('console', (m) => void (m.type() === 'error' && errors.push(m.text().slice(0, 300))));
+  page.on('pageerror', (e) => void errors.push(`pageerror ${String(e.message).slice(0, 300)}`));
+  // Each play from the editor opened again (the browser's caches kept): the preview is pinned over the page at the
+  // viewport's size, and the Scene view settles first (its own streaming is not Play's start), at most two minutes.
+  const plays: Record<string, unknown>[] = [];
+  const settledMs: number[] = [];
+  for (let n = 1; n <= PLAYS; n++) {
+    const openedAt = Date.now();
+    await page.goto(`${b.origin}/?project=${b.project}&renderer=webgpu#token=${b.token}`);
+    await page.locator('.tl-statusbar').filter({ hasText: 'connected' }).waitFor({ timeout: 120_000 });
+    await page.addStyleTag({ content: `iframe.tl-app__preview-frame { position: fixed !important; left: 0 !important; top: 0 !important; width: ${VW}px !important; height: ${VH}px !important; z-index: 2147483647 !important; }` });
+    if (!PRESS_CONNECTED) await page.locator('[data-frame-wanted="0"]').first().waitFor({ timeout: 120_000 }).catch(() => undefined);
+    settledMs.push(Date.now() - openedAt);
+    plays.push(await onePlay(b, page, n));
+  }
+  result['editorSettledMs'] = settledMs;
+  result['plays'] = plays;
+  result['pageErrors'] = errors.slice(0, 20);
+} catch (e) {
+  result['error'] = String(e instanceof Error ? (e.stack ?? e.message) : e).slice(0, 1500);
+  console.error(result['error']);
+} finally {
+  await browser.close().catch(() => undefined);
+  await be?.stop().catch(() => undefined);
+}
+result['end'] = host();
+mkdirSync(dirname(OUT), { recursive: true });
+writeFileSync(OUT, `${JSON.stringify(result, null, 1)}\n`);
+console.log(`play-start: ${OUT}`);
+process.exit(result['error'] === undefined ? 0 : 1);
