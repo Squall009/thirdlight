@@ -838,17 +838,23 @@ drawn; the fragment enters the node's box, walks its 4³ bricks in ray order (a 
 `marchBrickBox`): field = the trilinear sample at the point clamped into the brick plus `FAR_BRICK_SKIRT_SLOPE` (4)
 × the distance outside it, hit under the larger of `BRICK_HIT_VOXELS` (0.05 cells) and half a pixel
 (`FAR_BRICK_HIT_PIXELS`), step the field (÷ 5 in the skirt), at least `BRICK_MIN_STEP_VOXELS` (0.25), at most
-`FAR_BRICK_STEPS` (32) a brick; a ray that leaves the node first is discarded. Normal: the samples' gradient inside
-the brick by central differences a cell either side (`FAR_BRICK_NORMAL_SPAN_CELLS`), or the entered face where the samples are clamped (deep under the surface); colour: one filtered read of
-the baked samples (the eight samples' colours and occlusions blended by the hit's weights), the occlusion darkening
+`FAR_BRICK_STEPS` (32) a brick; a ray that leaves the node first is discarded. Normal: the samples' gradient by central
+differences `FAR_BRICK_SOFT_SPAN_CELLS` (2) either side, a tap past the brick's face read from the node's neighbour
+brick there (its page entry) when stored, else held at the face, blended (smoothstep between cosines
+`FAR_BRICK_SOFT_COS_NONE` 0.985 and `FAR_BRICK_SOFT_COS_FULL` 0.9945) toward the narrow gradient inside the brick a
+cell either side (`FAR_BRICK_NORMAL_SPAN_CELLS`) where the two disagree (an edge), or the entered face where the
+samples are clamped (deep under the surface) (voxel `far-bricks-soft.ts`; 49f.9: the narrow one alone banded with each
+cell of height and jumped at brick faces); colour: one filtered read of the baked samples (the eight samples' colours
+and occlusions blended by the hit's weights), the occlusion read open from `FAR_BRICK_AO_OPEN` (0.75) and darkening
 to `FAR_BRICK_AO_FLOOR` (½) at most; depth: the hit's own (`depthNode`), the same mapping as the meshes, and the boxes
 placed with that depth so none is clipped at the far plane. The half-resolution march (the voxel world page's
 `?farRes=half`) was retired unused (D574, `archive/removed-phase-46d/`).
 **Visibility pass and one shade** (46d.20a; WebGPU, the default there; `voxel-far-visibility.ts`; `?farPass=direct`
 and WebGL 2 shade each fragment as above): the brick draws march in their own scene, drawn from the shade's
 `onBeforeRender` inside the frame (after the depth pyramid: culled lists and the per-pixel reject as below) into an
-RGBA float target with its own depth at the frame target's size; a hit writes one texel: its brick's atlas region in
-bricks (a byte an axis), its place in the brick (12 bits an axis over −1.5…9.5 cells), its view depth, and the face its
+RGBA float target with its own depth at the frame target's size; a hit writes one texel: its brick as its node's page
+(numbered in the page store) × 64 + its place in the node (the shade reads the region from the page and the
+neighbours' for the normal), its place in the brick (12 bits an axis over −1.5…9.5 cells), its view depth, and the face its
 ray entered the brick by + 4096 × face code (1–6; 0 = no hit). One full-screen draw in the frame then shades each far
 pixel once: its texel, the hit on the pixel's ray at that depth, normal and colour read from the atlas as above, the
 standard material (the scene's lights and environment), the scene's fog at the hit's depth, the far depth (behind
@@ -858,7 +864,7 @@ the near field in its edge ring) and the hit's own motion for the temporal upsca
 `@thirdlight/voxel` `far-seen.ts`; `?farFeedback=off` makes none, and WebGL 2 and `?farPass=direct` have none: their
 far field selects by screen error alone). Every `FAR_FEEDBACK_EVERY_FRAMES` (4) passes, while no round is out, two
 compute dispatches in one pass right after the visibility pass: a clear, then a thread every `FAR_FEEDBACK_PIXEL_STEP`
-(2) pixels a side reading its texel and, on a hit, `atomicAdd` on its brick region's count and `atomicMin` on the bits
+(2) pixels a side reading its texel and, on a hit (its region read from its page entry), `atomicAdd` on its brick region's count and `atomicMin` on the bits
 of its view depth (two u32 a region, indexed x + X·(y + Y·z) by the atlas's regions along each axis). The buffer is
 copied for reading in the same turn and mapped whenever the GPU gets there (nothing waits). Each region's holder is
 stamped with the far view's version when it was given; a round carries its frame's version and atlas shape, and a

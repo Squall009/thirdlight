@@ -31,7 +31,7 @@ export const PICTURE_RUNS = Object.freeze({
 export type PictureRun = keyof typeof PICTURE_RUNS;
 
 /** The editor screens (editor-screens.ts takes each). */
-export const SCREEN_NAMES = ['editor', 'structure', 'water', 'spline', 'voxel-world-page', 'play-profiler', 'world-mode', 'world-fill', 'dressing-card', 'fog-body', 'large-plants', 'world-map', 'cutaway', 'starter', 'retired', 'wading', 'fluid-card', 'flow-rail', 'heightmap-world', 'heightmap-dialog'] as const;
+export const SCREEN_NAMES = ['editor', 'structure', 'water', 'spline', 'voxel-world-page', 'play-profiler', 'world-mode', 'world-fill', 'dressing-card', 'fog-body', 'large-plants', 'world-map', 'cutaway', 'starter', 'retired', 'wading', 'fluid-card', 'flow-rail', 'heightmap-world', 'heightmap-dialog', 'heightmap-close'] as const;
 export type ScreenName = (typeof SCREEN_NAMES)[number];
 
 interface PictureBase {
@@ -116,6 +116,7 @@ export const PICTURES: readonly PictureEntry[] = Object.freeze([
   screen('E18', 'flow-rail', 'The Flow rail\'s guide and arrows', 'the world mode\'s Flow rail on the yard\'s lake after a flow guide was dragged across the water with the real pointer: arrows over the water round the pointer along the guide\'s way (none on the still water past its falloff), the rail\'s panel (speed, width, falloff), the status line saying the guide was made'),
   screen('E19', 'heightmap-world', 'A world made from a heightmap', 'a new world made on staging from a neutral 16-bit heightmap (512 m of rolling hills, 1 m a pixel, 0 to 60 m) by createVoxelWorld\'s heightmap start, on the voxel world page from the south-west: soft slopes between the samples (no cell steps, no terraces), the image\'s square edge, the far field, nothing missing or doubled'),
   screen('E20', 'heightmap-dialog', 'The Import heightmap… form', 'the editor on staging\'s town with its voxel world object selected and the Inspector\'s Import heightmap… form filled with the same image (a new world, metres per pixel, black and white, origin, material): its preview reading the image\'s size, the extent it covers and its heights; the form is not sent'),
+  screen('E21', 'heightmap-close', 'A heightmap world\'s ground up close', 'the same world as E19 on the voxel world page, looked at from 30 m on its ground at the image\'s middle from the south-west: the near surface (no cell rows, steps or ridges, no regular grain), its texture, the far field behind it the same ground in the same tint'),
   screen('E16', 'wading', 'A walker wading in Play', 'Play on the town with the bench lake laid: a walker (a box with the 3D character controller) walking from the lake\'s west shallows into it, seen by a follow camera: where the water meets it, its ripples and wake, the bed under it, the shore'),
 ]);
 

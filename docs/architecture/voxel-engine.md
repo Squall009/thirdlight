@@ -350,8 +350,14 @@ page in the same commit.
   into a building's foot) and that field's gradient as its normal, so a staircase of cells is a rounded surface and
   one position has one normal everywhere. The mesh rings (levels 1–2) run the same mesher on the downsampled fill,
   unblurred (the downsample's mean is their blur), so a coarse ring rounds an edge over about one of its own cells;
-  the far bricks are not the mesher's and keep their look (D830's contour bands stand). Construction keeps its edges
-  (base surface, roof mesher).
+  the far bricks are not the mesher's: their samples are distances to the finer cells' columns (flat tops), short by
+  about a quarter of the slope's sine above the surface and long below, so the field's surface leans toward each plane
+  of samples it crosses. Their draw (`far-bricks-soft.ts`, `FarBrickTextures.softNormal`) shades with the samples'
+  gradient over two cells either side, read across brick faces from the node's neighbours (the visibility texel names
+  the hit's node page and brick), kept where it agrees with the cell-either-side normal within ground's noise (about
+  6°; the narrow one past 10°, so edges and buildings stay as sharp as before), and reads baked occlusion over 0.75 as
+  open (open slopes baked 0.72–1 in the same bands). The far cache is unchanged; faint broad bands remain (D830).
+  Construction keeps its edges (base surface, roof mesher).
 - **Seams between levels** (`lod-seam.ts`): where a level-0 chunk meets a level-1 node (and level 1 meets level 2) a
   seam joins the two levels' boundary edges; a coarse boundary vertex goes to the nearest fine edge, except that one
   whose nearest fine edge faces the other way (a thin slab's far side, cosine under −½) goes to the nearest fine edge

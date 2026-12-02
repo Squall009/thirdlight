@@ -326,6 +326,17 @@ bound and not on trigger transitions (D930); (5) TL-DEMO-05's anchor (already as
 - **49f.9, ledge top** (default chosen, owner to confirm): a ledge climb (and a swimmer's climb out) lifts to the
   higher of the ground under the capsule's centre and under its front edge, so a rounded bank is climbed onto; a hard
   ledge reads the same top under both.
+- **49f.9, far ground matched** (default chosen, owner to confirm): the far bricks' look is softened on the draw side
+  only (the far cache, its bake and its occlusion unchanged): the shading normal is the samples' gradient two cells
+  either side read across brick faces, kept where it agrees with the old cell-either-side normal within about 6° and
+  the old one past 10° (an edge), so buildings and lips keep the look they had; baked occlusion over 0.75 reads open
+  (open slopes baked 0.72–1 in bands; a 90° inner corner bakes about 0.71, so its mild darkening is mostly gone, deep
+  recesses keep theirs). Owner stops, not built: (1) the cure at the source, far samples baked as the distance to the
+  smooth surface the part-full tops describe rather than to their flat-topped columns (a far cache rebake, same format),
+  which would take the remaining faint broad bands (D830) and the occlusion's bias with it; (2) construction told
+  from ground in the coarse far words (a role bit beside the material, as fine words have it: a far cache format step),
+  so the soft normal could ask the role traits table instead of the angle; (3) the far tint against the near ring
+  (D937) is not traced to a number and nothing is changed for it.
 
 - **49f.11, the image** (default chosen, owner to confirm): X8's "image asset" is a file of the project's folder named
   by its path (no asset record, no sidecar: a TIFF or a raw file is no importable asset kind); the import reads it when
@@ -360,7 +371,7 @@ bound and not on trigger transitions (D930); (5) TL-DEMO-05's anchor (already as
 | 49f.6 | DONE 2026-12-02: diagnosis `docs/research/lighting-diagnosis-49f.md`: the update's dispatch is latency-bound (~2.8 ms for 3 bricks or 133) and the pacing collapses to 3–4 bricks a frame in a room (settle 16–32 s; 2–8 s at 3 × the share); blotches = 4-ray noise a face kept ~19–117 rays; `docs/plan-phase-49g.md` PROPOSED (§9) |
 | 49f.7 | DONE 2026-12-02: TL-DEMO-05: frame, generated cells, point reads and colliders agree on edges either way (probe test); the offset is the create anchor (footprint moved by the overhang, object not), now in the manual; TL-DEMO-06 not reproduced in one bench editor Play, unconfirmed; D929 (a WGSL error in the starter's editor) opened (§9) |
 | 49f.8 | DONE 2026-12-02: review (no must; D930–D932 fixed), phase run at bda991ab RED (walk path past the ring `unreachable`, fixed e899d63f; E6 unsettled, D835 race, retaken), read 51 as before / 2 expected / 1 wrong (L32, D933); `briefs/acceptance-49f-a.md` on the review page; merged and deployed on the owner's overnight word |
-| 49f.9 | DONE 2026-12-02: natural ground soft (no crease split/step/QEF; off the lattice and over ~39° a blurred fill's crossings and gradient; coarse levels unblurred), derived 40; caves, mouths, banks rounded (L3, L38, L39); a swimmer climbs out onto a soft bank (ledge top under the capsule's front too); check GREEN |
+| 49f.9 | DONE 2026-12-02: natural ground soft (no crease split/step/QEF; over ~39° a blurred fill's crossings and gradient); caves, banks rounded (L3, L38, L39); a swimmer climbs out onto a soft bank; far ground: a soft normal across bricks and open occlusion take most contour bands (D830, D937 tint open); check GREEN |
 | 49f.10 | DONE 2026-12-02: tops carried under natural ground until the drawn ground covers them (3 rings, derived 41): lake, pond, sea waterlines follow the soft ground; far water a column past; rivers sloped through a surface 0.25 m under the course (writer v3): curved waterline (D934 fixed); a beach gentler than 3 rings ends at the third (D935), a fall's flat cell tops step (D936) |
 | 49f.11 | DONE 2026-12-02: X8: readers for PNG, TIFF/GeoTIFF (geotiff 3.0.5), JPEG, WebP, BMP, PGM, PFM, EXR, raw; `createVoxelWorld` heightmap start and `importHeightmap` (one undo, files swapped), written a tile at a time from a window of rows (4 km: 258 rows, 1 region), far cache after; the Inspector's Import heightmap… with a preview; manual's first large-world step; E19, E20; D937, D938 |
 | 49f.12 | not started |
@@ -1030,6 +1041,49 @@ current; 165 s), each opened beside `final/a`:
 
 **Noted for after:** a dig's walls show the cells' material mix cell by cell (soil scattered in rock, the toothed
 soil|rock edge at a mouth): the surface shader's per-cell material blend, not the mesher (L39, L3's rim).
+
+**Far ground matched** (follow-up, `work/49f.9-far`). *Causes* (traced on the CPU over a 30-cell hill of part-full
+tops, the far build's own `farBricksFromFaces`, scratch probes kept in `work/49f.9-far/cpu/`): a far sample is the exact
+distance to the finer cells' columns, each a flat top, so outside the surface it reads short and inside long, by about
+a quarter of the slope's sine in node cells (measured −0.12 … +0.13 at 30°); the zero set the trilinear field draws
+leans toward each horizontal plane of samples (height off by up to 0.11 cells), and the normal the draw took (a cell
+either side, clamped inside the hit's brick) swung ±3° with every node cell of height and jumped up to 11° at brick
+faces; the baked occlusion (the field one and two cells out) read 0.72–1 on open slopes in the same period. A CPU
+render of the hill (`cpu/strip.png`, `cpu/x.png`, `cpu/dao.png`) shows rings from the occlusion alone (strongest), from
+the normal alone, and brick-face lines. *Change* (draw only): `far-bricks-soft.ts` (CPU) and
+`FarBrickTextures.softNormal` (TSL): central differences two cells either side, a tap past the brick's face read from
+the node's neighbour brick through its page (the visibility texel's first float now names the hit's node page × 64 +
+its place in the node instead of its region; the shade and the feedback pass read the region from the page), blended
+to the old normal where they part by over 6–10°; baked occlusion over 0.75 reads open. *Tests*
+(`far-bricks-soft.test.ts`): over the hill a tenth of a cell apart the normal turns under 2° everywhere and across
+brick faces (the old: over 5° at faces), its swing about its ±1.5-cell mean under half the old (old 2.4° rms); the
+block's roof and wall half to one cell from their edge within 1° of the old normal, its roof two cells in within 2°
+of up; open slopes read over 0.99 open (baked under 0.85). Each red with its part removed (the gate always narrow:
+the hill's; always soft: the block's; no remap: the occlusion's). `voxel-far-view.test.ts`: the texel's round trip by
+page and place; the shade's top-level reads 7 → 13. No TSL parity test: the shade's reads are texture reads the CPU
+evaluator does not run; its WGSL is compiled by `voxel-far-view.test.ts`. *Pictures* (capped; far cache current,
+1495 = 1495), each opened beside its before:
+- **E19** (`work/49f.9-far/after/E19-heightmap-world.png` vs `work/49f.11/pics2`). Sees: the far hills' concentric
+  rings mostly gone, slopes shaded smoothly. Wrong: a few faint broad rings in the lower right and on the back crest;
+  the far ground still greener-grey than the near ring's brown (D937, not traced); the near ring's fine grain stands.
+  Sure.
+- **E21** (new, `after/E21-heightmap-close.png`). Sees: the imported ground from 30 m: a smooth rolling surface, no
+  cell rows, steps or ridges; the rock texture's 2 m tiles repeat as a regular pattern (that is E19's grain); the far
+  crest behind in the grey-green far tint. Wrong: the tile repetition; the tint step at the horizon. Sure.
+- **L5** (`after-l/L05-far-view.png`). Sees: the far valley's fine horizontal striping gone, the rock faces softer;
+  houses as before. Wrong: faint streaks in the valley's middle. Sure.
+- **L11**: the far grass's fine stripes behind the town gone; the far houses (top right) as blobby as before (their
+  bricks' look, unchanged); middle fences and a pit differ from the before as in §9's earlier takes (the rings'
+  state). Sure on the ground.
+- **L16**: slopes behind the town smooth, broad shading only; far houses as before. Sure.
+- **L17**: the contour bands across the valley floor and slopes mostly gone; faint wavy lines on the right slope. Sure.
+- **L37**: the far slope's fine contour stripes replaced by a few broad soft streaks; the near grass as before. Sure.
+*Cost* (headroom, low tier, 1280 × 720 at the 30 fps cap, load 2.2): GPU far 2.79 ms against 2.35 ms (11:19, load
+9.2) and 1.91 ms (01:35) in the phase runs before: about +0.4–0.9 ms for the six more filtered reads and the page
+loads; recorded, never a gate (`work/49f.9-far/perf-far-soft.json`). Slow files near the change (capped, 4 workers):
+far-world, stream-levels, far-fine, voxel-far-fine 35 of 35 green, 169 s.
+*Check*: generators (nothing changed), build, lint, docs check by hand; `tools/gate.sh check` GREEN, 352 s
+(`gate-check-20261202-192202`: 1000 unit files, the boot check 5 of 5).
 
 ### 49f.10
 

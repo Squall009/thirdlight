@@ -61,7 +61,7 @@ one line of what to look for.
   **L40–L41 are shores close** (water run), where the water's reach to its banks is judged: L40 the bench river's
   east bank from 4.5 m off its middle looking downstream, L41 a town pond (lot (6, 4), without the cover run's shelf or
   reeds) from over its water down onto its east waterline under the stone rim.
-- **E1–E20, editor screens**, 1600 × 900: the editor with a scene, structure mode, a water body, a spline road (a
+- **E1–E21, editor screens**, 1600 × 900: the editor with a scene, structure mode, a water body, a spline road (a
   fresh backend's made yard), the voxel world page and Play with the Profiler (staging's town), and the world mode
   (E7, on the yard: a hill raised, smoothed and painted there by the strokes the mode's brush sends, then one
   Add stroke dragged with the real pointer; the view before that drag is kept beside it in the raw folder as
@@ -125,7 +125,9 @@ one line of what to look for.
   the arrows' count), a world made from a heightmap (E19, `heightmap-screen.ts`, on staging after E6: a neutral 16-bit
   heightmap of rolling hills, 512 pixels of 1 m, 0 to 60 m, written into a folder of its own in the project and made a
   new world by `createVoxelWorld`'s heightmap start in the town ground's material, its far cache waited for, then shown
-  on the voxel world page from the south-west and settled by the page's own settle) and the Import heightmap… form
+  on the voxel world page from the south-west and settled by the page's own settle), the same world's ground up close
+  (E21, the same page looked from 30 m at the ground of the image's middle, settled again, so the near surface and the
+  far field behind it can be judged) and the Import heightmap… form
   (E20, after E19: the editor on the town, its voxel world object selected, the form filled with the same image and
   placement and its preview read; not sent). Then the world is taken out by the project's undo (its folder removed)
   and the image's folder deleted; the facts hold the create's answer (its box, cells, files and the write's counts)
@@ -139,7 +141,7 @@ texture level loading and the light volume settled (world pictures); the Scene v
 with no frame wanted, the page's `settle`, or Play's counts still and the light volume settled (screens). A
 picture that does not settle in time is kept as `<id>-…-UNSETTLED.png` and listed "did not settle: <what>".
 
-Changing the list: add an entry (a new id, never a reused one), keep it about 30 pictures (the owner's default; 36 with 47b.7's two, 47b.9's two, 47b.10's one and 47b.13's one; 38 with 47p.5's two, 39 with 47p.8's E11, 40 with 47c.5's E12, 41 with 47c.7's E13, 42 with 48.5's E14, 43 with 48.6's E15, 52 with 49a.0's water cameras L29–L36 and E16, 54 with 49b.4's E17 and E18, 57 with 49f.9's natural ground L37–L39, the plan's new cameras for the hills, a bank and a cave, 59 with 49f.10's shores L40 and L41, a river bank and a pond shore, 61 with 49f.11's E19 and E20, a world from a heightmap and its form),
+Changing the list: add an entry (a new id, never a reused one), keep it about 30 pictures (the owner's default; 36 with 47b.7's two, 47b.9's two, 47b.10's one and 47b.13's one; 38 with 47p.5's two, 39 with 47p.8's E11, 40 with 47c.5's E12, 41 with 47c.7's E13, 42 with 48.5's E14, 43 with 48.6's E15, 52 with 49a.0's water cameras L29–L36 and E16, 54 with 49b.4's E17 and E18, 57 with 49f.9's natural ground L37–L39, the plan's new cameras for the hills, a bank and a cave, 59 with 49f.10's shores L40 and L41, a river bank and a pond shore, 61 with 49f.11's E19 and E20, a world from a heightmap and its form, 62 with 49f.9's E21, that world's ground up close),
 and say in the phase's results what was added or dropped.
 
 ## Running it

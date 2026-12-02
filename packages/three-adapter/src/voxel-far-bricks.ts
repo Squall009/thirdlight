@@ -50,13 +50,18 @@ import { COPY_BOX_FLOAT, HIDDEN_DEPTH_MARGIN } from './occlusion-instances-rule'
 import { declareVertexReach } from './vertex-reach';
 import { FAR_BOX_FROM, FAR_BOX_STEPS, FAR_NODE_CORNER_FLOAT, FAR_NODE_FLOATS, FAR_NODE_HI_FLOAT, FAR_NODE_LO_FLOAT, FAR_NODE_PAGE_FLOAT, packFarBoxCorner } from './voxel-far-cull';
 import { FAR_FINE_CELL_M_BELOW, type FarFineShade } from './voxel-far-fine-shade';
-import { farVisibilityMaterial, farVisibilityOutput } from './voxel-far-visibility';
+import { farHitBrickOf, farVisibilityMaterial, farVisibilityOutput } from './voxel-far-visibility';
 import { VoxelShaderGrids, type RegionTexels, type VoxelGridRenderer, type VoxelSurface } from './voxel-surface';
 
 const TSL: N = TSLTyped;
 const { Break, Discard, Fn, If, Loop, abs, cameraPosition, cameraProjectionMatrix, clamp, float, floor, int, ivec3, length, max, min, mod, modelWorldMatrix, modelWorldMatrixInverse, normalize, positionGeometry, property, round, screenCoordinate, screenSize, select, varying, vec3, vec4 } = TSL;
 
 /** A packed box corner (voxel-far-cull.ts) in node cells. */
+/** A page's origin (texels) as a key of the page tables' CPU copy. */
+function pageKey(at: THREE.Vector3): string {
+  return `${at.x},${at.y},${at.z}`;
+}
+
 function unpackCorner(v: N): N {
   const byte = (k: number): N => mod(floor(v.div(256 ** k)), 256).div(FAR_BOX_STEPS).add(FAR_BOX_FROM);
   return vec3(byte(0), byte(1), byte(2));
@@ -130,10 +135,28 @@ export class FarBrickAtlas {
     }
     this.pages.upload(renderer, at, table);
     this.pageBounds.upload(renderer, at, bounds);
+    this.tables.set(pageKey(at), table);
   }
+
+  /**
+   * A hit's brick as the visibility texel names it (`farHitBrick`) to its atlas region in bricks, from the page
+   * tables as written (null: no page there, or no brick held): the CPU's reading of what the feedback pass reads.
+   */
+  regionOfHit(brick: number): [number, number, number] | null {
+    const side = this.pages.layout.side;
+    const { page, cell } = farHitBrickOf(brick, this.pages.regionDims);
+    const table = this.tables.get(pageKey(new THREE.Vector3(page[0] * side, page[1] * side, page[2] * side)));
+    if (table === undefined) return null;
+    const i = ((cell[2] * side + cell[1]) * side + cell[0]) * 4;
+    return table[i + 3] === 0 ? null : [table[i]!, table[i + 1]!, table[i + 2]!];
+  }
+
+  /** The page tables as written, by page origin (the CPU's copy for {@link regionOfHit}). */
+  private readonly tables = new Map<string, Uint8Array>();
 
   /** Gives a node's page back. */
   removePage(at: THREE.Vector3): void {
+    this.tables.delete(pageKey(at));
     this.pages.release(at);
     this.pageBounds.release(at);
   }
@@ -505,7 +528,7 @@ export class FarBrickMaterial {
       const deep = field(region, p).lessThan(select(isFine, float(-FAR_FINE_DEEP_CELLS), float(-FAR_DEEP_CELLS)));
       const look = insideHit.or(deep.and(view.z.greaterThan(-FAR_INSIDE_LOOK_M).or(isFine)));
       if (output === 'visibility') {
-        hitPayload.assign(farVisibilityOutput(region, p, view.z, select(look, float(INSIDE_FACE_CODE), entryFaceCode(face)), select(isFine, float(1), float(0))));
+        hitPayload.assign(farVisibilityOutput(textures.hitBrick(nodePage, brick.div(C)), p, view.z, select(look, float(INSIDE_FACE_CODE), entryFaceCode(face)), select(isFine, float(1), float(0))));
         // The target's depth sorts far hits among themselves only (the near field is not in it), so it is the hit's own:
         // pushed behind the near field here, an edge-ring hit would lose to every far box behind it (ground entered
         // under its surface), and that box's inside would show where the near field has nothing in front. The shade
@@ -514,7 +537,7 @@ export class FarBrickMaterial {
       }
       // Deep under the surface (the samples clamped to the band) there is no gradient: a ray hits there only where a
       // node face shows its ground's side (a neighbour drawn at a coarser level lies lower), shaded as that face.
-      const shaded = textures.shade(region, p, face, look);
+      const shaded = textures.shade(region, p, face, look, nodePage, brick.div(C));
       hitNormal.assign(normalize(modelView.mul(vec4(shaded.normal, 0)).xyz));
       hitColour.assign(shaded.colour);
       // Here a fine hit takes its palette's colour (the visibility pass's shade textures it); only its fragments read it.

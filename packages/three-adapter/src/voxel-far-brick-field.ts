@@ -14,7 +14,7 @@
  */
 import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
-import { DISTANCE_BRICK_BAND_VOXELS, DISTANCE_BRICK_CELLS, FAR_BRICK_AO_FLOOR, FAR_BRICK_GRADIENT_MIN, FAR_BRICK_NORMAL_SPAN_CELLS, FAR_BRICK_SKIRT_SLOPE } from '@thirdlight/voxel';
+import { DISTANCE_BRICK_BAND_VOXELS, DISTANCE_BRICK_CELLS, DISTANCE_BRICK_SIDE, FAR_BRICK_AO_FLOOR, FAR_BRICK_AO_OPEN, FAR_BRICK_GRADIENT_MIN, FAR_BRICK_NORMAL_SPAN_CELLS, FAR_BRICK_SKIRT_SLOPE, FAR_BRICK_SOFT_COS_FULL, FAR_BRICK_SOFT_COS_NONE, FAR_BRICK_SOFT_SPAN_CELLS } from '@thirdlight/voxel';
 
 import type { N } from './effects-tsl';
 import { texelTexture3D } from './texel-texture-node';
@@ -22,7 +22,16 @@ import type { VoxelShaderGrids } from './voxel-surface';
 import { addHeaviest, heaviestTwo } from './voxel-surface-sets';
 
 const TSL: N = TSLTyped;
-const { abs, clamp, float, floor, ivec3, length, max, min, mix, normalize, round, select, sign, texture3D, uniform, vec3 } = TSL;
+const { abs, clamp, dot, float, floor, ivec3, length, max, min, mix, mod, normalize, round, select, sign, smoothstep, texture3D, uniform, vec3 } = TSL;
+
+/**
+ * Where a hit's brick is told to the shade (the visibility texel's first float): its node's page as a number (the
+ * pages along x and y of the page store `dims`) times 64, plus the brick's place in the node (x + 4y + 16z). A float
+ * holds it exactly below 2^24: a page store of up to 2^18 pages.
+ */
+export const FAR_PAGE_CELLS = 64;
+/** The most pages a page store may hold while its hits are told by {@link FAR_PAGE_CELLS} in a float. */
+export const FAR_PAGES_MAX = 2 ** 24 / FAR_PAGE_CELLS;
 
 /** What of the atlas the texture nodes follow (voxel-far-bricks.ts `FarBrickAtlas`). */
 export interface FarBrickStores {
@@ -42,6 +51,9 @@ export class FarBrickTextures {
   /** The baked samples unfiltered: a fine brick's look words. */
   readonly looks: N;
   private readonly invSide = uniform(new THREE.Vector3(1, 1, 1));
+  /** The page store's pages along each axis (a page is a node's brick table, `pageSide` texels a side). */
+  readonly pageDims = uniform(new THREE.Vector3(1, 1, 1));
+  private readonly pageSide: number;
 
   constructor(stores: FarBrickStores) {
     this.distance = texture3D(stores.distance.texture);
@@ -49,7 +61,9 @@ export class FarBrickTextures {
     this.looks = texelTexture3D(stores.colours.texture);
     this.pages = texelTexture3D(stores.pages.texture);
     this.pageBounds = texelTexture3D(stores.pageBounds.texture);
+    this.pageSide = stores.pages.layout.side;
     this.sides(stores.distance.texture);
+    this.pageSizes(stores.pages.texture);
     stores.distance.onTexture = (tex) => {
       (this.distance as unknown as { value: THREE.Texture }).value = tex;
       this.sides(tex);
@@ -60,10 +74,56 @@ export class FarBrickTextures {
     };
     stores.pages.onTexture = (tex) => {
       (this.pages as unknown as { value: THREE.Texture }).value = tex;
+      this.pageSizes(tex);
     };
     stores.pageBounds.onTexture = (tex) => {
       (this.pageBounds as unknown as { value: THREE.Texture }).value = tex;
     };
+  }
+
+  private pageSizes(tex: THREE.Data3DTexture): void {
+    const s = this.pageSide;
+    const d = [tex.image.width / s, tex.image.height / s, tex.image.depth / s];
+    if (d[0]! * d[1]! * d[2]! > FAR_PAGES_MAX) throw new Error(`far brick pages: ${d.join(' × ')} pages, more than a hit can name`);
+    (this.pageDims.value as THREE.Vector3).set(d[0]!, d[1]!, d[2]!);
+  }
+
+  /** A hit's brick as the visibility texel names it ({@link FAR_PAGE_CELLS}): its node's page origin (texels) and its place in the node. */
+  hitBrick(page: N, cell: N): N {
+    const s = this.pageSide;
+    const at = page.div(s);
+    return at.x.add(this.pageDims.x.mul(at.y.add(this.pageDims.y.mul(at.z)))).mul(FAR_PAGE_CELLS).add(cell.x.add(cell.y.mul(4)).add(cell.z.mul(16)));
+  }
+
+  /** {@link hitBrick} back to its page origin (texels) and its place in the node. */
+  hitBrickOf(code: N): { page: N; cell: N } {
+    const c = mod(code, FAR_PAGE_CELLS);
+    const lin = floor(code.div(FAR_PAGE_CELLS).add(0.5 / FAR_PAGE_CELLS)).toVar();
+    const dx = this.pageDims.x;
+    const dxy = this.pageDims.x.mul(this.pageDims.y);
+    const z = floor(lin.add(0.5).div(dxy)).toVar();
+    const rest = lin.sub(z.mul(dxy)).toVar();
+    const y = floor(rest.add(0.5).div(dx)).toVar();
+    const x = rest.sub(y.mul(dx));
+    return { page: vec3(x, y, z).mul(this.pageSide), cell: vec3(mod(c, 4), mod(floor(c.div(4)), 4), floor(c.div(16))) };
+  }
+
+  /** The page entry of a node's brick (its region in bricks in rgb, stored when a > ½). */
+  pageEntry(page: N, cell: N): N {
+    const at = page.add(cell);
+    return this.pages.load(ivec3(round(at.x), round(at.y), round(at.z)));
+  }
+
+  /** A hit's brick (the visibility texel's first float) to its atlas region in bricks, and whether its page holds one. */
+  hitRegion(code: N): { region: N; held: N } {
+    const { page, cell } = this.hitBrickOf(code);
+    const entry = this.pageEntry(page, cell).toVar();
+    return { region: round(entry.rgb.mul(255)), held: entry.a.greaterThan(0.5) };
+  }
+
+  /** A brick's atlas region (texels) from its page entry. */
+  regionOfEntry(entry: N): N {
+    return round(entry.rgb.mul(255)).mul(DISTANCE_BRICK_SIDE);
   }
 
   private sides(tex: THREE.Data3DTexture): void {
@@ -98,16 +158,49 @@ export class FarBrickTextures {
     return select(length(g).greaterThan(FAR_BRICK_GRADIENT_MIN), normalize(g), facing);
   }
 
+  /**
+   * The shading normal at a hit of the brick at `cell` of the node whose page is `page` (as `farSoftNormal`, voxel
+   * far-bricks-soft.ts): the samples' gradient over {@link FAR_BRICK_SOFT_SPAN_CELLS} either side, each tap past the
+   * brick's face read from the node's neighbour there when it is stored (else held at the face), where it agrees with
+   * the narrow {@link normal} within ground's noise; the narrow one at an edge.
+   */
+  softNormal(page: N, cell: N, region: N, p: N, facing: N): N {
+    const C = DISTANCE_BRICK_CELLS;
+    const h = FAR_BRICK_SOFT_SPAN_CELLS;
+    const q = inBrick(p).toVar();
+    const tap = (e: N, ea: N, d: number): { value: N; at: N } => {
+      const t = dot(q, e).add(d);
+      const step = select(t.lessThan(0), float(-1), select(t.greaterThan(C), float(1), float(0))).toVar();
+      const n = cell.add(e.mul(step));
+      const inNode = n.x.greaterThanEqual(0).and(n.y.greaterThanEqual(0)).and(n.z.greaterThanEqual(0)).and(n.x.lessThan(4)).and(n.y.lessThan(4)).and(n.z.lessThan(4));
+      const entry = this.pageEntry(page, clamp(n, vec3(0), vec3(3))).toVar();
+      const other = step.notEqual(0).and(inNode).and(entry.a.greaterThan(0.5)).toVar();
+      const across = q.mul(ea).add(e.mul(t.sub(step.mul(C))));
+      const held = q.mul(ea).add(e.mul(clamp(t, 0, C)));
+      const value = this.sampled(select(other, this.regionOfEntry(entry), region), select(other, across, held));
+      return { value, at: select(other, t, clamp(t, 0, C)) };
+    };
+    const axis = (e: N, ea: N): N => {
+      const hi = tap(e, ea, h);
+      const lo = tap(e, ea, -h);
+      return hi.value.sub(lo.value).div(max(hi.at.sub(lo.at), float(1e-3)));
+    };
+    const soft = normalize(vec3(axis(vec3(1, 0, 0), vec3(0, 1, 1)), axis(vec3(0, 1, 0), vec3(1, 0, 1)), axis(vec3(0, 0, 1), vec3(1, 1, 0)))).toVar();
+    const narrow = this.normal(region, p, facing).toVar();
+    const w = smoothstep(FAR_BRICK_SOFT_COS_NONE, FAR_BRICK_SOFT_COS_FULL, dot(narrow, soft));
+    return normalize(mix(narrow, soft, w)).toVar();
+  }
+
   /** One filtered read at a hit: the eight samples' colours and occlusions blended by its weights, the occlusion applied. */
   colour(region: N, p: N): N {
     const c = this.colours.sample(region.add(inBrick(p)).add(0.5).mul(this.invSide)).level(float(0));
-    return c.rgb.mul(mix(float(FAR_BRICK_AO_FLOOR), float(1), c.a));
+    return c.rgb.mul(openOcclusion(c.a));
   }
 
   /** The occlusion's darkening at a hit (one filtered read of the baked samples' alpha: every brick keeps it there). */
   occlusion(region: N, p: N): N {
     const a = this.colours.sample(region.add(inBrick(p)).add(0.5).mul(this.invSide)).level(float(0)).a;
-    return mix(float(FAR_BRICK_AO_FLOOR), float(1), a);
+    return openOcclusion(a);
   }
 
   /**
@@ -132,18 +225,23 @@ export class FarBrickTextures {
   }
 
   /**
-   * A hit's normal and colour: as {@link normal} and {@link colour}, or, for a ray that started inside the solid and
+   * A hit's normal and colour: as {@link softNormal} and {@link colour}, or, for a ray that started inside the solid and
    * never left it (`inside`), the ground's look seen from above (its baked colour, unoccluded, facing up), so a view
    * from under a coarse stand-in's surface reads as ground rather than as its cells' sides.
    */
-  shade(region: N, p: N, facing: N, inside: N): { normal: N; colour: N } {
+  shade(region: N, p: N, facing: N, inside: N, page: N, cell: N): { normal: N; colour: N } {
     // One read for both colours (a node used twice would be read twice).
     const c = this.colours.sample(region.add(inBrick(p)).add(0.5).mul(this.invSide)).level(float(0)).toVar();
     return {
-      normal: select(inside, vec3(0, 1, 0), this.normal(region, p, facing)),
-      colour: select(inside, c.rgb, c.rgb.mul(mix(float(FAR_BRICK_AO_FLOOR), float(1), c.a))),
+      normal: select(inside, vec3(0, 1, 0), this.softNormal(page, cell, region, p, facing)),
+      colour: select(inside, c.rgb, c.rgb.mul(openOcclusion(c.a))),
     };
   }
+}
+
+/** A baked occlusion read (0 … 1) as the shade darkens by it: open above `FAR_BRICK_AO_OPEN` (voxel `farOpenOcclusion`), down to the floor. */
+function openOcclusion(a: N): N {
+  return mix(float(FAR_BRICK_AO_FLOOR), float(1), min(float(1), a.div(FAR_BRICK_AO_OPEN)));
 }
 
 /** The face code a hit carries when it is drawn as the ground's look from above ({@link FarBrickTextures.shade}). */

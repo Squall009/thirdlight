@@ -505,9 +505,9 @@ export class VoxelFarView {
       this.vis.root.visible = !this.hidden;
       this.root.add(this.vis.shade);
       if (this.opts.onSeen !== undefined) {
-        const feedback = (this.feedback = new FarFeedback((r) => this.seenRound(r)));
+        const feedback = (this.feedback = new FarFeedback((r) => this.seenRound(r), (brick) => this.textures!.hitRegion(brick)));
         const atlas = this.atlas!;
-        this.vis.onPass = (r, target) => feedback.frame(r as unknown as FarFeedbackRenderer, target, { dims: atlas.distance.regionDims, version: this.owners.version, farSeq: this.farSeq });
+        this.vis.onPass = (r, target) => feedback.frame(r as unknown as FarFeedbackRenderer, target, { dims: atlas.distance.regionDims, version: this.owners.version, farSeq: this.farSeq, regionOf: (b) => atlas.regionOfHit(b) });
       }
     } else {
       this.vis!.shade.removeFromParent();

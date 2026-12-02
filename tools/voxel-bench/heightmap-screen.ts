@@ -5,7 +5,7 @@
  * The bench writes a neutral heightmap (rolling hills, `BENCH_HEIGHTMAP`: a 16-bit PNG of crossed waves, 512 pixels
  * of 1 m a side, black 0 m and white 60 m) into a folder of its own in staging's project, makes a new world from it
  * with `createVoxelWorld {start: {kind: 'heightmap'}}` in the town ground's terrain material, waits for its far cache,
- * and shows it on the voxel world page from above its middle (E19). Then the editor on the town: its voxel world
+ * and shows it on the voxel world page from above its middle (E19) and close on its ground (E21). Then the editor on the town: its voxel world
  * object selected, Import heightmap… opened and filled with the same image and placement, the preview read (E20; the
  * form is not sent). After both, the world is taken out by the project's undo (its folder removed), the image's folder
  * and the caches made of the world by its name deleted, so staging's files end as they were.
@@ -35,6 +35,8 @@ export const BENCH_HEIGHTMAP = Object.freeze({ world: 'bench-heightmap', folder:
 
 /** The page's look over the imported world: its middle at about half its height, from the south-west, 420 m off. */
 const LOOK = Object.freeze({ cell: [0, 60, 0], yaw: -0.8, pitch: 0.5, distM: 420 });
+/** The close look (E21): the ground at the image's middle (about 22 m high there) from the same side, 30 m off, so the near surface can be judged. */
+const CLOSE = Object.freeze({ cell: [0, 45, 0], yaw: -0.8, pitch: 0.45, distM: 30 });
 const SETTLE_MS = 120_000;
 
 type Wait = { ok: true; s: number } | { ok: false; what: string };
@@ -96,15 +98,15 @@ const fields = (material: number): Record<string, unknown> => ({
 export async function heightmapScreens(
   page: Page,
   s: Staging,
-  want: { world: boolean; dialog: boolean },
+  want: { world: boolean; dialog: boolean; close: boolean },
   shoot: (file: string, wait: Wait, facts: Record<string, unknown>, id: string, waited: string) => Promise<PictureResult>,
-  files: { world: string; dialog: string },
-  ids: { world: string; dialog: string },
+  files: { world: string; dialog: string; close: string },
+  ids: { world: string; dialog: string; close: string },
   facts: (screen: string, extra?: Record<string, unknown>) => Record<string, unknown>,
-): Promise<{ world?: PictureResult; dialog?: PictureResult }> {
+): Promise<{ world?: PictureResult; dialog?: PictureResult; close?: PictureResult }> {
   const b = benchApi({ origin: s.origin, token: s.token, project: s.project, clientId: 'voxel-bench-heightmap' });
   const projectDir = join(s.root, 'projects', s.project);
-  const out: { world?: PictureResult; dialog?: PictureResult } = {};
+  const out: { world?: PictureResult; dialog?: PictureResult; close?: PictureResult } = {};
   const laid: Record<string, unknown> = {};
   let made = false;
   try {
@@ -129,29 +131,32 @@ export async function heightmapScreens(
       far = await b.api(`voxels/${BENCH_HEIGHTMAP.world}/far`, {}, 'GET');
     }
     laid['far'] = { status: far.status, s: Number(((Date.now() - t0) / 1000).toFixed(1)) };
-    if (want.world) {
+    if (want.world || want.close) {
       await page.goto(`${s.origin}/voxel-world.html?project=${s.project}&world=${BENCH_HEIGHTMAP.world}&at=${LOOK.cell.join(',')}&renderer=webgpu#token=${s.token}`);
       type PageHook = { ready?: boolean; failed?: string; look?(...a: number[]): void; settle?(): Promise<void> };
-      let w = await until(page, async () => {
+      const ready = await until(page, async () => {
         const h = await page.evaluate(() => {
           const x = (window as unknown as { __tlVoxelWorld?: PageHook }).__tlVoxelWorld;
           return { ready: x?.ready === true, failed: x?.failed ?? null };
         });
         return h.failed !== null ? `failed: ${h.failed}` : h.ready ? null : 'the page not ready';
       });
-      if (w.ok) {
+      // The page looked from `look` and settled (streaming, far field, near ring).
+      const settleAt = async (look: { readonly cell: readonly number[]; readonly yaw: number; readonly pitch: number; readonly distM: number }): Promise<Wait> => {
+        if (!ready.ok) return ready;
         const t1 = Date.now();
         const settled = await page
           .evaluate(async (a) => {
             const h = (window as unknown as { __tlVoxelWorld: PageHook }).__tlVoxelWorld;
             h.look!(a.cell[0]!, a.cell[1]!, a.cell[2]!, a.yaw, a.pitch, a.distM);
             return Promise.race([h.settle!().then(() => true), new Promise<string>((ok) => setTimeout(() => ok(`not done in ${a.ms / 1000} s`), a.ms))]);
-          }, { ...LOOK, cell: [...LOOK.cell], ms: SETTLE_MS })
+          }, { ...look, cell: [...look.cell], ms: SETTLE_MS })
           .catch((e: unknown) => String(e));
-        w = settled === true ? { ok: true, s: Number((w.s + (Date.now() - t1) / 1000).toFixed(1)) } : { ok: false, what: `the page's settle: ${String(settled)}` };
         await page.waitForTimeout(1000);
-      }
-      out.world = await shoot(files.world, w, facts('heightmap-world', { laid, look: LOOK, heightmap: BENCH_HEIGHTMAP }), ids.world, 'the page ready on the imported world and its settle done (streaming, far field, near ring)');
+        return settled === true ? { ok: true, s: Number((ready.s + (Date.now() - t1) / 1000).toFixed(1)) } : { ok: false, what: `the page's settle: ${String(settled)}` };
+      };
+      if (want.world) out.world = await shoot(files.world, await settleAt(LOOK), facts('heightmap-world', { laid, look: LOOK, heightmap: BENCH_HEIGHTMAP }), ids.world, 'the page ready on the imported world and its settle done (streaming, far field, near ring)');
+      if (want.close) out.close = await shoot(files.close, await settleAt(CLOSE), facts('heightmap-close', { laid, look: CLOSE, heightmap: BENCH_HEIGHTMAP }), ids.close, 'the page ready on the imported world, looked close at its ground and its settle done');
     }
     if (want.dialog) {
       await page.goto(`${s.origin}/?project=${s.project}&renderer=webgpu#token=${s.token}`);
@@ -181,6 +186,7 @@ export async function heightmapScreens(
     const w: Wait = { ok: false, what: String(e).slice(0, 300) };
     if (want.world && out.world === undefined) out.world = await shoot(files.world, w, facts('heightmap-world', { laid }), ids.world, 'not reached');
     if (want.dialog && out.dialog === undefined) out.dialog = await shoot(files.dialog, w, facts('heightmap-dialog', { laid }), ids.dialog, 'not reached');
+    if (want.close && out.close === undefined) out.close = await shoot(files.close, w, facts('heightmap-close', { laid }), ids.close, 'not reached');
   }
   // Taken out: the world by the project's undo (its folder removed), the image's folder deleted.
   if (made) {

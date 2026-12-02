@@ -24,7 +24,8 @@ import { VoxelFarView } from './voxel-far-mesh';
 import { createVoxelSurface, GRID_TRIM_SLACK, VoxelShaderGrids, type VoxelGridRenderer } from './voxel-surface';
 import { FarBrickAtlas } from './voxel-far-bricks';
 import { BEHIND_NEAR_NAME } from './voxel-far-common';
-import { FAR_VIS_CELL_FROM, FAR_VIS_CELL_SPAN, FAR_VIS_CELL_STEPS, packFarVisibility, unpackFarVisibility } from './voxel-far-visibility';
+import { FAR_PAGES_MAX } from './voxel-far-brick-field';
+import { FAR_VIS_CELL_FROM, FAR_VIS_CELL_SPAN, FAR_VIS_CELL_STEPS, farHitBrick, farHitBrickOf, packFarVisibility, unpackFarVisibility } from './voxel-far-visibility';
 import { installMotionVectors, motionVectorOutput, MOTION_TARGET } from './motion-vectors';
 import { INSTANCE_CULLER_KEY } from './attribute-instancing';
 import { mrt, output } from 'three/tsl';
@@ -242,17 +243,24 @@ describe('the far view', () => {
     v.dispose();
   });
 
-  it('holds a far hit in one visibility texel and reads it back: its brick, its place in the brick to a 4095th of the span, its depth exactly, its entry face, whether its brick is fine; nothing hit reads as none', () => {
+  it('holds a far hit in one visibility texel and reads it back: its brick (its node\'s page and place in the node), its place in the brick to a 4095th of the span, its depth exactly, its entry face, whether its brick is fine; nothing hit reads as none', () => {
     const step = FAR_VIS_CELL_SPAN / FAR_VIS_CELL_STEPS;
-    // The atlas's largest region index on its widest axis (2048 texels / 9) and the brick's whole span, lip included.
+    // A page store of the most pages a hit can name (64 × 64 × 64) and the brick's whole span, lip included.
+    const dims = [64, 64, 64] as const;
+    const brick = (page: [number, number, number], cell: [number, number, number]): number => {
+      const b = farHitBrick(page, cell, dims);
+      expect(farHitBrickOf(b, dims)).toEqual({ page, cell });
+      return b;
+    };
+    expect(64 ** 3).toBe(FAR_PAGES_MAX);
     const cases = [
-      { brick: [0, 0, 0], at: [0, 0, 0], viewZ: -12.5, face: 1 },
-      { brick: [227, 3, 201], at: [8, 8, 8], viewZ: -4123.75, face: 6 },
-      { brick: [17, 226, 0], at: [FAR_VIS_CELL_FROM, 3.3333, FAR_VIS_CELL_FROM + FAR_VIS_CELL_SPAN], viewZ: -61_000.125, face: 3 },
-      { brick: [5, 6, 7], at: [-0.5, 8.5, 4.123], viewZ: -0.75, face: 4 },
+      { brick: brick([0, 0, 0], [0, 0, 0]), at: [0, 0, 0], viewZ: -12.5, face: 1 },
+      { brick: brick([63, 63, 63], [3, 3, 3]), at: [8, 8, 8], viewZ: -4123.75, face: 6 },
+      { brick: brick([17, 0, 40], [0, 3, 1]), at: [FAR_VIS_CELL_FROM, 3.3333, FAR_VIS_CELL_FROM + FAR_VIS_CELL_SPAN], viewZ: -61_000.125, face: 3 },
+      { brick: brick([5, 6, 7], [2, 1, 0]), at: [-0.5, 8.5, 4.123], viewZ: -0.75, face: 4 },
       // Fine bricks' hits.
-      { brick: [227, 226, 201], at: [8.5, 0, 3], viewZ: -150.5, face: 5, fine: true },
-      { brick: [1, 2, 3], at: [1, 2, 3], viewZ: -20, face: 6, fine: true },
+      { brick: brick([62, 1, 63], [1, 0, 3]), at: [8.5, 0, 3], viewZ: -150.5, face: 5, fine: true },
+      { brick: brick([1, 2, 3], [3, 2, 1]), at: [1, 2, 3], viewZ: -20, face: 6, fine: true },
     ] as const;
     for (const h of cases) {
       const t = packFarVisibility(h);
@@ -263,7 +271,7 @@ describe('the far view', () => {
         expect(Math.fround(t[k]!)).toBe(t[k]);
       }
       const back = unpackFarVisibility(t.map((x) => Math.fround(x)))!;
-      expect(back.brick).toEqual(h.brick);
+      expect(back.brick).toBe(h.brick);
       expect(back.face).toBe(h.face);
       expect(back.fine === true).toBe('fine' in h && h.fine);
       expect(back.viewZ).toBe(Math.fround(h.viewZ));
@@ -271,7 +279,8 @@ describe('the far view', () => {
     }
     // A cleared texel (nothing marched there) is no hit.
     expect(unpackFarVisibility([0, 0, 0, 0])).toBeNull();
-    expect(() => packFarVisibility({ brick: [0, 0, 0], at: [0, 0, 0], viewZ: -1, face: 0 })).toThrow();
+    expect(() => packFarVisibility({ brick: 0, at: [0, 0, 0], viewZ: -1, face: 0 })).toThrow();
+    expect(() => packFarVisibility({ brick: 2 ** 24, at: [0, 0, 0], viewZ: -1, face: 1 })).toThrow();
   });
 
   it('on WebGPU marches into its visibility target and shades once a pixel: the brick draws move to the pass scene (unlit, the texel and its depth), the frame keeps one full-screen shade, lit, with its depth and the hit\'s own motion; WebGL 2 shades in the frame', () => {
@@ -287,7 +296,7 @@ describe('the far view', () => {
     const inFrame = v.root.children as THREE.Mesh[];
     expect(inFrame.map((m) => m.name)).toEqual(['voxel-far shade']);
     expect(inFrame[0]!.visible).toBe(true);
-    // The march: its depth, no lights read, no normal's six reads nor the colour's (the shade reads those).
+    // The march: its depth, no lights read, no normals' reads nor the colour's (the shade reads those).
     const pass = new THREE.Scene();
     pass.add(v.visibilityScene!);
     const march = fragmentWgslOf(wgslRenderer(), pass, bricks[0]!);
@@ -301,7 +310,8 @@ describe('the far view', () => {
     const samples = (w: string): number => (w.match(/textureSampleLevel/g) ?? []).length;
     // Not counting the fine hits' reads: in their own branch.
     const samplesTop = (w: string): number => w.split('\n').filter((l) => /^\t[^\t]/.test(l) && l.includes('textureSampleLevel')).length;
-    expect(samplesTop(lit) - samplesTop(march), 'the six gradient reads and the colour read left to the shade').toBe(7);
+    // The narrow normal's six reads, the soft normal's six (across the brick's faces: voxel far-bricks-soft.ts) and the colour.
+    expect(samplesTop(lit) - samplesTop(march), 'the twelve gradient reads and the colour read left to the shade').toBe(13);
     // The shade: lit by the scene, its depth the hit's, every pixel's own texel read once (no filtering).
     const scene = litScene();
     scene.add(v.root);
@@ -309,7 +319,7 @@ describe('the far view', () => {
     expect(shade).toContain('frag_depth');
     expect(shade).toContain('discard');
     expect(shade).toContain('textureLoad');
-    expect(samplesTop(shade)).toBe(7);
+    expect(samplesTop(shade)).toBe(13);
     // The edge ring's push behind the near field is the shade's alone. The target's depth holds far hits only: a march
     // that pushed an edge-ring hit there would lose it to every far box behind it (the ground's inside shown in slabs
     // where the near field's lowest chunks, all air, lie on the ground from a camera high over it).
