@@ -611,6 +611,33 @@ describe('walk graph: stitching', () => {
     expect(path(g, s, t).status).toBe('unknown');
   });
 
+  it('answers unknown, never unreachable, past a chunk at the ring\'s side whose outer sections are stranded (read as not known)', () => {
+    // Flat ground 32 cells wide in z between two walls, a wall at x 0: the only way on is +x. Chunks x 0 and 1 loaded;
+    // chunk x 1's outer sections (x 48 … 63) stranded, as a chunk at the load ring's side has them (they reach past it).
+    const w = new TestWorld();
+    w.fill([-32, -40, -32, 127, 7, 63], ROCK);
+    for (const b of [[0, 8, 0, 127, 31, 0], [0, 8, 31, 127, 31, 31], [0, 8, 0, 0, 31, 31]] as const) w.fill(b, WALL);
+    const chunks: P3[] = [];
+    for (let cx = 0; cx <= 1; cx++) for (let cy = -1; cy <= 1; cy++) chunks.push([cx, cy, 0]);
+    for (const c of chunks) w.load(...c);
+    const base = w.view();
+    const stranded = (sx: number, sy: number, sz: number): boolean => sx === 3 && w.loaded.has(`${sx >> 1},${sy >> 1},${sz >> 1}`);
+    const view: WalkGraphView = { ...base, derivedOf: (sx, sy, sz, drawn) => (stranded(sx, sy, sz) ? null : base.derivedOf(sx, sy, sz, drawn)), sectionStranded: stranded };
+    const g = new WalkGraph(view, M);
+    for (const c of chunks) g.touch(...c);
+    g.update();
+    // Chunk x 1 is walked from its inner sections.
+    expect(g.chunkAt(1, 0, 0)?.ys.length ?? 0).toBeGreaterThan(0);
+    const s: P3 = [10, 8, 15];
+    for (const options of [{ flatFirst: 0 }, { hierarchy: false }] as WalkQueryOptions[]) {
+      const far = path(g, s, [80, 8, 15], options);
+      expect(far.status).toBe('unknown');
+      // It ends where the known world does: the last cell before the stranded sections.
+      expect(cellsOf(far).at(-1)![0]).toBe(47);
+    }
+    expect(reach(g, s, 100).status).toBe('unknown');
+  });
+
   it('makes again only the chunk an edit changes (and the one its cell touches), and answers the new truth', () => {
     const w = scrap(51);
     // Level ground round x 36 … 44, z 16 … 24 (floor y 8), and a wall across the whole box at x 40 to y 20 with one

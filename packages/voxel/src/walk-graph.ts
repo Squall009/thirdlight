@@ -29,7 +29,9 @@
  *   collided) is read as not known, and the chunk is made from the sections
  *   that have results: a house whose top sections reach past the ring's
  *   height is walked on its floor. Its stranded cells stand nobody until the
- *   chunk it waits for lands and the chunk is made again.
+ *   chunk it waits for lands and the chunk is made again; a step into them is
+ *   on the frontier, as a step into a chunk not known is (a chunk at the
+ *   ring's side keeps a path past the ring unknown, never unreachable).
  * - **In slices.** Making chunks and their crossings counts against the
  *   caller's slice a chunk at a time; what is left carries over.
  */
@@ -83,14 +85,35 @@ const opposite = (d: number): number => d ^ 1;
 /** The hashes of a chunk not known (it reads as free). */
 const NO_SIGS: readonly [number, number] = Object.freeze([0, 0]) as readonly [number, number];
 
+/**
+ * Calls `f` for each of a chunk's cells in a piece that can step into its neighbour `d`: the columns on the face the
+ * neighbour lies across (every column for the chunk above or below), and of them the top or bottom layer for a
+ * neighbour above or below.
+ */
+function faceCells(c: WalkChunk, d: number, f: (i: number) => void): void {
+  const [dx, dy, dz] = WALK_GRAPH_NEIGHBOURS[d]!;
+  const e = c.edge;
+  const ly0 = dy > 0 ? e - 1 : 0;
+  const cols: number[] = [];
+  if (dx !== 0 && dz === 0) for (let z = 0; z < e; z++) cols.push((dx > 0 ? e - 1 : 0) * e + z);
+  else if (dz !== 0 && dx === 0) for (let x = 0; x < e; x++) cols.push(x * e + (dz > 0 ? e - 1 : 0));
+  else for (let k = 0; k < e * e; k++) cols.push(k);
+  for (const col of cols) {
+    const end = c.colStart[col + 1]!;
+    for (let i = c.colStart[col]!; i < end; i++) if (c.piece[i] !== NO_WALK_PIECE && (dy === 0 || c.ys[i] === ly0)) f(i);
+  }
+}
+
 /** A chunk's links to the chunks round it. */
 interface Links {
   /** Exits toward each neighbour ({@link WALK_GRAPH_NEIGHBOURS} order). */
   readonly out: WalkExit[][];
   /** Exits between its own pieces: into and out of a shut door's pieces (the doors' edges). */
   inner: WalkExit[];
-  /** Cells whose steps may go into each neighbour not known yet. */
+  /** Cells whose steps may go into each neighbour not known yet, or into its sections not known. */
   readonly frontier: number[][];
+  /** Cells whose steps may go into the chunk's own sections not known. */
+  innerFrontier: number[];
   /** Bumped whenever its exits or frontier change. */
   version: number;
   /** Per piece: its exits (every neighbour's), read at `piecesAt`. */
@@ -360,7 +383,7 @@ export class WalkGraph {
     this.onPart?.(cx, cy, cz);
     if (next !== null) {
       this.chunks.set(key, next);
-      const l: Links = { out: WALK_GRAPH_NEIGHBOURS.map(() => []), inner: [], frontier: WALK_GRAPH_NEIGHBOURS.map(() => []), version: 0, pieceExits: null, pieceFrontier: null, piecesAt: -1 };
+      const l: Links = { out: WALK_GRAPH_NEIGHBOURS.map(() => []), inner: [], frontier: WALK_GRAPH_NEIGHBOURS.map(() => []), innerFrontier: [], version: 0, pieceExits: null, pieceFrontier: null, piecesAt: -1 };
       this.links.set(next, l);
       this.cellCount += next.ys.length;
       this.pieceCount += next.pieces.length;
@@ -369,6 +392,7 @@ export class WalkGraph {
       this.changes++;
       this.dirtyPairs.add(next);
       l.inner = this.doorExits(next);
+      l.innerFrontier = this.innerFrontier(next);
     }
     // Its neighbours' crossings into it (or their frontier toward it, once gone).
     for (const [dx, dy, dz] of WALK_GRAPH_NEIGHBOURS) {
@@ -378,6 +402,20 @@ export class WalkGraph {
     // The chunk below read its clearance into this one.
     const below = this.chunks.get(chunkKeyOrNone(g, cx, cy - 1, cz));
     if (below !== undefined && (below.dependsAbove || !below.aboveKnown)) this.dirty.set(below.key, [cx, cy - 1, cz]);
+  }
+
+  /** A chunk's cells whose steps may go into its own sections not known (none without such a section). */
+  private innerFrontier(c: WalkChunk): number[] {
+    if (c.unknownSections == null) return [];
+    const only: WalkChunkLookup = () => null;
+    const none = (): void => undefined;
+    const cells: number[] = [];
+    for (let i = 0; i < c.ys.length; i++) {
+      if (c.piece[i] === NO_WALK_PIECE) continue;
+      this.stepper.steps(only, c, i, DEFAULT_WALK_AGENT_THROUGH_SHUT, none);
+      if (this.stepper.unknown) cells.push(i);
+    }
+    return cells;
   }
 
   /** The steps between a chunk's own pieces into and out of its shut doors' pieces, as exits (none without a shut door). */
@@ -507,7 +545,8 @@ export class WalkGraph {
 
   /**
    * The crossings between a chunk and its neighbour `d`: its exits into it and the neighbour's back, made again from
-   * the chunk's border cells' steps; with the neighbour not known, the chunk's cells whose steps may go there.
+   * the chunk's border cells' steps; with the neighbour not known, the chunk's cells whose steps may go there; and
+   * each side's cells whose steps go into the other's sections not known (its frontier toward it).
    */
   private pair(c: WalkChunk, d: number): void {
     const l = this.links.get(c)!;
@@ -527,22 +566,9 @@ export class WalkGraph {
       nl.frontier[opposite(d)] = [];
       nl.version++;
     }
-    // Outside the world, or a known chunk where nothing stands: no step lands there.
-    if (n === null || (n !== undefined && n.ys.length === 0)) return;
-    const e = c.edge;
-    const ly0 = dy > 0 ? e - 1 : 0;
-    // Only cells on the faces the neighbour lies across can step into it: the columns of that side (or every column for
-    // the chunk above or below), and of them the top or bottom layer for a neighbour above or below.
-    const cols: number[] = [];
-    if (dx !== 0 && dz === 0) for (let z = 0; z < e; z++) cols.push((dx > 0 ? e - 1 : 0) * e + z);
-    else if (dz !== 0 && dx === 0) for (let x = 0; x < e; x++) cols.push(x * e + (dz > 0 ? e - 1 : 0));
-    else for (let k = 0; k < e * e; k++) cols.push(k);
-    const each = (f: (i: number) => void): void => {
-      for (const col of cols) {
-        const end = c.colStart[col + 1]!;
-        for (let i = c.colStart[col]!; i < end; i++) if (c.piece[i] !== NO_WALK_PIECE && (dy === 0 || c.ys[i] === ly0)) f(i);
-      }
-    };
+    // Outside the world, or a known chunk where nothing stands and nothing is unknown: no step lands there.
+    if (n === null || (n !== undefined && n.ys.length === 0 && n.unknownSections == null)) return;
+    const each = (f: (i: number) => void): void => faceCells(c, d, f);
     if (n === undefined) {
       // Not known: the cells that may step there.
       const look: WalkChunkLookup = (x, y, z) => (x === c.cx + dx && y === c.cy + dy && z === c.cz + dz ? undefined : null);
@@ -566,10 +592,24 @@ export class WalkGraph {
       to.push(j);
       cost.push(k);
     };
+    // Steps into the neighbour's sections not known are its frontier toward it; and the neighbour's into this one's.
+    const unknownCells: number[] = [];
     each((i) => {
       at = i;
       this.stepper.steps(look, c, i, DEFAULT_WALK_AGENT_THROUGH_SHUT, sink);
+      if (this.stepper.unknown) unknownCells.push(i);
     });
+    l.frontier[d] = unknownCells;
+    if (c.unknownSections != null && n.ys.length > 0) {
+      const back: WalkChunkLookup = (x, y, z) => (x === c.cx && y === c.cy && z === c.cz ? c : null);
+      const cells: number[] = [];
+      const none = (): void => undefined;
+      faceCells(n, opposite(d), (i) => {
+        this.stepper.steps(back, n, i, DEFAULT_WALK_AGENT_THROUGH_SHUT, none);
+        if (this.stepper.unknown) cells.push(i);
+      });
+      nl!.frontier[opposite(d)] = cells;
+    }
     if (from.length === 0) return;
     const [outs, backs] = this.exitsOfCrossings(c, n, from, to, cost);
     l.out[d] = outs;
@@ -696,6 +736,7 @@ export class WalkGraph {
       for (const list of l.out) for (const x of list) ex[x.fromPiece]!.push(x);
       for (const x of l.inner) ex[x.fromPiece]!.push(x);
       for (const list of l.frontier) for (const i of list) fr[c.piece[i]!]!.push(i);
+      for (const i of l.innerFrontier) fr[c.piece[i]!]!.push(i);
       l.pieceExits = ex;
       l.pieceFrontier = fr;
       l.piecesAt = l.version;

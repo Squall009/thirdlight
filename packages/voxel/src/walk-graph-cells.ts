@@ -156,8 +156,28 @@ export interface WalkChunk {
    * it is taken only by a walker that goes through shut doors, and it is in no piece (null: none in the chunk).
    */
   readonly shut?: Uint8Array | null;
+  /**
+   * Its own sections read as not known (a section stranded at the load ring's edge has no result): nothing stands
+   * there, and a step into one may go where nothing is known (the frontier), never "nothing there" (null: none).
+   */
+  readonly unknownSections?: UnknownSections | null;
   /** False once the chunk was made again or left. */
   alive: boolean;
+}
+
+/** A chunk's own sections not known: `bits[(sx · per + sz) · per + sy]` is 1 for each, `se` cells a section's edge. */
+export interface UnknownSections {
+  readonly se: number;
+  readonly per: number;
+  readonly bits: Uint8Array;
+}
+
+/** Whether a chunk-local cell lies in one of the chunk's own sections not known. */
+export function inUnknownSection(c: WalkChunk, lx: number, ly: number, lz: number): boolean {
+  const u = c.unknownSections;
+  if (u == null) return false;
+  const se = u.se;
+  return u.bits[(((lx / se) | 0) * u.per + ((lz / se) | 0)) * u.per + ((ly / se) | 0)] === 1;
 }
 
 /** A section's navigation (null: the section is air with air all round; undefined: not known). */
@@ -175,10 +195,10 @@ const NO_BYTES = new Uint8Array(0);
 const NO_WORDS = new Uint16Array(0);
 
 /** An empty part (a known chunk where nothing stands): most of a ring (rock below, air above), so it holds no arrays of its own. */
-export function emptyWalkChunk(cx: number, cy: number, cz: number, key: number, edge: number, bandSig = 0, bottomSig = 0): WalkChunk {
+export function emptyWalkChunk(cx: number, cy: number, cz: number, key: number, edge: number, bandSig = 0, bottomSig = 0, unknownSections: UnknownSections | null = null): WalkChunk {
   let cols = EMPTY_COLUMNS.get(edge);
   if (cols === undefined) EMPTY_COLUMNS.set(edge, (cols = new Uint16Array(edge * edge + 1)));
-  return { cx, cy, cz, key, edge, colStart: cols, ys: NO_BYTES, col: NO_WORDS, clear: NO_BYTES, wide: NO_BYTES, piece: NO_WORDS, pieces: [], bandSig, bottomSig, dependsAbove: false, aboveKnown: true, alive: true };
+  return { cx, cy, cz, key, edge, colStart: cols, ys: NO_BYTES, col: NO_WORDS, clear: NO_BYTES, wide: NO_BYTES, piece: NO_WORDS, pieces: [], bandSig, bottomSig, dependsAbove: false, aboveKnown: true, unknownSections, alive: true };
 }
 
 /** Bits a..b−1 of a 32-bit word (0 ≤ a < b ≤ 32). */
@@ -295,6 +315,12 @@ export function buildWalkChunk(cx: number, cy: number, cz: number, key: number, 
   for (let sx = 0; sx < per; sx++) for (let sz = 0; sz < per; sz++) for (let sy = 0; sy < layers; sy++) navs[at(sx, sy, sz)] = nav(sx, sy, sz);
   let aboveKnown = true;
   for (let sx = 0; sx < per; sx++) for (let sz = 0; sz < per; sz++) for (let sy = per; sy < layers; sy++) if (navs[at(sx, sy, sz)] === undefined) aboveKnown = false;
+  let unknownSections: UnknownSections | null = null;
+  for (let sx = 0; sx < per; sx++) for (let sz = 0; sz < per; sz++) for (let sy = 0; sy < per; sy++) {
+    if (navs[at(sx, sy, sz)] !== undefined) continue;
+    unknownSections ??= { se, per, bits: new Uint8Array(per * per * per) };
+    unknownSections.bits[(sx * per + sz) * per + sy] = 1;
+  }
   // Count each column's standable cells, then place them upward.
   const counts = new Uint16Array(edge * edge + 1);
   let total = 0;
@@ -312,7 +338,7 @@ export function buildWalkChunk(cx: number, cy: number, cz: number, key: number, 
   for (let sx = 0; sx < per; sx++) for (let sz = 0; sz < per; sz++) for (let sy = 0; sy < layers; sy++) bits.add(navs[at(sx, sy, sz)], sx, sy, sz, se);
   if (total === 0) {
     const [band, bottom] = bits.sigs();
-    return emptyWalkChunk(cx, cy, cz, key, edge, band, bottom);
+    return emptyWalkChunk(cx, cy, cz, key, edge, band, bottom, unknownSections);
   }
   // The band of columns beside the chunk its footprints read: only a chunk where something stands asks for them.
   for (let sx = -1; sx <= per; sx++) for (let sz = -1; sz <= per; sz++) {
@@ -371,7 +397,7 @@ export function buildWalkChunk(cx: number, cy: number, cz: number, key: number, 
       if (shutAt((c / edge) | 0, ys[k]!, c % edge)) (shut ??= new Uint8Array(total))[k] = 1;
     }
   }
-  const chunk: WalkChunk = { cx, cy, cz, key, edge, colStart, ys, col, clear, wide, piece: new Uint16Array(total).fill(NO_WALK_PIECE), pieces: [], bandSig, bottomSig, dependsAbove, aboveKnown, shut, alive: true };
+  const chunk: WalkChunk = { cx, cy, cz, key, edge, colStart, ys, col, clear, wide, piece: new Uint16Array(total).fill(NO_WALK_PIECE), pieces: [], bandSig, bottomSig, dependsAbove, aboveKnown, shut, unknownSections, alive: true };
   labelPieces(chunk);
   return chunk;
 }
@@ -463,6 +489,10 @@ export class WalkStepper {
           continue;
         }
         if (t === null) continue;
+        if (inUnknownSection(t, tx - t.cx * e, ty - t.cy * e, tz - t.cz * e)) {
+          this.unknown = true;
+          continue;
+        }
         const j = standableIn(t, tx - t.cx * e, ty - t.cy * e, tz - t.cz * e);
         if (j < 0 || !stepFits(ca, clearOf(t, j, w), dy, h)) continue;
         if (t.shut?.[j] === 1 && agent.throughShut !== true) {
@@ -520,6 +550,10 @@ export class WalkStepper {
         return;
       }
       if (t === null) continue;
+      if (inUnknownSection(t, tx - t.cx * e, ty - t.cy * e, tz - t.cz * e)) {
+        this.unknown = true;
+        return;
+      }
       const j = standableIn(t, tx - t.cx * e, ty - t.cy * e, tz - t.cz * e);
       if (j < 0) continue;
       // The first floor below decides: the column must be free from it to the walker's head over the ledge.
@@ -587,13 +621,17 @@ export function walkCellOf(c: WalkChunk, i: number): [number, number, number] {
 
 /** Bytes a part holds (its arrays; the pieces' objects at a rough 64 bytes each; an empty part its object alone). */
 export function walkChunkBytes(c: WalkChunk): number {
-  if (c.ys.length === 0) return 96;
-  return c.colStart.byteLength + c.ys.byteLength + c.col.byteLength + c.clear.byteLength + c.wide.byteLength + c.piece.byteLength + c.pieces.length * 64;
+  const unknown = c.unknownSections?.bits.byteLength ?? 0;
+  if (c.ys.length === 0) return 96 + unknown;
+  return unknown + c.colStart.byteLength + c.ys.byteLength + c.col.byteLength + c.clear.byteLength + c.wide.byteLength + c.piece.byteLength + c.pieces.length * 64;
 }
 
 /** Whether two parts hold the same cells, clearances and pieces (a chunk made again with no change stands). */
 export function sameWalkChunk(a: WalkChunk, b: WalkChunk): boolean {
   if (a.ys.length !== b.ys.length || a.pieces.length !== b.pieces.length) return false;
+  const ua = a.unknownSections?.bits;
+  const ub = b.unknownSections?.bits;
+  if ((ua === undefined) !== (ub === undefined) || (ua !== undefined && !ua.every((v, k) => v === ub![k]))) return false;
   for (let k = 0; k < a.colStart.length; k++) if (a.colStart[k] !== b.colStart[k]) return false;
   for (let k = 0; k < a.ys.length; k++) if (a.ys[k] !== b.ys[k] || a.clear[k] !== b.clear[k] || a.piece[k] !== b.piece[k] || (a.shut?.[k] ?? 0) !== (b.shut?.[k] ?? 0)) return false;
   for (let k = 0; k < a.wide.length; k++) if (a.wide[k] !== b.wide[k]) return false;
