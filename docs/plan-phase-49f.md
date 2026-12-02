@@ -234,6 +234,14 @@ Questions left, answered by the owner the same day:
   the far ground beside it. A stored bank in the channel (a column's shore height beside its surface) would be a cache
   format step and an owner stop; not needed by what the pictures show. D922 (the river under the 1 m ring) and D927
   (ponds dull from above) are not touched: neither is a shore's edge.
+- **49f.10, a river's banks** (default chosen, owner to confirm; D934): every river's surface lies 0.25 m under its
+  course (`RIVER_SINK_M`; the course is the bank's top), its water as deep as the river under that, and its bed's
+  ground is filled to a profile of the distance from the course: 1 in 2 a cell either side of the half width
+  (`RIVER_BANK_SLOPE`, gentle enough to stay a height field), 1 in 1 under it to the bed, the bank past the half width
+  cut to that line within 1 m (`RIVER_BANK_REACH_M`; a column whose ground rises past the course's reach up is left
+  whole, never hollowed). Inside a water body's reach the bed stays whole cells as deep as the river (a bank raised
+  there takes the body's cells). The wet bank is measured from the water's surface. No stored field: a per-river bank
+  slope or sink would be one, and an owner stop; spline writer version 3 (rivers rewritten as they regenerate).
 
 ### 49f-a independent review (2026-12-02)
 
@@ -333,7 +341,7 @@ bound and not on trigger transitions (D930); (5) TL-DEMO-05's anchor (already as
 | 49f.7 | DONE 2026-12-02: TL-DEMO-05: frame, generated cells, point reads and colliders agree on edges either way (probe test); the offset is the create anchor (footprint moved by the overhang, object not), now in the manual; TL-DEMO-06 not reproduced in one bench editor Play, unconfirmed; D929 (a WGSL error in the starter's editor) opened (§9) |
 | 49f.8 | DONE 2026-12-02: review (no must; D930–D932 fixed), phase run at bda991ab RED (walk path past the ring `unreachable`, fixed e899d63f; E6 unsettled, D835 race, retaken), read 51 as before / 2 expected / 1 wrong (L32, D933); `briefs/acceptance-49f-a.md` on the review page; merged and deployed on the owner's overnight word |
 | 49f.9 | DONE 2026-12-02: natural ground soft (no crease split/step/QEF; off the lattice and over ~39° a blurred fill's crossings and gradient; coarse levels unblurred), derived 40; caves, mouths, banks rounded (L3, L38, L39); a swimmer climbs out onto a soft bank (ledge top under the capsule's front too); check GREEN |
-| 49f.10 | DONE 2026-12-02: a liquid's tops carried flat under natural ground beside them until the drawn ground covers them (up to 3 rings, derived 41), so lake, pond and sea waterlines follow the soft ground (L29, L35, L38, L41); foam follows it; far water a column past its rectangles; a river level with flat banks stays stepped (D934), a beach gentler than 3 rings ends at the third (D935) |
+| 49f.10 | DONE 2026-12-02: tops carried under natural ground until the drawn ground covers them (3 rings, derived 41): lake, pond, sea waterlines follow the soft ground; far water a column past; rivers sloped through a surface 0.25 m under the course (writer v3): curved waterline (D934 fixed); a beach gentler than 3 rings ends at the third (D935), a fall's flat cell tops step (D936) |
 | 49f.11 | not started |
 | 49f.12 | not started |
 | 49f.13 | not started |
@@ -1078,3 +1086,44 @@ D935 (a beach gentler than the 3 rings ends at the third). D922, D927 not touche
 
 **Noted for after:** the town pond's stone kerb zig-zags along its cells over the water (built, cell-faced: L41); the
 river's stepped waterline wants its writer's word (D934).
+
+**Rivers (D934; a second agent, f9d72f8c).** Cause: the river was written level with its flat banks (liquid from the
+course's height, the bench river's ground at that height), so the ground never crossed the surface: the bank tops ran
+one ring under the soft ground's one-cell rounding of the channel's lip, along the cells' corners. Change (spline
+writer v3, no stored field, §7): the surface 0.25 m under the course, the bed's ground filled to a profile of the
+distance from the course (1 in 2 through the surface at the half width a cell either side, 1 in 1 under it to the
+bed), the bank past the half width cut to that line within 1 m, so each column's ground is filled to its share and the
+lattice ground crosses the surface along the course's curve; whole-cell bed inside a body's reach (else the lake of
+`voxel-splines.test.ts` lost 29–125 cells to the raised bank); wet bank from the surface.
+- `liquid-bank.test.ts` river: also measures the waterline: the drawn ground sampled every quarter cell, each crossing
+  of the river's surface found, kept 3 m or more from the course's ends: every one within 0.25 cells of the half
+  width. After: 1,061 crossings, 0.025–0.180 cells past it; with the writer as before (git stash): 1,058, 0.670–1.810,
+  fails. Its other checks pass both ways.
+- `spline-writer.test.ts`: "slopes its banks through the water's surface…" (a curving river on flat ground: within a
+  cell of the half width each column's ground is the profile to its sixteenths, the water at the surface over it, over
+  200 bank cells) and "writes the same sloped banks at any chunk edge and in any chunk order" (16- and 32-cell chunks,
+  rolling and flat ground, reversed chunk order byte-equal, over 200 bank cells): with the writer as before both fail
+  (no profile, no bank cells); with only the profile taken out (sink 0, flat bed to the edge) the first fails.
+- Rewritten: `fluid-flow.test.ts` wet bank reads wetness from the surface (was the course); `voxel-splines.test.ts`
+  unchanged, green with the whole-cell bed in a body's reach.
+- The fall (probe, not kept): `liquid-bank`'s checks fail on the bench fall before and after (its flat cell tops on a
+  0.8 slope stand over the ground at each cell's downstream end): D936.
+
+**Slow files** (capped, 14 G, 6 workers, once): liquid-derive, voxel-fluid-formats, liquid, far-liquid-channel,
+structure-grid, derived with spline-voxels, voxel-worlds, voxel-fill, descriptor-fields, spline-writer, liquid-bank,
+fluid-flow, voxel-splines: 14 files, 156 tests green, 175 s.
+
+**Pictures** (`run.mjs pictures --only L29,L30,L31,L38,L40,L41 --out work/49f.10/after2`, capped; far cache current
+1481 = 1481 before, 1495 = 1495 after; 6 of 6 taken and settled, 339 s), each opened beside `work/49f.10/after` (L31
+beside 49f-a's pack `gate-phase-20261202-110401`). Motion unverified (stills).
+- **L40** river bank close. Sees: the waterline a smooth curve following the river's bend on both banks, a thin white
+  foam line along it, the bank a short slope down to the water (before: a stair-stepped white band along the cell
+  rows). Wrong: the bank's slope reads as a darker green band beside the water, its outer edge faintly lumpy at cell
+  scale on the far bank (the slope's top meeting the flat ground, drawn by the column lattice). Sure.
+- **L30** river from its start. Sees: both edges smooth curves the whole way to the bend (before: white sawtooth both
+  sides). Wrong: the water reads paler and greyer than before (a wider foam share: the sloped edges are shallow); the
+  far bank's dark slope band has a toothed outer edge from 900 px on. Sure on the edge, unsure on why it is paler.
+- **L31** fall. Sees: the same stepped cascade as 49f-a's take; the dark gap beside the water mid-slope is gone. Wrong:
+  the lower half is a white sawtooth of per-cell tops (D936, before and after). Sure.
+- **L29** lake: as before; the river far behind it now a thin dark line (its sloped bank) rather than a pale one. Sure.
+- **L38** lake bank, **L41** pond: as `after`, no change seen. Sure.
