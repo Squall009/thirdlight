@@ -452,7 +452,7 @@ far cache rebake that would cure D830/D937 at the source; (5) 3 bank rings (the 
 | 49f.9 | DONE 2026-12-02: natural ground soft (no crease split/step/QEF; over ~39° a blurred fill's crossings and gradient); caves, banks rounded (L3, L38, L39); a swimmer climbs out onto a soft bank; far ground: a soft normal across bricks and open occlusion take most contour bands (D830, D937 tint open); check GREEN |
 | 49f.10 | DONE 2026-12-02: tops carried under natural ground until the drawn ground covers them (3 rings, derived 41): lake, pond, sea waterlines follow the soft ground; far water a column past; rivers sloped through a surface 0.25 m under the course (writer v3): curved waterline (D934 fixed); a beach gentler than 3 rings ends at the third (D935), a fall's flat cell tops step (D936) |
 | 49f.11 | DONE 2026-12-02: X8: readers for PNG, TIFF/GeoTIFF (geotiff 3.0.5), JPEG, WebP, BMP, PGM, PFM, EXR, raw; `createVoxelWorld` heightmap start and `importHeightmap` (one undo, files swapped), written a tile at a time from a window of rows (4 km: 258 rows, 1 region), far cache after; the Inspector's Import heightmap… with a preview; manual's first large-world step; E19, E20; D937, D938 |
-| 49f.12 | not started |
+| 49f.12 | DONE 2026-12-02: review (no must; D939–D941 fixed), phase run at 6f2758e7 RED (export case 180 s timeout: sea far build 138 → 51 s; E6 D835 race, retaken), read 19 as before / 30 expected / 13 wrong (D943 fixed 2c5763e2, L16 retaken); `briefs/acceptance-49f-b.md` on the review page; merged on the owner's overnight word |
 | 49f.13 | not started |
 | 49f.14 | not started |
 | 49f.15 | not started |
