@@ -59,7 +59,7 @@ import type { ProjectedEntity } from '../../session/projection';
 import type { VoxelPaletteEntry } from '../../session/voxel-brush';
 import { FILL_LEVEL_STEP_M, floodReachBoundM } from '../../session/voxel-fill';
 import { rulesAt } from '../../session/world-rules';
-import { densityPercent, FILL_TOOLS, FOG_TOOLS, gasOverlayShown, largeSpeciesOptions, FLOW_TOOLS, PAINT_TOOLS, paintsFog, paletteTiles, pickedEntry, PLANTS_TOOLS, RULES_TOOLS, SCULPT_TOOLS, SELECT_TOOLS, SPLINE_TOOLS, STARTER_GROUNDS, starterGround, starterGroundsOffered, starterMedium, WORLD_BRUSH_START, worldBrushArming, worldBrushStore, type FillKind, type FogKind, type PlantsKind, type SculptKind, type StarterGround, type WorldBrushState, type WorldRail } from '../../session/world-mode';
+import { densityPercent, FILL_TOOLS, FOG_TOOLS, gasOverlayShown, largeSpeciesOptions, FLOW_TOOLS, PAINT_TOOLS, paintsFog, paletteTiles, pickedEntry, PLANTS_TOOLS, RULES_TOOLS, SCULPT_TOOLS, SELECT_TOOLS, SPLINE_TOOLS, STARTER_GROUNDS, SURFACE_BRUSH_USES, WORLD_BRUSH_USES, starterGround, starterGroundsOffered, starterMedium, WORLD_BRUSH_START, worldBrushArming, worldBrushStore, type FillKind, type FogKind, type PlantsKind, type SculptKind, type StarterGround, type WorldBrushState, type WorldRail } from '../../session/world-mode';
 import { SliderField } from '../brush/SliderField';
 import { useBrush } from '../brush/useBrush';
 import { MODEL_KINDS, useEntryName, useEntryNames } from '../catalog/RefPicker';
@@ -319,7 +319,7 @@ function SculptColumn(view: SceneModeView): JSX.Element {
       {state.sculpt === 'add' && <MaterialPalette view={view} palette={view.host.voxelBrush.palettes.solid} picked={pickedEntry(view.host.voxelBrush.palettes.solid, state.material)} onPick={(material) => set({ material })} title="Adds" />}
       {state.sculpt === 'flatten' && <p className="tl-hint">The ground is brought to the height of the surface where the stroke starts.</p>}
       <TablePreviewSection view={view} world={world} state={state} set={set} />
-      <EditPanels panels={brushPanels({ settings, store, uses: swaps ? ['size', 'spacing', 'invert'] : ['size', 'spacing'], ...(swaps ? { invert: state.sculpt === 'add' ? 'Dig' : 'Add' } : {}), title: 'Brush', badge: 'cells of the world' })} />
+      <EditPanels panels={brushPanels({ settings, store, uses: swaps ? WORLD_BRUSH_USES.sculpt : SURFACE_BRUSH_USES, ...(swaps ? { invert: state.sculpt === 'add' ? 'Dig' : 'Add' } : {}), title: 'Brush', badge: 'cells of the world' })} />
     </div>
   );
 }

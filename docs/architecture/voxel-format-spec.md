@@ -1099,6 +1099,20 @@ upgrade step.
 - No behaviour yet: a stroke carrying it is applied exactly as the same stroke without it; the seep that fills what it
   opens is the settle's (49a.4). Undo, budget and answers are v4's.
 
+#### Stroke command v6: a smooth's and a flatten's strength (X4, owner 2026-12-02 with plan 49f §3; `edit-command.ts`)
+
+An add-only step: `v: 6` reads every kind of v5 unchanged and adds one optional field to two brush modes. **A `v: 2` to
+`5` command is read exactly as before and stays what it is** (each refuses the field as an unknown one). A build writes
+6 (`VOXEL_EDIT_VERSION`) and reads 2–6; nothing stored holds a command, so there is no upgrade step.
+
+| kind | Field added |
+|---|---|
+| `brush` with `mode` `smooth` or `flatten` | `strength` (optional, 0 … 1; absent: 1, the stroke as before): each column's (a gas smooth: each cell's) weight is the brush's weight there times the strength, so the surface moves that share of the way to its target. A strength of 1 is left out canonically, so such a stroke is the v5 stroke, cell for cell |
+
+- Refused (`invalid_args`): on any other mode, a value outside 0 … 1 or not a number, and on any version before 6.
+- A strength of 0 is a valid stroke that moves nothing: refused as every stroke that changes no voxel (`no_change`).
+  Undo, budget and answers are v5's.
+
 ### 3.4 Undo record v2 (`undo-store.ts`; magic `TLVU`) and budget
 
 An undo record holds, for every chunk the command changed, what that chunk was before. It holds whichever of two

@@ -17,7 +17,8 @@
  *   column's surface is the first ground cell under the open cells from the
  *   top of the stroke's rows; its height is that cell's row plus its fill.
  *   The stroke moves the height toward a target (the mean of the nine
- *   columns round it, or the plane) by the brush's weight over the column,
+ *   columns round it, or the plane) by the brush's weight over the column
+ *   times its strength,
  *   inside the stroke's rows, and rewrites the fill of the cells between
  *   the old height and the new: raised cells take the surface cell's
  *   material and role, lowered ones empty. Only ground and open cells are
@@ -104,10 +105,11 @@ class Writes {
 /** Visits every cell a brush covers with its coverage (0 … 1, above 0). */
 export type EachCovered = (visit: (x: number, y: number, z: number, cover: number) => void) => void;
 
-/** A brush's weight on a cell or a column it covers `cover` of: the coverage at a soft rim, else all or nothing at half. */
+/** A brush's weight on a cell or a column it covers `cover` of: the coverage at a soft rim, else all or nothing at half; times its strength. */
 function weightOf(cmd: BrushEdit, cover: number): number {
-  if (cmd.smooth) return cover >= 1 ? 1 : cover;
-  return cover >= 0.5 ? 1 : 0;
+  const w = cmd.smooth ? (cover >= 1 ? 1 : cover) : cover >= 0.5 ? 1 : 0;
+  // A strength of 1 is absent: the stroke's weights are exactly those before strengths.
+  return cmd.strength === undefined ? w : w * cmd.strength;
 }
 
 /** The fill a cell of row `y` holds under a surface at height `h` (cells). */

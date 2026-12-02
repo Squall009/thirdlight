@@ -422,6 +422,7 @@ export class VoxelBrushTool {
       cells: s.trail.cells,
       ...(a.voxel !== null ? { voxel: s.kind === 'paint' ? { material: a.voxel.material, wetness: a.voxel.wetness } : a.voxel } : {}),
       ...(s.kind === 'flatten' ? { height: s.height } : {}),
+      ...(a.uses.includes('strength') ? { strength: b.strength } : {}),
       ...(a.density !== undefined ? { density: a.density } : {}),
       mask: s.kind === 'paint' ? strokeMask(b, a.uses) : null,
       ...(a.waterTable === true ? { waterTable: true } : {}),

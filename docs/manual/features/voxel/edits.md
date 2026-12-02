@@ -80,7 +80,10 @@ of a 1 m ball at cell (0, 4, 0):
   floors, roofs, stairs) and the ground under them are left alone.
   `smooth` with a `voxel` naming a gas (`{"material": …, "role": 10,
   "wetness": 0}`) blurs that fog's density instead and touches nothing
-  else.
+  else. From `"v": 6` both take a `"strength"` (0 … 1, absent 1): the share
+  of the way to the target each column moves where the brush is whole (0
+  moves nothing and is refused `no_change`, as any stroke that changes no
+  voxel).
 - **Paint that keeps roles.** A `paint` whose `voxel` leaves `role` out
   (`{"material": …, "wetness": …}`, `"v": 3`) changes material and wetness
   and leaves every cell's role and shape: a brush over a wall's top and
