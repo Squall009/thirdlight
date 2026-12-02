@@ -632,7 +632,7 @@ seen through its windows are not lit as the street is; not a minimum (no light f
 ## 5. Measuring
 
 - Always at the display's cap; GPU timestamps are not usable there (D544). **GPU ms per pass category** (near,
-  far, shadows, lighting, post, effects) come from the page's own measurement (game-host `gpu-measure.ts`, on
+  far, shadows, lighting, post, effects, fluids: a world's liquid near and far, the ripple pass, the underwater stage) come from the page's own measurement (game-host `gpu-measure.ts`, on
   WebGPU): ballast loads the frame past its cap, each category's registered passes (three-adapter
   `gpu-pass-hides.ts`; a pass registers how to hide itself) are hidden in windows interleaved with windows that
   hide nothing, frames are timed by the GPU's own completions, and each category is a median with its spread or
@@ -651,6 +651,8 @@ seen through its windows are not lit as the street is; not a minimum (no light f
   bench data taken out after the run; with it `light-shots` also takes three night cameras (`lamps-street`,
   `lamps-room`, `lamps-high`) and times the lamp-lit room's edits. `light-shots --day slow|fast` moves the sun as a
   game's script does (`ctx.environment.blend` over day looks, `day-cycle.ts`) and reads the light following it.
+  The fluids' comparisons (passed to Play): `?voxelLiquid=off` draws no liquid, near or far; `?fluidUnderwater=off`
+  leaves the underwater stage out of the post output; `?fluidLook=flat` draws the look without its detail pattern.
   `?surfaceRead=` names parts of the light volume's read for a comparison (`level0`, `coarse`, `index`, `nodecode`,
   the draw kinds `surface`, `kit`, `prop`; the volume's diagnostics carry it; the read as first built is now the read).
 - The **frame profile** (`window.__tlProfiler.read()` on a game page) gives each thread's CPU a frame (page,

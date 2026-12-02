@@ -201,7 +201,7 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 | 49b.3 | done 2026-12-01: the far liquid channel (W7) built with the far nodes from the chunks they read, alone after a liquid-only change (no node, no brick: D783 fixed, D782 narrowed to gas); far water drawn from it (`voxel-far-liquid.ts`: flat lit quads in the fluid's colour, sky reflected, fogged), hidden where level 0 draws. Sea horizon cut. D916 opened. §9 |
 | 49b.4 | done 2026-12-01: Fluid card (presets ocean…acid as full blocks in project-model, every W1 field, the look's graph), Make a water material on the presets; Flow rail (a guide by a drag, arrows from `flowArrowsIn`); sea and table fields with rings, Source, the Sculpt table preview (D910 fixed); fluids move in the Scene view, its settle signal ignores them. E17, E18. §9 |
 | 49b.5 | done 2026-12-01: the tier table's `fluid` row (refraction, caustics, shafts, ripple 128/256/512², wave rows 4/8/8; low: no copy, no shafts), the constants moved in; memory rows `fluidRipples`, `sceneColour`; the settle's one bound named per tier; manual Fluids and Fluids in a game, tool docs, skill, voxel-engine. Perf at low: GPU frame 24.3 ms (48: 12.3), fluid share not separable. §9 |
-| 49b.6 | close: review done (§8), fixes A: staging's town restored and bench water taken out at a run's start (7f631a07), D916 settle (7ad90a8b), D915 round sprite (428da4db), D919 export far water (5ad01d41), D920 glow bytes (4856c7a2); L29, L31, L34, E16 retaken; D922 opened. §9 |
+| 49b.6 | close: review done (§8), fixes A: staging's town restored and bench water taken out at a run's start (7f631a07), D916 settle (7ad90a8b), D915 round sprite (428da4db), D919 export far water (5ad01d41), D920 glow bytes (4856c7a2); L29, L31, L34, E16 retaken; D922 opened. B: `fluids` GPU category, A/B: rise not the fluids (D917 fixed, D923). §9 |
 
 ## 7. How this phase is run
 
@@ -1635,6 +1635,65 @@ Causes and fixes (phase-fix agent):
 - **Staging** left stopped; far cache revision 1125 = the world's 1125; no bench folder left.
 - **D-rows**: D915, D916, D919, D920 fixed; D922 opened; D917 (agent B), D918 (owner's call), D921 open.
 - **Check**: generators (no change), build, lint, docs check by hand; `tools/gate.sh check` at 8db0c553 RED, 369 s (`gate-check-20261201-233252`, load mean 20.4): `fluid-physics.test.ts` (the four falls' loop pooled from three: the wait now asks the runtime's own `fallsIn` for the block's four falls, as the sweep reads them) and `voxel-sea.test.ts` (ECONNRESET on a GET after the far build: an idle keep-alive socket the backend had closed; its JSON GETs resend once on that reset); `--failed` at d5fd7dd3 GREEN, 129 s (`gate-check-20261201-234256`). Test time about 9 min of checks, 8 min of pictures and probes.
+
+### 49b.6 perf (D917)
+
+- **Question**: 49b.5's headroom run read the low tier's GPU frame at 24.34 ms against 48's 12.28, near, far and
+  lighting unchanged. Is the rise 49b's fluids, and which part?
+- **Built** (agent B): the GPU measurement's seventh category `fluids` (project-model `GPU_PASS_CATEGORIES`, held against
+  the `render` row in `GPU_PASS_BUDGET`): `voxel-world-draws.ts` registers every world's liquid near and far (the liquid
+  meshes and the far water quads hidden, a world made while hidden starts hidden), `material-library-fluid.ts` the
+  ripple pass (held still) and the underwater stage (at rest: its body skipped; the post stack is not built again for a
+  hide, a first version that rebuilt it read about 1 ms lower than the same hide without the stage, likely the build
+  timed in the windows). Near and far still hide their whole chunks and nodes, liquid with them. `perf-report.mjs` and the headroom
+  summary print it. Bench switches, passed to Play: `?voxelLiquid=off` now reaches a world's own view and its far
+  water (it reached only structure grids), `?fluidUnderwater=off` leaves the stage out of the post output,
+  `?fluidLook=flat` draws the look without its detail pattern (no noise reads). The near liquid's triangles are in the
+  world stats (`liquid`). Test `three-adapter/src/fluid-gpu-hides.test.ts` (a real world with a pool through the real
+  derive and join, the real material library): the category's passes registered, hidden together and nothing else,
+  shown again, a world made while hidden drawn hidden, no ripple pass while hidden, the stage at rest with the eye in
+  the pool; the switches. Broken (the world's registration taken out): red (`broken-fluids-category.log`).
+- **A/B** at one commit (b7c5bdd7 plus the category; the runs before the stage's hide changed, a-5 after it), staging's
+  8 km town, low, WebGPU, 1280 × 720 at the 30 Hz cap, `run.mjs headroom --quality low --rounds 1 --copies none
+  --scales none` (the phase run's perf step) in a 6 G scope, alternating, 2026-12-01 23:51 to 2026-12-02 01:08 UTC
+  (`~/.cache/thirdlight-phase49/work/49b.6/perf-ab/`; load: the 1-minute mean at the start → end). Near liquid: the
+  stats' triangles at the fill (the orbit's place); far water 13 nodes, 18 quads in every run that draws liquid.
+
+  | run | variant | load | GPU frame | resolution | near / far / lighting | post | fluids | frame p50 / p95, missed | near liquid tris |
+  |---|---|---|---|---|---|---|---|---|---|
+  | a-1 | as is | 9.9 → 3.8 | 7.64 | 1.63 | 5.62 / 3.50 / 5.71 | −2.25 | −1.16 (below) | 33.4 / 39.4, 3 | 1,080 |
+  | b-1 | liquid off | 4.1 → 4.9 | 22.93 | 2.07 | 4.53 / 3.76 / 5.75 | −2.86 | absent | 33.2 / 41.0, 4 | 0 |
+  | c-1 | stage out | 4.6 → 5.0 | 15.52 | 0.79 | 5.93 / 4.05 / 7.43 | −3.73 | 1.21 | 33.3 / 42.6, 5 | 2,328 |
+  | d-1 | flat look | 4.8 → 4.1 | 12.49 | 1.34 | 5.76 / 2.70 / 5.84 | −4.58 | −0.69 (below) | 33.3 / 44.3, 5 | 1,080 |
+  | d-2 | flat look | 4.1 → 2.8 | 15.14 | 1.32 | 4.30 / 2.28 / 7.54 | −2.11 | −0.18 (below) | 33.4 / 38.2, 2 | 1,592 |
+  | c-2 | stage out | 2.8 → 3.3 | 13.88 | 2.46 | 5.59 / 3.22 / 5.60 | −3.92 | 1.63 (below) | 33.2 / 37.2, 3 | 1,332 |
+  | b-2 | liquid off | 3.3 → 2.9 | 17.69 | 1.31 | 6.25 / 3.91 / 5.26 | −4.33 | absent | 33.3 / 39.2, 1 | 0 |
+  | a-2 | as is | 2.9 → 2.5 | 12.24 | 1.18 | 5.01 / 2.81 / 5.64 | −4.09 | 0.92 (below) | 33.2 / 39.8, 2 | 1,664 |
+  | b-3 | liquid off | 2.3 → 2.7 | 10.91 | 1.31 | 6.25 / 4.60 / 6.31 | −2.59 | absent | 33.2 / 39.8, 1 | 0 |
+  | a-3 | as is | 2.6 → 2.7 | 19.19 | 1.70 | 4.32 / 2.51 / 4.89 | −4.12 | −0.62 (below) | 33.5 / 36.6, 0 | 416 |
+  | d-3 | flat look | 2.7 → 3.2 | 23.30 | 2.98 | 6.08 / 2.83 / 5.45 | −4.28 | −0.64 (below) | 33.0 / 39.2, 2 | 1,996 |
+  | c-3, c-4 | stage out | 3.2 → 1.3, 1.2 → 2.2 | no reading | — | — | — | — | 33.1 / 36.7, 0; 33.2 / 53.0, 5 | 1,332; 1,664 |
+  | a-4 | as is | 2.0 → 2.1 | 14.12 | 2.01 | 4.82 / 2.53 / 5.23 | −1.93 | 1.24 (below) | 33.5 / 36.3, 0 | 416 |
+  | c-5 | stage out | 1.9 → 3.2 | 7.84 | 0.87 | 5.06 / 3.53 / 5.91 | −3.84 | 1.07 | 33.3 / 37.4, 0 | 1,664 |
+  | a-5 | as is (stage at rest for the hide) | 7.1 → 3.4 | 13.14 | 1.36 | 5.74 / 3.62 / 5.25 | −3.64 | 0.82 (below) | 33.2 / 36.0, 0 | 0 |
+  | a-6 | as is | 3.3 → 2.1 | no reading | — | — | — | — | 33.5 / 38.8, 1 | 2,328 |
+
+  Medians of the GPU frame: as is 13.14 ms (7.64–19.19, five runs), liquid off 17.69 (10.91–22.93), stage out 13.88
+  (7.84–15.52), flat look 15.14 (12.49–23.30). Three runs of seventeen gave no GPU reading (the ballast doubled to
+  4,096 copies without a window past the cap, then windows without frames: D923). **48's commit not run**: a worktree
+  of f9367f3d (main before 49) built (its node_modules linked to this worktree's, the lockfile the same; its dependency
+  check refused the linked tree, the bundles built) over a copy of staging's data root never drew a far node in 7 min
+  (its engine is older than the 8 km world's 49a far cache and liquid); the worktree and the copy were removed.
+- **Conclusion**: the rise is **not the fluids**. The GPU frame (the ballast line's intercept) moves 7.6 to 23.3 ms at
+  one commit on one route with nothing changed, wider than 48's 12.28 to 49b.5's 24.34; with the liquid not drawn it is
+  no lower (median 17.69). The `fluids` category, read in the same frames, is under the measurement's resolution in
+  every run with the stage in (−1.16 to 1.24 against 1.2–2.0 ms), and about 1.1–1.6 ms in the two runs without the
+  stage that resolve (c-1, c-5: liquid draws and the resting ripple field). Near, far and lighting hold their ranges in
+  every variant. No cut is made: nothing at low shows a cost the A/B can tell from its spread; the frame's p50 is 33.0–
+  33.5 ms (the cap) in every run. Medium and high (the colour copy, shafts, 256² and 512² ripples) not run: unverified
+  on target hardware. Remains on the performance pass's list (`docs/perf-recommendations.md` row 50): the GPU frame as
+  a phase-to-phase number, and the fluids' share at a fixed clock.
+- **D-rows**: D917 fixed (measured and attributed); D923 opened (the GPU measurement's empty runs).
 
 ## 10. Questions (at most five; each default stands if not answered)
 
