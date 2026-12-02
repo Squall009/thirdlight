@@ -848,3 +848,11 @@ query (harmless: a kept answer is given again). `check --failed` GREEN, 55 s (`g
 
 **Check**: generators (nothing changed), build, lint, docs check by hand; `tools/gate.sh check` GREEN, 324 s
 (`gate-check-20261202-122123`).
+
+### 49f-b opening
+
+**The slow list, run once** at 3fac05dd before any 49f-b change (`TL_UNIT_SET=slow`, three batches in a `systemd-run`
+scope capped at 14 G, 1100 % CPU, 6 workers; seconds are each file's own time in its batch): all green, 29 files, 320
+tests, 378 s wall (181 + 107 + 90). Against 49f.0: every file within its spread; the four largest 108–174 s
+(far-world 174, stream-levels 146, voxel-fluid-formats 137, derived 108); `walk.test.ts` 1 s and `fbx.test.ts` 7 s
+again (cached worlds), still candidates to leave the list after a whole-suite timing. No red, no D-row.
