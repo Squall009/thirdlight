@@ -1391,7 +1391,9 @@ export async function stagingScreens(browser: Browser, want: readonly ScreenName
     }
     if (want.includes('wading')) out.set('wading', await wadingScreen(page, s, files('wading'), idOf('wading'), facts));
     if (want.includes('heightmap-world') || want.includes('heightmap-dialog')) {
-      const r = await heightmapScreens(page, s, { world: want.includes('heightmap-world'), dialog: want.includes('heightmap-dialog') }, (f, w, x, id, waited) => shoot(page, f, w, x, id, waited), { world: files('heightmap-world'), dialog: files('heightmap-dialog') }, { world: idOf('heightmap-world'), dialog: idOf('heightmap-dialog') }, facts);
+      const [hw, hd] = [want.includes('heightmap-world'), want.includes('heightmap-dialog')];
+      // A screen not asked has no id or file in the run: only the asked ones are named.
+      const r = await heightmapScreens(page, s, { world: hw, dialog: hd }, (f, w, x, id, waited) => shoot(page, f, w, x, id, waited), { world: hw ? files('heightmap-world') : '', dialog: hd ? files('heightmap-dialog') : '' }, { world: hw ? idOf('heightmap-world') : '', dialog: hd ? idOf('heightmap-dialog') : '' }, facts);
       if (r.world !== undefined) out.set('heightmap-world', r.world);
       if (r.dialog !== undefined) out.set('heightmap-dialog', r.dialog);
     }

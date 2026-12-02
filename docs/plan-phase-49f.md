@@ -362,7 +362,7 @@ bound and not on trigger transitions (D930); (5) TL-DEMO-05's anchor (already as
 | 49f.8 | DONE 2026-12-02: review (no must; D930–D932 fixed), phase run at bda991ab RED (walk path past the ring `unreachable`, fixed e899d63f; E6 unsettled, D835 race, retaken), read 51 as before / 2 expected / 1 wrong (L32, D933); `briefs/acceptance-49f-a.md` on the review page; merged and deployed on the owner's overnight word |
 | 49f.9 | DONE 2026-12-02: natural ground soft (no crease split/step/QEF; off the lattice and over ~39° a blurred fill's crossings and gradient; coarse levels unblurred), derived 40; caves, mouths, banks rounded (L3, L38, L39); a swimmer climbs out onto a soft bank (ledge top under the capsule's front too); check GREEN |
 | 49f.10 | DONE 2026-12-02: tops carried under natural ground until the drawn ground covers them (3 rings, derived 41): lake, pond, sea waterlines follow the soft ground; far water a column past; rivers sloped through a surface 0.25 m under the course (writer v3): curved waterline (D934 fixed); a beach gentler than 3 rings ends at the third (D935), a fall's flat cell tops step (D936) |
-| 49f.11 | DONE 2026-12-02: X8 built: readers for PNG, TIFF/GeoTIFF (geotiff 3.0.5), JPEG, WebP, BMP, PGM, PFM, EXR, raw; `createVoxelWorld` heightmap start and `importHeightmap` (one undo, files swapped), written a tile at a time from a window of rows (4 km: 258 rows, 1 region), far cache after; the Inspector's Import heightmap… with a preview; manual's first large-world step; E19, E20; D937 |
+| 49f.11 | DONE 2026-12-02: X8: readers for PNG, TIFF/GeoTIFF (geotiff 3.0.5), JPEG, WebP, BMP, PGM, PFM, EXR, raw; `createVoxelWorld` heightmap start and `importHeightmap` (one undo, files swapped), written a tile at a time from a window of rows (4 km: 258 rows, 1 region), far cache after; the Inspector's Import heightmap… with a preview; manual's first large-world step; E19, E20; D937, D938 |
 | 49f.12 | not started |
 | 49f.13 | not started |
 | 49f.14 | not started |
@@ -1189,7 +1189,9 @@ files; `heightmap-write.test.ts`.
   `setComponent`; into this world; raw size; refusals send nothing; the preview's args and lines).
 
 **Pictures** (`run.mjs pictures --only E19,E20 --out work/49f.11/pics`, capped; staging started and stopped by the
-run, its project's files as before: the world undone, the image's folder removed; 2 of 2 settled, 46 s):
+run, its project's files as before: the world undone, the image's folder removed; 2 of 2 settled, 46 s; E19 retaken
+after the bench's undo went through `commandEnvelope` (`work/49f.11/pics2`, the same view, 43 s), and the caches the
+backend made of the world by name, which a create's undo leaves (D938), removed by the bench):
 - **E19** (`work/49f.11/pics/E19-heightmap-world.png`, new). Sees: the 512 m square of rolling hills made from the
   bench heightmap, from the south-west at 420 m: smooth rises and hollows, the square's edges and its west side's cut
   face, the near ring (a lighter, browner square in the middle) and the far field round it. Wrong: the far field

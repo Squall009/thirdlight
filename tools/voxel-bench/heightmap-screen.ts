@@ -7,8 +7,8 @@
  * with `createVoxelWorld {start: {kind: 'heightmap'}}` in the town ground's terrain material, waits for its far cache,
  * and shows it on the voxel world page from above its middle (E19). Then the editor on the town: its voxel world
  * object selected, Import heightmap… opened and filled with the same image and placement, the preview read (E20; the
- * form is not sent). After both, the world is taken out by the project's undo (its folder removed) and the image's
- * folder deleted, so staging's files end as they were.
+ * form is not sent). After both, the world is taken out by the project's undo (its folder removed), the image's folder
+ * and the caches made of the world by its name deleted, so staging's files end as they were.
  *
  * Engine-owned test data for pictures, not a product feature.
  */
@@ -17,6 +17,7 @@ import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
 import type { Page } from '@playwright/test';
 import { pngBytes } from '@thirdlight/shared';
+import { commandEnvelope } from '../../tests/support/commands';
 import { benchApi } from './flight-camera';
 import type { PictureResult } from './picture-pack';
 
@@ -183,9 +184,11 @@ export async function heightmapScreens(
   }
   // Taken out: the world by the project's undo (its folder removed), the image's folder deleted.
   if (made) {
-    const r = await b.api('commands', { op: 'undo', projectId: b.project, requestId: `req-${(Date.now() + 1).toString(16).padStart(32, '0')}`, expectedRevision: await b.revision(), args: {} }).catch((e: unknown) => ({ json: { ok: false, error: String(e) } }));
+    const r = await b.api('commands', commandEnvelope('undo', b.project, await b.revision(), {}, 'voxel-bench-heightmap')).catch((e: unknown) => ({ json: { ok: false, error: String(e) } }));
     if (r.json['ok'] !== true) console.log(`pictures: heightmap: NOT TAKEN OUT: undo answered ${JSON.stringify(r.json).slice(0, 300)}`);
   }
   rmSync(join(projectDir, BENCH_HEIGHTMAP.folder), { recursive: true, force: true });
+  // A new world's undo removes its folder only: the caches the backend made of it by name go too.
+  for (const d of ['voxel-far', 'voxel-undo']) rmSync(join(projectDir, 'cache', d, BENCH_HEIGHTMAP.world), { recursive: true, force: true });
   return out;
 }
