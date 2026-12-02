@@ -76,7 +76,7 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 
 | Item | Builds | Proven by |
 |---|---|---|
-| 49f.9 | IN PROGRESS 2026-12-02: natural ground soft (no crease split/step/QEF; off the lattice a blurred fill's crossings and gradient, coarse levels unblurred), derived 40; caves, mouths, banks rounded (L3, L38, L39); check RED: a swimmer no longer climbs out over the lake's soft bank (fluid-physics), cause open |
+| 49f.9 | **A soft terrain mesher.** Terrain (fill-role) surfaces get smoothed, soft normals and a relaxed surface fit: no creases and no cell-row ridges on natural ground (the crease split kept for construction only), across section, chunk and level seams, the mesh rings and far bricks matched so the ground does not change character with distance. | unit: no crease vertex on terrain over the bench worlds; seams closed; normals continuous across chunk faces; pictures of the town's hills, the lake banks and a cave before and after, opened and read |
 | 49f.10 | **Water runs to the banks.** The fluid's surface reaches the terrain and a little under it (the top extended into the bank cells and hidden by the ground), so no square water edge and no gap shows anywhere: lakes, rivers, the sea, ponds; the far channel's water alike; shore foam and depth follow the real shoreline. | unit: on the bench worlds no top face ends at a cell edge in the open; every shore column's water meets or passes under the ground surface; pictures of the lake, river and pond shores before and after |
 | 49f.11 | **Heightmap import** (X8): the readers, `createVoxelWorld {start: heightmap}` and `importHeightmap`, the editor's import dialog (pick an image, metres per pixel, heights, origin, material, preview of the extent), the manual's "Make a world from a heightmap" as the first workflow for large worlds. | unit: each format read to the same heights; a 16-bit PNG and a float GeoTIFF of one field give equal cells; metres per pixel and the height map land where the control points say; a 4 km import written region by region within its memory bound; over HTTP with undo; a picture of an imported world |
 | 49f.12 | **Close of 49f-b.** | as every close |
@@ -296,6 +296,13 @@ bound and not on trigger transitions (D930); (5) TL-DEMO-05's anchor (already as
 - **49f.9, physics port** (default chosen, owner to confirm): a Rapier snap down onto contacts the port refuses as
   ground (all internal) no longer moves the character; the move is swept again without the snap. It threw the port's
   move bound where a heightfield patch met a soft triangle mesh in a shallow valley (the cave hill's foot).
+- **49f.9, steep ground on the soft fit** (default chosen, owner to confirm): the column lattice draws ground up to
+  a slope of 0.8 (about 39°); steeper is the soft fit's. At 45° the cave's lower walls kept 32 ridged vertices; at
+  39° none, and the 8 km world's hills stay all lattice (9 929 of 9 929 vertices). The analytic cases' normals lean
+  more on steep smooth ground (bumps p95 15.0° → 20.2°, the 1:1 bank's p50 0.3° → 0.5°): the price of no comb.
+- **49f.9, ledge top** (default chosen, owner to confirm): a ledge climb (and a swimmer's climb out) lifts to the
+  higher of the ground under the capsule's centre and under its front edge, so a rounded bank is climbed onto; a hard
+  ledge reads the same top under both.
 
 ## 8. Progress
 
@@ -310,7 +317,7 @@ bound and not on trigger transitions (D930); (5) TL-DEMO-05's anchor (already as
 | 49f.6 | DONE 2026-12-02: diagnosis `docs/research/lighting-diagnosis-49f.md`: the update's dispatch is latency-bound (~2.8 ms for 3 bricks or 133) and the pacing collapses to 3–4 bricks a frame in a room (settle 16–32 s; 2–8 s at 3 × the share); blotches = 4-ray noise a face kept ~19–117 rays; `docs/plan-phase-49g.md` PROPOSED (§9) |
 | 49f.7 | DONE 2026-12-02: TL-DEMO-05: frame, generated cells, point reads and colliders agree on edges either way (probe test); the offset is the create anchor (footprint moved by the overhang, object not), now in the manual; TL-DEMO-06 not reproduced in one bench editor Play, unconfirmed; D929 (a WGSL error in the starter's editor) opened (§9) |
 | 49f.8 | DONE 2026-12-02: review (no must; D930–D932 fixed), phase run at bda991ab RED (walk path past the ring `unreachable`, fixed e899d63f; E6 unsettled, D835 race, retaken), read 51 as before / 2 expected / 1 wrong (L32, D933); `briefs/acceptance-49f-a.md` on the review page; merged and deployed on the owner's overnight word |
-| 49f.9 | IN PROGRESS 2026-12-02: natural ground soft (no crease split/step/QEF; off the lattice a blurred fill's crossings and gradient, coarse levels unblurred), derived 40; caves, mouths, banks rounded (L3, L38, L39); check RED: a swimmer no longer climbs out over the lake's soft bank (fluid-physics), cause open |
+| 49f.9 | DONE 2026-12-02: natural ground soft (no crease split/step/QEF; off the lattice and over ~39° a blurred fill's crossings and gradient; coarse levels unblurred), derived 40; caves, mouths, banks rounded (L3, L38, L39); a swimmer climbs out onto a soft bank (ledge top under the capsule's front too); check GREEN |
 | 49f.10 | not started |
 | 49f.11 | not started |
 | 49f.12 | not started |
@@ -940,3 +947,43 @@ settled), in `~/.cache/thirdlight-phase49f/work/49f.9/final/{a,b,c,c2,d}`, each 
 (`gate-check-20261202-150416`): `fluid-physics.test.ts` "swimming" (both): the swimmer floats against the lake's far
 bank (x 11.69, its feet at −0.95) and never climbs out; it fails with the old physics port too, so the soft bank is
 the cause; not yet traced (a ledge probe a radius further did not fix it and was taken out).
+
+**The swimmer's climb out** (traced by a log in the swim branch of `character3d.ts`): at x 11.69 against the bank the
+wall contact was there and the ledge probe one capsule width ahead (x 12.30) hit the rounded bank 1.71 m over the feet
+(under the 2.35 m the climb-out allows) on a walkable 36° normal; the landing's clearance then refused, because the
+lift was measured at the capsule's centre while the bank still rose under its front half (to the flat top at 0 m).
+`findLedge` now also casts under the capsule's front edge and lifts to the higher top. Both swimming tests pin it
+(they failed before, pass now); the ledge and climb tests (`character-controller`, `climb-walls`,
+`character-replay`, `collision`, `edge-cases`: 40) green. `tools/gate.sh check --failed` GREEN, 137 s
+(`gate-check-20261202-152341`; 7d8a92ed).
+
+**The comb** (probe in Node on the 8 km world's dug cave, the cells `soft-ground.test.ts` reads): the tube's lower
+walls, 15°–75° under the axis's level, were the column lattice's (each column still a height function there): 198 of
+251 vertices in the 60° band lattice; their normals tipped along the axis by over 0.25 on 18–69 % of them per band
+(soft vertices 0–5 %), a ridge a cell apart across the wall: a column's fill sum steps unevenly from column to column
+on a steep wall. So the mesher: the lattice now takes ground up to about 39° (§7), steeper is the soft fit's, and a
+soft vertex there reads the blurred field's gradient too. Test: `soft-ground.test.ts` "draws the dug tube's steep
+lower walls without a comb" (no lower-wall vertex tipping over 0.25 along the axis; 106 of 1 008 with the gate
+taken out, 0 with it). `mesh-cases`' normal goldens re-recorded with the reason (bank-1:1 p50 0.5°, terraces-2 p95
+and max 46.0°, cave max 64.3°, bumps p95 20.2°). Slow files after (capped, 6 workers): far-world, stream-levels,
+derived, collision, level-materials, mesh-cases 193 s (green but the goldens, re-recorded, then 29 of 29 green with
+soft-ground); relief, relief-ring, walk, case-forms, kit-cases, world-host, kit-pieces, structure-grid, roof-mesher,
+large-plants-km, stream, liquid, liquid-derive, far-liquid-channel, far-fine (2), voxel-fluid-formats 212 s, 17 of
+17 green.
+
+**Pictures retaken** (`work/49f.9/final2`, capped, staging started for it at 6 G and stopped after, far cache
+current; 165 s), each opened beside `final/a`:
+- **L39** cave mouth. Sees: the walls' vertical ridges fainter. Wrong: a cell-sized grid of lighter and darker
+  squares remains on the trench walls, and their top edge against the brown rim is still serrated. Not the mesher:
+  the wall's surface cells hold rock with soil cells scattered among them (15 % inside the tube, 20–35 % at the
+  mouth; the dig leaves whole cells), and the shader blends materials per cell from the shader grid, so the pattern
+  and the toothed soil|rock edge follow the cells' materials. Sure on the geometry (the probe), unsure on how much of
+  the grid is triplanar on the 45° wall.
+- **L3** cave from inside. Sees: the lower walls' diagonal ribs gone, the walls round and even. Wrong: the mouth's
+  outline against the sky keeps its small teeth (the hillside's cut, the same material edge). Sure.
+
+**Check** (the item's final, after the comb's fix): generators (nothing changed), build, lint, docs check by hand;
+`tools/gate.sh check` GREEN, 345 s (`gate-check-20261202-155212`: 994 unit files, the boot check 5 of 5).
+
+**Noted for after:** a dig's walls show the cells' material mix cell by cell (soil scattered in rock, the toothed
+soil|rock edge at a mouth): the surface shader's per-cell material blend, not the mesher (L39, L3's rim).

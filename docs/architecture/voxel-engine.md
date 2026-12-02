@@ -336,9 +336,10 @@ page in the same commit.
 | To the horizon | bricks at 2 m and coarser, chosen by screen error (8 px low, 4 medium, 3 high) | the far cache |
 
 - **Natural ground is drawn soft** (`terrain-mesher.ts`, `terrain-soft.ts`, 49f.9): no crease split, step or
-  dual-contouring placement. Ground that is a height function round a dual cube keeps the column lattice (one vertex
-  a column at the columns' mean fill height, normals from the 4 × 4 column slope), which heightfield collision and
-  the coarse levels take as they are; every other cube (a dig, a cave, an overhang, a cliff's lip and foot) takes the
+  dual-contouring placement. Ground that is a height function round a dual cube, no steeper than about 39°, keeps
+  the column lattice (one vertex a column at the columns' mean fill height, normals from the 4 × 4 column slope),
+  which heightfield collision and the coarse levels take as they are; every other cube (a dig, a cave, an overhang, a
+  cliff's lip and foot, a steep wall, whose columns' fill sums step unevenly and drew a comb) takes the
   mean crossing of a blurred copy of the fill (1-2-1 each axis, other bodies' cells counted whole so the ground closes
   into a building's foot) and that field's gradient as its normal, so a staircase of cells is a rounded surface and
   one position has one normal everywhere. The mesh rings (levels 1–2) run the same mesher on the downsampled fill,
