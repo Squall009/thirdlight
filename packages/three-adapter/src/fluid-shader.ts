@@ -51,7 +51,9 @@
  *   things moving through it stir it; 0: never). Pixels only: the vertices
  *   lie half a metre apart, coarser than a ripple.
  * - **Foam** where the shore is near (within `foam.shoreWidth`, its band
- *   breathing in and out: the lapping), where the flow runs faster than
+ *   breathing in and out: the lapping; a voxel liquid's shore the farther
+ *   of its cells' distance and the water's depth there, so the band follows
+ *   the drawn waterline), where the flow runs faster than
  *   `foam.speedThreshold` and where the ripples are steep (what moves through
  *   it), broken up by the detail pattern.
  * - **Glow**: the material's emissive (colour × strength, when `look.glow`)
@@ -354,8 +356,10 @@ function fluidTerms(p: FluidUniforms, s: FluidSurface, env: FluidEnv, normalMap:
   // Metres down to what lies under the pixel: the ray's length times the cosine of its angle from straight down.
   const upView = cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz;
   const vertical = thickness.mul(abs(dot(normalize(positionView), upView)));
-  // A surface without a shore of its own (a mesh) reads its foam's shore from how shallow it is there.
-  const shore = s.shore === null ? vertical : varying(s.shore);
+  // A surface without a shore of its own (a mesh) reads its foam's shore from how shallow it is there; a voxel
+  // liquid's cells name a shore at their edge, but its top runs on under the bank to where the drawn ground crosses
+  // it, so the farther of the two keeps the band on that waterline, never along the cells' edges.
+  const shore = s.shore === null ? vertical : max(varying(s.shore), vertical);
   // The detail pattern, read twice half a period apart along the flow (stretched) and the drift.
   const phase = env.time.div(FLUID_FLOW_PERIOD_S);
   const tiling = p.normalTiling;

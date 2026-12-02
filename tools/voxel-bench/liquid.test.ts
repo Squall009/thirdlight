@@ -186,18 +186,22 @@ const S = LIQUID_STEPS_PER_CELL;
 const AIR = { material: 0, role: 0, shape: 0, wetness: 0 };
 
 /** Per face, the quads and their area in cells², and every quad's box (steps). */
-function facesOf(l: LiquidPart | null | undefined): { count: number; byFace: Record<number, { quads: number; area: number }>; quads: ReturnType<typeof liquidQuad>[] } {
+/** The faces of a part by face (the liquid's own; with `banks`, the tops carried under its banks too: liquid-bank.test.ts). */
+function facesOf(l: LiquidPart | null | undefined, banks = false): { count: number; byFace: Record<number, { quads: number; area: number }>; quads: ReturnType<typeof liquidQuad>[]; bankCells: number } {
   const byFace: Record<number, { quads: number; area: number }> = {};
   const quads: ReturnType<typeof liquidQuad>[] = [];
+  let bankCells = 0;
   for (let k = 0; k < (l?.count ?? 0); k++) {
     const q = liquidQuad(l!, k);
+    if (q.bank) bankCells += ((q.max[0] - q.min[0]) * (q.max[2] - q.min[2])) / (S * S);
+    if (q.bank && !banks) continue;
     quads.push(q);
     const d = [q.max[0] - q.min[0], q.max[1] - q.min[1], q.max[2] - q.min[2]].filter((v) => v !== 0);
     const f = (byFace[q.face] ??= { quads: 0, area: 0 });
     f.quads++;
     f.area += (d[0]! * d[1]!) / (S * S);
   }
-  return { count: l?.count ?? 0, byFace, quads };
+  return { count: l?.count ?? 0, byFace, quads, bankCells };
 }
 
 /** Ground filled whole over a box of cells (x0..x1, y0..y1, z0..z1 inclusive). */
@@ -224,6 +228,8 @@ describe('the liquid part: surfaces, the sides that show and the runs', () => {
     expect(Object.keys(f.byFace)).toEqual([String(LIQUID_FACE.py)]);
     expect(f.byFace[LIQUID_FACE.py]!.area).toBe(36);
     expect(heights(f, LIQUID_FACE.py)).toEqual([4 * S]);
+    // Its top carried one ring into the ground round it (8 × 8 less its 6 × 6), whose ground stands level with it.
+    expect(f.bankCells).toBe(28);
   });
 
   it('puts a partly filled top at its fill level', () => {
@@ -311,7 +317,7 @@ describe('the liquid part: surfaces, the sides that show and the runs', () => {
     for (const key of s.chunkKeys()) {
       const c = coordOf(key);
       const part = liquidAt(s, c.cx, c.cy, c.cz);
-      const whole = facesOf(part);
+      const whole = facesOf(part, true);
       if (whole.count === 0) continue;
       const parts: Array<LiquidPart | null | undefined> = [];
       for (let id = 0; id < 8; id++) {
@@ -319,7 +325,7 @@ describe('the liquid part: surfaces, the sides that show and the runs', () => {
         parts[id] = deriveSectionFromStore(s, sections, c.cx * 2 + ox / 16, c.cy * 2 + oy / 16, c.cz * 2 + oz / 16, WORLD_RULES).liquid;
       }
       const joinedPart = joinLiquid(parts, (id) => sectionLocalOrigin(E, 16, id));
-      const joined = facesOf(joinedPart);
+      const joined = facesOf(joinedPart, true);
       for (const face of Object.keys(whole.byFace)) expect(joined.byFace[Number(face)]!.area, `${c.cx},${c.cy},${c.cz} face ${face}`).toBeCloseTo(whole.byFace[Number(face)]!.area, 6);
       expect(Object.keys(joined.byFace)).toEqual(Object.keys(whole.byFace));
       expect(joinedPart!.vertices.byteLength).toBe(joined.count * 4 * LIQUID_VERTEX_BYTES);

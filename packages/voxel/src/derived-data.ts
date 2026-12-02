@@ -298,8 +298,14 @@ const REGIONS_SPAN = threadProfiler.span('open regions', 'voxelMesh');
  * (at a coarser level the fill unblurred: the downsample's mean is its blur)
  * and that field's gradient as its normal; one position, one vertex. The
  * layout is v39's.
+ *
+ * v41: the liquid part's tops are carried flat over the natural ground
+ * beside them in their row until the ground drawn there stands over them
+ * (derived-liquid-bank.ts; a quad's spare byte 1), so the waterline is the
+ * soft ground's; a unit with no liquid of its own but some within its reach
+ * may hold such tops alone. The layout is v40's; every other output too.
  */
-export const DERIVED_FORMAT_VERSION = 40;
+export const DERIVED_FORMAT_VERSION = 41;
 
 /** Chunk and brick occupancy flags. */
 export const OCCUPANCY = Object.freeze({ empty: 0, solid: 1, mixed: 2 });

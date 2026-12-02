@@ -70,7 +70,8 @@ function topsOf(l: LiquidPart | null | undefined, ox: number, oy: number, oz: nu
   const out: Top[] = [];
   for (let k = 0; k < (l?.count ?? 0); k++) {
     const q = liquidQuad(l!, k);
-    if (q.face !== LIQUID_FACE.py) continue;
+    // The liquid's own tops: one carried under a bank stands over ground, where the point form answers no liquid.
+    if (q.face !== LIQUID_FACE.py || q.bank) continue;
     const nx = (q.max[0] - q.min[0]) / S;
     const nz = (q.max[2] - q.min[2]) / S;
     const row = oy + Math.ceil(q.min[1] / S) - 1;

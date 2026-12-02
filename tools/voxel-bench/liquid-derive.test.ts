@@ -202,6 +202,8 @@ function drawn(l: LiquidPart | null | undefined, cx: number, cy: number, cz: num
   const [ox, oy, oz] = [cx * E, cy * E, cz * E];
   for (let k = 0; k < (l?.count ?? 0); k++) {
     const q = liquidQuad(l!, k);
+    // A top carried under a bank is the bank's (liquid-bank.test.ts), not a face of the liquid's own cells.
+    if (q.bank) continue;
     const verts = q.vertices.map((v) => [v.depth, v.shore, ...v.flow]);
     const flat = q.face === LIQUID_FACE.py || q.face === LIQUID_FACE.ny;
     if (flat) {
