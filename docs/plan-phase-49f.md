@@ -1391,3 +1391,14 @@ beside 49f-a's pack); motion unverified.
   in a picture).
 - **L38** lake bank, **L40** river bank. Sees: waterlines and foam as 49f.10's; only the ripples' pattern differs. Sure.
 - **L41** pond (UNSETTLED). Sees: the pond's curved waterline at the kerb's foot, foam along it. Wrong: not settled.
+
+**The check** (generators, build, lint, docs check by hand first): `tools/gate.sh check` at 037e5c81 RED, 428 s
+(`gate-check-20261202-203628`, load peak 20.6): (1) `manual-links`: 109 hand-written links to `ops-detail-a-u.md` /
+`u-w.md`, pages the generator split again at `a-s` / `s-w` once `rewriteSplines` was added: repointed by their anchors;
+(2) `manual-voxel-chapter`: `rewriteSplines` had no section: a heading of its own in `splines.md`; (3) `voxel-query`'s
+4 km residency case: `fetch failed (ECONNRESET)` on the read after the 32 × 32 heights grid, the D870 kind: the 4 km
+`createVoxelWorld` builds its far cache after it on the test backend's own thread, holding the loop past the server's
+keep-alive timeout (inferred, as D870's); the test's reads are now sent once more on a reset before any answer (a read
+changes nothing). Fixed at 0eb1fe06; `check --failed` GREEN, 46 s (`gate-check-20261202-204737`; voxel-query passed
+alone, so whether its resend ran is not known).
+
