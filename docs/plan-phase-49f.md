@@ -295,7 +295,7 @@ bound and not on trigger transitions (D930); (5) TL-DEMO-05's anchor (already as
 | 49f.5 | DONE 2026-12-02: first voxels within 4 s of Play (town cold was 38.3 s: a start no longer waits for texture encodes; swap seams in the near lane); `GET …/play/progress`, the Play button shows the stage, a timed-out start names it (TL-DEMO-03); `ctx.scenes.ready` and `waitReady` transitions; tests at each boundary (§9) |
 | 49f.6 | DONE 2026-12-02: diagnosis `docs/research/lighting-diagnosis-49f.md`: the update's dispatch is latency-bound (~2.8 ms for 3 bricks or 133) and the pacing collapses to 3–4 bricks a frame in a room (settle 16–32 s; 2–8 s at 3 × the share); blotches = 4-ray noise a face kept ~19–117 rays; `docs/plan-phase-49g.md` PROPOSED (§9) |
 | 49f.7 | DONE 2026-12-02: TL-DEMO-05: frame, generated cells, point reads and colliders agree on edges either way (probe test); the offset is the create anchor (footprint moved by the overhang, object not), now in the manual; TL-DEMO-06 not reproduced in one bench editor Play, unconfirmed; D929 (a WGSL error in the starter's editor) opened (§9) |
-| 49f.8 | not started |
+| 49f.8 | DONE 2026-12-02: review (no must; D930–D932 fixed), phase run at bda991ab RED (walk path past the ring `unreachable`, fixed e899d63f; E6 unsettled, D835 race, retaken), read 51 as before / 2 expected / 1 wrong (L32, D933); `briefs/acceptance-49f-a.md` on the review page; merged and deployed on the owner's overnight word |
 | 49f.9 | not started |
 | 49f.10 | not started |
 | 49f.11 | not started |

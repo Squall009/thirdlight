@@ -137,7 +137,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
    Widened by the owner 2026-11-30: drop-in fluids by material (lava too; flow known to custom shaders), a run-time
    settle, underwater, ripples and wind-driven waves, optional caustics, every default overridable per fluid (plan
    `docs/plan-phase-49.md`, approved 2026-11-30 with the sea and a water table split). The demo project runs beside it.
-8b. **49f Fix pass from the game projects** (owner, 2026-12-02; plan `docs/plan-phase-49f.md`, PROPOSED): the demo's
+8b. **49f Fix pass from the game projects** (owner, 2026-12-02; plan `docs/plan-phase-49f.md`, APPROVED 2026-12-02; 49f-a done): the demo's
    and Temporal's engine gaps checked against the merged engine: small fixes, bodies and walk graphs in structure
    grids, world delete and rename, Play start under texture encoding, and the larger items the owner takes in.
 8c. **49g Lighting** (after 49f-c; plan `docs/plan-phase-49g.md`, PROPOSED 2026-12-02 from 49f.6's diagnosis
@@ -281,6 +281,17 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   message's unit test; far water in fine nodes and the mesh fallback; a river's far water under the 1 m near ring
   (D922: build those nodes' channel or draw water in the ring); the Scene view idling with water in view (D918); liquid
   tops cut on the main thread (D921); runs with no GPU reading (D923); ponds seen from above (D927, a look question).
+- From 49f-a (2026-12-02): a running Play swaps in a voxel map's texture arrays when they land (it draws mean colours
+  until the next Play; perf row 51) and counts settle later with more, smaller swaps (perf row 52); previews held for
+  an array never made stay in memory for the process's life; the play-start bench records `textureStandIns`; the
+  in-thread stand-in encode logs "Encoding slice N" lines; X1's scan of every region file when an id is left out is
+  unmeasured (49f-b's large imported worlds); the roof-lift "inside" rule (whole cells) rechecked with 49f.9's soft
+  terrain; region stitching given the walk graph's stranded-section rule (D928, maybe with 49f.15); a deleted world's
+  files freed only by a later backend's delete or rename; trigger transitions waiting for `ready` (a stored trigger
+  field: owner); the light volume re-staled by a level flip under a moving camera (49g; E6's settle race, D835);
+  `walk.test.ts` and `fbx.test.ts` may leave the slow list; `fluid-physics.test.ts`'s ambience reset hides a falls loop
+  0.5 m off; `tl_play_start`'s `startProgress` on a timeout has no test; an item touching a slow-list file runs that
+  file before its check (49f-a's phase run found two such reds).
 - From 48.6: the editor's instance brush onto a voxel world's ground (it lands only on objects with a collider);
   the decal-clip mesh encode and decode in project-model, used only by their test (or used again if a decal store
   comes back);

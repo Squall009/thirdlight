@@ -695,7 +695,7 @@ at D913 (block D900–D949; grep both audit files first). The "49a" section abov
 formats, determinism, tests and gate, timeouts, hand off early, pictures, sizes, work folder, docs, report, done),
 with these changes:
 - READ: AGENTS.md in full; docs/plan-phase-49.md in full (49a's §8 decisions and §9 results are what you build on;
-  its acceptance and the owner's answers: docs/briefs/acceptance-49a.md); docs/architecture/voxel-engine.md;
+  its acceptance and the owner's answers: archive/briefs/acceptance-49a.md); docs/architecture/voxel-engine.md;
   docs/decisions/owner-decisions.md; docs/research/water.md; this brief's "Host rules", the "47a" section's SCOPE
   FENCE and HOW YOU WORK, the "46e-b" section on how anything that draws or lights is looked at, and the "49a"
   section; then only what the lead's prompt names.
