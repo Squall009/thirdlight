@@ -546,7 +546,7 @@ export const MESHER_CANDIDATES: readonly MesherCandidate[] = [
   { name: 'lattice+dc', mesh: (n, c) => nets(n, c, placeSharpLatticeMean, true) },
   { name: 'mc', mesh: (n) => marchingCubes(n) },
   // The package's terrain mesher (the pick, built): lattice+dc, its placements kept inside their cubes.
-  { name: 'terrain', mesh: (n, c) => terrainSurface(n, c) },
+  { name: 'terrain', mesh: (n) => terrainSurface(n) },
 ];
 
 const grid = chunkGrid(32);

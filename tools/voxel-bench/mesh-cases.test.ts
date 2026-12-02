@@ -4,7 +4,7 @@
  * recorded goldens, and meshes broken on purpose (a hole torn, vertices
  * moved, a feature removed, a hole covered) fail them.
  */
-import { chunkGrid, CREASE_SPLIT_DEG, createWorldStore, deriveFromStore, deriveMipNode, groundHeightfield, GROUND_HEIGHTFIELD_TOLERANCE_M, mipCellMetres, MipTree, POSITION_STEPS_PER_CELL, SURFACE_VERTEX_BYTES, TERRAIN_RULES, voxel, VOXEL_ROLE, WORLD_RULES, type SurfaceBuffer } from '@thirdlight/voxel';
+import { chunkGrid, createWorldStore, deriveFromStore, deriveMipNode, groundHeightfield, GROUND_HEIGHTFIELD_TOLERANCE_M, mipCellMetres, MipTree, POSITION_STEPS_PER_CELL, SURFACE_VERTEX_BYTES, TERRAIN_RULES, voxel, VOXEL_ROLE, WORLD_RULES, type SurfaceBuffer } from '@thirdlight/voxel';
 import { describe, expect, it } from 'vitest';
 import { chunkBase, coverage, exposedFaces, naiveOpenSegments, openSegments, tJunctions, unmatchedEdges, weldBase, type BaseMesh } from './base-cases';
 import { FEATURE_GROUND, featureCases, featuresStore } from './features';
@@ -146,39 +146,6 @@ describe('the terrain mesher', () => {
   let cached: CaseResult[] | null = null;
   const terrain = (): CaseResult[] => (cached ??= measureCases(terrainMesh(), cases));
 
-  it('is the derive\'s ground under the terrain rules: the bench pick (lattice+dc), its other vertices kept off the lattice, a straight step\'s edge on its column top', () => {
-    const pick = chunkMesherOf(mesherCandidate('lattice+dc'));
-    const steps = POSITION_STEPS_PER_CELL;
-    let compared = 0;
-    let nudged = 0;
-    let stepped = 0;
-    for (let cx = 0; cx < 28; cx += 3) for (const cy of [-1, 0, 1]) for (const cz of [0, 1]) {
-      const derived = deriveFromStore(store, cx, cy, cz, TERRAIN_RULES).ground;
-      const bench = pick(store, cx, cy, cz);
-      const at = `${cx},${cy},${cz}`;
-      expect(derived.indices.length, at).toBe(bench.indices.length);
-      // Same triangles; a non-lattice vertex on its cube's centre line (where only lattice vertices sit) moves one step
-      // along x; a crease vertex of a straight step moves onto the lattice (the derive's step placement), within its cube.
-      const a = new DataView(derived.vertices.buffer, derived.vertices.byteOffset, derived.vertices.byteLength);
-      const b = new DataView(bench.vertices.buffer, bench.vertices.byteOffset, bench.vertices.byteLength);
-      for (let t = 0; t < derived.indices.length; t++) {
-        const p = [0, 1, 2].map((k) => a.getUint16(derived.indices[t]! * SURFACE_VERTEX_BYTES + 2 * k, true));
-        const q = [0, 1, 2].map((k) => b.getUint16(bench.indices[t]! * SURFACE_VERTEX_BYTES + 2 * k, true));
-        if (p.every((v, k) => v === q[k])) continue;
-        if (p[0]! % steps === 0 && p[2]! % steps === 0 && p.every((v, k) => Math.abs(v - q[k]!) < steps)) {
-          stepped++;
-          continue;
-        }
-        expect([p[0]! - q[0]!, p[1]! - q[1]!, p[2]! - q[2]!, q[0]! % steps, q[2]! % steps], `${at} corner ${t}`).toEqual([1, 0, 0, 0, 0]);
-        nudged++;
-      }
-      compared += derived.indices.length / 3;
-    }
-    expect(compared).toBeGreaterThan(20000);
-    expect(nudged).toBeGreaterThan(0);
-    expect(stepped).toBeGreaterThan(0);
-  });
-
   it('marching cubes (bench) and the terrain mesher close every hard case and keep every feature', { timeout: 30_000 }, () => {
     expect(MESHER_CANDIDATES.map((m) => m.name)).toEqual(['reference', 'lattice', 'dc', 'lattice+dc', 'mc', 'terrain']);
     for (const [name, results] of [['mc', measureCases(meshFeatures(store, chunkMesherOf(mesherCandidate('mc'))), cases)], ['terrain', terrain()]] as const) {
@@ -190,35 +157,14 @@ describe('the terrain mesher', () => {
     }
   });
 
-  it('meets the goldens within 3 cm and is far closer on slopes', { timeout: 30_000 }, () => {
+  it('meets the goldens within the soft fit\'s rounding and is far closer on slopes', { timeout: 30_000 }, () => {
     const results = terrain();
-    // The slack covers one place: the concave rim of a bump, where a lattice vertex lies on a ramp across a cell.
-    expect(results.flatMap((r) => goldenFailures(r, REFERENCE_GOLDENS[r.name]!, 0.03))).toEqual([]);
-    expect(results.flatMap((r) => goldenFailures(r, REFERENCE_GOLDENS[r.name]!))).toEqual([expect.stringMatching(/^bumps: max error /)]);
+    expect(results.flatMap((r) => goldenFailures(r, REFERENCE_GOLDENS[r.name]!, SOFT_ROUNDING_M))).toEqual([]);
     for (const name of ['slope-1:20', 'slope-1:5']) {
       const r = results.find((c) => c.name === name)!;
       expect(r.meanErrorM, name).toBeLessThan(REFERENCE_GOLDENS[name]!.meanErrorM / 2);
       expect(r.triangles, name).toBeLessThan(REFERENCE_GOLDENS[name]!.triangles);
     }
-  });
-
-  it('puts a straight step\'s edge on the true edge: every terrace lip and the cliff top within the fill rounding (1/30 cell), the one-cell terraces within 3 cm everywhere', { timeout: 30_000 }, () => {
-    const mesh = terrainMesh();
-    const P = mesh.positions;
-    // Welded positions on the z = 32 line (a lattice row through every riser).
-    const row: Array<[number, number]> = [];
-    for (let v = 0; v < P.length / 3; v++) if (P[3 * v + 2] === 32) row.push([P[3 * v]!, P[3 * v + 1]!]);
-    const edges: Array<[string, number, number]> = [
-      ...Array.from({ length: 9 }, (_, k) => ['terraces-1', x0('terraces-1') + 8 + 6 * k, G + k + 1] as [string, number, number]),
-      ...Array.from({ length: 7 }, (_, k) => ['terraces-2', x0('terraces-2') + 8 + 8 * k, G + 2 * k + 2] as [string, number, number]),
-      ['cliff-20m', x0('cliff-20m') + 28, G + 40],
-    ];
-    for (const [name, ex, ey] of edges) {
-      const off = Math.min(...row.map(([px, py]) => Math.hypot(px - ex, py - ey)));
-      // The 4-bit fill holds a top to 1/30 cell (0.3 is stored as 5/15); the lattice puts the face on the cell boundary.
-      expect(off, `${name} edge at ${ex - x0(name)}, ${ey}`).toBeLessThanOrEqual(1 / 30 + 1 / POSITION_STEPS_PER_CELL);
-    }
-    expect(terrain().find((r) => r.name === 'terraces-1')!.maxErrorM).toBeLessThanOrEqual(0.03);
   });
 
   it('makes hilly ground chunks heightfields where the reference makes none', () => {
@@ -248,10 +194,12 @@ describe('the terrain mesher', () => {
 const LEVEL_LOST: Readonly<Record<number, Readonly<Record<string, readonly string[] | 'all'>>>> = {
   // A one-cell wall is half a level-1 cell: it stays, drawn thin round its column's middle, so rays at its ends and on
   // its top's side miss it; the one-cell spike (a quarter) and pit (three quarters ground) leave the level.
-  1: { 'wall-1': ['wall z 16.5', 'wall z 47.5', 'wall top'], 'spike-1': ['spike top', 'spike side'], 'pit-1': ['pit bottom'] },
+  // The cliff's top edge and foot are rounded by the soft fit over a level-1 cell, so the rays half a level-0 cell
+  // from them meet the rounding, not the corner.
+  1: { 'cliff-20m': ['cliff top edge', 'cliff foot'], 'wall-1': ['wall z 16.5', 'wall z 47.5', 'wall top'], 'spike-1': ['spike top', 'spike side'], 'pit-1': ['pit bottom'] },
   // Level 2 (4-cell cells): the one-cell wall and spike, the pit and the 2-cell slab with the hole leave the level; the
-  // cliff's foot probe runs half a cell from its face.
-  2: { 'cliff-20m': ['cliff foot'], 'wall-1': 'all', 'spike-1': ['spike top', 'spike side'], 'pit-1': ['pit bottom'], 'hole-1': ['above the hole', 'beside the hole'] },
+  // cliff's top edge and foot are rounded as at level 1, and the overhang's ledge front over a level-2 cell.
+  2: { 'cliff-20m': ['cliff top edge', 'cliff foot'], 'overhang': ['ledge front'], 'wall-1': 'all', 'spike-1': ['spike top', 'spike side'], 'pit-1': ['pit bottom'], 'hole-1': ['above the hole', 'beside the hole'] },
 };
 
 describe('mip levels through the same mesher', () => {
@@ -356,13 +304,11 @@ describe('one-cell shells at coarse levels (built bodies thickened, never opened
 });
 
 /**
- * The smallest angle (degrees) the shading normals must turn by across a/**
- * The smallest angle (degrees) the shading normals must turn by across a
- * crease the rules call sharp: the placed geometry's own corner (a 90° cliff
- * edge placed ~64°, a one-cell terrace lip ~40°), well above the
- * {@link CREASE_SPLIT_DEG} a curved face may turn without splitting.
+ * How much farther than the reference nets' staircase the soft fit may lie from a hard case's analytic solid (m): it
+ * rounds a right-angle edge of whole cells (a cave's mouth, an arch, an overhang's lip, a one-cell wall's top) that
+ * the solid keeps sharp; measured up to 9.9 cm (the cave), a fifth of a cell.
  */
-const CREASE_KEPT_DEG = 35;
+const SOFT_ROUNDING_M = 0.1;
 
 /** The worst normal error a gentle plane slope may show (the 4-bit fill's rounding banded 1:5 up to 7° before). */
 const SLOPE_NORMAL_MAX_DEG = 2;
@@ -397,41 +343,32 @@ describe('the terrain mesher\'s normals', () => {
     }
   });
 
-  it('keep creases sharp: cliff top, terrace lips, ledge front and wall foot turn by at least the named angle; the reference blurs them', { timeout: 30_000 }, () => {
+  it('round every crease of natural ground: cliff top, terrace lips, ledge front, wall foot and the cave\'s mouth keep one normal a position', { timeout: 30_000 }, () => {
     const x = (name: string): number => x0(name);
-    const near = (a: number, b: number): boolean => Math.abs(a - b) < 0.5;
+    // Within a cell of the true crease: the rounding's vertices stand off the corner itself.
+    const near = (a: number, b: number): boolean => Math.abs(a - b) < 1;
+    const cave = cases.find((k) => k.name === 'cave')!;
     const lines: Array<[string, (px: number, py: number, pz: number) => boolean]> = [
       ['cliff-20m', (px, py) => near(px, x('cliff-20m') + 28) && near(py, G + 40)],
       ['terraces-1', (px, py) => Array.from({ length: 9 }, (_, k) => k).some((k) => near(px, x('terraces-1') + 8 + 6 * k) && near(py, G + k + 1))],
       ['terraces-2', (px, py) => Array.from({ length: 7 }, (_, k) => k).some((k) => near(px, x('terraces-2') + 8 + 8 * k) && near(py, G + 2 * k + 2))],
       ['overhang', (px, py) => near(px, x('overhang') + 22) && (near(py, G + 16) || near(py, G + 11))],
       ['wall-1', (px, py, pz) => (near(px, x('wall-1') + 32) || near(px, x('wall-1') + 33)) && near(py, G) && pz > 17 && pz < 47],
+      ['cave', (px, py, pz) => near(px, cave.x0 + 12) && py > G && py < G + 9 && pz > 25 && pz < 39],
     ];
     for (const [name, line] of lines) {
       const c = cases.find((k) => k.name === name)!;
       const angles = creaseAngles(terrainMesh(), c, line);
       expect(angles.length, name).toBeGreaterThan(40);
-      expect(Math.min(...angles), name).toBeGreaterThanOrEqual(CREASE_KEPT_DEG);
-      expect(Math.max(...creaseAngles(reference, c, line)), `${name} before`).toBe(0);
+      expect(Math.max(...angles), name).toBe(0);
     }
-    // The cave's mouth: most of the opening's rim (its rounded tunnel corners stay smooth).
-    const cave = cases.find((k) => k.name === 'cave')!;
-    const mouth = creaseAngles(terrainMesh(), cave, (px, py, pz) => near(px, cave.x0 + 12) && py > G && py < G + 9 && pz > 25 && pz < 39).sort((a, b) => a - b);
-    expect(mouth[Math.floor(mouth.length / 2)]!).toBeGreaterThanOrEqual(CREASE_KEPT_DEG);
   });
 
-  it('split no vertex on gentle ground: slopes and the bank keep one normal a position (across chunk faces too); bumps split only at their rims', { timeout: 30_000 }, () => {
-    expect(CREASE_SPLIT_DEG).toBeLessThan(CREASE_KEPT_DEG);
-    for (const name of ['slope-1:20', 'slope-1:5', 'bank-1:1']) {
-      expect(at(name).splitVertices, name).toBe(0);
-      expect(at(name).vertices, name).toBeGreaterThan(2000);
+  it('split no vertex in any case: one normal a position (across chunk faces too)', { timeout: 30_000 }, () => {
+    for (const r of terrain()) {
+      expect(r.splitVertices, r.name).toBe(0);
+      expect(r.vertices, r.name).toBeGreaterThan(2000);
     }
-    const bumps = cases.find((k) => k.name === 'bumps')!;
-    const rims = [[16, 16, 6, 3], [40, 20, 8, 5], [24, 44, 4, 2], [47, 45, 10, 2.5], [33, 33, 3, 1.5]].map(([u, w, r, h]) => [bumps.x0 + u!, w!, Math.sqrt(r! * r! - (r! - h!) * (r! - h!))] as const);
-    const offRim = creaseAngles(terrainMesh(), bumps, (px, py, pz) => !rims.some(([u, w, rr]) => Math.abs(Math.hypot(px - u, pz - w) - rr) < 1.5 && py < G + 1.5));
-    expect(offRim.length).toBeGreaterThan(2000);
-    expect(offRim.filter((a) => a > 0)).toEqual([]);
-    expect(at('bumps').splitVertices).toBeGreaterThan(0);
   });
 });
 

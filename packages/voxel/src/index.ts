@@ -326,7 +326,8 @@ export {
 } from './assembly';
 export { assemblyRules, registerAssemblyRules, registeredAssemblyRules, WORLD_RULES } from './rule-registry';
 export { TERRAIN_FEATURE, TERRAIN_FEATURE_SHIFT, TERRAIN_RULES, TERRAIN_RULES_RADIUS, TERRAIN_THRESHOLDS, terrainFeatureOf, withTerrainFeatures } from './terrain-rules';
-export { CREASE_SPLIT_DEG, LATTICE_WINDOW, TERRAIN_MESHER_REACH, terrainSurface, type TerrainCreases } from './terrain-mesher';
+export { LATTICE_WINDOW, TERRAIN_MESHER_REACH, terrainSurface } from './terrain-mesher';
+export { SOFT_REACH } from './terrain-soft';
 export { appendRelief, checkReliefOptions, emptyReliefSurface, groundCreaseRule, RELIEF_CREASE_DEG, RELIEF_FREE, RELIEF_SUBDIVISIONS, reliefBytes, reliefNeighbourBit, reliefTransfer, roofCreaseRule, subdivideSurface, type CreaseRule, type ReliefOptions, type ReliefPart, type ReliefSurface } from './relief-mesh';
 export { checkReliefRing, DEFAULT_RELIEF_RADIUS_CELLS, RELIEF_BUDGET_SHARE, RELIEF_DRAW_PART, RELIEF_FADE_CELLS, RELIEF_HYSTERESIS_CELLS, RELIEF_FOCUS_STEP_CELLS, RELIEF_PART, RELIEF_RING_SCALES, RELIEF_STEPS, RELIEF_STEPS_BY_TIER, reliefFade, ReliefRing, sectionHalfDiagonal, type ReliefRingSettings, type SectionCoord } from './relief-ring';
 export { StreamRelief, type ReliefDerives, type ReliefEvent } from './stream-relief';

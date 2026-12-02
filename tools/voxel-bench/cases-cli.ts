@@ -158,7 +158,7 @@ function measureComposed(sections: readonly Neighbourhood[], rounds: number): Co
         const evUs = (performance.now() - t0) * 1000;
         if (count > 0) detail = true;
         const tg = performance.now();
-        const g = terrainSurface(n, classes);
+        const g = terrainSurface(n);
         const gUs = (performance.now() - tg) * 1000;
         if (g.indices.length > 0) gv.get(name)!.push(evUs + gUs);
         const t1 = performance.now();

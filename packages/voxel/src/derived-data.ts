@@ -73,7 +73,7 @@ import { liquidBuffers, liquidBytes, liquidOfNeighbourhood, type LiquidPart, typ
 import { evaluateCases, evaluateEdges } from './kit-rules';
 import { appendSurface, roofSurface } from './roof-mesher';
 import { classifyRoofs } from './roof-words';
-import { terrainSurface, type TerrainCreases } from './terrain-mesher';
+import { terrainSurface } from './terrain-mesher';
 import { appendRelief, checkReliefOptions, groundCreaseRule, markGroundNearBodies, reliefBytes, reliefTransfer, roofCreaseRule, subdivideSurface, type ReliefOptions, type ReliefPart } from './relief-mesh';
 import { threadProfiler, utf8Encode } from '@thirdlight/shared';
 import { openRegionsArrays, openRegionsBytes, openRegionsOf, solidRegions, type OpenRegionsOut } from './open-regions';
@@ -291,8 +291,15 @@ const REGIONS_SPAN = threadProfiler.span('open regions', 'voxelMesh');
  * v39: the liquid part's vertices carry the flow (water/flow.ts: the
  * world's flow guides, a surface's slope, a fall's lip and drop) where v38's
  * said 0; the layout is v38's.
+ *
+ * v40: the ground is drawn soft (terrain-soft.ts): no vertex is split at a
+ * crease and none is placed on a step's edge or a dual-contouring point; a
+ * cube off the column lattice (and a lattice cube whose 4 × 4 columns are
+ * not all height functions, or whose own four differ by more than a cell)
+ * takes the mean of a blurred fill's crossings and that field's gradient as
+ * its normal; one position, one vertex. The layout is v39's.
  */
-export const DERIVED_FORMAT_VERSION = 39;
+export const DERIVED_FORMAT_VERSION = 40;
 
 /** Chunk and brick occupancy flags. */
 export const OCCUPANCY = Object.freeze({ empty: 0, solid: 1, mixed: 2 });
@@ -811,8 +818,8 @@ function evaluateUnit(n: Neighbourhood, rules: AssemblyRuleSet, classes: Uint8Ar
 }
 
 /** The ground surface and the roofs (their cell words and ramp planes) of an evaluated unit: what collision is made of. */
-function groundAndRamps(n: Neighbourhood, rules: AssemblyRuleSet, classes: Uint8Array, table: PieceTable | null, pieced: boolean, creases?: TerrainCreases): { ground: SurfaceBuffer; roofs: Uint32Array; crackOf: ((v: number) => number) | null; ramps: SurfaceBuffer } {
-  const ground = terrainSurface(n, classes, creases);
+function groundAndRamps(n: Neighbourhood, rules: AssemblyRuleSet, classes: Uint8Array, table: PieceTable | null, pieced: boolean): { ground: SurfaceBuffer; roofs: Uint32Array; crackOf: ((v: number) => number) | null; ramps: SurfaceBuffer } {
+  const ground = terrainSurface(n);
   let roofs = roofScratches.get(classes.length);
   if (roofs === undefined) roofScratches.set(classes.length, (roofs = new Uint32Array(classes.length)));
   // Cracks (damage stage 1) show where pieces do: a coarser node's construction is intact.
@@ -896,8 +903,7 @@ export function deriveChunk(n: Neighbourhood, rules: AssemblyRuleSet, scratch?: 
   const { cases, forms } = ev;
   const t1 = performance.now();
   const pieced = levelDrawsPieces(level);
-  const creases: TerrainCreases | undefined = relief !== null && pieced ? { flags: null } : undefined;
-  const { ground, roofs, crackOf, ramps } = groundAndRamps(n, rules, classes, table, pieced, creases);
+  const { ground, roofs, crackOf, ramps } = groundAndRamps(n, rules, classes, table, pieced);
   const base = appendSurface(baseSurface(n, classes, forms, !pieced, roofs, crackOf), ramps);
   let edges = edgeScratches.get(classes.length);
   if (edges === undefined) edgeScratches.set(classes.length, (edges = createEdgeMasks(n)));
@@ -905,7 +911,8 @@ export function deriveChunk(n: Neighbourhood, rules: AssemblyRuleSet, scratch?: 
   const inputs: PieceInputs = { n, forms, pieces, level, roofs, edges, catalogue: rules.catalogue };
   const instances = pieced ? detailInstances(n, (i, x, y, z, cell, emit) => cellPieces(inputs, i, x, y, z, cell, emit)) : { count: 0, data: new Uint8Array(0) };
   const t2 = performance.now();
-  const reliefPart = creases === undefined ? undefined : reliefOf(n, classes, forms, roofs, crackOf, ground, creases.flags!, ramps, relief!);
+  // Natural ground has no creases of its own: the relief keeps only those near bodies.
+  const reliefPart = relief === null || !pieced ? undefined : reliefOf(n, classes, forms, roofs, crackOf, ground, new Uint8Array(ground.vertexCount), ramps, relief);
   const t3 = performance.now();
   const collision = collisionOf(n, forms, roofs, ramps);
   const occupancy = occupancyOf(n, classes, forms);

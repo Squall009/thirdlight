@@ -62,6 +62,7 @@ import {
   levelHasCases,
   NO_CASE,
   sectionLocalOrigin,
+  SOFT_REACH,
   TERRAIN_MESHER_REACH,
   terrainSurface,
   WORLD_RULES,
@@ -810,11 +811,13 @@ describe('the world rule set\'s case pass', () => {
 });
 
 describe('the terrain mesher\'s reach', () => {
-  // The mesher reads voxels TERRAIN_MESHER_REACH cells above and below the chunk (the column-lattice window) and
-  // classes one cell round it; the job's pad (the rules' radius + the consumers' reach) must cover that, and the
-  // invalidation reach is the same pad. Meshing with the job's pad and with 3 cells more must give the same bytes.
+  // The mesher reads voxels TERRAIN_MESHER_REACH cells above and below the chunk (the column-lattice window) and the
+  // soft fit's reach past a cube's samples every way (SOFT_REACH, one more than the samples past the chunk); the job's
+  // pad (the rules' radius + the consumers' reach) must cover that, and the invalidation reach is the same pad. Meshing
+  // with the job's pad and with 3 cells more must give the same bytes.
   it('is within the job\'s pad: the ground with the job\'s apron equals the ground with a wider one', () => {
     expect(TERRAIN_MESHER_REACH).toBeLessThanOrEqual(jobRadius(WORLD_RULES));
+    expect(SOFT_REACH + 1).toBeLessThanOrEqual(jobRadius(WORLD_RULES));
     const g16 = chunkGrid(16);
     let compared = 0;
     for (const [g, seeds] of [[g16, [1, 2, 3]], [grid, [4]]] as const) {
@@ -835,8 +838,8 @@ describe('the terrain mesher\'s reach', () => {
           fillNeighbourhood(wideN, g, has ? dense : null, buildApron(s, cx, cy, cz, wide));
           WORLD_RULES.resolve(narrowN, pad - 1, pad + g.edge + 1, narrowOut);
           WORLD_RULES.resolve(wideN, wide - 1, wide + g.edge + 1, wideOut);
-          const a = terrainSurface(narrowN, narrowOut);
-          const b = terrainSurface(wideN, wideOut);
+          const a = terrainSurface(narrowN);
+          const b = terrainSurface(wideN);
           expect(Buffer.from(a.vertices).equals(Buffer.from(b.vertices)) && Buffer.from(a.indices.buffer).equals(Buffer.from(b.indices.buffer)), `edge ${g.edge} seed ${seed} chunk ${cx},${cy},${cz}`).toBe(true);
           compared += a.indices.length / 3;
         }
@@ -845,7 +848,7 @@ describe('the terrain mesher\'s reach', () => {
     expect(compared).toBeGreaterThan(5000);
     // A pad short of the reach is refused rather than read past.
     const short = createNeighbourhood(16, TERRAIN_MESHER_REACH - 1);
-    expect(() => terrainSurface(short, new Uint8Array(short.values.length))).toThrow(/reads 3 cells past/);
+    expect(() => terrainSurface(short)).toThrow(/reads 3 cells past/);
   }, 60_000);
 });
 
