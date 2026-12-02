@@ -38,7 +38,8 @@ import { benchDir } from './bench-dirs';
 import { loadArea } from './regions';
 import type { TestGrid } from './world-kit';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
+// Bundled by run.mjs into dist/, this module's own folder no longer holds the generators: the repository's does.
+const HERE = process.env['TL_VOXEL_BENCH_REPO'] !== undefined && process.env['TL_VOXEL_BENCH_REPO'] !== '' ? join(process.env['TL_VOXEL_BENCH_REPO'], 'tools', 'voxel-bench') : dirname(fileURLToPath(import.meta.url));
 /** Bumped when this file's own layout changes. */
 const CACHE_FORMAT = 1;
 /** The modules whose code fills a world: the generators and the area loader. */

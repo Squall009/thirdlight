@@ -9,7 +9,7 @@ read, never measured against a threshold.
 `tools/voxel-bench/picture-list.ts` is the one list: each picture's id (the same from phase to phase), title and
 one line of what to look for.
 
-- **L1–L36, world pictures**: the lighting bench's reference cameras and rooms (`lighting-cameras.ts`) on the
+- **L1–L39, world pictures**: the lighting bench's reference cameras and rooms (`lighting-cameras.ts`) on the
   8 km town of staging's `voxel-slice` project (world `far`, staged once by `run.mjs far-world`; nothing is
   generated per run), low tier, WebGPU, 1280 × 720, at the tier's cap. Four `light-shots` runs: the day run
   (two lit props, the L-shaped room) and the lamps run (128 lamps). **L23 and L24** are the fog bank
@@ -55,7 +55,9 @@ one line of what to look for.
   the fluid shader); L35 and L36 the world's sea (set at 24 m on the
   world's object, `BENCH_SEA`, from 49a.2) over a valley whose floor runs out of the world at its west edge 15–22 m
   up, from its side and from 660 m off and 140 m up; setting it builds again the far cache's chunks of the sea's columns. The run's JSON holds what the bench wrote
-  (`benchWater`).
+  (`benchWater`). **L37–L39 are natural ground close**, where the terrain mesher's look is judged: L37 the rolling
+  hills east of the town from 2.5 m over their slope (day run), L38 the bench lake's dug north bank from 2 m off its
+  rim (water run), L39 the dug cave's mouth on its hillside from 9 m out (day run); nothing is placed for them.
 - **E1–E18, editor screens**, 1600 × 900: the editor with a scene, structure mode, a water body, a spline road (a
   fresh backend's made yard), the voxel world page and Play with the Profiler (staging's town), and the world mode
   (E7, on the yard: a hill raised, smoothed and painted there by the strokes the mode's brush sends, then one
@@ -127,7 +129,7 @@ texture level loading and the light volume settled (world pictures); the Scene v
 with no frame wanted, the page's `settle`, or Play's counts still and the light volume settled (screens). A
 picture that does not settle in time is kept as `<id>-…-UNSETTLED.png` and listed "did not settle: <what>".
 
-Changing the list: add an entry (a new id, never a reused one), keep it about 30 pictures (the owner's default; 36 with 47b.7's two, 47b.9's two, 47b.10's one and 47b.13's one; 38 with 47p.5's two, 39 with 47p.8's E11, 40 with 47c.5's E12, 41 with 47c.7's E13, 42 with 48.5's E14, 43 with 48.6's E15, 52 with 49a.0's water cameras L29–L36 and E16, 54 with 49b.4's E17 and E18),
+Changing the list: add an entry (a new id, never a reused one), keep it about 30 pictures (the owner's default; 36 with 47b.7's two, 47b.9's two, 47b.10's one and 47b.13's one; 38 with 47p.5's two, 39 with 47p.8's E11, 40 with 47c.5's E12, 41 with 47c.7's E13, 42 with 48.5's E14, 43 with 48.6's E15, 52 with 49a.0's water cameras L29–L36 and E16, 54 with 49b.4's E17 and E18, 57 with 49f.9's natural ground L37–L39, the plan's new cameras for the hills, a bank and a cave),
 and say in the phase's results what was added or dropped.
 
 ## Running it
