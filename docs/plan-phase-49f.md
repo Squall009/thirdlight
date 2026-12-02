@@ -1,12 +1,14 @@
 # Plan — phase 49f: the fix pass from the game projects
 
-**Status: PROPOSED 2026-12-02, waits for the owner.** Branch `phase-49f` in the worktree `~/projects/thirdlight-p45`
-from `main` at f9414a5b (49 merged and deployed), merged and deployed at its close on the owner's word. Next free
-D-number: D928 (block D900–D949).
+**Status: PROPOSED 2026-12-02, revised the same day with the owner's answers (§6); waits for the owner's approval of
+the revision.** Three sub-phases, each on its own branch in the worktree `~/projects/thirdlight-p45` from `main`
+(`phase-49f-a`, then `-b`, `-c`), each merged and deployed at its close on the owner's word; then **49g**, lighting,
+planned from 49f-a's diagnosis. Next free D-number: D928 (block D900–D949).
 
 The owner, 2026-12-02, after accepting 49b: "I have concerns but since I have the game projects working again after the
 merge we have some things to work on and fix … grab the engine gaps or limitations from the thirdlight demo and temporal
-project folders. We need to organize and plan a fix pass for several things."
+project folders. We need to organize and plan a fix pass for several things." His own concern (§6 answer 3): "I don't
+want to see voxels... Anywhere."
 
 ## 1. Where the gaps come from
 
@@ -25,8 +27,8 @@ engine's, 2 unconfirmed.
 The engine's answers go to `docs/requests/temporal-2026-12-02.md` and `docs/requests/thirdlight-demo-2026-12-02.md`
 (49f.0), so each game can drop a workaround:
 - **Fixed already**: G4 (`updatePrefab {fromEntity}` replaces a prefab in use, id kept), G6 (Play content is renewed
-  with the play's expiry), G12 (a prefab keeps every model field, `seeThrough` too), G11 (see-through's in-front test
-  follows each pixel's own ray: Temporal's 1.0 m depth margin now only costs it; recheck by eye).
+  with the play's expiry), G12 (a prefab keeps every model field, `seeThrough` too), and G11's depth-plane fault (the in-front test follows each pixel's
+  ray now; the see-through itself is rebuilt for voxels in 49f-c, owner 2026-12-02).
 - **Not the engine's**: G19 (ETC1S albedo is transcoded once into the voxel arrays as documented; ship UASTC, or the
   source PNG named by `thirdlight.sourceSha256`), TL-DEMO-02 (the asset scan reads every `<id>.<kind>.json` outside
   dot-folders: keep raw drafts in a dot-folder; the scan boundary goes into `features/assets`), TL-DEMO-04 (software
@@ -36,62 +38,88 @@ The engine's answers go to `docs/requests/temporal-2026-12-02.md` and `docs/requ
 
 ## 3. Format entries (for approval with this plan)
 
-Each is add-only; a project without them reads as before.
+Each is add-only; a project without them reads and draws as before.
 
 | # | Entry | What changes |
 |---|---|---|
-| X1 | `setMaterial` without `voxel.id` (G24) | A command field relaxation: a voxel material sent without an id gets the smallest free id (`freeVoxelId`, which skips ids world cells hold since D855) and the answer names it; the stored record always holds its id, as today. |
-| X2 | A trim table with cells and no rows (G17) | `rows: []` accepted when the table has `cells` and is used only as a decal source; every reader of rows takes none. |
-| X3 | `deleteVoxelWorld`, `renameVoxelWorld` (G21) | Two commands. Delete is refused while a scene names the world; rename rewrites every `voxelWorld.world`, `voxelStructure.world`, water, fog and spline reference and moves `voxels/<world>/` and its far cache in one undo step. |
-| X4 | A strength on the smooth and flatten brushes (G31, roadmap 47b.3) | An optional edit-command field (0 … 1, default 1: today's result). |
+| X1 | `setMaterial` without `voxel.id` (G24) | A command relaxation: a voxel material sent without an id gets the smallest free id (`freeVoxelId`, which skips ids world cells hold since D855) and the answer names it; the stored record always holds its id. |
+| X2 | A trim table with cells and no rows (G17) | `rows: []` accepted when the table has `cells` and is used only as a decal source. |
+| X3 | `deleteVoxelWorld`, `renameVoxelWorld` (G21) | Delete is refused while a scene names the world; rename rewrites every reference (`voxelWorld`, structures, water, fog, splines) and moves `voxels/<world>/` and its far cache, one undo step. |
+| X4 | A strength on the smooth and flatten brushes | An optional edit-command field, 0 … 1, default 1 (today's result). |
+| X5 | Kit pieces textured by a project material (G18) | A kit names a project material (`material`) whose texture set its pieces draw, so pieces need no embedded images; a GLB's own images still work when no material is named. |
+| X6 | **Detail rules extensible and optional** (owner 2026-12-02) | The kit's slot list becomes an open, versioned table: every slot optional (an unfilled slot draws plain, as today), a slot an engine does not know is kept and reported, never refused; adding a slot later is a row of the case table plus its finder, with no kit file rewritten. |
+| X7 | **Material seams on flat walls** (G28; owner 2026-12-02) | Two new optional slots, a horizontal and a vertical seam where two construction materials of the same role meet on one flat plane (a dado rail, a plinth, a splashback edge), 0.5 m pieces as every slot; which kit dresses it: the kit of the lower material for a horizontal seam, of the lower voxel id for a vertical one (default; a per-material rank only if a project needs it). |
+| X8 | **Heightmap import** (TL-DEMO-01; owner 2026-12-02) | `createVoxelWorld` gains a `heightmap` start and a new `importHeightmap` command over a box of an existing world (one undo step): an image asset (any greyscale the importer can read: PNG 8/16-bit, TIFF and GeoTIFF integer or float, JPEG, WebP, BMP, PGM/PFM, raw 16-bit `.r16`/`.raw` with its size, EXR), **metres per pixel**, the height mapping (black and white in metres, or metres per unit with an offset), the origin in the world, a no-data value, and the terrain material. Written region by region (never the whole world in memory), the far cache built after. |
+
+Not format: the scene's readiness for loading screens (a `ready` state of `ctx.scenes` beside `loaded`) is runtime
+API; the terrain mesher's look and the water's reach to the banks are derived (a derived version step each).
 
 ## 4. Items (the contract)
 
 Order inside an item: schema and commands, then runtime, adapter and host, then editor, tests, docs.
 
+### 49f-a — fixes, Play start and readiness, the lighting diagnosis
+
 | Item | Builds | Proven by |
 |---|---|---|
-| 49f.0 | **Opening.** three.js check; the slow list run once; the two answer pages of §2 in `docs/requests/`. | the pages; the slow list's results |
-| 49f.1 | **Small fixes.** G30: `ctx.animator(id).play(state, fade)` with no layer plays layer 0, as documented (`animator-system.ts:113`). G25: a light is picked by its icon, never by its range circles (`scene-queries.ts`). G16: a stale retry record that no longer validates is dropped on open with a Problems line, never blocking the project (`envelope.ts`). X1 (G24), X2 (G17). | unit: a two-argument `play` plays; a click inside a light's range picks the object there; a project holding an invalid retry record opens and lists it; `setMaterial` without an id over HTTP answers the id; a rows-free decal sheet is accepted and draws its cell |
-| 49f.2 | **Bodies and structure grids on load** (G23). The coarse floor's hand-over lifts a body only when the fine ground holds it inside (a test from the feet up, not the first hit 4 m over them), so a roof or lintel never takes a body; `collisionReadyAt` counts the structure grids' rings, so a body waits for a grid floor before it falls. | unit with the real streamer and physics: a body spawned under a 3 m ceiling while the world streams stays on its floor; a body over a structure's floor waits, then stands; a body inside a dug-in fine floor is lifted as before |
-| 49f.3 | **Walk graph for every resident chunk** (G29, G22). A grid's (and the world's) walk graph is built for chunks that collide but are not drawn at level 0, or `findPath` answers `waiting` instead of `unknown (from)`; the rooms, portals and a path answer readable through `tl_game_observe` / diagnostics while Play runs (no backend computation). | unit: `findPath` inside a structure grid whose chunks are collision-only answers `found` (or `waiting`, then `found`); an observe read lists the rooms and portals of the bench house |
-| 49f.4 | **Voxel world delete and rename** (X3). Commands, MCP docs, the world menu in the editor. | unit over HTTP: rename moves files, rewrites every reference, undo puts both back; delete refused while named, allowed after |
-| 49f.5 | **Play start under texture encoding** (TL-DEMO-03). The start answer and the editor report the stage being prepared (texture arrays: n of m) and which stage a timeout hit; the encoder pool's size under a memory cap stated in the docs; the cost row in `perf-recommendations.md`. | unit: a cold start over HTTP reports its stages in order; a stage that times out is named |
-| 49f.6 | **Smooth and flatten strength** (X4) on the brush panel and the command. | unit: strength 0.5 moves the surface half as far as 1 |
-| 49f.7 | **Checks of the unconfirmed**: TL-DEMO-05 (an opening placed by a definition whose edge runs backward, on a neutral fixture: frame, cells, point reads and colliders agree, or the offset is found and fixed); TL-DEMO-06 (the image behind `CopyExternalImageToTexture`'s warning found, or a line saying where it is not). | unit; a result line each |
-| 49f.8 | **Owner-approved larger items** from §6 (only those answered "in"). | per item |
-| 49f.9 | **Close**: review, fixes, the phase run, the read, the acceptance page, merged and deployed on the owner's word. | as every close |
+| 49f.0 | **Opening.** three.js check; the slow list run once; the answer pages of §2 in `docs/requests/`. | the pages; the slow list's results |
+| 49f.1 | **Small fixes.** G30 (`play(state, fade)` with no layer plays layer 0), G25 (a light picked by its icon, never its range circles), G16 (a stale retry record dropped on open with a Problems line, never blocking), X1, X2, X4. | unit at each boundary (over HTTP for the commands) |
+| 49f.2 | **Bodies and structure grids on load** (G23): the hand-over lifts a body only when the fine ground holds it inside; `collisionReadyAt` counts structure grids. | unit with the real streamer and physics: no roof lift under a 3 m ceiling; a body waits for a grid floor |
+| 49f.3 | **Walk graph for every resident chunk** (G29, G22): collision-only chunks walked (or `waiting`, never `unknown (from)`); rooms, portals and a path readable through `tl_game_observe` while Play runs. | unit: `findPath` inside a structure grid answers `found`; observe lists the bench house's rooms |
+| 49f.4 | **Voxel world delete and rename** (X3), with the editor's world menu. | unit over HTTP: rename moves and rewrites, undo restores; delete refused while named |
+| 49f.5 | **Time to the first voxels, and readiness** (owner 2026-12-02: about a minute before any voxel draws, on the Iris Xe and on an RTX 5090). Measure Play's start to its first drawn voxel chunk, stage by stage (the content closure, texture arrays and their encoding, workers, the derive, the far cache, shader compiles), on the town and the 3D starter, warm and cold; fix what the measure names; the start answer and the editor show the stage being prepared and which a timeout hit (TL-DEMO-03); `ctx.scenes` gains `ready` (voxels drawn and colliding round the player, far field in view) after `loaded`, and a transition can wait for it, so a loading screen lifts on a ready scene. | the stage table before and after (recorded, never a gate); unit: `ready` follows the world's own signals, a transition waits for it |
+| 49f.6 | **The lighting diagnosis** (owner: GI "completely unusable in its current form": blotchy, a distracting settle, slow even on a 5090). Measure and picture the light volume's settle and its look on the town and a room (what blotches: rays, history, the read, the coarse levels, the indoor share; why the settle shows), with the A/B switches that exist; write the finding and **plan 49g**, the lighting phase, with its options (including direct light and shadows only at low, G26) for the owner. No lighting change in 49f. | the finding page and the proposed `plan-phase-49g.md` |
+| 49f.7 | **Checks of the unconfirmed**: TL-DEMO-05 (an opening on a backward edge, neutral fixture), TL-DEMO-06 (the image behind the copy warning). | unit; a line each |
+| 49f.8 | **Close of 49f-a**: review, fixes, the phase run, the read, the acceptance page, merged on the owner's word. | as every close |
+
+### 49f-b — no voxels seen: ground, water and heightmaps
+
+| Item | Builds | Proven by |
+|---|---|---|
+| 49f.9 | **A soft terrain mesher.** Terrain (fill-role) surfaces get smoothed, soft normals and a relaxed surface fit: no creases and no cell-row ridges on natural ground (the crease split kept for construction only), across section, chunk and level seams, the mesh rings and far bricks matched so the ground does not change character with distance. | unit: no crease vertex on terrain over the bench worlds; seams closed; normals continuous across chunk faces; pictures of the town's hills, the lake banks and a cave before and after, opened and read |
+| 49f.10 | **Water runs to the banks.** The fluid's surface reaches the terrain and a little under it (the top extended into the bank cells and hidden by the ground), so no square water edge and no gap shows anywhere: lakes, rivers, the sea, ponds; the far channel's water alike; shore foam and depth follow the real shoreline. | unit: on the bench worlds no top face ends at a cell edge in the open; every shore column's water meets or passes under the ground surface; pictures of the lake, river and pond shores before and after |
+| 49f.11 | **Heightmap import** (X8): the readers, `createVoxelWorld {start: heightmap}` and `importHeightmap`, the editor's import dialog (pick an image, metres per pixel, heights, origin, material, preview of the extent), the manual's "Make a world from a heightmap" as the first workflow for large worlds. | unit: each format read to the same heights; a 16-bit PNG and a float GeoTIFF of one field give equal cells; metres per pixel and the height map land where the control points say; a 4 km import written region by region within its memory bound; over HTTP with undo; a picture of an imported world |
+| 49f.12 | **Close of 49f-b.** | as every close |
+
+### 49f-c — kits and see-through on voxels
+
+| Item | Builds | Proven by |
+|---|---|---|
+| 49f.13 | **Kits textured by a project material** (X5) and **extensible, optional detail rules** (X6). | unit: an image-free kit GLB with a named material draws its set; a kit naming an unknown slot loads and reports it; an unfilled slot draws plain; a picture of Temporal's case on a neutral kit |
+| 49f.14 | **Material seams on flat walls** (X7): the finder, placement, the kit check, the editor's slot list. | unit: a wainscot wall gets seam pieces along its boundary from the lower material's kit; none where one material runs on; picture |
+| 49f.15 | **See-through rebuilt for voxels** (G11, G27; owner: "making the see through dithering work properly and performant with voxels", the old one was made for block layers): the occluders chosen from the cells and wall runs between the camera and the subject inside the fade range, faded as whole cells or runs to clean edges with the existing dither, floors and anything beside or behind the subject solid, its cost measured at low; D730 and D866 (room-shell boxes) with it. | unit: the cells chosen for a subject in the bench house under a steep and a level camera; nothing behind the subject chosen; pictures (E13 and new ones) opened and read; the cost recorded at the cap |
+| 49f.16 | **Close of 49f-c.** | as every close |
 
 ## 5. How this phase is run
 
-As 49 (`voxel-agent-brief.md` "49a"/"49b" sections, adapted as "49f"): one foreground agent an item with a written
-brief, a check an item, generators, build and lint by hand before it, the lead reads each diff and opens each picture,
-the slow list run at the opening (49's lesson: a main change broke two slow tests unseen), §5 of the plan never
-edited by an agent. Pictures: nothing in 49f.1–49f.7 changes a picture except the editor's light pick (none shows it);
-49f.8's items add their own. **Estimate**: 49f.0–49f.7 about 15–25 agent hours; each §6 item adds its own.
+As 49 (`voxel-agent-brief.md`, a "49f" section): one foreground agent an item with a written brief, a check an item,
+generators, build and lint by hand before it, the lead reads each diff and opens each picture, the slow list run at
+each sub-phase's opening, §4 never edited by an agent (the lead diffs it against the approval at each close).
+Pictures: 49f-b and 49f-c are judged from pictures (new cameras for the shores and the hills, a heightmap world,
+seams and see-through); motion and the settle are "unverified" in stills. **Estimate** (agent time): 49f-a 20–30 h,
+49f-b 30–45 h (the mesher and the import the largest), 49f-c 20–30 h.
 
-## 6. Questions (at most five; each default stands if not answered)
+## 6. Questions and the owner's answers
 
-1. **Kit textures and kit slots (G18, G28).** Temporal's kits are image-free GLBs (its rule: no embedded images), so
-   they draw a stand-in colour; and a dado rail where two materials meet on a flat wall has no kit slot (the
-   2026-11-04 decision keeps pieces to edges and corners). **Default**: 49f.8 adds a kit field naming a project
-   trim material whose texture set the pieces draw (a kit format entry, "one set a kit" kept), and leaves the flat-face
-   seam out (the edges-only decision stands).
-2. **Low-quality lighting (G26).** The light volume is slow to settle and looks poor on a laptop; the game asks for
-   low = direct light and shadows only. The volume is the only store of lamp light on voxels (2026-11-16), so "off"
-   needs a direct lamp path on voxel surfaces. **Default**: not in 49f; the roadmap's "lighting revisited as a whole"
-   becomes the next phase after 49f, with this as its first question.
-3. **Softer terrain (G31).** The mesher's surface reads faceted (surface nets with a crease split). **Default**: in
-   49f.8: smoothed normals across cells and a softer fit for terrain materials, with a per-material softness (a
-   material format field, rock sharp, soil soft), its far bricks matched; pictures before and after.
-4. **Surveyed terrain import (TL-DEMO-01).** The demo wants a GeoTIFF/heightmap world (a new start kind or import
-   command, metric registration, height checks); the 2026-11-30 "no converters" decision covered retired systems.
-   **Default**: not in 49f; noted beside "large stamps as a world feature" after the merge list.
-5. **See-through by voxel cells (G27).** Fade the wall cells between camera and subject instead of a screen circle
-   round them (it changes the occluder-plus-circle model of 2026-10-23). **Default**: not in 49f; with the draw
-   rings phase, where the room-shell boxes (D730, D866) are reworked.
+The owner answered the first proposal's five questions on 2026-12-02:
+1. **Kits**: "Of course we should allow this" (textures not embedded: X5); and a slot where two building materials
+   meet on a flat wall, generic, with the detail rules kept extensible so missing pieces are easy to add later and
+   stay optional (X6, X7).
+2. **Lighting and loading** is "a systemic problem": about a minute after Play before any voxel draws, on an RTX 5090
+   too; the scene's loaded flag may come before the voxels are ready; GI blotchy with a distracting settle,
+   "completely unusable in its current form" (49f.5, 49f.6, then 49g).
+3. **No voxels seen anywhere**: terrain with smoothed, soft normals and no creases; water running up to or a bit past
+   the terrain's edge, no square water tiles and no gap (49f.9, 49f.10).
+4. **Heightmap import** in now, "should have been the default workflow from the beginning", metres per pixel, any
+   greyscale image format (X8, 49f.11); large feature stamping waits.
+5. **See-through rebuilt for voxels**, with G11 (49f.15).
+Fog's run-time colour and light shafts (G13, G15) stay with phase 51.
 
-Fog's run-time colour and density (G15) and light shafts in air (G13) are 51's (fog), as planned.
+Questions left (each default stands if not answered):
+1. **Order.** Default: 49f-a (fixes, Play start, the lighting diagnosis) → 49f-b (ground, water, heightmaps) → 49f-c
+   (kits, see-through) → 49g (lighting) → 50. The other way puts 49f-b first, the owner's own concern.
+2. **Which kit dresses a seam** (X7). Default: the lower material's kit for a horizontal seam, the lower voxel id's for
+   a vertical one; a per-material rank only when a project asks.
 
 ## 7. Decision log
 
@@ -111,6 +139,13 @@ Fog's run-time colour and density (G15) and light shafts in air (G13) are 51's (
 | 49f.7 | not started |
 | 49f.8 | not started |
 | 49f.9 | not started |
+| 49f.10 | not started |
+| 49f.11 | not started |
+| 49f.12 | not started |
+| 49f.13 | not started |
+| 49f.14 | not started |
+| 49f.15 | not started |
+| 49f.16 | not started |
 
 ## 9. Results
 
