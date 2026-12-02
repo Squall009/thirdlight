@@ -42,10 +42,10 @@ export interface ClosureTextureSlots extends ClosureDecalPages {
   /** `options.height`: a height array (a layer without a height in A gets one from its brightness: `TextureSlotSet.height`). */
   assemble(projectId: string, layers: readonly ClosureSlotLayer[], mode: Ktx2Encoding, options?: { readonly height?: boolean }): Promise<{ ok: true; file: BlobFile } | { ok: false; code: string; message: string }>;
   /**
-   * The array at a preview size, made ahead of every other encode, or that the array itself is made already (or is
-   * joined from its layers as stored, with no encode to wait for): `final`. Never stored as the array.
+   * What a Play draws in the array's place without waiting for any encode: `final` when the array is made (or joined
+   * from its layers as stored), else the newest preview made of it while it is made (null: none yet).
    */
-  preview?(projectId: string, layers: readonly ClosureSlotLayer[], mode: Ktx2Encoding, options?: { readonly height?: boolean }): Promise<{ ok: true; final: true } | { ok: true; final: false; ktx2: Uint8Array } | { ok: false; code: string; message: string }>;
+  standIn?(projectId: string, layers: readonly ClosureSlotLayer[], mode: Ktx2Encoding, options?: { readonly height?: boolean }): Promise<{ ok: true; final: true } | { ok: true; final: false; preview: Uint8Array | null } | { ok: false; code: string; message: string }>;
 }
 
 /** The id prefix of an assembled array (then its file digest's first 57 hex digits: 63 characters, within the id syntax). */
@@ -59,8 +59,11 @@ export interface ClosureSlotArrays {
   readonly artifacts: readonly ClosureArtifact[];
   /** The voxel surfaces' arrays' ids by map (empty: no voxel material has a texture set). */
   readonly voxelTextures: Readonly<Partial<Record<VoxelTextureMap, string>>>;
-  /** With `standIns`: the arrays shipped as their previews (their ids), the arrays themselves still being made. */
-  readonly standIns: readonly string[];
+  /**
+   * With `standIns`: the voxel maps whose arrays are still being made (drawn from their previews, or, when one map has
+   * no preview yet, every voxel map left out: the worlds draw their plain looks).
+   */
+  readonly standIns: readonly VoxelTextureMap[];
 }
 
 interface AssetRecordLike {
@@ -83,8 +86,10 @@ export async function closureSlotArrays(o: {
   readonly hash: (bytes: Uint8Array) => string;
   /** Where arrays shipped as their mip parts in place of their whole file go (the voxel arrays a located build cuts). */
   readonly streamed: ClosureStreamedTexture[];
-  /** Play: an array still to be encoded ships as its preview while it is made (`arrayOf`). */
+  /** Play: a voxel map's array still to be encoded is not waited for (`arrayOf`). */
   readonly standIns?: boolean;
+  /** The build's clock: the arrays' part of its assets stage is added as `assets.arrays` (not a stage of its own). */
+  readonly timings?: { readonly now: () => number; readonly add: (part: string, ms: number) => void };
 }): Promise<{ ok: true; arrays: ClosureSlotArrays } | { ok: false; error: ContentClosureError }> {
   const voxel = voxelSurfaceTextures(o.materials as unknown as Parameters<typeof voxelSurfaceTextures>[0]);
   const voxelSets = voxel === null ? [] : VOXEL_TEXTURE_MAPS.flatMap((m) => (voxel.sets[m] !== undefined ? [[m, voxel.sets[m]] as const] : []));
@@ -94,7 +99,7 @@ export async function closureSlotArrays(o: {
   const files: ClosureFileArtifact[] = [];
   const artifacts: ClosureArtifact[] = [];
   const voxelTextures: Partial<Record<VoxelTextureMap, string>> = {};
-  const standIns: string[] = [];
+  const standIns: VoxelTextureMap[] = [];
   if (sets.length === 0) return { ok: true, arrays: { ids, rows, files, artifacts, voxelTextures, standIns } };
   if (o.port === undefined) return refused('a material names per-layer texture slots, and this build has no texture assembly');
   const port = o.port;
@@ -106,13 +111,22 @@ export async function closureSlotArrays(o: {
     listed.push({ set, layers });
   }
   // Every array is asked for at once: each waits on the encoder's pool, not on the arrays before it.
-  const answers = await Promise.all(listed.map(({ set, layers }) => arrayOf(port, o.projectId, layers, set, o.standIns === true)));
+  const arraysAt = o.timings?.now() ?? 0;
+  const answers = await Promise.all(listed.map(({ set, layers }) => arrayOf(port, o.projectId, layers, set, o.standIns === true && voxelSets.some(([, v]) => v === set))));
+  // A voxel map without a preview yet: no voxel map ships (a world drawn with one map's array and not another's would
+  // show neither look), and the worlds draw their plain looks until a later Play.
+  const plain = answers.some((a) => a.ok && 'preview' in a && a.preview === null);
+  for (const [m, v] of voxelSets) if (answers.some((a, k) => listed[k]!.set === v && a.ok && 'preview' in a)) standIns.push(m);
+  o.timings?.add('assets.arrays', o.timings.now() - arraysAt);
   const shipped = new Set<string>();
   for (let k = 0; k < listed.length; k++) {
     const { set, layers } = listed[k]!;
     const made = answers[k]!;
     if (!made.ok) return refused(`the ${set.mode} array of slots ${set.layers.join(', ')}: ${made.message}`, made.code);
-    const digest = 'file' in made ? made.file.digest : o.hash(made.preview);
+    if (plain && voxelSets.some(([, v]) => v === set)) continue;
+    const preview = 'preview' in made ? made.preview : null;
+    if ('preview' in made && preview === null) continue;
+    const digest = 'file' in made ? made.file.digest : o.hash(preview!);
     const id = `${SLOT_ARRAY_ID_PREFIX}${digest.slice(0, 57)}`;
     if (byId.has(id)) return refused(`the assembled array's id ${id} is an asset of the project`);
     ids.set(textureSlotSetKey(set), id);
@@ -121,13 +135,12 @@ export async function closureSlotArrays(o: {
     shipped.add(id);
     const path = `content/sha256/${digest}`;
     let parts: { digest: string; byteLength: number; offset: number; levels: readonly number[] }[] | null = null;
-    let byteLength: number;
-    if (!('file' in made)) {
+    let byteLength = 0;
+    if (preview !== null) {
       // A preview ships whole, as bytes (it is never on disk); the next Play finds the array itself.
-      standIns.push(id);
-      byteLength = made.preview.byteLength;
-      artifacts.push({ path, bytes: made.preview, digest, contentType: 'image/x-texture' });
-    } else {
+      byteLength = preview.byteLength;
+      artifacts.push({ path, bytes: preview, digest, contentType: 'image/x-texture' });
+    } else if ('file' in made) {
       const f = made.file;
       byteLength = f.byteLength;
       // A voxel array streams: its parts ship in place of the whole file (none when it has nothing past its tail).
@@ -152,16 +165,17 @@ export async function closureSlotArrays(o: {
 
 /**
  * One list's array: the file itself (found, or assembled now and waited for), or with `standIns`, when it still has to
- * be encoded, its preview while the array goes on being made (its failure is the assembler's to report, as Play's
- * next build asks again).
+ * be encoded, the preview held of it (null: none yet) while it goes on being made, never waited for (its failure is
+ * the assembler's to report; the next build asks again).
  */
-async function arrayOf(port: ClosureTextureSlots, projectId: string, layers: readonly ClosureSlotLayer[], set: TextureSlotSet, standIns: boolean): Promise<{ ok: true; file: BlobFile } | { ok: true; preview: Uint8Array } | { ok: false; code: string; message: string }> {
+async function arrayOf(port: ClosureTextureSlots, projectId: string, layers: readonly ClosureSlotLayer[], set: TextureSlotSet, standIns: boolean): Promise<{ ok: true; file: BlobFile } | { ok: true; preview: Uint8Array | null } | { ok: false; code: string; message: string }> {
   const options = set.height === true ? { height: true } : undefined;
-  if (standIns && port.preview !== undefined) {
-    const p = await port.preview(projectId, layers, set.mode, options);
-    if (p.ok && !p.final) {
+  if (standIns && port.standIn !== undefined) {
+    const s = await port.standIn(projectId, layers, set.mode, options);
+    if (!s.ok) return s;
+    if (!s.final) {
       void port.assemble(projectId, layers, set.mode, options).catch(() => undefined);
-      return { ok: true, preview: p.ktx2 };
+      return { ok: true, preview: s.preview };
     }
   }
   return port.assemble(projectId, layers, set.mode, options);

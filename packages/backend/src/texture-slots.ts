@@ -71,6 +71,9 @@ export type SlotArrayResult =
 /** A preview of an array (`TextureSlotAssembler.preview`): its bytes, or that the array itself is made already. */
 export type SlotPreviewResult = { ok: true; final: true } | { ok: true; final: false; ktx2: Uint8Array; ms: number } | { ok: false; code: string; message: string };
 
+/** What a Play draws in an array's place (`TextureSlotAssembler.standIn`). */
+export type SlotStandInResult = { ok: true; final: true } | { ok: true; final: false; preview: Uint8Array | null } | { ok: false; code: string; message: string };
+
 /** Each layer's mean colour (RGBA 0–255; `TextureSlotAssembler.base`), and whether the array itself is made already. */
 export type SlotBaseResult = { ok: true; base: [number, number, number, number][]; final: boolean } | { ok: false; code: string; message: string };
 
@@ -83,6 +86,12 @@ export interface TextureSlotAssembler {
    * array takes. Never stored: the cache only ever holds the array itself.
    */
   preview?(projectId: string, layers: readonly SlotLayer[], mode: Ktx2Mode, options?: { readonly height?: boolean }): Promise<SlotPreviewResult>;
+  /**
+   * What a Play draws in the array's place without waiting for any encode: `final` when the array is made (or is
+   * joined from its layers as stored, no encode to wait for), else the newest preview made of it while its array is
+   * being made (null: none yet). Asks for nothing to be made itself.
+   */
+  standIn?(projectId: string, layers: readonly SlotLayer[], mode: Ktx2Mode, options?: { readonly height?: boolean }): Promise<SlotStandInResult>;
   /**
    * Each layer's mean colour (a constant layer's own; a colour array's sRGB
    * mean, another's plain one; a layer given a brightness height has A 128,
@@ -212,6 +221,8 @@ export function createTextureSlotAssembler(deps: {
   const told = new Set<string>();
   /** The assemblies running now, by project and key: a second request waits for the first. */
   const running = new Map<string, Promise<SlotArrayResult>>();
+  /** The newest preview of each array not made yet, by project and key (a Play's stand-in; dropped when the array is). */
+  const held = new Map<string, Uint8Array>();
 
   /** Per layer: whether its texture has no height in A (a height array; constant layers never). */
   const flatLayers = async (projectId: string, layers: readonly SlotLayer[], resolved: ResolvedLayers): Promise<boolean[]> => {
@@ -286,6 +297,7 @@ export function createTextureSlotAssembler(deps: {
     const file = deps.service.locateImportedArtifact(projectId, key);
     if (file === null || file.digest !== stored.digest) return { ok: false, code: 'internal', message: 'the assembled array is not in the import cache after it was written' };
     stats.assembled += 1;
+    held.delete(`${projectId}\u0000${key.sourceDigest}`);
     return { ok: true, file, cached: false, joined: packed.joined, reencoded: packed.reencoded, ms: Math.round(deps.now() - t0), ...(derived.some(Boolean) ? { derivedHeight: [...derived] } : {}) };
   };
 
@@ -336,10 +348,18 @@ export function createTextureSlotAssembler(deps: {
       const run = (async (): Promise<SlotPreviewResult> => {
         const packed = await encoder.pack(p.resolved.sources, packLayersOf(p.resolved, p.derived), mode, p.resolved.lossless, 'preview');
         if (!packed.ok) return { ok: false, code: 'conversion_failed', message: packed.message };
+        // Held for a Play's start until the array itself is made (unless it was made meanwhile).
+        if (deps.service.locateImportedArtifact(projectId, p.key) === null) held.set(id, packed.ktx2);
         return { ok: true, final: false, ktx2: packed.ktx2, ms: Math.round(deps.now() - t0) };
       })().finally(() => previews.delete(id));
       previews.set(id, run);
       return run;
+    },
+    async standIn(projectId, layers, mode, options) {
+      const p = await prepare(projectId, layers, mode, options);
+      if ('ok' in p) return p;
+      if (p.found !== null || wholeKtx2Layers(p.resolved.sources, packLayersOf(p.resolved, p.derived)) !== null) return { ok: true, final: true };
+      return { ok: true, final: false, preview: held.get(`${projectId}\u0000${p.key.sourceDigest}`) ?? null };
     },
     async base(projectId, layers, mode, options) {
       const p = await prepare(projectId, layers, mode, options);

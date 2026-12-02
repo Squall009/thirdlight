@@ -54,7 +54,9 @@ export function startProgressOf(s: StartUnderWay | undefined, now: number): Play
   const stage = playStartStage(s.done, s.closure);
   const elapsedMs = Math.max(0, Math.round(now - s.startedAt));
   const sum = (t: Readonly<Record<string, number>>): number => Object.values(t).reduce((a, b) => a + b, 0);
-  const ended = sum(s.done) + (stage.startsWith('closure.') ? sum(s.closure) : 0);
+  // The closure's own stages only (a part timed inside one, `assets.arrays`, is not a stage).
+  const closureEnded = CLOSURE_STAGES.reduce((a, k) => a + (s.closure[k] ?? 0), 0);
+  const ended = sum(s.done) + (stage.startsWith('closure.') ? closureEnded : 0);
   return {
     ok: true,
     starting: true,

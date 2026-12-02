@@ -2,10 +2,11 @@
  * A Play start does not wait for texture arrays to be encoded, and says where it is while it is under way (a real
  * backend over HTTP, a fake editor on its socket, textures imported from PNG files on disk, the backend's own encoder).
  *
- * A voxel material's surface sets make the build assemble one texture array a map. The first Play after the textures
- * arrive ships each array that still has to be encoded as its preview (`SLOT_PREVIEW_SIDE` wide) and answers how many
- * (`textureStandIns`); the arrays themselves go on being made, and the next Play ships them whole. An export always
- * waits for them (the voxel-world test's export reads the arrays at their full size).
+ * A voxel material's surface sets make the build assemble one texture array a map. A Play never waits for one to be
+ * encoded: a map whose array is still to be made draws the preview the backend holds of it (`SLOT_PREVIEW_SIDE`
+ * wide; an editor view asked for it), or, when a map has none yet, no voxel map ships and the worlds draw their plain
+ * looks; the answer counts those maps (`textureStandIns`), the arrays go on being made, and a later Play ships them
+ * whole. An export always waits for them (the voxel-world test's export reads the arrays at their full size).
  */
 import { mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -13,6 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readKtx2Layout, voxelSurfaceTextures, type MaterialVoxel } from '@thirdlight/project-model';
 
 import { FakeEditor } from '../../../packages/backend/src/test-editor';
+import { mustCommand } from '../../support/commands';
 import { api, establish, mkRequestId, mkSessionId, playContentOf, startBackend, upgrade, type TestBackend } from '../../../packages/backend/src/test-helpers';
 import { playStartStage, PLAY_START_STAGES } from '../../../packages/backend/src/play-start-progress';
 import { placeholderPng, placeholderSet } from '../../../tools/voxel-bench/texture-sets';
@@ -29,16 +31,8 @@ describe('Play start: texture arrays and progress', () => {
   afterAll(async () => {
     await tb.teardown();
   });
-  const revision = (): number => {
-    const r = tb.backend._test.service.readCapturedV3(PID);
-    if (!r.ok) throw new Error(r.error.code);
-    return r.read.revision;
-  };
-  const command = async (op: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
-    const r = await api(`${tb.authUrl}/api/v1/projects/${PID}/commands`, { body: { op, projectId: PID, expectedRevision: revision(), requestId: mkRequestId(), origin: { kind: 'mcp', clientId: 'play-start-test' }, args }, token: tb.adminToken, origin: null });
-    expect(r.status, `${op}: ${JSON.stringify(r.json)}`).toBe(200);
-    return r.json as Record<string, unknown>;
-  };
+  /** The command route as the support helpers send through it (the admin token, no origin header). */
+  const route = { projectId: PID, command: async (body: Record<string, unknown>) => (await api(`${tb.authUrl}/api/v1/projects/${PID}/commands`, { body, token: tb.adminToken, origin: null })).json as Record<string, unknown> };
   const progress = async (): Promise<Record<string, unknown>> => {
     const r = await fetch(`${tb.authUrl}/api/v1/projects/${PID}/play/progress`, { headers: { authorization: `Bearer ${tb.authToken}` } });
     expect(r.status).toBe(200);
@@ -69,7 +63,7 @@ describe('Play start: texture arrays and progress', () => {
     expect(playStartStage(Object.fromEntries(PLAY_START_STAGES.map((s) => [s, 1])), {})).toBe('answer');
   });
 
-  it('the first Play draws previews of arrays still being made and answers how many; the next Play has the arrays; progress reads the start under way', async () => {
+  it('a Play waits for no array encode: plain looks with no preview, the held previews once a view asked, the arrays once made; progress reads the start under way', async () => {
     const dir = join(tb.root, 'data', 'projects', PID, 'assets', 'voxel-textures');
     mkdirSync(dir, { recursive: true });
     for (const set of ['stone', 'timber'] as const) {
@@ -80,15 +74,15 @@ describe('Play start: texture arrays and progress', () => {
         utimesSync(file, (Date.now() - 60_000) / 1000, (Date.now() - 60_000) / 1000);
       }
     }
-    await command('importAssets', { folder: 'assets/voxel-textures' });
+    await mustCommand(route, 'importAssets', { folder: 'assets/voxel-textures' });
     const assets = (await api(`${tb.authUrl}/api/v1/projects/${PID}/commands`, { body: { op: 'queryAssets', projectId: PID, args: { limit: 100 } }, token: tb.adminToken, origin: null })).json as { assets: Array<{ assetId: string; sourcePath?: string }> };
     const tex = (name: string): string => assets.assets.find((a) => a.sourcePath === `assets/voxel-textures/${name}.png`)!.assetId;
     const voxel: MaterialVoxel = { id: 14, use: 'terrain', surfaces: { wall: { albedo: tex('stone-albedo'), normal: tex('stone-normal') }, floor: { albedo: tex('timber-albedo'), normal: tex('timber-normal') } } };
-    await command('setMaterial', { material: { materialId: 'clay', name: 'Clay', shader: 'standard', params: { color: '#a0603a' }, textures: {}, voxel } });
+    await mustCommand(route, 'setMaterial', { material: { materialId: 'clay', name: 'Clay', shader: 'standard', params: { color: '#a0603a' }, textures: {}, voxel } });
     // A voxel world in the scene: its materials' surfaces are what the build assembles arrays for.
     const made = await api(`${tb.authUrl}/api/v1/projects/${PID}/commands`, { body: { op: 'createVoxelWorld', projectId: PID, requestId: mkRequestId(), origin: { kind: 'mcp', clientId: 'play-start-test' }, args: { world: 'ground' } }, token: tb.adminToken, origin: null });
     expect(made.status, JSON.stringify(made.json)).toBe(200);
-    await command('createEntity', { sceneId: 'scene-main', kind: 'group', parentId: null, name: 'Ground', components: { voxelWorld: { world: 'ground' } } });
+    await mustCommand(route, 'createEntity', { sceneId: 'scene-main', kind: 'group', parentId: null, name: 'Ground', components: { voxelWorld: { world: 'ground' } } });
 
     expect(await progress()).toEqual({ ok: true, starting: false });
     const sid = mkSessionId();
@@ -114,9 +108,9 @@ describe('Play start: texture arrays and progress', () => {
     const one = await first;
     expect(one.status, JSON.stringify(one.json)).toBe(200);
     const a = one.json as { playSessionId: string; textureStandIns?: number; playContent: { path: string } };
-    // Both maps' arrays were still to be encoded: both ship as previews.
+    // Both maps' arrays were still to be encoded and nothing asked for a preview: no voxel map ships (plain looks).
     expect(a.textureStandIns).toBe(2);
-    expect(await arrayWidths(a)).toEqual({ albedo: 256, normal: 256 });
+    expect(await arrayWidths(a)).toEqual({});
     expect(await progress()).toEqual({ ok: true, starting: false });
 
     // The arrays themselves, made meanwhile: the slots route answers each whole (waiting for the one being made).
@@ -136,5 +130,25 @@ describe('Play start: texture arrays and progress', () => {
     const b = two.json as { playSessionId: string; textureStandIns?: number; playContent: { path: string } };
     expect(b.textureStandIns).toBeUndefined();
     expect(await arrayWidths(b)).toEqual({ albedo: SIDE, normal: SIDE });
+    const stopTwo = await api(`${tb.authUrl}/api/v1/projects/${PID}/play/${b.playSessionId}/stop`, { body: {}, token: tb.authToken });
+    expect(stopTwo.status, JSON.stringify(stopTwo.json)).toBe(200);
+    await editor.waitUntil(() => tb.backend._test.plays.activeFor(PID) === undefined);
+
+    // Other surfaces (the floor's and the wall's sets swapped: new arrays), their previews asked for as a view does.
+    const swapped: MaterialVoxel = { ...voxel, surfaces: { wall: voxel.surfaces!.floor!, floor: voxel.surfaces!.wall! } };
+    await mustCommand(route, 'setMaterial', { material: { materialId: 'clay', name: 'Clay', shader: 'standard', params: { color: '#a0603a' }, textures: {}, voxel: swapped } });
+    const swappedSets = voxelSurfaceTextures([{ shader: 'standard', voxel: swapped }])!;
+    for (const map of ['albedo', 'normal'] as const) {
+      const set = swappedSets.sets[map]!;
+      const r = await fetch(`${tb.authUrl}/api/v1/projects/${PID}/content/textures/slots`, { method: 'POST', headers: { authorization: `Bearer ${tb.authToken}`, 'content-type': 'application/json' }, body: JSON.stringify({ layers: set.layers, mode: set.mode, ...(set.height === true ? { height: true } : {}), preview: true }) });
+      expect(r.status, map).toBe(200);
+      expect(r.headers.get('x-thirdlight-preview'), map).toBe('1');
+      await r.arrayBuffer();
+    }
+    const three = await api(`${tb.authUrl}/api/v1/projects/${PID}/play`, { body: {}, token: tb.authToken });
+    expect(three.status, JSON.stringify(three.json)).toBe(200);
+    const c = three.json as { playSessionId: string; textureStandIns?: number; playContent: { path: string } };
+    expect(c.textureStandIns).toBe(2);
+    expect(await arrayWidths(c)).toEqual({ albedo: 256, normal: 256 });
   }, 120_000);
 });
