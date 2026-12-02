@@ -420,6 +420,22 @@ cut, and existing rivers left on v2 until edited (D939); (3) one softness for al
 lips rounded, no sharp-rock option; (4) far occlusion over 0.75 read open (inner corners lose their darkening) and the
 far cache rebake that would cure D830/D937 at the source; (5) 3 bank rings (the derive's pad) against gentle beaches (D935).
 
+**49f.12 close fixes, defaults** (each default chosen, owner to confirm):
+- **D939, rivers an older writer wrote**: nothing is rewritten on open. When a project loads (once a backend run), the
+  Problems name each spline whose record differs from what today's spline writer writes for it over the ground it
+  reads (`splines_need_rewriting`, one line a spline: an older writer version, or ground beside it changed since; no
+  version is stored, so the two are told apart by neither). The new voxel world op `rewriteSplines {world}` (a command,
+  no stored field) writes every spline of that world again as a change of it does: one stroke, one undo step on the
+  project's line, hand edits by the fit rule, `no_change` when none differs; the lines are checked again after it. Not
+  followed: the water bodies round a rewritten river (a later edit of either writes them), an undo of the rewrite
+  (its lines come back at the next load). No editor button: MCP and the command route send it; the Problems line says how.
+- **D941, far water's bank**: the strip a column further is made in the far brick job from that node's own bricks (the
+  ground at the strip's outer edge at or above the surface), so a rectangle on a node's box face is not carried past it
+  (the neighbour's ground is not in the job): a shore exactly on a node's edge shows its column edge as before 49f.10.
+- **Hand-over under soft ground**: feet in an open cell are lifted onto the fine collision met by a ray from one cell
+  over them (the soft fit's vertices stay inside their dual cube), never when that cell is solid.
+- **D935, D936 left open**: neither fix is bounded in a close (§9 49f.12 close fixes).
+
 ## 8. Progress
 
 | Item | Status |
@@ -1326,3 +1342,52 @@ backend made of the world by name, which a create's undo leaves (D938), removed 
 check by hand; slow list: `voxel-far-fine.test.ts` (the one slow file near the change) green; `tools/gate.sh check`
 RED at 95b4311d, 345 s (`gate-check-20261202-183206`: the pin table's test lacked geotiff; the voxel chapter had no
 heading naming `importHeightmap`), both fixed at 5021ee4e; `check --failed` GREEN, 31 s (`gate-check-20261202-183810`).
+
+### 49f.12 close fixes
+
+The review's should-list, in its order, each with a test at its boundary shown red with its fix removed.
+- **D940** (41412071): the readers take the size from the PNG (IHDR), JPEG (its frame header, segments walked through
+  the file), WebP, ASCII PGM and EXR (`dataWindow`, header read alone, at most 64 KB) header and refuse an image over
+  `HEIGHTMAP_WHOLE_PIXELS_MAX` before the file is read whole or decoded. Test (`heightmap-readers.test.ts`): headers
+  claiming 9000 × 9000 with no pixels after them are refused with the cap's answer; without the fix the PNG answers the
+  decoder's reason and the EXR three's ("Offset is outside the bounds of the DataView"), i.e. the decoder ran.
+- **The copied window** (0a374ff0): the bank's column window imports `LATTICE_WINDOW` and `TERRAIN_MESHER_REACH`.
+  No behaviour changes (the values are equal), so no test can fail with it undone; the copy is gone.
+- **D941** (1ce35847): `farLiquidBankRects` (voxel `far-liquid-build.ts`, run in the far brick job beside
+  `farLiquidRects`) adds a strip of a rectangle's height a column further only over runs of columns whose ground (the
+  node's bricks, `farBricksInside`) stands at or above the surface at the column's outer edge, corners alike, never
+  past the node; the page draws the rectangles as they come. Test (`far-liquid-build.test.ts`): a pool perched on a
+  drop gets strips west, north, south and the two west corners and none east; with the ground test bypassed the east
+  strip and its corners come back (red). The page's and the sea's tests now read the channel's rectangles first.
+- **D939** (aab67f3f): `splines_need_rewriting` and `rewriteSplines` (§7). Test over HTTP
+  (`voxel-splines-rewrite.test.ts`): a project whose river record holds another writer's cells, opened by a second
+  backend, lists the river in its Problems; `rewriteSplines` gives the cells of the river written fresh, withdraws the
+  line, answers `no_change` again, and one undo gives back every file of the world folder. With the check removed the
+  Problems never list it (red after the wait).
+- **The hand-over under soft ground** (290cd561): the test (`collision-ready.test.ts`, a body against a dug wall's
+  foot on a coarse floor at the cells' surface) failed as written: the soft surface over the body's axis lay at
+  −0.864 m, its feet at −0.95 m, not lifted (its feet in an open cell). `riseAt` now lifts such feet onto the fine
+  collision met by a ray from a cell over them; the test ends on the surface (lifted 1); the 3 m ceiling case still
+  lifts nothing.
+- **D935, D936: not fixed, left open.** D935: the bank rings stop at the derive's pad (`LIQUID_BANK_RINGS` = the world
+  rules' job radius every derive reads); following a gentle beach further needs a wider pad for every derive, or the
+  last ring's top dipping its outer corners under the ground. D936: a liquid top is a quad of one height (the medium
+  quad stores a box's two corners), so a falling column's top cannot slope. Both are a liquid-part layout step
+  (derived) with the fluid shader reading sloped tops: a sub-phase item, not a close fix.
+
+**The slow list's touched files**, once, capped: far-liquid-channel, far-world, world-host, collision, liquid-derive
+(5 files, 47 tests, green, 287 s); voxel-fluid-formats (7 tests, green, 144 s).
+
+**Pictures** (`run.mjs pictures --only L30,L31,L35,L38,L40,L41`, capped; far cache 1495 = 1495). The six-picture run
+was cut by its 540 s bound during the pond (the five before it taken, read from the run's raw folder); the bench water
+it left was taken out (`run.mjs bench-water remove`, revision 1511, far current), L41 taken alone: **UNSETTLED (the
+light volume)**, a red not traced here (lighting untouched in 49f-b). Each opened beside `work/49f.10/after2` (L35
+beside 49f-a's pack); motion unverified.
+- **L30** river. Sees: the curved banks as before; the water bluer, a paler band along its far edge. Wrong: nothing new.
+  Sure the edges are unchanged; the colour is the water's moment (near field, which the far change does not draw).
+- **L31** fall. Sees: the same stepped white sawtooth down the slope (D936). Wrong: D936, as before. Sure.
+- **L35** sea shore. Sees: the same as 49f-a's take: the near sea, the far sea's pale band to the horizon, black sky
+  over it. Wrong: nothing new. Sure (no far shelf seen; no drop beside far water in this view: D941's case unverified
+  in a picture).
+- **L38** lake bank, **L40** river bank. Sees: waterlines and foam as 49f.10's; only the ripples' pattern differs. Sure.
+- **L41** pond (UNSETTLED). Sees: the pond's curved waterline at the kerb's foot, foam along it. Wrong: not settled.
