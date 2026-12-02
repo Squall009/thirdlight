@@ -12,9 +12,10 @@
  *   same fluid block the near fluid shader draws (its record, else the
  *   defaults in its stand-in colour), a vertex at a time, so a record's
  *   change makes the groups again.
- * - **Bank.** Each rectangle is drawn a column past its own on every side
- *   ({@link FAR_LIQUID_BANK_COLUMNS}), under the far ground beside it, so a
- *   far shore shows no square edge or gap.
+ * - **Bank.** The rectangles come with their bank strips (`@thirdlight/voxel`
+ *   `farLiquidBankRects`: a column further where the far ground beside stands
+ *   at or above the surface), so a far shore shows no square edge or gap and
+ *   no shelf stands over a drop; drawn as they come.
  * - **Where.** Hidden in the chunks the near field draws at level 0 (where
  *   the fluid shader draws the liquid itself), drawn everywhere else the far
  *   field has the node: over the coarser near rings' ground too, which draw
@@ -38,15 +39,6 @@ const { Discard, Fn, If, attribute, positionWorld, vec4 } = TSL;
 
 /** Node columns a side one far water draw holds (one level, every height): as the far nodes' groups. */
 export const FAR_LIQUID_GROUP_NODES = 8;
-
-/**
- * Columns of its node's level each far water rectangle is drawn past its own on every side, flat at its height: the
- * channel stores the surface by whole columns, so its edge would stand square over a bank that slopes up through the
- * column beside it (or leave a gap where the far ground rounds away). Carried one column under that ground, the far
- * ground drawn over the surface hides it by depth and the waterline is the ground's, as the near tops' bank
- * (`@thirdlight/voxel` derived-liquid-bank.ts). Drawn only: the channel is unchanged.
- */
-export const FAR_LIQUID_BANK_COLUMNS = 1;
 
 /** How a liquid looks from far: its colour (linear), roughness and glow (linear, black: none). */
 export interface FarLiquidLook {
@@ -232,9 +224,8 @@ export class FarLiquidView {
 }
 
 /**
- * A group's far water as one geometry: a quad a rectangle of each node's channel at its surface's height, carried
- * {@link FAR_LIQUID_BANK_COLUMNS} past it on every side, positions in metres from the group's corner, normals up, each
- * vertex its liquid's look.
+ * A group's far water as one geometry: a quad a rectangle of each node's channel (its bank strips among them) at its
+ * surface's height, positions in metres from the group's corner, normals up, each vertex its liquid's look.
  */
 export function farLiquidGeometry(grid: ChunkGrid, g: { readonly level: number; readonly cell: readonly [number, number, number] }, nodes: ReadonlyArray<{ readonly node: MipNode; readonly rects: Uint16Array }>, lookOf: (material: number) => FarLiquidLook): THREE.BufferGeometry {
   let quads = 0;
@@ -253,10 +244,10 @@ export function farLiquidGeometry(grid: ChunkGrid, g: { readonly level: number; 
     const z0 = node.nz * grid.edge * cell - g.cell[2];
     const y0 = node.ny * grid.edge * cell;
     for (let r = 0; r < rects.length; r += FAR_LIQUID_RECT_FIELDS) {
-      const ax = (x0 + (rects[r]! - FAR_LIQUID_BANK_COLUMNS) * cell) * m;
-      const az = (z0 + (rects[r + 1]! - FAR_LIQUID_BANK_COLUMNS) * cell) * m;
-      const bx = (x0 + (rects[r + 2]! + FAR_LIQUID_BANK_COLUMNS) * cell) * m;
-      const bz = (z0 + (rects[r + 3]! + FAR_LIQUID_BANK_COLUMNS) * cell) * m;
+      const ax = (x0 + rects[r]! * cell) * m;
+      const az = (z0 + rects[r + 1]! * cell) * m;
+      const bx = (x0 + rects[r + 2]! * cell) * m;
+      const bz = (z0 + rects[r + 3]! * cell) * m;
       const y = (y0 + (rects[r + 4]! / FAR_LIQUID_HEIGHT_STEPS) * cell) * m;
       const id = rects[r + 5]!;
       let l = looks.get(id);

@@ -10,7 +10,6 @@ import { describe, expect, it } from 'vitest';
 import { chunkGrid, createDenseChunk, farLiquidRects, FarLiquidTops, FloatingOrigin, localIndex, MATERIAL_BITS, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGridSide, SHAPE_FULL, VOXEL_ROLE, VOXEL_SIZE_M, WETNESS_MAX, type FarNodeDraw } from '@thirdlight/voxel';
 import { litScene, wgslOf, wgslRenderer } from './test-wgsl';
 import { voxelStandInLook } from './voxel-chunk-view';
-import { FAR_LIQUID_BANK_COLUMNS } from './voxel-far-liquid';
 import { VoxelFarView } from './voxel-far-mesh';
 import { VoxelFluidLooks } from './voxel-liquid-draw';
 import { VOLUME_READ_KEY } from './voxel-light-volume-layout';
@@ -53,9 +52,8 @@ describe('the far water', () => {
     expect(v.nodes, 'no node draw for a node of water and air').toBe(0);
     const mesh = v.liquid!.root.children[0] as THREE.Mesh;
     const pos = mesh.geometry.getAttribute('position');
-    // The surface 6 cells up (3 m), over 6 by 4 columns of 2 m (cells 0–23 by 0–15), carried a column (2 m) past
-    // them on every side under the far ground.
-    expect(FAR_LIQUID_BANK_COLUMNS).toBe(1);
+    // The surface 6 cells up (3 m), over 6 by 4 columns of 2 m (cells 0–23 by 0–15), drawn as the rectangles come (their
+    // bank strips are the far brick job's, `@thirdlight/voxel` far-liquid-build.ts).
     const ys = new Set<number>();
     const xs: number[] = [];
     const zs: number[] = [];
@@ -65,7 +63,7 @@ describe('the far water', () => {
       zs.push(pos.getZ(i));
     }
     expect([...ys]).toEqual([3]);
-    expect([Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)]).toEqual([-2, 14, -2, 10]);
+    expect([Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)]).toEqual([0, 12, 0, 8]);
     const look = mesh.geometry.getAttribute('farLiquidLook');
     const want = new THREE.Color('#2a5fc0');
     expect([look.getX(0), look.getY(0), look.getZ(0), look.getW(0)].map((n) => +n.toFixed(4))).toEqual([want.r, want.g, want.b, 0.2].map((n) => +n.toFixed(4)));

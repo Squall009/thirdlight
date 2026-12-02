@@ -1102,9 +1102,11 @@ draw a group), opaque, in the main scene beside the far shade and sorted against
 `VoxelFluidLooks.farLook`), the scene's fog, the surface's own up normal (no waves, ripples or refraction). It is
 hidden in the chunks the near field draws at level 0 (the near cover's `levelZero`, where the fluid shader draws the
 liquid itself) and drawn everywhere else a far node is, over the coarser near rings' ground too (they draw no
-liquid). Each rectangle is drawn one column of its level past its own on every side (`FAR_LIQUID_BANK_COLUMNS`, 49f.10;
-drawn only, the channel unchanged), under the far ground beside it, which hides it by depth: no square edge or gap at
-a far shore. At the detail ring's edge the two meet on a chunk face: the near surface exact, the far one rounded to an
+liquid). Each rectangle is carried one column of its level further on a side, in strips of the columns beside it,
+where the node's own ground (its bricks) stands at or above the surface at the column's outer edge
+(`farLiquidBankRects`, made in the far brick job; drawn only, the channel unchanged), so the far ground hides the strip
+by depth: no square edge or gap at a far shore, and no flat shelf over a drop (a fall's step, a thin rim, the world's
+edge) or past the node's own columns. At the detail ring's edge the two meet on a chunk face: the near surface exact, the far one rounded to an
 eighth of its node's cell (0.25 m at 2 m), in the flat look. Fine nodes (levels 0–1) and the mesh fallback draw no
 far water. The sea is drawn where far nodes are (to the world's edge), not past it.
 
