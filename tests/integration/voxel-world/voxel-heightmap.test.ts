@@ -168,6 +168,21 @@ describe('a world from a heightmap', () => {
     expect(partial).toBeGreaterThan(W * H);
   }, 60_000);
 
+  it("the form's preview: queryVoxels {heightmap} reads the image as the import does, with the extent and heights it would make", async () => {
+    const q = await post({ op: 'queryVoxels', projectId: PROJECT, args: { heightmap: { image: 'maps/vale.png', metresPerPixel: 2, origin: [-23.75, 10.25], heights: { black: -5, white: 60 } } } });
+    expect(q.status, JSON.stringify(q.json).slice(0, 300)).toBe(200);
+    const h = q.json['heightmap'] as { format: string; width: number; height: number; extent: unknown; heights: { min: number; max: number } };
+    expect([h.format, h.width, h.height]).toEqual(['png', 24, 16]);
+    expect(h.extent).toEqual({ min: [-23.75, 10.25], max: [24.25, 42.25] });
+    // The image's samples (the field and the control point) mapped as the import maps them.
+    const units = Array.from(neutralField(24, 16).samples, (v) => Math.round(v * 65535));
+    units[7 * 24 + 10] = 50_000;
+    expect(h.heights.min).toBeCloseTo(-5 + (Math.min(...units) / 65535) * 65, 3);
+    expect(h.heights.max).toBeCloseTo(-5 + (Math.max(...units) / 65535) * 65, 3);
+    const bad = await post({ op: 'queryVoxels', projectId: PROJECT, args: { heightmap: { image: 'maps/none.png' } } });
+    expect(code(bad)).toBe('heightmap_unreadable');
+  });
+
   it('an image the readers cannot read is refused naming its format; nothing is made', async () => {
     const gif = image('sky.gif', new TextEncoder().encode('GIF89a\u0001\u0000\u0001\u0000\u0000\u0000\u0000'));
     const r = await voxelOp('createVoxelWorld', { world: 'nope', start: { kind: 'heightmap', image: gif, metresPerPixel: 1, heights: { black: 0, white: 10 }, material: GROUND } });
@@ -209,6 +224,15 @@ describe('importHeightmap', () => {
       // (−20, 0): outside the image (−8 … 8 m): untouched.
       expect(at(-20, y, 0), `uncovered column, row ${y}`).toBe(flatAt(y));
     }
+
+    // The far cache is built after it, at the import's revision.
+    let far = await fetch(`${base()}/api/v1/projects/${PROJECT}/voxels/plain/far`, { headers: { authorization: `Bearer ${TOKEN}` } });
+    for (let i = 0; i < 120 && far.status !== 200; i++) {
+      await new Promise((ok) => setTimeout(ok, 250));
+      far = await fetch(`${base()}/api/v1/projects/${PROJECT}/voxels/plain/far`, { headers: { authorization: `Bearer ${TOKEN}` } });
+    }
+    expect(far.status).toBe(200);
+    expect(((await far.json()) as { manifest: { revision: number } }).manifest.revision).toBe(revBefore + 1);
 
     const undone = await lineStep('undo');
     expect(undone.status, JSON.stringify(undone.json).slice(0, 400)).toBe(200);

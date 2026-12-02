@@ -375,7 +375,7 @@ export function createBackend(
   }, openHeightmap);
   structureCommands = new StructureCommands(service, voxelWorlds, undoTimeline, stampImageDecode, farJobs.plants?.bind(farJobs));
   // An agent's reads of the worlds, through the same open worlds the commands edit.
-  const voxelQueries = new VoxelQueries({ worlds: voxelWorlds, projectDir: (projectId) => service.projectDir(projectId), scenes: storedScenes });
+  const voxelQueries = new VoxelQueries({ worlds: voxelWorlds, projectDir: (projectId) => service.projectDir(projectId), scenes: storedScenes, open: openHeightmap });
   const voxels = makeVoxelRoutes({ worlds: voxelWorlds, worldDir: (projectId, world) => plantWorldDir(service.projectDir(projectId), world), projectDir: (projectId) => service.projectDir(projectId), requireAuth, sendJson, sendError, recordProblem, onApplied: (projectId, change) => channel.sendVoxelsChanged(projectId, change), run: (projectId, envelope) => structureCommands!.voxelCommand(projectId, envelope), query: (projectId, args) => voxelQueries.query(projectId, args), onScenes: (projectId, results, origin) => {
       for (const m of results) if (m.ok && !m.duplicated) notifyMutationApplied(projectId, m.requestId, m.revision, (typeof origin === 'object' && origin !== null && !Array.isArray(origin) ? origin : null) as OriginDoc | null, m.change, (m as { sceneId?: string }).sceneId);
     } });
