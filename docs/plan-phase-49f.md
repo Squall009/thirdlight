@@ -1503,3 +1503,11 @@ the column beside keeps its strip. Render spec §4, voxel-engine §3 and the far
 **The check** (generators changed nothing; build, lint, docs check by hand first): `tools/gate.sh check` at 2c5763e2
 (this block and the docs uncommitted) GREEN, 353 s (`gate-check-20261202-231109`: 1002 unit files, 4 skipped, the boot
 check 5 of 5).
+
+### 49f-c opening
+
+**The slow list, run once** at bcfd4962 before any 49f-c change (`TL_UNIT_SET=slow`, three batches in a `systemd-run`
+scope capped at 14 G, 1100 % CPU, 6 workers; seconds are each file's own time in its batch): all green, 29 files, 318
+tests, 375 s wall (177 + 112 + 86). Against 49f-b's opening: every file within its spread; the four largest 58–170 s
+(far-world 170, stream-levels 149, derived 110, stream-speed 105; voxel-fluid-formats 58 against 137); `walk.test.ts`
+1 s and `fbx.test.ts` 9 s again (cached worlds). No red, no D-row.
