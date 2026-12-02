@@ -12,7 +12,8 @@
  * them reads part of a file): PNG (the model's one PNG decoder, 1 to 16 bits),
  * JPEG (jpeg-js), WebP (libwebp's decoder), ASCII PGM and EXR (three's
  * decoder); those are held as one sample a pixel, up to
- * {@link HEIGHTMAP_WHOLE_PIXELS_MAX}.
+ * {@link HEIGHTMAP_WHOLE_PIXELS_MAX}, a cap checked on the size the header
+ * gives before the file is read whole or decoded.
  *
  * A sample is the pixel's first channel as stored (grey; red of a colour
  * image). Its range: 0 … 2^bits − 1 for an integer format (255 for 8-bit
@@ -22,6 +23,7 @@ import { promises as fsp } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import { decodePngRgba } from '@thirdlight/project-model/png';
+import { imageDimensions } from '@thirdlight/asset-pipeline';
 import { decodeExrChannel } from '@thirdlight/three-adapter/exr-decode';
 import { HeightmapUnreadable, type HeightmapOpen, type HeightSource } from '@thirdlight/workspace';
 import { fromFile } from 'geotiff';
@@ -54,9 +56,18 @@ const refused = (why: string): never => {
   throw new HeightmapUnreadable(why);
 };
 
+/**
+ * Refuses an image read whole that is over the cap. Called with the size its header gives, before the file is read or
+ * decoded: a decoder holds several copies of the pixels, so an over-cap image refused only after it would already have
+ * taken the memory the cap is there to keep.
+ */
+function capWhole(format: string, width: number, height: number): void {
+  if (width * height > HEIGHTMAP_WHOLE_PIXELS_MAX) refused(`the ${format} image is ${width} × ${height} pixels, over the ${HEIGHTMAP_WHOLE_PIXELS_MAX} a ${format} is read whole up to: save it as TIFF, PGM, PFM or raw 16-bit, which are read a strip at a time`);
+}
+
 /** A source held whole: the rows are views of one array. */
 function wholeSource(format: string, width: number, height: number, unitMax: number, samples: ArrayLike<number>): HeightSource {
-  if (width * height > HEIGHTMAP_WHOLE_PIXELS_MAX) refused(`the ${format} image is ${width} × ${height} pixels, over the ${HEIGHTMAP_WHOLE_PIXELS_MAX} a ${format} is read whole up to: save it as TIFF, PGM, PFM or raw 16-bit, which are read a strip at a time`);
+  capWhole(format, width, height);
   return {
     format,
     width,
@@ -160,6 +171,7 @@ export const openHeightmap: HeightmapOpen = async (projectDir, spec) => {
       const [w, h, max] = [Number(values[1]), Number(values[2]), Number(values[3])];
       if (!(w > 0 && h > 0 && max > 0 && max < 65536)) refused('the PGM header holds no valid size and maximum');
       if (head[1] === 0x32) {
+        capWhole('pgm', w, h);
         const text = (await readFile(path)).toString('latin1').replace(/#[^\n]*/g, ' ');
         const nums = text.trim().split(/\s+/).slice(4).map(Number);
         if (nums.length < w * h) refused(`the ASCII PGM holds ${nums.length} samples, not ${w * h}`);
@@ -189,6 +201,9 @@ export const openHeightmap: HeightmapOpen = async (projectDir, spec) => {
     if (head[0] === 0x42 && head[1] === 0x4d) return await bmpSource(fh, head, size).then((s) => ((kept = true), s));
     const whole = async (): Promise<Uint8Array> => new Uint8Array(await readFile(path));
     if (head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47) {
+      const dims = imageDimensions(head, 'image/png');
+      if (dims === null) return refused('the PNG header could not be read');
+      capWhole('png', dims.width, dims.height);
       const bytes = await whole();
       const depth = bytes[24]!;
       const png = decodePngRgba(bytes, { maxPixels: HEIGHTMAP_WHOLE_PIXELS_MAX, inflate: (d, maxOut) => inflateSync(d, { maxOutputLength: maxOut }), channel16: true });
@@ -197,9 +212,21 @@ export const openHeightmap: HeightmapOpen = async (projectDir, spec) => {
       // An 8-bit (or palette) image's samples were scaled up by 257: its own 0 … 255 again.
       return depth === 16 ? wholeSource('png', png.png.width, png.png.height, 65535, s) : wholeSource('png', png.png.width, png.png.height, 255, Uint16Array.from(s, (v) => v / 257));
     }
-    if (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return firstChannel('jpeg', await decodeImage(await whole(), 'jpeg', HEIGHTMAP_WHOLE_PIXELS_MAX).catch((e: unknown) => refused(`the JPEG could not be read: ${e instanceof Error ? e.message : String(e)}`)));
-    if (String.fromCharCode(...head.subarray(0, 4)) === 'RIFF' && String.fromCharCode(...head.subarray(8, 12)) === 'WEBP') return firstChannel('webp', await decodeImage(await whole(), 'webp', HEIGHTMAP_WHOLE_PIXELS_MAX).catch((e: unknown) => refused(`the WebP could not be read: ${e instanceof Error ? e.message : String(e)}`)));
+    if (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) {
+      const dims = await jpegSize(fh, size);
+      if (dims === null) return refused('the JPEG holds no frame header');
+      capWhole('jpeg', dims.width, dims.height);
+      return firstChannel('jpeg', await decodeImage(await whole(), 'jpeg', HEIGHTMAP_WHOLE_PIXELS_MAX).catch((e: unknown) => refused(`the JPEG could not be read: ${e instanceof Error ? e.message : String(e)}`)));
+    }
+    if (String.fromCharCode(...head.subarray(0, 4)) === 'RIFF' && String.fromCharCode(...head.subarray(8, 12)) === 'WEBP') {
+      const dims = imageDimensions(head, 'image/webp');
+      if (dims === null) return refused('the WebP header could not be read');
+      capWhole('webp', dims.width, dims.height);
+      return firstChannel('webp', await decodeImage(await whole(), 'webp', HEIGHTMAP_WHOLE_PIXELS_MAX).catch((e: unknown) => refused(`the WebP could not be read: ${e instanceof Error ? e.message : String(e)}`)));
+    }
     if (head[0] === 0x76 && head[1] === 0x2f && head[2] === 0x31 && head[3] === 0x01) {
+      const dims = await exrSize(fh, size);
+      capWhole('exr', dims.width, dims.height);
       let exr: ReturnType<typeof decodeExrChannel>;
       try {
         exr = decodeExrChannel(await whole());
@@ -215,6 +242,70 @@ export const openHeightmap: HeightmapOpen = async (projectDir, spec) => {
     if (!kept) await fh.close().catch(() => undefined);
   }
 };
+
+/** A JPEG's size from its frame header, its segments walked through the file (an EXIF or XMP block can put it far in). */
+async function jpegSize(fh: FileHandle, size: number): Promise<{ width: number; height: number } | null> {
+  const seg = new Uint8Array(9);
+  let at = 2;
+  while (at + 4 <= size) {
+    await fh.read(seg, 0, 9, at);
+    if (seg[0] !== 0xff) return null;
+    const marker = seg[1]!;
+    if (marker === 0xff) {
+      at += 1;
+      continue;
+    }
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) {
+      at += 2;
+      continue;
+    }
+    if (marker === 0xd9 || marker === 0xda) return null;
+    const length = (seg[2]! << 8) | seg[3]!;
+    if (length < 2) return null;
+    // Every SOF marker but the DHT (c4), JPG (c8) and DAC (cc) segments that share its range.
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+      const height = (seg[5]! << 8) | seg[6]!;
+      const width = (seg[7]! << 8) | seg[8]!;
+      return width > 0 && height > 0 ? { width, height } : null;
+    }
+    at += 2 + length;
+  }
+  return null;
+}
+
+/** The longest EXR header read for its data window (its attributes come first; a usual header is well under a KB). */
+const EXR_HEADER_BYTES_MAX = 64 * 1024;
+
+/** An EXR's size from its header's `dataWindow` (box2i: x and y min, x and y max, inclusive), read before any pixel. */
+async function exrSize(fh: FileHandle, size: number): Promise<{ width: number; height: number }> {
+  const b = new Uint8Array(Math.min(size, EXR_HEADER_BYTES_MAX));
+  await fh.read(b, 0, b.length, 0);
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const cstr = (from: number): [string, number] => {
+    let end = from;
+    while (end < b.length && b[end] !== 0) end++;
+    if (end >= b.length) refused('the EXR header is cut short or too long to read');
+    return [String.fromCharCode(...b.subarray(from, end)), end + 1];
+  };
+  let at = 8;
+  for (;;) {
+    const [name, afterName] = cstr(at);
+    if (name === '') break;
+    const [type, afterType] = cstr(afterName);
+    if (afterType + 4 > b.length) refused('the EXR header is cut short or too long to read');
+    const length = v.getInt32(afterType, true);
+    const body = afterType + 4;
+    if (length < 0 || body + length > b.length) refused('the EXR header is cut short or too long to read');
+    if (name === 'dataWindow' && type === 'box2i' && length === 16) {
+      const width = v.getInt32(body + 8, true) - v.getInt32(body, true) + 1;
+      const height = v.getInt32(body + 12, true) - v.getInt32(body + 4, true) + 1;
+      if (!(width > 0 && height > 0)) refused('the EXR data window is empty');
+      return { width, height };
+    }
+    at = body + length;
+  }
+  return refused('the EXR header names no data window');
+}
 
 function firstChannel(format: string, img: { width: number; height: number; data: Uint8Array }): HeightSource {
   const s = new Uint8Array(img.width * img.height);

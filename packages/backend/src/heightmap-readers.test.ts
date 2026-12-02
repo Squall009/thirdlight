@@ -5,14 +5,15 @@
  * within its format's precision, rows in the file's top-to-bottom order
  * (BMP and PFM store theirs bottom first, three's EXR decoder hands them so),
  * row windows equal to the whole, the GeoTIFF's no-data tag read, and a file
- * the readers cannot read refused with an answer naming it.
+ * the readers cannot read refused with an answer naming it. An image read
+ * whole that is over the pixel cap is refused from its header alone.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { HeightmapUnreadable, type HeightSource } from '@thirdlight/workspace';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bmpOf, exrOf, jpegOf, neutralField, pfmOf, pgmOf, pngOf, r16Of, tiffOf, webpOf } from './heightmap-fixtures';
-import { openHeightmap } from './heightmap-readers';
+import { HEIGHTMAP_WHOLE_PIXELS_MAX, openHeightmap } from './heightmap-readers';
 import { testTempBase } from './testing';
 
 const W = 40;
@@ -90,5 +91,32 @@ describe('the heightmap readers', () => {
     await expect(openHeightmap(dir, { image: raw })).rejects.toThrow(HeightmapUnreadable);
     await expect(openHeightmap(dir, { image: raw, size: [W, H + 1] })).rejects.toThrow(/not the 2480 of 40 × 31/);
     await expect(openHeightmap(dir, { image: 'maps/none.png' })).rejects.toThrow(/not in the project folder/);
+  });
+
+  it('an image read whole is refused over the pixel cap from its header, before any decoder runs', async () => {
+    // Each file is a header claiming 9000 × 9000 pixels with no pixel data after it (a truncated or patched small
+    // image): a decoder handed one fails with its own reason (or allocates the claimed pixels first), so the cap's
+    // answer is proof the refusal came from the header before the file was decoded.
+    const side = 9000;
+    expect(side * side).toBeGreaterThan(HEIGHTMAP_WHOLE_PIXELS_MAX);
+    const be32 = (b: Uint8Array, at: number, n: number): void => new DataView(b.buffer, b.byteOffset).setUint32(at, n, false);
+    const png = pngOf(field, 16).slice(0, 33);
+    be32(png, 16, side);
+    be32(png, 20, side);
+    const jpg = jpegOf(field);
+    let sof = 2;
+    while (!(jpg[sof] === 0xff && jpg[sof + 1] === 0xc0)) sof++;
+    const jpgHead = jpg.slice(0, sof + 19);
+    new DataView(jpgHead.buffer).setUint16(sof + 5, side, false);
+    new DataView(jpgHead.buffer).setUint16(sof + 7, side, false);
+    const exr = exrOf(field);
+    const dw = new TextDecoder('latin1').decode(exr).indexOf('dataWindow\0box2i\0') + 'dataWindow\0box2i\0'.length + 4;
+    new DataView(exr.buffer).setInt32(dw + 8, side - 1, true);
+    new DataView(exr.buffer).setInt32(dw + 12, side - 1, true);
+    const exrHead = exr.slice(0, dw + 16 + 200);
+    const pgm = new TextEncoder().encode(`P2\n${side} ${side}\n255\n0 1 2 3\n`);
+    for (const [name, bytes, format] of [['big.png', png, 'png'], ['big.jpg', jpgHead, 'jpeg'], ['big.exr', exrHead, 'exr'], ['bigA.pgm', pgm, 'pgm']] as const) {
+      await expect(openHeightmap(dir, { image: put(name, bytes) })).rejects.toThrow(`the ${format} image is ${side} × ${side} pixels, over the ${HEIGHTMAP_WHOLE_PIXELS_MAX}`);
+    }
   });
 });
