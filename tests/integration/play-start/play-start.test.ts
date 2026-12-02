@@ -150,5 +150,8 @@ describe('Play start: texture arrays and progress', () => {
     const c = three.json as { playSessionId: string; textureStandIns?: number; playContent: { path: string } };
     expect(c.textureStandIns).toBe(2);
     expect(await arrayWidths(c)).toEqual({ albedo: 256, normal: 256 });
+    const stopThree = await api(`${tb.authUrl}/api/v1/projects/${PID}/play/${c.playSessionId}/stop`, { body: {}, token: tb.authToken });
+    expect(stopThree.status, JSON.stringify(stopThree.json)).toBe(200);
+    await editor.waitUntil(() => tb.backend._test.plays.activeFor(PID) === undefined);
   }, 120_000);
 });

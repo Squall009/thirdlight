@@ -53,6 +53,9 @@ function trimOrigin(origin: string): string {
  * A narrow HTTP client bound to one backend origin + token. All methods hit
  * the authoring-origin routes documented in sessions.md.
  */
+/** How long a Play start's progress read may take (it is read when a start outlasted the client's own bound). */
+export const PLAY_PROGRESS_READ_MS = 10_000;
+
 export class BackendClient {
   private readonly origin: string;
   private readonly token: string;
@@ -77,10 +80,10 @@ export class BackendClient {
    * busy past its keep-alive time (a long synchronous step), the server's idle timer fires before it reads the
    * waiting request and resets the socket.
    */
-  private async request(method: string, path: string, body?: unknown, resendable = method === 'GET'): Promise<BackendResponse> {
+  private async request(method: string, path: string, body?: unknown, resendable = method === 'GET', timeoutMs = this.timeoutMs): Promise<BackendResponse> {
     const url = `${this.origin}${path}`;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const send = (): Promise<Response> => fetch(url, {
         method,
@@ -180,6 +183,12 @@ export class BackendClient {
   /** POST start a play session for the project (body: `{ options?: { demo? } }`). */
   startPlay(projectId: string, body: Record<string, unknown>): Promise<BackendResponse> {
     return this.request('POST', `/api/v1/projects/${encodeURIComponent(projectId)}/play`, body);
+  }
+
+  /** GET where the project's Play start is while its answer is awaited (`PlayStartProgress`). */
+  playProgress(projectId: string): Promise<BackendResponse> {
+    // Read after a start outlasted this client's bound: its own bound, as the backend may be busy with that start.
+    return this.request('GET', `/api/v1/projects/${encodeURIComponent(projectId)}/play/progress`, undefined, true, Math.max(this.timeoutMs, PLAY_PROGRESS_READ_MS));
   }
 
   /** POST stop an active play session. */

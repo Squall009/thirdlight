@@ -192,25 +192,25 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
 
   const playStartRoute = async (req: IncomingMessage, res: ServerResponse, projectId: string): Promise<void> => {
     starting.set(projectId, (starting.get(projectId) ?? 0) + 1);
+    // Where the backend's part of the start goes (ms per stage; the closure's are `closure.*`), read meanwhile by `…/play/progress`.
+    const under = progress.begin(projectId, performance.now());
     try {
-      await playStart(req, res, projectId);
+      await playStart(req, res, projectId, under);
     } finally {
+      progress.end(projectId, under);
       const n = (starting.get(projectId) ?? 1) - 1;
-      if (n > 0) starting.set(projectId, n);
-      else starting.delete(projectId);
+      void (n > 0 ? starting.set(projectId, n) : starting.delete(projectId));
     }
   };
 
-  const playStart = async (req: IncomingMessage, res: ServerResponse, projectId: string): Promise<void> => {
+  const playStart = async (req: IncomingMessage, res: ServerResponse, projectId: string, under: ReturnType<typeof progress.begin>): Promise<void> => {
     const authError = requireAuth(req, projectId, false);
     if (authError !== null) {
       sendError(res, authError);
       return;
     }
     const scope = tokenScope(bearerToken(req), req);
-    const tStart = performance.now();
-    // Where the backend's part of a Play start goes (ms per stage; the closure's are `closure.*`), read meanwhile by `…/play/progress`.
-    const { done: buildTimings, closure: closureTimings } = progress.begin(projectId, res, tStart);
+    const { startedAt: tStart, done: buildTimings, closure: closureTimings } = under;
     let tMark = tStart;
     const mark = (stage: string): void => {
       const t = performance.now();

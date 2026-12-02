@@ -69,9 +69,9 @@ export function startProgressOf(s: StartUnderWay | undefined, now: number): Play
 }
 
 /**
- * Each project's newest Play start under way: `begin` gives the start route the two tables it fills as its stages end
- * (dropped when its answer's connection closes; a newer start of the project replaces it), `route` answers
- * `GET …/play/progress`.
+ * Each project's newest Play start under way: `begin` makes the two tables the start route fills as its stages end,
+ * `end` drops them once the route is done (whether or not its caller still waits: a caller that gave up reads where
+ * the start went on), `route` answers `GET …/play/progress`.
  */
 export function startProgressRegistry(deps: {
   readonly requireAuth: (req: IncomingMessage, projectId: string, adminOnly: boolean) => SessionError | null;
@@ -80,13 +80,13 @@ export function startProgressRegistry(deps: {
 }) {
   const underWay = new Map<string, StartUnderWay>();
   return {
-    begin(projectId: string, res: ServerResponse, startedAt: number): { done: Record<string, number>; closure: Record<string, number> } {
+    begin(projectId: string, startedAt: number): StartUnderWay & { done: Record<string, number>; closure: Record<string, number> } {
       const mine = { startedAt, done: {} as Record<string, number>, closure: {} as Record<string, number> };
       underWay.set(projectId, mine);
-      res.once('close', () => {
-        if (underWay.get(projectId) === mine) underWay.delete(projectId);
-      });
       return mine;
+    },
+    end(projectId: string, mine: StartUnderWay): void {
+      if (underWay.get(projectId) === mine) underWay.delete(projectId);
     },
     route(req: IncomingMessage, res: ServerResponse, projectId: string): void {
       const authError = deps.requireAuth(req, projectId, false);

@@ -606,7 +606,11 @@ export const TOOL_DETAILS = {
     '(as the file check\'s check): check.reimported [{assetId, file, version, reason file_changed|converted_again, oldDigest, newDigest}], check.failed, check.rebuilt; ' +
     'each re-import is also a Problems line (code asset_reimported, tl_diagnostics). ' +
     'A missing asset file a start scene draws refuses the start, naming every missing file at once in error.missingFiles [{assetId, kind, path, inStart, code}]; ' +
-    'missing files no start scene draws are stood in for (magenta box, checker texture, silence) and listed in the result\'s placeholders.',
+    'missing files no start scene draws are stood in for (magenta box, checker texture, silence) and listed in the result\'s placeholders. ' +
+    'The result\'s timings are the backend\'s stages in ms (closure.* the content build\'s). A start never waits for a texture array to be encoded: ' +
+    'textureStandIns counts the voxel maps whose arrays were still being made (drawn from a preview an editor view had made, else every voxel map in its plain look; the next Play has them). ' +
+    'A start that times out (this tool\'s bound, or a 5xx from a proxy in front of the backend) answers startProgress {stage, what, elapsedMs, stageMs}: the stage the backend was still preparing ' +
+    '(GET /api/v1/projects/:projectId/play/progress reads it at any time while a start is answered).',
   tl_play_stop:
     'Stop an active play session by its playSessionId.',
   tl_diagnostics:
