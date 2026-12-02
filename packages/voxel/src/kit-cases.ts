@@ -244,6 +244,11 @@ export interface CaseDef {
   readonly shape: CaseShape;
   /** One line: what the case is. */
   readonly note: string;
+  /**
+   * The finder that places it (case-finders.ts `CASE_FINDERS`: `edges`, `roof-edges`, `damage`); absent: a case a
+   * window rule or a role's fallback names (the case window finds it).
+   */
+  readonly finder?: string;
 }
 
 /** A rule cell: an offset in the window and the symbols it accepts. */

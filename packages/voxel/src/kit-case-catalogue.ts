@@ -17,7 +17,13 @@
  *   drawn by the surface shader's overlay and takes no piece of its own.
  *
  * Every case is a kit's slot: its id is the slot's stable name, and a kit
- * fills it with meshes or leaves it empty (nothing drawn). Every case is
+ * fills it with meshes or leaves it empty (nothing drawn). The catalogue is
+ * the **case table**, open and versioned: each row names the finder that
+ * places it (case-finders.ts), every slot is optional, and a kit naming a
+ * slot the table lacks keeps it and is told so (the kit check), never
+ * refused. A slot is added as a row appended at the end (so no case index
+ * and no kit's piece numbers move) with its finder, and the version goes
+ * up; no kit file is rewritten. Every case is
  * written in its own orientation: the open side toward +z (a vertical edge
  * or a corner: +x and +z), a run along x, up +y. The catalogue has no
  * window rules (beams and banisters, the cases a window inferred, are not
@@ -31,8 +37,8 @@ import { CONSTRUCTION_ROLES, VOXEL_ROLE } from './record';
 
 const R = VOXEL_ROLE;
 
-/** Cases a pass writes: whole cells keep their base and the box. */
-const kept = (id: string, roles: readonly number[], note: string): CaseDef => ({ id, roles, base: 'keep', shape: 'box', note });
+/** Cases a finder places (case-finders.ts): whole cells keep their base and the box. */
+const kept = (id: string, roles: readonly number[], finder: string, note: string): CaseDef => ({ id, roles, base: 'keep', shape: 'box', note, finder });
 
 /** The edge pass's cases, one line each (in {@link EDGE_CASE_IDS} order). */
 const EDGE_NOTES: Readonly<Record<(typeof EDGE_CASE_IDS)[number], string>> = {
@@ -49,14 +55,14 @@ const EDGE_NOTES: Readonly<Record<(typeof EDGE_CASE_IDS)[number], string>> = {
 };
 
 const cases: CaseDef[] = [
-  ...EDGE_CASE_IDS.map((id) => kept(id, CONSTRUCTION_ROLES, EDGE_NOTES[id])),
-  kept('roof-ridge', [R.roof], 'the top line of two roof planes meeting'),
-  kept('roof-eave', [R.roof], 'the lowest edge of a roof plane'),
-  kept('roof-gable', [R.roof], 'the sloped end of a roof plane at a gable: the verge'),
-  kept('roof-hip', [R.roof], 'an outside corner line of two roof planes'),
-  kept('roof-valley', [R.roof], 'an inside corner line of two roof planes'),
-  kept(DAMAGE_PIECE_SLOTS[2], CONSTRUCTION_ROLES, 'an intact face opening toward a hole at damage stage 2: many pieces scattered over it'),
-  kept(DAMAGE_PIECE_SLOTS[3], CONSTRUCTION_ROLES, 'an intact face opening toward a hole at damage stage 3: fewer pieces scattered over it'),
+  ...EDGE_CASE_IDS.map((id) => kept(id, CONSTRUCTION_ROLES, 'edges', EDGE_NOTES[id])),
+  kept('roof-ridge', [R.roof], 'roof-edges', 'the top line of two roof planes meeting'),
+  kept('roof-eave', [R.roof], 'roof-edges', 'the lowest edge of a roof plane'),
+  kept('roof-gable', [R.roof], 'roof-edges', 'the sloped end of a roof plane at a gable: the verge'),
+  kept('roof-hip', [R.roof], 'roof-edges', 'an outside corner line of two roof planes'),
+  kept('roof-valley', [R.roof], 'roof-edges', 'an inside corner line of two roof planes'),
+  kept(DAMAGE_PIECE_SLOTS[2], CONSTRUCTION_ROLES, 'damage', 'an intact face opening toward a hole at damage stage 2: many pieces scattered over it'),
+  kept(DAMAGE_PIECE_SLOTS[3], CONSTRUCTION_ROLES, 'damage', 'an intact face opening toward a hole at damage stage 3: fewer pieces scattered over it'),
 ];
 
 /** No role has a fallback case: a cell no window rule matches carries none. */

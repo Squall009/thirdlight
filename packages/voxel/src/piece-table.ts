@@ -87,13 +87,14 @@ export interface KitPiece {
 
 /**
  * A kit's pieces in their kit-local order (index = position): its filled
- * slots in catalogue case order. Slots the catalogue does not know are left
- * out and named in `problems` (the kit check reports them; they never draw).
+ * slots in catalogue case order. Slots the catalogue does not know are kept
+ * in the kit, left out here and named in `problems` (the kit check reports
+ * them; this engine never draws them: a later engine's case, or a misspelt one).
  */
 export function kitPieceList(kit: PieceKitSource, catalogue: CaseCatalogueDef): { pieces: KitPiece[]; problems: string[] } {
   const problems: string[] = [];
   const known = new Set(catalogue.cases.map((c) => c.id));
-  for (const id of Object.keys(kit.slots)) if (!known.has(id)) problems.push(`kit ${kit.voxelKitId}: slot "${id}" is not a case of catalogue ${catalogue.id} v${catalogue.version}`);
+  for (const id of Object.keys(kit.slots)) if (!known.has(id)) problems.push(`kit ${kit.voxelKitId}: slot "${id}" is not a case of catalogue ${catalogue.id} v${catalogue.version}: kept, never drawn by this engine`);
   const pieces: KitPiece[] = [];
   catalogue.cases.forEach((c, caseIndex) => {
     const meshes = kit.slots[c.id]?.meshes;
