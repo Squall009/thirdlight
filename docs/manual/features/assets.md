@@ -41,6 +41,14 @@ no count limit on either.
   never fatal. MCP: `tl_command importAssets {folder, labels?, ktx2?}`; a
   folder from another machine is sent file by file with
   `tl_content_upload {dataBase64, writeTo}` first.
+- **What the folder scan reads.** Every file named `<id>.<kind>.json`
+  whose kind is a resource kind (`voxelkit`, `material`, …) is read as
+  project data, anywhere in the game folder; a file that does not validate
+  is left out with a Problems row (`resource_file_invalid`). The scan does
+  not enter folders whose name starts with a dot, `node_modules`, or the
+  project's own `thirdlight/` files. Keep raw drafts and source records that
+  are not project data in a dot-folder (`art/kits/.drafts/`), or name them so
+  the part before `.json` is not a kind (`stone.voxelkit-draft.json`).
 - **Imported data** (an FBX converted to GLB, a KTX2 encoded from a PNG or
   JPEG, audio and image headers, the project window's thumbnails, the mip
   parts of streamed textures, the file digests) is kept in

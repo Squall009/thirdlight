@@ -130,7 +130,7 @@ Questions left, answered by the owner the same day:
 
 | Item | Status |
 |---|---|
-| 49f.0 | not started |
+| 49f.0 | DONE 2026-12-02: three.js r187 newest; answer pages `docs/requests/temporal-2026-12-02.md`, `thirdlight-demo-2026-12-02.md` (claims checked in today's code), scan boundary in `features/assets`; slow list run once: 29/29 green, 413 s (§9) |
 | 49f.1 | not started |
 | 49f.2 | not started |
 | 49f.3 | not started |
@@ -150,4 +150,67 @@ Questions left, answered by the owner the same day:
 
 ## 9. Results
 
-(empty)
+### 49f.0
+
+**three.js**: npm's newest is 0.187.0 (2026-10-30), the pinned version; nothing newer, no assessment.
+
+**Answer pages**: `docs/requests/temporal-2026-12-02.md` (the 21 open G-rows) and
+`docs/requests/thirdlight-demo-2026-12-02.md` (TL-DEMO-01 … 06 and the integration notes), one entry a gap: fixed (with
+what to use), not the engine's (why, what to do), or the 49f item / phase that builds it. Each "fixed" claim was read in
+today's code: G4 `updatePrefab {fromEntity}` (`commands/src/types.ts:588-596`, `prefab-ops.ts:460-515`, test
+`m38-prefab-update`); G6 play content renewed with the play's expiry (`backend/src/play-routes.ts:436-437`,
+`play.ts:402-410` `touch` → `backend.ts:189` `onRenewed`); G12 the prefab keeps the whole model
+(`project-model/src/content-prefabs.ts:312-315`); G11's ray test (`three-adapter/src/see-through.ts:21-31`,
+`:384-412`; default margin 0.25, `project-model/src/see-through.ts:60`). Not the engine's, read the same way: G19
+(`features/assets` KTX2 sources), the scan boundary (`workspace/src/resource-files.ts:66-72`, `:176-200`), the request
+id (`concepts/editor-and-api.md:15`), the upright controller (`project-model/src/components.ts:862-863`), the
+restart deprecation (`runtime/src/scene-control.ts:35`), the fallback adapter's name
+(`three-adapter/src/renderer-factory.ts:185-196`). Not verified: G11 in a picture (code only; Temporal is asked to
+look). `features/assets` gains "What the folder scan reads".
+
+**The slow list, run once** (`TL_UNIT_SET=slow`, three batches in a `systemd-run` scope capped at 14 G, 1100 % CPU;
+seconds are each file's own time in its batch): all green, 29 files, 316 tests, 413 s wall (200 + 119 + 94).
+
+| File | Result | s |
+|---|---|---|
+| tools/voxel-bench/far-world.test.ts | green | 192 |
+| tools/voxel-bench/stream-levels.test.ts | green | 164 |
+| tools/voxel-bench/derived.test.ts | green | 122 |
+| tests/integration/voxel-world/voxel-fluid-formats.test.ts | green | 168 |
+| tools/voxel-bench/stream-speed.test.ts | green | 102 |
+| tools/voxel-bench/collision.test.ts | green | 66 |
+| tools/voxel-bench/stream.test.ts | green | 67 |
+| tools/voxel-bench/level-materials.test.ts | green | 59 |
+| tools/voxel-bench/mesh-cases.test.ts | green | 47 |
+| tools/voxel-bench/liquid.test.ts | green | 65 |
+| packages/three-adapter/src/voxel-light-volume-glow.test.ts | green | 42 |
+| tools/voxel-bench/liquid-derive.test.ts | green | 69 |
+| tools/voxel-bench/roof-mesher.test.ts | green | 60 |
+| packages/voxel/src/far-fine.test.ts | green | 39 |
+| tools/typecheck.test.mjs | green | 33 |
+| tools/voxel-bench/far-liquid-channel.test.ts | green | 48 |
+| packages/workspace/src/voxel-far-fine.test.ts | green | 32 |
+| tools/voxel-bench/kit-pieces.test.ts | green | 39 |
+| tools/voxel-bench/structure-grid.test.ts | green | 29 |
+| tools/check-size.test.mjs | green | 22 |
+| tools/voxel-bench/world-host.test.ts | green | 26 |
+| tools/voxel-bench/relief.test.ts | green | 28 |
+| tools/voxel-bench/walk.test.ts | green | 2 |
+| packages/three-adapter/src/voxel-light-volume-reference.test.ts | green | 17 |
+| tools/voxel-bench/relief-ring.test.ts | green | 18 |
+| tools/voxel-bench/kit-cases.test.ts | green | 21 |
+| tools/voxel-bench/large-plants-km.test.ts | green | 15 |
+| tools/voxel-bench/case-forms.test.ts | green | 16 |
+| packages/backend/src/fbx.test.ts | green | 9 |
+
+`walk.test.ts` took 2 s here (its worlds came from the disk cache) against 22 s on the list; `fbx.test.ts` 9 s: both
+may be candidates to leave the list after a whole-suite timing (not changed here).
+
+**Check**: generators (no change), build, lint, docs check by hand; `tools/gate.sh check` RED, 319 s
+(`gate-check-20261202-050925`, load mean 9.4): `voxel-guide.test.ts`, in its own process, `read-plants` answered
+`fetch failed (cause: ECONNRESET)`, D870's sign at the same step. Fixed in the MCP adapter's `BackendClient` (edf4aa3d):
+a GET or a command whose connection is reset before any answer is sent once more (harmless: a query changes nothing,
+a mutation's request id is not applied twice), other POSTs surface it, one resend only; proven by
+`tests/integration/mcp/backend-client-reset.test.ts` (a real server sending an RST; three of its five tests fail
+without the fix). D870 marked fixed; why the backend reset the socket stays inferred. `check --failed` GREEN, 49 s
+(`gate-check-20261202-051716`).
