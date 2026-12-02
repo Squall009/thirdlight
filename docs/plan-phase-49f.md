@@ -76,7 +76,7 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 
 | Item | Builds | Proven by |
 |---|---|---|
-| 49f.9 | **A soft terrain mesher.** Terrain (fill-role) surfaces get smoothed, soft normals and a relaxed surface fit: no creases and no cell-row ridges on natural ground (the crease split kept for construction only), across section, chunk and level seams, the mesh rings and far bricks matched so the ground does not change character with distance. | unit: no crease vertex on terrain over the bench worlds; seams closed; normals continuous across chunk faces; pictures of the town's hills, the lake banks and a cave before and after, opened and read |
+| 49f.9 | DONE 2026-12-02: natural ground soft (no crease split/step/QEF; off the lattice a blurred fill's crossings and gradient, coarse levels unblurred), derived 40; caves, mouths, banks rounded (L3, L38, L39), hills and town as before; a port snap that does not ground no longer moves; far bricks unchanged |
 | 49f.10 | **Water runs to the banks.** The fluid's surface reaches the terrain and a little under it (the top extended into the bank cells and hidden by the ground), so no square water edge and no gap shows anywhere: lakes, rivers, the sea, ponds; the far channel's water alike; shore foam and depth follow the real shoreline. | unit: on the bench worlds no top face ends at a cell edge in the open; every shore column's water meets or passes under the ground surface; pictures of the lake, river and pond shores before and after |
 | 49f.11 | **Heightmap import** (X8): the readers, `createVoxelWorld {start: heightmap}` and `importHeightmap`, the editor's import dialog (pick an image, metres per pixel, heights, origin, material, preview of the extent), the manual's "Make a world from a heightmap" as the first workflow for large worlds. | unit: each format read to the same heights; a 16-bit PNG and a float GeoTIFF of one field give equal cells; metres per pixel and the height map land where the control points say; a 4 km import written region by region within its memory bound; over HTTP with undo; a picture of an imported world |
 | 49f.12 | **Close of 49f-b.** | as every close |
@@ -283,6 +283,20 @@ waiting (D932); (2) a rename or delete closes the world's undo store, so its ear
 even after the delete is undone; (3) a deleted world's disk kept until a later process; (4) `waitReady` with no time
 bound and not on trigger transitions (D930); (5) TL-DEMO-05's anchor (already asked in §7).
 
+- **49f.9, soft ground** (default chosen, owner to confirm): one softness for all natural ground, no per-material or
+  per-world setting (a stored field is the owner's); the blur is 1-2-1 each axis at level 0 and none at the coarse
+  levels (their fill is the downsample's mean already). Cliffs, terrace lips, overhangs and cave mouths are drawn
+  round too: the terrain rules' features no longer place or split ground vertices (a sharp-rock option would be a
+  material field: the owner's). The soft fit counts the cells of every other body whole, so ground closes into a
+  wall's or footing's foot rather than pulling back from it.
+- **49f.9, far bricks** (default chosen, owner to confirm): not changed. Their look is baked into the versioned far
+  cache (normals and occlusion); the pictures (L5, L11, L16) show no change of character at the mesh rings' edges,
+  and the far hills' contour bands (D830) are the same before and after. Softening them would be the far draw
+  shader's normal (run time) or a far cache format step (an owner stop); neither is built.
+- **49f.9, physics port** (default chosen, owner to confirm): a Rapier snap down onto contacts the port refuses as
+  ground (all internal) no longer moves the character; the move is swept again without the snap. It threw the port's
+  move bound where a heightfield patch met a soft triangle mesh in a shallow valley (the cave hill's foot).
+
 ## 8. Progress
 
 | Item | Status |
@@ -296,7 +310,7 @@ bound and not on trigger transitions (D930); (5) TL-DEMO-05's anchor (already as
 | 49f.6 | DONE 2026-12-02: diagnosis `docs/research/lighting-diagnosis-49f.md`: the update's dispatch is latency-bound (~2.8 ms for 3 bricks or 133) and the pacing collapses to 3–4 bricks a frame in a room (settle 16–32 s; 2–8 s at 3 × the share); blotches = 4-ray noise a face kept ~19–117 rays; `docs/plan-phase-49g.md` PROPOSED (§9) |
 | 49f.7 | DONE 2026-12-02: TL-DEMO-05: frame, generated cells, point reads and colliders agree on edges either way (probe test); the offset is the create anchor (footprint moved by the overhang, object not), now in the manual; TL-DEMO-06 not reproduced in one bench editor Play, unconfirmed; D929 (a WGSL error in the starter's editor) opened (§9) |
 | 49f.8 | DONE 2026-12-02: review (no must; D930–D932 fixed), phase run at bda991ab RED (walk path past the ring `unreachable`, fixed e899d63f; E6 unsettled, D835 race, retaken), read 51 as before / 2 expected / 1 wrong (L32, D933); `briefs/acceptance-49f-a.md` on the review page; merged and deployed on the owner's overnight word |
-| 49f.9 | not started |
+| 49f.9 | DONE 2026-12-02: natural ground soft (no crease split/step/QEF; off the lattice a blurred fill's crossings and gradient, coarse levels unblurred), derived 40; caves, mouths, banks rounded (L3, L38, L39), hills and town as before; a port snap that does not ground no longer moves; far bricks unchanged |
 | 49f.10 | not started |
 | 49f.11 | not started |
 | 49f.12 | not started |
@@ -856,3 +870,68 @@ scope capped at 14 G, 1100 % CPU, 6 workers; seconds are each file's own time in
 tests, 378 s wall (181 + 107 + 90). Against 49f.0: every file within its spread; the four largest 108–174 s
 (far-world 174, stream-levels 146, voxel-fluid-formats 137, derived 108); `walk.test.ts` 1 s and `fbx.test.ts` 7 s
 again (cached worlds), still candidates to leave the list after a whole-suite timing. No red, no D-row.
+
+### 49f.9
+
+**Method.** `terrain-mesher.ts` lost its crease split, straight-step placement and dual-contouring (QEF) placement.
+The column lattice stays (ground that is a height function round a cube: one vertex a column, the 4 × 4 column slope
+as normal), so open ground, heightfield collision and the coarse levels' lattice are as they were. Every other cube
+takes the soft fit (`terrain-soft.ts`): the mean crossing of the fill blurred 1-2-1 along each axis (other bodies'
+cells whole), its normal the 4 × 4 column slope where the ground round it is a heightfield, else the blurred field's
+gradient; vertices stay off their cube's centre planes so chunk and node faces meet edge for edge. At levels 1–2 the
+fill is read unblurred (the downsample's mean is its blur): with the blur there, level 1 showed another material than
+level 0 on 0.81 % of the hard cases' columns and level 2 on 2.5 % (a coarse fillet a level-0 column wider at every
+foot and lip); unblurred, 0.007 % and 1.2 %. Derived version 40. Far bricks unchanged (§7).
+
+**Costs** (`work/49f.9/before` → `after2`, mesher bench, µs a 16³ section with ground p50; the reference control 229–245
+both runs): hilly 256 → 307, caves 385 → 414, town 251 → 291, slice 238 → 310; all sections 83 → 96–98. Vertices:
+caves 908 736 → 698 747, vertical 1 300 390 → 818 952. Heightfield nodes town L2 2 → 9. Production seams: one crack
+ray before and after. The coarse levels' unblurred read is cheaper than `after2` measured; not re-benched.
+
+**Tests.** `soft-ground.test.ts` (5, the 8 km world's hills, the dug cave and the lake bowl: no split vertex, faces'
+normals continuous, house ground closed, seams closed, the offset bounded); with the old mesher the crease, the
+faces' continuity and the house ground fail, the seam and offset pass both. `mesh-cases.test.ts`: the sharp
+contract's tests removed (a straight step's edge on the true edge, lattice+dc equal to the terrain mesher), the
+creases test inverted (every crease of natural ground keeps one normal a position), goldens given the soft fit's
+rounding as slack, normal goldens re-recorded; the coarse levels' lost probes: level 1 as before 49f.9, level 2 also
+loses the cliff's top edge (rounded over a 2 m cell). `derived.test.ts`: no crease at the coarse levels; the rules no
+longer change the ground; a level-L node is a chunk of its cells derived at its level (the level is now a mesher
+input). `lod-seams.ts`: the cliff's two levels meet without a seam at L0|L1 (`MEET_WITHOUT_SEAM`).
+
+**The slow list's reds after the soft mesher**, each found and fixed: (1) `collision.test.ts` ledge: patches reached
+the cells beside the ledge, which now hold nothing over the ground (the rim is rounded inside the ledge's cells); the
+bound is the ledge's own cells 8–19 (it had a cell of slack for the sharp rim), and the patch rule itself refuses a
+cell a rim triangle stands over; the block's corner refusal is `uncovered` (its foot is off the lattice) where it
+was `layers`. (2) the hard cases' drops threw the port's move bound at (560, 52.7), field only: a capsule at the cave
+hill's foot was snapped down 0.1 m by Rapier onto a heightfield patch and a soft mesh meeting in a 4° valley, contacts
+the port's internal-edge rule refuses as ground; the port now sweeps such a move again without the snap
+(`port3d.ts`; the test throws without it). (3) `level-materials.test.ts`: the coarse levels' blur (fixed as above);
+level 2's remaining 1.2 % are ten straight lines along the hard cases' lips (three columns at the bank's, the first
+terraces' and the overhang's, one at the second terraces'), where a 2 m cell's rounding shows the face's material: the
+hard cases' level-2 bound is 0.005 + 480 / 42 240, written in the test with that count (the hills keep 0.005; level 1
+keeps 0.005 everywhere). Then the slow list's three batches ran once more (capped, 6 workers): 26 files green at once, `derived`,
+`mesh-cases` and `check-size` (the port's function had grown: the bound check moved into `assertMoveBound`) green on
+their rerun after the fix, `collision`, `soft-ground` and the physics port's 12 files green on the final code.
+
+**Pictures** (`node tools/voxel-bench/run.mjs pictures --only …`, capped; far cache current, 1439 = 1439; all taken and
+settled), in `~/.cache/thirdlight-phase49f/work/49f.9/final/{a,b,c,c2,d}`, each opened beside its before (L37–L39:
+`work/49f.9/before/pics1|2`; others: 49f-a's pack `gate-phase-20261202-110401`):
+- **L37** hills close. Sees: the same rolling grass slope and rocky crest as before, pixel for pixel near the camera.
+  Wrong: the fine contour striping up the far slope stands (D830, far field). Sure: open hills were lattice ground
+  already, so unchanged is expected.
+- **L39** cave mouth. Sees: the mouth's rim a smooth round lip (before: a ring of cell-sized teeth), the tube's floor
+  smooth (before: rows of dark cube corners), the hillside's regular dimples gone. Wrong: the tube's side walls still
+  show a fine vertical comb where they turn steep. Sure.
+- **L3** cave from inside. Sees: a round smooth tube (before: faceted columns of cells, stepped floor). Wrong: the
+  mouth's outer rim, seen against the sky, keeps small teeth; triplanar texture streaks on the walls. Sure.
+- **L38** lake bank. Sees: the green sawtooth of grass tufts along the rim gone, the bank a soft lip with a thin earth
+  band. Wrong: the water's edge is still stepped cell by cell (square water, 49f.10's). Sure.
+- **L1** street at noon: as before. **L5** far view: as before but the dug pits in the lower right are softer
+  (before: a sharp dark rim); the far hills' contour bands as before (D830); no change of look where the mesh rings
+  meet level 0 or the bricks. Sure.
+- **L11** houses from 60 m: the first take drew the middle band coarser (no fences); a second take of the same code
+  (`c2`) matches the before, so it was the rings' state at capture. A dug pit in the before (765, 295) is absent in
+  both takes (not traced: likely what the phase run's earlier pictures left). Unsure on the pit.
+- **L16** town from 250 m: houses drawn coarse differ between two takes of the same code (left and right groups in
+  the first, left only in the second) against the before's all-detailed houses: the rings' state at capture (the
+  terrain mesher draws no house). Ground as before.

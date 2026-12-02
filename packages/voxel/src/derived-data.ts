@@ -294,10 +294,10 @@ const REGIONS_SPAN = threadProfiler.span('open regions', 'voxelMesh');
  *
  * v40: the ground is drawn soft (terrain-soft.ts): no vertex is split at a
  * crease and none is placed on a step's edge or a dual-contouring point; a
- * cube off the column lattice (and a lattice cube whose 4 × 4 columns are
- * not all height functions, or whose own four differ by more than a cell)
- * takes the mean of a blurred fill's crossings and that field's gradient as
- * its normal; one position, one vertex. The layout is v39's.
+ * cube off the column lattice takes the mean of a blurred fill's crossings
+ * (at a coarser level the fill unblurred: the downsample's mean is its blur)
+ * and that field's gradient as its normal; one position, one vertex. The
+ * layout is v39's.
  */
 export const DERIVED_FORMAT_VERSION = 40;
 

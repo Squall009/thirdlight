@@ -1731,35 +1731,26 @@ nothing was upgraded and no world had to be regenerated. The one authored additi
 (`groundSurface`, v3), which live on in the bench (`tools/voxel-bench/mesher-candidates.ts`, `reference`) as the
 goldens' "before"; it was picked over plain nets, column-lattice nets alone, dual contouring alone and marching cubes
 by measurement on the hard cases and five worlds (plan-46b 46b.3a).
-- **Placement (v4; straight steps v6).** Surface nets over the terrain cells' density, one vertex
-  a dual cube, placed by the terrain rules' features: a cube touching a cliff or terrace-lip cell whose four sample
-  columns are a straight step (two columns a side, each a height function over the lattice window or wholly full or
-  empty there; v6) takes the lattice point at the higher column top between its two sample centres (the step's
-  edge, or its foot when only the lower top lies there: the 4-bit fill is a height, so the step's face stands on
-  the cell boundary); any other such cube takes the dual-contouring point of its edge crossings (QEF, pulled 0.05
-  toward their mean, inside the cube); a cube whose
-  four sample columns are each a height function over `LATTICE_WINDOW` (2) cells either side takes the column
-  lattice point (the cube's centre x/z, a cell corner, at the columns' mean fill height), shared by every cube of
-  that column stack, so the quads between them collapse; any other cube the mean of its crossings. Non-lattice
-  vertices stay one step inside their cube and off its centre line, so only lattice vertices are ever shared and
-  a chunk's joined sections are its whole derive, triangle for triangle. **Reach:** the mesher reads voxels
-  `TERRAIN_MESHER_REACH` (3) cells above and below the chunk and classes one cell round it, within the job's pad
-  (R + 1 = 3), so invalidation is unchanged; a narrower pad is refused, and a test meshes random terrain with the
-  job's pad and 3 cells more and gets the same bytes. With rules that set no features (placeholder), creases are
-  placed as plain nets.
-- **Ground normals (v5).** A column-lattice vertex takes the slope of the column heights round it: over the 4 × 4
-  columns (weights 1, 3, 3, 1 each way) when each is a height function over the two cells either side of the cell
-  boundary nearest the vertex's height (a window that follows the vertex, not the cube, so every cube, section and
-  chunk gives it the same normal), else over its cube's four. One cell's slope of 4-bit fills rounds by up to 1/30
-  cell a column and banded 1:5 slopes by up to 6°; the wider slope keeps them within 2°. Other vertices take their
-  cube's sample gradient. **Creases split:** a vertex whose cube touches a cliff, terrace-lip, overhang, thin or
-  spike cell, whose inside corners are not one half of the cube and whose crossing edges each have a whole cell or
-  a whole air cell at one end (an edge or corner of the voxels, not a smooth surface slanting through them) is a
-  crease vertex; each quad whose face turns more than `CREASE_SPLIT_DEG` (10°) from the vertex's gradient takes a
-  copy of the vertex carrying the face's normal (Newell's, from the quad's four placed positions, so every section
-  and chunk gets the same copies; copies with equal snorm8 normals are one vertex). One position can therefore
-  appear in several vertices; consumers that weld (collision: Rapier merges duplicate vertices) are unaffected.
-  Gentle and steep ground never split.
+- **Placement (v4; soft fit derived 40).** Surface nets over the terrain cells' density, one vertex a dual cube. A
+  cube whose four sample columns are each a height function over `LATTICE_WINDOW` (2) cells either side takes the
+  column lattice point (the cube's centre x/z, a cell corner, at the columns' mean fill height), shared by every
+  cube of that column stack, so the quads between them collapse. Any other cube takes the **soft fit**
+  (`terrain-soft.ts`): the mean of the crossings, on its 12 edges, of a blurred copy of the fill (1-2-1 along each
+  axis, the cells of every other solid body at the level counted whole), else, where the blurred field crosses none,
+  of the fill's own crossings. At a level above 0 the fill is read unblurred (the downsample's mean is its blur). The
+  derive-time features (cliff, terrace lip, overhang) no longer place or split ground vertices. Non-lattice vertices
+  stay one step inside their cube and off its centre planes across (x and z), so only lattice vertices are ever
+  shared and a chunk's joined sections are its whole derive, triangle for triangle. **Reach:** the lattice test
+  reads voxels `TERRAIN_MESHER_REACH` (3) cells above and below the chunk; the soft fit reads `SOFT_REACH` (2) cells
+  past a cube's samples every way; a job's pad (3) covers both, and a narrower pad is refused.
+- **Ground normals (v5; soft derived 40).** A column-lattice vertex takes the slope of the column heights round it:
+  over the 4 × 4 columns (weights 1, 3, 3, 1 each way) when each is a height function over the two cells either side
+  of the cell boundary nearest the vertex's height (a window that follows the vertex, not the cube, so every cube,
+  section and chunk gives it the same normal), else over its cube's four. One cell's slope of 4-bit fills rounds by
+  up to 1/30 cell a column and banded 1:5 slopes by up to 6°; the wider slope keeps them within 2°. A soft vertex
+  takes the same 4 × 4 slope where the ground round it is a heightfield, else the blurred field's gradient
+  (central differences at the cube's corners, blended to the vertex), else its cube's sample gradient. **No vertex is
+  split:** one position, one normal, on natural ground at every level (the crease split of v5–39 is gone).
 
 **Base surface (v6, `base-surface.ts`).** The exposed faces of wall-class cells, coplanar faces of one direction
 merged inside the job's section into rectangles (greedy, row by row a layer), whatever their materials (vertices

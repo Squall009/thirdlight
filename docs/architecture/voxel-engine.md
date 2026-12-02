@@ -335,6 +335,16 @@ page in the same commit.
 | Finer than the bake, where a world asks for it (`fineBuild: compute`) | fine bricks built on the GPU | compute, from the chunks' voxel grids |
 | To the horizon | bricks at 2 m and coarser, chosen by screen error (8 px low, 4 medium, 3 high) | the far cache |
 
+- **Natural ground is drawn soft** (`terrain-mesher.ts`, `terrain-soft.ts`, 49f.9): no crease split, step or
+  dual-contouring placement. Ground that is a height function round a dual cube keeps the column lattice (one vertex
+  a column at the columns' mean fill height, normals from the 4 × 4 column slope), which heightfield collision and
+  the coarse levels take as they are; every other cube (a dig, a cave, an overhang, a cliff's lip and foot) takes the
+  mean crossing of a blurred copy of the fill (1-2-1 each axis, other bodies' cells counted whole so the ground closes
+  into a building's foot) and that field's gradient as its normal, so a staircase of cells is a rounded surface and
+  one position has one normal everywhere. The mesh rings (levels 1–2) run the same mesher on the downsampled fill,
+  unblurred (the downsample's mean is their blur), so a coarse ring rounds an edge over about one of its own cells;
+  the far bricks are not the mesher's and keep their look (D830's contour bands stand). Construction keeps its edges
+  (base surface, roof mesher).
 - **Seams between levels** (`lod-seam.ts`): where a level-0 chunk meets a level-1 node (and level 1 meets level 2) a
   seam joins the two levels' boundary edges; a coarse boundary vertex goes to the nearest fine edge, except that one
   whose nearest fine edge faces the other way (a thin slab's far side, cosine under −½) goes to the nearest fine edge
