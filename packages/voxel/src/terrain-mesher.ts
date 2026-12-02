@@ -218,8 +218,9 @@ export function terrainSurface(n: Neighbourhood): SurfaceBuffer {
   }
   call++;
   const F = field;
-  const G = bodies;
   const open = openRolesAt(n.level);
+  /** Cells of a body other than the fill (a wall, a footing): the soft fit counts them whole. */
+  let built = 0;
   // Read as int32: values past 2^31 would be heap numbers in the loop; the role bits are the same either way.
   const vals = new Int32Array(n.values.buffer, n.values.byteOffset, n.values.length);
   const shapes = n.shapes;
@@ -232,7 +233,7 @@ export function terrainSurface(n: Neighbourhood): SurfaceBuffer {
       const role = (vals[src + k]! >> ROLE_SHIFT) & ROLE_MASK;
       const d = FILL_ROLE[role] === 1 ? shapes[src + k]! : 0;
       F[dst + k] = d;
-      G[dst + k] = FILL_ROLE[role] === 1 || open[role] === 1 ? d : DENSITY_FULL;
+      if (FILL_ROLE[role] === 0 && open[role] === 0) built++;
       if (sample && d >= SURFACE_ISO && k >= R - 1 && k <= R + e) inside0++;
     }
   }
@@ -279,8 +280,22 @@ export function terrainSurface(n: Neighbourhood): SurfaceBuffer {
   lattice.clear();
   const fi = (x: number, y: number, z: number): number => ((x + O) * m + (z + O)) * ny + (y + R);
   const colOf = (x: number, z: number): number => (x + O) * m + (z + O);
-  // The soft fit's field, made only when a cube off the lattice asks for it (open ground is lattice throughout).
+  // The soft fit's blurred field, made only when a cube off the lattice asks for it (open ground is lattice
+  // throughout): the fill, with the cells of every other body at this level whole (where the job holds any).
   let S: Uint16Array | null = null;
+  const soft = (): Uint16Array => {
+    if (built === 0) return softField(F, m, ny);
+    const G = bodies;
+    for (let cx = 0; cx < m; cx++) for (let cz = 0; cz < m; cz++) {
+      const src = ((cx - O + p) * s + (cz - O + p)) * s + (p - R);
+      const dst = (cx * m + cz) * ny;
+      for (let k = 0; k < ny; k++) {
+        const role = (vals[src + k]! >> ROLE_SHIFT) & ROLE_MASK;
+        G[dst + k] = FILL_ROLE[role] === 1 || open[role] === 1 ? F[dst + k]! : DENSITY_FULL;
+      }
+    }
+    return softField(G, m, ny);
+  };
 
   /** Column-lattice placement into place[0…2] (its four column sums into ring 5, 6, 9, 10), or false. */
   const placeLattice = (x: number, y: number, z: number): boolean => {
@@ -416,7 +431,7 @@ export function terrainSurface(n: Neighbourhood): SurfaceBuffer {
       }
     } else {
       const i = fi(x, y, z);
-      S ??= softField(G, m, ny);
+      S ??= soft();
       cubeCorners(i);
       if (!placeSoft(S, i, FSX, FSZ, place)) placeMean();
       const qx0 = inside(x, place[0]!);
