@@ -132,6 +132,6 @@ describe('the bench water', () => {
   });
 
   it('has every water camera in the picture list\'s water run', () => {
-    expect(camerasOf(PICTURES, 'water')).toEqual(['water-lake', 'water-river', 'water-fall', 'water-under', 'water-line', 'lava-night', 'sea-shore', 'sea-far', 'water-bank']);
+    expect(camerasOf(PICTURES, 'water')).toEqual(['water-lake', 'water-river', 'water-fall', 'water-under', 'water-line', 'lava-night', 'sea-shore', 'sea-far', 'water-bank', 'water-river-bank', 'water-pond']);
   });
 });
