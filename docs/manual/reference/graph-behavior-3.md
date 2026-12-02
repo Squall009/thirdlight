@@ -424,7 +424,7 @@ Fields:
 - Reload scene (`api.scenes.reload`): Request a reload at the next step boundary: the scene's objects return as authored (where it was loaded), the copies its objects spawned go, its scripts start over (as at a run restart), its sounds stop. Kept objects, `ctx.save`, the counters and the other scenes stay as they are; its players come back where it puts them. An unloaded scene loads; a loading one ⇒ no-op.
 - Scene status (`api.scenes.status`): Where a scene is in its load cycle.
 - Loaded scenes (`api.scenes.loaded`): The loaded scene ids, in load order.
-- Scene ready (`api.scenes.ready`): Whether a scene is ready, after it is loaded: the voxel worlds its objects name are drawn round the camera's focus (the near chunks there sent to be drawn), collide under every character and have their far field in view. A scene that names no voxel world is ready when loaded. The light settling is not waited for.
+- Scene ready (`api.scenes.ready`): Whether a scene is ready, after it is loaded: the voxel worlds its objects name are drawn round the camera's focus (the near chunks there sent to be drawn), collide under every character and have their far field in view. A scene that names no voxel world is ready when loaded. Only what can be drawn is waited for: a focus outside a world's box waits for the box's nearest chunk while it is within th
 - Loading scenes (`api.scenes.loading`): The scenes being loaded (asked for, not yet in), in request order.
 - Scene transition (`api.scenes.transition`): The scene transition in progress (its scene, `out` while the view fades out, `loading` while the scene loads), or null.
 - Active scene (`api.scenes.active`): The active scene: its sky, fog, post-processing and wind are the look (the first start scene at first; a transition that unloads it makes its scene active).
@@ -528,7 +528,7 @@ Outputs:
 <a id="node-behavior--api-scenes-ready"></a>
 ### Scene ready (`api.scenes.ready`)
 
-Whether a scene is ready, after it is loaded: the voxel worlds its objects name are drawn round the camera's focus (the near chunks there sent to be drawn), collide under every character and have their far field in view. A scene that names no voxel world is ready when loaded. The light settling is not waited for.
+Whether a scene is ready, after it is loaded: the voxel worlds its objects name are drawn round the camera's focus (the near chunks there sent to be drawn), collide under every character and have their far field in view. A scene that names no voxel world is ready when loaded. Only what can be drawn is waited for: a focus outside a world's box waits for the box's nearest chunk while it is within th
 
 Inputs:
 

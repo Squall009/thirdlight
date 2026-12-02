@@ -203,6 +203,23 @@ Questions left, answered by the owner the same day:
   do), changes what `createEntity` stores and needs a second edit when a structure is added to an object by
   `setComponent`: for the owner.
 
+- **49f.8, D930** (default chosen, owner to confirm): a `waitReady` transition holds its view faded out at most
+  `SCENE_READY_WAIT_S` = 30 s of game time (runtime `runtime-scenes.ts`, the one definition; the slowest measured cold
+  start drew its first voxels within 4 s); past it the view fades back in with the scene not ready, and the run
+  reports `scene_ready_timeout` (a warning in the log, a Problems line). Game time, not wall time: a paused game does
+  not time out. Readiness itself waits only for what can be drawn: a focus outside a world's box asks the box's nearest
+  chunk, and nothing when that is past the load ring round the focus; a character outside the world waits for nothing;
+  a world that could not be opened (warned) holds nothing up.
+- **49f.8, D931** (default chosen, owner to confirm): `renameVoxelWorld` and `deleteVoxelWorld` (and their redo and a
+  rename's undo) are refused `world_in_play`, the Play named, while a running Play reads the world (any world its scenes
+  named at its start); the Play is not ended or followed. A start under way (not yet published) is not checked.
+- **49f.8, D932** (default chosen, owner to confirm): with no preview held, a Play's voxel map draws its layers' mean
+  colours (the backend's `base`, as the editor's Scene view first shows them; one 4 × 4 UASTC block a layer, encoded in
+  the backend's own thread, never queued behind the encoder pool); a mean not known yet (never decoded on this
+  project) draws mid grey for colour, the map's own neutral (flat normal, the absent ORM) otherwise; the start decodes
+  nothing for it. Play content only: nothing stored, the export unchanged (it waits for the arrays). On a server with
+  no KTX2 encoder every Play draws those stand-ins and the project's Problems say so once (`converter_unavailable`).
+
 ### 49f-a independent review (2026-12-02)
 
 A fresh agent that built none of it read `195880e7..689a431b` (31 commits) against §3 X1–X4, §4 49f.0–49f.7, §7, §9,
@@ -722,3 +739,69 @@ D929 (an empty fragment output struct, a node material's pipeline invalid), also
 
 **Check**: generators (no change), build, lint, docs check by hand; `tools/gate.sh check` GREEN, 326 s
 (`gate-check-20261202-101151`).
+
+### 49f.8 close fixes
+
+The review's findings (§7, "49f-a independent review"), fixed on `phase-49f-a` (0719ab2a, 22845e06, 2ee01507). Each
+test was run with its fix taken out and went red as said.
+
+- **D930, readiness that always comes** (runtime `voxel-ready.ts`, `runtime-scenes.ts`, `voxel-world-host.ts`'s
+  `opening` read). A world is ready round a focus outside its box once the box's nearest chunk draws, or at once when
+  that chunk is past the load ring round the focus; a character outside the world waits for nothing; a world that
+  could not be opened (warned) holds nothing up. A `waitReady` transition ends after `SCENE_READY_WAIT_S` (30 s of game
+  time, §7) and reports `scene_ready_timeout`. Proven by `tools/voxel-bench/world-host.test.ts` (real workers, region
+  files, Rapier): a scene naming a world whose open fails and a world whose focus is 10 km over its top ends its
+  `waitReady` transition ready (red with a failed open read as not ready, and red with the focus chunk asked as before:
+  the transition then ran to the bound, not ready); a world whose open never answers keeps the transition `settling`
+  and then ends it at the bound, not ready, with the problem (red with the bound taken out: settling for twice the
+  bound). Not tested: a character standing outside the world (the harness has no character). Docs: game flow, the
+  script reference (`ready`, `waitReady`).
+- **D931, rename or delete under a Play** (workspace `voxel-world-names.ts`, backend `backend.ts`). Refused
+  `world_in_play`, naming the Play, while the running Play's content names the world; after the Play stops the rename
+  goes through. Proven over HTTP in `tests/integration/play-start/play-start.test.ts` (a real backend, a fake editor):
+  rename refused, the folder unmoved; with the object naming the world deleted, delete refused too; after stop, the
+  rename moves the folder (red with the check taken out: the rename answered 200 during the Play). Docs: creating
+  ("Rename or delete a world"), MCP text, the op's answer doc.
+- **D932, the first Play's stand-in** (backend `texture-slots.ts` `standIn` and `base` sharing `baseColours`,
+  `height-alpha.ts` `meanKnown`, `texture-encode.ts` `solidKtx2Array`; exporter `closure-texture-slots.ts` passes each
+  voxel map's neutral via project-model `voxelMapAbsentLayer`). With no held preview a map ships its layers' mean
+  colours, one 4 × 4 block a layer (§7); the plain look is left only for a map whose stand-in could not be encoded. On
+  a server with no encoder, the first stand-in of a project writes a `converter_unavailable` Problems line. Proven by
+  `packages/backend/src/texture-slots.test.ts` (real service and files, the inline encoder; texels read back by the
+  pinned Basis transcoder): the stand-in's layers equal the `base` colours the editor's route answers, ±2; with no
+  encoder and no means known the texture layer draws the neutral asked for and the constant its own, and Problems hear
+  it once over two stand-ins (red with the stand-in left null: no stand-in; red with the line not told). And the
+  play-start HTTP test: the first Play now ships both maps 4 wide, albedo layers the placeholder textures' sRGB means,
+  normal layers a flat normal or their own mean (red with the stand-in left null: `{}` shipped). Docs: Play tools,
+  MCP text; the stand-in fields documented as voxel map names (`play-m3.ts`, `content-closure.ts`).
+- **The progress test** now needs one named stage read while the start ran (red with the route always answering
+  `starting: false`: "no progress reading named a stage").
+- **`ANSWERS_KEPT`** is defined once (workspace `voxel-world-answers.ts`), imported by the four users.
+- **The Play button** is disabled from the press (editor `session/play-start-watch.ts` `startPlayOnce`, used by
+  `usePlaySession`): the pressed state shows at once and a second press while a start is open sends nothing. Proven by
+  `play-start-watch.test.ts` (red without the pressed state: nothing shown; red without the guard: a second start
+  sent). The button itself is not rendered by any test (no editor UI test renders the toolbar).
+
+**The picture** (`node tools/voxel-bench/run.mjs play-start --press-connected --plays 1 --shot …`, capped scope;
+staging at 8 GiB, its far cache current (queryVoxels: `far` current) first; the town's 58 `texture-slots-2-*`,
+`texture-mean-1-*` and `height-alpha-2-*` entries moved aside, staging started, Play pressed once connected; then
+staging stopped, the 15 entries the run made removed and the 58 put back, the list checked equal):
+`~/.cache/thirdlight-phase49f/work/49f.8-fix/shots-cold/play-1.png`, opened, against 49f.5's
+`work/49f.5/shots-cold/play-1.png`. **Sees**: the cold first Play's town in colour: green grass on the valley and
+hills, grey rock on the steep slope, brown-pink dirt patches, the river bed grey, brick-red and brown walls, one grey
+stone house, red roofs; where 49f.5's was white ground, white hills and white walls with only the roofs (kit pieces)
+coloured. **Wrong**: surfaces are flat colours with no texture detail (expected of a mean; the arrays land at the next
+Play); a few gable ends and one house side still read white or near white (likely materials whose mean is light: not
+traced); faint horizontal banding on the near grass (the terrain, not the stand-in: 49f.9's); the camera stood
+elsewhere than in 49f.5's shot (a different start point in the bench's timing), so the two are not the same view.
+**Sure**: that the ground and walls are no longer the plain white, yes; that they are the mean colours and not a
+preview, likely, not proven: the start answered in 1.9 s (`closure.assets.arrays` 283 ms), long before a preview (15 s
+each in 49f.5), and the bench does not record `textureStandIns`. First near chunk 4.1 s, first far node 4.6 s from the
+press (`town-cold-means-1.json`), in the range 49f.5 measured after its fix.
+
+**Check**: generators (the graph reference pages followed `ready`'s text), build, lint, docs check by hand;
+`tools/gate.sh check` RED, 332 s (`gate-check-20261202-105434`): `tests/integration/voxel-world/voxel-sea.test.ts`, its
+`editVoxels` POST right after a far build waited for failed in 28 ms with `UND_ERR_SOCKET` (other side closed): fetch
+reused an idle keep-alive socket the server had closed meanwhile, as 49b.6 found for the file's GETs; nothing of
+this change's. The file's `post` now sends once more on such a socket when the command carries a request id or is a
+query (harmless: a kept answer is given again). `check --failed` GREEN, 55 s (`gate-check-20261202-110208`).

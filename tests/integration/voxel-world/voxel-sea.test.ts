@@ -61,9 +61,23 @@ const changes = (): Array<Record<string, unknown>> => feed.filter((e) => e['type
 const base = (): string => `http://127.0.0.1:${backend.portAuthoring}`;
 const headers = { authorization: `Bearer ${TOKEN}` };
 const worlds = (): VoxelWorlds => (backend._test as unknown as { voxelWorlds: VoxelWorlds }).voxelWorlds;
+/** A reused idle keep-alive socket the server had closed (see `getJson`): reset or closed before any answer. */
+const socketGone = (e: unknown): boolean => ['ECONNRESET', 'UND_ERR_SOCKET'].includes((e as { cause?: { code?: string } }).cause?.code ?? '');
+/**
+ * A command over HTTP. After a long wait (a far build) the idle socket fetch reuses may have been closed by the server
+ * (as for `getJson`): sent once more on a new socket, which is harmless here, since every mutation carries a request
+ * id (its kept answer is given again) and a query changes nothing, as the backend client does.
+ */
 const post = async (body: Record<string, unknown>): Promise<{ status: number; json: Record<string, unknown> }> => {
-  const r = await fetch(`${base()}/api/v1/projects/${PROJECT}/commands`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  return { status: r.status, json: (await r.json()) as Record<string, unknown> };
+  const again = typeof body['requestId'] === 'string' || String(body['op']).startsWith('query');
+  for (let k = 0; ; k++) {
+    try {
+      const r = await fetch(`${base()}/api/v1/projects/${PROJECT}/commands`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      return { status: r.status, json: (await r.json()) as Record<string, unknown> };
+    } catch (e) {
+      if (k > 0 || !again || !socketGone(e)) throw e;
+    }
+  }
 };
 const revision = async (): Promise<number> => (await post({ op: 'queryProject', projectId: PROJECT, args: {} })).json['revision'] as number;
 const cmd = async (op: string, args: Record<string, unknown>): Promise<{ status: number; json: Record<string, unknown> }> => post(commandEnvelope(op, PROJECT, await revision(), args, null));
