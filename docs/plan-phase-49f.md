@@ -76,7 +76,7 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 
 | Item | Builds | Proven by |
 |---|---|---|
-| 49f.9 | DONE 2026-12-02: natural ground soft (no crease split/step/QEF; off the lattice a blurred fill's crossings and gradient, coarse levels unblurred), derived 40; caves, mouths, banks rounded (L3, L38, L39), hills and town as before; a port snap that does not ground no longer moves; far bricks unchanged |
+| 49f.9 | IN PROGRESS 2026-12-02: natural ground soft (no crease split/step/QEF; off the lattice a blurred fill's crossings and gradient, coarse levels unblurred), derived 40; caves, mouths, banks rounded (L3, L38, L39); check RED: a swimmer no longer climbs out over the lake's soft bank (fluid-physics), cause open |
 | 49f.10 | **Water runs to the banks.** The fluid's surface reaches the terrain and a little under it (the top extended into the bank cells and hidden by the ground), so no square water edge and no gap shows anywhere: lakes, rivers, the sea, ponds; the far channel's water alike; shore foam and depth follow the real shoreline. | unit: on the bench worlds no top face ends at a cell edge in the open; every shore column's water meets or passes under the ground surface; pictures of the lake, river and pond shores before and after |
 | 49f.11 | **Heightmap import** (X8): the readers, `createVoxelWorld {start: heightmap}` and `importHeightmap`, the editor's import dialog (pick an image, metres per pixel, heights, origin, material, preview of the extent), the manual's "Make a world from a heightmap" as the first workflow for large worlds. | unit: each format read to the same heights; a 16-bit PNG and a float GeoTIFF of one field give equal cells; metres per pixel and the height map land where the control points say; a 4 km import written region by region within its memory bound; over HTTP with undo; a picture of an imported world |
 | 49f.12 | **Close of 49f-b.** | as every close |
@@ -310,7 +310,7 @@ bound and not on trigger transitions (D930); (5) TL-DEMO-05's anchor (already as
 | 49f.6 | DONE 2026-12-02: diagnosis `docs/research/lighting-diagnosis-49f.md`: the update's dispatch is latency-bound (~2.8 ms for 3 bricks or 133) and the pacing collapses to 3–4 bricks a frame in a room (settle 16–32 s; 2–8 s at 3 × the share); blotches = 4-ray noise a face kept ~19–117 rays; `docs/plan-phase-49g.md` PROPOSED (§9) |
 | 49f.7 | DONE 2026-12-02: TL-DEMO-05: frame, generated cells, point reads and colliders agree on edges either way (probe test); the offset is the create anchor (footprint moved by the overhang, object not), now in the manual; TL-DEMO-06 not reproduced in one bench editor Play, unconfirmed; D929 (a WGSL error in the starter's editor) opened (§9) |
 | 49f.8 | DONE 2026-12-02: review (no must; D930–D932 fixed), phase run at bda991ab RED (walk path past the ring `unreachable`, fixed e899d63f; E6 unsettled, D835 race, retaken), read 51 as before / 2 expected / 1 wrong (L32, D933); `briefs/acceptance-49f-a.md` on the review page; merged and deployed on the owner's overnight word |
-| 49f.9 | DONE 2026-12-02: natural ground soft (no crease split/step/QEF; off the lattice a blurred fill's crossings and gradient, coarse levels unblurred), derived 40; caves, mouths, banks rounded (L3, L38, L39), hills and town as before; a port snap that does not ground no longer moves; far bricks unchanged |
+| 49f.9 | IN PROGRESS 2026-12-02: natural ground soft (no crease split/step/QEF; off the lattice a blurred fill's crossings and gradient, coarse levels unblurred), derived 40; caves, mouths, banks rounded (L3, L38, L39); check RED: a swimmer no longer climbs out over the lake's soft bank (fluid-physics), cause open |
 | 49f.10 | not started |
 | 49f.11 | not started |
 | 49f.12 | not started |
@@ -935,3 +935,8 @@ settled), in `~/.cache/thirdlight-phase49f/work/49f.9/final/{a,b,c,c2,d}`, each 
 - **L16** town from 250 m: houses drawn coarse differ between two takes of the same code (left and right groups in
   the first, left only in the second) against the before's all-detailed houses: the rings' state at capture (the
   terrain mesher draws no house). Ground as before.
+
+**Check**: generators (nothing changed), build, lint, docs check by hand; `tools/gate.sh check` RED, 466 s
+(`gate-check-20261202-150416`): `fluid-physics.test.ts` "swimming" (both): the swimmer floats against the lake's far
+bank (x 11.69, its feet at −0.95) and never climbs out; it fails with the old physics port too, so the soft bank is
+the cause; not yet traced (a ledge probe a radius further did not fix it and was taken out).
