@@ -1,7 +1,7 @@
 # Plan — phase 49f: the fix pass from the game projects
 
-**Status: PROPOSED 2026-12-02, revised the same day with the owner's answers (§6); waits for the owner's approval of
-the revision.** Three sub-phases, each on its own branch in the worktree `~/projects/thirdlight-p45` from `main`
+**Status: APPROVED 2026-12-02 by the owner with the revision's answers (§6) and two notes (see-through keeps its
+round fade and the cut-away; no winner rule at seams).** Three sub-phases, each on its own branch in the worktree `~/projects/thirdlight-p45` from `main`
 (`phase-49f-a`, then `-b`, `-c`), each merged and deployed at its close on the owner's word; then **49g**, lighting,
 planned from 49f-a's diagnosis. Next free D-number: D928 (block D900–D949).
 
@@ -48,7 +48,7 @@ Each is add-only; a project without them reads and draws as before.
 | X4 | A strength on the smooth and flatten brushes | An optional edit-command field, 0 … 1, default 1 (today's result). |
 | X5 | Kit pieces textured by a project material (G18) | A kit names a project material (`material`) whose texture set its pieces draw, so pieces need no embedded images; a GLB's own images still work when no material is named. |
 | X6 | **Detail rules extensible and optional** (owner 2026-12-02) | The kit's slot list becomes an open, versioned table: every slot optional (an unfilled slot draws plain, as today), a slot an engine does not know is kept and reported, never refused; adding a slot later is a row of the case table plus its finder, with no kit file rewritten. |
-| X7 | **Material seams on flat walls** (G28; owner 2026-12-02) | Two new optional slots, a horizontal and a vertical seam where two construction materials of the same role meet on one flat plane (a dado rail, a plinth, a splashback edge), 0.5 m pieces as every slot; which kit dresses it: the kit of the lower material for a horizontal seam, of the lower voxel id for a vertical one (default; a per-material rank only if a project needs it). |
+| X7 | **Material seams on flat walls** (G28; owner 2026-12-02) | Two new optional slots, a horizontal and a vertical seam where two construction materials of the same role meet on one flat plane (a dado rail, a plinth, a splashback edge), 0.5 m pieces as every slot, dressed from the seam slot of the kit of each material that has one. **No winner rule** (owner 2026-12-02): where both materials' kits fill the slot, both draw and the editor warns (Problems: the two materials and the place) until the author fixes it; such kits are set on purpose on a few materials, so an overlap is rare and accidental. |
 | X8 | **Heightmap import** (TL-DEMO-01; owner 2026-12-02) | `createVoxelWorld` gains a `heightmap` start and a new `importHeightmap` command over a box of an existing world (one undo step): an image asset (any greyscale the importer can read: PNG 8/16-bit, TIFF and GeoTIFF integer or float, JPEG, WebP, BMP, PGM/PFM, raw 16-bit `.r16`/`.raw` with its size, EXR), **metres per pixel**, the height mapping (black and white in metres, or metres per unit with an offset), the origin in the world, a no-data value, and the terrain material. Written region by region (never the whole world in memory), the far cache built after. |
 
 Not format: the scene's readiness for loading screens (a `ready` state of `ctx.scenes` beside `loaded`) is runtime
@@ -87,7 +87,7 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 |---|---|---|
 | 49f.13 | **Kits textured by a project material** (X5) and **extensible, optional detail rules** (X6). | unit: an image-free kit GLB with a named material draws its set; a kit naming an unknown slot loads and reports it; an unfilled slot draws plain; a picture of Temporal's case on a neutral kit |
 | 49f.14 | **Material seams on flat walls** (X7): the finder, placement, the kit check, the editor's slot list. | unit: a wainscot wall gets seam pieces along its boundary from the lower material's kit; none where one material runs on; picture |
-| 49f.15 | **See-through rebuilt for voxels** (G11, G27; owner: "making the see through dithering work properly and performant with voxels", the old one was made for block layers): the occluders chosen from the cells and wall runs between the camera and the subject inside the fade range, faded as whole cells or runs to clean edges with the existing dither, floors and anything beside or behind the subject solid, its cost measured at low; D730 and D866 (room-shell boxes) with it. | unit: the cells chosen for a subject in the bench house under a steep and a level camera; nothing behind the subject chosen; pictures (E13 and new ones) opened and read; the cost recorded at the cap |
+| 49f.15 | **See-through rebuilt for voxels** (G11, G27; owner 2026-12-02): the **round fade stays**, its diameter still a setting, its dither now cut from the voxel cells and wall runs that lie between the camera and the subject inside the circle (tracked by the cells, not whole wall sections), faded to clean edges; floors and anything beside or behind the subject stay solid; the **automatic cut-away stays**: roofs, and the walls and floors of storeys above the player, that hide the player from the camera are cut as today, read from the cells; the aim is a cost below today's at low (measured at the cap, recorded). D730 and D866 (room-shell boxes) with it. | unit: the cells chosen for a subject in the bench house under a steep and a level camera, nothing behind the subject chosen, the circle's diameter honoured, the storey above cut; pictures (E13 and new ones) opened and read; the cost before and after recorded |
 | 49f.16 | **Close of 49f-c.** | as every close |
 
 ## 5. How this phase is run
@@ -115,11 +115,12 @@ The owner answered the first proposal's five questions on 2026-12-02:
 5. **See-through rebuilt for voxels**, with G11 (49f.15).
 Fog's run-time colour and light shafts (G13, G15) stay with phase 51.
 
-Questions left (each default stands if not answered):
-1. **Order.** Default: 49f-a (fixes, Play start, the lighting diagnosis) → 49f-b (ground, water, heightmaps) → 49f-c
-   (kits, see-through) → 49g (lighting) → 50. The other way puts 49f-b first, the owner's own concern.
-2. **Which kit dresses a seam** (X7). Default: the lower material's kit for a horizontal seam, the lower voxel id's for
-   a vertical one; a per-material rank only when a project asks.
+Questions left, answered by the owner the same day:
+1. **Order**: "Order is fine": 49f-a → 49f-b → 49f-c → 49g → 50.
+2. **Which kit dresses a seam**: neither wins: both draw and the editor warns until it is fixed (X7).
+3. **See-through** (a note): keep the round fade, controllable in diameter; keep cutting roofs, and walls and floors
+   above the player in multi-storey buildings, that occlude the camera; win performance from tracking voxels instead of
+   whole wall sections (49f.15).
 
 ## 7. Decision log
 
