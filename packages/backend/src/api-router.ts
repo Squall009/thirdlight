@@ -65,6 +65,7 @@ export interface ApiRoutes {
   };
   readonly play: {
     readonly start: Route<[projectId: string]>;
+    readonly progress: Route<[projectId: string]>;
     readonly stop: Route<[projectId: string, playSessionId: string]>;
     readonly snapshot: Route<[projectId: string, playSessionId: string]>;
     readonly relay: Route<[projectId: string, playSessionId: string, kind: 'screenshot' | 'diagnostics']>;
@@ -247,6 +248,10 @@ export function makeApiRouter(r: ApiRoutes) {
     // POST /api/v1/projects/:projectId/play
     if (parts.length === 5 && parts[2] === 'projects' && parts[4] === 'play') {
       return only('POST', () => play.start(req, res, parts[3]!));
+    }
+    // GET /api/v1/projects/:projectId/play/progress — where the project's Play start is while its answer is awaited
+    if (parts.length === 6 && parts[2] === 'projects' && parts[4] === 'play' && parts[5] === 'progress') {
+      return only('GET', () => play.progress(req, res, parts[3]!));
     }
     // POST /api/v1/projects/:projectId/play/:playSessionId/stop|screenshot|diagnostics|input|control|observe
     // GET …/play/:playSessionId/snapshot — a snapshot too large for one WS frame.

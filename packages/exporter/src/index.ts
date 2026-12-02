@@ -25,7 +25,9 @@ export { contentWithoutRetired, sceneWithoutRetired } from './closure-retired';
 // (dependencies.md `exporter` row: "the shared manifest/closure builder").
 export {
   buildContentClosureM3,
+  CLOSURE_STAGES,
   closureCacheStats,
+  type ClosureStage,
   type ClosureArtifact,
   type ClosureLibraryModule,
   type ClosureSourceMap,

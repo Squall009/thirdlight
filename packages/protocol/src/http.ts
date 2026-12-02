@@ -111,6 +111,17 @@ export interface PlayStartOptions {
   threads?: 'worker' | 'single';
 }
 
+// ---- GET /api/v1/projects/:projectId/play/progress ---------
+
+/**
+ * Where the project's Play start is while its answer is awaited: the stage being prepared (`stage`, a start stage or
+ * `closure.<stage>`; `what` says it in words), the time since the start and in that stage, and the stages done with
+ * their ms (the start answer's `timings` so far). `starting: false`: no start is under way.
+ */
+export type PlayStartProgress =
+  | { readonly ok: true; readonly starting: false }
+  | { readonly ok: true; readonly starting: true; readonly stage: string; readonly what: string; readonly elapsedMs: number; readonly stageMs: number; readonly done: Readonly<Record<string, number>> };
+
 /** The bounds of the start options' variables: the script save's own. */
 export const PLAY_START_VARIABLES_MAX = SCRIPT_SAVE_LIMITS.keys;
 export const PLAY_START_VARIABLE_MAX_CHARS = SCRIPT_SAVE_LIMITS.valueChars;

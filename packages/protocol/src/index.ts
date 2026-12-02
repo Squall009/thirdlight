@@ -94,6 +94,7 @@ export {
   type ScreenshotRequest,
   // test/debug start options.
   type PlayStartOptions,
+  type PlayStartProgress,
   PLAY_START_PROJECT_SAVE_MAX_BYTES,
   PROJECT_SAVE_FORMAT,
   PLAY_START_VARIABLES_MAX,

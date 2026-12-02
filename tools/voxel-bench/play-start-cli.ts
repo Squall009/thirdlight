@@ -120,7 +120,7 @@ async function onePlay(b: BenchApi, page: Page, n: number): Promise<Record<strin
     await page.waitForTimeout(250);
     if (Date.now() - polled >= 1000) {
       polled = Date.now();
-      const w = (((await b.api(`play/${psid}/diagnostics`, { sections: ['runtime'] }).catch(() => ({ json: {} }))).json['diagnostics'] as { runtime?: { voxelWorlds?: Array<Record<string, any>> } } | undefined)?.runtime?.voxelWorlds ?? []).find((x) => x['world'] === WORLD);
+      const w = (((await b.api(`play/${psid}/diagnostics`, { sections: ['runtime'] }).catch(() => ({ json: {} as Record<string, unknown> }))).json['diagnostics'] as { runtime?: { voxelWorlds?: Array<Record<string, any>> } } | undefined)?.runtime?.voxelWorlds ?? []).find((x) => x['world'] === WORLD);
       if (w !== undefined) {
         const c = w['stream']?.counters ?? {};
         series.push({ t: polled - pressedAt, open: w['open'], resident: w['resident'], loads: c.loads, derives: c.derives, collisionDerives: c.collisionDerives, swaps: c.swaps, reading: w['stream']?.reading, decoding: w['stream']?.decoding, deriving: w['stream']?.deriving, pool: w['pool'] === undefined ? null : { workers: w['pool'].workers, queued: w['pool'].queued, inFlight: w['pool'].inFlight, done: w['pool'].done }, far: w['far'] === undefined ? null : { drawn: w['far'].drawn, pending: w['far'].pending } });
