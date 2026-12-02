@@ -40,13 +40,20 @@ asks only that a game starts without errors. The renderer's reason names the ada
 
 ## TL-DEMO-05 — a structure opening half a cell off its authoring frame
 
-Checked in 49f.7 with a neutral fixture (an opening on an edge that runs backwards). The generator and the opening
-frame come from one function, and the measured offset is one 0.5 m cell; the answer comes with the check.
+Checked in 49f.7 (`tools/voxel-bench/structure-opening-frame.test.ts`, a neutral house on edges running forward and
+backward, placed off the origin, unturned and at 30°): the opening's frame, its generated cells, the point reads and
+the colliders agree. The offset is one 0.5 m cell, and it comes from the anchor applied when a structure is made: the
+pump station was sent from (0, 0) with a 1-cell overhang and stored from (1, 1), so `at: 3` is grid cells 4–5
+(X 2842.0–2843.0 at the object's X 2840). Count from the stored footprint (`tl_inspect`), or send the footprint from
+(1, 1) with the object 0.5 m back on X and Z. The manual now says so (`features/voxel/structures.md`).
 
 ## TL-DEMO-06 — texture copy warning on editor Play
 
-Checked in 49f.7: which image is behind the `CopyExternalImageToTexture` warning. Play continued, so nothing to change
-in the demo meanwhile.
+Not reproduced in 49f.7: one bench editor Play (the starter project, two plays, warnings recorded on this host's
+Iris Xe) logged no copy warning, and reading the image sources (the editor's and the game page's texture decodes,
+the model thumbnails, the crack layers, the sky) found no image that is closed or the wrong kind before it is
+uploaded. It stays unconfirmed. If it comes back, the editor's console line before it, and whether the Scene view
+was still drawing, would help. Play continued, so there is nothing to change in the demo meanwhile.
 
 ## Integration notes
 

@@ -179,7 +179,7 @@ try {
   await context.addInitScript({ content: RECORDER });
   const page = await context.newPage();
   const errors: string[] = [];
-  page.on('console', (m) => void (m.type() === 'error' && errors.push(m.text().slice(0, 300))));
+  page.on('console', (m) => void ((m.type() === 'error' || /external image/i.test(m.text())) && errors.push(`${m.type()} ${m.location().url.slice(0, 120)} ${m.text().slice(0, 300)}`)));
   page.on('pageerror', (e) => void errors.push(`pageerror ${String(e.message).slice(0, 300)}`));
   // Each play from the editor opened again (the browser's caches kept): the preview is pinned over the page at the
   // viewport's size, and the Scene view settles first (its own streaming is not Play's start), at most two minutes.

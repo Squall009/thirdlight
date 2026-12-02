@@ -195,6 +195,14 @@ Questions left, answered by the owner the same day:
   row stands, widened on the research page), the blotches D692's. Plan 49g's default path is the fixed volume at
   medium and high and direct light with the indoor share at low (its §6, question 1).
 
+- **49f.7, TL-DEMO-05** (default chosen, owner to confirm): the engine is left as it is: a new structure's definition
+  is anchored (moved by whole cells so cell 0 is the corner of all it writes, the overhang included) and its object's
+  position is not moved with it, so a footprint sent from (0, 0) with an overhang stands that many cells further along
+  x and z; the manual now says so (structures, the agents' guide). The other way, the backend moving the object back
+  by the anchor's cells so the building stands where its definition put it (as the editor's drawn buildings already
+  do), changes what `createEntity` stores and needs a second edit when a structure is added to an object by
+  `setComponent`: for the owner.
+
 ## 8. Progress
 
 | Item | Status |
@@ -206,7 +214,7 @@ Questions left, answered by the owner the same day:
 | 49f.4 | DONE 2026-12-02: X3 `deleteVoxelWorld` (refused `world_in_use` naming the objects; folder and far cache moved aside, undo exact) and `renameVoxelWorld` (folders moved, every naming object re-pointed by `setComponent`, one step); a far build in flight cancelled; Inspector Rename world… / Delete a world… with a confirm; over HTTP and workspace tests (§9) |
 | 49f.5 | DONE 2026-12-02: first voxels within 4 s of Play (town cold was 38.3 s: a start no longer waits for texture encodes; swap seams in the near lane); `GET …/play/progress`, the Play button shows the stage, a timed-out start names it (TL-DEMO-03); `ctx.scenes.ready` and `waitReady` transitions; tests at each boundary (§9) |
 | 49f.6 | DONE 2026-12-02: diagnosis `docs/research/lighting-diagnosis-49f.md`: the update's dispatch is latency-bound (~2.8 ms for 3 bricks or 133) and the pacing collapses to 3–4 bricks a frame in a room (settle 16–32 s; 2–8 s at 3 × the share); blotches = 4-ray noise a face kept ~19–117 rays; `docs/plan-phase-49g.md` PROPOSED (§9) |
-| 49f.7 | not started |
+| 49f.7 | DONE 2026-12-02: TL-DEMO-05: frame, generated cells, point reads and colliders agree on edges either way (probe test); the offset is the create anchor (footprint moved by the overhang, object not), now in the manual; TL-DEMO-06 not reproduced in one bench editor Play, unconfirmed; D929 (a WGSL error in the starter's editor) opened (§9) |
 | 49f.8 | not started |
 | 49f.9 | not started |
 | 49f.10 | not started |
@@ -622,3 +630,30 @@ steps the game, so the ambience swept meanwhile, and a sweep that ended while on
 loop where three falls pooled; a loop keeps the place it started at (49b's rule, kept). The test now begins the
 ambience again once the block is loaded (`ambience.reset()`), so its loops are placed from the whole block; the
 product is unchanged. `check --failed` GREEN, 113 s (`gate-check-20261202-095807`).
+
+### 49f.7
+
+**TL-DEMO-05** (`tools/voxel-bench/structure-opening-frame.test.ts`, 3 tests): a neutral 16 × 12-cell house authored
+from (0, 0) with a 1-cell gable overhang, a 1 m door on each of its four edges (0 and 1 run forward, 2 and 3
+backward), anchored as `createEntity` anchors it. (1) Each opening's `openingCells`, its generated `opening` cells and
+its `openingFrame` equal the span counted apart from the engine (`at` cells from the edge's start toward its end) on
+the stored outline, and the frame of the definition as sent lies exactly the overhang's cells off. (2, 3) Placed off
+the origin, unturned and at 30°: the runtime's point read (`structureAt`, `ctx.voxels`' rule) answers opening inside
+the frame's span and wall past it, and rays through the wall against the grid's colliders (each chunk derived and
+given to the grid host's own `GridBody`, now exported for it, in the real Rapier port) pass inside the span and stop
+1 m on at the wall's face past it. Broken: the backward edge's `a − 1 − j` made `a − j` turns (1) red (edge 2 one cell
+off); the grid body placed 0.5 m off on x turns (2) and (3) red. The engine agrees with itself; the demo's offset is
+the anchor: its pump station was sent from (0, 0) with `overhang: 1`, stored from (1, 1) (its scene file), so edge 0's
+`at: 3` is grid cells 4–5, X 2842.0–2843.0 at the object's X 2840, as the demo measured. No product code changed for
+it; the anchor is now written in `docs/manual/features/voxel/structures.md` and `agents.md` (§7: default chosen).
+
+**TL-DEMO-06**: not reproduced. One bench editor Play (`run.mjs play-start --starter --plays 2`, capped scope, this
+host's Iris Xe, WebGPU; the bench now also records any console line naming an external image, with its type and
+frame) logged no `CopyExternalImageToTexture` warning. Read, with no closed or wrong-kind image found reaching an
+upload: the editor's Scene view textures (`scene-assets.ts`, ImageBitmaps freed with their last holder), the game
+page's (`material-library.ts` `decodeTexture`, the same holds; sampler copies are dropped before or with their
+source), the model thumbnails (their bitmaps closed after the frame that drew them), the crack layers (a bitmap read
+into bytes, never uploaded), the sky (its equirect copy made from the held texture, held for the environment's life),
+the editor's icons (canvases). Left unconfirmed. The same run logged a different error in the editor's own page:
+D929 (an empty fragment output struct, a node material's pipeline invalid), also in 49f.5's starter run; not traced.
+

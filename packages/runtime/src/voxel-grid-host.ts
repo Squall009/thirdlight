@@ -108,7 +108,7 @@ export interface VoxelGridBodyStats {
 }
 
 /** One compound body for a whole grid, kept by the grid's collision ring chunk by chunk (see the file's note). */
-class GridBody implements CollisionBodies {
+export class GridBody implements CollisionBodies {
   private readonly parts = new Map<number, CollisionBodyPart[]>();
   private placed: string | null = null;
   /** The chunks whose parts the body in the port was built with. */
