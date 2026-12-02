@@ -31,7 +31,7 @@ export const PICTURE_RUNS = Object.freeze({
 export type PictureRun = keyof typeof PICTURE_RUNS;
 
 /** The editor screens (editor-screens.ts takes each). */
-export const SCREEN_NAMES = ['editor', 'structure', 'water', 'spline', 'voxel-world-page', 'play-profiler', 'world-mode', 'world-fill', 'dressing-card', 'fog-body', 'large-plants', 'world-map', 'cutaway', 'starter', 'retired', 'wading', 'fluid-card', 'flow-rail'] as const;
+export const SCREEN_NAMES = ['editor', 'structure', 'water', 'spline', 'voxel-world-page', 'play-profiler', 'world-mode', 'world-fill', 'dressing-card', 'fog-body', 'large-plants', 'world-map', 'cutaway', 'starter', 'retired', 'wading', 'fluid-card', 'flow-rail', 'heightmap-world', 'heightmap-dialog'] as const;
 export type ScreenName = (typeof SCREEN_NAMES)[number];
 
 interface PictureBase {
@@ -114,6 +114,8 @@ export const PICTURES: readonly PictureEntry[] = Object.freeze([
   screen('E15', 'retired', 'A project holding the removed level systems', 'a copy of the retired-systems fixture (block layers, a block footprint, a terrain, generated architecture, a spline with terrain and scatter sections, block types, a level kit, the architecture graphs, a visual script with a grid node, both retired settings) opened in the editor with the Problems tab open: its retired-systems lines, one a scene and kind naming its objects and one a content kind naming its entries, each saying nothing draws or collides with it, the data is kept and the voxel chapter is the way; the project opens, its scenes list their objects, nothing of the removed systems is drawn'),
   screen('E17', 'fluid-card', 'The Fluid card beside a lake', 'the yard\'s lake in the Scene view (moving, the wind held: a still shows one moment) and its water material\'s Inspector beside it: the voxel section\'s Fluid card after the Lake preset was applied with the real pointer (the preset picker, the look\'s graph picker on the built-in look, the Look and Waves groups open with every field shown, the fields the preset set)'),
   screen('E18', 'flow-rail', 'The Flow rail\'s guide and arrows', 'the world mode\'s Flow rail on the yard\'s lake after a flow guide was dragged across the water with the real pointer: arrows over the water round the pointer along the guide\'s way (none on the still water past its falloff), the rail\'s panel (speed, width, falloff), the status line saying the guide was made'),
+  screen('E19', 'heightmap-world', 'A world made from a heightmap', 'a new world made on staging from a neutral 16-bit heightmap (512 m of rolling hills, 1 m a pixel, 0 to 60 m) by createVoxelWorld\'s heightmap start, on the voxel world page from the south-west: soft slopes between the samples (no cell steps, no terraces), the image\'s square edge, the far field, nothing missing or doubled'),
+  screen('E20', 'heightmap-dialog', 'The Import heightmap… form', 'the editor on staging\'s town with its voxel world object selected and the Inspector\'s Import heightmap… form filled with the same image (a new world, metres per pixel, black and white, origin, material): its preview reading the image\'s size, the extent it covers and its heights; the form is not sent'),
   screen('E16', 'wading', 'A walker wading in Play', 'Play on the town with the bench lake laid: a walker (a box with the 3D character controller) walking from the lake\'s west shallows into it, seen by a follow camera: where the water meets it, its ripples and wake, the bed under it, the shore'),
 ]);
 
