@@ -37,6 +37,7 @@
 import type { FlowOf, LiquidCells, VertexWriter } from './derived-liquid';
 import { MEDIUM_FACE, type MediumQuadWriter } from './derived-medium';
 import { DENSITY_FULL, SHAPE_FULL } from './record';
+import { LATTICE_WINDOW, TERRAIN_MESHER_REACH } from './terrain-mesher';
 import { cornerFlow } from './water/flow';
 
 /** Rings of bank cells a top is carried over at most: the derive's pad (each ring reads one cell further). */
@@ -45,9 +46,12 @@ export const LIQUID_BANK_RINGS = 3;
 /** The spare byte of a top carried under a bank (a liquid's own faces hold 0). */
 export const LIQUID_BANK = 1;
 
-/** Rows under and over the surface's row a column's ground is measured over: the column lattice's window. */
-const UNDER = 2;
-const OVER = 3;
+/**
+ * Rows under and over the surface's row a column's ground is measured over: the terrain mesher's own column window
+ * (its lattice window under, its reach over), so the waterline is measured on the ground the mesher draws.
+ */
+const UNDER = LATTICE_WINDOW;
+const OVER = TERRAIN_MESHER_REACH;
 
 const NEIGHBOURS: ReadonlyArray<readonly [number, number]> = [
   [-1, -1],
