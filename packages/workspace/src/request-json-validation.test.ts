@@ -261,6 +261,24 @@ function corruptAndReopen(
 }
 
 /**
+ * A `bad` project whose record went stale opens: the record is named once in
+ * the open's problems, the object it made is there, the bytes stay as they
+ * were until the next save, and a fresh mutation is applied.
+ */
+function assertRecordDroppedAndOpen(t: CorruptRoot, s2: ReturnType<typeof openWorkspaceService>): void {
+  const q = s2.query({ op: 'queryProject', projectId: 'bad' }) as QueryResult;
+  expect(q.ok, JSON.stringify(q)).toBe(true);
+  if (q.ok !== true) return;
+  expect(q.revision).toBe(1);
+  const problems = s2.takeOpenProblems('bad');
+  expect(problems.map((p) => p.code)).toEqual(['retry_record_dropped']);
+  expect(problems[0]!.message).toContain(t.original.requestId);
+  expect(bytesEqual(readFileSync(t.badPath), t.corruptBytes)).toBe(true);
+  const fresh = s2.runCommand(createEntityRequest('bad', 1, nextRequestId()));
+  expect(fresh.ok, JSON.stringify(fresh)).toBe(true);
+}
+
+/**
  * The blocked-project battery for a corrupt `bad` project next to a healthy `good`
  * one: the scan reports the block (no throw); query + replay + fresh
  * mutation on `bad` all fail `project_unavailable` with the specific
@@ -438,25 +456,27 @@ describe('request JSON validation: edge cases', () => {
       dropRoot(t.root);
     });
 
-    it('R13b: a created entity of only {id} (missing components) ⇒ blocked at reopen', () => {
+    // An entity payload today's scene rules refuse is a record gone stale under a later model (a replay cache,
+    // not the project's state): the record is dropped and named, the project opens.
+    it('R13b: a created entity of only {id} (missing components) ⇒ the record dropped at reopen, the project opens', () => {
       const { t, s2 } = corruptAndReopen('r13-entity-id-only', (rec, createdId) => {
         const result = rec['result'] as Record<string, Json>;
         const change = result['change'] as Record<string, Json>;
         change['entity'] = { id: createdId };
       });
-      assertBlockedAndSiblingUsable(t, s2);
+      assertRecordDroppedAndOpen(t, s2);
       s2.dispose();
       dropRoot(t.root);
     });
 
-    it('R13c: unknown fields nested in the entity payload ⇒ blocked at reopen', () => {
+    it('R13c: unknown fields nested in the entity payload ⇒ the record dropped at reopen, the project opens', () => {
       const { t, s2 } = corruptAndReopen('r13-entity-unknown', (rec, _createdId) => {
         const result = rec['result'] as Record<string, Json>;
         const change = result['change'] as Record<string, Json>;
         const entity = change['entity'] as Record<string, Json>;
         entity['bogus'] = 1;
       });
-      assertBlockedAndSiblingUsable(t, s2);
+      assertRecordDroppedAndOpen(t, s2);
       s2.dispose();
       dropRoot(t.root);
     });
