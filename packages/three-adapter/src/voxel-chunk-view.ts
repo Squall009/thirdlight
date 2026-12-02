@@ -59,6 +59,7 @@ import * as THREE from 'three';
 import { MeshBasicNodeMaterial, MeshLambertNodeMaterial } from 'three/webgpu';
 import {
   chunkKey,
+  chunkKeyOrNone,
   chunkOrigin,
   mipCellMetres,
   POSITION_STEPS_PER_CELL,
@@ -401,8 +402,13 @@ export class VoxelChunkView {
     this.shadows = opts.shadows === true || this.statics !== null;
     this.fastPaths = opts.fastPaths !== false;
     this.plainCasters = opts.reliefCasters !== 'relief';
-    this.liquids = new VoxelLiquidDraws(opts.fluids ?? null, this.shadows, opts.liquid !== false, (cx, cy, cz) => this.levels[0]?.get(chunkKey(this.grid, cx, cy, cz)));
-    this.gases = new VoxelGasDraws({ surface: opts.surface, grid: opts.grid, origin: opts.origin, root: this.root, drawn: opts.gas !== false, find: (cx, cy, cz) => this.levels[0]?.get(chunkKey(this.grid, cx, cy, cz)) });
+    // The eyes look chunks up wherever the camera is: past the world's box (the world map's camera) there is none.
+    const levelZeroAt = (cx: number, cy: number, cz: number): ChunkDraw | undefined => {
+      const key = chunkKeyOrNone(this.grid, cx, cy, cz);
+      return key < 0 ? undefined : this.levels[0]?.get(key);
+    };
+    this.liquids = new VoxelLiquidDraws(opts.fluids ?? null, this.shadows, opts.liquid !== false, levelZeroAt);
+    this.gases = new VoxelGasDraws({ surface: opts.surface, grid: opts.grid, origin: opts.origin, root: this.root, drawn: opts.gas !== false, find: levelZeroAt });
     this.cells = new Uint16Array(opts.surface.grids.layout.side ** 3);
     if (opts.sharedPieces !== undefined) this.pieces = opts.sharedPieces;
     else {

@@ -408,6 +408,13 @@ describe('the voxel chunk view', () => {
     expect(at(5.25, surface + 0.5, 5.25)).toEqual({ inside: false, material: 6, surfaceY: expect.closeTo(surface, 9) });
     expect(at(5.25, surface + 2.5, 5.25)).toBeNull();
     expect(at(2.25, 2.8, 2.25)).toBeNull();
+    // An eye past the world's box (the world map's camera, km over it; under its floor): no liquid, never a throw
+    // (a throw failed every frame of the map, the last picture left standing).
+    const top = (grid.chunkMinY + grid.chunkSpanY) * grid.edge * VOXEL_SIZE_M;
+    const side = (grid.chunkMinXZ + grid.chunkSpanXZ) * grid.edge * VOXEL_SIZE_M;
+    expect(at(5.25, top + 9800, 5.25)).toBeNull();
+    expect(at(side + 5000, 2.8, 5.25)).toBeNull();
+    expect(at(5.25, grid.chunkMinY * grid.edge * VOXEL_SIZE_M - 40, 5.25)).toBeNull();
     // The view's root moved up 3 m and turned a quarter: the same water answers where it now stands.
     view.root.position.set(0, 3, 0);
     view.root.rotation.y = Math.PI / 2;

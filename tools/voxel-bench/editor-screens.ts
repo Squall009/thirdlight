@@ -41,7 +41,7 @@ import type { ScreenName } from './picture-list';
 import type { PictureResult } from './picture-pack';
 import { flatGround } from './scenes';
 import { TEST_WORLD_ID } from './test-world-id';
-import { worldMapScreen } from './world-map-screen';
+import { problemLines, worldMapScreen } from './world-map-screen';
 import { MAT } from './world-kit';
 
 /** The editor window's size for every screen (the world pictures' 1280 × 720 plus room for the editor's docks). */
@@ -1328,7 +1328,7 @@ async function wadingScreen(page: Page, s: Staging, file: string, id: string, fa
     await page.keyboard.down('KeyW');
     await page.waitForTimeout(WADE_WALK_MS);
   }
-  const shot = await shoot(page, file, w, facts('wading', { laid, walking }), id, `Play drawing on the bench lake with the walker in its shallows, its streaming counts still for 3 s and the light volume settled, then the walker walking forward for ${WADE_WALK_MS / 1000} s`);
+  const shot = await shoot(page, file, w, facts('wading', { laid, walking, problems: await problemLines(s) }), id, `Play drawing on the bench lake with the walker in its shallows, its streaming counts still for 3 s and the light volume settled, then the walker walking forward for ${WADE_WALK_MS / 1000} s`);
   if (walking) await page.keyboard.up('KeyW');
   await stopPlay(page);
   for (let k = 0; k < made; k++) {

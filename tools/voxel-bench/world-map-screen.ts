@@ -121,6 +121,16 @@ async function farCurrent(b: BenchApi, world: string, ms: number): Promise<{ cur
   }
 }
 
+/** The project's Problems as the backend lists them (the badge's count; source, code and the message's start), or why not read. */
+export async function problemLines(s: Pick<Staging, 'origin' | 'token' | 'project'>): Promise<Array<{ source?: string; code?: string; message: string }> | string> {
+  try {
+    const r = (await fetch(`${s.origin}/api/v1/projects/${s.project}/problems`, { headers: { authorization: `Bearer ${s.token}`, origin: s.origin } }).then((x) => x.json())) as { problems?: Array<{ source?: string; code?: string; message?: string }> };
+    return (r.problems ?? []).map((p) => ({ source: p.source, code: p.code, message: String(p.message ?? '').slice(0, 160) }));
+  } catch (e) {
+    return String(e);
+  }
+}
+
 /** A command at the project's revision (a voxel stroke without one), answered as it came. */
 async function raw(b: BenchApi, op: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
   return (await b.api('commands', commandEnvelope(op, b.project, op === 'editVoxels' ? undefined : await b.revision(), args, 'voxel-bench-world-map'))).json;
@@ -183,6 +193,7 @@ export async function worldMapScreen(page: Page, s: Staging, id: string, file: s
     facts['nearChunksInMap'] = drawn?.worlds[s.world]?.chunks ?? null;
     facts['stateInMap'] = drawn?.states[s.world] ?? null;
     facts['hoverHouse'] = null;
+    facts['problems'] = await problemLines(s);
     await page.screenshot({ path: file });
     log(`world map: picture taken (${wait.ok ? `settled in ${wait.s} s` : wait.what})`);
 
