@@ -11,7 +11,6 @@
  * manifest and the material's maps as content files (what the pieces draw:
  * the GLB itself has no image).
  */
-import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,6 +21,7 @@ import { readRuntimeContentSync, type VoxelKit } from '@thirdlight/project-model
 import { glbBytes } from '@thirdlight/shared';
 import { writeVoxelWorld } from '@thirdlight/workspace';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { mustCommand, type CommandRoute } from '../../support/commands';
 import { flatGround } from '../../../tools/voxel-bench/scenes';
 import { placeholderPng, placeholderSet } from '../../../tools/voxel-bench/texture-sets';
 
@@ -64,12 +64,13 @@ function imageFreeGlb(): Uint8Array {
   return glbBytes(JSON.stringify(json), bin);
 }
 
-const command = async (body: Record<string, unknown>): Promise<{ status: number; json: Record<string, unknown> }> => {
-  const r = await fetch(`${base()}/api/v1/projects/${PROJECT}/commands`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  return { status: r.status, json: (await r.json()) as Record<string, unknown> };
+/** The project's command route (the envelope the editor and MCP send, tests/support/commands.ts). */
+const route: CommandRoute = {
+  projectId: PROJECT,
+  command: async (body) => (await (await fetch(`${base()}/api/v1/projects/${PROJECT}/commands`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify(body) })).json()) as Record<string, unknown>,
 };
-const query = async (op: string, args: Record<string, unknown> = {}): Promise<Record<string, unknown>> => (await command({ op, projectId: PROJECT, args })).json;
-const send = async (op: string, args: Record<string, unknown>): Promise<{ status: number; json: Record<string, unknown> }> => command({ op, projectId: PROJECT, expectedRevision: (await query('queryProject'))['revision'] as number, requestId: `req-${randomBytes(16).toString('hex')}`, args });
+const query = (op: string, args: Record<string, unknown> = {}): Promise<Record<string, unknown>> => route.command({ op, projectId: PROJECT, args });
+const apply = (op: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => mustCommand(route, op, args, { clientId: null });
 const kitProblems = async (): Promise<string[]> => ((await (await fetch(`${base()}/api/v1/projects/${PROJECT}/problems`, { headers: auth })).json()) as { problems: Array<{ code: string; message: string }> }).problems.filter((p) => p.code === 'voxel_kit_check').map((p) => p.message);
 
 /** The kit check's lines that appear after `mark` lines and match `re` (the check runs shortly after a change). */
@@ -107,7 +108,7 @@ describe('a voxel kit textured by a project material', () => {
     writeFileSync(join(dir, 'assets', 'kit', 'lab-edges.glb'), imageFreeGlb());
     const maps = placeholderSet('stone', 64);
     for (const m of ['albedo', 'normal', 'orm'] as const) writeFileSync(join(dir, 'assets', 'kit', `lab-${m}.png`), placeholderPng(maps[m], 64));
-    expect((await send('importAssets', { folder: 'assets/kit' })).status).toBe(200);
+    await apply('importAssets', { folder: 'assets/kit' });
     const assets = ((await query('queryAssets', { limit: 100 })) as { assets: Array<{ assetId: string; kind: string; sourcePath?: string; textures?: Record<string, string> }> }).assets;
     const asset = (file: string) => assets.find((a) => a.sourcePath === `assets/kit/${file}`)!;
     const model = asset('lab-edges.glb');
@@ -118,14 +119,13 @@ describe('a voxel kit textured by a project material', () => {
     if (!captured.ok) throw new Error(captured.error.code);
     const digest = (captured.read.content as { assets: Array<{ assetId: string; versions: Array<{ sourceDigest: string }> }> }).assets.find((a) => a.assetId === model.assetId)!.versions[0]!.sourceDigest;
     const textures = { map: asset('lab-albedo.png').assetId, normalMap: asset('lab-normal.png').assetId, ormMap: asset('lab-orm.png').assetId };
-    expect((await send('setMaterial', { material: { materialId: 'lab-sheet', name: 'Lab sheet', shader: 'standard', params: { roughness: 0.7 }, textures } })).status).toBe(200);
+    await apply('setMaterial', { material: { materialId: 'lab-sheet', name: 'Lab sheet', shader: 'standard', params: { roughness: 0.7 }, textures } });
 
     // The kit: one slot filled, one this engine has no case for, the material named (sent as format 1: written at 2).
     const mesh = { assetId: model.assetId, digest, node: 'Edge' };
     const kit: VoxelKit = { kitFormat: 1, voxelKitId: 'lab', name: 'Lab', version: 1, materialType: 'plaster', materials: [7], material: 'lab-sheet', slots: { 'edge-out-top': { meshes: [{ mesh }] }, 'seam-horizontal-someday': { meshes: [{ mesh }] } } };
     const mark = (await kitProblems()).length;
-    const made = await send('setVoxelKit', { kit });
-    expect(made.status, JSON.stringify(made.json)).toBe(200);
+    await apply('setVoxelKit', { kit });
     const stored = ((await query('queryGameConfig'))['voxelKits'] as VoxelKit[])[0]!;
     expect(stored.kitFormat).toBe(2);
     expect(stored.material).toBe('lab-sheet');
@@ -139,7 +139,7 @@ describe('a voxel kit textured by a project material', () => {
     expect(lines[0]).toMatch(/^Voxel kit "Lab" \(lab\) warning: 1 slots this engine does not know: seam-horizontal-someday: kept in the kit, never drawn by this engine/);
 
     // An export of a scene holding a voxel world: the kit ships with its material, the material and its maps with it.
-    expect((await send('createEntity', { sceneId: 'scene-main', kind: 'group', name: 'World', components: { voxelWorld: { world: WORLD } } })).status).toBe(200);
+    await apply('createEntity', { sceneId: 'scene-main', kind: 'group', name: 'World', components: { voxelWorld: { world: WORLD } } });
     const r = await fetch(`${base()}/api/v1/admin/projects/${PROJECT}/export`, { method: 'POST', headers: { authorization: `Bearer ${ADMIN}`, 'content-type': 'application/json' }, body: '{}' });
     const done = (await r.json()) as Record<string, unknown>;
     expect(r.status, JSON.stringify(done)).toBe(200);
@@ -165,7 +165,7 @@ describe('a voxel kit textured by a project material', () => {
 
     // The material deleted: the kit check names it missing (the pieces draw their model's own look).
     const before = (await kitProblems()).length;
-    expect((await send('deleteMaterial', { materialId: 'lab-sheet' })).status).toBe(200);
+    await apply('deleteMaterial', { materialId: 'lab-sheet' });
     expect((await linesAfter(before, /\(lab\) error/))[0]).toMatch(/No project material lab-sheet/);
   }, 120_000);
 });

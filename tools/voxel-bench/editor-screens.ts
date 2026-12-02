@@ -43,6 +43,7 @@ import { flatGround } from './scenes';
 import { TEST_WORLD_ID } from './test-world-id';
 import { problemLines, worldMapScreen } from './world-map-screen';
 import { heightmapScreens } from './heightmap-screen';
+import { BENCH_KIT_MATERIAL, makeBenchKitMaterial } from './kit-material-screen';
 import { MAT } from './world-kit';
 
 /** The editor window's size for every screen (the world pictures' 1280 × 720 plus room for the editor's docks). */
@@ -927,11 +928,34 @@ export async function yardScreens(browser: Browser, want: readonly ScreenName[],
     if (want.includes('cutaway')) out.set('cutaway', await cutawayScreen(await open(), be, ids, idOf('cutaway'), files('cutaway'), facts));
     if (want.includes('fluid-card')) out.set('fluid-card', await fluidCardScreen(await open(), ids, idOf('fluid-card'), files('fluid-card'), facts));
     if (want.includes('flow-rail')) out.set('flow-rail', await flowRailScreen(await open(), be, ids, idOf('flow-rail'), files('flow-rail'), facts));
+    // Last: the kit stays on the yard's house.
+    if (want.includes('kit-material')) out.set('kit-material', await kitMaterialScreen(await open(), be, ids, idOf('kit-material'), files('kit-material'), facts));
     await (context as BrowserContext | null)?.close();
   } finally {
     await be.stop();
   }
   return out;
+}
+
+/**
+ * The kit textured by a project material on the yard's house (kit-material-screen.ts makes it): the house framed
+ * close, the view waiting until the kit's material has loaded its sheet and the Scene view settled.
+ */
+async function kitMaterialScreen(page: Page, be: E2EBackend, ids: Record<string, string>, id: string, file: string, facts: (screen: string, extra?: Record<string, unknown>) => Record<string, unknown>): Promise<PictureResult> {
+  const made = await makeBenchKitMaterial(be);
+  await select(page, ids['house']!);
+  await frame(page, 1);
+  await select(page, ids['marker']!);
+  const key = `material:${BENCH_KIT_MATERIAL.material}`;
+  const w = await until(page, async () => {
+    const kits = ((await sceneVoxels(page)) as unknown as { kits?: Record<string, string> } | null)?.kits;
+    const state = kits?.[key];
+    if (state === undefined) return 'the kit\'s material not read by the Scene view';
+    if (!state.startsWith('ready, sheet')) return `the kit's material ${state}`;
+    return sceneSettled(page);
+  });
+  const kits = ((await sceneVoxels(page)) as unknown as { kits?: Record<string, string> } | null)?.kits ?? null;
+  return shoot(page, file, w, facts('kit-material', { made, kits }), id, 'the kit\'s material loaded with its sheet, the Scene view settled');
 }
 
 /** The yard's lake (metres): the middle of its hollow at its surface, and the hollow's west and east ends on it. */
