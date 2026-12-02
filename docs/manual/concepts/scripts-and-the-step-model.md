@@ -34,8 +34,8 @@ compiles the source with the backend's pinned compiler and stores it as one
 command. Each new source is acknowledged once before it is published:
 scripts are trusted code with full access to the page they run in, not
 sandboxed.
-API: [`publishBehavior`](../reference/ops-detail.md#op-publishBehavior),
-[`acknowledgeBehaviorTrust`](../reference/ops-detail.md#op-acknowledgeBehaviorTrust).
+API: [`publishBehavior`](../reference/ops-detail-a-u.md#op-publishBehavior),
+[`acknowledgeBehaviorTrust`](../reference/ops-detail-a-u.md#op-acknowledgeBehaviorTrust).
 
 What a script can call is in the reference:
 [the script API](../reference/script-api.md#script-spec) and

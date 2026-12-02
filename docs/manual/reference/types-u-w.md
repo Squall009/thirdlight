@@ -1,8 +1,80 @@
-# Types (V3OwnedComponent to WindOctave)
+# Types (UiWorldAnchor to WindOctave)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-ui-world-anchor"></a>
+### UiWorldAnchor
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+/** Follow a world point or an entity (projected through the rendered camera each frame). */
+interface UiWorldAnchor {
+  entity?: UiBindable<string>;
+  point?: [number, number, number];
+  /** World offset from the entity or point (m). */
+  offset?: [number, number, number];
+  /** Keep it on screen at the edge while the target is off screen (else it hides). */
+  clamp?: boolean;
+  /** px from the screen edge when clamped. */
+  margin?: number;
+  /** A child widget shown only while clamped, turned towards the target (`--tl-angle`). */
+  indicator?: string;
+}
+```
+
+<a id="type-unpack-prefab-args"></a>
+### UnpackPrefabArgs
+
+Declared in `packages/commands/src/prefab-link-types.ts`.
+
+```ts
+/** `unpackPrefab`: the copy becomes plain objects (ids kept). */
+interface UnpackPrefabArgs {
+  entityId: string;
+}
+```
+
+<a id="type-update-entity-args"></a>
+### UpdateEntityArgs
+
+Declared in `packages/commands/src/entity-types.ts`.
+
+```ts
+/** `updateEntity` args: at least one field besides `entityId` (`parentId` null = make root). */
+interface UpdateEntityArgs {
+  entityId: string;
+  name?: string;
+  parentId?: string | null;
+  active?: boolean;
+  visible?: boolean;
+  locked?: boolean;
+  static?: boolean;
+  /** The object (with its children and scripts) survives scene loads, unloads and reloads. */
+  keepLoaded?: boolean;
+  /** The entity's own tags, by name (replaces the whole set; [] clears). */
+  tags?: string[];
+}
+```
+
+<a id="type-update-prefab-args"></a>
+### UpdatePrefabArgs
+
+Declared in `packages/commands/src/types.ts`.
+
+```ts
+/** `updatePrefab` args. */
+interface UpdatePrefabArgs {
+  /** An existing prefab; its id stays. */
+  prefabId: string;
+  /** The object whose subtree becomes the prefab's contents (absent: the contents stay, and `displayName` renames it). */
+  fromEntity?: string;
+  /** A new name (absent: the prefab keeps its own). */
+  displayName?: string;
+}
+```
 
 <a id="type-v3-owned-component"></a>
 ### V3OwnedComponent

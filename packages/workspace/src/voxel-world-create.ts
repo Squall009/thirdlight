@@ -21,7 +21,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseOrigin } from '@thirdlight/commands';
-import { resolvedVoxelParts, type MaterialDef } from '@thirdlight/project-model';
+import type { MaterialDef } from '@thirdlight/project-model';
 import { REQUEST_ID_RE } from '@thirdlight/project-model/request-id';
 import {
   ALL_DERIVED_PARTS,
@@ -52,6 +52,9 @@ import {
   type RegionLayout,
 } from '@thirdlight/voxel';
 import { bytesToHex, hexToBytes } from '@thirdlight/shared';
+import { parseHeightmapSpec, type HeightmapOpen, type HeightmapSpec } from './heightmap-source';
+import { terrainMaterialRefusal, writeHeightmapGround } from './heightmap-import';
+import type { HeightmapFileWrite } from './heightmap-write';
 import { pickStore, replaceFile, zstdCompress } from './voxel-world-files';
 import { gridFolder, readVoxelWorldManifest, writeVoxelWorldManifest, VOXEL_WORLD_MANIFEST, VOXEL_WORLDS_FOLDER } from './voxel-world-manifest';
 import { ANSWERS_KEPT, NO_CELLS, NO_STROKE, refuse, type VoxelCommandApplied, type VoxelCommandResult, type VoxelStepDirection, type VoxelWorldError } from './voxel-world-answers';
@@ -65,8 +68,11 @@ export const NEW_WORLD_STORAGE: { readonly edge: ChunkEdge; readonly layout: Reg
 /** Whole chunks of ground a flat start keeps under the chunk its surface lies in. */
 export const FLAT_START_CHUNKS_BELOW = 2;
 
-/** How a new world starts: no voxels, or flat ground of one terrain material over a rectangle (metres) up to a height (metres). */
-export type VoxelWorldStart = { readonly kind: 'empty' } | { readonly kind: 'flat'; readonly height: number; readonly material: number; readonly min: readonly [number, number]; readonly max: readonly [number, number] };
+/** How a new world starts: no voxels, flat ground of one terrain material over a rectangle (metres) up to a height (metres), or the ground a heightmap makes (heightmap-source.ts). */
+export type VoxelWorldStart =
+  | { readonly kind: 'empty' }
+  | { readonly kind: 'flat'; readonly height: number; readonly material: number; readonly min: readonly [number, number]; readonly max: readonly [number, number] }
+  | ({ readonly kind: 'heightmap' } & HeightmapSpec);
 
 /** A world a create wrote: what writes it again byte for byte. */
 export interface CreatedWorld {
@@ -74,6 +80,8 @@ export interface CreatedWorld {
   /** The world id its manifest and region files carry (32 hex digits). */
   readonly worldId: string;
   readonly start: VoxelWorldStart;
+  /** A heightmap start's cells as its write found them (its image's extent and heights). */
+  readonly box?: Readonly<CellBox>;
 }
 
 /** What a write of a new world put on disk. */
@@ -83,6 +91,8 @@ interface WorldWrite {
   readonly cells: number;
   readonly box: Readonly<CellBox>;
   readonly ms: number;
+  /** A heightmap start's counts (heightmap-write.ts). */
+  readonly heightmap?: VoxelCommandApplied['heightmap'];
 }
 
 const isMetres = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -106,13 +116,17 @@ export function parseCreateWorldArgs(args: unknown): { ok: true; world: string; 
   if (typeof a.world !== 'string' || !VOXEL_WORLD_NAME_RE.test(a.world)) return refuse('invalid_request', 'validation', `args.world is a new world's folder name matching ${VOXEL_WORLD_NAME_RE.source}`, '/args/world');
   const s = a.start;
   if (s === undefined) return { ok: true, world: a.world, start: { kind: 'empty' } };
-  if (typeof s !== 'object' || s === null || Array.isArray(s)) return refuse('invalid_request', 'validation', "start is {kind: 'empty'} or {kind: 'flat', height, material, min, max}", '/args/start');
+  if (typeof s !== 'object' || s === null || Array.isArray(s)) return refuse('invalid_request', 'validation', "start is {kind: 'empty'}, {kind: 'flat', height, material, min, max} or {kind: 'heightmap', image, metresPerPixel, heights, …}", '/args/start');
   const o = s as Record<string, unknown>;
+  if (o.kind === 'heightmap') {
+    const h = parseHeightmapSpec(Object.fromEntries(Object.entries(o).filter(([k]) => k !== 'kind')), '/args/start', []);
+    return h.ok ? { ok: true, world: a.world, start: { kind: 'heightmap', ...h.spec } } : h;
+  }
   if (o.kind === 'empty') {
     const more = Object.keys(o).find((k) => k !== 'kind');
     return more === undefined ? { ok: true, world: a.world, start: { kind: 'empty' } } : refuse('invalid_request', 'validation', `unknown field ${more}`, `/args/start/${more}`);
   }
-  if (o.kind !== 'flat') return refuse('invalid_request', 'validation', "start.kind is 'empty' or 'flat'", '/args/start/kind');
+  if (o.kind !== 'flat') return refuse('invalid_request', 'validation', "start.kind is 'empty', 'flat' or 'heightmap'", '/args/start/kind');
   const more = Object.keys(o).find((k) => !['kind', 'height', 'material', 'min', 'max'].includes(k));
   if (more !== undefined) return refuse('invalid_request', 'validation', `unknown field ${more}`, `/args/start/${more}`);
   if (!isMetres(o.height) || wholeCells(o.height) === null) return refuse('invalid_request', 'validation', `start.height is metres, a whole number of ${VOXEL_SIZE_M} m cells`, '/args/start/height');
@@ -150,6 +164,7 @@ export function writeNewWorld(dir: string, made: CreatedWorld): WorldWrite {
   let cells = 0;
   let box: Readonly<CellBox> = NO_CELLS;
   mkdirSync(dir, { recursive: true });
+  if (made.start.kind === 'heightmap') throw new Error('a heightmap start is written by writeHeightmapWorld');
   if (made.start.kind === 'flat') {
     mkdirSync(gridDir, { recursive: true });
     const s = made.start;
@@ -214,11 +229,40 @@ export function writeNewWorld(dir: string, made: CreatedWorld): WorldWrite {
   return { files, bytes, cells, box, ms: performance.now() - t0 };
 }
 
-/** What the create's answers are made from (the project's folder and its materials; `written`: told after every write, the far cache's build). */
+/**
+ * Writes a new world's folder from a heightmap start: its region files a tile column at a time (heightmap-write.ts),
+ * then the manifest at revision 0. A refusal (an image the readers cannot read, heights past the world's cells) leaves
+ * the folder for the caller to remove, as a throw does.
+ */
+export async function writeHeightmapWorld(dir: string, made: CreatedWorld & { start: { kind: 'heightmap' } }, projectDir: string, open: HeightmapOpen): Promise<{ ok: true; write: WorldWrite } | { ok: false; error: VoxelWorldError }> {
+  const t0 = performance.now();
+  const gridDir = join(dir, gridFolder(WORLD_GRID_ID));
+  mkdirSync(gridDir, { recursive: true });
+  const files: Array<{ name: string; etag: string | null }> = [];
+  let bytes = 0;
+  const put: HeightmapFileWrite = (name, _before, after) => {
+    if (after === null) return;
+    const r = replaceFile(gridDir, name, after, null);
+    if (!r.ok) throw new Error(`${gridFolder(WORLD_GRID_ID)}/${name}: ${r.why}`);
+    files.push({ name, etag: r.hash });
+    bytes += after.length;
+  };
+  const g = { grid: chunkGrid(NEW_WORLD_STORAGE.edge), layout: NEW_WORLD_STORAGE.layout, footprint: NEW_WORLD_STORAGE.footprint, worldId: hexToBytes(made.worldId) };
+  const out = await writeHeightmapGround(projectDir, gridDir, g, made.start, open, new Set(), put, '/args/start');
+  if (!out.ok) return out;
+  files.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  writeVoxelWorldManifest(dir, { worldId: made.worldId, ...NEW_WORLD_STORAGE }, files.map((f) => f.name));
+  bytes += readFileSync(join(dir, VOXEL_WORLD_MANIFEST)).length;
+  const c = out.written.counts;
+  return { ok: true, write: { files, bytes, cells: out.written.cells, box: out.written.box, ms: performance.now() - t0, heightmap: { format: out.written.format, rows: c.rows.most, regions: c.regionsMost, tiles: c.tiles, built: c.built, uniform: c.uniform } } };
+}
+
+/** What the create's answers are made from (the project's folder and its materials; `written`: told after every write, the far cache's build; `open`: the heightmap readers). */
 export interface WorldCreationsDeps {
   projectDir(projectId: string): string | null;
   materials(projectId: string): readonly MaterialDef[];
   written?(projectId: string, world: string): void;
+  readonly open?: HeightmapOpen;
 }
 
 /** The creates of this process: each new world's write, its undo (the folder removed) and its redo (the same bytes). */
@@ -229,7 +273,7 @@ export class WorldCreations {
   constructor(private readonly deps: WorldCreationsDeps) {}
 
   /** A `createVoxelWorld` envelope applied: the world written, or why not (nothing on disk then). */
-  create(projectId: string, envelope: Record<string, unknown>): { result: VoxelCommandResult; made?: CreatedWorld } {
+  async create(projectId: string, envelope: Record<string, unknown>): Promise<{ result: VoxelCommandResult; made?: CreatedWorld }> {
     if (envelope.op !== CREATE_WORLD_OP) return { result: refuse('invalid_request', 'validation', `not ${CREATE_WORLD_OP}`, '/op') };
     if (envelope.projectId !== projectId) return { result: refuse('invalid_request', 'validation', 'projectId must name the project of the route', '/projectId') };
     const rid = envelope.requestId;
@@ -249,15 +293,14 @@ export class WorldCreations {
     if (projectDir === null) return { result: refuse('project_not_found', 'not_found', `project ${projectId} cannot be opened`) };
     const dir = worldFolder(projectDir, parsed.world);
     if (existsSync(dir)) return { result: refuse('world_exists', 'conflict', `voxels/${parsed.world}/ is there already${existsSync(join(dir, VOXEL_WORLD_MANIFEST)) ? ' (a voxel world)' : ''}: choose another name`, '/args/world') };
-    if (parsed.start.kind === 'flat') {
-      const material = parsed.start.material;
-      const uses = [...resolvedVoxelParts(this.deps.materials(projectId)).values()].filter((v) => v.id === material).map((v) => v.use);
-      if (uses.length === 0) return { result: refuse('material_not_found', 'validation', `no material of the project has voxel id ${material}`, '/args/start/material') };
-      if (!uses.includes('terrain')) return { result: refuse('material_not_terrain', 'validation', `voxel material ${material} is for ${uses.join(', ')}, not terrain: flat ground takes a material whose voxel use is terrain`, '/args/start/material') };
+    if (parsed.start.kind !== 'empty') {
+      const refused = terrainMaterialRefusal(this.deps.materials(projectId), parsed.start.material, '/args/start/material');
+      if (refused !== null) return { result: refused };
     }
-    const made: CreatedWorld = { world: parsed.world, worldId: bytesToHex(randomBytes(WORLD_ID_BYTES)), start: parsed.start };
-    const written = this.write(projectId, dir, made);
+    const first: CreatedWorld = { world: parsed.world, worldId: bytesToHex(randomBytes(WORLD_ID_BYTES)), start: parsed.start };
+    const written = await this.write(projectId, dir, first);
     if (!written.ok) return { result: written };
+    const made: CreatedWorld = parsed.start.kind === 'heightmap' ? { ...first, box: written.write.box } : first;
     const result = answer(CREATE_WORLD_OP, typeof rid === 'string' ? rid : null, made.world, written.write);
     if (typeof rid === 'string') {
       this.answers.set(rid, { result, made });
@@ -270,13 +313,13 @@ export class WorldCreations {
    * Takes a create back (its folder removed) or applies it again (the same bytes). `history_gone`: the folder is not
    * the world it wrote (undo: gone or another world's; redo: something is there now), so the line skips the step.
    */
-  step(projectId: string, op: VoxelStepDirection, made: CreatedWorld, requestId: string | null): VoxelCommandResult {
+  async step(projectId: string, op: VoxelStepDirection, made: CreatedWorld, requestId: string | null): Promise<VoxelCommandResult> {
     const projectDir = this.deps.projectDir(projectId);
     if (projectDir === null) return refuse('project_not_found', 'not_found', `project ${projectId} cannot be opened`);
     const dir = worldFolder(projectDir, made.world);
     if (op === 'redo') {
       if (existsSync(dir)) return refuse('history_gone', 'conflict', `voxels/${made.world}/ was made again since its create was undone`);
-      const written = this.write(projectId, dir, made);
+      const written = await this.write(projectId, dir, made);
       return written.ok ? answer('redo', requestId, made.world, written.write) : written;
     }
     let held: string | null = null;
@@ -288,14 +331,24 @@ export class WorldCreations {
     if (held !== made.worldId) return refuse('history_gone', 'conflict', `voxels/${made.world}/ no longer holds the world its create wrote`);
     const t0 = performance.now();
     const files = [...readVoxelWorldManifest(dir).regions].map((name) => ({ name, etag: null }));
-    const box = made.start.kind === 'flat' ? flatStartBox(made.start) : NO_CELLS;
+    const box = made.start.kind === 'flat' ? flatStartBox(made.start) : (made.box ?? NO_CELLS);
     rmSync(dir, { recursive: true, force: true });
     return answer('undo', requestId, made.world, { files, bytes: 0, cells: box === NO_CELLS ? 0 : (box.maxX - box.minX + 1) * (box.maxY - box.minY + 1) * (box.maxZ - box.minZ + 1), box, ms: performance.now() - t0 });
   }
 
-  private write(projectId: string, dir: string, made: CreatedWorld): { ok: true; write: WorldWrite } | { ok: false; error: VoxelWorldError } {
+  private async write(projectId: string, dir: string, made: CreatedWorld): Promise<{ ok: true; write: WorldWrite } | { ok: false; error: VoxelWorldError }> {
     try {
-      const write = writeNewWorld(dir, made);
+      let write: WorldWrite;
+      if (made.start.kind === 'heightmap') {
+        const projectDir = this.deps.projectDir(projectId);
+        if (this.deps.open === undefined || projectDir === null) return refuse('heightmap_unreadable', 'internal', 'this backend reads no heightmaps');
+        const out = await writeHeightmapWorld(dir, made as CreatedWorld & { start: { kind: 'heightmap' } }, projectDir, this.deps.open);
+        if (!out.ok) {
+          rmSync(dir, { recursive: true, force: true });
+          return out;
+        }
+        write = out.write;
+      } else write = writeNewWorld(dir, made);
       this.deps.written?.(projectId, made.world);
       return { ok: true, write };
     } catch (e) {
@@ -308,5 +361,5 @@ export class WorldCreations {
 
 /** A create's (or its step's) answer as a voxel world command's: every part of the world made stale, no chunk to read again (nothing streamed it). */
 function answer(op: VoxelCommandApplied['op'], requestId: string | null, world: string, w: WorldWrite): VoxelCommandApplied {
-  return { ok: true, op, requestId, world, revision: 0, far: null, cells: w.cells, chunks: [], box: w.box, parts: w.cells > 0 ? ALL_DERIVED_PARTS : 0, materialSwaps: [], files: w.files, undoable: 0, redoable: 0, stroke: NO_STROKE, duplicated: false, ms: { apply: 0, save: w.ms } };
+  return { ok: true, op, requestId, world, revision: 0, far: null, cells: w.cells, chunks: [], box: w.box, parts: w.cells > 0 ? ALL_DERIVED_PARTS : 0, materialSwaps: [], files: w.files, undoable: 0, redoable: 0, stroke: NO_STROKE, duplicated: false, ms: { apply: 0, save: w.ms }, ...(w.heightmap !== undefined ? { heightmap: w.heightmap } : {}) };
 }

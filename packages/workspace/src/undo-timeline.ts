@@ -43,6 +43,10 @@
  * (matched with the project history as project entries are), and its undo
  * takes them back with the folders, its redo applies both again.
  *
+ * A heightmap imported into a world (heightmap-import.ts) is a step of its
+ * own as well: its undo swaps the region files it replaced back (kept aside
+ * as they were), its redo swaps the import's in again.
+ *
  * Steps of one project run one at a time in arrival order; a request id
  * seen again answers as the first time (an undo resent after a lost answer
  * does not take back a second step).
@@ -55,6 +59,8 @@ import { ANSWERS_KEPT } from './voxel-world-answers';
 import type { VoxelCommandApplied, VoxelCommandResult, VoxelStepDirection, VoxelWorlds } from './voxel-worlds';
 import { CREATE_WORLD_OP, WorldCreations, type CreatedWorld } from './voxel-world-create';
 import { DELETE_WORLD_OP, RENAME_WORLD_OP, WorldNames, type DeletedWorld, type RenamedWorld } from './voxel-world-names';
+import { HeightmapImports, IMPORT_HEIGHTMAP_OP, type ImportedHeightmap } from './heightmap-import';
+import type { HeightmapOpen } from './heightmap-source';
 
 /** A voxel stroke made with a project entry (one step with it). */
 export interface AttachedStroke {
@@ -68,7 +74,8 @@ export type TimelineEntry =
   | { readonly kind: 'voxel'; readonly world: string; readonly stroke: number }
   | { readonly kind: 'world'; readonly world: string; readonly made: CreatedWorld }
   | { readonly kind: 'delete'; readonly world: string; readonly put: DeletedWorld }
-  | { readonly kind: 'rename'; readonly world: string; readonly made: RenamedWorld };
+  | { readonly kind: 'rename'; readonly world: string; readonly made: RenamedWorld }
+  | { readonly kind: 'import'; readonly world: string; readonly made: ImportedHeightmap };
 
 /** The project history entries a step holds (a project entry its own, a rename the commands it ran). */
 const projectIdsOf = (e: TimelineEntry): readonly string[] => (e.kind === 'project' ? [e.requestId] : e.kind === 'rename' ? e.made.requestIds : []);
@@ -116,23 +123,26 @@ export class UndoTimeline {
   private readonly created: WorldCreations;
   /** The worlds' deletes and renames and their steps. */
   private readonly names: WorldNames;
+  /** The heightmaps imported into worlds and their steps. */
+  private readonly imports: HeightmapImports;
 
   constructor(
     private readonly service: Pick<WorkspaceService, 'runCommand' | 'undoHistory' | 'dropRedoTail' | 'projectDir' | 'readCapturedV3'>,
     private readonly worlds: Pick<VoxelWorlds, 'command' | 'step' | 'strokeSide' | 'newestStroke' | 'clearRedo' | 'farInfo' | 'release' | 'renamed'>,
     /** The Play session reading a world (a delete or rename of it is refused meanwhile). */
     playing?: (projectId: string, world: string) => string | null,
+    /** The heightmap readers (the backend's decoders; absent: a heightmap start or import is refused). */
+    open?: HeightmapOpen,
   ) {
     this.names = new WorldNames({ service, worlds, ...(playing !== undefined ? { playing } : {}) });
-    this.created = new WorldCreations({
-      projectDir: (projectId) => service.projectDir(projectId),
-      materials: (projectId) => {
-        const captured = service.readCapturedV3(projectId);
-        return captured.ok ? ((captured.read.content as { materials?: readonly MaterialDef[] }).materials ?? []) : [];
-      },
-      // A new world's far cache is built at once, as after any change (its first read would build it too).
-      written: (projectId, world) => void worlds.farInfo(projectId, world).catch(() => undefined),
-    });
+    const materials = (projectId: string): readonly MaterialDef[] => {
+      const captured = service.readCapturedV3(projectId);
+      return captured.ok ? ((captured.read.content as { materials?: readonly MaterialDef[] }).materials ?? []) : [];
+    };
+    // A world's far cache is built at once after a new world or an import, as after any change (its first read would build it too).
+    const written = (projectId: string, world: string): void => void worlds.farInfo(projectId, world).catch(() => undefined);
+    this.created = new WorldCreations({ projectDir: (projectId) => service.projectDir(projectId), materials, written, ...(open !== undefined ? { open } : {}) });
+    this.imports = new HeightmapImports({ projectDir: (projectId) => service.projectDir(projectId), materials, worlds, written, ...(open !== undefined ? { open } : {}), ...(playing !== undefined ? { playing } : {}) });
   }
 
   private line(projectId: string): Line {
@@ -175,8 +185,13 @@ export class UndoTimeline {
     return this.serial(l, async () => {
       l.skipped.push(...this.reconcile(projectId, l, true));
       if (envelope.op === CREATE_WORLD_OP) {
-        const { result, made } = this.created.create(projectId, envelope);
+        const { result, made } = await this.created.create(projectId, envelope);
         if (result.ok && !result.duplicated && made !== undefined) this.recordEntry(projectId, l, { kind: 'world', world: made.world, made });
+        return result;
+      }
+      if (envelope.op === IMPORT_HEIGHTMAP_OP) {
+        const { result, made } = await this.imports.import(projectId, envelope);
+        if (result.ok && !result.duplicated && made !== undefined) this.recordEntry(projectId, l, { kind: 'import', world: made.world, made });
         return result;
       }
       if (envelope.op === DELETE_WORLD_OP) {
@@ -265,8 +280,10 @@ export class UndoTimeline {
         }
         const result =
           e.kind === 'world'
-            ? this.worldStep(projectId, l, at, op, e, requestId)
-            : e.kind === 'delete'
+            ? await this.worldStep(projectId, l, at, op, e, requestId)
+            : e.kind === 'import'
+              ? await this.imports.step(projectId, op, e.made, requestId)
+              : e.kind === 'delete'
               ? await this.names.stepDelete(projectId, op, e.put, requestId)
               : e.kind === 'rename'
                 ? await this.names.stepRename(projectId, op, e.made, requestId, envelope.origin)
@@ -287,11 +304,11 @@ export class UndoTimeline {
    * A new world's step: undo removes its folder, refused `world_in_use` while the world holds an edit made after it
    * (a later step on the line, or one its world holds undoable), which is taken back first; redo writes it again.
    */
-  private worldStep(projectId: string, l: Line, at: number, op: VoxelStepDirection, e: Extract<TimelineEntry, { kind: 'world' }>, requestId: string | null): VoxelCommandResult {
+  private worldStep(projectId: string, l: Line, at: number, op: VoxelStepDirection, e: Extract<TimelineEntry, { kind: 'world' }>, requestId: string | null): Promise<VoxelCommandResult> {
     if (op === 'undo') {
       const later = l.entries.slice(at + 1, l.cursor).some((x) => (x.kind === 'project' ? (l.attached.get(x.requestId) ?? []).some((s) => s.world === e.world) : worldsOf(x).includes(e.world)));
       if (later || this.worlds.newestStroke(projectId, e.world) !== null) {
-        return { ok: false, error: { code: 'world_in_use', cls: 'conflict', message: `voxel world ${e.world} holds edits made after it was created: undo them first` } };
+        return Promise.resolve({ ok: false, error: { code: 'world_in_use', cls: 'conflict', message: `voxel world ${e.world} holds edits made after it was created: undo them first` } });
       }
     }
     return this.created.step(projectId, op, e.made, requestId);

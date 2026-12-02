@@ -78,4 +78,4 @@ The settings are arguments of the edit commands, so a build script or an
 agent paints the same strokes: `radius` (half the size), `strength`,
 `opacity`, `falloff` and `hardness`, `erase`, and `mask`
 (`{scale, contrast, threshold, octaves, seed}`). See
-[`paintVertices`](../reference/ops-detail.md#op-paintVertices).
+[`paintVertices`](../reference/ops-detail-a-u.md#op-paintVertices).

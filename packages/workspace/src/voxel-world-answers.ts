@@ -34,6 +34,24 @@ import { type VoxelWorldManifest } from './voxel-world-manifest';
 export const ANSWERS_KEPT = 256;
 
 /**
+ * A heightmap's fields (a heightmap start's and `importHeightmap`'s): `image` a file of the project's folder by its
+ * path (PNG 8/16-bit, TIFF and GeoTIFF integer or float, JPEG, WebP, BMP, PGM, PFM, EXR, or raw 16-bit `.r16` / `.raw`
+ * with its `size`); `metresPerPixel`; `heights` how a sample becomes metres: `{black, white}` (the format's 0 and its
+ * largest sample, or 0 and 1 of a float format) or `{metresPerUnit, offset}`; `origin` [x, z] metres where the image's
+ * first pixel's outer corner lies (default [0, 0]; columns along +x, rows top first along +z); `noData` a sample whose
+ * columns are left as they are (default the file's own, a GeoTIFF's; null none); `material` a terrain voxel material.
+ */
+export interface HeightmapArgs {
+  image: string;
+  metresPerPixel: number;
+  heights: { black: number; white: number } | { metresPerUnit: number; offset?: number };
+  origin?: [number, number];
+  noData?: number | null;
+  material: number;
+  size?: [number, number];
+}
+
+/**
  * The voxel world ops' arguments, as {@link VoxelWorlds.command} reads them
  * (unknown fields refused). `world` names the folder `voxels/<world>/`.
  */
@@ -50,7 +68,18 @@ export type VoxelWorldOpArgs =
        * removes the folder (refused `world_in_use` while the world holds a later edit, which then comes first), redo
        * writes the same bytes. The far cache is built after it, as after any change.
        */
-      args: { world: string; start?: { kind: 'empty' } | { kind: 'flat'; height: number; material: number; min: [number, number]; max: [number, number] } };
+      args: { world: string; start?: { kind: 'empty' } | { kind: 'flat'; height: number; material: number; min: [number, number]; max: [number, number] } | ({ kind: 'heightmap' } & HeightmapArgs) };
+    }
+  | {
+      op: 'importHeightmap';
+      /**
+       * A heightmap written into the world `voxels/<world>/` over the image's extent (the fields as a heightmap start's:
+       * `image`, `metresPerPixel`, `heights`, `origin`, `noData`, `material`, `size`): in every column the image covers
+       * with data, the ground from under its lowest surface up to the surface (the surface's cell filled to its share),
+       * the cells above it cleared. One undo step on the project's line: undo puts the world's region files back as they
+       * were, redo writes the import's again.
+       */
+      args: { world: string } & HeightmapArgs;
     }
   | {
       op: 'deleteVoxelWorld';
@@ -362,6 +391,12 @@ export interface VoxelCommandApplied {
   readonly moved?: { readonly from: string | null; readonly to: string | null };
   /** The project commands run with it (a rename's rewrite of the objects naming the world, or their undo or redo), each on the editor's change feed. */
   readonly scenes?: readonly MutationResult[];
+  /**
+   * `importHeightmap` and a heightmap start only: the image's format as read, and what the write held at most and
+   * wrote: image rows held at once, region files in memory at once, tiles (region tile columns) written, chunks built
+   * cell by cell and chunks written as one value. The import's memory bound is counted in these, never timed.
+   */
+  readonly heightmap?: { readonly format: string; readonly rows: number; readonly regions: number; readonly tiles: number; readonly built: number; readonly uniform: number };
   /** `writeKitTestScene` only: the scene's box (inclusive) and its labels. */
   readonly scene?: { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number]; readonly labels: readonly KitTestLabel[] };
   /** What the step made of the world's large-plant set: tiles made again, the lists written, the plants held, the misfits (plant-commands.ts). */

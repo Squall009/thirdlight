@@ -44,7 +44,7 @@ few engine tools. This keeps the engine usable for any kind of game.
   counters and the values in `ctx.save`. A "restart level" is a reload plus
   whatever your game resets itself.
 - **Keep loaded** is a flag on an object (Inspector, or `keepLoaded` in
-  [`updateEntity`](../reference/ops-detail.md#op-updateEntity)). A kept
+  [`updateEntity`](../reference/ops-detail-u-w.md#op-updateEntity)). A kept
   object, with its children and scripts, survives its scene being
   unloaded, reloaded or replaced by a save. Use it for the player, the
   camera, a director script that runs the whole game, the music. In the

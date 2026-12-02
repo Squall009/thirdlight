@@ -120,16 +120,16 @@ and `ctx.shell.nextScene()` are deprecated (one Problems line per Play); see the
 
 ## Through the API
 
-1. The level ([`createScene`](../reference/ops-detail.md#op-createScene)):
+1. The level ([`createScene`](../reference/ops-detail-a-u.md#op-createScene)):
    `{"name": "Level 1", "sceneId": "level-1"}`, then its objects with
-   [`createEntity`](../reference/ops-detail.md#op-createEntity) and
+   [`createEntity`](../reference/ops-detail-a-u.md#op-createEntity) and
    `"sceneId": "level-1"`, for example
    `{"sceneId": "level-1", "kind": "box", "name": "Item", "transform": {"position": [1.8, 0.91, 0]}, "box": {"size": [0.4, 0.4, 0.4]}, "components": {"collectible": {"counter": "items"}}}`.
    The answer names the new object in `createdId`.
 2. The director: `{"sceneId": "scene-main", "kind": "group", "name": "Director", "keepLoaded": true}`
-   (or [`updateEntity`](../reference/ops-detail.md#op-updateEntity)
+   (or [`updateEntity`](../reference/ops-detail-u-w.md#op-updateEntity)
    `{"entityId": "…", "keepLoaded": true}` on an existing object).
-3. The documents ([`setUiDocument`](../reference/ops-detail.md#op-setUiDocument)),
+3. The documents ([`setUiDocument`](../reference/ops-detail-a-u.md#op-setUiDocument)),
    for example the title:
    ```json
    {"document": {"uiDocumentId": "title", "name": "Title", "modal": true, "initialFocus": "new-game",
@@ -139,12 +139,12 @@ and `ctx.shell.nextScene()` are deprecated (one Problems line per Play); see the
    ```
    A button with two actions takes a list:
    `"onClick": [{"do": "event", "name": "restart-level"}, {"do": "engine", "action": "resume"}]`.
-4. The modes ([`setModes`](../reference/ops-detail.md#op-setModes)):
+4. The modes ([`setModes`](../reference/ops-detail-a-u.md#op-setModes)):
    `{"modes": [{"modeId": "title", "name": "Title", "ui": ["title"], "physics": "hold", "pause": false}, {"modeId": "play", "name": "Play", "ui": ["hud"]}]}`,
-   and the pause screen ([`setShell`](../reference/ops-detail.md#op-setShell)):
+   and the pause screen ([`setShell`](../reference/ops-detail-a-u.md#op-setShell)):
    `{"shell": {"screens": {"pause": "pause"}}}`.
 5. Publish the script ([the script guide](scripts.md#through-the-api)) and
-   attach it with [`setBehaviorProperties`](../reference/ops-detail.md#op-setBehaviorProperties)
+   attach it with [`setBehaviorProperties`](../reference/ops-detail-a-u.md#op-setBehaviorProperties)
    `{"entityId": "<director>", "behaviorId": "director", "values": {}}`.
 6. Play and check each step with `tl_input_exercise` and `tl_game_observe`:
    a frame `{"stepOffset": 0, "ui": ["submit"]}` presses the focused

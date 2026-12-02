@@ -1,4 +1,4 @@
-# Types (GraphDocument to QualityLevelConfig)
+# Types (GraphDocument to PublishBehaviorArgs)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -162,6 +162,31 @@ interface HeightFogConfig {
   start?: number;
   inscatterColor?: string;
   inscatterExponent?: number;
+}
+```
+
+<a id="type-heightmap-args"></a>
+### HeightmapArgs
+
+Declared in `packages/workspace/src/voxel-world-answers.ts`.
+
+```ts
+/**
+ * A heightmap's fields (a heightmap start's and `importHeightmap`'s): `image` a file of the project's folder by its
+ * path (PNG 8/16-bit, TIFF and GeoTIFF integer or float, JPEG, WebP, BMP, PGM, PFM, EXR, or raw 16-bit `.r16` / `.raw`
+ * with its `size`); `metresPerPixel`; `heights` how a sample becomes metres: `{black, white}` (the format's 0 and its
+ * largest sample, or 0 and 1 of a float format) or `{metresPerUnit, offset}`; `origin` [x, z] metres where the image's
+ * first pixel's outer corner lies (default [0, 0]; columns along +x, rows top first along +z); `noData` a sample whose
+ * columns are left as they are (default the file's own, a GeoTIFF's; null none); `material` a terrain voxel material.
+ */
+interface HeightmapArgs {
+  image: string;
+  metresPerPixel: number;
+  heights: { black: number; white: number } | { metresPerUnit: number; offset?: number };
+  origin?: [number, number];
+  noData?: number | null;
+  material: number;
+  size?: [number, number];
 }
 ```
 
@@ -1551,57 +1576,5 @@ interface PublishBehaviorArgs {
   source?: { sourceDigest: string; sourceByteLength: number };
   /** Only with `mode: "declaration-create"` — the new behavior is a visual script with this graph. */
   graph?: GraphData;
-}
-```
-
-<a id="type-quality-level-config"></a>
-### QualityLevelConfig
-
-Declared in `packages/project-model/src/quality-levels.ts`.
-
-```ts
-interface QualityLevelConfig {
-  id: string;
-  /** Shown in the editor and a game's settings screen (absent: the id). */
-  name?: string;
-  post?: QualityLevelPost;
-  /** 0.5–1: the share of the screen's resolution the 3D view is drawn at (FSR 1 upscales). */
-  renderScale?: number;
-  /** 1–2: the most drawing-buffer pixels per CSS pixel (absent: 1). */
-  pixelRatio?: number;
-  /** MSAA samples (0 or 4; absent: the renderer's). */
-  msaa?: MsaaSamples;
-  /** The largest shadow map any light draws (a light's own larger size is lowered to it). */
-  shadowMapSize?: number;
-  ambientOcclusion?: AmbientOcclusionKind;
-  /** 0.25–4: divides every LOD switch point and cull size (over the project's `lod_bias`). */
-  lodBias?: number;
-  dynamicResolution?: boolean;
-  /** Occlusion culling at this level (absent: the project's `occlusion_culling`). */
-  occlusionCulling?: OcclusionCulling;
-  /** The lighting tier (absent: `DEFAULT_LIGHTING_TIER`): sets the five settings below where the level leaves them out. */
-  lighting?: LightingTier;
-  /** 16–2048: the surface cache's memory budget in MiB (absent: the tier's). */
-  surfaceCacheMiB?: number;
-  /** 0–8: the GPU time a frame may spend lighting stale surface-cache texels, ms (absent: the tier's; 0: saved light only). */
-  surfaceLightMs?: number;
-  /** Screen-space contact shadows on the sun's light (absent: the tier's). */
-  contactShadows?: boolean;
-  /** Reflections on glossy surfaces (absent: the tier's). */
-  reflections?: ReflectionQuality;
-  /** The shadow atlas's side in texels, one of `SHADOW_ATLAS_SIZES` (absent: the tier's). */
-  shadowAtlas?: number;
-  /** 0.25–4: scales every voxel world's ring distances (absent: the tier's, `VOXEL_RING_SCALES`). */
-  voxelRings?: number;
-  /** Texels a metre the voxel surfaces keep resident at most, one of `VOXEL_TEXEL_DENSITIES` (absent: the tier's, `VOXEL_TEXEL_DENSITY_BY_TIER`). */
-  voxelTexelDensity?: number;
-  /** Relief lattice steps a voxel cell in the relief ring, one of `RELIEF_STEPS` (0: no relief mesh; absent: the tier's, `RELIEF_STEPS_BY_TIER`). */
-  voxelRelief?: number;
-  /** How voxel worlds are drawn past their near rings, one of `FAR_FIELD_MODES` (absent: the tier's, `FAR_FIELD_BY_TIER`). */
-  voxelFarField?: FarFieldMode;
-  /** The on-screen error (pixels) a far node's cell may make before finer nodes are drawn, `FAR_ERROR_PIXELS_RANGE` (absent: the tier's, `FAR_ERROR_PIXELS_BY_TIER`). */
-  voxelFarError?: number;
-  /** The most frames a second drawn at the level, one of `FRAME_RATE_CAPS` (absent: none; the game's cap, where it sets one, still holds). */
-  frameRateCap?: FrameRateCap;
 }
 ```

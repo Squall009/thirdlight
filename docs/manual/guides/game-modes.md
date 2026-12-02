@@ -47,10 +47,10 @@ run starts in. A switch happens in one step and replays exactly.
 
 ## Through the API
 
-1. [`setModes`](../reference/ops-detail.md#op-setModes):
+1. [`setModes`](../reference/ops-detail-a-u.md#op-setModes):
    `{"modes": [{"modeId": "explore", "name": "Explore", "ui": ["hud"]}, {"modeId": "map", "name": "Map", "ui": ["map"], "camera": "<overhead camera>", "physics": "hold", "pause": false, "enter": {"blend": "eased", "blendTime": 0.5}}]}`.
 2. Behavior groups, when some scripts should pause in a mode:
-   [`setBehaviorGroups`](../reference/ops-detail.md#op-setBehaviorGroups)
+   [`setBehaviorGroups`](../reference/ops-detail-a-u.md#op-setBehaviorGroups)
    `{"groups": ["world"]}`, a `behaviorGroup` component `{"group": "world"}` on those objects
    and `"groups": ["world"]` on the modes that run them.
 3. Publish and attach the script as in [the script guide](scripts.md#through-the-api).

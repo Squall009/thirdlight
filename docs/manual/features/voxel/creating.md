@@ -22,7 +22,7 @@ it again. A world is renamed or deleted by command too
 Over MCP: `{"op": "createVoxelWorld", "args": {"world": "vale", "start":
 {"kind": "flat", "height": 0, "material": 1, "min": [-256, -256], "max":
 [256, 256]}}}` (all of its fields:
-[`createVoxelWorld`](../../reference/ops-detail.md#op-createVoxelWorld)).
+[`createVoxelWorld`](../../reference/ops-detail-a-u.md#op-createVoxelWorld)).
 
 - **The name** is a new folder name: lower-case letters, digits, `-` and
   `_`. A name already taken is refused (`world_exists`).

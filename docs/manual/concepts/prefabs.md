@@ -141,9 +141,9 @@ override the second copy's input actions so it reads its own keys.
 
 The editor and MCP send the same commands; each is one undo step.
 
-- [`createPrefab`](../reference/ops-detail.md#op-createPrefab) makes a
+- [`createPrefab`](../reference/ops-detail-a-u.md#op-createPrefab) makes a
   prefab from objects (linked copies among them nest).
-- [`instantiatePrefab`](../reference/ops-detail.md#op-instantiatePrefab)
+- [`instantiatePrefab`](../reference/ops-detail-a-u.md#op-instantiatePrefab)
   places a linked copy; its result maps the parts' ids.
 - Editing a copy's part with the ordinary commands (`setComponent`,
   `setBehaviorProperties`, `setTransform`, `updateEntity`, `createEntity`
@@ -156,16 +156,16 @@ The editor and MCP send the same commands; each is one undo step.
   (`change.assembled`) whole up to 64; past that it says how many changed
   and names the first 64 (`truncated: true`). The editor's change feed
   carries them all.
-- [`revertPrefabOverrides`](../reference/ops-detail.md#op-revertPrefabOverrides)
-  and [`applyPrefabOverrides`](../reference/ops-detail.md#op-applyPrefabOverrides)
+- [`revertPrefabOverrides`](../reference/ops-detail-a-u.md#op-revertPrefabOverrides)
+  and [`applyPrefabOverrides`](../reference/ops-detail-a-u.md#op-applyPrefabOverrides)
   take `{entityId, part?, path?, all?}`: `entityId` is the copy or one of its
   parts, `path` a field (`name`, `tags`, `components/<component>/<field>`),
   and the copy's root alone means all. Applying an object added to a copy,
   named alone, makes it a part (a linked copy so applied nests).
-- [`unpackPrefab`](../reference/ops-detail.md#op-unpackPrefab) `{entityId}`
-  and [`createPrefabVariant`](../reference/ops-detail.md#op-createPrefabVariant)
+- [`unpackPrefab`](../reference/ops-detail-a-u.md#op-unpackPrefab) `{entityId}`
+  and [`createPrefabVariant`](../reference/ops-detail-a-u.md#op-createPrefabVariant)
   `{basePrefabId, prefabId, displayName}`.
-- [`updatePrefab`](../reference/ops-detail.md#op-updatePrefab) is kept as an
+- [`updatePrefab`](../reference/ops-detail-u-w.md#op-updatePrefab) is kept as an
   alias: from a linked copy of the prefab it applies all its overrides; from
   other objects it replaces the prefab's contents with them, keeping the id;
   without `fromEntity` it renames the prefab (`displayName`), as the Project
@@ -173,7 +173,7 @@ The editor and MCP send the same commands; each is one undo step.
 - `tl_content_query` `{"target": "prefabs", "prefabId": "<id>", "stage": true}`
   returns the prefab opened on its own, as the prefab editor shows it; a
   `tl_command` that names those objects' ids changes the prefab itself.
-- [`deletePrefab`](../reference/ops-detail.md#op-deletePrefab) deletes one.
+- [`deletePrefab`](../reference/ops-detail-a-u.md#op-deletePrefab) deletes one.
   It is refused while anything uses it (a copy, a nested copy, a variant, a
   script naming its id, a block look).
 

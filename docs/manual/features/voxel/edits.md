@@ -11,14 +11,14 @@ files ([Script a voxel world](scripting.md)). Part of the
 A world's files change through command ops, which the editor's pages
 and MCP (`tl_command`) send alike:
 
-- [`editVoxels`](../../reference/ops-detail.md#op-editVoxels)
+- [`editVoxels`](../../reference/ops-detail-a-u.md#op-editVoxels)
   `{world, command}` applies one **stroke**: a brush drag (`brush`: a
   sphere, box or cylinder through one or more points, to `place`, `add`,
   `dig` or `paint`, or to `smooth` or `flatten` what is there), a box
   `fill`, a `stamp`, a `flood` (a liquid or a gas filled to a level), a
   `copy` of a box of cells to another place (below), or exact cells
   (`set`, `dig`). The command format:
-  [`VoxelEditCommand`](../../reference/types-v-w.md#type-voxel-edit-command).
+  [`VoxelEditCommand`](../../reference/types-u-w.md#type-voxel-edit-command).
   **Positions here are cells (0.5 m), not metres.** A command names its
   format version: `"v": 4` for everything on this page (`"v": 3` for all
   but `copy`); `"v": 2` and `"v": 3` commands are read as before.

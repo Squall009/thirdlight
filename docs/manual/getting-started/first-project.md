@@ -115,7 +115,7 @@ digits, new for each command. A command sent with an old revision is
 refused with `revision_conflict` and changes nothing; read the revision
 again and resend. `{"op": "undo", …}` undoes the last change. The request
 and every op are listed in the reference: [the request](../reference/ops.md#op-request),
-[setTransform](../reference/ops-detail.md#op-setTransform).
+[setTransform](../reference/ops-detail-a-u.md#op-setTransform).
 
 AI tools send the same commands through MCP (`tl_command`). See
 [The editor and the API](../concepts/editor-and-api.md).

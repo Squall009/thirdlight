@@ -50,12 +50,12 @@ UI document, …). Double-click a resource to open its editor.
 
 ## Through the API
 
-[`importAssets`](../reference/ops-detail.md#op-importAssets) imports a
-folder; [`publishAsset`](../reference/ops-detail.md#op-publishAsset) makes
-an uploaded file an asset; [`setAssetOptions`](../reference/ops-detail.md#op-setAssetOptions)
-changes import settings; [`setLabels`](../reference/ops-detail.md#op-setLabels)
-and [`setAddress`](../reference/ops-detail.md#op-setAddress) name things
-for scripts; [`deleteAsset`](../reference/ops-detail.md#op-deleteAsset)
+[`importAssets`](../reference/ops-detail-a-u.md#op-importAssets) imports a
+folder; [`publishAsset`](../reference/ops-detail-a-u.md#op-publishAsset) makes
+an uploaded file an asset; [`setAssetOptions`](../reference/ops-detail-a-u.md#op-setAssetOptions)
+changes import settings; [`setLabels`](../reference/ops-detail-a-u.md#op-setLabels)
+and [`setAddress`](../reference/ops-detail-a-u.md#op-setAddress) name things
+for scripts; [`deleteAsset`](../reference/ops-detail-a-u.md#op-deleteAsset)
 deletes a file and its sidecar, and is refused while anything uses it.
 Uploads go through MCP's `tl_content_upload`. The asset fields are in
 [assets in the reference](../reference/content-blocks-save-schema.md#content-assets).

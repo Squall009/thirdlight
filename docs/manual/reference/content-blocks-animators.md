@@ -10,7 +10,7 @@ The project's content blocks and their fields. Paths with `[]` are list items an
 State machines for model animation.
 
 - In every project: no
-- Written by: [`setAnimator`](ops-detail.md#op-setAnimator), [`deleteAnimator`](ops-detail.md#op-deleteAnimator)
+- Written by: [`setAnimator`](ops-detail-a-u.md#op-setAnimator), [`deleteAnimator`](ops-detail-a-u.md#op-deleteAnimator)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -112,7 +112,7 @@ State machines for model animation.
 Visual effects: particle systems authored as node graphs.
 
 - In every project: no
-- Written by: [`setEffect`](ops-detail.md#op-setEffect), [`deleteEffect`](ops-detail.md#op-deleteEffect), [`renameEffect`](ops-detail.md#op-renameEffect), [`graphEdit`](ops-detail.md#op-graphEdit)
+- Written by: [`setEffect`](ops-detail-a-u.md#op-setEffect), [`deleteEffect`](ops-detail-a-u.md#op-deleteEffect), [`renameEffect`](ops-detail-a-u.md#op-renameEffect), [`graphEdit`](ops-detail-a-u.md#op-graphEdit)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -148,7 +148,7 @@ Visual effects: particle systems authored as node graphs.
 Shared TypeScript and JSON modules every script can import as @lib/<id>.
 
 - In every project: no
-- Written by: [`setScriptLibrary`](ops-detail.md#op-setScriptLibrary), [`deleteScriptLibrary`](ops-detail.md#op-deleteScriptLibrary)
+- Written by: [`setScriptLibrary`](ops-detail-a-u.md#op-setScriptLibrary), [`deleteScriptLibrary`](ops-detail-a-u.md#op-deleteScriptLibrary)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -160,7 +160,7 @@ Shared TypeScript and JSON modules every script can import as @lib/<id>.
 The detail pieces a material type (wood, stone, …) draws a voxel world's edges, corners, roof edges and damage with, as slots: every case is a slot, filled with one or more weighted meshes each with a cube rotation (drawn in the near ring only), or left empty (plain voxel edges). One texture set a kit, a jitter for every piece, and the game's own data. Shipped whole with the build; the engine never reads the game data.
 
 - In every project: no
-- Written by: [`setVoxelKit`](ops-detail.md#op-setVoxelKit), [`deleteVoxelKit`](ops-detail.md#op-deleteVoxelKit)
+- Written by: [`setVoxelKit`](ops-detail-a-u.md#op-setVoxelKit), [`deleteVoxelKit`](ops-detail-a-u.md#op-deleteVoxelKit)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -171,10 +171,10 @@ The detail pieces a material type (wood, stone, …) draws a voxel world's edges
 | `voxelKits[].version` | int | `1` | ≥ 1, step 1 | **Version.** The kit's own revision (a positive integer its author moves). (required) |
 | `voxelKits[].materialType` | string, id, 1–64 chars |  |  | **Material type.** The material type the kit dresses (wood, stone, …): every material of the type shares its pieces. (required; format id) |
 | `voxelKits[].materials` | list of int, distinct |  |  | **Materials.** Test binding: the voxel material ids (1-4095) the kit applies to, until materials name their kit. |
-| `voxelKits[].slots` | JSON: `Record<string, VoxelKitSlot>` ([VoxelKitSlot](types-v-w.md#type-voxel-kit-slot)) |  |  | **Slots.** {caseId: {meshes: [{mesh, rotation?, weight?, mirror?}, …], gameData?}}: a slot a case of the case catalogue, every one optional (left out: nothing drawn); a mesh is {assetId, digest (the GLB's SHA-256), node?}; rotation one of the 24 cube rotations 0-23 (absent 0); weight in (0, 1000], absent 1; mirror true draws it mirrored across its case's run (a handed piece's other hand). Which mesh a piece draws follows the project's voxel detail seed. (required) |
+| `voxelKits[].slots` | JSON: `Record<string, VoxelKitSlot>` ([VoxelKitSlot](types-u-w.md#type-voxel-kit-slot)) |  |  | **Slots.** {caseId: {meshes: [{mesh, rotation?, weight?, mirror?}, …], gameData?}}: a slot a case of the case catalogue, every one optional (left out: nothing drawn); a mesh is {assetId, digest (the GLB's SHA-256), node?}; rotation one of the 24 cube rotations 0-23 (absent 0); weight in (0, 1000], absent 1; mirror true draws it mirrored across its case's run (a handed piece's other hand). Which mesh a piece draws follows the project's voxel detail seed. (required) |
 | `voxelKits[].jitter` | number | `1` | 0 – 4, step 0.05 | **Jitter.** How far every piece moves into the solid and twists, as a share of the engine's stagger (1: 1/64-1/32 cell in, up to 2°; 0: on the lattice; at most 4). |
 | `voxelKits[].trimLayout` | string, id, 1–64 chars |  |  | **Trim layout.** The trim layout the pieces' UVs follow (absent: the kit uses no trim sheet, or its own sheet layout). (format id) |
-| `voxelKits[].sheetLayout` | JSON: `VoxelKitSheetLayout` ([VoxelKitSheetLayout](types-v-w.md#type-voxel-kit-sheet-layout)) |  |  | **Sheet layout.** The kit's own sheet instead of a named trim layout: {size (16-16384 px a side), pxPerMetre, regions: [{id, kind: field\|strip\|profiled\|cap, metres, y: [top, end), x?: [left, end) (caps only)}]}; its strips get world-anchored U and the kit check reads its regions. Voxel faces keep the 4 × 4 m tiling textures. |
+| `voxelKits[].sheetLayout` | JSON: `VoxelKitSheetLayout` ([VoxelKitSheetLayout](types-u-w.md#type-voxel-kit-sheet-layout)) |  |  | **Sheet layout.** The kit's own sheet instead of a named trim layout: {size (16-16384 px a side), pxPerMetre, regions: [{id, kind: field\|strip\|profiled\|cap, metres, y: [top, end), x?: [left, end) (caps only)}]}; its strips get world-anchored U and the kit check reads its regions. Voxel faces keep the 4 × 4 m tiling textures. |
 | `voxelKits[].gameData` | JSON |  |  | **Game data.** The game's own data for the kit (break, sound, physics defaults …): JSON nested at most 32 deep, shipped as it is, never read by the engine. |
 
 <a id="content-dressings"></a>
@@ -183,7 +183,7 @@ The detail pieces a material type (wood, stone, …) draws a voxel world's edges
 What grows on voxel materials: a dressing is an ordered list of species entries (a model, a class, a density, how its copies are spaced, sized, turned and leaned, a seed and the conditions where it grows). A voxel material names one (voxel.dressing); a material instance names another to vary the density or the plants. The cover class is made near the camera from the voxels and never stored; the large class is kept and placed by no engine code yet.
 
 - In every project: no
-- Written by: [`setDressing`](ops-detail.md#op-setDressing), [`deleteDressing`](ops-detail.md#op-deleteDressing)
+- Written by: [`setDressing`](ops-detail-a-u.md#op-setDressing), [`deleteDressing`](ops-detail-a-u.md#op-deleteDressing)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -208,7 +208,7 @@ What grows on voxel materials: a dressing is an ordered list of species entries 
 Shared physics (and the game's defaults as game data) materials name instead of repeating them. The engine has Earth, Glass, Lava, Metal, Stone, Water, Wood; a project profile with one of their ids overrides the fields it sets.
 
 - In every project: no
-- Written by: [`setMaterialProfile`](ops-detail.md#op-setMaterialProfile), [`deleteMaterialProfile`](ops-detail.md#op-deleteMaterialProfile)
+- Written by: [`setMaterialProfile`](ops-detail-a-u.md#op-setMaterialProfile), [`deleteMaterialProfile`](ops-detail-a-u.md#op-deleteMaterialProfile)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -227,7 +227,7 @@ Shared physics (and the game's defaults as game data) materials name instead of 
 HUDs, menus and screens drawn by the game over the view (widget trees bound to script values).
 
 - In every project: no
-- Written by: [`setUiDocument`](ops-detail.md#op-setUiDocument), [`deleteUiDocument`](ops-detail.md#op-deleteUiDocument)
+- Written by: [`setUiDocument`](ops-detail-a-u.md#op-setUiDocument), [`deleteUiDocument`](ops-detail-a-u.md#op-deleteUiDocument)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -239,7 +239,7 @@ HUDs, menus and screens drawn by the game over the view (widget trees bound to s
 Named states of the running game: the input maps, camera, UI documents and ticking behavior groups of each, switched in one transition without a scene load (explore and tactical, on foot and driving, build and play…). The first mode is the one a run starts in.
 
 - In every project: no
-- Written by: [`setModes`](ops-detail.md#op-setModes)
+- Written by: [`setModes`](ops-detail-a-u.md#op-setModes)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -267,7 +267,7 @@ Named states of the running game: the input maps, camera, UI documents and ticki
 Names an object's behavior can belong to (its Behavior group component); a game mode lists the groups that tick while it is active.
 
 - In every project: no
-- Written by: [`setBehaviorGroups`](ops-detail.md#op-setBehaviorGroups)
+- Written by: [`setBehaviorGroups`](ops-detail-a-u.md#op-setBehaviorGroups)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -279,7 +279,7 @@ Names an object's behavior can belong to (its Behavior group component); a game 
 The menus around the game and its HUD, drawn with the project's UI documents: a title before play, pause, settings, controls (rebinding) and the save and load screens (project saves), the HUD shown while playing, and the game's scenes in order.
 
 - In every project: no
-- Written by: [`setShell`](ops-detail.md#op-setShell)
+- Written by: [`setShell`](ops-detail-a-u.md#op-setShell)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -312,7 +312,7 @@ The menus around the game and its HUD, drawn with the project's UI documents: a 
 Sounds the game plays when a signal is sent or an event happens (a trigger entered, something collected, damaged, touched…), by name.
 
 - In every project: no
-- Written by: [`setEventCues`](ops-detail.md#op-setEventCues)
+- Written by: [`setEventCues`](ops-detail-a-u.md#op-setEventCues)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -331,7 +331,7 @@ Sounds the game plays when a signal is sent or an event happens (a trigger enter
 Named styles and icons UI documents share.
 
 - In every project: no
-- Written by: [`setUiTheme`](ops-detail.md#op-setUiTheme), [`deleteUiTheme`](ops-detail.md#op-deleteUiTheme)
+- Written by: [`setUiTheme`](ops-detail-a-u.md#op-setUiTheme), [`deleteUiTheme`](ops-detail-a-u.md#op-deleteUiTheme)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -343,7 +343,7 @@ Named styles and icons UI documents share.
 Conversations: node graphs of lines (speaker, expression, text, voice clip), choices, conditions and effects, signals and jumps.
 
 - In every project: no
-- Written by: [`setDialogue`](ops-detail.md#op-setDialogue), [`deleteDialogue`](ops-detail.md#op-deleteDialogue), [`graphEdit`](ops-detail.md#op-graphEdit)
+- Written by: [`setDialogue`](ops-detail-a-u.md#op-setDialogue), [`deleteDialogue`](ops-detail-a-u.md#op-deleteDialogue), [`graphEdit`](ops-detail-a-u.md#op-graphEdit)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -355,7 +355,7 @@ Conversations: node graphs of lines (speaker, expression, text, voice clip), cho
 Who speaks in conversations: name, name-plate colour, portraits per expression, voice profile, text blip.
 
 - In every project: no
-- Written by: [`setSpeaker`](ops-detail.md#op-setSpeaker), [`deleteSpeaker`](ops-detail.md#op-deleteSpeaker)
+- Written by: [`setSpeaker`](ops-detail-a-u.md#op-setSpeaker), [`deleteSpeaker`](ops-detail-a-u.md#op-deleteSpeaker)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -367,7 +367,7 @@ Who speaks in conversations: name, name-plate colour, portraits per expression, 
 Text speed, auto-advance and its delay, the music/SFX duck under a voice, the backlog length, the dialogue UI document and theme.
 
 - In every project: no
-- Written by: [`setDialogueSettings`](ops-detail.md#op-setDialogueSettings)
+- Written by: [`setDialogueSettings`](ops-detail-a-u.md#op-setDialogueSettings)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -379,7 +379,7 @@ Text speed, auto-advance and its delay, the music/SFX duck under a voice, the ba
 Sequences of camera cuts, moves, animation, sound, dialogue, effects, signals and fades on a time ruler, played by scripts or signals.
 
 - In every project: no
-- Written by: [`setTimeline`](ops-detail.md#op-setTimeline), [`deleteTimeline`](ops-detail.md#op-deleteTimeline)
+- Written by: [`setTimeline`](ops-detail-a-u.md#op-setTimeline), [`deleteTimeline`](ops-detail-a-u.md#op-deleteTimeline)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -391,11 +391,11 @@ Sequences of camera cuts, moves, animation, sound, dialogue, effects, signals an
 Standalone node graphs, edited in the graph editor.
 
 - In every project: no
-- Written by: [`setGraph`](ops-detail.md#op-setGraph), [`deleteGraph`](ops-detail.md#op-deleteGraph), [`graphEdit`](ops-detail.md#op-graphEdit)
+- Written by: [`setGraph`](ops-detail-a-u.md#op-setGraph), [`deleteGraph`](ops-detail-a-u.md#op-deleteGraph), [`graphEdit`](ops-detail-a-u.md#op-graphEdit)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `graphs` | list of JSON: `GraphDocument` ([GraphDocument](types-g-q.md#type-graph-document)) | `[]` |  | **Graphs.** The project's graphs (each its own file). |
+| `graphs` | list of JSON: `GraphDocument` ([GraphDocument](types-g-p.md#type-graph-document)) | `[]` |  | **Graphs.** The project's graphs (each its own file). |
 
 <a id="content-tags"></a>
 ## tags — Tags
@@ -403,7 +403,7 @@ Standalone node graphs, edited in the graph editor.
 Named tag bits objects carry.
 
 - In every project: no
-- Written by: [`setTags`](ops-detail.md#op-setTags)
+- Written by: [`setTags`](ops-detail-a-u.md#op-setTags)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -417,7 +417,7 @@ Named tag bits objects carry.
 The resources (prefabs, materials, dialogue, …) a script may load by address or label; Play and export ship them even when no scene uses them.
 
 - In every project: no
-- Written by: [`setLabels`](ops-detail.md#op-setLabels), [`setAddress`](ops-detail.md#op-setAddress)
+- Written by: [`setLabels`](ops-detail-a-u.md#op-setLabels), [`setAddress`](ops-detail-a-u.md#op-setAddress)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -433,7 +433,7 @@ The resources (prefabs, materials, dialogue, …) a script may load by address o
 Named collision layers colliders are in and script queries filter by (3D; "default" is implicit).
 
 - In every project: no
-- Written by: [`setCollisionLayers`](ops-detail.md#op-setCollisionLayers)
+- Written by: [`setCollisionLayers`](ops-detail-a-u.md#op-setCollisionLayers)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -445,7 +445,7 @@ Named collision layers colliders are in and script queries filter by (3D; "defau
 Names of the light layers by number (editor labels: objects, lights and scripts use the layer masks).
 
 - In every project: no
-- Written by: [`setLightLayers`](ops-detail.md#op-setLightLayers)
+- Written by: [`setLightLayers`](ops-detail-a-u.md#op-setLightLayers)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|

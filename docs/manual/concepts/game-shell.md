@@ -34,7 +34,7 @@ scene (and the deprecated next scene). Anything else is a UI event your scripts 
 
 - Editor: **File → Project Settings… → Game shell**. UI documents are made
   with the Project window's **create ▾ → UI document**.
-- API: [`setShell`](../reference/ops-detail.md#op-setShell); the fields are
+- API: [`setShell`](../reference/ops-detail-a-u.md#op-setShell); the fields are
   in [the shell in the reference](../reference/content-blocks-animators.md#content-shell),
   UI documents in [UI documents](../reference/ui.md#ui-document).
 

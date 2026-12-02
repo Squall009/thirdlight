@@ -69,6 +69,7 @@ import { makeHeightAlphaRoute } from './height-alpha';
 import { MAX_DIAGNOSTICS, MAX_HTTP_BODY, SESSION_LIST_MAX, STARTUP_LOG_RING, utf8Len, type OriginDoc } from './util';
 export { MAX_DIAGNOSTICS, MAX_HTTP_BODY, SESSION_LIST_MAX, STARTUP_LOG_RING };
 import { createModelBrickImports, stampImageDecode, type ModelBrickImports } from './model-bricks';
+import { openHeightmap } from './heightmap-readers';
 
 export interface SessionView {
   sessionId: string;
@@ -371,7 +372,7 @@ export function createBackend(
   const undoTimeline = new UndoTimeline(service, voxelWorlds, (projectId, world) => {
     const play = plays.activeFor(projectId);
     return play !== undefined && playContent.forPlay(play.playSessionId)?.voxelWorlds.has(world) === true ? play.playSessionId : null;
-  });
+  }, openHeightmap);
   structureCommands = new StructureCommands(service, voxelWorlds, undoTimeline, stampImageDecode, farJobs.plants?.bind(farJobs));
   // An agent's reads of the worlds, through the same open worlds the commands edit.
   const voxelQueries = new VoxelQueries({ worlds: voxelWorlds, projectDir: (projectId) => service.projectDir(projectId), scenes: storedScenes });

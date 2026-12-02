@@ -26,11 +26,12 @@ What the engine offers, generated from its source: the objects, components and c
 | [Scene environment](scene-environment.md) | sky — Sky, fog — Fog, heightFog — Height fog, post — Post-processing, wind — Wind, wetness — Wetness |
 | [UI documents](ui.md) | UI document, Widget, Style, Tween |
 | [Command ops](ops.md) | The request, Every op |
-| [Command op arguments](ops-detail.md) | 103 sections |
+| [Command op arguments (acknowledgeBehaviorTrust to unpackPrefab)](ops-detail-a-u.md) | 101 sections |
+| [Command op arguments (updateEntity to writeKitTestScene)](ops-detail-u-w.md) | updateEntity, updatePrefab, writeKitTestScene |
 | [Types (AcknowledgeBehaviorTrustArgs to GraphData)](types-a-g.md) | 100 sections |
-| [Types (GraphDocument to QualityLevelConfig)](types-g-q.md) | 96 sections |
-| [Types (QualityLevelPost to UpdatePrefabArgs)](types-q-u.md) | 86 sections |
-| [Types (V3OwnedComponent to WindOctave)](types-v-w.md) | 26 sections |
+| [Types (GraphDocument to PublishBehaviorArgs)](types-g-p.md) | 96 sections |
+| [Types (QualityLevelConfig to UiWidgetType)](types-q-u.md) | 83 sections |
+| [Types (UiWorldAnchor to WindOctave)](types-u-w.md) | 30 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 19 sections |
 | [Script API types (from `BehaviorRandom`)](script-types-behavior-random.md) | 27 sections |

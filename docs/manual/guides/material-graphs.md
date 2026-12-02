@@ -36,8 +36,8 @@ fields: [Material graph nodes](../reference/graph-material.md).
 
 ## Through the API
 
-1. The material with its graph ([`setMaterial`](../reference/ops-detail.md#op-setMaterial),
-   [`MaterialDef`](../reference/types-g-q.md#type-material-def)):
+1. The material with its graph ([`setMaterial`](../reference/ops-detail-a-u.md#op-setMaterial),
+   [`MaterialDef`](../reference/types-g-p.md#type-material-def)):
    ```json
    {"material": {"materialId": "glow", "name": "Glow", "shader": "standard", "params": {}, "textures": {},
     "parameters": [
@@ -58,14 +58,14 @@ fields: [Material graph nodes](../reference/graph-material.md).
       {"id": "e4", "from": {"node": "fres", "port": "out"}, "to": {"node": "mul", "port": "b"}},
       {"id": "e5", "from": {"node": "mul", "port": "out"}, "to": {"node": "out", "port": "emissive"}}]}}}
    ```
-2. Wear it ([`setComponent`](../reference/ops-detail.md#op-setComponent),
+2. Wear it ([`setComponent`](../reference/ops-detail-a-u.md#op-setComponent),
    [`materials`](../reference/components-rendering-1.md#component-materials)):
    `{"entityId": "<object>", "component": "materials", "value": {"*": "glow"}}`.
 3. One object's own tint ([`materialParams`](../reference/components-rendering-1.md#component-materialParams)):
    `{"entityId": "<object>", "component": "materialParams", "value": {"glow": {"tint": "#20a040"}}}`.
 4. An instance: `setMaterial` with
    `{"material": {"materialId": "glow-red", "name": "Glow red", "shader": "standard", "params": {}, "textures": {}, "instanceOf": "glow", "values": {"tint": "#c02020"}}}`.
-5. Later graph edits ([`graphEdit`](../reference/ops-detail.md#op-graphEdit)):
+5. Later graph edits ([`graphEdit`](../reference/ops-detail-a-u.md#op-graphEdit)):
    `{"owner": {"kind": "material", "id": "glow"}, "ops": [{"op": "addNodes", "nodes": [...]}, {"op": "connect", "edges": [...]}]}`,
    one undo step for the whole list.
 6. Play and take a screenshot: both objects show the rim; the override's

@@ -10,7 +10,7 @@ The project's content blocks and their fields. Paths with `[]` are list items an
 Project materials.
 
 - In every project: no
-- Written by: [`setMaterial`](ops-detail.md#op-setMaterial), [`deleteMaterial`](ops-detail.md#op-deleteMaterial)
+- Written by: [`setMaterial`](ops-detail-a-u.md#op-setMaterial), [`deleteMaterial`](ops-detail-a-u.md#op-deleteMaterial)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -178,7 +178,7 @@ Project materials.
 | `materials[].voxel.tileMetres` | number |  | 0.5 – 64, step 0.5, m | **Tile.** Metres one texture repeat covers (absent: 4 construction, 2 terrain and liquid). |
 | `materials[].voxel.heightDepth` | number |  | 0 – 0.25, step 0.005, m | **Height depth.** Metres between its height map's 1 (the surface) and 0 (absent: 0.02): sand shallow, rock deep. |
 | `materials[].voxel.blendMetres` | number |  | 0 – 0.5, step 0.05, m | **Blend.** Metres over which it blends into a neighbouring voxel material (0: a hard cell line; absent: its world's blend, else 0.25); where two meet, the smaller wins. |
-| `materials[].voxel.surfaces` | JSON: `Partial<Record<VoxelSurface, VoxelTextureSet>>` ([VoxelSurface](types-v-w.md#type-voxel-surface), [VoxelTextureSet](types-v-w.md#type-voxel-texture-set)) |  |  | **Surfaces.** Texture sets by surface: {wall?, floor?, ceiling?: {albedo?, normal?, orm?: a plain texture asset}} (role and face direction pick one; floor and ceiling fall back to wall, wall to the material's own look). |
+| `materials[].voxel.surfaces` | JSON: `Partial<Record<VoxelSurface, VoxelTextureSet>>` ([VoxelSurface](types-u-w.md#type-voxel-surface), [VoxelTextureSet](types-u-w.md#type-voxel-texture-set)) |  |  | **Surfaces.** Texture sets by surface: {wall?, floor?, ceiling?: {albedo?, normal?, orm?: a plain texture asset}} (role and face direction pick one; floor and ceiling fall back to wall, wall to the material's own look). |
 | `materials[].voxel.gas` | object |  |  | **Gas look.** A gas's plain look (only with the gas use): its colour and how dense it is at full density. (applies when `use` is `gas`) |
 | `materials[].voxel.gas.color` | color | `"#ffffff"` |  | **Colour.** The gas's colour (absent: #ffffff). (stored only when not the default) |
 | `materials[].voxel.gas.density` | number |  | 0 – 8, step 0.01 | **Full density.** Density per metre of a cell at full density, shape 15 (absent: 0.5); a cell of density d holds d/15 of it. |
