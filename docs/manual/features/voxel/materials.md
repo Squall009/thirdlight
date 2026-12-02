@@ -6,7 +6,10 @@ the same record dresses a prop and a wall, so there is one oak, not an
 
 - **`voxel.id`** (1–4,095): the voxel material id cells store. Every world
   of the project shares the ids; two materials with one id are refused
-  (`voxel_id_taken`).
+  (`voxel_id_taken`). A `setMaterial` may leave it out: the material keeps
+  the id it already has, else it gets the smallest id no material and no
+  world cell holds; the stored record always holds its id, and the answer
+  names it (`change.next.voxel.id`).
 - **`voxel.use`**: `construction` (grid-anchored tiles, 4 × 4 m by
   default), `terrain` (projected from three axes, 2 m), `liquid` or `gas`
   (fog, smoke: the material of cells with the gas role).

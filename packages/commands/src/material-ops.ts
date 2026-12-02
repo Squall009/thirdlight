@@ -15,7 +15,7 @@
  */
 
 import { canonicalAnimators, canonicalInput, validateAnimatorController, validateInput, type AnimatorController, type InputConfig } from '@thirdlight/project-model';
-import { canonicalEnvironment, canonicalLighting, canonicalSceneEnvironment, GRAPH_KINDS, graphDocumentsContext, sceneEnvironmentIsEmpty, validateEnvironment, validateLightingBake, validateMaterials, validateSceneEnvironment, type EnvironmentConfig, type GraphDocument, type LightingBake, MATERIAL_SLOT_ALL, type MaterialDef, type ModelErrorV2, type SceneEnvironment } from '@thirdlight/project-model';
+import { canonicalEnvironment, canonicalLighting, freeVoxelId, VOXEL_MATERIAL_LIMITS, canonicalSceneEnvironment, GRAPH_KINDS, graphDocumentsContext, sceneEnvironmentIsEmpty, validateEnvironment, validateLightingBake, validateMaterials, validateSceneEnvironment, type EnvironmentConfig, type GraphDocument, type LightingBake, MATERIAL_SLOT_ALL, type MaterialDef, type ModelErrorV2, type SceneEnvironment } from '@thirdlight/project-model';
 
 import { fieldValue, type CommandError } from './errors';
 import { contentOf, type OpInput } from './content-ops';
@@ -81,16 +81,30 @@ export function applySetMaterial(input: OpInput, args: { material: MaterialDef; 
   return { ok: true, op: { ...out.op, scene: gate.scene, content: gate.content, follows: [{ entityId, component: 'materials', restore: restore === null ? null : deepClone(restore), next: deepClone(stored) }] } };
 }
 
+/**
+ * A voxel part sent without its `id` takes the id the material already has, else the smallest id no material
+ * record and no world cell holds; the stored record always holds its id (null: every id is taken).
+ */
+function withVoxelId(material: MaterialDef, materials: readonly MaterialDef[], held: ReadonlySet<number> | undefined): MaterialDef | null {
+  const voxel = (material as { voxel?: unknown }).voxel;
+  if (voxel === null || typeof voxel !== 'object' || Array.isArray(voxel) || (voxel as { id?: unknown }).id !== undefined) return material;
+  const own = materials.find((m) => m.materialId === material.materialId)?.voxel?.id;
+  const id = own ?? freeVoxelId(materials, held);
+  return id === null ? null : ({ ...material, voxel: { ...voxel, id } } as MaterialDef);
+}
+
 function setMaterialOnly(input: OpInput, args: { material: MaterialDef }): OpOutcome {
   const catalog = contentOf(input.content) as WithMaterials;
   const errors: ModelErrorV2[] = [];
+  const material = withVoxelId(args.material, catalog.materials ?? [], input.heldVoxelIds);
+  if (material === null) return { ok: false, error: fieldValue('/args/material/voxel/id', undefined, 'a voxel material id', `every voxel material id (${VOXEL_MATERIAL_LIMITS.idMin}–${VOXEL_MATERIAL_LIMITS.idMax}) is held by a material or a world's cells: give one`) };
   // A graph material's calls resolve against the project's material functions.
-  validateMaterials([args.material], '', errors, graphDocumentsContext(GRAPH_KINDS, (catalog as { graphs?: GraphDocument[] }).graphs));
+  validateMaterials([material], '', errors, graphDocumentsContext(GRAPH_KINDS, (catalog as { graphs?: GraphDocument[] }).graphs));
   if (errors.length > 0) return { ok: false, error: modelError(errors[0] as ModelErrorV2, '/args/material') };
-  const id = args.material.materialId;
+  const id = material.materialId;
   const found = (catalog.materials ?? []).find((m) => m.materialId === id);
   const previous = found !== undefined ? deepClone(found) : null;
-  const out = commit(input, withMaterial(catalog, id, args.material) as WithMaterials, { type: 'setMaterial', materialId: id, previous, next: null }, { kind: 'setMaterial', materialId: id, restore: previous });
+  const out = commit(input, withMaterial(catalog, id, material) as WithMaterials, { type: 'setMaterial', materialId: id, previous, next: null }, { kind: 'setMaterial', materialId: id, restore: previous });
   // The change carries the material as stored (canonical).
   if (out.ok) {
     const stored = ((out.op.content as WithMaterials | undefined)?.materials ?? []).find((m) => m.materialId === id);

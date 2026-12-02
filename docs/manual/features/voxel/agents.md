@@ -35,7 +35,9 @@ look up any op or component in `tl_docs` (`op.createVoxelWorld`,
 
 A voxel holds a material by its voxel id. Give the project its materials
 first: two grounds (terrain), two building materials (construction), a liquid
-and a gas.
+and a gas. The ids are given here so the steps below can name them; a
+`setMaterial` that leaves `voxel.id` out gets the smallest free one, named in
+its answer (`change.next.voxel.id`).
 
 ```json tl_command material-turf
 {"op": "setMaterial", "expectedRevision": "$revision", "args": {"material": {"materialId": "turf", "name": "Turf", "shader": "standard", "params": {"color": "#52733a"}, "textures": {}, "voxel": {"id": 1, "use": "terrain"}}}}

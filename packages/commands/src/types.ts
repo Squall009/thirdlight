@@ -288,6 +288,8 @@ export interface CommandState<S extends SceneDocument = SceneDocument> {
    * across the project, so none of them is ever minted).
    */
   reservedIds?: ReadonlySet<string>;
+  /** The voxel material ids the project's world cells hold (the host reads them for a `setMaterial` whose voxel part names no id). */
+  heldVoxelIds?: ReadonlySet<number>;
   content?: ContentDocument;
   manifest?: Manifest;
   history: HistoryState;

@@ -112,6 +112,8 @@ export interface OpInput {
   behaviorPreparerRegistered?: boolean;
   /** Entity ids used by the project's other scenes (never minted here). */
   reservedIds?: ReadonlySet<string>;
+  /** The voxel material ids the project's world cells hold (never caller input): a new voxel id skips them. */
+  heldVoxelIds?: ReadonlySet<number>;
   /** The digest-bound prepared facts the preparer derived (never caller input). */
   preparedBehaviorSources?: ReadonlyMap<string, import('./types').PreparedBehaviorSourceFact>;
   /** The host's staged library edit sets (never caller input). */

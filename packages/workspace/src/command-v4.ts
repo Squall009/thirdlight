@@ -26,6 +26,7 @@ import { changedFiles, detectExternalChangeV4, gameRootOf, publishV4, setPending
 import { pendingInfo, type Core, type ProjectSession } from './session';
 import { envelopeRequestId, failRequest } from './request-envelope';
 import { scriptsNaming } from './script-names';
+import { heldMaterialIds } from './plant-materials';
 import { prepareInstanceStroke, prepareModelCollider, publishStrokeBuffer, type StrokeBuffer } from './instance-strokes';
 import { followCopyPaint, prepareVertexPaint, publishPaintBlobs, verifyPaintBlobs } from './vertex-paint-host';
 import { publishHeldBlobs, type HeldBlob } from './held-blobs';
@@ -152,6 +153,8 @@ export function runCommandV4(core: Core, s: ProjectSession, sent: unknown, D: st
     commandState.otherScene = { sceneId: otherId, scene: { ...other, revision: state.revision } };
   }
   if (core.content.behaviorCompiler !== undefined) commandState.behaviorPreparerRegistered = true;
+  // A voxel material sent without its id takes one no world cell holds either: the cells are read only then.
+  if (op === 'setMaterial' && voxelIdLeftOut(args['material'])) commandState.heldVoxelIds = heldMaterialIds(s.dir);
   if (s.preparedSources.size > 0) commandState.preparedBehaviorSources = preparedFactsOf(s.preparedSources);
   // The look of a scene a scene-index op names besides the edited one: the scene a new one copies, a deleted scene.
   const named = op === 'createScene' ? args['environmentFrom'] : op === 'deleteScene' ? args['sceneId'] : undefined;
@@ -551,4 +554,10 @@ function targetSceneV4(
   }
   if ('entityId' in args) return { ok: true, sceneId: sceneOf(args['entityId']) ?? primarySceneIdV4(state) };
   return { ok: true, sceneId: null };
+}
+
+/** Whether a sent material has a voxel part without its `id`. */
+function voxelIdLeftOut(material: unknown): boolean {
+  const voxel = material !== null && typeof material === 'object' ? (material as { voxel?: unknown }).voxel : undefined;
+  return voxel !== null && typeof voxel === 'object' && !Array.isArray(voxel) && (voxel as { id?: unknown }).id === undefined;
 }

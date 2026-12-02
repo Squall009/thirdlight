@@ -49,7 +49,9 @@ is refused whole), unknown fields at every level are refused, and later steps on
   order (`blendMetres?` added by 46d.11, owner note below; `gas?` and the use `gas` by 47b.2, G3, owner note below;
   `dressing?` by 47b.8, G5, owner note below; `fluid?` by 49a.1, W1, owner note in the format spec §3.10):
   - `id` 1–4,095 (the voxel value's 12 material bits; 0 is air), **unique in the project** (`voxel_id_taken`);
-    every world of the project shares the ids.
+    every world of the project shares the ids. The stored record always holds it; a `setMaterial` may leave it out
+    and the command gives the id the material already has, else the smallest no material and no world cell holds
+    (`freeVoxelId`), named in the answer (X1, 49f.1; owner 2026-12-02: a command relaxation, the record unchanged).
   - `use` `construction` | `terrain` | `liquid` | `gas` (required on a material; an instance may leave it to its
     chain).
   - `kit` a voxel kit id the project has (`kit_missing`; deleting that kit is refused the same way); never with
