@@ -611,7 +611,7 @@ minutes. The blotches are four rays a face of a small bright source with a quart
 that fades first; level 0 holds them, the coarse levels leak; outdoors part is the placeholder textures. With the
 volume off the sun and lamps are lit as before; rooms read the street's ambient. Cost at low: the update 5.29 ± 1.69
 ms at the orbit, the read about +2 ms of near. The lighting phase: `docs/plan-phase-49g.md` (PROPOSED: options A fix
-the volume, B direct only at low, C a screen-space hybrid, D a bake; five questions). No code changed. Bench notes: the
+the volume, B direct only at low, C a screen-space hybrid, D a bake; five questions). No product code changed. Bench notes: the
 headroom run with the volume off read no GPU numbers; a backend left by 49f.5's starter bench (pid 1774574, its own
 scope) was running and was not touched.
 
