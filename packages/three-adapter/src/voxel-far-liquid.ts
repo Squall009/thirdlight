@@ -13,9 +13,10 @@
  *   defaults in its stand-in colour), a vertex at a time, so a record's
  *   change makes the groups again.
  * - **Bank.** The rectangles come with their bank strips (`@thirdlight/voxel`
- *   `farLiquidBankRects`: a column further where the far ground beside stands
- *   at or above the surface), so a far shore shows no square edge or gap and
- *   no shelf stands over a drop; drawn as they come.
+ *   `farLiquidBankRects`: a column further where the far ground beside lies
+ *   under the surface at the column's middle and stands at or above it at its
+ *   outer edge), so a far shore shows no square edge or gap, no shelf stands
+ *   over a drop and no plate under flat ground; drawn as they come.
  * - **Where.** Hidden in the chunks the near field draws at level 0 (where
  *   the fluid shader draws the liquid itself), drawn everywhere else the far
  *   field has the node: over the coarser near rings' ground too, which draw

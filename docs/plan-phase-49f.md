@@ -1446,3 +1446,60 @@ mean 5.5, peak 17.4.
 
 **Check** (generators changed nothing; build, lint, docs check by hand first): `tools/gate.sh check` at e590d169 (with
 this block uncommitted) GREEN, 353 s (`gate-check-20261202-222417`).
+
+### 49f.12 D943
+
+**Cause.** The far water's bank strips (`farLiquidBankRects`, D941's form of 49f.10's far carry). A town pond's surface
+lies 0.11 m under the grass (stored −0.25 m at level 2, −0.5 m at 3: the channel's eighths), with flat grass and the
+stone rim round it, so the ground at each strip's outer edge stood over the surface and every pond got a strip a column
+wide on all four sides and its corners: 172 strip columns at levels 2–8; at level 2 a pond's 8 m square of 2 m columns
+grew to 12 m, at level 3 its 12 m of 4 m columns to 20 m. On the CPU the node's bricks put the ground 0.22 m over that water across each strip (staging's
+cache read at revision 1585: −0.03 m against −0.25 m at level 2, −0.06 against −0.5 at 3), yet from 180–250 m the strip
+is drawn through it; why the far ground's depth does not hide water that close under it was not traced (the far
+draws' depth path, not changed here). Shown by picture: L16 taken with the strips off (a build not committed,
+`work/49f.12-d943/exp-nostrip`) has round ponds again. Not the coarse rings: the level 1–2 meshes draw no liquid (L15's
+ponds there are dry brown discs in the run's take, 49f-a's and this retake alike).
+
+**Fix** (2c5763e2, voxel `far-liquid-build.ts`): a column beside a rectangle is carried only where the node's ground
+lies under the surface at that column's middle and stands at or over it at the outer edge (D941's test kept). Where the
+ground at the middle already stands over the surface the drawn waterline lies in the rectangle's own column or the
+strip's inner half, and a whole column of water a hair under flat ground is a plate from far. A bank sloping up through
+the column beside keeps its strip. Render spec §4, voxel-engine §3 and the far draw's comment say so.
+
+**Tests and what each does with the fix removed** (`git stash` of the one file):
+- `tools/voxel-bench/far-liquid-bank.test.ts` (new, in the check, 4 s): the town's ponds (256 m) and the hilly world's
+  lake built into far caches on disk; every kept level's nodes handed to the far brick job as the far field hands them
+  (baked bricks, stored channel); every strip column's drawn ground (the bricks' highest inside point over its middle)
+  must lie under the water. After: town 116 liquid columns, 0 strips; lake 1,907 columns, 51 strips, none over ground.
+  Without the fix: town 172 strips, all 172 with the ground 0.22 m over the water (red); lake 84 strips, 33 with the
+  ground 0.13–0.16 m over (red).
+- `packages/voxel/src/far-liquid-build.test.ts`: D941's case rewritten on the rule's own terms (ground as heights): a
+  bank sloping through the column beside gets its strip; flat ground 0.1 cell over the surface, a wall at the edge and a
+  drop get none, the corners none; a rectangle on the node's face is carried inward only. A new case: a pool walled by the
+  node's own bricks gets no strip. Without the fix both are red (the north and south strips and the two west corners
+  come back; the walled pool gets 5 strips).
+- `voxel-far-liquid.test.ts` (three-adapter) unchanged, green.
+
+**Slow files** (capped, 14 G, 4 workers, once): far-liquid-channel, far-world, typecheck, voxel-fluid-formats: 4 files,
+57 tests, green, 160 s.
+
+**Pictures** (`run.mjs pictures --only L14,L15,L16,L38,L41 --out work/49f.12-d943/pics`, capped; far cache 1585 = 1585;
+5 of 5 taken and settled, 412 s), each opened beside the phase run's take (`gate-phase-20261202-204902`) and 49f-a's
+(`gate-phase-20261202-110401`; L38 and L41 are 49f-b's cameras, beside the run's only). Stills; motion unverified.
+- **L16** town from 250 m. Sees: the four ponds as small round blue discs inside their rims, as 49f-a's; the facts' far
+  water quads 18 (49f-a 18, the run 132). Wrong: nothing new. Sure.
+- **L15** town from 150 m. Sees: as the run's take and 49f-a's; the two ponds right of the middle are dry brown discs
+  (level 1–2 mesh rings draw no liquid; 49f-a's were darker holes, the run's the same brown as this one: 49f.9's soft
+  ground). Wrong: no water in the mesh rings' ponds (not this fix's, as before). Sure.
+- **L14** town from 100 m. Sees: the houses and streets as the run's take. Wrong: the lower right pond is a dry brown
+  disc with its fences and rim missing, where the run's take and 49f-a's show its water, stone rim and fences: the
+  retake was the run's first camera, 106 s after Play (the run's at 400 s), with 103 level-0 chunks against 107 and
+  20,160 kit pieces against 28,109, so the pond's chunk was drawn at level 1 and its kit pieces were not in; the far
+  water change draws neither. Unsure (the settle rule passed it: "streaming still after 37.2 s").
+- **L38** lake bank close. Sees: the waterline and foam as the run's take; only the ripples differ. Sure.
+- **L41** pond. Sees: the waterline at the kerb's foot as the run's take; the foam band narrower and bluer this instant
+  (the waves' moment). Sure on the waterline.
+
+**The check** (generators changed nothing; build, lint, docs check by hand first): `tools/gate.sh check` at 2c5763e2
+(this block and the docs uncommitted) GREEN, 353 s (`gate-check-20261202-231109`: 1002 unit files, 4 skipped, the boot
+check 5 of 5).

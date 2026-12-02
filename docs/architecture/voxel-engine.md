@@ -575,8 +575,9 @@ page in the same commit.
   highest of the columns under it), built with the nodes from the chunks they read and alone after a change that moves
   only liquid (a stroke of water, a body regenerated without a bank to wet, an undo of one: no node or brick is built,
   `voxel-far-liquid-build.ts`). The far field reads it with each brick node and draws it as flat quads in the
-  fluid's colour, each a column further where the node's ground beside stands at or above it (`farLiquidBankRects`:
-  no square far shore, no shelf over a drop),
+  fluid's colour, each a column further where the node's ground beside lies under it at the column's middle and
+  stands at or above it at its outer edge (`farLiquidBankRects`: no square far shore, no shelf over a drop, no plate
+  under flat ground round a pond),
   lit with the sky's reflection and fogged (three-adapter `voxel-far-liquid.ts`), hidden where level 0
   draws (its own liquid) and over the coarser rings' ground, which draw none. The sea is in it where the far build
   composes it, to the world's edge. Not drawn: past the world's edge (the sea's horizon, cut), in fine nodes and the
