@@ -181,7 +181,7 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 | 49b.3 | **Far fluids**: W7's channel built with each far node, drawn by the far shade as a fluid surface (its colour, a cheap normal, reflections of the sky) over the far ground; the sea drawn to the horizon at its level where the far ground is under it; a liquid-only change rebuilds only its nodes' channel. | unit: the channel's bytes on the hilly lake and the town's sea test; a liquid-only edit rebuilds the channel and not the bricks; pictures of the lake and the sea from far opened and read |
 | 49b.4 | **The editor**: the Fluid card in the material Inspector (preset picker, every W1 field, the graph pick), "Make a water material" opening on the preset list; the Scene view animating fluids with wind held (as the `water` shader does today) and running the settle only in Play; the world mode's Flow rail (draw a flow guide, flow arrows over the surface), the sea level field with a plane handle; a body's `source`. Presets as data in project-model (ocean, lake, river, swamp, lava, acid), each a full W1 block. | unit on the session state and commands of each control (the real backend over HTTP); pictures of the card and the Flow rail opened and read; real-pointer gestures named as unverified where proven by a fake pick |
 | 49b.5 | **Tiers, budgets, docs and MCP**: per-tier fluid settings in the lighting tier table (refraction resolution, reflections, caustics, ripple field size, wave count, shafts) with the low tier's cheap set; budget rows (the ripple field, the scene-colour copy, the settle's cells a tick); the manual's fluids pages in the voxel chapter (making a fluid, presets, flow, sea, settle, swimming and buoyancy, `ctx.water`, underwater, custom fluid graphs with a lava example), the generated reference, `tool-docs.ts`, `skills/thirdlight`; `voxel-engine.md` (§2, §3, §6 rows 1, 3, 4, 5). | the docs check; the manual chapter test; the perf report beside 49a's |
-| 49b.6 | **Close of 49b**: review, fixes, the phase run, the read, the acceptance page, merged and deployed on the owner's word. | as every close |
+| 49b.6 | close: review (§8); fixes A (take-out 7f631a07, D916, D915, D919, D920) and B (`fluids` GPU category; D917 not the fluids); phase run at 2423ac76: unit red (far-world test, fixed f1428ccb), read D924–D927; fixes C: D924 map eye (a7249445), D925 first sea (ede37d96), D926 shafts (dde9ef15); D922 cause found, open. §9 |
 
 ## 6. Progress
 
@@ -1697,6 +1697,77 @@ Causes and fixes (phase-fix agent):
 - **Check**: generators (the limits reference for `GPU_PASS_BUDGET`), build, lint, docs check by hand; `tools/gate.sh check`
   at c6506afb GREEN, 341 s (`gate-check-20261202-011304`: 980 unit files, boot 5 of 5; load mean 10.7). Test time about
   6 min of check, 70 min of bench runs. Staging left stopped, its far cache at 1125.
+
+### 49b.6 phase run
+
+- **The run** (`tools/gate.sh phase` at 2423ac76, logs `~/.cache/thirdlight-logs/gate-phase-20261202-011917`, 2,946 s,
+  memory peak 9.7 GB, load mean 5.1, peak 15.8), its summary line by line:
+  - build: done (27 s).
+  - lint: clean (95 s).
+  - unit: RED, 1 of 1,013 files (1,008 passed, 4 skipped, 583 s): `tools/voxel-bench/far-world.test.ts`, a stale
+    expectation (it predated 49b.3's liquid channel: a format-4 build carries the channel at every kept level), fixed by
+    the lead at f1428ccb.
+  - boot: 5 of 5 (27 s).
+  - perf: 29.9 fps with no load, GPU frame 13.35 ms, page heap 555 MiB (217 s; recorded, never gating).
+  - pictures: 54 of 54 taken and settled (1,997 s), pack `~/.cache/thirdlight-pictures/gate-phase-20261202-011917`
+    with `read.md`. The read: 32 as before, 13 changed as expected; D924 (E12), D925 (L35, L36), D926 (L32), D927
+    (L11, L13–L15) opened, D922 (L29) and D900 named again.
+- **Causes and fixes (agent C)**, each with a unit test run red with its fix taken out where one can be written (logs
+  `~/.cache/thirdlight-phase49/work/49b.6/broken-d924-eye.log`, `broken-d925-first-sea.log`):
+  - **D924** (a7249445): the map drew nothing new. The underwater pass's eye (49b.2) looks the camera's chunk up each
+    frame through the chunk view's `chunkKey`, which throws past the world's box; the map's camera is 9.8 km up, so every
+    map frame failed (`render_failed`, no console error: a probe of the view's frames read 0 drawn after M) and the
+    canvas kept the frame before the map (the close roof). The level-0 lookup of the liquid and gas eyes answers nothing
+    there (`voxel-chunk-view.ts`); `voxel-chunk-view.test.ts` asks the eye 9.8 km over, past a side and under the floor
+    (red: "chunk (0, 868, 0) is outside the world"). The Problems badge (7 in the run, 4 in the retake, 1 on a fresh
+    staging): 1 retired-systems line (as in 49a) and refused bench commands, each a Problem: the bench water's take-out
+    deleting a lava material that is not there (once a water run, once the wading screen) and the flight camera's
+    behavior published again; no product problem and no missing asset. E12 and E16 now list them in their facts.
+  - **D925** (ede37d96): the backend never built the sea. `VoxelWorlds.scenesChanged` keeps each world's sea to tell
+    a change; the first voxelWorld change a process sees had nothing before it and was taken as the start, and a
+    picture run starts staging and sets the bench sea before any other such change (a probe: no channel column over
+    the valley 140 s after the set; set again in the same process: 42 level-2 nodes in 10 s). The seas are recorded
+    when a project's world is first read (`OpenWorlds`' opening hook), and before that a world whose far cache holds
+    no mask counts as having had none. `voxel-sea-restart.test.ts` (two backends on one data root: the sea set as the
+    first command after a start; a new level after a start with the world read first by a stroke; each against a
+    whole build byte for byte): red without the fix. Also `voxel-sea.test.ts` gained a sea set right behind two
+    digs whose far rebuild has not landed (green before and after: not the cause). The bench placed no water when
+    only sea cameras were asked (`light-shots-cli.ts`): fixed with it.
+  - **D926** (dde9ef15): the shaft gather clamped its samples onto the picture's edge; toward a sun off the top, every
+    pixel whose way left the picture within reach read the edge's surface (lit), the rest did not: one straight line.
+    A sample past the edge now sees nothing. Lighting elsewhere unchanged (the pass's other terms untouched). No unit
+    test: a screen-space gather has no CPU twin to hold it against; the compile test holds; proven by the picture.
+  - **D922** cause found, not fixed: the far field makes the nodes wholly under the near field's load cylinder last
+    (`far-field.ts` `todoList`, `underNear`), so under the level-1 ring coarse stand-ins stay, and their channel (the
+    parent's rule) loses a 4 m river; the level-1 ring draws no liquid (`voxel-chunk-view.ts`, level 0 only). 49b.3's
+    take had no near chunks in yet (D916's late start), so level-2 nodes drew the river: that pale line was the
+    transient. A backend probe after placing the water: 312 liquid columns in the river and lake's level-2 nodes, so
+    the channel is right. Fixing it is a far-work and memory trade (refine the liquid nodes under the level-1 ring, or
+    draw level-1 liquid with its mips refreshed for liquid, D782): left for the lead or the owner.
+  - **D927** (not changed, the owner's question): from above a pond reads grey-violet because at a steep angle the
+    surface reflects little (the fresnel term is low), the Lake look's absorption over a 1–2 m deep pond barely tints
+    the light, so the dug bed (grey stone and dirt) shows through under a weak blue; at a low angle the same water
+    reflects the sky and reads blue.
+- **Retakes** (`~/.cache/thirdlight-phase49/work/49b.6/fix-c-pictures/`, 6 of 6 settled, 389 s; staging's far cache
+  current at the start), each opened beside the run's take and the good ones (49a's pack, 49b.open's E12, 49b.3's L35,
+  L36). Sees / Wrong / Sure:
+  - E12 world map: the whole town from above again, as 49b.open's take (the terrain, the snow ridge, the markers: the
+    lake's ring, the house, the mist's box); settled in 4.8 s, 622 far nodes, no near chunk. Wrong: Problems 4 (above).
+    Sure: high.
+  - L35 sea's shore: the far sea is back past the near sea, a pale flat sheet to the horizon as in 49b.3's take (412
+    far water quads, 49b.3: 412); the near sea as before. Wrong: the seam where the near sea ends (as 49b.3); the sky
+    black (D900). Sure: high.
+  - L36 sea from far: the sea fills the valley to the world's edge as in 49b.3's take (382 quads, 49b.3: 382). Wrong:
+    D900. Sure: high.
+  - L32 under the lake: no shafts and no hard line; Snell's window a soft bright shape without the sharp pale triangle,
+    as 49b.2's take. Wrong: none new. Motion unverified. Sure: high.
+  - L29 lake close: as the run's take (135 far water quads against 99: the lake's nodes); the river past the near ring
+    still its dotted bed with a short pale piece (D922, above). Sure: high.
+  - E16 wading: as 49b.6 fix A's take (the walker in the shallows, the lake, the soft-dot sprite in the asset list).
+    Wrong: Problems 4 (above). Motion unverified. Sure: medium.
+- **Staging** left stopped; far cache revision 1337 = the world's 1337; no bench object left (five objects, as
+  generated), the sea off.
+- **D-rows**: D924, D925, D926 fixed; D922 open with its cause; D927 the owner's question.
 
 ## 10. Questions (at most five; each default stands if not answered)
 
