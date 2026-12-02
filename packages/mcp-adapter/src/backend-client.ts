@@ -39,6 +39,12 @@ async function readResponse(res: { status: number; text(): Promise<string> }): P
   return { status: res.status, body: parsed };
 }
 
+/** fetch's rejection for a socket the other side reset (its cause's code; "fetch failed" says nothing on its own). */
+function isConnectionReset(err: unknown): boolean {
+  const cause = typeof err === 'object' && err !== null ? (err as { cause?: { code?: unknown } }).cause : undefined;
+  return typeof cause === 'object' && cause !== null && cause.code === 'ECONNRESET';
+}
+
 function trimOrigin(origin: string): string {
   return origin.replace(/\/+$/, '');
 }
@@ -64,12 +70,19 @@ export class BackendClient {
     this.timeoutMs = opts.timeoutMs ?? 30_000;
   }
 
-  private async request(method: string, path: string, body?: unknown): Promise<BackendResponse> {
+  /**
+   * One request. `resendable`: sending it twice does no harm (a GET; a command, which a query never changes anything
+   * with and a mutation's request id keeps from being applied twice). Such a request whose connection is reset
+   * before any answer is sent once more: fetch reuses an idle keep-alive socket, and when the backend's thread was
+   * busy past its keep-alive time (a long synchronous step), the server's idle timer fires before it reads the
+   * waiting request and resets the socket.
+   */
+  private async request(method: string, path: string, body?: unknown, resendable = method === 'GET'): Promise<BackendResponse> {
     const url = `${this.origin}${path}`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
-      const res = await fetch(url, {
+      const send = (): Promise<Response> => fetch(url, {
         method,
         headers: {
           authorization: `Bearer ${this.token}`,
@@ -78,6 +91,13 @@ export class BackendClient {
         body: body !== undefined ? JSON.stringify(body) : undefined,
         signal: controller.signal,
       });
+      let res: Response;
+      try {
+        res = await send();
+      } catch (err) {
+        if (!resendable || controller.signal.aborted || !isConnectionReset(err)) throw err;
+        res = await send();
+      }
       const text = await res.text();
       let parsed: unknown;
       try {
@@ -97,7 +117,7 @@ export class BackendClient {
    *  the body, not the URL), so it is set here for every command. */
   command(projectId: string, envelope: Record<string, unknown>): Promise<BackendResponse> {
     const body: Record<string, unknown> = { ...envelope, projectId };
-    return this.request('POST', `/api/v1/projects/${encodeURIComponent(projectId)}/commands`, body);
+    return this.request('POST', `/api/v1/projects/${encodeURIComponent(projectId)}/commands`, body, true);
   }
 
   /** The same client with another per-request timeout (a long input exercise waits for its span). */
