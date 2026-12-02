@@ -30,11 +30,11 @@ in the scene's order), so a one-player game never names it.
 
 ## Through the API
 
-1. Add the actions with [`setInput`](../reference/ops-detail-a-u.md#op-setInput)
+1. Add the actions with [`setInput`](../reference/ops-detail-a-s.md#op-setInput)
    (the whole list: the defaults plus yours, see [the input guide](input.md#through-the-api)):
    `{"name": "move_p2", "type": "axis1d", "map": "gameplay", "bindings": [{"kind": "keys1d", "negative": "Numpad4", "positive": "Numpad6"}, {"kind": "gamepadAxis", "axis": 0, "pad": 1}]}`
    and `{"name": "jump_p2", "type": "button", "map": "gameplay", "bindings": [{"kind": "key", "code": "Numpad8"}, {"kind": "gamepadButton", "button": 0, "pad": 1}]}`.
-2. The second character ([`createEntity`](../reference/ops-detail-a-u.md#op-createEntity)):
+2. The second character ([`createEntity`](../reference/ops-detail-a-s.md#op-createEntity)):
    `{"sceneId": "scene-main", "kind": "model", "name": "Player 2", "keepLoaded": true, "transform": {"position": [5, 0.91, 0]}, "model": {"asset": {"assetId": "starter-character"}}, "components": {"controller": {"moveAction": "move_p2", "jumpAction": "jump_p2"}, "animator": {"controller": "idle-run-airborne-01"}}}`.
 3. Play and observe: with several players `tl_game_observe` adds
    `players: [{id, x, y, z}]` (`player` stays the first one's). A frame

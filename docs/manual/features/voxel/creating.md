@@ -61,7 +61,7 @@ Over MCP: `{"op": "createVoxelWorld", "args": {"world": "valley", "start":
 {"kind": "heightmap", "image": "maps/valley.tif", "metresPerPixel": 1,
 "heights": {"metresPerUnit": 1}, "origin": [-2048, -2048], "material": 1}}}`,
 or `{"op": "importHeightmap", "args": {"world": "valley", "image": …}}` with
-the same fields (all of them: [`importHeightmap`](../../reference/ops-detail-a-u.md#op-importHeightmap)).
+the same fields (all of them: [`importHeightmap`](../../reference/ops-detail-a-s.md#op-importHeightmap)).
 Read an image first as the import reads it: `queryVoxels {heightmap: {image,
 metresPerPixel?, origin?, heights?}}` answers its size and format, and with
 the placement the extent and heights it would write.
@@ -83,7 +83,7 @@ it again. A world is renamed or deleted by command too
 Over MCP: `{"op": "createVoxelWorld", "args": {"world": "vale", "start":
 {"kind": "flat", "height": 0, "material": 1, "min": [-256, -256], "max":
 [256, 256]}}}` (all of its fields:
-[`createVoxelWorld`](../../reference/ops-detail-a-u.md#op-createVoxelWorld)).
+[`createVoxelWorld`](../../reference/ops-detail-a-s.md#op-createVoxelWorld)).
 
 - **The name** is a new folder name: lower-case letters, digits, `-` and
   `_`. A name already taken is refused (`world_exists`).

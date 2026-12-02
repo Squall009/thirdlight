@@ -37,17 +37,19 @@ spline section has named pickers and says how many cells it holds.
   left as it is (and reported, marked red in the view) where the spline no
   longer runs. Water bodies round a spline it writes follow in the same
   step.
-- **Splines written by an older writer.** A spline is written again only
-  when it changes, so a river (or road) in a project made before the spline
-  writer changed keeps the older writer's cells until it is edited; the
-  project is never rewritten when it opens. When it opens, the Problems
-  name each spline whose voxels differ from what the writer writes for it
-  now (`splines_need_rewriting`: an older writer version, or ground beside
-  it changed since), and `rewriteSplines {world}` (MCP `tl_command`) writes
-  every spline of that world again as a change of it would: one undo step,
-  hand edits kept by the fit rule, `no_change` when none differs. Water
-  bodies meeting a rewritten river are not followed by it: a later edit of
-  the body or the river writes them round it.
+
+## Splines an older writer wrote: `rewriteSplines`
+
+A spline is written again only when it changes, so a river (or road) in a
+project made before the spline writer changed keeps the older writer's
+cells until it is edited; the project is never rewritten when it opens.
+When it opens, the Problems name each spline whose voxels differ from what
+the writer writes for it now (`splines_need_rewriting`: an older writer
+version, or ground beside it changed since), and `rewriteSplines {world}`
+(MCP `tl_command`) writes every spline of that world again as a change of
+it would: one undo step, hand edits kept by the fit rule, `no_change` when
+none differs. Water bodies meeting a rewritten river are not followed by
+it: a later edit of the body or the river writes them round it.
 
 ## The spline itself: points, a mesh and pieces along it
 

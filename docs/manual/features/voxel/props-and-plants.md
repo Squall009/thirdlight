@@ -82,10 +82,10 @@ one undo step:
 
 | Op | Arguments | What it does |
 |---|---|---|
-| [`plantsMove`](../../reference/ops-detail-a-u.md#op-plantsMove) | `{world, plant, at, yaw, scale}` | Moves a plant, turns it or sizes it; it stays on its ground. |
-| [`plantsErase`](../../reference/ops-detail-a-u.md#op-plantsErase) | `{world, plant}` | Takes the plant out: it draws nothing; picked again where it stood, it can be restored. |
-| [`plantsRestore`](../../reference/ops-detail-a-u.md#op-plantsRestore) | `{world, plant}` | A moved or erased plant back where its rules put it. |
-| [`plantsAdd`](../../reference/ops-detail-a-u.md#op-plantsAdd) | `{world, dressing, species, at, yaw, scale}` | Adds a plant of a large species there. |
+| [`plantsMove`](../../reference/ops-detail-a-s.md#op-plantsMove) | `{world, plant, at, yaw, scale}` | Moves a plant, turns it or sizes it; it stays on its ground. |
+| [`plantsErase`](../../reference/ops-detail-a-s.md#op-plantsErase) | `{world, plant}` | Takes the plant out: it draws nothing; picked again where it stood, it can be restored. |
+| [`plantsRestore`](../../reference/ops-detail-a-s.md#op-plantsRestore) | `{world, plant}` | A moved or erased plant back where its rules put it. |
+| [`plantsAdd`](../../reference/ops-detail-a-s.md#op-plantsAdd) | `{world, dressing, species, at, yaw, scale}` | Adds a plant of a large species there. |
 
 `plant` names a placed plant by its key, `<dressing>:<species>:<ix>,<iz>`,
 or an added one by `+<n>`. `tl_content_query target="voxels"` with

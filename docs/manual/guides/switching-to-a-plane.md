@@ -37,7 +37,7 @@ view:
   trigger between them: `{"size": [1, 2.2, 2.8], "signal": "pipe-in"}` at
   the entry, `"pipe-out"` at the exit.
 - **The section tag:** a tag `section` (**File → Project Settings… → Tags**, or
-  [`setTags`](../reference/ops-detail-a-u.md#op-setTags)) on the moving platform
+  [`setTags`](../reference/ops-detail-a-s.md#op-setTags)) on the moving platform
   and the one-way platforms: the script locks what carries it.
 - **The side camera:** a virtual camera, rig *Follow / orbit*, target the
   player, target offset [0, 1.5, 0], distance 14, yaw 0 (it looks along −Z,
@@ -123,11 +123,11 @@ the exit next to the plane calls. See [input](input.md) for the maps.
 ## Through the API
 
 1. Create the project from the 3D starter, then the floor, pit, platforms,
-   pipes and camera with [`createEntity`](../reference/ops-detail-a-u.md#op-createEntity)
-   and [`editVoxels`](../reference/ops-detail-a-u.md#op-editVoxels) (the values
+   pipes and camera with [`createEntity`](../reference/ops-detail-a-s.md#op-createEntity)
+   and [`editVoxels`](../reference/ops-detail-a-s.md#op-editVoxels) (the values
    above).
 2. Publish the script ([the script guide](scripts.md#through-the-api)) and
-   attach it with [`setBehaviorProperties`](../reference/ops-detail-a-u.md#op-setBehaviorProperties)
+   attach it with [`setBehaviorProperties`](../reference/ops-detail-a-s.md#op-setBehaviorProperties)
    `{"entityId": "<its object>", "behaviorId": "pipe-switch", "values": {"side_camera": "<side camera>", "depth": 0}}`.
 3. Play and drive it with `tl_input_exercise` (hold `move` to the left) and
    watch `tl_game_observe`: once `camera.live` names the side camera,

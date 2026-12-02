@@ -58,18 +58,18 @@ edit of the prefab reaches every copy, except what a copy overrides.
 
 ## Through the API
 
-1. The object ([`createEntity`](../reference/ops-detail-a-u.md#op-createEntity)):
+1. The object ([`createEntity`](../reference/ops-detail-a-s.md#op-createEntity)):
    `{"sceneId": "scene-main", "kind": "box", "name": "Barrel", "transform": {"position": [0, 3, 0]}, "box": {"size": [0.6, 0.8, 0.6], "material": {"color": "#a0522d"}}, "components": {"collider": {"shape": {"type": "box", "hx": 0.3, "hy": 0.4}}}}`.
    The answer's `createdId` is its id.
-2. The prefab ([`createPrefab`](../reference/ops-detail-a-u.md#op-createPrefab)):
+2. The prefab ([`createPrefab`](../reference/ops-detail-a-s.md#op-createPrefab)):
    `{"prefabId": "barrel", "displayName": "Barrel", "sourceEntityId": "<the box>"}`.
-3. Copies in the scene ([`instantiatePrefab`](../reference/ops-detail-a-u.md#op-instantiatePrefab)):
+3. Copies in the scene ([`instantiatePrefab`](../reference/ops-detail-a-s.md#op-instantiatePrefab)):
    `{"prefabId": "barrel", "sceneId": "scene-main", "transform": {"position": [10, 0.4, 0]}}`.
    Each copy carries a [Prefab link](../reference/components-organisation.md#component-prefab).
 4. A spawner script ([`ctx.spawn`](../reference/script-api.md#ctx-spawn),
    [`ctx.destroy`](../reference/script-api.md#ctx-destroy)), published as in
    [the script guide](scripts.md#through-the-api) and put on an empty object
-   with [`setBehaviorProperties`](../reference/ops-detail-a-u.md#op-setBehaviorProperties):
+   with [`setBehaviorProperties`](../reference/ops-detail-a-s.md#op-setBehaviorProperties):
    ```ts
    import type { BehaviorContext } from '@thirdlight/runtime';
 
@@ -97,24 +97,24 @@ edit of the prefab reaches every copy, except what a copy overrides.
 5. Play and look: the observation's `spawned` lists the live copies
    (`{count, ids}`).
 6. Override a copy: any ordinary command on its parts, for example
-   [`setComponent`](../reference/ops-detail-a-u.md#op-setComponent)
+   [`setComponent`](../reference/ops-detail-a-s.md#op-setComponent)
    `{"entityId": "<a copy>", "component": "box", "value": {"material": {"color": "#ff0000"}}}`.
    `queryEntity` on the copy answers `prefabCopy` with its overrides.
 7. Edit the prefab: `tl_content_query`
    `{"target": "prefabs", "prefabId": "barrel", "stage": true}` returns the
    prefab opened on its own; a `tl_command` that names those objects' ids
    changes the prefab, and every copy follows except what it overrides.
-8. Revert or apply ([`revertPrefabOverrides`](../reference/ops-detail-a-u.md#op-revertPrefabOverrides),
-   [`applyPrefabOverrides`](../reference/ops-detail-a-u.md#op-applyPrefabOverrides)):
+8. Revert or apply ([`revertPrefabOverrides`](../reference/ops-detail-a-s.md#op-revertPrefabOverrides),
+   [`applyPrefabOverrides`](../reference/ops-detail-a-s.md#op-applyPrefabOverrides)):
    `{"entityId": "<the copy>", "path": "components/box/material/color"}` for
    one field, `{"entityId": "<the copy>", "all": true}` for all.
-9. A variant ([`createPrefabVariant`](../reference/ops-detail-a-u.md#op-createPrefabVariant)):
+9. A variant ([`createPrefabVariant`](../reference/ops-detail-a-s.md#op-createPrefabVariant)):
    `{"basePrefabId": "barrel", "prefabId": "red-barrel", "displayName": "Red barrel"}`.
 10. Nesting: place a lid copy under a barrel copy
     (`instantiatePrefab {"prefabId": "lid", "sceneId": "scene-main", "parentId": "<a barrel copy>"}`),
     then `applyPrefabOverrides {"entityId": "<the lid copy>"}`: it becomes a
     nested copy in the barrel prefab.
-11. [`unpackPrefab`](../reference/ops-detail-a-u.md#op-unpackPrefab)
+11. [`unpackPrefab`](../reference/ops-detail-s-w.md#op-unpackPrefab)
     `{"entityId": "<a copy>"}` makes a copy plain objects (ids kept).
 
 ## Which to use
@@ -128,11 +128,11 @@ always a script's job.
 ## Pitfalls
 
 - **An edit of a copy is that copy's override.** Its Inspector marks it;
-  right-click it, or use the **Overrides** list, for **Apply to prefab** (MCP: [`applyPrefabOverrides`](../reference/ops-detail-a-u.md#op-applyPrefabOverrides)
+  right-click it, or use the **Overrides** list, for **Apply to prefab** (MCP: [`applyPrefabOverrides`](../reference/ops-detail-a-s.md#op-applyPrefabOverrides)
   `{"entityId": "<the copy>", "all": true}`, or `updatePrefab`
   `{"prefabId": "barrel", "fromEntity": "<the copy>"}`) writes it into the
   prefab: every copy and every `ctx.spawn("barrel")` from the next Play
-  use it. [`revertPrefabOverrides`](../reference/ops-detail-a-u.md#op-revertPrefabOverrides)
+  use it. [`revertPrefabOverrides`](../reference/ops-detail-a-s.md#op-revertPrefabOverrides)
   drops it instead.
 - **Some edits a link cannot hold.** Moving a copy's part to another
   parent or scene, or giving a part its own flags, is refused

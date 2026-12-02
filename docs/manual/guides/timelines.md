@@ -50,7 +50,7 @@ environment presets, and walk, place and turn player characters.
 
 ## Through the API
 
-1. [`setTimeline`](../reference/ops-detail-a-u.md#op-setTimeline):
+1. [`setTimeline`](../reference/ops-detail-a-s.md#op-setTimeline):
    ```json
    {"timeline": {"timelineId": "intro", "name": "Intro", "duration": 3, "skipAction": "jump",
      "slots": [{"name": "crate", "entity": "box-0004"}],
@@ -90,7 +90,7 @@ In the editor:
    walks it at its own speed; the preview does not.
 
 Through the API, the same timeline
-([`setTimeline`](../reference/ops-detail-a-u.md#op-setTimeline); `model-000001`
+([`setTimeline`](../reference/ops-detail-a-s.md#op-setTimeline); `model-000001`
 is the 3D starter's player, read yours with `tl_inspect`):
 
 ```json

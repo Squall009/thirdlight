@@ -521,7 +521,7 @@ renames a graph, `deleteGraph {graphId}` removes one, and `graphEdit {owner:
 {kind: "graph", id}, ops: [...]}` applies up to 512 ops atomically (addNodes,
 removeNodes, moveNodes, setNodeData, setCollapsed, connect, disconnect,
 setReroutes, setGroups, removeGroups, setComments, removeComments — the full
-shapes are in the reference: [`graphEdit`](../reference/ops-detail-a-u.md#op-graphEdit)).
+shapes are in the reference: [`graphEdit`](../reference/ops-detail-a-s.md#op-graphEdit)).
 Each kind's nodes: [Graphs](../reference/graphs.md). `tl_content_query
 target="game"` returns the graphs; with `includeDescriptors` also the kinds'
 catalogues. Limits: 4096 nodes per graph (the kind may set fewer), 256

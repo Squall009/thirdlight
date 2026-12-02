@@ -51,7 +51,7 @@ the bindings are.
 
 ## Through the API
 
-1. [`setInput`](../reference/ops-detail-a-u.md#op-setInput) replaces the whole
+1. [`setInput`](../reference/ops-detail-a-s.md#op-setInput) replaces the whole
    list. Start from `inputDefaults` in the answer of the `queryGameConfig`
    query (`{"op": "queryGameConfig", "projectId": "…", "args": {}}` on the
    commands route) and add yours:

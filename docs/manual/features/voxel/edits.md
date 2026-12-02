@@ -11,7 +11,7 @@ files ([Script a voxel world](scripting.md)). Part of the
 A world's files change through command ops, which the editor's pages
 and MCP (`tl_command`) send alike:
 
-- [`editVoxels`](../../reference/ops-detail-a-u.md#op-editVoxels)
+- [`editVoxels`](../../reference/ops-detail-a-s.md#op-editVoxels)
   `{world, command}` applies one **stroke**: a brush drag (`brush`: a
   sphere, box or cylinder through one or more points, to `place`, `add`,
   `dig` or `paint`, or to `smooth` or `flatten` what is there), a box

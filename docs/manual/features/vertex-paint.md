@@ -17,7 +17,7 @@ the foliage shader's wind, the trim shader's occlusion (R) and wetness (B)).
 
 ## Painting: `paintVertices`
 
-One brush stroke is one [`paintVertices`](../reference/ops-detail-a-u.md#op-paintVertices)
+One brush stroke is one [`paintVertices`](../reference/ops-detail-a-s.md#op-paintVertices)
 command and one undo step. The editor's brush and MCP send the same
 command; the backend turns the stroke into bytes, so both get the same
 result.

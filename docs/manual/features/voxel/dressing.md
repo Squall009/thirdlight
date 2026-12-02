@@ -33,7 +33,7 @@ a starter set:
 The kit brings no voxel material of its own, because a voxel material's id
 belongs to the project (two materials with one id are refused). That is why
 step 3 makes one. Through the API the same is one
-[`setMaterial`](../../reference/ops-detail-a-u.md#op-setMaterial):
+[`setMaterial`](../../reference/ops-detail-a-s.md#op-setMaterial):
 
 ```json
 {"op": "setMaterial", "args": {"material": {"materialId": "grass", "name": "Grass",
@@ -209,7 +209,7 @@ condition that fails and the number read there.
 
 The same commands, with `tl_command` over MCP:
 
-- [`setDressing`](../../reference/ops-detail-a-u.md#op-setDressing)
+- [`setDressing`](../../reference/ops-detail-a-s.md#op-setDressing)
   `{dressing}` creates or replaces one dressing, whole:
 
   ```json
@@ -218,11 +218,11 @@ The same commands, with `tl_command` over MCP:
                  "conditions": {"sky": true, "waterDepth": {"max": 0}}}]}}}
   ```
 
-- A material names it with [`setMaterial`](../../reference/ops-detail-a-u.md#op-setMaterial):
+- A material names it with [`setMaterial`](../../reference/ops-detail-a-s.md#op-setMaterial):
   `"voxel": {"id": 3, "use": "terrain", "dressing": "heath"}`. A dressing
   the project lacks is refused (`dressing_missing`), and so is one on a
   liquid or a gas.
-- [`deleteDressing`](../../reference/ops-detail-a-u.md#op-deleteDressing)
+- [`deleteDressing`](../../reference/ops-detail-a-s.md#op-deleteDressing)
   `{dressingId}`: refused while a material names it; clear the material's
   field first.
 - Read them with `tl_content_query` or `queryGameConfig` (`dressings`,
