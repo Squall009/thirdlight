@@ -1072,3 +1072,9 @@ liquid's own-face counts and the flow comparison meeting bank quads), rewritten 
 
 **D-rows**: D934 (a river level with its flat banks keeps a stepped waterline: the writer's, not the liquid part's),
 D935 (a beach gentler than the 3 rings ends at the third). D922, D927 not touched (§7).
+
+**Check**: generators (nothing changed), build, lint, docs check by hand; `tools/gate.sh check` GREEN at 95e3d833, 332 s
+(`gate-check-20261202-165546`: 995 unit files, 4 skipped, the boot check 5 of 5).
+
+**Noted for after:** the town pond's stone kerb zig-zags along its cells over the water (built, cell-faced: L41); the
+river's stepped waterline wants its writer's word (D934).
