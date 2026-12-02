@@ -152,6 +152,8 @@ const EMPTY_SURFACE: SurfaceBuffer = Object.freeze({ vertexCount: 0, vertices: n
 
 /** ms a seam build the pool's full queue refused waits before it is sent again. */
 const SEAM_REQUEUE_MS = 20;
+/** The lane of the seams a level swap waits on (`refresh`). */
+const SWAP_SEAM_LANE: JobLane = 'near';
 
 const keyOf = (level: number, nx: number, ny: number, nz: number, face: number): string => `${level}:${nx},${ny},${nz}:${face}`;
 
@@ -326,11 +328,13 @@ export class StreamSeams {
       if (removed.length > 0) this.host.emit({ type: 'seams', built: [], removed: removed.map((e) => e.key) });
       return;
     }
-    // One swap: the old seams stay drawn until every new one that can be built now is back.
+    // One swap: the old seams stay drawn until every new one that can be built now is back. Nothing new is drawn
+    // until then (at a start, the level-0 ring round the focus), so its faces go in the near lane, ahead of the ring's
+    // outer loads and derives and of the mip work: in the mip lane they waited for the whole ring.
     const swapped = this.swapped;
     this.swapped = null;
     for (const e of removed) e.leaving = true;
-    const hold = this.hold(added, {}, 'mip', () => {
+    const hold = this.hold(added, {}, SWAP_SEAM_LANE, () => {
       hold?.commit();
       swapped?.();
     }, removed);

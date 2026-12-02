@@ -60,7 +60,7 @@ const STILL_MS = 3000;
  * when the near and far counts last changed. Times are the frame's `performance.now()`; `epoch` its time origin.
  */
 const RECORDER = `(() => {
-  const r = { epoch: performance.timeOrigin, hook: null, batch: null, chunk: null, far: null, textured: null, changed: null, settled: null, key: '', frames: 0 };
+  const r = { epoch: performance.timeOrigin, hook: null, batch: null, chunk: null, far: null, textured: null, changed: null, settled: null, key: '', frames: 0, sampled: -1e9, series: [] };
   globalThis.__tlPlayStart = r;
   const tick = () => {
     const h = globalThis.__tlVoxelPlay;
@@ -75,6 +75,7 @@ const RECORDER = `(() => {
       if (r.chunk === null && chunks > 0) r.chunk = now;
       if (r.far === null && far > 0) r.far = now;
       if (r.textured === null && textured) r.textured = now;
+      if (now - r.sampled >= 500) { r.sampled = now; r.series.push([Math.round(now), s.batches, s.waiting, chunks, far, s.applied]); }
       const key = chunks + '/' + far + '/' + s.waiting;
       if (key !== r.key) { r.key = key; r.changed = now; r.settled = null; }
       else if (r.settled === null && chunks > 0 && now - r.changed >= ${STILL_MS}) r.settled = r.changed;
@@ -94,6 +95,8 @@ interface Recorded {
   settled: number | null;
   key: string;
   frames: number;
+  /** Every half second: [ms, batches arrived, batches waiting, near chunks, far nodes, applied]. */
+  series: number[][];
 }
 
 const r0 = (v: number): number => Math.round(v);
@@ -123,7 +126,7 @@ async function onePlay(b: BenchApi, page: Page, n: number): Promise<Record<strin
       const w = (((await b.api(`play/${psid}/diagnostics`, { sections: ['runtime'] }).catch(() => ({ json: {} as Record<string, unknown> }))).json['diagnostics'] as { runtime?: { voxelWorlds?: Array<Record<string, any>> } } | undefined)?.runtime?.voxelWorlds ?? []).find((x) => x['world'] === WORLD);
       if (w !== undefined) {
         const c = w['stream']?.counters ?? {};
-        series.push({ t: polled - pressedAt, open: w['open'], resident: w['resident'], loads: c.loads, derives: c.derives, collisionDerives: c.collisionDerives, swaps: c.swaps, reading: w['stream']?.reading, decoding: w['stream']?.decoding, deriving: w['stream']?.deriving, pool: w['pool'] === undefined ? null : { workers: w['pool'].workers, queued: w['pool'].queued, inFlight: w['pool'].inFlight, done: w['pool'].done }, far: w['far'] === undefined ? null : { drawn: w['far'].drawn, pending: w['far'].pending } });
+        series.push({ t: polled - pressedAt, open: w['open'], resident: w['resident'], holds: c.detailHolds, speedRings: c.speedRings, ground: c.ground, coverage: w['coverage'], loads: c.loads, derives: c.derives, collisionDerives: c.collisionDerives, swaps: c.swaps, reading: w['stream']?.reading, decoding: w['stream']?.decoding, deriving: w['stream']?.deriving, pool: w['pool'] === undefined ? null : { workers: w['pool'].workers, queued: w['pool'].queued, kinds: w['pool'].queuedKinds, inFlight: w['pool'].inFlight, done: w['pool'].done }, far: w['far'] === undefined ? null : { drawn: w['far'].drawn, pending: w['far'].pending } });
       }
     }
     const f = await frame().catch(() => null);
@@ -131,7 +134,7 @@ async function onePlay(b: BenchApi, page: Page, n: number): Promise<Record<strin
     if (rec !== null && rec.hook !== null && rec.chunk !== null && rec.far !== null && rec.settled !== null) break;
   }
   const at = (v: number | null | undefined): number | null => (rec === null || v === null || v === undefined ? null : r0(rec.epoch + v - pressedAt));
-  out['page'] = rec === null ? null : { timeOriginMs: r0(rec.epoch - pressedAt), hook: at(rec.hook), firstBatch: at(rec.batch), firstChunk: at(rec.chunk), firstFar: at(rec.far), textured: at(rec.textured), settled: at(rec.settled), counts: rec.key, frames: rec.frames };
+  out['page'] = rec === null ? null : { timeOriginMs: r0(rec.epoch - pressedAt), hook: at(rec.hook), firstBatch: at(rec.batch), firstChunk: at(rec.chunk), firstFar: at(rec.far), textured: at(rec.textured), settled: at(rec.settled), counts: rec.key, frames: rec.frames, series: rec.series.slice(0, 120).map(([t, ...v]) => [r0(rec!.epoch + t! - pressedAt), ...v]) };
   const diag = (await b.api(`play/${psid}/diagnostics`, { sections: ['startTimings', 'runtime'] })).json['diagnostics'] as { startTimings?: { epochMs: number; stages: Array<{ name: string; startMs: number; endMs: number | null; note?: string }>; firstFrameMs: number | null; counts: Record<string, number> }; runtime?: { voxelWorlds?: Array<Record<string, unknown>> } } | undefined;
   const st = diag?.startTimings;
   if (st !== undefined) {
