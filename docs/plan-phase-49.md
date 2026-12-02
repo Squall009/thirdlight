@@ -1768,6 +1768,9 @@ Causes and fixes (phase-fix agent):
 - **Staging** left stopped; far cache revision 1337 = the world's 1337; no bench object left (five objects, as
   generated), the sea off.
 - **D-rows**: D924, D925, D926 fixed; D922 open with its cause; D927 the owner's question.
+- **Check**: generators (no change), build, lint, docs check by hand; `tools/gate.sh check` at 3d547f77 GREEN, 322 s
+  (`gate-check-20261202-031910`: 981 unit files, 4 skipped, boot 5 of 5; load mean 10.2). Test time about 6 min of
+  check, 25 min of pictures and probes.
 
 ## 10. Questions (at most five; each default stands if not answered)
 
