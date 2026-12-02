@@ -357,7 +357,11 @@ page in the same commit.
   **The surface.** Inside the detail ring each chunk's liquid part (`derived-liquid.ts`, render spec §1 *The liquid
   part*: the derive sections' liquid tops, the bottoms seen from below and the sides only where the liquid pours or
   steps down, exact to the fill level, each vertex with its depth to the bed, distance to the shore and flow, capped
-  at the derive's 3-cell pad, and the liquid's runs for the eye test) is one more mesh of the chunk's draw
+  at the derive's 3-cell pad, its tops carried flat over the natural ground beside them until the ground drawn there
+  covers them (`derived-liquid-bank.ts`, at most 3 rings: the ground hides them, so the waterline is where the soft
+  ground crosses the surface, never a cell's edge, and no gap opens at a rounded bank; a beach gentler than the rings
+  keeps its waterline at the third ring, and water written level with flat banks follows the ground's one-cell
+  rounding along the cells), and the liquid's runs for the eye test) is one more mesh of the chunk's draw
   (`voxel-liquid-draw.ts`): its tops cut into 0.5 m cells so the waves have vertices, its quads grouped by
   material, each group that liquid material's program. The program is transparent and sorted before the other
   blended draws (`FLUID_RENDER_ORDER`), depth tested and written, both faces; its vertex stage moves the tops by the
@@ -365,7 +369,8 @@ page in the same commit.
   scene's depth copy (absorption and scattering), refract a scene-colour copy where the tier has one (else the
   liquid blends over the scene untinted), reflect as a lit material does (the sky and the environment, the
   screen-space reflections where the tier draws them), drag their detail normals with the flow in two phases, foam
-  at shores, in fast flow and where things move, and add the material's glow. A material's block is its
+  at shores (the shore the farther of the cells' distance and the water's depth there, so the band follows the drawn
+  waterline), in fast flow and where things move, and add the material's glow. A material's block is its
   `voxel.fluid` over its params read as a `water` material's; a material naming a graph draws the graph with the
   shader's terms as its `fluid` node (W2) and the waves still move its vertices. The programs draw with the material
   library's clock and the waves' wind (`MaterialLibrary.fluid`, `material-library-fluid.ts`), are made with the
@@ -558,7 +563,8 @@ page in the same commit.
   highest of the columns under it), built with the nodes from the chunks they read and alone after a change that moves
   only liquid (a stroke of water, a body regenerated without a bank to wet, an undo of one: no node or brick is built,
   `voxel-far-liquid-build.ts`). The far field reads it with each brick node and draws it as flat quads in the
-  fluid's colour, lit with the sky's reflection and fogged (three-adapter `voxel-far-liquid.ts`), hidden where level 0
+  fluid's colour, each a column past its own on every side under the far ground beside it (no square far shore),
+  lit with the sky's reflection and fogged (three-adapter `voxel-far-liquid.ts`), hidden where level 0
   draws (its own liquid) and over the coarser rings' ground, which draw none. The sea is in it where the far build
   composes it, to the world's edge. Not drawn: past the world's edge (the sea's horizon, cut), in fine nodes and the
   mesh fallback. The far nodes' and the stream mips' liquid cells are read by no draw.

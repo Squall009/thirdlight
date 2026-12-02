@@ -3,7 +3,7 @@
 **Status: APPROVED 2026-12-02 by the owner with the revision's answers (§6) and two notes (see-through keeps its
 round fade and the cut-away; no winner rule at seams).** Three sub-phases, each on its own branch in the worktree `~/projects/thirdlight-p45` from `main`
 (`phase-49f-a`, then `-b`, `-c`), each merged and deployed at its close on the owner's word; then **49g**, lighting,
-planned from 49f-a's diagnosis. Next free D-number: D933 (block D900–D949).
+planned from 49f-a's diagnosis. Next free D-number: D936 (block D900–D949).
 
 The owner, 2026-12-02, after accepting 49b: "I have concerns but since I have the game projects working again after the
 merge we have some things to work on and fix … grab the engine gaps or limitations from the thirdlight demo and temporal
@@ -220,6 +220,21 @@ Questions left, answered by the owner the same day:
   nothing for it. Play content only: nothing stored, the export unchanged (it waits for the arrays). On a server with
   no KTX2 encoder every Play draws those stand-ins and the project's Problems say so once (`converter_unavailable`).
 
+- **49f.10, bank tops** (default chosen, owner to confirm): the liquid's cells and their simulation are unchanged; the
+  liquid part (derived 41) carries a top flat at its height over the natural ground (fill roles) beside it in its row:
+  the first ring always (the soft ground's rounding of a steep bank lies inside the bank's cells), further rings only
+  across a corner the ground does not cover (the four columns' fill from two rows under to three over the row, built
+  bodies whole: the column lattice's own measure), at most 3 rings (the derive's pad: a wider reach costs every derive
+  a wider apron). Never over air, a built body or a medium (a kerb or wall meets the water on its own face). The
+  carried tops' shore is 0 (no waves over the bank) and their depth the mean of the tops meeting at the corner. The
+  foam's shore is the farther of the cells' distance and the water's depth from the scene's depth, so the band follows
+  the drawn waterline; the waves' fade still reads the cells' distance.
+- **49f.10, far water** (default chosen, owner to confirm): W7's channel is not changed (no format or cache step): the
+  page draws each far rectangle one column of its level past its own on every side (`FAR_LIQUID_BANK_COLUMNS`), under
+  the far ground beside it. A stored bank in the channel (a column's shore height beside its surface) would be a cache
+  format step and an owner stop; not needed by what the pictures show. D922 (the river under the 1 m ring) and D927
+  (ponds dull from above) are not touched: neither is a shore's edge.
+
 ### 49f-a independent review (2026-12-02)
 
 A fresh agent that built none of it read `195880e7..689a431b` (31 commits) against §3 X1–X4, §4 49f.0–49f.7, §7, §9,
@@ -318,7 +333,7 @@ bound and not on trigger transitions (D930); (5) TL-DEMO-05's anchor (already as
 | 49f.7 | DONE 2026-12-02: TL-DEMO-05: frame, generated cells, point reads and colliders agree on edges either way (probe test); the offset is the create anchor (footprint moved by the overhang, object not), now in the manual; TL-DEMO-06 not reproduced in one bench editor Play, unconfirmed; D929 (a WGSL error in the starter's editor) opened (§9) |
 | 49f.8 | DONE 2026-12-02: review (no must; D930–D932 fixed), phase run at bda991ab RED (walk path past the ring `unreachable`, fixed e899d63f; E6 unsettled, D835 race, retaken), read 51 as before / 2 expected / 1 wrong (L32, D933); `briefs/acceptance-49f-a.md` on the review page; merged and deployed on the owner's overnight word |
 | 49f.9 | DONE 2026-12-02: natural ground soft (no crease split/step/QEF; off the lattice and over ~39° a blurred fill's crossings and gradient; coarse levels unblurred), derived 40; caves, mouths, banks rounded (L3, L38, L39); a swimmer climbs out onto a soft bank (ledge top under the capsule's front too); check GREEN |
-| 49f.10 | not started |
+| 49f.10 | DONE 2026-12-02: a liquid's tops carried flat under natural ground beside them until the drawn ground covers them (up to 3 rings, derived 41), so lake, pond and sea waterlines follow the soft ground (L29, L35, L38, L41); foam follows it; far water a column past its rectangles; a river level with flat banks stays stepped (D934), a beach gentler than 3 rings ends at the third (D935) |
 | 49f.11 | not started |
 | 49f.12 | not started |
 | 49f.13 | not started |
@@ -987,3 +1002,73 @@ current; 165 s), each opened beside `final/a`:
 
 **Noted for after:** a dig's walls show the cells' material mix cell by cell (soil scattered in rock, the toothed
 soil|rock edge at a mouth): the surface shader's per-cell material blend, not the mesher (L39, L3's rim).
+
+### 49f.10
+
+**Method.** The liquid's cells, the settle, `ctx.water` and the far channel's bytes are unchanged; the liquid part
+(derived 41) carries each top flat at its height over the natural ground beside it in its row
+(`derived-liquid-bank.ts`, render spec *Bank tops*): the first ring of fill-role ground round the tops always, further
+rings across a corner whose four columns' ground (the cells' fill two rows under to three over the row, built bodies
+whole) lies under the surface, at most 3 rings (the derive's pad), never over air, a built body or a medium. A carried
+top is a quad with spare byte 1 (`LIQUID_BANK`), shore 0, depth the mean of the tops at its corner. The drawn ground
+hides it by depth, so the waterline is where the soft ground crosses the surface. A unit with no liquid of its own but
+some within its reach now has a part (tops, no runs; `joinLiquid` keeps it). The fluid shader's foam reads the farther
+of the cells' shore distance and the water's depth (voxel liquid only; mesh water unchanged, its WGSL digests too).
+Far: `farLiquidGeometry` draws each rectangle one column past its own on every side (`FAR_LIQUID_BANK_COLUMNS`), the
+channel unchanged (§7).
+
+**Tests and what each does with the change removed** (log `work/49f.10/broken.log`):
+- `tools/voxel-bench/liquid-bank.test.ts` (new, in the check, 13 s): on the town's ponds (256 m), the bench lake's
+  bowl dug into the 8 km world and filled to its level, the bench river written by the spline writer into that world's
+  flat ground, and the world's sea filled to 24 m at its west valley's beach, each chunk derived with its ground (the
+  soft mesher's `ground` and the construction's `base`): every open edge of a drawn top against natural ground lies in
+  or under the drawn ground (a point is under when the nearest drawn surface over it faces up); every shore column's
+  water, walked out from its middle toward the bank, reaches under the ground before the drawn water ends (or stays
+  over water: a rib under the surface); every carried top sampled under the ground lies within 1.5 cells of where its
+  water shows (it never runs on under a hill); carried tops exist. Counts: ponds 180 carried, 180 edges, 160 shore
+  columns, all met; lake 206 / 166 / 180; river 288 / 261 / 264; sea 294 carried, 97 edges of which 90 end at the
+  third ring over ground 0.03–0.73 cells under the surface (D935: asserted to be exactly those, nothing nearer in).
+  Determinism: the lake area's chunks derived forward and backward give the same quad and vertex bytes, and each
+  chunk's eight 16³ sections joined carry the same tops as the chunk (over 100 carried cells). **Broken** (bank pass off):
+  every world fails (no carried top; lake 180 of 180 edges open and 180 columns with a gap, river 264/264, sea 88/88;
+  the ponds' edges were already under the ground at the cell faces, so the ponds fail only on "carried tops exist");
+  the determinism test fails (no carried cells). **Broken** (the cover test off, every ring carried): the ponds and the
+  lake fail the margin (5,520 and 3,261 samples under the ground past 1.5 cells); river, sea and determinism pass.
+- `packages/three-adapter/src/voxel-far-liquid.test.ts`: the pond's far quad spans −2 … 14 by −2 … 10 m (its 12 by 8 m
+  rectangle carried a 2 m column past it); with the carry at 0 it is 0 … 12 by 0 … 8, fails.
+- Rewritten to read the liquid's own faces (bank quads skipped, the reason in each): `liquid-derive.test.ts` (its
+  cell-by-cell reference has no bank), `liquid.test.ts` (`facesOf`; the sunk pool now also asserts its 28 carried
+  cells; the 16³ sections' join compares with the banks in), `fluid-flow.test.ts` (a carried top stands over ground,
+  where the point form answers no liquid). None archived.
+
+**Slow files run once after the change** (capped, 14 G, 6 workers): far-world, derived, voxel-fluid-formats,
+far-liquid-channel, check-size 167 s, 67 green; stream-levels, stream, mesh-cases, voxel-light-volume-glow,
+world-host, liquid-derive, liquid, typecheck 153 s, 147 green. Before them liquid, liquid-derive, fluid-flow,
+fluid-settle, world-host-grids, stream-core, sea, voxel-sea, worlds, fluid-gpu-hides, voxel-chunk-view: 5 reds (the
+liquid's own-face counts and the flow comparison meeting bank quads), rewritten as above, green.
+
+**Pictures** (`node tools/voxel-bench/run.mjs pictures --only L29,L30,L33,L35,L38,L40,L41`, capped; far cache current
+1453 = 1453 before, 1467 = 1467 after; 7 of 7 settled each run: `work/49f.10/before` at 7c1b1314 + the new cameras,
+389 s; `work/49f.10/after` at 816dcb28, 446 s), each opened beside its before. Motion unverified (stills).
+- **L38** lake bank close. Sees: the waterline a smooth curve along the rounded bank, a pale foam band hugging it
+  (before: the water's edge stepped cell by cell with the grey dug bank showing under each step). Wrong: nothing new;
+  the far shore's brown rim above the water as before. Sure.
+- **L29** lake from 17 m. Sees: the near shore's waterline smooth and curved (before: a run of small square steps at
+  its lower left and a stepped notch at the right inlet). Wrong: none seen. Sure.
+- **L41** pond (new). Sees: the water meets the ground under the stone rim all round, a soft foam band along it
+  (before: a stepped white edge with a dark gap of bank under the kerb's notches). Wrong: the kerb's own steps (built,
+  cell-faced) still zig-zag above the water. Sure.
+- **L35** sea's shore. Sees: as before; the few square steps at the near shore's right end, by the rock, are gone.
+  Wrong: the black sky (D900), unchanged. Sure.
+- **L40** river bank close (new). Sees: the wet brown band between the grass and the water gone, the water reaching
+  the grass; a pale foam band at its edge. Wrong: **the waterline is still stepped** along the cells, one cell further
+  out (D934: the river is written level with its flat banks, so the ground's one-cell rounding meets the surface along
+  the cells' corners). Sure.
+- **L30** river from its start. Sees: as L40, the brown band gone, the edge a white sawtooth on both banks. Wrong:
+  stepped (D934). Sure.
+- **L33** waterline. Sees: the same bowl under the surface and the far shore above; the dark band of the surface seen
+  from below sits higher this take (the waves at the instant, as earlier takes varied). Wrong: nothing of a carried
+  top seen from below. Sure on the banks, unsure why the band moved.
+
+**D-rows**: D934 (a river level with its flat banks keeps a stepped waterline: the writer's, not the liquid part's),
+D935 (a beach gentler than the 3 rings ends at the third). D922, D927 not touched (§7).

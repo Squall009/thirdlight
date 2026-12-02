@@ -138,6 +138,23 @@ where every cell's four corners carry one value (a lake's middle); otherwise a q
 (the media's run: x, z, rows, material, its value the top cell's fill) say where a point is under a liquid's
 surface: `liquidEyeAt`, the eye-in-liquid test underwater drawing reads.
 
+**Bank tops (49f.10; derived v41, never stored; default chosen, owner to confirm)** (`@thirdlight/voxel`
+`derived-liquid-bank.ts`): in a layer of tops, a cell of natural ground (a fill role, filled to the surface or under
+it) in the tops' row carries the surface flat at its height when one of its eight neighbours shows a top (the first
+ring, always: the soft ground's rounding of a steep bank can lie inside the bank's cells), or carries it from a
+neighbour of the ring before across a shared corner the ground does not cover (the four columns' ground there, each
+the cells' fill from two rows under the row to three over it with a built body whole, as the column lattice measures
+it, lies under the surface), at most 3 rings out (the derive's pad); the highest surface a neighbour hands it, the
+lowest material among equals. The open, built bodies and the media are never carried over: a kerb or wall meets the
+water on its own face. One top a carried cell, its quad's spare byte 1 (`LIQUID_BANK`; the draw takes it as any
+top), its corners' depth the rounded mean of the tops meeting there (0 where none), shore 0 (the waves stay flat over
+the bank), flow the flow function's at the corner. The ground drawn over a carried top hides it by depth, so the
+waterline is where the soft ground crosses the surface, never a cell's edge, and no gap opens where a bank rounds
+away from the water. A unit with no liquid of its own but some within its reach holds such tops alone (a part with
+no runs). Limits: a shore gentler than the rings (a beach rising less than a cell over 3 cells) keeps its waterline
+at the third ring, over ground still under the surface; a liquid written level with flat ground (a river at its
+banks' height) meets the ground's one-cell rounding along the cells, so its waterline follows them.
+
 **Flow (49a.3; derived v39, never stored; default chosen, owner to confirm)** (`@thirdlight/voxel` `water/flow.ts`):
 one function of the cells and the world's flow records, answered per vertex by the liquid part (in a worker's
 derive), at a point (`liquidFlowAt`: the surface over the point, its cell's four corners blended) and over a box
@@ -1079,7 +1096,9 @@ draw a group), opaque, in the main scene beside the far shade and sorted against
 `VoxelFluidLooks.farLook`), the scene's fog, the surface's own up normal (no waves, ripples or refraction). It is
 hidden in the chunks the near field draws at level 0 (the near cover's `levelZero`, where the fluid shader draws the
 liquid itself) and drawn everywhere else a far node is, over the coarser near rings' ground too (they draw no
-liquid). At the detail ring's edge the two meet on a chunk face: the near surface exact, the far one rounded to an
+liquid). Each rectangle is drawn one column of its level past its own on every side (`FAR_LIQUID_BANK_COLUMNS`, 49f.10;
+drawn only, the channel unchanged), under the far ground beside it, which hides it by depth: no square edge or gap at
+a far shore. At the detail ring's edge the two meet on a chunk face: the near surface exact, the far one rounded to an
 eighth of its node's cell (0.25 m at 2 m), in the flat look. Fine nodes (levels 0–1) and the mesh fallback draw no
 far water. The sea is drawn where far nodes are (to the world's edge), not past it.
 
