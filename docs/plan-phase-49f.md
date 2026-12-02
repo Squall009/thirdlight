@@ -1402,3 +1402,47 @@ keep-alive timeout (inferred, as D870's); the test's reads are now sent once mor
 changes nothing). Fixed at 0eb1fe06; `check --failed` GREEN, 46 s (`gate-check-20261202-204737`; voxel-query passed
 alone, so whether its resend ran is not known).
 
+
+### 49f.12 phase run
+
+**The run** (`gate-phase-20261202-204902`, at 6f2758e7): build 27 s, lint clean 96 s, unit RED (1 failed, 1029 passed,
+4 skipped, 623 s: `voxel-fluid-formats.test.ts`), boot 5 passed (26 s), perf recorded (30 fps, GPU frame 15.48 ms,
+page heap 620 MiB), pictures RED (61 of 62 taken and settled: E6 did not settle), 3406 s, memory peak 10.9 GB, load
+mean 5.5, peak 17.4.
+
+- **`voxel-fluid-formats.test.ts`, the export case timed out at its 180 s** (182.5 s). Not 49f-b's: the case took
+  169.9, 179.1 and 177.4 s in the three phase runs before (49a, 49b, 49f-a); it has ridden its bound since 49a.
+  Measured alone at 6f2758e7 (timing marks, not committed): 124.6 s, of it 123.7 s waiting for the far cache and
+  0.9 s the export; the far route's build took 115.9 s in the far job, its sea mask 81 ms. Without the case's sea
+  (the case alone) the same build is 1.3 s. A bench of the world alone (`buildFarCache`, 512 m footprint, 80 m of
+  ground): 0.7 s without the sea, 112.7–116.9 s with it at 6f2758e7 and 130.3 s at c2e0ad71 (a worktree of the base,
+  the same bench; bricks 2.9–3.9 s against 3.1 s), so 49f-b's far changes (soft bricks, bank strips) are not the
+  cost. Cause (CPU profile, 113 s): the sea's water fills whole chunks, a medium, so no uniform shortcut holds and
+  `downsampleMip` worked out every parent cell of 8 water cells whole (75 s with `dominantCell`), then the sea's
+  compose into each chunk read (17 s). A user pays it: a sea set on a world builds its far cache this long.
+  Fix (e590d169, voxel `voxel-mips.ts`): within a downsample, the parent of 8 equal cells is worked out once a value
+  and replayed (equal cells read no neighbour: no mixed materials, and their bodies are 0 or 8, never the sheet test's
+  2–3). The bench: 137.8 s without it, 50.9 s with it in the same session; the far cache's files byte for byte the
+  same (one digest of every file, both builds). What is left (the compose 20 s, the equal check 19 s) is perf row 53.
+  Test (`far-tree.test.ts`): a patchwork of 2-cell blocks of ten values (water, thin water, gas, partial and empty
+  terrain, a prop, a damaged wall and stair) among mixed blocks gives every equal block the parent its value gives
+  alone, and a value thinning to air leaves the node air; red with the memo keyed by material only (block 0,0,2,
+  empty terrain, came out as the partial terrain's parent, not air) and red with the node's not-air flag always set. The test's 180 s is unchanged.
+- **The slow files the downsample feeds, once after the fix** (capped 14 G, 4 workers, `TL_UNIT_SET=slow`):
+  voxel-fluid-formats (87.6 s, the export case 87.1 s), far-world (222.8), derived (155.2), stream-levels (190.5),
+  far-fine (47.0), workspace voxel-far-fine (32.0), far-liquid-channel (20.8): 7 files, 84 tests, green, 231.6 s wall.
+  The slow list's 178 s for voxel-fluid-formats stays until a whole-suite run times it again.
+- **E6 UNSETTLED** ("streaming (chunks/bricks 253/17992)" at its 120 s; 49f-a's run: 246/17992): D835's race (the
+  light volume's drain re-staled by the orbiting Perf camera's level flips, traced in "49f.8 phase run"). No sign 49f-b
+  made it worse: the run's take was the same failure with the same counts, and the retake settled as 49f-a's did.
+  Lighting not changed, the timeout not raised.
+- **E6 retaken once** (e590d169, capped, staging's far cache current: revision 1585 = 1585):
+  `~/.cache/thirdlight-phase49f/work/49f.12-run/e6-retake/E06-play-profiler.png`, settled after 71.4 s (49f-a's
+  retake 69.9 s); opened beside 49f-a's pack E6 and the run's unsettled take. **Sees**: Play on the town from nearly
+  49f-a's point of the orbit: red-roofed houses with brown and brick walls, the grass valley, the hills behind; the
+  Profiler: page and simulation bars, GPU render passes 95 %, Problems 1 (the run's unsettled take: 6, as 49b's, the
+  set's order). **Wrong**: the far hillside upper right shows fewer grey rock patches than 49f-a's (smoother green, the
+  soft far bricks' look, not traced further); the valley's banding (D830). Settled: the run's red is not repeated.
+
+**Check** (generators changed nothing; build, lint, docs check by hand first): `tools/gate.sh check` at e590d169 (with
+this block uncommitted) GREEN, 353 s (`gate-check-20261202-222417`).
