@@ -194,12 +194,11 @@ describe('the terrain mesher', () => {
 const LEVEL_LOST: Readonly<Record<number, Readonly<Record<string, readonly string[] | 'all'>>>> = {
   // A one-cell wall is half a level-1 cell: it stays, drawn thin round its column's middle, so rays at its ends and on
   // its top's side miss it; the one-cell spike (a quarter) and pit (three quarters ground) leave the level.
-  // The cliff's top edge and foot are rounded by the soft fit over a level-1 cell, so the rays half a level-0 cell
-  // from them meet the rounding, not the corner.
-  1: { 'cliff-20m': ['cliff top edge', 'cliff foot'], 'wall-1': ['wall z 16.5', 'wall z 47.5', 'wall top'], 'spike-1': ['spike top', 'spike side'], 'pit-1': ['pit bottom'] },
+  1: { 'wall-1': ['wall z 16.5', 'wall z 47.5', 'wall top'], 'spike-1': ['spike top', 'spike side'], 'pit-1': ['pit bottom'] },
   // Level 2 (4-cell cells): the one-cell wall and spike, the pit and the 2-cell slab with the hole leave the level; the
-  // cliff's top edge and foot are rounded as at level 1, and the overhang's ledge front over a level-2 cell.
-  2: { 'cliff-20m': ['cliff top edge', 'cliff foot'], 'overhang': ['ledge front'], 'wall-1': 'all', 'spike-1': ['spike top', 'spike side'], 'pit-1': ['pit bottom'], 'hole-1': ['above the hole', 'beside the hole'] },
+  // cliff's top edge and foot are rounded over a level-2 cell, so the rays half a level-0 cell from them meet the
+  // rounding, not the corner.
+  2: { 'cliff-20m': ['cliff top edge', 'cliff foot'], 'wall-1': 'all', 'spike-1': ['spike top', 'spike side'], 'pit-1': ['pit bottom'], 'hole-1': ['above the hole', 'beside the hole'] },
 };
 
 describe('mip levels through the same mesher', () => {

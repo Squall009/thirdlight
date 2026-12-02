@@ -1295,7 +1295,7 @@ describe('mip nodes through the same derive', () => {
   }, 60_000);
   const caseNode = (name: string, level: number): MipNode => ({ level, nx: Math.floor(featureCases().find((c) => c.name === name)!.x0 / (E << level)), ny: 0, nz: 0 });
 
-  it('derives a level-L node with the chunk derive (rules, mesher, consumers): the bytes of a chunk holding the node\'s cells, its level recorded', { timeout: 30_000 }, () => {
+  it('derives a level-L node with the chunk derive (rules, mesher, consumers): the bytes of a chunk holding the node\'s cells derived at the node\'s level, its level recorded', { timeout: 30_000 }, () => {
     const tree = new MipTree(built!);
     // Level 0 through the tree is the chunk derive itself.
     const c0 = deriveMipNode(tree, { level: 0, nx: 6, ny: 0, nz: 0 }, TERRAIN_RULES);
@@ -1310,13 +1310,16 @@ describe('mip nodes through the same derive', () => {
         if (k !== null) copy.importChunk(n.nx + dx, n.ny + dy, n.nz + dz, k);
       }
       const node = deriveMipNode(tree, n, TERRAIN_RULES);
+      // The level is the derive's one input past the cells: the roles open at it, and the soft fit, which blurs only
+      // level 0's fill (a coarser fill is already the mean of the cells under it).
+      const asLevel = deriveWithApron(grid, TERRAIN_RULES, buildApron(copy, n.nx, n.ny, n.nz, jobRadius(TERRAIN_RULES)), (out) => copy.exportChunk(n.nx, n.ny, n.nz, out), undefined, n.level);
       const chunk = deriveFromStore(copy, n.nx, n.ny, n.nz, TERRAIN_RULES);
       const at = mipNodeKey(n);
       expect(node.level, at).toBe(n.level);
       expect(chunk.level, at).toBe(0);
       expect(node.ground.indices.length, at).toBeGreaterThan(0);
-      // Open regions are a level-0 part: a node has none, so the chunk's are left out of the comparison.
-      expect(encodeDerived(node), at).toEqual(encodeDerived({ ...chunk, level: n.level, regions: null }));
+      // Open regions are a level-0 part: a node has none, so they are left out of the comparison.
+      expect(encodeDerived(node), at).toEqual(encodeDerived({ ...asLevel, regions: null }));
       // The canonical bytes carry the level: a node is never taken for a chunk of the same cells.
       expect(crc32(encodeDerived(node)), at).not.toBe(crc32(encodeDerived(chunk)));
       // No vertex is split at the coarse levels either: one normal a position.

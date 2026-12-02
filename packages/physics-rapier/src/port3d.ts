@@ -1030,6 +1030,17 @@ function sphereHit(world: RAPIER.World, infoByHandle: Map<number, Collider3DInfo
   return entityId === undefined ? null : { entityId, distance: hit.distance };
 }
 
+/**
+ * The port's contract on a character's sweep: the correction applied is at
+ * most the move asked plus `allowance` (the snap and the skin when it
+ * snapped to ground, a step's lift, a mover's push), else it throws.
+ */
+function assertMoveBound(requested: PhysicsVec3, movement: PhysicsVec3, allowance: number): void {
+  if (Math.hypot(movement.x, movement.y, movement.z) > Math.hypot(requested.x, requested.y, requested.z) + allowance + 1e-12) {
+    throw new Error(`collision correction out of the contracted bound: requested (${requested.x}, ${requested.y}, ${requested.z}), applied (${movement.x}, ${movement.y}, ${movement.z})`);
+  }
+}
+
 function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, further: Map<string, CharacterBody3D>, config: PhysicsInitConfig3D, staticSpecs: Map<string, StaticColliderSpec3D>, bodies: Map<string, RAPIER.RigidBody>, infoByHandle: Map<number, Collider3DInfo>, bits: LayerBits, collidersOf: Map<string, RAPIER.Collider[]>): Omit<RapierPhysicsPort3D, 'staticBodyBytes'> {
   /** The world (`restartWorld` replaces it). */
   let world = initialWorld;
@@ -1241,9 +1252,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
     }, stilled);
     if (midStep) {
       // On the riser's height: across only, without the snap (which would pull it back down the riser).
-      controller.disableSnapToGround();
-      controller.computeColliderMovement(characterCollider, { x: commanded.x, y: 0, z: commanded.z }, undefined, undefined, othersOut);
-      controller.enableSnapToGround(snapDistance);
+      sweepFrom(controller, characterCollider, at(b, before), at(b, before), { x: commanded.x, y: 0, z: commanded.z }, othersOut, snapDistance);
     } else {
       // Rapier also grounds (and snaps down) from where the sweep starts: an airborne character whose
       // only ground-like contacts there are internal edges (sliding down a stacked wall past a seam)
@@ -1286,9 +1295,15 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
       }
     };
     readCollisions();
-    // Refused when the capsule has no real ground-like contact where the sweep ended, and an internal one there or where it started.
+    // Refused when the capsule has no real ground-like contact where the sweep ended, and an internal one there or where it
+    // started; a snap down onto such contacts (Rapier's grounding) does not ground, so it must not move it either.
     const groundedAt = (end: PhysicsVec3, there = controller.computedGrounded() ? groundContacts3D(edges, b.overlapCapsule, at(b, { x: before.x + end.x, y: before.y + end.y, z: before.z + end.z }), b.tuning, startGround === -1) : -1): boolean => there === 1 || (there === 0 && startGround !== -1);
     let rawGrounded = midStep ? true : groundedAt(swept);
+    if (!midStep && !rawGrounded && startGround !== -1 && controller.computedGrounded() && swept.y < commanded.y - 1e-9) {
+      swept = sweepFrom(controller, characterCollider, at(b, before), at(b, before), commanded, othersOut, snapDistance);
+      readCollisions();
+      rawGrounded = groundedAt(swept);
+    }
     if (b.stepping !== null) {
       b.stepping.steps += 1;
       // On top: the ground under its centre is walkable (the step's top) — the step-up ends.
@@ -1383,11 +1398,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
     const snapped = rawGrounded && Math.abs(verticalExtra) > 1e-6 && Math.abs(verticalExtra) <= snapDistance + skin + 1e-6;
     if (Math.hypot(requested.x, requested.z) > 1e-9 && Math.hypot(movement.x, movement.z) < 1e-9) stallSteps += 1;
     // A mover that moved into the character in the last world step may push it by up to that move (the arcade rule).
-    const kinematicSlack = Math.min(0.5, kinematicMoved);
-    const allowance = (snapped ? snapDistance + skin : 0.001) + (stepLift > 0 ? stepLift + skin : 0) + kinematicSlack;
-    if (Math.hypot(movement.x, movement.y, movement.z) > Math.hypot(requested.x, requested.y, requested.z) + allowance + 1e-12) {
-      throw new Error(`collision correction out of the contracted bound: requested (${requested.x}, ${requested.y}, ${requested.z}), applied (${movement.x}, ${movement.y}, ${movement.z})`);
-    }
+    assertMoveBound(requested, movement, (snapped ? snapDistance + skin : 0.001) + (stepLift > 0 ? stepLift + skin : 0) + Math.min(0.5, kinematicMoved));
     characterCollider.setTranslation(at(b, next));
     return {
       next,
@@ -1401,7 +1412,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
         contacts: { ground: rawGrounded, wall, head, steepSlope: rawGrounded && !climbable },
         snapped,
         groundEntityId: null,
-        ...(kinematicSlack > 0 ? { kinematicSlack } : {}),
+        ...(kinematicMoved > 0 ? { kinematicSlack: Math.min(0.5, kinematicMoved) } : {}),
       },
     };
   }

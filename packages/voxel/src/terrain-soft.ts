@@ -22,6 +22,12 @@
  * every chunk and section meeting a vertex computes the same bits. The
  * blurred field at a cube's corners reads one cell past them, its gradient
  * one more: two cells past the cube's samples.
+ *
+ * At a coarser level of the chunk tree the fill is already the mean of the
+ * cells under each one (the downsample), a blur of its own, so the soft fit
+ * reads it unblurred: a second blur there rounded a cliff's lip and foot
+ * over two of the level's cells, and a coarse ring stood out from level 0's
+ * ground round every edge.
  */
 import { SURFACE_ISO } from './derived-mesh';
 
@@ -42,11 +48,11 @@ let passB = new Uint16Array(0);
 
 /**
  * The field `src` (bytes, index (x · m + z) · ny + y over m × m columns of
- * ny cells) blurred by (1, 2, 1) along y, z and x, the ends repeated: values
- * 0 … 255 × {@link SOFT_BLUR_SUM}. The returned array is this thread's and
- * is overwritten by the next call.
+ * ny cells) blurred by (1, 2, 1) along y, z and x, the ends repeated (with
+ * `blur` false, only scaled): values 0 … 255 × {@link SOFT_BLUR_SUM}. The
+ * returned array is this thread's and is overwritten by the next call.
  */
-export function softField(src: Uint8Array, m: number, ny: number): Uint16Array {
+export function softField(src: Uint8Array, m: number, ny: number, blur = true): Uint16Array {
   const cells = m * m * ny;
   if (passA.length < cells) {
     passA = new Uint16Array(cells);
@@ -54,6 +60,10 @@ export function softField(src: Uint8Array, m: number, ny: number): Uint16Array {
   }
   const A = passA;
   const B = passB;
+  if (!blur) {
+    for (let i = 0; i < cells; i++) A[i] = src[i]! * SOFT_BLUR_SUM;
+    return A;
+  }
   // Along y, inside each column.
   for (let c = 0; c < m * m; c++) {
     const o = c * ny;

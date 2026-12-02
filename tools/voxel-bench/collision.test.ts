@@ -394,8 +394,10 @@ describe('ground as a heightfield', () => {
     for (let x = 8; x < 20; x++) for (let z = 8; z < 20; z++) for (let y = 10; y < 13; y++) putVoxel(s, x, y, z, MAT.soil, C.terrain);
     const ledge = joinedChunk(s, 0, 0, 0);
     expect(groundHeightfield(ledge.ground, 32)).toBe('facing');
-    // No patch over the ledge or the ground under it (cells 8–20, a cell of slack for the ledge's rounded rim).
-    const overLedge = (p: CollisionHeightfield): boolean => p.x / 0.5 < 21 && p.x / 0.5 + p.cellsX > 7 && p.z / 0.5 < 21 && p.z / 0.5 + p.cellsZ > 7;
+    // No patch over the ledge or the ground under it (cells 8–19). The ledge's rim is drawn rounded inside its cells, so
+    // the cells beside it hold nothing over the ground and may be patches; a patch over any cell a rim triangle stands
+    // over is refused by the patch rule itself (the surface over a patch lies within its tolerance).
+    const overLedge = (p: CollisionHeightfield): boolean => p.x / 0.5 < 20 && p.x / 0.5 + p.cellsX > 8 && p.z / 0.5 < 20 && p.z / 0.5 + p.cellsZ > 8;
     const ledgeGeo = collisionGeometry(ledge);
     expect(ledgeGeo.heightfields.length).toBeGreaterThan(0);
     expect(ledgeGeo.heightfields.filter(overLedge)).toEqual([]);
@@ -410,9 +412,9 @@ describe('ground as a heightfield', () => {
     expect(walled.heightfields.length).toBeGreaterThan(0);
     // Ground climbing out of the chunk's top: nodes there have no ground in it.
     for (let x = 70; x < 90; x++) for (let z = 0; z < 32; z++) for (let y = 4; y < 40; y++) putVoxel(s, x, y, z, MAT.soil, C.terrain);
-    // Where the block's corner meets the chunk's face, its foot (on the lattice: a straight step's edge) and the
-    // other face's riser give one node two heights, found before the uncovered nodes.
-    expect(groundHeightfield(joinedChunk(s, 2, 0, 0).ground, 32)).toBe('layers');
+    // Where the block's corner meets the chunk's face its foot is rounded off the lattice, so no node holds its foot
+    // and its riser both: the chunk is refused for the nodes the block covers to the chunk's top.
+    expect(groundHeightfield(joinedChunk(s, 2, 0, 0).ground, 32)).toBe('uncovered');
     // Across the chunk's whole width (no corner in it) only the uncovered nodes refuse it whole; the flat ground on
     // both sides of the block is patches, none over the block (x 70–90, chunk cells 6–26).
     const wide = createWorldStore(grid);

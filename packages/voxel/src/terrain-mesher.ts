@@ -20,7 +20,8 @@
  * - otherwise the **soft fit** (terrain-soft.ts): the mean of a blurred
  *   copy of the fill's crossings on the cube's edges (where it crosses none,
  *   the fill's own), so a staircase of whole and empty cells (a dig, a
- *   cave, an overhang) is a rounded surface.
+ *   cave, an overhang) is a rounded surface. At a coarser level the
+ *   downsample's mean is the blur, so the fill is read as it is.
  *
  * **Normals.** A column-lattice vertex takes the slope of the column heights
  * round it, over 4 × 4 columns where they are all height functions near the
@@ -284,7 +285,7 @@ export function terrainSurface(n: Neighbourhood): SurfaceBuffer {
   // throughout): the fill, with the cells of every other body at this level whole (where the job holds any).
   let S: Uint16Array | null = null;
   const soft = (): Uint16Array => {
-    if (built === 0) return softField(F, m, ny);
+    if (built === 0) return softField(F, m, ny, n.level === 0);
     const G = bodies;
     for (let cx = 0; cx < m; cx++) for (let cz = 0; cz < m; cz++) {
       const src = ((cx - O + p) * s + (cz - O + p)) * s + (p - R);
@@ -294,7 +295,7 @@ export function terrainSurface(n: Neighbourhood): SurfaceBuffer {
         G[dst + k] = FILL_ROLE[role] === 1 || open[role] === 1 ? F[dst + k]! : DENSITY_FULL;
       }
     }
-    return softField(G, m, ny);
+    return softField(G, m, ny, n.level === 0);
   };
 
   /** Column-lattice placement into place[0…2] (its four column sums into ring 5, 6, 9, 10), or false. */
