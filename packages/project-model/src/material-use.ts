@@ -15,7 +15,9 @@
  * - every voxel material (one with a voxel use) when something holds a
  *   voxel world (a `voxelWorld` object): a world's cells name materials by
  *   voxel id, any id may be in its files or painted at run time, so the
- *   build ships them all rather than reading every region file.
+ *   build ships them all rather than reading every region file;
+ * - the material a voxel kit names (`material`: its pieces draw its texture
+ *   set), when something holds a voxel world, as the voxel materials.
  *
  * Any of these may name a material instance; the instance is
  * then the used material and ships resolved against its parents
@@ -39,6 +41,8 @@ export interface MaterialUseInput {
   readonly timelines?: readonly TimelineAsset[];
   /** The project's materials (stored, instances not folded in): their voxel materials are used when a voxel world is. */
   readonly materials?: readonly BindableMaterial[];
+  /** The project's voxel kits: the material each names is used when a voxel world is. */
+  readonly voxelKits?: readonly { readonly material?: string }[];
 }
 
 /** The materialIds the game uses (see the module comment). */
@@ -62,5 +66,6 @@ export function materialsInUse(input: MaterialUseInput): Set<string> {
   for (const fx of input.effects ?? []) for (const id of effectMaterialRefs(fx)) used.add(id);
   for (const id of timelineRefs(input.timelines).materials) used.add(id);
   if (voxelWorld) for (const [id, v] of resolvedVoxelParts(input.materials ?? [])) if (v.use !== undefined) used.add(id);
+  if (voxelWorld) for (const k of input.voxelKits ?? []) if (k.material !== undefined) used.add(k.material);
   return used;
 }

@@ -417,7 +417,7 @@ export { VOXEL_FAR_LOOK_ATTRIBUTE, VoxelFarView, type VoxelFarViewOptions } from
 export { applyChunkDrawBatch, VoxelBatchStage, voxelBatchFrameMs } from './voxel-batch-stage';
 export { VOXEL_CASTER_KEY, VoxelChunkView, voxelStandInLook, voxelSurfaceGeometry, type VoxelBatchApplied, type VoxelChunkDraw, type VoxelChunkViewOptions, type VoxelSeamPiece } from './voxel-chunk-view';
 export { TRIM_DEBUG_TEXTURE_SCALE, trimDebugTexture } from './voxel-trim-debug-texture';
-export { kitLookMaterial, kitLookOf, kitLookTextures, type VoxelKitLook } from './voxel-kit-look';
+export { kitLookMaterial, kitLookOf, kitLookOfMaterial, kitLookTextures, kitMaterialKey, type VoxelKitLook, type VoxelKitMaterialLike } from './voxel-kit-look';
 export { TRIM_RUN_ATTRIBUTE, trimUPerMetre } from './voxel-trim-u';
 export { PIECE_SOURCE_KEY, VoxelPieceBatches, type PieceKind, type PieceRun } from './voxel-piece-batches';
 export { isPieceDraw, pieceCopyData, pieceCopyMatrix, pieceDrawCopies } from './voxel-piece-draw';

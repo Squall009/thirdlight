@@ -1,0 +1,171 @@
+/**
+ * A voxel kit textured by a project material, and a kit naming a slot this
+ * engine does not know, over HTTP against a real backend in Node with real
+ * files on disk: an image-free GLB (the pieces' model, imported as every
+ * model is) and three PNG maps (imported as every texture is); the kit
+ * names a project material wearing those maps. The kit is stored at format
+ * 2 with its material, its unknown slot kept; the kit check (the project's
+ * Problems) names the unknown slot as a warning, never refusing it, and the
+ * material as missing once it is deleted; an export of a scene holding a
+ * voxel world ships the kit with its material, the material in the
+ * manifest and the material's maps as content files (what the pieces draw:
+ * the GLB itself has no image).
+ */
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createTestBackend, testTempBase } from '@thirdlight/backend/testing';
+import type { Backend } from '@thirdlight/backend/services';
+import { chunkGrid, createWorldStore } from '@thirdlight/voxel';
+import { readRuntimeContentSync, type VoxelKit } from '@thirdlight/project-model';
+import { glbBytes } from '@thirdlight/shared';
+import { writeVoxelWorld } from '@thirdlight/workspace';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { flatGround } from '../../../tools/voxel-bench/scenes';
+import { placeholderPng, placeholderSet } from '../../../tools/voxel-bench/texture-sets';
+
+const TOKEN = 'kit-material-token';
+const ADMIN = 'kit-material-admin';
+const PROJECT = 'kitmat';
+const WORLD = 'town';
+const REPO = dirname(dirname(dirname(dirname(fileURLToPath(import.meta.url)))));
+
+let root = '';
+let backend: Backend;
+let close: () => Promise<void>;
+const base = (): string => `http://127.0.0.1:${backend.portAuthoring}`;
+const auth = { authorization: `Bearer ${TOKEN}` };
+
+/** One triangle with UVs and a material that names no image: Temporal's kind of kit model (its sheet is a project material). */
+function imageFreeGlb(): Uint8Array {
+  const positions = new Float32Array([-0.25, 0, -0.25, 0.25, 0, -0.25, -0.25, 0.25, 0.25]);
+  const uv = new Float32Array([0, 0, 1, 0, 0, 1]);
+  const bin = new Uint8Array(positions.byteLength + uv.byteLength);
+  bin.set(new Uint8Array(positions.buffer), 0);
+  bin.set(new Uint8Array(uv.buffer), positions.byteLength);
+  const json = {
+    asset: { version: '2.0' },
+    scene: 0,
+    scenes: [{ nodes: [0] }],
+    nodes: [{ name: 'Edge', mesh: 0 }],
+    materials: [{ name: 'lab-sheet', pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 1] } }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0, TEXCOORD_0: 1 }, material: 0 }] }],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [-0.25, 0, -0.25], max: [0.25, 0.25, 0.25] },
+      { bufferView: 1, componentType: 5126, count: 3, type: 'VEC2' },
+    ],
+    bufferViews: [
+      { buffer: 0, byteOffset: 0, byteLength: positions.byteLength },
+      { buffer: 0, byteOffset: positions.byteLength, byteLength: uv.byteLength },
+    ],
+    buffers: [{ byteLength: bin.byteLength }],
+  };
+  return glbBytes(JSON.stringify(json), bin);
+}
+
+const command = async (body: Record<string, unknown>): Promise<{ status: number; json: Record<string, unknown> }> => {
+  const r = await fetch(`${base()}/api/v1/projects/${PROJECT}/commands`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  return { status: r.status, json: (await r.json()) as Record<string, unknown> };
+};
+const query = async (op: string, args: Record<string, unknown> = {}): Promise<Record<string, unknown>> => (await command({ op, projectId: PROJECT, args })).json;
+const send = async (op: string, args: Record<string, unknown>): Promise<{ status: number; json: Record<string, unknown> }> => command({ op, projectId: PROJECT, expectedRevision: (await query('queryProject'))['revision'] as number, requestId: `req-${randomBytes(16).toString('hex')}`, args });
+const kitProblems = async (): Promise<string[]> => ((await (await fetch(`${base()}/api/v1/projects/${PROJECT}/problems`, { headers: auth })).json()) as { problems: Array<{ code: string; message: string }> }).problems.filter((p) => p.code === 'voxel_kit_check').map((p) => p.message);
+
+/** The kit check's lines that appear after `mark` lines and match `re` (the check runs shortly after a change). */
+async function linesAfter(mark: number, re: RegExp): Promise<string[]> {
+  let lines: string[] = [];
+  for (let i = 0; i < 100 && lines.length === 0; i++) {
+    await new Promise((r) => setTimeout(r, 20));
+    lines = (await kitProblems()).slice(mark).filter((l) => re.test(l));
+  }
+  return lines;
+}
+
+beforeAll(async () => {
+  root = mkdtempSync(join(testTempBase(), 'tl-kit-material-'));
+  mkdirSync(join(root, 'exports'));
+  const tb = await createTestBackend({ dataRoot: join(root, 'data'), exportRoot: join(root, 'exports'), engineRoot: REPO, authoringOrigin: 'http://127.0.0.1:8501', previewOrigin: 'http://127.0.0.1:8502', authoringOrigins: ['http://127.0.0.1:8501'], tokens: [{ token: TOKEN, scope: `authoring:${PROJECT}` }, { token: ADMIN, scope: 'admin' }] });
+  backend = tb.backend;
+  close = () => tb.backend.close();
+  expect(backend._test.service.createProject(PROJECT, 'Kit material').ok).toBe(true);
+  const store = createWorldStore(chunkGrid(32));
+  flatGround(store, -16, 16, -16, 16, 6, -3);
+  writeVoxelWorld(join(backend._test.service.projectDir(PROJECT)!, 'voxels', WORLD), { worldId: '0123456789abcdef0123456789abcdef', edge: 32, layout: 'stacked', footprint: 512 }, store);
+}, 60_000);
+
+afterAll(async () => {
+  await close();
+  rmSync(root, { recursive: true, force: true });
+}, 60_000);
+
+describe('a voxel kit textured by a project material', () => {
+  it('stores an image-free kit naming a material at format 2, keeps and reports an unknown slot, reports a missing material, and an export ships the material and its maps', async () => {
+    const dir = backend._test.service.projectDir(PROJECT)!;
+    // The pieces' model (no image) and the sheet's three maps, imported from files as every asset is.
+    mkdirSync(join(dir, 'assets', 'kit'), { recursive: true });
+    writeFileSync(join(dir, 'assets', 'kit', 'lab-edges.glb'), imageFreeGlb());
+    const maps = placeholderSet('stone', 64);
+    for (const m of ['albedo', 'normal', 'orm'] as const) writeFileSync(join(dir, 'assets', 'kit', `lab-${m}.png`), placeholderPng(maps[m], 64));
+    expect((await send('importAssets', { folder: 'assets/kit' })).status).toBe(200);
+    const assets = ((await query('queryAssets', { limit: 100 })) as { assets: Array<{ assetId: string; kind: string; sourcePath?: string; textures?: Record<string, string> }> }).assets;
+    const asset = (file: string) => assets.find((a) => a.sourcePath === `assets/kit/${file}`)!;
+    const model = asset('lab-edges.glb');
+    expect(model.kind).toBe('model');
+    // The model's file has no image: nothing was extracted from it.
+    expect(Object.keys(model.textures ?? {})).toEqual([]);
+    const captured = backend._test.service.readCapturedV3(PROJECT);
+    if (!captured.ok) throw new Error(captured.error.code);
+    const digest = (captured.read.content as { assets: Array<{ assetId: string; versions: Array<{ sourceDigest: string }> }> }).assets.find((a) => a.assetId === model.assetId)!.versions[0]!.sourceDigest;
+    const textures = { map: asset('lab-albedo.png').assetId, normalMap: asset('lab-normal.png').assetId, ormMap: asset('lab-orm.png').assetId };
+    expect((await send('setMaterial', { material: { materialId: 'lab-sheet', name: 'Lab sheet', shader: 'standard', params: { roughness: 0.7 }, textures } })).status).toBe(200);
+
+    // The kit: one slot filled, one this engine has no case for, the material named (sent as format 1: written at 2).
+    const mesh = { assetId: model.assetId, digest, node: 'Edge' };
+    const kit: VoxelKit = { kitFormat: 1, voxelKitId: 'lab', name: 'Lab', version: 1, materialType: 'plaster', materials: [7], material: 'lab-sheet', slots: { 'edge-out-top': { meshes: [{ mesh }] }, 'seam-horizontal-someday': { meshes: [{ mesh }] } } };
+    const mark = (await kitProblems()).length;
+    const made = await send('setVoxelKit', { kit });
+    expect(made.status, JSON.stringify(made.json)).toBe(200);
+    const stored = ((await query('queryGameConfig'))['voxelKits'] as VoxelKit[])[0]!;
+    expect(stored.kitFormat).toBe(2);
+    expect(stored.material).toBe('lab-sheet');
+    // The unknown slot is kept as sent, never refused.
+    expect(Object.keys(stored.slots)).toEqual(['edge-out-top', 'seam-horizontal-someday']);
+    const file = JSON.stringify(JSON.parse(readFileSync(join(dir, 'assets', 'voxel-kits', 'lab.voxelkit.json'), 'utf8')));
+    for (const part of ['"kitFormat":2', '"material":"lab-sheet"', '"seam-horizontal-someday"']) expect(file).toContain(part);
+    // Problems: the unknown slot is a warning (kept, not drawn); the material is fine (no line), and so is the image-free model.
+    const lines = await linesAfter(mark, /\(lab\)/);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/^Voxel kit "Lab" \(lab\) warning: 1 slots this engine does not know: seam-horizontal-someday: kept in the kit, never drawn by this engine/);
+
+    // An export of a scene holding a voxel world: the kit ships with its material, the material and its maps with it.
+    expect((await send('createEntity', { sceneId: 'scene-main', kind: 'group', name: 'World', components: { voxelWorld: { world: WORLD } } })).status).toBe(200);
+    const r = await fetch(`${base()}/api/v1/admin/projects/${PROJECT}/export`, { method: 'POST', headers: { authorization: `Bearer ${ADMIN}`, 'content-type': 'application/json' }, body: '{}' });
+    const done = (await r.json()) as Record<string, unknown>;
+    expect(r.status, JSON.stringify(done)).toBe(200);
+    const out = join(root, 'exports', String(done['outputDir']));
+    const content = readRuntimeContentSync(JSON.parse(readFileSync(join(out, 'manifest.json'), 'utf8')), (path) => {
+      try {
+        return new Uint8Array(readFileSync(join(out, path)));
+      } catch {
+        return null;
+      }
+    }) as unknown as { voxelKits?: Array<Record<string, unknown>>; materials?: Array<{ materialId: string; textures: Record<string, string> }>; dependencies?: Array<{ assetId: string; path?: string; mipParts?: Array<{ path: string }> }> };
+    expect(content.voxelKits?.map((k) => [k['voxelKitId'], k['material']])).toEqual([['lab', 'lab-sheet']]);
+    const shipped = content.materials?.find((m) => m.materialId === 'lab-sheet');
+    expect(shipped?.textures).toEqual(textures);
+    for (const id of Object.values(textures)) {
+      const row = content.dependencies?.find((d) => d.assetId === id);
+      expect(row, id).toBeDefined();
+      const files = row!.mipParts !== undefined ? row!.mipParts.map((p) => p.path) : [row!.path!];
+      for (const f of files) expect(existsSync(join(out, f)), `${id}: ${f}`).toBe(true);
+    }
+    expect(content.dependencies?.some((d) => d.assetId === model.assetId)).toBe(true);
+    rmSync(out, { recursive: true, force: true });
+
+    // The material deleted: the kit check names it missing (the pieces draw their model's own look).
+    const before = (await kitProblems()).length;
+    expect((await send('deleteMaterial', { materialId: 'lab-sheet' })).status).toBe(200);
+    expect((await linesAfter(before, /\(lab\) error/))[0]).toMatch(/No project material lab-sheet/);
+  }, 120_000);
+});

@@ -12,7 +12,7 @@ import { glbBytes, pngBytes } from '@thirdlight/shared';
 import { CUBE_ROTATION_X90, CUBE_ROTATION_ZM90, EDGE_CASE_CATALOGUE, VOXEL_SIZE_M } from '@thirdlight/voxel';
 import { describe, expect, it } from 'vitest';
 import type { VoxelKit, VoxelKitMesh } from './voxel-kit';
-import { voxelKitCheck, voxelKitMeshFacts, voxelKitMeshKey, type VoxelKitAssets, type VoxelKitCheckRow, type VoxelKitMeshFacts } from './voxel-kit-check';
+import { kitCheckMaterials, voxelKitCheck, voxelKitMeshFacts, voxelKitMeshKey, type VoxelKitAssets, type VoxelKitCheckRow, type VoxelKitMeshFacts } from './voxel-kit-check';
 
 const H = VOXEL_SIZE_M / 2;
 const CATALOGUE = EDGE_CASE_CATALOGUE;
@@ -111,10 +111,10 @@ describe('the voxel kit check', () => {
   it('fires each rule on a kit broken for it, and only that rule', () => {
     const full = fullKit();
     const only = (rows: VoxelKitCheckRow[]): string[] => bad(rows).sort();
-    // A slot the catalogue does not have never draws (beams and banisters are no slots).
+    // A slot the catalogue does not have is kept and never drawn by this engine (beams and banisters are no slots): a warning.
     const unknown = run(slotsOf(full, (c) => { c['beam'] = c['edge-out-top']!; c['gazebo'] = c['edge-out-top']!; }));
-    expect(only(unknown)).toEqual(['err catalogue']);
-    expect(unknown.find((r) => r.id === 'catalogue')!.detail).toMatch(/^beam, gazebo: never drawn/);
+    expect(only(unknown)).toEqual(['warn catalogue']);
+    expect(unknown.find((r) => r.id === 'catalogue')!.detail).toMatch(/^beam, gazebo: kept in the kit, never drawn by this engine/);
     // Assets: missing, not a model, unreadable, a node not in the file; a digest no version has.
     const assets = assetsOf(full);
     assets.delete('damage-stage-2-h');
@@ -162,6 +162,27 @@ describe('the voxel kit check', () => {
     expect(bad(run(full, { facts: (m) => (m.assetId === 'roof-eave-h' ? { ...box(), textureSets: ['a', 'b'] } : { ...box(), textureSets: ['a'] }) }))).toEqual(['err texture-set']);
     // Every mesh on the same set (across files: the same name and images): fine.
     expect(bad(run(full, { facts: () => set('wood [12345678]') }))).toEqual([]);
+  });
+
+  it("reads a kit's material as its one texture set: one the project lacks is an error, one without a texture or a graph material a warning; an instance as it draws", () => {
+    const sheet = { materialId: 'lab-trim', name: 'Lab trim', shader: 'trim' as const, params: { color: '#ffffff' }, textures: { map: 'lab-albedo', normalMap: 'lab-normal', ormMap: 'lab-orm' } };
+    const materials = kitCheckMaterials([sheet, { materialId: 'lab-trim-dark', name: 'Dark', shader: 'trim', params: { color: '#808080' }, textures: {}, instanceOf: 'lab-trim' }, { materialId: 'bare', name: 'Bare', shader: 'standard', params: {}, textures: {} }, { materialId: 'graphed', name: 'Graphed', shader: 'standard', params: {}, textures: { map: 'g' }, graph: { nodes: [], links: [] } as never }]);
+    const kit = (material?: string): VoxelKit => ({ ...fullKit(), ...(material !== undefined ? { material } : {}) });
+    const rows = (material: string | undefined, facts: (m: VoxelKitMesh) => VoxelKitMeshFacts | null = () => box()): VoxelKitCheckRow[] => voxelKitCheck(kit(material), CATALOGUE, assetsOf(kit(material)), facts, new Set(), materials).rows;
+    // Named and present: ok, its slots and their assets named; the models' own sets are not drawn, so two of them pass.
+    const two = (m: VoxelKitMesh): VoxelKitMeshFacts => ({ ...box(), textureSets: [m.assetId === 'damage-stage-3-h' ? 'stone [0badf00d]' : 'wood [12345678]'] });
+    const ok = rows('lab-trim', two);
+    expect(bad(ok)).toEqual([]);
+    expect(ok.find((r) => r.id === 'material')).toMatchObject({ state: 'ok', title: 'Pieces draw material lab-trim', detail: expect.stringMatching(/^Its map, normalMap, ormMap \(lab-albedo, lab-normal, lab-orm\)/) });
+    expect(ok.find((r) => r.id === 'texture-set')!.detail).toBe("The kit's material lab-trim.");
+    // An instance reads its parent's textures.
+    expect(rows('lab-trim-dark').find((r) => r.id === 'material')!.state).toBe('ok');
+    // The project lacks it: an error, and the models' own sets are checked as before.
+    expect(bad(rows('gone', two)).sort()).toEqual(['err material', 'err texture-set']);
+    expect(bad(rows('bare'))).toEqual(['warn material']);
+    expect(bad(rows('graphed'))).toEqual(['warn material']);
+    // No material named: no row.
+    expect(rows(undefined).some((r) => r.id === 'material')).toBe(false);
   });
 
   describe('trim conformance (draft layout), only for a kit that names one', () => {

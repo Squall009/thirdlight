@@ -6,9 +6,11 @@
  * GLB read from the backend at the version its digest names (the current
  * one when no version has those bytes, as a build ships it). The voxel world
  * page and the Scene view draw kit pieces from these, through the same
- * piece table their streamer derives with (`worldPieceTable`).
+ * piece table their streamer derives with (`worldPieceTable`). A kit naming
+ * a project material draws that material's texture set, read from the
+ * backend as the kit's extracted images are.
  */
-import { decodeTexture, setKtx2DecoderBase, VoxelKitMeshes, type VoxelKitBytes, type VoxelKitRecordLike, type VoxelKitSet, type VoxelKitTextures } from '@thirdlight/three-adapter';
+import { decodeTexture, resolveMaterialInstancesLike, setKtx2DecoderBase, VoxelKitMeshes, type MaterialDefLike, type VoxelKitBytes, type VoxelKitRecordLike, type VoxelKitSet, type VoxelKitTextures } from '@thirdlight/three-adapter';
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
 import { voxelPieceSeedOf } from '@thirdlight/project-model/voxel-world';
 import { boundVoxelKits } from '@thirdlight/project-model/voxel-materials';
@@ -96,6 +98,8 @@ export interface PageKitPieces {
 export function pageKitPieces(r: KitRoute, project: ProjectVoxelKits | null, meshes: VoxelKitMeshes = new VoxelKitMeshes()): PageKitPieces {
   if (project === null) return { table: null, set: null, meshes, loaded: Promise.resolve('') };
   const table = worldPieceTable(project.kits, project.seed);
-  const loaded = meshes.load(project.kits, backendKitBytes(r), createGltfLoaderPort(), undefined, backendKitTextures(r)).then((l) => (l.failed.length === 0 ? '' : `kit meshes not drawn: ${l.failed.join('; ')}`));
+  // A kit naming a project material draws its texture set (an instance as it draws, resolved against its parents).
+  const materials = resolveMaterialInstancesLike((project.materials ?? []) as unknown as MaterialDefLike[]);
+  const loaded = meshes.load(project.kits, backendKitBytes(r), createGltfLoaderPort(), undefined, backendKitTextures(r), materials).then((l) => (l.failed.length === 0 ? '' : `kit meshes not drawn: ${l.failed.join('; ')}`));
   return { table, set: meshes.set(table, project.kits), meshes, loaded };
 }

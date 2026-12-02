@@ -732,7 +732,7 @@ describe('voxel world routes', () => {
     expect(JSON.stringify(JSON.parse(readFileSync(file, 'utf8')))).toContain('"voxelKitId":"log"');
     console.log(`[voxel kit] ${Object.keys(stored['slots'] as object).length} slots: file ${statSync(file).size} bytes, record ${JSON.stringify(stored).length} bytes compact`);
     // A newer format and an unknown field are refused and change nothing.
-    for (const bad of [{ ...kit, kitFormat: 2 }, { ...kit, pieces: {} }]) {
+    for (const bad of [{ ...kit, kitFormat: 3 }, { ...kit, pieces: {} }]) {
       const r = await send('setVoxelKit', { kit: bad });
       expect(r.status, JSON.stringify(r.json)).toBe(400);
     }
@@ -800,7 +800,7 @@ describe('voxel world routes', () => {
       await new Promise((r) => setTimeout(r, 20));
       lines = (await problems()).slice(before).filter((l) => l.includes('(broken)'));
     }
-    expect(lines.find((l) => l.includes('error: 1 slots the catalogue does not have'))).toMatch(/gazebo: never drawn/);
+    expect(lines.find((l) => l.includes('warning: 1 slots this engine does not know'))).toMatch(/gazebo: kept in the kit, never drawn by this engine/);
     expect(lines.find((l) => l.includes('meshes cannot be drawn'))).toMatch(/^Voxel kit "Broken" \(broken\) error: .*no such model: edge-out-top \(no-such-model\).*no such node: edge-out-vertical/);
     expect(lines.find((l) => l.includes('name a file version the model does not have'))).toMatch(/warning/);
     // Every slot is optional: the 15 empty ones are no problem.

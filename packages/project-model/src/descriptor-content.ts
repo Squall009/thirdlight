@@ -531,10 +531,10 @@ export const CONTENT: readonly ContentBlockDescriptor[] = [
   {
     key: 'voxelKits',
     label: 'Voxel kits',
-    tooltip: 'The detail pieces a material type (wood, stone, …) draws a voxel world\'s edges, corners, roof edges and damage with, as slots: every case is a slot, filled with one or more weighted meshes each with a cube rotation (drawn in the near ring only), or left empty (plain voxel edges). One texture set a kit, a jitter for every piece, and the game\'s own data. Shipped whole with the build; the engine never reads the game data.',
+    tooltip: 'The detail pieces a material type (wood, stone, …) draws a voxel world\'s edges, corners, roof edges and damage with, as slots: every case is a slot, filled with one or more weighted meshes each with a cube rotation (drawn in the near ring only), or left empty (plain voxel edges). One texture set a kit (its models\' own, or a project material it names), a jitter for every piece, and the game\'s own data. Shipped whole with the build; the engine never reads the game data.',
     required: false,
     value: list('voxelKits', 'Voxel kits', 'The project\'s voxel kits (each its own file).', obj('*', 'Voxel kit', 'A voxel kit.', [
-      int('kitFormat', 'Format', `The kit record's format (${VOXEL_KIT_FORMAT}); a newer one is refused.`, { required: true, min: VOXEL_KIT_FORMAT, max: VOXEL_KIT_FORMAT, default: VOXEL_KIT_FORMAT, readOnly: true }),
+      int('kitFormat', 'Format', `The kit record's format (1, or ${VOXEL_KIT_FORMAT} for a kit naming a material: written at the lowest that holds its fields); a newer one is refused.`, { required: true, min: 1, max: VOXEL_KIT_FORMAT, default: 1, readOnly: true }),
       str('voxelKitId', 'Id', 'The stable voxel kit id.', { ...ID, required: true }),
       str('name', 'Name', 'Shown in the project window.', { ...NAME, required: true }),
       int('version', 'Version', 'The kit\'s own revision (a positive integer its author moves).', { required: true, min: 1, default: 1 }),
@@ -544,6 +544,7 @@ export const CONTENT: readonly ContentBlockDescriptor[] = [
       num('jitter', 'Jitter', `How far every piece moves into the solid and twists, as a share of the engine's stagger (1: 1/64-1/32 cell in, up to 2°; 0: on the lattice; at most ${VOXEL_KIT_LIMITS.jitterMax}).`, { min: 0, max: VOXEL_KIT_LIMITS.jitterMax, step: 0.05, default: 1 }),
       str('trimLayout', 'Trim layout', 'The trim layout the pieces\' UVs follow (absent: the kit uses no trim sheet, or its own sheet layout).', ID),
       json('sheetLayout', 'Sheet layout', `The kit's own sheet instead of a named trim layout: {size (${VOXEL_KIT_LIMITS.sheetSizeMin}-${VOXEL_KIT_LIMITS.sheetSizeMax} px a side), pxPerMetre, regions: [{id, kind: field|strip|profiled|cap, metres, y: [top, end), x?: [left, end) (caps only)}]}; its strips get world-anchored U and the kit check reads its regions. Voxel faces keep the 4 × 4 m tiling textures.`, { shape: 'VoxelKitSheetLayout' }),
+      ref('material', 'Material', 'The project material whose texture set every piece draws (its colour, normal and ORM maps, colour, roughness and metalness), so the pieces\' models need no images of their own. Absent: each piece draws its model\'s own material.', 'material'),
       json('gameData', 'Game data', `The game's own data for the kit (break, sound, physics defaults …): JSON nested at most ${VOXEL_KIT_LIMITS.gameDataDepth} deep, shipped as it is, never read by the engine.`),
     ]), { default: [] }),
     ops: ['setVoxelKit', 'deleteVoxelKit'],

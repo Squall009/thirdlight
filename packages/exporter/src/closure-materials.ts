@@ -22,7 +22,7 @@ export interface ShippedMaterialsInput {
 
 /** The shipped materials, resolved (undefined: the content has no material list). */
 export function shippedMaterials(o: ShippedMaterialsInput): MaterialDef[] | undefined {
-  const content = o.content as { materials?: MaterialDef[]; prefabs?: PrefabDefinition[]; effects?: EffectDef[]; timelines?: TimelineAsset[] } | null;
+  const content = o.content as { materials?: MaterialDef[]; prefabs?: PrefabDefinition[]; effects?: EffectDef[]; timelines?: TimelineAsset[]; voxelKits?: { material?: string }[] } | null;
   const all = content?.materials;
   if (all === undefined) return undefined;
   const used = materialsInUse({
@@ -31,6 +31,7 @@ export function shippedMaterials(o: ShippedMaterialsInput): MaterialDef[] | unde
     effects: content?.effects ?? [],
     timelines: content?.timelines ?? [],
     materials: all,
+    voxelKits: content?.voxelKits ?? [],
   });
   // A loadable material ships too (a script may load it by name).
   for (const id of loadableResourceIds(o.content, 'material')) used.add(id);

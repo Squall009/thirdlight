@@ -27,7 +27,9 @@
  * - **What a piece wears** is its kit's one texture set: its GLB's
  *   material (`voxel-kit-look.ts`), the file's images drawn from the texture
  *   assets an import extracted them into (the host's `texture` reader), at
- *   the world-anchored U for a kit with a trim layout. A GLB is read and
+ *   the world-anchored U for a kit with a trim layout; a kit naming a
+ *   project material draws that material's texture set instead
+ *   (`kitLookOfMaterial`), so its GLBs need no images. A GLB is read and
  *   parsed once however many of its nodes the kit names. A material with no
  *   image draws a stand-in colour a kit; the labelled debug UV textures (one
  *   cell of UV space, or a trim layout's debug set) only when the page asks
@@ -70,7 +72,7 @@ import { underHelperNode } from './pieces';
 import { mergeLayout, mergeWorldGeometry } from './static-merge';
 import type { GlbLoaderPort } from './visual';
 import { drawGlyphs, trimDebugTexture } from './voxel-trim-debug-texture';
-import { kitLookMaterial, kitLookOf, type VoxelKitLook } from './voxel-kit-look';
+import { kitLookMaterial, kitLookOf, kitLookOfMaterial, kitMaterialKey, type VoxelKitLook, type VoxelKitMaterialLike } from './voxel-kit-look';
 import { TEXTURE_ASSET_KEY } from './resource-bytes';
 import { pieceWetLook, trimMaterial, trimRunGeometry, trimUPerMetre } from './voxel-trim-u';
 import { materialColor } from 'three/tsl';
@@ -102,6 +104,8 @@ export interface VoxelKitRecordLike {
   readonly jitter?: number;
   /** Its damage stages (voxel damage-stages.ts) and crack texture (an image whose red channel the crack overlay reads; absent: the engine's). */
   readonly damage?: DamageStagesSource & { readonly crackTexture?: VoxelKitImageRef };
+  /** The project material whose texture set its pieces draw (absent: each piece its GLB's own material). */
+  readonly material?: string;
 }
 
 /** An image a kit names (its crack texture): an asset version by its source digest. */
@@ -285,6 +289,11 @@ export class VoxelKitMeshes {
   private readonly waiting = new Set<() => void>();
   /** Kits' crack textures by asset and digest: their layer bytes once decoded, null when they failed. */
   private readonly cracks = new Map<string, Uint8Array | null | 'loading'>();
+  /** Kits' materials' looks by {@link kitMaterialKey} (null: nothing of it to draw), and the key each material id has now. */
+  private readonly materialLooks = new Map<string, VoxelKitLook | null | 'loading'>();
+  private readonly materialKeys = new Map<string, string>();
+  /** The texture copies material looks draw with (released on dispose; the host's decoded originals are its own). */
+  private readonly materialTextures: THREE.Texture[] = [];
   private disposed = false;
 
   constructor(options: { readonly debug?: boolean } = {}) {
@@ -299,9 +308,11 @@ export class VoxelKitMeshes {
 
   /**
    * Loads every mesh of `kits` not loaded yet: bytes from `read` (each file once), parsed by `loader`, its extracted
-   * images from `texture`. Resolves when all have loaded or failed.
+   * images from `texture`; and the texture set of each project material a kit names (`materials`: the project's,
+   * instances resolved), its images from `texture` too. Resolves when all have loaded or failed.
    */
-  async load(kits: readonly VoxelKitRecordLike[], read: VoxelKitBytes, loader: GlbLoaderPort, decode: CrackImageDecoder = browserCrackDecoder, texture?: VoxelKitTextures): Promise<{ readonly loaded: number; readonly failed: readonly string[] }> {
+  async load(kits: readonly VoxelKitRecordLike[], read: VoxelKitBytes, loader: GlbLoaderPort, decode: CrackImageDecoder = browserCrackDecoder, texture?: VoxelKitTextures, materials: readonly VoxelKitMaterialLike[] = []): Promise<{ readonly loaded: number; readonly failed: readonly string[] }> {
+    const looks = this.loadMaterials(kits, materials, texture);
     const todo = voxelKitMeshRefs(kits).filter((m) => !this.meshes.has(voxelKitMeshKey(m)));
     for (const m of todo) this.meshes.set(voxelKitMeshKey(m), { state: 'loading' });
     const images = voxelKitImageRefs(kits).filter((m) => !this.cracks.has(imageKey(m)));
@@ -327,6 +338,7 @@ export class VoxelKitMeshes {
     }
     await Promise.all([
       ...crackLoads,
+      ...looks.map((l) => l.then((why) => void (why !== null && failed.push(why)))),
       ...[...files.values()].map(async (refs) => {
         const first = refs[0]!;
         const states = new Map<VoxelKitMeshRef, MeshState>();
@@ -361,8 +373,48 @@ export class VoxelKitMeshes {
         }
       }),
     ]);
-    if (todo.length + images.length > 0 && !this.disposed) for (const f of [...this.waiting]) f();
-    return { loaded: todo.length + images.length - failed.length, failed };
+    if (todo.length + images.length + looks.length > 0 && !this.disposed) for (const f of [...this.waiting]) f();
+    return { loaded: todo.length + images.length + looks.length - failed.length, failed };
+  }
+
+  /**
+   * Starts loading the look of every material `kits` name that is not loaded yet (by its key: a material whose
+   * textures or values changed loads again); each promise resolves with why it draws nothing (null: it draws). A kit
+   * naming a material `materials` lacks draws its GLBs' own looks (the kit check reports it).
+   */
+  private loadMaterials(kits: readonly VoxelKitRecordLike[], materials: readonly VoxelKitMaterialLike[], texture: VoxelKitTextures | undefined): Promise<string | null>[] {
+    const byId = new Map(materials.map((m) => [m.materialId, m]));
+    const out: Promise<string | null>[] = [];
+    for (const id of new Set(kits.flatMap((k) => (k.material !== undefined ? [k.material] : [])))) {
+      const m = byId.get(id);
+      if (m === undefined) {
+        this.materialKeys.delete(id);
+        continue;
+      }
+      const key = kitMaterialKey(m);
+      this.materialKeys.set(id, key);
+      if (this.materialLooks.has(key)) continue;
+      this.materialLooks.set(key, 'loading');
+      out.push(
+        kitLookOfMaterial(m, texture ?? (async () => null)).then(({ look, textures }) => {
+          if (this.disposed) {
+            for (const t of textures) t.dispose();
+            return null;
+          }
+          this.materialTextures.push(...textures);
+          this.materialLooks.set(key, look);
+          return look === null ? `material ${id}: no texture read (the models' own looks draw)` : null;
+        }),
+      );
+    }
+    return out;
+  }
+
+  /** The look of the project material `materialId` a kit names: 'pending' while it loads, null when nothing of it draws (unknown, or no texture read). */
+  materialLook(materialId: string): VoxelKitLook | null | 'pending' {
+    const key = this.materialKeys.get(materialId);
+    const l = key === undefined ? null : this.materialLooks.get(key);
+    return l === undefined ? null : l === 'loading' ? 'pending' : l;
   }
 
   /** Adds a decoded crack texture directly (a host that decoded it itself, tests): {@link CRACK_TEXELS}² bytes. */
@@ -521,7 +573,14 @@ export class VoxelKitMeshes {
       const asset = map.userData[TEXTURE_ASSET_KEY] as string | undefined;
       return asset !== undefined ? `, sheet ${asset}` : ', sheet';
     };
-    return Object.fromEntries([...this.meshes].map(([k, s]) => [k, s.state === 'failed' ? `failed: ${s.reason}` : s.state === 'ready' ? `ready${sheet(s)}` : s.state]));
+    const meshes = [...this.meshes].map(([k, s]) => [k, s.state === 'failed' ? `failed: ${s.reason}` : s.state === 'ready' ? `ready${sheet(s)}` : s.state]);
+    // A kit's material: "ready, sheet <asset>" (its colour map's texture asset), "ready" (no colour map), "none" (nothing read), "loading".
+    const looks = [...this.materialKeys].map(([id]) => {
+      const l = this.materialLook(id);
+      const asset = l === null || l === 'pending' ? undefined : (l.map?.userData[TEXTURE_ASSET_KEY] as string | undefined);
+      return [`material:${id}`, l === 'pending' ? 'loading' : l === null ? 'none' : asset !== undefined ? `ready, sheet ${asset}` : 'ready'];
+    });
+    return Object.fromEntries([...meshes, ...looks]);
   }
 
   dispose(): void {
@@ -538,6 +597,10 @@ export class VoxelKitMeshes {
     this.lookMaterials.clear();
     for (const g of this.held) g.dispose();
     this.held.length = 0;
+    for (const t of this.materialTextures) t.dispose();
+    this.materialTextures.length = 0;
+    this.materialLooks.clear();
+    this.materialKeys.clear();
     for (const t of this.trimTextures.values()) t.dispose();
     this.trimTextures.clear();
     for (const l of this.trimmed.values()) for (const g of l) g?.dispose();
@@ -629,7 +692,10 @@ export class VoxelKitSet {
     const g = this.meshes.mesh(entry.mesh, mirror, mirrorAxisOf(rotation));
     if (g === 'pending' || g === null) return g;
     const layout = record === undefined ? undefined : kitTrimLayout(record);
-    const look = this.meshes.material(kit.id, layout, this.meshes.look(entry.mesh));
+    // The kit's project material, when it names one that draws, replaces its GLBs' own looks.
+    const own = record?.material === undefined ? null : this.meshes.materialLook(record.material);
+    if (own === 'pending') return 'pending';
+    const look = this.meshes.material(kit.id, layout, own ?? this.meshes.look(entry.mesh));
     if (layout === undefined) return { key, geometry: g, material: look, ...placed };
     return { key, geometry: this.meshes.trimGeometry(g, layout, placed.runAxis), material: look, uPerMetre: trimUPerMetre(layout), ...placed };
   }

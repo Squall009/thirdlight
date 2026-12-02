@@ -16,6 +16,12 @@
  *   round.
  * - **A kit without a layout** keeps its authored UVs (own bakes, sculpted
  *   pieces): the material as three's GLTFLoader made it, node-built.
+ * - **A kit naming a project material** (its record's `material`) draws
+ *   that material's texture set instead of its GLBs' own: the colour,
+ *   normal and ORM maps of its texture slots (`KIT_MATERIAL_TEXTURE_SLOTS`,
+ *   texture assets read through the host as an extracted image is) with its
+ *   colour, roughness, metalness, normal scale and occlusion strength, so an
+ *   image-free kit GLB draws a real sheet (`kitLookOfMaterial`).
  * - **A kit whose material has no image** draws a stand-in colour a kit;
  *   the labelled debug sets (`voxelKitDebugTexture`, a layout's
  *   `trimDebugTexture`) draw only when the page asks for them.
@@ -23,7 +29,9 @@
 import * as THREE from 'three';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
 import * as TSL from 'three/tsl';
+import { KIT_MATERIAL_TEXTURE_SLOTS } from '@thirdlight/project-model';
 import { cameraRelative } from './camera-relative';
+import { TEXTURE_ASSET_KEY } from './resource-bytes';
 import { pieceWetLook, trimRunUv } from './voxel-trim-u';
 
 const { float, materialColor, materialNormal, materialRoughness, mix, normalView, positionView, texture, uniform, vec3 } = TSL;
@@ -64,6 +72,67 @@ export function kitLookOf(material: THREE.Material): VoxelKitLook | null {
     aoMapIntensity: m.aoMapIntensity ?? 1,
   };
   return kitLookTextures(look).length === 0 ? null : look;
+}
+
+/** What a kit's look reads of a project material (project-model's `MaterialDef`, instances resolved, fits it). */
+export interface VoxelKitMaterialLike {
+  readonly materialId: string;
+  readonly textures: Readonly<Record<string, string>>;
+  readonly params: Readonly<Record<string, unknown>>;
+}
+
+/** A material's texture slots a kit look reads and the number params, as one key: equal keys draw the same look. */
+export function kitMaterialKey(m: VoxelKitMaterialLike): string {
+  const p = m.params;
+  return JSON.stringify([m.materialId, KIT_MATERIAL_TEXTURE_SLOTS.map((k) => m.textures[k] ?? ''), p['color'] ?? null, p['roughness'] ?? null, p['metalness'] ?? null, p['normalScale'] ?? null, p['aoIntensity'] ?? null]);
+}
+
+const num = (v: unknown, d: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+
+/**
+ * The look of a project material for a kit's pieces: its texture slots (colour in sRGB, normal and ORM as data,
+ * repeating; each a copy of the host's decoded texture, which the caller releases), its colour, roughness, metalness,
+ * normal scale (its green turned round, as for any mesh whose frame comes from its UVs: kit pieces carry no tangents)
+ * and occlusion strength. Null when no slot's texture could be read and it sets no colour (nothing to draw but the
+ * models' own looks).
+ */
+export async function kitLookOfMaterial(m: VoxelKitMaterialLike, load: (assetId: string) => Promise<THREE.Texture | null>): Promise<{ readonly look: VoxelKitLook | null; readonly textures: readonly THREE.Texture[] }> {
+  const read = async (slot: (typeof KIT_MATERIAL_TEXTURE_SLOTS)[number], colour: boolean): Promise<THREE.Texture | null> => {
+    const id = m.textures[slot];
+    if (id === undefined) return null;
+    let t: THREE.Texture | null = null;
+    try {
+      t = await load(id);
+    } catch {
+      t = null;
+    }
+    if (t === null) return null;
+    const c = t.clone();
+    c.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    c.wrapS = THREE.RepeatWrapping;
+    c.wrapT = THREE.RepeatWrapping;
+    c.flipY = false;
+    c.userData[TEXTURE_ASSET_KEY] = id;
+    c.needsUpdate = true;
+    return c;
+  };
+  const [map, normalMap, orm] = await Promise.all([read('map', true), read('normalMap', false), read('ormMap', false)]);
+  const p = m.params;
+  const s = num(p['normalScale'], 1);
+  const look: VoxelKitLook = {
+    map,
+    normalMap,
+    roughnessMap: orm,
+    metalnessMap: orm,
+    aoMap: orm,
+    color: new THREE.Color(typeof p['color'] === 'string' ? p['color'] : '#ffffff'),
+    roughness: num(p['roughness'], 1),
+    metalness: num(p['metalness'], 0),
+    normalScale: new THREE.Vector2(s, -s),
+    aoMapIntensity: num(p['aoIntensity'], 1),
+  };
+  const textures = kitLookTextures(look);
+  return { look: textures.length === 0 && typeof p['color'] !== 'string' ? null : look, textures };
 }
 
 /**

@@ -142,6 +142,22 @@ describe('voxel kit record', () => {
     for (const f of [0, '1', 1.5, null]) expect(problems({ ...full(), kitFormat: f })[0], String(f)).toMatchObject({ code: 'field_value', path: '/kitFormat' });
   });
 
+  it('keeps a material at format 2 and writes a kit without one at format 1, byte for byte; refuses a material that is not an id', () => {
+    const kit = { ...full(), material: 'lab-trim' };
+    expect(problems(kit)).toEqual([]);
+    const canon = canonicalVoxelKit(kit);
+    expect(canon.kitFormat).toBe(2);
+    expect(Object.keys(canon).slice(-2)).toEqual(['material', 'gameData']);
+    expect(canon.material).toBe('lab-trim');
+    // Sent as format 1 with a material: accepted, written at the format that holds it.
+    expect(canonicalVoxelKit({ ...kit, kitFormat: 1 }).kitFormat).toBe(2);
+    // Without one: format 1 whatever it was sent as, so a format-1 engine opens it.
+    expect(JSON.stringify(canonicalVoxelKit({ ...full(), kitFormat: 2 }))).toBe(JSON.stringify(canonicalVoxelKit({ ...full(), kitFormat: 1 })));
+    expect(canonicalVoxelKit(full()).kitFormat).toBe(1);
+    expect(problems({ ...full(), material: 'Lab Trim' })[0]).toMatchObject({ code: 'id_invalid', path: '/material' });
+    expect(problems({ ...full(), material: 3 })[0]).toMatchObject({ code: 'id_invalid', path: '/material' });
+  });
+
   it('refuses unknown fields at every level, the draft fields slots replaced among them', () => {
     const at = (mutate: (k: Record<string, any>) => void): string[] => {
       const k = JSON.parse(JSON.stringify(full())) as Record<string, any>;
@@ -253,7 +269,7 @@ describe('voxel kit record', () => {
 
   it("a build's catalog block takes kits that validate and names the first problem of one that does not", () => {
     expect(catalogBlockProblem('voxelKits', canonicalVoxelKits([full()]))).toBeNull();
-    expect(catalogBlockProblem('voxelKits', [{ ...full(), kitFormat: 2 }])).toMatch(/voxelKits: kit format 2 is newer/);
+    expect(catalogBlockProblem('voxelKits', [{ ...full(), kitFormat: VOXEL_KIT_FORMAT + 1 }])).toMatch(new RegExp(`voxelKits: kit format ${VOXEL_KIT_FORMAT + 1} is newer`));
     expect(catalogBlockProblem('voxelKits', {})).toMatch(/voxelKits is a list/);
   });
 });
