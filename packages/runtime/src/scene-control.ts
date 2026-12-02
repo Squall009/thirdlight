@@ -13,7 +13,8 @@ import type { BehaviorSceneControl, SceneActivateOptions, SceneLoadingView, Scen
 
 /**
  * What a transition does once its scene is in: the scenes it unloads (in the same step), its fade (seconds, colour),
- * and with `waitReady` it ends (the view fades back in) only once its scene is ready (`ctx.scenes.ready`).
+ * and with `waitReady` it ends (the view fades back in) once its scene is ready (`ctx.scenes.ready`), or past the
+ * readiness bound (`SCENE_READY_WAIT_S`).
  */
 export interface TransitionSpec {
   readonly unload: readonly string[];

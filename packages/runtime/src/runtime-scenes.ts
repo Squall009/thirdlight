@@ -31,6 +31,15 @@ import type { BehaviorSceneControl, ListedScene, RuntimeSceneRow, SceneLoadOptio
 
 const nowMs = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
+/**
+ * The longest a `waitReady` transition holds its view faded out for a scene that is in (seconds of game time): past
+ * it the view fades back in and the run is told, so a readiness that cannot come (a world never drawn round a focus
+ * it cannot reach) never leaves the game behind a loading screen. The slowest cold start measured on the floor GPU
+ * drew its first voxels round the player within 4 s; several times that leaves a slow host its time and still reads
+ * as a fault, not a hang.
+ */
+export const SCENE_READY_WAIT_S = 30;
+
 /** One loaded scene inside the runtime. */
 interface SceneBatchState {
   sceneId: string;
@@ -99,7 +108,7 @@ export class RuntimeScenes {
    */
   private readonly transitions = new Map<string, TransitionSpec & { readonly fadeSteps: number; outLeft: number }>();
   /** Transitions whose scene is in and waits to be ready (`waitReady`; keyed by it): the view stays faded out. */
-  private readonly settling = new Map<string, TransitionSpec>();
+  private readonly settling = new Map<string, TransitionSpec & { readonly since: number }>();
   /** The last swap a transition made (the page fades back in once it drew that revision). */
   private lastSwap: { readonly scene: string; readonly revision: number; readonly seconds: number; readonly color: string } | null = null;
   private loadingViewCache: { key: string; view: SceneLoadingView } | null = null;
@@ -373,7 +382,12 @@ export class RuntimeScenes {
     }
     // A scene in that waited to be ready ends its transition once it is (the page fades back in); one unloaded meanwhile drops it.
     for (const [sceneId, t] of [...this.settling]) {
-      if (this.batches.has(sceneId) && !this.ready(sceneId)) continue;
+      if (this.batches.has(sceneId) && !this.ready(sceneId)) {
+        if (this.sim.simTime - t.since < SCENE_READY_WAIT_S) continue;
+        const message = `scene "${sceneId}" was not ready ${SCENE_READY_WAIT_S} s after it loaded: its transition ended without it (ctx.scenes.ready still false; a voxel world not yet drawn or colliding round the player)`;
+        this.faults.log('thirdlight.runtime:scenes', 'warn', message);
+        this.faults.problem('scene_ready_timeout', message);
+      }
       this.settling.delete(sceneId);
       if (this.batches.has(sceneId)) this.lastSwap = { scene: sceneId, revision: this.revision, seconds: t.fade, color: t.color };
       this.loadingViewCache = null;
@@ -416,7 +430,7 @@ export class RuntimeScenes {
       }
       if (t !== undefined) {
         // With `waitReady` the view fades back in once the scene is ready (at a later boundary), not as it arrives.
-        if (t.waitReady === true && this.batches.has(sceneId)) this.settling.set(sceneId, t);
+        if (t.waitReady === true && this.batches.has(sceneId)) this.settling.set(sceneId, { ...t, since: this.sim.simTime });
         else this.lastSwap = { scene: sceneId, revision: this.revision, seconds: t.fade, color: t.color };
         this.loadingViewCache = null;
       }

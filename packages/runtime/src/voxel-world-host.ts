@@ -448,8 +448,11 @@ export class VoxelWorldHost {
   private readonly changes: VoxelChanges;
   /** Resident chunks whose derive results arrived (their bodies are their ground, not a placeholder). */
   private readonly derived = new Set<number>();
-  /** The world is being opened (bodies wait for it; a world that cannot open holds nothing up). */
-  private opening = false;
+  /**
+   * The world is being opened (bodies and readiness wait for it; a world that cannot open holds nothing up: with no
+   * stream and not opening, it could not be opened, warned, or the game has no voxel ports). Set by the host alone.
+   */
+  opening = false;
   /** The fields a save keeps (a plane mask): the world's setting until the game sets them, again each run. */
   private savedFields: number;
   /** Bumped by each new run: a save answered after it belongs to the run before and is dropped. */

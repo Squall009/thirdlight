@@ -26,11 +26,17 @@ few engine tools. This keeps the engine usable for any kind of game.
   drawn round the camera's focus (the chunks there sent to be drawn), collides
   under every character, and has its far field in view (a far cache still
   being built holds this). A scene with no voxel world is ready when loaded.
+  Only what can be drawn is waited for: a camera outside a world's box waits
+  for the box's nearest chunk only while it is within the world's load ring,
+  a character outside the world waits for nothing, and a world that could not
+  be opened (a warning says why) holds nothing up.
   The light does not have to settle: a ready scene may still be lighting up.
   A load with **`waitReady: true`** is a transition that ends only on a ready
   scene: once the scene is in (its unloads done), `ctx.scenes.transition()`
   shows it as `settling` and the view stays faded out until it is ready, so a
-  loading screen lifts on a world that is there.
+  loading screen lifts on a world that is there. It waits at most 30 s of game
+  time: past that the view fades back in anyway, and the run reports
+  `scene_ready_timeout` (a warning in the log, a line in Problems).
 - **`ctx.scenes.reload(sceneId)`** puts a loaded scene back as it was
   authored, at the next step: its objects return to their places, copies
   its scripts spawned go, its scripts start over and its sounds stop.

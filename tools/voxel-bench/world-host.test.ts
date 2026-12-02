@@ -16,6 +16,7 @@ import {
   instantiateRuntime,
   neutralFrame,
   registerSimulationModule,
+  SCENE_READY_WAIT_S,
   type BehaviorArtifact,
   type BehaviorVoxels,
   type Runtime,
@@ -1342,4 +1343,42 @@ describe('a scene ready after it is loaded (ctx.scenes.ready)', () => {
     expect(seen[ended - 1]!.phase).toBe('settling');
     expect(h.rt.dispose().ok).toBe(true);
   }, 120_000);
+
+  /** Scene b loaded with these objects and `waitReady`; the steps looked at until its transition ended (at most `steps`). */
+  const loadAndWatch = async (h: Harness, entities: readonly unknown[], steps: number): Promise<Seen[]> => {
+    expect(h.rt.requestScene!('load', 'scene-b', { waitReady: true }).ok).toBe(true);
+    for (const q of h.rt.takeSceneRequests!()) h.rt.provideScene!(q.sceneId, { ok: true, entities: entities as never });
+    const seen: Seen[] = [];
+    for (let i = 0; i < steps; i++) {
+      const s = await look(h, ['scene-b'], () => null);
+      seen.push(s);
+      if (s.phase === null && seen.some((x) => x.phase !== null)) break;
+    }
+    return seen;
+  };
+  const worldAt = (id: string, world: string, y: number): unknown => ({ id, components: { transform: { position: [0, y, 0], ...T }, voxelWorld: worldComponent(world) } });
+
+  it('comes for what can be ready: a world that could not be opened holds nothing up, and a focus outside the world\'s box waits for no chunk it cannot draw', async () => {
+    const h = await harness((p) => ({ ...p, open: (world: string, o?: never) => (world === 'gone' ? Promise.reject(new Error('no such world')) : p.open(world, o)) }));
+    // World `gone` fails to open; world `high` opens with its focus (its object, no camera) 10 km over the world's top.
+    const seen = await loadAndWatch(h, [worldAt('world-gone', 'gone', 0), worldAt('world-high', 'high', 10_000)], 3000);
+    expect(seen.some((s) => s.phase === 'settling')).toBe(true);
+    expect(seen.at(-1)).toMatchObject({ phase: null, ready: { 'scene-b': true } });
+    expect(h.rt.takeProblems!().map((p) => p.code)).not.toContain('scene_ready_timeout');
+    expect(h.rt.dispose().ok).toBe(true);
+  }, 120_000);
+
+  it('a transition waiting for a readiness that does not come ends after its bound, and says so', async () => {
+    // World `stuck` is opened and never answers: never ready.
+    const h = await harness((p) => ({ ...p, open: (world: string, o?: never) => (world === 'stuck' ? new Promise<never>(() => undefined) : p.open(world, o)) }));
+    const seen = await loadAndWatch(h, [worldAt('world-stuck', 'stuck', 0)], Math.ceil((SCENE_READY_WAIT_S / DT) * 2));
+    const settling = seen.filter((s) => s.phase === 'settling');
+    // Settling for the bound's game time (each look one step at least), then over with the scene still not ready.
+    expect(settling.length).toBeGreaterThan(0);
+    expect(seen.at(-1)).toMatchObject({ phase: null, ready: { 'scene-b': false } });
+    const problems = h.rt.takeProblems!();
+    expect(problems.map((p) => p.code)).toContain('scene_ready_timeout');
+    expect(problems.find((p) => p.code === 'scene_ready_timeout')!.message).toContain('scene "scene-b"');
+    expect(h.rt.dispose().ok).toBe(true);
+  }, 180_000);
 });

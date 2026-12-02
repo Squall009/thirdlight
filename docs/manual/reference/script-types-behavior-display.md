@@ -902,7 +902,9 @@ export interface SceneLoadOptions {
   /**
    * The transition ends only once the scene is ready (`ctx.scenes.ready`): its voxel worlds drawn and colliding round
    * the players, their far field in view. Until then it shows as `settling` (the scene is in, its unloads done) and the
-   * view stays faded out, so a loading screen lifts on a ready scene. Absent: false (it ends as the scene arrives).
+   * view stays faded out, so a loading screen lifts on a ready scene; after `SCENE_READY_WAIT_S` (30 s of game time)
+   * it ends anyway and says so (a `scene_ready_timeout` problem and a warning). Absent: false (it ends as the scene
+   * arrives).
    */
   waitReady?: boolean;
 }

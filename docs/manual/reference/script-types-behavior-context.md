@@ -706,7 +706,9 @@ export interface BehaviorSceneControl {
   /**
    * Whether a scene is ready, after it is loaded: the voxel worlds its objects name are drawn round the camera's focus
    * (the near chunks there sent to be drawn), collide under every character and have their far field in view. A scene
-   * that names no voxel world is ready when loaded. The light settling is not waited for.
+   * that names no voxel world is ready when loaded. Only what can be drawn is waited for: a focus outside a world's box
+   * waits for the box's nearest chunk while it is within the load ring, a character outside the world for nothing,
+   * and a world that could not be opened (warned) holds nothing up. The light settling is not waited for.
    * @graphPure
    * @graphNode Scene ready
    */

@@ -514,3 +514,4 @@ export {
 export { DIALOGUE_VOICE_LOOKAHEAD_LINES, dialogueVoicesAhead, type DialogueVoiceAhead } from './dialogue-ahead';
 // Collider shapes made from geometry (the editor's model colliders and the build's `_COL` parts make the same).
 export { convexHull2 } from '@thirdlight/project-model';
+export { SCENE_READY_WAIT_S } from './runtime-scenes';
