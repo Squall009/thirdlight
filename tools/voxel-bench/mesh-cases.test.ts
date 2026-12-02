@@ -10,7 +10,7 @@ import { chunkBase, coverage, exposedFaces, naiveOpenSegments, openSegments, tJu
 import { FEATURE_GROUND, featureCases, featuresStore } from './features';
 import { REFERENCE_GOLDENS, TERRAIN_NORMAL_GOLDENS } from './mesh-goldens';
 import { creaseAngles, goldenFailures, meshFeatures, meshFeaturesAtLevel, measureCases, measureNormals, referenceMesher, terrainMesher, type CaseResult, type NormalResult, type WorldMesh } from './mesh-cases';
-import { featureSpecs, measurePatch, type SeamResult } from './lod-seams';
+import { featureSpecs, measurePatch, MEET_WITHOUT_SEAM, type SeamResult } from './lod-seams';
 import { chunkMesherOf, MESHER_CANDIDATES, mesherCandidate } from './mesher-candidates';
 import { loadAreaCached } from './world-cache';
 import { compareSilhouettes, raysOut, SHELL_HOUSES, SHELL_VIEWS, shellMesh, shellStore, silhouette, unbalancedEdges } from './shell-cases';
@@ -452,7 +452,8 @@ describe('seams between levels (two-level patches cut through the hard cases)', 
       // The harness's own noise: rays the truth calls outside → inside that a one-level patch lets through.
       expect(r.truthRays, at).toBeGreaterThan(1000);
       expect(r.controlMisses, at).toEqual([0, 0]);
-      expect(by('none').crackRays, at).toBeGreaterThan(0);
+      // The cliff's two levels, both drawn soft, now meet without a seam at level 0 | 1; every other patch leaks.
+      if (!MEET_WITHOUT_SEAM.includes(at)) expect(by('none').crackRays, at).toBeGreaterThan(0);
       expect(by('transition').crackRays, at).toBe(0);
       // A coarse boundary vertex lies within its own cube, the finer boundary within half a fine cell of the plane:
       // measured 0.34–0.55 of a coarse cell here (the caves world reaches 5 m where the levels' tunnels differ).

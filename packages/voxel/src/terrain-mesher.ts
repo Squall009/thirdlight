@@ -36,8 +36,8 @@
  * quantised to whole position steps, so every chunk and section that meets
  * it computes the same bits; each sample edge belongs to one chunk. Only
  * column-lattice vertices are shared between cubes. Every other vertex is
- * kept strictly inside its own cube and off the cube's centre line, so it
- * never lands on another cube's vertex: a vertex's normal is then the one
+ * kept strictly inside its own cube and off its centre planes across (x and
+ * z, the faces between chunks), so it never lands on another cube's vertex: a vertex's normal is then the one
  * its own placement gives whichever cubes a section happens to reference,
  * and a chunk's joined sections are its whole derive triangle for triangle,
  * normals included.
@@ -434,11 +434,13 @@ export function terrainSurface(n: Neighbourhood): SurfaceBuffer {
       S ??= soft();
       cubeCorners(i);
       if (!placeSoft(S, i, FSX, FSZ, place)) placeMean();
+      // Off the cube's centre planes across (x and z): the centre line is a column-lattice vertex's, and a centre plane
+      // is the face between two chunks or nodes, where a vertex of one cube would leave an edge lying in the face.
       const qx0 = inside(x, place[0]!);
       const qy = inside(y, place[1]!);
-      const qz = inside(z, place[2]!);
-      // Off the cube's centre line, where only a column-lattice vertex may sit.
-      const qx = qx0 === (x + 2) * STEPS && qz === (z + 2) * STEPS ? qx0 + 1 : qx0;
+      const qz0 = inside(z, place[2]!);
+      const qx = qx0 === (x + 2) * STEPS ? qx0 + 1 : qx0;
+      const qz = qz0 === (z + 2) * STEPS ? qz0 + 1 : qz0;
       // Ground that is a heightfield round the vertex (a cube of a slope whose lattice height lies outside it) takes
       // the columns' slope, as the lattice vertices beside it do; else the blurred field's gradient at the quantised
       // place, so it is the same bits wherever the vertex is made.
