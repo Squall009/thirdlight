@@ -54,6 +54,8 @@ type Chunk = readonly [number, number, number];
 const EPS = 1 / 32;
 /** How far a carried top may run under ground past the nearest place its water shows (cells). */
 const UNDER_MARGIN = 1.5;
+/** How far a river's waterline may lie from the line its half width draws (cells). */
+const RIVER_WATERLINE_SLACK = 0.25;
 
 function box(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): Chunk[] {
   const out: Chunk[] = [];
@@ -175,14 +177,18 @@ interface Checked {
   /** Samples of carried tops under the ground, and those further than the margin from where their water shows. */
   underSamples: number;
   farUnder: string[];
+  /** The drawn ground and tops, and the checked area (world cells: x0, x1, z0, z1), for the waterline's shape. */
+  ground: Ground;
+  drawn: readonly Top[];
+  bounds: readonly number[];
 }
 
 /** Derives `chunks` (each with its ground) and checks the drawn tops of `inner` against the ground of all of them. */
 function check(s: PaletteStore, chunks: readonly Chunk[], inner: (c: Chunk) => boolean): Checked {
   const ground = new Ground();
   const tops: Top[] = [];
-  const out: Checked = { tops: 0, banks: 0, edges: 0, openEdges: [], shores: 0, gaps: [], underSamples: 0, farUnder: [] };
   const bounds = [Infinity, -Infinity, Infinity, -Infinity];
+  const out: Checked = { tops: 0, banks: 0, edges: 0, openEdges: [], shores: 0, gaps: [], underSamples: 0, farUnder: [], ground, drawn: tops, bounds };
   for (const c of chunks) {
     const d = deriveFromStore(s, c[0], c[1], c[2], WORLD_RULES);
     ground.add(d.ground, c);
@@ -304,6 +310,62 @@ function expectReached(name: string, t: Checked, least: { shores: number }, gent
   expect(gaps.slice(0, 5), `${name}: a shore column's water stops short of the ground`).toEqual([]);
 }
 
+/**
+ * Where a river's water meets its banks, measured across its course: the drawn ground sampled every quarter cell
+ * over the checked area (4 cells in from its sides), each crossing of the water's own surface between two samples
+ * found by interpolation, kept where it lies within 3 cells of the river's edge and 3 m or more from the course's
+ * ends (which stop square), and measured to the course's line: how far past the half width it lies (cells).
+ */
+function riverWaterline(t: Checked, samples: readonly number[]): { at: string; past: number }[] {
+  const own = new Map<number, number>();
+  for (const d of t.drawn) if (!d.bank) own.set(d.h, (own.get(d.h) ?? 0) + 1);
+  const h = [...own].sort((a, b) => b[1] - a[1])[0]![0] / S;
+  const C = 2;
+  // The course's line in cells, and its length to each sample.
+  const pts: number[][] = [];
+  for (let i = 0; i < samples.length; i += 4) pts.push([samples[i]! * C, samples[i + 2]! * C, (samples[i + 3]! * C) / 2]);
+  const along = [0];
+  for (let i = 1; i < pts.length; i++) along.push(along[i - 1]! + Math.hypot(pts[i]![0]! - pts[i - 1]![0]!, pts[i]![1]! - pts[i - 1]![1]!));
+  const total = along[along.length - 1]!;
+  const near = (x: number, z: number): { d: number; half: number; s: number } => {
+    let best = { d: Infinity, half: 0, s: 0 };
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const [ax, az, ah] = pts[i]!;
+      const [bx, bz, bh] = pts[i + 1]!;
+      const dx = bx! - ax!;
+      const dz = bz! - az!;
+      const u = Math.max(0, Math.min(1, ((x - ax!) * dx + (z - az!) * dz) / (dx * dx + dz * dz)));
+      const d = Math.hypot(ax! + dx * u - x, az! + dz * u - z);
+      if (d < best.d) best = { d, half: ah! + (bh! - ah!) * u, s: along[i]! + (along[i + 1]! - along[i]!) * u };
+    }
+    return best;
+  };
+  const [x0, x1, z0, z1] = [t.bounds[0]! + 4, t.bounds[1]! - 4, t.bounds[2]! + 4, t.bounds[3]! - 4];
+  const Q = 4;
+  const nx = (x1 - x0) * Q + 1;
+  const nz = (z1 - z0) * Q + 1;
+  const f = new Float64Array(nx * nz);
+  for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) f[i * nz + j] = t.ground.heightAt(x0 + i / Q, h, z0 + j / Q) - h;
+  const out: { at: string; past: number }[] = [];
+  const cross = (i: number, j: number, di: number, dj: number): void => {
+    const a = f[i * nz + j]!;
+    const b = f[(i + di) * nz + j + dj]!;
+    if (!Number.isFinite(a) || !Number.isFinite(b) || a >= 0 === b >= 0) return;
+    const u = a / (a - b);
+    const x = x0 + (i + di * u) / Q;
+    const z = z0 + (j + dj * u) / Q;
+    const n = near(x, z);
+    if (Math.abs(n.d - n.half) > 3 || n.s < 6 || n.s > total - 6) return;
+    out.push({ at: `${x.toFixed(2)},${z.toFixed(2)}`, past: n.d - n.half });
+  };
+  for (let i = 0; i < nx; i++)
+    for (let j = 0; j < nz; j++) {
+      if (i + 1 < nx) cross(i, j, 1, 0);
+      if (j + 1 < nz) cross(i, j, 0, 1);
+    }
+  return out;
+}
+
 describe('water runs to its banks: the liquid\'s tops carried under the drawn ground', () => {
   it('the town\'s ponds', { timeout: 120_000 }, () => {
     const s = createWorldStore(grid);
@@ -326,7 +388,16 @@ describe('water runs to its banks: the liquid\'s tops carried under the drawn gr
     const spline: SceneVoxelSpline = { sceneId: 'scene-main', entityId: 'river', position: WATER_RIVER.at, worlds: ['far'], spline: { points: WATER_RIVER.points.map((p) => ({ at: [...p] })), width: WATER_RIVER.width, voxels: { kind: 'river', material: BENCH_WATER_ID } } as never };
     const def = splineVoxelDefinition(spline, [])!;
     rewriteInWorld(SPLINE_WRITER, s, emptyWorldRecord(grid), def);
-    expectReached('bench river', check(s, a.chunks, a.inner), { shores: 100 });
+    const t = check(s, a.chunks, a.inner);
+    expectReached('bench river', t, { shores: 100 });
+    // The waterline follows the course's curve, never the cells' rows: every crossing of the surface by the drawn
+    // ground lies within a quarter cell of the line its half width draws (a waterline stepped along the cells wanders
+    // half a cell and more either side of it).
+    const line = riverWaterline(t, def.samples);
+    const past = line.map((p) => p.past).sort((p, q) => p - q);
+    console.log(`bench river waterline: ${line.length} crossings, ${past[0]?.toFixed(3)} … ${past[past.length - 1]?.toFixed(3)} cells past the half width (median ${past[past.length >> 1]?.toFixed(3)})`);
+    expect(line.length, 'waterline crossings measured').toBeGreaterThan(200);
+    expect(line.filter((p) => Math.abs(p.past) > RIVER_WATERLINE_SLACK).slice(0, 5)).toEqual([]);
   });
 
   it('the world\'s sea at its beach in the west valley', { timeout: 120_000 }, () => {

@@ -16,7 +16,7 @@ import { readValue, recordValue, SHAPE_FULL, valueMaterial, valueOf, valueRole, 
 import type { VoxelStoreCandidate } from '../store';
 import { decodeOverrides, encodeOverrides } from '../structure-overrides';
 import { fillShapeAt } from '../water/level-fill';
-import { SPLINE_WRITER, type SplineVoxelDefinition } from './spline-writer';
+import { RIVER_BANK_REACH_M, RIVER_BANK_SLOPE, RIVER_SINK_M, SPLINE_WRITER, type SplineVoxelDefinition } from './spline-writer';
 import { emptyWorldRecord, groundOf, rewriteInWorld, writeRecordOf, type WorldRecord } from './world-writer';
 
 const C = VOXEL_SIZE_M;
@@ -339,5 +339,80 @@ describe('spline writer: rivers', () => {
     }
     // An open end: nothing past the last point.
     expect(valueMaterial(val(s, 102, 3, 0))).toBe(MAT.grass);
+  });
+
+  /** A curving river 4 m wide on flat ground 2 m high (4 cells), with no bed of its own. */
+  const curving = (): SplineVoxelDefinition => ({ generator: 1, kind: 'river', material: MAT.water, bed: null, depth: 1, shoulder: null, clear: 0, samples: course([[0, 2, 0, 4], [20, 2, 12, 4], [30, 2, 30, 4], [50, 2, 38, 4]]), closed: false, bodies: [] });
+  /** A column's ground height (cells): its solid cells' fill from row −4 up. */
+  const groundHeight = (s: VoxelStoreCandidate, x: number, z: number): number => {
+    let h = -4;
+    for (let y = -4; y < 12; y++) {
+      const v = val(s, x, y, z);
+      if (v !== 0 && valueRole(v) !== R.liquid) h = y + valueShape(v) / SHAPE_FULL;
+    }
+    return h;
+  };
+  /** How far past the half width a column's centre lies (cells), measured to the curving course; null near its ends. */
+  const pastHalf = (x: number, z: number): number | null => {
+    const p = [[0, 0], [20, 12], [30, 30], [50, 38]];
+    let best: number | null = null;
+    for (let i = 0; i + 1 < p.length; i++) {
+      const d0 = across(p[i]![0]!, p[i]![1]!, p[i + 1]![0]!, p[i + 1]![1]!, x, z);
+      if (d0 !== null && (best === null || d0 < best)) best = d0;
+    }
+    return best === null ? null : (best - 2) / C;
+  };
+
+  it('slopes its banks through the water\'s surface at its half width, the surface a quarter metre under the course', () => {
+    const s = ground(grid, -16, 120, -24, 80, flat);
+    rewriteInWorld(SPLINE_WRITER, s, emptyWorldRecord(grid), curving());
+    const w = 4 - RIVER_SINK_M / C;
+    let banks = 0;
+    for (let x = 4; x <= 96; x++) {
+      for (let z = -8; z <= 70; z++) {
+        const e = pastHalf(x, z);
+        if (e === null || Math.abs(e) > 1) continue;
+        // Within a cell either side of the half width, the ground rises steadily through the surface (to its fill's
+        // sixteenths): under it inside, over it outside, so the soft ground's waterline is the course's curve.
+        const want = Math.min(4, w + e * RIVER_BANK_SLOPE);
+        expect(Math.abs(groundHeight(s, x, z) - want), `${x},${z} at ${e.toFixed(2)} cells`).toBeLessThanOrEqual(1 / 16 + 1e-9);
+        if (want > Math.floor(w) && want < 4) banks++;
+        // The water stands at the surface wherever the ground lies a row under it.
+        if (want <= Math.floor(w)) {
+          expect(valueRole(val(s, x, Math.floor(w), z)), `${x},${z} water`).toBe(R.liquid);
+          expect(valueShape(val(s, x, Math.floor(w), z))).toBe(fillShapeAt(w, Math.floor(w)));
+        }
+      }
+    }
+    // Cells filled to their share across the surface's row, along both banks of the whole course.
+    expect(banks).toBeGreaterThan(200);
+    // Past the bank's reach the ground is as it was.
+    expect(groundHeight(s, 25, 0)).toBe(4);
+    expect(RIVER_BANK_REACH_M / C).toBeGreaterThanOrEqual(RIVER_SINK_M / C / RIVER_BANK_SLOPE);
+  });
+
+  it('writes the same sloped banks at any chunk edge and in any chunk order', () => {
+    const run = (g: ChunkGrid, height = rolling): Map<string, number> => {
+      const s = ground(g, -16, 120, -24, 80, height);
+      rewriteInWorld(SPLINE_WRITER, s, emptyWorldRecord(g), curving());
+      const out = new Map<string, number>();
+      for (let x = -16; x <= 120; x++) for (let z = -24; z <= 80; z++) for (let y = -8; y < 12; y++) out.set(`${x},${y},${z}`, val(s, x, y, z));
+      return out;
+    };
+    const a = run(chunkGrid(32));
+    expect(run(chunkGrid(16))).toEqual(a);
+    const onFlat = run(chunkGrid(32), flat);
+    expect(run(chunkGrid(16), flat)).toEqual(onFlat);
+    const g = chunkGrid(32);
+    const s = ground(g, -16, 120, -24, 80, rolling);
+    const d = curving();
+    const fwd = writeRecordOf(SPLINE_WRITER, g, d, groundOf(s, emptyWorldRecord(g)));
+    const rev = emptyWorldRecord(g);
+    for (const k of [...fwd.chunks.keys()].reverse()) rev.chunks.set(k, writeRecordOf(SPLINE_WRITER, g, { ...d }, groundOf(s, emptyWorldRecord(g))).chunks.get(k)!);
+    expect(recordBytes({ ...rev, chunks: new Map([...rev.chunks].sort((p, q) => p[0] - q[0])) })).toBe(recordBytes(fwd));
+    // The banks are there to compare: on the flat ground (whole cells), ground cells filled to a share beside the water.
+    let banks = 0;
+    for (const v of onFlat.values()) if (v !== 0 && valueRole(v) !== R.liquid && valueShape(v) > 0 && valueShape(v) < SHAPE_FULL && valueMaterial(v) !== MAT.water) banks++;
+    expect(banks).toBeGreaterThan(200);
   });
 });

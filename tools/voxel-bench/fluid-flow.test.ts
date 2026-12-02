@@ -28,6 +28,7 @@ import {
   liquidFlowAt,
   liquidQuad,
   rewriteInWorld,
+  RIVER_SINK_M,
   SPLINE_WRITER,
   valueOf,
   VOXEL_ROLE,
@@ -195,10 +196,12 @@ describe('flow on real worlds', () => {
     for (let x = 0; x < 256; x++) for (let z = 0; z < 140; z++) {
       const near = curve.nearest((x + 0.5) * m, 0, (z + 0.5) * m, true);
       if (near.offset <= 2.05 || near.offset >= 2.45 || near.distance <= 0.5 || near.distance >= curve.length - 0.5) continue;
-      for (let r = Math.floor(near.y / m); r < Math.floor(near.y / m) + 4; r++) {
+      const from = Math.floor((near.y - RIVER_SINK_M) / m);
+      for (let r = from; r < from + 4; r++) {
         store.voxelAt(x, r, z, v);
         if (!wetsAsBank(valueOf(v))) continue;
-        expect(v.wetness, `bank at ${x},${r},${z}`).toBe(bankWetness(r * m - near.y));
+        // Wet from the water's surface, which lies under the course.
+        expect(v.wetness, `bank at ${x},${r},${z}`).toBe(bankWetness(r * m - (near.y - RIVER_SINK_M)));
         checked++;
       }
     }
