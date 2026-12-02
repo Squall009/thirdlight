@@ -358,6 +358,68 @@ bound and not on trigger transitions (D930); (5) TL-DEMO-05's anchor (already as
   sample a pixel); larger images are refused with the formats that read in strips named (TIFF, binary PGM, PFM, BMP,
   raw). The import's own bound (the window) holds for every format.
 
+### 49f-b independent review (2026-12-02)
+
+A fresh agent that built none of it read `c2e0ad71..f2cb4581` (31 commits) against §3 X8, §4 49f.9–49f.11, §7, §9,
+AGENTS.md and the charter. Nothing was run (read only). Rows D939–D941 opened.
+
+**Must**: none found. Every §4 row has code and a test at its boundary, each test shown red with its part removed
+(§9). Nothing stored, shipped or validated beyond X8 (the import's undo files are cache; derived 40/41 and spline
+writer v3 are version steps). No source file past 2,000 lines grew, no ratchet entry added, no history comment in
+added source, no role compared by id (`FILL_ROLE`, `isFillRole`, `openRolesAt`), no wall-clock assertion. geotiff
+3.0.5 pinned with its consumer (`check-deps.mjs:76`); EXRLoader is three's public loader behind its own entry, on the
+reviewed list (`check-boundaries.mjs:213`), loaded only by the backend; no private hook added.
+
+**Should**
+- D939: existing rivers keep spline writer v2 (flat banks, the stepped waterline D934 fixed) until their spline is
+  edited: a rewrite runs only when the definition's JSON differs between a command's scenes before and after
+  (`workspace/src/spline-commands.ts:62`), and both sides carry the current `generator` (`project-model/src/spline-voxels.ts:89`);
+  no open-time or regenerate-all path for splines, as buildings have. When an edit does rewrite one, the record puts
+  v2's cells back and hand edits follow the fit rule (`world-writer.ts:10-20`); undo is the command's.
+- D940: the heightmap readers decode an EXR whole before the pixel cap is checked (`backend/src/heightmap-readers.ts:202-209`,
+  cap at `:59`; the decoder's float data, the buffer's `slice` copy at `three-adapter/src/exr-decode.ts:22` and the flipped
+  copy, about 3 × 4 B a pixel), and an ASCII PGM's whole text is read and split before it (`:162-166`); a 16k² EXR (a
+  common Gaea/World Machine export) can take gigabytes of the backend before its refusal. The header gives the size first.
+- D941 (by reading, not seen): far water is carried a column of its level past every rectangle side whatever lies
+  there (`three-adapter/src/voxel-far-liquid.ts:256-259`), so where the ground beside drops (a fall's step, a perched
+  lake's rim, the world box's edge) a flat shelf of water stands over the drop, one far cell (metres at coarse
+  levels) wide. The test checks only a pond's grown extent (`voxel-far-liquid.test.ts`).
+- 49f.10's goal is not met on gentle shores and falls: the test asserts the sea beach's third-ring edges as the
+  allowed exception (`tools/voxel-bench/liquid-bank.test.ts:306-307`, D935) and the fall is not in it (D936). Heightmap
+  worlds, now the first workflow, make gentle coasts the common case; 49f.9's far tint step (D937, E19/E21) likewise
+  leaves "the ground does not change character with distance" partly unmet. §8's DONE rows say so; the owner should weigh it.
+- A copied constant: the bank's cover window `UNDER = 2`, `OVER = 3` (`voxel/src/derived-liquid-bank.ts:49-50`) is the
+  terrain mesher's `LATTICE_WINDOW` and `+ 1` (`terrain-mesher.ts:63`), which its comment names; a change to one leaves
+  the waterline measured on another ground than the one drawn. Import it.
+- 49f-a's note not rechecked: the hand-over lifts only out of solid cells (`runtime/src/voxel-floor.ts:187`), while the
+  soft fit's surface lies up to 0.56 cell over the cells' own in concave places (`soft-ground.test.ts:222-248`,
+  `MAX_OFF_CELLS` 0.75): a body handed over in an open cell under a dug floor's fillet is under the collision and not
+  lifted. No test of a hand-over onto soft ground; §9 does not mention it.
+
+**Notes**
+- The port's re-sweep after a refused snap (`physics-rapier/src/port3d.ts:1303`) sweeps with the character's own climb
+  limit, skipping the stricter collider limit's second sweep (`:1264`): rare (a static spec's `maxSlope`), one step.
+- The import's row window is bounded in rows, not bytes (`workspace/src/heightmap-source.ts:209-211`, Float64 rows, the
+  read and its row copies both live): at 0.25 m a pixel a tile row is ~1,026 rows, so a 32k-wide TIFF holds ~0.5 GB.
+- An import runs each tile row's tiles synchronously (`heightmap-write.ts:124-243`; one await a tile row): a 16 km import
+  blocks the backend's event loop for seconds at a time (the 49f-a ECONNRESET kind). Unmeasured.
+- The far soft normal ships as TSL (`voxel-far-brick-field.ts:167`) proven only through its CPU twin
+  (`voxel/src/far-bricks-soft.ts`, constants shared) and a WGSL compile; §9 says so.
+- §7 "49f.9, far bricks: not changed" is superseded by "far ground matched" below it; voxel-engine.md has the latter.
+- An import erases stamped props' cells above the new surface and empties water bodies' cells there until a later
+  stroke near them (no follow-ups, §7): the scene and the world disagree meanwhile. Logged as a default, not a row.
+- `heightmap-fixtures.ts` (encoders for the readers' tests) lives in the backend's `src`, exported through `testing.ts`.
+
+**For the owner's eyes** (nobody has seen them in motion or by hand): the Import heightmap… form (E20 only as a
+still), a heightmap world walked at ground level, the soft banks and foam bands while the water moves, a swimmer
+climbing out onto a soft bank, the far ground's tint step at the near ring (D937), the rivers' darker bank band (L40).
+
+**Defaults in §7 worth a question** (at most five): (1) an import closes the world's undo line (earlier strokes no
+longer undoable) and does not refill water, fog, props or plants; (2) rivers 0.25 m under the course with a 1 m bank
+cut, and existing rivers left on v2 until edited (D939); (3) one softness for all natural ground: cliffs and terrace
+lips rounded, no sharp-rock option; (4) far occlusion over 0.75 read open (inner corners lose their darkening) and the
+far cache rebake that would cure D830/D937 at the source; (5) 3 bank rings (the derive's pad) against gentle beaches (D935).
+
 ## 8. Progress
 
 | Item | Status |
