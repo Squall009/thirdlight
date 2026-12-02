@@ -36,7 +36,7 @@ describe('check --failed: which failed unit files run alone', () => {
 });
 
 describe('check --failed: the digests it compares', () => {
-  it('the code digest follows code, tracked or untracked, and not the docs; a file digest is its text, null when gone', () => {
+  it('the code digest follows code and the manual, tracked or untracked, and not the other docs; a file digest is its text, null when gone', () => {
     const root = mkdtempSync(join(tmpdir(), 'gate-failed-'));
     try {
       const git = (...args) => execFileSync('git', args, { cwd: root, stdio: 'pipe' });
@@ -54,6 +54,13 @@ describe('check --failed: the digests it compares', () => {
       writeFileSync(join(root, 'README.md'), 'hello\n');
       mkdirSync(join(root, 'out'));
       writeFileSync(join(root, 'out', 'log.txt'), 'x\n');
+      expect(codeDigest(root)).toBe(first);
+      // The manual is read by tests: an edit there does.
+      mkdirSync(join(root, 'docs', 'manual'));
+      writeFileSync(join(root, 'docs', 'manual', 'page.md'), 'one\n');
+      const manual = codeDigest(root);
+      expect(manual).not.toBe(first);
+      rmSync(join(root, 'docs', 'manual'), { recursive: true, force: true });
       expect(codeDigest(root)).toBe(first);
       // A code edit, staged or not, and a new untracked code file each do.
       writeFileSync(join(root, 'src', 'a.ts'), 'export const a = 2;\n');
