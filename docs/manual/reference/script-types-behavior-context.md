@@ -704,6 +704,14 @@ export interface BehaviorSceneControl {
    */
   loaded(): readonly string[];
   /**
+   * Whether a scene is ready, after it is loaded: the voxel worlds its objects name are drawn round the camera's focus
+   * (the near chunks there sent to be drawn), collide under every character and have their far field in view. A scene
+   * that names no voxel world is ready when loaded. The light settling is not waited for.
+   * @graphPure
+   * @graphNode Scene ready
+   */
+  ready(sceneId: string): boolean;
+  /**
    * The scenes being loaded (asked for, not yet in), in request order.
    * @graphPure
    * @graphNode Loading scenes
@@ -1046,24 +1054,5 @@ export interface BehaviorTimers {
    * @graphLabel name timer
    */
   cancel(name: string): boolean;
-}
-```
-
-<a id="script-type-behavior-random"></a>
-## `BehaviorRandom`
-
-```ts
-/**
- * `ctx.random` — the instance's main seeded stream, plus named sub-streams.
- */
-export interface BehaviorRandom extends BehaviorRandomStream {
-  /**
-   * An independent named stream of this object (the same name gives the same stream):
-   * draws from one never shift the numbers of another, so adding a draw for loot does
-   * not change the numbers used for movement. Names: 1–64 characters of letters, digits,
-   * `_ . : -`; at most 64 streams per object.
-   * @graphLabel name stream
-   */
-  stream(name: string): BehaviorRandomStream;
 }
 ```

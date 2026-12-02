@@ -168,6 +168,27 @@ Questions left, answered by the owner the same day:
   world object's Inspector section: Rename world… renames the world it names; Delete a world… offers the project's
   other worlds (the named one cannot go) with an inline confirm.
 
+- **49f.5, texture arrays at Play's start** (default chosen, owner to confirm): a Play (and the build made ahead of
+  one) never waits for a voxel map's texture array to be encoded. A map whose array is not made draws the newest
+  preview an editor view made of it (held in the backend's memory until the array lands, never stored), else every
+  voxel map draws its plain look (near-white ground on the town: `~/.cache/thirdlight-phase49f/work/49f.5/shots-cold/
+  play-1.png`); the array goes on being made and the next Play has it; a running Play does not take it when it lands.
+  An export always waits. The start answer counts the maps not at full size (`textureStandIns`).
+- **49f.5, level swaps** (default chosen, owner to confirm): the seams a level swap waits on go in the pool's near
+  lane (they were in the mip lane, behind the load ring's outer loads and derives).
+- **49f.5, TL-DEMO-03** (default chosen, owner to confirm): `GET /api/v1/projects/:projectId/play/progress` (protocol
+  `PlayStartProgress`) names the stage a start is preparing (the start route's stages, the closure's inside), kept
+  until the route ends even when its caller gave up; the editor reads it every 0.5 s while its start request is open,
+  shows it beside the Play button (disabled meanwhile) and names it in a refused start's notice; `tl_play_start` adds
+  `startProgress` when the start does not answer within its bound or answers 5xx (a proxy's 504).
+- **49f.5, ready** (default chosen, owner to confirm): `ctx.scenes.ready(sceneId)` reads the simulation's side: the
+  near field draws the chunk at each named world's focus (the camera's, else the world object's; the swap sent to the
+  page, not acknowledged by it), every character's column collides, the far field's first nodes are drawn (a far cache
+  still being built holds it). A scene with no voxel world is ready when loaded. A transition waits for it only with
+  the load option `waitReady: true` (absent: as before); it then shows `settling` once its scene is in (its unloads done
+  at arrival, as before) and the view fades back in when ready. A trigger's transition does not wait (a trigger field
+  would be stored: owner).
+
 ## 8. Progress
 
 | Item | Status |
@@ -177,7 +198,7 @@ Questions left, answered by the owner the same day:
 | 49f.2 | DONE 2026-12-02: G23 both halves: the hand-over lifts only out of the solid cells a body's feet are in (no roof lift under a 3 m ceiling); `collisionReadyAt` waits for each structure grid's collision ring round the body (a grid chunk counted once its ground was whole, built into the grid's body); three tests with the real streamer and Rapier (§9) |
 | 49f.3 | DONE 2026-12-02: G29 a chunk with a section stranded at the ring's edge is walked; a query waits for a resident chunk whose results are coming (no `unknown (from)` there); G22 `tl_game_observe` section `voxels` (rooms, portals, newest paths); D928 opened; real-worker tests (§9) |
 | 49f.4 | DONE 2026-12-02: X3 `deleteVoxelWorld` (refused `world_in_use` naming the objects; folder and far cache moved aside, undo exact) and `renameVoxelWorld` (folders moved, every naming object re-pointed by `setComponent`, one step); a far build in flight cancelled; Inspector Rename world… / Delete a world… with a confirm; over HTTP and workspace tests (§9) |
-| 49f.5 | not started |
+| 49f.5 | DONE 2026-12-02: first voxels within 4 s of Play (town cold was 38.3 s: a start no longer waits for texture encodes; swap seams in the near lane); `GET …/play/progress`, the Play button shows the stage, a timed-out start names it (TL-DEMO-03); `ctx.scenes.ready` and `waitReady` transitions; tests at each boundary (§9) |
 | 49f.6 | not started |
 | 49f.7 | not started |
 | 49f.8 | not started |
@@ -544,3 +565,25 @@ s): the near ring now arrives in more, smaller swaps while the outer ring loads,
 settle reads; nothing is missing at the end (the same final counts). Not reproduced here: a minute warm; the owner's
 RTX 5090 Play ran against this host's backend, whose encoder (one worker under 8 GiB) is what the minute was
 (inferred, not measured on the owner's machine).
+
+**TL-DEMO-03: the stage a start prepares** (backend `play-start-progress.ts`, protocol `PlayStartProgress`, editor
+`session/play-start-watch.ts`, the toolbar, MCP `tools.ts`). Proven by `tests/integration/play-start/play-start.test.ts`
+(the stage named from the stages ended so far, the closure's inside; over HTTP every reading taken while the first
+start ran named a known stage, in the start's order; idle answers `starting: false`) and
+`packages/editor/src/session/play-start-watch.test.ts` (read each interval until stopped, the stage shown in whole
+seconds, a failed read skipped, a refused start's notice naming its stage). `tl_play_start`'s `startProgress` on a
+timeout is not proven by a test: no start could be held long enough in Node to time out deterministically (a 2048²
+texture changed on disk did not hold the check stage past 100 ms); the first cut dropped the progress when the
+caller's connection closed, found while trying, and it now lives until the route ends.
+
+**`ctx.scenes.ready`** (runtime `voxel-ready.ts`, `voxel-worlds.ts` `readyFor`, `runtime-scenes.ts`, `scene-control.ts`;
+voxel `nearFieldDraws`). Proven by `tools/voxel-bench/world-host.test.ts` "a scene ready after it is loaded" (a runtime
+with a world streaming region files through real workers, Rapier): the start scene's `ready` is false until the near
+field draws its focus chunk and true from then on (never true while it did not), an empty scene loaded later is ready;
+a load with `waitReady` shows `settling` while its world is in and not ready and ends on a ready scene. And
+`collision-ready.test.ts`: a world is not ready round a body whose column is not settled, and is once it settles.
+Broken on purpose: readiness ignoring the worlds (both runtime tests red); `waitReady` ignored at arrival (the
+transition test red). Docs: the game-flow concept page, the Play tools page, the generated script reference, MCP text.
+
+**Check**: see below.
+

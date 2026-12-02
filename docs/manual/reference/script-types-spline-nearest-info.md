@@ -1,8 +1,22 @@
-# Script API types (from `BehaviorVoxelWorld`)
+# Script API types (from `SplineNearestInfo`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-spline-nearest-info"></a>
+## `SplineNearestInfo`
+
+```ts
+/** The nearest place on a spline to a point. */
+export interface SplineNearestInfo {
+  /** Metres along the curve. */
+  readonly distance: number;
+  readonly position: readonly [number, number, number];
+  /** Metres from the point to the curve. */
+  readonly offset: number;
+}
+```
 
 <a id="script-type-behavior-voxel-world"></a>
 ## `BehaviorVoxelWorld`

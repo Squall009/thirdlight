@@ -28,7 +28,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createPhysicsPort3D } from '@thirdlight/physics-rapier';
-import { VoxelWorldHost, type VoxelHostEvents } from '@thirdlight/runtime';
+import { VoxelWorldHost, worldReadyAround, type VoxelHostEvents } from '@thirdlight/runtime';
 import { anchoredDefinition, boxChunks, BUILDING_GENERATOR, BUILDING_GENERATOR_VERSION, chunkGrid, chunkOfKey, createDenseChunk, createWorldStore, downsampleMip, encodeDenseChunk, FAR_GROUND_LEVEL, FarNodeIndex, gridChunkExtent, mipChildren, mipNodeKey, parseStructureDefinition, VOXEL_ROLE, VOXEL_SIZE_M, WorkerPool, type ChunkSource, type DenseChunk, type FarNodeSource, type JobRequest, type MipNode, type PaletteStore, type PoolWorker, type RegionChunkRead, type VoxelRecord, type VoxelStreamer } from '@thirdlight/voxel';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { RegionSet } from './regions';
@@ -156,9 +156,12 @@ describe('a voxel world under a body', () => {
     expect(streamer!.chunkReady(0, cy, 0)).toBe(false);
     // The column is not settled: the ground under the point is in a section still waiting.
     expect(host.collisionReadyAt(at[0], at[2])).toBe(false);
+    // Nor is the world ready round a body standing there (its scene's `ctx.scenes.ready`), its focus chunk drawn or not.
+    expect(worldReadyAround(host, at, [at])).toBe(false);
     // Chunk 1 lands: every section derives, and the column settles on the ground's body.
     for (const go of queue.splice(0)) go();
     await until('the column to settle', () => host.collisionReadyAt(at[0], at[2]));
+    await until('the world to be ready round the body', () => worldReadyAround(host, at, [at]));
     // The column may settle on the chunk's collision-only result first (its body stands for the ground until the full
     // result lands): under load that result can come a step before the full one, so the full one is waited for.
     await until('the ground chunk\u2019s full result', () => streamer!.chunkReady(0, cy, 0));

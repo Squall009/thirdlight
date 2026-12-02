@@ -1,8 +1,27 @@
-# Script API types (from `BehaviorSignals`)
+# Script API types (from `BehaviorRandom`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-random"></a>
+## `BehaviorRandom`
+
+```ts
+/**
+ * `ctx.random` — the instance's main seeded stream, plus named sub-streams.
+ */
+export interface BehaviorRandom extends BehaviorRandomStream {
+  /**
+   * An independent named stream of this object (the same name gives the same stream):
+   * draws from one never shift the numbers of another, so adding a draw for loot does
+   * not change the numbers used for movement. Names: 1–64 characters of letters, digits,
+   * `_ . : -`; at most 64 streams per object.
+   * @graphLabel name stream
+   */
+  stream(name: string): BehaviorRandomStream;
+}
+```
 
 <a id="script-type-behavior-signals"></a>
 ## `BehaviorSignals`
@@ -1129,32 +1148,5 @@ export interface BehaviorStats {
   readonly lighting: BehaviorStatsLighting;
   /** The window the times are measured over (ms). */
   readonly windowMs: number;
-}
-```
-
-<a id="script-type-behavior-display"></a>
-## `BehaviorDisplay`
-
-```ts
-/**
- * `ctx.display`: the frame-rate cap — the most frames per second the page
- * draws, so a game that needs no more than 30 or 60 does not drain a phone's
- * battery at the display's 120 Hz. Game time is unaffected (the simulation
- * keeps its fixed step). Presentation, not simulation state: not in the
- * digest or a save; a game keeps a player's choice in its settings document
- * (a settings field bound to `frameRateCap`). Starts at the project's
- * `frame_rate_cap` setting.
- */
-export interface BehaviorDisplay {
-  /**
-   * The cap in frames per second (30, 60 or 120), or null for none (the display's rate).
-   * @graphNode Frame-rate cap
-   */
-  readonly frameRateCap: number | null;
-  /**
-   * Cap the frame rate at 30, 60 or 120 fps, or null (or 0) for none (the display's rate); false for any other value (nothing changes).
-   * @graphNode Set frame-rate cap
-   */
-  setFrameRateCap(fps: number | null): boolean;
 }
 ```

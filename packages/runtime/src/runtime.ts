@@ -292,6 +292,7 @@ export class RuntimeInstance implements Runtime {
       detach: (ids, colliderIds, what, how) => rt.entities.detach(ids, colliderIds, what, how),
       playersArrive: (frozen, placeReturning) => rt.entities.playersArrive(frozen, placeReturning),
       notifyLoaded: (frozen) => rt.entities.notifyLoaded(frozen),
+      worldsReady: (ids) => rt.entities.voxels.readyFor(ids),
       removeSpawned: (ids) => rt.entities.removeSpawnedIds(ids),
       copiesOf: (sceneId) => rt.entities.copiesOf(sceneId),
     }, args.sceneRows, args.startBatches, args.sceneList ?? []);

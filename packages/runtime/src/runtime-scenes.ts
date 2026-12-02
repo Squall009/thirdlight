@@ -66,6 +66,8 @@ export interface SceneHost {
   playersArrive(frozen: readonly EntityV3[], placeReturning: boolean): boolean;
   /** Tell the phased modules about arrived entities; false after a fail-stop. */
   notifyLoaded(frozen: readonly EntityV3[]): boolean;
+  /** Whether the voxel worlds the objects `ids` name are ready round the players (true: they name none). */
+  worldsReady(ids: ReadonlySet<string>): boolean;
   /** Remove spawned copies (and what belongs to them). */
   removeSpawned(ids: ReadonlySet<string>): void;
   /** The spawned copies a scene's objects made (a reload removes them). */
@@ -96,6 +98,8 @@ export class RuntimeScenes {
    * happen at one step boundary. `outLeft`: steps of fade-out still to go.
    */
   private readonly transitions = new Map<string, TransitionSpec & { readonly fadeSteps: number; outLeft: number }>();
+  /** Transitions whose scene is in and waits to be ready (`waitReady`; keyed by it): the view stays faded out. */
+  private readonly settling = new Map<string, TransitionSpec>();
   /** The last swap a transition made (the page fades back in once it drew that revision). */
   private lastSwap: { readonly scene: string; readonly revision: number; readonly seconds: number; readonly color: string } | null = null;
   private loadingViewCache: { key: string; view: SceneLoadingView } | null = null;
@@ -136,6 +140,7 @@ export class RuntimeScenes {
       loadingView: () => this.loadingView(),
       activeScene: () => this.host.environment.activeScene(),
       push: (op) => void this.stepOps.push(op),
+      ready: (sceneId) => this.ready(sceneId),
     };
     this.control = createSceneControl(this.requestHost);
   }
@@ -200,6 +205,12 @@ export class RuntimeScenes {
     return this.host.spawned().get(id) ?? this.host.kept.orphan(id);
   }
 
+  /** Whether a scene is ready: loaded, and the voxel worlds its objects name drawn and colliding round the players. */
+  ready(sceneId: string): boolean {
+    const b = this.batches.get(sceneId);
+    return b !== undefined && this.host.worldsReady(b.ids);
+  }
+
   /** The scenes being loaded, the transition waiting and the last swap (unchanged views are the same object). */
   loadingView(): SceneLoadingView {
     const loading: string[] = [];
@@ -209,6 +220,11 @@ export class RuntimeScenes {
       if (this.status.get(scene) !== 'loading') continue;
       const fade = t.fadeSteps === 0 ? 1 : Math.round((1 - t.outLeft / t.fadeSteps) * 1000) / 1000;
       transition = { scene, phase: t.outLeft > 0 ? 'out' : 'loading', fade, seconds: t.fade, color: t.color, unload: t.unload };
+      break;
+    }
+    // A scene in that waits to be ready: the view stays faded out.
+    if (transition === null) for (const [scene, t] of this.settling) {
+      transition = { scene, phase: 'settling', fade: 1, seconds: t.fade, color: t.color, unload: t.unload };
       break;
     }
     const key = `${loading.join(',')}|${transition === null ? '' : `${transition.scene}:${transition.phase}:${transition.fade}`}|${this.lastSwap?.revision ?? -1}`;
@@ -355,6 +371,13 @@ export class RuntimeScenes {
       t.outLeft = stepped ? t.outLeft - 1 : 0;
       this.loadingViewCache = null;
     }
+    // A scene in that waited to be ready ends its transition once it is (the page fades back in); one unloaded meanwhile drops it.
+    for (const [sceneId, t] of [...this.settling]) {
+      if (this.batches.has(sceneId) && !this.ready(sceneId)) continue;
+      this.settling.delete(sceneId);
+      if (this.batches.has(sceneId)) this.lastSwap = { scene: sceneId, revision: this.revision, seconds: t.fade, color: t.color };
+      this.loadingViewCache = null;
+    }
     if (this.readyLoads.size === 0) return true;
     // The time a step boundary spends preparing loaded scenes' entities (copying and freezing them) before it
     // attaches them, the frame arbiter's slice: a large scene is prepared over several steps and attached in one.
@@ -392,7 +415,9 @@ export class RuntimeScenes {
         else this.reactivateIfGone();
       }
       if (t !== undefined) {
-        this.lastSwap = { scene: sceneId, revision: this.revision, seconds: t.fade, color: t.color };
+        // With `waitReady` the view fades back in once the scene is ready (at a later boundary), not as it arrives.
+        if (t.waitReady === true && this.batches.has(sceneId)) this.settling.set(sceneId, t);
+        else this.lastSwap = { scene: sceneId, revision: this.revision, seconds: t.fade, color: t.color };
         this.loadingViewCache = null;
       }
     }
@@ -526,6 +551,7 @@ export class RuntimeScenes {
     this.pendingReloads.clear();
     // Transitions and their fades do not outlive the run.
     this.transitions.clear();
+    this.settling.clear();
     this.lastSwap = null;
     this.loadingViewCache = null;
     // A scene transition's arrival, a spawn facing and scripts' impulses do not outlive the run.

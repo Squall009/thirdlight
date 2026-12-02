@@ -1,8 +1,35 @@
-# Script API types (from `BehaviorLighting`)
+# Script API types (from `BehaviorDisplay`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-display"></a>
+## `BehaviorDisplay`
+
+```ts
+/**
+ * `ctx.display`: the frame-rate cap — the most frames per second the page
+ * draws, so a game that needs no more than 30 or 60 does not drain a phone's
+ * battery at the display's 120 Hz. Game time is unaffected (the simulation
+ * keeps its fixed step). Presentation, not simulation state: not in the
+ * digest or a save; a game keeps a player's choice in its settings document
+ * (a settings field bound to `frameRateCap`). Starts at the project's
+ * `frame_rate_cap` setting.
+ */
+export interface BehaviorDisplay {
+  /**
+   * The cap in frames per second (30, 60 or 120), or null for none (the display's rate).
+   * @graphNode Frame-rate cap
+   */
+  readonly frameRateCap: number | null;
+  /**
+   * Cap the frame rate at 30, 60 or 120 fps, or null (or 0) for none (the display's rate); false for any other value (nothing changes).
+   * @graphNode Set frame-rate cap
+   */
+  setFrameRateCap(fps: number | null): boolean;
+}
+```
 
 <a id="script-type-behavior-lighting"></a>
 ## `BehaviorLighting`
@@ -872,6 +899,12 @@ export interface SceneLoadOptions {
   fade?: number;
   /** The fade's colour ("#rrggbb"; absent: black). */
   fadeColor?: string;
+  /**
+   * The transition ends only once the scene is ready (`ctx.scenes.ready`): its voxel worlds drawn and colliding round
+   * the players, their far field in view. Until then it shows as `settling` (the scene is in, its unloads done) and the
+   * view stays faded out, so a loading screen lifts on a ready scene. Absent: false (it ends as the scene arrives).
+   */
+  waitReady?: boolean;
 }
 ```
 
@@ -895,7 +928,8 @@ export type SceneStatus = 'unloaded' | 'loading' | 'loaded';
  */
 export interface SceneTransitionView {
   readonly scene: string;
-  readonly phase: 'out' | 'loading';
+  /** `out` while the view fades out, `loading` while the scene is read and prepared, `settling` while a scene in waits to be ready (`waitReady`). */
+  readonly phase: 'out' | 'loading' | 'settling';
   /** How far the view has faded out (0–1; 1 for a transition without a fade). */
   readonly fade: number;
   /** The fade's length (seconds; 0: none) and colour. */
@@ -1360,19 +1394,5 @@ export interface SplinePose {
   /** Metres across, and degrees of roll. */
   readonly width: number;
   readonly roll: number;
-}
-```
-
-<a id="script-type-spline-nearest-info"></a>
-## `SplineNearestInfo`
-
-```ts
-/** The nearest place on a spline to a point. */
-export interface SplineNearestInfo {
-  /** Metres along the curve. */
-  readonly distance: number;
-  readonly position: readonly [number, number, number];
-  /** Metres from the point to the curve. */
-  readonly offset: number;
 }
 ```

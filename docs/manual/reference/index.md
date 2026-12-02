@@ -32,10 +32,10 @@ What the engine offers, generated from its source: the objects, components and c
 | [Types (QualityLevelPost to UpdatePrefabArgs)](types-q-u.md) | 86 sections |
 | [Types (V3OwnedComponent to WindOctave)](types-v-w.md) | 26 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
-| [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 20 sections |
-| [Script API types (from `BehaviorSignals`)](script-types-behavior-signals.md) | 27 sections |
-| [Script API types (from `BehaviorLighting`)](script-types-behavior-lighting.md) | 61 sections |
-| [Script API types (from `BehaviorVoxelWorld`)](script-types-behavior-voxel-world.md) | 59 sections |
+| [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 19 sections |
+| [Script API types (from `BehaviorRandom`)](script-types-behavior-random.md) | 27 sections |
+| [Script API types (from `BehaviorDisplay`)](script-types-behavior-display.md) | 61 sections |
+| [Script API types (from `SplineNearestInfo`)](script-types-spline-nearest-info.md) | 60 sections |
 | [Script API types (from `VoxelWalkOptions`)](script-types-voxel-walk-options.md) | 41 sections |
 | [Node graphs](graphs.md) | Graph kinds |
 | [Graph: Animator layer](graph-animator.md) | Animator layer, States |
@@ -44,9 +44,9 @@ What the engine offers, generated from its source: the objects, components and c
 | [Graph: Visual script (part 1, from Visual script)](graph-behavior-1.md) | Visual script, Events, Flow, Variables, Functions, Constants, Maths, Logic, Text, Vectors, Lists |
 | [Graph: Visual script (part 2, from Index of (`list.indexOf`))](graph-behavior-2.md) | Maps, Random, Debug, Script, Action, Intents, Settings, Physics |
 | [Graph: Visual script (part 3, from Character state (`api.physics.characterState`))](graph-behavior-3.md) | Tags, World, Scenes, Input, Animator, Timers, Signals, Messages, Game, Health |
-| [Graph: Visual script (part 4, from Health events (`api.health.events`))](graph-behavior-4.md) | Patrol, Hitbox, Collectible, Character, Look, Audio, Effects, Decals, Save, Splines, Voxels, Camera |
-| [Graph: Visual script (part 5, from Set camera rig (`api.camera.set`))](graph-behavior-5.md) | Sockets, Materials, Saves, Assets, UI, Stats, Display, Lighting, Dialogue |
-| [Graph: Visual script (part 6, from Line seen (`api.dialogue.seen`))](graph-behavior-6.md) | Modes, Lifecycle, Timeline, Environment, Entity, Shell |
+| [Graph: Visual script (part 4, from Damage (`api.health.damage`))](graph-behavior-4.md) | Patrol, Hitbox, Collectible, Character, Look, Audio, Effects, Decals, Save, Splines, Voxels, Camera |
+| [Graph: Visual script (part 5, from Deactivate camera (`api.camera.deactivate`))](graph-behavior-5.md) | Sockets, Materials, Saves, Assets, UI, Stats, Display, Lighting, Dialogue |
+| [Graph: Visual script (part 6, from Dialogue event (`api.dialogue.event`))](graph-behavior-6.md) | Modes, Lifecycle, Timeline, Environment, Entity, Shell |
 | [Graph: Script function (part 1, from Script function)](graph-behavior-function-1.md) | 32 sections |
 | [Graph: Script function (part 2, from Input)](graph-behavior-function-2.md) | 24 sections |
 | [Graph: Script function (part 3, from Stats)](graph-behavior-function-3.md) | Stats, Display, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity, Shell |

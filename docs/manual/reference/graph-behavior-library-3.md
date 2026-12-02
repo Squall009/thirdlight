@@ -51,9 +51,9 @@ The Shared script function node catalogue: port types, then each category's node
 - [Set dialogue auto](graph-behavior-5.md#node-behavior--api-dialogue-set-auto) (`api.dialogue.setAuto`, as in `behavior`): The player's auto-advance (null: the project's setting).
 - [Set text speed](graph-behavior-5.md#node-behavior--api-dialogue-set-text-speed) (`api.dialogue.setTextSpeed`, as in `behavior`): The player's text speed in characters per second (0: whole lines at once; null: the project's setting).
 - [Dialogue events](graph-behavior-5.md#node-behavior--api-dialogue-events) (`api.dialogue.events`, as in `behavior`): The dialogue events of the previous step (line starts and ends, choices, picks, signals, starts and ends), in order.
-- [Dialogue event](graph-behavior-5.md#node-behavior--api-dialogue-event) (`api.dialogue.event`, as in `behavior`): The first dialogue event of the previous step of this kind (and signal name), or null.
-- [Dialogue variable](graph-behavior-5.md#node-behavior--api-dialogue-get) (`api.dialogue.get`, as in `behavior`): A dialogue variable (null when unset).
-- [Set dialogue variable](graph-behavior-5.md#node-behavior--api-dialogue-set) (`api.dialogue.set`, as in `behavior`): Set a dialogue variable (conditions and effects read and write them); false for a bad name or value.
+- [Dialogue event](graph-behavior-6.md#node-behavior--api-dialogue-event) (`api.dialogue.event`, as in `behavior`): The first dialogue event of the previous step of this kind (and signal name), or null.
+- [Dialogue variable](graph-behavior-6.md#node-behavior--api-dialogue-get) (`api.dialogue.get`, as in `behavior`): A dialogue variable (null when unset).
+- [Set dialogue variable](graph-behavior-6.md#node-behavior--api-dialogue-set) (`api.dialogue.set`, as in `behavior`): Set a dialogue variable (conditions and effects read and write them); false for a bad name or value.
 - [Line seen](graph-behavior-6.md#node-behavior--api-dialogue-seen) (`api.dialogue.seen`, as in `behavior`): The line (or option) was seen: "dialogueId/nodeId".
 
 <a id="graph-behavior-library--modes"></a>

@@ -39,6 +39,7 @@ import { courseIndex, fallPointsIn, PROP_SAMPLES_PER_AXIS, propClearances, surfa
 import type { PhysicsPort3D } from './ports';
 import type { BehaviorVoxels, BehaviorVoxelWorld, VoxelChange, VoxelMismatch, VoxelPathAnswer, VoxelRayOptions, VoxelReachAnswer, VoxelRefused, VoxelRestoreResult, VoxelRings, VoxelSaveAnswer, VoxelSurfaceOptions, VoxelWaitAnswer, VoxelWalkOptions } from './voxel-api';
 import { noPathAnswer, noReachAnswer } from './voxel-paths';
+import { worldReadyAround } from './voxel-ready';
 import { VoxelWorldHost, type VoxelWorldPorts } from './voxel-world-host';
 import type { PortalProp } from './voxel-portals';
 import type { WorldTransform } from './world-transform';
@@ -653,6 +654,27 @@ export class RuntimeVoxels {
     if (level === undefined) return;
     this.level = level;
     for (const held of this.worlds.values()) held.host.setQuality(level);
+  }
+
+  /**
+   * Whether the worlds the objects `ids` name (a scene's) are ready round where the game is played: each drawn round
+   * its focus (the one it streams round), colliding under every character, its far field in view (`voxel-ready.ts`).
+   * True when they name none.
+   */
+  readyFor(ids: ReadonlySet<string>): boolean {
+    const v = this.view;
+    const characters: number[][] = [];
+    for (const id of v.characters()) {
+      const p = v.positionOf(id);
+      if (p !== undefined) characters.push([p[0]!, p[1]!, p[2]!]);
+    }
+    const camera = v.camera();
+    for (const held of this.worlds.values()) {
+      if (!held.objects.some((o) => ids.has(o))) continue;
+      const at = camera ?? v.positionOf(held.objects[0]!) ?? [0, 0, 0];
+      if (!worldReadyAround(held.host, at, characters)) return false;
+    }
+    return true;
   }
 
   /** Whether any world is loaded (bodies then wait for its collision: body-suspension.ts). */

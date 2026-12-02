@@ -20,6 +20,17 @@ few engine tools. This keeps the engine usable for any kind of game.
   loaded, such as a start scene that holds a kept player, stays the active
   look while levels come and go: call `setActive` for each level whose own
   look should show.
+- **Loaded, then ready.** A scene is `loaded` the step its objects are in;
+  a voxel world it names then still streams in. **`ctx.scenes.ready(sceneId)`**
+  is true once the scene is loaded and every voxel world its objects name is
+  drawn round the camera's focus (the chunks there sent to be drawn), collides
+  under every character, and has its far field in view (a far cache still
+  being built holds this). A scene with no voxel world is ready when loaded.
+  The light does not have to settle: a ready scene may still be lighting up.
+  A load with **`waitReady: true`** is a transition that ends only on a ready
+  scene: once the scene is in (its unloads done), `ctx.scenes.transition()`
+  shows it as `settling` and the view stays faded out until it is ready, so a
+  loading screen lifts on a world that is there.
 - **`ctx.scenes.reload(sceneId)`** puts a loaded scene back as it was
   authored, at the next step: its objects return to their places, copies
   its scripts spawned go, its scripts start over and its sounds stop.
@@ -42,8 +53,9 @@ Your game keeps its own level order (a list in a director script, or a
 `next_scene` property on each level's exit). To move on, the director:
 
 1. loads the next level and unloads the current one in one step:
-   `ctx.scenes.load(next, {unload: [current], fade: 0.5})` (the old level
-   stays in view until the new one is in);
+   `ctx.scenes.load(next, {unload: [current], fade: 0.5, waitReady: true})`
+   (the old level stays in view until the new one is in; with `waitReady` the
+   view fades back in once the new level's voxels are drawn and solid);
 2. once `ctx.scenes.status(next)` is `loaded`, makes it the active look:
    `ctx.scenes.setActive(next)`;
 3. places the kept player: a listed spawn of the shell's scene list does it

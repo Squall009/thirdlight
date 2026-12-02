@@ -424,6 +424,7 @@ Fields:
 - Reload scene (`api.scenes.reload`): Request a reload at the next step boundary: the scene's objects return as authored (where it was loaded), the copies its objects spawned go, its scripts start over (as at a run restart), its sounds stop. Kept objects, `ctx.save`, the counters and the other scenes stay as they are; its players come back where it puts them. An unloaded scene loads; a loading one ⇒ no-op.
 - Scene status (`api.scenes.status`): Where a scene is in its load cycle.
 - Loaded scenes (`api.scenes.loaded`): The loaded scene ids, in load order.
+- Scene ready (`api.scenes.ready`): Whether a scene is ready, after it is loaded: the voxel worlds its objects name are drawn round the camera's focus (the near chunks there sent to be drawn), collide under every character and have their far field in view. A scene that names no voxel world is ready when loaded. The light settling is not waited for.
 - Loading scenes (`api.scenes.loading`): The scenes being loaded (asked for, not yet in), in request order.
 - Scene transition (`api.scenes.transition`): The scene transition in progress (its scene, `out` while the view fades out, `loading` while the scene loads), or null.
 - Active scene (`api.scenes.active`): The active scene: its sky, fog, post-processing and wind are the look (the first start scene at first; a transition that unloads it makes its scene active).
@@ -442,6 +443,7 @@ Inputs:
 - `unload` (list)
 - `fade` (number)
 - `fadeColor` "fade color" (string)
+- `waitReady` "wait ready" (boolean)
 
 Outputs:
 
@@ -453,6 +455,7 @@ Fields:
 |---|---|---|---|---|
 | `sceneId` | scene | string | `""` | ≤ 256 chars |
 | `fadeColor` | fade color | string | `""` | ≤ 256 chars |
+| `waitReady` | wait ready | boolean | `false` |  |
 
 <a id="node-behavior--api-scenes-unload"></a>
 ### Unload scene (`api.scenes.unload`)
@@ -521,6 +524,25 @@ The loaded scene ids, in load order.
 Outputs:
 
 - `value` (list)
+
+<a id="node-behavior--api-scenes-ready"></a>
+### Scene ready (`api.scenes.ready`)
+
+Whether a scene is ready, after it is loaded: the voxel worlds its objects name are drawn round the camera's focus (the near chunks there sent to be drawn), collide under every character and have their far field in view. A scene that names no voxel world is ready when loaded. The light settling is not waited for.
+
+Inputs:
+
+- `sceneId` "scene" (string)
+
+Outputs:
+
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `sceneId` | scene | string | `""` | ≤ 256 chars |
 
 <a id="node-behavior--api-scenes-loading"></a>
 ### Loading scenes (`api.scenes.loading`)
@@ -1512,51 +1534,3 @@ Fields:
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
 | `entityId` | object | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-health-damage"></a>
-### Damage (`api.health.damage`)
-
-Take `amount` (> 0) from the object's health, not below 0 (a `damaged` event, and `died` when it reaches 0). `source` names what did it (an object id or any text). False without health, when it is already at 0, or for a bad amount. An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `entityId` "object" (string)
-- `amount` (number)
-- `source` (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | object | string | `""` | ≤ 256 chars |
-| `amount` | amount | number | `1` | -1000000000 – 1000000000 |
-| `source` | source | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-health-heal"></a>
-### Heal (`api.health.heal`)
-
-Give `amount` (> 0) back, not above its maximum (a `healed` event). False without health, at its maximum, or for a bad amount. An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `entityId` "object" (string)
-- `amount` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | object | string | `""` | ≤ 256 chars |
-| `amount` | amount | number | `1` | -1000000000 – 1000000000 |

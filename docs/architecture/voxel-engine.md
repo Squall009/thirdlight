@@ -626,6 +626,12 @@ seen through its windows are not lit as the street is; not a minimum (no light f
   medium, 96 at high).
 - **At speed:** no level 0 is built, stale queued work is dropped, the far field carries the view; level 0
   returns from the camera outward when the focus stops.
+- **Level swaps** (`stream-lod.ts`) draw nothing new until the seams they add are built; those seams go in the
+  pool's near lane, ahead of the ring's outer loads and derives and of the mip work, so the first near chunks round
+  a start's focus come with its first swap, not after the whole load ring (voxel `stream-seams.ts`).
+- **Ready.** A scene is ready (`ctx.scenes.ready`, runtime `voxel-ready.ts`) once every world its objects name draws
+  the chunk at its focus, collides under every character (`collisionReadyAt`) and has its far field's first nodes
+  drawn; a transition with `waitReady` ends on a ready scene. The light volume's settle is not waited for.
 - **Collision** is on its own path round moving bodies; a **coarse floor** from the 2 m data stops anything
   falling through when fine collision is late. When the fine ground replaces it, a body is lifted only out of the
   solid cells its feet are in (climbed from the feet to the first open place, the surface met from there), never
@@ -669,6 +675,11 @@ seen through its windows are not lit as the street is; not a minimum (no light f
   leaves the underwater stage out of the post output; `?fluidLook=flat` draws the look without its detail pattern.
   `?surfaceRead=` names parts of the light volume's read for a comparison (`level0`, `coarse`, `index`, `nodecode`,
   the draw kinds `surface`, `kit`, `prop`; the volume's diagnostics carry it; the read as first built is now the read).
+- **Play's start** (`run.mjs play-start`, `play-start-cli.ts`): the editor's Play pressed, read on one clock from
+  the press: the start answer's backend stages (`closure.*`), the page's start timings, the voxel draws each frame
+  (first batch, first near chunk, first far node, counts still), the simulation's streaming each second (the pool's
+  queued kinds); `--starter` on a fresh backend's project from the 3D starter; `--shot` a picture a play. While a
+  start is answered, `GET …/play/progress` names the stage being prepared (the editor's Play button shows it).
 - The **frame profile** (`window.__tlProfiler.read()` on a game page) gives each thread's CPU a frame (page,
   simulation worker, job workers) by budget category against the tier's budget, and the last long frames. It is
   shown in the editor's **Profiler** tab while Play runs, in the stats overlay (Shift+F3, Play and exports), saved
