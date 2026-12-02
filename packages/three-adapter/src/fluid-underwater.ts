@@ -291,14 +291,18 @@ export class Underwater {
         const fogShare = float(1).sub(exp(u.density.negate().mul(metres)));
         c.assign(mix(c, u.fog.mul(u.light), fogShare));
         If(u.inside.greaterThan(0.5).and(u.shafts.greaterThan(0)).and(u.sunShare.greaterThan(0)), () => {
-          // Gathered toward the sun's point from where the surface or the sky is seen, in radial streaks.
+          // Gathered toward the sun's point from where the surface or the sky is seen, in radial streaks. A sample past
+          // the picture's edge sees nothing (clamped onto the edge, every pixel whose way left the picture within reach
+          // read the edge's surface: the shafts ended at one straight line where that stopped).
           const toSun = u.sunUv.sub(coord);
           const lit = float(0).toVar();
           Loop(UNDERWATER_SHAFT_SAMPLES, ({ i }: { i: N }) => {
             const t = float(i).add(0.5).div(UNDERWATER_SHAFT_SAMPLES).mul(SHAFT_REACH);
-            const s = clamp(coord.add(toSun.mul(t)), vec2(0), vec2(1));
+            const p = coord.add(toSun.mul(t));
+            const s = clamp(p, vec2(0), vec2(1));
+            const onScreen = select(p.x.equal(s.x).and(p.y.equal(s.y)), float(1), float(0));
             const sw = toWorld(s, depth.sample(s).x);
-            lit.addAssign(select(sw.y.greaterThan(u.level.sub(0.3)), float(1).sub(t), float(0)));
+            lit.addAssign(select(sw.y.greaterThan(u.level.sub(0.3)), float(1).sub(t), float(0)).mul(onScreen));
           });
           const angle = atan(coord.y.sub(u.sunUv.y), coord.x.sub(u.sunUv.x));
           const streak = mx_noise_float(vec2(angle.mul(SHAFT_STREAKS / (2 * Math.PI)), env.time.mul(0.15))).mul(0.5).add(0.5);
