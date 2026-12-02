@@ -4,7 +4,8 @@
  * water and an opening are seen through, a roof over it or ground over a cave's pool is not; a full top cell on a node's
  * top face reads its highest step; a coarser level takes the highest of the 2 × 2 columns under it across both child
  * rows; rectangles cover each liquid column once; a far brick job hands back its node's rectangles from the stored
- * channel; the bank strips go a column further only where the node's ground beside stands at or above the surface.
+ * channel; the bank strips go a column further only where the node's ground beside lies under the surface at the
+ * column's middle and stands at or above it at the column's outer edge.
  */
 import { describe, expect, it } from 'vitest';
 import { chunkGrid } from './coords';
@@ -117,10 +118,48 @@ describe('the far liquid channel from cells', () => {
     expect(out.transfer).toContain(liquid!.buffer);
   });
 
-  it("banks a rectangle a column further only where the node's ground beside stands at or above its surface, never over a drop", () => {
-    // Node (0, 0, 0) at level 0 (a column is a cell): a pool's surface at row 10 over x, z 8–15, its bed at row 6;
-    // the ground west, north and south of it tops at row 12 (over the surface); east of it (x ≥ 16) it drops to row 3,
-    // a perched pool's rim over a fall.
+  it("banks a rectangle a column further only where the ground beside lies under its surface at the column's middle and over it at its outer edge", () => {
+    // Node (0, 0, 0) at level 0 (a column is a cell): a pool's surface at row 10 over x, z 8–15. The ground beside it
+    // (the drawn ground a node's bricks give, as heights): west a bank sloping up through the column beside (under the
+    // surface at its middle, over it at its outer edge); north flat a hair over the surface (a pond sunk a little under
+    // the grass); south a wall straight up at the pool's edge; east a drop (a perched pool's rim over a fall).
+    const SURFACE = 10;
+    const heightAt = (x: number, z: number): number => {
+      if (x >= 16) return 3;
+      if (z < 8) return SURFACE + 0.1;
+      if (z >= 16) return 12;
+      if (x < 8) return SURFACE - 0.6 + (8 - x);
+      return 6;
+    };
+    const ch: FarLiquidChannel = { edge: 32, height: new Uint8Array(1024), material: new Uint16Array(1024) };
+    for (let x = 8; x < 16; x++) for (let z = 8; z < 16; z++) {
+      ch.height[z * 32 + x] = SURFACE * FAR_LIQUID_HEIGHT_STEPS;
+      ch.material[z * 32 + x] = WATER;
+    }
+    const plain = farLiquidRects(ch);
+    const banked = farLiquidBankRects(plain, 32, (x, y, z) => y < heightAt(x, z));
+    expect(Array.from(banked.subarray(0, plain.length)), 'the channel rectangles first, unchanged').toEqual(Array.from(plain));
+    const strips: number[][] = [];
+    for (let i = plain.length; i < banked.length; i += FAR_LIQUID_RECT_FIELDS) strips.push(Array.from(banked.subarray(i, i + 4)));
+    // Only the west strip: north's flat ground stands over the surface already at the column's middle (a strip there
+    // is a plate of water a hair under the grass), south's wall too, east drops; the corners' columns are north's,
+    // south's or east's ground.
+    expect(strips).toEqual([[7, 8, 8, 16]]);
+    // A rectangle on the node's box face is not carried past it (the node holds no ground there).
+    const edgeCh: FarLiquidChannel = { edge: 32, height: new Uint8Array(1024), material: new Uint16Array(1024) };
+    for (let z = 0; z < 32; z++) {
+      edgeCh.height[(z * 32) + 31] = SURFACE * FAR_LIQUID_HEIGHT_STEPS;
+      edgeCh.material[(z * 32) + 31] = WATER;
+    }
+    const edgeRects = farLiquidRects(edgeCh);
+    const slopeWest = (x: number): number => SURFACE - 0.6 + (31 - x);
+    const edgeBanked = farLiquidBankRects(edgeRects, 32, (x, y) => y < slopeWest(x));
+    for (let i = 0; i < edgeBanked.length; i += FAR_LIQUID_RECT_FIELDS) for (let f = 0; f < 4; f++) expect(edgeBanked[i + f]!).toBeLessThanOrEqual(32);
+    expect(Array.from(edgeBanked.subarray(edgeRects.length)), 'a strip west of the column, inside the node, none east of it').toEqual([30, 0, 31, 32, SURFACE * FAR_LIQUID_HEIGHT_STEPS, WATER]);
+  });
+
+  it("carries no strip beside a pool walled by the node's own bricks: their ground stands over the surface at the column's middle", () => {
+    // The walls stand straight up at the pool's edge, so its drawn waterline is the rectangle's own; and east a drop.
     const SURFACE = 10;
     const topOf = (x: number, z: number): number => (x >= 16 ? 3 : x >= 8 && z >= 8 && z < 16 ? 6 : 12);
     const s = createWorldStore(grid);
@@ -132,23 +171,6 @@ describe('the far liquid channel from cells', () => {
       ch.material[z * 32 + x] = WATER;
     }
     const plain = farLiquidRects(ch);
-    const banked = farLiquidBankRects(plain, 32, (x, y, z) => farBricksInside(bricks, [x, y, z]));
-    expect(Array.from(banked.subarray(0, plain.length)), 'the channel rectangles first, unchanged').toEqual(Array.from(plain));
-    const strips: number[][] = [];
-    for (let i = plain.length; i < banked.length; i += FAR_LIQUID_RECT_FIELDS) strips.push(Array.from(banked.subarray(i, i + 4)));
-    // West, north and south strips and the two west corners; nothing east (over the drop) or at its corners.
-    expect(strips.sort()).toEqual([[7, 7, 8, 8], [7, 16, 8, 17], [7, 8, 8, 16], [8, 16, 16, 17], [8, 7, 16, 8]].sort());
-    // Every column water is drawn over beside the pool has its ground at or above the surface.
-    for (const [x0, z0, x1, z1] of strips) for (let x = x0!; x < x1!; x++) for (let z = z0!; z < z1!; z++) expect(topOf(x, z), `column ${x}, ${z}`).toBeGreaterThanOrEqual(SURFACE);
-    // A rectangle on the node's box face is not carried past it (the node holds no ground there).
-    const edgeCh: FarLiquidChannel = { edge: 32, height: new Uint8Array(1024), material: new Uint16Array(1024) };
-    for (let z = 0; z < 32; z++) {
-      edgeCh.height[z * 32] = SURFACE * FAR_LIQUID_HEIGHT_STEPS;
-      edgeCh.material[z * 32] = WATER;
-    }
-    const edgeRects = farLiquidRects(edgeCh);
-    const edgeBanked = farLiquidBankRects(edgeRects, 32, (x, y, z) => farBricksInside(bricks, [x, y, z]));
-    for (let i = 0; i < edgeBanked.length; i += FAR_LIQUID_RECT_FIELDS) for (let f = 0; f < 4; f++) expect(edgeBanked[i + f]!).toBeLessThanOrEqual(32);
-    expect(Array.from(edgeBanked.subarray(edgeRects.length, edgeRects.length + 4)), 'a strip east of the column, inside the node').toEqual([1, 0, 2, 32]);
+    expect(Array.from(farLiquidBankRects(plain, 32, (x, y, z) => farBricksInside(bricks, [x, y, z])))).toEqual(Array.from(plain));
   });
 });

@@ -237,13 +237,17 @@ export function farLiquidRects(c: FarLiquidChannel): Uint16Array {
 
 /**
  * A node's rectangles ({@link farLiquidRects}) with their bank: each rectangle's surface carried one column further
- * on a side, in strips of the columns beside it, where the node's far ground stands at or above the surface at the
- * column's outer edge (`groundAt(x, y, z)`: whether a point of the node, in its cells, is inside its ground). The
- * channel stores the surface by whole columns, so without it the water's edge stands square where a bank slopes up
- * through the column beside; carried under ground that rises past it, the far ground hides the strip by depth and the
- * waterline is the ground's. Never where the ground beside lies lower (a fall's step, a thin rim, the world's edge,
- * nothing): a strip there would be a flat shelf of water over the drop. Never past the node's own columns, whose
- * ground the node does not hold. The strips follow the rectangles, in the same fields.
+ * on a side, in strips of the columns beside it, where the node's far ground lies under the surface at the column's
+ * middle and stands at or above it at the column's outer edge (`groundAt(x, y, z)`: whether a point of the node, in
+ * its cells, is inside its ground). The channel stores the surface by whole columns, so without it the water's edge
+ * stands square where a bank slopes up through the column beside; carried under ground that rises past it, the far
+ * ground hides the strip by depth and the waterline is the ground's. Never where the ground at the column's middle
+ * already stands over the surface: the drawn waterline is then in the rectangle's own column or the strip's inner
+ * half, and a whole column of water a hair under flat ground (a pond sunk a little under the grass round its rim)
+ * is drawn through it from far, a square plate past the round pond. Never where the ground beside lies lower (a
+ * fall's step, a thin rim, the world's edge, nothing): a strip there would be a flat shelf of water over the drop.
+ * Never past the node's own columns, whose ground the node does not hold. The strips follow the rectangles, in the
+ * same fields.
  */
 export function farLiquidBankRects(rects: Uint16Array, edge: number, groundAt: (x: number, y: number, z: number) => boolean): Uint16Array {
   const out: number[] = Array.from(rects);
@@ -256,7 +260,7 @@ export function farLiquidBankRects(rects: Uint16Array, edge: number, groundAt: (
       if (row < 0 || row >= edge) continue;
       let run = -1;
       for (let x = x0; x <= x1; x++) {
-        const banked = x < x1 && groundAt(x + 0.5, y, outer);
+        const banked = x < x1 && !groundAt(x + 0.5, y, row + 0.5) && groundAt(x + 0.5, y, outer);
         if (banked && run < 0) run = x;
         if (!banked && run >= 0) {
           out.push(run, row, x, row + 1, h, m);
@@ -268,7 +272,7 @@ export function farLiquidBankRects(rects: Uint16Array, edge: number, groundAt: (
       if (col < 0 || col >= edge) continue;
       let run = -1;
       for (let z = z0; z <= z1; z++) {
-        const banked = z < z1 && groundAt(outer, y, z + 0.5);
+        const banked = z < z1 && !groundAt(col + 0.5, y, z + 0.5) && groundAt(outer, y, z + 0.5);
         if (banked && run < 0) run = z;
         if (!banked && run >= 0) {
           out.push(col, run, col + 1, z, h, m);
@@ -278,7 +282,7 @@ export function farLiquidBankRects(rects: Uint16Array, edge: number, groundAt: (
     }
     for (const [cx, cz, ox, oz] of [[x0 - 1, z0 - 1, x0 - 1, z0 - 1], [x1, z0 - 1, x1 + 1, z0 - 1], [x0 - 1, z1, x0 - 1, z1 + 1], [x1, z1, x1 + 1, z1 + 1]] as const) {
       if (cx < 0 || cz < 0 || cx >= edge || cz >= edge) continue;
-      if (groundAt(ox, y, oz)) out.push(cx, cz, cx + 1, cz + 1, h, m);
+      if (!groundAt(cx + 0.5, y, cz + 0.5) && groundAt(ox, y, oz)) out.push(cx, cz, cx + 1, cz + 1, h, m);
     }
   }
   return Uint16Array.from(out);
