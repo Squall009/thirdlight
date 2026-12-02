@@ -944,7 +944,7 @@ export async function yardScreens(browser: Browser, want: readonly ScreenName[],
 async function kitMaterialScreen(page: Page, be: E2EBackend, ids: Record<string, string>, id: string, file: string, facts: (screen: string, extra?: Record<string, unknown>) => Record<string, unknown>): Promise<PictureResult> {
   const made = await makeBenchKitMaterial(be);
   await select(page, ids['house']!);
-  await frame(page, 1);
+  await frame(page, 3);
   await select(page, ids['marker']!);
   const key = `material:${BENCH_KIT_MATERIAL.material}`;
   const w = await until(page, async () => {
