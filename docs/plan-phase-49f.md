@@ -805,3 +805,46 @@ press (`town-cold-means-1.json`), in the range 49f.5 measured after its fix.
 reused an idle keep-alive socket the server had closed meanwhile, as 49b.6 found for the file's GETs; nothing of
 this change's. The file's `post` now sends once more on such a socket when the command carries a request id or is a
 query (harmless: a kept answer is given again). `check --failed` GREEN, 55 s (`gate-check-20261202-110208`).
+
+### 49f.8 phase run
+
+**The run** (`gate-phase-20261202-110401`, at bda991ab): build 25 s, lint clean 90 s, unit RED (1 failed, 1021 passed,
+4 skipped, 589 s: `tools/voxel-bench/world-host.test.ts`), boot 5 passed (26 s), perf recorded (30 fps, GPU frame
+22.96 ms, page heap 599 MiB), pictures RED (53 of 54 taken and settled: E6 did not settle), 2961 s, memory peak 10.6 GB.
+
+- **`world-host.test.ts`, the path past the ring answered `unreachable`** (expected `unknown`). Cause: 49f.3 walks a
+  chunk whose sections are stranded (a chunk at the load ring's side: its outer sections reach the chunk past the
+  ring), and its stranded cells stand nobody; a step from the chunk's known cells into them landed on nothing, so the
+  ring's side had no frontier and a search out of the ring ran out of graph: `unreachable`, which a game reads as no
+  path at all (the module's own rule: unknown is not unreachable). Fix (voxel `walk-graph-cells.ts`, `walk-graph.ts`):
+  a chunk's part notes its sections not known (`unknownSections`); a step into one sets the stepper's `unknown`, as a
+  step into a chunk not known does; the chunk's own cells that step into them (`innerFrontier`), and a neighbour's
+  cells stepping into them across a face, are frontier. Test: `walk-graph.test.ts` "answers unknown, never
+  unreachable, past a chunk at the ring's side whose outer sections are stranded": flat ground walled on three sides,
+  chunk x 1's outer sections stranded; the path out (both levels) answers `unknown` ending at x 47, the reach
+  `unknown`. With the section check taken out: `unreachable`, as the run saw.
+- **Same file, the frame profile's pool had 4 workers** (expected 2): the path case failed before its
+  `h.rt.dispose()`, so its pool stayed open and `livePoolQueues` summed both. No change of its own: green once the path
+  case is.
+- **The file run once after the fix** (capped, `TL_UNIT_SET=slow`): 16 of 16, 26 s. The walk files (`walk.test.ts`,
+  `grid-walk`, `walk-feed`, `walk-graph-town`, `world-host-grids`, the voxel package's walk tests): 55 green.
+- **E6 UNSETTLED** ("streaming (chunks/bricks 246/17992)" at its 120 s). Traced with the screen's own reading every
+  poll and the Play's LOD counters (four runs, the trace not committed): the Perf far camera orbits and never stops, so
+  the near field's levels flip every ~10.5 s (two level-1 nodes split into 8 level-0 chunks for ~3 s, then join
+  again; `levelChanges` +1 a flip, no node lost, no derive: the levels' hysteresis against the orbit's 24 m sweep).
+  Between flips the counts are still for 3 s, but the light volume's stale bricks rise again every ~10 s and drain at
+  ~100–150 a second, so E6 settles only when a drain beats the next rise: 59 s, 100.5 s, 69.9 s and one unsettled run
+  on the same code (E6 took 55–100 s in the last seven phase runs and was unsettled once before). With the swap seams
+  back in the mip lane (49f.5's change undone, built and run once): 99.6 s, the same pattern: not 49f.5's. Not fixed
+  here: the drain is the light volume's pacing (D852, plan 49g, proposed); D835 narrowed with this trace. The settle
+  timeout is unchanged.
+- **E6 retaken once** (e899d63f, capped, staging's far cache current: revision 1397 = 1397):
+  `~/.cache/thirdlight-phase49f/work/49f.8-run/e6-retake/E06-play-profiler.png`, settled after 69.9 s; opened, against
+  49b's (`gate-phase-20261202-011917`). **Sees**: Play running on the town, red-roofed houses with brick-red and brown
+  walls, the grass valley and rocky hills, the Profiler under it: page and simulation bars, GPU render passes 95 %, the
+  frame's spans; Problems 1 (49b's: 6). **Wrong**: the camera at another point of its orbit (it settled 30 s earlier),
+  so not the same view; the nearest walls read softer than 49b's white-and-timber fronts (another side of the houses,
+  not traced); the valley's banding (D830). Settled, so the run's red is not repeated in this retake; it stays a race.
+
+**Check**: generators (nothing changed), build, lint, docs check by hand; `tools/gate.sh check` GREEN, 324 s
+(`gate-check-20261202-122123`).
