@@ -446,4 +446,6 @@ rule, not the test: the file passed alone, but the fix lies in `docs/`, which `t
 code digest (`notCode`), so it judged the file unchanged and order-dependent. The failure was deterministic (the
 assertion named the two ops) and the fixed file passes. For the lead: a unit test that reads the manual is not judged
 right by `--failed` after a docs fix; not changed here.
+The lead made `docs/manual/` count as code in `tools/gate-failed.mjs` (its test extended); `check --failed` then GREEN,
+31 s (`gate-check-20261202-073347`).
 
