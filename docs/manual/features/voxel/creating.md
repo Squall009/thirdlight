@@ -6,7 +6,7 @@ objects carries a `voxelWorld` component naming it. Part of the
 [voxel chapter](index.md).
 
 <a id="make-a-world-from-a-heightmap"></a>
-## Make a world from a heightmap
+## Make a world from a heightmap: `importHeightmap`
 
 A large world starts from a heightmap: a greyscale image whose pixels are
 heights, from a survey (a GeoTIFF), a terrain tool or a painting. Import it
