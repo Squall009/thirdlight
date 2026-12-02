@@ -1205,3 +1205,8 @@ backend made of the world by name, which a create's undo leaves (D938), removed 
   512 m: x -256 … 256, z -256 … 256", "heights 1.73 … 51.79 m". Wrong: the Scene view is black (the town not yet
   drawn: the picture waits for the form, not the view). Sure.
 
+
+**Check**: generators (the reference re-split its ops and types pages: 111 manual links repointed), build, lint, docs
+check by hand; slow list: `voxel-far-fine.test.ts` (the one slow file near the change) green; `tools/gate.sh check`
+RED at 95b4311d, 345 s (`gate-check-20261202-183206`: the pin table's test lacked geotiff; the voxel chapter had no
+heading naming `importHeightmap`), both fixed at 5021ee4e; `check --failed` GREEN, 31 s (`gate-check-20261202-183810`).
