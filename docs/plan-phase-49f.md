@@ -277,3 +277,8 @@ Each fix has a unit test at the boundary it changes; each test was run with its 
 Nothing stored, shipped or validated beyond X1, X2 and X4 as worded. Docs: `features/voxel/materials.md`,
 `agents.md`, `edits.md`, `world-editor.md`, `features/decals.md`, `features/projects.md`, the MCP tool text, the
 render spec (X1), the format spec's "Stroke command v6", `format-versions.md` (edit command 6, X2), `voxel-engine.md`.
+
+**Check**: generators (references for the new fields), build, lint, docs check by hand; `tools/gate.sh check` RED,
+327 s (`gate-check-20261202-054358`): `tools/voxel-bench/edits.test.ts` held version 6 as the next unknown edit
+command version, which X4 makes a read one; the test now names 7. `check --failed` GREEN, 37 s
+(`gate-check-20261202-054940`).
