@@ -585,5 +585,9 @@ a load with `waitReady` shows `settling` while its world is in and not ready and
 Broken on purpose: readiness ignoring the worlds (both runtime tests red); `waitReady` ignored at arrival (the
 transition test red). Docs: the game-flow concept page, the Play tools page, the generated script reference, MCP text.
 
-**Check**: see below.
+**Check**: generators (the script and graph reference, the behavior typings, MCP text), build, lint, docs check by
+hand; `tools/gate.sh check` RED, 340 s (`gate-check-20261202-085436`): `tests/visual-script/catalogue.test.ts` (its
+stand-in `ctx.scenes` had no `ready`: given one, as for the other scene reads) and `tools/manual-links.test.mjs` (the
+reference generator paged the script types anew as `ctx.scenes` grew, and the voxel scripting page linked two pages by
+their old names: relinked). `check --failed` GREEN, 35 s (`gate-check-20261202-090031`).
 
