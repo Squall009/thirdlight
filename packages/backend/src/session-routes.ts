@@ -392,7 +392,11 @@ export function makeSessionRoutes(ctx: SessionRoutesContext) {
         sendJson(res, statusFor(r.error.cls), { ok: false, error: r.error, ...extra });
         return;
       }
-      sendJson(res, 200, { ok: true, op, requestId: r.requestId, revision: step.revision, duplicated: r.duplicated, voxels: r, ...extra });
+      // A world's rename stepped: the scene edits it took back or applied again, each on the change feed first.
+      const scenes = r.duplicated ? [] : (r.scenes ?? []).filter((m) => m.ok && !m.duplicated);
+      for (const m of scenes) if (m.ok) notifyMutationApplied(projectId, m.requestId, m.revision, envOrigin, m.change, (m as { sceneId?: string }).sceneId);
+      const revision = scenes.length > 0 ? (service.undoHistory(projectId)?.revision ?? step.revision) : step.revision;
+      sendJson(res, 200, { ok: true, op, requestId: r.requestId, revision, duplicated: r.duplicated, voxels: r, ...extra });
       if (!r.duplicated) for (const a of [r, ...(r.followed ?? [])]) voxelApplied?.(projectId, a, envOrigin);
       return;
     }

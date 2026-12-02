@@ -14,8 +14,10 @@ Each page says the limits of what it describes:
 
 ## Not built yet
 
-- **Worlds**: deleting or renaming a world by command; a world generator
-  (a new world starts empty or flat, [Create a world](creating.md)).
+- **Worlds**: a world generator (a new world starts empty or flat,
+  [Create a world](creating.md)); a deleted world can be brought back only
+  by its undo, while the backend that deleted it runs
+  ([Rename or delete a world](creating.md#rename-or-delete-a-world)).
 - **Kits**: a kit page in the editor (slots assigned by drag and drop; for
   now through `setVoxelKit`); the fringe pieces where buildings meet the
   ground.

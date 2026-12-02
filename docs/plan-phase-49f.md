@@ -155,6 +155,19 @@ Questions left, answered by the owner the same day:
   (64 points each, `pointCount`); no path is asked by the tool itself. Door objects without a `voxelPortal` stay outside
   the walk (documented).
 
+- **49f.4, X3** (default chosen, owner to confirm): a delete moves the world's folder and far cache aside into the
+  project's `cache/voxel-trash/<process>/` (not erased), so its undo is exact for any size; what an earlier backend
+  process left there is removed at the first delete or rename of that project in a later one (its undo line is gone).
+  A rename's scene edits are `setComponent`s on the project pipeline straight (no structure follow-up: no voxel is
+  written), held by the rename's step on the undo line, not grouped as project entries. Neither takes
+  `expectedRevision`. Both close the world in the backend: its queued commands and a far rebuild following them are
+  waited for; a whole far cache build in flight is cancelled, not waited for (minutes on a large world, and an HTTP
+  answer must not wait for it), lands nowhere and a later build into the same folder waits for it; a fine bake is
+  stopped. The world's strokes made before still on the line are skipped and named at the next step (its undo store
+  is closed with it). A name objects name without a folder counts as taken. The editor's world menu is the voxel
+  world object's Inspector section: Rename world… renames the world it names; Delete a world… offers the project's
+  other worlds (the named one cannot go) with an inline confirm.
+
 ## 8. Progress
 
 | Item | Status |
@@ -163,7 +176,7 @@ Questions left, answered by the owner the same day:
 | 49f.1 | DONE 2026-12-02: G30 play() layer 0; G25 light picked by its icon; G16 stale retry record dropped with a Problems row; X1 setMaterial assigns a free voxel id; X2 decal-page trim table; X4 smooth/flatten strength (edit command v6, brush panel); tests at each boundary, commands over HTTP (§9) |
 | 49f.2 | DONE 2026-12-02: G23 both halves: the hand-over lifts only out of the solid cells a body's feet are in (no roof lift under a 3 m ceiling); `collisionReadyAt` waits for each structure grid's collision ring round the body (a grid chunk counted once its ground was whole, built into the grid's body); three tests with the real streamer and Rapier (§9) |
 | 49f.3 | DONE 2026-12-02: G29 a chunk with a section stranded at the ring's edge is walked; a query waits for a resident chunk whose results are coming (no `unknown (from)` there); G22 `tl_game_observe` section `voxels` (rooms, portals, newest paths); D928 opened; real-worker tests (§9) |
-| 49f.4 | not started |
+| 49f.4 | DONE 2026-12-02: X3 `deleteVoxelWorld` (refused `world_in_use` naming the objects; folder and far cache moved aside, undo exact) and `renameVoxelWorld` (folders moved, every naming object re-pointed by `setComponent`, one step); a far build in flight cancelled; Inspector Rename world… / Delete a world… with a confirm; over HTTP and workspace tests (§9) |
 | 49f.5 | not started |
 | 49f.6 | not started |
 | 49f.7 | not started |
@@ -393,3 +406,44 @@ check` RED, 322 s (`gate-check-20261202-064727`): `tests/integration/m28-coop/co
 private `captureWorld`, which this item had folded into its one caller to keep `RuntimeInstance` within its member
 ratchet; restored, and `onInactiveChanged` (one caller, no reader) folded instead. `check --failed` GREEN, 36 s
 (`gate-check-20261202-065525`).
+
+### 49f.4
+
+**Built (X3 as worded).** `deleteVoxelWorld {world}` and `renameVoxelWorld {world, to}`: voxel world ops (in
+`VOXEL_WORLD_OPS`, so the editor, MCP and the wire carry them) applied on the project's undo line
+(workspace `voxel-world-names.ts`, two new step kinds in `undo-timeline.ts`). The objects naming a world are read once,
+project-model `worldReferences` over `WORLD_NAMING_COMPONENTS` (`voxelWorld`, `voxelStructure`, `waterBody`,
+`fogBody`; splines and stamped objects take their scene's world). Delete refused `world_in_use` with `named`; rename
+refused `world_exists` for a folder or a name objects use, `invalid_request` for a bad or the same name. The rename's
+scene edits ride its answer (`scenes`) and each goes on the change feed (backend `voxel-routes.ts` `onScenes`,
+`session-routes.ts` for a step); the structure follow-ups skip a step that only moved a folder (`moved`).
+`VoxelWorlds.release` lets go of a world (queued commands waited for, a full far build cancelled, a fine bake stopped,
+the world closed, its by-name state dropped); `renamed` keeps the bake level and sea last seen under the new name, so
+a rename starts no bake and rewrites no sea. `VoxelWorlds` stayed within 80 members by moving five scene lookups
+(placements, structures, sea, water and fog bodies) to module functions. Editor: `ui/VoxelWorldNames.tsx` beside New
+world… (`session/voxel-world-names.ts`; the world list from `queryVoxels`). Manual (creating, limits), the op
+reference, MCP text, the format spec (X3 entry) and voxel-engine.md updated. Nothing stored beyond X3.
+
+**Proven by.** `tests/integration/voxel-world/voxel-world-names.test.ts` (real backend over HTTP, files on disk; a world
+with ground, a structure grid and a built far cache, named in two scenes): rename moves folder and far cache (every
+hash equal under the new name), rewrites all three objects, the old name is 404; one undo puts hashes and names back,
+redo and undo again exact; refusals (taken folder, name only objects use, bad, same, missing); delete refused while
+named, `named` lists all three objects; an unnamed world's delete removes folder and cache, undo restores every hash,
+redo, undo. `packages/workspace/src/voxel-world-names.test.ts` (real service and line, the real far build held after it
+read the world): a delete and a rename sent while the build is in flight answer at once; once the build ends nothing is
+under either name; the world (undone, or renamed) builds its own. project-model `worldReferences` (all four components,
+a scene given twice); editor `voxel-world-names.test.ts` (args, messages, the offered worlds). Broken on purpose, each
+failed: the delete check skipped (refused test red), the rename undo's scene undos skipped (rename red), the undo not
+moving the far cache back (delete red), the build's cancel skipped (both workspace tests red). Over HTTP the in-flight
+case cannot be held (a source-run backend builds far caches in process, blocking for the whole build): it is the
+workspace test. The world menu's look is unverified (no picture taken).
+
+**Check**: generators (the op reference and MCP pages), build, lint, docs check by hand; `tools/gate.sh check` RED,
+328 s (`gate-check-20261202-072434`): `tools/manual-voxel-chapter.test.mjs` wants a heading of the voxel chapter for
+every voxel world op the MCP text names (`renameVoxelWorld`, `deleteVoxelWorld` were missing); the heading added
+(`creating.md`, "Rename or delete a world"). `check --failed` RED, 31 s (`gate-check-20261202-073020`), by the gate's own
+rule, not the test: the file passed alone, but the fix lies in `docs/`, which `tools/gate-failed.mjs` leaves out of the
+code digest (`notCode`), so it judged the file unchanged and order-dependent. The failure was deterministic (the
+assertion named the two ops) and the fixed file passes. For the lead: a unit test that reads the manual is not judged
+right by `--failed` after a docs fix; not changed here.
+

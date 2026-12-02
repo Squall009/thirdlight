@@ -429,6 +429,8 @@ export const TOOL_DETAILS = {
     'Voxel worlds (a project\'s folders voxels/<world>/): createVoxelWorld {world, start?} makes one (tl_docs "op.createVoxelWorld"): world a new folder name (lower case, digits, - and _; refused world_exists when that folder is there), in the engine\'s storage (32-cell chunks, stacked 256 m region tiles: not a choice); ' +
     'start absent or {kind: "empty"} writes a world with no voxels; {kind: "flat", height (m), material (a voxel material id whose use is terrain, else material_not_terrain), min [x, z], max [x, z] (m)} writes ground of that material over the rectangle with its surface at height, reaching down through the chunk the surface lies in and two chunks below (metres in whole 0.5 m cells); ' +
     'no expectedRevision (a new world has none; it starts at revision 0). It is one step on the project\'s undo line: undo removes the folder (refused world_in_use while the world holds an edit made after it: undo that first), redo writes the same bytes; its far cache is built after it. Point a scene at it with a voxelWorld component {world}; read it back with tl_content_query target="voxels" (a world built end to end over MCP: tl_docs "features/voxel/agents"). ' +
+    'renameVoxelWorld {world, to} renames a world (tl_docs "op.renameVoxelWorld"): its folder and far cache move to the new name and every object naming it (voxelWorld, voxelStructure, waterBody, fogBody) is pointed at the new name in the same step (refused world_exists when a folder holds the name or objects name it); ' +
+    'deleteVoxelWorld {world} removes a world no object of any scene names (refused world_in_use, error.named listing the objects; point them elsewhere or delete them first). Neither takes expectedRevision; each is one step on the undo line, its undo puts names and files back as they were. ' +
     'editVoxels {world, command} applies one stroke (the voxel edit command format: ' +
     'v 4: brush, fill, stamp, set, dig, flood or copy; tl_docs "op.editVoxels" and type.VoxelEditCommand; v 2 and v 3 commands are read as before). ' +
     'copy {v: 4, grid, min [x, y, z], max [x, y, z] (the source cells, inclusive), to [x, y, z] (the cell the box\'s min corner lands on), turn? 0-3 (quarter turns about up, counter-clockwise from above: a cell at (x, z) of a box W cells along x lands at (z, W-1-x), the box\'s x and z extents swap), mirror? x|z (across the turned box\'s middle), move? true (the source cells the copy does not write over are left air), skipAir? true (air in the source writes nothing)} ' +
@@ -678,7 +680,7 @@ export const TOOL_SUMMARIES: Readonly<Record<ToolName, string>> = {
     'revision and the change, or a structured error (e.g. revision_conflict with currentRevision; refusals name the field). Read-only questions ' +
     'go to tl_inspect / tl_content_query. Each op\'s argument shape: tl_docs topic "op.<op>" (e.g. op.editVoxels, op.setComponent); a ' +
     'component\'s fields: "component.<name>"; how ops behave by area (scenes, voxel worlds, materials, UI, timelines …): "tool.tl_command" and its sections. ' +
-    'Script source is published with tl_script_publish, not here. Voxel worlds: createVoxelWorld {world, start?} (no expectedRevision), editVoxels / writeKitTestScene {world, …} (expectedRevision optional: the world\'s); undo / redo step the newest edit, scene or voxel.',
+    'Script source is published with tl_script_publish, not here. Voxel worlds: createVoxelWorld {world, start?}, renameVoxelWorld {world, to}, deleteVoxelWorld {world} (no expectedRevision), editVoxels / writeKitTestScene {world, …} (expectedRevision optional: the world\'s); undo / redo step the newest edit, scene or voxel.',
   tl_content_query:
     'Bounded, read-only content queries: target="assets" | "asset" | "prefabs" | "behaviors" | "integrity" (check=true syncs the catalog with the game folder) | ' +
     '"game" (the content.game block; includeDescriptors adds every field\'s type, range and default, ~120 KB — tl_docs "component.<name>" is smaller) | ' +
@@ -767,7 +769,7 @@ const COMMAND_AREAS: readonly { id: string; title: string; from: string }[] = [
   { id: 'dialogue', title: 'Dialogue', from: 'Text widgets may also take content' },
   { id: 'game-modes', title: 'Game modes and behavior groups', from: 'Game modes: setModes' },
   { id: 'timelines', title: 'Timelines', from: 'Timelines (sequencer' },
-  { id: 'voxel-worlds', title: 'Voxel worlds: createVoxelWorld, editVoxels, writeKitTestScene, one undo', from: 'Voxel worlds (a project' },
+  { id: 'voxel-worlds', title: 'Voxel worlds: createVoxelWorld, renameVoxelWorld, deleteVoxelWorld, editVoxels, writeKitTestScene, one undo', from: 'Voxel worlds (a project' },
   { id: 'voxel-structures', title: 'Structures: voxelStructure, regenerateStructures', from: 'Structures (buildings that write' },
   { id: 'result', title: 'What it returns', from: 'Returns the new revision on success' },
 ];

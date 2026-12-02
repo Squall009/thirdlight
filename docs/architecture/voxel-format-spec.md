@@ -861,6 +861,20 @@ file names, sorted, each once), `props` (optional, P3), `grids` and `revision` (
   redo writes the same bytes (the same world id and start; skipped when a folder of that name is there by then). A
   request id sent again answers as the first time. Measured (47c.1): a 4 × 4 km flat start at height 0 is 256 region
   files, 2,266,384 bytes and a 5,551-byte manifest, written in 634 ms.
+- **A world deleted or renamed by command (X3, approved by the owner 2026-12-02 with plan 49f §3; built 49f.4;
+  add-only: nothing new is stored).** `deleteVoxelWorld {world}` and `renameVoxelWorld {world, to}` are voxel world ops
+  on the one command route (no `expectedRevision`), each one step on the project's undo line. **Delete** is refused
+  `world_in_use` (409) while any scene's object names the world (its `voxelWorld`, a `voxelStructure`, a `waterBody` or
+  a `fogBody`: project-model `WORLD_NAMING_COMPONENTS`), the error's `named` listing each (scene, object, component);
+  otherwise `voxels/<world>/` and its far cache are moved aside into the project's cache (`cache/voxel-trash/<process>/`,
+  derived data, never shipped), so the undo puts the very files back; the redo moves them aside again. **Rename** is
+  refused `world_exists` when a folder holds `to` or objects name it; it moves `voxels/<world>/` and its far cache to
+  `to` and points every object naming the world at `to` by one `setComponent` a scene and component, run with it on the
+  project's pipeline (no voxel is written); undo takes those commands back and moves the folders back, redo again. A
+  world's other caches by name (its undo spill, an export's flattened grids) are dropped and made again. Both close
+  the world in the backend first: its queued commands are waited for, a far cache build or a fine bake in flight is
+  cancelled (it lands nowhere; a later build into the same folder waits for it to end), and its strokes still on the
+  undo line are skipped and named at the next step. A name that holds no world is refused `world_not_found`.
 
 **Measured (45.3)**
 - **Size:** hilly 4 km² is 64 column files (128 stacked), 23.1 MB; header plus table are 5.8 % of it.

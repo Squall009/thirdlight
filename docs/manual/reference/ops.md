@@ -100,6 +100,7 @@ interface MutationFailure {
 | [`deleteUiDocument`](ops-detail.md#op-deleteUiDocument) | { uiDocumentId: string } | `uiDocuments` |
 | [`deleteUiTheme`](ops-detail.md#op-deleteUiTheme) | { uiThemeId: string } | `uiThemes` |
 | [`deleteVoxelKit`](ops-detail.md#op-deleteVoxelKit) | { voxelKitId: string } | `voxelKits` |
+| [`deleteVoxelWorld`](ops-detail.md#op-deleteVoxelWorld) | { world: string } |  |
 | [`editBlocks`](ops-detail.md#op-editBlocks) | { entityId: string; edits: unknown[] } |  |
 | [`editTerrain`](ops-detail.md#op-editTerrain) | { entityId: string } |  |
 | [`editVoxels`](ops-detail.md#op-editVoxels) | { world: string; command: VoxelEditCommand } |  |
@@ -123,6 +124,7 @@ interface MutationFailure {
 | [`renameEffect`](ops-detail.md#op-renameEffect) | { effectId: string; name: string } | `effects` |
 | [`renameFolder`](ops-detail.md#op-renameFolder) | RenameFolderArgs |  |
 | [`renameScene`](ops-detail.md#op-renameScene) | SceneIndexArgs | `scenes` |
+| [`renameVoxelWorld`](ops-detail.md#op-renameVoxelWorld) | { world: string; to: string } |  |
 | [`revertPrefabOverrides`](ops-detail.md#op-revertPrefabOverrides) | PrefabOverrideTargetArgs |  |
 | [`revokeBehaviorTrust`](ops-detail.md#op-revokeBehaviorTrust) | { sourceDigest: string } | `behaviorTrust` |
 | [`setAddress`](ops-detail.md#op-setAddress) | SetAddressArgs | `loadable`, `assets` |

@@ -207,7 +207,11 @@ page in the same commit.
   both boxes, a moving copy's two boxes answered apart, `boxes`, for what follows it; no clipboard is stored). The project's one `undo` /
   `redo` steps scene edits and strokes on one line in the order they were made (workspace `undo-timeline.ts`,
   in the backend, per project); a stroke's undo and redo write back the records its world's undo store keeps
-  (redo exact, the same byte budget); a stroke whose world dropped it is skipped and named. Voxels written from a
+  (redo exact, the same byte budget); a stroke whose world dropped it is skipped and named. A world made, renamed
+  or deleted is a step of the line too (`createVoxelWorld`, `renameVoxelWorld`, `deleteVoxelWorld`; workspace
+  `voxel-world-create.ts`, `voxel-world-names.ts`, X3): a delete is refused while an object names the world and moves
+  its folder and far cache aside for its undo; a rename moves them and points the objects at the new name with
+  `setComponent`s held in the same step; either closes the world first (a far build in flight is cancelled). Voxels written from a
   record follow the scene edit or the stroke that changes what they depend on, in the same undo step: a water
   body's liquid (F6) with its wet bank (the solid cells over its shore, 7 at the waterline fading over a metre,
   dried where a moved, lowered or deleted body no longer reaches; render spec §1 *Wet banks*), then a fog body's gas (G8, 47b.13: the open cells in a box at a density thinned toward its
