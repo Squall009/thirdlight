@@ -42,6 +42,7 @@ import type { PictureResult } from './picture-pack';
 import { flatGround } from './scenes';
 import { TEST_WORLD_ID } from './test-world-id';
 import { problemLines, worldMapScreen } from './world-map-screen';
+import { heightmapScreens } from './heightmap-screen';
 import { MAT } from './world-kit';
 
 /** The editor window's size for every screen (the world pictures' 1280 × 720 plus room for the editor's docks). */
@@ -1389,6 +1390,14 @@ export async function stagingScreens(browser: Browser, want: readonly ScreenName
       await stopPlay(page);
     }
     if (want.includes('wading')) out.set('wading', await wadingScreen(page, s, files('wading'), idOf('wading'), facts));
+    if (want.includes('heightmap-world') || want.includes('heightmap-dialog') || want.includes('heightmap-close')) {
+      const [hw, hd, hc] = [want.includes('heightmap-world'), want.includes('heightmap-dialog'), want.includes('heightmap-close')];
+      // A screen not asked has no id or file in the run: only the asked ones are named.
+      const r = await heightmapScreens(page, s, { world: hw, dialog: hd, close: hc }, (f, w, x, id, waited) => shoot(page, f, w, x, id, waited), { world: hw ? files('heightmap-world') : '', dialog: hd ? files('heightmap-dialog') : '', close: hc ? files('heightmap-close') : '' }, { world: hw ? idOf('heightmap-world') : '', dialog: hd ? idOf('heightmap-dialog') : '', close: hc ? idOf('heightmap-close') : '' }, facts);
+      if (r.world !== undefined) out.set('heightmap-world', r.world);
+      if (r.dialog !== undefined) out.set('heightmap-dialog', r.dialog);
+      if (r.close !== undefined) out.set('heightmap-close', r.close);
+    }
     if (want.includes('world-map')) {
       const f = files('world-map');
       const r = await worldMapScreen(page, s, idOf('world-map'), f, f.replace(/screen-world-map\.png$/, 'screen-world-map-jumped.png'), (t) => console.log(`pictures: ${t}`));

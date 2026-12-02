@@ -62,6 +62,7 @@ import {
   levelHasCases,
   NO_CASE,
   sectionLocalOrigin,
+  SOFT_REACH,
   TERRAIN_MESHER_REACH,
   terrainSurface,
   WORLD_RULES,
@@ -112,7 +113,7 @@ import { FEATURE_GROUND, FEATURE_PAD, featureCases, featuresStore } from './feat
 import { dabDetailRoles, flatGround, placeWallBeamBanister, putVoxel, randomAssemblyWorld, randomTerrainWorld } from './scenes';
 import { MAT } from './world-kit';
 import { hillyWorld } from './worlds';
-import { featureSpecs, measurePatch, type SeamResult } from './lod-seams';
+import { featureSpecs, measurePatch, MEET_WITHOUT_SEAM, type SeamResult } from './lod-seams';
 
 const grid = chunkGrid(32);
 const E = grid.edge;
@@ -626,9 +627,9 @@ describe('the terrain rule set', () => {
     for (let y = G; y < 18; y++) expect(name(featureAt(spike + 32, y, 32)), `spike y ${y}`).toBe('spike');
   });
 
-  it('changes no derived output but the ground surface: consumers read the class, the mesher the creases', () => {
-    // Every output but the ground derives to the placeholder rules' bytes; the ground differs only where the rules
-    // set a crease (the placeholder rules set none, so the mesher places those cubes as plain nets).
+  it('changes no derived output: consumers read the class; the mesher reads the cells alone (natural ground has no creases)', () => {
+    // Every output derives to the placeholder rules' bytes, the ground too: the soft mesher places no vertex by the
+    // rules' features.
     const strip = (d: DerivedData): DerivedData => ({ ...d, rules: { id: '', version: 0, radius: 0 }, ground: { vertexCount: 0, vertices: new Uint8Array(0), indices: new Uint16Array(0) } });
     let differ = 0;
     // The surface chunks of every case (each pad's near half on z, where every case crosses).
@@ -640,7 +641,7 @@ describe('the terrain rule set', () => {
       expect(a.counts).toEqual(b.counts);
       if (triangleList(a.ground).join() !== triangleList(b.ground).join()) differ++;
     }
-    expect(differ).toBeGreaterThan(0);
+    expect(differ).toBe(0);
     const s = createWorldStore(grid);
     randomTerrainWorld(s, 5, 24);
     randomAssemblyWorld(s, 6, 24);
@@ -810,11 +811,13 @@ describe('the world rule set\'s case pass', () => {
 });
 
 describe('the terrain mesher\'s reach', () => {
-  // The mesher reads voxels TERRAIN_MESHER_REACH cells above and below the chunk (the column-lattice window) and
-  // classes one cell round it; the job's pad (the rules' radius + the consumers' reach) must cover that, and the
-  // invalidation reach is the same pad. Meshing with the job's pad and with 3 cells more must give the same bytes.
+  // The mesher reads voxels TERRAIN_MESHER_REACH cells above and below the chunk (the column-lattice window) and the
+  // soft fit's reach past a cube's samples every way (SOFT_REACH, one more than the samples past the chunk); the job's
+  // pad (the rules' radius + the consumers' reach) must cover that, and the invalidation reach is the same pad. Meshing
+  // with the job's pad and with 3 cells more must give the same bytes.
   it('is within the job\'s pad: the ground with the job\'s apron equals the ground with a wider one', () => {
     expect(TERRAIN_MESHER_REACH).toBeLessThanOrEqual(jobRadius(WORLD_RULES));
+    expect(SOFT_REACH + 1).toBeLessThanOrEqual(jobRadius(WORLD_RULES));
     const g16 = chunkGrid(16);
     let compared = 0;
     for (const [g, seeds] of [[g16, [1, 2, 3]], [grid, [4]]] as const) {
@@ -835,8 +838,8 @@ describe('the terrain mesher\'s reach', () => {
           fillNeighbourhood(wideN, g, has ? dense : null, buildApron(s, cx, cy, cz, wide));
           WORLD_RULES.resolve(narrowN, pad - 1, pad + g.edge + 1, narrowOut);
           WORLD_RULES.resolve(wideN, wide - 1, wide + g.edge + 1, wideOut);
-          const a = terrainSurface(narrowN, narrowOut);
-          const b = terrainSurface(wideN, wideOut);
+          const a = terrainSurface(narrowN);
+          const b = terrainSurface(wideN);
           expect(Buffer.from(a.vertices).equals(Buffer.from(b.vertices)) && Buffer.from(a.indices.buffer).equals(Buffer.from(b.indices.buffer)), `edge ${g.edge} seed ${seed} chunk ${cx},${cy},${cz}`).toBe(true);
           compared += a.indices.length / 3;
         }
@@ -845,7 +848,7 @@ describe('the terrain mesher\'s reach', () => {
     expect(compared).toBeGreaterThan(5000);
     // A pad short of the reach is refused rather than read past.
     const short = createNeighbourhood(16, TERRAIN_MESHER_REACH - 1);
-    expect(() => terrainSurface(short, new Uint8Array(short.values.length))).toThrow(/reads 3 cells past/);
+    expect(() => terrainSurface(short)).toThrow(/reads 3 cells past/);
   }, 60_000);
 });
 
@@ -1292,7 +1295,7 @@ describe('mip nodes through the same derive', () => {
   }, 60_000);
   const caseNode = (name: string, level: number): MipNode => ({ level, nx: Math.floor(featureCases().find((c) => c.name === name)!.x0 / (E << level)), ny: 0, nz: 0 });
 
-  it('derives a level-L node with the chunk derive (rules, mesher, consumers): the bytes of a chunk holding the node\'s cells, its level recorded', { timeout: 30_000 }, () => {
+  it('derives a level-L node with the chunk derive (rules, mesher, consumers): the bytes of a chunk holding the node\'s cells derived at the node\'s level, its level recorded', { timeout: 30_000 }, () => {
     const tree = new MipTree(built!);
     // Level 0 through the tree is the chunk derive itself.
     const c0 = deriveMipNode(tree, { level: 0, nx: 6, ny: 0, nz: 0 }, TERRAIN_RULES);
@@ -1307,16 +1310,19 @@ describe('mip nodes through the same derive', () => {
         if (k !== null) copy.importChunk(n.nx + dx, n.ny + dy, n.nz + dz, k);
       }
       const node = deriveMipNode(tree, n, TERRAIN_RULES);
+      // The level is the derive's one input past the cells: the roles open at it, and the soft fit, which blurs only
+      // level 0's fill (a coarser fill is already the mean of the cells under it).
+      const asLevel = deriveWithApron(grid, TERRAIN_RULES, buildApron(copy, n.nx, n.ny, n.nz, jobRadius(TERRAIN_RULES)), (out) => copy.exportChunk(n.nx, n.ny, n.nz, out), undefined, n.level);
       const chunk = deriveFromStore(copy, n.nx, n.ny, n.nz, TERRAIN_RULES);
       const at = mipNodeKey(n);
       expect(node.level, at).toBe(n.level);
       expect(chunk.level, at).toBe(0);
       expect(node.ground.indices.length, at).toBeGreaterThan(0);
-      // Open regions are a level-0 part: a node has none, so the chunk's are left out of the comparison.
-      expect(encodeDerived(node), at).toEqual(encodeDerived({ ...chunk, level: n.level, regions: null }));
+      // Open regions are a level-0 part: a node has none, so they are left out of the comparison.
+      expect(encodeDerived(node), at).toEqual(encodeDerived({ ...asLevel, regions: null }));
       // The canonical bytes carry the level: a node is never taken for a chunk of the same cells.
       expect(crc32(encodeDerived(node)), at).not.toBe(crc32(encodeDerived(chunk)));
-      // Crease placement and splits run at coarse levels too (the rules' thresholds are in cells).
+      // No vertex is split at the coarse levels either: one normal a position.
       const view = new DataView(node.ground.vertices.buffer, node.ground.vertices.byteOffset, node.ground.vertices.byteLength);
       const seen = new Map<string, string>();
       for (let v = 0; v < node.ground.vertexCount; v++) {
@@ -1327,7 +1333,7 @@ describe('mip nodes through the same derive', () => {
         seen.set(pos, nrm);
       }
     }
-    expect(crease).toBeGreaterThan(0);
+    expect(crease).toBe(0);
   });
 
   it('gives a node shader data over its own cells: a 34³ grid of the node and one node cell round it, each cell its downsampled material and wetness', { timeout: 30_000 }, () => {
@@ -1539,7 +1545,8 @@ describe('seams between levels: the coarser node\'s transition strip (lod-seam.t
       const at = `${spec.name} ${r.levels}`;
       const by = (c: string): SeamResult => r.results.find((x) => x.candidate === c)!;
       expect(r.controlMisses, at).toEqual([0, 0]);
-      expect(by('none').crackRays, at).toBeGreaterThan(0);
+      // The cliff's two levels, both drawn soft, now meet without a seam at level 0 | 1; every other patch leaks.
+      if (!MEET_WITHOUT_SEAM.includes(at)) expect(by('none').crackRays, at).toBeGreaterThan(0);
       // The bench's pick lets no ray through on these cases (`lod-seams.ts`, transition+flaps); the package's seam must not either.
       expect(by('transition+flaps').crackRays, at).toBe(0);
       expect(by('seam').crackRays, at).toBe(0);

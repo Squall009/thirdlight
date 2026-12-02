@@ -35,7 +35,7 @@
 import * as THREE from 'three';
 import { MeshStandardNodeMaterial, NodeMaterial } from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
-import { DISTANCE_BRICK_CELLS, DISTANCE_BRICK_SIDE, FAR_BRICK_LIP_CELLS, VOXEL_SIZE_M, type FloatingOrigin } from '@thirdlight/voxel';
+import { DISTANCE_BRICK_CELLS, FAR_BRICK_LIP_CELLS, VOXEL_SIZE_M, type FloatingOrigin } from '@thirdlight/voxel';
 
 import { INSTANCE_CULLER_KEY } from './attribute-instancing';
 import { cameraRelative, cameraRelativeModelView } from './camera-relative';
@@ -43,7 +43,7 @@ import type { N } from './effects-tsl';
 import { OWN_MOTION_KEY, worldMotion } from './motion-vectors';
 import { AFTER_PYRAMID_KEY, wantPyramidPath } from './occlusion-passes';
 import { texelTexture } from './texel-texture-node';
-import { faceOfCode, INSIDE_FACE_CODE, type FarBrickTextures } from './voxel-far-brick-field';
+import { FAR_PAGE_CELLS, faceOfCode, INSIDE_FACE_CODE, type FarBrickTextures } from './voxel-far-brick-field';
 import { farFragmentDepth, type FarCover } from './voxel-far-common';
 import type { FarFineShade } from './voxel-far-fine-shade';
 import { VOLUME_READ_KEY } from './voxel-light-volume-layout';
@@ -74,8 +74,8 @@ export const FAR_VIS_FINE_CODE = 8;
 
 /** A far hit as the visibility texel holds it. */
 export interface FarVisibilityHit {
-  /** The hit's brick: its atlas region in bricks (texels ÷ the region side). */
-  readonly brick: readonly [number, number, number];
+  /** The hit's brick: its node's page and its place in the node ({@link farHitBrick}). */
+  readonly brick: number;
   /** The hit in its brick's cells. */
   readonly at: readonly [number, number, number];
   /** Its view depth (metres, negative in front). */
@@ -86,14 +86,29 @@ export interface FarVisibilityHit {
   readonly fine?: boolean;
 }
 
+/**
+ * A hit's brick as the texel's first float names it (the CPU form of `FarBrickTextures.hitBrick`): its node's page
+ * (its origin in pages, `dims` the page store's pages a side) and its place in the node (0–3 an axis).
+ */
+export function farHitBrick(page: readonly [number, number, number], cell: readonly [number, number, number], dims: readonly [number, number, number]): number {
+  return (page[0] + dims[0] * (page[1] + dims[1] * page[2])) * FAR_PAGE_CELLS + cell[0] + 4 * cell[1] + 16 * cell[2];
+}
+
+/** {@link farHitBrick} back to its page (in pages) and its place in the node. */
+export function farHitBrickOf(code: number, dims: readonly [number, number, number]): { page: [number, number, number]; cell: [number, number, number] } {
+  const c = code % FAR_PAGE_CELLS;
+  const lin = Math.floor(code / FAR_PAGE_CELLS);
+  return { page: [lin % dims[0], Math.floor(lin / dims[0]) % dims[1], Math.floor(lin / (dims[0] * dims[1]))], cell: [c % 4, Math.floor(c / 4) % 4, Math.floor(c / 16)] };
+}
+
 const cellStep = (c: number): number => Math.round(Math.min(1, Math.max(0, (c - FAR_VIS_CELL_FROM) / FAR_VIS_CELL_SPAN)) * FAR_VIS_CELL_STEPS);
 const stepCell = (q: number): number => (q / FAR_VIS_CELL_STEPS) * FAR_VIS_CELL_SPAN + FAR_VIS_CELL_FROM;
 
 /** A hit as its texel (the CPU form of the march's output; the shade reads it back with {@link unpackFarVisibility}). */
 export function packFarVisibility(h: FarVisibilityHit): [number, number, number, number] {
-  const [bx, by, bz] = h.brick;
   if (h.face < 1 || h.face > 6) throw new RangeError(`far visibility: face ${h.face}`);
-  return [bx + 256 * by + 65536 * bz, cellStep(h.at[0]) * 4096 + cellStep(h.at[1]), h.viewZ, cellStep(h.at[2]) + FACE_SCALE * (h.face + (h.fine === true ? FAR_VIS_FINE_CODE : 0))];
+  if (!Number.isInteger(h.brick) || h.brick < 0 || h.brick >= 2 ** 24) throw new RangeError(`far visibility: brick ${h.brick}`);
+  return [h.brick, cellStep(h.at[0]) * 4096 + cellStep(h.at[1]), h.viewZ, cellStep(h.at[2]) + FACE_SCALE * (h.face + (h.fine === true ? FAR_VIS_FINE_CODE : 0))];
 }
 
 /** A texel back to its hit (null: nothing hit there). */
@@ -103,25 +118,26 @@ export function unpackFarVisibility(t: readonly number[]): FarVisibilityHit | nu
   const r = t[0]!;
   const xy = t[1]!;
   const code = Math.floor(w / FACE_SCALE);
-  return { brick: [r % 256, Math.floor(r / 256) % 256, Math.floor(r / 65536)], at: [stepCell(Math.floor(xy / 4096)), stepCell(xy % 4096), stepCell(w % FACE_SCALE)], viewZ: t[2]!, face: code % FAR_VIS_FINE_CODE, ...(code >= FAR_VIS_FINE_CODE ? { fine: true } : {}) };
+  return { brick: r, at: [stepCell(Math.floor(xy / 4096)), stepCell(xy % 4096), stepCell(w % FACE_SCALE)], viewZ: t[2]!, face: code % FAR_VIS_FINE_CODE, ...(code >= FAR_VIS_FINE_CODE ? { fine: true } : {}) };
 }
 
-/** The march's output (TSL): `region` the brick's atlas region (texels), `p` the hit in its cells, `face` its code, `fine` 1 for a fine brick (else 0). */
-export function farVisibilityOutput(region: N, p: N, viewZ: N, face: N, fine: N): N {
-  const b = round(region.div(DISTANCE_BRICK_SIDE));
+/** The march's output (TSL): `brick` its code (`FarBrickTextures.hitBrick`), `p` the hit in its cells, `face` its code, `fine` 1 for a fine brick (else 0). */
+export function farVisibilityOutput(brick: N, p: N, viewZ: N, face: N, fine: N): N {
   const q = round(clamp(p.sub(FAR_VIS_CELL_FROM).div(FAR_VIS_CELL_SPAN), 0, 1).mul(FAR_VIS_CELL_STEPS));
-  return vec4(b.x.add(b.y.mul(256)).add(b.z.mul(65536)), q.x.mul(4096).add(q.y), viewZ, q.z.add(face.add(fine.mul(FAR_VIS_FINE_CODE)).mul(FACE_SCALE)));
+  return vec4(round(brick), q.x.mul(4096).add(q.y), viewZ, q.z.add(face.add(fine.mul(FAR_VIS_FINE_CODE)).mul(FACE_SCALE)));
 }
 
-/** The shade's read of a texel (TSL): the brick's region (texels), the hit in its cells, the view depth, the face's normal and whether it is fine. */
-function readTexel(t: N): { region: N; p: N; viewZ: N; face: N; inside: N; fine: N } {
-  const r = t.x;
-  const brick = vec3(mod(r, 256), mod(floor(r.div(256)), 256), floor(r.div(65536)));
+/**
+ * The shade's read of a texel (TSL): the brick's node page and place in the node, its region (texels, from the
+ * page), the hit in its cells, the view depth, the face's normal and whether it is fine.
+ */
+function readTexel(t: N, textures: FarBrickTextures): { page: N; cell: N; region: N; p: N; viewZ: N; face: N; inside: N; fine: N } {
+  const { page, cell: brickCell } = textures.hitBrickOf(t.x);
   const cell = (q: N): N => q.div(FAR_VIS_CELL_STEPS).mul(FAR_VIS_CELL_SPAN).add(FAR_VIS_CELL_FROM);
   const p = vec3(cell(floor(t.y.div(4096))), cell(mod(t.y, 4096)), cell(mod(t.w, FACE_SCALE)));
   const coded = floor(t.w.div(FACE_SCALE)).toVar();
   const code = mod(coded, FAR_VIS_FINE_CODE).toVar();
-  return { region: brick.mul(DISTANCE_BRICK_SIDE), p, viewZ: t.z, face: faceOfCode(code), inside: code.equal(INSIDE_FACE_CODE), fine: coded.greaterThan(FAR_VIS_FINE_CODE - 0.5) };
+  return { page, cell: brickCell, region: textures.regionOfEntry(textures.pageEntry(page, brickCell)), p, viewZ: t.z, face: faceOfCode(code), inside: code.equal(INSIDE_FACE_CODE), fine: coded.greaterThan(FAR_VIS_FINE_CODE - 0.5) };
 }
 
 /** What the pass draws with (three's WebGPU renderer). */
@@ -213,7 +229,7 @@ export class FarVisibility {
       If(t.w.lessThan(FACE_SCALE - 0.5), () => {
         Discard();
       });
-      const hit = readTexel(t);
+      const hit = readTexel(t, textures);
       const region = hit.region.toVar();
       const p = hit.p.toVar();
       hitViewZ.assign(hit.viewZ);
@@ -222,14 +238,14 @@ export class FarVisibility {
       const view = ray.mul(hitViewZ.div(ray.z)).toVar();
       hitView.assign(view);
       hitWorld.assign(cameraWorldMatrix.mul(vec4(view, 1)).xyz);
-      const shaded = textures.shade(region, p, hit.face, hit.inside);
+      const shaded = textures.shade(region, p, hit.face, hit.inside, hit.page.toVar(), hit.cell.toVar());
       const normal = vec3(shaded.normal).toVar();
       colourOut.assign(shaded.colour);
       roughOut.assign(1);
       aoOut.assign(1);
       // A fine brick's samples hold look words: its hit is textured (only these pixels read the texture sets).
       If(hit.fine, () => {
-        const look = fineShade.shade({ region, p, n: shaded.normal, view, inside: hit.inside });
+        const look = fineShade.shade({ region, p, n: normal, view, inside: hit.inside });
         colourOut.assign(look.colour);
         normal.assign(look.normal);
         roughOut.assign(look.roughness);

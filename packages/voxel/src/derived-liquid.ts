@@ -38,7 +38,11 @@
  *   bed) shows no wall, nor does liquid beside ground under the surface (a
  *   shore): water never stands as a vertical wall against air at its own
  *   level.
- * - nothing toward a closed cell.
+ * - nothing toward a closed cell;
+ * - **bank tops**: a top carried flat over the natural ground beside it in
+ *   its row until the ground drawn there stands over it, so the waterline is
+ *   where the soft ground crosses the surface (derived-liquid-bank.ts; their
+ *   quads' spare byte 1).
  * Positions are exact: x and z on cell faces, y on cell faces and fill
  * levels, in {@link LIQUID_STEPS_PER_CELL} steps a cell.
  *
@@ -78,16 +82,19 @@
  * a point lies in the liquid where no face shows it (a pool closed under a
  * roof, the eye under the surface), {@link liquidEyeAt}.
  *
- * **Bytes**: the media's quads (derived-medium.ts, their spare byte 0), the
- * vertices in quad order, the media's runs. A unit with no liquid cell has
- * no part (null) and costs one look at its cells; a unit whose liquid shows
- * no face keeps its runs.
+ * **Bytes**: the media's quads (derived-medium.ts, their spare byte 0, a
+ * bank top's 1), the vertices in quad order, the media's runs. A unit with
+ * no liquid cell in it or its reach has no part (null) and costs one look at
+ * those cells; a unit whose liquid shows no face keeps its runs, and one
+ * with none of its own but a neighbour's surface carried under its bank has
+ * those tops and no run.
  */
 import type { Neighbourhood } from './assembly';
 import { joinMediumQuads, joinMediumRuns, MEDIUM_FACE, MEDIUM_FACE_NORMALS, MEDIUM_QUAD_BYTES, mediumQuad, MediumQuadWriter, mediumRunAt, MediumRunWriter, mergeLayerRects, type MediumQuads } from './derived-medium';
+import { bankTops, LIQUID_BANK } from './derived-liquid-bank';
 import { LIQUID_CLOSED, LIQUID_GROUND, LIQUID_OPEN, liquidCellKind } from './liquid-kind';
-import { MATERIAL_ID_MAX, ROLE_MASK, ROLE_SHIFT, SHAPE_FULL, SHAPE_SHIFT } from './record';
-import { isLiquidRole } from './role-traits';
+import { DENSITY_FULL, MATERIAL_ID_MAX, ROLE_MASK, ROLE_SHIFT, SHAPE_FULL, SHAPE_SHIFT } from './record';
+import { isFillRole, isLiquidRole } from './role-traits';
 import { cornerFlow, fallFlow, type FlowCells, type FlowField } from './water/flow';
 
 
@@ -152,12 +159,17 @@ const CLOSED = LIQUID_CLOSED;
 const GROUND = LIQUID_GROUND;
 const kindOf = liquidCellKind;
 
-/** Whether any of a neighbourhood's own cells (not its pad) is liquid. */
-function holdsLiquid(n: Neighbourhood): boolean {
+/**
+ * Whether any cell of a neighbourhood's own cells or of the reach round them
+ * is liquid: a unit with none of its own may still carry a neighbour's
+ * surface under its bank (derived-liquid-bank.ts).
+ */
+function reachesLiquid(n: Neighbourhood): boolean {
   const { edge: e, pad: p, side: s, values } = n;
-  for (let x = 0; x < e; x++) for (let z = 0; z < e; z++) {
+  const r = Math.min(p, LIQUID_REACH_CELLS);
+  for (let x = -r; x < e + r; x++) for (let z = -r; z < e + r; z++) {
     const row = ((x + p) * s + (z + p)) * s + p;
-    for (let y = 0; y < e; y++) {
+    for (let y = -r; y < e + r; y++) {
       const v = values[row + y]!;
       if (isLiquidRole((v >>> ROLE_SHIFT) & ROLE_MASK) && (v & MATERIAL_ID_MAX) !== 0 && ((v >>> SHAPE_SHIFT) & SHAPE_FULL) !== 0) return true;
     }
@@ -166,7 +178,7 @@ function holdsLiquid(n: Neighbourhood): boolean {
 }
 
 /** Grows a vertex list four vertices a quad. */
-class VertexWriter {
+export class VertexWriter {
   private bytes = new Uint8Array(LIQUID_VERTEX_BYTES * 4 * 64);
   private view = new DataView(this.bytes.buffer);
   private count = 0;
@@ -196,11 +208,19 @@ class VertexWriter {
  * The cells of a unit and {@link LIQUID_REACH_CELLS} round it as the part
  * sees them, with the questions every face asks of them.
  */
-class LiquidCells {
+export class LiquidCells {
   readonly r = LIQUID_REACH_CELLS;
   readonly ks: number;
   readonly kinds: Int8Array;
   readonly mats: Uint16Array;
+  /**
+   * What each cell adds to its column's ground height as the terrain mesher draws it (0 … DENSITY_FULL): a fill
+   * role's density, a closed body of any other role whole, nothing for the open and the media. The bank's reach
+   * (derived-liquid-bank.ts) reads it.
+   */
+  readonly solid: Uint8Array;
+  /** 1 where a cell is natural ground (a fill role holding ground, filled to the surface or below it). */
+  readonly fill: Uint8Array;
 
   constructor(n: Neighbourhood) {
     const { edge: e, pad: p, side: s, values, shapes } = n;
@@ -208,14 +228,22 @@ class LiquidCells {
     const ks = (this.ks = e + 2 * r);
     this.kinds = new Int8Array(ks * ks * ks);
     this.mats = new Uint16Array(ks * ks * ks);
+    this.solid = new Uint8Array(ks * ks * ks);
+    this.fill = new Uint8Array(ks * ks * ks);
     for (let x = 0; x < ks; x++) for (let z = 0; z < ks; z++) {
       const src = ((x + p - r) * s + (z + p - r)) * s + (p - r);
       const dst = (x * ks + z) * ks;
       for (let y = 0; y < ks; y++) {
         const v = values[src + y]!;
-        const k = kindOf(v, shapes[src + y]!);
+        const d = shapes[src + y]!;
+        const k = kindOf(v, d);
         this.kinds[dst + y] = k;
         if (k > 0) this.mats[dst + y] = v & MATERIAL_ID_MAX;
+        else if (k === CLOSED || k === GROUND) {
+          const isFill = isFillRole((v >>> ROLE_SHIFT) & ROLE_MASK);
+          this.solid[dst + y] = isFill ? d : DENSITY_FULL;
+          if (isFill) this.fill[dst + y] = 1;
+        }
       }
     }
   }
@@ -306,7 +334,7 @@ interface Flat {
 }
 
 /** What the flow of a unit's vertices reads: its cells in world cells and the field (null: no guides). */
-interface FlowOf {
+export interface FlowOf {
   readonly cells: FlowCells;
   readonly field: FlowField | null;
   readonly origin: readonly [number, number, number];
@@ -455,7 +483,7 @@ function runsOf(c: LiquidCells, e: number): MediumRunWriter {
  * they hold none.
  */
 export function liquidOfNeighbourhood(n: Neighbourhood, flow: UnitFlow | null = null): LiquidPart | null {
-  if (!holdsLiquid(n)) return null;
+  if (!reachesLiquid(n)) return null;
   if (n.pad < LIQUID_REACH_CELLS) throw new RangeError(`liquid part: a pad of ${n.pad} does not reach the ${LIQUID_REACH_CELLS} cells round it`);
   const e = n.edge;
   const c = new LiquidCells(n);
@@ -464,9 +492,11 @@ export function liquidOfNeighbourhood(n: Neighbourhood, flow: UnitFlow | null = 
   const origin = flow?.origin ?? ([0, 0, 0] as const);
   const fl: FlowOf = { cells: c.flowCells(origin), field: flow?.field ?? null, origin };
   flats(c, e, true, out, verts, fl);
+  bankTops(c, e, out, verts, fl);
   flats(c, e, false, out, verts, fl);
   sides(c, e, out, verts, fl);
   const runs = runsOf(c, e);
+  if (out.count === 0 && runs.count === 0) return null;
   return { count: out.count, quads: out.quads(), vertices: verts.vertices(), runCount: runs.count, runs: runs.runs() };
 }
 
@@ -493,10 +523,10 @@ export function liquidVertex(l: LiquidPart, k: number, v: number): LiquidVertex 
   return { depth: b[at]! | (b[at + 1]! << 8), shore: b[at + 2]!, flow: [i8(b[at + 3]!), i8(b[at + 4]!), i8(b[at + 5]!)] };
 }
 
-/** One quad's fields and its four vertices' data (tests, the renderer's unpack). */
-export function liquidQuad(l: LiquidPart, k: number): { face: number; material: number; min: [number, number, number]; max: [number, number, number]; vertices: LiquidVertex[] } {
-  const { face, material, min, max } = mediumQuad(l, k);
-  return { face, material, min, max, vertices: [0, 1, 2, 3].map((v) => liquidVertex(l, k, v)) };
+/** One quad's fields, whether it is a top carried under a bank, and its four vertices' data (tests, the renderer's unpack). */
+export function liquidQuad(l: LiquidPart, k: number): { face: number; material: number; bank: boolean; min: [number, number, number]; max: [number, number, number]; vertices: LiquidVertex[] } {
+  const { face, material, extra, min, max } = mediumQuad(l, k);
+  return { face, material, bank: extra === LIQUID_BANK, min, max, vertices: [0, 1, 2, 3].map((v) => liquidVertex(l, k, v)) };
 }
 
 /** The liquid the eye stands in: its column's run (rows from the part's corner), its material and its surface (rows, the top cell's fill). */
@@ -528,8 +558,8 @@ export function liquidEyeAt(l: LiquidPart | null | undefined, x: number, y: numb
  */
 export function joinLiquid(parts: ReadonlyArray<LiquidPart | null | undefined>, origin: (id: number) => readonly [number, number, number]): LiquidPart | null {
   const { runCount, runs } = joinMediumRuns(parts, origin);
-  if (runCount === 0) return null;
   const quads = joinMediumQuads(parts, origin, LIQUID_STEPS_PER_CELL);
+  if (runCount === 0 && (quads?.count ?? 0) === 0) return null;
   let bytes = 0;
   for (const l of parts) if (l != null && l.count > 0) bytes += l.vertices.byteLength;
   const vertices = new Uint8Array(bytes);

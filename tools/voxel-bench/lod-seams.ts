@@ -920,6 +920,9 @@ export function shiftedStore(store: PaletteStore, dcx: number, dcz: number): Pal
 }
 
 /** The hard cases a seam is cut through. */
+/** Patches (`<case> <levels>`) whose two levels' soft ground meets with no seam at all: no ray leaks there without one. */
+export const MEET_WITHOUT_SEAM: readonly string[] = Object.freeze(['cliff-20m L0|L1']);
+
 export const SEAM_CASES = ['slope-1:5', 'bank-1:1', 'cliff-20m', 'terraces-1', 'terraces-2', 'overhang', 'arch', 'cave', 'wall-1', 'hole-1', 'bumps'];
 
 /**

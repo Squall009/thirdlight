@@ -88,3 +88,4 @@ export async function ktx2LayerTexels(bytes: Uint8Array): Promise<number[][]> {
     f.delete();
   }
 }
+export { bmpOf, exrOf, jpegOf, neutralField, pfmOf, pgmOf, png16Units, pngOf, r16Of, tiffOf, tiffValues, webpOf, type HeightField } from './heightmap-fixtures';

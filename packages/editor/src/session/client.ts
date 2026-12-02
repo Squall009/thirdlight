@@ -56,6 +56,7 @@ export interface TrimCheckView {
 }
 import { type CommandResult, type ProjectFileListing, type IntegrityEntryView, type FileCheckView, makeAssetId, SessionClientCore } from './client-core';
 import { FetchGate } from './fetch-gate';
+import type { HeightmapRead } from './heightmap-import';
 
 /**
  * Texture-array requests in flight at once. The backend assembles arrays one at a time, so two keep it busy (one
@@ -888,6 +889,16 @@ export class SessionClient extends SessionClientCore {
     );
     if (!res.ok) throw { status: res.status, body: null };
     return new Uint8Array(await res.arrayBuffer());
+  }
+
+  /** An image of the project read as a heightmap import reads it (`queryVoxels {heightmap}`): its size, format and, with a placement, extent and heights. */
+  async heightmapRead(args: Record<string, unknown>): Promise<{ ok: true; read: HeightmapRead } | { ok: false; message: string }> {
+    try {
+      const r = await this.api<{ heightmap?: HeightmapRead }>(`/projects/${this.cfg.projectId}/commands`, { op: 'queryVoxels', projectId: this.cfg.projectId, args: { heightmap: args } });
+      return r.heightmap !== undefined ? { ok: true, read: r.heightmap } : { ok: false, message: 'the image could not be read' };
+    } catch (e) {
+      return { ok: false, message: this.describeError(e).message };
+    }
   }
 
   /** The project's voxel worlds by name (`queryVoxels` without a world: every `voxels/` folder holding one). */

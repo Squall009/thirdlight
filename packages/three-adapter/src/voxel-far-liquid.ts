@@ -12,6 +12,11 @@
  *   same fluid block the near fluid shader draws (its record, else the
  *   defaults in its stand-in colour), a vertex at a time, so a record's
  *   change makes the groups again.
+ * - **Bank.** The rectangles come with their bank strips (`@thirdlight/voxel`
+ *   `farLiquidBankRects`: a column further where the far ground beside lies
+ *   under the surface at the column's middle and stands at or above it at its
+ *   outer edge), so a far shore shows no square edge or gap, no shelf stands
+ *   over a drop and no plate under flat ground; drawn as they come.
  * - **Where.** Hidden in the chunks the near field draws at level 0 (where
  *   the fluid shader draws the liquid itself), drawn everywhere else the far
  *   field has the node: over the coarser near rings' ground too, which draw
@@ -220,8 +225,8 @@ export class FarLiquidView {
 }
 
 /**
- * A group's far water as one geometry: a quad a rectangle of each node's channel at its surface's height, positions in
- * metres from the group's corner, normals up, each vertex its liquid's look.
+ * A group's far water as one geometry: a quad a rectangle of each node's channel (its bank strips among them) at its
+ * surface's height, positions in metres from the group's corner, normals up, each vertex its liquid's look.
  */
 export function farLiquidGeometry(grid: ChunkGrid, g: { readonly level: number; readonly cell: readonly [number, number, number] }, nodes: ReadonlyArray<{ readonly node: MipNode; readonly rects: Uint16Array }>, lookOf: (material: number) => FarLiquidLook): THREE.BufferGeometry {
   let quads = 0;

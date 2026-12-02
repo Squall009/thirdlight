@@ -71,6 +71,9 @@ export const PINS = {
   // libwebp's decoder (WASM) for WebP sources: a WebP texture or a model's
   // WebP image is encoded to KTX2 like a PNG.
   '@jsquash/webp': '1.5.0',
+  // A voxel world's heightmap import: TIFF and GeoTIFF read a strip or tile at a
+  // time (integer and float samples, the GDAL no-data tag). MIT.
+  geotiff: '3.0.5',
   // Generated levels of detail: meshoptimizer's simplifier (its bundled WASM
   // build), for models without authored levels and meshes the engine makes.
   meshoptimizer: '1.1.1',
@@ -116,6 +119,7 @@ const PIN_CONSUMERS = {
   'ktx2-encoder': 'backend (phase 25.19: KTX2 encoding on import, in a worker thread; never in a browser bundle; decision 0006)',
   'jpeg-js': 'backend (phase 25.19: decodes JPEG sources for KTX2 encoding; decision 0006)',
   '@jsquash/webp': 'backend (decodes WebP sources for KTX2 encoding, in the encoder worker; never in a browser bundle; decision 0006)',
+  geotiff: 'backend (a voxel world\'s heightmap import reads TIFF and GeoTIFF with it, a window of rows at a time; never in a browser bundle)',
   meshoptimizer: 'asset-pipeline (the mesh simplifier: generated levels of detail at import; loaded on first use)',
   eslint: 'workspace lint (root dev; never in a bundle)',
   'typescript-eslint': 'workspace lint (root dev; never in a bundle)',

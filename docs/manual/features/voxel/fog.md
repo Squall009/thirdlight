@@ -25,7 +25,7 @@ Voxel use section; in a fresh project the world editor's Fill panel offers
   0.5 when left out: two metres of it hide about two thirds of what is
   behind).
 
-Through the API it is a [`setMaterial`](../../reference/ops-detail.md#op-setMaterial):
+Through the API it is a [`setMaterial`](../../reference/ops-detail-a-s.md#op-setMaterial):
 
 ```json
 {"op": "setMaterial", "args": {"material": {"materialId": "mist", "name": "Mist",
@@ -47,7 +47,7 @@ leave the world is a **leak**: nothing is written and red marks show where.
 [Fill](world-editor.md#fill).
 
 **Through the API**: one `flood` stroke of
-[`editVoxels`](../../reference/ops-detail.md#op-editVoxels). Positions are
+[`editVoxels`](../../reference/ops-detail-a-s.md#op-editVoxels). Positions are
 cells of 0.5 m; `level` is a height in cells, `reach` a distance in cells,
 `fade` metres:
 

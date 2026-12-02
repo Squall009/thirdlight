@@ -1,4 +1,4 @@
-# Command op arguments
+# Command op arguments (acknowledgeBehaviorTrust to setUiDocument)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -201,13 +201,15 @@ type SceneIndexArgs =
 <a id="op-createVoxelWorld"></a>
 ## createVoxelWorld
 
-A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A name whose folder is there already (a world or any folder) is refused with `world_exists`; a flat start whose material is not a terrain voxel material with `material_not_terrain` (`material_not_found` when no material has that id); a name, height or rectangle out of bounds with `invalid_request`. It takes no `expectedRevision` (a new world starts at revision 0). Its undo removes the folder it wrote and is refused with `world_in_use` while the world holds an edit made after it; its redo writes the same bytes. The editor sends it from a voxel world object's **New world…** in the Inspector.
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A name whose folder is there already (a world or any folder) is refused with `world_exists`; a heightmap start whose image the readers cannot read with `heightmap_unreadable` (its format named); a flat or heightmap start whose material is not a terrain voxel material with `material_not_terrain` (`material_not_found` when no material has that id); a name, height or rectangle out of bounds with `invalid_request`. It takes no `expectedRevision` (a new world starts at revision 0). Its undo removes the folder it wrote and is refused with `world_in_use` while the world holds an edit made after it; its redo writes the same bytes. The editor sends it from a voxel world object's **New world…** in the Inspector.
 
 Arguments (`args`):
 
 ```ts
-{ world: string; start?: { kind: 'empty' } | { kind: 'flat'; height: number; material: number; min: [number, number]; max: [number, number] } }
+{ world: string; start?: { kind: 'empty' } | { kind: 'flat'; height: number; material: number; min: [number, number]; max: [number, number] } | ({ kind: 'heightmap' } & HeightmapArgs) }
 ```
+
+Types: [`HeightmapArgs`](types-g-p.md#type-heightmap-args).
 
 <a id="op-deleteAnimator"></a>
 ## deleteAnimator
@@ -496,7 +498,7 @@ Arguments (`args`):
 { world: string; command: VoxelEditCommand }
 ```
 
-Types: [`VoxelEditCommand`](types-v-w.md#type-voxel-edit-command).
+Types: [`VoxelEditCommand`](types-u-w.md#type-voxel-edit-command).
 
 <a id="op-graphEdit"></a>
 ## graphEdit
@@ -509,7 +511,7 @@ Arguments (`args`):
 { owner: { kind: string; id: string }; ops: GraphOp[] }
 ```
 
-Types: [`GraphOp`](types-g-q.md#type-graph-op).
+Types: [`GraphOp`](types-g-p.md#type-graph-op).
 
 <a id="op-importAssets"></a>
 ## importAssets
@@ -533,6 +535,19 @@ interface ImportAssetsArgs {
   generateLods?: boolean;
 }
 ```
+
+<a id="op-importHeightmap"></a>
+## importHeightmap
+
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A heightmap written into an existing world over the image's extent (the same fields as a heightmap start). An image the readers cannot read is refused with `heightmap_unreadable`, its format named; a material not a terrain voxel material with `material_not_terrain`; a world no folder holds with `world_not_found`; an image whose every sample is the no-data value with `no_change`; one past the world's cells with `invalid_request`; while a Play reads the world with `world_in_play`. Its optional `expectedRevision` is the world's. The answer's `heightmap` counts what the write held at most (image rows, region files) and wrote (tiles, chunks). One undo step: undo puts the world's region files back byte for byte (kept aside in the project's cache), redo puts the import's back; the world's strokes made before are skipped (named) at the next step, as after a rename. The editor sends it from a voxel world object's **Import heightmap…** in the Inspector.
+
+Arguments (`args`):
+
+```ts
+{ world: string } & HeightmapArgs
+```
+
+Types: [`HeightmapArgs`](types-g-p.md#type-heightmap-args).
 
 <a id="op-importResources"></a>
 ## importResources
@@ -870,6 +885,17 @@ Arguments (`args`):
 { sourceDigest: string }
 ```
 
+<a id="op-rewriteSplines"></a>
+## rewriteSplines
+
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. Every spline of the scenes that writes into the world written again by today's spline writer, as a changed spline is (one stroke, one undo step on the project's line; hand edits kept by the fit rule). Refused with `no_change` when every spline already holds what the writer writes, or none writes into the world. The project's Problems name the splines it would change when the project opens (`splines_need_rewriting`).
+
+Arguments (`args`):
+
+```ts
+{ world: string }
+```
+
 <a id="op-setAddress"></a>
 ## setAddress
 
@@ -1126,7 +1152,7 @@ Arguments (`args`):
 { graph: GraphDocument }
 ```
 
-Types: [`GraphDocument`](types-g-q.md#type-graph-document).
+Types: [`GraphDocument`](types-g-p.md#type-graph-document).
 
 <a id="op-setInput"></a>
 ## setInput
@@ -1139,7 +1165,7 @@ Arguments (`args`):
 { input: InputConfig | null }
 ```
 
-Types: [`InputConfig`](types-g-q.md#type-input-config).
+Types: [`InputConfig`](types-g-p.md#type-input-config).
 
 <a id="op-setKit"></a>
 ## setKit
@@ -1181,7 +1207,7 @@ Arguments (`args`):
 { sceneId: string; lighting: LightingBake | null }
 ```
 
-Types: [`LightingBake`](types-g-q.md#type-lighting-bake).
+Types: [`LightingBake`](types-g-p.md#type-lighting-bake).
 
 <a id="op-setLightLayers"></a>
 ## setLightLayers
@@ -1205,7 +1231,7 @@ Arguments (`args`):
 { material: MaterialDef }
 ```
 
-Types: [`MaterialDef`](types-g-q.md#type-material-def).
+Types: [`MaterialDef`](types-g-p.md#type-material-def).
 
 <a id="op-setMaterialProfile"></a>
 ## setMaterialProfile
@@ -1218,7 +1244,7 @@ Arguments (`args`):
 { profile: MaterialProfile }
 ```
 
-Types: [`MaterialProfile`](types-g-q.md#type-material-profile).
+Types: [`MaterialProfile`](types-g-p.md#type-material-profile).
 
 <a id="op-setModes"></a>
 ## setModes
@@ -1255,7 +1281,7 @@ Arguments (`args`):
 { sceneId: string; plane: PlaneLock | null }
 ```
 
-Types: [`PlaneLock`](types-g-q.md#type-plane-lock).
+Types: [`PlaneLock`](types-g-p.md#type-plane-lock).
 
 <a id="op-setScriptLibrary"></a>
 ## setScriptLibrary
@@ -1383,105 +1409,3 @@ Arguments (`args`):
 ```
 
 Types: [`UiDocument`](types-q-u.md#type-ui-document).
-
-<a id="op-setUiTheme"></a>
-## setUiTheme
-
-Writes: [`content.uiThemes`](content-blocks-animators.md#content-uiThemes).
-
-Arguments (`args`):
-
-```ts
-{ theme: UiTheme }
-```
-
-Types: [`UiTheme`](types-q-u.md#type-ui-theme).
-
-<a id="op-setVoxelKit"></a>
-## setVoxelKit
-
-Writes: [`content.voxelKits`](content-blocks-animators.md#content-voxelKits).
-
-Arguments (`args`):
-
-```ts
-{ kit: VoxelKit }
-```
-
-Types: [`VoxelKit`](types-v-w.md#type-voxel-kit).
-
-<a id="op-undo"></a>
-## undo
-
-Arguments (`args`):
-
-```ts
-/** undo/redo args: exactly the empty object (strictly enforced at runtime). */
-interface EmptyArgs {
-  // intentionally empty — any field is rejected (field_unexpected)
-}
-```
-
-<a id="op-unpackPrefab"></a>
-## unpackPrefab
-
-Arguments (`args`):
-
-```ts
-/** `unpackPrefab`: the copy becomes plain objects (ids kept). */
-interface UnpackPrefabArgs {
-  entityId: string;
-}
-```
-
-<a id="op-updateEntity"></a>
-## updateEntity
-
-Arguments (`args`):
-
-```ts
-/** `updateEntity` args: at least one field besides `entityId` (`parentId` null = make root). */
-interface UpdateEntityArgs {
-  entityId: string;
-  name?: string;
-  parentId?: string | null;
-  active?: boolean;
-  visible?: boolean;
-  locked?: boolean;
-  static?: boolean;
-  /** The object (with its children and scripts) survives scene loads, unloads and reloads. */
-  keepLoaded?: boolean;
-  /** The entity's own tags, by name (replaces the whole set; [] clears). */
-  tags?: string[];
-}
-```
-
-<a id="op-updatePrefab"></a>
-## updatePrefab
-
-Writes: [`content.prefabs`](content-blocks-save-schema.md#content-prefabs).
-
-Arguments (`args`):
-
-```ts
-/** `updatePrefab` args. */
-interface UpdatePrefabArgs {
-  /** An existing prefab; its id stays. */
-  prefabId: string;
-  /** The object whose subtree becomes the prefab's contents (absent: the contents stay, and `displayName` renames it). */
-  fromEntity?: string;
-  /** A new name (absent: the prefab keeps its own). */
-  displayName?: string;
-}
-```
-
-<a id="op-writeKitTestScene"></a>
-## writeKitTestScene
-
-A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A scene written over the same scene changes no voxel and is refused with `no_change`.
-
-Arguments (`args`):
-
-```ts
-{ world: string; origin: [number, number, number]; material: number }
-```

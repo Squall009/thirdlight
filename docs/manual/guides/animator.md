@@ -33,7 +33,7 @@ under it) whenever the controller defines them.
 
 ## Through the API
 
-1. The controller ([`setAnimator`](../reference/ops-detail.md#op-setAnimator),
+1. The controller ([`setAnimator`](../reference/ops-detail-a-s.md#op-setAnimator),
    [`AnimatorController`](../reference/types-a-g.md#type-animator-controller)):
    ```json
    {"controller": {"controllerId": "hero", "name": "Hero",
@@ -57,7 +57,7 @@ under it) whenever the controller defines them.
 3. Play, send input that walks (`move` held), and observe with the model's
    `entityId`: `animators` names each animator's state (`Run` while
    walking, `Idle` after) and `animator` gives the clips and their weights.
-4. Graph changes later go through [`graphEdit`](../reference/ops-detail.md#op-graphEdit)
+4. Graph changes later go through [`graphEdit`](../reference/ops-detail-a-s.md#op-graphEdit)
    `{"owner": {"kind": "animator", "id": "hero"}, "ops": [...]}`; the node
    ids are the state ids plus `ENTRY` and `ANY`.
 

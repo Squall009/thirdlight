@@ -95,7 +95,8 @@ import { inProcessFarJobs, type FarCacheJobs } from './voxel-far-jobs';
 import { gridBoxInWorld, WaterBodies, type WaterBodyReport, type WaterChange, type WaterWorld } from './voxel-water';
 import { followFog, rewriteFog, type FogChange, type FogWrites } from './voxel-fog';
 import { fillTableDug, tableGround } from './voxel-water-table';
-import { applySplineChanges, listedSplineRecords, readSplineRecord, splineRecordFile, SPLINE_RECORDS_FOLDER, type HeldRecord, type SplineChange, type SplineChangeReport } from './voxel-spline-writes';
+import { worldSplineChanges } from './spline-commands';
+import { applySplineChanges, listedSplineRecords, readSplineRecord, staleSplines, splineRecordFile, SPLINE_RECORDS_FOLDER, type HeldRecord, type SplineChange, type SplineChangeReport } from './voxel-spline-writes';
 
 import { gridFolder, manifestBytes, propsFolder, worldOptions, VOXEL_WORLD_MANIFEST, type VoxelPropOverlay, type VoxelWorldManifest } from './voxel-world-manifest';
 import { applyPropWrites, chunksBox, flattenedFiles, PROP_WRITE_PARTS, type PropChunkWrite } from './voxel-props-store';
@@ -748,8 +749,8 @@ export class VoxelWorlds {
   async command(projectId: string, envelope: Record<string, unknown>): Promise<VoxelCommandResult> {
     const op = envelope.op;
     if (!isVoxelWorldOp(op)) return refuse('invalid_request', 'validation', 'not a voxel world op', '/op');
-    // A new, deleted or renamed world is a step of the project's undo line (voxel-world-create.ts, voxel-world-names.ts), not an edit of an open world.
-    if (op === 'createVoxelWorld' || op === 'deleteVoxelWorld' || op === 'renameVoxelWorld') return refuse('invalid_request', 'validation', `${op} runs on the project undo line`, '/op');
+    // A new, deleted or renamed world, or a heightmap imported, is a step of the project's undo line (voxel-world-create.ts, voxel-world-names.ts, heightmap-import.ts), not an edit of an open world.
+    if (op === 'createVoxelWorld' || op === 'deleteVoxelWorld' || op === 'renameVoxelWorld' || op === 'importHeightmap') return refuse('invalid_request', 'validation', `${op} runs on the project undo line`, '/op');
     if (envelope.projectId !== projectId) return refuse('invalid_request', 'validation', 'projectId must name the project of the route', '/projectId');
     const rid = envelope.requestId;
     if (rid !== undefined && (typeof rid !== 'string' || !REQUEST_ID_RE.test(rid))) return refuse('invalid_request', 'validation', 'requestId must be req- + 32 hex', '/requestId');
@@ -762,13 +763,33 @@ export class VoxelWorlds {
     const args = envelope.args;
     if (typeof args !== 'object' || args === null || Array.isArray(args)) return refuse('invalid_request', 'validation', 'args must be an object', '/args');
     const a = args as Record<string, unknown>;
-    const allowed = op === 'editVoxels' ? ['world', 'command'] : isPlantOp(op) ? PLANT_OP_FIELDS[op] : ['world', 'origin', 'material'];
+    const allowed = op === 'editVoxels' ? ['world', 'command'] : op === 'rewriteSplines' ? ['world'] : isPlantOp(op) ? PLANT_OP_FIELDS[op] : ['world', 'origin', 'material'];
     const extra = Object.keys(a).find((k) => !allowed.includes(k));
     if (extra !== undefined) return refuse('invalid_request', 'validation', `unknown field ${extra}`, `/args/${extra}`);
     if (typeof a.world !== 'string') return refuse('invalid_request', 'validation', 'args.world names the voxel world', '/args/world');
     const w = await this.worlds.load(projectId, a.world);
     if ('ok' in w) return w;
+    if (op === 'rewriteSplines') {
+      // Read when the stroke runs, so the scenes it writes from are those of the commands before it.
+      return queued(w, () => {
+        const changes = worldSplineChanges(this.opts.scenes?.(projectId) ?? [], w.name);
+        if (changes.length === 0) return Promise.resolve(refuse('no_change', 'validation', `no spline of the project writes into voxel world ${w.name}`));
+        return this.apply(w, SPLINE_WRITE_OP, { changes }, rid ?? null, expected as number | undefined);
+      });
+    }
     return queued(w, () => this.apply(w, op, a, rid ?? null, expected as number | undefined));
+  }
+
+  /**
+   * The splines writing into `world` whose record a rewrite would change (their object ids, sorted): what the
+   * project's Problems name on open. Nothing is written; a world that cannot be opened answers none.
+   */
+  async staleSplines(projectId: string, world: string): Promise<string[]> {
+    const changes = worldSplineChanges(this.opts.scenes?.(projectId) ?? [], world);
+    if (changes.length === 0) return [];
+    const w = await this.worlds.load(projectId, world);
+    if ('ok' in w) return [];
+    return queued(w, () => staleSplines({ world: w.world, record: (id) => this.recordOf(w, id) }, changes));
   }
 
   /**

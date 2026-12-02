@@ -23,7 +23,10 @@
  * the world's fine ground replaces the coarse floor under it stays on that
  * floor; a body the fine ground holds inside it is lifted out onto it; and a
  * body placed in a room whose grid has not streamed in waits for the grid's
- * floor instead of falling through it onto the world's ground.
+ * floor instead of falling through it onto the world's ground; a body standing
+ * at the cells' surface beside a dug wall's foot, where the soft ground's
+ * rounding of the inner corner lies over the cells, ends on that surface,
+ * never under it.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -65,6 +68,7 @@ beforeAll(async () => {
   writeStore(flat, join(dir, 'flat'), 0);
   room = roomStore();
   writeStore(room, join(dir, 'room'), 1);
+  writeStore(wallFootStore(), join(dir, 'wall-foot'), 0);
 }, 120_000);
 
 afterAll(() => {
@@ -455,6 +459,17 @@ function flatStore(top: number): PaletteStore {
   return s;
 }
 
+/**
+ * The flat ground (top at y 0) dug two cells (1 m) down over x ≥ 0 m: a wall 1 m high along z at x 0, its foot an inner
+ * corner natural ground's soft fit rounds, so beside the wall the surface lies above the dug floor's cells.
+ */
+function wallFootStore(): PaletteStore {
+  const s = flatStore(0);
+  const air: VoxelRecord = { material: 0, role: 0, shape: 0, wetness: 0 };
+  for (let x = 0; x < HALF; x++) for (let z = -HALF; z < HALF; z++) for (let y = -2; y < 0; y++) s.setVoxel(x, y, z, air);
+  return s;
+}
+
 /** A closed room by the building generator: 6 × 5 m, its floor row 0, walls 3 m (rows 1 … 6), a flat roof (row 7). */
 function roomStore(): PaletteStore {
   const def = anchoredDefinition(
@@ -498,6 +513,9 @@ function heldReads(src: ChunkSource, held: () => boolean, queue: Array<() => voi
   });
 }
 
+/** How far from the dug wall a body's axis stands: the capsule's radius and a little. */
+const WALL_GAP_M = 0.31;
+
 /** The room's grid placed with its inside's middle over the origin, its cell 0 at height `y` (metres). */
 const ROOM_AT = (y: number): [number, number, number] => [-3, y, -2.5];
 
@@ -506,7 +524,7 @@ const ROOM_AT = (y: number): [number, number, number] => [-3, y, -2.5];
  * height `gridY`, the world's and the grid's reads held as asked, a character on Rapier driven as the runtime does:
  * lifted where `riseAt` says, held while `collisionReadyAt` says no.
  */
-async function roomRig(o: { far?: PaletteStore; holdWorld: boolean; holdGrid: boolean; gridY: number | null; at: { x: number; y: number; z: number } }) {
+async function roomRig(o: { world?: string; far?: PaletteStore; holdWorld: boolean; holdGrid: boolean; gridY: number | null; at: { x: number; y: number; z: number } }) {
   const r = await createPhysicsPort3D({
     character: { position: { x: 0, y: 0, z: 0 }, radius: 0.3, halfHeight: 0.5, offset: { x: 0, y: 0.8, z: 0 } },
     statics: [],
@@ -518,7 +536,7 @@ async function roomRig(o: { far?: PaletteStore; holdWorld: boolean; holdGrid: bo
   const hold = { world: o.holdWorld, grid: o.holdGrid };
   const worldQueue: Array<() => void> = [];
   const gridQueue: Array<() => void> = [];
-  const disk = new DiskRegions(join(dir, 'flat'));
+  const disk = new DiskRegions(join(dir, o.world ?? 'flat'));
   const roomDisk = new DiskRegions(join(dir, 'room'));
   const roomSource = roomDisk.source(grid, 'stacked', 512, 64, 1);
   const names = [...new RegionSet(room, 'stacked', 512, TEST_WORLD_ID, 1).allFiles()].map(([n]) => n);
@@ -594,7 +612,7 @@ async function roomRig(o: { far?: PaletteStore; holdWorld: boolean; holdGrid: bo
     await disk.close();
     await roomDisk.close();
   };
-  return { host, trace, tick, run, place, release, resting, close, streamer: () => streamer! };
+  return { host, port, trace, tick, run, place, release, resting, close, streamer: () => streamer! };
 }
 
 /** The room's floor top and ceiling (metres over the grid's cell 0) under its middle, read from its cells. */
@@ -680,6 +698,30 @@ describe('bodies and structure grids at the hand-over and at load', () => {
     expect(rig.host.collisionReadyAt(start.x, start.z, start.y)).toBe(true);
     for (const t of rig.trace) expect(t.y, 'never under the room\'s floor').toBeGreaterThan(top - 0.1);
     expect(Math.abs(rig.trace.at(-1)!.y - top)).toBeLessThan(0.1);
+    await rig.close();
+  }, 180_000);
+
+  it('a body standing at the cells\' surface at a dug wall\'s foot, under the soft ground\'s rounding there, ends on that surface at the hand-over, never under it (real workers, real Rapier)', async () => {
+    // The far cache's ground lies at the dug floor (−1 m), the body against the wall: the body rests on the coarse floor at the cells' surface.
+    const at = { x: WALL_GAP_M, y: -0.95, z: 0.1 };
+    const rig = await roomRig({ world: 'wall-foot', far: flatStore(-1), holdWorld: true, holdGrid: false, gridY: null, at });
+    rig.place(at);
+    await rig.run('the body to rest on the coarse floor', rig.resting);
+    expect(Math.abs(rig.trace.at(-1)!.y + 1)).toBeLessThan(0.1);
+    rig.release('world');
+    rig.trace.length = 0;
+    await rig.run('the hand-over and a rest', () => (rig.host.stats().floors?.handedOver ?? 0) > 0 && rig.trace.length > 60 && rig.resting());
+    // The fine collision's surface over the body's column: the soft ground, which the wall foot's rounding lifts over −1 m.
+    const hit = rig.port.raycast?.({ x: at.x, y: 2, z: at.z }, { x: 0, y: -1, z: 0 }, 10, { accept: (id: string) => id.startsWith('voxel:w:') && !id.startsWith('voxel:w:floor:') }) ?? null;
+    expect(hit).not.toBeNull();
+    const surface = 2 - hit!.distance;
+    const end = rig.trace.at(-1)!.y;
+    const lowest = Math.min(...rig.trace.map((t) => t.y));
+    console.log(`wall foot ${JSON.stringify({ surface: Number(surface.toFixed(3)), end: Number(end.toFixed(3)), lowest: Number(lowest.toFixed(3)), floors: rig.host.stats().floors })}`);
+    // Its feet on the surface at its axis (a capsule standing on a slope has them over it), never under it.
+    expect(end, 'feet not under the soft surface').toBeGreaterThanOrEqual(surface - 0.02);
+    expect(end - surface, 'lifted onto it, not over it').toBeLessThan(0.1);
+    expect(lowest, 'never under the cells').toBeGreaterThan(-1.1);
     await rig.close();
   }, 180_000);
 });

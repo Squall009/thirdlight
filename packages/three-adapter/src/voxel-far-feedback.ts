@@ -65,17 +65,15 @@ export function farFeedbackIndex(b: readonly [number, number, number], dims: rea
   return b[0] + dims[0] * (b[1] + dims[1] * b[2]);
 }
 
-/** The brick a visibility texel's first float names, a byte an axis (voxel-far-visibility.ts's packing). */
-function brickOf(r: number): [number, number, number] {
-  return [r % 256, Math.floor(r / 256) % 256, Math.floor(r / 65536)];
-}
+/** A hit's brick (the visibility texel's first float, voxel-far-visibility.ts `farHitBrick`) to its atlas region in bricks (null: none held). */
+export type FarHitRegion = (brick: number) => readonly [number, number, number] | null;
 
 /**
  * The reduction on the CPU (what the compute pass does, for tests and the in-page check): per brick region two
  * words, the hit texels counted (one a {@link FAR_FEEDBACK_PIXEL_STEP} a side) and the nearest view depth's bits.
  * `texels` RGBA floats, row by row from the top.
  */
-export function reduceFarVisibility(texels: Float32Array, width: number, height: number, dims: readonly [number, number, number], step = FAR_FEEDBACK_PIXEL_STEP): Uint32Array {
+export function reduceFarVisibility(texels: Float32Array, width: number, height: number, dims: readonly [number, number, number], regionOf: FarHitRegion, step = FAR_FEEDBACK_PIXEL_STEP): Uint32Array {
   const cap = dims[0] * dims[1] * dims[2];
   const out = new Uint32Array(cap * 2);
   for (let i = 0; i < cap; i++) out[i * 2 + 1] = FAR_FEEDBACK_NO_DEPTH;
@@ -84,8 +82,8 @@ export function reduceFarVisibility(texels: Float32Array, width: number, height:
   for (let y = 0; y < height; y += step) for (let x = 0; x < width; x += step) {
     const o = (y * width + x) * 4;
     if (!(texels[o + 3]! >= FAR_VIS_FACE_SCALE - 0.5)) continue;
-    const b = brickOf(Math.round(texels[o]!));
-    if (b[0] >= dims[0] || b[1] >= dims[1] || b[2] >= dims[2]) continue;
+    const b = regionOf(Math.round(texels[o]!));
+    if (b === null || b[0] >= dims[0] || b[1] >= dims[1] || b[2] >= dims[2]) continue;
     const k = farFeedbackIndex(b, dims);
     out[k * 2]!++;
     bits[0] = Math.max(0, -texels[o + 2]!);
@@ -176,6 +174,8 @@ export interface FarFeedbackAtlas {
   readonly version: number;
   /** The far view's last applied far event ({@link FarSeenWire.farSeq}). */
   readonly farSeq: number;
+  /** A hit's brick to its region, as the page stores hold it now (the in-page check's CPU reduction). */
+  readonly regionOf: FarHitRegion;
 }
 
 /** A round read back: the buffer as reduced and what it was reduced at (the in-page check adds the CPU's reduction). */
@@ -207,8 +207,13 @@ export class FarFeedback {
   /** The target's texture the passes read (they are made again for another). */
   private texture: THREE.Texture | null = null;
 
+  /**
+   * `hitRegion` reads a hit's region on the GPU (TSL): its brick (the texel's first float) to its region in bricks
+   * and whether one is held (`FarBrickTextures.hitRegion`).
+   */
   constructor(
     private readonly onResult: (r: FarFeedbackResult) => void,
+    private readonly hitRegion: (brick: N) => { region: N; held: N },
     readonly step = FAR_FEEDBACK_PIXEL_STEP,
   ) {}
 
@@ -235,7 +240,7 @@ export class FarFeedback {
     this.reducePass.dispatchSize = [Math.ceil(Math.ceil(w / this.step) / GROUP_SIDE), Math.ceil(Math.ceil(h / this.step) / GROUP_SIDE), 1];
     void renderer.compute([this.clearPass, this.reducePass]);
     const round = ++this.round;
-    const at = { dims: [atlas.dims[0], atlas.dims[1], atlas.dims[2]] as const, version: atlas.version, farSeq: atlas.farSeq };
+    const at = { dims: [atlas.dims[0], atlas.dims[1], atlas.dims[2]] as const, version: atlas.version, farSeq: atlas.farSeq, regionOf: atlas.regionOf };
     const t0 = performance.now();
     const p0 = this.passes;
     this.out = true;
@@ -251,7 +256,7 @@ export class FarFeedback {
         this.stats.readBack++;
         this.stats.lastFrames = this.passes - p0;
         this.stats.lastMs = performance.now() - t0;
-        const cpu = px === null ? undefined : reduceFarVisibility(new Float32Array(px.buffer, px.byteOffset, w * h * 4), w, h, at.dims, this.step);
+        const cpu = px === null ? undefined : reduceFarVisibility(new Float32Array(px.buffer, px.byteOffset, w * h * 4), w, h, at.dims, atlas.regionOf, this.step);
         this.onResult({ round, data: new Uint32Array(bytes), atlas: at, frames: this.stats.lastFrames, ms: this.stats.lastMs, ...(cpu !== undefined ? { cpu } : {}) });
       },
       () => {
@@ -283,12 +288,12 @@ export class FarFeedback {
       TSL.If(x.lessThan(width).and(y.lessThan(height)), () => {
         const t = vis.load(TSL.ivec2(TSL.int(x), TSL.int(y))).toVar();
         TSL.If(t.w.greaterThanEqual(FAR_VIS_FACE_SCALE - 0.5), () => {
-          const r = TSL.uint(TSL.round(t.x)).toVar();
-          const bx = r.bitAnd(255);
-          const by = r.shiftRight(8).bitAnd(255);
-          const bz = r.shiftRight(16);
-          const k = bx.add(dimX.mul(by.add(dimY.mul(bz)))).toVar();
-          TSL.If(bx.lessThan(dimX).and(by.lessThan(dimY)).and(k.lessThan(regions)), () => {
+          const hit = this.hitRegion(t.x);
+          const r = TSL.uvec3(hit.region).toVar();
+          const bx = r.x;
+          const by = r.y;
+          const k = bx.add(dimX.mul(by.add(dimY.mul(r.z)))).toVar();
+          TSL.If(hit.held.and(bx.lessThan(dimX)).and(by.lessThan(dimY)).and(k.lessThan(regions)), () => {
             TSL.atomicAdd(counts.element(k.mul(2)), TSL.uint(1));
             TSL.atomicMin(counts.element(k.mul(2).add(1)), TSL.floatBitsToUint(TSL.max(t.z.negate(), 0)));
           });

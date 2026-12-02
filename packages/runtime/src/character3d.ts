@@ -185,8 +185,12 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
     const pz = o.z + offset.z + dir.z * reach;
     const margin = 0.05;
     const startY = feetY + maxHeight + margin;
-    const hit = queries.raycast({ x: px, y: startY, z: pz }, { x: 0, y: -1, z: 0 }, maxHeight + margin);
+    // The top under the capsule's centre and under its front edge, the higher one standing: a rounded bank
+    // (soft natural ground) still rises past the centre, and a lift measured there alone leaves the capsule in it.
+    let hit = queries.raycast({ x: px, y: startY, z: pz }, { x: 0, y: -1, z: 0 }, maxHeight + margin);
     if (hit === null) return null;
+    const front = queries.raycast({ x: px + dir.x * radius, y: startY, z: pz + dir.z * radius }, { x: 0, y: -1, z: 0 }, maxHeight + margin);
+    if (front !== null && front.distance < hit.distance) hit = front;
     const h = startY - hit.distance - feetY;
     // Above what a plain step (or the snap) handles, at most the ledge height, and a walkable top.
     if (!(h > Math.max(S.stepHeight, margin)) || h > maxHeight || hit.distance <= 1e-6) return null;

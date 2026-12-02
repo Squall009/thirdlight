@@ -12,6 +12,7 @@ import { audioPlaybackProblems } from './audio-gaps';
 import type { AssetFileCheck } from './asset-files';
 import { createPrefabProblemChecker } from './prefab-problems';
 import { createMigrated2DProblemChecker } from './migrated-2d-problems';
+import { createSplineProblemChecker } from './spline-problems';
 import { createRetiredSystemsProblemChecker } from './retired-systems-problems';
 import { createHeightAlphaProblems, type HeightAlphaChecks } from './height-alpha';
 import { createHeldImagesChecker } from './held-images';
@@ -83,6 +84,8 @@ export interface ProjectChecksDeps {
   readonly assetFiles: AssetFileCheck;
   /** Structures an older generator wrote (the regenerate-all step is due for them; absent: none known). */
   readonly structuresDue?: (projectId: string) => number;
+  /** Splines a `rewriteSplines` would change (absent: none known). */
+  readonly splinesDue?: (projectId: string) => Promise<ReadonlyArray<{ readonly entityId: string; readonly world: string }>>;
 }
 
 /**
@@ -126,6 +129,7 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
   // What the upgrade of a former 2D project converted, until each item is saved again (checked on load and after changes while any is open).
   const migrated2D = createMigrated2DProblemChecker({ service, recordProblem: as('workspace'), withdrawProblem: deps.withdrawProblem, logStartup, closed });
   // The formats the voxel world retired that the project still holds (checked on load and after changes while it holds any).
+  const splineProblems = createSplineProblemChecker({ due: deps.splinesDue ?? (() => Promise.resolve([])), recordProblem: as('workspace'), withdrawProblem: deps.withdrawProblem, logStartup, closed });
   const retiredSystems = createRetiredSystemsProblemChecker({ service, recordProblem: as('retired-systems'), withdrawProblem: deps.withdrawProblem, logStartup, closed });
   // Vertex paint a reimport left without its mesh (checked on load and after changes that can matter).
   const paintProblems = createPaintProblemChecker({ service, recordProblem: as('workspace'), logStartup, closed });
@@ -192,8 +196,11 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
       occluderProblems.loaded(projectId);
       // A diagnostic only: regenerating is a command the designer sends (one undoable step), never done on open.
       const due = deps.structuresDue?.(projectId) ?? 0;
+      splineProblems.loaded(projectId);
       if (due > 0) recordProblem(projectId, 'workspace', 'structures_need_regenerating', `${due} structure${due === 1 ? '' : 's'} need${due === 1 ? 's' : ''} regenerating: written by an older building generator; send regenerateStructures (one undo step) to write them again`);
     },
+    /** A `rewriteSplines` ran: the splines' lines checked again. */
+    splinesRewritten: (projectId: string): Promise<void> => splineProblems.rewritten(projectId),
     /** An editor loading the project: its materials are checked (once; after that, after each change). */
     loadedByEditor(projectId: string): void {
       if (materialChecker.last(projectId) === null) checkMaterialsLogged(projectId);

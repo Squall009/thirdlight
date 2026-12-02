@@ -1,8 +1,60 @@
-# Types (QualityLevelPost to UpdatePrefabArgs)
+# Types (QualityLevelConfig to UiWidgetType)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-quality-level-config"></a>
+### QualityLevelConfig
+
+Declared in `packages/project-model/src/quality-levels.ts`.
+
+```ts
+interface QualityLevelConfig {
+  id: string;
+  /** Shown in the editor and a game's settings screen (absent: the id). */
+  name?: string;
+  post?: QualityLevelPost;
+  /** 0.5–1: the share of the screen's resolution the 3D view is drawn at (FSR 1 upscales). */
+  renderScale?: number;
+  /** 1–2: the most drawing-buffer pixels per CSS pixel (absent: 1). */
+  pixelRatio?: number;
+  /** MSAA samples (0 or 4; absent: the renderer's). */
+  msaa?: MsaaSamples;
+  /** The largest shadow map any light draws (a light's own larger size is lowered to it). */
+  shadowMapSize?: number;
+  ambientOcclusion?: AmbientOcclusionKind;
+  /** 0.25–4: divides every LOD switch point and cull size (over the project's `lod_bias`). */
+  lodBias?: number;
+  dynamicResolution?: boolean;
+  /** Occlusion culling at this level (absent: the project's `occlusion_culling`). */
+  occlusionCulling?: OcclusionCulling;
+  /** The lighting tier (absent: `DEFAULT_LIGHTING_TIER`): sets the five settings below where the level leaves them out. */
+  lighting?: LightingTier;
+  /** 16–2048: the surface cache's memory budget in MiB (absent: the tier's). */
+  surfaceCacheMiB?: number;
+  /** 0–8: the GPU time a frame may spend lighting stale surface-cache texels, ms (absent: the tier's; 0: saved light only). */
+  surfaceLightMs?: number;
+  /** Screen-space contact shadows on the sun's light (absent: the tier's). */
+  contactShadows?: boolean;
+  /** Reflections on glossy surfaces (absent: the tier's). */
+  reflections?: ReflectionQuality;
+  /** The shadow atlas's side in texels, one of `SHADOW_ATLAS_SIZES` (absent: the tier's). */
+  shadowAtlas?: number;
+  /** 0.25–4: scales every voxel world's ring distances (absent: the tier's, `VOXEL_RING_SCALES`). */
+  voxelRings?: number;
+  /** Texels a metre the voxel surfaces keep resident at most, one of `VOXEL_TEXEL_DENSITIES` (absent: the tier's, `VOXEL_TEXEL_DENSITY_BY_TIER`). */
+  voxelTexelDensity?: number;
+  /** Relief lattice steps a voxel cell in the relief ring, one of `RELIEF_STEPS` (0: no relief mesh; absent: the tier's, `RELIEF_STEPS_BY_TIER`). */
+  voxelRelief?: number;
+  /** How voxel worlds are drawn past their near rings, one of `FAR_FIELD_MODES` (absent: the tier's, `FAR_FIELD_BY_TIER`). */
+  voxelFarField?: FarFieldMode;
+  /** The on-screen error (pixels) a far node's cell may make before finer nodes are drawn, `FAR_ERROR_PIXELS_RANGE` (absent: the tier's, `FAR_ERROR_PIXELS_BY_TIER`). */
+  voxelFarError?: number;
+  /** The most frames a second drawn at the level, one of `FRAME_RATE_CAPS` (absent: none; the game's cap, where it sets one, still holds). */
+  frameRateCap?: FrameRateCap;
+}
+```
 
 <a id="type-quality-level-post"></a>
 ### QualityLevelPost
@@ -1486,76 +1538,4 @@ Declared in `packages/project-model/src/ui-documents.ts`.
 
 ```ts
 type UiWidgetType = 'panel' | 'stack' | 'grid' | 'text' | 'image' | 'bar' | 'button' | 'list' | 'input';
-```
-
-<a id="type-ui-world-anchor"></a>
-### UiWorldAnchor
-
-Declared in `packages/project-model/src/ui-documents.ts`.
-
-```ts
-/** Follow a world point or an entity (projected through the rendered camera each frame). */
-interface UiWorldAnchor {
-  entity?: UiBindable<string>;
-  point?: [number, number, number];
-  /** World offset from the entity or point (m). */
-  offset?: [number, number, number];
-  /** Keep it on screen at the edge while the target is off screen (else it hides). */
-  clamp?: boolean;
-  /** px from the screen edge when clamped. */
-  margin?: number;
-  /** A child widget shown only while clamped, turned towards the target (`--tl-angle`). */
-  indicator?: string;
-}
-```
-
-<a id="type-unpack-prefab-args"></a>
-### UnpackPrefabArgs
-
-Declared in `packages/commands/src/prefab-link-types.ts`.
-
-```ts
-/** `unpackPrefab`: the copy becomes plain objects (ids kept). */
-interface UnpackPrefabArgs {
-  entityId: string;
-}
-```
-
-<a id="type-update-entity-args"></a>
-### UpdateEntityArgs
-
-Declared in `packages/commands/src/entity-types.ts`.
-
-```ts
-/** `updateEntity` args: at least one field besides `entityId` (`parentId` null = make root). */
-interface UpdateEntityArgs {
-  entityId: string;
-  name?: string;
-  parentId?: string | null;
-  active?: boolean;
-  visible?: boolean;
-  locked?: boolean;
-  static?: boolean;
-  /** The object (with its children and scripts) survives scene loads, unloads and reloads. */
-  keepLoaded?: boolean;
-  /** The entity's own tags, by name (replaces the whole set; [] clears). */
-  tags?: string[];
-}
-```
-
-<a id="type-update-prefab-args"></a>
-### UpdatePrefabArgs
-
-Declared in `packages/commands/src/types.ts`.
-
-```ts
-/** `updatePrefab` args. */
-interface UpdatePrefabArgs {
-  /** An existing prefab; its id stays. */
-  prefabId: string;
-  /** The object whose subtree becomes the prefab's contents (absent: the contents stay, and `displayName` renames it). */
-  fromEntity?: string;
-  /** A new name (absent: the prefab keeps its own). */
-  displayName?: string;
-}
 ```

@@ -21,7 +21,7 @@ out is the engine's default.
   presets; a click makes the material from one. Or give any material the voxel use
   `liquid` in the Inspector.
 - Over MCP: `setMaterial` with `voxel: {id, use: "liquid", fluid: {…}}`
-  ([`setMaterial`](../../reference/ops-detail.md#op-setMaterial)).
+  ([`setMaterial`](../../reference/ops-detail-a-s.md#op-setMaterial)).
 
 ### The presets
 

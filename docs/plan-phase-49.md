@@ -1784,7 +1784,7 @@ Causes and fixes (phase-fix agent):
   D920, D924–D926 moved to `audit-closed.md`.
 - **Test time**: 15 checks (6 red, each fixed, then `--failed`), 3,844 s; the phase run 2,946 s: about 113 min
   against 75. Agent time about 11 hours against 35–50 estimated.
-- **Acceptance**: `docs/briefs/acceptance-49b.md` (five questions), published with `tools/review/add-phase.mjs` (the
+- **Acceptance**: `archive/briefs/acceptance-49b.md` (five questions), published with `tools/review/add-phase.mjs` (the
   page keeps 49b and 49a); `acceptance-48.md` archived. The merge and deploy wait for the owner's word.
 ## 10. Questions (at most five; each default stands if not answered)
 

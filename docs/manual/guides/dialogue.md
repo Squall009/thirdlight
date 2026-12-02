@@ -49,9 +49,9 @@ the conditions and effects on dialogue variables.
 
 ## Through the API
 
-1. [`setSpeaker`](../reference/ops-detail.md#op-setSpeaker):
+1. [`setSpeaker`](../reference/ops-detail-a-s.md#op-setSpeaker):
    `{"speaker": {"speakerId": "guide", "name": "Guide", "color": "#ffd166"}}`.
-2. [`setDialogue`](../reference/ops-detail.md#op-setDialogue) with the
+2. [`setDialogue`](../reference/ops-detail-a-s.md#op-setDialogue) with the
    graph (node ids are yours; a wire goes from a node's port to another's):
    ```json
    {"dialogue": {"dialogueId": "talk", "name": "Talk", "graph": {
@@ -73,7 +73,7 @@ the conditions and effects on dialogue variables.
        {"id": "w7", "from": {"node": "no", "port": "next"}, "to": {"node": "end", "port": "in"}}]}}}
    ```
    Later edits can go node by node with
-   [`graphEdit`](../reference/ops-detail.md#op-graphEdit) (owner kind
+   [`graphEdit`](../reference/ops-detail-a-s.md#op-graphEdit) (owner kind
    `dialogue`).
 3. Publish and attach the script ([the script guide](scripts.md#through-the-api)).
 4. Play, press interact as test input, and observe `dialogue`: `running`,

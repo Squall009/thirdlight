@@ -18,6 +18,9 @@ import { createVoxelSurface, type VoxelGridRenderer } from './voxel-surface';
 
 const grid = chunkGrid(32);
 
+/** The test's hit bricks back to their regions (as the page stores would answer). */
+const regionOf = (b: number): [number, number, number] => [b % 8, Math.floor(b / 8) % 8, Math.floor(b / 64)];
+
 /** A float's bits (the reduction keeps the nearest depth as them). */
 function bitsOf(v: number): number {
   return new Uint32Array(new Float32Array([v]).buffer)[0]!;
@@ -28,7 +31,8 @@ function target(w: number, h: number): { texels: Float32Array; hit(x: number, y:
   const texels = new Float32Array(w * h * 4);
   return {
     texels,
-    hit: (x, y, b, z) => texels.set(packFarVisibility({ brick: b, at: [4, 4, 4], viewZ: z, face: 3 }), (y * w + x) * 4),
+    // The texel names a brick by its node's page and place: here the region's own index, read back by `regionOf`.
+    hit: (x, y, b, z) => texels.set(packFarVisibility({ brick: b[0] + 8 * b[1] + 64 * b[2], at: [4, 4, 4], viewZ: z, face: 3 }), (y * w + x) * 4),
   };
 }
 
@@ -43,7 +47,7 @@ describe('the far field\'s visibility feedback', () => {
     // A brick past the atlas's regions (a texel from before a trim) is not counted.
     t.hit(15, 11, [5, 0, 0], -10);
     const dims = [4, 2, 1] as const;
-    const all = reduceFarVisibility(t.texels, 16, 12, dims, 1);
+    const all = reduceFarVisibility(t.texels, 16, 12, dims, regionOf, 1);
     const k1 = farFeedbackIndex([1, 0, 0], dims);
     const k2 = farFeedbackIndex([0, 1, 0], dims);
     expect(all[k1 * 2]).toBe(24);
@@ -54,7 +58,7 @@ describe('the far field\'s visibility feedback', () => {
     for (let k = 0; k < 8; k++) if (k !== k1 && k !== k2) expect([all[k * 2], all[k * 2 + 1]]).toEqual([0, FAR_FEEDBACK_NO_DEPTH]);
     // A texel every 2 pixels a side: a quarter of the block (x 4, 6, 8 × y 2, 4), the nearer pixel among them, the
     // two-pixel brick met once (x 0).
-    const half = reduceFarVisibility(t.texels, 16, 12, dims, FAR_FEEDBACK_PIXEL_STEP);
+    const half = reduceFarVisibility(t.texels, 16, 12, dims, regionOf, FAR_FEEDBACK_PIXEL_STEP);
     expect(FAR_FEEDBACK_PIXEL_STEP).toBe(2);
     expect(half[k1 * 2]).toBe(6);
     expect(half[k1 * 2 + 1]).toBe(bitsOf(90));

@@ -37,6 +37,8 @@ import { HeldVoxelIdsContext } from '../material/MaterialVoxelSection';
 import { freeItemId } from '../../session/project-items';
 import { VoxelBakeStatus, type FineBakeState } from '../VoxelBakeStatus';
 import { NewVoxelWorld } from '../NewVoxelWorld';
+import { HeightmapImport } from '../HeightmapImport';
+import type { HeightmapHost } from '../../session/heightmap-import';
 import { VoxelWorldNames } from '../VoxelWorldNames';
 import type { WorldNamesHost } from '../../session/voxel-world-names';
 import type { NewWorldHost } from '../../session/voxel-world-create';
@@ -331,6 +333,9 @@ function EntityInspector(props: InspectorDockProps): JSX.Element {
   // Rename world… and Delete a world…: the same commands, and the project's worlds by name.
   const worldNamesHost = useMemo((): WorldNamesHost => ({ ...newWorldHost, worlds: () => clientRef.current?.voxelWorldNames() ?? Promise.resolve([]) }), [newWorldHost, clientRef]);
   const terrainMaterials = useMemo(() => props.structure.materials.filter((m) => m.use === 'terrain'), [props.structure.materials]);
+  // Import heightmap…: the same commands, the backend's read of the image, and the game folder's listing for the picker.
+  const heightmapHost = useMemo((): HeightmapHost => ({ ...newWorldHost, read: (args) => clientRef.current?.heightmapRead(args) ?? Promise.resolve({ ok: false, message: 'not connected' }) }), [newWorldHost, clientRef]);
+  const listProjectFiles = useCallback((dir: string) => clientRef.current?.listProjectFiles(dir) ?? Promise.resolve({ ok: false as const, error: { code: 'offline', message: 'not connected' } }), [clientRef]);
   const { declarations, materials, registry } = props.content;
   const { settings, tags } = props.settings;
   const copy = usePrefabCopy({ clientRef, selected, entities, runTypedCommand: props.entity.runTypedCommand, setNotice, openPrefab: props.openPrefab });
@@ -455,6 +460,7 @@ function EntityInspector(props: InspectorDockProps): JSX.Element {
                     voxelWorld: (
                       <>
                         <NewVoxelWorld entityId={selected.id} component={selected.components['voxelWorld'] as Record<string, unknown>} terrain={terrainMaterials} host={newWorldHost} />
+                        <HeightmapImport entityId={selected.id} component={selected.components['voxelWorld'] as Record<string, unknown>} world={(selected.components['voxelWorld'] as { world: string }).world} terrain={terrainMaterials} host={heightmapHost} files={listProjectFiles} />
                         <VoxelWorldNames world={(selected.components['voxelWorld'] as { world: string }).world} host={worldNamesHost} />
                         <WorldWaterFields entityId={selected.id} component={selected.components['voxelWorld'] as Record<string, unknown>} heightM={Number((selected.components['transform'] as { position?: number[] } | undefined)?.position?.[1] ?? 0)} liquids={props.structure.water.liquids} host={newWorldHost} />
                         <VoxelBakeStatus

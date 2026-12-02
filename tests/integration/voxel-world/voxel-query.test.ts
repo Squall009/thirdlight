@@ -42,7 +42,21 @@ const post = async (body: Record<string, unknown>): Promise<{ status: number; js
   const r = await fetch(`http://127.0.0.1:${backend.portAuthoring}/api/v1/projects/${PROJECT}/commands`, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   return { status: r.status, json: (await r.json()) as Record<string, unknown> };
 };
-const query = (args: Record<string, unknown>): Promise<{ status: number; json: Record<string, unknown> }> => post({ op: 'queryVoxels', projectId: PROJECT, args });
+/**
+ * A read, sent once more when its connection is reset before any answer: a world made by `createVoxelWorld` has its
+ * far cache built after it, and a test's backend builds it on the test's own thread (no far worker in tests), so the
+ * loop can be held past the server's keep-alive timeout while a read waits on the kept socket, which is then closed.
+ * A read changes nothing, so a second send is harmless.
+ */
+const query = async (args: Record<string, unknown>): Promise<{ status: number; json: Record<string, unknown> }> => {
+  const body = { op: 'queryVoxels', projectId: PROJECT, args };
+  try {
+    return await post(body);
+  } catch (e) {
+    if ((e as { cause?: { code?: string } }).cause?.code !== 'ECONNRESET') throw e;
+    return post(body);
+  }
+};
 const voxelOp = async (op: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
   const r = await post({ op, projectId: PROJECT, requestId: newRequestId(), origin: { kind: 'mcp', clientId: 'vitest' }, args });
   expect(r.status, JSON.stringify(r.json).slice(0, 400)).toBe(200);

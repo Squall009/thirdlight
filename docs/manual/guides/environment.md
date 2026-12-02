@@ -36,7 +36,7 @@ Two documents hold the look:
 
 ## Through the API
 
-- A scene's look: [`setEnvironment`](../reference/ops-detail.md#op-setEnvironment)
+- A scene's look: [`setEnvironment`](../reference/ops-detail-a-s.md#op-setEnvironment)
   with `sceneId`:
   ```json
   {"sceneId": "scene-main", "environment": {"sky": {"mode": "procedural"},

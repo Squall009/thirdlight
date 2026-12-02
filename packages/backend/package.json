@@ -19,6 +19,7 @@
     "@thirdlight/shared": "0.1.0",
     "@thirdlight/three-adapter": "0.1.0",
     "@thirdlight/workspace": "0.1.0",
+    "geotiff": "3.0.5",
     "jpeg-js": "0.4.4",
     "ktx2-encoder": "0.6.0",
     "playwright-core": "1.62.1",

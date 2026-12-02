@@ -159,6 +159,8 @@ describe('check 6 — dependency pinning', () => {
       'ktx2-encoder': '0.6.0',
       'jpeg-js': '0.4.4',
       '@jsquash/webp': '1.5.0',
+      // A voxel world's heightmap import (TIFF and GeoTIFF).
+      geotiff: '3.0.5',
       // Generated levels of detail on import (the mesh simplifier).
       meshoptimizer: '1.1.1',
       // The lint toolchain (root dev only).

@@ -138,6 +138,23 @@ where every cell's four corners carry one value (a lake's middle); otherwise a q
 (the media's run: x, z, rows, material, its value the top cell's fill) say where a point is under a liquid's
 surface: `liquidEyeAt`, the eye-in-liquid test underwater drawing reads.
 
+**Bank tops (49f.10; derived v41, never stored; default chosen, owner to confirm)** (`@thirdlight/voxel`
+`derived-liquid-bank.ts`): in a layer of tops, a cell of natural ground (a fill role, filled to the surface or under
+it) in the tops' row carries the surface flat at its height when one of its eight neighbours shows a top (the first
+ring, always: the soft ground's rounding of a steep bank can lie inside the bank's cells), or carries it from a
+neighbour of the ring before across a shared corner the ground does not cover (the four columns' ground there, each
+the cells' fill from two rows under the row to three over it with a built body whole, as the column lattice measures
+it, lies under the surface), at most 3 rings out (the derive's pad); the highest surface a neighbour hands it, the
+lowest material among equals. The open, built bodies and the media are never carried over: a kerb or wall meets the
+water on its own face. One top a carried cell, its quad's spare byte 1 (`LIQUID_BANK`; the draw takes it as any
+top), its corners' depth the rounded mean of the tops meeting there (0 where none), shore 0 (the waves stay flat over
+the bank), flow the flow function's at the corner. The ground drawn over a carried top hides it by depth, so the
+waterline is where the soft ground crosses the surface, never a cell's edge, and no gap opens where a bank rounds
+away from the water. A unit with no liquid of its own but some within its reach holds such tops alone (a part with
+no runs). Limits: a shore gentler than the rings (a beach rising less than a cell over 3 cells) keeps its waterline
+at the third ring, over ground still under the surface; a liquid written level with flat ground (a river at its
+banks' height) meets the ground's one-cell rounding along the cells, so its waterline follows them.
+
 **Flow (49a.3; derived v39, never stored; default chosen, owner to confirm)** (`@thirdlight/voxel` `water/flow.ts`):
 one function of the cells and the world's flow records, answered per vertex by the liquid part (in a worker's
 derive), at a point (`liquidFlowAt`: the surface over the point, its cell's four corners blended) and over a box
@@ -821,17 +838,23 @@ drawn; the fragment enters the node's box, walks its 4³ bricks in ray order (a 
 `marchBrickBox`): field = the trilinear sample at the point clamped into the brick plus `FAR_BRICK_SKIRT_SLOPE` (4)
 × the distance outside it, hit under the larger of `BRICK_HIT_VOXELS` (0.05 cells) and half a pixel
 (`FAR_BRICK_HIT_PIXELS`), step the field (÷ 5 in the skirt), at least `BRICK_MIN_STEP_VOXELS` (0.25), at most
-`FAR_BRICK_STEPS` (32) a brick; a ray that leaves the node first is discarded. Normal: the samples' gradient inside
-the brick by central differences a cell either side (`FAR_BRICK_NORMAL_SPAN_CELLS`), or the entered face where the samples are clamped (deep under the surface); colour: one filtered read of
-the baked samples (the eight samples' colours and occlusions blended by the hit's weights), the occlusion darkening
+`FAR_BRICK_STEPS` (32) a brick; a ray that leaves the node first is discarded. Normal: the samples' gradient by central
+differences `FAR_BRICK_SOFT_SPAN_CELLS` (2) either side, a tap past the brick's face read from the node's neighbour
+brick there (its page entry) when stored, else held at the face, blended (smoothstep between cosines
+`FAR_BRICK_SOFT_COS_NONE` 0.985 and `FAR_BRICK_SOFT_COS_FULL` 0.9945) toward the narrow gradient inside the brick a
+cell either side (`FAR_BRICK_NORMAL_SPAN_CELLS`) where the two disagree (an edge), or the entered face where the
+samples are clamped (deep under the surface) (voxel `far-bricks-soft.ts`; 49f.9: the narrow one alone banded with each
+cell of height and jumped at brick faces); colour: one filtered read of the baked samples (the eight samples' colours
+and occlusions blended by the hit's weights), the occlusion read open from `FAR_BRICK_AO_OPEN` (0.75) and darkening
 to `FAR_BRICK_AO_FLOOR` (½) at most; depth: the hit's own (`depthNode`), the same mapping as the meshes, and the boxes
 placed with that depth so none is clipped at the far plane. The half-resolution march (the voxel world page's
 `?farRes=half`) was retired unused (D574, `archive/removed-phase-46d/`).
 **Visibility pass and one shade** (46d.20a; WebGPU, the default there; `voxel-far-visibility.ts`; `?farPass=direct`
 and WebGL 2 shade each fragment as above): the brick draws march in their own scene, drawn from the shade's
 `onBeforeRender` inside the frame (after the depth pyramid: culled lists and the per-pixel reject as below) into an
-RGBA float target with its own depth at the frame target's size; a hit writes one texel: its brick's atlas region in
-bricks (a byte an axis), its place in the brick (12 bits an axis over −1.5…9.5 cells), its view depth, and the face its
+RGBA float target with its own depth at the frame target's size; a hit writes one texel: its brick as its node's page
+(numbered in the page store) × 64 + its place in the node (the shade reads the region from the page and the
+neighbours' for the normal), its place in the brick (12 bits an axis over −1.5…9.5 cells), its view depth, and the face its
 ray entered the brick by + 4096 × face code (1–6; 0 = no hit). One full-screen draw in the frame then shades each far
 pixel once: its texel, the hit on the pixel's ray at that depth, normal and colour read from the atlas as above, the
 standard material (the scene's lights and environment), the scene's fog at the hit's depth, the far depth (behind
@@ -841,7 +864,7 @@ the near field in its edge ring) and the hit's own motion for the temporal upsca
 `@thirdlight/voxel` `far-seen.ts`; `?farFeedback=off` makes none, and WebGL 2 and `?farPass=direct` have none: their
 far field selects by screen error alone). Every `FAR_FEEDBACK_EVERY_FRAMES` (4) passes, while no round is out, two
 compute dispatches in one pass right after the visibility pass: a clear, then a thread every `FAR_FEEDBACK_PIXEL_STEP`
-(2) pixels a side reading its texel and, on a hit, `atomicAdd` on its brick region's count and `atomicMin` on the bits
+(2) pixels a side reading its texel and, on a hit (its region read from its page entry), `atomicAdd` on its brick region's count and `atomicMin` on the bits
 of its view depth (two u32 a region, indexed x + X·(y + Y·z) by the atlas's regions along each axis). The buffer is
 copied for reading in the same turn and mapped whenever the GPU gets there (nothing waits). Each region's holder is
 stamped with the far view's version when it was given; a round carries its frame's version and atlas shape, and a
@@ -1079,7 +1102,12 @@ draw a group), opaque, in the main scene beside the far shade and sorted against
 `VoxelFluidLooks.farLook`), the scene's fog, the surface's own up normal (no waves, ripples or refraction). It is
 hidden in the chunks the near field draws at level 0 (the near cover's `levelZero`, where the fluid shader draws the
 liquid itself) and drawn everywhere else a far node is, over the coarser near rings' ground too (they draw no
-liquid). At the detail ring's edge the two meet on a chunk face: the near surface exact, the far one rounded to an
+liquid). Each rectangle is carried one column of its level further on a side, in strips of the columns beside it,
+where the node's own ground (its bricks) lies under the surface at the column's middle and stands at or above it at
+the column's outer edge (`farLiquidBankRects`, made in the far brick job; drawn only, the channel unchanged), so the
+far ground hides the strip by depth: no square edge or gap at a far shore, no flat shelf over a drop (a fall's step, a
+thin rim, the world's edge) or past the node's own columns, and no strip a hair under flat ground already over the
+surface at the column's middle (from far it is drawn through it: a pond sunk under the grass a square plate). At the detail ring's edge the two meet on a chunk face: the near surface exact, the far one rounded to an
 eighth of its node's cell (0.25 m at 2 m), in the flat look. Fine nodes (levels 0–1) and the mesh fallback draw no
 far water. The sea is drawn where far nodes are (to the world's edge), not past it.
 

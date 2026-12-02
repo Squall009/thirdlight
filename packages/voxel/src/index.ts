@@ -326,7 +326,8 @@ export {
 } from './assembly';
 export { assemblyRules, registerAssemblyRules, registeredAssemblyRules, WORLD_RULES } from './rule-registry';
 export { TERRAIN_FEATURE, TERRAIN_FEATURE_SHIFT, TERRAIN_RULES, TERRAIN_RULES_RADIUS, TERRAIN_THRESHOLDS, terrainFeatureOf, withTerrainFeatures } from './terrain-rules';
-export { CREASE_SPLIT_DEG, LATTICE_WINDOW, TERRAIN_MESHER_REACH, terrainSurface, type TerrainCreases } from './terrain-mesher';
+export { LATTICE_WINDOW, TERRAIN_MESHER_REACH, terrainSurface } from './terrain-mesher';
+export { SOFT_REACH } from './terrain-soft';
 export { appendRelief, checkReliefOptions, emptyReliefSurface, groundCreaseRule, RELIEF_CREASE_DEG, RELIEF_FREE, RELIEF_SUBDIVISIONS, reliefBytes, reliefNeighbourBit, reliefTransfer, roofCreaseRule, subdivideSurface, type CreaseRule, type ReliefOptions, type ReliefPart, type ReliefSurface } from './relief-mesh';
 export { checkReliefRing, DEFAULT_RELIEF_RADIUS_CELLS, RELIEF_BUDGET_SHARE, RELIEF_DRAW_PART, RELIEF_FADE_CELLS, RELIEF_HYSTERESIS_CELLS, RELIEF_FOCUS_STEP_CELLS, RELIEF_PART, RELIEF_RING_SCALES, RELIEF_STEPS, RELIEF_STEPS_BY_TIER, reliefFade, ReliefRing, sectionHalfDiagonal, type ReliefRingSettings, type SectionCoord } from './relief-ring';
 export { StreamRelief, type ReliefDerives, type ReliefEvent } from './stream-relief';
@@ -386,6 +387,7 @@ export {
 export { cropNeighbourhood, type ChunkFlow, type ChunkPieces, deriveFromStore, deriveSectionCollisionsWithApron, deriveSectionFromStore, deriveSectionPartsWithApron, deriveSectionsWithApron, deriveWithApron, sectionIdOf, sectionLocalOrigin, type SectionResult } from './derive-assembly';
 export { GAS_DENSITY_FULL, GAS_REACH_CELLS, GAS_RUN_BYTES, GAS_STEPS_PER_CELL, gasBytes, gasOfNeighbourhood, gasQuad, gasRun, gasRunAt, joinGas, type GasPart, type GasRun } from './derived-gas';
 export { closesMedium, joinMediumQuads, MEDIUM_FACE, MEDIUM_FACE_NORMALS, MEDIUM_QUAD_BYTES, MEDIUM_RUN_BYTES, mediumQuad, MediumQuadWriter, mediumRun, mergeLayerRects, type MediumQuads } from './derived-medium';
+export { LIQUID_BANK, LIQUID_BANK_RINGS } from './derived-liquid-bank';
 export { joinLiquid, LIQUID_DEPTH_CAP, LIQUID_FACE, LIQUID_FACE_NORMALS, LIQUID_QUAD_BYTES, LIQUID_REACH_CELLS, LIQUID_SHORE_CAP, LIQUID_SHORE_STEPS_PER_CELL, LIQUID_STEPS_PER_CELL, LIQUID_VERTEX_BYTES, liquidBuffers, liquidBytes, liquidEyeAt, liquidOfNeighbourhood, liquidQuad, liquidVertex, ownLiquid, type LiquidEye, type LiquidPart, type LiquidVertex, type UnitFlow } from './derived-liquid';
 export { LIQUID_EYE_JOIN_STEPS, LIQUID_EYE_REACH_CELLS, liquidEyeIn, liquidSurfaceOver, type LiquidEyeAnswer, type LiquidEyeGrid } from './liquid-eye';
 export { CONSTRUCTION_TILE_METRES, encodeShader, SHADER_BORDER_CELLS, SHADER_CONSTRUCTION_BIT, SHADER_READ_DEPTH_CELLS, TERRAIN_TILE_METRES, shaderBytes, shaderEntry, shaderEntryAt, shaderEntryWetness, shaderGridEntries, shaderGridSide, shaderOfNeighbourhood, shaderSolidEntry, type ShaderOut } from './derived-shader';
@@ -484,7 +486,7 @@ export {
   type FarView,
 } from './far-tree';
 export { decodeFarLiquidChannel, decodeSeaMask, encodeFarLiquidChannel, encodeSeaMask, FAR_LIQUID_CHANNEL_VERSION, FAR_LIQUID_HEIGHT_STEPS, SEA_MASK_COLUMN_M, SEA_MASK_FILE, SEA_MASK_VERSION, seaMaskAt, type FarLiquidChannel, type SeaMask } from './far-liquid';
-export { FAR_LIQUID_RECT_FIELDS, farLiquidLevels, farLiquidParent, farLiquidRects, FarLiquidTops, type FarLiquidNodeChannel } from './far-liquid-build';
+export { FAR_LIQUID_RECT_FIELDS, farLiquidBankRects, farLiquidLevels, farLiquidParent, farLiquidRects, FarLiquidTops, type FarLiquidNodeChannel } from './far-liquid-build';
 export { FAR_POSITION_ORIGIN_CELLS, FAR_SKIRT_CELLS, FAR_VERTEX_BYTES, farMeshBytes, farMeshOf, farNeighbourIndex, farVertexLook, meshFarNode, withFarNeighbourhood, type FarMesh, type FarMeshInput } from './far-mesh';
 export { FAR_BRICK_BLOCK_BYTES, FAR_BRICK_BOUNDS_BYTES, FAR_BRICK_BUILD, FAR_DEEP_CELLS, FAR_FINE_DEEP_CELLS, FAR_INSIDE_LOOK_M, FAR_BRICK_LIP_CELLS, FAR_BRICK_SKIRT_SLOPE, FAR_BRICK_STEPS, farBrickCount, farBrickField, farBrickSample, farBricksBytes, farBricksInside, farBricksTransfer, marchBrickBox, squaredDistances, type FarBrickBuild, type FarBricks, type FarMarchStart } from './far-bricks';
 export { bakedFarBricks, decodeFarBricks, encodeFarBricks, FAR_BRICKS_BLOB_MAGIC, FAR_BRICKS_BLOB_VERSION, farBrickDirty, farBrickJobCells, farFineOf } from './far-bricks-baked';
@@ -495,6 +497,7 @@ export { bakeFarFineNode, DEFAULT_FAR_BAKE_LEVEL_M, FAR_BAKE_LEVELS_M, FAR_FINE_
 export { FAR_FINE_COMMIT_BYTES, FAR_FINE_FADE_START_SHARE, FAR_FINE_GPU_FORESEEN_BYTES, FAR_FINE_HOLD_M_BY_TIER, FAR_FINE_RESELECT_MS, FAR_FINE_TOP_LEVEL, farBrickOctant, farFineBytes, farFineFade, farFineChunks, farFineDirty, FarFineIndex, farFineOctants, farFineScale, isFarFine, packFarFine, unpackFarFine, type FarFineBaked, type FarFineCells, type FarFineHost, type FarFineSources, type FarFineRefused } from './far-fine';
 export { farBrickMarchedBox, farNodeMarchedBox, farNodeRayStartsInside, marchFarNode, marchFarNodeFrom, rayBox, type FarCellBox } from './far-bricks-node';
 export { bakeFarBrick, bakeFineFarBrick, FAR_BRICK_AO_FLOOR, FAR_BRICK_BAKED_BYTES, FAR_BRICK_GPU_BYTES, FAR_BRICK_GRADIENT_MIN, FAR_BRICK_TABLE_GPU_BYTES, farBricksGpuBytes, FAR_BRICK_NORMAL_SPAN_CELLS, FAR_PALETTE_WORDS, farBakedAt, farBrickFineShade, farBrickGradient, farBrickOcclusion, farBrickOcclusionAt, type FarPalette } from './far-bricks-shade';
+export { FAR_BRICK_AO_OPEN, FAR_BRICK_SOFT_COS_FULL, FAR_BRICK_SOFT_COS_NONE, FAR_BRICK_SOFT_SPAN_CELLS, farOpenOcclusion, farSoftGradient, farSoftNormal, farSoftTap } from './far-bricks-soft';
 export { FAR_BAKED_LEVELS, FAR_ENTRY_CACHE_BYTES, FAR_LIQUID_LEVELS, FAR_FOLLOW_SETTLE_MS, FAR_ERROR_PIXELS_BY_TIER, FAR_ERROR_PIXELS_RANGE, FAR_FIELD_BY_TIER, FAR_FIELD_MODES, FAR_GPU_BUDGET_BYTES_BY_TIER, FAR_JOBS_IN_FLIGHT, FAR_RESELECT_CELLS, FAR_VIEW_PIXELS_PER_RADIAN, FarField, farEventBytes, farViewOf, regionFarSource, type FarCacheLevelFiles, type FarDrawKind, type FarEvent, type FarFieldHost, type FarFieldMode, type FarFieldOptions, type FarNearRing, type FarNodeDraw, type FarNodeSource, type FarStandIns, type RegionFarSourceOptions } from './far-field';
 export { deriveMipNode, MipTree, type MipLevelView, type MipSource } from './mip-derive';
 export { buildFaceSeam, seamBytes, SEAM_PIECE_PAD_CELLS, SEAM_RIM_CELLS, SEAM_WALK_STEPS, type FaceSeam, type NodeFace, type SeamCounts, type SeamFaceInput, type SeamPiece, type SeamSurface } from './lod-seam';
@@ -534,8 +537,8 @@ export { anchoredDefinition, BUILDING_GENERATOR, BUILDING_GENERATOR_VERSION, bui
 export { NO_ROOF, type BuildingPlan } from './structures/building-plan';
 export { followOpening, OPENING_PROP_FIT_TOLERANCE_M, OPENING_SIZES, openingCells, openingFrame, propFitsOpening, yawQuaternion, type OpeningCells, type OpeningFrame, type OpeningSize } from './structures/openings';
 export { captureOverrides, chunkRecordOf, regenerateAll, regenerateStructure, type RegenerateAllReport, type RegenerateReport, type StructureMisfit, type StructureToRegenerate } from './structures/regenerate';
-export { emptyWorldRecord, groundOf, rewriteInWorld, stillWritten, worldRecordCells, worldRecordChunks, writeRecordOf, type GroundReader, type LeftAlone, type WorldRecord, type WorldRewriteReport, type WorldWriter } from './structures/world-writer';
-export { SPLINE_VOXEL_KINDS, SPLINE_WRITER, SPLINE_WRITER_VERSION, type SplineBodyMeet, type SplineVoxelDefinition, type SplineVoxelKind } from './structures/spline-writer';
+export { emptyWorldRecord, groundOf, rewriteInWorld, sameWorldRecord, stillWritten, worldRecordCells, worldRecordChunks, writeRecordOf, type GroundReader, type LeftAlone, type WorldRecord, type WorldRewriteReport, type WorldWriter } from './structures/world-writer';
+export { RIVER_BANK_REACH_M, RIVER_BANK_SLOPE, RIVER_SINK_M, SPLINE_VOXEL_KINDS, SPLINE_WRITER, SPLINE_WRITER_VERSION, type SplineBodyMeet, type SplineVoxelDefinition, type SplineVoxelKind } from './structures/spline-writer';
 export { CellQueue, CellSet } from './water/cell-set';
 export { cornerFlow, FALL_GRAVITY_MS2, FALL_LIP_MS, FALL_SEARCH_CELLS, fallFlow, fallPointsIn, fallSpeed, FLOW_GUIDE_DEPTH_M, FLOW_SLOPE_MS, FLOW_SURFACE_SEARCH_CELLS, flowCellsOf, flowFieldKey, flowFieldNear, flowGuide, flowGuideBox, flowScaleOf, flowSteps, liquidColumnAt, liquidFlowAt, LIQUID_PROBE_CELLS, liquidTopOf, NO_FLOW_GUIDES, type FallPoint, type FlowCells, type FlowField, type FlowGuide, type LiquidColumnAnswer, type LiquidFlowAnswer } from './water/flow';
 export { AMBIENT_FLOWING_MS, surfaceSoundsIn, type SurfaceSoundPoint } from './water/ambient';

@@ -23,6 +23,12 @@
  * - **`plants`** `{tiles}`: the large plants of those tiles, as the editor's
  *   plants route answers them.
  *
+ * - **`heightmap`** (without `world`): an image of the project read as a
+ *   heightmap import would read it (heightmap-source.ts): its format, size,
+ *   sample range and no-data value; with `metresPerPixel` (and `origin`,
+ *   `heights`) the extent it would cover and the heights it would make, so a
+ *   form can show what an import will write before it is sent.
+ *
  * Rooms, portals and paths are a running game's reads (`ctx.voxels`): they
  * come from the region stitch and the walk, which run where a world streams.
  *
@@ -66,6 +72,7 @@ import {
   type SurfaceSource,
   type VoxelRecord,
 } from '@thirdlight/voxel';
+import { heightRange, HeightmapUnreadable, parseHeightmapSpec, RowCount, type HeightmapOpen, type HeightSource } from './heightmap-source';
 import { farCacheStale } from './voxel-far-cache';
 import { plantTilesAnswer } from './voxel-plants';
 import { refuse, type OpenWorld, type VoxelWorldError } from './voxel-world-answers';
@@ -86,6 +93,8 @@ export interface VoxelQueryDeps {
   readonly worlds: VoxelWorlds;
   projectDir(projectId: string): string | null;
   scenes(projectId: string): readonly unknown[];
+  /** The heightmap readers (absent: a `heightmap` read is refused). */
+  readonly open?: HeightmapOpen;
 }
 
 /** A world as the listing answers it. */
@@ -357,12 +366,46 @@ function answer(hit: SurfaceHit, distances: boolean, p: ReturnType<typeof surfac
 export class VoxelQueries {
   constructor(private readonly deps: VoxelQueryDeps) {}
 
-  /** Answers one `queryVoxels {world?, points?, distances?, heights?, plants?}`. */
+  /** `{heightmap: {image, size?, metresPerPixel?, heights?, origin?, noData?}}`: the image as an import reads it, and what it would cover. */
+  private async heightmap(projectId: string, a: Record<string, unknown>): Promise<VoxelQueryResult> {
+    const extra = Object.keys(a).find((k) => k !== 'heightmap');
+    if (extra !== undefined) return refuse('field_unexpected', 'validation', `a heightmap read takes nothing else (${extra})`, `/args/${extra}`);
+    const h = a['heightmap'];
+    if (typeof h !== 'object' || h === null || Array.isArray(h)) return refuse('invalid_request', 'validation', 'heightmap is {image, size?, metresPerPixel?, heights?, origin?, noData?}', '/args/heightmap');
+    const o = h as Record<string, unknown>;
+    // The spec's own checks, with the fields a read may leave out filled in (they change nothing read).
+    const parsed = parseHeightmapSpec({ metresPerPixel: 1, heights: { metresPerUnit: 1 }, material: 1, ...o }, '/args/heightmap', []);
+    if (!parsed.ok) return parsed;
+    const spec = parsed.spec;
+    const projectDir = this.deps.projectDir(projectId);
+    if (projectDir === null) return refuse('project_not_found', 'not_found', `project ${projectId} cannot be opened`);
+    if (this.deps.open === undefined) return refuse('heightmap_unreadable', 'internal', 'this backend reads no heightmaps');
+    let source: HeightSource;
+    try {
+      source = await this.deps.open(projectDir, spec);
+    } catch (e) {
+      if (e instanceof HeightmapUnreadable) return refuse('heightmap_unreadable', 'validation', e.message, '/args/heightmap/image');
+      throw e;
+    }
+    try {
+      const image = { format: source.format, width: source.width, height: source.height, unitMax: source.unitMax, noData: source.noData, windowed: source.windowed };
+      if (o['metresPerPixel'] === undefined) return { ok: true, op: VOXEL_QUERY_OP, heightmap: image };
+      const range = o['heights'] === undefined ? null : await heightRange(source, spec, new RowCount());
+      const m = spec.metresPerPixel;
+      const extent = { min: [spec.origin[0], spec.origin[1]], max: [spec.origin[0] + source.width * m, spec.origin[1] + source.height * m] };
+      return { ok: true, op: VOXEL_QUERY_OP, heightmap: { ...image, extent, ...(range !== null ? { heights: range } : {}) } };
+    } finally {
+      await source.close();
+    }
+  }
+
+  /** Answers one `queryVoxels {world?, points?, distances?, heights?, plants?}` (or `{heightmap}`). */
   async query(projectId: string, args: unknown): Promise<VoxelQueryResult> {
     const a = (typeof args === 'object' && args !== null && !Array.isArray(args) ? args : args === undefined ? {} : null) as Record<string, unknown> | null;
     if (a === null) return refuse('invalid_request', 'validation', 'args is an object', '/args');
+    if (a['world'] === undefined && a['heightmap'] !== undefined) return this.heightmap(projectId, a);
     const known = a['world'] === undefined ? [] : ['world', 'points', 'distances', 'heights', 'plants'];
-    for (const k of Object.keys(a)) if (!known.includes(k)) return refuse('field_unexpected', 'validation', a['world'] === undefined ? `without world the query lists the worlds and takes nothing else (${k})` : `queryVoxels takes world, points, distances, heights, plants (not ${k})`, `/args/${k}`);
+    for (const k of Object.keys(a)) if (!known.includes(k)) return refuse('field_unexpected', 'validation', a['world'] === undefined ? `without world the query lists the worlds, or reads a heightmap, and takes nothing else (${k})` : `queryVoxels takes world, points, distances, heights, plants (not ${k})`, `/args/${k}`);
     if (a['world'] === undefined) return this.list(projectId);
     const world = a['world'];
     if (typeof world !== 'string' || !VOXEL_WORLD_NAME_RE.test(world)) return refuse('invalid_request', 'validation', `world is a world name (${VOXEL_WORLD_NAME_RE.source})`, '/args/world');

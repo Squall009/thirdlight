@@ -69,6 +69,7 @@ import { makeHeightAlphaRoute } from './height-alpha';
 import { MAX_DIAGNOSTICS, MAX_HTTP_BODY, SESSION_LIST_MAX, STARTUP_LOG_RING, utf8Len, type OriginDoc } from './util';
 export { MAX_DIAGNOSTICS, MAX_HTTP_BODY, SESSION_LIST_MAX, STARTUP_LOG_RING };
 import { createModelBrickImports, stampImageDecode, type ModelBrickImports } from './model-bricks';
+import { openHeightmap } from './heightmap-readers';
 
 export interface SessionView {
   sessionId: string;
@@ -278,7 +279,7 @@ export function createBackend(
   const recordProblem = problemLog.record;
   // Structure objects through the commands (made below, with the voxel worlds and the undo line).
   let structureCommands: StructureCommands | undefined;
-  const checks = createProjectChecks({ service, recordProblem, withdrawProblem: problemLog.withdraw, logStartup, closed: () => closed, textureEncoder, heightChecks, assetFiles, structuresDue: (projectId) => structureCommands?.outdated(projectId).length ?? 0 });
+  const checks = createProjectChecks({ service, recordProblem, withdrawProblem: problemLog.withdraw, logStartup, closed: () => closed, textureEncoder, heightChecks, assetFiles, structuresDue: (projectId) => structureCommands?.outdated(projectId).length ?? 0, splinesDue: (projectId) => structureCommands?.staleSplines(projectId) ?? Promise.resolve([]) });
   const { missingFiles } = checks;
   const missingFilesRoute = makeMissingFilesRoute({ missingFiles, requireAuth, sendJson, sendError });
   const heightAlphaRoute = makeHeightAlphaRoute({ problems: checks.heightProblems, requireAuth, sendJson, sendError });
@@ -371,11 +372,16 @@ export function createBackend(
   const undoTimeline = new UndoTimeline(service, voxelWorlds, (projectId, world) => {
     const play = plays.activeFor(projectId);
     return play !== undefined && playContent.forPlay(play.playSessionId)?.voxelWorlds.has(world) === true ? play.playSessionId : null;
-  });
+  }, openHeightmap);
   structureCommands = new StructureCommands(service, voxelWorlds, undoTimeline, stampImageDecode, farJobs.plants?.bind(farJobs));
   // An agent's reads of the worlds, through the same open worlds the commands edit.
-  const voxelQueries = new VoxelQueries({ worlds: voxelWorlds, projectDir: (projectId) => service.projectDir(projectId), scenes: storedScenes });
-  const voxels = makeVoxelRoutes({ worlds: voxelWorlds, worldDir: (projectId, world) => plantWorldDir(service.projectDir(projectId), world), projectDir: (projectId) => service.projectDir(projectId), requireAuth, sendJson, sendError, recordProblem, onApplied: (projectId, change) => channel.sendVoxelsChanged(projectId, change), run: (projectId, envelope) => structureCommands!.voxelCommand(projectId, envelope), query: (projectId, args) => voxelQueries.query(projectId, args), onScenes: (projectId, results, origin) => {
+  const voxelQueries = new VoxelQueries({ worlds: voxelWorlds, projectDir: (projectId) => service.projectDir(projectId), scenes: storedScenes, open: openHeightmap });
+  const voxels = makeVoxelRoutes({ worlds: voxelWorlds, worldDir: (projectId, world) => plantWorldDir(service.projectDir(projectId), world), projectDir: (projectId) => service.projectDir(projectId), requireAuth, sendJson, sendError, recordProblem, onApplied: (projectId, change) => channel.sendVoxelsChanged(projectId, change), run: async (projectId, envelope) => {
+    const r = await structureCommands!.voxelCommand(projectId, envelope);
+    // A rewrite settles the splines the Problems named: their lines are checked again before the answer.
+    if (envelope.op === 'rewriteSplines' && r.ok && r.duplicated !== true) await checks.splinesRewritten(projectId);
+    return r;
+  }, query: (projectId, args) => voxelQueries.query(projectId, args), onScenes: (projectId, results, origin) => {
       for (const m of results) if (m.ok && !m.duplicated) notifyMutationApplied(projectId, m.requestId, m.revision, (typeof origin === 'object' && origin !== null && !Array.isArray(origin) ? origin : null) as OriginDoc | null, m.change, (m as { sceneId?: string }).sceneId);
     } });
   const { serveEditorPage, dispatchPreview } = makePreviewRoutes({ config, logStartup, playContent, sendJson, parseQuery, serveStatic, previewCsp, locatorBaseHeaders, previewTemplate, previewShellHtml, isolationHeaders, playBuild, openFile: (projectId, file) => service.openBlobFile(projectId, file), onFileChanged, voxels: voxels.reads });

@@ -52,7 +52,8 @@ describe('the far water', () => {
     expect(v.nodes, 'no node draw for a node of water and air').toBe(0);
     const mesh = v.liquid!.root.children[0] as THREE.Mesh;
     const pos = mesh.geometry.getAttribute('position');
-    // The surface 6 cells up (3 m), over 6 by 4 columns of 2 m (cells 0–23 by 0–15).
+    // The surface 6 cells up (3 m), over 6 by 4 columns of 2 m (cells 0–23 by 0–15), drawn as the rectangles come (their
+    // bank strips are the far brick job's, `@thirdlight/voxel` far-liquid-build.ts).
     const ys = new Set<number>();
     const xs: number[] = [];
     const zs: number[] = [];

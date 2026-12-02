@@ -183,15 +183,28 @@ export class VoxelFloors {
    * The solid cells are climbed from the feet to the first open place over them and the fine collision is met by a
    * ray down from there, so the lift never crosses open space: a body standing on a floor under a ceiling (a house's
    * storey, a cave) is not moved onto the roof over it. Solid deeper than {@link FLOOR_LIFT_M} is not climbed out of.
+   *
+   * Feet in an open cell can still be under the ground drawn: natural ground's soft surface rounds a concave place (a
+   * dug wall's foot) over the cells' own, each of its vertices inside its dual cube, so within a cell over them. There
+   * the ray starts a cell over the feet (an open place: never through a slab over the body) and lifts onto the surface.
    */
   riseAt(x: number, y: number, z: number, solid: (x: number, y: number, z: number) => boolean): number | null {
     if (this.handed.size === 0 || !this.handed.has(this.keyAt(x, z))) return null;
     let open = y + FEET_PROBE_M;
-    if (!solid(x, open, z)) return null;
+    if (!solid(x, open, z)) {
+      open = y + VOXEL_SIZE_M;
+      if (solid(x, open, z)) return null;
+      return this.liftOnto(x, y, z, open);
+    }
     do {
       open += CLIMB_STEP_M;
       if (open > y + FLOOR_LIFT_M) return null;
     } while (solid(x, open, z));
+    return this.liftOnto(x, y, z, open);
+  }
+
+  /** The fine collision's top met by a ray down from `open` (an open place over the feet) to the feet; null: none over them. */
+  private liftOnto(x: number, y: number, z: number, open: number): number | null {
     const floorPrefix = `${this.prefix}floor:`;
     const hit = this.port.raycast?.({ x, y: open, z }, { x: 0, y: -1, z: 0 }, open - y, { accept: (id) => id.startsWith(this.prefix) && !id.startsWith(floorPrefix) }) ?? null;
     if (hit === null) return null;

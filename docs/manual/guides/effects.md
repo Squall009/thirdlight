@@ -34,7 +34,7 @@ visual only: the game simulation never reads them back.
 
 ## Through the API
 
-1. The effect ([`setEffect`](../reference/ops-detail.md#op-setEffect),
+1. The effect ([`setEffect`](../reference/ops-detail-a-s.md#op-setEffect),
    [`EffectDef`](../reference/types-a-g.md#type-effect-def)) — one node of
    each context type, here with the type as its id:
    ```json
@@ -64,7 +64,7 @@ visual only: the game simulation never reads them back.
         {"id": "e6", "from": {"node": "update", "port": "then"}, "to": {"node": "grav", "port": "in"}},
         {"id": "e7", "from": {"node": "output", "port": "then"}, "to": {"node": "bb", "port": "in"}}]}}]}}
    ```
-   Later edits of one system: [`graphEdit`](../reference/ops-detail.md#op-graphEdit)
+   Later edits of one system: [`graphEdit`](../reference/ops-detail-a-s.md#op-graphEdit)
    `{"owner": {"kind": "effect", "id": "sparks/main"}, "ops": [...]}`.
 2. Play it on an object ([`effect`](../reference/components-rendering-1.md#component-effect)):
    `setComponent {"entityId": "<object>", "component": "effect", "value": {"effectId": "sparks"}}`.

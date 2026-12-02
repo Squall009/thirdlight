@@ -126,7 +126,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
       properties: {
         op: { type: 'string', enum: [...MUTATION_OPS, 'stageScriptLibrary'] },
         args: { type: 'object' },
-        expectedRevision: { type: 'integer', minimum: 0, description: 'required for every op but stageScriptLibrary (which changes no revision); optional for the voxel world ops editVoxels/writeKitTestScene, and then the world\'s revision (a world keeps its own); left out for createVoxelWorld, renameVoxelWorld and deleteVoxelWorld' },
+        expectedRevision: { type: 'integer', minimum: 0, description: 'required for every op but stageScriptLibrary (which changes no revision); optional for the voxel world ops editVoxels/writeKitTestScene, and then the world\'s revision (a world keeps its own); left out for createVoxelWorld, renameVoxelWorld and deleteVoxelWorld (optional for importHeightmap: the world\'s)' },
         requestId: { type: 'string', pattern: '^req-[0-9a-f]{32}$' },
       },
       required: ['op'],
@@ -163,6 +163,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
         distances: { type: 'boolean', description: 'target="voxels" with points: the surfaces\' two distances too' },
         heights: { type: 'object', description: 'target="voxels": {min: [x, z], max: [x, z], step} a grid of top heights' },
         plants: { type: 'object', description: 'target="voxels": {tiles: [[tx, tz], …]} the large plants of those 256 m tiles' },
+        heightmap: { type: 'object', description: 'target="voxels" without world: {image, size?, metresPerPixel?, origin?, heights?, noData?} an image of the project folder read as a heightmap import reads it (size, format; with the placement the extent and heights it would write)' },
         dir: { type: 'string', description: 'target="projectFiles": a folder relative to the game folder ("" = the game folder)' },
         assetId: { type: 'string' },
         prefabId: { type: 'string' },
@@ -962,7 +963,7 @@ async function contentQuery(ctx: McpContext, a: Record<string, unknown>): Promis
   // Voxel worlds: the project's worlds, or one world's cells and surfaces at points, top heights, large plants by tile.
   if (target === 'voxels') {
     const args: Record<string, unknown> = {};
-    for (const k of ['world', 'points', 'distances', 'heights', 'plants'] as const) if (a[k] !== undefined) args[k] = a[k];
+    for (const k of ['world', 'points', 'distances', 'heights', 'plants', 'heightmap'] as const) if (a[k] !== undefined) args[k] = a[k];
     const res = await ctx.client.command(ctx.projectId, { op: 'queryVoxels', args });
     return isPlainObject(res.body) && res.body.ok === true ? toolOk(res.body) : surfaceBackendError(res);
   }

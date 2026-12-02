@@ -18,7 +18,7 @@ where the format is an owner hard stop (the voxel formats: `voxel-format-spec.md
 | Save file / base form codec | `SAVE_FORMAT_VERSION`, `BASE_FORM_CODEC_VERSION` (voxel/save-file.ts) | 2 / 2 | — |
 | Structure overrides | `OVERRIDE_FORMAT_VERSION` (voxel/structure-overrides.ts) | 2 | from draft to used, F3 (47a.3; owner 2026-11-20); its layout also holds what a world-grid structure replaced, F5 (`voxels/<world>/structures/<object id>.tlvo`, before and written; 47a.11) |
 | Building generator (a structure record's `generator`, F1) | `BUILDING_GENERATOR_VERSION` (voxel/structures/building.ts) | 1 | the first building generator (47a.3) |
-| Derived data (never stored; a version of the rules) | `DERIVED_FORMAT_VERSION` (voxel/derived-data.ts) | 39 | the liquid part's vertices carry the flow (49a.3); 38: the liquid part's new layout (49a.2); 37: one roof path; 36: the prop role (P1): no surface near, a collision box and walk block where whole, light by coverage with its cells in `light.undrawn`, a body at the coarser levels held by the mip kind `far` (P1b) (47p.1–47p.2; owner 2026-11-29); 35: the gas part built (a section's gas faces as quads with the density behind them, and its runs), G6 (47b.7; owner 2026-11-26); 34: the gas role open to every output, its mip rule, and three entries of the derived list (surface fields, the gas part, cover points), G1, G2, G6 (47b.2) |
+| Derived data (never stored; a version of the rules) | `DERIVED_FORMAT_VERSION` (voxel/derived-data.ts) | 41 | the liquid's tops carried flat over the natural ground beside them until the ground drawn there covers them (bank tops, a quad's spare byte 1, at most 3 rings) (49f.10); 40: natural ground drawn soft: no crease split, step or dual-contouring placement; off the column lattice the soft fit (a blurred fill's crossings and gradient; coarse levels unblurred) (49f.9); 39: the liquid part's vertices carry the flow (49a.3); 38: the liquid part's new layout (49a.2); 37: one roof path; 36: the prop role (P1): no surface near, a collision box and walk block where whole, light by coverage with its cells in `light.undrawn`, a body at the coarser levels held by the mip kind `far` (P1b) (47p.1–47p.2; owner 2026-11-29); 35: the gas part built (a section's gas faces as quads with the density behind them, and its runs), G6 (47b.7; owner 2026-11-26); 34: the gas role open to every output, its mip rule, and three entries of the derived list (surface fields, the gas part, cover points), G1, G2, G6 (47b.2) |
 | Piece table | `PIECE_TABLE_FORMAT` (voxel/piece-table.ts) | 5 | — |
 | Far cache | `FAR_CACHE_FORMAT` (voxel/far-tree.ts) | 4 | the far liquid channel (`liquid`, `Q<level>/`), W7 (49a.1; owner 2026-11-30): add-only, a format-3 cache current and read without it; 3: the bake level, fine levels by region (46d.26) |
 | Far liquid channel blob (a far node's `Q<level>/` entry) | `FAR_LIQUID_CHANNEL_VERSION` (voxel/far-liquid.ts) | 1 | W7 (49a.1; owner 2026-11-30): a palette of liquids and two bytes a column (`voxel-format-spec.md` §3.10) |
@@ -33,6 +33,10 @@ where the format is an owner hard stop (the voxel formats: `voxel-format-spec.md
 
 Voxel values and stores are upgraded by the `liftVersion` chain in `@thirdlight/voxel`; proposals waiting for the
 owner are listed in `docs/decisions/owner-decisions.md`.
+
+**The world commands** are not a versioned format: a world made (C1, 47c.1), deleted or renamed (X3, 49f.4), made
+from a heightmap or a heightmap imported (X8, 49f.11; owner 2026-12-02) write today's region files and manifest and
+store nothing new; an import's replaced files wait in the project's cache for its undo.
 
 **The voxel value's roles** are not a version: `VOXEL_ROLE_COUNT` (voxel/record.ts) is 12 since the `prop` role, value
 11 of the existing role bits (P1, 47p.2; owner 2026-11-29), 11 since the `gas` role, value 10 (G1, 47b.2; owner

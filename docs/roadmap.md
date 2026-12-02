@@ -137,7 +137,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
    Widened by the owner 2026-11-30: drop-in fluids by material (lava too; flow known to custom shaders), a run-time
    settle, underwater, ripples and wind-driven waves, optional caustics, every default overridable per fluid (plan
    `docs/plan-phase-49.md`, approved 2026-11-30 with the sea and a water table split). The demo project runs beside it.
-8b. **49f Fix pass from the game projects** (owner, 2026-12-02; plan `docs/plan-phase-49f.md`, APPROVED 2026-12-02; 49f-a done): the demo's
+8b. **49f Fix pass from the game projects** (owner, 2026-12-02; plan `docs/plan-phase-49f.md`, APPROVED 2026-12-02; 49f-a and 49f-b done): the demo's
    and Temporal's engine gaps checked against the merged engine: small fixes, bodies and walk graphs in structure
    grids, world delete and rename, Play start under texture encoding, and the larger items the owner takes in.
 8c. **49g Lighting** (after 49f-c; plan `docs/plan-phase-49g.md`, PROPOSED 2026-12-02 from 49f.6's diagnosis
@@ -292,6 +292,14 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   `walk.test.ts` and `fbx.test.ts` may leave the slow list; `fluid-physics.test.ts`'s ambience reset hides a falls loop
   0.5 m off; `tl_play_start`'s `startProgress` on a timeout has no test; an item touching a slow-list file runs that
   file before its check (49f-a's phase run found two such reds).
+- From 49f-b (2026-12-02): cells still seen at material edges (D942: the surface shader blends materials a cell at a
+  time), on the river's sloped bank band (D944), down a fall (D936: a liquid top is one height a quad), on beaches
+  gentler than the bank's 3-cell reach (D935: the derive pad), as the near/far tint step (D937) and the far bands' last
+  trace (a far rebake to the smooth surface), and as the rock texture's 2 m tiles (D946); a per-material softness (a
+  stored field: owner); an editor button for `rewriteSplines`; an import's row window bounded in rows, not bytes, and its
+  tile rows run on the backend's thread; why L41 once did not settle; D945's dotted specks on L37; a role bit in the far
+  look words so the far soft normal asks the role traits table; the sea's far build still about 50 s on a small world
+  (perf row 53); the port's re-sweep skips a collider's stricter slope limit.
 - From 48.6: the editor's instance brush onto a voxel world's ground (it lands only on objects with a collider);
   the decal-clip mesh encode and decode in project-model, used only by their test (or used again if a decal store
   comes back);

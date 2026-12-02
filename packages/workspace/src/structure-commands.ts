@@ -49,7 +49,7 @@ import { dropStructureFollows, queueStructureFollow } from './structure-prop-fol
 import type { StructureChange } from './voxel-structure-writes';
 import type { VoxelCommandApplied, VoxelStepDirection, VoxelWorldError, VoxelWorlds } from './voxel-worlds';
 import { gridBoxInWorld, type WaterChange } from './voxel-water';
-import { scenesHoldVoxelSplines, writeSplineChanges } from './spline-commands';
+import { scenesHoldVoxelSplines, splineWorlds, writeSplineChanges } from './spline-commands';
 import { scenesHoldFogBodies, writeFogChanges } from './fog-commands';
 import { PROPS_WRITE_OP, sceneNamesWorld } from './voxel-world-answers';
 import { projectRecords, PropRecordSource, runFirstStampCommands, scenesHoldStampedObjects, scenesWorlds, writePropChanges, type ProjectRecords, type PropWritesOutcome } from './prop-commands';
@@ -176,6 +176,13 @@ export class StructureCommands {
     return sceneStructures(this.scenes(projectId))
       .filter((s) => s.component.generator < this.worlds.generator.version)
       .map((s) => ({ entityId: s.entityId, world: s.component.world, grid: s.component.grid, generator: s.component.generator }));
+  }
+
+  /** The splines a `rewriteSplines` of their world would change (what the project's Problems name when it opens). */
+  async staleSplines(projectId: string): Promise<Array<{ entityId: string; world: string }>> {
+    const out: Array<{ entityId: string; world: string }> = [];
+    for (const world of splineWorlds(this.scenes(projectId))) for (const entityId of await this.worlds.staleSplines(projectId, world)) out.push({ entityId, world });
+    return out;
   }
 
   /** Whether a project envelope can change structures or water bodies (else it runs as any command). */

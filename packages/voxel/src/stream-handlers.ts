@@ -10,7 +10,7 @@
  * decoder in Node), keeping this module free of codecs and Node built-ins.
  */
 import { decodeFarLiquidChannel } from './far-liquid';
-import { farLiquidRects } from './far-liquid-build';
+import { farLiquidBankRects, farLiquidRects } from './far-liquid-build';
 import { apronVoxelAt, checkApron, checkRadius } from './apron';
 import { jobRadius } from './assembly';
 import { assemblyRules } from './rule-registry';
@@ -36,7 +36,7 @@ import { stampShapeHash, type StampResolver } from './stamp-shape';
 import { encodeUndoRecord } from './undo-store';
 import { downsampleMip } from './voxel-mips';
 import { buildFaceSeam, type SeamFaceInput } from './lod-seam';
-import { farBricksTransfer, type FarBricks } from './far-bricks';
+import { farBricksInside, farBricksTransfer, type FarBricks } from './far-bricks';
 import { bakedFarBricks } from './far-bricks-baked';
 import { brickFarNodeBy } from './far-bricks-faces';
 import { farMeshTransfer, meshFarNode, type FarMeshInput } from './far-mesh';
@@ -400,7 +400,8 @@ function farBricks(opts: StreamHandlerOptions, raw: unknown): JobResult {
     const transfer = farBricksTransfer(b);
     if (input.liquid === undefined || !('stored' in input.liquid)) return { output: b, transfer };
     const bytes = input.liquid.raw ? input.liquid.stored : opts.decompress(input.liquid.stored);
-    const liquid = farLiquidRects(decodeFarLiquidChannel(bytes, input.edge));
+    // Banked where the node's own ground beside a rectangle stands at or above its surface (read from these bricks).
+    const liquid = farLiquidBankRects(farLiquidRects(decodeFarLiquidChannel(bytes, input.edge)), input.edge, (x, y, z) => farBricksInside(b, [x, y, z]));
     transfer.push(liquid.buffer as ArrayBuffer);
     return { output: { ...b, liquid }, transfer };
   };

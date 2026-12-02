@@ -9,7 +9,9 @@ default plane (Scene settings, Z at 0) its bodies stay on, and the toolbar's
 camera on a 64 m square of flat voxel ground whose grass grows the Basic
 Kit's Meadow, a gravel material to paint paths with, a sun and sky (see
 [Voxel worlds](../features/voxel/index.md)); the steps below are the same,
-its objects differ.
+its objects differ. A large world (a valley, an island, kilometres of land)
+starts from a heightmap: [make a world from a heightmap](../features/voxel/creating.md#make-a-world-from-a-heightmap)
+is the first step, before any sculpting.
 
 ## In the editor
 
@@ -115,7 +117,7 @@ digits, new for each command. A command sent with an old revision is
 refused with `revision_conflict` and changes nothing; read the revision
 again and resend. `{"op": "undo", …}` undoes the last change. The request
 and every op are listed in the reference: [the request](../reference/ops.md#op-request),
-[setTransform](../reference/ops-detail.md#op-setTransform).
+[setTransform](../reference/ops-detail-a-s.md#op-setTransform).
 
 AI tools send the same commands through MCP (`tl_command`). See
 [The editor and the API](../concepts/editor-and-api.md).

@@ -19,9 +19,12 @@ import {
   decodeOverrides,
   emptyWorldRecord,
   encodeOverrides,
+  groundOf,
   rewriteInWorld,
+  sameWorldRecord,
   SPLINE_WRITER,
   worldRecordChunks,
+  writeRecordOf,
   type CellBox,
   type ChunkCoord,
   type ChunkGrid,
@@ -149,4 +152,23 @@ export async function applySplineChanges(host: SplineRecordHost, changes: readon
     reports.push({ entityId: ch.entityId, cells: r.cells, putBack: r.putBack, written: r.written, recordBytes: bytes?.length ?? 0, leftAlone: r.leftAlone, kept: r.kept, absorbed: r.absorbed, misfits: r.misfits, fields: r.fields, box: r.box });
   }
   return { record, cells, fields, parts, materialSwaps: [...swaps].sort((a, b) => a - b), box, records, reports };
+}
+
+/**
+ * The splines of `changes` whose record differs from what the spline writer writes for them now over the ground it
+ * would read (a writer version that writes differently, or ground beside the course changed since): what a rewrite
+ * would change. Nothing is written; each change's chunks are loaded first, as a write loads them.
+ */
+export async function staleSplines(host: SplineRecordHost, changes: readonly SplineChange[]): Promise<string[]> {
+  const rw = host.world;
+  const grid = rw.opts.grid;
+  const out: string[] = [];
+  for (const ch of changes) {
+    if (ch.definition === null) continue;
+    const held = host.record(ch.entityId).value;
+    await rw.ensure([...worldRecordChunks(held), ...SPLINE_WRITER.chunks!(ch.definition, grid)]);
+    const next = writeRecordOf(SPLINE_WRITER, grid, ch.definition, groundOf(rw.store, held));
+    if (!sameWorldRecord(held, next)) out.push(ch.entityId);
+  }
+  return out;
 }

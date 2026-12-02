@@ -3,7 +3,7 @@
 **Status: APPROVED 2026-12-02 by the owner with the revision's answers (§6) and two notes (see-through keeps its
 round fade and the cut-away; no winner rule at seams).** Three sub-phases, each on its own branch in the worktree `~/projects/thirdlight-p45` from `main`
 (`phase-49f-a`, then `-b`, `-c`), each merged and deployed at its close on the owner's word; then **49g**, lighting,
-planned from 49f-a's diagnosis. Next free D-number: D933 (block D900–D949).
+planned from 49f-a's diagnosis. Next free D-number: D936 (block D900–D949).
 
 The owner, 2026-12-02, after accepting 49b: "I have concerns but since I have the game projects working again after the
 merge we have some things to work on and fix … grab the engine gaps or limitations from the thirdlight demo and temporal
@@ -220,6 +220,29 @@ Questions left, answered by the owner the same day:
   nothing for it. Play content only: nothing stored, the export unchanged (it waits for the arrays). On a server with
   no KTX2 encoder every Play draws those stand-ins and the project's Problems say so once (`converter_unavailable`).
 
+- **49f.10, bank tops** (default chosen, owner to confirm): the liquid's cells and their simulation are unchanged; the
+  liquid part (derived 41) carries a top flat at its height over the natural ground (fill roles) beside it in its row:
+  the first ring always (the soft ground's rounding of a steep bank lies inside the bank's cells), further rings only
+  across a corner the ground does not cover (the four columns' fill from two rows under to three over the row, built
+  bodies whole: the column lattice's own measure), at most 3 rings (the derive's pad: a wider reach costs every derive
+  a wider apron). Never over air, a built body or a medium (a kerb or wall meets the water on its own face). The
+  carried tops' shore is 0 (no waves over the bank) and their depth the mean of the tops meeting at the corner. The
+  foam's shore is the farther of the cells' distance and the water's depth from the scene's depth, so the band follows
+  the drawn waterline; the waves' fade still reads the cells' distance.
+- **49f.10, far water** (default chosen, owner to confirm): W7's channel is not changed (no format or cache step): the
+  page draws each far rectangle one column of its level past its own on every side (`FAR_LIQUID_BANK_COLUMNS`), under
+  the far ground beside it. A stored bank in the channel (a column's shore height beside its surface) would be a cache
+  format step and an owner stop; not needed by what the pictures show. D922 (the river under the 1 m ring) and D927
+  (ponds dull from above) are not touched: neither is a shore's edge.
+- **49f.10, a river's banks** (default chosen, owner to confirm; D934): every river's surface lies 0.25 m under its
+  course (`RIVER_SINK_M`; the course is the bank's top), its water as deep as the river under that, and its bed's
+  ground is filled to a profile of the distance from the course: 1 in 2 a cell either side of the half width
+  (`RIVER_BANK_SLOPE`, gentle enough to stay a height field), 1 in 1 under it to the bed, the bank past the half width
+  cut to that line within 1 m (`RIVER_BANK_REACH_M`; a column whose ground rises past the course's reach up is left
+  whole, never hollowed). Inside a water body's reach the bed stays whole cells as deep as the river (a bank raised
+  there takes the body's cells). The wet bank is measured from the water's surface. No stored field: a per-river bank
+  slope or sink would be one, and an owner stop; spline writer version 3 (rivers rewritten as they regenerate).
+
 ### 49f-a independent review (2026-12-02)
 
 A fresh agent that built none of it read `195880e7..689a431b` (31 commits) against §3 X1–X4, §4 49f.0–49f.7, §7, §9,
@@ -283,6 +306,136 @@ waiting (D932); (2) a rename or delete closes the world's undo store, so its ear
 even after the delete is undone; (3) a deleted world's disk kept until a later process; (4) `waitReady` with no time
 bound and not on trigger transitions (D930); (5) TL-DEMO-05's anchor (already asked in §7).
 
+- **49f.9, soft ground** (default chosen, owner to confirm): one softness for all natural ground, no per-material or
+  per-world setting (a stored field is the owner's); the blur is 1-2-1 each axis at level 0 and none at the coarse
+  levels (their fill is the downsample's mean already). Cliffs, terrace lips, overhangs and cave mouths are drawn
+  round too: the terrain rules' features no longer place or split ground vertices (a sharp-rock option would be a
+  material field: the owner's). The soft fit counts the cells of every other body whole, so ground closes into a
+  wall's or footing's foot rather than pulling back from it.
+- **49f.9, far bricks** (default chosen, owner to confirm): not changed. Their look is baked into the versioned far
+  cache (normals and occlusion); the pictures (L5, L11, L16) show no change of character at the mesh rings' edges,
+  and the far hills' contour bands (D830) are the same before and after. Softening them would be the far draw
+  shader's normal (run time) or a far cache format step (an owner stop); neither is built.
+- **49f.9, physics port** (default chosen, owner to confirm): a Rapier snap down onto contacts the port refuses as
+  ground (all internal) no longer moves the character; the move is swept again without the snap. It threw the port's
+  move bound where a heightfield patch met a soft triangle mesh in a shallow valley (the cave hill's foot).
+- **49f.9, steep ground on the soft fit** (default chosen, owner to confirm): the column lattice draws ground up to
+  a slope of 0.8 (about 39°); steeper is the soft fit's. At 45° the cave's lower walls kept 32 ridged vertices; at
+  39° none, and the 8 km world's hills stay all lattice (9 929 of 9 929 vertices). The analytic cases' normals lean
+  more on steep smooth ground (bumps p95 15.0° → 20.2°, the 1:1 bank's p50 0.3° → 0.5°): the price of no comb.
+- **49f.9, ledge top** (default chosen, owner to confirm): a ledge climb (and a swimmer's climb out) lifts to the
+  higher of the ground under the capsule's centre and under its front edge, so a rounded bank is climbed onto; a hard
+  ledge reads the same top under both.
+- **49f.9, far ground matched** (default chosen, owner to confirm): the far bricks' look is softened on the draw side
+  only (the far cache, its bake and its occlusion unchanged): the shading normal is the samples' gradient two cells
+  either side read across brick faces, kept where it agrees with the old cell-either-side normal within about 6° and
+  the old one past 10° (an edge), so buildings and lips keep the look they had; baked occlusion over 0.75 reads open
+  (open slopes baked 0.72–1 in bands; a 90° inner corner bakes about 0.71, so its mild darkening is mostly gone, deep
+  recesses keep theirs). Owner stops, not built: (1) the cure at the source, far samples baked as the distance to the
+  smooth surface the part-full tops describe rather than to their flat-topped columns (a far cache rebake, same format),
+  which would take the remaining faint broad bands (D830) and the occlusion's bias with it; (2) construction told
+  from ground in the coarse far words (a role bit beside the material, as fine words have it: a far cache format step),
+  so the soft normal could ask the role traits table instead of the angle; (3) the far tint against the near ring
+  (D937) is not traced to a number and nothing is changed for it.
+
+- **49f.11, the image** (default chosen, owner to confirm): X8's "image asset" is a file of the project's folder named
+  by its path (no asset record, no sidecar: a TIFF or a raw file is no importable asset kind); the import reads it when
+  sent and keeps nothing of it. A redo of a new world reads the image again. The form's picker lists only the folder
+  listing's kinds (PNG, JPEG, WebP); any other format's path is typed.
+- **49f.11, placement and heights** (default chosen, owner to confirm): pixel (i, j)'s centre at origin + ((i + ½),
+  (j + ½)) × metres per pixel, rows (top first) along +z; a column's height the bilinear mix round its centre over the
+  samples with data, none when its nearest sample is no data; heights snapped to 1/4096 m (so one height stored two
+  ways gives one cell; never halfway between steps for whole centimetres or millimetres); black and white map 0 and
+  the format's largest sample (1.0 of a float). The ground reaches from two chunks under the lowest surface's chunk
+  (as a flat start) to the surface, its cell filled by water's fill rule (`fillShapeAt`); in covered columns
+  everything above is cleared to air, in every region stack the world holds.
+- **49f.11, an import's undo** (default chosen, owner to confirm): an import is a project-line step like a rename (the
+  world closed: its earlier strokes skipped and named at the next undo); its replaced region files are kept aside in
+  the project's cache and swapped back, byte for byte; the manifest's revision moves on at every step. Water and fog
+  bodies are not regenerated by it, nor plants and props past what a stroke's follow-ups do.
+- **49f.11, whole-image formats** (default chosen, owner to confirm): PNG, JPEG, WebP, ASCII PGM and EXR are decoded
+  whole by their decoders (none reads part of a file) up to `HEIGHTMAP_WHOLE_PIXELS_MAX` (8192², 128 MB a 16-bit
+  sample a pixel); larger images are refused with the formats that read in strips named (TIFF, binary PGM, PFM, BMP,
+  raw). The import's own bound (the window) holds for every format.
+
+### 49f-b independent review (2026-12-02)
+
+A fresh agent that built none of it read `c2e0ad71..f2cb4581` (31 commits) against §3 X8, §4 49f.9–49f.11, §7, §9,
+AGENTS.md and the charter. Nothing was run (read only). Rows D939–D941 opened.
+
+**Must**: none found. Every §4 row has code and a test at its boundary, each test shown red with its part removed
+(§9). Nothing stored, shipped or validated beyond X8 (the import's undo files are cache; derived 40/41 and spline
+writer v3 are version steps). No source file past 2,000 lines grew, no ratchet entry added, no history comment in
+added source, no role compared by id (`FILL_ROLE`, `isFillRole`, `openRolesAt`), no wall-clock assertion. geotiff
+3.0.5 pinned with its consumer (`check-deps.mjs:76`); EXRLoader is three's public loader behind its own entry, on the
+reviewed list (`check-boundaries.mjs:213`), loaded only by the backend; no private hook added.
+
+**Should**
+- D939: existing rivers keep spline writer v2 (flat banks, the stepped waterline D934 fixed) until their spline is
+  edited: a rewrite runs only when the definition's JSON differs between a command's scenes before and after
+  (`workspace/src/spline-commands.ts:62`), and both sides carry the current `generator` (`project-model/src/spline-voxels.ts:89`);
+  no open-time or regenerate-all path for splines, as buildings have. When an edit does rewrite one, the record puts
+  v2's cells back and hand edits follow the fit rule (`world-writer.ts:10-20`); undo is the command's.
+- D940: the heightmap readers decode an EXR whole before the pixel cap is checked (`backend/src/heightmap-readers.ts:202-209`,
+  cap at `:59`; the decoder's float data, the buffer's `slice` copy at `three-adapter/src/exr-decode.ts:22` and the flipped
+  copy, about 3 × 4 B a pixel), and an ASCII PGM's whole text is read and split before it (`:162-166`); a 16k² EXR (a
+  common Gaea/World Machine export) can take gigabytes of the backend before its refusal. The header gives the size first.
+- D941 (by reading, not seen): far water is carried a column of its level past every rectangle side whatever lies
+  there (`three-adapter/src/voxel-far-liquid.ts:256-259`), so where the ground beside drops (a fall's step, a perched
+  lake's rim, the world box's edge) a flat shelf of water stands over the drop, one far cell (metres at coarse
+  levels) wide. The test checks only a pond's grown extent (`voxel-far-liquid.test.ts`).
+- 49f.10's goal is not met on gentle shores and falls: the test asserts the sea beach's third-ring edges as the
+  allowed exception (`tools/voxel-bench/liquid-bank.test.ts:306-307`, D935) and the fall is not in it (D936). Heightmap
+  worlds, now the first workflow, make gentle coasts the common case; 49f.9's far tint step (D937, E19/E21) likewise
+  leaves "the ground does not change character with distance" partly unmet. §8's DONE rows say so; the owner should weigh it.
+- A copied constant: the bank's cover window `UNDER = 2`, `OVER = 3` (`voxel/src/derived-liquid-bank.ts:49-50`) is the
+  terrain mesher's `LATTICE_WINDOW` and `+ 1` (`terrain-mesher.ts:63`), which its comment names; a change to one leaves
+  the waterline measured on another ground than the one drawn. Import it.
+- 49f-a's note not rechecked: the hand-over lifts only out of solid cells (`runtime/src/voxel-floor.ts:187`), while the
+  soft fit's surface lies up to 0.56 cell over the cells' own in concave places (`soft-ground.test.ts:222-248`,
+  `MAX_OFF_CELLS` 0.75): a body handed over in an open cell under a dug floor's fillet is under the collision and not
+  lifted. No test of a hand-over onto soft ground; §9 does not mention it.
+
+**Notes**
+- The port's re-sweep after a refused snap (`physics-rapier/src/port3d.ts:1303`) sweeps with the character's own climb
+  limit, skipping the stricter collider limit's second sweep (`:1264`): rare (a static spec's `maxSlope`), one step.
+- The import's row window is bounded in rows, not bytes (`workspace/src/heightmap-source.ts:209-211`, Float64 rows, the
+  read and its row copies both live): at 0.25 m a pixel a tile row is ~1,026 rows, so a 32k-wide TIFF holds ~0.5 GB.
+- An import runs each tile row's tiles synchronously (`heightmap-write.ts:124-243`; one await a tile row): a 16 km import
+  blocks the backend's event loop for seconds at a time (the 49f-a ECONNRESET kind). Unmeasured.
+- The far soft normal ships as TSL (`voxel-far-brick-field.ts:167`) proven only through its CPU twin
+  (`voxel/src/far-bricks-soft.ts`, constants shared) and a WGSL compile; §9 says so.
+- §7 "49f.9, far bricks: not changed" is superseded by "far ground matched" below it; voxel-engine.md has the latter.
+- An import erases stamped props' cells above the new surface and empties water bodies' cells there until a later
+  stroke near them (no follow-ups, §7): the scene and the world disagree meanwhile. Logged as a default, not a row.
+- `heightmap-fixtures.ts` (encoders for the readers' tests) lives in the backend's `src`, exported through `testing.ts`.
+
+**For the owner's eyes** (nobody has seen them in motion or by hand): the Import heightmap… form (E20 only as a
+still), a heightmap world walked at ground level, the soft banks and foam bands while the water moves, a swimmer
+climbing out onto a soft bank, the far ground's tint step at the near ring (D937), the rivers' darker bank band (L40).
+
+**Defaults in §7 worth a question** (at most five): (1) an import closes the world's undo line (earlier strokes no
+longer undoable) and does not refill water, fog, props or plants; (2) rivers 0.25 m under the course with a 1 m bank
+cut, and existing rivers left on v2 until edited (D939); (3) one softness for all natural ground: cliffs and terrace
+lips rounded, no sharp-rock option; (4) far occlusion over 0.75 read open (inner corners lose their darkening) and the
+far cache rebake that would cure D830/D937 at the source; (5) 3 bank rings (the derive's pad) against gentle beaches (D935).
+
+**49f.12 close fixes, defaults** (each default chosen, owner to confirm):
+- **D939, rivers an older writer wrote**: nothing is rewritten on open. When a project loads (once a backend run), the
+  Problems name each spline whose record differs from what today's spline writer writes for it over the ground it
+  reads (`splines_need_rewriting`, one line a spline: an older writer version, or ground beside it changed since; no
+  version is stored, so the two are told apart by neither). The new voxel world op `rewriteSplines {world}` (a command,
+  no stored field) writes every spline of that world again as a change of it does: one stroke, one undo step on the
+  project's line, hand edits by the fit rule, `no_change` when none differs; the lines are checked again after it. Not
+  followed: the water bodies round a rewritten river (a later edit of either writes them), an undo of the rewrite
+  (its lines come back at the next load). No editor button: MCP and the command route send it; the Problems line says how.
+- **D941, far water's bank**: the strip a column further is made in the far brick job from that node's own bricks (the
+  ground at the strip's outer edge at or above the surface), so a rectangle on a node's box face is not carried past it
+  (the neighbour's ground is not in the job): a shore exactly on a node's edge shows its column edge as before 49f.10.
+- **Hand-over under soft ground**: feet in an open cell are lifted onto the fine collision met by a ray from one cell
+  over them (the soft fit's vertices stay inside their dual cube), never when that cell is solid.
+- **D935, D936 left open**: neither fix is bounded in a close (§9 49f.12 close fixes).
+
 ## 8. Progress
 
 | Item | Status |
@@ -296,10 +449,10 @@ bound and not on trigger transitions (D930); (5) TL-DEMO-05's anchor (already as
 | 49f.6 | DONE 2026-12-02: diagnosis `docs/research/lighting-diagnosis-49f.md`: the update's dispatch is latency-bound (~2.8 ms for 3 bricks or 133) and the pacing collapses to 3–4 bricks a frame in a room (settle 16–32 s; 2–8 s at 3 × the share); blotches = 4-ray noise a face kept ~19–117 rays; `docs/plan-phase-49g.md` PROPOSED (§9) |
 | 49f.7 | DONE 2026-12-02: TL-DEMO-05: frame, generated cells, point reads and colliders agree on edges either way (probe test); the offset is the create anchor (footprint moved by the overhang, object not), now in the manual; TL-DEMO-06 not reproduced in one bench editor Play, unconfirmed; D929 (a WGSL error in the starter's editor) opened (§9) |
 | 49f.8 | DONE 2026-12-02: review (no must; D930–D932 fixed), phase run at bda991ab RED (walk path past the ring `unreachable`, fixed e899d63f; E6 unsettled, D835 race, retaken), read 51 as before / 2 expected / 1 wrong (L32, D933); `briefs/acceptance-49f-a.md` on the review page; merged and deployed on the owner's overnight word |
-| 49f.9 | not started |
-| 49f.10 | not started |
-| 49f.11 | not started |
-| 49f.12 | not started |
+| 49f.9 | DONE 2026-12-02: natural ground soft (no crease split/step/QEF; over ~39° a blurred fill's crossings and gradient); caves, banks rounded (L3, L38, L39); a swimmer climbs out onto a soft bank; far ground: a soft normal across bricks and open occlusion take most contour bands (D830, D937 tint open); check GREEN |
+| 49f.10 | DONE 2026-12-02: tops carried under natural ground until the drawn ground covers them (3 rings, derived 41): lake, pond, sea waterlines follow the soft ground; far water a column past; rivers sloped through a surface 0.25 m under the course (writer v3): curved waterline (D934 fixed); a beach gentler than 3 rings ends at the third (D935), a fall's flat cell tops step (D936) |
+| 49f.11 | DONE 2026-12-02: X8: readers for PNG, TIFF/GeoTIFF (geotiff 3.0.5), JPEG, WebP, BMP, PGM, PFM, EXR, raw; `createVoxelWorld` heightmap start and `importHeightmap` (one undo, files swapped), written a tile at a time from a window of rows (4 km: 258 rows, 1 region), far cache after; the Inspector's Import heightmap… with a preview; manual's first large-world step; E19, E20; D937, D938 |
+| 49f.12 | DONE 2026-12-02: review (no must; D939–D941 fixed), phase run at 6f2758e7 RED (export case 180 s timeout: sea far build 138 → 51 s; E6 D835 race, retaken), read 19 as before / 30 expected / 13 wrong (D943 fixed 2c5763e2, L16 retaken); `briefs/acceptance-49f-b.md` on the review page; merged on the owner's overnight word |
 | 49f.13 | not started |
 | 49f.14 | not started |
 | 49f.15 | not started |
@@ -848,3 +1001,505 @@ query (harmless: a kept answer is given again). `check --failed` GREEN, 55 s (`g
 
 **Check**: generators (nothing changed), build, lint, docs check by hand; `tools/gate.sh check` GREEN, 324 s
 (`gate-check-20261202-122123`).
+
+### 49f-b opening
+
+**The slow list, run once** at 3fac05dd before any 49f-b change (`TL_UNIT_SET=slow`, three batches in a `systemd-run`
+scope capped at 14 G, 1100 % CPU, 6 workers; seconds are each file's own time in its batch): all green, 29 files, 320
+tests, 378 s wall (181 + 107 + 90). Against 49f.0: every file within its spread; the four largest 108–174 s
+(far-world 174, stream-levels 146, voxel-fluid-formats 137, derived 108); `walk.test.ts` 1 s and `fbx.test.ts` 7 s
+again (cached worlds), still candidates to leave the list after a whole-suite timing. No red, no D-row.
+
+### 49f.9
+
+**Method.** `terrain-mesher.ts` lost its crease split, straight-step placement and dual-contouring (QEF) placement.
+The column lattice stays (ground that is a height function round a cube: one vertex a column, the 4 × 4 column slope
+as normal), so open ground, heightfield collision and the coarse levels' lattice are as they were. Every other cube
+takes the soft fit (`terrain-soft.ts`): the mean crossing of the fill blurred 1-2-1 along each axis (other bodies'
+cells whole), its normal the 4 × 4 column slope where the ground round it is a heightfield, else the blurred field's
+gradient; vertices stay off their cube's centre planes so chunk and node faces meet edge for edge. At levels 1–2 the
+fill is read unblurred (the downsample's mean is its blur): with the blur there, level 1 showed another material than
+level 0 on 0.81 % of the hard cases' columns and level 2 on 2.5 % (a coarse fillet a level-0 column wider at every
+foot and lip); unblurred, 0.007 % and 1.2 %. Derived version 40. Far bricks unchanged (§7).
+
+**Costs** (`work/49f.9/before` → `after2`, mesher bench, µs a 16³ section with ground p50; the reference control 229–245
+both runs): hilly 256 → 307, caves 385 → 414, town 251 → 291, slice 238 → 310; all sections 83 → 96–98. Vertices:
+caves 908 736 → 698 747, vertical 1 300 390 → 818 952. Heightfield nodes town L2 2 → 9. Production seams: one crack
+ray before and after. The coarse levels' unblurred read is cheaper than `after2` measured; not re-benched.
+
+**Tests.** `soft-ground.test.ts` (5, the 8 km world's hills, the dug cave and the lake bowl: no split vertex, faces'
+normals continuous, house ground closed, seams closed, the offset bounded); with the old mesher the crease, the
+faces' continuity and the house ground fail, the seam and offset pass both. `mesh-cases.test.ts`: the sharp
+contract's tests removed (a straight step's edge on the true edge, lattice+dc equal to the terrain mesher), the
+creases test inverted (every crease of natural ground keeps one normal a position), goldens given the soft fit's
+rounding as slack, normal goldens re-recorded; the coarse levels' lost probes: level 1 as before 49f.9, level 2 also
+loses the cliff's top edge (rounded over a 2 m cell). `derived.test.ts`: no crease at the coarse levels; the rules no
+longer change the ground; a level-L node is a chunk of its cells derived at its level (the level is now a mesher
+input). `lod-seams.ts`: the cliff's two levels meet without a seam at L0|L1 (`MEET_WITHOUT_SEAM`).
+
+**The slow list's reds after the soft mesher**, each found and fixed: (1) `collision.test.ts` ledge: patches reached
+the cells beside the ledge, which now hold nothing over the ground (the rim is rounded inside the ledge's cells); the
+bound is the ledge's own cells 8–19 (it had a cell of slack for the sharp rim), and the patch rule itself refuses a
+cell a rim triangle stands over; the block's corner refusal is `uncovered` (its foot is off the lattice) where it
+was `layers`. (2) the hard cases' drops threw the port's move bound at (560, 52.7), field only: a capsule at the cave
+hill's foot was snapped down 0.1 m by Rapier onto a heightfield patch and a soft mesh meeting in a 4° valley, contacts
+the port's internal-edge rule refuses as ground; the port now sweeps such a move again without the snap
+(`port3d.ts`; the test throws without it). (3) `level-materials.test.ts`: the coarse levels' blur (fixed as above);
+level 2's remaining 1.2 % are ten straight lines along the hard cases' lips (three columns at the bank's, the first
+terraces' and the overhang's, one at the second terraces'), where a 2 m cell's rounding shows the face's material: the
+hard cases' level-2 bound is 0.005 + 480 / 42 240, written in the test with that count (the hills keep 0.005; level 1
+keeps 0.005 everywhere). Then the slow list's three batches ran once more (capped, 6 workers): 26 files green at once, `derived`,
+`mesh-cases` and `check-size` (the port's function had grown: the bound check moved into `assertMoveBound`) green on
+their rerun after the fix, `collision`, `soft-ground` and the physics port's 12 files green on the final code.
+
+**Pictures** (`node tools/voxel-bench/run.mjs pictures --only …`, capped; far cache current, 1439 = 1439; all taken and
+settled), in `~/.cache/thirdlight-phase49f/work/49f.9/final/{a,b,c,c2,d}`, each opened beside its before (L37–L39:
+`work/49f.9/before/pics1|2`; others: 49f-a's pack `gate-phase-20261202-110401`):
+- **L37** hills close. Sees: the same rolling grass slope and rocky crest as before, pixel for pixel near the camera.
+  Wrong: the fine contour striping up the far slope stands (D830, far field). Sure: open hills were lattice ground
+  already, so unchanged is expected.
+- **L39** cave mouth. Sees: the mouth's rim a smooth round lip (before: a ring of cell-sized teeth), the tube's floor
+  smooth (before: rows of dark cube corners), the hillside's regular dimples gone. Wrong: the tube's side walls still
+  show a fine vertical comb where they turn steep. Sure.
+- **L3** cave from inside. Sees: a round smooth tube (before: faceted columns of cells, stepped floor). Wrong: the
+  mouth's outer rim, seen against the sky, keeps small teeth; triplanar texture streaks on the walls. Sure.
+- **L38** lake bank. Sees: the green sawtooth of grass tufts along the rim gone, the bank a soft lip with a thin earth
+  band. Wrong: the water's edge is still stepped cell by cell (square water, 49f.10's). Sure.
+- **L1** street at noon: as before. **L5** far view: as before but the dug pits in the lower right are softer
+  (before: a sharp dark rim); the far hills' contour bands as before (D830); no change of look where the mesh rings
+  meet level 0 or the bricks. Sure.
+- **L11** houses from 60 m: the first take drew the middle band coarser (no fences); a second take of the same code
+  (`c2`) matches the before, so it was the rings' state at capture. A dug pit in the before (765, 295) is absent in
+  both takes (not traced: likely what the phase run's earlier pictures left). Unsure on the pit.
+- **L16** town from 250 m: houses drawn coarse differ between two takes of the same code (left and right groups in
+  the first, left only in the second) against the before's all-detailed houses: the rings' state at capture (the
+  terrain mesher draws no house). Ground as before.
+
+**Check**: generators (nothing changed), build, lint, docs check by hand; `tools/gate.sh check` RED, 466 s
+(`gate-check-20261202-150416`): `fluid-physics.test.ts` "swimming" (both): the swimmer floats against the lake's far
+bank (x 11.69, its feet at −0.95) and never climbs out; it fails with the old physics port too, so the soft bank is
+the cause; not yet traced (a ledge probe a radius further did not fix it and was taken out).
+
+**The swimmer's climb out** (traced by a log in the swim branch of `character3d.ts`): at x 11.69 against the bank the
+wall contact was there and the ledge probe one capsule width ahead (x 12.30) hit the rounded bank 1.71 m over the feet
+(under the 2.35 m the climb-out allows) on a walkable 36° normal; the landing's clearance then refused, because the
+lift was measured at the capsule's centre while the bank still rose under its front half (to the flat top at 0 m).
+`findLedge` now also casts under the capsule's front edge and lifts to the higher top. Both swimming tests pin it
+(they failed before, pass now); the ledge and climb tests (`character-controller`, `climb-walls`,
+`character-replay`, `collision`, `edge-cases`: 40) green. `tools/gate.sh check --failed` GREEN, 137 s
+(`gate-check-20261202-152341`; 7d8a92ed).
+
+**The comb** (probe in Node on the 8 km world's dug cave, the cells `soft-ground.test.ts` reads): the tube's lower
+walls, 15°–75° under the axis's level, were the column lattice's (each column still a height function there): 198 of
+251 vertices in the 60° band lattice; their normals tipped along the axis by over 0.25 on 18–69 % of them per band
+(soft vertices 0–5 %), a ridge a cell apart across the wall: a column's fill sum steps unevenly from column to column
+on a steep wall. So the mesher: the lattice now takes ground up to about 39° (§7), steeper is the soft fit's, and a
+soft vertex there reads the blurred field's gradient too. Test: `soft-ground.test.ts` "draws the dug tube's steep
+lower walls without a comb" (no lower-wall vertex tipping over 0.25 along the axis; 106 of 1 008 with the gate
+taken out, 0 with it). `mesh-cases`' normal goldens re-recorded with the reason (bank-1:1 p50 0.5°, terraces-2 p95
+and max 46.0°, cave max 64.3°, bumps p95 20.2°). Slow files after (capped, 6 workers): far-world, stream-levels,
+derived, collision, level-materials, mesh-cases 193 s (green but the goldens, re-recorded, then 29 of 29 green with
+soft-ground); relief, relief-ring, walk, case-forms, kit-cases, world-host, kit-pieces, structure-grid, roof-mesher,
+large-plants-km, stream, liquid, liquid-derive, far-liquid-channel, far-fine (2), voxel-fluid-formats 212 s, 17 of
+17 green.
+
+**Pictures retaken** (`work/49f.9/final2`, capped, staging started for it at 6 G and stopped after, far cache
+current; 165 s), each opened beside `final/a`:
+- **L39** cave mouth. Sees: the walls' vertical ridges fainter. Wrong: a cell-sized grid of lighter and darker
+  squares remains on the trench walls, and their top edge against the brown rim is still serrated. Not the mesher:
+  the wall's surface cells hold rock with soil cells scattered among them (15 % inside the tube, 20–35 % at the
+  mouth; the dig leaves whole cells), and the shader blends materials per cell from the shader grid, so the pattern
+  and the toothed soil|rock edge follow the cells' materials. Sure on the geometry (the probe), unsure on how much of
+  the grid is triplanar on the 45° wall.
+- **L3** cave from inside. Sees: the lower walls' diagonal ribs gone, the walls round and even. Wrong: the mouth's
+  outline against the sky keeps its small teeth (the hillside's cut, the same material edge). Sure.
+
+**Check** (the item's final, after the comb's fix): generators (nothing changed), build, lint, docs check by hand;
+`tools/gate.sh check` GREEN, 345 s (`gate-check-20261202-155212`: 994 unit files, the boot check 5 of 5).
+
+**Noted for after:** a dig's walls show the cells' material mix cell by cell (soil scattered in rock, the toothed
+soil|rock edge at a mouth): the surface shader's per-cell material blend, not the mesher (L39, L3's rim).
+
+**Far ground matched** (follow-up, `work/49f.9-far`). *Causes* (traced on the CPU over a 30-cell hill of part-full
+tops, the far build's own `farBricksFromFaces`, scratch probes kept in `work/49f.9-far/cpu/`): a far sample is the exact
+distance to the finer cells' columns, each a flat top, so outside the surface it reads short and inside long, by about
+a quarter of the slope's sine in node cells (measured −0.12 … +0.13 at 30°); the zero set the trilinear field draws
+leans toward each horizontal plane of samples (height off by up to 0.11 cells), and the normal the draw took (a cell
+either side, clamped inside the hit's brick) swung ±3° with every node cell of height and jumped up to 11° at brick
+faces; the baked occlusion (the field one and two cells out) read 0.72–1 on open slopes in the same period. A CPU
+render of the hill (`cpu/strip.png`, `cpu/x.png`, `cpu/dao.png`) shows rings from the occlusion alone (strongest), from
+the normal alone, and brick-face lines. *Change* (draw only): `far-bricks-soft.ts` (CPU) and
+`FarBrickTextures.softNormal` (TSL): central differences two cells either side, a tap past the brick's face read from
+the node's neighbour brick through its page (the visibility texel's first float now names the hit's node page × 64 +
+its place in the node instead of its region; the shade and the feedback pass read the region from the page), blended
+to the old normal where they part by over 6–10°; baked occlusion over 0.75 reads open. *Tests*
+(`far-bricks-soft.test.ts`): over the hill a tenth of a cell apart the normal turns under 2° everywhere and across
+brick faces (the old: over 5° at faces), its swing about its ±1.5-cell mean under half the old (old 2.4° rms); the
+block's roof and wall half to one cell from their edge within 1° of the old normal, its roof two cells in within 2°
+of up; open slopes read over 0.99 open (baked under 0.85). Each red with its part removed (the gate always narrow:
+the hill's; always soft: the block's; no remap: the occlusion's). `voxel-far-view.test.ts`: the texel's round trip by
+page and place; the shade's top-level reads 7 → 13. No TSL parity test: the shade's reads are texture reads the CPU
+evaluator does not run; its WGSL is compiled by `voxel-far-view.test.ts`. *Pictures* (capped; far cache current,
+1495 = 1495), each opened beside its before:
+- **E19** (`work/49f.9-far/after/E19-heightmap-world.png` vs `work/49f.11/pics2`). Sees: the far hills' concentric
+  rings mostly gone, slopes shaded smoothly. Wrong: a few faint broad rings in the lower right and on the back crest;
+  the far ground still greener-grey than the near ring's brown (D937, not traced); the near ring's fine grain stands.
+  Sure.
+- **E21** (new, `after/E21-heightmap-close.png`). Sees: the imported ground from 30 m: a smooth rolling surface, no
+  cell rows, steps or ridges; the rock texture's 2 m tiles repeat as a regular pattern (that is E19's grain); the far
+  crest behind in the grey-green far tint. Wrong: the tile repetition; the tint step at the horizon. Sure.
+- **L5** (`after-l/L05-far-view.png`). Sees: the far valley's fine horizontal striping gone, the rock faces softer;
+  houses as before. Wrong: faint streaks in the valley's middle. Sure.
+- **L11**: the far grass's fine stripes behind the town gone; the far houses (top right) as blobby as before (their
+  bricks' look, unchanged); middle fences and a pit differ from the before as in §9's earlier takes (the rings'
+  state). Sure on the ground.
+- **L16**: slopes behind the town smooth, broad shading only; far houses as before. Sure.
+- **L17**: the contour bands across the valley floor and slopes mostly gone; faint wavy lines on the right slope. Sure.
+- **L37**: the far slope's fine contour stripes replaced by a few broad soft streaks; the near grass as before. Sure.
+*Cost* (headroom, low tier, 1280 × 720 at the 30 fps cap, load 2.2): GPU far 2.79 ms against 2.35 ms (11:19, load
+9.2) and 1.91 ms (01:35) in the phase runs before: about +0.4–0.9 ms for the six more filtered reads and the page
+loads; recorded, never a gate (`work/49f.9-far/perf-far-soft.json`). Slow files near the change (capped, 4 workers):
+far-world, stream-levels, far-fine, voxel-far-fine 35 of 35 green, 169 s.
+*Check*: generators (nothing changed), build, lint, docs check by hand; `tools/gate.sh check` GREEN, 352 s
+(`gate-check-20261202-192202`: 1000 unit files, the boot check 5 of 5).
+
+### 49f.10
+
+**Method.** The liquid's cells, the settle, `ctx.water` and the far channel's bytes are unchanged; the liquid part
+(derived 41) carries each top flat at its height over the natural ground beside it in its row
+(`derived-liquid-bank.ts`, render spec *Bank tops*): the first ring of fill-role ground round the tops always, further
+rings across a corner whose four columns' ground (the cells' fill two rows under to three over the row, built bodies
+whole) lies under the surface, at most 3 rings (the derive's pad), never over air, a built body or a medium. A carried
+top is a quad with spare byte 1 (`LIQUID_BANK`), shore 0, depth the mean of the tops at its corner. The drawn ground
+hides it by depth, so the waterline is where the soft ground crosses the surface. A unit with no liquid of its own but
+some within its reach now has a part (tops, no runs; `joinLiquid` keeps it). The fluid shader's foam reads the farther
+of the cells' shore distance and the water's depth (voxel liquid only; mesh water unchanged, its WGSL digests too).
+Far: `farLiquidGeometry` draws each rectangle one column past its own on every side (`FAR_LIQUID_BANK_COLUMNS`), the
+channel unchanged (§7).
+
+**Tests and what each does with the change removed** (log `work/49f.10/broken.log`):
+- `tools/voxel-bench/liquid-bank.test.ts` (new, in the check, 13 s): on the town's ponds (256 m), the bench lake's
+  bowl dug into the 8 km world and filled to its level, the bench river written by the spline writer into that world's
+  flat ground, and the world's sea filled to 24 m at its west valley's beach, each chunk derived with its ground (the
+  soft mesher's `ground` and the construction's `base`): every open edge of a drawn top against natural ground lies in
+  or under the drawn ground (a point is under when the nearest drawn surface over it faces up); every shore column's
+  water, walked out from its middle toward the bank, reaches under the ground before the drawn water ends (or stays
+  over water: a rib under the surface); every carried top sampled under the ground lies within 1.5 cells of where its
+  water shows (it never runs on under a hill); carried tops exist. Counts: ponds 180 carried, 180 edges, 160 shore
+  columns, all met; lake 206 / 166 / 180; river 288 / 261 / 264; sea 294 carried, 97 edges of which 90 end at the
+  third ring over ground 0.03–0.73 cells under the surface (D935: asserted to be exactly those, nothing nearer in).
+  Determinism: the lake area's chunks derived forward and backward give the same quad and vertex bytes, and each
+  chunk's eight 16³ sections joined carry the same tops as the chunk (over 100 carried cells). **Broken** (bank pass off):
+  every world fails (no carried top; lake 180 of 180 edges open and 180 columns with a gap, river 264/264, sea 88/88;
+  the ponds' edges were already under the ground at the cell faces, so the ponds fail only on "carried tops exist");
+  the determinism test fails (no carried cells). **Broken** (the cover test off, every ring carried): the ponds and the
+  lake fail the margin (5,520 and 3,261 samples under the ground past 1.5 cells); river, sea and determinism pass.
+- `packages/three-adapter/src/voxel-far-liquid.test.ts`: the pond's far quad spans −2 … 14 by −2 … 10 m (its 12 by 8 m
+  rectangle carried a 2 m column past it); with the carry at 0 it is 0 … 12 by 0 … 8, fails.
+- Rewritten to read the liquid's own faces (bank quads skipped, the reason in each): `liquid-derive.test.ts` (its
+  cell-by-cell reference has no bank), `liquid.test.ts` (`facesOf`; the sunk pool now also asserts its 28 carried
+  cells; the 16³ sections' join compares with the banks in), `fluid-flow.test.ts` (a carried top stands over ground,
+  where the point form answers no liquid). None archived.
+
+**Slow files run once after the change** (capped, 14 G, 6 workers): far-world, derived, voxel-fluid-formats,
+far-liquid-channel, check-size 167 s, 67 green; stream-levels, stream, mesh-cases, voxel-light-volume-glow,
+world-host, liquid-derive, liquid, typecheck 153 s, 147 green. Before them liquid, liquid-derive, fluid-flow,
+fluid-settle, world-host-grids, stream-core, sea, voxel-sea, worlds, fluid-gpu-hides, voxel-chunk-view: 5 reds (the
+liquid's own-face counts and the flow comparison meeting bank quads), rewritten as above, green.
+
+**Pictures** (`node tools/voxel-bench/run.mjs pictures --only L29,L30,L33,L35,L38,L40,L41`, capped; far cache current
+1453 = 1453 before, 1467 = 1467 after; 7 of 7 settled each run: `work/49f.10/before` at 7c1b1314 + the new cameras,
+389 s; `work/49f.10/after` at 816dcb28, 446 s), each opened beside its before. Motion unverified (stills).
+- **L38** lake bank close. Sees: the waterline a smooth curve along the rounded bank, a pale foam band hugging it
+  (before: the water's edge stepped cell by cell with the grey dug bank showing under each step). Wrong: nothing new;
+  the far shore's brown rim above the water as before. Sure.
+- **L29** lake from 17 m. Sees: the near shore's waterline smooth and curved (before: a run of small square steps at
+  its lower left and a stepped notch at the right inlet). Wrong: none seen. Sure.
+- **L41** pond (new). Sees: the water meets the ground under the stone rim all round, a soft foam band along it
+  (before: a stepped white edge with a dark gap of bank under the kerb's notches). Wrong: the kerb's own steps (built,
+  cell-faced) still zig-zag above the water. Sure.
+- **L35** sea's shore. Sees: as before; the few square steps at the near shore's right end, by the rock, are gone.
+  Wrong: the black sky (D900), unchanged. Sure.
+- **L40** river bank close (new). Sees: the wet brown band between the grass and the water gone, the water reaching
+  the grass; a pale foam band at its edge. Wrong: **the waterline is still stepped** along the cells, one cell further
+  out (D934: the river is written level with its flat banks, so the ground's one-cell rounding meets the surface along
+  the cells' corners). Sure.
+- **L30** river from its start. Sees: as L40, the brown band gone, the edge a white sawtooth on both banks. Wrong:
+  stepped (D934). Sure.
+- **L33** waterline. Sees: the same bowl under the surface and the far shore above; the dark band of the surface seen
+  from below sits higher this take (the waves at the instant, as earlier takes varied). Wrong: nothing of a carried
+  top seen from below. Sure on the banks, unsure why the band moved.
+
+**D-rows**: D934 (a river level with its flat banks keeps a stepped waterline: the writer's, not the liquid part's),
+D935 (a beach gentler than the 3 rings ends at the third). D922, D927 not touched (§7).
+
+**Check**: generators (nothing changed), build, lint, docs check by hand; `tools/gate.sh check` GREEN at 95e3d833, 332 s
+(`gate-check-20261202-165546`: 995 unit files, 4 skipped, the boot check 5 of 5).
+
+**Noted for after:** the town pond's stone kerb zig-zags along its cells over the water (built, cell-faced: L41); the
+river's stepped waterline wants its writer's word (D934).
+
+**Rivers (D934; a second agent, f9d72f8c).** Cause: the river was written level with its flat banks (liquid from the
+course's height, the bench river's ground at that height), so the ground never crossed the surface: the bank tops ran
+one ring under the soft ground's one-cell rounding of the channel's lip, along the cells' corners. Change (spline
+writer v3, no stored field, §7): the surface 0.25 m under the course, the bed's ground filled to a profile of the
+distance from the course (1 in 2 through the surface at the half width a cell either side, 1 in 1 under it to the
+bed), the bank past the half width cut to that line within 1 m, so each column's ground is filled to its share and the
+lattice ground crosses the surface along the course's curve; whole-cell bed inside a body's reach (else the lake of
+`voxel-splines.test.ts` lost 29–125 cells to the raised bank); wet bank from the surface.
+- `liquid-bank.test.ts` river: also measures the waterline: the drawn ground sampled every quarter cell, each crossing
+  of the river's surface found, kept 3 m or more from the course's ends: every one within 0.25 cells of the half
+  width. After: 1,061 crossings, 0.025–0.180 cells past it; with the writer as before (git stash): 1,058, 0.670–1.810,
+  fails. Its other checks pass both ways.
+- `spline-writer.test.ts`: "slopes its banks through the water's surface…" (a curving river on flat ground: within a
+  cell of the half width each column's ground is the profile to its sixteenths, the water at the surface over it, over
+  200 bank cells) and "writes the same sloped banks at any chunk edge and in any chunk order" (16- and 32-cell chunks,
+  rolling and flat ground, reversed chunk order byte-equal, over 200 bank cells): with the writer as before both fail
+  (no profile, no bank cells); with only the profile taken out (sink 0, flat bed to the edge) the first fails.
+- Rewritten: `fluid-flow.test.ts` wet bank reads wetness from the surface (was the course); `voxel-splines.test.ts`
+  unchanged, green with the whole-cell bed in a body's reach.
+- The fall (probe, not kept): `liquid-bank`'s checks fail on the bench fall before and after (its flat cell tops on a
+  0.8 slope stand over the ground at each cell's downstream end): D936.
+
+**Slow files** (capped, 14 G, 6 workers, once): liquid-derive, voxel-fluid-formats, liquid, far-liquid-channel,
+structure-grid, derived with spline-voxels, voxel-worlds, voxel-fill, descriptor-fields, spline-writer, liquid-bank,
+fluid-flow, voxel-splines: 14 files, 156 tests green, 175 s.
+
+**Pictures** (`run.mjs pictures --only L29,L30,L31,L38,L40,L41 --out work/49f.10/after2`, capped; far cache current
+1481 = 1481 before, 1495 = 1495 after; 6 of 6 taken and settled, 339 s), each opened beside `work/49f.10/after` (L31
+beside 49f-a's pack `gate-phase-20261202-110401`). Motion unverified (stills).
+- **L40** river bank close. Sees: the waterline a smooth curve following the river's bend on both banks, a thin white
+  foam line along it, the bank a short slope down to the water (before: a stair-stepped white band along the cell
+  rows). Wrong: the bank's slope reads as a darker green band beside the water, its outer edge faintly lumpy at cell
+  scale on the far bank (the slope's top meeting the flat ground, drawn by the column lattice). Sure.
+- **L30** river from its start. Sees: both edges smooth curves the whole way to the bend (before: white sawtooth both
+  sides). Wrong: the water reads paler and greyer than before (a wider foam share: the sloped edges are shallow); the
+  far bank's dark slope band has a toothed outer edge from 900 px on. Sure on the edge, unsure on why it is paler.
+- **L31** fall. Sees: the same stepped cascade as 49f-a's take; the dark gap beside the water mid-slope is gone. Wrong:
+  the lower half is a white sawtooth of per-cell tops (D936, before and after). Sure.
+- **L29** lake: as before; the river far behind it now a thin dark line (its sloped bank) rather than a pale one. Sure.
+- **L38** lake bank, **L41** pond: as `after`, no change seen. Sure.
+
+**Check** (rivers): generators (nothing changed), build, lint, docs check by hand; `tools/gate.sh check` GREEN at
+bcfcfb0f, 329 s (`gate-check-20261202-173045`: 995 unit files, 4 skipped, the boot check 5 of 5).
+
+### 49f.11
+
+**Method.** Readers in the backend (`heightmap-readers.ts`): the format told by the file's first bytes (a raw image by
+its `.r16`/`.raw` name and size); TIFF and GeoTIFF by geotiff.js 3.0.5 (MIT; pinned; its strips or tiles read for the
+rows asked; the GDAL no-data tag), binary PGM, PFM, uncompressed BMP and raw 16-bit read a row band at a time from the
+file; PNG (the model's one decoder, `channel16`), JPEG (jpeg-js), WebP (libwebp), ASCII PGM and EXR (three's
+EXRLoader, behind three-adapter's own `exr-decode` entry, on its reviewed list) decoded whole. Anything else is
+refused `heightmap_unreadable`, its format named (GIF, KTX2, DDS, Radiance HDR, PSD, JPEG 2000, QOI, AVIF/HEIF, PBM/PPM,
+or "starts xx xx xx xx"). The workspace's writer (`heightmap-source.ts`, `heightmap-write.ts`) on the shared
+foundations: the region writer and codec (`writeRegion`, the pick store), water's fill rule (`fillShapeAt`), the far
+cache's build after a change, the project's undo line (`heightmap-import.ts` as `voxel-world-names.ts`). The form
+(`session/heightmap-import.ts`, `ui/HeightmapImport.tsx`) sends the commands MCP sends; its preview is `queryVoxels
+{heightmap}`. Nothing stored beyond X8.
+
+**Memory bound** (counted, never timed): the tiles are written in rows of 256 m tiles top to bottom; the window holds
+the image rows one tile row samples (256 m of pixels and one each side) and one region file at a time, with one tile's
+column heights (512² floats, 1 MB). A 4 × 4 km image at 1 m (4096² samples): 258 rows held at most (of 4096), one
+region file in memory, 256 tiles, each row read twice (the height pass in 256-row strips, then the write), 512 region
+files; `heightmap-write.test.ts`.
+
+**Tests and what each does with its feature removed** (tried for each):
+- `backend/src/heightmap-readers.test.ts` (15): one neutral field written in every format (by its own encoder or by
+  hand) read back within its precision (16-bit 0.5/65535, 8-bit 0.5/255, JPEG 3/255, floats 1e-6), a row window equal
+  to the whole, the GeoTIFF's no-data tag; GIF and an unknown file refused by name, a raw image without (or with a
+  wrong) size refused. PFM's and BMP's bottom-first rows taken as top-first: 3 red; EXR's flip removed: 1 red.
+- `workspace/src/heightmap-write.test.ts` (8 s): the 4 km write's counts. The window keeping its rows: rows held 4096,
+  red.
+- `tests/integration/voxel-world/voxel-heightmap.test.ts` (5, over HTTP): control points (a 24 × 16 px 16-bit PNG at
+  2 m from (−23.75, 10.25): the columns exactly −48 … 47 and 20 … 83, the column under pixel (10, 7) worked out from
+  its height row by row, black/white and metres-a-unit); a 16-bit PNG in centimetres and a float GeoTIFF in metres of
+  one field give the same cells (7 cells differed before the 1/4096 m snap); the form's preview read; a GIF refused,
+  no folder; an import over flat ground with a GeoTIFF no-data block: no-data and uncovered columns keep their cells
+  (the no-data rule removed: the import refused, its heights −9999 m), the far cache at the new revision, undo puts
+  every region file's hash back, redo the import's (the undo's swap removed: red).
+- `editor/src/session/heightmap-import.test.ts` (6): the form's commands with a fake host (a new world then
+  `setComponent`; into this world; raw size; refusals send nothing; the preview's args and lines).
+
+**Pictures** (`run.mjs pictures --only E19,E20 --out work/49f.11/pics`, capped; staging started and stopped by the
+run, its project's files as before: the world undone, the image's folder removed; 2 of 2 settled, 46 s; E19 retaken
+after the bench's undo went through `commandEnvelope` (`work/49f.11/pics2`, the same view, 43 s), and the caches the
+backend made of the world by name, which a create's undo leaves (D938), removed by the bench):
+- **E19** (`work/49f.11/pics/E19-heightmap-world.png`, new). Sees: the 512 m square of rolling hills made from the
+  bench heightmap, from the south-west at 420 m: smooth rises and hollows, the square's edges and its west side's cut
+  face, the near ring (a lighter, browner square in the middle) and the far field round it. Wrong: the far field
+  draws concentric bands round each hill like contour lines, and its ground is greener-grey than the near ring's
+  brown, so the near ring shows as a square patch (D937); the near ring's surface has a fine regular grain that this
+  distance cannot tell from cell rows. Sure: the world is made and drawn from the image, its extent and relief as the
+  image says; not sure whether the near surface is free of cell-row ridges (no close camera).
+- **E20** (`work/49f.11/pics/E20-heightmap-dialog.png`, new). Sees: the editor on staging's town, Far world selected,
+  the Inspector's Import heightmap… form filled (A new world, valley, bench-heightmap/hills.png, 1 m, black 0, white
+  60, origin −256, −256, no data the file's own, Rock · 1) and its preview: "512 × 512 pixels (png)", "covers 512 ×
+  512 m: x -256 … 256, z -256 … 256", "heights 1.73 … 51.79 m". Wrong: the Scene view is black (the town not yet
+  drawn: the picture waits for the form, not the view). Sure.
+
+
+**Check**: generators (the reference re-split its ops and types pages: 111 manual links repointed), build, lint, docs
+check by hand; slow list: `voxel-far-fine.test.ts` (the one slow file near the change) green; `tools/gate.sh check`
+RED at 95b4311d, 345 s (`gate-check-20261202-183206`: the pin table's test lacked geotiff; the voxel chapter had no
+heading naming `importHeightmap`), both fixed at 5021ee4e; `check --failed` GREEN, 31 s (`gate-check-20261202-183810`).
+
+### 49f.12 close fixes
+
+The review's should-list, in its order, each with a test at its boundary shown red with its fix removed.
+- **D940** (41412071): the readers take the size from the PNG (IHDR), JPEG (its frame header, segments walked through
+  the file), WebP, ASCII PGM and EXR (`dataWindow`, header read alone, at most 64 KB) header and refuse an image over
+  `HEIGHTMAP_WHOLE_PIXELS_MAX` before the file is read whole or decoded. Test (`heightmap-readers.test.ts`): headers
+  claiming 9000 × 9000 with no pixels after them are refused with the cap's answer; without the fix the PNG answers the
+  decoder's reason and the EXR three's ("Offset is outside the bounds of the DataView"), i.e. the decoder ran.
+- **The copied window** (0a374ff0): the bank's column window imports `LATTICE_WINDOW` and `TERRAIN_MESHER_REACH`.
+  No behaviour changes (the values are equal), so no test can fail with it undone; the copy is gone.
+- **D941** (1ce35847): `farLiquidBankRects` (voxel `far-liquid-build.ts`, run in the far brick job beside
+  `farLiquidRects`) adds a strip of a rectangle's height a column further only over runs of columns whose ground (the
+  node's bricks, `farBricksInside`) stands at or above the surface at the column's outer edge, corners alike, never
+  past the node; the page draws the rectangles as they come. Test (`far-liquid-build.test.ts`): a pool perched on a
+  drop gets strips west, north, south and the two west corners and none east; with the ground test bypassed the east
+  strip and its corners come back (red). The page's and the sea's tests now read the channel's rectangles first.
+- **D939** (aab67f3f): `splines_need_rewriting` and `rewriteSplines` (§7). Test over HTTP
+  (`voxel-splines-rewrite.test.ts`): a project whose river record holds another writer's cells, opened by a second
+  backend, lists the river in its Problems; `rewriteSplines` gives the cells of the river written fresh, withdraws the
+  line, answers `no_change` again, and one undo gives back every file of the world folder. With the check removed the
+  Problems never list it (red after the wait).
+- **The hand-over under soft ground** (290cd561): the test (`collision-ready.test.ts`, a body against a dug wall's
+  foot on a coarse floor at the cells' surface) failed as written: the soft surface over the body's axis lay at
+  −0.864 m, its feet at −0.95 m, not lifted (its feet in an open cell). `riseAt` now lifts such feet onto the fine
+  collision met by a ray from a cell over them; the test ends on the surface (lifted 1); the 3 m ceiling case still
+  lifts nothing.
+- **D935, D936: not fixed, left open.** D935: the bank rings stop at the derive's pad (`LIQUID_BANK_RINGS` = the world
+  rules' job radius every derive reads); following a gentle beach further needs a wider pad for every derive, or the
+  last ring's top dipping its outer corners under the ground. D936: a liquid top is a quad of one height (the medium
+  quad stores a box's two corners), so a falling column's top cannot slope. Both are a liquid-part layout step
+  (derived) with the fluid shader reading sloped tops: a sub-phase item, not a close fix.
+
+**The slow list's touched files**, once, capped: far-liquid-channel, far-world, world-host, collision, liquid-derive
+(5 files, 47 tests, green, 287 s); voxel-fluid-formats (7 tests, green, 144 s).
+
+**Pictures** (`run.mjs pictures --only L30,L31,L35,L38,L40,L41`, capped; far cache 1495 = 1495). The six-picture run
+was cut by its 540 s bound during the pond (the five before it taken, read from the run's raw folder); the bench water
+it left was taken out (`run.mjs bench-water remove`, revision 1511, far current), L41 taken alone: **UNSETTLED (the
+light volume)**, a red not traced here (lighting untouched in 49f-b). Each opened beside `work/49f.10/after2` (L35
+beside 49f-a's pack); motion unverified.
+- **L30** river. Sees: the curved banks as before; the water bluer, a paler band along its far edge. Wrong: nothing new.
+  Sure the edges are unchanged; the colour is the water's moment (near field, which the far change does not draw).
+- **L31** fall. Sees: the same stepped white sawtooth down the slope (D936). Wrong: D936, as before. Sure.
+- **L35** sea shore. Sees: the same as 49f-a's take: the near sea, the far sea's pale band to the horizon, black sky
+  over it. Wrong: nothing new. Sure (no far shelf seen; no drop beside far water in this view: D941's case unverified
+  in a picture).
+- **L38** lake bank, **L40** river bank. Sees: waterlines and foam as 49f.10's; only the ripples' pattern differs. Sure.
+- **L41** pond (UNSETTLED). Sees: the pond's curved waterline at the kerb's foot, foam along it. Wrong: not settled.
+
+**The check** (generators, build, lint, docs check by hand first): `tools/gate.sh check` at 037e5c81 RED, 428 s
+(`gate-check-20261202-203628`, load peak 20.6): (1) `manual-links`: 109 hand-written links to `ops-detail-a-u.md` /
+`u-w.md`, pages the generator split again at `a-s` / `s-w` once `rewriteSplines` was added: repointed by their anchors;
+(2) `manual-voxel-chapter`: `rewriteSplines` had no section: a heading of its own in `splines.md`; (3) `voxel-query`'s
+4 km residency case: `fetch failed (ECONNRESET)` on the read after the 32 × 32 heights grid, the D870 kind: the 4 km
+`createVoxelWorld` builds its far cache after it on the test backend's own thread, holding the loop past the server's
+keep-alive timeout (inferred, as D870's); the test's reads are now sent once more on a reset before any answer (a read
+changes nothing). Fixed at 0eb1fe06; `check --failed` GREEN, 46 s (`gate-check-20261202-204737`; voxel-query passed
+alone, so whether its resend ran is not known).
+
+
+### 49f.12 phase run
+
+**The run** (`gate-phase-20261202-204902`, at 6f2758e7): build 27 s, lint clean 96 s, unit RED (1 failed, 1029 passed,
+4 skipped, 623 s: `voxel-fluid-formats.test.ts`), boot 5 passed (26 s), perf recorded (30 fps, GPU frame 15.48 ms,
+page heap 620 MiB), pictures RED (61 of 62 taken and settled: E6 did not settle), 3406 s, memory peak 10.9 GB, load
+mean 5.5, peak 17.4.
+
+- **`voxel-fluid-formats.test.ts`, the export case timed out at its 180 s** (182.5 s). Not 49f-b's: the case took
+  169.9, 179.1 and 177.4 s in the three phase runs before (49a, 49b, 49f-a); it has ridden its bound since 49a.
+  Measured alone at 6f2758e7 (timing marks, not committed): 124.6 s, of it 123.7 s waiting for the far cache and
+  0.9 s the export; the far route's build took 115.9 s in the far job, its sea mask 81 ms. Without the case's sea
+  (the case alone) the same build is 1.3 s. A bench of the world alone (`buildFarCache`, 512 m footprint, 80 m of
+  ground): 0.7 s without the sea, 112.7–116.9 s with it at 6f2758e7 and 130.3 s at c2e0ad71 (a worktree of the base,
+  the same bench; bricks 2.9–3.9 s against 3.1 s), so 49f-b's far changes (soft bricks, bank strips) are not the
+  cost. Cause (CPU profile, 113 s): the sea's water fills whole chunks, a medium, so no uniform shortcut holds and
+  `downsampleMip` worked out every parent cell of 8 water cells whole (75 s with `dominantCell`), then the sea's
+  compose into each chunk read (17 s). A user pays it: a sea set on a world builds its far cache this long.
+  Fix (e590d169, voxel `voxel-mips.ts`): within a downsample, the parent of 8 equal cells is worked out once a value
+  and replayed (equal cells read no neighbour: no mixed materials, and their bodies are 0 or 8, never the sheet test's
+  2–3). The bench: 137.8 s without it, 50.9 s with it in the same session; the far cache's files byte for byte the
+  same (one digest of every file, both builds). What is left (the compose 20 s, the equal check 19 s) is perf row 53.
+  Test (`far-tree.test.ts`): a patchwork of 2-cell blocks of ten values (water, thin water, gas, partial and empty
+  terrain, a prop, a damaged wall and stair) among mixed blocks gives every equal block the parent its value gives
+  alone, and a value thinning to air leaves the node air; red with the memo keyed by material only (block 0,0,2,
+  empty terrain, came out as the partial terrain's parent, not air) and red with the node's not-air flag always set. The test's 180 s is unchanged.
+- **The slow files the downsample feeds, once after the fix** (capped 14 G, 4 workers, `TL_UNIT_SET=slow`):
+  voxel-fluid-formats (87.6 s, the export case 87.1 s), far-world (222.8), derived (155.2), stream-levels (190.5),
+  far-fine (47.0), workspace voxel-far-fine (32.0), far-liquid-channel (20.8): 7 files, 84 tests, green, 231.6 s wall.
+  The slow list's 178 s for voxel-fluid-formats stays until a whole-suite run times it again.
+- **E6 UNSETTLED** ("streaming (chunks/bricks 253/17992)" at its 120 s; 49f-a's run: 246/17992): D835's race (the
+  light volume's drain re-staled by the orbiting Perf camera's level flips, traced in "49f.8 phase run"). No sign 49f-b
+  made it worse: the run's take was the same failure with the same counts, and the retake settled as 49f-a's did.
+  Lighting not changed, the timeout not raised.
+- **E6 retaken once** (e590d169, capped, staging's far cache current: revision 1585 = 1585):
+  `~/.cache/thirdlight-phase49f/work/49f.12-run/e6-retake/E06-play-profiler.png`, settled after 71.4 s (49f-a's
+  retake 69.9 s); opened beside 49f-a's pack E6 and the run's unsettled take. **Sees**: Play on the town from nearly
+  49f-a's point of the orbit: red-roofed houses with brown and brick walls, the grass valley, the hills behind; the
+  Profiler: page and simulation bars, GPU render passes 95 %, Problems 1 (the run's unsettled take: 6, as 49b's, the
+  set's order). **Wrong**: the far hillside upper right shows fewer grey rock patches than 49f-a's (smoother green, the
+  soft far bricks' look, not traced further); the valley's banding (D830). Settled: the run's red is not repeated.
+
+**Check** (generators changed nothing; build, lint, docs check by hand first): `tools/gate.sh check` at e590d169 (with
+this block uncommitted) GREEN, 353 s (`gate-check-20261202-222417`).
+
+### 49f.12 D943
+
+**Cause.** The far water's bank strips (`farLiquidBankRects`, D941's form of 49f.10's far carry). A town pond's surface
+lies 0.11 m under the grass (stored −0.25 m at level 2, −0.5 m at 3: the channel's eighths), with flat grass and the
+stone rim round it, so the ground at each strip's outer edge stood over the surface and every pond got a strip a column
+wide on all four sides and its corners: 172 strip columns at levels 2–8; at level 2 a pond's 8 m square of 2 m columns
+grew to 12 m, at level 3 its 12 m of 4 m columns to 20 m. On the CPU the node's bricks put the ground 0.22 m over that water across each strip (staging's
+cache read at revision 1585: −0.03 m against −0.25 m at level 2, −0.06 against −0.5 at 3), yet from 180–250 m the strip
+is drawn through it; why the far ground's depth does not hide water that close under it was not traced (the far
+draws' depth path, not changed here). Shown by picture: L16 taken with the strips off (a build not committed,
+`work/49f.12-d943/exp-nostrip`) has round ponds again. Not the coarse rings: the level 1–2 meshes draw no liquid (L15's
+ponds there are dry brown discs in the run's take, 49f-a's and this retake alike).
+
+**Fix** (2c5763e2, voxel `far-liquid-build.ts`): a column beside a rectangle is carried only where the node's ground
+lies under the surface at that column's middle and stands at or over it at the outer edge (D941's test kept). Where the
+ground at the middle already stands over the surface the drawn waterline lies in the rectangle's own column or the
+strip's inner half, and a whole column of water a hair under flat ground is a plate from far. A bank sloping up through
+the column beside keeps its strip. Render spec §4, voxel-engine §3 and the far draw's comment say so.
+
+**Tests and what each does with the fix removed** (`git stash` of the one file):
+- `tools/voxel-bench/far-liquid-bank.test.ts` (new, in the check, 4 s): the town's ponds (256 m) and the hilly world's
+  lake built into far caches on disk; every kept level's nodes handed to the far brick job as the far field hands them
+  (baked bricks, stored channel); every strip column's drawn ground (the bricks' highest inside point over its middle)
+  must lie under the water. After: town 116 liquid columns, 0 strips; lake 1,907 columns, 51 strips, none over ground.
+  Without the fix: town 172 strips, all 172 with the ground 0.22 m over the water (red); lake 84 strips, 33 with the
+  ground 0.13–0.16 m over (red).
+- `packages/voxel/src/far-liquid-build.test.ts`: D941's case rewritten on the rule's own terms (ground as heights): a
+  bank sloping through the column beside gets its strip; flat ground 0.1 cell over the surface, a wall at the edge and a
+  drop get none, the corners none; a rectangle on the node's face is carried inward only. A new case: a pool walled by the
+  node's own bricks gets no strip. Without the fix both are red (the north and south strips and the two west corners
+  come back; the walled pool gets 5 strips).
+- `voxel-far-liquid.test.ts` (three-adapter) unchanged, green.
+
+**Slow files** (capped, 14 G, 4 workers, once): far-liquid-channel, far-world, typecheck, voxel-fluid-formats: 4 files,
+57 tests, green, 160 s.
+
+**Pictures** (`run.mjs pictures --only L14,L15,L16,L38,L41 --out work/49f.12-d943/pics`, capped; far cache 1585 = 1585;
+5 of 5 taken and settled, 412 s), each opened beside the phase run's take (`gate-phase-20261202-204902`) and 49f-a's
+(`gate-phase-20261202-110401`; L38 and L41 are 49f-b's cameras, beside the run's only). Stills; motion unverified.
+- **L16** town from 250 m. Sees: the four ponds as small round blue discs inside their rims, as 49f-a's; the facts' far
+  water quads 18 (49f-a 18, the run 132). Wrong: nothing new. Sure.
+- **L15** town from 150 m. Sees: as the run's take and 49f-a's; the two ponds right of the middle are dry brown discs
+  (level 1–2 mesh rings draw no liquid; 49f-a's were darker holes, the run's the same brown as this one: 49f.9's soft
+  ground). Wrong: no water in the mesh rings' ponds (not this fix's, as before). Sure.
+- **L14** town from 100 m. Sees: the houses and streets as the run's take. Wrong: the lower right pond is a dry brown
+  disc with its fences and rim missing, where the run's take and 49f-a's show its water, stone rim and fences: the
+  retake was the run's first camera, 106 s after Play (the run's at 400 s), with 103 level-0 chunks against 107 and
+  20,160 kit pieces against 28,109, so the pond's chunk was drawn at level 1 and its kit pieces were not in; the far
+  water change draws neither. Unsure (the settle rule passed it: "streaming still after 37.2 s").
+- **L38** lake bank close. Sees: the waterline and foam as the run's take; only the ripples differ. Sure.
+- **L41** pond. Sees: the waterline at the kerb's foot as the run's take; the foam band narrower and bluer this instant
+  (the waves' moment). Sure on the waterline.
+
+**The check** (generators changed nothing; build, lint, docs check by hand first): `tools/gate.sh check` at 2c5763e2
+(this block and the docs uncommitted) GREEN, 353 s (`gate-check-20261202-231109`: 1002 unit files, 4 skipped, the boot
+check 5 of 5).

@@ -324,7 +324,9 @@ describe('a world\'s sea through the backend', () => {
       for (const d of water) {
         const ch = cache.liquidChannel({ level: d.level, nx: d.nx, ny: d.ny, nz: d.nz });
         expect(ch, mipNodeKey(d)).not.toBeNull();
-        expect(Array.from(d.liquid!), mipNodeKey(d)).toEqual(Array.from(farLiquidRects(ch!)));
+        // The channel's rectangles, then the bank strips the brick job adds beside them.
+        const rects = farLiquidRects(ch!);
+        expect(Array.from(d.liquid!.subarray(0, rects.length)), mipNodeKey(d)).toEqual(Array.from(rects));
       }
     } finally {
       conn.pool.close();

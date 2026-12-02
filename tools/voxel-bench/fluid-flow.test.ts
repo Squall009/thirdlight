@@ -28,6 +28,7 @@ import {
   liquidFlowAt,
   liquidQuad,
   rewriteInWorld,
+  RIVER_SINK_M,
   SPLINE_WRITER,
   valueOf,
   VOXEL_ROLE,
@@ -70,7 +71,8 @@ function topsOf(l: LiquidPart | null | undefined, ox: number, oy: number, oz: nu
   const out: Top[] = [];
   for (let k = 0; k < (l?.count ?? 0); k++) {
     const q = liquidQuad(l!, k);
-    if (q.face !== LIQUID_FACE.py) continue;
+    // The liquid's own tops: one carried under a bank stands over ground, where the point form answers no liquid.
+    if (q.face !== LIQUID_FACE.py || q.bank) continue;
     const nx = (q.max[0] - q.min[0]) / S;
     const nz = (q.max[2] - q.min[2]) / S;
     const row = oy + Math.ceil(q.min[1] / S) - 1;
@@ -194,10 +196,12 @@ describe('flow on real worlds', () => {
     for (let x = 0; x < 256; x++) for (let z = 0; z < 140; z++) {
       const near = curve.nearest((x + 0.5) * m, 0, (z + 0.5) * m, true);
       if (near.offset <= 2.05 || near.offset >= 2.45 || near.distance <= 0.5 || near.distance >= curve.length - 0.5) continue;
-      for (let r = Math.floor(near.y / m); r < Math.floor(near.y / m) + 4; r++) {
+      const from = Math.floor((near.y - RIVER_SINK_M) / m);
+      for (let r = from; r < from + 4; r++) {
         store.voxelAt(x, r, z, v);
         if (!wetsAsBank(valueOf(v))) continue;
-        expect(v.wetness, `bank at ${x},${r},${z}`).toBe(bankWetness(r * m - near.y));
+        // Wet from the water's surface, which lies under the course.
+        expect(v.wetness, `bank at ${x},${r},${z}`).toBe(bankWetness(r * m - (near.y - RIVER_SINK_M)));
         checked++;
       }
     }

@@ -6,7 +6,9 @@
  * level reads like a store of chunks: node (nx, ny, nz) of level L is
  * "chunk" (nx, ny, nz) of that level's view, and its apron comes from the
  * neighbouring nodes of the same level exactly as a chunk's comes from its
- * neighbours. The derive then runs unchanged (`deriveWithApron`): the rule
+ * neighbours. The derive then runs unchanged (`deriveWithApron`, told the
+ * level: the roles open at it, and the terrain mesher's soft fit, which
+ * blurs only level 0's fill, a coarser one being a mean already): the rule
  * set's thresholds and reach, the mesher's lattice, crease and section rules
  * and the 34³ shader grid (the node's cells and a one-cell border of its
  * neighbours' cells, dominant material) are all in cells, whatever their
