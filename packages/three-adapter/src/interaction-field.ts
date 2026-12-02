@@ -260,6 +260,16 @@ export class InteractionField {
     return true;
   }
 
+  /** Whether what the field holds still changes at `now` (seconds, the clock `update` is given): a stamp moved, or a press is standing up again. */
+  changing(now: number): boolean {
+    return now <= this.settleUntil;
+  }
+
+  /** State texture A (velocity x, z, pressed amount, foot height), for another window's pass to read (the ripple field). */
+  motionTexture(): THREE.Texture {
+    return this.targets.read[0]!;
+  }
+
   /** The most a vertex `tall` metres above its root may be pushed now (what culling bounds grow by). */
   reach(tall: number): number {
     return this.isLive() || this.subjects?.isLive() === true ? Math.max(0, tall) : 0;

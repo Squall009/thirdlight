@@ -155,6 +155,12 @@ export interface FarCacheLevelFiles {
 export const FAR_BAKED_LEVELS = 64;
 
 /**
+ * A far source's reads at this level and past it name the liquid channel (far-liquid.ts) of kept level
+ * `level − FAR_LIQUID_LEVELS`, past the baked bricks' levels.
+ */
+export const FAR_LIQUID_LEVELS = 128;
+
+/**
  * How long a world's far changes wait for more before the backend builds them (ms; after the command's answer): a
  * drag in the editor sends a move every frame or few (well under this apart), so its moves land in one rebuild of
  * the final place, while a single command's far field is current this long after its answer plus the rebuild itself.
@@ -177,6 +183,8 @@ export interface FarNodeSource {
   read(level: number, nodes: readonly ChunkCoord[]): Promise<RegionChunkRead[]>;
   /** Whether the cache holds a kept level's bricks baked (absent or false: they are built here, from the nodes). */
   baked?(level: number): boolean;
+  /** Whether the cache holds a kept level's liquid channel (absent or false: no far water is drawn at that level). */
+  liquid?(level: number): boolean;
   /**
    * Whether a fine node's (level 0 or 1) bricks are baked: its level's region column is (absent: no fine level is). Its
    * entry is read at {@link FAR_BAKED_LEVELS} past its level, as a kept level's baked bricks are.
@@ -206,7 +214,9 @@ export interface RegionFarSourceOptions {
    * level's node coordinates; absent: every column, a level shipped whole). Read as `bricks` are.
    */
   readonly fine?: ReadonlyArray<FarCacheLevelFiles & { readonly columns?: readonly string[] }>;
-  /** A level's region file by name (null: not listed, all air); `level` past {@link FAR_BAKED_LEVELS}: a baked bricks file. */
+  /** The kept levels' liquid channel, and their region files (none: the cache has none, no far water). */
+  readonly liquid?: readonly FarCacheLevelFiles[];
+  /** A level's region file by name (null: not listed, all air); `level` past {@link FAR_BAKED_LEVELS}: a baked bricks file, past {@link FAR_LIQUID_LEVELS} a liquid channel file. */
   open(level: number, name: string): RegionByteSource | null;
   /** Region tables kept open a level. */
   readonly maxOpen: number;
@@ -227,6 +237,7 @@ export function regionFarSource(o: RegionFarSourceOptions): FarNodeSource {
   };
   for (const l of o.levels) listed.set(l.level, addLevel(l.level, l.regions));
   for (const l of o.bricks ?? []) addLevel(FAR_BAKED_LEVELS + l.level, l.regions);
+  for (const l of o.liquid ?? []) addLevel(FAR_LIQUID_LEVELS + l.level, l.regions);
   // A fine level's node lies in the region column of its level's node coordinates, as its files tile them.
   const fineColumns = new Map<number, ReadonlySet<string> | null>();
   for (const l of o.fine ?? []) {
@@ -269,6 +280,7 @@ export function regionFarSource(o: RegionFarSourceOptions): FarNodeSource {
     },
     read: (level, nodes) => levelSource(level).read(nodes),
     baked: (level) => sources.has(FAR_BAKED_LEVELS + level),
+    liquid: (level) => sources.has(FAR_LIQUID_LEVELS + level),
     fineBaked: (n) => {
       if (!fineColumns.has(n.level)) return false;
       const cols = fineColumns.get(n.level)!;
@@ -297,6 +309,8 @@ export interface FarNodeDraw {
   readonly mesh?: FarMesh;
   readonly bricks?: FarBricks;
   readonly fine?: FarFineCells;
+  /** Its liquid channel's surface as rectangles (far-liquid-build.ts `farLiquidRects`; absent: no liquid on top in it). */
+  readonly liquid?: Uint16Array;
 }
 
 /** The far nodes drawn changed: these go in (a node again: its draw is replaced) and these go, between the same two frames. */
@@ -364,14 +378,14 @@ export interface FarFieldHost {
 
 interface Ready {
   /** Null: the node draws nothing. */
-  readonly made: { readonly mesh?: FarMesh; readonly bricks?: FarBricks; readonly fine?: FarFineCells } | null;
+  readonly made: { readonly mesh?: FarMesh; readonly bricks?: FarBricks; readonly fine?: FarFineCells; readonly liquid?: Uint16Array } | null;
   /** Its GPU bytes where it is drawn. */
   readonly gpu: number;
 }
 
 /** GPU bytes a made node holds where it is drawn. */
 function madeGpuBytes(made: Ready['made']): number {
-  return made === null ? 0 : (made.mesh !== undefined ? farMeshBytes(made.mesh) : 0) + (made.bricks !== undefined ? farBricksGpuBytes(made.bricks) : 0) + (made.fine !== undefined ? FAR_FINE_GPU_FORESEEN_BYTES : 0);
+  return made === null ? 0 : (made.mesh !== undefined ? farMeshBytes(made.mesh) : 0) + (made.bricks !== undefined ? farBricksGpuBytes(made.bricks) : 0) + (made.fine !== undefined ? FAR_FINE_GPU_FORESEEN_BYTES : 0) + (made.liquid?.byteLength ?? 0);
 }
 
 /** The finest baked fine level a far field draws now (null: none drawn, or none offered): {@link FarFineNodes.useBaked}. */
@@ -547,15 +561,24 @@ export class FarField {
    * kept level) itself and its 26 neighbours.
    */
   private reads(n: MipNode): MipNode[] {
+    const q = this.liquidReadOf(n);
     const b = this.bakedReadOf(n);
-    if (b !== null) return [b];
+    if (b !== null) return q === null ? [b] : [b, q];
     const f = farFineOf(n, this.draw === 'bricks' ? FAR_BRICK_BUILD.scale : 1, this.index?.minLevel ?? Infinity);
-    if (f !== null) return f.nodes;
-    const out: MipNode[] = [];
+    if (f !== null) return q === null ? f.nodes : [...f.nodes, q];
+    const out: MipNode[] = q === null ? [] : [q];
     for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) out.push({ level: n.level, nx: n.nx + dx, ny: n.ny + dy, nz: n.nz + dz });
     return out;
   }
 
+
+  /**
+   * A node's liquid channel entry (null: none read): bricks of a kept level whose channel the cache holds. Fine nodes
+   * and the mesh fallback draw no far water.
+   */
+  private liquidReadOf(n: MipNode): MipNode | null {
+    return this.draw === 'bricks' && !isFarFine(n) && this.opts.source.liquid?.(n.level) === true ? { level: FAR_LIQUID_LEVELS + n.level, nx: n.nx, ny: n.ny, nz: n.nz } : null;
+  }
 
   /** A node's baked entry: a kept level's bricks, or a fine node read from the cache's baked levels (null: built). */
   private bakedReadOf(n: MipNode): MipNode | null {
@@ -944,8 +967,11 @@ export class FarField {
         : this.draw === 'bricks'
           ? { edge, rules, ...farBrickJobCells(n, FAR_BRICK_BUILD, this.index?.minLevel ?? Infinity, (m) => copyCells(this.read.cellsOf(m))) }
           : { edge, rules, level: n.level, node: [n.nx, n.ny, n.nz], cells: farMeshCells(n, (m) => copyCells(this.read.cellsOf(m))) };
+    const q = this.liquidReadOf(n);
+    const liquid = q === null ? null : copyCells(this.read.cellsOf(q));
+    if (liquid !== null) (input as { liquid?: StoredChunk }).liquid = liquid;
     const transfer: ArrayBuffer[] = [];
-    for (const c of [...input.cells, ...(input.fine?.cells ?? []), ...(input.baked != null ? [input.baked] : [])]) if (c !== null && 'stored' in c) transfer.push(c.stored.buffer as ArrayBuffer);
+    for (const c of [...input.cells, ...(input.fine?.cells ?? []), ...(input.baked != null ? [input.baked] : []), ...(liquid !== null ? [liquid] : [])]) if (c !== null && 'stored' in c) transfer.push(c.stored.buffer as ArrayBuffer);
     const id = this.nextId--;
     const stamp = this.stamps.get(key) ?? 0;
     this.jobs.set(key, { id, stamp });
@@ -986,8 +1012,10 @@ export class FarField {
     this.counters.meshes++;
     let made: Ready['made'];
     if (kind === 'bricks') {
-      const b = o.output as FarBricks;
-      made = b.samples.length === 0 ? null : { bricks: b };
+      const b = o.output as FarBricks & { readonly liquid?: Uint16Array };
+      // A node of water and air only draws its surface: its bricks are empty (the bricks skip media).
+      const liquid = b.liquid !== undefined && b.liquid.length > 0 ? { liquid: b.liquid } : {};
+      made = b.samples.length === 0 ? (liquid.liquid !== undefined ? liquid : null) : { bricks: b, ...liquid };
     } else {
       const m = o.output as FarMesh;
       made = m.indices.length === 0 ? null : { mesh: m };
@@ -1163,6 +1191,20 @@ export class FarField {
       byLevel.set(a.level, l);
     }
     for (const [level, nodes] of byLevel) src.invalidate(level, nodes);
+    // The liquid channel of the ancestors and the nodes over and under them (a surface moves between node rows): read
+    // again when their nodes are made again (reread below makes the ancestors' neighbours again).
+    if (this.draw === 'bricks' && src.liquid !== undefined) {
+      const liquidByLevel = new Map<number, ChunkCoord[]>();
+      for (const a of ancestors) {
+        if (!src.liquid(a.level)) continue;
+        for (let dy = -1; dy <= 1; dy++) {
+          const q = { level: FAR_LIQUID_LEVELS + a.level, nx: a.nx, ny: a.ny + dy, nz: a.nz };
+          this.read.drop(mipNodeKey(q));
+          liquidByLevel.set(q.level, [...(liquidByLevel.get(q.level) ?? []), { cx: q.nx, cy: q.ny, cz: q.nz }]);
+        }
+      }
+      for (const [level, nodes] of liquidByLevel) src.invalidate(level, nodes);
+    }
     // Baked bricks the edit made stale (the backend baked them again with the rebuild): read again when sent. Their
     // drawn nodes are made again below with the ancestors' neighbours, which hold every one of them.
     if (this.draw === 'bricks' && src.baked !== undefined) {
@@ -1373,6 +1415,7 @@ function bakedRead(source: FarNodeSource, draw: FarDrawKind, n: MipNode): MipNod
 
 /** Whether a read node holds anything (a baked entry: whether its node does; a fine node's is known only once read). */
 function holdsRead(index: FarNodeIndex, m: MipNode): boolean {
+  if (m.level >= FAR_LIQUID_LEVELS) return index.has({ level: m.level - FAR_LIQUID_LEVELS, nx: m.nx, ny: m.ny, nz: m.nz });
   if (m.level >= FAR_BAKED_LEVELS && isFarFine({ level: m.level - FAR_BAKED_LEVELS })) return true;
   return index.has(m.level >= FAR_BAKED_LEVELS ? { level: m.level - FAR_BAKED_LEVELS, nx: m.nx, ny: m.ny, nz: m.nz } : m);
 }
@@ -1391,6 +1434,6 @@ function copyCells(c: StoredChunk | null): StoredChunk | null {
 /** Bytes of the meshes and bricks in a far event. */
 export function farEventBytes(e: Pick<FarEvent, 'added'>): number {
   let n = 0;
-  for (const a of e.added) n += (a.mesh !== undefined ? farMeshBytes(a.mesh) : 0) + (a.bricks !== undefined ? farBricksBytes(a.bricks) : 0) + (a.fine !== undefined ? farFineBytes(a.fine) : 0);
+  for (const a of e.added) n += (a.mesh !== undefined ? farMeshBytes(a.mesh) : 0) + (a.bricks !== undefined ? farBricksBytes(a.bricks) : 0) + (a.fine !== undefined ? farFineBytes(a.fine) : 0) + (a.liquid?.byteLength ?? 0);
   return n;
 }

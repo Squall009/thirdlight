@@ -165,6 +165,7 @@ function packIds(pack: Pack): { list: string; key: string; id: string }[] {
     setBlockType: ['blockTypes', 'block', 'blockId'],
     setKit: ['kits', 'kit', 'kitId'],
     setDressing: ['dressings', 'dressing', 'dressingId'],
+    setEffect: ['effects', 'effect', 'effectId'],
   };
   for (const c of pack.commands) {
     const k = kinds[c.op];

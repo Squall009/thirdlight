@@ -173,49 +173,31 @@ export function farSurfaceHeight(x: number, z: number, opts: FarWorldOptions = {
 }
 
 /**
- * Writes region column (rx, rz) of the far world into `gridDir` (the world
- * grid's folder): every stacked region file of the column that holds
- * anything. Returns the file names and what they hold.
+ * The far world's generator a chunk column at a time: `fill(cx, cz, emit)` hands `emit` each chunk of column
+ * (cx, cz) that holds anything, bottom up, as a uniform value or as `cells` (reused: copy what is kept). The one
+ * generator behind the region files ({@link writeFarWorldColumn}) and the cells the benches put back
+ * ({@link farWorldChunks}).
  */
-export function writeFarWorldColumn(gridDir: string, rx: number, rz: number, opts: FarWorldOptions = {}): FarColumnWrite {
-  const t0 = performance.now();
+export function farWorldColumnFiller(opts: FarWorldOptions = {}): (cx: number, cz: number, emit: (cy: number, cells: DenseChunk | number) => void) => void {
   const seed = opts.seed ?? 97;
   const half = farWorldHalf(opts.sizeKm);
-  const side = chunksPerRegionSide(grid, FAR_WORLD_FOOTPRINT);
   const e = grid.edge;
-  const store = pickStore(grid);
   const town = townWorld({ footprint: TOWN_CELLS, ...(opts.townHouses !== undefined ? { houses: opts.townHouses } : {}) }).grids[0]!;
   const cells = createDenseChunk(grid);
-  const byStack = new Map<number, RegionEntry[]>();
-  const add = (entry: RegionEntry): void => {
-    const ry = Math.floor(entry.cy / side);
-    let l = byStack.get(ry);
-    if (l === undefined) byStack.set(ry, (l = []));
-    l.push(entry);
-  };
-  const encode = (cx: number, cy: number, cz: number): void => {
-    store.importChunk(cx, cy, cz, cells);
-    const bytes = store.encodeChunk(cx, cy, cz);
-    store.dropChunk(cx, cy, cz);
-    if (bytes !== null) add(packRegionChunk(grid, cx, cy, cz, bytes, 'zstd', zstdCompress));
-  };
   const heights = new Float32Array((e + 2) * (e + 2));
   const cols: GroundColumn[] = [];
   const warp = new CoarseField(grid, 4);
   const land = (opts.style ?? 'realistic') === 'realistic' ? farLandscape(opts.sizeKm, seed) : null;
-  let uniform = 0;
-  for (let lcx = 0; lcx < side; lcx++) for (let lcz = 0; lcz < side; lcz++) {
-    const cx = rx * side + lcx;
-    const cz = rz * side + lcz;
+  return (cx, cz, emit) => {
     const x0 = cx * e;
     const z0 = cz * e;
-    if (x0 < -half || x0 >= half || z0 < -half || z0 >= half) continue;
+    if (x0 < -half || x0 >= half || z0 < -half || z0 >= half) return;
     // The town's chunks come whole from the town (its ground is the flat ground round it).
     if (x0 >= -TOWN_CELLS / 2 && x0 < TOWN_CELLS / 2 && z0 >= -TOWN_CELLS / 2 && z0 < TOWN_CELLS / 2) {
       for (let cy = town.bounds.min[1] >> grid.shift; cy <= (town.bounds.max[1] - 1) >> grid.shift; cy++) {
-        if (town.fill(grid, cx + TOWN_SHIFT_CHUNKS, cy, cz + TOWN_SHIFT_CHUNKS, cells)) encode(cx, cy, cz);
+        if (town.fill(grid, cx + TOWN_SHIFT_CHUNKS, cy, cz + TOWN_SHIFT_CHUNKS, cells)) emit(cy, cells);
       }
-      continue;
+      return;
     }
     if (land !== null) {
       // The realistic ground: its column plans the span, then each chunk in it.
@@ -224,13 +206,12 @@ export function writeFarWorldColumn(gridDir: string, rx: number, rz: number, opt
         const y0 = cy * e;
         // Under every cell's layers (top, soil, the outcrops' reach): whole rock.
         if (y0 + e + 8 <= col.low) {
-          add({ cx, cy, cz, uniform: ROCK_VALUE });
-          uniform++;
+          emit(cy, ROCK_VALUE);
           continue;
         }
-        if (col.fill(cells, y0)) encode(cx, cy, cz);
+        if (col.fill(cells, y0)) emit(cy, cells);
       }
-      continue;
+      return;
     }
     for (let a = 0; a < e + 2; a++) for (let b = 0; b < e + 2; b++) heights[a * (e + 2) + b] = farHeight(x0 + a - 1, z0 + b - 1, seed);
     let minS = Infinity;
@@ -250,8 +231,7 @@ export function writeFarWorldColumn(gridDir: string, rx: number, rz: number, opt
     for (let cy = BASE >> grid.shift; cy < top; cy++) {
       const y0 = cy * e;
       if (y0 + e + 2 + SOIL + margin <= minS) {
-        add({ cx, cy, cz, uniform: ROCK_VALUE });
-        uniform++;
+        emit(cy, ROCK_VALUE);
         continue;
       }
       if (y0 >= maxS + margin) continue;
@@ -274,8 +254,64 @@ export function writeFarWorldColumn(gridDir: string, rx: number, rz: number, opt
           }
         }
       }
-      if (any) encode(cx, cy, cz);
+      if (any) emit(cy, cells);
     }
+  };
+}
+
+/** The far world's cells of `chunks` as generated (a chunk of air is left out; dense chunks are copies). */
+export function farWorldChunks(chunks: ReadonlyArray<readonly [number, number, number]>, opts: FarWorldOptions = {}): Map<string, DenseChunk | number> {
+  const fill = farWorldColumnFiller(opts);
+  const want = new Map<string, Set<number>>();
+  for (const [cx, cy, cz] of chunks) {
+    const k = `${cx},${cz}`;
+    let s = want.get(k);
+    if (s === undefined) want.set(k, (s = new Set()));
+    s.add(cy);
+  }
+  const out = new Map<string, DenseChunk | number>();
+  for (const [k, rows] of want) {
+    const [cx, cz] = k.split(',').map(Number) as [number, number];
+    fill(cx, cz, (cy, cells) => {
+      if (!rows.has(cy)) return;
+      out.set(`${cx},${cy},${cz}`, typeof cells === 'number' ? cells : { material: cells.material.slice(), role: cells.role.slice(), shape: cells.shape.slice(), wetness: cells.wetness.slice() });
+    });
+  }
+  return out;
+}
+
+/**
+ * Writes region column (rx, rz) of the far world into `gridDir` (the world
+ * grid's folder): every stacked region file of the column that holds
+ * anything. Returns the file names and what they hold.
+ */
+export function writeFarWorldColumn(gridDir: string, rx: number, rz: number, opts: FarWorldOptions = {}): FarColumnWrite {
+  const t0 = performance.now();
+  const side = chunksPerRegionSide(grid, FAR_WORLD_FOOTPRINT);
+  const store = pickStore(grid);
+  const fill = farWorldColumnFiller(opts);
+  const byStack = new Map<number, RegionEntry[]>();
+  const add = (entry: RegionEntry): void => {
+    const ry = Math.floor(entry.cy / side);
+    let l = byStack.get(ry);
+    if (l === undefined) byStack.set(ry, (l = []));
+    l.push(entry);
+  };
+  let uniform = 0;
+  for (let lcx = 0; lcx < side; lcx++) for (let lcz = 0; lcz < side; lcz++) {
+    const cx = rx * side + lcx;
+    const cz = rz * side + lcz;
+    fill(cx, cz, (cy, cells) => {
+      if (typeof cells === 'number') {
+        add({ cx, cy, cz, uniform: cells });
+        uniform++;
+        return;
+      }
+      store.importChunk(cx, cy, cz, cells);
+      const bytes = store.encodeChunk(cx, cy, cz);
+      store.dropChunk(cx, cy, cz);
+      if (bytes !== null) add(packRegionChunk(grid, cx, cy, cz, bytes, 'zstd', zstdCompress));
+    });
   }
   mkdirSync(gridDir, { recursive: true });
   const files: string[] = [];

@@ -346,7 +346,7 @@ describe('the voxel chunk view', () => {
     emit({ type: 'chunk', cx: 0, cy: 0, cz: 0, shaderOnly: false, reliefOnly: false, parts: ALL_DERIVED_PARTS });
     flush();
     expect(view.liquids.triangles).toBe(0);
-    expect(view.liquids.look.built).toBe(false);
+    expect(view.liquids.looks.built).toBe(false);
     const dry = parts.get('0,0,0:mesh')!;
     // A pool on the ground (x 8 … 12: its top cell is y 5), two cells deep, the upper one half filled.
     for (let x = 8; x <= 12; x++) for (let z = 8; z <= 12; z++) for (const [y, shape] of [[5, 15], [6, 7]] as const) s.setVoxel(x, y, z, { material: 6, role: VOXEL_ROLE.liquid, shape, wetness: 0 });
@@ -356,9 +356,12 @@ describe('the voxel chunk view', () => {
     // Its top, a quad a cell (the corners' shore distances differ), and its side toward the lower ground at −x where it
     // pours, a quad a cell face (two rows of five); two triangles a quad.
     expect(view.liquids.triangles).toBe(2 * (25 + 10));
+    expect(view.liquids.quads).toBe(25 + 10);
     expect(water()!.castShadow).toBe(false);
     expect(water()!.receiveShadow).toBe(true);
-    expect((water()!.material as THREE.Material).name).toBe('voxel liquid');
+    // One group, material 6's fluid program (transparent, depth written, both faces).
+    const programs = water()!.material as THREE.Material[];
+    expect(programs.map((m) => [m.name, m.transparent, m.depthWrite, m.side])).toEqual([['voxel liquid', true, true, THREE.DoubleSide]]);
     expect(water()!.geometry.getAttribute('position').getY(0)).toBeGreaterThan(0);
     expect(parts.get('0,0,0:mesh')).toBeGreaterThan(dry);
     // The top layer taken out: only the liquid part changed. Its mesh alone is replaced, no surface built, no grid.
@@ -379,6 +382,58 @@ describe('the voxel chunk view', () => {
     expect(water()).toBeUndefined();
     expect(view.liquids.triangles).toBe(0);
     expect(view.has(0, 0, 0)).toBe(true);
+    view.dispose();
+  });
+
+  it('answers the eye in its liquid from the drawn chunks\' runs, its surface as a world height, with its root moved; under the surface where no face shows', () => {
+    const s = world();
+    const { view } = setup();
+    const listeners: Array<(e: StreamEvent) => void> = [];
+    const feed = { grid, on: (l: (e: StreamEvent) => void) => void listeners.push(l), joinedChunk: (cx: number, cy: number, cz: number, _t: unknown, cells: Uint16Array) => joined(s, cx, cy, cz, cells), setPart: () => true };
+    let flush: () => void = () => {};
+    const batcher = new ChunkDrawBatcher('w', feed, SECTION, (b) => {
+      const done = applyChunkDrawBatch(view, b);
+      batcher.drawn(done.chunkBytes, done.coarseBytes);
+    }, { schedule: (f) => (flush = f), inPlace: true });
+    const emit = (): void => {
+      listeners.forEach((l) => l({ type: 'chunk', cx: 0, cy: 0, cz: 0, shaderOnly: false, reliefOnly: false, parts: ALL_DERIVED_PARTS }));
+      flush();
+    };
+    // A pool (x, z 8 … 12) of a full row 5 and row 6 filled to 7: its surface at row 6 + 7/15.
+    for (let x = 8; x <= 12; x++) for (let z = 8; z <= 12; z++) for (const [y, shape] of [[5, 15], [6, 7]] as const) s.setVoxel(x, y, z, { material: 6, role: VOXEL_ROLE.liquid, shape, wetness: 0 });
+    emit();
+    const surface = (6 + 7 / 15) * VOXEL_SIZE_M;
+    const at = (x: number, y: number, z: number): ReturnType<VoxelChunkView['liquidEye']> => view.liquidEye(new THREE.Vector3(x, y, z));
+    expect(at(5.25, 2.8, 5.25)).toEqual({ inside: true, material: 6, surfaceY: expect.closeTo(surface, 9) });
+    expect(at(5.25, surface + 0.5, 5.25)).toEqual({ inside: false, material: 6, surfaceY: expect.closeTo(surface, 9) });
+    expect(at(5.25, surface + 2.5, 5.25)).toBeNull();
+    expect(at(2.25, 2.8, 2.25)).toBeNull();
+    // An eye past the world's box (the world map's camera, km over it; under its floor): no liquid, never a throw
+    // (a throw failed every frame of the map, the last picture left standing).
+    const top = (grid.chunkMinY + grid.chunkSpanY) * grid.edge * VOXEL_SIZE_M;
+    const side = (grid.chunkMinXZ + grid.chunkSpanXZ) * grid.edge * VOXEL_SIZE_M;
+    expect(at(5.25, top + 9800, 5.25)).toBeNull();
+    expect(at(side + 5000, 2.8, 5.25)).toBeNull();
+    expect(at(5.25, grid.chunkMinY * grid.edge * VOXEL_SIZE_M - 40, 5.25)).toBeNull();
+    // The view's root moved up 3 m and turned a quarter: the same water answers where it now stands.
+    view.root.position.set(0, 3, 0);
+    view.root.rotation.y = Math.PI / 2;
+    view.root.updateMatrixWorld(true);
+    const moved = new THREE.Vector3(5.25, 2.8, 5.25).applyMatrix4(view.root.matrixWorld);
+    expect(view.liquidEye(moved)).toEqual({ inside: true, material: 6, surfaceY: expect.closeTo(surface + 3, 9) });
+    expect(at(5.25, 2.8, 5.25)).toBeNull();
+    view.root.position.set(0, 0, 0);
+    view.root.rotation.y = 0;
+    view.root.updateMatrixWorld(true);
+    // Covered by a stone slab: the water shows no face over it but holds the eye under it (the chunk keeps its runs).
+    for (let x = 8; x <= 12; x++) for (let z = 8; z <= 12; z++) s.setVoxel(x, 6, z, { material: 6, role: VOXEL_ROLE.liquid, shape: 15, wetness: 0 });
+    for (let x = 7; x <= 13; x++) for (let z = 7; z <= 13; z++) for (let y = 4; y <= 7; y++) {
+      const ring = x === 7 || x === 13 || z === 7 || z === 13;
+      if (ring || y === 7 || y === 4) s.setVoxel(x, y, z, { material: 2, role: VOXEL_ROLE.terrain, shape: 15, wetness: 0 });
+    }
+    emit();
+    expect(view.root.getObjectByName('voxel liquid')).toBeUndefined();
+    expect(at(5.25, 3.2, 5.25)).toEqual({ inside: true, material: 6, surfaceY: expect.closeTo(7 * VOXEL_SIZE_M, 9) });
     view.dispose();
   });
 

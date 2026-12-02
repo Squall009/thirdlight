@@ -38,6 +38,8 @@ export interface HostAudioConfig {
   readonly sceneAudio?: (sceneId: string) => Promise<readonly AudioRow[]>;
   /** The audio files the project-wide blocks name (held for the whole play when preloaded). */
   readonly projectAudio?: () => Promise<readonly AudioRow[]>;
+  /** The fluid the listener (the view's eye) is in, as the last frame drew it: its muffle (null: none). */
+  readonly listenerMuffle?: () => number | null;
   /** One entity's interpolated transform into `out`. */
   readonly readTransform: (rt: Runtime, id: string, out: { position: number[]; rotation: number[]; scale: number[] }) => boolean;
   readonly live: () => boolean;
@@ -176,6 +178,15 @@ export function createHostAudio(config: HostAudioConfig): HostAudio {
     if (audio.spatialFrame !== undefined) audio.spatialFrame(listenerOf(rt), (entityId) => (config.readTransform(rt, entityId, spatialAt) ? spatialAt.position : null));
   };
 
+  /** The listener's filter: told only when the fluid it is in (or its muffle) changes. */
+  let muffle: number | null = null;
+  const serviceMuffle = (): void => {
+    const m = config.listenerMuffle?.() ?? null;
+    if (m === muffle) return;
+    muffle = m;
+    audio.setMuffle?.(m);
+  };
+
   /** A running conversation's next voices are held; they move on with it and go when it ends. */
   const serviceDialogue = (rt: Runtime): void => {
     const data = config.snapshot.dialogue;
@@ -210,6 +221,7 @@ export function createHostAudio(config: HostAudioConfig): HostAudio {
     frame(rt) {
       serviceScenes(rt);
       serviceScriptAudio(rt);
+      serviceMuffle();
       serviceAudioSources(rt);
       serviceDialogue(rt);
     },

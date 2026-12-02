@@ -1,0 +1,276 @@
+/**
+ * The far field's water (WebGPU): each drawn far node's liquid channel
+ * (`@thirdlight/voxel` far-liquid-build.ts, its surface as rectangles of one
+ * height and liquid) drawn as flat quads over the far ground, batched as the
+ * far nodes are (a group of node columns of one level, one draw), drawn
+ * right beside the far shade in the frame and sorted against it by depth.
+ *
+ * - **Look.** The liquid's deep colour, lit by the scene's lights and its
+ *   environment at the fluid's roughness (so the sky is reflected), its glow
+ *   for a glowing fluid, and the scene's fog; the normal is the surface's
+ *   own (up): no waves, ripples or refraction at this distance. Read from the
+ *   same fluid block the near fluid shader draws (its record, else the
+ *   defaults in its stand-in colour), a vertex at a time, so a record's
+ *   change makes the groups again.
+ * - **Where.** Hidden in the chunks the near field draws at level 0 (where
+ *   the fluid shader draws the liquid itself), drawn everywhere else the far
+ *   field has the node: over the coarser near rings' ground too, which draw
+ *   no liquid. Its depth is the far draws' own, never pushed behind the near
+ *   field, so the rings' banks stand out of it and their lake beds lie under
+ *   it.
+ * - **The sea** is drawn where the far nodes are, from their channel (the
+ *   far build composes it): to the world's edge, not past it.
+ */
+import * as THREE from 'three';
+import { MeshStandardNodeMaterial } from 'three/webgpu';
+import * as TSLTyped from 'three/tsl';
+import { FAR_LIQUID_HEIGHT_STEPS, FAR_LIQUID_RECT_FIELDS, mipNodeKey, VOXEL_SIZE_M, type ChunkGrid, type FarNodeDraw, type FloatingOrigin, type MipNode } from '@thirdlight/voxel';
+import { cameraRelative } from './camera-relative';
+import type { N } from './effects-tsl';
+import { farClipPosition, type FarCover } from './voxel-far-common';
+import { VOLUME_READ_KEY } from './voxel-light-volume-layout';
+
+const TSL: N = TSLTyped;
+const { Discard, Fn, If, attribute, positionWorld, vec4 } = TSL;
+
+/** Node columns a side one far water draw holds (one level, every height): as the far nodes' groups. */
+export const FAR_LIQUID_GROUP_NODES = 8;
+
+/** How a liquid looks from far: its colour (linear), roughness and glow (linear, black: none). */
+export interface FarLiquidLook {
+  readonly colour: THREE.Color;
+  readonly roughness: number;
+  readonly glow: THREE.Color;
+}
+
+interface Group {
+  readonly key: string;
+  readonly level: number;
+  /** The group's corner (world cells). */
+  readonly cell: readonly [number, number, number];
+  readonly nodes: Map<string, { readonly node: MipNode; readonly rects: Uint16Array }>;
+  mesh: THREE.Mesh | null;
+  dirty: boolean;
+}
+
+/** Attributes of a far water vertex beside its position: colour (3), roughness (1), glow (3). */
+const LOOK_ATTRIBUTE = 'farLiquidLook';
+const GLOW_ATTRIBUTE = 'farLiquidGlow';
+
+export class FarLiquidView {
+  readonly root = new THREE.Group();
+  private readonly groups = new Map<string, Group>();
+  private readonly groupOf = new Map<string, string>();
+  private material: MeshStandardNodeMaterial | null = null;
+  /** Far nodes with water drawn, quads drawn, and the GPU bytes of their buffers. */
+  nodes = 0;
+  quads = 0;
+  bytes = 0;
+
+  constructor(
+    private readonly grid: ChunkGrid,
+    private readonly origin: FloatingOrigin,
+    private readonly cover: FarCover,
+    private readonly lookOf: (material: number) => FarLiquidLook,
+  ) {
+    this.root.name = 'voxel-far-liquid';
+    this.root.matrixAutoUpdate = false;
+  }
+
+  /** Hides or shows the far water (a GPU measurement's hide; its groups kept). */
+  setHidden(hidden: boolean): void {
+    this.root.visible = !hidden;
+  }
+
+  /** A far change: the nodes it takes away, and the nodes it puts in (each with its water, or none). */
+  apply(added: readonly FarNodeDraw[], removed: readonly MipNode[]): void {
+    for (const n of removed) this.drop(mipNodeKey(n));
+    for (const a of added) {
+      const key = mipNodeKey(a);
+      this.drop(key);
+      if (a.liquid === undefined || a.liquid.length === 0) continue;
+      const g = this.group(a.level, a.nx, a.nz);
+      g.nodes.set(key, { node: { level: a.level, nx: a.nx, ny: a.ny, nz: a.nz }, rects: a.liquid });
+      g.dirty = true;
+      this.groupOf.set(key, g.key);
+    }
+    for (const g of [...this.groups.values()]) if (g.dirty) this.rebuild(g);
+  }
+
+  /** The liquids' looks changed (a record set): every group made again with them. */
+  relook(): void {
+    for (const g of [...this.groups.values()]) this.rebuild(g);
+  }
+
+  private drop(key: string): void {
+    const gk = this.groupOf.get(key);
+    if (gk === undefined) return;
+    this.groupOf.delete(key);
+    const g = this.groups.get(gk)!;
+    g.nodes.delete(key);
+    g.dirty = true;
+  }
+
+  private group(level: number, nx: number, nz: number): Group {
+    const gx = Math.floor(nx / FAR_LIQUID_GROUP_NODES);
+    const gz = Math.floor(nz / FAR_LIQUID_GROUP_NODES);
+    const key = `${level}:${gx},${gz}`;
+    let g = this.groups.get(key);
+    if (g === undefined) {
+      const span = FAR_LIQUID_GROUP_NODES * this.grid.edge * 2 ** level;
+      g = { key, level, cell: [gx * span, 0, gz * span], nodes: new Map(), mesh: null, dirty: false };
+      this.groups.set(key, g);
+    }
+    return g;
+  }
+
+  private rebuild(g: Group): void {
+    g.dirty = false;
+    if (g.mesh !== null) {
+      this.unmesh(g.mesh);
+      g.mesh = null;
+    }
+    if (g.nodes.size === 0) {
+      this.groups.delete(g.key);
+      this.count();
+      return;
+    }
+    const geo = farLiquidGeometry(this.grid, g, [...g.nodes.values()], this.lookOf);
+    g.mesh = this.mesh(geo, `voxel-far-liquid ${g.key}`, g.cell);
+    this.count();
+  }
+
+  private count(): void {
+    let nodes = 0;
+    let quads = 0;
+    let bytes = 0;
+    for (const g of this.groups.values()) {
+      nodes += g.nodes.size;
+      if (g.mesh === null) continue;
+      quads += (g.mesh.geometry.index?.count ?? 0) / 6;
+      bytes += geometryBytes(g.mesh.geometry);
+    }
+    this.nodes = nodes;
+    this.quads = quads;
+    this.bytes = bytes;
+  }
+
+  private mesh(geo: THREE.BufferGeometry, name: string, cell: readonly number[]): THREE.Mesh {
+    const mesh = new THREE.Mesh(geo, this.farMaterial());
+    mesh.name = name;
+    mesh.matrixAutoUpdate = false;
+    // Three's frustum ends at the camera's far plane; far draws reach past it (their depth is their own).
+    mesh.frustumCulled = false;
+    mesh.castShadow = mesh.receiveShadow = false;
+    mesh.userData['cell'] = cell;
+    this.root.add(mesh);
+    this.place(mesh, cell);
+    return mesh;
+  }
+
+  private unmesh(m: THREE.Mesh): void {
+    m.removeFromParent();
+    m.geometry.dispose();
+  }
+
+  private place(o3: THREE.Object3D, cell: readonly number[]): void {
+    const o = this.origin.origin;
+    o3.position.set((cell[0]! - o.x) * VOXEL_SIZE_M, (cell[1]! - o.y) * VOXEL_SIZE_M, (cell[2]! - o.z) * VOXEL_SIZE_M);
+    o3.updateMatrix();
+    o3.updateMatrixWorld(true);
+  }
+
+  /** After a floating-origin re-base: every draw's position again. */
+  rebase(): void {
+    for (const g of this.groups.values()) if (g.mesh !== null) this.place(g.mesh, g.cell);
+  }
+
+  /** The far water's material (one for the view): lit, its look a vertex at a time, its own depth, hidden where level 0 draws. */
+  private farMaterial(): MeshStandardNodeMaterial {
+    if (this.material !== null) return this.material;
+    const m = cameraRelative(new MeshStandardNodeMaterial());
+    m.name = 'voxel far liquid';
+    m.metalness = 0;
+    // Lit by the scene's lights and environment, not the light volume (it lights the near field's cells only).
+    m.userData[VOLUME_READ_KEY] = false;
+    const look = attribute(LOOK_ATTRIBUTE, 'vec4');
+    const cover = this.cover;
+    m.colorNode = Fn(() => {
+      If(cover.levelZero(positionWorld), () => {
+        Discard();
+      });
+      return vec4(look.xyz, 1);
+    })();
+    m.roughnessNode = look.w;
+    m.emissiveNode = attribute(GLOW_ATTRIBUTE, 'vec3');
+    m.vertexNode = farClipPosition();
+    this.material = m;
+    return m;
+  }
+
+  dispose(): void {
+    for (const g of this.groups.values()) if (g.mesh !== null) this.unmesh(g.mesh);
+    this.groups.clear();
+    this.groupOf.clear();
+    this.root.clear();
+    this.material?.dispose();
+    this.material = null;
+    this.nodes = this.quads = this.bytes = 0;
+  }
+}
+
+/**
+ * A group's far water as one geometry: a quad a rectangle of each node's channel at its surface's height, positions in
+ * metres from the group's corner, normals up, each vertex its liquid's look.
+ */
+export function farLiquidGeometry(grid: ChunkGrid, g: { readonly level: number; readonly cell: readonly [number, number, number] }, nodes: ReadonlyArray<{ readonly node: MipNode; readonly rects: Uint16Array }>, lookOf: (material: number) => FarLiquidLook): THREE.BufferGeometry {
+  let quads = 0;
+  for (const n of nodes) quads += n.rects.length / FAR_LIQUID_RECT_FIELDS;
+  const pos = new Float32Array(quads * 12);
+  const nrm = new Float32Array(quads * 12);
+  const look = new Float32Array(quads * 16);
+  const glow = new Float32Array(quads * 12);
+  const index = new Uint32Array(quads * 6);
+  const looks = new Map<number, FarLiquidLook>();
+  const cell = 2 ** g.level;
+  const m = VOXEL_SIZE_M;
+  let q = 0;
+  for (const { node, rects } of nodes) {
+    const x0 = node.nx * grid.edge * cell - g.cell[0];
+    const z0 = node.nz * grid.edge * cell - g.cell[2];
+    const y0 = node.ny * grid.edge * cell;
+    for (let r = 0; r < rects.length; r += FAR_LIQUID_RECT_FIELDS) {
+      const ax = (x0 + rects[r]! * cell) * m;
+      const az = (z0 + rects[r + 1]! * cell) * m;
+      const bx = (x0 + rects[r + 2]! * cell) * m;
+      const bz = (z0 + rects[r + 3]! * cell) * m;
+      const y = (y0 + (rects[r + 4]! / FAR_LIQUID_HEIGHT_STEPS) * cell) * m;
+      const id = rects[r + 5]!;
+      let l = looks.get(id);
+      if (l === undefined) looks.set(id, (l = lookOf(id)));
+      const corners = [ax, y, az, ax, y, bz, bx, y, bz, bx, y, az];
+      pos.set(corners, q * 12);
+      for (let v = 0; v < 4; v++) {
+        nrm.set([0, 1, 0], q * 12 + v * 3);
+        look.set([l.colour.r, l.colour.g, l.colour.b, l.roughness], q * 16 + v * 4);
+        glow.set([l.glow.r, l.glow.g, l.glow.b], q * 12 + v * 3);
+      }
+      // Counter-clockwise seen from above.
+      index.set([q * 4, q * 4 + 1, q * 4 + 2, q * 4, q * 4 + 2, q * 4 + 3], q * 6);
+      q++;
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  geo.setAttribute(LOOK_ATTRIBUTE, new THREE.BufferAttribute(look, 4));
+  geo.setAttribute(GLOW_ATTRIBUTE, new THREE.BufferAttribute(glow, 3));
+  geo.setIndex(new THREE.BufferAttribute(index, 1));
+  return geo;
+}
+
+function geometryBytes(g: THREE.BufferGeometry): number {
+  let n = g.index?.array.byteLength ?? 0;
+  for (const a of Object.values(g.attributes)) n += (a as THREE.BufferAttribute).array.byteLength;
+  return n;
+}

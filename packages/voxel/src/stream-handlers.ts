@@ -9,6 +9,8 @@
  * The decompressor is passed in (fzstd in browser workers; any zstd frame
  * decoder in Node), keeping this module free of codecs and Node built-ins.
  */
+import { decodeFarLiquidChannel } from './far-liquid';
+import { farLiquidRects } from './far-liquid-build';
 import { apronVoxelAt, checkApron, checkRadius } from './apron';
 import { jobRadius } from './assembly';
 import { assemblyRules } from './rule-registry';
@@ -34,7 +36,7 @@ import { stampShapeHash, type StampResolver } from './stamp-shape';
 import { encodeUndoRecord } from './undo-store';
 import { downsampleMip } from './voxel-mips';
 import { buildFaceSeam, type SeamFaceInput } from './lod-seam';
-import { farBricksTransfer } from './far-bricks';
+import { farBricksTransfer, type FarBricks } from './far-bricks';
 import { bakedFarBricks } from './far-bricks-baked';
 import { brickFarNodeBy } from './far-bricks-faces';
 import { farMeshTransfer, meshFarNode, type FarMeshInput } from './far-mesh';
@@ -393,14 +395,19 @@ function farMesh(opts: StreamHandlerOptions, raw: unknown): JobResult {
 /** A far node's distance bricks (far-bricks.ts), from the same cells a far mesh reads. */
 function farBricks(opts: StreamHandlerOptions, raw: unknown): JobResult {
   const input = raw as FarMeshInput;
-  if (input.baked !== undefined) {
-    const output = bakedFarBricks(input.edge, input.baked, opts.decompress);
-    return { output, transfer: farBricksTransfer(output) };
-  }
+  // The node's liquid surface goes back with its bricks (far-liquid-build.ts), its channel decoded here with them.
+  const withLiquid = (b: FarBricks): JobResult => {
+    const transfer = farBricksTransfer(b);
+    if (input.liquid === undefined || !('stored' in input.liquid)) return { output: b, transfer };
+    const bytes = input.liquid.raw ? input.liquid.stored : opts.decompress(input.liquid.stored);
+    const liquid = farLiquidRects(decodeFarLiquidChannel(bytes, input.edge));
+    transfer.push(liquid.buffer as ArrayBuffer);
+    return { output: { ...b, liquid }, transfer };
+  };
+  if (input.baked !== undefined) return withLiquid(bakedFarBricks(input.edge, input.baked, opts.decompress));
   const store = storeFor(input.edge);
   try {
-    const output = brickFarNodeBy(store, input, opts.decompress);
-    return { output, transfer: farBricksTransfer(output) };
+    return withLiquid(brickFarNodeBy(store, input, opts.decompress));
   } finally {
     clear(store);
   }

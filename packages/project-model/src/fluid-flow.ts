@@ -21,7 +21,7 @@ import type { WaterBodyComponent } from './water-body';
 import { SPLINE_FALLOFF_DEFAULT, SPLINE_WATER_FLOW_DEFAULT, canonicalSpline, type SplineComponent } from './spline';
 import { SplineCurve } from './spline-curve';
 import { SPLINE_VOXEL_STEP } from './spline-voxels';
-import { FLUID_DEFAULTS, resolveVoxelFluid, type VoxelFluid } from './voxel-fluid';
+import { FLUID_DEFAULTS, resolveVoxelFluid, type ResolvedVoxelFluid, type VoxelFluid } from './voxel-fluid';
 import type { FluidWaves } from './fluid-waves';
 
 /** A spline's flow guide where it stands (null: it is none: no `flow` section and no river). */
@@ -137,6 +137,18 @@ export function fluidWavesById(materials: readonly FlowMaterial[]): Map<number, 
     const v = m.voxel;
     if (v?.use !== 'liquid' || typeof v.id !== 'number' || out.has(v.id)) continue;
     out.set(v.id, resolveVoxelFluid(v.fluid).waves as FluidWaves);
+  }
+  return out;
+}
+
+/** Each liquid's ambient sound set by voxel id (its fluid block's `sound`: still, flowing, falling asset ids; a liquid naming none is absent). */
+export function fluidSoundsById(materials: readonly FlowMaterial[]): Map<number, ResolvedVoxelFluid['sound']> {
+  const out = new Map<number, ResolvedVoxelFluid['sound']>();
+  for (const m of materials) {
+    const v = m.voxel;
+    if (v?.use !== 'liquid' || typeof v.id !== 'number' || out.has(v.id)) continue;
+    const sound = resolveVoxelFluid(v.fluid).sound;
+    if (sound.still !== undefined || sound.flowing !== undefined || sound.falling !== undefined) out.set(v.id, sound);
   }
   return out;
 }

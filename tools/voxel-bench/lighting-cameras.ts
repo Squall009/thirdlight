@@ -12,6 +12,7 @@
  */
 
 import { dayPresets } from './day-cycle';
+import { settleAfter, type CountSample, type Stillness } from './travel';
 
 /** The pictures' names, fixed (a later item compares files of the same name). */
 export const LIGHT_SHOT_NAMES = ['street-noon', 'room-window', 'cave', 'night-lamps', 'far-view'] as const;
@@ -710,6 +711,21 @@ export function pictureBlotch(img: Picture): { relStd: number; flatShare: number
 }
 
 /** What makes a shot not count: never settled, no voxel draws counted, or nothing in it changes when the voxels are hidden. */
+/** The page's draw counts a shot settles on, in this order in each sample. */
+export const SHOT_COUNTS = Object.freeze(['chunks', 'l0', 'l1', 'l2', 'kits', 'farNodes', 'farBricks', 'farWater'] as const);
+
+/**
+ * Seconds from the first sample until a shot's counts held still for `holdS` after its world arrived (a chunk or a far
+ * node drawn); null until then. Counts of a world that has not begun to stream are all zero and hold perfectly still:
+ * they are never taken as settled (the picture would be taken later, its counts read before anything arrived).
+ */
+export function shotSettledAfter(samples: readonly CountSample[], still: readonly Stillness[], holdS: number): number | null {
+  const chunks = SHOT_COUNTS.indexOf('chunks');
+  const far = SHOT_COUNTS.indexOf('farNodes');
+  const first = samples.findIndex((x) => x.v[chunks]! + x.v[far]! > 0);
+  return first < 0 ? null : settleAfter(samples.slice(first), 0, still, holdS);
+}
+
 export function shotProblems(s: { settled: boolean; chunks: number; l0: number; farBricks: number; voxelShare: number; near: boolean }): string[] {
   const out: string[] = [];
   if (!s.settled) out.push('streaming never settled');

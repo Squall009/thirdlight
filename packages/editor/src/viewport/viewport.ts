@@ -366,6 +366,7 @@ export class Viewport {
       },
       brushStroke: (entityId, stroke) => this.cb.onBrushStroke?.(entityId, stroke) ?? Promise.resolve(false),
       voxelSurface: (world, cell) => this.voxels.surface(world, cell),
+      voxelFlowArrows: (world, at, radiusM) => this.voxels.flowArrows(world, at, radiusM),
       voxelPlantNear: (world, x, z, r, erased) => this.voxels.plantNear(world, x, z, r, erased),
       structure: {
         pick: (x, y, props) => {
@@ -674,17 +675,23 @@ export class Viewport {
   }
 
   // ---- Frames ------------------------------------------------------------
-  /** Schedule one render on the next animation frame (coalesces bursts). */
-  requestRender(): void {
+  /**
+   * Schedule one render on the next animation frame (coalesces bursts). `fluidOnly`: asked only because a fluid
+   * moves with the clock, which the view's settle signal (`data-frame-wanted`) does not count: a fluid keeps the view
+   * drawing, and a still picture of it is taken once everything else has settled.
+   */
+  requestRender(fluidOnly = false): void {
     if (!this.visibility.allows()) return;
+    this.marks.ask(this.root, fluidOnly);
     if (this.renderQueued) return;
     this.renderQueued = true;
-    this.marks.wanted(this.root, true);
     requestAnimationFrame(() => {
       this.renderQueued = false;
+      this.marks.begin();
       if (this.visibility.allows()) this.frame();
-      // Nothing asked for the next frame (no fade, no precompile, no animation): the picture stays as drawn.
-      if (!this.renderQueued) this.marks.wanted(this.root, false);
+      // Nothing but a moving fluid asked for the next frame (no fade, no precompile, no other animation): the
+      // picture stays as drawn but for the fluid's motion.
+      if (!this.renderQueued || !this.marks.asked()) this.marks.wanted(this.root, false);
     });
   }
 
@@ -736,8 +743,10 @@ export class Viewport {
     this.marks.counts(root, adapter);
     this.voxels.stamp(root);
     this.marks.failures(adapter, this.cb.onModelFailures);
-    // The live light settles over frames (a lamp switched, a bake's light restored): drawn again until it has.
-    if (playing || animated || this.views.occlusion.animating || this.sceneLighting.animating || adapter.lightSettling?.() === true) this.requestRender();
+    // The live light settles over frames (a lamp switched, a bake's light restored): drawn again until it has. A
+    // moving fluid alone keeps drawing without holding the view unsettled.
+    const busy = playing || this.views.occlusion.animating || this.sceneLighting.animating || adapter.lightSettling?.() === true;
+    if (busy || animated) this.requestRender(!busy && !this.assets.materialLibrary.animated(true));
     if (!playing) this.views.effects.idle();
   }
 

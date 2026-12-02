@@ -37,8 +37,13 @@ Its object is a root object of the scene that holds its world's
   `setTransform`, `deleteEntity`), or a structure inside its reach, writes
   its water as part of that command's one undo step; deleting a body takes
   its water with it. The world's route answers each body's state under
-  `bodies`. Exports ship the water, never the body's record; nothing
-  regenerates while a game runs.
+  `bodies`. Exports ship the water and the body's record (its level, seed,
+  reach, material and `source`); nothing regenerates while a game runs, but
+  the run-time settle moves its water when a game digs it open
+  ([Fluids](fluids.md#fluids-moving-while-the-game-runs)).
+- **`source`** (default false): a body is finite, so a breach a game digs
+  drains it into what it reaches; a source refills to its level, as a
+  spring or a lake fed from outside (the Inspector's **Source** switch).
 
 ## A pond without a body: a flood
 
@@ -48,7 +53,8 @@ ordinary voxels and follow nothing afterwards
 ground, make a water body. A river's mouth inside a body's reach is written
 as the body's water at its level ([Splines](splines.md)).
 
-Flowing water, its own surface look, water drawn far away and buoyancy are
-not built yet ([Limits](limits.md)).
+A body's look, waves, flow and sound are its liquid material's
+([Fluids](fluids.md)); swimming, `ctx.water` and the view under the
+surface: [Fluids in a game](fluids-in-games.md).
 
-Next: [Fog](fog.md).
+Next: [Fluids](fluids.md).

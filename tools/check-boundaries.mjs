@@ -446,6 +446,8 @@ export const NODE_SIDE_ALLOWED = {
         'voxel-world', // the Scene view streams a world with the settings the game resolves for it
         'fluid-flow', // the Scene view's liquid flows by the guides and scales Play and an export read
         'voxel-materials', // the views bind kit pieces to voxel materials as the build ships them
+        'voxel-fluid', // the Fluid card edits a liquid's block by the fields, ranges and defaults the model checks
+        'fluid-presets', // the Fluid card and "Make a water material" make the very blocks the model ships as presets
         'dressing', // the Dressing card edits a dressing inside the bounds, classes and format the model checks
         'model-stamp', // the Scene view reads a model row as stamped by the one rule Play's build and worlds read
         'content-helpers', // a content digest's format is defined once, where the model checks it

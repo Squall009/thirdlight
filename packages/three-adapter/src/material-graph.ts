@@ -92,6 +92,7 @@ import {
 import type {
   CompiledMaterialGraph,
   GraphCompileEnv,
+  GraphFluid,
   GraphGlobals,
   GraphProblem,
   MaterialFunctionLike,
@@ -105,7 +106,7 @@ import type {
   ValueType,
 } from './material-graph-types';
 export type {
-  CompiledMaterialGraph, GraphCompileEnv, GraphGlobals, GraphProblem, GraphSurface, MaterialFunctionLike,
+  CompiledMaterialGraph, GraphCompileEnv, GraphFluid, GraphFluidValues, GraphGlobals, GraphProblem, GraphSurface, MaterialFunctionLike,
   MaterialGraphEdgeLike, MaterialGraphLike, MaterialGraphNodeLike, MaterialParameterLike, PortType, SamplerLike,
   ValueType,
 } from './material-graph-types';
@@ -388,6 +389,13 @@ function projectedModes(scope: Scope, nodeId: string, parameters: readonly Mater
  * inside (a trim material's own; a layered material's trim sheets'). Absent:
  * mesh-UV layers read the full mip chain.
  */
+/** The `fluid` node's outputs on a fluid's draw: its terms for the stage. `animated`: the graph reads the clock. */
+function fluidOutputs(fluid: GraphFluid, stage: Stage, outputs: readonly { readonly id: string; readonly t: PortType }[], animated: () => void): Record<string, Val> {
+  animated();
+  const v: Record<string, N> = { ...fluid[stage === 'vertex' ? 'vertex' : 'fragment'] };
+  return Object.fromEntries(outputs.map((p) => [p.id, v[p.id] !== undefined ? ({ t: p.t, n: v[p.id] } as Val) : emptyOf(p.t)]));
+}
+
 export function compileMaterialGraph(input: { graph: MaterialGraphLike; parameters?: readonly MaterialParameterLike[]; trim?: TrimSheet }, env: GraphCompileEnv): CompiledMaterialGraph {
   const parameters = input.parameters ?? [];
   const problems: GraphProblem[] = [];
@@ -1207,8 +1215,8 @@ export function compileMaterialGraph(input: { graph: MaterialGraphLike; paramete
         const d = field(node, 'default');
         return { value: { t, n: constant(Array.isArray(d) ? (d as number[]) : [0, 0, 0, 0], t) } };
       }
-      default: // A fluid node's outputs read zero too: no draw hands a graph its fluid yet, and a non-fluid draw has none.
-        if (node.type !== 'fluid') problem(scope, node.id, 'error', `unknown node type "${node.type}"`);
+      default: // A fluid node reads its draw's terms (zeros on any other draw); anything else is unknown.
+        if (node.type !== 'fluid') problem(scope, node.id, 'error', `unknown node type "${node.type}"`); else if (env.fluid !== undefined) return fluidOutputs(env.fluid, stage, ports.outputs, () => (animated = true));
         return Object.fromEntries(ports.outputs.map((p) => [p.id, emptyOf(p.t)]));
     }
   }

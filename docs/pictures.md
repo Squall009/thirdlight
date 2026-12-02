@@ -56,7 +56,7 @@ one line of what to look for.
   world's object, `BENCH_SEA`, from 49a.2) over a valley whose floor runs out of the world at its west edge 15–22 m
   up, from its side and from 660 m off and 140 m up; setting it builds again the far cache's chunks of the sea's columns. The run's JSON holds what the bench wrote
   (`benchWater`).
-- **E1–E16, editor screens**, 1600 × 900: the editor with a scene, structure mode, a water body, a spline road (a
+- **E1–E18, editor screens**, 1600 × 900: the editor with a scene, structure mode, a water body, a spline road (a
   fresh backend's made yard), the voxel world page and Play with the Profiler (staging's town), and the world mode
   (E7, on the yard: a hill raised, smoothed and painted there by the strokes the mode's brush sends, then one
   Add stroke dragged with the real pointer; the view before that drag is kept beside it in the raw folder as
@@ -107,9 +107,18 @@ one line of what to look for.
   `retired-systems` lines), and a walker wading in Play (E16, on staging's town after E6, `wadingScreen` in
   `editor-screens.ts`: the bench water's lake laid by its two commands, a walker (a box of a person's size with the
   3D character controller) made in its west shallows, about 0.6 m deep, and a follow camera on it above every other
-  camera; the editor opened, Play started and settled as E6's, the picture of the editor with Play; then Play stopped
+  camera, and the fluids' engine effects (the Basic Kit's splash, wake and mist) set where the project lacks them; the
+  editor opened, Play started and settled as E6's, then the walker walked forward into the lake (W held 1.5 s) and the
+  picture of the editor with Play taken while it walks (its ripples and wake; motion itself is unverified in a still);
+  then Play stopped
   and everything taken out by the project's undo, newest first, the far cache read once after; the facts hold what
-  was laid). E7, E8, E9, E10 and E11 each open the editor anew (a browser context of their own), so each frames its view
+  was laid), the Fluid card (E17, `fluidCardScreen`, after the yard's others on a page of its own: the lake framed,
+  the water material shown from the Project window, the Lake preset picked and applied with the real pointer, the
+  Waves group opened beside Look) and the Flow rail (E18, `flowRailScreen`, on a page of its own: the world mode on
+  the lake, its Flow rail's Guide tool, a guide dragged with the real pointer across the water west to east, then the
+  pointer moved over the water until the arrows round it are drawn; the facts hold the drag, the stored spline and
+  the arrows' count). The Scene view keeps drawing a fluid (its motion); its settle signal does not count those
+  frames. E7, E8, E9, E10 and E11 each open the editor anew (a browser context of their own), so each frames its view
   from the editor's opening view whichever screens were taken before it; E1–E4 share one page, each framed from
   the one before.
 
@@ -118,7 +127,7 @@ texture level loading and the light volume settled (world pictures); the Scene v
 with no frame wanted, the page's `settle`, or Play's counts still and the light volume settled (screens). A
 picture that does not settle in time is kept as `<id>-…-UNSETTLED.png` and listed "did not settle: <what>".
 
-Changing the list: add an entry (a new id, never a reused one), keep it about 30 pictures (the owner's default; 36 with 47b.7's two, 47b.9's two, 47b.10's one and 47b.13's one; 38 with 47p.5's two, 39 with 47p.8's E11, 40 with 47c.5's E12, 41 with 47c.7's E13, 42 with 48.5's E14, 43 with 48.6's E15, 52 with 49a.0's water cameras L29–L36 and E16),
+Changing the list: add an entry (a new id, never a reused one), keep it about 30 pictures (the owner's default; 36 with 47b.7's two, 47b.9's two, 47b.10's one and 47b.13's one; 38 with 47p.5's two, 39 with 47p.8's E11, 40 with 47c.5's E12, 41 with 47c.7's E13, 42 with 48.5's E14, 43 with 48.6's E15, 52 with 49a.0's water cameras L29–L36 and E16, 54 with 49b.4's E17 and E18),
 and say in the phase's results what was added or dropped.
 
 ## Running it

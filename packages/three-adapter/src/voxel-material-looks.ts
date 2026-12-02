@@ -25,9 +25,11 @@
  */
 import { isVoxelMaterial, resolveMaterialInstances, VOXEL_SURFACES, voxelGasLook, voxelSurfaceSet, voxelSurfaceTextures, type MaterialDef, type VoxelSurfaceTextures } from '@thirdlight/project-model';
 import { VOXEL_SIZE_M } from '@thirdlight/voxel';
-import { Color } from 'three';
+import { recordGlow } from './material-glow';
 import { voxelStandInLook } from './voxel-chunk-view';
 import { PHASE_CELLS, type VoxelMaterialLook } from './voxel-surface';
+
+export { recordGlow };
 
 /** A material record as the looks read it (a stored or a shipped one). */
 export type VoxelLookRecord = Pick<MaterialDef, 'materialId' | 'shader' | 'params'> & Partial<Pick<MaterialDef, 'instanceOf' | 'voxel' | 'graph' | 'textures' | 'name'>>;
@@ -71,19 +73,6 @@ export function voxelRecordLooks(materials: readonly VoxelLookRecord[], base: (m
       ...(gas !== null ? { gas: { colour: parseInt(gas.color.slice(1), 16), density: gas.density } } : {}),
     };
   };
-}
-
-/**
- * A record's glow as the voxel path reads it: its glow colour (`params.emissive`, sRGB) in linear light times its glow
- * strength (`params.emissiveIntensity`); null when either leaves it dark (no strength, or black).
- */
-export function recordGlow(params: VoxelLookRecord['params']): [number, number, number] | null {
-  const hex = typeof params['emissive'] === 'string' ? HEX.exec(params['emissive'])?.[1] : undefined;
-  const strength = params['emissiveIntensity'];
-  if (hex === undefined || typeof strength !== 'number' || !(strength > 0)) return null;
-  const c = new Color().setHex(parseInt(hex, 16));
-  if (c.r + c.g + c.b <= 0) return null;
-  return [c.r * strength, c.g * strength, c.b * strength];
 }
 
 /** A key that changes exactly when the looks {@link voxelRecordLooks} makes of `materials` may (what of the records it reads). */

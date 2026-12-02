@@ -2,8 +2,9 @@
  * A material's voxel use in the Inspector: whether and how the record is
  * also a voxel material (its voxel id, use, kit, tile and relief depth, a
  * gas's colour and full density),
- * the badges of what it can be used for, and for ground and construction
- * the Dressing card (what grows on it: DressingCard.tsx). Every change is one
+ * the badges of what it can be used for, for ground and construction
+ * the Dressing card (what grows on it: DressingCard.tsx), and for a liquid
+ * the Fluid card (its preset, its fluid block, its look: FluidCard.tsx). Every change is one
  * `setMaterial` (committed on release), so each is one undo; the backend's
  * refusals (a voxel id another material has, a kit the project lacks) show
  * as every material refusal does.
@@ -23,6 +24,7 @@ import { materialBadges, VOXEL_MATERIAL_LIMITS, VOXEL_MATERIAL_USES, voxelGasLoo
 import { voxelUseTakesDressing } from '../../session/dressing-edits';
 import { RefPicker } from '../catalog/RefPicker';
 import { DressingCard } from './DressingCard';
+import { FluidCard } from './FluidCard';
 import { NumberField } from './NumberField';
 
 /** What each badge says (the material library's tile shows the same). */
@@ -155,6 +157,7 @@ export function MaterialVoxelSection(p: { material: MaterialDef; resolved: Mater
               </label>
             </>
           )}
+          {shownUse === 'liquid' && <FluidCard material={m} resolved={p.resolved} materials={p.materials} onSave={p.onSave} />}
           {(shownUse === undefined || voxelUseTakesDressing(shownUse)) && <DressingCard material={m} inherited={inherited?.dressing} materials={p.materials} onSave={p.onSave} />}
           <p className="tl-hint">
             {surfaces === 0 ? 'Wall, floor and ceiling draw with the material’s own look.' : `${surfaces} surface texture set${surfaces === 1 ? '' : 's'} named (wall, floor, ceiling).`} The colour above tints its voxels.

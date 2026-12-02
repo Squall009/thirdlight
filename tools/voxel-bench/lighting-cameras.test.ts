@@ -45,6 +45,8 @@ import {
   REF_HOUSE,
   ROOM_HOUSE,
   shotProblems,
+  shotSettledAfter,
+  SHOT_COUNTS,
   type Picture,
 } from './lighting-cameras';
 
@@ -298,6 +300,23 @@ describe('the light-shots options', () => {
     expect(() => parseLightShotsArgs(['--query', 'voxelShadows=off'])).toThrow(/--query/);
     expect(() => parseLightShotsArgs(['--hold', '-1'])).toThrow(/--hold/);
     expect(() => parseLightShotsArgs(['--out'])).toThrow(/--out/);
+  });
+});
+
+describe('a shot\'s settle', () => {
+  const still = SHOT_COUNTS.map(() => ({ share: 0.01, abs: 2 }));
+  /** Counts every quarter second: nothing drawn until `arrives` s, then the world's draws, still. */
+  const series = (arrives: number, until: number) => {
+    const out: Array<{ t: number; v: number[] }> = [];
+    for (let t = 0; t <= until; t += 0.25) out.push({ t, v: t < arrives ? SHOT_COUNTS.map(() => 0) : [185, 52, 133, 0, 1893, 1072, 18549, 99] });
+    return out;
+  };
+  it('never takes a world that has not begun to stream as settled, and settles once its draws hold still', () => {
+    // Twenty seconds of zeros (the world not yet streaming) hold perfectly still: not settled.
+    expect(shotSettledAfter(series(60, 20), still, 10)).toBeNull();
+    // The draws arrive at 30 s and hold: settled once they have held 10 s, still from their arrival.
+    expect(shotSettledAfter(series(30, 39), still, 10)).toBeNull();
+    expect(shotSettledAfter(series(30, 45), still, 10)).toBe(30);
   });
 });
 

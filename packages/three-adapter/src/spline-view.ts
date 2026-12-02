@@ -7,9 +7,9 @@
  *   error is under a pixel at the reference view; the pieces' copies as
  *   instance sets of their models. They stand still and cast into the cached
  *   static shadow map. A mesh wears the object's material for slot "spline"
- *   (or "*"); without one, a plain grey surface or a blue, see-through water.
- *   Water carries its flow (UV set 1) and foam (vertex colour red) for a
- *   water material to read.
+ *   (or "*"); without one, a plain grey surface, or water in the fluid
+ *   shader's defaults (fluid-shader.ts). Water carries its flow (UV set 1)
+ *   and foam (vertex colour red) for a graph material to read.
  * - Vertex paint (`vertexPaint.paths`, path `spline`) is sampled onto the
  *   pieces' vertices as they are drawn (vertex-paint-paths-view.ts); a stroke
  *   draws the made data again, never makes it again.
@@ -59,6 +59,8 @@ export interface SplineViewDeps {
   changed(): void;
   /** False: nothing made is drawn (a diagnostic comparison). */
   drawn?: boolean;
+  /** The water made water wears without a material of its own: the fluid shader's (absent: a plain see-through blue). */
+  water?(): THREE.Material;
 }
 
 interface Built {
@@ -398,7 +400,9 @@ export class SplineView {
    * object's material put on it is then the same built material each time an
    * edit makes the mesh again, not a new one to build and compile.
    */
-  private surface(water: boolean): THREE.MeshStandardMaterial {
+  private surface(water: boolean): THREE.Material {
+    // Made water draws with the fluid shader (the library's, shared): never this view's to dispose.
+    if (water && this.deps.water !== undefined) return this.deps.water();
     const have = water ? this.water : this.plain;
     if (have !== null) return have;
     const m = water

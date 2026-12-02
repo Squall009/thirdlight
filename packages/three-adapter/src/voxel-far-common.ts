@@ -63,6 +63,9 @@ export class FarCover {
   private texture: THREE.Data3DTexture;
   /** One node for every draw that tests the cover (its texture follows the cover). */
   private readonly node: N;
+  /** Where the near field draws at level 0 (its liquid with it), and its node. */
+  private zeroTexture: THREE.Data3DTexture;
+  private readonly zeroNode: N;
   /** The cover's corner (world chunks). */
   private min: [number, number, number] = [0, 0, 0];
   private readonly at = uniform(new THREE.Vector3(0, 0, 0));
@@ -80,6 +83,8 @@ export class FarCover {
   ) {
     this.texture = coverTexture(new Uint8Array(1), [1, 1, 1]);
     this.node = texelTexture3D(this.texture);
+    this.zeroTexture = coverTexture(new Uint8Array(1), [1, 1, 1]);
+    this.zeroNode = texelTexture3D(this.zeroTexture);
   }
 
   set(c: NearCoverWire): void {
@@ -87,6 +92,11 @@ export class FarCover {
     this.texture = coverTexture(c.cells, c.size);
     (this.node as unknown as { value: THREE.Texture }).value = this.texture;
     old.dispose();
+    const oldZero = this.zeroTexture;
+    // A level-0 chunk reads as hidden (1) in its own texture.
+    this.zeroTexture = coverTexture(c.levelZero.map((v) => (v !== 0 ? NEAR_COVER_HIDDEN : 0)), c.size);
+    (this.zeroNode as unknown as { value: THREE.Texture }).value = this.zeroTexture;
+    oldZero.dispose();
     this.min = [c.min[0], c.min[1], c.min[2]];
     this.cells = c.cells;
     let covered = 0;
@@ -131,13 +141,17 @@ export class FarCover {
   }
 
   /** The cover's value at a world position (metres): 0 outside, ½ in the edge ring, 1 where the far field is hidden. */
-  private value(world: N): N {
-    const node = this.node;
+  private value(world: N, node: N = this.node): N {
     const chunkM = float(this.grid.edge * VOXEL_SIZE_M);
     const c = floor(world.sub(this.at).div(chunkM)).toVar();
     const inside = c.x.greaterThanEqual(0).and(c.y.greaterThanEqual(0)).and(c.z.greaterThanEqual(0)).and(c.x.lessThan(this.size.x)).and(c.y.lessThan(this.size.y)).and(c.z.lessThan(this.size.z));
     const at = clamp(c, vec3(0), this.size.sub(1));
     return select(inside, node.load(ivec3(int(at.x), int(at.y), int(at.z))).r, float(0));
+  }
+
+  /** Whether a world position (metres) lies in a chunk the near field draws at level 0, liquid and all (a bool node). */
+  levelZero(world: N): N {
+    return this.value(world, this.zeroNode).greaterThan(0.75);
   }
 
   /** Whether a world position (metres) lies where the near field hides the far field (a bool node). */
@@ -163,6 +177,7 @@ export class FarCover {
 
   dispose(): void {
     this.texture.dispose();
+    this.zeroTexture.dispose();
   }
 }
 

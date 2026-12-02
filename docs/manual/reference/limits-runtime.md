@@ -93,6 +93,24 @@ The limits and defaults `@thirdlight/runtime` defines, by source file. Values ar
 |---|---|---|
 | <a id="limit-max-environment-blend-seconds"></a>`MAX_ENVIRONMENT_BLEND_SECONDS` | `600` | The longest blend in seconds (an engine limit: ten minutes covers a slow day cycle's segment). |
 
+<a id="limits-runtime--fluid-ambience"></a>
+## `fluid-ambience.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-ambient-max-emitters"></a>`AMBIENT_MAX_EMITTERS` | `8` | Emitters sounding at once (the nearest). |
+| <a id="limit-ambient-min-drop-m"></a>`AMBIENT_MIN_DROP_M` | `1` | A fall must drop at least this far (metres) to sound. |
+
+<a id="limits-runtime--fluid-effects"></a>
+## `fluid-effects.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-mist-max-plays"></a>`MIST_MAX_PLAYS` | `6` | Falls throwing mist at once (the nearest). |
+| <a id="limit-mist-min-drop-m"></a>`MIST_MIN_DROP_M` | `1` | A fall must drop at least this far (metres) to throw mist. |
+| <a id="limit-splash-min-speed-ms"></a>`SPLASH_MIN_SPEED_MS` | `3` | Metres a second downward an object must go into a fluid at for a splash (a step off a half-metre bank is about 4). |
+| <a id="limit-wake-min-speed-ms"></a>`WAKE_MIN_SPEED_MS` | `0.5` | Metres a second against the fluid's flow a mover in it must go at to leave a wake. |
+
 <a id="limits-runtime--frame-clock"></a>
 ## `frame-clock.ts`
 

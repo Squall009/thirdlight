@@ -1,7 +1,8 @@
 /**
  * The engine's Basic Kit pack over HTTP: `POST …/packs/basic-kit` adds it to
  * a project as ordinary items (the assets published and inspected, the
- * cover's and the large plants' materials and the dressings; nothing of a
+ * cover's and the large plants' materials and the dressings, the fluids'
+ * splash, wake and mist effects; nothing of a
  * retired format, so no command is skipped) as one undo (and redo) step, the
  * dressings' models are the project's assets wearing the cover's materials,
  * and a second add is refused. An old pack's commands that make a retired
@@ -10,7 +11,7 @@
  */
 import { resolve } from 'node:path';
 
-import type { DressingDef, MaterialDef } from '@thirdlight/project-model';
+import type { DressingDef, EffectDef, MaterialDef } from '@thirdlight/project-model';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { runCommandNow } from './asset-files';
@@ -51,7 +52,7 @@ describe('adding the Basic Kit to a project over HTTP', () => {
     expect(r.status, JSON.stringify(r.json).slice(0, 600)).toBe(200);
     // Every asset published, every command run (the kit holds nothing of a retired format: none skipped), and a material mapping a model.
     expect(r.json['skipped']).toBeUndefined();
-    expect(PACK.commands.map((c) => c.op).filter((op) => op !== 'setMaterial' && op !== 'setDressing')).toEqual([]);
+    expect(PACK.commands.map((c) => c.op).filter((op) => op !== 'setMaterial' && op !== 'setDressing' && op !== 'setEffect')).toEqual([]);
     expect(r.json['added'].length).toBe(PACK.assets.length + PACK.assets.filter((a) => a.materials !== undefined).length + PACK.commands.length);
     const q = await post(`/api/v1/projects/${P}/commands`, { op: 'queryProject', projectId: P, args: {} });
     const content = await api(`${tb.authUrl}/api/v1/projects/${P}/content/assets`, { method: 'GET', token: tb.authToken, origin: null });
@@ -76,6 +77,13 @@ describe('adding the Basic Kit to a project over HTTP', () => {
     expect(c['assets'].find((a: { assetId: string }) => a.assetId === 'basic-grass').materials).toEqual({ cover: 'basic-cover' });
     expect(c['assets'].find((a: { assetId: string }) => a.assetId === 'basic-pebbles').materials).toEqual({ stone: 'basic-cover-stone' });
     expect(c['materials'].filter((m: MaterialDef) => m.materialId.startsWith('basic-cover')).map((m: MaterialDef) => m.textures['map'])).toEqual(['basic-cover-albedo', 'basic-cover-albedo']);
+    // The fluids' engine effects (splash, wake, mist), the project's own copies as the pack holds them (the kit's
+    // definitions against project-model's: tests/fluid-effect-assets.test.ts).
+    expect(c['effects'].map((e: { effectId: string }) => e.effectId).sort()).toEqual(['basic-mist', 'basic-splash', 'basic-wake']);
+    for (const cmd of PACK.commands.filter((x) => x.op === 'setEffect')) {
+      const e = cmd.args['effect'] as EffectDef;
+      expect(c['effects'].find((x: { effectId: string }) => x.effectId === e.effectId)).toEqual(e);
+    }
     // The kit brings no voxel material: a project's voxel ids are its own.
     expect(c['materials'].filter((m: MaterialDef) => m.voxel !== undefined)).toEqual([]);
     // The whole pack is one undo step, and one redo.

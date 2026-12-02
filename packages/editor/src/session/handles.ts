@@ -311,7 +311,9 @@ function readShape(entityId: string, component: string, handleIndex: number, h: 
         r = radius;
       }
       if (h.scene === true) {
-        // A height in the scene (a water level), drawn over the object: measured from the object's own height.
+        // A height in the scene (a water level), drawn over the object: measured from the object's own height. One
+        // not set (a world with no sea) has no ring: a drag would make half a record.
+        if (typeof hv.v !== 'number') return null;
         const y = N(((e.components['transform'] as { position?: unknown[] } | undefined)?.position ?? [])[1]);
         return { ...base, model: { type: 'height', base: feet, h: N(hv.v) - y, r: SCENE_HEIGHT_RING_M, stored: y } };
       }

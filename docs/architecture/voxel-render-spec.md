@@ -166,8 +166,8 @@ height up, as written (after its shoulder), so a river moved or deleted takes it
 replaced. A wetness-only change feeds the shader data alone. The run-time settle's banks are 49a.4's (`bankWetness` is the rule to use).
 
 **Waves (49a.5; never stored; default chosen, owner to confirm)** (project-model `fluid-waves.ts`, `wind-gust.ts`):
-one function for the simulation and the fluid shader's vertex stage (49b.0 ports it; its parity test reads the CPU
-answers in `tests/fixtures/fluid-waves/parity.json`). Inputs: the fluid's resolved `waves` group (amplitude A,
+one function for the simulation and the fluid shader's vertex stage (one generic sum, `waveSum`, in numbers and in
+TSL; its parity test, `tests/fluid-shader-waves.test.ts`, reads the CPU answers in `tests/fixtures/fluid-waves/parity.json`). Inputs: the fluid's resolved `waves` group (amplitude A,
 wavelength L, steepness s, count N, windTurn τ, windDrive d), the wind at the still-surface point (unit direction w,
 strength with gusts m), the point (x, z) and the clock t (seconds). In this order, in double precision on the CPU:
 - **Height**: H = A · max(0, m)^d (JS `Math.pow`, so 0^0 = 1: a drive of 0 keeps A in any wind). H ≤ 0 or N = 0:
@@ -195,6 +195,96 @@ changes); where a zone moves the pattern (deviation δ > 0) G ← G + (F − G)�
 `WIND_FLOW_PERIOD_S` (6 s) periods as `windGust` writes it. The runtime's `WaveWind` makes the wind from the active
 scene's wind (null: `DEFAULT_WIND`) with the scripts' `setWind` shares blended over it, the loaded `windZone`s at
 their objects' world transforms this step, and the step clock (step / hz).
+
+**The fluid shader (49b.0; never stored; default chosen, owner to confirm)** (three-adapter `fluid-shader.ts`): one
+TSL program for a voxel world's liquid part and a mesh of the `water` kind (a made spline's water too). Inputs: the
+fluid's resolved block (W1: the record's `voxel.fluid` over its params read as a `water` material's, over the
+defaults; uniforms, so a record's change makes no program), the record's glow (`params.emissive` × strength, when
+`look.glow`), the surface's per-vertex data (voxel: depth to the bed and shore distance in metres, facing up, moved
+by the waves, flow in m/s, from the liquid part; mesh: none, its UVs for the detail), the material library's clock
+and the waves' wind (`WindField.waveSample`: the global wind, the zones' 4 m map round the view, the engine's gust
+pattern with the page's scroll), the tier's terms (the lighting tier table's `fluid` row, `LIGHTING_TIER_SETTINGS[tier]
+.fluid`: refraction at medium and high, none at low; the wave rows summed, 4 at low and 8 at medium and high). Terms:
+- **Order**: transparent, depth tested and written, both faces; a voxel liquid sorts before the other blended draws
+  (render order −1), which are then tested against its surface.
+- **Waves**: the sum above, in TSL, over the tier's `waveRows` rows of the set with those past `count` multiplied by
+  0 (a fluid counting more than its tier draws its first rows; the simulation and the waterline sum them all); each wave's period fraction fᵢ
+  worked out on the page in double precision before each render (`waveFractions`) and handed in as uniforms; a
+  vertex moves by (dx, height, dz) × its shore fade, smoothstep(0, 1 m, shore) on tops and on the sides' edges that
+  meet a surface (0 on bottoms and on a fall's foot over open space); its normal is the sum's, mixed by the fade. Tops
+  are cut into 0.5 m cells on the page (the vertex data blended from the quad's corners).
+- **Depth**: L = the view ray's length from the surface to the scene behind it (three's depth copy before the
+  transparent draws), at most 64 m, 0 seen from below; T = exp(−absorption · L); haze = 1 − exp(−scattering · L).
+- **Colour**: deep share D = clamp(max(1 − T, haze) + (1 − |n·v|)^fresnel · T); the lit albedo is deep × D (foam
+  over it); what is seen through, (1 − D)(1 − foam), is the scene behind tinted by mix(1, shallow, 1 − T), added
+  unlit. Refraction (where the tier has it): the scene colour copy (three's viewport texture, one copy a render at
+  the frame's size, so at the level's render scale) read at the screen point + n.xz · refraction · 0.04 · min(L, 1 m),
+  straight behind where that read's depth lies in front of the surface; opaque. Without it: alpha 1 − (1 − D)(1 −
+  foam) over what is drawn behind, untinted.
+- **Reflections**: the material's own (roughness `look.roughness`, metalness 0): the sky, the environment and the
+  screen-space reflections where the tier draws them.
+- **Normals**: the waves' normal plus a detail pattern (the fluid's normal map, else MaterialX noise) read at the
+  surface point × `normalTiling` twice, half of `FLUID_FLOW_PERIOD_S` (2 s) apart, each dragged by (flow.xz ·
+  stretch + drift) over its period and restarting at weight 0; its xy × `normalScale` bends tops only.
+- **Ripples**: the ripple field round the camera (three-adapter `fluid-ripples.ts`; never stored) read at the
+  pixel's ground point: its normal n_r gives the slope s = (n_r.x, n_r.z) / n_r.y × `foam.interaction` on tops, added
+  to the normal; its height × `foam.interaction` is the graph's ripple height. Pixels only (the vertices lie 0.5 m
+  apart). The field: the tier's `rippleTexels`² texels of 0.125 m on a `CameraWindow` (low 128²: 16 m round the camera;
+  medium 256²: 32 m; high 512²: 64 m; made again, its ripples dropped, when the tier changes), RGBA half floats (x: h now, y:
+  h a step ago), one compute step a frame of the frame's dt (at most 1/30 s): h' = ((2h − h₋ + C·∇²h)·keep − push) ·
+  clamp(edge / 8 texels, 0, 1), C = (1.5 m/s · dt / 0.125 m)², keep = e^(−1.5 · dt), ∇² the four neighbours' sum less 4h
+  (0 outside the window), the state moved with the window by whole texels first; push = the interaction field's
+  pressed amount p under the texel's centre × min(|v| / 1.5 m/s, 1) × 0.15 m/s × dt (none where p < 10⁻³) plus, once
+  for each splash, 0.1 m × strength × (1 − q²)², q = min(|d − 0.5 m| / 0.3 m, 1) (a ring); it runs while the
+  interaction field changes or for 5 s after a splash or the last press, and only while a fluid is drawn. The texel's
+  size and the wave's numbers are the same at every tier.
+- **Foam**: max(shore band, fast flow, ripples) × the pattern's breakup on tops: the band 1 − smoothstep(0, shoreWidth ·
+  (0.65 + 0.35 sin(1.3 t − 2.5 shore)), shore) (the lapping; a mesh's shore is its vertical depth), the flow
+  smoothstep(threshold, 2 · threshold + 0.1, |flow|), the ripples smoothstep(0.2, 0.6, |s|) (where things move); foam covers 90 % in white 0.85.
+- **Glow**: glow × deep, added unlit; the light volume's glow grids write a glowing liquid's cells as its entry so
+  the voxel surfaces' emissive rule (open cells beside it glow, its faces are emitters) covers it.
+- **A graph in place of the built-in look**: the material's graph compiled with the shader's terms as its `fluid`
+  node (flow direction and speed, depth: the larger of the vertex's and the scene's vertical depth, shore, foam,
+  ripple height and normal (above), wave height and normal, below), drawn in the same order with the
+  waves moving its vertices.
+
+**Under a fluid (never stored; default chosen, owner to confirm)** (three-adapter `fluid-underwater.ts`, voxel
+`liquid-eye.ts`, game-host `audio-buses.ts`, runtime `fluid-ambience.ts`, voxel `water/ambient.ts`):
+- **The eye**: each voxel view that draws liquid answers where the camera stands in it from its drawn chunks' liquid
+  runs (the chunk draw keeps them, faces or not): `liquidEyeIn` finds the run of the eye's cell and joins the runs over
+  it (same material, touching, the lower full) up to the surface, its top cell's fill; the eye is in the fluid under
+  it, or reads that surface from up to `LIQUID_EYE_REACH_CELLS` (4, 2 m) over it, so waves can rise over the near
+  plane. A view holding the eye wins, else the highest surface; its material's resolved block gives what follows.
+  Mesh water (the `water` kind, a made spline's) has no runs: the eye is never in it.
+- **The pass**: a node after the fog volumes, before depth of field and bloom, drawn while a view draws liquid (the
+  post stack is then built; a scene with liquid and no other post effect draws without MSAA, as fog volumes do) and
+  switched by a uniform while the eye is in or near a fluid. A pixel is under water where its near-plane point lies
+  below the still surface + the waves' height over that world point (project-model's `waveHeightAt` in TSL,
+  `fluidWaveHeightAt`: three steps back from the moved surface), with a 1.5 px line darkened 70 % along the split.
+  Under it, over the metres m of water its ray runs through (to the scene, or to where it rises through the still
+  surface; at most 256 m): colour × mix(tint, 1, exp(−absorption · m)), then mixed toward the fog colour × daylight by
+  1 − exp(−density · m), alpha 1. While the eye is in it: caustics × (1 + k) on what lies under the surface (not the
+  surface or the sky), k = web × strength × 3 × exp(−absorption · depth) × daylight, the web two drifting Worley
+  patterns' edges (F2 − F1 < 0.22) at the surface point along the sun's slant, cells `caustics.scale` across; shafts
+  add tint × strength 0.6 × (12 depth reads toward the sun's screen point over 0.6 of the way, counting the surface or
+  sky seen, weighted 1 − t) × radial streaks (48 round the sun) × how far the sun lies ahead. Daylight: 0.08 + 0.92 ·
+  smoothstep(−0.05, 0.3, sun height) (1 with no key light). The tier's `fluid` row: shafts at medium and high,
+  caustics at every tier.
+- **From below** (the fluid shader): facing f = |n·v|; outside Snell's window (f under cos(asin(1/1.33)) ≈ 0.66, ±0.04)
+  the surface mirrors the water under it, drawn as the fog colour unlit and opaque (total internal reflection);
+  inside it the world above shows through, bent by the normal as from above (at least a metre's bend).
+- **The listener's filter**: a low-pass (Butterworth, Q 0.707) on the sfx and voice buses (music and ui unfiltered)
+  whose cutoff is 20 kHz out of every fluid (passes everything) and 20 kHz · (250 / 20 000)^muffle in one (water's 0.7:
+  about 930 Hz), gliding with a 0.05 s time constant; the page tells it the fluid the last frame's eye was in.
+- **Ambient sound**: round the listener (32 m across, 12 m up and down), swept a row of cells a step: falls dropping
+  1 m or more (`fallPointsIn`), flowing surfaces (0.3 m/s or more) and shores (a still surface cell beside ground at
+  its row, or beside an open cell over ground) a column a metre (`surfaceSoundsIn`); pooled by kind, liquid and 8 m
+  cell at the middle of what each pools (falls louder by width × height up to 16, flowing by summed speed up to 8, shores
+  by length up to 16); the nearest 8 with a sound in the liquid's `sound` set (falls `falling`, flowing `flowing`,
+  shores `still`; none named: silent) play as looping sfx at their place (linear 3 → 32 m), 1 s fades, handles of
+  their own (negative) outside the scripts' audio state; chosen again at each sweep's end.
+- **Not built (cut, plan §7's first)**: caustics on the ground under shallow water seen from above (a term in the
+  voxel surface and model shaders under a fluid column).
 
 **The dressing asset, format 1 (47b.8, G5)** (`content.dressings`, project-model `dressing.ts`; a project resource
 of kind `dressing`, each its own file `<name>.dressing.json`, `assets/dressings/` by default; set and deleted by
@@ -970,9 +1060,26 @@ Default chosen, owner to confirm (plan 46d §9, the 46d.26a defaults).
 **Liquid channel (W7, 49a.1; the far-node side channel of `voxel-engine.md` §6 row 3)**: `far.json` format 4 adds
 `liquid` (the blob's version and per kept level its `Q<level>/` region files): a node's liquid surface over its
 columns, two bytes a column (height in eighths of the node's cell, the liquid's place in the node's palette), so the
-far shade can draw lakes, rivers and the sea past the detail ring as a fluid surface over the far ground (49b.3). Bytes:
-format spec §3.10, W7. In 49a the reader and writer exist and nothing builds it; a format-3 cache is current and reads
-as one with no channel. The world's **sea mask** (`sea.bin`, W3) lies in the same folder and ships with the cache.
+far field draws lakes, rivers and the sea past the detail ring as a fluid surface over the far ground. Bytes and what
+a column holds: format spec §3.10, W7. Built with the cache's nodes (workspace `farColumnNodes` takes each column's
+tops from the chunks the nodes read, `@thirdlight/voxel` `far-liquid-build.ts`), alone after a liquid-only change
+(`voxel-far-liquid-build.ts`); a cache without it is built again. The world's **sea mask** (`sea.bin`, W3) lies in the
+same folder and ships with the cache.
+
+**The far fluid draw (49b.3)**: the far field reads a brick node's channel entry with its node (a read past
+`FAR_LIQUID_LEVELS`), the far brick job decodes it into rectangles of one height and liquid (`farLiquidRects`: runs
+along x merged down z) beside its bricks, and the node's draw carries them; a node of water and air only (its bricks
+empty: bricks skip media) draws its surface alone. The page draws them (three-adapter `voxel-far-liquid.ts`,
+`FarLiquidView`, owned by the far view) as flat quads at the surface, grouped by 8 × 8 node columns of a level (one
+draw a group), opaque, in the main scene beside the far shade and sorted against it by depth: the far draws' depth
+(`farClipPosition`, never pushed behind the near field), the scene's lights and environment at the liquid's roughness
+(the sky reflected; no light volume read), its deep colour and its glow × the deep colour (the near fluid's block,
+`VoxelFluidLooks.farLook`), the scene's fog, the surface's own up normal (no waves, ripples or refraction). It is
+hidden in the chunks the near field draws at level 0 (the near cover's `levelZero`, where the fluid shader draws the
+liquid itself) and drawn everywhere else a far node is, over the coarser near rings' ground too (they draw no
+liquid). At the detail ring's edge the two meet on a chunk face: the near surface exact, the far one rounded to an
+eighth of its node's cell (0.25 m at 2 m), in the flat look. Fine nodes (levels 0–1) and the mesh fallback draw no
+far water. The sea is drawn where far nodes are (to the world's edge), not past it.
 
 ---
 

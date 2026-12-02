@@ -8,7 +8,9 @@
  * hold the sea; a channel dug from the pit to the sea flips the pit's columns, and the editor's feed names the chunks of
  * the flipped columns the dig did not touch; a new sea level set in the scene builds again only the chunks of the
  * columns sea under either level (counted, named on the feed), equal to a whole build byte for byte; an export
- * composes the sea where its chunks are read (in its voxel workers, from the shipped mask), its region files hold none.
+ * composes the sea where its chunks are read (in its voxel workers, from the shipped mask), its region files hold none,
+ * and its far field (the runtime's, over the export's far cache files) draws the far water from the shipped liquid
+ * channel, node for node the rectangles the backend's cache holds.
  */
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
@@ -18,8 +20,8 @@ import { decompress } from 'fzstd';
 import { createTestBackend, testTempBase } from '@thirdlight/backend/testing';
 import type { Backend } from '@thirdlight/backend/services';
 import { hexToBytes } from '@thirdlight/shared';
-import { chunkGrid, createWorldStore, decodeSeaMask, regionChunkCodecBytes, SEA_COLUMN_CELLS, seaColumnOf, SeaChunkSource, seaMaskAt, shippedChunkSource, VOXEL_ROLE, type ChunkSource, type RegionChunkRead, type SeaMask, type ShippedVoxelWorld, type VoxelRecord } from '@thirdlight/voxel';
-import { buildFarCache, FAR_REBUILT_FOLDER, farCacheDir, readSeaMask, writeVoxelWorld, type VoxelWorldManifest, type VoxelWorlds } from '@thirdlight/workspace';
+import { chunkGrid, createWorldStore, decodeSeaMask, FarField, farLiquidRects, mipNodeKey, regionChunkCodecBytes, WORLD_RULES, type FarNodeDraw, SEA_COLUMN_CELLS, seaColumnOf, SeaChunkSource, seaMaskAt, shippedChunkSource, VOXEL_ROLE, type ChunkSource, type RegionChunkRead, type SeaMask, type ShippedVoxelWorld, type VoxelRecord } from '@thirdlight/voxel';
+import { buildFarCache, FAR_REBUILT_FOLDER, farCacheDir, FarCacheReader, FarWorldSource, readSeaMask, worldSeaMask, writeVoxelWorld, type VoxelWorldManifest, type VoxelWorlds } from '@thirdlight/workspace';
 import { readRuntimeContentSync } from '@thirdlight/project-model';
 import { shippedVoxelPorts } from '@thirdlight/game-host';
 import { WebSocket } from 'ws';
@@ -67,10 +69,26 @@ const revision = async (): Promise<number> => (await post({ op: 'queryProject', 
 const cmd = async (op: string, args: Record<string, unknown>): Promise<{ status: number; json: Record<string, unknown> }> => post(commandEnvelope(op, PROJECT, await revision(), args, null));
 const worldUrl = (): string => `${base()}/api/v1/projects/${PROJECT}/voxels/${WORLD}`;
 
+/**
+ * A GET of the backend's JSON. Node's fetch reuses an idle keep-alive socket; the backend's server closes one after
+ * 5 s idle (Node's default) and the client lets it go after 4 s, but on a loaded host the client's timer can fire
+ * late, after a long wait (a far build), and the reused socket is reset before any answer (ECONNRESET, nothing sent
+ * back). A GET is idempotent: such a reset is sent once more, on a new socket, as a browser does.
+ */
+async function getJson(url: string): Promise<Record<string, unknown>> {
+  for (let k = 0; ; k++) {
+    try {
+      return (await (await fetch(url, { headers })).json()) as Record<string, unknown>;
+    } catch (e) {
+      if (k > 0 || (e as { cause?: { code?: string } }).cause?.code !== 'ECONNRESET') throw e;
+    }
+  }
+}
+
 /** The far info once the cache is built (the route builds it when asked). */
 async function farInfo(): Promise<Record<string, unknown>> {
   for (let i = 0; i < 240; i++) {
-    const info = (await (await fetch(`${worldUrl()}/far`, { headers })).json()) as Record<string, unknown>;
+    const info = await getJson(`${worldUrl()}/far`);
     if (info['ok'] === true) return info;
     await new Promise((ok) => setTimeout(ok, 250));
   }
@@ -86,7 +104,7 @@ async function servedMask(): Promise<SeaMask> {
 
 /** The world grid's chunk source as the editor's page opens it (its lattice by range over the route). */
 async function lattice(): Promise<ChunkSource> {
-  const info = (await (await fetch(worldUrl(), { headers })).json()) as { manifest: VoxelWorldManifest; files: Array<{ name: string; etag: string }>; props?: Array<{ name: string; etag: string }> };
+  const info = (await getJson(worldUrl())) as unknown as { manifest: VoxelWorldManifest; files: Array<{ name: string; etag: string }>; props?: Array<{ name: string; etag: string }> };
   return latticeChunkSource({ base: worldUrl(), worldId: hexToBytes(info.manifest.worldId), gridId: 0, grid, manifest: info.manifest, listed: new Map(info.files.map((f) => [f.name, f.etag])), props: new Map((info.props ?? []).map((f) => [f.name, f.etag])), headers }).source;
 }
 
@@ -270,9 +288,55 @@ describe('a world\'s sea through the backend', () => {
       const [d] = await dry.source.read([{ cx: 3, cy: -1, cz: 1 }]);
       dry.pool.close();
       expect(roleIn(d!, 100, -10, 40)).toBe(VOXEL_ROLE.air);
+
+      // The far water past the detail ring: the runtime's far field over the export's far source (the shipped cache
+      // files, the liquid channel's among them) hands its draws the sea's rectangles, as the backend's cache holds them.
+      expect(row.far?.files.some((f) => f.name.startsWith('Q')), 'the export ships the liquid channel').toBe(true);
+      expect(conn.far?.liquid?.(2), 'the shipped far source reads the channel').toBe(true);
+      const far = new FarField({ source: conn.far!, draw: 'bricks', errorPixels: 8, pixelsPerRadian: 300 }, { grid, pool: conn.pool, rules: WORLD_RULES });
+      const shown = new Map<string, FarNodeDraw>();
+      far.on((e) => {
+        for (const n of e.removed) shown.delete(mipNodeKey(n));
+        for (const a of e.added) shown.set(mipNodeKey(a), a);
+      });
+      far.setEye(128, 30, 128);
+      far.update();
+      await far.settle();
+      expect(far.metrics().problem).toBeNull();
+      far.close();
+      const water = [...shown.values()].filter((d) => (d.liquid?.length ?? 0) > 0);
+      expect(water.length, 'far nodes drawing water').toBeGreaterThan(0);
+      const cache = new FarCacheReader(farCacheDir(projectDir, WORLD));
+      for (const d of water) {
+        const ch = cache.liquidChannel({ level: d.level, nx: d.nx, ny: d.ny, nz: d.nz });
+        expect(ch, mipNodeKey(d)).not.toBeNull();
+        expect(Array.from(d.liquid!), mipNodeKey(d)).toEqual(Array.from(farLiquidRects(ch!)));
+      }
     } finally {
       conn.pool.close();
       rmSync(out, { recursive: true, force: true });
     }
+  }, 180_000);
+
+  it('a sea set right behind ground edits whose far rebuild has not landed is built into the cache once they land, equal to a whole build', async () => {
+    await worlds().farSettled(PROJECT, WORLD);
+    // Two digs on the plateau, far from the sea, not waited for: their far rebuild is gathered when the sea is set.
+    for (const x of [300, 340]) {
+      const dug = await post({ op: 'editVoxels', projectId: PROJECT, requestId: `req-${randomBytes(16).toString('hex')}`, args: { world: WORLD, command: { v: 5, grid: 0, kind: 'fill', min: [x, -2, 300], max: [x + 3, -1, 303], mode: 'dig' } } });
+      expect(dug.status, JSON.stringify(dug.json)).toBe(200);
+    }
+    const set = await cmd('setComponent', { entityId: worldEntity, component: 'voxelWorld', value: { world: WORLD, sea: { level: -2, material: WATER } } });
+    expect(set.status, JSON.stringify(set.json)).toBe(200);
+    await worlds().farSettled(PROJECT, WORLD);
+    const info = await farInfo();
+    expect(info['sea']).toEqual({ level: -2, material: WATER });
+    const mask = await servedMask();
+    const whole = join(root, 'whole-behind');
+    const reference = worldSeaMask(new FarWorldSource(join(projectDir, 'voxels', WORLD)), { level: -2, material: WATER })!.mask;
+    expect(Array.from(mask.bits), 'the mask beside the cache is the new sea\'s').toEqual(Array.from(reference.bits));
+    await buildFarCache(join(projectDir, 'voxels', WORLD), whole, { sea: { spec: { level: -2, material: WATER }, mask: reference } });
+    // The cache's liquid channel and nodes hold the new sea (byte for byte a whole build with it).
+    expect(filesOf(farCacheDir(projectDir, WORLD))).toEqual(filesOf(whole));
+    rmSync(whole, { recursive: true, force: true });
   }, 180_000);
 });

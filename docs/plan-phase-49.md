@@ -195,13 +195,13 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 | 49a.5 | done 2026-12-01: waves (project-model `fluid-waves.ts`: a Gerstner sum of W1 `waves`, turned and driven by the wind, flat with none); the gust pattern moved to project-model `wind-gust.ts` (bytes, the GPU's read, scroll; the renderer imports it); runtime `WaveWind`, `RuntimeVoxels.wavesAt`; parity fixture `tests/fixtures/fluid-waves/`. Results §9 |
 | 49a.6 | done 2026-12-01: `ctx.water` (`at`: in-fluid, surface with waves, level, depth, bed, flow, density; `raycast`; `events()` and owners' `ctx.events`), swimming (optional `swimDepth`, `swimFloat`, `swimSpeed`, `swimClimbOut`; both profiles, free and on a plane; climbs out), the scene's wind to the waves. Buoyancy: owner stop (no dynamic bodies, §8). Results §9 |
 | 49a.7 | closed 2026-12-01: review (D901–D911), fixes, phase run at f1be8605 RED (relief: main's D829, D912 fixed; E12: D865, retaken; L34 lit, retaken; L3 lighting), check on 801d8791 green, picture read (none worse), acceptance-49a (5 q) on the review page. Buoyancy an owner stop. Merge and deploy wait for the owner. §9 |
-| 49b.0 | not started |
-| 49b.1 | not started |
-| 49b.2 | not started |
-| 49b.3 | not started |
-| 49b.4 | not started |
-| 49b.5 | not started |
-| 49b.6 | not started |
+| 49b.0 | done 2026-12-01: fluid-shader.ts, one TSL program for voxel liquid and mesh water (installWaterNodes and the plain look gone): waves from the one generic sum (TSL equals waveAt bit for bit on the CPU), depth colour, refraction (none at low), flow-dragged normals, foam, glow; graphs read W2; lava's cells reach the volume's emitters. D911 narrowed, D913 fixed. §9 |
+| 49b.1 | done 2026-12-01: ripple field (`fluid-ripples.ts`: a damped wave step a frame on a `CameraWindow`, the interaction field's movers and splash rings), read by the fluid shader's normals and the graph's ripple outputs; splash, wake and mist as Basic Kit effects (`FLUID_EFFECTS`) the runtime plays (`fluid-effects.ts`). Per-fluid off/replace: owner stop. D914 fixed. §9 |
+| 49b.2 | done 2026-12-01: eye in a fluid (`liquidEyeIn` over the chunks' runs), underwater pass after the fog volumes (`fluid-underwater.ts`: waterline from the waves' height, tint, fog, caustics, shafts at medium/high), Snell's window and mirror from below, sfx/voice low-pass by muffle, ambient loops from falls, flow, shores (8, pooled). Shallow caustics cut. §9 |
+| 49b.3 | done 2026-12-01: the far liquid channel (W7) built with the far nodes from the chunks they read, alone after a liquid-only change (no node, no brick: D783 fixed, D782 narrowed to gas); far water drawn from it (`voxel-far-liquid.ts`: flat lit quads in the fluid's colour, sky reflected, fogged), hidden where level 0 draws. Sea horizon cut. D916 opened. §9 |
+| 49b.4 | done 2026-12-01: Fluid card (presets ocean…acid as full blocks in project-model, every W1 field, the look's graph), Make a water material on the presets; Flow rail (a guide by a drag, arrows from `flowArrowsIn`); sea and table fields with rings, Source, the Sculpt table preview (D910 fixed); fluids move in the Scene view, its settle signal ignores them. E17, E18. §9 |
+| 49b.5 | done 2026-12-01: the tier table's `fluid` row (refraction, caustics, shafts, ripple 128/256/512², wave rows 4/8/8; low: no copy, no shafts), the constants moved in; memory rows `fluidRipples`, `sceneColour`; the settle's one bound named per tier; manual Fluids and Fluids in a game, tool docs, skill, voxel-engine. Perf at low: GPU frame 24.3 ms (48: 12.3), fluid share not separable. §9 |
+| 49b.6 | closed 2026-12-02: review, fixes A–C, phase run at 2423ac76 RED (far-world stale test, fixed f1428ccb; read found D924/D925/D926, fixed and retaken), check on 3d547f77 green, acceptance-49b (5 q) on the review page with 49a. Accepted and merged 2026-12-02. §9 |
 
 ## 7. How this phase is run
 
@@ -483,6 +483,247 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
      its two searches again (counted in `searched`, bounded by the moving cells).
   6. **A river refills only the world its scene names** (D909): the one world the objects that came in with it name;
      a river that came with none or more refills every world, as before. D906 left open (not small, see its row).
+- **2026-12-01 — 49b.0, defaults chosen, owner to confirm**:
+  1. **One wave sum for the CPU and the shader**: project-model's sum is written once over an arithmetic (`WaveMath`:
+     numbers for `waveAt`, bit for bit as before; TSL in `fluid-shader.ts`); each wave's period fraction is worked out
+     on the page in double precision before each render and handed in (render spec §1 *Waves*), never the clock.
+  2. **D911, the waves' wind**: the shader reads `WindField.waveSample` (the engine's gust pattern always, as the
+     simulation; a scene's noise texture stays the foliage's); the zones from the 4 m map and the scroll ticked per
+     frame stay as they were (small for 5 cm waves); the clocks differ (the page's material clock, the simulation's
+     step clock) and D911 stays open for that (its row).
+  3. **Order**: transparent, depth tested and written, both faces; a voxel liquid sorts before every other blended
+     draw (`FLUID_RENDER_ORDER` −1). What holds with the gas draw: fog over water and water seen through fog draw
+     right (fog after the water, tested against its surface); fog's thickness over water is read from the depth copy
+     made before the blended draws, so fog over a lake counts the water's depth too (thicker than it is); glass or
+     particles under the surface are hidden by it.
+  4. **Refraction** reads three's public viewport texture (one copy a render, at the render's size:
+     `FLUID_REFRACTION_SCALE` 1); `FLUID_TERMS_BY_TIER` switches it per tier (low none: the liquid blends over the
+     scene untinted, no copy made) until 49b.5 moves the row into `LIGHTING_TIER_SETTINGS`. No private three hook.
+  5. **Reflections** are the lit material's own (sky, environment, the SSR light where the tier draws it: the surface
+     writes depth and its default roughness 0.1 is under the SSR's 0.5).
+  6. **Colour**: deep share max(1 − T, haze) plus the Fresnel share of T, lit; what is seen through tinted toward the
+     shallow colour as it fades, added unlit; foam white over 90 % at most; glow × deep, unlit (render spec §1).
+  7. **Detail normals**: the fluid's normal map, else three's MaterialX noise (no texture shipped), two flow-map
+     phases of 2 s; on tops only. Tops are cut into 0.5 m cells on the page so the waves have vertices; the waves
+     fade to nothing over the first metre from the shore (the waterline keeps to its bank); a side's foot moves only
+     where it stands on a lower liquid.
+  8. **A liquid record's block** is its `voxel.fluid` over its params read as a `water` material's (so a liquid's
+     `color` is its deep colour); an id with no record draws the defaults in its stand-in colour.
+  9. **The glow to the light volume**: the volume keeps each chunk's liquid runs and makes glow grids (the shader grid
+     with a glowing liquid's cells written in) that its glows and emitters read; its colours, walk and light stops
+     read the shader grids as before.
+  10. **A graph in place of the look** compiles with the shader's terms as its `fluid` node; the waves move its
+      vertices (a graph's own vertex offset is not applied on a fluid's draw); the ripple outputs read flat until the
+      ripple field (49b.1). **Mesh water** has no shore of its own (its foam reads its vertical depth) and no flow but
+      its `flow` param's drift; a made spline's flow (UV1) and foam (COLOR_0) reach only a graph.
+  11. **The bench's lava** carries a fluid block (thick, rough, no bend, barely a ripple, slow), bench data only.
+- **2026-12-01 — 49b.1, defaults chosen, owner to confirm**:
+  1. **Owner stop: a fluid's own splash, wake and mist switches.** W1's block (§4, as 49a.1 built it) has no field to
+     turn an effect off or name another; adding one (e.g. `effects { splash, wake, mist }`, each an effect id or
+     `false`) is a stored field beyond W1. Not built: every fluid plays the engine's three (on). What it needs: that
+     group in the fluid block (validation, canonical form, the Fluid card's three pickers in 49b.4) and the runtime
+     reading it per material.
+  2. **The ripple field** (three-adapter `fluid-ripples.ts`; render spec §1 *Ripples*): its own `CameraWindow` of
+     256² × 0.125 m (32 m round the camera; finer than the interaction field's 0.25 m, so a walker's ripples a few
+     tenths of a metre long are drawn), one pair of `WindowTargets` (h now, h a step ago); one leapfrog step a frame of
+     the frame's dt (at most 1/30 s; C ≤ 0.16), wave speed 1.5 m/s, damping 1.5/s, an 8-texel sponge at the window's
+     edge; it reads the interaction field's state texture at each texel's centre (press × the mover's share of
+     1.5 m/s × 0.15 m/s), so a mover standing still makes none. Each constant one value until 49b.5's tier table.
+     It has no water mask: a walker within a metre or two of the water starts ripples that reach it.
+  3. **Its read**: pixels only (tops' normals: the slope × `foam.interaction`, W1's "interaction strength", 0: none;
+     foam where the slope is steep), not the vertices (0.5 m apart, coarser than a ripple). A graph's `fluid` node's
+     ripple height and normal read it in both stages.
+  4. **Splash**: once for each `fluidEnter` whose downward speed is 3 m/s or more (a step off a half-metre bank, a
+     body dropped in; a body let down onto the surface or a wader walking in throws none), at the event's surface
+     point, its strength min(1, speed / 12 m/s); the renderer rings the ripple field from the request (`fluid.kind`
+     `splash`) whether or not the project has the effect.
+  5. **Wake**: a puff every 0.25 s of a followed object (player characters, gravity bodies) moving through a fluid at
+     0.5 m/s or more against the fluid's flow (one carried by a river leaves none), 0.3 m behind it on the surface,
+     counted in steps.
+  6. **Mist**: the nearest six fall points (by distance to where the camera looks, else the first character) within
+     24 m across and 12 m up or down that drop 1 m or more onto ground found under them (a fall off the world's edge
+     throws none), a looping play at each foot 0.5 m out from the lip, stopped when it leaves the set; the box swept one
+     row of cells a step (a lip lies in one row), so no step reads the whole box.
+  7. **The effects as data**: project-model `FLUID_EFFECTS` (canonical), written into the Basic Kit's `setEffect`
+     commands by its build script; billboards with the effect player's default sprite (no texture shipped); the
+     runtime plays them by id (a project without the kit lists the ids as unknown effects in the player's
+     diagnostics, nothing drawn). Effect requests gain `source: 'fluid'` and `fluid { kind, strength }` (a runtime
+     message, not stored).
+  8. **D914** (49a.6's event speed): read after the step's physics, an object's velocity was its last two steps'
+     displacement over one step; the water and the effects now read the step's own (`VoxelWorlds.afterPhysics`).
+  9. **E16** walks its wader forward into the lake (W held 1.5 s) and is taken while it walks; the bench sets the
+     three effects on the project where it lacks them (taken out by the undo after).
+
+- **2026-12-01 — 49b.2, defaults chosen, owner to confirm**:
+  1. **The eye** (voxel `liquid-eye.ts`, render spec §1 *Under a fluid*): a chunk's draw keeps its liquid runs even
+     when the liquid shows no face (a pool closed over); the eye's run is joined upward across section and chunk tops
+     to the surface (at most 512 runs, 256 m); an eye up to 4 cells (2 m) over a surface reads it too, so waves can
+     cross the near plane. A view holding the eye wins, else the highest surface. Mesh water (no runs) holds no eye.
+  2. **Where the pass is**: a node after the fog volumes in the post stack, built while any view draws liquid (the
+     environment renderer is made for it), switched per frame by a uniform. A scene with liquid and no other post
+     effect now draws through the stack without MSAA, as fog volumes already do.
+  3. **The look's numbers**: the split where the near-plane point lies under the still surface plus the waves' height
+     over that point (the CPU's `waveHeightAt`, three steps back), a 1.5 px line 70 % dark; the water a ray runs
+     through ends at the still plane, at most 256 m; colour × mix(tint, 1, e^−absorption·m), then the fog colour by
+     1 − e^−density·m, unlit, × daylight (0.08 at night, 1 with no key light). Caustics: two drifting Worley webs at the
+     ground point along the sun's slant, × strength × 3 (`CAUSTIC_GAIN`, chosen after the first pictures showed none)
+     × e^−absorption·depth; shafts: 12 depth reads toward the sun's screen point, radial streaks, tint × 0.6.
+     `UNDERWATER_TERMS_BY_TIER`: shafts at medium and high, caustics at every tier, until 49b.5's tier table.
+  4. **From below**: Snell's window at water's index 1.33 (cos ≈ 0.66, edge ±0.04); outside it the surface mirrors the
+     water as the fluid's underwater fog colour, unlit and opaque (`FluidUniforms.underFog`).
+  5. **The muffle**: a Butterworth low-pass on the sfx and voice buses only (music and menu sounds are not heard from
+     where the camera is), cutoff 20 kHz out of a fluid (passes everything) and 20 kHz · (250/20 000)^muffle in one,
+     gliding 0.05 s; the listener is the camera, so the page tells it the eye the last frame drew (adapter
+     `underwaterEye`), only on a change. The owner's bus graph moved to `audio-buses.ts` (its function shrank).
+  6. **Ambient sound**: placed on the simulation thread round the listener (32 m across, 12 m up and down, a row of
+     cells a step): falls of 1 m or more, flowing surfaces (0.3 m/s or more) and shores, a column a metre; pooled by
+     kind, liquid and 8 m cell; the nearest 8 with a sound play as looping positional sfx (3 → 32 m linear, 1 s fades)
+     through the audio log with handles of their own (negative), outside the scripts' handles and audio state (so the
+     run's digest and the scripts' handle numbers stay). The engine ships no water sound (the Basic Kit holds none): a
+     fluid naming no `sound` set is silent. `VoxelWorldHost.fallsIn` became `liquidCells` (the class is at its 80
+     members); the worlds read falls and surfaces from it.
+  7. **Cut (plan §7's first)**: caustics on the ground under shallow water seen from above, a term in the voxel
+     surface and model shaders under a fluid column: they need each column's liquid surface on the GPU where those
+     shaders read (the shader grid holds no liquid; models read no voxel data), a new per-chunk channel. Noted for
+     after the merge.
+
+- **2026-12-01 — 49b.3, defaults chosen, owner to confirm**:
+  1. **What a channel column holds**: a cell column's top is its highest far body or liquid cell (air, gas, openings,
+     cover seen through); a 2 m column is liquid where **any** of its 16 cell columns is topped by liquid, at the
+     highest such surface (a shore column half ground is water at the water's height, the far ground hiding it where
+     it stands higher, so a river a cell or two wide stays drawn); the node holding the top cell holds it (a full top
+     cell on a node's top face reads 255, 0.25 m low at 2 m); a coarser column the highest of its 2 × 2 over both
+     child rows. A cave's pool under ground and water under a roof are not in it.
+  2. **Built with the nodes** (no second read of the world): a full build's region column takes its tops from the
+     chunks the nodes read (`farColumnNodes`); a rebuild reads each changed node column's chunks from the top down until
+     every cell column found its top. **A cache without the channel is built again whole** (49a.1's "format-3 stays
+     current" reversed: such a cache would draw no water); staging's two worlds rebuilt once.
+  3. **Liquid-only** (D783): a change whose parts are only the liquid part's, with no structure grid and no sea flip
+     (a stroke of water, a body regenerated with no bank to wet, their undo), rebuilds only the channel; **a sea set
+     again rebuilds its chunks' nodes as before** (the far levels keep the sea's cells, the index lists node rows of
+     open sea, which a channel-only rebuild would leave behind).
+  4. **The draw**: flat opaque quads a channel rectangle, the far view's own `FarLiquidView` (grouped as the far
+     nodes), the fluid's deep colour, roughness and glow × deep (`VoxelFluidLooks.farLook`), lit by the scene's lights
+     and environment (the sky reflected), fogged, the up normal (no waves: the "cheap normal" is the flat one), the far
+     draws' depth; hidden only where level 0 draws (a `levelZero` byte a chunk added to the near cover, a runtime
+     message), so it draws over the mesh rings' ground. Not drawn in fine nodes (levels 0–1) or the mesh fallback.
+  5. **Cut (plan §7's last)**: the sea's horizon past the far nodes. The sea draws where the far nodes are (to the
+     world's edge, the mask's box); past it, nothing. Needs the page's sea and the box handed to the far view.
+
+- **2026-12-01 — 49b.4, defaults chosen, owner to confirm**:
+  1. **The presets** (project-model `fluid-presets.ts`): ocean, lake, river, swamp, lava, acid, each every field of every
+     W1 group but the asset fields (a ripple map, a foam texture, sounds name the project's own assets: none ships), its
+     `preset` name, and the record's colour params (`color`; a glowing one's `emissive` and `emissiveIntensity`).
+     Applying one replaces the whole block and those three params (a still preset after a glowing one takes the glow
+     away); every other param stays. Water's three spread at the water profile's rate, lava at the lava profile's, swamp
+     at a quarter of water's, acid at 0.8. **Lava's glow**: `#ffd080` × 0.8 over a deep colour of `#ff8a20` (the shader
+     draws glow × deep, so both lean yellow; 4 over `#ff5a14` read salmon-white, 1.5 and 1.2 peach and pink in the
+     probes); the bench's lava is the preset (`BENCH_LAVA_MATERIAL`).
+  2. **Make a water material** opens the six presets; one click makes the material from it. The plain water (no
+     preset) stays only for the bench worlds' water record (`starterMedium` without a preset), so their pictures keep
+     their baseline.
+  3. **The look's graph pick**: W1's graph is the material's own `graph` (49a.1 #2), so picking a graph material copies
+     its graph and exposed parameters into the liquid; "the built-in fluid look" takes them out. An instance has no
+     picker (an instance holds no graph).
+  4. **The sea and the water table** in the Inspector under the world object's settings (`WorldWaterFields`): each on or
+     off, a level and a liquid picker; on, it starts at the world object's height on the half metre in the project's
+     first liquid. Each change is one `setComponent` of the field it changes (the command merges and takes out a null).
+     **The plane handle** is the water body's level ring (a 2 m ring over the world object, snapped to 0.25 m), one each
+     for the sea and the table, shown only while each is set; not a plane across the world.
+  5. **The table preview** (D910) is on the Sculpt rail (Water table: Preview), off by default, disabled while the world
+     sets no table; with it on a dig, smooth or flatten of the world's lattice sends `waterTable` (an Add never does, a
+     structure grid's stroke never does); remembered for the page as the mode's other settings.
+  6. **The Flow rail** is a rail of its own between Splines and Rules. A guide is a spline with only `flow { speed,
+     falloff }` and the spline's width (the rail starts at 1 m/s, 4 m, 4 m: `FLOW_GUIDE_START`); the mode stays after one
+     (Splines hands its spline over). **The arrows**: a column every 2 m (4 cells, aligned) within 16 m across of the
+     pointer and 32 rows over and under it, the highest liquid surface there, kept when it moves 0.02 m/s or more
+     (`FLOW_ARROW_STILL_MS`), drawn 1 m long a m/s between 0.4 and 1.8 m with two barbs, read again after 2 m of pointer
+     move and 0.6 s after a guide is laid (the scene's change reaches the view's worker first).
+  7. **The Scene view's fluids** hold the clock (`fluidAnimated` on; the wind stays held as the view holds it). Its settle
+     signal (`data-frame-wanted`) does not count a frame asked only for a moving fluid (mesh water included while the
+     wind is held): `MaterialLibrary.animated(true)` asks for anything else, `ViewMarks.ask`. While a fluid is in view the
+     view keeps drawing, so the temporal upscale no longer holds its last frame there.
+  8. **The settle never runs in the Scene view**: no editor source names the run-time settle or the world host that
+     steps it; the editor's bodies regenerate exactly instead (as 49a.4 #3 of the plan's defaults).
+
+- **2026-12-01 — 49b.5, defaults chosen, owner to confirm**:
+  1. **The fluids' tier row** (project-model `LIGHTING_TIER_SETTINGS[tier].fluid`, `FluidTierSettings`; 49b.0–49b.2's
+     `FLUID_TERMS_BY_TIER`, `UNDERWATER_TERMS_BY_TIER`, `FLUID_REFRACTION_SCALE` and `RIPPLE_TEXELS` moved into it, not
+     copied): `refraction` (the scene-colour copy) low off, medium and high on; `caustics` on at every tier (they run
+     only while the camera is under a surface, and L32's baseline shows them at low); `shafts` low off; `rippleTexels`
+     128 / 256 / 512 at 0.125 m (16, 32, 64 m round the camera; the step's numbers and the texel the same at every tier,
+     so C stays 0.16); `waveRows` 4 / 8 / 8 (the default fluid's count is 4, so a default fluid draws the same at every
+     tier; the ocean preset's six draw four at low). Medium and high unverified on target hardware.
+  2. **The refraction's resolution is the frame's** (three's viewport copy, made at the size drawn: the level's render
+     scale, medium's two thirds of the screen); a smaller copy would need a copy pass of the engine's own, not built. A
+     boolean, not a scale nobody reads. **Reflections** are the tier's existing `reflections` row (the fluid is a lit
+     surface the SSR reads), no field of their own. **Shafts** a switch; their 12 depth reads stay one constant.
+  3. **The drawn waves only**: `waveRows` bounds the rows the surface's vertex stage sums; the simulation
+     (`ctx.water`, swimming, splashes) and the underwater waterline sum the fluid's whole count at every tier, so a
+     game's answers never depend on the player's level (at low a fluid of more than four waves draws a surface its
+     smallest waves leave out, and the waterline split off it by those waves' height).
+  4. **No per-level fluid fields**: a quality level picks its fluids by its tier (`levelLighting(level).fluid`); a field
+     on `QualityLevelConfig` is stored in the project's environment, beyond W1–W7 (an owner stop, not built). The
+     level's own `reflections` lays over the tier's and reaches fluids as every lit surface.
+  5. **The ripple field is made again at a tier's change** (`RippleField.resize`, before the fluid programs are made
+     again; its ripples dropped).
+  6. **Memory rows** (`MEMORY_BUDGET_IDS` gains `fluidRipples` and `sceneColour`, GPU side): the ripple field
+     `rippleTexels² × 16` bytes (two rgba16float targets) + 64 KiB for its rings (low 320 KiB, medium 1.06 MiB, high
+     4.06 MiB), its reader the field's own count; the scene-colour copy a 1080p screen at the engine's level's render
+     scale × 8 bytes (rgba16float): low 0, medium 7.04 MiB (1,281 × 720), high 15.8 MiB, no reader (the copy is three's;
+     the Memory table reads it null).
+  7. **The settle's cells a tick stay one constant** (`SETTLE_CELLS_PER_TICK` 2,048 in voxel `settle.ts`), named in
+     every tier's frame budget as `settleCellsPerTick`, not a tier value: the cells a game settles to must not depend
+     on the player's level or machine (49a.4 #1). The `fluidSettle` slice stays 2 ms at every tier, a reading.
+  8. **The manual's fluids pages** are two in the voxel chapter after Water bodies: *Fluids* (making one, presets,
+     the Fluid card, placing, flow and the Flow rail, the sea and the table with its preview, the settle, far water,
+     tiers) and *Fluids in a game* (swimming, buoyancy not built, `ctx.water`, under the surface, water sound, splash,
+     wake and mist, a graph's look with a lava example).
+
+- **2026-12-01 — 49b independent review** (a fresh agent that built none of it; read `26f7ec8e..cf4d9eea`, the code and
+  its tests; no gate run). `check-size`, `check-redefinitions`, `check-role-traits` and `check-boundaries` pass; the size
+  ratchet only shrank. No history comment in the added source. The runtime imports no editor, server or MCP code. The
+  49b.5 tier move is a move: `FLUID_TERMS_BY_TIER`, `UNDERWATER_TERMS_BY_TIER`, `FLUID_REFRACTION_SCALE` and
+  `RIPPLE_TEXELS` are gone and every reader takes `LIGHTING_TIER_SETTINGS[tier].fluid`. One wave formula: project-model's
+  `waveSum` over a `WaveMath`, numbers for `waveAt`, TSL for the shader; only the three-steps-back inversion is written
+  twice (`waveHeightAt`, `fluidWaveHeightAt`: a few lines, held by the waterline parity test). One TSL-on-CPU evaluator
+  (`tests/support/tsl-cpu.ts`). Stored beyond W1–W7, W3b and the owner's fields: none found (presets and `FLUID_EFFECTS`
+  are data and kit content made by existing commands; `fluid` on an effect request, `levelZero`, the far stats are
+  runtime messages; the `Q` route and manifest `liquid` are W7's). Lighting: only the glow grids (a copy of the shader
+  grid with glowing liquid written in, read by the glows and emitters alone; the walk, colours and lit look untouched)
+  and D913, which stops liquid- and gas-only batches resetting a chunk's grid to air (a bug fix that keeps lighting as
+  it was meant). No new private three hook; `backend.isWebGLBackend` is read in one more file (`fluid-ripples.ts`) than
+  the checklist's "backend flags" row names (nit).
+  - **Verdicts.** Opening **built**: D865 proven over HTTP with the fix stashed (red) and E12 retaken current. 49b.0
+    **built**: the wave parity is against 49a's committed CPU answers (independent), though the TSL side is evaluated by
+    a test evaluator, never on a GPU (Iris Xe `sin` at 4 km unverified); programs compile at each tier and for a graph
+    reading all ten outputs; lava reaches the emitter list. 49b.1 **built** but for each fluid's off/replace switch (a
+    real owner stop: W1 has no field); the ripple parity is against an independent plain-arithmetic reference. 49b.2
+    **built**, shallow-water caustics cut (§7's first cut, logged); sound unverified. 49b.3 **built**, the sea's horizon
+    past the far nodes cut (§7's last); the level-0 hiding passes broken (pictures only) and an export's far water has no
+    test (D919). 49b.4 **built**; the "plane handle" is a level ring (logged default); real-pointer gestures named
+    unverified. 49b.5 **built**; refraction resolution is a switch, not a size (logged); the perf report exists but does
+    not separate the fluids (D917).
+  - **Isolated files.** `voxel-material-looks.test.ts` went red at 867ad5dc, before any fluid code (that commit touched
+    only the workspace), so 49b did not cause it; its two compiles differ in where three declares `ambientOcclusion`, a
+    process-wide node state (three's shared property nodes or program cache), not visible from the test or the diff.
+    `voxel-sea.test.ts`'s ECONNRESET: the likely shared state is Node's global fetch dispatcher keeping sockets to an
+    earlier file's closed backend; not proven. Both stay with their reasons.
+  - **Must fix before 49b's close:** D917 (measure the fluids' share at low by an A/B; no bound).
+  - **Should fix:** D918 (the Scene view never idles with water in sight), D919 (a test that an export's far water is
+    read), D920 (glow-grid bytes uncounted; the chunk edge copied), D921 (top cells cut on the main thread, unmeasured
+    over a sea). Open from 49b: D911, D915, D916.
+  - **Perf suspects at low** (D917): the liquid's transparent lit pass with two noise reads a pixel and the depth copy
+    splitting the scene pass; the underwater stage sizing the post output program whenever liquid is drawn; the far
+    liquid quads; the cut tops' vertices. To measure: liquid hidden, stage left out, flat look, three runs each, 48's
+    commit in the same session; medium and high (the colour copy, shafts, 256²/512² ripples) unverified on target hardware.
+  - **Needs the owner's eyes or ears:** everything moving (waves, flow-dragged normals, ripples behind a walker, foam
+    lapping, splash, wake, mist; the Scene view's moving water); the water sounds and the muffle (none ships: a fluid
+    without a sound set is silent); under water (L32's blobby white Snell's window, L33's flat grey-teal band past the
+    split); the far sea's light seam at the detail ring (L35); lava's colour (L34); the wake's square flecks (D915); at
+    low a fluid of more than four waves draws a surface whose waterline split uses all its waves.
+  - **Owner stops:** each fluid's own splash, wake and mist switch (a field beyond W1); per-level fluid fields on
+    `QualityLevelConfig` (not built). D918 is his call (idle editor or moving water).
 
 ## 9. Results
 
@@ -991,6 +1232,560 @@ Causes and fixes (phase-fix agent):
   (the cause of the export reds; "Check flake" under 49a.3). The owner is told.
 - **Acceptance**: `docs/briefs/acceptance-49a.md` (five questions), published with `tools/review/add-phase.mjs`
   (the page keeps 49a and 48). The merge into `main` and the deploy wait for the owner's word.
+
+### 49b opening
+
+- **three.js**: installed 0.187.0 is the newest (npm `latest` 0.187.0; GitHub r187, 2026-10-30); nothing to assess.
+- **The slow list once** (49a's lesson: these files run only in the phase run): all 28 files of
+  `tests/slow-unit-files.json` run on this branch at 3f7269a2, four calls on 4 workers in a capped scope (197, 149,
+  74, 46 s): 28 green, 314 tests, none skipped.
+- **D865 fixed** (e28c61f6). Which commands reach the follow: every command that moves the world's revision goes
+  through `save` and then `farAfter` (strokes, structure, fog, water and spline writes, their undo and redo, prop overlay
+  writes, plant ops); a structure's place follows by `farFollow`; a material set writes no voxel and moves nothing; a sea
+  set skipped its mask while a follow was pending (now it settles the follow first). None of them lost a change. The
+  cause was the reader: a page streaming the far field reads far files between a command and its rebuild, and
+  `farFile` took the cache, behind only by what the follow held, as stale and built it whole (24 minutes on the town),
+  gathering every later change into that build; the follow's own answer was then "being built" (the `follow` with no
+  nodes). A probe on a small world with a far read after each of E12's 16 steps counted 9 whole builds. `farStale` is
+  now the one test for a whole build (the far route, its files, the fine bake's start, the export, a sea set).
+  `tests/integration/voxel-world/voxel-far-follow.test.ts` (over HTTP, real far worker): E12's steps and undos with a
+  far read after each; the world moves 10 revisions and the far route's first ask answers the cache at the world's
+  revision, the follow named with its nodes, no whole build. Broken (the fix stashed): red, the follow has no nodes.
+- **E12 on staging** (`run.mjs pictures --only E12`, a capped unit, 148 s): the town's far cache was current before
+  (world and cache 881, no rebuild needed); E12 laid its five steps, dug three strokes, undid all eight, and its far
+  read at the end found the cache current in 1.9 s (before: 8 revisions behind after 121 s). After the run: world 891,
+  far cache 891, without a manual rebuild. The picture (`~/.cache/thirdlight-phase49/work/49b.open/pictures/E12-world-map.png`,
+  opened) against 49a's pack: **Sees** the whole town from above at 60°, 622 far nodes, the house, mist and lake
+  markers, the Map panel; **Wrong** nothing new (the Problems badge reads 1 where 49a's read 2; not looked into);
+  **Sure** yes, settled in 4.8 s, the jump settled in 53.5 s.
+- **Check**: generators (no change), build, lint, docs check; `tools/gate.sh check` at 867ad5dc RED, 300 s (units
+  961 of 962 green, boot 5 of 5): `voxel-material-looks.test.ts`, its two compiles of one program differed in where
+  `ambientOcclusion` is declared and set; untouched by this work, green in 49a's checks, so it depends on the files
+  before it in the shared worker (three's process-wide node state; not traced). Isolated in `vitest.config.mts` with
+  that reason; `check --failed` GREEN, 35 s. Test time about 6 min of check, the slow list 466 s, E12 148 s.
+
+### 49b.0
+
+- **Built** (4488928e, c3a4d383): three-adapter `fluid-shader.ts` (the program: `applyFluidShader`, `FluidUniforms`,
+  `fluidWaveSum`, `TSL_WAVE_MATH`, `FLUID_TERMS_BY_TIER`, `FLUID_RENDER_ORDER`), `material-library-fluid.ts` (the
+  library's fluid side: clock and waves' wind, the tier, holds, graphs held by fluid draws, `meshWater`),
+  `material-glow.ts` (`recordGlow` moved), `voxel-liquid-draw.ts` rewritten (`VoxelFluidLooks`, a program a liquid
+  material; tops cut into cells; groups by material), `voxel-light-volume-liquid.ts` (the glow grids); project-model
+  `fluid-waves.ts` made generic (`WaveMath`, `waveSum`, `waveFraction(s)`; `waveAt` bit for bit as before);
+  `WindField.waveSample`; the graph's `fluid` node reads `GraphCompileEnv.fluid`; `MaterialLibrary.fluid`,
+  `SceneAdapter.materialLibrary`, the hosts hand it to `VoxelWorldDraws` (the Scene view without holding the clock:
+  `fluidAnimated` false, 49b.4's); the adapter sets the tier each frame; a made spline's water wears
+  `meshWater()`. **Removed**: `installWaterNodes`, `VoxelLiquidLook`, `LIQUID_ROUGHNESS` (the plain look). Defaults
+  in §8 (49b.0). Docs: render spec §1 *The fluid shader* and *Waves*, `voxel-engine.md` §3 *Liquid*.
+- **Tests and what each does with the feature broken** (each break once, then put back; log
+  `~/.cache/thirdlight-phase49/work/49b.0/broken.log`): `tests/fluid-shader-waves.test.ts` (2): the shader's wave sum
+  (`fluidWaveSum`) built as TSL and evaluated on the CPU node by node (constants, uniforms, operators, maths,
+  selects; any other node refused) equals the 108 committed `waveAt` answers bit for bit in doubles, and in 32 bits
+  stays within 0.17 % of the height scale and 0.0017 of the normal (bound 1 %), 4 km out and an hour in; rows past
+  the count are off, 0⁰ reads 1. No WebGPU runs in Node: the WGSL is compiled, not run. Broken: the count switch off
+  (every row summed), both fail; one operation of the shared sum changed, the parity fails.
+  `packages/three-adapter/src/fluid-shader.test.ts` (6): the built-in look compiles on a real liquid part at each
+  tier, the low tier with one colour texture fewer (no scene copy; broken: low refracting, fails); a graph reading
+  all ten outputs of the `fluid` node compiles with no problem through the library onto the liquid's draw, reading
+  its vertex data and the scene's depth, the same graph on a plain mesh reading neither (broken: the node reading
+  zeros on a fluid's draw, fails); a `water` material and `meshWater()` draw the fluid program (transparent, depth
+  written, both faces, moved vertices) and the library animates; no plain look is exported (broken: water built as
+  a plain standard material, fails); the liquid geometry cuts tops on cell corners and groups by material; a lava
+  pool derived from real cells hands the volume one up-facing emitter at its top (3 m, its glow × 16 faces × 0.25 m²),
+  none from the same cells not glowing or from no liquid (broken: liquid not written into the glow grids, fails);
+  `volumeChunkArgs` leaves the grid on liquid- and gas-only entries (broken: the grid sent, fails).
+- **Tests changed**: the WGSL digests of the `water` shader kind re-recorded (`test-wgsl.ts`, `vertex-paint-draw.test.ts`:
+  its program is the fluid shader's; every other kind unchanged); `wgslRenderer` hands the backend its renderer (the
+  depth copy asks it); `voxel-chunk-view.test.ts` reads the liquid's faces and its program's order;
+  `voxel-light-volume-glow.test.ts` builds the look watch with its grids. None archived.
+- **D911** narrowed (its row: the noise and the time term now the CPU's; the zone map and the clock remain); **D913**
+  opened and fixed (a liquid- or gas-only batch reset the volume's grid of its chunk to air). Stored beyond W1–W7 and
+  W3b: none. The bench's lava carries a fluid block (bench data).
+- **Pictures** (`~/.cache/thirdlight-phase49/work/49b.0/pictures2/`, 11 of 11 settled in 282 s; the first take,
+  `pictures/`, had E3 unsettled (the Scene view kept drawing for the held fluid clock: fixed, `fluidAnimated`) and
+  the engine's detail pattern at full slope (blotches of sun glint over every surface: read at a normal map's slope
+  since). Staging's far cache followed the runs (D865 fixed). Opened beside 49a's pack
+  (`gate-phase-20261201-032100`). Motion is unverified (stills). Sees / Wrong / Sure:
+  - L29 lake: the lake now varied blue with soft lighter streaks (the sky in the moving normals), a pale band along
+    every shore where the bed shows through shallow water; the same rim, reeds and level. Wrong: the shallow band
+    reads pale grey-white rather than clear water over its bed (the dug rim's grey under a light tint). Sure: high.
+  - L30 river: the river blue with streaks along its course, a pale stepped band at its near bank (the cut cells'
+    edges through shallow water). Wrong: the stepped bank edge shows more than before. Sure: high.
+  - L31 fall: the strip of steps down the slope now pale grey-blue and see-through. Wrong: still reads as stairs (no
+    fall sheet or mist: 49b.1). Sure: high.
+  - L32 under the lake: sky and the far hills through the surface, the bowl's terraces; a sliver of surface at the
+    upper left. Wrong: seen from below the surface draws no tint (49b.2's). Sure: high.
+  - L33 waterline: the surface edge-on as a pale line at the horizon, the bowl's bed below it clear (the eye just
+    under the moving surface this take; the first take, the eye just over it, showed the bed through a blue tint).
+    Wrong: no waterline split (49b.2). Sure: high.
+  - L34 lava at night: **the lava glows** and lights the trench's walls orange and the far house red (dark before);
+    its sheet reads salmon-white at the middle (its strength-4 glow past the tone curve). Wrong: not orange at its
+    middle. Sure: high.
+  - L35 sea's shore: the sea a lighter blue with a fine glinting texture to the valley's banks. Wrong: the sky black
+    (D900). Sure: high. L36 sea from far: unchanged (no far water, 49b.3). Sure: high.
+  - L26 reeds: the pond inside its kerb a deeper blue with sky streaks, the reeds standing in it. Sure: high.
+  - E3 water body: the selected lake in the yard's hollow drawn in the fluid look (blue, lighter at its rim, still:
+    the Scene view does not animate it yet). Sure: high. E16 wading: Play, the walker in the lake's shallows; the
+    lake in the fluid look with sky streaks; the Problems badge reads 3. Sure: high for the scene, the badge unread.
+  - D362 (TAAU on blended draws): the liquid writes depth and motion, so a still view resolves; nothing smeared in
+    these stills; motion unverified. Reflections from SSR: which tier the pictures draw at was not checked; nothing in
+    them shows a reflection of an object.
+- **Check**: generators (no change), build, lint, docs check by hand; `tools/gate.sh check` at 932df72d RED, 305 s
+  (`gate-check-20261201-170325`: 960 of 964 unit files, boot 5 of 5): the four program-digest tests held the `water`
+  kind's digest recorded before the last shader change (the wave fractions, the detail slope); re-recorded, `check
+  --failed` GREEN, 40 s (`gate-check-20261201-170843`).
+
+### 49b.1
+
+- **Built** (2000deb5, and the docs and bench commit after it): three-adapter `fluid-ripples.ts` (`RippleField`: a
+  `CameraWindow` of 256² × 0.125 m, one pair of `WindowTargets`, one compute step a frame of a damped wave equation
+  from `rippleStepSteps`, the interaction field's state texture read at each texel's centre (`moverPushSteps`), each
+  splash a ring (`ringSteps`); runs only while a fluid is drawn and something presses or splashed in the last 5 s;
+  `fluid-ripples-reference.ts`, the CPU reference in plain arithmetic, test-only); `InteractionField.changing`,
+  `motionTexture`; the material library's fluid side holds the field (`LibraryFluids.ripples`, `rippleFrame`, run after
+  the interaction field's pass); the fluid shader reads it (tops' normals × `foam.interaction`, foam where it is
+  steep) and the graph's `fluid` node's ripple outputs read it in both stages (no longer flat). Runtime
+  `fluid-effects.ts` (`FluidEffects`: splash, wake, mist requests with `source: 'fluid'` and `fluid { kind, strength
+  }`, after each step's fluid events), `VoxelWorlds.afterPhysics` and `fallsIn`, `RuntimeWater.insideNow`; the page
+  rings the ripple field from a splash request. Project-model `fluid-effects.ts` (`FLUID_EFFECT_IDS`, `FLUID_EFFECTS`:
+  splash 40 droplets and a ring of 20 foam puffs, wake 6 flecks, mist a looping 24/s soft rise in the wind; billboards
+  with the player's default sprite, no texture or model); the Basic Kit's `pack.json` ships them as three `setEffect`
+  commands (written by its build script; pack bytes 656,457 B unchanged, 12 commands; `packIds` knows `setEffect`).
+  Defaults in §8 (49b.1). Docs: render spec §1 *Ripples*, `voxel-engine.md` §3 *Liquid* and *Effects on fluids*, §6
+  row 4's users, the MCP tool docs' kit contents, the reference regenerated, `docs/pictures.md` E16.
+- **Owner stop** (§8 49b.1 #1): a fluid's own switches for its splash, wake and mist (off, or another asset) are not
+  in W1; every fluid plays the engine's three. What it needs is listed there.
+- **Tests and what each does with the feature broken** (each break once, then put back; log
+  `~/.cache/thirdlight-phase49/work/49b.1/broken.log`):
+  - `tests/fluid-ripples-parity.test.ts` (4): the pass's per-texel TSL (`rippleTexelNode` with its push from
+    `moverPushSteps` and `ringSteps`) evaluated on the CPU node by node (the evaluator 49b.0 wrote, moved to
+    `tests/support/tsl-cpu.ts`; no WebGPU in Node: the WGSL is compiled, not run) equals the plain-arithmetic reference
+    step within 10⁻¹² relative in doubles and 10⁻⁵ m in 32 bits, on 22 texels (under a walker, on two rings, calm, at
+    the edge and where the window's two-cell move brings in nothing); the reference: a ring reaches 2 m in a second and
+    not 4 m, the same both ways, its energy under 1 % after 4 s more; a walker moving at 1.5 m/s ripples behind it, one
+    standing makes exactly none; the ripples stay on the ground as the window follows a moving eye. Broken: the
+    Laplacian's 4h as 3h, or the ring at its distance not its band: the parity fails.
+  - `packages/three-adapter/src/fluid-ripples.test.ts` (3): no pass and no bytes until something presses, a pass a
+    frame while a walker moves, rest after 5 s quiet, a splash alone wakes it, no fluid drawn lets it rest, nothing on
+    WebGL 2; the pass's WGSL (one store, five loads, one sampled read of the interaction field, a loop, rgba16float);
+    the fluid program with the field reads one more texture and four or more more sampled reads, and a graph's ripple
+    outputs reach the field's texture in both stages (flat without one). Broken: the shader ignoring the field, or a
+    pass that never rests: each fails.
+  - `tools/voxel-bench/fluid-physics.test.ts` (3 new, with the real runtime, Rapier and streamed region files): a
+    gravity body dropped in splashes once (at its point, on the surface, strength over 0.5), one let down 5 cm onto the
+    surface throws none, the player's step off the bank splashes once; a swimmer crossing at 2 m/s leaves 16–20 wakes
+    over 9 m, mostly 15 ticks apart, on the surface in the lake; one that stops leaves none in its last 2 s, one carried
+    along the river none; a pool on a raised block throws mist at its four falls' feet (on the ground, 0.5 m out) when
+    the camera is near, stays without stops for 2 s more, and none 24 m+ away by the still lake. Broken: a splash pushed
+    twice, a splash on every entry, a wake while still, a wake against the ground not the flow, mist with 64 m reach,
+    the velocity read over two steps (D914): each fails its test.
+  - `tests/fluid-effect-assets.test.ts` (3): the three are valid effects with the engine's ids, compile with no
+    diagnostic, name no texture; on the CPU evaluator the splash's 40 droplets rise over 0.3 m, die at the surface and
+    the effect ends, the wake's 6 flecks stay on the surface, the mist loops; the kit's `pack.json` ships exactly them.
+    `packages/backend/src/packs.test.ts`: adding the kit over HTTP stores the three as shipped. Broken: the pack without
+    its `setEffect` commands (both fail), the spray without its kill at the surface (fails). The build script's line
+    removed alone changes no shipped byte (passes: the file is what is checked).
+- **Tests changed**: `fluid-shader-waves.test.ts` (its evaluator moved to `tests/support/tsl-cpu.ts`), the `water`
+  kind's program digests re-recorded (`test-wgsl.ts`, `vertex-paint-draw.test.ts`: its program reads the ripples),
+  `packs.test.ts` (the kit's commands may be `setEffect`). None archived.
+- **D914** opened and fixed (49a.6's fluid event speed read over two steps); **D915** opened (the effects' particles
+  draw as squares without a texture). Stored beyond W1–W7 and W3b: none (the effects are the kit's content, made by
+  existing commands; the request's `fluid` field is a runtime message).
+- **Pictures** (`~/.cache/thirdlight-phase49/work/49b.1/pictures/`, E16, L29, L31, 3 of 3 settled in 124 s; staging's
+  far cache followed, staging stopped by the run). Opened beside 49b.0's (`pictures2/`). Motion is unverified (stills).
+  Sees / Wrong / Sure:
+  - E16 wading: the walker has walked from the shallows into deeper water (the box now stands half under, further out
+    in the lake), the follow camera behind it; a trail of pale flecks on the surface behind it toward the shore (the
+    wake's puffs); the surface round it the fluid look as before. Wrong: the flecks read as flat white squares, not
+    foam (D915); the ripples are not to be told apart from the detail pattern in this still. Problems badge 2 (was 3,
+    not looked into). Sure: high for the walk and the wake's puffs, low for the ripples.
+  - L29 lake close: unchanged (no mover, no splash: the field rests). Sure: high.
+  - L31 fall: unchanged. The mist is played by the runtime, in Play only; L31 is the page's camera without Play, so no
+    picture shows mist (proven by the unit test). Sure: high.
+- **Check**: generators (the reference regenerated), build, lint, docs check by hand; `tools/gate.sh check` at 61f958e3
+  GREEN, 415 s (`gate-check-20261201-175547`: 967 unit files, 4 skipped, boot 5 of 5; load mean 15.6 on the shared
+  host). Test time about 7 min of check, 124 s of pictures, the touched files run by hand while building.
+
+### 49b.2
+
+- **Built** (f37207f3, 14a64c2c, 18edafcc, 46dc9549): voxel `liquid-eye.ts` (`liquidEyeIn`, `liquidSurfaceOver`),
+  `water/ambient.ts` (`surfaceSoundsIn`), `liquidTopOf` exported; three-adapter `fluid-underwater.ts` (`Underwater`:
+  the eye's sources, the pass's uniforms and node, `causticPattern`, `UNDERWATER_TERMS_BY_TIER`), the library's fluid
+  side holds it, `VoxelChunkView.liquidEye` and the chunk draws' kept runs, `VoxelWorldDraws` a source, the post plan's
+  `underwater` stage after the fog volumes (`PostPipeline.update` takes the key light), `fluidWaveHeightAt`, Snell's
+  window in `applyFluidShader`, `SceneAdapter.underwaterEye`; game-host `audio-buses.ts` (`makeMixerGraph`,
+  `muffleSettings`), `GameAudioOwner.setMuffle`, host-audio's `listenerMuffle`; runtime `fluid-ambience.ts`
+  (`FluidAmbience`, `poolAmbient`), `AudioMixer.ambientPlay`/`ambientStop`, `VoxelWorlds.surfacesIn`; project-model
+  `fluidSoundsById`. Defaults in §8 (49b.2). Docs: render spec §1 *Under a fluid*, `voxel-engine.md` §3 *Under a fluid*.
+- **Tests and what each does with the feature broken** (each break once, then put back; log
+  `~/.cache/thirdlight-phase49/work/49b.2/broken.log`):
+  - `tools/voxel-bench/liquid-eye.test.ts` (2): on chunks the real derive made, a lake 26 rows deep across two
+    section tops and a chunk top: the surface found from deep in the lower chunk, in and over its partly filled top
+    cell, over the water within the reach and not past it, none in the wall or outside; a sweep of every point against
+    a reference read of the cells (over 300 inside); a pool on a block: in it and at its lip, none in the air the fall
+    pours through. Broken: no join across runs, the lake fails; no answer over a surface, both fail.
+  - `voxel-chunk-view.test.ts` (1 new): the view's eye from its drawn chunks' runs, the surface as a world height, with
+    its root moved up and turned; a pool walled in and covered (no face drawn) still holds the eye. Broken: runs kept
+    only for parts with faces, the covered pool fails (first try passed: the pool still poured at a side; walled in).
+  - `fluid-underwater.test.ts` (4): the eye from the views (one holding it before a nearer surface under it; the
+    pass's fog, density, caustics and scale from the fluid; shafts off at low; the sun's share and the dusk light; no
+    eye far over: at rest; present only while a view draws liquid); a fluid with caustics off draws none; the pass
+    compiles into an output program (the depth read, 32 sine/cosine terms of the waves, the shafts' 12-read loop,
+    Worley cells, `fwidth`); the surface from below compiles with Snell's window at every tier. Broken: the first
+    view's answer taken (no inside first), fails; shafts on at low, fails.
+  - `tests/fluid-underwater-waterline.test.ts` (1): the pass's waterline at the near-plane points of nine columns of a
+    camera 4 km out (a swell and a lake's waves, three clocks) evaluated on the CPU node by node equals the surface
+    plus `waveHeightAt` bit for bit in doubles, within 1 % of the swell in 32 bits; each column's nine rows split as
+    the CPU says (rows on both sides). Broken: the height read at the still point (no steps back), fails.
+  - `game-host/src/audio-muffle.test.ts` (4): the cutoff by state (out and at 0: 20 kHz; 1: 250 Hz; 0.7 about
+    930 Hz; monotone; past 1 held); the owner's graph puts a low-pass on sfx and voice only, open until told, gliding to
+    the fluid's cutoff and back; a muffle told before the context is its first setting; a context with no filters plays
+    unfiltered; the host tells the owner only on a change. Broken: the filter on the music bus too, fails; told every
+    frame, fails.
+  - `runtime/src/fluid-ambience.test.ts` (2): pooling (two falls in one cell at their middle, nearest first, a liquid
+    naming no sound or a fall under 1 m: none; 20 pools: the nearest 8); loops started and stopped as the set changes,
+    negative handles, the scripts' state untouched and their first handle still 1. `fluid-physics.test.ts` (1 new, the
+    real runtime, Rapier and streamed region files): near the block, the river and the lake, 8 loops (more pools
+    sound): the block's four falls pooled into one at (−14.5, 4, 10), six along the flowing river, one at the lake's
+    west shore; standing still nothing more starts or stops. Broken: no pooling, both fail (four falls); no bound,
+    both fail (10 loops).
+- **Tests changed**: the `water` kind's program digests re-recorded (`test-wgsl.ts`, `vertex-paint-draw.test.ts`:
+  its program draws Snell's window); `fluid-physics.test.ts`'s water carries a sound set and its harness keeps the
+  audio commands. None archived.
+- **Pictures** (staging, capped scope; 3 of 3 settled in 103 s, `~/.cache/thirdlight-phase49/work/49b.2/pictures/`;
+  L32 and L33 again after the caustics' gain, 2 of 2 in 94 s, `pictures2/`; a probe with caustics × 20,
+  `probe-caustics/`, code put back). Opened beside 49b.0's (`49b.0/pictures2/`). Motion and sound unverified. Sees /
+  Wrong / Sure:
+  - L32 under the lake looking up: the bowl's terraces tinted blue-grey and fading into a deep teal fog; the far
+    bank, a green hill in 49b.0, gone into the fog; overhead the surface shows a bright pale window (the sky through
+    Snell's window) with a soft wave-bent edge and teal outside it (the mirrored water); faint light bands on the near
+    terraces. Wrong: caustics barely show at the default strength under the fog (their web is plain only in the × 20
+    probe); the window reads white and blobby (detail normals at full bend from below). Sure: high for fog, tint and
+    window; low for caustics and shafts.
+  - L33 at the waterline: the split across the picture with a thin dark line, sky and hill clear above it, below it
+    the bed tinted teal and fogged (49b.0: no split, the bed clear); the two takes split at different heights (37 % and
+    near the top, following a crest's arch: the clock moved). Wrong: between the split and the far edge-on surface a
+    wide flat grey-teal band (the underside mirrored, unlit). Sure: high.
+  - L29 lake close: as 49b.0 (the eye far over the water draws no pass). Sure: high (looked at; no pixel diff tool on
+    the host).
+- **Stored beyond W1–W7 and W3b**: none (the sound set is W1's; ambient loops and the muffle are runtime messages).
+  No D-row opened or closed.
+- **Not built**: caustics on the ground under shallow water seen from above (cut, §8 49b.2 #7); the eye in mesh water.
+- **Check**: generators (the reference regenerated), build, lint, docs check by hand; `tools/gate.sh check` at c8024f9b
+  GREEN, 376 s (`gate-check-20261201-190002`: 972 unit files, 4 skipped, boot 5 of 5; load mean 20.5 on the shared
+  host). Test time about 6 min of check, 5 min of pictures, the touched files run by hand while building.
+
+### 49b.3
+
+- **Built** (e8d7c8d5, 028412b4, 4e39320b and the docs commit): `@thirdlight/voxel` `far-liquid-build.ts` (`FarLiquidTops`, `farLiquidParent`, `farLiquidLevels`, `farLiquidRects`); workspace `farColumnNodes` takes each region column's tops from the chunks its nodes read (no second read), `buildFarCacheInto` writes every level's channel, `voxel-far-liquid-build.ts` `rebuildFarLiquid` (a changed node column read from its top down until every cell column found its top; its channels and ancestors' written into `Q`, the rest carried); `farCacheStale` builds a cache without the channel again; the far follow gathers liquid-only chunks apart (`FarFollow.add(…, liquidOnly)`), `rebuildFarWorldCache(…, liquid)` builds no node or brick for them; the backend's worker and runner pass them. Page: `regionFarSource` reads `Q` past `FAR_LIQUID_LEVELS` (the far route, Play's route, exports), the far field reads a brick node's channel with it and the far brick job decodes it into rectangles beside its bricks; a node of water and air draws its surface alone; three-adapter `voxel-far-liquid.ts` (`FarLiquidView`, owned by `VoxelFarView`; looks from `VoxelFluidLooks.farLook`), the near cover's `levelZero`. Stats: `far.water`, the bench's `farWater`. Defaults in §8 (49b.3). Docs: format spec W7, render spec §4 *The far fluid draw*, `voxel-engine.md` §3 and §6 row 3.
+- **Tests and what each does with the feature broken** (log `~/.cache/thirdlight-phase49/work/49b.3/broken.log`):
+  - `tools/voxel-bench/far-liquid-channel.test.ts` (slow list, 32 s): real far builds on disk; the hilly world's small lake (1,432 liquid 2 m columns) and the town under a sea 1 m over its ground (the far build composing it from the world's mask: 3,387 of 4,096 columns, every mask column at the sea's height, houses and fences standing out), every lowest-level channel column against a reference that reads the cells column by column; the coarsest level holds water. Broken: a 2 m column water only where half its cell columns are: 57 hilly columns differ. (Broken: the first liquid cell column's surface, not the highest: both pass, the lake and the sea are flat; the highest rule is held by the made case below.)
+  - `packages/voxel/src/far-liquid-build.test.ts` (4, in the check): the top rule on made cells (the highest surface of a column, mist and an opening seen through, a roof and a cave's ground not), a full top cell on a node's top face, the parent's rule and levels, rectangles cover each column once, the far brick job hands back a node's rectangles.
+  - `tests/integration/voxel-world/voxel-far-liquid-follow.test.ts` (real backend over HTTP, its far worker): a dug pit rebuilds 3 nodes and their bricks; water filled into it rebuilds 3 channel nodes, 0 nodes, no brick, every `L` and `B` file byte for byte, the `Q` files written, the pit's column 248 eighths in the water; its file served by the far route and by Play's; the undo the same, the column gone. Broken: no change taken as liquid-only: 3 nodes built, fails. (The first picture run found Play's route refusing `Q` files, the far field there drawing nothing: fixed, 4e39320b, and this test now reads Play's route.)
+  - `packages/three-adapter/src/voxel-far-liquid.test.ts` (2): a far change's rectangles draw one quad at the surface (3 m, 12 by 8 m) in the record's deep colour and roughness, a node of water alone no node draw, a record's change makes it again, removed takes it away; the program compiles (the look attribute, the cover's 3D texture, a discard). Broken: the far view handing the liquid view no change: fails. (Broken: no hiding where level 0 draws: passes; the hiding is judged from pictures.)
+- **Tests changed**: `voxel-far-liquid.test.ts` (a built cache holds an empty channel; a format-3 cache is built again), `voxel-far-fine.test.ts` (a format-2 cache is built again for its channel), `voxel-sea.test.ts` (the breach rebuilt with `rebuildFarWorldCache`, the channel with it, equal to a whole build), `voxel-far-view.test.ts` (the cover's `levelZero`). None archived.
+- **D783 fixed; D782 narrowed** to gas (the stream mips', far nodes' and fine bricks' liquid cells are read by no draw; the far ground fields' water fields still read the far nodes' liquid as of their last geometry build). **D916 opened** (below). Stored beyond W1–W7 and W3b: none (the channel is W7's; `levelZero` and `far.water` are runtime messages).
+- **Staging**: both worlds' far caches built again for the channel (the 8 km `far` 19:55 → 20:24, 30 min at the 10 GB cap); 13 level-2 nodes hold water at rest (the town's ponds), 113 with the bench sea set (`seaprobe.mjs`). A first picture run hit its 540 s timeout mid-way (L5 refused: Play's route, above) and left the bench water's entities (lake, river, fall, five lamps: deleted by hand through commands) and the lake bowl and lava trench dug (left: later runs say "there already" and take the same pictures).
+- **Pictures** (`~/.cache/thirdlight-phase49/work/49b.3/pictures/`, 4 of 4 in 268 s; L29 again alone, `pictures-L29/`; a probe in red, `probe36c/`, proved the far water draws, code put back). Opened beside 49b.0's (L35, L36), 49b.2's (L29) and 49a's pack (L5). Sees / Wrong / Sure:
+  - L36 sea from far: **the sea now shows from 660 m**: a light blue flat band filling the valley from its bend out to the world's edge, its banks following the valley's sides; the grass round it as before. Wrong: the sky black from the horizon up (D900); the far water reads a light sky blue, not the black (it reflects the environment, not the black backdrop). One flat colour, no detail. Sure: high.
+  - L35 sea's shore: the near sea as before (textured, glinting); past it, where the valley runs on toward the edge, the far sea now drawn as a paler, flat, almost white-blue sheet up to the horizon line, where 49b.0 showed the valley's far banks and floor dry. Wrong: the seam reads as a straight light band where the near sea ends (the detail ring's chunk edge): the far sheet is lighter and flat (the far look, fog) against the near's darker glinting water. Sure: high.
+  - L29 lake close: the lake as 49b.2; behind it, the river past the detail ring is now a thin pale water line where 49b.2 showed a dotted dark row (its bed). Wrong: the main pack's L29 was refused by its counts (D916), the retake alone too, though the picture draws the scene. Sure: high for what it shows.
+  - L5 far view: no change seen (no far water in its frame; the town's ponds lie inside the detail ring). Sure: high.
+  - D900: the far water does not read the black sky. Medium and high: not taken (the bench takes low).
+- **Check**: generators (no change), build, lint, docs check by hand; `tools/gate.sh check` at e23a3e58 GREEN, 340 s (`gate-check-20261201-210717`: 975 unit files, 4 skipped, boot 5 of 5; load mean 10.9). Test time about 6 min of check, about 25 min of pictures and probes, a 30 min far rebuild of staging.
+- **Not built**: the sea's horizon past the far nodes (cut, §8 49b.3 #5); far water in fine nodes (levels 0–1, worlds baked finer than 2 m) and the mesh fallback; the page refreshing only the channel of a liquid-only change (the far field reads the changed ancestors' nodes again as for any change; the backend builds no node).
+
+### 49b.4
+
+- **Built** (6fda87ce, f0c6cc83, b036f0d9, 8791fe62, fa57efb3, c31f26d3, ba1ef4ea): project-model `fluid-presets.ts`
+  (`FLUID_PRESETS`, `fluidPreset`, `liquidPresetMaterial`, `presetIsFull`) and value subpaths `voxel-fluid`,
+  `fluid-presets` for the editor (their own boundary commit); editor `session/fluid-edits.ts` and
+  `ui/material/FluidCard.tsx` in the voxel section of a liquid; `MakeMedium` opens the presets; `session/world-water.ts`,
+  `ui/water/WorldWaterFields.tsx`, a body's Source switch; the `voxelWorld` descriptor's two height handles (a scene
+  height with no value draws no ring); the Sculpt rail's Water table preview (`VoxelStroke.waterTable`, the arming's
+  `waterTable`); the Flow rail (`flowGuideCreate`, the fill gesture's `flow` kind, `voxel-flow-arrows.ts`, the worker's
+  `flowArrows` message, voxel `water/flow-arrows.ts` `flowArrowsIn`); the Scene view's moving fluids
+  (`fluidAnimated` on, `ViewMarks.ask/begin/asked`, `MaterialLibrary.animated(besidesFluids)`). Defaults in §8 (49b.4).
+  Docs: `voxel-engine.md` §6 row 8, `docs/pictures.md` (E17, E18, 54 pictures), the component reference regenerated.
+- **Tests and what each does with the feature broken** (log `~/.cache/thirdlight-phase49/work/49b.4/broken.log`):
+  - `tests/integration/voxel-world/voxel-fluid-editor.test.ts` (9, a real backend over HTTP, a world on disk; each
+    control's edit built by the editor's session function): all 35 fields of the block set by their control's value,
+    read back from the files and cleared to nothing (the record ends as made); each preset applied (a full block, its
+    colours; lake after acid takes the glow away; a field changed after keeps the preset's name); a graph material's
+    graph copied in and the built-in look back; a material made from each preset; a body's Source on and off; the sea
+    and the table on at the object's height, changed, off, a terrain liquid refused; both rings dragged (their grips,
+    the commit sent, snapped to 0.25 m) and no ring on a world with neither; a dig armed with the preview on carries
+    `waterTable` and its water box lies under the table, off stays dry, an Add carries none; a flow guide laid (one
+    scene change, no voxel) and the arrows over a bench-generated pond: none still, along the stored guide (+x, the
+    point form's answer at each, full speed at its middle). Broken: a preset keeping the old glow (2 fail); the unset
+    ring guard gone (fails); the stroke never sending the preview (fails); the arrows read without the guides (fails).
+    (A group left empty by a clear passes broken: the backend's canonical form drops it.)
+  - `voxel-fill-tool.test.ts` (1 new, the brush tool with a fake pick in Node): the arrows read round the pointer, not
+    again under 2 m, a drag sends one `createEntity` of the guide, read again 0.6 s after it was made, gone on another
+    rail.
+  - `tests/scene-view-fluids.test.ts` (3): the marks' frames (a fluid alone leaves the signal at 0; a fade beside it
+    holds it until it stops); the Scene view's liquid holds the clock and asks with `animated(true)`; no editor source
+    names the settle (`FluidSettle`, `WorldSettle`, `settleStep`, `VoxelWorldHost`). Broken: fluid frames counted
+    (fails). `fluid-shader.test.ts`: with the wind held the mesh water's library is animated, not besides fluids.
+    Broken: the fluids counted besides (fails). `picture-list.test.ts`: the list's bound 54.
+- **Pictures** (yard and staging, capped units; `pictures/` E3 of four, `pictures2/` E17, `pictures3/` L34 and E18, all in
+  `~/.cache/thirdlight-phase49/work/49b.4/`; the first E18 did not arm (the Guide tile not clicked), the second did not
+  settle (the screen's pointer kept moving): the screen fixed. Staging's far cache current before (1051) and after
+  (1078, the bench's steps and undos). Opened. Motion unverified (stills). Sees / Wrong / Sure:
+  - E3 water body: as 49b.0's (the lake blue with sky streaks, lighter at its rim, its ring); the Inspector's water
+    section now shows Source (off); the picture settled with the fluid moving. Wrong: nothing new. Sure: high.
+  - E17 Fluid card: the lake beside the water material's Inspector: Fluid, the preset Lake with Apply, "Started from
+    Lake", the look on the built-in fluid look, Look open with "10 set" (deep and shallow colour swatches, absorption
+    0.15 … fresnel 3, glow off), each set field's × beside its label. Wrong: the asset pickers' "— the engine's own —"
+    is wide; the Waves group is below the fold. Sure: high.
+  - E18 Flow rail: the world mode's Flow rail (Guide armed; speed 1, width 4, falloff 4), the status "Flow guide made…",
+    14 thin blue arrows over the lake all pointing the drag's way (west to east), the pointer's cross on the water.
+    Wrong: the arrows are faint against the water; the drag's end met the far bank, so the stored guide rises 1.5 m
+    (`{at: [8, 1.5, 2]}`). Sure: high.
+  - L34 lava at night (preset at 0.8): the trench's sheet a pale peach-orange, its rim lit warm; against 49b.0's
+    salmon-white (4) less white, against the 1.5 probe (salmon-pink) more orange. Wrong: still pale at its middle, not a
+    deep orange; the walls lit a little less than at 4. Sure: high for what it shows; whether it reads as lava is the
+    owner's.
+- **Unverified**: a real pointer on the sea's and the table's rings, on the table preview's switch and on the card's
+  fields past the preset (proven by the session functions over HTTP and a fake pick); the Flow drag and the preset
+  were done with the browser's pointer in E17 and E18. Fluids moving in the Scene view (stills). Stored beyond W1–W7
+  and W3b: none. D910 fixed (8791fe62); no D-row opened.
+- **Check**: generators (the component reference regenerated with the descriptor's handles, committed with them),
+  build, lint, docs check by hand; `tools/gate.sh check` at 8c3c880d RED, 353 s (`gate-check-20261201-220313`: 976 of
+  977 unit files, boot 5 of 5; load mean 14.1): `voxel-sea.test.ts`, two far-route reads "fetch failed" (ECONNRESET)
+  in the shared worker, untouched by this work and green alone: isolated in `vitest.config.mts` with that reason (the
+  same kind as `voxel-guide.test.ts`); `check --failed` GREEN, 58 s (`gate-check-20261201-221015`). Test time about 7
+  min of check, about 9 min of pictures (three runs), the touched files run by hand while building.
+
+### 49b.5
+
+- **Built** (92051f6a, 1d6f3714): project-model `FluidTierSettings` and the tier table's `fluid` row, `levelLighting`'s
+  `fluid`, `FLUID_RIPPLE_BUDGET_BYTES_BY_TIER`, `FLUID_RIPPLE_TEXEL_BYTES`, `SCENE_COLOUR_BUDGET_BYTES_BY_TIER`, the frame
+  budget's `settleCellsPerTick`; shared `MEMORY_BUDGET_IDS` + `fluidRipples`, `sceneColour`; three-adapter: the fluid
+  shader, the voxel liquid draw, the library's fluid side and the underwater pass read the tier's row
+  (`FluidLibrary.terms()`), the shader's vertex stage sums the tier's `waveRows` (`fluidWaveSum(…, rows)`,
+  `fluidGraphInputs(…, terms)`), `RippleField(interaction, texels)` with `size` and `resize`, its bytes registered under
+  `fluidRipples`. Removed (moved): `FLUID_TERMS_BY_TIER`, `FluidTerms`, `FLUID_REFRACTION_SCALE`,
+  `UNDERWATER_TERMS_BY_TIER`, `UnderwaterTerms`, `RIPPLE_TEXELS`. Defaults in §8 (49b.5).
+- **Docs**: the manual's `features/voxel/fluids.md` and `features/voxel/fluids-in-games.md` (the chapter's index, water,
+  materials and limits pages, the lighting tiers' line in `features/debugging.md`); MCP `tool-docs.ts` (a Fluids
+  paragraph in the voxel areas: the block, presets, a graph, `source`, `sea`, `waterTable`, a spline's `flow`, what
+  runs in a game); `skills/thirdlight` (SKILL §5, traps); `voxel-engine.md` §2 (*Fluids*: the data), §3 (*Fluids* as one
+  account: the surface, ripples, tiers, the sea, flow, the settle, waves, queries and swimming, effects, no buoyancy;
+  *Under a fluid*; *Liquid past the detail ring*), §6 rows 1, 3, 4, 5 and 7, §7, with no item ids left in it; the
+  render spec's tier rows; the reference regenerated (`limits-project-model-3.md` new: the limits page split).
+- **Tests and what each does with the feature broken** (log `~/.cache/thirdlight-phase49/work/49b.5/broken.log`):
+  - `project-model/src/quality-levels.test.ts` (2 new, 2 changed): the `fluid` row per tier (low's cheap set, ripple
+    sizes powers of two, wave rows within the set, no tier below low, low at least the default count), a level reads
+    its tier's row and its own `reflections` lays over it; every tier's `settleCellsPerTick` is the voxel constant and
+    its `fluidSettle` slice; the memory rows' bytes and sums. Broken (low refracting and gathering shafts): 3 fail here.
+  - `three-adapter/src/fluid-shader.test.ts` (changed): the built-in look at each tier, low one colour texture fewer
+    and 2 × (8 − 4) fewer sines and cosines than medium (its four wave rows), high's program medium's. Broken (every
+    row summed whatever the tier; low refracting): fails.
+  - `three-adapter/src/fluid-ripples.test.ts` (1 new): a material library's field takes the tier's size before the
+    fluid programs are made again (medium 256 by default; low 128, high 512, a repeat no change), its targets at
+    512² after a pass at high, its bytes within the tier's row and counted under `fluidRipples`, back at low its
+    ripples dropped. Broken (no resize at the tier's change): fails.
+  - `three-adapter/src/fluid-underwater.test.ts` (changed): no shafts at low from the tier's row. Broken (low gathering
+    shafts): fails. `game-host/src/page-memory.test.ts`, `tests/fluid-ripples-parity.test.ts` (its reference at the
+    default tier's size) changed for the new rows and names. None archived.
+- **The manual chapter test** (`tools/manual-voxel-chapter.test.mjs`), `tools/manual-links.test.mjs`,
+  `tools/retired-names.test.mjs`, `tools/gen-reference.test.mjs`, `tools/skill.test.mjs` (after the commit: it reads
+  the committed skill): green. `node tools/check-docs.mjs`: green.
+- **Perf** (the phase run's perf step alone: `run.mjs headroom --quality low --rounds 1 --copies none --scales none`
+  in a capped scope, staging's far cache current at 1078, staging stopped after; the report written beside the
+  earlier ones in a copy of the reports folder, `~/.cache/thirdlight-phase49/work/49b.5/perf/perf-report.md`, so the
+  close's run still reads 49a's as its previous): low tier, 1280 × 720 at its 30 Hz cap, host load 4.0 at the start.
+  | | 49b.5 (92051f6a) | 49a (f1be8605) | 48 (2026-11-30) |
+  |---|---|---|---|
+  | frame rate, missed / drawn | 30 fps, 2 / 89 | — (GPU measurement failed) | 29.8 fps, 1 / 89 |
+  | frame p50 / p95 | 33.1 / 38 ms | — | 33.4 / 36.4 ms |
+  | GPU frame | 24.34 ms | — | 12.28 ms |
+  | near / far / lighting | 5.07 / 3.18 / 5.28 ms | — | 6.26 / 3.06 / 4.89 ms |
+  | shadows / post | not readable / not readable | — | 1.74 ms / not readable |
+  | page heap / GPU memory | 671 / 922 MiB | 670 / 1,080 MiB | 579 / 1,034 MiB |
+  | world fill | 6.3 s | 10.3 s | 7.2 s |
+  The GPU frame is the series' highest (12.3–21.0 ms in the six runs from 2026-11-25 to 49a's start), with near, far
+  and lighting inside their earlier ranges: the rise lies outside the measured categories. The measurement names no
+  fluid category: the liquid draws go with whatever hides them, the ripple compute and the underwater pass with
+  none, so **the fluid passes' share is not separable from this run** (at low: no scene copy, no shafts, the 16 m
+  ripple field resting with nothing moving, the underwater pass off over the town). Medium and high not run:
+  unverified on target hardware. Recorded, never a gate; one run on a shared host.
+- **Check**: generators (the reference regenerated, committed), build, lint, docs check by hand; `tools/gate.sh check` at
+  fc3942e2 RED, 331 s (`gate-check-20261201-223944`: 976 of 977 unit files, boot 5 of 5; load mean 10.8):
+  `tools/voxel-bench/fluid-physics.test.ts`'s ambient sound test pooled the block's four falls at x −14 for −14.5 (a
+  loop keeps the place its first sweep gave it, and that sweep ran while one side's chunk was still arriving; the
+  harness waited for the lake and the river only, as the mist test's note already says). Fixed in the test (86b285be:
+  it waits for the block's pool and the ground beside its four lips); `check --failed` GREEN, 131 s
+  (`gate-check-20261201-224617`). Test time about 8 min of check, the perf run about 4 min.
+
+### 49b.6 close fixes
+
+- **Fixes (agent A)**, each with a unit test run red with its fix taken out (logs `~/.cache/thirdlight-phase49/work/49b.6/broken-*.log`):
+  - **Staging drift** (7f631a07): 49b.3's cut picture run had left the lake bowl and lava trench dug in staging's town (`voxel-slice`, world `far`). `tools/voxel-bench/far-world.ts` now runs the generator a chunk column at a time (`farWorldColumnFiller`, `farWorldChunks`; the region writer on it, five columns written byte for byte as before). bench-water `takeOutBenchWater`: the bench's objects deleted, its sea taken off, the ground the digs take set back from the generator's values (`set` strokes, one a value), the lava material deleted; `placeBenchWater` runs it first and refuses a step still there; `run.mjs bench-water remove` by hand. Staging: 6,344 cells set back through the commands (the generator's dug set, equal to the drift's count); proof: five region columns (61,440 chunks: the town's four and the fall's) read cell for cell against the generator's output, 0 differing (before: 10 chunks, 6,344 cells, all in the bowl and trench); again after the picture run below. Tests: `bench-water-cut.test.ts` (real backend, a world of the generator's chunks: placed and left, placed again with every step written, taken out, every dug cell as generated; red without the take-out), `bench-water.test.ts` (sea and objects taken out, a step found after the take-out stops the run).
+  - **D916** (7ad90a8b): the settle took a world that had not begun to stream (all-zero counts, nothing pending) as still; the refused takes settled in 20.1 s on zeros (good takes 49–51 s), then waited 31.7 s for the light volume, so the picture showed what the counts missed. Not reproduced with the digs left (`probe-L29-old`: 188 chunks): the late start is not the leftovers'. `lighting-cameras.ts` `shotSettledAfter`: still only from the first sample with a chunk or far node drawn (test red with the rule taken out).
+  - **D915** (428da4db): the Basic Kit's `basic-soft-dot` (64 × 64, white, alpha (1 − r²)², ETC1S sRGB KTX2 with mips, 1,556 B, made by `build-basic-kit.mts`, same bytes each run) named by all four billboards of splash, wake and mist through the existing `texture` field; no new field. `tests/fluid-effect-assets.test.ts` transcodes the shipped file (round, clear corners and rim). The wading screen imports it on staging from a folder of its own and takes it out.
+  - **D919** (5ad01d41): `voxel-sea.test.ts`'s export: the runtime's far field over the built export's far source draws the shipped channel, node for node the backend cache's rectangles (red with the channel's files left out of `shippedFarSource`).
+  - **D920** (4856c7a2): `VolumeLiquidGlow.bytes` counts each glow grid copy (78,608 B each) in `pageBytes` (the `voxelStream` row); the volume's chunk edge and grid side defined once in its layout (`VOLUME_CHUNK_EDGE`, `VOLUME_GRID_SIDE` from `shaderGridSide`), imported by colours, emitters and the glow (`voxel-light-volume-liquid.test.ts`).
+- **Pictures** (`~/.cache/thirdlight-phase49/work/49b.6/fix-pictures/`, 4 of 4 settled, 276 s), opened beside 49b.3's L29, 49b.1's L31 and E16, 49b.4's L34. Sees / Wrong / Sure:
+  - L29 lake close: counted (188 chunks, 1,072 far nodes, 99 far water quads; not refused). The lake as before. Wrong: the river past the detail ring is its dotted dark bed again with a short pale piece, where 49b.3's (refused) take had a continuous pale line (D922); a faint darker band runs across the grass at the far ring. Sure: high.
+  - L31 fall: the fall's upper half now draws as a continuous blue water band down its channel where 49b.1 showed the dark cut; the near steps as before. Sure: high.
+  - L34 lava at night: no change seen (D920 changes bytes only). Sure: high.
+  - E16 wading: the pale square flecks behind the walker are gone; no wake fleck can be made out in the still (soft dots at half alpha on bright water); the sprite shows as a round soft dot in the asset browser. The framing differs (the walker nearer the lake's edge). Motion unverified. Sure: medium.
+- **Staging** left stopped; far cache revision 1125 = the world's 1125; no bench folder left.
+- **D-rows**: D915, D916, D919, D920 fixed; D922 opened; D917 (agent B), D918 (owner's call), D921 open.
+- **Check**: generators (no change), build, lint, docs check by hand; `tools/gate.sh check` at 8db0c553 RED, 369 s (`gate-check-20261201-233252`, load mean 20.4): `fluid-physics.test.ts` (the four falls' loop pooled from three: the wait now asks the runtime's own `fallsIn` for the block's four falls, as the sweep reads them) and `voxel-sea.test.ts` (ECONNRESET on a GET after the far build: an idle keep-alive socket the backend had closed; its JSON GETs resend once on that reset); `--failed` at d5fd7dd3 GREEN, 129 s (`gate-check-20261201-234256`). Test time about 9 min of checks, 8 min of pictures and probes.
+
+### 49b.6 perf (D917)
+
+- **Question**: 49b.5's headroom run read the low tier's GPU frame at 24.34 ms against 48's 12.28, near, far and
+  lighting unchanged. Is the rise 49b's fluids, and which part?
+- **Built** (agent B): the GPU measurement's seventh category `fluids` (project-model `GPU_PASS_CATEGORIES`, held against
+  the `render` row in `GPU_PASS_BUDGET`): `voxel-world-draws.ts` registers every world's liquid near and far (the liquid
+  meshes and the far water quads hidden, a world made while hidden starts hidden), `material-library-fluid.ts` the
+  ripple pass (held still) and the underwater stage (at rest: its body skipped; the post stack is not built again for a
+  hide, a first version that rebuilt it read about 1 ms lower than the same hide without the stage, likely the build
+  timed in the windows). Near and far still hide their whole chunks and nodes, liquid with them. `perf-report.mjs` and the headroom
+  summary print it. Bench switches, passed to Play: `?voxelLiquid=off` now reaches a world's own view and its far
+  water (it reached only structure grids), `?fluidUnderwater=off` leaves the stage out of the post output,
+  `?fluidLook=flat` draws the look without its detail pattern (no noise reads). The near liquid's triangles are in the
+  world stats (`liquid`). Test `three-adapter/src/fluid-gpu-hides.test.ts` (a real world with a pool through the real
+  derive and join, the real material library): the category's passes registered, hidden together and nothing else,
+  shown again, a world made while hidden drawn hidden, no ripple pass while hidden, the stage at rest with the eye in
+  the pool; the switches. Broken (the world's registration taken out): red (`broken-fluids-category.log`).
+- **A/B** at one commit (b7c5bdd7 plus the category; the runs before the stage's hide changed, a-5 after it), staging's
+  8 km town, low, WebGPU, 1280 × 720 at the 30 Hz cap, `run.mjs headroom --quality low --rounds 1 --copies none
+  --scales none` (the phase run's perf step) in a 6 G scope, alternating, 2026-12-01 23:51 to 2026-12-02 01:08 UTC
+  (`~/.cache/thirdlight-phase49/work/49b.6/perf-ab/`; load: the 1-minute mean at the start → end). Near liquid: the
+  stats' triangles at the fill (the orbit's place); far water 13 nodes, 18 quads in every run that draws liquid.
+
+  | run | variant | load | GPU frame | resolution | near / far / lighting | post | fluids | frame p50 / p95, missed | near liquid tris |
+  |---|---|---|---|---|---|---|---|---|---|
+  | a-1 | as is | 9.9 → 3.8 | 7.64 | 1.63 | 5.62 / 3.50 / 5.71 | −2.25 | −1.16 (below) | 33.4 / 39.4, 3 | 1,080 |
+  | b-1 | liquid off | 4.1 → 4.9 | 22.93 | 2.07 | 4.53 / 3.76 / 5.75 | −2.86 | absent | 33.2 / 41.0, 4 | 0 |
+  | c-1 | stage out | 4.6 → 5.0 | 15.52 | 0.79 | 5.93 / 4.05 / 7.43 | −3.73 | 1.21 | 33.3 / 42.6, 5 | 2,328 |
+  | d-1 | flat look | 4.8 → 4.1 | 12.49 | 1.34 | 5.76 / 2.70 / 5.84 | −4.58 | −0.69 (below) | 33.3 / 44.3, 5 | 1,080 |
+  | d-2 | flat look | 4.1 → 2.8 | 15.14 | 1.32 | 4.30 / 2.28 / 7.54 | −2.11 | −0.18 (below) | 33.4 / 38.2, 2 | 1,592 |
+  | c-2 | stage out | 2.8 → 3.3 | 13.88 | 2.46 | 5.59 / 3.22 / 5.60 | −3.92 | 1.63 (below) | 33.2 / 37.2, 3 | 1,332 |
+  | b-2 | liquid off | 3.3 → 2.9 | 17.69 | 1.31 | 6.25 / 3.91 / 5.26 | −4.33 | absent | 33.3 / 39.2, 1 | 0 |
+  | a-2 | as is | 2.9 → 2.5 | 12.24 | 1.18 | 5.01 / 2.81 / 5.64 | −4.09 | 0.92 (below) | 33.2 / 39.8, 2 | 1,664 |
+  | b-3 | liquid off | 2.3 → 2.7 | 10.91 | 1.31 | 6.25 / 4.60 / 6.31 | −2.59 | absent | 33.2 / 39.8, 1 | 0 |
+  | a-3 | as is | 2.6 → 2.7 | 19.19 | 1.70 | 4.32 / 2.51 / 4.89 | −4.12 | −0.62 (below) | 33.5 / 36.6, 0 | 416 |
+  | d-3 | flat look | 2.7 → 3.2 | 23.30 | 2.98 | 6.08 / 2.83 / 5.45 | −4.28 | −0.64 (below) | 33.0 / 39.2, 2 | 1,996 |
+  | c-3, c-4 | stage out | 3.2 → 1.3, 1.2 → 2.2 | no reading | — | — | — | — | 33.1 / 36.7, 0; 33.2 / 53.0, 5 | 1,332; 1,664 |
+  | a-4 | as is | 2.0 → 2.1 | 14.12 | 2.01 | 4.82 / 2.53 / 5.23 | −1.93 | 1.24 (below) | 33.5 / 36.3, 0 | 416 |
+  | c-5 | stage out | 1.9 → 3.2 | 7.84 | 0.87 | 5.06 / 3.53 / 5.91 | −3.84 | 1.07 | 33.3 / 37.4, 0 | 1,664 |
+  | a-5 | as is (stage at rest for the hide) | 7.1 → 3.4 | 13.14 | 1.36 | 5.74 / 3.62 / 5.25 | −3.64 | 0.82 (below) | 33.2 / 36.0, 0 | 0 |
+  | a-6 | as is | 3.3 → 2.1 | no reading | — | — | — | — | 33.5 / 38.8, 1 | 2,328 |
+
+  Medians of the GPU frame: as is 13.14 ms (7.64–19.19, five runs), liquid off 17.69 (10.91–22.93), stage out 13.88
+  (7.84–15.52), flat look 15.14 (12.49–23.30). Three runs of seventeen gave no GPU reading (the ballast doubled to
+  4,096 copies without a window past the cap, then windows without frames: D923). **48's commit not run**: a worktree
+  of f9367f3d (main before 49) built (its node_modules linked to this worktree's, the lockfile the same; its dependency
+  check refused the linked tree, the bundles built) over a copy of staging's data root never drew a far node in 7 min
+  (its engine is older than the 8 km world's 49a far cache and liquid); the worktree and the copy were removed.
+- **Conclusion**: the rise is **not the fluids**. The GPU frame (the ballast line's intercept) moves 7.6 to 23.3 ms at
+  one commit on one route with nothing changed, wider than 48's 12.28 to 49b.5's 24.34; with the liquid not drawn it is
+  no lower (median 17.69). The `fluids` category, read in the same frames, is under the measurement's resolution in
+  every run with the stage in (−1.16 to 1.24 against 1.2–2.0 ms), and about 1.1–1.6 ms in the two runs without the
+  stage that resolve (c-1, c-5: liquid draws and the resting ripple field). Near, far and lighting hold their ranges in
+  every variant. No cut is made: nothing at low shows a cost the A/B can tell from its spread; the frame's p50 is 33.0–
+  33.5 ms (the cap) in every run. Medium and high (the colour copy, shafts, 256² and 512² ripples) not run: unverified
+  on target hardware. Remains on the performance pass's list (`docs/perf-recommendations.md` row 50): the GPU frame as
+  a phase-to-phase number, and the fluids' share at a fixed clock.
+- **D-rows**: D917 fixed (measured and attributed); D923 opened (the GPU measurement's empty runs).
+- **Check**: generators (the limits reference for `GPU_PASS_BUDGET`), build, lint, docs check by hand; `tools/gate.sh check`
+  at c6506afb GREEN, 341 s (`gate-check-20261202-011304`: 980 unit files, boot 5 of 5; load mean 10.7). Test time about
+  6 min of check, 70 min of bench runs. Staging left stopped, its far cache at 1125.
+
+### 49b.6 phase run
+
+- **The run** (`tools/gate.sh phase` at 2423ac76, logs `~/.cache/thirdlight-logs/gate-phase-20261202-011917`, 2,946 s,
+  memory peak 9.7 GB, load mean 5.1, peak 15.8), its summary line by line:
+  - build: done (27 s).
+  - lint: clean (95 s).
+  - unit: RED, 1 of 1,013 files (1,008 passed, 4 skipped, 583 s): `tools/voxel-bench/far-world.test.ts`, a stale
+    expectation (it predated 49b.3's liquid channel: a format-4 build carries the channel at every kept level), fixed by
+    the lead at f1428ccb.
+  - boot: 5 of 5 (27 s).
+  - perf: 29.9 fps with no load, GPU frame 13.35 ms, page heap 555 MiB (217 s; recorded, never gating).
+  - pictures: 54 of 54 taken and settled (1,997 s), pack `~/.cache/thirdlight-pictures/gate-phase-20261202-011917`
+    with `read.md`. The read: 32 as before, 13 changed as expected; D924 (E12), D925 (L35, L36), D926 (L32), D927
+    (L11, L13–L15) opened, D922 (L29) and D900 named again.
+- **Causes and fixes (agent C)**, each with a unit test run red with its fix taken out where one can be written (logs
+  `~/.cache/thirdlight-phase49/work/49b.6/broken-d924-eye.log`, `broken-d925-first-sea.log`):
+  - **D924** (a7249445): the map drew nothing new. The underwater pass's eye (49b.2) looks the camera's chunk up each
+    frame through the chunk view's `chunkKey`, which throws past the world's box; the map's camera is 9.8 km up, so every
+    map frame failed (`render_failed`, no console error: a probe of the view's frames read 0 drawn after M) and the
+    canvas kept the frame before the map (the close roof). The level-0 lookup of the liquid and gas eyes answers nothing
+    there (`voxel-chunk-view.ts`); `voxel-chunk-view.test.ts` asks the eye 9.8 km over, past a side and under the floor
+    (red: "chunk (0, 868, 0) is outside the world"). The Problems badge (7 in the run, 4 in the retake, 1 on a fresh
+    staging): 1 retired-systems line (as in 49a) and refused bench commands, each a Problem: the bench water's take-out
+    deleting a lava material that is not there (once a water run, once the wading screen) and the flight camera's
+    behavior published again; no product problem and no missing asset. E12 and E16 now list them in their facts.
+  - **D925** (ede37d96): the backend never built the sea. `VoxelWorlds.scenesChanged` keeps each world's sea to tell
+    a change; the first voxelWorld change a process sees had nothing before it and was taken as the start, and a
+    picture run starts staging and sets the bench sea before any other such change (a probe: no channel column over
+    the valley 140 s after the set; set again in the same process: 42 level-2 nodes in 10 s). The seas are recorded
+    when a project's world is first read (`OpenWorlds`' opening hook), and before that a world whose far cache holds
+    no mask counts as having had none. `voxel-sea-restart.test.ts` (two backends on one data root: the sea set as the
+    first command after a start; a new level after a start with the world read first by a stroke; each against a
+    whole build byte for byte): red without the fix. Also `voxel-sea.test.ts` gained a sea set right behind two
+    digs whose far rebuild has not landed (green before and after: not the cause). The bench placed no water when
+    only sea cameras were asked (`light-shots-cli.ts`): fixed with it.
+  - **D926** (dde9ef15): the shaft gather clamped its samples onto the picture's edge; toward a sun off the top, every
+    pixel whose way left the picture within reach read the edge's surface (lit), the rest did not: one straight line.
+    A sample past the edge now sees nothing. Lighting elsewhere unchanged (the pass's other terms untouched). No unit
+    test: a screen-space gather has no CPU twin to hold it against; the compile test holds; proven by the picture.
+  - **D922** cause found, not fixed: the far field makes the nodes wholly under the near field's load cylinder last
+    (`far-field.ts` `todoList`, `underNear`), so under the level-1 ring coarse stand-ins stay, and their channel (the
+    parent's rule) loses a 4 m river; the level-1 ring draws no liquid (`voxel-chunk-view.ts`, level 0 only). 49b.3's
+    take had no near chunks in yet (D916's late start), so level-2 nodes drew the river: that pale line was the
+    transient. A backend probe after placing the water: 312 liquid columns in the river and lake's level-2 nodes, so
+    the channel is right. Fixing it is a far-work and memory trade (refine the liquid nodes under the level-1 ring, or
+    draw level-1 liquid with its mips refreshed for liquid, D782): left for the lead or the owner.
+  - **D927** (not changed, the owner's question): from above a pond reads grey-violet because at a steep angle the
+    surface reflects little (the fresnel term is low), the Lake look's absorption over a 1–2 m deep pond barely tints
+    the light, so the dug bed (grey stone and dirt) shows through under a weak blue; at a low angle the same water
+    reflects the sky and reads blue.
+- **Retakes** (`~/.cache/thirdlight-phase49/work/49b.6/fix-c-pictures/`, 6 of 6 settled, 389 s; staging's far cache
+  current at the start), each opened beside the run's take and the good ones (49a's pack, 49b.open's E12, 49b.3's L35,
+  L36). Sees / Wrong / Sure:
+  - E12 world map: the whole town from above again, as 49b.open's take (the terrain, the snow ridge, the markers: the
+    lake's ring, the house, the mist's box); settled in 4.8 s, 622 far nodes, no near chunk. Wrong: Problems 4 (above).
+    Sure: high.
+  - L35 sea's shore: the far sea is back past the near sea, a pale flat sheet to the horizon as in 49b.3's take (412
+    far water quads, 49b.3: 412); the near sea as before. Wrong: the seam where the near sea ends (as 49b.3); the sky
+    black (D900). Sure: high.
+  - L36 sea from far: the sea fills the valley to the world's edge as in 49b.3's take (382 quads, 49b.3: 382). Wrong:
+    D900. Sure: high.
+  - L32 under the lake: no shafts and no hard line; Snell's window a soft bright shape without the sharp pale triangle,
+    as 49b.2's take. Wrong: none new. Motion unverified. Sure: high.
+  - L29 lake close: as the run's take (135 far water quads against 99: the lake's nodes); the river past the near ring
+    still its dotted bed with a short pale piece (D922, above). Sure: high.
+  - E16 wading: as 49b.6 fix A's take (the walker in the shallows, the lake, the soft-dot sprite in the asset list).
+    Wrong: Problems 4 (above). Motion unverified. Sure: medium.
+- **Staging** left stopped; far cache revision 1337 = the world's 1337; no bench object left (five objects, as
+  generated), the sea off.
+- **D-rows**: D924, D925, D926 fixed; D922 open with its cause; D927 the owner's question.
+- **Check**: generators (no change), build, lint, docs check by hand; `tools/gate.sh check` at 3d547f77 GREEN, 322 s
+  (`gate-check-20261202-031910`: 981 unit files, 4 skipped, boot 5 of 5; load mean 10.2). Test time about 6 min of
+  check, 25 min of pictures and probes.
+
+
+### 49b.6 the close
+
+- **Picture read** (a fresh agent; pack `~/.cache/thirdlight-pictures/gate-phase-20261202-011917/`, read.md there): 54;
+  32 as before, 13 changed as expected, 9 marked wrong; E12, L32, L35, L36 fixed after the run (D924–D926) and their
+  retakes put in the pack (the run's takes in `.raw/phase-run-takes/`); L29 (D922) and the ponds (D927) remain.
+- **§5's 49b.6 row** had been overwritten with status by a close agent; the lead put back the approved wording from
+  f9367f3d (§6 holds the status).
+- **Closed at the phase end**: D783, D829, D865, D905 and D908 (won't fix: owner 2026-12-01), D910, D913–D917, D919,
+  D920, D924–D926 moved to `audit-closed.md`.
+- **Test time**: 15 checks (6 red, each fixed, then `--failed`), 3,844 s; the phase run 2,946 s: about 113 min
+  against 75. Agent time about 11 hours against 35–50 estimated.
+- **Acceptance**: `docs/briefs/acceptance-49b.md` (five questions), published with `tools/review/add-phase.mjs` (the
+  page keeps 49b and 49a); `acceptance-48.md` archived. The merge and deploy wait for the owner's word.
 ## 10. Questions (at most five; each default stands if not answered)
 
 1. **Two sub-phases.** 49a (data, flow, settle, physics, queries) closes, merges and deploys before 49b (the look,

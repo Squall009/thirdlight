@@ -17,6 +17,9 @@
  *   makes a water body at the click so the lake follows later ground edits.
  * - **Splines**: starts a road, a path or a river as a spline object whose
  *   voxels section is preset, and hands it to the spline's own handles.
+ * - **Flow**: a drag over the water lays a flow guide (a spline with only
+ *   a `flow` section: speed, width, falloff), and arrows over the liquid
+ *   round the pointer show the flow as the flow function reads it now.
  * - **Rules**: what grows at the cursor and why not. The pointer reads the
  *   surface under it (its fields, from the view's worker); the column lists
  *   each species of that material's dressing with "grows" or the condition
@@ -47,6 +50,7 @@
  * Browser-only (React).
  */
 import { useEffect, useMemo, useState, type JSX } from 'react';
+import { FLUID_PRESETS, type FluidPreset } from '@thirdlight/project-model/fluid-presets';
 import { DRESSING_LIMITS } from '@thirdlight/project-model/dressing';
 import { SHAPE_FULL, VOXEL_SIZE_M, WETNESS_MAX, type BrushShape } from '@thirdlight/voxel';
 
@@ -55,7 +59,7 @@ import type { ProjectedEntity } from '../../session/projection';
 import type { VoxelPaletteEntry } from '../../session/voxel-brush';
 import { FILL_LEVEL_STEP_M, floodReachBoundM } from '../../session/voxel-fill';
 import { rulesAt } from '../../session/world-rules';
-import { densityPercent, FILL_TOOLS, FOG_TOOLS, gasOverlayShown, largeSpeciesOptions, PAINT_TOOLS, paintsFog, paletteTiles, pickedEntry, PLANTS_TOOLS, RULES_TOOLS, SCULPT_TOOLS, SELECT_TOOLS, SPLINE_TOOLS, STARTER_GROUNDS, starterGround, starterGroundsOffered, starterMedium, WORLD_BRUSH_START, worldBrushArming, worldBrushStore, type FillKind, type FogKind, type PlantsKind, type SculptKind, type StarterGround, type WorldBrushState, type WorldRail } from '../../session/world-mode';
+import { densityPercent, FILL_TOOLS, FOG_TOOLS, gasOverlayShown, largeSpeciesOptions, FLOW_TOOLS, PAINT_TOOLS, paintsFog, paletteTiles, pickedEntry, PLANTS_TOOLS, RULES_TOOLS, SCULPT_TOOLS, SELECT_TOOLS, SPLINE_TOOLS, STARTER_GROUNDS, starterGround, starterGroundsOffered, starterMedium, WORLD_BRUSH_START, worldBrushArming, worldBrushStore, type FillKind, type FogKind, type PlantsKind, type SculptKind, type StarterGround, type WorldBrushState, type WorldRail } from '../../session/world-mode';
 import { SliderField } from '../brush/SliderField';
 import { useBrush } from '../brush/useBrush';
 import { MODEL_KINDS, useEntryName, useEntryNames } from '../catalog/RefPicker';
@@ -136,6 +140,7 @@ function useWorldBrush(view: SceneModeView, rail: WorldRail): { state: WorldBrus
       depth: (m) => set({ depth: Math.max(FILL_LEVEL_STEP_M, Math.round(m / FILL_LEVEL_STEP_M) * FILL_LEVEL_STEP_M) }),
       made: (what, id) => {
         if (what === 'spline') handOver(id);
+        else if (what === 'flow') setNote('Flow guide made: the water along it now flows its way (the arrows follow). Select it (after Done) for its points, speed, width and falloff.');
         else if (what === 'fogBody') setNote('Fog body made: it fills its box now and again when the ground changes. Select it (after Done) for its size, fog, density and fade.');
         else setNote('Water body made: it fills the basin now and again when the ground changes. Select it (after Done) for its level, liquid and reach.');
       },
@@ -187,25 +192,38 @@ function MaterialPalette({ view, palette, picked, onPick, title, aria = 'voxel m
 
 /**
  * What a fill shows when the project has no gas or liquid material: why,
- * and a button that makes a plain one (the engine ships no voxel material;
- * a voxel id is the project's own, so none can come with a kit).
+ * and a button that makes a plain mist, or for a liquid opens the fluid
+ * presets (ocean, lake, river, swamp, lava, acid), one of which makes the
+ * material (the engine ships no voxel material; a voxel id is the project's
+ * own, so none can come with a kit).
  */
 function MakeMedium({ view, use }: { view: SceneModeView; use: 'gas' | 'liquid' }): JSX.Element {
   const host = view.host.palette;
   const [problem, setProblem] = useState<string | null>(null);
-  const make = async (): Promise<void> => {
+  const [presets, setPresets] = useState(false);
+  const make = async (preset?: FluidPreset): Promise<void> => {
     const id = freeVoxelId(host.materials, await host.heldVoxelIds?.());
     if (id === null) return setProblem('Every voxel material id of the project is taken.');
-    const name = use === 'gas' ? 'Mist' : 'Water';
-    const ok = await host.run(`${name} material`, 'setMaterial', { material: starterMedium(use, await host.newMaterialId(name), id) });
+    const name = use === 'gas' ? 'Mist' : (preset?.label ?? 'Water');
+    const ok = await host.run(`${name} material`, 'setMaterial', { material: starterMedium(use, await host.newMaterialId(name), id, preset) });
     setProblem(ok ? null : 'The material was refused (the reason is in the notice).');
   };
   return (
     <div className="tl-world-mode__make">
       <p className="tl-hint">{use === 'gas' ? NO_GAS : NO_LIQUID}</p>
-      <button type="button" className="tl-btn" aria-label={use === 'gas' ? 'make a mist material' : 'make a water material'} onClick={() => void make()}>
+      <button type="button" className="tl-btn" aria-label={use === 'gas' ? 'make a mist material' : 'make a water material'} aria-expanded={use === 'liquid' ? presets : undefined} onClick={() => void (use === 'gas' ? make() : setPresets(!presets))}>
         {use === 'gas' ? 'Make a mist material' : 'Make a water material'}
       </button>
+      {use === 'liquid' && presets && (
+        <div className="tl-world-mode__presets" role="group" aria-label="fluid presets">
+          {FLUID_PRESETS.map((p) => (
+            <button key={p.name} type="button" className="tl-btn tl-btn--small" aria-label={`make a ${p.name} material`} title={p.what} onClick={() => void make(p)}>
+              {p.label}
+            </button>
+          ))}
+          <p className="tl-hint">Each fills every field of the material's Fluid card (Project → the material → Voxel use → Fluid), where any of them can be changed.</p>
+        </div>
+      )}
       {problem !== null && <p className="tl-prop__error" role="alert">{problem}</p>}
     </div>
   );
@@ -260,6 +278,32 @@ function FogViewSection({ state, set }: { state: WorldBrushState; set: (p: Parti
   );
 }
 
+/** The water table a world's object sets (null: none). */
+function waterTableOf(view: SceneModeView, world: string | null): { level: number; material: number } | null {
+  for (const e of view.host.entities) {
+    const c = e.components['voxelWorld'] as { world?: unknown; waterTable?: { level?: unknown; material?: unknown } } | undefined;
+    if (c?.world === world && typeof c.waterTable?.level === 'number' && typeof c.waterTable.material === 'number') return { level: c.waterTable.level, material: c.waterTable.material };
+  }
+  return null;
+}
+
+/**
+ * The water table's preview: off (the default), digs leave dry basins under the table's level, as an author lays a
+ * dry lake bed or a cave; on, a dig, smooth or flatten fills what it opens under the level, as a game's dig does.
+ */
+function TablePreviewSection({ view, world, state, set }: { view: SceneModeView; world: string | null; state: WorldBrushState; set: (p: Partial<WorldBrushState>) => void }): JSX.Element {
+  const table = waterTableOf(view, world);
+  return (
+    <Section title="Water table" aside={<span className="tl-sec__note">{table === null ? 'none set' : `level ${table.level} m`}</span>}>
+      <label className="tl-field" title="On, a dig, smooth or flatten fills the ground it opens under the world's water table, as digging does while the game runs. Off, digs stay dry (a dry basin, a cave).">
+        <span className="tl-field__label">Preview</span>
+        <input type="checkbox" aria-label="world water table preview" disabled={table === null} checked={table !== null && state.tablePreview} onChange={(e) => set({ tablePreview: e.target.checked })} />
+      </label>
+      <p className="tl-hint">{table === null ? "The world has no water table: set one on the world object (Inspector → its water)." : state.tablePreview ? 'Digs fill with water under the table, as in a game.' : 'Digs under the table stay dry here; in a game they fill.'}</p>
+    </Section>
+  );
+}
+
 function SculptColumn(view: SceneModeView): JSX.Element {
   const { state, set, store, world } = useWorldBrush(view, 'sculpt');
   const settings = useBrush(store);
@@ -274,6 +318,7 @@ function SculptColumn(view: SceneModeView): JSX.Element {
       <ShapeSection state={state} set={set} rim />
       {state.sculpt === 'add' && <MaterialPalette view={view} palette={view.host.voxelBrush.palettes.solid} picked={pickedEntry(view.host.voxelBrush.palettes.solid, state.material)} onPick={(material) => set({ material })} title="Adds" />}
       {state.sculpt === 'flatten' && <p className="tl-hint">The ground is brought to the height of the surface where the stroke starts.</p>}
+      <TablePreviewSection view={view} world={world} state={state} set={set} />
       <EditPanels panels={brushPanels({ settings, store, uses: swaps ? ['size', 'spacing', 'invert'] : ['size', 'spacing'], ...(swaps ? { invert: state.sculpt === 'add' ? 'Dig' : 'Add' } : {}), title: 'Brush', badge: 'cells of the world' })} />
     </div>
   );
@@ -391,6 +436,29 @@ function SplineColumn(view: SceneModeView): JSX.Element {
       )}
       <p className="tl-hint">
         Drag on the ground from where it starts to where its first stretch ends. It is made as a spline object that writes {river ? 'a river' : `a ${state.spline}`} into the world, and this editor closes with it selected: its points are moved, added and removed with its handles in the Scene view, its width, bed and shoulders set in the Inspector.
+      </p>
+    </div>
+  );
+}
+
+const FLOW_HINT = FLOW_TOOLS[0].hint;
+
+/** Flow guides: a drag lays one (one `createEntity` of a spline with a `flow` section), the arrows show the flow now. */
+function FlowColumn(view: SceneModeView): JSX.Element {
+  const { state, set, world, note } = useWorldBrush(view, 'flow');
+  useWorldStatus(view, 'Guide', FLOW_HINT, world, { brush: false, note });
+  return (
+    <div className="tl-world-mode" aria-label="world flow tools">
+      <Section title="Tool">
+        <ToolGrid tools={FLOW_TOOLS} active="guide" onPick={() => undefined} aria="world flow tool" cols={3} disabled={world === null} />
+      </Section>
+      <Section title="Guide">
+        <SliderField label="Speed" aria="world flow speed" value={state.flowSpeed} min={0} max={10} step={0.1} unit="m/s" decimals={1} hint="How fast the liquid along the guide flows, from its first point toward its last (a material's speed scale multiplies it)." onChange={(flowSpeed) => set({ flowSpeed })} />
+        <SliderField label="Width" aria="world flow width" value={state.flowWidth} min={VOXEL_SIZE_M} max={64} step={VOXEL_SIZE_M} unit="m" decimals={1} hint="How wide the band it moves at full speed is (the guide spline's width)." onChange={(flowWidth) => set({ flowWidth })} />
+        <SliderField label="Falloff" aria="world flow falloff" value={state.flowFalloff} min={0} max={32} step={VOXEL_SIZE_M} unit="m" decimals={1} hint="Metres past its width over which its flow blends out into the water round it." onChange={(flowFalloff) => set({ flowFalloff })} />
+      </Section>
+      <p className="tl-hint">
+        A flow guide is a spline object that writes no voxel: the liquid along it flows its way (rivers are guides too). Its points are moved with its handles once selected (after Done), its speed, width and falloff in the Inspector. The arrows show where the liquid round the pointer moves and which way, read from the water and the guides as they are now; still water shows none.
       </p>
     </div>
   );
@@ -610,7 +678,7 @@ function SelectColumn(view: SceneModeView): JSX.Element {
   );
 }
 
-const COLUMNS: Readonly<Record<string, (v: SceneModeView) => JSX.Element>> = { sculpt: SculptColumn, paint: PaintColumn, fill: FillColumn, spline: SplineColumn, rules: RulesColumn, plants: PlantsColumn, select: SelectColumn };
+const COLUMNS: Readonly<Record<string, (v: SceneModeView) => JSX.Element>> = { sculpt: SculptColumn, paint: PaintColumn, fill: FillColumn, spline: SplineColumn, flow: FlowColumn, rules: RulesColumn, plants: PlantsColumn, select: SelectColumn };
 
 export const worldMode: SceneEditModeKind = {
   scope: 'scene',
@@ -635,6 +703,7 @@ export const worldMode: SceneEditModeKind = {
     { id: 'paint', label: 'Paint', glyph: 'paint', hint: 'Paint a material and a wetness on the ground; with a gas picked, paint, erase and smooth fog.', navigate: WHAT_NAVIGATE },
     { id: 'fill', label: 'Fill', glyph: 'fill', hint: 'Fill a hollow with fog to a level, drain it, or make a water body in a basin.', navigate: WHAT_NAVIGATE },
     { id: 'spline', label: 'Splines', glyph: 'ramp', hint: 'Start a road, a path or a river as a spline that writes voxels.', navigate: WHAT_NAVIGATE },
+    { id: 'flow', label: 'Flow', glyph: 'ramp', hint: 'Lay flow guides the water follows, and see which way it flows.', navigate: WHAT_NAVIGATE },
     { id: 'rules', label: 'Rules', glyph: 'rules', hint: 'Read what grows at a point of the ground and why not: the conditions at the cursor.', navigate: WHAT_NAVIGATE },
     { id: 'plants', label: 'Plants', glyph: 'scatter', hint: 'Pick, move, delete, restore or add the trees, bushes and rocks the rules grew.', navigate: WHAT_NAVIGATE },
     { id: 'select', label: 'Select', glyph: 'select', hint: 'Box cells of the world or a building, then copy or cut them and paste them elsewhere, turned or mirrored.', navigate: WHAT_NAVIGATE },

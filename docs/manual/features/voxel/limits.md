@@ -36,8 +36,15 @@ Each page says the limits of what it describes:
   detail reach ([Stamped props](props-and-plants.md#stamped-props)).
 - **Plants**: ground cover farther than 40 m from the camera; a gizmo for a
   large plant (the world editor's Plants rail moves them).
-- **Water**: flowing water, its own surface look, water drawn far away,
-  and buoyancy.
+- **Fluids** ([Fluids](fluids.md), [Fluids in a game](fluids-in-games.md)):
+  buoyancy (bodies do not float or drift; a physics body pass will bring
+  it); a fluid's own switches for its splash, wake and mist (every fluid
+  plays the Basic Kit's three, drawn as plain squares until they get a
+  texture); caustics on the ground under shallow water seen from above;
+  the sea drawn past the world's region files to the horizon; far water in
+  worlds baked finer than 2 m; fluids mixing (lava meeting water),
+  temperature or damage (a game's, on `ctx.water`); a fluid's own pressure
+  (water does not rise through a U-bend).
 - **Fog**: lit, drifting fog and fog seen from far away
   ([Fog](fog.md#limits-of-the-plain-look)).
 - **Agents**: an agent makes, edits and reads a world over MCP

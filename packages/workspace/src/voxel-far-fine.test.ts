@@ -347,19 +347,16 @@ describe('fine far levels baked by a world', () => {
     coarse.close();
   });
 
-  it('reads a format-2 cache, current for a world baked to 2 m, and refuses an unknown format', async () => {
+  it('reads a format-2 cache (built again for its liquid channel) and refuses an unknown format', async () => {
     const { projectDir, worldDir } = project('format');
     const dir = farCacheDir(projectDir, 'w');
     await buildFarCache(worldDir, dir);
     const m = JSON.parse(readFileSync(join(dir, FAR_CACHE_MANIFEST), 'utf8')) as Record<string, unknown>;
     writeFileSync(join(dir, FAR_CACHE_MANIFEST), JSON.stringify({ ...m, format: 2 }));
     expect(readFarCacheManifest(dir).fine).toBeUndefined();
-    expect(farCacheStale(dir, readVoxelWorldManifest(worldDir))).toBeNull();
-    const coarse = worldsOf(projectDir, 2);
-    const info = await coarse.farInfo('p', 'w');
-    expect(info.ok && info.manifest.format).toBe(2);
-    expect(info.ok && info.fine).toBeUndefined();
-    coarse.close();
+    expect(readFarCacheManifest(dir).liquid).toBeUndefined();
+    // Its coarse levels are a format-4 cache's, but it has no liquid channel: the far field would draw no water.
+    expect(farCacheStale(dir, readVoxelWorldManifest(worldDir))).toBe('no liquid channel: built again with it');
     writeFileSync(join(dir, FAR_CACHE_MANIFEST), JSON.stringify({ ...m, format: 5 }));
     expect(() => readFarCacheManifest(dir)).toThrow(/far cache format 5/);
   });

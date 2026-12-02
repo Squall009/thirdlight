@@ -843,7 +843,7 @@ on a voxel or plain fixture where it proves something that stays, else archived 
   (D877). The town's Problems count 3 → 4: its stored `block_chunk_storage` setting is now reported (read from staging's
   problems route: expected under H1).
 - **Rows**: D877 opened; D205, D242, D872–D876 moved to `audit-closed.md`. Open from 47c: D864, D865, D866, D870, D871.
-- **The page**: `docs/briefs/acceptance-48.md` (five questions), published with the pack (48 and 47c on the page;
+- **The page**: `archive/briefs/acceptance-48.md` (five questions), published with the pack (48 and 47c on the page;
   47p's section dropped, `acceptance-47p.md` archived).
 
 ### 48.8 the merge and deploy

@@ -17,8 +17,11 @@
  * the plants' atlas and the rock's baked maps encoded to KTX2, the manifest
  * kept as `source/large-plants.json`), and (4) writes `pack.json`, with the
  * cover's two materials, the large plants' three, the three starter
- * dressings (Meadow, Shore, Gravel) that name the cover plants and the
- * Woodland that grows the large ones. Re-running it gives the same bytes.
+ * dressings (Meadow, Shore, Gravel) that name the cover plants, the
+ * Woodland that grows the large ones, and the fluids' effects (splash, wake,
+ * mist: project-model `FLUID_EFFECTS`, which the engine plays by id) with
+ * the soft round sprite their particles draw (made here, encoded to KTX2).
+ * Re-running it gives the same bytes.
  *
  * Run (from the repository root):
  *   npx esbuild packs/basic-kit/tools/build-basic-kit.mts --bundle --platform=node \
@@ -33,7 +36,7 @@ import { join, resolve } from 'node:path';
 import { inflateSync } from 'node:zlib';
 
 import * as ktx2 from 'ktx2-encoder';
-import { FOLIAGE_NEAR_METRES, type DressingDef, type MaterialDef } from '@thirdlight/project-model';
+import { FLUID_EFFECT_SPRITE, FLUID_EFFECTS, FOLIAGE_NEAR_METRES, type DressingDef, type MaterialDef } from '@thirdlight/project-model';
 import { decodePngRgba } from '@thirdlight/project-model/png';
 import { trimRowOf, trimRowV, trimSheetFromLayout, type TrimSheet } from '@thirdlight/project-model/trim-sheet';
 
@@ -428,6 +431,38 @@ async function takeLarge(dir: string): Promise<void> {
   writeFileSync(join(ROOT, 'source', 'large-plants.json'), `${JSON.stringify({ ...manifest, textures }, null, 1)}\n`);
 }
 
+/* ------------------------------------------------------------- sprite --- */
+
+/** The fluid effects' particle sprite: made here (no source image), white with a round alpha falloff. */
+const SPRITE = { file: 'textures/basic-soft-dot.ktx2', name: 'Basic soft dot', size: 64 } as const;
+
+/**
+ * The sprite's pixels: white, alpha (1 − r²)² from the middle (1) to the rim (0) and 0 past it, r the distance from
+ * the middle over half the side: a soft round dot whose edge never shows as a square's.
+ */
+function softDotRgba(size: number): Uint8Array {
+  const out = new Uint8Array(size * size * 4);
+  const half = size / 2;
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const r2 = ((x + 0.5 - half) ** 2 + (y + 0.5 - half) ** 2) / (half * half);
+    const a = r2 >= 1 ? 0 : (1 - r2) ** 2;
+    const i = (y * size + x) * 4;
+    out[i] = out[i + 1] = out[i + 2] = 255;
+    out[i + 3] = Math.round(a * 255);
+  }
+  return out;
+}
+
+async function writeSprite(): Promise<void> {
+  mkdirSync(join(ASSETS, 'textures'), { recursive: true });
+  const { size } = SPRITE;
+  const data = softDotRgba(size);
+  // ETC1S keeps the alpha in its own slice: a few KB, mipmapped so the dot stays round when small on screen.
+  const out = await ktx2.encodeToKTX2(new Uint8Array(0), { imageDecoder: async () => ({ width: size, height: size, data }), isUASTC: false, generateMipmap: true, isKTX2File: true, isNormalMap: false, isPerceptual: true, isSetKTX2SRGBTransferFunc: true, qualityLevel: 128, enableDebug: false });
+  writeFileSync(join(ASSETS, SPRITE.file), out);
+  console.log(`  ${SPRITE.file}: ${size}×${size}, ${out.byteLength} B`);
+}
+
 /**
  * The large plants' materials: bark (standard, its grooves in the atlas's
  * normal map), leaves (the foliage shader, as the cover's, swaying near the
@@ -536,6 +571,7 @@ async function main(): Promise<void> {
   SPEC = readSheet();
   for (const f of [COVER_ATLAS.file, ...COVER_MODELS.map((m) => m.file)]) if (!existsSync(join(ASSETS, f))) throw new Error(`${f} is missing: run with --cover <dir of cover-plants.py's output>`);
   for (const f of [...LARGE_MAPS.map((m) => m.file), ...LARGE_MODELS.map((m) => m.file)]) if (!existsSync(join(ASSETS, f))) throw new Error(`${f} is missing: run with --large <dir of large-plants.py's output>`);
+  await writeSprite();
   mkdirSync(join(ASSETS, 'models'), { recursive: true });
   const pieces = [{ assetId: IDS.door, model: door(), file: 'models/basic-door.glb', name: 'Door (Basic Kit)' }];
   for (const p of pieces) writeFileSync(join(ASSETS, p.file), pieceGlb(p.model));
@@ -548,7 +584,7 @@ async function main(): Promise<void> {
     format: 1,
     packId: IDS.kit,
     name: 'Basic Kit',
-    description: 'The engine’s neutral starter content: a placeholder door, starter ground cover for voxel worlds (a grass clump, flowers, reeds and pebbles, with the dressings Meadow, Shore and Gravel that grow them), and starter large plants (a tree, a bush and a rock, with the dressing Woodland that grows them). Change the copies freely.',
+    description: 'The engine’s neutral starter content: a placeholder door, starter ground cover for voxel worlds (a grass clump, flowers, reeds and pebbles, with the dressings Meadow, Shore and Gravel that grow them), starter large plants (a tree, a bush and a rock, with the dressing Woodland that grows them), and the effects the engine plays on fluids (a splash, a wake and a fall\'s mist). Change the copies freely.',
     source: SOURCE,
     folder: 'assets/basic-kit',
     assets: [
@@ -558,12 +594,15 @@ async function main(): Promise<void> {
       ...COVER_MODELS.map((m) => ({ assetId: m.assetId, kind: 'model', displayName: m.name, ...file(m.file), materials: m.materials })),
       ...LARGE_MAPS.map((m) => ({ assetId: m.assetId, kind: 'texture', displayName: m.name, ...file(m.file) })),
       ...LARGE_MODELS.map((m) => ({ assetId: m.assetId, kind: 'model', displayName: m.name, ...file(m.file), materials: m.materials })),
+      { assetId: FLUID_EFFECT_SPRITE, kind: 'texture', displayName: SPRITE.name, ...file(SPRITE.file) },
     ],
     commands: [
       ...coverMaterials().map((m) => ({ op: 'setMaterial', args: { material: m } })),
       ...coverDressings().map((dressing) => ({ op: 'setDressing', args: { dressing } })),
       ...largeMaterials().map((m) => ({ op: 'setMaterial', args: { material: m } })),
       ...largeDressings().map((dressing) => ({ op: 'setDressing', args: { dressing } })),
+      // The fluids' splash, wake and fall mist: the engine plays them by these ids (project-model fluid-effects.ts).
+      ...FLUID_EFFECTS.map((effect) => ({ op: 'setEffect', args: { effect } })),
     ],
   };
   writeFileSync(join(ROOT, 'pack.json'), JSON.stringify(pack, null, 2) + '\n');

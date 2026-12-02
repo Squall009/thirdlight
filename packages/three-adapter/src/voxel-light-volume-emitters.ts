@@ -17,11 +17,9 @@
  * light in its cell, which the emitters fill).
  */
 import { CLUSTER_RECT } from './cluster-build';
-import { VolumeColourCache, type VolumeChunkGrid } from './voxel-light-volume-colours';
-import { VOLUME_BRICK_CELLS, VOLUME_GLOW_EMITTER, VOLUME_LAMP_FLOATS } from './voxel-light-volume-layout';
+import { VolumeColourCache, type VolumeGridSource } from './voxel-light-volume-colours';
+import { VOLUME_BRICK_CELLS, VOLUME_CHUNK_EDGE as EDGE, VOLUME_GLOW_EMITTER, VOLUME_GRID_SIDE as SIDE, VOLUME_LAMP_FLOATS } from './voxel-light-volume-layout';
 
-const EDGE = 32;
-const SIDE = EDGE + 2;
 const CELL_M = 0.5;
 /** Each face of an open cell: the way to the solid cell across it, and the face index (+X, −X, +Y, −Y, +Z, −Z) of the emitter's facing (out of the solid, toward the open cell). */
 const ACROSS: readonly (readonly [number, number, number, number])[] = [[1, 0, 0, 1], [-1, 0, 0, 0], [0, 1, 0, 3], [0, -1, 0, 2], [0, 0, 1, 5], [0, 0, -1, 4]];
@@ -35,7 +33,7 @@ export function volumeGlowBrickKey(bx: number, by: number, bz: number): number {
  * The emitters of level-0 brick (bx, by, bz) from the grid of the chunk holding it (`VOLUME_LAMP_FLOATS` words each;
  * none: an empty array). `reach`: metres past which an emitter lists no brick and lights no cell (its window).
  */
-export function volumeBrickEmitters(bx: number, by: number, bz: number, grids: ReadonlyMap<string, VolumeChunkGrid>, colours: VolumeColourCache, reach: number): Float32Array {
+export function volumeBrickEmitters(bx: number, by: number, bz: number, grids: VolumeGridSource, colours: VolumeColourCache, reach: number): Float32Array {
   const c = [Math.floor((bx * VOLUME_BRICK_CELLS) / EDGE), Math.floor((by * VOLUME_BRICK_CELLS) / EDGE), Math.floor((bz * VOLUME_BRICK_CELLS) / EDGE)];
   const grid = grids.get(`${c[0]},${c[1]},${c[2]}`);
   if (grid === undefined || typeof grid === 'number') return new Float32Array(0);

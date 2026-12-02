@@ -507,8 +507,10 @@ export interface EffectRequest {
   readonly position: readonly [number, number, number];
   /** Overrides of the effect's public parameters (null = none). */
   readonly params: Readonly<Record<string, number | readonly number[] | string>> | null;
-  /** What asked: a script, or the entity's `effect` component (its signal). The character controller's gameplay hooks were deleted. */
-  readonly source: 'script' | 'component';
+  /** What asked: a script, the entity's `effect` component (its signal), or the engine's fluid effects (`fluid-effects.ts`). The character controller's gameplay hooks were deleted. */
+  readonly source: 'script' | 'component' | 'fluid';
+  /** A fluid effect's kind and strength (0–1; a splash's is the ring the ripple field stamps). Only on source `fluid`. */
+  readonly fluid?: { readonly kind: 'splash' | 'wake' | 'mist'; readonly strength: number };
   /** The step it was asked in (1-based like the step being simulated). */
   readonly stepIndex: number;
 }

@@ -55,6 +55,7 @@ import type { ScenePasses } from './occlusion-passes';
 import { applySkyRotation, skyRotationRadians } from './sky-rotation';
 import { createHeightFog, type HeightFogLike } from './height-fog';
 import { buildPostPipeline, cloudDriftUniform, compileIntoTarget, createSkyMesh, followCamera, SETTLED_PRECOMPILE as settledPrecompile, type Precompile, gradientSkyMaterial, gradientSkyUniforms, imageSkyMaterial, MAX_FOG_VOLUMES, type FogVolumeBox, type PostPipeline, type PostPlan, type SkyParams } from './environment-nodes';
+import type { UnderwaterStage } from './fluid-underwater';
 import type { PhysicalSky } from './physical-sky';
 import { EnvironmentExposure, type ExposureDiagnostics } from './environment-exposure';
 import { countEnvironmentBake } from './surface-probe-sky';
@@ -239,6 +240,8 @@ export interface EnvironmentRendererOptions {
    * effects: its depth is the pyramid's source.
    */
   scenePasses?: () => ScenePasses | null;
+  /** The view under a fluid's surface (null: no view draws liquid): drawn through the post stack while some view does. */
+  underwater?: () => UnderwaterStage | null;
 }
 
 export interface EnvironmentRenderer {
@@ -458,9 +461,9 @@ function drawnAntialias(aa: NonNullable<PostLike['antialias']>, own: PostLike['a
 }
 
 /** The passes and effects a look at a level wants drawn (the post stack's key). */
-interface PostWanted { bloom: boolean; ssao: boolean; dof: boolean; fogVolumes: boolean; grading: boolean; aa: 'none' | 'fxaa' | 'smaa' | 'taau'; contact: boolean; reflections: 'medium' | 'high' | null; traced: boolean; meter: boolean }
+interface PostWanted { bloom: boolean; ssao: boolean; dof: boolean; fogVolumes: boolean; underwater: boolean; grading: boolean; aa: 'none' | 'fxaa' | 'smaa' | 'taau'; contact: boolean; reflections: 'medium' | 'high' | null; traced: boolean; meter: boolean }
 
-const anyPost = (w: PostWanted): boolean => w.bloom || w.ssao || w.dof || w.fogVolumes || w.grading || w.aa !== 'none';
+const anyPost = (w: PostWanted): boolean => w.bloom || w.ssao || w.dof || w.fogVolumes || w.underwater || w.grading || w.aa !== 'none';
 
 /**
  * Whether the look itself post-processes: the temporal upscale a level lays on
@@ -1006,7 +1009,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       bloom: p?.bloom?.enabled === true,
       ssao: p?.ssao?.enabled === true && render.ao !== 'off',
       dof: p?.dof?.enabled === true,
-      fogVolumes: volumes.length > 0,
+      fogVolumes: volumes.length > 0, underwater: options.underwater?.() != null,
       grading: (g !== undefined && (g.brightness !== undefined || g.contrast !== undefined || g.saturation !== undefined || g.tint !== undefined || g.lut !== undefined || g.lift !== undefined || g.gamma !== undefined || g.gain !== undefined)) || p?.vignette?.enabled === true,
       aa: drawnAntialias(p?.antialias ?? 'none', env?.post?.antialias, renderer, render, level()),
       // Not a post effect of its own: drawn with the look's post effects (it needs the scene pass's depth).
@@ -1069,7 +1072,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       ao: w.ssao && perspective && render.ao !== 'off' ? { kind: render.ao, radius: post?.ssao?.radius ?? 0.5, intensity: post?.ssao?.intensity ?? 1 } : null,
       contactShadows: contact,
       reflections: reflections === null ? null : { quality: reflections, traced: w.traced, view: reflectionsFromUrl() === 'view' },
-      fogVolumes: w.fogVolumes,
+      fogVolumes: w.fogVolumes, underwater: w.underwater ? (options.underwater?.() ?? null) : null,
       dof: w.dof && perspective ? { focus: post?.dof?.focus ?? 10, aperture: post?.dof?.aperture ?? 0.002, maxBlur: post?.dof?.maxBlur ?? 0.01 } : null,
       ...postNumbers(post, w),
       aa: w.aa,
@@ -1194,7 +1197,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
         renderer.render(scene, camera);
         return;
       }
-      pipeline.update(camera, volumeBoxes());
+      pipeline.update(camera, volumeBoxes(), keyLight);
       pipeline.setTemporalHold(!animating);
       pipeline.render();
       exposure.afterFrame(renderer, () => pipeline?.meterSource() ?? null);
@@ -1204,7 +1207,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       buildPipeline(camera);
       pipeline?.setParams(postParams());
       if (pipeline === null) return compileIntoTarget(renderer, scene, camera, renderer.getRenderTarget(), renderer.getMRT());
-      pipeline.update(camera, volumeBoxes());
+      pipeline.update(camera, volumeBoxes(), keyLight);
       return pipeline.compileAsync(camera);
     },
     setExposure: (look, loaded) => exposure.set(look, loaded),

@@ -58,6 +58,7 @@ import type { SceneEditing } from './useSceneEditing';
 import type { EntityEditing } from './useEntityEditing';
 import { StructureFields } from '../structure/StructureFields';
 import { WaterBodyFields } from '../water/WaterBodyFields';
+import { WorldWaterFields } from '../water/WorldWaterFields';
 import { FogBodyFields } from '../fog/FogBodyFields';
 import { SplineVoxelFields } from '../spline/SplineVoxelFields';
 import type { WaterBodyValue } from './useWaterTools';
@@ -450,6 +451,7 @@ function EntityInspector(props: InspectorDockProps): JSX.Element {
                     voxelWorld: (
                       <>
                         <NewVoxelWorld entityId={selected.id} component={selected.components['voxelWorld'] as Record<string, unknown>} terrain={terrainMaterials} host={newWorldHost} />
+                        <WorldWaterFields entityId={selected.id} component={selected.components['voxelWorld'] as Record<string, unknown>} heightM={Number((selected.components['transform'] as { position?: number[] } | undefined)?.position?.[1] ?? 0)} liquids={props.structure.water.liquids} host={newWorldHost} />
                         <VoxelBakeStatus
                           world={(selected.components['voxelWorld'] as { world: string }).world}
                           bakeLevelM={Number((selected.components['voxelWorld'] as { bakeLevel?: number }).bakeLevel ?? 2)}

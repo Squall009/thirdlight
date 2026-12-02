@@ -19,7 +19,7 @@ import type { FillAnswer, VoxelFillArm } from './voxel-fill-gesture';
 const RECT = { left: 0, top: 0, width: 800, height: 600, x: 0, y: 0, right: 800, bottom: 600 };
 const GRASS = recordValue(5, VOXEL_ROLE.terrain, SHAPE_FULL, 0);
 
-function rig(o: { answer?: (op: string, args: Record<string, unknown>) => FillAnswer } = {}) {
+function rig(o: { answer?: (op: string, args: Record<string, unknown>) => FillAnswer; flowArrows?: (world: string, at: readonly [number, number, number], radiusM: number) => Promise<readonly number[] | null> } = {}) {
   const attrs = new Map<string, string>();
   const canvas = { getBoundingClientRect: () => RECT, setAttribute: (k: string, v: string) => void attrs.set(k, v), removeAttribute: (k: string) => void attrs.delete(k), getAttribute: (k: string) => attrs.get(k) ?? null, parentElement: null } as unknown as HTMLCanvasElement;
   const camera = new THREE.PerspectiveCamera(50, RECT.width / RECT.height, 0.1, 500);
@@ -53,6 +53,7 @@ function rig(o: { answer?: (op: string, args: Record<string, unknown>) => FillAn
         return Promise.resolve(hit);
       },
       place: () => null,
+      ...(o.flowArrows !== undefined ? { flowArrows: o.flowArrows } : {}),
     },
     {
       stroke: async (world, c) => void strokes.push([world, c]),
@@ -275,6 +276,45 @@ describe('the Fill rail: a click and a drag are one command', () => {
     r.tool.arm(arm({ fill: { ...FILL, kind: 'spline', material: null, spline: null } }));
     expect(r.tool.pointerDown(r.ev(a))).toBe('consume');
     expect(r.refused.at(-1)).toMatch(/^No voxel material for it/);
+  });
+
+  it('the Flow rail (unverified with a real pointer): arrows read round the pointer as it moves, a drag lays one flow guide and the arrows are read again; the rail put down takes them away', async () => {
+    const reads: Array<[string, readonly number[], number]> = [];
+    const r = rig({ answer: () => ({ ok: true, createdId: 'e-flow' }), flowArrows: async (world, at, radiusM) => (reads.push([world, at, radiusM]), [at[0], 0, at[2], 1.5, 0, 0, at[0] + 2, 0, at[2], 1.5, 0, 0]) });
+    const fill: VoxelFillArm = { ...FILL, kind: 'flow', material: null, guide: { speed: 1.5, widthM: 6, falloffM: 3 } };
+    r.tool.arm(arm({ fill }));
+    const a = r.screen(2.2, 0, 8.2);
+    r.tool.pointerMove(r.ev(a));
+    await flush();
+    await flush();
+    expect(reads).toEqual([['yard', [2.25, 0, 8.25], 16]]);
+    expect((r.stamp().fill as unknown as { arrows: { arrows: number } }).arrows.arrows).toBe(2);
+    // A move under two metres reads nothing new; past it, the arrows are read there.
+    r.tool.pointerMove(r.ev(r.screen(3.2, 0, 8.2)));
+    await flush();
+    expect(reads.length).toBe(1);
+    expect(r.tool.pointerDown(r.ev(r.screen(3.2, 0, 8.2)))).toBe('capture');
+    for (const x of [6.2, 9.2, 12.2]) {
+      r.tool.pointerMove(r.ev(r.screen(x, 0, 8.2)));
+      await flush();
+    }
+    r.tool.pointerUp(r.ev(r.screen(12.2, 0, 8.2)));
+    await flush();
+    expect(r.sent).toEqual([['createEntity', { sceneId: 'scene-main', parentId: null, kind: 'group', name: 'Flow guide', transform: { position: [3.25, 0, 8.25] }, components: { spline: { points: [{ at: [0, 0, 0] }, { at: [9, 0, 0] }], width: 6, flow: { speed: 1.5, falloff: 3 } } } }]]);
+    expect(r.made).toEqual([['flow', 'e-flow']]);
+    expect(r.strokes).toEqual([]);
+    const n = reads.length;
+    expect(n).toBeGreaterThanOrEqual(3);
+    // Read again where the last read was, once the guide had time to reach the view.
+    await new Promise((ok) => setTimeout(ok, 700));
+    expect(reads.length).toBe(n + 1);
+    expect(reads.at(-1)).toEqual(reads.at(-2));
+    // Another rail: the arrows go.
+    r.tool.arm(arm({ fill: FILL }));
+    r.tool.pointerMove(r.ev(a));
+    await flush();
+    expect(r.overlay.getObjectByName('voxel-flow-arrows')?.visible).toBe(false);
+    expect(reads.length).toBe(n + 1);
   });
 
   it('a fog body: a drag lays the footprint, drawn as the box while dragging; the release is one createEntity of the box the drag laid; a click lays nothing', async () => {

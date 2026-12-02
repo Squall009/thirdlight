@@ -59,6 +59,7 @@ import * as THREE from 'three';
 import { MeshBasicNodeMaterial, MeshLambertNodeMaterial } from 'three/webgpu';
 import {
   chunkKey,
+  chunkKeyOrNone,
   chunkOrigin,
   mipCellMetres,
   POSITION_STEPS_PER_CELL,
@@ -90,7 +91,7 @@ import { AXIS_PROJECTION_LEVEL, voxelDrawPath } from './voxel-surface-path';
 import { MOVING_CASTER_KEY, STATIC_CASTER_KEY, type StaticShadowRevision } from './shadow-casters';
 import { disposeObjectTree } from './dispose';
 import { VOXEL_GAS_KEY, VoxelGasDraws } from './voxel-gas-draw';
-import { VOXEL_LIQUID_KEY, VoxelLiquidDraws } from './voxel-liquid-draw';
+import { VOXEL_LIQUID_KEY, VoxelLiquidDraws, type VoxelFluidLooks } from './voxel-liquid-draw';
 import { geometryBytes } from './voxel-medium-geometry';
 import { markOccludee, markOccludeeGroup } from './occludees';
 import { SEE_THROUGH_ROOM_DRAW_KEY } from './see-through';
@@ -237,6 +238,9 @@ function* levelZeroSurfaces(levels: ReadonlyArray<Map<number, ChunkDraw> | undef
 /** A seam piece: positions in the finer level's steps from its origin (finer-level cells). */
 export type VoxelSeamPiece = SeamPieceWire;
 
+/** Scratch for the eye's place in a view's frame. */
+const EYE_AT = new THREE.Vector3();
+
 export interface ChunkDraw extends KitDraw {
   readonly group: THREE.Group;
   /** What the object's surface passes the shader. */
@@ -247,8 +251,9 @@ export interface ChunkDraw extends KitDraw {
   readonly decalSurface: THREE.Mesh | null;
   /** Its surface mesh (null: none), whose program follows its grid ({@link voxelDrawPath}). */
   readonly mesh: THREE.Mesh | null;
-  /** Its liquid faces' mesh (a level-0 chunk's; null: none), replaced alone when only the liquid part changes. */
+  /** Its liquid faces' mesh (a level-0 chunk's; null: none) and its liquid part (the runs the eye is looked up in), replaced alone when only the liquid part changes. */
   liquid: THREE.Mesh | null;
+  liquidPart: LiquidPart | null;
   /** Its gas faces' mesh (a level-0 chunk's; null: none) and its gas part (the runs the eye is looked up in), replaced alone when only the gas part changes. */
   gas: THREE.Mesh | null;
   gasPart: GasPart | null;
@@ -329,6 +334,8 @@ export interface VoxelChunkViewOptions {
   readonly sharedPieces?: VoxelPieceBatches;
   /** Draw the chunks' liquid parts (default true; false: a comparison of what drawing them costs). */
   readonly liquid?: boolean;
+  /** The page's liquid programs (shared by its views; absent: the view's own, with a still clock). */
+  readonly fluids?: VoxelFluidLooks | null;
   /** Draw the chunks' gas parts (default true; false: a comparison of what drawing them costs). */
   readonly gas?: boolean;
 }
@@ -347,6 +354,8 @@ export class VoxelChunkView {
   readonly pieces: VoxelPieceBatches;
   /** The far field's draws (voxel-far-mesh.ts): past the near rings, under them. */
   readonly far: VoxelFarView;
+  /** Stops the far water following the liquid records (null: no fluid looks). */
+  private readonly offFarLooks: (() => void) | null;
   /** Whether the near field (everything under {@link root} but the far field) is drawn; draws added while hidden come hidden. */
   private nearShown = true;
   /** The kit set and each draw's kit pieces in the piece draws (voxel-chunk-kits.ts). */
@@ -393,8 +402,13 @@ export class VoxelChunkView {
     this.shadows = opts.shadows === true || this.statics !== null;
     this.fastPaths = opts.fastPaths !== false;
     this.plainCasters = opts.reliefCasters !== 'relief';
-    this.liquids = new VoxelLiquidDraws(opts.surface, this.shadows, opts.liquid !== false, (cx, cy, cz) => this.levels[0]?.get(chunkKey(this.grid, cx, cy, cz)));
-    this.gases = new VoxelGasDraws({ surface: opts.surface, grid: opts.grid, origin: opts.origin, root: this.root, drawn: opts.gas !== false, find: (cx, cy, cz) => this.levels[0]?.get(chunkKey(this.grid, cx, cy, cz)) });
+    // The eyes look chunks up wherever the camera is: past the world's box (the world map's camera) there is none.
+    const levelZeroAt = (cx: number, cy: number, cz: number): ChunkDraw | undefined => {
+      const key = chunkKeyOrNone(this.grid, cx, cy, cz);
+      return key < 0 ? undefined : this.levels[0]?.get(key);
+    };
+    this.liquids = new VoxelLiquidDraws(opts.fluids ?? null, this.shadows, opts.liquid !== false, levelZeroAt);
+    this.gases = new VoxelGasDraws({ surface: opts.surface, grid: opts.grid, origin: opts.origin, root: this.root, drawn: opts.gas !== false, find: levelZeroAt });
     this.cells = new Uint16Array(opts.surface.grids.layout.side ** 3);
     if (opts.sharedPieces !== undefined) this.pieces = opts.sharedPieces;
     else {
@@ -403,8 +417,9 @@ export class VoxelChunkView {
     }
     // Its chunk, node and seam surfaces are occlusion culling's draws, though they sit below this root.
     markOccludeeGroup(this.root);
-    this.far = new VoxelFarView({ grid: opts.grid, origin: opts.origin, surface: opts.surface, renderer: opts.renderer, visibility: opts.farVisibility !== false, ...(opts.onFarSeen !== undefined ? { onSeen: opts.onFarSeen } : {}), ...(opts.onFineUnavailable !== undefined ? { onFineUnavailable: opts.onFineUnavailable } : {}), ...(opts.fineTexture !== undefined ? { fineTexture: opts.fineTexture } : {}) });
+    this.far = new VoxelFarView({ grid: opts.grid, origin: opts.origin, surface: opts.surface, renderer: opts.renderer, visibility: opts.farVisibility !== false, ...(opts.onFarSeen !== undefined ? { onSeen: opts.onFarSeen } : {}), ...(opts.onFineUnavailable !== undefined ? { onFineUnavailable: opts.onFineUnavailable } : {}), ...(opts.fineTexture !== undefined ? { fineTexture: opts.fineTexture } : {}), ...(opts.fluids != null && opts.liquid !== false ? { liquidLook: (id: number) => opts.fluids!.farLook(id) } : {}) });
     this.root.add(this.far.root);
+    this.offFarLooks = opts.fluids?.onRecords(() => this.far.liquid?.relook()) ?? null;
     const levels = this.levels;
     this.kitPieces = new ChunkKits({
       pieces: this.pieces,
@@ -573,6 +588,19 @@ export class VoxelChunkView {
   }
 
   /** After a floating-origin re-base: every object's 32-bit position again, from its integer cell. */
+  /**
+   * The liquid at a world point (the eye) from the drawn chunks' runs: whether it is in it (else within a few cells
+   * over it), its voxel id and its surface's world height; null: no liquid holds it or lies just under it.
+   */
+  liquidEye(world: THREE.Vector3): { inside: boolean; material: number; surfaceY: number } | null {
+    const p = this.root.worldToLocal(EYE_AT.copy(world));
+    const o = this.origin.origin;
+    const a = this.liquids.eyeAt(this.grid.edge, p.x / VOXEL_SIZE_M + o.x, p.y / VOXEL_SIZE_M + o.y, p.z / VOXEL_SIZE_M + o.z);
+    if (a === null) return null;
+    const s = this.root.localToWorld(EYE_AT.set(p.x, (a.surface - o.y) * VOXEL_SIZE_M, p.z));
+    return { inside: a.inside, material: a.material, surfaceY: s.y };
+  }
+
   rebase(): void {
     for (const m of this.levels) if (m !== undefined) for (const d of m.values()) this.place(d.group, d.cell);
     for (const s of this.seams.values()) this.place(s.mesh, s.cell);
@@ -653,11 +681,12 @@ export class VoxelChunkView {
       bytes += geometryBytes(gas.geometry);
     }
     const gasPart = level === 0 ? this.gases.kept(d.gas) : null;
+    const liquidPart = level === 0 ? this.liquids.kept(d.liquid) : null;
     const kept = keptInstances(d.instances, this.kitPieces.entriesOf(d.solid));
-    const m: ChunkDraw = { group, cell, level, bytes, surface, region: null, instances: kept.instances, materials: kept.materials, wet: kept.wet, pieceBytes: 0, cellMetres: cellM, waiting: false, decalSurface, mesh: surfaceMesh, liquid, gas, gasPart };
+    const m: ChunkDraw = { group, cell, level, bytes, surface, region: null, instances: kept.instances, materials: kept.materials, wet: kept.wet, pieceBytes: 0, cellMetres: cellM, waiting: false, decalSurface, mesh: surfaceMesh, liquid, liquidPart, gas, gasPart };
     const runs = this.kitPieces.runs(m);
-    // Gas with no face to draw (closed in) still keeps its chunk's draw: the eye may stand in it.
-    const empty = group.children.length === 0 && runs.instances === 0 && !runs.waiting && gasPart === null;
+    // Gas or liquid with no face to draw (closed in, or under the surface) still keeps its chunk's draw: the eye may stand in it.
+    const empty = group.children.length === 0 && runs.instances === 0 && !runs.waiting && gasPart === null && liquidPart === null;
     // The grid goes into a region of its own now; the draw it replaces is shown with its old one until the commit.
     if (!empty) this.applyShader(m, d.solid);
     return { cx, cy, cz, level, key, draw: empty ? null : m, runs, kits: this.kitPieces.set };
@@ -924,6 +953,7 @@ export class VoxelChunkView {
     for (const s of [...this.seams.values()]) this.removeSeam(s.level, ...s.node);
     if (this.pieces.root.parent === this.root) this.pieces.dispose();
     else this.pieces.flush();
+    this.offFarLooks?.();
     this.far.dispose();
     this.caster?.dispose();
     this.caster = null;

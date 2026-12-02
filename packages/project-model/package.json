@@ -27,6 +27,8 @@
     "./kit-checks": "./src/kit-checks.ts",
     "./voxel-kit-check": "./src/voxel-kit-check.ts",
     "./voxel-materials": "./src/voxel-materials.ts",
+    "./voxel-fluid": "./src/voxel-fluid.ts",
+    "./fluid-presets": "./src/fluid-presets.ts",
     "./voxel-cover": "./src/voxel-dressing-source.ts",
     "./dressing": "./src/dressing.ts",
     "./model-stamp": "./src/model-stamp.ts",

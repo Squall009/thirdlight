@@ -56,6 +56,8 @@ export interface EffectRequestLike {
   readonly position: readonly number[];
   readonly params: Readonly<Record<string, number | readonly number[] | string>> | null;
   readonly source: string;
+  /** A fluid effect's kind and strength (the runtime's fluid effects only). */
+  readonly fluid?: { readonly kind: string; readonly strength: number };
 }
 
 /**

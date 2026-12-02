@@ -127,6 +127,8 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     setQuality: (level: QualityLevel | null): boolean => p.qualityControl.choose(level),
     qualityLevel: (): QualityLevel => p.qualityControl.level().id,
     qualityLevelSettings: () => p.qualityControl.level(),
+    materialLibrary: () => p.materials.library,
+    underwaterEye: () => p.materials.library?.fluid.underwater.eye ?? null,
     qualityFrameRateCap: () => p.qualityControl.level().frameRateCap ?? null,
     lightingState: () => {
       const light = p.surfaceLight;

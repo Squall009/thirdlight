@@ -321,7 +321,10 @@ export class AdapterFrame {
     if (p.effects.player !== null) {
       const rt = this.rt as FrameRuntime & { takeEffectRequests?: () => Parameters<typeof p.effects.frame>[0] };
       P.begin(FS.effects);
-      p.effects.frame(rt.takeEffectRequests?.() ?? [], (id) => p.graph.nodeFor(id), p.state.hiddenIds, rt.isPaused === true, p.state.camera, (now) => (now - p.clockStart) / 1000, p.renderer.canvas);
+      const requests = rt.takeEffectRequests?.() ?? [];
+      // A fluid's splash rings the ripple field too (whether or not the project has the splash's effect).
+      for (const r of requests) if (r.op === 'play' && r.fluid?.kind === 'splash') p.materials.library?.ripples.splash(r.position[0] ?? 0, r.position[2] ?? 0, r.fluid.strength);
+      p.effects.frame(requests, (id) => p.graph.nodeFor(id), p.state.hiddenIds, rt.isPaused === true, p.state.camera, (now) => (now - p.clockStart) / 1000, p.renderer.canvas);
       P.end(FS.effects);
     }
     const library = p.materials.library;
@@ -468,6 +471,8 @@ export class AdapterFrame {
     // The wind zones where their objects stand now (the wind map round the eye is filled again only when they or the eye's square change).
     p.materials.library?.setWindZones(p.entities.windZonesNow());
     p.materials.library?.setViewEye(viewCull.view.eye[0]!, viewCull.view.eye[1]!, viewCull.view.eye[2]!);
+    // The fluid programs draw the costly terms the view's lighting tier has (made again only when it changes).
+    p.materials.library?.fluid.setTier(p.qualityControl.tier());
     // Then what is hidden behind what is in front of it (what the frustum, the rooms and isolation left drawn, and
     // the cover chosen for this view).
     p.occlusion.update();
@@ -475,6 +480,8 @@ export class AdapterFrame {
     // What presses into the interaction field, and its pass (after see-through has followed the scripts' subject list).
     P.begin(FS.interaction);
     level.interactors.update(renderer as never, camera);
+    // The ripples on the fluids, from what pressed and what splashed (on the interaction field's clock).
+    p.materials.library?.rippleFrame(renderer as never, [viewCull.view.eye[0]!, viewCull.view.eye[1]!, viewCull.view.eye[2]!], (typeof performance !== 'undefined' ? performance.now() : 0) / 1000);
     P.end(FS.interaction);
     // Draws made hidden this frame are shown to the precompile below (after every view wrote its draws).
     level.warmer.frame();

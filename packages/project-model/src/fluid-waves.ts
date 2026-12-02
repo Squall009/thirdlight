@@ -83,13 +83,167 @@ export interface WaveAnswer {
 export const flatWave = (): WaveAnswer => ({ height: 0, dx: 0, dz: 0, nx: 0, ny: 1, nz: 0 });
 
 /**
+ * The arithmetic the wave sum is written in: plain numbers on the CPU
+ * ({@link NUMBER_MATH}), the shader's nodes in the fluid shader's vertex
+ * and pixel stages. One definition ({@link waveSum}) for both, so the GPU
+ * follows the CPU step for step; `C` is what a comparison gives.
+ */
+export interface WaveMath<T, C = boolean> {
+  num(v: number): T;
+  add(a: T, b: T): T;
+  sub(a: T, b: T): T;
+  mul(a: T, b: T): T;
+  div(a: T, b: T): T;
+  neg(a: T): T;
+  min(a: T, b: T): T;
+  max(a: T, b: T): T;
+  sqrt(a: T): T;
+  sin(a: T): T;
+  cos(a: T): T;
+  floor(a: T): T;
+  /** a to the power b, a ≥ 0 (0 to the power 0 is 1). */
+  pow(a: T, b: T): T;
+  greater(a: T, b: T): C;
+  /** `yes` where `c`, else `no`. */
+  choose(c: C, yes: T, no: T): T;
+}
+
+/** {@link WaveMath} over JavaScript numbers (double precision): what {@link waveAt} sums with. */
+export const NUMBER_MATH: WaveMath<number> = Object.freeze({
+  num: (v: number) => v,
+  add: (a: number, b: number) => a + b,
+  sub: (a: number, b: number) => a - b,
+  mul: (a: number, b: number) => a * b,
+  div: (a: number, b: number) => a / b,
+  neg: (a: number) => -a,
+  min: Math.min,
+  max: Math.max,
+  sqrt: Math.sqrt,
+  sin: Math.sin,
+  cos: Math.cos,
+  floor: Math.floor,
+  pow: Math.pow,
+  greater: (a: number, b: number) => a > b,
+  choose: (c: boolean, yes: number, no: number) => (c ? yes : no),
+});
+
+/** A fluid's `waves` group as a {@link waveSum} reads it, in its arithmetic. */
+export interface WaveInputs<T> {
+  readonly amplitude: T;
+  readonly wavelength: T;
+  readonly steepness: T;
+  /** How many rows of {@link WAVE_SET} are summed. */
+  readonly count: T;
+  readonly windTurn: T;
+  readonly windDrive: T;
+}
+
+/** What {@link waveSum} gives: the height, the move along x and z, and the unit normal. */
+export interface WaveSum<T> {
+  readonly height: T;
+  readonly dx: T;
+  readonly dz: T;
+  readonly nx: T;
+  readonly ny: T;
+  readonly nz: T;
+}
+
+/** The waves' height scale: the amplitude times the wind's strength (gusts included) to the power `windDrive`. */
+export function waveHeightScale<T, C>(o: WaveMath<T, C>, w: WaveInputs<T>, amount: T): T {
+  return o.mul(w.amplitude, o.pow(o.max(o.num(0), amount), w.windDrive));
+}
+
+/**
+ * Wave `i`'s place in its period at `seconds` for a fluid of `wavelength` (0 … 1): what the time term reads. Worked
+ * out in the sum's own arithmetic; a shader is handed it worked out on the page in double precision ({@link
+ * waveFractions}), never the clock, so its phase stays exact over hours.
+ */
+export function waveFraction<T, C>(o: WaveMath<T, C>, wavelength: T, i: number, seconds: T): T {
+  const n = o.num;
+  const k = o.div(n(TWO_PI), o.mul(wavelength, n(WAVE_SET[i]!.length)));
+  // Deep water: ω = √(g k); the time term as a fraction of the period.
+  const cycles = o.mul(seconds, o.div(o.sqrt(o.mul(n(FALL_GRAVITY_MS2), k)), n(TWO_PI)));
+  return o.sub(cycles, o.floor(cycles));
+}
+
+/** Every wave's {@link waveFraction} at `seconds` for a fluid of `wavelength`, in double precision (`out`: 8 numbers). */
+export function waveFractions(wavelength: number, seconds: number, out: number[] = new Array<number>(WAVE_SET.length).fill(0)): number[] {
+  for (let i = 0; i < WAVE_SET.length; i += 1) out[i] = waveFraction(NUMBER_MATH, wavelength, i, seconds);
+  return out;
+}
+
+/**
+ * The wave sum at still-surface point (x, z) at `seconds`, its height
+ * scale `height` ({@link waveHeightScale}) and the wind's direction there:
+ * the first `rows` rows of {@link WAVE_SET}, each multiplied by `active(i)`
+ * when given (a shader sums every row and switches off those past the
+ * fluid's count; the CPU sums `count` rows), each wave's place in its period
+ * `fraction(i)` when given (a shader's, worked out on the page), else
+ * {@link waveFraction} of `seconds`. The order of every operation is the
+ * CPU's: in numbers it is {@link waveAt} bit for bit.
+ */
+export function waveSum<T, C>(o: WaveMath<T, C>, w: WaveInputs<T>, height: T, dirX: T, dirZ: T, x: T, z: T, seconds: T, rows: number, active?: (i: number) => T, fraction?: (i: number) => T): WaveSum<T> {
+  const n = o.num;
+  // The main direction: +x turned toward the wind's by windTurn (opposite and half turned: the wind's).
+  const t = w.windTurn;
+  const tx = o.add(n(1), o.mul(o.sub(dirX, n(1)), t));
+  const tz = o.mul(dirZ, t);
+  const len = o.sqrt(o.add(o.mul(tx, tx), o.mul(tz, tz)));
+  const turned = o.greater(len, n(1e-4));
+  const bx = o.choose(turned, o.div(tx, len), dirX);
+  const bz = o.choose(turned, o.div(tz, len), dirZ);
+  let h = n(0);
+  let dx = n(0);
+  let dz = n(0);
+  let gx = n(0);
+  let gz = n(0);
+  let sxx = n(0);
+  let sxz = n(0);
+  let szz = n(0);
+  for (let i = 0; i < rows; i += 1) {
+    const row = WAVE_SET[i]!;
+    const c = n(TURN_COS[i]!);
+    const s = n(TURN_SIN[i]!);
+    const ux = o.sub(o.mul(bx, c), o.mul(bz, s));
+    const uz = o.add(o.mul(bx, s), o.mul(bz, c));
+    const k = o.div(n(TWO_PI), o.mul(w.wavelength, n(row.length)));
+    const a0 = o.mul(height, n(row.length));
+    const a = active === undefined ? a0 : o.mul(a0, active(i));
+    // The horizontal reach: steepness of a circle's orbit for small waves, bounded so the sum never folds.
+    const q = o.mul(w.steepness, o.min(a, o.div(n(1), o.mul(w.count, k))));
+    // The time term as a fraction of the period, exact over hours.
+    const f = fraction !== undefined ? fraction(i) : waveFraction(o, w.wavelength, i, seconds);
+    const theta = o.add(o.sub(o.mul(k, o.add(o.mul(ux, x), o.mul(uz, z))), o.mul(n(TWO_PI), f)), n(row.phase));
+    const sn = o.sin(theta);
+    const cs = o.cos(theta);
+    h = o.add(h, o.mul(a, sn));
+    dx = o.add(dx, o.mul(o.mul(q, ux), cs));
+    dz = o.add(dz, o.mul(o.mul(q, uz), cs));
+    gx = o.add(gx, o.mul(o.mul(o.mul(a, k), ux), cs));
+    gz = o.add(gz, o.mul(o.mul(o.mul(a, k), uz), cs));
+    const qs = o.mul(o.mul(q, k), sn);
+    sxx = o.add(sxx, o.mul(o.mul(qs, ux), ux));
+    sxz = o.add(sxz, o.mul(o.mul(qs, ux), uz));
+    szz = o.add(szz, o.mul(o.mul(qs, uz), uz));
+  }
+  // The surface's tangents along x and z, crossed (z × x points up).
+  const txx = o.sub(n(1), sxx);
+  const tzz = o.sub(n(1), szz);
+  const nx = o.sub(o.mul(o.neg(gz), sxz), o.mul(tzz, gx));
+  const ny = o.sub(o.mul(tzz, txx), o.mul(sxz, sxz));
+  const nz = o.sub(o.mul(o.neg(sxz), gx), o.mul(gz, txx));
+  const nl = o.sqrt(o.add(o.add(o.mul(nx, nx), o.mul(ny, ny)), o.mul(nz, nz)));
+  return { height: h, dx, dz, nx: o.div(nx, nl), ny: o.div(ny, nl), nz: o.div(nz, nl) };
+}
+
+/**
  * The waves at still-surface point (x, z) at `seconds` of the clock, for a
  * fluid's `waves` group and the wind there (`out`: an answer to fill, else
  * a new one). The surface point lies at (x + dx, height, z + dz).
  */
 export function waveAt(waves: FluidWaves, wind: WaveWind, x: number, z: number, seconds: number, out: WaveAnswer = flatWave()): WaveAnswer {
   const count = Math.min(waves.count, WAVE_SET.length);
-  const height = waves.amplitude * Math.pow(Math.max(0, wind.amount), waves.windDrive);
+  const height = waveHeightScale(NUMBER_MATH, waves, wind.amount);
   out.height = 0;
   out.dx = 0;
   out.dz = 0;
@@ -97,64 +251,13 @@ export function waveAt(waves: FluidWaves, wind: WaveWind, x: number, z: number, 
   out.ny = 1;
   out.nz = 0;
   if (!(height > 0) || count <= 0) return out;
-  // The main direction: +x turned toward the wind's by windTurn (opposite and half turned: the wind's).
-  const t = waves.windTurn;
-  let bx = 1 + (wind.dirX - 1) * t;
-  let bz = wind.dirZ * t;
-  const len = Math.sqrt(bx * bx + bz * bz);
-  if (len > 1e-4) {
-    bx /= len;
-    bz /= len;
-  } else {
-    bx = wind.dirX;
-    bz = wind.dirZ;
-  }
-  let h = 0;
-  let dx = 0;
-  let dz = 0;
-  let gx = 0;
-  let gz = 0;
-  let sxx = 0;
-  let sxz = 0;
-  let szz = 0;
-  for (let i = 0; i < count; i += 1) {
-    const row = WAVE_SET[i]!;
-    const c = TURN_COS[i]!;
-    const s = TURN_SIN[i]!;
-    const ux = bx * c - bz * s;
-    const uz = bx * s + bz * c;
-    const k = TWO_PI / (waves.wavelength * row.length);
-    const a = height * row.length;
-    // The horizontal reach: steepness of a circle's orbit for small waves, bounded so the sum never folds.
-    const q = waves.steepness * Math.min(a, 1 / (count * k));
-    // Deep water: ω = √(g k); the time term as a fraction of the period, exact over hours.
-    const cycles = seconds * (Math.sqrt(FALL_GRAVITY_MS2 * k) / TWO_PI);
-    const theta = k * (ux * x + uz * z) - TWO_PI * (cycles - Math.floor(cycles)) + row.phase;
-    const sn = Math.sin(theta);
-    const cs = Math.cos(theta);
-    h += a * sn;
-    dx += q * ux * cs;
-    dz += q * uz * cs;
-    gx += a * k * ux * cs;
-    gz += a * k * uz * cs;
-    const qs = q * k * sn;
-    sxx += qs * ux * ux;
-    sxz += qs * ux * uz;
-    szz += qs * uz * uz;
-  }
-  // The surface's tangents along x and z, crossed (z × x points up).
-  const txx = 1 - sxx;
-  const tzz = 1 - szz;
-  const nx = -gz * sxz - tzz * gx;
-  const ny = tzz * txx - sxz * sxz;
-  const nz = -sxz * gx - gz * txx;
-  const n = Math.sqrt(nx * nx + ny * ny + nz * nz);
-  out.height = h;
-  out.dx = dx;
-  out.dz = dz;
-  out.nx = nx / n;
-  out.ny = ny / n;
-  out.nz = nz / n;
+  const r = waveSum(NUMBER_MATH, waves, height, wind.dirX, wind.dirZ, x, z, seconds, count);
+  out.height = r.height;
+  out.dx = r.dx;
+  out.dz = r.dz;
+  out.nx = r.nx;
+  out.ny = r.ny;
+  out.nz = r.nz;
   return out;
 }
 

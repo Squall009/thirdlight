@@ -4,7 +4,8 @@
  * through the noise mask, or with a gas picked the fog brush: paint at a
  * density, erase, smooth; Fill: fog to a level, a drain, a water body, a
  * fog body;
- * Splines: a road, a path or a river started; Rules: the probe that reads
+ * Splines: a road, a path or a river started; Flow: a flow guide laid, the
+ * flow round the pointer shown as arrows; Rules: the probe that reads
  * the surface under the pointer; Plants: the large plants picked, moved,
  * deleted, restored or added; Select: a box of cells copied or moved,
  * turned and mirrored), what each writes, and the material palettes
@@ -16,16 +17,17 @@ import { SHAPE_FULL, VOXEL_ROLE, VOXEL_SIZE_M, WETNESS_MAX, type BrushShape } fr
 
 import { brushStore, type BrushStore, type BrushUse } from './brush';
 import type { DressingDef } from '@thirdlight/project-model';
+import { liquidPresetMaterial, type FluidPreset } from '@thirdlight/project-model/fluid-presets';
 import type { PaletteLayer } from './layer-palette';
 import { addRoleOf, fogDensity, VOXEL_BRUSH, VOXEL_BRUSH_BOUNDS, type VoxelBrushKind, type VoxelBrushVoxel, type VoxelPaletteEntry } from './voxel-brush';
-import { splineStartVoxels, type SplineStartKind, type SplineStartVoxels, type VoxelFillKind } from './voxel-fill';
+import { FLOW_GUIDE_START, splineStartVoxels, type FlowGuideStart, type SplineStartKind, type SplineStartVoxels, type VoxelFillKind } from './voxel-fill';
 import { SELECT_REACH_START, type SelectReach } from './voxel-select';
 
-export type WorldRail = 'sculpt' | 'paint' | 'fill' | 'spline' | 'rules' | 'plants' | 'select';
+export type WorldRail = 'sculpt' | 'paint' | 'fill' | 'spline' | 'flow' | 'rules' | 'plants' | 'select';
 export type PlantsKind = 'pick' | 'add';
 export type SculptKind = Extract<VoxelBrushKind, 'add' | 'dig' | 'smooth' | 'flatten'>;
 export type FogKind = Extract<VoxelBrushKind, 'fog' | 'fog-erase' | 'fog-smooth'>;
-export type FillKind = Exclude<VoxelFillKind, 'spline'>;
+export type FillKind = Exclude<VoxelFillKind, 'spline' | 'flow'>;
 
 /** What the mode remembers for the page: the Sculpt tool, the brush's shape and rim, the material picked and Paint's wetness. */
 export interface WorldBrushState {
@@ -67,9 +69,15 @@ export interface WorldBrushState {
   readonly selectDepth: number;
   readonly selectHeight: number;
   readonly skipAir: boolean;
+  /** The Flow rail's guide: its speed along the curve (m/s), its width and the falloff past it (metres). */
+  readonly flowSpeed: number;
+  readonly flowWidth: number;
+  readonly flowFalloff: number;
+  /** Sculpt's water-table preview: a dig, smooth or flatten made with it on fills what it opens under the world's water table (off by default, so dry basins can be dug under it). */
+  readonly tablePreview: boolean;
 }
 
-export const WORLD_BRUSH_START: WorldBrushState = Object.freeze({ sculpt: 'add', shape: 'sphere', soft: true, material: null, wetness: 0, fog: 'fog', density: 8, fill: 'fog', gas: null, liquid: null, depth: 2, fade: 1, reach: 32, boxHeight: 4, spline: 'road', overlay: false, plants: 'pick', plantSpecies: null, plantYaw: 0, plantScale: 1, selectDepth: SELECT_REACH_START.depthM, selectHeight: SELECT_REACH_START.heightM, skipAir: false });
+export const WORLD_BRUSH_START: WorldBrushState = Object.freeze({ sculpt: 'add', shape: 'sphere', soft: true, material: null, wetness: 0, fog: 'fog', density: 8, fill: 'fog', gas: null, liquid: null, depth: 2, fade: 1, reach: 32, boxHeight: 4, spline: 'road', overlay: false, plants: 'pick', plantSpecies: null, plantYaw: 0, plantScale: 1, selectDepth: SELECT_REACH_START.depthM, selectHeight: SELECT_REACH_START.heightM, skipAir: false, tablePreview: false, flowSpeed: FLOW_GUIDE_START.speed, flowWidth: FLOW_GUIDE_START.widthM, flowFalloff: FLOW_GUIDE_START.falloffM });
 
 export const SCULPT_TOOLS = [
   { id: 'add', label: 'Add', glyph: 'raise', key: 'A', hint: 'Drag over the ground to add the picked material in front of it (hold Ctrl to dig instead).' },
@@ -100,6 +108,9 @@ export const SPLINE_TOOLS = [
   { id: 'river', label: 'River', glyph: 'drop', key: 'V', hint: 'Drag on the ground from the river\'s source along its first stretch; it is made as a spline and handed to its handles.' },
 ] as const;
 
+/** The Flow rail's one tool: a drag lays a flow guide; the arrows show the flow round the pointer. */
+export const FLOW_TOOLS = [{ id: 'guide', label: 'Guide', glyph: 'ramp', key: 'G', hint: 'Drag over the water from where the flow starts the way it runs: a flow guide is laid there (a spline the liquid along it follows). The arrows show which way the liquid round the pointer moves now.' }] as const;
+
 /** The Rules rail's one tool: the probe. */
 export const RULES_TOOLS = [{ id: 'read', label: 'Read', glyph: 'info', key: 'I', hint: 'Move over the ground to read what grows there and why not; click to hold the read where it is (Esc lets go).' }] as const;
 
@@ -113,7 +124,7 @@ export const PLANTS_TOOLS = [
 export const SELECT_TOOLS = [{ id: 'box', label: 'Box', glyph: 'box', key: 'B', hint: 'Drag over the world (or a building\'s cells) to box them; Ctrl+C copies the box, Ctrl+X cuts it to move, Ctrl+V shows it under the cursor: R turns it, M mirrors it, a click pastes it. Esc lets go.' }] as const;
 
 /** The settings each rail's brush uses (the panel's rows, the keys); a fill, a spline, the probe, the plants and the select gesture have no brush. */
-export const WORLD_BRUSH_USES: Readonly<Record<WorldRail, readonly BrushUse[]>> = Object.freeze({ sculpt: ['size', 'spacing', 'invert'], paint: ['size', 'spacing', 'mask'], fill: [], spline: [], rules: [], plants: [], select: [] });
+export const WORLD_BRUSH_USES: Readonly<Record<WorldRail, readonly BrushUse[]>> = Object.freeze({ sculpt: ['size', 'spacing', 'invert'], paint: ['size', 'spacing', 'mask'], fill: [], spline: [], flow: [], rules: [], plants: [], select: [] });
 
 /** A large species the Plants rail's Add can place: its dressing, its place in the dressing's list and its model. */
 export interface LargeSpeciesOption {
@@ -154,6 +165,8 @@ export interface WorldBrushArming {
   readonly uses: readonly BrushUse[];
   /** A fog paint's density (the fog brush). */
   readonly density?: number;
+  /** Sculpt with the water table's preview on. */
+  readonly waterTable?: boolean;
   /** A fill has the tool in place of the brush (the Fill rail, the spline entry). */
   /** The rules probe has the tool in place of the brush (the Rules rail): the pointer reads, nothing is written. */
   readonly probe?: boolean;
@@ -161,7 +174,7 @@ export interface WorldBrushArming {
   readonly plants?: { readonly tool: PlantsKind; readonly species: { readonly dressing: string; readonly species: number } | null; readonly yaw: number; readonly scale: number };
   /** The select gesture has the tool in place of the brush (the Select rail). */
   readonly select?: { readonly reach: SelectReach; readonly skipAir: boolean; readonly grids: Readonly<Record<number, string>> };
-  readonly fill?: { readonly kind: VoxelFillKind; readonly material: number | null; readonly depthM: number; readonly reachM: number; readonly fadeM: number; readonly sceneId: string | null; readonly spline?: SplineStartVoxels | null; readonly heightM?: number; readonly density?: number };
+  readonly fill?: { readonly kind: VoxelFillKind; readonly material: number | null; readonly depthM: number; readonly reachM: number; readonly fadeM: number; readonly sceneId: string | null; readonly spline?: SplineStartVoxels | null; readonly heightM?: number; readonly density?: number; readonly guide?: FlowGuideStart };
 }
 
 /**
@@ -180,13 +193,15 @@ export function paintsFog(s: WorldBrushState, palettes: Pick<WorldPalettes, 'pai
 
 /**
  * What a rail arms the tool with. Sculpt: its tool with the picked material
- * as what Add writes (its role from the material's use, dry). Paint: the
+ * as what Add writes (its role from the material's use, dry), and the
+ * water table's preview when it is on. Paint: the
  * picked material and wetness and no role, so each cell keeps its own; with
  * a gas picked, the fog brush (the gas, dry, at the density, with the
  * brush's soft rim). Fill: fog (the picked gas), a drain or a water body (the
  * picked liquid) at the depth, reach and fade set, or a fog body (the picked
  * gas at the fog brush's density, the fade and a height). Splines: a road or path
- * of the picked ground material, a river of the picked liquid. Rules: the
+ * of the picked ground material, a river of the picked liquid. Flow: a flow
+ * guide at the speed, width and falloff set. Rules: the
  * probe, which writes nothing. Plants: the gesture with its tool, the large
  * species Add places (of `dressings`), its turn and size. Select: the
  * gesture with the box's reach under and over the cells dragged, the
@@ -201,6 +216,10 @@ export function worldBrushArming(rail: WorldRail, s: WorldBrushState, palettes: 
     return { kind: 'paint', shape: s.shape, soft: false, voxel: null, uses: WORLD_BRUSH_USES.plants, plants: { tool: s.plants, species: o === null ? null : { dressing: o.dressing, species: o.species }, yaw: s.plantYaw, scale: s.plantScale } };
   }
   if (rail === 'rules') return { kind: 'paint', shape: s.shape, soft: false, voxel: null, uses: WORLD_BRUSH_USES.rules, probe: true };
+  if (rail === 'flow') {
+    const guide: FlowGuideStart = { speed: Math.max(0, s.flowSpeed), widthM: Math.max(VOXEL_SIZE_M, s.flowWidth), falloffM: Math.max(0, s.flowFalloff) };
+    return { kind: 'fog', shape: s.shape, soft: false, voxel: null, uses: WORLD_BRUSH_USES.flow, fill: { kind: 'flow', material: null, depthM: 0, reachM: 1, fadeM: 0, sceneId, guide } };
+  }
   if (rail === 'fill' || rail === 'spline') {
     const gas = pickedEntry(palettes.gas, s.gas);
     const liquid = pickedEntry(palettes.liquid, s.liquid);
@@ -216,7 +235,7 @@ export function worldBrushArming(rail: WorldRail, s: WorldBrushState, palettes: 
     return { kind: 'paint', shape: s.shape, soft: false, voxel: m === null ? null : { material: m.id, wetness: Math.max(0, Math.min(WETNESS_MAX, Math.round(s.wetness))) }, uses: WORLD_BRUSH_USES.paint };
   }
   const m = pickedEntry(palettes.solid, s.material);
-  return { kind: s.sculpt, shape: s.shape, soft: s.soft, voxel: m === null ? null : { material: m.id, role: addRoleOf(m.use), wetness: 0 }, uses: WORLD_BRUSH_USES.sculpt };
+  return { kind: s.sculpt, shape: s.shape, soft: s.soft, voxel: m === null ? null : { material: m.id, role: addRoleOf(m.use), wetness: 0 }, uses: WORLD_BRUSH_USES.sculpt, ...(s.tablePreview ? { waterTable: true } : {}) };
 }
 
 /**
@@ -233,8 +252,12 @@ export function densityPercent(level: number): number {
   return Math.round((fogDensity(level) / SHAPE_FULL) * 100);
 }
 
-/** A voxel material made for a fill that has none to offer: a plain mist, or plain water (the engine ships no voxel material). */
-export function starterMedium(use: 'gas' | 'liquid', materialId: string, voxelId: number): Record<string, unknown> {
+/**
+ * A voxel material made for a fill that has none to offer: a plain mist, or a liquid from a fluid preset (its whole
+ * block and colours; no preset: plain water, the engine's defaults). The engine ships no voxel material.
+ */
+export function starterMedium(use: 'gas' | 'liquid', materialId: string, voxelId: number, preset?: FluidPreset): Record<string, unknown> {
+  if (use === 'liquid' && preset !== undefined) return liquidPresetMaterial(preset, materialId, voxelId);
   const colour = use === 'gas' ? '#dfe6ea' : '#2a5fc0';
   return { materialId, name: use === 'gas' ? 'Mist' : 'Water', shader: 'standard', params: { color: colour }, textures: {}, voxel: { id: voxelId, use, ...(use === 'gas' ? { gas: { color: colour } } : {}) } };
 }

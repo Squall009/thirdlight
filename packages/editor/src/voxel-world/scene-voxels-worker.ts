@@ -43,7 +43,7 @@
  * view runs no structure stamps, so a rule's distance to construction reads
  * the world grid's own cells only.
  */
-import { ChunkCoverStream, ChunkDrawBatcher, chunksPerRegionSide, type CoverClearBoxes, type FlowField, chunkDrawBatchTransfer, chunkKey, FarWalkNodes, streamerSurfaceSource, streamerWalkSource, VOXEL_SIZE_M, walkRay, walkWithGrids, worldPieceTable, worldStreamer, type ChunkCoord, type GridPlacement, type PieceKitSource, type VoxelStreamer, type WalkSource } from '@thirdlight/voxel';
+import { ChunkCoverStream, ChunkDrawBatcher, chunksPerRegionSide, type CoverClearBoxes, type FlowField, chunkDrawBatchTransfer, chunkKey, FarWalkNodes, flowArrowsIn, residentFlowCells, streamerSurfaceSource, streamerWalkSource, VOXEL_SIZE_M, walkRay, walkWithGrids, worldPieceTable, worldStreamer, type ChunkCoord, type GridPlacement, type PieceKitSource, type VoxelStreamer, type WalkSource } from '@thirdlight/voxel';
 import { RangeWorld, type WorldChange } from './range-world';
 import { SceneOverlays, type OverlayWorld } from './scene-voxels-overlays';
 import { SceneRooms } from './scene-voxels-rooms';
@@ -304,6 +304,21 @@ function surface(m: Extract<SceneVoxelsIn, { t: 'surface' }>): SceneSurfaceRead 
   return streamer === null ? null : sceneSurfaceRead(streamerSurfaceSource(streamer, null, m.cell[1]), m.cell);
 }
 
+/** Arrows a column apart, two metres: dense enough to read a river's turns, few enough to read at a glance. */
+const FLOW_ARROW_STRIDE_CELLS = 4;
+/** Rows over and under the point read for a surface: a fall's foot and its lip both in reach. */
+const FLOW_ARROW_ROWS = 32;
+
+/** The flow over a world's liquid surfaces round a point, from the cells the streamer holds (null: the world is not open here). */
+function flowArrows(m: Extract<SceneVoxelsIn, { t: 'flowArrows' }>): number[] | null {
+  const streamer = worlds.get(m.world)?.streamer ?? null;
+  if (streamer === null) return null;
+  const c = (v: number): number => Math.floor(v / VOXEL_SIZE_M);
+  const r = Math.max(1, Math.ceil(m.radiusM / VOXEL_SIZE_M));
+  const [x, y, z] = m.at.map(c) as [number, number, number];
+  return flowArrowsIn(residentFlowCells(streamer), flowNow, { minX: x - r, maxX: x + r, minY: y - FLOW_ARROW_ROWS, maxY: y + FLOW_ARROW_ROWS, minZ: z - r, maxZ: z + r }, FLOW_ARROW_STRIDE_CELLS);
+}
+
 scope.onmessage = (e) => {
   const m = e.data;
   switch (m.t) {
@@ -371,6 +386,9 @@ scope.onmessage = (e) => {
       break;
     case 'surface':
       post({ t: 'surface', id: m.id, read: surface(m) });
+      break;
+    case 'flowArrows':
+      post({ t: 'flowArrows', id: m.id, arrows: flowArrows(m) });
       break;
     case 'changed': {
       const w = worlds.get(m.world);

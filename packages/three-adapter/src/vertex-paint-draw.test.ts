@@ -95,8 +95,9 @@ const BEFORE: Readonly<Record<string, string>> = {
   'unlit@columns': '89954592138ebeda',
   vertexTint: '54265f3a2ba60e4b',
   'vertexTint@columns': 'b2093f9878696f9f',
-  water: '4a06ad782c037ae0',
-  'water@columns': 'ad6db13b398f9ec7',
+  // Water draws the fluid shader (test-wgsl.ts).
+  water: '440a7e56a7d917e6',
+  'water@columns': '17a4a49f891fc19e',
 };
 
 describe('a scene without paint keeps its programs', () => {

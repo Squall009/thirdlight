@@ -2077,7 +2077,7 @@ culling, rays and the far field skip whole empty or solid subtrees without readi
 | Derived data | `DERIVED_FORMAT_VERSION` + rules ref | 39 | refused | rebuilt, never upgraded |
 | Prop stamp (P2; import cache only) | `TLPS`, u16 version | 1 | refused, made again from the model file | none needed: an import product keyed by its version, made again when another is asked |
 | Large-plant files (P6; `plants/`) | `plantsFormat` | 1 | refused: a tile's list made again by its next generation; the overrides refused by the plant commands (`plants_unreadable`) and read as none by the writer | none yet |
-| Far cache ([render spec §4](voxel-render-spec.md#4-far-field-data)) | `far.json` `format` | 4 (reads 1, 2, 3 and 4) | refused, built again | add-only steps: 2 adds the nodes' baked bricks (`bricks`, `B<level>/`; a format-1 cache reads as one without them, the backend builds it again); 3 adds the fine levels a world bakes (`fine`, `B0/`, `B1/`; a format-2 cache is current for a world baked to 2 m); 4 adds the nodes' liquid channel (`liquid`, `Q<level>/`, W7; a format-3 cache is current, its channel not built); rebuilt when its world's revision or its bricks' build differs |
+| Far cache ([render spec §4](voxel-render-spec.md#4-far-field-data)) | `far.json` `format` | 4 (reads 1, 2, 3 and 4) | refused, built again | add-only steps: 2 adds the nodes' baked bricks (`bricks`, `B<level>/`; a format-1 cache reads as one without them, the backend builds it again); 3 adds the fine levels a world bakes (`fine`, `B0/`, `B1/`; a format-2 cache is current for a world baked to 2 m); 4 adds the nodes' liquid channel (`liquid`, `Q<level>/`, W7; a cache without it, format 3 included, is built again); rebuilt when its world's revision or its bricks' build differs |
 | Sea mask (W3; `sea.bin` beside the far cache) | `TLSM`, u16 version | 1 | refused, built again | none needed: derived from the voxels, carries the world revision it was built at (§3.10) |
 | Far liquid channel blob (W7; a node's entry in `Q<level>/`) | first byte | 1 (`FAR_LIQUID_CHANNEL_VERSION`) | refused | none needed: derived, built again (§3.10) |
 | Kit piece table | `PIECE_TABLE_FORMAT` (u16, first in its bytes) | 6 | refused | rebuilt from the kits, never stored |
@@ -2165,8 +2165,15 @@ work as described with a separate water level for when dug into the ground beyon
   (u16 LE); then the node's edge × edge columns, rows of z then x, each a u16 LE: the low byte the liquid surface's
   height in eighths of the node's cell above its bottom (0–255 over a 32-cell node), the high byte the liquid's place
   in the palette (0: no liquid tops the column). A node with no liquid on top stores nothing. Every kept level is
-  listed once written, so a level without liquid reads as built. Built by 49b.3 (nothing builds it in 49a); a
-  format-3 cache reads as a format-4 one whose channel is not built and stays current. Shipped as the cache is (the
+  listed once written, so a level without liquid reads as built. **What it holds** (built since 49b.3, with the
+  cache's nodes): a cell column's top is its highest cell that is a far body or a liquid with a fill and a material
+  (air, gas, openings and cover cells are seen through); a column of the lowest kept level (2 m) holds liquid where any
+  of its cell columns' tops is a liquid, at the highest such surface (cells + fill ÷ 15) in that liquid, in the node
+  holding that top cell (a full top cell on the node's top face reads 255); a coarser level's column takes the highest
+  of the 2 × 2 columns under it over both child rows (its height half the child's eighths, rounded). The sea is in it
+  where the far build composes it. A cache without the `liquid` record (format 3, or format 4 written before 49b.3) is
+  stale and built again whole. A change that moves only liquid rebuilds only the channels of the node columns over
+  its chunks (and their ancestors), never the nodes or their bricks. Shipped as the cache is (the
   catalog row's `far.files` lists `Q<level>/` files beside `L` and `B`, and `sea.bin`); the run-time node source reads
   past them. `@thirdlight/voxel` `encodeFarLiquidChannel`, `decodeFarLiquidChannel`; workspace
   `writeFarLiquidChannels`, `FarCacheReader.liquidChannel`.

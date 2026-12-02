@@ -77,6 +77,7 @@ import type { ScenePasses } from './occlusion-passes';
 import { atScale, buildUpscale, scaledTexture, type ScaledTexture, type UpscaleFilter, type UpscaleStage } from './post-upscale';
 import { installMotionVectors, MOTION_TARGET, motionVectorOutput } from './motion-vectors';
 import { buildTaau, type TaauStage } from './post-taau';
+import type { UnderwaterStage } from './fluid-underwater';
 
 /** TSL nodes are loosely typed here (three's node typings are generic-heavy); values stay three objects. */
 type N = any;
@@ -202,6 +203,8 @@ export interface PostPlan {
   /** Reflections on glossy surfaces at a quality, with traced rays where the screen misses or not (`post-reflections.ts`; absent or null: none). */
   reflections?: { quality: keyof typeof REFLECTION_LEVELS; traced: boolean; view?: boolean } | null;
   fogVolumes: boolean;
+  /** The view under a fluid's surface (fluid-underwater.ts; absent or null: none: no view draws liquid). */
+  underwater?: UnderwaterStage | null;
   dof: { focus: number; aperture: number; maxBlur: number } | null;
   bloom: { strength: number; radius: number; threshold: number } | null;
   grading: {
@@ -251,8 +254,8 @@ export interface FogVolumeBox {
 export interface PostPipeline {
   /** The pass names, in order (diagnostics). */
   readonly passes: readonly string[];
-  /** Before a frame: the camera's matrices and the fog volumes. */
-  update(camera: THREE.Camera, volumes: readonly FogVolumeBox[]): void;
+  /** Before a frame: the camera's matrices, the fog volumes and the key light's direction (away from the sun; the underwater view's sun). */
+  update(camera: THREE.Camera, volumes: readonly FogVolumeBox[], keyLight?: readonly [number, number, number] | null): void;
   /** The LUT strip arrived (its height is the LUT size). */
   setLut(lut: THREE.Texture | null): void;
   /** The canvas size in CSS pixels (the depth of field's blur is in pixels). */
@@ -399,6 +402,11 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
   if (fog !== null) {
     color = fog.node;
     passes.push('fogVolumes');
+  }
+  // Under a fluid's surface, where the fog volumes are: its fog, tint, caustics and shafts, the waterline's split.
+  if (plan.underwater != null) {
+    color = plan.underwater.node(color, depth, invProjection, cameraWorld, renderer.reversedDepthBuffer === true);
+    passes.push('underwater');
   }
 
   // ---- depth of field (three's DOF node; the archived (WebGL) Bokeh parameters mapped) ----------
@@ -613,13 +621,14 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
 
   return {
     passes,
-    update(cam, volumes) {
+    update(cam, volumes, keyLight) {
       const lens = cam as { near?: number; far?: number };
       viewNear.value = lens.near ?? 0.1;
       viewFar.value = lens.far ?? 1000;
       invProjection.value.copy(cam.projectionMatrixInverse);
       cameraWorld.value.copy(cam.matrixWorld);
       fog?.setVolumes(volumes);
+      plan.underwater?.update(cam, keyLight ?? null);
     },
     setLut(lut) {
       const old = lutNode.value as THREE.Texture;

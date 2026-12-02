@@ -204,13 +204,13 @@ describe('emissive voxel materials: the cells beside them', () => {
   });
 
   it("marks the bricks bordering a material whose glow mask's mean changed (a texture change), and only that material", () => {
-    const watch = new VolumeLookWatch();
+    const watch = new VolumeLookWatch(new Map([['0,0,0', grid]]));
     const at = (mask: number): Map<number, [number[] | null, number[] | null, number[] | null]> => new Map([[20, [[0.5, 0.5, 0.5, 0.5 * mask, 0.5 * mask, 0.5 * mask], null, null]], [21, [[0.5, 0.5, 0.5], null, null]], [23, [[0.5, 0.5, 0.5], null, null]]]);
     expect(watch.changed(look, at(1), ['0,0,0'])).toBe(0);
     expect(watch.changed(look, at(1), ['0,0,0'])).toBe(0);
     expect(watch.changed(look, at(0.3), ['0,0,0'])).toBe(1);
     const found: [readonly number[], readonly number[]][] = [];
-    watch.drain(() => true, new Map([['0,0,0', grid]]), (lo, hi) => void found.push([lo, hi]));
+    watch.drain(() => true, (lo, hi) => void found.push([lo, hi]));
     expect(found).toEqual([volumeMaterialBricks(grid, [0, 0, 0], new Set([20]))]);
   });
 

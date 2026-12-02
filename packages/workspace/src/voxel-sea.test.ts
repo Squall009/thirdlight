@@ -9,7 +9,8 @@ import { join } from 'node:path';
 import { chunkGrid, createWorldStore, encodeSeaMask, seaColumnOf, seaMaskAt, SHAPE_FULL, VOXEL_ROLE, type PaletteStore } from '@thirdlight/voxel';
 import { afterAll, describe, expect, it } from 'vitest';
 import { FAR_REBUILT_FOLDER } from './voxel-far-bake';
-import { buildFarCache, FarWorldSource, readSeaMask, rebuildFarCache } from './voxel-far-cache';
+import { buildFarCache, FarWorldSource, readSeaMask } from './voxel-far-cache';
+import { rebuildFarWorldCache } from './voxel-far-jobs';
 import { forgetSeaColumns, worldSeaMask, writeWorldSeaMask } from './voxel-sea';
 import { writeVoxelWorld } from './voxel-worlds';
 
@@ -105,7 +106,7 @@ describe('the far build with the sea composed', () => {
     const src = new FarWorldSource(worldDir, [], true, seaB);
     const all = new Map(changed.map((c) => [`${c.cx},${c.cy},${c.cz}`, c]));
     for (const { cx, cz } of b.flipped) for (const cy of src.seaChunkRows(cx, cz)) all.set(`${cx},${cy},${cz}`, { cx, cy, cz });
-    rebuildFarCache(worldDir, cache, [...all.values()], [], seaB);
+    rebuildFarWorldCache(worldDir, cache, [...all.values()], [], seaB);
     const whole = join(root, 'far-b');
     await buildFarCache(worldDir, whole, { sea: seaB });
     expect(filesOf(cache)).toEqual(filesOf(whole));

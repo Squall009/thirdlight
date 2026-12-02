@@ -298,9 +298,10 @@ describe('the far cache', () => {
     const world = join(p, 'voxels', 'far');
     const cacheDir = farCacheDir(p, 'far');
     const b = await buildFarCacheInPool(pool, world, cacheDir);
-    // A build writes the current format (4: fine levels baked only when a world asks, none here; the liquid channel not built yet).
+    // A build writes the current format (4: fine levels baked only when a world asks, none here; the liquid channel
+    // built with every kept level, as the nodes are).
     expect(b.manifest.format).toBe(4);
-    expect(b.manifest.liquid).toBeUndefined();
+    expect(b.manifest.liquid!.levels.map((l) => l.level)).toEqual(b.manifest.levels.map((l) => l.level));
     expect(b.manifest.fine).toBeUndefined();
     expect(b.manifest.bricks!.levels.map((l) => l.nodes)).toEqual(b.manifest.levels.map((l) => l.nodes));
     expect(b.brickBytes).toBeGreaterThan(0);

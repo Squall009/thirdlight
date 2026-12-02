@@ -1,7 +1,8 @@
 /**
  * A water body's settings as a designer reads them: the level in metres
  * (the ring over the object in the Scene view drags it too), the liquid (a
- * picker of the project's liquid voxel materials), the reach, and the
+ * picker of the project's liquid voxel materials), the reach, whether it
+ * is a source (it refills while the game runs), and the
  * body's state as the backend reports it: how many cells of water it holds,
  * or a warning where it leaks (nothing is written past its reach: the basin
  * shows dry until the gap is closed or the level lowered) or when its seed
@@ -15,6 +16,7 @@
  */
 import { useState, type JSX } from 'react';
 
+import { waterSourcePatch } from '../../session/world-water';
 import { CommitField } from '../CommitField';
 import type { WaterBodyValue, WaterTools } from '../shell/useWaterTools';
 
@@ -68,6 +70,10 @@ export function WaterBodyFields({ entityId, value, tools }: WaterBodyFieldsProps
         </select>
       </label>
       {metres('Reach (m)', 'reach', 'How far from the object the water may spread; water that would pass it is a leak (flagged, nothing written).', 0)}
+      <label className="tl-field" title="On, it refills to its level while the game runs (a spring, a lake fed from outside); off, it is finite: breached while playing, it drains into what it reaches and stays lower. The editor always fills it to its level.">
+        <span className="tl-field__label">Source</span>
+        <input type="checkbox" aria-label="water source" checked={value.source === true} onChange={(e) => void tools.patch(entityId, waterSourcePatch(e.target.checked))} />
+      </label>
       {(problem ?? tools.refusal) !== null && (
         <p className="tl-prop__error" role="alert" aria-label="water refused">
           {problem ?? tools.refusal}

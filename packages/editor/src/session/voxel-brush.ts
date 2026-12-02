@@ -143,7 +143,12 @@ export interface VoxelStroke {
   readonly density?: number;
   /** Paint through this noise (null or absent: none). */
   readonly mask?: BrushMask | null;
+  /** Made with the world's water-table preview on: ground it opens under the table's level fills (a dig, smooth or flatten of the world's lattice). */
+  readonly waterTable?: boolean;
 }
+
+/** The strokes that can open ground, which the water table's preview fills under its level. */
+const OPENS_GROUND: ReadonlySet<VoxelBrushKind> = new Set(['dig', 'smooth', 'flatten']);
 
 /** Whether a cell `dx`, `dz` cells from a dab's centre lies in the brush's footprint. */
 function inFootprint(shape: BrushShape, half: number, dx: number, dz: number): boolean {
@@ -188,7 +193,9 @@ function brushModeOf(kind: VoxelBrushKind): string {
  * is hard-rimmed and names no role unless its voxel does; a fog paint is a
  * `gas` of its gas at the density and a fog erase a `degas` at it (open
  * cells and gas cells only, by the command), a fog smooth the brush's
- * `smooth` with its gas.
+ * `smooth` with its gas. A dig, smooth or flatten of the world's lattice
+ * made with the water table's preview on carries the command's
+ * `waterTable`: the ground it opens under the table's level fills.
  */
 export function voxelStrokeCommand(s: VoxelStroke): Record<string, unknown> | null {
   if (s.cells.length === 0) return null;
@@ -209,6 +216,7 @@ export function voxelStrokeCommand(s: VoxelStroke): Record<string, unknown> | nu
     smooth: s.kind === 'paint' ? false : s.soft,
     ...(s.kind === 'flatten' ? { height: s.height ?? 0 } : {}),
     ...(s.kind === 'fog' || s.kind === 'fog-erase' ? { density: fogDensity(s.density ?? SHAPE_FULL) } : {}),
+    ...(s.waterTable === true && s.grid === 0 && OPENS_GROUND.has(s.kind) ? { waterTable: true } : {}),
   };
 }
 

@@ -19,7 +19,7 @@
 import { chunkGrid, CHUNK_EDGES, isRegionFootprint, REGION_FOOTPRINTS, type ChunkEdge, type RegionFootprint } from './coords';
 import { parseRegionFileName, VOXEL_GRID_ID_MAX, VOXEL_WORLD_NAME_RE, WORLD_GRID_ID, WORLD_ID_BYTES, type RegionByteSource, type RegionLayout } from './region-file';
 import { RegionChunkSource } from './region-source';
-import { FAR_BAKED_LEVELS, regionFarSource, type FarNodeSource } from './far-field';
+import { FAR_BAKED_LEVELS, FAR_LIQUID_LEVELS, regionFarSource, type FarNodeSource } from './far-field';
 import { FAR_MAX_LEVEL } from './far-tree';
 import { SEA_MASK_FILE } from './far-liquid';
 import { hexToBytes } from '@thirdlight/shared';
@@ -281,23 +281,24 @@ export function shippedFarSource(w: ShippedVoxelWorld, readFile: (file: ShippedV
   // Baked bricks files open at their level past FAR_BAKED_LEVELS (the far source's reads of them).
   const byLevel = new Map<number, Map<string, ShippedVoxelFile>>();
   for (const f of far.files) {
-    // The fluid side files (the liquid channel, the sea mask) are read by their own readers, not the node source.
+    // The sea mask is read by its own reader; the liquid channel's files open past FAR_LIQUID_LEVELS.
     const at = shippedFarFile(f.name);
-    if (at === null || at.liquid) continue;
-    const key = at.bricks ? FAR_BAKED_LEVELS + at.level : at.level;
+    if (at === null) continue;
+    const key = at.liquid ? FAR_LIQUID_LEVELS + at.level : at.bricks ? FAR_BAKED_LEVELS + at.level : at.level;
     let m = byLevel.get(key);
     if (m === undefined) byLevel.set(key, (m = new Map()));
     m.set(at.region, f);
   }
   const listOf = (bricks: boolean): Array<{ level: number; regions: string[] }> =>
     [...byLevel]
-      .filter(([k]) => k >= FAR_BAKED_LEVELS === bricks)
+      .filter(([k]) => k < FAR_LIQUID_LEVELS && k >= FAR_BAKED_LEVELS === bricks)
       .sort((a, b) => a[0] - b[0])
       .map(([k, m]) => ({ level: bricks ? k - FAR_BAKED_LEVELS : k, regions: [...m.keys()].sort() }));
   const levels = listOf(false);
   // Fine levels (below minLevel) ship whole, from the bake level up (an export never ships part of one).
   const bricks = listOf(true).filter((l) => l.level >= far.minLevel);
   const fine = listOf(true).filter((l) => l.level < far.minLevel && far.bakeLevel !== undefined && l.level >= far.bakeLevel);
+  const liquid = [...byLevel].filter(([k]) => k >= FAR_LIQUID_LEVELS).sort((a, b) => a[0] - b[0]).map(([k, m]) => ({ level: k - FAR_LIQUID_LEVELS, regions: [...m.keys()].sort() }));
   return regionFarSource({
     worldId: hexToBytes(w.worldId),
     grid: chunkGrid(w.edge),
@@ -307,6 +308,7 @@ export function shippedFarSource(w: ShippedVoxelWorld, readFile: (file: ShippedV
     levels,
     ...(bricks.length > 0 ? { bricks } : {}),
     ...(fine.length > 0 ? { fine } : {}),
+    ...(liquid.length > 0 ? { liquid } : {}),
     maxOpen: OPEN_REGION_FILES,
     open: (level, name) => {
       const f = byLevel.get(level)?.get(name);

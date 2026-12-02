@@ -18,7 +18,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 
-const CATEGORIES = ['near', 'far', 'shadows', 'lighting', 'post', 'effects'];
+const CATEGORIES = ['near', 'far', 'shadows', 'lighting', 'post', 'effects', 'fluids'];
 
 /** The numbers the report shows, from a headroom result (null where the run did not produce one). */
 export function perfNumbers(h) {

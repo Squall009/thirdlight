@@ -19,7 +19,7 @@
  */
 import { decompress } from 'fzstd';
 import { hexToBytes } from '@thirdlight/shared';
-import { chunkGrid, regionFilesColumns, type WorldColumns, ComposedChunkSource, decodeSeaMask, defaultVoxelWorkers, SEA_MASK_FILE, SeaChunkSource, type SeaMask, type SeaSpec, FAR_BAKED_LEVELS, FAR_FOLLOW_SETTLE_MS, eventTargetWorker, gridChunkExtent, OPEN_REGION_FILES, regionFarSource, RegionChunkSource, STREAM_POOL_SETTINGS, WORLD_GRID_ID, WorkerPool, type CellBox, type ChunkBox, type ChunkCoord, type ChunkEdge, type ChunkGrid, type ChunkSource, type FarNodeSource, type GridPlacement, type VoxelStreamer } from '@thirdlight/voxel';
+import { chunkGrid, regionFilesColumns, type WorldColumns, ComposedChunkSource, decodeSeaMask, defaultVoxelWorkers, SEA_MASK_FILE, SeaChunkSource, type SeaMask, type SeaSpec, FAR_BAKED_LEVELS, FAR_FOLLOW_SETTLE_MS, FAR_LIQUID_LEVELS, eventTargetWorker, gridChunkExtent, OPEN_REGION_FILES, regionFarSource, RegionChunkSource, STREAM_POOL_SETTINGS, WORLD_GRID_ID, WorkerPool, type CellBox, type ChunkBox, type ChunkCoord, type ChunkEdge, type ChunkGrid, type ChunkSource, type FarNodeSource, type GridPlacement, type VoxelStreamer } from '@thirdlight/voxel';
 import { rangeByteSource, type RangeReadStats } from './range-reads';
 
 export interface VoxelWorldManifest {
@@ -123,7 +123,7 @@ export const FAR_CACHE_POLL_MS = 2000;
 /** What the far cache's route answers. */
 interface FarInfo {
   ok: boolean;
-  manifest?: { minLevel: number; maxLevel: number; levels: Array<{ level: number; regions: string[] }>; bricks?: { levels: Array<{ level: number; regions: string[] }> }; fine?: { levels: Array<{ level: number; regions: string[]; columns: string[] }> } };
+  manifest?: { minLevel: number; maxLevel: number; levels: Array<{ level: number; regions: string[] }>; bricks?: { levels: Array<{ level: number; regions: string[] }> }; fine?: { levels: Array<{ level: number; regions: string[]; columns: string[] }> }; liquid?: { levels: Array<{ level: number; regions: string[] }> } };
   /** The fine bake the world's scenes ask (absent: none, 2 m). */
   fine?: { bakeLevel: number; levels: Array<{ level: number; done: number; total: number }> };
   /** The world's sea as its scenes set it (absent: none); its mask is the cache's `sea.bin`. */
@@ -176,14 +176,14 @@ function rangeFarSource(url: string, grid: ChunkGrid, worldId: Uint8Array, footp
       if (info.ok && info.manifest !== undefined) {
         await readSea(url, headers, info, sea);
         const m = info.manifest;
-        // Baked bricks files open at their level past FAR_BAKED_LEVELS (the far source's reads of them).
-        const folder = (level: number): string => (level >= FAR_BAKED_LEVELS ? `B${level - FAR_BAKED_LEVELS}` : `L${level}`);
+        // Baked bricks files open at their level past FAR_BAKED_LEVELS, the liquid channel's past FAR_LIQUID_LEVELS (the far source's reads of them).
+        const folder = (level: number): string => (level >= FAR_LIQUID_LEVELS ? `Q${level - FAR_LIQUID_LEVELS}` : level >= FAR_BAKED_LEVELS ? `B${level - FAR_BAKED_LEVELS}` : `L${level}`);
         // The fine levels the scenes ask (a finer bake the cache still holds is not read), by the columns baked so far.
         const want = info.fine?.bakeLevel;
         // A level with every column baked is whole (the read ring may then shrink to the detail ring).
         const whole = new Set((info.fine?.levels ?? []).filter((l) => l.done === l.total).map((l) => l.level));
         const fine = want === undefined ? [] : (m.fine?.levels ?? []).filter((l) => l.level >= want).map((l) => (whole.has(l.level) ? { level: l.level, regions: l.regions } : l));
-        inner = regionFarSource({ worldId, grid, footprint, minLevel: m.minLevel, maxLevel: m.maxLevel, levels: m.levels, ...(m.bricks !== undefined ? { bricks: m.bricks.levels } : {}), ...(fine.length > 0 ? { fine } : {}), maxOpen: OPEN_REGION_FILES, open: (level, name) => rangeByteSource(`${url}/far/${folder(level)}/${encodeURIComponent(name)}`, headers, stats) });
+        inner = regionFarSource({ worldId, grid, footprint, minLevel: m.minLevel, maxLevel: m.maxLevel, levels: m.levels, ...(m.bricks !== undefined ? { bricks: m.bricks.levels } : {}), ...(fine.length > 0 ? { fine } : {}), ...(m.liquid !== undefined ? { liquid: m.liquid.levels } : {}), maxOpen: OPEN_REGION_FILES, open: (level, name) => rangeByteSource(`${url}/far/${folder(level)}/${encodeURIComponent(name)}`, headers, stats) });
         return inner;
       }
       if (info.error?.code !== 'far_cache_building') throw new Error(info.error?.message ?? `far cache: HTTP ${res.status}`);
@@ -204,6 +204,7 @@ function rangeFarSource(url: string, grid: ChunkGrid, worldId: Uint8Array, footp
     },
     read: async (level, nodes) => (await ready).read(level, nodes),
     baked: (level) => inner?.baked?.(level) === true,
+    liquid: (level) => inner?.liquid?.(level) === true,
     fineBaked: (n) => inner?.fineBaked?.(n) === true,
     fineBakeLevel: () => inner?.fineBakeLevel?.() ?? null,
     invalidate: (level, nodes) => inner?.invalidate(level, nodes),

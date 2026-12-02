@@ -46,7 +46,27 @@ export class ViewMarks {
     root.setAttribute('data-view-proj', viewProj);
   }
 
-  /** Whether a frame is asked for (`data-frame-wanted`: 0 once the view has nothing more to draw; a test's still picture). */
+  /** Something besides a moving fluid asked for the frame to come. */
+  private askedBesidesFluid = false;
+
+  /** A frame was asked for (`fluidOnly`: only because a fluid moves, which the settle signal does not count). */
+  ask(root: HTMLElement, fluidOnly: boolean): void {
+    if (fluidOnly) return;
+    this.askedBesidesFluid = true;
+    this.wanted(root, true);
+  }
+
+  /** The asked frame is being drawn: what asks from here on asks for the next. */
+  begin(): void {
+    this.askedBesidesFluid = false;
+  }
+
+  /** Whether something besides a moving fluid asked for the next frame. */
+  asked(): boolean {
+    return this.askedBesidesFluid;
+  }
+
+  /** Whether a frame is asked for (`data-frame-wanted`: 0 once the view has nothing more to draw but a moving fluid; a test's still picture). */
   wanted(root: HTMLElement, on: boolean): void {
     if (on === this.wantedMark) return;
     this.wantedMark = on;

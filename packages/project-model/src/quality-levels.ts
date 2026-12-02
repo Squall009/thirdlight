@@ -61,7 +61,7 @@
  * Pure: no I/O.
  */
 import { FRAME_SLICE_DEFAULTS, MEMORY_BUDGET_IDS, type FrameSlice, type FrameSliceId, type MemoryBudgetId, type SpanCategory } from '@thirdlight/shared';
-import { FAR_BUDGET_BYTES, FAR_ERROR_PIXELS_BY_TIER, FAR_FIELD_BY_TIER, FAR_FINE_HOLD_M_BY_TIER, FAR_GPU_BUDGET_BYTES_BY_TIER, RELIEF_RING_SCALES, RELIEF_STEPS_BY_TIER, UNDO_MEMORY_BUDGET_BYTES, VOXEL_REACH_SCALES, VOXEL_RING_SCALES, VOXEL_STREAM_BUDGET_BYTES, type FarFieldMode } from '@thirdlight/voxel';
+import { FAR_BUDGET_BYTES, FAR_ERROR_PIXELS_BY_TIER, FAR_FIELD_BY_TIER, FAR_FINE_HOLD_M_BY_TIER, FAR_GPU_BUDGET_BYTES_BY_TIER, RELIEF_RING_SCALES, RELIEF_STEPS_BY_TIER, SETTLE_CELLS_PER_TICK, UNDO_MEMORY_BUDGET_BYTES, VOXEL_REACH_SCALES, VOXEL_RING_SCALES, VOXEL_STREAM_BUDGET_BYTES, type FarFieldMode } from '@thirdlight/voxel';
 import { TEXTURE_BUDGET_DEFAULT_MB } from './texture-streaming';
 import type { FrameRateCap } from './frame-rate-cap';
 import type { PostConfig } from './materials';
@@ -185,6 +185,33 @@ export interface VoxelLightVolumeSettings {
   readonly indoorShare: number;
 }
 
+/**
+ * What the fluids draw at a tier (three-adapter fluid-shader.ts, fluid-ripples.ts, fluid-underwater.ts): the costly
+ * terms, switched or sized per tier. Their reflections are the tier's `reflections` (the fluid is a lit surface the
+ * screen-space reflections read where the tier draws them, the sky and environment elsewhere). Engine settings, not
+ * a project's: a level picks them by its tier.
+ */
+export interface FluidTierSettings {
+  /**
+   * The scene-colour copy made before the blended draws and the refraction that reads it (else the liquid blends over
+   * the scene, untinted by what it shows). The copy is three's viewport copy, at the size the frame is drawn: the
+   * refraction's resolution is the level's render scale (medium's two thirds of the screen, high's the whole).
+   */
+  readonly refraction: boolean;
+  /** Caustics on the ground seen from under a fluid's surface, where the fluid's block has them on. */
+  readonly caustics: boolean;
+  /** Light shafts gathered in screen space toward the sun, seen from under a fluid's surface. */
+  readonly shafts: boolean;
+  /** The ripple field's texels a side (a power of two; each 0.125 m, so 128 is 16 m round the camera). */
+  readonly rippleTexels: number;
+  /**
+   * The most waves a fluid's surface sums in its vertex stage (rows of the wave set; a fluid's own `waves.count` past
+   * it draws its first this many, its smallest left out). The simulation's waves (`ctx.water`, swimming) and the
+   * underwater waterline sum the fluid's whole count at every tier: a game's answers never depend on the player's level.
+   */
+  readonly waveRows: number;
+}
+
 /** What a lighting tier sets. */
 export interface LightingTierSettings {
   /** The surface cache's memory budget (MiB). */
@@ -207,6 +234,8 @@ export interface LightingTierSettings {
   readonly voxelSunSteps: number;
   /** The voxel light volume's update. */
   readonly voxelLightVolume: Readonly<VoxelLightVolumeSettings>;
+  /** What the fluids draw. */
+  readonly fluid: Readonly<FluidTierSettings>;
 }
 
 /**
@@ -229,11 +258,24 @@ const VOXEL_LIGHT_VOLUME_BY_TIER: Readonly<Record<LightingTier, Readonly<VoxelLi
   high: Object.freeze({ enabled: true, followWindow: 8, outerSettle: 2, listEntries: 24, rays: 4, rayReachM: 24, sunReachM: 48, reachCoarse: false, settleUpdates: 8, historyUpdates: 128, windowBricks: 48, indoorShare: INDOOR_SHARE }),
 });
 
+/**
+ * The fluids by tier. Low (the Iris Xe at 720p, 30 Hz) is the cheap set: no scene-colour copy (no refraction), no
+ * shafts, the smallest ripple field (16 m round the camera) and four waves (the engine's default count, so a default
+ * fluid draws the same at every tier); it keeps caustics, which only run while the camera is under a surface. Medium
+ * and high (unverified on target hardware): the copy and its refraction, shafts, the ripple field over 32 m and 64 m,
+ * every row of the wave set.
+ */
+const FLUID_BY_TIER: Readonly<Record<LightingTier, Readonly<FluidTierSettings>>> = Object.freeze({
+  low: Object.freeze({ refraction: false, caustics: true, shafts: false, rippleTexels: 128, waveRows: 4 }),
+  medium: Object.freeze({ refraction: true, caustics: true, shafts: true, rippleTexels: 256, waveRows: 8 }),
+  high: Object.freeze({ refraction: true, caustics: true, shafts: true, rippleTexels: 512, waveRows: 8 }),
+});
+
 /** Each tier's settings: the one place they are defined (a level may lay its own surface-cache, live-light, contact-shadow and reflection values over them). */
 export const LIGHTING_TIER_SETTINGS: Readonly<Record<LightingTier, Readonly<LightingTierSettings>>> = Object.freeze({
-  low: Object.freeze({ surfaceCacheMiB: 32, surfaceLightMs: 0, contactShadows: false, reflections: 'off' as const, surfaceRays: 1, surfaceReach: 1, shadowAtlas: 2048, voxelSunSteps: 12, voxelLightVolume: VOXEL_LIGHT_VOLUME_BY_TIER.low }),
-  medium: Object.freeze({ surfaceCacheMiB: 64, surfaceLightMs: 1.5, contactShadows: true, reflections: 'medium' as const, surfaceRays: 1, surfaceReach: 1, shadowAtlas: 4096, voxelSunSteps: 16, voxelLightVolume: VOXEL_LIGHT_VOLUME_BY_TIER.medium }),
-  high: Object.freeze({ surfaceCacheMiB: 128, surfaceLightMs: 3, contactShadows: true, reflections: 'high' as const, surfaceRays: 2, surfaceReach: 2, shadowAtlas: 8192, voxelSunSteps: 24, voxelLightVolume: VOXEL_LIGHT_VOLUME_BY_TIER.high }),
+  low: Object.freeze({ surfaceCacheMiB: 32, surfaceLightMs: 0, contactShadows: false, reflections: 'off' as const, surfaceRays: 1, surfaceReach: 1, shadowAtlas: 2048, voxelSunSteps: 12, voxelLightVolume: VOXEL_LIGHT_VOLUME_BY_TIER.low, fluid: FLUID_BY_TIER.low }),
+  medium: Object.freeze({ surfaceCacheMiB: 64, surfaceLightMs: 1.5, contactShadows: true, reflections: 'medium' as const, surfaceRays: 1, surfaceReach: 1, shadowAtlas: 4096, voxelSunSteps: 16, voxelLightVolume: VOXEL_LIGHT_VOLUME_BY_TIER.medium, fluid: FLUID_BY_TIER.medium }),
+  high: Object.freeze({ surfaceCacheMiB: 128, surfaceLightMs: 3, contactShadows: true, reflections: 'high' as const, surfaceRays: 2, surfaceReach: 2, shadowAtlas: 8192, voxelSunSteps: 24, voxelLightVolume: VOXEL_LIGHT_VOLUME_BY_TIER.high, fluid: FLUID_BY_TIER.high }),
 });
 
 /**
@@ -287,6 +329,7 @@ export function levelLighting(level: Pick<QualityLevelConfig, 'lighting' | 'surf
     shadowAtlas: level.shadowAtlas ?? t.shadowAtlas,
     voxelSunSteps: t.voxelSunSteps,
     voxelLightVolume: t.voxelLightVolume,
+    fluid: t.fluid,
   };
 }
 
@@ -513,6 +556,12 @@ export interface FrameBudget {
   readonly gpuIdle: Readonly<Partial<Record<GpuPassCategory, number>>>;
   /** The frame arbiter's time slices at the tier. */
   readonly slices: Readonly<Record<FrameSliceId, FrameSlice>>;
+  /**
+   * The most liquid cells the run-time settle moves a tick (its `fluidSettle` slice's work, counted, never cut by
+   * time): the voxel package's one bound at every tier, since the cells a game settles to must not depend on the
+   * player's level or machine.
+   */
+  readonly settleCellsPerTick: number;
 }
 
 /**
@@ -556,7 +605,7 @@ const GPU_IDLE_SHARES: Readonly<Record<LightingTier, Readonly<Partial<Record<Gpu
   high: Object.freeze({ lighting: 0.09 }),
 });
 
-const frameBudget = (tier: LightingTier, hz: number): FrameBudget => Object.freeze({ tier, hz, intervalMs: 1000 / hz, ...FRAME_SHARES, gpuPasses: GPU_PASS_SHARES[tier], gpuIdle: GPU_IDLE_SHARES[tier], slices: FRAME_SLICE_DEFAULTS });
+const frameBudget = (tier: LightingTier, hz: number): FrameBudget => Object.freeze({ tier, hz, intervalMs: 1000 / hz, ...FRAME_SHARES, gpuPasses: GPU_PASS_SHARES[tier], gpuIdle: GPU_IDLE_SHARES[tier], slices: FRAME_SLICE_DEFAULTS, settleCellsPerTick: SETTLE_CELLS_PER_TICK });
 
 /** Each tier's frame budget: the one place it is defined. */
 export const FRAME_BUDGET_BY_TIER: Readonly<Record<LightingTier, FrameBudget>> = Object.freeze({
@@ -590,17 +639,22 @@ export function gpuPassIdleBudgetMs(budget: FrameBudget, pass: GpuPassCategory):
  * hiding every pass registered under it (three-adapter gpu-pass-hides.ts).
  * Near and far are the voxel worlds' draws, shadows the shadow maps, lighting
  * the live light's compute (the surface light, probes, tracer), post the post
- * stack, effects the particles and the interaction field.
+ * stack, effects the particles and the interaction field, fluids the liquid
+ * surfaces (near and far), the ripple compute and the underwater stage of the
+ * post output: hidden together, so a frame's fluid share is read on its own
+ * (near and far hide whole chunks and nodes, their liquid with them, so their
+ * readings hold it too).
  */
-export const GPU_PASS_CATEGORIES = ['near', 'far', 'shadows', 'lighting', 'post', 'effects'] as const;
+export const GPU_PASS_CATEGORIES = ['near', 'far', 'shadows', 'lighting', 'post', 'effects', 'fluids'] as const;
 export type GpuPassCategory = (typeof GPU_PASS_CATEGORIES)[number];
 
 /**
  * The GPU budget row (`FrameBudget.gpu`) each measured category is held
  * against: the draws are render, shadows join the lighting (a shadow is direct
- * light, and the lighting choice is judged by both), the post stack is other.
+ * light, and the lighting choice is judged by both), the post stack is other,
+ * the fluids are drawn surfaces (render).
  */
-export const GPU_PASS_BUDGET: Readonly<Record<GpuPassCategory, SpanCategory>> = Object.freeze({ near: 'render', far: 'render', shadows: 'lighting', lighting: 'lighting', post: 'other', effects: 'effects' });
+export const GPU_PASS_BUDGET: Readonly<Record<GpuPassCategory, SpanCategory>> = Object.freeze({ near: 'render', far: 'render', shadows: 'lighting', lighting: 'lighting', post: 'other', effects: 'effects', fluids: 'render' });
 
 const MIB = 1024 * 1024;
 
@@ -662,6 +716,40 @@ export const VOXEL_COVER_POINT_BYTES = 96;
 export const WALK_GRAPH_BUDGET_BYTES = 16 * MIB;
 
 /**
+ * GPU bytes a texel of the ripple field holds: its two rgba16float targets (the height now and a step ago, 8 bytes each).
+ * Its splashes' ring list is counted within {@link FLUID_RIPPLE_RING_ROOM_BYTES}.
+ */
+export const FLUID_RIPPLE_TEXEL_BYTES = 16;
+/** Room the ripple field's budget keeps for its splashes' ring list (16 bytes a ring: 4,096 rings in a frame). */
+export const FLUID_RIPPLE_RING_ROOM_BYTES = 64 * 1024;
+
+/** The ripple field's GPU memory by tier (bytes): its targets at the tier's size and the rings' room. */
+export const FLUID_RIPPLE_BUDGET_BYTES_BY_TIER: Readonly<Record<LightingTier, number>> = Object.freeze({
+  low: LIGHTING_TIER_SETTINGS.low.fluid.rippleTexels ** 2 * FLUID_RIPPLE_TEXEL_BYTES + FLUID_RIPPLE_RING_ROOM_BYTES,
+  medium: LIGHTING_TIER_SETTINGS.medium.fluid.rippleTexels ** 2 * FLUID_RIPPLE_TEXEL_BYTES + FLUID_RIPPLE_RING_ROOM_BYTES,
+  high: LIGHTING_TIER_SETTINGS.high.fluid.rippleTexels ** 2 * FLUID_RIPPLE_TEXEL_BYTES + FLUID_RIPPLE_RING_ROOM_BYTES,
+});
+
+/**
+ * The screen the scene-colour copy's budget is sized for (CSS pixels at a pixel ratio of 1): a 1080p display, the
+ * engine's levels' design screen ({@link UPSCALED_RENDER_SCALE}). A larger screen or pixel ratio holds more; the copy
+ * is three's viewport copy, made at the size the frame is drawn, in the post stack's rgba16float (8 bytes a pixel).
+ */
+const SCENE_COLOUR_SCREEN: readonly [number, number] = [1920, 1080];
+const SCENE_COLOUR_PIXEL_BYTES = 8;
+
+/** The scene-colour copy's GPU memory by tier (bytes): none where the tier draws no refraction; else the frame's size at the engine's level's render scale. */
+export const SCENE_COLOUR_BUDGET_BYTES_BY_TIER: Readonly<Record<LightingTier, number>> = Object.freeze(
+  Object.fromEntries(
+    LIGHTING_TIERS.map((tier) => {
+      if (!LIGHTING_TIER_SETTINGS[tier].fluid.refraction) return [tier, 0];
+      const scale = DEFAULT_QUALITY_LEVELS.find((l) => l.lighting === tier)?.renderScale ?? 1;
+      return [tier, Math.round(SCENE_COLOUR_SCREEN[0] * scale) * Math.round(SCENE_COLOUR_SCREEN[1] * scale) * SCENE_COLOUR_PIXEL_BYTES];
+    }),
+  ) as Record<LightingTier, number>,
+);
+
+/**
  * One entry of a tier's memory budget: what it holds, where (`page`: the
  * page's and its workers' heaps; `gpu`: GPU memory; `backend`: the editor's
  * backend, not part of a game's memory), its bytes, and the constant (or
@@ -706,6 +794,8 @@ function memoryEntries(tier: LightingTier): readonly MemoryBudgetEntry[] {
     sunField: e('sunField', "voxel sun field (columns' tops and shade lines)", 'gpu', SUN_FIELD_BUDGET_BYTES, 'SUN_FIELD_BUDGET_BYTES'),
     voxelWalk: e('voxelWalk', "voxel occupancy walk's blocks on the GPU", 'gpu', VOXEL_WALK_GPU_BUDGET_BYTES, 'VOXEL_WALK_GPU_BUDGET_BYTES'),
     voxelCover: e('voxelCover', "voxel ground cover (chunk columns' point sets and their rows of the culled-instance table)", 'page', VOXEL_COVER_BUDGET_BYTES_BY_TIER[tier], 'VOXEL_COVER_BUDGET_BYTES_BY_TIER'),
+    fluidRipples: e('fluidRipples', "fluids' ripple field round the camera (its two height targets and splashes' rings)", 'gpu', FLUID_RIPPLE_BUDGET_BYTES_BY_TIER[tier], 'FLUID_RIPPLE_BUDGET_BYTES_BY_TIER'),
+    sceneColour: e('sceneColour', "the scene-colour copy fluids refract (a 1080p screen at the tier's render scale)", 'gpu', SCENE_COLOUR_BUDGET_BYTES_BY_TIER[tier], 'SCENE_COLOUR_BUDGET_BYTES_BY_TIER'),
     undo: e('undo', 'voxel undo (each world, in the backend)', 'backend', UNDO_MEMORY_BUDGET_BYTES, 'UNDO_MEMORY_BUDGET_BYTES'),
   };
   return Object.freeze(MEMORY_BUDGET_IDS.map((id) => all[id]));

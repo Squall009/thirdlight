@@ -16,6 +16,7 @@
     {"path": "tools/voxel-bench/roof-mesher.test.ts", "s": 40},
     {"path": "packages/voxel/src/far-fine.test.ts", "s": 40},
     {"path": "tools/typecheck.test.mjs", "s": 33},
+    {"path": "tools/voxel-bench/far-liquid-channel.test.ts", "s": 32},
     {"path": "packages/workspace/src/voxel-far-fine.test.ts", "s": 31},
     {"path": "tools/voxel-bench/kit-pieces.test.ts", "s": 30},
     {"path": "tools/voxel-bench/structure-grid.test.ts", "s": 29},

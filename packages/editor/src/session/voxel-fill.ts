@@ -27,7 +27,7 @@ import type { FloodLeakPlace } from './envelope';
 import type { VoxelCell } from './voxel-brush';
 
 /** What a fill gesture makes: fog to a level, the media under a level drained, a water body, a fog body, a spline. */
-export type VoxelFillKind = 'fog' | 'drain' | 'water' | 'fogBody' | 'spline';
+export type VoxelFillKind = 'fog' | 'drain' | 'water' | 'fogBody' | 'spline' | 'flow';
 
 export type SplineStartKind = 'road' | 'path' | 'river';
 
@@ -220,5 +220,34 @@ export function splineCreate(o: { sceneId: string | null; from: readonly [number
     transform: { position: [round3(o.from[0]), round3(o.from[1]), round3(o.from[2])] },
     // A river is a flow guide too, every field the engine's default (its speed, the spline's width, the falloff).
     components: { spline: { points: [{ at: [0, 0, 0] }, { at: [round3(d[0]), round3(d[1]), round3(d[2])] }], width: SPLINE_START_WIDTH_M[o.voxels.kind], voxels: o.voxels, ...(o.voxels.kind === 'river' ? { flow: {} } : {}) } },
+  };
+}
+
+/** A flow guide's settings as the Flow rail lays it: its speed along the curve (m/s), its width and falloff (metres). */
+export interface FlowGuideStart {
+  readonly speed: number;
+  readonly widthM: number;
+  readonly falloffM: number;
+}
+
+/** What the Flow rail starts with: a stream's walking pace across a channel's width, blending out over a few metres. */
+export const FLOW_GUIDE_START: FlowGuideStart = Object.freeze({ speed: 1, widthM: 4, falloffM: 4 });
+
+/**
+ * A flow guide laid by a drag from `from` to `to` (metres in the scene): `createEntity`'s args for a spline object at
+ * `from` whose two points are the drag's ends and which carries only a `flow` section (it writes no voxel: the
+ * liquid along it flows from its first point toward its last, at the speed, across the spline's width, blending out
+ * over the falloff). Null: the drag is too short to be a stretch.
+ */
+export function flowGuideCreate(o: { sceneId: string | null; from: readonly [number, number, number]; to: readonly [number, number, number]; guide: FlowGuideStart }): Record<string, unknown> | null {
+  const d = [o.to[0] - o.from[0], o.to[1] - o.from[1], o.to[2] - o.from[2]] as const;
+  if (Math.hypot(d[0], d[2]) < SPLINE_START_MIN_M) return null;
+  return {
+    ...(o.sceneId !== null ? { sceneId: o.sceneId } : {}),
+    parentId: null,
+    kind: 'group',
+    name: 'Flow guide',
+    transform: { position: [round3(o.from[0]), round3(o.from[1]), round3(o.from[2])] },
+    components: { spline: { points: [{ at: [0, 0, 0] }, { at: [round3(d[0]), round3(d[1]), round3(d[2])] }], width: round3(o.guide.widthM), flow: { speed: round3(o.guide.speed), falloff: round3(o.guide.falloffM) } } },
   };
 }

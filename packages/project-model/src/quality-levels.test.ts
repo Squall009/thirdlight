@@ -3,11 +3,13 @@ import { describe, expect, it } from 'vitest';
 import type { ModelErrorV2 } from './errors';
 import { canonicalEnvironment, validateEnvironment, type PostConfig } from './materials';
 import { TEXTURE_BUDGET_DEFAULT_MB } from './texture-streaming';
-import { DEFAULT_QUALITY_LEVELS, FRAME_BUDGET_BY_TIER, GPU_PASS_BUDGET, GPU_PASS_CATEGORIES, gpuPassBudgetMs, gpuPassIdleBudgetMs, LIGHT_VOLUME_BUDGET_BYTES_BY_TIER, MEMORY_BUDGET_BY_TIER, PHYSICS_MEMORY_CAP_BYTES, PROBE_RESIDENT_BYTES, REGION_STITCH_BUDGET_BYTES, SUN_FIELD_BUDGET_BYTES, WALK_GRAPH_BUDGET_BYTES, VOXEL_COVER_BUDGET_BYTES_BY_TIER, VOXEL_WALK_GPU_BUDGET_BYTES, voxelLightVolumeSettingsProblems, frameBudgetMs, levelFrameBudget, LIGHTING_TIERS, LIGHTING_TIER_SETTINGS, levelLighting, levelPost, levelVoxels, LOW_FRAME_RATE_CAP, LOW_MEMORY_BUDGET_MIB, qualityLevelOf, UPSCALED_RENDER_SCALE, qualityLevelsOf, type QualityLevelConfig } from './quality-levels';
+import { DEFAULT_QUALITY_LEVELS, FLUID_RIPPLE_BUDGET_BYTES_BY_TIER, SCENE_COLOUR_BUDGET_BYTES_BY_TIER, FRAME_BUDGET_BY_TIER, GPU_PASS_BUDGET, GPU_PASS_CATEGORIES, gpuPassBudgetMs, gpuPassIdleBudgetMs, LIGHT_VOLUME_BUDGET_BYTES_BY_TIER, MEMORY_BUDGET_BY_TIER, PHYSICS_MEMORY_CAP_BYTES, PROBE_RESIDENT_BYTES, REGION_STITCH_BUDGET_BYTES, SUN_FIELD_BUDGET_BYTES, WALK_GRAPH_BUDGET_BYTES, VOXEL_COVER_BUDGET_BYTES_BY_TIER, VOXEL_WALK_GPU_BUDGET_BYTES, voxelLightVolumeSettingsProblems, frameBudgetMs, levelFrameBudget, LIGHTING_TIERS, LIGHTING_TIER_SETTINGS, levelLighting, levelPost, levelVoxels, LOW_FRAME_RATE_CAP, LOW_MEMORY_BUDGET_MIB, qualityLevelOf, UPSCALED_RENDER_SCALE, qualityLevelsOf, type QualityLevelConfig } from './quality-levels';
 import { validateQualityBindings } from './save-schema';
 import { FRAME_SLICE_DEFAULTS, MEMORY_BUDGET_IDS, SPAN_CATEGORIES } from '@thirdlight/shared';
-import { FAR_BUDGET_BYTES, FAR_GPU_BUDGET_BYTES_BY_TIER, UNDO_MEMORY_BUDGET_BYTES, VOXEL_STREAM_BUDGET_BYTES } from '@thirdlight/voxel';
+import { SETTLE_CELLS_PER_TICK, FAR_BUDGET_BYTES, FAR_GPU_BUDGET_BYTES_BY_TIER, UNDO_MEMORY_BUDGET_BYTES, VOXEL_STREAM_BUDGET_BYTES } from '@thirdlight/voxel';
 import { SCENE_OBJECT_BUDGET_BYTES } from './scene-memory';
+import { FLUID_DEFAULTS } from './voxel-fluid';
+import { WAVE_SET } from './fluid-waves';
 
 const errorsOf = (v: unknown): ModelErrorV2[] => {
   const errors: ModelErrorV2[] = [];
@@ -246,6 +248,10 @@ describe('the memory budget per tier', () => {
     expect(at('surfaceCache')).toEqual([32, 64, 128]);
     expect(at('probes')).toEqual([128, 128, 128]);
     expect(at('undo')).toEqual([64, 64, 64]);
+    // The ripple field: two 8-byte targets a texel at the tier's size, and 64 KiB for its rings.
+    expect(LIGHTING_TIERS.map((t) => MEMORY_BUDGET_BY_TIER[t].entries.find((e) => e.id === 'fluidRipples')!.bytes)).toEqual([128 ** 2 * 16 + 65536, 256 ** 2 * 16 + 65536, 512 ** 2 * 16 + 65536]);
+    // The scene-colour copy: none at low (no refraction); a 1080p screen at medium's render scale and at high's whole, 8 bytes a pixel.
+    expect(LIGHTING_TIERS.map((t) => MEMORY_BUDGET_BY_TIER[t].entries.find((e) => e.id === 'sceneColour')!.bytes)).toEqual([0, 1281 * 720 * 8, 1920 * 1080 * 8]);
     // The same numbers as the constants the systems read (the table gathers them; it changes none).
     for (const t of LIGHTING_TIERS) {
       const b = Object.fromEntries(MEMORY_BUDGET_BY_TIER[t].entries.map((e) => [e.id, e.bytes]));
@@ -264,6 +270,8 @@ describe('the memory budget per tier', () => {
         sunField: SUN_FIELD_BUDGET_BYTES,
         voxelWalk: VOXEL_WALK_GPU_BUDGET_BYTES,
         voxelCover: VOXEL_COVER_BUDGET_BYTES_BY_TIER[t],
+        fluidRipples: FLUID_RIPPLE_BUDGET_BYTES_BY_TIER[t],
+        sceneColour: SCENE_COLOUR_BUDGET_BYTES_BY_TIER[t],
         undo: UNDO_MEMORY_BUDGET_BYTES,
       });
       expect(levelVoxels({ lighting: t }).budgetBytes).toBe(b['voxelStream']);
@@ -274,12 +282,13 @@ describe('the memory budget per tier', () => {
   it("sums the page's and the GPU's entries against the low tier's hardware target (the undo is the backend's); medium and high have none of their own", () => {
     const low = MEMORY_BUDGET_BY_TIER.low;
     // The page: the stream, the regions' stitch, the walk graph, physics, far nodes, a scene, voxel ground cover; the GPU: the far field, textures, the
-    // surface cache and probes (the old scene kinds), the light volume, the sun field, the walk.
-    expect(low.sums).toEqual({ page: (768 + 8 + 16 + 512 + 48 + 32 + 32) * MIB, gpu: (384 + 512 + 32 + 128 + 36 + 64 + 16) * MIB });
+    // surface cache and probes (the old scene kinds), the light volume, the sun field, the walk, the fluids' ripple field and
+    // scene-colour copy (none at low).
+    expect(low.sums).toEqual({ page: (768 + 8 + 16 + 512 + 48 + 32 + 32) * MIB, gpu: (384 + 512 + 32 + 128 + 36 + 64 + 16) * MIB + 128 ** 2 * 16 + 65536 });
     expect(low.target).toEqual({ page: LOW_MEMORY_BUDGET_MIB.pageHeap * MIB, gpu: LOW_MEMORY_BUDGET_MIB.gpu * MIB });
     expect(low.sums.page).toBeLessThanOrEqual(low.target!.page);
     expect(low.sums.gpu).toBeLessThanOrEqual(low.target!.gpu);
-    expect(MEMORY_BUDGET_BY_TIER.high.sums).toEqual({ page: (1024 + 8 + 16 + 512 + 48 + 32 + 96) * MIB, gpu: (384 + 512 + 128 + 128 + 48 + 64 + 16) * MIB });
+    expect(MEMORY_BUDGET_BY_TIER.high.sums).toEqual({ page: (1024 + 8 + 16 + 512 + 48 + 32 + 96) * MIB, gpu: (384 + 512 + 128 + 128 + 48 + 64 + 16) * MIB + 512 ** 2 * 16 + 65536 + 1920 * 1080 * 8 });
     expect([MEMORY_BUDGET_BY_TIER.medium.target, MEMORY_BUDGET_BY_TIER.high.target]).toEqual([null, null]);
   });
 });
@@ -308,5 +317,40 @@ describe('the voxel light volume\'s settings per tier', () => {
     expect(voxelLightVolumeSettingsProblems({ ...ok, outerSettle: ok.settleUpdates + 1 })).toEqual(['outerSettle is at most settleUpdates']);
     expect(voxelLightVolumeSettingsProblems({ ...ok, historyUpdates: ok.settleUpdates - 1 })).toEqual(['historyUpdates is at least settleUpdates']);
     expect(voxelLightVolumeSettingsProblems({ ...ok, windowBricks: 33 })).toEqual(['windowBricks is an even number of at least 8']);
+  });
+});
+
+describe("the fluids' settings per tier", () => {
+  it('gives low the cheap set and medium and high the costly terms; a level reads its tier\'s, its reflections laid over', () => {
+    const f = (t: 'low' | 'medium' | 'high') => LIGHTING_TIER_SETTINGS[t].fluid;
+    // Low (the Iris Xe): no scene-colour copy, no shafts, the smallest ripple field, four waves; caustics kept.
+    expect(f('low')).toEqual({ refraction: false, caustics: true, shafts: false, rippleTexels: 128, waveRows: 4 });
+    expect(f('medium')).toEqual({ refraction: true, caustics: true, shafts: true, rippleTexels: 256, waveRows: 8 });
+    expect(f('high')).toEqual({ refraction: true, caustics: true, shafts: true, rippleTexels: 512, waveRows: 8 });
+    for (const t of LIGHTING_TIERS) {
+      // A power of two, and never more waves than the set has.
+      expect(Math.log2(f(t).rippleTexels) % 1).toBe(0);
+      expect(f(t).waveRows).toBeLessThanOrEqual(WAVE_SET.length);
+      // No tier draws less than low.
+      expect(f(t).rippleTexels).toBeGreaterThanOrEqual(f('low').rippleTexels);
+      expect(f(t).waveRows).toBeGreaterThanOrEqual(f('low').waveRows);
+      expect(levelLighting({ lighting: t }).fluid).toBe(f(t));
+    }
+    // The engine's default count of waves draws whole at every tier.
+    expect(f('low').waveRows).toBeGreaterThanOrEqual(FLUID_DEFAULTS.waves.count!);
+    // A level picks its fluids by its tier; its own reflections (the fluid's too: a lit surface) lay over the tier's.
+    const [low] = DEFAULT_QUALITY_LEVELS;
+    expect(levelLighting(low!).fluid).toBe(f('low'));
+    expect(levelLighting({ lighting: 'low', reflections: 'medium' })).toMatchObject({ reflections: 'medium', fluid: f('low') });
+    expect(levelLighting({ lighting: 'high', reflections: 'off' })).toMatchObject({ reflections: 'off', fluid: f('high') });
+    expect(levelLighting({})).toMatchObject({ tier: 'medium', fluid: f('medium') });
+  });
+
+  it("gives the settle one bound of cells a tick at every tier, in its own slice of the simulation's frame", () => {
+    for (const t of LIGHTING_TIERS) {
+      expect(FRAME_BUDGET_BY_TIER[t].settleCellsPerTick).toBe(SETTLE_CELLS_PER_TICK);
+      expect(FRAME_BUDGET_BY_TIER[t].slices.fluidSettle).toEqual({ category: 'voxelStream', thread: 'sim', ms: 2 });
+    }
+    expect(SETTLE_CELLS_PER_TICK).toBe(2048);
   });
 });

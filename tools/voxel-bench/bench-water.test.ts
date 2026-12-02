@@ -7,7 +7,7 @@
  */
 import { applyEdit, canonicalEditCommand, chunkGrid, createWorldStore, VOXEL_ROLE, VOXEL_SIZE_M, type PaletteStore } from '@thirdlight/voxel';
 import { describe, expect, it } from 'vitest';
-import { BENCH_LAVA_MATERIAL, BENCH_WATER_ID, lakeBowlStroke, lavaFloodStroke, lavaTrenchStroke, placeBenchWater, WADER_AT, WATER_LAKE, WATER_LAVA } from './bench-water';
+import { BENCH_LAVA_MATERIAL, BENCH_WATER_ID, benchWaterGround, lakeBowlStroke, lavaFloodStroke, lavaTrenchStroke, placeBenchWater, takeOutBenchWater, WADER_AT, WATER_LAKE, WATER_LAVA } from './bench-water';
 import { LIGHT_CHECK_CAMERAS } from './lighting-cameras';
 import { camerasOf, PICTURES } from './picture-list';
 
@@ -71,33 +71,64 @@ describe('the bench water', () => {
     expect(cellAt(s, [WATER_LAVA.centre[0], 0.25, WATER_LAVA.centre[2]]).material).toBe(0);
   });
 
-  it('places its steps through the commands and takes out only what it wrote, newest first', async () => {
+  /** A backend's answers as the bench water sees them: the objects `rows`, every command written but those `refuse` names. */
+  function fakeApi(rows: Array<Record<string, unknown>>, refuse: (op: string, what: string) => string | null = () => null) {
     const sent: string[] = [];
+    const args: Record<string, Record<string, unknown>> = {};
     let undone = 0;
-    let seaArgs: Record<string, unknown> = {};
     const api = {
-      command: async (op: string) => void sent.push(op),
-      raw: async (op: string, args: Record<string, unknown>) => {
-        if (op === 'setComponent') seaArgs = args;
+      command: async (op: string, a: Record<string, unknown>) => {
+        args[op] = a;
+        sent.push(op);
+      },
+      raw: async (op: string, a: Record<string, unknown>) => {
         if (op === 'undo') {
           undone++;
           return { ok: true };
         }
-        sent.push(`${op}:${String((args['components'] ? Object.keys(args['components'] as object)[0] : (args['command'] as { kind?: string } | undefined)?.kind) ?? '')}`);
-        // The river answers no_change: a run before this one left it.
-        return sent.length === 4 ? { ok: false, error: { code: 'no_change' } } : { ok: true };
+        args[op] = a;
+        const what = `${op}:${String((a['components'] ? Object.keys(a['components'] as object)[0] : (a['command'] as { kind?: string } | undefined)?.kind) ?? '')}`;
+        sent.push(what);
+        const code = refuse(op, what);
+        return code === null ? { ok: true } : { ok: false, error: { code } };
       },
       // As the backend answers a query: no voxel component to filter by, the objects a page at a time.
-      query: async (op: string, args: Record<string, unknown>) => (op === 'queryEntities' && args['component'] === undefined ? { ok: true, total: 2, entities: [{ id: 'cam', components: {} }, { id: 'w', components: { voxelWorld: { world: 'far', bakeLevel: 1 } } }] } : { ok: false, error: { code: 'field_value' } }),
+      query: async (op: string, a: Record<string, unknown>) => (op === 'queryEntities' && a['component'] === undefined ? { ok: true, total: rows.length, entities: rows } : { ok: false, error: { code: 'field_value' } }),
     };
-    const placed = await placeBenchWater(api, 'far', undefined, () => undefined);
-    expect(sent).toEqual(['setMaterial', 'editVoxels:brush', 'createEntity:waterBody', 'createEntity:spline', 'createEntity:spline', 'editVoxels:brush', 'editVoxels:flood', 'setComponent:']);
+    return { api, sent, args, undone: () => undone };
+  }
+  // The world as generated: the ground's sets change nothing, no lava material to delete.
+  const asGenerated = (op: string, what: string): string | null => (what === 'editVoxels:set' ? 'no_change' : op === 'deleteMaterial' ? 'not_found' : null);
+
+  it('places its steps through the commands and takes out what it wrote, newest first', async () => {
+    const f = fakeApi([{ id: 'cam', components: {} }, { id: 'w', components: { voxelWorld: { world: 'far', bakeLevel: 1 } } }], asGenerated);
+    const placed = await placeBenchWater(f.api, 'far', undefined, () => undefined);
+    // The take-out first (nothing left: its sets change nothing), then every step.
+    expect(f.sent.filter((s) => s === 'editVoxels:set').length).toBe(3);
+    expect(f.sent.filter((s) => s !== 'editVoxels:set')).toEqual(['deleteMaterial:', 'setMaterial', 'editVoxels:brush', 'createEntity:waterBody', 'createEntity:spline', 'createEntity:spline', 'editVoxels:brush', 'editVoxels:flood', 'setComponent:']);
     // The sea set on the world's object, the rest of its component kept.
     expect(placed.facts['sea']).toMatchObject({ level: 24, placed: true });
-    expect(seaArgs).toEqual({ entityId: 'w', component: 'voxelWorld', value: { world: 'far', bakeLevel: 1, sea: { level: 24, material: BENCH_WATER_ID } } });
+    expect(f.args['setComponent']).toEqual({ entityId: 'w', component: 'voxelWorld', value: { world: 'far', bakeLevel: 1, sea: { level: 24, material: BENCH_WATER_ID } } });
     await placed.undo();
-    expect(undone).toBe(6);
-    expect(sent.at(-1)).toBe('deleteMaterial');
+    expect(f.undone()).toBe(7);
+    expect(f.sent.at(-1)).toBe('deleteMaterial');
+  });
+
+  it('takes out what a cut run left before it places, and never builds on a step it finds there', async () => {
+    // A cut run's river and sea: the river deleted, the sea taken off the world's object (the rest kept).
+    const left = fakeApi([{ id: 'w', components: { voxelWorld: { world: 'far', bakeLevel: 1, sea: { level: 24, material: BENCH_WATER_ID } } } }, { id: 'r', name: 'Bench river', components: {} }], (op, what) => (what === 'editVoxels:set' ? null : op === 'deleteMaterial' ? 'not_found' : null));
+    const took = await takeOutBenchWater(left.api, 'far', () => undefined);
+    expect(took).toMatchObject({ objects: 1, sea: true, lava: false });
+    expect(took.cells).toBe(benchWaterGround().reduce((n, p) => n + p.cells.length / 3, 0));
+    expect(left.args['deleteEntity']).toEqual({ entityId: 'r' });
+    expect(left.args['setComponent']).toEqual({ entityId: 'w', component: 'voxelWorld', value: { world: 'far', bakeLevel: 1 } });
+    // The ground set back as the generator writes it: grass over soil over rock, every value full and dry.
+    expect(benchWaterGround().map((p) => p.voxel.role)).toEqual([VOXEL_ROLE.terrain, VOXEL_ROLE.terrain, VOXEL_ROLE.terrain]);
+
+    // A step still found after the take-out (no_change) stops the run, its written steps undone.
+    const stuck = fakeApi([{ id: 'w', components: { voxelWorld: { world: 'far' } } }], (op, what) => (what === 'createEntity:spline' ? 'no_change' : asGenerated(op, what)));
+    await expect(placeBenchWater(stuck.api, 'far', undefined, () => undefined)).rejects.toThrow(/river is there after the take-out/);
+    expect(stuck.undone(), "the lake's bowl and body").toBe(2);
   });
 
   it('has every water camera in the picture list\'s water run', () => {

@@ -67,7 +67,7 @@ describe('the GPU measurement', () => {
     // A pass under the routine's resolution is no number.
     expect(by['shadows']).toMatchObject({ belowResolution: true, ms: null });
     expect(m.resolutionMs).toBeLessThan(0.5);
-    expect([...m.absent].sort()).toEqual(['effects', 'post']);
+    expect([...m.absent].sort()).toEqual(['effects', 'fluids', 'post']);
     // Loaded past the cap (about 1.5 intervals) and the frame's own GPU ms from the line.
     expect(m.ballast.frameMs).toBeGreaterThan(45);
     expect(m.frameMs).toBeCloseTo(18, 0);

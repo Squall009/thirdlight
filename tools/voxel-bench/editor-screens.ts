@@ -25,9 +25,10 @@
  * the page's `settle`, Play's streaming counts and light volume), never a fixed sleep; a screen that does not settle
  * within its timeout is saved but reported "did not settle: <what>".
  */
-import { cpSync, rmSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
+import { FLUID_EFFECT_SPRITE, FLUID_EFFECTS } from '@thirdlight/project-model';
 import { chunkGrid, createWorldStore, VOXEL_ROLE, VOXEL_SIZE_M } from '@thirdlight/voxel';
 import { VOXEL_WORLDS_FOLDER, writeVoxelWorld } from '@thirdlight/workspace';
 import { voxelStrokeCommand, type VoxelStroke } from '../../packages/editor/src/session/voxel-brush';
@@ -40,7 +41,7 @@ import type { ScreenName } from './picture-list';
 import type { PictureResult } from './picture-pack';
 import { flatGround } from './scenes';
 import { TEST_WORLD_ID } from './test-world-id';
-import { worldMapScreen } from './world-map-screen';
+import { problemLines, worldMapScreen } from './world-map-screen';
 import { MAT } from './world-kit';
 
 /** The editor window's size for every screen (the world pictures' 1280 × 720 plus room for the editor's docks). */
@@ -341,7 +342,7 @@ interface BrushStamp {
   readonly hover: { mine: boolean; at: [number, number] | null; cell: [number, number, number] } | null;
   readonly last: { stroke: string; dabs?: number; cells?: number; ok: boolean | null; error?: string; refused?: string } | null;
   /** The Fill rail's gesture (absent: a brush is armed). */
-  readonly fill?: { readonly kind: string; readonly gesture: { seed: number[]; level: number } | null; readonly ring: boolean; readonly leaks: number[][]; readonly last: { fill: string; level?: number; ok: boolean | null; error?: string; leaks?: number } | null };
+  readonly fill?: { readonly kind: string; readonly gesture: { seed: number[]; level: number } | null; readonly ring: boolean; readonly leaks: number[][]; readonly last: { fill: string; level?: number; ok: boolean | null; error?: string; leaks?: number; created?: string } | null; readonly arrows?: { arrows: number; at: number[] | null } };
 }
 const brushStamp = async (page: Page): Promise<BrushStamp | null> => JSON.parse((await page.locator('canvas.tl-viewport').getAttribute('data-voxel-brush')) ?? 'null') as BrushStamp | null;
 
@@ -923,11 +924,121 @@ export async function yardScreens(browser: Browser, want: readonly ScreenName[],
     if (want.includes('fog-body')) out.set('fog-body', await fogBodyScreen(await open(), be, ids, idOf('fog-body'), files('fog-body'), facts));
     if (want.includes('large-plants')) out.set('large-plants', await largePlantsScreen(await open(), be, want.includes('dressing-card'), idOf('large-plants'), files('large-plants'), facts));
     if (want.includes('cutaway')) out.set('cutaway', await cutawayScreen(await open(), be, ids, idOf('cutaway'), files('cutaway'), facts));
+    if (want.includes('fluid-card')) out.set('fluid-card', await fluidCardScreen(await open(), ids, idOf('fluid-card'), files('fluid-card'), facts));
+    if (want.includes('flow-rail')) out.set('flow-rail', await flowRailScreen(await open(), be, ids, idOf('flow-rail'), files('flow-rail'), facts));
     await (context as BrowserContext | null)?.close();
   } finally {
     await be.stop();
   }
   return out;
+}
+
+/** The yard's lake (metres): the middle of its hollow at its surface, and the hollow's west and east ends on it. */
+const LAKE = Object.freeze({ middle: [-24, -1, 24] as const, west: [-27.5, -1, 24.25] as const, east: [-20.5, -1, 24.25] as const });
+
+/**
+ * The Fluid card's screen: the lake framed, its water material shown in the Inspector, the Lake preset applied with
+ * the real pointer (the picker and Apply), the Waves group opened beside Look.
+ */
+async function fluidCardScreen(page: Page, ids: Record<string, string>, id: string, file: string, facts: (screen: string, extra?: Record<string, unknown>) => Record<string, unknown>): Promise<PictureResult> {
+  await select(page, ids['lake']!);
+  await frame(page, 1);
+  await select(page, ids['marker']!);
+  await page.locator('.tl-dock--bottom > [role=tablist] [role=tab]', { hasText: 'Project' }).click().catch(() => undefined);
+  await page.getByLabel('search the project', { exact: true }).fill('t:material Water');
+  const tile = page.locator('li[data-item-kind="material"][data-item-id="mat-water"]');
+  const card = page.locator('[aria-label="fluid card"]');
+  const shown = await until(page, async () => {
+    if ((await card.count()) > 0) return null;
+    if ((await tile.count()) === 0) return 'the water material not listed in the Project window';
+    await tile.first().click();
+    return 'the material\'s Inspector not showing its Fluid card';
+  }, 30_000);
+  let applied: Record<string, unknown> = { applied: false, why: shown.ok ? 'not tried' : shown.what };
+  if (shown.ok) {
+    await card.getByLabel('fluid preset', { exact: true }).selectOption('lake');
+    await card.getByRole('button', { name: 'apply the fluid preset', exact: true }).click();
+    const took = await until(page, async () => ((await card.getAttribute('data-preset')) === 'lake' ? null : 'the preset not on the record yet'), 30_000);
+    const waves = card.getByRole('button', { name: 'fluid waves', exact: true });
+    if ((await waves.getAttribute('aria-expanded')) !== 'true') await waves.click();
+    applied = { applied: took.ok, fieldsSet: await card.locator('[data-fluid-field][data-set="1"]').count(), fieldsShown: await card.locator('[data-fluid-field]').count() };
+  }
+  // The card's top (its preset and look) at the Inspector's top.
+  await card.evaluate((el) => el.scrollIntoView({ block: 'start' })).catch(() => undefined);
+  const w = await until(page, async () => ((await card.count()) === 0 ? 'the Fluid card not shown' : sceneSettled(page)), 60_000);
+  const wait: Wait = !shown.ok ? shown : w;
+  const drawn = (await sceneVoxels(page))?.worlds[YARD] ?? null;
+  return shoot(page, file, wait, facts('fluid-card', { card: applied, liquidDrawn: drawn === null ? null : { chunks: drawn.chunks } }), id, 'the water material\'s Fluid card shown after the Lake preset was applied, the Scene view settled but for the moving fluid');
+}
+
+/**
+ * The Flow rail's screen: the world mode opened on the lake, the Flow rail's Guide tool, a guide dragged with the real
+ * pointer across the water west to east, then the pointer over the water until the arrows round it are drawn.
+ */
+async function flowRailScreen(page: Page, be: E2EBackend, ids: Record<string, string>, id: string, file: string, facts: (screen: string, extra?: Record<string, unknown>) => Record<string, unknown>): Promise<PictureResult> {
+  await select(page, ids['lake']!);
+  await frame(page, 1);
+  await select(page, ids['yard']!);
+  await page.locator('[data-tl-inspector]').getByRole('button', { name: 'Edit world', exact: true }).click();
+  const mode = page.getByRole('region', { name: 'edit mode', exact: true });
+  const armed = await until(page, async () => {
+    if ((await mode.getAttribute('data-edit-mode')) !== 'world') return 'world mode not open';
+    const rail = mode.getByRole('tab', { name: /Flow/ });
+    if ((await rail.getAttribute('aria-selected')) !== 'true') {
+      await rail.click();
+      return 'the Flow rail not shown';
+    }
+    const tile = toolTile(mode, 'Guide');
+    if ((await tile.getAttribute('aria-pressed')) !== 'true') {
+      await tile.click();
+      return 'the Guide tool not armed';
+    }
+    const stamp = await brushStamp(page);
+    return stamp?.navigate === false && stamp.fill?.kind === 'flow' ? sceneSettled(page) : 'the Guide tool not armed in the Scene view';
+  });
+  let drag: Record<string, unknown> = { dragged: false, why: armed.ok ? 'not tried' : armed.what };
+  let stored: unknown = null;
+  if (armed.ok) {
+    const from = await worldPx(page, LAKE.west);
+    const to = await worldPx(page, LAKE.east);
+    if (from === null || to === null) drag = { dragged: false, why: 'the lake\'s ends not on screen' };
+    else {
+      await page.mouse.move(from.x - 3, from.y);
+      await page.mouse.move(from.x, from.y);
+      await until(page, async () => ((await brushStamp(page))?.hover?.mine === true ? null : 'the pointer not over the world'), 3000);
+      await page.mouse.down();
+      for (let i = 1; i <= 16; i++) {
+        await page.mouse.move(from.x + ((to.x - from.x) * i) / 16, from.y + ((to.y - from.y) * i) / 16);
+        await page.waitForTimeout(40);
+      }
+      await page.mouse.up();
+      const answered = await until(page, async () => {
+        const last = (await brushStamp(page))?.fill?.last ?? null;
+        return last !== null && last.fill === 'flow' && last.ok != null ? null : 'the guide\'s createEntity not answered';
+      }, 30_000);
+      const last = (await brushStamp(page))?.fill?.last ?? null;
+      drag = { dragged: true, from, to, answered: answered.ok, last };
+      const created = typeof last?.created === 'string' ? last.created : null;
+      if (created !== null) stored = ((await be.command({ op: 'queryEntity', projectId: be.projectId, args: { entityId: created } }))['entity'] as { components?: Record<string, unknown> } | undefined)?.components?.['spline'] ?? null;
+    }
+  }
+  // The pointer over the water, moved two and a half metres back and forth until the arrows round it are drawn (each
+  // move far enough asks the view's worker again; the guide reaches it with the scene).
+  const middle = await worldPx(page, LAKE.middle);
+  const aside = await worldPx(page, [LAKE.middle[0] + 2.5, LAKE.middle[1], LAKE.middle[2]]);
+  let flip = false;
+  const w = await until(page, async () => {
+    if (middle === null || aside === null) return 'the lake not on screen';
+    // Once drawn the pointer stays (a move draws a frame: the view would never settle).
+    if (((await brushStamp(page))?.fill?.arrows?.arrows ?? 0) > 0) return sceneSettled(page);
+    const p = flip ? aside : middle;
+    flip = !flip;
+    await page.mouse.move(p.x, p.y);
+    return 'no flow arrow drawn round the pointer';
+  }, 60_000);
+  const status = await page.locator('.tl-hints__text').first().textContent().catch(() => null);
+  const wait: Wait = !armed.ok ? armed : w;
+  return shoot(page, file, wait, facts('flow-rail', { guide: drag, stored, arrows: (await brushStamp(page))?.fill?.arrows ?? null, status: status?.slice(0, 300) ?? null }), id, 'the Flow rail open, a guide laid by a real drag across the lake, arrows drawn round the pointer, the Scene view settled but for the moving fluid');
 }
 
 /**
@@ -1100,6 +1211,8 @@ interface Staging {
   readonly token: string;
   readonly project: string;
   readonly world: string;
+  /** Staging's data root (its projects' folders under `projects/`). */
+  readonly root: string;
 }
 
 /** The voxel world page and Play with the Profiler on staging's town (read only). */
@@ -1144,16 +1257,34 @@ async function stopPlay(page: Page): Promise<void> {
 /** The wading screen's walker: a box of a person's size with the 3D character controller. */
 const WADER = Object.freeze({ size: [0.6, 1.8, 0.6] as const, color: '#c03a20' });
 
+/** `folder` under `projectDir`, made (a folder a cut run left is used as it is). */
+function mkdirFolder(projectDir: string, folder: string): string {
+  const dir = join(projectDir, ...folder.split('/'));
+  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+/** The Basic Kit's particle sprite the fluid effects draw, and the folder the wading screen imports it from on staging. */
+const KIT_SPRITE = join(dirname(new URL(import.meta.url).pathname), '..', '..', 'packs', 'basic-kit', 'assets', 'textures', `${FLUID_EFFECT_SPRITE}.ktx2`);
+const WADING_SPRITE_FOLDER = 'assets/bench-wading';
+
+/** How long the wading screen's walker walks (the move key held) before and while its picture is taken (ms). */
+const WADE_WALK_MS = 1500;
+
 /**
- * E16 on staging's town: the bench lake (bench-water.ts) laid by commands, a walker (a box with the 3D character
- * controller) standing in its west shallows and a follow camera on it above any other, Play started and settled, the
- * picture of the editor with Play; then Play stopped and everything laid taken out by the project's undo, newest
- * first, the far cache read so its rebuild lands.
+ * E16 on staging's town: the bench lake (bench-water.ts) laid by commands, the fluids' engine effects set (the Basic
+ * Kit's splash, wake and mist, where the project lacks them) with the kit's sprite they draw (imported from a folder
+ * of its own when the project lacks it, its folder removed after), a walker (a box with the 3D character controller)
+ * standing in its west shallows and a follow camera on it above any other, Play started and settled, then the walker
+ * walked forward into the lake (the move key held {@link WADE_WALK_MS}) and the picture taken while it walks, so its
+ * ripples and wake are in it; then Play stopped and everything laid taken out by the project's undo, newest first, the
+ * far cache read so its rebuild lands.
  */
 async function wadingScreen(page: Page, s: Staging, file: string, id: string, facts: (screen: string, extra?: Record<string, unknown>) => Record<string, unknown>): Promise<PictureResult> {
   const b = benchApi({ origin: s.origin, token: s.token, project: s.project, clientId: 'voxel-bench-wading' });
   const raw = async (op: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => (await b.api('commands', commandEnvelope(op, b.project, op === 'editVoxels' ? undefined : await b.revision(), args, 'voxel-bench-wading'))).json;
   const settleFar = (): Promise<unknown> => b.api(`voxels/${s.world}/far`, {}, 'GET');
+  const projectDir = join(s.root, 'projects', s.project);
   const laid: Record<string, unknown> = {};
   let made = 0;
   let w: Wait = { ok: false, what: 'not started' };
@@ -1161,6 +1292,23 @@ async function wadingScreen(page: Page, s: Staging, file: string, id: string, fa
   try {
     water = await placeBenchWater({ command: (op, args) => b.command(op, args), raw, settleFar, query: async (op, args) => (await b.api('commands', { op, projectId: b.project, args })).json }, s.world, ['lake']);
     laid['lake'] = water.facts;
+    // The sprite the effects' particles draw, under the kit's id (a folder import names it after its file).
+    copyFileSync(KIT_SPRITE, join(mkdirFolder(projectDir, WADING_SPRITE_FOLDER), `${FLUID_EFFECT_SPRITE}.ktx2`));
+    const sprite = await raw('importAssets', { folder: WADING_SPRITE_FOLDER });
+    if (sprite['ok'] === true) made++;
+    else if ((sprite['error'] as { code?: string } | undefined)?.code !== 'no_change') throw new Error(`the effects' sprite: ${JSON.stringify(sprite).slice(0, 300)}`);
+    const spriteId = (JSON.parse(readFileSync(join(projectDir, WADING_SPRITE_FOLDER, `${FLUID_EFFECT_SPRITE}.ktx2.tlasset`), 'utf8')) as { record?: { assetId?: string } }).record?.assetId ?? null;
+    laid['sprite'] = spriteId;
+    if (spriteId !== FLUID_EFFECT_SPRITE) throw new Error(`the effects' sprite came in as ${String(spriteId)}, not ${FLUID_EFFECT_SPRITE}`);
+    const effects: string[] = [];
+    for (const effect of FLUID_EFFECTS) {
+      const r = await raw('setEffect', { effect });
+      if (r['ok'] === true) {
+        made++;
+        effects.push(effect.effectId);
+      } else if ((r['error'] as { code?: string } | undefined)?.code !== 'no_change') throw new Error(`the effect ${effect.effectId}: ${JSON.stringify(r).slice(0, 300)}`);
+    }
+    laid['effects'] = effects;
     const walker = await raw('createEntity', { sceneId: 'scene-main', parentId: null, kind: 'box', name: 'Bench wader', transform: { position: [...WADER_AT] }, box: { size: [...WADER.size], material: { color: WADER.color } }, components: { controller: {} } });
     if (walker['ok'] !== true) throw new Error(`the walker: ${JSON.stringify(walker).slice(0, 300)}`);
     made++;
@@ -1168,17 +1316,26 @@ async function wadingScreen(page: Page, s: Staging, file: string, id: string, fa
     const camera = await raw('createEntity', { sceneId: 'scene-main', parentId: null, kind: 'group', name: 'Bench wading camera', transform: { position: [WADER_AT[0] - 5, 2, WADER_AT[2] + 5] }, components: { virtualCamera: { rig: 'follow', target: walkerId, priority: 1000, distance: 5, yaw: 225, pitch: 15 } } });
     if (camera['ok'] !== true) throw new Error(`the camera: ${JSON.stringify(camera).slice(0, 300)}`);
     made++;
-    laid['walker'] = { id: walkerId, at: WADER_AT, size: WADER.size };
+    laid['walker'] = { id: walkerId, at: WADER_AT, size: WADER.size, walkMs: WADE_WALK_MS };
     w = (await playSettled(page, s)).wait;
   } catch (e) {
     w = { ok: false, what: String(e).slice(0, 300) };
   }
-  const shot = await shoot(page, file, w, facts('wading', { laid }), id, 'Play drawing on the bench lake with the walker in its shallows, its streaming counts still for 3 s and the light volume settled');
+  // Forward (away from the follow camera: into the lake) with the move key held, the picture taken while it walks.
+  const game = page.frameLocator('iframe.tl-app__preview-frame').locator('canvas').first();
+  const walking = w.ok ? await game.focus().then(() => true).catch(() => false) : false;
+  if (walking) {
+    await page.keyboard.down('KeyW');
+    await page.waitForTimeout(WADE_WALK_MS);
+  }
+  const shot = await shoot(page, file, w, facts('wading', { laid, walking, problems: await problemLines(s) }), id, `Play drawing on the bench lake with the walker in its shallows, its streaming counts still for 3 s and the light volume settled, then the walker walking forward for ${WADE_WALK_MS / 1000} s`);
+  if (walking) await page.keyboard.up('KeyW');
   await stopPlay(page);
   for (let k = 0; k < made; k++) {
     const r = await raw('undo', {}).catch((e: unknown) => ({ ok: false, error: String(e) }));
     if (r['ok'] !== true) console.log(`pictures: wading: NOT TAKEN OUT: undo ${k + 1} of ${made} answered ${JSON.stringify(r).slice(0, 300)}`);
   }
+  rmSync(join(projectDir, WADING_SPRITE_FOLDER), { recursive: true, force: true });
   await water?.undo().catch((e: unknown) => console.log(`pictures: wading: the lake not taken out: ${String(e)}`));
   return shot;
 }

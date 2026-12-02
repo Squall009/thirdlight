@@ -15,6 +15,10 @@ the same record dresses a prop and a wall, so there is one oak, not an
   **full density** per metre (0–8, 0.5 when left out): what a cell of
   density 15 holds, a cell of density 5 a third of it. Fog as a whole:
   [Fog](fog.md).
+- **`voxel.fluid`** (only with the use `liquid`): the fluid block, its
+  look, waves, flow, foam, caustics, underwater view and sounds, every
+  field optional; the editor's Fluid card and its presets (ocean, lake,
+  river, swamp, lava, acid) set it: [Fluids](fluids.md).
 - **`voxel.dressing`**: the dressing whose plants grow on its surfaces
   (grass, flowers, reeds, pebbles: [Dressing](dressing.md)). A dressing the
   project lacks is refused (`dressing_missing`); a liquid or a gas names

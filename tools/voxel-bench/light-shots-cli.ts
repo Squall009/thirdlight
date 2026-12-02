@@ -96,12 +96,12 @@ import { commandEnvelope } from '../../tests/support/commands';
 import { launchGpuBrowser } from '../perf/frame-run';
 import { benchDir } from './bench-dirs';
 import { benchApi, cameraBehaviour, publishCameraBehaviour } from './flight-camera';
-import { shotCall, cellBlotch, pictureBlotch, type BenchVolumeCell, BENCH_GLOW_MASK_FILE, BENCH_GLOW_MASK_FOLDER, GLOW_GROUND_CM_OFFSET, BENCH_GLOW_MATERIALS, benchMaskedLava, MANY_LAMP_CAMERAS, MANY_LAMP_SHOT_NAMES, type LightingCamera, GLOW_COMMANDS, GLOW_PROBES, BENCH_EXTRA_LAMP_LIGHT, BENCH_LAMP_LIGHT, BENCH_LAMPS, BENCH_LIGHT_TYPES, benchExtraLamps, cacheEditTiming, caveStroke, LAMP_WALL_COMMANDS, type CacheWatchFrame, FAR_CHECK_LAMP, FAR_CHECK_LAMP_LIGHT, LIGHT_CHECK_CAMERAS, changedShare, EDIT_DIGS, ROOM_HOUSE, editShadowTiming, LIGHTING_CAMERAS, LIGHTING_PRESETS, lightShotsSource, parseLightShotsArgs, shotProblems, type WatchFrame } from './lighting-cameras';
+import { shotCall, cellBlotch, pictureBlotch, type BenchVolumeCell, BENCH_GLOW_MASK_FILE, BENCH_GLOW_MASK_FOLDER, GLOW_GROUND_CM_OFFSET, BENCH_GLOW_MATERIALS, benchMaskedLava, MANY_LAMP_CAMERAS, MANY_LAMP_SHOT_NAMES, type LightingCamera, GLOW_COMMANDS, GLOW_PROBES, BENCH_EXTRA_LAMP_LIGHT, BENCH_LAMP_LIGHT, BENCH_LAMPS, BENCH_LIGHT_TYPES, benchExtraLamps, cacheEditTiming, caveStroke, LAMP_WALL_COMMANDS, type CacheWatchFrame, FAR_CHECK_LAMP, FAR_CHECK_LAMP_LIGHT, LIGHT_CHECK_CAMERAS, changedShare, EDIT_DIGS, ROOM_HOUSE, editShadowTiming, LIGHTING_CAMERAS, LIGHTING_PRESETS, lightShotsSource, parseLightShotsArgs, shotProblems, shotSettledAfter, SHOT_COUNTS, type WatchFrame } from './lighting-cameras';
 import { gpuMeasureOnPage, gpuMeasureSummary, measureGpuOnPage } from '../perf/gpu-measure-page';
 import type { Picture } from './lighting-cameras';
 import { openPlay, type PlayGame } from './travel-page';
 import { speckCounts } from './specks';
-import { settleAfter, type CountSample } from './travel';
+import type { CountSample } from './travel';
 import { manyLampsBehaviour, manyLampsCounts, manyLampsScene, MANY_LAMPS_COMMANDS, parseLampsOption, placeManyLamps } from './many-lamps';
 import { dayBehaviour, DAY_ARC_DEG, DAY_COMMANDS, DAY_SPEEDS } from './day-cycle';
 import { crackGlowMask, placeholderPng, withAlpha } from './texture-sets';
@@ -156,7 +156,7 @@ const BEHAVIOR = 'light-shots-camera';
 /** How still the counts must be: near counts within 1 % (or 2), the far field's within 2 % (the coverage bench's rule). */
 const NEAR_STILL = { share: 0.01, abs: 2 };
 const FAR_STILL = { share: 0.02, abs: 2 };
-const COUNTS = ['chunks', 'l0', 'l1', 'l2', 'kits', 'farNodes', 'farBricks'] as const;
+const COUNTS = SHOT_COUNTS;
 /** After the settle: a second for the temporal upscale to converge on the still view. */
 const CONVERGE_MS = 1500;
 /**
@@ -172,7 +172,7 @@ interface WorldStats {
   chunks: number;
   levels: number[];
   kitInstances: number;
-  far: { nodes: number; bricks: number };
+  far: { nodes: number; bricks: number; water: { nodes: number; quads: number } | null };
 }
 interface Hook {
   stats(): { worlds: Record<string, WorldStats> };
@@ -312,7 +312,7 @@ function sceneEntities(): Array<{ id: string; name: string }> {
 async function counts(game: PlayGame): Promise<Record<(typeof COUNTS)[number], number> | null> {
   const w = await game.frame.evaluate((world) => (window as unknown as { __tlVoxelPlay?: Hook }).__tlVoxelPlay?.stats().worlds[world] ?? null, O.world).catch(() => null);
   if (w === null) return null;
-  return { chunks: w.chunks, l0: w.levels[0] ?? 0, l1: w.levels[1] ?? 0, l2: w.levels[2] ?? 0, kits: w.kitInstances, farNodes: w.far.nodes, farBricks: w.far.bricks };
+  return { chunks: w.chunks, l0: w.levels[0] ?? 0, l1: w.levels[1] ?? 0, l2: w.levels[2] ?? 0, kits: w.kitInstances, farNodes: w.far.nodes, farBricks: w.far.bricks, farWater: w.far.water?.quads ?? -1 };
 }
 
 /**
@@ -336,13 +336,14 @@ async function settle(game: PlayGame): Promise<{ settledS: number | null; counts
     // Texture levels still loading (the page's streamer, in its observation): a picture before they arrive shows blurred or missing surfaces.
     const loading = (await game.observe().catch(() => null) as { resources?: { textures?: { loading?: unknown } } } | null)?.resources?.textures?.loading;
     texturesLoading = typeof loading === 'number' ? loading : null;
-    const still = settleAfter(series, 0, stillness, O.holdS);
+    const still = shotSettledAfter(series, stillness, O.holdS);
     if (still !== null && sim !== null && pending.every((x) => x === 0) && (texturesLoading === null || texturesLoading === 0)) return { settledS: Number(t.toFixed(1)), counts: last, pending, waiting: [], texturesLoading };
     if (t > O.timeoutS) {
       const waiting: string[] = [];
       if (sim === null) waiting.push('simulation state not read');
       if (pending.some((x) => x !== 0)) waiting.push(`pending ${pending.join('/')}`);
       if (last === null) waiting.push('draw counts not read');
+      else if (last.chunks + last.farNodes === 0) waiting.push('nothing drawn yet');
       if (texturesLoading !== null && texturesLoading > 0) waiting.push(`textures loading ${texturesLoading}`);
       const recent = series.filter((x) => x.t >= t - O.holdS);
       COUNTS.forEach((k, i) => {
@@ -476,8 +477,8 @@ async function prepare(b: ReturnType<typeof benchApi>): Promise<() => Promise<vo
   // newest undo steps when it is taken out.
   const fog = !ONLY.some((n) => n.startsWith('fog-')) ? null : await placeBenchFog({ command: (op, args) => b.command(op, args), raw, settleFar }, O.world);
   benchFog = fog?.facts ?? null;
-  // The bench water (the water cameras' bench data) after the fog, so it is taken out first.
-  const water = !ONLY.some((n) => n.startsWith('water-') || n.startsWith('lava-')) ? null : await placeBenchWater({ command: (op, args) => b.command(op, args), raw, settleFar, query: async (op, args) => (await b.api('commands', { op, projectId: O.project, args })).json }, O.world);
+  // The bench water (the water, lava and sea cameras' bench data) after the fog, so it is taken out first.
+  const water = !ONLY.some((n) => n.startsWith('water-') || n.startsWith('lava-') || n.startsWith('sea-')) ? null : await placeBenchWater({ command: (op, args) => b.command(op, args), raw, settleFar, query: async (op, args) => (await b.api('commands', { op, projectId: O.project, args })).json }, O.world);
   benchWater = water?.facts ?? null;
   return async () => {
     await water?.undo().catch((err: unknown) => console.error(`bench water not taken out: ${String(err)}`));

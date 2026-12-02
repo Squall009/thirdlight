@@ -21,7 +21,7 @@ describe('the phase performance report', () => {
   it('reads frame rate, frame time, GPU time and memory from a headroom run', () => {
     const n = perfNumbers(headroom(33.42, 9.14));
     expect(n).toMatchObject({ fps: 29.9, missed: 0, frames: 89, frameP50Ms: 33.2, frameP95Ms: 38.3, gpuFrameMs: 9.14, pageHeapMiB: 553, gpuMiB: 978, capFps: 30 });
-    expect(n.gpuMs).toEqual({ near: 3.1, far: null, shadows: 0.6, lighting: null, post: null, effects: null });
+    expect(n.gpuMs).toEqual({ near: 3.1, far: null, shadows: 0.6, lighting: null, post: null, effects: null, fluids: null });
   });
 
   it('shows the previous run beside this one, and dashes where a number is missing', () => {
