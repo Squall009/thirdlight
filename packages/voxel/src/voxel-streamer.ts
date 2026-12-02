@@ -780,6 +780,20 @@ export class VoxelStreamer {
     return this.derives?.chunkReady(cx, cy, cz) ?? this.isResident(cx, cy, cz);
   }
 
+  /** Whether a derive section has no result and none is coming while the world stays as loaded (stream-sections.ts). */
+  sectionStranded(sx: number, sy: number, sz: number): boolean {
+    return this.derives?.sectionStranded(sx, sy, sz) ?? false;
+  }
+
+  /**
+   * Whether a resident chunk's level-0 results are still to come: a section has none yet and is not stranded, and
+   * level 0 is derived there (near only: within the detail ring's reach; at speed it comes once the focus slows). What
+   * a path query waits for rather than answering past it.
+   */
+  resultsComing(cx: number, cy: number, cz: number): boolean {
+    return this.isResident(cx, cy, cz) && !this.chunkReady(cx, cy, cz) && (!this.detail.nearOnly || this.detail.inReach(cx, cy, cz));
+  }
+
   /** Whether a chunk's content is in the store (loaded, uniform or known air). */
   isResident(cx: number, cy: number, cz: number): boolean {
     if (!chunkInWorld(this.grid, cx, cy, cz)) return false;
@@ -1468,6 +1482,14 @@ export function setNearOnly(streamer: VoxelStreamer, on: boolean): void {
 
 /** A cell read to tell a uniform chunk's value (the fine host's `holds`). */
 const fineProbe: VoxelRecord = { material: 0, role: 0, shape: 0, wetness: 0 };
+
+/**
+ * Whether a streamer's near field draws a chunk now (a drawn level covers it; without levels, it is resident): the
+ * draws it chose were sent to be drawn (a scene's readiness asks it at the focus).
+ */
+export function nearFieldDraws(streamer: VoxelStreamer, cx: number, cy: number, cz: number): boolean {
+  return nearDrawn(streamer.mips, cx, cy, cz, () => streamer.isResident(cx, cy, cz));
+}
 
 /** Whether the near field draws a chunk now: a drawn level covers it (without levels: `resident`). */
 function nearDrawn(mips: StreamMips | null, cx: number, cy: number, cz: number, resident: () => boolean): boolean {

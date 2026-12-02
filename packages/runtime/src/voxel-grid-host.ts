@@ -27,7 +27,8 @@
  * metres), and the body is built again from every kept chunk's parts at the
  * end of the task a chunk's body changed in (so it changes between the same
  * two steps as the chunk's draw), placed at the grid's position and turned
- * by its yaw.
+ * by its yaw. A body standing in the grid's chunk columns waits for the
+ * grid's collision there as for its world's ({@link collisionReadyAt}).
  *
  * Light, sun heights and rooms: the grid is stamped into its world grid
  * (structure-stamp.ts) from its resident cells where it stands, read again
@@ -48,6 +49,7 @@
 import { COLLIDER_3D_LIMITS, type ResolvedVoxelWorld } from '@thirdlight/project-model';
 import {
   applyWorldRings,
+  chunkKey,
   collisionBodyParts,
   collisionGeometry,
   collisionLeadPoints,
@@ -106,9 +108,11 @@ export interface VoxelGridBodyStats {
 }
 
 /** One compound body for a whole grid, kept by the grid's collision ring chunk by chunk (see the file's note). */
-class GridBody implements CollisionBodies {
+export class GridBody implements CollisionBodies {
   private readonly parts = new Map<number, CollisionBodyPart[]>();
   private placed: string | null = null;
+  /** The chunks whose parts the body in the port was built with. */
+  private placedKeys: ReadonlySet<number> = new Set();
   private dirty = false;
   private queued = false;
   private closed = false;
@@ -155,6 +159,7 @@ class GridBody implements CollisionBodies {
     const t0 = performance.now();
     if (this.placed !== null) this.port.removeStaticColliders!([this.placed]);
     this.placed = null;
+    this.placedKeys = new Set(this.parts.keys());
     const parts = [...this.parts.values()].flat();
     if (parts.length > 0) {
       // The port reads the typed arrays element by element; the runtime's shape lists them as plain lists.
@@ -165,6 +170,14 @@ class GridBody implements CollisionBodies {
     }
     this.builds++;
     this.buildMs += performance.now() - t0;
+  }
+
+  /**
+   * Whether a chunk's parts are in the body in the port: its parts go in at the end of the task they were set in, so
+   * a body standing on them waits that long (a chunk with no parts has nothing to wait for).
+   */
+  built(key: number): boolean {
+    return !this.parts.has(key) || this.placedKeys.has(key);
   }
 
   /** The body out of the port (the world unloads). */
@@ -273,6 +286,12 @@ export class VoxelGridHost {
   skipped = 0;
   /** A chunk of its own arrived or left since its stamp was read ({@link stamp}). */
   stampDirty = true;
+  /**
+   * Chunks whose ground has been whole since they loaded (every section's result in, or its collision-only result):
+   * kept until the chunk leaves, since a section that waited for nothing can later read as waiting again (a chunk it
+   * reaches comes into the plan, not yet read) while the body made of its ground stands as it was.
+   */
+  private readonly grounded = new Set<number>();
 
   constructor(
     world: string,
@@ -315,6 +334,7 @@ export class VoxelGridHost {
     if (this.disposed) return;
     if ((e.type === 'loaded' || e.type === 'unloaded') && this.holds(e.cx, e.cy, e.cz)) this.stampDirty = true;
     if (e.type === 'unloaded') {
+      this.grounded.delete(chunkKey(this.streamer.grid, e.cx, e.cy, e.cz));
       this.ring?.unloaded(e.cx, e.cy, e.cz);
       this.walk.touch(e.cx, e.cy, e.cz);
     } else if ((e.type === 'chunk' && !e.shaderOnly && !e.reliefOnly) || e.type === 'collision') {
@@ -356,6 +376,40 @@ export class VoxelGridHost {
     const b = this.collisionBounds(settings);
     this.ring?.setBounds(b);
     if (this.streamer.collision !== null) this.streamer.collision.bounds = b;
+  }
+
+  /**
+   * Whether the grid's collision under a world point (metres; `y`: a body's height, when known) is in place for a
+   * body there: true where the grid's files hold nothing in the point's chunk column (or, at a height, nothing within
+   * its collision ring's height of it) and without a physics port; else each of its chunks in that column within the
+   * ring's add bounds is in the ring, has had its whole ground since it loaded ({@link grounded}) and is built into the
+   * grid's body. So a body spawned in a house waits for the house's floor, not only for the world's ground under it.
+   */
+  collisionReadyAt(x: number, z: number, y?: number): boolean {
+    const ring = this.ring;
+    const body = this.body;
+    const e = this.extent;
+    if (this.disposed || ring === null || body === null || e === null) return true;
+    const s = this.streamer;
+    const sh = s.grid.shift;
+    const p = this.frame.toGrid(x, y ?? 0, z);
+    const cx = Math.floor(p[0] / VOXEL_SIZE_M) >> sh;
+    const cz = Math.floor(p[2] / VOXEL_SIZE_M) >> sh;
+    if (cx < e.min[0] || cx > e.max[0] || cz < e.min[2] || cz > e.max[2]) return true;
+    if (y !== undefined) {
+      const m = s.grid.edge * VOXEL_SIZE_M;
+      const h = ring.bounds.height * VOXEL_SIZE_M;
+      if (p[1] <= e.min[1] * m - h || p[1] >= (e.max[1] + 1) * m + h) return true;
+    }
+    const ready = (x0: number, y0: number, z0: number): boolean => {
+      const key = chunkKey(s.grid, x0, y0, z0);
+      if (!this.grounded.has(key)) {
+        if (!s.chunkReady(x0, y0, z0) && s.collision?.source(x0, y0, z0) == null) return false;
+        this.grounded.add(key);
+      }
+      return body.built(key);
+    };
+    return ring.columnSettled(cx, cz, ready, (_x, y0) => y0 >= e.min[1] && y0 <= e.max[1]);
   }
 
   /** Horizontal and vertical gaps (metres) from a grid point to its box (0 inside). */

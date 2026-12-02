@@ -11,11 +11,16 @@ import { ENVIRONMENT_EASINGS, type EnvironmentEasing } from './environment-blend
 import { MAX_ENVIRONMENT_BLEND_SECONDS } from './environment-director';
 import type { BehaviorSceneControl, SceneActivateOptions, SceneLoadingView, SceneLoadOptions, SceneStatus } from './types';
 
-/** What a transition does once its scene is in: the scenes it unloads (in the same step), its fade (seconds, colour). */
+/**
+ * What a transition does once its scene is in: the scenes it unloads (in the same step), its fade (seconds, colour),
+ * and with `waitReady` it ends (the view fades back in) once its scene is ready (`ctx.scenes.ready`), or past the
+ * readiness bound (`SCENE_READY_WAIT_S`).
+ */
 export interface TransitionSpec {
   readonly unload: readonly string[];
   readonly fade: number;
   readonly color: string;
+  readonly waitReady?: boolean;
 }
 
 /** One requested scene operation, committed with its step. */
@@ -49,6 +54,8 @@ export interface SceneRequestHost {
   activeScene(): string | null;
   /** Queue an op with the step (committed when the step is). */
   push(op: SceneOp): void;
+  /** Whether a scene is ready: loaded, and the voxel worlds its objects name drawn and colliding round the players. */
+  ready(sceneId: string): boolean;
 }
 
 /** Why a scene request would be refused (null: it would be accepted). */
@@ -73,20 +80,23 @@ export function sceneRequestProblem(host: SceneRequestHost, op: 'load' | 'unload
     }
     if (o.fade !== undefined && !(typeof o.fade === 'number' && Number.isFinite(o.fade) && o.fade >= 0 && o.fade <= MAX_TRANSITION_FADE)) return `load option "fade" must be seconds (0–${MAX_TRANSITION_FADE})`;
     if (o.fadeColor !== undefined && !(typeof o.fadeColor === 'string' && FADE_COLOR_RE.test(o.fadeColor))) return 'load option "fadeColor" must be "#rrggbb" (lower case)';
+    const waitReady = (options as { waitReady?: unknown }).waitReady;
+    if (waitReady !== undefined && typeof waitReady !== 'boolean') return 'load option "waitReady" must be true or false';
   }
   return null;
 }
 
-/** A load op from (validated) load options: its offset, and a transition when it unloads or fades. */
+/** A load op from (validated) load options: its offset, and a transition when it unloads, fades or waits for readiness. */
 export function loadOp(sceneId: string, options: SceneLoadOptions | undefined): SceneOp {
   const at = options?.at;
   const unload = options?.unload ?? [];
   const fade = options?.fade ?? 0;
+  const waitReady = options?.waitReady === true;
   return {
     op: 'load',
     sceneId,
     ...(at !== undefined ? { at: Object.freeze([at[0], at[1], at[2]] as const) } : {}),
-    ...(unload.length > 0 || fade > 0 ? { transition: Object.freeze({ unload: Object.freeze([...unload]), fade, color: options?.fadeColor ?? '#000000' }) } : {}),
+    ...(unload.length > 0 || fade > 0 || waitReady ? { transition: Object.freeze({ unload: Object.freeze([...unload]), fade, color: options?.fadeColor ?? '#000000', ...(waitReady ? { waitReady } : {}) }) } : {}),
   };
 }
 
@@ -118,6 +128,10 @@ export function createSceneControl(host: SceneRequestHost): BehaviorSceneControl
     },
     loaded(): readonly string[] {
       return Object.freeze([...host.loaded()]);
+    },
+    ready(sceneId: string): boolean {
+      if (host.status(sceneId) === undefined) refuse(`ctx.scenes.ready: unknown scene ${JSON.stringify(String(sceneId))}`);
+      return host.ready(sceneId);
     },
     loading(): readonly string[] {
       return host.loadingView().loading;

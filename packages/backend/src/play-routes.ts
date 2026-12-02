@@ -13,6 +13,7 @@ import { SessionRegistry, type SessionRecord } from './sessions';
 import { PlayManager, type PlayRecord, type RelayOutcome, type InputRelayOutcome, type GameRelayOutcome, type GameRelayCode } from './play';
 import type { HeadlessEditors } from './headless';
 import { resolvePlayStart } from './play-start';
+import { startProgressRegistry } from './play-start-progress';
 import { withSourceLocations } from './source-locations';
 import type { PlayBuildCache } from './play-build';
 import type { AssetFileCheckReport } from './asset-files';
@@ -56,6 +57,15 @@ export interface PlayRoutesContext {
 
 /** How long a project must be left alone after a file check before its next Play is built ahead. */
 export const PLAY_BUILD_AHEAD_IDLE_MS = 1_000;
+
+/** Each play's snapshot as JSON bytes, serialized once (the snapshot is frozen with the play; released when it ends). */
+function snapshotBytesOf(rec: PlayRecord): Uint8Array {
+  if (rec.snapshotBytes === undefined) rec.snapshotBytes = new TextEncoder().encode(JSON.stringify(rec.snapshot));
+  return rec.snapshotBytes;
+}
+
+/** A UTC second stamp in the project model's timestamp format. */
+const utcSecond = (ms: number): string => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
 export function makePlayRoutes(ctx: PlayRoutesContext) {
   const { config, nowMs, logStartup, behaviorCompiler, service, sessions, playContent, plays, relayTimeoutMs, sendJson, sendError, bearerToken, tokenScope, badOriginError, requireAuth, readBody, fullState, workspaceError, connectedOwner, unavailableError, recordProblem, headless, playBuild, ensureImported, textureSlots } = ctx;
@@ -102,6 +112,7 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
   const warmed = new WeakMap<object, number>();
   /** Projects with a Play start under way (a build ahead would only hold it up). */
   const starting = new Map<string, number>();
+  const progress = startProgressRegistry({ requireAuth, sendError, sendJson });
   /** Projects whose build ahead waits for them to be left alone. */
   const waitingToWarm = new Set<string>();
   const warmPlay = (projectId: string): void => {
@@ -156,12 +167,6 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
     later();
   };
 
-  /** Each play's snapshot as JSON bytes, serialized once (the snapshot is frozen with the play; released when it ends). */
-  const snapshotBytesOf = (rec: PlayRecord): Uint8Array => {
-    if (rec.snapshotBytes === undefined) rec.snapshotBytes = new TextEncoder().encode(JSON.stringify(rec.snapshot));
-    return rec.snapshotBytes;
-  };
-
   /**
    * `GET /api/v1/projects/:projectId/play/:playSessionId/snapshot`
    * — the running play's frozen runtime snapshot (owner token), for a
@@ -185,30 +190,27 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
     res.end(bytes);
   };
 
-  /** A UTC second stamp in the project model's timestamp format. */
-  const utcSecond = (ms: number): string => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
-
   const playStartRoute = async (req: IncomingMessage, res: ServerResponse, projectId: string): Promise<void> => {
     starting.set(projectId, (starting.get(projectId) ?? 0) + 1);
+    // Where the backend's part of the start goes (ms per stage; the closure's are `closure.*`), read meanwhile by `…/play/progress`.
+    const under = progress.begin(projectId, performance.now());
     try {
-      await playStart(req, res, projectId);
+      await playStart(req, res, projectId, under);
     } finally {
+      progress.end(projectId, under);
       const n = (starting.get(projectId) ?? 1) - 1;
-      if (n > 0) starting.set(projectId, n);
-      else starting.delete(projectId);
+      void (n > 0 ? starting.set(projectId, n) : starting.delete(projectId));
     }
   };
 
-  const playStart = async (req: IncomingMessage, res: ServerResponse, projectId: string): Promise<void> => {
+  const playStart = async (req: IncomingMessage, res: ServerResponse, projectId: string, under: ReturnType<typeof progress.begin>): Promise<void> => {
     const authError = requireAuth(req, projectId, false);
     if (authError !== null) {
       sendError(res, authError);
       return;
     }
     const scope = tokenScope(bearerToken(req), req);
-    // Where the backend's part of a Play start goes (ms per stage; the closure's stages are `closure.*`).
-    const buildTimings: Record<string, number> = {};
-    const tStart = performance.now();
+    const { startedAt: tStart, done: buildTimings, closure: closureTimings } = under;
     let tMark = tStart;
     const mark = (stage: string): void => {
       const t = performance.now();
@@ -315,7 +317,8 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
       );
       return;
     }
-    let builtCore: { buildId: string; contentDigest: string; manifestBytes: Uint8Array; artifacts: readonly PlayServed[]; needsBasis: boolean; voxelWorlds: readonly string[] };
+    // `textureStandIns`: the voxel maps this Play draws from stand-ins while their arrays are made (the next Play has them).
+    let builtCore: { buildId: string; contentDigest: string; manifestBytes: Uint8Array; artifacts: readonly PlayServed[]; needsBasis: boolean; voxelWorlds: readonly string[]; textureStandIns: number };
     // The compiled outputs' source maps (kept on the play record, never served).
     let playSourceMaps: ReadonlyMap<string, { behaviorId?: string; libraryId?: string; sourceMap: string }> | undefined;
     let startNotes: string[] = [];
@@ -370,7 +373,6 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
       // the voxel world retired (kept in the project, never built), as the build has it.
       const v4 = captured.read.scenes !== undefined;
       snapshot.scene = sceneWithoutRetired(v4 ? (captured.read.scene as RuntimeSnapshotDoc['scene']) : snapshot.scene);
-      const closureTimings: Record<string, number> = {};
       const builtM3 = await buildPlayContentM3({
         service,
         compiler: behaviorCompiler,
@@ -412,9 +414,11 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
         needsBasis: builtM3.built.needsBasis,
         // Any scene of the play may be loaded, so every world a scene names may be read.
         voxelWorlds: referencedVoxelWorlds([snapshot.scene, ...(captured.read.scenes ?? [])]),
+        textureStandIns: builtM3.built.textureStandIns.length,
       };
       playSourceMaps = new Map(builtM3.built.sourceMaps.map((m) => [m.outputDigest, m] as const));
       placeholders = builtM3.built.placeholders;
+      if (builtCore.textureStandIns > 0) logStartup(`play start: ${builtCore.textureStandIns} texture array(s) drawn at preview size while the arrays are made`);
       // The start's warnings (scene rules checked at Play, not per command): one Problems line each.
       for (const c of builtM3.built.checks) recordProblem(projectId, 'play', c.code, c.message);
       if (placeholders.length > 0) recordProblem(projectId, 'play', 'play_placeholders', `Play started with placeholders for ${placeholders.length} missing file${placeholders.length === 1 ? '' : 's'} no start scene draws: ${placeholders.slice(0, 4).map((p) => p.path ?? p.assetId).join(', ')}${placeholders.length > 4 ? ', …' : ''}`);
@@ -483,6 +487,7 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
       ...(check !== undefined ? { check } : {}),
       // The backend's part of the start (ms per stage).
       timings: buildTimings,
+      ...(builtCore.textureStandIns > 0 ? { textureStandIns: builtCore.textureStandIns } : {}),
       playContent: {
         contentId: published.contentId,
         buildId: builtCore.buildId,
@@ -895,5 +900,5 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
   };
 
 
-  return { playStartRoute, playStopRoute, playSnapshotRoute, relayRoute, inputRelayRoute, gameControlRoute, gameObserveRoute, warmPlay };
+  return { playStartRoute, playProgressRoute: progress.route, playStopRoute, playSnapshotRoute, relayRoute, inputRelayRoute, gameControlRoute, gameObserveRoute, warmPlay };
 }

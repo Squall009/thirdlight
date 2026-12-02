@@ -126,7 +126,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
       properties: {
         op: { type: 'string', enum: [...MUTATION_OPS, 'stageScriptLibrary'] },
         args: { type: 'object' },
-        expectedRevision: { type: 'integer', minimum: 0, description: 'required for every op but stageScriptLibrary (which changes no revision); optional for the voxel world ops editVoxels/writeKitTestScene, and then the world\'s revision (a world keeps its own); left out for createVoxelWorld' },
+        expectedRevision: { type: 'integer', minimum: 0, description: 'required for every op but stageScriptLibrary (which changes no revision); optional for the voxel world ops editVoxels/writeKitTestScene, and then the world\'s revision (a world keeps its own); left out for createVoxelWorld, renameVoxelWorld and deleteVoxelWorld' },
         requestId: { type: 'string', pattern: '^req-[0-9a-f]{32}$' },
       },
       required: ['op'],
@@ -756,8 +756,28 @@ async function playStart(ctx: McpContext, a: Record<string, unknown>): Promise<C
     if (typeof a.sessionId !== 'string') return toolError('sessionId must be a string');
     body.sessionId = a.sessionId;
   }
-  const res = await ctx.client.startPlay(ctx.projectId, body);
-  return isPlainObject(res.body) && res.body.ok === true ? toolOk(res.body) : surfaceBackendError(res);
+  // A start that times out (this client's bound, or a proxy's 504 in front of the backend) names the stage the backend
+  // was still preparing, read from its progress route; the start itself goes on there.
+  let res: Awaited<ReturnType<typeof ctx.client.startPlay>>;
+  try {
+    res = await ctx.client.startPlay(ctx.projectId, body);
+  } catch (e) {
+    return toolError(`the Play start did not answer (${e instanceof Error ? e.message : String(e)})`, await startStillPreparing(ctx));
+  }
+  if (isPlainObject(res.body) && res.body.ok === true) return toolOk(res.body);
+  if (res.status < 500) return surfaceBackendError(res);
+  const still = await startStillPreparing(ctx);
+  return { content: [{ type: 'text', text: JSON.stringify({ ...(isPlainObject(res.body) ? res.body : { ok: false }), __httpStatus: res.status, ...still }) }], isError: true };
+}
+
+/** The stage a start still under way is in (`startProgress`), or nothing when none is or it cannot be read. */
+async function startStillPreparing(ctx: McpContext): Promise<Record<string, unknown>> {
+  try {
+    const p = await ctx.client.playProgress(ctx.projectId);
+    return isPlainObject(p.body) && p.body.starting === true ? { startProgress: { stage: p.body.stage, what: p.body.what, elapsedMs: p.body.elapsedMs, stageMs: p.body.stageMs } } : {};
+  } catch {
+    return {};
+  }
 }
 
 async function playStop(ctx: McpContext, a: Record<string, unknown>): Promise<CallToolResult> {

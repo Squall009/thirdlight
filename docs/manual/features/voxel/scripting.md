@@ -5,8 +5,8 @@
 ground to load, reacts to changes, and keeps the player's changes in the
 game's save. The calls:
 [`ctx.voxels`](../../reference/script-api.md#ctx-voxels) and its types
-[`BehaviorVoxels`](../../reference/script-types-behavior-signals.md#script-type-behavior-voxels),
-[`BehaviorVoxelWorld`](../../reference/script-types-behavior-voxel-world.md#script-type-behavior-voxel-world).
+[`BehaviorVoxels`](../../reference/script-types-behavior-random.md#script-type-behavior-voxels),
+[`BehaviorVoxelWorld`](../../reference/script-types-spline-nearest-info.md#script-type-behavior-voxel-world).
 
 `ctx.voxels` reaches the worlds of the loaded scenes (a scene names a world
 with a `voxelWorld` component). Its own calls act on the **first world
@@ -241,6 +241,18 @@ Props, doors as objects and other moving things are **not** in the walk (it
 is made from the voxels alone): a game steers its walkers round them. An
 edit is in the walk a few steps after it lands (the chunk it changed is made
 again); a query asked meanwhile sees the world as it was.
+
+Every loaded place is walked. A query that reads ground whose chunk is loaded
+but still being prepared waits for it (a few steps; at most about three
+seconds at 30 Hz, after which it answers from what is made and says `stale`),
+so a path asked right after a scene loads is not answered `unknown` for a
+house the game already stands in; a chunk cut by the top or bottom of the
+loaded height is walked from the part of it that is loaded. While Play runs,
+[`tl_game_observe`](../../reference/mcp-tools-3.md#tool-tl_game_observe) section
+`voxels` lists each world's rooms (as `regionAt` answers them, nearest the
+player first), their doors and windows (as `portalsOf` answers them, with a
+door prop's state) and the newest path answers the scripts were given, so a
+tool can check a level's rooms and a cutscene's routes.
 
 ```ts
 if (state.asked === undefined) state.asked = ctx.voxels.findPath(me, target);

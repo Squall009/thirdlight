@@ -49,6 +49,8 @@ export interface VoxelRoutesContext {
   readonly projectDir?: (projectId: string) => string | null;
   /** Answers `queryVoxels` (the reads of the project's worlds; none: the op is refused). */
   readonly query?: (projectId: string, args: unknown) => Promise<VoxelQueryResult>;
+  /** The project commands a voxel op ran with it (a world's rename pointing its objects at the new name): each on the project's change feed. */
+  readonly onScenes?: (projectId: string, results: NonNullable<VoxelCommandApplied['scenes']>, origin: unknown) => void;
 }
 
 /** The single byte range a `Range` header asks for, against a file of `size` bytes. */
@@ -237,6 +239,7 @@ export function makeVoxelRoutes(ctx: VoxelRoutesContext) {
     if (envelope.op === VOXEL_QUERY_OP) return query(res, projectId, envelope);
     const r = await run(projectId, envelope);
     if (r.ok) {
+      if (!r.duplicated && r.scenes !== undefined && r.scenes.length > 0) ctx.onScenes?.(projectId, r.scenes, envelope.origin);
       sendJson(res, 200, r);
       if (!r.duplicated) for (const a of [r, ...(r.followed ?? [])]) applied(projectId, a, envelope.origin);
       return;

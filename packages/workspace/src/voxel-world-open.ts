@@ -18,6 +18,11 @@ import { listedSplineRecords, splineRecordFile, SPLINE_RECORDS_FOLDER } from './
 import { gridFolder, liftManifest, parseVoxelWorldManifest, propsFolder, worldOptions, VOXEL_WORLD_MANIFEST, VOXEL_WORLDS_FOLDER, type VoxelWorldManifest } from './voxel-world-manifest';
 import { fileStamp, refuse, type OpenWorld, type VoxelWorldError, type VoxelWorldsOptions, type WorldState } from './voxel-world-answers';
 
+/** Where a world's undo records spill in its project (`<segments>/<world>`): emptied whenever the world is opened. */
+export const UNDO_SPILL_SEGMENTS = ['cache', 'voxel-undo'] as const;
+/** Where a world's flattened stamped grids are written for an export (`<segments>/<world>/grid-<id>`): made again by each export. */
+export const FLAT_CACHE_SEGMENTS = ['cache', 'voxel-flat'] as const;
+
 /** The voxel worlds open in this process, by project and name. */
 export class OpenWorlds {
   private readonly open = new Map<string, Promise<OpenWorld | { ok: false; error: VoxelWorldError }>>();
@@ -105,7 +110,7 @@ export class OpenWorlds {
       stamps.set(path, fileStamp(path));
     }
     // Undo records of an earlier run (or of the files before someone else changed them) are gone: the folder starts empty.
-    const spillDir = join(projectDir, 'cache', 'voxel-undo', name);
+    const spillDir = join(projectDir, ...UNDO_SPILL_SEGMENTS, name);
     rmSync(spillDir, { recursive: true, force: true });
     mkdirSync(spillDir, { recursive: true });
     return { manifest, manifestHash, world, grids, props, overrides: new Map(), reports: new Map(), records: new Map(), splineReports: new Map(), undo: new UndoStore(opts.grid, new DiskUndoSpill(spillDir)), history: [], redo: [], stamps };
@@ -157,8 +162,12 @@ export class OpenWorlds {
   }
 
   forget(w: OpenWorld): void {
-    const key = `${w.projectId}\u0000${w.name}`;
-    if (this.open.has(key)) this.open.delete(key);
+    this.forgetNamed(w.projectId, w.name);
+  }
+
+  /** Forgets a world by name whether it is open, opening or not (its next use reads the folder again). */
+  forgetNamed(projectId: string, name: string): void {
+    this.open.delete(`${projectId}\u0000${name}`);
   }
 
   openNow(projectId: string, world: string): OpenWorld | null {

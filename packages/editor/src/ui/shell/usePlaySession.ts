@@ -17,6 +17,7 @@ import { Bridge } from '../../preview/bridge';
 import type { DebugRequest, DebugResult } from '../../preview/play-debug';
 import type { GameplayBackendError } from '../GameplayPanel';
 import { localRelayId } from './commands';
+import { playRefusedNotice, startPlayOnce, watchPlayStart, type PlayStarting } from '../../session/play-start-watch';
 
 export interface PlayInfo {
   playSessionId: string;
@@ -49,6 +50,10 @@ export function usePlaySession(
   const bridgeRef = useRef<Bridge | null>(null);
   const playIframeRef = useRef<HTMLIFrameElement | null>(null);
   const [playing, setPlaying] = useState(false);
+  // The stage the backend prepares while a Play start is answered (null: none under way).
+  const [playStarting, setPlayStarting] = useState<PlayStarting | null>(null);
+  /** A Play start is open (a second press sends nothing). */
+  const playStartOpen = useRef(false);
   const [playInfo, setPlayInfo] = useState<PlayInfo | null>(null);
   /** Forwards a backend relay request to the running preview (latest play state). */
   const forwardRelayRef = useRef<(req: Record<string, unknown>) => void>(() => undefined);
@@ -370,9 +375,17 @@ export function usePlaySession(
   const play = useCallback(async (start?: Parameters<SessionClient['playStart']>[1]) => {
     const c = clientRef.current;
     if (!c) return;
-    // A refused start (missing files, a script that does not compile) says why; the Problems log keeps it.
-    const r = await c.playStart(false, start).catch((e: unknown) => void setNotice(`Play refused: ${c.describeError(e).message}`));
-    if (r === undefined) return;
+    // While the start is answered, the stage the backend prepares shows on the Play button; a refused (or timed-out)
+    // start says why and the stage it was in; the Problems log keeps it.
+    let last: PlayStarting | null = null;
+    const r = await startPlayOnce(playStartOpen, setPlayStarting, () => {
+      const unwatch = watchPlayStart(() => c.playProgress(), (s) => setPlayStarting((last = s)));
+      return c
+        .playStart(false, start)
+        .catch((e: unknown) => void setNotice(playRefusedNotice(c.describeError(e).message, last)))
+        .finally(unwatch);
+    });
+    if (r === undefined || r === null) return;
     // The snapshot arrives via the retained play.started WS event; the iframe
     // is created once both playBase (HTTP) and snapshot (WS) are present.
     setPlayInfo((p) => ({
@@ -413,7 +426,7 @@ export function usePlaySession(
       : null;
 
   return {
-    playing, setPlaying, playInfo, setPlayInfo, bridgeRef, playIframeRef, forwardRelayRef, playRenderer, playMode, playSaveNote,
+    playing, setPlaying, playStarting, playInfo, setPlayInfo, bridgeRef, playIframeRef, forwardRelayRef, playRenderer, playMode, playSaveNote,
     observeEntity, debugPlay, profilePlay, play, stop, previewSrc, clearPlaySave,
   };
 }

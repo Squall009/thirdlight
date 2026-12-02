@@ -452,6 +452,17 @@ Arguments (`args`):
 { voxelKitId: string }
 ```
 
+<a id="op-deleteVoxelWorld"></a>
+## deleteVoxelWorld
+
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A world any scene's object names (its `voxelWorld`, a structure, a water or fog body) is refused with `world_in_use`, the answer's `error.named` listing each (scene, object, component); a name that holds no world with `world_not_found`. It takes no `expectedRevision`. The folder and its far cache are moved aside, not erased: one undo puts them back as they were, byte for byte; redo moves them aside again (skipped and named when a folder of that name was made meanwhile). The answer's `moved` is `{from: world, to: null}`. The editor sends it from a voxel world object's **Delete a world…** in the Inspector, after a confirm.
+
+Arguments (`args`):
+
+```ts
+{ world: string }
+```
+
 <a id="op-editBlocks"></a>
 ## editBlocks
 
@@ -812,6 +823,17 @@ type SceneIndexArgs =
   | { op: 'renameScene'; sceneId: string; name: string }
   | { op: 'deleteScene'; sceneId: string }
   | { op: 'setStartScenes'; sceneIds: string[] };
+```
+
+<a id="op-renameVoxelWorld"></a>
+## renameVoxelWorld
+
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A new name a folder already holds, or that objects of the scenes name, is refused with `world_exists`; a bad name or the same name with `invalid_request`; a name that holds no world with `world_not_found`. It takes no `expectedRevision`. The folder and its far cache move to the new name and every object naming the world is pointed at it by `setComponent` commands run with it (answered in `scenes`, each on the change feed): one undo step that takes both back, names and files; its redo renames again. The answer's `world` is the new name and `moved` `{from, to}`. A world's strokes made before still on the undo line are skipped (named) at the next step. The editor sends it from a voxel world object's **Rename world…** in the Inspector.
+
+Arguments (`args`):
+
+```ts
+{ world: string; to: string }
 ```
 
 <a id="op-revertPrefabOverrides"></a>

@@ -160,6 +160,14 @@ export interface SceneLoadOptions {
   fade?: number;
   /** The fade's colour ("#rrggbb"; absent: black). */
   fadeColor?: string;
+  /**
+   * The transition ends only once the scene is ready (`ctx.scenes.ready`): its voxel worlds drawn and colliding round
+   * the players, their far field in view. Until then it shows as `settling` (the scene is in, its unloads done) and the
+   * view stays faded out, so a loading screen lifts on a ready scene; after `SCENE_READY_WAIT_S` (30 s of game time)
+   * it ends anyway and says so (a `scene_ready_timeout` problem and a warning). Absent: false (it ends as the scene
+   * arrives).
+   */
+  waitReady?: boolean;
 }
 
 /**
@@ -170,7 +178,8 @@ export interface SceneLoadOptions {
  */
 export interface SceneTransitionView {
   readonly scene: string;
-  readonly phase: 'out' | 'loading';
+  /** `out` while the view fades out, `loading` while the scene is read and prepared, `settling` while a scene in waits to be ready (`waitReady`). */
+  readonly phase: 'out' | 'loading' | 'settling';
   /** How far the view has faded out (0–1; 1 for a transition without a fade). */
   readonly fade: number;
   /** The fade's length (seconds; 0: none) and colour. */
@@ -224,6 +233,16 @@ export interface BehaviorSceneControl {
    * @graphNode Loaded scenes
    */
   loaded(): readonly string[];
+  /**
+   * Whether a scene is ready, after it is loaded: the voxel worlds its objects name are drawn round the camera's focus
+   * (the near chunks there sent to be drawn), collide under every character and have their far field in view. A scene
+   * that names no voxel world is ready when loaded. Only what can be drawn is waited for: a focus outside a world's box
+   * waits for the box's nearest chunk while it is within the load ring, a character outside the world for nothing,
+   * and a world that could not be opened (warned) holds nothing up. The light settling is not waited for.
+   * @graphPure
+   * @graphNode Scene ready
+   */
+  ready(sceneId: string): boolean;
   /**
    * The scenes being loaded (asked for, not yet in), in request order.
    * @graphPure

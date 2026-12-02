@@ -452,6 +452,8 @@ interface BrushEdit extends EditBase {
   readonly smooth: boolean;
   /** `flatten` only: the plane's height in cells. */
   readonly height?: number;
+  /** Version 6, `smooth` and `flatten` only (0 … 1; absent: 1): the share of the way to its target a column moves where the brush's weight is whole. */
+  readonly strength?: number;
   /** `gas` and `degas` only (1 … 15): the density written, or taken out, where the brush covers a whole cell. */
   readonly density?: number;
 }
@@ -610,7 +612,7 @@ Declared in `packages/voxel/src/edit-command.ts`.
  * are left out of the canonical form, so one copy has one payload.
  */
 interface CopyEdit extends EditBase {
-  readonly v: 4 | 5;
+  readonly v: 4 | 5 | 6;
   readonly kind: 'copy';
   /** The source cells, both corners inclusive. */
   readonly min: readonly [number, number, number];
@@ -1051,7 +1053,7 @@ Declared in `packages/voxel/src/edit-command.ts`.
 
 ```ts
 /** A version this build reads. */
-type EditVersion = 2 | 3 | 4 | 5;
+type EditVersion = 2 | 3 | 4 | 5 | 6;
 ```
 
 <a id="type-edit-voxel"></a>
@@ -1389,7 +1391,7 @@ Declared in `packages/voxel/src/edit-command.ts`.
  * the media it reaches instead.
  */
 interface FloodEdit extends EditBase {
-  readonly v: 3 | 4 | 5;
+  readonly v: 3 | 4 | 5 | 6;
   readonly kind: 'flood';
   /** The cell the fill starts from (above the level: from the level's row in its column). */
   readonly seed: readonly [number, number, number];

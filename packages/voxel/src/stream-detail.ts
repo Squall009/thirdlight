@@ -30,6 +30,11 @@ export class StreamDetail {
     return this.plan.detailHeld;
   }
 
+  /** Whether level 0 may be drawn at a chunk (near only: within the detail ring's reach of a focus; else everywhere). */
+  inReach(cx: number, cy: number, cz: number): boolean {
+    return this.reach === null || this.reach(cx, cy, cz);
+  }
+
   /** Whether the focus is faster than {@link STREAM_DETAIL_SPEED} now. */
   get fast(): boolean {
     return this.plan.detailFast;

@@ -100,4 +100,15 @@ describe('animator start times', () => {
     expect(h.play('Talk', 0, 3)).toBe(false);
     expect(h.play('Nope')).toBe(false);
   });
+
+  it('a play with no layer plays the base layer, as state() reads it', () => {
+    const s = system(0, [entity('npc-a', {})]);
+    const h = s.control.of('npc-a')!;
+    expect(h.state()).toBe('Idle');
+    expect(h.play('Talk', 0.2)).toBe(true);
+    expect(h.play('Talk')).toBe(true);
+    expect(h.state()).toBe('Talk');
+    expect(h.play('Idle', 0, -1)).toBe(false);
+    expect(h.play('Idle', 0, 0.5)).toBe(false);
+  });
 });

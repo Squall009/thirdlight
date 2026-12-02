@@ -58,7 +58,10 @@ A project directory holds:
 - `content.json`: the project-wide settings: settings, tags, the scene list
   and the start scenes, the environment (its presets' order), input, the game
   shell, event sounds, modes, the save schema, speakers and dialogue
-  settings, the revision and the retry records;
+  settings, the revision and the retry records (a resent command's answer;
+  a record whose recorded objects today's scene rules refuse, written before
+  the model changed, is dropped on open with a Problems row
+  `retry_record_dropped` and never stops the project opening);
 - `scenes/<sceneId>.json`: one file per scene, unless it was created in a
   folder of the game folder or moved there (below);
 - `sources/sha256/<digest>`: script sources and instance-set buffers (and

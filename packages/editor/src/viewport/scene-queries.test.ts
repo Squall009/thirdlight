@@ -8,6 +8,8 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
+import type { ProjectedEntity } from '../session/projection';
+import { lightGizmo } from './helper-shapes';
 import { aimAtPointer, SceneQueries, type SceneQueriesHost } from './scene-queries';
 
 function camera(): THREE.PerspectiveCamera {
@@ -56,8 +58,9 @@ describe('aimAtPointer', () => {
 describe('the Scene view\'s click pick', () => {
   type Flags = { active: boolean; locked: boolean };
   /** Boxes on the camera's axis, nearest first (1 m apart from 5 m out), each an entity's drawable. */
-  function view(ids: readonly string[], flags: Record<string, Flags>): { queries: SceneQueries; meshes: Map<string, THREE.Mesh> } {
+  function view(ids: readonly string[], flags: Record<string, Flags>, extra?: (scene: THREE.Scene) => void): { queries: SceneQueries; meshes: Map<string, THREE.Mesh> } {
     const scene = new THREE.Scene();
+    extra?.(scene);
     const meshes = new Map<string, THREE.Mesh>();
     ids.forEach((id, i) => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), new THREE.MeshBasicMaterial());
@@ -70,11 +73,18 @@ describe('the Scene view\'s click pick', () => {
     const cam = new THREE.PerspectiveCamera(60, 2, 0.1, 100);
     cam.updateMatrixWorld(true);
     const host = {
-      adapter: () => ({ threeScene: () => scene, entityOf: (o: THREE.Object3D) => (o.userData['entityId'] as string | undefined) ?? null }),
+      adapter: () => ({
+        threeScene: () => scene,
+        // An entity's node and everything hung on it (overlays included) are the entity's.
+        entityOf: (o: THREE.Object3D) => {
+          for (let n: THREE.Object3D | null = o; n !== null; n = n.parent) if (typeof n.userData['entityId'] === 'string') return n.userData['entityId'] as string;
+          return null;
+        },
+      }),
       root: () => ({ getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 400 }) }),
       camera: cam,
       overlay: new THREE.Group(),
-      synced: new Map(ids.map((id) => [id, {}])),
+      synced: new Map([...ids, ...Object.keys(flags)].map((id) => [id, {}])),
       projected: () => [],
       flags: () => new Map(Object.entries(flags)),
       isolation: { hits: (h: THREE.Intersection[]) => h },
@@ -85,6 +95,13 @@ describe('the Scene view\'s click pick', () => {
     return { queries: new SceneQueries(host), meshes };
   }
   const shown = { active: true, locked: false };
+  /** The client point (800 x 400 view, camera at the origin looking down -Z, 60 degrees high) over a world point. */
+  const aimNear = (x: number, y: number, z: number): [number, number] => {
+    const cam = new THREE.PerspectiveCamera(60, 2, 0.1, 100);
+    cam.updateMatrixWorld(true);
+    const p = new THREE.Vector3(x, y, z).project(cam);
+    return [(p.x + 1) * 400, (1 - p.y) * 200];
+  };
   const middle = [400, 200] as const;
 
   it('picks the nearest entity under the pointer and says how far along the ray it was', () => {
@@ -111,5 +128,30 @@ describe('the Scene view\'s click pick', () => {
     expect(a.queries.pick(...middle)).toBe('behind');
     const b = view(['locked'], { locked: { active: true, locked: true } });
     expect(b.queries.pick(...middle)).toBeNull();
+  });
+
+  /** A point light 12 m out with a 10 m range, as the Scene view hangs it: its icon and its three range circles (one crosses the view's axis 2 m out). */
+  function lamp(scene: THREE.Scene): void {
+    const node = new THREE.Group();
+    node.userData['entityId'] = 'lamp';
+    node.position.set(0, 0, -12);
+    node.add(new THREE.Sprite(new THREE.SpriteMaterial()));
+    const circles = lightGizmo({ id: 'lamp', light: { type: 'point', range: 10 } } as unknown as ProjectedEntity);
+    circles.userData['gizmo'] = 'light';
+    node.add(circles);
+    scene.add(node);
+  }
+
+  it('picks a light by its icon, never by its range circles: what stands inside the range is picked', () => {
+    // A chair 5 m out, inside the lamp's range, behind the circle that crosses the view's axis 2 m out.
+    const inRange = view(['chair'], { chair: shown, lamp: shown }, lamp);
+    expect(inRange.queries.pick(...middle)).toBe('chair');
+    expect(inRange.queries.pickedAt).toBeCloseTo(4.75, 6);
+    // Near the circle but off the chair and the icon: nothing.
+    expect(inRange.queries.pick(...aimNear(0, 0.6, -2))).toBeNull();
+    // The icon picks the light.
+    const alone = view([], { lamp: shown }, lamp);
+    expect(alone.queries.pick(...middle)).toBe('lamp');
+    expect(alone.queries.pickedAt).toBeGreaterThan(11);
   });
 });

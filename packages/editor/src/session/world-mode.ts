@@ -125,6 +125,8 @@ export const SELECT_TOOLS = [{ id: 'box', label: 'Box', glyph: 'box', key: 'B', 
 
 /** The settings each rail's brush uses (the panel's rows, the keys); a fill, a spline, the probe, the plants and the select gesture have no brush. */
 export const WORLD_BRUSH_USES: Readonly<Record<WorldRail, readonly BrushUse[]>> = Object.freeze({ sculpt: ['size', 'spacing', 'invert'], paint: ['size', 'spacing', 'mask'], fill: [], spline: [], flow: [], rules: [], plants: [], select: [] });
+/** Sculpt's Smooth and Flatten: a strength in place of Add's and Dig's swap. */
+export const SURFACE_BRUSH_USES: readonly BrushUse[] = Object.freeze(['size', 'strength', 'spacing']);
 
 /** A large species the Plants rail's Add can place: its dressing, its place in the dressing's list and its model. */
 export interface LargeSpeciesOption {
@@ -235,7 +237,8 @@ export function worldBrushArming(rail: WorldRail, s: WorldBrushState, palettes: 
     return { kind: 'paint', shape: s.shape, soft: false, voxel: m === null ? null : { material: m.id, wetness: Math.max(0, Math.min(WETNESS_MAX, Math.round(s.wetness))) }, uses: WORLD_BRUSH_USES.paint };
   }
   const m = pickedEntry(palettes.solid, s.material);
-  return { kind: s.sculpt, shape: s.shape, soft: s.soft, voxel: m === null ? null : { material: m.id, role: addRoleOf(m.use), wetness: 0 }, uses: WORLD_BRUSH_USES.sculpt, ...(s.tablePreview ? { waterTable: true } : {}) };
+  const uses = s.sculpt === 'smooth' || s.sculpt === 'flatten' ? SURFACE_BRUSH_USES : WORLD_BRUSH_USES.sculpt;
+  return { kind: s.sculpt, shape: s.shape, soft: s.soft, voxel: m === null ? null : { material: m.id, role: addRoleOf(m.use), wetness: 0 }, uses, ...(s.tablePreview ? { waterTable: true } : {}) };
 }
 
 /**

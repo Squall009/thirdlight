@@ -33,7 +33,7 @@ import { Catalog } from './catalog';
 import { planAssetQuery } from './asset-browser';
 import { type Transform } from './gesture';
 import { type CompileDiagnosticView } from './behavior-publication';
-import { fromWireChange, type VoxelsChangedPayload } from '@thirdlight/protocol';
+import { fromWireChange, type PlayStartProgress, type VoxelsChangedPayload } from '@thirdlight/protocol';
 import type { BehaviorRecord, DialogueDocument, EntityV3, PrefabDefinition, TrustEntry } from '@thirdlight/project-model';
 import { ASSET_QUERY_PAGE_MAX } from '@thirdlight/project-model/limits';
 import { SessionProjectState } from './project-state';
@@ -789,6 +789,11 @@ export class SessionClientCore extends SessionProjectState {
     const r = await this.api<PlayStartResult>('/projects/' + this.cfg.projectId + '/play', { options: { demo, ...(start ?? {}) } });
     this.play.begin(r);
     return r;
+  }
+
+  /** Where this project's Play start is while its answer is awaited (the stage being prepared). */
+  playProgress(): Promise<PlayStartProgress> {
+    return this.api<PlayStartProgress>('/projects/' + this.cfg.projectId + '/play/progress');
   }
 
   /** Stop the active play. */

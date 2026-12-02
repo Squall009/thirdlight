@@ -160,6 +160,7 @@ export type SimQuery =
   | { readonly op: 'debug.request'; readonly request: unknown }
   | { readonly op: 'debug.control'; readonly command: 'debugPause' | 'debugResume' | 'debugStep' }
   | { readonly op: 'debug.observation' }
+  | { readonly op: 'voxels.observe' }
   /** The run digest now and after the last exercise. */
   | { readonly op: 'runDigests' }
   /** Which run the simulation is in, and its step. */

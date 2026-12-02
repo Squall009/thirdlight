@@ -75,8 +75,8 @@ The Shared script function node catalogue: port types, then each category's node
 ## Health
 
 - [Health of](graph-behavior-3.md#node-behavior--api-health-get) (`api.health.get`, as in `behavior`): The object's health now, or null when it has no Health component. An empty entity means this object.
-- [Damage](graph-behavior-3.md#node-behavior--api-health-damage) (`api.health.damage`, as in `behavior`): Take `amount` (> 0) from the object's health, not below 0 (a `damaged` event, and `died` when it reaches 0). `source` names what did it (an object id or any text). False without health, when it is already at 0, or for a bad amount. An empty entity means this object.
-- [Heal](graph-behavior-3.md#node-behavior--api-health-heal) (`api.health.heal`, as in `behavior`): Give `amount` (> 0) back, not above its maximum (a `healed` event). False without health, at its maximum, or for a bad amount. An empty entity means this object.
+- [Damage](graph-behavior-4.md#node-behavior--api-health-damage) (`api.health.damage`, as in `behavior`): Take `amount` (> 0) from the object's health, not below 0 (a `damaged` event, and `died` when it reaches 0). `source` names what did it (an object id or any text). False without health, when it is already at 0, or for a bad amount. An empty entity means this object.
+- [Heal](graph-behavior-4.md#node-behavior--api-health-heal) (`api.health.heal`, as in `behavior`): Give `amount` (> 0) back, not above its maximum (a `healed` event). False without health, at its maximum, or for a bad amount. An empty entity means this object.
 - [Health events](graph-behavior-4.md#node-behavior--api-health-events) (`api.health.events`, as in `behavior`): Every object's health events of the previous step (damaged, healed, died), in the order they happened.
 
 <a id="graph-behavior-library--patrol"></a>
@@ -184,9 +184,9 @@ The Shared script function node catalogue: port types, then each category's node
 ## Camera
 
 - [Activate camera](graph-behavior-4.md#node-behavior--api-camera-activate) (`api.camera.activate`, as in `behavior`): Enable a virtual camera and bring it in front of the cameras of its priority (it goes live unless a higher priority is enabled). `false` when there is no such camera.
-- [Deactivate camera](graph-behavior-4.md#node-behavior--api-camera-deactivate) (`api.camera.deactivate`, as in `behavior`): Disable a virtual camera (the view blends to the next one, or to the default pose when none is left).
-- [Set camera priority](graph-behavior-4.md#node-behavior--api-camera-set-priority) (`api.camera.setPriority`, as in `behavior`): Set a camera's priority (−1000–1000; the enabled camera with the highest is live).
-- [Set camera target](graph-behavior-4.md#node-behavior--api-camera-set-target) (`api.camera.setTarget`, as in `behavior`): Point a camera at another target entity ('' for none). An empty entity means this object.
+- [Deactivate camera](graph-behavior-5.md#node-behavior--api-camera-deactivate) (`api.camera.deactivate`, as in `behavior`): Disable a virtual camera (the view blends to the next one, or to the default pose when none is left).
+- [Set camera priority](graph-behavior-5.md#node-behavior--api-camera-set-priority) (`api.camera.setPriority`, as in `behavior`): Set a camera's priority (−1000–1000; the enabled camera with the highest is live).
+- [Set camera target](graph-behavior-5.md#node-behavior--api-camera-set-target) (`api.camera.setTarget`, as in `behavior`): Point a camera at another target entity ('' for none). An empty entity means this object.
 - [Set camera rig](graph-behavior-5.md#node-behavior--api-camera-set) (`api.camera.set`, as in `behavior`): Set a camera's rig values (each optional): distance, yaw, pitch (kept within its pitch limits), progress and railSpeed of a rail camera, field of view, letterbox, the orbit point, the target offset.
 - [Turn camera](graph-behavior-5.md#node-behavior--api-camera-turn) (`api.camera.turn`, as in `behavior`): Turn a camera by whole steps (an orbit-a-point camera: its turn step; positive turns left).
 - [Shake camera](graph-behavior-5.md#node-behavior--api-camera-shake) (`api.camera.shake`, as in `behavior`): Shake the view: up to `amplitude` metres (and `rotation` degrees), `frequency` times a second (default 8), fading out over `seconds`. Seeded: the same run shakes the same way (`seed` picks another pattern).

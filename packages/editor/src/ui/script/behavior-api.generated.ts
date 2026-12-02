@@ -2163,6 +2163,12 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "The loaded scene ids, in load order."
     },
     {
+      "name": "ready",
+      "kind": "method",
+      "detail": "(sceneId: string): boolean",
+      "doc": "Whether a scene is ready, after it is loaded: the voxel worlds its objects name are drawn round the camera's focus (the near chunks there sent to be drawn), collide under every character and have their far field in view. A scene that names "
+    },
+    {
       "name": "loading",
       "kind": "method",
       "detail": "(): readonly string[]",
@@ -4162,7 +4168,8 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
     {
       "name": "phase",
       "kind": "property",
-      "detail": "'loading' | 'out'"
+      "detail": "'loading' | 'out' | 'settling'",
+      "doc": "`out` while the view fades out, `loading` while the scene is read and prepared, `settling` while a scene in waits to be ready (`waitReady`)."
     },
     {
       "name": "fade",

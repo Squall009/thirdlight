@@ -15,7 +15,9 @@
  *   ground drops onto it (the floor lies on or above the coarse ground, so a
  *   short drop is the usual case); one the fine ground holds inside it (the
  *   fine ground lies higher) is lifted onto it by its host in the same step
- *   ({@link VoxelFloors.riseAt}).
+ *   ({@link VoxelFloors.riseAt}). Inside is read from the fine cells at the
+ *   body's feet, never from what lies over it: a body standing in open space
+ *   under a roof, a lintel or a cave's ceiling stays where it is.
  * - **Under it.** A floor is the column's top surface, and it lies on or
  *   above the coarse ground: at a cliff's edge a corner takes the higher
  *   ground's top, so the floor can stand metres over the true ground. A
@@ -36,6 +38,15 @@ export const FLOOR_UNDER_M = 0.5;
 
 /** How far over a body the fine ground that replaced its floor is looked for (metres): the coarse ground's error and more. */
 export const FLOOR_LIFT_M = 4;
+
+/**
+ * How far over a body's feet its cells are first read (metres): a body standing on a cell's top has its origin at
+ * that top, within the controller's skin, and is in the open cell over it, not in the one it stands on.
+ */
+const FEET_PROBE_M = 0.05;
+
+/** The step (metres) a lift climbs the solid cells over the feet by: half a cell, so no cell is passed over whatever the grid's height. */
+const CLIMB_STEP_M = VOXEL_SIZE_M / 2;
 
 const IDENTITY = Object.freeze({ x: 0, y: 0, z: 0, w: 1 });
 
@@ -165,15 +176,26 @@ export class VoxelFloors {
   }
 
   /**
-   * Where a body at (x, y, z) (metres, its origin at its feet) is to be lifted to: the fine ground's height where
-   * its column's floor was handed over this step and the fine ground lies over the body; null otherwise.
+   * Where a body at (x, y, z) (metres, its origin at its feet) is to be lifted to: where its column's floor was handed
+   * over this step and the fine ground holds the body inside it, the fine ground's surface over the solid cells its
+   * feet are in (`solid`: whether the fine cell holding a point is a body, as its world reads it); null otherwise.
+   *
+   * The solid cells are climbed from the feet to the first open place over them and the fine collision is met by a
+   * ray down from there, so the lift never crosses open space: a body standing on a floor under a ceiling (a house's
+   * storey, a cave) is not moved onto the roof over it. Solid deeper than {@link FLOOR_LIFT_M} is not climbed out of.
    */
-  riseAt(x: number, y: number, z: number): number | null {
+  riseAt(x: number, y: number, z: number, solid: (x: number, y: number, z: number) => boolean): number | null {
     if (this.handed.size === 0 || !this.handed.has(this.keyAt(x, z))) return null;
+    let open = y + FEET_PROBE_M;
+    if (!solid(x, open, z)) return null;
+    do {
+      open += CLIMB_STEP_M;
+      if (open > y + FLOOR_LIFT_M) return null;
+    } while (solid(x, open, z));
     const floorPrefix = `${this.prefix}floor:`;
-    const hit = this.port.raycast?.({ x, y: y + FLOOR_LIFT_M, z }, { x: 0, y: -1, z: 0 }, FLOOR_LIFT_M, { accept: (id) => id.startsWith(this.prefix) && !id.startsWith(floorPrefix) }) ?? null;
+    const hit = this.port.raycast?.({ x, y: open, z }, { x: 0, y: -1, z: 0 }, open - y, { accept: (id) => id.startsWith(this.prefix) && !id.startsWith(floorPrefix) }) ?? null;
     if (hit === null) return null;
-    const top = y + FLOOR_LIFT_M - hit.distance;
+    const top = open - hit.distance;
     if (top <= y + 0.01) return null;
     this.counters.lifted++;
     return top;

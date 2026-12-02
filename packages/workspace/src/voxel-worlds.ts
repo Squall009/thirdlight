@@ -99,8 +99,8 @@ import { applySplineChanges, listedSplineRecords, readSplineRecord, splineRecord
 
 import { gridFolder, manifestBytes, propsFolder, worldOptions, VOXEL_WORLD_MANIFEST, type VoxelPropOverlay, type VoxelWorldManifest } from './voxel-world-manifest';
 import { applyPropWrites, chunksBox, flattenedFiles, PROP_WRITE_PARTS, type PropChunkWrite } from './voxel-props-store';
-import { fileStamp, isFarLevel, NO_CELLS, refuse, splineReportAt, strokeRecords, waitAtMost, worldKey, type FarBuild, type FarRebuilt, type FineBake, type HistoryEntry, type OpenWorld, type RegionFileAnswer, type ShippedWorldFiles, type StructureGridReport, type VoxelCommandApplied, type VoxelCommandResult, type VoxelFarInfo, type VoxelFineBake, type VoxelStepDirection, type VoxelWaterAnswer, type VoxelWorldError, type VoxelWorldInfo, type VoxelWorldsOptions, FOG_WRITE_OP, NO_STROKE, PROPS_WRITE_OP, SEA_CHANGE_OP, SPLINE_WRITE_OP, STRUCTURE_WRITE_OP, WATER_WRITE_OP } from './voxel-world-answers';
-import { changedRefusal, fileName, fileTag, OpenWorlds, queued, regionNamed } from './voxel-world-open';
+import { ANSWERS_KEPT, fileStamp, isFarLevel, NO_CELLS, refuse, splineReportAt, strokeRecords, waitAtMost, worldKey, type FarBuild, type FarRebuilt, type FineBake, type HistoryEntry, type OpenWorld, type RegionFileAnswer, type ShippedWorldFiles, type StructureGridReport, type VoxelCommandApplied, type VoxelCommandResult, type VoxelFarInfo, type VoxelFineBake, type VoxelStepDirection, type VoxelWaterAnswer, type VoxelWorldError, type VoxelWorldInfo, type VoxelWorldsOptions, FOG_WRITE_OP, NO_STROKE, PROPS_WRITE_OP, SEA_CHANGE_OP, SPLINE_WRITE_OP, STRUCTURE_WRITE_OP, WATER_WRITE_OP } from './voxel-world-answers';
+import { changedRefusal, fileName, fileTag, FLAT_CACHE_SEGMENTS, OpenWorlds, queued, regionNamed } from './voxel-world-open';
 import { writeKitTestScene } from './voxel-kit-scene-write';
 import { PLANT_OVERRIDES_FILE, readPlantOverrideBytes, worldPlants } from './voxel-plants';
 import { isPlantOp, PLANT_OP_FIELDS, plantOpFlip, plantOverridesDir, plantOverridesHash, type PlantOverridesFlip } from './voxel-plant-ops';
@@ -108,8 +108,6 @@ import { isPlantOp, PLANT_OP_FIELDS, plantOpFlip, plantOverridesDir, plantOverri
 export * from './voxel-world-manifest';
 export * from './voxel-world-answers';
 
-/** Answers kept per world for request ids sent again. */
-const ANSWERS_KEPT = 256;
 /** Refusals of a step that mean the world no longer holds its strokes. */
 const STROKES_LOST = new Set(['world_changed', 'world_not_found', 'world_unreadable', 'project_not_found']);
 
@@ -121,6 +119,34 @@ function mediaSide(water: VoxelWaterAnswer | undefined, fog: { readonly box: Fog
   const box = fb.maxX < fb.minX ? wb : wb.maxX < wb.minX ? fb : { minX: Math.min(wb.minX, fb.minX), minY: Math.min(wb.minY, fb.minY), minZ: Math.min(wb.minZ, fb.minZ), maxX: Math.max(wb.maxX, fb.maxX), maxY: Math.max(wb.maxY, fb.maxY), maxZ: Math.max(wb.maxZ, fb.maxZ) };
   const chunks = [...new Map([...water.chunks, ...fog.chunks].map((c) => [c.join(','), c])).values()];
   return { ...water, box, parts: water.parts | fog.parts, chunks, ms: (water.ms ?? 0) + fog.ms };
+}
+
+/** What a world reads of the project's scenes: the scenes' own read (none: no scenes, as a bare world). */
+type ScenesOpt = Pick<VoxelWorldsOptions, 'scenes'>;
+
+/** The world's water bodies as the project's scenes hold them now (placed ones only: their seed is their place). */
+function waterBodiesOf(opts: ScenesOpt, w: OpenWorld): SceneWaterBody[] {
+  return opts.scenes === undefined ? [] : sceneWaterBodies(opts.scenes(w.projectId)).filter((b) => b.body.world === w.name && b.seed !== null);
+}
+
+/** The world's fog bodies as the project's scenes hold them now (placed ones only: their position is their box's place). */
+function fogBodiesOf(opts: ScenesOpt, w: OpenWorld): SceneFogBody[] {
+  return opts.scenes === undefined ? [] : sceneFogBodies(opts.scenes(w.projectId)).filter((b) => b.body.world === w.name && b.at !== null);
+}
+
+/** The structure objects of the scenes building in the world. */
+function structuresOf(opts: ScenesOpt, w: OpenWorld): ReturnType<typeof sceneStructures> {
+  return opts.scenes === undefined ? [] : sceneStructures(opts.scenes(w.projectId)).filter((s) => s.component.world === w.name);
+}
+
+/** The world's sea as its scenes set it (null: none). */
+function seaSpecOf(opts: ScenesOpt, w: OpenWorld): ReturnType<typeof voxelWorldSea> {
+  return opts.scenes === undefined ? null : voxelWorldSea(opts.scenes(w.projectId), w.name);
+}
+
+/** Where the world's structure grids stand, from the scenes' structure objects. */
+function placementsOf(opts: ScenesOpt, w: OpenWorld): GridPlacement[] {
+  return opts.scenes === undefined ? [] : (structurePlacements(opts.scenes(w.projectId)).get(w.name) ?? []);
 }
 
 /**
@@ -137,6 +163,8 @@ export class VoxelWorlds {
   readonly worlds: OpenWorlds;
   /** Far cache builds running, by world. */
   private readonly farBuilds = new Map<string, FarBuild>();
+  /** Builds cancelled while they run (their world renamed or deleted), by the folder they write: a build into it waits for them. */
+  private readonly farDraining = new Map<string, Promise<void>>();
   /** Fine bakes running, by world. */
   private readonly fineBakes = new Map<string, FineBake>();
   /** Worlds whose last fine bake failed, with why (keyed as {@link fineBakes}): not started again by a far read. */
@@ -202,7 +230,7 @@ export class VoxelWorlds {
       const fresh = await this.refresh(w);
       if (!Array.isArray(fresh)) return fresh;
       const tags = (g: RegionWorld): Array<{ name: string; etag: string | null }> => g.listedRegions().map((file) => ({ name: file, etag: g.files.get(file)?.hash ?? null }));
-      const places = this.placements(w);
+      const places = placementsOf(this.opts, w);
       const host = this.gridHost(w);
       return {
         ok: true,
@@ -296,7 +324,7 @@ export class VoxelWorlds {
       const fine = this.fineState(w, manifest);
       if (fine !== undefined && !fine.baking && !fine.paused && fine.failed === undefined && fine.levels.some((l) => l.done < l.total)) void this.bakeFine(w);
       const follow = this.farGather.last.get(worldKey(w));
-      const sea = this.seaSpec(w);
+      const sea = seaSpecOf(this.opts, w);
       return { ok: true, world: name, manifest, files, ...(fine !== undefined ? { fine: { ...fine, baking: this.fineBakes.has(worldKey(w)) } } : {}), ...(follow !== undefined ? { follow } : {}), ...(sea !== null ? { sea: { level: sea.level, material: sea.material } } : {}) };
     });
   }
@@ -313,25 +341,32 @@ export class VoxelWorlds {
     const key = worldKey(w);
     const had = this.farBuilds.get(key);
     if (had !== undefined) return had.done;
-    const job: FarBuild = { changed: new Map(), lost: false, done: Promise.resolve() };
+    const job: FarBuild = { changed: new Map(), lost: false, cancelled: false, done: Promise.resolve() };
     const fresh = farCacheBuildDir(w.farDir);
     const drop = (): void => {
       if (this.farBuilds.get(key) === job) this.farBuilds.delete(key);
     };
     job.done = (async () => {
+      // A build let go of by a rename or a delete may still write this folder: it ends first.
+      await this.farDraining.get(fresh);
       if (farCacheStale(w.farDir, w.manifest) === null) return;
       // The sea's mask first, from the ground: the build composes the sea's cells from it.
       const sea = this.seaWhole(w);
-      await this.farJobs.build(w.dir, fresh, this.placements(w), sea);
+      await this.farJobs.build(w.dir, fresh, placementsOf(this.opts, w), sea);
       await queued(w, async () => {
         // From here commands see no build under way: theirs rebuild the landed cache themselves.
         drop();
+        // The world was let go of (renamed or deleted) while it ran: what it built is no world's.
+        if (job.cancelled) {
+          rmSync(fresh, { recursive: true, force: true });
+          return;
+        }
         swapFarCache(fresh, w.farDir);
         w.farTags.clear();
         this.writeSea(w, sea);
         if (!job.lost && job.changed.size > 0) await this.farRebuild(w, [...job.changed.values()]);
       });
-      if (this.wantedBake(w) < FAR_MIN_LEVEL) void this.bakeFine(w);
+      if (!job.cancelled && this.wantedBake(w) < FAR_MIN_LEVEL) void this.bakeFine(w);
     })()
       .catch(() => rmSync(fresh, { recursive: true, force: true }))
       .finally(drop);
@@ -344,7 +379,7 @@ export class VoxelWorlds {
     try {
       const { sea, all } = this.seaRebuilt(w, chunks);
       // A liquid-only change leaves the ground's columns as they were: no sea column flips, no node or brick changes.
-      const r = await this.farJobs.rebuild(w.dir, w.farDir, all, this.placements(w), sea, liquid);
+      const r = await this.farJobs.rebuild(w.dir, w.farDir, all, placementsOf(this.opts, w), sea, liquid);
       this.writeSea(w, sea);
       return { nodes: r.rebuilt.length, ms: r.ms, ...(r.bricks !== undefined ? { bricks: r.bricks } : {}), ...(r.fine !== undefined ? { fine: r.fine } : {}), ...(r.liquid !== undefined ? { liquid: r.liquid } : {}) };
     } catch (e) {
@@ -364,7 +399,7 @@ export class VoxelWorlds {
     const want = this.wantedBake(w);
     if (want >= FAR_MIN_LEVEL) return undefined;
     const failed = this.fineFailed.get(worldKey(w));
-    return { bakeLevel: want, baking: this.fineBakes.has(worldKey(w)), paused: this.finePaused.has(worldKey(w)), ...(failed !== undefined ? { failed } : {}), levels: farFineProgress(m, new FarWorldSource(w.dir, this.placements(w)), want) };
+    return { bakeLevel: want, baking: this.fineBakes.has(worldKey(w)), paused: this.finePaused.has(worldKey(w)), ...(failed !== undefined ? { failed } : {}), levels: farFineProgress(m, new FarWorldSource(w.dir, placementsOf(this.opts, w)), want) };
   }
 
   /** Each world's sea as the project's scenes set it now (a key: level and material; '' none). */
@@ -477,9 +512,9 @@ export class VoxelWorlds {
     };
     const current = (): boolean => !this.farBuilds.has(key) && farCacheStale(w.farDir, w.manifest) === null;
     job.done = (async () => {
-      const pending = await queued(w, () => Promise.resolve(current() ? farFinePending(startFarFine(w.farDir, level), new FarWorldSource(w.dir, this.placements(w)), level) : []));
+      const pending = await queued(w, () => Promise.resolve(current() ? farFinePending(startFarFine(w.farDir, level), new FarWorldSource(w.dir, placementsOf(this.opts, w)), level) : []));
       if (pending.length === 0) return;
-      for await (const r of this.farJobs.bakeFine(pending.map((t) => ({ worldDir: w.dir, ...t, grids: this.placements(w) })))) {
+      for await (const r of this.farJobs.bakeFine(pending.map((t) => ({ worldDir: w.dir, ...t, grids: placementsOf(this.opts, w) })))) {
         if (job.stopped) break;
         const landed = await queued(w, () => Promise.resolve(current() && !job.stopped && this.landFine(w, job, r)));
         if (!landed) break;
@@ -501,7 +536,7 @@ export class VoxelWorlds {
   private landFine(w: OpenWorld, job: FineBake, r: FarFineResult): boolean {
     writeFarFineColumn(w.farDir, w.world.store.grid, r);
     w.farTags.clear();
-    if (job.changed.length > 0) rebakeFarFine(w.dir, w.farDir, job.changed, { level: r.level, rx: r.rx, rz: r.rz }, this.placements(w));
+    if (job.changed.length > 0) rebakeFarFine(w.dir, w.farDir, job.changed, { level: r.level, rx: r.rx, rz: r.rz }, placementsOf(this.opts, w));
     return true;
   }
 
@@ -638,7 +673,7 @@ export class VoxelWorlds {
       const m = w.manifest;
       const files: Array<{ name: string; path: string; digest: string; byteLength: number }> = [];
       // Each lattice's prop overlay ships laid into its region files (written into the project's cache), never apart.
-      const flatDir = (id: number): string => join(this.opts.projectDir(w.projectId) ?? w.dir, 'cache', 'voxel-flat', w.name, gridFolder(id));
+      const flatDir = (id: number): string => join(this.opts.projectDir(w.projectId) ?? w.dir, ...FLAT_CACHE_SEGMENTS, w.name, gridFolder(id));
       const flat = await flattenedFiles(w.world, w.props.get(WORLD_GRID_ID), flatDir(WORLD_GRID_ID));
       for (const file of w.world.listedRegions()) {
         const broken = w.world.damagedRegions.get(file);
@@ -652,7 +687,7 @@ export class VoxelWorlds {
       files.sort((a, b) => (a.name < b.name ? -1 : 1));
       // Each placed structure grid ships its region files as the world grid's are, with its place (never resampled into the world grid).
       const grids: NonNullable<Extract<ShippedWorldFiles, { ok: true }>['grids']> = [];
-      for (const place of this.placements(w)) {
+      for (const place of placementsOf(this.opts, w)) {
         if (!m.grids.some((g) => g.id === place.gridId)) continue;
         const rw = this.gridOf(w, place.gridId);
         const gridFiles: (typeof grids)[number]['files'] = [];
@@ -681,7 +716,7 @@ export class VoxelWorlds {
       const far = readFarCacheManifest(w.farDir);
       // The fine levels ship only whole, and only down to the level the scenes ask (a finer bake held stays home).
       const want = this.wantedBake(w);
-      const fine = want < FAR_MIN_LEVEL ? farFineComplete(far, new FarWorldSource(w.dir, this.placements(w)), want) : [];
+      const fine = want < FAR_MIN_LEVEL ? farFineComplete(far, new FarWorldSource(w.dir, placementsOf(this.opts, w)), want) : [];
       const fineFolders = new Set(fine.map((l) => `${farBricksFolder(l)}/`));
       const farFiles = farCacheFiles(w.farDir)
         .slice(1)
@@ -713,8 +748,8 @@ export class VoxelWorlds {
   async command(projectId: string, envelope: Record<string, unknown>): Promise<VoxelCommandResult> {
     const op = envelope.op;
     if (!isVoxelWorldOp(op)) return refuse('invalid_request', 'validation', 'not a voxel world op', '/op');
-    // A new world is a step of the project's undo line (voxel-world-create.ts), not an edit of an open world.
-    if (op === 'createVoxelWorld') return refuse('invalid_request', 'validation', 'createVoxelWorld runs on the project undo line', '/op');
+    // A new, deleted or renamed world is a step of the project's undo line (voxel-world-create.ts, voxel-world-names.ts), not an edit of an open world.
+    if (op === 'createVoxelWorld' || op === 'deleteVoxelWorld' || op === 'renameVoxelWorld') return refuse('invalid_request', 'validation', `${op} runs on the project undo line`, '/op');
     if (envelope.projectId !== projectId) return refuse('invalid_request', 'validation', 'projectId must name the project of the route', '/projectId');
     const rid = envelope.requestId;
     if (rid !== undefined && (typeof rid !== 'string' || !REQUEST_ID_RE.test(rid))) return refuse('invalid_request', 'validation', 'requestId must be req- + 32 hex', '/requestId');
@@ -825,7 +860,7 @@ export class VoxelWorlds {
       const chunks = at(WORLD_GRID_ID);
       const gridIds = [...new Set(changed.map((c) => c.grid).filter((g) => g !== WORLD_GRID_ID))].sort((x, y) => x - y);
       // A grid's overlay is drawn far where the grid stands: the world chunks under it are built again.
-      const under = gridIds.length === 0 || farCacheStale(w.farDir, w.manifest) === 'not built' ? [] : placedGridChunks(w.dir, this.placements(w).filter((p) => gridIds.includes(p.gridId)));
+      const under = gridIds.length === 0 || farCacheStale(w.farDir, w.manifest) === 'not built' ? [] : placedGridChunks(w.dir, placementsOf(this.opts, w).filter((p) => gridIds.includes(p.gridId)));
       const far = await this.farAfter(w, w.manifest.revision - 1, [...chunks, ...under]);
       const files = [...saved.tags].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([name, etag]) => ({ name, etag }));
       const answer: VoxelCommandApplied = {
@@ -867,7 +902,7 @@ export class VoxelWorlds {
       let top = this.gridsGiven.get(key) ?? 0;
       for (const g of w.manifest.grids) top = Math.max(top, g.id);
       for (const id of w.grids.keys()) top = Math.max(top, id);
-      for (const s of this.structuresOf(w)) top = Math.max(top, s.component.grid);
+      for (const s of structuresOf(this.opts, w)) top = Math.max(top, s.component.grid);
       if (top >= VOXEL_GRID_ID_MAX) return refuse('grid_ids_exhausted', 'conflict', `voxel world ${world} has given out every grid id`);
       this.gridsGiven.set(key, top + 1);
       return top + 1;
@@ -1002,7 +1037,7 @@ export class VoxelWorlds {
           if (captured !== null) flips.set(cmd.grid, { before: host.overrides(cmd.grid).bytes, after: captured.bytes, value: captured.value });
         }
         // The bodies whose reach the stroke meets follow it, in the same stroke: ground (or a building's hand edit) first, then water.
-        const bodies = this.waterBodies(w);
+        const bodies = waterBodiesOf(this.opts, w);
         const reached = bodies.length === 0 ? [] : cmd.grid === WORLD_GRID_ID ? (boxes ?? [box]) : this.gridEditBoxes(w, cmd.grid, out.chunks);
         const followed = reached.length === 0 ? null : this.water.follow(await this.waterWorld(w), bodies, reached);
         if (followed !== null) {
@@ -1020,7 +1055,7 @@ export class VoxelWorlds {
           water = mediaSide(water, seeped);
         }
         // Then the fog bodies whose boxes the stroke or its water met: last, over what the ground and water left.
-        const fogs = this.fogBodies(w);
+        const fogs = fogBodiesOf(this.opts, w);
         const fogReached = fogs.length === 0 ? [] : [...(cmd.grid === WORLD_GRID_ID ? (boxes ?? [box]) : this.gridEditBoxes(w, cmd.grid, out.chunks)), ...(followed?.box != null ? [followed.box] : []), ...(seeped?.box != null ? [seeped.box] : [])];
         const fogged = fogReached.length === 0 ? null : followFog(await this.waterWorld(w), fogs, fogReached);
         if (fogged !== null) {
@@ -1076,7 +1111,7 @@ export class VoxelWorlds {
       for (const [id, r] of made.records) recordFlips.set(id, { before: this.recordOf(w, id).bytes, after: r.bytes, value: r.value });
       splines = made.reports;
     } else if (op === WATER_WRITE_OP) {
-      const made = this.water.rewrite(await this.waterWorld(w), w.name, a.changes as readonly WaterChange[], this.waterBodies(w), a.boxes as readonly CellBox[]);
+      const made = this.water.rewrite(await this.waterWorld(w), w.name, a.changes as readonly WaterChange[], waterBodiesOf(this.opts, w), a.boxes as readonly CellBox[]);
       if (made === null || made.cells === 0) {
         // Nothing to write; the bodies' reports stand for the world's route all the same.
         return refuse('no_change', 'validation', 'the water bodies already hold this water: nothing to write');
@@ -1088,7 +1123,7 @@ export class VoxelWorlds {
       materialSwaps = made.materialSwaps;
       water = { box, parts, chunks: made.chunks, bodies: made.bodies, ms: made.ms };
     } else if (op === FOG_WRITE_OP) {
-      const made = rewriteFog(await this.waterWorld(w), w.name, a.changes as readonly FogChange[], this.fogBodies(w), a.boxes as readonly CellBox[]);
+      const made = rewriteFog(await this.waterWorld(w), w.name, a.changes as readonly FogChange[], fogBodiesOf(this.opts, w), a.boxes as readonly CellBox[]);
       if (made === null) return refuse('no_change', 'validation', 'the fog bodies already hold this fog: nothing to write');
       record = made.record;
       cells = made.cells;
@@ -1268,20 +1303,10 @@ export class VoxelWorlds {
     };
   }
 
-  /** The world's water bodies as the project's scenes hold them now (placed ones only: a seed is a place). */
-  private waterBodies(w: OpenWorld): SceneWaterBody[] {
-    return this.opts.scenes === undefined ? [] : sceneWaterBodies(this.opts.scenes(w.projectId)).filter((b) => b.body.world === w.name && b.seed !== null);
-  }
-
-  /** The world's fog bodies as the project's scenes hold them now (placed ones only: their position is their box's place). */
-  private fogBodies(w: OpenWorld): SceneFogBody[] {
-    return this.opts.scenes === undefined ? [] : sceneFogBodies(this.opts.scenes(w.projectId)).filter((b) => b.body.world === w.name && b.at !== null);
-  }
-
   /** The world as its water reads it: its grid and its placed structure grids, loaded whole (they are small). */
   private async waterWorld(w: OpenWorld): Promise<WaterWorld> {
     const grids: Array<{ place: GridPlacement; world: RegionWorld }> = [];
-    for (const place of this.placements(w)) {
+    for (const place of placementsOf(this.opts, w)) {
       if (!w.manifest.grids.some((g) => g.id === place.gridId) && !w.grids.has(place.gridId)) continue;
       const rw = this.gridOf(w, place.gridId);
       await rw.ensureAll();
@@ -1312,7 +1337,7 @@ export class VoxelWorlds {
 
   /** The world cells a hand edit on structure grid `gridId` can have changed (its chunks where the grid stands; none while it is not placed). */
   private gridEditBoxes(w: OpenWorld, gridId: number, chunks: readonly ChunkCoord[]): CellBox[] {
-    const place = this.placements(w).find((p) => p.gridId === gridId);
+    const place = placementsOf(this.opts, w).find((p) => p.gridId === gridId);
     if (place === undefined || chunks.length === 0) return [];
     const s = w.world.opts.grid.shift;
     const b = { minX: Infinity, minY: Infinity, minZ: Infinity, maxX: -Infinity, maxY: -Infinity, maxZ: -Infinity };
@@ -1329,7 +1354,7 @@ export class VoxelWorlds {
 
   /** Each placed body's report (held, or the fill read now). */
   private async waterReports(w: OpenWorld): Promise<WaterBodyReport[]> {
-    const bodies = this.waterBodies(w);
+    const bodies = waterBodiesOf(this.opts, w);
     return bodies.length === 0 ? [] : this.water.reports(await this.waterWorld(w), bodies);
   }
 
@@ -1351,27 +1376,17 @@ export class VoxelWorlds {
     }
   }
 
-  /** The structure objects of the world's project naming this world (as stored now). */
-  private structuresOf(w: OpenWorld): ReturnType<typeof sceneStructures> {
-    return this.opts.scenes === undefined ? [] : sceneStructures(this.opts.scenes(w.projectId)).filter((s) => s.component.world === w.name);
-  }
-
   /** The definition of the structure owning grid `id` (canonical, by the generator; null: no object owns it). */
   private structureDefinition(w: OpenWorld, id: number): StructureDefinition | null {
-    const s = this.structuresOf(w).find((x) => x.component.grid === id);
+    const s = structuresOf(this.opts, w).find((x) => x.component.grid === id);
     return s === undefined ? null : this.generator.canonical(structureDefinitionOf(s.component as unknown as Record<string, unknown>));
-  }
-
-  /** The world's sea as its scenes set it (null: none). */
-  private seaSpec(w: OpenWorld): ReturnType<typeof voxelWorldSea> {
-    return this.opts.scenes === undefined ? null : voxelWorldSea(this.opts.scenes(w.projectId), w.name);
   }
 
   /** The world's sea with its mask flooded whole from the ground (voxel-sea.ts), for a whole far build (null: no sea). */
   private seaWhole(w: OpenWorld): FarSea | null {
-    const spec = this.seaSpec(w);
+    const spec = seaSpecOf(this.opts, w);
     forgetSeaColumns(w.dir);
-    const built = worldSeaMask(new FarWorldSource(w.dir, this.placements(w)), spec);
+    const built = worldSeaMask(new FarWorldSource(w.dir, placementsOf(this.opts, w)), spec);
     return spec === null || built === null ? null : { spec, mask: built.mask };
   }
 
@@ -1381,19 +1396,19 @@ export class VoxelWorlds {
    * the cache was built with: a breach joining a dry basin, a fill cutting one off).
    */
   private seaRebuilt(w: OpenWorld, chunks: readonly ChunkCoord[]): { sea: FarSea | null; all: readonly ChunkCoord[] } {
-    const spec = this.seaSpec(w);
+    const spec = seaSpecOf(this.opts, w);
     let before = null;
     try {
       before = readSeaMask(w.farDir);
     } catch {
       before = null;
     }
-    const built = worldSeaMask(new FarWorldSource(w.dir, this.placements(w)), spec, chunks, before);
+    const built = worldSeaMask(new FarWorldSource(w.dir, placementsOf(this.opts, w)), spec, chunks, before);
     if (spec === null || built === null) return { sea: null, all: chunks };
     const sea = { spec, mask: built.mask };
     if (built.flipped.length === 0) return { sea, all: chunks };
     const all = new Map(chunks.map((c) => [`${c.cx},${c.cy},${c.cz}`, c]));
-    const src = new FarWorldSource(w.dir, this.placements(w), true, sea);
+    const src = new FarWorldSource(w.dir, placementsOf(this.opts, w), true, sea);
     for (const { cx, cz } of built.flipped) for (const cy of src.seaChunkRows(cx, cz)) all.set(`${cx},${cy},${cz}`, { cx, cy, cz });
     return { sea, all: [...all.values()] };
   }
@@ -1428,8 +1443,8 @@ export class VoxelWorlds {
       }
       const [lv, mat] = was.split(':').map(Number);
       const old = was === '' || before === null ? null : { spec: { level: lv!, material: mat! }, mask: before };
-      const spec = this.seaSpec(w);
-      const built = worldSeaMask(new FarWorldSource(w.dir, this.placements(w)), spec);
+      const spec = seaSpecOf(this.opts, w);
+      const built = worldSeaMask(new FarWorldSource(w.dir, placementsOf(this.opts, w)), spec);
       const now = spec === null || built === null ? null : { spec, mask: built.mask };
       const chunks = this.seaRows(w, seaColumnsOf(before, now?.mask ?? null), [old, now]);
       // The new mask beside the cache at once: the rebuild below builds the chunks named, a page reads it with them.
@@ -1450,7 +1465,7 @@ export class VoxelWorlds {
    * against the mask beside the far cache (none: no sea, no mask yet, or nothing flipped).
    */
   private seaFlipChunks(w: OpenWorld, chunks: ReadonlyArray<readonly [number, number, number]>): Array<readonly [number, number, number]> {
-    const spec = this.seaSpec(w);
+    const spec = seaSpecOf(this.opts, w);
     if (spec === null || chunks.length === 0) return [];
     let before: SeaMask | null;
     try {
@@ -1459,7 +1474,7 @@ export class VoxelWorlds {
       return [];
     }
     if (before === null) return [];
-    const built = worldSeaMask(new FarWorldSource(w.dir, this.placements(w)), spec, chunks.map(([cx, , cz]) => ({ cx, cz })), before);
+    const built = worldSeaMask(new FarWorldSource(w.dir, placementsOf(this.opts, w)), spec, chunks.map(([cx, , cz]) => ({ cx, cz })), before);
     if (built === null || built.flipped.length === 0) return [];
     const per = w.world.opts.grid.edge / SEA_COLUMN_CELLS;
     return this.seaRows(w, built.flipped.map((c) => ({ x: c.cx * per, z: c.cz * per })), [{ spec, mask: built.mask }]);
@@ -1472,7 +1487,7 @@ export class VoxelWorlds {
     const all = new Map<string, readonly [number, number, number]>();
     for (const sea of seas) {
       if (sea === null) continue;
-      const src = new FarWorldSource(w.dir, this.placements(w), true, sea);
+      const src = new FarWorldSource(w.dir, placementsOf(this.opts, w), true, sea);
       for (const [cx, cz] of cols.values()) for (const cy of src.seaChunkRows(cx, cz)) all.set(`${cx},${cy},${cz}`, [cx, cy, cz]);
     }
     return [...all.values()];
@@ -1484,21 +1499,16 @@ export class VoxelWorlds {
     return { box: chunks.length === 0 ? null : chunksBox(w.world.opts.grid.shift, chunks.map(([cx, cy, cz]) => ({ cx, cy, cz }))), parts, chunks, ms: 0 };
   }
 
-  /** Where the world's structure grids stand: their objects' places (what the far field and an export read). */
-  private placements(w: OpenWorld): GridPlacement[] {
-    return this.opts.scenes === undefined ? [] : (structurePlacements(this.opts.scenes(w.projectId)).get(w.name) ?? []);
-  }
-
   /** The world chunks the record's structure grids lie over where they stand (none while the far cache is not built). */
   private farChunksOf(w: OpenWorld, record: readonly ChunkUndo[]): Array<readonly [number, number, number]> {
     const ids = new Set(record.map((u) => u.grid).filter((g) => g !== WORLD_GRID_ID));
     if (ids.size === 0 || farCacheStale(w.farDir, w.manifest) === 'not built') return [];
-    return placedGridChunks(w.dir, this.placements(w).filter((p) => ids.has(p.gridId)));
+    return placedGridChunks(w.dir, placementsOf(this.opts, w).filter((p) => ids.has(p.gridId)));
   }
 
   /** A grid's report with its misfits' places in the world (its structure's place now). */
   private reportAt(w: OpenWorld, r: StructureChangeReport): StructureGridReport {
-    const place = this.placements(w).find((p) => p.gridId === r.grid);
+    const place = placementsOf(this.opts, w).find((p) => p.gridId === r.grid);
     const frame = place === undefined ? null : new GridFrame(place);
     const m = VOXEL_SIZE_M;
     return { ...r, misfits: r.misfits.map((x) => ({ ...x, at: frame === null ? null : frame.toWorld((x.x + 0.5) * m, (x.y + 0.5) * m, (x.z + 0.5) * m) })) };
@@ -1590,6 +1600,58 @@ export class VoxelWorlds {
     for (const p of parts) for (const x of p.prepared) tags.set(p.world.gridId === WORLD_GRID_ID ? x.name : `${gridFolder(p.world.gridId)}/${x.name}`, p.world.files.get(x.name)?.hash ?? null);
     for (const o of overlays) for (const x of o.prepared) tags.set(`${propsFolder(o.id)}/${x.name}`, o.world.files.get(x.name)?.hash ?? null);
     return { ok: true, tags };
+  }
+
+  /**
+   * Lets go of a world before its folder is moved or removed (a world's rename or delete). Its queued commands and a
+   * far rebuild following them are waited for (bounded by a stroke). A whole far cache build is not (it may take
+   * minutes, and its worker cannot be stopped part way): it is cancelled, so it lands nowhere and removes what it
+   * wrote, and a later build into the same folder waits for it to end; a fine bake is stopped at its next column,
+   * which lands nowhere either. Then the world is closed and everything this process kept of it by name is dropped.
+   * A read meanwhile may open it again; the caller moves the folder in the same tick as this answers, and a read
+   * that opened it then finds no files and is answered so.
+   */
+  async release(projectId: string, name: string): Promise<void> {
+    const key = `${projectId}\u0000${name}`;
+    const projectDir = this.opts.projectDir(projectId);
+    const w = this.worlds.openNow(projectId, name);
+    this.farGather.drop(key);
+    await Promise.all([this.farGather.settle(key), w === null ? undefined : queued(w, () => Promise.resolve())].map((p) => p?.catch(() => undefined)));
+    const fine = this.fineBakes.get(key);
+    if (fine !== undefined) fine.stopped = true;
+    const build = this.farBuilds.get(key);
+    if (build !== undefined && projectDir !== null) {
+      build.cancelled = true;
+      build.lost = true;
+      this.farBuilds.delete(key);
+      const fresh = farCacheBuildDir(farCacheDir(projectDir, name));
+      const ended = build.done.catch(() => undefined);
+      this.farDraining.set(fresh, ended);
+      void ended.then(() => {
+        if (this.farDraining.get(fresh) === ended) this.farDraining.delete(fresh);
+      });
+    }
+    this.fineBakes.delete(key);
+    this.worlds.forgetNamed(projectId, name);
+    this.water.forget(key);
+    this.farFollowing.delete(key);
+    this.gridsGiven.delete(key);
+    this.fineFailed.delete(key);
+    this.finePaused.delete(key);
+  }
+
+  /** Resolves once every far build cancelled by a rename or a delete has ended (its worker done, its folder removed). */
+  async drained(): Promise<void> {
+    while (this.farDraining.size > 0) await Promise.all(this.farDraining.values());
+  }
+
+  /** A world renamed: what this process last saw its scenes ask of it (bake level, sea) is kept under the new name, so the rename starts no bake and rewrites no sea. */
+  renamed(projectId: string, from: string, to: string): void {
+    for (const asked of [this.bakeAsked.get(projectId), this.seaAsked.get(projectId)] as Array<Map<string, unknown> | undefined>) {
+      if (asked === undefined || !asked.has(from)) continue;
+      asked.set(to, asked.get(from));
+      asked.delete(from);
+    }
   }
 
   /**

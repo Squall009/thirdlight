@@ -245,6 +245,8 @@ export class StructureCommands {
     const recordsBefore = this.records(projectId);
     await this.rememberFar(projectId, held);
     const step = await this.timeline.step(projectId, op, env);
+    // A world's delete or rename moved its folder and changed no cell: what follows from cells has nothing to do.
+    if (step.kind === 'voxel' && step.result.ok && step.result.moved !== undefined) return step;
     let withProps: TimelineStep = step;
     if (step.kind === 'project' && step.result.ok && !step.result.duplicated && recordsBefore !== null) {
       // The plants and the prop overlays follow the records the step put back, and the voxels it stepped with them.
@@ -269,7 +271,7 @@ export class StructureCommands {
   async voxelCommand(projectId: string, env: Record<string, unknown>): Promise<VoxelCommandResult> {
     const before = this.records(projectId);
     const r = await this.timeline.voxelCommand(projectId, env);
-    if (!r.ok || r.duplicated || before === null) return r;
+    if (!r.ok || r.duplicated || before === null || r.moved !== undefined) return r;
     return this.followStroke(projectId, before, r);
   }
 

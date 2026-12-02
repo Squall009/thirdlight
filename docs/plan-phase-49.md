@@ -1230,7 +1230,7 @@ Causes and fixes (phase-fix agent):
   117 min against the 75 planned (§7). Agent time about 13 hours against 30–45 estimated.
 - **Outside the repo**: the host's hourly `~/.cache/clean-disk-tmp.sh` now deletes an empty folder only after 6 hours
   (the cause of the export reds; "Check flake" under 49a.3). The owner is told.
-- **Acceptance**: `docs/briefs/acceptance-49a.md` (five questions), published with `tools/review/add-phase.mjs`
+- **Acceptance**: `archive/briefs/acceptance-49a.md` (five questions), published with `tools/review/add-phase.mjs`
   (the page keeps 49a and 48). The merge into `main` and the deploy wait for the owner's word.
 
 ### 49b opening

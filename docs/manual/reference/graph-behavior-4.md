@@ -1,8 +1,56 @@
-# Graph: Visual script (part 4, from Health events (`api.health.events`))
+# Graph: Visual script (part 4, from Damage (`api.health.damage`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-health-damage"></a>
+### Damage (`api.health.damage`)
+
+Take `amount` (> 0) from the object's health, not below 0 (a `damaged` event, and `died` when it reaches 0). `source` names what did it (an object id or any text). False without health, when it is already at 0, or for a bad amount. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "object" (string)
+- `amount` (number)
+- `source` (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | object | string | `""` | ≤ 256 chars |
+| `amount` | amount | number | `1` | -1000000000 – 1000000000 |
+| `source` | source | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-health-heal"></a>
+### Heal (`api.health.heal`)
+
+Give `amount` (> 0) back, not above its maximum (a `healed` event). False without health, at its maximum, or for a bad amount. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "object" (string)
+- `amount` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | object | string | `""` | ≤ 256 chars |
+| `amount` | amount | number | `1` | -1000000000 – 1000000000 |
 
 <a id="node-behavior--api-health-events"></a>
 ### Health events (`api.health.events`)
@@ -1319,72 +1367,3 @@ Fields:
 |---|---|---|---|---|
 | `cameraId` | camera | string | `""` | ≤ 256 chars |
 | `blend` | blend | enum | `"cut"` | `cut`, `linear`, `eased`, `none` |
-
-<a id="node-behavior--api-camera-deactivate"></a>
-### Deactivate camera (`api.camera.deactivate`)
-
-Disable a virtual camera (the view blends to the next one, or to the default pose when none is left).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `cameraId` "camera" (string)
-- `time` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `cameraId` | camera | string | `""` | ≤ 256 chars |
-| `blend` | blend | enum | `"cut"` | `cut`, `linear`, `eased`, `none` |
-
-<a id="node-behavior--api-camera-set-priority"></a>
-### Set camera priority (`api.camera.setPriority`)
-
-Set a camera's priority (−1000–1000; the enabled camera with the highest is live).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `cameraId` "camera" (string)
-- `priority` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `cameraId` | camera | string | `""` | ≤ 256 chars |
-| `priority` | priority | number | `0` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-camera-set-target"></a>
-### Set camera target (`api.camera.setTarget`)
-
-Point a camera at another target entity ('' for none). An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `cameraId` "camera" (string)
-- `entityId` "target" (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `cameraId` | camera | string | `""` | ≤ 256 chars |
-| `entityId` | target | string | `""` | ≤ 256 chars |

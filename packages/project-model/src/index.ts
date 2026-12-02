@@ -686,7 +686,7 @@ export { boundVoxelKits, canonicalMaterialVoxel, freeVoxelId, newMaterialId, res
 export { canonicalVoxelFluid, FLUID_DEFAULTS, FLUID_FIELDS, FLUID_GROUPS, FLUID_PRESET_MAX_LENGTH, mergeVoxelFluid, resolveVoxelFluid, validateVoxelFluid, voxelFluidRefs, waterParamsAsFluid, type FluidGroup, type ResolvedVoxelFluid, type VoxelFluid } from './voxel-fluid';
 export { FLUID_PRESET_NAMES, FLUID_PRESETS, fluidPreset, liquidPresetMaterial, presetIsFull, type FluidPreset, type FluidPresetName } from './fluid-presets';
 export { flowFieldOf, flowScales, fluidSettleRates, fluidSoundsById, fluidWavesById, riverCourse, sceneFlowGuides, sourceWaterBodies, splineFlowGuide, type FlowMaterial, type SettleMaterial, type SourceBodyMetres } from './fluid-flow';
-export { hasVoxelSurfaceTextures, VOXEL_AUTHORED_TEXEL_DENSITY, VOXEL_NO_LAYER, VOXEL_ORM_ABSENT, voxelArrayTopLevel, voxelSurfaceTextures, type VoxelSurfaceTextures, type VoxelTexturedMaterial } from './voxel-surface-textures';
+export { hasVoxelSurfaceTextures, VOXEL_AUTHORED_TEXEL_DENSITY, VOXEL_NO_LAYER, VOXEL_ORM_ABSENT, voxelArrayTopLevel, voxelMapAbsentLayer, voxelSurfaceTextures, type VoxelSurfaceTextures, type VoxelTexturedMaterial } from './voxel-surface-textures';
 export { VOXEL_KIT_ENVELOPE, voxelKitCheck, voxelKitCheckState, worldVoxelKitCheck, voxelKitMeshFacts, voxelKitMeshKey, type VoxelKitAssets, type KitCheckState, type VoxelKitCheckReport, type VoxelKitCheckRow, type VoxelKitMeshFacts, type VoxelKitPieceReport } from './voxel-kit-check';
 export { DRAFT_TRIM_LAYOUT, kitTrimLayout, TRIM_LAYOUTS, trimRegionAt, type TrimLayout, type TrimRegion, type VoxelKitSheetLayout } from './voxel-trim-layout';
 // The camera framework's data (virtual cameras and camera paths).

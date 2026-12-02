@@ -84,7 +84,7 @@ import {
 } from '@thirdlight/project-model';
 
 import { sha256HexNative } from './digest';
-import { RETRY_RECORD_VERSION, RETRY_RETENTION, validateRetryBlock, type RetryRecord } from './envelope';
+import { RETRY_RECORD_VERSION, RETRY_RETENTION, validateRetryBlock, type DroppedRetryRecord, type RetryRecord } from './envelope';
 import { snapshotForeignBytes } from './recovery';
 import { pointerSegment, type LoadDetail, type UnavailableReason } from './errors';
 import { writeAtomic, type WriteOps } from './write';
@@ -359,6 +359,8 @@ export type LoadV4Outcome =
       state: V4State;
       upgraded?: { notes: string[]; documents?: true; resourceFiles?: true; manifest?: true };
       skipped?: { path: string; message: string }[];
+      /** Retry records left out because their historical entities fail today's scene rules. */
+      droppedRecords?: DroppedRetryRecord[];
       /** The assets read from sidecars written before the record held the address (id → the address beside it, or null). */
       preAddressSidecars?: Map<string, string | null>;
     }
@@ -554,11 +556,19 @@ export function loadV4(ops: WriteOps, dir: string, projectId: string, gameRoot: 
     return blocked('manifest_scene_mismatch', [{ code: 'manifest_scene_mismatch', path: '/id', document: 'manifest', message: 'manifest.id must equal the project directory name', expected: projectId }]);
   }
   const fileRecords = new Map<string, RetryRecord[]>();
-  const cr = validateRetryBlock(content.value['retry'], contentRevision, projectId, 4);
+  // A record gone stale under a later model is left out and named (the Problems log), never a block.
+  const droppedRecords: DroppedRetryRecord[] = [];
+  const retryOf = (rel: string, retry: unknown, r: number): ReturnType<typeof validateRetryBlock> => {
+    const dropped: DroppedRetryRecord[] = [];
+    const res = validateRetryBlock(retry, r, projectId, 4, dropped);
+    droppedRecords.push(...dropped.map((d) => ({ ...d, path: `/${rel}${d.path}` })));
+    return res;
+  };
+  const cr = retryOf(CONTENT_REL, content.value['retry'], contentRevision);
   if (!cr.ok) return blocked('retry_records_invalid', [{ ...cr.error, path: `/${CONTENT_REL}${cr.error.path}` }]);
   fileRecords.set(CONTENT_REL, cr.records);
   for (const { rel, retry, revision: r } of sceneRetry) {
-    const res = validateRetryBlock(retry, r, projectId, 4);
+    const res = retryOf(rel, retry, r);
     if (!res.ok) return blocked('retry_records_invalid', [{ ...res.error, path: `/${rel}${res.error.path}` }]);
     fileRecords.set(rel, res.records);
   }
@@ -572,6 +582,7 @@ export function loadV4(ops: WriteOps, dir: string, projectId: string, gameRoot: 
     state: { manifest: v.normalized.manifest, content: v.normalized.content, scenes, revision, files, fileRecords, resourcePaths, scenePaths },
     ...(upgraded !== undefined ? { upgraded } : {}),
     ...(skipped.length > 0 ? { skipped } : {}),
+    ...(droppedRecords.length > 0 ? { droppedRecords } : {}),
     ...(preAddressSidecars !== undefined ? { preAddressSidecars } : {}),
   };
 }

@@ -57,7 +57,8 @@ export interface VoxelBrushVoxel {
  * A world brush as it starts: 4 m across, a dab every quarter of its size.
  * The spacing is the brush kit's setting, so the panel's Spacing row changes it.
  */
-export const VOXEL_BRUSH: BrushSettings = Object.freeze({ ...DEFAULT_BRUSH, size: 4, spacing: 0.25 }) as BrushSettings;
+// Strength is only Smooth's and Flatten's: whole by default, the stroke they always made.
+export const VOXEL_BRUSH: BrushSettings = Object.freeze({ ...DEFAULT_BRUSH, size: 4, spacing: 0.25, strength: 1 }) as BrushSettings;
 /** From one cell to 32 m across (65 cells: a stroke's work stays within a few chunks a dab). */
 export const VOXEL_BRUSH_BOUNDS: BrushBounds = Object.freeze({ ...BRUSH_BOUNDS, size: [VOXEL_SIZE_M, 32] as const, heightStep: [0.5, 0.5] as const });
 
@@ -139,6 +140,8 @@ export interface VoxelStroke {
   readonly voxel?: VoxelBrushVoxel;
   /** Flatten's plane, in cells. */
   readonly height?: number;
+  /** Smooth's and Flatten's strength (0 … 1; absent or 1: the whole way, as the command takes it absent). */
+  readonly strength?: number;
   /** The fog brush's density (fog paint: what it writes; fog erase: what it takes out), 1 … the shape's full level. */
   readonly density?: number;
   /** Paint through this noise (null or absent: none). */
@@ -193,7 +196,8 @@ function brushModeOf(kind: VoxelBrushKind): string {
  * is hard-rimmed and names no role unless its voxel does; a fog paint is a
  * `gas` of its gas at the density and a fog erase a `degas` at it (open
  * cells and gas cells only, by the command), a fog smooth the brush's
- * `smooth` with its gas. A dig, smooth or flatten of the world's lattice
+ * `smooth` with its gas. A Smooth or Flatten under full strength sends its
+ * `strength`. A dig, smooth or flatten of the world's lattice
  * made with the water table's preview on carries the command's
  * `waterTable`: the ground it opens under the table's level fills.
  */
@@ -215,6 +219,7 @@ export function voxelStrokeCommand(s: VoxelStroke): Record<string, unknown> | nu
     ...(voxel !== undefined ? { voxel } : {}),
     smooth: s.kind === 'paint' ? false : s.soft,
     ...(s.kind === 'flatten' ? { height: s.height ?? 0 } : {}),
+    ...((s.kind === 'smooth' || s.kind === 'flatten') && s.strength !== undefined && s.strength < 1 ? { strength: s.strength } : {}),
     ...(s.kind === 'fog' || s.kind === 'fog-erase' ? { density: fogDensity(s.density ?? SHAPE_FULL) } : {}),
     ...(s.waterTable === true && s.grid === 0 && OPENS_GROUND.has(s.kind) ? { waterTable: true } : {}),
   };

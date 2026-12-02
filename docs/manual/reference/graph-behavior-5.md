@@ -1,8 +1,77 @@
-# Graph: Visual script (part 5, from Set camera rig (`api.camera.set`))
+# Graph: Visual script (part 5, from Deactivate camera (`api.camera.deactivate`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-camera-deactivate"></a>
+### Deactivate camera (`api.camera.deactivate`)
+
+Disable a virtual camera (the view blends to the next one, or to the default pose when none is left).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `cameraId` "camera" (string)
+- `time` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `cameraId` | camera | string | `""` | ≤ 256 chars |
+| `blend` | blend | enum | `"cut"` | `cut`, `linear`, `eased`, `none` |
+
+<a id="node-behavior--api-camera-set-priority"></a>
+### Set camera priority (`api.camera.setPriority`)
+
+Set a camera's priority (−1000–1000; the enabled camera with the highest is live).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `cameraId` "camera" (string)
+- `priority` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `cameraId` | camera | string | `""` | ≤ 256 chars |
+| `priority` | priority | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-camera-set-target"></a>
+### Set camera target (`api.camera.setTarget`)
+
+Point a camera at another target entity ('' for none). An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `cameraId` "camera" (string)
+- `entityId` "target" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `cameraId` | camera | string | `""` | ≤ 256 chars |
+| `entityId` | target | string | `""` | ≤ 256 chars |
 
 <a id="node-behavior--api-camera-set"></a>
 ### Set camera rig (`api.camera.set`)
@@ -1504,76 +1573,3 @@ The dialogue events of the previous step (line starts and ends, choices, picks, 
 Outputs:
 
 - `value` (list)
-
-<a id="node-behavior--api-dialogue-event"></a>
-### Dialogue event (`api.dialogue.event`)
-
-The first dialogue event of the previous step of this kind (and signal name), or null.
-
-Inputs:
-
-- `name` (string)
-
-Outputs:
-
-- `kind` (string)
-- `conversation` (number)
-- `dialogueId` "dialogue" (string)
-- `nodeId` "node" (string)
-- `speaker` (string)
-- `text` (string)
-- `name` (string)
-- `value` (string)
-- `index` (number)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `kind` | kind | enum | `"start"` | `start`, `lineStart`, `lineEnd`, `choice`, `chosen`, `signal`, `end` |
-| `name` | name | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-dialogue-get"></a>
-### Dialogue variable (`api.dialogue.get`)
-
-A dialogue variable (null when unset).
-
-Inputs:
-
-- `name` (string)
-
-Outputs:
-
-- `value` (number): type from field `value_type`
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `name` | name | string | `""` | ≤ 256 chars |
-| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string` |
-
-<a id="node-behavior--api-dialogue-set"></a>
-### Set dialogue variable (`api.dialogue.set`)
-
-Set a dialogue variable (conditions and effects read and write them); false for a bad name or value.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `name` (string)
-- `value` (number): type from field `value_type`
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `name` | name | string | `""` | ≤ 256 chars |
-| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string` |
-| `value` | value | string | `""` | ≤ 256 chars |

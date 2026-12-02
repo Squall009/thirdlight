@@ -37,6 +37,12 @@
  * writes the same bytes; a folder that is no longer the world it wrote is
  * skipped and named, as a stroke is.
  *
+ * A world deleted or renamed (voxel-world-names.ts) is a step of its own
+ * too: a delete's undo moves its folders back, its redo aside again; a
+ * rename holds the project entries that pointed the objects at the new name
+ * (matched with the project history as project entries are), and its undo
+ * takes them back with the folders, its redo applies both again.
+ *
  * Steps of one project run one at a time in arrival order; a request id
  * seen again answers as the first time (an undo resent after a lost answer
  * does not take back a second step).
@@ -45,8 +51,10 @@ import { randomBytes } from 'node:crypto';
 import type { MutationResult } from '@thirdlight/commands';
 import type { MaterialDef } from '@thirdlight/project-model';
 import type { WorkspaceService } from './types';
+import { ANSWERS_KEPT } from './voxel-world-answers';
 import type { VoxelCommandApplied, VoxelCommandResult, VoxelStepDirection, VoxelWorlds } from './voxel-worlds';
 import { CREATE_WORLD_OP, WorldCreations, type CreatedWorld } from './voxel-world-create';
+import { DELETE_WORLD_OP, RENAME_WORLD_OP, WorldNames, type DeletedWorld, type RenamedWorld } from './voxel-world-names';
 
 /** A voxel stroke made with a project entry (one step with it). */
 export interface AttachedStroke {
@@ -54,8 +62,18 @@ export interface AttachedStroke {
   readonly stroke: number;
 }
 
-/** One step on the line: a project history entry, a voxel world's stroke, or a new voxel world. */
-export type TimelineEntry = { readonly kind: 'project'; readonly requestId: string } | { readonly kind: 'voxel'; readonly world: string; readonly stroke: number } | { readonly kind: 'world'; readonly world: string; readonly made: CreatedWorld };
+/** One step on the line: a project history entry, a voxel world's stroke, a new voxel world, a world deleted or renamed. */
+export type TimelineEntry =
+  | { readonly kind: 'project'; readonly requestId: string }
+  | { readonly kind: 'voxel'; readonly world: string; readonly stroke: number }
+  | { readonly kind: 'world'; readonly world: string; readonly made: CreatedWorld }
+  | { readonly kind: 'delete'; readonly world: string; readonly put: DeletedWorld }
+  | { readonly kind: 'rename'; readonly world: string; readonly made: RenamedWorld };
+
+/** The project history entries a step holds (a project entry its own, a rename the commands it ran). */
+const projectIdsOf = (e: TimelineEntry): readonly string[] => (e.kind === 'project' ? [e.requestId] : e.kind === 'rename' ? e.made.requestIds : []);
+/** The worlds a step names (a rename both names). */
+const worldsOf = (e: TimelineEntry): readonly string[] => (e.kind === 'project' ? [] : e.kind === 'rename' ? [e.made.from, e.made.to] : [e.world]);
 
 /** A step the line held whose store no longer has it: left out of the undo (or redo) and named in its answer. */
 export interface SkippedStep {
@@ -73,8 +91,6 @@ export type TimelineStep =
   /** Refused before any store was asked (the project moved on since the revision the caller saw). */
   | { readonly kind: 'refused'; readonly error: { code: string; cls: 'conflict'; message: string; expectedRevision: number; currentRevision: number }; readonly skipped: readonly SkippedStep[] };
 
-/** Answers kept per project for request ids sent again. */
-const ANSWERS_KEPT = 256;
 /** Notes of strokes left out between steps kept for the next step's answer. */
 const SKIPPED_KEPT = 64;
 
@@ -98,11 +114,16 @@ export class UndoTimeline {
   private readonly lines = new Map<string, Line>();
   /** The new worlds' writes and their steps. */
   private readonly created: WorldCreations;
+  /** The worlds' deletes and renames and their steps. */
+  private readonly names: WorldNames;
 
   constructor(
     private readonly service: Pick<WorkspaceService, 'runCommand' | 'undoHistory' | 'dropRedoTail' | 'projectDir' | 'readCapturedV3'>,
-    private readonly worlds: Pick<VoxelWorlds, 'command' | 'step' | 'strokeSide' | 'newestStroke' | 'clearRedo' | 'farInfo'>,
+    private readonly worlds: Pick<VoxelWorlds, 'command' | 'step' | 'strokeSide' | 'newestStroke' | 'clearRedo' | 'farInfo' | 'release' | 'renamed'>,
+    /** The Play session reading a world (a delete or rename of it is refused meanwhile). */
+    playing?: (projectId: string, world: string) => string | null,
   ) {
+    this.names = new WorldNames({ service, worlds, ...(playing !== undefined ? { playing } : {}) });
     this.created = new WorldCreations({
       projectDir: (projectId) => service.projectDir(projectId),
       materials: (projectId) => {
@@ -156,6 +177,16 @@ export class UndoTimeline {
       if (envelope.op === CREATE_WORLD_OP) {
         const { result, made } = this.created.create(projectId, envelope);
         if (result.ok && !result.duplicated && made !== undefined) this.recordEntry(projectId, l, { kind: 'world', world: made.world, made });
+        return result;
+      }
+      if (envelope.op === DELETE_WORLD_OP) {
+        const { result, put } = await this.names.delete(projectId, envelope);
+        if (result.ok && !result.duplicated && put !== undefined) this.recordEntry(projectId, l, { kind: 'delete', world: put.world, put });
+        return result;
+      }
+      if (envelope.op === RENAME_WORLD_OP) {
+        const { result, made } = await this.names.rename(projectId, envelope);
+        if (result.ok && !result.duplicated && made !== undefined) this.recordEntry(projectId, l, { kind: 'rename', world: made.to, made });
         return result;
       }
       const r = await this.worlds.command(projectId, envelope);
@@ -232,11 +263,18 @@ export class UndoTimeline {
         if (h !== null && typeof expected === 'number' && expected !== h.revision) {
           return { kind: 'refused', error: { code: 'revision_conflict', cls: 'conflict', message: `the project is at revision ${h.revision}, not ${expected}: an ${op} now would step a change this view has not seen`, expectedRevision: expected, currentRevision: h.revision }, skipped };
         }
-        const result = e.kind === 'world' ? this.worldStep(projectId, l, at, op, e, requestId) : await this.worlds.step(projectId, e.world, op, e.stroke, requestId);
+        const result =
+          e.kind === 'world'
+            ? this.worldStep(projectId, l, at, op, e, requestId)
+            : e.kind === 'delete'
+              ? await this.names.stepDelete(projectId, op, e.put, requestId)
+              : e.kind === 'rename'
+                ? await this.names.stepRename(projectId, op, e.made, requestId, envelope.origin)
+                : await this.worlds.step(projectId, e.world, op, e.stroke, requestId);
         if (!result.ok && result.error.code === 'history_gone') {
           l.entries.splice(at, 1);
           if (at < l.cursor) l.cursor--;
-          skipped.push({ world: e.world, stroke: e.kind === 'world' ? -1 : e.stroke, reason: result.error.message });
+          skipped.push({ world: e.world, stroke: e.kind === 'voxel' ? e.stroke : -1, reason: result.error.message });
           continue;
         }
         if (result.ok && !result.duplicated) l.cursor += op === 'undo' ? -1 : 1;
@@ -251,7 +289,7 @@ export class UndoTimeline {
    */
   private worldStep(projectId: string, l: Line, at: number, op: VoxelStepDirection, e: Extract<TimelineEntry, { kind: 'world' }>, requestId: string | null): VoxelCommandResult {
     if (op === 'undo') {
-      const later = l.entries.slice(at + 1, l.cursor).some((x) => (x.kind === 'project' ? (l.attached.get(x.requestId) ?? []).some((s) => s.world === e.world) : x.world === e.world));
+      const later = l.entries.slice(at + 1, l.cursor).some((x) => (x.kind === 'project' ? (l.attached.get(x.requestId) ?? []).some((s) => s.world === e.world) : worldsOf(x).includes(e.world)));
       if (later || this.worlds.newestStroke(projectId, e.world) !== null) {
         return { ok: false, error: { code: 'world_in_use', cls: 'conflict', message: `voxel world ${e.world} holds edits made after it was created: undo them first` } };
       }
@@ -320,7 +358,7 @@ export class UndoTimeline {
 
   private dropTail(projectId: string, l: Line): void {
     const tail = l.entries.splice(l.cursor);
-    if (tail.some((e) => e.kind === 'project')) this.service.dropRedoTail(projectId);
+    if (tail.some((e) => projectIdsOf(e).length > 0)) this.service.dropRedoTail(projectId);
     const attached = tail.flatMap((e) => (e.kind === 'project' ? (l.attached.get(e.requestId) ?? []) : []));
     for (const e of tail) if (e.kind === 'project') l.attached.delete(e.requestId);
     for (const world of new Set([...tail.flatMap((e) => (e.kind === 'voxel' ? [e.world] : [])), ...attached.map((s) => s.world)])) void this.worlds.clearRedo(projectId, world);
@@ -348,8 +386,8 @@ export class UndoTimeline {
           }
           continue;
         }
-        // A new world's folder is checked when it is stepped (a folder no longer its own is skipped then).
-        if (e.kind === 'world') continue;
+        // A new, deleted or renamed world's folder is checked when it is stepped (a folder no longer its own is skipped then).
+        if (e.kind !== 'voxel') continue;
         const side = this.worlds.strokeSide(projectId, e.world, e.stroke);
         if (side === (i < l.cursor ? 'undo' : 'redo')) continue;
         l.entries.splice(i, 1);
@@ -361,7 +399,7 @@ export class UndoTimeline {
     const ids = h?.requestIds ?? [];
     const applied = ids.slice(0, h?.cursor ?? 0);
     const redo = ids.slice(h?.cursor ?? 0);
-    const projectIds = (from: number, to: number): string[] => l.entries.slice(from, to).flatMap((e) => (e.kind === 'project' ? [e.requestId] : []));
+    const projectIds = (from: number, to: number): string[] => l.entries.slice(from, to).flatMap(projectIdsOf);
     const lineApplied = projectIds(0, l.cursor);
     const lineRedo = projectIds(l.cursor, l.entries.length);
     if (same(lineApplied, applied) && same(lineRedo, redo)) return skipped;
@@ -372,13 +410,23 @@ export class UndoTimeline {
       l.cursor = l.entries.length;
       return skipped;
     }
-    // The history started afresh or lost entries: its entries in its order, the strokes kept in theirs.
+    // The history started afresh or lost entries: its entries in its order, the strokes kept in theirs. A rename whose
+    // scene edits the history no longer holds whole can no longer be stepped: it leaves the line, named; one it holds
+    // whole stays a step of the voxel side, and its edits are not project entries of their own.
     const held = new Set(ids);
+    for (let i = l.entries.length - 1; i >= 0; i--) {
+      const e = l.entries[i]!;
+      if (e.kind !== 'rename' || e.made.requestIds.every((id) => held.has(id))) continue;
+      l.entries.splice(i, 1);
+      if (i < l.cursor) l.cursor--;
+      skipped.push({ world: e.world, stroke: -1, reason: `voxel world ${e.made.from}'s rename to ${e.made.to} can no longer be stepped: the project's history no longer holds its scene edits` });
+    }
+    const renamed = new Set(l.entries.flatMap((e) => (e.kind === 'rename' ? e.made.requestIds : [])));
     const keptApplied = l.entries.slice(0, l.cursor).filter((e) => e.kind !== 'project' || held.has(e.requestId));
     const keptRedo = l.entries.slice(l.cursor).filter((e) => e.kind !== 'project' || held.has(e.requestId));
     const strokesApplied = keptApplied.filter((e) => e.kind !== 'project');
     const strokesRedo = keptRedo.filter((e) => e.kind !== 'project');
-    const asEntries = (list: readonly string[]): TimelineEntry[] => list.map((requestId) => ({ kind: 'project', requestId }));
+    const asEntries = (list: readonly string[]): TimelineEntry[] => list.filter((id) => !renamed.has(id)).map((requestId) => ({ kind: 'project', requestId }));
     const nowApplied = same(projectIds(0, l.cursor).filter((id) => held.has(id)), applied) ? keptApplied : [...strokesApplied, ...asEntries(applied)];
     const nowRedo = same(projectIds(l.cursor, l.entries.length).filter((id) => held.has(id)), redo) ? keptRedo : [...asEntries(redo), ...strokesRedo];
     l.entries = [...nowApplied, ...nowRedo];

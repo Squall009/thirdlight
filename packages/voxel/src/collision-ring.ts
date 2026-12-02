@@ -226,14 +226,17 @@ export class CollisionRing {
    * chunks within those bounds is in the ring and `ready` (its derive
    * arrived, so its body is the chunk's ground and not a placeholder for
    * results still on their way). False for a column no focus reaches.
+   * `counts` leaves chunks out that can hold nothing (a structure grid's
+   * chunks past the box its files hold, never streamed): false where it
+   * leaves none.
    */
-  columnSettled(cx: number, cz: number, ready: (cx: number, cy: number, cz: number) => boolean): boolean {
+  columnSettled(cx: number, cz: number, ready: (cx: number, cy: number, cz: number) => boolean, counts?: (cx: number, cy: number, cz: number) => boolean): boolean {
     const b = this.bounds;
     const e = this.grid.edge;
     let any = false;
     for (const f of this.foci) {
       for (let cy = Math.floor((f.y - b.height) / e); cy <= Math.floor((f.y + b.height) / e); cy++) {
-        if (!chunkInWorld(this.grid, cx, cy, cz) || !this.within(cx, cy, cz, b.radius, b.height)) continue;
+        if (!chunkInWorld(this.grid, cx, cy, cz) || !this.within(cx, cy, cz, b.radius, b.height) || counts?.(cx, cy, cz) === false) continue;
         if (!this.members.has(chunkKey(this.grid, cx, cy, cz)) || !ready(cx, cy, cz)) return false;
         any = true;
       }

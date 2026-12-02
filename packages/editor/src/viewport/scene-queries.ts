@@ -225,7 +225,10 @@ export class SceneQueries {
     const scene = adapter.threeScene?.();
     if (scene === undefined) return [];
     const targets = (adapter.pickables?.() ?? scene.children).filter((o) => o !== this.host.overlay && o.userData['tlBatch'] !== true);
-    return this.raycaster.intersectObjects(targets, true).filter((h) => h.object.visible);
+    // A light's reach and direction lines are drawn only: a line is hit within the raycaster's line threshold
+    // (three's default 1 m), so a range circle would take every click near it and the light inside its range;
+    // the light is picked by its icon.
+    return this.raycaster.intersectObjects(targets, true).filter((h) => h.object.visible && h.object.userData['gizmo'] !== 'light');
   }
 
   /**

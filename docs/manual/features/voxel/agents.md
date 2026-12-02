@@ -35,7 +35,9 @@ look up any op or component in `tl_docs` (`op.createVoxelWorld`,
 
 A voxel holds a material by its voxel id. Give the project its materials
 first: two grounds (terrain), two building materials (construction), a liquid
-and a gas.
+and a gas. The ids are given here so the steps below can name them; a
+`setMaterial` that leaves `voxel.id` out gets the smallest free one, named in
+its answer (`change.next.voxel.id`).
 
 ```json tl_command material-turf
 {"op": "setMaterial", "expectedRevision": "$revision", "args": {"material": {"materialId": "turf", "name": "Turf", "shader": "standard", "params": {"color": "#52733a"}, "textures": {}, "voxel": {"id": 1, "use": "terrain"}}}}
@@ -98,7 +100,10 @@ A structure is a `voxelStructure` component on an object of the world's
 scene: its footprint (cells of its own grid, the object's position its cell
 0), storeys, roof and materials; an opening is cut where it says; a flight of
 stairs climbs from the storey `from`, its foot at `at`. The backend writes its
-voxels into a grid of its own, in the same undo step.
+voxels into a grid of its own, in the same undo step. A new structure's
+footprint is moved so cell 0 is the corner of all it writes (here by the
+roof's 1-cell overhang: stored from (1, 1)); count openings from the stored
+definition ([structures](structures.md#the-voxelstructure-component)).
 
 ```json tl_command house
 {"op": "createEntity", "expectedRevision": "$revision", "args": {"sceneId": "$sceneId", "kind": "group", "name": "House", "transform": {"position": [20, 0, 20]}, "components": {"voxelStructure": {"world": "vale", "footprint": [{"id": "main", "points": [[0, 0], [16, 0], [16, 12], [0, 12]]}], "storeys": 2, "storeyHeight": 6, "foundationDepth": 2, "roof": {"shape": "gable", "overhang": 1, "axis": "x"}, "materials": {"wall": 3, "floor": 4, "roof": 4, "foundation": 3, "stair": 4}, "openings": [{"id": "door", "polygon": "main", "edge": 0, "storey": 0, "at": 6, "width": 2, "height": 4, "sill": 0}], "stairs": [{"id": "flight", "polygon": "main", "from": 0, "at": [1, 2], "facing": "+z"}]}}}}

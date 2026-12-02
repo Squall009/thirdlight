@@ -1,8 +1,81 @@
-# Graph: Visual script (part 6, from Line seen (`api.dialogue.seen`))
+# Graph: Visual script (part 6, from Dialogue event (`api.dialogue.event`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-dialogue-event"></a>
+### Dialogue event (`api.dialogue.event`)
+
+The first dialogue event of the previous step of this kind (and signal name), or null.
+
+Inputs:
+
+- `name` (string)
+
+Outputs:
+
+- `kind` (string)
+- `conversation` (number)
+- `dialogueId` "dialogue" (string)
+- `nodeId` "node" (string)
+- `speaker` (string)
+- `text` (string)
+- `name` (string)
+- `value` (string)
+- `index` (number)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `kind` | kind | enum | `"start"` | `start`, `lineStart`, `lineEnd`, `choice`, `chosen`, `signal`, `end` |
+| `name` | name | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-dialogue-get"></a>
+### Dialogue variable (`api.dialogue.get`)
+
+A dialogue variable (null when unset).
+
+Inputs:
+
+- `name` (string)
+
+Outputs:
+
+- `value` (number): type from field `value_type`
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `name` | name | string | `""` | ≤ 256 chars |
+| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string` |
+
+<a id="node-behavior--api-dialogue-set"></a>
+### Set dialogue variable (`api.dialogue.set`)
+
+Set a dialogue variable (conditions and effects read and write them); false for a bad name or value.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `name` (string)
+- `value` (number): type from field `value_type`
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `name` | name | string | `""` | ≤ 256 chars |
+| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string` |
+| `value` | value | string | `""` | ≤ 256 chars |
 
 <a id="node-behavior--api-dialogue-seen"></a>
 ### Line seen (`api.dialogue.seen`)

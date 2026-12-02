@@ -12,9 +12,9 @@ Every graph kind the engine registers, with its node catalogue.
 | [Animator layer](graph-animator.md) | `animator` | 4 | animator |
 | [Animator override layer](graph-animator-layer.md) | `animator-layer` | 5 | animator |
 | [Blend tree](graph-animator-blend.md) | `animator-blend` | 2 | animator |
-| [Visual script](graph-behavior-1.md) | `behavior` | 428 | behavior |
-| [Script function](graph-behavior-function-1.md) | `behavior-function` | 415 | behavior |
-| [Shared script function](graph-behavior-library-1.md) | `behavior-library` | 414 | standalone |
+| [Visual script](graph-behavior-1.md) | `behavior` | 429 | behavior |
+| [Script function](graph-behavior-function-1.md) | `behavior-function` | 416 | behavior |
+| [Shared script function](graph-behavior-library-1.md) | `behavior-library` | 415 | standalone |
 | [Material graph](graph-material.md) | `material` | 75 | material |
 | [Material function](graph-material-function.md) | `material-function` | 71 | standalone |
 | [Particle system](graph-effect.md) | `effect` | 65 | effect |

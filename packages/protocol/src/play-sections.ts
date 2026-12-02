@@ -70,6 +70,8 @@ export const GAME_OBSERVATION_SECTIONS = [
   'paused',
   'pausePanel',
   'shell',
+  // The voxel worlds' rooms, their portals and the newest path answers (runtime voxel-observe.ts).
+  'voxels',
 ] as const;
 
 /** Why a `sections` value is refused (it names the valid sections), or null. */

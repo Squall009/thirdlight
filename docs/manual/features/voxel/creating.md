@@ -15,7 +15,8 @@ ground is one terrain material over a square on the world's origin (MCP:
 any rectangle), its surface at the height, reaching down through the chunk
 the surface lies in and two chunks below. Making a world is one undo step:
 undo removes its folder (an edit made on it is undone first), redo writes
-it again. There is no command yet to delete or rename a world; the engine's own test world still comes from
+it again. A world is renamed or deleted by command too
+([below](#rename-or-delete-a-world)); the engine's own test world still comes from
 `node tools/voxel-bench/run.mjs slice-world --project-dir <project>`.
 
 Over MCP: `{"op": "createVoxelWorld", "args": {"world": "vale", "start":
@@ -35,6 +36,36 @@ Over MCP: `{"op": "createVoxelWorld", "args": {"world": "vale", "start":
   sends no `expectedRevision`: a new world starts at revision 0.
 - The world's [far cache](streaming.md#the-far-field) is built after it, as
   after any change.
+
+<a id="rename-or-delete-a-world"></a>
+## Rename or delete a world: `renameVoxelWorld`, `deleteVoxelWorld`
+
+In the Inspector, a voxel world object's **Rename world…** gives the world
+it names a new name, and **Delete a world…** offers the project's other
+worlds and deletes the one picked after a confirm. MCP sends the same
+commands (`op.renameVoxelWorld`, `op.deleteVoxelWorld`). Each is one undo
+step, and its undo puts every name and file back as it was.
+
+- **A rename** (`{"world": "vale", "to": "lowlands"}`) moves the folder and
+  its far cache to the new name and points every object naming the world at
+  it: the scenes' `voxelWorld` objects, structures, water and fog bodies
+  (splines and stamped objects take their scene's world and follow). A name
+  a folder already holds, or that objects name, is refused
+  (`world_exists`).
+- **A delete** (`{"world": "vale"}`) is refused while any object of any
+  scene names the world (`world_in_use`): the answer lists them, so point
+  them at another world or delete them first. The folder and its far cache
+  are moved aside into the project's `cache/voxel-trash/`, so the undo is
+  exact however large the world; after a backend restart (the undo line is
+  gone) the next delete or rename removes them.
+- While a Play runs, a world it reads (any world its scenes named when it
+  started) is neither renamed nor deleted (`world_in_play`, the Play named):
+  the running game reads the world's files by that name. Stop the Play
+  first.
+- Either one closes the world in the backend: its strokes made before, still
+  on the undo line, are skipped (and named) at the next undo. A far cache
+  being built at that moment is dropped and built again for the world under
+  its new name, or when the undo brings it back.
 
 ## The `voxelWorld` component
 

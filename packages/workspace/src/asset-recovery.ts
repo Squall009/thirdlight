@@ -29,7 +29,7 @@ import type { Core } from './session';
 
 /** One Problems row about a lost sidecar. */
 export interface RecoveryProblem {
-  code: 'asset_sidecar_restored' | 'asset_sidecar_rebuilt' | 'asset_sidecar_lost' | 'resource_file_invalid';
+  code: 'asset_sidecar_restored' | 'asset_sidecar_rebuilt' | 'asset_sidecar_lost' | 'resource_file_invalid' | 'retry_record_dropped';
   message: string;
 }
 

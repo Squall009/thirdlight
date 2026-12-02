@@ -65,6 +65,7 @@ import {
   EditCommandError,
   EditRefused,
   FarGround,
+  isBodyRole,
   MATERIAL_AIR,
   planeMask,
   PropLightChannel,
@@ -130,6 +131,7 @@ import { floorColumns, VoxelFloors } from './voxel-floor';
 import { noPathAnswer, noReachAnswer, walkCellAt, walkOptionsOf } from './voxel-paths';
 import { WorldPaths } from './voxel-world-paths';
 import { surfaceAt } from './voxel-surface-read';
+import type { ObservedWorld } from './voxel-observe';
 import { gridCellsIn, gridChunkBox, gridResident, raycastWithGrids, structureAt, structureBoxAt, VoxelChanges } from './voxel-grid-access';
 import {
   regionCellList,
@@ -446,8 +448,11 @@ export class VoxelWorldHost {
   private readonly changes: VoxelChanges;
   /** Resident chunks whose derive results arrived (their bodies are their ground, not a placeholder). */
   private readonly derived = new Set<number>();
-  /** The world is being opened (bodies wait for it; a world that cannot open holds nothing up). */
-  private opening = false;
+  /**
+   * The world is being opened (bodies and readiness wait for it; a world that cannot open holds nothing up: with no
+   * stream and not opening, it could not be opened, warned, or the game has no voxel ports). Set by the host alone.
+   */
+  opening = false;
   /** The fields a save keeps (a plane mask): the world's setting until the game sets them, again each run. */
   private savedFields: number;
   /** Bumped by each new run: a save answered after it belongs to the run before and is dropped. */
@@ -497,7 +502,10 @@ export class VoxelWorldHost {
       set: (region: VoxelRegion, voxel: VoxelWrite) => this.set(region, voxel),
       dig: (region: VoxelRegion) => this.dig(region),
       paint: (region: VoxelRegion, paint: VoxelPaint) => this.paint(region, paint),
-      isResident: (region: VoxelRegion) => this.isResident(region),
+      isResident: (region: VoxelRegion) => {
+        const r = regionCells(region);
+        return r !== null && this.resident(r);
+      },
       whenResident: (region: VoxelRegion) => this.whenResident(region),
       setSavedFields: (fields: readonly VoxelField[]) => this.setSavedFields(fields),
       save: () => this.save(),
@@ -783,7 +791,10 @@ export class VoxelWorldHost {
    * Whether the world's collision under a point (world metres) is in place:
    * the world is open and every chunk of the column within the collision
    * ring has its body from its derived ground, or the column has its coarse
-   * floor and the body (at height `y`, when given) is not in a cave under it.
+   * floor and the body (at height `y`, when given) is not in a cave under it;
+   * and every structure grid holding cells in the column near the body has
+   * its own collision there (a house's floor stands over the world's ground,
+   * so the world's ground alone lets a body fall through it).
    * Without a physics port nothing collides here, so nothing waits for it.
    */
   collisionReadyAt(x: number, z: number, y?: number): boolean {
@@ -796,15 +807,24 @@ export class VoxelWorldHost {
     // A chunk counts once every section has its result (or its collision-only result is in): its first `chunk` event
     // may carry only some of them (a section waits while a chunk its apron reaches is still loading), and a body let
     // go then falls through.
-    return ring.columnSettled(Math.floor(x / VOXEL_SIZE_M) >> sh, Math.floor(z / VOXEL_SIZE_M) >> sh, (cx, cy, cz) => this.chunkCollides(cx, cy, cz)) || this.floors?.holds(x, z, y) === true;
+    const world = ring.columnSettled(Math.floor(x / VOXEL_SIZE_M) >> sh, Math.floor(z / VOXEL_SIZE_M) >> sh, (cx, cy, cz) => this.chunkCollides(cx, cy, cz)) || this.floors?.holds(x, z, y) === true;
+    return world && this.grids.every((g) => g.collisionReadyAt(x, z, y));
   }
 
   /**
    * Where a body at (x, y, z) (world metres, its feet) is to be lifted to: the fine ground's height where it replaced
-   * the column's coarse floor this step and holds the body inside it; null otherwise.
+   * the column's coarse floor this step and holds the body inside it (its feet in a body cell of the world or of a
+   * structure); null otherwise.
    */
   riseAt(x: number, y: number, z: number): number | null {
-    return this.floors?.riseAt(x, y, z) ?? null;
+    // A cell is read as `ctx.voxels.get` reads it: a structure's where its cell is not air, else the world's (not
+    // loaded: open).
+    return (
+      this.floors?.riseAt(x, y, z, (px, py, pz) => {
+        const v = this.get(px, py, pz);
+        return v !== null && v.material !== MATERIAL_AIR && isBodyRole(v.role);
+      }) ?? null
+    );
   }
 
   /** A new run: the game's changes are dropped (the world reads as its files again, rebuilt in one swap). */
@@ -1091,6 +1111,12 @@ export class VoxelWorldHost {
     return this.paths?.queued ?? 0;
   }
 
+  /** What a game observation lists of the world: its rooms, their portals, its queries waiting (voxel-observe.ts). */
+  observed(): ObservedWorld {
+    const grids = this.grids;
+    return { name: this.name, regions: this.regions, gridAt: (x, y, z) => (grids.length === 0 ? 0 : structureBoxAt(grids, x, y, z)), portalsOf: (id) => this.portalsOf(id), pathsQueued: this.pathsQueued };
+  }
+
   /** The world's walk graph (null: no world open): what the benches read beside `findPath`. */
   get walkGraph(): WalkGraph | null {
     return this.walk;
@@ -1110,11 +1136,6 @@ export class VoxelWorldHost {
     }
     // The structures' cells a region reaches too (what a change of it reads and writes).
     return this.grids.every((g) => gridResident(g, r));
-  }
-
-  private isResident(region: VoxelRegion): boolean {
-    const r = regionCells(region);
-    return r !== null && this.resident(r);
   }
 
   private whenResident(region: VoxelRegion): number {

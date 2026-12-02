@@ -107,8 +107,8 @@ function count(store: PaletteStore, box: Box, pick: (v: number) => boolean): num
 }
 
 describe('command version 3: what it reads', () => {
-  it('reads version 2 as it was, and versions 3 and 4 (the build writes 5: the water table preview, below)', () => {
-    expect(VOXEL_EDIT_VERSION).toBe(5);
+  it('reads version 2 as it was, and versions 3 to 6 (the build writes 6: a smooth\'s and a flatten\'s strength, below)', () => {
+    expect(VOXEL_EDIT_VERSION).toBe(6);
     const v2 = { v: 2, grid: 0, kind: 'brush', shape: 'sphere', size: [2, 9, 9], points: [1, 2, 3], mode: 'add', voxel: { material: 3, role: 1, wetness: 0 }, smooth: true };
     expect(canonicalEditCommand(v2)).toEqual({ ...v2, size: [2, 2, 2] });
     expect(canonicalEditCommand({ v: 2, grid: 0, kind: 'dig', cells: [3, 0, 0, 1, 0, 0] })).toEqual({ v: 2, grid: 0, kind: 'dig', cells: [1, 0, 0, 3, 0, 0] });
@@ -116,7 +116,8 @@ describe('command version 3: what it reads', () => {
     expect(canonicalEditCommand({ ...v2, v: 3 })).toEqual({ ...v2, v: 3, size: [2, 2, 2] });
     expect(canonicalEditCommand({ ...v2, v: 4 })).toEqual({ ...v2, v: 4, size: [2, 2, 2] });
     expect(canonicalEditCommand({ ...v2, v: 5 })).toEqual({ ...v2, v: 5, size: [2, 2, 2] });
-    expect(() => canonicalEditCommand({ ...v2, v: 6 })).toThrow(EditCommandError);
+    expect(canonicalEditCommand({ ...v2, v: 6 })).toEqual({ ...v2, v: 6, size: [2, 2, 2] });
+    expect(() => canonicalEditCommand({ ...v2, v: 7 })).toThrow(EditCommandError);
     expect(() => canonicalEditCommand({ ...v2, v: 1 })).toThrow(EditCommandError);
   });
 
@@ -513,6 +514,62 @@ describe('flatten', () => {
     expect(heightAt(built, 7, 8)).toBe(2);
     for (let y = FIELD[1]; y <= FIELD[4]; y++) expect(at(built, 8, y, 8)).toBe(at(made(), 8, y, 8));
     expect(at(built, 8, 3, 8)).toBe(ROCK);
+  });
+});
+
+describe('version 6: the strength of a smooth and a flatten', () => {
+  const cliff = () => build(ground((x) => (x < 8 ? 4 : 8)), FIELD);
+  const mound = () => build(ground((x, z) => 4 + Math.max(0, 3 - 0.75 * Math.hypot(x - 8, z - 8))), FIELD);
+  const smooth = { v: 6, grid: 0, kind: 'brush', shape: 'sphere', size: [6, 6, 6], points: [8, 6, 8], mode: 'smooth', smooth: true };
+  const flatten = { v: 6, grid: 0, kind: 'brush', shape: 'cylinder', size: [6, 4, 6], points: [8, 5, 8], mode: 'flatten', height: 4, smooth: false };
+  const outcome = (make: () => PaletteStore, cmd: unknown): Uint8Array => {
+    const s = make();
+    run(s, cmd);
+    return dump(s, FIELD);
+  };
+
+  it('is held to its fields: 0 … 1, a smooth or a flatten only, from version 6; a strength of 1 is left out', () => {
+    expect(canonicalEditCommand({ ...smooth, strength: 0.25 })).toEqual({ ...smooth, size: [6, 6, 6], strength: 0.25 });
+    expect(canonicalEditCommand({ ...smooth, strength: 1 })).toEqual(canonicalEditCommand(smooth));
+    expect('strength' in canonicalEditCommand({ ...flatten, strength: 1 })).toBe(false);
+    expect(canonicalEditCommand({ ...flatten, strength: 0 })).toMatchObject({ strength: 0 });
+    for (const bad of [-0.1, 1.5, '0.5', null]) expect(() => canonicalEditCommand({ ...smooth, strength: bad })).toThrow(/strength/);
+    expect(() => canonicalEditCommand({ ...smooth, mode: 'dig', strength: 0.5 })).toThrow(/only a smooth or a flatten/);
+    expect(() => canonicalEditCommand({ ...smooth, mode: 'add', voxel: { material: 3, role: 1, wetness: 0 }, strength: 0.5 })).toThrow(/only a smooth or a flatten/);
+    expect(() => canonicalEditCommand({ ...smooth, v: 5, strength: 0.5 })).toThrow(/strength/);
+  });
+
+  it('at 1 gives exactly the cells of the same stroke without one (and of version 5); at 0 it changes nothing', () => {
+    for (const [make, cmd] of [[cliff, smooth], [mound, flatten]] as const) {
+      const before = dump(make(), FIELD);
+      const today = outcome(make, { ...cmd, v: 5 });
+      expect(same(today, before)).toBe(false);
+      expect(same(outcome(make, cmd), today)).toBe(true);
+      expect(same(outcome(make, { ...cmd, strength: 1 }), today)).toBe(true);
+      const none = make();
+      expect(run(none, { ...cmd, strength: 0 }).cells).toBe(0);
+      expect(same(dump(none, FIELD), before)).toBe(true);
+    }
+  });
+
+  it('moves the share of the way it says, deterministically, with an exact undo and redo', () => {
+    // A hard flatten at a half: every column of the mound comes half way down to the plane (to the fill's sixteenth).
+    const { store } = proven(mound, { ...flatten, strength: 0.5 }, FIELD);
+    const first = mound();
+    for (let x = 0; x <= 16; x++) for (let z = 0; z <= 16; z++) {
+      const h0 = heightAt(first, x, z);
+      if (Math.hypot(x - 8, z - 8) <= 5) expect(heightAt(store, x, z)).toBeCloseTo(h0 + 0.5 * (4 - h0), 1);
+    }
+    expect(heightAt(store, 8, 8)).toBeCloseTo(5.5, 1);
+    // A quarter-strength smooth relaxes the cliff less than a whole one, never past it.
+    const step = (s: PaletteStore): number => Math.max(...Array.from({ length: 16 }, (_, x) => Math.abs(heightAt(s, x + 1, 8) - heightAt(s, x, 8))));
+    const quarter = proven(cliff, { ...smooth, strength: 0.25 }, FIELD).store;
+    const whole = cliff();
+    run(whole, smooth);
+    expect(step(quarter)).toBeLessThan(4);
+    expect(step(quarter)).toBeGreaterThan(step(whole));
+    // Equal cells for a strength across runs.
+    expect(same(outcome(cliff, { ...smooth, strength: 0.25 }), dump(quarter, FIELD))).toBe(true);
   });
 });
 

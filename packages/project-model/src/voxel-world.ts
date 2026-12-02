@@ -226,6 +226,38 @@ export function voxelWorldBakeLevels(scenes: readonly unknown[]): Map<string, Fa
   return out;
 }
 
+/**
+ * The components whose `world` field names a voxel world by its folder name: what a world's delete asks of the
+ * scenes and what its rename rewrites. A spline and a stamped object take their scene's world and name none.
+ */
+export const WORLD_NAMING_COMPONENTS = ['voxelWorld', 'voxelStructure', 'waterBody', 'fogBody'] as const;
+export type WorldNamingComponent = (typeof WORLD_NAMING_COMPONENTS)[number];
+
+/** An object whose component names a world. */
+export interface WorldReference {
+  readonly sceneId: string | null;
+  readonly entityId: string;
+  readonly component: WorldNamingComponent;
+}
+
+/** Every object of the scenes whose {@link WORLD_NAMING_COMPONENTS} name `world`, in scene and entity order (a scene given twice read once). */
+export function worldReferences(scenes: readonly unknown[], world: string): WorldReference[] {
+  const out: WorldReference[] = [];
+  const seen = new Set<string>();
+  for (const sc of scenes) {
+    const entities = (sc as { entities?: unknown } | null)?.entities;
+    if (!Array.isArray(entities)) continue;
+    const sceneId = typeof (sc as { sceneId?: unknown }).sceneId === 'string' ? (sc as { sceneId: string }).sceneId : null;
+    if (sceneId !== null && seen.has(sceneId)) continue;
+    if (sceneId !== null) seen.add(sceneId);
+    for (const e of entities as Array<{ id?: unknown; components?: Record<string, { world?: unknown } | undefined> } | null>) {
+      if (typeof e?.id !== 'string') continue;
+      for (const component of WORLD_NAMING_COMPONENTS) if (e.components?.[component]?.world === world) out.push({ sceneId, entityId: e.id, component });
+    }
+  }
+  return out;
+}
+
 /** The blend metres a world's `voxelWorld` value draws with where no material sets its own (absent or out of range: the default). */
 export function voxelWorldBlendMetres(c: unknown): number {
   const v = (c as { blendMetres?: unknown } | null | undefined)?.blendMetres;

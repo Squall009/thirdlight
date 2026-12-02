@@ -1,0 +1,850 @@
+# Plan — phase 49f: the fix pass from the game projects
+
+**Status: APPROVED 2026-12-02 by the owner with the revision's answers (§6) and two notes (see-through keeps its
+round fade and the cut-away; no winner rule at seams).** Three sub-phases, each on its own branch in the worktree `~/projects/thirdlight-p45` from `main`
+(`phase-49f-a`, then `-b`, `-c`), each merged and deployed at its close on the owner's word; then **49g**, lighting,
+planned from 49f-a's diagnosis. Next free D-number: D933 (block D900–D949).
+
+The owner, 2026-12-02, after accepting 49b: "I have concerns but since I have the game projects working again after the
+merge we have some things to work on and fix … grab the engine gaps or limitations from the thirdlight demo and temporal
+project folders. We need to organize and plan a fix pass for several things." His own concern (§6 answer 3): "I don't
+want to see voxels... Anywhere."
+
+## 1. Where the gaps come from
+
+Read only, never edited (owner rule: game repos are hands-off):
+- **Temporal** `docs/engine-gaps.md` (21 open, cleaned up 2026-12-01 against 78dc91a), `docs/ENGINE-2026-11-30.md`,
+  `docs/external-issues.md` (Studio issues, not the engine's).
+- **The demo** (Echo Lake, `thirdlight-demo`) `ENGINE-NOTES.md` (TL-DEMO-01 … 06 and its integration notes against
+  b66473da / 78dc91a), `status.md`, `DEMO-PLAN.md`.
+
+Each item was checked against today's code (f9414a5b, 49 included): `~/.cache/thirdlight-fixpass/survey.md` (file:line
+for every row). Of 30 items: 5 bugs, 7 missing capabilities, 6 that need the owner, 4 already fixed, 6 not the
+engine's, 2 unconfirmed.
+
+## 2. Already fixed or not the engine's (answered, not built)
+
+The engine's answers go to `docs/requests/temporal-2026-12-02.md` and `docs/requests/thirdlight-demo-2026-12-02.md`
+(49f.0), so each game can drop a workaround:
+- **Fixed already**: G4 (`updatePrefab {fromEntity}` replaces a prefab in use, id kept), G6 (Play content is renewed
+  with the play's expiry), G12 (a prefab keeps every model field, `seeThrough` too), and G11's depth-plane fault (the in-front test follows each pixel's
+  ray now; the see-through itself is rebuilt for voxels in 49f-c, owner 2026-12-02).
+- **Not the engine's**: G19 (ETC1S albedo is transcoded once into the voxel arrays as documented; ship UASTC, or the
+  source PNG named by `thirdlight.sourceSha256`), TL-DEMO-02 (the asset scan reads every `<id>.<kind>.json` outside
+  dot-folders: keep raw drafts in a dot-folder; the scan boundary goes into `features/assets`), TL-DEMO-04 (software
+  WebGPU is not a target; the fallback adapter is named in diagnostics), the request id form, `setTransform` on an
+  upright controller (heading is `playerSpawn.yaw`), `ctx.lifecycle.restart`'s deprecation (scene reload and
+  game-owned state).
+
+## 3. Format entries (for approval with this plan)
+
+Each is add-only; a project without them reads and draws as before.
+
+| # | Entry | What changes |
+|---|---|---|
+| X1 | `setMaterial` without `voxel.id` (G24) | A command relaxation: a voxel material sent without an id gets the smallest free id (`freeVoxelId`, which skips ids world cells hold since D855) and the answer names it; the stored record always holds its id. |
+| X2 | A trim table with cells and no rows (G17) | `rows: []` accepted when the table has `cells` and is used only as a decal source. |
+| X3 | `deleteVoxelWorld`, `renameVoxelWorld` (G21) | Delete is refused while a scene names the world; rename rewrites every reference (`voxelWorld`, structures, water, fog, splines) and moves `voxels/<world>/` and its far cache, one undo step. |
+| X4 | A strength on the smooth and flatten brushes | An optional edit-command field, 0 … 1, default 1 (today's result). |
+| X5 | Kit pieces textured by a project material (G18) | A kit names a project material (`material`) whose texture set its pieces draw, so pieces need no embedded images; a GLB's own images still work when no material is named. |
+| X6 | **Detail rules extensible and optional** (owner 2026-12-02) | The kit's slot list becomes an open, versioned table: every slot optional (an unfilled slot draws plain, as today), a slot an engine does not know is kept and reported, never refused; adding a slot later is a row of the case table plus its finder, with no kit file rewritten. |
+| X7 | **Material seams on flat walls** (G28; owner 2026-12-02) | Two new optional slots, a horizontal and a vertical seam where two construction materials of the same role meet on one flat plane (a dado rail, a plinth, a splashback edge), 0.5 m pieces as every slot, dressed from the seam slot of the kit of each material that has one. **No winner rule** (owner 2026-12-02): where both materials' kits fill the slot, both draw and the editor warns (Problems: the two materials and the place) until the author fixes it; such kits are set on purpose on a few materials, so an overlap is rare and accidental. |
+| X8 | **Heightmap import** (TL-DEMO-01; owner 2026-12-02) | `createVoxelWorld` gains a `heightmap` start and a new `importHeightmap` command over a box of an existing world (one undo step): an image asset (any greyscale the importer can read: PNG 8/16-bit, TIFF and GeoTIFF integer or float, JPEG, WebP, BMP, PGM/PFM, raw 16-bit `.r16`/`.raw` with its size, EXR), **metres per pixel**, the height mapping (black and white in metres, or metres per unit with an offset), the origin in the world, a no-data value, and the terrain material. Written region by region (never the whole world in memory), the far cache built after. |
+
+Not format: the scene's readiness for loading screens (a `ready` state of `ctx.scenes` beside `loaded`) is runtime
+API; the terrain mesher's look and the water's reach to the banks are derived (a derived version step each).
+
+## 4. Items (the contract)
+
+Order inside an item: schema and commands, then runtime, adapter and host, then editor, tests, docs.
+
+### 49f-a — fixes, Play start and readiness, the lighting diagnosis
+
+| Item | Builds | Proven by |
+|---|---|---|
+| 49f.0 | **Opening.** three.js check; the slow list run once; the answer pages of §2 in `docs/requests/`. | the pages; the slow list's results |
+| 49f.1 | **Small fixes.** G30 (`play(state, fade)` with no layer plays layer 0), G25 (a light picked by its icon, never its range circles), G16 (a stale retry record dropped on open with a Problems line, never blocking), X1, X2, X4. | unit at each boundary (over HTTP for the commands) |
+| 49f.2 | **Bodies and structure grids on load** (G23): the hand-over lifts a body only when the fine ground holds it inside; `collisionReadyAt` counts structure grids. | unit with the real streamer and physics: no roof lift under a 3 m ceiling; a body waits for a grid floor |
+| 49f.3 | **Walk graph for every resident chunk** (G29, G22): collision-only chunks walked (or `waiting`, never `unknown (from)`); rooms, portals and a path readable through `tl_game_observe` while Play runs. | unit: `findPath` inside a structure grid answers `found`; observe lists the bench house's rooms |
+| 49f.4 | **Voxel world delete and rename** (X3), with the editor's world menu. | unit over HTTP: rename moves and rewrites, undo restores; delete refused while named |
+| 49f.5 | **Time to the first voxels, and readiness** (owner 2026-12-02: about a minute before any voxel draws, on the Iris Xe and on an RTX 5090). Measure Play's start to its first drawn voxel chunk, stage by stage (the content closure, texture arrays and their encoding, workers, the derive, the far cache, shader compiles), on the town and the 3D starter, warm and cold; fix what the measure names; the start answer and the editor show the stage being prepared and which a timeout hit (TL-DEMO-03); `ctx.scenes` gains `ready` (voxels drawn and colliding round the player, far field in view) after `loaded`, and a transition can wait for it, so a loading screen lifts on a ready scene. | the stage table before and after (recorded, never a gate); unit: `ready` follows the world's own signals, a transition waits for it |
+| 49f.6 | **The lighting diagnosis** (owner: GI "completely unusable in its current form": blotchy, a distracting settle, slow even on a 5090). Measure and picture the light volume's settle and its look on the town and a room (what blotches: rays, history, the read, the coarse levels, the indoor share; why the settle shows), with the A/B switches that exist; write the finding and **plan 49g**, the lighting phase, with its options (including direct light and shadows only at low, G26) for the owner. No lighting change in 49f. | the finding page and the proposed `plan-phase-49g.md` |
+| 49f.7 | **Checks of the unconfirmed**: TL-DEMO-05 (an opening on a backward edge, neutral fixture), TL-DEMO-06 (the image behind the copy warning). | unit; a line each |
+| 49f.8 | **Close of 49f-a**: review, fixes, the phase run, the read, the acceptance page, merged on the owner's word. | as every close |
+
+### 49f-b — no voxels seen: ground, water and heightmaps
+
+| Item | Builds | Proven by |
+|---|---|---|
+| 49f.9 | **A soft terrain mesher.** Terrain (fill-role) surfaces get smoothed, soft normals and a relaxed surface fit: no creases and no cell-row ridges on natural ground (the crease split kept for construction only), across section, chunk and level seams, the mesh rings and far bricks matched so the ground does not change character with distance. | unit: no crease vertex on terrain over the bench worlds; seams closed; normals continuous across chunk faces; pictures of the town's hills, the lake banks and a cave before and after, opened and read |
+| 49f.10 | **Water runs to the banks.** The fluid's surface reaches the terrain and a little under it (the top extended into the bank cells and hidden by the ground), so no square water edge and no gap shows anywhere: lakes, rivers, the sea, ponds; the far channel's water alike; shore foam and depth follow the real shoreline. | unit: on the bench worlds no top face ends at a cell edge in the open; every shore column's water meets or passes under the ground surface; pictures of the lake, river and pond shores before and after |
+| 49f.11 | **Heightmap import** (X8): the readers, `createVoxelWorld {start: heightmap}` and `importHeightmap`, the editor's import dialog (pick an image, metres per pixel, heights, origin, material, preview of the extent), the manual's "Make a world from a heightmap" as the first workflow for large worlds. | unit: each format read to the same heights; a 16-bit PNG and a float GeoTIFF of one field give equal cells; metres per pixel and the height map land where the control points say; a 4 km import written region by region within its memory bound; over HTTP with undo; a picture of an imported world |
+| 49f.12 | **Close of 49f-b.** | as every close |
+
+### 49f-c — kits and see-through on voxels
+
+| Item | Builds | Proven by |
+|---|---|---|
+| 49f.13 | **Kits textured by a project material** (X5) and **extensible, optional detail rules** (X6). | unit: an image-free kit GLB with a named material draws its set; a kit naming an unknown slot loads and reports it; an unfilled slot draws plain; a picture of Temporal's case on a neutral kit |
+| 49f.14 | **Material seams on flat walls** (X7): the finder, placement, the kit check, the editor's slot list. | unit: a wainscot wall gets seam pieces along its boundary from the lower material's kit; none where one material runs on; picture |
+| 49f.15 | **See-through rebuilt for voxels** (G11, G27; owner 2026-12-02): the **round fade stays**, its diameter still a setting, its dither now cut from the voxel cells and wall runs that lie between the camera and the subject inside the circle (tracked by the cells, not whole wall sections), faded to clean edges; floors and anything beside or behind the subject stay solid; the **automatic cut-away stays**: roofs, and the walls and floors of storeys above the player, that hide the player from the camera are cut as today, read from the cells; the aim is a cost below today's at low (measured at the cap, recorded). D730 and D866 (room-shell boxes) with it. | unit: the cells chosen for a subject in the bench house under a steep and a level camera, nothing behind the subject chosen, the circle's diameter honoured, the storey above cut; pictures (E13 and new ones) opened and read; the cost before and after recorded |
+| 49f.16 | **Close of 49f-c.** | as every close |
+
+## 5. How this phase is run
+
+As 49 (`voxel-agent-brief.md`, a "49f" section): one foreground agent an item with a written brief, a check an item,
+generators, build and lint by hand before it, the lead reads each diff and opens each picture, the slow list run at
+each sub-phase's opening, §4 never edited by an agent (the lead diffs it against the approval at each close).
+Pictures: 49f-b and 49f-c are judged from pictures (new cameras for the shores and the hills, a heightmap world,
+seams and see-through); motion and the settle are "unverified" in stills. **Estimate** (agent time): 49f-a 20–30 h,
+49f-b 30–45 h (the mesher and the import the largest), 49f-c 20–30 h.
+
+## 6. Questions and the owner's answers
+
+The owner answered the first proposal's five questions on 2026-12-02:
+1. **Kits**: "Of course we should allow this" (textures not embedded: X5); and a slot where two building materials
+   meet on a flat wall, generic, with the detail rules kept extensible so missing pieces are easy to add later and
+   stay optional (X6, X7).
+2. **Lighting and loading** is "a systemic problem": about a minute after Play before any voxel draws, on an RTX 5090
+   too; the scene's loaded flag may come before the voxels are ready; GI blotchy with a distracting settle,
+   "completely unusable in its current form" (49f.5, 49f.6, then 49g).
+3. **No voxels seen anywhere**: terrain with smoothed, soft normals and no creases; water running up to or a bit past
+   the terrain's edge, no square water tiles and no gap (49f.9, 49f.10).
+4. **Heightmap import** in now, "should have been the default workflow from the beginning", metres per pixel, any
+   greyscale image format (X8, 49f.11); large feature stamping waits.
+5. **See-through rebuilt for voxels**, with G11 (49f.15).
+Fog's run-time colour and light shafts (G13, G15) stay with phase 51.
+
+Questions left, answered by the owner the same day:
+1. **Order**: "Order is fine": 49f-a → 49f-b → 49f-c → 49g → 50.
+2. **Which kit dresses a seam**: neither wins: both draw and the editor warns until it is fixed (X7).
+3. **See-through** (a note): keep the round fade, controllable in diameter; keep cutting roofs, and walls and floors
+   above the player in multi-storey buildings, that occlude the camera; win performance from tracking voxels instead of
+   whole wall sections (49f.15).
+
+## 7. Decision log
+
+- **49f.1, G16** (default chosen, owner to confirm): only a record whose historical entity payload fails today's scene
+  rules is dropped on open (it went stale under a later model); a record that is malformed otherwise (fields, ids,
+  revisions, digest) still blocks, as corruption. Dropped in memory and named in Problems (`retry_record_dropped`);
+  the file keeps it until that file's next save. A v3 envelope's load is unchanged.
+- **49f.1, X1** (default chosen, owner to confirm): a `setMaterial` without `voxel.id` for a material that already
+  has one keeps that id; the answer names the id in `change.next.voxel.id` (no new answer field). World cells are read
+  from the region files on disk (D855's `heldMaterialIds`), as the stamp's first materials are.
+- **49f.1, X2** (default chosen, owner to confirm): no check that a rows-less sheet is used only as a decal source: a
+  trim material without rows put on a mesh draws with no rows (every reader takes none), nothing refused.
+- **49f.1, X4** (default chosen, owner to confirm): the edit command's step is version 6 (as `waterTable` was 5); a
+  strength of 1 is left out canonically; 0 is accepted and refused `no_change` as any stroke that changes nothing; a
+  gas smooth takes the strength too. The brush panel's Strength shows for Smooth and Flatten only, default 100 % (the
+  voxel brush's settings default to 1; a page that saved the old shared 50 % keeps it for those two).
+
+- **49f.2, G23** (default chosen, owner to confirm): "inside" is read from the cells (`ctx.voxels.get`'s rule: a
+  structure's cell where it is not air, else the world's), a body role of the role traits table; the lift climbs at
+  most `FLOOR_LIFT_M` (4 m) of solid from the feet, as far as the old ray looked, and does not ask that the body fits
+  the open place it reaches. A body only in a grid's chunk column, but more than its collision ring's height over or
+  under the grid's chunks, does not wait for that grid. A grid chunk counts once its ground was whole since it loaded,
+  and stays counted until it unloads.
+
+- **49f.3, G29** (default chosen, owner to confirm): the cause in the rig was not collision-only chunks but sections
+  stranded at the load ring's height (a chunk counted ready, collided, never walked); such a section is read as not
+  known and its cells stand nobody until it derives (a path does not go there, as the world's edge is drawn). A query
+  waits for a resident chunk whose level-0 results are coming at most `WALK_QUERY_WAIT_SERVES` (then `stale`); near
+  only, a chunk past the detail ring's reach (read for the far field alone) is not waited for and stays `unknown`.
+- **49f.3, G22** (default chosen, owner to confirm): an observation section `voxels` (no request field): the 32 rooms
+  nearest the first player (enclosed regions, as `regionAt` answers), their portals, the newest 8 path answers a world
+  (64 points each, `pointCount`); no path is asked by the tool itself. Door objects without a `voxelPortal` stay outside
+  the walk (documented).
+
+- **49f.4, X3** (default chosen, owner to confirm): a delete moves the world's folder and far cache aside into the
+  project's `cache/voxel-trash/<process>/` (not erased), so its undo is exact for any size; what an earlier backend
+  process left there is removed at the first delete or rename of that project in a later one (its undo line is gone).
+  A rename's scene edits are `setComponent`s on the project pipeline straight (no structure follow-up: no voxel is
+  written), held by the rename's step on the undo line, not grouped as project entries. Neither takes
+  `expectedRevision`. Both close the world in the backend: its queued commands and a far rebuild following them are
+  waited for; a whole far cache build in flight is cancelled, not waited for (minutes on a large world, and an HTTP
+  answer must not wait for it), lands nowhere and a later build into the same folder waits for it; a fine bake is
+  stopped. The world's strokes made before still on the line are skipped and named at the next step (its undo store
+  is closed with it). A name objects name without a folder counts as taken. The editor's world menu is the voxel
+  world object's Inspector section: Rename world… renames the world it names; Delete a world… offers the project's
+  other worlds (the named one cannot go) with an inline confirm.
+
+- **49f.5, texture arrays at Play's start** (default chosen, owner to confirm): a Play (and the build made ahead of
+  one) never waits for a voxel map's texture array to be encoded. A map whose array is not made draws the newest
+  preview an editor view made of it (held in the backend's memory until the array lands, never stored), else every
+  voxel map draws its plain look (near-white ground on the town: `~/.cache/thirdlight-phase49f/work/49f.5/shots-cold/
+  play-1.png`); the array goes on being made and the next Play has it; a running Play does not take it when it lands.
+  An export always waits. The start answer counts the maps not at full size (`textureStandIns`).
+- **49f.5, level swaps** (default chosen, owner to confirm): the seams a level swap waits on go in the pool's near
+  lane (they were in the mip lane, behind the load ring's outer loads and derives).
+- **49f.5, TL-DEMO-03** (default chosen, owner to confirm): `GET /api/v1/projects/:projectId/play/progress` (protocol
+  `PlayStartProgress`) names the stage a start is preparing (the start route's stages, the closure's inside), kept
+  until the route ends even when its caller gave up; the editor reads it every 0.5 s while its start request is open,
+  shows it beside the Play button (disabled meanwhile) and names it in a refused start's notice; `tl_play_start` adds
+  `startProgress` when the start does not answer within its bound or answers 5xx (a proxy's 504).
+- **49f.5, ready** (default chosen, owner to confirm): `ctx.scenes.ready(sceneId)` reads the simulation's side: the
+  near field draws the chunk at each named world's focus (the camera's, else the world object's; the swap sent to the
+  page, not acknowledged by it), every character's column collides, the far field's first nodes are drawn (a far cache
+  still being built holds it). A scene with no voxel world is ready when loaded. A transition waits for it only with
+  the load option `waitReady: true` (absent: as before); it then shows `settling` once its scene is in (its unloads done
+  at arrival, as before) and the view fades back in when ready. A trigger's transition does not wait (a trigger field
+  would be stored: owner).
+
+- **49f.6** (default chosen, owner to confirm): the diagnosis measured only what the bench reaches on this host (the
+  Iris Xe; medium and high at 60 Hz as shares, unverified on target hardware); the RTX 5090's slowness is inferred from
+  the dispatch's latency floor, not measured. No lighting D-row opened: the pacing's collapse is D852's mechanism (the
+  row stands, widened on the research page), the blotches D692's. Plan 49g's default path is the fixed volume at
+  medium and high and direct light with the indoor share at low (its §6, question 1).
+
+- **49f.7, TL-DEMO-05** (default chosen, owner to confirm): the engine is left as it is: a new structure's definition
+  is anchored (moved by whole cells so cell 0 is the corner of all it writes, the overhang included) and its object's
+  position is not moved with it, so a footprint sent from (0, 0) with an overhang stands that many cells further along
+  x and z; the manual now says so (structures, the agents' guide). The other way, the backend moving the object back
+  by the anchor's cells so the building stands where its definition put it (as the editor's drawn buildings already
+  do), changes what `createEntity` stores and needs a second edit when a structure is added to an object by
+  `setComponent`: for the owner.
+
+- **49f.8, D930** (default chosen, owner to confirm): a `waitReady` transition holds its view faded out at most
+  `SCENE_READY_WAIT_S` = 30 s of game time (runtime `runtime-scenes.ts`, the one definition; the slowest measured cold
+  start drew its first voxels within 4 s); past it the view fades back in with the scene not ready, and the run
+  reports `scene_ready_timeout` (a warning in the log, a Problems line). Game time, not wall time: a paused game does
+  not time out. Readiness itself waits only for what can be drawn: a focus outside a world's box asks the box's nearest
+  chunk, and nothing when that is past the load ring round the focus; a character outside the world waits for nothing;
+  a world that could not be opened (warned) holds nothing up.
+- **49f.8, D931** (default chosen, owner to confirm): `renameVoxelWorld` and `deleteVoxelWorld` (and their redo and a
+  rename's undo) are refused `world_in_play`, the Play named, while a running Play reads the world (any world its scenes
+  named at its start); the Play is not ended or followed. A start under way (not yet published) is not checked.
+- **49f.8, D932** (default chosen, owner to confirm): with no preview held, a Play's voxel map draws its layers' mean
+  colours (the backend's `base`, as the editor's Scene view first shows them; one 4 × 4 UASTC block a layer, encoded in
+  the backend's own thread, never queued behind the encoder pool); a mean not known yet (never decoded on this
+  project) draws mid grey for colour, the map's own neutral (flat normal, the absent ORM) otherwise; the start decodes
+  nothing for it. Play content only: nothing stored, the export unchanged (it waits for the arrays). On a server with
+  no KTX2 encoder every Play draws those stand-ins and the project's Problems say so once (`converter_unavailable`).
+
+### 49f-a independent review (2026-12-02)
+
+A fresh agent that built none of it read `195880e7..689a431b` (31 commits) against §3 X1–X4, §4 49f.0–49f.7, §7, §9,
+AGENTS.md and the charter. Nothing was run (read only). Rows D930–D932 opened.
+
+**Must**: none found. Every §4 row has code and a test at its boundary; nothing is stored, shipped or validated beyond
+X1, X2, X3, X4 (the progress route, `waitReady`, the `voxels` observation section and `textureStandIns` are protocol or
+runtime API, not stored). No file over 2,000 lines grew; the two ratchet entries shrank. No history comments in source,
+no role compared by id (`riseAt` asks `isBodyRole`), no wall-clock assertion.
+
+**Should**
+- D930: `ctx.scenes.ready` can stay false for good, and a `waitReady` transition then stays faded out with no bound:
+  `worldReadyAround` asks `nearFieldDraws` at the focus (`runtime/src/voxel-ready.ts:25`), and nodes outside the world's
+  box are never drawn (`voxel/src/lod-select.ts:196`), so a focus outside the box (a camera with no target over the
+  world's top, a scene naming a second world elsewhere) never reads ready; a world that does not open (`:22`) and a
+  player in a column outside the world (the `collisionReadyAt` rule, `voxel-world-host.ts:807`) the same. The settling
+  loop (`runtime-scenes.ts:376`) has no time or failure way out. Untested cases: no player, no world open, a focus
+  outside the box.
+- D931: `renameVoxelWorld` is not refused while a Play runs: the Play holds the world names of its start
+  (`backend/src/play-routes.ts:416`) and the rename moves the folder (`workspace/src/voxel-world-names.ts:193`), so the
+  running game's reads by the old name fail (by reading; not run).
+- D932 (owner question): the first Play after a texture change draws every voxel map's plain look (near-white town,
+  `shots-cold/play-1.png`) when any one map has no held preview (`exporter/src/closure-texture-slots.ts:118`), while the
+  editor's own stand-in is the layers' mean colours (`editor/src/viewport/scene-assets.ts`, backend `base()`), which a
+  Play could ship at no encode cost. With no encoder on the server (`converter_unavailable`) a Play no longer refuses: it
+  starts plain, every time, with no Problems line (`closure-texture-slots.ts:177` drops the answer).
+- The progress test over HTTP passes with the route broken: if `…/play/progress` always answered `starting: false`,
+  `seen` stays empty and every assertion in the loop is skipped (`tests/integration/play-start/play-start.test.ts:98-106`;
+  no `seen.length > 0`). Only the pure `playStartStage` test proves the stage. `tl_play_start`'s `startProgress` on a
+  timeout has no test at all (§9 says so).
+- A copied constant: `ANSWERS_KEPT = 256` is now in four files (`voxel-world-names.ts:53`, `voxel-world-create.ts:89`,
+  `voxel-worlds.ts:112`, `undo-timeline.ts:94`); `check-redefinitions` misses unexported ones. One export, imported.
+- The 49f.8 picture set may meet the stand-ins: pictures that add a material through commands and then Play (docs/
+  pictures.md, the flood and lava cases) give a new array key, so that Play may draw previews or plain looks. Read each
+  Play's `textureStandIns` in the run before judging a picture's colours.
+
+**Notes**
+- `held` previews (`backend/src/texture-slots.ts:225`, `:352`) are dropped only when that array is made; a key whose
+  array never is (an encode refused, the layers changed before the editor asked for the array) stays in memory for the
+  process. Small each; no bound.
+- `textureStandIns` / `slotStandIns` are documented as array ids (`play-m3.ts:105`, `content-closure.ts:293`) but hold
+  voxel map names.
+- The Play button is disabled only from the first progress answer, 0.5 s after the press (`Toolbar.tsx:127`,
+  `usePlaySession.ts:379`): a quick second press still starts a second request.
+- X1 reads every region file of every world on the command thread (`command-v4.ts:157`, `heldMaterialIds`) when an id is
+  left out: unmeasured; on 49f-b's large imported worlds that is the kind of long synchronous step §9 gives as the
+  ECONNRESET cause.
+- The lift reads "inside" from whole cells (`voxel-floor.ts:190`); a body under a collision surface that lies above
+  its cell's top (49f.9's relaxed terrain fit) is not lifted. Recheck with 49f.9's mesher.
+- `fluid-physics.test.ts:537` resets the ambience so the test no longer meets a product behaviour: a loop placed from a
+  sweep made while a chunk was arriving keeps its place (0.5 m off) for good. Product unchanged; a row if it is heard.
+- Deleted worlds stay whole under `cache/voxel-trash/<process>/` for the backend's life and go only at a later
+  process's first delete or rename of that project (`voxel-world-names.ts:148`): disk is not freed by a delete.
+
+**For the owner's eyes** (nobody has seen them): the Inspector's Rename world… / Delete a world… section and its
+confirm; the Play button's stage label and a refused start's notice; the first-Play plain look and the softer preview
+look in his own Play (the agent opened two bench shots only).
+
+**Defaults in §7 worth a question** (at most five): (1) the first Play's stand-in: plain white vs the mean colours vs
+waiting (D932); (2) a rename or delete closes the world's undo store, so its earlier strokes can no longer be undone,
+even after the delete is undone; (3) a deleted world's disk kept until a later process; (4) `waitReady` with no time
+bound and not on trigger transitions (D930); (5) TL-DEMO-05's anchor (already asked in §7).
+
+## 8. Progress
+
+| Item | Status |
+|---|---|
+| 49f.0 | DONE 2026-12-02: three.js r187 newest; answer pages `docs/requests/temporal-2026-12-02.md`, `thirdlight-demo-2026-12-02.md` (claims checked in today's code), scan boundary in `features/assets`; slow list run once: 29/29 green, 413 s (§9) |
+| 49f.1 | DONE 2026-12-02: G30 play() layer 0; G25 light picked by its icon; G16 stale retry record dropped with a Problems row; X1 setMaterial assigns a free voxel id; X2 decal-page trim table; X4 smooth/flatten strength (edit command v6, brush panel); tests at each boundary, commands over HTTP (§9) |
+| 49f.2 | DONE 2026-12-02: G23 both halves: the hand-over lifts only out of the solid cells a body's feet are in (no roof lift under a 3 m ceiling); `collisionReadyAt` waits for each structure grid's collision ring round the body (a grid chunk counted once its ground was whole, built into the grid's body); three tests with the real streamer and Rapier (§9) |
+| 49f.3 | DONE 2026-12-02: G29 a chunk with a section stranded at the ring's edge is walked; a query waits for a resident chunk whose results are coming (no `unknown (from)` there); G22 `tl_game_observe` section `voxels` (rooms, portals, newest paths); D928 opened; real-worker tests (§9) |
+| 49f.4 | DONE 2026-12-02: X3 `deleteVoxelWorld` (refused `world_in_use` naming the objects; folder and far cache moved aside, undo exact) and `renameVoxelWorld` (folders moved, every naming object re-pointed by `setComponent`, one step); a far build in flight cancelled; Inspector Rename world… / Delete a world… with a confirm; over HTTP and workspace tests (§9) |
+| 49f.5 | DONE 2026-12-02: first voxels within 4 s of Play (town cold was 38.3 s: a start no longer waits for texture encodes; swap seams in the near lane); `GET …/play/progress`, the Play button shows the stage, a timed-out start names it (TL-DEMO-03); `ctx.scenes.ready` and `waitReady` transitions; tests at each boundary (§9) |
+| 49f.6 | DONE 2026-12-02: diagnosis `docs/research/lighting-diagnosis-49f.md`: the update's dispatch is latency-bound (~2.8 ms for 3 bricks or 133) and the pacing collapses to 3–4 bricks a frame in a room (settle 16–32 s; 2–8 s at 3 × the share); blotches = 4-ray noise a face kept ~19–117 rays; `docs/plan-phase-49g.md` PROPOSED (§9) |
+| 49f.7 | DONE 2026-12-02: TL-DEMO-05: frame, generated cells, point reads and colliders agree on edges either way (probe test); the offset is the create anchor (footprint moved by the overhang, object not), now in the manual; TL-DEMO-06 not reproduced in one bench editor Play, unconfirmed; D929 (a WGSL error in the starter's editor) opened (§9) |
+| 49f.8 | DONE 2026-12-02: review (no must; D930–D932 fixed), phase run at bda991ab RED (walk path past the ring `unreachable`, fixed e899d63f; E6 unsettled, D835 race, retaken), read 51 as before / 2 expected / 1 wrong (L32, D933); `briefs/acceptance-49f-a.md` on the review page; merged and deployed on the owner's overnight word |
+| 49f.9 | not started |
+| 49f.10 | not started |
+| 49f.11 | not started |
+| 49f.12 | not started |
+| 49f.13 | not started |
+| 49f.14 | not started |
+| 49f.15 | not started |
+| 49f.16 | not started |
+
+## 9. Results
+
+### 49f.0
+
+**three.js**: npm's newest is 0.187.0 (2026-10-30), the pinned version; nothing newer, no assessment.
+
+**Answer pages**: `docs/requests/temporal-2026-12-02.md` (the 21 open G-rows) and
+`docs/requests/thirdlight-demo-2026-12-02.md` (TL-DEMO-01 … 06 and the integration notes), one entry a gap: fixed (with
+what to use), not the engine's (why, what to do), or the 49f item / phase that builds it. Each "fixed" claim was read in
+today's code: G4 `updatePrefab {fromEntity}` (`commands/src/types.ts:588-596`, `prefab-ops.ts:460-515`, test
+`m38-prefab-update`); G6 play content renewed with the play's expiry (`backend/src/play-routes.ts:436-437`,
+`play.ts:402-410` `touch` → `backend.ts:189` `onRenewed`); G12 the prefab keeps the whole model
+(`project-model/src/content-prefabs.ts:312-315`); G11's ray test (`three-adapter/src/see-through.ts:21-31`,
+`:384-412`; default margin 0.25, `project-model/src/see-through.ts:60`). Not the engine's, read the same way: G19
+(`features/assets` KTX2 sources), the scan boundary (`workspace/src/resource-files.ts:66-72`, `:176-200`), the request
+id (`concepts/editor-and-api.md:15`), the upright controller (`project-model/src/components.ts:862-863`), the
+restart deprecation (`runtime/src/scene-control.ts:35`), the fallback adapter's name
+(`three-adapter/src/renderer-factory.ts:185-196`). Not verified: G11 in a picture (code only; Temporal is asked to
+look). `features/assets` gains "What the folder scan reads".
+
+**The slow list, run once** (`TL_UNIT_SET=slow`, three batches in a `systemd-run` scope capped at 14 G, 1100 % CPU;
+seconds are each file's own time in its batch): all green, 29 files, 316 tests, 413 s wall (200 + 119 + 94).
+
+| File | Result | s |
+|---|---|---|
+| tools/voxel-bench/far-world.test.ts | green | 192 |
+| tools/voxel-bench/stream-levels.test.ts | green | 164 |
+| tools/voxel-bench/derived.test.ts | green | 122 |
+| tests/integration/voxel-world/voxel-fluid-formats.test.ts | green | 168 |
+| tools/voxel-bench/stream-speed.test.ts | green | 102 |
+| tools/voxel-bench/collision.test.ts | green | 66 |
+| tools/voxel-bench/stream.test.ts | green | 67 |
+| tools/voxel-bench/level-materials.test.ts | green | 59 |
+| tools/voxel-bench/mesh-cases.test.ts | green | 47 |
+| tools/voxel-bench/liquid.test.ts | green | 65 |
+| packages/three-adapter/src/voxel-light-volume-glow.test.ts | green | 42 |
+| tools/voxel-bench/liquid-derive.test.ts | green | 69 |
+| tools/voxel-bench/roof-mesher.test.ts | green | 60 |
+| packages/voxel/src/far-fine.test.ts | green | 39 |
+| tools/typecheck.test.mjs | green | 33 |
+| tools/voxel-bench/far-liquid-channel.test.ts | green | 48 |
+| packages/workspace/src/voxel-far-fine.test.ts | green | 32 |
+| tools/voxel-bench/kit-pieces.test.ts | green | 39 |
+| tools/voxel-bench/structure-grid.test.ts | green | 29 |
+| tools/check-size.test.mjs | green | 22 |
+| tools/voxel-bench/world-host.test.ts | green | 26 |
+| tools/voxel-bench/relief.test.ts | green | 28 |
+| tools/voxel-bench/walk.test.ts | green | 2 |
+| packages/three-adapter/src/voxel-light-volume-reference.test.ts | green | 17 |
+| tools/voxel-bench/relief-ring.test.ts | green | 18 |
+| tools/voxel-bench/kit-cases.test.ts | green | 21 |
+| tools/voxel-bench/large-plants-km.test.ts | green | 15 |
+| tools/voxel-bench/case-forms.test.ts | green | 16 |
+| packages/backend/src/fbx.test.ts | green | 9 |
+
+`walk.test.ts` took 2 s here (its worlds came from the disk cache) against 22 s on the list; `fbx.test.ts` 9 s: both
+may be candidates to leave the list after a whole-suite timing (not changed here).
+
+**Check**: generators (no change), build, lint, docs check by hand; `tools/gate.sh check` RED, 319 s
+(`gate-check-20261202-050925`, load mean 9.4): `voxel-guide.test.ts`, in its own process, `read-plants` answered
+`fetch failed (cause: ECONNRESET)`, D870's sign at the same step. Fixed in the MCP adapter's `BackendClient` (edf4aa3d):
+a GET or a command whose connection is reset before any answer is sent once more (harmless: a query changes nothing,
+a mutation's request id is not applied twice), other POSTs surface it, one resend only; proven by
+`tests/integration/mcp/backend-client-reset.test.ts` (a real server sending an RST; three of its five tests fail
+without the fix). D870 marked fixed; why the backend reset the socket stays inferred. `check --failed` GREEN, 49 s
+(`gate-check-20261202-051716`).
+
+### 49f.1
+
+Each fix has a unit test at the boundary it changes; each test was run with its fix taken out and failed as noted.
+
+- **G30** (`ctx.animator(id).play(state, fade)`). Cause: the script handle mapped a missing layer to −1
+  (`runtime/src/animator-system.ts`), and the machine has no graph −1, so every two-argument play answered false.
+  Change: a missing layer is 0 (`layerArg`); a layer that is no index (−1, 0.5) still refuses. Test
+  `animator-system.test.ts` "a play with no layer plays the base layer": without the fix `play('Talk', 0.2)` is false.
+- **G25** (a light picked anywhere in its range). Cause: the range circles and direction line are `Line`s hung on the
+  light's node, and three's default 1 m line threshold made any ray near a circle pick the light, nearest first.
+  Change: the pick leaves out hits on `userData.gizmo === 'light'` lines (`viewport/scene-queries.ts`): a light is
+  picked by its icon. Test `scene-queries.test.ts` "picks a light by its icon": a chair inside a 10 m lamp's range,
+  behind the circle that crosses the view's axis, is picked; a click near the circle picks nothing; the icon picks
+  the lamp. Without the fix the lamp is picked in place of the chair.
+- **G16** (a stale retry record blocks the open). Cause: a record's historical entities are checked against today's
+  scene rules and any failure blocked the project (`workspace/src/envelope.ts`). Change: in a v4 load, a record whose
+  historical entity payload fails the rules is dropped (`validateRetryBlock`'s `dropped`; other record faults still
+  block) and the open names it in Problems, `retry_record_dropped`, with its request id, file and the rule's words
+  (`store-v4.ts`, `session-v4.ts`); the file keeps it until that scene's next save, which writes the block without
+  it. Tests: `tests/integration/retry-records/stale-record.test.ts` (a project on disk whose scene record's entity
+  holds an unknown field, opened over HTTP by a real backend: the session opens, Problems names the record, the
+  object it made is there, the next save drops it; without the fix the open answers 503 `retry_records_invalid`);
+  `request-json-validation.test.ts` R13b and R13c rewritten from "blocked at reopen" to "dropped, the project opens"
+  (the behaviour G16 changes).
+- **X1** (`setMaterial` without `voxel.id`). Change: the command fills the id before validation
+  (`commands/src/material-ops.ts` `withVoxelId`): the material's own id if it has one, else `freeVoxelId` over the
+  records and the ids the world cells hold, which the workspace reads from the region files only for such a command
+  (`command-v4.ts`, `heldMaterialIds`); the stored record and the answer's `change.next` hold it. Test
+  `tests/integration/voxel-world/material-voxel-id.test.ts` (over HTTP; cells hold ids 1 and 2 with no record, a
+  record holds 3: the new material gets 4, stored on disk; a resend keeps 4; the next gets 5). Without the id fill
+  the command is refused `field_missing`; without the cell read it takes 1.
+- **X2** (a decal-only trim sheet). Change: `trimSheetErrors` accepts `rows: []` when the table has cells
+  (`project-model/src/trim-sheet.ts`); every reader of `rows` iterates it, so each takes none (the safe mip level is
+  the sheet's deepest, no row warnings, no slot found). Tests: `trim-sheet.test.ts` "a decal page" (valid only with
+  cells, canonical, readers; the Texture Designer's decals-only layout imports) and `decals.test.ts` (a project whose
+  decal material's sheet has no rows validates, ships the sheet, samples its cell). Without the fix all three fail.
+- **X4** (strength on smooth and flatten). Change: edit command version 6 adds `strength` (0 … 1, absent 1, left out
+  when 1) to a `smooth` or `flatten` brush (`voxel/src/edit-command.ts`); the surface stroke's weight is multiplied
+  by it (`edit-surface.ts`). Strength 1 gives exactly today's cells; strength 0 is accepted and changes nothing, so
+  the route refuses it `no_change` as any stroke that changes no voxel. The world mode's Sculpt panel shows Strength
+  for Smooth and Flatten (default 100 %), and the brush tool sends it under 1. Tests: `edit-strokes.test.ts`
+  "version 6" (fields; 1 equals v5 cells byte for byte; 0 writes nothing; a half flatten goes half way, equal cells
+  twin and redo), `tests/integration/voxel-world/brush-strength.test.ts` (over HTTP: the oracle's cells on disk for
+  0.25, equal cells again after an undo, today's cells at 1, `no_change` at 0), `voxel-brush.test.ts` and
+  `voxel-brush-tool.test.ts` (the command and the panel's uses). Without the weight change the quarter stroke writes
+  today's cells and the tests fail. The editor's own expected commands move from `v: 5` to `v: 6`.
+
+Nothing stored, shipped or validated beyond X1, X2 and X4 as worded. Docs: `features/voxel/materials.md`,
+`agents.md`, `edits.md`, `world-editor.md`, `features/decals.md`, `features/projects.md`, the MCP tool text, the
+render spec (X1), the format spec's "Stroke command v6", `format-versions.md` (edit command 6, X2), `voxel-engine.md`.
+
+**Check**: generators (references for the new fields), build, lint, docs check by hand; `tools/gate.sh check` RED,
+327 s (`gate-check-20261202-054358`): `tools/voxel-bench/edits.test.ts` held version 6 as the next unknown edit
+command version, which X4 makes a read one; the test now names 7. `check --failed` GREEN, 37 s
+(`gate-check-20261202-054940`).
+
+### 49f.2
+
+**Cause.** Two halves of G23 (survey row; Temporal's `residence`). (1) `VoxelFloors.riseAt` (runtime
+`voxel-floor.ts`) took the first hit of a ray down from 4 m over a body's feet and accepted every collider of the
+world, a structure grid's `voxel:<world>:grid-N` among them: a body standing on a room's floor under a ceiling lower
+than 4 m was lifted onto the roof when the world's fine ground replaced the coarse floor under it, though the comments
+said "holds the body inside it". (2) `collisionReadyAt` (runtime `voxel-world-host.ts`) asked only the world grid's
+collision ring, so a body placed in a house whose grid had not streamed in was let go on the world's ground under it
+and fell through the house's floor.
+
+**Change.** (1) `riseAt` takes a cell reader from its host: no lift unless the cell just over the feet (5 cm) is a body
+(material not air, a body role by the role traits table; the structure's cell where it is not air, else the world's,
+as `ctx.voxels.get` reads it); then it climbs half a cell at a time to the first open place (at most `FLOOR_LIFT_M`)
+and meets the fine collision by a ray down from there, so the lift never crosses open space. (2) `VoxelGridHost
+.collisionReadyAt` (runtime `voxel-grid-host.ts`): true where the grid's files hold nothing in the point's chunk
+column (or nothing within the ring's height of the body); else the grid's collision ring's `columnSettled` over its
+own chunks (`counts`, a new optional filter of `CollisionRing.columnSettled` in `voxel/collision-ring.ts`: chunks past
+the box its files hold are never streamed), each chunk counted once its ground was whole (all sections' results, or
+its collision-only result) and built into the grid's one body (`GridBody.built`: its parts go in at the end of the
+task). The world's `collisionReadyAt` is the world's answer and every grid's. The ground is latched (kept until the
+chunk unloads) because a grid chunk's `chunkReady` was seen to go false again: with the body lifted onto the roof (the
+old lift), the chunk's top sections, stranded while the focus was low, read as waiting for the chunk over them once
+the focus rose within the same chunk (the plan wants it, no read was asked: no replan), and the collision-only result
+had already gone; without the latch the body stood held for good.
+
+**Tests** (`tools/voxel-bench/collision-ready.test.ts`, the runtime's world host over region files on disk, real
+workers, the far cache's floor from memory as before, Rapier; a flat 128 m world and a closed 6 × 5 m room by the
+building generator, 3 m from floor to ceiling, in grid 1; neutral fixtures). Each was run with its fix taken out:
+- "a body standing on a room's floor under a 3 m ceiling stays there": world reads held, the body rests on the room's
+  floor (0.5 m) over the coarse floor; the world's chunks let in, the floor is handed over (4 hand-overs), no lift,
+  the body stays within 0.1 m of the floor. With the old ray: lifted to 4.0 m (the roof); the test fails ("no lift").
+- "a body the fine ground holds inside it ... is lifted out onto it": the far cache made from the same ground 2 m lower,
+  the body rests at −1.99 m inside the fine ground; at the hand-over it is lifted once to 0 and rests there (today's
+  case kept). With the lift taken out it stays inside and falls (−3.99 m, not grounded): the test fails.
+- "a body placed in a room whose grid has not streamed in waits for the grid's floor": the room 3 m up on its own, the
+  grid's reads held; with the world's ground in place the body is held 60 steps where it was placed
+  (`collisionReadyAt` false), then the grid's reads let in, it is let go and rests on the room's floor (3.5 m), never
+  lower. With the grid check taken out it is not held and falls: the test fails.
+
+The rig opens the world round the body's place: opened at the origin and moved before its held reads were let go, the
+world grid's chunk under the body's chunk (−16 … −32 m) was never read and the column never settled (the floor kept
+holding the body); seen only with reads held across the move, not chased here (noted for after).
+
+**Check**: generators (no change), build, lint, docs check by hand; `tools/gate.sh check` GREEN, 322 s
+(`gate-check-20261202-061421`).
+
+### 49f.3
+
+**Cause (G29).** Reproduced with the runtime's world host, real workers and a neutral house by the building generator
+in grid 1, the focus on a body on its floor (load ring 32 m high): the house's chunk was resident, collided and counted
+ready, yet its walk graph had no chunk and `findPath` answered `unknown (from)`, as Temporal saw. `WalkGraph.make`
+needs every section's result; the house's top sections reach the chunk over it, which is past the ring's height and
+never coming, so they are stranded (drawn and collided as the world's edge, `chunkReady` true) and the chunk was never
+made. The world's ground chunk had the same at its bottom (its lower sections reach the chunk under it): the world
+grid's graph was empty too. Not collision-only results (the survey's inference): they are a body's stand-in until the
+full results come. A second way to `unknown (from)`: a query asked while a resident chunk's results are still being
+derived read it as not loaded (nothing waited for it).
+
+**Change.** `WalkGraph.make` reads a stranded section as not known (`VoxelStreamer.sectionStranded`, from the section
+derives' own rule) and makes the chunk from the sections that have results (none: not known). `WalkGraph.stale` also
+holds a resident chunk with no part whose level-0 results are coming (`VoxelStreamer.resultsComing`: not ready, not
+stranded, near only within the detail ring's reach), so a query reading it waits, as for an edit's chunk;
+`anyStale` keeps those a query read until they are made, so a path across structure grids waits for the grid too.
+
+**G22.** A game observation section `voxels` (`GAME_OBSERVATION_SECTIONS`; runtime `voxel-observe.ts`,
+`RuntimeInstance.voxelObservation`, the sim access's `voxelObservation` over the worker's `voxels.observe` query, the
+preview's observation): a world's rooms (enclosed regions as `regionAt` answers them, nearest the first player first),
+the portals on their boundaries (as `portalsOf`, a door prop's state with each) and the newest path answers the scripts
+were given. `OpenRegionStitch.regionList` lists the regions. Door objects stay outside the walk (documented in
+`features/voxel/scripting`).
+
+**Tests** (each run with its fix taken out):
+- `tools/voxel-bench/grid-walk.test.ts` "walks a chunk whose sections at the load ring's height are stranded": the
+  house's and the ground's chunks have stranded sections; both are walked; a path across the house's floor and one on
+  the ground in front are `found`, the first inside the walls. With stranded sections read as before: no part for the
+  house's chunk (the test fails at `chunkAt`).
+- same file, "a path asked while the house's chunk is resident and still deriving waits": the house chunk's derives
+  held in the gated worker; the path is not answered for 30 steps, then `found` once they land, not `stale`. Without
+  the wait: answered at once `unknown`, reason `from` (Temporal's answer).
+- `tools/voxel-bench/world-host-grids.test.ts` "a game observation lists the houses' rooms ...": three houses (0°,
+  30°, 45°), a shut door prop in one: `voxelObservation` lists three rooms, each equal to `regionAt`'s answer from
+  inside and naming its grid; each room's one portal joins it to the outdoors, the shut door's naming its prop; the
+  three paths the script was given, as answered. Without the path record: no paths (fails); without the room listing:
+  `roomCount` 0 (fails). The rig's ring is 64 m: at 40 m the 45° house's room is `unknown`, D928.
+
+Nothing stored, shipped or validated beyond an observation section. Docs: the MCP tool text, `features/voxel/scripting`,
+`voxel-engine.md`. D928 opened (regions skip a chunk with a stranded section).
+
+**Check**: generators (the limits page's new observation bounds), build, lint, docs check by hand; `tools/gate.sh
+check` RED, 322 s (`gate-check-20261202-064727`): `tests/integration/m28-coop/co-op.test.ts` reads the runtime's
+private `captureWorld`, which this item had folded into its one caller to keep `RuntimeInstance` within its member
+ratchet; restored, and `onInactiveChanged` (one caller, no reader) folded instead. `check --failed` GREEN, 36 s
+(`gate-check-20261202-065525`).
+
+### 49f.4
+
+**Built (X3 as worded).** `deleteVoxelWorld {world}` and `renameVoxelWorld {world, to}`: voxel world ops (in
+`VOXEL_WORLD_OPS`, so the editor, MCP and the wire carry them) applied on the project's undo line
+(workspace `voxel-world-names.ts`, two new step kinds in `undo-timeline.ts`). The objects naming a world are read once,
+project-model `worldReferences` over `WORLD_NAMING_COMPONENTS` (`voxelWorld`, `voxelStructure`, `waterBody`,
+`fogBody`; splines and stamped objects take their scene's world). Delete refused `world_in_use` with `named`; rename
+refused `world_exists` for a folder or a name objects use, `invalid_request` for a bad or the same name. The rename's
+scene edits ride its answer (`scenes`) and each goes on the change feed (backend `voxel-routes.ts` `onScenes`,
+`session-routes.ts` for a step); the structure follow-ups skip a step that only moved a folder (`moved`).
+`VoxelWorlds.release` lets go of a world (queued commands waited for, a full far build cancelled, a fine bake stopped,
+the world closed, its by-name state dropped); `renamed` keeps the bake level and sea last seen under the new name, so
+a rename starts no bake and rewrites no sea. `VoxelWorlds` stayed within 80 members by moving five scene lookups
+(placements, structures, sea, water and fog bodies) to module functions. Editor: `ui/VoxelWorldNames.tsx` beside New
+world… (`session/voxel-world-names.ts`; the world list from `queryVoxels`). Manual (creating, limits), the op
+reference, MCP text, the format spec (X3 entry) and voxel-engine.md updated. Nothing stored beyond X3.
+
+**Proven by.** `tests/integration/voxel-world/voxel-world-names.test.ts` (real backend over HTTP, files on disk; a world
+with ground, a structure grid and a built far cache, named in two scenes): rename moves folder and far cache (every
+hash equal under the new name), rewrites all three objects, the old name is 404; one undo puts hashes and names back,
+redo and undo again exact; refusals (taken folder, name only objects use, bad, same, missing); delete refused while
+named, `named` lists all three objects; an unnamed world's delete removes folder and cache, undo restores every hash,
+redo, undo. `packages/workspace/src/voxel-world-names.test.ts` (real service and line, the real far build held after it
+read the world): a delete and a rename sent while the build is in flight answer at once; once the build ends nothing is
+under either name; the world (undone, or renamed) builds its own. project-model `worldReferences` (all four components,
+a scene given twice); editor `voxel-world-names.test.ts` (args, messages, the offered worlds). Broken on purpose, each
+failed: the delete check skipped (refused test red), the rename undo's scene undos skipped (rename red), the undo not
+moving the far cache back (delete red), the build's cancel skipped (both workspace tests red). Over HTTP the in-flight
+case cannot be held (a source-run backend builds far caches in process, blocking for the whole build): it is the
+workspace test. The world menu's look is unverified (no picture taken).
+
+**Check**: generators (the op reference and MCP pages), build, lint, docs check by hand; `tools/gate.sh check` RED,
+328 s (`gate-check-20261202-072434`): `tools/manual-voxel-chapter.test.mjs` wants a heading of the voxel chapter for
+every voxel world op the MCP text names (`renameVoxelWorld`, `deleteVoxelWorld` were missing); the heading added
+(`creating.md`, "Rename or delete a world"). `check --failed` RED, 31 s (`gate-check-20261202-073020`), by the gate's own
+rule, not the test: the file passed alone, but the fix lies in `docs/`, which `tools/gate-failed.mjs` leaves out of the
+code digest (`notCode`), so it judged the file unchanged and order-dependent. The failure was deterministic (the
+assertion named the two ops) and the fixed file passes. For the lead: a unit test that reads the manual is not judged
+right by `--failed` after a docs fix; not changed here.
+The lead made `docs/manual/` count as code in `tools/gate-failed.mjs` (its test extended); `check --failed` then GREEN,
+31 s (`gate-check-20261202-073347`).
+
+
+### 49f.5
+
+**Measured before (2026-12-02, this host, Intel Iris Xe, WebGPU, low tier, 1280 × 720 at the 30 Hz cap).** The bench
+is new: `node tools/voxel-bench/run.mjs play-start [--starter] [--press-connected] [--plays N]` (`play-start-cli.ts`):
+the editor opened on the project, Play pressed, stopped and pressed again, each play read on one clock from the
+press: the start answer's `timings` (the backend; `closure.*` the content closure's stages), the page's own start
+timings (play diagnostics `startTimings`), a recorder in the game's page each animation frame of the voxel draws
+(`__tlVoxelPlay.stats()`: first batch, first near chunk, first far node, near and far counts still for 3 s) and the
+simulation's streaming each second (reads, derives, swaps, the job pool). Staging ran under an 8 GiB cap as production
+does (the texture encoder's pool is then **1 worker**: min(4, cores − 2, ⌊8 GiB / 4 / 1.25 GiB⌋)). JSON and logs in
+`~/.cache/thirdlight-phase49f/work/49f.5/`.
+
+- **Town, cold** (`town-cold-before-1`): staging stopped, the town's assembled texture arrays and what they are made
+  from moved out of `cache/imported/` (every `texture-slots-2-*`, `texture-mean-1-*` and `height-alpha-2-*` folder,
+  99 entries, 315 MB), staging started, the editor opened and Play pressed once it was connected. The browser's caches
+  are cold on every run's first play (a fresh profile: the shader cache too). The far cache was current (not cleared:
+  an 8 km whole build is minutes, made when the world is first opened, not per Play; Play draws near chunks while
+  its far field waits).
+- **Town, warm**: every cache in place, staging started fresh, Play pressed after the Scene view settled (two runs of
+  two plays). **Starter**: a fresh backend with a project made from `templates/starter-3d` (cold by construction: no
+  import cache, no far cache; the editor's Play build made ahead after its file check).
+
+| ms from the press | town cold, play 1 | town cold, play 2 | town warm (4 plays) | starter, play 1 |
+|---|---|---|---|---|
+| start answer (backend total) | **35,884** | 79 | 56–289 | 139 |
+| of it the closure's assets stage (texture arrays assembled) | **35,274** | 17 | 15–22 | 5 |
+| game page made (iframe's time origin) | 35,903 | 81 | 55–352 | 142 |
+| simulation worker ready | 36,538 | 341 | 669–1,029 | 754 |
+| first frame (precompile 24–200 ms in it) | 36,851 | 537 | 919–1,365 | 1,313 |
+| first voxel batch arrived | 36,742 | 782 | 817–1,240 | 991 |
+| **first near chunk in view** | **38,320** | 1,397 | **2,284–13,814** | 3,132 |
+| first far node in view | 40,567 | 1,850 | 2,689–3,739 | 1,328 |
+| near and far counts still 3 s | 45,326 | 23,571 | 8,665–15,687 | 4,309 |
+
+Read: (1) **the minute is the texture arrays**. A Play whose voxel (or slot) texture arrays are not in the import cache
+waits in its start route for every array to be assembled and encoded, one after another (`closureSlotArrays` awaits
+each), on the one encoder worker an 8 GiB process gets: 35 s on the town's placeholder sets, more with the demo's
+eight original-resolution PBR sets (TL-DEMO-03). Nothing is drawn meanwhile and the editor shows nothing of it. The
+encode runs on the backend's host, not the player's: on the RTX 5090 the owner played against this host's service,
+so the GPU does not change it (inferred). It returns after any texture change of a voxel material (a new array key)
+and after a cache is lost. (2) Once the content is there, the page's own stages are about 1 s to the first frame
+(the bundle, the worker's start, the renderer, the precompile); the far field is in view 1.3–3.7 s after the press.
+(3) **The first near chunk varies**: 1.4–3.1 s in four plays, 11.1 s and 13.8 s in two, with the first far node at
+2.7–3.7 s in all; the simulation had read and derived the ring by then (derives rising past 1,000 a second): the
+near chunks round the eye wait somewhere after the derive (next to measure). (4) The minute was not seen warm on this
+host; shader and pipeline compiles are not on the critical path here (precompile 24–200 ms; the browser's shader
+cache is cold on each run's first play).
+
+**Fix 1: a Play waits for no texture encode** (exporter `closure-texture-slots.ts`, backend `texture-slots.ts`,
+`play-m3.ts`). Every slot list's array is now asked for at once (they were awaited one after another), and a Play (or
+the build made ahead of one) asks the assembler for a **stand-in** of each voxel map's array instead of waiting:
+the array itself when it is made (or joinable from its layers as stored), else the newest preview an editor view had
+made of it (held in memory until the array lands), else nothing; when one voxel map has no stand-in, no voxel map
+ships and the worlds draw their plain looks. The array itself goes on being made in the background for the next Play;
+the start answer counts the maps not at full size (`textureStandIns`). An export still waits for every array. A first
+cut shipped the preview made at the start: measured, it waited 15 s behind the editor's queued encodes on the one
+worker (`town-cold-after-2`, previews 14.9–16.2 s each), so the start now never asks for an encode. Proven by
+`tests/integration/play-start/play-start.test.ts` (a real backend over HTTP, a fake editor on its socket, 512² PNG
+textures imported, a voxel world and material): with nothing previewed the first Play answers `textureStandIns: 2`
+and ships no voxel array; once the arrays are made the next Play ships them 512 wide and no stand-in; after a view
+asked for previews of new surfaces, the next Play ships the two previews, 256 wide. Broken on purpose: with the
+stand-ins off (`slotStandIns: false`) the first Play waits and answers no `textureStandIns` (red); with no preview held
+the third Play ships no array (red).
+
+**Fix 2: a level swap's seams go in the near lane** (voxel `stream-seams.ts`). A swap draws nothing new until every
+seam it adds is built, and the swap that first draws the level-0 ring round the focus waited in the mip lane behind
+the far lane's loads and derives of the whole load ring (the pool's queued kinds in the slow plays: `load/far` 40–89,
+`mip/mip` 140–217, `seam/mip` 22 waiting for 10 s; the near chunks then landed 1–2 s after the far field finished,
+`town-warm-diag-1..3`). Proven by `tools/voxel-bench/stream-first-swap.test.ts` (real workers, region files): the
+levels first drawn without level 0, then one worker kept busy with far-lane jobs and level 0 let in: the swap that
+draws it lands, seams built, while far-lane jobs still wait. With the seams back in the mip lane no swap draws level 0
+in 400 updates (red).
+
+**Measured after** (same host, cap, tier and bench; staging under 8 GiB; the town's texture caches moved aside again
+for each cold run and every original put back after the last; `town-cold-after-4`, `-5`, `town-warm-after-lane-1`,
+`starter-after-1`):
+
+| ms from the press | town cold, play 1 | town cold, plays 2–3 | town warm (5 plays) | starter, plays 1–2 |
+|---|---|---|---|---|
+| start answer | 752–1,581 (was 35,884) | 85–165 | 78–1,486 | 56–155 |
+| of it the texture arrays (`closure.assets.arrays`) | 29 (was 35,274 for the assets stage) | 24–28 | — | none (no voxel arrays) |
+| first frame | 2,779 | 560–908 | 487–2,396 | 770–1,290 |
+| **first near chunk in view** | **2,711–3,930** (was 38,320) | 1,429–2,129 | **1,434–3,662** (was 2,284–13,814) | 2,469–3,354 |
+| first far node in view | 3,950–4,425 | 1,840–2,666 | 1,944–4,077 | 930–1,510 |
+| near and far counts still 3 s | 36,654 | 24,555–33,451 | 25,519–35,931 (was 8,665–15,687) | 3,304–3,354 |
+
+The first voxels draw within 4 s of the press on every start measured. The cold town's first Play draws its plain
+looks (`shots-cold/play-1.png`, opened: the ground and walls near-white, the kit roofs coloured: a voxel material's
+plain look is white where its surfaces have textures); its second Play drew the preview arrays an editor view had
+asked for (`play-2.png`, opened: the town textured, softer). The counts settle later than before (25–36 s against 9–16
+s): the near ring now arrives in more, smaller swaps while the outer ring loads, and each changes the counts the
+settle reads; nothing is missing at the end (the same final counts). Not reproduced here: a minute warm; the owner's
+RTX 5090 Play ran against this host's backend, whose encoder (one worker under 8 GiB) is what the minute was
+(inferred, not measured on the owner's machine).
+
+**TL-DEMO-03: the stage a start prepares** (backend `play-start-progress.ts`, protocol `PlayStartProgress`, editor
+`session/play-start-watch.ts`, the toolbar, MCP `tools.ts`). Proven by `tests/integration/play-start/play-start.test.ts`
+(the stage named from the stages ended so far, the closure's inside; over HTTP every reading taken while the first
+start ran named a known stage, in the start's order; idle answers `starting: false`) and
+`packages/editor/src/session/play-start-watch.test.ts` (read each interval until stopped, the stage shown in whole
+seconds, a failed read skipped, a refused start's notice naming its stage). `tl_play_start`'s `startProgress` on a
+timeout is not proven by a test: no start could be held long enough in Node to time out deterministically (a 2048²
+texture changed on disk did not hold the check stage past 100 ms); the first cut dropped the progress when the
+caller's connection closed, found while trying, and it now lives until the route ends.
+
+**`ctx.scenes.ready`** (runtime `voxel-ready.ts`, `voxel-worlds.ts` `readyFor`, `runtime-scenes.ts`, `scene-control.ts`;
+voxel `nearFieldDraws`). Proven by `tools/voxel-bench/world-host.test.ts` "a scene ready after it is loaded" (a runtime
+with a world streaming region files through real workers, Rapier): the start scene's `ready` is false until the near
+field draws its focus chunk and true from then on (never true while it did not), an empty scene loaded later is ready;
+a load with `waitReady` shows `settling` while its world is in and not ready and ends on a ready scene. And
+`collision-ready.test.ts`: a world is not ready round a body whose column is not settled, and is once it settles.
+Broken on purpose: readiness ignoring the worlds (both runtime tests red); `waitReady` ignored at arrival (the
+transition test red). Docs: the game-flow concept page, the Play tools page, the generated script reference, MCP text.
+
+**Check**: generators (the script and graph reference, the behavior typings, MCP text), build, lint, docs check by
+hand; `tools/gate.sh check` RED, 340 s (`gate-check-20261202-085436`): `tests/visual-script/catalogue.test.ts` (its
+stand-in `ctx.scenes` had no `ready`: given one, as for the other scene reads) and `tools/manual-links.test.mjs` (the
+reference generator paged the script types anew as `ctx.scenes` grew, and the voxel scripting page linked two pages by
+their old names: relinked). `check --failed` GREEN, 35 s (`gate-check-20261202-090031`).
+
+### 49f.6
+
+Measured 2026-12-02 on staging's town at low (the Iris Xe, the 30 Hz cap) with the switches that exist
+(`?voxelLight=off`, `?surfaceRead=level0|coarse`, `?voxelVolume=rays:16`, `liveMs:10,idleMs:5`), medium and high, the
+cache edits and the headroom orbit; the far cache current (revision 1337 = the world's). The finding page:
+`docs/research/lighting-diagnosis-49f.md` (runs, settle and dispatch tables, every picture by path with its reading,
+the causes ranked, the cost per tier); raw output `~/.cache/thirdlight-phase49f/work/49f.6/`. In short: the settle is
+the update's dispatch bound by one thread's latency (2.5–3 ms whatever it holds) read by the pacing as a cost a brick,
+so it holds 3–4 bricks a frame in a room (settled 16–32 s at low; 2–8 s with the share at 10 ms); it shows because a
+restart keeps the old light nearest first, an unlit brick reads the bright outdoor ambient, and refining runs for
+minutes. The blotches are four rays a face of a small bright source with a quarter of the history kept and a filter
+that fades first; level 0 holds them, the coarse levels leak; outdoors part is the placeholder textures. With the
+volume off the sun and lamps are lit as before; rooms read the street's ambient. Cost at low: the update 5.29 ± 1.69
+ms at the orbit, the read about +2 ms of near. The lighting phase: `docs/plan-phase-49g.md` (PROPOSED: options A fix
+the volume, B direct only at low, C a screen-space hybrid, D a bake; five questions). No product code changed. Bench notes: the
+headroom run with the volume off read no GPU numbers; a backend left by 49f.5's starter bench (pid 1774574, its own
+scope) was running and was not touched.
+
+**Check**: generators (no change), build, lint, docs check by hand; `tools/gate.sh check` RED, 321 s
+(`gate-check-20261202-095202`, load mean 9.5): `tools/voxel-bench/fluid-physics.test.ts`, the ambient sound test, placed
+the block's falls loop at x −14 against −14.5. Not this item's change (docs only): the test's wait for the four falls
+steps the game, so the ambience swept meanwhile, and a sweep that ended while one side's chunk was arriving started the
+loop where three falls pooled; a loop keeps the place it started at (49b's rule, kept). The test now begins the
+ambience again once the block is loaded (`ambience.reset()`), so its loops are placed from the whole block; the
+product is unchanged. `check --failed` GREEN, 113 s (`gate-check-20261202-095807`).
+
+### 49f.7
+
+**TL-DEMO-05** (`tools/voxel-bench/structure-opening-frame.test.ts`, 3 tests): a neutral 16 × 12-cell house authored
+from (0, 0) with a 1-cell gable overhang, a 1 m door on each of its four edges (0 and 1 run forward, 2 and 3
+backward), anchored as `createEntity` anchors it. (1) Each opening's `openingCells`, its generated `opening` cells and
+its `openingFrame` equal the span counted apart from the engine (`at` cells from the edge's start toward its end) on
+the stored outline, and the frame of the definition as sent lies exactly the overhang's cells off. (2, 3) Placed off
+the origin, unturned and at 30°: the runtime's point read (`structureAt`, `ctx.voxels`' rule) answers opening inside
+the frame's span and wall past it, and rays through the wall against the grid's colliders (each chunk derived and
+given to the grid host's own `GridBody`, now exported for it, in the real Rapier port) pass inside the span and stop
+1 m on at the wall's face past it. Broken: the backward edge's `a − 1 − j` made `a − j` turns (1) red (edge 2 one cell
+off); the grid body placed 0.5 m off on x turns (2) and (3) red. The engine agrees with itself; the demo's offset is
+the anchor: its pump station was sent from (0, 0) with `overhang: 1`, stored from (1, 1) (its scene file), so edge 0's
+`at: 3` is grid cells 4–5, X 2842.0–2843.0 at the object's X 2840, as the demo measured. No product code changed for
+it; the anchor is now written in `docs/manual/features/voxel/structures.md` and `agents.md` (§7: default chosen).
+
+**TL-DEMO-06**: not reproduced. One bench editor Play (`run.mjs play-start --starter --plays 2`, capped scope, this
+host's Iris Xe, WebGPU; the bench now also records any console line naming an external image, with its type and
+frame) logged no `CopyExternalImageToTexture` warning. Read, with no closed or wrong-kind image found reaching an
+upload: the editor's Scene view textures (`scene-assets.ts`, ImageBitmaps freed with their last holder), the game
+page's (`material-library.ts` `decodeTexture`, the same holds; sampler copies are dropped before or with their
+source), the model thumbnails (their bitmaps closed after the frame that drew them), the crack layers (a bitmap read
+into bytes, never uploaded), the sky (its equirect copy made from the held texture, held for the environment's life),
+the editor's icons (canvases). Left unconfirmed. The same run logged a different error in the editor's own page:
+D929 (an empty fragment output struct, a node material's pipeline invalid), also in 49f.5's starter run; not traced.
+
+**Check**: generators (no change), build, lint, docs check by hand; `tools/gate.sh check` GREEN, 326 s
+(`gate-check-20261202-101151`).
+
+### 49f.8 close fixes
+
+The review's findings (§7, "49f-a independent review"), fixed on `phase-49f-a` (0719ab2a, 22845e06, 2ee01507). Each
+test was run with its fix taken out and went red as said.
+
+- **D930, readiness that always comes** (runtime `voxel-ready.ts`, `runtime-scenes.ts`, `voxel-world-host.ts`'s
+  `opening` read). A world is ready round a focus outside its box once the box's nearest chunk draws, or at once when
+  that chunk is past the load ring round the focus; a character outside the world waits for nothing; a world that
+  could not be opened (warned) holds nothing up. A `waitReady` transition ends after `SCENE_READY_WAIT_S` (30 s of game
+  time, §7) and reports `scene_ready_timeout`. Proven by `tools/voxel-bench/world-host.test.ts` (real workers, region
+  files, Rapier): a scene naming a world whose open fails and a world whose focus is 10 km over its top ends its
+  `waitReady` transition ready (red with a failed open read as not ready, and red with the focus chunk asked as before:
+  the transition then ran to the bound, not ready); a world whose open never answers keeps the transition `settling`
+  and then ends it at the bound, not ready, with the problem (red with the bound taken out: settling for twice the
+  bound). Not tested: a character standing outside the world (the harness has no character). Docs: game flow, the
+  script reference (`ready`, `waitReady`).
+- **D931, rename or delete under a Play** (workspace `voxel-world-names.ts`, backend `backend.ts`). Refused
+  `world_in_play`, naming the Play, while the running Play's content names the world; after the Play stops the rename
+  goes through. Proven over HTTP in `tests/integration/play-start/play-start.test.ts` (a real backend, a fake editor):
+  rename refused, the folder unmoved; with the object naming the world deleted, delete refused too; after stop, the
+  rename moves the folder (red with the check taken out: the rename answered 200 during the Play). Docs: creating
+  ("Rename or delete a world"), MCP text, the op's answer doc.
+- **D932, the first Play's stand-in** (backend `texture-slots.ts` `standIn` and `base` sharing `baseColours`,
+  `height-alpha.ts` `meanKnown`, `texture-encode.ts` `solidKtx2Array`; exporter `closure-texture-slots.ts` passes each
+  voxel map's neutral via project-model `voxelMapAbsentLayer`). With no held preview a map ships its layers' mean
+  colours, one 4 × 4 block a layer (§7); the plain look is left only for a map whose stand-in could not be encoded. On
+  a server with no encoder, the first stand-in of a project writes a `converter_unavailable` Problems line. Proven by
+  `packages/backend/src/texture-slots.test.ts` (real service and files, the inline encoder; texels read back by the
+  pinned Basis transcoder): the stand-in's layers equal the `base` colours the editor's route answers, ±2; with no
+  encoder and no means known the texture layer draws the neutral asked for and the constant its own, and Problems hear
+  it once over two stand-ins (red with the stand-in left null: no stand-in; red with the line not told). And the
+  play-start HTTP test: the first Play now ships both maps 4 wide, albedo layers the placeholder textures' sRGB means,
+  normal layers a flat normal or their own mean (red with the stand-in left null: `{}` shipped). Docs: Play tools,
+  MCP text; the stand-in fields documented as voxel map names (`play-m3.ts`, `content-closure.ts`).
+- **The progress test** now needs one named stage read while the start ran (red with the route always answering
+  `starting: false`: "no progress reading named a stage").
+- **`ANSWERS_KEPT`** is defined once (workspace `voxel-world-answers.ts`), imported by the four users.
+- **The Play button** is disabled from the press (editor `session/play-start-watch.ts` `startPlayOnce`, used by
+  `usePlaySession`): the pressed state shows at once and a second press while a start is open sends nothing. Proven by
+  `play-start-watch.test.ts` (red without the pressed state: nothing shown; red without the guard: a second start
+  sent). The button itself is not rendered by any test (no editor UI test renders the toolbar).
+
+**The picture** (`node tools/voxel-bench/run.mjs play-start --press-connected --plays 1 --shot …`, capped scope;
+staging at 8 GiB, its far cache current (queryVoxels: `far` current) first; the town's 58 `texture-slots-2-*`,
+`texture-mean-1-*` and `height-alpha-2-*` entries moved aside, staging started, Play pressed once connected; then
+staging stopped, the 15 entries the run made removed and the 58 put back, the list checked equal):
+`~/.cache/thirdlight-phase49f/work/49f.8-fix/shots-cold/play-1.png`, opened, against 49f.5's
+`work/49f.5/shots-cold/play-1.png`. **Sees**: the cold first Play's town in colour: green grass on the valley and
+hills, grey rock on the steep slope, brown-pink dirt patches, the river bed grey, brick-red and brown walls, one grey
+stone house, red roofs; where 49f.5's was white ground, white hills and white walls with only the roofs (kit pieces)
+coloured. **Wrong**: surfaces are flat colours with no texture detail (expected of a mean; the arrays land at the next
+Play); a few gable ends and one house side still read white or near white (likely materials whose mean is light: not
+traced); faint horizontal banding on the near grass (the terrain, not the stand-in: 49f.9's); the camera stood
+elsewhere than in 49f.5's shot (a different start point in the bench's timing), so the two are not the same view.
+**Sure**: that the ground and walls are no longer the plain white, yes; that they are the mean colours and not a
+preview, likely, not proven: the start answered in 1.9 s (`closure.assets.arrays` 283 ms), long before a preview (15 s
+each in 49f.5), and the bench does not record `textureStandIns`. First near chunk 4.1 s, first far node 4.6 s from the
+press (`town-cold-means-1.json`), in the range 49f.5 measured after its fix.
+
+**Check**: generators (the graph reference pages followed `ready`'s text), build, lint, docs check by hand;
+`tools/gate.sh check` RED, 332 s (`gate-check-20261202-105434`): `tests/integration/voxel-world/voxel-sea.test.ts`, its
+`editVoxels` POST right after a far build waited for failed in 28 ms with `UND_ERR_SOCKET` (other side closed): fetch
+reused an idle keep-alive socket the server had closed meanwhile, as 49b.6 found for the file's GETs; nothing of
+this change's. The file's `post` now sends once more on such a socket when the command carries a request id or is a
+query (harmless: a kept answer is given again). `check --failed` GREEN, 55 s (`gate-check-20261202-110208`).
+
+### 49f.8 phase run
+
+**The run** (`gate-phase-20261202-110401`, at bda991ab): build 25 s, lint clean 90 s, unit RED (1 failed, 1021 passed,
+4 skipped, 589 s: `tools/voxel-bench/world-host.test.ts`), boot 5 passed (26 s), perf recorded (30 fps, GPU frame
+22.96 ms, page heap 599 MiB), pictures RED (53 of 54 taken and settled: E6 did not settle), 2961 s, memory peak 10.6 GB.
+
+- **`world-host.test.ts`, the path past the ring answered `unreachable`** (expected `unknown`). Cause: 49f.3 walks a
+  chunk whose sections are stranded (a chunk at the load ring's side: its outer sections reach the chunk past the
+  ring), and its stranded cells stand nobody; a step from the chunk's known cells into them landed on nothing, so the
+  ring's side had no frontier and a search out of the ring ran out of graph: `unreachable`, which a game reads as no
+  path at all (the module's own rule: unknown is not unreachable). Fix (voxel `walk-graph-cells.ts`, `walk-graph.ts`):
+  a chunk's part notes its sections not known (`unknownSections`); a step into one sets the stepper's `unknown`, as a
+  step into a chunk not known does; the chunk's own cells that step into them (`innerFrontier`), and a neighbour's
+  cells stepping into them across a face, are frontier. Test: `walk-graph.test.ts` "answers unknown, never
+  unreachable, past a chunk at the ring's side whose outer sections are stranded": flat ground walled on three sides,
+  chunk x 1's outer sections stranded; the path out (both levels) answers `unknown` ending at x 47, the reach
+  `unknown`. With the section check taken out: `unreachable`, as the run saw.
+- **Same file, the frame profile's pool had 4 workers** (expected 2): the path case failed before its
+  `h.rt.dispose()`, so its pool stayed open and `livePoolQueues` summed both. No change of its own: green once the path
+  case is.
+- **The file run once after the fix** (capped, `TL_UNIT_SET=slow`): 16 of 16, 26 s. The walk files (`walk.test.ts`,
+  `grid-walk`, `walk-feed`, `walk-graph-town`, `world-host-grids`, the voxel package's walk tests): 55 green.
+- **E6 UNSETTLED** ("streaming (chunks/bricks 246/17992)" at its 120 s). Traced with the screen's own reading every
+  poll and the Play's LOD counters (four runs, the trace not committed): the Perf far camera orbits and never stops, so
+  the near field's levels flip every ~10.5 s (two level-1 nodes split into 8 level-0 chunks for ~3 s, then join
+  again; `levelChanges` +1 a flip, no node lost, no derive: the levels' hysteresis against the orbit's 24 m sweep).
+  Between flips the counts are still for 3 s, but the light volume's stale bricks rise again every ~10 s and drain at
+  ~100–150 a second, so E6 settles only when a drain beats the next rise: 59 s, 100.5 s, 69.9 s and one unsettled run
+  on the same code (E6 took 55–100 s in the last seven phase runs and was unsettled once before). With the swap seams
+  back in the mip lane (49f.5's change undone, built and run once): 99.6 s, the same pattern: not 49f.5's. Not fixed
+  here: the drain is the light volume's pacing (D852, plan 49g, proposed); D835 narrowed with this trace. The settle
+  timeout is unchanged.
+- **E6 retaken once** (e899d63f, capped, staging's far cache current: revision 1397 = 1397):
+  `~/.cache/thirdlight-phase49f/work/49f.8-run/e6-retake/E06-play-profiler.png`, settled after 69.9 s; opened, against
+  49b's (`gate-phase-20261202-011917`). **Sees**: Play running on the town, red-roofed houses with brick-red and brown
+  walls, the grass valley and rocky hills, the Profiler under it: page and simulation bars, GPU render passes 95 %, the
+  frame's spans; Problems 1 (49b's: 6). **Wrong**: the camera at another point of its orbit (it settled 30 s earlier),
+  so not the same view; the nearest walls read softer than 49b's white-and-timber fronts (another side of the houses,
+  not traced); the valley's banding (D830). Settled, so the run's red is not repeated in this retake; it stays a race.
+
+**Check**: generators (nothing changed), build, lint, docs check by hand; `tools/gate.sh check` GREEN, 324 s
+(`gate-check-20261202-122123`).

@@ -1,17 +1,16 @@
 # Phase 46 brief (shared by every item agent; sub-phases 46a → 46b → 46c)
 
-WORKING COPY (from 49a on): the work is built on the branch of the current sub-phase (`phase-49b`, made from origin/main
-at 26f7ec8e, 49a merged) in the
+WORKING COPY (from 49a on): the work is built on the branch of the current sub-phase (`phase-49f-a`, made from origin/main
+at f9414a5b with plan 49f's commits; 49 merged) in the
 worktree /home/dadmin/projects/thirdlight-p45 (own node_modules and dist/). Work, build, test and gate ONLY there
-(`cd /home/dadmin/projects/thirdlight-p45`). Commit to `phase-49b` and `git push origin phase-49b`. NEVER commit to,
+(`cd /home/dadmin/projects/thirdlight-p45`). Commit to `phase-49f-a` and `git push origin phase-49f-a`. NEVER commit to,
 push, merge into or rebase onto `main`, and NEVER build, test, run a gate or write in /home/dadmin/projects/thirdlight:
 that is main's checkout and production (thirdlight.service runs its dist/). The merge into main and the deploy are the
-lead's, at 49b.6, on the owner's word only. tools/gate.sh in the worktree shares the one gate lock and log folder with
+lead's, at the sub-phase's close, on the owner's word only. tools/gate.sh in the worktree shares the one gate lock and log folder with
 main, so one gate at a time still holds.
-CURRENT PHASE: 49b, the fluid's look, ripples, underwater, far and editor (docs/plan-phase-49.md, items 49b.0–49b.5;
-the lead's prompt names your item; the "49b" section at the very end is your rules, with the "49a" section before it).
-The sections before are history: read only the ones the 49b section names. NEVER start 49b.6 (the close), the merge,
-or anything after 49.
+CURRENT PHASE: 49f-a, the fix pass from the game projects (docs/plan-phase-49f.md, items 49f.0–49f.7; the lead's
+prompt names your item; the "49f" section at the very end is your rules, with the "49a" section). The sections before
+are history: read only the ones the 49f section names. NEVER start a close, a merge, or a later sub-phase.
 TESTS AND GATES (from 47T on; AGENTS.md "Tests and the gate" is the rule, and it replaces every older gate, e2e and rerun
 line of this brief): unit tests prove behaviour (commands over HTTP in Node count); the boot check
 (tests/e2e/boot.e2e.ts, five tests) is the only browser test, and no other is written; looks are judged from pictures
@@ -696,7 +695,7 @@ at D913 (block D900–D949; grep both audit files first). The "49a" section abov
 formats, determinism, tests and gate, timeouts, hand off early, pictures, sizes, work folder, docs, report, done),
 with these changes:
 - READ: AGENTS.md in full; docs/plan-phase-49.md in full (49a's §8 decisions and §9 results are what you build on;
-  its acceptance and the owner's answers: docs/briefs/acceptance-49a.md); docs/architecture/voxel-engine.md;
+  its acceptance and the owner's answers: archive/briefs/acceptance-49a.md); docs/architecture/voxel-engine.md;
   docs/decisions/owner-decisions.md; docs/research/water.md; this brief's "Host rules", the "47a" section's SCOPE
   FENCE and HOW YOU WORK, the "46e-b" section on how anything that draws or lights is looked at, and the "49a"
   section; then only what the lead's prompt names.
@@ -712,3 +711,21 @@ with these changes:
   named in the comment's why.
 - PICTURES: the baseline is 49a's phase-run pack ~/.cache/thirdlight-pictures/gate-phase-20261201-032100/ (L34 and E12
   there are the retakes). A bench "REFUSED" or UNSETTLED picture is a red you fix or report, never pass over.
+
+49f (owner: plan approved 2026-12-02 with notes; 49 merged and deployed at f9414a5b). CURRENT SUB-PHASE = 49f-a:
+docs/plan-phase-49f.md §4 is the item table (the CONTRACT: NEVER edit §4; status in §8's row, at most 400 characters;
+results in §9 under "### 49f.<n>"; decisions in §7 as "default chosen, owner to confirm"). D-rows continue at D928
+(block D900–D949; grep both audit files first). The gaps behind it: ~/.cache/thirdlight-fixpass/survey.md (file:line
+for each item at f9414a5b), the games' own reports copied there (temporal-engine-gaps.md, demo-engine-notes.md). Game
+repos are read only, never edited, never used as test fixtures (make neutral fixtures). The "49a" section holds in full
+(scope fence, determinism, tests and gate, timeouts, hand off early, pictures, sizes, work folder, docs, report, done),
+with these changes:
+- READ: AGENTS.md in full; docs/plan-phase-49f.md in full; the survey; docs/architecture/voxel-engine.md;
+  docs/decisions/owner-decisions.md; this brief's "Host rules", the "47a" SCOPE FENCE and HOW YOU WORK, the "49a"
+  section; then only what the lead's prompt names.
+- FORMATS: only X1–X8 exactly as §3 words them, and only in the item that builds them. Anything else stored, shipped or
+  validated is an OWNER STOP.
+- LIGHTING IS NOT CHANGED in 49f-a (49f.6 only measures, pictures and writes the finding and plan 49g).
+- Work folder ~/.cache/thirdlight-phase49f/work/<item>/progress.txt; TMPDIR ~/.cache/tmp/<item>.
+- PICTURES: the baseline is 49b's pack ~/.cache/thirdlight-pictures/gate-phase-20261202-011917/ (E12, L32, L35, L36
+  there are retakes). A REFUSED or UNSETTLED picture is a red you fix or report.

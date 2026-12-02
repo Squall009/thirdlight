@@ -20,6 +20,7 @@
  */
 import { threadProfiler as P } from '@thirdlight/shared';
 import { runtimeVoxels } from './runtime-voxels';
+import type { VoxelWorldObservation } from './voxel-observe';
 import type { RuntimeArgs } from './runtime-args';
 import { RuntimeSplines } from './splines';
 import { fail } from './runtime-config';
@@ -291,6 +292,7 @@ export class RuntimeInstance implements Runtime {
       detach: (ids, colliderIds, what, how) => rt.entities.detach(ids, colliderIds, what, how),
       playersArrive: (frozen, placeReturning) => rt.entities.playersArrive(frozen, placeReturning),
       notifyLoaded: (frozen) => rt.entities.notifyLoaded(frozen),
+      worldsReady: (ids) => rt.entities.voxels.readyFor(ids),
       removeSpawned: (ids) => rt.entities.removeSpawnedIds(ids),
       copiesOf: (sceneId) => rt.entities.copiesOf(sceneId),
     }, args.sceneRows, args.startBatches, args.sceneList ?? []);
@@ -788,26 +790,26 @@ export class RuntimeInstance implements Runtime {
         const doc = rt.scenes.entityDocument(id);
         if (doc !== undefined) rt.materials.remap(doc, swap);
       },
-      inactiveChanged: (off, on) => rt.onInactiveChanged(off, on),
+      // Objects were switched off or on (with their children): the blocks skip them, their colliders leave the physics
+      // world (and come back where they are now), their scripts and animators stop ticking (read per step), the
+      // renderer hides them (`hiddenEntities`).
+      inactiveChanged: (off, on) => {
+        rt.blocks?.setInactive(rt.entityAccess.inactive());
+        // Their scripts stop or start ticking.
+        if (rt.script !== undefined) rt.script.ticks.invalidate();
+        rt.chars.activeChanged(off, on);
+      },
       record: (entry) => rt.faults.record(entry),
       stepIndex: () => rt.sim.stepIndex,
     });
   }
 
-  /**
-   * Objects were switched off or on (with their children): the
-   * blocks skip them, their colliders leave the physics world (and come back
-   * where they are now), their scripts and animators stop ticking (read per
-   * step), the renderer hides them (`hiddenEntities`).
-   */
-  private onInactiveChanged(off: readonly string[], on: readonly string[]): void {
-    const set = this.entityAccess.inactive();
-    this.blocks?.setInactive(set);
-    // Their scripts stop or start ticking.
-    if (this.script !== undefined) this.script.ticks.invalidate();
-    this.chars.activeChanged(off, on);
-  }
 
+  /** The voxel worlds' rooms, portals and newest path answers, rooms nearest the first player first (a game observation). */
+  voxelObservation(): readonly VoxelWorldObservation[] {
+    const first = this.controllers.first !== undefined ? this.sim.entities.get(this.controllers.first) : undefined;
+    return this.entities.voxels.observe(first === undefined ? null : first.transform.position);
+  }
 
   /** The run's named counters and the character's health. */
   gameCounters(): { counters: Record<string, number>; health: { current: number; max: number } | null } {

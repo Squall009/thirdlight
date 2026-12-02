@@ -95,6 +95,8 @@ export interface Runtime {
   readEnvironmentBlend?(): import('./environment-blend').EnvironmentBlendView | null;
   /** The committed environment blend as digest text (null until a script changed it). */
   environmentState?(): string | null;
+  /** The voxel worlds' rooms, portals and newest path answers (a game observation's `voxels`; voxel-observe.ts). */
+  voxelObservation?(): readonly import('./voxel-observe').VoxelWorldObservation[];
   /** The run's counters and the character's health. */
   gameCounters?(): { counters: Record<string, number>; health: { current: number; max: number } | null };
   /** Manual driver only; rAF driver ⇒ `tick_not_allowed`. */

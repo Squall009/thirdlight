@@ -890,6 +890,12 @@ export class SessionClient extends SessionClientCore {
     return new Uint8Array(await res.arrayBuffer());
   }
 
+  /** The project's voxel worlds by name (`queryVoxels` without a world: every `voxels/` folder holding one). */
+  async voxelWorldNames(): Promise<string[]> {
+    const r = await this.api<{ worlds?: Array<{ world?: unknown }> }>(`/projects/${this.cfg.projectId}/commands`, { op: 'queryVoxels', projectId: this.cfg.projectId, args: {} });
+    return (r.worlds ?? []).flatMap((w) => (typeof w.world === 'string' ? [w.world] : []));
+  }
+
   /**
    * A voxel world's fine bake as its far info answers it (null: the world asks none, or its far cache is still being
    * built); `run` pauses (false) or resumes (true) it first.

@@ -323,7 +323,7 @@ export function createBackend(
   // ---------- routes ----------
   // The prebuilt play scripts (bundle, worker, physics), read once per build, at digest-keyed URLs.
   const playBuild = createPlayBuildCache(config.previewStaticDir);
-  const { playStartRoute, playStopRoute, playSnapshotRoute, relayRoute, inputRelayRoute, gameControlRoute, gameObserveRoute, warmPlay: warmPlayBuild } = makePlayRoutes({ config, nowMs, logStartup, behaviorCompiler, service, sessions, playContent, plays, relayTimeoutMs, sendJson, sendError, bearerToken, tokenScope, badOriginError, requireAuth, readBody, fullState, workspaceError, connectedOwner, unavailableError, recordProblem, headless, playBuild, ensureImported: assetFiles.ensureImported, textureSlots });
+  const { playStartRoute, playProgressRoute, playStopRoute, playSnapshotRoute, relayRoute, inputRelayRoute, gameControlRoute, gameObserveRoute, warmPlay: warmPlayBuild } = makePlayRoutes({ config, nowMs, logStartup, behaviorCompiler, service, sessions, playContent, plays, relayTimeoutMs, sendJson, sendError, bearerToken, tokenScope, badOriginError, requireAuth, readBody, fullState, workspaceError, connectedOwner, unavailableError, recordProblem, headless, playBuild, ensureImported: assetFiles.ensureImported, textureSlots });
   warmPlay = warmPlayBuild;
   const lightingBake = makeLightingBakeRoute({
     sessions,
@@ -368,11 +368,16 @@ export function createBackend(
     void assetFiles.check(projectId).finally(() => recheckQueued.delete(projectId));
   };
   // One undo for the project: every scene command and voxel stroke on one line, stepped by `undo` / `redo`.
-  const undoTimeline = new UndoTimeline(service, voxelWorlds);
+  const undoTimeline = new UndoTimeline(service, voxelWorlds, (projectId, world) => {
+    const play = plays.activeFor(projectId);
+    return play !== undefined && playContent.forPlay(play.playSessionId)?.voxelWorlds.has(world) === true ? play.playSessionId : null;
+  });
   structureCommands = new StructureCommands(service, voxelWorlds, undoTimeline, stampImageDecode, farJobs.plants?.bind(farJobs));
   // An agent's reads of the worlds, through the same open worlds the commands edit.
   const voxelQueries = new VoxelQueries({ worlds: voxelWorlds, projectDir: (projectId) => service.projectDir(projectId), scenes: storedScenes });
-  const voxels = makeVoxelRoutes({ worlds: voxelWorlds, worldDir: (projectId, world) => plantWorldDir(service.projectDir(projectId), world), projectDir: (projectId) => service.projectDir(projectId), requireAuth, sendJson, sendError, recordProblem, onApplied: (projectId, change) => channel.sendVoxelsChanged(projectId, change), run: (projectId, envelope) => structureCommands!.voxelCommand(projectId, envelope), query: (projectId, args) => voxelQueries.query(projectId, args) });
+  const voxels = makeVoxelRoutes({ worlds: voxelWorlds, worldDir: (projectId, world) => plantWorldDir(service.projectDir(projectId), world), projectDir: (projectId) => service.projectDir(projectId), requireAuth, sendJson, sendError, recordProblem, onApplied: (projectId, change) => channel.sendVoxelsChanged(projectId, change), run: (projectId, envelope) => structureCommands!.voxelCommand(projectId, envelope), query: (projectId, args) => voxelQueries.query(projectId, args), onScenes: (projectId, results, origin) => {
+      for (const m of results) if (m.ok && !m.duplicated) notifyMutationApplied(projectId, m.requestId, m.revision, (typeof origin === 'object' && origin !== null && !Array.isArray(origin) ? origin : null) as OriginDoc | null, m.change, (m as { sceneId?: string }).sceneId);
+    } });
   const { serveEditorPage, dispatchPreview } = makePreviewRoutes({ config, logStartup, playContent, sendJson, parseQuery, serveStatic, previewCsp, locatorBaseHeaders, previewTemplate, previewShellHtml, isolationHeaders, playBuild, openFile: (projectId, file) => service.openBlobFile(projectId, file), onFileChanged, voxels: voxels.reads });
   const { establishSession, listSessions, sessionLog, commandRoute } = makeSessionRoutes({ timeouts, nowMs, service, sessions, sendJson, sendError, bearerToken, tokenScope, requireAuth, readBody, fullState, workspaceError, sessionView, recordProblem, notifyMutationApplied, headless, folderImport, textures, voxelCommand: voxels.command, undoTimeline, structures: structureCommands, voxelApplied: voxels.applied, onOwnerLost: (sessionId: string, detail?: string) => plays.onOwnerDisconnected(sessionId, detail) });
   const library = makeLibraryRoutes({ service, requireAuth });
@@ -403,7 +408,7 @@ export function createBackend(
     },
     voxels: { info: voxels.info, region: voxels.region, plants: voxels.plants, heldIds: voxels.heldIds, farInfo: voxels.farInfo, farRegion: voxels.farRegion, farBake: voxels.farBake },
     lighting: { bake: lightingBake.start, bakeJob: async (req, res, projectId, jobId) => lightingBake.read(req, res, projectId, jobId) },
-    play: { start: playStartRoute, stop: playStopRoute, snapshot: playSnapshotRoute, relay: relayRoute, input: inputRelayRoute, control: gameControlRoute, observe: gameObserveRoute },
+    play: { start: playStartRoute, progress: playProgressRoute, stop: playStopRoute, snapshot: playSnapshotRoute, relay: relayRoute, input: inputRelayRoute, control: gameControlRoute, observe: gameObserveRoute },
     admin: { createProject: adminCreateProject, registerProject: adminRegisterProject, unregisterProject: adminUnregisterProject, projectOp: adminProjectOp, exportProject: adminExportRoute },
     // Everything else is the editor's static bundle. The page gets its (non-secret) config injected here;
     // access tokens are never part of any served page. Cross-origin isolated when configured (Play may then

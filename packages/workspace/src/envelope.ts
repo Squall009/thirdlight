@@ -307,6 +307,16 @@ function bounded(v: unknown): unknown {
 
 // ---- retry block ---------------------------
 
+/** A retry record the open left out (its historical entities fail today's scene rules): its request id, where it was and the rule's words. */
+export interface DroppedRetryRecord {
+  requestId: string;
+  path: string;
+  message: string;
+}
+
+/** The details `validateHistoricalEntities` gives (a record gone stale under a later model, not a corrupt one), with the scene rule's own words. */
+const STALE_HISTORY = new WeakMap<LoadDetail, string>();
+
 /**
  * Validate the retry block: `retention === 128`; `records` an array of
  * well-formed records (fields, types, digest shape, success-payload result
@@ -316,12 +326,19 @@ function bounded(v: unknown): unknown {
  * Every discriminator is validated as a PRIMITIVE before any coercion
  * (a JSON object such as `{"toString":0}` would make `String()` throw a
  * TypeError and abort the whole load).
+ *
+ * With `dropped`, a well-formed record whose historical entities the
+ * current scene rules refuse (written before the model changed) is left out
+ * and named there instead of blocking: a record is only a replay cache, so
+ * dropping one loses nothing of the project, while a block would keep the
+ * owner out of it.
  */
 export function validateRetryBlock(
   retry: unknown,
   sceneRevision: number,
   projectId: string,
   storageVersion: 3 | 4,
+  dropped?: DroppedRetryRecord[],
 ): { ok: true; records: RetryRecord[] } | { ok: false; error: LoadDetail } {
   if (!isPlainObjectStrict(retry)) {
     return bad('retry block must be an object', undefined, 'object', '/retry');
@@ -411,6 +428,11 @@ export function validateRetryBlock(
     }
     prev = applied;
     const resultErr = validateRecordResult(r['result'], rid, applied, projectId, storageVersion, recordVersion);
+    const stale = resultErr !== null ? STALE_HISTORY.get(resultErr) : undefined;
+    if (stale !== undefined && dropped !== undefined) {
+      dropped.push({ requestId: rid, path: at, message: stale });
+      continue;
+    }
     if (resultErr !== null) {
       return { ok: false, error: resultErr };
     }
@@ -982,10 +1004,12 @@ function validateHistoricalEntities(
   if (res.ok) return null;
   const first = res.errors[0];
   if (first === undefined) return null; // unreachable: a failure carries ≥ 1 error
-  return {
+  const detail: LoadDetail = {
     code: 'retry_records_invalid',
     path: base,
     message: `historical entity payload is not a complete project-model entity: ${first.message}`,
     expected: 'a complete entity value (id, optional name, optional parentId, components)',
   };
+  STALE_HISTORY.set(detail, `${first.path}: ${first.message}`);
+  return detail;
 }

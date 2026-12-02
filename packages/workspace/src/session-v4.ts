@@ -229,7 +229,8 @@ export function openV4(
   const loadable = legacy === null ? { state: migrated.state, notes: [] } : upgradeLoadabilityOnOpen(core, dir, thirdlightDir, projectId, migrated.state, legacy, l.preAddressSidecars ?? new Map());
   const session = makeSessionV4(core, dir, projectId, loadable.state, ownership, sceneDir, thirdlightDir, [...notes, ...upgraded.notes, ...migrated.notes, ...loadable.notes]);
   const skipped = (l.skipped ?? []).map((f): RecoveryProblem => ({ code: 'resource_file_invalid', message: `${f.message}; the file was left out of the project` }));
-  if (recovered.problems.length + skipped.length > 0) session.openProblems = [...recovered.problems, ...skipped];
+  const dropped = (l.droppedRecords ?? []).map((d): RecoveryProblem => ({ code: 'retry_record_dropped', message: `retry record ${d.requestId} at ${d.path} dropped (stale since a model change; nothing of the project is lost): entity ${d.message}` }));
+  if (recovered.problems.length + skipped.length + dropped.length > 0) session.openProblems = [...recovered.problems, ...skipped, ...dropped];
   return { kind: 'open', session };
 }
 

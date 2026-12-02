@@ -38,6 +38,8 @@ interface Props {
   onStop: () => void;
   /** The running Play's game mode (a project with modes). */
   playMode?: { current: string; name: string };
+  /** A Play start being answered: the stage the backend prepares and the seconds since the press. */
+  playStarting?: { what: string; seconds: number } | null;
 }
 
 const TOOLS: ReadonlyArray<{ mode: GizmoMode; icon: string; title: string }> = [
@@ -122,9 +124,14 @@ export function Toolbar(p: Props): JSX.Element {
           </>
         ) : (
           <>
-            <button className="tl-btn tl-btn--play" onClick={p.onPlay} title="Start an isolated play preview">
+            <button className="tl-btn tl-btn--play" onClick={p.onPlay} disabled={p.playStarting != null} title="Start an isolated play preview">
               ▶ play
             </button>
+            {p.playStarting != null && (
+              <span className="tl-toolbar__mode" data-play-starting="" title="The Play start the backend is preparing">
+                {p.playStarting.what} ({p.playStarting.seconds} s)
+              </span>
+            )}
             {p.onPlayFrom !== undefined && (
               <button className="tl-btn" onClick={p.onPlayFrom} title="Play from a scene, with script variables or from a save slot">
                 play from…

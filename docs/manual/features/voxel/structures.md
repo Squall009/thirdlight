@@ -53,6 +53,16 @@ All its fields:
 Every number is in cells of the structure's own grid (0.5 m), its object's
 position its cell 0.
 
+A new structure's definition is moved by whole cells when it is made, so its
+grid's cell 0 on x and z is the corner of everything it writes (the roof's
+overhang included); the object's position is not moved with it. A footprint
+sent from (0, 0) with a 1-cell overhang is stored from (1, 1), and the
+building stands half a metre further along x and z than the definition as
+sent. Work out an opening's place (or anything else in cells) from the
+definition the structure holds (the command's answer, or `tl_inspect`), not
+from the one you sent. The editor's drawn buildings place their object to
+allow for it.
+
 - **`footprint`**: polygons `[{id, points: [[x, z], …]}]` with right-angled
   corners; a second polygon makes an L, a T or a wing.
 - **`storeys`**, **`storeyHeight`** (cells a storey, its floor slab
@@ -85,8 +95,9 @@ structure's overrides.
 
 An opening `{id, polygon, edge, storey, at, width, height, sill, prop?}`
 stands on an outside wall: edge `edge` of polygon `polygon` (from point k to
-point k + 1), `at` cells from the edge's start, on storey `storey`, `width`
-by `height` cells, `sill` cells over the storey's floor (0: a door). Its
+point k + 1), `at` cells from the edge's start toward its end (on an edge
+that runs toward −x or −z the opening's cells run that way too), on storey
+`storey`, `width` by `height` cells, `sill` cells over the storey's floor (0: a door). Its
 cells have the opening role: open like air, the edge pieces round them cut
 flush, and they separate rooms. A hole dug through a wall is not an opening.
 

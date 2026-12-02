@@ -151,7 +151,7 @@ Project materials.
 | `materials[].trim.size` | vec2 [width, height] | `[2048,2048]` | 1 – 4096, step 1, px | **Size.** The sheet's width and height in pixels (its textures' level 0). (required) |
 | `materials[].trim.texelDensity` | number | `512` | 1 – 65536, step 1, px | **Texel density.** Pixels per metre along a strip (each row may set its own). (required) |
 | `materials[].trim.padding` | int | `8` | 0 – 256, step 1, px | **Padding.** Pixels above and below every row that repeat its edge (or continue its wrap), so filtering and mips read only the row. (required) |
-| `materials[].trim.rows` | list of objects |  |  | **Rows.** The rows, each a slot and its pixel bounds; rows do not overlap. (required) |
+| `materials[].trim.rows` | list of objects |  |  | **Rows.** The rows, each a slot and its pixel bounds; rows do not overlap. Empty only on a decal page (a sheet with cells). (required) |
 | `materials[].trim.rows[].slot` | string, id, 1–64 chars |  |  | **Slot.** The semantic slot it fills (the starter layout: floor, lower_wall, upper_wall, baseboard, crown, frame, column, bevel, emissive); unique on the sheet. (required; format id) |
 | `materials[].trim.rows[].top` | int |  | ≥ 0, step 1, px | **Top.** Its first pixel row (inside the sheet). (required) |
 | `materials[].trim.rows[].bottom` | int |  | ≥ 1, step 1, px | **Bottom.** The pixel row below its last (exclusive; inside the sheet, below top). (required) |

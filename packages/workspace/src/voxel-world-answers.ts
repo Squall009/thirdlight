@@ -19,6 +19,7 @@ import {
   type VoxelEditCommand,
 } from '@thirdlight/voxel';
 import { type VoxelWorldOp } from '@thirdlight/commands/mutation-ops';
+import type { MutationResult } from '@thirdlight/commands';
 import { REGION_WORLD_RESIDENT_BYTES, RegionWorld } from './voxel-world-files';
 import { type HeldOverrides, type StructureChangeReport } from './voxel-structure-writes';
 import { type WriteOps } from './write';
@@ -28,6 +29,9 @@ import { type FarCacheJobs } from './voxel-far-jobs';
 import { type WaterBodyReport } from './voxel-water';
 import { type HeldRecord, type SplineChangeReport } from './voxel-spline-writes';
 import { type VoxelWorldManifest } from './voxel-world-manifest';
+
+/** Answers kept (per world, per project's line) for request ids sent again: enough for a client's retries in flight, small enough to hold for the process's life. */
+export const ANSWERS_KEPT = 256;
 
 /**
  * The voxel world ops' arguments, as {@link VoxelWorlds.command} reads them
@@ -47,6 +51,27 @@ export type VoxelWorldOpArgs =
        * writes the same bytes. The far cache is built after it, as after any change.
        */
       args: { world: string; start?: { kind: 'empty' } | { kind: 'flat'; height: number; material: number; min: [number, number]; max: [number, number] } };
+    }
+  | {
+      op: 'deleteVoxelWorld';
+      /**
+       * The world `voxels/<world>/` removed with its far cache (refused `world_in_use` while any scene's object names
+       * it: its `voxelWorld`, a structure, a water or fog body; the answer's `named` lists them; `world_in_play` while a
+       * running Play reads it, the Play named). One undo step on the
+       * project's line: undo puts the folder and the cache back as they were, byte for byte; redo removes them again.
+       */
+      args: { world: string };
+    }
+  | {
+      op: 'renameVoxelWorld';
+      /**
+       * The world `voxels/<world>/` renamed `to` (a folder name no folder and no object uses: refused `world_exists`;
+       * `world_in_play` while a running Play reads the world, the Play named),
+       * its far cache moved with it, and every object naming it (its `voxelWorld`, structures, water and fog bodies)
+       * pointed at the new name by `setComponent` commands run with it. One undo step on the project's line: undo
+       * puts back the names and the folders, redo renames again.
+       */
+      args: { world: string; to: string };
     }
   | {
       op: 'editVoxels';
@@ -110,6 +135,8 @@ export interface VoxelWorldError {
    * crossed and the cells there.
    */
   readonly leaks?: ReadonlyArray<{ readonly at: readonly [number, number, number]; readonly kind: 'reach' | 'world'; readonly cells: number }>;
+  /** `world_in_use` of a world's delete: the objects of the scenes that name the world (a scene, an object, the component naming it). */
+  readonly named?: ReadonlyArray<{ readonly sceneId: string | null; readonly entityId: string; readonly component: string }>;
 }
 
 /** A world's manifest and its listed region files with their tags (null: listed, but missing or unreadable): the world grid's (`files`), each structure grid's (`grids`). */
@@ -327,6 +354,14 @@ export interface VoxelCommandApplied {
   readonly duplicated: boolean;
   /** Milliseconds: the apply, and the region and manifest writes. */
   readonly ms: { readonly apply: number; readonly save: number };
+  /**
+   * A world's folder moved by a delete or a rename, or by a step of one (absent: none): `from` the name it left
+   * (null: it came back from a delete), `to` the name it took (null: deleted). A client reading a world by the old
+   * name reads it again by the new, or drops it.
+   */
+  readonly moved?: { readonly from: string | null; readonly to: string | null };
+  /** The project commands run with it (a rename's rewrite of the objects naming the world, or their undo or redo), each on the editor's change feed. */
+  readonly scenes?: readonly MutationResult[];
   /** `writeKitTestScene` only: the scene's box (inclusive) and its labels. */
   readonly scene?: { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number]; readonly labels: readonly KitTestLabel[] };
   /** What the step made of the world's large-plant set: tiles made again, the lists written, the plants held, the misfits (plant-commands.ts). */
@@ -460,6 +495,8 @@ export interface FineBake {
 export interface FarBuild {
   readonly changed: Map<string, ChunkCoord>;
   lost: boolean;
+  /** Its world was renamed or deleted while it ran: it lands nowhere, and removes what it wrote. */
+  cancelled: boolean;
   done: Promise<void>;
 }
 

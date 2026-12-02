@@ -30,6 +30,9 @@ import type { RigPoser } from './rig-pose';
 import type { TransformState } from './types';
 import type { AnimatorEventRecord, BehaviorAnimatorControl, BehaviorAnimatorHandle } from './types-behavior-world';
 
+/** A script's layer argument: none means the base layer (0, as `state()` reads); one that is not a layer index refuses the play. */
+const layerArg = (layer: unknown): number => (layer === undefined ? 0 : typeof layer === 'number' && Number.isInteger(layer) && layer >= 0 ? layer : -1);
+
 /** What the animators read from the runtime. */
 export interface AnimatorSystemHost {
   /** Fixed steps per second. */
@@ -110,7 +113,7 @@ export class AnimatorSystem {
           trigger: (name: string) => m.trigger(String(name)),
           get: (name: string) => m.get(String(name)),
           state: (layer?: number) => m.stateName(typeof layer === 'number' && Number.isInteger(layer) && layer >= 0 ? layer : 0),
-          play: (state: string, fade?: number, layer?: number, time?: number) => m.play(String(state), num(fade, 0), typeof layer === 'number' && Number.isInteger(layer) && layer >= 0 ? layer : -1, num(time, 0)),
+          play: (state: string, fade?: number, layer?: number, time?: number) => m.play(String(state), num(fade, 0), layerArg(layer), num(time, 0)),
           // Per-instance playback speed and morph weights.
           setSpeed: (speed: number) => m.setSpeed(speed),
           speed: () => m.speed(),

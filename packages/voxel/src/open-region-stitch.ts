@@ -930,6 +930,13 @@ export class OpenRegionStitch {
     return g === undefined ? null : this.summary(g);
   }
 
+  /** Every region stitched now (portals left out), as {@link region} answers each: what a listing of the rooms reads. */
+  regionList(): OpenRegionInfo[] {
+    const out: OpenRegionInfo[] = [];
+    for (const g of this.groups.values()) if (!g.portal) out.push(this.summary(g));
+    return out;
+  }
+
   /**
    * The portals on a region's boundary, or a portal itself, with their extents and the regions they join: read once
    * after each change that moved anything (with the region's summary), then as kept.

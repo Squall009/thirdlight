@@ -16,6 +16,7 @@ import {
   instantiateRuntime,
   neutralFrame,
   registerSimulationModule,
+  SCENE_READY_WAIT_S,
   type BehaviorArtifact,
   type BehaviorVoxels,
   type Runtime,
@@ -25,7 +26,7 @@ import {
 } from '@thirdlight/runtime';
 import { bufferResolver as bufferResolverOf, memoryReport, presentVoxelWorlds, shippedVoxelPorts, type ShippedVoxelPortsOptions } from '@thirdlight/game-host';
 import { bytesToHex, crc32, residentBytes, sha256Hex, threadProfiler } from '@thirdlight/shared';
-import { chunkDrawBatchTransfer, chunkGrid, DEFAULT_SECTION_EDGE, RELIEF_RING_SCALES, VOXEL_RING_SCALES, VOXEL_STREAM_BUDGET_BYTES, type StreamEvent, parseRegionFileName, shippedChunkSource, shippedVoxelWorldsProblem, type ShippedVoxelWorld, createWorldStore, dependentChunks, jobRadius, lightCoverageAt, WORLD_RULES, PROP_COVERAGE_PART, propBounds, propCoverageChunk, readSave, shaderGridSide, VOXEL_SIZE_M, VoxelStreamer, WorkerPool, livePoolQueues, writeSave, type ChunkDrawBatch, type ChunkDrawWire, type PaletteStore, type PropShape, type VoxelRecord } from '@thirdlight/voxel';
+import { chunkDrawBatchTransfer, chunkGrid, nearFieldDraws, DEFAULT_SECTION_EDGE, RELIEF_RING_SCALES, VOXEL_RING_SCALES, VOXEL_STREAM_BUDGET_BYTES, type StreamEvent, parseRegionFileName, shippedChunkSource, shippedVoxelWorldsProblem, type ShippedVoxelWorld, createWorldStore, dependentChunks, jobRadius, lightCoverageAt, WORLD_RULES, PROP_COVERAGE_PART, propBounds, propCoverageChunk, readSave, shaderGridSide, VOXEL_SIZE_M, VoxelStreamer, WorkerPool, livePoolQueues, writeSave, type ChunkDrawBatch, type ChunkDrawWire, type PaletteStore, type PropShape, type VoxelRecord } from '@thirdlight/voxel';
 import { resolveMaterialInstances, withResolvedPhysics, type MaterialDef, type QualityLevelConfig } from '@thirdlight/project-model';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bundleWorker, DiskRegions, nodePoolWorker, REPO, TEST_WORLD_ID, writeWorldRegions } from './stream-node';
@@ -1269,4 +1270,115 @@ describe('the frame profile of a streaming world', () => {
     // Gone with the scene's world.
     expect(residentBytes.read().voxelStream).toBeUndefined();
   }, 60_000);
+});
+
+describe('a scene ready after it is loaded (ctx.scenes.ready)', () => {
+  /** What a step's script saw of the scenes, with whether world `world`'s near field drew the focus chunk then. */
+  interface Seen {
+    readonly ready: Record<string, boolean>;
+    readonly phase: string | null;
+    readonly drawsFocus: boolean;
+  }
+  /** One step, the script reading `scenes` there; `drawsFocus` read of `streamer` after it. */
+  const look = async (h: Harness, scenes: readonly string[], streamer: () => VoxelStreamer | null): Promise<Seen> => {
+    let seen: Omit<Seen, 'drawsFocus'> | null = null;
+    h.once = (ctx) => {
+      const s = (ctx as { scenes: { ready(id: string): boolean; status(id: string): string; transition(): { phase: string } | null } }).scenes;
+      seen = { ready: Object.fromEntries(scenes.map((id) => [id, s.status(id) === 'unloaded' ? false : s.ready(id)])), phase: s.transition()?.phase ?? null };
+    };
+    await h.until(() => seen !== null, 'a script step');
+    const st = streamer();
+    const cell = (m: number): number => Math.floor(m / VOXEL_SIZE_M) >> grid.shift;
+    return { ...seen!, drawsFocus: st !== null && nearFieldDraws(st, cell(0), cell((groundY + 1) * VOXEL_SIZE_M), cell(0)) };
+  };
+
+  it("is false until the world draws the chunk at its focus (its first swap sent), then true and stays so; a scene without a world is ready when loaded", async () => {
+    let streamerA: VoxelStreamer | null = null;
+    const h = await harness(undefined, (world, s) => {
+      if (world === 'a') streamerA = s;
+    });
+    const seen: Seen[] = [];
+    for (let i = 0; i < 4000 && !(seen.at(-1)?.ready['scene-main'] ?? false); i++) seen.push(await look(h, ['scene-main'], () => streamerA));
+    const first = seen.findIndex((s) => s.ready['scene-main'] === true);
+    // It does come, and not before the world's own signal: never ready while the focus chunk was not drawn.
+    expect(first).toBeGreaterThan(0);
+    expect(seen.slice(0, first).every((s) => !s.ready['scene-main'])).toBe(true);
+    expect(seen.filter((s) => s.ready['scene-main'] && !s.drawsFocus)).toEqual([]);
+    expect(seen.slice(0, first).some((s) => !s.drawsFocus)).toBe(true);
+    for (let i = 0; i < 20; i++) expect((await look(h, ['scene-main'], () => streamerA)).ready['scene-main']).toBe(true);
+    // Scene b, empty of worlds, loaded: ready in its first step in.
+    expect(h.rt.requestScene!('load', 'scene-b').ok).toBe(true);
+    for (const q of h.rt.takeSceneRequests!()) h.rt.provideScene!(q.sceneId, { ok: true, entities: [{ id: 'b-thing', components: { transform: { position: [0, 0, 0], ...T } } }] as never });
+    let b: Seen | null = null;
+    for (let i = 0; i < 200 && b === null; i++) {
+      const s = await look(h, ['scene-b'], () => streamerA);
+      if (s.ready['scene-b']) b = s;
+    }
+    expect(b).not.toBeNull();
+    expect(h.rt.dispose().ok).toBe(true);
+  }, 120_000);
+
+  it('a transition that waits for readiness stays settling while its scene is in and not ready, and ends once it is', async () => {
+    let streamerB: VoxelStreamer | null = null;
+    const h = await harness(undefined, (world, s) => {
+      if (world === 'b') streamerB = s;
+    });
+    expect(h.rt.requestScene!('load', 'scene-b', { waitReady: true }).ok).toBe(true);
+    for (const q of h.rt.takeSceneRequests!()) h.rt.provideScene!(q.sceneId, { ok: true, entities: [{ id: 'world-b', components: { transform: { position: [0, (groundY + 1) * VOXEL_SIZE_M, 0], ...T }, voxelWorld: worldComponent('b') } }] as never });
+    const seen: Seen[] = [];
+    for (let i = 0; i < 4000; i++) {
+      const s = await look(h, ['scene-b'], () => streamerB);
+      seen.push(s);
+      if (s.phase === null && s.ready['scene-b']) break;
+    }
+    const settling = seen.filter((s) => s.phase === 'settling');
+    // The scene was in and not ready for steps, the transition still on (a loading screen up).
+    expect(settling.some((s) => !s.ready['scene-b'])).toBe(true);
+    // It ended only on a ready scene: no step without the transition before readiness once it had begun.
+    const begun = seen.findIndex((s) => s.phase !== null);
+    const ended = seen.findIndex((s, k) => k > begun && s.phase === null);
+    expect(begun).toBeGreaterThanOrEqual(0);
+    expect(ended).toBeGreaterThan(begun);
+    expect(seen[ended]!.ready['scene-b']).toBe(true);
+    expect(seen[ended - 1]!.phase).toBe('settling');
+    expect(h.rt.dispose().ok).toBe(true);
+  }, 120_000);
+
+  /** Scene b loaded with these objects and `waitReady`; the steps looked at until its transition ended (at most `steps`). */
+  const loadAndWatch = async (h: Harness, entities: readonly unknown[], steps: number): Promise<Seen[]> => {
+    expect(h.rt.requestScene!('load', 'scene-b', { waitReady: true }).ok).toBe(true);
+    for (const q of h.rt.takeSceneRequests!()) h.rt.provideScene!(q.sceneId, { ok: true, entities: entities as never });
+    const seen: Seen[] = [];
+    for (let i = 0; i < steps; i++) {
+      const s = await look(h, ['scene-b'], () => null);
+      seen.push(s);
+      if (s.phase === null && seen.some((x) => x.phase !== null)) break;
+    }
+    return seen;
+  };
+  const worldAt = (id: string, world: string, y: number): unknown => ({ id, components: { transform: { position: [0, y, 0], ...T }, voxelWorld: worldComponent(world) } });
+
+  it('comes for what can be ready: a world that could not be opened holds nothing up, and a focus outside the world\'s box waits for no chunk it cannot draw', async () => {
+    const h = await harness((p) => ({ ...p, open: (world: string, o?: never) => (world === 'gone' ? Promise.reject(new Error('no such world')) : p.open(world, o)) }));
+    // World `gone` fails to open; world `high` opens with its focus (its object, no camera) 10 km over the world's top.
+    const seen = await loadAndWatch(h, [worldAt('world-gone', 'gone', 0), worldAt('world-high', 'high', 10_000)], 3000);
+    expect(seen.some((s) => s.phase === 'settling')).toBe(true);
+    expect(seen.at(-1)).toMatchObject({ phase: null, ready: { 'scene-b': true } });
+    expect(h.rt.takeProblems!().map((p) => p.code)).not.toContain('scene_ready_timeout');
+    expect(h.rt.dispose().ok).toBe(true);
+  }, 120_000);
+
+  it('a transition waiting for a readiness that does not come ends after its bound, and says so', async () => {
+    // World `stuck` is opened and never answers: never ready.
+    const h = await harness((p) => ({ ...p, open: (world: string, o?: never) => (world === 'stuck' ? new Promise<never>(() => undefined) : p.open(world, o)) }));
+    const seen = await loadAndWatch(h, [worldAt('world-stuck', 'stuck', 0)], Math.ceil((SCENE_READY_WAIT_S / DT) * 2));
+    const settling = seen.filter((s) => s.phase === 'settling');
+    // Settling for the bound's game time (each look one step at least), then over with the scene still not ready.
+    expect(settling.length).toBeGreaterThan(0);
+    expect(seen.at(-1)).toMatchObject({ phase: null, ready: { 'scene-b': false } });
+    const problems = h.rt.takeProblems!();
+    expect(problems.map((p) => p.code)).toContain('scene_ready_timeout');
+    expect(problems.find((p) => p.code === 'scene_ready_timeout')!.message).toContain('scene "scene-b"');
+    expect(h.rt.dispose().ok).toBe(true);
+  }, 180_000);
 });

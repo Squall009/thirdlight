@@ -130,7 +130,7 @@ describe('the Fill rail: a click and a drag are one command', () => {
     expect(op).toBe('editVoxels');
     expect(args['world']).toBe('yard');
     const cmd = canonicalEditCommand(args['command']) as FloodEdit;
-    expect(cmd).toEqual({ v: 5, grid: 0, kind: 'flood', seed: [12, 0, 16], level: level / VOXEL_SIZE_M, value: { material: 40, role: VOXEL_ROLE.gas }, reach: 48, fade: 1 });
+    expect(cmd).toEqual({ v: 6, grid: 0, kind: 'flood', seed: [12, 0, 16], level: level / VOXEL_SIZE_M, value: { material: 40, role: VOXEL_ROLE.gas }, reach: 48, fade: 1 });
     // The dragged level is what the next click starts from.
     expect(r.depths).toEqual([level]);
     expect(r.stamp().fill).toMatchObject({ gesture: null, leaks: [], last: { fill: 'fog', ok: true } });

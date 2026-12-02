@@ -39,6 +39,12 @@ async function readResponse(res: { status: number; text(): Promise<string> }): P
   return { status: res.status, body: parsed };
 }
 
+/** fetch's rejection for a socket the other side reset (its cause's code; "fetch failed" says nothing on its own). */
+function isConnectionReset(err: unknown): boolean {
+  const cause = typeof err === 'object' && err !== null ? (err as { cause?: { code?: unknown } }).cause : undefined;
+  return typeof cause === 'object' && cause !== null && cause.code === 'ECONNRESET';
+}
+
 function trimOrigin(origin: string): string {
   return origin.replace(/\/+$/, '');
 }
@@ -47,6 +53,9 @@ function trimOrigin(origin: string): string {
  * A narrow HTTP client bound to one backend origin + token. All methods hit
  * the authoring-origin routes documented in sessions.md.
  */
+/** How long a Play start's progress read may take (it is read when a start outlasted the client's own bound). */
+export const PLAY_PROGRESS_READ_MS = 10_000;
+
 export class BackendClient {
   private readonly origin: string;
   private readonly token: string;
@@ -64,12 +73,19 @@ export class BackendClient {
     this.timeoutMs = opts.timeoutMs ?? 30_000;
   }
 
-  private async request(method: string, path: string, body?: unknown): Promise<BackendResponse> {
+  /**
+   * One request. `resendable`: sending it twice does no harm (a GET; a command, which a query never changes anything
+   * with and a mutation's request id keeps from being applied twice). Such a request whose connection is reset
+   * before any answer is sent once more: fetch reuses an idle keep-alive socket, and when the backend's thread was
+   * busy past its keep-alive time (a long synchronous step), the server's idle timer fires before it reads the
+   * waiting request and resets the socket.
+   */
+  private async request(method: string, path: string, body?: unknown, resendable = method === 'GET', timeoutMs = this.timeoutMs): Promise<BackendResponse> {
     const url = `${this.origin}${path}`;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const res = await fetch(url, {
+      const send = (): Promise<Response> => fetch(url, {
         method,
         headers: {
           authorization: `Bearer ${this.token}`,
@@ -78,6 +94,13 @@ export class BackendClient {
         body: body !== undefined ? JSON.stringify(body) : undefined,
         signal: controller.signal,
       });
+      let res: Response;
+      try {
+        res = await send();
+      } catch (err) {
+        if (!resendable || controller.signal.aborted || !isConnectionReset(err)) throw err;
+        res = await send();
+      }
       const text = await res.text();
       let parsed: unknown;
       try {
@@ -97,7 +120,7 @@ export class BackendClient {
    *  the body, not the URL), so it is set here for every command. */
   command(projectId: string, envelope: Record<string, unknown>): Promise<BackendResponse> {
     const body: Record<string, unknown> = { ...envelope, projectId };
-    return this.request('POST', `/api/v1/projects/${encodeURIComponent(projectId)}/commands`, body);
+    return this.request('POST', `/api/v1/projects/${encodeURIComponent(projectId)}/commands`, body, true);
   }
 
   /** The same client with another per-request timeout (a long input exercise waits for its span). */
@@ -160,6 +183,12 @@ export class BackendClient {
   /** POST start a play session for the project (body: `{ options?: { demo? } }`). */
   startPlay(projectId: string, body: Record<string, unknown>): Promise<BackendResponse> {
     return this.request('POST', `/api/v1/projects/${encodeURIComponent(projectId)}/play`, body);
+  }
+
+  /** GET where the project's Play start is while its answer is awaited (`PlayStartProgress`). */
+  playProgress(projectId: string): Promise<BackendResponse> {
+    // Read after a start outlasted this client's bound: its own bound, as the backend may be busy with that start.
+    return this.request('GET', `/api/v1/projects/${encodeURIComponent(projectId)}/play/progress`, undefined, true, Math.max(this.timeoutMs, PLAY_PROGRESS_READ_MS));
   }
 
   /** POST stop an active play session. */

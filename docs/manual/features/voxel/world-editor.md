@@ -50,8 +50,8 @@ on the ground ([Dressing](dressing.md)).
 |---|---|---|
 | **Add** | A | Adds the picked material in front of the ground under the brush. It never replaces what is there. Hold Ctrl to dig for one stroke. |
 | **Dig** | D | Takes ground (and anything else in the world's cells) out. Hold Ctrl to add for one stroke. |
-| **Smooth** | S | Evens out the ground's surface under the brush, a little a stroke: go over a place again to smooth it more. Walls and floors are left as they are. |
-| **Flatten** | T | Brings the ground under the brush to one height: the height of the surface where the stroke **starts**. Start on the level you want and drag over what should meet it. |
+| **Smooth** | S | Evens out the ground's surface under the brush, a little a stroke: go over a place again to smooth it more. **Strength** (the brush panel, 100 % by default) is how far a stroke goes; lower it to relax the ground by degrees. Walls and floors are left as they are. |
+| **Flatten** | T | Brings the ground under the brush to one height: the height of the surface where the stroke **starts**. Start on the level you want and drag over what should meet it. **Strength** (100 % by default) is the share of the way a stroke brings it. |
 
 Add writes the material picked under **Adds** (the same palette as Paint's).
 A ground material is added as ground, a construction material as plain wall
@@ -283,8 +283,8 @@ cells, its `points` are x, y, z triples.
 |---|---|
 | Add | `{"v": 3, "grid": 0, "kind": "brush", "shape": "sphere", "size": [9, 9, 9], "points": [x, y, z, …], "mode": "add", "smooth": true, "voxel": {"material": 3, "role": 1, "wetness": 0}}` (role 1: ground) |
 | Dig | the same with `"mode": "dig"` and no `voxel` |
-| Smooth | `"mode": "smooth"`, no `voxel` |
-| Flatten | `"mode": "flatten", "height": h` (the plane's height in cells) |
+| Smooth | `"mode": "smooth"`, no `voxel`; `"v": 6` and `"strength"` under 1 when the panel's Strength is |
+| Flatten | `"mode": "flatten", "height": h` (the plane's height in cells), `"strength"` as Smooth's |
 | Paint | `"mode": "paint", "smooth": false, "voxel": {"material": 3, "wetness": 2}` (no `role`: every cell keeps what it is) |
 | Fog fill, Drain | a `flood`: [Fog](fog.md#filling-a-hollow) |
 | Fog brush | a `brush` with `"mode": "gas"`, `"degas"` or `"smooth"`: [Fog](fog.md#painting-fog) |
@@ -329,8 +329,6 @@ Each is wrapped as `{"op": "editVoxels", "args": {"world": "<world>",
   only ([How fog looks](#how-fog-looks)).
 - Wetness cannot be painted alone: a Paint stroke always writes its material
   too.
-- Smooth and Flatten have no strength setting; a stroke over a place again
-  goes further.
 - A fog stroke changes the cells the view has loaded. Wait for the view to
   settle after a big edit before painting fog over the same place.
 - A world needs at least one voxel material for ground or construction

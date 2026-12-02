@@ -531,6 +531,10 @@ describe("the fluids' ambient sound", () => {
       // started at, so a sweep made while one side's chunk was arriving pools the falls it saw (a check on a loaded host
       // placed the four falls' loop half a metre off for that).
       await blockLoaded(g);
+      // The wait above steps the game, so sweeps ran while it waited, and one that ended while a side's chunk was
+      // still arriving started the falls' loop where the falls it saw pooled: begun again from here, the loops are
+      // placed from the whole block.
+      await g.inStep(() => (g.rt as Any).entities.voxels.ambience.reset());
       await g.steps(150);
       const loops = ambientLoops(g);
       // Bounded: more pools sound round the listener (the lake's shore alone spans four pool cells) than play.

@@ -84,6 +84,7 @@ export interface TrimSheet {
   texelDensity: number;
   /** Pixels above and below every row that repeat its edge (or continue its wrap). */
   padding: number;
+  /** At least one row, or none on a decal page (a sheet with cells, used as a decal source): every reader takes none. */
   rows: TrimRow[];
   /** Decal cells (absent: none). */
   cells?: TrimCell[];
@@ -182,8 +183,10 @@ export function trimSheetErrors(v: unknown): TrimSheetError[] {
   if (!isInt(v['padding'], 0, TRIM_PADDING_MAX)) out.push({ path: '/padding', message: `padding is whole pixels, 0-${TRIM_PADDING_MAX}` });
   if (v['realHeight'] !== undefined && typeof v['realHeight'] !== 'boolean') out.push({ path: '/realHeight', message: 'realHeight is true or false' });
   const rows = v['rows'];
-  if (!Array.isArray(rows) || rows.length === 0) {
-    out.push({ path: '/rows', message: 'rows lists at least one row {slot, top, bottom}' });
+  // A decal page (the Texture Designer's: decal layers, no strips) is a sheet of cells with no row.
+  const decalPage = Array.isArray(v['cells']) && v['cells'].length > 0;
+  if (!Array.isArray(rows) || (rows.length === 0 && !decalPage)) {
+    out.push({ path: '/rows', message: 'rows lists at least one row {slot, top, bottom} (none only on a decal page: a sheet with cells)' });
     return out;
   }
   const height = sized ? (size as number[])[1]! : TRIM_SHEET_SIZE_MAX;

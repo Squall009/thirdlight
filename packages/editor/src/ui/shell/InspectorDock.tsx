@@ -37,6 +37,8 @@ import { HeldVoxelIdsContext } from '../material/MaterialVoxelSection';
 import { freeItemId } from '../../session/project-items';
 import { VoxelBakeStatus, type FineBakeState } from '../VoxelBakeStatus';
 import { NewVoxelWorld } from '../NewVoxelWorld';
+import { VoxelWorldNames } from '../VoxelWorldNames';
+import type { WorldNamesHost } from '../../session/voxel-world-names';
 import type { NewWorldHost } from '../../session/voxel-world-create';
 import type { ItemActions } from '../project/useItemActions';
 import type { ProjectItem } from '../../session/project-items';
@@ -326,6 +328,8 @@ function EntityInspector(props: InspectorDockProps): JSX.Element {
       return { ok: false, ...(res.code !== undefined ? { code: res.code } : {}), ...(res.message !== undefined ? { message: res.message } : {}) };
     },
   }), [clientRef]);
+  // Rename world… and Delete a world…: the same commands, and the project's worlds by name.
+  const worldNamesHost = useMemo((): WorldNamesHost => ({ ...newWorldHost, worlds: () => clientRef.current?.voxelWorldNames() ?? Promise.resolve([]) }), [newWorldHost, clientRef]);
   const terrainMaterials = useMemo(() => props.structure.materials.filter((m) => m.use === 'terrain'), [props.structure.materials]);
   const { declarations, materials, registry } = props.content;
   const { settings, tags } = props.settings;
@@ -451,6 +455,7 @@ function EntityInspector(props: InspectorDockProps): JSX.Element {
                     voxelWorld: (
                       <>
                         <NewVoxelWorld entityId={selected.id} component={selected.components['voxelWorld'] as Record<string, unknown>} terrain={terrainMaterials} host={newWorldHost} />
+                        <VoxelWorldNames world={(selected.components['voxelWorld'] as { world: string }).world} host={worldNamesHost} />
                         <WorldWaterFields entityId={selected.id} component={selected.components['voxelWorld'] as Record<string, unknown>} heightM={Number((selected.components['transform'] as { position?: number[] } | undefined)?.position?.[1] ?? 0)} liquids={props.structure.water.liquids} host={newWorldHost} />
                         <VoxelBakeStatus
                           world={(selected.components['voxelWorld'] as { world: string }).world}

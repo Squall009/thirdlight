@@ -1,7 +1,8 @@
 /**
  * The `voxelWorld` component and a model's `affectsLighting` flag: refusals,
  * the canonical form through the whole scene validator (every field kept,
- * nothing added), and the defaults taken from the voxel format.
+ * nothing added), and the defaults taken from the voxel format; the objects
+ * naming a world (what a world's delete and rename read).
  */
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_COLLISION_RING, DEFAULT_LEVEL_RINGS, DEFAULT_RELIEF_RADIUS_CELLS, DEFAULT_SAVED_FIELDS, DEFAULT_SECTION_EDGE, DEFAULT_STREAM_RING, PLANE_BIT, VOXEL_SIZE_M } from '@thirdlight/voxel';
@@ -12,7 +13,7 @@ import { serializeCanonical } from './normalize';
 import { validateSceneV4 } from './scene-v3';
 import { DEFAULT_QUALITY_LEVELS, levelVoxels, type QualityLevelConfig } from './quality-levels';
 import { validateQualityLevels } from './materials';
-import { canonicalVoxelWorld, resolveVoxelWorld, validateVoxelWorldComponent, VOXEL_WORLD_DEFAULTS, voxelWorldBakeLevel, type VoxelWorldComponent } from './voxel-world';
+import { canonicalVoxelWorld, resolveVoxelWorld, validateVoxelWorldComponent, VOXEL_WORLD_DEFAULTS, voxelWorldBakeLevel, worldReferences, type VoxelWorldComponent } from './voxel-world';
 import { STREAMING_RADIUS_LIMITS } from './streaming-limits';
 import { FAR_FINE_HOLD_M_BY_TIER, FAR_GPU_BUDGET_BYTES_BY_TIER as G, RELIEF_RING_SCALES, VOXEL_REACH_SCALES, VOXEL_RING_SCALES, VOXEL_STREAM_BUDGET_BYTES } from '@thirdlight/voxel';
 
@@ -278,5 +279,24 @@ describe("a model's affectsLighting flag", () => {
   it('is refused unless a boolean', () => {
     const r = validateSceneV4(scene(model({ affectsLighting: 1 })));
     expect(r.ok ? [] : r.errors.map((e) => `${e.code} ${e.path}`)).toEqual(['field_type /entities/1/components/model/affectsLighting']);
+  });
+});
+
+describe('worldReferences', () => {
+  it('lists every voxelWorld, structure, water body and fog body naming the world, in scene and entity order, a scene given twice read once; a spline names none', () => {
+    const main = {
+      sceneId: 'main',
+      entities: [
+        { id: 'ground', components: { voxelWorld: { world: 'moor' } } },
+        { id: 'hut', components: { voxelStructure: { world: 'moor', grid: 1 } } },
+        { id: 'lake', components: { waterBody: { world: 'moor', level: 0, material: 5 } } },
+        { id: 'mist', components: { fogBody: { world: 'moor', size: [4, 4, 4], material: 9, density: 0.5 } } },
+        { id: 'road', components: { spline: { points: [] } } },
+        { id: 'other', components: { voxelWorld: { world: 'fen' } } },
+      ],
+    };
+    const two = { sceneId: 'two', entities: [{ id: 'again', components: { voxelWorld: { world: 'moor' } } }] };
+    expect(worldReferences([main, two, main], 'moor').map((r) => `${r.sceneId}/${r.entityId}/${r.component}`)).toEqual(['main/ground/voxelWorld', 'main/hut/voxelStructure', 'main/lake/waterBody', 'main/mist/fogBody', 'two/again/voxelWorld']);
+    expect(worldReferences([main, two], 'heath')).toEqual([]);
   });
 });
