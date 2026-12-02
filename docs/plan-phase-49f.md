@@ -1127,3 +1127,6 @@ beside 49f-a's pack `gate-phase-20261202-110401`). Motion unverified (stills).
   the lower half is a white sawtooth of per-cell tops (D936, before and after). Sure.
 - **L29** lake: as before; the river far behind it now a thin dark line (its sloped bank) rather than a pale one. Sure.
 - **L38** lake bank, **L41** pond: as `after`, no change seen. Sure.
+
+**Check** (rivers): generators (nothing changed), build, lint, docs check by hand; `tools/gate.sh check` GREEN at
+bcfcfb0f, 329 s (`gate-check-20261202-173045`: 995 unit files, 4 skipped, the boot check 5 of 5).
