@@ -3,7 +3,7 @@
 **Status: APPROVED 2026-12-02 by the owner with the revision's answers (§6) and two notes (see-through keeps its
 round fade and the cut-away; no winner rule at seams).** Three sub-phases, each on its own branch in the worktree `~/projects/thirdlight-p45` from `main`
 (`phase-49f-a`, then `-b`, `-c`), each merged and deployed at its close on the owner's word; then **49g**, lighting,
-planned from 49f-a's diagnosis. Next free D-number: D928 (block D900–D949).
+planned from 49f-a's diagnosis. Next free D-number: D933 (block D900–D949).
 
 The owner, 2026-12-02, after accepting 49b: "I have concerns but since I have the game projects working again after the
 merge we have some things to work on and fix … grab the engine gaps or limitations from the thirdlight demo and temporal
@@ -202,6 +202,69 @@ Questions left, answered by the owner the same day:
   by the anchor's cells so the building stands where its definition put it (as the editor's drawn buildings already
   do), changes what `createEntity` stores and needs a second edit when a structure is added to an object by
   `setComponent`: for the owner.
+
+### 49f-a independent review (2026-12-02)
+
+A fresh agent that built none of it read `195880e7..689a431b` (31 commits) against §3 X1–X4, §4 49f.0–49f.7, §7, §9,
+AGENTS.md and the charter. Nothing was run (read only). Rows D930–D932 opened.
+
+**Must**: none found. Every §4 row has code and a test at its boundary; nothing is stored, shipped or validated beyond
+X1, X2, X3, X4 (the progress route, `waitReady`, the `voxels` observation section and `textureStandIns` are protocol or
+runtime API, not stored). No file over 2,000 lines grew; the two ratchet entries shrank. No history comments in source,
+no role compared by id (`riseAt` asks `isBodyRole`), no wall-clock assertion.
+
+**Should**
+- D930: `ctx.scenes.ready` can stay false for good, and a `waitReady` transition then stays faded out with no bound:
+  `worldReadyAround` asks `nearFieldDraws` at the focus (`runtime/src/voxel-ready.ts:25`), and nodes outside the world's
+  box are never drawn (`voxel/src/lod-select.ts:196`), so a focus outside the box (a camera with no target over the
+  world's top, a scene naming a second world elsewhere) never reads ready; a world that does not open (`:22`) and a
+  player in a column outside the world (the `collisionReadyAt` rule, `voxel-world-host.ts:807`) the same. The settling
+  loop (`runtime-scenes.ts:376`) has no time or failure way out. Untested cases: no player, no world open, a focus
+  outside the box.
+- D931: `renameVoxelWorld` is not refused while a Play runs: the Play holds the world names of its start
+  (`backend/src/play-routes.ts:416`) and the rename moves the folder (`workspace/src/voxel-world-names.ts:193`), so the
+  running game's reads by the old name fail (by reading; not run).
+- D932 (owner question): the first Play after a texture change draws every voxel map's plain look (near-white town,
+  `shots-cold/play-1.png`) when any one map has no held preview (`exporter/src/closure-texture-slots.ts:118`), while the
+  editor's own stand-in is the layers' mean colours (`editor/src/viewport/scene-assets.ts`, backend `base()`), which a
+  Play could ship at no encode cost. With no encoder on the server (`converter_unavailable`) a Play no longer refuses: it
+  starts plain, every time, with no Problems line (`closure-texture-slots.ts:177` drops the answer).
+- The progress test over HTTP passes with the route broken: if `…/play/progress` always answered `starting: false`,
+  `seen` stays empty and every assertion in the loop is skipped (`tests/integration/play-start/play-start.test.ts:98-106`;
+  no `seen.length > 0`). Only the pure `playStartStage` test proves the stage. `tl_play_start`'s `startProgress` on a
+  timeout has no test at all (§9 says so).
+- A copied constant: `ANSWERS_KEPT = 256` is now in four files (`voxel-world-names.ts:53`, `voxel-world-create.ts:89`,
+  `voxel-worlds.ts:112`, `undo-timeline.ts:94`); `check-redefinitions` misses unexported ones. One export, imported.
+- The 49f.8 picture set may meet the stand-ins: pictures that add a material through commands and then Play (docs/
+  pictures.md, the flood and lava cases) give a new array key, so that Play may draw previews or plain looks. Read each
+  Play's `textureStandIns` in the run before judging a picture's colours.
+
+**Notes**
+- `held` previews (`backend/src/texture-slots.ts:225`, `:352`) are dropped only when that array is made; a key whose
+  array never is (an encode refused, the layers changed before the editor asked for the array) stays in memory for the
+  process. Small each; no bound.
+- `textureStandIns` / `slotStandIns` are documented as array ids (`play-m3.ts:105`, `content-closure.ts:293`) but hold
+  voxel map names.
+- The Play button is disabled only from the first progress answer, 0.5 s after the press (`Toolbar.tsx:127`,
+  `usePlaySession.ts:379`): a quick second press still starts a second request.
+- X1 reads every region file of every world on the command thread (`command-v4.ts:157`, `heldMaterialIds`) when an id is
+  left out: unmeasured; on 49f-b's large imported worlds that is the kind of long synchronous step §9 gives as the
+  ECONNRESET cause.
+- The lift reads "inside" from whole cells (`voxel-floor.ts:190`); a body under a collision surface that lies above
+  its cell's top (49f.9's relaxed terrain fit) is not lifted. Recheck with 49f.9's mesher.
+- `fluid-physics.test.ts:537` resets the ambience so the test no longer meets a product behaviour: a loop placed from a
+  sweep made while a chunk was arriving keeps its place (0.5 m off) for good. Product unchanged; a row if it is heard.
+- Deleted worlds stay whole under `cache/voxel-trash/<process>/` for the backend's life and go only at a later
+  process's first delete or rename of that project (`voxel-world-names.ts:148`): disk is not freed by a delete.
+
+**For the owner's eyes** (nobody has seen them): the Inspector's Rename world… / Delete a world… section and its
+confirm; the Play button's stage label and a refused start's notice; the first-Play plain look and the softer preview
+look in his own Play (the agent opened two bench shots only).
+
+**Defaults in §7 worth a question** (at most five): (1) the first Play's stand-in: plain white vs the mean colours vs
+waiting (D932); (2) a rename or delete closes the world's undo store, so its earlier strokes can no longer be undone,
+even after the delete is undone; (3) a deleted world's disk kept until a later process; (4) `waitReady` with no time
+bound and not on trigger transitions (D930); (5) TL-DEMO-05's anchor (already asked in §7).
 
 ## 8. Progress
 
