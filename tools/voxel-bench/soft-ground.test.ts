@@ -28,7 +28,7 @@ import {
 } from '@thirdlight/voxel';
 import { lakeBowlStroke } from './bench-water';
 import { farWorldChunks } from './far-world';
-import { caveStroke } from './lighting-cameras';
+import { CAVE as CAVE_DIG, caveStroke } from './lighting-cameras';
 
 const grid = chunkGrid(32);
 const E = grid.edge;
@@ -158,6 +158,31 @@ describe('natural ground drawn soft', () => {
     // (split, its copies' faces turned 45° or more from their neighbours' in a hundredth of its edges; a lattice vertex at a dig's rim, whose normal reads its own four columns, turns up to about 30° from the soft fit's beside it).
     expect(of('hills').edgeP99).toBeLessThan(3);
     for (const name of ['cave', 'lake'] as const) expect(of(name).edgeP99, name).toBeLessThan(DUG_EDGE_P99_DEG);
+  });
+
+  it('draws the dug tube\'s steep lower walls without a comb: no ridge across the tube along its length', { timeout: 120_000 }, () => {
+    // The tube is a sweep of balls along its axis: its wall's normal points away from the axis, turning along it only by
+    // the balls' shallow scallops (well under 0.25). The column lattice on a steep wall (its columns stepping unevenly)
+    // drew ridges a cell apart across the wall, its normals tipping 0.3 to 0.7 along the axis.
+    const foot = [CAVE_DIG.foot[0] * 2, CAVE_DIG.axisY * 2, CAVE_DIG.foot[2] * 2];
+    const into = [CAVE_DIG.into[0], 0, CAVE_DIG.into[1]];
+    let wall = 0;
+    let ridged = 0;
+    for (const { v } of of('cave').chunks) for (const { p, n } of v) {
+      const q = [p[0] - foot[0]!, p[1] - foot[1]!, p[2] - foot[2]!];
+      const along = q[0]! * into[0]! + q[2]! * into[2]!;
+      const r = [q[0]! - along * into[0]!, q[1]!, q[2]! - along * into[2]!];
+      const radius = Math.hypot(r[0]!, r[1]!, r[2]!);
+      // The wall well inside the hill, away from the mouth and the far end (cells along the axis), 15° to 75° below
+      // the axis's level on either side.
+      if (along < 6 || along > 44 || radius < 9 || radius > 14) continue;
+      const below = (Math.asin(-r[1]! / radius) * 180) / Math.PI;
+      if (below < 15 || below > 75) continue;
+      wall++;
+      if (Math.abs(n[0] * into[0]! + n[2] * into[2]!) > 0.25) ridged++;
+    }
+    expect(wall).toBeGreaterThan(500);
+    expect(ridged, `of ${wall} lower-wall vertices`).toBe(0);
   });
 
   it('keeps normals continuous across chunk faces: a vertex two chunks share has one normal in both', { timeout: 120_000 }, () => {

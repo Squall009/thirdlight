@@ -37,21 +37,24 @@ export interface NormalGolden {
  * no vertex split. Natural ground is drawn soft, so where a case's analytic
  * solid has a sharp edge (a cliff's top, a terrace's lip, a wall's foot, a
  * spike's tip) the drawn normal leans between its faces and the p95/max there
- * measure that rounding; the slopes stay within a couple of degrees.
+ * measure that rounding; the slopes stay within a couple of degrees. Ground
+ * steeper than about 39° is the soft fit's too (a steep wall's columns drew
+ * a comb on the lattice): the 1:1 bank's p50 0.3° → 0.5°, the terraces' 2-cell
+ * risers and the bumps' flanks lean more (p95 36.1° → 46.0°, 15.0° → 20.2°).
  */
 export const TERRAIN_NORMAL_GOLDENS: Readonly<Record<string, NormalGolden>> = {
   'slope-1:20': { p50Deg: 0.3, p95Deg: 1.3, maxDeg: 1.5 },
   'slope-1:5': { p50Deg: 0.8, p95Deg: 1.2, maxDeg: 1.6 },
-  'bank-1:1': { p50Deg: 0.3, p95Deg: 5.2, maxDeg: 27.2 },
+  'bank-1:1': { p50Deg: 0.5, p95Deg: 5.9, maxDeg: 27.2 },
   'cliff-20m': { p50Deg: 0.0, p95Deg: 10.5, maxDeg: 38.6 },
   'terraces-1': { p50Deg: 0.0, p95Deg: 63.5, maxDeg: 63.5 },
-  'terraces-2': { p50Deg: 0.0, p95Deg: 36.1, maxDeg: 36.1 },
+  'terraces-2': { p50Deg: 0.0, p95Deg: 46.0, maxDeg: 46.0 },
   'overhang': { p50Deg: 0.0, p95Deg: 30.9, maxDeg: 38.6 },
   'arch': { p50Deg: 0.0, p95Deg: 36.7, maxDeg: 68.0 },
-  'cave': { p50Deg: 0.0, p95Deg: 36.7, maxDeg: 63.5 },
+  'cave': { p50Deg: 0.0, p95Deg: 36.7, maxDeg: 64.3 },
   'wall-1': { p50Deg: 0.0, p95Deg: 56.6, maxDeg: 83.7 },
   'spike-1': { p50Deg: 0.0, p95Deg: 0.0, maxDeg: 86.4 },
   'pit-1': { p50Deg: 0.0, p95Deg: 0.0, maxDeg: 84.6 },
   'hole-1': { p50Deg: 0.0, p95Deg: 34.7, maxDeg: 83.7 },
-  'bumps': { p50Deg: 0.0, p95Deg: 15.0, maxDeg: 36.9 },
+  'bumps': { p50Deg: 0.0, p95Deg: 20.2, maxDeg: 36.9 },
 };

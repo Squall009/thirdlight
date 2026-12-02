@@ -10,7 +10,8 @@
  * - **column lattice** (the cube's four sample columns are each a height
  *   function over a window of {@link LATTICE_WINDOW} cells either side of
  *   the cube: full at its bottom, empty at its top, never filling again
- *   going up): the cube's centre x/z, a cell corner, at the four columns'
+ *   going up, and their slope across the cube at most about 39°: a steeper
+ *   wall's columns step unevenly): the cube's centre x/z, a cell corner, at the four columns'
  *   mean fill height. That height does not depend on where the window
  *   starts, so every cube of one column stack gives the same vertex: they
  *   share it and the quads between them collapse. Ordinary ground is then
@@ -63,6 +64,16 @@ export const LATTICE_WINDOW = 2;
 
 /** Cells past the chunk (above and below) the mesher reads voxels of: the lattice window past the cube's samples. */
 export const TERRAIN_MESHER_REACH = LATTICE_WINDOW + 1;
+
+/**
+ * The steepest slope (rise a cell across, about 39°) the column lattice draws; steeper ground is the soft fit's. Up
+ * to it a column's fill sum follows the ground's height closely; past it the columns of a steep wall (a dug tube's
+ * lower side) step unevenly from one to the next and the lattice's cell-corner rows show as a comb of ridges.
+ */
+const LATTICE_STEEPEST = 0.8;
+
+/** {@link LATTICE_STEEPEST} for the cube's four column sums: (2 · full · steepest)² against the summed differences. */
+const LATTICE_SLOPE_SQ = (2 * DENSITY_FULL * LATTICE_STEEPEST) ** 2;
 
 const STEPS = POSITION_STEPS_PER_CELL;
 const HALF = STEPS / 2;
@@ -313,6 +324,11 @@ export function terrainSurface(n: Neighbourhood): SurfaceBuffer {
     // Height in local cells: (y − W) + total / (4 · full); kept within [y, y + 2] (the cube's samples ± half a cell).
     const rel = total - 4 * DENSITY_FULL * W;
     if (rel < 0 || rel > 2 * 4 * DENSITY_FULL) return false;
+    // A steep slope is the soft fit's: there a column's fill sum steps by whole cells from column to column (a wall's
+    // fill changes across, not up), and lattice vertices on their cell-corner rows draw it as a comb of ridges.
+    const gx = ring[9]! + ring[10]! - ring[5]! - ring[6]!;
+    const gz = ring[6]! + ring[10]! - ring[5]! - ring[9]!;
+    if (gx * gx + gz * gz > LATTICE_SLOPE_SQ) return false;
     place[0] = (x + 2) * STEPS;
     place[1] = (y - W + 1) * STEPS + Math.round((total * STEPS) / (4 * DENSITY_FULL));
     place[2] = (z + 2) * STEPS;
@@ -367,6 +383,8 @@ export function terrainSurface(n: Neighbourhood): SurfaceBuffer {
       }
       gx /= 32 * DENSITY_FULL;
       gz /= 32 * DENSITY_FULL;
+      // A soft vertex on a slope too steep for the lattice reads the blurred field's gradient, as its placement did.
+      if (!own && gx * gx + gz * gz > LATTICE_STEEPEST * LATTICE_STEEPEST) return false;
     } else if (own) {
       gx = (ring[9]! + ring[10]! - ring[5]! - ring[6]!) / (2 * DENSITY_FULL);
       gz = (ring[6]! + ring[10]! - ring[5]! - ring[9]!) / (2 * DENSITY_FULL);
