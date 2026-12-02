@@ -88,7 +88,7 @@ import { sha256HexNative } from './digest';
 import { commitWorldsStaged, REGION_FILE_NAME_RE, RegionWorld, replaceFile, type StagedFile, type StagedOutcome } from './voxel-world-files';
 import { applyStructureChanges, capturedOverrides, readOverrides, StructureWriteRefused, STRUCTURE_OVERRIDES_FILE, type StructureChange, type StructureChangeReport, type StructureGridHost } from './voxel-structure-writes';
 import { farBricksFolder } from './voxel-far-bake';
-import { FAR_EXPORT_WAIT_MS, farCacheBuildDir, farCacheFiles, farCacheStale, FarWorldSource, placedGridChunks, readFarCacheManifest, readSeaMask, swapFarCache, writeSeaMask, type FarCacheManifest, type FarSea } from './voxel-far-cache';
+import { FAR_EXPORT_WAIT_MS, farCacheBuildDir, farCacheDir, farCacheFiles, farCacheStale, FarWorldSource, placedGridChunks, readFarCacheManifest, readSeaMask, swapFarCache, writeSeaMask, type FarCacheManifest, type FarSea } from './voxel-far-cache';
 import { farFineComplete, farFinePending, farFineProgress, rebakeFarFine, startFarFine, writeFarFineColumn, type FarFineResult } from './voxel-far-fine';
 import { FarFollow, type FarFollowLanded } from './voxel-far-follow';
 import { inProcessFarJobs, type FarCacheJobs } from './voxel-far-jobs';
@@ -162,7 +162,10 @@ export class VoxelWorlds {
   private readonly farFollowing = new Map<string, OpenWorld>();
 
   constructor(private readonly opts: VoxelWorldsOptions) {
-    this.worlds = new OpenWorlds(opts);
+    // The seas the scenes set when a world of the project is first read: a sea set by the next command is a change.
+    this.worlds = new OpenWorlds(opts, (projectId) => {
+      if (!this.seaAsked.has(projectId) && opts.scenes !== undefined) this.seaAsked.set(projectId, this.seasOf(projectId, voxelWorldBakeLevels(opts.scenes(projectId)).keys()));
+    });
     this.farGather = new FarFollow((key, before, chunks, liquid) => this.farFollowRun(key, before, chunks, liquid), opts.farFollowSettleMs);
     this.farJobs = opts.farJobs ?? inProcessFarJobs();
     this.generator = opts.structureGenerator ?? BUILDING_GENERATOR;
@@ -364,6 +367,35 @@ export class VoxelWorlds {
     return { bakeLevel: want, baking: this.fineBakes.has(worldKey(w)), paused: this.finePaused.has(worldKey(w)), ...(failed !== undefined ? { failed } : {}), levels: farFineProgress(m, new FarWorldSource(w.dir, this.placements(w)), want) };
   }
 
+  /** Each world's sea as the project's scenes set it now (a key: level and material; '' none). */
+  private seasOf(projectId: string, worlds: Iterable<string>): Map<string, string> {
+    const scenes = this.opts.scenes?.(projectId) ?? [];
+    return new Map([...worlds].map((world) => {
+      const sea = voxelWorldSea(scenes, world);
+      return [world, sea === null ? '' : `${sea.level}:${sea.material}`] as const;
+    }));
+  }
+
+  /**
+   * The seas before the first change this process sees of a project none of whose worlds it read yet: a world whose
+   * far cache holds no sea mask had none (a sea set now is built in); one with a mask is taken as unchanged (its
+   * level is not on disk).
+   */
+  private seasFirstSeen(projectId: string, seas: ReadonlyMap<string, string>): Map<string, string> {
+    const projectDir = this.opts.projectDir(projectId);
+    const out = new Map<string, string>();
+    for (const [world, sea] of seas) {
+      let mask = null;
+      try {
+        mask = projectDir === null ? null : readSeaMask(farCacheDir(projectDir, world));
+      } catch {
+        mask = null;
+      }
+      out.set(world, mask === null ? '' : sea);
+    }
+    return out;
+  }
+
   /**
    * The project's scenes changed (a command applied): a world whose bake level they ask changed starts baking toward
    * it at once (its far cache built first when it is not current), and a bake toward a level no longer asked stops.
@@ -374,14 +406,13 @@ export class VoxelWorlds {
     const asked = new Map([...voxelWorldBakeLevels(this.opts.scenes(projectId))].map(([world, m]) => [world, farBakeLevelOf(m)]));
     const before = this.bakeAsked.get(projectId);
     this.bakeAsked.set(projectId, asked);
-    const scenes = this.opts.scenes(projectId);
-    const seas = new Map([...asked.keys(), ...(this.seaAsked.get(projectId)?.keys() ?? [])].map((world) => {
-      const sea = voxelWorldSea(scenes, world);
-      return [world, sea === null ? '' : `${sea.level}:${sea.material}`] as const;
-    }));
-    const seasBefore = this.seaAsked.get(projectId);
+    const seas = this.seasOf(projectId, [...asked.keys(), ...(this.seaAsked.get(projectId)?.keys() ?? [])]);
+    const seasBefore = this.seaAsked.get(projectId) ?? this.seasFirstSeen(projectId, seas);
     this.seaAsked.set(projectId, seas);
-    if (seasBefore !== undefined) for (const [world, sea] of seas) if ((seasBefore.get(world) ?? '') !== sea) this.seaEdited(projectId, world, seasBefore.get(world) ?? '').then((c) => c !== null && this.opts.onSeaChanged?.(projectId, c), () => undefined);
+    for (const [world, sea] of seas) {
+      const was = seasBefore.get(world) ?? '';
+      if (was !== sea) this.seaEdited(projectId, world, was).then((c) => c !== null && this.opts.onSeaChanged?.(projectId, c), () => undefined);
+    }
     for (const [world, level] of asked) {
       // First seen: only a world asking a fine level (a bake left part way goes on).
       if (before === undefined ? level >= FAR_MIN_LEVEL : before.get(world) === level) continue;

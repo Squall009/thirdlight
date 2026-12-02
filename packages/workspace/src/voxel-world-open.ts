@@ -24,13 +24,18 @@ export class OpenWorlds {
   /** The worlds opened, by their pending open (what {@link residency} reads without waiting). */
   private readonly known = new WeakMap<Promise<unknown>, OpenWorld>();
 
-  constructor(private readonly opts: Pick<VoxelWorldsOptions, 'projectDir' | 'residentBytes'>) {}
+  /** `opening`: told a project's world is about to be read for the first time in this process (before any command on it applies). */
+  constructor(
+    private readonly opts: Pick<VoxelWorldsOptions, 'projectDir' | 'residentBytes'>,
+    private readonly opening?: (projectId: string) => void,
+  ) {}
 
   load(projectId: string, name: string): Promise<OpenWorld | { ok: false; error: VoxelWorldError }> {
     if (!VOXEL_WORLD_NAME_RE.test(name)) return Promise.resolve(refuse('invalid_request', 'validation', `a world name matches ${VOXEL_WORLD_NAME_RE.source}`, '/world'));
     const key = `${projectId}\u0000${name}`;
     let p = this.open.get(key);
     if (p === undefined) {
+      this.opening?.(projectId);
       p = this.openWorld(projectId, name);
       this.open.set(key, p);
       const opened = p;

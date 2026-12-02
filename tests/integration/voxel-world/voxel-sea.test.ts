@@ -21,7 +21,7 @@ import { createTestBackend, testTempBase } from '@thirdlight/backend/testing';
 import type { Backend } from '@thirdlight/backend/services';
 import { hexToBytes } from '@thirdlight/shared';
 import { chunkGrid, createWorldStore, decodeSeaMask, FarField, farLiquidRects, mipNodeKey, regionChunkCodecBytes, WORLD_RULES, type FarNodeDraw, SEA_COLUMN_CELLS, seaColumnOf, SeaChunkSource, seaMaskAt, shippedChunkSource, VOXEL_ROLE, type ChunkSource, type RegionChunkRead, type SeaMask, type ShippedVoxelWorld, type VoxelRecord } from '@thirdlight/voxel';
-import { buildFarCache, FAR_REBUILT_FOLDER, farCacheDir, FarCacheReader, readSeaMask, writeVoxelWorld, type VoxelWorldManifest, type VoxelWorlds } from '@thirdlight/workspace';
+import { buildFarCache, FAR_REBUILT_FOLDER, farCacheDir, FarCacheReader, FarWorldSource, readSeaMask, worldSeaMask, writeVoxelWorld, type VoxelWorldManifest, type VoxelWorlds } from '@thirdlight/workspace';
 import { readRuntimeContentSync } from '@thirdlight/project-model';
 import { shippedVoxelPorts } from '@thirdlight/game-host';
 import { WebSocket } from 'ws';
@@ -316,5 +316,27 @@ describe('a world\'s sea through the backend', () => {
       conn.pool.close();
       rmSync(out, { recursive: true, force: true });
     }
+  }, 180_000);
+
+  it('a sea set right behind ground edits whose far rebuild has not landed is built into the cache once they land, equal to a whole build', async () => {
+    await worlds().farSettled(PROJECT, WORLD);
+    // Two digs on the plateau, far from the sea, not waited for: their far rebuild is gathered when the sea is set.
+    for (const x of [300, 340]) {
+      const dug = await post({ op: 'editVoxels', projectId: PROJECT, requestId: `req-${randomBytes(16).toString('hex')}`, args: { world: WORLD, command: { v: 5, grid: 0, kind: 'fill', min: [x, -2, 300], max: [x + 3, -1, 303], mode: 'dig' } } });
+      expect(dug.status, JSON.stringify(dug.json)).toBe(200);
+    }
+    const set = await cmd('setComponent', { entityId: worldEntity, component: 'voxelWorld', value: { world: WORLD, sea: { level: -2, material: WATER } } });
+    expect(set.status, JSON.stringify(set.json)).toBe(200);
+    await worlds().farSettled(PROJECT, WORLD);
+    const info = await farInfo();
+    expect(info['sea']).toEqual({ level: -2, material: WATER });
+    const mask = await servedMask();
+    const whole = join(root, 'whole-behind');
+    const reference = worldSeaMask(new FarWorldSource(join(projectDir, 'voxels', WORLD)), { level: -2, material: WATER })!.mask;
+    expect(Array.from(mask.bits), 'the mask beside the cache is the new sea\'s').toEqual(Array.from(reference.bits));
+    await buildFarCache(join(projectDir, 'voxels', WORLD), whole, { sea: { spec: { level: -2, material: WATER }, mask: reference } });
+    // The cache's liquid channel and nodes hold the new sea (byte for byte a whole build with it).
+    expect(filesOf(farCacheDir(projectDir, WORLD))).toEqual(filesOf(whole));
+    rmSync(whole, { recursive: true, force: true });
   }, 180_000);
 });

@@ -477,8 +477,8 @@ async function prepare(b: ReturnType<typeof benchApi>): Promise<() => Promise<vo
   // newest undo steps when it is taken out.
   const fog = !ONLY.some((n) => n.startsWith('fog-')) ? null : await placeBenchFog({ command: (op, args) => b.command(op, args), raw, settleFar }, O.world);
   benchFog = fog?.facts ?? null;
-  // The bench water (the water cameras' bench data) after the fog, so it is taken out first.
-  const water = !ONLY.some((n) => n.startsWith('water-') || n.startsWith('lava-')) ? null : await placeBenchWater({ command: (op, args) => b.command(op, args), raw, settleFar, query: async (op, args) => (await b.api('commands', { op, projectId: O.project, args })).json }, O.world);
+  // The bench water (the water, lava and sea cameras' bench data) after the fog, so it is taken out first.
+  const water = !ONLY.some((n) => n.startsWith('water-') || n.startsWith('lava-') || n.startsWith('sea-')) ? null : await placeBenchWater({ command: (op, args) => b.command(op, args), raw, settleFar, query: async (op, args) => (await b.api('commands', { op, projectId: O.project, args })).json }, O.world);
   benchWater = water?.facts ?? null;
   return async () => {
     await water?.undo().catch((err: unknown) => console.error(`bench water not taken out: ${String(err)}`));
