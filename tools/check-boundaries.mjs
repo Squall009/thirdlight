@@ -210,6 +210,10 @@ export const NODE_SIDE_ALLOWED = {
         'examples/jsm/tsl/display/FSR1Node.js',
         // probe-artifact.ts: baked probe grids are three's LightProbeGrid
         // (its atlas and its light node; the engine bakes, stores and loads them).
+        // exr-decode.ts (its own entry, loaded only by the backend's heightmap
+        // reader, never by a game bundle): three's EXR decoder reads an EXR
+        // heightmap's samples for a voxel world's import.
+        'examples/jsm/loaders/EXRLoader.js',
         'examples/jsm/lighting/LightProbeGrid.js',
         'examples/jsm/tsl/lighting/LightProbeGridNode.js',
         // surface-highlights.ts: the LTC tables of three's rectangle-light maths
@@ -270,8 +274,10 @@ export const NODE_SIDE_ALLOWED = {
     // after each change, the same check as the editor's Problems tab.
     packages: ['protocol', 'workspace', 'exporter', 'project-model', 'asset-pipeline', 'behavior-build', 'three-adapter'],
     // playwright-core: the headless editor for MCP play (headless.ts).
-    // ktx2-encoder + jpeg-js + @jsquash/webp — KTX2 encoding on import.
-    external: ['ws', 'playwright-core', 'ktx2-encoder', 'jpeg-js', '@jsquash/webp'],
+    // ktx2-encoder + jpeg-js + @jsquash/webp — KTX2 encoding on import (JPEG and
+    // WebP heightmaps read with them too). geotiff — a TIFF or GeoTIFF
+    // heightmap read a strip or tile at a time for a voxel world's import.
+    external: ['ws', 'playwright-core', 'ktx2-encoder', 'jpeg-js', '@jsquash/webp', 'geotiff'],
     // child_process: FBX import runs headless Blender (fbx.ts; owner go-ahead).
     // Nothing else in the backend starts processes.
     // worker_threads (the KTX2 encoder off the event loop) and
