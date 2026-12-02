@@ -9,7 +9,9 @@ default plane (Scene settings, Z at 0) its bodies stay on, and the toolbar's
 camera on a 64 m square of flat voxel ground whose grass grows the Basic
 Kit's Meadow, a gravel material to paint paths with, a sun and sky (see
 [Voxel worlds](../features/voxel/index.md)); the steps below are the same,
-its objects differ.
+its objects differ. A large world (a valley, an island, kilometres of land)
+starts from a heightmap: [make a world from a heightmap](../features/voxel/creating.md#make-a-world-from-a-heightmap)
+is the first step, before any sculpting.
 
 ## In the editor
 

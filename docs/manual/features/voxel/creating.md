@@ -5,6 +5,67 @@ a scene shows it, streams it and lets a game play in it once one of its
 objects carries a `voxelWorld` component naming it. Part of the
 [voxel chapter](index.md).
 
+<a id="make-a-world-from-a-heightmap"></a>
+## Make a world from a heightmap
+
+A large world starts from a heightmap: a greyscale image whose pixels are
+heights, from a survey (a GeoTIFF), a terrain tool or a painting. Import it
+first, then sculpt, paint, build and dress on it. The ground is natural
+ground (the terrain role), so it is drawn soft, its surface cells filled to
+the share under the surface: slopes between samples are smooth, not steps.
+
+1. **Put the image in the project folder**, for example `maps/valley.tif`
+   (the project window's upload, or MCP `tl_content_upload {dataBase64,
+   writeTo}`). The readers take PNG (8 or 16 bit), TIFF and GeoTIFF (integer
+   or float samples), JPEG, WebP, BMP, PGM, PFM, EXR, and raw 16-bit `.r16`
+   / `.raw` (little-endian, with its width and height). A pixel's first
+   channel is its sample. Any other file is refused, its format named
+   (`heightmap_unreadable`). Prefer 16-bit or float: 8-bit gives 256 steps
+   between black and white.
+2. **Select the scene's voxel world object** and open **Import heightmap…**
+   in its Inspector section. Choose *A new world* (a name) or *This world*
+   (written over the world the object names).
+3. **Say where it lies and how high it is**:
+   - **Metres / pixel**: what one pixel covers on x and z (a 1 m survey: 1).
+   - **Heights**: *Black and white* in metres (black is a sample of 0, white
+     the format's largest: 255, 65 535, or 1.0 of a float image), or
+     *Metres per unit* with an offset (a GeoTIFF in metres: 1 and 0; a
+     16-bit PNG in centimetres: 0.01).
+   - **Origin**: where the image's first pixel's outer corner lies (metres);
+     its columns run along +x, its rows (top row first) along +z.
+   - **No data**: a sample value whose columns are left as they are (empty:
+     the file's own, a GeoTIFF's no-data tag; `none`: no such value).
+   - **Material**: a voxel material whose use is terrain.
+4. **Read the preview**: the image's size, the ground it will cover (x and z
+   from … to, in metres) and its lowest and highest heights. Check them
+   against the survey's control points before you send it.
+5. **Create** (or **Import**). It is one undo step. A new world is pointed
+   at by the object at once; its far cache is built after it.
+
+How it is written: a pixel's centre stands at origin + ((i + ½), (j + ½)) ×
+metres per pixel; a column between pixel centres takes the bilinear mix of
+the four round it (heights snapped to 1/4096 m). The ground reaches from two
+chunks under the lowest surface up to the surface; above it, in the
+columns the image covers, everything is cleared to air (an import replaces
+the ground of those columns; columns outside the image or under no-data
+pixels keep what they held). The write goes a 256 m region tile at a time,
+holding only the image rows one row of tiles needs, so a 4 km map takes the
+same memory as a small one; PNG, JPEG, WebP, ASCII PGM and EXR are decoded
+whole first (up to 8192 × 8192 pixels; use TIFF, PGM, PFM or raw for
+larger). An import closes the world in the backend: strokes made on it
+before are skipped (and named) at the next undo, as after a rename; its undo
+puts every region file back as it was. Water and fog bodies are not written
+again by an import: an edit near them, or setting them again, does.
+
+Over MCP: `{"op": "createVoxelWorld", "args": {"world": "valley", "start":
+{"kind": "heightmap", "image": "maps/valley.tif", "metresPerPixel": 1,
+"heights": {"metresPerUnit": 1}, "origin": [-2048, -2048], "material": 1}}}`,
+or `{"op": "importHeightmap", "args": {"world": "valley", "image": …}}` with
+the same fields (all of them: [`importHeightmap`](../../reference/ops-detail-a-u.md#op-importHeightmap)).
+Read an image first as the import reads it: `queryVoxels {heightmap: {image,
+metresPerPixel?, origin?, heights?}}` answers its size and format, and with
+the placement the extent and heights it would write.
+
 ## Make one: `createVoxelWorld`
 
 A world is made by the `createVoxelWorld` command: in the Inspector, a
@@ -27,7 +88,8 @@ Over MCP: `{"op": "createVoxelWorld", "args": {"world": "vale", "start":
 - **The name** is a new folder name: lower-case letters, digits, `-` and
   `_`. A name already taken is refused (`world_exists`).
 - **The start**: none, or `{"kind": "empty"}`, makes a world with no cells;
-  `{"kind": "flat", …}` lays the ground. Its `height`, `min` and `max` are
+  `{"kind": "flat", …}` lays the ground; `{"kind": "heightmap", …}` makes it
+  from an image ([above](#make-a-world-from-a-heightmap)). Its `height`, `min` and `max` are
   metres in whole 0.5 m cells, the rectangle from `min` up to (not
   including) `max`; its `material` must be a voxel material whose use is
   terrain (`material_not_terrain`; an unknown id `material_not_found`).

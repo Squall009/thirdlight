@@ -184,6 +184,11 @@ cache, what the backend holds of it).
 {"target": "voxels"}
 ```
 
+Without a world, `heightmap` reads an image of the project folder as a
+heightmap import reads it (its size and format; with `metresPerPixel`,
+`origin` and `heights`, the extent and the heights it would write): check a
+survey against its control points before [making a world from it](creating.md#make-a-world-from-a-heightmap).
+
 With `world` and `points` (`[x, y, z]` metres, or `[x, z]` for the top), each
 point answers the cell there (a structure's where it is not air, else the
 world's, stamped props included: `roleName` `"prop"`) and the surface under it

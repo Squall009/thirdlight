@@ -211,7 +211,13 @@ page in the same commit.
   or deleted is a step of the line too (`createVoxelWorld`, `renameVoxelWorld`, `deleteVoxelWorld`; workspace
   `voxel-world-create.ts`, `voxel-world-names.ts`, X3): a delete is refused while an object names the world and moves
   its folder and far cache aside for its undo; a rename moves them and points the objects at the new name with
-  `setComponent`s held in the same step; either closes the world first (a far build in flight is cancelled). Voxels written from a
+  `setComponent`s held in the same step; either closes the world first (a far build in flight is cancelled). A
+  heightmap is a world's ground by command too (X8, 49f.11): a new world's `heightmap` start or `importHeightmap` into
+  one; the backend's readers (`backend/heightmap-readers.ts`: PNG, TIFF/GeoTIFF by geotiff.js, JPEG, WebP, BMP, PGM,
+  PFM, EXR by three's decoder, raw 16-bit) hand rows to the workspace's writer (`heightmap-write.ts`), which writes a
+  region tile column at a time from a window of rows (the region writer, the fill rule `fillShapeAt`, the far cache's
+  build after); an import closes the world, keeps the files it replaces aside and swaps them for its undo
+  (`heightmap-import.ts`). Voxels written from a
   record follow the scene edit or the stroke that changes what they depend on, in the same undo step: a water
   body's liquid (F6) with its wet bank (the solid cells over its shore, 7 at the waterline fading over a metre,
   dried where a moved, lowered or deleted body no longer reaches; render spec §1 *Wet banks*), then a fog body's gas (G8, 47b.13: the open cells in a box at a density thinned toward its

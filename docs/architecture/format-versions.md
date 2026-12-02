@@ -34,6 +34,10 @@ where the format is an owner hard stop (the voxel formats: `voxel-format-spec.md
 Voxel values and stores are upgraded by the `liftVersion` chain in `@thirdlight/voxel`; proposals waiting for the
 owner are listed in `docs/decisions/owner-decisions.md`.
 
+**The world commands** are not a versioned format: a world made (C1, 47c.1), deleted or renamed (X3, 49f.4), made
+from a heightmap or a heightmap imported (X8, 49f.11; owner 2026-12-02) write today's region files and manifest and
+store nothing new; an import's replaced files wait in the project's cache for its undo.
+
 **The voxel value's roles** are not a version: `VOXEL_ROLE_COUNT` (voxel/record.ts) is 12 since the `prop` role, value
 11 of the existing role bits (P1, 47p.2; owner 2026-11-29), 11 since the `gas` role, value 10 (G1, 47b.2; owner
 2026-11-26). Record value form 2 and every stored version above stand: a world written before either holds no such
