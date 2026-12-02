@@ -101,7 +101,7 @@ export interface BuiltPlayContentM3 {
   placeholders: readonly MissingPlayFile[];
   /** The start's warnings (scene rules checked at Play). */
   checks: readonly PlayCheck[];
-  /** The texture arrays this Play draws at their preview size (ids) while the arrays themselves are made. */
+  /** The voxel maps (`albedo`, `normal`, …) this Play draws from stand-ins (previews or mean colours) while their arrays are made. */
   textureStandIns: readonly string[];
 }
 

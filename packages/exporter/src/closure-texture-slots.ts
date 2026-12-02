@@ -25,7 +25,7 @@
  * texture asset ships.
  */
 import type { WorkspaceService, BlobFile } from '@thirdlight/workspace';
-import { materialTextureSlotSets, parseFillLayer, textureSlotSetKey, voxelSurfaceTextures, VOXEL_TEXTURE_MAPS, type Ktx2Encoding, type ManifestAssetInputV2, type TextureSlotSet, type VoxelTextureMap } from '@thirdlight/project-model';
+import { materialTextureSlotSets, parseFillLayer, textureSlotSetKey, voxelMapAbsentLayer, voxelSurfaceTextures, VOXEL_TEXTURE_MAPS, type Ktx2Encoding, type ManifestAssetInputV2, type TextureSlotSet, type VoxelTextureMap } from '@thirdlight/project-model';
 
 import type { ClosureDecalPages } from './closure-decal-pages';
 import type { ClosureArtifact, ClosureFileArtifact, ClosureStreamedTexture, ContentClosureError } from './content-closure';
@@ -43,9 +43,11 @@ export interface ClosureTextureSlots extends ClosureDecalPages {
   assemble(projectId: string, layers: readonly ClosureSlotLayer[], mode: Ktx2Encoding, options?: { readonly height?: boolean }): Promise<{ ok: true; file: BlobFile } | { ok: false; code: string; message: string }>;
   /**
    * What a Play draws in the array's place without waiting for any encode: `final` when the array is made (or joined
-   * from its layers as stored), else the newest preview made of it while it is made (null: none yet).
+   * from its layers as stored), else the newest preview made of it while it is made, else its layers' mean colours (one
+   * block a layer); null: not even those could be made. `options.unknown`: what a layer whose mean is not known yet
+   * draws (RGBA 0–255; absent: mid grey), the map's own neutral where grey would read as something (a normal, a glow).
    */
-  standIn?(projectId: string, layers: readonly ClosureSlotLayer[], mode: Ktx2Encoding, options?: { readonly height?: boolean }): Promise<{ ok: true; final: true } | { ok: true; final: false; preview: Uint8Array | null } | { ok: false; code: string; message: string }>;
+  standIn?(projectId: string, layers: readonly ClosureSlotLayer[], mode: Ktx2Encoding, options?: { readonly height?: boolean; readonly unknown?: readonly number[] }): Promise<{ ok: true; final: true } | { ok: true; final: false; preview: Uint8Array | null } | { ok: false; code: string; message: string }>;
 }
 
 /** The id prefix of an assembled array (then its file digest's first 57 hex digits: 63 characters, within the id syntax). */
@@ -60,8 +62,8 @@ export interface ClosureSlotArrays {
   /** The voxel surfaces' arrays' ids by map (empty: no voxel material has a texture set). */
   readonly voxelTextures: Readonly<Partial<Record<VoxelTextureMap, string>>>;
   /**
-   * With `standIns`: the voxel maps whose arrays are still being made (drawn from their previews, or, when one map has
-   * no preview yet, every voxel map left out: the worlds draw their plain looks).
+   * With `standIns`: the voxel maps whose arrays are still being made (drawn from their previews or their layers' mean
+   * colours, or, when one map has neither, every voxel map left out: the worlds draw their plain looks).
    */
   readonly standIns: readonly VoxelTextureMap[];
 }
@@ -112,8 +114,9 @@ export async function closureSlotArrays(o: {
   }
   // Every array is asked for at once: each waits on the encoder's pool, not on the arrays before it.
   const arraysAt = o.timings?.now() ?? 0;
-  const answers = await Promise.all(listed.map(({ set, layers }) => arrayOf(port, o.projectId, layers, set, o.standIns === true && voxelSets.some(([, v]) => v === set))));
-  // A voxel map without a preview yet: no voxel map ships (a world drawn with one map's array and not another's would
+  const voxelMapOf = (set: TextureSlotSet): VoxelTextureMap | null => voxelSets.find(([, v]) => v === set)?.[0] ?? null;
+  const answers = await Promise.all(listed.map(({ set, layers }) => arrayOf(port, o.projectId, layers, set, o.standIns === true ? voxelMapOf(set) : null)));
+  // A voxel map with no stand-in at all: no voxel map ships (a world drawn with one map's array and not another's would
   // show neither look), and the worlds draw their plain looks until a later Play.
   const plain = answers.some((a) => a.ok && 'preview' in a && a.preview === null);
   for (const [m, v] of voxelSets) if (answers.some((a, k) => listed[k]!.set === v && a.ok && 'preview' in a)) standIns.push(m);
@@ -137,7 +140,7 @@ export async function closureSlotArrays(o: {
     let parts: { digest: string; byteLength: number; offset: number; levels: readonly number[] }[] | null = null;
     let byteLength = 0;
     if (preview !== null) {
-      // A preview ships whole, as bytes (it is never on disk); the next Play finds the array itself.
+      // A stand-in ships whole, as bytes (it is never on disk); the next Play finds the array itself.
       byteLength = preview.byteLength;
       artifacts.push({ path, bytes: preview, digest, contentType: 'image/x-texture' });
     } else if ('file' in made) {
@@ -165,13 +168,15 @@ export async function closureSlotArrays(o: {
 
 /**
  * One list's array: the file itself (found, or assembled now and waited for), or with `standIns`, when it still has to
- * be encoded, the preview held of it (null: none yet) while it goes on being made, never waited for (its failure is
+ * be encoded, its stand-in (a preview held of it, else its layers' mean colours; null: neither) while it goes on being made, never waited for (its failure is
  * the assembler's to report; the next build asks again).
  */
-async function arrayOf(port: ClosureTextureSlots, projectId: string, layers: readonly ClosureSlotLayer[], set: TextureSlotSet, standIns: boolean): Promise<{ ok: true; file: BlobFile } | { ok: true; preview: Uint8Array | null } | { ok: false; code: string; message: string }> {
+async function arrayOf(port: ClosureTextureSlots, projectId: string, layers: readonly ClosureSlotLayer[], set: TextureSlotSet, standInFor: VoxelTextureMap | null): Promise<{ ok: true; file: BlobFile } | { ok: true; preview: Uint8Array | null } | { ok: false; code: string; message: string }> {
   const options = set.height === true ? { height: true } : undefined;
-  if (standIns && port.standIn !== undefined) {
-    const s = await port.standIn(projectId, layers, set.mode, options);
+  if (standInFor !== null && port.standIn !== undefined) {
+    const absent = voxelMapAbsentLayer(standInFor);
+    const unknown = absent === null ? null : parseFillLayer(absent);
+    const s = await port.standIn(projectId, layers, set.mode, { ...options, ...(unknown !== null ? { unknown } : {}) });
     if (!s.ok) return s;
     if (!s.final) {
       void port.assemble(projectId, layers, set.mode, options).catch(() => undefined);

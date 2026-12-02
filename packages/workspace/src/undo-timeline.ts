@@ -51,6 +51,7 @@ import { randomBytes } from 'node:crypto';
 import type { MutationResult } from '@thirdlight/commands';
 import type { MaterialDef } from '@thirdlight/project-model';
 import type { WorkspaceService } from './types';
+import { ANSWERS_KEPT } from './voxel-world-answers';
 import type { VoxelCommandApplied, VoxelCommandResult, VoxelStepDirection, VoxelWorlds } from './voxel-worlds';
 import { CREATE_WORLD_OP, WorldCreations, type CreatedWorld } from './voxel-world-create';
 import { DELETE_WORLD_OP, RENAME_WORLD_OP, WorldNames, type DeletedWorld, type RenamedWorld } from './voxel-world-names';
@@ -90,8 +91,6 @@ export type TimelineStep =
   /** Refused before any store was asked (the project moved on since the revision the caller saw). */
   | { readonly kind: 'refused'; readonly error: { code: string; cls: 'conflict'; message: string; expectedRevision: number; currentRevision: number }; readonly skipped: readonly SkippedStep[] };
 
-/** Answers kept per project for request ids sent again. */
-const ANSWERS_KEPT = 256;
 /** Notes of strokes left out between steps kept for the next step's answer. */
 const SKIPPED_KEPT = 64;
 
@@ -121,8 +120,10 @@ export class UndoTimeline {
   constructor(
     private readonly service: Pick<WorkspaceService, 'runCommand' | 'undoHistory' | 'dropRedoTail' | 'projectDir' | 'readCapturedV3'>,
     private readonly worlds: Pick<VoxelWorlds, 'command' | 'step' | 'strokeSide' | 'newestStroke' | 'clearRedo' | 'farInfo' | 'release' | 'renamed'>,
+    /** The Play session reading a world (a delete or rename of it is refused meanwhile). */
+    playing?: (projectId: string, world: string) => string | null,
   ) {
-    this.names = new WorldNames({ service, worlds });
+    this.names = new WorldNames({ service, worlds, ...(playing !== undefined ? { playing } : {}) });
     this.created = new WorldCreations({
       projectDir: (projectId) => service.projectDir(projectId),
       materials: (projectId) => {

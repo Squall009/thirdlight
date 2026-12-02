@@ -4,11 +4,11 @@
  *
  * A voxel material's surface sets make the build assemble one texture array a map. A Play never waits for one to be
  * encoded: a map whose array is still to be made draws the preview the backend holds of it (`SLOT_PREVIEW_SIDE`
- * wide; an editor view asked for it), or, when a map has none yet, no voxel map ships and the worlds draw their plain
- * looks; the answer counts those maps (`textureStandIns`), the arrays go on being made, and a later Play ships them
+ * wide; an editor view asked for it), else its layers' mean colours (one block a layer, made with no encode queued);
+ * the answer counts those maps (`textureStandIns`), the arrays go on being made, and a later Play ships them
  * whole. An export always waits for them (the voxel-world test's export reads the arrays at their full size).
  */
-import { mkdirSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readKtx2Layout, voxelSurfaceTextures, type MaterialVoxel } from '@thirdlight/project-model';
@@ -18,6 +18,9 @@ import { mustCommand } from '../../support/commands';
 import { api, establish, mkRequestId, mkSessionId, playContentOf, startBackend, upgrade, type TestBackend } from '../../../packages/backend/src/test-helpers';
 import { playStartStage, PLAY_START_STAGES } from '../../../packages/backend/src/play-start-progress';
 import { placeholderPng, placeholderSet } from '../../../tools/voxel-bench/texture-sets';
+import { SOLID_LAYER_SIDE } from '../../../packages/backend/src/texture-encode';
+import { meanOfRgba } from '../../../packages/backend/src/texture-mean';
+import { ktx2LayerTexels } from '../../../packages/backend/src/testing';
 
 const PID = 'demo-0001';
 /** Wider than the preview's side, so a preview and the array itself differ in width. */
@@ -25,6 +28,10 @@ const SIDE = 512;
 
 describe('Play start: texture arrays and progress', () => {
   let tb: TestBackend;
+  /** The editor on the socket (made by the first Play test, kept for the next). */
+  let editor: FakeEditor;
+  /** The object naming the voxel world `ground`. */
+  let groundId = '';
   beforeAll(async () => {
     tb = await startBackend({ timeouts: { presentTimeoutSeconds: 60, inactivityTtlSeconds: 300 } });
   });
@@ -53,6 +60,14 @@ describe('Play start: texture arrays and progress', () => {
     return out;
   };
 
+  /** The bytes of the array the play's content names for a voxel map (parts joined). */
+  const arrayBytes = async (start: { playSessionId: string; playContent: { path: string } }, map: string): Promise<Uint8Array> => {
+    const content = playContentOf(tb, start.playSessionId) as unknown as { voxelTextures?: Record<string, string>; dependencies?: Array<{ assetId: string; path: string; mipParts?: Array<{ path: string }> }> };
+    const row = (content.dependencies ?? []).find((r) => r.assetId === content.voxelTextures?.[map])!;
+    const paths = row.mipParts !== undefined ? row.mipParts.map((p) => p.path) : [row.path];
+    return new Uint8Array(Buffer.concat(await Promise.all(paths.map(async (p) => Buffer.from(await (await fetch(`${tb.prevUrl}${start.playContent.path}${p}`)).arrayBuffer())))));
+  };
+
   it('names the stage being prepared from the stages ended so far, the closure\'s inside its own', () => {
     expect(playStartStage({}, {})).toBe('session');
     expect(playStartStage({ session: 1, request: 0 }, {})).toBe('check');
@@ -63,7 +78,7 @@ describe('Play start: texture arrays and progress', () => {
     expect(playStartStage(Object.fromEntries(PLAY_START_STAGES.map((s) => [s, 1])), {})).toBe('answer');
   });
 
-  it('a Play waits for no array encode: plain looks with no preview, the held previews once a view asked, the arrays once made; progress reads the start under way', async () => {
+  it('a Play waits for no array encode: mean colours with no preview, the held previews once a view asked, the arrays once made; progress reads the start under way', async () => {
     const dir = join(tb.root, 'data', 'projects', PID, 'assets', 'voxel-textures');
     mkdirSync(dir, { recursive: true });
     for (const set of ['stone', 'timber'] as const) {
@@ -82,14 +97,14 @@ describe('Play start: texture arrays and progress', () => {
     // A voxel world in the scene: its materials' surfaces are what the build assembles arrays for.
     const made = await api(`${tb.authUrl}/api/v1/projects/${PID}/commands`, { body: { op: 'createVoxelWorld', projectId: PID, requestId: mkRequestId(), origin: { kind: 'mcp', clientId: 'play-start-test' }, args: { world: 'ground' } }, token: tb.adminToken, origin: null });
     expect(made.status, JSON.stringify(made.json)).toBe(200);
-    await mustCommand(route, 'createEntity', { sceneId: 'scene-main', kind: 'group', parentId: null, name: 'Ground', components: { voxelWorld: { world: 'ground' } } });
+    groundId = String((await mustCommand(route, 'createEntity', { sceneId: 'scene-main', kind: 'group', parentId: null, name: 'Ground', components: { voxelWorld: { world: 'ground' } } }))['createdId']);
 
     expect(await progress()).toEqual({ ok: true, starting: false });
     const sid = mkSessionId();
     const est = await establish(tb, sid);
     const ws = await upgrade(tb, sid, est.wsToken);
     await ws.waitFor((m) => (m as { type?: string }).type === 'attached');
-    const editor = new FakeEditor(ws);
+    editor = new FakeEditor(ws);
 
     // Progress read while the first start is under way: every reading a known stage, in the start's order.
     const order = [...PLAY_START_STAGES.flatMap((s) => (s === 'closure' ? ['closure.view', 'closure.behaviors', 'closure.assets', 'closure.scenes', 'closure.rigs', 'closure.manifest', 'closure'] : [s])), 'answer'];
@@ -104,13 +119,25 @@ describe('Play start: texture arrays and progress', () => {
         seen.push(String(p['stage']));
       }
     }
+    // A route that never answered a start under way would skip every check above.
+    expect(seen.length, 'no progress reading named a stage while the start ran').toBeGreaterThan(0);
     for (let i = 1; i < seen.length; i++) expect(order.indexOf(seen[i]!), seen.join(' → ')).toBeGreaterThanOrEqual(order.indexOf(seen[i - 1]!));
     const one = await first;
     expect(one.status, JSON.stringify(one.json)).toBe(200);
     const a = one.json as { playSessionId: string; textureStandIns?: number; playContent: { path: string } };
-    // Both maps' arrays were still to be encoded and nothing asked for a preview: no voxel map ships (plain looks).
+    // Both maps' arrays were still to be encoded and nothing asked for a preview: each map ships its layers' mean
+    // colours, one block a layer (the albedo's means are known: its height check read the textures; a normal's mean
+    // not read yet draws a flat normal).
     expect(a.textureStandIns).toBe(2);
-    expect(await arrayWidths(a)).toEqual({});
+    expect(await arrayWidths(a)).toEqual({ albedo: SOLID_LAYER_SIDE, normal: SOLID_LAYER_SIDE });
+    const near = (t: readonly number[], want: readonly number[]): boolean => want.every((v, i) => Math.abs(v - t[i]!) <= 2);
+    const albedo = await ktx2LayerTexels(await arrayBytes(a, 'albedo'));
+    const means = (['stone', 'timber'] as const).map((set) => meanOfRgba(placeholderSet(set, SIDE).albedo).srgb.slice(0, 3));
+    expect(albedo.length).toBe(2);
+    expect(means.every((m) => albedo.some((t) => near(t, m))), `${JSON.stringify(albedo)} against ${JSON.stringify(means)}`).toBe(true);
+    const normal = await ktx2LayerTexels(await arrayBytes(a, 'normal'));
+    const normalMeans = (['stone', 'timber'] as const).map((set) => meanOfRgba(placeholderSet(set, SIDE).normal).plain.slice(0, 3));
+    expect(normal.every((t) => near(t, [128, 128, 255]) || normalMeans.some((m) => near(t, m))), JSON.stringify(normal)).toBe(true);
     expect(await progress()).toEqual({ ok: true, starting: false });
 
     // The arrays themselves, made meanwhile: the slots route answers each whole (waiting for the one being made).
@@ -154,4 +181,33 @@ describe('Play start: texture arrays and progress', () => {
     expect(stopThree.status, JSON.stringify(stopThree.json)).toBe(200);
     await editor.waitUntil(() => tb.backend._test.plays.activeFor(PID) === undefined);
   }, 120_000);
+
+  it('a voxel world a running Play reads is neither renamed nor deleted until the Play stops', async () => {
+    const voxelOp = async (op: string, args: Record<string, unknown>): Promise<{ status: number; json: Record<string, unknown> }> => {
+      const r = await api(`${tb.authUrl}/api/v1/projects/${PID}/commands`, { body: { op, projectId: PID, requestId: mkRequestId(), origin: { kind: 'mcp', clientId: 'play-start-test' }, args }, token: tb.adminToken, origin: null });
+      return { status: r.status, json: r.json as Record<string, unknown> };
+    };
+    const code = (r: { json: Record<string, unknown> }): string | undefined => (r.json['error'] as { code?: string } | undefined)?.code;
+    const worldDir = (world: string): string => join(tb.root, 'data', 'projects', PID, 'voxels', world);
+    const started = await api(`${tb.authUrl}/api/v1/projects/${PID}/play`, { body: {}, token: tb.authToken });
+    expect(started.status, JSON.stringify(started.json)).toBe(200);
+    const play = (started.json as { playSessionId: string }).playSessionId;
+
+    const renamed = await voxelOp('renameVoxelWorld', { world: 'ground', to: 'meadow' });
+    expect([renamed.status, code(renamed)], JSON.stringify(renamed.json)).toEqual([409, 'world_in_play']);
+    expect((renamed.json['error'] as { message: string }).message).toContain(play);
+    expect([existsSync(worldDir('ground')), existsSync(worldDir('meadow'))]).toEqual([true, false]);
+    // No object names it any more, but the Play started with it: still the Play's.
+    await mustCommand(route, 'deleteEntity', { entityId: groundId });
+    const deleted = await voxelOp('deleteVoxelWorld', { world: 'ground' });
+    expect([deleted.status, code(deleted)], JSON.stringify(deleted.json)).toEqual([409, 'world_in_play']);
+    expect(existsSync(worldDir('ground'))).toBe(true);
+
+    const stop = await api(`${tb.authUrl}/api/v1/projects/${PID}/play/${play}/stop`, { body: {}, token: tb.authToken });
+    expect(stop.status, JSON.stringify(stop.json)).toBe(200);
+    await editor.waitUntil(() => tb.backend._test.plays.activeFor(PID) === undefined);
+    const after = await voxelOp('renameVoxelWorld', { world: 'ground', to: 'meadow' });
+    expect(after.status, JSON.stringify(after.json)).toBe(200);
+    expect([existsSync(worldDir('ground')), existsSync(worldDir('meadow'))]).toEqual([false, true]);
+  }, 60_000);
 });

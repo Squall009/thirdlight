@@ -368,7 +368,10 @@ export function createBackend(
     void assetFiles.check(projectId).finally(() => recheckQueued.delete(projectId));
   };
   // One undo for the project: every scene command and voxel stroke on one line, stepped by `undo` / `redo`.
-  const undoTimeline = new UndoTimeline(service, voxelWorlds);
+  const undoTimeline = new UndoTimeline(service, voxelWorlds, (projectId, world) => {
+    const play = plays.activeFor(projectId);
+    return play !== undefined && playContent.forPlay(play.playSessionId)?.voxelWorlds.has(world) === true ? play.playSessionId : null;
+  });
   structureCommands = new StructureCommands(service, voxelWorlds, undoTimeline, stampImageDecode, farJobs.plants?.bind(farJobs));
   // An agent's reads of the worlds, through the same open worlds the commands edit.
   const voxelQueries = new VoxelQueries({ worlds: voxelWorlds, projectDir: (projectId) => service.projectDir(projectId), scenes: storedScenes });

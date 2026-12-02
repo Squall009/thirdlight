@@ -37,7 +37,7 @@ import { REQUEST_ID_RE } from '@thirdlight/project-model/request-id';
 import { VOXEL_WORLD_NAME_RE } from '@thirdlight/voxel';
 import type { WorkspaceService } from './types';
 import { farCacheDir } from './voxel-far-cache';
-import { NO_CELLS, NO_STROKE, refuse, type VoxelCommandApplied, type VoxelCommandResult, type VoxelStepDirection, type VoxelWorldError } from './voxel-world-answers';
+import { ANSWERS_KEPT, NO_CELLS, NO_STROKE, refuse, type VoxelCommandApplied, type VoxelCommandResult, type VoxelStepDirection, type VoxelWorldError } from './voxel-world-answers';
 import { worldFolder } from './voxel-world-create';
 import { VOXEL_WORLD_MANIFEST } from './voxel-world-manifest';
 import { FLAT_CACHE_SEGMENTS, UNDO_SPILL_SEGMENTS } from './voxel-world-open';
@@ -48,9 +48,6 @@ export const RENAME_WORLD_OP = 'renameVoxelWorld';
 
 /** Where a deleted world's folders wait for an undo, in its project (a folder per process under it). */
 export const WORLD_TRASH_SEGMENTS = ['cache', 'voxel-trash'] as const;
-
-/** Answers kept for request ids sent again. */
-const ANSWERS_KEPT = 256;
 
 /** A delete applied: where the world's folder (and its far cache, when it had one) wait. */
 export interface DeletedWorld {
@@ -70,6 +67,11 @@ export interface RenamedWorld {
 export interface WorldNamesDeps {
   readonly service: Pick<WorkspaceService, 'runCommand' | 'undoHistory' | 'projectDir' | 'readCapturedV3' | 'dropRedoTail'>;
   readonly worlds: Pick<VoxelWorlds, 'release' | 'renamed'>;
+  /**
+   * The Play session reading a world, if one does (null: none). A running game reads the world's files by the name
+   * its start saw, so a delete or rename under it would leave it reading a folder that is gone.
+   */
+  readonly playing?: (projectId: string, world: string) => string | null;
 }
 
 type Parsed = { ok: true; world: string; to: string | null; requestId: string | null; origin: unknown } | { ok: false; error: VoxelWorldError };
@@ -134,6 +136,12 @@ export class WorldNames {
     return s === undefined ? null : { ...s.result, duplicated: true };
   }
 
+  /** Refused while a Play reads the world (null: no Play does). */
+  private inPlay(projectId: string, world: string, what: string): { ok: false; error: VoxelWorldError } | null {
+    const play = this.deps.playing?.(projectId, world) ?? null;
+    return play === null ? null : refuse('world_in_play', 'conflict', `voxel world ${world} is read by the running Play (${play}): stop the Play, then ${what} it`, '/args/world');
+  }
+
   private keep(rid: string | null, result: VoxelCommandApplied): void {
     if (rid === null) return;
     this.answers.set(rid, { result });
@@ -167,6 +175,8 @@ export class WorldNames {
     if (!existsSync(join(worldFolder(projectDir, p.world), VOXEL_WORLD_MANIFEST))) return { result: refuse('world_not_found', 'not_found', `the project has no voxel world ${p.world}`, '/args/world') };
     const named = worldReferences(this.scenes(projectId), p.world);
     if (named.length > 0) return { result: inUse(p.world, named) };
+    const playing = this.inPlay(projectId, p.world, 'delete');
+    if (playing !== null) return { result: playing };
     const put: DeletedWorld = { world: p.world, aside: join(this.trash(projectDir), `${this.next++}-${p.world}`) };
     const t0 = performance.now();
     await this.deps.worlds.release(projectId, p.world);
@@ -189,6 +199,8 @@ export class WorldNames {
     if (!existsSync(join(worldFolder(projectDir, p.world), VOXEL_WORLD_MANIFEST))) return { result: refuse('world_not_found', 'not_found', `the project has no voxel world ${p.world}`, '/args/world') };
     const taken = this.taken(projectId, projectDir, to);
     if (taken !== null) return { result: taken };
+    const playing = this.inPlay(projectId, p.world, 'rename');
+    if (playing !== null) return { result: playing };
     const t0 = performance.now();
     await this.deps.worlds.release(projectId, p.world);
     const moved = this.move(projectDir, p.world, to);
@@ -224,6 +236,8 @@ export class WorldNames {
     if (!existsSync(join(dir, VOXEL_WORLD_MANIFEST))) return refuse('history_gone', 'conflict', `voxels/${put.world}/ no longer holds the world deleted`);
     const named = worldReferences(this.scenes(projectId), put.world);
     if (named.length > 0) return inUse(put.world, named);
+    const playing = this.inPlay(projectId, put.world, 'delete');
+    if (playing !== null) return playing;
     await this.deps.worlds.release(projectId, put.world);
     const moved = this.putAside(projectDir, put);
     return moved.ok ? answer('redo', requestId, put.world, { from: put.world, to: null }, [], performance.now() - t0) : moved;
@@ -243,6 +257,8 @@ export class WorldNames {
     if (n > 0 && (ids.length !== n || ids.some((id, i) => id !== made.requestIds[i]))) return refuse('history_gone', 'conflict', `the scene edits of voxel world ${made.from}'s rename are no longer the project's next to ${op}`);
     if (!existsSync(join(worldFolder(projectDir, from), VOXEL_WORLD_MANIFEST))) return refuse('history_gone', 'conflict', `voxels/${from}/ no longer holds the renamed world`);
     if (existsSync(worldFolder(projectDir, to))) return refuse('history_gone', 'conflict', `voxels/${to}/ was made since the rename`);
+    const playing = this.inPlay(projectId, from, 'rename');
+    if (playing !== null) return playing;
     const t0 = performance.now();
     await this.deps.worlds.release(projectId, from);
     const moved = this.move(projectDir, from, to);

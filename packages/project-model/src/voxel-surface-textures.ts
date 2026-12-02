@@ -78,6 +78,11 @@ const MAP_SLOTS: Readonly<Record<VoxelTextureMap, { readonly mode: TextureSlotSe
   orm: { mode: 'data', fill: fillLayerId(VOXEL_ORM_ABSENT) },
 };
 
+/** The layer a set without `map` gets in that map's array (a constant layer's id; null: the albedo, always there). */
+export function voxelMapAbsentLayer(map: VoxelTextureMap): string | null {
+  return MAP_SLOTS[map].fill;
+}
+
 /** The voxel materials' texture arrays and each id's layer per surface. */
 export interface VoxelSurfaceTextures {
   /**

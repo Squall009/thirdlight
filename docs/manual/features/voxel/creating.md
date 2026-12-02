@@ -58,6 +58,10 @@ step, and its undo puts every name and file back as it was.
   are moved aside into the project's `cache/voxel-trash/`, so the undo is
   exact however large the world; after a backend restart (the undo line is
   gone) the next delete or rename removes them.
+- While a Play runs, a world it reads (any world its scenes named when it
+  started) is neither renamed nor deleted (`world_in_play`, the Play named):
+  the running game reads the world's files by that name. Stop the Play
+  first.
 - Either one closes the world in the backend: its strokes made before, still
   on the undo line, are skipped (and named) at the next undo. A far cache
   being built at that moment is dropped and built again for the world under

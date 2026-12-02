@@ -63,6 +63,8 @@ export interface HeightAlphaChecks {
   ofTexture(projectId: string, assetId: string): Promise<HeightAlpha | null>;
   /** A texture file's mean colour, as `ofFile` finds its alpha (null: it cannot be decoded). */
   meanOfFile(projectId: string, digest: string, bytes: Uint8Array, lossless: Uint8Array | null): Promise<TextureMean | null>;
+  /** A texture file's mean colour when it is known already (memory or the import cache), never decoding (null: not known yet). */
+  meanKnown(projectId: string, digest: string): TextureMean | null;
 }
 
 export function createHeightAlphaChecks(deps: { service: WorkspaceService; encoder: TextureEncoder | undefined }): HeightAlphaChecks {
@@ -105,27 +107,27 @@ export function createHeightAlphaChecks(deps: { service: WorkspaceService; encod
     }
     return (await decodeFacts(projectId, digest, bytes, lossless))?.alpha ?? null;
   };
-  const meanOfFile: HeightAlphaChecks['meanOfFile'] = async (projectId, digest, bytes, lossless) => {
+  const meanKnown: HeightAlphaChecks['meanKnown'] = (projectId, digest) => {
     const known = means.get(digest);
     if (known !== undefined) return known;
     const file = deps.service.locateImportedArtifact(projectId, meanKey(digest));
-    if (file !== null) {
-      try {
-        const b = readFileSync(file.real);
-        if (b.length === 8) {
-          const mean: TextureMean = { srgb: [b[0]!, b[1]!, b[2]!, b[3]!], plain: [b[4]!, b[5]!, b[6]!, b[7]!] };
-          remember(means, digest, mean);
-          return mean;
-        }
-      } catch {
-        // Unreadable: decoded again below.
-      }
+    if (file === null) return null;
+    try {
+      const b = readFileSync(file.real);
+      if (b.length !== 8) return null;
+      const mean: TextureMean = { srgb: [b[0]!, b[1]!, b[2]!, b[3]!], plain: [b[4]!, b[5]!, b[6]!, b[7]!] };
+      remember(means, digest, mean);
+      return mean;
+    } catch {
+      // Unreadable: not known (a decode makes it again).
+      return null;
     }
-    return (await decodeFacts(projectId, digest, bytes, lossless))?.mean ?? null;
   };
+  const meanOfFile: HeightAlphaChecks['meanOfFile'] = async (projectId, digest, bytes, lossless) => meanKnown(projectId, digest) ?? (await decodeFacts(projectId, digest, bytes, lossless))?.mean ?? null;
   return {
     ofFile,
     meanOfFile,
+    meanKnown,
     async ofTexture(projectId, assetId) {
       const v = textureVersionsOf(deps.service, projectId).get(assetId);
       if (v === undefined) return null;

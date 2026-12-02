@@ -54,7 +54,7 @@ import {
 import { bytesToHex, hexToBytes } from '@thirdlight/shared';
 import { pickStore, replaceFile, zstdCompress } from './voxel-world-files';
 import { gridFolder, readVoxelWorldManifest, writeVoxelWorldManifest, VOXEL_WORLD_MANIFEST, VOXEL_WORLDS_FOLDER } from './voxel-world-manifest';
-import { NO_CELLS, NO_STROKE, refuse, type VoxelCommandApplied, type VoxelCommandResult, type VoxelStepDirection, type VoxelWorldError } from './voxel-world-answers';
+import { ANSWERS_KEPT, NO_CELLS, NO_STROKE, refuse, type VoxelCommandApplied, type VoxelCommandResult, type VoxelStepDirection, type VoxelWorldError } from './voxel-world-answers';
 
 /** The op that makes a world (one of the voxel world ops). */
 export const CREATE_WORLD_OP = 'createVoxelWorld';
@@ -84,9 +84,6 @@ interface WorldWrite {
   readonly box: Readonly<CellBox>;
   readonly ms: number;
 }
-
-/** Answers kept for request ids sent again. */
-const ANSWERS_KEPT = 256;
 
 const isMetres = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 /** Whole cells in `m` metres, or null when it is not a whole number of cells. */

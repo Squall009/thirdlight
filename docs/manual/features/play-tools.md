@@ -213,10 +213,13 @@ says which stage the backend is preparing (`stage`, `what` in words,
 beside the button, and a refused or timed-out start names the stage it was in
 (the editor's notice; `tl_play_start`'s `startProgress`). A start never waits
 for a voxel material's texture arrays to be encoded: a map whose array is
-still being made draws the preview an editor view made of it, or, when one
-map has none yet, every voxel map draws its plain look; the reply's
-`textureStandIns` counts those maps, and the next Play has the arrays. An
-export always waits for them. Time to the first voxels is measured by
+still being made draws the preview an editor view made of it, else its
+layers' mean colours (the colours the editor's Scene view shows first);
+only when not even those can be made does every voxel map draw its plain
+look. The reply's `textureStandIns` counts those maps, and the next Play has
+the arrays. On a server with no texture encoder the arrays are never made:
+each such Play draws the stand-ins, and the project's Problems say so
+(`converter_unavailable`). An export always waits for them. Time to the first voxels is measured by
 `node tools/voxel-bench/run.mjs play-start` (the press to the first near
 chunk and far node drawn, stage by stage).
 

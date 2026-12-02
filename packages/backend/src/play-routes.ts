@@ -317,7 +317,7 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
       );
       return;
     }
-    // `textureStandIns`: the arrays this Play draws at their preview size while they are made (the next Play has them).
+    // `textureStandIns`: the voxel maps this Play draws from stand-ins while their arrays are made (the next Play has them).
     let builtCore: { buildId: string; contentDigest: string; manifestBytes: Uint8Array; artifacts: readonly PlayServed[]; needsBasis: boolean; voxelWorlds: readonly string[]; textureStandIns: number };
     // The compiled outputs' source maps (kept on the play record, never served).
     let playSourceMaps: ReadonlyMap<string, { behaviorId?: string; libraryId?: string; sourceMap: string }> | undefined;

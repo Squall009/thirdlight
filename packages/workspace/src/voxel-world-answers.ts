@@ -30,6 +30,9 @@ import { type WaterBodyReport } from './voxel-water';
 import { type HeldRecord, type SplineChangeReport } from './voxel-spline-writes';
 import { type VoxelWorldManifest } from './voxel-world-manifest';
 
+/** Answers kept (per world, per project's line) for request ids sent again: enough for a client's retries in flight, small enough to hold for the process's life. */
+export const ANSWERS_KEPT = 256;
+
 /**
  * The voxel world ops' arguments, as {@link VoxelWorlds.command} reads them
  * (unknown fields refused). `world` names the folder `voxels/<world>/`.
@@ -53,7 +56,8 @@ export type VoxelWorldOpArgs =
       op: 'deleteVoxelWorld';
       /**
        * The world `voxels/<world>/` removed with its far cache (refused `world_in_use` while any scene's object names
-       * it: its `voxelWorld`, a structure, a water or fog body; the answer's `named` lists them). One undo step on the
+       * it: its `voxelWorld`, a structure, a water or fog body; the answer's `named` lists them; `world_in_play` while a
+       * running Play reads it, the Play named). One undo step on the
        * project's line: undo puts the folder and the cache back as they were, byte for byte; redo removes them again.
        */
       args: { world: string };
@@ -61,7 +65,8 @@ export type VoxelWorldOpArgs =
   | {
       op: 'renameVoxelWorld';
       /**
-       * The world `voxels/<world>/` renamed `to` (a folder name no folder and no object uses: refused `world_exists`),
+       * The world `voxels/<world>/` renamed `to` (a folder name no folder and no object uses: refused `world_exists`;
+       * `world_in_play` while a running Play reads the world, the Play named),
        * its far cache moved with it, and every object naming it (its `voxelWorld`, structures, water and fog bodies)
        * pointed at the new name by `setComponent` commands run with it. One undo step on the project's line: undo
        * puts back the names and the folders, redo renames again.

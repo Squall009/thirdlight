@@ -40,7 +40,7 @@ import type { DecalPageRequest, DecalPageResult } from './decal-page-assembly';
 import type { HeightAlphaChecks } from './height-alpha';
 import { sourceFormat } from './image-decode';
 import { readKtx2 } from './ktx2-container';
-import { KTX2_ENCODER, KTX2_SOURCE_PIXELS_MAX, wholeKtx2Layers, type Ktx2Mode, type Ktx2PackResult, type PackLayer, type TextureEncoder } from './texture-encode';
+import { KTX2_ENCODER, KTX2_SOURCE_PIXELS_MAX, solidKtx2Array, wholeKtx2Layers, type Ktx2Mode, type Ktx2PackResult, type PackLayer, type TextureEncoder } from './texture-encode';
 import { MEAN_UNKNOWN } from './texture-mean';
 import { losslessOriginal, textureVersionsOf } from './texture-originals';
 
@@ -89,9 +89,11 @@ export interface TextureSlotAssembler {
   /**
    * What a Play draws in the array's place without waiting for any encode: `final` when the array is made (or is
    * joined from its layers as stored, no encode to wait for), else the newest preview made of it while its array is
-   * being made (null: none yet). Asks for nothing to be made itself.
+   * being made, else its layers' mean colours as known now (`base` without a decode: a layer not known yet mid grey),
+   * one block a layer encoded in this thread (null: not even that could be encoded). Queues no encode itself. On a
+   * server with no encoder, where the arrays are never made, it tells the project's Problems (once a project).
    */
-  standIn?(projectId: string, layers: readonly SlotLayer[], mode: Ktx2Mode, options?: { readonly height?: boolean }): Promise<SlotStandInResult>;
+  standIn?(projectId: string, layers: readonly SlotLayer[], mode: Ktx2Mode, options?: { readonly height?: boolean; readonly unknown?: readonly number[] }): Promise<SlotStandInResult>;
   /**
    * Each layer's mean colour (a constant layer's own; a colour array's sRGB
    * mean, another's plain one; a layer given a brightness height has A 128,
@@ -312,6 +314,26 @@ export function createTextureSlotAssembler(deps: {
     const key = slotArrayKey(layers, mode, resolved.originals, derived);
     return { resolved, derived, key, found: deps.service.locateImportedArtifact(projectId, key) };
   };
+  /** Projects told that a Play's stand-ins are never replaced (no encoder on this server). */
+  const toldNoEncoder = new Set<string>();
+  /**
+   * Each layer's base colour (a constant layer's own; a texture's mean, sRGB for a colour array, plain otherwise; a
+   * layer given a brightness height has A at that height's middle). `decode`: a mean not known yet is decoded (and
+   * waited for); without it, it is `unknown` (mid grey when not given).
+   */
+  const baseColours = async (projectId: string, layers: readonly SlotLayer[], mode: Ktx2Mode, p: { resolved: ResolvedLayers; derived: readonly boolean[] }, decode: boolean, unknown: readonly number[] = MEAN_UNKNOWN): Promise<[number, number, number, number][]> => {
+    const checks = deps.heights;
+    const { resolved, derived } = p;
+    const digestOf = (i: number): string => layers[resolved.index.indexOf(i)]!.sourceDigest;
+    const means = await Promise.all(resolved.sources.map((bytes, i) => (checks === undefined ? Promise.resolve(null) : decode ? checks.meanOfFile(projectId, digestOf(i), bytes, resolved.lossless[i] ?? null) : Promise.resolve(checks.meanKnown(projectId, digestOf(i))))));
+    return resolved.index.map((i, l): [number, number, number, number] => {
+      const fill = resolved.fills[l];
+      if (fill !== null && fill !== undefined) return [...fill];
+      const m = means[i];
+      const rgba = m === null || m === undefined ? (decode ? MEAN_UNKNOWN : unknown) : mode === 'color' ? m.srgb : m.plain;
+      return [rgba[0] ?? 0, rgba[1] ?? 0, rgba[2] ?? 0, derived[l] === true ? DERIVED_HEIGHT_MIDDLE : (rgba[3] ?? 255)];
+    });
+  };
   /** The previews being made, by project and array key (two views asking share one). */
   const previews = new Map<string, Promise<SlotPreviewResult>>();
 
@@ -359,22 +381,19 @@ export function createTextureSlotAssembler(deps: {
       const p = await prepare(projectId, layers, mode, options);
       if ('ok' in p) return p;
       if (p.found !== null || wholeKtx2Layers(p.resolved.sources, packLayersOf(p.resolved, p.derived)) !== null) return { ok: true, final: true };
-      return { ok: true, final: false, preview: held.get(`${projectId}\u0000${p.key.sourceDigest}`) ?? null };
+      if (deps.encoder === undefined && deps.refused !== undefined && !toldNoEncoder.has(projectId)) {
+        toldNoEncoder.add(projectId);
+        deps.refused(projectId, 'converter_unavailable', 'Play draws its voxel textures as stand-ins (previews or the layers\' mean colours) and never at full size: KTX2 encoding is not available on this server, so the texture arrays are never made.');
+      }
+      const preview = held.get(`${projectId}\u0000${p.key.sourceDigest}`);
+      if (preview !== undefined) return { ok: true, final: false, preview };
+      const means = await solidKtx2Array(await baseColours(projectId, layers, mode, p, false, options?.unknown), mode);
+      return { ok: true, final: false, preview: means.ok ? means.ktx2 : null };
     },
     async base(projectId, layers, mode, options) {
       const p = await prepare(projectId, layers, mode, options);
       if ('ok' in p) return p;
-      const checks = deps.heights;
-      const { resolved, derived } = p;
-      const means = await Promise.all(resolved.sources.map((bytes, i) => (checks === undefined ? Promise.resolve(null) : checks.meanOfFile(projectId, layers[resolved.index.indexOf(i)]!.sourceDigest, bytes, resolved.lossless[i] ?? null))));
-      const base = resolved.index.map((i, l): [number, number, number, number] => {
-        const fill = resolved.fills[l];
-        if (fill !== null && fill !== undefined) return [...fill];
-        const m = means[i];
-        const rgba = m === null || m === undefined ? MEAN_UNKNOWN : mode === 'color' ? m.srgb : m.plain;
-        return [rgba[0], rgba[1], rgba[2], derived[l] === true ? DERIVED_HEIGHT_MIDDLE : rgba[3]];
-      });
-      return { ok: true, base, final: p.found !== null };
+      return { ok: true, base: await baseColours(projectId, layers, mode, p, true), final: p.found !== null };
     },
   };
 }

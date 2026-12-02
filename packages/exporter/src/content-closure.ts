@@ -289,7 +289,7 @@ export interface ContentClosureM3 {
   placeholders: readonly MissingPlayFile[];
   /** The start's warnings (scene rules checked before a start, not per command; a refusing one fails the build instead). */
   checks: readonly PlayCheck[];
-  /** With `slotStandIns`: the texture arrays shipped as their previews (their ids) while the arrays themselves are made. */
+  /** With `slotStandIns`: the voxel maps (`albedo`, `normal`, …) drawn from stand-ins (previews, mean colours, or plain looks) while their arrays are made. */
   slotStandIns: readonly string[];
   /** The resolved six-key settings (registry order) the composition consumes. */
   settings: GameplaySettings;
