@@ -266,6 +266,15 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   through `characterState`); the scene wind's hop from the page to the simulation worker has no Node test (no test
   runs the worker with voxel ports); the fluid events are not saved (an object in a fluid at a load is reported going
   in again).
+- From 49b (2026-12-02): a fluid's own switch to turn off or replace its splash, wake and mist (a W1 field: owner stop,
+  engine defaults on); per quality level fluid settings (stored in the project: owner stop; by tier only today);
+  caustics on shallow ground seen from above (a per-column liquid height on the GPU; cut by §7's order); the sea to the
+  horizon past the world's edge (cut); the eye in mesh (`water` kind) water; the page's fluid clock from the
+  simulation's step clock (D911); a water mask for the ripple field (a walker beside the water ripples it); a Play
+  picture at a fall for the mist; a whole-view flow overlay (arrows show round the pointer); the `flowArrows` worker
+  message's unit test; far water in fine nodes and the mesh fallback; a river's far water under the 1 m near ring
+  (D922: build those nodes' channel or draw water in the ring); the Scene view idling with water in view (D918); liquid
+  tops cut on the main thread (D921); runs with no GPU reading (D923); ponds seen from above (D927, a look question).
 - From 48.6: the editor's instance brush onto a voxel world's ground (it lands only on objects with a collider);
   the decal-clip mesh encode and decode in project-model, used only by their test (or used again if a decal store
   comes back);

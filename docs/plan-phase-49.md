@@ -181,7 +181,7 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 | 49b.3 | **Far fluids**: W7's channel built with each far node, drawn by the far shade as a fluid surface (its colour, a cheap normal, reflections of the sky) over the far ground; the sea drawn to the horizon at its level where the far ground is under it; a liquid-only change rebuilds only its nodes' channel. | unit: the channel's bytes on the hilly lake and the town's sea test; a liquid-only edit rebuilds the channel and not the bricks; pictures of the lake and the sea from far opened and read |
 | 49b.4 | **The editor**: the Fluid card in the material Inspector (preset picker, every W1 field, the graph pick), "Make a water material" opening on the preset list; the Scene view animating fluids with wind held (as the `water` shader does today) and running the settle only in Play; the world mode's Flow rail (draw a flow guide, flow arrows over the surface), the sea level field with a plane handle; a body's `source`. Presets as data in project-model (ocean, lake, river, swamp, lava, acid), each a full W1 block. | unit on the session state and commands of each control (the real backend over HTTP); pictures of the card and the Flow rail opened and read; real-pointer gestures named as unverified where proven by a fake pick |
 | 49b.5 | **Tiers, budgets, docs and MCP**: per-tier fluid settings in the lighting tier table (refraction resolution, reflections, caustics, ripple field size, wave count, shafts) with the low tier's cheap set; budget rows (the ripple field, the scene-colour copy, the settle's cells a tick); the manual's fluids pages in the voxel chapter (making a fluid, presets, flow, sea, settle, swimming and buoyancy, `ctx.water`, underwater, custom fluid graphs with a lava example), the generated reference, `tool-docs.ts`, `skills/thirdlight`; `voxel-engine.md` (§2, §3, §6 rows 1, 3, 4, 5). | the docs check; the manual chapter test; the perf report beside 49a's |
-| 49b.6 | close: review (§8); fixes A (take-out 7f631a07, D916, D915, D919, D920) and B (`fluids` GPU category; D917 not the fluids); phase run at 2423ac76: unit red (far-world test, fixed f1428ccb), read D924–D927; fixes C: D924 map eye (a7249445), D925 first sea (ede37d96), D926 shafts (dde9ef15); D922 cause found, open. §9 |
+| 49b.6 | **Close of 49b**: review, fixes, the phase run, the read, the acceptance page, merged and deployed on the owner's word. | as every close |
 
 ## 6. Progress
 
@@ -201,7 +201,7 @@ Order inside an item: schema and commands, then runtime, adapter and host, then 
 | 49b.3 | done 2026-12-01: the far liquid channel (W7) built with the far nodes from the chunks they read, alone after a liquid-only change (no node, no brick: D783 fixed, D782 narrowed to gas); far water drawn from it (`voxel-far-liquid.ts`: flat lit quads in the fluid's colour, sky reflected, fogged), hidden where level 0 draws. Sea horizon cut. D916 opened. §9 |
 | 49b.4 | done 2026-12-01: Fluid card (presets ocean…acid as full blocks in project-model, every W1 field, the look's graph), Make a water material on the presets; Flow rail (a guide by a drag, arrows from `flowArrowsIn`); sea and table fields with rings, Source, the Sculpt table preview (D910 fixed); fluids move in the Scene view, its settle signal ignores them. E17, E18. §9 |
 | 49b.5 | done 2026-12-01: the tier table's `fluid` row (refraction, caustics, shafts, ripple 128/256/512², wave rows 4/8/8; low: no copy, no shafts), the constants moved in; memory rows `fluidRipples`, `sceneColour`; the settle's one bound named per tier; manual Fluids and Fluids in a game, tool docs, skill, voxel-engine. Perf at low: GPU frame 24.3 ms (48: 12.3), fluid share not separable. §9 |
-| 49b.6 | close: review done (§8), fixes A: staging's town restored and bench water taken out at a run's start (7f631a07), D916 settle (7ad90a8b), D915 round sprite (428da4db), D919 export far water (5ad01d41), D920 glow bytes (4856c7a2); L29, L31, L34, E16 retaken; D922 opened. B: `fluids` GPU category, A/B: rise not the fluids (D917 fixed, D923). §9 |
+| 49b.6 | closed 2026-12-02: review, fixes A–C, phase run at 2423ac76 RED (far-world stale test, fixed f1428ccb; read found D924/D925/D926, fixed and retaken), check on 3d547f77 green, acceptance-49b (5 q) on the review page with 49a. Merge and deploy wait for the owner. §9 |
 
 ## 7. How this phase is run
 
@@ -1772,6 +1772,20 @@ Causes and fixes (phase-fix agent):
   (`gate-check-20261202-031910`: 981 unit files, 4 skipped, boot 5 of 5; load mean 10.2). Test time about 6 min of
   check, 25 min of pictures and probes.
 
+
+### 49b.6 the close
+
+- **Picture read** (a fresh agent; pack `~/.cache/thirdlight-pictures/gate-phase-20261202-011917/`, read.md there): 54;
+  32 as before, 13 changed as expected, 9 marked wrong; E12, L32, L35, L36 fixed after the run (D924–D926) and their
+  retakes put in the pack (the run's takes in `.raw/phase-run-takes/`); L29 (D922) and the ponds (D927) remain.
+- **§5's 49b.6 row** had been overwritten with status by a close agent; the lead put back the approved wording from
+  f9367f3d (§6 holds the status).
+- **Closed at the phase end**: D783, D829, D865, D905 and D908 (won't fix: owner 2026-12-01), D910, D913–D917, D919,
+  D920, D924–D926 moved to `audit-closed.md`.
+- **Test time**: 15 checks (6 red, each fixed, then `--failed`), 3,844 s; the phase run 2,946 s: about 113 min
+  against 75. Agent time about 11 hours against 35–50 estimated.
+- **Acceptance**: `docs/briefs/acceptance-49b.md` (five questions), published with `tools/review/add-phase.mjs` (the
+  page keeps 49b and 49a); `acceptance-48.md` archived. The merge and deploy wait for the owner's word.
 ## 10. Questions (at most five; each default stands if not answered)
 
 1. **Two sub-phases.** 49a (data, flow, settle, physics, queries) closes, merges and deploys before 49b (the look,
