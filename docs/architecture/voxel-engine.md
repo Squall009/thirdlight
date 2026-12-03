@@ -588,6 +588,12 @@ page in the same commit.
   indirect draws); what is seen feeds back to what is built.
 - **Bake level** per voxel world: 2 m (default), 1 m or 0.5 m; by region, resumable; exports ship what the level
   says. Measured on the 8 km test world: 355 MB at 2 m, 1.36 GB at 1 m, 5.0 GB at 0.5 m.
+- **Kit pieces** (`voxel-kit-format.md`): the slots are the **case table** (the edge catalogue), open and versioned:
+  each row names the finder that places it (`@thirdlight/voxel` `case-finders.ts`: the edge pass, the roof edges,
+  damage), every slot is optional (an unfilled one draws plain), a slot the table lacks is kept in the kit and
+  reported by the kit check, never refused; a new slot is a row appended with its finder, no kit file rewritten. A
+  kit draws its GLBs' own material, or the texture set of a project material it names (kit format 2, `material`:
+  three-adapter `kitLookOfMaterial`), so a kit's models may be image-free.
 - **Relief displacement** is off on every tier and **detail-piece LODs** do not exist: both deferred by the
   owner. The **mesh far field** is a fallback behind a switch.
 - **Lighting of voxels**: in Play and exports the near field's surfaces (level 0 and the level 1–2 mesh rings) and

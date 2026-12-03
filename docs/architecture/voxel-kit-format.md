@@ -182,9 +182,11 @@ the material model and texture sets 46d's.
   are per material type), for the owner. A `voxel_piece_seed` change re-derives every kit-bound material. A damage edit (integrity) is a shape change: it re-derives the sections
   within R. Level-1+ nodes still derive whole on any edit (D479).
 - **Kit check and test scene.** `voxelKitCheck` (project-model; rows ok/warn/err/info: catalogue (an unknown slot
-  an error), slots (info: n of 17 filled; an empty slot never warns, owner G2), assets, digests and pinned versions,
+  a warning since X6: kept, never drawn by this engine), slots (info: n of 17 filled; an empty slot never warns, owner G2), assets, digests and pinned versions,
   pivot and fit (bounds turned by the slot rotation; a roof-edge piece's envelope a cell higher), texture set (an
-  error when the pieces use more than one material / texture set: material name + CRC-32 of its images, owner B5),
+  error when the pieces use more than one material / texture set: material name + CRC-32 of its images, owner B5;
+  with a kit `material` named (X5) that material is the set and the models' own are not read), material (X5: the
+  project lacks it, err; none of its three maps or a graph material, warn),
   budgets reported never capped, trim T1–T7, T9, T10 only for kits with a trim layout (T4/T7 per slot mesh along its
   run axis; "(draft layout)" a named one, "(the kit's layout)" its `sheetLayout`) → Problems (`voxel_kit_check`), MCP
   `tl_diagnostics`. `writeKitTestScene {world, origin, material}` builds a fixed sampler (window exhibits only for a catalogue with
@@ -227,7 +229,8 @@ no record of an earlier shape ships, so no step).
   canonically), `trimLayout?` (an id; absent: no trim sheet), `sheetLayout?` (46c.16k, owner O1: the kit's own sheet,
   `{size 16–16384 px, pxPerMetre, regions: [{id, kind field|strip|profiled|cap, metres, y: [top, end), x? (caps)}]}`,
   regions not overlapping; instead of `trimLayout`, never both), `damage?` (46c.16e: `stage1?`, `stage2?`, `stage3?`
-  each `{min, max, pieces?}` or null, `crackTexture?` `{assetId, digest}` an image asset; see below), `gameData?`.
+  each `{min, max, pieces?}` or null, `crackTexture?` `{assetId, digest}` an image asset; see below), `material?`
+  (format 2, X5 below: a materialId), `gameData?`.
 - **Withdrawn field `wallTopFill`** (owner 2026-11-27; it was 46c.16j's roof-kit choice between stepped and filled
   wall tops under a roof). Every roof now closes down onto the wall under it (*The roof mesher* above), so the field
   is gone from the record, the descriptor, the editor and MCP. A kit stored with it (any value) still opens: the
@@ -264,5 +267,39 @@ no record of an earlier shape ships, so no step).
 - **Size.** No count caps: a kit's file is held to the content file byte cap (1 MiB) like every resource.
   Measured before the slot format (the backend test's kit: 2 cases, 1 section, 1 variant, 1 join profile, game data):
   535 bytes compact, 1,043 bytes on disk; not re-measured for slots.
-- **Versions (final, owner 2026-11-06).** A `kitFormat` other than 1 is refused whole (a newer one
-  `kit_format_unsupported`, any other `field_value`), never read in part; a later format adds fields only.
+- **Versions (final, owner 2026-11-06).** A `kitFormat` this engine does not read is refused whole (a newer one
+  `kit_format_unsupported`, any other `field_value`), never read in part; a later format adds fields only. Format 2
+  (X5, below) is the first such step.
+
+## Kit format 2 and the open case table (X5, X6; owner 2026-12-02, plan 49f §3; built in 49f.13)
+
+**Owner note:** two add-only steps the owner approved with plan 49f (§6 answer 1: "Of course we should allow this",
+textures not embedded; the detail rules kept extensible so missing pieces are easy to add later and stay optional).
+Neither changes a stored world format, the piece table's bytes or what any kit of format 1 draws.
+
+- **X5, `material` (kit format 2).** A kit names a project material (`material`, a materialId) whose texture set its
+  pieces draw, so its GLBs need no images; a kit without one draws its GLBs' own material, as format 1 did. Read
+  from the material (instances resolved along their chain, as everything that draws a material does): its texture
+  slots `map` (colour, sRGB), `normalMap` (tangent normal, green turned for a frame made from UVs, as every mesh
+  without tangents) and `ormMap` (occlusion R, roughness G, metalness B), the one list `KIT_MATERIAL_TEXTURE_SLOTS`
+  (project-model `voxel-kit.ts`), and its `color`, `roughness`, `metalness`, `normalScale` and `aoIntensity`; any
+  other slot (an emissive map) is not drawn on pieces; a graph material's slots and values are read, never its
+  graph. A kit with a trim layout reads them at the world-anchored U as before. Its pieces wait while the material's
+  textures load (as for a mesh); a material the project lacks, or one with nothing to draw, leaves the models' own
+  looks (a kit-check error or warning, never a refusal). **Versioning:** `VOXEL_KIT_FORMAT` is 2; a reader takes 1
+  and 2; a kit is written at the lowest format that holds its fields (`voxelKitFormatOf`: 2 only with a
+  `material`), so a kit without one keeps its format-1 bytes and a format-1 engine still opens it, and one sent as
+  format 1 with a material is written as 2. **Shipped:** a build ships the kit whole (its `material` with it) and,
+  when a voxel world is in a scene, the material among the shipped materials (project-model `material-use.ts`); the
+  material's maps travel as every project material's do. The editor's kit section picks the material
+  (`descriptor-content.ts`, a material reference); MCP's text names the field.
+- **X6, the open, versioned case table.** The kit's slot list is the edge catalogue (`EDGE_CASE_CATALOGUE`, id
+  `edges-draft`, version 3): each row now names its **finder** (`CaseDef.finder`: `edges`, `roof-edges`, `damage`;
+  `@thirdlight/voxel` `case-finders.ts`, `CASE_FINDERS` in a fixed order, append only), and a derive runs the finders
+  the table's rows name, each placing only the cases whose rows name it (`tableFinders`). Every slot stays optional (an
+  unfilled slot draws plain, as before); a slot a kit names that the table lacks is **kept** in the kit and **reported**
+  (`kitPieceList`'s problems; the kit check's `catalogue` row, a warning; Problems), never refused, and draws nothing
+  on this engine. **Adding a slot later** is a row appended at the table's end (so no case index and no kit's piece
+  numbers move) with its finder, and the table's version goes up; no kit file is rewritten. Kit format 1 already held
+  slot ids as opaque keys, so X6 needs no kit format step. The refactor changes nothing a kit draws: the bench kits
+  and a kit filling every slot place the same instance bytes before and after (`case-finders.test.ts`).

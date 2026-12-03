@@ -237,16 +237,6 @@ interface VertexPaintStroke {
 }
 ```
 
-<a id="type-voxel-kit-format"></a>
-### VOXEL_KIT_FORMAT
-
-Declared in `packages/project-model/src/voxel-kit.ts`.
-
-```ts
-/** The kit record's format, final: a later format adds fields only; a reader refuses any format but the one it knows. */
-const VOXEL_KIT_FORMAT: 1;
-```
-
 <a id="type-voxel-material-uses"></a>
 ### VOXEL_MATERIAL_USES
 
@@ -322,7 +312,8 @@ Declared in `packages/project-model/src/voxel-kit.ts`.
 
 ```ts
 interface VoxelKit {
-  kitFormat: typeof VOXEL_KIT_FORMAT;
+  /** 1, or 2 for a kit naming a `material` (canonical: {@link voxelKitFormatOf}). */
+  kitFormat: 1 | 2;
   voxelKitId: string;
   name: string;
   /** The kit's own revision (a positive integer the author moves). */
@@ -345,6 +336,12 @@ interface VoxelKit {
   sheetLayout?: VoxelKitSheetLayout;
   /** Its damage stages and crack texture (absent: the engine's). */
   damage?: VoxelKitDamage;
+  /**
+   * The project material (a materialId) whose texture set every piece draws: its colour, normal and ORM maps and
+   * its colour, roughness and metalness, at the pieces' own UVs (a trim kit's at the world-anchored U). Absent: each
+   * piece draws its GLB's own material. Format 2.
+   */
+  material?: string;
   /** The game's own data for the whole kit, never read by the engine. */
   gameData?: VoxelKitJson;
 }

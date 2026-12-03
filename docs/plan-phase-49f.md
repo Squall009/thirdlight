@@ -436,6 +436,20 @@ far cache rebake that would cure D830/D937 at the source; (5) 3 bank rings (the 
   over them (the soft fit's vertices stay inside their dual cube), never when that cell is solid.
 - **D935, D936 left open**: neither fix is bounded in a close (§9 49f.12 close fixes).
 
+- **49f.13, X5** (default chosen, owner to confirm): the kit record is format 2 only when it names a `material`
+  (written at the lowest format holding its fields; a kit sent as format 1 with a material is accepted and written as
+  2), so every kit without one keeps its format-1 bytes. The pieces read the material's `map`, `normalMap` and `ormMap`
+  and its colour, roughness, metalness, normal scale and occlusion strength; not its emissive or macro-normal maps,
+  never a graph (its slots and values only). While the material's maps load, the pieces wait (pending, as for a mesh)
+  rather than drawing the stand-in first. A missing material is a kit-check error (the models' own looks draw); a
+  material with none of the three maps, or a graph material, a warning. A build ships the kit's material with the
+  shipped materials when a voxel world is in a scene (as voxel materials ship). The kit check now also runs after
+  `setMaterial` and `deleteMaterial`. The Scene view's `data-voxels` stamp gains `kits` (the kit meshes' and
+  materials' load states; tests and pictures read it).
+- **49f.13, X6** (default chosen, owner to confirm): a slot the table lacks is a kit-check **warning** (was an error):
+  kept, never drawn by this engine. The table's version stays 3 (no row added; X7's rows will step it). The finders
+  run in a fixed order (edges, roof edges, damage), append only; their order is part of what a derive writes.
+
 ## 8. Progress
 
 | Item | Status |
@@ -453,7 +467,7 @@ far cache rebake that would cure D830/D937 at the source; (5) 3 bank rings (the 
 | 49f.10 | DONE 2026-12-02: tops carried under natural ground until the drawn ground covers them (3 rings, derived 41): lake, pond, sea waterlines follow the soft ground; far water a column past; rivers sloped through a surface 0.25 m under the course (writer v3): curved waterline (D934 fixed); a beach gentler than 3 rings ends at the third (D935), a fall's flat cell tops step (D936) |
 | 49f.11 | DONE 2026-12-02: X8: readers for PNG, TIFF/GeoTIFF (geotiff 3.0.5), JPEG, WebP, BMP, PGM, PFM, EXR, raw; `createVoxelWorld` heightmap start and `importHeightmap` (one undo, files swapped), written a tile at a time from a window of rows (4 km: 258 rows, 1 region), far cache after; the Inspector's Import heightmap… with a preview; manual's first large-world step; E19, E20; D937, D938 |
 | 49f.12 | DONE 2026-12-02: review (no must; D939–D941 fixed), phase run at 6f2758e7 RED (export case 180 s timeout: sea far build 138 → 51 s; E6 D835 race, retaken), read 19 as before / 30 expected / 13 wrong (D943 fixed 2c5763e2, L16 retaken); `briefs/acceptance-49f-b.md` on the review page; merged on the owner's overnight word |
-| 49f.13 | not started |
+| 49f.13 | DONE 2026-12-03: X5 kit format 2 `material`: an image-free kit GLB draws a project material's map/normal/ORM (kit look, editor picker, check rows, closure, MCP); X6 slots the case table keyed to its finders (`case-finders.ts`), unknown slot kept and warned, same instance bytes before/after; E22 new, E2/L11 retaken; D947 (§9) |
 | 49f.14 | not started |
 | 49f.15 | not started |
 | 49f.16 | not started |
@@ -1511,3 +1525,70 @@ scope capped at 14 G, 1100 % CPU, 6 workers; seconds are each file's own time in
 tests, 375 s wall (177 + 112 + 86). Against 49f-b's opening: every file within its spread; the four largest 58–170 s
 (far-world 170, stream-levels 149, derived 110, stream-speed 105; voxel-fluid-formats 58 against 137); `walk.test.ts`
 1 s and `fbx.test.ts` 9 s again (cached worlds). No red, no D-row.
+
+### 49f.13
+
+**X6, the case table and its finders** (9a43ca52). The edge catalogue's rows name the finder that places them
+(`CaseDef.finder`); `@thirdlight/voxel` `case-finders.ts` holds the three finders moved out of `derive-pieces.ts`
+unchanged (the edge pass, the roof edges, damage; `CASE_FINDERS`, append only) and `tableFinders(cat)` keys each to
+the rows naming it; `cellPieces` runs them in order. `kitPieceList` names a slot the table lacks as "kept, never drawn
+by this engine"; the kit check's `catalogue` row is a warning for it (was an error). No kit file, piece table byte or
+derived version changed.
+
+**X5, a kit textured by a project material** (27dd2614, 49e20434). Kit format 2 adds `material` (project-model
+`voxel-kit.ts`: validate, canonical at the lowest format, `KIT_MATERIAL_TEXTURE_SLOTS`); three-adapter
+`kitLookOfMaterial` builds a kit look from the material's maps and values (copies of the host's decoded textures,
+released with the meshes) and `VoxelKitMeshes` loads it beside the meshes, `VoxelKitSet.resolve` drawing it in place of
+the GLB's look (pending while it loads); the editor (`kit-pieces.ts`, instances resolved) and the game page
+(`manifest.materials`) hand the materials over; the kit check's `material` row (backend runs it after material edits
+too); the descriptor's material reference (the editor's kit section picker); `material-use.ts` ships a kit's material
+with a voxel world; MCP's `setVoxelKit` text. Docs: `voxel-kit-format.md` (the new section "Kit format 2 and the open
+case table"), `format-versions.md` (kit 2, the case table's row, the piece table's stale 5 corrected to 6),
+`voxel-engine.md` §3, the manual's `kits.md` and `make-a-kit.md`.
+
+**Tests, each run with its feature taken out:**
+- `tools/voxel-bench/case-finders.test.ts` (new, fast set): the bench kits (log, stone, sample) and a kit filling every
+  slot over the kit test scene in a busy world place 3,907 / 3,931 instances whose bytes' CRC-32s were recorded at
+  bcfd4962 before the change: equal after it (a row moved to the wrong finder: 3,825 instances, red); an unknown slot
+  is left out and named and changes nothing placed; a kit without `edge-out-top` places fewer; every row's finder runs
+  (red with a row naming another finder). Moving the damage finder before the roof edges changed nothing (a roof plane
+  cell is never a box), so the order is pinned by the comment, not this test.
+- `packages/three-adapter/src/voxel-kit-look.test.ts` (one new): an image-free GLB (real bytes, the real loader) whose
+  kit names a material draws a `MeshStandardNodeMaterial` with the material's map (sRGB), normal and ORM (data) and
+  values, pending while they load, the emissive map not read; a missing material draws the stand-in; the copies are
+  released on dispose and the host's textures are not. Red with the resolve's material taken out (the stand-in drew).
+- `packages/project-model/src/voxel-kit.test.ts`, `voxel-kit-check.test.ts` (one new each, two updated): format 2 only
+  with a material, byte-equal format 1 without; the material row's ok / err / warn / warn and its use as the one
+  texture set (two GLB sets pass with a material); unknown slot a warning.
+- `tests/integration/voxel-world/voxel-kit-material.test.ts` (new, over HTTP with a real backend and files on disk):
+  an image-free GLB and three PNG maps imported, a material and a kit naming it with an unknown slot: stored at format
+  2 with the slot kept, one Problems line (the unknown slot, a warning); an export of a scene with a voxel world ships
+  the kit with its material, the material with its maps among the shipped materials and the maps' files; the material
+  deleted, the check names it missing. Red with `material-use.ts`'s kit line taken out (the material not shipped).
+  `voxel-world.test.ts`: the newer-format refusal now sends 3, the unknown-slot line reads as a warning.
+- Slow-list files the change touches, once, capped (14 G, 6 workers): kit-pieces, kit-cases, case-forms, roof-mesher,
+  mesh-cases 60 tests green (55 s); collision, stream, structure-grid 36 green (70 s).
+
+**Pictures** (`run.mjs pictures`, capped, `~/.cache/thirdlight-phase49f/work/49f.13/`), against 49f-b's pack
+`~/.cache/thirdlight-pictures/gate-phase-20261202-204902/`:
+- **E22 (new)** `pics-e22c/E22-kit-material.png`, a kit textured by a project material on the yard's house (the
+  bench stone kit's model: no image, no material; a timber sheet laid out on its trim layout as three PNG maps; the
+  facts: `modelImages: 0`, `material:mat-kit-sheet: ready, sheet sheet-albedo`). Sees: the eave and verge pieces along
+  the roof's edge in a light tan wood with lengthwise grain and a lit bevel, 0.5 m pieces meeting with a small notch,
+  the window jambs' pieces in the same wood, the brick walls and roof plain. A control taken once with the kit's
+  `material` left out (`pics-e22-control/…-UNSETTLED.png`, unsettled only because its wait asks for the material) draws
+  the same pieces in a flat, darker olive stand-in tint with no grain: the sheet is what changed. Wrong: the gizmo
+  icons of the selected marker sit over the roof (as on every yard screen); the grain reads only close. Sure: yes on
+  "textured, not the stand-in" (the control and the facts agree).
+- **E2** `pics/E02-structure.png`: the same picture as 49f-b's (the yard house in structure mode, handles, panel). No
+  kit in it; nothing changed. Sure.
+- **L11** `pics-l11/L11-house-60m.png`: the fronts, roofs, fences, the round pond and the town's kit edges as in 49f-b's.
+  Changed: the bench fog's dug hollow (upper middle) is absent, since a `--only L11` run does not lay the day run's
+  bench fog (its cameras L23/L24 were not asked); the top-right far houses read sharper than 49f-b's and 49f-a's
+  rounded shapes (a finer level drawn there in this single-camera run, inferred; no kit or material change reaches the
+  far field). Nothing reads as a regression of the kits. Sure on the kits; medium on why the far houses differ.
+
+**D-rows**: D947 (the Scene view does not redraw kit pieces when the named material's maps change until the kit or
+the world reloads; code read). Block D900–D949: D948 and D949 are the last free numbers.
+
+**Noted for after**: a kit material's emissive map on pieces (not read today); D947's live update.

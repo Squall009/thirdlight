@@ -338,7 +338,11 @@ Map node, the ORM through Separate Color: G to Roughness, B to Metallic, R to
 the glTF Material Output group's Occlusion), or headless pass
 `--sheet <folder>` holding `albedo.png`, `normal.png` and `orm.png`. A
 material still showing the UV guide is written as a placeholder (no
-images; the pieces then draw a stand-in colour). The record names every mesh by the GLB's SHA-256,
+images; the pieces then draw a stand-in colour). Or keep the models
+image-free and the sheet as texture assets of its own: import the three
+maps, make a project material wearing them (`map`, `normalMap`, `ormMap`)
+and name it in the kit's `material` ([Voxel kits](kits.md)); the pieces
+draw that material's set. The record names every mesh by the GLB's SHA-256,
 with each borrowing slot's rotation, each mesh's weight and mirror, and the
 `tl_kit` fields. It prints triangles a mesh and in all.
 
