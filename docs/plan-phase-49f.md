@@ -492,6 +492,61 @@ far cache rebake that would cure D830/D937 at the source; (5) 3 bank rings (the 
   the cut ends at a cell's edge (read at half, a straight top on the walls). Placed models are no longer cut (today's
   cut boxes cut any draw they reached); they thin by their own bounds as before.
 
+### 49f-c independent review (2026-12-03)
+
+A fresh agent that built none of it read `c6fdcdb6..e95e4bcf` (26 commits) against §3 X5–X7, §4 49f.13–49f.15, §6's
+notes, §7, §9, AGENTS.md and the charter. Nothing was run (read only). Rows D951–D954 opened.
+
+**Must**: none found. Each §4 row has code and a test at its boundary, each shown red with its part out (§9); E13,
+E22–E26 were taken and read. Stored, shipped or validated beyond X5–X7: nothing (kit format 2 only with `material`,
+format-1 bytes kept, `voxel-kit.ts:84-87`; table v4 and rules `edges` v8 are version steps; the overlap line is a
+Problems line). No file past 2,000 lines grew, no ratchet entry added, no history comment in added source, no role
+compared by id (`seam-cases.ts:62-75` asks traits), no wall-clock assertion, no `vi.mock`, no private three hook.
+
+**Should**
+- 49f.15's aim (owner: "win performance from tracking voxels") is not met and its cause is not traced (D950): +3.4–4.9 ms
+  near at lroom-above, none at house-above; the second pass shows the cells' work is not it. Only static cameras were
+  measured: the moving cost (a whole 885 KB mask re-uploaded on each answer, `see-through-cell-mask.ts:80`; every
+  subject reselected on each stitch update, `voxel/src/chunk-batch.ts:684`) is unmeasured. The owner should weigh it.
+- D951: a see selection that reaches its read bound drops the cut-away whole (`see-through-cells.ts:299`, `:364`), and
+  nothing says so (`truncated` is on the wire, read nowhere on the page). Only the rays' order is pinned by a test.
+- D952: cut-away now stops at the 24 m mask box: storeys more than 18 m over the feet and a room's parts more than 12 m
+  aside stay drawn (`see-through-cells.ts:31`, `:350`, `:376`); the room boxes cut every storey (`CUT_TOP` 1e6) and the
+  whole room. The bound is defined once with its why, but it is a sample-sized per-object bound on what the owner
+  asked to keep ("walls and floors above the player in multi-storey buildings").
+- D953: placed models are no longer cut (§7 says so): a door's or window's portal prop, furniture or a lamp on a
+  storey above stays drawn in the air where its walls and floor are cut (`see-through.ts:1306`, only
+  `SEE_THROUGH_ROOM_DRAW_KEY` draws read the cut). A regression for games using cut-away; an owner question.
+- D954: the seam overlap check reads every region file of every world (`readFileSync`, `voxel-far-cache.ts:315`) and
+  decompresses every stored chunk for its palette (`voxel-seam-scan.ts:74`) synchronously on the backend's event loop,
+  on load and 250 ms after every stroke while any pair exists (`voxel-seam-problems.ts:93`); a pair that never meets
+  (the common case) never ends early. `CHUNKS_HELD` 1024 dense chunks is some hundreds of MB. §9 says "not measured".
+- Copied code path: `FILL_ROLE` and `PORTAL_ROLE` lookups again in `seam-cases.ts:56-57` (also `edge-cases.ts:67-68`,
+  `kit-cases.ts:595`, `terrain-mesher.ts:60`); export them once from `role-traits.ts` as `OPEN_ROLE` is.
+
+**Notes**
+- Stale cells: the mask keeps the last answer until the next one arrives (a few frames), so the hole trails a moving
+  subject, and a slot given to a new subject shows the old subject's cells meanwhile (`voxel-focus-rooms.ts:66`).
+  Motion is unverified (§7 says so).
+- The shader read (`sampleNode`) is proven only through its CPU twin `sampleAt` and the pictures; no test ties the two.
+- The rooms' part boxes are still worked out and sent with every answer (`chunk-batch.ts`), now read only for
+  `inRoom` in diagnostics.
+- The overlap line names the first place found, so a stroke that finds an earlier place withdraws one line and logs
+  another; the scan reads cells only (holes and roof plane cells not told apart, §7).
+- A kit material's texture copies pile up per changed key until dispose (`voxel-kit-pieces.ts:404`);
+  bounded today by D947 (the Scene view does not reload).
+- `seam-cases.ts` and `voxel-seam-*.ts` comments name "the owner": a reason, not history; fine.
+
+**For the owner's eyes** (nobody has seen them in motion or by hand): see-through following a walking player and an
+orbiting camera (E24–E26 are stills); cut-away in a building with windows, doors or furniture upstairs (D953) and in
+a tall one (D952); the seam rails at play distance (E23 framed close); the kit material on a kit in Play; the
+`voxel_seam_overlap` line in the editor's Problems.
+
+**Defaults in §7 worth a question** (at most five): (1) placed models no longer cut by cut-away (D953); (2) the 24 m box,
+12 cells under the feet and 65,536 reads a subject (D951, D952); (3) D950: keep the cells at a higher cost, or keep
+them for the cut only and thin by the old shell boxes; (4) seams on walls only (no floor seam), the overlap found from
+disk after each stroke (D954); (5) a missing kit material is a kit-check error, never a refusal of `deleteMaterial`.
+
 ## 8. Progress
 
 | Item | Status |
