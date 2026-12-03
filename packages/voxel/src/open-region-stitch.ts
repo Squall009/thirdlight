@@ -924,6 +924,18 @@ export class OpenRegionStitch {
     return this.nodeAt(x, y, z)?.group?.id ?? 0;
   }
 
+  /**
+   * Whether a cell is solid as the regions see it (drawn as a body, or a structure's stopping cell stamped over it),
+   * open (a region's or a portal's), or null while its chunk is not stitched: what see-through reads to find the
+   * cells between a camera and a subject without a second copy of the world.
+   */
+  solidAt(x: number, y: number, z: number): boolean | null {
+    const g = this.view.grid;
+    const p = this.pieces.get(chunkKey(g, x >> g.shift, y >> g.shift, z >> g.shift));
+    if (p === undefined) return null;
+    return this.compAt(p, x & g.mask, y & g.mask, z & g.mask) === 0;
+  }
+
   /** A region or portal by id (null: no longer there). */
   region(id: number): OpenRegionInfo | null {
     const g = this.groups.get(id);

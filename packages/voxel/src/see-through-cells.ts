@@ -1,0 +1,364 @@
+/**
+ * See-through's cells: which solid cells a view's dither thins round a subject, and which cut-away leaves out over it,
+ * read from the open regions as they are stitched (open-region-stitch.ts: a cell's solidity with every structure grid's
+ * stamp over it, the room a subject stands in), so a house on its own grid is read in the world's cells as its rooms
+ * are, and nothing keeps a second copy of the world.
+ *
+ * Thinned (`see`): the cells that hide the subject's body from the eye (walked along rays from the eye to points over
+ * the body, as far as the point where each ray passes the body's upright axis less the depth margin, the shader's own
+ * rule), grown across the faces they show the camera (a wall run, a roof's slope, a slab) while they stay inside the
+ * subject's circle, in front of the body along their own rays and above half the subject's height, each with the cells
+ * behind its face through the wall's thickness. So a wall beside the subject or behind it, a floor and the ground under
+ * it are never chosen, and the hole is round, cut from the cells and not from whole chunks or rooms' boxes.
+ *
+ * Cut (`cut`): with cut-away on and the subject in a room (an enclosed region), every solid cell from the subject's
+ * head up in the room's own columns and in the columns within two cells and the padding of them (its walls and a roof's
+ * overhang), but none over another enclosed room (a neighbour's hut in an L's notch keeps its roof).
+ *
+ * The cells are given in a box of {@link SEE_THROUGH_MASK_EDGE} cells a side round the subject (what the page's mask
+ * holds); every read of a cell counts, and a selection stops at {@link SEE_THROUGH_CELL_READS} reads (truncated, the
+ * rays nearest the body's middle walked first): the work a focus costs is bounded by a count, never by a clock.
+ */
+import { VOXEL_SIZE_M } from './coords';
+
+/** Cells a side of the box a subject's cells are given in (the page's mask: one such box a subject). */
+export const SEE_THROUGH_MASK_EDGE = 48;
+/** The box reaches this many cells under the subject's feet (the rest above: the storeys a cut reaches). */
+const MASK_BELOW = 12;
+/** Cell reads one subject's selection may make (rays, growth and cut together). */
+export const SEE_THROUGH_CELL_READS = 65536;
+/** The thickest wall whose cells behind a face the camera sees are thinned with it. */
+const WALL_CELLS = 4;
+/** Below this, a view ray runs along the body's axis (the shader's own bound). */
+const PARALLEL = 1e-4;
+/** A cell's half diagonal over its edge: how far a cell may reach past its centre. */
+const HALF_DIAGONAL = Math.sqrt(3) / 2;
+
+type Vec3 = readonly [number, number, number];
+
+/** What the page sends for one subject (world metres). */
+export interface SeeThroughFocus {
+  readonly eye: Vec3;
+  /** The body's middle, its feet's height, its height and its radius. */
+  readonly centre: Vec3;
+  readonly feet: number;
+  readonly height: number;
+  readonly radius: number;
+  /** The circle's outer radius in metres at the subject's distance. */
+  readonly circle: number;
+  readonly margin: number;
+  readonly padding: number;
+  readonly perspective: boolean;
+  /** Cut-away on. */
+  readonly cut: boolean;
+  /** The camera's view direction (an orthographic view's rays run along it). */
+  readonly forward: Vec3;
+}
+
+/** Numbers a focus point takes on the wire: the subject's cell (x y z), then {@link packSeeThroughFocus}'s fields. */
+export const SEE_THROUGH_FOCUS_STRIDE = 19;
+
+/** The cell a point (metres) is in, on one axis. */
+const cellOf = (m: number): number => Math.floor(m / VOXEL_SIZE_M);
+
+/** A focus point's numbers (pushed onto `out`): its cell first, as a point the rooms are read at. */
+export function packSeeThroughFocus(f: SeeThroughFocus, out: number[]): void {
+  out.push(cellOf(f.centre[0]), cellOf(f.centre[1]), cellOf(f.centre[2]), ...f.eye, ...f.centre, f.feet, f.height, f.radius, f.circle, f.margin, f.padding, (f.perspective ? 1 : 0) | (f.cut ? 2 : 0), ...f.forward);
+}
+
+/** The focus at record `i` of a packed list (null: the list holds cells only, the rooms' old form). */
+export function seeThroughFocusAt(cells: readonly number[], i: number): SeeThroughFocus | null {
+  const o = i * SEE_THROUGH_FOCUS_STRIDE;
+  if (cells.length < o + SEE_THROUGH_FOCUS_STRIDE) return null;
+  const n = (k: number): number => cells[o + k]!;
+  return { eye: [n(3), n(4), n(5)], centre: [n(6), n(7), n(8)], feet: n(9), height: n(10), radius: n(11), circle: n(12), margin: n(13), padding: n(14), perspective: (n(15) & 1) !== 0, cut: (n(15) & 2) !== 0, forward: [n(16), n(17), n(18)] };
+}
+
+/** What the selection reads of the regions (OpenRegionStitch). */
+export interface SeeThroughCellReader {
+  solidAt(x: number, y: number, z: number): boolean | null;
+  regionIdAt(x: number, y: number, z: number): number;
+  region(id: number): { readonly enclosed: boolean; readonly min: Vec3; readonly max: Vec3 } | null;
+}
+
+/** One subject's cells: the box's corner (world cells) and the cells in it, as indices `x + E·(y + E·z)`, ascending. */
+export interface SeeThroughCells {
+  readonly origin: Vec3;
+  readonly see: Uint32Array;
+  readonly cut: Uint32Array;
+  /** Cell reads made, and whether the read bound stopped it. */
+  readonly reads: number;
+  readonly truncated: boolean;
+}
+
+/** The box's corner (world cells) for a subject. */
+export function seeThroughMaskOrigin(f: SeeThroughFocus): Vec3 {
+  const half = SEE_THROUGH_MASK_EDGE / 2;
+  return [cellOf(f.centre[0]) - half, cellOf(f.feet) - MASK_BELOW, cellOf(f.centre[2]) - half];
+}
+
+const sub = (a: Vec3, b: Vec3): [number, number, number] => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const len = (a: Vec3): number => Math.sqrt(dot(a, a));
+const norm = (a: Vec3): [number, number, number] => {
+  const l = len(a);
+  return l > 0 ? [a[0] / l, a[1] / l, a[2] / l] : [0, 0, -1];
+};
+
+/** The geometry of one focus: the shader's tests, on cells. */
+class FocusGeometry {
+  readonly axis: [number, number, number];
+  readonly distance: number;
+  private readonly half: number;
+  private readonly lim: number;
+  constructor(readonly f: SeeThroughFocus) {
+    this.axis = f.perspective ? norm(sub(f.centre, f.eye)) : norm(f.forward);
+    this.distance = len(sub(f.centre, f.eye));
+    this.half = f.height / 2;
+    this.lim = this.half + f.circle;
+  }
+
+  /** How far along a ray (origin `o`, unit `d`) the body is: where it passes the body's upright axis (the shader's rule). */
+  bodyAt(o: Vec3, d: Vec3): number {
+    const w = sub(o, this.f.centre);
+    const b = d[1];
+    const dd = dot(d, w);
+    const det = 1 - b * b;
+    let t = det > PARALLEL ? (w[1] - b * dd) / det : -Math.sign(b) * this.half;
+    t = Math.min(Math.max(t, -this.lim), this.lim);
+    return t * b - dd;
+  }
+
+  /** A view ray to point `p`: its origin, direction and how far along it `p` lies. */
+  ray(p: Vec3): { o: Vec3; d: Vec3; reach: number } {
+    if (this.f.perspective) {
+      const v = sub(p, this.f.eye);
+      const reach = len(v);
+      return { o: this.f.eye, d: reach > 0 ? [v[0] / reach, v[1] / reach, v[2] / reach] : this.axis, reach };
+    }
+    const d = this.axis;
+    const reach = dot(sub(p, this.f.eye), d);
+    return { o: [p[0] - d[0] * reach, p[1] - d[1] * reach, p[2] - d[2] * reach], d, reach };
+  }
+
+  /** Whether some of a cell lies nearer the eye than the body along its own ray by the margin (its point nearest the eye). */
+  inFront(x: number, y: number, z: number): boolean {
+    const s = VOXEL_SIZE_M;
+    const e = this.f.eye;
+    const p: Vec3 = [Math.min(Math.max(e[0], x * s), (x + 1) * s), Math.min(Math.max(e[1], y * s), (y + 1) * s), Math.min(Math.max(e[2], z * s), (z + 1) * s)];
+    const r = this.ray(p);
+    return r.reach <= this.bodyAt(r.o, r.d) - this.f.margin;
+  }
+
+  /** Whether a cell reaches into the subject's circle (its centre projected to the subject's distance, a half diagonal allowed). */
+  inCircle(x: number, y: number, z: number): boolean {
+    const s = VOXEL_SIZE_M;
+    const c: Vec3 = [(x + 0.5) * s, (y + 0.5) * s, (z + 0.5) * s];
+    const a = this.axis;
+    if (this.f.perspective) {
+      const v = sub(c, this.f.eye);
+      const depth = dot(v, a);
+      if (depth <= 0) return false;
+      const perp = len([v[0] - a[0] * depth, v[1] - a[1] * depth, v[2] - a[2] * depth]);
+      return ((perp - s * HALF_DIAGONAL) * this.distance) / depth <= this.f.circle;
+    }
+    const v = sub(c, this.f.centre);
+    const along = dot(v, a);
+    return len([v[0] - a[0] * along, v[1] - a[1] * along, v[2] - a[2] * along]) - s * HALF_DIAGONAL <= this.f.circle;
+  }
+
+  /** Whether a cell's top is above half the subject's height (what lies lower never thins). */
+  aboveHalf(y: number): boolean {
+    return (y + 1) * VOXEL_SIZE_M > this.f.feet + this.half;
+  }
+
+  /** The side of a cell the camera is on along `axis` (+1 or −1). */
+  side(axis: number, at: number): number {
+    if (!this.f.perspective) return this.axis[axis]! > 0 ? -1 : 1;
+    return this.f.eye[axis]! >= (at + 0.5) * VOXEL_SIZE_M ? 1 : -1;
+  }
+}
+
+/** The points over the body the seed rays aim at (half a cell apart at most), the body's middle first. */
+function bodyPoints(g: FocusGeometry): Vec3[] {
+  const f = g.f;
+  const up: Vec3 = [0, 1, 0];
+  const a = g.axis;
+  let right: Vec3 = [a[1] * up[2] - a[2] * up[1], a[2] * up[0] - a[0] * up[2], a[0] * up[1] - a[1] * up[0]];
+  right = len(right) > 1e-6 ? norm(right) : [1, 0, 0];
+  const step = VOXEL_SIZE_M / 2;
+  const nu = Math.max(1, Math.ceil((2 * f.radius) / step));
+  const nv = Math.max(1, Math.ceil(f.height / step));
+  const out: { p: Vec3; d: number }[] = [];
+  for (let i = 0; i < nu; i++) {
+    const u = -f.radius + ((i + 0.5) * 2 * f.radius) / nu;
+    for (let j = 0; j < nv; j++) {
+      const v = -f.height / 2 + ((j + 0.5) * f.height) / nv;
+      out.push({ p: [f.centre[0] + right[0] * u, f.centre[1] + v, f.centre[2] + right[2] * u], d: u * u + v * v });
+    }
+  }
+  out.sort((x, y) => x.d - y.d);
+  return out.map((x) => x.p);
+}
+
+/** The cells thinned round a subject and cut over it (see the file's comment). Pure: the same focus and cells give the same answer. */
+export function seeThroughCells(f: SeeThroughFocus, r: SeeThroughCellReader, budget: number = SEE_THROUGH_CELL_READS): SeeThroughCells {
+  const E = SEE_THROUGH_MASK_EDGE;
+  const origin = seeThroughMaskOrigin(f);
+  const [ox, oy, oz] = origin;
+  let reads = 0;
+  let truncated = false;
+  const solid = (x: number, y: number, z: number): boolean | null => {
+    if (reads >= budget) {
+      truncated = true;
+      return null;
+    }
+    reads++;
+    return r.solidAt(x, y, z);
+  };
+  const local = (x: number, y: number, z: number): number => {
+    const lx = x - ox;
+    const ly = y - oy;
+    const lz = z - oz;
+    return lx < 0 || ly < 0 || lz < 0 || lx >= E || ly >= E || lz >= E ? -1 : lx + E * (ly + E * lz);
+  };
+  const g = new FocusGeometry(f);
+  const see = new Set<number>();
+  const queue: number[] = [];
+  const choose = (x: number, y: number, z: number, axis: number, grow: boolean): void => {
+    const i = local(x, y, z);
+    if (i < 0 || see.has(i)) return;
+    see.add(i);
+    if (grow) queue.push(x, y, z, axis);
+  };
+  // Seeds: the cells along the rays from the eye to the body, up to where each passes the body less the margin.
+  for (const p of bodyPoints(g)) {
+    if (truncated) break;
+    const { o, d, reach } = g.ray(p);
+    const end = Math.min(reach, g.bodyAt(o, d) - f.margin);
+    walkCells(o, d, end, (x, y, z, axis) => {
+      if (local(x, y, z) < 0 || !g.aboveHalf(y)) return !truncated;
+      if (solid(x, y, z) === true) choose(x, y, z, axis, true);
+      return !truncated;
+    });
+  }
+  // Grown over the faces the camera sees, with the cells behind each through the wall's thickness.
+  for (let q = 0; q < queue.length && !truncated; q += 4) {
+    const x = queue[q]!;
+    const y = queue[q + 1]!;
+    const z = queue[q + 2]!;
+    const axis = queue[q + 3]!;
+    const at = [x, y, z];
+    const away = -g.side(axis, at[axis]!);
+    // A wall's thickness: the solid run behind the face, taken only where it ends in an open cell within reach (a wall
+    // joined on behind the face, running away from the camera, is no thickness of it).
+    const run: number[][] = [];
+    for (let k = 1; k <= WALL_CELLS + 1; k++) {
+      const b = [x, y, z];
+      b[axis]! += away * k;
+      const v = solid(b[0]!, b[1]!, b[2]!);
+      if (v === false) {
+        for (const c of run) if (local(c[0]!, c[1]!, c[2]!) >= 0 && g.aboveHalf(c[1]!) && g.inFront(c[0]!, c[1]!, c[2]!)) choose(c[0]!, c[1]!, c[2]!, axis, false);
+        break;
+      }
+      if (v !== true || k > WALL_CELLS) break;
+      run.push(b);
+    }
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
+      if (dx === 0 && dy === 0 && dz === 0) continue;
+      const n = [x + dx, y + dy, z + dz];
+      const i = local(n[0]!, n[1]!, n[2]!);
+      if (i < 0 || see.has(i) || !g.aboveHalf(n[1]!) || !g.inCircle(n[0]!, n[1]!, n[2]!) || !g.inFront(n[0]!, n[1]!, n[2]!)) continue;
+      if (solid(n[0]!, n[1]!, n[2]!) !== true) continue;
+      // Shows the camera a face along the seed's axis: the cell on the camera's side is open.
+      const m = [...n];
+      m[axis]! += g.side(axis, n[axis]!);
+      if (solid(m[0]!, m[1]!, m[2]!) !== false) continue;
+      choose(n[0]!, n[1]!, n[2]!, axis, true);
+    }
+  }
+  const cut = f.cut && !truncated ? cutCells(f, r, origin, solid, () => truncated) : [];
+  return { origin, see: Uint32Array.from([...see].sort((a, b) => a - b)), cut: Uint32Array.from(cut), reads, truncated };
+}
+
+/**
+ * Walk the cells a ray from `o` along unit `d` passes through before `end` metres, each with the axis of the face it
+ * entered by (the first: the ray's main axis); `visit` returning false stops it.
+ */
+function walkCells(o: Vec3, d: Vec3, end: number, visit: (x: number, y: number, z: number, axis: number) => boolean): void {
+  const s = VOXEL_SIZE_M;
+  const c = [cellOf(o[0]), cellOf(o[1]), cellOf(o[2])];
+  const step = [0, 0, 0];
+  const tMax = [Infinity, Infinity, Infinity];
+  const tDelta = [Infinity, Infinity, Infinity];
+  let axis = 0;
+  for (let a = 0; a < 3; a++) {
+    if (Math.abs(d[a]!) > Math.abs(d[axis]!)) axis = a;
+    if (d[a] === 0) continue;
+    step[a] = d[a]! > 0 ? 1 : -1;
+    tMax[a] = ((c[a]! + (d[a]! > 0 ? 1 : 0)) * s - o[a]!) / d[a]!;
+    tDelta[a] = s / Math.abs(d[a]!);
+  }
+  let t = 0;
+  while (t < end) {
+    if (!visit(c[0]!, c[1]!, c[2]!, axis)) return;
+    axis = tMax[0]! < tMax[1]! ? (tMax[0]! < tMax[2]! ? 0 : 2) : tMax[1]! < tMax[2]! ? 1 : 2;
+    t = tMax[axis]!;
+    c[axis]! += step[axis]!;
+    tMax[axis]! += tDelta[axis]!;
+  }
+}
+
+/** Cut-away's cells (indices in the box, ascending): see the file's comment. */
+function cutCells(f: SeeThroughFocus, r: SeeThroughCellReader, origin: Vec3, solid: (x: number, y: number, z: number) => boolean | null, stopped: () => boolean): number[] {
+  const E = SEE_THROUGH_MASK_EDGE;
+  const [ox, oy, oz] = origin;
+  const room = r.regionIdAt(cellOf(f.centre[0]), cellOf(f.centre[1]), cellOf(f.centre[2]));
+  const info = room === 0 ? null : r.region(room);
+  if (info === null || !info.enclosed) return [];
+  const y0 = info.min[1];
+  const y1 = info.max[1];
+  // Each column of the box: 1 the room's own (one of its cells in it), 2 over another enclosed room, 0 neither.
+  const cols = new Uint8Array(E * E);
+  const others = new Map<number, boolean>();
+  const enclosedOther = (id: number): boolean => {
+    let v = others.get(id);
+    if (v === undefined) others.set(id, (v = r.region(id)?.enclosed === true));
+    return v;
+  };
+  const reach = 2 + Math.ceil(f.padding / VOXEL_SIZE_M);
+  const x0 = Math.max(ox, info.min[0] - reach);
+  const x1 = Math.min(ox + E - 1, info.max[0] + reach);
+  const z0 = Math.max(oz, info.min[2] - reach);
+  const z1 = Math.min(oz + E - 1, info.max[2] + reach);
+  for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) {
+    let mark = 0;
+    for (let y = y0; y <= y1 && mark !== 1; y++) {
+      if (solid(x, y, z) !== false) continue;
+      const id = r.regionIdAt(x, y, z);
+      if (id === room) mark = 1;
+      else if (id !== 0 && enclosedOther(id)) mark = 2;
+    }
+    cols[(x - ox) + E * (z - oz)] = mark;
+  }
+  if (stopped()) return [];
+  // The room's columns grown by the reach, never onto another room's.
+  const take = new Uint8Array(E * E);
+  for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) {
+    if (cols[(x - ox) + E * (z - oz)] !== 1) continue;
+    for (let dx = -reach; dx <= reach; dx++) for (let dz = -reach; dz <= reach; dz++) {
+      const lx = x + dx - ox;
+      const lz = z + dz - oz;
+      if (lx < 0 || lz < 0 || lx >= E || lz >= E || cols[lx + E * lz] === 2) continue;
+      take[lx + E * lz] = 1;
+    }
+  }
+  const head = Math.max(oy, cellOf(f.feet + f.height));
+  const out: number[] = [];
+  for (let lz = 0; lz < E; lz++) for (let ly = head - oy; ly < E; ly++) for (let lx = 0; lx < E; lx++) {
+    if (take[lx + E * lz] !== 1) continue;
+    if (solid(ox + lx, oy + ly, oz + lz) === true) out.push(lx + E * (ly + E * lz));
+    if (stopped()) return out;
+  }
+  return out;
+}
