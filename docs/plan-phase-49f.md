@@ -1953,3 +1953,48 @@ orange 0.6 × 1.2 × 0.6 m "Upstairs lamp", on the storey above the box, `editor
   page moved the view), the picture's look otherwise the same. Sure: fairly (the corner and the far arm out of frame).
 Motion (the cells following a moving camera, the stroke's seam line in the editor) unverified.
 **The check** (at d9943341): `tools/gate.sh check` GREEN 374 s (gate-check-20261203-050141).
+
+### 49f.16 D955
+
+**Cause** (traced with the lamps run's own state, not by the bisect). A bisect on single runs pointed at e12d9f09 (a
+one-line mask change that never runs in the lamps run: no see-through subject there); every later run was good on any
+build, the old ones too, so the fault is intermittent: 3 bad of 19 lamps runs before the fix (the phase run, two of
+this fix's; L6, L7 or L7 alone), never in a 49f-b run. A bad run's facts (a temporary dump of the page's swaps and the
+streamer, never committed): of the paints' level-0 edit groups 2–23 only 14 swapped (5, 7, 10–14, 20, 21 never; a good
+run swaps all), nothing queued or running, 5 region pieces short: their sections' new results were held for a swap that
+never came, so level 0 never drew there and level 1 stayed (the room's floor as sheared 1 m tiles over the room below,
+the fence's chunks gone with their kit pieces). The hold: `StreamMips.groupReady` tells every level-0 group that asked a
+mip group of drawn nodes; the first told swaps and commits the mip group, which ends every ask (`over`), and the loop
+skipped asks ended that way. Two edits in different sections under one drawn node beside level 0 (a seam reads it, so
+the mip group is ready only after its seams are rebuilt in workers, after both asked) left the second never told.
+Pre-existing code (stream-mips is not changed in 49f-c); which paints share a node depends on when each lands.
+
+**Fix** (bf9fd9f3): who is told is chosen before anyone is; a level-0 group told after the commit swaps with its ask
+already ended (its nodes went in with the first). **Test**: `tools/voxel-bench/stream-edit-asks.test.ts` (fast set,
+real workers, region files on disk): two digs 44 cells apart in chunks z 0 and z 1 under the drawn level-1 node
+(1, ny, 0) beside level 0 (a seam reads it): both groups swap once, apart, in one task, the node with them. With the
+fix taken out: red, `edit group 2 swapped (swaps: [[1]])`. Slow files touched (stream-levels, stream, stream-speed;
+capped): 33 tests green, 147 s.
+
+**E6's Problems** (6 where 49f-b's pack showed 1): 49f-b's own phase-run take (`.raw/phase-run-takes/E06-…-UNSETTLED.png`)
+shows 6 too; its pack's E6 is a retake taken alone. Read on staging (the cover and water runs then E6, the Problems tab's
+text): `retired_systems` (right: the town keeps a removed setting), and the bench's refused commands: `publishBehavior: a
+behavior record with this id already exists` once a run after the first on a backend (four in the phase's four runs) and
+`deleteMaterial: no material with this id` once (a cleanup deleting a material already gone). Right as recorded (each
+command was refused as sent); bench noise, not a product fault. E6 taken alone: 1 line. No `voxel_seam_overlap` (the
+town's kits fill no seam slot) and no `splines_need_rewriting`.
+
+**E22** (into a hole in the house instead of at the roof edges): not from this fault. E22 is new in 49f-c and its full
+run is its first after the yard's other screens (its 49f.13 and 49f.14 takes were alone or after E2); F frames the house
+from the view a fresh page starts with, which those screens change. Not traced further, not changed, not retaken.
+
+**Pictures** (`run.mjs pictures --only L6,L7,L8`, capped, `~/.cache/thirdlight-phase49f/work/49f.16-d955/pics`, against
+49f-b's pack): counts equal 49f-b's to the piece (L6 312 chunks, 189 at L0, 35,797 pieces; L7 357, 225, 42,647; L8
+214, 97, 30,851).
+- **L7** room. Sees: the flat tile floor to the bottom edge, the plaster walls with their windows, the log stair on the
+  right, the plank ceiling; no tilted tiles, no terracotta under the floor. Wrong: none seen. Sure: yes (the same as
+  49f-b's).
+- **L6** street. Sees: the log fence across the street's far end between the first house and the second, the lit
+  fronts, the glowing strip in the road, the green grass. Wrong: none seen. Sure: yes (the same as 49f-b's).
+- **L8** from 45 m. Sees: the lit town from above, the light pools on the grass, the green glow at the left. Wrong: none
+  new. Sure: yes (the same as 49f-b's).
