@@ -21,7 +21,7 @@ import { createAttributeInstancedMesh } from './attribute-instancing';
 import { batchKey, batchKeyParts, batchRefusal, BATCH_KEY, createAutoBatcher } from './batching';
 import { digestOf } from './material-graph';
 import { STATIC_KEY } from './static-merge';
-import { applyObjectSeeThrough, circleRect, emptyPack, mayFade, objectSeeThrough, packSubject, SEE_THROUGH_CELL_BIT, SEE_THROUGH_KEY, SEE_THROUGH_ROOM_DRAW_KEY, seeThroughBoxBit, seeThroughEntitiesOf, seeThroughFadeAt, seeThroughOfComponents, SeeThroughView, subjectExtent, type SeeThroughEntities, type SeeThroughScripted, type SubjectExtent, type SubjectPack } from './see-through';
+import { applyObjectSeeThrough, circleRect, emptyPack, mayFade, objectSeeThrough, packSubject, SEE_THROUGH_CELL_BIT, SEE_THROUGH_CUT_CELL_BIT, SEE_THROUGH_KEY, SEE_THROUGH_ROOM_DRAW_KEY, seeThroughBoxBit, seeThroughEntitiesOf, seeThroughFadeAt, seeThroughOfComponents, SeeThroughView, subjectExtent, type SeeThroughEntities, type SeeThroughScripted, type SubjectExtent, type SubjectPack } from './see-through';
 import type { SeeThroughCellSet } from './see-through-cell-mask';
 import { MERGE_PAIRWISE, mergeToFit, SEE_THROUGH_MEMBERS_KEY, type PackedBox, type SeeThroughMembers } from './see-through-occluders';
 import { RenderGraph } from './render-graph';
@@ -1095,6 +1095,16 @@ describe("a voxel world's cells: see-through and cut-away of the cells its world
     inst.userData[SEE_THROUGH_ROOM_DRAW_KEY] = true;
     inst.updateMatrixWorld(true);
     expect(view.bitsFor(inst, camera) & SEE_THROUGH_CELL_BIT).not.toBe(0);
+    // In the cells' box but out of a small circle: no thinning bit (its pixels read nothing); while the slot cuts, the cut bit.
+    const aside = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1));
+    aside.position.set(8, 1, -8);
+    aside.userData[SEE_THROUGH_ROOM_DRAW_KEY] = true;
+    aside.updateMatrixWorld(true);
+    const small = cellView(set(ROOF_A, cellList(-4, 4, 6, 6, -4, 3)), { settings: { radius: 0.05 } });
+    expect(small.view.bitsFor(aside, small.camera) & (SEE_THROUGH_CELL_BIT | SEE_THROUGH_CUT_CELL_BIT)).toBe(0);
+    const cutting = cellView(set(ROOF_A, cellList(-4, 4, 6, 6, -4, 3)), { cut: true, settings: { radius: 0.05 } });
+    expect(cutting.view.bitsFor(aside, cutting.camera) & SEE_THROUGH_CUT_CELL_BIT).not.toBe(0);
+    expect(cutting.view.bitsFor(aside, cutting.camera) & SEE_THROUGH_CELL_BIT).toBe(0);
   });
 });
 

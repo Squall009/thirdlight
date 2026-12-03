@@ -147,7 +147,9 @@ const BOX_BIT0 = SEE_THROUGH_SUBJECTS;
 if (BOX_BIT0 + SEE_THROUGH_SUBJECTS * SEE_THROUGH_OCCLUDERS > 31 || SEE_THROUGH_SUBJECTS > 4) throw new Error('see-through: the subjects and their boxes must fit one signed 32-bit mask and one vec4');
 /** The bit of a voxel world's draw some slot's cells reach (`see-through-cell-mask.ts`): it reads every live slot's cells. */
 export const SEE_THROUGH_CELL_BIT = 1 << (BOX_BIT0 + SEE_THROUGH_SUBJECTS * SEE_THROUGH_OCCLUDERS);
-if (BOX_BIT0 + SEE_THROUGH_SUBJECTS * SEE_THROUGH_OCCLUDERS + 1 > 31) throw new Error('see-through: the cell bit must fit the signed 32-bit mask');
+/** The bit of a voxel world's draw some slot's cut cells reach (cut-away): read anywhere on screen. */
+export const SEE_THROUGH_CUT_CELL_BIT = SEE_THROUGH_CELL_BIT << 1;
+if (BOX_BIT0 + SEE_THROUGH_SUBJECTS * SEE_THROUGH_OCCLUDERS + 2 > 31) throw new Error('see-through: the cell bits must fit the signed 32-bit mask');
 /** The bit of slot `k`'s box `j`. */
 export const seeThroughBoxBit = (k: number, j: number): number => 1 << (BOX_BIT0 + k * SEE_THROUGH_OCCLUDERS + j);
 /** Every bit of slot `k` (its whole-draw bit and its boxes'). */
@@ -545,11 +547,11 @@ export function seeThroughFadeAt(p: readonly [number, number, number], packs: re
   // A voxel world's draw: each slot's cells at the pixel's point; the cut ones, wherever the pixel is on screen.
   let cut = 0;
   const see: number[] = [];
-  if ((bits & SEE_THROUGH_CELL_BIT) !== 0 && draw.cells !== undefined) {
+  if ((bits & (SEE_THROUGH_CELL_BIT | SEE_THROUGH_CUT_CELL_BIT)) !== 0 && draw.cells !== undefined) {
     for (let k = 0; k < count; k++) {
       const [thin, c] = draw.cells.mask.sampleAt(k, draw.world ?? ZERO3, draw.normal ?? ZERO3);
-      see[k] = thin;
-      cut = Math.max(cut, c * (draw.cells.cutFades[k] ?? 0));
+      if ((bits & SEE_THROUGH_CELL_BIT) !== 0) see[k] = thin;
+      if ((bits & SEE_THROUGH_CUT_CELL_BIT) !== 0) cut = Math.max(cut, c * (draw.cells.cutFades[k] ?? 0));
     }
   }
   let out = cut;
@@ -1302,8 +1304,12 @@ export class SeeThroughView implements SeeThroughControl {
       let target = 0;
       if (((slots >> k) & 1) === 1 && sl !== null && sl !== undefined) {
         if (roomDraw) {
-          // A voxel world's draw: only its cells the world chose (thinned in the circle, cut anywhere on screen), never as a whole.
-          if (sphere === null || this.mask.meetsSphere(k, sphere.center, sphere.radius + BOUNDS_MARGIN)) bits |= SEE_THROUGH_CELL_BIT;
+          // A voxel world's draw: only the cells its world chose, never as a whole: thinned where its bounds may meet the
+          // slot's circle, cut anywhere on screen while the slot cuts.
+          if (sphere === null || this.mask.meetsSphere(k, sphere.center, sphere.radius + BOUNDS_MARGIN)) {
+            if (this.mask.cuts(k) && this.cutFades.getComponent(k) > 0) bits |= SEE_THROUGH_CUT_CELL_BIT;
+            if (sphere === null || (view === null ? this.mayFadeSphere(sphere, k) : mayFade(view, sphere.radius + BOUNDS_MARGIN + DRAW_GRAIN, this.packs[k]!))) bits |= SEE_THROUGH_CELL_BIT;
+          }
         } else if (sphere === null) {
           target = pieces ? 0 : 1;
         } else if (view === null ? this.mayFadeSphere(sphere, k) : mayFade(view, sphere.radius + BOUNDS_MARGIN + DRAW_GRAIN, this.packs[k]!)) {
@@ -1522,24 +1528,27 @@ export class SeeThroughView implements SeeThroughControl {
         // Else the cross of the view position's screen derivatives, taken here, in control flow uniform per draw, as
         // derivatives must be. Everything else about the face is worked out only inside the boxes.
         const faceNormal = geometryNormal ?? p.dFdx().cross(p.dFdy()).toVar('seeThroughFace');
-        // A voxel world's draw: each live slot's cells at the pixel (thinned: read with the slot's circle below; cut:
-        // anywhere on screen, by the slot's cut fade). A draw no slot's cells reach skips them.
-        const cut = float(0).toVar('seeThroughCut');
-        const thin = Array.from({ length: SEE_THROUGH_SUBJECTS }, (_, k) => float(0).toVar(`seeThroughThin${k}`));
-        If(bits.bitAnd(int(SEE_THROUGH_CELL_BIT)).notEqual(int(0)), () => {
+        // A voxel world's draw reads the slots' cells at the pixel: its point in the world and its face's normal toward
+        // the camera, worked out only where a read is made.
+        const cellRead = (k: number, name: string): N => {
           const nv = faceNormal.div(max(faceNormal.length(), float(1e-12))).mul(faceNormal.dot(mix(vec3(0, 0, -1), p, perspective)).sign().negate());
-          const wp = cameraWorldMatrix.mul(vec4(p, 1)).xyz.toVar('seeThroughCellWorld');
-          const wn = cameraWorldMatrix.mul(vec4(nv, 0)).xyz.toVar('seeThroughCellNormal');
+          const wp = cameraWorldMatrix.mul(vec4(p, 1)).xyz.toVar(`seeThroughCellWorld${name}`);
+          const wn = cameraWorldMatrix.mul(vec4(nv, 0)).xyz.toVar(`seeThroughCellNormal${name}`);
+          return this.mask.sampleNode(k, packed.element(at(originsAt + k)), wp, wn);
+        };
+        // Cut cells, anywhere on screen, by each slot's cut fade (only a draw some slot's cut cells reach).
+        const cut = float(0).toVar('seeThroughCut');
+        If(bits.bitAnd(int(SEE_THROUGH_CUT_CELL_BIT)).notEqual(int(0)), () => {
           const fades = packed.element(at(cutFadesAt));
-          for (let k = 0; k < SEE_THROUGH_SUBJECTS; k++) {
-            If(count.greaterThan(int(k)), () => {
-              const v = this.mask.sampleNode(k, packed.element(at(originsAt + k)), wp, wn);
-              thin[k]!.assign(v.x);
-              cut.assign(max(cut, v.y.mul([fades.x, fades.y, fades.z, fades.w][k]!)));
-            });
-          }
+          for (let k = 0; k < SEE_THROUGH_SUBJECTS; k++) If(count.greaterThan(int(k)), () => void cut.assign(max(cut, cellRead(k, `Cut${k}`).y.mul([fades.x, fades.y, fades.z, fades.w][k]!))));
         });
         keep.assign(ditherKeep(cut));
+        // Thinned cells: read as the slot's occluder, inside its circle only (the steps call it there).
+        const cellBoxes = (k: number): N => {
+          const b = slotBoxes(k, p, faceNormal).toVar(`seeThroughCellBoxes${k}`);
+          If(bits.bitAnd(int(SEE_THROUGH_CELL_BIT)).notEqual(int(0)), () => void b.assign(max(b, cellRead(k, `Thin${k}`).x)));
+          return b;
+        };
         const words = [whole.x, whole.y, whole.z, whole.w];
         fadeSteps(
           TSL_OPS,
@@ -1551,7 +1560,7 @@ export class SeeThroughView implements SeeThroughControl {
             slot: (k) => ({ c: vec(packed.element(at(k * PACK_VEC4S))), s: vec(packed.element(at(k * PACK_VEC4S + 1))), pl: vec(packed.element(at(k * PACK_VEC4S + 2))), body: vec(packed.element(at(k * PACK_VEC4S + 3))) }),
             whole: (k) => bits.bitAnd(int(1 << k)).notEqual(int(0)),
             wholeFade: (k) => words[k]!,
-            boxes: (k) => max(slotBoxes(k, p, faceNormal), thin[k]!),
+            boxes: cellBoxes,
           },
           (fade) => keep.assign(ditherKeep(max(fade, cut))),
         );
