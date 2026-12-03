@@ -4,12 +4,16 @@
  * voxel worlds on disk, the world grid and every structure grid each in its
  * own frame (a seam lies in the grid its cells are in).
  *
- * Only what can hold such a place is decoded: a chunk's palette (no cell
- * decoded) says which materials it holds, so only the chunks holding one of
- * a pair's two materials with the other in the chunk or round it are read,
- * with the chunks round them (a seam's other cell and its face may lie
- * across the chunk's edge). The first place a pair is found at is enough to
- * name; a pair that never meets costs the palettes only. Nothing is stored.
+ * An index keeps, per grid, which chunks hold one of the pairs' materials
+ * (from a chunk's palette: no cell decoded) and the first place each pair is
+ * found at in each chunk. It reads everything once (when the project loads or
+ * the pairs change: a pass that yields between region files and chunks, so the
+ * backend answers requests meanwhile), and after a stroke only the chunks the
+ * stroke changed (their palettes) and the chunks round them (their seams: a
+ * seam's other cell and its face may lie across the chunk's edge). Only the
+ * chunks holding one of a pair's two materials with the other in the chunk or
+ * round it have their cells read; a pair that never meets costs the palettes
+ * only. Nothing is stored.
  */
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -17,19 +21,20 @@ import { seamOverlapPairs, type BindableMaterial, type SeamOverlapPair, type Sea
 import { hexToBytes } from '@thirdlight/shared';
 import {
   chunkGrid,
+  chunksPerRegionSide,
   denseRecordAt,
   forEachSeam,
   liftChunkBytes,
   localIndex,
   paletteMaterials,
   parseRegionFileName,
-  RegionIndex,
   valueMaterial,
   VOXEL_WORLD_NAME_RE,
   WORLD_GRID_ID,
   type ChunkEdge,
   type ChunkGrid,
   type FarCells,
+  type RegionChunkRead,
   type SeamCaseId,
 } from '@thirdlight/voxel';
 import { readCells, RegionFolder } from './voxel-far-cache';
@@ -52,114 +57,232 @@ export interface SeamOverlapPlace {
   readonly kind: SeamCaseId;
 }
 
+type Chunk = readonly [number, number, number];
+
 const key = (cx: number, cy: number, cz: number): string => `${cx},${cy},${cz}`;
+const unkey = (k: string): Chunk => k.split(',').map(Number) as unknown as Chunk;
+const chunkOrder = (a: Chunk, b: Chunk): number => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 
 /** Decoded chunks held at once while one grid is read: a memory bound of the backend (a dense chunk is a few hundred KB), not a count of anything a project holds. */
 const CHUNKS_HELD = 1024;
 
-/** One grid's chunks holding any of `wanted`, by chunk, with the materials (of those) each holds. */
-function heldChunks(dir: string, m: VoxelWorldManifest, grid: ChunkGrid, gridId: number, regions: readonly string[], wanted: ReadonlySet<number>): Map<string, { c: [number, number, number]; ids: Set<number> }> {
-  const out = new Map<string, { c: [number, number, number]; ids: Set<number> }>();
-  const id = hexToBytes(m.worldId);
-  const folder = new RegionFolder(dir, grid, id, m.footprint, m.layout, new Set(regions), 1, gridId);
-  const c = { cx: 0, cy: 0, cz: 0 };
-  for (const name of regions) {
-    const at = parseRegionFileName(m.layout, name);
-    if (at === null) continue;
-    const f = folder.file(at.rx, at.ry, at.rz);
-    if (f === null) continue;
-    for (let i = 0; i < f.index.size; i++) {
-      f.index.coordOf(i, c);
-      const r = f.index.read(i, f.bytes);
-      const ids = r.kind === 'uniform' ? [valueMaterial(r.value)] : r.kind === 'stored' ? paletteMaterials(liftChunkBytes(r.raw ? r.bytes : zstdDecompress(r.bytes))) : [];
-      const held = ids.filter((x) => wanted.has(x));
-      if (held.length > 0) out.set(key(c.cx, c.cy, c.cz), { c: [c.cx, c.cy, c.cz], ids: new Set(held) });
+/** The materials (of the pairs') a chunk's read holds, from its palette alone. */
+function paletteOf(r: RegionChunkRead): number[] {
+  return r.kind === 'uniform' ? [valueMaterial(r.value)] : r.kind === 'stored' ? paletteMaterials(liftChunkBytes(r.raw ? r.bytes : zstdDecompress(r.bytes))) : [];
+}
+
+/** One grid of one world as the index holds it. */
+interface Lattice {
+  readonly world: string;
+  readonly grid: number;
+  /** Its place among its world's grids (the world grid first, then the structure grids as the manifest lists them). */
+  readonly order: number;
+  /** The chunks holding one of the pairs' materials, with those they hold. */
+  readonly held: Map<string, Set<number>>;
+  /** The first place of each pair anchored in a chunk (chunks with none left out). */
+  readonly found: Map<string, Map<SeamPair, SeamOverlapPlace>>;
+}
+
+/** A grid's files and decoded cells for one pass over it. */
+interface LatticeRead {
+  readonly folder: RegionFolder;
+  readonly grid: ChunkGrid;
+  readonly at: (x: number, y: number, z: number) => number;
+  readonly drop: () => void;
+}
+
+/** The seam overlap places of one project's worlds for a set of pairs (see the file's comment). */
+export class SeamOverlapIndex {
+  private readonly lattices = new Map<string, Lattice>();
+  private readonly wanted: ReadonlySet<number>;
+  /** Chunks read so far (a palette or a chunk's cells): what a check costs, as a count. */
+  chunksRead = 0;
+
+  constructor(
+    private readonly projectDir: string,
+    readonly pairs: readonly SeamPair[],
+  ) {
+    this.wanted = new Set(pairs.flatMap((p) => [...p.materials]));
+  }
+
+  private root(): string {
+    return join(this.projectDir, VOXEL_WORLDS_FOLDER);
+  }
+
+  private manifest(world: string): VoxelWorldManifest | null {
+    try {
+      return readVoxelWorldManifest(join(this.root(), world));
+    } catch {
+      return null;
     }
   }
-  return out;
-}
 
-/** Whether the chunk at `c` or one of the 26 round it holds material `m`. */
-function nearHolds(held: ReadonlyMap<string, { ids: Set<number> }>, c: readonly number[], m: number): boolean {
-  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) if (held.get(key(c[0]! + dx, c[1]! + dy, c[2]! + dz))?.ids.has(m) === true) return true;
-  return false;
-}
+  /** Every world's every grid read (`pause` between region files and chunks: the caller's turn to answer others). */
+  async scanAll(pause: () => Promise<void>): Promise<void> {
+    this.lattices.clear();
+    if (this.pairs.length === 0 || !existsSync(this.root())) return;
+    const names = readdirSync(this.root(), { withFileTypes: true }).filter((e) => e.isDirectory() && VOXEL_WORLD_NAME_RE.test(e.name)).map((e) => e.name).sort();
+    for (const world of names) await this.scanWorld(world, pause);
+  }
 
-/**
- * The first place each pair is found at in the project's voxel worlds (`projectDir`'s), worlds by name, the world
- * grid before its structure grids; a pair found nowhere is left out. A world whose manifest does not read is skipped.
- */
-export function seamOverlapPlaces(projectDir: string, pairs: readonly SeamPair[]): SeamOverlapPlace[] {
-  const out: SeamOverlapPlace[] = [];
-  const root = join(projectDir, VOXEL_WORLDS_FOLDER);
-  if (pairs.length === 0 || !existsSync(root)) return out;
-  const open = new Set(pairs);
-  const names = readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory() && VOXEL_WORLD_NAME_RE.test(e.name)).map((e) => e.name).sort();
-  for (const world of names) {
-    if (open.size === 0) break;
-    let m: VoxelWorldManifest;
-    try {
-      m = readVoxelWorldManifest(join(root, world));
-    } catch {
-      continue;
-    }
-    const grid = chunkGrid(m.edge as ChunkEdge);
-    for (const g of [{ id: WORLD_GRID_ID, regions: m.regions }, ...m.grids]) {
-      if (open.size === 0) break;
-      const dir = join(root, world, gridFolder(g.id));
-      const wanted = new Set([...open].flatMap((p) => [...p.materials]));
-      const held = heldChunks(dir, m, grid, g.id, g.regions, wanted);
-      if (held.size === 0) continue;
-      const folder = new RegionFolder(dir, grid, hexToBytes(m.worldId), m.footprint, m.layout, new Set(g.regions), 4, g.id);
-      const store = pickStore(grid);
-      const cells = new Map<string, FarCells>();
-      const chunkOf = (cx: number, cy: number, cz: number): FarCells => {
-        const k = key(cx, cy, cz);
-        let c = cells.get(k);
-        if (c === undefined) {
-          const r = folder.read(cx, cy, cz);
-          c = r.kind === 'damaged' ? null : readCells(grid, store, r);
-          cells.set(k, c);
+  private async scanWorld(world: string, pause: () => Promise<void>): Promise<void> {
+    for (const k of [...this.lattices.keys()]) if (this.lattices.get(k)!.world === world) this.lattices.delete(k);
+    const m = this.manifest(world);
+    if (m === null) return;
+    for (const [order, g] of [{ id: WORLD_GRID_ID, regions: m.regions }, ...m.grids].entries()) {
+      const l: Lattice = { world, grid: g.id, order, held: new Map(), found: new Map() };
+      this.lattices.set(`${world}|${g.id}`, l);
+      const read = this.open(world, m, g.id, g.regions);
+      const c = { cx: 0, cy: 0, cz: 0 };
+      for (const name of g.regions) {
+        const at = parseRegionFileName(m.layout, name);
+        const f = at === null ? null : read.folder.file(at.rx, at.ry, at.rz);
+        if (f === null) continue;
+        for (let i = 0; i < f.index.size; i++) {
+          f.index.coordOf(i, c);
+          this.chunksRead++;
+          const ids = paletteOf(f.index.read(i, f.bytes)).filter((x) => this.wanted.has(x));
+          if (ids.length > 0) l.held.set(key(c.cx, c.cy, c.cz), new Set(ids));
         }
-        return c;
-      };
-      const sh = grid.shift;
-      const at = (x: number, y: number, z: number): number => {
-        const c = chunkOf(x >> sh, y >> sh, z >> sh);
-        if (c === null) return 0;
-        if (typeof c === 'number') return c;
-        return denseRecordAt(c, localIndex(grid, x & grid.mask, y & grid.mask, z & grid.mask));
-      };
-      for (const { c, ids } of held.values()) {
-        const here = [...open].filter((p) => (ids.has(p.materials[0]) && nearHolds(held, c, p.materials[1])) || (ids.has(p.materials[1]) && nearHolds(held, c, p.materials[0])));
-        if (here.length === 0) continue;
-        const e = grid.edge;
-        forEachSeam(at, [c[0] * e, c[1] * e, c[2] * e], [(c[0] + 1) * e, (c[1] + 1) * e, (c[2] + 1) * e], (s) => {
-          const pair = here.find((p) => open.has(p) && p.kinds.includes(s.kind) && ((p.materials[0] === s.materials[0] && p.materials[1] === s.materials[1]) || (p.materials[0] === s.materials[1] && p.materials[1] === s.materials[0])));
-          if (pair === undefined) return false;
-          open.delete(pair);
-          out.push({ pair, world, grid: g.id, cell: s.cell, kind: s.kind });
-          return here.every((p) => !open.has(p));
-        });
-        if (open.size === 0) break;
+        await pause();
+      }
+      for (const k of l.held.keys()) {
+        if (this.seamsOf(l, read, unkey(k))) await pause();
+      }
+      read.drop();
+    }
+  }
+
+  /** A grid's files as its manifest lists them now, and its cells decoded as asked (counted). */
+  private open(world: string, m: VoxelWorldManifest, gridId: number, regions: readonly string[]): LatticeRead {
+    const grid = chunkGrid(m.edge as ChunkEdge);
+    const folder = new RegionFolder(join(this.root(), world, gridFolder(gridId)), grid, hexToBytes(m.worldId), m.footprint, m.layout, new Set(regions), 4, gridId);
+    const store = pickStore(grid);
+    const cells = new Map<string, FarCells>();
+    const chunkOf = (cx: number, cy: number, cz: number): FarCells => {
+      const k = key(cx, cy, cz);
+      let c = cells.get(k);
+      if (c === undefined) {
         // Decoded cells are kept while this grid is read: a neighbour read for one chunk is the next one's own.
         if (cells.size > CHUNKS_HELD) cells.clear();
+        this.chunksRead++;
+        const r = folder.read(cx, cy, cz);
+        c = r.kind === 'damaged' ? null : readCells(grid, store, r);
+        cells.set(k, c);
+      }
+      return c;
+    };
+    const sh = grid.shift;
+    const at = (x: number, y: number, z: number): number => {
+      const c = chunkOf(x >> sh, y >> sh, z >> sh);
+      if (c === null) return 0;
+      if (typeof c === 'number') return c;
+      return denseRecordAt(c, localIndex(grid, x & grid.mask, y & grid.mask, z & grid.mask));
+    };
+    return { folder, grid, at, drop: () => cells.clear() };
+  }
+
+  /** Chunk `c`'s first place of each pair it may hold, read again; true when its cells were searched. */
+  private seamsOf(l: Lattice, read: LatticeRead, c: Chunk): boolean {
+    const k = key(c[0], c[1], c[2]);
+    const ids = l.held.get(k);
+    const near = (m: number): boolean => {
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) if (l.held.get(key(c[0] + dx, c[1] + dy, c[2] + dz))?.has(m) === true) return true;
+      return false;
+    };
+    const here = ids === undefined ? [] : this.pairs.filter((p) => (ids.has(p.materials[0]) && near(p.materials[1])) || (ids.has(p.materials[1]) && near(p.materials[0])));
+    if (here.length === 0) {
+      l.found.delete(k);
+      return false;
+    }
+    const got = new Map<SeamPair, SeamOverlapPlace>();
+    const e = read.grid.edge;
+    forEachSeam(read.at, [c[0] * e, c[1] * e, c[2] * e], [(c[0] + 1) * e, (c[1] + 1) * e, (c[2] + 1) * e], (s) => {
+      const pair = here.find((p) => !got.has(p) && p.kinds.includes(s.kind) && ((p.materials[0] === s.materials[0] && p.materials[1] === s.materials[1]) || (p.materials[0] === s.materials[1] && p.materials[1] === s.materials[0])));
+      if (pair === undefined) return false;
+      got.set(pair, { pair, world: l.world, grid: l.grid, cell: s.cell, kind: s.kind });
+      return got.size === here.length;
+    });
+    if (got.size > 0) l.found.set(k, got);
+    else l.found.delete(k);
+    return true;
+  }
+
+  /**
+   * A stroke changed `chunks` of a world's grid: those chunks' palettes and the seams of them and the chunks round
+   * them are read again (`pause` between region files' worth of chunks); nothing else is read. A world or grid the
+   * index has not read (made since) is read whole; one gone is forgotten.
+   */
+  async changed(world: string, gridId: number, chunks: readonly Chunk[], pause: () => Promise<void>): Promise<void> {
+    if (this.pairs.length === 0) return;
+    const m = this.manifest(world);
+    if (m === null) {
+      for (const k of [...this.lattices.keys()]) if (this.lattices.get(k)!.world === world) this.lattices.delete(k);
+      return;
+    }
+    const g = gridId === WORLD_GRID_ID ? { id: WORLD_GRID_ID, regions: m.regions } : m.grids.find((x) => x.id === gridId);
+    const l = this.lattices.get(`${world}|${gridId}`);
+    if (g === undefined) {
+      this.lattices.delete(`${world}|${gridId}`);
+      return;
+    }
+    if (l === undefined) {
+      await this.scanWorld(world, pause);
+      return;
+    }
+    const read = this.open(world, m, gridId, g.regions);
+    const side = chunksPerRegionSide(read.grid, m.footprint);
+    const byRegion = new Map<string, Chunk[]>();
+    for (const c of chunks) {
+      const r = key(Math.floor(c[0] / side), Math.floor(c[1] / side), Math.floor(c[2] / side));
+      let list = byRegion.get(r);
+      if (list === undefined) byRegion.set(r, (list = []));
+      list.push(c);
+    }
+    const again = new Map<string, Chunk>();
+    for (const list of byRegion.values()) {
+      for (const c of list) {
+        const k = key(c[0], c[1], c[2]);
+        this.chunksRead++;
+        const ids = paletteOf(read.folder.read(c[0], c[1], c[2])).filter((x) => this.wanted.has(x));
+        if (ids.length > 0) l.held.set(k, new Set(ids));
+        else l.held.delete(k);
+        for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) again.set(key(c[0] + dx, c[1] + dy, c[2] + dz), [c[0] + dx, c[1] + dy, c[2] + dz]);
+      }
+      await pause();
+    }
+    for (const c of again.values()) {
+      if (this.seamsOf(l, read, c)) await pause();
+    }
+    read.drop();
+  }
+
+  /** The first place each pair is found at: worlds by name, the world grid before its structure grids, chunks in order; a pair found nowhere left out. */
+  places(): SeamOverlapPlace[] {
+    const out: SeamOverlapPlace[] = [];
+    const lattices = [...this.lattices.values()].sort((a, b) => (a.world < b.world ? -1 : a.world > b.world ? 1 : a.order - b.order));
+    for (const pair of this.pairs) {
+      for (const l of lattices) {
+        let best: { c: Chunk; p: SeamOverlapPlace } | null = null;
+        for (const [k, got] of l.found) {
+          const p = got.get(pair);
+          if (p === undefined) continue;
+          const c = unkey(k);
+          if (best === null || chunkOrder(c, best.c) < 0) best = { c, p };
+        }
+        if (best !== null) {
+          out.push(best.p);
+          break;
+        }
       }
     }
+    return out;
   }
-  return out;
 }
 
-/**
- * A project's seams both materials' kits dress: its kits and materials (`content`, as captured) give the pairs
- * (project-model `seamOverlapPairs`), and each pair's first place is looked for in the worlds under `projectDir`
- * (none read when no pair exists, or without a folder). `pairs`: how many pairs exist.
- */
-export function seamOverlaps(projectDir: string | null, content: unknown): { pairs: number; places: Array<{ pair: SeamOverlapPair; place: SeamOverlapPlace }> } {
+/** A project's pairs of seam kits (its kits and materials, `content` as captured; project-model `seamOverlapPairs`), with the form the index takes. */
+export function seamPairsOf(content: unknown): { readonly pairs: readonly SeamOverlapPair[]; readonly asked: readonly SeamPair[] } {
   const c = (content ?? {}) as { voxelKits?: SeamPairKit[]; materials?: (BindableMaterial & { name?: string })[] };
   const pairs = seamOverlapPairs(c.voxelKits ?? [], c.materials ?? []);
-  if (pairs.length === 0 || projectDir === null) return { pairs: pairs.length, places: [] };
-  const asked = pairs.map((p) => ({ materials: p.materials, kinds: p.kinds }));
-  const places = seamOverlapPlaces(projectDir, asked);
-  return { pairs: pairs.length, places: places.map((place) => ({ pair: pairs[asked.indexOf(place.pair as (typeof asked)[number])]!, place })) };
+  return { pairs, asked: pairs.map((p) => ({ materials: p.materials, kinds: p.kinds })) };
 }

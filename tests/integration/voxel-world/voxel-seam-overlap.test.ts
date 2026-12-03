@@ -6,7 +6,9 @@
  * their kits and a place on the seam), the line withdrawn once a stroke
  * makes one material run on, named again when a stroke brings the seam back,
  * and withdrawn once one kit leaves the slot. Kits whose materials never
- * meet, or of which only one fills the slot, give no line.
+ * meet, or of which only one fills the slot, give no line. What each pass
+ * reads is counted: the whole world (every chunk's palette) when the pairs
+ * change, only the stroke's chunks and those round them after a stroke.
  */
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -73,7 +75,8 @@ beforeAll(async () => {
   close = () => tb.backend.close();
   expect(backend._test.service.createProject(PROJECT, 'Seams').ok).toBe(true);
   const store = createWorldStore(chunkGrid(32));
-  flatGround(store, -16, 16, -16, 16, 3, 0);
+  // Ground over 12 × 12 chunks (three region files a side): what a pass over the whole world reads.
+  flatGround(store, -192, 192, -192, 192, 3, 0);
   // A wainscot wall: LOW in rows 0 … 3, HIGH in rows 4 … 7, x 2 … 9, one cell thick at z 4.
   for (let x = 2; x < 10; x++) for (let y = 0; y < 8; y++) putVoxel(store, x, y, 4, y < 4 ? LOW : HIGH, VOXEL_ROLE.wall);
   writeVoxelWorld(join(backend._test.service.projectDir(PROJECT)!, 'voxels', WORLD), { worldId: '0123456789abcdef0123456789abcdef', edge: 32, layout: 'stacked', footprint: 512 }, store);
@@ -101,11 +104,27 @@ describe('a seam both materials\' kits dress', () => {
     const x = Number(/cell \((\d+),/.exec(lines[0]!)![1]);
     expect(x >= 2 && x <= 9).toBe(true);
 
-    // A stroke makes LOW run on up the wall: no seam, the line withdrawn; the stroke back brings it again.
+    // The pairs changed: every chunk's palette was read (the ground's 144 chunks and the wall's).
+    const seams = backend._test.seams;
+    await seams.idle(PROJECT);
+    const index = seams.index(PROJECT)!;
+    const whole = index.chunksRead;
+    expect(whole).toBeGreaterThanOrEqual(144);
+
+    // A stroke makes LOW run on up the wall: no seam, the line withdrawn; the stroke back brings it again. Each reads
+    // only the stroke's chunk (its palette) and the chunks round it (their seams, their cells): never the world again.
     await upperRows(LOW);
     expect(await settle((l) => l.length === 0)).toEqual([]);
+    await seams.idle(PROJECT);
+    const one = index.chunksRead - whole;
+    expect(seams.index(PROJECT)).toBe(index);
+    expect(one).toBeGreaterThan(0);
+    expect(one).toBeLessThanOrEqual(1 + 27);
     await upperRows(HIGH);
     expect(await settle((l) => l.length > 0)).toEqual(lines);
+    await seams.idle(PROJECT);
+    expect(index.chunksRead - whole - one).toBeLessThanOrEqual(1 + 27);
+    console.log(`[seam overlap] whole world ${whole} chunks read; strokes ${one}, ${index.chunksRead - whole - one}`);
 
     // One kit leaves the slot: withdrawn.
     await apply('setVoxelKit', { kit: kit('b', HIGH, ['edge-out-top']) });

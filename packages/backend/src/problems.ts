@@ -22,7 +22,7 @@ import { createOccluderProblemChecker } from './occluder-problems';
 import { createPaintProblemChecker } from './paint-problems';
 import { createScriptNameChecker } from './script-name-problems';
 import { createVoxelKitProblemChecker } from './voxel-kit-problems';
-import { createVoxelSeamProblemChecker } from './voxel-seam-problems';
+import { createVoxelSeamProblemChecker, type SeamVoxelEdit } from './voxel-seam-problems';
 import type { TextureEncoder } from './texture-encode';
 
 /** One recorded problem: bounded, log-safe (no secrets, no host paths). */
@@ -204,7 +204,9 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
       if (due > 0) recordProblem(projectId, 'workspace', 'structures_need_regenerating', `${due} structure${due === 1 ? '' : 's'} need${due === 1 ? 's' : ''} regenerating: written by an older building generator; send regenerateStructures (one undo step) to write them again`);
     },
     /** A voxel edit landed: the seams both kits dress are looked for again (only while a pair of seam kits exists). */
-    voxelsChanged: (projectId: string): void => seamProblems.voxelsChanged(projectId),
+    voxelsChanged: (projectId: string, edit: SeamVoxelEdit): void => seamProblems.voxelsChanged(projectId, edit),
+    /** The seam overlap check (tests read what its passes read, and wait for them). */
+    seams: seamProblems,
     /** A `rewriteSplines` ran: the splines' lines checked again. */
     splinesRewritten: (projectId: string): Promise<void> => splineProblems.rewritten(projectId),
     /** An editor loading the project: its materials are checked (once; after that, after each change). */
