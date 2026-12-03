@@ -137,7 +137,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
    Widened by the owner 2026-11-30: drop-in fluids by material (lava too; flow known to custom shaders), a run-time
    settle, underwater, ripples and wind-driven waves, optional caustics, every default overridable per fluid (plan
    `docs/plan-phase-49.md`, approved 2026-11-30 with the sea and a water table split). The demo project runs beside it.
-8b. **49f Fix pass from the game projects** (owner, 2026-12-02; plan `docs/plan-phase-49f.md`, APPROVED 2026-12-02; 49f-a and 49f-b done): the demo's
+8b. **49f Fix pass from the game projects** (owner, 2026-12-02; plan `docs/plan-phase-49f.md`, APPROVED 2026-12-02; done 2026-12-03): the demo's
    and Temporal's engine gaps checked against the merged engine: small fixes, bodies and walk graphs in structure
    grids, world delete and rename, Play start under texture encoding, and the larger items the owner takes in.
 8c. **49g Lighting** (after 49f-c; plan `docs/plan-phase-49g.md`, PROPOSED 2026-12-02 from 49f.6's diagnosis
@@ -300,6 +300,11 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   tile rows run on the backend's thread; why L41 once did not settle; D945's dotted specks on L37; a role bit in the far
   look words so the far soft normal asks the role traits table; the sea's far build still about 50 s on a small world
   (perf row 53); the port's re-sweep skips a collider's stricter slope limit.
+- From 49f-c (2026-12-03): see-through on cells costs up to ~4 ms more on one camera at low (D950, perf row 54);
+  floor seams (a third row and finder); a kit material's emissive map on pieces; D947 (the Scene view does not redraw
+  kit pieces when the named material's maps change); E22's framing moved by the yard's earlier screens; a very large
+  hall's cut can use the whole read budget; `cellsTruncated` missing from the bench's page stamp; the picture benches'
+  refused re-publishes in E6's Problems (bench noise).
 - From 48.6: the editor's instance brush onto a voxel world's ground (it lands only on objects with a collider);
   the decal-clip mesh encode and decode in project-model, used only by their test (or used again if a decal store
   comes back);
