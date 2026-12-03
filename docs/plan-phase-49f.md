@@ -511,7 +511,7 @@ far cache rebake that would cure D830/D937 at the source; (5) 3 bank rings (the 
 | 49f.12 | DONE 2026-12-02: review (no must; D939–D941 fixed), phase run at 6f2758e7 RED (export case 180 s timeout: sea far build 138 → 51 s; E6 D835 race, retaken), read 19 as before / 30 expected / 13 wrong (D943 fixed 2c5763e2, L16 retaken); `briefs/acceptance-49f-b.md` on the review page; merged on the owner's overnight word |
 | 49f.13 | DONE 2026-12-03: X5 kit format 2 `material`: an image-free kit GLB draws a project material's map/normal/ORM (kit look, editor picker, check rows, closure, MCP); X6 slots the case table keyed to its finders (`case-finders.ts`), unknown slot kept and warned, same instance bytes before/after; E22 new, E2/L11 retaken; D947 (§9) |
 | 49f.14 | DONE 2026-12-03: X7 seam slots `seam-horizontal`/`seam-vertical` (table v4, rules edges v8, finder `seams`): two construction materials of one role on a flat wall, a 0.5 m piece from each material's kit that fills it (no winner); `voxel_seam_overlap` in Problems with both materials and a place; kit check row, slot list, slot sheets; E23 new, E2/E22 as before (§9) |
-| 49f.15 | DONE 2026-12-03: see-through and cut-away read the cells: the world's batches choose each subject's cells from the open regions (rays to the body, face runs in the circle, bounded reads), the page holds them in one 3D mask the voxel draws and kit pieces read; room-shell boxes gone (D730, D866 fixed); E24–E26 new; cost at low higher than before (D950) (§9) |
+| 49f.15 | DONE 2026-12-03: see-through and cut-away read the cells (world chooses, one 3D mask read by voxel draws and kit pieces); room-shell boxes gone (D730, D866 fixed); E24–E26 new. Cost (D950 open): lroom-above near +3.4–4.9 ms from 2b40f9c5, house-above none; not the cells' reads, arming or focus (each off: no change); cause not traced (§9) |
 | 49f.16 | not started |
 
 ## 9. Results
@@ -1776,3 +1776,43 @@ on 2b40f9c5^'s packages, `.../after` on d1aef677's):
   and the storey above; outside the circle solid (50 cells). Wrong: none seen. Sure: fairly (the box stands near the
   corner, so the storey above shows little). Motion (the cells following a moving camera) unverified.
 
+
+**Cost, second pass (D950; 2026-12-03, a second agent; no code kept).** Method as above (`light-shots --rooms MODE
+--gpu --gpu-only near`, low, 30 Hz cap, the town's house-above and lroom-above), interleaved builds of 2b40f9c5^
+(before), 2b40f9c5 and d1aef677 (after) in one sitting, with temporary page switches (never committed) that left out
+one part each: the cell reads (`stub`: no 3D texture in any program), the draws' cell bits (`bits0`: no voxel chunk or
+kit piece draw ever armed), the focus to the worlds (`nofocus`: no cells chosen, no mask written) and the whole mask
+(`nomask`: the step builds nothing). Logs and pictures: `~/.cache/thirdlight-phase49f/work/49f.15/cost2/`.
+Findings:
+- **The lroom-above readings of the first pass were lower bounds** ("≥" in the logs): with near hidden the frame fell
+  under the cap at the routine's ballast (53 ms), so every reading near 16–20 ms there was clipped. With the ballast
+  25 ms deeper (a temporary page change) the readings are whole: lroom-above see-through before **16.66** (6 samples,
+  spread 1.55; 16.04 in another run), 2b40f9c5 **21.59** (6, 0.71), d1aef677 **19.97–20.96** (three runs). The gap at
+  lroom-above is real, **+3.4–4.9 ms**, and starts at 2b40f9c5. house-above shows none (before 8.9–10.2, after
+  9.7–10.6; spreads 0.4–2.0).
+- **It is not the cells' work.** At lroom-above, deep ballast, d1aef677 with: the reads left out 18.44 and 20.04 (6
+  samples), no draw armed 20.72, no focus 20.23 (6 samples); with the mask left out 12.63 (= off, 12.2–13.1). So the
+  texture read, the world point, the draws armed by the mask box, the worker's selection and the mask's writes each
+  cost nothing measurable; the draws' bits at lroom-above (page counters): 49 kit piece draws and 1 chunk armed, as
+  the room shell's boxes armed them before. The program text: the fragment grew from 410 to 1,014 lines (eight inlined
+  reads); the point worked out once a pixel and a branch-free read brought it to 476 lines and measured 20.05 (6
+  samples) against 19.97: no gain, **not kept** (patch `cost2/probe-final-with-hoist.patch`, the probes stripped by
+  hand if wanted). With the reads left out the program is the old one's but for a few lines, and costs the same as
+  with them.
+- **Not traced:** what 2b40f9c5 changed that costs 3–4 ms in the near category at lroom-above while every part of
+  the cells is switched off. What is left in that commit and was not switched: the occluder search without the room's
+  shell boxes (the subject's boxes now only member draws'), the uniform array's layout, and what a hidden near pass
+  exposes (the far draws are armed whole for the subject and draw in near's place while it is hidden, so a cheaper far
+  there reads as a dearer near). A near-and-far run (4 samples) read far below its 4 ms resolution. The routine's
+  total frame GPU does not separate them (22–31 ms for before and after alike).
+
+| GPU ms, near, low | house off | house see-through | house cut-away | lroom off | lroom see-through | lroom cut-away |
+|---|---|---|---|---|---|---|
+| before (2b40f9c5^), first pass | 7.92 | 8.96 | failed | 12.70 | ≥ 16.81 | ≥ 17.10 |
+| before, second pass | 8.18 | 10.15 | | 12.20 | ≥ 16.14, ≥ 16.28; deep 16.04, 16.66 | |
+| after-1 (d1aef677), first pass | 8.23 | 10.14–10.47 | 10.26 | failed | ≥ 20.12–20.93 | ≥ 20.04 |
+| after-2 (d1aef677 again, second pass; no change kept) | 7.87 | 9.68 | | 13.07 | ≥ 19.12, ≥ 19.26; deep 19.97, 20.96 | |
+
+(≥: a lower bound at the routine's ballast; deep: 25 ms more ballast, a temporary change. Cut-away was not measured
+again: its reads are the same reads, and switching them off moved nothing.)
+**The check** (docs only, the code at 5d993838): `tools/gate.sh check` GREEN 340 s (gate-check-20261203-041500).
