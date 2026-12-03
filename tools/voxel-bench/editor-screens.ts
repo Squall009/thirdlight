@@ -927,6 +927,7 @@ export async function yardScreens(browser: Browser, want: readonly ScreenName[],
     if (want.includes('fog-body')) out.set('fog-body', await fogBodyScreen(await open(), be, ids, idOf('fog-body'), files('fog-body'), facts));
     if (want.includes('large-plants')) out.set('large-plants', await largePlantsScreen(await open(), be, want.includes('dressing-card'), idOf('large-plants'), files('large-plants'), facts));
     if (want.includes('cutaway')) out.set('cutaway', await cutawayScreen(await open(), be, ids, idOf('cutaway'), files('cutaway'), facts));
+    if (SEE_THROUGH_SCREENS.some((n) => want.includes(n))) for (const [n, r] of await seeThroughScreens(await open(), be, ids, want, idOf, files, facts)) out.set(n, r);
     if (want.includes('fluid-card')) out.set('fluid-card', await fluidCardScreen(await open(), ids, idOf('fluid-card'), files('fluid-card'), facts));
     if (want.includes('flow-rail')) out.set('flow-rail', await flowRailScreen(await open(), be, ids, idOf('flow-rail'), files('flow-rail'), facts));
     // Last: the kit stays on the yard's house.
@@ -1538,6 +1539,84 @@ async function stairsDrag(page: Page, mode: Locator, house: { position: number[]
 
 type SeeThroughStamp = { enabled: boolean; armed: boolean; cutAway?: boolean; subjects: { id: string; fade: number; inRoom?: boolean; cells?: { see: number; cut: number; cutFade: number } }[] };
 const seeThroughStamp = async (page: Page): Promise<SeeThroughStamp | null> => JSON.parse((await page.locator('canvas.tl-viewport').getAttribute('data-see-through')) ?? 'null') as SeeThroughStamp | null;
+
+const SEE_THROUGH_SCREENS = ['see-through-storeys', 'see-through-steep', 'see-through-level'] as const;
+
+/** The view's pitch below level (degrees) from its view-projection's depth row (the camera's forward). */
+async function viewPitch(page: Page): Promise<number | null> {
+  const m = JSON.parse((await page.locator('canvas.tl-viewport').getAttribute('data-view-proj')) ?? 'null') as number[] | null;
+  if (m === null) return null;
+  const l = Math.hypot(m[3]!, m[7]!, m[11]!);
+  return l > 0 ? (Math.asin(-m[7]! / l) * 180) / Math.PI : null;
+}
+
+/** Orbit the view with the real pointer (left drags on the view's lower left, clear of the gizmo) until it looks down at about `pitch` degrees. */
+async function orbitTo(page: Page, pitch: number): Promise<number | null> {
+  const box = (await page.locator('canvas.tl-viewport').boundingBox())!;
+  const x = box.x + box.width * 0.2;
+  const y = box.y + box.height * 0.6;
+  const drag = async (px: number): Promise<number | null> => {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (let k = 1; k <= 6; k++) await page.mouse.move(x + 1, y + (px * k) / 6);
+    await page.mouse.up();
+    await page.waitForTimeout(150);
+    return viewPitch(page);
+  };
+  let now = await viewPitch(page);
+  if (now === null) return null;
+  // Degrees a pixel of drag tips the view, read from a first drag toward level (the view may stand at its limit).
+  let probe = now > 45 ? 40 : -40;
+  let next = await drag(probe);
+  if (next !== null && Math.abs(next - now) < 0.5) (probe = -probe), (next = await drag(probe));
+  if (next === null || Math.abs(next - now) < 0.5) return next;
+  const gain = (next - now) / probe;
+  now = next;
+  for (let i = 0; i < 10 && Math.abs(now - pitch) > 2; i++) {
+    const n = await drag(Math.max(-150, Math.min(150, (pitch - now) / gain)));
+    if (n === null) return null;
+    now = n;
+  }
+  return now;
+}
+
+/**
+ * The see-through screens, on a page of their own on the yard: a box of a person's size laid in the house's ground-floor
+ * room by a command, selected, framed and the view backed off over the house, the toolbar's see-through preview switched
+ * on with the real pointer: the view as framed (the two-storey house), then orbited with the real pointer to a steep and a level
+ * look. The facts hold each view's pitch and the cells the view's world chose for the box.
+ */
+async function seeThroughScreens(page: Page, be: E2EBackend, ids: Record<string, string>, want: readonly ScreenName[], idOf: (s: ScreenName) => string, files: (s: ScreenName) => string, facts: (screen: string, extra?: Record<string, unknown>) => Record<string, unknown>): Promise<Results> {
+  const out: Results = new Map();
+  const stored = ((await be.command({ op: 'queryEntity', projectId: be.projectId, args: { entityId: ids['house']! } }))['entity'] as { components?: Record<string, unknown> } | undefined)?.components ?? null;
+  const position = ((stored?.['transform'] as { position?: number[] } | undefined)?.position ?? [0, 0, 0]).slice(0, 3);
+  const def = stored?.['voxelStructure'] as { footprint: { points: number[][] }[] } | undefined;
+  if (def === undefined) throw new Error('the house has no structure');
+  const pts = def.footprint[0]!.points;
+  const far = [0, 1].map((k) => Math.max(...pts.map((q) => q[k]!)) - 4);
+  const visitorAt = [position[0]! + far[0]! * VOXEL_SIZE_M, position[1]! + VOXEL_SIZE_M + VISITOR.size[1] / 2, position[2]! + far[1]! * VOXEL_SIZE_M];
+  const visitor = String((await mustCommand(be, 'createEntity', { sceneId: 'scene-main', parentId: null, kind: 'box', name: 'Visitor', transform: { position: visitorAt }, box: { size: [...VISITOR.size], material: { color: VISITOR.color } } }, { clientId: 'pictures' }))['createdId']);
+  await until(page, async () => ((await page.locator(`.tl-hierarchy__list li[data-entity-id="${visitor}"]`).count()) > 0 ? null : 'the box not in the Hierarchy'), 30_000);
+  // The box framed (the view's pivot on it) and backed off over the house.
+  await select(page, visitor);
+  await frame(page, 4);
+  await page.getByRole('button', { name: /^see-through: off/ }).click();
+  const subject = async (): Promise<SeeThroughStamp['subjects'][number] | undefined> => (await seeThroughStamp(page))?.subjects.find((x) => x.id === visitor);
+  const eased = async (): Promise<string | null> => {
+    const sub = await subject();
+    if (sub === undefined) return 'the box not the preview\'s subject';
+    return sub.fade < 1 ? 'the fade not eased in' : sceneSettled(page);
+  };
+  for (const name of SEE_THROUGH_SCREENS) {
+    if (!want.includes(name)) continue;
+    const pitch = name === 'see-through-steep' ? await orbitTo(page, 55) : name === 'see-through-level' ? await orbitTo(page, 10) : await viewPitch(page);
+    const w = await until(page, eased, 60_000);
+    // The cells the world chose come a few frames after the view moved: waited for, told, never required (none may hide the box).
+    const cells = await until(page, async () => ((await subject())?.cells?.see ?? 0) > 0 ? sceneSettled(page) : 'no cells chosen for the box', 15_000);
+    out.set(name, await shoot(page, files(name), w, facts(name, { visitor: { id: visitor, at: visitorAt, size: VISITOR.size }, pitchDeg: pitch, cellsWait: cells.ok ? `after ${cells.s} s` : cells.what, seeThrough: await seeThroughStamp(page) }), idOf(name), 'the box selected, the see-through preview\'s fade eased in, the Scene view settled'));
+  }
+  return out;
+}
 
 /**
  * The cut-away screen, last on the yard on a page of its own: a box of a person's size laid in the house's ground-floor

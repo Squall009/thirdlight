@@ -4,7 +4,7 @@
  * (red) and which cut-away leaves out (green), as one small 3D texture the near voxel draws and their kit pieces read
  * (one slot a slice of its depth). A pixel reads the cell its point lies in (moved a quarter cell into its face),
  * filtered across its face's plane and never across the face (so a cell's edge on a wall fades over a cell, with no
- * hard squares, and a face never takes the air's nothing in front of it). The rest of the fade (the circle, the depth
+ * hard squares, and a face never takes the air's nothing in front of it); a cut ends at a cell's edge. The rest of the fade (the circle, the depth
  * along the ray, half the subject's height) is see-through.ts's, unchanged.
  */
 import * as THREE from 'three/webgpu';
@@ -25,6 +25,8 @@ const E = SEE_THROUGH_MASK_EDGE;
 export interface SeeThroughCellSet {
   readonly origin: readonly [number, number, number];
   readonly see: Uint32Array;
+  /** Open cells on the thinned cells' faces, thinned with them (absent: none). */
+  readonly faces?: Uint32Array;
   readonly cut: Uint32Array;
 }
 
@@ -63,6 +65,7 @@ export class SeeThroughCellMask {
     const base = k * E * E * E;
     if (had !== null) {
       for (const i of had.see) data[(base + i) * 2] = 0;
+      for (const i of had.faces ?? []) data[(base + i) * 2] = 0;
       for (const i of had.cut) data[(base + i) * 2 + 1] = 0;
     }
     this.held[k] = cells;
@@ -70,6 +73,7 @@ export class SeeThroughCellMask {
     if (cells === null || empty(cells)) o.set(0, 0, 0, 0);
     else {
       for (const i of cells.see) data[(base + i) * 2] = 255;
+      for (const i of cells.faces ?? []) data[(base + i) * 2] = 255;
       for (const i of cells.cut) data[(base + i) * 2 + 1] = 255;
       o.set(cells.origin[0] * VOXEL_SIZE_M, cells.origin[1] * VOXEL_SIZE_M, cells.origin[2] * VOXEL_SIZE_M, 1);
     }
@@ -124,6 +128,7 @@ export class SeeThroughCellMask {
       out[0] += (w * data[i]!) / 255;
       out[1] += (w * data[i + 1]!) / 255;
     }
+    out[1] = out[1] >= 0.5 ? 1 : 0;
     return out;
   }
 
@@ -140,8 +145,10 @@ export class SeeThroughCellMask {
     const inside = all(c.greaterThanEqual(vec3(0, 0, 0))).and(all(c.lessThan(vec3(E, E, E))));
     // The slot's slice of the depth, its edge cells kept off the next slot's by the clamp.
     const z = c.z.clamp(0.5, E - 0.5).add(k * E).div(E * SEE_THROUGH_SUBJECTS);
-    const v = texture3D(this.texture).sample(vec3(c.x.div(E), c.y.div(E), z)).level(float(0)).xy;
-    return select(inside.and(origin.w.greaterThan(0)), v, vec2(0, 0));
+    const v = texture3D(this.texture).sample(vec3(c.x.div(E), c.y.div(E), z)).level(float(0));
+    // A cut ends at a cell's edge, read at half (a cut wall's top runs straight); the thinning fades over a cell.
+    const read = vec2(v.x, select(v.y.greaterThanEqual(0.5), float(1), float(0)));
+    return select(inside.and(origin.w.greaterThan(0)), read, vec2(0, 0));
   }
 
   dispose(): void {

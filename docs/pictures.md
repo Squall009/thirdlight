@@ -61,7 +61,7 @@ one line of what to look for.
   **L40–L41 are shores close** (water run), where the water's reach to its banks is judged: L40 the bench river's
   east bank from 4.5 m off its middle looking downstream, L41 a town pond (lot (6, 4), without the cover run's shelf or
   reeds) from over its water down onto its east waterline under the stone rim.
-- **E1–E23, editor screens**, 1600 × 900: the editor with a scene, structure mode, a water body, a spline road (a
+- **E1–E26, editor screens**, 1600 × 900: the editor with a scene, structure mode, a water body, a spline road (a
   fresh backend's made yard), the voxel world page and Play with the Profiler (staging's town), and the world mode
   (E7, on the yard: a hill raised, smoothed and painted there by the strokes the mode's brush sends, then one
   Add stroke dragged with the real pointer; the view before that drag is kept beside it in the raw folder as
@@ -141,7 +141,12 @@ one line of what to look for.
   free in the yard by `editVoxels` fills (panelling under plaster, a tiled panel set into the long arm), a dado rail
   made in code (one placeholder GLB, 18 triangles, no image) imported from a file and a seam kit filling both seam
   slots with it (the vertical by a rotation), named by the panelling's and the tile's materials (never the house's);
-  an object made at the wall's middle framed, the picture taken once the Scene view settled. E7, E8, E9, E10, E11,
+  an object made at the wall's middle framed, the picture taken once the Scene view settled. See-through on the
+  yard's house (E24–E26, `seeThroughScreens`, one page of their own): a box of a person's size laid in the
+  ground-floor room by a command, selected, framed and backed off four wheel steps, the toolbar's see-through preview
+  switched on with the real pointer; E26 as framed (the two-storey house, no cut-away), then the view orbited with
+  real left drags to look down at about 55° (E24) and about 10° (E25); each taken once the box's fade eased in with
+  cells chosen for it (the facts hold the pitch and the cell counts). E7, E8, E9, E10, E11,
   E22 and E23 each open the editor anew (a browser context of their own), so each frames its view
   from the editor's opening view whichever screens were taken before it; E1–E4 share one page, each framed from
   the one before.

@@ -225,12 +225,13 @@ export interface ShutOpeningWire {
 }
 
 /**
- * A focus point's see-through cells (see-through-cells.ts): the box's corner (world cells) and the cells thinned and cut
- * in it (indices in the box, ascending), and the reads it took.
+ * A focus point's see-through cells (see-through-cells.ts): the box's corner (world cells) and the cells thinned (and the
+ * open cells on their faces) and cut in it (indices in the box, ascending), and the reads it took.
  */
 export interface FocusCellsWire {
   readonly origin: readonly [number, number, number];
   readonly see: Uint32Array;
+  readonly faces: Uint32Array;
   readonly cut: Uint32Array;
   readonly reads: number;
   readonly truncated: boolean;
@@ -683,7 +684,7 @@ export class ChunkDrawBatcher {
       const c = seeThroughCells(seeThroughFocusAt(f.cells, k)!, r);
       cells.push(c);
       // No cells is no cells wherever the box stands.
-      cellKey += c.see.length + c.cut.length === 0 ? '|-' : `|${c.origin.join(',')}:${c.see.length}:${crc32(new Uint8Array(c.see.buffer))}:${c.cut.length}:${crc32(new Uint8Array(c.cut.buffer))}`;
+      cellKey += c.see.length + c.cut.length === 0 ? '|-' : `|${c.origin.join(',')}:${c.see.length}:${crc32(new Uint8Array(c.see.buffer))}:${crc32(new Uint8Array(c.faces.buffer))}:${c.cut.length}:${crc32(new Uint8Array(c.cut.buffer))}`;
     }
     const key = JSON.stringify(rooms) + cellKey;
     if (key !== this.roomsSent) {

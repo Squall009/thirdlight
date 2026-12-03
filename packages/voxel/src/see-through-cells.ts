@@ -11,9 +11,13 @@
  * behind its face through the wall's thickness. So a wall beside the subject or behind it, a floor and the ground under
  * it are never chosen, and the hole is round, cut from the cells and not from whole chunks or rooms' boxes.
  *
- * Cut (`cut`): with cut-away on and the subject in a room (an enclosed region), every solid cell from the subject's
- * head up in the room's own columns and in the columns within two cells and the padding of them (its walls and a roof's
- * overhang), but none over another enclosed room (a neighbour's hut in an L's notch keeps its roof).
+ * Faces (`faces`): the open cells on the thinned cells' faces, thinned with them, so a face drawn a little off its
+ * cell (a structure grid stamped into the world's cells, a roof's slope through its cells) reads a thinned cell.
+ *
+ * Cut (`cut`): with cut-away on and the subject in a room (an enclosed region), every cell, solid or open, from the
+ * subject's head up in the room's own columns and in the columns within two cells and the padding of them (its walls
+ * and a roof's overhang), but none over another enclosed room (a neighbour's hut in an L's notch keeps its roof): whole
+ * columns, so whatever is drawn in them (a roof's slope, a kit's eaves) is cut whichever cell its face lies in.
  *
  * The cells are given in a box of {@link SEE_THROUGH_MASK_EDGE} cells a side round the subject (what the page's mask
  * holds); every read of a cell counts, and a selection stops at {@link SEE_THROUGH_CELL_READS} reads (truncated, the
@@ -33,6 +37,8 @@ const WALL_CELLS = 4;
 const PARALLEL = 1e-4;
 /** A cell's half diagonal over its edge: how far a cell may reach past its centre. */
 const HALF_DIAGONAL = Math.sqrt(3) / 2;
+/** A cell's six face neighbours. */
+const FACES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const;
 
 type Vec3 = readonly [number, number, number];
 
@@ -85,6 +91,7 @@ export interface SeeThroughCellReader {
 export interface SeeThroughCells {
   readonly origin: Vec3;
   readonly see: Uint32Array;
+  readonly faces: Uint32Array;
   readonly cut: Uint32Array;
   /** Cell reads made, and whether the read bound stopped it. */
   readonly reads: number;
@@ -277,8 +284,21 @@ export function seeThroughCells(f: SeeThroughFocus, r: SeeThroughCellReader, bud
       choose(n[0]!, n[1]!, n[2]!, axis, true);
     }
   }
+  // The open cells on the chosen cells' faces.
+  const faces = new Set<number>();
+  for (const i of see) {
+    if (truncated) break;
+    const x = ox + (i % E);
+    const y = oy + (Math.floor(i / E) % E);
+    const z = oz + Math.floor(i / (E * E));
+    for (const [dx, dy, dz] of FACES) {
+      const j = local(x + dx, y + dy, z + dz);
+      if (j >= 0 && !see.has(j) && !faces.has(j) && solid(x + dx, y + dy, z + dz) === false) faces.add(j);
+    }
+  }
   const cut = f.cut && !truncated ? cutCells(f, r, origin, solid, () => truncated) : [];
-  return { origin, see: Uint32Array.from([...see].sort((a, b) => a - b)), cut: Uint32Array.from(cut), reads, truncated };
+  const sorted = (c: Set<number>): Uint32Array => Uint32Array.from([...c].sort((a, b) => a - b));
+  return { origin, see: sorted(see), faces: sorted(faces), cut: Uint32Array.from(cut), reads, truncated };
 }
 
 /**
@@ -355,10 +375,6 @@ function cutCells(f: SeeThroughFocus, r: SeeThroughCellReader, origin: Vec3, sol
   }
   const head = Math.max(oy, cellOf(f.feet + f.height));
   const out: number[] = [];
-  for (let lz = 0; lz < E; lz++) for (let ly = head - oy; ly < E; ly++) for (let lx = 0; lx < E; lx++) {
-    if (take[lx + E * lz] !== 1) continue;
-    if (solid(ox + lx, oy + ly, oz + lz) === true) out.push(lx + E * (ly + E * lz));
-    if (stopped()) return out;
-  }
+  for (let lz = 0; lz < E; lz++) for (let ly = head - oy; ly < E; ly++) for (let lx = 0; lx < E; lx++) if (take[lx + E * lz] === 1) out.push(lx + E * (ly + E * lz));
   return out;
 }

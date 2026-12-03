@@ -74,6 +74,14 @@ describe('see-through cells on the town\'s houses', () => {
     }
     // What is over the subject's head (the slab of the storey above) hides it from this camera: chosen.
     expect(cells.some((c) => c[0] === ground[0] && c[2] === ground[2] && c[1] > ground[1])).toBe(true);
+    // The open cells on the chosen cells' faces go with them: each open, each beside a chosen cell.
+    const chosen = new Set(cells.map((c) => c.join(',')));
+    const faces = cellsOf(out.origin, out.faces);
+    expect(faces.length).toBeGreaterThan(0);
+    for (const c of faces) {
+      expect(s.solidAt(c[0], c[1], c[2])).toBe(false);
+      expect([[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].some((d) => chosen.has([c[0] + d[0]!, c[1] + d[1]!, c[2] + d[2]!].join(',')))).toBe(true);
+    }
   });
 
   it('a level camera: the wall between the eye and the subject, none behind or under it', () => {
@@ -107,17 +115,14 @@ describe('see-through cells on the town\'s houses', () => {
     }
   });
 
-  it('cut-away: the storey above and the roof over the subject\'s room are cut, from its head up; nothing outdoors', () => {
+  it('cut-away: the storey above and the roof over the subject\'s room are cut, whole columns from its head up; nothing outdoors', () => {
     const f = focusAt(...ground, [0, 11, -8.6], 2.6, true);
     const out = seeThroughCells(f, s);
     const cut = cellsOf(out.origin, out.cut);
     const head = Math.floor((f.feet + HEIGHT) / M);
     console.log(`[see-through cells] cut: ${cut.length} cells`);
     expect(cut.length).toBeGreaterThan(50);
-    for (const c of cut) {
-      expect(c[1]).toBeGreaterThanOrEqual(head);
-      expect(s.solidAt(c[0], c[1], c[2])).toBe(true);
-    }
+    for (const c of cut) expect(c[1]).toBeGreaterThanOrEqual(head);
     // The first solid cell over the subject's head in its column (the slab of the storey above) is cut, and the house's
     // highest cell over it (the roof).
     let slab = head;
