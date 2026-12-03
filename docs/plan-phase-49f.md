@@ -491,6 +491,23 @@ far cache rebake that would cure D830/D937 at the source; (5) 3 bank rings (the 
   the room's own columns and `2 + ceil(padding / cell)` columns round them, never a column over another enclosed room;
   the cut ends at a cell's edge (read at half, a straight top on the walls). Placed models are no longer cut (today's
   cut boxes cut any draw they reached); they thin by their own bounds as before.
+- **49f.16, the cut as columns** (default chosen, owner to confirm): cut-away's cells are a 2D mask of columns over
+  the room's own box grown by the reach (two cells and the padding), from the head cell up with no top, read by every
+  draw its columns reach (voxel chunks, kit pieces and placed models: a model over the head in those columns is cut
+  with its floor, below the head it stays; the subject's own draws never). The page holds 128 × 128 columns a slot; a
+  room's box wider than 64 m is held a texel to several columns (cut where any of them is), so it may cut a little past
+  the room's own columns at its edge. The cut reads at most `seeThroughCutReads` cells (the room's box with the reach
+  times its height), chosen before the thinned cells; the thinned cells take what is left of 65,536 and a stop is
+  counted (`cellsTruncated`, the subject's `cells.truncated`). A hall's cut can take the whole bound (the test's
+  60 × 40 m, 30 m hall does): its thinned cells are then none, said in the diagnostics.
+- **49f.16, the seam overlap index** (default chosen, owner to confirm): the whole read (load, a kit or material change
+  that changes the pairs) runs after the request is answered and yields between region files and chunks; a stroke
+  reads only its chunks and those round them; a kit or material change that leaves the pairs as they were reads
+  nothing. Until the first pass ends, Problems holds no seam line.
+- **49f.16, motion** (default chosen, owner to confirm): the mask goes to the GPU as the box a change touched; a region
+  update chooses again only the subjects whose read box (the cells' box with a wall's thickness, and the room's box)
+  holds a changed chunk, or whose room or the regions their cut read changed (the stitch's log of changed chunks holds
+  the last 4,096 changes, a memory bound; a reader further behind chooses everything again).
 
 ### 49f-c independent review (2026-12-03)
 
@@ -1871,3 +1888,67 @@ Findings:
 (≥: a lower bound at the routine's ballast; deep: 25 ms more ballast, a temporary change. Cut-away was not measured
 again: its reads are the same reads, and switching them off moved nothing.)
 **The check** (docs only, the code at 5d993838): `tools/gate.sh check` GREEN 340 s (gate-check-20261203-041500).
+
+### 49f.16 close fixes
+
+The 49f-c review's should-items, fixed in its order (commits 0aa9b5d4, 34cb1a9d, d3cfc0f6, 34583a4f, e12d9f09). Each
+test was run with its fix taken out (a temporary change, never committed) and went red as said.
+- **D953, placed models cut again** (0aa9b5d4). Any draw whose bounds reach a slot's cut columns from the head up takes
+  `SEE_THROUGH_CUT_CELL_BIT` and reads the cut at its pixels (`see-through.ts` `drawState`; before, only
+  `SEE_THROUGH_ROOM_DRAW_KEY` draws). Test: `see-through.test.ts` "cut-away cuts placed models in the cut columns": a
+  lamp on the storey above cut on its top and side, a chair under the head and a model past the room drawn, cut-away off
+  drawn. Red with the bit kept to the world's draws (the lamp drawn).
+- **D951, the cut never dropped at the read bound** (0aa9b5d4). `seeThroughCells` chooses the cut first on its own
+  per-room bound (`seeThroughCutReads`); the thinned cells take what is left of `SEE_THROUGH_CELL_READS`; the answer's
+  `truncated` is counted on the page (`SeeThroughDiagnostics.cellsTruncated`, the subject's `cells.truncated`). Tests:
+  `see-through-cells.test.ts` "at its read bound the cut is chosen whole first" (a bound 40 over the cut's reads and one
+  under them: the cut equal to the unbounded one, the stop said); red with the old order (the cut null when truncated).
+  `see-through.test.ts` "an answer the world's read bound stopped is said": red with the count left out (0, not 1).
+- **D952, every storey and the whole room** (0aa9b5d4). The cut is a 2D mask of columns (`SeeThroughCut`: the room's
+  box grown by the reach, from the head cell up with no top) in its own 128 × 128 texture a slot
+  (`SEE_THROUGH_CUT_EDGE`; a wider room a texel to several columns), apart from the 48³ box of thinned cells (now one
+  byte a cell). Tests: `see-through-cells.test.ts` "cut-away over a hall wider and taller than the cells' box" (60 × 40
+  m, six storeys: its far corner 55 m off and its walls cut, reads within `seeThroughCutReads`), red with the columns
+  clipped to the 24 m box; the town house test now asks every column of the room cut; `see-through.test.ts` a storey 40
+  m up cut, and "a room wider than the column band" (150 m, cut whole, nothing past it).
+- **D954, the seam overlap check** (34cb1a9d). workspace `SeamOverlapIndex` keeps per grid the chunks holding a pair's
+  material (palettes) and each chunk's first place of each pair; a stroke (`voxelsChanged` with the change's chunks and
+  grids) reads its chunks' palettes and the seams of those and the 26 round each; the whole read (load, pairs changed)
+  runs after the request (`setImmediate`) and yields between region files and chunks; one pass at a time a project.
+  Test: `voxel-seam-overlap.test.ts` over HTTP on a world of 12 × 12 ground chunks: the whole read 146 chunks, the two
+  strokes 1 and 2 (bound 28 each); red with a stroke reading the world again (145).
+- **The copied role lookups** (d3cfc0f6): `FILL_ROLE` and `PORTAL_ROLE` exported once from `role-traits.ts` (its own
+  `PORTAL`/`FILL` renamed), imported by `seam-cases.ts`, `edge-cases.ts`, `kit-cases.ts`, `terrain-mesher.ts`. A pure
+  move: kit-cases, mesh-cases and case-forms (the CRCs of the case tables) green.
+- **D950, the motion costs** (34583a4f, e12d9f09). The mask sends the box of cells and rows of columns a change touched
+  (`SeeThroughCellMask.upload` through `uploadTextureRegion`; three's whole upload only before the GPU device is up):
+  `see-through-cell-mask.test.ts` sends 12 + 768 bytes, then 30 + 768 for a move, against 507,904 a change whole (the
+  old RG8 texture was 884,736), and the GPU's bytes equal the mask's after each; red with the whole uploads (507,904).
+  `OpenRegionStitch.changedIn` (a ring of the last 4,096 changed chunks and columns) and `ChunkDrawBatcher.readRooms`
+  choose a subject again only when it moved, its room or the regions its cut read changed, or a changed chunk lies in
+  its read box (`seeThroughReadBox`); `chunk-batch.test.ts` counts `subjectsChosen` (2, then far chunks 0, a chunk by
+  each subject 1 each, one subject moved 1); red with every subject chosen each update (6, not 2). `open-regions.test.ts`
+  asks `changedIn` of the dug chunk (yes) and of chunks apart (no). The still-camera gap at lroom-above (3–5 ms) was not
+  looked at again: D950 stays open for it; motion itself is not measured.
+- **Slow files touched** (kit-cases, mesh-cases, world-host, case-forms; capped): green, 55 s.
+
+**Pictures** (`run.mjs pictures --only E13,E23,E24,E25,E26`, capped, `~/.cache/thirdlight-phase49f/work/49f.16-fix/pics`,
+against `.../49f.15/after` and `.../49f.14/pics` for E23; the cut-away and see-through screens now lay a placed model, an
+orange 0.6 × 1.2 × 0.6 m "Upstairs lamp", on the storey above the box, `editor-screens.ts` `upstairsModel`):
+- **E13** cut-away. Sees: as 49f.15's: the storey above, the roof and verges gone round the room, the walls cut straight
+  at the head's height, the floor and the stairs drawn; the lamp, which stands on the cut storey's floor over the room,
+  is not drawn (528 columns cut). A control taken without the model cut
+  (`.../49f.16-fix/control-no-model-cut/E13-cutaway.png`) shows the lamp standing in the air over the room: D953 as the
+  review said. Wrong: none seen. Sure: yes.
+- **E24** steep. Sees: the round soft dithered hole in the roof round the box, as before (120 cells). Wrong: none seen.
+  Sure: yes.
+- **E25** level. Sees: the round dithered hole in the wall round the box, the floor and the stairs inside seen through
+  it, the storey above solid; framed from a little higher than 49f.15's (the orbit's drag path), 54 cells. Wrong: none
+  seen. Sure: yes.
+- **E26** two storeys. Sees: the house corner with the soft hole round the box in the ground-floor wall, the storey above
+  and the roof solid outside the circle (65 cells); the lamp is inside the house, not seen from here. Wrong: none seen.
+  Sure: fairly (as 49f.15's).
+- **E23** seams. Sees: the dado rails along the panelling's top on both arms and round the tiled panel, once each, the
+  faces plain. Wrong: framed much closer than 49f.14's (the wall fills the view; the yard's screens before it on the same
+  page moved the view), the picture's look otherwise the same. Sure: fairly (the corner and the far arm out of frame).
+Motion (the cells following a moving camera, the stroke's seam line in the editor) unverified.

@@ -185,17 +185,22 @@ world's cells as its rooms are. Where two chosen and unchosen cells meet on
 a wall the fade runs over a cell, and the circle's rim is soft as before.
 The cells are chosen where the world runs (a bounded number of cell reads
 for each subject, again when the camera or the subject moves a quarter
-voxel), so they follow a moving camera a few frames late. With a camera's
+voxel, or when the world changes where its cells are read), so they follow a
+moving camera a few frames late. A subject whose cells hit the bound keeps
+the cut-away whole and thins fewer cells; the view's diagnostics count it
+(`cellsTruncated`). With a camera's
 **Occlusion** Cut away (or the page flag `?seethrough=cutaway`), while the
 subject stands in a room (an enclosed open region, see
 [`regionAt`](voxel/scripting.md#regions-regionat)) everything from its head
 up over the room's own columns and two voxels and the padding round them
 (its walls and a roof's overhang) is not drawn, faded out over the fade
-time: the roof, the walls above the head and every storey over it. The
-columns of another room beside it (a neighbour's hut in the notch of an L)
-keep their roof. Drawing only: the roof still casts its shadow, collision
-and the light are unchanged. Placed models in a room are not cut (they
-thin by their own bounds, as everywhere).
+time: the roof, the walls above the head and every storey over it, however
+tall the building and however wide the room. Placed models in those columns
+above the head (a door's or window's prop, a bed, a lamp on a storey above)
+are cut with them; below the head they stay. The columns of another room
+beside it (a neighbour's hut in the notch of an L) keep their roof. Drawing
+only: the roof still casts its shadow, collision and the light are
+unchanged.
 
 **A dither, never gone.** The fade stops at the max fade (below 1), so a
 wall, a door or a tree in front stays visible as a see-through pattern. All
