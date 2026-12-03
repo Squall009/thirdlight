@@ -1,19 +1,19 @@
 /**
- * Material seams dressed twice (owner 2026-12-02: no winner rule): where two
+ * Material seams dressed twice (the owner's: no winner rule): where two
  * materials of one role meet on a flat wall and both materials' kits fill
  * the seam slot, both pieces draw, and the project's Problems name the two
  * materials and a place until the author leaves the slot filled in one kit
  * only. The pairs come from the kits and materials (project-model
  * `seamOverlapPairs`); a place is looked for in the voxel worlds' cells on
- * disk only when a pair exists (workspace `seamOverlapPlaces`), which is
+ * disk only when a pair exists (workspace `seamOverlaps`), which is
  * rare: seam kits are set on purpose on a few materials.
  *
  * Checked when the project loads, after a change to kits or materials and
  * after a voxel edit (each coalesced); a line is logged when it appears and
  * withdrawn when it goes.
  */
-import { seamOverlapPairs, type BindableMaterial, type SeamOverlapPair, type SeamPairKit } from '@thirdlight/project-model';
-import { seamOverlapPlaces, type SeamOverlapPlace, type WorkspaceService } from '@thirdlight/workspace';
+import type { SeamOverlapPair } from '@thirdlight/project-model';
+import { seamOverlaps, type SeamOverlapPlace, type WorkspaceService } from '@thirdlight/workspace';
 
 /** The problems log code of a seam both materials' kits dress. */
 export const VOXEL_SEAM_OVERLAP_CODE = 'voxel_seam_overlap';
@@ -56,12 +56,9 @@ export function createVoxelSeamProblemChecker(deps: {
   const check = (projectId: string): string[] | null => {
     const captured = deps.service.readCapturedV3(projectId);
     if (!captured.ok) return null;
-    const content = captured.read.content as unknown as { voxelKits?: SeamPairKit[]; materials?: (BindableMaterial & { name?: string })[] };
-    const pairs = seamOverlapPairs(content.voxelKits ?? [], content.materials ?? []);
-    paired.set(projectId, pairs.length > 0);
-    const dir = deps.service.projectDir(projectId);
-    const places = pairs.length === 0 || dir === null ? [] : seamOverlapPlaces(dir, pairs.map((p) => ({ materials: p.materials, kinds: p.kinds })));
-    const now = new Set(places.map((place) => seamOverlapLine(pairs.find((p) => p.materials[0] === place.pair.materials[0] && p.materials[1] === place.pair.materials[1])!, place)));
+    const found = seamOverlaps(deps.service.projectDir(projectId), captured.read.content);
+    paired.set(projectId, found.pairs > 0);
+    const now = new Set(found.places.map((f) => seamOverlapLine(f.pair, f.place)));
     const before = last.get(projectId);
     for (const line of before ?? []) if (!now.has(line)) deps.withdrawProblem(projectId, VOXEL_SEAM_OVERLAP_CODE, line);
     for (const line of now) if (before?.has(line) !== true) deps.recordProblem(projectId, VOXEL_SEAM_OVERLAP_CODE, line);

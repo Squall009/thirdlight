@@ -31,7 +31,7 @@ export const PICTURE_RUNS = Object.freeze({
 export type PictureRun = keyof typeof PICTURE_RUNS;
 
 /** The editor screens (editor-screens.ts takes each). */
-export const SCREEN_NAMES = ['editor', 'structure', 'water', 'spline', 'voxel-world-page', 'play-profiler', 'world-mode', 'world-fill', 'dressing-card', 'fog-body', 'large-plants', 'world-map', 'cutaway', 'starter', 'retired', 'wading', 'fluid-card', 'flow-rail', 'heightmap-world', 'heightmap-dialog', 'heightmap-close', 'kit-material'] as const;
+export const SCREEN_NAMES = ['editor', 'structure', 'water', 'spline', 'voxel-world-page', 'play-profiler', 'world-mode', 'world-fill', 'dressing-card', 'fog-body', 'large-plants', 'world-map', 'cutaway', 'starter', 'retired', 'wading', 'fluid-card', 'flow-rail', 'heightmap-world', 'heightmap-dialog', 'heightmap-close', 'kit-material', 'kit-seams'] as const;
 export type ScreenName = (typeof SCREEN_NAMES)[number];
 
 interface PictureBase {
@@ -118,6 +118,7 @@ export const PICTURES: readonly PictureEntry[] = Object.freeze([
   screen('E20', 'heightmap-dialog', 'The Import heightmap… form', 'the editor on staging\'s town with its voxel world object selected and the Inspector\'s Import heightmap… form filled with the same image (a new world, metres per pixel, black and white, origin, material): its preview reading the image\'s size, the extent it covers and its heights; the form is not sent'),
   screen('E21', 'heightmap-close', 'A heightmap world\'s ground up close', 'the same world as E19 on the voxel world page, looked at from 30 m on its ground at the image\'s middle from the south-west: the near surface (no cell rows, steps or ridges, no regular grain), its texture, the far field behind it the same ground in the same tint'),
   screen('E22', 'kit-material', 'A kit textured by a project material', 'the yard\'s house dressed by an image-free kit (the bench stone kit\'s placeholder pieces, no image in their model) whose record names a project material wearing a placeholder timber sheet: edge, corner and roof-edge pieces drawn with that sheet\'s grain and shading, not a flat stand-in tint; walls and roofs plain voxel faces between them'),
+  screen('E23', 'kit-seams', 'Material seams on a wainscot wall', 'an L of wall standing free in the yard: panelling in its lower rows, plaster above, a tiled panel set into the long arm\'s plaster; a seam kit (one dado-rail placeholder, no image) on the panelling and the tile: a rail along every line where two of those materials meet on the wall (over the panelling on both arms and round the corner, over the tile, up the tile\'s side), once each; the faces either side plain voxel faces, no rail where one material runs on'),
   screen('E16', 'wading', 'A walker wading in Play', 'Play on the town with the bench lake laid: a walker (a box with the 3D character controller) walking from the lake\'s west shallows into it, seen by a follow camera: where the water meets it, its ripples and wake, the bed under it, the shore'),
 ]);
 

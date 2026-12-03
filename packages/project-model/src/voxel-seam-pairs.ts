@@ -1,5 +1,5 @@
 /**
- * Material seams with no winner (owner 2026-12-02): where two materials of
+ * Material seams with no winner (the owner's rule): where two materials of
  * one role meet on a flat wall, each of the two whose kit fills the seam
  * slot dresses it, so where both kits fill it both draw. That overlap is
  * rare and accidental (seam kits are set on purpose on a few materials), and

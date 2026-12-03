@@ -44,6 +44,7 @@ import { TEST_WORLD_ID } from './test-world-id';
 import { problemLines, worldMapScreen } from './world-map-screen';
 import { heightmapScreens } from './heightmap-screen';
 import { BENCH_KIT_MATERIAL, makeBenchKitMaterial } from './kit-material-screen';
+import { makeBenchSeams } from './kit-seam-screen';
 import { MAT } from './world-kit';
 
 /** The editor window's size for every screen (the world pictures' 1280 × 720 plus room for the editor's docks). */
@@ -930,6 +931,8 @@ export async function yardScreens(browser: Browser, want: readonly ScreenName[],
     if (want.includes('flow-rail')) out.set('flow-rail', await flowRailScreen(await open(), be, ids, idOf('flow-rail'), files('flow-rail'), facts));
     // Last: the kit stays on the yard's house.
     if (want.includes('kit-material')) out.set('kit-material', await kitMaterialScreen(await open(), be, ids, idOf('kit-material'), files('kit-material'), facts));
+    // After it: the wainscot wall and its seam kit stay in the yard (on materials of their own, never the house's).
+    if (want.includes('kit-seams')) out.set('kit-seams', await kitSeamsScreen(await open(), be, ids, idOf('kit-seams'), files('kit-seams'), facts));
     await (context as BrowserContext | null)?.close();
   } finally {
     await be.stop();
@@ -956,6 +959,21 @@ async function kitMaterialScreen(page: Page, be: E2EBackend, ids: Record<string,
   });
   const kits = ((await sceneVoxels(page)) as unknown as { kits?: Record<string, string> } | null)?.kits ?? null;
   return shoot(page, file, w, facts('kit-material', { made, kits }), id, 'the kit\'s material loaded with its sheet, the Scene view settled');
+}
+
+/**
+ * Material seams on the yard's wainscot wall (kit-seam-screen.ts lays it): an object made at the wall's middle is
+ * framed, then the far marker selected (no gizmo on the wall), the view waiting until the Scene view settled.
+ */
+async function kitSeamsScreen(page: Page, be: E2EBackend, ids: Record<string, string>, id: string, file: string, facts: (screen: string, extra?: Record<string, unknown>) => Record<string, unknown>): Promise<PictureResult> {
+  const made = await makeBenchSeams(be, YARD);
+  const at = String((await mustCommand(be, 'createEntity', { sceneId: 'scene-main', parentId: null, kind: 'group', name: 'Wainscot', transform: { position: made.middle } }, { clientId: 'pictures' }))['createdId']);
+  await page.locator(`.tl-hierarchy__list li[data-entity-id="${at}"]`).waitFor({ timeout: 30_000 }).catch(() => undefined);
+  await select(page, at);
+  await frame(page, 2);
+  await select(page, ids['marker']!);
+  const w = await until(page, async () => sceneSettled(page));
+  return shoot(page, file, w, facts('kit-seams', { made: made.facts }), id, 'the seam kit\'s wall in view, the Scene view settled');
 }
 
 /** The yard's lake (metres): the middle of its hollow at its surface, and the hollow's west and east ends on it. */

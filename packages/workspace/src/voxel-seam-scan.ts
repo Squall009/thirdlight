@@ -13,6 +13,7 @@
  */
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { seamOverlapPairs, type BindableMaterial, type SeamOverlapPair, type SeamPairKit } from '@thirdlight/project-model';
 import { hexToBytes } from '@thirdlight/shared';
 import {
   chunkGrid,
@@ -147,4 +148,18 @@ export function seamOverlapPlaces(projectDir: string, pairs: readonly SeamPair[]
     }
   }
   return out;
+}
+
+/**
+ * A project's seams both materials' kits dress: its kits and materials (`content`, as captured) give the pairs
+ * (project-model `seamOverlapPairs`), and each pair's first place is looked for in the worlds under `projectDir`
+ * (none read when no pair exists, or without a folder). `pairs`: how many pairs exist.
+ */
+export function seamOverlaps(projectDir: string | null, content: unknown): { pairs: number; places: Array<{ pair: SeamOverlapPair; place: SeamOverlapPlace }> } {
+  const c = (content ?? {}) as { voxelKits?: SeamPairKit[]; materials?: (BindableMaterial & { name?: string })[] };
+  const pairs = seamOverlapPairs(c.voxelKits ?? [], c.materials ?? []);
+  if (pairs.length === 0 || projectDir === null) return { pairs: pairs.length, places: [] };
+  const asked = pairs.map((p) => ({ materials: p.materials, kinds: p.kinds }));
+  const places = seamOverlapPlaces(projectDir, asked);
+  return { pairs: pairs.length, places: places.map((place) => ({ pair: pairs[asked.indexOf(place.pair as (typeof asked)[number])]!, place })) };
 }
