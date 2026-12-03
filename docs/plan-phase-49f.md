@@ -1998,3 +1998,6 @@ from the view a fresh page starts with, which those screens change. Not traced f
   fronts, the glowing strip in the road, the green grass. Wrong: none seen. Sure: yes (the same as 49f-b's).
 - **L8** from 45 m. Sees: the lit town from above, the light pools on the grass, the green glow at the left. Wrong: none
   new. Sure: yes (the same as 49f-b's).
+
+**The check** (at 9325d31e; generators changed nothing; build, lint, docs check by hand first): `tools/gate.sh check`
+GREEN 347 s (gate-check-20261203-075227: 1009 unit files, 4 skipped; the boot check 5 of 5).
