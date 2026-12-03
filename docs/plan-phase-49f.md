@@ -474,6 +474,23 @@ far cache rebake that would cure D830/D937 at the source; (5) 3 bank rings (the 
   scene's, one column beside), so its box grows by one sampler slot; `case-finders.test.ts`'s CRCs were checked equal
   on the old scene at 0f158e9e's change and recorded again on the new one, with the bytes equal to the table without
   the seam rows. A kit filling a seam slot gets a kit-check info row `seams`.
+- **49f.15, which cells thin** (default chosen, owner to confirm): the cells on rays from the eye to points over the
+  body (half a cell apart) as far as each ray passes the body's upright axis less the depth margin (the shader's own
+  rule), then grown across the faces the camera sees (a 26-neighbour whose cell on the camera's side along the seed's
+  face axis is open) while inside the circle's cone (a cell's half diagonal allowed), in front of the body and above
+  half its height; a wall's thickness behind a grown face (up to 4 cells, only where the run ends in an open cell);
+  the open cells on the chosen cells' faces thinned with them (a structure's faces drawn off the world's cells). The
+  diameter is the existing `see_through_radius` (no new field). Cells come from the open-region stitch (stamps
+  included): a cell not stitched yet is never chosen (D928's rooms likewise get no cut).
+- **49f.15, the bound and the box** (default chosen, owner to confirm): 65,536 cell reads a subject an answer
+  (`SEE_THROUGH_CELL_READS`, rays nearest the body's middle first); the cells are given in a 48-cell box (24 m) round
+  the subject, 12 cells under its feet: an occluder past 12 m beside it or 18 m over its feet is not thinned. The page
+  asks again when the eye, the subject or the circle moves a quarter cell. A cell joins or leaves the mask at once; the
+  fade over a cell at a run's edge and the circle's soft rim are the clean edge (motion unverified).
+- **49f.15, cut-away** (default chosen, owner to confirm): whole columns (solid or open) from the head cell up over
+  the room's own columns and `2 + ceil(padding / cell)` columns round them, never a column over another enclosed room;
+  the cut ends at a cell's edge (read at half, a straight top on the walls). Placed models are no longer cut (today's
+  cut boxes cut any draw they reached); they thin by their own bounds as before.
 
 ## 8. Progress
 
@@ -494,7 +511,7 @@ far cache rebake that would cure D830/D937 at the source; (5) 3 bank rings (the 
 | 49f.12 | DONE 2026-12-02: review (no must; D939–D941 fixed), phase run at 6f2758e7 RED (export case 180 s timeout: sea far build 138 → 51 s; E6 D835 race, retaken), read 19 as before / 30 expected / 13 wrong (D943 fixed 2c5763e2, L16 retaken); `briefs/acceptance-49f-b.md` on the review page; merged on the owner's overnight word |
 | 49f.13 | DONE 2026-12-03: X5 kit format 2 `material`: an image-free kit GLB draws a project material's map/normal/ORM (kit look, editor picker, check rows, closure, MCP); X6 slots the case table keyed to its finders (`case-finders.ts`), unknown slot kept and warned, same instance bytes before/after; E22 new, E2/L11 retaken; D947 (§9) |
 | 49f.14 | DONE 2026-12-03: X7 seam slots `seam-horizontal`/`seam-vertical` (table v4, rules edges v8, finder `seams`): two construction materials of one role on a flat wall, a 0.5 m piece from each material's kit that fills it (no winner); `voxel_seam_overlap` in Problems with both materials and a place; kit check row, slot list, slot sheets; E23 new, E2/E22 as before (§9) |
-| 49f.15 | not started |
+| 49f.15 | DONE 2026-12-03: see-through and cut-away read the cells: the world's batches choose each subject's cells from the open regions (rays to the body, face runs in the circle, bounded reads), the page holds them in one 3D mask the voxel draws and kit pieces read; room-shell boxes gone (D730, D866 fixed); E24–E26 new; cost at low higher than before (D950) (§9) |
 | 49f.16 | not started |
 
 ## 9. Results
@@ -1694,3 +1711,66 @@ check 5 of 5).
 **D-rows**: none. **Noted for after**: a floor seam (two materials meeting on a horizontal plane) would be a third row
 with its finder; the overlap scan reads every palette of every world while a pair exists, after each stroke (not
 measured on a large world).
+
+### 49f.15
+
+**Method** (e4ba194f, 2b40f9c5, a8d89de1, d1aef677). `@thirdlight/voxel` `see-through-cells.ts` chooses, for one
+subject, the thinned cells (rays from the eye to points over the body walked cell by cell up to where each passes the
+body's upright axis less the depth margin; grown over the faces the camera sees inside the circle and in front; the
+open cells on their faces) and, with cut-away, the cut cells (whole columns from the head up over the room and its
+walls and overhang, never over another enclosed room), reading the open-region stitch (`OpenRegionStitch.solidAt`, new;
+`regionIdAt`, `region`), bounded by `SEE_THROUGH_CELL_READS`. The world's `ChunkDrawBatcher.setFocus` takes each
+subject packed (`packSeeThroughFocus`, 19 numbers) and answers its room and cells (`FocusRoomsWire.cells`). The page's
+`VoxelFocusRooms` sends the foci at a quarter-cell grain; `see-through-cell-mask.ts` holds the cells in one RG8 3D
+texture (48³ a slot, thinned red, cut green), read at the pixel's point a quarter cell into its face, filtered in the
+face's plane only, the cut read at half. `see-through.ts`: a world's draw (`SEE_THROUGH_ROOM_DRAW_KEY`, chunks and kit
+pieces) is never a whole occluder; it takes `SEE_THROUGH_CELL_BIT` where its bounds meet a slot's box and circle (the
+cells read as the slot's occluder in the same circle, half-height and in-front steps) and `SEE_THROUGH_CUT_CELL_BIT`
+while the slot cuts. Removed: `roomShellBoxes`, `roomCutBoxes`, `roomCutKey`, the cut boxes and `SEE_THROUGH_CUT_BIT`.
+
+**Cost** (low, 1280 × 720, 30 Hz cap, `light-shots --rooms MODE --gpu --gpu-only near --gpu-repeats 3`, the town's
+house-above and lroom-above cameras, ms of the near category, medians; the host shared, spreads 0.1–1.2 ms):
+
+| | house-above off | see-through | cut-away | lroom-above off | see-through | cut-away |
+|---|---|---|---|---|---|---|
+| before (2b40f9c5^ code) | 7.92 | 8.96 | failed (no ballast) | 12.70 | 16.81 | 17.10 |
+| after, first build (cells read for every pixel) | | 10.47 | 10.26 | | 20.93 | 20.04 |
+| after, d1aef677 (thin read in the circle only) | 8.23 | 10.14 | | failed | 20.12 | |
+
+The aim (below today's) is **not met**: see-through over off is +1.9 ms at house-above against +1.0 before, and
+lroom-above's see-through is 3–4 ms over before. Not traced (the texture read and the world-space point a pixel in the
+circle, or the mask program's size for every draw); D950. The CPU side: one subject's selection on the town house
+2,594 reads (steep), 727 (level); the cut ~17,400 cells written (E13); the page writes the mask only when an answer
+changes. Unit tests never time it.
+
+**Tests** (each tried with its feature removed: red). `tools/voxel-bench/see-through-cells.test.ts` (9; the generated
+town's three-storey house, regions stitched in process, and neutral fixtures): steep camera (cells hide the body, none
+behind, slab over the head chosen, faces open and beside a chosen cell), level camera (the wall on the line to the body
+chosen, nothing under it or behind; red without the half-height rule), the circle (smaller circle, fewer cells,
+none past its rim; red without the cone test), cut-away of the storey above (slab and roof cut, nothing outdoors; red
+with the cut removed), determinism (another stitch order, again), a wall beside the subject joined to the one in front
+and a wall behind it never chosen (red with rays past the body or without the face test), a slab over the subject only
+in front by the shader's rule (red without the in-front test), the read bound (red without it), cut-away of a room
+beside a neighbour (walls, roof, 0.5 m overhang cut; the neighbour's columns kept; red without the reach or with
+another room's columns taken). `see-through.test.ts` "a voxel world's cells" (4, rewritten from the rooms block): the
+focus asked, the draw thinning only in its cells with a half fade at a run's edge (red with a nearest read) and never
+under half height, the cut anywhere on screen (red without its fade), the bits (red without the cell bit).
+`see-through-preview.test.ts` (the preview asks the world as Play does), `debug-overlay-geometry.test.ts` (the packed
+focus), `chunk-batch.test.ts` (the answer carries cells) rewritten on the new wire. Archived: none (the L-shaped room's
+box test proves what `roomCutBoxes` did; it was rewritten as the neighbour fixture above). Slow files touched
+(relief-ring, world-host): green, 27 s.
+
+**Pictures** (`run.mjs pictures --only E13,E24,E25,E26`, capped; `~/.cache/thirdlight-phase49f/work/49f.15/before`
+on 2b40f9c5^'s packages, `.../after` on d1aef677's):
+- **E13** cut-away. Sees: before, the storey above and the roof cut by boxes with the two gable verges standing as
+  slanted strips (D866); after, the storey above, the roof and its verges all gone, the walls cut straight at the box's
+  head, the floor and the stairs drawn. Wrong: a few dithered specks at the near wall's end by the box (the see-through
+  of the same subject). Sure: yes.
+- **E24** steep (55°). Sees: a round soft dithered hole in the roof round the box, the box seen through it; before and
+  after alike (97 cells chosen). Wrong: none seen. Sure: yes.
+- **E25** level (10°). Sees: a round dithered hole in the wall round the box, the floor inside seen through it; before
+  and after alike (38 cells). Wrong: none seen. Sure: yes.
+- **E26** two storeys (28°, framed). Sees: the house corner with the box seen through a soft round hole cut in the wall
+  and the storey above; outside the circle solid (50 cells). Wrong: none seen. Sure: fairly (the box stands near the
+  corner, so the storey above shows little). Motion (the cells following a moving camera) unverified.
+

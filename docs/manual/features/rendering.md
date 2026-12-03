@@ -174,19 +174,28 @@ fade time on its own. The shader holds `SEE_THROUGH_OCCLUDERS` (6) boxes per
 subject, a GPU constant, not a cap: when more pieces stand in front, the
 nearest boxes merge, so none is ever left out.
 
-**Voxel rooms.** In a voxel world a room is an enclosed open region (see
-[`regionAt`](voxel/scripting.md#regions-regionat)). While a subject
-stands in one, the world's surfaces and kit pieces thin for it only inside
-that room's shell (the room's boxes grown by a voxel and the padding): its
-walls and roof between the camera and the subject thin, the next house's
-never do; outdoors a voxel chunk in front thins as a whole, as before. With
-a camera's **Occlusion** Cut away (or the page flag `?seethrough=cutaway`)
-the shell from the subject's head up is not drawn instead: the room's
-columns, roof and storeys above, faded out over the fade time. Drawing only:
-the roof still casts its shadow, collision and the light are unchanged. The
-room's boxes are its parts, one per 16 m chunk it reaches: an L-shaped room
-inside one chunk is cut as its bounding box, so a neighbour's roof in the
-notch of the L is cut too.
+**Voxel worlds: cells, not sections.** In a voxel world the world itself says
+which of its cells thin for a subject: the cells that hide the subject's
+body from the camera, and the cells of the same wall, roof or slab run on
+from them across the face the camera sees, while they stay inside the
+circle, in front of the body and above half its height. So a wall beside
+the subject, a wall behind it, the floor and the ground under it never
+thin, whole chunks never thin, and a structure's walls are read in the
+world's cells as its rooms are. Where two chosen and unchosen cells meet on
+a wall the fade runs over a cell, and the circle's rim is soft as before.
+The cells are chosen where the world runs (a bounded number of cell reads
+for each subject, again when the camera or the subject moves a quarter
+voxel), so they follow a moving camera a few frames late. With a camera's
+**Occlusion** Cut away (or the page flag `?seethrough=cutaway`), while the
+subject stands in a room (an enclosed open region, see
+[`regionAt`](voxel/scripting.md#regions-regionat)) everything from its head
+up over the room's own columns and two voxels and the padding round them
+(its walls and a roof's overhang) is not drawn, faded out over the fade
+time: the roof, the walls above the head and every storey over it. The
+columns of another room beside it (a neighbour's hut in the notch of an L)
+keep their roof. Drawing only: the roof still casts its shadow, collision
+and the light are unchanged. Placed models in a room are not cut (they
+thin by their own bounds, as everywhere).
 
 **A dither, never gone.** The fade stops at the max fade (below 1), so a
 wall, a door or a tree in front stays visible as a see-through pattern. All
