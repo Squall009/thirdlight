@@ -1757,8 +1757,10 @@ focus asked, the draw thinning only in its cells with a half fade at a run's edg
 under half height, the cut anywhere on screen (red without its fade), the bits (red without the cell bit).
 `see-through-preview.test.ts` (the preview asks the world as Play does), `debug-overlay-geometry.test.ts` (the packed
 focus), `chunk-batch.test.ts` (the answer carries cells) rewritten on the new wire. Archived: none (the L-shaped room's
-box test proves what `roomCutBoxes` did; it was rewritten as the neighbour fixture above). Slow files touched
-(relief-ring, world-host): green, 27 s.
+box test proves what `roomCutBoxes` did; it was rewritten as the neighbour fixture above). `world-host-grids.test.ts` sends its
+subjects packed (red in the check: the rooms' old cells-only list). Slow files touched (relief-ring, world-host): green,
+27 s. **The check**: `tools/gate.sh check` at 89330ab3 RED 350 s (world-host-grids, the old focus list; fixed), then
+`check --failed` GREEN 53 s (gate-check-20261203-021200).
 
 **Pictures** (`run.mjs pictures --only E13,E24,E25,E26`, capped; `~/.cache/thirdlight-phase49f/work/49f.15/before`
 on 2b40f9c5^'s packages, `.../after` on d1aef677's):
