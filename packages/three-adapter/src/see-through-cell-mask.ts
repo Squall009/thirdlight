@@ -167,7 +167,8 @@ export class SeeThroughCellMask {
    */
   upload(renderer: unknown): void {
     const r = renderer as Partial<RegionUploadRenderer> | null;
-    const regions = r !== null && typeof r.initTexture === 'function' && r.backend !== undefined;
+    // A renderer whose GPU device is up (WebGPU); else three's own whole upload at its next draw.
+    const regions = r !== null && typeof r.initTexture === 'function' && r.backend?.device !== undefined && r.backend.device !== null;
     for (let k = 0; k < SEE_THROUGH_SUBJECTS; k++) {
       const b = this.thinDirty[k];
       this.thinDirty[k] = null;
