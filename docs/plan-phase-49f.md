@@ -1687,6 +1687,10 @@ the voxels (none of its own).
   verge pieces in the timber sheet. Nothing changed. Sure.
 - **E2** `pics-e2-e22/E02-structure.png`: the yard house in structure mode, handles and panel, as in 49f.13's. Sure.
 
+**The check** (generators changed only the generated reference; build, lint, docs check by hand first):
+`tools/gate.sh check` at 37871895 GREEN, 345 s (`gate-check-20261203-004818`: 1006 unit files, 4 skipped; the boot
+check 5 of 5).
+
 **D-rows**: none. **Noted for after**: a floor seam (two materials meeting on a horizontal plane) would be a third row
 with its finder; the overlap scan reads every palette of every world while a pair exists, after each stroke (not
 measured on a large world).
