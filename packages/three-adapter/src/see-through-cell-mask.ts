@@ -1,48 +1,66 @@
 /**
  * See-through's cell mask: per subject slot, a box of voxel cells round the subject (`@thirdlight/voxel`
- * see-through-cells.ts chooses them where the world's open regions are stitched) holding which cells the dither thins
- * (red) and which cut-away leaves out (green), as one small 3D texture the near voxel draws and their kit pieces read
- * (one slot a slice of its depth). A pixel reads the cell its point lies in (moved a quarter cell into its face),
- * filtered across its face's plane and never across the face (so a cell's edge on a wall fades over a cell, with no
- * hard squares, and a face never takes the air's nothing in front of it); a cut ends at a cell's edge. The rest of the fade (the circle, the depth
- * along the ray, half the subject's height) is see-through.ts's, unchanged.
+ * see-through-cells.ts chooses them where the world's open regions are stitched) holding which cells the dither thins,
+ * as one small 3D texture the near voxel draws and their kit pieces read (one slot a slice of its depth), and the
+ * columns cut-away leaves out over the subject's room from its head up, as one small 2D texture of columns (one slot a
+ * band of its rows) any draw reads (a voxel world's, and placed models: a lamp or a bed on a storey above is cut with
+ * its floor). A pixel reads the cell its point lies in (moved a quarter cell into its face), filtered across its face's
+ * plane and never across the face (so a cell's edge on a wall fades over a cell, with no hard squares, and a face never
+ * takes the air's nothing in front of it); a cut ends at a cell's edge. The rest of the fade (the circle, the depth along
+ * the ray, half the subject's height) is see-through.ts's, unchanged.
  */
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 import { SEE_THROUGH_SUBJECTS } from '@thirdlight/project-model';
-import { SEE_THROUGH_MASK_EDGE, VOXEL_SIZE_M } from '@thirdlight/voxel';
+import { SEE_THROUGH_MASK_EDGE, VOXEL_SIZE_M, type SeeThroughCut } from '@thirdlight/voxel';
 
 import type { N } from './effects-tsl';
 
 /** TSL untyped: three's typings lag the node API used here. */
 type N2 = (...a: unknown[]) => N;
-const TSL = TSLTyped as unknown as { abs: N2; all: N2; floor: N2; float: N2; select: N2; texture3D: N2; vec2: N2; vec3: N2 };
-const { abs, all, floor, float, select, texture3D, vec2, vec3 } = TSL;
+const TSL = TSLTyped as unknown as { abs: N2; all: N2; floor: N2; float: N2; select: N2; texture: N2; texture3D: N2; vec2: N2; vec3: N2 };
+const { abs, all, floor, float, select, texture, texture3D, vec2, vec3 } = TSL;
 
 const E = SEE_THROUGH_MASK_EDGE;
 
-/** One slot's cells as a page holds them (the world's answer): the box's corner (world cells), the cells thinned and cut. */
+/**
+ * Texels a side of one slot's band of cut columns. A room whose box (with its walls' reach) is wider is held a texel to
+ * several columns (a texel cut where any of its columns is), so a hall of any size is cut whole, a little past its own
+ * columns at its edge; 128 holds a room 64 m across a column to a texel, and keeps the texture at 64 KB.
+ */
+export const SEE_THROUGH_CUT_EDGE = 128;
+const C = SEE_THROUGH_CUT_EDGE;
+
+/** One slot's cells as a page holds them (the world's answer): the box's corner (world cells), the cells thinned, the columns cut. */
 export interface SeeThroughCellSet {
   readonly origin: readonly [number, number, number];
   readonly see: Uint32Array;
   /** Open cells on the thinned cells' faces, thinned with them (absent: none). */
   readonly faces?: Uint32Array;
-  readonly cut: Uint32Array;
+  /** Cut-away's columns (null: none). */
+  readonly cut: SeeThroughCut | null;
+  /** The world's selection stopped at its read bound (some thinned cells left out; the cut never is). */
+  readonly truncated?: boolean;
 }
 
 export class SeeThroughCellMask {
-  /** E × E × (E × slots) cells, two channels: thinned, cut. */
+  /** E × E × (E × slots) cells, one channel: thinned. */
   readonly texture: THREE.Data3DTexture;
-  /** Each slot's box corner (metres) and whether it holds any cell (1) or none (0). */
+  /** C × (C × slots) columns, one channel: cut. */
+  readonly cutTexture: THREE.DataTexture;
+  /** Each slot's box corner (metres) and whether it holds any thinned cell (1) or none (0). */
   readonly origins: THREE.Vector4[] = Array.from({ length: SEE_THROUGH_SUBJECTS }, () => new THREE.Vector4(0, 0, 0, 0));
+  /** Each slot's cut: its first column's corner (x, z metres), the head's height (metres) and a texel's span (metres; 0: no cut). */
+  readonly cutOrigins: THREE.Vector4[] = Array.from({ length: SEE_THROUGH_SUBJECTS }, () => new THREE.Vector4(0, 0, 0, 0));
   private readonly held: (SeeThroughCellSet | null)[] = new Array<SeeThroughCellSet | null>(SEE_THROUGH_SUBJECTS).fill(null);
   /** Bumped at each change (what the draws' bits are worked out from). */
   version = 0;
+  /** Answers taken that the world's read bound stopped (diagnostics). */
+  truncated = 0;
 
   constructor() {
-    const data = new Uint8Array(E * E * E * SEE_THROUGH_SUBJECTS * 2);
-    this.texture = new THREE.Data3DTexture(data, E, E, E * SEE_THROUGH_SUBJECTS);
-    this.texture.format = THREE.RGFormat;
+    this.texture = new THREE.Data3DTexture(new Uint8Array(E * E * E * SEE_THROUGH_SUBJECTS), E, E, E * SEE_THROUGH_SUBJECTS);
+    this.texture.format = THREE.RedFormat;
     this.texture.type = THREE.UnsignedByteType;
     this.texture.minFilter = THREE.LinearFilter;
     this.texture.magFilter = THREE.LinearFilter;
@@ -50,50 +68,79 @@ export class SeeThroughCellMask {
     this.texture.generateMipmaps = false;
     this.texture.unpackAlignment = 1;
     this.texture.needsUpdate = true;
+    this.cutTexture = new THREE.DataTexture(new Uint8Array(C * C * SEE_THROUGH_SUBJECTS), C, C * SEE_THROUGH_SUBJECTS);
+    this.cutTexture.format = THREE.RedFormat;
+    this.cutTexture.type = THREE.UnsignedByteType;
+    this.cutTexture.minFilter = THREE.NearestFilter;
+    this.cutTexture.magFilter = THREE.NearestFilter;
+    this.cutTexture.wrapS = this.cutTexture.wrapT = THREE.ClampToEdgeWrapping;
+    this.cutTexture.generateMipmaps = false;
+    this.cutTexture.unpackAlignment = 1;
+    this.cutTexture.needsUpdate = true;
   }
 
-  /** Slot `k` holds `cells` from now on (null: none); true when that changed what the texture holds. */
+  /** Slot `k` holds `cells` from now on (null: none); true when that changed what the textures hold. */
   write(k: number, cells: SeeThroughCellSet | null): boolean {
     const had = this.held[k] ?? null;
     if (had === cells) return false;
-    const empty = (c: SeeThroughCellSet | null): boolean => c === null || c.see.length + c.cut.length === 0;
-    if (empty(had) && empty(cells)) {
-      this.held[k] = cells;
-      return false;
-    }
+    if (cells?.truncated === true) this.truncated++;
+    this.held[k] = cells;
+    const thin = this.writeThin(k, had, cells);
+    const cut = this.writeCut(k, had?.cut ?? null, cells?.cut ?? null);
+    if (thin || cut) this.version++;
+    return thin || cut;
+  }
+
+  private writeThin(k: number, had: SeeThroughCellSet | null, cells: SeeThroughCellSet | null): boolean {
+    const empty = (c: SeeThroughCellSet | null): boolean => c === null || c.see.length === 0;
+    if (empty(had) && empty(cells)) return false;
     const data = this.texture.image.data as Uint8Array;
     const base = k * E * E * E;
     if (had !== null) {
-      for (const i of had.see) data[(base + i) * 2] = 0;
-      for (const i of had.faces ?? []) data[(base + i) * 2] = 0;
-      for (const i of had.cut) data[(base + i) * 2 + 1] = 0;
+      for (const i of had.see) data[base + i] = 0;
+      for (const i of had.faces ?? []) data[base + i] = 0;
     }
-    this.held[k] = cells;
     const o = this.origins[k]!;
     if (cells === null || empty(cells)) o.set(0, 0, 0, 0);
     else {
-      for (const i of cells.see) data[(base + i) * 2] = 255;
-      for (const i of cells.faces ?? []) data[(base + i) * 2] = 255;
-      for (const i of cells.cut) data[(base + i) * 2 + 1] = 255;
+      for (const i of cells.see) data[base + i] = 255;
+      for (const i of cells.faces ?? []) data[base + i] = 255;
       o.set(cells.origin[0] * VOXEL_SIZE_M, cells.origin[1] * VOXEL_SIZE_M, cells.origin[2] * VOXEL_SIZE_M, 1);
     }
     this.texture.needsUpdate = true;
-    this.version++;
     return true;
   }
 
-  /** The cells slot `k` holds, thinned and cut. */
-  counts(k: number): { see: number; cut: number } {
+  private writeCut(k: number, had: SeeThroughCut | null, cut: SeeThroughCut | null): boolean {
+    if (had === cut) return false;
+    if (had === null && cut === null) return false;
+    const data = this.cutTexture.image.data as Uint8Array;
+    const band = data.subarray(k * C * C, (k + 1) * C * C);
+    band.fill(0);
+    const o = this.cutOrigins[k]!;
+    if (cut === null) o.set(0, 0, 0, 0);
+    else {
+      // A texel to `span` columns where the room's box is wider than the band.
+      const span = Math.max(1, Math.ceil(Math.max(cut.width, cut.depth) / C));
+      for (let z = 0; z < cut.depth; z++) for (let x = 0; x < cut.width; x++) if (cut.columns[x + cut.width * z] === 1) band[Math.floor(x / span) + C * Math.floor(z / span)] = 255;
+      o.set(cut.x * VOXEL_SIZE_M, cut.z * VOXEL_SIZE_M, cut.head * VOXEL_SIZE_M, span * VOXEL_SIZE_M);
+    }
+    this.cutTexture.needsUpdate = true;
+    return true;
+  }
+
+  /** The cells slot `k` holds: thinned, and columns cut. */
+  counts(k: number): { see: number; cut: number; truncated: boolean } {
     const c = this.held[k] ?? null;
-    return { see: c?.see.length ?? 0, cut: c?.cut.length ?? 0 };
+    return { see: c?.see.length ?? 0, cut: c?.cut?.count ?? 0, truncated: c?.truncated === true };
   }
 
-  /** Whether slot `k` holds cut cells. */
+  /** Whether slot `k` cuts some columns. */
   cuts(k: number): boolean {
-    return (this.held[k]?.cut.length ?? 0) > 0;
+    return (this.held[k]?.cut?.count ?? 0) > 0;
   }
 
-  /** Whether a world sphere reaches slot `k`'s box (false: the slot holds no cells). */
+  /** Whether a world sphere reaches slot `k`'s box of thinned cells (false: the slot holds none). */
   meetsSphere(k: number, c: THREE.Vector3, r: number): boolean {
     const o = this.origins[k]!;
     if (o.w === 0) return false;
@@ -104,14 +151,30 @@ export class SeeThroughCellMask {
     return dx * dx + dy * dy + dz * dz <= r * r;
   }
 
+  /** Whether a world sphere reaches slot `k`'s cut: its columns' box from the head up (false: the slot cuts nothing). */
+  meetsCut(k: number, c: THREE.Vector3, r: number): boolean {
+    const cut = this.held[k]?.cut ?? null;
+    if (cut === null) return false;
+    const x0 = cut.x * VOXEL_SIZE_M;
+    const z0 = cut.z * VOXEL_SIZE_M;
+    const dx = Math.max(x0 - c.x, 0, c.x - (x0 + cut.width * VOXEL_SIZE_M));
+    const dz = Math.max(z0 - c.z, 0, c.z - (z0 + cut.depth * VOXEL_SIZE_M));
+    const dy = Math.max(cut.head * VOXEL_SIZE_M - c.y, 0);
+    return dx * dx + dy * dy + dz * dz <= r * r;
+  }
+
   /** What slot `k` holds at a world point (`p`, on a face whose normal toward the camera is `n`): thinned, cut (0 … 1), the shader's steps on numbers. */
   sampleAt(k: number, p: readonly [number, number, number], n: readonly [number, number, number]): [number, number] {
+    return [this.thinAt(k, p, n), this.cutAt(k, p, n)];
+  }
+
+  private thinAt(k: number, p: readonly [number, number, number], n: readonly [number, number, number]): number {
     const o = this.origins[k]!;
-    if (o.w === 0) return [0, 0];
+    if (o.w === 0) return 0;
     const c = cellPoint([o.x, o.y, o.z], p, n);
-    if (c.some((v) => v < 0 || v >= E)) return [0, 0];
+    if (c.some((v) => v < 0 || v >= E)) return 0;
     const data = this.texture.image.data as Uint8Array;
-    const out: [number, number] = [0, 0];
+    let out = 0;
     // Trilinear between cell centres, as the texture's filter (clamped to the slot's own box).
     const f = c.map((v) => Math.min(Math.max(v - 0.5, 0), E - 1));
     const i0 = f.map((v) => Math.floor(v));
@@ -124,16 +187,24 @@ export class SeeThroughCellMask {
         q[a] = Math.min(i0[a]! + hi, E - 1);
         w *= hi === 1 ? t[a]! : 1 - t[a]!;
       }
-      const i = (k * E * E * E + q[0]! + E * (q[1]! + E * q[2]!)) * 2;
-      out[0] += (w * data[i]!) / 255;
-      out[1] += (w * data[i + 1]!) / 255;
+      out += (w * data[k * E * E * E + q[0]! + E * (q[1]! + E * q[2]!)]!) / 255;
     }
-    out[1] = out[1] >= 0.5 ? 1 : 0;
     return out;
   }
 
-  /** The node reading slot `k` at world point `wp` on a face whose world normal toward the camera is `wn`: vec2 (thinned, cut). */
-  sampleNode(k: number, origin: N, wp: N, wn: N): N {
+  private cutAt(k: number, p: readonly [number, number, number], n: readonly [number, number, number]): number {
+    const o = this.cutOrigins[k]!;
+    if (o.w === 0) return 0;
+    const q = p.map((v, a) => v - n[a]! * VOXEL_SIZE_M * 0.25);
+    if (q[1]! < o.z) return 0;
+    const tx = Math.floor((q[0]! - o.x) / o.w);
+    const tz = Math.floor((q[2]! - o.y) / o.w);
+    if (tx < 0 || tz < 0 || tx >= C || tz >= C) return 0;
+    return (this.cutTexture.image.data as Uint8Array)[k * C * C + tx + C * tz]! >= 128 ? 1 : 0;
+  }
+
+  /** The node reading slot `k`'s thinned cells at world point `wp` on a face whose world normal toward the camera is `wn` (0 … 1). */
+  thinNode(k: number, origin: N, wp: N, wn: N): N {
     const cell = float(VOXEL_SIZE_M);
     const p = wp.sub(wn.mul(cell.mul(0.25))).div(cell).sub(origin.xyz.div(cell));
     const a = abs(wn);
@@ -143,16 +214,25 @@ export class SeeThroughCellMask {
     const snapped = floor(p).add(0.5);
     const c = vec3(select(ax, snapped.x, p.x), select(ay, snapped.y, p.y), select(az, snapped.z, p.z)).toVar(`seeThroughCell${k}`);
     const inside = all(c.greaterThanEqual(vec3(0, 0, 0))).and(all(c.lessThan(vec3(E, E, E))));
-    // The slot's slice of the depth, its edge cells kept off the next slot's by the clamp.
+    // The slot's slice of the depth, its edge cells kept off the next slot's by the clamp; the thinning fades over a cell.
     const z = c.z.clamp(0.5, E - 0.5).add(k * E).div(E * SEE_THROUGH_SUBJECTS);
     const v = texture3D(this.texture).sample(vec3(c.x.div(E), c.y.div(E), z)).level(float(0));
-    // A cut ends at a cell's edge, read at half (a cut wall's top runs straight); the thinning fades over a cell.
-    const read = vec2(v.x, select(v.y.greaterThanEqual(0.5), float(1), float(0)));
-    return select(inside.and(origin.w.greaterThan(0)), read, vec2(0, 0));
+    return select(inside.and(origin.w.greaterThan(0)), v.x, float(0));
+  }
+
+  /** The node reading slot `k`'s cut at world point `wp` (moved a quarter cell into its face, `wn`): 1 in a cut column from the head up, else 0. */
+  cutNode(k: number, origin: N, wp: N, wn: N): N {
+    const p = wp.sub(wn.mul(float(VOXEL_SIZE_M * 0.25)));
+    // The column's texel (a cut ends at the head cell's edge, so a cut wall's top runs straight).
+    const t = floor(vec2(p.x, p.z).sub(vec2(origin.x, origin.y)).div(origin.w.max(float(1e-6)))).toVar(`seeThroughCutTexel${k}`);
+    const inside = all(t.greaterThanEqual(vec2(0, 0))).and(all(t.lessThan(vec2(C, C)))).and(p.y.greaterThanEqual(origin.z)).and(origin.w.greaterThan(0));
+    const v = texture(this.cutTexture, vec2(t.x.add(0.5).div(C), t.y.add(0.5 + k * C).div(C * SEE_THROUGH_SUBJECTS))).level(float(0));
+    return select(inside.and(v.x.greaterThanEqual(0.5)), float(1), float(0));
   }
 
   dispose(): void {
     this.texture.dispose();
+    this.cutTexture.dispose();
   }
 }
 

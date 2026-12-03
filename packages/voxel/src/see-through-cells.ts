@@ -14,22 +14,26 @@
  * Faces (`faces`): the open cells on the thinned cells' faces, thinned with them, so a face drawn a little off its
  * cell (a structure grid stamped into the world's cells, a roof's slope through its cells) reads a thinned cell.
  *
- * Cut (`cut`): with cut-away on and the subject in a room (an enclosed region), every cell, solid or open, from the
- * subject's head up in the room's own columns and in the columns within two cells and the padding of them (its walls
- * and a roof's overhang), but none over another enclosed room (a neighbour's hut in an L's notch keeps its roof): whole
- * columns, so whatever is drawn in them (a roof's slope, a kit's eaves) is cut whichever cell its face lies in.
+ * Cut (`cut`): with cut-away on and the subject in a room (an enclosed region), the columns from the subject's head up,
+ * to any height, over the room's own columns and the columns within two cells and the padding of them (its walls and a
+ * roof's overhang), but none over another enclosed room (a neighbour's hut in an L's notch keeps its roof): whole
+ * columns, so whatever is drawn in them (a roof's slope, a kit's eaves, a lamp or a bed on the storey above) is cut
+ * whichever cell it lies in. The cut is a 2D mask of columns over the room's own footprint, not cells of the box below,
+ * so every storey above and the whole room are cut however tall or wide the room is.
  *
- * The cells are given in a box of {@link SEE_THROUGH_MASK_EDGE} cells a side round the subject (what the page's mask
- * holds); every read of a cell counts, and a selection stops at {@link SEE_THROUGH_CELL_READS} reads (truncated, the
- * rays nearest the body's middle walked first): the work a focus costs is bounded by a count, never by a clock.
+ * The thinned cells are given in a box of {@link SEE_THROUGH_MASK_EDGE} cells a side round the subject (what the page's
+ * mask holds). Every read of a cell counts. The cut is chosen first and reads at most {@link seeThroughCutReads} cells
+ * (the room's own box: its work grows with the room, never past it); the thinned cells then take what is left of
+ * {@link SEE_THROUGH_CELL_READS} and stop there (truncated, the rays nearest the body's middle walked first), so a big
+ * circle or room never drops the cut: the work a focus costs is bounded by counts, never by a clock.
  */
 import { VOXEL_SIZE_M } from './coords';
 
 /** Cells a side of the box a subject's cells are given in (the page's mask: one such box a subject). */
 export const SEE_THROUGH_MASK_EDGE = 48;
-/** The box reaches this many cells under the subject's feet (the rest above: the storeys a cut reaches). */
+/** The box reaches this many cells under the subject's feet (the rest above, where what hides it from the eye lies). */
 const MASK_BELOW = 12;
-/** Cell reads one subject's selection may make (rays, growth and cut together). */
+/** Cell reads one subject's selection may make (the cut's first, the thinned cells' in what is left). */
 export const SEE_THROUGH_CELL_READS = 65536;
 /** The thickest wall whose cells behind a face the camera sees are thinned with it. */
 const WALL_CELLS = 4;
@@ -87,15 +91,45 @@ export interface SeeThroughCellReader {
   region(id: number): { readonly enclosed: boolean; readonly min: Vec3; readonly max: Vec3 } | null;
 }
 
-/** One subject's cells: the box's corner (world cells) and the cells in it, as indices `x + E·(y + E·z)`, ascending. */
+/** Cut-away's columns over a room: a box of columns (world cells) and which are cut, from the head cell up to any height. */
+export interface SeeThroughCut {
+  /** The box's first column (world cells x, z) and its size in columns. */
+  readonly x: number;
+  readonly z: number;
+  readonly width: number;
+  readonly depth: number;
+  /** The first cell cut up each column (world cells): the one the subject's head is in. */
+  readonly head: number;
+  /** 1 where a column is cut, at `x + width · z` from the box's first column. */
+  readonly columns: Uint8Array;
+  /** Columns cut. */
+  readonly count: number;
+}
+
+/** One subject's cells: the box's corner (world cells) and the thinned cells in it, as indices `x + E·(y + E·z)`, ascending; the cut's columns. */
 export interface SeeThroughCells {
   readonly origin: Vec3;
   readonly see: Uint32Array;
   readonly faces: Uint32Array;
-  readonly cut: Uint32Array;
-  /** Cell reads made, and whether the read bound stopped it. */
+  /** Null: nothing cut (cut-away off, the subject in no room, or the room's cells not known). */
+  readonly cut: SeeThroughCut | null;
+  /** Cell reads made (the cut's among them), and whether the read bound stopped the thinned cells. */
   readonly reads: number;
+  readonly cutReads: number;
   readonly truncated: boolean;
+}
+
+/** Columns a cut reaches past the room's own on each side (its walls, two cells, and a roof's overhang, the padding). */
+const cutReach = (padding: number): number => 2 + Math.ceil(padding / VOXEL_SIZE_M);
+
+/**
+ * The most cells a cut over a room (its box of open cells, world cells, inclusive) reads: each column of the room's box
+ * grown by the reach, read over the room's height once. A per-room bound: it grows with the room the subject stands
+ * in, so a hall or a tall house is cut whole, and never with anything else in the world.
+ */
+export function seeThroughCutReads(min: Vec3, max: Vec3, padding: number): number {
+  const reach = cutReach(padding);
+  return (max[0] - min[0] + 1 + 2 * reach) * (max[2] - min[2] + 1 + 2 * reach) * (max[1] - min[1] + 1);
 }
 
 /** The box's corner (world cells) for a subject. */
@@ -213,10 +247,14 @@ export function seeThroughCells(f: SeeThroughFocus, r: SeeThroughCellReader, bud
   const E = SEE_THROUGH_MASK_EDGE;
   const origin = seeThroughMaskOrigin(f);
   const [ox, oy, oz] = origin;
+  // The cut first, on its own bound: what is left of the reads goes to the thinned cells.
+  const cut = f.cut ? cutColumns(f, r) : null;
+  const cutReads = cut?.reads ?? 0;
+  const left = Math.max(0, budget - cutReads);
   let reads = 0;
   let truncated = false;
   const solid = (x: number, y: number, z: number): boolean | null => {
-    if (reads >= budget) {
+    if (reads >= left) {
       truncated = true;
       return null;
     }
@@ -296,9 +334,8 @@ export function seeThroughCells(f: SeeThroughFocus, r: SeeThroughCellReader, bud
       if (j >= 0 && !see.has(j) && !faces.has(j) && solid(x + dx, y + dy, z + dz) === false) faces.add(j);
     }
   }
-  const cut = f.cut && !truncated ? cutCells(f, r, origin, solid, () => truncated) : [];
   const sorted = (c: Set<number>): Uint32Array => Uint32Array.from([...c].sort((a, b) => a - b));
-  return { origin, see: sorted(see), faces: sorted(faces), cut: Uint32Array.from(cut), reads, truncated };
+  return { origin, see: sorted(see), faces: sorted(faces), cut: cut?.cut ?? null, reads: reads + cutReads, cutReads, truncated };
 }
 
 /**
@@ -329,52 +366,50 @@ function walkCells(o: Vec3, d: Vec3, end: number, visit: (x: number, y: number, 
   }
 }
 
-/** Cut-away's cells (indices in the box, ascending): see the file's comment. */
-function cutCells(f: SeeThroughFocus, r: SeeThroughCellReader, origin: Vec3, solid: (x: number, y: number, z: number) => boolean | null, stopped: () => boolean): number[] {
-  const E = SEE_THROUGH_MASK_EDGE;
-  const [ox, oy, oz] = origin;
+/** Cut-away's columns over the subject's room (see the file's comment) and the cells read for them. */
+function cutColumns(f: SeeThroughFocus, r: SeeThroughCellReader): { cut: SeeThroughCut | null; reads: number } {
   const room = r.regionIdAt(cellOf(f.centre[0]), cellOf(f.centre[1]), cellOf(f.centre[2]));
   const info = room === 0 ? null : r.region(room);
-  if (info === null || !info.enclosed) return [];
+  if (info === null || !info.enclosed) return { cut: null, reads: 0 };
   const y0 = info.min[1];
   const y1 = info.max[1];
-  // Each column of the box: 1 the room's own (one of its cells in it), 2 over another enclosed room, 0 neither.
-  const cols = new Uint8Array(E * E);
+  const reach = cutReach(f.padding);
+  const ox = info.min[0] - reach;
+  const oz = info.min[2] - reach;
+  const W = info.max[0] - info.min[0] + 1 + 2 * reach;
+  const D = info.max[2] - info.min[2] + 1 + 2 * reach;
+  // Each column of the room's box: 1 the room's own (one of its cells in it), 2 over another enclosed room, 0 neither.
+  const cols = new Uint8Array(W * D);
   const others = new Map<number, boolean>();
   const enclosedOther = (id: number): boolean => {
     let v = others.get(id);
     if (v === undefined) others.set(id, (v = r.region(id)?.enclosed === true));
     return v;
   };
-  const reach = 2 + Math.ceil(f.padding / VOXEL_SIZE_M);
-  const x0 = Math.max(ox, info.min[0] - reach);
-  const x1 = Math.min(ox + E - 1, info.max[0] + reach);
-  const z0 = Math.max(oz, info.min[2] - reach);
-  const z1 = Math.min(oz + E - 1, info.max[2] + reach);
-  for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) {
+  let reads = 0;
+  for (let lx = 0; lx < W; lx++) for (let lz = 0; lz < D; lz++) {
     let mark = 0;
     for (let y = y0; y <= y1 && mark !== 1; y++) {
-      if (solid(x, y, z) !== false) continue;
-      const id = r.regionIdAt(x, y, z);
+      reads++;
+      if (r.solidAt(ox + lx, y, oz + lz) !== false) continue;
+      const id = r.regionIdAt(ox + lx, y, oz + lz);
       if (id === room) mark = 1;
       else if (id !== 0 && enclosedOther(id)) mark = 2;
     }
-    cols[(x - ox) + E * (z - oz)] = mark;
+    cols[lx + W * lz] = mark;
   }
-  if (stopped()) return [];
   // The room's columns grown by the reach, never onto another room's.
-  const take = new Uint8Array(E * E);
-  for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) {
-    if (cols[(x - ox) + E * (z - oz)] !== 1) continue;
+  const take = new Uint8Array(W * D);
+  let count = 0;
+  for (let lx = 0; lx < W; lx++) for (let lz = 0; lz < D; lz++) {
+    if (cols[lx + W * lz] !== 1) continue;
     for (let dx = -reach; dx <= reach; dx++) for (let dz = -reach; dz <= reach; dz++) {
-      const lx = x + dx - ox;
-      const lz = z + dz - oz;
-      if (lx < 0 || lz < 0 || lx >= E || lz >= E || cols[lx + E * lz] === 2) continue;
-      take[lx + E * lz] = 1;
+      const x = lx + dx;
+      const z = lz + dz;
+      if (x < 0 || z < 0 || x >= W || z >= D || cols[x + W * z] === 2 || take[x + W * z] === 1) continue;
+      take[x + W * z] = 1;
+      count++;
     }
   }
-  const head = Math.max(oy, cellOf(f.feet + f.height));
-  const out: number[] = [];
-  for (let lz = 0; lz < E; lz++) for (let ly = head - oy; ly < E; ly++) for (let lx = 0; lx < E; lx++) if (take[lx + E * lz] === 1) out.push(lx + E * (ly + E * lz));
-  return out;
+  return { cut: count === 0 ? null : { x: ox, z: oz, width: W, depth: D, head: cellOf(f.feet + f.height), columns: take, count }, reads };
 }

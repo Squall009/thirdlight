@@ -136,7 +136,7 @@ describe('ChunkDrawBatcher', () => {
     b.setFocus(1, pts([2, 1, 2], [20, 1, 2]));
     flush();
     expect(sent.map(roomsOf)).toEqual([{ focus: 1, rooms: [{ id: 7, boxes: [0, 0, 0, 4, 4, 9, 5, 0, 0, 9, 4, 4] }, null] }]);
-    expect(sent[0]!.rooms!.cells.map((c) => [c.see.length, c.cut.length])).toEqual([[0, 0], [0, 0]]);
+    expect(sent[0]!.rooms!.cells.map((c) => [c.see.length, c.cut])).toEqual([[0, null], [0, null]]);
     // The subject moved within the room: the same answer, nothing sent.
     b.setFocus(2, pts([3, 1, 2], [20, 1, 2]));
     flush();

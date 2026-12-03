@@ -74,9 +74,9 @@ describe('see-through preview subject', () => {
 
 describe('the Cut-away preview and the pin', () => {
   // A room round the subject (open cells 4 × 2.5 × 4 m), as a voxel world's batches answer it; its world answers cut
-  // cells (a few, over the head) for a focus that asks for the cut, as see-through-cells.ts does.
+  // columns (the room's, over the head) for a focus that asks for the cut, as see-through-cells.ts does.
   const ROOM = { key: 'w:7:1', boxes: [new THREE.Box3(new THREE.Vector3(-2, 0, -2), new THREE.Vector3(2, 2.5, 2))], cell: 0.5 };
-  const CUT = { origin: [-24, -12, -24] as const, see: new Uint32Array(), cut: Uint32Array.from([1000, 1001, 1002]) };
+  const CUT = { origin: [-24, -12, -24] as const, see: new Uint32Array(), cut: { x: -4, z: -4, width: 8, depth: 8, head: 4, columns: new Uint8Array(64).fill(1), count: 64 } };
   /** What each view last asked its world for slot 0. */
   const askedBy = new WeakMap<SeeThroughView, () => SeeThroughFocus | null>();
   const roomsOf = (): { rooms: SeeThroughRooms; last: () => SeeThroughFocus | null } => {

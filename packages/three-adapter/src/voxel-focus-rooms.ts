@@ -68,7 +68,7 @@ export class VoxelFocusRooms implements SeeThroughRooms {
     let none: SeeThroughCellSet | null = null;
     for (const cells of this.cellAnswers.values()) {
       const c = cells[k] ?? null;
-      if (c !== null && c.see.length + c.cut.length > 0) return c;
+      if (c !== null && (c.see.length > 0 || c.cut !== null)) return c;
       none ??= c;
     }
     return none;

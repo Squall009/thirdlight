@@ -3,11 +3,12 @@
  * stitched over a box of 6 × 3 × 6 chunks, as open-regions-town.test.ts): a subject on the ground floor of a house
  * of two storeys or more, seen from a steep (52°) and a level camera from outside. The cells thinned hide the body or
  * run on from those across the faces the camera sees, inside the circle; nothing behind the subject, no floor; the
- * cut-away takes the storey above. A neutral fixture (a straight wall and one beside the subject) shows a wall beside
- * the subject is never chosen, and the read bound.
+ * cut-away takes the storey above and every column of the room. Neutral fixtures (a straight wall and one beside the
+ * subject; two rooms side by side; a hall wider and taller than the cells' box) show a wall beside the subject is never
+ * chosen, a neighbour's room is never cut, a hall is cut whole, and the read bound (the cut chosen first).
  */
 import { describe, expect, it } from 'vitest';
-import { OpenRegionStitch, SEE_THROUGH_CELL_READS, SEE_THROUGH_MASK_EDGE, seeThroughCells, type OpenRegionInfo, type RegionStreamerView, type SeeThroughCellReader, type SeeThroughFocus } from '@thirdlight/voxel';
+import { OpenRegionStitch, SEE_THROUGH_CELL_READS, SEE_THROUGH_MASK_EDGE, seeThroughCells, seeThroughCutReads, type OpenRegionInfo, type RegionStreamerView, type SeeThroughCellReader, type SeeThroughCut, type SeeThroughFocus } from '@thirdlight/voxel';
 
 import { walkWorld, WALK_GRID } from './walk-world';
 import { townWorld } from './worlds';
@@ -21,6 +22,14 @@ const MARGIN = 0.25;
 /** A chosen cell's world cell from its index in the box. */
 function cellsOf(origin: readonly number[], list: Uint32Array): [number, number, number][] {
   return [...list].map((i) => [origin[0]! + (i % E), origin[1]! + (Math.floor(i / E) % E), origin[2]! + Math.floor(i / (E * E))]);
+}
+
+/** Whether cut-away's columns take column (x, z) (world cells). */
+function cutsColumn(c: SeeThroughCut | null, x: number, z: number): boolean {
+  if (c === null) return false;
+  const lx = x - c.x;
+  const lz = z - c.z;
+  return lx >= 0 && lz >= 0 && lx < c.width && lz < c.depth && c.columns[lx + c.width * lz] === 1;
 }
 
 /** A subject standing at cell (x, y, z) (its feet on the cell's floor) seen from `eye` offset (metres) with a circle of `circle` metres. */
@@ -115,28 +124,28 @@ describe('see-through cells on the town\'s houses', () => {
     }
   });
 
-  it('cut-away: the storey above and the roof over the subject\'s room are cut, whole columns from its head up; nothing outdoors', () => {
+  it('cut-away: the storey above and the roof over the subject\'s room are cut, whole columns from its head up over the whole room; nothing outdoors', () => {
     const f = focusAt(...ground, [0, 11, -8.6], 2.6, true);
     const out = seeThroughCells(f, s);
-    const cut = cellsOf(out.origin, out.cut);
+    const cut = out.cut!;
     const head = Math.floor((f.feet + HEIGHT) / M);
-    console.log(`[see-through cells] cut: ${cut.length} cells`);
-    expect(cut.length).toBeGreaterThan(50);
-    for (const c of cut) expect(c[1]).toBeGreaterThanOrEqual(head);
-    // The first solid cell over the subject's head in its column (the slab of the storey above) is cut, and the house's
-    // highest cell over it (the roof).
-    let slab = head;
-    while (s.solidAt(ground[0], slab, ground[2]) !== true) slab++;
-    let roof = slab;
-    for (let y = slab; y < out.origin[1] + E; y++) if (s.solidAt(ground[0], y, ground[2]) === true) roof = y;
-    const keys = new Set(cut.map((c) => c.join(',')));
-    expect(keys.has([ground[0], slab, ground[2]].join(','))).toBe(true);
-    expect(keys.has([ground[0], roof, ground[2]].join(','))).toBe(true);
+    console.log(`[see-through cells] cut: ${cut.count} columns from cell ${cut.head}, ${out.cutReads} reads`);
+    expect(cut.head).toBe(head);
+    expect(cut.count).toBeGreaterThan(50);
+    // The subject's column (the slab of the storey above and the roof over it) and every column holding a cell of the
+    // room, however far from the subject.
+    expect(cutsColumn(cut, ground[0], ground[2])).toBe(true);
+    for (let x = house.min[0]; x <= house.max[0]; x++) for (let z = house.min[2]; z <= house.max[2]; z++) {
+      let own = false;
+      for (let y = house.min[1]; y <= house.max[1] && !own; y++) own = s.regionIdAt(x, y, z) === house.id;
+      if (own) expect(cutsColumn(cut, x, z)).toBe(true);
+    }
+    expect(out.cutReads).toBeLessThanOrEqual(seeThroughCutReads(house.min, house.max, f.padding));
     // Cut-away off: nothing cut. A subject in the street: nothing cut.
-    expect(seeThroughCells({ ...f, cut: false }, s).cut.length).toBe(0);
+    expect(seeThroughCells({ ...f, cut: false }, s).cut).toBeNull();
     const street = seeThroughCells(focusAt(24, 8, 24, [0, 11, -8.6], 2.6, true), s);
     expect(s.regionAt(24, 8, 24)!.enclosed).toBe(false);
-    expect(street.cut.length).toBe(0);
+    expect(street.cut).toBeNull();
   });
 
   it('is deterministic: the same cells from regions stitched in another order, and again', () => {
@@ -144,7 +153,7 @@ describe('see-through cells on the town\'s houses', () => {
     const a = seeThroughCells(f, s);
     const b = seeThroughCells(f, stitch('down'));
     expect([...b.see]).toEqual([...a.see]);
-    expect([...b.cut]).toEqual([...a.cut]);
+    expect(b.cut).toEqual(a.cut);
     expect([...seeThroughCells(f, s).see]).toEqual([...a.see]);
     expect(a.reads).toBeLessThanOrEqual(SEE_THROUGH_CELL_READS);
   });
@@ -205,8 +214,11 @@ describe('see-through cells on neutral fixtures', () => {
     };
     const g = { ...focusAt(4, 0, 4, [0, 11, -8.6], 2.6, true), padding: 0 };
     const out = seeThroughCells(g, rooms);
-    const cut = new Set(cellsOf(out.origin, out.cut).map((c) => c.join(',')));
     const head = Math.floor((g.feet + HEIGHT) / M);
+    expect(out.cut!.head).toBe(head);
+    // The cells cut: each column's from the head up, as far as this fixture is built.
+    const cut = new Set<string>();
+    for (let x = -30; x <= 30; x++) for (let z = -30; z <= 30; z++) if (cutsColumn(out.cut, x, z)) for (let y = head; y <= 8; y++) cut.add(`${x},${y},${z}`);
     // Its walls from the head up and its roof, the overhang 0.5 m past its wall, the wall shared with the neighbour.
     expect(cut.has(`-1,${head},4`)).toBe(true);
     expect(cut.has('4,6,4')).toBe(true);
@@ -218,6 +230,51 @@ describe('see-through cells on neutral fixtures', () => {
       const [x, , z] = k.split(',').map(Number);
       expect(x! >= 11 && z! >= 0 && z! <= 9).toBe(false);
     }
+  });
+
+  // A hall of 60 × 40 m with six storeys of 5 m (30 m tall: the floors are open slabs' gaps, one region), walls round it.
+  const hall = (x: number, y: number, z: number): boolean => x >= 0 && x < 120 && z >= 0 && z < 80 && y >= 0 && y < 60;
+  const hallSolid = (x: number, y: number, z: number): boolean => {
+    if (y < 0) return true;
+    if (hall(x, y, z)) return y % 10 === 9 && !(x < 4 && z < 4);
+    return x >= -1 && x <= 120 && z >= -1 && z <= 80 && y <= 60;
+  };
+  const hallReader: SeeThroughCellReader = {
+    solidAt: hallSolid,
+    regionIdAt: (x, y, z) => (hallSolid(x, y, z) ? 0 : hall(x, y, z) ? 1 : 2),
+    region: (id) => (id === 1 ? { enclosed: true, min: [0, 0, 0], max: [119, 59, 79] } : id === 2 ? { enclosed: false, min: [-999, 0, -999], max: [999, 999, 999] } : null),
+  };
+
+  it('cut-away over a hall wider and taller than the cells\' box: every column of it and its walls, from the head to any height', () => {
+    const g = focusAt(10, 0, 10, [0, 11, -8.6], 2.6, true);
+    const out = seeThroughCells(g, hallReader);
+    const cut = out.cut!;
+    expect(cut.head).toBe(Math.floor((g.feet + HEIGHT) / M));
+    // Its far corner 55 m off and its walls (x −1, x 120) are cut; the cut has no top (a column is cut from the head up).
+    for (const [x, z] of [[119, 79], [0, 79], [119, 0], [-1, 40], [120, 40], [60, -1]] as const) expect(cutsColumn(cut, x, z)).toBe(true);
+    expect(cut.width * M).toBeGreaterThan(E * M);
+    expect(out.cutReads).toBeLessThanOrEqual(seeThroughCutReads([0, 0, 0], [119, 59, 79], g.padding));
+  });
+
+  it('at its read bound the cut is chosen whole first and the thinned cells take what is left, the stop said', () => {
+    const g = focusAt(10, 0, 10, [0, 11, -8.6], 2.6, true);
+    // Unbounded: everything (this hall's cut alone reads past the default bound, so the default stops its thinned cells).
+    const full = seeThroughCells(g, hallReader, Number.MAX_SAFE_INTEGER);
+    expect(full.truncated).toBe(false);
+    expect(full.see.length).toBeGreaterThan(40);
+    expect(seeThroughCells(g, hallReader).cut).toEqual(full.cut);
+    // A bound just over the cut's own reads: the cut whole, the thinned cells stopped short.
+    const bound = full.cutReads + 40;
+    const out = seeThroughCells(g, hallReader, bound);
+    expect(out.cut).toEqual(full.cut);
+    expect(out.truncated).toBe(true);
+    expect(out.reads).toBe(bound);
+    expect(out.see.length).toBeLessThan(full.see.length);
+    // A bound under the cut's reads: the cut still whole, no thinned cells, the stop said.
+    const none = seeThroughCells(g, hallReader, 10);
+    expect(none.cut).toEqual(full.cut);
+    expect(none.truncated).toBe(true);
+    expect(none.see.length).toBe(0);
   });
 });
 

@@ -28,7 +28,7 @@
  * changes on screen come in its swap's task, with its chunks.
  */
 import { crc32, frameSliceMs, threadProfiler, wallClock } from '@thirdlight/shared';
-import { SEE_THROUGH_FOCUS_STRIDE, seeThroughCells, seeThroughFocusAt } from './see-through-cells';
+import { SEE_THROUGH_FOCUS_STRIDE, seeThroughCells, seeThroughFocusAt, type SeeThroughCut } from './see-through-cells';
 import { chunkKey, chunkOfKey, type ChunkGrid } from './coords';
 import type { FarEvent, FarNodeDraw } from './far-field';
 import type { FarSeenWire } from './far-seen';
@@ -226,14 +226,16 @@ export interface ShutOpeningWire {
 
 /**
  * A focus point's see-through cells (see-through-cells.ts): the box's corner (world cells) and the cells thinned (and the
- * open cells on their faces) and cut in it (indices in the box, ascending), and the reads it took.
+ * open cells on their faces) in it (indices in the box, ascending), cut-away's columns over its room, and the reads it
+ * took (`truncated`: the thinned cells stopped at the read bound).
  */
 export interface FocusCellsWire {
   readonly origin: readonly [number, number, number];
   readonly see: Uint32Array;
   readonly faces: Uint32Array;
-  readonly cut: Uint32Array;
+  readonly cut: SeeThroughCut | null;
   readonly reads: number;
+  readonly cutReads: number;
   readonly truncated: boolean;
 }
 
@@ -684,7 +686,8 @@ export class ChunkDrawBatcher {
       const c = seeThroughCells(seeThroughFocusAt(f.cells, k)!, r);
       cells.push(c);
       // No cells is no cells wherever the box stands.
-      cellKey += c.see.length + c.cut.length === 0 ? '|-' : `|${c.origin.join(',')}:${c.see.length}:${crc32(new Uint8Array(c.see.buffer))}:${crc32(new Uint8Array(c.faces.buffer))}:${c.cut.length}:${crc32(new Uint8Array(c.cut.buffer))}`;
+      const cut = c.cut === null ? '-' : `${c.cut.x},${c.cut.z},${c.cut.width},${c.cut.depth},${c.cut.head}:${crc32(c.cut.columns)}`;
+      cellKey += c.see.length === 0 && c.cut === null ? `|-${c.truncated ? 't' : ''}` : `|${c.origin.join(',')}:${c.see.length}:${crc32(new Uint8Array(c.see.buffer))}:${crc32(new Uint8Array(c.faces.buffer))}:${cut}:${c.truncated ? 't' : ''}`;
     }
     const key = JSON.stringify(rooms) + cellKey;
     if (key !== this.roomsSent) {
