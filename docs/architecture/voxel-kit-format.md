@@ -44,7 +44,7 @@ the material model and texture sets 46d's.
   round it, a cracked cell keeps them (46c.16e); the edge pass reads the piece table for the stages
   (`resolveEdges(…, table)`, absent: the engine's).
 - **The edge catalogue** (`kit-case-catalogue.ts`, `EDGE_CASE_CATALOGUE`, id `edges-draft` v3, `draft: false` since
-  the v1 freeze, 17 cases, every one a kit slot, no window rules, no fallbacks; a case is id, roles, base, shape, note
+  the v1 freeze, 17 cases, every one a kit slot (19 since X7's two seams: v4, below), no window rules, no fallbacks; a case is id, roles, base, shape, note
   (v1's `required`, `run`, `feature`, `standIn` gone); the role spec v1 lists it case by case, `role-spec-doc.test.ts` pins
   doc = catalogue):
 
@@ -54,6 +54,7 @@ the material model and texture sets 46d's.
   | `edge-in-top`, `edge-in-vertical`, `edge-in-bottom`; `corner-in-top`, `corner-in-bottom` | the edge pass: 3 of 4 (corner: 7 of 8) solid |
   | `roof-ridge`, `roof-eave`, `roof-gable` (verge), `roof-hip`, `roof-valley` | the roof words |
   | `damage-stage-2`, `damage-stage-3` (several a face toward a hole) | integrity by the kit's stages (`isHoleCell`, `damage-stages.ts`) |
+  | `seam-horizontal`, `seam-vertical` (X7, v4) | the seam finder: two construction materials of one role meeting on a flat wall (`seam-cases.ts`; below) |
 
 - **The edge pass** (`edge-cases.ts`, `extractEdges`, reach 1). Per construction cell a 20-bit mask (12 edges, then
   8 corners; `PIECE_SLOT_TABLE`) and inner flags (`EdgeMasks`). A lattice edge reads its 4 cells, a lattice corner
@@ -182,7 +183,7 @@ the material model and texture sets 46d's.
   are per material type), for the owner. A `voxel_piece_seed` change re-derives every kit-bound material. A damage edit (integrity) is a shape change: it re-derives the sections
   within R. Level-1+ nodes still derive whole on any edit (D479).
 - **Kit check and test scene.** `voxelKitCheck` (project-model; rows ok/warn/err/info: catalogue (an unknown slot
-  a warning since X6: kept, never drawn by this engine), slots (info: n of 17 filled; an empty slot never warns, owner G2), assets, digests and pinned versions,
+  a warning since X6: kept, never drawn by this engine), slots (info: n of 19 filled; an empty slot never warns, owner G2), seams (info, X7: the kit fills a seam slot), assets, digests and pinned versions,
   pivot and fit (bounds turned by the slot rotation; a roof-edge piece's envelope a cell higher), texture set (an
   error when the pieces use more than one material / texture set: material name + CRC-32 of its images, owner B5;
   with a kit `material` named (X5) that material is the set and the models' own are not read), material (X5: the
@@ -303,3 +304,47 @@ Neither changes a stored world format, the piece table's bytes or what any kit o
   numbers move) with its finder, and the table's version goes up; no kit file is rewritten. Kit format 1 already held
   slot ids as opaque keys, so X6 needs no kit format step. The refactor changes nothing a kit draws: the bench kits
   and a kit filling every slot place the same instance bytes before and after (`case-finders.test.ts`).
+
+## Material seams on flat walls (X7; owner 2026-12-02, plan 49f §3; built in 49f.14)
+
+**Owner note:** an add-only step the owner approved with plan 49f (§6 answer 1: "a slot where two building materials
+meet on a flat wall, generic"; the second round's answer 2: "neither wins: both draw and the editor warns until it is
+fixed"). It changes no stored world format, no kit file and no kit format (slot ids were opaque keys since format 1),
+and nothing a kit without a seam slot draws.
+
+- **Two new optional slots, two rows of the case table** (`EDGE_CASE_CATALOGUE` v3 → **v4**, rows appended, so no
+  case index and no kit's piece numbers move; the world rules `edges` v7 → v8): `seam-horizontal` and
+  `seam-vertical`, the finder `seams` (`case-finders.ts`, appended after `damage`; `seam-cases.ts` holds the rule).
+  Every construction role; base keep, coarse shape box (collision, light and navigation never read a piece).
+- **Where** (`seamSides`, `seamFaceOpen`): two solid construction cells side by side on one flat plane, of the same
+  role (the role bits read as one field, never compared by id) and two different materials: one above the other (a
+  horizontal seam) or one beside the other along the face (vertical); the cells before both faces, toward one
+  horizontal direction, open (air or a liquid; not an `opening`, not ground: a fill cell with any fill). A hole
+  (damage stage 2 or 3) or a roof plane cell on the other side makes none. Walls only: a floor's or a roof's top is
+  no wall. Reach 1, inside the job pad.
+- **One anchor a seam, one piece a 0.5 m cell edge**: the lower cell of a horizontal seam; of a vertical one the cell
+  whose case +x side (yaw 0: the face toward +z, +x along it) the other lies on, so a derive lists it once whichever
+  chunk holds which cell. In the case's own orientation a horizontal seam runs along x on the anchor's top front edge
+  (frame anchor (0, ½, ½) cells), a vertical one up y on its +x front edge ((½, 0, ½), run y); both stagger straight
+  into the wall (−z). Yaw 0–3 by the face as every edge case; upright placement; no flush cut (a face before an
+  opening takes no seam). The edge pass never places a piece on the same line (two solid cells side by side are a
+  flat face), so the seam and §5's edges do not meet; at a corner each face's seam ends at its cell's edge, where the
+  corner's vertical edge piece stands.
+- **Who dresses it — no winner.** The anchor places the seam once from each of its two materials' kits that fills
+  the slot (the dressing word names the other cell for the other material's piece, as an edge names its dressing
+  cell); where both kits fill it both draw. Two materials of one kit draw its piece once. Instance bytes, the piece
+  table's layout and the renderer are unchanged.
+- **The overlap in Problems** (`voxel_seam_overlap`, a warning line, withdrawn when it goes): project-model
+  `seamOverlapPairs` lists the pairs of voxel materials whose kits (as the materials bind them) differ and both fill a
+  seam slot; only when such a pair exists does the backend read the worlds on disk (workspace `seamOverlapPlaces`:
+  chunk palettes first, cells only of chunks holding one of a pair's materials with the other in or round them, each
+  grid in its own frame) for the first place each pair meets on a flat wall, and names both kits, both materials and
+  that place. Checked when the project loads, after a kit or material change and after a voxel edit while a pair
+  exists. The scan reads cells, not the derive: it does not tell a hole or a roof plane cell apart (it may name a
+  place where those leave the seam bare).
+- **Kit check:** the slots row counts 19; a kit filling a seam slot gets an info row `seams` saying that each
+  material's kit dresses the seam and both draw where both fill it. The kit section's slot list (descriptor) and
+  MCP's `setVoxelKit` text name the two slots; the slot sheets (`docs/manual/guides/voxel-kit-slots/`) and the slot
+  contract carry them as the family `seam` (one rail serves both: the vertical takes the horizontal's mesh at
+  rotation 9). The kit test scene's sampler adds a wainscot wall (its other material under the scene's, one column
+  beside) so both seams are labelled.

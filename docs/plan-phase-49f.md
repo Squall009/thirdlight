@@ -450,6 +450,31 @@ far cache rebake that would cure D830/D937 at the source; (5) 3 bank rings (the 
   kept, never drawn by this engine. The table's version stays 3 (no row added; X7's rows will step it). The finders
   run in a fixed order (edges, roof edges, damage), append only; their order is part of what a derive writes.
 
+- **49f.14, X7 where** (default chosen, owner to confirm): a seam is on a **wall** only: two solid construction cells
+  of one role and two materials side by side (one over the other: horizontal; one beside the other along the face:
+  vertical), both faces toward one horizontal direction open. Open is air or a liquid; a face before an `opening`
+  (a door's or window's gap) or ground (a fill cell with any fill) takes none, and a hole or a roof plane cell on the
+  other side makes none. A floor's or roof's top (two materials meeting on a horizontal plane) is no seam: X7's
+  examples are all walls; a floor seam would be a row more.
+- **49f.14, X7 pieces** (default chosen, owner to confirm): one anchor a seam (the lower cell; for a vertical one the
+  cell with the other on its case +x side), one 0.5 m piece a cell edge, upright, yaw by the face; a horizontal seam
+  on the anchor's top front edge, a vertical one on its +x front edge; both stagger straight into the wall. Each of
+  the two materials' kits that fills the slot places its piece (no winner); **two materials of one kit draw it once**
+  (one kit is not an overlap). Catalogue v4, rules `edges` v8; the finder `seams` runs after `damage`.
+- **49f.14, the overlap in Problems** (default chosen, owner to confirm): `voxel_seam_overlap`, one warning line a
+  pair of materials whose (different) kits both fill a seam slot, naming the two kits, the two materials and the
+  **first** place found (world, grid, anchor cell in the grid's frame), withdrawn when it goes. Looked for only while
+  such a pair exists, from the worlds on disk (palettes first, then the cells of chunks holding one material with
+  the other in or round them; prop overlays not read), on load, after a kit or material change and 250 ms after a
+  voxel edit (coalesced). It reads cells, not the derive, so it does not tell a hole or a roof plane cell apart and
+  may name a place those leave bare. The editor shows it in Problems as every workspace line (no Scene view marker).
+- **49f.14, tests and kit check** (default chosen, owner to confirm): the bench's full test kit leaves the seam slots
+  out unless asked (a seam kit is set on purpose on a few materials; one bound to every material makes every
+  material boundary a seam). The kit test scene's sampler gains a wainscot wall (its other material under the
+  scene's, one column beside), so its box grows by one sampler slot; `case-finders.test.ts`'s CRCs were checked equal
+  on the old scene at 0f158e9e's change and recorded again on the new one, with the bytes equal to the table without
+  the seam rows. A kit filling a seam slot gets a kit-check info row `seams`.
+
 ## 8. Progress
 
 | Item | Status |
@@ -468,7 +493,7 @@ far cache rebake that would cure D830/D937 at the source; (5) 3 bank rings (the 
 | 49f.11 | DONE 2026-12-02: X8: readers for PNG, TIFF/GeoTIFF (geotiff 3.0.5), JPEG, WebP, BMP, PGM, PFM, EXR, raw; `createVoxelWorld` heightmap start and `importHeightmap` (one undo, files swapped), written a tile at a time from a window of rows (4 km: 258 rows, 1 region), far cache after; the Inspector's Import heightmap… with a preview; manual's first large-world step; E19, E20; D937, D938 |
 | 49f.12 | DONE 2026-12-02: review (no must; D939–D941 fixed), phase run at 6f2758e7 RED (export case 180 s timeout: sea far build 138 → 51 s; E6 D835 race, retaken), read 19 as before / 30 expected / 13 wrong (D943 fixed 2c5763e2, L16 retaken); `briefs/acceptance-49f-b.md` on the review page; merged on the owner's overnight word |
 | 49f.13 | DONE 2026-12-03: X5 kit format 2 `material`: an image-free kit GLB draws a project material's map/normal/ORM (kit look, editor picker, check rows, closure, MCP); X6 slots the case table keyed to its finders (`case-finders.ts`), unknown slot kept and warned, same instance bytes before/after; E22 new, E2/L11 retaken; D947 (§9) |
-| 49f.14 | not started |
+| 49f.14 | DONE 2026-12-03: X7 seam slots `seam-horizontal`/`seam-vertical` (table v4, rules edges v8, finder `seams`): two construction materials of one role on a flat wall, a 0.5 m piece from each material's kit that fills it (no winner); `voxel_seam_overlap` in Problems with both materials and a place; kit check row, slot list, slot sheets; E23 new, E2/E22 as before (§9) |
 | 49f.15 | not started |
 | 49f.16 | not started |
 
@@ -1598,3 +1623,70 @@ descriptor registry's probe kit never set the new `material` reference); both no
 the world reloads; code read). Block D900–D949: D948 and D949 are the last free numbers.
 
 **Noted for after**: a kit material's emissive map on pieces (not read today); D947's live update.
+
+### 49f.14
+
+**X7, the seam slots** (0f158e9e). Two rows appended to the case table (`EDGE_CASE_CATALOGUE` v3 → v4, the world
+rules `edges` v7 → v8): `seam-horizontal` and `seam-vertical`, finder `seams` (`@thirdlight/voxel` `case-finders.ts`,
+after `damage`); the rule is `seam-cases.ts` (`seamSides`: two solid construction cells of one role and two materials;
+`seamFaceOpen`: the cell before the face open, not an opening, not ground; `forEachSeam` the same two predicates over
+a box of cells for the backend). Frames (`piece-placement.ts`: horizontal (0, ½, ½), vertical (½, 0, ½) run y, both
+out +z), the kit test scene's wainscot sampler, the role spec's §7a (owner note, both slots with diagrams), the slot
+sheets and contract (family `seam`, ≤ 48 triangles, the vertical borrowing the horizontal at rotation 9), the Blender
+template's family row. No stored format, kit file, instance byte or piece-table layout changed.
+
+**The overlap in Problems, the kit check, the slot list** (d6195c33, a2fd3d5b). project-model `seamOverlapPairs`
+(materials whose different kits, as bound, both fill a seam slot), workspace `seamOverlapPlaces` / `seamOverlaps`
+(palettes, then cells of the chunks that can hold a pair, each grid in its frame; `RegionFolder` and `readCells`
+exported from the far cache module, not copied), backend `voxel-seam-problems.ts` (`voxel_seam_overlap`: recorded,
+withdrawn; on load, kit/material changes and voxel edits while a pair exists). The kit check's `seams` info row; the
+kit section's slot list (descriptor) names every slot; MCP's `setVoxelKit` text names the seams and the overlap.
+
+**Tests, each run with its feature taken out:**
+- `tools/voxel-bench/seam-cases.test.ts` (new, fast set; the real derive with the world's rules): a wainscot wall (8
+  cells, stone under plaster) gets 18 `seam-horizontal` pieces anchored on the lower row (both long faces and both
+  ends) from the lower material's kit, the same places dressed from above by the upper material's kit, and
+  `forEachSeam` names the same seams; none where one material runs on, where a wall stands on a foundation (two
+  roles), where ground or an opening is before a face; a stone | brick wall gets 16 `seam-vertical` (two faces, two
+  kits) anchored on the cell with the other on its case +x; both kits filling the slot → twice the pieces, the
+  dressing cells on both sides; two materials of one kit → once; kits without the seam slots derive byte-equal to a
+  table without the seam rows; a seam across a chunk's corner is placed once, the same bytes in either chunk order.
+  Taken out: the finder (5 of 7 red), the second material's piece (4 red), the one-kit-once rule (2 red), the
+  same-role test (1 red), the open-face test (1 red).
+- `tools/voxel-bench/case-finders.test.ts`: at the finder's commit the recorded bytes of today's kits held on the old
+  kit test scene (3,907 / 1197986590 and 3,931 / 4245580814); the scene since has its wainscot, recorded again
+  (4,577 / 1279488790; 4,645 / 1160441333), and asserted equal to the table without the seam rows.
+- `tests/integration/voxel-world/voxel-seam-overlap.test.ts` (new, over HTTP, a real backend and a world on disk): one
+  kit filling the seam, or a third material's kit that never meets the wall, gives no line; both kits filling it
+  give one line naming both kits, both materials and a cell on the seam (y 3, z 4); a paint stroke making one material
+  run on withdraws it, the stroke back brings it again, one kit leaving the slot withdraws it. Red with the voxel-edit
+  hook taken out, and with the withdraw taken out.
+- `voxel-kit-check.test.ts` (the `seams` row, absent without a seam slot), `voxel-kit.test.ts` (the kit section names
+  every slot, the seams among them), `kit-test-scene.test.ts` (19 cases labelled, a kit filling every slot draws each
+  label's piece), `kit-cases.test.ts`, `role-spec-doc.test.ts`, `slot-sheets.test.ts`, `picture-list.test.ts` (64).
+- Slow-list files the change touches, once, capped (14 G, 6 workers): kit-pieces, kit-cases, case-forms, roof-mesher,
+  mesh-cases, collision, stream, structure-grid 8 files green (76 s); `derived.test.ts` RED (it pinned the rules at
+  v7), read at v8, green (80 s).
+
+**Asset (placeholder, made in code, `kit-seam-screen.ts` `dadoRailGlb`)**: a dado rail, one mesh for both seam slots:
+18 triangles (5 sides, 2 end caps; the back inside the wall left open), LODs none (pieces draw in the near ring only,
+as every piece), no texture (the model's own flat dark-wood colour, 0 texture bytes), GLB 2,072 bytes; collision from
+the voxels (none of its own).
+
+**Pictures** (`run.mjs pictures`, capped, `~/.cache/thirdlight-phase49f/work/49f.14/`), against 49f.13's takes:
+- **E23 (new)** `pics2/E23-kit-seams.png`, material seams on a wainscot wall (the made yard; a first take framed
+  farther, `pics/`, showed the rails only as lines). Sees: the long arm from the yard's edge (the house behind it), tan panelling under
+  white plaster and a blue-grey tiled panel set into the plaster at the right; a dark-brown rail along the panelling's
+  top under the plaster, up the tile's left side, along the tile's top under the plaster and along its foot over the
+  panelling, each a row of 0.5 m pieces with small notches where they meet (the stagger); plaster, panelling and
+  tile faces plain; no rail on the plain stretches. Wrong: the rail is small at this distance (4.5 cm proud by design);
+  the return arm and the corner are behind the long arm from this view, so the corner is not seen. Sure: yes on
+  "one rail along every seam, none elsewhere" (the tile, bound to the same kit as the panelling, has one rail at its
+  foot, not two).
+- **E22** `pics-e2-e22/E22-kit-material.png`: the same picture as 49f.13's (`pics-e22c/`): the house's eave and
+  verge pieces in the timber sheet. Nothing changed. Sure.
+- **E2** `pics-e2-e22/E02-structure.png`: the yard house in structure mode, handles and panel, as in 49f.13's. Sure.
+
+**D-rows**: none. **Noted for after**: a floor seam (two materials meeting on a horizontal plane) would be a third row
+with its finder; the overlap scan reads every palette of every world while a pair exists, after each stroke (not
+measured on a large world).

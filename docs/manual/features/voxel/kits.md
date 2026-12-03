@@ -18,8 +18,10 @@ the cells round every edge and corner of a built cell and gives it a
 meets a floor or ceiling, an outer or inner corner; where outer and inner
 edges meet, as at a stair's side or a wall's foot on a wider foundation, the
 outer or inner corner the shape there asks for), the ridge, eave,
-verge, hip and valley of a sloped roof, and **damage** (the faces round a
-damaged hole). Every case is a
+verge, hip and valley of a sloped roof, **damage** (the faces round a
+damaged hole) and **material seams** (the line where two materials of one
+role meet on a flat wall, one over the other or one beside it: a dado rail
+over a wainscot, a splashback's edge). Every case is a
 **slot** of a kit (the case id is the slot's name): a kit fills a slot with
 one or more 3D meshes, or leaves it empty, and **an empty slot draws
 nothing** (that edge stays a plain voxel edge). So a kit can start empty:
@@ -29,6 +31,16 @@ time. One mesh can fill many slots, each turned its own way. A material
 What collides, what blocks walking and how much light passes come from the
 cells, never from a kit's pieces, so every kit of a material type plays the
 same.
+
+**Seams have no winner.** A seam is dressed from the `seam-horizontal` or
+`seam-vertical` slot of the kit of *each* of its two materials that fills
+it. Fill the seam slots on purpose, on the few materials meant to carry the
+line (the wainscot's panelling, a splashback's tile), and leave them empty
+on the materials they meet. Where both materials' kits fill the slot, both
+pieces draw on top of each other, and the project's Problems say so
+(`voxel_seam_overlap`: the two kits, the two materials and a place) until
+you leave the slot filled in one kit only. Two materials of one kit draw its
+seam piece once.
 
 **Roofs.** Roof cells laid as a 45° stair (each row one cell up and one
 across) or a 1:2 stair (two cells along at each level, then one up) are
