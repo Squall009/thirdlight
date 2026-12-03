@@ -1952,3 +1952,4 @@ orange 0.6 × 1.2 × 0.6 m "Upstairs lamp", on the storey above the box, `editor
   faces plain. Wrong: framed much closer than 49f.14's (the wall fills the view; the yard's screens before it on the same
   page moved the view), the picture's look otherwise the same. Sure: fairly (the corner and the far arm out of frame).
 Motion (the cells following a moving camera, the stroke's seam line in the editor) unverified.
+**The check** (at d9943341): `tools/gate.sh check` GREEN 374 s (gate-check-20261203-050141).
