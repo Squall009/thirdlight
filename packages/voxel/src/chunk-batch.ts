@@ -28,7 +28,7 @@
  * changes on screen come in its swap's task, with its chunks.
  */
 import { crc32, frameSliceMs, threadProfiler, wallClock } from '@thirdlight/shared';
-import { SEE_THROUGH_FOCUS_STRIDE, seeThroughCells, seeThroughFocusAt, type SeeThroughCut } from './see-through-cells';
+import { SEE_THROUGH_FOCUS_STRIDE, seeThroughCells, seeThroughFocusAt, seeThroughReadBox, type SeeThroughCut } from './see-through-cells';
 import { chunkKey, chunkOfKey, type ChunkGrid } from './coords';
 import type { FarEvent, FarNodeDraw } from './far-field';
 import type { FarSeenWire } from './far-seen';
@@ -47,7 +47,7 @@ import type { SwapReport } from './stream-sections';
 import type { StreamEvent } from './voxel-streamer';
 import type { WalkSource } from './occupancy-walk';
 import { WalkBlockFeed, type WalkBlockWire } from './walk-pages';
-import type { OpenRegionStitch } from './open-region-stitch';
+import type { OpenRegionInfo, OpenRegionStitch } from './open-region-stitch';
 import type { SkyColumnWire } from './sky-columns';
 import type { GridPlaceWire } from './grid-place';
 import type { ChunkCoverWire } from './cover-stream';
@@ -234,6 +234,8 @@ export interface FocusCellsWire {
   readonly see: Uint32Array;
   readonly faces: Uint32Array;
   readonly cut: SeeThroughCut | null;
+  /** The regions its cut read (see-through-cells.ts). */
+  readonly regions: readonly number[];
   readonly reads: number;
   readonly cutReads: number;
   readonly truncated: boolean;
@@ -300,7 +302,7 @@ export interface ChunkDrawBatcherOptions {
   /** The world's open regions where it runs (open-region-stitch.ts): with them the batches carry the sky heights that changed. */
   readonly sky?: Pick<OpenRegionStitch, 'onSky' | 'takeSky'>;
   /** The same regions read for the rooms of the page's focus points ({@link ChunkDrawBatcher.setFocus}; absent: none answered). */
-  readonly rooms?: Pick<OpenRegionStitch, 'regionAt' | 'boxesOf' | 'changes' | 'onUpdate' | 'solidAt' | 'regionIdAt' | 'region'>;
+  readonly rooms?: Pick<OpenRegionStitch, 'regionAt' | 'boxesOf' | 'changes' | 'onUpdate' | 'solidAt' | 'regionIdAt' | 'region' | 'changedIn'>;
   /** A structure grid's batcher: where its draws stand, sent with every batch (absent: the world grid's). */
   readonly place?: GridPlaceWire;
   /**
@@ -409,6 +411,11 @@ export class ChunkDrawBatcher {
   private roomsSent = '';
   private roomsAt = -1;
   private roomsDue: FocusRoomsWire | null = null;
+  /** The regions' change count at the last read, and each focus point's last answer with what it was read from. */
+  private roomsReadAt = -1;
+  private chosen: ({ readonly focus: string; readonly room: string; readonly regions: string; readonly lo: readonly number[]; readonly hi: readonly number[]; readonly wire: FocusRoomWire | null; readonly cells: FocusCellsWire } | null)[] = [];
+  /** Focus points whose see-through cells were chosen (a count: what the region updates cost). */
+  subjectsChosen = 0;
   /** The shut openings last sent, and the set due with the next batch (null: none due). */
   private shutSent = '[]';
   private shutDue: ShutOpeningWire[] | null = null;
@@ -676,19 +683,47 @@ export class ChunkDrawBatcher {
     const f = this.focus;
     if (r === undefined || f === null || r.changes === this.roomsAt) return this.roomsDue !== null;
     this.roomsAt = r.changes;
+    const since = this.roomsReadAt;
+    this.roomsReadAt = r.changes;
     const rooms: (FocusRoomWire | null)[] = [];
     const cells: FocusCellsWire[] = [];
+    const sh = this.grid.shift;
     let cellKey = '';
+    // The room a point stands in and the regions its cut read, as they stand now.
+    // A region not enclosed is read for that alone (the street's size changes with every chunk streamed in).
+    const sig = (g: OpenRegionInfo): string => (g.enclosed ? `${g.id}:${g.min.join(',')}:${g.max.join(',')}:${g.cells}` : 'open');
+    const regions = (ids: readonly number[]): string => ids.map((id) => {
+      const g = r.region(id);
+      return g === null ? `${id}-` : sig(g);
+    }).join('|');
     for (let k = 0; (k + 1) * SEE_THROUGH_FOCUS_STRIDE <= f.cells.length; k++) {
       const i = k * SEE_THROUGH_FOCUS_STRIDE;
       const info = r.regionAt(f.cells[i]!, f.cells[i + 1]!, f.cells[i + 2]!);
-      rooms.push(info === null || !info.enclosed ? null : { id: info.id, boxes: r.boxesOf(info.id).flat() });
-      const c = seeThroughCells(seeThroughFocusAt(f.cells, k)!, r);
+      const focus = f.cells.slice(i, i + SEE_THROUGH_FOCUS_STRIDE).join(',');
+      const room = info === null ? '-' : sig(info);
+      // A point that has not moved, with its room and the regions its cut read as they were and no cell changed where
+      // its cells are read: its answer stands.
+      const was = this.chosen[k] ?? null;
+      let c: FocusCellsWire;
+      if (was !== null && since >= 0 && was.focus === focus && was.room === room && was.regions === regions(was.cells.regions) && !r.changedIn(was.lo, was.hi, since)) {
+        rooms.push(was.wire);
+        c = was.cells;
+      } else {
+        const wire = info === null || !info.enclosed ? null : { id: info.id, boxes: r.boxesOf(info.id).flat() };
+        rooms.push(wire);
+        const p = seeThroughFocusAt(f.cells, k)!;
+        c = seeThroughCells(p, r);
+        this.subjectsChosen++;
+        // The room's whole box too (its parts' boxes go out with the answer), whether or not this point cuts.
+        const box = seeThroughReadBox({ ...p, cut: true }, info !== null && info.enclosed ? info : null);
+        this.chosen[k] = { focus, room, regions: regions(c.regions), lo: box.lo.map((v) => v >> sh), hi: box.hi.map((v) => v >> sh), wire, cells: c };
+      }
       cells.push(c);
       // No cells is no cells wherever the box stands.
       const cut = c.cut === null ? '-' : `${c.cut.x},${c.cut.z},${c.cut.width},${c.cut.depth},${c.cut.head}:${crc32(c.cut.columns)}`;
       cellKey += c.see.length === 0 && c.cut === null ? `|-${c.truncated ? 't' : ''}` : `|${c.origin.join(',')}:${c.see.length}:${crc32(new Uint8Array(c.see.buffer))}:${crc32(new Uint8Array(c.faces.buffer))}:${cut}:${c.truncated ? 't' : ''}`;
     }
+    this.chosen.length = cells.length;
     const key = JSON.stringify(rooms) + cellKey;
     if (key !== this.roomsSent) {
       this.roomsSent = key;

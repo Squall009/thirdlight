@@ -1062,6 +1062,8 @@ export class SeeThroughView implements SeeThroughControl {
       if ((found || sl.easing) && this.easeBoxes(sl, i, step)) easing = true;
       if (this.cutSlot(sl, i, step)) easing = true;
     }
+    // What the slots' cells changed goes to the GPU as the boxes it touched.
+    this.mask.upload(renderer);
     rooms?.focus(this.focusAt);
     this.membersChanged = false;
     this.searchMs = searched ? performance.now() - t0 : 0;

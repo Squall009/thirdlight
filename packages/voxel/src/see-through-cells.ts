@@ -113,6 +113,8 @@ export interface SeeThroughCells {
   readonly faces: Uint32Array;
   /** Null: nothing cut (cut-away off, the subject in no room, or the room's cells not known). */
   readonly cut: SeeThroughCut | null;
+  /** The regions the cut read (the subject's room first, then the enclosed rooms round it; none without a cut). */
+  readonly regions: readonly number[];
   /** Cell reads made (the cut's among them), and whether the read bound stopped the thinned cells. */
   readonly reads: number;
   readonly cutReads: number;
@@ -136,6 +138,27 @@ export function seeThroughCutReads(min: Vec3, max: Vec3, padding: number): numbe
 export function seeThroughMaskOrigin(f: SeeThroughFocus): Vec3 {
   const half = SEE_THROUGH_MASK_EDGE / 2;
   return [cellOf(f.centre[0]) - half, cellOf(f.feet) - MASK_BELOW, cellOf(f.centre[2]) - half];
+}
+
+/**
+ * The cells (world, inclusive) a subject's selection can read: its box and a wall's thickness past it, and with
+ * cut-away on in an enclosed room (`room`: its box of open cells) the room's box with the walls' reach. What lies
+ * outside never changes its answer.
+ */
+export function seeThroughReadBox(f: SeeThroughFocus, room: { readonly min: Vec3; readonly max: Vec3 } | null): { lo: [number, number, number]; hi: [number, number, number] } {
+  const o = seeThroughMaskOrigin(f);
+  const grow = WALL_CELLS + 1;
+  const lo: [number, number, number] = [o[0] - grow, o[1] - grow, o[2] - grow];
+  const hi: [number, number, number] = [o[0] + SEE_THROUGH_MASK_EDGE - 1 + grow, o[1] + SEE_THROUGH_MASK_EDGE - 1 + grow, o[2] + SEE_THROUGH_MASK_EDGE - 1 + grow];
+  if (f.cut && room !== null) {
+    const reach = cutReach(f.padding);
+    for (let a = 0; a < 3; a++) {
+      const r = a === 1 ? 0 : reach;
+      lo[a] = Math.min(lo[a]!, room.min[a]! - r);
+      hi[a] = Math.max(hi[a]!, room.max[a]! + r);
+    }
+  }
+  return { lo, hi };
 }
 
 const sub = (a: Vec3, b: Vec3): [number, number, number] => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -335,7 +358,7 @@ export function seeThroughCells(f: SeeThroughFocus, r: SeeThroughCellReader, bud
     }
   }
   const sorted = (c: Set<number>): Uint32Array => Uint32Array.from([...c].sort((a, b) => a - b));
-  return { origin, see: sorted(see), faces: sorted(faces), cut: cut?.cut ?? null, reads: reads + cutReads, cutReads, truncated };
+  return { origin, see: sorted(see), faces: sorted(faces), cut: cut?.cut ?? null, regions: cut?.regions ?? [], reads: reads + cutReads, cutReads, truncated };
 }
 
 /**
@@ -367,10 +390,10 @@ function walkCells(o: Vec3, d: Vec3, end: number, visit: (x: number, y: number, 
 }
 
 /** Cut-away's columns over the subject's room (see the file's comment) and the cells read for them. */
-function cutColumns(f: SeeThroughFocus, r: SeeThroughCellReader): { cut: SeeThroughCut | null; reads: number } {
+function cutColumns(f: SeeThroughFocus, r: SeeThroughCellReader): { cut: SeeThroughCut | null; regions: readonly number[]; reads: number } {
   const room = r.regionIdAt(cellOf(f.centre[0]), cellOf(f.centre[1]), cellOf(f.centre[2]));
   const info = room === 0 ? null : r.region(room);
-  if (info === null || !info.enclosed) return { cut: null, reads: 0 };
+  if (info === null || !info.enclosed) return { cut: null, regions: [], reads: 0 };
   const y0 = info.min[1];
   const y1 = info.max[1];
   const reach = cutReach(f.padding);
@@ -411,5 +434,5 @@ function cutColumns(f: SeeThroughFocus, r: SeeThroughCellReader): { cut: SeeThro
       count++;
     }
   }
-  return { cut: count === 0 ? null : { x: ox, z: oz, width: W, depth: D, head: cellOf(f.feet + f.height), columns: take, count }, reads };
+  return { cut: count === 0 ? null : { x: ox, z: oz, width: W, depth: D, head: cellOf(f.feet + f.height), columns: take, count }, regions: [room, ...others.keys()], reads };
 }

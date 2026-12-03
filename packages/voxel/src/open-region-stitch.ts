@@ -209,6 +209,14 @@ const SEARCH_NODES = 16;
 /** The stages of an update, taken in turn from a stage that moves round, so each has the first unit of some call. */
 const STAGES = 3;
 
+/**
+ * Changes of pieces and columns the stitch remembers for {@link OpenRegionStitch.changedIn} (16 bytes each): a memory
+ * bound. A reader further behind than this many changes is told everything may have changed.
+ */
+const CHANGE_LOG = 4096;
+/** A column's change in the log: every chunk of it. */
+const ANY_Y = -0x80000000;
+
 function findSearch(parent: number[], i: number): number {
   while (parent[i] !== i) i = parent[i] = parent[parent[i]!]!;
   return i;
@@ -247,6 +255,10 @@ export class OpenRegionStitch {
   private readonly dirtyColumns = new Set<number>();
   /** Chunk columns whose sky heights changed or went since taken ({@link takeSky}), and who wants to know. */
   private readonly skyChanged = new Map<number, readonly [number, number]>();
+  /** The log of changed chunks (cx, cy, cz, the change count then), a ring; how many were logged; the last clear's count. */
+  private readonly changeLog = new Int32Array(CHANGE_LOG * 4);
+  private logged = 0;
+  private wholeAt = -1;
   private readonly skyListeners: Array<() => void> = [];
   private readonly updateListeners: Array<() => void> = [];
   private nextId = 1;
@@ -379,6 +391,7 @@ export class OpenRegionStitch {
 
   private dropPiece(p: Piece): void {
     this.pieces.delete(p.key);
+    this.logChange(p.cx, p.cy, p.cz);
     for (const node of p.nodes) {
       node.dead = true;
       const g = node.group;
@@ -414,6 +427,7 @@ export class OpenRegionStitch {
         this.arrayBytes -= col.sky.byteLength;
         this.dirtyColumns.delete(ck);
         this.skyChanged.set(ck, [p.cx, p.cz]);
+        this.logChange(p.cx, ANY_Y, p.cz);
       } else this.dirtyColumns.add(ck);
     }
   }
@@ -584,6 +598,7 @@ export class OpenRegionStitch {
     const g = this.view.grid;
     const E = g.edge;
     this.pieces.set(p.key, p);
+    this.logChange(p.cx, p.cy, p.cz);
     this.built++;
     this.nodeCount += p.nodes.length;
     this.arrayBytes += pieceBytes(p);
@@ -643,7 +658,10 @@ export class OpenRegionStitch {
         if (t > 0) col.sky[c] = Math.max(col.sky[c]!, p.cy * E + t);
       }
     }
-    if (any !== null && (!col.sent || col.sky.some((h, i) => h !== before[i]))) this.skyChanged.set(ck, [any.cx, any.cz]);
+    if (any !== null && (!col.sent || col.sky.some((h, i) => h !== before[i]))) {
+      this.skyChanged.set(ck, [any.cx, any.cz]);
+      this.logChange(any.cx, ANY_Y, any.cz);
+    }
     const se = this.view.sections.edge;
     const per = this.per;
     for (const p of col.pieces.values()) {
@@ -1055,6 +1073,36 @@ export class OpenRegionStitch {
     }
   }
 
+  private logChange(cx: number, cy: number, cz: number): void {
+    const i = (this.logged % CHANGE_LOG) * 4;
+    this.changeLog[i] = cx;
+    this.changeLog[i + 1] = cy;
+    this.changeLog[i + 2] = cz;
+    this.changeLog[i + 3] = this.version;
+    this.logged++;
+  }
+
+  /**
+   * Whether which cells of chunks `lo` … `hi` (inclusive) are solid or open may have changed since `since` (a
+   * {@link changes} read then): a piece made or dropped there, its column's sky heights changed, the stitch cleared, or
+   * the log holds too little to tell. A region's id and summary can change from afar (a merge, a split, a chunk
+   * arriving at its far end): a reader compares the regions it read ({@link region}) itself.
+   */
+  changedIn(lo: readonly number[], hi: readonly number[], since: number): boolean {
+    if (this.wholeAt >= since) return true;
+    const n = Math.min(this.logged, CHANGE_LOG);
+    if (this.logged > CHANGE_LOG && this.changeLog[(this.logged % CHANGE_LOG) * 4 + 3]! >= since) return true;
+    for (let k = 0; k < n; k++) {
+      const i = ((this.logged - 1 - k) % CHANGE_LOG) * 4;
+      if (this.changeLog[i + 3]! < since) break;
+      const x = this.changeLog[i]!;
+      const y = this.changeLog[i + 1]!;
+      const z = this.changeLog[i + 2]!;
+      if (x >= lo[0]! && x <= hi[0]! && z >= lo[2]! && z <= hi[2]! && (y === ANY_Y || (y >= lo[1]! && y <= hi[1]!))) return true;
+    }
+    return false;
+  }
+
   /** Calls `f` after every update that had work to do (regions may have changed: a reader of the summaries reads them again). */
   onUpdate(f: () => void): void {
     this.updateListeners.push(f);
@@ -1118,6 +1166,7 @@ export class OpenRegionStitch {
     this.nodeCount = 0;
     this.contacts = 0;
     this.arrayBytes = 0;
+    this.wholeAt = this.version;
     this.version++;
   }
 }

@@ -7,7 +7,8 @@
  * its floor). A pixel reads the cell its point lies in (moved a quarter cell into its face), filtered across its face's
  * plane and never across the face (so a cell's edge on a wall fades over a cell, with no hard squares, and a face never
  * takes the air's nothing in front of it); a cut ends at a cell's edge. The rest of the fade (the circle, the depth along
- * the ray, half the subject's height) is see-through.ts's, unchanged.
+ * the ray, half the subject's height) is see-through.ts's, unchanged. A change goes to the GPU as the box of cells (and
+ * the rows of columns) it touched, never as the whole texture again (region-texture.ts).
  */
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
@@ -15,6 +16,7 @@ import { SEE_THROUGH_SUBJECTS } from '@thirdlight/project-model';
 import { SEE_THROUGH_MASK_EDGE, VOXEL_SIZE_M, type SeeThroughCut } from '@thirdlight/voxel';
 
 import type { N } from './effects-tsl';
+import { uploadTextureRegion, type RegionUploadRenderer } from './region-texture';
 
 /** TSL untyped: three's typings lag the node API used here. */
 type N2 = (...a: unknown[]) => N;
@@ -57,6 +59,12 @@ export class SeeThroughCellMask {
   version = 0;
   /** Answers taken that the world's read bound stopped (diagnostics). */
   truncated = 0;
+  /** Bytes sent to the GPU so far (what a change costs, as a count). */
+  bytesUploaded = 0;
+  /** Per slot, the box of cells changed since the last upload (min x y z, max x y z in the slot; null: none). */
+  private readonly thinDirty: (number[] | null)[] = new Array<number[] | null>(SEE_THROUGH_SUBJECTS).fill(null);
+  /** Per slot, the rows of columns changed since the last upload (first, last; null: none). */
+  private readonly cutDirty: (number[] | null)[] = new Array<number[] | null>(SEE_THROUGH_SUBJECTS).fill(null);
 
   constructor() {
     this.texture = new THREE.Data3DTexture(new Uint8Array(E * E * E * SEE_THROUGH_SUBJECTS), E, E, E * SEE_THROUGH_SUBJECTS);
@@ -96,18 +104,32 @@ export class SeeThroughCellMask {
     if (empty(had) && empty(cells)) return false;
     const data = this.texture.image.data as Uint8Array;
     const base = k * E * E * E;
+    const box = (this.thinDirty[k] ??= [E, E, E, -1, -1, -1]);
+    const set = (list: Uint32Array | undefined, v: number): void => {
+      for (const i of list ?? []) {
+        data[base + i] = v;
+        const x = i % E;
+        const y = Math.floor(i / E) % E;
+        const z = Math.floor(i / (E * E));
+        box[0] = Math.min(box[0]!, x);
+        box[1] = Math.min(box[1]!, y);
+        box[2] = Math.min(box[2]!, z);
+        box[3] = Math.max(box[3]!, x);
+        box[4] = Math.max(box[4]!, y);
+        box[5] = Math.max(box[5]!, z);
+      }
+    };
     if (had !== null) {
-      for (const i of had.see) data[base + i] = 0;
-      for (const i of had.faces ?? []) data[base + i] = 0;
+      set(had.see, 0);
+      set(had.faces, 0);
     }
     const o = this.origins[k]!;
     if (cells === null || empty(cells)) o.set(0, 0, 0, 0);
     else {
-      for (const i of cells.see) data[base + i] = 255;
-      for (const i of cells.faces ?? []) data[base + i] = 255;
+      set(cells.see, 255);
+      set(cells.faces, 255);
       o.set(cells.origin[0] * VOXEL_SIZE_M, cells.origin[1] * VOXEL_SIZE_M, cells.origin[2] * VOXEL_SIZE_M, 1);
     }
-    this.texture.needsUpdate = true;
     return true;
   }
 
@@ -116,17 +138,70 @@ export class SeeThroughCellMask {
     if (had === null && cut === null) return false;
     const data = this.cutTexture.image.data as Uint8Array;
     const band = data.subarray(k * C * C, (k + 1) * C * C);
-    band.fill(0);
+    // The rows the old cut held are cleared, the new one's written: those rows go to the GPU.
+    const rows = (this.cutDirty[k] ??= [C, -1]);
     const o = this.cutOrigins[k]!;
+    if (had !== null) {
+      const span = Math.max(1, Math.ceil(Math.max(had.width, had.depth) / C));
+      const last = Math.min(C, Math.ceil(had.depth / span));
+      band.fill(0, 0, last * C);
+      rows[0] = 0;
+      rows[1] = Math.max(rows[1]!, last - 1);
+    }
     if (cut === null) o.set(0, 0, 0, 0);
     else {
       // A texel to `span` columns where the room's box is wider than the band.
       const span = Math.max(1, Math.ceil(Math.max(cut.width, cut.depth) / C));
       for (let z = 0; z < cut.depth; z++) for (let x = 0; x < cut.width; x++) if (cut.columns[x + cut.width * z] === 1) band[Math.floor(x / span) + C * Math.floor(z / span)] = 255;
+      rows[0] = 0;
+      rows[1] = Math.max(rows[1]!, Math.min(C, Math.ceil(cut.depth / span)) - 1);
       o.set(cut.x * VOXEL_SIZE_M, cut.z * VOXEL_SIZE_M, cut.head * VOXEL_SIZE_M, span * VOXEL_SIZE_M);
     }
-    this.cutTexture.needsUpdate = true;
     return true;
+  }
+
+  /**
+   * Sends what changed since the last call to the GPU: each slot's box of changed cells and rows of changed columns,
+   * through `renderer` (three's renderer on the page); without one (a test's view, a page that never drew) the whole
+   * textures are marked for three's next upload.
+   */
+  upload(renderer: unknown): void {
+    const r = renderer as Partial<RegionUploadRenderer> | null;
+    const regions = r !== null && typeof r.initTexture === 'function' && r.backend !== undefined;
+    for (let k = 0; k < SEE_THROUGH_SUBJECTS; k++) {
+      const b = this.thinDirty[k];
+      this.thinDirty[k] = null;
+      if (b !== null && b !== undefined && b[3]! >= 0) {
+        if (!regions) {
+          this.texture.needsUpdate = true;
+          this.bytesUploaded += E * E * E * SEE_THROUGH_SUBJECTS;
+        } else {
+          const w = b[3]! - b[0]! + 1;
+          const h = b[4]! - b[1]! + 1;
+          const d = b[5]! - b[2]! + 1;
+          const data = this.texture.image.data as Uint8Array;
+          const out = new Uint8Array(w * h * d);
+          for (let z = 0; z < d; z++) for (let y = 0; y < h; y++) {
+            const from = k * E * E * E + b[0]! + E * (b[1]! + y + E * (b[2]! + z));
+            out.set(data.subarray(from, from + w), w * (y + h * z));
+          }
+          this.bytesUploaded += uploadTextureRegion(r as RegionUploadRenderer, this.texture, out, { x: b[0]!, y: b[1]!, z: k * E + b[2]!, width: w, height: h, depth: d }, 1);
+        }
+      }
+      const rows = this.cutDirty[k];
+      this.cutDirty[k] = null;
+      if (rows !== null && rows !== undefined && rows[1]! >= rows[0]!) {
+        if (!regions) {
+          this.cutTexture.needsUpdate = true;
+          this.bytesUploaded += C * C * SEE_THROUGH_SUBJECTS;
+        } else {
+          const first = k * C + rows[0]!;
+          const n = rows[1]! - rows[0]! + 1;
+          const data = this.cutTexture.image.data as Uint8Array;
+          this.bytesUploaded += uploadTextureRegion(r as RegionUploadRenderer, this.cutTexture, data.subarray(first * C, (first + n) * C), { x: 0, y: first, z: 0, width: C, height: n, depth: 1 }, 1);
+        }
+      }
+    }
   }
 
   /** The cells slot `k` holds: thinned, and columns cut. */
