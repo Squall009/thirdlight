@@ -970,7 +970,8 @@ async function kitSeamsScreen(page: Page, be: E2EBackend, ids: Record<string, st
   const at = String((await mustCommand(be, 'createEntity', { sceneId: 'scene-main', parentId: null, kind: 'group', name: 'Wainscot', transform: { position: made.middle } }, { clientId: 'pictures' }))['createdId']);
   await page.locator(`.tl-hierarchy__list li[data-entity-id="${at}"]`).waitFor({ timeout: 30_000 }).catch(() => undefined);
   await select(page, at);
-  await frame(page, 2);
+  // Moved in from where F puts the view: the rails are a few centimetres across.
+  await frame(page, -3);
   await select(page, ids['marker']!);
   const w = await until(page, async () => sceneSettled(page));
   return shoot(page, file, w, facts('kit-seams', { made: made.facts }), id, 'the seam kit\'s wall in view, the Scene view settled');
