@@ -424,12 +424,19 @@ describe('open regions stitched across chunks', () => {
     const room = s.regionAt(8, 6, 8)!;
     expect(room.enclosed).toBe(true);
     const walkedBefore = s.stats().built;
+    const since = s.changes;
+    expect(s.changedIn([0, 0, 0], [2, 1, 2], since)).toBe(false);
     // Dig through the back wall (chunk 0,0,0 only): the room joins the street.
     w.fill([10, 6, 14, 11, 7, 14], AIR);
     const derives = w.derives;
     w.derive(0, 0, 0);
     s.touch(0, 0, 0);
     s.update();
+    // What changed is told by chunk: the dug chunk's box (and its column's) says so, a box of chunks apart does not.
+    expect(s.changedIn([0, 0, 0], [0, 0, 0], since)).toBe(true);
+    expect(s.changedIn([0, 1, 0], [0, 1, 0], since)).toBe(true);
+    expect(s.changedIn([1, 0, 1], [2, 1, 2], since)).toBe(false);
+    expect(s.changedIn([0, 0, 0], [0, 0, 0], s.changes)).toBe(false);
     expect(w.derives - derives).toBe(1);
     expect(s.stats().built - walkedBefore).toBe(1);
     const merged = s.regionAt(8, 6, 8)!;

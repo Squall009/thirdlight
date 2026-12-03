@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { chunkGrid, createDenseChunk, localIndex, ROLE_TRAITS, VOXEL_ROLE, type DenseChunk, type RoleTraits } from '@thirdlight/voxel';
+import { chunkGrid, createDenseChunk, localIndex, packSeeThroughFocus, ROLE_TRAITS, VOXEL_ROLE, type DenseChunk, type RoleTraits, type SeeThroughFocus } from '@thirdlight/voxel';
 import { roleOverlayGeometry, roleTintLegend, roleTints } from './debug-overlay-geometry';
 import { SceneVoxelViews } from '../viewport/scene-voxel-views';
 import type { SceneVoxelsIn } from './scene-voxels-wire';
@@ -82,9 +82,13 @@ describe('the Scene view\'s voxel views on the page', () => {
     expect(parent.children.length).toBe(0);
     // A worker started later is told the views on and where the subjects stand.
     views.set({ regions: false, walk: true, roles: true });
-    views.rooms.focus([new THREE.Vector3(1, 2, 3), null]);
+    const focus: SeeThroughFocus = { eye: [1, 12, -7], centre: [1, 2, 3], feet: 1.125, height: 1.75, radius: 0.25, circle: 2.5, margin: 0.25, padding: 0.25, perspective: true, cut: true, forward: [0, -0.75, 0.75] };
+    views.rooms.focus([focus, null]);
     const later: SceneVoxelsIn[] = [];
     views.started((m) => later.push(m));
-    expect(later).toEqual([{ t: 'views', views: { regions: false, walk: true, roles: true } }, { t: 'roomFocus', n: 1, cells: [2, 4, 6] }]);
+    const cells: number[] = [];
+    packSeeThroughFocus(focus, cells);
+    expect(cells.slice(0, 3)).toEqual([2, 4, 6]);
+    expect(later).toEqual([{ t: 'views', views: { regions: false, walk: true, roles: true } }, { t: 'roomFocus', n: 1, cells }]);
   });
 });

@@ -28,6 +28,11 @@
  *   the walls under it (voxel roof-words.ts), so the choice it held is gone.
  * - **One texture set a kit** (one trim sheet or one material for every
  *   piece): the kit check's rule, never a refusal here.
+ * - **A kit may name a project material** (`material`, format 2): its
+ *   pieces draw that material's texture set (colour, normal, ORM and its
+ *   colour, roughness and metalness), so their GLBs need no images of their
+ *   own; without one they draw their GLB's own material, as before. A
+ *   material the project lacks is a kit-check problem, never a refusal.
  * - **A kit belongs to a material type** (wood, stone), never to one
  *   material: every material of the type shares its instanced pieces.
  * - **Slot ids are opaque here.** The case catalogue names them; a kit
@@ -44,9 +49,12 @@
  *   every model does and a re-import that changes the bytes is visible.
  *
  * The record is versioned (`kitFormat`). Format 1 is final (the owner
- * approved the role spec and texture layout it serves as v1): any other
- * format is refused rather than read in part, unknown fields are refused,
- * and a later format only adds fields. The
+ * approved the role spec and texture layout it serves as v1); format 2 adds
+ * `material` and nothing else. A newer format is refused rather than read in
+ * part, unknown fields are refused, and a later format only adds fields. A
+ * kit is written at the lowest format that holds its fields (a kit without a
+ * material stays format 1, byte for byte), so an engine that reads only
+ * format 1 still opens every kit that does not need format 2. The
  * canonicalizer rebuilds the record field by field, so a field added here
  * must be added to {@link canonicalVoxelKit} too (a round-trip test lists every
  * field).
@@ -61,8 +69,22 @@ import { DIGEST_RE } from './content-helpers';
 import { ID_RE, isValidName } from './validate';
 import type { VoxelKitSheetLayout } from './voxel-trim-layout';
 
-/** The kit record's format, final: a later format adds fields only; a reader refuses any format but the one it knows. */
-export const VOXEL_KIT_FORMAT = 1;
+/**
+ * The newest kit record format this engine reads and writes (1: the slots, final; 2: adds `material`). A later format
+ * adds fields only; a reader refuses a format newer than its own.
+ */
+export const VOXEL_KIT_FORMAT = 2;
+
+/**
+ * The texture slots of a kit's material its pieces draw (a project material's `textures` keys): colour, tangent
+ * normal and ORM (occlusion R, roughness G, metalness B, as glTF packs them). Its other slots are not drawn on pieces.
+ */
+export const KIT_MATERIAL_TEXTURE_SLOTS = Object.freeze(['map', 'normalMap', 'ormMap'] as const);
+
+/** The format a kit is written at: the lowest that holds its fields (format 2 only for a kit naming a material). */
+export function voxelKitFormatOf(k: { readonly material?: string }): 1 | 2 {
+  return k.material !== undefined ? 2 : 1;
+}
 
 /** JSON as a kit's game data holds it. */
 /** A kit's game data (opaque JSON, `game-data.ts`). */
@@ -118,7 +140,8 @@ export interface VoxelKitDamage {
 }
 
 export interface VoxelKit {
-  kitFormat: typeof VOXEL_KIT_FORMAT;
+  /** 1, or 2 for a kit naming a `material` (canonical: {@link voxelKitFormatOf}). */
+  kitFormat: 1 | 2;
   voxelKitId: string;
   name: string;
   /** The kit's own revision (a positive integer the author moves). */
@@ -141,6 +164,12 @@ export interface VoxelKit {
   sheetLayout?: VoxelKitSheetLayout;
   /** Its damage stages and crack texture (absent: the engine's). */
   damage?: VoxelKitDamage;
+  /**
+   * The project material (a materialId) whose texture set every piece draws: its colour, normal and ORM maps and
+   * its colour, roughness and metalness, at the pieces' own UVs (a trim kit's at the world-anchored U). Absent: each
+   * piece draws its GLB's own material. Format 2.
+   */
+  material?: string;
   /** The game's own data for the whole kit, never read by the engine. */
   gameData?: VoxelKitJson;
 }
@@ -170,7 +199,7 @@ export const VOXEL_KIT_LIMITS = Object.freeze({
   sheetSizeMax: 16384,
 });
 
-const KIT_FIELDS = ['kitFormat', 'voxelKitId', 'name', 'version', 'materialType', 'materials', 'slots', 'jitter', 'trimLayout', 'sheetLayout', 'damage', 'gameData'];
+const KIT_FIELDS = ['kitFormat', 'voxelKitId', 'name', 'version', 'materialType', 'materials', 'slots', 'jitter', 'trimLayout', 'sheetLayout', 'damage', 'material', 'gameData'];
 /** Fields format 1 once had: a stored kit holding one still opens; it is read past and never written again. */
 const KIT_WITHDRAWN_FIELDS = ['wallTopFill'];
 const SHEET_FIELDS = ['size', 'pxPerMetre', 'regions'];
@@ -297,13 +326,13 @@ function slot(v: unknown, path: string, errors: ModelErrorV2[]): void {
 
 /** Validate one kit's shape (what its case, section and asset ids name is the kit check's, never refused here). */
 export function validateVoxelKit(v: unknown, path: string, errors: ModelErrorV2[]): void {
-  if (!isPlainObject(v)) return err(errors, 'field_type', path, 'a voxel kit is {kitFormat, voxelKitId, name, version, materialType, slots, materials?, jitter?, trimLayout?, sheetLayout?, damage?, gameData?}', v, 'object');
+  if (!isPlainObject(v)) return err(errors, 'field_type', path, 'a voxel kit is {kitFormat, voxelKitId, name, version, materialType, slots, materials?, jitter?, trimLayout?, sheetLayout?, damage?, material?, gameData?}', v, 'object');
   // The format first: a newer kit is refused whole, never read in part.
   const f = v['kitFormat'];
   if (f === undefined) return err(errors, 'field_missing', `${path}/kitFormat`, 'kitFormat is required', undefined, String(VOXEL_KIT_FORMAT));
-  if (f !== VOXEL_KIT_FORMAT) {
+  if (f !== 1 && f !== 2) {
     const newer = typeof f === 'number' && Number.isInteger(f) && f > VOXEL_KIT_FORMAT;
-    return err(errors, newer ? 'kit_format_unsupported' : 'field_value', `${path}/kitFormat`, newer ? `kit format ${f} is newer than this engine reads (${VOXEL_KIT_FORMAT})` : `kitFormat is ${VOXEL_KIT_FORMAT}`, f, String(VOXEL_KIT_FORMAT));
+    return err(errors, newer ? 'kit_format_unsupported' : 'field_value', `${path}/kitFormat`, newer ? `kit format ${f} is newer than this engine reads (${VOXEL_KIT_FORMAT})` : `kitFormat is 1 or ${VOXEL_KIT_FORMAT}`, f, `1-${VOXEL_KIT_FORMAT}`);
   }
   fields(v, KIT_FIELDS, path, 'voxel kit', errors, KIT_WITHDRAWN_FIELDS);
   id(v['voxelKitId'], `${path}/voxelKitId`, 'voxelKitId', errors);
@@ -329,6 +358,8 @@ export function validateVoxelKit(v: unknown, path: string, errors: ModelErrorV2[
   sheetLayout(v['sheetLayout'], `${path}/sheetLayout`, errors);
   if (v['trimLayout'] !== undefined && v['sheetLayout'] !== undefined) err(errors, 'field_value', `${path}/sheetLayout`, 'a kit names a trimLayout or declares its own sheetLayout, not both', v['sheetLayout']);
   damage(v['damage'], `${path}/damage`, errors);
+  // Which material it names is the kit check's (one the project lacks draws the GLBs' own looks), never refused here.
+  if (v['material'] !== undefined) id(v['material'], `${path}/material`, 'material (a materialId)', errors);
   validateGameData(v['gameData'], `${path}/gameData`, errors);
   const slots = v['slots'];
   if (!isPlainObject(slots)) return err(errors, slots === undefined ? 'field_missing' : 'field_type', `${path}/slots`, 'slots is {caseId: {meshes, gameData?}}', slots, 'object');
@@ -388,7 +419,7 @@ function byKey<T, U>(rec: Record<string, T>, f: (v: T) => U): Record<string, U> 
  */
 export function canonicalVoxelKit(k: VoxelKit): VoxelKit {
   return {
-    kitFormat: k.kitFormat,
+    kitFormat: voxelKitFormatOf(k),
     voxelKitId: k.voxelKitId,
     name: k.name,
     version: k.version,
@@ -407,6 +438,7 @@ export function canonicalVoxelKit(k: VoxelKit): VoxelKit {
     ...(k.trimLayout !== undefined ? { trimLayout: k.trimLayout } : {}),
     ...(k.sheetLayout !== undefined ? { sheetLayout: canonicalSheetLayout(k.sheetLayout) } : {}),
     ...(k.damage !== undefined && Object.keys(canonicalDamage(k.damage)).length > 0 ? { damage: canonicalDamage(k.damage) } : {}),
+    ...(k.material !== undefined ? { material: k.material } : {}),
     ...(k.gameData !== undefined ? { gameData: canonicalJsonValue(k.gameData) as VoxelKitJson } : {}),
   };
 }

@@ -98,7 +98,7 @@ describe('voxel kit commands', () => {
 
   it('refuses a newer format, unknown fields and malformed arguments, and changes nothing', () => {
     const s = fresh();
-    expect(refused(s, 'setVoxelKit', { kit: { ...KIT, kitFormat: 2 } })).toMatchObject({ code: 'kit_format_unsupported', path: '/args/kit/kitFormat' });
+    expect(refused(s, 'setVoxelKit', { kit: { ...KIT, kitFormat: 3 } })).toMatchObject({ code: 'kit_format_unsupported', path: '/args/kit/kitFormat' });
     expect(refused(s, 'setVoxelKit', { kit: { ...KIT, pieces: {} } })).toMatchObject({ code: 'field_unexpected', path: '/args/kit/pieces' });
     expect(refused(s, 'setVoxelKit', { kit: { ...KIT, slots: { 'edge-out-top': { meshes: [] } } } }).path).toBe('/args/kit/slots/edge-out-top/meshes');
     expect(refused(s, 'setVoxelKit', { kit: KIT, extra: 1 }).code).toBe('field_unexpected');

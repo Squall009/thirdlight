@@ -10,6 +10,7 @@ import { chunkGrid } from './coords';
 import { ALL_DERIVED_PARTS } from './record';
 import type { StreamEvent } from './voxel-streamer';
 import type { FarEvent } from './far-field';
+import { packSeeThroughFocus } from './see-through-cells';
 
 function feed(): { feed: ChunkDrawFeed; emit(e: StreamEvent): void; parts: Map<string, number>; joins: Map<string, JoinedDraw | null> } {
   const grid = chunkGrid(32);
@@ -117,16 +118,28 @@ describe('ChunkDrawBatcher', () => {
       get changes() {
         return changes;
       },
-      regionAt: (x: number) => (summaries++, x < 10 ? { id: 7, enclosed: !roomOpen } : { id: 1, enclosed: false }) as never,
+      regionAt: (x: number) => (summaries++, x < 10 ? { id: 7, enclosed: !roomOpen, min: [0, 0, 0], max: [9, 4, 9], cells: 300 } : { id: 1, enclosed: false, min: [10, 0, 0], max: [99, 9, 99], cells: 9000 }) as never,
       boxesOf: () => [[0, 0, 0, 4, 4, 9] as const, [5, 0, 0, 9, 4, 4] as const],
       onUpdate: (u: () => void) => void updated.push(u),
+      // Every cell open: no see-through cells (see-through-cells.test.ts tests them).
+      solidAt: () => false,
+      regionIdAt: () => 0,
+      region: () => null,
+      changedIn: () => true,
     };
+    const pts = (...cells: [number, number, number][]): number[] => {
+      const out: number[] = [];
+      for (const [x, y, z] of cells) packSeeThroughFocus({ eye: [x * 0.5, 10, z * 0.5 - 10], centre: [(x + 0.5) * 0.5, (y + 0.5) * 0.5, (z + 0.5) * 0.5], feet: y * 0.5, height: 0.5, radius: 0.2, circle: 1, margin: 0.25, padding: 0.3, perspective: true, cut: false, forward: [0, -0.7, 0.7] }, out);
+      return out;
+    };
+    const roomsOf = (x: ChunkDrawBatch): unknown => (x.rooms === undefined ? undefined : { focus: x.rooms.focus, rooms: x.rooms.rooms });
     const b = new ChunkDrawBatcher('w', f.feed, 16, (x) => sent.push(x), { schedule: (fn) => (flush = fn), rooms });
-    b.setFocus(1, [2, 1, 2, 20, 1, 2]);
+    b.setFocus(1, pts([2, 1, 2], [20, 1, 2]));
     flush();
-    expect(sent.map((x) => x.rooms)).toEqual([{ focus: 1, rooms: [{ id: 7, boxes: [0, 0, 0, 4, 4, 9, 5, 0, 0, 9, 4, 4] }, null] }]);
+    expect(sent.map(roomsOf)).toEqual([{ focus: 1, rooms: [{ id: 7, boxes: [0, 0, 0, 4, 4, 9, 5, 0, 0, 9, 4, 4] }, null] }]);
+    expect(sent[0]!.rooms!.cells.map((c) => [c.see.length, c.cut])).toEqual([[0, null], [0, null]]);
     // The subject moved within the room: the same answer, nothing sent.
-    b.setFocus(2, [3, 1, 2, 20, 1, 2]);
+    b.setFocus(2, pts([3, 1, 2], [20, 1, 2]));
     flush();
     expect(sent.length).toBe(1);
     // The regions updated with no change for the room: read again, nothing sent; then the room opened (a wall dug).
@@ -138,12 +151,62 @@ describe('ChunkDrawBatcher', () => {
     changes++;
     for (const u of updated) u();
     flush();
-    expect(sent.at(-1)!.rooms).toEqual({ focus: 2, rooms: [null, null] });
+    expect(roomsOf(sent.at(-1)!)).toEqual({ focus: 2, rooms: [null, null] });
     // With nothing changed, a flush reads nothing.
     const read = summaries;
     flush();
     expect(summaries).toBe(read);
   });
+  it('chooses again only the focus points whose cells a region update reached (a count, not a time)', () => {
+    const f = feed();
+    let flush: () => void = () => undefined;
+    // Two subjects 100 m apart in the open; the regions' log of changed chunks as the stitch keeps it.
+    let changes = 1;
+    const log: { c: number[]; at: number }[] = [];
+    const updated: Array<() => void> = [];
+    const rooms = {
+      get changes() {
+        return changes;
+      },
+      regionAt: () => ({ id: 1, enclosed: false, min: [-999, 0, -999], max: [999, 99, 999], cells: 1e6 }) as never,
+      boxesOf: () => [],
+      onUpdate: (u: () => void) => void updated.push(u),
+      solidAt: (_x: number, y: number) => y < 0,
+      regionIdAt: () => 1,
+      region: () => null,
+      changedIn: (lo: readonly number[], hi: readonly number[], since: number) => log.some((e) => e.at >= since && e.c.every((v, a) => v >= lo[a]! && v <= hi[a]!)),
+    };
+    const at = (x: number): number[] => {
+      const out: number[] = [];
+      packSeeThroughFocus({ eye: [x, 10, -10], centre: [x, 0.9, 0], feet: 0, height: 1.8, radius: 0.3, circle: 1, margin: 0.25, padding: 0.3, perspective: true, cut: false, forward: [0, -0.7, 0.7] }, out);
+      return out;
+    };
+    const b = new ChunkDrawBatcher('w', f.feed, 16, () => undefined, { schedule: (fn) => (flush = fn), rooms });
+    const update = (chunk: number[] | null): void => {
+      if (chunk !== null) log.push({ c: chunk, at: changes });
+      changes++;
+      for (const u of updated) u();
+      flush();
+    };
+    b.setFocus(1, [...at(0), ...at(100)]);
+    flush();
+    expect(b.subjectsChosen).toBe(2);
+    // Chunks streamed in far from both: neither chosen again.
+    update([40, 0, 40]);
+    update(null);
+    expect(b.subjectsChosen).toBe(2);
+    // A chunk beside the first subject: it alone.
+    update([0, 0, 0]);
+    expect(b.subjectsChosen).toBe(3);
+    // A chunk beside the second (x 100 m: cell 200).
+    update([200 >> f.feed.grid.shift, 0, 0]);
+    expect(b.subjectsChosen).toBe(4);
+    // One subject moved: it alone.
+    b.setFocus(2, [...at(0.5), ...at(100)]);
+    flush();
+    expect(b.subjectsChosen).toBe(5);
+  });
+
   it("sends a grid's shut openings that stop light as a whole set when it changes, and never the same set twice", () => {
     const f = feed();
     const sent: ChunkDrawBatch[] = [];

@@ -27,6 +27,7 @@ import {
   PIECE_STAGGER,
   PIECE_STAGGER_FRAMES,
   ROOF_EDGE_CASE_IDS,
+  SEAM_CASE_IDS,
   VOXEL_ROLE,
   WORLD_RULES,
   type CaseDef,
@@ -41,6 +42,7 @@ function placedBy(c: CaseDef): string {
   if ((EDGE_CASE_IDS as readonly string[]).includes(c.id)) return c.id.startsWith('corner-') ? 'the edge pass, one piece a lattice corner, yaw 0–3' : 'the edge pass, one piece a 0.5 m lattice edge, yaw 0–3';
   if ((ROOF_EDGE_CASE_IDS as readonly string[]).includes(c.id)) return 'the roof mesher, on roof plane cells';
   if (c.id === DAMAGE_PIECE_SLOTS[2] || c.id === DAMAGE_PIECE_SLOTS[3]) return `the damage rule, several a face, on an intact face opening toward a hole at stage ${c.id === DAMAGE_PIECE_SLOTS[2] ? 2 : 3}`;
+  if ((SEAM_CASE_IDS as readonly string[]).includes(c.id)) return 'the seam finder, one piece a 0.5 m seam edge from each material\'s kit that fills it, yaw 0–3';
   throw new Error(`no pass places ${c.id}`);
 }
 

@@ -14,7 +14,7 @@ What you make for one material type (wood, stone, …):
 |---|---|---|
 | **Base tiles**, one set a material | the tiling texture of the voxel faces: one repeat is a **4 × 4 m wall** | 4096 × 4096 px (1024 px/m) |
 | **The kit's texture set**, one a kit | the sheet (or bakes) every piece of the kit uses | the kit's own layout, e.g. 2048² at 1024 px/m |
-| **The kit's meshes** | one GLB, one node a piece, filling any of the 17 slots | ≤ 48 / 64 / 32 triangles a piece (edges / corners and roofs / damage) |
+| **The kit's meshes** | one GLB, one node a piece, filling any of the 19 slots | ≤ 48 / 64 / 32 triangles a piece (edges / corners and roofs / damage) |
 | **The kit record** | `setVoxelKit {kit}`: slots → meshes, jitter, sheet layout, damage stages | a few kB |
 | A crack map (optional) | the kit's own crack pattern over one 4 × 4 m tile | 512² or larger, red channel |
 
@@ -272,6 +272,19 @@ nosing): it is the edge seen most.
 8. **Damage pieces** (`damage-stage-2`, `damage-stage-3`): one fragment each,
    centred on the face toward the hole (+z in the engine, −Y in Blender); the
    engine spreads several over every face round the hole and spins them.
+9. **Seams** (`seam-horizontal`, `seam-vertical`): how to make one. A seam is
+   the line where two materials of one role meet on a flat wall: a stone
+   wainscot under plaster, a tiled splashback beside it. Model a rail (a dado
+   rail, a plinth's cap, a tile trim) 0.5 m along +x on the anchor cell's top
+   front edge (glTF (0, 0.25, 0.25), lying on the face toward +z), standing
+   proud of the face and a centimetre into it; one rail serves both slots
+   (`seam-vertical` borrows it at rotation 9, standing up the cell's +x front
+   edge). Put the slots in the kit of the material that carries the line, not
+   in the kit of the material it meets: each of the two kits that fills it
+   draws, and Problems name the place where both do. The faces either side
+   stay plain voxel faces; at a wall's corner the seam ends at its cell's
+   edge, where the corner's vertical edge piece stands. A seam is not placed
+   where either face looks into a door or window gap.
 
 **Openings.** Next to an `opening` cell (a door or window gap) the edge
 slots are still drawn, cut flush 4 mm inside the faces toward the opening:
@@ -338,7 +351,11 @@ Map node, the ORM through Separate Color: G to Roughness, B to Metallic, R to
 the glTF Material Output group's Occlusion), or headless pass
 `--sheet <folder>` holding `albedo.png`, `normal.png` and `orm.png`. A
 material still showing the UV guide is written as a placeholder (no
-images; the pieces then draw a stand-in colour). The record names every mesh by the GLB's SHA-256,
+images; the pieces then draw a stand-in colour). Or keep the models
+image-free and the sheet as texture assets of its own: import the three
+maps, make a project material wearing them (`map`, `normalMap`, `ormMap`)
+and name it in the kit's `material` ([Voxel kits](kits.md)); the pieces
+draw that material's set. The record names every mesh by the GLB's SHA-256,
 with each borrowing slot's rotation, each mesh's weight and mirror, and the
 `tl_kit` fields. It prints triangles a mesh and in all.
 

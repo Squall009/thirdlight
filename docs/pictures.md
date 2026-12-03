@@ -61,7 +61,7 @@ one line of what to look for.
   **L40–L41 are shores close** (water run), where the water's reach to its banks is judged: L40 the bench river's
   east bank from 4.5 m off its middle looking downstream, L41 a town pond (lot (6, 4), without the cover run's shelf or
   reeds) from over its water down onto its east waterline under the stone rim.
-- **E1–E21, editor screens**, 1600 × 900: the editor with a scene, structure mode, a water body, a spline road (a
+- **E1–E26, editor screens**, 1600 × 900: the editor with a scene, structure mode, a water body, a spline road (a
   fresh backend's made yard), the voxel world page and Play with the Profiler (staging's town), and the world mode
   (E7, on the yard: a hill raised, smoothed and painted there by the strokes the mode's brush sends, then one
   Add stroke dragged with the real pointer; the view before that drag is kept beside it in the raw folder as
@@ -132,7 +132,22 @@ one line of what to look for.
   placement and its preview read; not sent). Then the world is taken out by the project's undo (its folder removed)
   and the image's folder deleted; the facts hold the create's answer (its box, cells, files and the write's counts)
   and the preview's text. The Scene view keeps drawing a fluid (its motion); its settle signal does not count those
-  frames. E7, E8, E9, E10 and E11 each open the editor anew (a browser context of their own), so each frames its view
+  frames. A kit textured by a project material (E22, last on the made yard, `kit-material-screen.ts`): the bench
+  stone kit's model (placeholder pieces with UVs and no image) and a placeholder timber sheet's three PNG maps
+  imported into the yard's project from files, a project material wearing the maps, a kit (the stone kit's slots)
+  naming that material, and the house's brick, roof and stone materials naming the kit; the house framed and the
+  picture taken once the Scene view's stamp says the kit's material loaded its sheet (the facts hold the kit's and
+  materials' states). Material seams on a wainscot wall (E23, after E22, `kit-seam-screen.ts`): an L of wall laid
+  free in the yard by `editVoxels` fills (panelling under plaster, a tiled panel set into the long arm), a dado rail
+  made in code (one placeholder GLB, 18 triangles, no image) imported from a file and a seam kit filling both seam
+  slots with it (the vertical by a rotation), named by the panelling's and the tile's materials (never the house's);
+  an object made at the wall's middle framed, the picture taken once the Scene view settled. See-through on the
+  yard's house (E24–E26, `seeThroughScreens`, one page of their own): a box of a person's size laid in the
+  ground-floor room by a command, selected, framed and backed off four wheel steps, the toolbar's see-through preview
+  switched on with the real pointer; E26 as framed (the two-storey house, no cut-away), then the view orbited with
+  real left drags to look down at about 55° (E24) and about 10° (E25); each taken once the box's fade eased in with
+  cells chosen for it (the facts hold the pitch and the cell counts). E7, E8, E9, E10, E11,
+  E22 and E23 each open the editor anew (a browser context of their own), so each frames its view
   from the editor's opening view whichever screens were taken before it; E1–E4 share one page, each framed from
   the one before.
 
@@ -141,7 +156,7 @@ texture level loading and the light volume settled (world pictures); the Scene v
 with no frame wanted, the page's `settle`, or Play's counts still and the light volume settled (screens). A
 picture that does not settle in time is kept as `<id>-…-UNSETTLED.png` and listed "did not settle: <what>".
 
-Changing the list: add an entry (a new id, never a reused one), keep it about 30 pictures (the owner's default; 36 with 47b.7's two, 47b.9's two, 47b.10's one and 47b.13's one; 38 with 47p.5's two, 39 with 47p.8's E11, 40 with 47c.5's E12, 41 with 47c.7's E13, 42 with 48.5's E14, 43 with 48.6's E15, 52 with 49a.0's water cameras L29–L36 and E16, 54 with 49b.4's E17 and E18, 57 with 49f.9's natural ground L37–L39, the plan's new cameras for the hills, a bank and a cave, 59 with 49f.10's shores L40 and L41, a river bank and a pond shore, 61 with 49f.11's E19 and E20, a world from a heightmap and its form, 62 with 49f.9's E21, that world's ground up close),
+Changing the list: add an entry (a new id, never a reused one), keep it about 30 pictures (the owner's default; 36 with 47b.7's two, 47b.9's two, 47b.10's one and 47b.13's one; 38 with 47p.5's two, 39 with 47p.8's E11, 40 with 47c.5's E12, 41 with 47c.7's E13, 42 with 48.5's E14, 43 with 48.6's E15, 52 with 49a.0's water cameras L29–L36 and E16, 54 with 49b.4's E17 and E18, 57 with 49f.9's natural ground L37–L39, the plan's new cameras for the hills, a bank and a cave, 59 with 49f.10's shores L40 and L41, a river bank and a pond shore, 61 with 49f.11's E19 and E20, a world from a heightmap and its form, 62 with 49f.9's E21, that world's ground up close, 63 with 49f.13's E22, a kit textured by a project material, 64 with 49f.14's E23, material seams on a wainscot wall, 67 with 49f.15's E24–E26, see-through from a steep and a level camera and in a two-storey house),
 and say in the phase's results what was added or dropped.
 
 ## Running it

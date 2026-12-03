@@ -1,15 +1,15 @@
 # Phase 46 brief (shared by every item agent; sub-phases 46a → 46b → 46c)
 
-WORKING COPY (from 49a on): the work is built on the branch of the current sub-phase (`phase-49f-b`, made from origin/main
-at c2e0ad71; 49 and 49f-a merged) in the
+WORKING COPY (from 49a on): the work is built on the branch of the current sub-phase (`phase-49f-c`, made from origin/main
+at c6fdcdb6; 49, 49f-a and 49f-b merged) in the
 worktree /home/dadmin/projects/thirdlight-p45 (own node_modules and dist/). Work, build, test and gate ONLY there
-(`cd /home/dadmin/projects/thirdlight-p45`). Commit to `phase-49f-b` and `git push origin phase-49f-b`. NEVER commit to,
+(`cd /home/dadmin/projects/thirdlight-p45`). Commit to `phase-49f-c` and `git push origin phase-49f-c`. NEVER commit to,
 push, merge into or rebase onto `main`, and NEVER build, test, run a gate or write in /home/dadmin/projects/thirdlight:
 that is main's checkout and production (thirdlight.service runs its dist/). The merge into main and the deploy are the
 lead's, at the sub-phase's close, on the owner's word only. tools/gate.sh in the worktree shares the one gate lock and log folder with
 main, so one gate at a time still holds.
-CURRENT PHASE: 49f-b, no voxels seen: ground, water and heightmaps (docs/plan-phase-49f.md, items 49f.9–49f.11; the
-lead's prompt names your item; the "49f" and "49f-b" sections at the very end are your rules, with the "49a" section). The sections before
+CURRENT PHASE: 49f-c, kits and see-through on voxels (docs/plan-phase-49f.md, items 49f.13–49f.15; the lead's prompt
+names your item; the "49f", "49f-b" and "49f-c" sections at the very end are your rules, with the "49a" section). The sections before
 are history: read only the ones the 49f section names. NEVER start a close, a merge, or a later sub-phase.
 TESTS AND GATES (from 47T on; AGENTS.md "Tests and the gate" is the rule, and it replaces every older gate, e2e and rerun
 line of this brief): unit tests prove behaviour (commands over HTTP in Node count); the boot check
@@ -750,3 +750,22 @@ these changes:
 - Work folder ~/.cache/thirdlight-phase49f/work/<item>/progress.txt; TMPDIR ~/.cache/tmp/<item>. D-rows continue at
   D934 (block D900–D949; grep both audit files first).
 - LIGHTING IS NOT CHANGED in 49f-b (49g's).
+
+49f-c (owner: 49f-b closed and merged 2026-12-02, c6fdcdb6, on the owner's overnight word). CURRENT SUB-PHASE = 49f-c:
+§4's 49f-c rows (49f.13 kits textured by a project material X5 and extensible optional detail rules X6, 49f.14 material
+seams on flat walls X7, 49f.15 see-through rebuilt for voxels) are the CONTRACT (NEVER edit §4: progress only in §8,
+results in §9). The "49f" and "49f-b" sections hold (slow-list files an item touches run before its check; owner stops
+logged, not built), with these changes:
+- FORMATS: X5, X6, X7 exactly as §3 words them, each only in the item that builds it (the kit format's versioned,
+  add-only step: docs/architecture/voxel-kit-format.md). Anything else stored, shipped or validated is an OWNER STOP.
+- The owner's notes (2026-12-02): seams have NO winner rule — where both materials' kits fill the seam slot both draw and
+  the editor warns (Problems: the two materials and the place); the see-through keeps its ROUND fade with its diameter a
+  setting, cut from the voxel cells and wall runs between the camera and the subject inside the circle (tracked by the
+  cells, not whole wall sections), floors and anything beside or behind the subject solid, and the automatic cut-away
+  of roofs and of the walls and floors of storeys above the player kept; the aim is a cost below today's at low.
+- PICTURES: the baseline is 49f-b's pack ~/.cache/thirdlight-pictures/gate-phase-20261202-204902/ (E6 and L16 there
+  are retakes). E13 (the cut-away house) and new ids for kits, seams and see-through; never a reused id.
+- Game repos are never test fixtures: Temporal's case (G18, G28) is rebuilt on a neutral kit.
+- Work folder ~/.cache/thirdlight-phase49f/work/<item>/progress.txt; TMPDIR ~/.cache/tmp/<item>. D-rows continue at the
+  next free number (grep both audit files; block D900–D949).
+- LIGHTING IS NOT CHANGED in 49f-c (49g's).

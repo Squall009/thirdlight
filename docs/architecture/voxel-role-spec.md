@@ -11,7 +11,12 @@ freeze commit is in plan 46c's 46c.16 progress row. From here a change to the ca
 with an owner note, never a silent edit, and a new case only adds a slot; Blender templates, spec sheets, the manual
 and art-factory requests may treat the case list as fixed.
 
-The page matches the engine's edge catalogue `edges-draft` v3 (17 cases; its v1, the id a label nothing stores;
+**Owner note (2026-12-02, plan 49f §3 X7):** two seam slots added, add-only (§7a): a horizontal and a vertical seam
+where two construction materials of the same role meet on one flat plane, dressed from the seam slot of the kit of each
+material that has one, with **no winner rule** (where both kits fill it both draw and Problems names the place). The
+catalogue went to v4 (rules `edges` v8); no other case, rule or slot moved.
+
+The page matches the engine's edge catalogue `edges-draft` v4 (19 cases; its v1 and X7's two seams, the id a label nothing stores;
 `packages/voxel/src/kit-case-catalogue.ts`), and a test (`tools/voxel-bench/role-spec-doc.test.ts`) fails when the
 page and the catalogue disagree on a case, its facts or the numbers below. Sources: [plan 46c](../plan-phase-46c.md)
 §6c and the decision log (OWNER 2026-11-04, -05, -06 entries); [plan 45](../plan-phase-45.md) §1, §7 (owner
@@ -19,7 +24,7 @@ page and the catalogue disagree on a case, its facts or the numbers below. Sourc
 roofs, damage) and its §3.9 (the kit record). The texture layout is its own page: [voxel-trim-layout.md](voxel-trim-layout.md).
 
 **How to read this page.** §1–§3 say what is stored, the one rule (no piece on a flat face) and who dresses a piece.
-§4 explains the diagrams. §5–§7 list the 17 cases (edges and corners, roof edges, damage); each case is a kit
+§4 explains the diagrams. §5–§7a list the 19 cases (edges and corners, roof edges, damage, seams); each case is a kit
 **slot** and opens with the same block of facts (generated from the engine), then a small diagram. §8–§11 are about
 kits: slots, jitter, the near ring, decals. §12 is for kit artists (Blender). §13 says what is out of scope or moved,
 §14 lists known gaps, §15 what the owner approved, §16 the decided defaults.
@@ -66,7 +71,9 @@ texture (texture layout §2). **No piece is ever placed on a flat face.** Detail
 - on a **lattice edge** (the 0.5 m line where four cells meet) that the cells round it make exposed;
 - on a **lattice corner** (the point where eight cells meet) the same way;
 - on the edges of a **sloped roof's planes** (ridge, eave, verge, hip, valley);
-- on the intact faces round a **damage hole** (§7).
+- on the intact faces round a **damage hole** (§7);
+- on the line where **two materials of one role meet on a flat wall** (§7a, X7): the seam is the one place a piece
+  lies on a flat plane, and only where two materials make a line across it.
 
 Each piece is its own instance a 0.5 m edge or a corner: no merged run geometry, no hand-made lengths. Pieces are
 drawn in the near ring only (level 0); from level 1 out the edges are plain square voxels (§10).
@@ -530,6 +537,61 @@ for stages 2 and 3, a stage set to null is not used, an integrity in no stage dr
    # # f # #
 ```
 
+## 7a. Seams: two materials on a flat wall (2 cases; X7, owner 2026-12-02)
+
+Where two **construction materials of the same role** meet on **one flat wall plane** (a stone wainscot under a
+plaster wall, a tiled splashback beside plain plaster, a plinth), a kit may dress the line between them: a dado rail,
+a plinth's cap, a splashback's edge. One over the other is the **horizontal** seam, one beside the other along the
+face the **vertical** seam; each is a 0.5 m piece along one cell's edge, as every slot is.
+
+- **Where:** two solid construction cells, side by side on the plane (one above the other, or beside it along the
+  face), of one role and two materials, both faces toward one horizontal direction open (air or a liquid; not an
+  opening, where a portal prop stands, and not ground). The same material running on is no seam; two roles meeting
+  (a wall on a foundation) are §5's edges; a floor's or a roof's top is no wall. A hole (§7) or a roof plane cell
+  on the other side makes no seam there.
+- **Anchor and orientation:** the lower cell of a horizontal seam, and of a vertical one the cell the other lies on
+  the case's +x side of (yaw 0: the face toward +z, the other toward +x). In its own orientation a horizontal seam
+  runs along x on the anchor's top front edge, a vertical one up y on its +x front edge. Its two cells are a flat
+  face's, so §5 puts no edge piece on the same line.
+- **Who dresses it: no winner** (owner 2026-12-02). The seam is dressed from the seam slot of the kit of **each** of
+  the two materials that fills it. Where both kits fill it, **both draw**, and the project's Problems names the two
+  materials and a place (`voxel_seam_overlap`) until the author leaves the slot filled in one kit only. Two
+  materials of one kit draw its piece once. Such kits are set on purpose on a few materials, so an overlap is rare
+  and accidental.
+- **Ends and corners:** a seam piece ends at its cell's edge like every edge piece; at a wall's corner the two faces'
+  seams meet at the corner's vertical edge, whose own piece (§5) closes them; a seam runs onto a wall's end face too.
+
+#### `seam-horizontal` · slot
+
+- **Placed by:** the seam finder, one piece a 0.5 m seam edge from each material's kit that fills it, yaw 0–3
+- **Roles:** every construction role
+- **Base:** keep · **Coarse shape** (collision, navigation, light): box
+- **Stagger:** into the solid, scaled by the kit's jitter
+- **Catalogue note:** two materials of one role meeting on a flat wall, one over the other: a dado rail, a plinth, a splashback's top
+
+```text
+ a wall seen from the front (open toward you); B over A, both walls
+   B B B B B
+   B B B B B
+   A*A*A*A*A      *  the seam on each A cell's top front edge: one seam-horizontal piece from A's kit,
+   A A A A A         one from B's (both draw where both kits fill the slot)
+```
+
+#### `seam-vertical` · slot
+
+- **Placed by:** the seam finder, one piece a 0.5 m seam edge from each material's kit that fills it, yaw 0–3
+- **Roles:** every construction role
+- **Base:** keep · **Coarse shape** (collision, navigation, light): box
+- **Stagger:** into the solid, scaled by the kit's jitter
+- **Catalogue note:** two materials of one role meeting on a flat wall, one beside the other: a splashback's end, a panel's side
+
+```text
+ a wall seen from the front (open toward you); A beside B, both walls
+   A A O*B B
+   A A O*B B      *  the seam up the anchor O's +x front edge (O: the cell with B on its case +x side)
+   A A O*B B
+```
+
 ## 8. Kits are slots
 
 A kit belongs to a material type and draws the pieces of every cell whose material it binds (§3: the dressing
@@ -703,7 +765,8 @@ empty; no textures (the runtime debug set), no LODs, collision from the voxels.
 - The case rules, mixed corners through the corner slots, the anchor, and who dresses a piece: role order roof >
   wall > pillar > stair > floor > foundation, two kits at a corner or inner edge → none, terrain contact → none;
   flush pieces at `opening` cells (§3).
-- The 17 cases of `edges-draft` v3 as slots, and their orientation convention (§4–§7).
+- The 17 cases of `edges-draft` v3 as slots, and their orientation convention (§4–§7); X7 (2026-12-02) added the two
+  seams of §7a (v4).
 - Roofs: flat, 45° and 1:2, one slope a roof, voxel faces as the fallback, the parallel underside, wall tops
   filled up to it whatever the kit (owner 2026-11-27), no blend across the seam, collision as the planes; one
   roof-edge mesh pitched for both slopes, the mirrored verge, half pieces at hip apexes (§6).

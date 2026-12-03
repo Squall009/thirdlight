@@ -4,7 +4,8 @@
  * drawn from the texture asset an import extracted it into), at the
  * world-anchored U for a kit with a trim layout; a stand-in colour when the
  * material has no image; the labelled debug textures only behind the debug
- * switch. The programs build on both backends.
+ * switch; and a kit naming a project material: an image-free GLB's pieces
+ * draw that material's texture set. The programs build on both backends.
  */
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
@@ -14,7 +15,8 @@ import { createGltfLoaderPort } from './gltf-loader';
 import { TEXTURE_ASSET_KEY } from './resource-bytes';
 import { buildGlb } from './test-glb';
 import { fragmentWgslOf, glslRenderer, litScene, wgslRenderer } from './test-wgsl';
-import { VoxelKitMeshes, type VoxelKitBytes, type VoxelKitRecordLike } from './voxel-kit-pieces';
+import { worldPieceTable } from '@thirdlight/voxel';
+import { VoxelKitMeshes, type VoxelKitBytes, type VoxelKitDraw, type VoxelKitRecordLike } from './voxel-kit-pieces';
 import { PieceDraw } from './voxel-piece-draw';
 import { trimRunGeometry } from './voxel-trim-u';
 
@@ -92,5 +94,64 @@ describe("kit pieces wear their kit's texture set", () => {
     expect((debug.material('k', undefined, look) as THREE.MeshLambertMaterial).map).toBe(debug.texture);
     expect((debug.material('k', DRAFT_TRIM_LAYOUT, look) as THREE.MeshLambertMaterial).map).not.toBe(debug.texture);
     debug.dispose();
+  });
+
+  it("draws an image-free kit GLB with the project material its kit names: that material's colour, normal and ORM maps and values; pending while they load; the GLB's own look without one; copies released on dispose", async () => {
+    const glb = buildGlb({ clip: false });
+    const read: VoxelKitBytes = async () => ({ bytes: glb, version: 1 });
+    const named: VoxelKitRecordLike = { ...kit(), material: 'lab-trim' };
+    const material = { materialId: 'lab-trim', textures: { map: 'lab-albedo', normalMap: 'lab-normal', ormMap: 'lab-orm', emissiveMap: 'lab-glow' }, params: { color: '#c08040', roughness: 0.6, metalness: 0.2, normalScale: 0.5 } };
+    const asked: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const decoded = new Map<string, THREE.Texture>();
+    const texture = async (id: string): Promise<THREE.Texture> => {
+      asked.push(id);
+      await gate;
+      const t = sheet();
+      decoded.set(id, t);
+      return t;
+    };
+    const meshes = new VoxelKitMeshes();
+    const loading = meshes.load([named], read, createGltfLoaderPort(), undefined, texture, [material]);
+    const table = worldPieceTable([named], 0);
+    const set = meshes.set(table, [named]);
+    // The material's textures still loading: its pieces wait (as for a mesh), never draw the GLB's stand-in first.
+    await new Promise((r) => setTimeout(r, 0));
+    expect(meshes.materialLook('lab-trim')).toBe('pending');
+    release();
+    expect((await loading).failed).toEqual([]);
+    // Only the slots a piece draws are read (not its emissive map).
+    expect(asked.sort()).toEqual(['lab-albedo', 'lab-normal', 'lab-orm']);
+    const ref = named.slots['edge-out-top']!.meshes[0]!.mesh;
+    // The GLB has no image: its own look is none.
+    expect(meshes.look(ref)).toBeNull();
+    const draw = set.resolve(3, 0, 0) as VoxelKitDraw;
+    const m = draw.material as THREE.MeshStandardMaterial;
+    expect(m.type).toBe('MeshStandardNodeMaterial');
+    expect(m.map!.userData[TEXTURE_ASSET_KEY]).toBe('lab-albedo');
+    expect(m.map!.colorSpace).toBe(THREE.SRGBColorSpace);
+    expect(m.normalMap!.userData[TEXTURE_ASSET_KEY]).toBe('lab-normal');
+    expect(m.normalMap!.colorSpace).toBe(THREE.NoColorSpace);
+    for (const t of [m.roughnessMap, m.metalnessMap, m.aoMap]) expect(t!.userData[TEXTURE_ASSET_KEY]).toBe('lab-orm');
+    expect([m.roughness, m.metalness, m.color.getHexString(), m.normalScale.x, m.normalScale.y]).toEqual([0.6, 0.2, new THREE.Color('#c08040').getHexString(), 0.5, -0.5]);
+    expect(meshes.states()['material:lab-trim']).toBe('ready, sheet lab-albedo');
+    // Every piece of the kit shares it.
+    expect((set.resolve(3, 1, 0) as VoxelKitDraw).material).toBe(m);
+    // A kit naming a material the project lacks draws its GLB's own look (here none: the stand-in).
+    const other = new VoxelKitMeshes();
+    const lost: VoxelKitRecordLike = { ...kit(), material: 'gone' };
+    await other.load([lost], read, createGltfLoaderPort(), undefined, texture, [material]);
+    expect(other.materialLook('gone')).toBeNull();
+    expect(((other.set(worldPieceTable([lost], 0), [lost]).resolve(3, 0, 0) as VoxelKitDraw).material as THREE.MeshLambertMaterial).type).toBe('MeshLambertNodeMaterial');
+    other.dispose();
+    // The copies the looks drew with are released with the meshes; the host's decoded textures stay its own.
+    const freed: string[] = [];
+    for (const t of [m.map!, m.normalMap!, m.roughnessMap!]) t.addEventListener('dispose', () => freed.push(t.userData[TEXTURE_ASSET_KEY] as string));
+    let hostFreed = 0;
+    for (const t of decoded.values()) t.addEventListener('dispose', () => hostFreed++);
+    meshes.dispose();
+    expect(freed.sort()).toEqual(['lab-albedo', 'lab-normal', 'lab-orm']);
+    expect(hostFreed).toBe(0);
   });
 });

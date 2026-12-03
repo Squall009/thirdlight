@@ -4,7 +4,7 @@
  * rotations, the material binding), no meshes. Shared by the kit-piece tests
  * and the `cases --pieces` measurement.
  */
-import { WORLD_RULES, type CaseCatalogueDef, type PieceKitSource } from '@thirdlight/voxel';
+import { SEAM_CASE_IDS, WORLD_RULES, type CaseCatalogueDef, type PieceKitSource } from '@thirdlight/voxel';
 import { MAT } from './world-kit';
 
 /** The town's and the scenes' construction materials. */
@@ -15,9 +15,13 @@ export function weightedVariants(n: number): { weight: number }[] {
   return Array.from({ length: n }, (_, k) => ({ weight: k + 1 }));
 }
 
-/** A kit with every slot of `catalogue` (the world's) filled, `variants` meshes each. */
-export function fullTestKit(id: string, materials: readonly number[], variants = 2, catalogue: CaseCatalogueDef = WORLD_RULES.catalogue!): PieceKitSource {
+/**
+ * A kit with every slot of `catalogue` (the world's) filled, `variants` meshes each; the seam slots only with
+ * `seams`. A seam slot is set on purpose on a few materials (where two of one role meet on a wall, each one's kit
+ * dresses the seam), so a test kit bound to every building material leaves them out unless a test asks for them.
+ */
+export function fullTestKit(id: string, materials: readonly number[], variants = 2, catalogue: CaseCatalogueDef = WORLD_RULES.catalogue!, seams = false): PieceKitSource {
   const slots: Record<string, { meshes: { weight: number }[] }> = {};
-  for (const c of catalogue.cases) slots[c.id] = { meshes: weightedVariants(variants) };
+  for (const c of catalogue.cases) if (seams || !(SEAM_CASE_IDS as readonly string[]).includes(c.id)) slots[c.id] = { meshes: weightedVariants(variants) };
   return { voxelKitId: id, materials: [...materials], slots };
 }

@@ -625,7 +625,10 @@ export class StreamMips {
   private groupReady(g: MipGroup, asking: EditAsk | null): void {
     const asks = [...g.asks];
     for (const k of asks) k.done = true;
-    for (const k of asks) if (k !== asking && !k.over) k.ready();
+    // Who is told is chosen before anyone is: the first told swaps and commits the group, which ends every ask, and an
+    // ask ended that way still has a level-0 group waiting to be told (else it never swaps, its chunks never drawn).
+    const told = asks.filter((k) => k !== asking && !k.over);
+    for (const k of told) k.ready();
   }
 
   /** Puts a group's held results and seams in (in the task of its level-0 swap); returns the nodes put in. */

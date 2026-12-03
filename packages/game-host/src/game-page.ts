@@ -36,7 +36,7 @@ import { assetVersionKey, createResourceManager, fixedStepHzOf, voxelCoverTable,
 import { attachBrowserInput, DEFAULT_INPUT_CONFIG, DEFAULT_INPUT_CONFIG_3D, focusGameSurface, type InputConfigLike } from '@thirdlight/input';
 import { BATCHING_URL_PARAM, DECALS_URL_PARAM, seeThroughCutFromUrl, seeThroughFromUrl, occlusionFromUrl, occlusionPyramidFromUrl, PAINT_URL_PARAM, createBrowserMeshWorker, SCATTER_URL_PARAM, SPLINES_URL_PARAM, createSceneAdapter, createTextureStreamer, decodeTexture, effectsOptionFrom, environmentHasLook, MERGING_URL_PARAM, pageSearch, qualityFromUrl, resolveRendererPreference, setKtx2DecoderBase, renderSettingsFromUrl, SHADOW_CACHE_URL_PARAM, slowFramesFromUrl, upscaleFilterFromUrl } from '@thirdlight/three-adapter';
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
-import { fineBricksFromUrl, textureUnitGuardOf, VOXEL_LIGHT_STORES, VoxelFocusRooms, VoxelKitMeshes, voxelKitImageRefs, voxelKitMeshRefs, VoxelWorldDraws, walkBenchRays, type GlbLoaderPort, type WalkBenchKind, type WalkGpuRay, type VoxelKitTextures, type VoxelGridRenderer, type VoxelKitRecordLike, type VoxelLightStore, type VoxelLookRecord } from '@thirdlight/three-adapter';
+import { fineBricksFromUrl, textureUnitGuardOf, VOXEL_LIGHT_STORES, VoxelFocusRooms, VoxelKitMeshes, voxelKitImageRefs, voxelKitMeshRefs, VoxelWorldDraws, walkBenchRays, type GlbLoaderPort, type WalkBenchKind, type WalkGpuRay, type VoxelKitTextures, type VoxelGridRenderer, type VoxelKitMaterialLike, type VoxelKitRecordLike, type VoxelLightStore, type VoxelLookRecord } from '@thirdlight/three-adapter';
 import type { ShippedVoxelWorld } from './voxel-shipped';
 import { pagePlants, type PagePlantsRead, type PlantTilesRead } from './voxel-plants-page';
 import type { FollowedVoxelPorts, PlayVoxelChange, VoxelStreamsReport } from './voxel-play';
@@ -542,6 +542,7 @@ function pageVoxelKitsOf(manifest: GamePageManifest, reader: VerifiedAssetReader
     },
     loader: () => createGltfLoaderPort({ decoderBase }),
     texture,
+    materials: (manifest.materials ?? []) as readonly VoxelKitMaterialLike[],
   };
 }
 
@@ -802,8 +803,10 @@ interface PageVoxelKits {
   /** A kit mesh's model, at the version the build ships (the one its digest names). */
   bytes(assetId: string): Promise<{ bytes: Uint8Array; version: number; textures?: Readonly<Record<string, string>> } | null>;
   loader(): GlbLoaderPort;
-  /** A texture asset of the build, decoded (a kit sheet's extracted image). */
+  /** A texture asset of the build, decoded (a kit sheet's extracted image, a kit material's map). */
   readonly texture: VoxelKitTextures;
+  /** The build's materials (shipped resolved): a kit naming one draws its texture set. */
+  readonly materials: readonly VoxelKitMaterialLike[];
 }
 
 /**
@@ -835,7 +838,7 @@ function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, adapter
     draws.receive(b);
   };
   const kitMeshes = new VoxelKitMeshes();
-  if (voxelKitMeshRefs(kits.records).length + voxelKitImageRefs(kits.records).length > 0) void kitMeshes.load(kits.records, (ref) => kits.bytes(ref.assetId), kits.loader(), undefined, (assetId) => kits.texture(assetId));
+  if (voxelKitMeshRefs(kits.records).length + voxelKitImageRefs(kits.records).length > 0) void kitMeshes.load(kits.records, (ref) => kits.bytes(ref.assetId), kits.loader(), undefined, (assetId) => kits.texture(assetId), kits.materials);
   const draws = new VoxelWorldDraws({
     // Play and exports draw voxel worlds with shadows: cast and received as static casters of the scene's cached maps.
     shadows: true,

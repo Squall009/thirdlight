@@ -18,8 +18,10 @@ the cells round every edge and corner of a built cell and gives it a
 meets a floor or ceiling, an outer or inner corner; where outer and inner
 edges meet, as at a stair's side or a wall's foot on a wider foundation, the
 outer or inner corner the shape there asks for), the ridge, eave,
-verge, hip and valley of a sloped roof, and **damage** (the faces round a
-damaged hole). Every case is a
+verge, hip and valley of a sloped roof, **damage** (the faces round a
+damaged hole) and **material seams** (the line where two materials of one
+role meet on a flat wall, one over the other or one beside it: a dado rail
+over a wainscot, a splashback's edge). Every case is a
 **slot** of a kit (the case id is the slot's name): a kit fills a slot with
 one or more 3D meshes, or leaves it empty, and **an empty slot draws
 nothing** (that edge stays a plain voxel edge). So a kit can start empty:
@@ -29,6 +31,16 @@ time. One mesh can fill many slots, each turned its own way. A material
 What collides, what blocks walking and how much light passes come from the
 cells, never from a kit's pieces, so every kit of a material type plays the
 same.
+
+**Seams have no winner.** A seam is dressed from the `seam-horizontal` or
+`seam-vertical` slot of the kit of *each* of its two materials that fills
+it. Fill the seam slots on purpose, on the few materials meant to carry the
+line (the wainscot's panelling, a splashback's tile), and leave them empty
+on the materials they meet. Where both materials' kits fill the slot, both
+pieces draw on top of each other, and the project's Problems say so
+(`voxel_seam_overlap`: the two kits, the two materials and a place) until
+you leave the slot filled in one kit only. Two materials of one kit draw its
+seam piece once.
 
 **Roofs.** Roof cells laid as a 45° stair (each row one cell up and one
 across) or a 1:2 stair (two cells along at each level, then one up) are
@@ -77,7 +89,9 @@ pieces. Make, change and delete one with `setVoxelKit {kit}` and
 alike); `queryGameConfig` (MCP: `tl_content_query target="game"`) lists
 them as `voxelKits`.
 
-- **`kitFormat`** is 1. A kit of a newer format is refused whole, as is any
+- **`kitFormat`** is 1, or 2 for a kit naming a `material` (the kit is
+  stored at the lowest format that holds its fields, so a kit without a
+  material stays 1). A kit of a newer format is refused whole, as is any
   field this engine does not know; fields are only ever added.
 - **`slots`**: per slot (case id), its `meshes`, one or more, each a
   `mesh` (`{assetId, digest, node?}`: a model asset and the SHA-256 of the
@@ -87,7 +101,11 @@ them as `voxelKits`.
   turned into the slot's case), a `weight` (absent 1) and `mirror` (true:
   the mesh is drawn mirrored across its case's run, its normal map
   flipped with it, so one carving serves a left and a right side). A slot left out
-  is empty; a slot holds no empty list. Which of a slot's meshes a piece
+  is empty (that place draws plain, as it always has); a slot holds no
+  empty list. The slots are the engine's case table, which only grows: a
+  slot this engine does not know (one a later engine adds, or a misspelt
+  one) is kept in the kit and reported by the kit check as a warning, never
+  refused, and draws nothing here. Which of a slot's meshes a piece
   draws follows the project's **voxel detail seed** (the project setting
   `voxel_piece_seed`, 0 unless set) and the piece's place in the world, so
   a scene draws the same on every load; change the seed for another
@@ -112,9 +130,22 @@ them as `voxelKits`.
   For example
   `{"stage1": null, "stage2": {"min": 1, "max": 14, "pieces": 4}, "stage3": null}`
   makes every damaged block a hole with four pieces a face.
+- **`material`** (absent: none): a project material whose texture set every
+  piece of the kit draws: its `map`, `normalMap` and `ormMap` (occlusion R,
+  roughness G, metal B) with its colour, roughness, metalness, normal scale
+  and occlusion strength, at the pieces' own UVs (a kit with a trim layout:
+  at the world-anchored U). The kit's models then need no images of their
+  own: a game whose models are image-free and whose sheets are texture
+  assets of their own names the sheet's material here. The editor's kit
+  section picks it from the project's materials. A material instance draws
+  as its chain resolves; a graph material's texture slots and values are
+  read, never its graph. A build ships the material and its maps with the
+  kit (with a voxel world in a scene). A material the project lacks is a
+  kit-check error and the pieces draw their models' own looks.
 - **One texture set a kit**: every piece of a kit uses the same one
   material (one trim sheet or one material); a kit whose pieces use two is
-  a kit-check error. Timber on stone is two kits. That material is the
+  a kit-check error. Timber on stone is two kits. With a `material` named,
+  that material is the set. Otherwise it is the
   pieces' GLB material, as exported: its base colour, normal map and ORM
   (occlusion R, roughness G, metal B) images inside the file, which the
   model import extracts into KTX2 textures (streamed like any model's);
@@ -156,7 +187,8 @@ sees; they draw after the world's surfaces, so a piece behind a wall is not
 shaded. With [occlusion culling](../occlusion.md) on, WebGPU also leaves out
 each piece the walls in front hide (in the town about seven in ten);
 WebGL 2 draws every piece of the chunks in view. Kit pieces wear their
-kit's one texture set: the material of the kit's GLB (base colour, normal,
+kit's one texture set: the project material the kit names, else the material
+of the kit's GLB (base colour, normal,
 occlusion/roughness/metal), its images imported as texture assets; a kit
 naming a trim layout reads them at the world-anchored U of its run faces. A
 kit without images draws a stand-in colour. To check UVs, the voxel world
@@ -171,14 +203,16 @@ kit) only changes the shading; painting them a material of another kit (a
 log wall to stone) also rebuilds the pieces of the painted cells.
 
 **Kit check.** Every kit is checked when the project opens and after a kit
-or a model it names changes; problems show in the editor's **Problems** (and
+a model or a material changes; problems show in the editor's **Problems** (and
 MCP's `tl_diagnostics`) as `voxel_kit_check` lines, one a rule:
 
-- **error** — something draws wrong or not at all: a slot the case list
-  does not have, a mesh whose model is missing, unreadable or has no such
+- **error** — something draws wrong or not at all: a `material` the project
+  lacks, a mesh whose model is missing, unreadable or has no such
   node, a piece whose pivot is off its cell (turned by its slot rotation),
   pieces using more than one texture set, trim rules T1, T2 and T4;
-- **warning** — a mesh past half a cell round its cell, a mesh made from a
+- **warning** — a slot this engine does not know (kept, never drawn), a
+  `material` with none of the three maps or a graph material, a mesh past
+  half a cell round its cell, a mesh made from a
   model version the project no longer has; never an empty slot (every slot
   is optional);
 - how many slots are filled, triangle counts and texture sizes are

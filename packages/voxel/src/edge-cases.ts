@@ -59,13 +59,9 @@
  * Reads one cell round each cell ({@link EDGE_REACH}); pure and per thread.
  */
 import type { Neighbourhood } from './assembly';
-import { OPEN_ROLE, roleLookup } from './role-traits';
+import { FILL_ROLE, OPEN_ROLE, PORTAL_ROLE, roleLookup } from './role-traits';
 import { SURFACE_ISO } from './derived-mesh';
 import { isConstructionRole, MATERIAL_ID_MAX, ROLE_MASK, ROLE_SHIFT, VOXEL_ROLE } from './record';
-
-/** Per role: 1 where the shape is a surface's fill (ground: a piece never stands in it), and 1 for a gap a portal prop stands in. */
-const FILL_ROLE = roleLookup((t) => t.shape === 'fill');
-const PORTAL_ROLE = roleLookup((t) => t.portal);
 
 /** How far (Chebyshev, cells) the edge pass reads from a cell. */
 export const EDGE_REACH = 1;

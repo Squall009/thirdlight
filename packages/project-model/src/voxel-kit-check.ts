@@ -8,7 +8,8 @@
  *   design (an author checks textures on plain voxels first and adds
  *   pieces one slot at a time), so empty slots are never a warning; the
  *   row says how many are filled (info). A slot the catalogue does not have
- *   never draws (err).
+ *   is kept and never drawn by this engine (warn: a later engine's case, or
+ *   a misspelt one); never refused.
  * - **One texture set a kit.** Every piece uses the same one material (a
  *   trim sheet or one material: the same material name and the same
  *   images), for batching; a kit whose pieces use two is an error (a game
@@ -29,6 +30,11 @@
  *   nothing else uses the model (warn). Never refusals (the kit record
  *   validator accepts them, so deleting an asset is never refused for a
  *   kit).
+ * - **The kit's material** (`material`): one the project lacks is an error
+ *   (the pieces draw their models' own looks); one with none of the texture
+ *   slots pieces draw, or a graph material (pieces read its slots and
+ *   values, never its graph), a warning. With a material named it is the
+ *   kit's one texture set: the models' own materials are not drawn.
  * - **Trim conformance** (T1–T7, T9, T10) only for a kit with a trim
  *   layout: one it names, labelled draft (the engine's example layout, not
  *   a standard), or its own sheet layout, labelled as the kit's (its
@@ -38,9 +44,10 @@
  * are read from GLB bytes by {@link voxelKitMeshFacts}.
  */
 import { crc32, readGlb } from '@thirdlight/shared';
-import { applyCubeRotation, meshRunAxis, resolveDamageStages, ROOF_EDGE_CASE_IDS, VOXEL_SIZE_M, WORLD_RULES, type CaseCatalogueDef, type DamageStageSpan } from '@thirdlight/voxel';
+import { applyCubeRotation, meshRunAxis, resolveDamageStages, ROOF_EDGE_CASE_IDS, SEAM_CASE_IDS, VOXEL_SIZE_M, WORLD_RULES, type CaseCatalogueDef, type DamageStageSpan } from '@thirdlight/voxel';
+import { resolveMaterialInstances, type MaterialDef } from './materials';
 import { readModelGeometry } from './model-collision';
-import type { VoxelKit, VoxelKitMesh } from './voxel-kit';
+import { KIT_MATERIAL_TEXTURE_SLOTS, type VoxelKit, type VoxelKitMesh } from './voxel-kit';
 import { kitTrimLayout, TRIM_LAYOUTS, trimRegionAt, type TrimLayout, type TrimRegion } from './voxel-trim-layout';
 
 /** ok: meets the spec; warn: draws, but not as the spec asks; err: draws wrong; info: not checked, and why. */
@@ -234,15 +241,18 @@ interface Piece {
 
 const label = (p: Pick<Piece, 'caseId' | 'index'>): string => `${p.caseId}${p.index > 0 ? ` mesh ${p.index + 1}` : ''}`;
 
-/** The slots: unknown ones (err), how many the kit fills (info; an empty slot draws nothing by design, never a warning). */
+/** The slots: unknown ones (warn: kept, not drawn), how many the kit fills (info; an empty slot draws nothing by design, never a warning). */
 function slotRows(kit: VoxelKit, cat: CaseCatalogueDef): VoxelKitCheckRow[] {
   const known = new Set(cat.cases.map((c) => c.id));
   const unknown = Object.keys(kit.slots).filter((id) => !known.has(id));
   const filled = cat.cases.filter((c) => (kit.slots[c.id]?.meshes.length ?? 0) > 0).map((c) => c.id);
   const rows: VoxelKitCheckRow[] = [];
-  rows.push(unknown.length > 0 ? { id: 'catalogue', state: 'err', title: `${unknown.length} slots the catalogue does not have`, detail: `${named(unknown)}: never drawn (catalogue ${cat.id} v${cat.version}).` } : { id: 'catalogue', state: 'ok', title: 'Every slot is a case of the catalogue', detail: `Catalogue ${cat.id} v${cat.version}.` });
+  rows.push(unknown.length > 0 ? { id: 'catalogue', state: 'warn', title: `${unknown.length} slots this engine does not know`, detail: `${named(unknown)}: kept in the kit, never drawn by this engine (catalogue ${cat.id} v${cat.version}): a later engine's case, or a misspelt one.` } : { id: 'catalogue', state: 'ok', title: 'Every slot is a case of the catalogue', detail: `Catalogue ${cat.id} v${cat.version}.` });
   const empty = cat.cases.length - filled.length;
   rows.push({ id: 'slots', state: 'info', title: `${filled.length} of ${cat.cases.length} slots filled`, detail: filled.length === 0 ? 'No slot has a mesh: every edge draws as a plain voxel edge.' : `${named(filled)}${empty > 0 ? `; the other ${empty} draw nothing (plain voxel edges)` : ''}.` });
+  // A seam slot is dressed from the kit of each of the two materials meeting there (no winner): say so where one is filled.
+  const seams = SEAM_CASE_IDS.filter((id) => filled.includes(id));
+  if (seams.length > 0) rows.push({ id: 'seams', state: 'info', title: `Dresses material seams: ${seams.join(', ')}`, detail: 'Where a material this kit binds meets another material of the same role on a flat wall, the seam draws this kit\'s piece; where the other material\'s kit fills the same slot, both draw (Problems names the place: fill the slot in one of the two kits).' });
   rows.push(damageRow(kit));
   return rows;
 }
@@ -257,8 +267,31 @@ function damageRow(kit: VoxelKit): VoxelKitCheckRow {
   return { id: 'damage', state: 'info', title: kit.damage === undefined ? "The engine's damage stages" : 'The kit sets its damage stages', detail: `${parts.join('; ')}; ${crack}. An integrity in no stage draws intact.` };
 }
 
-/** One texture set for the whole kit (one trim sheet or one material), for batching. */
-function textureSetRows(pieces: readonly Piece[]): VoxelKitCheckRow[] {
+/** A project material as the check reads it (instances resolved): its texture slots and whether it is a graph material. */
+export interface VoxelKitCheckMaterial {
+  readonly textures: Readonly<Record<string, string>>;
+  readonly graph?: unknown;
+}
+
+/** The project's materials as the check reads them, by id: instances resolved against their parents, as they draw. */
+export function kitCheckMaterials(materials: readonly MaterialDef[]): ReadonlyMap<string, VoxelKitCheckMaterial> {
+  return new Map(resolveMaterialInstances(materials).map((m) => [m.materialId, m]));
+}
+
+/** The kit's material (none named: no row). */
+function materialRows(kit: VoxelKit, materials: ReadonlyMap<string, VoxelKitCheckMaterial>): VoxelKitCheckRow[] {
+  if (kit.material === undefined) return [];
+  const m = materials.get(kit.material);
+  if (m === undefined) return [{ id: 'material', state: 'err', title: `No project material ${kit.material}`, detail: "The kit names a material the project lacks: its pieces draw their models' own looks (a model without images, a stand-in colour). Make the material or name another." }];
+  const slots = KIT_MATERIAL_TEXTURE_SLOTS.filter((k) => m.textures[k] !== undefined);
+  if (m.graph !== undefined) return [{ id: 'material', state: 'warn', title: `Material ${kit.material} is a graph material`, detail: `Pieces draw its texture slots (${slots.length > 0 ? slots.join(', ') : 'none set'}) and values, never its graph.` }];
+  if (slots.length === 0) return [{ id: 'material', state: 'warn', title: `Material ${kit.material} has no texture`, detail: `None of ${KIT_MATERIAL_TEXTURE_SLOTS.join(', ')} is set: every piece draws its colour alone.` }];
+  return [{ id: 'material', state: 'ok', title: `Pieces draw material ${kit.material}`, detail: `Its ${slots.join(', ')} (${slots.map((k) => m.textures[k]).join(', ')}); the models' own materials are not drawn.` }];
+}
+
+/** One texture set for the whole kit (one trim sheet or one material), for batching; a material the kit names is that set. */
+function textureSetRows(pieces: readonly Piece[], material: string | null): VoxelKitCheckRow[] {
+  if (material !== null) return [{ id: 'texture-set', state: 'ok', title: 'One texture set for every piece', detail: `The kit's material ${material}.` }];
   const bySet = new Map<string, string[]>();
   for (const p of pieces) {
     const f = p.facts;
@@ -497,7 +530,7 @@ function trimRows(kit: VoxelKit, pieces: readonly Piece[]): VoxelKitCheckRow[] {
  * gives a mesh's facts, or null when its file was not read (no such
  * model, or not a model: the asset rows say so).
  */
-export function voxelKitCheck(kit: VoxelKit, catalogue: CaseCatalogueDef, assets: VoxelKitAssets, facts: (m: VoxelKitMesh) => VoxelKitMeshFacts | null, named: ReadonlySet<number> = new Set()): VoxelKitCheckReport {
+export function voxelKitCheck(kit: VoxelKit, catalogue: CaseCatalogueDef, assets: VoxelKitAssets, facts: (m: VoxelKitMesh) => VoxelKitMeshFacts | null, named: ReadonlySet<number> = new Set(), materials: ReadonlyMap<string, VoxelKitCheckMaterial> = new Map()): VoxelKitCheckReport {
   const pieces: Piece[] = [];
   const reports: VoxelKitPieceReport[] = [];
   for (const [cid, c] of Object.entries(kit.slots)) {
@@ -507,7 +540,8 @@ export function voxelKitCheck(kit: VoxelKit, catalogue: CaseCatalogueDef, assets
       reports.push({ caseId: cid, mesh: k, triangles: f !== null && f.unreadable === null && f.found ? f.triangles : null, textures: f?.textures ?? { count: 0, bytes: 0, sizes: [] } });
     });
   }
-  const rows = [...slotRows(kit, catalogue), ...bindingRows(kit, named), ...meshRows(pieces, assets), ...textureSetRows(pieces)];
+  const drawn = kit.material !== undefined && materials.has(kit.material) ? kit.material : null;
+  const rows = [...slotRows(kit, catalogue), ...bindingRows(kit, named), ...meshRows(pieces, assets), ...materialRows(kit, materials), ...textureSetRows(pieces, drawn)];
   const totals = {
     pieces: reports.length,
     triangles: reports.reduce((n, r) => n + (r.triangles ?? 0), 0),
@@ -527,8 +561,8 @@ export function voxelKitCheck(kit: VoxelKit, catalogue: CaseCatalogueDef, assets
 }
 
 /** The kit check against the world rules' catalogue (the cases a world's derive gives). */
-export function worldVoxelKitCheck(kit: VoxelKit, assets: VoxelKitAssets, facts: (m: VoxelKitMesh) => VoxelKitMeshFacts | null, named?: ReadonlySet<number>): VoxelKitCheckReport {
-  return voxelKitCheck(kit, WORLD_RULES.catalogue!, assets, facts, named);
+export function worldVoxelKitCheck(kit: VoxelKit, assets: VoxelKitAssets, facts: (m: VoxelKitMesh) => VoxelKitMeshFacts | null, named?: ReadonlySet<number>, materials?: ReadonlyMap<string, VoxelKitCheckMaterial>): VoxelKitCheckReport {
+  return voxelKitCheck(kit, WORLD_RULES.catalogue!, assets, facts, named, materials);
 }
 
 /**

@@ -1,7 +1,7 @@
 /**
  * The kit test scene through the real derive with the world's catalogue:
  * the edge catalogue has no window rules, so no exhibit grid, and every case
- * (edges, corners, roof edges, damage: every slot) gets a label from the
+ * (edges, corners, roof edges, damage, seams: every slot) gets a label from the
  * fixed sampler, so no case is unreached. Written into a busy world, a kit
  * filling every slot draws, at every label, that slot's piece.
  */
@@ -25,7 +25,7 @@ describe('the kit test scene', () => {
     expect(unreached.map((u) => `${u.caseId}/${u.role}`)).toEqual(CAT.cases.flatMap((c) => [...new Set(c.roles)].map((r) => `${c.id}/${r}`)));
     const scene = kitTestScene(RULES, { origin: ORIGIN, material: MAT.timber });
     expect(scene.unreached).toEqual([]);
-    expect(CAT.cases.length).toBe(17);
+    expect(CAT.cases.length).toBe(19);
     // Each case labelled once.
     expect(scene.labels.map((l) => l.caseId).sort()).toEqual(CAT.cases.map((c) => c.id).sort());
     // The same catalogue gives the same scene.
@@ -44,7 +44,7 @@ describe('the kit test scene', () => {
       expect(caseAt(store, ...(l.cell as [number, number, number])).caseId).toBeNull();
     }
     // The derive with a kit bound to the scene's material: a label's cell owns a piece of its slot (beside its other edges').
-    const kit = fullTestKit('all', [MAT.timber], 1);
+    const kit = fullTestKit('all', [MAT.timber], 1, CAT, true);
     const { table } = buildPieceTable([kit], RULES, 0);
     const list = kitPieceList(kit, CAT).pieces;
     const memo = new Map<string, Map<number, number[]>>();

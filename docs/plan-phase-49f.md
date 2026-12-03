@@ -436,6 +436,134 @@ far cache rebake that would cure D830/D937 at the source; (5) 3 bank rings (the 
   over them (the soft fit's vertices stay inside their dual cube), never when that cell is solid.
 - **D935, D936 left open**: neither fix is bounded in a close (§9 49f.12 close fixes).
 
+- **49f.13, X5** (default chosen, owner to confirm): the kit record is format 2 only when it names a `material`
+  (written at the lowest format holding its fields; a kit sent as format 1 with a material is accepted and written as
+  2), so every kit without one keeps its format-1 bytes. The pieces read the material's `map`, `normalMap` and `ormMap`
+  and its colour, roughness, metalness, normal scale and occlusion strength; not its emissive or macro-normal maps,
+  never a graph (its slots and values only). While the material's maps load, the pieces wait (pending, as for a mesh)
+  rather than drawing the stand-in first. A missing material is a kit-check error (the models' own looks draw); a
+  material with none of the three maps, or a graph material, a warning. A build ships the kit's material with the
+  shipped materials when a voxel world is in a scene (as voxel materials ship). The kit check now also runs after
+  `setMaterial` and `deleteMaterial`. The Scene view's `data-voxels` stamp gains `kits` (the kit meshes' and
+  materials' load states; tests and pictures read it).
+- **49f.13, X6** (default chosen, owner to confirm): a slot the table lacks is a kit-check **warning** (was an error):
+  kept, never drawn by this engine. The table's version stays 3 (no row added; X7's rows will step it). The finders
+  run in a fixed order (edges, roof edges, damage), append only; their order is part of what a derive writes.
+
+- **49f.14, X7 where** (default chosen, owner to confirm): a seam is on a **wall** only: two solid construction cells
+  of one role and two materials side by side (one over the other: horizontal; one beside the other along the face:
+  vertical), both faces toward one horizontal direction open. Open is air or a liquid; a face before an `opening`
+  (a door's or window's gap) or ground (a fill cell with any fill) takes none, and a hole or a roof plane cell on the
+  other side makes none. A floor's or roof's top (two materials meeting on a horizontal plane) is no seam: X7's
+  examples are all walls; a floor seam would be a row more.
+- **49f.14, X7 pieces** (default chosen, owner to confirm): one anchor a seam (the lower cell; for a vertical one the
+  cell with the other on its case +x side), one 0.5 m piece a cell edge, upright, yaw by the face; a horizontal seam
+  on the anchor's top front edge, a vertical one on its +x front edge; both stagger straight into the wall. Each of
+  the two materials' kits that fills the slot places its piece (no winner); **two materials of one kit draw it once**
+  (one kit is not an overlap). Catalogue v4, rules `edges` v8; the finder `seams` runs after `damage`.
+- **49f.14, the overlap in Problems** (default chosen, owner to confirm): `voxel_seam_overlap`, one warning line a
+  pair of materials whose (different) kits both fill a seam slot, naming the two kits, the two materials and the
+  **first** place found (world, grid, anchor cell in the grid's frame), withdrawn when it goes. Looked for only while
+  such a pair exists, from the worlds on disk (palettes first, then the cells of chunks holding one material with
+  the other in or round them; prop overlays not read), on load, after a kit or material change and 250 ms after a
+  voxel edit (coalesced). It reads cells, not the derive, so it does not tell a hole or a roof plane cell apart and
+  may name a place those leave bare. The editor shows it in Problems as every workspace line (no Scene view marker).
+- **49f.14, tests and kit check** (default chosen, owner to confirm): the bench's full test kit leaves the seam slots
+  out unless asked (a seam kit is set on purpose on a few materials; one bound to every material makes every
+  material boundary a seam). The kit test scene's sampler gains a wainscot wall (its other material under the
+  scene's, one column beside), so its box grows by one sampler slot; `case-finders.test.ts`'s CRCs were checked equal
+  on the old scene at 0f158e9e's change and recorded again on the new one, with the bytes equal to the table without
+  the seam rows. A kit filling a seam slot gets a kit-check info row `seams`.
+- **49f.15, which cells thin** (default chosen, owner to confirm): the cells on rays from the eye to points over the
+  body (half a cell apart) as far as each ray passes the body's upright axis less the depth margin (the shader's own
+  rule), then grown across the faces the camera sees (a 26-neighbour whose cell on the camera's side along the seed's
+  face axis is open) while inside the circle's cone (a cell's half diagonal allowed), in front of the body and above
+  half its height; a wall's thickness behind a grown face (up to 4 cells, only where the run ends in an open cell);
+  the open cells on the chosen cells' faces thinned with them (a structure's faces drawn off the world's cells). The
+  diameter is the existing `see_through_radius` (no new field). Cells come from the open-region stitch (stamps
+  included): a cell not stitched yet is never chosen (D928's rooms likewise get no cut).
+- **49f.15, the bound and the box** (default chosen, owner to confirm): 65,536 cell reads a subject an answer
+  (`SEE_THROUGH_CELL_READS`, rays nearest the body's middle first); the cells are given in a 48-cell box (24 m) round
+  the subject, 12 cells under its feet: an occluder past 12 m beside it or 18 m over its feet is not thinned. The page
+  asks again when the eye, the subject or the circle moves a quarter cell. A cell joins or leaves the mask at once; the
+  fade over a cell at a run's edge and the circle's soft rim are the clean edge (motion unverified).
+- **49f.15, cut-away** (default chosen, owner to confirm): whole columns (solid or open) from the head cell up over
+  the room's own columns and `2 + ceil(padding / cell)` columns round them, never a column over another enclosed room;
+  the cut ends at a cell's edge (read at half, a straight top on the walls). Placed models are no longer cut (today's
+  cut boxes cut any draw they reached); they thin by their own bounds as before.
+- **49f.16, the cut as columns** (default chosen, owner to confirm): cut-away's cells are a 2D mask of columns over
+  the room's own box grown by the reach (two cells and the padding), from the head cell up with no top, read by every
+  draw its columns reach (voxel chunks, kit pieces and placed models: a model over the head in those columns is cut
+  with its floor, below the head it stays; the subject's own draws never). The page holds 128 × 128 columns a slot; a
+  room's box wider than 64 m is held a texel to several columns (cut where any of them is), so it may cut a little past
+  the room's own columns at its edge. The cut reads at most `seeThroughCutReads` cells (the room's box with the reach
+  times its height), chosen before the thinned cells; the thinned cells take what is left of 65,536 and a stop is
+  counted (`cellsTruncated`, the subject's `cells.truncated`). A hall's cut can take the whole bound (the test's
+  60 × 40 m, 30 m hall does): its thinned cells are then none, said in the diagnostics.
+- **49f.16, the seam overlap index** (default chosen, owner to confirm): the whole read (load, a kit or material change
+  that changes the pairs) runs after the request is answered and yields between region files and chunks; a stroke
+  reads only its chunks and those round them; a kit or material change that leaves the pairs as they were reads
+  nothing. Until the first pass ends, Problems holds no seam line.
+- **49f.16, motion** (default chosen, owner to confirm): the mask goes to the GPU as the box a change touched; a region
+  update chooses again only the subjects whose read box (the cells' box with a wall's thickness, and the room's box)
+  holds a changed chunk, or whose room or the regions their cut read changed (the stitch's log of changed chunks holds
+  the last 4,096 changes, a memory bound; a reader further behind chooses everything again).
+
+### 49f-c independent review (2026-12-03)
+
+A fresh agent that built none of it read `c6fdcdb6..e95e4bcf` (26 commits) against §3 X5–X7, §4 49f.13–49f.15, §6's
+notes, §7, §9, AGENTS.md and the charter. Nothing was run (read only). Rows D951–D954 opened.
+
+**Must**: none found. Each §4 row has code and a test at its boundary, each shown red with its part out (§9); E13,
+E22–E26 were taken and read. Stored, shipped or validated beyond X5–X7: nothing (kit format 2 only with `material`,
+format-1 bytes kept, `voxel-kit.ts:84-87`; table v4 and rules `edges` v8 are version steps; the overlap line is a
+Problems line). No file past 2,000 lines grew, no ratchet entry added, no history comment in added source, no role
+compared by id (`seam-cases.ts:62-75` asks traits), no wall-clock assertion, no `vi.mock`, no private three hook.
+
+**Should**
+- 49f.15's aim (owner: "win performance from tracking voxels") is not met and its cause is not traced (D950): +3.4–4.9 ms
+  near at lroom-above, none at house-above; the second pass shows the cells' work is not it. Only static cameras were
+  measured: the moving cost (a whole 885 KB mask re-uploaded on each answer, `see-through-cell-mask.ts:80`; every
+  subject reselected on each stitch update, `voxel/src/chunk-batch.ts:684`) is unmeasured. The owner should weigh it.
+- D951: a see selection that reaches its read bound drops the cut-away whole (`see-through-cells.ts:299`, `:364`), and
+  nothing says so (`truncated` is on the wire, read nowhere on the page). Only the rays' order is pinned by a test.
+- D952: cut-away now stops at the 24 m mask box: storeys more than 18 m over the feet and a room's parts more than 12 m
+  aside stay drawn (`see-through-cells.ts:31`, `:350`, `:376`); the room boxes cut every storey (`CUT_TOP` 1e6) and the
+  whole room. The bound is defined once with its why, but it is a sample-sized per-object bound on what the owner
+  asked to keep ("walls and floors above the player in multi-storey buildings").
+- D953: placed models are no longer cut (§7 says so): a door's or window's portal prop, furniture or a lamp on a
+  storey above stays drawn in the air where its walls and floor are cut (`see-through.ts:1306`, only
+  `SEE_THROUGH_ROOM_DRAW_KEY` draws read the cut). A regression for games using cut-away; an owner question.
+- D954: the seam overlap check reads every region file of every world (`readFileSync`, `voxel-far-cache.ts:315`) and
+  decompresses every stored chunk for its palette (`voxel-seam-scan.ts:74`) synchronously on the backend's event loop,
+  on load and 250 ms after every stroke while any pair exists (`voxel-seam-problems.ts:93`); a pair that never meets
+  (the common case) never ends early. `CHUNKS_HELD` 1024 dense chunks is some hundreds of MB. §9 says "not measured".
+- Copied code path: `FILL_ROLE` and `PORTAL_ROLE` lookups again in `seam-cases.ts:56-57` (also `edge-cases.ts:67-68`,
+  `kit-cases.ts:595`, `terrain-mesher.ts:60`); export them once from `role-traits.ts` as `OPEN_ROLE` is.
+
+**Notes**
+- Stale cells: the mask keeps the last answer until the next one arrives (a few frames), so the hole trails a moving
+  subject, and a slot given to a new subject shows the old subject's cells meanwhile (`voxel-focus-rooms.ts:66`).
+  Motion is unverified (§7 says so).
+- The shader read (`sampleNode`) is proven only through its CPU twin `sampleAt` and the pictures; no test ties the two.
+- The rooms' part boxes are still worked out and sent with every answer (`chunk-batch.ts`), now read only for
+  `inRoom` in diagnostics.
+- The overlap line names the first place found, so a stroke that finds an earlier place withdraws one line and logs
+  another; the scan reads cells only (holes and roof plane cells not told apart, §7).
+- A kit material's texture copies pile up per changed key until dispose (`voxel-kit-pieces.ts:404`);
+  bounded today by D947 (the Scene view does not reload).
+- `seam-cases.ts` and `voxel-seam-*.ts` comments name "the owner": a reason, not history; fine.
+
+**For the owner's eyes** (nobody has seen them in motion or by hand): see-through following a walking player and an
+orbiting camera (E24–E26 are stills); cut-away in a building with windows, doors or furniture upstairs (D953) and in
+a tall one (D952); the seam rails at play distance (E23 framed close); the kit material on a kit in Play; the
+`voxel_seam_overlap` line in the editor's Problems.
+
+**Defaults in §7 worth a question** (at most five): (1) placed models no longer cut by cut-away (D953); (2) the 24 m box,
+12 cells under the feet and 65,536 reads a subject (D951, D952); (3) D950: keep the cells at a higher cost, or keep
+them for the cut only and thin by the old shell boxes; (4) seams on walls only (no floor seam), the overlap found from
+disk after each stroke (D954); (5) a missing kit material is a kit-check error, never a refusal of `deleteMaterial`.
+
 ## 8. Progress
 
 | Item | Status |
@@ -448,15 +576,15 @@ far cache rebake that would cure D830/D937 at the source; (5) 3 bank rings (the 
 | 49f.5 | DONE 2026-12-02: first voxels within 4 s of Play (town cold was 38.3 s: a start no longer waits for texture encodes; swap seams in the near lane); `GET …/play/progress`, the Play button shows the stage, a timed-out start names it (TL-DEMO-03); `ctx.scenes.ready` and `waitReady` transitions; tests at each boundary (§9) |
 | 49f.6 | DONE 2026-12-02: diagnosis `docs/research/lighting-diagnosis-49f.md`: the update's dispatch is latency-bound (~2.8 ms for 3 bricks or 133) and the pacing collapses to 3–4 bricks a frame in a room (settle 16–32 s; 2–8 s at 3 × the share); blotches = 4-ray noise a face kept ~19–117 rays; `docs/plan-phase-49g.md` PROPOSED (§9) |
 | 49f.7 | DONE 2026-12-02: TL-DEMO-05: frame, generated cells, point reads and colliders agree on edges either way (probe test); the offset is the create anchor (footprint moved by the overhang, object not), now in the manual; TL-DEMO-06 not reproduced in one bench editor Play, unconfirmed; D929 (a WGSL error in the starter's editor) opened (§9) |
-| 49f.8 | DONE 2026-12-02: review (no must; D930–D932 fixed), phase run at bda991ab RED (walk path past the ring `unreachable`, fixed e899d63f; E6 unsettled, D835 race, retaken), read 51 as before / 2 expected / 1 wrong (L32, D933); `briefs/acceptance-49f-a.md` on the review page; merged and deployed on the owner's overnight word |
+| 49f.8 | DONE 2026-12-02: review (no must; D930–D932 fixed), phase run at bda991ab RED (walk path past the ring `unreachable`, fixed e899d63f; E6 unsettled, D835 race, retaken), read 51 as before / 2 expected / 1 wrong (L32, D933); `archive/briefs/acceptance-49f-a.md` on the review page; merged and deployed on the owner's overnight word |
 | 49f.9 | DONE 2026-12-02: natural ground soft (no crease split/step/QEF; over ~39° a blurred fill's crossings and gradient); caves, banks rounded (L3, L38, L39); a swimmer climbs out onto a soft bank; far ground: a soft normal across bricks and open occlusion take most contour bands (D830, D937 tint open); check GREEN |
 | 49f.10 | DONE 2026-12-02: tops carried under natural ground until the drawn ground covers them (3 rings, derived 41): lake, pond, sea waterlines follow the soft ground; far water a column past; rivers sloped through a surface 0.25 m under the course (writer v3): curved waterline (D934 fixed); a beach gentler than 3 rings ends at the third (D935), a fall's flat cell tops step (D936) |
 | 49f.11 | DONE 2026-12-02: X8: readers for PNG, TIFF/GeoTIFF (geotiff 3.0.5), JPEG, WebP, BMP, PGM, PFM, EXR, raw; `createVoxelWorld` heightmap start and `importHeightmap` (one undo, files swapped), written a tile at a time from a window of rows (4 km: 258 rows, 1 region), far cache after; the Inspector's Import heightmap… with a preview; manual's first large-world step; E19, E20; D937, D938 |
 | 49f.12 | DONE 2026-12-02: review (no must; D939–D941 fixed), phase run at 6f2758e7 RED (export case 180 s timeout: sea far build 138 → 51 s; E6 D835 race, retaken), read 19 as before / 30 expected / 13 wrong (D943 fixed 2c5763e2, L16 retaken); `briefs/acceptance-49f-b.md` on the review page; merged on the owner's overnight word |
-| 49f.13 | not started |
-| 49f.14 | not started |
-| 49f.15 | not started |
-| 49f.16 | not started |
+| 49f.13 | DONE 2026-12-03: X5 kit format 2 `material`: an image-free kit GLB draws a project material's map/normal/ORM (kit look, editor picker, check rows, closure, MCP); X6 slots the case table keyed to its finders (`case-finders.ts`), unknown slot kept and warned, same instance bytes before/after; E22 new, E2/L11 retaken; D947 (§9) |
+| 49f.14 | DONE 2026-12-03: X7 seam slots `seam-horizontal`/`seam-vertical` (table v4, rules edges v8, finder `seams`): two construction materials of one role on a flat wall, a 0.5 m piece from each material's kit that fills it (no winner); `voxel_seam_overlap` in Problems with both materials and a place; kit check row, slot list, slot sheets; E23 new, E2/E22 as before (§9) |
+| 49f.15 | DONE 2026-12-03: see-through and cut-away read the cells (world chooses, one 3D mask read by voxel draws and kit pieces); room-shell boxes gone (D730, D866 fixed); E24–E26 new. Cost (D950 open): lroom-above near +3.4–4.9 ms from 2b40f9c5, house-above none; not the cells' reads, arming or focus (each off: no change); cause not traced (§9) |
+| 49f.16 | DONE 2026-12-03: review (no must; D951–D954 fixed), phase run at c9f763a9 GREEN (67/67 settled); read 56 / 9 expected / 2 wrong (L6, L7: D955, an older streaming hang, fixed bf9fd9f3 and retaken); D950 (cost) open; `briefs/acceptance-49f-c.md` on the review page; merged on the owner's overnight word. 49f done |
 
 ## 9. Results
 
@@ -1503,3 +1631,373 @@ the column beside keeps its strip. Render spec §4, voxel-engine §3 and the far
 **The check** (generators changed nothing; build, lint, docs check by hand first): `tools/gate.sh check` at 2c5763e2
 (this block and the docs uncommitted) GREEN, 353 s (`gate-check-20261202-231109`: 1002 unit files, 4 skipped, the boot
 check 5 of 5).
+
+### 49f-c opening
+
+**The slow list, run once** at bcfd4962 before any 49f-c change (`TL_UNIT_SET=slow`, three batches in a `systemd-run`
+scope capped at 14 G, 1100 % CPU, 6 workers; seconds are each file's own time in its batch): all green, 29 files, 318
+tests, 375 s wall (177 + 112 + 86). Against 49f-b's opening: every file within its spread; the four largest 58–170 s
+(far-world 170, stream-levels 149, derived 110, stream-speed 105; voxel-fluid-formats 58 against 137); `walk.test.ts`
+1 s and `fbx.test.ts` 9 s again (cached worlds). No red, no D-row.
+
+### 49f.13
+
+**X6, the case table and its finders** (9a43ca52). The edge catalogue's rows name the finder that places them
+(`CaseDef.finder`); `@thirdlight/voxel` `case-finders.ts` holds the three finders moved out of `derive-pieces.ts`
+unchanged (the edge pass, the roof edges, damage; `CASE_FINDERS`, append only) and `tableFinders(cat)` keys each to
+the rows naming it; `cellPieces` runs them in order. `kitPieceList` names a slot the table lacks as "kept, never drawn
+by this engine"; the kit check's `catalogue` row is a warning for it (was an error). No kit file, piece table byte or
+derived version changed.
+
+**X5, a kit textured by a project material** (27dd2614, 49e20434). Kit format 2 adds `material` (project-model
+`voxel-kit.ts`: validate, canonical at the lowest format, `KIT_MATERIAL_TEXTURE_SLOTS`); three-adapter
+`kitLookOfMaterial` builds a kit look from the material's maps and values (copies of the host's decoded textures,
+released with the meshes) and `VoxelKitMeshes` loads it beside the meshes, `VoxelKitSet.resolve` drawing it in place of
+the GLB's look (pending while it loads); the editor (`kit-pieces.ts`, instances resolved) and the game page
+(`manifest.materials`) hand the materials over; the kit check's `material` row (backend runs it after material edits
+too); the descriptor's material reference (the editor's kit section picker); `material-use.ts` ships a kit's material
+with a voxel world; MCP's `setVoxelKit` text. Docs: `voxel-kit-format.md` (the new section "Kit format 2 and the open
+case table"), `format-versions.md` (kit 2, the case table's row, the piece table's stale 5 corrected to 6),
+`voxel-engine.md` §3, the manual's `kits.md` and `make-a-kit.md`.
+
+**Tests, each run with its feature taken out:**
+- `tools/voxel-bench/case-finders.test.ts` (new, fast set): the bench kits (log, stone, sample) and a kit filling every
+  slot over the kit test scene in a busy world place 3,907 / 3,931 instances whose bytes' CRC-32s were recorded at
+  bcfd4962 before the change: equal after it (a row moved to the wrong finder: 3,825 instances, red); an unknown slot
+  is left out and named and changes nothing placed; a kit without `edge-out-top` places fewer; every row's finder runs
+  (red with a row naming another finder). Moving the damage finder before the roof edges changed nothing (a roof plane
+  cell is never a box), so the order is pinned by the comment, not this test.
+- `packages/three-adapter/src/voxel-kit-look.test.ts` (one new): an image-free GLB (real bytes, the real loader) whose
+  kit names a material draws a `MeshStandardNodeMaterial` with the material's map (sRGB), normal and ORM (data) and
+  values, pending while they load, the emissive map not read; a missing material draws the stand-in; the copies are
+  released on dispose and the host's textures are not. Red with the resolve's material taken out (the stand-in drew).
+- `packages/project-model/src/voxel-kit.test.ts`, `voxel-kit-check.test.ts` (one new each, two updated): format 2 only
+  with a material, byte-equal format 1 without; the material row's ok / err / warn / warn and its use as the one
+  texture set (two GLB sets pass with a material); unknown slot a warning.
+- `tests/integration/voxel-world/voxel-kit-material.test.ts` (new, over HTTP with a real backend and files on disk):
+  an image-free GLB and three PNG maps imported, a material and a kit naming it with an unknown slot: stored at format
+  2 with the slot kept, one Problems line (the unknown slot, a warning); an export of a scene with a voxel world ships
+  the kit with its material, the material with its maps among the shipped materials and the maps' files; the material
+  deleted, the check names it missing. Red with `material-use.ts`'s kit line taken out (the material not shipped).
+  `voxel-world.test.ts`: the newer-format refusal now sends 3, the unknown-slot line reads as a warning.
+- Slow-list files the change touches, once, capped (14 G, 6 workers): kit-pieces, kit-cases, case-forms, roof-mesher,
+  mesh-cases 60 tests green (55 s); collision, stream, structure-grid 36 green (70 s).
+
+**Pictures** (`run.mjs pictures`, capped, `~/.cache/thirdlight-phase49f/work/49f.13/`), against 49f-b's pack
+`~/.cache/thirdlight-pictures/gate-phase-20261202-204902/`:
+- **E22 (new)** `pics-e22c/E22-kit-material.png`, a kit textured by a project material on the yard's house (the
+  bench stone kit's model: no image, no material; a timber sheet laid out on its trim layout as three PNG maps; the
+  facts: `modelImages: 0`, `material:mat-kit-sheet: ready, sheet sheet-albedo`). Sees: the eave and verge pieces along
+  the roof's edge in a light tan wood with lengthwise grain and a lit bevel, 0.5 m pieces meeting with a small notch,
+  the window jambs' pieces in the same wood, the brick walls and roof plain. A control taken once with the kit's
+  `material` left out (`pics-e22-control/…-UNSETTLED.png`, unsettled only because its wait asks for the material) draws
+  the same pieces in a flat, darker olive stand-in tint with no grain: the sheet is what changed. Wrong: the gizmo
+  icons of the selected marker sit over the roof (as on every yard screen); the grain reads only close. Sure: yes on
+  "textured, not the stand-in" (the control and the facts agree).
+- **E2** `pics/E02-structure.png`: the same picture as 49f-b's (the yard house in structure mode, handles, panel). No
+  kit in it; nothing changed. Sure.
+- **L11** `pics-l11/L11-house-60m.png`: the fronts, roofs, fences, the round pond and the town's kit edges as in 49f-b's.
+  Changed: the bench fog's dug hollow (upper middle) is absent, since a `--only L11` run does not lay the day run's
+  bench fog (its cameras L23/L24 were not asked); the top-right far houses read sharper than 49f-b's and 49f-a's
+  rounded shapes (a finer level drawn there in this single-camera run, inferred; no kit or material change reaches the
+  far field). Nothing reads as a regression of the kits. Sure on the kits; medium on why the far houses differ.
+
+**The check** (generators changed only the generated reference; build, lint, docs check by hand first):
+`tools/gate.sh check` at 08468a93 RED, 349 s (`gate-check-20261203-000520`: 1002 of 1004 unit files, the boot check
+5 of 5): two tests still held kit format 2 as unknown (`voxel-kit-ops.test.ts` sent 2 as the newer format; the
+descriptor registry's probe kit never set the new `material` reference); both now send 3 and set it.
+`tools/gate.sh check --failed` GREEN, 35 s (`gate-check-20261203-001123`).
+
+**D-rows**: D947 (the Scene view does not redraw kit pieces when the named material's maps change until the kit or
+the world reloads; code read). Block D900–D949: D948 and D949 are the last free numbers.
+
+**Noted for after**: a kit material's emissive map on pieces (not read today); D947's live update.
+
+### 49f.14
+
+**X7, the seam slots** (0f158e9e). Two rows appended to the case table (`EDGE_CASE_CATALOGUE` v3 → v4, the world
+rules `edges` v7 → v8): `seam-horizontal` and `seam-vertical`, finder `seams` (`@thirdlight/voxel` `case-finders.ts`,
+after `damage`); the rule is `seam-cases.ts` (`seamSides`: two solid construction cells of one role and two materials;
+`seamFaceOpen`: the cell before the face open, not an opening, not ground; `forEachSeam` the same two predicates over
+a box of cells for the backend). Frames (`piece-placement.ts`: horizontal (0, ½, ½), vertical (½, 0, ½) run y, both
+out +z), the kit test scene's wainscot sampler, the role spec's §7a (owner note, both slots with diagrams), the slot
+sheets and contract (family `seam`, ≤ 48 triangles, the vertical borrowing the horizontal at rotation 9), the Blender
+template's family row. No stored format, kit file, instance byte or piece-table layout changed.
+
+**The overlap in Problems, the kit check, the slot list** (d6195c33, a2fd3d5b). project-model `seamOverlapPairs`
+(materials whose different kits, as bound, both fill a seam slot), workspace `seamOverlapPlaces` / `seamOverlaps`
+(palettes, then cells of the chunks that can hold a pair, each grid in its frame; `RegionFolder` and `readCells`
+exported from the far cache module, not copied), backend `voxel-seam-problems.ts` (`voxel_seam_overlap`: recorded,
+withdrawn; on load, kit/material changes and voxel edits while a pair exists). The kit check's `seams` info row; the
+kit section's slot list (descriptor) names every slot; MCP's `setVoxelKit` text names the seams and the overlap.
+
+**Tests, each run with its feature taken out:**
+- `tools/voxel-bench/seam-cases.test.ts` (new, fast set; the real derive with the world's rules): a wainscot wall (8
+  cells, stone under plaster) gets 18 `seam-horizontal` pieces anchored on the lower row (both long faces and both
+  ends) from the lower material's kit, the same places dressed from above by the upper material's kit, and
+  `forEachSeam` names the same seams; none where one material runs on, where a wall stands on a foundation (two
+  roles), where ground or an opening is before a face; a stone | brick wall gets 16 `seam-vertical` (two faces, two
+  kits) anchored on the cell with the other on its case +x; both kits filling the slot → twice the pieces, the
+  dressing cells on both sides; two materials of one kit → once; kits without the seam slots derive byte-equal to a
+  table without the seam rows; a seam across a chunk's corner is placed once, the same bytes in either chunk order.
+  Taken out: the finder (5 of 7 red), the second material's piece (4 red), the one-kit-once rule (2 red), the
+  same-role test (1 red), the open-face test (1 red).
+- `tools/voxel-bench/case-finders.test.ts`: at the finder's commit the recorded bytes of today's kits held on the old
+  kit test scene (3,907 / 1197986590 and 3,931 / 4245580814); the scene since has its wainscot, recorded again
+  (4,577 / 1279488790; 4,645 / 1160441333), and asserted equal to the table without the seam rows.
+- `tests/integration/voxel-world/voxel-seam-overlap.test.ts` (new, over HTTP, a real backend and a world on disk): one
+  kit filling the seam, or a third material's kit that never meets the wall, gives no line; both kits filling it
+  give one line naming both kits, both materials and a cell on the seam (y 3, z 4); a paint stroke making one material
+  run on withdraws it, the stroke back brings it again, one kit leaving the slot withdraws it. Red with the voxel-edit
+  hook taken out, and with the withdraw taken out.
+- `voxel-kit-check.test.ts` (the `seams` row, absent without a seam slot), `voxel-kit.test.ts` (the kit section names
+  every slot, the seams among them), `kit-test-scene.test.ts` (19 cases labelled, a kit filling every slot draws each
+  label's piece), `kit-cases.test.ts`, `role-spec-doc.test.ts`, `slot-sheets.test.ts`, `picture-list.test.ts` (64).
+- Slow-list files the change touches, once, capped (14 G, 6 workers): kit-pieces, kit-cases, case-forms, roof-mesher,
+  mesh-cases, collision, stream, structure-grid 8 files green (76 s); `derived.test.ts` RED (it pinned the rules at
+  v7), read at v8, green (80 s).
+
+**Asset (placeholder, made in code, `kit-seam-screen.ts` `dadoRailGlb`)**: a dado rail, one mesh for both seam slots:
+18 triangles (5 sides, 2 end caps; the back inside the wall left open), LODs none (pieces draw in the near ring only,
+as every piece), no texture (the model's own flat dark-wood colour, 0 texture bytes), GLB 2,072 bytes; collision from
+the voxels (none of its own).
+
+**Pictures** (`run.mjs pictures`, capped, `~/.cache/thirdlight-phase49f/work/49f.14/`), against 49f.13's takes:
+- **E23 (new)** `pics2/E23-kit-seams.png`, material seams on a wainscot wall (the made yard; a first take framed
+  farther, `pics/`, showed the rails only as lines). Sees: the long arm from the yard's edge (the house behind it), tan panelling under
+  white plaster and a blue-grey tiled panel set into the plaster at the right; a dark-brown rail along the panelling's
+  top under the plaster, up the tile's left side, along the tile's top under the plaster and along its foot over the
+  panelling, each a row of 0.5 m pieces with small notches where they meet (the stagger); plaster, panelling and
+  tile faces plain; no rail on the plain stretches. Wrong: the rail is small at this distance (4.5 cm proud by design);
+  the return arm and the corner are behind the long arm from this view, so the corner is not seen. Sure: yes on
+  "one rail along every seam, none elsewhere" (the tile, bound to the same kit as the panelling, has one rail at its
+  foot, not two).
+- **E22** `pics-e2-e22/E22-kit-material.png`: the same picture as 49f.13's (`pics-e22c/`): the house's eave and
+  verge pieces in the timber sheet. Nothing changed. Sure.
+- **E2** `pics-e2-e22/E02-structure.png`: the yard house in structure mode, handles and panel, as in 49f.13's. Sure.
+
+**The check** (generators changed only the generated reference; build, lint, docs check by hand first):
+`tools/gate.sh check` at 37871895 GREEN, 345 s (`gate-check-20261203-004818`: 1006 unit files, 4 skipped; the boot
+check 5 of 5).
+
+**D-rows**: none. **Noted for after**: a floor seam (two materials meeting on a horizontal plane) would be a third row
+with its finder; the overlap scan reads every palette of every world while a pair exists, after each stroke (not
+measured on a large world).
+
+### 49f.15
+
+**Method** (e4ba194f, 2b40f9c5, a8d89de1, d1aef677). `@thirdlight/voxel` `see-through-cells.ts` chooses, for one
+subject, the thinned cells (rays from the eye to points over the body walked cell by cell up to where each passes the
+body's upright axis less the depth margin; grown over the faces the camera sees inside the circle and in front; the
+open cells on their faces) and, with cut-away, the cut cells (whole columns from the head up over the room and its
+walls and overhang, never over another enclosed room), reading the open-region stitch (`OpenRegionStitch.solidAt`, new;
+`regionIdAt`, `region`), bounded by `SEE_THROUGH_CELL_READS`. The world's `ChunkDrawBatcher.setFocus` takes each
+subject packed (`packSeeThroughFocus`, 19 numbers) and answers its room and cells (`FocusRoomsWire.cells`). The page's
+`VoxelFocusRooms` sends the foci at a quarter-cell grain; `see-through-cell-mask.ts` holds the cells in one RG8 3D
+texture (48³ a slot, thinned red, cut green), read at the pixel's point a quarter cell into its face, filtered in the
+face's plane only, the cut read at half. `see-through.ts`: a world's draw (`SEE_THROUGH_ROOM_DRAW_KEY`, chunks and kit
+pieces) is never a whole occluder; it takes `SEE_THROUGH_CELL_BIT` where its bounds meet a slot's box and circle (the
+cells read as the slot's occluder in the same circle, half-height and in-front steps) and `SEE_THROUGH_CUT_CELL_BIT`
+while the slot cuts. Removed: `roomShellBoxes`, `roomCutBoxes`, `roomCutKey`, the cut boxes and `SEE_THROUGH_CUT_BIT`.
+
+**Cost** (low, 1280 × 720, 30 Hz cap, `light-shots --rooms MODE --gpu --gpu-only near --gpu-repeats 3`, the town's
+house-above and lroom-above cameras, ms of the near category, medians; the host shared, spreads 0.1–1.2 ms):
+
+| | house-above off | see-through | cut-away | lroom-above off | see-through | cut-away |
+|---|---|---|---|---|---|---|
+| before (2b40f9c5^ code) | 7.92 | 8.96 | failed (no ballast) | 12.70 | 16.81 | 17.10 |
+| after, first build (cells read for every pixel) | | 10.47 | 10.26 | | 20.93 | 20.04 |
+| after, d1aef677 (thin read in the circle only) | 8.23 | 10.14 | | failed | 20.12 | |
+
+The aim (below today's) is **not met**: see-through over off is +1.9 ms at house-above against +1.0 before, and
+lroom-above's see-through is 3–4 ms over before. Not traced (the texture read and the world-space point a pixel in the
+circle, or the mask program's size for every draw); D950. The CPU side: one subject's selection on the town house
+2,594 reads (steep), 727 (level); the cut ~17,400 cells written (E13); the page writes the mask only when an answer
+changes. Unit tests never time it.
+
+**Tests** (each tried with its feature removed: red). `tools/voxel-bench/see-through-cells.test.ts` (9; the generated
+town's three-storey house, regions stitched in process, and neutral fixtures): steep camera (cells hide the body, none
+behind, slab over the head chosen, faces open and beside a chosen cell), level camera (the wall on the line to the body
+chosen, nothing under it or behind; red without the half-height rule), the circle (smaller circle, fewer cells,
+none past its rim; red without the cone test), cut-away of the storey above (slab and roof cut, nothing outdoors; red
+with the cut removed), determinism (another stitch order, again), a wall beside the subject joined to the one in front
+and a wall behind it never chosen (red with rays past the body or without the face test), a slab over the subject only
+in front by the shader's rule (red without the in-front test), the read bound (red without it), cut-away of a room
+beside a neighbour (walls, roof, 0.5 m overhang cut; the neighbour's columns kept; red without the reach or with
+another room's columns taken). `see-through.test.ts` "a voxel world's cells" (4, rewritten from the rooms block): the
+focus asked, the draw thinning only in its cells with a half fade at a run's edge (red with a nearest read) and never
+under half height, the cut anywhere on screen (red without its fade), the bits (red without the cell bit).
+`see-through-preview.test.ts` (the preview asks the world as Play does), `debug-overlay-geometry.test.ts` (the packed
+focus), `chunk-batch.test.ts` (the answer carries cells) rewritten on the new wire. Archived: none (the L-shaped room's
+box test proves what `roomCutBoxes` did; it was rewritten as the neighbour fixture above). `world-host-grids.test.ts` sends its
+subjects packed (red in the check: the rooms' old cells-only list). Slow files touched (relief-ring, world-host): green,
+27 s. **The check**: `tools/gate.sh check` at 89330ab3 RED 350 s (world-host-grids, the old focus list; fixed), then
+`check --failed` GREEN 53 s (gate-check-20261203-021200).
+
+**Pictures** (`run.mjs pictures --only E13,E24,E25,E26`, capped; `~/.cache/thirdlight-phase49f/work/49f.15/before`
+on 2b40f9c5^'s packages, `.../after` on d1aef677's):
+- **E13** cut-away. Sees: before, the storey above and the roof cut by boxes with the two gable verges standing as
+  slanted strips (D866); after, the storey above, the roof and its verges all gone, the walls cut straight at the box's
+  head, the floor and the stairs drawn. Wrong: a few dithered specks at the near wall's end by the box (the see-through
+  of the same subject). Sure: yes.
+- **E24** steep (55°). Sees: a round soft dithered hole in the roof round the box, the box seen through it; before and
+  after alike (97 cells chosen). Wrong: none seen. Sure: yes.
+- **E25** level (10°). Sees: a round dithered hole in the wall round the box, the floor inside seen through it; before
+  and after alike (38 cells). Wrong: none seen. Sure: yes.
+- **E26** two storeys (28°, framed). Sees: the house corner with the box seen through a soft round hole cut in the wall
+  and the storey above; outside the circle solid (50 cells). Wrong: none seen. Sure: fairly (the box stands near the
+  corner, so the storey above shows little). Motion (the cells following a moving camera) unverified.
+
+
+**Cost, second pass (D950; 2026-12-03, a second agent; no code kept).** Method as above (`light-shots --rooms MODE
+--gpu --gpu-only near`, low, 30 Hz cap, the town's house-above and lroom-above), interleaved builds of 2b40f9c5^
+(before), 2b40f9c5 and d1aef677 (after) in one sitting, with temporary page switches (never committed) that left out
+one part each: the cell reads (`stub`: no 3D texture in any program), the draws' cell bits (`bits0`: no voxel chunk or
+kit piece draw ever armed), the focus to the worlds (`nofocus`: no cells chosen, no mask written) and the whole mask
+(`nomask`: the step builds nothing). Logs and pictures: `~/.cache/thirdlight-phase49f/work/49f.15/cost2/`.
+Findings:
+- **The lroom-above readings of the first pass were lower bounds** ("≥" in the logs): with near hidden the frame fell
+  under the cap at the routine's ballast (53 ms), so every reading near 16–20 ms there was clipped. With the ballast
+  25 ms deeper (a temporary page change) the readings are whole: lroom-above see-through before **16.66** (6 samples,
+  spread 1.55; 16.04 in another run), 2b40f9c5 **21.59** (6, 0.71), d1aef677 **19.97–20.96** (three runs). The gap at
+  lroom-above is real, **+3.4–4.9 ms**, and starts at 2b40f9c5. house-above shows none (before 8.9–10.2, after
+  9.7–10.6; spreads 0.4–2.0).
+- **It is not the cells' work.** At lroom-above, deep ballast, d1aef677 with: the reads left out 18.44 and 20.04 (6
+  samples), no draw armed 20.72, no focus 20.23 (6 samples); with the mask left out 12.63 (= off, 12.2–13.1). So the
+  texture read, the world point, the draws armed by the mask box, the worker's selection and the mask's writes each
+  cost nothing measurable; the draws' bits at lroom-above (page counters): 49 kit piece draws and 1 chunk armed, as
+  the room shell's boxes armed them before. The program text: the fragment grew from 410 to 1,014 lines (eight inlined
+  reads); the point worked out once a pixel and a branch-free read brought it to 476 lines and measured 20.05 (6
+  samples) against 19.97: no gain, **not kept** (patch `cost2/probe-final-with-hoist.patch`, the probes stripped by
+  hand if wanted). With the reads left out the program is the old one's but for a few lines, and costs the same as
+  with them.
+- **Not traced:** what 2b40f9c5 changed that costs 3–4 ms in the near category at lroom-above while every part of
+  the cells is switched off. What is left in that commit and was not switched: the occluder search without the room's
+  shell boxes (the subject's boxes now only member draws'), the uniform array's layout, and what a hidden near pass
+  exposes (the far draws are armed whole for the subject and draw in near's place while it is hidden, so a cheaper far
+  there reads as a dearer near). A near-and-far run (4 samples) read far below its 4 ms resolution. The routine's
+  total frame GPU does not separate them (22–31 ms for before and after alike).
+
+| GPU ms, near, low | house off | house see-through | house cut-away | lroom off | lroom see-through | lroom cut-away |
+|---|---|---|---|---|---|---|
+| before (2b40f9c5^), first pass | 7.92 | 8.96 | failed | 12.70 | ≥ 16.81 | ≥ 17.10 |
+| before, second pass | 8.18 | 10.15 | | 12.20 | ≥ 16.14, ≥ 16.28; deep 16.04, 16.66 | |
+| after-1 (d1aef677), first pass | 8.23 | 10.14–10.47 | 10.26 | failed | ≥ 20.12–20.93 | ≥ 20.04 |
+| after-2 (d1aef677 again, second pass; no change kept) | 7.87 | 9.68 | | 13.07 | ≥ 19.12, ≥ 19.26; deep 19.97, 20.96 | |
+
+(≥: a lower bound at the routine's ballast; deep: 25 ms more ballast, a temporary change. Cut-away was not measured
+again: its reads are the same reads, and switching them off moved nothing.)
+**The check** (docs only, the code at 5d993838): `tools/gate.sh check` GREEN 340 s (gate-check-20261203-041500).
+
+### 49f.16 close fixes
+
+The 49f-c review's should-items, fixed in its order (commits 0aa9b5d4, 34cb1a9d, d3cfc0f6, 34583a4f, e12d9f09). Each
+test was run with its fix taken out (a temporary change, never committed) and went red as said.
+- **D953, placed models cut again** (0aa9b5d4). Any draw whose bounds reach a slot's cut columns from the head up takes
+  `SEE_THROUGH_CUT_CELL_BIT` and reads the cut at its pixels (`see-through.ts` `drawState`; before, only
+  `SEE_THROUGH_ROOM_DRAW_KEY` draws). Test: `see-through.test.ts` "cut-away cuts placed models in the cut columns": a
+  lamp on the storey above cut on its top and side, a chair under the head and a model past the room drawn, cut-away off
+  drawn. Red with the bit kept to the world's draws (the lamp drawn).
+- **D951, the cut never dropped at the read bound** (0aa9b5d4). `seeThroughCells` chooses the cut first on its own
+  per-room bound (`seeThroughCutReads`); the thinned cells take what is left of `SEE_THROUGH_CELL_READS`; the answer's
+  `truncated` is counted on the page (`SeeThroughDiagnostics.cellsTruncated`, the subject's `cells.truncated`). Tests:
+  `see-through-cells.test.ts` "at its read bound the cut is chosen whole first" (a bound 40 over the cut's reads and one
+  under them: the cut equal to the unbounded one, the stop said); red with the old order (the cut null when truncated).
+  `see-through.test.ts` "an answer the world's read bound stopped is said": red with the count left out (0, not 1).
+- **D952, every storey and the whole room** (0aa9b5d4). The cut is a 2D mask of columns (`SeeThroughCut`: the room's
+  box grown by the reach, from the head cell up with no top) in its own 128 × 128 texture a slot
+  (`SEE_THROUGH_CUT_EDGE`; a wider room a texel to several columns), apart from the 48³ box of thinned cells (now one
+  byte a cell). Tests: `see-through-cells.test.ts` "cut-away over a hall wider and taller than the cells' box" (60 × 40
+  m, six storeys: its far corner 55 m off and its walls cut, reads within `seeThroughCutReads`), red with the columns
+  clipped to the 24 m box; the town house test now asks every column of the room cut; `see-through.test.ts` a storey 40
+  m up cut, and "a room wider than the column band" (150 m, cut whole, nothing past it).
+- **D954, the seam overlap check** (34cb1a9d). workspace `SeamOverlapIndex` keeps per grid the chunks holding a pair's
+  material (palettes) and each chunk's first place of each pair; a stroke (`voxelsChanged` with the change's chunks and
+  grids) reads its chunks' palettes and the seams of those and the 26 round each; the whole read (load, pairs changed)
+  runs after the request (`setImmediate`) and yields between region files and chunks; one pass at a time a project.
+  Test: `voxel-seam-overlap.test.ts` over HTTP on a world of 12 × 12 ground chunks: the whole read 146 chunks, the two
+  strokes 1 and 2 (bound 28 each); red with a stroke reading the world again (145).
+- **The copied role lookups** (d3cfc0f6): `FILL_ROLE` and `PORTAL_ROLE` exported once from `role-traits.ts` (its own
+  `PORTAL`/`FILL` renamed), imported by `seam-cases.ts`, `edge-cases.ts`, `kit-cases.ts`, `terrain-mesher.ts`. A pure
+  move: kit-cases, mesh-cases and case-forms (the CRCs of the case tables) green.
+- **D950, the motion costs** (34583a4f, e12d9f09). The mask sends the box of cells and rows of columns a change touched
+  (`SeeThroughCellMask.upload` through `uploadTextureRegion`; three's whole upload only before the GPU device is up):
+  `see-through-cell-mask.test.ts` sends 12 + 768 bytes, then 30 + 768 for a move, against 507,904 a change whole (the
+  old RG8 texture was 884,736), and the GPU's bytes equal the mask's after each; red with the whole uploads (507,904).
+  `OpenRegionStitch.changedIn` (a ring of the last 4,096 changed chunks and columns) and `ChunkDrawBatcher.readRooms`
+  choose a subject again only when it moved, its room or the regions its cut read changed, or a changed chunk lies in
+  its read box (`seeThroughReadBox`); `chunk-batch.test.ts` counts `subjectsChosen` (2, then far chunks 0, a chunk by
+  each subject 1 each, one subject moved 1); red with every subject chosen each update (6, not 2). `open-regions.test.ts`
+  asks `changedIn` of the dug chunk (yes) and of chunks apart (no). The still-camera gap at lroom-above (3–5 ms) was not
+  looked at again: D950 stays open for it; motion itself is not measured.
+- **Slow files touched** (kit-cases, mesh-cases, world-host, case-forms; capped): green, 55 s.
+
+**Pictures** (`run.mjs pictures --only E13,E23,E24,E25,E26`, capped, `~/.cache/thirdlight-phase49f/work/49f.16-fix/pics`,
+against `.../49f.15/after` and `.../49f.14/pics` for E23; the cut-away and see-through screens now lay a placed model, an
+orange 0.6 × 1.2 × 0.6 m "Upstairs lamp", on the storey above the box, `editor-screens.ts` `upstairsModel`):
+- **E13** cut-away. Sees: as 49f.15's: the storey above, the roof and verges gone round the room, the walls cut straight
+  at the head's height, the floor and the stairs drawn; the lamp, which stands on the cut storey's floor over the room,
+  is not drawn (528 columns cut). A control taken without the model cut
+  (`.../49f.16-fix/control-no-model-cut/E13-cutaway.png`) shows the lamp standing in the air over the room: D953 as the
+  review said. Wrong: none seen. Sure: yes.
+- **E24** steep. Sees: the round soft dithered hole in the roof round the box, as before (120 cells). Wrong: none seen.
+  Sure: yes.
+- **E25** level. Sees: the round dithered hole in the wall round the box, the floor and the stairs inside seen through
+  it, the storey above solid; framed from a little higher than 49f.15's (the orbit's drag path), 54 cells. Wrong: none
+  seen. Sure: yes.
+- **E26** two storeys. Sees: the house corner with the soft hole round the box in the ground-floor wall, the storey above
+  and the roof solid outside the circle (65 cells); the lamp is inside the house, not seen from here. Wrong: none seen.
+  Sure: fairly (as 49f.15's).
+- **E23** seams. Sees: the dado rails along the panelling's top on both arms and round the tiled panel, once each, the
+  faces plain. Wrong: framed much closer than 49f.14's (the wall fills the view; the yard's screens before it on the same
+  page moved the view), the picture's look otherwise the same. Sure: fairly (the corner and the far arm out of frame).
+Motion (the cells following a moving camera, the stroke's seam line in the editor) unverified.
+**The check** (at d9943341): `tools/gate.sh check` GREEN 374 s (gate-check-20261203-050141).
+
+### 49f.16 D955
+
+**Cause** (traced with the lamps run's own state, not by the bisect). A bisect on single runs pointed at e12d9f09 (a
+one-line mask change that never runs in the lamps run: no see-through subject there); every later run was good on any
+build, the old ones too, so the fault is intermittent: 3 bad of 19 lamps runs before the fix (the phase run, two of
+this fix's; L6, L7 or L7 alone), never in a 49f-b run. A bad run's facts (a temporary dump of the page's swaps and the
+streamer, never committed): of the paints' level-0 edit groups 2–23 only 14 swapped (5, 7, 10–14, 20, 21 never; a good
+run swaps all), nothing queued or running, 5 region pieces short: their sections' new results were held for a swap that
+never came, so level 0 never drew there and level 1 stayed (the room's floor as sheared 1 m tiles over the room below,
+the fence's chunks gone with their kit pieces). The hold: `StreamMips.groupReady` tells every level-0 group that asked a
+mip group of drawn nodes; the first told swaps and commits the mip group, which ends every ask (`over`), and the loop
+skipped asks ended that way. Two edits in different sections under one drawn node beside level 0 (a seam reads it, so
+the mip group is ready only after its seams are rebuilt in workers, after both asked) left the second never told.
+Pre-existing code (stream-mips is not changed in 49f-c); which paints share a node depends on when each lands.
+
+**Fix** (bf9fd9f3): who is told is chosen before anyone is; a level-0 group told after the commit swaps with its ask
+already ended (its nodes went in with the first). **Test**: `tools/voxel-bench/stream-edit-asks.test.ts` (fast set,
+real workers, region files on disk): two digs 44 cells apart in chunks z 0 and z 1 under the drawn level-1 node
+(1, ny, 0) beside level 0 (a seam reads it): both groups swap once, apart, in one task, the node with them. With the
+fix taken out: red, `edit group 2 swapped (swaps: [[1]])`. Slow files touched (stream-levels, stream, stream-speed;
+capped): 33 tests green, 147 s.
+
+**E6's Problems** (6 where 49f-b's pack showed 1): 49f-b's own phase-run take (`.raw/phase-run-takes/E06-…-UNSETTLED.png`)
+shows 6 too; its pack's E6 is a retake taken alone. Read on staging (the cover and water runs then E6, the Problems tab's
+text): `retired_systems` (right: the town keeps a removed setting), and the bench's refused commands: `publishBehavior: a
+behavior record with this id already exists` once a run after the first on a backend (four in the phase's four runs) and
+`deleteMaterial: no material with this id` once (a cleanup deleting a material already gone). Right as recorded (each
+command was refused as sent); bench noise, not a product fault. E6 taken alone: 1 line. No `voxel_seam_overlap` (the
+town's kits fill no seam slot) and no `splines_need_rewriting`.
+
+**E22** (into a hole in the house instead of at the roof edges): not from this fault. E22 is new in 49f-c and its full
+run is its first after the yard's other screens (its 49f.13 and 49f.14 takes were alone or after E2); F frames the house
+from the view a fresh page starts with, which those screens change. Not traced further, not changed, not retaken.
+
+**Pictures** (`run.mjs pictures --only L6,L7,L8`, capped, `~/.cache/thirdlight-phase49f/work/49f.16-d955/pics`, against
+49f-b's pack): counts equal 49f-b's to the piece (L6 312 chunks, 189 at L0, 35,797 pieces; L7 357, 225, 42,647; L8
+214, 97, 30,851).
+- **L7** room. Sees: the flat tile floor to the bottom edge, the plaster walls with their windows, the log stair on the
+  right, the plank ceiling; no tilted tiles, no terracotta under the floor. Wrong: none seen. Sure: yes (the same as
+  49f-b's).
+- **L6** street. Sees: the log fence across the street's far end between the first house and the second, the lit
+  fronts, the glowing strip in the road, the green grass. Wrong: none seen. Sure: yes (the same as 49f-b's).
+- **L8** from 45 m. Sees: the lit town from above, the light pools on the grass, the green glow at the left. Wrong: none
+  new. Sure: yes (the same as 49f-b's).
+
+**The check** (at 9325d31e; generators changed nothing; build, lint, docs check by hand first): `tools/gate.sh check`
+GREEN 347 s (gate-check-20261203-075227: 1009 unit files, 4 skipped; the boot check 5 of 5).

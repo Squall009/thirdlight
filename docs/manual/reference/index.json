@@ -2965,7 +2965,6 @@
 "type.UpdateEntityArgs": {"page":"types-u-w.md","section":"type-update-entity-args"},
 "type.UpdatePrefabArgs": {"page":"types-u-w.md","section":"type-update-prefab-args"},
 "type.V3OwnedComponent": {"page":"types-u-w.md","section":"type-v3-owned-component"},
-"type.VOXEL_KIT_FORMAT": {"page":"types-u-w.md","section":"type-voxel-kit-format"},
 "type.VOXEL_MATERIAL_USES": {"page":"types-u-w.md","section":"type-voxel-material-uses"},
 "type.VOXEL_SURFACES": {"page":"types-u-w.md","section":"type-voxel-surfaces"},
 "type.VOXEL_TEXTURE_MAPS": {"page":"types-u-w.md","section":"type-voxel-texture-maps"},

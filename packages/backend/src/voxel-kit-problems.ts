@@ -13,12 +13,12 @@
  * node for as long as a kit names it.
  */
 import { imageDimensions } from '@thirdlight/asset-pipeline';
-import type { VoxelKit, VoxelKitMesh } from '@thirdlight/project-model';
-import { namedVoxelIds, voxelKitMeshFacts, voxelKitMeshKey, worldVoxelKitCheck, type VoxelKitCheckReport, type VoxelKitCheckRow, type VoxelKitMeshFacts } from '@thirdlight/project-model/voxel-kit-check';
+import type { MaterialDef, VoxelKit, VoxelKitMesh } from '@thirdlight/project-model';
+import { kitCheckMaterials, namedVoxelIds, voxelKitMeshFacts, voxelKitMeshKey, worldVoxelKitCheck, type VoxelKitCheckReport, type VoxelKitCheckRow, type VoxelKitMeshFacts } from '@thirdlight/project-model/voxel-kit-check';
 import type { WorkspaceService } from '@thirdlight/workspace';
 
 /** The change types that can change a voxel kit's answer. */
-const RELEVANT = new Set(['setVoxelKit', 'deleteVoxelKit', 'publishAsset', 'removeAsset', 'importAssets', 'importResources', 'setAssetOptions']);
+const RELEVANT = new Set(['setVoxelKit', 'deleteVoxelKit', 'publishAsset', 'removeAsset', 'importAssets', 'importResources', 'setAssetOptions', 'setMaterial', 'deleteMaterial']);
 const MIMES = new Set<string>(['image/png', 'image/jpeg', 'image/webp', 'image/ktx2']);
 /** The problems log code of a voxel kit's check lines. */
 export const VOXEL_KIT_CHECK_CODE = 'voxel_kit_check';
@@ -92,7 +92,9 @@ export function createVoxelKitProblemChecker(deps: {
       return f;
     };
     const named = namedVoxelIds(content.materials ?? []);
-    const reports = (content.voxelKits ?? []).map((k) => worldVoxelKitCheck(k, view, factsOf, named));
+    // A kit's material as it draws (an instance resolved against its parents).
+    const materials = kitCheckMaterials((content.materials ?? []) as MaterialDef[]);
+    const reports = (content.voxelKits ?? []).map((k) => worldVoxelKitCheck(k, view, factsOf, named, materials));
     facts.set(projectId, used);
     const before = last.get(projectId);
     const now = new Set<string>();

@@ -751,7 +751,9 @@ export class SceneVoxels {
     const drawn = this.draws.stats();
     // The ground cover as the view's cover path holds it (only once something grows).
     const cover = this.host.adapter().cover?.()?.voxels.stats();
-    const mark = this.open.size === 0 ? '' : JSON.stringify({ worlds: drawn.worlds, replaced: drawn.replaced, batches: drawn.batches, states: Object.fromEntries(this.states), problems: Object.fromEntries(this.problems), moved: this.moved, ...(cover !== undefined && cover.received > 0 ? { cover } : {}) });
+    // The kit meshes and kit materials as loaded (what a kit's pieces draw with), once a kit is read.
+    const kits = this.kitMeshes?.states() ?? {};
+    const mark = this.open.size === 0 ? '' : JSON.stringify({ worlds: drawn.worlds, replaced: drawn.replaced, batches: drawn.batches, states: Object.fromEntries(this.states), problems: Object.fromEntries(this.problems), moved: this.moved, ...(cover !== undefined && cover.received > 0 ? { cover } : {}), ...(Object.keys(kits).length > 0 ? { kits } : {}) });
     if (mark === this.stampMark) return;
     this.stampMark = mark;
     if (mark === '') root.removeAttribute('data-voxels');

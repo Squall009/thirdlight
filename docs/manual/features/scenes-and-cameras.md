@@ -302,9 +302,10 @@ what it does about what stands between it and its target:
   project's see-through settings). For interiors and fixed or isometric
   views.
 - **Cut away** (`cutAway`) — see through, and in a voxel world the room its
-  target stands in is cut open from the target's head up: the room's roof,
-  its walls above the head and every storey over it are not drawn (the
-  classic roof-off view of top-down games). The roof still casts its
+  target stands in is cut open from the target's head up: the room's roof
+  and its overhang, its walls above the head and every storey over it are
+  not drawn, read from the world's cells over the room (the classic
+  roof-off view of top-down games). The roof still casts its
   shadow. Outdoors, or with no target, it is See through
   ([Rendering → See-through](rendering.md#see-through)).
 - **None** (`none`) — neither.

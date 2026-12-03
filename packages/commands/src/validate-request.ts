@@ -567,7 +567,7 @@ function validateSceneFieldArgs(op: 'setLighting' | 'setScenePlane', args: Recor
 const RECORD_OP_ARGS: Readonly<Record<string, readonly [string, string | null]>> = {
   setKit: ['kit', 'kitId, name, trimMaterial?, presets?, blockTypes?, pieces?'],
   deleteKit: ['kitId', null],
-  setVoxelKit: ['kit', 'kitFormat, voxelKitId, name, version, materialType, slots, materials?, jitter?, trimLayout?, sheetLayout?, damage?, gameData?'],
+  setVoxelKit: ['kit', 'kitFormat, voxelKitId, name, version, materialType, slots, materials?, jitter?, trimLayout?, sheetLayout?, damage?, material?, gameData?'],
   deleteVoxelKit: ['voxelKitId', null],
   setDressing: ['dressing', 'dressingFormat, dressingId, name, species'],
   deleteDressing: ['dressingId', null],

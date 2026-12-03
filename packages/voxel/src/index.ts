@@ -302,7 +302,7 @@ export { chunkNearFoci, COLLISION_LEAD_MAX_SPEED, COLLISION_LEAD_MIN_SPEED, COLL
 export { sectionsOfChunk, type SwapReport } from './stream-sections';
 export { joinCollision, joinCollisionParts, joinInstances, joinRelief, joinSections, joinSectionsForDraw, joinShader, joinShaderCells, joinSurfaces, type JoinedChunk, type JoinedDraw, type JoinTimes } from './chunk-join';
 export { binClearBoxes, ChunkCoverStream, clearBoxColumns, COVER_FED_BY, COVER_POINT_BYTES, VOXEL_COVER_JOB, type ChunkCoverFeed, type CoverClearBoxes, type ChunkCoverSetWire, type ChunkCoverStats, type ChunkCoverStreamOptions, type ChunkCoverWire } from './cover-stream';
-export { ChunkDrawBatcher, chunkDrawBatchTransfer, MESH_PART, NEAR_COVER_EDGE, NEAR_COVER_HIDDEN, type ChunkDrawBatch, type ChunkDrawBatcherOptions, type ChunkDrawFeed, type ChunkDrawLevels, type ChunkDrawWire, type ChunkReliefWire, type ChunkSwapWire, type DrawSurface, type FarDrawWire, type FocusRoomsWire, type FocusRoomWire, type NearCoverWire, type SeamDrawWire, type SeamPieceWire, type ShutOpeningWire } from './chunk-batch';
+export { ChunkDrawBatcher, chunkDrawBatchTransfer, MESH_PART, NEAR_COVER_EDGE, NEAR_COVER_HIDDEN, type ChunkDrawBatch, type FocusCellsWire, type ChunkDrawBatcherOptions, type ChunkDrawFeed, type ChunkDrawLevels, type ChunkDrawWire, type ChunkReliefWire, type ChunkSwapWire, type DrawSurface, type FarDrawWire, type FocusRoomsWire, type FocusRoomWire, type NearCoverWire, type SeamDrawWire, type SeamPieceWire, type ShutOpeningWire } from './chunk-batch';
 export { STREAM_DERIVE_RESERVE_SHARE } from './stream-source';
 export { fineLevelsChanged, nearFieldDraws, setFineBricks, setNearOnly, VoxelStreamer, type DerivedChunk, type RefreshFollow, type StreamCounters, type StreamEvent, type StreamMetrics, type VoxelStreamerOptions } from './voxel-streamer';
 export { StreamPieces, type PiecesHost } from './stream-pieces';
@@ -425,6 +425,8 @@ export {
   type CaseShape,
 } from './kit-cases';
 export { EDGE_CASE_CATALOGUE } from './kit-case-catalogue';
+export { CASE_FINDERS, tableFinders, type CaseFinder, type CaseFinderInputs, type PutPiece, type TableFinders } from './case-finders';
+export { forEachSeam, SEAM_CASE_IDS, SEAM_KIND, SEAM_YAWS, seamFaceOpen, seamSides, type SeamCaseId, type SeamPlace } from './seam-cases';
 export { DAMAGE_PIECE_SLOTS, DAMAGE_PIECES_MAX, DAMAGE_STAGE, DAMAGE_STAGES, DAMAGE_STAGES_DEFAULT, integrityCoverage, resolveDamageStages, type DamageStages, type DamageStageSpan, type DamageStagesSource } from './damage-stages';
 export {
   CORNER_SLOTS,
@@ -521,6 +523,7 @@ export { WALK_BENCH_KINDS, walkBenchRandom, walkBenchRays, type WalkBatchRay, ty
 export { airRegions, ALL_FACE_PAIRS, ALL_REGION_FACES, facePairBit, openRegionsArrays, openRegionsBytes, openRegionsOf, REGION_FACE, REGION_PORTAL, regionLabelAt, regionSkyAt, solidRegions, stampedRegions, type OpenRegionsOut } from './open-regions';
 export { followStamps, followStream } from './stream-followers';
 export { OpenRegionStitch, type OpenPortalInfo, type OpenRegionBox, type OpenRegionInfo, type OpenRegionStats, type RegionStamps, type RegionStreamerView } from './open-region-stitch';
+export { packSeeThroughFocus, SEE_THROUGH_CELL_READS, SEE_THROUGH_FOCUS_STRIDE, SEE_THROUGH_MASK_EDGE, seeThroughCells, seeThroughCutReads, seeThroughFocusAt, seeThroughMaskOrigin, type SeeThroughCellReader, type SeeThroughCells, type SeeThroughCut, type SeeThroughFocus } from './see-through-cells';
 export { SKY_NONE, SkyColumns, type SkyColumnWire } from './sky-columns';
 export { farBrickTops, FarSunTops, SUN_FAR_CELL_M, SUN_HEIGHT_NO_TOP, SUN_HEIGHT_NONE, SUN_HEIGHT_UNKNOWN, SUN_MARCH_FIRST_M, SUN_MARCH_REACH_M, SUN_COVER_OFFSET, SUN_MIN_RISE, SUN_NORMAL_OFFSET, SUN_TILE_TEXELS, SUN_WINDOW_TEXELS, SunHeightWindow, sunTileOffset, composeSkyTile, sunCovered, sunLit, sunMarchT, sunShadeAt, sunShadeOf, type FarTopsPlace, type SunColumn } from './sun-heights';
 export { buildWalkChunk, clearOf, DEFAULT_WALK_AGENT, DEFAULT_WALK_AGENT_THROUGH_SHUT, emptyWalkChunk, NO_WALK_PIECE, sameWalkChunk, standableIn, stepFits, walkCellOf, walkChunkBytes, walkSpanOf, walkSpanOffset, WALK_CLEARANCE_MAX, WALK_SPAN_MAX, WALK_STEP_CELLS, WalkStepper, type ChunkNavReader, type SectionNav, type WalkAgent, type WalkChunk, type WalkChunkLookup, type WalkPieceBase, type WalkStepSink } from './walk-graph-cells';

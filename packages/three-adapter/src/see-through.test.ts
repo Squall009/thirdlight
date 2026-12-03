@@ -15,12 +15,14 @@ import { MeshStandardNodeMaterial, NodeMaterial } from 'three/webgpu';
 import * as TSL from 'three/tsl';
 import { describe, expect, it } from 'vitest';
 import { SEE_THROUGH_DEFAULTS, SEE_THROUGH_OCCLUDERS, SEE_THROUGH_SUBJECTS, type SeeThroughSettings } from '@thirdlight/project-model';
+import { SEE_THROUGH_MASK_EDGE, type SeeThroughCut, type SeeThroughFocus } from '@thirdlight/voxel';
 
 import { createAttributeInstancedMesh } from './attribute-instancing';
 import { batchKey, batchKeyParts, batchRefusal, BATCH_KEY, createAutoBatcher } from './batching';
 import { digestOf } from './material-graph';
 import { STATIC_KEY } from './static-merge';
-import { applyObjectSeeThrough, circleRect, emptyPack, mayFade, objectSeeThrough, packSubject, SEE_THROUGH_CUT_BIT, SEE_THROUGH_KEY, SEE_THROUGH_ROOM_DRAW_KEY, seeThroughBoxBit, seeThroughEntitiesOf, seeThroughFadeAt, seeThroughOfComponents, SeeThroughView, subjectExtent, type SeeThroughEntities, type SeeThroughScripted, type SubjectExtent, type SubjectPack } from './see-through';
+import { applyObjectSeeThrough, circleRect, emptyPack, mayFade, objectSeeThrough, packSubject, SEE_THROUGH_CELL_BIT, SEE_THROUGH_CUT_CELL_BIT, SEE_THROUGH_KEY, SEE_THROUGH_ROOM_DRAW_KEY, seeThroughBoxBit, seeThroughEntitiesOf, seeThroughFadeAt, seeThroughOfComponents, SeeThroughView, subjectExtent, type SeeThroughEntities, type SeeThroughScripted, type SubjectExtent, type SubjectPack } from './see-through';
+import { SEE_THROUGH_CUT_EDGE, type SeeThroughCellSet } from './see-through-cell-mask';
 import { MERGE_PAIRWISE, mergeToFit, SEE_THROUGH_MEMBERS_KEY, type PackedBox, type SeeThroughMembers } from './see-through-occluders';
 import { RenderGraph } from './render-graph';
 import { graphDef, libraryScene, litScene, PLAIN_GRAPH_WGSL, PLAIN_GRAPHS, observerOf, SHADER_TYPE_MATERIALS, SHADER_TYPE_WGSL, wgslOf, wgslRenderer } from './test-wgsl';
@@ -469,7 +471,7 @@ describe('a view\'s subjects', () => {
     view.update(r, camera, 0);
     expect(r.contextNode.version).toBe(0);
     expect(Object.keys(r.contextNode.value)).toEqual([]);
-    expect(view.diagnostics()).toEqual({ enabled: false, armed: false, subjects: [], leftOut: 0, searchMs: 0 });
+    expect(view.diagnostics()).toEqual({ enabled: false, armed: false, subjects: [], leftOut: 0, searchMs: 0, cellsTruncated: 0 });
   });
 
   it('on: arms the renderer once (programs built ahead), follows the camera target and eases its fade in and out', () => {
@@ -1000,24 +1002,35 @@ describe('the see-through programs', () => {
   });
 });
 
-describe("a voxel world's rooms: see-through and cut-away of the subject's enclosed air", () => {
+describe("a voxel world's cells: see-through and cut-away of the cells its world chose", () => {
   const UP = [0, 1, 0];
-  const box = (a: readonly number[]): THREE.Box3 => new THREE.Box3(new THREE.Vector3(a[0], a[1], a[2]), new THREE.Vector3(a[3], a[4], a[5]));
-  // Room A round the hero (open cells 4 × 2.5 × 4 m, its roof 2.5–3 m), room B beyond a 0.5 m wall at x 2–2.5.
-  const ROOM_A = [-2, 0, -2, 2, 2.5, 2];
-  // A point of B's roof the outdoors' whole-draw rule fades from a camera low over B (on its ray to the hero, past A's shell).
-  const ROOM_B_ROOF = [6.2, 3, 0];
-  const overB = (): THREE.PerspectiveCamera => perspective([10, 4, 0], [0, 1.35, 0]);
-  /** A view round the hero over one chunk draw of the world (a room draw), the hero in `room` (null: in none), after one frame. */
-  function roomView(room: readonly (readonly number[])[] | null, opts: { cut?: boolean; camera?: THREE.Camera; settings?: Partial<SeeThroughSettings> } = {}) {
+  // The box the world's cells are given in round the hero (feet 0 at the origin: see-through-cells.ts's corner).
+  const ORIGIN = [-24, -12, -24] as const;
+  const E = SEE_THROUGH_MASK_EDGE;
+  const idx = (x: number, y: number, z: number): number => x - ORIGIN[0] + E * (y - ORIGIN[1] + E * (z - ORIGIN[2]));
+  const cellList = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): number[] => {
+    const out: number[] = [];
+    for (let z = z0; z <= z1; z++) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) out.push(idx(x, y, z));
+    return out;
+  };
+  const set = (see: number[], cut: SeeThroughCut | null = null): SeeThroughCellSet => ({ origin: ORIGIN, see: Uint32Array.from(see.sort((a, b) => a - b)), cut });
+  /** Cut-away's columns x0…x1, z0…z1 (world cells, inclusive) from cell `head` up, as the world answers them. */
+  const columns = (x0: number, x1: number, z0: number, z1: number, head: number): SeeThroughCut => {
+    const width = x1 - x0 + 1;
+    const depth = z1 - z0 + 1;
+    return { x: x0, z: z0, width, depth, head, columns: new Uint8Array(width * depth).fill(1), count: width * depth };
+  };
+  // Room A's roof over the hero is the slab at 3–3.5 m (cells y 6); the next house's roof at x 6.2 m (cell 12) is not chosen.
+  const ROOF_A = cellList(-2, 1, 6, 6, -2, 1);
+  const ROOM_B_ROOF = [6.2, 3.5, 0];
+  /** A view round the hero over one chunk draw of the world (a room draw), its world answering `cells` for slot 0, after two frames. */
+  function cellView(cells: SeeThroughCellSet | null, opts: { cut?: boolean; camera?: THREE.Camera; settings?: Partial<SeeThroughSettings> } = {}) {
     const hero = new THREE.Object3D();
     hero.updateMatrixWorld(true);
-    const asked: (THREE.Vector3 | null)[][] = [];
-    const answer = room === null ? null : { key: 'w:7:1', boxes: room.map(box), cell: 0.5 };
-    const rooms = { focus: (p: readonly (THREE.Vector3 | null)[]) => void asked.push(p.map((v) => v?.clone() ?? null)), room: (k: number) => (k === 0 ? answer : null) };
+    const asked: (SeeThroughFocus | null)[][] = [];
+    const rooms = { focus: (f: readonly (SeeThroughFocus | null)[]) => void asked.push([...f]), room: () => null, cells: (k: number) => (k === 0 ? cells : null) };
     const camera = opts.camera ?? perspective([0, 10, 4], [0, 1, 0]);
     const view = new SeeThroughView({ ...plain({ hero }), components: () => HERO, cameraTarget: () => 'hero', rooms: () => rooms, ...(opts.cut !== undefined ? { pinnedCut: opts.cut } : {}) }, { ...ON, fadeTime: 0, radius: 0.6, ...opts.settings });
-    // Twice: the first frame asks where the hero stands, the second has the room.
     view.update({ contextNode: { value: {}, needsUpdate: false } }, camera, 0);
     view.update({ contextNode: { value: {}, needsUpdate: false } }, camera, 16);
     const count = view.fill(camera);
@@ -1029,70 +1042,125 @@ describe("a voxel world's rooms: see-through and cut-away of the subject's enclo
       const bits = view.bitsFor(draw, camera);
       const v = new THREE.Vector3(world[0]!, world[1]!, world[2]!).applyMatrix4(camera.matrixWorldInverse);
       const w = view.wholeFadesFor(draw, camera);
-      return seeThroughFadeAt([v.x, v.y, v.z], view.packed(), count, bits, { world: [world[0]!, world[1]!, world[2]!], normal: [normal[0]!, normal[1]!, normal[2]!], whole: [w.x, w.y, w.z, w.w], boxes: view.packedBoxes(), cuts: view.packedCuts() });
+      return seeThroughFadeAt([v.x, v.y, v.z], view.packed(), count, bits, { world: [world[0]!, world[1]!, world[2]!], normal: [normal[0]!, normal[1]!, normal[2]!], whole: [w.x, w.y, w.z, w.w], boxes: view.packedBoxes(), cells: view.packedCells() });
     };
     return { view, camera, chunk, fadeAt, asked };
   }
 
-  it('asks where the subject stands: its body\'s middle', () => {
-    const { asked } = roomView([ROOM_A]);
-    expect(asked.length).toBeGreaterThan(0);
-    expect(asked.at(-1)![0]!.toArray()).toEqual([0, 0.9, 0]);
+  it('asks the world for the subject\'s cells: where its body stands, the eye, the circle\'s size and cut-away', () => {
+    const { asked, camera } = cellView(null, { cut: true });
+    const f = asked.at(-1)![0]!;
+    expect(f.centre).toEqual([0, 0.9, 0]);
+    expect(f.eye).toEqual(camera.position.toArray());
+    expect(f.circle).toBeGreaterThan(1);
+    expect(f.cut).toBe(true);
+    expect(cellView(null).asked.at(-1)![0]!.cut).toBe(false);
   });
 
-  it('see-through: the subject in room A, camera above: A\'s roof thins, the next house\'s roof in the circle does not; outdoors the draw thins as a whole as before', () => {
-    const { fadeAt, chunk, view, camera } = roomView([ROOM_A]);
-    expect(fadeAt([0.3, 3, 0.4], UP)).toBeCloseTo(ON.maxFade, 6);
-    // The world's draw is no whole occluder while the subject is in a room: only the room's boxes.
+  it('see-through: the world\'s draw thins only in its chosen cells, faded over a cell at their edge; never as a whole, never under half the subject\'s height', () => {
+    // A floor cell chosen by mistake still never fades: the steps' half-height rule stands.
+    const { fadeAt, chunk, view, camera } = cellView(set([...ROOF_A, idx(1, -1, 1)]));
+    expect(fadeAt([0.3, 3.5, 0.4], UP)).toBeCloseTo(ON.maxFade, 6);
+    expect(fadeAt(ROOM_B_ROOF, UP)).toBe(0);
+    // At the edge of the chosen run (x 1 m: chosen cells end) the fade is half, a cell further on none: no hard squares.
+    const edge = fadeAt([1, 3.5, 0.75], UP);
+    expect(edge).toBeGreaterThan(0.2 * ON.maxFade);
+    expect(edge).toBeLessThan(0.8 * ON.maxFade);
+    expect(fadeAt([1.6, 3.5, 0.75], UP)).toBe(0);
     expect(view.bitsFor(chunk, camera) & 1).toBe(0);
-    // A's floor never fades.
-    expect(fadeAt([0.5, 0, 0.5], UP)).toBe(0);
-    // From low over B: B's roof on the ray to the hero stays, A's wall between them thins.
-    const side = roomView([ROOM_A], { camera: overB() });
-    expect(side.fadeAt(ROOM_B_ROOF, UP)).toBe(0);
-    expect(side.fadeAt([2.5, 2, 0], [1, 0, 0])).toBeCloseTo(ON.maxFade, 6);
-    // Outdoors (no room): the draw thins as a whole, B's roof with it, as before.
-    const out = roomView(null, { camera: overB() });
-    expect(out.fadeAt(ROOM_B_ROOF, UP)).toBeGreaterThan(0);
-    expect(out.view.bitsFor(out.chunk, out.camera) & 1).toBe(1);
+    expect(view.bitsFor(chunk, camera) & SEE_THROUGH_CELL_BIT).not.toBe(0);
+    expect(fadeAt([0.75, 0, 0.75], UP)).toBe(0);
   });
 
-  it('cut-away: A\'s roof and its walls from the head up are cut whole, anywhere on screen; its walls below the head, its floor and the next house stay', () => {
-    // A small circle: the cut does not need it.
-    const { fadeAt } = roomView([ROOM_A], { cut: true, settings: { radius: 0.05 } });
-    expect(fadeAt([0.3, 3, 0.4], UP)).toBe(1);
-    expect(fadeAt([1.9, 3, 1.9], UP)).toBe(1);
-    // A's east wall: its outer face (x 2.5) over the hero's head (1.8 m) cut, below kept.
-    expect(fadeAt([2.5, 2.2, 0], [1, 0, 0])).toBe(1);
-    expect(fadeAt([2.5, 1.2, 0], [1, 0, 0])).toBe(0);
+  it('cut-away: the cut columns are left out wherever they are on screen, to any height; the cells below the head, the floor and the next house stay', () => {
+    // A small circle: the cut does not need it. The room's columns and its east wall (x 2–2.5 m) from the head (1.8 m: cell 3) up.
+    const cut = columns(-4, 4, -4, 3, 3);
+    const { fadeAt, view } = cellView(set([], cut), { cut: true, settings: { radius: 0.05 } });
+    expect(view.packedCells().cutFades[0]).toBe(1);
+    expect(fadeAt([0.3, 3.5, 0.4], UP)).toBe(1);
+    expect(fadeAt([1.9, 3.5, 1.4], UP)).toBe(1);
+    expect(fadeAt([2.5, 2.2, 0.2], [1, 0, 0])).toBe(1);
+    expect(fadeAt([2.5, 1.2, 0.2], [1, 0, 0])).toBe(0);
     expect(fadeAt([0.5, 0, 0.5], UP)).toBe(0);
     expect(fadeAt(ROOM_B_ROOF, UP)).toBe(0);
+    // A storey far over the subject (40 m up, past any box round it) is cut as the first one over its head.
+    expect(fadeAt([0.3, 40.2, 0.4], UP)).toBe(1);
+    // Cut-away off: the same cells are not cut.
+    expect(cellView(set([], cut), { settings: { radius: 0.05 } }).fadeAt([0.3, 3.5, 0.4], UP)).toBe(0);
   });
 
-  it('cut-away of an L-shaped room: given its two parts the notch\'s roof (the neighbour\'s) stays; given one box round the L it is cut too', () => {
-    const parts = [[-2, 0, -2, 2, 2.5, 0], [-2, 0, 0, 0, 2.5, 2]];
-    const notch = [1.5, 3, 1.5];
-    const two = roomView(parts, { cut: true });
-    expect(two.fadeAt([-1, 3, 1], UP)).toBe(1);
-    expect(two.fadeAt([1, 3, -1], UP)).toBe(1);
-    expect(two.fadeAt(notch, UP)).toBe(0);
-    const one = roomView([[-2, 0, -2, 2, 2.5, 2]], { cut: true });
-    expect(one.fadeAt(notch, UP)).toBe(1);
+  it('cut-away cuts placed models in the cut columns from the head up (a lamp, a bed upstairs), as the room\'s own draws; below the head and outside they stay', () => {
+    const cut = columns(-4, 4, -4, 3, 3);
+    const { fadeAt, view, camera } = cellView(set([], cut), { cut: true, settings: { radius: 0.05 } });
+    const model = (x: number, y: number, z: number): THREE.Mesh => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4));
+      m.position.set(x, y, z);
+      m.updateMatrixWorld(true);
+      return m;
+    };
+    // A lamp on the storey above (its floor at 3.5 m): cut on every face, as the floor it stands on.
+    const lamp = model(1, 3.8, -1);
+    expect(view.bitsFor(lamp, camera) & SEE_THROUGH_CUT_CELL_BIT).not.toBe(0);
+    expect(fadeAt([1, 4, -1], UP, lamp)).toBe(1);
+    expect(fadeAt([1.2, 3.8, -1], [1, 0, 0], lamp)).toBe(1);
+    // A chair on the subject's own floor, under the head: drawn.
+    const chair = model(1, 0.3, -1);
+    expect(fadeAt([1, 0.5, -1], UP, chair)).toBe(0);
+    // A model past the room's columns (the next house): no cut bit, drawn.
+    const next = model(6.2, 3.8, 0);
+    expect(view.bitsFor(next, camera) & SEE_THROUGH_CUT_CELL_BIT).toBe(0);
+    expect(fadeAt([6.2, 4, 0], UP, next)).toBe(0);
+    // Cut-away off: the lamp stays.
+    const off = cellView(set([], cut), { settings: { radius: 0.05 } });
+    expect(off.fadeAt([1, 4, -1], UP, model(1, 3.8, -1))).toBe(0);
   });
 
-  it('cut-away with the subject outdoors cuts nothing; a draw no cut box reaches takes no cut bit, one with no bounds of its own does', () => {
-    const out = roomView(null, { cut: true });
-    expect(out.view.packedCuts().masks).toEqual([0, 0, 0, 0]);
-    expect(out.view.bitsFor(out.chunk, out.camera) & SEE_THROUGH_CUT_BIT).toBe(0);
-    const { view, camera } = roomView([ROOM_A], { cut: true });
+  it('an answer the world\'s read bound stopped is said in the diagnostics (the cut still taken whole)', () => {
+    const cut = columns(-4, 4, -4, 3, 3);
+    const { view, fadeAt } = cellView({ ...set(ROOF_A, cut), truncated: true }, { cut: true, settings: { radius: 0.05 } });
+    const d = view.diagnostics();
+    expect(d.cellsTruncated).toBe(1);
+    expect(d.subjects[0]!.cells).toMatchObject({ truncated: true, cut: cut.count });
+    expect(fadeAt([0.3, 3.5, 0.4], UP)).toBe(1);
+    expect(cellView(set(ROOF_A, cut), { cut: true }).view.diagnostics().cellsTruncated).toBe(0);
+  });
+
+  it('a room wider than the column band is held a texel to several columns: cut whole, never short of its own columns', () => {
+    // 300 columns across (150 m): two columns a texel.
+    const wide = columns(-150, 149, -150, 149, 3);
+    expect(wide.width).toBeGreaterThan(SEE_THROUGH_CUT_EDGE);
+    const { fadeAt } = cellView(set([], wide), { cut: true, settings: { radius: 0.05 } });
+    for (const x of [-74.9, -40, 0.3, 40, 74.6]) expect(fadeAt([x, 3.5, 70.3], UP)).toBe(1);
+    expect(fadeAt([75.6, 3.5, 0.3], UP)).toBe(0);
+  });
+
+  it('with no cells (outdoors, not known yet) the world\'s draw takes no cell bit; a draw far from the cells\' box takes none, one with no bounds of its own does', () => {
+    const none = cellView(null, { cut: true });
+    expect(none.view.bitsFor(none.chunk, none.camera) & SEE_THROUGH_CELL_BIT).toBe(0);
+    expect(none.fadeAt([0.3, 3.5, 0.4], UP)).toBe(0);
+    const { view, camera } = cellView(set(ROOF_A));
     const far = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1));
     far.position.set(40, 1, 40);
     far.userData[SEE_THROUGH_ROOM_DRAW_KEY] = true;
     far.updateMatrixWorld(true);
-    expect(view.bitsFor(far, camera) & SEE_THROUGH_CUT_BIT).toBe(0);
+    expect(view.bitsFor(far, camera) & SEE_THROUGH_CELL_BIT).toBe(0);
     const inst = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 2);
     inst.userData[SEE_THROUGH_ROOM_DRAW_KEY] = true;
     inst.updateMatrixWorld(true);
-    expect(view.bitsFor(inst, camera) & SEE_THROUGH_CUT_BIT).not.toBe(0);
+    expect(view.bitsFor(inst, camera) & SEE_THROUGH_CELL_BIT).not.toBe(0);
+    // In the cells' box but out of a small circle: no thinning bit (its pixels read nothing); while the slot cuts, the cut bit.
+    const aside = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1));
+    aside.position.set(8, 1, -8);
+    aside.userData[SEE_THROUGH_ROOM_DRAW_KEY] = true;
+    aside.updateMatrixWorld(true);
+    const small = cellView(set(ROOF_A, columns(-20, 20, -20, 20, 3)), { settings: { radius: 0.05 } });
+    expect(small.view.bitsFor(aside, small.camera) & (SEE_THROUGH_CELL_BIT | SEE_THROUGH_CUT_CELL_BIT)).toBe(0);
+    const cutting = cellView(set(ROOF_A, columns(-20, 20, -20, 20, 3)), { cut: true, settings: { radius: 0.05 } });
+    expect(cutting.view.bitsFor(aside, cutting.camera) & SEE_THROUGH_CUT_CELL_BIT).not.toBe(0);
+    expect(cutting.view.bitsFor(aside, cutting.camera) & SEE_THROUGH_CELL_BIT).toBe(0);
+    // A draw outside the cut's columns takes no cut bit.
+    const narrow = cellView(set(ROOF_A, columns(-4, 4, -4, 3, 3)), { cut: true, settings: { radius: 0.05 } });
+    expect(narrow.view.bitsFor(aside, narrow.camera) & SEE_THROUGH_CUT_CELL_BIT).toBe(0);
   });
 });
+

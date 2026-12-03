@@ -110,8 +110,10 @@ const COVER = roleLookup((t) => t.shape === 'cover');
 const MEDIUM = roleLookup((t) => t.medium !== 'none');
 const LIQUID = roleLookup((t) => t.medium === 'liquid');
 const GAS = roleLookup((t) => t.medium === 'gas');
-const PORTAL = roleLookup((t) => t.portal);
-const FILL = roleLookup((t) => t.shape === 'fill');
+/** Per role: 1 for an opening a portal prop fills (a door, a window): a hot loop's lookup, as {@link OPEN_ROLE}. */
+export const PORTAL_ROLE = roleLookup((t) => t.portal);
+/** Per role: 1 for a role whose shape is the fill of a smooth surface (terrain): a hot loop's lookup, as {@link OPEN_ROLE}. */
+export const FILL_ROLE = roleLookup((t) => t.shape === 'fill');
 const INTEGRITY = roleLookup((t) => t.shape === 'integrity');
 const FRAME = roleLookup((t) => t.frame);
 const AIR = roleLookup((t) => t.name === 'air');
@@ -203,12 +205,12 @@ export function isDryRole(role: number): boolean {
 
 /** Whether a role is a gap a portal prop stands in ({@link RoleTraits.portal}). */
 export function isPortalRole(role: number): boolean {
-  return PORTAL[role & SLOT_MASK] === 1;
+  return PORTAL_ROLE[role & SLOT_MASK] === 1;
 }
 
 /** Whether a role's shape is the fill of a smooth surface (terrain). */
 export function isFillRole(role: number): boolean {
-  return FILL[role & SLOT_MASK] === 1;
+  return FILL_ROLE[role & SLOT_MASK] === 1;
 }
 
 /** Whether a role's shape is a block's integrity: a construction role, a whole block at any integrity. */

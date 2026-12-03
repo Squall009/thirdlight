@@ -29,6 +29,7 @@ import { makeFullState } from './full-state';
 import { loadMeshSimplifier, type MeshSimplifier } from '@thirdlight/asset-pipeline';
 import { makeMissingFilesRoute } from './missing-files';
 import { createProblemLog, createProjectChecks } from './problems';
+import type { VoxelSeamProblemChecker } from './voxel-seam-problems';
 import { createWsChannel } from './ws-channel';
 import { makeApiRouter } from './api-router';
 import { makeLibraryRoutes } from './library-routes';
@@ -102,6 +103,7 @@ export interface Backend {
     decalPages: { readonly stats: { composed: number; cached: number; arrays: number } };
     modelBricks: ModelBrickImports;
     voxelWorlds: VoxelWorlds;
+    seams: VoxelSeamProblemChecker;
   };
 }
 
@@ -376,7 +378,11 @@ export function createBackend(
   structureCommands = new StructureCommands(service, voxelWorlds, undoTimeline, stampImageDecode, farJobs.plants?.bind(farJobs));
   // An agent's reads of the worlds, through the same open worlds the commands edit.
   const voxelQueries = new VoxelQueries({ worlds: voxelWorlds, projectDir: (projectId) => service.projectDir(projectId), scenes: storedScenes, open: openHeightmap });
-  const voxels = makeVoxelRoutes({ worlds: voxelWorlds, worldDir: (projectId, world) => plantWorldDir(service.projectDir(projectId), world), projectDir: (projectId) => service.projectDir(projectId), requireAuth, sendJson, sendError, recordProblem, onApplied: (projectId, change) => channel.sendVoxelsChanged(projectId, change), run: async (projectId, envelope) => {
+  const voxels = makeVoxelRoutes({ worlds: voxelWorlds, worldDir: (projectId, world) => plantWorldDir(service.projectDir(projectId), world), projectDir: (projectId) => service.projectDir(projectId), requireAuth, sendJson, sendError, recordProblem, onApplied: (projectId, change) => {
+    channel.sendVoxelsChanged(projectId, change);
+    // A stroke can make (or take away) a seam two kits dress: Problems names it.
+    checks.voxelsChanged(projectId, change);
+  }, run: async (projectId, envelope) => {
     const r = await structureCommands!.voxelCommand(projectId, envelope);
     // A rewrite settles the splines the Problems named: their lines are checked again before the answer.
     if (envelope.op === 'rewriteSplines' && r.ok && r.duplicated !== true) await checks.splinesRewritten(projectId);
@@ -484,7 +490,7 @@ export function createBackend(
           });
         });
       }),
-    _test: { sessions, plays, startupLog, service, contentRoutes, playContent, textureSlots, decalPages, modelBricks, voxelWorlds },
+    _test: { sessions, plays, startupLog, service, contentRoutes, playContent, textureSlots, decalPages, modelBricks, voxelWorlds, seams: checks.seams },
   };
 
   return { ok: true, backend };

@@ -41,7 +41,7 @@
  * before, which on built-up worlds is nearly every cell.
  */
 import type { Neighbourhood } from './assembly';
-import { isFillRole, OPEN_ROLE, PORTAL_ROLES, roleLookup } from './role-traits';
+import { isFillRole, OPEN_ROLE, PORTAL_ROLE, PORTAL_ROLES, roleLookup } from './role-traits';
 import { SURFACE_ISO } from './derived-mesh';
 import { CONSTRUCTION_ROLES, MATERIAL_ID_MAX, ROLE_MASK, ROLE_SHIFT, VOXEL_ROLE } from './record';
 
@@ -244,6 +244,11 @@ export interface CaseDef {
   readonly shape: CaseShape;
   /** One line: what the case is. */
   readonly note: string;
+  /**
+   * The finder that places it (case-finders.ts `CASE_FINDERS`: `edges`, `roof-edges`, `damage`); absent: a case a
+   * window rule or a role's fallback names (the case window finds it).
+   */
+  readonly finder?: string;
 }
 
 /** A rule cell: an offset in the window and the symbols it accepts. */
@@ -585,9 +590,6 @@ export class CaseCatalogue {
 /** The window indices of the centre's 6 face cells: up first (most rules name it), then down, ±x, ±z. */
 const FACE_CELLS: readonly number[] = [caseWindowIndex(0, 1, 0), caseWindowIndex(0, -1, 0), caseWindowIndex(1, 0, 0), caseWindowIndex(-1, 0, 0), caseWindowIndex(0, 0, 1), caseWindowIndex(0, 0, -1)];
 const faceSym = new Uint8Array(6);
-
-/** Per role: 1 for a gap a portal prop stands in (the opening symbol). */
-const PORTAL_ROLE = roleLookup((t) => t.portal);
 
 /** Per role: 1 when cells of it carry a case. */
 const CARRIES = (() => {

@@ -43,6 +43,8 @@ import { flatGround } from './scenes';
 import { TEST_WORLD_ID } from './test-world-id';
 import { problemLines, worldMapScreen } from './world-map-screen';
 import { heightmapScreens } from './heightmap-screen';
+import { BENCH_KIT_MATERIAL, makeBenchKitMaterial } from './kit-material-screen';
+import { makeBenchSeams } from './kit-seam-screen';
 import { MAT } from './world-kit';
 
 /** The editor window's size for every screen (the world pictures' 1280 × 720 plus room for the editor's docks). */
@@ -925,13 +927,55 @@ export async function yardScreens(browser: Browser, want: readonly ScreenName[],
     if (want.includes('fog-body')) out.set('fog-body', await fogBodyScreen(await open(), be, ids, idOf('fog-body'), files('fog-body'), facts));
     if (want.includes('large-plants')) out.set('large-plants', await largePlantsScreen(await open(), be, want.includes('dressing-card'), idOf('large-plants'), files('large-plants'), facts));
     if (want.includes('cutaway')) out.set('cutaway', await cutawayScreen(await open(), be, ids, idOf('cutaway'), files('cutaway'), facts));
+    if (SEE_THROUGH_SCREENS.some((n) => want.includes(n))) for (const [n, r] of await seeThroughScreens(await open(), be, ids, want, idOf, files, facts)) out.set(n, r);
     if (want.includes('fluid-card')) out.set('fluid-card', await fluidCardScreen(await open(), ids, idOf('fluid-card'), files('fluid-card'), facts));
     if (want.includes('flow-rail')) out.set('flow-rail', await flowRailScreen(await open(), be, ids, idOf('flow-rail'), files('flow-rail'), facts));
+    // Last: the kit stays on the yard's house.
+    if (want.includes('kit-material')) out.set('kit-material', await kitMaterialScreen(await open(), be, ids, idOf('kit-material'), files('kit-material'), facts));
+    // After it: the wainscot wall and its seam kit stay in the yard (on materials of their own, never the house's).
+    if (want.includes('kit-seams')) out.set('kit-seams', await kitSeamsScreen(await open(), be, ids, idOf('kit-seams'), files('kit-seams'), facts));
     await (context as BrowserContext | null)?.close();
   } finally {
     await be.stop();
   }
   return out;
+}
+
+/**
+ * The kit textured by a project material on the yard's house (kit-material-screen.ts makes it): the house framed
+ * close, the view waiting until the kit's material has loaded its sheet and the Scene view settled.
+ */
+async function kitMaterialScreen(page: Page, be: E2EBackend, ids: Record<string, string>, id: string, file: string, facts: (screen: string, extra?: Record<string, unknown>) => Record<string, unknown>): Promise<PictureResult> {
+  const made = await makeBenchKitMaterial(be);
+  await select(page, ids['house']!);
+  await frame(page, 3);
+  await select(page, ids['marker']!);
+  const key = `material:${BENCH_KIT_MATERIAL.material}`;
+  const w = await until(page, async () => {
+    const kits = ((await sceneVoxels(page)) as unknown as { kits?: Record<string, string> } | null)?.kits;
+    const state = kits?.[key];
+    if (state === undefined) return 'the kit\'s material not read by the Scene view';
+    if (!state.startsWith('ready, sheet')) return `the kit's material ${state}`;
+    return sceneSettled(page);
+  });
+  const kits = ((await sceneVoxels(page)) as unknown as { kits?: Record<string, string> } | null)?.kits ?? null;
+  return shoot(page, file, w, facts('kit-material', { made, kits }), id, 'the kit\'s material loaded with its sheet, the Scene view settled');
+}
+
+/**
+ * Material seams on the yard's wainscot wall (kit-seam-screen.ts lays it): an object made at the wall's middle is
+ * framed, then the far marker selected (no gizmo on the wall), the view waiting until the Scene view settled.
+ */
+async function kitSeamsScreen(page: Page, be: E2EBackend, ids: Record<string, string>, id: string, file: string, facts: (screen: string, extra?: Record<string, unknown>) => Record<string, unknown>): Promise<PictureResult> {
+  const made = await makeBenchSeams(be, YARD);
+  const at = String((await mustCommand(be, 'createEntity', { sceneId: 'scene-main', parentId: null, kind: 'group', name: 'Wainscot', transform: { position: made.middle } }, { clientId: 'pictures' }))['createdId']);
+  await page.locator(`.tl-hierarchy__list li[data-entity-id="${at}"]`).waitFor({ timeout: 30_000 }).catch(() => undefined);
+  await select(page, at);
+  // Moved in from where F puts the view: the rails are a few centimetres across.
+  await frame(page, -3);
+  await select(page, ids['marker']!);
+  const w = await until(page, async () => sceneSettled(page));
+  return shoot(page, file, w, facts('kit-seams', { made: made.facts }), id, 'the seam kit\'s wall in view, the Scene view settled');
 }
 
 /** The yard's lake (metres): the middle of its hollow at its surface, and the hollow's west and east ends on it. */
@@ -1493,8 +1537,97 @@ async function stairsDrag(page: Page, mode: Locator, house: { position: number[]
   return { dragged: true, foot, head, from, to, pressCell, releaseCell, ghostWhileDragging: ghost, answered: answered.ok, last, status: status?.slice(0, 300) ?? null };
 }
 
-type SeeThroughStamp = { enabled: boolean; armed: boolean; cutAway?: boolean; subjects: { id: string; fade: number; inRoom?: boolean; cuts?: { min: number[]; max: number[]; fade: number }[] }[] };
+type SeeThroughStamp = { enabled: boolean; armed: boolean; cutAway?: boolean; subjects: { id: string; fade: number; inRoom?: boolean; cells?: { see: number; cut: number; cutFade: number } }[] };
 const seeThroughStamp = async (page: Page): Promise<SeeThroughStamp | null> => JSON.parse((await page.locator('canvas.tl-viewport').getAttribute('data-see-through')) ?? 'null') as SeeThroughStamp | null;
+
+const SEE_THROUGH_SCREENS = ['see-through-storeys', 'see-through-steep', 'see-through-level'] as const;
+
+/** A placed model standing on the storey above the box (a lamp's size, orange): cut-away leaves it out with its floor. */
+const UPSTAIRS = Object.freeze({ size: [0.6, 1.2, 0.6] as const, color: '#f08020' });
+
+/** Lays the placed model on the floor of the storey over the box, a metre and a half toward the room's middle, by a command; its id. */
+async function upstairsModel(be: E2EBackend, position: readonly number[], far: readonly number[], storeyHeight: number): Promise<{ id: string; at: number[] }> {
+  const at = [position[0]! + far[0]! * VOXEL_SIZE_M - 1.5, position[1]! + (1 + storeyHeight) * VOXEL_SIZE_M + UPSTAIRS.size[1] / 2, position[2]! + far[1]! * VOXEL_SIZE_M - 1.5];
+  const id = String((await mustCommand(be, 'createEntity', { sceneId: 'scene-main', parentId: null, kind: 'box', name: 'Upstairs lamp', transform: { position: at }, box: { size: [...UPSTAIRS.size], material: { color: UPSTAIRS.color } } }, { clientId: 'pictures' }))['createdId']);
+  return { id, at };
+}
+
+/** The view's pitch below level (degrees) from its view-projection's depth row (the camera's forward). */
+async function viewPitch(page: Page): Promise<number | null> {
+  const m = JSON.parse((await page.locator('canvas.tl-viewport').getAttribute('data-view-proj')) ?? 'null') as number[] | null;
+  if (m === null) return null;
+  const l = Math.hypot(m[3]!, m[7]!, m[11]!);
+  return l > 0 ? (Math.asin(-m[7]! / l) * 180) / Math.PI : null;
+}
+
+/** Orbit the view with the real pointer (left drags on the view's lower left, clear of the gizmo) until it looks down at about `pitch` degrees. */
+async function orbitTo(page: Page, pitch: number): Promise<number | null> {
+  const box = (await page.locator('canvas.tl-viewport').boundingBox())!;
+  const x = box.x + box.width * 0.2;
+  const y = box.y + box.height * 0.6;
+  const drag = async (px: number): Promise<number | null> => {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (let k = 1; k <= 6; k++) await page.mouse.move(x + 1, y + (px * k) / 6);
+    await page.mouse.up();
+    await page.waitForTimeout(150);
+    return viewPitch(page);
+  };
+  let now = await viewPitch(page);
+  if (now === null) return null;
+  // Degrees a pixel of drag tips the view, read from a first drag toward level (the view may stand at its limit).
+  let probe = now > 45 ? 40 : -40;
+  let next = await drag(probe);
+  if (next !== null && Math.abs(next - now) < 0.5) (probe = -probe), (next = await drag(probe));
+  if (next === null || Math.abs(next - now) < 0.5) return next;
+  const gain = (next - now) / probe;
+  now = next;
+  for (let i = 0; i < 10 && Math.abs(now - pitch) > 2; i++) {
+    const n = await drag(Math.max(-150, Math.min(150, (pitch - now) / gain)));
+    if (n === null) return null;
+    now = n;
+  }
+  return now;
+}
+
+/**
+ * The see-through screens, on a page of their own on the yard: a box of a person's size laid in the house's ground-floor
+ * room by a command, selected, framed and the view backed off over the house, the toolbar's see-through preview switched
+ * on with the real pointer: the view as framed (the two-storey house), then orbited with the real pointer to a steep and a level
+ * look. The facts hold each view's pitch and the cells the view's world chose for the box.
+ */
+async function seeThroughScreens(page: Page, be: E2EBackend, ids: Record<string, string>, want: readonly ScreenName[], idOf: (s: ScreenName) => string, files: (s: ScreenName) => string, facts: (screen: string, extra?: Record<string, unknown>) => Record<string, unknown>): Promise<Results> {
+  const out: Results = new Map();
+  const stored = ((await be.command({ op: 'queryEntity', projectId: be.projectId, args: { entityId: ids['house']! } }))['entity'] as { components?: Record<string, unknown> } | undefined)?.components ?? null;
+  const position = ((stored?.['transform'] as { position?: number[] } | undefined)?.position ?? [0, 0, 0]).slice(0, 3);
+  const def = stored?.['voxelStructure'] as { footprint: { points: number[][] }[]; storeyHeight: number } | undefined;
+  if (def === undefined) throw new Error('the house has no structure');
+  const pts = def.footprint[0]!.points;
+  const far = [0, 1].map((k) => Math.max(...pts.map((q) => q[k]!)) - 4);
+  const visitorAt = [position[0]! + far[0]! * VOXEL_SIZE_M, position[1]! + VOXEL_SIZE_M + VISITOR.size[1] / 2, position[2]! + far[1]! * VOXEL_SIZE_M];
+  const visitor = String((await mustCommand(be, 'createEntity', { sceneId: 'scene-main', parentId: null, kind: 'box', name: 'Visitor', transform: { position: visitorAt }, box: { size: [...VISITOR.size], material: { color: VISITOR.color } } }, { clientId: 'pictures' }))['createdId']);
+  const upstairs = await upstairsModel(be, position, far, def.storeyHeight);
+  await until(page, async () => ((await page.locator(`.tl-hierarchy__list li[data-entity-id="${visitor}"]`).count()) > 0 ? null : 'the box not in the Hierarchy'), 30_000);
+  // The box framed (the view's pivot on it) and backed off over the house.
+  await select(page, visitor);
+  await frame(page, 4);
+  await page.getByRole('button', { name: /^see-through: off/ }).click();
+  const subject = async (): Promise<SeeThroughStamp['subjects'][number] | undefined> => (await seeThroughStamp(page))?.subjects.find((x) => x.id === visitor);
+  const eased = async (): Promise<string | null> => {
+    const sub = await subject();
+    if (sub === undefined) return 'the box not the preview\'s subject';
+    return sub.fade < 1 ? 'the fade not eased in' : sceneSettled(page);
+  };
+  for (const name of SEE_THROUGH_SCREENS) {
+    if (!want.includes(name)) continue;
+    const pitch = name === 'see-through-steep' ? await orbitTo(page, 55) : name === 'see-through-level' ? await orbitTo(page, 10) : await viewPitch(page);
+    const w = await until(page, eased, 60_000);
+    // The cells the world chose come a few frames after the view moved: waited for, told, never required (none may hide the box).
+    const cells = await until(page, async () => ((await subject())?.cells?.see ?? 0) > 0 ? sceneSettled(page) : 'no cells chosen for the box', 15_000);
+    out.set(name, await shoot(page, files(name), w, facts(name, { visitor: { id: visitor, at: visitorAt, size: VISITOR.size }, upstairs: { ...upstairs, size: UPSTAIRS.size }, pitchDeg: pitch, cellsWait: cells.ok ? `after ${cells.s} s` : cells.what, seeThrough: await seeThroughStamp(page) }), idOf(name), 'the box selected, the see-through preview\'s fade eased in, the Scene view settled'));
+  }
+  return out;
+}
 
 /**
  * The cut-away screen, last on the yard on a page of its own: a box of a person's size laid in the house's ground-floor
@@ -1517,6 +1650,7 @@ async function cutawayScreen(page: Page, be: E2EBackend, ids: Record<string, str
   const far = [0, 1].map((k) => Math.max(...pts.map((q) => q[k]!)) - 4);
   const visitorAt = [position[0]! + far[0]! * VOXEL_SIZE_M, position[1]! + VOXEL_SIZE_M + VISITOR.size[1] / 2, position[2]! + far[1]! * VOXEL_SIZE_M];
   const visitor = String((await mustCommand(be, 'createEntity', { sceneId: 'scene-main', parentId: null, kind: 'box', name: 'Visitor', transform: { position: visitorAt }, box: { size: [...VISITOR.size], material: { color: VISITOR.color } } }, { clientId: 'pictures' }))['createdId']);
+  const upstairs = await upstairsModel(be, position, far, def.storeyHeight);
   await until(page, async () => ((await page.locator(`.tl-hierarchy__list li[data-entity-id="${visitor}"]`).count()) > 0 ? null : 'the box not in the Hierarchy'), 30_000);
   await select(page, ids['house']!);
   await frame(page, 2);
@@ -1540,11 +1674,11 @@ async function cutawayScreen(page: Page, be: E2EBackend, ids: Record<string, str
     const sub = st.subjects.find((x) => x.id === visitor);
     if (sub === undefined) return 'the box not the preview\'s subject';
     if (sub.inRoom !== true) return 'the box not in a room';
-    if ((sub.cuts?.length ?? 0) === 0 || sub.cuts!.some((c) => c.fade < 1)) return 'the cut not eased in';
+    if ((sub.cells?.cut ?? 0) === 0 || sub.cells!.cutFade < 1) return 'the cut not eased in';
     return sceneSettled(page);
   }, 60_000);
   const seeThrough = await seeThroughStamp(page);
-  const shot = await shoot(page, file, cut, facts('cutaway', { visitor: { id: visitor, at: visitorAt, size: VISITOR.size }, stairsDrag: drag, stairsStored: stairs, cutAwayMenu: cutLabel, seeThrough }), id, 'the flight drawn and stored, the mode closed, the box in the ground-floor room selected, the Cut-away preview\'s cut eased in, the Scene view settled');
+  const shot = await shoot(page, file, cut, facts('cutaway', { visitor: { id: visitor, at: visitorAt, size: VISITOR.size }, upstairs: { ...upstairs, size: UPSTAIRS.size }, stairsDrag: drag, stairsStored: stairs, cutAwayMenu: cutLabel, seeThrough }), id, 'the flight drawn and stored, the mode closed, the box in the ground-floor room selected, the Cut-away preview\'s cut eased in, the Scene view settled');
   // The Regions view of the same, kept beside it.
   const regionsLabel = await viewMenu(page, /^Regions: off/, 'Voxels').catch((e: unknown) => `could not switch: ${String(e).slice(0, 200)}`);
   const regions = await until(page, async () => {

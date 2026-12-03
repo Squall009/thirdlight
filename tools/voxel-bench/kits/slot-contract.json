@@ -2,7 +2,7 @@
  "generatedBy": "node tools/voxel-bench/gen-slot-sheets.mjs",
  "catalogue": {
   "id": "edges-draft",
-  "version": 3
+  "version": 4
  },
  "cellMetres": 0.5,
  "stagger": {
@@ -1545,6 +1545,188 @@
      0
     ],
     "run": "X",
+    "touch": {
+     "min": [
+      -0.25,
+      -0.25,
+      -0.25
+     ],
+     "max": [
+      0.25,
+      0.25,
+      0.25
+     ]
+    },
+    "fit": {
+     "min": [
+      -0.5,
+      -0.5,
+      -0.5
+     ],
+     "max": [
+      0.5,
+      0.5,
+      0.5
+     ]
+    }
+   }
+  },
+  {
+   "id": "seam-horizontal",
+   "family": "seam",
+   "note": "two materials of one role meeting on a flat wall, one over the other: a dado rail, a plinth, a splashback's top",
+   "placedBy": "the seam finder, one piece a 0.5 m seam edge from each material's kit that fills it, yaw 0–3",
+   "roles": "every construction role",
+   "run": "x",
+   "anchor": [
+    0,
+    0.25,
+    0.25
+   ],
+   "open": [
+    0,
+    0,
+    1
+   ],
+   "halfRun": 0.25,
+   "touch": {
+    "min": [
+     -0.25,
+     -0.25,
+     -0.25
+    ],
+    "max": [
+     0.25,
+     0.25,
+     0.25
+    ]
+   },
+   "fit": {
+    "min": [
+     -0.5,
+     -0.5,
+     -0.5
+    ],
+    "max": [
+     0.5,
+     0.5,
+     0.5
+    ]
+   },
+   "opening": "skipped",
+   "pitch": null,
+   "half": false,
+   "engineMirror": false,
+   "shares": [
+    {
+     "from": "seam-vertical",
+     "rotation": 10
+    }
+   ],
+   "triangleGuide": 48,
+   "blender": {
+    "anchor": [
+     0,
+     -0.25,
+     0.25
+    ],
+    "open": [
+     0,
+     -1,
+     0
+    ],
+    "run": "X",
+    "touch": {
+     "min": [
+      -0.25,
+      -0.25,
+      -0.25
+     ],
+     "max": [
+      0.25,
+      0.25,
+      0.25
+     ]
+    },
+    "fit": {
+     "min": [
+      -0.5,
+      -0.5,
+      -0.5
+     ],
+     "max": [
+      0.5,
+      0.5,
+      0.5
+     ]
+    }
+   }
+  },
+  {
+   "id": "seam-vertical",
+   "family": "seam",
+   "note": "two materials of one role meeting on a flat wall, one beside the other: a splashback's end, a panel's side",
+   "placedBy": "the seam finder, one piece a 0.5 m seam edge from each material's kit that fills it, yaw 0–3",
+   "roles": "every construction role",
+   "run": "y",
+   "anchor": [
+    0.25,
+    0,
+    0.25
+   ],
+   "open": [
+    0,
+    0,
+    1
+   ],
+   "halfRun": 0.25,
+   "touch": {
+    "min": [
+     -0.25,
+     -0.25,
+     -0.25
+    ],
+    "max": [
+     0.25,
+     0.25,
+     0.25
+    ]
+   },
+   "fit": {
+    "min": [
+     -0.5,
+     -0.5,
+     -0.5
+    ],
+    "max": [
+     0.5,
+     0.5,
+     0.5
+    ]
+   },
+   "opening": "skipped",
+   "pitch": null,
+   "half": false,
+   "engineMirror": false,
+   "shares": [
+    {
+     "from": "seam-horizontal",
+     "rotation": 9
+    }
+   ],
+   "triangleGuide": 48,
+   "blender": {
+    "anchor": [
+     0.25,
+     -0.25,
+     0
+    ],
+    "open": [
+     0,
+     -1,
+     0
+    ],
+    "run": "Z",
     "touch": {
      "min": [
       -0.25,
