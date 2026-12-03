@@ -86,7 +86,7 @@ describe('the voxel kit check', () => {
   it('passes a kit with every slot filled (one mesh a piece, one texture set)', () => {
     const rows = run(fullKit());
     expect(bad(rows)).toEqual([]);
-    expect(rows.map((r) => r.id)).toEqual(['catalogue', 'slots', 'damage', 'binding', 'assets', 'pivot', 'fit', 'texture-set', 'budget']);
+    expect(rows.map((r) => r.id)).toEqual(['catalogue', 'slots', 'seams', 'damage', 'binding', 'assets', 'pivot', 'fit', 'texture-set', 'budget']);
     expect(rows.find((r) => r.id === 'slots')!.title).toBe(`${CATALOGUE.cases.length} of ${CATALOGUE.cases.length} slots filled`);
     expect(rows.find((r) => r.id === 'budget')!.title).toBe(`${CATALOGUE.cases.length} slot meshes: ${CATALOGUE.cases.length * 2} triangles`);
     expect(rows.some((r) => r.id.startsWith('trim:'))).toBe(false);
@@ -101,6 +101,12 @@ describe('the voxel kit check', () => {
     const oneRows = run(one);
     expect(bad(oneRows)).toEqual([]);
     expect(oneRows.find((r) => r.id === 'slots')!.detail).toMatch(/^edge-out-top; the other 18 draw nothing/);
+    // No seam slot filled: no seam row; a seam slot filled: an info row naming it (the overlap is Problems', by place).
+    expect(oneRows.some((r) => r.id === 'seams')).toBe(false);
+    const seam = slotsOf(empty, (c) => (c['seam-horizontal'] = { meshes: [{ mesh: mesh('rail') }] }));
+    const seamRows = run(seam);
+    expect(bad(seamRows)).toEqual([]);
+    expect(seamRows.find((r) => r.id === 'seams')).toMatchObject({ state: 'info', title: 'Dresses material seams: seam-horizontal', detail: expect.stringMatching(/both draw/) });
     // One mesh filling every slot, each turned its own way: still no warning.
     const shared = slotsOf(empty, (c) => {
       for (const cs of CATALOGUE.cases) c[cs.id] = { meshes: [{ mesh: mesh('one'), rotation: cs.id.includes('vertical') ? CUBE_ROTATION_ZM90 : 0 }] };

@@ -7,7 +7,8 @@
  * takes them as they are, game data untouched.
  */
 import { describe, expect, it } from 'vitest';
-import { MATERIAL_ID_MAX } from '@thirdlight/voxel';
+import { MATERIAL_ID_MAX, WORLD_RULES } from '@thirdlight/voxel';
+import { CONTENT } from './descriptor-content';
 
 import type { ModelErrorV2 } from './errors';
 import { collectAssetRefsV3 } from './capture';
@@ -296,5 +297,15 @@ describe('the models a build ships for kit meshes', () => {
     const withCracks: VoxelKit = { ...kit('log', D(1)), damage: { crackTexture: { assetId: 'cracks', digest: D(5) } } };
     const got = collectAssetRefsV3({ schemaVersion: 3, sceneId: 'main', revision: 1, entities: [] } as never, { assets: [crate, cracks], behaviors: [], prefabs: [], voxelKits: [withCracks] } as never, []);
     expect(got).toEqual([{ assetId: 'cracks', version: 1 }, { assetId: 'crate', version: 1 }]);
+  });
+});
+
+describe('the kit section\'s slot list', () => {
+  it('names every slot of the case table, the two seams among them, in the kit section the editor and MCP read', () => {
+    const block = CONTENT.find((b) => b.key === 'voxelKits')!;
+    const text = JSON.stringify(block);
+    for (const c of WORLD_RULES.catalogue!.cases) expect(text, c.id).toContain(c.id);
+    expect(text).toContain('seam-horizontal, seam-vertical');
+    expect(block.tooltip).toMatch(/material seams/);
   });
 });

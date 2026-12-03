@@ -44,7 +44,7 @@
  * are read from GLB bytes by {@link voxelKitMeshFacts}.
  */
 import { crc32, readGlb } from '@thirdlight/shared';
-import { applyCubeRotation, meshRunAxis, resolveDamageStages, ROOF_EDGE_CASE_IDS, VOXEL_SIZE_M, WORLD_RULES, type CaseCatalogueDef, type DamageStageSpan } from '@thirdlight/voxel';
+import { applyCubeRotation, meshRunAxis, resolveDamageStages, ROOF_EDGE_CASE_IDS, SEAM_CASE_IDS, VOXEL_SIZE_M, WORLD_RULES, type CaseCatalogueDef, type DamageStageSpan } from '@thirdlight/voxel';
 import { resolveMaterialInstances, type MaterialDef } from './materials';
 import { readModelGeometry } from './model-collision';
 import { KIT_MATERIAL_TEXTURE_SLOTS, type VoxelKit, type VoxelKitMesh } from './voxel-kit';
@@ -250,6 +250,9 @@ function slotRows(kit: VoxelKit, cat: CaseCatalogueDef): VoxelKitCheckRow[] {
   rows.push(unknown.length > 0 ? { id: 'catalogue', state: 'warn', title: `${unknown.length} slots this engine does not know`, detail: `${named(unknown)}: kept in the kit, never drawn by this engine (catalogue ${cat.id} v${cat.version}): a later engine's case, or a misspelt one.` } : { id: 'catalogue', state: 'ok', title: 'Every slot is a case of the catalogue', detail: `Catalogue ${cat.id} v${cat.version}.` });
   const empty = cat.cases.length - filled.length;
   rows.push({ id: 'slots', state: 'info', title: `${filled.length} of ${cat.cases.length} slots filled`, detail: filled.length === 0 ? 'No slot has a mesh: every edge draws as a plain voxel edge.' : `${named(filled)}${empty > 0 ? `; the other ${empty} draw nothing (plain voxel edges)` : ''}.` });
+  // A seam slot is dressed from the kit of each of the two materials meeting there (no winner): say so where one is filled.
+  const seams = SEAM_CASE_IDS.filter((id) => filled.includes(id));
+  if (seams.length > 0) rows.push({ id: 'seams', state: 'info', title: `Dresses material seams: ${seams.join(', ')}`, detail: 'Where a material this kit binds meets another material of the same role on a flat wall, the seam draws this kit\'s piece; where the other material\'s kit fills the same slot, both draw (Problems names the place: fill the slot in one of the two kits).' });
   rows.push(damageRow(kit));
   return rows;
 }

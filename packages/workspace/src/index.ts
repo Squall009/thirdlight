@@ -208,5 +208,6 @@ export {
 export { inProcessFarJobs, rebuildFarWorldCache, type FarCacheJobs } from './voxel-far-jobs';
 export { rebuildFarLiquid, type FarLiquidRebuild } from './voxel-far-liquid-build';
 export { worldSeaMask } from './voxel-sea';
+export { seamOverlapPlaces, type SeamOverlapPlace, type SeamPair } from './voxel-seam-scan';
 export { bakeFarFineColumn, farFineColumnKey, farFineColumns, farFineComplete, farFineContentKey, farFinePending, farFineProgress, farFineStored, inThreadFarFine, rebakeFarFine, startFarFine, writeFarFineColumn, type FarFineResult, type FarFineRunner, type FarFineTask } from './voxel-far-fine';
 export { bakeFarBricks, farBrickContentKey, farBricksFolder, FAR_REBUILT_FOLDER, FAR_REBUILT_STORE_BYTES, FarRebuiltStore, type FarBakeResult, type FarBakeRunner, type FarBakeTask, type FarBricksRebuild } from './voxel-far-bake';

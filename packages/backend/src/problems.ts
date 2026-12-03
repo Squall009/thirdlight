@@ -22,6 +22,7 @@ import { createOccluderProblemChecker } from './occluder-problems';
 import { createPaintProblemChecker } from './paint-problems';
 import { createScriptNameChecker } from './script-name-problems';
 import { createVoxelKitProblemChecker } from './voxel-kit-problems';
+import { createVoxelSeamProblemChecker } from './voxel-seam-problems';
 import type { TextureEncoder } from './texture-encode';
 
 /** One recorded problem: bounded, log-safe (no secrets, no host paths). */
@@ -124,6 +125,8 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
   const scriptNames = createScriptNameChecker({ service, recordProblem: as('compile'), logStartup, closed });
   // Voxel kits against the case catalogue, their meshes' files and (opted in) the draft trim layout.
   const voxelKitProblems = createVoxelKitProblemChecker({ service, recordProblem: as('workspace'), logStartup, closed });
+  // Material seams both materials' kits dress (no winner rule): the two materials and a place, until one kit leaves the slot.
+  const seamProblems = createVoxelSeamProblemChecker({ service, recordProblem: as('workspace'), withdrawProblem: deps.withdrawProblem, logStartup, closed });
   // Linked prefab copies assembly could not make as stored (checked on load and after changes to copies or prefabs).
   const prefabProblems = createPrefabProblemChecker({ service, recordProblem: as('workspace'), logStartup, closed });
   // What the upgrade of a former 2D project converted, until each item is saved again (checked on load and after changes while any is open).
@@ -187,6 +190,7 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
       for (const p of service.takeOpenProblems(projectId)) recordProblem(projectId, 'workspace', p.code, p.message);
       scriptNames.loaded(projectId);
       voxelKitProblems.loaded(projectId);
+      seamProblems.loaded(projectId);
       heldImages.loaded(projectId);
       prefabProblems.loaded(projectId);
       migrated2D.loaded(projectId);
@@ -199,6 +203,8 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
       splineProblems.loaded(projectId);
       if (due > 0) recordProblem(projectId, 'workspace', 'structures_need_regenerating', `${due} structure${due === 1 ? '' : 's'} need${due === 1 ? 's' : ''} regenerating: written by an older building generator; send regenerateStructures (one undo step) to write them again`);
     },
+    /** A voxel edit landed: the seams both kits dress are looked for again (only while a pair of seam kits exists). */
+    voxelsChanged: (projectId: string): void => seamProblems.voxelsChanged(projectId),
     /** A `rewriteSplines` ran: the splines' lines checked again. */
     splinesRewritten: (projectId: string): Promise<void> => splineProblems.rewritten(projectId),
     /** An editor loading the project: its materials are checked (once; after that, after each change). */
@@ -218,6 +224,7 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
       }
       scriptNames.changed(projectId, change);
       voxelKitProblems.changed(projectId, change);
+      seamProblems.changed(projectId, change);
       heldImages.changed(projectId, change);
       prefabProblems.changed(projectId, change);
       migrated2D.changed(projectId);

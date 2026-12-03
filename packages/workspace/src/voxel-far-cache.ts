@@ -254,7 +254,7 @@ class FileCache {
 }
 
 /** Decodes a region read into cells (null: air; a uniform chunk stays its value). */
-function readCells(grid: ChunkGrid, store: PaletteStore, r: RegionChunkRead): FarCells {
+export function readCells(grid: ChunkGrid, store: PaletteStore, r: RegionChunkRead): FarCells {
   if (r.kind === 'air') return null;
   if (r.kind === 'uniform') return r.value;
   const bytes = regionChunkCodecBytes(grid, r, zstdDecompress);
@@ -293,7 +293,7 @@ export function writeFarCacheFile(dir: string, name: string, bytes: Uint8Array |
  * Region files of chunks or nodes at one level, read whole by name from a
  * folder (the world's grid folder, or a far cache's level folder).
  */
-class RegionFolder {
+export class RegionFolder {
   private readonly files: FileCache;
   constructor(
     readonly dir: string,
