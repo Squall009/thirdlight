@@ -28,6 +28,7 @@
  * changes on screen come in its swap's task, with its chunks.
  */
 import { crc32, frameSliceMs, threadProfiler, wallClock } from '@thirdlight/shared';
+import { SEE_THROUGH_FOCUS_STRIDE, seeThroughCells, seeThroughFocusAt } from './see-through-cells';
 import { chunkKey, chunkOfKey, type ChunkGrid } from './coords';
 import type { FarEvent, FarNodeDraw } from './far-field';
 import type { FarSeenWire } from './far-seen';
@@ -223,11 +224,25 @@ export interface ShutOpeningWire {
   readonly cells: readonly number[];
 }
 
+/**
+ * A focus point's see-through cells (see-through-cells.ts): the box's corner (world cells) and the cells thinned and cut
+ * in it (indices in the box, ascending), and the reads it took.
+ */
+export interface FocusCellsWire {
+  readonly origin: readonly [number, number, number];
+  readonly see: Uint32Array;
+  readonly cut: Uint32Array;
+  readonly reads: number;
+  readonly truncated: boolean;
+}
+
 /** The rooms of the page's focus points ({@link ChunkDrawBatcher.setFocus}): one a point, in its order (null: in no room). */
 export interface FocusRoomsWire {
   /** The focus the page sent (its number): the answer is for those points. */
   readonly focus: number;
   readonly rooms: readonly (FocusRoomWire | null)[];
+  /** Each point's see-through cells, in the same order. */
+  readonly cells: readonly FocusCellsWire[];
 }
 
 /** What the batcher reads of a streamer's mip levels (`VoxelStreamer.mips`). */
@@ -282,7 +297,7 @@ export interface ChunkDrawBatcherOptions {
   /** The world's open regions where it runs (open-region-stitch.ts): with them the batches carry the sky heights that changed. */
   readonly sky?: Pick<OpenRegionStitch, 'onSky' | 'takeSky'>;
   /** The same regions read for the rooms of the page's focus points ({@link ChunkDrawBatcher.setFocus}; absent: none answered). */
-  readonly rooms?: Pick<OpenRegionStitch, 'regionAt' | 'boxesOf' | 'changes' | 'onUpdate'>;
+  readonly rooms?: Pick<OpenRegionStitch, 'regionAt' | 'boxesOf' | 'changes' | 'onUpdate' | 'solidAt' | 'regionIdAt' | 'region'>;
   /** A structure grid's batcher: where its draws stand, sent with every batch (absent: the world grid's). */
   readonly place?: GridPlaceWire;
   /**
@@ -640,9 +655,10 @@ export class ChunkDrawBatcher {
   }
 
   /**
-   * The page's focus points (world cells, x y z each; `n`: the page's number for them): the batches answer the room
-   * each stands in (an enclosed region and its parts' boxes) whenever that answer changes, read from the regions as
-   * kept (no walk), again after each update of the regions. The page sends them again as they move to other cells.
+   * The page's focus points (see-through's subjects as `packSeeThroughFocus` packs them, `n`: the page's number for
+   * them): the batches answer the room each stands in (an enclosed region and its parts' boxes, read from the regions as
+   * kept) and its see-through cells (`seeThroughCells`, a bounded count of reads a point) whenever either answer
+   * changes, again after each update of the regions. The page sends them again as the eye or a subject moves.
    */
   setFocus(n: number, cells: readonly number[]): void {
     if (this.closed || this.opts.rooms === undefined) return;
@@ -658,14 +674,21 @@ export class ChunkDrawBatcher {
     if (r === undefined || f === null || r.changes === this.roomsAt) return this.roomsDue !== null;
     this.roomsAt = r.changes;
     const rooms: (FocusRoomWire | null)[] = [];
-    for (let i = 0; i + 2 < f.cells.length; i += 3) {
+    const cells: FocusCellsWire[] = [];
+    let cellKey = '';
+    for (let k = 0; (k + 1) * SEE_THROUGH_FOCUS_STRIDE <= f.cells.length; k++) {
+      const i = k * SEE_THROUGH_FOCUS_STRIDE;
       const info = r.regionAt(f.cells[i]!, f.cells[i + 1]!, f.cells[i + 2]!);
       rooms.push(info === null || !info.enclosed ? null : { id: info.id, boxes: r.boxesOf(info.id).flat() });
+      const c = seeThroughCells(seeThroughFocusAt(f.cells, k)!, r);
+      cells.push(c);
+      // No cells is no cells wherever the box stands.
+      cellKey += c.see.length + c.cut.length === 0 ? '|-' : `|${c.origin.join(',')}:${c.see.length}:${crc32(new Uint8Array(c.see.buffer))}:${c.cut.length}:${crc32(new Uint8Array(c.cut.buffer))}`;
     }
-    const key = JSON.stringify(rooms);
+    const key = JSON.stringify(rooms) + cellKey;
     if (key !== this.roomsSent) {
       this.roomsSent = key;
-      this.roomsDue = { focus: f.n, rooms };
+      this.roomsDue = { focus: f.n, rooms, cells };
     }
     return this.roomsDue !== null;
   }

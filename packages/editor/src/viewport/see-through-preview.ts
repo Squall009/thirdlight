@@ -123,7 +123,7 @@ export class SeeThroughPreview {
   stamp(root: HTMLElement, adapter: SceneAdapter): void {
     const d = adapter.seeThrough?.().diagnostics();
     // With the Cut-away preview and the pin as the preview holds them (a bench reads what it switched on).
-    const mark = d === undefined ? '' : JSON.stringify({ enabled: d.enabled, armed: d.armed, subjects: d.subjects.map((s) => ({ id: s.id, fade: Math.round(s.fade * 100) / 100, ...(s.inRoom === true ? { inRoom: true } : {}), ...(s.cuts !== undefined ? { cuts: s.cuts } : {}) })), ...(this.cut ? { cutAway: true } : {}), ...(this.pinned !== null ? { pinned: this.pinned } : {}) });
+    const mark = d === undefined ? '' : JSON.stringify({ enabled: d.enabled, armed: d.armed, subjects: d.subjects.map((s) => ({ id: s.id, fade: Math.round(s.fade * 100) / 100, ...(s.inRoom === true ? { inRoom: true } : {}), ...(s.cells !== undefined ? { cells: s.cells } : {}) })), ...(this.cut ? { cutAway: true } : {}), ...(this.pinned !== null ? { pinned: this.pinned } : {}) });
     if (mark === this.stamped) return;
     this.stamped = mark;
     root.setAttribute('data-see-through', mark);

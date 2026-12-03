@@ -10,6 +10,7 @@ import { chunkGrid } from './coords';
 import { ALL_DERIVED_PARTS } from './record';
 import type { StreamEvent } from './voxel-streamer';
 import type { FarEvent } from './far-field';
+import { packSeeThroughFocus } from './see-through-cells';
 
 function feed(): { feed: ChunkDrawFeed; emit(e: StreamEvent): void; parts: Map<string, number>; joins: Map<string, JoinedDraw | null> } {
   const grid = chunkGrid(32);
@@ -120,13 +121,24 @@ describe('ChunkDrawBatcher', () => {
       regionAt: (x: number) => (summaries++, x < 10 ? { id: 7, enclosed: !roomOpen } : { id: 1, enclosed: false }) as never,
       boxesOf: () => [[0, 0, 0, 4, 4, 9] as const, [5, 0, 0, 9, 4, 4] as const],
       onUpdate: (u: () => void) => void updated.push(u),
+      // Every cell open: no see-through cells (see-through-cells.test.ts tests them).
+      solidAt: () => false,
+      regionIdAt: () => 0,
+      region: () => null,
     };
+    const pts = (...cells: [number, number, number][]): number[] => {
+      const out: number[] = [];
+      for (const [x, y, z] of cells) packSeeThroughFocus({ eye: [x * 0.5, 10, z * 0.5 - 10], centre: [(x + 0.5) * 0.5, (y + 0.5) * 0.5, (z + 0.5) * 0.5], feet: y * 0.5, height: 0.5, radius: 0.2, circle: 1, margin: 0.25, padding: 0.3, perspective: true, cut: false, forward: [0, -0.7, 0.7] }, out);
+      return out;
+    };
+    const roomsOf = (x: ChunkDrawBatch): unknown => (x.rooms === undefined ? undefined : { focus: x.rooms.focus, rooms: x.rooms.rooms });
     const b = new ChunkDrawBatcher('w', f.feed, 16, (x) => sent.push(x), { schedule: (fn) => (flush = fn), rooms });
-    b.setFocus(1, [2, 1, 2, 20, 1, 2]);
+    b.setFocus(1, pts([2, 1, 2], [20, 1, 2]));
     flush();
-    expect(sent.map((x) => x.rooms)).toEqual([{ focus: 1, rooms: [{ id: 7, boxes: [0, 0, 0, 4, 4, 9, 5, 0, 0, 9, 4, 4] }, null] }]);
+    expect(sent.map(roomsOf)).toEqual([{ focus: 1, rooms: [{ id: 7, boxes: [0, 0, 0, 4, 4, 9, 5, 0, 0, 9, 4, 4] }, null] }]);
+    expect(sent[0]!.rooms!.cells.map((c) => [c.see.length, c.cut.length])).toEqual([[0, 0], [0, 0]]);
     // The subject moved within the room: the same answer, nothing sent.
-    b.setFocus(2, [3, 1, 2, 20, 1, 2]);
+    b.setFocus(2, pts([3, 1, 2], [20, 1, 2]));
     flush();
     expect(sent.length).toBe(1);
     // The regions updated with no change for the room: read again, nothing sent; then the room opened (a wall dug).
@@ -138,7 +150,7 @@ describe('ChunkDrawBatcher', () => {
     changes++;
     for (const u of updated) u();
     flush();
-    expect(sent.at(-1)!.rooms).toEqual({ focus: 2, rooms: [null, null] });
+    expect(roomsOf(sent.at(-1)!)).toEqual({ focus: 2, rooms: [null, null] });
     // With nothing changed, a flush reads nothing.
     const read = summaries;
     flush();

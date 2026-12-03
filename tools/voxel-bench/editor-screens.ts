@@ -1536,7 +1536,7 @@ async function stairsDrag(page: Page, mode: Locator, house: { position: number[]
   return { dragged: true, foot, head, from, to, pressCell, releaseCell, ghostWhileDragging: ghost, answered: answered.ok, last, status: status?.slice(0, 300) ?? null };
 }
 
-type SeeThroughStamp = { enabled: boolean; armed: boolean; cutAway?: boolean; subjects: { id: string; fade: number; inRoom?: boolean; cuts?: { min: number[]; max: number[]; fade: number }[] }[] };
+type SeeThroughStamp = { enabled: boolean; armed: boolean; cutAway?: boolean; subjects: { id: string; fade: number; inRoom?: boolean; cells?: { see: number; cut: number; cutFade: number } }[] };
 const seeThroughStamp = async (page: Page): Promise<SeeThroughStamp | null> => JSON.parse((await page.locator('canvas.tl-viewport').getAttribute('data-see-through')) ?? 'null') as SeeThroughStamp | null;
 
 /**
@@ -1583,7 +1583,7 @@ async function cutawayScreen(page: Page, be: E2EBackend, ids: Record<string, str
     const sub = st.subjects.find((x) => x.id === visitor);
     if (sub === undefined) return 'the box not the preview\'s subject';
     if (sub.inRoom !== true) return 'the box not in a room';
-    if ((sub.cuts?.length ?? 0) === 0 || sub.cuts!.some((c) => c.fade < 1)) return 'the cut not eased in';
+    if ((sub.cells?.cut ?? 0) === 0 || sub.cells!.cutFade < 1) return 'the cut not eased in';
     return sceneSettled(page);
   }, 60_000);
   const seeThrough = await seeThroughStamp(page);
