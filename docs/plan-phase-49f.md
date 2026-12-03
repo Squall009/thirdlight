@@ -1588,6 +1588,12 @@ case table"), `format-versions.md` (kit 2, the case table's row, the piece table
   rounded shapes (a finer level drawn there in this single-camera run, inferred; no kit or material change reaches the
   far field). Nothing reads as a regression of the kits. Sure on the kits; medium on why the far houses differ.
 
+**The check** (generators changed only the generated reference; build, lint, docs check by hand first):
+`tools/gate.sh check` at 08468a93 RED, 349 s (`gate-check-20261203-000520`: 1002 of 1004 unit files, the boot check
+5 of 5): two tests still held kit format 2 as unknown (`voxel-kit-ops.test.ts` sent 2 as the newer format; the
+descriptor registry's probe kit never set the new `material` reference); both now send 3 and set it.
+`tools/gate.sh check --failed` GREEN, 35 s (`gate-check-20261203-001123`).
+
 **D-rows**: D947 (the Scene view does not redraw kit pieces when the named material's maps change until the kit or
 the world reloads; code read). Block D900–D949: D948 and D949 are the last free numbers.
 
