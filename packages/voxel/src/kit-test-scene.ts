@@ -9,7 +9,9 @@
  * damage) come from a **fixed sampler** in a column past the grid's last row: a stepped
  * block (a block with a top and a bottom corner notch cut out: every outer and
  * inner edge and corner), a gable roof, a hip roof, an L-plan hip roof (its
- * valley) and a wall with a cell at each damage stage. Each of those cases is
+ * valley), a wall with a cell at each damage stage and a wainscot wall (the
+ * other material under the scene's, one column of it beside: both seams).
+ * Each of those cases is
  * labelled at the first cell (x, then z, then y) the real passes give it,
  * read from a neighbourhood holding only that structure.
  *
@@ -48,6 +50,7 @@ import { DAMAGE_PIECE_SLOTS, DAMAGE_STAGE, DAMAGE_STAGES_DEFAULT } from './damag
 import { damageStageOf } from './piece-table';
 import { createEdgeMasks, EDGE_CASE_IDS, edgeCaseOf, PIECE_SLOTS } from './edge-cases';
 import { classifyRoofs, roofEdgesOf } from './roof-words';
+import { forEachSeam } from './seam-cases';
 
 /**
  * Cells between exhibit centres along x and z, and the height of the box.
@@ -127,7 +130,7 @@ function samplerRoof(inside: (x: number, z: number) => boolean, hip: boolean, va
 }
 
 /** The sampler's structures in slot order (see the file comment). */
-function samplerStructures(material: number): SamplerCells[] {
+function samplerStructures(material: number, other: number): SamplerCells[] {
   const wall = valueOf({ material, role: VOXEL_ROLE.wall, shape: SHAPE_FULL, wetness: 0 });
   const roof = valueOf({ material, role: VOXEL_ROLE.roof, shape: SHAPE_FULL, wetness: 0 });
   const steps: SamplerCells = [];
@@ -148,7 +151,10 @@ function samplerStructures(material: number): SamplerCells[] {
   const hip = box(2, 7, 2, 9);
   const a = box(2, 11, 2, 6);
   const b = box(7, 11, 2, 11);
-  return [steps, samplerRoof(gable, false, roof), samplerRoof(hip, true, roof), samplerRoof((x, z) => a(x, z) || b(x, z), true, roof), damaged];
+  const wainscot: SamplerCells = [];
+  // The other material below and in the last column, the scene's above it: a horizontal seam and a vertical one.
+  for (let x = 2; x < 9; x++) for (let y = 2; y < 6; y++) wainscot.push([x, y, 6, valueOf({ material: y < 4 || x === 8 ? other : material, role: VOXEL_ROLE.wall, shape: SHAPE_FULL, wetness: 0 })]);
+  return [steps, samplerRoof(gable, false, roof), samplerRoof(hip, true, roof), samplerRoof((x, z) => a(x, z) || b(x, z), true, roof), damaged, wainscot];
 }
 
 /**
@@ -188,6 +194,10 @@ function samplerCases(rules: AssemblyRuleSet, cells: SamplerCells): Map<string, 
       if (stage === DAMAGE_STAGE.many || stage === DAMAGE_STAGE.few) take(DAMAGE_PIECE_SLOTS[stage], x, y, z, i);
     }
   }
+  forEachSeam((x, y, z) => (x < 0 || y < 0 || z < 0 || x >= edge || y >= edge || z >= edge ? 0 : n.values[at(x, y, z)]!), [0, 0, 0], [edge, edge, edge], (p) => {
+    take(p.kind, p.cell[0], p.cell[1], p.cell[2], at(p.cell[0], p.cell[1], p.cell[2]));
+    return false;
+  });
   return found;
 }
 
@@ -374,7 +384,7 @@ export function kitTestScene(rules: AssemblyRuleSet, opts: KitTestSceneOptions):
   // cases, each labelled once, at the first cell that owns it.
   const z0 = oz + roles.length * p;
   const reached = new Set<string>();
-  const structures = samplerStructures(material);
+  const structures = samplerStructures(material, other);
   structures.forEach((cells, slot) => {
     const sx = ox;
     const sz = z0 + slot * KIT_TEST_SAMPLER_PITCH;

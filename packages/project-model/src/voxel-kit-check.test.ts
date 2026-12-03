@@ -100,7 +100,7 @@ describe('the voxel kit check', () => {
     const one = slotsOf(empty, (c) => (c['edge-out-top'] = { meshes: [{ mesh: mesh('top') }] }));
     const oneRows = run(one);
     expect(bad(oneRows)).toEqual([]);
-    expect(oneRows.find((r) => r.id === 'slots')!.detail).toMatch(/^edge-out-top; the other 16 draw nothing/);
+    expect(oneRows.find((r) => r.id === 'slots')!.detail).toMatch(/^edge-out-top; the other 18 draw nothing/);
     // One mesh filling every slot, each turned its own way: still no warning.
     const shared = slotsOf(empty, (c) => {
       for (const cs of CATALOGUE.cases) c[cs.id] = { meshes: [{ mesh: mesh('one'), rotation: cs.id.includes('vertical') ? CUBE_ROTATION_ZM90 : 0 }] };

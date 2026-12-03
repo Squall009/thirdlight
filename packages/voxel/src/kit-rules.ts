@@ -171,6 +171,8 @@ export function evaluateEdges(n: Neighbourhood, rules: AssemblyRuleSet, level: n
  * Version 7 (catalogue v3, three damage stages a kit): only a hole (stages
  * 2 and 3) takes no edge piece round it; a cracked cell (stage 1) keeps its
  * edges.
+ * Version 8 (catalogue v4): the seam slots, where two construction
+ * materials of one role meet on a flat wall.
  */
-export const EDGE_RULES: AssemblyRuleSet = withEdges(TERRAIN_RULES, EDGE_CASE_CATALOGUE, 'edges', 7);
+export const EDGE_RULES: AssemblyRuleSet = withEdges(TERRAIN_RULES, EDGE_CASE_CATALOGUE, 'edges', 8);
 

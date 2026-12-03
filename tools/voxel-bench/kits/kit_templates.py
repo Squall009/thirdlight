@@ -47,7 +47,7 @@ TEMPLATES_BLEND = 'voxel-kit-templates.blend'
 GUIDE_COLLECTION = 'reference (not exported)'
 # Where slot collections sit in the scene: one row a family, SPACING metres apart.
 SPACING = 2.0
-FAMILY_ROWS = ['outer-edge', 'inner-edge', 'outer-corner', 'inner-corner', 'roof-edge', 'damage']
+FAMILY_ROWS = ['outer-edge', 'inner-edge', 'outer-corner', 'inner-corner', 'roof-edge', 'damage', 'seam']
 GUIDE_IMAGE_MAX = 1024  # px a side of the packed UV guide (the sheet itself is the kit's size)
 
 # The recommended sheet for a kit's pieces: 2048 px, 2 m wide at 1024 px/m (the base tile's density; U repeats every

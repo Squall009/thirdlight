@@ -9,7 +9,7 @@
  * piece-table.ts `kitPieceList`).
  *
  * Finders run in this list's order, a cell's pieces listed in that order
- * (its edges and corners, its roof edges, its damage pieces), and a finder
+ * (its edges and corners, its roof edges, its damage pieces, its seams), and a finder
  * may end the cell (a roof plane cell takes its roof edges and no other).
  * The order is part of what a derive writes: append a finder, never move one.
  */
@@ -21,6 +21,8 @@ import { EDGE_CASE_IDS, edgeCaseOf, edgeYawOf, PIECE_SLOTS, SELF_BLOCK, slotDres
 import type { CaseCatalogueDef } from './kit-cases';
 import { cellDamageStages, damageStageOf, type PieceTable } from './piece-table';
 import { ROOF_EDGE_CASE_IDS, roofEdgesOf } from './roof-words';
+import { SEAM_CASE_IDS, SEAM_YAWS, seamFaceOpen, seamSides } from './seam-cases';
+import { isConstructionRole, MATERIAL_ID_MAX, ROLE_MASK, ROLE_SHIFT } from './record';
 
 /** What a finder reads of a derive (derive-pieces.ts builds it once a cell). */
 export interface CaseFinderInputs {
@@ -115,8 +117,48 @@ const DAMAGE: CaseFinder = {
   },
 };
 
+/** A seam's other cell as a 3³ block index round the anchor: above it (horizontal), and per yaw beside it along the face (vertical). */
+const SEAM_UP_BLOCK = 16;
+const SEAM_SIDE_BLOCKS = SEAM_YAWS.map(([, , tx, tz]) => (tx + 1) * 9 + 3 + (tz + 1));
+
+/**
+ * Material seams on flat walls (seam-cases.ts): the anchor places the seam once from each of the two materials'
+ * kits (no winner: where both fill the slot both draw), once when both are one kit's. A hole or a roof plane cell on
+ * the other side dresses no seam (they draw no flat face there).
+ */
+const SEAMS: CaseFinder = {
+  id: 'seams',
+  finds: SEAM_CASE_IDS,
+  run(f, i, cases, put) {
+    const n = f.n;
+    const vals = n.values;
+    const shapes = n.shapes;
+    const a = vals[i]!;
+    if (!isConstructionRole((a >>> ROLE_SHIFT) & ROLE_MASK)) return false;
+    const da = shapes[i]!;
+    const s = n.side;
+    const kit = f.table.materialKit;
+    for (let yaw = 0; yaw < 4; yaw++) {
+      const [fx, fz, tx, tz] = SEAM_YAWS[yaw]!;
+      const face = (fx * s + fz) * s;
+      if (!seamFaceOpen(vals[i + face]!, shapes[i + face]!)) continue;
+      for (let k = 0; k < 2; k++) {
+        const caseIndex = cases[k]!;
+        if (caseIndex < 0) continue;
+        const j = i + (k === 0 ? 1 : (tx * s + tz) * s);
+        const b = vals[j]!;
+        if (!seamSides(a, da, b, shapes[j]!) || f.forms[j] === FORM_HOLE || f.roofs[j] !== 0) continue;
+        if (!seamFaceOpen(vals[j + face]!, shapes[j + face]!)) continue;
+        put(caseIndex, yaw, INSTANCE_PLACE.upright, 0, false, SELF_BLOCK);
+        if (kit[a & MATERIAL_ID_MAX] !== kit[b & MATERIAL_ID_MAX]) put(caseIndex, yaw, INSTANCE_PLACE.upright, 0, false, k === 0 ? SEAM_UP_BLOCK : SEAM_SIDE_BLOCKS[yaw]!);
+      }
+    }
+    return false;
+  },
+};
+
 /** Every finder, in the order a cell's pieces are listed (append only). */
-export const CASE_FINDERS: readonly CaseFinder[] = Object.freeze([EDGES, ROOF_EDGES, DAMAGE]);
+export const CASE_FINDERS: readonly CaseFinder[] = Object.freeze([EDGES, ROOF_EDGES, DAMAGE, SEAMS]);
 
 /** A table's finders that have rows, each with the table's index of every case it finds (−1: no row). */
 export type TableFinders = readonly { readonly finder: CaseFinder; readonly cases: Int32Array }[];

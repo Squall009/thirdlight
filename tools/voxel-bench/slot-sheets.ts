@@ -39,6 +39,7 @@ import {
   pieceHalfRun,
   pieceRunAxis,
   ROOF_EDGE_CASE_IDS,
+  SEAM_CASE_IDS,
   VOXEL_ROLE,
   VOXEL_SIZE_M,
   WORLD_RULES,
@@ -55,7 +56,7 @@ const KIT_DIR = 'tools/voxel-bench/kits';
 /** The kits whose triangles the sheets quote as reference (engine test data and the recommended sample). */
 export const REFERENCE_KITS = ['log', 'stone', 'sample'] as const;
 
-export type SlotFamily = 'outer-edge' | 'inner-edge' | 'outer-corner' | 'inner-corner' | 'roof-edge' | 'damage';
+export type SlotFamily = 'outer-edge' | 'inner-edge' | 'outer-corner' | 'inner-corner' | 'roof-edge' | 'damage' | 'seam';
 
 /**
  * Triangles a piece, a game-ready ceiling for one slot mesh (guidance for artists, and the bound the committed
@@ -69,6 +70,7 @@ export const SLOT_TRIANGLE_GUIDE: Readonly<Record<SlotFamily, number>> = Object.
   'inner-corner': 64,
   'roof-edge': 64,
   damage: 32,
+  seam: 48,
 });
 
 type Vec3 = [number, number, number];
@@ -77,6 +79,7 @@ const AXES = ['x', 'y', 'z'] as const;
 export function slotFamily(id: string): SlotFamily {
   if ((ROOF_EDGE_CASE_IDS as readonly string[]).includes(id)) return 'roof-edge';
   if (id === DAMAGE_PIECE_SLOTS[2] || id === DAMAGE_PIECE_SLOTS[3]) return 'damage';
+  if ((SEAM_CASE_IDS as readonly string[]).includes(id)) return 'seam';
   if (!(EDGE_CASE_IDS as readonly string[]).includes(id)) throw new Error(`slot sheets: no family for ${id}`);
   const inner = id.includes('-in-');
   return id.startsWith('corner-') ? (inner ? 'inner-corner' : 'outer-corner') : inner ? 'inner-edge' : 'outer-edge';
@@ -145,6 +148,7 @@ const ROLE_NAME = new Map<number, string>(Object.entries(VOXEL_ROLE).map(([k, v]
 function placedBy(c: CaseDef): string {
   const f = slotFamily(c.id);
   if (f === 'roof-edge') return 'the roof mesher, on the edges of roof planes';
+  if (f === 'seam') return 'the seam finder, one piece a 0.5 m seam edge from each material\'s kit that fills it, yaw 0–3';
   if (f === 'damage') return `the damage rule, several a face, on an intact face toward a hole at stage ${c.id === DAMAGE_PIECE_SLOTS[2] ? 2 : 3}`;
   return f.endsWith('corner') ? 'the edge pass, one piece a lattice corner, yaw 0–3' : 'the edge pass, one piece a 0.5 m lattice edge, yaw 0–3';
 }
@@ -197,7 +201,7 @@ export function slotContract(): SlotContract {
       halfRun: round(f.reach * VOXEL_SIZE_M),
       touch,
       fit,
-      opening: family === 'outer-edge' || family === 'outer-corner' ? 'cut' : family === 'inner-edge' || family === 'inner-corner' ? 'skipped' : 'none',
+      opening: family === 'outer-edge' || family === 'outer-corner' ? 'cut' : family === 'inner-edge' || family === 'inner-corner' || family === 'seam' ? 'skipped' : 'none',
       pitch: c.id === 'roof-eave' || c.id === 'roof-gable' ? 'turned' : family === 'roof-edge' ? 'squashed' : null,
       half: halfRun !== null,
       engineMirror: c.id === 'roof-gable',
@@ -266,6 +270,7 @@ const FAMILY_TEXT: Record<SlotFamily, string> = {
   'inner-corner': 'An inner corner: seven solid cells of eight (a room\'s corner), where three inner edges meet. It closes the coves\' ends. Mixed corners with five or more solid cells (a wall\'s foot on a wider foundation) also draw this slot.',
   'roof-edge': 'A roof edge, placed by the roof mesher on the edges of its sloped planes (45° and 1:2). Author it for a 45° roof; the engine pitches it onto a 1:2 roof. No piece goes round a roof plane cell otherwise.',
   damage: 'A damage fragment: the engine places several on every intact face toward a damaged hole (the hole itself is not drawn and gets no edge pieces), spread over the face and spun about its normal. Author one fragment, centred on the face toward the hole (+z).',
+  seam: 'A material seam: where two construction materials of one role meet on a flat wall (a dado rail over a wainscot, a splashback\'s edge), one 0.5 m piece along the line, lying on the face (open toward +z). It is drawn from the kit of each of the two materials that fills the slot: fill it on the few materials meant to dress the line, since where both kits fill it both draw and Problems names the place. The faces either side stay plain voxel faces.',
 };
 
 function slotPage(s: SlotContractEntry, c: SlotContract, spec: string, refs: Map<string, Map<string, ReferenceSlot>>): string {
@@ -298,7 +303,9 @@ function slotPage(s: SlotContractEntry, c: SlotContract, spec: string, refs: Map
   L.push(
     s.opening === 'cut'
       ? `Next to an \`opening\` cell this slot is still drawn, **cut flush** ${cm(c.flushInsetMetres)} inside the anchor's faces toward the opening, so nothing stands in the doorway. Keep the part of the piece that matters on the solid side; a jamb is a vertical outer edge, a lintel a bottom edge, a sill a top edge.`
-      : s.opening === 'skipped'
+      : s.family === 'seam'
+        ? 'Where the cell before either side\'s face is an `opening` (a door\'s or window\'s gap) the seam is **not placed** there, so nothing stands in a doorway; a seam running up to a jamb ends at its cell\'s edge.'
+        : s.opening === 'skipped'
         ? 'Where this piece would lie inside an `opening` cell (a cove where a doorway\'s floor meets a jamb) it is **not placed**.'
         : 'Not affected by openings.',
     '',
@@ -340,12 +347,12 @@ function indexPage(c: SlotContract): string {
   const L: string[] = [];
   L.push('# Voxel kit slots', '');
   L.push(`> Generated by \`${GENERATOR}\` from the engine's case catalogue (\`${c.catalogue.id}\` v${c.catalogue.version}, role spec v1) and the kit check; do not edit by hand.`, '');
-  L.push(`A voxel kit fills **slots**: the ${c.slots.length} places where voxel faces meet (edges, corners, roof edges) and the faces round a damage hole. Every slot is optional: an empty slot draws a plain voxel edge. No piece ever goes on a flat face. How to make a kit: [Make a kit and a material set](../../features/voxel/make-a-kit.md). What the engine stores and why: [voxel kits](../../features/voxel/kits.md#voxel-kits).`, '');
+  L.push(`A voxel kit fills **slots**: the ${c.slots.length} places where voxel faces meet (edges, corners, roof edges), the faces round a damage hole and the seams where two materials of one role meet on a flat wall. Every slot is optional: an empty slot draws a plain voxel edge. No piece goes on a flat face but a seam, and only along the line two materials make across it. How to make a kit: [Make a kit and a material set](../../features/voxel/make-a-kit.md). What the engine stores and why: [voxel kits](../../features/voxel/kits.md#voxel-kits).`, '');
   L.push('**Conventions for every slot** (glTF axes; Blender in brackets): metres; the mesh origin at the centre of its anchor cell (−0.25 … +0.25 m); the open side toward +z (Blender −Y, the Front view), a run along +x (+X), up +y (+Z); vertical edges run up +y and open toward +x and +z. One kit uses one texture set. No LODs (pieces draw at level 0 only); collision from the voxels.', '');
   L.push('| Slot | Family | Runs along | Shares a mesh with | Triangles (guide) |', '|---|---|---|---|---|');
   for (const s of c.slots) L.push(`| [\`${s.id}\`](${s.id}.md) | ${s.family} | +${s.run} | ${s.shares.length === 0 ? '—' : s.shares.map((x) => `\`${x.from}\` r${x.rotation}`).join(', ')} | ≤ ${s.triangleGuide} |`);
   L.push('');
-  L.push(`A kit can fill all ten edge and corner slots with three meshes (an outer edge, an inner edge, an outer corner) and the rotations above; the roof edges each need their own; one fragment serves both damage stages.`);
+  L.push(`A kit can fill all ten edge and corner slots with three meshes (an outer edge, an inner edge, an outer corner) and the rotations above; the roof edges each need their own; one fragment serves both damage stages; one rail serves both seams.`);
   return `${L.join('\n')}\n`;
 }
 

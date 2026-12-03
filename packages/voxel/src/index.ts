@@ -426,6 +426,7 @@ export {
 } from './kit-cases';
 export { EDGE_CASE_CATALOGUE } from './kit-case-catalogue';
 export { CASE_FINDERS, tableFinders, type CaseFinder, type CaseFinderInputs, type PutPiece, type TableFinders } from './case-finders';
+export { forEachSeam, SEAM_CASE_IDS, SEAM_KIND, SEAM_YAWS, seamFaceOpen, seamSides, type SeamCaseId, type SeamPlace } from './seam-cases';
 export { DAMAGE_PIECE_SLOTS, DAMAGE_PIECES_MAX, DAMAGE_STAGE, DAMAGE_STAGES, DAMAGE_STAGES_DEFAULT, integrityCoverage, resolveDamageStages, type DamageStages, type DamageStageSpan, type DamageStagesSource } from './damage-stages';
 export {
   CORNER_SLOTS,

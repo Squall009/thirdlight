@@ -25,6 +25,7 @@
 import { latticeHash4 } from '@thirdlight/shared';
 import { CUBE_ROTATIONS } from './cube-rotations';
 import { DAMAGE_PIECE_SLOTS } from './damage-stages';
+import { SEAM_CASE_IDS } from './seam-cases';
 
 /** The stagger's bounds, in cells of the piece's level and radians. */
 export const PIECE_STAGGER = Object.freeze({
@@ -66,7 +67,8 @@ const H = 0.5;
  * (the plane rising toward −z: normal (0, 1, 1)/√2), a verge into the plane (rising toward +x: normal (−1, 1, 0)/√2)
  * and in from the gable (−z), a ridge straight down, a hip or valley along the two planes' mean normal (planes
  * rising toward −x and −z). A damage piece, written for the face toward the hole (+z), moves into the intact cell
- * it dresses.
+ * it dresses. A seam lies on a flat face (open toward +z) and moves straight into the wall: a horizontal one on its
+ * anchor's top front edge, a vertical one on its +x front edge.
  */
 export const PIECE_STAGGER_FRAMES: Readonly<Record<string, PieceStaggerFrame>> = Object.freeze({
   'edge-out-top': frame([0, 0.5, 0.5], [0, S2, S2], 0.5),
@@ -86,6 +88,8 @@ export const PIECE_STAGGER_FRAMES: Readonly<Record<string, PieceStaggerFrame>> =
   'roof-valley': frame([0, 1, 0], [1 / Math.sqrt(6), 2 / Math.sqrt(6), 1 / Math.sqrt(6)], 0.5 * Math.sqrt(3)),
   [DAMAGE_PIECE_SLOTS[2]]: frame([0, 0, H], [0, 0, 1], 0.5),
   [DAMAGE_PIECE_SLOTS[3]]: frame([0, 0, H], [0, 0, 1], 0.5),
+  [SEAM_CASE_IDS[0]]: frame([0, H, H], [0, 0, 1], 0.5),
+  [SEAM_CASE_IDS[1]]: frame([H, 0, H], [0, 0, 1], 0.5),
 });
 
 /** Whether a case's pieces are damage pieces, several a face, each placed by its scatter index ({@link damageScatter}). */
@@ -117,8 +121,8 @@ export function damageScatter(seed: number, x: number, y: number, z: number, lev
   return { u, v, spin: ((h >>> 16) / 0xffff) * 2 * Math.PI };
 }
 
-/** The vertical edge cases: their run is along y in their own orientation (every other case runs along x). */
-const VERTICAL_RUN = new Set(['edge-out-vertical', 'edge-in-vertical']);
+/** The vertical edge and seam cases: their run is along y in their own orientation (every other case runs along x). */
+const VERTICAL_RUN = new Set(['edge-out-vertical', 'edge-in-vertical', SEAM_CASE_IDS[1]]);
 
 /** The axis a case's piece runs along in its own orientation (0 x, 1 y): where a world-anchored texture U grows. */
 export function pieceRunAxis(caseId: string): 0 | 1 {

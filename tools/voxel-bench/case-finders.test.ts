@@ -11,7 +11,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { crc32 } from '@thirdlight/shared';
-import { applyEdit, buildPieceTable, CASE_FINDERS, chunkGrid, createWorldStore, deriveFromStore, INSTANCE_BYTES, kitPieceList, kitTestScene, VOXEL_ROLE, WORLD_RULES, type PieceKitSource } from '@thirdlight/voxel';
+import { applyEdit, buildPieceTable, CASE_FINDERS, chunkGrid, createWorldStore, deriveFromStore, EDGE_CASE_CATALOGUE, INSTANCE_BYTES, kitPieceList, kitTestScene, SEAM_CASE_IDS, TERRAIN_RULES, VOXEL_ROLE, withEdges, WORLD_RULES, type AssemblyRuleSet, type PieceKitSource } from '@thirdlight/voxel';
 import { describe, expect, it } from 'vitest';
 import { putVoxel, randomAssemblyWorld } from './scenes';
 import { BUILDING_MATERIALS, fullTestKit } from './test-kits';
@@ -43,14 +43,17 @@ function sceneWorld() {
   return { store, chunks };
 }
 
+/** The world's rule set with the case table as it was before the seam rows (catalogue v3's 17 rows). */
+const BEFORE_SEAMS: AssemblyRuleSet = withEdges(TERRAIN_RULES, { ...EDGE_CASE_CATALOGUE, version: 3, cases: EDGE_CASE_CATALOGUE.cases.filter((c) => !(SEAM_CASE_IDS as readonly string[]).includes(c.id)) }, 'edges', 7);
+
 /** Every instance the kits place over the scene's chunks: their count and the CRC-32 of their bytes, chunk by chunk. */
-function placed(kits: readonly PieceKitSource[]): { count: number; crc: number } {
+function placed(kits: readonly PieceKitSource[], rules: AssemblyRuleSet = RULES): { count: number; crc: number } {
   const { store, chunks } = sceneWorld();
-  const { table } = buildPieceTable(kits, RULES, 7);
+  const { table } = buildPieceTable(kits, rules, 7);
   const parts: Uint8Array[] = [];
   let count = 0;
   for (const [cx, cy, cz] of chunks) {
-    const d = deriveFromStore(store, cx, cy, cz, RULES, undefined, table);
+    const d = deriveFromStore(store, cx, cy, cz, rules, undefined, table);
     expect(d.instances.data.length).toBe(d.instances.count * INSTANCE_BYTES);
     count += d.instances.count;
     parts.push(d.instances.data.slice());
@@ -63,9 +66,15 @@ function placed(kits: readonly PieceKitSource[]): { count: number; crc: number }
 
 describe('the case table and its finders', () => {
   it("places today's kits' pieces exactly as before: the bench kits and a kit filling every slot, each instance's bytes", () => {
-    // Recorded from the slot list before it became a table keyed to its finders (same scene, kits and seed).
-    expect(placed([benchKit('log'), benchKit('stone'), benchKit('sample')])).toEqual({ count: 3907, crc: 1197986590 });
-    expect(placed([fullTestKit('all', BUILDING_MATERIALS, 3)])).toEqual({ count: 3931, crc: 4245580814 });
+    // Recorded from the slot list before it became a table keyed to its finders (same scene, kits and seed); the scene
+    // since gained a wainscot wall (the seam sampler), recorded again with the table's seam rows in and unfilled.
+    const today = [benchKit('log'), benchKit('stone'), benchKit('sample')];
+    const all = [fullTestKit('all', BUILDING_MATERIALS, 3)];
+    expect(placed(today)).toEqual({ count: 4577, crc: 1279488790 });
+    expect(placed(all)).toEqual({ count: 4645, crc: 1160441333 });
+    // The seam rows change nothing a kit without seam slots places: the same bytes as the table before them.
+    expect(placed(today, BEFORE_SEAMS)).toEqual(placed(today));
+    expect(placed(all, BEFORE_SEAMS)).toEqual(placed(all));
   });
 
   it('keeps a slot the table does not know out of the kit\'s pieces and names it (never refused); an unfilled slot places nothing', () => {
