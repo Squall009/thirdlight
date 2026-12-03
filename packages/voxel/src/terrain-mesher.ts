@@ -53,11 +53,8 @@
 import type { Neighbourhood } from './assembly';
 import { POSITION_STEPS_PER_CELL, snorm8, SURFACE_ISO, SURFACE_VERTEX_BYTES, type SurfaceBuffer } from './derived-mesh';
 import { DENSITY_FULL, ROLE_MASK, ROLE_SHIFT } from './record';
-import { openRolesAt, roleLookup } from './role-traits';
+import { FILL_ROLE, openRolesAt } from './role-traits';
 import { placeSoft, SOFT_REACH, softField, softNormal } from './terrain-soft';
-
-/** Per role: 1 where the shape is the fill of a smooth surface, the one kind this mesher draws. */
-const FILL_ROLE = roleLookup((t) => t.shape === 'fill');
 
 /** Cells above and below a dual cube's two sample layers that its column-lattice height reads. */
 export const LATTICE_WINDOW = 2;

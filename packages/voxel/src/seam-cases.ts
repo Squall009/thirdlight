@@ -31,7 +31,7 @@
  *
  * Reads one cell round a cell; pure and per thread.
  */
-import { OPEN_ROLE, roleLookup } from './role-traits';
+import { FILL_ROLE, OPEN_ROLE, PORTAL_ROLE } from './role-traits';
 import { SURFACE_ISO } from './derived-mesh';
 import { isConstructionRole, MATERIAL_ID_MAX, ROLE_MASK, ROLE_SHIFT, valueDensity } from './record';
 
@@ -52,9 +52,6 @@ export const SEAM_YAWS: readonly (readonly [fx: number, fz: number, tx: number, 
   [0, -1, -1, 0],
   [1, 0, 0, -1],
 ]);
-
-const FILL_ROLE = roleLookup((t) => t.shape === 'fill');
-const PORTAL_ROLE = roleLookup((t) => t.portal);
 
 const roleOf = (v: number): number => (v >>> ROLE_SHIFT) & ROLE_MASK;
 
