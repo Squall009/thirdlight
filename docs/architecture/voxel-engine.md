@@ -629,8 +629,11 @@ page in the same commit.
   its bounce, to fewer updates), while a sun or sky that moves (a day: no faster than 10° a second) is **followed**:
   nothing restarts, every kept brick is refreshed in turn (near the eye and in front more often) with its estimate
   blended in by at least 1 / the tier's follow window, so the light lags the sun by a few refreshes without
-  shimmer, and once it stops the refining converges from there; the update paced to
-  the live light's share of the GPU frame (`gpuPassBudgetMs`), batches' work in its frame slice; while nothing is
+  shimmer, and once it stops the refining converges from there; the update dispatched wide (a workgroup a brick's
+  face: the cells holding light listed, a face's rays dealt round four lanes of each and summed in the workgroup,
+  `voxel-light-volume-lanes.ts` and its CPU twin) and paced to the live light's share of the GPU frame
+  (`gpuPassBudgetMs`) by a fixed time a dispatch plus a cost a brick fitted to its own timestamps, never shrunk below
+  the floor's worth, batches' work in its frame slice; while nothing is
   stale it keeps refining settled bricks (the view in front first) within its idle share (`gpuPassIdleBudgetMs`) until
   each has had the tier's history of updates, a face's light the mean of about the last quarter of them, and each write filtered with
   the same face of the cells beside it along the surface (a share that fades as the brick's updates grow). Its rays,

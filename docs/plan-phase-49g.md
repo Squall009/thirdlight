@@ -152,12 +152,21 @@ the note: "make sure voxels are properly loaded and being waited for that flag s
   (`light-shots --ready-trace`, bench code only) since `play-start` records neither the flag nor the light; one run a
   configuration; medium's headroom is recorded but not read (the page missed 60 Hz at no load), high's not run.
 
+- **49g.1** (default chosen, owner to confirm): (1) the thread layout: a face's rays dealt round four lanes of each
+  cell (every tier casts four rays: one ray a thread), the brick's cells holding light listed first in the workgroup
+  so only their lanes cast rays; chosen over "more bricks a dispatch" alone because low's dispatch already held 22–31
+  bricks (the GPU's width) and its time was one thread's four rays in turn. (2) The pacing: a least-squares line
+  (ms = floor + cost × bricks) over the last 16 readings; the bricks a frame stepped a quarter above and below the
+  target in turn (one more at least) so the fit has sizes to read; where the floor alone takes the share, the dispatch
+  takes the share's own bricks (it runs over by the floor, paid anyway); growth capped at twice the most bricks read.
+  (3) The settle bound was reached (two measured attempts, room not moved): no third attempt.
+
 ## 8. Progress
 
 | Item | Status |
 |---|---|
 | 49g.0 | DONE 2026-12-04: no three newer than r187; slow list green 355 s; before tables in §9: low settle street/room 16–32 s, night 8–16 s; medium/high room not in 32 s; dispatch floor ~3 ms; room cells 0.35; low lighting 5.05 ms; ready at 1.8–2.8 s, light settled 41–45 s from Play |
-| 49g.1 | not started |
+| 49g.1 | DONE 2026-12-04 (bound reached): update wide (4 lanes a holding cell, cells compacted) + pacing by a fitted floor and brick cost; floor ~3 ms → 0.2–2 ms, ~0.05–0.09 ms a brick; settle not moved: low street/room/night 16–32 s (room stale at 16 s 2,253 → 1,614; night was 8–16 s); low lighting 4.49 ms (was 5.05, not resolved); look unchanged |
 | 49g.2 | not started |
 | 49g.3 | not started |
 | 49g.4 | not started |
@@ -249,3 +258,77 @@ Motion is unverified (stills over time).
 **Check**: the generators (no change), build (first red: check-size, the bench's `main` 406 lines with the switch; the
 first shot moved into a helper, same code, after the runs), lint, docs check by hand; `tools/gate.sh check` GREEN, 342 s
 (`gate-check-20261204-193119`, load mean 8.8).
+
+### 49g.1
+
+**What was built** (two commits, each the WGSL and its CPU twin with the test pairing them): `15570cca` the update
+dispatched wide (a workgroup a brick's face of 256 threads: four lanes a cell, a face's rays dealt round them, ray r to
+lane r mod 4, its number in the brick's sequence unchanged; the lanes' sums added in lane order in the workgroup) and
+the pacing by a fitted floor and brick cost (`voxel-light-volume-pacing.ts`); `bf0d86be` the second attempt: the
+brick's cells holding light listed in the workgroup first (one thread a cell, then a count before each), so only
+their lanes cast rays and the threads past them have none. The estimator is unchanged (same rays, blend, filter,
+emitters): only the order a face's sum is taken in differs. CPU twin: `voxel-light-volume-lanes.ts`
+(`volumeWorkgroupSums`, `volumeRayUv`, `volumeRayHash`).
+
+**Tests.** `light-lanes.test.ts` (tools/voxel-bench, the town's derived bricks, about 6 s): the layout deals each ray
+of a holding cell to one lane exactly (rays 1–13), the WGSL carries that layout (the list, the slot and lane, the ray
+loop, the barriers, the lane sums' order, the jitter hash), and on 24 of the town's level-0 bricks at 4 and 6 rays each
+face's workgroup sum equals the one-thread-a-face sum of the same rays (each ray cast once, none for a cell holding no
+light, f32 to 1e-6). The pacing test: a fitted floor and cost from readings; 2.8 ms a dispatch and 0.05 ms a brick
+after a dear spell hold about (3.5 − 2.8) / 0.05 = 14 bricks (the pacing before sank to one brick there and stayed:
+run once on a copy of it); a floor past the 60 Hz share fills to the share's bricks; stalls, a rise, a short reading.
+
+**Measured** 2026-12-04 19:46–20:21 UTC, staging's town (far cache 1677 = world 1677), WebGPU, 1280 × 720, the tier's
+own cap, each run alone in a 10 G scope, one run a configuration (a baseline; no difference is claimed past it); 49g.0's
+commands. Raw: `~/.cache/thirdlight-phase49g/work/49g.1/` (`B1-low-on` attempt 1, `B2-low-on` attempt 2, `M-medium`,
+`M-high`, `H1-low-on.json`, `*.uptime`).
+
+| Camera (low) | before (49g.0) | attempt 1 (15570cca, load 3.8) | attempt 2 (bf0d86be, load 5.4) |
+|---|---|---|---|
+| street at noon | 16–32 s, 4,224 stale at 16 s | 16–32 s, 3,985 | 16–32 s, 4,027 |
+| room with a window | 16–32 s, 2,253 | 16–32 s, 1,693 | 16–32 s, 1,614 |
+| night with lamps | 8–16 s | 16–32 s, 1,047 | 16–32 s, 840 |
+
+Medium (load 3.3; shares, unverified on target hardware): room not in 32 s, 2,211 stale [4,271]; night 16–32 s
+[8–16 s]. High (load 4.3): room not in 32 s, 4,203 stale [5,378]; night 16–32 s [16–32 s].
+
+| Dispatch (last 16, attempt 2) | bricks (median) | ms (median) | fitted floor, ms a brick |
+|---|---|---|---|
+| low street / room / night | 26–46 (36) / 24–45 (34) / 50–91 (67) [22 / 28 / 96] | 3.52 / 3.61 / 3.68 [3.2 / 3.2 / 3.8] | 0.50, 0.085 / 2.05, 0.052 / 0.92, 0.040 |
+| attempt 1 low street / room / night | 28–54 (39) / 26–54 (37) / 54–114 (77) | 3.88 / 3.50 / 4.45 | 0.18, 0.088 / 0.54, 0.071 / 0, 0.049 |
+| medium room / night | 17–41 (27) / 46–88 (64) [27 / 82] | 2.49 / 2.74 | 0.38, 0.079 / 0, 0.045 |
+| high room / night | 29–51 (40) / 37–65 (49) [34 / 56] | 2.96 / 2.96 | 0.49, 0.064 / 0.13, 0.055 |
+
+**What it shows.** The floor went (a dispatch's fixed time fits at 0–0.5 ms in most runs, 0.9–2 ms in two, against
+about 3 ms a dispatch whatever it held), but the settle at low did not move: the update was already as wide as the GPU
+at low's 22–31 bricks, and it is now bound by its throughput inside the share: about 0.04–0.09 ms a brick, so the
+3.5 ms share holds 35–70 bricks a frame, about 1,000–2,000 a second, and a jump into a room restarts the level-0
+window's ~6,000 bricks at 8 updates each (about 48,000 brick updates: 25–45 s). The same share held three to eight
+times more bricks only when raised to 10 ms (49f.6's A4). The night camera's settle slowed from 8–16 s to 16–32 s:
+the pacing now holds the share (a median dispatch 3.7 ms) where the old one ran past it (96 bricks at 3.8 ms); one run
+each, so not resolved. Blotches unchanged (cells: street 0.136, room 0.335, night 0.177 [0.135, 0.348, 0.175]). The
+bound was reached after the second attempt (two measured runs, 15 minutes): no third.
+
+**Cost at the orbit** (low, `headroom`, load 3.5–4.2): lighting 4.49 ms (spread 0.8) [5.05, spread 0.63]; near 5.36
+(2.28), far 2.77 (1.29); one run each at different hours: not resolved.
+
+**Pictures** (opened against 49f-c's pack `~/.cache/thirdlight-pictures/gate-phase-20261203-050829/`; packs
+`~/.cache/thirdlight-phase49g/work/49g.1/pictures/` (L1–L5) and `pictures-b/` (L6–L8, E6); all taken and settled):
+- L1 street at noon: Sees the same street, fronts, fences and shade as before. Wrong: nothing new. Sure: yes.
+- L2 room with a window: Sees the dark room, bright windows, blotchy patches on the floor and walls by the windows.
+  Wrong: the patches sit in other places (another noise draw), as large and as many; the blotches stand (49g.2, 49g.3).
+  Sure: yes, same look.
+- L3 cave: Sees the same tube, the mouth and the valley. Wrong: nothing new. Sure: yes.
+- L4 street at night: Sees the lamps' pools on the fronts and the ground as before. Wrong: two or three more lit specks
+  on the dark slope top left (one in the baseline). Sure: the rest the same.
+- L5 far view: the same town and massif, the same pink specks at the frame's edges. Sure: yes.
+- L6 many lamps, street: Sees the same lit fronts, the glowing strip, the ground's pools. Wrong: the round soft blobs on
+  the two gables in the middle are as before, placed differently. Sure: yes.
+- L7 many lamps, room: the same warm room, stair, ceiling. Wrong: nothing new. Sure: yes.
+- L8 many lamps from 45 m: the same lit streets and teal glow. Sure: yes.
+- E6 Play with the Profiler: the town orbit drawn, the timeline and the frame's spans readable; settled this take
+  (D835's race did not show in one take: not claimed fixed). Problems reads 7 (6 in the baseline), not looked into.
+- Arrival stills (`B2-low-on`): room at 2 s a dark room with faint metre-wide blobs on the walls, the floor barely seen;
+  at 8 s the floor's tiles show with blotchy patches near the windows: as 49g.0's. Night at 2 s the houses still lit as
+  at noon (pale gables); at 8 s the left gable dark brick with the lamp's light, the far left house and the right
+  front's upper part still pale: as 49g.0's. Motion unverified.
