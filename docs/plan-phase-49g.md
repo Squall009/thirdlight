@@ -160,6 +160,21 @@ the note: "make sure voxels are properly loaded and being waited for that flag s
   target in turn (one more at least) so the fit has sizes to read; where the floor alone takes the share, the dispatch
   takes the share's own bricks (it runs over by the floor, paid anyway); growth capped at twice the most bricks read.
   (3) The settle bound was reached (two measured attempts, room not moved): no third attempt.
+- **49g.2** (default chosen, owner to confirm): (1) the sun's emitters are **records a level-0 brick keeps itself**, one
+  an axis (its facing toward the sun): the sun-lit faces of one plane under cover (a walk straight up from the open cell
+  stops within the rays' reach), lit by the share of four fixed points of each face, as a mask of the plane's 16 faces
+  and a power, spread over their bounding rectangle; written by the brick's own update (its face toward the sun), so
+  they follow the sun, edits and looks as its light does; a storage buffer of 3 × 16 bytes a slot (+3 % a slot). Not in
+  the lamp table and its 16-entry lists: those are rebuilt only when lamps change, and a list built before a neighbour
+  has a record misses it; so **the lamps' and glows' lists are untouched (no priority between them)**, and each brick's
+  face picks its own 4 records from the 5 × 5 × 5 bricks round it (power over squared distance; a packed maximum in the
+  workgroup, four rounds). (2) **The ray share: one ray more than the tier's (5 at every tier today), aimed, for cells
+  under cover only**; cells open to the sky cast as before. Taking one of the four rays (the first build) raised the
+  room's and the street's `cells` at the town's noon (sky through windows, one ray fewer for it; below). (3) Fixed face
+  points, not a jitter: with a jitter a face lit on one draw was counted by the aimed ray when picked and by the rays
+  when not (the patch's edge up to twice: +14 % in the model). (4) Faces open to the sky are left out: the room's cells
+  picked the street's sunny ground behind their wall and wasted their aimed ray. (5) `?voxelVolume=sunAim:0` turns it
+  off for a comparison (diagnostics `sunAim`).
 
 ## 8. Progress
 
@@ -167,7 +182,7 @@ the note: "make sure voxels are properly loaded and being waited for that flag s
 |---|---|
 | 49g.0 | DONE 2026-12-04: no three newer than r187; slow list green 355 s; before tables in §9: low settle street/room 16–32 s, night 8–16 s; medium/high room not in 32 s; dispatch floor ~3 ms; room cells 0.35; low lighting 5.05 ms; ready at 1.8–2.8 s, light settled 41–45 s from Play |
 | 49g.1 | DONE 2026-12-04 (bound reached): update wide (4 lanes a holding cell, cells compacted) + pacing by a fitted floor and brick cost; floor ~3 ms → 0.2–2 ms, ~0.05–0.09 ms a brick; settle not moved: low street/room/night 16–32 s (room stale at 16 s 2,253 → 1,614; night was 8–16 s); low lighting 4.49 ms (was 5.05, not resolved); look unchanged |
-| 49g.2 | not started |
+| 49g.2 | DONE 2026-12-04 (bound reached): sun-lit faces under cover kept as 3 records a brick; each brick face picks 4 from the 5³ bricks round it; cells under cover cast a 5th ray aimed at them, rays leave picked faces' sun (counted once). Model: spread 0.405→0.270 (8), 0.227→0.193 (64), error not up. Town noon: cells not moved (room .346/.343 off); a brick +25–30 % dearer; settle slower |
 | 49g.3 | not started |
 | 49g.4 | not started |
 | 49g.4b | not started |
@@ -336,3 +351,86 @@ bound was reached after the second attempt (two measured runs, 15 minutes): no t
 **Check**: the slow list's light-volume files (`voxel-light-volume-glow`, `-reference`) once in a 10 G scope: GREEN, 23
 tests, 45 s. The generators (no change), build (first red: the STATUS row 406 characters, shortened), lint, docs check
 by hand; `tools/gate.sh check` GREEN, 392 s (`gate-check-20261204-202555`, load mean 13.0).
+
+### 49g.2
+
+**What was built** (commits `5c7f3574` the Node model and CPU twin with the bench-room test; `5c44c169` the WGSL, its
+twin and the test pairing them; the docs' commit after). `voxel-light-volume-sun.ts` (the twin: records, picks, the hit
+test, the aimed ray), `voxel-light-volume-sun-wgsl.ts` (its WGSL), the update's entry point (`voxel-light-volume-wgsl.ts`:
+cover a cell, a record built by the face toward the sun, two candidates a thread weighed, four rounds of a packed
+maximum, the aimed ray on the lane after the last ray's with its own sequence, `direct_light` without the sun at a face a
+pick counts), `volumeWorkgroupEstimates` (`voxel-light-volume-lanes.ts`), the model's `sun` option
+(`VolumeUpdateModel`, `voxel-light-volume-reference.ts`), a 3-record storage buffer a slot (`VolumeGpu`), the flag
+`?voxelVolume=sunAim:0`. Nothing stored; the lamp and glow lists unchanged. Decisions in §7.
+
+**The model** (the bench room of `voxel-light-volume-reference.test.ts`: 4 × 2.5 × 5 m, a 1 m window in the west wall, sky
+0.8, the sun 3 low from the west: a patch on the floor, a lit sill; low's 4 rays, the filter on; 2 seeds; 56 of the
+336 surface faces against the path-traced reference at 1,024 rays and 5 bounces; `voxel-light-volume-sun.test.ts`):
+
+| | spread (`cells`) at 8 | at 64 | mean relative error at 8 | at 64 | mean / reference at 8 | at 64 |
+|---|---|---|---|---|---|---|
+| before | 0.405 | 0.227 | 0.520 | 0.188 | 0.672 | 0.849 |
+| after | **0.270** | **0.193** | 0.422 | 0.179 | 0.706 | 0.863 |
+
+The model's light sits under the reference before and after (its cells only the room's: the street's bounce through the
+window has no held light; 0.85 refined, as before). Counted once: with no sky, 128 updates, the room's light with the
+aimed ray is 1.016 of without (1.63 with a hit's sun kept on picked faces). On the way: a jittered face point counted a
+patch's edge twice (+14 %, fixed points); a ray taken from the four (not added) gave 0.394 → 0.270 at 8 and 0.229 →
+0.198 at 64 on 3 seeds; per-cover picks were needed (the patch was never picked: roofs and the street outweighed it).
+
+**Tests.** `voxel-light-volume-sun.test.ts` (Node, 3 tests, about 23 s): the records (the sill's two faces under the
+lintel, the street's ground beside it left out, the power of two lit faces), the picks of the room's ceiling cells, the
+hit test; the bench room before/after (fails with the aimed ray off: spread not lower); counted once (fails at 1.63 with
+the hit's sun kept). `tools/voxel-bench/light-sun.test.ts` (the town's bricks, about 2 s): the WGSL carries each step
+(records, candidates, rounds, the aimed lane and sequence, the hit test, the estimate, five barriers in uniform control);
+on 12 of the town's level-0 bricks under a low sun each face's workgroup estimate (lanes, the aimed ray on lane 0)
+equals one thread's (rays in turn, then the aimed ray), f32 to 1e-5: 1,542 faces, 358 aimed, 137 picks, 64 hits leaving
+their sun. `light-lanes.test.ts`: five barriers. `voxel-light-volume-settings.test.ts`: the flag.
+
+**Measured** 2026-12-04 21:02–22:20 UTC, staging's town (far cache 1677 = world 1677), WebGPU, 1280 × 720, low's 30 Hz
+cap, each run alone in a 10 G scope; 49g.0's commands (`light-shots --only street-noon,room-window,night-lamps
+--arrival-shots --arrival-at 1,2,4,8,16,32 --refine-wait 150 --edits 0`, `headroom --quality low --copies none --scales
+none`). Raw: `~/.cache/thirdlight-phase49g/work/49g.2/` (`B2-on`, `B3-on`: a ray taken; `B4-off`: `sunAim:0`, the page
+reported `sunAim: false` at all three cameras; `B5-on`: the ray added; `H-on.json`, `H-off.json`; `*.uptime`).
+
+| `cells` (low) | 49g.0 / 49g.1 | off (B4, load 2.5) | a ray taken (B2, B3, load 6.0–6.5) | a ray added (B5, load 6.3) |
+|---|---|---|---|---|
+| street at noon | 0.135 / 0.136 | 0.137 | 0.141 / 0.140 | 0.137 |
+| room with a window | 0.348 / 0.335 | 0.343 | 0.368 / 0.362 | 0.346 |
+| night with lamps | 0.175 / 0.177 | 0.175 | 0.182 / 0.181 | 0.182 |
+
+| Settle (low; stale units at 16 s; settled) | off (B4) | a ray added (B5) | a ray taken (B2 / B3) |
+|---|---|---|---|
+| street | 3,707; 16–32 s | 4,988; not at 32 s (725) | 5,277 / 4,124; not at 32 s |
+| room | 2,222; 16–32 s | 2,557; 16–32 s | 3,297 / 3,008; 16–32 s |
+| night | 762; 16–32 s | 2,103; 16–32 s | 2,434 / 2,049; 16–32 s |
+
+Dispatch (median of the last 16): off 33 bricks at 3.2–3.7 ms (0.087–0.098 ms a brick at noon); on 24–29 bricks at
+3.1–3.4 ms (0.104–0.108 ms a brick): a brick costs about 25–30 % more (the cover walk a holding cell, the record's
+four sun walks a face on the face toward the sun, 375 candidates read and four rounds a workgroup, the fifth ray). The
+night (no sun: no records, picks or aimed ray) also read fewer stale units off (762 against 2,049–2,434): its update is
+dearer with the bigger program alone, or the host's load (2.5 against 6.0–6.5): one run each, not resolved.
+Headroom at the orbit (low): lighting 4.60 ms (spread 0.58) on, 5.58 (1.31) off, same hour [49g.1 4.49]: not resolved.
+
+**What it shows.** In the model the aimed ray halves the sun's share of the noise (the patch is found every update),
+but the town's noon has little sun indoors: the sun is high (0.89 up) and the walls 0.5 m thick, so the room's windows
+let in almost no patch; its blotches are the sky through the windows (49f.6 §4 cause 1), which this item does not aim at.
+So the room's `cells` did not move (0.346 against 0.343 off), and taking a ray made it worse (0.362–0.368). The bound
+was reached after the second attempt (a ray added): no third. Not measured: a low sun in the town (no camera has one).
+
+**Pictures** (opened against 49f-c's pack `~/.cache/thirdlight-pictures/gate-phase-20261203-050829/` and 49g.1's
+retakes; `~/.cache/thirdlight-phase49g/work/49g.2/pictures/` (L1–L5) and `pictures-b/` (L6–L8, E6), all taken and
+settled):
+- L1 street at noon: Sees the same street, fronts, fences and shade. Wrong: nothing new. Sure: yes.
+- L2 room with a window: Sees the dark room, bright windows, the blotchy patches on the floor tiles and the wall blobs
+  by the windows. Wrong: the metre-wide blotches are **not smaller or fainter**: as many and as large, in other places
+  (another draw); no doubled or brighter patch, no light through a wall. Sure: yes.
+- L3 cave: the same tube, mouth and valley. Sure: yes.
+- L4 street at night: the lamps' pools as before; the few lit specks on the slope top left as in 49g.1. Sure: yes.
+- L5 far view: the same town and massif, the pink specks at the frame's edges as before. Sure: yes.
+- L6 many lamps, street: the same lit fronts and the gables' soft blobs (placed differently). Sure: yes.
+- L7 many lamps, room: the same warm room, stair and ceiling, nothing brighter or darker. Sure: yes.
+- L8 many lamps from 45 m: the same lit streets and teal glow. Sure: yes.
+- E6 Play with the Profiler: the orbit drawn, the timeline and spans readable, settled this take. Problems reads 10
+  (7 in 49g.1, 6 in the baseline): not looked into.
+Motion unverified (stills).
