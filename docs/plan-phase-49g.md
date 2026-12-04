@@ -176,6 +176,22 @@ the note: "make sure voxels are properly loaded and being waited for that flag s
   picked the street's sunny ground behind their wall and wasted their aimed ray. (5) `?voxelVolume=sunAim:0` turns it
   off for a comparison (diagnostics `sunAim`).
 
+- **49g.3** (default chosen, owner to confirm): (1) **the share**: 1 / √(rays a face holds), the rays held its brick's
+  rays an update over the variance of its blended mean (tracked through every blend, 1 after a replace; about 19 rays at
+  the settle, 117 refined at low), capped at 0.5; none at a brick's first update, as before. K 0.5, 0.75, 1, 1.4 and 2
+  were tried in the model: 1 gave the lowest refined error with the spread well down (2 left the settle's spread higher:
+  a checkerboard flips at a large share). (2) **The kernel**: the same face of the four cells beside it along the
+  surface, each against the face's own light as held (unchanged); no wider kernel, so nothing reaches past a solid cell.
+  (3) **"Normal"**: a neighbour counts only where a solid lies behind its face exactly when one lies behind the cell's
+  (one flat surface; the air in front of a window or past an edge is filtered apart). (4) **"Region"**: the cover (a
+  walk straight up from the cell's centre stops within the rays' reach), the indoor flag the update can read on the
+  GPU; the open regions and their portals live in the derive workers and are not read: a doorway's threshold (under its
+  lintel) is filtered with the room, so its own light spreads in a little (+6 % of the room's light in the model's
+  doorway case, +19 % with no stops). (5) **The coarse levels** filtered by their own level's neighbours, backing (a
+  coarse cell solid where a level-0 cell in it is) and cover. (6) The workgroup reads backing and cover once into a tile
+  of the brick and its ring (144 words of workgroup memory, 64 more threads walk up in the first phase); `?voxelVolume=
+  filterStops:0` takes every neighbour holding light, for a comparison.
+
 ## 8. Progress
 
 | Item | Status |
@@ -183,7 +199,7 @@ the note: "make sure voxels are properly loaded and being waited for that flag s
 | 49g.0 | DONE 2026-12-04: no three newer than r187; slow list green 355 s; before tables in §9: low settle street/room 16–32 s, night 8–16 s; medium/high room not in 32 s; dispatch floor ~3 ms; room cells 0.35; low lighting 5.05 ms; ready at 1.8–2.8 s, light settled 41–45 s from Play |
 | 49g.1 | DONE 2026-12-04 (bound reached): update wide (4 lanes a holding cell, cells compacted) + pacing by a fitted floor and brick cost; floor ~3 ms → 0.2–2 ms, ~0.05–0.09 ms a brick; settle not moved: low street/room/night 16–32 s (room stale at 16 s 2,253 → 1,614; night was 8–16 s); low lighting 4.49 ms (was 5.05, not resolved); look unchanged |
 | 49g.2 | DONE 2026-12-04 (bound reached): sun-lit faces under cover kept as 3 records a brick; each brick face picks 4 from the 5³ bricks round it; cells under cover cast a 5th ray aimed at them, rays leave picked faces' sun (counted once). Model: spread 0.405→0.270 (8), 0.227→0.193 (64), error not up. Town noon: cells not moved (room .346/.343 off); a brick +25–30 % dearer; settle slower |
-| 49g.3 | not started |
+| 49g.3 | DONE 2026-12-04: filter share 1/√(rays held), stops across surface backing and cover, coarse levels filtered (D717). Model: spread .270→.213 (8), .193→.100 (64), error not up. Town low cells room .346→.226–.277, street .137→.117–.124, night .182→.131–.147; L02 not clearly calmer; no leak seen; cost a brick not moved (A/B) |
 | 49g.4 | not started |
 | 49g.4b | not started |
 | 49g.5 | not started |
@@ -438,3 +454,86 @@ Motion unverified (stills).
 **Check**: the slow list's light-volume files (`voxel-light-volume-glow`, `-reference`) once in a 10 G scope: GREEN, 23
 tests, 44 s. The generators (no change), build (first red: the STATUS row 503 characters, shortened), lint, docs check
 by hand; `tools/gate.sh check` GREEN, 380 s (`gate-check-20261204-222333`, load mean 12.8).
+
+### 49g.3
+
+**What was built** (commit `34e9d581`: the filter's CPU twin, the update's Node model, its WGSL and the tests pairing
+them; `d3910bb9`: the comparison flag). `voxel-light-volume-filter.ts`: the share (1 / √(rays held), the variance of a
+brick's blended mean kept on the brick, `volumeHistoryVariance`), the rule (`volumeFilterTakes`: holding light, the same
+backing, the same cover), the write, the workgroup's tile (`volumeWorkgroupFilterTakes`) and its WGSL. The update's entry
+point (`voxel-light-volume-wgsl.ts`): the brick's cells and the ring round it across the face's axis fill the tile in the
+first phase (threads 64–127 the ring), the write reads it for its four neighbours, every level (`volume_level_word` reads
+a coarse level's words through its own index rows). `sun_covered` takes a level. The old share (0.5 / (updates + 1)) is
+gone from the layout. `?voxelVolume=filterStops:0` (diagnostics `filterStops`) takes every neighbour holding light.
+Decisions in §7.
+
+**The model** (`voxel-light-volume-filter.test.ts`, the bench room of 49g.2 moved to `voxel-light-volume-room-fixture.ts`:
+4 rays, the sun's aimed ray on, 2 seeds, 56 of 336 surface faces against the reference at 1,024 rays and 5 bounces; before
+= the old share, every neighbour holding light):
+
+| | spread at 8 | at 64 | mean relative error at 8 | at 64 | mean / reference at 8 | at 64 |
+|---|---|---|---|---|---|---|
+| before | 0.270 | 0.193 | 0.422 | 0.179 | 0.706 | 0.863 |
+| after | **0.213** | **0.100** | 0.389 | 0.178 | 0.710 | 0.865 |
+
+Rays held: 18.9 at 8 updates, 117 at 64 (share 0.230 and 0.092, against 0.056 and 0.0077 before). The furnace keeps its
+light with the filter (1.020 against 1.022). **No light across a wall**: the two rooms behind one cell of wall
+(`voxel-light-volume-reference.test.ts`, a lamp in one) stay exactly 0 with the new filter. **Through a door** (a room
+whose only light comes from the sky through a 1 × 2 m door): the room's mean is 1.064 of the unfiltered with the stops,
+1.188 without them; the test fails if the stops let the street's cells count (the threshold, under its lintel, is
+covered; the street is not). The room test of the reference file read eight faces of one draw, which the draw alone moves
+0.90–1.10 of the reference unfiltered; it now takes the mean of four draws (0.919 after; 0.984 before on the same four):
+the filter lowers those eight faces' peaks a little, the room's mean is unchanged.
+
+**WGSL and twin.** `tools/voxel-bench/light-filter.test.ts` (the town's bricks, about 3 s): the WGSL carries each step
+(the tile, the ring, the stops flag, every level, the barriers still five); the ring's 64 places are exactly those a brick
+cell's neighbour can take; on the town's level-0, level-1 and level-2 bricks beside solid each holding cell's counted
+neighbours from the tile equal the model's rule cell by cell (13,506 faces, 42,269 counted, 3,294 refused by backing,
+1,669 by cover). `light-sun.test.ts` and `voxel-light-volume-settings.test.ts` follow the changed lines.
+
+**Measured** 2026-12-04 22:52–23:18 UTC, staging's town (far cache 1677 = world 1677), WebGPU, 1280 × 720, low's 30 Hz
+cap, each run alone in a 10 G scope, 49g.0's commands. **The host was loaded** (load 15–34: another session's Blender and
+a production headless browser on the GPU), so the settle and cost are not comparable with 49g.2's hours; B2 and B3 are a
+same-hour pair. Raw: `~/.cache/thirdlight-phase49g/work/49g.3/` (`B1-on`, `B2-off` = `filterStops:0`, the page reported
+`filterStops: false` at all three cameras, `B3-on`, `H-on.json`, `*.uptime`).
+
+| `cells` (low) | 49g.2 | B1 on (load 34) | B2 stops off (load 20) | B3 on (load 15) |
+|---|---|---|---|---|
+| street at noon | 0.137 | 0.124 | 0.092 | 0.117 |
+| room with a window | 0.346 | 0.277 | 0.238 | 0.226 |
+| night with lamps | 0.182 | 0.147 | 0.108 | 0.131 |
+
+| Settle (low; stale units at 16 s; settled) | 49g.2 (B5) | B2 stops off | B3 on |
+|---|---|---|---|
+| street | 4,988; not at 32 s (725) | 7,393; not at 32 s (5,865) | 4,717; not at 32 s (719) |
+| room | 2,557; 16–32 s | 2,671; 16–32 s | 2,777; 16–32 s |
+| night | 2,103; 16–32 s | 50; 16–32 s | 1,026; 16–32 s |
+
+Dispatch (the pacing's ms a brick, street / room / night): B2 off 0.108 / 0.096 / 0.050, B3 on 0.102 / 0.095 / 0.046:
+the stops' cover walks cost nothing that resolves. B1 read 0.154 / 0.124 / 0.331 under load 34 (the night's dispatches
+1.9–11.9 ms for 8–35 bricks): the host, not the update (B3 an hour later read 0.046). Headroom at the orbit (low, load
+14–17): the page missed 38 of 88 frames at no load (30 Hz not held), lighting 2.57 ms (spread 1.67): not a reading; not
+rerun (the measuring bound). **What it shows**: the cells' spread fell 20–35 % in the room and 10–30 % outdoors against
+49g.2's (beyond the run-to-run spread of B1 against B3, about 0.05 in the room); with the stops off it is lower still
+outdoors (more neighbours), not resolved in the room.
+
+**Pictures** (opened against 49f-c's pack `~/.cache/thirdlight-pictures/gate-phase-20261203-050829/` and 49g.2's
+retakes; `~/.cache/thirdlight-phase49g/work/49g.3/pictures/` (L1–L5) and `pictures-b/` (L6–L8, E6), all taken and
+settled):
+- L1 street at noon: Sees the same street, fronts, fences and shade. Wrong: nothing new; the gable's grey patches (its
+  texture) as before. Sure: yes.
+- L2 room with a window: Sees the dark room, bright windows, patches on the floor tiles near the windows, soft blobs on
+  the walls. Wrong: the blotches are **not clearly smaller or fainter**: the floor's patches a little fewer and softer in
+  the middle, but a round blob about a metre across on the left wall between the first two windows is plainer than in
+  either earlier take, and a faint one above the back wall's middle window. No light through a wall, a corner or the
+  floor; the stair corner on the right stays dark. Sure: about the walls' blobs, yes; the floor's change is small.
+- L3 cave: the same tube, mouth and valley. Sure: yes.
+- L4 street at night: the lamps' pools on the fronts and ground as before, the lawn's faint patches the same. Sure: yes.
+- L5 far view: the same town and massif, the pink specks at the frame's edges as before. Sure: yes.
+- L6 many lamps, street: the same lit fronts and strip; the middle gable's soft round blobs as before (not fainter).
+  Sure: yes.
+- L7 many lamps, room: the same warm room, stair and ceiling; the walls perhaps a shade smoother; no corner brighter, the
+  stair's corner not lit from outside. Sure: yes, same look.
+- L8 many lamps from 45 m: the same lit streets and teal glow. Sure: yes.
+- E6 Play with the Profiler: the orbit drawn, the timeline and spans readable, settled this take; Problems reads 6.
+Motion unverified (stills).

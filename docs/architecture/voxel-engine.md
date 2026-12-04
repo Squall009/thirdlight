@@ -636,7 +636,12 @@ page in the same commit.
   the floor's worth, batches' work in its frame slice; while nothing is
   stale it keeps refining settled bricks (the view in front first) within its idle share (`gpuPassIdleBudgetMs`) until
   each has had the tier's history of updates, a face's light the mean of about the last quarter of them, and each write filtered with
-  the same face of the cells beside it along the surface (a share that fades as the brick's updates grow). Its rays,
+  the same face of the four cells beside it along the surface, at every level (`voxel-light-volume-filter.ts`): by a
+  share of 1 / √(the rays its faces hold: the brick's rays an update over the variance of its blended mean, about 19 at
+  the settle and 117 refined at low), so it keeps smoothing while the cells are noisy, and only from cells with a solid
+  behind their face where the cell has one (one flat surface) on its side of the cover (a walk straight up within the
+  rays' reach: a room's cells never with the street's; the open regions' portals are not read, so a doorway's threshold
+  counts with the room). Its rays,
   reach, settle and history counts, follow window, lamp list size and level-0 window are the lighting tier's
   `voxelLightVolume` settings (project-model `VoxelLightVolumeSettings`); a brick's lamp list holds the lamps that can
   light it (a spot's cone, an area light's front) less those negligible against the rest; read per pixel by
