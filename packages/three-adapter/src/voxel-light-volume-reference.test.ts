@@ -134,10 +134,13 @@ describe('the light volume against closed forms', () => {
     const len = Math.hypot(d[0]!, d[1]!, d[2]!);
     sun.set([d[0]! / len, d[1]! / len, d[2]! / len, 1, 3, 3, 3]);
     const w: VolumeLightWorld = { ...world(solid, { sky: 0.8, albedo: 0.6 }), sun };
-    const m = new VolumeUpdateModel(w, [0, 0, 0], [8, 5, 10], { rays: 4, reach: 24, sunReach: 48, filter: true });
-    for (let u = 0; u < VOLUME_HISTORY_UPDATES; u++) m.step();
+    // Eight faces of one draw move 0.90–1.10 of the reference with the draw alone (unfiltered): the mean of four draws.
     const read = [[2, 0, 2, 2], [5, 0, 7, 2], [6, 0, 4, 2], [7, 2, 5, 1], [3, 2, 9, 5], [4, 4, 5, 3], [1, 4, 2, 3], [0, 1, 8, 0]];
-    const gpu = mean(read.map(([x, y, z, f]) => grey(m.held([x!, y!, z!], f!))));
+    const gpu = mean([0, 1, 2, 3].map((seed) => {
+      const m = new VolumeUpdateModel(w, [0, 0, 0], [8, 5, 10], { rays: 4, reach: 24, sunReach: 48, filter: true, seed });
+      for (let u = 0; u < VOLUME_HISTORY_UPDATES; u++) m.step();
+      return mean(read.map(([x, y, z, f]) => grey(m.held([x!, y!, z!], f!))));
+    }));
     const ref = mean(read.map(([x, y, z, f]) => grey(volumeReferenceFace(w, [x!, y!, z!], f!, { rays: 2048, bounces: 6, reach: 24, sunReach: 48 }))));
     console.log(`room with a window: the update refined ${gpu.toFixed(4)}, the reference ${ref.toFixed(4)} (${(gpu / ref).toFixed(3)})`);
     expect(gpu / ref).toBeGreaterThan(0.9);

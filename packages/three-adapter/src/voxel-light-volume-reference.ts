@@ -25,7 +25,8 @@ import { OCCUPANCY, walkRay, walkVoxels, type WalkBlockView, type WalkSource } f
 import { CLUSTER_RECT, CLUSTER_SPOT, CLUSTER_TWO_SIDED } from './cluster-build';
 import { SH_Y0, SH_Y1 } from './surface-probes';
 import { areaLightSteps, spotConeSteps } from './voxel-light-volume-terms';
-import { VOLUME_FACES, VOLUME_GLOW_EMITTER, VOLUME_LAMP_FLOATS, volumeBlendWeight, volumeCellHolds, volumeFilterShare, volumeSolidAt } from './voxel-light-volume-layout';
+import { VOLUME_FACES, VOLUME_GLOW_EMITTER, VOLUME_LAMP_FLOATS, volumeBlendWeight, volumeCellHolds, volumeSolidAt } from './voxel-light-volume-layout';
+import { volumeFaceBack, volumeFilterShare, volumeFilterTakes, volumeFilterWrite, volumeHistoryVariance, volumeRaysHeld, type VolumeFilterSide } from './voxel-light-volume-filter';
 import { volumeGlowBrickKey, volumeGlowFormFactor } from './voxel-light-volume-emitters';
 import { VOLUME_SUN_REACH_BRICKS, volumeSunAimed, volumeSunCovered, volumeSunPicked, volumeSunPicks, volumeSunRecord, type VolumeSunPick, type VolumeSunWorld } from './voxel-light-volume-sun';
 
@@ -325,25 +326,30 @@ export function volumeFilterNeighbours(c: readonly number[], face: number): V3[]
 }
 
 /**
- * The update's write of one face (channel by channel): its estimate blended into its old light, then filtered with its
- * same-face neighbours' light as held (both are means of the same age, so a field that is the same everywhere stays
- * as it is: the filter moves no energy while bounces build).
+ * The update's write of one face (channel by channel): its estimate blended into its old light by `blend`, then filtered
+ * with its counted same-face neighbours' light as held by `share` (both are means of the same age, so a field that is
+ * the same everywhere stays as it is: the filter moves no energy while bounces build).
  */
-export function volumeWriteFace(est: readonly number[], old: readonly number[] | null, neighbours: readonly (readonly number[])[], updates: number, blendOf: (u: number) => number = volumeBlendWeight): V3 {
-  const a = volumeFilterShare(updates);
-  const blend = blendOf(updates);
+export function volumeWriteFace(est: readonly number[], old: readonly number[] | null, neighbours: readonly (readonly number[])[], blend: number, share: number): V3 {
   const out: V3 = [0, 0, 0];
   for (let k = 0; k < 3; k++) {
     let s = 0;
     for (const n of neighbours) s += n[k]!;
     // A first update (weight 1) replaces what was held: the filter then sets it against its own estimate.
     const was = old === null || blend >= 1 ? est[k]! : old[k]!;
-    const v = was + (est[k]! - was) * blend;
-    // The neighbours' light against the face's own as held (the same age), so a field that is the same everywhere stays.
-    out[k] = Math.max(0, v + (a * (s - neighbours.length * was)) / (1 + a * neighbours.length));
+    out[k] = volumeFilterWrite(was + (est[k]! - was) * blend, was, s, neighbours.length, share);
   }
   return out;
 }
+
+/** The model's filter options: the share by the updates and rays held, and whether it stops across surfaces and cover. */
+export interface VolumeModelFilter {
+  readonly share: (updates: number, raysHeld: number) => number;
+  readonly stops: boolean;
+}
+
+/** The update's filter: its share by the rays a face holds (none at a first update), stopped across surfaces and cover. */
+export const VOLUME_MODEL_FILTER: VolumeModelFilter = Object.freeze({ share: (updates: number, raysHeld: number) => (updates === 0 ? 0 : volumeFilterShare(raysHeld)), stops: true });
 
 const key = (x: number, y: number, z: number): string => `${x},${y},${z}`;
 
@@ -355,6 +361,8 @@ const key = (x: number, y: number, z: number): string => `${x},${y},${z}`;
 export class VolumeUpdateModel {
   readonly cells = new Map<string, { c: V3; faces: (V3 | null)[] }>();
   updates = 0;
+  /** The variance of every face's blended mean in units of one update's (all cells are one brick's weight). */
+  variance = 1;
 
   private readonly w: VolumeLightWorld;
 
@@ -362,7 +370,7 @@ export class VolumeUpdateModel {
     w: VolumeLightWorld,
     lo: readonly number[],
     hi: readonly number[],
-    private readonly opts: { rays: number; reach: number; sunReach: number; filter: boolean; seed?: number; blendOf?: (u: number) => number; emitters?: Float32Array; sun?: boolean },
+    private readonly opts: { rays: number; reach: number; sunReach: number; filter: boolean | VolumeModelFilter; seed?: number; blendOf?: (u: number) => number; emitters?: Float32Array; sun?: boolean },
   ) {
     // With emitters every cell lists them all: the rays leave out the glow of the open cells of their bricks.
     const e = opts.emitters;
@@ -422,10 +430,25 @@ export class VolumeUpdateModel {
     return est;
   }
 
+  private readonly coverOf = new Map<string, boolean>();
+
+  /** What face `f` of level-0 cell `c` is to the filter: a solid behind it, and the cell under cover (the update's). */
+  filterSide(c: readonly number[], f: number): VolumeFilterSide {
+    const k = key(c[0]!, c[1]!, c[2]!);
+    let covered = this.coverOf.get(k);
+    if (covered === undefined) this.coverOf.set(k, (covered = volumeSunCovered(volumeSunWorldOf(this.w), c, this.opts.reach)));
+    const b = volumeFaceBack(c, f);
+    return { backed: volumeSolidAt(this.w.src, b[0], b[1], b[2]), covered };
+  }
+
   /** One update of every cell. */
   step(): void {
     const next = new Map<string, (V3 | null)[]>();
-    const { reach, sunReach, filter } = this.opts;
+    const { reach, sunReach } = this.opts;
+    const filter = this.opts.filter === true ? VOLUME_MODEL_FILTER : this.opts.filter === false ? null : this.opts.filter;
+    const blend = (this.opts.blendOf ?? volumeBlendWeight)(this.updates);
+    const variance = volumeHistoryVariance(this.variance, blend);
+    const share = filter === null ? 0 : filter.share(this.updates, volumeRaysHeld(this.opts.rays, variance));
     const picksMemo = new Map<string, VolumeSunPick[]>();
     const picksOf = (b: V3, f: number): VolumeSunPick[] => {
       const k = `${b.join(',')},${f}`;
@@ -439,12 +462,20 @@ export class VolumeUpdateModel {
       for (let f = 0; f < VOLUME_FACES; f++) {
         const rnd = mulberry32(((this.opts.seed ?? 0) * 104729 + this.updates * 7919 + cell.c[0] * 73856093 + cell.c[1] * 19349663 + cell.c[2] * 83492791 + f * 2654435761) >>> 0);
         const est = this.faceEstimate(cell.c, f, covered ? picksOf([cell.c[0] >> 2, cell.c[1] >> 2, cell.c[2] >> 2], f) : [], rnd);
-        const nb = filter ? volumeFilterNeighbours(cell.c, f).map((n) => this.held(n, f)).filter((v): v is V3 => v !== null) : [];
-        faces.push(volumeWriteFace(est, cell.faces[f] ?? null, nb, this.updates, this.opts.blendOf));
+        const nb: (readonly number[])[] = [];
+        if (share > 0) {
+          const mine = this.filterSide(cell.c, f);
+          for (const n of volumeFilterNeighbours(cell.c, f)) {
+            const v = this.held(n, f);
+            if (v !== null && (!filter!.stops || volumeFilterTakes(mine, this.filterSide(n, f)))) nb.push(v);
+          }
+        }
+        faces.push(volumeWriteFace(est, cell.faces[f] ?? null, nb, blend, share));
       }
       next.set(k, faces);
     }
     for (const [k, faces] of next) this.cells.get(k)!.faces = faces;
+    this.variance = variance;
     // Each brick's sun records, made by its update as the GPU's workgroups make them (read from the next update on).
     if (this.opts.sun === true) {
       const sw = volumeSunWorldOf(this.w);

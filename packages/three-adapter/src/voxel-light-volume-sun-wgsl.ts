@@ -134,9 +134,9 @@ fn sun_aimed(p: vec3<f32>, n: vec3<f32>, pick: f32, xi: vec2<f32>) -> vec4<f32> 
   return vec4<f32>(e * (tr / share), 1.0);
 }
 
-/** Whether open cell c lies under cover: a walk straight up from its centre stops within the rays' reach (the twin is volumeSunCovered). */
-fn sun_covered(c: vec3<i32>) -> bool {
-  return !(volume_pass((vec3<f32>(c) + 0.5) * CELL_M, vec3<f32>(0.0, 1.0, 0.0), params.misc.x) > 0.0);
+/** Whether open cell c of \`level\` lies under cover: a walk straight up from its centre stops within the rays' reach (the twin is volumeSunCovered). */
+fn sun_covered(level: u32, c: vec3<i32>) -> bool {
+  return !(volume_pass((vec3<f32>(c) + 0.5) * (CELL_M * f32(1 << level)), vec3<f32>(0.0, 1.0, 0.0), params.misc.x) > 0.0);
 }
 
 /**

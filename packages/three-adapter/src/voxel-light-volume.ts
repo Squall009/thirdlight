@@ -97,13 +97,14 @@ import { GPU_BUFFER_USAGE, GPU_MAP_READ, grownGpuBuffer, type GpuBuffer, type Gp
 import type { ClusterLights } from './cluster-build';
 import { VOLUME_SUN_RECORD_WORDS, VOLUME_SUN_RECORDS } from './voxel-light-volume-sun';
 import { NO_VOLUME_LAMPS, VolumeLampLists, volumeLampSet, volumeLampSetWithGlow, type VolumeLampListCounts, type VolumeLampListJob, type VolumeLampSet } from './voxel-light-volume-lamps';
-import { VOLUME_ALBEDO_WIDTH, VOLUME_BLOCK_BRICKS, VOLUME_BRICK_TEXELS, VOLUME_BRICK_VOLUME, VOLUME_BRICKS_PER_ROW, VOLUME_FACES, VOLUME_GLOW_EMITTER, volumeBlendWeight, volumeFilterShare, VOLUME_INDEX_ROWS, VOLUME_INDEX_WIDTH, VOLUME_LAMP_FLOATS, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_POOL_WIDTH, VOLUME_WINDOW_BRICKS, volumeBlockBrick, volumeBlockBricks, volumeBrickKey, volumeBrickLamps, volumeCellM, volumeChangedBricks, volumeDecode, volumeLevelBrickKept, volumeLevelCellHolds, volumeLevelIndexTexel, volumePoolTexel, volumeMarkBoxes, type VolumeBlockBricks, type VolumeReadFlag } from './voxel-light-volume-layout';
+import { VOLUME_ALBEDO_WIDTH, VOLUME_BLOCK_BRICKS, VOLUME_BRICK_TEXELS, VOLUME_BRICK_VOLUME, VOLUME_BRICKS_PER_ROW, VOLUME_FACES, VOLUME_GLOW_EMITTER, volumeBlendWeight, VOLUME_INDEX_ROWS, VOLUME_INDEX_WIDTH, VOLUME_LAMP_FLOATS, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_POOL_WIDTH, VOLUME_WINDOW_BRICKS, volumeBlockBrick, volumeBlockBricks, volumeBrickKey, volumeBrickLamps, volumeCellM, volumeChangedBricks, volumeDecode, volumeLevelBrickKept, volumeLevelCellHolds, volumeLevelIndexTexel, volumePoolTexel, volumeMarkBoxes, type VolumeBlockBricks, type VolumeReadFlag } from './voxel-light-volume-layout';
 import { VolumePacing } from './voxel-light-volume-pacing';
 import { VolumeIndexRows, VolumeRefiner, volumeNearestFirst } from './voxel-light-volume-refine';
 import { VolumeHistory, VolumePendingChanges } from './voxel-light-volume-changes';
 import { followCutUpdates, followWeight, VolumeFollow, VolumeSunSkyWatch, type VolumeLightChange } from './voxel-light-volume-follow';
 import { VolumeTuning, type VolumeSettings } from './voxel-light-volume-settings';
 import { VoxelVolumeLight } from './voxel-light-volume-read';
+import { volumeFilterShare, volumeHistoryVariance, volumeRaysHeld } from './voxel-light-volume-filter';
 import { VOLUME_LIST_WORDS, VOLUME_PARAM_COARSE, VOLUME_PARAM_FLOATS, volumeUpdateWgsl } from './voxel-light-volume-wgsl';
 
 const TSL: N = TSLTyped;
@@ -177,6 +178,8 @@ interface Brick {
   updates: number;
   /** Updates it has had since kept (never reset: its next rays are the next points of its faces' sequence). */
   samples: number;
+  /** The variance of its faces' blended mean in units of one update's estimate (the filter's share reads it). */
+  variance: number;
   /** Its index entry is written (after its first update was listed). */
   published: boolean;
   /** The frame of its last update (−∞: none; the follow refreshes the longest waiting first). */
@@ -680,7 +683,7 @@ export class VoxelLightVolume {
       return;
     }
     if (had !== undefined) return;
-    const b: Brick = { level, bx, by, bz, slot: this.takeSlot(), updates: 0, samples: 0, published: false, seen: -Infinity, target: this.history.settle };
+    const b: Brick = { level, bx, by, bz, slot: this.takeSlot(), updates: 0, samples: 0, variance: 1, published: false, seen: -Infinity, target: this.history.settle };
     if (b.slot >= 0) this.slotTaken(b);
     if (b.slot < 0) this.waitingSlots.add(b);
     // Coarse bricks' bounces read the level-0 cells' colours at their hits: they have none of their own.
@@ -891,10 +894,13 @@ export class VoxelLightVolume {
       words[o + 2] = b.bz;
       words[o + 3] = b.slot;
       // A brick last updated before a moving light's step blends its estimate in by at least the follow's window.
-      f[o + 4] = this.lightFollow.behind(b) ? followWeight(volumeBlendWeight(b.updates), settings.followWindow) : volumeBlendWeight(b.updates);
+      const blend = this.lightFollow.behind(b) ? followWeight(volumeBlendWeight(b.updates), settings.followWindow) : volumeBlendWeight(b.updates);
+      f[o + 4] = blend;
       words[o + 5] = b.samples;
       words[o + 6] = b.level;
-      f[o + 7] = volumeFilterShare(b.updates);
+      // The filter's share by the rays its faces hold after this blend (none at a first update: see the filter).
+      b.variance = volumeHistoryVariance(b.variance, blend);
+      f[o + 7] = b.updates === 0 ? 0 : volumeFilterShare(volumeRaysHeld(settings.rays, b.variance));
     });
     const count = list.length;
     const byLevel = [0, 0, 0, 0];

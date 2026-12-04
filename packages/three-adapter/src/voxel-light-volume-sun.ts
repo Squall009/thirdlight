@@ -107,9 +107,10 @@ export function volumeSunFacePoint(c: readonly number[], g: number, k: number): 
   return p;
 }
 
-/** Whether open cell `c` lies under cover: a walk straight up from its centre stops within `reach` metres. */
-export function volumeSunCovered(w: VolumeSunWorld, c: readonly number[], reach: number): boolean {
-  return !(w.pass([(c[0]! + 0.5) * 0.5, (c[1]! + 0.5) * 0.5, (c[2]! + 0.5) * 0.5], [0, 1, 0], reach) > 0);
+/** Whether open cell `c` of `level` (0: 0.5 m cells) lies under cover: a walk straight up from its centre stops within `reach` metres. */
+export function volumeSunCovered(w: Pick<VolumeSunWorld, 'pass'>, c: readonly number[], reach: number, level = 0): boolean {
+  const m = 0.5 * 2 ** level;
+  return !(w.pass([(c[0]! + 0.5) * m, (c[1]! + 0.5) * m, (c[2]! + 0.5) * m], [0, 1, 0], reach) > 0);
 }
 
 /**

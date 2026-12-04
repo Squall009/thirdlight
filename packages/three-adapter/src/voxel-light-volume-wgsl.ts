@@ -46,19 +46,21 @@
  * last quarter of its updates), so a brick settles over its first few
  * updates and keeps converging as it is refined while nothing changes. The
  * value written is then filtered with the same face of the four cells beside
- * it along the surface that hold light (never across what is solid: those are
- * open cells next to it in the same open space), by a share that falls as
- * its brick's updates grow (`volumeFilterShare`), each neighbour taken
- * against the face's own light as held, so a field the same everywhere stays
- * as it is (a brick's first update after a start takes no neighbours: they
+ * it along the surface that hold light, a solid behind their face where this
+ * one has one and on its side of the cover (voxel-light-volume-filter.ts: one
+ * flat surface, never a room's light against the street's), by a share that
+ * falls with the noise of the rays its brick's faces hold, each neighbour
+ * taken against the face's own light as held, so a field the same everywhere
+ * stays as it is (a brick's first update after a start takes no neighbours: they
  * may still hold a light that went). A face's rays over its updates are consecutive points of one
  * low-discrepancy sequence (the brick's own count of rays cast), so its first
  * settle's rays cover the hemisphere evenly.
  *
  * A brick of a coarse level (1, 2 or 4 m cells) is updated the same way
  * from its cells' centres; such a cell holds light wherever it is open
- * (no level-0 cell in it stops light), and its rays' bounces read the
- * level-0 cells at their hits.
+ * (no level-0 cell in it stops light), its rays' bounces read the
+ * level-0 cells at their hits, and its write is filtered by its own level's
+ * neighbours as level 0's is.
  */
 import { WALK_GPU_MAX_STEPS, voxelWalkWgsl } from './voxel-walk-wgsl';
 import { VOLUME_ALBEDO_WIDTH, VOLUME_BRICK_M, VOLUME_GLOW_EMITTER, VOLUME_BRICK_TEXELS, VOLUME_BRICK_VOLUME, VOLUME_FACES, VOLUME_HOLD_STEPS, VOLUME_INDEX_ROW_BASE, VOLUME_INDEX_WIDTH, VOLUME_LAMP_LIST_ENTRIES, VOLUME_LAMP_NEGLIGIBLE, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_LAMP_VEC4S, VOLUME_POOL_WIDTH, volumeWordsWgsl } from './voxel-light-volume-layout';
@@ -69,6 +71,7 @@ import { VOLUME_GLOW_FORM_FACTOR_WGSL } from './voxel-light-volume-emitters';
 import { VOLUME_RAY_LANES, VOLUME_RAY_STEP, VOLUME_WORKGROUP } from './voxel-light-volume-lanes';
 import { VOLUME_SUN_WGSL } from './voxel-light-volume-sun-wgsl';
 import { VOLUME_SUN_AIM_HASH, VOLUME_SUN_PICKS } from './voxel-light-volume-sun';
+import { VOLUME_FILTER_RING, VOLUME_FILTER_TILE, VOLUME_FILTER_WGSL } from './voxel-light-volume-filter';
 /** u32 words a listed brick takes (its brick and slot; its blend weight, rays' place, level and filter share). */
 export const VOLUME_LIST_WORDS = 8;
 /** f32 words of the pass's parameters. */
@@ -362,6 +365,7 @@ ${areas ? AREA_LIGHT_WGSL : '    {'}
 ${VOLUME_GLOW_FORM_FACTOR_WGSL}
 ${glow ? GLOW_EMITTERS_WGSL : ''}
 ${VOLUME_SUN_WGSL}
+${VOLUME_FILTER_WGSL}
 /**
  * The radiance arriving at q along d from beyond it, as the coarse levels hold it: the light a surface at q facing back
  * along −d would take (its cell's ambient cube with normal d) over π, from the finest level whose window holds q's cell
@@ -462,6 +466,8 @@ var<workgroup> sun_pick_rec: array<vec4<u32>, ${VOLUME_SUN_PICKS}>;
 var<workgroup> sun_pick_count: u32;
 /** Each holding cell's aimed ray: its light, w 1 where it was aimed. */
 var<workgroup> aimed: array<vec4<f32>, ${VOLUME_BRICK_VOLUME}>;
+/** The filter's tile: the brick's cells and the ring round it across the face's axis, each its entry (\`filter_entry\`). */
+var<workgroup> filter_tile: array<u32, ${VOLUME_FILTER_TILE}>;
 
 /** Level-0 or coarse cell \`cell\` (0 … 63) of the brick at \`b\`. */
 fn brick_cell(b: vec3<i32>, cell: u32) -> vec3<i32> {
@@ -482,7 +488,12 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) 
   let aim = level == 0u && params.sun_dir.w > 0.5 && params.levels.z != 0u;
   let writes = level == 0u && (face & 1u) == select(0u, 1u, params.sun_dir[axis] < 0.0);
   if (lid < SUN_PICKS) { atomicStore(&sun_best[lid], 0u); }
-  // Which cells hold light (one thread a cell), their cover, and their faces' part of the sun records; then the
+  // The filter's share (none at a brick's first update), and the cell behind a face: where a surface reading it lies.
+  let filtering = bitcast<f32>(info.w) > 0.0;
+  var back = vec3<i32>(0);
+  back[axis] = select(-1, 1, (face & 1u) == 1u);
+  // Which cells hold light (one thread a cell), their cover, their entry in the filter's tile and their faces' part of
+  // the sun records; the ring round the brick across the face's axis (the next 64 threads) its tile entries; then the
   // holding ones listed in cell order, so the threads that cast rays are side by side and those past them have
   // nothing to do (a cell that holds none takes no thread's rays).
   if (lid < ${VOLUME_BRICK_VOLUME}u) {
@@ -491,11 +502,20 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) 
     if (level == 0u) { holds = volume_holds(c); } else { holds = !volume_coarse_solid(level, c); }
     cell_holds[lid] = select(0u, 1u, holds);
     var cover = 2u;
-    if (aim && holds) { cover = select(0u, 1u, sun_covered(c)); }
+    if (holds && (aim || filtering)) { cover = select(0u, 1u, sun_covered(level, c)); }
     cell_cover[lid] = cover;
+    var entry = 0u;
+    if (holds && filtering) { entry = filter_entry(volume_level_solid(level, c + back), cover == 1u); }
+    filter_tile[filter_tile_index(c - b.xyz * 4, axis)] = entry;
     var part = vec4<f32>(0.0, 0.0, 0.0, -1.0);
     if (writes && holds) { part = sun_face(c, face, cover == 1u); }
     sun_faces[lid] = part;
+  } else if (lid < ${VOLUME_BRICK_VOLUME + VOLUME_FILTER_RING}u) {
+    let l = filter_ring_cell(lid - ${VOLUME_BRICK_VOLUME}u, axis);
+    let c = b.xyz * 4 + l;
+    var entry = 0u;
+    if (filtering && volume_level_word(level, c, face) != 0u) { entry = filter_entry(volume_level_solid(level, c + back), sun_covered(level, c)); }
+    filter_tile[filter_tile_index(l, axis)] = entry;
   }
   workgroupBarrier();
   if (lid < ${VOLUME_BRICK_VOLUME}u) {
@@ -641,19 +661,22 @@ ${glow ? `  if (params.levels.y != 0u) {
   var was = est;
   if (old != 0u && blend < 1.0) { was = volume_decode(old); }
   var v = mix(was, est, blend);
-  // The filter (level 0, from a brick's second update): the same face of the four cells beside it along the surface
-  // that hold light, each against this face's own light as held (the same age), with the share its brick's updates
-  // leave it. Their words are this dispatch's or the last one's, whichever the GPU reads first; a brick in its first
-  // update is not in the index yet.
+  // The filter (every level, from a brick's second update; voxel-light-volume-filter.ts): the same face of the four
+  // cells beside it along the surface that hold light with a solid behind their face where this one has one and on
+  // its side of the cover (the tile), each against this face's own light as held (the same age), with the share the
+  // rays its brick's faces hold leave it. Their words are this dispatch's or the last one's, whichever the GPU reads
+  // first; a brick in its first update is not in the index yet.
   let share = bitcast<f32>(info.w);
-  if (level == 0u && share > 0.0) {
+  if (share > 0.0) {
+    let l = c - b.xyz * 4;
+    let mine = filter_tile[filter_tile_index(l, axis)];
     var nsum = vec3<f32>(0.0);
     var nn = 0.0;
     for (var k = 0u; k < 4u; k++) {
-      var nc = c;
-      let ax = select(t1, t2, k >= 2u);
-      nc[ax] = nc[ax] + select(1, -1, (k & 1u) == 1u);
-      let w = volume_word(nc, face);
+      var d = vec3<i32>(0);
+      d[select(t1, t2, k >= 2u)] = select(1, -1, (k & 1u) == 1u);
+      if (filter_tile[filter_tile_index(l + d, axis)] != mine) { continue; }
+      let w = volume_level_word(level, c + d, face);
       if (w != 0u) {
         nsum = nsum + volume_decode(w);
         nn = nn + 1.0;
