@@ -1,7 +1,7 @@
 /**
- * The light volume's update spread over a workgroup (a face's rays dealt round
- * four lanes of each cell, summed in the workgroup) against the layout it
- * replaced (one thread a cell and face casting its rays in turn), on the
+ * The light volume's update spread over a workgroup (the cells holding light
+ * listed, a face's rays dealt round four lanes of each, summed in the
+ * workgroup) against the layout it replaced (one thread a cell and face casting its rays in turn), on the
  * town's real derived bricks: the CPU twin of each layout casts the face's
  * rays as the GPU casts them (the cell's jitter, the brick's sequence) through
  * the update's CPU model of a ray, and the two estimates are the same face
@@ -10,7 +10,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { volumeCellHolds } from '../../packages/three-adapter/src/voxel-light-volume-layout';
-import { VOLUME_RAY_LANES, VOLUME_RAY_STEP, VOLUME_WORKGROUP, volumeLaneOf, volumeLaneRays, volumeRayUv, volumeSerialRaySum, volumeWideRaySum } from '../../packages/three-adapter/src/voxel-light-volume-lanes';
+import { VOLUME_RAY_LANES, VOLUME_RAY_STEP, VOLUME_WORKGROUP, volumeHeldCells, volumeLaneOf, volumeLaneRays, volumeRayUv, volumeSerialRaySum, volumeWorkgroupSums } from '../../packages/three-adapter/src/voxel-light-volume-lanes';
 import { volumeFaceDirection, volumeRayRadiance, type VolumeHeldLight, type VolumeLightWorld } from '../../packages/three-adapter/src/voxel-light-volume-reference';
 import { volumeUpdateWgsl } from '../../packages/three-adapter/src/voxel-light-volume-wgsl';
 import { walkWorld } from './walk-world';
@@ -19,36 +19,47 @@ import { townWorld } from './worlds';
 const fract = (x: number): number => x - Math.floor(x);
 
 describe("the light volume update's wide layout", () => {
-  it('deals every ray of a face to exactly one lane, every invocation to one cell and lane, and the WGSL does the same', () => {
+  it('deals every ray of a holding cell to exactly one lane, every invocation to one cell and lane, and the WGSL does the same', () => {
     expect(VOLUME_WORKGROUP).toBe(64 * VOLUME_RAY_LANES);
     const seen = new Set<string>();
     for (let lid = 0; lid < VOLUME_WORKGROUP; lid++) {
-      const { cell, lane } = volumeLaneOf(lid);
-      expect(cell).toBeLessThan(64);
+      const { slot, lane } = volumeLaneOf(lid);
+      expect(slot).toBeLessThan(64);
       expect(lane).toBeLessThan(VOLUME_RAY_LANES);
-      seen.add(`${cell},${lane}`);
+      seen.add(`${slot},${lane}`);
     }
     expect(seen.size).toBe(VOLUME_WORKGROUP);
     for (let rays = 1; rays <= 13; rays++) {
       const cast = Array.from({ length: VOLUME_RAY_LANES }, (_, lane) => volumeLaneRays(lane, rays)).flat().sort((a, b) => a - b);
       expect(cast).toEqual(Array.from({ length: rays }, (_, r) => r));
     }
+    // The list of holding cells: in cell order, each cell's place its count of holding cells before it.
+    const holds = Array.from({ length: 64 }, (_, i) => i % 3 === 0 || i === 7);
+    const { cells, rank } = volumeHeldCells(holds);
+    expect(cells).toEqual(holds.flatMap((h, i) => (h ? [i] : [])));
+    for (const [k, cell] of cells.entries()) expect(rank[cell]).toBe(k);
     for (const [areas, glow] of [[false, false], [true, true]] as const) {
       const w = volumeUpdateWgsl(areas, glow);
       expect(w).toContain(`var<workgroup> lane_sums: array<vec3<f32>, ${VOLUME_WORKGROUP}>;`);
       expect(w).toContain(`@compute @workgroup_size(${VOLUME_WORKGROUP})\nfn main(`);
-      expect(w).toContain('let cell = lid % 64u;');
-      expect(w).toContain('let lane = lid / 64u;');
+      // The list: a cell's place is the count of holding cells before it; the holding cells in cell order.
+      expect(w).toContain('for (var k = 0u; k < lid; k++) { rank = rank + cell_holds[k]; }');
+      expect(w).toContain('if (cell_holds[lid] != 0u) { held_cells[rank] = lid; }');
+      expect(w).toContain('if (lid == 63u) { held_count = rank + cell_holds[lid]; }');
+      expect(w).toContain(`let slot = lid / ${VOLUME_RAY_LANES}u;\n  let lane = lid % ${VOLUME_RAY_LANES}u;`);
+      expect(w).toContain('if (slot < held_count) {\n    let c = brick_cell(b.xyz, held_cells[slot]);');
       expect(w).toContain(`for (var r = lane; r < rays; r += ${VOLUME_RAY_LANES}u) {`);
       expect(w).toContain('let k = f32(u32(info.y) * rays + r);');
       expect(w).toContain(`let u = fract(j + k * vec2<f32>(${VOLUME_RAY_STEP[0]}, ${VOLUME_RAY_STEP[1]}));`);
-      expect(w).toContain('lane_sums[lid] = part;\n  workgroupBarrier();\n  if (lane != 0u) { return; }');
-      expect(w).toContain(`var sum = lane_sums[cell];\n  for (var k = 1u; k < ${VOLUME_RAY_LANES}u; k++) { sum = sum + lane_sums[cell + k * 64u]; }`);
+      expect(w).toContain('lane_sums[lid] = part;\n  workgroupBarrier();');
+      expect(w).toContain(`let first = cell_rank[cell] * ${VOLUME_RAY_LANES}u;\n  var sum = lane_sums[first];\n  for (var k = 1u; k < ${VOLUME_RAY_LANES}u; k++) { sum = sum + lane_sums[first + k]; }`);
       // The jitter's hash as the twin's (volumeRayHash).
       expect(w).toContain('var h = (bitcast<u32>(c.x) * 0x9e3779b1u) ^ (bitcast<u32>(c.y) * 0x85ebca77u) ^ (bitcast<u32>(c.z) * 0xc2b2ae3du) ^ (f * 0x27d4eb2fu);');
-      // A workgroup that returns before the barrier does so as a whole (its brick past the list).
+      // A workgroup that returns before the last barrier does so as a whole (its brick past the list); three barriers.
       const main = w.slice(w.indexOf('fn main('));
-      expect(main.slice(0, main.indexOf('workgroupBarrier')).match(/return;/g)).toHaveLength(1);
+      const before = main.slice(0, main.lastIndexOf('workgroupBarrier'));
+      expect(before.match(/return;/g)).toHaveLength(1);
+      expect(main.match(/workgroupBarrier\(\);/g)).toHaveLength(3);
     }
   });
 
@@ -81,40 +92,50 @@ describe("the light volume update's wide layout", () => {
     const picked = bricks.filter((_, i) => i % Math.ceil(bricks.length / 24) === 0);
     let faces = 0;
     let lit = 0;
+    let holding = 0;
     for (const rays of [4, 6]) {
       for (const [k, b] of picked.entries()) {
         // The brick's count of updates so far (its place in the sequence): a different one a brick.
         const samples = 3 + k * 5;
-        for (let cell = 0; cell < 64; cell++) {
-          const c = [b[0]! * 4 + (cell & 3), b[1]! * 4 + ((cell >> 2) & 3), b[2]! * 4 + (cell >> 4)];
-          if (!volumeCellHolds(src, c[0]!, c[1]!, c[2]!)) continue;
-          const p = c.map((v) => (v + 0.5) * 0.5);
-          for (let face = 0; face < 6; face++) {
-            const cast: number[] = [];
-            const memo = new Map<number, readonly number[]>();
-            // Ray r as the GPU casts it: its (u, v) from the cell's jitter and the brick's sequence, its area-light point.
-            const radiance = (r: number): readonly number[] => {
-              cast.push(r);
-              const had = memo.get(r);
-              if (had !== undefined) return had;
-              const [u, v] = volumeRayUv(c, face, 0, samples, rays, r);
-              const got = volumeRayRadiance(lw, p, volumeFaceDirection(face, u, v), 24, held, [fract(v + 0.3819660113), fract(u + 0.6180339887)], 48);
-              memo.set(r, got);
-              return got;
-            };
-            const serial = volumeSerialRaySum(rays, radiance);
-            const castSerial = cast.splice(0).sort((a, b2) => a - b2);
-            const wide = volumeWideRaySum(rays, radiance);
-            expect(cast.sort((a, b2) => a - b2)).toEqual(castSerial);
-            for (let ch = 0; ch < 3; ch++) expect(Math.abs(wide[ch]! - serial[ch]!), `brick ${b} cell ${c} face ${face}`).toBeLessThanOrEqual(1e-6 * Math.max(1, Math.abs(serial[ch]!)));
+        const cs = Array.from({ length: 64 }, (_, cell) => [b[0]! * 4 + (cell & 3), b[1]! * 4 + ((cell >> 2) & 3), b[2]! * 4 + (cell >> 4)]);
+        const holds = cs.map((c) => volumeCellHolds(src, c[0]!, c[1]!, c[2]!));
+        holding += holds.filter((h) => h).length;
+        for (let face = 0; face < 6; face++) {
+          const cast: string[] = [];
+          const memo = new Map<string, readonly number[]>();
+          // Ray r of a cell as the GPU casts it: its (u, v) from the cell's jitter and the brick's sequence, its area-light point.
+          const radiance = (cell: number, r: number): readonly number[] => {
+            const key = `${cell}:${r}`;
+            cast.push(key);
+            const had = memo.get(key);
+            if (had !== undefined) return had;
+            const c = cs[cell]!;
+            const [u, v] = volumeRayUv(c, face, 0, samples, rays, r);
+            const got = volumeRayRadiance(lw, c.map((x) => (x + 0.5) * 0.5), volumeFaceDirection(face, u, v), 24, held, [fract(v + 0.3819660113), fract(u + 0.6180339887)], 48);
+            memo.set(key, got);
+            return got;
+          };
+          const serial = holds.map((h, cell) => (h ? volumeSerialRaySum(rays, (r) => radiance(cell, r)) : null));
+          const castSerial = cast.splice(0).sort();
+          const wide = volumeWorkgroupSums(holds, rays, radiance);
+          // The same rays, each once, and none for a cell holding no light.
+          expect(cast.sort()).toEqual(castSerial);
+          expect(castSerial).toHaveLength(holds.filter((h) => h).length * rays);
+          for (let cell = 0; cell < 64; cell++) {
+            const s0 = serial[cell];
+            const w0 = wide[cell];
+            if (s0 === null || s0 === undefined) {
+              expect(w0).toBeNull();
+              continue;
+            }
+            for (let ch = 0; ch < 3; ch++) expect(Math.abs(w0![ch]! - s0[ch]!), `brick ${b} cell ${cell} face ${face}`).toBeLessThanOrEqual(1e-6 * Math.max(1, Math.abs(s0[ch]!)));
             faces++;
-            if (serial[0] > 0) lit++;
-            if (memo.size !== rays) throw new Error('every ray cast');
+            if (s0[0] > 0) lit++;
           }
         }
       }
     }
-    console.log(`[light lanes] ${picked.length} bricks of ${bricks.length}, ${faces} faces compared, ${lit} lit`);
+    console.log(`[light lanes] ${picked.length} bricks of ${bricks.length}, ${faces} faces compared, ${lit} lit, ${((100 * holding) / (2 * 64 * picked.length)).toFixed(1)} % of their cells hold light`);
     expect(faces).toBeGreaterThan(1000);
     expect(lit).toBeGreaterThan(faces / 2);
   });

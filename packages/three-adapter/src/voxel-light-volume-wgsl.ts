@@ -418,36 +418,71 @@ fn hash3(c: vec3<i32>, f: u32) -> u32 {
   return h ^ (h >> 12u);
 }
 
-/** Each lane's sum of its rays of its cell's face (the cell's first lane adds them after the barrier). */
+${volumeUpdateMainWgsl(listWords, glow)}`;
+}
+
+/**
+ * The update's entry point (one workgroup a brick's face listed): the brick's cells holding light listed, their rays
+ * dealt round the lanes and cast, summed in the workgroup, and each holding cell's face written by its own thread.
+ */
+function volumeUpdateMainWgsl(listWords: number, glow: boolean): string {
+  return /* wgsl */ `
+/** Each thread's sum of its rays (a holding cell's lanes side by side; the cell's own thread adds them after the barrier). */
 var<workgroup> lane_sums: array<vec3<f32>, ${VOLUME_WORKGROUP}>;
+/** Whether each cell of the brick holds light, then its place among those that do. */
+var<workgroup> cell_holds: array<u32, ${VOLUME_BRICK_VOLUME}>;
+var<workgroup> cell_rank: array<u32, ${VOLUME_BRICK_VOLUME}>;
+/** The cells holding light in cell order, and how many. */
+var<workgroup> held_cells: array<u32, ${VOLUME_BRICK_VOLUME}>;
+var<workgroup> held_count: u32;
+
+/** Level-0 or coarse cell \`cell\` (0 … 63) of the brick at \`b\`. */
+fn brick_cell(b: vec3<i32>, cell: u32) -> vec3<i32> {
+  return b * 4 + vec3<i32>(i32(cell & 3u), i32((cell >> 2u) & 3u), i32(cell >> 4u));
+}
 
 @compute @workgroup_size(${VOLUME_WORKGROUP})
 fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) lid: u32) {
-  // The same for the whole workgroup: the barrier below stays in uniform control.
+  // The same for the whole workgroup: the barriers below stay in uniform control.
   if (i32(wid.x) >= params.origin.w) { return; }
-  let cell = lid % ${VOLUME_BRICK_VOLUME}u;
-  let lane = lid / ${VOLUME_BRICK_VOLUME}u;
   let b = bricks[2u * wid.x];
   let info = bricks[2u * wid.x + 1u];
   let face = wid.y;
   let level = u32(info.z);
-  let l = vec3<i32>(i32(cell & 3u), i32((cell >> 2u) & 3u), i32(cell >> 4u));
-  let c = b.xyz * 4 + l;
-  var holds = false;
-  if (level == 0u) { holds = volume_holds(c); } else { holds = !volume_coarse_solid(level, c); }
+  // Which cells hold light (one thread a cell), then the holding ones listed in cell order, so the threads that cast
+  // rays are side by side and those past them have nothing to do (a cell that holds none takes no thread's rays).
+  if (lid < ${VOLUME_BRICK_VOLUME}u) {
+    let c = brick_cell(b.xyz, lid);
+    var holds = false;
+    if (level == 0u) { holds = volume_holds(c); } else { holds = !volume_coarse_solid(level, c); }
+    cell_holds[lid] = select(0u, 1u, holds);
+  }
+  workgroupBarrier();
+  if (lid < ${VOLUME_BRICK_VOLUME}u) {
+    var rank = 0u;
+    for (var k = 0u; k < lid; k++) { rank = rank + cell_holds[k]; }
+    cell_rank[lid] = rank;
+    if (cell_holds[lid] != 0u) { held_cells[rank] = lid; }
+    if (lid == ${VOLUME_BRICK_VOLUME - 1}u) { held_count = rank + cell_holds[lid]; }
+  }
+  workgroupBarrier();
   let axis = face >> 1u;
   let sgn = select(1.0, -1.0, (face & 1u) == 1u);
   let t1 = (axis + 1u) % 3u;
   let t2 = (axis + 2u) % 3u;
-  let origin = (vec3<f32>(c) + 0.5) * (CELL_M * f32(1 << level));
   let rays = u32(params.dims.w);
   // This brick's own lamp list (its slot's).
   let own = u32(b.w) * ${listWords}u;
-  let h = hash3(c, face + 8u * level);
-  let j = vec2<f32>(f32(h & 0xffffu), f32(h >> 16u)) / 65536.0;
+  // This thread's holding cell and lane: ray r of a face goes to lane r mod the lanes, its number in the brick's
+  // sequence unchanged (the CPU twin is volumeWorkgroupSums).
+  let slot = lid / ${VOLUME_RAY_LANES}u;
+  let lane = lid % ${VOLUME_RAY_LANES}u;
   var part = vec3<f32>(0.0);
-  if (holds) {
-    // This lane's rays of the face: ray r goes to lane r mod the lanes, its number in the brick's sequence unchanged.
+  if (slot < held_count) {
+    let c = brick_cell(b.xyz, held_cells[slot]);
+    let origin = (vec3<f32>(c) + 0.5) * (CELL_M * f32(1 << level));
+    let h = hash3(c, face + 8u * level);
+    let j = vec2<f32>(f32(h & 0xffffu), f32(h >> 16u)) / 65536.0;
     for (var r = lane; r < rays; r += ${VOLUME_RAY_LANES}u) {
       let k = f32(u32(info.y) * rays + r);
       let u = fract(j + k * vec2<f32>(${VOLUME_RAY_STEP[0]}, ${VOLUME_RAY_STEP[1]}));
@@ -463,15 +498,21 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) 
   }
   lane_sums[lid] = part;
   workgroupBarrier();
-  if (lane != 0u) { return; }
+  // Each cell's own thread writes it: 0 where it holds no light, else its lanes' sums in lane order, blended, filtered.
+  if (lid >= ${VOLUME_BRICK_VOLUME}u) { return; }
+  let cell = lid;
+  let c = brick_cell(b.xyz, cell);
   let at = pool_at(u32(b.w), cell, face);
-  if (!holds) {
+  if (cell_holds[cell] == 0u) {
     textureStore(pool, at, vec4<u32>(0u));
     return;
   }
-  // The lanes' sums in lane order (the CPU twin is volumeWideRaySum).
-  var sum = lane_sums[cell];
-  for (var k = 1u; k < ${VOLUME_RAY_LANES}u; k++) { sum = sum + lane_sums[cell + k * ${VOLUME_BRICK_VOLUME}u]; }
+  let first = cell_rank[cell] * ${VOLUME_RAY_LANES}u;
+  var sum = lane_sums[first];
+  for (var k = 1u; k < ${VOLUME_RAY_LANES}u; k++) { sum = sum + lane_sums[first + k]; }
+  let origin = (vec3<f32>(c) + 0.5) * (CELL_M * f32(1 << level));
+  let h = hash3(c, face + 8u * level);
+  let j = vec2<f32>(f32(h & 0xffffu), f32(h >> 16u)) / 65536.0;
   var est = sum * (PI / f32(max(rays, 1u)));
 ${glow ? `  if (params.levels.y != 0u) {
     var face_n = vec3<f32>(0.0);

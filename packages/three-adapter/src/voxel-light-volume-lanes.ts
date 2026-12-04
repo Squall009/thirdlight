@@ -3,20 +3,18 @@
  * (voxel-light-volume-wgsl.ts writes it from these definitions; this is its
  * CPU twin, which the tests hold equal to the one-thread-a-face layout).
  *
- * A workgroup is a brick's face: every cell of the brick has
- * {@link VOLUME_RAY_LANES} threads ("lanes"), and a face's rays are dealt
- * round them (ray r to lane r mod lanes), so a dispatch's time is one ray's
- * walk, not a face's whole set of rays one after another: a small dispatch
- * was bound by that one thread's latency whatever it held. Each lane sums its
- * own rays in order into the workgroup's memory; after the barrier the
- * cell's first lane adds the lanes' sums in lane order and writes the face
- * (blend, filter, glow's emitters) as one thread did before. Same rays, same
- * sequence numbers: only the order the sum is taken in differs.
- *
- * The thread index puts the lanes of one ray index next to each other across
- * cells (lid = cell + lane × cells), so the threads a GPU runs together walk
- * rays of neighbouring cells with the same sequence number: as alike as the
- * layout before.
+ * A workgroup is a brick's face. Its first 64 threads find which cells hold
+ * light and list those in cell order; then every holding cell has
+ * {@link VOLUME_RAY_LANES} threads ("lanes") side by side, and a face's rays
+ * are dealt round them (ray r to lane r mod lanes). A dispatch's time is so
+ * one ray's walk, not a face's rays one after another (a small dispatch was
+ * bound by that one thread's latency whatever it held), and the threads past
+ * the holding cells' have no rays at all: the GPU's lanes go to cells that
+ * hold light, not to the solid or open-air cells of a brick. Each lane sums
+ * its own rays in order into the workgroup's memory; after the barrier each
+ * holding cell's own thread adds its lanes' sums in lane order and writes
+ * the face (blend, filter, glow's emitters) as one thread did before. Same
+ * rays, same sequence numbers: only the order the sum is taken in differs.
  *
  * Also here: the CPU twin of the rays' sequence (the per-cell jitter hash and
  * the 2D low-discrepancy step), so a test can cast a face's rays as the GPU
@@ -33,9 +31,52 @@ export const VOLUME_RAY_STEP: readonly [number, number] = [0.7548776662, 0.56984
 
 type V3 = [number, number, number];
 
-/** The cell of the brick (0 … 63) and lane invocation `lid` of a workgroup works for. */
-export function volumeLaneOf(lid: number): { readonly cell: number; readonly lane: number } {
-  return { cell: lid % VOLUME_BRICK_VOLUME, lane: Math.floor(lid / VOLUME_BRICK_VOLUME) };
+const f32 = Math.fround;
+const add = (a: V3, b: readonly number[]): V3 => [f32(a[0] + b[0]!), f32(a[1] + b[1]!), f32(a[2] + b[2]!)];
+
+/** The holding cell (its place in the cells holding light, in cell order) and lane invocation `lid` casts rays for. */
+export function volumeLaneOf(lid: number): { readonly slot: number; readonly lane: number } {
+  return { slot: Math.floor(lid / VOLUME_RAY_LANES), lane: lid % VOLUME_RAY_LANES };
+}
+
+/** The cells of a brick (0 … 63) holding light, in cell order, and each cell's place among them (the workgroup's list). */
+export function volumeHeldCells(holds: readonly boolean[]): { readonly cells: number[]; readonly rank: number[] } {
+  const cells: number[] = [];
+  const rank: number[] = [];
+  for (let cell = 0; cell < VOLUME_BRICK_VOLUME; cell++) {
+    rank.push(cells.length);
+    if (holds[cell] === true) cells.push(cell);
+  }
+  return { cells, rank };
+}
+
+/**
+ * A brick face's ray sums as its workgroup makes them, thread by thread (f32 at each add): the holding cells listed,
+ * each thread summing its lane's rays of its slot's cell into the workgroup's memory, then each holding cell's thread
+ * adding its lanes' sums in lane order; null for a cell that holds no light. `radiance(cell, r)`: what ray r of a
+ * cell's face sees.
+ */
+export function volumeWorkgroupSums(holds: readonly boolean[], rays: number, radiance: (cell: number, r: number) => readonly number[]): (V3 | null)[] {
+  const { cells, rank } = volumeHeldCells(holds);
+  const sums: V3[] = [];
+  for (let lid = 0; lid < VOLUME_WORKGROUP; lid++) {
+    const { slot, lane } = volumeLaneOf(lid);
+    let s: V3 = [0, 0, 0];
+    if (slot < cells.length) for (const r of volumeLaneRays(lane, rays)) s = add(s, radiance(cells[slot]!, r));
+    sums.push(s);
+  }
+  const out: (V3 | null)[] = [];
+  for (let cell = 0; cell < VOLUME_BRICK_VOLUME; cell++) {
+    if (holds[cell] !== true) {
+      out.push(null);
+      continue;
+    }
+    const first = rank[cell]! * VOLUME_RAY_LANES;
+    let total = sums[first]!;
+    for (let k = 1; k < VOLUME_RAY_LANES; k++) total = add(total, sums[first + k]!);
+    out.push(total);
+  }
+  return out;
 }
 
 /** The ray indices lane `lane` casts of a face's `rays`, in its order. */
@@ -43,25 +84,6 @@ export function volumeLaneRays(lane: number, rays: number): number[] {
   const out: number[] = [];
   for (let r = lane; r < rays; r += VOLUME_RAY_LANES) out.push(r);
   return out;
-}
-
-const f32 = Math.fround;
-const add = (a: V3, b: readonly number[]): V3 => [f32(a[0] + b[0]!), f32(a[1] + b[1]!), f32(a[2] + b[2]!)];
-
-/**
- * A face's ray sum as one workgroup makes it (f32 at each add): each lane's rays in its order, then the cell's first
- * lane adding the lanes' sums in lane order. `radiance(r)`: what ray r of the face sees.
- */
-export function volumeWideRaySum(rays: number, radiance: (r: number) => readonly number[]): V3 {
-  const lanes: V3[] = [];
-  for (let lane = 0; lane < VOLUME_RAY_LANES; lane++) {
-    let s: V3 = [0, 0, 0];
-    for (const r of volumeLaneRays(lane, rays)) s = add(s, radiance(r));
-    lanes.push(s);
-  }
-  let total = lanes[0]!;
-  for (let k = 1; k < VOLUME_RAY_LANES; k++) total = add(total, lanes[k]!);
-  return total;
 }
 
 /** A face's ray sum as one thread a face made it (the rays in order, f32 at each add). */
