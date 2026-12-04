@@ -1,48 +1,134 @@
 /**
  * How many bricks the light volume's update takes a frame: as many as its
- * share of the GPU frame (the live light's, `gpuPassBudgetMs`) holds at the
- * measured cost of a brick, read from the update's own timestamps.
+ * share of the GPU frame (the live light's, `gpuPassBudgetMs`) holds, by a
+ * model of the update's own timestamps: a fixed time a dispatch (the floor:
+ * what a dispatch costs however little it holds, a ray's walk on one thread
+ * and the pass's start) plus a cost a brick, fitted by least squares over the
+ * recent readings. A cost a brick taken as a dispatch's ms over its bricks
+ * folds the floor into every brick: a small dispatch then reads as dear,
+ * the next one is smaller still, and the update collapsed to a few bricks a
+ * frame while the GPU stood mostly idle.
  *
- * A reading may hold a wait for work before the pass (its first stamp
- * written while the GPU still drew the last frame; seen every other frame):
- * one past half again the least of the last few is left out of the estimate,
- * so stalled stamps cannot cut the update down. A cost that really rose (more
- * lamps in reach) reads high every time: a high reading after a high one is
- * taken.
+ * - The fit needs dispatches of different sizes: the bricks a frame step a
+ *   quarter above and below the target in turn (one more at least), a step
+ *   each reading (the mean stays at the target).
+ * - A dispatch costs the floor whatever it holds, so it is never shrunk
+ *   below the floor's worth: where the floor alone takes the share, the
+ *   dispatch holds as many bricks as the share buys at their own cost (it
+ *   runs over the share by the floor, which it would pay anyway).
+ * - A dispatch grows at most to twice the most bricks a reading held, so a
+ *   fit from small dispatches cannot ask for a size it never saw.
+ * - A reading may hold a wait for work before the pass (its first stamp
+ *   written while the GPU still drew the last frame; seen every other
+ *   frame): one past half again what the model expects is left out, so
+ *   stalled stamps cannot cut the update down. A cost that really rose (more
+ *   lamps in reach) reads high every time: a high reading after a high one is
+ *   taken.
  */
-import { RAY_COST_WEIGHT } from './tracer-gpu';
 
-/** Readings kept to find a stalled one by. */
+/** Readings the fit is taken over (one in flight, every other frame: about a second at 30 Hz). */
 const SEEN = 16;
-/** A reading past this many times the least of the last ones held a wait before the pass. */
+/** A reading past this many times what the model expects held a wait before the pass. */
 const STALLED = 1.5;
+/** The bricks a frame step this share above and below the target in turn (the fit's spread). */
+const PROBE = 0.25;
+/** A dispatch grows at most to this many times the most bricks a reading held. */
+const GROW = 2;
+
+/** The model of a dispatch's GPU ms: `floorMs` + `msPerBrick` × bricks. */
+export interface VolumeDispatchModel {
+  readonly floorMs: number;
+  readonly msPerBrick: number;
+}
+
+/**
+ * The least-squares line through readings (bricks, ms), its slope kept above a small share of the mean cost a brick
+ * (readings that cost the same whatever they held: the GPU not yet full) and its floor at 0 or more; null with fewer
+ * than two sizes read.
+ */
+export function volumeDispatchFit(readings: readonly (readonly [number, number])[]): VolumeDispatchModel | null {
+  const n = readings.length;
+  if (n < 2) return null;
+  let sx = 0;
+  let sy = 0;
+  for (const [x, y] of readings) {
+    sx += x;
+    sy += y;
+  }
+  const mx = sx / n;
+  const my = sy / n;
+  let sxx = 0;
+  let sxy = 0;
+  for (const [x, y] of readings) {
+    sxx += (x - mx) * (x - mx);
+    sxy += (x - mx) * (y - my);
+  }
+  if (!(sxx > 1e-9 * mx * mx)) return null;
+  // A line through the mean with a slope of at least a hundredth of the mean ms a brick: never free bricks.
+  const slope = Math.max(sxy / sxx, (0.01 * my) / Math.max(mx, 1));
+  const floor = Math.max(0, my - slope * mx);
+  return { floorMs: floor, msPerBrick: floor === 0 ? my / Math.max(mx, 1) : slope };
+}
+
+/** The bricks a dispatch takes for `shareMs` under `m` (at least 1): the share after the floor, or the share itself where the floor takes it all. */
+export function volumeBricksFor(m: VolumeDispatchModel, shareMs: number): number {
+  const room = shareMs > m.floorMs ? shareMs - m.floorMs : shareMs;
+  return Math.max(1, Math.floor(room / m.msPerBrick));
+}
+
+/** A target's bricks on the probe's side: a quarter above or below it, and never the same size on both sides (a target of one steps to two). */
+function probed(target: number, up: boolean): number {
+  return up ? Math.max(target + 1, Math.round(target * (1 + PROBE))) : Math.max(1, Math.round(target * (1 - PROBE)));
+}
 
 export class VolumePacing {
-  /** The running estimate of a brick's ms (null: nothing read yet). */
-  msPerBrick: number | null = null;
-  private readonly seen: number[] = [];
-  /** The last reading was high (past {@link STALLED} × the least) and left out. */
+  /** The fitted model (null: not yet two sizes read). */
+  model: VolumeDispatchModel | null = null;
+  private readonly seen: (readonly [number, number])[] = [];
+  /** The last reading was high (past {@link STALLED} × the expected) and left out. */
   private high = false;
+  /** Which side of the target the next dispatch takes (flipped each reading). */
+  private probeUp = false;
 
-  /** `start`: bricks a frame before the first reading. */
+  /** `start`: bricks a frame before the model is known. */
   constructor(private readonly start: number) {}
+
+  /** The model's cost a brick (null before it is known; diagnostics). */
+  get msPerBrick(): number | null {
+    return this.model?.msPerBrick ?? null;
+  }
+
+  /** The model's fixed ms a dispatch (null before it is known; diagnostics). */
+  get floorMs(): number | null {
+    return this.model?.floorMs ?? null;
+  }
 
   /** A dispatch of `bricks` read at `ms` (its wide stamps). */
   read(bricks: number, ms: number): void {
     if (!(ms > 0) || bricks <= 0) return;
-    const raw = ms / bricks;
-    this.seen.push(raw);
-    if (this.seen.length > SEEN) this.seen.shift();
-    const high = raw > STALLED * Math.min(...this.seen);
+    this.probeUp = !this.probeUp;
+    const expect = this.model === null ? this.leastPerBrick() * bricks : this.model.floorMs + this.model.msPerBrick * bricks;
+    const high = expect > 0 && ms > STALLED * expect;
     const skip = high && !this.high;
     this.high = high;
     if (skip) return;
-    this.msPerBrick = this.msPerBrick === null ? raw : this.msPerBrick + (raw - this.msPerBrick) * RAY_COST_WEIGHT;
+    this.seen.push([bricks, ms]);
+    if (this.seen.length > SEEN) this.seen.shift();
+    this.model = volumeDispatchFit(this.seen) ?? this.model;
   }
 
   /** Bricks a frame for `budgetMs` of GPU time (one at least once a cost is known). */
   bricks(budgetMs: number): number {
-    if (this.msPerBrick === null) return this.start;
-    return Math.max(1, Math.floor(budgetMs / this.msPerBrick));
+    const m = this.model;
+    // Before two sizes are read: the start, stepped as the probe steps it.
+    const target = m === null ? this.start : Math.min(volumeBricksFor(m, budgetMs), GROW * Math.max(...this.seen.map((r) => r[0])));
+    return probed(target, this.probeUp);
+  }
+
+  /** The least ms a brick read (the stall test before a model). */
+  private leastPerBrick(): number {
+    let least = 0;
+    for (const [b, ms] of this.seen) if (least === 0 || ms / b < least) least = ms / b;
+    return least;
   }
 }

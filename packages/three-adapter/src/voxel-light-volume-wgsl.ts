@@ -1,6 +1,8 @@
 /**
  * The voxel light volume's update in WGSL (voxel-light-volume.ts runs it):
- * one invocation a cell and face of each brick listed. A cell that does not
+ * a workgroup a face of each brick listed, a face's rays dealt round the
+ * lanes of each cell and summed in the workgroup (voxel-light-volume-lanes.ts:
+ * the layout and its CPU twin). A cell that does not
  * hold light (solid, or open with nothing solid across a face or an edge) writes 0. One
  * that does casts `rays` rays over the face's hemisphere (cosine-weighted,
  * each update a new set) by the occupancy walk (`voxel_walk`, stop `light`):
@@ -57,9 +59,7 @@ import { SH_Y0, SH_Y1 } from './surface-probes';
 import { CLUSTER_POINT, CLUSTER_RECT, CLUSTER_SPOT, CLUSTER_TWO_SIDED } from './cluster-build';
 import { volumeLampTermsWgsl, volumeSpotConeWgsl } from './voxel-light-volume-terms';
 import { VOLUME_GLOW_FORM_FACTOR_WGSL } from './voxel-light-volume-emitters';
-
-/** Threads a workgroup: one a cell of a brick. */
-export const VOLUME_WORKGROUP = VOLUME_BRICK_VOLUME;
+import { VOLUME_RAY_LANES, VOLUME_RAY_STEP, VOLUME_WORKGROUP } from './voxel-light-volume-lanes';
 /** u32 words a listed brick takes (its brick and slot; its blend weight, rays' place, level and filter share). */
 export const VOLUME_LIST_WORDS = 8;
 /** f32 words of the pass's parameters. */
@@ -418,22 +418,23 @@ fn hash3(c: vec3<i32>, f: u32) -> u32 {
   return h ^ (h >> 12u);
 }
 
+/** Each lane's sum of its rays of its cell's face (the cell's first lane adds them after the barrier). */
+var<workgroup> lane_sums: array<vec3<f32>, ${VOLUME_WORKGROUP}>;
+
 @compute @workgroup_size(${VOLUME_WORKGROUP})
 fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) lid: u32) {
+  // The same for the whole workgroup: the barrier below stays in uniform control.
   if (i32(wid.x) >= params.origin.w) { return; }
+  let cell = lid % ${VOLUME_BRICK_VOLUME}u;
+  let lane = lid / ${VOLUME_BRICK_VOLUME}u;
   let b = bricks[2u * wid.x];
   let info = bricks[2u * wid.x + 1u];
   let face = wid.y;
   let level = u32(info.z);
-  let l = vec3<i32>(i32(lid & 3u), i32((lid >> 2u) & 3u), i32(lid >> 4u));
+  let l = vec3<i32>(i32(cell & 3u), i32((cell >> 2u) & 3u), i32(cell >> 4u));
   let c = b.xyz * 4 + l;
-  let at = pool_at(u32(b.w), lid, face);
   var holds = false;
   if (level == 0u) { holds = volume_holds(c); } else { holds = !volume_coarse_solid(level, c); }
-  if (!holds) {
-    textureStore(pool, at, vec4<u32>(0u));
-    return;
-  }
   let axis = face >> 1u;
   let sgn = select(1.0, -1.0, (face & 1u) == 1u);
   let t1 = (axis + 1u) % 3u;
@@ -444,25 +445,39 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) 
   let own = u32(b.w) * ${listWords}u;
   let h = hash3(c, face + 8u * level);
   let j = vec2<f32>(f32(h & 0xffffu), f32(h >> 16u)) / 65536.0;
-  var sum = vec3<f32>(0.0);
-  for (var r = 0u; r < rays; r++) {
-    let k = f32(u32(info.y) * rays + r);
-    let u = fract(j + k * vec2<f32>(0.7548776662, 0.5698402910));
-    let rr = sqrt(u.x);
-    let th = 2.0 * PI * u.y;
-    var d = vec3<f32>(0.0);
-    d[axis] = sgn * sqrt(max(1.0 - u.x, 0.0));
-    d[t1] = rr * cos(th);
-    d[t2] = rr * sin(th);
-    // The ray's area-light point: the same sequence turned and offset, so it covers a light over a face's updates.
-    sum = sum + ray_radiance(origin, normalize(d), fract(u.yx + vec2<f32>(0.3819660113, 0.6180339887)), own);
+  var part = vec3<f32>(0.0);
+  if (holds) {
+    // This lane's rays of the face: ray r goes to lane r mod the lanes, its number in the brick's sequence unchanged.
+    for (var r = lane; r < rays; r += ${VOLUME_RAY_LANES}u) {
+      let k = f32(u32(info.y) * rays + r);
+      let u = fract(j + k * vec2<f32>(${VOLUME_RAY_STEP[0]}, ${VOLUME_RAY_STEP[1]}));
+      let rr = sqrt(u.x);
+      let th = 2.0 * PI * u.y;
+      var d = vec3<f32>(0.0);
+      d[axis] = sgn * sqrt(max(1.0 - u.x, 0.0));
+      d[t1] = rr * cos(th);
+      d[t2] = rr * sin(th);
+      // The ray's area-light point: the same sequence turned and offset, so it covers a light over a face's updates.
+      part = part + ray_radiance(origin, normalize(d), fract(u.yx + vec2<f32>(0.3819660113, 0.6180339887)), own);
+    }
   }
+  lane_sums[lid] = part;
+  workgroupBarrier();
+  if (lane != 0u) { return; }
+  let at = pool_at(u32(b.w), cell, face);
+  if (!holds) {
+    textureStore(pool, at, vec4<u32>(0u));
+    return;
+  }
+  // The lanes' sums in lane order (the CPU twin is volumeWideRaySum).
+  var sum = lane_sums[cell];
+  for (var k = 1u; k < ${VOLUME_RAY_LANES}u; k++) { sum = sum + lane_sums[cell + k * ${VOLUME_BRICK_VOLUME}u]; }
   var est = sum * (PI / f32(max(rays, 1u)));
 ${glow ? `  if (params.levels.y != 0u) {
     var face_n = vec3<f32>(0.0);
     face_n[axis] = sgn;
     // One point of each emitter an update, the face's own sequence moving it over the emitter's rectangle.
-    est = est + glow_direct(origin, face_n, own, fract(j.yx + f32(u32(info.y)) * vec2<f32>(0.7548776662, 0.5698402910)));
+    est = est + glow_direct(origin, face_n, own, fract(j.yx + f32(u32(info.y)) * vec2<f32>(${VOLUME_RAY_STEP[0]}, ${VOLUME_RAY_STEP[1]})));
   }` : ''}
   let old = textureLoad(pool, at).x;
   let blend = bitcast<f32>(info.x);

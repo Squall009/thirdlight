@@ -32,9 +32,10 @@
  *   settles after its settle count of updates (the tier's `settleUpdates`).
  * - **Pacing.** Stale bricks nearest the eye first, as many a frame as the
  *   live light's share of the tier's GPU frame (`gpuPassBudgetMs`: the
- *   lighting row less the shadow maps') holds by the pass's measured ms a
- *   brick (voxel-light-volume-pacing.ts: its timestamps taken wide, the wait
- *   for the pool to be readable inside them). With room left, or nothing
+ *   lighting row less the shadow maps') holds by a model of the pass's own
+ *   timestamps, a fixed time a dispatch plus a cost a brick
+ *   (voxel-light-volume-pacing.ts: its timestamps taken wide, the wait for the
+ *   pool to be readable inside them). With room left, or nothing
  *   stale, settled bricks are refined (voxel-light-volume-refine.ts: the
  *   view in front first): a stale dispatch is filled to its size, and with
  *   nothing stale a dispatch of that size runs on the share of frames the
@@ -943,6 +944,7 @@ export class VoxelLightVolume {
       origin: [...this.origins[0]!],
       perFrame: this.pacing.msPerBrick === null ? START_BRICKS : null,
       msPerBrick: this.pacing.msPerBrick,
+      floorMs: this.pacing.floorMs,
       timings: this.timings,
       raysPerFace: this.tuning.at(this.deps.level()).rays,
       rayReachM: this.tuning.at(this.deps.level()).rayReachM,
