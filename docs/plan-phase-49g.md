@@ -1,6 +1,8 @@
 # Plan — phase 49g: lighting, from the diagnosis
 
-**Status: PROPOSED 2026-12-02 (49f.6), for the owner. Not started; nothing here is approved.** One branch
+**Status: APPROVED 2026-12-04 by the owner with the defaults of §6 ("All of the defaults are acceptable"), and one
+addition: the voxels properly loaded and waited for by the ready flag so loading screens work (49g.4b).** Proposed
+2026-12-02 (49f.6). One branch
 (`phase-49g`) in the worktree `~/projects/thirdlight-p45` from `main` after 49f-c's merge (the order the owner fixed:
 49f-a → 49f-b → 49f-c → 49g → 50), merged and deployed at its close on the owner's word.
 
@@ -110,6 +112,7 @@ docs.
 | 49g.2 | **The first bounce sampled at its source.** Each kept brick's sun-lit faces (the sun walk's result) listed as emitters beside its lamps and glow; a cell's update aims a share of its rays at them; counted once (the glow rule). | unit: the update's Node model against the path-traced reference on the bench room: neighbours' spread at 8 and 64 updates and mean error before and after; the WGSL pairs with it |
 | 49g.3 | **A filter that holds until the noise is down.** The same-face filter's share by the rays a face holds; stopped across normals and regions; the coarse levels filtered (D717). | unit: the model's spread and its error against the reference (no light carried across a wall); pictures of the room and the street opened and read |
 | 49g.4 | **The restart shown as a blend, the indoor stand-in always.** A restarted brick blends from its old light; a new brick starts from its coarse level; under a roof the flat term is taken at `indoorShare` from the sun field's cover or the enclosed region whatever the bricks' state (D731). | unit: a jump into a room never reads the outdoor ambient (the read's twin); a picture sequence after a look switch and at Play's start in a room, opened (motion unverified) |
+| 49g.4b | **Ready waits for the world and its light** (owner 2026-12-04: "make sure voxels are properly loaded and being waited for that flag so loading screens work correctly"). `ctx.scenes.ready` (so a `waitReady` transition and a loading screen bound to `$flow.scenes`) is true only once the near chunks round the focus are drawn by the page, not only sent, and the light round the focus has settled (or the tier draws no volume), within the existing bound; Play's first scene is held the same way. | unit: ready false while the near chunks are only sent or the near light bricks are unsettled, true after (real streamer and the volume's CPU twin); a `waitReady` load holds its fade until then; a picture sequence of a load into a room read |
 | 49g.5 | **Direct only at low (option B, if the owner keeps it).** Low's tier entry `enabled: false`; the indoor term without the volume; L1 if approved. | unit: the tier table; the read with no volume takes the indoor share under a roof; L1 over HTTP if built; pictures of the five cameras at low |
 | 49g.6 | **Close.** Review, fixes, the phase run, the read, the acceptance page (before and after pictures, a sequence for the settle), merged on the owner's word. | as every close |
 
@@ -135,9 +138,16 @@ pairs them. The picture set is retaken at the close (every lit picture changes).
 4. **The bake** (D, entry L2). Default: **not in 49g**; asked again after A is seen in motion.
 5. **The screen-space hybrid** (C). Default: **not built**; the existing `ssao` post effect stays as each level sets it.
 
+**The owner's answers (2026-12-04):** "All of the defaults are acceptable." So: q1 A at medium and high, B at low;
+q2 yes, L1 built (`voxelLight: volume | off` on a quality level, absent the tier's); q3 the sun field's cover at the
+tier's `indoorShare` 0.2; q4 no bake in 49g (asked again after A is seen in motion); q5 no screen-space hybrid. With
+the note: "make sure voxels are properly loaded and being waited for that flag so loading screens work correctly"
+(item 49g.4b, added to §4 by the lead at the approval commit, on the owner's word).
+
 ## 7. Decision log
 
-(empty until the owner answers)
+- 2026-12-04 (owner): plan approved with the defaults of §6; format entry L1 approved, L2 not; 49g.4b added on the
+  owner's note. Acceptance 49f-b and 49f-c: every default stands.
 
 ## 8. Progress
 
@@ -148,6 +158,7 @@ pairs them. The picture set is retaken at the close (every lit picture changes).
 | 49g.2 | not started |
 | 49g.3 | not started |
 | 49g.4 | not started |
+| 49g.4b | not started |
 | 49g.5 | not started |
 | 49g.6 | not started |
 
