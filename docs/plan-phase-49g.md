@@ -332,3 +332,7 @@ bound was reached after the second attempt (two measured runs, 15 minutes): no t
   at 8 s the floor's tiles show with blotchy patches near the windows: as 49g.0's. Night at 2 s the houses still lit as
   at noon (pale gables); at 8 s the left gable dark brick with the lamp's light, the far left house and the right
   front's upper part still pale: as 49g.0's. Motion unverified.
+
+**Check**: the slow list's light-volume files (`voxel-light-volume-glow`, `-reference`) once in a 10 G scope: GREEN, 23
+tests, 45 s. The generators (no change), build (first red: the STATUS row 406 characters, shortened), lint, docs check
+by hand; `tools/gate.sh check` GREEN, 392 s (`gate-check-20261204-202555`, load mean 13.0).
