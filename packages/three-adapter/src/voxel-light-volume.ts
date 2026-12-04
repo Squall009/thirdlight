@@ -320,6 +320,7 @@ export class VoxelLightVolume {
     this.history = new VolumeHistory<Brick>(start.settleUpdates, CHANGES_CONTINUE_FRAMES, (b) => this.markStale(b));
     this.gpu = new VolumeGpu(deps.device, deps.renderer, this.slotBudget(start.listEntries), start.listEntries);
     this.gpu.sunAim = this.tuning.sunAim;
+    this.gpu.filterStops = this.tuning.filterStops;
     this.light = new VoxelVolumeLight(this.gpu, deps.readFlag);
     // What the looks give the volume now: a later record edit is held against it.
     this.looksChanged();
@@ -982,6 +983,7 @@ export class VoxelLightVolume {
       glowing: this.looks.glowing,
       // The sun's aimed ray on (off only by the comparison flag): a reading that tells a comparison's two runs apart.
       sunAim: this.gpu.sunAim,
+      filterStops: this.gpu.filterStops,
       // Each glowing material's one value (glow × the mean of what it draws), and the texture means' last pass (ms).
       glowValues: Object.fromEntries([...this.looks.glowIds].map((m) => [m, volumeLookGlow(this.deps.look(m), this.bounce.means?.get(m) ?? null)])),
       meansMeasured: this.bounce.means !== null,
@@ -1212,6 +1214,8 @@ class VolumeGpu {
   glowing = false;
   /** The cells under cover aim a ray at the sun records round them (off only for the page's comparison flag). */
   sunAim = true;
+  /** The filter stops across surfaces and cover (off only for the page's comparison flag: no cover walks). */
+  filterStops = true;
   readonly indexTex: THREE.StorageTexture;
   /** Each slot's sun records (written and read by the update: a level-0 brick's sun-lit faces its neighbours aim at). */
   private readonly sunRecords: GpuBuffer;
@@ -1320,7 +1324,7 @@ class VolumeGpu {
     p.set([this.sun[0]!, this.sun[1]!, this.sun[2]!, this.sun[3]!, this.sun[4]!, this.sun[5]!, this.sun[6]!, settings.sunReachM], 8);
     for (let b = 0; b < 4; b++) p.set([this.skyCoefficients[b * 3]!, this.skyCoefficients[b * 3 + 1]!, this.skyCoefficients[b * 3 + 2]!, 0], 16 + b * 4);
     p.set([settings.rayReachM, lamps.lampCount, BOUNCE_ALBEDO, frame], 32);
-    pu.set([wb.maxLevel, this.glowing ? 1 : 0, this.sunAim ? 1 : 0, VOLUME_ALBEDO_WIDTH], 36);
+    pu.set([wb.maxLevel, this.glowing ? 1 : 0, this.sunAim ? 1 : 0, this.filterStops ? 1 : 0], 36);
     // The first coarse corner's last word: a ray past the reach reads the coarse levels' light there.
     for (let l = 1; l < VOLUME_LEVELS; l++) pi.set([...this.origins[l]!, l === 1 && settings.reachCoarse > 0 ? 1 : 0], VOLUME_PARAM_COARSE + (l - 1) * 4);
     d.queue.writeBuffer(this.params, 0, p);

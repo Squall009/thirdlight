@@ -29,7 +29,7 @@ describe("the light volume update's aimed sun ray", () => {
       // axis's record of the faces under cover.
       expect(w).toContain('let aim = level == 0u && params.sun_dir.w > 0.5 && params.levels.z != 0u;');
       expect(w).toContain('let writes = level == 0u && (face & 1u) == select(0u, 1u, params.sun_dir[axis] < 0.0);');
-      expect(w).toContain('if (holds && (aim || filtering)) { cover = select(0u, 1u, sun_covered(level, c)); }');
+      expect(w).toContain('if (holds && (aim || (filtering && stops))) { cover = select(0u, 1u, sun_covered(level, c)); }');
       expect(w).toContain('if (writes && holds) { part = sun_face(c, face, cover == 1u); }');
       expect(VOLUME_SUN_WGSL).toContain('if (!covered || params.sun_dir.w <= 0.5 || !(ns > 0.0) || !volume_solid(back)) {');
       expect(w).toContain('if (best < 4u) { rec = vec4<u32>(mask[best] | (best << 16u) | ((face & 1u) << 18u), bitcast<vec3<u32>>(power[best])); }');

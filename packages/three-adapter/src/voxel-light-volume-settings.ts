@@ -44,13 +44,18 @@ export function volumeShareFromFlag(flag: string | null, key: 'liveMs' | 'idleMs
   return null;
 }
 
-/** Whether a flag leaves the sun's aimed ray on (`sunAim:0` turns it off for a comparison; absent: on). */
-export function volumeSunAimFromFlag(flag: string | null): boolean {
+/** Whether a flag leaves switch `key` on (`key:0` turns it off for a comparison; absent: on). */
+export function volumeSwitchFromFlag(flag: string | null, key: string): boolean {
   for (const part of (flag ?? '').split(',')) {
     const [k, v] = part.split(':');
-    if (k === 'sunAim') return Number(v) !== 0;
+    if (k === key) return Number(v) !== 0;
   }
   return true;
+}
+
+/** Whether a flag leaves the sun's aimed ray on (`sunAim:0` turns it off for a comparison; absent: on). */
+export function volumeSunAimFromFlag(flag: string | null): boolean {
+  return volumeSwitchFromFlag(flag, 'sunAim');
 }
 
 /** The settings a volume runs with at a level: the tier's, with the page's flag (read once) laid over them. */
@@ -64,6 +69,11 @@ export class VolumeTuning {
   /** The sun's aimed ray on (the flag's `sunAim:0` turns it off for a comparison). */
   get sunAim(): boolean {
     return volumeSunAimFromFlag(this.flag);
+  }
+
+  /** The filter's stops across surfaces and cover on (the flag's `filterStops:0` takes every neighbour holding light, for a comparison). */
+  get filterStops(): boolean {
+    return volumeSwitchFromFlag(this.flag, 'filterStops');
   }
 
   /** The update's GPU ms a frame: the live light's share (`table`, the budget's) or the flag's, and the same while it only refines. */

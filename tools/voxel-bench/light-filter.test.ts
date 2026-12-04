@@ -27,12 +27,13 @@ describe("the light volume update's filter", () => {
       expect(w).toContain('let filtering = bitcast<f32>(info.w) > 0.0;');
       expect(w).toContain("back[axis] = select(-1, 1, (face & 1u) == 1u);");
       // The brick's cells: cover where they aim or filter, their entry (backing, cover) at their place.
-      expect(w).toContain('if (holds && (aim || filtering)) { cover = select(0u, 1u, sun_covered(level, c)); }');
-      expect(w).toContain('if (holds && filtering) { entry = filter_entry(volume_level_solid(level, c + back), cover == 1u); }');
+      expect(w).toContain('let stops = params.levels.w != 0u;');
+      expect(w).toContain('if (holds && (aim || (filtering && stops))) { cover = select(0u, 1u, sun_covered(level, c)); }');
+      expect(w).toContain('if (holds && filtering) { entry = select(1u, filter_entry(volume_level_solid(level, c + back), cover == 1u), stops); }');
       expect(w).toContain('filter_tile[filter_tile_index(c - b.xyz * 4, axis)] = entry;');
       // The ring's cells by the threads after them, only where they hold light at this face.
       expect(w).toContain(`} else if (lid < ${64 + VOLUME_FILTER_RING}u) {\n    let l = filter_ring_cell(lid - 64u, axis);`);
-      expect(w).toContain('if (filtering && volume_level_word(level, c, face) != 0u) { entry = filter_entry(volume_level_solid(level, c + back), sun_covered(level, c)); }');
+      expect(w).toContain('if (filtering && volume_level_word(level, c, face) != 0u) {\n      entry = 1u;\n      if (stops) { entry = filter_entry(volume_level_solid(level, c + back), sun_covered(level, c)); }');
       // Every level filtered; a neighbour counts where its entry is the cell's own and it holds a word.
       expect(w).not.toContain('if (level == 0u && share > 0.0) {');
       expect(w).toContain('if (share > 0.0) {\n    let l = c - b.xyz * 4;\n    let mine = filter_tile[filter_tile_index(l, axis)];');

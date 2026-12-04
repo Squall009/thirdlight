@@ -490,6 +490,8 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) 
   if (lid < SUN_PICKS) { atomicStore(&sun_best[lid], 0u); }
   // The filter's share (none at a brick's first update), and the cell behind a face: where a surface reading it lies.
   let filtering = bitcast<f32>(info.w) > 0.0;
+  // The stops (off only for the page's comparison flag: every neighbour holding light counts, no cover walked).
+  let stops = params.levels.w != 0u;
   var back = vec3<i32>(0);
   back[axis] = select(-1, 1, (face & 1u) == 1u);
   // Which cells hold light (one thread a cell), their cover, their entry in the filter's tile and their faces' part of
@@ -502,10 +504,10 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) 
     if (level == 0u) { holds = volume_holds(c); } else { holds = !volume_coarse_solid(level, c); }
     cell_holds[lid] = select(0u, 1u, holds);
     var cover = 2u;
-    if (holds && (aim || filtering)) { cover = select(0u, 1u, sun_covered(level, c)); }
+    if (holds && (aim || (filtering && stops))) { cover = select(0u, 1u, sun_covered(level, c)); }
     cell_cover[lid] = cover;
     var entry = 0u;
-    if (holds && filtering) { entry = filter_entry(volume_level_solid(level, c + back), cover == 1u); }
+    if (holds && filtering) { entry = select(1u, filter_entry(volume_level_solid(level, c + back), cover == 1u), stops); }
     filter_tile[filter_tile_index(c - b.xyz * 4, axis)] = entry;
     var part = vec4<f32>(0.0, 0.0, 0.0, -1.0);
     if (writes && holds) { part = sun_face(c, face, cover == 1u); }
@@ -514,7 +516,10 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) 
     let l = filter_ring_cell(lid - ${VOLUME_BRICK_VOLUME}u, axis);
     let c = b.xyz * 4 + l;
     var entry = 0u;
-    if (filtering && volume_level_word(level, c, face) != 0u) { entry = filter_entry(volume_level_solid(level, c + back), sun_covered(level, c)); }
+    if (filtering && volume_level_word(level, c, face) != 0u) {
+      entry = 1u;
+      if (stops) { entry = filter_entry(volume_level_solid(level, c + back), sun_covered(level, c)); }
+    }
     filter_tile[filter_tile_index(l, axis)] = entry;
   }
   workgroupBarrier();
