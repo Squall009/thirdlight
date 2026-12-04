@@ -34,6 +34,13 @@
  * to a point of it), and its rays leave out the glow of an open cell whose
  * brick is so listed, so each glow is counted once; a hit is not lit by them.
  *
+ * The sun's first bounce is aimed at too (voxel-light-volume-sun.ts, its
+ * WGSL in voxel-light-volume-sun-wgsl.ts): a level-0 brick's face toward the
+ * sun writes the brick's sun record of that axis (its sun-lit faces under
+ * cover, of one plane), each brick's face picks the strongest of the records
+ * round it, and a holding cell under cover casts one ray more, aimed at the
+ * picks; its rays take no sun at a face a pick counts.
+ *
  * The estimate (π × the rays' mean radiance) is blended into the face's old
  * light with the brick's weight (`volumeBlendWeight`: about the mean of the
  * last quarter of its updates), so a brick settles over its first few
@@ -60,6 +67,8 @@ import { CLUSTER_POINT, CLUSTER_RECT, CLUSTER_SPOT, CLUSTER_TWO_SIDED } from './
 import { volumeLampTermsWgsl, volumeSpotConeWgsl } from './voxel-light-volume-terms';
 import { VOLUME_GLOW_FORM_FACTOR_WGSL } from './voxel-light-volume-emitters';
 import { VOLUME_RAY_LANES, VOLUME_RAY_STEP, VOLUME_WORKGROUP } from './voxel-light-volume-lanes';
+import { VOLUME_SUN_WGSL } from './voxel-light-volume-sun-wgsl';
+import { VOLUME_SUN_AIM_HASH, VOLUME_SUN_PICKS } from './voxel-light-volume-sun';
 /** u32 words a listed brick takes (its brick and slot; its blend weight, rays' place, level and filter share). */
 export const VOLUME_LIST_WORDS = 8;
 /** f32 words of the pass's parameters. */
@@ -72,7 +81,7 @@ export const VOLUME_PARAM_COARSE = 40;
  * emitter of the brick holding open cell c (its glow is then the emitter's to count, not a ray's), and the light a
  * cell's face at p facing n takes from the emitters on that list, each behind a walk to a point of it xi picks.
  */
-const GLOW_EMITTERS_WGSL = /* wgsl */ `${VOLUME_GLOW_FORM_FACTOR_WGSL}
+const GLOW_EMITTERS_WGSL = /* wgsl */ `
 fn glow_key(c: vec3<i32>) -> f32 {
   let b = vec3<u32>(bitcast<vec3<u32>>(c >> vec3<u32>(2u)) & vec3<u32>(255u));
   return f32(b.x | (b.y << 8u) | (b.z << 16u));
@@ -155,6 +164,7 @@ struct Params {
 @group(0) @binding(8) var<storage, read> lamp_lists: array<u32>;
 @group(0) @binding(9) var<storage, read> lamp_slots: array<u32>;
 @group(0) @binding(10) var glow_tex: texture_2d<u32>;
+@group(0) @binding(11) var<storage, read_write> sun_records: array<vec4<u32>>;
 ${voxelWalkWgsl({ group: 0, table: 3, pages: 4 })}
 ${volumeWordsWgsl()}
 ${areas ? volumeLampTermsWgsl() : volumeSpotConeWgsl()}
@@ -293,13 +303,14 @@ ${Array.from({ length: VOLUME_LEVELS - 1 }, (_, k) => k + 1).map((l) => `  if (v
 /**
  * The light on a surface at p facing n (unit, a face's) from the sun and the lamps, each behind its walk: the lamps
  * listed for the brick holding open cell air (the cell in front of the face), every lamp of the table where no kept
- * brick holds it (\`params.misc.y\` lamps). xi (in [0, 1)²) picks the point of an area light its walk goes to.
+ * brick holds it (\`params.misc.y\` lamps). xi (in [0, 1)²) picks the point of an area light its walk goes to;
+ * with_sun false leaves the sun out (a face whose sun an aimed ray counts).
  */
-fn direct_light(p: vec3<f32>, n: vec3<f32>, air: vec3<i32>, xi: vec2<f32>) -> vec3<f32> {
+fn direct_light(p: vec3<f32>, n: vec3<f32>, air: vec3<i32>, xi: vec2<f32>, with_sun: bool) -> vec3<f32> {
   var e = vec3<f32>(0.0);
   let q = p + n * 0.01;
   let ns = dot(n, params.sun_dir.xyz);
-  if (params.sun_dir.w > 0.5 && ns > 0.0) {
+  if (with_sun && params.sun_dir.w > 0.5 && ns > 0.0) {
     e = e + params.sun_rgb.xyz * (ns * volume_pass(q, params.sun_dir.xyz, params.sun_rgb.w));
   }
   // A hit no kept brick of any level holds (past the windows, a brick not kept or waiting for a slot): the whole table.
@@ -348,7 +359,9 @@ ${areas ? AREA_LIGHT_WGSL : '    {'}
   return e;
 }
 
+${VOLUME_GLOW_FORM_FACTOR_WGSL}
 ${glow ? GLOW_EMITTERS_WGSL : ''}
+${VOLUME_SUN_WGSL}
 /**
  * The radiance arriving at q along d from beyond it, as the coarse levels hold it: the light a surface at q facing back
  * along −d would take (its cell's ambient cube with normal d) over π, from the finest level whose window holds q's cell
@@ -379,9 +392,10 @@ ${Array.from({ length: VOLUME_LEVELS - 1 }, (_, k) => k + 1).map((l) => `  {
 /**
  * The radiance a ray from p along d sees: past the reach the coarse levels' light there (the light beyond, where they
  * hold it and \`params.coarse[0].w\` says so) or the sky, else what the surface it meets gives off and its bounce (xi:
- * direct_light's; own: the updated cell's list, whose emitters' glow it leaves out).
+ * direct_light's; own: the updated cell's list, whose emitters' glow it leaves out; aims: the updated cell aims at its
+ * brick's picked sun records, whose faces it takes no sun on).
  */
-fn ray_radiance(p: vec3<f32>, d: vec3<f32>, xi: vec2<f32>, own: u32) -> vec3<f32> {
+fn ray_radiance(p: vec3<f32>, d: vec3<f32>, xi: vec2<f32>, own: u32, aims: bool) -> vec3<f32> {
   var cell: vec3<i32>;
   var frac: vec3<f32>;
   var inv: vec3<f32>;
@@ -402,7 +416,7 @@ fn ray_radiance(p: vec3<f32>, d: vec3<f32>, xi: vec2<f32>, own: u32) -> vec3<f32
   let air = h.cell + toward;
   let hp = p + d * h.t;
   let face = a * 2u + select(0u, 1u, n[a] < 0.0);
-  let e = direct_light(hp, n, air, xi) + volume_light(air, face);
+  let e = direct_light(hp, n, air, xi, !(aims && sun_picked(air, face))) + volume_light(air, face);
   var glow = vec3<f32>(0.0);
   if (params.levels.y != 0u) {
     glow = volume_glow(air);
@@ -422,8 +436,10 @@ ${volumeUpdateMainWgsl(listWords, glow)}`;
 }
 
 /**
- * The update's entry point (one workgroup a brick's face listed): the brick's cells holding light listed, their rays
- * dealt round the lanes and cast, summed in the workgroup, and each holding cell's face written by its own thread.
+ * The update's entry point (one workgroup a brick's face listed): the brick's cells holding light listed (with their
+ * cover, and on the face toward the sun its sun record built), the sun records it aims at picked, the holding cells'
+ * rays dealt round the lanes and cast (under cover one more, aimed at the picks), summed in the workgroup, and each
+ * holding cell's face written by its own thread.
  */
 function volumeUpdateMainWgsl(listWords: number, glow: boolean): string {
   return /* wgsl */ `
@@ -435,6 +451,17 @@ var<workgroup> cell_rank: array<u32, ${VOLUME_BRICK_VOLUME}>;
 /** The cells holding light in cell order, and how many. */
 var<workgroup> held_cells: array<u32, ${VOLUME_BRICK_VOLUME}>;
 var<workgroup> held_count: u32;
+/** Each cell's cover for the sun's aimed ray: 1 under cover (it aims), 0 open to the sky, 2 none aimed (a coarse brick, no sun). */
+var<workgroup> cell_cover: array<u32, ${VOLUME_BRICK_VOLUME}>;
+/** Each cell's face as part of its brick's sun record (light × area; its plane, -1 none), on the face toward the sun. */
+var<workgroup> sun_faces: array<vec4<f32>, ${VOLUME_BRICK_VOLUME}>;
+/** The picks' packed maxima (one a round), then the picks: brick and axis, the record's words, how many. */
+var<workgroup> sun_best: array<atomic<u32>, ${VOLUME_SUN_PICKS}>;
+var<workgroup> sun_pick_brick: array<vec4<i32>, ${VOLUME_SUN_PICKS}>;
+var<workgroup> sun_pick_rec: array<vec4<u32>, ${VOLUME_SUN_PICKS}>;
+var<workgroup> sun_pick_count: u32;
+/** Each holding cell's aimed ray: its light, w 1 where it was aimed. */
+var<workgroup> aimed: array<vec4<f32>, ${VOLUME_BRICK_VOLUME}>;
 
 /** Level-0 or coarse cell \`cell\` (0 … 63) of the brick at \`b\`. */
 fn brick_cell(b: vec3<i32>, cell: u32) -> vec3<i32> {
@@ -449,13 +476,26 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) 
   let info = bricks[2u * wid.x + 1u];
   let face = wid.y;
   let level = u32(info.z);
-  // Which cells hold light (one thread a cell), then the holding ones listed in cell order, so the threads that cast
-  // rays are side by side and those past them have nothing to do (a cell that holds none takes no thread's rays).
+  let axis = face >> 1u;
+  // A level-0 brick under the sun aims at the sun records round it (unless the page's comparison flag says not); its
+  // face toward the sun (along its axis; the first where the sun lies in the axis's plane) writes that axis's record.
+  let aim = level == 0u && params.sun_dir.w > 0.5 && params.levels.z != 0u;
+  let writes = level == 0u && (face & 1u) == select(0u, 1u, params.sun_dir[axis] < 0.0);
+  if (lid < SUN_PICKS) { atomicStore(&sun_best[lid], 0u); }
+  // Which cells hold light (one thread a cell), their cover, and their faces' part of the sun records; then the
+  // holding ones listed in cell order, so the threads that cast rays are side by side and those past them have
+  // nothing to do (a cell that holds none takes no thread's rays).
   if (lid < ${VOLUME_BRICK_VOLUME}u) {
     let c = brick_cell(b.xyz, lid);
     var holds = false;
     if (level == 0u) { holds = volume_holds(c); } else { holds = !volume_coarse_solid(level, c); }
     cell_holds[lid] = select(0u, 1u, holds);
+    var cover = 2u;
+    if (aim && holds) { cover = select(0u, 1u, sun_covered(c)); }
+    cell_cover[lid] = cover;
+    var part = vec4<f32>(0.0, 0.0, 0.0, -1.0);
+    if (writes && holds) { part = sun_face(c, face, cover == 1u); }
+    sun_faces[lid] = part;
   }
   workgroupBarrier();
   if (lid < ${VOLUME_BRICK_VOLUME}u) {
@@ -465,11 +505,68 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) 
     if (cell_holds[lid] != 0u) { held_cells[rank] = lid; }
     if (lid == ${VOLUME_BRICK_VOLUME - 1}u) { held_count = rank + cell_holds[lid]; }
   }
-  workgroupBarrier();
-  let axis = face >> 1u;
-  let sgn = select(1.0, -1.0, (face & 1u) == 1u);
   let t1 = (axis + 1u) % 3u;
   let t2 = (axis + 2u) % 3u;
+  // The brick's sun record on this axis: the plane whose faces under cover give most, its faces' mask and power.
+  if (writes && lid == 0u) {
+    var power: array<vec3<f32>, 4>;
+    var mask: array<u32, 4>;
+    for (var k = 0u; k < ${VOLUME_BRICK_VOLUME}u; k++) {
+      let part = sun_faces[k];
+      if (part.w < 0.0) { continue; }
+      let pl = u32(part.w);
+      let cc = brick_cell(b.xyz, k);
+      power[pl] = power[pl] + part.xyz;
+      mask[pl] = mask[pl] | (1u << (u32(cc[t1] & 3) + 4u * u32(cc[t2] & 3)));
+    }
+    var best = 4u;
+    for (var pl = 0u; pl < 4u; pl++) {
+      let e = sun_grey(power[pl]);
+      if (e > 0.0 && (best == 4u || e > sun_grey(power[best]))) { best = pl; }
+    }
+    var rec = vec4<u32>(0u);
+    if (best < 4u) { rec = vec4<u32>(mask[best] | (best << 16u) | ((face & 1u) << 18u), bitcast<vec3<u32>>(power[best])); }
+    sun_records[u32(b.w) * SUN_RECORDS + axis] = rec;
+  }
+  // This thread's candidates (two of the box's records), weighed for this face, packed with their numbers.
+  var mine = array<u32, 2>(0u, 0u);
+  var mine_rec: array<vec4<u32>, 2>;
+  var mine_at: array<vec4<i32>, 2>;
+  if (aim) {
+    for (var j = 0u; j < 2u; j++) {
+      let i = lid + j * ${VOLUME_WORKGROUP}u;
+      if (i >= SUN_CANDIDATES) { continue; }
+      let o = sun_candidate(i);
+      let nb = b.xyz + o.xyz;
+      let s = volume_slot(nb * 4);
+      if (s == 0u) { continue; }
+      let rec = sun_records[(s - 1u) * SUN_RECORDS + u32(o.w)];
+      mine_at[j] = vec4<i32>(nb, o.w);
+      mine_rec[j] = rec;
+      mine[j] = sun_pack(sun_weight(rec, nb, u32(o.w), b.xyz, face), i);
+    }
+  }
+  workgroupBarrier();
+  // The picks: the highest packed weight taken a round at a time; the thread holding it writes the pick.
+  for (var k = 0u; k < SUN_PICKS; k++) {
+    let top = max(mine[0], mine[1]);
+    if (top != 0u) { atomicMax(&sun_best[k], top); }
+    workgroupBarrier();
+    let won = atomicLoad(&sun_best[k]);
+    for (var j = 0u; j < 2u; j++) {
+      if (won == 0u || mine[j] != won) { continue; }
+      mine[j] = 0u;
+      sun_pick_brick[k] = mine_at[j];
+      sun_pick_rec[k] = mine_rec[j];
+    }
+  }
+  if (lid == 0u) {
+    var n = 0u;
+    for (var k = 0u; k < SUN_PICKS; k++) { if (atomicLoad(&sun_best[k]) != 0u) { n = k + 1u; } }
+    sun_pick_count = n;
+  }
+  workgroupBarrier();
+  let sgn = select(1.0, -1.0, (face & 1u) == 1u);
   let rays = u32(params.dims.w);
   // This brick's own lamp list (its slot's).
   let own = u32(b.w) * ${listWords}u;
@@ -483,22 +580,40 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) 
     let origin = (vec3<f32>(c) + 0.5) * (CELL_M * f32(1 << level));
     let h = hash3(c, face + 8u * level);
     let j = vec2<f32>(f32(h & 0xffffu), f32(h >> 16u)) / 65536.0;
+    // A cell under cover casts one ray more, aimed at the picks, and its rays leave the picks' faces' sun to it.
+    let aims = cell_cover[held_cells[slot]] == 1u && sun_pick_count > 0u;
     for (var r = lane; r < rays; r += ${VOLUME_RAY_LANES}u) {
       let k = f32(u32(info.y) * rays + r);
       let u = fract(j + k * vec2<f32>(${VOLUME_RAY_STEP[0]}, ${VOLUME_RAY_STEP[1]}));
+      // The ray's area-light point: the same sequence turned and offset, so it covers a light over a face's updates.
+      let xi = fract(u.yx + vec2<f32>(0.3819660113, 0.6180339887));
       let rr = sqrt(u.x);
       let th = 2.0 * PI * u.y;
       var d = vec3<f32>(0.0);
       d[axis] = sgn * sqrt(max(1.0 - u.x, 0.0));
       d[t1] = rr * cos(th);
       d[t2] = rr * sin(th);
-      // The ray's area-light point: the same sequence turned and offset, so it covers a light over a face's updates.
-      part = part + ray_radiance(origin, normalize(d), fract(u.yx + vec2<f32>(0.3819660113, 0.6180339887)), own);
+      part = part + ray_radiance(origin, normalize(d), xi, own, aims);
+    }
+    // The aimed ray on the lane the face's next ray would take (the twin is volumeWorkgroupEstimates): its own
+    // sequence, one point an update, the pick from its first number.
+    if (lane == rays % ${VOLUME_RAY_LANES}u) {
+      var shot = vec4<f32>(0.0);
+      if (aims) {
+        let ha = hash3(c, face + ${VOLUME_SUN_AIM_HASH}u);
+        let ja = vec2<f32>(f32(ha & 0xffffu), f32(ha >> 16u)) / 65536.0;
+        let ua = fract(ja + f32(u32(info.y)) * vec2<f32>(${VOLUME_RAY_STEP[0]}, ${VOLUME_RAY_STEP[1]}));
+        var face_n = vec3<f32>(0.0);
+        face_n[axis] = sgn;
+        shot = sun_aimed(origin, face_n, ua.x, fract(ua.yx + vec2<f32>(0.3819660113, 0.6180339887)));
+      }
+      aimed[slot] = shot;
     }
   }
   lane_sums[lid] = part;
   workgroupBarrier();
-  // Each cell's own thread writes it: 0 where it holds no light, else its lanes' sums in lane order, blended, filtered.
+  // Each cell's own thread writes it: 0 where it holds no light, else its lanes' sums in lane order over the rays cast
+  // as any, its aimed ray's light, blended, filtered.
   if (lid >= ${VOLUME_BRICK_VOLUME}u) { return; }
   let cell = lid;
   let c = brick_cell(b.xyz, cell);
@@ -513,7 +628,7 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) 
   let origin = (vec3<f32>(c) + 0.5) * (CELL_M * f32(1 << level));
   let h = hash3(c, face + 8u * level);
   let j = vec2<f32>(f32(h & 0xffffu), f32(h >> 16u)) / 65536.0;
-  var est = sum * (PI / f32(max(rays, 1u)));
+  var est = sum * (PI / f32(max(rays, 1u))) + aimed[cell_rank[cell]].xyz;
 ${glow ? `  if (params.levels.y != 0u) {
     var face_n = vec3<f32>(0.0);
     face_n[axis] = sgn;

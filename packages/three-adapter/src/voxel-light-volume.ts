@@ -95,6 +95,7 @@ import type { VoxelMaterialLook } from './voxel-surface';
 import type { VoxelWalkGpu } from './voxel-walk-gpu';
 import { GPU_BUFFER_USAGE, GPU_MAP_READ, grownGpuBuffer, type GpuBuffer, type GpuEncoder, type GpuTexture } from './tracer-gpu';
 import type { ClusterLights } from './cluster-build';
+import { VOLUME_SUN_RECORD_WORDS, VOLUME_SUN_RECORDS } from './voxel-light-volume-sun';
 import { NO_VOLUME_LAMPS, VolumeLampLists, volumeLampSet, volumeLampSetWithGlow, type VolumeLampListCounts, type VolumeLampListJob, type VolumeLampSet } from './voxel-light-volume-lamps';
 import { VOLUME_ALBEDO_WIDTH, VOLUME_BLOCK_BRICKS, VOLUME_BRICK_TEXELS, VOLUME_BRICK_VOLUME, VOLUME_BRICKS_PER_ROW, VOLUME_FACES, VOLUME_GLOW_EMITTER, volumeBlendWeight, volumeFilterShare, VOLUME_INDEX_ROWS, VOLUME_INDEX_WIDTH, VOLUME_LAMP_FLOATS, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_POOL_WIDTH, VOLUME_WINDOW_BRICKS, volumeBlockBrick, volumeBlockBricks, volumeBrickKey, volumeBrickLamps, volumeCellM, volumeChangedBricks, volumeDecode, volumeLevelBrickKept, volumeLevelCellHolds, volumeLevelIndexTexel, volumePoolTexel, volumeMarkBoxes, type VolumeBlockBricks, type VolumeReadFlag } from './voxel-light-volume-layout';
 import { VolumePacing } from './voxel-light-volume-pacing';
@@ -122,8 +123,8 @@ const CHANGES_CONTINUE_FRAMES = 2 * LAMP_LOOK_FRAMES;
  * it wait for a slot to free, nearest first.
  */
 const BUDGET_KEPT_BYTES = 2 * 1024 * 1024;
-/** Bytes a slot takes on the GPU (its faces, its colours, its glows and its lamp list of `listEntries` lamps). */
-const slotBytes = (listEntries: number): number => (VOLUME_BRICK_TEXELS + 2 * VOLUME_BRICK_VOLUME + listEntries + 2) * 4;
+/** Bytes a slot takes on the GPU (its faces, its colours, its glows, its lamp list of `listEntries` lamps and its sun records). */
+const slotBytes = (listEntries: number): number => (VOLUME_BRICK_TEXELS + 2 * VOLUME_BRICK_VOLUME + listEntries + 2 + VOLUME_SUN_RECORDS * VOLUME_SUN_RECORD_WORDS) * 4;
 /** The largest 2D texture side the pool may take (WebGPU's default limit). */
 const MAX_TEXTURE_ROWS = 8192;
 
@@ -315,6 +316,7 @@ export class VoxelLightVolume {
     // The settle count is the tier's at the volume's start (a brick's history is counted in its updates).
     this.history = new VolumeHistory<Brick>(start.settleUpdates, CHANGES_CONTINUE_FRAMES, (b) => this.markStale(b));
     this.gpu = new VolumeGpu(deps.device, deps.renderer, this.slotBudget(start.listEntries), start.listEntries);
+    this.gpu.sunAim = this.tuning.sunAim;
     this.light = new VoxelVolumeLight(this.gpu, deps.readFlag);
     // What the looks give the volume now: a later record edit is held against it.
     this.looksChanged();
@@ -972,6 +974,8 @@ export class VoxelLightVolume {
       looksChanged: this.looks.edits,
       looksChangedIds: this.looks.lastIds,
       glowing: this.looks.glowing,
+      // The sun's aimed ray on (off only by the comparison flag): a reading that tells a comparison's two runs apart.
+      sunAim: this.gpu.sunAim,
       // Each glowing material's one value (glow × the mean of what it draws), and the texture means' last pass (ms).
       glowValues: Object.fromEntries([...this.looks.glowIds].map((m) => [m, volumeLookGlow(this.deps.look(m), this.bounce.means?.get(m) ?? null)])),
       meansMeasured: this.bounce.means !== null,
@@ -1200,7 +1204,11 @@ class VolumeGpu {
   readonly glow: THREE.StorageTexture;
   /** Some kept cell glows: the update's rays read the glow words (none does: they are not read). */
   glowing = false;
+  /** The cells under cover aim a ray at the sun records round them (off only for the page's comparison flag). */
+  sunAim = true;
   readonly indexTex: THREE.StorageTexture;
+  /** Each slot's sun records (written and read by the update: a level-0 brick's sun-lit faces its neighbours aim at). */
+  private readonly sunRecords: GpuBuffer;
   readonly capacity: number;
   /** Toward the sun (xyz), on (w); its colour × intensity. */
   readonly sun = new Float32Array(7);
@@ -1232,6 +1240,7 @@ class VolumeGpu {
     this.albedo = uintTexture(VOLUME_ALBEDO_WIDTH, Math.ceil(this.capacity / VOLUME_BRICKS_PER_ROW), 'voxel light volume colours');
     this.glow = uintTexture(VOLUME_ALBEDO_WIDTH, Math.ceil(this.capacity / VOLUME_BRICKS_PER_ROW), 'voxel light volume glows');
     this.indexTex = uintTexture(VOLUME_INDEX_WIDTH, VOLUME_INDEX_ROWS, 'voxel light volume index');
+    this.sunRecords = device.createBuffer({ size: this.capacity * VOLUME_SUN_RECORDS * VOLUME_SUN_RECORD_WORDS * 4, usage: GPU_BUFFER_USAGE.STORAGE, label: 'voxel light volume sun records' });
     this.pipelineFor(false, false);
     this.params = device.createBuffer({ size: VOLUME_PARAM_FLOATS * 4, usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.COPY_DST, label: 'voxel light volume params' });
     const timed = device.features?.has('timestamp-query') === true && device.createQuerySet !== undefined;
@@ -1305,7 +1314,7 @@ class VolumeGpu {
     p.set([this.sun[0]!, this.sun[1]!, this.sun[2]!, this.sun[3]!, this.sun[4]!, this.sun[5]!, this.sun[6]!, settings.sunReachM], 8);
     for (let b = 0; b < 4; b++) p.set([this.skyCoefficients[b * 3]!, this.skyCoefficients[b * 3 + 1]!, this.skyCoefficients[b * 3 + 2]!, 0], 16 + b * 4);
     p.set([settings.rayReachM, lamps.lampCount, BOUNCE_ALBEDO, frame], 32);
-    pu.set([wb.maxLevel, this.glowing ? 1 : 0, VOLUME_INDEX_WIDTH, VOLUME_ALBEDO_WIDTH], 36);
+    pu.set([wb.maxLevel, this.glowing ? 1 : 0, this.sunAim ? 1 : 0, VOLUME_ALBEDO_WIDTH], 36);
     // The first coarse corner's last word: a ray past the reach reads the coarse levels' light there.
     for (let l = 1; l < VOLUME_LEVELS; l++) pi.set([...this.origins[l]!, l === 1 && settings.reachCoarse > 0 ? 1 : 0], VOLUME_PARAM_COARSE + (l - 1) * 4);
     d.queue.writeBuffer(this.params, 0, p);
@@ -1315,7 +1324,7 @@ class VolumeGpu {
     const index = gpuTextureOf(this.renderer, this.indexTex) as { createView(): unknown } | null;
     if (pool === null || albedo === null || glow === null || index === null) return false;
     const pipeline = this.pipelineFor(lamps.hasAreas, lamps.hasGlow);
-    const key = [wb.table, wb.pages, pool, albedo, glow, index, this.list, lamps.lampBuffer, pipeline];
+    const key = [wb.table, wb.pages, pool, albedo, glow, index, this.list, lamps.lampBuffer, pipeline, this.sunRecords];
     if (this.bind === null || this.bind.key.some((k, i) => k !== key[i])) {
       this.bind = {
         key,
@@ -1333,6 +1342,7 @@ class VolumeGpu {
             { binding: 8, resource: { buffer: lamps.lists } },
             { binding: 9, resource: { buffer: lamps.slots } },
             { binding: 10, resource: glow.createView() },
+            { binding: 11, resource: { buffer: this.sunRecords } },
           ],
         }),
       };
@@ -1392,7 +1402,7 @@ class VolumeGpu {
   }
 
   dispose(): void {
-    for (const b of [this.params, this.list, this.stamps]) b?.destroy();
+    for (const b of [this.params, this.list, this.stamps, this.sunRecords]) b?.destroy();
     this.lamps.dispose();
     (this.query as { destroy?(): void } | null)?.destroy?.();
     this.pool.dispose();

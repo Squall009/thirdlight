@@ -79,6 +79,47 @@ export function volumeWorkgroupSums(holds: readonly boolean[], rays: number, rad
   return out;
 }
 
+/**
+ * A brick face's estimates as its workgroup makes them with the sun's aimed ray (f32 at each add): each holding cell's
+ * lanes cast its rays as {@link volumeWorkgroupSums} deals them, and the lane after its last ray's
+ * ({@link volumeAimLane}) casts the cell's aimed ray (`aimed(cell)`, null: none) after its own; each holding cell's
+ * estimate is then π / the rays × its lanes' sum in lane order, plus its aimed ray's light. Null for a cell that holds
+ * no light.
+ */
+export function volumeWorkgroupEstimates(holds: readonly boolean[], rays: number, radiance: (cell: number, r: number) => readonly number[], aimed: (cell: number) => readonly number[] | null): (V3 | null)[] {
+  const { cells, rank } = volumeHeldCells(holds);
+  const sums: V3[] = [];
+  const shots: (readonly number[] | null)[] = cells.map(() => null);
+  for (let lid = 0; lid < VOLUME_WORKGROUP; lid++) {
+    const { slot, lane } = volumeLaneOf(lid);
+    let s: V3 = [0, 0, 0];
+    if (slot < cells.length) {
+      for (const r of volumeLaneRays(lane, rays)) s = add(s, radiance(cells[slot]!, r));
+      if (lane === volumeAimLane(rays)) shots[slot] = aimed(cells[slot]!);
+    }
+    sums.push(s);
+  }
+  const out: (V3 | null)[] = [];
+  const scale = f32(Math.PI / Math.max(rays, 1));
+  for (let cell = 0; cell < VOLUME_BRICK_VOLUME; cell++) {
+    if (holds[cell] !== true) {
+      out.push(null);
+      continue;
+    }
+    const first = rank[cell]! * VOLUME_RAY_LANES;
+    let total = sums[first]!;
+    for (let k = 1; k < VOLUME_RAY_LANES; k++) total = add(total, sums[first + k]!);
+    const shot = shots[rank[cell]!] ?? null;
+    out.push([0, 1, 2].map((ch) => f32(f32(total[ch]! * scale) + (shot?.[ch] ?? 0))) as V3);
+  }
+  return out;
+}
+
+/** The lane that casts a holding cell's aimed ray: the one its face's next ray would go to (the lanes stay even). */
+export function volumeAimLane(rays: number): number {
+  return rays % VOLUME_RAY_LANES;
+}
+
 /** The ray indices lane `lane` casts of a face's `rays`, in its order. */
 export function volumeLaneRays(lane: number, rays: number): number[] {
   const out: number[] = [];

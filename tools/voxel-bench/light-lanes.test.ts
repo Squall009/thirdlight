@@ -55,11 +55,12 @@ describe("the light volume update's wide layout", () => {
       expect(w).toContain(`let first = cell_rank[cell] * ${VOLUME_RAY_LANES}u;\n  var sum = lane_sums[first];\n  for (var k = 1u; k < ${VOLUME_RAY_LANES}u; k++) { sum = sum + lane_sums[first + k]; }`);
       // The jitter's hash as the twin's (volumeRayHash).
       expect(w).toContain('var h = (bitcast<u32>(c.x) * 0x9e3779b1u) ^ (bitcast<u32>(c.y) * 0x85ebca77u) ^ (bitcast<u32>(c.z) * 0xc2b2ae3du) ^ (f * 0x27d4eb2fu);');
-      // A workgroup that returns before the last barrier does so as a whole (its brick past the list); three barriers.
+      // A workgroup that returns before the last barrier does so as a whole (its brick past the list); five barriers
+      // (the cells, the sun's candidates, a pick's round, the picks counted, the lanes).
       const main = w.slice(w.indexOf('fn main('));
       const before = main.slice(0, main.lastIndexOf('workgroupBarrier'));
       expect(before.match(/return;/g)).toHaveLength(1);
-      expect(main.match(/workgroupBarrier\(\);/g)).toHaveLength(3);
+      expect(main.match(/workgroupBarrier\(\);/g)).toHaveLength(5);
     }
   });
 

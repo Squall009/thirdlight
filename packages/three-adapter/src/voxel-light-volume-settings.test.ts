@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { LIGHTING_TIER_SETTINGS, LIGHTING_TIERS } from '@thirdlight/project-model';
 
 import { VOLUME_WINDOW_BRICKS } from './voxel-light-volume-layout';
-import { volumeSettingsOf, volumeSettingsWithFlag, volumeShareFromFlag } from './voxel-light-volume-settings';
+import { volumeSettingsOf, volumeSettingsWithFlag, volumeShareFromFlag, volumeSunAimFromFlag } from './voxel-light-volume-settings';
 
 describe('the light volume\'s settings as the volume reads them', () => {
   it('takes every tier\'s settings whole (a switch as 0 or 1), its level-0 window within the layout\'s the index wraps by', () => {
@@ -25,5 +25,10 @@ describe('the light volume\'s settings as the volume reads them', () => {
     expect(volumeShareFromFlag('liveMs:4.5,idleMs:2', 'idleMs')).toBe(2);
     expect(volumeShareFromFlag('followWindow:4', 'liveMs')).toBeNull();
     expect(volumeShareFromFlag(null, 'idleMs')).toBeNull();
+    // The sun's aimed ray: on unless the flag turns it off.
+    expect(volumeSunAimFromFlag(null)).toBe(true);
+    expect(volumeSunAimFromFlag('liveMs:4')).toBe(true);
+    expect(volumeSunAimFromFlag('liveMs:4,sunAim:0')).toBe(false);
+    expect(volumeSunAimFromFlag('sunAim:1')).toBe(true);
   });
 });

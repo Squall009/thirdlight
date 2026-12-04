@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { SH_Y0 } from './surface-probes';
 import { volumeSolidAt } from './voxel-light-volume-layout';
 import { VolumeUpdateModel, volumePredicateSource, volumeReferenceFace, volumeSunWorldOf, type VolumeLightWorld } from './voxel-light-volume-reference';
-import { volumeSunPicked, volumeSunPicks, volumeSunRecordIndex, volumeSunRecords, volumeSunUnword } from './voxel-light-volume-sun';
+import { volumeSunPicked, volumeSunPicks, volumeSunRecord, volumeSunUnword } from './voxel-light-volume-sun';
 
 function uniformSky(l: number): Float32Array {
   const s = new Float32Array(12);
@@ -91,29 +91,27 @@ const SEEDS = [1, 2];
 const avg = (rs: readonly Reading[], k: keyof Reading): number => mean(rs.map((r) => r[k]));
 
 describe("the sun's first bounce aimed at its source", () => {
-  it("keeps per brick a record of its sun-lit faces of each cover, the sill under the window's lintel and the street's ground apart", () => {
+  it("keeps per brick a record of its sun-lit faces under cover: the window's sill, not the street's ground beside it", () => {
     const w = roomWorld(0.8, 3);
     const sw = volumeSunWorldOf(w);
-    // The brick holding the window's sill (open cells x −1, y 2, z 4 … 5) and the ground outside the house (x −4 … −2).
-    const [open, under] = volumeSunRecords(sw, [-1, 0, 1], 2, w.sun, 48, 24);
-    const o = volumeSunUnword(open[0]!);
-    const u = volumeSunUnword(under[0]!);
-    // Outside: the ground plane (y 0); under the lintel: the sill (plane 2), its two faces.
-    expect([o.plane, u.plane]).toEqual([0, 2]);
-    expect(u.mask).toBe((1 << (0 + 4 * 3)) | (1 << (1 + 4 * 3)));
-    expect(grey([open[1]!, open[2]!, open[3]!])).toBeGreaterThan(grey([under[1]!, under[2]!, under[3]!]));
+    // The brick holding the window's sill (open cells x −1, y 2, z 4 … 5) and the street's ground outside the house
+    // (x −4 … −2, open to the sky): the record is the sill's two faces (plane 2), the ground left to the rays.
+    const rec = volumeSunRecord(sw, [-1, 0, 1], 2, w.sun, 48, 24);
+    const { mask, plane } = volumeSunUnword(rec[0]!);
+    expect(plane).toBe(2);
+    expect(mask).toBe((1 << (0 + 4 * 3)) | (1 << (1 + 4 * 3)));
+    // Two faces lit whole: 2 × the colour × the sun × cos / π × a quarter of a square metre.
+    expect(rec[1]!).toBeCloseTo((2 * 0.6 * 3 * w.sun[1]! * 0.25) / Math.PI, 5);
     // A face turned from the sun has none.
-    expect(Array.from(volumeSunRecords(sw, [-1, 0, 1], 3, w.sun, 48, 24)[0])).toEqual([0, 0, 0, 0]);
-    // The room's ceiling cells pick the sill and the floor's patch, never the street's sunny ground behind the wall.
-    const recordOf = (b: readonly number[], axis: number, cov: boolean): Float32Array => volumeSunRecords(sw, b, axis * 2 + (w.sun[axis]! < 0 ? 1 : 0), w.sun, 48, 24)[cov ? 1 : 0];
-    const picks = volumeSunPicks([0, 1, 1], 3, w.sun, true, recordOf);
-    expect(picks.length).toBeGreaterThan(1);
+    expect(Array.from(volumeSunRecord(sw, [-1, 0, 1], 3, w.sun, 48, 24))).toEqual([0, 0, 0, 0]);
+    // The room's ceiling cells pick the sill and the floor's sun patch.
+    const recordOf = (b: readonly number[], axis: number): Float32Array => volumeSunRecord(sw, b, axis * 2 + (w.sun[axis]! < 0 ? 1 : 0), w.sun, 48, 24);
+    const picks = volumeSunPicks([0, 1, 1], 3, w.sun, recordOf);
     expect(picks.some((p) => p.brick[0] === -1 && p.axis === 1 && volumeSunUnword(p.rec[0]!).plane === 2)).toBe(true);
-    expect(picks.some((p) => p.brick[0] === -1 && p.axis === 1 && volumeSunUnword(p.rec[0]!).plane === 0)).toBe(false);
+    expect(picks.some((p) => p.brick[0] >= 0 && p.axis === 1 && volumeSunUnword(p.rec[0]!).plane === 0)).toBe(true);
     // A hit on the sill is a pick's; one on the street's ground beside it in the same brick is not.
     expect(volumeSunPicked(picks, [-1, 2, 4], 2)).toBe(true);
     expect(volumeSunPicked(picks, [-3, 0, 4], 2)).toBe(false);
-    expect(volumeSunRecordIndex(1, true)).toBe(3);
   });
 
   it('the bench room: the spread at 8 and 64 updates falls clearly, the error against the reference does not grow', () => {

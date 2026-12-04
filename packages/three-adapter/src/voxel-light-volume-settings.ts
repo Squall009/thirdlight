@@ -44,12 +44,26 @@ export function volumeShareFromFlag(flag: string | null, key: 'liveMs' | 'idleMs
   return null;
 }
 
+/** Whether a flag leaves the sun's aimed ray on (`sunAim:0` turns it off for a comparison; absent: on). */
+export function volumeSunAimFromFlag(flag: string | null): boolean {
+  for (const part of (flag ?? '').split(',')) {
+    const [k, v] = part.split(':');
+    if (k === 'sunAim') return Number(v) !== 0;
+  }
+  return true;
+}
+
 /** The settings a volume runs with at a level: the tier's, with the page's flag (read once) laid over them. */
 export class VolumeTuning {
   private readonly flag = volumeSettingsFlag();
 
   at(level: QualityLevelConfig | null): VolumeSettings {
     return volumeSettingsWithFlag(volumeSettingsOf(levelLighting(level ?? { lighting: 'low' }).voxelLightVolume), this.flag);
+  }
+
+  /** The sun's aimed ray on (the flag's `sunAim:0` turns it off for a comparison). */
+  get sunAim(): boolean {
+    return volumeSunAimFromFlag(this.flag);
   }
 
   /** The update's GPU ms a frame: the live light's share (`table`, the budget's) or the flag's, and the same while it only refines. */
