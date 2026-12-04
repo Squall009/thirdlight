@@ -60,6 +60,8 @@
  *                 lights as they are (`freshApart`: summed face differences over the summed light; what a change of
  *                 look, sun or lamps on the way left behind)
  *   --arrival-at LIST  with --arrival-shots, the seconds after each move (default 2,10)
+ *   --ready-trace from Play's start at the first camera of --only: ctx.scenes.ready (counted by the camera's behaviour),
+ *                 the page's drawn near chunks and far nodes and the volume's progress every quarter second (`readyTrace`)
  *   --auto-exposure  the camera adapts its exposure (the look's fixed exposure otherwise), set back after
  *   --props N     N lit props (bench-props.ts: the reading cart and table, then crates, tables and shelves indoors, carts
  *                 and stalls in the streets, every fifth cart moving) placed before Play and taken out after; with or
@@ -457,7 +459,7 @@ async function prepare(b: ReturnType<typeof benchApi>): Promise<() => Promise<vo
   const unparticle = !PARTICLES ? null : await placeBenchParticles(particleEntities(BENCH_PANEL_EFFECT, panels.map(panelPlace), 'panel'), (op, args) => b.command(op, args), sceneEntities);
   const rooms = ROOMS === null ? null : await placeBenchRooms(ROOMS, (op, args) => b.command(op, args), sceneEntities as never);
   const before = cameraBehaviour(PROJECT_DIR);
-  await publishCameraBehaviour(b, PROJECT_DIR, BEHAVIOR, lightShotsSource(CAMERAS, [...(SCENE !== null ? [manyLampsBehaviour(SCENE)] : []), dayBehaviour(), ...(rooms !== null ? [roomsBehaviour(rooms.subject, CAMERAS)] : [])], O.glowMask));
+  await publishCameraBehaviour(b, PROJECT_DIR, BEHAVIOR, lightShotsSource(CAMERAS, [...(SCENE !== null ? [manyLampsBehaviour(SCENE)] : []), dayBehaviour(), ...(rooms !== null ? [roomsBehaviour(rooms.subject, CAMERAS)] : []), ...(O.readyTrace ? [READY_GAUGE] : [])], O.glowMask));
   // The camera's own exposure (as a game runs it), set back after.
   const camEntity = sceneEntities().find((e) => e.name === 'Perf far camera') as { id: string; components?: { virtualCamera?: Record<string, unknown> } } | undefined;
   const camWas = camEntity?.components?.virtualCamera ?? null;
@@ -580,6 +582,51 @@ async function canvasLights(game: PlayGame): Promise<Record<string, unknown> | n
     clusters: c === null ? null : { lights: c[0], packed: c[1], indices: c[2], overflow: c[3], gatherMs: c[4], buildMs: c[5], uploadMs: c[6], uploadBytes: c[7] },
     atlas: a === null ? null : { side: a[0], tiled: a[1], waiting: a[2], drawn: a[3], lights: a[4], meanDrawn: a[5], meanShare: a[6], longestWaitWindow: a[7], longestWait: a[8] },
   };
+}
+
+/** `--ready-trace`'s gauge: the camera's behaviour counts whether every loaded scene is ready (`ctx.scenes.ready`), each step. */
+const READY_GAUGE = { head: '', intent: `{ const l = ctx.scenes?.loaded?.() ?? []; put('scene_ready', l.length > 0 && l.every((id: string) => ctx.scenes.ready(id)) ? 1 : 0); put('scene_count', l.length); }` };
+
+/**
+ * `--ready-trace`: every quarter second from Play (ms since `playAt`): the scene's ready flag, the page's drawn near chunks
+ * and far nodes, the volume's stale and waiting bricks; until ready, the near count still for 3 s and the volume settled,
+ * or 120 s. The first time each was reached is what the trace reports beside its samples.
+ */
+async function readyTrace(game: PlayGame, playAt: number): Promise<Record<string, unknown>> {
+  const samples: unknown[][] = [];
+  const first: Record<string, number | null> = { ready: null, notReadyAfterReady: null, chunk: null, nearStill: null, lightSettled: null };
+  let lastChunks = -1;
+  let changedAt = 0;
+  for (;;) {
+    const t = Date.now() - playAt;
+    const c = (await game.observe().catch(() => null))?.counters ?? {};
+    const ready = c['scene_ready'] ?? null;
+    const st = await game.frame.evaluate((world) => (window as unknown as { __tlVoxelPlay?: Hook }).__tlVoxelPlay?.stats().worlds[world] ?? null, O.world).catch(() => null);
+    const p = (await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: Hook }).__tlVoxelPlay?.light?.progress() ?? null).catch(() => null)) as { staleUnits?: number; waiting?: number; settled?: boolean } | null;
+    const chunks = st?.chunks ?? 0;
+    if (chunks !== lastChunks) { lastChunks = chunks; changedAt = t; first['nearStill'] = null; }
+    else if (first['nearStill'] === null && chunks > 0 && t - changedAt >= 3000) first['nearStill'] = changedAt;
+    if (first['ready'] === null && ready === 1) first['ready'] = t;
+    if (first['ready'] !== null && first['notReadyAfterReady'] === null && ready === 0) first['notReadyAfterReady'] = t;
+    if (first['chunk'] === null && chunks > 0) first['chunk'] = t;
+    if (p?.settled === true) { if (first['lightSettled'] === null) first['lightSettled'] = t; } else first['lightSettled'] = null;
+    samples.push([t, ready, chunks, st?.far.nodes ?? 0, p?.staleUnits ?? null, p?.waiting ?? null, p?.settled ?? null]);
+    if ((first['ready'] !== null && first['nearStill'] !== null && first['lightSettled'] !== null) || t > 120_000) break;
+    await game.page.waitForTimeout(250);
+  }
+  return { firstMs: first, columns: ['ms', 'ready', 'nearChunks', 'farNodes', 'stale', 'waiting', 'settled'], samples };
+}
+
+/**
+ * The first camera once Play runs: the street's, or with `--ready-trace` the first of `--only`, traced from Play (what a
+ * loading screen waits for against what is drawn) into `out.readyTrace`.
+ */
+async function firstShot(game: PlayGame, playAt: number, out: Record<string, unknown>): Promise<void> {
+  const cam = O.readyTrace ? (CAMERAS.find((c) => ONLY.includes(c.name)) ?? LIGHTING_CAMERAS[0]!) : LIGHTING_CAMERAS[0]!;
+  await game.debug(...shotCall(cam));
+  if (!O.readyTrace) return;
+  out['readyTrace'] = { camera: cam.name, shotAtS: Number(((Date.now() - playAt) / 1000).toFixed(2)), ...(await readyTrace(game, playAt)) };
+  console.log(`ready trace: ${JSON.stringify(out['readyTrace']).slice(0, 1200)}`);
 }
 
 /** After a camera settled: up to `--refine-wait` s for the volume to have refined every brick (its update stopped); the seconds from Play and from the camera's move. */
@@ -708,7 +755,7 @@ async function main(): Promise<void> {
       }, O.textureUnits);
     }
     // While the town streams in (the first camera's view, before anything settles): the regions' spans a frame.
-    await game.debug(...shotCall(LIGHTING_CAMERAS[0]!));
+    await firstShot(game, playAt, out);
     if (O.glow) {
       // The glow scene painted where the world is there to paint (its rays need level-0 chunks): at the night camera,
       // then in the room camera's room, each once streaming there has settled.

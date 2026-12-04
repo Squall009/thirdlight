@@ -148,12 +148,15 @@ the note: "make sure voxels are properly loaded and being waited for that flag s
 
 - 2026-12-04 (owner): plan approved with the defaults of §6; format entry L1 approved, L2 not; 49g.4b added on the
   owner's note. Acceptance 49f-b and 49f-c: every default stands.
+- **49g.0** (default chosen, owner to confirm): the ready flag's before-measure uses a new bench switch
+  (`light-shots --ready-trace`, bench code only) since `play-start` records neither the flag nor the light; one run a
+  configuration; medium's headroom is recorded but not read (the page missed 60 Hz at no load), high's not run.
 
 ## 8. Progress
 
 | Item | Status |
 |---|---|
-| 49g.0 | not started |
+| 49g.0 | DONE 2026-12-04: no three newer than r187; slow list green 355 s; before tables in §9: low settle street/room 16–32 s, night 8–16 s; medium/high room not in 32 s; dispatch floor ~3 ms; room cells 0.35; low lighting 5.05 ms; ready at 1.8–2.8 s, light settled 41–45 s from Play |
 | 49g.1 | not started |
 | 49g.2 | not started |
 | 49g.3 | not started |
@@ -164,4 +167,85 @@ the note: "make sure voxels are properly loaded and being waited for that flag s
 
 ## 9. Results
 
-(none yet)
+### 49g.0
+
+Measured 2026-12-04 18:57–19:28 UTC on this host (Intel Iris Xe, WebGPU, 1280 × 720, the tier's own cap: low 30 Hz,
+medium and high 60 Hz) on staging's 8 km town (`voxel-slice`, world `far`; far cache current: revision 1677 = the
+world's), from the built head of `phase-49g` (8f7dce97), each run alone in a `systemd-run` scope capped at 10 G, one run
+a configuration (a baseline; no difference is claimed). Load (1 min) beside each run. Raw output, logs and pictures:
+`~/.cache/thirdlight-phase49g/work/49g.0/` (`B1-low-on`, `M-medium`, `M-high`, `H1-low-on.json`, `H-medium.json`,
+`R-room`, `R-street`, `*.uptime`). Commands: 49f.6's (`light-shots --only street-noon,room-window,night-lamps
+--arrival-shots --arrival-at 1,2,4,8,16,32 --refine-wait 150 --edits 0`; medium and high `--only room-window,night-lamps
+--arrival-at 2,8,16,32`; `headroom --quality low --copies none --scales none --tag on`).
+
+**three.js.** No release newer than the pinned 0.187.0 (r187): npm's `latest` is 0.187.0 (published 2026-10-30), no
+0.188 exists. Nothing to assess against `docs/three-upgrade-checklist.md`; three stays at 0.187.0.
+
+**Slow list** (`tests/slow-unit-files.json`, 29 files, run once in two parts at 6 workers in a 10 G scope): GREEN.
+Part 1 (the six largest) 6 files, 77 tests, 204 s (load 4.6); part 2, 23 files, 241 tests, 151 s (load 5.6). 355 s in all.
+
+**Settle** (stale bricks 0, from the camera's move; the arrival pictures' progress; 49f.6's in brackets):
+
+| Camera | low (B1, load 7.5) | medium (load 2.0) | high (load 3.1) |
+|---|---|---|---|
+| street at noon (first camera) | 16–32 s, 4,224 stale at 16 s [16–32 s] | — | — |
+| room with a window | 16–32 s, 2,253 stale at 16 s [16–32 s] | not in 32 s, 4,271 stale; first camera after Play [not in 32 s] | not in 32 s, 5,378 stale [not in 32 s] |
+| night with lamps | 8–16 s [8–16 s] | 8–16 s [8–16 s] | 16–32 s [16–32 s] |
+| refined (every brick at its history) | not in 150 s more at the street [same] | — | — |
+
+Play's start to settled (`--ready-trace`, below): street 41.2 s [about 38 s], room 42–45 s.
+
+**Dispatch** (the last 16 dispatches when each shot was taken, `storeState.timings`):
+
+| Run, camera | bricks a dispatch (median) | ms a dispatch (median) | the pacing's ms a brick |
+|---|---|---|---|
+| low, street | 20–32 (22) | 2.3–7.3 (3.2) | 0.126 [0.13] |
+| low, room | 22–31 (28) | 2.7–4.6 (3.2) | 0.123 [0.73: 3–4 bricks] |
+| low, night | 69–149 (96) | 2.7–9.3 (3.8) | 0.046 [0.025] |
+| medium, room / night | 20–41 (27) / 60–96 (82) | 2.5–5.2 (3.2) / 1.6–4.2 (2.6) | 0.144 / 0.030 |
+| high, room / night | 33–35 (34) / 43–65 (56) | 2.5–5.1 (3.0) / 1.6–5.8 (2.8) | 0.090 / 0.051 |
+
+The floor stands (about 2.6–3.2 ms a dispatch whatever it holds). This run's room did not sit in the 3–4-brick collapse
+49f.6 caught (it read 22–31 bricks at 0.12 ms); the pacing's state there depends on what came before. The settle times
+are the same as 49f.6's.
+
+**Blotches** (`cells`: mean relative difference of same-face neighbours in a ±4 m box, at the settled shot): low street
+0.135, room 0.348, night 0.175 [0.14, 0.36, 0.18]; medium room 0.358, night 0.166; high room 0.316, night 0.189.
+
+**Cost** (headroom on the town orbit). Low (load 2.5): lighting 5.05 ms (spread 0.63) [5.29 ± 1.69], near 5.1 (1.9),
+far 3.26 (1.2), shadows and post below resolution; frame GPU 7.62 ms [16.65] with the ballast reading 0.23 ms a unit
+[0.126]: the frame GPU line differs run to run and is not compared. Medium (load 4.4): the page did not hold 60 Hz at no
+load (40 of 154 frames missed, ballast held 12), so its lighting 1.85 ms (spread 1.04) is not a reading; high not run.
+Medium and high: **unverified on target hardware**; their share is 3.0 ms live, 1.5 ms idle at 60 Hz. The volume-off
+headroom (49f.6's H2 fault) was not rerun.
+
+**Ready against the light (49g.4b's before).** `run.mjs play-start` records neither `ctx.scenes.ready` nor the light
+and starts at the project's own camera, so a bench switch was added: `light-shots --ready-trace` (the camera's behaviour
+counts `ctx.scenes.ready` over the loaded scenes each step; the bench samples it, the page's drawn near chunks and far
+nodes, and the volume's progress every quarter second from Play at the first camera of `--only`; the camera is sent
+there 0.2 s after the page answers). Low:
+
+| Play's start in | ready true | near chunks drawn then (final) | near count still | light settled |
+|---|---|---|---|---|
+| the room (load 1.9) | 2.8 s | 8 (268 at 16 s; 329 at 42 s) | 42 s | 42–45 s (4,877 bricks waiting at ready; 9,300 stale at 9 s) |
+| the street (load 3.7) | 1.8 s | 9 (267 at 18 s) | 17.9 s | 41.2 s |
+
+Ready turns true as soon as the focus' chunk is drawn, about 40 s before the light round it has settled and 15–40 s
+before the near field is all drawn: a loading screen bound to it lifts onto a half-streamed, unlit world (as the
+voxel-ready module says: the light is not waited for).
+
+**Pictures** (opened; the lighting cameras' stills are 49f-c's pack, not retaken):
+- `B1-low-on/room-window-arrive-2s.png`: a dark room, windows bright, faint metre-wide light blobs on the walls beside
+  them, the floor tiles barely visible, ceiling black.
+- `B1-low-on/room-window-arrive-8s.png`: the floor a little lighter with blotchy patches on the tiles near the windows;
+  the wall blobs as at 2 s.
+- `B1-low-on/room-window.png` (settled): as at 8 s; patches about a metre on the floor, streaks beside each window.
+- `B1-low-on/night-lamps-arrive-2s.png`: the houses still lit as at noon (pale grey gables under a black sky).
+- `B1-low-on/night-lamps-arrive-8s.png`: the left gable dark brick with the lamp's warm light, the far left house half
+  dark; the right front's upper half still pale.
+- `B1-low-on/night-lamps.png` (settled): the far left house dark, the fronts lit by the lamps; as 49f.6's.
+Motion is unverified (stills over time).
+
+**Check**: the generators (no change), build (first red: check-size, the bench's `main` 406 lines with the switch; the
+first shot moved into a helper, same code, after the runs), lint, docs check by hand; `tools/gate.sh check` GREEN, 342 s
+(`gate-check-20261204-193119`, load mean 8.8).
