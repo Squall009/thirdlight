@@ -537,3 +537,7 @@ settled):
 - L8 many lamps from 45 m: the same lit streets and teal glow. Sure: yes.
 - E6 Play with the Profiler: the orbit drawn, the timeline and spans readable, settled this take; Problems reads 6.
 Motion unverified (stills).
+
+**Check**: the slow list's light-volume files (`voxel-light-volume-glow`, `-reference`) once in a 10 G scope: GREEN, 23
+tests, 57 s. The generators (no change), build (first red: the STATUS row 521 characters, shortened), lint, docs check
+by hand; `tools/gate.sh check` GREEN, 532 s (`gate-check-20261204-233642`, load mean 27.3: the host's other work).
