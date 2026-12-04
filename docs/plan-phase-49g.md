@@ -434,3 +434,7 @@ settled):
 - E6 Play with the Profiler: the orbit drawn, the timeline and spans readable, settled this take. Problems reads 10
   (7 in 49g.1, 6 in the baseline): not looked into.
 Motion unverified (stills).
+
+**Check**: the slow list's light-volume files (`voxel-light-volume-glow`, `-reference`) once in a 10 G scope: GREEN, 23
+tests, 44 s. The generators (no change), build (first red: the STATUS row 503 characters, shortened), lint, docs check
+by hand; `tools/gate.sh check` GREEN, 380 s (`gate-check-20261204-222333`, load mean 12.8).
