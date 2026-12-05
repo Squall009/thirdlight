@@ -354,7 +354,7 @@ smoother model and an unchanged town); ready at medium about 8–9 s from Play (
 | 49g.4 | DONE 2026-12-05, partial: start as a blend, coarse cap at the stand-in, settled round a moving eye; stale bricks waiting long take at most half a dispatch so a start's room is lit first (unit): room at Play dark from 4 s (was 8–16 s), its far part at the stand-in 1–2 s; GPU cover traced covered (probes); stand-in 0.2 looks street-shade bright: owner question (D1000 open) |
 | 49g.4b | DONE 2026-12-05: ready waits for the near field (16 m round the focus, level 0) drawn by the page (its `drawn` answers) and a later stats report with the light round the camera settled (`lighting.nearSettled`, 8 m; true with no volume); `waitReady` on a loaded scene holds the start scene. Room at Play: ready 2.8 s, 8 chunks → 8.2–8.9 s, 212 chunks, lit |
 | 49g.5 | DONE 2026-12-05: low draws no volume (tier entry), the flat term at `indoorShare` under the sun field's cover in its place (`voxel-indoor-light.ts`); L1 `voxelLight` (volume \| off) through schema, `setEnvironment`, adapter, Quality panel, export, docs. Low orbit: lighting 5.8 ms → absent, near 5.1 → 2.4, ballast 44 → 176 (B A B). Rooms evenly lit, no settle (D1000 brightness, D1001) |
-| 49g.6 | IN PROGRESS: review 2026-12-05 (89cbeecb); close fixes 2026-12-05: volume pictures L42–L46, E27 (low + `voxelLight=volume`, all settled, read), ready held once a load (D1002), pacing continuous (D1003), slotless near brick not waited for, timeout names its waits; phase run, read and acceptance next (the lead's) |
+| 49g.6 | DONE 2026-12-05: review (89cbeecb), close fixes (L42–L46, E27; D1002, D1003, D1004 fixed); phase run GREEN at 146476af (73/73 settled, 3,325 s); read 43 as before, 28 expected, 2 wrong (E5 fixed, L45 D1005); acceptance-49g (five questions) on the review page with 49f-c |
 
 ## 9. Results
 
@@ -1113,3 +1113,13 @@ Fix: the line is rewritten on the first frame drawn, then every 15. No unit test
 browser with WebGPU (the boot check, which has no timing bounds); a helper for `frames % 15 === 1` would only confirm
 itself. E5 retaken (`~/.cache/thirdlight-phase49g/work/D1004/pictures/`), opened: the stats line shows (16.7 ms p50,
 5904 chunks, 781644 tris, far 1034 nodes). The check GREEN, 362 s (`gate-check-20261205-063044`).
+
+### 49g.6 (close)
+
+- Phase run at 146476af (`gate-phase-20261205-050956`): GREEN, 3,325 s, memory peak 11.7 GB; units 1,049 files, boot 5;
+  perf at low 30 fps, GPU frame 11.06 ms (49f-c 18.96), near 2.24, far 3.46, lighting none; pictures 73 of 73 settled.
+- Read (fresh agent; pack `read.md`): 43 as before, 28 expected (lighting), 2 wrong: E5 (status line, D1004: fixed
+  de31d9c2, retaken into the pack), L45 (night specks with the volume on, D1005 open). Not explained: L19's new
+  foreground sun shadow, L32's grey under-water look (both at low, the volume off).
+- §3–§6 diffed against the approval commit 8f7dce97 at the close: unchanged.
+- Test time about 135 min: 11 checks (about 75 min), the slow list 355 s, the phase run 3,325 s.
