@@ -24,8 +24,9 @@
  */
 import * as THREE from 'three/webgpu';
 
-/** The fragment stage's bit in a binding's visibility (WebGPU's `GPUShaderStage.FRAGMENT`, three's on both backends). */
-const FRAGMENT_STAGE = 2;
+/** A shader stage's bit in a binding's visibility (WebGPU's `GPUShaderStage`, three's on both backends). */
+export const VERTEX_STAGE = 1;
+export const FRAGMENT_STAGE = 2;
 /** A scene's `userData` key for who hears of a material past the limit drawn in it (absent: the console). */
 export const TEXTURE_UNIT_PROBLEM_KEY = 'tlTextureUnitProblem';
 
@@ -67,29 +68,38 @@ const GLSL_SAMPLER = /\buniform\s+(?:(?:lowp|mediump|highp)\s+)?[iu]?sampler\w*\
  * none, so there the samplers its fragment shader declares.
  */
 export function fragmentTexturesOf(ro: Pick<RenderObjectLike, 'getBindings' | 'getNodeBuilderState'>): number {
+  const n = stageTexturesOf(ro, FRAGMENT_STAGE);
+  return n ?? ro.getNodeBuilderState().fragmentShader?.match(GLSL_SAMPLER)?.length ?? 0;
+}
+
+/**
+ * The textures a program samples in one stage (`stage`: {@link VERTEX_STAGE}, {@link FRAGMENT_STAGE}), from its
+ * bindings' stage marks; null when its builder marks no stages (GLSL).
+ */
+export function stageTexturesOf(ro: Pick<RenderObjectLike, 'getBindings'>, stage: number): number | null {
   let n = 0;
   let staged = false;
   for (const g of ro.getBindings()) {
     for (const b of g.bindings) {
       if (b.visibility !== 0) staged = true;
-      if (b.isSampledTexture === true && (b.visibility & FRAGMENT_STAGE) !== 0) n += 1;
+      if (b.isSampledTexture === true && (b.visibility & stage) !== 0) n += 1;
     }
   }
-  if (staged) return n;
-  return ro.getNodeBuilderState().fragmentShader?.match(GLSL_SAMPLER)?.length ?? 0;
+  return staged ? n : null;
 }
 
 /**
- * A program's sampled fragment textures by name (a diagnostic): each binding's name with its texture's name where
- * it has one; GLSL's builder marks no stages, so there the samplers its fragment shader declares.
+ * A program's sampled fragment textures (or another stage's, `stage`) by name (a diagnostic): each binding's name
+ * with its texture's name where it has one; GLSL's builder marks no stages, so there the samplers its fragment shader
+ * declares.
  */
-export function fragmentTextureNamesOf(ro: Pick<RenderObjectLike, 'getBindings' | 'getNodeBuilderState'>): string[] {
+export function fragmentTextureNamesOf(ro: Pick<RenderObjectLike, 'getBindings' | 'getNodeBuilderState'>, stage = FRAGMENT_STAGE): string[] {
   const names: string[] = [];
   let staged = false;
   for (const g of ro.getBindings()) {
     for (const b of g.bindings as readonly { readonly isSampledTexture?: boolean; readonly visibility: number; readonly name?: string; readonly texture?: TextureLike | null }[]) {
       if (b.visibility !== 0) staged = true;
-      if (b.isSampledTexture === true && (b.visibility & FRAGMENT_STAGE) !== 0) names.push(b.texture ? `${b.name ?? '?'} (${textureLabel(b.texture)})` : (b.name ?? '?'));
+      if (b.isSampledTexture === true && (b.visibility & stage) !== 0) names.push(b.texture ? `${b.name ?? '?'} (${textureLabel(b.texture)})` : (b.name ?? '?'));
     }
   }
   if (staged) return names;

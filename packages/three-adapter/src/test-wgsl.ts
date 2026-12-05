@@ -13,6 +13,7 @@ import { WebGPURenderer } from 'three/webgpu';
 
 import type { GraphCompileEnv, MaterialGraphLike } from './material-graph';
 import { createMaterialLibrary, type MaterialDefLike } from './material-library';
+import { FRAGMENT_STAGE, fragmentTextureNamesOf, stageTexturesOf, VERTEX_STAGE } from './texture-unit-guard';
 
 /** What of three's WGSL node builder this reads and sets (its typings stop at the abstract builder). */
 interface Builder {
@@ -21,6 +22,7 @@ interface Builder {
   material: THREE.Material;
   lightsNode: unknown;
   build(): void;
+  getBindings(): ReturnType<Parameters<typeof stageTexturesOf>[0]['getBindings']>;
   readonly vertexShader: string;
   readonly fragmentShader: string;
 }
@@ -71,6 +73,16 @@ export function computeWgsl(node: unknown): string {
 /** The fragment WGSL three builds for a mesh in a scene. */
 export function fragmentWgslOf(renderer: WebGPURenderer, scene: THREE.Scene, mesh: THREE.Mesh): string {
   return builtFor(renderer, scene, mesh).fragmentShader;
+}
+
+/**
+ * The textures each stage of `mesh`'s program samples, counted from the program's bindings as the texture-unit guard
+ * counts a pipeline's (texture-unit-guard.ts), with the fragment stage's by name.
+ */
+export function stageTexturesOfMesh(renderer: WebGPURenderer, scene: THREE.Scene, mesh: THREE.Mesh): { vertex: number; fragment: number; names: string[] } {
+  const b = builtFor(renderer, scene, mesh);
+  const ro = { getBindings: () => b.getBindings(), getNodeBuilderState: () => ({ fragmentShader: b.fragmentShader }) };
+  return { vertex: stageTexturesOf(ro, VERTEX_STAGE) ?? 0, fragment: stageTexturesOf(ro, FRAGMENT_STAGE) ?? 0, names: fragmentTextureNamesOf(ro) };
 }
 
 /** The observer three decides each frame by whether `mesh`'s draw is refreshed (`needsRefresh`). */

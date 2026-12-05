@@ -210,7 +210,7 @@ change for the owner.
 
 | Item | Status |
 |---|---|
-| 49h.0 | not started |
+| 49h.0 | DONE 2026-12-05: three 0.187.0 newest; df 20 G free; slow list 29 files 321 tests green; answer pages for Temporal and Skyforge; voxel texture-unit ratchet test (over 16 today: near surface 18, +decals 20, kit +decals 17, far shade 20); 62 × 2048² bench sets build 1,657 s on 1 encoder thread, cache 254 MB. §9 |
 | 49h.1 | not started |
 | 49h.2a | not started |
 | 49h.2b | not started |
@@ -227,4 +227,79 @@ change for the owner.
 
 ## 9. Results
 
-(none yet)
+### 49h.0
+
+Run 2026-12-05 15:41–16:45 UTC on this host, branch `phase-49h-a` (from 5daab3d3). Work folder
+`~/.cache/thirdlight-phase49h/work/49h.0/` (logs, `build-62.json`, `progress.txt`).
+
+**three.js.** No release newer than the pinned 0.187.0: npm's `latest` is 0.187.0, the version every package pins.
+Nothing to assess against `docs/three-upgrade-checklist.md`; three stays at 0.187.0.
+
+**Disk.** `df -h /` at the start: 63 G, 41 G used, 20 G free (67 %). After the bench below: 19 G free.
+
+**Slow list** (`tests/slow-unit-files.json`, 29 files), run once in two parts as 49g.0 did, each in a 10 G scope,
+6 workers, `TL_UNIT_SET=slow`: part 1 (far-world, stream-levels, derived, voxel-fluid-formats, stream-speed,
+collision: 6 files, 77 tests) GREEN 196 s; part 2 (the other 23 files, 244 tests) GREEN 145 s. Whole list 29 files,
+321 tests, green, 341 s. No red.
+
+**Answer pages.** `docs/requests/temporal-2026-12-05.md` and `docs/requests/skyforge-tactics-2026-12-05.md` (§2e: fixed
+on main with their commits, not the engine's, what 49h-a and 49h-b build by item, the game's own rechecks; Skyforge
+asked to re-file E1–E76 against main).
+
+**Texture units of the voxel programs** (`packages/three-adapter/src/voxel-texture-units.test.ts`). Each program is
+drawn by its real view over a real derive (a chunk of ground, a stone wall with a kit, a water pool and a box of mist
+through `WORLD_RULES`; a far node's bricks through `VoxelFarView` on a WebGPU-like uploader), built by three with no
+GPU and counted from its bindings per stage as the texture-unit guard counts a pipeline's (the guard's counting is now
+`stageTexturesOf` in `texture-unit-guard.ts`; `stageTexturesOfMesh` in `test-wgsl.ts`). The worst scene
+(`test-worst-scene.ts`, now shared with `lit-texture-units.test.ts`): the sun's shadow with contact shadows and the
+sun field's march, the light volume, the clusters (layered, area lights, shadows, cookies), AO and reflections with
+their histories, the probes, the environment map, see-through armed (its cell mask and cut columns in every program),
+and projected decals on the programs decals reach. Sampled textures, vertex / fragment stage:
+
+| Program | Vertex | Fragment |
+|---|---|---|
+| near surface (texture sets) | 1 | **18** |
+| near surface + decals | 1 | **20** |
+| kit pieces (a textured kit material: colour, normal, ORM) | 1 | 15 |
+| kit pieces + decals | 1 | **17** |
+| liquid (the fluid look at the high tier's terms) | 0 | 2 |
+| gas | 1 | 3 |
+| far shade | 0 | **20** |
+| ground cover (a foliage species at the cover's points) | 8 | 13 |
+
+The test is a ratchet: a program at or under 16 must stay there; the four over today are listed with their counts
+(`OVER_TODAY`), may not grow, and the test asks for an entry's removal once its program fits (49h.2b brings the near
+surface and kit pieces within 16, 49h.3 the far shade and every other). Not built separately: the cover's row path
+(cover-rows.ts draws the same material through instance rows, storage buffers rather than textures, so its fragment
+stage is the one counted here); the indoor stand-in light (only where no volume is drawn: it replaces the volume's two
+reads, never adds to them). The liquid's look without a material library is the high tier's.
+
+**The before: 62 voxel texture sets at 2048².** A neutral bench project `bench-sets-62` on staging (its data root
+`~/thirdlight-staging-p45`), made by `node tools/voxel-bench/run.mjs many-sets generate|bind|build` (parametric:
+`--materials`, `--size`, `--seed`; seed 1): 62 materials, each its own albedo-with-height, normal and ORM PNG at
+2048² (186 files, 244 MB), imported as they are (`importAssets`) and bound as voxel ids 1–62 (`setMaterial`, wall
+sets). Staging ran under an 8 G cap, the production service's (`TL_STAGING_MEM=8G`): `ktx2EncoderThreads` gives **1
+encoder thread** there (8 GiB / 4 / 1.25 GiB). The three arrays were asked for at once as a build asks
+(`POST …/content/textures/slots`, the closure's lists: albedo colour with height, normal, ORM data):
+
+- **First build: 1,657 s (27.6 min)**, 15:54:48–16:22:25, every array 200, all three finishing within 5 s of each
+  other (one encoder thread interleaving 186 layer encodes, about 8.9 s a layer). Arrays: albedo 63.9 MB, normal
+  132.4 MB, ORM 66.3 MB. The first client stopped at fetch's 5-minute header wait; the backend went on (an assembly
+  is shared), and a second client joined it at 16:00:16 and got the answers: the time is from the first request.
+- **Peak memory** of the staging unit: 2.23 GB (MemoryPeak, the import and the build).
+- **Import cache after the build**: 254 MB (`du`, the three whole arrays). A Play or export then cuts each into mip
+  parts in the cache too (not run here), which the survey measured as about twice.
+- Compared with Temporal's case (ETC1S albedo KTX2s, UASTC normal and ORM): here every map is a PNG, so all three
+  arrays are encoded layer by layer; in Temporal's only the albedo was (about 11 min). This is the bench's worst case.
+- **Play start**: not measured on its own. A Play does not wait for the arrays: it draws stand-ins and asks for them
+  in the background (`closure-texture-slots.ts` `arrayOf`), so the wait a game sees is this build.
+- **64+ sets refused?** Not tried (a 65-layer array is another 11 min or more of encoding past this measurement's
+  bound). From the code (`ktx2-container.ts`): 2048² UASTC is 4 MiB a layer in its largest level, so 64 layers make
+  exactly the 256 MiB `KTX2_JOIN_LEVEL_BYTES_MAX` and are joined; the 65th is refused, and the array fails whole.
+- Not alone: two runs of the new unit test (8–9 s each) and a type check ran beside the encode; the encoder is one
+  thread on a 16-thread host. Recorded, never a bound.
+- The bench project and its cache stay on staging for 49h.1 and 49h.2a (delete `projects/bench-sets-62` when done).
+
+**Near pictures for later items.** 49g's pack `~/.cache/thirdlight-pictures/gate-phase-20261205-050956/` is present
+(73 pictures, every one settled). Near and town ids there, all at low on the 8 km town: L1–L4, L6, L7, L9–L13, L19–L22
+and L42–L46 (the light volume), and the screens E22–E26 (kit material, seams, see-through). No new picture run.

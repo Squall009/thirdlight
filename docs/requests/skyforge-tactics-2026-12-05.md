@@ -1,0 +1,87 @@
+# Thirdlight → Skyforge Tactics: answers (2026-12-05)
+
+The engine's answers to Skyforge Tactics' `docs/engine-gaps.md` (committed 2026-12-05: E88–E106 are the voxel-era
+rows), checked against the engine at `7f4c8625` (phase 49g merged and deployed). Thirdlight never edits the Skyforge
+repo; Skyforge updates its own table after its own check. The fix pass is `docs/plan-phase-49h.md`: 49h-a (voxel
+material textures streamed by material), then 49h-b (the rest); each is merged and deployed at its close on the
+owner's word. Items named below are that plan's.
+
+## Fixed on main: check, then close
+
+- **E77** — Play diagnostics failed past 16 KiB: they are trimmed to the bound instead (`3e80c5a5`).
+- **E87** — Play tools hid script errors in a large scene: errors are cut last, observe trims with a `trimmed` note
+  and never refuses, and both tools take `sections` (`b681d599`). Still open beside it: the trim can drop the voxel
+  world's row first in a large scene; ask for it with `sections`.
+- **E78** — "Extract textures" kept WebP as WebP: extraction encodes every non-KTX2 image to KTX2 (`2bcceba2`).
+- **E48** — textures embedded in GLBs were outside the texture budget: extracted textures are streamed and counted
+  (the same extraction, `2bcceba2`).
+- **E63** — shared textures cloned per model, no specular on graph PBR: one prepared texture a texture, colour space
+  and tiling (`a8ba22f2`); specular intensity and colour on the graph PBR output (`22344db2`).
+
+## Works as documented
+
+- **E100** — large plants keep off stamped (Static) props only. That is the documented rule; your props are
+  non-Static only because of E92. Once E92 is fixed (below), mark the props Static again and the plants keep off
+  them. Keeping plants off every object with a collider would be a new rule, not planned.
+- **E91, first half** — a stamped prop collides as whole 0.5 m cells. Rough collision from the voxels was accepted
+  on 2026-11-26; the owner has now said yes to a change (below).
+
+## What 49h builds
+
+49h-a (voxel material textures):
+- **E102** — the 16 × 4096² (64 × 2048²) array cap and the failed Play: the joined arrays go. Each material's maps
+  are encoded once at import and shipped by material (format entry H1, approved); the page keeps the materials near
+  the camera in a pool sized by the quality level's texture budget, with a colour thumbnail of every material while
+  one streams in (49h.1, 49h.2a, 49h.2b). Meant for at least 512 materials.
+- **E105** — see-through turns the voxel world white on the iGPU: the near voxel and kit programs are held to 16
+  textures under the worst scene, and the plain fallback is no longer sticky or white (49h.2b, with the cell mask's
+  two textures made one in 49h.3).
+
+49h-b (the rest):
+- **E88** — the far shade samples 17 textures: held to 16 (49h.3).
+- **E92** — Static props not drawn in Play: traced with a test of the static merger under a Play camera and fixed,
+  with a diagnostics count of merged cells drawn (49h.4).
+- **E97** — every ground-cover species takes a fixed pool: atlases start at what they hold and grow; a pool past the
+  device's binding limit is refused with a Problems row naming the cover (49h.5).
+- **E98** — `tl_screenshot` answers a stale or white frame: GPU errors are counted in diagnostics and Problems, and a
+  capture after them or of a blank image answers `screenshot_failed` (49h.5).
+- **E103** — 19 effects started in one step hang the Play page: new effect batches are built within a per-frame
+  budget, and the page reports its last frame phase (49h.5).
+- **E106** — effect textures not found when the build keeps them in the catalog: found in the catalog as every other
+  reader does, with a Problems line when one can't load (49h.6).
+- **E91, second half** — white stamp materials for a model drawn through a project material or with extracted
+  textures: the stamp colour comes from the mapped material or the extracted texture's mean (49h.6).
+- **E94** — a burnt material instance keeps its parent's kit look: kit pieces are tinted by their cell material's
+  colour (the owner's yes, 49h.6). Any kit whose voxel material's colour is not white will look different.
+- **E95** — the Blender kit template writes kit format 1 without `material`: it writes kit format 2 with `material`
+  (49h.6).
+- **E89** — `tl_game_observe` withholds UI values past 4 KiB: `uiValues` names the keys to return (49h.7).
+- **E90** — an opening's `prop` given a model id is dropped silently: the answer carries a warning, and the docs say
+  it is the id of a child object with a `voxelPortal` (49h.7).
+- **E101** — `setDressing`'s follow-up commands and `revision_conflict`: `stepRevision` documented and returned by
+  `tl_command` as the revision to send next (49h.7).
+- **E104** — the backend restarts: the start script reports a backend killed by a signal as a failure and logs the
+  stop's signal, and a Play lost to a restart is answered `play_ended` with the reason (49h.7). What stopped the
+  backend was not found in the logs we can read; an out-of-memory kill of a headless Play browser inside the
+  backend's 8 GiB cap fits best. Moving those browsers out of the cap is a host change for the owner, not in 49h.
+- **E93** — a script `paint` of a structure's cells drew the old material: your own recheck of 2026-12-05 drew the
+  paint. 49h.7 adds a test of that case and fixes it only if the test fails. Please retake your picture once after
+  49h-b and tell us if it still happens.
+- **E96** — a dressing species naming one piece of a kit file: an optional `piece` (format entry H2, approved; 49h.9).
+- **E99** — an area condition for dressing: an optional `area` list of boxes, each `inside` or `outside` (format
+  entry H3, approved; 49h.9). A painted mask is a later step.
+- **E91, first half** — a stamped prop with its own `collider` stops colliding as cells (its collider does; the light,
+  walk graph, far colour and cover keep the stamp), so a deck walks smoothly (the owner's yes; 49h.10). A prop without
+  a collider keeps colliding as cells.
+
+## Please recheck yourselves
+
+- **E93** (above): your own recheck drew the paint; tell us if you see it again.
+- Every row marked fixed on main above: close it after your own check.
+
+## Older rows (E1–E76): please re-file against main
+
+Most of E1–E76 predate the voxel merge (phase 48) and were not surveyed again for this pass; many describe systems
+that were retired (block layers, heightfield terrain, generated architecture) or were answered in earlier phases.
+Please check the ones that still matter to Skyforge against main (`7f4c8625` or later) and file each again as a new
+row with what you see today. Rows not re-filed are treated as closed or moot on the engine's side.

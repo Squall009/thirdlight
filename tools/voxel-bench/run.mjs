@@ -22,6 +22,7 @@
  *   node tools/voxel-bench/run.mjs slice [options]    # the voxel world page on a running backend: frames, edits, reload (slice-cli.ts)
  *   node tools/voxel-bench/run.mjs kits [options]     # the placeholder kits (kits/) imported and set on a running backend, kit check rows (kits-cli.ts)
  *   node tools/voxel-bench/run.mjs textures [options] # the placeholder voxel texture sets written and measured, or imported as voxel materials on a running backend (textures-cli.ts)
+ *   node tools/voxel-bench/run.mjs many-sets generate|bind|build [options] # N generated voxel texture sets, bound as N voxel materials, their arrays built and timed (many-sets-cli.ts)
  *   node tools/voxel-bench/run.mjs headroom [options] # the GPU headroom meter at the 60 Hz cap: room, ms per pass, without timestamps (headroom-cli.ts; how-to there)
  *   node tools/voxel-bench/run.mjs coverage [options] # a world kept round a camera at racing speed: holes, ground under it, inside a far stand-in (coverage-cli.ts)
  *   node tools/voxel-bench/run.mjs export-memory --export | --dir DIR  # the exported game's memory without the editor: town orbit, flights (export-memory-cli.ts)
@@ -59,7 +60,7 @@ if (why !== null) {
   console.error(`voxel-bench: not started: ${why}. Start it in a capped scope:\n  ${CAPPED_COMMAND.replace('tools/perf/run.mjs', 'tools/voxel-bench/run.mjs')}\nor pass ${NO_MEMORY_CAP_FLAG} on a host where nothing else runs.`);
   process.exit(2);
 }
-const mode = ['decode', 'play-start', 'costs', 'region', 'edits', 'stream', 'stream-page', 'derive', 'join', 'collision', 'mesher', 'cases', 'mips', 'seams', 'relief', 'slice-world', 'far-world', 'slice', 'kits', 'textures', 'headroom', 'coverage', 'export-memory', 'light-shots', 'walk', 'props', 'connectivity', 'cull-page', 'paths', 'town-grids', 'pictures', 'stand-woods', 'bench-water'].includes(args[0]) ? args[0] : null;
+const mode = ['decode', 'play-start', 'costs', 'region', 'edits', 'stream', 'stream-page', 'derive', 'join', 'collision', 'mesher', 'cases', 'mips', 'seams', 'relief', 'slice-world', 'far-world', 'slice', 'kits', 'textures', 'headroom', 'coverage', 'export-memory', 'light-shots', 'walk', 'props', 'connectivity', 'cull-page', 'paths', 'town-grids', 'pictures', 'stand-woods', 'bench-water', 'many-sets'].includes(args[0]) ? args[0] : null;
 const entry = mode === null ? 'cli' : `${mode}-cli`;
 const rest = (mode === null ? args : args.slice(1)).filter((a) => a !== NO_MEMORY_CAP_FLAG);
 const out = join(REPO, 'dist', 'voxel-bench', `${entry}.mjs`);
