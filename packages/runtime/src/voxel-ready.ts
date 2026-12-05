@@ -18,7 +18,9 @@
  * A world that could not be opened (its host warned why) holds nothing up: it is ready with nothing in it.
  *
  * The light round the focus is the scene's other wait (`voxel-worlds.ts` `readyFor`, from the page's reported stats):
- * it is asked only of worlds a page draws.
+ * it is asked only of worlds a page draws. The near field and the light are waited for only until the scene is first
+ * ready after its load (or reload): an edit or a lamp change near the camera unsettles the light again, and a loading
+ * screen bound to the flag would flash while a player digs. Collision and the far field are asked every time.
  */
 import { inLoadRing, nearFieldDraws, VOXEL_SIZE_M, type VoxelStreamer } from '@thirdlight/voxel';
 
@@ -31,20 +33,32 @@ import type { VoxelWorldHost } from './voxel-world-host';
  */
 export const SCENE_READY_NEAR_M = 16;
 
+/** What a world not ready round a scene's players still waits for (a scene's `scene_ready_timeout` names it). */
+export type WorldReadyWait = 'the world opening' | 'near chunks drawn round the focus' | 'collision under a player' | 'the far field';
+
 /** Whether a world is ready round `focus` (world metres) and the players at `bodies` (their feet, world metres). */
 export function worldReadyAround(host: VoxelWorldHost, focus: readonly number[], bodies: readonly (readonly number[])[]): boolean {
+  return worldWaitAround(host, focus, bodies) === null;
+}
+
+/**
+ * What a world still waits for round `focus` and `bodies` (null: ready). `near` false leaves the near field out: a
+ * scene that was ready once since its load does not wait for it again (a dig or a fast move redraws round the focus,
+ * and a loading screen bound to the flag would flash).
+ */
+export function worldWaitAround(host: VoxelWorldHost, focus: readonly number[], bodies: readonly (readonly number[])[], near = true): WorldReadyWait | null {
   const s = host.stream;
-  if (s === null) return !host.opening;
-  if (!nearDrawnAround(s, focus, host.drawnByPage)) return false;
+  if (s === null) return host.opening ? 'the world opening' : null;
+  if (near && !nearDrawnAround(s, focus, host.drawnByPage)) return 'near chunks drawn round the focus';
   const g = s.grid;
   const sh = g.shift;
   const inside = (m: number): boolean => {
     const c = Math.floor(m / VOXEL_SIZE_M) >> sh;
     return c >= g.chunkMinXZ && c < g.chunkMinXZ + g.chunkSpanXZ;
   };
-  for (const b of bodies) if (inside(b[0]!) && inside(b[2]!) && !host.collisionReadyAt(b[0]!, b[2]!, b[1]!)) return false;
+  for (const b of bodies) if (inside(b[0]!) && inside(b[2]!) && !host.collisionReadyAt(b[0]!, b[2]!, b[1]!)) return 'collision under a player';
   const far = s.far;
-  return far === null || far.firsts.drawn !== null;
+  return far === null || far.firsts.drawn !== null ? null : 'the far field';
 }
 
 /**

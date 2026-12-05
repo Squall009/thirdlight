@@ -16,6 +16,8 @@ interface B {
   readonly bx: number;
   readonly by: number;
   readonly bz: number;
+  /** Its pool slot (< 0: waiting for one). */
+  slot: number;
 }
 
 const BRICK_M = volumeCellM(0) * VOLUME_BRICK_CELLS;
@@ -24,9 +26,9 @@ describe('the light round the camera (a scene ready waits for it)', () => {
   /** Level-0 bricks over a 40-brick cube from the origin, and the eye in its middle. */
   const room = (): { bricks: Map<number, B>; eye: number[] } => {
     const bricks = new Map<number, B>();
-    for (let x = 0; x < 40; x++) for (let y = 0; y < 40; y += 3) for (let z = 0; z < 40; z++) bricks.set(volumeBrickKey(x, y, z, 0), { level: 0, bx: x, by: y, bz: z });
+    for (let x = 0; x < 40; x++) for (let y = 0; y < 40; y += 3) for (let z = 0; z < 40; z++) bricks.set(volumeBrickKey(x, y, z, 0), { level: 0, bx: x, by: y, bz: z, slot: 0 });
     // Coarse bricks over the same place: never what the measure asks.
-    for (let x = 0; x < 20; x++) bricks.set(volumeBrickKey(x, 10, 10, 1), { level: 1, bx: x, by: 10, bz: 10 });
+    for (let x = 0; x < 20; x++) bricks.set(volumeBrickKey(x, 10, 10, 1), { level: 1, bx: x, by: 10, bz: 10, slot: 0 });
     return { bricks, eye: [20.5 * BRICK_M, 21.5 * BRICK_M, 20.5 * BRICK_M] };
   };
   const none = (): boolean => false;
@@ -56,6 +58,15 @@ describe('the light round the camera (a scene ready waits for it)', () => {
     const beside = `${blk[0]! + 1},${blk[1]!},${blk[2]! - 1}`;
     expect(volumeNearSettled(eye, (k) => k === beside, bricks, stale)).toBe(false);
     expect(volumeNearSettled(eye, (k) => k === `${blk[0]! + 2},${blk[1]!},${blk[2]!}`, bricks, stale)).toBe(true);
+    // A brick within the reach waiting for a pool slot (the pool full round the eye) is never updated while it waits:
+    // not waited for; once it has a slot and is stale, it is.
+    const slotless = bricks.get(volumeBrickKey(e[0]! - 1, e[1]!, e[2]! + 2, 0))!;
+    slotless.slot = -1;
+    stale.add(slotless);
+    expect(volumeNearSettled(eye, none, bricks, stale)).toBe(true);
+    slotless.slot = 7;
+    expect(volumeNearSettled(eye, none, bricks, stale)).toBe(false);
+    stale.delete(slotless);
     // No eye yet (the volume has not followed the camera): not settled.
     expect(volumeNearSettled([NaN, 0, 0], none, bricks, new Set())).toBe(false);
     // Nothing kept round the eye (open air) and nothing queued: settled.

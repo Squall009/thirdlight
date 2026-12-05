@@ -40,7 +40,7 @@ import type { PhysicsPort3D } from './ports';
 import type { BehaviorVoxels, BehaviorVoxelWorld, VoxelChange, VoxelMismatch, VoxelPathAnswer, VoxelRayOptions, VoxelReachAnswer, VoxelRefused, VoxelRestoreResult, VoxelRings, VoxelSaveAnswer, VoxelSurfaceOptions, VoxelWaitAnswer, VoxelWalkOptions } from './voxel-api';
 import { noPathAnswer, noReachAnswer } from './voxel-paths';
 import type { NearLightReport } from './engine-stats';
-import { worldReadyAround } from './voxel-ready';
+import { worldWaitAround } from './voxel-ready';
 import { VoxelWorldHost, type VoxelWorldPorts } from './voxel-world-host';
 import type { PortalProp } from './voxel-portals';
 import type { WorldTransform } from './world-transform';
@@ -666,9 +666,15 @@ export class RuntimeVoxels {
    * Whether the worlds the objects `ids` name (a scene's) are ready round where the game is played: each drawn round
    * its focus (the one it streams round) and shown by the page, colliding under every character, its far field in view
    * (`voxel-ready.ts`); and, where a page draws them, the light round the camera settled in a stats report the page
-   * made after it drew them (`light`). True when they name none.
+   * made after it drew them (`light`). `once`: the scene was ready since its load, so the near field and the light are
+   * not waited for again. True when they name none.
    */
-  readyFor(ids: ReadonlySet<string>, light: NearLightReport): boolean {
+  readyFor(ids: ReadonlySet<string>, light: NearLightReport, once = false): boolean {
+    return this.waitsFor(ids, light, once, false).length === 0;
+  }
+
+  /** What {@link readyFor} still waits for (empty: ready); `all` names every world's wait, else it stops at the first. */
+  waitsFor(ids: ReadonlySet<string>, light: NearLightReport, once = false, all = true): string[] {
     const v = this.view;
     const characters: number[][] = [];
     for (const id of v.characters()) {
@@ -676,20 +682,25 @@ export class RuntimeVoxels {
       if (p !== undefined) characters.push([p[0]!, p[1]!, p[2]!]);
     }
     const camera = v.camera();
+    const waits = new Set<string>();
     // The latest report count at which a paged world was found drawn (-1: no page draws these worlds).
     let since = -1;
     for (const held of this.worlds.values()) {
       if (!held.objects.some((o) => ids.has(o))) continue;
       const at = camera ?? v.positionOf(held.objects[0]!) ?? [0, 0, 0];
-      if (!worldReadyAround(held.host, at, characters)) {
+      const wait = worldWaitAround(held.host, at, characters, !once);
+      if (wait !== null) {
         held.drawnAt = null;
-        return false;
+        waits.add(wait);
+        if (!all) break;
+        continue;
       }
-      if (held.host.drawnByPage === null) continue;
+      if (once || held.host.drawnByPage === null) continue;
       held.drawnAt ??= light.reports;
       since = Math.max(since, held.drawnAt);
     }
-    return since < 0 || (light.reports > since && light.nearSettled);
+    if (waits.size === 0 && since >= 0 && !(light.reports > since && light.nearSettled)) waits.add('the light round the camera');
+    return [...waits];
   }
 
   /** Whether any world is loaded (bodies then wait for its collision: body-suspension.ts). */

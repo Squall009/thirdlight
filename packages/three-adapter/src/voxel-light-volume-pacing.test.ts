@@ -63,9 +63,32 @@ describe('the light volume update pacing', () => {
     expect(m.msPerBrick).toBeCloseTo(0.05, 6);
     // One size only: nothing to fit a line through.
     expect(volumeDispatchFit([[20, 3], [20, 3.1]])).toBeNull();
-    // The share after the floor at the brick's cost; where the floor alone takes the share, the share's own bricks.
-    expect(volumeBricksFor(m, 3.5)).toBe(14);
+    // The share after the floor at the brick's cost while the floor is under half the share; past that, the floor's
+    // own time of work (2.5 ms at 0.0625 ms a brick: 40); where the floor alone takes the share, the share's own bricks.
+    expect(volumeBricksFor({ floorMs: 1.5, msPerBrick: 0.05 }, 3.5)).toBe(40);
+    expect(volumeBricksFor({ floorMs: 2.5, msPerBrick: 0.0625 }, 3.5)).toBe(40);
     expect(volumeBricksFor({ floorMs: 3.2, msPerBrick: 0.05 }, 3.0)).toBe(60);
+  });
+
+  it('gives neighbouring floors neighbouring bricks: no step where the fitted floor crosses the share', () => {
+    // The fit's floor wanders by about a third from reading to reading (below): a step in the bricks where it crosses
+    // the share (3.4 of 3.5 ms gave 2 bricks, 3.6 gave 70) swung dispatches between a few bricks and many.
+    for (const share of [budget, sixty]) {
+      for (const perBrick of [0.02, 0.05, 0.1]) {
+        let last = volumeBricksFor({ floorMs: 0, msPerBrick: perBrick }, share);
+        let least = last;
+        for (let f = 0.01; f <= 2.5 * share; f += 0.01) {
+          const n = volumeBricksFor({ floorMs: f, msPerBrick: perBrick }, share);
+          // 0.01 ms of floor moves the room by 0.01 ms: under one brick, one with the rounding.
+          expect(Math.abs(n - last)).toBeLessThanOrEqual(1);
+          least = Math.min(least, n);
+          last = n;
+        }
+        // Never under half the share's bricks (the floor's own time of work at half the share), never past the share's.
+        expect(least).toBeGreaterThanOrEqual(Math.floor(share / 2 / perBrick) - 1);
+        expect(last).toBe(Math.floor(share / perBrick + 1e-9));
+      }
+    }
   });
 
   it('settles the bricks a frame so that the modelled cost of a frame sits at the budget', () => {
@@ -80,17 +103,26 @@ describe('the light volume update pacing', () => {
     }
   });
 
-  it('holds the share over a floor: 2.8 ms a dispatch and 0.05 ms a brick take about (share − floor) / cost bricks, even after a dear spell', () => {
+  it('holds the share over a floor: 1.5 ms a dispatch and 0.05 ms a brick take about (share − floor) / cost bricks, even after a dear spell', () => {
     // A spell where bricks cost twelve times as much (many lamps in reach) first: a pacing that divides a dispatch's ms
     // by its bricks sinks to one brick there and stays at a few, the floor read as each brick's cost.
-    const { bricks, cost, pacing } = run([{ fixed: 2.8, perBrick: 0.6, frames: 100 }, { fixed: 2.8, perBrick: 0.05, frames: 300 }], { budget, noise: 0.1 });
+    const { bricks, cost } = run([{ fixed: 1.5, perBrick: 0.6, frames: 100 }, { fixed: 1.5, perBrick: 0.05, frames: 300 }], { budget, noise: 0.1 });
     const late = bricks.slice(250);
-    const want = (budget - 2.8) / 0.05;
+    const want = (budget - 1.5) / 0.05;
     expect(Math.abs(mean(late) / want - 1)).toBeLessThan(0.2);
     expect(Math.min(...late)).toBeGreaterThan(4);
     expect(Math.abs(mean(cost.slice(250)) / budget - 1)).toBeLessThan(0.05);
-    // The floor as fitted: ±10 % noise on 3.5 ms readings over a ±25 % spread of sizes holds the line's start to
-    // about a third (the bricks a frame are what must be right, above).
+  });
+
+  it('over a floor past half the share (2.8 ms) works at least the floor\'s time, even after a dear spell, and runs over by at most the floor', () => {
+    const { bricks, cost, pacing } = run([{ fixed: 2.8, perBrick: 0.6, frames: 100 }, { fixed: 2.8, perBrick: 0.05, frames: 300 }], { budget, noise: 0.1 });
+    const late = bricks.slice(250);
+    const want = 2.8 / 0.05;
+    expect(Math.abs(mean(late) / want - 1)).toBeLessThan(0.2);
+    expect(Math.min(...late)).toBeGreaterThan(4);
+    expect(mean(cost.slice(250))).toBeLessThan(budget + 2.8);
+    // The floor as fitted: ±10 % noise on the readings over a ±25 % spread of sizes holds the line's start to about a
+    // third (the bricks a frame are what must be right, above, and they move with it without a step).
     expect(pacing.floorMs!).toBeGreaterThan(1.9);
     expect(pacing.floorMs!).toBeLessThan(3.7);
   });

@@ -1380,6 +1380,8 @@ describe('a scene ready after it is loaded (ctx.scenes.ready)', () => {
     const problems = h.rt.takeProblems!();
     expect(problems.map((p) => p.code)).toContain('scene_ready_timeout');
     expect(problems.find((p) => p.code === 'scene_ready_timeout')!.message).toContain('scene "scene-b"');
+    // It names what was still waited for: here the world, never opened.
+    expect(problems.find((p) => p.code === 'scene_ready_timeout')!.message).toContain('waiting for the world opening');
     expect(h.rt.dispose().ok).toBe(true);
   }, 180_000);
 
@@ -1468,7 +1470,52 @@ describe('a scene ready after it is loaded (ctx.scenes.ready)', () => {
     }
     expect(seen.some((s) => s.phase === 'settling')).toBe(true);
     expect(seen.at(-1)).toMatchObject({ phase: null, ready: { 'scene-main': false } });
-    expect(h.rt.takeProblems!().map((p) => p.code)).toContain('scene_ready_timeout');
+    const timeout = h.rt.takeProblems!().find((p) => p.code === 'scene_ready_timeout');
+    // It names the light as what was still waited for (the near field was drawn).
+    expect(timeout?.message).toContain('waiting for the light round the camera');
+    expect(timeout?.message).not.toContain('near chunks');
+    expect(h.rt.dispose().ok).toBe(true);
+  }, 240_000);
+
+  it('stays ready once it came after the load though the light round the camera is unsettled again (a dig, a lamp beside it); a reload waits again', async () => {
+    const { h, drawn } = await paged();
+    expect(h.rt.requestScene!('load', 'scene-main', { waitReady: true }).ok).toBe(true);
+    // Drawn and lit: ready, the transition over.
+    let s: Seen | null = null;
+    for (let i = 0; i < 4000 && !(s !== null && s.ready['scene-main'] && s.phase === null); i++) {
+      drawn();
+      if (i % 30 === 0) h.rt.setStats!(litStats(true));
+      s = await look(h, ['scene-main'], () => null);
+    }
+    expect(s).toMatchObject({ ready: { 'scene-main': true }, phase: null });
+    // A player digs beside the camera: the page's next reports say the light round it is not settled.
+    expect(h.rt.setStats!(litStats(false))).toBe(true);
+    for (let i = 0; i < 10; i++) {
+      drawn();
+      if (i % 3 === 0) h.rt.setStats!(litStats(false));
+      expect((await look(h, ['scene-main'], () => null)).ready['scene-main']).toBe(true);
+    }
+    // A reload starts the wait again: not ready while the light stays unsettled, ready once it settles.
+    h.rt.setStats!(litStats(false));
+    let reloaded = false;
+    h.once = (ctx) => {
+      (ctx as { scenes: { reload(id: string): unknown } }).scenes.reload('scene-main');
+      reloaded = true;
+    };
+    await h.until(() => reloaded, 'the reload asked');
+    const after: Seen[] = [];
+    for (let i = 0; i < 6; i++) {
+      drawn();
+      after.push(await look(h, ['scene-main'], () => null));
+    }
+    expect(after.every((x) => !x.ready['scene-main'])).toBe(true);
+    let back = false;
+    for (let i = 0; i < 4000 && !back; i++) {
+      drawn();
+      if (i % 30 === 0) h.rt.setStats!(litStats(true));
+      back = (await look(h, ['scene-main'], () => null)).ready['scene-main'] === true;
+    }
+    expect(back).toBe(true);
     expect(h.rt.dispose().ok).toBe(true);
   }, 240_000);
 });

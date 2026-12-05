@@ -49,10 +49,12 @@ export function volumeEyeRound<B extends EyeRoundBrick>(eye: readonly number[], 
 /**
  * Whether the light round the eye has settled: no level-0 block within a block of the eye's still waiting to be looked
  * at (`pending`: queued, or its walk change not yet read), and every kept level-0 brick within
- * {@link VOLUME_NEAR_BRICKS} of the eye's lit to its settle count (not `stale`). False while the eye is not known.
- * Looked up by place (a few hundred bricks), not over the whole window.
+ * {@link VOLUME_NEAR_BRICKS} of the eye's that holds a pool slot lit to its settle count (not `stale`). A brick waiting
+ * for a slot (`slot` < 0: the pool full round the eye) is not updated until one is set free, which may not come while
+ * the eye stays: it is not waited for (it reads its coarse levels meanwhile), so a scene's readiness does not run into
+ * its bound for it. False while the eye is not known. Looked up by place (a few hundred bricks), not over the window.
  */
-export function volumeNearSettled<B>(eye: readonly number[], pending: (blockKey: string) => boolean, bricks: ReadonlyMap<number, B>, stale: ReadonlySet<B>): boolean {
+export function volumeNearSettled<B extends { readonly slot: number }>(eye: readonly number[], pending: (blockKey: string) => boolean, bricks: ReadonlyMap<number, B>, stale: ReadonlySet<B>): boolean {
   if (!Number.isFinite(eye[0]!) || !Number.isFinite(eye[1]!) || !Number.isFinite(eye[2]!)) return false;
   const e = eye.map((v) => Math.floor(v / (volumeCellM(0) * VOLUME_BRICK_CELLS)));
   const blk = e.map((v) => Math.floor(v / VOLUME_BLOCK_BRICKS));
@@ -60,7 +62,7 @@ export function volumeNearSettled<B>(eye: readonly number[], pending: (blockKey:
   const r = VOLUME_NEAR_BRICKS;
   for (let x = e[0]! - r; x <= e[0]! + r; x++) for (let y = e[1]! - r; y <= e[1]! + r; y++) for (let z = e[2]! - r; z <= e[2]! + r; z++) {
     const b = bricks.get(volumeBrickKey(x, y, z, 0));
-    if (b !== undefined && stale.has(b)) return false;
+    if (b !== undefined && b.slot >= 0 && stale.has(b)) return false;
   }
   return true;
 }

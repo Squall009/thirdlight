@@ -13,9 +13,13 @@
  *   quarter above and below the target in turn (one more at least), a step
  *   each reading (the mean stays at the target).
  * - A dispatch costs the floor whatever it holds, so it is never shrunk
- *   below the floor's worth: where the floor alone takes the share, the
- *   dispatch holds as many bricks as the share buys at their own cost (it
- *   runs over the share by the floor, which it would pay anyway).
+ *   below the floor's worth: its bricks take at least as long as the floor
+ *   (up to the share), so at least half of what it costs is work. Under half
+ *   the share's floor that is the share after the floor; past it the dispatch
+ *   runs over the share, by at most the floor it pays anyway. The bricks move
+ *   with the fitted floor without a step anywhere: the fit's floor wanders
+ *   from reading to reading, and a step where it crosses the share swung
+ *   dispatches between a few bricks and the share's whole worth.
  * - A dispatch grows at most to twice the most bricks a reading held, so a
  *   fit from small dispatches cannot ask for a size it never saw.
  * - A reading may hold a wait for work before the pass (its first stamp
@@ -70,9 +74,12 @@ export function volumeDispatchFit(readings: readonly (readonly [number, number])
   return { floorMs: floor, msPerBrick: floor === 0 ? my / Math.max(mx, 1) : slope };
 }
 
-/** The bricks a dispatch takes for `shareMs` under `m` (at least 1): the share after the floor, or the share itself where the floor takes it all. */
+/**
+ * The bricks a dispatch takes for `shareMs` under `m` (at least 1): the share after the floor, but never less work than
+ * the floor's own time, up to the share (continuous in the floor: neighbouring floors give neighbouring counts).
+ */
 export function volumeBricksFor(m: VolumeDispatchModel, shareMs: number): number {
-  const room = shareMs > m.floorMs ? shareMs - m.floorMs : shareMs;
+  const room = Math.max(shareMs - m.floorMs, Math.min(m.floorMs, shareMs));
   return Math.max(1, Math.floor(room / m.msPerBrick));
 }
 
