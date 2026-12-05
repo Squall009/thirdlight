@@ -12,6 +12,7 @@
 import type * as THREE from 'three';
 import { levelVoxels, textureSlotSetKey, voxelArrayTopLevel, VOXEL_TEXTURE_MAPS, type QualityLevelConfig, type TextureSlotSet, type VoxelSurfaceTextures, type VoxelTextureMap } from '@thirdlight/project-model';
 import { isStreamedTexture } from './texture-streaming';
+import { voxelFlatLayersOf } from './voxel-map-arrays';
 import { voxelStandInLook } from './voxel-chunk-view';
 import { voxelLooksKey, voxelRecordLooks, voxelRecordTextures, type VoxelLookRecord } from './voxel-material-looks';
 import type { VoxelMaterialLook, VoxelSurface, VoxelSurfaceTextureArrays } from './voxel-surface';
@@ -175,6 +176,13 @@ export class WorldLooks {
     this.density = density;
     this.tops = capVoxelArrays(this.arrays.textures, density, r.limit);
     if (Object.values(this.arrays.textures).some((t) => t !== undefined && !isStreamedTexture(t))) this.request(this.arraysOf);
+  }
+
+  /** The arrays' flat layers by why (diagnostics; empty: every layer drawn). */
+  flatCounts(): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const t of Object.values(this.arrays?.textures ?? {})) if (t !== undefined) for (const f of voxelFlatLayersOf(t)) out[f.reason] = (out[f.reason] ?? 0) + 1;
+    return out;
   }
 
   /** A surface draws the arrays now (none: its flat colours). */

@@ -3,9 +3,10 @@
  * KTX2s made by the backend's encoder (the call its voxel map files make),
  * cut into mip parts as a build cuts them, and transcoded with three's own
  * Basis transcoder in Node (BC7, what a desktop GPU gets). The array's
- * layers are the files' own transcoded levels, larger files start at the
- * level of the array's size, only the parts holding kept levels are read,
- * and constant, missing and odd-format layers draw solid blocks.
+ * layers are the files' own transcoded levels from the level the texel
+ * density keeps, only the parts holding kept levels are read; one size a
+ * map (the size most files have), and constant, missing, other-size and
+ * odd-format layers draw solid blocks, listed with why.
  */
 import { PNG_SIGNATURE, pngChunk } from '@thirdlight/shared';
 import { readFileSync } from 'node:fs';
@@ -18,7 +19,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 import { createInlineTextureEncoder, type PackLayer } from '../packages/backend/src/texture-encode';
 import { wholeKtx2Source, type StreamSource } from '../packages/three-adapter/src/texture-streaming';
-import { assembleVoxelMapArray, bc7Solid, type DecodedLevels } from '../packages/three-adapter/src/voxel-map-arrays';
+import { assembleVoxelMapArray, bc7Solid, voxelFlatLayersOf, voxelMapTextures, type DecodedLevels } from '../packages/three-adapter/src/voxel-map-arrays';
 
 function rgbaPng(size: number, px: (x: number, y: number) => [number, number, number, number]): Uint8Array {
   const ihdr = Buffer.alloc(13);
@@ -85,6 +86,7 @@ describe('voxel map arrays from per-material files', () => {
     // The calls the backend's voxel map files make: a colour map (ETC1S) at two sizes, a data map (UASTC).
     for (const [id, size, mode, px] of [
       ['stone', 512, 'color', (x: number, y: number) => [x & 255, y & 255, 90, 200]],
+      ['slate', 512, 'color', (x: number, y: number) => [60, x & 255, y & 255, 150]],
       ['brick', 256, 'color', (x: number) => [180, 60 + (x & 63), 40, 255]],
       ['moss', 256, 'data', (x: number, y: number) => [40, (x * y) & 255, 30, 255]],
     ] as const) {
@@ -96,62 +98,66 @@ describe('voxel map arrays from per-material files', () => {
     expect(supercompression(files['moss']!)).not.toBe(1);
   }, 120_000);
 
-  it('lays each file at the array size side by side, reading only the parts of the levels kept', async () => {
-    const reads: Record<string, number[]> = { stone: [], brick: [] };
+  it('lays each file of the map\'s size side by side from the level kept, reading only its parts; another size, a missing file draw flat', async () => {
+    const reads: Record<string, number[]> = { stone: [], slate: [], brick: [] };
     const decodes: Uint8Array[] = [];
     const made = await assembleVoxelMapArray({
       map: 'albedo',
-      set: { layers: ['stone', 'brick', '#ff000080', 'gone'], mode: 'color', height: true },
-      // 64 texels a metre on a 4 m tile: 256² kept, so the 512² file starts at its level 1.
+      // Two 512² files and one 256²: the map is 512² (one size a map), the brick draws flat.
+      set: { layers: ['stone', 'slate', '#ff000080', 'gone', 'brick'], mode: 'color', height: true },
+      // 64 texels a metre on a 4 m tile: 256² kept, so the 512² files start at their level 1.
       texelsPerMetre: 64,
       file: (t) => Promise.resolve(files[t] === undefined ? null : counted(files[t]!, reads[t]!)),
       decode: (k) => (decodes.push(k), Promise.resolve(transcode(k))),
     });
     expect(made).not.toBeNull();
-    const { texture, pending, mismatched } = made!;
-    expect([texture.image.width, texture.image.height, texture.image.depth]).toEqual([256, 256, 4]);
+    const { texture, flat } = made!;
+    expect([texture.image.width, texture.image.height, texture.image.depth]).toEqual([256, 256, 5]);
     expect(texture.format).toBe(THREE.RGBA_BPTC_Format);
     expect(texture.colorSpace).toBe(THREE.SRGBColorSpace);
-    expect([pending, mismatched]).toEqual([1, 0]);
+    expect([...flat].sort((a, b) => (a.texture < b.texture ? -1 : 1))).toEqual([{ texture: 'brick', reason: 'size' }, { texture: 'gone', reason: 'missing' }]);
     // One transcode a file; 256² down to 1² is nine levels.
     expect(decodes).toHaveLength(2);
     expect(texture.mipmaps).toHaveLength(9);
-    // The 512² file's level 0 (its own part) was never read.
-    const stoneParts = wholeKtx2Source(files['stone']!)!.parts;
-    const level0 = stoneParts.findIndex((p) => p.levels.includes(0));
-    expect(level0).toBeGreaterThan(0);
-    expect(reads['stone']).not.toContain(level0);
-    expect(reads['brick']).toContain(wholeKtx2Source(files['brick']!)!.parts.findIndex((p) => p.levels.includes(0)));
-    // Each layer is its file's own transcoded level: the stone's level 1, the brick's level 0, and so on down.
+    // The 512² files' level 0 (its own part) was never read; the other-size brick's file was never read past its head.
+    for (const id of ['stone', 'slate']) {
+      const level0 = wholeKtx2Source(files[id]!)!.parts.findIndex((p) => p.levels.includes(0));
+      expect(level0).toBeGreaterThan(0);
+      expect(reads[id]).not.toContain(level0);
+    }
+    expect(reads['brick']).toEqual([0]);
+    // Each layer is its file's own transcoded level: the stone's and the slate's level 1, and so on down.
     const stone = transcode(files['stone']!);
-    const brick = transcode(files['brick']!);
+    const slate = transcode(files['slate']!);
     for (let k = 0; k < 9; k++) {
       const m = texture.mipmaps[k] as unknown as { data: Uint8Array; width: number };
       const size = stone.mipmaps[k + 1]!.data.byteLength;
       expect(m.width).toBe(Math.max(1, 256 >> k));
-      expect(m.data.byteLength).toBe(size * 4);
+      expect(m.data.byteLength).toBe(size * 5);
       expect(Buffer.from(m.data.subarray(0, size)).equals(Buffer.from(stone.mipmaps[k + 1]!.data as Uint8Array))).toBe(true);
-      expect(Buffer.from(m.data.subarray(size, 2 * size)).equals(Buffer.from(brick.mipmaps[k]!.data as Uint8Array))).toBe(true);
+      expect(Buffer.from(m.data.subarray(size, 2 * size)).equals(Buffer.from(slate.mipmaps[k + 1]!.data as Uint8Array))).toBe(true);
     }
-    // The constant layer and the missing file's layer are solid BC7 blocks: red half-height, and white mid height.
+    // The constant layer, the missing file's and the other-size file's layers are solid BC7 blocks: red half-height,
+    // then white mid height (the material's flat colour).
     const top = texture.mipmaps[0] as unknown as { data: Uint8Array };
-    const block = (layer: number): Uint8Array => top.data.subarray(layer * (top.data.length / 4), layer * (top.data.length / 4) + 16);
+    const block = (layer: number): Uint8Array => top.data.subarray(layer * (top.data.length / 5), layer * (top.data.length / 5) + 16);
     expect(Buffer.from(block(2)).equals(Buffer.from(bc7Solid([255, 0, 0, 128])))).toBe(true);
     expect(Buffer.from(block(3)).equals(Buffer.from(bc7Solid([255, 255, 255, 128])))).toBe(true);
+    expect(Buffer.from(block(4)).equals(Buffer.from(bc7Solid([255, 255, 255, 128])))).toBe(true);
   });
 
   it('a lower density makes a smaller array from the files\' heads alone', async () => {
-    const reads: Record<string, number[]> = { stone: [], brick: [] };
+    const reads: Record<string, number[]> = { stone: [], slate: [] };
     const made = await assembleVoxelMapArray({
       map: 'albedo',
-      set: { layers: ['stone', 'brick'], mode: 'color', height: true },
+      set: { layers: ['stone', 'slate'], mode: 'color', height: true },
       // 16 texels a metre: 64² kept, within each file's mip tail (its head part).
       texelsPerMetre: 16,
       file: (t) => Promise.resolve(counted(files[t]!, reads[t]!)),
       decode: (k) => Promise.resolve(transcode(k)),
     });
     expect([made!.texture.image.width, made!.texture.mipmaps.length]).toEqual([64, 7]);
-    expect(reads).toEqual({ stone: [0], brick: [0] });
+    expect(reads).toEqual({ stone: [0], slate: [0] });
   });
 
   it('a file transcoding to another format draws its constant, counted; no file at all makes no array', async () => {
@@ -164,12 +170,23 @@ describe('voxel map arrays from per-material files', () => {
       decode: (k) => Promise.resolve(transcode(k, supercompression(k) !== 1)),
     });
     expect(made).not.toBeNull();
-    expect([made!.mismatched, made!.texture.colorSpace]).toEqual([1, THREE.NoColorSpace]);
+    expect([made!.flat, made!.texture.colorSpace]).toEqual([[{ texture: 'moss', reason: 'format' }], THREE.NoColorSpace]);
     const top = made!.texture.mipmaps[0] as unknown as { data: Uint8Array };
     const half = top.data.length / 2;
     // The ORM constant (AO 1, roughness 0.8, no metal, A 1) in the moss's layer.
     expect(Buffer.from(top.data.subarray(half, half + 16)).equals(Buffer.from(bc7Solid([255, 204, 0, 255])))).toBe(true);
     expect(await assembleVoxelMapArray({ map: 'normal', set: { layers: ['gone', '#8080ffff'], mode: 'normal' }, texelsPerMetre: 64, file: () => Promise.resolve(null), decode: (k) => Promise.resolve(transcode(k)) })).toBeNull();
+  });
+
+  it('a host\'s arrays carry their flat layers and tell them once a map and list', async () => {
+    const told: string[] = [];
+    const arrays = voxelMapTextures((_map, t) => Promise.resolve(files[t] === undefined ? null : wholeKtx2Source(files[t]!)), { decode: (k) => Promise.resolve(transcode(k)), onFlat: (map, flat) => told.push(`${map}:${flat.map((f) => f.texture).join(',')}`) });
+    const set = { layers: ['stone', 'gone'], mode: 'color' as const, height: true };
+    const a = await arrays('albedo', set, 64);
+    const b = await arrays('albedo', set, 32);
+    expect(voxelFlatLayersOf(a!)).toEqual([{ texture: 'gone', reason: 'missing' }]);
+    expect(voxelFlatLayersOf(b!)).toEqual([{ texture: 'gone', reason: 'missing' }]);
+    expect(told).toEqual(['albedo:gone']);
   });
 
   it('a BC7 solid block decodes to its colour within a step', () => {

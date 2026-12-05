@@ -9,20 +9,22 @@
  * map route), so the arrays are the same everywhere and nothing joins files
  * on a server.
  *
- * Sizes may differ between files: the array's edge is the smallest layer's
- * edge at the level the texel density keeps, and a larger file starts at its
- * level of that size, so only the parts holding the levels kept are read.
- * Every layer of the array is resident (the slot pool that streams layers by
- * distance replaces this).
+ * One size a map: until the slot pool lays each set in a slot of its own,
+ * the files of a map share one array, so they share one size (the manual's
+ * one-size rule). The array takes the size most of its files have (a tie:
+ * the larger), kept at the level the texel density keeps, so only the parts
+ * holding the levels kept are read. Every layer of the array is resident
+ * (the slot pool that streams layers by distance replaces this).
  *
- * A layer that cannot be read draws a neutral constant (the map's absent
- * value, white with a mid height for the albedo: the material's flat colour);
- * a constant layer of the slot list (`#rrggbbaa`) is one solid block repeated.
- * Every file must transcode to the same GPU format (the transcoder picks one
- * format a kind of file on a GPU); a file that does not is drawn as its
- * constant and counted. A GPU format with no solid block known here cannot
- * hold a constant layer: the map is then not made and its surfaces draw their
- * flat colours.
+ * A layer that cannot be drawn is flat: it draws a neutral constant (the
+ * map's absent value, white with a mid height for the albedo: the
+ * material's flat colour), and is listed with why (no file, a file of
+ * another size, one that does not read or transcode, or transcodes to
+ * another GPU format than the rest), for the page's diagnostics and
+ * Problems. A constant layer of the slot list (`#rrggbbaa`) is one solid
+ * block repeated. A GPU format with no solid block known here cannot hold a
+ * constant layer: the map is then not made and its surfaces draw their flat
+ * colours.
  */
 import * as THREE from 'three';
 import { buildKtx2Subset, FLAT_NORMAL_TEXEL, parseFillLayer, readKtx2Layout, voxelArrayTopLevel, VOXEL_ORM_ABSENT, type Ktx2Layout, type Ktx2Range, type TextureSlotSet, type VoxelTextureMap } from '@thirdlight/project-model';
@@ -56,12 +58,28 @@ export interface VoxelMapArrayInput {
   decode?(ktx2: Uint8Array): Promise<DecodedLevels>;
 }
 
-/** The array made, and the layers drawn as their constant because a file was missing or of another format. */
+/** Why a layer draws flat. */
+export type VoxelFlatReason = 'missing' | 'size' | 'unreadable' | 'format';
+
+/** A texture whose layer draws flat, and why. */
+export interface VoxelFlatLayer {
+  readonly texture: string;
+  readonly reason: VoxelFlatReason;
+}
+
+/** The array made, and the layers drawn as their constant (a file missing, of another size, unreadable, or of another format). */
 export interface VoxelMapArray {
   readonly texture: THREE.CompressedArrayTexture;
-  readonly pending: number;
-  readonly mismatched: number;
+  readonly flat: readonly VoxelFlatLayer[];
 }
+
+/** The plain words of a reason (Problems lines). */
+export const VOXEL_FLAT_WORDS: Readonly<Record<VoxelFlatReason, string>> = {
+  missing: 'its file is not in the build',
+  size: 'its size is not the size of the map\'s other textures (one size a map)',
+  unreadable: 'its file does not read or transcode',
+  format: 'it transcodes to another GPU format than the map\'s other textures',
+};
 
 /** A layer's file opened: its head read, its layout known. */
 interface OpenFile {
@@ -167,25 +185,27 @@ export async function assembleVoxelMapArray(input: VoxelMapArrayInput): Promise<
   const decode = input.decode ?? (decodeKtx2 as unknown as (b: Uint8Array) => Promise<DecodedLevels>);
   const textures = [...new Set(input.set.layers.filter((id) => parseFillLayer(id) === null))];
   const opened = new Map<string, OpenFile>();
+  const flat = new Map<string, VoxelFlatReason>();
   await Promise.all(
     textures.map(async (id) => {
       const s = await input.file(id).catch(() => null);
       const f = s === null ? null : await openFile(s).catch(() => null);
       if (f !== null) opened.set(id, f);
+      else flat.set(id, s === null ? 'missing' : 'unreadable');
     }),
   );
   if (opened.size === 0) return null;
-  // The array's size: the smallest file's size at the level the density keeps.
-  const keptOf = (l: Ktx2Layout): [number, number] => {
-    const top = Math.min(l.levels.length - 1, Number.isFinite(input.texelsPerMetre) ? voxelArrayTopLevel(l.width, input.texelsPerMetre) : 0);
-    return [Math.max(1, l.width >>> top), Math.max(1, (l.height || 1) >>> top)];
-  };
-  const [w, h] = [...opened.values()].map((f) => keptOf(f.layout)).reduce((a, b) => (b[0] * b[1] < a[0] * a[1] ? b : a));
-  // Each file's level of that size, and the levels every file has from there.
+  const [fw, fh] = mapSize(textures.flatMap((id) => (opened.has(id) ? [opened.get(id)!.layout] : [])));
+  // The array's size: that size at the level the density keeps.
+  const top = Math.min(Math.floor(Math.log2(Math.max(fw, fh))), Number.isFinite(input.texelsPerMetre) ? voxelArrayTopLevel(fw, input.texelsPerMetre) : 0);
+  const w = Math.max(1, fw >>> top);
+  const h = Math.max(1, fh >>> top);
+  // Each file of that size starts at the level kept; the levels every one has from there.
   const firstOf = new Map<string, number>();
   for (const [id, f] of opened) {
-    const first = f.layout.levels.findIndex((_, i) => Math.max(1, f.layout.width >>> i) === w && Math.max(1, (f.layout.height || 1) >>> i) === h);
-    if (first >= 0) firstOf.set(id, first);
+    if (f.layout.width !== fw || (f.layout.height || 1) !== fh) flat.set(id, 'size');
+    else if (top < f.layout.levels.length) firstOf.set(id, top);
+    else flat.set(id, 'unreadable');
   }
   if (firstOf.size === 0) return null;
   const count = Math.min(...[...firstOf].map(([id, first]) => opened.get(id)!.layout.levels.length - first));
@@ -194,22 +214,26 @@ export async function assembleVoxelMapArray(input: VoxelMapArrayInput): Promise<
     [...firstOf].map(async ([id, first]) => {
       const t = await decode(await subsetOf(opened.get(id)!, first, first + count - 1)).catch(() => null);
       if (t !== null && t.mipmaps.length >= count) decoded.set(id, t);
-      else t?.dispose();
+      else {
+        t?.dispose();
+        flat.set(id, 'unreadable');
+      }
     }),
   );
   try {
-    return made(input, decoded, w, h, count, textures.length);
+    return made(input, decoded, w, h, count, flat);
   } finally {
     for (const t of decoded.values()) t.dispose();
   }
 }
 
 /** The array from the decoded files (one format, the first decoded's) and constant blocks for every other layer. */
-function made(input: VoxelMapArrayInput, decoded: ReadonlyMap<string, DecodedLevels>, w: number, h: number, count: number, textures: number): VoxelMapArray | null {
+function made(input: VoxelMapArrayInput, decoded: ReadonlyMap<string, DecodedLevels>, w: number, h: number, count: number, flat: Map<string, VoxelFlatReason>): VoxelMapArray | null {
   const first = decoded.values().next().value;
   if (first === undefined) return null;
   const format = first.format;
   const same = new Map([...decoded].filter(([, t]) => t.format === format));
+  for (const id of decoded.keys()) if (!same.has(id)) flat.set(id, 'format');
   const solid = SOLID.get(format);
   const layers = input.set.layers;
   const constant = (id: string): Uint8Array | null => {
@@ -239,11 +263,52 @@ function made(input: VoxelMapArrayInput, decoded: ReadonlyMap<string, DecodedLev
   texture.generateMipmaps = false;
   texture.flipY = false;
   texture.needsUpdate = true;
-  const pending = textures - decoded.size;
-  return { texture, pending, mismatched: decoded.size - same.size };
+  return { texture, flat: [...flat].map(([texture, reason]) => ({ texture, reason })) };
 }
 
-/** A host's voxel map arrays: each map's array from its layers' files (`file`), at the density asked. */
-export function voxelMapTextures(file: (map: VoxelTextureMap, texture: string) => Promise<StreamSource | null>, decode?: VoxelMapArrayInput['decode']): (map: VoxelTextureMap, set: TextureSlotSet, texelsPerMetre: number) => Promise<THREE.Texture | null> {
-  return async (map, set, texelsPerMetre) => (await assembleVoxelMapArray({ map, set, texelsPerMetre, file: (t) => file(map, t), ...(decode !== undefined ? { decode } : {}) }))?.texture ?? null;
+/** A map's one size: the size most of its files have, a tie going to the larger (then the first listed). */
+function mapSize(layouts: readonly Ktx2Layout[]): [number, number] {
+  const counts = new Map<string, { size: [number, number]; n: number }>();
+  for (const l of layouts) {
+    const size: [number, number] = [l.width, l.height || 1];
+    const key = size.join('x');
+    const c = counts.get(key) ?? { size, n: 0 };
+    c.n++;
+    counts.set(key, c);
+  }
+  return [...counts.values()].reduce((a, b) => (b.n > a.n || (b.n === a.n && b.size[0] * b.size[1] > a.size[0] * a.size[1]) ? b : a)).size;
+}
+
+/** The flat layers an array was made with (the looks count them in the page's diagnostics). */
+export const VOXEL_FLAT_LAYERS_KEY = 'voxelFlatLayers';
+
+/** The flat layers of a texture a host made with {@link voxelMapTextures} (none: every layer drawn). */
+export function voxelFlatLayersOf(texture: THREE.Texture): readonly VoxelFlatLayer[] {
+  return (texture.userData[VOXEL_FLAT_LAYERS_KEY] as readonly VoxelFlatLayer[] | undefined) ?? [];
+}
+
+/** The Problems line of a map's flat layers (null: none). */
+export function voxelFlatLine(map: VoxelTextureMap, flat: readonly VoxelFlatLayer[]): string | null {
+  if (flat.length === 0) return null;
+  const named = flat.slice(0, 4).map((f) => `"${f.texture}" (${VOXEL_FLAT_WORDS[f.reason]})`).join(', ');
+  return `${flat.length} voxel ${map} texture${flat.length === 1 ? '' : 's'} draw${flat.length === 1 ? 's' : ''} flat: ${named}${flat.length > 4 ? ', …' : ''}`;
+}
+
+/**
+ * A host's voxel map arrays: each map's array from its layers' files (`file`), at the density asked. Its flat layers
+ * ride on the texture (`voxelFlatLayersOf`) and go to `onFlat` (the host's Problems), once a map and list.
+ */
+export function voxelMapTextures(file: (map: VoxelTextureMap, texture: string) => Promise<StreamSource | null>, opts: { readonly decode?: VoxelMapArrayInput['decode']; readonly onFlat?: (map: VoxelTextureMap, flat: readonly VoxelFlatLayer[]) => void } = {}): (map: VoxelTextureMap, set: TextureSlotSet, texelsPerMetre: number) => Promise<THREE.Texture | null> {
+  const told = new Set<string>();
+  return async (map, set, texelsPerMetre) => {
+    const made = await assembleVoxelMapArray({ map, set, texelsPerMetre, file: (t) => file(map, t), ...(opts.decode !== undefined ? { decode: opts.decode } : {}) });
+    if (made === null) return null;
+    made.texture.userData[VOXEL_FLAT_LAYERS_KEY] = made.flat;
+    const key = `${map}\u0000${made.flat.map((f) => `${f.texture}:${f.reason}`).join('|')}`;
+    if (made.flat.length > 0 && !told.has(key)) {
+      told.add(key);
+      opts.onFlat?.(map, made.flat);
+    }
+    return made.texture;
+  };
 }
